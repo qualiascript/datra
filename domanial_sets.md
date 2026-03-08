@@ -30,20 +30,11 @@ arguments and put them in a canonical order. Then, a function's domain is given 
 the initial algebra. This can be flattened to `Dom` as a set of `ArgList` objects, given by all possible permutations
 of the arguments list. We will be denoted `Dom` as the category of domains, in a generalized sense.
 
-Alternatively, `Dom` can be constructed as `ArgList`, along with a set of pairs of integers `(x_i, y_i) :: FinSet ^ 2`,
-following the laws: for `d :: Dom`, let `len_d` be the length of the list. For all `i`, `y_i < len_d`, `x_i < y_i` and
-`y_i < x_(i+1)`, if it exists. Furthermore, for any `i`, for any `k <= y_i`, `x_i <= k`, `d k :: CIden`. Also, for each
-`x_i <= j < k <= y_i`, `d j`'s identifier is smaller lexicographically than `d k`'s. We also say that `ArgList` has a
-total order, given by the list indexing structure. Intuitively, the two constructions are naturally isomorphic.
+Let us say that, given `a, b :: FinSet`, an interval `[a, b]` includes all `k :: FinSet` so that `k >= a` and `k <= b`.
+Then, `Dom` is alternatively constructed by `arg :: ArgList`, with size `size :: FinSet`, along with a set of intervals
+`[a_i, b_i]` following the laws: for all `i`, `b_i > a_i`, `b_i <= size`, and the intersection of any two intervals is
+empty. Furthermore, for any `i`, if `k :: [a_i, b_i]`, `arg k :: CIden`, and for any `j, k :: [a_i, b_i]` and `j < k`,
+`arg j`'s identifier is smaller lexicographically than `arg k`'s. The constructions are clearly isomorphic.
 
-Then, let us say that given `a, b :: Dom`, a morphism `f : a -> b` is given by an order-preserving monomorphism between
-`a_l, b_l :: ArgList` we denote `f'`, an epimorphism on the set of pairs so that, if pair `a_p_i` is mapped to `b_p_j`,
-then `a_p_i_x >= b_p_j_x` and `a_p_i_y <= b_p_j_y`. Additionally, the morphism comes with an inhabitant of the product
-of arguments of `b` which `f'` did not select. This represents that, given an element of `a`, to obtain an element of
-`b` it is sufficient to give values for the missing arguments of `a` as compared to `b`.
+## Morphisms in `Dom`
 
-Given `d :: Dom`, we seek to restrict its underlying argument list by restricting each argument, as a dependent
-identifier, to a subtype of the type it's indexed by. Then, create a sieve by restricting to all morphisms which do not
-yield illegal values. We expect, and seek to prove, that this yields a site on `Dom`, and by extension a category of
-sheaves which we denote `DomSet`, domanial sets. We seek that these domanial sets add the semantics of default values
-to the `Dom` category, intuitively, as the opposite action of restricting identifier's types to specific subtypes.
