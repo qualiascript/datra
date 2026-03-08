@@ -24,9 +24,9 @@ where `"arg"` is a constant identifier string and `+` is string concatenation. B
 `(arg4 := 2)` is a valid inhabitant, but not `(arg3 := 2)`. More generally, one can impose coherence conditions on the
 identifier names in a non-trivial manner, while still treating `i :: Iden X` as a regular categorical object.
 
-Assuming finite lists, denote `CArgs` the subtype of `Args` where each object is of type `CIden`. Then, for
-`X :: CArgs`, denote `{X} :: QArgs` the object of permutations of `X`, and for each permutation a canonical mapping from
-`{X}` to `X`. As the identifiers are constant, it can be easily checked whether an argument map is an inhabitant of
+Assuming finite lists, denote `CArgs` the subtype of `Args` where identifiers are distinct and of type `CIDen`. Then,
+for `X :: CArgs`, denote `{X} :: QArgs` the object of permutations of `X`, and for each permutation a canonical mapping
+from `{X}` to `X`. As the identifiers are constant, it can be easily checked whether an argument map is an inhabitant of
 `{X}`. Given a function domain where some arguments are `Iden` while others are anonymous, one can assign each anonymous
 value an integer mapped by `NumToStr` and put it at the start of the domain, and do the same for positional arguments.
 
