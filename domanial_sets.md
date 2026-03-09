@@ -29,10 +29,10 @@ The **size of an indexed argument stream** `size Args` is the supremum of its do
 The **maximum of a symmetry region** `max SR` is the supremum of the union of its symmetry intervals. (1.5.2)
 
 A **Predominion** is an indexed argument stream along with a symmetry region `(Args, SR)`, so that `max SR ⊆ size Args`.
-(1.6.1) A **Dominion** is a predominion so that, by precomposing `Args` with any of its symmetry intervals, each fiber in
-the image is a constant identifier and given two fibers, their string value is distinct up to isomorphism. (1.6.2) A
-**dominion's size** is the size of its arguments stream. (1.6.3) A **dominion's generalized domain**, or simply a
-**dominion's domain**, is the reduction of its argument stream. (1.6.4) The category of dominions is `Dom` (1.6.5)
+(1.6.1) A **predominion's territory** is the image of its indexed argument stream. (1.6.2) A **predominion's
+arguments** are the objects in its territory. (1.6.3) A **predominion's size* is the size of its arguments stream.
+(1.6.4) A **Dominion** is a predominion so that, by precomposing its arguments stream with any of its symmetry
+intervals, the selected arguments are constant identifiers, all with a distinct string value. (1.6.5) 
 
 A dominion's **symmetry objects** consists of the pointed symmetric groups on its symmetry intervals, with the point
 given by the totally ordered set of the symmetry interval, under the canonical natural number order, i.e. set inclusion.
@@ -46,17 +46,17 @@ dominion** is one in which, given any symmetry interval `SI :: SR`, if `SI x < S
 so that `i` is part of the intersection of their domains, `x i < y i`, given by the order of the `Char` encoding. This
 order yields a **lexicographically canonical dominion**. (1.8.3)
 
-A morphism in `Dom`, given by `x, y :: Dom`, `f: x -> y`, is given by a permutation of `x` so that there exists an
-isomorphism `f' : x_p -> y` that preserves indexing order and for each `i :: size x`, `x_p i ⊆ y i`. We denote the
-first condition the **ordering condition**, and the second the **subtyping condition**. (1.9.1) Lemma: the ordering
-condition can be fulfilled iff for any symmetry interval of `x`, there exists a symmetry interval of `y` so that
-`x ⊆ y`. This is simply due to the properties of symmetric groups. (1.9.2)
+The category of dominions is `Dom`. (1.6.5) A morphism in `Dom`, given by `x, y :: Dom`, `f: x -> y`, is given by a
+permutation of `x` so that there exists an isomorphism `f' : x_p -> y` that preserves indexing order and for each
+`i :: size x`, `x_p i ⊆ y i`. We denote the first condition the **ordering condition**, and the second the **subtyping
+condition**. (1.9.1) Lemma: the ordering condition can be fulfilled iff for any symmetry interval of `x`, there exists
+a symmetry interval of `y` so that `x ⊆ y`. This is simply due to the properties of symmetric groups. (1.9.2)
 
-A dominion is denoted as **reigned** if no objects in the image of its argument stream are isomorphic to `1`. (1.10.1)
-We denote such an argument **collapsed** (1.10.2) The **overthrow functor** `Ov : Dom -> RDom` precomposes the argument
-stream of a dominion with a monomorphism with origin in `N+` that selects all non-collapsed arguments. (1.10.3)
-Then, define the **category of reigned dominions** `RDom` by equivalence classes of dominions under the overthrow
-functor, for instance as a coequalizer. While making objects equivalent, this preserves the morphisms of `Dom`. (1.10.4)
+An argument of a dominion that is isomorphic to `1` is denoted as **collapsed**. (1.10.1) A dominion with no collapsed
+territory is denoted a **reigned dominion**. (1.10.2) The **retreat functor** `Ov : Dom -> RDom` precomposes a
+dominion's argument stream with a monomorphism from `N+` to the non-collapsed territory. (1.10.3) Then, define the
+**category of reigned dominions** `RDom` by equivalence classes of dominions under the retreat functor, for instance as
+a coequalizer. While inducing equivalence classes on objects, this preserves the morphisms of `Dom`. (1.10.4)
 
 We refer to the category of presheaves on the reigned dominions, `[op RDom, Set]`, as the **category of domanial sets**
 and we denote it as `DomSet`. (1.11.1) This is a topos. (1.11.2) Domanial sets are our principal object of study. We
