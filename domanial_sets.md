@@ -86,3 +86,4 @@ In fact, if it exists, `x'` is unique. Conversely, given a value `x'`, one can o
 the semantics of default values: one can skip providing a value and let it be inferred by the composition method. By
 combining the two operations, one can handle partially filled default values as well, by composing and pulling back.
 
+[the relationship between domanial and codomanial sets via geometric morphisms is left for future work]
