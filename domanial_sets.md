@@ -29,7 +29,7 @@ The **size of an indexed argument stream** `size Args` is the supremum of its do
 The **maximum of a symmetry region** `max SR` is the supremum of the union of its symmetry intervals. (1.5.2)
 
 A **Predominion** is an indexed argument stream along with a symmetry region `(Args, SR)`, so that `max SR ⊆ size Args`.
-(1.6.1) A **Dominion** is a dominion so that, by precomposing `Args` with any of its symmetry intervals, each fiber in
+(1.6.1) A **Dominion** is a predominion so that, by precomposing `Args` with any of its symmetry intervals, each fiber in
 the image is a constant identifier and given two fibers, their string value is distinct up to isomorphism. (1.6.2) A
 **dominion's size** is the size of its arguments stream. (1.6.3) A **dominion's generalized domain**, or simply a
 **dominion's domain**, is the reduction of its argument stream. (1.6.4) The category of dominions is `Dom` (1.6.5)
