@@ -59,8 +59,12 @@ territory is described as *reining*, and a reigning regime is denoted a **domini
 (1.10.3) Then, define the **category of dominions** `Dom` by equivalence classes of dominions under the retreat functor.
 While inducing equivalence classes on objects, this preserves the morphisms of `Reg`. (1.10.4) 
 
-We refer to the category of presheaves on dominion, `[op Dom, Set]`, as the **category of domanial sets**
-and we denote it as `DomSet`. (1.11.1) This is a topos. (1.11.2) Domanial sets are our principal object of study. We
-seek to construct a direct definition for a morphism in `Dom`, demonstrate that `DomSet` encodes function call
-semantics with default values, and explore the enriching of `DomSet` over itself, as regular sets are a subtype of
-domanial sets. We also seek to explore codomanial sets, as the objects of `[Dom, Op Set]`. (1.11.3)
+We refer to the category of presheaves on dominions, `[op Dom, Set]`, as the **category of domanial sets** and we denote
+it as `DomSet`. (1.11.1) This is a topos. (1.11.2) **Codomanial sets** are defined as the objects in the category of
+copresheaves on dominions, `[Dom, op Set]`, denoted `CoDomSet`. (1.11.3)
+
+[A morphism in `Dom` that adds a value is known as an annexation. A morphism that does not is known as a reshuffling.]
+
+[Domanial sets are our principal object of study. We seek to construct a direct definition for a morphism in `Dom`,
+demonstrate that `DomSet` encodes function call semantics with default values, and explore the enriching of `DomSet`
+over itself, as regular sets are a subtype of domanial sets. We also seek to explore codomanial sets.]
