@@ -54,7 +54,7 @@ a symmetry interval of `y` so that `x ⊆ y`. This is simply due to the properti
 
 An argument of a regime that is isomorphic to `1` is denoted as **collapsed**. (1.10.1) A regime with no collapsed
 territory is described as *reining*, and a reigning regime is denoted a **dominion**. (1.10.2) The **retreat functor**
-`Ov : Reg -> Reg` precomposes a regime's argument stream with a monomorphism from `N+` to the non-collapsed territory.
+`Ret : Reg -> Reg` precomposes a regime's argument stream with a monomorphism from `N+` to the non-collapsed territory.
 (1.10.3) Then, define the **category of dominions** `Dom` by equivalence classes of dominions under the retreat functor.
 While inducing equivalence classes on objects, this preserves the morphisms of `Reg`. (1.10.4) 
 
