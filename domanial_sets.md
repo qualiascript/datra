@@ -12,6 +12,8 @@ be the result of reducing any `ArgList` with the product operator. This is the p
 values. In specific, some such identifiers are constant over its values, and we can denote it `CIden X`. This recovers
 pairs of identifier names and values of some type. This is the same as a function's domain written by arguments.
 
+[We nickname it dominion.]
+
 For instance, we could have function `sum : (x : Z), (y : Z) -> Z`, where `x`, `y` are constant identifiers. This
 function can be called with terms that inhabit it, which can be denoted `sum(x := 1, y := 2)`. This method also handles
 positional calling, by giving each argument given without a key identifier a positive integer value corresponding
