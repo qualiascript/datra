@@ -10,8 +10,9 @@ enclosed by backslashes at the start and end. As such, up to isomorphism, `\Hell
 
 An **identifier** is a dependent type, specifically, a string that depends on a type, `Iden :: Σ(x: Type) F x`, where
 `F : Str -> FinSet`. (1.2.1) A **constant identifier** `ΔIden` is an identifier with one fiber up to isomorphism, that
-is, an identifier whose string value is constant over its indexing. (1.2.2) A **type universe** is used implicitly as
-`Type`, given by some universe in a topos, i.e. a generalized Grothendieck Universe. (1.2.3)
+is, an identifier whose value is constant over its indexing. (1.2.2) A **constant identifier's string value** is the
+string value in its unique fiber (1.2.3) A **type universe** is used implicitly as `Type`, given by some universe in
+a topos, i.e. a generalized Grothendieck Universe. (1.2.4)
 
 An **argument stream** is the terminal coalgebra of endofunctor `F : 1 + Iden * F`. (1.3.1) The **conatural numbers** is
 given by extending the natural numbers set, denoted as **N**, with **N** itself. We denote it `N+ = N ∪ {N}`. (1.3.2)
@@ -21,18 +22,18 @@ argument stream** is a morphism `Args : N+ -> Iden`, i.e. a canonical indexing o
 
 A **conatural interval** is a subset of `N+`, whose category we refer to as `CoInter`, so that for each `C :: CoInter`,
 `x, y :: C`, for any `k :: N+` so that `x ⊆ k ⊆ y`, `k :: C`. A morphism in `CoInter` is given by set inclusion. (1.4.1)
-A **symmetry region** is a morphism `SR : N -> CoInter` with domain `dom`, so that for all `i, j :: dom`, `i ⊂ j`, we
-have `sup SR i ⊂ inf Sr j`, and for all `k :: dom` we have `inf SR k ⊂ sup SR k`. Here, `sup` and `inf` view the
-conatural interval as a total order. (1.4.2) A **symmetry interval** is an element of a symmetry region. (1.4.3)
+A **symmetry family** is a morphism `SR : N -> CoInter` with domain `dom` so that if `0 :: dom`, `0 :: SR 0`, and for
+all `i, j :: N` so that `i + 1 = j`, we have `(sup SR i) + 1 = inf Sr j`. Here, `sup` and `inf` view the conatural
+interval as a total order. (1.4.2) A **symmetry interval** is an element of a symmetry family. (1.4.3)
 
 The **size of an indexed argument stream** `size Args` is the supremum of its domain ordered by set inclusion. (1.5.1)
-The **maximum of a symmetry region** `max SR` is the supremum of the union of its symmetry intervals. (1.5.2)
+The **maximum of a symmetry family** `max SR` is the supremum of the union of its symmetry intervals. (1.5.2)
 
-A **Preregime** is an indexed argument stream along with a symmetry region `(Args, SR)`, so that `max SR ⊆ size Args`.
+A **Preregime** is an indexed argument stream along with a symmetry family `(Args, SR)`, so that `max SR = size Args`.
 (1.6.1) A **preregime's territory** is the image of its indexed argument stream. (1.6.2) A **preregime's arguments**
-are the objects in its territory. (1.6.3) A **preregime's size** is the size of its arguments stream. (1.6.4) A
-**regime** is a preregime with the property that, by precomposing its arguments stream with any of its symmetry
-intervals, the selected arguments are constant identifiers, all with a distinct string value. (1.6.5) 
+are the objects in its territory. (1.6.3) A **symmetry zone of a preregime** is given by the image of a symmetry 
+interval on the argument stream. (1.6.4) A **trivial symmetry zone** is one with cardinality `1`. (1.6.5) A **regime**
+is a preregime where all non-trivial symmetry zones consist of constant identifiers with distinct string values. (1.6.6)
 
 A regime's **symmetry objects** consists of the pointed symmetric groups on its symmetry intervals, with the point
 given by the totally ordered set of the symmetry interval, under the canonical natural number order, i.e. set inclusion.
@@ -46,11 +47,11 @@ regime** is one in which, given any symmetry interval `SI :: SR`, if `SI x < SI 
 so that `i` is part of the intersection of their domains, `x i < y i`, given by the order of the `Char` encoding. This
 order yields a **lexicographically canonical regime**. (1.8.3)
 
-The category of regimes is `Reg`. (1.6.5) A morphism in `Reg`, given by `x, y :: Reg`, `f: x -> y`, is given by a
+The category of regimes is `Reg`. (1.9.5) A morphism in `Reg`, given by `x, y :: Reg`, `f: x -> y`, is given by a
 permutation of `x` so that there exists an isomorphism `f' : x_p -> y` that preserves indexing order and for each
-`i :: size x`, `x_p i ⊆ y i`. We denote the first condition the **ordering condition**, and the second the **subtyping
-condition**. (1.9.1) Lemma: the ordering condition can be fulfilled iff for any symmetry interval of `x`, there exists
-a symmetry interval of `y` so that `x ⊆ y`. This is simply due to the properties of symmetric groups. (1.9.2)
+`i :: size x`, `x_p i ⊆ y i`. (1.9.1) A **symmetry site** of a regime is the indexed product of a symmetry interval with
+its symmetry zone. (1.9.2) Lemma: there is a morphism from `x` to `y` iff each symmetry site of `x` is a subset of a
+symmetry site of `y`. Furthermore, if it exists, this morphism is unique up to isomorphism. (1.9.3)
 
 An argument of a regime that is isomorphic to `1` is denoted as **collapsed**. (1.10.1) A regime with no collapsed
 territory is described as *reining*, and a reigning regime is denoted a **dominion**. (1.10.2) The **retreat functor**
