@@ -22,14 +22,14 @@ argument stream** is a morphism `Args : N+ -> Iden`, i.e. a canonical indexing o
 
 A **conatural interval** is a subset of `N+`, whose category we refer to as `CoInter`, so that for each `C :: CoInter`,
 `x, y :: C`, for any `k :: N+` so that `x ⊆ k ⊆ y`, `k :: C`. A morphism in `CoInter` is given by set inclusion. (1.4.1)
-A **symmetry family** is a morphism `SR : N -> CoInter` with domain `dom` so that if `0 :: dom`, `0 :: SR 0`, and for
+A **symmetry covering** is a morphism `SR : N -> CoInter` with domain `dom` so that if `0 :: dom`, `0 :: SR 0`, and for
 all `i, j :: N` so that `i + 1 = j`, we have `(sup SR i) + 1 = inf Sr j`. Here, `sup` and `inf` view the conatural
-interval as a total order. (1.4.2) A **symmetry interval** is an element of a symmetry family. (1.4.3)
+interval as a total order. (1.4.2) A **symmetry interval** is an element of a symmetry covering. (1.4.3)
 
 The **size of an indexed argument stream** `size Args` is the supremum of its domain ordered by set inclusion. (1.5.1)
-The **maximum of a symmetry family** `max SR` is the supremum of the union of its symmetry intervals. (1.5.2)
+The **maximum of a symmetry covering** `max SR` is the supremum of the union of its symmetry intervals. (1.5.2)
 
-A **Preregime** is an indexed argument stream along with a symmetry family `(Args, SR)`, so that `max SR = size Args`.
+A **Preregime** is an indexed argument stream along with a symmetry covering `(Args, SR)`, so that `max SR = size Args`.
 (1.6.1) A **preregime's territory** is the image of its indexed argument stream. (1.6.2) A **preregime's arguments**
 are the objects in its territory. (1.6.3) A **symmetry zone of a preregime** is given by the image of a symmetry 
 interval on the argument stream. (1.6.4) A **trivial symmetry zone** is one with cardinality `1`. (1.6.5) A **regime**
@@ -47,11 +47,11 @@ regime** is one in which, given any symmetry interval `SI :: SR`, if `SI x < SI 
 so that `i` is part of the intersection of their domains, `x i < y i`, given by the order of the `Char` encoding. This
 order yields a **lexicographically canonical regime**. (1.8.3)
 
-The category of regimes is `Reg`. (1.9.5) A morphism in `Reg`, given by `x, y :: Reg`, `f: x -> y`, is given by a
+The category of regimes is `Reg`. (1.9.1) A morphism in `Reg`, given by `x, y :: Reg`, `f: x -> y`, is given by a
 permutation of `x` so that there exists an isomorphism `f' : x_p -> y` that preserves indexing order and for each
-`i :: size x`, `x_p i ⊆ y i`. (1.9.1) A **region** of a regime is the product of a symmetry interval with
-its symmetry zone. (1.9.2) Lemma: there is a morphism from `x` to `y` iff each region of `x` is a subset of a
-region of `y`, on each projection. Furthermore, if it exists, this morphism is unique up to isomorphism. (1.9.3)
+`i :: size x`, `x_p i ⊆ y i`. (1.9.2) A **region** of a regime is the canonical isomorphism from a symmetry interval to
+its symmetry zone, seen as a set of pairs. (1.9.3) Lemma: there is a morphism from `x` to `y` iff each region of `x` is
+a subset of a region of `y`. Furthermore, if it exists, this morphism is unique up to isomorphism. (1.9.4)
 
 An argument of a regime that is isomorphic to `1` is denoted as **collapsed**. (1.10.1) A regime with no collapsed
 territory is described as *reigning*, and a reigning regime is denoted a **dominion**. (1.10.2) The **retreat functor**
@@ -63,8 +63,78 @@ We refer to the category of presheaves on dominions, `[op Dom, Set]`, as the **c
 it as `DomSet`. (1.11.1) This is a topos. (1.11.2) **Codomanial sets** are defined as the objects in the category of
 copresheaves on dominions, `[Dom, op Set]`, denoted `CoDomSet`. (1.11.3)
 
-[A morphism in `Dom` that adds a value is known as an annexation. A morphism that does not is known as a reshuffling.]
+## 2. Properties of Dominions
 
-[Domanial sets are our principal object of study. We seek to construct a direct definition for a morphism in `Dom`,
-demonstrate that `DomSet` encodes function call semantics with default values, and explore the enriching of `DomSet`
-over itself, as regular sets are a subtype of domanial sets. We also seek to explore codomanial sets.]
+Lemma 1.9.4 proof sketch: if a region is trivial (of trivial symmetry intervals), this reduces to subtyping at the same
+index. For a non-trivial region, since identifiers are constant and distinct, this induces a unique permutation. Each
+region has a unique permutation and the union of all zones is isomorphic to the argument stream. Thus, compose the
+permutations to a point in the regime group. This yields a regime permutation that subtypes at each point, and this
+permutation is unique. As such, we denote the condition of Lemma 1.9.4 the **compatibility condition** (2.1)
+
+A **dominion's size** is the size of its argument stream. (2.2.1) We denote a morphism `x, y :: Dom`, `f : x -> y` a
+**reshuffling** if `size x = size y`. This corresponds to a regime morphism, so that reshufflings are unique. (2.2.2)
+We denote a morphism in `Dom` an **annexation**, as it expands the territory. (2.2.3) Lemma: Each annexation in
+`Dom` corresponds to the inverse of a retreat in `Reg`, uniquely composed with a reshuffling. Proof sketch: by
+definition, a dominion is an equivalence class of regimes under retreat, and reshufflings are regime morphisms. (2.2.4)
+
+Given a regime, the retreat functor induces a subset of the argument stream. By topos logic, this is equivalent to a
+monomorphism `exp` into the argument stream, which we denote an **expansion** (2.3.1). As a retreat preserves order, so
+does an expansion. (2.3.2) Given the family of regimes that reshuffle into `x :: Dom` and retreat into `y :: Dom` with
+the same expansion `exp`, an annexation `f : y -> x` is uniquely given by a choice of collapsed territory, which we
+denote a **consolidation**. (2.3.3) Any annexation is given by an expansion, a consolidation and a reshuffling. (2.3.4)
+
+In fact, as any reshuffling is uniquely determined, an annexation in `Dom` is given by an expansion, i.e. an order
+preserving monomorphism between the dominions' territories, and a consolidation, as a morphism from `1` to the
+unselected section of the argument stream. An annexation is subject to the compatibility condition on its **expanded
+regions**, that is, morphisms from the image of its symmetry intervals under expansion, towards their canonical symmetry
+zones. Explicitly, for annexation `f : a -> b`, each expanded region of `a` is a subset of a region of `b`. (2.4)
+
+## 3. Properties of Domanial Sets
+
+Given a dominion `d :: Dom`, its Yoneda embedding `Yo d :: DomSet` contains all annexations with destination `d`.
+In particular, the **initial dominion**, the initial object in `Dom`, is given by the dominion with no territory, and
+its Yoneda embedding is isomorphic to `1`. (3.1.1) An annexation `an : 1 -> d` is a consolidation on `d`'s entire
+territory, given by `Yo d 1`, which by the Yoneda Lemma is isomorphic to `hom(1, Yo d)`. In other words, for
+`ds :: DomSet`, `f : 1 -> ds` is a choice of inhabitant for arguments of `ds`, or a term of type `ds`. (3.1.2)
+
+By the Density Theorem, all domanial sets are colimits on diagrams to the representable domanial sets. Any such colimit
+is given by a combination of coproducts and pushouts. (3.2.1) Coproducts in `DomSet` are denoted **sum types**, so that
+a domanial set subtypes a coproduct if it subtypes any of its inclusions. (3.2.2) Lemma: all pushouts of morphisms in
+`DomSet` are equivalent to pushouts of morphisms with origin `1`. Proof sketch: if the morphism family has origin `x`,
+perform the pushout of all morphisms `f : 1 -> x`, composed freely with the morphism family. (3.2.3)
+
+Then, a pushout of two domanial set terms is given by the minimal domanial set to include both. We denote this their
+**union**, with notation `a & b`. (3.3.1) As `DomSet` is a topos, it also has finite limits. The product of two domanial
+sets is a domanial set which requires both argument streams to be subtyped. If the argument streams are finite, this can
+be constructed as the sum type of the two possible concatenations of the streams. If the argument streams are each of
+size `1`, and consist of constant, distinct identifiers, their product yields a non-trivial symmetry region. (3.3.2)
+
+[more on union properties]
+
+As `DomSet` is a topos, its morphisms are also domanial sets. Given `x, f :: DomSet`, `f : a -> b`, `x : 1 -> X`, then
+`x . f` is defined iff `X = a`. If instead `X = b`, the pullback of `f` and `x` is the universal object `x'` so that
+`x' . f = x`. Note that `x'` could be `0`, the **initial domanial set**, if no solutions exist. (3.4.1) Semantically,
+`f` is a domanial set with **default values**, `x` inhabits all arguments of `f` including the default ones, and `x'`
+is inhabited exactly when the default values do not contradict the ones provided by `x`. (3.4.2)
+
+In more general terms, a pullback is defined on `f : a -> b`, `g : c -> b`, as the universal object `h` with projections
+`pr1 : h -> a`, `pr2 : h -> c` so that `pr1 . f = pr2 . g`. Semantically, if `h` is inhabited, it is the subtype of
+`f` and `g` with both their default values. (3.5.1) In this logic, a domanial set `x : 1 -> p` is a term of type `p`
+precisely if it fills all arguments with a default value. As such, we denote a term of a simplicial set type as a **map
+on a simplicial set**. We denote some other `y : a -> p` as a **partial map**, and `x` as a **total map**. (3.5.2)
+
+Let us denote `a <= b` as **domanial set inclusion**, the property of there being at least one morphism `f : a -> b`,
+and `a < b` **strict inclusion** the property of there being two distinct such morphisms. (3.6.1) Consider `f : a -> c`
+and `b :: DomSet` so that `b < c`. Lemma: there is a canonical morphism `h : b -> c`, which we denote the **canonical
+override** of `a` through `b`. Semantically, this represents a canonical way to override some, but not all, default
+values of a partial map, even as the partial maps of `a` and `b` are not in a subtyping relation. (3.6.2)
+
+Proof sketch, WIP:
+
+```
+a = (x : N := 1, y : N := 2)
+b = (x : N := 7)
+c = (x : N, y : N)
+a & b = (x : N := 1 | 7, N := 2)
+h = (b -> a & b) = (x : N := 7, y : N := 2)
+```
