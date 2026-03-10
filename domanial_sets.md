@@ -143,4 +143,6 @@ b' = (2 : N := 4)
 
 Lemma: if `a <> b` is inhabited, `a <> b = a << b = b << a`.
 
+Lemma: `a << b <= a & b <= a + b`. As such, if `a + b <= y`, `f : a -> y` induces `f : a & b -> y`, `f' : a << b -> y`.
+
 [explore unions more. maybe rewrite this section in a better ordering once you have a clear idea of all the operations]
