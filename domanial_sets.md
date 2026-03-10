@@ -49,9 +49,9 @@ order yields a **lexicographically canonical regime**. (1.8.3)
 
 The category of regimes is `Reg`. (1.9.5) A morphism in `Reg`, given by `x, y :: Reg`, `f: x -> y`, is given by a
 permutation of `x` so that there exists an isomorphism `f' : x_p -> y` that preserves indexing order and for each
-`i :: size x`, `x_p i ⊆ y i`. (1.9.1) A **symmetry site** of a regime is the indexed product of a symmetry interval with
-its symmetry zone. (1.9.2) Lemma: there is a morphism from `x` to `y` iff each symmetry site of `x` is a subset of a
-symmetry site of `y`. Furthermore, if it exists, this morphism is unique up to isomorphism. (1.9.3)
+`i :: size x`, `x_p i ⊆ y i`. (1.9.1) A **region** of a regime is the product of a symmetry interval with
+its symmetry zone. (1.9.2) Lemma: there is a morphism from `x` to `y` iff each region of `x` is a subset of a
+region of `y`, on each projection. Furthermore, if it exists, this morphism is unique up to isomorphism. (1.9.3)
 
 An argument of a regime that is isomorphic to `1` is denoted as **collapsed**. (1.10.1) A regime with no collapsed
 territory is described as *reining*, and a reigning regime is denoted a **dominion**. (1.10.2) The **retreat functor**
