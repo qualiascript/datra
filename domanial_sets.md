@@ -109,8 +109,6 @@ sets is a domanial set which requires both argument streams to be subtyped. If t
 be constructed as the sum type of the two possible concatenations of the streams. If the argument streams are each of
 size `1`, and consist of constant, distinct identifiers, their product yields a non-trivial symmetry region. (3.3.2)
 
-[more on union properties]
-
 As `DomSet` is a topos, its morphisms are also domanial sets. Given `x, f :: DomSet`, `f : a -> b`, `x : 1 -> X`, then
 `x . f` is defined iff `X = a`. If instead `X = b`, the pullback of `f` and `x` is the universal object `x'` so that
 `x' . f = x`. Note that `x'` could be `0`, the **initial domanial set**, if no solutions exist. (3.4.1) Semantically,
@@ -119,22 +117,28 @@ is inhabited exactly when the default values do not contradict the ones provided
 
 In more general terms, a pullback is defined on `f : a -> b`, `g : c -> b`, as the universal object `h` with projections
 `pr1 : h -> a`, `pr2 : h -> c` so that `pr1 . f = pr2 . g`. Semantically, if `h` is inhabited, it is the subtype of
-`f` and `g` with both their default values. (3.5.1) In this logic, a domanial set `x : 1 -> p` is a term of type `p`
+`f` and `g` with both their default values, noted as `f <> g`. (3.5.1) A domanial set `x : 1 -> p` is a term of type `p`
 precisely if it fills all arguments with a default value. As such, we denote a term of a simplicial set type as a **map
 on a simplicial set**. We denote some other `y : a -> p` as a **partial map**, and `x` as a **total map**. (3.5.2)
 
 Let us denote `a <= b` as **domanial set inclusion**, the property of there being at least one morphism `f : a -> b`,
-and `a < b` **strict inclusion** the property of there being two distinct such morphisms. (3.6.1) Consider `f : a -> c`
-and `b :: DomSet` so that `b < c`. Lemma: there is a canonical morphism `h : b -> c`, which we denote the **canonical
-override** of `a` through `b`. Semantically, this represents a canonical way to override some, but not all, default
-values of a partial map, even as the partial maps of `a` and `b` are not in a subtyping relation. (3.6.2)
+and `a < b` **strict inclusion** the property of there being two distinct such morphisms. (3.6.1) Lemma: for any
+`a, b :: DomSet`, there is a unique morphism `h : b -> a & b` which we denote the **override** of `a` through `b`,
+notated as `a << b`. Semantically, this represents a canonical way to override values of a partial map, even as the
+partial maps of `a` and `b` are not in a subtyping relation. Proof sketch: unions are pushouts from `1`. (3.6.2)
 
+Lemma: if `a : x -> y`, `b <= y`, then `a << b : x -> y`. Furthermore, if `a & b` is a total map, `a << b :: y`. (3.7.1)
 Proof sketch, WIP:
 
 ```
-a = (x : N := 1, y : N := 2)
-b = (x : N := 7)
-c = (x : N, y : N)
-a & b = (x : N := 1 | 7, N := 2)
-h = (b -> a & b) = (x : N := 7, y : N := 2)
+x = (2 : N)
+y = (0 : N, 1 : N, 2 : N)
+a = (0 : N := 1, 1 : N := 2, 2 : N)
+b = (1 : N := 3)
+(a << b) = (0 : N := 3, 1 : N := 2, 2 : N)
+
+b' = (2 : N := 4)
+(a << b') = (0 : N := 1, 1 : N := 2, 2 : N := 4)
 ```
+
+Lemma: if `a <> b` is inhabited, `a <> b = a << b = b << a`.
