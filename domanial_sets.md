@@ -103,6 +103,8 @@ a domanial set subtypes a coproduct if it subtypes any of its inclusions. (3.2.2
 `DomSet` are equivalent to pushouts of morphisms with origin `1`. Proof sketch: if the morphism family has origin `x`,
 perform the pushout of all morphisms `f : 1 -> x`, composed freely with the morphism family. (3.2.3)
 
+
+[NOTE: i dont think the product definition is correct? it might just be products componentwise pretty much]
 Then, a pushout of two domanial set terms is given by the minimal domanial set to include both. We denote this their
 **union**, with notation `a & b`. (3.3.1) As `DomSet` is a topos, it also has finite limits. The product of two domanial
 sets is a domanial set which requires both argument streams to be subtyped. If the argument streams are finite, this can
