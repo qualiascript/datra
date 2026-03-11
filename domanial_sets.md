@@ -30,7 +30,7 @@ defined shortly.
 1.4.2. A **regime's retreat morphism** is an order-preserving monomorphism `Retr : N+ -> Ind Re` which selects an object in a regime's
 indexing iff the argument of the corresponding region is not collapsed.
 
-1.4.2. The **retreat functor** `Ret : Reg -> Dom` maps a regime to its canonical dominion, by sending it to the composition of
+1.4.2. The **retreat function** `Ret : Reg -> Dom` maps a regime to its canonical dominion, by sending it to the composition of
 its retreat morphism with the regime. 
 
 1.4.3. The **category of dominions** `Dom` has its homsets `hom_Dom(a, b)` isomorphic to the morphisms in `Reg` with
