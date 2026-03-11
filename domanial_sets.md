@@ -47,6 +47,8 @@ to isomorphism with size 0, and as such it is isomorphic to `1`.
 1.4.6. The **category of codominions** is the opposite category of `Dom`, denoted `CoDom`. Morphisms in `CoDom` are
 denoted **coannexations**.
 
+[NOTE: REVERSE VARIANCE!!!!!!!!!!!!!!!!]
+
 1.5. The **category of domanial sets** is the category of presheaves on `Dom`, denoted `DomSet = [op Dom, Set]`. The
 **category of codomanial sets** is the category of copresheaves on `Dom`, or alternatively the category of presheaves
 on `CoDom`, denoted `CoDomSet = [Dom, op Set]`. Lemma: `DomSet` and `CoDomSet` are topoi. Proof: `DomSet` and `CoDomSet`
