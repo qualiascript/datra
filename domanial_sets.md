@@ -5,7 +5,7 @@
 1.1. The **conatural numbers** are the coproduct of the set of natural numbers with the singleton set containing the
 set of natural numbers. We denote it `N+ = N + {N}`
 
-1.2. A *universe* is the usual generalization of a Grothendieck Universe to any topos. We denote it `U`.
+1.2. A **universe** is the usual generalization of a Grothendieck Universe to any topos. We denote it `U`.
 
 1.3.1. A **regime** is an monomorphism `Re : N+ -> U`
 
