@@ -39,10 +39,10 @@ dominions. Given `X :: Dom`, let `Ret_X : X -> Dom` be the function that sends e
 `hom_Dom(X, Y)` is defined as the fiber of `Ret_X` at `Y`. 
 
 1.4.4. Lemma: a morphism `X, Y :: Dom`, `f : X -> Y` exists if there is an order-preserving monomorphism
-`f' : Ter Y -> Ter X`. Furthermore, given `f'`, let `NewTer` be the product of the regions of `Y` not selected by `f'`.
-Then, a morphism is given by a choice of `f'` along with a morphism `g : 1 -> NewTer`. `f'` is denoted an **expansion**
-and `g` a **consolidation**. Proof sketch: expansions are given by the retreat morphisms, consolidations are given by
-the values in the collapsed territory.
+`ex : Ter Y -> Ter X`. Furthermore, given `ex`, let `NewTer` be the product of the regions of `Y` not selected by `ex`,
+denoted as the **new territory**. Then, a morphism is given by a choice of `ex` along with a morphism
+`co : 1 -> NewTer`. `ex` is denoted an **expansion** and `co` a **consolidation**. Proof sketch: expansions are give
+by the retreat morphisms, consolidations are given by the values of the arguments the collapsed territory.
 
 1.4.5. The **weakly terminal dominion** is the weakly terminal object in `Dom`. It is the unique dominion with size `0`,
 and as such it is isomorphic to `1`.
