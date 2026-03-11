@@ -5,7 +5,7 @@
 1.1. The **conatural numbers** are the coproduct of the set of natural numbers with the singleton set containing the
 set of natural numbers. We denote it `N+ = N + {N}`
 
-1.2. A *universe* is the usual generalization of a Grothendieck Universe to any topos. We denote it `U`.
+1.2. A **universe** is the usual generalization of a Grothendieck Universe to any topos. We denote it `U`.
 
 1.3.1. A **regime** is an monomorphism `Re : N+ -> U`
 
@@ -27,10 +27,10 @@ that regimes are determined by their territory up to isomorphism. Given any `a, 
 1.4.1. A **dominion** is a regime with no collapsed regions. The category of dominions is denoted **Dom**, to be
 defined shortly.
 
-1.4.2. A **regime's retreat morphism** is a monomorphism `Retr : N+ -> Ind Re` which selects an object in a regime's
-indexing iff the argument of the corresponding region is collapsed.
+1.4.2. A **regime's retreat morphism** is an order-preserving monomorphism `Retr : N+ -> Ind Re` which selects an object in a regime's
+indexing iff the argument of the corresponding region is not collapsed.
 
-1.4.2. The **retreat functor** `Ret : Reg -> Dom` maps a regime to the dominion, by sending it to the composition of
+1.4.2. The **retreat function** `Ret : Reg -> Dom` maps a regime to its canonical dominion, by sending it to the composition of
 its retreat morphism with the regime. 
 
 1.4.3. The **category of dominions** `Dom` has its homsets `hom_Dom(a, b)` isomorphic to the morphisms in `Reg` with
