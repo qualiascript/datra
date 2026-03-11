@@ -41,7 +41,13 @@ indexing, denoted as an **expansion**, along with a morphism from `1` to the ter
 known as a **consolidation**. Proof sketch: expansions are given by retreat morphisms, and consolidations by the
 arguments the retreat morphism did not select, which by definition are uniquely inhabited.
 
+1.4.5. The **initial dominion** is the weakly initial object in the category of dominions. It is the unique dominion up
+to isomorphism with size 0, and as such it is isomorphic to `1`.
+
+1.4.6. The **category of codominions** is the opposite category of `Dom`, denoted `CoDom`. Morphisms in `CoDom` are
+denoted **coannexations**.
+
 1.5.1. The **category of domanial sets** is the category of presheaves on `Dom`, denoted `DomSet = [op Dom, Set]`. The
-**category of codomanial sets** is the category of copresheaves on `Dom`, denoted `CoDomSet = [Dom, op Set]`. Lemma:
-`DomSet` and `CoDomSet` are topoi. Proof: `DomSet` is a categories of presheaves, and all categories of presheaves are 
-topoi. `CoDomSet` is the opposite category of a topos, which is also a topos.
+**category of codomanial sets** is the category of copresheaves on `Dom`, or alternatively the category of presheaves
+on `CoDom`, denoted `CoDomSet = [Dom, op Set]`. Lemma: `DomSet` and `CoDomSet` are topoi. Proof: `DomSet` and `CoDomSet`
+are categories of presheaves, and all categories of presheaves are topoi.
