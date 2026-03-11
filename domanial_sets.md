@@ -43,5 +43,5 @@ arguments the retreat morphism did not select, which by definition are uniquely 
 
 1.5.1. The **category of domanial sets** is the category of presheaves on `Dom`, denoted `DomSet = [op Dom, Set]`. The
 **category of codomanial sets** is the category of copresheaves on `Dom`, denoted `CoDomSet = [Dom, op Set]`. Lemma:
-`DomSet` and `CoDomSet` are topoi. Proof: they are categories of presheaves, and all categories of presheaves are 
-topoi.
+`DomSet` and `CoDomSet` are topoi. Proof: `DomSet` is a categories of presheaves, and all categories of presheaves are 
+topoi. `CoDomSet` is the opposite category of a topos, which is also a topos.
