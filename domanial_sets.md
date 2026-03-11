@@ -39,6 +39,8 @@ dominions. Given `X :: Dom`, let `Ret_X : X -> Dom` be the function that sends e
 `hom_Dom(X, Y)` is defined as the fiber of `Ret_X` at `Y`. In other words, a morphism from `X :: Dom` to `Y :: Dom`
 is a manner by which, by collapsing some of `X`'s territory, its retreat is `Y`.
 
+
+[fix: is this true that it exists after the first condition?]
 1.4.4. Lemma: a morphism `X, Y :: Dom`, `f : X -> Y` exists if there is an order-preserving monomorphism
 `ex : Ter Y -> Ter X`. Furthermore, given `ex`, let `NewTer` be the product of the regions of `Y` not selected by `ex`,
 denoted as the **new territory**. Then, a morphism is given by a choice of `ex` along with a morphism
