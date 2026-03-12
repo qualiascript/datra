@@ -39,18 +39,21 @@ dominions. Given `X :: Dom`, let `Ret_X : X -> Dom` be the function that sends e
 `hom_Dom(X, Y)` is defined as the fiber of `Ret_X` at `Y`. In other words, a morphism from `X :: Dom` to `Y :: Dom`
 is a manner by which, by collapsing some of `X`'s territory, its retreat is `Y`.
 
-
-[fix: is this true that it exists after the first condition?]
 1.4.4. Lemma: a morphism `X, Y :: Dom`, `f : X -> Y` exists if there is an order-preserving monomorphism
-`ex : Ter Y -> Ter X`. Furthermore, given `ex`, let `NewTer` be the product of the regions of `Y` not selected by `ex`,
-denoted as the **new territory**. Then, a morphism is given by a choice of `ex` along with a morphism
-`co : 1 -> NewTer`. `ex` is denoted an **expansion** and `co` a **consolidation**. Proof sketch: expansions are give
-by the retreat morphisms, consolidations are given by the values of the arguments the collapsed territory.
+`ex : Ter Y -> Ter X`, sending each object of `Ter Y` to an object of `Ter X` it is a subobject of. Note that as `X` is
+a dominion, it has no collapsed territory. We denote `ex` an **expansion**. Proof sketch: this is induced by the
+composition of a retreat morphism with a regime morphism.
 
-1.4.5. The **weakly terminal dominion** is the weakly terminal object in `Dom`. It is the unique dominion with size `0`,
+1.4.5. Lemma: Given an expansion `ex : Ter Y -> Ter X`, let `NewTer` be the product of the regions of `X` not selected
+by `ex`, denoted as the **new territory**. Then, morphisms `f : X -> Y` on expansion `ex` are given by morphisms
+`co : 1 -> NewTer`. We denote `co` as a **consolidation**. Overall, a dominion morphism `f : X -> Y` is given by an
+expansion along with a suitable consolidation. Proof sketch: consolidations are the values of a regime that its retreat
+morphism forgets.
+
+1.4.6. The **weakly terminal dominion** is the weakly terminal object in `Dom`. It is the unique dominion with size `0`,
 and as such it is isomorphic to `1`.
 
-1.4.6. The **category of codominions** is the opposite category of `Dom`, denoted `CoDom`.
+1.4.7. The **category of codominions** is the opposite category of `Dom`, denoted `CoDom`.
 
 1.5. The **category of domanial sets** is the category of presheaves on `Dom`, denoted `DomSet = [op Dom, Set]`. The
 **category of codomanial sets** is the category of copresheaves on `Dom`, or alternatively the category of presheaves
