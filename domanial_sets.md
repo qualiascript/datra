@@ -21,7 +21,7 @@ set of natural numbers. We denote it `N+ = N + {N}`
 
 1.3.7. The **category of regimes** `Reg` consists of morphisms `f : a -> b` where `a` and `b` have the same size and
 `a`'s territory is a subobject of `b`'s territory. Note that two regimes with the same territory are isomorphic, so
-that regimes are determined by their territory up to isomorphism. Given any `a, b : Reg`, if there is a morphism
+that regimes are determined by their territory up to isomorphism. Given any `a, b :: Reg`, if there is a morphism
 `f : a -> b`, it is unique up to isomorphism.
 
 1.3.8. A **collapsed region of a regime** is a region whose argument is isomorphic to `1`, that is, has a unique
