@@ -55,17 +55,72 @@ of `X` whose fiber is uninhabited. We denote it `NewTer ex`
 We denote `co` as a **consolidation**. Overall, a dominion morphism `f : X -> Y` is given by an expansion along with a
 suitable consolidation. Proof sketch: consolidations are the values of a regime that its retreat morphism forgets.
 
-1.4.7. An **annexation** is a morphism in `Dom`, viewed as an expansion along with a suitable consolidation.
+1.4.7. An **annexation** is a morphism in `Dom`, viewed as an expansion along with a suitable consolidation. Lemma:
+up to isomorphism, annexations are given by consolidations. Proof sketch: given any consolidation, one can retrieve its
+corresponding expansion by the indexing of the territory not in the new territory.
 
-1.4.8. The **weakly terminal dominion** is the weakly terminal object in `Dom`. It is the unique dominion with size `0`,
-and as such it is isomorphic to `1`.
+1.4.8. A **reshuffling** is an annexation with consolidation isomorphic to `1`. As such, it is a morphism in `Dom`
+between dominions with the same size. Lemma: reshufflings are unique up to isomorphic. Proof: applying (1.4.7).
 
-1.4.9. The **category of codominions** is the opposite category of `Dom`, denoted `CoDom`. Its objects are
+1.4.9. The **empty dominion** is the weakly terminal object in `Dom`. It is the unique dominion with size `0`, and as
+such it is isomorphic to `1`.
+
+1.5.1. The **category of codominions** is the opposite category of `Dom`, denoted `CoDom`. Its objects are
 **codominions**.
 
-1.5.1. The **category of domanial sets** is the category of presheaves on `Dom`, denoted `DomSet = [op Dom, Set]`. The
+1.5.2. The **category of domanial sets** is the category of presheaves on `Dom`, denoted `DomSet = [op Dom, Set]`. The
 **category of codomanial sets** is the category of copresheaves on `Dom`, or alternatively the category of presheaves
 on `CoDom`, denoted `CoDomSet = [Dom, op Set]`.
 
-1.5.2. Lemma: `DomSet` and `CoDomSet` are topoi. Proof: `DomSet` and `CoDomSet` are categories of presheaves, and all
+1.5.3. Lemma: `DomSet` and `CoDomSet` are topoi. Proof: `DomSet` and `CoDomSet` are categories of presheaves, and all
 categories of presheaves are topoi.
+
+## 2. Domanial Sets
+
+2.1.1. A **representable domanial set** is the Yoneda embedding of a dominion.
+
+2.1.2. A **representable annexation** is an inhabitant of a representable domanial set.
+
+2.1.3. A **canonical domanial set** is a representable annexation, viewed as including representable domanial sets
+through identity morphisms.
+
+2.1.4. Lemma: all small sets are domanial sets. Proof: the constant presheaves are domanial sets.
+
+2.1.5. A **hereditary category of dominions** is a category of dominions enriched on domanial sets. Its objects are
+hereditary dominions. A **hereditary domanial set** is a presheaf on a hereditary category of dominions. We will
+henceforth assume dominions and domanial sets are hereditary unless stated otherwise.
+
+2.1.6. The **empty domanial set** `Em :: DomSet` is the Yoneda embedding of the empty dominion.
+
+2.1.7. The **territory of a canonical domanial set** `f : X -> Y` is the territory of `X` as a dominion. Note that this
+is not a definition for the territory of any domanial set.
+
+2.1.8. An **inhabitant of a domanial set** `X :: DomSet` is a morphism `f : Em -> X`. Lemma: If `X` is canonical, `f`
+is an annexation whose expansion is empty, and as such the consolidation is exactly an inhabitant of `X`'s territory.
+As such, if `X` is canonical `hom(Em, X) ~= Ter X`. Proof: Yoneda embeddings are full and faithful.
+
+2.2.1. Lemma: All domanial sets are colimits over the canonical domanial sets. Proof: By the density theorem.
+
+2.2.2. Lemma: All domanial sets are formed by the free application coproducts and pushouts on the canonical domanial
+sets. Proof: all colimits can be formed in this manner.
+
+2.2.3. A **domanial sum** is the coproduct of canonical domanial sets. Lemma: the coproduct of domanial sums is a
+domanial sum. Proof sketch: for any `X :: DomSet`, `f : +DS -> X` is isomorphic to a family `f_i : DS_i -> X`. If
+`DS_i` is canonical for all `i`, it is trivially a domanial sum. Otherwise, `f_i : DS_i -> X` is itself a family
+`f_i_j : DS_i_j -> X` where `f_i_j` are canonical, and as such forms a domanial sum.
+
+2.2.4. The **Atlas of a domanial sum** is a morphism `Atl : +DS -> U` mapping each underlying canonical domanial set
+the domanial sum comprises to its territory. Lemma: All domanial sums have an atlas. Proof: trivial.
+
+2.2.5. The **Atlas theorem** states that pushouts of domanial sets with atlases have an atlas. As a corollary, all
+domanial sets have an atlas. Proof sketch: Given a collection of domanial sets `DS_i :: DomSet`, so that
+`DS_i : X -> Y_i`, their pushout is the domanial set `&DS :: DomSet` along with a collection of morphisms
+`&DS_i : Y_i -> &DS` with the universal property that for any `i`, `DS_i . &DS_i` is equal. As canonical annexations
+are given by their consolidations, `DS_i : X -> Y_i` is given by consolidations on each territory. In order for `&DS`
+to be minimal, on each `Ter`, its atlas is given the wide pushout of `Ter` with the consolidations of all `DS_i` on
+`Ter`. Then, by the Density Theorem, all domanial sets have an atlas.
+
+2.3.1. A **coherent domanial set** is a domanial set where all territories in its atlas are pairwise disjoin. In other
+words, given any two territories in the atlas, their pushout starting in `1` is uninhabited. Lemma: given a coherent
+domanial set `X :: DomSet`, `hom(Em, X)` is isomorphic to the pushout of `hom(1, Ter)` for each `Ter :: Atl X`.
+Proof: as there is no overlap, the pushout is isomorphic to the coproduct, which forms the inhabitants of `X`.
