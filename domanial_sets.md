@@ -112,15 +112,27 @@ domanial sum. Proof sketch: for any `X :: DomSet`, `f : +DS -> X` is isomorphic 
 2.2.4. The **Atlas of a domanial sum** is a morphism `Atl : +DS -> U` mapping each underlying canonical domanial set
 the domanial sum comprises to its territory. Lemma: All domanial sums have an atlas. Proof: trivial.
 
-2.2.5. The **Atlas theorem** states that pushouts of domanial sets with atlases have an atlas. As a corollary, all
-domanial sets have an atlas. Proof sketch: Given a collection of domanial sets `DS_i :: DomSet`, so that
+2.2.5. A **cartographic domanial set** is a domanial set that has an atlas. That is, it is a domanial set which is
+fully defined by its underlying territories, along with annexations from each territory in its origin to a territory
+in its destination.
+
+2.2.6. The **Cartography theorem** states that pushouts of cartographic domanial sets are cartographic. As a corollary,
+all domanial sets are cartographic. Proof sketch: Given a collection of domanial sets `DS_i :: DomSet`, so that
 `DS_i : X -> Y_i`, their pushout is the domanial set `&DS :: DomSet` along with a collection of morphisms
 `&DS_i : Y_i -> &DS` with the universal property that for any `i`, `DS_i . &DS_i` is equal. As canonical annexations
 are given by their consolidations, `DS_i : X -> Y_i` is given by consolidations on each territory. In order for `&DS`
 to be minimal, on each `Ter`, its atlas is given the wide pushout of `Ter` with the consolidations of all `DS_i` on
 `Ter`. Then, by the Density Theorem, all domanial sets have an atlas.
 
-2.3.1. A **coherent domanial set** is a domanial set where all territories in its atlas are pairwise disjoin. In other
-words, given any two territories in the atlas, their pushout starting in `1` is uninhabited. Lemma: given a coherent
-domanial set `X :: DomSet`, `hom(Em, X)` is isomorphic to the pushout of `hom(1, Ter)` for each `Ter :: Atl X`.
-Proof: as there is no overlap, the pushout is isomorphic to the coproduct, which forms the inhabitants of `X`.
+2.3.1. A **disputed territory** of an atlas is an isomorphism of inhabitants of two territories with distinct indexing.
+A domanial set has disputed territories iff for `D :: DomSet`, `A = Atl Dom`, there is `i, j :: FinSet`, `i` distinct
+from `j`, so that the pullback of `[1, A i]` and `[1, A j]` is inhabited. 
+
+2.3.2. A **serene domanial set** is a domanial set with no disputed territories. As such, a serene domanial set has the
+property that the territories of its atlas are pairwise disjoint. Lemma: given a coherent domanial set `X :: DomSet`,
+`hom(Em, X)` is isomorphic to the pushout of `hom(1, Ter)` for each `Ter :: Atl X`. Proof: as the territories are 
+pairwise disjoint, the pushout is isomorphic to the coproduct of territories, which forms the inhabitants of `X`.
+
+2.3.3. The **Separation Lemma** states that, given two domanial sets `a, b :: DomSet` and a morphism `f : a -> b`,
+if `b` is serene, `f` is fully determined by a collection of consolidations on each of the territories of `Atl a`,
+where each consolidation is valid only for a unique territory of `Atl b`. Proof: trivial as `b` is serene.
