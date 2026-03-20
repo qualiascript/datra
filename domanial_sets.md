@@ -124,9 +124,8 @@ are given by their consolidations, `DS_i : X -> Y_i` is given by consolidations 
 to be minimal, on each `Ter`, its atlas is given the wide pushout of `Ter` with the consolidations of all `DS_i` on
 `Ter`. Then, by the Density Theorem, all domanial sets have an atlas.
 
-2.3.1. A **disputed territory** of an atlas is an isomorphism of inhabitants of two territories with distinct indexing.
-A domanial set has disputed territories iff for `D :: DomSet`, `A = Atl Dom`, there is `i, j :: FinSet`, `i` distinct
-from `j`, so that the pullback of `[1, A i]` and `[1, A j]` is inhabited. 
+2.3.1. A **disputed territory** of an atlas is defined as follows: for `D :: DomSet`, `A = Atl Dom`, `i, j :: FinSet`,
+`i` distinct from `j`, a disputed territory is an inhabited pullback of `[1, A i]` and `[1, A j]`.
 
 2.3.2. A **serene domanial set** is a domanial set with no disputed territories. As such, a serene domanial set has the
 property that the territories of its atlas are pairwise disjoint. Lemma: given a coherent domanial set `X :: DomSet`,
@@ -139,7 +138,8 @@ where each consolidation is valid only for a unique territory of `Atl b`. Proof:
 
 2.3.4. Lemma: if `f : x -> y` is a domanial set, if `x` is serene, so is `f`. Proof: trivial.
 
-2.3.5. A **strongly serene domanial set** is a serene domanial set whose target is serene.
+2.3.5. A **strongly serene domanial set** is a serene domanial set whose target is serene. Lemma: if `y` is serene,
+domanial set `f : x -> y` is strongly serene. Proof: separation is preserved.
 
 2.4.1. Given a collection of domanial sets `DS`, their product `*DS` is the domanial set with the universal property
 that a morphism `f: x -> *DS` is a collection of morphisms `f_i : x -> DS_i` for all `i`. Cartographically, its
