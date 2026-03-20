@@ -136,3 +136,23 @@ pairwise disjoint, the pushout is isomorphic to the coproduct of territories, wh
 2.3.3. The **Separation Lemma** states that, given two domanial sets `a, b :: DomSet` and a morphism `f : a -> b`,
 if `b` is serene, `f` is fully determined by a collection of consolidations on each of the territories of `Atl a`,
 where each consolidation is valid only for a unique territory of `Atl b`. Proof: trivial as `b` is serene.
+
+2.3.4. Lemma: if `f : x -> y` is a domanial set, if `x` is serene, so is `y`. Proof: trivial.
+
+2.4.1. Given a collection of domanial sets `DS`, their product `*DS` is the domanial set with the universal property
+that a morphism `f: x -> *DS` is a collection of morphisms `f_i : x -> DS_i` for all `i`. Cartographically, its
+territories are the products freely generated on each inhabitant of a section of the family of atlases of its
+underlying domanial sets, that is, a collection of territories. Lemma: The product of serene domanial sets is serene.
+Proof sketch: this can be seen as a consequence of products commuting with coproducts when atomic.
+
+2.4.2. Given a collection of domanial sets `DS` with the same target, that is, `DS_i : X_i -> Y`, their pullback,
+denoted `<>DS`, is the universal object with the property that, for each projection `p_i : <>DS -> X_i`, the composition
+`p_i . DS_i` is equal. A **serene pullback** is a pullback of morphisms with serene origins and a serene target.
+
+2.4.3. Lemma: All serene pullbacks are given cartographically as the domanial set whose territories are given by the
+pullback of all annexations with origin in one of the atlases of the origin of a morphism the pullback is calculated
+on, and target as a given territory of the pullback's target. Proof sketch: by separation.
+
+2.4.4. Lemma: given a serene pullback whose target has an atlas with exactly one territory, it is the domanial set
+with one territory whose consolidation is the pushout of all consolidations, or `0` if such a domanial set does not
+exist. Proof sketch: by separation.
