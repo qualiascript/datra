@@ -137,7 +137,7 @@ pairwise disjoint, the pushout is isomorphic to the coproduct of territories, wh
 if `b` is serene, `f` is fully determined by a collection of consolidations on each of the territories of `Atl a`,
 where each consolidation is valid only for a unique territory of `Atl b`. Proof: trivial as `b` is serene.
 
-2.3.4. Lemma: if `f : x -> y` is a domanial set, if `x` is serene, so is `y`. Proof: trivial.
+2.3.4. Lemma: if `f : x -> y` is a domanial set, if `x` is serene, so is `f`. Proof: trivial.
 
 2.4.1. Given a collection of domanial sets `DS`, their product `*DS` is the domanial set with the universal property
 that a morphism `f: x -> *DS` is a collection of morphisms `f_i : x -> DS_i` for all `i`. Cartographically, its
