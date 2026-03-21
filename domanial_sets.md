@@ -127,19 +127,19 @@ to be minimal, on each `Ter`, its atlas is given the wide pushout of `Ter` with 
 2.3.1. A **disputed territory** of an atlas is defined as follows: for `D :: DomSet`, `A = Atl Dom`, `i, j :: FinSet`,
 `i` distinct from `j`, a disputed territory is an inhabited pullback of `[1, A i]` and `[1, A j]`.
 
-2.3.2. A **serene domanial set** is a domanial set with no disputed territories. As such, a serene domanial set has the
-property that the territories of its atlas are pairwise disjoint. Lemma: given a coherent domanial set `X :: DomSet`,
-`hom(Em, X)` is isomorphic to the pushout of `hom(1, Ter)` for each `Ter :: Atl X`. Proof: as the territories are 
-pairwise disjoint, the pushout is isomorphic to the coproduct of territories, which forms the inhabitants of `X`.
+2.3.2. A **natively serene domanial set** is a domanial set with no disputed territories. As such, a serene domanial
+set has the property that the territories of its atlas are pairwise disjoint. Lemma: given a coherent domanial set
+`X :: DomSet`, `hom(Em, X)` is isomorphic to the pushout of `hom(1, Ter)` for each `Ter :: Atl X`. Proof: as the
+territories are pairwise disjoint, the pushout is isomorphic to the coproduct of territories, which forms the
+inhabitants of `X`.
 
 2.3.3. The **Separation Lemma** states that, given two domanial sets `a, b :: DomSet` and a morphism `f : a -> b`,
 if `b` is serene, `f` is fully determined by a collection of consolidations on each of the territories of `Atl a`,
 where each consolidation is valid only for a unique territory of `Atl b`. Proof: trivial as `b` is serene.
 
-2.3.4. Lemma: if `f : x -> y` is a domanial set, if `x` is serene, so is `f`. Proof: trivial.
+2.3.4. Lemma: if `f : x -> y` is a domanial set, if `x` is natively serene, so is `f`. Proof: trivial.
 
-2.3.5. A **strongly serene domanial set** is a serene domanial set whose target is serene. Lemma: if `y` is serene,
-domanial set `f : x -> y` is strongly serene. Proof: separation is preserved.
+2.3.5. A **serene domanial set** is a domanial set `f : x -> y` so that `x` and `y` are natively serene.
 
 2.4.1. Given a collection of domanial sets `DS`, their product `*DS` is the domanial set with the universal property
 that a morphism `f: x -> *DS` is a collection of morphisms `f_i : x -> DS_i` for all `i`. Cartographically, its
