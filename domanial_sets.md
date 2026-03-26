@@ -217,9 +217,9 @@ We may also simplify it to `A | B`, isomorphic to `B | A`. We denote an **indexe
 along with a canonical atlas indexing, which can be constructed using the `|` operator. As such, serene domanial sets
 are exactly the domanial sets that do not require an explicit indexing in order to apply to some value.
 
-3.4.5. Given a collection of domanial sets, let us denote federalization in another manner: as the full denotation of
-each partial map, separated by `,` and enclosed in `{}`. For instance, if `A = (N)`, `B = (N * N)`, denote `A + B` as
-`{N, N * N}`. We have that `{N, N * N} = {N * N, N}`. By extension, all atlas indexings are isomorphic, and the
-collection of atlas indexings for a federalization of `K` objects is exactly the symmetry group with cardinality `K`.
-As such, a federalized domanial set is alternatively a **partial map with variable argument order**, and if it is
-serene, it is a partial map with variable argument order that can be automatically pattern-matched to any input value.
+3.4.5. Given a collection of domanial sets, let us denote a federalization that results to a serene domanial set in
+another manner: as the full denotation of each partial map, separated by `,` and enclosed in `{}`. For instance, if
+`A = (N)`, `B = (N * N)`, denote `A + B` as `{N, N * N}`. We have that `{N, N * N} = {N * N, N}`. By extension, all
+atlas indexings are isomorphic, and the collection of atlas indexings for a federalization of `K` objects is exactly
+the symmetry group with cardinality `K`. As such, a serene domanial set is alternatively a **partial map with
+variable argument order** that can be automatically pattern-matched for any given input value.
