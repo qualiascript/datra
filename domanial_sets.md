@@ -188,6 +188,11 @@ annexation at this territory is given by a morphism from the territory to a subo
 annexation targets. We will come back for a full definition of domanial unions once we explore the subobject classifier
 of `DomSet`. Proof sketch: the coproduct case occurs when all consolidations are distinct on each region.
 
+3.3.7. Lemma: `Set` is a reflective subcategory of `DomSet`. Proof: the constant presheaves in `DomSet` trivially
+respect the sheaf condition, as all amalgamations are unique due to there only being one value in the presheaf at any
+point. From this point onwards, let us consider `DomSet` to be a category enriched over `DomSet`, which we refer to as
+**hereditary domanial sets**. As such, the territories of domanial sets are themselves domanial sets.
+
 3.4.1. A representable domanial set is, by definition, given by an indexed territory. If the indexing is finite, this
 can be denoted, in full, as follows: at each indexing `i`, write `i of Ter_i` for the region at that index, delimitated
 by commas, all enclosed by parentheses. For instance: `(0 of N, 1 of N * N)`. In fact, as the indexing is inferrable,
