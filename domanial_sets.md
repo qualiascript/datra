@@ -137,7 +137,7 @@ Atlas indexing being monic, as each territory is distinct at the indexing of the
 2.3.4. Lemma: the federalization of a predomanial set with no disputed territories is isomorphic to the original
 predomanial set. Proof sketch: the atlas indexing is uniquely determined on each inbound morphism.
 
-# 3. Domanial Sets
+## 3. Domanial Sets
 
 3.1.1. Given a dominion, let a **region selection** be a monomorphism whose destination is the dominion's regions.
 
