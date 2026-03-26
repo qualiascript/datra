@@ -159,24 +159,57 @@ the `DomSet` topos.
 
 3.2.2. **Federalization lemma**: the coproduct of domanial set is their federalization. Proof sketch: domanial sets are
 cartographic and have no disputed territory, as each matching family has a unique amalgamation. As such, federalization
-is the result of sheafification of the predomanial sum. As such, we consider federalization to be a morphism in the
-category of predomanial sets.
+is the result of sheafification of the predomanial sum. Hence, we consider a federalization to be a morphism in the
+category of predomanial sets. 
 
 3.2.3. A **serene domanial set** is a domanial set that is isomorphic to the predomanial sum of its components. Viewed
 as a predomanial set, a serene domanial set's federalization is the identity morphism, which we refer to as a **trivial
 federalization**, and as such it has no disputed territories.
 
-3.3.1. Given a collection of domanial sets `DS`, their product `*DS` is the domanial set with the universal property
-that a morphism `f: x -> *DS` is a collection of morphisms `f_i : x -> DS_i` for all `i`. Cartographically, its
-territories are the products freely generated on each inhabitant of a section of the family of atlases of its
-underlying domanial sets, that is, a collection of territories.
+3.3.1. Given a collection of domanial sets `DS`, we denote its coproduct, referred to as its **federalization** or
+**domanial sum**, as `+DS`.
 
-3.3.2. Given a collection of domanial sets `DS` with the same target, that is, `DS_i : X_i -> Y`, their pullback,
+3.3.2. Given a collection of domanial sets `DS`, their product `*DS`, denoted a **domanial product**, is the domanial
+set with the universal property that a morphism `f: x -> *DS` is a collection of morphisms `f_i : x -> DS_i` for all
+`i`. Cartographically, its territories are the products freely generated on each inhabitant of a section of the family
+of atlases of its underlying domanial sets, that is, a collection of territories.
+
+3.3.4. Given a collection of domanial sets `DS` with the same target, that is, `DS_i : X_i -> Y`, their pullback,
 denoted `<>DS`, is the universal object with the property that, for each projection `p_i : <>DS -> X_i`, the composition
 `p_i . DS_i` is equal. Cartographically, the pullback is the domanial set whose territories are given by the pullback
-of all annexations with origin in one of the atlases of some `X_i`, and target as a given territory of `Y`. 
+of all annexations with origin in one of the atlases of some `X_i`, and target as a given territory of `Y`. We refer to
+it as a **domanial intersection**.
 
-3.3.3. Given a pullback whose target has an atlas with exactly one territory, it is the domanial set with one territory
-whose consolidation is the pushout of all consolidations, or `0` if such a domanial set does not exist. By
+3.3.5. Given a pullback whose target has an atlas with exactly one territory, it is the domanial set with one territory
+whose consolidation is the pushout of all consolidations, or `0` if such a domanial set does not exist. By 
 federalization, any pullback can be calculated territory-wise using this method. Note that if any territory is `0`, so
 is the overall pullback.
+
+3.3.6. Given a collection of domanial sets `DS` with the same origin, that is, `DS_i : X -> Y_i`, their pushout,
+denoted `&DS`, is denoted the **domanial union**. It is calculated territory-wise by 2.2.6, as the wide pushout of each
+territory along with their consolidations. Lemma: Given one territory and a collection of consolidations, the annexation
+at this territory is given by a morphism from the territory to the federalization of the annexation targets. Proof
+sketch: such a federalization is isomorphic to the minimal object with the required universal property. 
+
+3.4.1. A representable domanial set is, by definition, given by an indexed territory. If the indexing is finite, this
+can be denoted, in full, as follows: at each indexing `i`, write `i of Ter_i` for the region at that index, delimitated
+by commas, all enclosed by parentheses. For instance: `(0 of N, 1 of N * N)`. In fact, as the indexing is inferrable,
+this can be simplified further to `(N, N * N)`, however it is useful to explicitly denote the indexing in some cases.
+
+3.4.2. A canonical domanial set has in addition consolidation information. Without loss of generality, one can indicate
+the consolidations at each region by writing `:= v`, where `v` is the value picked by the consolidation. For instance,
+`(0 of N := 2, 1 of N * N)` denotes a canonical domanial set. Semantically, this is a **partial map**, and in fact,
+all domanial sets are collections of partial maps respecting the sheaf condition, i.e. no disputed territory.
+
+3.4.3. Each of the operations of domanial sum `+DS`, domanial product `*DS`, domanial union `&DS` and domanial
+intersection `<>DS`, can also be denoted infix when applied to two domanial sets, e.g. `A + B`. Furthermore, each of
+these operations is associative, and can be calculated for finite objects by repeated application. As such, the infix
+notation acts as the canonical form over finite domanial sets. Over infinite collections, the prefix form may also be
+used.
+
+3.4.4. Federalization may be denoted by introducing an atlas indexing, however it is important to note that all
+indexings produce isomorphic domanial sets. We may deliniate different territories as `|` and indicate the indexing
+using the `of` keyword, so that `A + B` can be denoted `0 of A | 1 of B`, which is isomorphic to `0 of B | 1 of A`.
+We may also simplify it to `A | B`, isomorphic to `B | A`. We denote an **indexed domanial set** as a domanial set along
+with a canonical atlas indexing, which can be constructed using the `|` operator. As such, serene domanial sets are
+exactly the domanial sets that do not require an explicit indexing in order to apply to some value.
