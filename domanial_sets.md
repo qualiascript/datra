@@ -97,8 +97,8 @@ territory. As such, if `X` is canonical `hom(Em, X) ~= Ter X`. Proof: Yoneda emb
 
 2.2.1. Lemma: All predomanial sets are colimits over the canonical predomanial sets. Proof: By the density theorem.
 
-2.2.2. Lemma: All predomanial sets are formed by the free application coproducts and pushouts on the canonical domanial
-sets. Proof: all colimits can be formed in this manner.
+2.2.2. Lemma: All predomanial sets are formed by the free application of coproducts and pushouts on the canonical
+domanial sets. Proof: all colimits can be formed in this manner.
 
 2.2.3. A **predomanial sum** is the coproduct of canonical predomanial sets. Lemma: the coproduct of predomanial sums
 is a predomanial sum. Proof sketch: for any `X :: PreDomSet`, `f : +DS -> X` is isomorphic to a family
