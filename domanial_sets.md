@@ -82,16 +82,12 @@ sets through identity morphisms.
 
 2.1.4. Lemma: all small sets are predomanial sets. Proof: the constant presheaves are predomanial sets.
 
-2.1.5. A **hereditary category of dominions** is a category of dominions enriched on predomanial sets. Its objects are
-hereditary dominions. A **hereditary predomanial set** is a presheaf on a hereditary category of dominions. We will
-henceforth assume dominions and predomanial sets are hereditary unless stated otherwise.
+2.1.5. The **empty predomanial set** `Em :: PreDomSet` is the Yoneda embedding of the empty dominion.
 
-2.1.6. The **empty predomanial set** `Em :: PreDomSet` is the Yoneda embedding of the empty dominion.
-
-2.1.7. The **territory of a canonical predomanial set** `f : X -> Y` is the territory of `X` as a dominion. Note that
+2.1.6. The **territory of a canonical predomanial set** `f : X -> Y` is the territory of `X` as a dominion. Note that
 this is not a definition for the territory of any predomanial set.
 
-2.1.8. An **inhabitant of a predomanial set** `X :: PreDomSet` is a morphism `f : Em -> X`. Lemma: If `X` is canonical,
+2.1.7. An **inhabitant of a predomanial set** `X :: PreDomSet` is a morphism `f : Em -> X`. Lemma: If `X` is canonical,
 `f` is an annexation whose expansion is empty, and as such the consolidation is exactly an inhabitant of `X`'s
 territory. As such, if `X` is canonical `hom(Em, X) ~= Ter X`. Proof: Yoneda embeddings are full and faithful.
 
