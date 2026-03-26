@@ -159,11 +159,12 @@ the `DomSet` topos.
 
 3.2.2. **Federalization lemma**: the coproduct of domanial set is their federalization. Proof sketch: domanial sets are
 cartographic and have no disputed territory, as each matching family has a unique amalgamation. As such, federalization
-is the result of sheafification of the predomanial sum.
+is the result of sheafification of the predomanial sum. As such, we consider federalization to be a morphism in the
+category of predomanial sets.
 
-3.2.3. A **serene domanial set** is a domanial set that is isomorphic to the predomanial sum of its components. As
-such, a serene domanial set is a domanial set with trivial federalization, or one with no disputed territories as
-a predomanial set.
+3.2.3. A **serene domanial set** is a domanial set that is isomorphic to the predomanial sum of its components. Viewed
+as a predomanial set, a serene domanial set's federalization is the identity morphism, which we refer to as a **trivial
+federalization**, and as such it has no disputed territories.
 
 3.3.1. Given a collection of domanial sets `DS`, their product `*DS` is the domanial set with the universal property
 that a morphism `f: x -> *DS` is a collection of morphisms `f_i : x -> DS_i` for all `i`. Cartographically, its
