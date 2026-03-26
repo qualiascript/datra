@@ -68,93 +68,114 @@ such it is isomorphic to `1`.
 1.4.1. The **category of codominions** is the opposite category of `Dom`, denoted `CoDom`. Its objects are
 **codominions**.
 
-1.4.2. The **category of domanial sets** is the category of presheaves on `Dom`, denoted `DomSet = [op Dom, Set]`. The
-**category of codomanial sets** is the category of copresheaves on `Dom`, or alternatively the category of presheaves
-on `CoDom`, denoted `CoDomSet = [Dom, op Set]`.
+1.4.2. The **category of predomanial sets** is the category of presheaves on `Dom`, denoted `PrePreDomSet = [op Dom, Set]`.
+Lemma: `PrePreDomSet` is a topos. Proof: it is a category of presheaves.
 
-1.4.3. Lemma: `DomSet` and `CoDomSet` are topoi. Proof: `DomSet` and `CoDomSet` are categories of presheaves, and all
-categories of presheaves are topoi.
+## 2. Predomanial sets
 
-## 2. Domanial Sets
+2.1.1. A **representable predomanial set** is the Yoneda embedding of a dominion.
 
-2.1.1. A **representable domanial set** is the Yoneda embedding of a dominion.
+2.1.2. A **representable annexation** is an inhabitant of a representable predomanial set.
 
-2.1.2. A **representable annexation** is an inhabitant of a representable domanial set.
+2.1.3. A **canonical predomanial set** is a representable annexation, viewed as including representable predomanial
+sets through identity morphisms.
 
-2.1.3. A **canonical domanial set** is a representable annexation, viewed as including representable domanial sets
-through identity morphisms.
+2.1.4. Lemma: all small sets are predomanial sets. Proof: the constant presheaves are predomanial sets.
 
-2.1.4. Lemma: all small sets are domanial sets. Proof: the constant presheaves are domanial sets.
+2.1.5. A **hereditary category of dominions** is a category of dominions enriched on predomanial sets. Its objects are
+hereditary dominions. A **hereditary predomanial set** is a presheaf on a hereditary category of dominions. We will
+henceforth assume dominions and predomanial sets are hereditary unless stated otherwise.
 
-2.1.5. A **hereditary category of dominions** is a category of dominions enriched on domanial sets. Its objects are
-hereditary dominions. A **hereditary domanial set** is a presheaf on a hereditary category of dominions. We will
-henceforth assume dominions and domanial sets are hereditary unless stated otherwise.
+2.1.6. The **empty predomanial set** `Em :: PreDomSet` is the Yoneda embedding of the empty dominion.
 
-2.1.6. The **empty domanial set** `Em :: DomSet` is the Yoneda embedding of the empty dominion.
+2.1.7. The **territory of a canonical predomanial set** `f : X -> Y` is the territory of `X` as a dominion. Note that
+this is not a definition for the territory of any predomanial set.
 
-2.1.7. The **territory of a canonical domanial set** `f : X -> Y` is the territory of `X` as a dominion. Note that this
-is not a definition for the territory of any domanial set.
+2.1.8. An **inhabitant of a predomanial set** `X :: PreDomSet` is a morphism `f : Em -> X`. Lemma: If `X` is canonical,
+`f` is an annexation whose expansion is empty, and as such the consolidation is exactly an inhabitant of `X`'s
+territory. As such, if `X` is canonical `hom(Em, X) ~= Ter X`. Proof: Yoneda embeddings are full and faithful.
 
-2.1.8. An **inhabitant of a domanial set** `X :: DomSet` is a morphism `f : Em -> X`. Lemma: If `X` is canonical, `f`
-is an annexation whose expansion is empty, and as such the consolidation is exactly an inhabitant of `X`'s territory.
-As such, if `X` is canonical `hom(Em, X) ~= Ter X`. Proof: Yoneda embeddings are full and faithful.
+2.2.1. Lemma: All predomanial sets are colimits over the canonical predomanial sets. Proof: By the density theorem.
 
-2.2.1. Lemma: All domanial sets are colimits over the canonical domanial sets. Proof: By the density theorem.
-
-2.2.2. Lemma: All domanial sets are formed by the free application coproducts and pushouts on the canonical domanial
+2.2.2. Lemma: All predomanial sets are formed by the free application coproducts and pushouts on the canonical domanial
 sets. Proof: all colimits can be formed in this manner.
 
-2.2.3. A **domanial sum** is the coproduct of canonical domanial sets. Lemma: the coproduct of domanial sums is a
-domanial sum. Proof sketch: for any `X :: DomSet`, `f : +DS -> X` is isomorphic to a family `f_i : DS_i -> X`. If
-`DS_i` is canonical for all `i`, it is trivially a domanial sum. Otherwise, `f_i : DS_i -> X` is itself a family
-`f_i_j : DS_i_j -> X` where `f_i_j` are canonical, and as such forms a domanial sum.
+2.2.3. A **predomanial sum** is the coproduct of canonical predomanial sets. Lemma: the coproduct of predomanial sums
+is a predomanial sum. Proof sketch: for any `X :: PreDomSet`, `f : +DS -> X` is isomorphic to a family
+`f_i : DS_i -> X`. If `DS_i` is canonical for all `i`, it is trivially a predomanial sum. Otherwise, `f_i : DS_i -> X`
+is itself a family `f_i_j : DS_i_j -> X` where `f_i_j` are canonical, and as such forms a predomanial sum.
 
-2.2.4. The **Atlas of a domanial sum** is a morphism `Atl : +DS -> U` mapping each underlying canonical domanial set
-the domanial sum comprises to its territory. Lemma: All domanial sums have an atlas. Proof: trivial.
+2.2.4. The **Atlas of a predomanial sum** is a morphism `Atl : +DS -> U` mapping each underlying canonical predomanial
+set the predomanial sum comprises to its territory. Lemma: All predomanial sums have an atlas. Proof: trivial.
 
-2.2.5. A **cartographic domanial set** is a domanial set that has an atlas. That is, it is a domanial set which is
-fully defined by its underlying territories, along with annexations from each territory in its origin to a territory
-in its destination.
+2.2.5. A **cartographic predomanial set** is a predomanial set that has an atlas. That is, it is a predomanial set
+which is fully defined by its underlying territories, along with annexations from each territory in its origin to a
+territory in its destination.
 
-2.2.6. The **Cartography theorem** states that pushouts of cartographic domanial sets are cartographic. As a corollary,
-all domanial sets are cartographic. Proof sketch: Given a collection of domanial sets `DS_i :: DomSet`, so that
-`DS_i : X -> Y_i`, their pushout is the domanial set `&DS :: DomSet` along with a collection of morphisms
-`&DS_i : Y_i -> &DS` with the universal property that for any `i`, `DS_i . &DS_i` is equal. As canonical annexations
-are given by their consolidations, `DS_i : X -> Y_i` is given by consolidations on each territory. In order for `&DS`
-to be minimal, on each `Ter`, its atlas is given the wide pushout of `Ter` with the consolidations of all `DS_i` on
-`Ter`. Then, by the Density Theorem, all domanial sets have an atlas.
+2.2.6. The **Cartography theorem** states that pushouts of cartographic predomanial sets are cartographic. As a
+corollary, all predomanial sets are cartographic. Proof sketch: Given a collection of predomanial sets
+`DS_i :: PreDomSet`, so that `DS_i : X -> Y_i`, their pushout is the predomanial set `&DS :: PreDomSet` along with a
+collection of morphisms `&DS_i : Y_i -> &DS` with the universal property that for any `i`, `DS_i . &DS_i` is equal. As
+canonical annexations are given by their consolidations, `DS_i : X -> Y_i` is given by consolidations on each territory.
+In order for `&DS` to be minimal, on each `Ter`, its atlas is given the wide pushout of `Ter` with the consolidations
+of all `DS_i` on `Ter`. Then, by the Density Theorem, all predomanial sets have an atlas.
 
-2.3.1. A **disputed territory** of an atlas is defined as follows: for `D :: DomSet`, `A = Atl Dom`, `i, j :: FinSet`,
-`i` distinct from `j`, a disputed territory is an inhabited pullback of `[1, A i]` and `[1, A j]`.
+2.3.1. An **indexed atlas** of a predomanial set is a monomorphism `IAtl : N+ -> U` mapping to the underlying
+territories of the atlas. As such, it is a precomposition with a predomanial set's atlas, originating in the conatural
+numbers. Note that given a predomanial set, it always has an indexed atlas, but it is not necessarily unique.
 
-2.3.2. A **natively serene domanial set** is a domanial set with no disputed territories. As such, a serene domanial
-set has the property that the territories of its atlas are pairwise disjoint. Lemma: given a coherent domanial set
-`X :: DomSet`, `hom(Em, X)` is isomorphic to the pushout of `hom(1, Ter)` for each `Ter :: Atl X`. Proof: as the
-territories are pairwise disjoint, the pushout is isomorphic to the coproduct of territories, which forms the
-inhabitants of `X`.
+2.3.2. An **Atlas region** is the product of a predomanial set's territory with its fiber in a canonical indexed atlas,
+treated as a singleton set containing a conatural number.
 
-2.3.3. The **Separation Lemma** states that, given two domanial sets `a, b :: DomSet` and a morphism `f : a -> b`,
-if `b` is serene, `f` is fully determined by a collection of consolidations on each of the territories of `Atl a`,
-where each consolidation is valid only for a unique territory of `Atl b`. Proof: trivial as `b` is serene.
+2.3.3. A **disputed territory** is the inhabited fiber product of two territories of an indexed atlas with distinct
+indexing. As such, it is the inhabited intersection of two territories. 
 
-2.3.4. Lemma: if `f : x -> y` is a domanial set, if `x` is natively serene, so is `f`. Proof: trivial.
+2.3.3. A **federalization** of a predomanial set is a predomanial set whose territories are its atlas regions under
+some indexed atlas. Lemma: a federalized predomanial set has no disputed territories. Proof: imposed by the
+Atlas indexing being monic, as each territory is distinct at the indexing of the atlas regions.
 
-2.3.5. A **serene domanial set** is a domanial set `f : x -> y` so that `x` and `y` are natively serene.
+2.3.4. Lemma: the federalization of a predomanial set with no disputed territories is isomorphic to the original
+predomanial set. Proof sketch: the atlas indexing is uniquely determined on each inbound morphism.
 
-2.4.1. Given a collection of domanial sets `DS`, their product `*DS` is the domanial set with the universal property
+# 3. Domanial Sets
+
+3.1.1. Given a dominion, let a **region selection** be a monomorphism whose destination is the dominion's regions.
+
+3.1.2. Given a dominion and a region selection, let a **covering sieve** be the collection of inbound morphisms on the
+dominion whose consolidation's new territory is a subobject of the region selection. Lemma: a dominion's Yoneda
+embedding is a covering sieve. Proof: given by a region expansion that is an isomorphism.
+
+3.1.3. Lemma: a dominion's covering sieves are stable under base change. Proof sketch: by pulling back on a region
+selection under an annexation, one obtains another region selection.
+
+3.1.4. Lemma: a dominion's covering sieves preserve the local character condition. Proof sketch: Given a region
+selection `A`, if for another sieve `B`, on each pullback of `A`, the corresponding pullback of `B` covers, then
+`B` is a region selection that `A` is a subobject of.
+
+3.1.5. Lemma: The covering sieves of a dominion form a site. Proof: by 3.1.2 - 3.1.4.
+
+3.2.1. A **domanial set** is a sheaf on the site induced by `Dom`, along with its covering sieves. It is an object of
+the `DomSet` topos.
+
+3.2.2. **Federalization lemma**: the coproduct of domanial set is their federalization. Proof sketch: domanial sets are
+cartographic and have no disputed territory, as each matching family has a unique amalgamation. As such, federalization
+is the result of sheafification of the predomanial sum.
+
+3.2.3. A **serene domanial set** is a domanial set that is isomorphic to the predomanial sum of its components. As
+such, a serene domanial set is a domanial set with trivial federalization, or one with no disputed territories as
+a predomanial set.
+
+3.3.1. Given a collection of domanial sets `DS`, their product `*DS` is the domanial set with the universal property
 that a morphism `f: x -> *DS` is a collection of morphisms `f_i : x -> DS_i` for all `i`. Cartographically, its
 territories are the products freely generated on each inhabitant of a section of the family of atlases of its
-underlying domanial sets, that is, a collection of territories. Lemma: The product of serene domanial sets is serene.
-Proof sketch: this can be seen as a consequence of products commuting with coproducts when atomic.
+underlying domanial sets, that is, a collection of territories.
 
-2.4.2. Given a collection of domanial sets `DS` with the same target, that is, `DS_i : X_i -> Y`, their pullback,
+3.3.2. Given a collection of domanial sets `DS` with the same target, that is, `DS_i : X_i -> Y`, their pullback,
 denoted `<>DS`, is the universal object with the property that, for each projection `p_i : <>DS -> X_i`, the composition
-`p_i . DS_i` is equal. A **serene pullback** is a pullback of strongly serene morphisms.
+`p_i . DS_i` is equal. Cartographically, the pullback is the domanial set whose territories are given by the pullback
+of all annexations with origin in one of the atlases of some `X_i`, and target as a given territory of `Y`. 
 
-2.4.3. Lemma: All serene pullbacks are given cartographically as the domanial set whose territories are given by the
-pullback of all annexations with origin in one of the atlases of the origin of a morphism the pullback is calculated
-on, and target as a given territory of the pullback's target. Proof sketch: by separation.
-
-2.4.4. Lemma: given a serene pullback whose target has an atlas with exactly one territory, it is the domanial set
-with one territory whose consolidation is the pushout of all consolidations, or `0` if such a domanial set does not
-exist. Proof sketch: by separation.
+3.3.3. Given a pullback whose target has an atlas with exactly one territory, it is the domanial set with one territory
+whose consolidation is the pushout of all consolidations, or `0` if such a domanial set does not exist. By
+federalization, any pullback can be calculated territory-wise using this method. Note that if any territory is `0`, so
+is the overall pullback.
