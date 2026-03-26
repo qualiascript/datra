@@ -183,9 +183,10 @@ is the overall pullback.
 
 3.3.6. Given a collection of domanial sets `DS` with the same origin, that is, `DS_i : X -> Y_i`, their pushout,
 denoted `&DS`, is denoted the **domanial union**. It is calculated territory-wise by 2.2.6, as the wide pushout of each
-territory along with their consolidations. Lemma: Given one territory and a collection of consolidations, the annexation
-at this territory is given by a morphism from the territory to the federalization of the annexation targets. Proof
-sketch: such a federalization is isomorphic to the minimal object with the required universal property. 
+territory along with their consolidations. Lemma: Given one territory and a collection of consolidations, the
+annexation at this territory is given by a morphism from the territory to a subobject of the federalization of the
+annexation targets. We will come back for a full definition of domanial unions once we explore the subobject classifier
+of `DomSet`. Proof sketch: the coproduct case occurs when all consolidations are distinct on each region.
 
 3.4.1. A representable domanial set is, by definition, given by an indexed territory. If the indexing is finite, this
 can be denoted, in full, as follows: at each indexing `i`, write `i of Ter_i` for the region at that index, delimitated
@@ -199,13 +200,13 @@ all domanial sets are collections of partial maps respecting the sheaf condition
 
 3.4.3. Each of the operations of domanial sum `+DS`, domanial product `*DS`, domanial union `&DS` and domanial
 intersection `<>DS`, can also be denoted infix when applied to two domanial sets, e.g. `A + B`. Furthermore, each of
-these operations is associative, and can be calculated for finite objects by repeated application. As such, the infix
-notation acts as the canonical form over finite domanial sets. Over infinite collections, the prefix form may also be
-used.
+these operations is associative, and can be calculated for a finite number of objects by repeated application. As such,
+the infix notation acts as the canonical form over finite collections domanial sets. Over infinite collections, the
+prefix form may also be used.
 
 3.4.4. Federalization may be denoted by introducing an atlas indexing, however it is important to note that all
 indexings produce isomorphic domanial sets. We may deliniate different territories as `|` and indicate the indexing
 using the `of` keyword, so that `A + B` can be denoted `0 of A | 1 of B`, which is isomorphic to `0 of B | 1 of A`.
-We may also simplify it to `A | B`, isomorphic to `B | A`. We denote an **indexed domanial set** as a domanial set along
-with a canonical atlas indexing, which can be constructed using the `|` operator. As such, serene domanial sets are
-exactly the domanial sets that do not require an explicit indexing in order to apply to some value.
+We may also simplify it to `A | B`, isomorphic to `B | A`. We denote an **indexed domanial set** as a domanial set
+along with a canonical atlas indexing, which can be constructed using the `|` operator. As such, serene domanial sets
+are exactly the domanial sets that do not require an explicit indexing in order to apply to some value.
