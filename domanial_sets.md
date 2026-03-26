@@ -68,8 +68,8 @@ such it is isomorphic to `1`.
 1.4.1. The **category of codominions** is the opposite category of `Dom`, denoted `CoDom`. Its objects are
 **codominions**.
 
-1.4.2. The **category of predomanial sets** is the category of presheaves on `Dom`, denoted `PrePreDomSet = [op Dom, Set]`.
-Lemma: `PrePreDomSet` is a topos. Proof: it is a category of presheaves.
+1.4.2. The **category of predomanial sets** is the category of presheaves on `Dom`, denoted `PreDomSet = [op Dom, Set]`.
+Lemma: `PreDomSet` is a topos. Proof: it is a category of presheaves.
 
 ## 2. Predomanial sets
 
