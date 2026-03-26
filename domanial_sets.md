@@ -196,7 +196,8 @@ this can be simplified further to `(N, N * N)`, however it is useful to explicit
 3.4.2. A canonical domanial set has in addition consolidation information. Without loss of generality, one can indicate
 the consolidations at each region by writing `:= v`, where `v` is the value picked by the consolidation. For instance,
 `(0 of N := 2, 1 of N * N)` denotes a canonical domanial set. Semantically, this is a **partial map**, and in fact,
-all domanial sets are collections of partial maps respecting the sheaf condition, i.e. no disputed territory.
+all domanial sets are collections of partial maps respecting the sheaf condition, i.e. no disputed territory. By
+another perspective, since federalization yields another partial map, **all domanial sets are partial maps**.
 
 3.4.3. Each of the operations of domanial sum `+DS`, domanial product `*DS`, domanial union `&DS` and domanial
 intersection `<>DS`, can also be denoted infix when applied to two domanial sets, e.g. `A + B`. Furthermore, each of
@@ -210,3 +211,10 @@ using the `of` keyword, so that `A + B` can be denoted `0 of A | 1 of B`, which 
 We may also simplify it to `A | B`, isomorphic to `B | A`. We denote an **indexed domanial set** as a domanial set
 along with a canonical atlas indexing, which can be constructed using the `|` operator. As such, serene domanial sets
 are exactly the domanial sets that do not require an explicit indexing in order to apply to some value.
+
+3.4.5. Given a collection of domanial sets, let us denote federalization in another manner: as the full denotation of
+each partial map, separated by `,` and enclosed in `{}`. For instance, if `A = (N)`, `B = (N * N)`, denote `A + B` as
+`{N, N * N}`. We have that `{N, N * N} = {N * N, N}`. By extension, all atlas indexings are isomorphic, and the
+collection of atlas indexings for a federalization of `K` objects is exactly the symmetry group with cardinality `K`.
+As such, a federalized domanial set is alternatively a **partial map with variable argument order**, and if it is
+serene, it is a partial map with variable argument order that can be automatically pattern-matched to any input value.
