@@ -76,7 +76,7 @@ selection under an annexation, one obtains another region selection.
 selection `A`, if for another sieve `B`, on each pullback of `A`, the corresponding pullback of `B` covers, then
 `B` is a region selection that `A` is a subobject of.
 
-1.4.5. Lemma: The covering sieves of a dominion form a site. Proof: by 3.1.2 - 3.1.4.
+1.4.5. Lemma: The covering sieves of a dominion form a site. Proof: by (1.4.2 - 1.4.4)
 
 1.4.6. A **domanial set** is a sheaf on the site induced by `Dom`, along with its covering sieves. It is an object of
 the `DomSet` topos.
