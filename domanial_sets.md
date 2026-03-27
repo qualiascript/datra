@@ -163,20 +163,20 @@ respect the sheaf condition, as all amalgamations are unique due to there only b
 point. From this point onwards, let us consider `DomSet` to be a category enriched over `DomSet`, which we refer to as
 **hereditary domanial sets**. As such, the territories of domanial sets are themselves domanial sets.
 
-3.2.4. A **domanial atom** is a domanial set which cartographically has one territory. Lemma: all domanial sets are
-colimits of domanial atoms. Proof: all coproducts can be obtained as such, which is sufficient.
+3.2.4. A **domanial atom** is a domanial set which cartographically has one territory. Atomicity lemma: all domanial
+sets are colimits of domanial atoms. Proof: all coproducts can be obtained as such, which is sufficient.
 
 3.2.5. Lemma: By quiescence, we view all domanial sets as comprised of a **collection of arguments**, also denoted an
 **argument set**, equivalent to either arguments of one territory or territories of an atlas, that is **indexable**.
 That meaning, it admits an **argument map**, which is an isomorphism from an element of `N+`, denoted the **indexing**
 or **cardinality**, to an argument. This construction corresponds to either a regime indexing or an atlas. Proof
-sketch: by cartography and the sheaf condition, each domanial set is given by an indexed argument map. Furthermore, by
-quiescence, two domanial sets that differ only by indexing are isomorphic, as coproducts are commutative.
-
-3.2.5. A **serene domanial set** is a domanial set that is isomorphic to the predomanial sum of its argument map.
-Viewed as a predomanial set, a serene domanial set's quiescence is the identity morphism, which we refer to as a
-**trivial quiescence**, and as such it has no disputed territories.
+sketch: by cartography and the sheaf condition, any domanial set is given by an indexed argument map. Furthermore, by
+quiescence and atomicity, domanial sets that differ only by argument map are isomorphic, as coproducts are commutative.
 
 3.2.6. An **indexed domanial set** is the pair of a domanial set, along with a fitting choice of argument map. Note
 that a domanial set may have multiple valid indexings with different cardinalities. This can be seen as a consequence
-of the product-exponent adjunction. 
+of the product-exponent adjunction, as we will explore in more detail.
+
+3.2.7. A **serene domanial set** is an indexed domanial set whose underlying domanial set is isomorphic to the
+predomanial sum of its argument map. By lifting the underlying domanial set to a predomanial sum, its quiescence is a
+is the identity morphism, denoted a **trivial quiescence**, and as such it has no disputed territory.
