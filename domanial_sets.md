@@ -173,6 +173,7 @@ This construction corresponds to either a regime indexing or an atlas. Proof ske
 condition, any domanial set is given by an indexed argument map. Furthermore, by quiescence and atomicity, domanial
 sets that differ only by argument map are isomorphic, as coproducts are commutative.
 
+[note: consider consolidation data]
 3.2.6. A **domanial map** is the pair of a domanial set, along with a fitting choice of argument map. Note that a
 domanial set may have multiple valid indexings with different cardinalities. 
 
@@ -200,3 +201,7 @@ of `[X, Y]` for `X :: N+` is denoted a **local domanial set**, and such a domani
 a method by which a domanial set can have two maps with different cardinalities. In particular, `[1, [Y, Z]] ~= [Y, Z]`
 demonstrates that for any domanial set, there is a map with cardinality `1`, denoted the **trivial map**. Its argument
 is the domanial set itself.
+
+3.3.6. Given a domanial map with cardinality `K`, the map over the coproduct of its arguments for all symmetries of
+the argument order, with cardinality `K!`, is denoted a **summation map**. The summation map of a serene map is denoted
+its **federalization**, and the resulting object is denoted a **federation**.
