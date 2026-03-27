@@ -82,14 +82,14 @@ sets through identity morphisms.
 
 2.1.4. Lemma: all small sets are predomanial sets. Proof: the constant presheaves are predomanial sets.
 
-2.1.5. The **empty predomanial set** `Em :: PreDomSet` is the Yoneda embedding of the empty dominion.
+2.1.5. The **empty predomanial set** `1 :: PreDomSet` is the Yoneda embedding of the empty dominion.
 
 2.1.6. The **territory of a canonical predomanial set** `f : X -> Y` is the territory of `X` as a dominion. Note that
 this is not a definition for the territory of any predomanial set.
 
-2.1.7. An **inhabitant of a predomanial set** `X :: PreDomSet` is a morphism `f : Em -> X`. Lemma: If `X` is canonical,
+2.1.7. An **inhabitant of a predomanial set** `X :: PreDomSet` is a morphism `f : 1 -> X`. Lemma: If `X` is canonical,
 `f` is an annexation whose expansion is empty, and as such the consolidation is exactly an inhabitant of `X`'s
-territory. As such, if `X` is canonical `hom(Em, X) ~= Ter X`. Proof: Yoneda embeddings are full and faithful.
+territory. As such, if `X` is canonical `hom(1, X) ~= Ter X`. Proof: Yoneda embeddings are full and faithful.
 
 2.2.1. Lemma: All predomanial sets are colimits over the canonical predomanial sets. Proof: By the density theorem.
 
@@ -149,7 +149,7 @@ selection under an annexation, one obtains another region selection.
 selection `A`, if for another sieve `B`, on each pullback of `A`, the corresponding pullback of `B` covers, then
 `B` is a region selection that `A` is a subobject of.
 
-3.1.5. Lemma: The covering sieves of a dominion form a site. Proof:quiescent by 3.1.2 - 3.1.4.
+3.1.5. Lemma: The covering sieves of a dominion form a site. Proof: by 3.1.2 - 3.1.4.
 
 3.2.1. A **domanial set** is a sheaf on the site induced by `Dom`, along with its covering sieves. It is an object of
 the `DomSet` topos.
