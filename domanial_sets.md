@@ -27,14 +27,12 @@ that regimes are determined by their territory up to isomorphism. Given any `a, 
 1.2.8. A **collapsed region of a regime** is a region whose argument is isomorphic to `1`, that is, has a unique
 inhabitant.
 
-1.2.9. An **order-preserving morphism between territories** preserves the limits of the territories' indexings, viewed
-as a poset ordered by set inclusion.
-
 1.3.1. A **dominion** is the Yoneda embedding in `Reg` of a regime with no collapsed regions. The category of dominions
 is denoted **Dom**, to be defined shortly.
 
-1.3.2. A **regime's retreat morphism** is an order-preserving monomorphism `Retr : N+ -> Ind Re` which selects an
-object in a regime's indexing iff the argument of the corresponding region is not collapsed.
+1.3.2. A **regime's retreat morphism** is an order-preserving monomorphism `Retr : N+ -> Ind Re`, meaning a
+monomorphism that preserves the limits of the territories's indexings, which selects an object in a regime's indexing
+iff the argument of the corresponding region is not collapsed.
 
 1.3.2. The **retreat function** `Ret : Reg -> Dom` maps a regime to its canonical dominion, by sending it to the
 composition of its retreat morphism with the regime. 
@@ -108,6 +106,7 @@ set the predomanial sum comprises to its territory. Lemma: All predomanial sums 
 which is fully defined by its underlying territories, along with annexations from each territory in its origin to a
 territory in its destination.
 
+[NOTE: proof needs improvement]
 2.2.6. The **Cartography theorem** states that pushouts of cartographic predomanial sets are cartographic. As a
 corollary, all predomanial sets are cartographic. Proof sketch: Given a collection of predomanial sets
 `DS_i :: PreDomSet`, so that `DS_i : X -> Y_i`, their pushout is the predomanial set `&DS :: PreDomSet` along with a
@@ -157,69 +156,27 @@ the `DomSet` topos.
 3.2.2. **Quiescence lemma**: the coproduct of domanial set is their quiescence. Proof sketch: domanial sets are
 cartographic and have no disputed territory, as each matching family has a unique amalgamation. As such, quiescence
 is the result of sheafification of the predomanial sum. Hence, we consider a quiescence to be a morphism in the
-category of predomanial sets. 
+category of predomanial sets.
 
-3.2.3. A **serene domanial set** is a domanial set that is isomorphic to the predomanial sum of its components. Viewed
-as a predomanial set, a serene domanial set's quiescence is the identity morphism, which we refer to as a **trivial
-quiescence**, and as such it has no disputed territories.
-
-3.3.1. Given a collection of domanial sets `DS`, we denote its coproduct, referred to as its **domanial sum**, as `+DS`.
-
-3.3.2. Given a collection of domanial sets `DS`, their product `*DS`, denoted a **domanial product**, is the domanial
-set with the universal property that a morphism `f: x -> *DS` is a collection of morphisms `f_i : x -> DS_i` for all
-`i`. Cartographically, its territories are the products freely generated on each inhabitant of a section of the family
-of atlases of its underlying domanial sets, that is, a collection of territories.
-
-3.3.4. Given a collection of domanial sets `DS` with the same target, that is, `DS_i : X_i -> Y`, their pullback,
-denoted `<>DS`, is the universal object with the property that, for each projection `p_i : <>DS -> X_i`, the composition
-`p_i . DS_i` is equal. Cartographically, the pullback is the domanial set whose territories are given by the pullback
-of all annexations with origin in one of the atlases of some `X_i`, and target as a given territory of `Y`. We refer to
-it as a **domanial intersection**.
-
-3.3.5. Given a pullback whose target has an atlas with exactly one territory, it is the domanial set with one territory
-whose consolidation is the pushout of all consolidations, or `0` if such a domanial set does not exist. By 
-quiescence, any pullback can be calculated territory-wise using this method. Note that if any territory is `0`, so
-is the overall pullback.
-
-3.3.6. Given a collection of domanial sets `DS` with the same origin, that is, `DS_i : X -> Y_i`, their pushout,
-denoted `&DS`, is denoted the **domanial union**. It is calculated territory-wise by 2.2.6, as the wide pushout of each
-territory along with their consolidations. Lemma: Given one territory and a collection of consolidations, the
-annexation at this territory is given by a morphism from the territory to a subobject of the quiescence of the
-annexation targets. We will come back for a full definition of domanial unions once we explore the subobject classifier
-of `DomSet`. Proof sketch: the coproduct case occurs when all consolidations are distinct on each region.
-
-3.3.7. Lemma: `Set` is a reflective subcategory of `DomSet`. Proof: the constant presheaves in `DomSet` trivially
+3.2.3. Lemma: `Set` is a reflective subcategory of `DomSet`. Proof: the constant presheaves in `DomSet` trivially
 respect the sheaf condition, as all amalgamations are unique due to there only being one value in the presheaf at any
 point. From this point onwards, let us consider `DomSet` to be a category enriched over `DomSet`, which we refer to as
 **hereditary domanial sets**. As such, the territories of domanial sets are themselves domanial sets.
 
-3.4.1. A representable domanial set is, by definition, given by an indexed territory. If the indexing is finite, this
-can be denoted, in full, as follows: at each indexing `i`, write `i of Ter_i` for the region at that index, delimitated
-by commas, all enclosed by parentheses. For instance: `(0 of N, 1 of N * N)`. In fact, as the indexing is inferrable,
-this can be simplified further to `(N, N * N)`, however it is useful to explicitly denote the indexing in some cases.
+3.2.4. A **domanial atom** is a domanial set which cartographically has one territory. Lemma: all domanial sets are
+colimits of domanial atoms. Proof: all coproducts can be obtained as such, which is sufficient.
 
-3.4.2. A canonical domanial set has in addition consolidation information. Without loss of generality, one can indicate
-the consolidations at each region by writing `:= v`, where `v` is the value picked by the consolidation. For instance,
-`(0 of N := 2, 1 of N * N)` denotes a canonical domanial set. Semantically, this is a **partial map**, and in fact,
-all domanial sets are collections of partial maps respecting the sheaf condition, i.e. no disputed territory. By
-another perspective, since quiescence yields another partial map, **all domanial sets are partial maps**.
+3.2.5. Lemma: By quiescence, we view all domanial sets as comprised of a **collection of arguments**, also denoted an
+**argument set**, equivalent to either arguments of one territory or territories of an atlas, that is **indexable**.
+That meaning, it admits an **argument map**, which is an isomorphism from an element of `N+`, denoted the **indexing**
+or **cardinality**, to an argument. This construction corresponds to either a regime indexing or an atlas. Proof
+sketch: by cartography and the sheaf condition, each domanial set is given by an indexed argument map. Furthermore, by
+quiescence, two domanial sets that differ only by indexing are isomorphic, as coproducts are commutative.
 
-3.4.3. Each of the operations of domanial sum `+DS`, domanial product `*DS`, domanial union `&DS` and domanial
-intersection `<>DS`, can also be denoted infix when applied to two domanial sets, e.g. `A + B`. Furthermore, each of
-these operations is associative, and can be calculated for a finite number of objects by repeated application. As such,
-the infix notation acts as the canonical form over finite collections domanial sets. Over infinite collections, the
-prefix form may also be used.
+3.2.5. A **serene domanial set** is a domanial set that is isomorphic to the predomanial sum of its argument map.
+Viewed as a predomanial set, a serene domanial set's quiescence is the identity morphism, which we refer to as a
+**trivial quiescence**, and as such it has no disputed territories.
 
-3.4.4. Domanial sums may be denoted by introducing an atlas indexing, however it is important to note that all
-indexings produce isomorphic domanial sets. We may deliniate different territories as `|` and indicate the indexing
-using the `of` keyword, so that `A + B` can be denoted `0 of A | 1 of B`, which is isomorphic to `0 of B | 1 of A`.
-We may also simplify it to `A | B`, isomorphic to `B | A`. We denote an **indexed domanial set** as a domanial set
-along with a canonical atlas indexing, which can be constructed using the `|` operator. As such, serene domanial sets
-are exactly the domanial sets that do not require an explicit indexing in order to apply to some value.
-
-3.4.5. A domanial sum that results in a serene domanial set is referred to as a **federalization**. It is denoted as
-the full denotation of each partial map, separated by `,` and enclosed in `{}`. For instance, if `A = (N)`,
-`B = (N * N)`, denote `A + B` as `{N, N * N}`. We have that `{N, N * N} = {N * N, N}`. By extension, all atlas
-indexings are isomorphic, and the collection of atlas indexings for a domanial sum of `K` objects is exactly the
-symmetry group with cardinality `K`. As such, a serene domanial set is able to encode a **partial map with variable
-argument order** that can be automatically pattern-matched for any given input value.
+3.2.6. An **indexed domanial set** is the pair of a domanial set, along with a fitting choice of argument map. Note
+that a domanial set may have multiple valid indexings with different cardinalities. This can be seen as a consequence
+of the product-exponent adjunction. 
