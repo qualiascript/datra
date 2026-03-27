@@ -80,7 +80,7 @@ sets through identity morphisms.
 
 2.1.4. Lemma: all small sets are predomanial sets. Proof: the constant presheaves are predomanial sets.
 
-2.1.5. The **empty predomanial set** `1 :: PreDomSet` is the Yoneda embedding of the empty dominion.
+2.1.5. The **terminal predomanial set** `1 :: PreDomSet` is the Yoneda embedding of the terminal dominion.
 
 2.1.6. The **territory of a canonical predomanial set** `f : X -> Y` is the territory of `X` as a dominion. Note that
 this is not a definition for the territory of any predomanial set.
@@ -166,17 +166,37 @@ point. From this point onwards, let us consider `DomSet` to be a category enrich
 3.2.4. A **domanial atom** is a domanial set which cartographically has one territory. Atomicity lemma: all domanial
 sets are colimits of domanial atoms. Proof: all coproducts can be obtained as such, which is sufficient.
 
-3.2.5. Lemma: By quiescence, we view all domanial sets as comprised of a **collection of arguments**, also denoted an
-**argument set**, equivalent to either arguments of one territory or territories of an atlas, that is **indexable**.
-That meaning, it admits an **argument map**, which is an isomorphism from an element of `N+`, denoted the **indexing**
-or **cardinality**, to an argument. This construction corresponds to either a regime indexing or an atlas. Proof
-sketch: by cartography and the sheaf condition, any domanial set is given by an indexed argument map. Furthermore, by
-quiescence and atomicity, domanial sets that differ only by argument map are isomorphic, as coproducts are commutative.
+3.2.5. Lemma: By quiescence, we view all domanial sets as comprised of a collection of arguments, equivalent to either
+arguments of one territory or territories of an atlas, that is **indexable**. That meaning, it admits an **argument
+map**, which is an isomorphism from an element of `N+`, denoted the **indexing** or **cardinality**, to an argument.
+This construction corresponds to either a regime indexing or an atlas. Proof sketch: by cartography and the sheaf
+condition, any domanial set is given by an indexed argument map. Furthermore, by quiescence and atomicity, domanial
+sets that differ only by argument map are isomorphic, as coproducts are commutative.
 
-3.2.6. An **indexed domanial set** is the pair of a domanial set, along with a fitting choice of argument map. Note
-that a domanial set may have multiple valid indexings with different cardinalities. This can be seen as a consequence
-of the product-exponent adjunction, as we will explore in more detail.
+3.2.6. A **domanial map** is the pair of a domanial set, along with a fitting choice of argument map. Note that a
+domanial set may have multiple valid indexings with different cardinalities. 
 
-3.2.7. A **serene domanial set** is an indexed domanial set whose underlying domanial set is isomorphic to the
-predomanial sum of its argument map. By lifting the underlying domanial set to a predomanial sum, its quiescence is a
-is the identity morphism, denoted a **trivial quiescence**, and as such it has no disputed territory.
+3.2.7. A **serene map** is a domanial map whose underlying domanial set is isomorphic to the predomanial sum of its
+argument map. By lifting the underlying domanial set to a predomanial sum, its quiescence is the identity morphism,
+denoted a **trivial quiescence**, and as such it has no disputed territory.
+
+3.3.1. The **initial domanial set** is the initial object in `DomSet`, denoted `0`. The **terminal domanial set** is
+the terminal object in `DomSet`, denoted `1`. It is the Yoneda embedding of the empty dominion.
+
+3.3.2. A finite coproduct over `1` is a natural number. As such, we can derive `N`, the domanial set of natural
+numbers, and by extension, `N+`, the domanial set of conatural numbers.
+
+3.3.3. An **inhabitant** of a domanial set `X :: DomSet` is a morphism `f : 1 -> X`. As such, it is an argument of some
+domanial map of `X`. In general, we will talk of an **argument** of a domanial set to be an argument of one of its
+domanial maps, and a family or selection of arguments will be considered under the same map.
+
+3.3.4. Given two domanial sets, `X, Y :: DomSet`, the homobject `[X, Y]` is the collection of maps from each subobject
+of `X` to a subobject of `Y` that respect the sheaf condition. That is, the mapping is given argument-wise, so that it
+is sufficient to state to what argument of `Y` each argument of `X` is sent. If `X :: N+`, `[X, Y]` is the family of
+domanial sets indexable by cardinality `X` whose arguments are arguments of `Y`. A domanial set that is an inhabitant
+of `[X, Y]` for `X :: N+` is denoted a **local domanial set**, and such a domanial map is denoted as a **local map**.
+
+3.3.5. The product-exponent adjunction holds. That is, `[X * Y, Z] ~= [X, [Y, Z]]`. If `X, Y :: N+`, this demonstrates
+a method by which a domanial set can have two maps with different cardinalities. In particular, `[1, [Y, Z]] ~= [Y, Z]`
+demonstrates that for any domanial set, there is a map with cardinality `1`, denoted the **trivial map**. Its argument
+is the domanial set itself.
