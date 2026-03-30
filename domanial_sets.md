@@ -81,7 +81,7 @@ selection `A`, if for another sieve `B`, on each pullback of `A`, the correspond
 1.4.5. Lemma: The covering sieves of a dominion form a site. Proof: by (1.4.2 - 1.4.4)
 
 1.4.6. A **domanial set** is a sheaf on the site induced by `Dom`, along with its covering sieves. It is an object of
-the `DomSet` topos.
+the `DomSet` category, which is a topos as it is a category of sheaves.
 
 ## 2. Domanial Sets
 
@@ -94,22 +94,23 @@ respects the sheaf condition.
 
 2.1.4. The **representable domanial sets** are the Yoneda embeddings of dominions.
 
-2.1.5. The **atomic domanial sets** are the Yoneda embeddings of dominions with size `1`. Atomicity Lemma: all
-representable domanial sets are coproducts of atomic domanial sets. Proof sketch: by the sheaf condition, the coproduct
-of a collection of atomic domanial sets is a domanial set so that morphisms towards one component are not isomorphic to
-morphisms towards another component, even if the components are isomorphic. This is isomorphic to a dominion region.
+2.1.5. The **atomic domanial sets** are the Yoneda embeddings of dominions with size `1`.
 
-2.1.6. Lemma: two representable domanial sets that have an isomorphism of argument sets are isomorphic. Proof: by
-Atomicity and the property that coproducts are commutative and atomicity.
+2.1.6. **Representable Atomicity Lemma**: all representable domanial sets are coproducts of atomic domanial sets. Proof
+sketch: by the sheaf condition, the coproduct of a collection of atomic domanial sets is a domanial set so that
+morphisms towards one component are not isomorphic to morphisms towards another component, even if the components are
+isomorphic. This is isomorphic to a dominion region.
 
-2.1.7. Lemma: domanial sets are a reflective subcategory of predomanial sets. Proof: by the properties of topoi.
+2.1.7. Lemma: two representable domanial sets that have an isomorphism of argument sets are isomorphic. Proof: by
+representable atomicity and the property that coproducts are commutative.
 
-2.1.8. Lemma: all domanial sets are colimits over atomic domanial sets. Proof sketch: by the Density Theorem, Atomicity
-and domanial sets being a reflective subcategory of predomanial sets.
+2.1.8. Lemma: all domanial sets are colimits over atomic domanial sets. Proof sketch: by the Density Theorem,
+representable atomicity and domanial sets being a reflective subcategory of predomanial sets.
 
-2.1.9. Lemma: all domanial sets are coproducts over atomic domanial sets. Proof sketch: by the sheaf condition,
-pushouts are the result of the creation of equivalence classes over the coproduct of the components. The equivalence
-classes are themselves representable as coproducts. All colimits are combinations of coproducts and pushouts.
+2.1.9. **Atomicity Lemma**: all domanial sets are coproducts over atomic domanial sets. Proof sketch: by the sheaf
+condition, pushouts are the result of the creation of equivalence classes over the coproduct of the components. The
+equivalence classes are themselves representable as coproducts. All colimits are combinations of coproducts and
+pushouts.
 
 2.2.1. An **order** is an object of the augmented simplex category, enriched on `DomSet`. 
 
@@ -152,8 +153,8 @@ the arguments in the argument set are pairwise disjoint with regard to their inh
 federation, and whose indexing consists of all domanial maps whose predomanial sums of the arguments is the federation.
 Furthermore, all morphisms from an object in the indexing to the federation are isomorphisms.
 
-2.3.5. The **Cartography Lemma** states that a federation's chart is its atlas. As such, any domanial map that has a
-morphism to a federation's chart is serene, and if it is also canonical, it is a Datra map. Proof sketch: by the
-definition of federations, they are equal to their predomanial sum. This property remains invariant under the breaking
-of an argument into its own predomanial sums, or the combination of a subset of its arguments into their predomanial
-sum. As all domanial sets are composed of the coproduct of atoms, this is sufficient.
+2.3.5. **Cartography Lemma**: a federation's chart is its atlas. As such, any domanial map that has a morphism to a
+federation's chart is serene, and if it is also canonical, it is a Datra map. Proof sketch: by the definition of
+federations, they are equal to their predomanial sum. This property remains invariant under the breaking of an argument
+into its own predomanial sums, or the combination of a subset of its arguments into their predomanial sum. As all
+domanial sets are composed of the coproduct of atoms, this is sufficient.
