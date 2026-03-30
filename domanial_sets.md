@@ -139,3 +139,21 @@ each morphism from an object in the indexing is an isomorphism.
 Datra maps. Datra morphisms consist of a collection of canonical map morphisms from each object in the origin's
 indexing to an object in the target's indexing. Lemma: if `a, b :: Datra` have a morphism, then the territory of `a`
 is a subobject of the territory of `b`. Proof: trivial by the construction of Datra maps.
+
+2.3.1. A **predomanial sum** is the result of the free application of coproduct in the category of predomanial sets.
+
+2.3.2. A **federalization** is a morphism from a predomanial set to the result of its sheafification, lifted down to
+the category of predomanial sets. A **trivial federalization** is a federalization equal to an identity morphism.
+
+2.3.3. A **federation** is a domanial map whose predomanial sum of its arguments has a trivial federalization. As such,
+the arguments in the argument set are pairwise disjoint with regard to their inhabitants. 
+
+2.3.4. A **federation's chart** is the domanial map whose argument set has cardinality `1` and consists of the
+federation, and whose indexing consists of all domanial maps whose predomanial sums of the arguments is the federation.
+Furthermore, all morphisms from an object in the indexing to the federation are isomorphisms.
+
+2.3.5. The **Cartography Lemma** states that a federation's chart is its atlas. As such, any domanial map that has a
+morphism to a federation's chart is serene, and if it is also canonical, it is a Datra map. Proof sketch: by the
+definition of federations, they are equal to their predomanial sum. This property remains invariant under the breaking
+of an argument into its own predomanial sums, or the combination of a subset of its arguments into their predomanial
+sum. As all domanial sets are composed of the coproduct of atoms, this is sufficient.
