@@ -94,7 +94,7 @@ respects the sheaf condition.
 
 2.1.4. The **representable domanial sets** are the Yoneda embeddings of dominions.
 
-2.1.5. The **atomic domanial sets** are the Yoneda embeddings of dominions with size `1`.
+2.1.5. The **atomic domanial sets** are the Yoneda embeddings of dominions with size at most `1`.
 
 2.1.6. **Representable Atomicity Lemma**: all representable domanial sets are coproducts of atomic domanial sets. Proof
 sketch: by the sheaf condition, the coproduct of a collection of atomic domanial sets is a domanial set so that
@@ -114,32 +114,35 @@ pushouts.
 
 2.2.1. An **order** is an object of the augmented simplex category, enriched on `DomSet`. 
 
-2.2.2. An **order's indexing** is the result of forgetting the order structure of an order.
+2.2.2. A **domanial family** is a set whose elements are domanial sets, denoted its **indexing**, along with an order
+on the indexing with the same cardinality. Objects in the indexing are referred to as **indices**, and the
+corresponding value in the order is referred to as the **index's position**.
 
-2.2.3. A **domanial map** is the pair of an order, along with a morphism denoted its **territory** whose origin is
-the order's indexing. Its destination is denoted its **argument set**, and its elements are denoted **arguments**.
-As a domanial map's territory is a morphism in `DomSet`, it is itself a domanial set.
+2.2.3. A **domanial map** is the pair of a domanial family, along with a morphism denoted its **territory** whose
+origin is the indexing of the family. Its target is denoted its **argument set**, and its elements are denoted
+**arguments**. As a domanial map's territory is a morphism in `DomSet`, it is itself a domanial set.
 
 2.2.4. A **canonical map** is a domanial map that is a regime in a canonical manner. Specifically, its order is the
-order of a conatural number isomorphic to its indexing, given by set inclusion.
+order of a conatural number, given by set inclusion. A **canonical map's region** consists of a pair comprising an
+index's position and the argument the index gets sent to.
 
 2.2.5. The **category of domanial maps** `DomMap` is the category whose objects are domanial maps, and morphisms are
 given by morphisms of their order in the augmented simplex category. Such morphisms respect the condition that each
-argument is sent to an argument it is a subobject of.
+region is sent to a region it is a subobject of. The **category of canonical maps** `CanDomMap` is the subcategory of
+`DomMap` whose objects are canonical maps.
 
-2.2.6. The **category of canonical maps** `CanDomMap` is the subcategory of `DomMap` whose objects are canonical maps.
-Alternatively, it is the thin category of regimes.
+2.2.6. A **domanial set's singleton object** is the set with cardinality `1` consisting of the domanial set.
 
 2.2.7. A **domanial set's atlas** is a domanial map whose indexing consists of all domanial maps whose territory is
-the given domanial set, and whose argument map has cardinality `1` and consists of the given domanial set. Furthermore,
-each morphism from an object in the indexing is an isomorphism.
+the given domanial set, and whose argument map is the given domanial set's singleton object. Furthermore, each morphism
+from an index to an argument is an isomorphism.
 
 2.2.8. A **serene map** is an object in the Yoneda embedding of an atlas, seen as an object in `DomMap`.
 
 2.2.9. A **data transformation map**, or **Datra map**, is a canonical serene map. The category `Datra` has as objects
-Datra maps. Datra morphisms consist of a collection of canonical map morphisms from each object in the origin's
-indexing to an object in the target's indexing. Lemma: if `a, b :: Datra` have a morphism, then the territory of `a`
-is a subobject of the territory of `b`. Proof: trivial by the construction of Datra maps.
+Datra maps. Datra morphisms consist of a collection of canonical map morphisms from each index of the origin to an
+index of the target. Lemma: if `a, b :: Datra` have a morphism, then the territory of `a` is a subobject of the
+territory of `b`. Proof: trivial by the construction of Datra maps.
 
 2.3.1. A **predomanial sum** is the result of the free application of coproduct in the category of predomanial sets.
 
@@ -149,9 +152,9 @@ the category of predomanial sets. A **trivial federalization** is a federalizati
 2.3.3. A **federation** is a domanial map whose predomanial sum of its arguments has a trivial federalization. As such,
 the arguments in the argument set are pairwise disjoint with regard to their inhabitants. 
 
-2.3.4. A **federation's chart** is the domanial map whose argument set has cardinality `1` and consists of the
-federation, and whose indexing consists of all domanial maps whose predomanial sums of the arguments is the federation.
-Furthermore, all morphisms from an object in the indexing to the federation are isomorphisms.
+2.3.4. A **federation's chart** is the domanial map whose argument set is the singleton object of a federation, and
+whose indexing consists of all domanial maps whose predomanial sums of their arguments is the federation. Furthermore,
+all morphisms from an index to the federation are isomorphisms.
 
 2.3.5. **Cartography Lemma**: a federation's chart is its atlas. As such, any domanial map that has a morphism to a
 federation's chart is serene, and if it is also canonical, it is a Datra map. Proof sketch: by the definition of
