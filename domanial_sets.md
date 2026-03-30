@@ -144,10 +144,11 @@ Datra maps. Datra morphisms consist of a collection of canonical map morphisms f
 index of the target. Lemma: if `a, b :: Datra` have a morphism, then the territory of `a` is a subobject of the
 territory of `b`. Proof: trivial by the construction of Datra maps.
 
-2.3.1. A **predomanial sum** is the result of the free application of coproduct in the category of predomanial sets.
+2.3.1. A **predomanial sum** is the result of the free application of coproduct on domanial sets, lifted down to 
+predomanial sets.
 
 2.3.2. A **federalization** is a morphism from a predomanial set to the result of its sheafification, lifted down to
-the category of predomanial sets. A **trivial federalization** is a federalization equal to an identity morphism.
+predomanial sets. A **trivial federalization** is a federalization equal to an identity morphism.
 
 2.3.3. A **federation** is a domanial map whose predomanial sum of its arguments has a trivial federalization. As such,
 the arguments in the argument set are pairwise disjoint with regard to their inhabitants. 
