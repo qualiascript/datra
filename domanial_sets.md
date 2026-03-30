@@ -102,10 +102,10 @@ morphisms towards one component are not isomorphic to morphisms towards another 
 isomorphic. This is isomorphic to a dominion region.
 
 2.1.7. Lemma: two representable domanial sets that have an isomorphism of argument sets are isomorphic. Proof: by
-representable atomicity and the property that coproducts are commutative.
+Representable Atomicity and the property that coproducts are commutative.
 
 2.1.8. Lemma: all domanial sets are colimits over atomic domanial sets. Proof sketch: by the Density Theorem,
-representable atomicity and domanial sets being a reflective subcategory of predomanial sets.
+Representable Atomicity and domanial sets being a reflective subcategory of predomanial sets.
 
 2.1.9. **Atomicity Lemma**: all domanial sets are coproducts over atomic domanial sets. Proof sketch: by the sheaf
 condition, pushouts are the result of the creation of equivalence classes over the coproduct of the components. The
@@ -156,5 +156,5 @@ Furthermore, all morphisms from an object in the indexing to the federation are 
 2.3.5. **Cartography Lemma**: a federation's chart is its atlas. As such, any domanial map that has a morphism to a
 federation's chart is serene, and if it is also canonical, it is a Datra map. Proof sketch: by the definition of
 federations, they are equal to their predomanial sum. This property remains invariant under the breaking of an argument
-into its own predomanial sums, or the combination of a subset of its arguments into their predomanial sum. As all
-domanial sets are composed of the coproduct of atoms, this is sufficient.
+into its own predomanial sums, or the combination of a subset of its arguments into their predomanial sum. By
+Atomicity, this is sufficient.
