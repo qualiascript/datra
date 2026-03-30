@@ -9,15 +9,15 @@ set of natural numbers. We denote it `N+ = N + {N}`
 
 1.2.1. A **regime** is a morphism from a conatural number to a universe, `Re : X -> U`, `X :: N+`.
 
-1.2.2. A **regime's indexing** is its origin, denoted `Ind Re`.
+1.2.2. A **regime's order** is its origin, denoted `Ind Re`.
 
-1.2.3. A **regime's size** is the cardinality of its indexing.
+1.2.3. A **regime's size** is the cardinality of its order.
 
-1.2.4. An **argument** is the image of an object in a regime's indexing under the regime
+1.2.4. An **argument** is the image of an object in a regime's order under the regime
 
 1.2.5. A **regime's argument set** is the collection of arguments of a regime.
 
-1.2.6. A **region of a regime** is a pair consisting of an object in its indexing and its argument
+1.2.6. A **region of a regime** is a pair consisting of an object in its order and its argument
 
 1.2.7. A **regime's territory** is the product of its regions, denoted `Ter Re` 
 
@@ -33,8 +33,8 @@ inhabitant.
 is denoted **Dom**, to be defined shortly.
 
 1.3.2. A **regime's retreat morphism** is an order-preserving monomorphism `Retr : N+ -> Ind Re`, meaning a
-monomorphism that preserves the limits of the territories's indexings, which selects an object in a regime's indexing
-iff the argument of the corresponding region is not collapsed.
+monomorphism that preserves the limits of the territories's orders, which selects an object in a regime's order iff
+the argument of the corresponding region is not collapsed.
 
 1.3.2. The **retreat function** `Ret : Reg -> Dom` maps a regime to its canonical dominion, by sending it to the
 composition of its retreat morphism with the regime. 
@@ -57,7 +57,7 @@ suitable consolidation. Proof sketch: consolidations are the values of a regime 
 
 1.3.7. An **annexation** is a morphism in `Dom`, viewed as an expansion along with a suitable consolidation. Lemma:
 up to isomorphism, annexations are given by consolidations. Proof sketch: given any consolidation, one can retrieve its
-corresponding expansion by the indexing of the territory not in the new territory.
+corresponding expansion by the values of the order of the territory not in the new territory.
 
 1.3.8. A **reshuffling** is an annexation with consolidation isomorphic to `1`. As such, it is a morphism in `Dom`
 between dominions with the same size. Lemma: reshufflings are unique up to isomorphic. Proof: applying (1.3.7).
@@ -120,11 +120,12 @@ corresponding value in the order is referred to as the **index's position**.
 
 2.2.3. A **domanial map** is the pair of a domanial family, along with a morphism denoted its **territory** whose
 origin is the indexing of the family. Its target is denoted its **argument set**, and its elements are denoted
-**arguments**. As a domanial map's territory is a morphism in `DomSet`, it is itself a domanial set.
+**arguments**. As a domanial map's territory is a morphism in `DomSet`, it is itself a domanial set. A **domanial map's
+region** consists of a pair comprising an index's position and the argument the index gets sent to.
 
 2.2.4. A **canonical map** is a domanial map that is a regime in a canonical manner. Specifically, its order is the
-order of a conatural number, given by set inclusion. A **canonical map's region** consists of a pair comprising an
-index's position and the argument the index gets sent to.
+order of a conatural number, given by set inclusion. As such, there is a forgetful functor from a canonical map to
+a regime, that forgets the indexing.
 
 2.2.5. The **category of domanial maps** `DomMap` is the category whose objects are domanial maps, and morphisms are
 given by morphisms of their order in the augmented simplex category. Such morphisms respect the condition that each
