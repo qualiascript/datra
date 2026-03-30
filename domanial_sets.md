@@ -119,15 +119,15 @@ classes are themselves representable as coproducts. All colimits are combination
 the order's indexing. Its destination is denoted its **argument set**, and its elements are denoted **arguments**.
 As a domanial map's territory is a morphism in `DomSet`, it is itself a domanial set.
 
-2.2.4. A **canonical domanial map** is a domanial map that is a regime in a canonical manner. Specifically, its order
-is the order of a conatural number isomorphic to its indexing, given by set inclusion.
+2.2.4. A **canonical map** is a domanial map that is a regime in a canonical manner. Specifically, its order is the
+order of a conatural number isomorphic to its indexing, given by set inclusion.
 
 2.2.5. The **category of domanial maps** `DomMap` is the category whose objects are domanial maps, and morphisms are
 given by morphisms of their order in the augmented simplex category. Such morphisms respect the condition that each
 argument is sent to an argument it is a subobject of.
 
-2.2.6. The **category of canonical domanial maps** `CanDomMap` is the subcategory of `DomMap` whose objects are
-canonical domanial maps. Alternatively, it is the thin category of regimes.
+2.2.6. The **category of canonical maps** `CanDomMap` is the subcategory of `DomMap` whose objects are canonical maps.
+Alternatively, it is the thin category of regimes.
 
 2.2.7. A **domanial set's atlas** is a domanial map whose indexing consists of all domanial maps whose territory is
 the given domanial set, and whose argument map has cardinality `1` and consists of the given domanial set. Furthermore,
@@ -136,6 +136,6 @@ each morphism from an object in the indexing is an isomorphism.
 2.2.8. A **serene map** is an object in the Yoneda embedding of an atlas, seen as an object in `DomMap`.
 
 2.2.9. A **data transformation map**, or **Datra map**, is a canonical serene map. The category `Datra` has as objects
-Datra maps. Datra morphisms consist of a collection of canonical domanial map morphisms from each object in the origin's
+Datra maps. Datra morphisms consist of a collection of canonical map morphisms from each object in the origin's
 indexing to an object in the target's indexing. Lemma: if `a, b :: Datra` have a morphism, then the territory of `a`
 is a subobject of the territory of `b`. Proof: trivial by the construction of Datra maps.
