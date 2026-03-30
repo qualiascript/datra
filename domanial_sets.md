@@ -152,7 +152,9 @@ predomanial sets.
 predomanial sets. A **trivial federalization** is a federalization equal to an identity morphism.
 
 2.3.3. A **federation** is a domanial map whose predomanial sum of its arguments has a trivial federalization. As such,
-the arguments in the argument set are pairwise disjoint with regard to their inhabitants. 
+the arguments in the argument set are pairwise disjoint with regard to their inhabitants. Given two domanial sets,
+`x, y :: DomSet`, we refer to the inhabited pullback of `[1, x]` and `[1, y]` as a **disputed territory**, so
+alternatively, a federation is a domanial map whose arguments have no disputed territory.
 
 2.3.4. A **federation's chart** is the domanial map whose argument set is the singleton object of a federation, and
 whose indexing consists of all domanial maps whose predomanial sums of their arguments is the federation. Furthermore,
