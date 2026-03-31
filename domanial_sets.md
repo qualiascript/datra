@@ -127,20 +127,18 @@ region** consists of a pair comprising an index's position and the argument the 
 order of a conatural number, given by set inclusion. As such, there is a forgetful functor from a canonical map to
 a regime, that forgets the indexing.
 
-2.2.5. A **finite map** is a canonical map whose regime's cardinality is a subobject of `N`.
-
-2.2.6. The **category of domanial maps** `DomMap` is the category whose objects are domanial maps, and morphisms are
+2.2.5. The **category of domanial maps** `DomMap` is the category whose objects are domanial maps, and morphisms are
 given by morphisms of their order in the augmented simplex category. Such morphisms respect the condition that each
 region is sent to a region it is a subobject of. The **category of canonical maps** `CanDomMap` is the subcategory of
 `DomMap` whose objects are canonical maps.
 
-2.2.7. A **domanial set's singleton object** is the set with cardinality `1` consisting of the domanial set.
+2.2.6. A **domanial set's singleton object** is the set with cardinality `1` consisting of the domanial set.
 
-2.2.8. A **domanial set's atlas** is a domanial map whose indexing consists of all domanial maps whose territory is
+2.2.7. A **domanial set's atlas** is a domanial map whose indexing consists of all domanial maps whose territory is
 the given domanial set, and whose argument map is the given domanial set's singleton object. Furthermore, each morphism
 from an index to an argument is an isomorphism.
 
-2.2.9. A **serene map** is an object in the Yoneda embedding of an atlas, seen as an object in `DomMap`.
+2.2.8. A **serene map** is an object in the Yoneda embedding of an atlas, seen as an object in `DomMap`.
 
 2.3.1. A **predomanial sum** is the result of the free application of coproduct on domanial sets, lifted down to 
 predomanial sets.
@@ -163,7 +161,7 @@ federations, they are equal to their predomanial sum. This property remains inva
 into its own predomanial sums, or the combination of a subset of its arguments into their predomanial sum. By
 Atomicity, this is sufficient.
 
-2.4.1. A **Data map**, is a finite serene map. The category `DataMap` has as objects data maps, and its morphisms
+2.4.1. A **Data map**, is a canonical serene map. The category `DataMap` has as objects data maps, and its morphisms
 consist of a collection of canonical map morphisms from each index of the origin to an index of the target. Lemma: if
 `a, b :: DataMap` have a morphism, then the territory of `a` is a subobject of the territory of `b`. Proof: trivial by
 the construction of data maps.
