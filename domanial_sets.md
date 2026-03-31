@@ -140,10 +140,10 @@ from an index to an argument is an isomorphism.
 
 2.2.8. A **serene map** is an object in the Yoneda embedding of an atlas, seen as an object in `DomMap`.
 
-2.2.9. A **Data Transformation map**, or **DaTra map**, is a canonical serene map. The category `DaTraMap` has as
-objects DaTra maps. DaTra morphisms consist of a collection of canonical map morphisms from each index of the origin
-to an index of the target. Lemma: if `a, b :: DaTra` have a morphism, then the territory of `a` is a subobject of the
-territory of `b`. Proof: trivial by the construction of DaTra maps.
+2.2.9. A **Data map**, is a canonical serene map. The category `DataMap` has as objects data maps, and its morphisms
+consist of a collection of canonical map morphisms from each index of the origin to an index of the target. Lemma: if
+`a, b :: DataMap` have a morphism, then the territory of `a` is a subobject of the territory of `b`. Proof: trivial by
+the construction of data maps.
 
 2.3.1. A **predomanial sum** is the result of the free application of coproduct on domanial sets, lifted down to 
 predomanial sets.
@@ -161,7 +161,7 @@ whose indexing consists of all domanial maps whose predomanial sums of their arg
 all morphisms from an index to the federation are isomorphisms.
 
 2.3.5. **Cartography Lemma**: a federation's chart is its atlas. As such, any domanial map that has a morphism to a
-federation's chart is serene, and if it is also canonical, it is a DaTra map. Proof sketch: by the definition of
+federation's chart is serene, and if it is also canonical, it is a data map. Proof sketch: by the definition of
 federations, they are equal to their predomanial sum. This property remains invariant under the breaking of an argument
 into its own predomanial sums, or the combination of a subset of its arguments into their predomanial sum. By
 Atomicity, this is sufficient.
