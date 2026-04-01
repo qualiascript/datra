@@ -141,27 +141,29 @@ obtained by forgetting the map's domain, and as such there is a forgetful functo
 2.3.1. A **domanial set's atlas** is the domanial family of domanial maps whose underlying set is the given domanial
 set.
 
-2.3.2. A **maximal family** is a domanial family of morphisms with origin in `1`, so that given any two components,
+2.3.2. A **data atlas** is the subobject of an atlas consisting of its components that are data maps.
+
+2.3.3. A **maximal family** is a domanial family of morphisms with origin in `1`, so that given any two components,
 they are distinct up to isomorphism. As such, given a domanial set, its maximal family is unique. A **maximal map** is
 a domanial map whose arrow set is a maximal family. 
 
-2.3.3. A **disputed territory** of a domanial family is an inhabited pullback of the maximal families of each component
+2.3.4. A **disputed territory** of a domanial family is an inhabited pullback of the maximal families of each component
 in a subset of the family.
 
-2.3.4. A **predomanial sum** is the result of the free application of coproduct on domanial sets, lifted down to 
+2.3.5. A **predomanial sum** is the result of the free application of coproduct on domanial sets, lifted down to 
 predomanial sets.
 
-2.3.5. A **federalization** is a morphism from a predomanial set to the result of its sheafification, lifted down to
+2.3.6. A **federalization** is a morphism from a predomanial set to the result of its sheafification, lifted down to
 predomanial sets. A **trivial federalization** is a federalization equal to an identity morphism.
 
-2.3.6 A **federation** is a domanial family whose predomanial sum of its components has a trivial federalization.
+2.3.7. A **federation** is a domanial family whose predomanial sum of its components has a trivial federalization.
 A **federation's underlying set** is the resulting domanial sum. Lemma: a domanial family is a federation iff it has
 no disputed territory. Proof: by domanial set's sheaf condition.
 
-2.3.7. A **chart** is a domanial family consisting of the domanial maps whose arrow sets are all federations whose
+2.3.8. A **chart** is a domanial family consisting of the domanial maps whose arrow sets are all federations whose
 underlying sets are isomorphic to a given domanial set.
 
-2.3.8. **Cartography Lemma**: all domanial sets have a chart that is their atlas. Proof: by atomicity and by lifting
+2.3.9. **Cartography Lemma**: all domanial sets have a chart that is their atlas. Proof: by atomicity and by lifting
 down domanial sets to predomanial sets, all domanial sets have a federation they are the underlying set of. By
 atomicity, all domanial maps can be formed by the free application of coproduct over the arrows of a maximal map.
 Hence, by the property of federations, a federation's chart is its atlas.
