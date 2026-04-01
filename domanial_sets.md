@@ -141,13 +141,13 @@ Proof sketch: trivially the case on each arrow lift, and by atomicity, this is s
 maps** `DataMap` is the full subcategory of domanial maps with this property. A **data map's regime** is obtained by
 forgetting the map's domain, and as such there is a forgetful functor `F : CanDomMap -> Reg`.
 
-2.2.7. A **trivial map** is a data map whose arrow set has cardinality at most `1`, and whose unique domanial arrow is
-an isomorphism. As such, a trivial map's territory can be any domanial set. 
+2.2.7. A **identity map** is a data map whose arrow set has cardinality at most `1`, and whose unique domanial arrow is
+an isomorphism. As such, a identity map's territory can be any domanial set. 
 
 2.3.1. A **domanial set's atlas** is the domanial family of domanial maps whose territory is the given domanial set.
 
 2.3.2. A **data atlas** is the subobject of an atlas consisting of its components that are data maps. As such, it is
-always inhabited by the trivial map.
+always inhabited by the identity map.
 
 2.3.3. A **disputed territory** of a domanial family is an inhabited pullback of the homset with origin `1` of each
 component in a subset of the family.
@@ -167,8 +167,8 @@ as a federation, their territories are isomorphic to a given domanial set.
 
 2.3.8. **Cartography Lemma**: all domanial sets have a chart that is their atlas. Proof: Given any two regions in a
 region set, they are distinct at the order value, and as such, region sets are federations. Hence, by atomicity, all
-charts are atlases. Any domanial set has at least one domanial map, given by its trivial map. Therefore, a domanial
-set's atlas is the chart of its trivial map's territory.
+charts are atlases. Any domanial set has at least one domanial map, given by its identity map. Therefore, a domanial
+set's atlas is the chart of its identity map's territory.
 
 2.4.1. A **data transformation map**, or **DaTra map**, is a subset of a data atlas. The category of DaTra maps is
 `DaTra`, and a DaTra morphism consists of a domanial morphism between territories, denoted the **morphism's
@@ -176,9 +176,13 @@ territory**, along with a set-theoretic function between domanial families, deno
 **DaTra map's territory** is the territory of one of its components, as it is unique up to isomorphism.
 
 2.4.2. The **DaTra free functor** `DaTraFree : DomSet -> DaTra` maps any domanial set to the DaTra map with cardinality
-`1` consisting of the given domanial set's trivial map. Such a DaTra map is denoted a **canonical DaTra map**.
+`1` consisting of the given domanial set's identity map. Such a DaTra map is denoted an **identity DaTra map**.
 
 2.4.3. The **DaTra forgetful functor** `DaTraForg: DaTra -> DomSet` maps a DaTra map to its territory.
 
 2.4.4. Lemma: the DaTra free functor is the left adjoint of the DaTra forgetful functor. Proof: given `X :: DomSet`,
 `Y :: DaTra`, `hom(DaTraFree X, Y) ~= hom(X, DaTraForg Y)`.
+
+2.4.5. The **DaTra Comonad**, or **Canonicity Comonad** `Canon : DaTra -> DaTra` is a functor defined as
+`Canon = DaTraForg DaTraFree`. Given any DaTra map, the canonicity comonad yields an identity DaTra map with the
+same territory. 
