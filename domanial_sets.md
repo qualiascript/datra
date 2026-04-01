@@ -112,7 +112,8 @@ condition, pushouts are the result of the creation of equivalence classes over t
 equivalence classes are themselves representable as coproducts. All colimits are combinations of coproducts and
 pushouts.
 
-2.2.1. An **order** is an object of the augmented simplex category, enriched on `DomSet`. 
+2.2.1. An **order** is an object of the augmented simplex category, enriched on `DomSet`. Its elements are denoted
+**order values**.
 
 2.2.2. A **domanial family** is a set-theoretic set whose elements are domanial sets. The elements of a domanial family
 are denoted its **components**. A **domanial family's territory** is the coproduct of its components.
@@ -125,11 +126,13 @@ coproduct of its arrow set.
 
 2.2.4. A **domanial map** is a domanial transformation, along with an order on the domain, or equivalently, an order on
 its arrows. The **category of domanial maps**, `DomMap`, has as its objects domanial maps, and morphisms set-theoretic
-surjective functions between the origin's arrows set and target's arrow set. We denote the pair of an origin arrow with
-the target arrow the domanial map morphism sends it to as an **arrow lift**. Each arrow lift fullfils the condition that
-the origin arrow's argument is a subobject of the target arrow's argument, and the target arrow's index is a subobject
-of the origin arrow's index. A domanial map morphism's **reordering** is the image of the origin's order after lifting
-each origin arrow. More specifically, domanial map morphisms are fully determined by their reordering.
+surjective functions between the origin's arrows set and target's arrow set. A **domanial map's region set** consists
+of the pairing of each arrow with its value in the order. Its elements are its **regions**. We denote the pair of an
+origin region with the target region the domanial map morphism sends it to as a **region lift**. Each region lift
+fulfills the condition that the origin arrow's argument is a subobject of the target arrow's argument, and the target
+arrow's index is a subobject of the origin arrow's index. A domanial map morphism's **reordering** is a morphism
+induced by the domanial map morphism's mapping of the order value of a region lift's origin to an order value in the
+target. Lemma: Domanial map morphisms are fully determined by their reordering. Proof: trivial.
 
 2.2.5. Lemma: given a domanial map morphism `f : a -> b`, `a`'s territory is a subobject of `b`'s territory.
 Proof sketch: trivially the case on each arrow lift, and by atomicity, this is sufficient.
@@ -142,27 +145,23 @@ obtained by forgetting the map's domain, and as such there is a forgetful functo
 
 2.3.2. A **data atlas** is the subobject of an atlas consisting of its components that are data maps.
 
-2.3.3. A **maximal family** is a domanial family of morphisms with origin in `1`, so that given any two components,
-they are distinct up to isomorphism. As such, given a domanial set, its maximal family is unique. A **maximal map** is
-a domanial map whose arrow set is a maximal family. 
+2.3.3. A **disputed territory** of a domanial family is an inhabited pullback of the homset with origin `1` of each
+component in a subset of the family.
 
-2.3.4. A **disputed territory** of a domanial family is an inhabited pullback of the maximal families of each component
-in a subset of the family.
-
-2.3.5. A **predomanial sum** is the result of the free application of coproduct on domanial sets, lifted down to 
+2.3.4. A **predomanial sum** is the result of the free application of coproduct on domanial sets, lifted down to 
 predomanial sets.
 
-2.3.6. A **federalization** is a morphism from a predomanial set to the result of its sheafification, lifted down to
+2.3.5. A **federalization** is a morphism from a predomanial set to the result of its sheafification, lifted down to
 predomanial sets. A **trivial federalization** is a federalization equal to an identity morphism.
 
-2.3.7. A **federation** is a domanial family whose predomanial sum of its components has a trivial federalization.
+2.3.6. A **federation** is a domanial family whose predomanial sum of its components has a trivial federalization.
 A **federation's territory** is the resulting domanial sum. Lemma: a domanial family is a federation iff it has
 no disputed territory. Proof: by domanial set's sheaf condition.
 
-2.3.8. A **chart** is a domanial family consisting of the domanial maps whose arrow sets are all federations whose
-territories are isomorphic to a given domanial set.
+2.3.7. A **chart** is a domanial family consisting of all domanial maps whose region sets are federations, and seen
+as a federation, their territories are isomorphic to a given domanial set.
 
-2.3.9. **Cartography Lemma**: all domanial sets have a chart that is their atlas. Proof: by atomicity and by lifting
-down domanial sets to predomanial sets, all domanial sets have a federation they are the territory of. By
-atomicity, all domanial maps can be formed by the free application of coproduct over the arrows of a maximal map.
-Hence, by the property of federations, a federation's chart is its atlas.
+2.3.8. **Cartography Lemma**: all domanial sets have a chart that is their atlas. Proof: by atomicity and by lifting
+down domanial sets to predomanial sets, all domanial sets have a federation they are the territory of. Since given any
+two regions in a region set, they are distinct at the order value, all region sets are federations. Hence, all charts
+are atlases. As such, a domanial set's atlas is the chart of one of its federations, which always exists.
