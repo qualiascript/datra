@@ -141,9 +141,13 @@ Proof sketch: trivially the case on each arrow lift, and by atomicity, this is s
 maps** `DataMap` is the full subcategory of domanial maps whose objects are canonical. A **data map's regime** is
 obtained by forgetting the map's domain, and as such there is a forgetful functor `F : CanDomMap -> Reg`.
 
+2.2.7. A **trivial map** is a data map whose arrow set has cardinality at most `1`, and whose unique domanial arrow is
+an isomorphism. As such, a trivial map's territory can be any domanial set. 
+
 2.3.1. A **domanial set's atlas** is the domanial family of domanial maps whose territory is the given domanial set.
 
-2.3.2. A **data atlas** is the subobject of an atlas consisting of its components that are data maps.
+2.3.2. A **data atlas** is the subobject of an atlas consisting of its components that are data maps. As such, it is
+always inhabited by the trivial map.
 
 2.3.3. A **disputed territory** of a domanial family is an inhabited pullback of the homset with origin `1` of each
 component in a subset of the family.
@@ -152,7 +156,7 @@ component in a subset of the family.
 predomanial sets.
 
 2.3.5. A **federalization** is a morphism from a predomanial set to the result of its sheafification, lifted down to
-predomanial sets. A **trivial federalization** is a federalization equal to an identity morphism.
+predomanial sets. A **trivial federalization** is a federalization equal to an isomorphism.
 
 2.3.6. A **federation** is a domanial family whose predomanial sum of its components has a trivial federalization.
 A **federation's territory** is the resulting domanial sum. Lemma: a domanial family is a federation iff it has
@@ -161,7 +165,7 @@ no disputed territory. Proof: by domanial set's sheaf condition.
 2.3.7. A **chart** is a domanial family consisting of all domanial maps whose region sets are federations, and seen
 as a federation, their territories are isomorphic to a given domanial set.
 
-2.3.8. **Cartography Lemma**: all domanial sets have a chart that is their atlas. Proof: by atomicity and by lifting
-down domanial sets to predomanial sets, all domanial sets have a federation they are the territory of. Since given any
-two regions in a region set, they are distinct at the order value, all region sets are federations. Hence, all charts
-are atlases. As such, a domanial set's atlas is the chart of one of its federations, which always exists.
+2.3.8. **Cartography Lemma**: all domanial sets have a chart that is their atlas. Proof: Given any two regions in a
+region set, they are distinct at the order value, and as such, region sets are federations. Hence, by atomicity, all
+charts are atlases. Any domanial set has at least one domanial map, given by its trivial map. Therefore, a domanial
+set's atlas is the chart of its trivial map.
