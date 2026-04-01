@@ -168,4 +168,4 @@ as a federation, their territories are isomorphic to a given domanial set.
 2.3.8. **Cartography Lemma**: all domanial sets have a chart that is their atlas. Proof: Given any two regions in a
 region set, they are distinct at the order value, and as such, region sets are federations. Hence, by atomicity, all
 charts are atlases. Any domanial set has at least one domanial map, given by its trivial map. Therefore, a domanial
-set's atlas is the chart of its trivial map.
+set's atlas is the chart of its trivial map's territory.
