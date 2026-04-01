@@ -183,6 +183,5 @@ territory**, along with a set-theoretic function between domanial families, deno
 2.4.4. Lemma: the DaTra free functor is the left adjoint of the DaTra forgetful functor. Proof: given `X :: DomSet`,
 `Y :: DaTra`, `hom(DaTraFree X, Y) ~= hom(X, DaTraForg Y)`.
 
-2.4.5. The **DaTra Comonad**, or **Canonicity Comonad** `Canon : DaTra -> DaTra` is a functor defined as
-`Canon = DaTraForg DaTraFree`. Given any DaTra map, the canonicity comonad yields an identity DaTra map with the
-same territory. 
+2.4.5. The **Voyage Comonad**, `Voyage : DaTra -> DaTra` is a functor defined as `Canon = DaTraForg DaTraFree`. Given
+any DaTra map, the canonicity comonad yields an identity DaTra map with the same territory. 
