@@ -114,54 +114,54 @@ pushouts.
 
 2.2.1. An **order** is an object of the augmented simplex category, enriched on `DomSet`. 
 
-2.2.2. A **domanial family** is a set whose elements are domanial sets, denoted its **indexing**, along with an order
-on the indexing with the same cardinality. Objects in the indexing are referred to as **indices**, and the
-corresponding value in the order is referred to as the **index's position**.
+2.2.2. A **domanial family** is a set-theoretic set whose elements are domanial sets. The elements of a domanial family
+are denoted its **components**. A **domanial family's underlying set** is the coproduct of its components.
 
-2.2.3. A **domanial map** is the pair of a domanial family, along with a morphism denoted its **territory** whose
-origin is the indexing of the family. Its target is denoted its **argument set**, and its elements are denoted
-**arguments**. As a domanial map's territory is a morphism in `DomSet`, it is itself a domanial set. A **domanial map's
-region** consists of a pair comprising an index's position and the argument the index gets sent to.
+2.2.3. A **domanial transformation** is a pair of domanial families, denoted the **domain** and **codomain**, whose
+elements are denoted **indices** and **arguments** respectively. Additionally, it has a domanial morphism on each index
+with origin in that index and target as an argument, denoted a **domanial arrow**. The domanial family of domanial
+arrows of a domanial transformation is denoted an **arrow set**. A **domanial transformation's underlying set** is the
+coproduct of its arrow set.
 
-2.2.4. A **canonical map** is a domanial map that is a regime in a canonical manner. Specifically, its order is the
-order of a conatural number, given by set inclusion. As such, there is a forgetful functor from a canonical map to
-a regime, that forgets the indexing.
+2.2.4. A **domanial map** is a domanial transformation, along with an order on the domain, or equivalently, an order on
+its arrows. The **category of domanial maps**, `DomMap`, has as its objects domanial maps, and morphisms set-theoretic
+surjective functions between the origin's arrows set and target's arrow set. We denote the pair of an origin arrow with
+the target arrow the domanial map morphism sends it to as an **arrow lift**. Each arrow lift fullfils the condition that
+the origin arrow's argument is a subobject of the target arrow's argument, and the target arrow's index is a subobject
+of the origin arrow's index. A domanial map morphism's **reordering** is the image of the origin's order after lifting
+each origin arrow. More specifically, domanial map morphisms are fully determined by their reordering.
 
-2.2.5. The **category of domanial maps** `DomMap` is the category whose objects are domanial maps, and morphisms are
-given by morphisms of their order in the augmented simplex category. Such morphisms respect the condition that each
-region is sent to a region it is a subobject of. The **category of canonical maps** `CanDomMap` is the subcategory of
-`DomMap` whose objects are canonical maps.
+2.2.5. Lemma: given a domanial map morphism `f : a -> b`, `a`'s underlying set is a subobject of `b`'s underlying set.
+Proof sketch: trivially the case on each arrow lift, and by atomicity, this is sufficient.
 
-2.2.6. A **domanial set's singleton object** is the set with cardinality `1` consisting of the domanial set.
+2.2.6. A **data map** is a domanial map whose order is included set-theoretically within `N+`. The **category of data
+maps** `DataMap` is the full subcategory of domanial maps whose objects are canonical. A **data map's regime** is
+obtained by forgetting the map's domain, and as such there is a forgetful functor `F : CanDomMap -> Reg`.
 
-2.2.7. A **domanial set's atlas** is a domanial map whose indexing consists of all domanial maps whose territory is
-the given domanial set, and whose argument map is the given domanial set's singleton object. Furthermore, each morphism
-from an index to an argument is an isomorphism.
+2.3.1. A **domanial set's atlas** is the domanial family of domanial maps whose underlying set is the given domanial
+set.
 
-2.2.8. A **serene map** is an object in the Yoneda embedding of an atlas, seen as an object in `DomMap`.
+2.3.2. A **maximal family** is a domanial family of morphisms with origin in `1`, so that given any two components,
+they are distinct up to isomorphism. As such, given a domanial set, its maximal family is unique. A **maximal map** is
+a domanial map whose arrow set is a maximal family. 
 
-2.3.1. A **predomanial sum** is the result of the free application of coproduct on domanial sets, lifted down to 
+2.3.3. A **disputed territory** of a domanial family is an inhabited pullback of the maximal families of each component
+in a subset of the family.
+
+2.3.4. A **predomanial sum** is the result of the free application of coproduct on domanial sets, lifted down to 
 predomanial sets.
 
-2.3.2. A **federalization** is a morphism from a predomanial set to the result of its sheafification, lifted down to
+2.3.5. A **federalization** is a morphism from a predomanial set to the result of its sheafification, lifted down to
 predomanial sets. A **trivial federalization** is a federalization equal to an identity morphism.
 
-2.3.3. A **federation** is a domanial map whose predomanial sum of its arguments has a trivial federalization. As such,
-the arguments in the argument set are pairwise disjoint with regard to their inhabitants. Given two domanial sets,
-`x, y :: DomSet`, we refer to the inhabited pullback of `[1, x]` and `[1, y]` as a **disputed territory**, so
-alternatively, a federation is a domanial map whose arguments have no disputed territory.
+2.3.6 A **federation** is a domanial family whose predomanial sum of its components has a trivial federalization.
+A **federation's underlying set** is the resulting domanial sum. Lemma: a domanial family is a federation iff it has
+no disputed territory. Proof: by domanial set's sheaf condition.
 
-2.3.4. A **federation's chart** is the domanial map whose argument set is the singleton object of a federation, and
-whose indexing consists of all domanial maps whose predomanial sums of their arguments is the federation. Furthermore,
-all morphisms from an index to the federation are isomorphisms.
+2.3.7. A **chart** is a domanial family consisting of the domanial maps whose arrow sets are all federations whose
+underlying sets are equal to a given domanial set.
 
-2.3.5. **Cartography Lemma**: a federation's chart is its atlas. As such, any domanial map that has a morphism to a
-federation's chart is serene, and if it is also canonical, it is a data map. Proof sketch: by the definition of
-federations, they are equal to their predomanial sum. This property remains invariant under the breaking of an argument
-into its own predomanial sums, or the combination of a subset of its arguments into their predomanial sum. By
-Atomicity, this is sufficient.
-
-2.4.1. A **Data map**, is a canonical serene map. The category `DataMap` has as objects data maps, and its morphisms
-consist of a collection of canonical map morphisms from each index of the origin to an index of the target. Lemma: if
-`a, b :: DataMap` have a morphism, then the territory of `a` is a subobject of the territory of `b`. Proof: trivial by
-the construction of data maps.
+2.3.8. **Cartography Lemma**: all domanial sets have a chart that is their atlas. Proof: by atomicity and by lifting
+down domanial sets to predomanial sets, all domanial sets have a federation they are the underlying set of. By
+atomicity, all domanial maps can be formed by the free application of coproduct over the arrows of a maximal map.
+Hence, by the property of federations, a federation's chart is its atlas.
