@@ -138,8 +138,8 @@ target. Lemma: Domanial map morphisms are fully determined by their reordering. 
 Proof sketch: trivially the case on each arrow lift, and by atomicity, this is sufficient.
 
 2.2.6. A **data map** is a domanial map whose order is included set-theoretically within `N+`. The **category of data
-maps** `DataMap` is the full subcategory of domanial maps whose objects are canonical. A **data map's regime** is
-obtained by forgetting the map's domain, and as such there is a forgetful functor `F : CanDomMap -> Reg`.
+maps** `DataMap` is the full subcategory of domanial maps with this property. A **data map's regime** is obtained by
+forgetting the map's domain, and as such there is a forgetful functor `F : CanDomMap -> Reg`.
 
 2.2.7. A **trivial map** is a data map whose arrow set has cardinality at most `1`, and whose unique domanial arrow is
 an isomorphism. As such, a trivial map's territory can be any domanial set. 
@@ -176,7 +176,7 @@ territory**, along with a set-theoretic function between domanial families, deno
 **DaTra map's territory** is the territory of one of its components, as it is unique up to isomorphism.
 
 2.4.2. The **DaTra free functor** `DaTraFree : DomSet -> DaTra` maps any domanial set to the DaTra map with cardinality
-`1` consisting of the given domanial set's trivial map. Given a morphism,
+`1` consisting of the given domanial set's trivial map. Such a DaTra map is denoted a **canonical DaTra map**.
 
 2.4.3. The **DaTra forgetful functor** `DaTraForg: DaTra -> DomSet` maps a DaTra map to its territory.
 
