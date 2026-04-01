@@ -124,6 +124,8 @@ with origin in that index and target as an argument, denoted a **domanial arrow*
 arrows of a domanial transformation is denoted an **arrow set**. A **domanial transformation's territory** is the
 coproduct of its arrow set.
 
+[NOTE: should be order preserving, instead of allowing reordering]
+
 2.2.4. A **domanial map** is a domanial transformation, along with an order on the domain, or equivalently, an order on
 its arrows. The **category of domanial maps**, `DomMap`, has as its objects domanial maps, and morphisms set-theoretic
 surjective functions between the origin's arrows set and target's arrow set. A **domanial map's region set** consists
