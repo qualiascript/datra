@@ -19,7 +19,7 @@ set of natural numbers. We denote it `N+ = N + {N}`
 
 1.2.6. A **region of a regime** is a pair consisting of an object in its order and its argument
 
-1.2.7. A **regime's territory** is the product of its regions, denoted `Ter Re` 
+1.2.7. A **regime's territory** is the coproduct of its regions, denoted `Ter Re` 
 
 1.2.8. The **category of regimes** `Reg` consists of morphisms `f : a -> b` where `a` and `b` have the same size and
 `a`'s territory is a subobject of `b`'s territory. Note that two regimes with the same territory are isomorphic, so
@@ -48,7 +48,7 @@ morphism from `X :: Dom` to `Y :: Dom` is a manner by which, by collapsing some 
 `ex : Ter Y -> Ter X`, sending each object of `Ter Y` to an object of `Ter X` it is a subobject of. We denote `ex` an
 **expansion**. Proof sketch: this is induced by the composition of a retreat morphism with a regime morphism.
 
-1.3.5. Given an expansion `ex : Ter Y -> Ter X`, the **new territory of the expansion** is the product of the regions
+1.3.5. Given an expansion `ex : Ter Y -> Ter X`, the **new territory of the expansion** is the coproduct of the regions
 of `X` whose fiber is uninhabited. We denote it `NewTer ex`
 
 1.3.6. Lemma: Morphisms `f : X -> Y` with expansion `ex : Ter Y -> Ter X` are given by morphisms `co : 1 -> NewTer ex`.
@@ -62,8 +62,8 @@ corresponding expansion by the values of the order of the territory not in the n
 1.3.8. A **reshuffling** is an annexation with consolidation isomorphic to `1`. As such, it is a morphism in `Dom`
 between dominions with the same size. Lemma: reshufflings are unique up to isomorphic. Proof: applying (1.3.7).
 
-1.3.9. The **category of predomanial sets** is the category of presheaves on `Dom`, denoted `PreDomSet = [op Dom, Set]`.
-Lemma: `PreDomSet` is a topos. Proof: it is a category of presheaves.
+1.3.9. The **category of predomanial sets** is the category of presheaves on `Dom`, denoted
+`PreDomSet = [op Dom, Set]`. As `PreDomSet` is a category of presheaves, it is a topos.
 
 1.4.1. Given a dominion, let a **region selection** be a monomorphism whose destination is the dominion's regions.
 
@@ -115,12 +115,12 @@ pushouts.
 2.2.1. An **order** is an object of the augmented simplex category, enriched on `DomSet`. 
 
 2.2.2. A **domanial family** is a set-theoretic set whose elements are domanial sets. The elements of a domanial family
-are denoted its **components**. A **domanial family's underlying set** is the coproduct of its components.
+are denoted its **components**. A **domanial family's territory** is the coproduct of its components.
 
 2.2.3. A **domanial transformation** is a pair of domanial families, denoted the **domain** and **codomain**, whose
 elements are denoted **indices** and **arguments** respectively. Additionally, it has a domanial morphism on each index
 with origin in that index and target as an argument, denoted a **domanial arrow**. The domanial family of domanial
-arrows of a domanial transformation is denoted an **arrow set**. A **domanial transformation's underlying set** is the
+arrows of a domanial transformation is denoted an **arrow set**. A **domanial transformation's territory** is the
 coproduct of its arrow set.
 
 2.2.4. A **domanial map** is a domanial transformation, along with an order on the domain, or equivalently, an order on
@@ -131,15 +131,14 @@ the origin arrow's argument is a subobject of the target arrow's argument, and t
 of the origin arrow's index. A domanial map morphism's **reordering** is the image of the origin's order after lifting
 each origin arrow. More specifically, domanial map morphisms are fully determined by their reordering.
 
-2.2.5. Lemma: given a domanial map morphism `f : a -> b`, `a`'s underlying set is a subobject of `b`'s underlying set.
+2.2.5. Lemma: given a domanial map morphism `f : a -> b`, `a`'s territory is a subobject of `b`'s territory.
 Proof sketch: trivially the case on each arrow lift, and by atomicity, this is sufficient.
 
 2.2.6. A **data map** is a domanial map whose order is included set-theoretically within `N+`. The **category of data
 maps** `DataMap` is the full subcategory of domanial maps whose objects are canonical. A **data map's regime** is
 obtained by forgetting the map's domain, and as such there is a forgetful functor `F : CanDomMap -> Reg`.
 
-2.3.1. A **domanial set's atlas** is the domanial family of domanial maps whose underlying set is the given domanial
-set.
+2.3.1. A **domanial set's atlas** is the domanial family of domanial maps whose territory is the given domanial set.
 
 2.3.2. A **data atlas** is the subobject of an atlas consisting of its components that are data maps.
 
@@ -157,13 +156,13 @@ predomanial sets.
 predomanial sets. A **trivial federalization** is a federalization equal to an identity morphism.
 
 2.3.7. A **federation** is a domanial family whose predomanial sum of its components has a trivial federalization.
-A **federation's underlying set** is the resulting domanial sum. Lemma: a domanial family is a federation iff it has
+A **federation's territory** is the resulting domanial sum. Lemma: a domanial family is a federation iff it has
 no disputed territory. Proof: by domanial set's sheaf condition.
 
 2.3.8. A **chart** is a domanial family consisting of the domanial maps whose arrow sets are all federations whose
-underlying sets are isomorphic to a given domanial set.
+territories are isomorphic to a given domanial set.
 
 2.3.9. **Cartography Lemma**: all domanial sets have a chart that is their atlas. Proof: by atomicity and by lifting
-down domanial sets to predomanial sets, all domanial sets have a federation they are the underlying set of. By
+down domanial sets to predomanial sets, all domanial sets have a federation they are the territory of. By
 atomicity, all domanial maps can be formed by the free application of coproduct over the arrows of a maximal map.
 Hence, by the property of federations, a federation's chart is its atlas.
