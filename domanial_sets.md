@@ -159,7 +159,7 @@ A **federation's underlying set** is the resulting domanial sum. Lemma: a domani
 no disputed territory. Proof: by domanial set's sheaf condition.
 
 2.3.7. A **chart** is a domanial family consisting of the domanial maps whose arrow sets are all federations whose
-underlying sets are equal to a given domanial set.
+underlying sets are isomorphic to a given domanial set.
 
 2.3.8. **Cartography Lemma**: all domanial sets have a chart that is their atlas. Proof: by atomicity and by lifting
 down domanial sets to predomanial sets, all domanial sets have a federation they are the underlying set of. By
