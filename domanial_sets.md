@@ -169,3 +169,16 @@ as a federation, their territories are isomorphic to a given domanial set.
 region set, they are distinct at the order value, and as such, region sets are federations. Hence, by atomicity, all
 charts are atlases. Any domanial set has at least one domanial map, given by its trivial map. Therefore, a domanial
 set's atlas is the chart of its trivial map's territory.
+
+2.4.1. A **data transformation map**, or **DaTra map**, is a subset of a data atlas. The category of DaTra maps is
+`DaTra`, and a DaTra morphism consists of a domanial morphism between territories, denoted the **morphism's
+territory**, along with a set-theoretic function between domanial families, denoted a **reshuffling function**. A
+**DaTra map's territory** is the territory of one of its components, as it is unique up to isomorphism.
+
+2.4.2. The **DaTra free functor** `DaTraFree : DomSet -> DaTra` maps any domanial set to the DaTra map with cardinality
+`1` consisting of the given domanial set's trivial map. Given a morphism,
+
+2.4.3. The **DaTra forgetful functor** `DaTraForg: DaTra -> DomSet` maps a DaTra map to its territory.
+
+2.4.4. Lemma: the DaTra free functor is the left adjoint of the DaTra forgetful functor. Proof: given `X :: DomSet`,
+`Y :: DaTra`, `hom(DaTraFree X, Y) ~= hom(X, DaTraForg Y)`.
