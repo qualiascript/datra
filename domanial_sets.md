@@ -159,8 +159,11 @@ that, by sending each `y :: Pag x` for any `x :: X` to its order value, the indu
 Trivially, all incorporations have an admitted order given by the order whose order value at `x` is `x`, denoted a
 **trivial order**.
 
-2.2.9. An **order family** of size `X :: N+` is a set whose elements are orders of cardinality `X`.
+2.2.9. A **chart** of size `X :: N+` is a set whose elements are orders of cardinality `X`. Furthermore, all charts
+contain the order that for any element, the order value is the given element, denoted the **trivial order**. The chart
+containing all orders of cardinality `X` is denoted the **collapsing chart**. The chart of size `X` containing one
+order is denoted the **trivial chart**.
 
-2.3.1. Given an atlas, the **cartography axiom** states that its covering sieves given by order families, as follows:
-an incorporation is included in the sieve iff there exists an order in the order family it admits. Trivially, the
-order family consisting of the trivial order is a maximal sieve.
+2.3.1. Given an atlas, the **cartography axiom** states that its covering sieves given by charts, as follows: an
+incorporation is included in the sieve iff there exists an order in the chart it admits. Lemma: the trivial chart is a
+maximal sieve. Proof: given any pagination, the trivial order sends each element to itself.
