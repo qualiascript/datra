@@ -139,13 +139,11 @@ coproduct of an arrow set is a subobject of each arrow. Furthermore, a subobject
 morphism, is a domanial morphism whose origin is a subobject of the arrow's origin, and the original arrow's target
 is a subobject of its target. Proof: by atomicity.
 
-2.2.6. A **folio** is a morphism `Fol : N+ -> 2 ^ N+` so that given `y :: Y`, there is a unique `x :: N+` so that
-`y :: Fol x`, and for any `b :: N`, `b' :: Fol b`, `a' :: b` there exists `a :: (b + 1)` so that `a' :: Fol a`.
-Additionally, for any `b :: N`, `b' :: Fol b`, `a :: b`, there exists `a' :: Fol a`. A **pagination**
-`Pag : P -> 2 ^ P` is the precomposition of a folio with `id P` for some `P : N+` denoted a **page count**. A
-**pagination's length** is the smallest value `L :: N+` with the property that for any `x :: P`, for any `y :: Pag x`,
-`y :: L`. The **repagination** of a pagination `Pagin : P -> 2 ^ P` is the epimorphism `Repag : L -> P` where `L`
-is the length of `Pagin`, sending each `x :: L` to the unique value `y :: P` so that `x :: Pagin y`.
+2.2.6. A **pagination** is a morphism `Pag : X -> 2 ^ Y`, with `X :: N+` denoted its **cardinality** and `Y :: N+`
+denoted its **page count**, fulfilling the following conditions: for any `x :: X`, `Pag x` is inhabited. For any
+`y :: Y`, there is a unique `x :: X` so that `y :: Pag x`. For any `a, b :: X`, `b' :: Pag b`, for any `a' :: Y` so
+that `a' < b'` and `a' :: Pag a`, we have that `a <= b`. The **repagination** of a pagination `Pag : X -> 2 ^ Y` is the
+epimorphism `RePag : Y -> X` sending each `y :: Y` to the unique value `x :: X` so that `y :: Pag x`.
 
 2.2.7. The **pagination of an incorporation** is the pagination `Pag : P -> 2 ^ P` whose length is the cardinality
 of the origin atlas and whose domain is the cardinality of the target atlas, and whose repagination is the
