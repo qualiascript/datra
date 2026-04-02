@@ -79,10 +79,8 @@ selection under an annexation, one obtains another region selection.
 selection `A`, if for another sieve `B`, on each pullback of `A`, the corresponding pullback of `B` covers, then
 `B` is a region selection that `A` is a subobject of.
 
-1.4.5. Lemma: The covering sieves of a dominion form a site. Proof: by (1.4.2 - 1.4.4)
-
-1.4.6. The **Serene Dominion site** `SerDom` is the site formed by the category of dominions, paired with the covering
-sieves induced by the serenity axion.
+1.4.5. Lemma: The covering sieves of a dominion form a site, denoted the **Serene Domanial Site** `SerDom`. Proof:
+by (1.4.2 - 1.4.4)
 
 1.4.6. A **domanial set** is a sheaf on `SerDom`. It is an object of the `DomSet` category, which is a topos as it is
 a category of sheaves.
@@ -159,11 +157,14 @@ that, by sending each `y :: Pag x` for any `x :: X` to its order value, the indu
 Trivially, all incorporations have an admitted order given by the order whose order value at `x` is `x`, denoted a
 **trivial order**.
 
-2.2.9. A **chart** of size `X :: N+` is a set whose elements are orders of cardinality `X`. Furthermore, all charts
-contain the order that for any element, the order value is the given element, denoted the **trivial order**. The chart
-containing all orders of cardinality `X` is denoted the **collapsing chart**. The chart of size `X` containing one
+2.2.9. A **chart** of size `X :: N+` is a set whose elements are orders of cardinality `X`. Each order fulfills the
+following condition: let `Ord_i x` be the order value at `x :: X`. Then, for `x, y, z :: X`, `x < y < z`, if
+`Ord x > Ord z` and `Ord y > Ord z`, then `Orx x > Ord y`. Furthermore, all charts contain the order that for any
+element, the order value is the given element, denoted the **trivial order**. The chart of size `X` containing one
 order is denoted the **trivial chart**.
 
 2.3.1. Given an atlas, the **cartography axiom** states that its covering sieves given by charts, as follows: an
 incorporation is included in the sieve iff it admits all orders in the given chart. Lemma: the trivial chart is a
 maximal sieve. Proof: given any pagination, the trivial order sends each element to itself.
+
+2.3.2. Lemma: the covering sieves of an atlas are stable under base change. Proof: trivial orders are preserved.
