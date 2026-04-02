@@ -67,10 +67,10 @@ between dominions with the same size. Lemma: reshufflings are unique up to isomo
 
 1.4.1. Given a dominion, let a **region selection** be a monomorphism whose destination is the dominion's regions.
 
-[give name to the condition]
-1.4.2. Given a dominion and a region selection, let a **covering sieve** be the collection of inbound morphisms on the
-dominion whose consolidation's new territory is a subobject of the region selection. Lemma: a dominion's Yoneda
-embedding is a covering sieve. Proof: given by a region expansion that is an isomorphism.
+1.4.2. Given a dominion and a region selection, the **serenity axiom** states that a covering sieve is the
+collection of inbound morphisms on the dominion whose consolidation's new territory is a subobject of the region
+selection. Lemma: a dominion's Yoneda embedding is a covering sieve. Proof: given by a region expansion that is an
+isomorphism.
 
 1.4.3. Lemma: a dominion's covering sieves are stable under base change. Proof sketch: by pulling back on a region
 selection under an annexation, one obtains another region selection.
@@ -81,10 +81,11 @@ selection `A`, if for another sieve `B`, on each pullback of `A`, the correspond
 
 1.4.5. Lemma: The covering sieves of a dominion form a site. Proof: by (1.4.2 - 1.4.4)
 
+1.4.6. The **Serene Dominion site** `SerDom` is the site formed by the category of dominions, paired with the covering
+sieves induced by the serenity axion.
 
-[give name to the site]
-1.4.6. A **domanial set** is a sheaf on the site induced by `Dom`, along with its covering sieves. It is an object of
-the `DomSet` category, which is a topos as it is a category of sheaves.
+1.4.6. A **domanial set** is a sheaf on `SerDom`. It is an object of the `DomSet` category, which is a topos as it is
+a category of sheaves.
 
 ## 2. Domanial Sets
 
@@ -127,71 +128,39 @@ with origin in that index and target as an argument, denoted a **domanial arrow*
 arrows of a domanial transformation is denoted an **arrow set**. A **domanial transformation's territory** is the
 coproduct of its arrow set.
 
-[NOTE: should be order preserving, instead of allowing reordering]
-
 2.2.4. A **domanial map** is a domanial transformation, along with an order on the domain, or equivalently, an order on
-its arrows. The **category of domanial maps**, `DomMap`, has as its objects domanial maps, and morphisms set-theoretic
-surjective functions between the origin's arrows set and target's arrow set. A **domanial map's region set** consists
-of the pairing of each arrow with its value in the order. Its elements are its **regions**. We denote the pair of an
-origin region with the target region the domanial map morphism sends it to as a **region lift**. Each region lift
-fulfills the condition that the origin arrow's argument is a subobject of the target arrow's argument, and the target
-arrow's index is a subobject of the origin arrow's index. A domanial map morphism's **reordering** is a morphism
-induced by the domanial map morphism's mapping of the order value of a region lift's origin to an order value in the
-target. Lemma: Domanial map morphisms are fully determined by their reordering. Proof: trivial.
+its arrows. Its **region set** is the domanial family composed of the arrows in the domanial transformation, along with
+their order. Elements of the region set are denoted **regions**. A **canonical domanial map** is a domanial map whose
+order is set-theoretically included in `N+`
 
-2.2.5. Lemma: given a domanial map morphism `f : a -> b`, `a`'s territory is a subobject of `b`'s territory.
-Proof sketch: trivially the case on each arrow lift, and by atomicity, this is sufficient.
+2.2.5. The **category of atlases** has as its objects canonical domanial maps, and a morphism between atlases is a
+surjective function on region sets denoted an **incorporation**. Incorporations preserve all limits of the origin
+atlas's order in the target atlas's order. Additionally, each incorporation has the requirement that each arrow in the
+target's arrow set is a subobject of the coproduct of its fibers under the incorporation. Lemma: a subobject of the
+coproduct of an arrow set is a subobject of each arrow. Furthermore, a subobject of an arrow, seen as a domanial
+morphism, is a domanial morphism whose origin is a subobject of the arrow's origin, and the original arrow's target
+is a subobject of its target. Proof: by atomicity.
 
-2.2.6. A **data map** is a domanial map whose order is included set-theoretically within `N+`. The **category of data
-maps** `DataMap` is the full subcategory of domanial maps with this property. A **data map's regime** is obtained by
-forgetting the map's domain, and as such there is a forgetful functor `F : CanDomMap -> Reg`.
+2.2.6. A **folio** is a morphism `Fol : N+ -> 2 ^ N+` so that given `y :: Y`, there is a unique `x :: N+` so that
+`y :: Fol x`, and for any `b :: N`, `b' :: Fol b`, `a' :: b` there exists `a :: (b + 1)` so that `a' :: Fol a`.
+Additionally, for any `b :: N`, `b' :: Fol b`, `a :: b`, there exists `a' :: Fol a`. A **pagination**
+`Pag : P -> 2 ^ P` is the precomposition of a folio with `id P` for some `P : N+` denoted a **page count**. A
+**pagination's length** is the smallest value `L :: N+` with the property that for any `x :: P`, for any `y :: Pag x`,
+`y :: L`. The **repagination** of a pagination `Pagin : P -> 2 ^ P` is the epimorphism `Repag : L -> P` where `L`
+is the length of `Pagin`, sending each `x :: L` to the unique value `y :: P` so that `x :: Pagin y`.
 
-2.2.7. An **identity map** is a data map whose arrow set has cardinality at most `1`, and whose unique domanial arrow
-is an isomorphism. As such, am identity map's territory can be any domanial set. 
+2.2.7. The **pagination of an incorporation** is the pagination `Pag : P -> 2 ^ P` whose length is the cardinality
+of the origin atlas and whose domain is the cardinality of the target atlas, and whose repagination is the
+incorporation's action on the origin atlas order. Lemma: all incorporations have a unique pagination. Proof sketch:
+trivial as incorporations are surjective and preserve order.
 
-2.3.1. A **domanial set's atlas** is the domanial family of domanial maps whose territory is the given domanial set.
+2.2.8. An **admitted order of an incorporation** whose pagination has domain `X` and length `L` in an order on `L` so
+that, by sending each `y :: Pag x` for any `x :: X` to its order value, the induced morphism is a pagination.
+Trivially, all incorporations have an admitted order given by the order whose order value at `x` is `x`, denoted a
+**trivial order**.
 
-2.3.2. A **data atlas** is the subobject of an atlas consisting of its components that are data maps. As such, it is
-always inhabited by the identity map.
+2.2.9. An **order family** of size `X :: N+` is a set whose elements are orders of cardinality `X`.
 
-2.3.3. A **disputed territory** of a domanial family is an inhabited pullback of the homset with origin `1` of each
-component in a subset of the family.
-
-2.3.4. A **predomanial sum** is the result of the free application of coproduct on domanial sets, lifted down to 
-predomanial sets.
-
-2.3.5. A **federalization** is a morphism from a predomanial set to the result of its sheafification, lifted down to
-predomanial sets. A **trivial federalization** is a federalization equal to an isomorphism.
-
-2.3.6. A **federation** is a domanial family whose predomanial sum of its components has a trivial federalization.
-A **federation's territory** is the resulting domanial sum. Lemma: a domanial family is a federation iff it has
-no disputed territory. Proof: by domanial set's sheaf condition.
-
-2.3.7. A **chart** is a domanial family consisting of all domanial maps whose region sets are federations, and seen
-as a federation, their territories are isomorphic to a given domanial set.
-
-2.3.8. **Cartography Lemma**: all domanial sets have a chart that is their atlas. Proof: Given any two regions in a
-region set, they are distinct at the order value, and as such, region sets are federations. Hence, by atomicity, all
-charts are atlases. Any domanial set has at least one domanial map, given by its identity map. Therefore, a domanial
-set's atlas is the chart of its identity map's territory.
-
-2.4.1. A **data transformation map**, or **DaTra map**, is a subset of a data atlas. The category of DaTra maps is
-`DaTraMap`, and a DaTra map morphism consists of a domanial morphism between territories, denoted the **morphism's
-territory**, along with a set-theoretic function between domanial families, denoted a **reshuffling function**. A
-**DaTra map's territory** is the territory of one of its components, as it is unique up to isomorphism.
-
-2.4.2. The **DaTra map free functor** `DaTraMapFree : DomSet -> DaTraMap` maps any domanial set to the DaTra map with
-cardinality `1` consisting of the given domanial set's identity map. Such a DaTra map is denoted an **identity DaTra
-map**.
-
-2.4.3. The **DaTra map forgetful functor** `DaTraMapForg: DaTraMap -> DomSet` maps a DaTra map to its territory.
-
-2.4.4. Lemma: the DaTra map free functor is the left adjoint of the DaTra map forgetful functor. Proof: given
-`X :: DomSet`, `Y :: DaTraMap`, `hom(DaTraMapFree X, Y) ~= hom(X, DaTraMapForg Y)`.
-
-2.4.5. The **Expedition Comonad** `Expd : DaTraMap -> DaTraMap` is a functor defined as
-`Expd = DaTraMapFree DaTraMapForg`. Given any DaTra map, the canonicity comonad yields an identity DaTra map with the
-same territory. It is an idempotent comonad, so that for any `X :: DaTraMap`, `Expd Expd X = X`. Lemma: the full
-subcategory of `DaTraMap` consisting of the image of its objects under `Expd` is isomorphic to `DomSet`. Proof: given
-any morphism `f : Expd X -> Expd Y`, its reshuffling function is `id 1`, so that such morphisms are defined by their
-territory. As `DaTraMapFree` embeds all domanial sets in `DaTra`, this is sufficient.
+2.3.1. Given an atlas, the **cartography axiom** states that its covering sieves given by order families, as follows:
+an incorporation is included in the sieve iff there exists an order in the order family it admits. Trivially, the
+order family consisting of the trivial order is a maximal sieve.
