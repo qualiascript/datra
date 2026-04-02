@@ -153,15 +153,17 @@ trivial as incorporations are surjective and preserve order.
 2.3.3. An **admitted order of an incorporation** whose pagination has domain `X` and page count `Y` in an order on `Y`
 so that, by sending each `y :: Pag x` for any `x :: X` to its order value, the induced morphism is its repagination.
 Trivially, all incorporations have an admitted order given by the order sending each value to itself, denoted a
-**trivial order**. An **admitted order of a pagination** is an order that is admitted by an incorporation with its
-pagination. An **admitted chart of a pagination** is a chart so that the pagination admits all orders of the chart.
+**trivial order**. 
 
 2.3.4. A **chart** of size `X :: N+` is a set whose elements are orders of cardinality `X`. Furthermore, all charts
 contain the order that for any element, the order value is the given element, denoted the **trivial order**. The chart
 of size `X` containing one order is denoted the **trivial chart**. The chart of size `X` containing all orders of
 cardinality `X` is denoted the **complete chart**.
 
-2.3.5. The **minimal pagination** of a chart is a pagination that admits the chart with the following property: let
+2.3.5. An **admitted order of a pagination** is an order that is admitted by an incorporation with its pagination.
+An **admitted chart of a pagination** is a chart so that the pagination admits all orders of the chart.
+
+2.3.6. The **minimal pagination** of a chart is a pagination that admits the chart with the following property: let
 `MinPag` be the minimal pagination and `OthPag` be a distinct pagination that admits the chart. Let `y :: N+` be the
 largest value so that for all `x :: N+`, `x < y`, `MinPag x` and `OthPag x` are isomorphic. Then, `MinPag y` has
 strictly smaller cardinality than `OthPag y`.
