@@ -157,11 +157,9 @@ that, by sending each `y :: Pag x` for any `x :: X` to its order value, the indu
 Trivially, all incorporations have an admitted order given by the order whose order value at `x` is `x`, denoted a
 **trivial order**.
 
-2.2.9. A **chart** of size `X :: N+` is a set whose elements are orders of cardinality `X`. Each order fulfills the
-following **chart condition**: let `Ord_i x` be the order value at `x :: X`. Then, for `x, y, z :: X`, `x < y < z`, if
-`Ord x > Ord z` and `Ord y > Ord z`, then `Orx x > Ord y`. Furthermore, all charts contain the order that for any
-element, the order value is the given element, denoted the **trivial order**. The chart of size `X` containing one
-order is denoted the **trivial chart**.
+2.2.9. A **chart** of size `X :: N+` is a set whose elements are orders of cardinality `X`. Furthermore, all charts
+contain the order that for any element, the order value is the given element, denoted the **trivial order**. The chart
+of size `X` containing one order is denoted the **trivial chart**.
 
 2.3.1. Given an atlas, the **cartography axiom** states that its covering sieves given by charts, as follows: an
 incorporation is included in the sieve iff it admits all orders in the given chart. Lemma: the trivial chart is a
