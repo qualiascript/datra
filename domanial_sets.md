@@ -124,12 +124,12 @@ are denoted its **components**. A **domanial family's territory** is the coprodu
 elements are denoted **indices** and **arguments** respectively. Additionally, it has a domanial morphism on each index
 with origin in that index and target as an argument, denoted a **domanial arrow**. The domanial family of domanial
 arrows of a domanial transformation is denoted an **arrow set**. A **domanial transformation's territory** is the
-coproduct of its arrow set.
+coproduct of its arrow set. A **domanial transformation's cardinality** is the cardinality of its arrow set.
 
 2.2.4. A **domanial map** is a domanial transformation, along with an order on the domain, or equivalently, an order on
 its arrows. Its **region set** is the domanial family composed of the arrows in the domanial transformation, along with
 their order. Elements of the region set are denoted **regions**. A **canonical domanial map** is a domanial map whose
-order is set-theoretically included in `N+`
+order is set-theoretically included in `N+`.
 
 2.2.5. The **category of atlases** has as its objects canonical domanial maps, and a morphism between atlases is a
 surjective function on region sets denoted an **incorporation**. Incorporations preserve all limits of the origin
@@ -139,42 +139,46 @@ coproduct of an arrow set is a subobject of each arrow. Furthermore, a subobject
 morphism, is a domanial morphism whose origin is a subobject of the arrow's origin, and the original arrow's target
 is a subobject of its target. Proof: by atomicity.
 
-2.2.6. A **pagination** is a morphism `Pag : X -> 2 ^ Y`, with `X :: N+` denoted its **cardinality** and `Y :: N+`
+2.3.1. A **pagination** is a morphism `Pag : X -> 2 ^ Y`, with `X :: N+` denoted its **cardinality** and `Y :: N+`
 denoted its **page count**, fulfilling the following conditions: for any `x :: X`, `Pag x` is inhabited. For any
 `y :: Y`, there is a unique `x :: X` so that `y :: Pag x`. For any `a, b :: X`, `b' :: Pag b`, for any `a' :: Y` so
 that `a' < b'` and `a' :: Pag a`, we have that `a <= b`. The **repagination** of a pagination `Pag : X -> 2 ^ Y` is the
 epimorphism `RePag : Y -> X` sending each `y :: Y` to the unique value `x :: X` so that `y :: Pag x`.
 
-2.2.7. The **pagination of an incorporation** is the pagination `Pag : X -> 2 ^ Y` whose page count is the cardinality
+2.3.2. The **pagination of an incorporation** is the pagination `Pag : X -> 2 ^ Y` whose page count is the cardinality
 of the origin atlas and whose domain is the cardinality of the target atlas, and whose repagination is the
 incorporation's action on the origin order. Lemma: all incorporations have a unique pagination. Proof sketch:
 trivial as incorporations are surjective and preserve order.
 
-2.2.8. An **admitted order of an incorporation** whose pagination has domain `X` and page count `Y` in an order on `Y`
+2.3.3. An **admitted order of an incorporation** whose pagination has domain `X` and page count `Y` in an order on `Y`
 so that, by sending each `y :: Pag x` for any `x :: X` to its order value, the induced morphism is its repagination.
 Trivially, all incorporations have an admitted order given by the order sending each value to itself, denoted a
-**trivial order**.
+**trivial order**. An **admitted order of a pagination** is an order that is admitted by an incorporation with its
+pagination. An **admitted chart of a pagination** is a chart so that the pagination admits all orders of the chart.
 
-2.2.9. A **chart** of size `X :: N+` is a set whose elements are orders of cardinality `X`. Furthermore, all charts
+2.3.4. A **chart** of size `X :: N+` is a set whose elements are orders of cardinality `X`. Furthermore, all charts
 contain the order that for any element, the order value is the given element, denoted the **trivial order**. The chart
 of size `X` containing one order is denoted the **trivial chart**. The chart of size `X` containing all orders of
 cardinality `X` is denoted the **complete chart**.
 
-2.3.1. Given an atlas, the **cartography axiom** states that its covering sieves given by charts, as follows: an
-incorporation is included in the sieve iff it admits all orders in the given chart. Lemma: the trivial chart is a
-maximal sieve. Proof: given any pagination, the trivial order sends each element to itself.
+2.3.5. The **minimal pagination** of a chart is a pagination that admits the chart with the following property: let
+`MinPag` be the minimal pagination and `OthPag` be a distinct pagination that admits the chart. Let `y :: N+` be the
+largest value so that for all `x :: N+`, `x < y`, `MinPag x` and `OthPag x` are isomorphic. Then, `MinPag y` has
+strictly smaller cardinality than `OthPag y`.
 
-2.3.2. Lemma: the covering sieves of an atlas are stable under base change. Proof: trivial orders are preserved.
+2.4.1. Given an atlas, the **cartography axiom** states that its covering sieves given by charts whose size is the
+cardinality of the atlas, as follows: an incorporation is included in the sieve iff it admits all orders in the given
+chart. Lemma: the trivial chart is a maximal sieve. Proof: given any pagination, the trivial order sends each element
+to itself.
 
-2.3.3. Lemma: the covering sieves of an atlas preserve local character. Proof sketch: let `X` be a chart and `B` be a
-sieve that covers all morphisms covered by `X` under pullback. Let a **minimal pagination** `MinPag` of the atlas be
-the pagination that admits the atlas with the following property: for any distinct pagination `OthPag`, if `x :: N+`
-is the smallest value so that the cardinality of `MinPag x` is distinct from the cardinality of `OthPag x`, the former
-is smaller. At the minimal pagination, `X` admits all orders, and since `B` covers the minimal pagination, it is an
-atlas at that morphism. Thus, its behavior globally is determined by its behavior at the minimal pagination, so that by
-adding the orders it admits and pulling back, we obtain that `B` is a chart.
+2.4.2. Lemma: the covering sieves of an atlas are stable under base change. Proof: trivial orders are preserved.
 
-2.3.4. Lemma: The covering sieves of an atlas form a site, denoted the **Cartographic Atlas site** `CartoAtl`, Proof:
-by (2.3.1 - 2.3.3)
+2.4.3. Lemma: the covering sieves of an atlas preserve local character. Proof sketch: let `X` be a chart and `B` be a
+sieve that covers all morphisms covered by `X` under pullback. At the minimal pagination, `X` admits all orders, and
+since `B` covers the minimal pagination, it is a chart at that morphism. Thus, its behavior globally is determined by
+its behavior at the minimal pagination, so that `B` is a chart.
 
-2.3.5. A **data map** is a sheaf on `CartoAtl`. It is an object of the `DataMap` category, which is a topos.
+2.4.4. Lemma: The covering sieves of an atlas form a site, denoted the **Cartographic Atlas site** `CartoAtl`, Proof:
+by (2.4.1 - 2.4.3)
+
+2.4.5. A **data map** is a sheaf on `CartoAtl`. It is an object of the `DataMap` category, which is a topos.
