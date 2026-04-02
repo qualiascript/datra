@@ -169,13 +169,13 @@ maximal sieve. Proof: given any pagination, the trivial order sends each element
 
 2.3.2. Lemma: the covering sieves of an atlas are stable under base change. Proof: trivial orders are preserved.
 
-2.3.3. Lemma: the covering sieves of an atlas preserve local character. Proof: let `X` be a chart and `B` be a sieve
-that covers all morphisms covered by `X` under pullback. Let a **minimal repagination** `MinRepag` of the atlas be the
-pagination that admits the atlas with the following property: for any distinct repagination `OtRepag`, if `x :: N+` is
-the smallest value so that the cardinality of `MinRepag x` is distinct from the cardinality of `OtRepag x`, the former
-is smaller. At the minimal repagination, `X` admits all orders, and since `B` covers the minimal repagination, it is
-an atlas at that morphism. Thus, its behavior globally is determined by its behavior at the minimal repagination, so
-that by adding the orders it admits and pulling back, we obtain that `B` is a chart.
+2.3.3. Lemma: the covering sieves of an atlas preserve local character. Proof sketch: let `X` be a chart and `B` be a
+sieve that covers all morphisms covered by `X` under pullback. Let a **minimal repagination** `MinRepag` of the atlas
+be the pagination that admits the atlas with the following property: for any distinct repagination `OtRepag`, if
+`x :: N+` is the smallest value so that the cardinality of `MinRepag x` is distinct from the cardinality of
+`OtRepag x`, the former is smaller. At the minimal repagination, `X` admits all orders, and since `B` covers the
+minimal repagination, it is an atlas at that morphism. Thus, its behavior globally is determined by its behavior at
+the minimal repagination, so that by adding the orders it admits and pulling back, we obtain that `B` is a chart.
 
 2.3.4. Lemma: The covering sieves of an atlas form a site, denoted the **Cartographic Atlas site** `CartoAtl`, Proof:
 by (2.3.1 - 2.3.3)
