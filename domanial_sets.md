@@ -169,8 +169,7 @@ largest value so that for all `x :: N+`, `x < y`, `MinPag x` and `OthPag x` are 
 strictly smaller cardinality than `OthPag y`.
 
 2.4.1. Given an atlas, the **cartography axiom** states that its covering sieves given by charts whose size is the
-cardinality of the atlas, as follows: an incorporation is included in the sieve iff it admits all orders in the given
-chart. Lemma: the trivial chart is a maximal sieve. Proof: given any pagination, the trivial order sends each element
+cardinality of the atlas, as follows: an incorporation is included in the sieve iff its pagination admits the chart. Lemma: the trivial chart is a maximal sieve. Proof: given any pagination, the trivial order sends each element
 to itself.
 
 2.4.2. Lemma: the covering sieves of an atlas are stable under base change. Proof: trivial orders are preserved.
