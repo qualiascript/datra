@@ -165,5 +165,5 @@ containing all orders of cardinality `X` is denoted the **collapsing chart**. Th
 order is denoted the **trivial chart**.
 
 2.3.1. Given an atlas, the **cartography axiom** states that its covering sieves given by charts, as follows: an
-incorporation is included in the sieve iff there exists an order in the chart it admits. Lemma: the trivial chart is a
+incorporation is included in the sieve iff it admits all orders in the given chart. Lemma: the trivial chart is a
 maximal sieve. Proof: given any pagination, the trivial order sends each element to itself.
