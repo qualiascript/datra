@@ -173,21 +173,22 @@ charts are atlases. Any domanial set has at least one domanial map, given by its
 set's atlas is the chart of its identity map's territory.
 
 2.4.1. A **data transformation map**, or **DaTra map**, is a subset of a data atlas. The category of DaTra maps is
-`DaTra`, and a DaTra morphism consists of a domanial morphism between territories, denoted the **morphism's
+`DaTraMap`, and a DaTra map morphism consists of a domanial morphism between territories, denoted the **morphism's
 territory**, along with a set-theoretic function between domanial families, denoted a **reshuffling function**. A
 **DaTra map's territory** is the territory of one of its components, as it is unique up to isomorphism.
 
-2.4.2. The **DaTra free functor** `DaTraFree : DomSet -> DaTra` maps any domanial set to the DaTra map with cardinality
-`1` consisting of the given domanial set's identity map. Such a DaTra map is denoted an **identity DaTra map**.
+2.4.2. The **DaTra map free functor** `DaTraMapFree : DomSet -> DaTraMap` maps any domanial set to the DaTra map with
+cardinality `1` consisting of the given domanial set's identity map. Such a DaTra map is denoted an **identity DaTra
+map**.
 
-2.4.3. The **DaTra forgetful functor** `DaTraForg: DaTra -> DomSet` maps a DaTra map to its territory.
+2.4.3. The **DaTra map forgetful functor** `DaTraMapForg: DaTraMap -> DomSet` maps a DaTra map to its territory.
 
-2.4.4. Lemma: the DaTra free functor is the left adjoint of the DaTra forgetful functor. Proof: given `X :: DomSet`,
-`Y :: DaTra`, `hom(DaTraFree X, Y) ~= hom(X, DaTraForg Y)`.
+2.4.4. Lemma: the DaTra map free functor is the left adjoint of the DaTra map forgetful functor. Proof: given
+`X :: DomSet`, `Y :: DaTraMap`, `hom(DaTraMapFree X, Y) ~= hom(X, DaTraMapForg Y)`.
 
-2.4.5. The **Expedition Comonad** `Expd : DaTra -> DaTra` is a functor defined as `Expd = DaTraFree DaTraForg`. Given
-any DaTra map, the canonicity comonad yields an identity DaTra map with the same territory. It is an idempotent comonad,
-so that for any `X :: DaTra`, `Expd Expd X = X`. Lemma: the full subcategory of `DaTra` consisting of the image of
-its objects under `Expd` is isomorphic to `DomSet`. Proof: given any morphism `f : Expd X -> Expd Y`, its reshuffling
-function is `id 1`, so that such morphisms are defined by their territory. As `DaTraFree` embeds all domanial sets in
-`DaTra`, this is sufficient.
+2.4.5. The **Expedition Comonad** `Expd : DaTraMap -> DaTraMap` is a functor defined as
+`Expd = DaTraMapFree DaTraMapForg`. Given any DaTra map, the canonicity comonad yields an identity DaTra map with the
+same territory. It is an idempotent comonad, so that for any `X :: DaTraMap`, `Expd Expd X = X`. Lemma: the full
+subcategory of `DaTraMap` consisting of the image of its objects under `Expd` is isomorphic to `DomSet`. Proof: given
+any morphism `f : Expd X -> Expd Y`, its reshuffling function is `id 1`, so that such morphisms are defined by their
+territory. As `DaTraMapFree` embeds all domanial sets in `DaTra`, this is sufficient.
