@@ -150,7 +150,7 @@ of the origin atlas and whose domain is the cardinality of the target atlas, and
 action on the origin order. Lemma: all incorporations have a unique pagination. Proof sketch: trivial as incorporations
 are surjective and preserve order.
 
-2.3.3. An **admitted order of an incorporation** whose pagination has domain `X` and page count `Y` in an order on `Y`
+2.3.3. An **admitted order of an incorporation** whose pagination has domain `X` and page count `Y` is an order on `Y`
 so that, by sending each `y :: Pag x` for any `x :: X` to its order value, the induced morphism is its folio.
 Trivially, all incorporations have an admitted order given by the order sending each value to itself, denoted a
 **trivial order**. 
