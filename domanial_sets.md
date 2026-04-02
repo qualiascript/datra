@@ -159,7 +159,8 @@ Trivially, all incorporations have an admitted order given by the order whose or
 
 2.2.9. A **chart** of size `X :: N+` is a set whose elements are orders of cardinality `X`. Furthermore, all charts
 contain the order that for any element, the order value is the given element, denoted the **trivial order**. The chart
-of size `X` containing one order is denoted the **trivial chart**.
+of size `X` containing one order is denoted the **trivial chart**. The chart of size `X` containing all orders of
+cardinality `X` is denoted the **complete chart**.
 
 2.3.1. Given an atlas, the **cartography axiom** states that its covering sieves given by charts, as follows: an
 incorporation is included in the sieve iff it admits all orders in the given chart. Lemma: the trivial chart is a
