@@ -90,7 +90,7 @@ a category of sheaves.
 2.1.1. Lemma: `Set` is a reflective subcategory of `DomSet`. Proof: given by the constant presheaves, which trivially
 respects the sheaf condition.
 
-2.1.2. As a result, unless stated otherwise, we will consider all categories to be enriched on `DomSet`.
+2.1.2. As a result, unless stated otherwise, we will consider all categories in section 2 to be enriched on `DomSet`.
 
 2.1.3. The initial domanial set is `0`. The terminal domanial set is `1`. They are isomorphic to their value in `Set`.
 
