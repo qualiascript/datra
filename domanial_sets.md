@@ -142,16 +142,16 @@ is a subobject of its target. Proof: by atomicity.
 2.3.1. A **pagination** is a morphism `Pag : X -> 2 ^ Y`, with `X :: N+` denoted its **cardinality** and `Y :: N+`
 denoted its **page count**, fulfilling the following conditions: for any `x :: X`, `Pag x` is inhabited. For any
 `y :: Y`, there is a unique `x :: X` so that `y :: Pag x`. For any `a, b :: X`, `b' :: Pag b`, for any `a' :: Y` so
-that `a' < b'` and `a' :: Pag a`, we have that `a <= b`. The **repagination** of a pagination `Pag : X -> 2 ^ Y` is the
-epimorphism `RePag : Y -> X` sending each `y :: Y` to the unique value `x :: X` so that `y :: Pag x`.
+that `a' < b'` and `a' :: Pag a`, we have that `a <= b`. The **folio** of a pagination `Pag : X -> 2 ^ Y` is the
+epimorphism `Fol : Y -> X` sending each `y :: Y` to the unique value `x :: X` so that `y :: Pag x`.
 
 2.3.2. The **pagination of an incorporation** is the pagination `Pag : X -> 2 ^ Y` whose page count is the cardinality
-of the origin atlas and whose domain is the cardinality of the target atlas, and whose repagination is the
-incorporation's action on the origin order. Lemma: all incorporations have a unique pagination. Proof sketch:
-trivial as incorporations are surjective and preserve order.
+of the origin atlas and whose domain is the cardinality of the target atlas, and whose folio is the incorporation's
+action on the origin order. Lemma: all incorporations have a unique pagination. Proof sketch: trivial as incorporations
+are surjective and preserve order.
 
 2.3.3. An **admitted order of an incorporation** whose pagination has domain `X` and page count `Y` in an order on `Y`
-so that, by sending each `y :: Pag x` for any `x :: X` to its order value, the induced morphism is its repagination.
+so that, by sending each `y :: Pag x` for any `x :: X` to its order value, the induced morphism is its folio.
 Trivially, all incorporations have an admitted order given by the order sending each value to itself, denoted a
 **trivial order**. 
 
