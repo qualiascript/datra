@@ -146,8 +146,8 @@ Proof sketch: trivially the case on each arrow lift, and by atomicity, this is s
 maps** `DataMap` is the full subcategory of domanial maps with this property. A **data map's regime** is obtained by
 forgetting the map's domain, and as such there is a forgetful functor `F : CanDomMap -> Reg`.
 
-2.2.7. An **identity map** is a data map whose arrow set has cardinality at most `1`, and whose unique domanial arrow is
-an isomorphism. As such, am identity map's territory can be any domanial set. 
+2.2.7. An **identity map** is a data map whose arrow set has cardinality at most `1`, and whose unique domanial arrow
+is an isomorphism. As such, am identity map's territory can be any domanial set. 
 
 2.3.1. A **domanial set's atlas** is the domanial family of domanial maps whose territory is the given domanial set.
 
