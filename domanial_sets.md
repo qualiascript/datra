@@ -67,6 +67,7 @@ between dominions with the same size. Lemma: reshufflings are unique up to isomo
 
 1.4.1. Given a dominion, let a **region selection** be a monomorphism whose destination is the dominion's regions.
 
+[give name to the condition]
 1.4.2. Given a dominion and a region selection, let a **covering sieve** be the collection of inbound morphisms on the
 dominion whose consolidation's new territory is a subobject of the region selection. Lemma: a dominion's Yoneda
 embedding is a covering sieve. Proof: given by a region expansion that is an isomorphism.
@@ -80,6 +81,8 @@ selection `A`, if for another sieve `B`, on each pullback of `A`, the correspond
 
 1.4.5. Lemma: The covering sieves of a dominion form a site. Proof: by (1.4.2 - 1.4.4)
 
+
+[give name to the site]
 1.4.6. A **domanial set** is a sheaf on the site induced by `Dom`, along with its covering sieves. It is an object of
 the `DomSet` category, which is a topos as it is a category of sheaves.
 
