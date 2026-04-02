@@ -62,8 +62,8 @@ corresponding expansion by the values of the order of the territory not in the n
 1.3.8. A **reshuffling** is an annexation with consolidation isomorphic to `1`. As such, it is a morphism in `Dom`
 between dominions with the same size. Lemma: reshufflings are unique up to isomorphic. Proof: applying (1.3.7).
 
-1.3.9. The **category of predomanial sets** is the category of presheaves on `Dom`, denoted
-`PreDomSet = [op Dom, Set]`. As `PreDomSet` is a category of presheaves, it is a topos.
+1.3.9. The **category of predomanial sets** is the category of presheaves on `Dom`, denoted `PreDomSet`. As `PreDomSet`
+is a category of presheaves, it is a topos.
 
 1.4.1. Given a dominion, let a **region selection** be a monomorphism whose destination is the dominion's regions.
 
@@ -169,8 +169,11 @@ largest value so that for all `x :: N+`, `x < y`, `MinPag x` and `OthPag x` are 
 strictly smaller cardinality than `OthPag y`.
 
 2.4.1. Given an atlas, the **cartography axiom** states that its covering sieves given by charts whose size is the
-cardinality of the atlas, as follows: an incorporation is included in the sieve iff its pagination admits the chart. Lemma: the trivial chart is a maximal sieve. Proof: given any pagination, the trivial order sends each element
+cardinality of the atlas, as follows: an incorporation is included in the sieve iff its pagination admits the chart.
+Lemma: the trivial chart is a maximal sieve. Proof: given any pagination, the trivial order sends each element
 to itself.
+
+[NOTE: i dont think this is sufficient]
 
 2.4.2. Lemma: the covering sieves of an atlas are stable under base change. Proof: trivial orders are preserved.
 
@@ -183,3 +186,6 @@ its behavior at the minimal pagination, so that `B` is a chart.
 by (2.4.1 - 2.4.3)
 
 2.4.5. A **data map** is a sheaf on `CartoAtl`. It is an object of the `DataMap` category, which is a topos.
+
+2.4.6. A **data transformation map**, or **DaTra map**, is a representable data map. The category `DaTra` is the full
+subcategory of `DataMap` composed of data maps that are representable.
