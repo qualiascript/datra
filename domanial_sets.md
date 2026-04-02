@@ -145,14 +145,14 @@ denoted its **page count**, fulfilling the following conditions: for any `x :: X
 that `a' < b'` and `a' :: Pag a`, we have that `a <= b`. The **repagination** of a pagination `Pag : X -> 2 ^ Y` is the
 epimorphism `RePag : Y -> X` sending each `y :: Y` to the unique value `x :: X` so that `y :: Pag x`.
 
-2.2.7. The **pagination of an incorporation** is the pagination `Pag : P -> 2 ^ P` whose length is the cardinality
+2.2.7. The **pagination of an incorporation** is the pagination `Pag : X -> 2 ^ Y` whose page count is the cardinality
 of the origin atlas and whose domain is the cardinality of the target atlas, and whose repagination is the
-incorporation's action on the origin atlas order. Lemma: all incorporations have a unique pagination. Proof sketch:
+incorporation's action on the origin order. Lemma: all incorporations have a unique pagination. Proof sketch:
 trivial as incorporations are surjective and preserve order.
 
-2.2.8. An **admitted order of an incorporation** whose pagination has domain `X` and length `L` in an order on `L` so
-that, by sending each `y :: Pag x` for any `x :: X` to its order value, the induced morphism is a pagination.
-Trivially, all incorporations have an admitted order given by the order whose order value at `x` is `x`, denoted a
+2.2.8. An **admitted order of an incorporation** whose pagination has domain `X` and page count `Y` in an order on `Y`
+so that, by sending each `y :: Pag x` for any `x :: X` to its order value, the induced morphism is its repagination.
+Trivially, all incorporations have an admitted order given by the order sending each value to itself, denoted a
 **trivial order**.
 
 2.2.9. A **chart** of size `X :: N+` is a set whose elements are orders of cardinality `X`. Furthermore, all charts
