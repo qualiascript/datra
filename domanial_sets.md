@@ -173,9 +173,7 @@ cardinality of the atlas, as follows: an incorporation is included in the sieve 
 Lemma: the trivial chart is a maximal sieve. Proof: given any pagination, the trivial order sends each element
 to itself.
 
-[NOTE: i dont think this is sufficient]
-
-2.4.2. Lemma: the covering sieves of an atlas are stable under base change. Proof: trivial orders are preserved.
+2.4.2. Lemma: the covering sieves of an atlas are stable under base change. Proof sketch: trivial orders are preserved.
 
 2.4.3. Lemma: the covering sieves of an atlas preserve local character. Proof sketch: let `X` be a chart and `B` be a
 sieve that covers all morphisms covered by `X` under pullback. At the minimal pagination, `X` admits all orders, and
