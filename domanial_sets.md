@@ -187,47 +187,49 @@ by (2.4.1 - 2.4.3)
 
 ## 3. DaTra Maps
 
-3.1.1. Repagination Lemma: the action of an atlas on a DaTra map is fully determined by the minimal pagination, as
-follows: for `x, y :: DaTra`, `f : x -> y`, is determined by a pagination with the cardinality of `x` and the page
-count of `y`'s cardinality. Furthermore, within each of image of a pagination, any order of pages can be selected. We
-denote such a pagination as a **repagination**. Proof: by the local character condition.
+3.1.1. A **coalition** is a representable DaTra map with cardinality `1`. Lemma: every DaTra map has a unique coalition
+it is the subobject of. As such, we refer to the map as being part of the coalition. Proof: given by the complete chart.
 
-3.1.2. A **DaTra expansion**, or simply **expansion**, is a pagination with cardinality `1`. 
+3.1.2. The **DaTra free functor** `DaTraFree : DomSet -> DaTra` maps each domanial set to the unique DaTra coalition
+with the domanial set as its territory. The **DaTra forgetful functor** `DaTraForget : DaTra -> DomSet` maps each
+DaTra map to its territory. Lemma: `DaTraFree` is left adjoint of `DaTraForget`. Proof: given `X :: DomSet`,
+`Y :: DaTraMap`, `hom(DaTraFree X, Y) ~= hom(X, DaTraForget Y)`.
 
-3.1.3. A **coalition** is a DaTra map with cardinality `1`. Lemma: given any DaTra map, one of its subobjects is a
-coalition, given by the unique expansion from a coalition to the given DaTra map. Viewed as a subobject of a DaTra map,
-we denote such an expansion as a **collapsation**. Proof: trivial.
-
-3.1.4. The **DaTra free functor** `DaTraFree : DomSet -> DaTra` maps each domanial set to the unique DaTra coalition
-with the domanial set as its territory.
-
-3.1.5. The **DaTra forgetful functor** `DaTraForget : DaTra -> DomSet` maps each DaTra map to its territory.
-
-3.1.6. Lemma: `DaTraFree` is left adjoint of `DaTraForget`. Proof: Proof: given `X :: DomSet`, `Y :: DaTraMap`,
-`hom(DaTraFree X, Y) ~= hom(X, DaTraForget Y)` is trivially the case.
-
-3.1.7. Lemma: the pair of `DaTraFree` and `DaTraForget` form a geometric morphism. Proof: trivially, `DaTraFree`
+3.1.3. Lemma: the pair of `DaTraFree` and `DaTraForget` form a geometric morphism. Proof: trivially, `DaTraFree`
 preserves all limits.
 
-3.1.8. The **coalizing comonad** `Coa : DaTra -> DaTra` is defined as `Coa = DaTraFree DaTraForget`. Given any object,
-the coalizing comonad sends it to the coalition that acts as its collapsation. Lemma: the coalizing comonad is
-idempotent. Proof: trivial.
+3.1.4. The **coalizing comonad** `Coa : DaTra -> DaTra` is defined as `Coa = DaTraFree DaTraForget`. Given any DaTra
+map, the coalizing comonad sends it to its subobject that is a coalition. Lemma: the coalizing comonad is idempotent.
+Proof: trivial.
 
-3.1.9. Representability Lemma: All DaTra maps are representable on `Atl` enriched on `DaTra`. Proof: all DaTra maps are
-constructed as finite colimits of representables, by the Density Theorem. As such, it is sufficient to consider the
-case of binary coproducts and binary pushouts. Given `a, b :: DaTra`, their coproduct is the collapsation of the DaTra
-map with cardinality `2` whose arrows are `id a`, `id b`. It is a collapsation as coproducts are commutative. On
-pushouts, any binary pushout is a subobject of the binary coproduct. As such, this is sufficient.
+3.1.5. Since every domanial set has a canonical inclusion to a DaTra map, we will consider `DaTra`, and in fact, all 
+categories to be enriched on `DaTra` going forward unless specified otherwise.
+
+3.1.6. Representability Lemma: All DaTra maps are representable on `Atl`. Proof: all DaTra maps are constructed as
+finite colimits of representables, by the Density Theorem. As such, it is sufficient to consider the case of binary
+coproducts and binary pushouts. Given `a, b :: DaTra`, their coproduct is the coalition of the DaTra map with
+cardinality `2` whose arrows are `id a`, `id b`. It is a coalition as coproducts are commutative. On pushouts, any
+binary pushout is a subobject of the binary coproduct. As such, this is sufficient.
+
+3.1.7. Repagination Lemma: the action of an atlas on a DaTra map is fully determined by the minimal pagination, which,
+by contravariance, for `f : x -> y`, it is a pagination with the cardinality of `x` and the page count of `y`'s
+cardinality. As such, DaTra morphisms are fully determined by a monomorphism with domain as the cardinality of `x`
+whose images are sets so that the coproduct of its element's coalitions is a subobject of the arrow at that fiber's
+coalition. We denote this monomorphism as a **repagination**. Proof: by the local character condition.
+
+[needs rework from this point]
+
+3.1.8. An **expansion** of a coalition is one of its subobjects.
 
 3.2.1. A **DaTra literal** is a DaTra map whose cardinality is a subobject of `N`. A **DaTra sequence** is a DaTra map
 whose cardinality is `N`.
 
 3.2.2. A **DaTra enumeration** is a DaTra map with the property that all indices of the map are isomorphic to `1`.
 
-3.2.3. A **DaTra map's size** is the cardinality of an enumeration in its expansion. By atomicity, if it exists, it is
-unique. A DaTra map that has no size is denoted a **galaxy**, and by convention, we denote its size as the
-**galactic size**. As such, the size of any DaTra map is an object of `N+ + {Gal}`, where `Gal` is an object that
-represents a galactic size.
+3.2.3. A **DaTra map's size** is the cardinality of an enumeration with the same coalition. By atomicity, any such
+enumeration has the same cardinality. A DaTra map that has no size is denoted a **galaxy**, and by convention, we
+denote its size as the **galactic size**. As such, the size of any DaTra map is an object of `N+ + {Gal}`, where
+`Gal` is an object that represents a galactic size.
 
 3.2.4. The **domanial sum** of two DaTra maps is coproduct of their coalitions. It is denoted by the `+` operator, as
 `A + B`. More generally, domanial sums are defined on any collection of DaTra maps.
@@ -236,11 +238,11 @@ represents a galactic size.
 `Fol a <= Fol b`. A **DaTra folio** is the result of precomposing a folio pattern with a monomorphism, denoted a
 **reindexing**, followed by a composition with an order-preserving isomorphism into a conatural number, which is
 uniquely determined. Lemma: A DaTra folio whose reindexing has as domain the conatural numbers is a folio in the
-previous sense. Proof sketch: by constructing its associated pagination, which exists as order is preserved.
+previously defined sense. Proof sketch: by constructing its associated pagination, which exists as order is preserved.
 
-3.2.6. The **vertical folio** of cardinality `K` is the epimorphism `Vert : N+ -> N+` whose pagination has cardinality
-`K` on all objects in its image. A **vertical repagination** is the repagination induced by a reindexing on the
-vertical folio.
+3.2.6. The **vertical pattern** of cardinality `K` is the epimorphism `Vert : N+ -> N+` whose pagination has
+cardinality `K` on all objects in its image. A **vertical folio** is a folio induced by a reindexing on the vertical
+pattern.
 
 3.2.7. An **ordered set** is a DaTra map whose arrows are isomorphisms. An **element of an ordered set** is one of
 the arrows, seen as a DaTra map. A **literal ordered set** is an ordered set that is a DaTra literal.
