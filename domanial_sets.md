@@ -232,7 +232,7 @@ represents a galactic size.
 3.2.4. The **domanial sum** of two DaTra maps is coproduct of their coalitions. It is denoted by the `+` operator, as
 `A + B`. More generally, domanial sums are defined on any collection of DaTra maps.
 
-3.2.5. The **horizontal sum**, or **sequential sum**, of a DaTra literal `X` and a DaTra map `Y` is the expansion of
+3.2.5. The **horizontal sum**, or **concatenation**, of a DaTra literal `X` and a DaTra map `Y` is the expansion of
 their coproduct given by repagination `Repag 0 0 = X`, `Repag 0 1 = Y`, followed by an order-preserving repagination
 from `2` to the coproduct of cardinalities of `X` and `Y`. It is denoted by the `,` operator, as `X , Y`. Lemma:
 horizontal sums are associative. Proof: trivial by order preservation.
