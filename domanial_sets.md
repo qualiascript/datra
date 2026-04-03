@@ -230,20 +230,32 @@ unique. A DaTra map that has no size is denoted a **galaxy**, and by convention,
 represents a galactic size.
 
 3.2.4. The **domanial sum** of two DaTra maps is coproduct of their coalitions. It is denoted by the `+` operator, as
-`A + B`.
+`A + B`. More generally, domanial sums are defined on any collection of DaTra maps.
 
 3.2.5. The **horizontal sum**, or **sequential sum**, of a DaTra literal `X` and a DaTra map `Y` is the expansion of
 their coproduct given by repagination `Repag 0 0 = X`, `Repag 0 1 = Y`, followed by an order-preserving repagination
 from `2` to the coproduct of cardinalities of `X` and `Y`. It is denoted by the `,` operator, as `X , Y`. Lemma:
 horizontal sums are associative. Proof: trivial by order preservation.
 
-3.2.6. A **repackaging** is a morphism `Repack : A -> 2 ^ B` with the property that its precomposition with a
-monomorphism that selects the elements of `A` mapped to an inhabited set is a repagination.
+3.2.6. A **folio pattern** is an epimorphism `Fol : N+ -> N+` with the property that for `a, b :: N+`, if `a < b`,
+`Fol a <= Fol b`. A **DaTra folio** is the result of precomposing a folio pattern with a monomorphism, followed by a
+composition with an order-preserving isomorphism into a conatural number. Lemma: this is a folio in the same sense as
+previously defined. Proof sketch: by constructing its associated pagination, which exists as order is preserved.
 
-3.2.7. The **vertical sum** of two DaTra maps `X` and `Y` is the repagination of their coproduct induced by the
-repackaging so that the arrow of `X` at order value `K` is mapped to `2 * K`, and the arrow of `Y` at order value `K`
-is mapped to `2 * K + 1`. It is denoted `A | B`. 
+3.2.7. The **vertical folio** of cardinality `K` is the epimorphism `Vert : N+ -> N+` whose pagination has cardinality
+`K` on all objects in its image. A **vertical repagination** is the repagination induced by a monomorphism on the
+vertical folio.
 
-3.2.8. A **generalized vertical sum** is the repagination of the coproduct of two DaTra maps, induced by a repackaging
-with the property that it can act as a repagination on any DaTra coproduct. Lemma: the vertical sum is a generalized
-vertical sum. Proof: it is sufficient to show it holds on two DaTra enumerations, which is trivial.
+3.2.8. The **vertical sum** is defined on DaTra maps whose arrows are isomorphisms, denoted an **ordered collection**.
+Let `K` be the cardinality of the DaTra literal, so that `K :: N`. Then, it is the vertical repagination of cardinality
+`K` on the domanial sum of the literal's arrows, induced by a monomorphism whose domain is all the arrows of each arrow
+of the literal, seen as a Datra map. Specifically, on the arrow at order value `y` of the map at order value `x`, the
+monomorphism sends it to `y * K + x`. The **binary vertical sum** is defined on two DaTra maps, and is denoted by the
+operator `|`, as `A | B`. The `K`-ary vertical sum is denoted by `K` maps, separated by `K - 1` `|` symbols.
+
+3.2.9. The **folio sum** is defined on an ordered collection of DaTra maps and a folio pattern, paired with a
+monomorphism with codomain `N+` and domain containing any arrow of any DaTra map of the collection. It is the
+repagination induced by the folio pattern and the monomorphism. As such, a vertical sum is specific case of a folio
+sum. A **trivial folio sum** is defined on the vertical folio with cardinality `1`. The **prime folio sum** is a
+trivial folio sum, sending the `k`-th arrow of the `n`-th map to `(P n) ^ k`, where `P n` is the `n`-th prime number.
+It is of theoretical interest, as it is able to order a DaTra sequence comprised of DaTra sequences.
