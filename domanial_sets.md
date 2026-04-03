@@ -196,7 +196,7 @@ denote such a pagination as a **repagination**. Proof: by the local character co
 
 3.1.3. A **coalition** is a DaTra map with cardinality `1`. Lemma: given any DaTra map, one of its subobjects is a
 coalition, given by the unique expansion from a coalition to the given DaTra map. Viewed as a subobject of a DaTra map,
-we denote such an expansion as a **contraction**. Proof: trivial.
+we denote such an expansion as a **collapsation**. Proof: trivial.
 
 3.1.4. The **DaTra free functor** `DaTraFree : DomSet -> DaTra` maps each domanial set to the unique DaTra coalition
 with the domanial set as its territory.
@@ -210,13 +210,13 @@ with the domanial set as its territory.
 preserves all limits.
 
 3.1.8. The **coalizing comonad** `Coa : DaTra -> DaTra` is defined as `Coa = DaTraFree DaTraForget`. Given any object,
-the coalizing comonad sends it to the coalition that acts as its contraction. Lemma: the coalizing comonad is
+the coalizing comonad sends it to the coalition that acts as its collapsation. Lemma: the coalizing comonad is
 idempotent. Proof: trivial.
 
 3.1.9. Representability Lemma: All DaTra maps are representable on `Atl` enriched on `DaTra`. Proof: all DaTra maps are
 constructed as finite colimits of representables, by the Density Theorem. As such, it is sufficient to consider the
-case of binary coproducts and binary pushouts. Given `a, b :: DaTra`, their coproduct is the contraction of the DaTra
-map with cardinality `2` whose arrows are `id a`, `id b`. It is a contraction as coproducts are commutative. On
+case of binary coproducts and binary pushouts. Given `a, b :: DaTra`, their coproduct is the collapsation of the DaTra
+map with cardinality `2` whose arrows are `id a`, `id b`. It is a collapsation as coproducts are commutative. On
 pushouts, any binary pushout is a subobject of the binary coproduct. As such, this is sufficient.
 
 3.2.1. A **DaTra literal** is a DaTra map whose cardinality is a subobject of `N`. A **DaTra sequence** is a DaTra map
@@ -269,3 +269,12 @@ preservation.
 3.2.12. The **horizontal sum**, or **concatenation**, of a DaTra literal `A` and a DaTra map `B` is the
 order-preserving repagination of their sequential sum with codomain as the coproduct of their cardinalities. It is
 denoted as the `,` operator, as `A , B`. Lemma: horizontal sums are associative. Proof: trivial by order preservation.
+
+3.3.1. The **DaTra arrow set** of a DaTra map is the ordered family whose element at order `k` is the DaTra map's 
+arrow at order `k`. As such, it is a translation of the arrow set to DaTra maps. As such, this is the sense in which
+we will refer to arrow sets from now on.
+
+3.3.2. A **DaTra reshuffling** is an operation defined on a DaTra map, an isomorphism on its cardinality denoted a
+**reordering**, and a repagination. It is obtained by coalizing the map and then expanding on the repagination
+precomposed with the composition of its arrow set and the reordering, denoted a **remapping**. If the reordering sends
+each object to itself, denoted a **trivial reordering**, the reshuffling is denoted a **contraction**. 
