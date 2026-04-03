@@ -241,27 +241,30 @@ previously defined. Proof sketch: by constructing its associated pagination, whi
 `K` on all objects in its image. A **vertical repagination** is the repagination induced by a monomorphism on the
 vertical folio.
 
-3.2.7. The **vertical sum** is defined on DaTra maps whose arrows are isomorphisms, denoted an **ordered collection**.
-Let `K` be the cardinality of the DaTra literal, so that `K :: N`. Then, it is the vertical repagination of cardinality
-`K` on the domanial sum of the literal's arrows, induced by a monomorphism whose domain is all the arrows of each arrow
-of the literal, seen as a Datra map. Specifically, on the arrow at order value `y` of the map at order value `x`, the
-monomorphism sends it to `y * K + x`. The **binary vertical sum** is defined on two DaTra maps, and is denoted by the
-operator `|`, as `A | B`. The `K`-ary vertical sum is denoted by `K` maps, separated by `K - 1` `|` symbols.
+3.2.7. An **ordered set** is a DaTra map whose arrows are isomorphisms. An **element of an ordered set** is one of
+the arrows, seen as a DaTra map. A **literal ordered set** is an ordered set that is a DaTra literal.
 
-3.2.8. The **folio sum** is defined on an ordered collection of DaTra maps and a folio pattern, paired with a
+3.2.8. The **vertical sum** is defined on literal ordered sets. Let `K` be the cardinality of the ordered set. Then,
+it is the vertical repagination of cardinality `K` on the domanial sum of the ordered set's elements, induced by a
+monomorphism whose domain is all the arrows of each arrow of the literal, seen as a Datra map. Specifically, on the
+arrow at order value `y` of the map at order value `x`, the monomorphism sends it to `y * K + x`. The **binary vertical
+sum** is defined on two DaTra maps, and is denoted by the operator `|`, as `A | B`. The `K`-ary vertical sum is denoted
+by `K` maps, separated by `K - 1` `|` symbols.
+
+3.2.9. The **folio sum** is defined on an ordered set of DaTra maps and a folio pattern, paired with a
 monomorphism with codomain `N+` and whose domanial sum of its domain is equal to the coalizing of the ordered
 collection. It is the repagination induced by the folio pattern and the monomorphism. As such, a vertical sum is a
 specific case of a folio sum. A **trivial folio sum** is defined on the vertical folio with cardinality `1`.
 
-3.2.9. The **prime folio sum** is a trivial folio sum, sending the `k`-th arrow of the `n`-th map to `(P n) ^ k`,
+3.2.10. The **prime folio sum** is a trivial folio sum, sending the `k`-th arrow of the `n`-th map to `(P n) ^ k`,
 where `P n` is the `n`-th prime number. It is of theoretical interest, as it is able to order all arrows of a DaTra
 sequence comprised of DaTra sequences.
 
-3.2.10. The **sequential sum** of an ordered collection is the trivial folio sum on the morphism sending each arrow to
-its order value. In particular, the **binary sequential sum** is applied on an ordered collection of cardinality `2`.
+3.2.11. The **sequential sum** of an ordered set is the trivial folio sum on the morphism sending each arrow to
+its order value. In particular, the **binary sequential sum** is applied on an ordered set of cardinality `2`.
 It is denoted using the `;` operator, as `A ; B`. Lemma: sequential sums are associative. Proof: trivial by order
 preservation.
 
-3.2.11. The **horizontal sum**, or **concatenation**, of a DaTra literal `A` and a DaTra map `B` is the
+3.2.12. The **horizontal sum**, or **concatenation**, of a DaTra literal `A` and a DaTra map `B` is the
 order-preserving repagination of their sequential sum with codomain as the coproduct of their cardinalities. It is
 denoted as the `,` operator, as `A , B`. Lemma: horizontal sums are associative. Proof: trivial by order preservation.
