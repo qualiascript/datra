@@ -219,7 +219,7 @@ representables, by the Density Theorem. As such, it is sufficient to consider th
 pushouts. For coproducts, their cardinality is `1`. For pushouts, they can be calculated on each region pair at every
 order value, which is a subobject of the coproduct of the arrows. This is sufficient.
 
-3.1.9. The **expansion** of a coalition, given a repagination of arbitrary cardinality is the subobject of the 
+3.1.9. The **expansion** of a coalition, given a repagination of arbitrary cardinality, is the subobject of the 
 coalition whose cardinality is the cardinality of the pagination and whose arrows are the coproducts of each image's
 elements, ordered by their fibers. If it exists, it is unique up to isomorphism.
 
