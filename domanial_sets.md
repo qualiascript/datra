@@ -188,7 +188,7 @@ by (2.4.1 - 2.4.3)
 ## 3. DaTra Maps
 
 3.1.1. A **coalition** is a representable DaTra map with cardinality `1`. Lemma: every DaTra map has a unique coalition
-it is the subobject of. As such, we refer to the map as being part of the coalition. Proof: given by the complete chart.
+with the same territory. Hence, we refer to the map as being part of the coalition. Proof: given by the complete chart.
 
 3.1.2. The **DaTra free functor** `DaTraFree : DomSet -> DaTra` maps each domanial set to the unique DaTra coalition
 with the domanial set as its territory. The **DaTra forgetful functor** `DaTraForget : DaTra -> DomSet` maps each
@@ -199,27 +199,34 @@ DaTra map to its territory. Lemma: `DaTraFree` is left adjoint of `DaTraForget`.
 preserves all limits.
 
 3.1.4. The **coalizing comonad** `Coa : DaTra -> DaTra` is defined as `Coa = DaTraFree DaTraForget`. Given any DaTra
-map, the coalizing comonad sends it to its subobject that is a coalition. Lemma: the coalizing comonad is idempotent.
-Proof: trivial.
+map, the coalizing comonad sends it to its coalition. Lemma: the coalizing comonad is idempotent. Proof: trivial.
 
 3.1.5. Since every domanial set has a canonical inclusion to a DaTra map, we will consider `DaTra`, and in fact, all 
 categories to be enriched on `DaTra` going forward unless specified otherwise.
 
-3.1.6. Representability Lemma: All DaTra maps are representable on `Atl`. Proof: all DaTra maps are constructed as
-finite colimits of representables, by the Density Theorem. As such, it is sufficient to consider the case of binary
-coproducts and binary pushouts. Given `a, b :: DaTra`, their coproduct is the coalition of the DaTra map with
-cardinality `2` whose arrows are `id a`, `id b`. It is a coalition as coproducts are commutative. On pushouts, any
-binary pushout is a subobject of the binary coproduct. As such, this is sufficient.
-
-3.1.7. Repagination Lemma: the action of an atlas on a DaTra map is fully determined by the minimal pagination, which,
+3.1.6. Repagination Lemma: the action of an atlas on a DaTra map is fully determined by the minimal pagination, which,
 by contravariance, for `f : x -> y`, it is a pagination with the cardinality of `x` and the page count of `y`'s
 cardinality. As such, DaTra morphisms are fully determined by a monomorphism with domain as the cardinality of `x`
 whose images are sets so that the coproduct of its element's coalitions is a subobject of the arrow at that fiber's
 coalition. We denote this monomorphism as a **repagination**. Proof: by the local character condition.
 
+3.1.7. Given `a, b :: DaTra`, their coproduct in DaTra is the coalition of the DaTra map with cardinality `2` and
+`id a` and `id b` as its arrows. Proof: by repagination and commutativity of coproducts.
+
+3.1.8. Representation Lemma: All DaTra maps have the cardinality of their arrow set as a conatural number. As such, all
+DaTra maps are representables of `Atl` enriched on `DaTra`. Proof: all DaTra maps are constructed as finite colimits of
+representables, by the Density Theorem. As such, it is sufficient to consider the case of binary coproducts and binary
+pushouts. For coproducts, their cardinality is `1`. For pushouts, they can be calculated on each region pair at every
+order value, which is a subobject of the coproduct of the arrows. This is sufficient.
+
+3.1.9. The **expansion** of a coalition, given a repagination of arbitrary cardinality is the subobject of the 
+coalition whose cardinality is the cardinality of the pagination and whose arrows are the coproducts of each image's
+elements, ordered by their fibers. If it exists, it is unique up to isomorphism.
+
+
 [needs rework from this point]
 
-3.1.8. An **expansion** of a coalition is one of its subobjects.
+
 
 3.2.1. A **DaTra literal** is a DaTra map whose cardinality is a subobject of `N`. A **DaTra sequence** is a DaTra map
 whose cardinality is `N`.
