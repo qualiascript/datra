@@ -67,10 +67,9 @@ is a category of presheaves, it is a topos.
 
 1.4.1. Given a dominion, let a **region selection** be a monomorphism whose destination is the dominion's regions.
 
-1.4.2. Given a dominion and a region selection, the **serenity axiom** states that a covering sieve is the
-collection of inbound morphisms on the dominion whose consolidation's new territory is a subobject of the region
-selection. Lemma: a dominion's Yoneda embedding is a covering sieve. Proof: given by a region expansion that is an
-isomorphism.
+1.4.2. The **serenity axiom** states that a covering sieve on a dominion is a collection of inbound morphisms on the
+dominion whose consolidation's new territory is a subobject of a region selection. Lemma: the maximal sieve is a
+covering sieve. Proof: given by a region expansion that is an isomorphism.
 
 1.4.3. Lemma: a dominion's covering sieves are stable under base change. Proof sketch: by pulling back on a region
 selection under an annexation, one obtains another region selection.
@@ -168,10 +167,11 @@ An **admitted chart of a pagination** is a chart so that the pagination admits a
 largest value so that for all `x :: N+`, `x < y`, `MinPag x` and `OthPag x` are isomorphic. Then, `MinPag y` has
 strictly smaller cardinality than `OthPag y`.
 
-2.4.1. Given an atlas, the **cartography axiom** states that its covering sieves given by charts whose size is the
-cardinality of the atlas, as follows: an incorporation is included in the sieve iff its pagination admits the chart.
-Lemma: the trivial chart is a maximal sieve. Proof: given any pagination, the trivial order sends each element
-to itself.
+2.3.7. A **fitting chart** of an atlas is a chart whose size is the cardinality of the atlas.
+
+2.4.1. The **cartography axiom** states that, given an atlas, a covering sieve is the collections of incorporations
+that admit a fitting chart. Lemma: the trivial chart is a maximal sieve. Proof: given any pagination, the trivial
+order sends each element to itself.
 
 2.4.2. Lemma: the covering sieves of an atlas are stable under base change. Proof sketch: trivial orders are preserved.
 
