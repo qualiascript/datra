@@ -233,12 +233,13 @@ represents a galactic size.
 `A + B`. More generally, domanial sums are defined on any collection of DaTra maps.
 
 3.2.5. A **folio pattern** is an epimorphism `Fol : N+ -> N+` with the property that for `a, b :: N+`, if `a < b`,
-`Fol a <= Fol b`. A **DaTra folio** is the result of precomposing a folio pattern with a monomorphism, followed by a
-composition with an order-preserving isomorphism into a conatural number. Lemma: this is a folio in the same sense as
-previously defined. Proof sketch: by constructing its associated pagination, which exists as order is preserved.
+`Fol a <= Fol b`. A **DaTra folio** is the result of precomposing a folio pattern with a monomorphism, denoted a
+**reindexing**, followed by a composition with an order-preserving isomorphism into a conatural number, which is
+uniquely determined. Lemma: A DaTra folio whose reindexing has as domain the conatural numbers is a folio in the
+previous sense. Proof sketch: by constructing its associated pagination, which exists as order is preserved.
 
 3.2.6. The **vertical folio** of cardinality `K` is the epimorphism `Vert : N+ -> N+` whose pagination has cardinality
-`K` on all objects in its image. A **vertical repagination** is the repagination induced by a monomorphism on the
+`K` on all objects in its image. A **vertical repagination** is the repagination induced by a reindexing on the
 vertical folio.
 
 3.2.7. An **ordered set** is a DaTra map whose arrows are isomorphisms. An **element of an ordered set** is one of
@@ -246,21 +247,21 @@ the arrows, seen as a DaTra map. A **literal ordered set** is an ordered set tha
 
 3.2.8. The **vertical sum** is defined on literal ordered sets. Let `K` be the cardinality of the ordered set. Then,
 it is the vertical repagination of cardinality `K` on the domanial sum of the ordered set's elements, induced by a
-monomorphism whose domain is all the arrows of each arrow of the literal, seen as a Datra map. Specifically, on the
-arrow at order value `y` of the map at order value `x`, the monomorphism sends it to `y * K + x`. The **binary vertical
+reindexing whose domain is all the arrows of each arrow of the literal, seen as a Datra map. Specifically, on the
+arrow at order value `y` of the map at order value `x`, the reindexing sends it to `y * K + x`. The **binary vertical
 sum** is defined on two DaTra maps, and is denoted by the operator `|`, as `A | B`. The `K`-ary vertical sum is denoted
 by `K` maps, separated by `K - 1` `|` symbols.
 
-3.2.9. The **folio sum** is defined on an ordered set of DaTra maps and a folio pattern, paired with a
-monomorphism with codomain `N+` and whose domanial sum of its domain is equal to the coalizing of the ordered
-collection. It is the repagination induced by the folio pattern and the monomorphism. As such, a vertical sum is a
-specific case of a folio sum. A **trivial folio sum** is defined on the vertical folio with cardinality `1`.
+3.2.9. The **folio sum** is defined on an ordered set of DaTra maps and a folio pattern, paired with a reindexing whose
+domanial sum of its domain is equal to the coalizing of the ordered collection. It is the repagination induced by the
+folio pattern and the monomorphism. As such, a vertical sum is a specific case of a folio sum. A **trivial folio sum**
+is defined on the vertical folio with cardinality `1`.
 
 3.2.10. The **prime folio sum** is a trivial folio sum, sending the `k`-th arrow of the `n`-th map to `(P n) ^ k`,
 where `P n` is the `n`-th prime number. It is of theoretical interest, as it is able to order all arrows of a DaTra
 sequence comprised of DaTra sequences.
 
-3.2.11. The **sequential sum** of an ordered set is the trivial folio sum on the morphism sending each arrow to
+3.2.11. The **sequential sum** of an ordered set is the trivial folio sum on the reindexing sending each arrow to
 its order value. In particular, the **binary sequential sum** is applied on an ordered set of cardinality `2`.
 It is denoted using the `;` operator, as `A ; B`. Lemma: sequential sums are associative. Proof: trivial by order
 preservation.
