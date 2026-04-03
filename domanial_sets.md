@@ -141,7 +141,7 @@ is a subobject of its target. Proof: by atomicity.
 2.3.1. A **pagination** is a morphism `Pag : X -> 2 ^ Y`, with `X :: N+` denoted its **cardinality** and `Y :: N+`
 denoted its **page count**, fulfilling the following conditions: for any `x :: X`, `Pag x` is inhabited. For any
 `y :: Y`, there is a unique `x :: X` so that `y :: Pag x`. For any `a, b :: X`, `b' :: Pag b`, for any `a' :: Y` so
-that `a' < b'` and `a' :: Pag a`, we have that `a <= b`. The **folio** of a pagination `Pag : X -> 2 ^ Y` is the
+that `a' < b'`, if `a' :: Pag a`, then `a <= b`. The **folio** of a pagination `Pag : X -> 2 ^ Y` is the
 epimorphism `Fol : Y -> X` sending each `y :: Y` to the unique value `x :: X` so that `y :: Pag x`.
 
 2.3.2. The **pagination of an incorporation** is the pagination `Pag : X -> 2 ^ Y` whose page count is the cardinality
