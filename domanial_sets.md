@@ -183,7 +183,7 @@ its behavior at the minimal pagination, so that `B` is a chart.
 2.4.4. Lemma: The covering sieves of an atlas form a site, denoted the **Cartographic Atlas site** `CartoAtl`, Proof:
 by (2.4.1 - 2.4.3)
 
-2.4.5. A **Data Transformation map**, or **DaTra map**, is a sheaf on `CartoAtl`. It is an object of the `DaTra` topos.
+2.4.5. A **Data Transformation set**, or **DaTra set**, is a sheaf on `CartoAtl`. It is an object of the `DaTra` topos.
 
 ## 3. DaTra Maps
 
@@ -218,3 +218,32 @@ constructed as finite colimits of representables, by the Density Theorem. As suc
 case of binary coproducts and binary pushouts. Given `a, b :: DaTra`, their coproduct is the contraction of the DaTra
 map with cardinality `2` whose arrows are `id a`, `id b`. It is a contraction as coproducts are commutative. On
 pushouts, any binary pushout is a subobject of the binary coproduct. As such, this is sufficient.
+
+3.2.1. A **DaTra literal** is a DaTra map whose cardinality is a subobject of `N`. A **DaTra sequence** is a DaTra map
+whose cardinality is `N`.
+
+3.2.2. A **DaTra enumeration** is a DaTra map with the property that all indices of the map are isomorphic to `1`.
+
+3.2.3. A **DaTra map's size** is the cardinality of an enumeration in its expansion. By atomicity, if it exists, it is
+unique. A DaTra map that has no size is denoted a **galaxy**, and by convention, we denote its size as the
+**galactic size**. As such, the size of any DaTra map is an object of `N+ + {Gal}`, where `Gal` is an object that
+represents a galactic size.
+
+3.2.4. The **DaTra sum** of two DaTra maps is their coproduct in `DaTra`. It is not generally used as an operator by
+itself, as it is superseded by the horizontal and vertical sums defined below.
+
+3.2.5. The **domanial sum** of two DaTra maps is sum of their coalitions. It is denoted by the `+` operator, as `A + B`.
+
+3.2.6. The **horizontal sum**, or **comma sum**, of a DaTra literal `X` and a DaTra map `Y` is the expansion of their
+sum given by repagination `Repag 0 0 = X`, `Repag 0 1 = Y`, followed by an order-preserving repagination from `2` to
+the sum of cardinalities of `X` and `Y`. It is denoted by the `,` operator, as `X , Y`. Lemma: horizontal sums are
+associative. Proof: trivial by order preservation.
+
+3.2.7. A **repackaging** is a morphism `Repack : A -> 2 ^ B` with the property that its precomposition with a
+monomorphism that selects the elements of `A` not mapped to an empty set is a repagination.
+
+3.2.8. The **vertical sum** of two DaTra maps `X` and `Y` is the repagination of their sum induced by the repackaging
+so that the arrow of `X` at order value `K` is mapped to `2 * K`, and the arrow of `Y` at order value `K` is mapped to
+`2 * K + 1`. It is denoted `A | B`. A **generalized vertical sum** is the repagination of the sum of two DaTra maps,
+induced by a repackaging with the property that it can act as a repagination on any DaTra sum. Lemma: the vertical sum
+is a generalized vertical sum. Proof: it is sufficient to show it holds on two DaTra enumerations, which is trivial.
