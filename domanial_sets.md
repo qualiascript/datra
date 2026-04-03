@@ -229,21 +229,21 @@ unique. A DaTra map that has no size is denoted a **galaxy**, and by convention,
 **galactic size**. As such, the size of any DaTra map is an object of `N+ + {Gal}`, where `Gal` is an object that
 represents a galactic size.
 
-3.2.4. The **DaTra sum** of two DaTra maps is their coproduct in `DaTra`. It is not generally used as an operator by
-itself, as it is superseded by the horizontal and vertical sums defined below.
+3.2.4. The **domanial sum** of two DaTra maps is coproduct of their coalitions. It is denoted by the `+` operator, as
+`A + B`.
 
-3.2.5. The **domanial sum** of two DaTra maps is sum of their coalitions. It is denoted by the `+` operator, as `A + B`.
+3.2.5. The **horizontal sum**, or **sequential sum**, of a DaTra literal `X` and a DaTra map `Y` is the expansion of
+their coproduct given by repagination `Repag 0 0 = X`, `Repag 0 1 = Y`, followed by an order-preserving repagination
+from `2` to the coproduct of cardinalities of `X` and `Y`. It is denoted by the `,` operator, as `X , Y`. Lemma:
+horizontal sums are associative. Proof: trivial by order preservation.
 
-3.2.6. The **horizontal sum**, or **comma sum**, of a DaTra literal `X` and a DaTra map `Y` is the expansion of their
-sum given by repagination `Repag 0 0 = X`, `Repag 0 1 = Y`, followed by an order-preserving repagination from `2` to
-the sum of cardinalities of `X` and `Y`. It is denoted by the `,` operator, as `X , Y`. Lemma: horizontal sums are
-associative. Proof: trivial by order preservation.
+3.2.6. A **repackaging** is a morphism `Repack : A -> 2 ^ B` with the property that its precomposition with a
+monomorphism that selects the elements of `A` mapped to an inhabited set is a repagination.
 
-3.2.7. A **repackaging** is a morphism `Repack : A -> 2 ^ B` with the property that its precomposition with a
-monomorphism that selects the elements of `A` not mapped to an empty set is a repagination.
+3.2.7. The **vertical sum** of two DaTra maps `X` and `Y` is the repagination of their coproduct induced by the
+repackaging so that the arrow of `X` at order value `K` is mapped to `2 * K`, and the arrow of `Y` at order value `K`
+is mapped to `2 * K + 1`. It is denoted `A | B`. 
 
-3.2.8. The **vertical sum** of two DaTra maps `X` and `Y` is the repagination of their sum induced by the repackaging
-so that the arrow of `X` at order value `K` is mapped to `2 * K`, and the arrow of `Y` at order value `K` is mapped to
-`2 * K + 1`. It is denoted `A | B`. A **generalized vertical sum** is the repagination of the sum of two DaTra maps,
-induced by a repackaging with the property that it can act as a repagination on any DaTra sum. Lemma: the vertical sum
-is a generalized vertical sum. Proof: it is sufficient to show it holds on two DaTra enumerations, which is trivial.
+3.2.8. A **generalized vertical sum** is the repagination of the coproduct of two DaTra maps, induced by a repackaging
+with the property that it can act as a repagination on any DaTra coproduct. Lemma: the vertical sum is a generalized
+vertical sum. Proof: it is sufficient to show it holds on two DaTra enumerations, which is trivial.
