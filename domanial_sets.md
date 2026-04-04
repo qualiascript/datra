@@ -219,9 +219,12 @@ admit both paginations, which exists by a combinatorial argument. As such, the p
 paginations admitted by the chart. By extension, a pushout on coproducts of representables is given by the minimal
 chart that admits all paginations. By the Density Theorem, this is sufficient.
 
-3.1.7. The **arrow set** of a DaTra set is the domanial set so that the given DaTra set is a subobject of the domanial
-set's coalition, and it is a subobject of any other domanial set with this property. Lemma: all DaTra sets have a
-corresponding arrow set. Proof: by serenity and DaTra atomicity.
+3.1.7. The **arrow set** of a DaTra set is a set-theoretic set whose elements are DaTra sets, fulfilling the following
+properties: if such a set exists, it is a set of cardinality larger than `1` so that the coproduct of the coalitions of
+its elements is isomorphic to the given DaTra set, and it is a subobject of any other set with this property. If such a
+set does not exist, the arrow set is of cardinality `1` and its unique element is the DaTra map itself. A **DaTra set's
+cardinality** is the cardinality of its arrow set. Lemma: all DaTra sets have a corresponding arrow set. Proof: by
+serenity and DaTra atomicity.
 
 3.1.8. A **decomposition** of a DaTra set is a domanial set epimorphism with target as the arrow set, with the property
 that each element of the target is a subobject of the domanial set coproduct of its fibers. A **lossless
@@ -232,8 +235,8 @@ with target `X`. As such, it is of form `Pag : A -> 2 ^ Y`, where `Y :: N+`, res
 
 3.1.10. **Repagination lemma**: DaTra morphisms are fully determined by repaginations with origin as the arrow set
 of the origin DaTra set, fulfilling some properties. Specifically, we denote a **repagination of a DaTra set** as
-a repagination whose corresponding folio is a decomposition. Proof: on representable DaTra sets, this is trivially
-given by the contravariance of atlas morphisms. By atomicity, a DaTra set morphism is a collection of repaginations
-for each arrow in the arrow set. By enrichment, we consider each arrow to itself be a DaTra set. Then, a decomposition
-of one arrow is given by any DaTra set morphism, with fibers as the arrow set of the target. By atomicity, this is
-inductively sufficient.
+a repagination whose corresponding folio is a decomposition. Consequentially, all DaTra sets are representable. Proof:
+on representable DaTra sets, this is trivially given by the contravariance of atlas morphisms. By atomicity, a DaTra
+set morphism is a collection of repaginations for each arrow in the arrow set. By enrichment, we consider each arrow to
+itself be a DaTra set. Then, a decomposition of one arrow is given by any DaTra set morphism, with fibers as the arrow
+set of the target. By atomicity, this is inductively sufficient.
