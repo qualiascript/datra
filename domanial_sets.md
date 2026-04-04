@@ -228,21 +228,19 @@ corresponding arrow set. Proof: by serenity and DaTra atomicity.
 
 3.1.8. A **decomposition** of a DaTra set is a domanial set epimorphism with target as the arrow set, with the property
 that each element of the target is a subobject of the domanial set coproduct of its fibers. A **lossless
-decomposition** adds the requirement that the subobject relation is an isomorphism. 
+decomposition** adds the requirement that the subobject relation is an isomorphism. A **lossless repagination** is a
+repagination whose corresponding folio is a lossless decomposition.
 
 3.1.9. A **repagination** is the precomposition of a pagination `Pag : X -> 2 ^ Y`, `X, Y :: N+` with an isomorphism
 with target `X`. As such, it is of form `Pag : A -> 2 ^ Y`, where `Y :: N+`, respecting the pagination properties.
-
-3.1.10. A **repagination family** of a DaTra set is a set whose elements are all repaginations with origin as the arrow
+A **repagination family** of a DaTra set is a set whose elements are all repaginations with origin as the arrow
 set whose corresponding folio is a decomposition of the given DaTra set.
 
-3.1.11. A **lossless repagination** is a repagination whose corresponding folio is a lossless decomposition.
-
-3.1.12. **Repagination lemma**: DaTra morphisms are fully determined by the elements of its repagination family.
-Consequentially, all DaTra sets are representable. Proof: on representable DaTra sets, this is trivially given by the
-contravariance of atlas morphisms. By atomicity, a DaTra set morphism is a collection of repaginations for each arrow
-in the arrow set. By enrichment, we consider each arrow to itself be a DaTra set. Then, a decomposition of one arrow
-is given by any DaTra set morphism, with fibers as the arrow set of the target. By atomicity, this is inductively
+3.1.10. **Repagination lemma**: DaTra morphisms are fully determined by the elements of the origin's repagination
+family. Consequentially, all DaTra sets are representable. Proof: on representable DaTra sets, this is trivially given
+by the contravariance of atlas morphisms. By atomicity, a DaTra set morphism is a collection of repaginations for each
+arrow in the arrow set. By enrichment, we consider each arrow to itself be a DaTra set. Then, a decomposition of one
+arrow is given by any DaTra set morphism, with fibers as the arrow set of the target. By atomicity, this is inductively
 sufficient.
 
 3.2.1. A **DaTra sum** is a coproduct in DaTra. As such, by repagination, it is the coalition of any DaTra set whose
@@ -305,16 +303,16 @@ is the ordered family corresponding to `Y`.
 as follows: it is the repagination of the reindexing obtained by composing the folio pattern with a morphism sending
 each set in its image to its deselection.
 
-3.2.7. The **vertical sum** of cardinality `k :: N` of a collection literal is the folio sum on the vertical folio with
+3.3.7. The **vertical sum** of cardinality `k :: N` of a collection literal is the folio sum on the vertical folio with
 cardinality `k` along the canonical reindexing so that the `i`th arrow the `n`th element is paginated at `i * k + n`.
 It is denoted the `|` operator, as `k` maps delineated by `k-1` `|` symbols. For instance, `(A ; B) | (C ; D ; E)`
 equals `(A ; C) ; (B ; D) ; E`.
 
-3.2.8. The **prime folio sum** of a collection map is defined on the vertical folio pattern of cardinality `1`, also
+3.3.8. The **prime folio sum** of a collection map is defined on the vertical folio pattern of cardinality `1`, also
 denoted the **trivial folio pattern**, as it is equal to `id N+`. Its reindexing sends the `k`-th arrow of the `n`-th
 element to `(P n) ^ k`, where `P n` is the `n`-th prime number.
 
-3.2.9. The **concatenation** of a DaTra literal and a DaTra map is the folio sum on the trivial folio pattern, whose
+3.3.9. The **concatenation** of a DaTra literal and a DaTra map is the folio sum on the trivial folio pattern, whose
 reindexing includes all arrows of both. The reindexing preserves order and has the property that no arrow of the map
 is ordered before an arrow of the literal. It is denoted by the `,` operator, as `A , B`. Lemma: concatenation is
 associative. Proof: trivial.
