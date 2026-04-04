@@ -287,7 +287,7 @@ has a corresponding **DaTra pagination** that inhabits `N -> N` and respects ord
 with cardinality `X k`. Proof: trivial by order preservation.
 
 3.3.2. The **vertical folio pattern** of cardinality `k :: N` is the folio pattern whose arrows have target `k`. The
-**trivial folio pattern** is the vertical folio pattern with cardinality `1`. It is equal to `id N`.
+**trivial folio pattern** is the vertical folio pattern with cardinality `1`.
 
 3.3.3. A **collection map** is a DaTra map whose arrow's coalitions are isomorphisms. Its arrows are referred to as
 **elements**. A **collection literal** is a collection map that is a DaTra literal.
