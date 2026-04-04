@@ -312,8 +312,10 @@ equals `(A ; C) ; (B ; D) ; E`.
 
 3.3.9. A **prime folio sum** of a collection map, a folio pattern and an epimorphism `ReinxStrat : N * N -> N` denoted
 a **reindexing strategy** is the folio sum obtained by sending the `k`th arrow of the `n`th element to `ReinxStrat n k`
-in the reindexing. For instance, the reindexing strategy of a trivial prime folio sum could send the `k`-th arrow of
-the `n`-th element to`(P n) ^ k`, where `P n` is the `n`-th prime number.
+in the reindexing. When referring to **the prime folio sum**, it is the trivial prime folio sum whose reindexing
+strategy utilizes prime factorization as follows: select the subset of prime numbers so that the `x`th prime number is
+selected iff `2^x` is part of `n+1`'s writing in base 2. Then select the `k+1`th smallest number whose prime
+factorization utilizes the selected subset of primes.
 
 3.3.10. The **diagonal sum** of a collection map is defined on the **diagonal folio pattern**, `id N`, with the
 reindexing strategy so that `k`th arrow of the `n`th element is sent to `n + k + 1` in the reindexing domain and
