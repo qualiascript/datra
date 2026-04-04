@@ -315,5 +315,6 @@ denoted the **trivial folio pattern**, as it is equal to `id N+`. Its reindexing
 element to `(P n) ^ k`, where `P n` is the `n`-th prime number.
 
 3.2.9. The **concatenation** of a DaTra literal and a DaTra map is the folio sum on the trivial folio pattern, whose
-reindexing if the literal has cardinality `K` sends the `x`th arrow of the literal to `x` and the `y`th arrow of the
-map to `k + y`. It is denoted by the `,` operator, as `A , B`. Lemma: concatenation is associative. Proof: trivial.
+reindexing includes all arrows of both. The reindexing preserves order and has the property that no arrow of the map
+is ordered before an arrow of the literal. It is denoted by the `,` operator, as `A , B`. Lemma: concatenation is
+associative. Proof: trivial.
