@@ -286,7 +286,8 @@ has a corresponding **DaTra pagination** that inhabits `N -> N` and respects ord
 `X :: N -> N` that sends no values to `0`, there is a unique folio pattern that, at the `k`-th arrow, sends to a set
 with cardinality `X k`. Proof: trivial by order preservation.
 
-3.3.2. The **vertical folio pattern** of cardinality `k :: N` is the folio pattern whose arrows have target `k`.
+3.3.2. The **vertical folio pattern** of cardinality `k :: N` is the folio pattern whose arrows have target `k`. The
+**trivial folio pattern** is the vertical folio pattern with cardinality `1`. It is equal to `id N`.
 
 3.3.3. A **collection map** is a DaTra map whose arrow's coalitions are isomorphisms. Its arrows are referred to as
 **elements**. A **collection literal** is a collection map that is a DaTra literal.
@@ -308,10 +309,10 @@ cardinality `k` along the canonical reindexing so that the `i`th arrow the `n`th
 It is denoted the `|` operator, as `k` maps delineated by `k-1` `|` symbols. For instance, `(A ; B) | (C ; D ; E)`
 equals `(A ; C) ; (B ; D) ; E`.
 
-3.3.8. The **prime folio sum** of a collection map is defined on the vertical folio pattern of cardinality `1`, also
-denoted the **trivial folio pattern**, as it is equal to `id N`. Its reindexing sends the `k`-th arrow of the `n`-th
-element to `(P n) ^ k`, where `P n` is the `n`-th prime number. More generally, a prime folio sum is any folio sum on
-the trivial folio pattern and a given reindexing that respects the property that it is defined on any collection map.
+3.3.8. A **prime folio sum** of a collection map and an epimorphism `ReinxStrat : N * N -> N` denoted a **reindexing
+strategy** is the folio sum obtained by sending the `k`th arrow of the `n`th element to `ReinxStrat n k` in the
+reindexing. For instance, the reindexing strategy could send the `k`-th arrow of the `n`-th element to `(P n) ^ k`,
+where `P n` is the `n`-th prime number.
 
 3.3.9. The **concatenation** of a DaTra literal and a DaTra map is the folio sum on the trivial folio pattern, whose
 reindexing includes all arrows of both. The reindexing preserves order and has the property that no arrow of the map
