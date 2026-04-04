@@ -290,8 +290,8 @@ with cardinality `X k`. Proof: trivial by order preservation.
 
 3.3.2. The **vertical folio pattern** of cardinality `k :: N+` is the folio pattern whose arrows have target `k`.
 
-3.3.3. An **ordered set** is a DaTra set whose arrow's coalitions are isomorphisms. Its arrows are referred to as
-**elements**. An **ordered selection** is an ordered set that is a DaTra literal.
+3.3.3. A **collection map** is a DaTra map whose arrow's coalitions are isomorphisms. Its arrows are referred to as
+**elements**. A **collection literal** is a collection map that is a DaTra literal.
 
 3.3.4. A **reindexing** is a morphism `Reinx : X -> 2 ^ Y` so that, by precomposing with a monomorphism that selects
 the fibers of inhabited sets, one obtains a repagination. A **canonical reindexing** is a reindexing whose
@@ -301,16 +301,16 @@ corresponding repagination is canonical.
 preserving monomorphism `Deselect : Y -> S` so that `Deselect y = x'` iff `s :: Reinx x'`. The **deselection**
 is the ordered family corresponding to `Y`.
 
-3.3.6. The **DaTra folio sum** of an ordered set along with a folio pattern and a canonical reindexing is obtained as
-follows: it is the repagination of the reindexing obtained by composing the folio pattern with a morphism sending each
-set in its image to its deselection.
+3.3.6. The **DaTra folio sum** of a collection map along with a folio pattern and a canonical reindexing is obtained
+as follows: it is the repagination of the reindexing obtained by composing the folio pattern with a morphism sending
+each set in its image to its deselection.
 
-3.2.7. The **vertical sum** of cardinality `k :: N` of an ordered selection is the folio sum on the vertical folio with
+3.2.7. The **vertical sum** of cardinality `k :: N` of a collection literal is the folio sum on the vertical folio with
 cardinality `k` along the canonical reindexing so that the `i`th arrow the `n`th element is paginated at `i * k + n`.
 It is denoted the `|` operator, as `k` maps delineated by `k-1` `|` symbols. For instance, `(A ; B) | (C ; D ; E)`
 equals `(A ; C) ; (B ; D) ; E`.
 
-3.2.8. The **prime folio sum** of an ordered set is defined on the vertical folio pattern of cardinality `1`, also
+3.2.8. The **prime folio sum** of a collection map is defined on the vertical folio pattern of cardinality `1`, also
 denoted the **trivial folio pattern**, as it is equal to `id N+`. Its reindexing sends the `k`-th arrow of the `n`-th
 element to `(P n) ^ k`, where `P n` is the `n`-th prime number.
 
