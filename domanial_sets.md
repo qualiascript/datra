@@ -257,19 +257,20 @@ object selected by the diagram. A **DaTra binary product** is the product of two
 coalitions, by the adjunction property, this is the domanial set internal homset `[B, A]`. Otherwise, it consists of all
 repaginations between `A` and `B`, however, as morphisms are uniquely determined by paginations, it is isomorphic to
 either `0` or `1`. As such, we define a **DaTra function type** as the internal homset of two coalitions, reversing
-contravariance so that, for all `A, B :: DaTra`, the `->` operator is defined as `A -> B = [Coa B, Coa A]`. We also
-define a **DaTra subtyping operation** using the `in` operator, as `A in B = [A. B]`. It is always defined whenever
-both `A` and `B` are not coalitions. If either `A` or `B` is a coalition, the operation is defined iff they are also
-initial objects in `DaTra`.
+contravariance so that, for all `A, B :: DaTra`, the `->` operator is defined as `A -> B = [Coa B, Coa A]`.
 
-3.2.4. The **natural numbers set** is the DaTra set with `N` arrows, each `1`. It is also denoted as `N`. The
+3.2.4. The **DaTra subtyping operator**, denoted by the `in` operator, is given by  `A in B = [A. B]`. It is always
+defined whenever both `A` and `B` are not coalitions. If either `A` or `B` is a coalition, the operation is defined iff
+the respective object is also initial in `DaTra`.
+
+3.2.5. The **natural numbers set** is the DaTra set with `N` arrows, each `1`. It is also denoted as `N`. The
 **conatural numbers set** `N+` has as its arrow at order `0` the value `N`, and as its arrow at order `k :: N+` the
 value `k + 1`.
 
-3.2.5. A **total DaTra map** on a set `X` is an inhabitant of `1 -> X`. For instance, `x :: 1 -> N` is a **natural
+3.2.6. A **total DaTra map** on a set `X` is an inhabitant of `1 -> X`. For instance, `x :: 1 -> N` is a **natural
 number**, and as annexations in `DomSet` must provide a value in the new territory, they are denoted using the `:=`
 operator, as `(X := x) :: 1 -> X`, for example `N := 1`. Lemma: `(1 -> (X := x)) = 1`. Proof: trivial.
 
-3.2.6. A **DaTra map** is a DaTra set with the property that there is a total DaTra map in its coalition. A DaTra map
+3.2.7. A **DaTra map** is a DaTra set with the property that there is a total DaTra map in its coalition. A DaTra map
 that is not a total DaTra map is denoted a **DaTra partial map**. A total DaTra map whose arrow set has cardinality
 `N+` is denoted a **DaTra enumeration**.
