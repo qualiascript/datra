@@ -316,7 +316,7 @@ in the reindexing. For instance, the reindexing strategy of a trivial prime foli
 the `n`-th element to`(P n) ^ k`, where `P n` is the `n`-th prime number.
 
 3.3.10. The **diagonal sum** of a collection map is defined on the **diagonal folio pattern**, `id N`, with the
-reindexing strategy so that `k`th arrow of the `n`th element is sent to `n + k` in the reindexing domain and
+reindexing strategy so that `k`th arrow of the `n`th element is sent to `n + k + 1` in the reindexing domain and
 each image in the reindexing is ordered by `n`. For instance, applied to `(A ; B) ; (C : D ; E) ; F`, it yields
 `A ; (B ; C) ; (D ; F) ; E`.
 
