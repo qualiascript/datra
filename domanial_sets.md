@@ -275,46 +275,51 @@ operator, as `(X := x) :: 1 -> X`, for example `N := 1`. Lemma: `(1 -> (X := x))
 that is not a total DaTra map is denoted a **DaTra partial map**. A total DaTra map whose arrow set has cardinality
 `N+` is denoted a **DaTra sequence**, and a DaTra map that is not a sequence is denoted a **DaTra literal**.
 
-3.2.8. A **trivial repagination** is a repagination where all sets in its image have cardinality `1`. A **canonical
+3.2.8. A **collection map** is a DaTra map whose arrow's coalitions are isomorphisms. Its arrows are referred to as
+**elements**. A **collection literal** is a collection map that is a DaTra literal.
+
+3.3.1. A **trivial repagination** is a repagination where all sets in its image have cardinality `1`. A **canonical
 repagination** is a trivial lossless repagination.
 
-3.2.9. The **DaTra sequential sum**, or **horizontal sum**, of two DaTra maps `A`, `B` is the canonical repagination of
+3.3.2. The **DaTra sequential sum**, or **horizontal sum**, of two DaTra maps `A`, `B` is the canonical repagination of
 `A + B` with a page count of `2`, sending `A` to `0` and `B` to `1`. It is denoted using the `;` operator, as `A ; B`.
 
-3.3.1. A **folio pattern** is a DaTra sequence that inhabits `N -> 2 ^ N` and that is also a folio, in that it
+3.3.3. A **folio pattern** is a DaTra sequence that inhabits `N -> 2 ^ N` and that is also a folio, in that it
 has a corresponding **DaTra pagination** that inhabits `N -> N` and respects order. Lemma: given any DaTra sequence
 `X :: N -> N` that sends no values to `0`, there is a unique folio pattern that, at the `k`-th arrow, sends to a set
 with cardinality `X k`. Proof: trivial by order preservation.
 
-3.3.2. The **vertical folio pattern** of cardinality `k :: N` is the folio pattern whose arrows have target `k`. The
+3.3.4. The **vertical folio pattern** of cardinality `k :: N` is the folio pattern whose arrows have target `k`. The
 **trivial folio pattern** is the vertical folio pattern with cardinality `1`.
 
-3.3.3. A **collection map** is a DaTra map whose arrow's coalitions are isomorphisms. Its arrows are referred to as
-**elements**. A **collection literal** is a collection map that is a DaTra literal.
-
-3.3.4. A **reindexing** is a morphism `Reinx : X -> 2 ^ Y` so that, by precomposing with a monomorphism that selects
+3.3.5. A **reindexing** is a morphism `Reinx : X -> 2 ^ Y` so that, by precomposing with a monomorphism that selects
 the fibers of inhabited sets, one obtains a repagination. A **canonical reindexing** is a reindexing whose
 corresponding repagination is canonical.
 
-3.3.5. The **deselector** of a canonical reindexing `Reinx : X -> 2 ^ Y` and a set `S :: 2 ^ X` is the order
+3.3.6. The **deselector** of a canonical reindexing `Reinx : X -> 2 ^ Y` and a set `S :: 2 ^ X` is the order
 preserving monomorphism `Deselect : Y -> S` so that `Deselect y = x'` iff `s :: Reinx x'`. The **deselection**
 is the ordered family corresponding to `Y`.
 
-3.3.6. The **DaTra folio sum** of a collection map along with a folio pattern and a canonical reindexing is obtained
+3.3.7. The **DaTra folio sum** of a collection map along with a folio pattern and a canonical reindexing is obtained
 as follows: it is the repagination of the reindexing obtained by composing the folio pattern with a morphism sending
-each set in its image to its deselection.
+each set in its image to its deselection. A **trivial folio sum** is a folio sum on the trivial folio pattern.
 
-3.3.7. The **vertical sum** of cardinality `k :: N` of a collection literal is the folio sum on the vertical folio with
+3.3.8. The **vertical sum** of cardinality `k :: N` of a collection literal is the folio sum on the vertical folio with
 cardinality `k` along the canonical reindexing so that the `i`th arrow the `n`th element is paginated at `i * k + n`.
 It is denoted the `|` operator, as `k` maps delineated by `k-1` `|` symbols. For instance, `(A ; B) | (C ; D ; E)`
 equals `(A ; C) ; (B ; D) ; E`.
 
-3.3.8. A **prime folio sum** of a collection map and an epimorphism `ReinxStrat : N * N -> N` denoted a **reindexing
-strategy** is the folio sum obtained by sending the `k`th arrow of the `n`th element to `ReinxStrat n k` in the
-reindexing. For instance, the reindexing strategy could send the `k`-th arrow of the `n`-th element to `(P n) ^ k`,
-where `P n` is the `n`-th prime number.
+3.3.9. A **prime folio sum** of a collection map, a folio pattern and an epimorphism `ReinxStrat : N * N -> N` denoted
+a **reindexing strategy** is the folio sum obtained by sending the `k`th arrow of the `n`th element to `ReinxStrat n k`
+in the reindexing. For instance, the reindexing strategy of a trivial prime folio sum could send the `k`-th arrow of
+the `n`-th element to`(P n) ^ k`, where `P n` is the `n`-th prime number.
 
-3.3.9. The **concatenation** of a DaTra literal and a DaTra map is the folio sum on the trivial folio pattern, whose
-reindexing includes all arrows of both. The reindexing preserves order and has the property that no arrow of the map
-is ordered before an arrow of the literal. It is denoted by the `,` operator, as `A , B`. Lemma: concatenation is
-associative. Proof: trivial.
+3.3.10. The **diagonal sum** of a collection map is defined on the **diagonal folio pattern**, `id N`, with the
+reindexing strategy so that `k`th arrow of the `n`th element is sent to `n + k` in the reindexing domain and
+each image in the reindexing is ordered by `n`. For instance, applied to `(A ; B) ; (C : D ; E) ; F`, it yields
+`A ; (B ; C) ; (D ; F) ; E`.
+
+3.3.11. The **concatenation** of a DaTra literal and a DaTra map is the trivial folio sum whose reindexing includes all
+arrows of both objects. The reindexing preserves order and has the property that no arrow of the map is ordered before
+an arrow of the literal. It is denoted by the `,` operator, as `A , B`. Lemma: concatenation is associative. Proof:
+trivial.
