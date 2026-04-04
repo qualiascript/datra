@@ -309,7 +309,7 @@ It is denoted the `|` operator, as `k` maps delineated by `k-1` `|` symbols. For
 equals `(A ; C) ; (B ; D) ; E`.
 
 3.3.8. The **prime folio sum** of a collection map is defined on the vertical folio pattern of cardinality `1`, also
-denoted the **trivial folio pattern**, as it is equal to `id N+`. Its reindexing sends the `k`-th arrow of the `n`-th
+denoted the **trivial folio pattern**, as it is equal to `id N`. Its reindexing sends the `k`-th arrow of the `n`-th
 element to `(P n) ^ k`, where `P n` is the `n`-th prime number. More generally, a prime folio sum is any folio sum on
 the trivial folio pattern and a given reindexing that is defined on any collection map.
 
