@@ -97,41 +97,47 @@ respects the sheaf condition.
 
 2.1.5. The **atomic domanial sets** are the Yoneda embeddings of dominions with size at most `1`.
 
-2.1.6. **Representable Atomicity Lemma**: all representable domanial sets are coproducts of atomic domanial sets. Proof
+2.1.6. **Weak Domanial Atomicity Lemma**: all representable domanial sets are coproducts of atomic domanial sets. Proof
 sketch: by the sheaf condition, the coproduct of a collection of atomic domanial sets is a domanial set so that
 morphisms towards one component are not isomorphic to morphisms towards another component, even if the components are
 isomorphic. This is isomorphic to a dominion region.
 
 2.1.7. Lemma: two representable domanial sets that have an isomorphism of argument sets are isomorphic. Proof: by
-Representable Atomicity and the property that coproducts are commutative.
+Weak Domanial Atomicity and the property that coproducts are commutative.
 
 2.1.8. Lemma: all domanial sets are colimits over atomic domanial sets. Proof sketch: by the Density Theorem,
-Representable Atomicity and domanial sets being a reflective subcategory of predomanial sets.
+Weak Domanial Atomicity and domanial sets being a reflective subcategory of predomanial sets.
 
-2.1.9. **Atomicity Lemma**: all domanial sets are coproducts over atomic domanial sets. Proof sketch: by the sheaf
-condition, pushouts are the result of the creation of equivalence classes over the coproduct of the components. The
-equivalence classes are themselves representable as coproducts. All colimits are combinations of coproducts and
+2.1.9. **Domanial Atomicity Lemma**: all domanial sets are coproducts over atomic domanial sets. Proof sketch: by the
+sheaf condition, pushouts are the result of the creation of equivalence classes over the coproduct of the components.
+The equivalence classes are themselves representable as coproducts. All colimits are combinations of coproducts and
 pushouts.
 
 2.2.1. An **order** is an object of the augmented simplex category, enriched on `DomSet`. Its elements are denoted
 **order values**.
 
-2.2.2. A **domanial family** is a set-theoretic set whose elements are domanial sets. The elements of a domanial family
+2.2.2. A **federalization** is a predomanial set at a constant presheaf, paired with the predomanial set that is the
+result of lifting down the given predomanial set's sheafification to predomanial sets. A **trivial federalization**
+is a federalization where the paired presheaves are isomorphic, in which case the constant presheaf, viewed as a set,
+is denoted a **federation**. Lemma: federations are the sets whose elements are pairwise disjoint, denoted the
+**serenity condition** . Proof: by the sheaf condition.
+
+2.2.3. A **domanial family** is a set-theoretic set whose elements are domanial sets. The elements of a domanial family
 are denoted its **components**. A **domanial family's territory** is the coproduct of its components.
 
-2.2.3. A **domanial transformation** is a pair of domanial families, denoted the **domain** and **codomain**, whose
+2.2.4. A **domanial transformation** is a pair of domanial families, denoted the **domain** and **codomain**, whose
 elements are denoted **indices** and **arguments** respectively. Additionally, it has a domanial morphism on each index
 with origin in that index and target as an argument, denoted a **domanial arrow**. The domanial family of domanial
 arrows of a domanial transformation is denoted an **arrow set**. A **domanial transformation's territory** is the
 coproduct of its arrow set. A **domanial transformation's cardinality** is the cardinality of its arrow set.
 
-2.2.4. A **domanial map** is a domanial transformation, along with an order on the domain, or equivalently, an order on
+2.2.5. A **domanial map** is a domanial transformation, along with an order on the domain, or equivalently, an order on
 its arrows. Its **region set** is the domanial family composed of the arrows in the domanial transformation, along with
 their order. Elements of the region set are denoted **regions**. A **canonical domanial map** is a domanial map whose
 order is set-theoretically included in `N+`.
 
-2.2.5. The **category of atlases** `Atl` has as its objects canonical domanial maps, and a morphism between atlases is a
-surjective function on region sets denoted an **incorporation**. Incorporations preserve all limits of the origin
+2.2.6. The **category of atlases** `Atl` has as its objects canonical domanial maps, and a morphism between atlases is
+a surjective function on region sets denoted an **incorporation**. Incorporations preserve all limits of the origin
 atlas's order in the target atlas's order. Additionally, each incorporation has the requirement that each arrow in the
 target's arrow set is a subobject of the coproduct of its fibers under the incorporation. Lemma: a subobject of the
 coproduct of an arrow set is a subobject of each arrow. Furthermore, a subobject of an arrow, seen as a domanial
@@ -185,21 +191,49 @@ by (2.4.1 - 2.4.3)
 
 2.4.5. A **Data Transformation set**, or **DaTra set**, is a sheaf on `CartoAtl`. It is an object of the `DaTra` topos.
 
-## 3. DaTra Maps
+## 3. DaTra Sets
 
-3.1.1. A **coalition** is a representable DaTra map with cardinality `1`. Lemma: every DaTra map has a unique coalition
-with the same territory. Hence, we refer to the map as being part of the coalition. Proof: given by the complete chart.
+3.1.1. A **coalition** is a representable DaTra set with cardinality `1`. Lemma: every DaTra set has a unique coalition
+with the same territory. Hence, we refer to the set as being part of the coalition. Proof: given by the complete chart.
 
-3.1.2. The **DaTra free functor** `DaTraFree : DomSet -> DaTra` maps each domanial set to the unique DaTra coalition
-with the domanial set as its territory. The **DaTra forgetful functor** `DaTraForget : DaTra -> DomSet` maps each
-DaTra map to its territory. Lemma: `DaTraFree` is left adjoint of `DaTraForget`. Proof: given `X :: DomSet`,
-`Y :: DaTraMap`, `hom(DaTraFree X, Y) ~= hom(X, DaTraForget Y)`.
+3.1.2. The **DaTra free functor** `DaTraFree : DomSet -> DaTra` sends each domanial set to the unique DaTra coalition
+with the domanial set as its territory. The **DaTra forgetful functor** `DaTraForget : DaTra -> DomSet` sends each
+DaTra set to its territory. Lemma: `DaTraFree` is left adjoint of `DaTraForget`. Proof: given `X :: DomSet`,
+`Y :: DaTra`, `hom(DaTraFree X, Y) ~= hom(X, DaTraForget Y)`.
 
 3.1.3. Lemma: the pair of `DaTraFree` and `DaTraForget` form a geometric morphism. Proof: trivially, `DaTraFree`
 preserves all limits.
 
 3.1.4. The **coalizing comonad** `Coa : DaTra -> DaTra` is defined as `Coa = DaTraFree DaTraForget`. Given any DaTra
-map, the coalizing comonad sends it to its coalition. Lemma: the coalizing comonad is idempotent. Proof: trivial.
+set, the coalizing comonad sends it to its coalition. Lemma: the coalizing comonad is idempotent. Proof: trivial.
 
-3.1.5. Since every domanial set has a canonical inclusion to a DaTra map, we will consider `DaTra`, and in fact, all 
+3.1.5. Since every domanial set has a canonical inclusion to a DaTra set, we will consider `DaTra`, and in fact, all 
 categories to be enriched on `DaTra` going forward unless specified otherwise.
+
+3.1.6. **DaTra Atomicity lemma**: all DaTra sets are coproducts of representable DaTra sets. Proof: let
+`a, b, c :: DaTra` and `f : a -> b`, `g : a -> c`. If `f`, `g` are coalitions, their pushout is also a coalition.
+Otherwise, if they are representable, their pushout is part of the coalition of the pushout of the coalitions of the
+DaTra seta. Let the minimal chart with a property be defined as the chart so that any other chart with that property
+contains as its orders the orders of the minimal chart. By cartography, the pushout is given by the minimal chart to
+admit both paginations, which exists by a combinatorial argument. As such, the pushout is the coproduct of all
+paginations admitted by the chart. By extension, a pushout on coproducts of representables is given by the minimal
+chart that admits all paginations. By the Density Theorem, this is sufficient.
+
+3.1.7. The **arrow set** of a DaTra set is the domanial set so that the given DaTra set is a subobject of the domanial
+set's coalition, and it is a subobject of any other domanial set with this property. Lemma: all DaTra sets have a
+corresponding arrow set. Proof: by serenity and DaTra atomicity.
+
+3.1.8. A **decomposition** of a DaTra set is a domanial set epimorphism with target as the arrow set, with the property
+that each element of the target is a subobject of the domanial set coproduct of its fibers. A **lossless
+decomposition** adds the requirement that the subobject relation is an isomorphism. 
+
+3.1.9. A **repagination** is the precomposition of a pagination `Pag : X -> 2 ^ Y`, `X, Y :: N+` with an isomorphism
+with target `X`. As such, it is of form `Pag : A -> 2 ^ Y`, where `Y :: N+`, respecting the pagination properties.
+
+3.1.10. **Repagination lemma**: DaTra morphisms are fully determined by repaginations with origin as the arrow set
+of the origin DaTra set, fulfilling some properties. Specifically, we denote a **repagination of a DaTra set** as
+a repagination whose corresponding folio is a decomposition. Proof: on representable DaTra sets, this is trivially
+given by the contravariance of atlas morphisms. By atomicity, a DaTra set morphism is a collection of repaginations
+for each arrow in the arrow set. By enrichment, we consider each arrow to itself be a DaTra set. Then, a decomposition
+of one arrow is given by any DaTra set morphism, with fibers as the arrow set of the target. By atomicity, this is
+inductively sufficient.
