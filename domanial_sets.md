@@ -286,10 +286,11 @@ repagination** is a trivial lossless repagination.
 
 3.3.3. A **folio pattern** is a DaTra sequence that inhabits `N -> 2 ^ N` and that is also a folio, in that it
 has a corresponding **DaTra pagination** that inhabits `N -> N` and respects order. Lemma: given any DaTra sequence
-`X :: N -> N` that sends infinitely many numbers to a non-`0` value, there is a unique folio pattern that, at the
-`k`-th arrow, sends to a set with cardinality `X k`. Proof: trivial by order preservation.
+`X :: N -> N` that sends infinitely many numbers to positive values, if `K` is the monomorphism into `X` selecting
+the positive values, there is a unique folio pattern that, at the`k`-th arrow, sends to a set with cardinality `K k`.
+As such, we refer to such a sequence as a folio pattern. Proof: trivial by order preservation.
 
-3.3.4. The **vertical folio pattern** of cardinality `k :: N` is the folio pattern whose arrows have target `k`. The
+3.3.4. The **vertical folio pattern** of cardinality `k :: N` is the folio pattern whose images are equal to `k`. The
 **trivial folio pattern** is the vertical folio pattern with cardinality `1`.
 
 3.3.5. A **reindexing** is a morphism `Reinx : X -> 2 ^ Y` so that, by precomposing with a monomorphism that selects
