@@ -233,13 +233,15 @@ decomposition** adds the requirement that the subobject relation is an isomorphi
 3.1.9. A **repagination** is the precomposition of a pagination `Pag : X -> 2 ^ Y`, `X, Y :: N+` with an isomorphism
 with target `X`. As such, it is of form `Pag : A -> 2 ^ Y`, where `Y :: N+`, respecting the pagination properties.
 
-3.1.10. **Repagination lemma**: DaTra morphisms are fully determined by repaginations with origin as the arrow set
-of the origin DaTra set, fulfilling some properties. Specifically, we denote a **repagination of a DaTra set** as
-a repagination whose corresponding folio is a decomposition. Consequentially, all DaTra sets are representable. Proof:
-on representable DaTra sets, this is trivially given by the contravariance of atlas morphisms. By atomicity, a DaTra
-set morphism is a collection of repaginations for each arrow in the arrow set. By enrichment, we consider each arrow to
-itself be a DaTra set. Then, a decomposition of one arrow is given by any DaTra set morphism, with fibers as the arrow
-set of the target. By atomicity, this is inductively sufficient.
+3.1.10. A **repagination family** of a DaTra set is a set whose elements are all repaginations with origin as the arrow
+set whose corresponding folio is a decomposition of the given DaTra set.
+
+3.1.11. **Repagination lemma**: DaTra morphisms are fully determined by the elements of its repagination family.
+Consequentially, all DaTra sets are representable. Proof: on representable DaTra sets, this is trivially given by the
+contravariance of atlas morphisms. By atomicity, a DaTra set morphism is a collection of repaginations for each arrow
+in the arrow set. By enrichment, we consider each arrow to itself be a DaTra set. Then, a decomposition of one arrow
+is given by any DaTra set morphism, with fibers as the arrow set of the target. By atomicity, this is inductively
+sufficient.
 
 3.2.1. A **DaTra sum** is a coproduct in DaTra. As such, by repagination, it is the coalition of any DaTra set whose
 arrow set corresponds to the diagram the coproduct is applied on. A **DaTra binary sum** is the coproduct of two DaTra
