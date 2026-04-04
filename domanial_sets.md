@@ -220,11 +220,11 @@ paginations admitted by the chart. By extension, a pushout on coproducts of repr
 chart that admits all paginations. By the Density Theorem, this is sufficient.
 
 3.1.7. The **arrow set** of a DaTra set is a set-theoretic set whose elements are DaTra sets, fulfilling the following
-properties: if such a set exists, it is a set of cardinality larger than `1` so that the coproduct of the coalitions of
-its elements is isomorphic to the given DaTra set, and it is a subobject of any other set with this property. If such a
-set does not exist, the arrow set is of cardinality `1` and its unique element is the DaTra map itself. A **DaTra set's
-cardinality** is the cardinality of its arrow set. Lemma: all DaTra sets have a corresponding arrow set. Proof: by
-serenity and DaTra atomicity.
+properties: if such a set exists, it is a set of cardinality larger than `1` but included in `N+` so that the coproduct
+of the coalitions of its elements is isomorphic to the given DaTra set, and it is a subobject of any other set with
+this property. If such a set does not exist, the arrow set is of cardinality `1` and its unique element is the DaTra
+set itself. A **DaTra set's cardinality** is the cardinality of its arrow set. Lemma: all DaTra sets have a
+corresponding arrow set. Proof: by serenity and DaTra atomicity.
 
 3.1.8. A **decomposition** of a DaTra set is a domanial set epimorphism with target as the arrow set, with the property
 that each element of the target is a subobject of the domanial set coproduct of its fibers. A **lossless
@@ -240,3 +240,22 @@ on representable DaTra sets, this is trivially given by the contravariance of at
 set morphism is a collection of repaginations for each arrow in the arrow set. By enrichment, we consider each arrow to
 itself be a DaTra set. Then, a decomposition of one arrow is given by any DaTra set morphism, with fibers as the arrow
 set of the target. By atomicity, this is inductively sufficient.
+
+3.2.1. A **DaTra sum** is a coproduct in DaTra. As such, by repagination, it is the coalition of any DaTra set whose
+arrow set corresponds to the diagram the coproduct is applied on. A **DaTra binary sum** is the coproduct of two DaTra
+set. It is denoted using the `+` operator, as `A + B`. 
+
+3.2.2. A **DaTra product** is a product in DaTra. By repagination and the product-exponent adjunction, a binary product
+has as its repagination to any other object a repagination from pairs of arrows of both objects. In this sense, pairs
+of arrows correspond to DaTra sums of arrows. As such, DaTra products consists of all DaTra sums of one arrow in each
+object selected by the diagram. A **DaTra binary product** is the product of two DaTra sets. It is denoted using the
+`*` operator, as `A * B`.
+
+3.2.3. A **DaTra exponent** is the internal homset of two DaTra sets, we denote as `A` and `B`. If `A` and `B` are
+coalitions, by the adjunction property, this is the domanial set internal homset `[B, A]`. Otherwise, it consists of all
+repaginations between `A` and `B`, however, as morphisms are uniquely determined by paginations, it is isomorphic to
+either `0` or `1`. As such, we define a **DaTra function type** as the internal homset of two coalitions, reversing
+contravariance so that, for all `A, B :: DaTra`, the `->` operator is defined as `A -> B = [Coa B, Coa A]`. We also
+define a **DaTra subtyping operation** using the `in` operator, as `A in B = [A. B]`. It is always defined whenever
+both `A` and `B` are not coalitions. If either `A` or `B` is a coalition, the operation is defined iff they are also
+initial objects in `DaTra`.
