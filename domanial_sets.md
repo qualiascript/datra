@@ -281,12 +281,12 @@ repagination** is a trivial lossless repagination.
 3.2.9. The **DaTra sequential sum**, or **horizontal sum**, of two DaTra maps `A`, `B` is the canonical repagination of
 `A + B` with a page count of `2`, sending `A` to `0` and `B` to `1`. It is denoted using the `;` operator, as `A ; B`.
 
-3.3.1. A **folio pattern** is a DaTra sequence that inhabits `N+ -> 2 ^ N+` and that is also a folio, in that it
-has a corresponding **DaTra pagination** that inhabits `N+ -> N+` and respects order. Lemma: given any DaTra sequence
-`X :: N+ -> N+` that sends no values to `0`, there is a unique folio pattern that, at the `k`-th arrow, sends to a set
+3.3.1. A **folio pattern** is a DaTra sequence that inhabits `N -> 2 ^ N` and that is also a folio, in that it
+has a corresponding **DaTra pagination** that inhabits `N -> N` and respects order. Lemma: given any DaTra sequence
+`X :: N -> N` that sends no values to `0`, there is a unique folio pattern that, at the `k`-th arrow, sends to a set
 with cardinality `X k`. Proof: trivial by order preservation.
 
-3.3.2. The **vertical folio pattern** of cardinality `k :: N+` is the folio pattern whose arrows have target `k`.
+3.3.2. The **vertical folio pattern** of cardinality `k :: N` is the folio pattern whose arrows have target `k`.
 
 3.3.3. A **collection map** is a DaTra map whose arrow's coalitions are isomorphisms. Its arrows are referred to as
 **elements**. A **collection literal** is a collection map that is a DaTra literal.
