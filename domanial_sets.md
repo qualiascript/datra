@@ -236,7 +236,9 @@ with target `X`. As such, it is of form `Pag : A -> 2 ^ Y`, where `Y :: N+`, res
 3.1.10. A **repagination family** of a DaTra set is a set whose elements are all repaginations with origin as the arrow
 set whose corresponding folio is a decomposition of the given DaTra set.
 
-3.1.11. **Repagination lemma**: DaTra morphisms are fully determined by the elements of its repagination family.
+3.1.11. A **lossless repagination** is a repagination whose corresponding folio is a lossless decomposition.
+
+3.1.12. **Repagination lemma**: DaTra morphisms are fully determined by the elements of its repagination family.
 Consequentially, all DaTra sets are representable. Proof: on representable DaTra sets, this is trivially given by the
 contravariance of atlas morphisms. By atomicity, a DaTra set morphism is a collection of repaginations for each arrow
 in the arrow set. By enrichment, we consider each arrow to itself be a DaTra set. Then, a decomposition of one arrow
@@ -273,4 +275,45 @@ operator, as `(X := x) :: 1 -> X`, for example `N := 1`. Lemma: `(1 -> (X := x))
 
 3.2.7. A **DaTra map** is a DaTra set with the property that there is a total DaTra map in its coalition. A DaTra map
 that is not a total DaTra map is denoted a **DaTra partial map**. A total DaTra map whose arrow set has cardinality
-`N+` is denoted a **DaTra enumeration**.
+`N+` is denoted a **DaTra sequence**, and a DaTra map that is not a sequence is denoted a **DaTra literal**.
+
+3.2.8. A **trivial repagination** is a repagination where all sets in its image have cardinality `1`. A **canonical
+repagination** is a trivial lossless repagination.
+
+3.2.9. The **DaTra sequential sum**, or **horizontal sum**, of two DaTra maps `A`, `B` is the canonical repagination of
+`A + B` with a page count of `2`, sending `A` to `0` and `B` to `1`. It is denoted using the `;` operator, as `A ; B`.
+
+3.3.1. A **folio pattern** is a DaTra sequence that inhabits `N+ -> 2 ^ N+` and that is also a folio, in that it
+has a corresponding **DaTra pagination** that inhabits `N+ -> N+` and respects order. Lemma: given any DaTra sequence
+`X :: N+ -> N+` that sends no values to `0`, there is a unique folio pattern that, at the `k`-th arrow, sends to a set
+with cardinality `X k`. Proof: trivial by order preservation.
+
+3.3.2. The **vertical folio pattern** of cardinality `k :: N+` is the folio pattern whose arrows have target `k`.
+
+3.3.3. An **ordered set** is a DaTra set whose arrow's coalitions are isomorphisms. Its arrows are referred to as
+**elements**. An **ordered selection** is an ordered set that is a DaTra literal.
+
+3.3.4. A **reindexing** is a morphism `Reinx : X -> 2 ^ Y` so that, by precomposing with a monomorphism that selects
+the fibers of inhabited sets, one obtains a repagination. A **canonical reindexing** is a reindexing whose
+corresponding repagination is canonical.
+
+3.3.5. The **deselector** of a canonical reindexing `Reinx : X -> 2 ^ Y` and a set `S :: 2 ^ X` is the order
+preserving monomorphism `Deselect : Y -> S` so that `Deselect y = x'` iff `s :: Reinx x'`. The **deselection**
+is the ordered family corresponding to `Y`.
+
+3.3.6. The **DaTra folio sum** of an ordered set along with a folio pattern and a canonical reindexing is obtained as
+follows: it is the repagination of the reindexing obtained by composing the folio pattern with a morphism sending each
+set in its image to its deselection.
+
+3.2.7. The **vertical sum** of cardinality `k :: N` of an ordered selection is the folio sum on the vertical folio with
+cardinality `k` along the canonical reindexing so that the `i`th arrow the `n`th element is paginated at `i * k + n`.
+It is denoted the `|` operator, as `k` maps delineated by `k-1` `|` symbols. For instance, `(A ; B) | (C ; D ; E)`
+equals `(A ; C) ; (B ; D) ; E`.
+
+3.2.8. The **prime folio sum** of an ordered set is defined on the vertical folio pattern of cardinality `1`, also
+denoted the **trivial folio pattern**, as it is equal to `id N+`. Its reindexing sends the `k`-th arrow of the `n`-th
+element to `(P n) ^ k`, where `P n` is the `n`-th prime number.
+
+3.2.9. The **concatenation** of a DaTra literal and a DaTra map is the folio sum on the trivial folio pattern, whose
+reindexing if the literal has cardinality `K` sends the `x`th arrow of the literal to `x` and the `y`th arrow of the
+map to `k + y`. It is denoted by the `,` operator, as `A , B`. Lemma: concatenation is associative. Proof: trivial.
