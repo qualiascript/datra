@@ -1,4 +1,4 @@
-# Domanial Sets
+# DaTra Maps Foundations
 
 ## 1. Base definitions
 
@@ -227,16 +227,14 @@ set itself. A **DaTra set's cardinality** is the cardinality of its arrow set. L
 corresponding arrow set. Proof: by serenity and DaTra atomicity.
 
 3.2.3. A **decomposition** of a DaTra set is a domanial set epimorphism with target as the arrow set, with the property
-that each element of the target is a subobject of the domanial set coproduct of its fibers. A **lossless
-decomposition** adds the requirement that the subobject relation is an isomorphism. A **lossless repagination** is a
-repagination whose corresponding folio is a lossless decomposition.
+that each element of the target is a subobject of the domanial set coproduct of its fibers. A
 
 3.2.4. A **repagination** is the precomposition of a pagination `Pag : X -> 2 ^ Y`, `X, Y :: N+` with an isomorphism
 with target `X`. As such, it is of form `Pag : A -> 2 ^ Y`, where `Y :: N+`, respecting the pagination properties.
 A **repagination family** of a DaTra set is a set whose elements are all repaginations with origin as the arrow
 set whose corresponding folio is a decomposition of the given DaTra set.
 
-3.2.5. **Repagination lemma**: DaTra morphisms are fully determined by the elements of the origin's repagination
+3.2.5. **Repagination theorem**: DaTra morphisms are fully determined by the elements of the origin's repagination
 family. Consequentially, all DaTra sets are representable. Proof: on representable DaTra sets, this is trivially given
 by the contravariance of atlas morphisms. By atomicity, a DaTra set morphism is a collection of repaginations for each
 arrow in the arrow set. By enrichment, we consider each arrow to itself be a DaTra set. Then, a decomposition of one
