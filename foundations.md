@@ -11,7 +11,8 @@ codomain. Given `A :: Ord`, we denote its cardinality as `|A|`.
 property that for any `x , y :: |A|`, `A x < A y` iff `F A x < F A y`.
 
 1.5. An **Order Embedding's Image** given `Emb : A -> B` is the domain of the monomorphism `M : B' -> B` so that for
-each `b :: B` there exists a `m :: B'` so that `M m = b` iff there exists a `a :: A` so that `Emb a = b`.
+each `b :: B` there exists a `m :: B'` so that `M m = b` iff there exists a `a :: A` so that `Emb a = b`. It is denoted
+`Img Emb`.
 
 1.6. A **Trivial Order** of cardinality `X :: N+` is the order `id X`.
 
@@ -60,5 +61,33 @@ base change is induced by precomposing the given expansion with the consolidatio
 expansion family. The local character condition is induced by the fact that, if by pulling back a sieve on the
 consolidations whose expansions are annexations, one obtains expansion families, that is itself an expansion family.
 
-2.8. The **Category of Domanial Sets** is the category of sheaves on `SerDom`. It is denoted `DomSet`, and as it is
+3.1. The **Category of Domanial Sets** is the category of sheaves on `SerDom`. It is denoted `DomSet`, and as it is
 a category of sheaves, it is a topos.
+
+3.2. A **Domanial Atom** is a domanial set that is the Yoneda Embedding of a regime with cardinality `1`.
+
+3.3. **Domanial Atomicity Lemma**: all domanial sets are coproducts of atoms. Proof: given a representable domanial set
+`X`, by the serenity axiom, there is an expansion family `Exp : 1 -> X` on each region. By the property that each
+matching family has a unique amalgamation, this is isomorphic to the coproduct of `|X|` domanial atoms. As coproducts
+are associative, the coproduct of representable domanial sets, which are coproducts of atoms, is itself a coproduct of
+atoms. Given a pushout of coproducts of domanial atoms, between `F : A -> B` and `G: A -> C` the result can be
+calculated atom-wise, by creating equivalence classes on isomorphic atoms in `F` and `G` and calculating the coproduct
+of the resulting atom set. By the density theorem, all domanial sets are the result of colimits, which can be composed
+of coproducts and pushouts, thus this is sufficient.
+
+3.4. A **Federation** is a constant presheaf in `[op Dom, Set]`, that is a set, that is isomorphic to the result of its
+sheafification to `DomSet`. Lemma: federations are sets whose elements are pairwise disjoint. Proof: Given a set, if
+two of its elements have common inhabitants, this does not respect the serenity axiom, and as such its sheafification
+cannot be an isomorphism.
+
+4.1. A **Reordering** of an order embedding `A, B :: Ord`, `Emb : A -> B` with an order of cardinality `B` denoted a
+**Reorder** `Reo : B -> B` is the order embedding with origin `A` and image `I`, where `i :: I` iff there exists
+`b :: Img Emb` so that `i = Reo b`.
+
+4.2. A **Folio** is an epimorphism `Fol : |B| -> |A|` along with two orders `A, B :: Ord` so that given any section
+of `Fol`, that is, a morphism `Sec : |A| -> |B|` so that `Fol . Sec = id |A|`, `Sec` is an order embedding with origin
+`A` and target `B`. A **Folio Strategy** is a folio whose orders have cardinality `N`.
+
+4.3. An **Ordering Strategy** is a monomorphism `OrdStrag : N -> [2, Ord]` so that given `n :: N`, `OrdStrag x` is an
+order embedding with origin of cardinality `N` and given any `(x, y), (x', y') :: N ^ 2`, if `x =/= x'` or `y =/= y'`,
+then `OrdStrag x y =/= OrgStrag x' y'`.
