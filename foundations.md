@@ -29,13 +29,17 @@ that `X = Y`.
 1.7. An **Order Embedding's Complement**, given an order embedding `Emb : A -> B` with image `B'`, is the order
 embedding on image `X`, where `x :: X` iff it is not the case that `x :: B'`. It is denoted `Comp Emb`.
 
+2.8. A **Trivial Order** of cardinality `X :: N+` is the order `id X`.
+
+1.8. A **Trivial Order Embedding**, given `X, Y :: N+`, is an order embedding on trivial orders `Emb : id X -> id Y`.
+
 2.1. A **Regime** is a monomorphism `R : X -> A` where `X :: N+`
 
 2.2. A **Regime's Region Set**, given a regime `R : X -> A`, is denoted `Rgo R`, and it is defined as the subobject
 of `X * A`, which we denote as `Rgo R <: X * A`, with the property that `(x, a) :: Rgo R` iff `R x = a`
 
 2.3. A **Regime Inclusion** of two regimes `R1 : X -> A`, `R2 : Y -> A` is a monomorphism `RegInc : Rgo R1 -> Rgo R2`
-whose projection `F : X -> Y` is an order embedding from `id X` to `id Y`. The order embedding of a regime inclusion is
+whose projection `F : X -> Y` is a trivial order embedding on `X` and `Y`. The order embedding of a regime inclusion is
 denoted `OrdEmb RegInc`.
 
 2.4. The **Category of Dominions** `Dom` has as its objects regimes, and morphisms for `M, N :: Reg`, `F : M -> N`,
