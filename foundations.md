@@ -88,7 +88,7 @@ cannot be an isomorphism.
 an epimorphism `Pag : B -> 1`, so that `Pag ~= B`.
 
 4.3. A **Pagination's Fiber Map**, given a pagination `Pag : B -> A`, is a monomorphism `FibM : A -> 2 ^ B` so that
-for any `a :: A`, `x :: FibM a` iff `Pag x = a`.
+for any `a :: A`, `x :: FibM a` iff `Pag x = a`. It is denoted `Fib Pag`.
 
 4.4. A **Folio** is a pagination `Fol : |B| -> |A|` along with two orders `A, B :: Ord` so that given any section
 of `Fol`, that is, a morphism `Sec : |A| -> |B|` so that `Fol . Sec = id |A|`, `Sec` is an order embedding with origin
@@ -98,18 +98,23 @@ of `Fol`, that is, a morphism `Sec : |A| -> |B|` so that `Fol . Sec = id |A|`, `
 order embedding with origin of cardinality `N` and given any `(x, y), (x', y') :: N ^ 2`, if `x =/= x'` or `y =/= y'`,
 then `OrdStrag x y =/= OrgStrag x' y'`.
 
-4.6. A **Chart** of cardinality `K` is a monomorphism `Chrt : X -> Ord`, so that for any `x :: X`, `|Chrt x| = K`.
-The **Trivial Chart** is `0`, which is a chart vacuously.
+4.6. A **Chart** of cardinality `K` is a monomorphism `Chrt : X -> Ord`, so that for any `x :: X`, `|Chrt x| = K`,
+and there exists `y :: X` so that `Chrt y = id K`. The **Trivial Chart** has `X = 1`.
 
-4.7. A **Complete Chart** of cardinality `K` is a chart `Chrt : X -> Ord` of cardinality `K` so that there exists
-`y :: X` so that `Chrt y = id K`, and for any `k :: K` there is an `x :: X` so that for all `a, b :: N`, `a < b <= k`,
-`Chrt x a > Chrt x b`.
+4.7. A **Complete Chart** of cardinality `K` is a chart `Chrt : X -> Ord` of cardinality `K` so that for any `k :: K`
+there exists `x :: X` so that for all `a, b :: N`, `a < b <= k`, `Chrt x a > Chrt x b`.
 
 4.8. An **Admitted Pagination**, given a chart `Chrt : X -> Ord` with cardinality `B`, is a pagination `Pag : B -> A`
-so that, for any `x :: X`, `Pag` is a folio on `x`. Vacuously, the trivial chart admits any pagination.
+so that, for any `x :: X`, `Pag` is a folio on `x`.
 
 4.9. **Completeness Lemma**: if the complete chart admits a pagination, it is a collapsing pagination. Proof: given
-pagination `Pag : B -> A`, for any `a :: A`, `Pag` has `id a` as one of its sections, so that if `x, y :: A`, `x < y`,
-`Emb x < Emb y`. Furthermore, `Pag` has `Emb : A -> B` so that if `x, y :: A`, `x < y`, `Emb x > Emb y` as its section.
+pagination `Pag : B -> A`, for any `a :: A`, `Pag` has all sections `Emb : A -> B` so that if `x, y :: A`, `x < y`,
+`Emb x < Emb y`. Furthermore, `Pag` has all sections `Emb' : A -> B` so that if `x, y :: A`, `x < y`, `Emb' x > Emb' y`.
 This is only vacuously true if there are no `x, y :: A` so that `x < y`, which is the case if `A = 1`.
 
+4.10. A **Chart's Minimal Pagination** is a pagination `Pag : B -> A` that is admitted by `Chrt : X -> Ord` so that,
+given a distinct pagination `OthPag : B -> C` admitted by `Chrt`, for `FibM = Fib Pag`, `FibM' = Fib OthPag`, if
+`x :: N` is the smallest value so that for any `y :: N`, `y < n`, `FibM y = FibM' x`, then `|FibM x| < |FibM' x|`.
+Lemma: given a chart, its minimal pagination is unique up to isomorphism. Proof: `Pag` admits all sections so that
+if `x, y :: A`, `x < y`, `Emb x < Emb y`, hence it is uniquely determined by `F : A -> N` so that for `a :: A`,
+`F a = |FibM a|`.
