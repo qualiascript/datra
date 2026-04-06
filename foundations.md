@@ -33,7 +33,7 @@ and by analogy to `Z`, `X'' = Y''`, so that `X = Y`.
 1.9. An **Order Embedding's Complement**, given an order embedding `Emb : A -> B` with image `B'`, is the order
 embedding on image `X`, where `x :: X` iff it is not the case that `x :: B'`. It is denoted `Comp Emb`.
 
-2.1. A **Regime** is a monomorphism `R : X -> A` where `X :: N+`
+2.1. A **Regime** is a monomorphism `R : X -> A` where `X :: N+`, denoted its **Cardinality** as `X = |R|`.
 
 2.2. A **Regime's Region Set**, given a regime `R : X -> A`, is denoted `Rgo R`, and it is defined as the subobject
 of `X * A`, which we denote as `Rgo R <: X * A`, with the property that `(x, a) :: Rgo R` iff `R x = a`
