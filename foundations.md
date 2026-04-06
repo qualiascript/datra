@@ -13,7 +13,11 @@ property that for any `x , y :: |A|`, `A x < A y` iff `F A x < F A y`.
 1.5. An **Order Embedding's Image** given `Emb : A -> B` is the domain of the monomorphism `M : B' -> B` so that for
 each `b :: B` there exists a `m :: B'` so that `M m = b` iff there exists a `a :: A` so that `Emb a = b`.
 
-1.6. Lemma: given two orders `A, B :: Ord` and a subset of `B` denoted `B'`, there exists a unique order embedding
+1.6. A **Trivial Order** of cardinality `X :: N+` is the order `id X`.
+
+1.7. A **Trivial Order Embedding**, given `X, Y :: N+`, is an order embedding on trivial orders `Emb : id X -> id Y`.
+
+1.8. Lemma: given two orders `A, B :: Ord` and a subset of `B` denoted `B'`, there exists a unique order embedding
 with image `B'`. Proof: let `X, Y : A -> B` be order embeddings with image `B'`. Let `X', Y' : A -> B'` be isomorphisms
 so that `X' a = X a` and `Y' a = Y a` for all `a :: A`. Then, for the monic `M : B' -> B`, we have that `X = M . X'`
 and `Y = M . Y'`. Let `Z : B' -> |B'|` be an isomorphism so that for all `x, y :: B'` so that `x < y`, `Z x < Z y`.
@@ -23,15 +27,11 @@ Naturally, `z =/= z'`, so that either `z < z'` or `z' < z`. In the former case, 
 a contradiction. Analogous for the other case. As such, `Z` is unique, so that for `X', Y' : A -> B'`, there are unique
 isomorphisms `X'', Y'' : A -> |B'|`, that is, `X'', Y'' : A -> A` so that `X'' = Z . X'` and `Y'' = Z . Y'`. As such,
 `X''` and `Y''` have the property that for all `a, b :: A`, if `X a < X b`, `X'' a < X'' b`, and analogous for `Y`
-and `Y''`.  We may then consider `X'', Y'' : |B'| -> ||B'||` by isomorphism, and by analogy to `Z`, `X'' = Y''`, so
+and `Y''`.  We may then consider `X'', Y'' : |B'| -> |id |B'||` by isomorphism, and by analogy to `Z`, `X'' = Y''`, so
 that `X = Y`.
 
-1.7. An **Order Embedding's Complement**, given an order embedding `Emb : A -> B` with image `B'`, is the order
+1.9. An **Order Embedding's Complement**, given an order embedding `Emb : A -> B` with image `B'`, is the order
 embedding on image `X`, where `x :: X` iff it is not the case that `x :: B'`. It is denoted `Comp Emb`.
-
-2.8. A **Trivial Order** of cardinality `X :: N+` is the order `id X`.
-
-1.8. A **Trivial Order Embedding**, given `X, Y :: N+`, is an order embedding on trivial orders `Emb : id X -> id Y`.
 
 2.1. A **Regime** is a monomorphism `R : X -> A` where `X :: N+`
 
