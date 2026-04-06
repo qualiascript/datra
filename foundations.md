@@ -84,10 +84,21 @@ cannot be an isomorphism.
 **Reorder** `Reo : B -> B` is the order embedding with origin `A` and image `I`, where `i :: I` iff there exists
 `b :: Img Emb` so that `i = Reo b`.
 
-4.2. A **Folio** is an epimorphism `Fol : |B| -> |A|` along with two orders `A, B :: Ord` so that given any section
+4.2. A **Pagination** is an epimorphism `Pag : B -> A` where `A, B :: N`.
+
+4.3. A **Folio** is a pagination `Fol : |B| -> |A|` along with two orders `A, B :: Ord` so that given any section
 of `Fol`, that is, a morphism `Sec : |A| -> |B|` so that `Fol . Sec = id |A|`, `Sec` is an order embedding with origin
 `A` and target `B`. A **Folio Strategy** is a folio whose orders have cardinality `N`.
 
-4.3. An **Ordering Strategy** is a monomorphism `OrdStrag : N -> [2, Ord]` so that given `n :: N`, `OrdStrag x` is an
+4.4. An **Ordering Strategy** is a monomorphism `OrdStrag : N -> [I, Ord]` so that given `n :: N`, `OrdStrag x` is an
 order embedding with origin of cardinality `N` and given any `(x, y), (x', y') :: N ^ 2`, if `x =/= x'` or `y =/= y'`,
 then `OrdStrag x y =/= OrgStrag x' y'`.
+
+4.5. A **Chart** of cardinality `K` is a monomorphism `Chrt : X -> Ord`, so that for any `x :: X`, `|Chrt x| = K`.
+The **Trivial Chart** is `0`, which is a chart vacuously.
+
+4.6. A **Reverse Chart** of cardinality `K` is a chart `Chrt : X -> Ord` of cardinality `K` so that for any `k :: K`
+there is an `x :: X` so that for all `a, b :: N`, `a < b <= k`, `Chrt x a > Chrt x b`.
+
+4.7 An **Admitted Pagination**, given a chart `Chrt : X -> Ord` with cardinality `B`, is a pagination `Pag : B -> A` so
+that, for any `x :: X`, `Pag` is a folio on `x`.
