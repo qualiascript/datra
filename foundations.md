@@ -97,7 +97,7 @@ for any `a :: A`, `x :: FibM a` iff `Pag x = a`. It is denoted `Fib Pag`.
 
 4.4. A **Folio** is a pagination `Fol : |B| -> |A|` along with two orders `A, B :: Ord` so that given any section
 of `Fol`, that is, a morphism `Sec : |A| -> |B|` so that `Fol . Sec = id |A|`, `Sec` is an order embedding with origin
-`A` and target `B`. A **Folio Strategy** is a folio whose orders have cardinality `N`.
+`A` and target `B`.
 
 4.5. A **Chart** of cardinality `K` is a monomorphism `Chrt : X -> Ord`, so that for any `x :: X`, `|Chrt x| = K`,
 and there exists `y :: X` so that `Chrt y = id K`. The **Trivial Chart** is the chart `Chrt : 1 -> Ord`.
