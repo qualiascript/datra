@@ -83,8 +83,8 @@ sheafification to `DomSet`. Lemma: federations are sets whose elements are pairw
 two of its elements have common inhabitants, this does not respect the serenity axiom, and as such its sheafification
 cannot be an isomorphism.
 
-3.5. A **Domanial Map** is a regime `DMap : X -> DomSet`. A **Domanial Map's Territory** is the coproduct of all
-`DMap x` for `x :: X`.
+3.5. A **Domanial Map** is a regime `DMap : X -> DomSet`. A **Domanial Map's Territory** is the coproduct in
+`DomSet` on diagram `DMap`.
 
 4.1. A **Reordering** of an order embedding `A, B :: Ord`, `Emb : A -> B` with an order of cardinality `B` denoted a
 **Reorder** `Reo : B -> B` is the order embedding with origin `A` and image `I`, where `i :: I` iff there exists
