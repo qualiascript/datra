@@ -113,8 +113,8 @@ all sections `Emb : A -> B` so that if `x, y :: A`, `x < y`, `Emb x < Emb y`. Fu
 `Emb' : A -> B` so that if `x, y :: A`, `x < y`, `Emb' x > Emb' y`. This is only vacuously true if there are no
 `x, y :: A` so that `x < y`, which is the case if `A = 1`.
 
-4.9. A **Chart's Minimal Pagination** is a pagination `Pag : B -> A` that is admitted by `Chrt : X -> Ord` so that,
-given a distinct pagination `OthPag : B -> C` admitted by `Chrt`, for `FibM = Fib Pag`, `FibM' = Fib OthPag`, if
+4.9. A **Chart's Minimal Pagination** is a pagination `Pag : B -> A` that is navigable by `Chrt : X -> Ord` so that,
+given a distinct pagination `OthPag : B -> C` navigable by `Chrt`, for `FibM = Fib Pag`, `FibM' = Fib OthPag`, if
 `x :: N` is the smallest value so that for any `y :: N`, `y < n`, `FibM y = FibM' x`, then `|FibM x| < |FibM' x|`.
 Lemma: given a chart, its minimal pagination is unique up to isomorphism. Proof: `Pag` admits all sections so that
 if `x, y :: A`, `x < y`, `Emb x < Emb y`, hence it is uniquely determined by `F : A -> N` so that for `a :: A`,
