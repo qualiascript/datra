@@ -106,7 +106,7 @@ and there exists `y :: X` so that `Chrt y = id K`. The **Trivial Chart** is the 
 there exists `x :: X` so that for all `a, b :: N`, `a < b <= k`, `Chrt x a > Chrt x b`.
 
 4.7. An **Admitted Pagination**, given a chart `Chrt : X -> Ord` with cardinality `B`, is a pagination `Pag : B -> A`
-so that, for any `x :: X`, `Pag` is a folio on `x`.
+so that, for any `x :: X`, `Pag` is a folio on `Chrt x`.
 
 4.8. A **Collapsing Pagination** is an epimorphism `Pag : B -> 1`, so that `Pag ~= B`. Lemma: if the complete chart
 admits a pagination, it is a collapsing pagination. Proof: given pagination `Pag : B -> A`, for any `a :: A`, `Pag` has
