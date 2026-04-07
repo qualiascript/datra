@@ -43,18 +43,21 @@ of `X * A`, which we denote as `Rgo R <: X * A`, with the property that `(x, a) 
 whose projection `F : X -> Y` is a trivial order embedding on `X` and `Y`. The order embedding of a regime inclusion is
 denoted `OrdEmb RegInc`.
 
-2.4. An **Expansion** is a regime inclusion `Exp : N -> M` with the property that for `(n, k) :: Rgo N`,
+2.4. A **Regime Reduction** of two regimes `R1 : X -> A`, `R2 : Y -> A` is an epimorphism `RegRed : Rgo R1 -> Rgo R2`
+so that, given any section `Sec : Rgo R2 -> Rgo R2` so that `RegRed . Sec = id`, it is a regime inclusion.
+
+2.5. An **Expansion** is a regime inclusion `Exp : N -> M` with the property that for `(n, k) :: Rgo N`,
 `(n', k') :: Exp (n, k)` we have `k <: k'`. An **Annexation** `Anx : N -> M` is an expansion so that `k = k'`.
 
-2.5. The **Category of Dominions** `Dom` has as its objects regimes, and morphisms for `M, N :: Reg`, `F : M -> N`,
+2.6. The **Category of Dominions** `Dom` has as its objects regimes, and morphisms for `M, N :: Reg`, `F : M -> N`,
 denoted **Consolidations**, are regime inclusions `Cons : Z -> M` so that for `(m, z) :: Rgo Z`,
 `(m', z') :: Cons (m, z)`, we have `z :: z'`. Additionally, consolidations must fulfill the condition that the unique
 `Exp : N -> M` so that `OrdEmb Exp = Comp OrdEmb Cons`, is an Expansion.
 
-2.6. The **Expansion Family** of an expansion `Exp : N -> M` consists of all expansions obtained by precomposing `Exp`
+2.7. The **Expansion Family** of an expansion `Exp : N -> M` consists of all expansions obtained by precomposing `Exp`
 with annexations `Anx : K -> N`.
 
-2.7. The **Serene Dominion Site** `SerDom` is the site induced on `Dom` by the **Serenity Axiom**: a dominion's
+2.8. The **Serene Dominion Site** `SerDom` is the site induced on `Dom` by the **Serenity Axiom**: a dominion's
 covering family consists of the consolidations whose expansions are part of a given expansion family. Lemma: `SerDom`
 is a site. Proof: given a dominion `M`, its maximal sieve is the expansion family of `id Reg M`. Stability under
 base change is induced by precomposing the given expansion with the consolidation's expansion, thus obtaining another
@@ -87,8 +90,7 @@ cannot be an isomorphism.
 **Reorder** `Reo : B -> B` is the order embedding with origin `A` and image `I`, where `i :: I` iff there exists
 `b :: Img Emb` so that `i = Reo b`.
 
-4.2. A **Pagination** is an epimorphism `Pag : B -> A` where `A, B :: N` and `B > 0`. A **Collapsing Pagination** is
-an epimorphism `Pag : B -> 1`, so that `Pag ~= B`.
+4.2. A **Pagination** is an epimorphism `Pag : B -> A` where `A, B :: N` and `B > 0`. 
 
 4.3. A **Pagination's Fiber Map**, given a pagination `Pag : B -> A`, is a monomorphism `FibM : A -> 2 ^ B` so that
 for any `a :: A`, `x :: FibM a` iff `Pag x = a`. It is denoted `Fib Pag`.
@@ -106,10 +108,11 @@ there exists `x :: X` so that for all `a, b :: N`, `a < b <= k`, `Chrt x a > Chr
 4.7. An **Admitted Pagination**, given a chart `Chrt : X -> Ord` with cardinality `B`, is a pagination `Pag : B -> A`
 so that, for any `x :: X`, `Pag` is a folio on `x`.
 
-4.8. **Completeness Lemma**: if the complete chart admits a pagination, it is a collapsing pagination. Proof: given
-pagination `Pag : B -> A`, for any `a :: A`, `Pag` has all sections `Emb : A -> B` so that if `x, y :: A`, `x < y`,
-`Emb x < Emb y`. Furthermore, `Pag` has all sections `Emb' : A -> B` so that if `x, y :: A`, `x < y`, `Emb' x > Emb' y`.
-This is only vacuously true if there are no `x, y :: A` so that `x < y`, which is the case if `A = 1`.
+4.8. A **Collapsing Pagination** is an epimorphism `Pag : B -> 1`, so that `Pag ~= B`. Lemma: if the complete chart
+admits a pagination, it is a collapsing pagination. Proof: given pagination `Pag : B -> A`, for any `a :: A`, `Pag` has
+all sections `Emb : A -> B` so that if `x, y :: A`, `x < y`, `Emb x < Emb y`. Furthermore, `Pag` has all sections
+`Emb' : A -> B` so that if `x, y :: A`, `x < y`, `Emb' x > Emb' y`. This is only vacuously true if there are no
+`x, y :: A` so that `x < y`, which is the case if `A = 1`.
 
 4.9. A **Chart's Minimal Pagination** is a pagination `Pag : B -> A` that is admitted by `Chrt : X -> Ord` so that,
 given a distinct pagination `OthPag : B -> C` admitted by `Chrt`, for `FibM = Fib Pag`, `FibM' = Fib OthPag`, if
@@ -118,14 +121,8 @@ Lemma: given a chart, its minimal pagination is unique up to isomorphism. Proof:
 if `x, y :: A`, `x < y`, `Emb x < Emb y`, hence it is uniquely determined by `F : A -> N` so that for `a :: A`,
 `F a = |FibM a|`.
 
-5.1. The **Category of Atlases** `Atl` has as its objects domanial maps `DMap : W -> DomSet`, and its morphism
-`F : X -> Y`, `X, Y :: Atl` are denoted **Incorporations**, which are families of regime inclusions defined as follows:
-an incorporation is a monomorphism `Inc : A -> [Rgo Y, Rgo X]` for `A :: N+`, so that for any `a :: A`, `Inc a` is
-a regime inclusion `Inc a : Rgo Y -> Rgo X`. Then, let `RegCol : N * N * DomSet -> |X|` be an epimorphism so that for
-`x :: |X|`, `z :: N`, `d :: DomSet`, we have `RegCol (x', z, d) = x` iff `Inc x' (z, d) = x`. Let `OrdS : N * N -> N`
-be an isomorphism, and let `RegCol' : N * DomSet -> |X|` so that for `n :: N`, `RegCol' n = x` iff there exists
-`x', z :: N` so that `OrdS x' z = n` and `RegCol(x', z, d) = x`. Then let `F : |X| -> (N * DomSet) ^ 2` so that
-`(n, d) :: F x` iff `RegCol' n d = x`. Let `J_x` be a collection of morphisms with origin `K :: N ^ 2` and target
-`DomSet` so that `J_x k = d` for any `(k, d) :: F x`. Then, let `RecCop : |X| -> DomSet`, so that `RecCop x` is the
-coproduct in `DomSet` on diagram `J_x`. Finally, Incorporations must follow the following condition: for any
-`(x, d) :: Reg X`, `x <: RegCop x`.
+5.1. The **Category of Atlases** `Atl` has as its objects domanial maps `DMap : W -> DomSet`, and its morphisms
+`F : X -> Y`, `X, Y :: Atl` are denoted **Incorporations**, and are defined as follows: An incorporation between
+`X` and `Y` is a regime reduction `RegRet : Rgo X -> Rgo Y`. Given the morphism `Fibr : Y -> 2 ^ X` so that for
+`y :: Y`, `x :: Fibr y` iff `RegRet x = y`, let `RegCop : Y -> DomSet` so that `RegCop y` is the coproduct in `DomSet`
+on diagram `Fibr y`. Then, for all `(n, y') :: Rgo Y`, `RegCop y <: y'`.
