@@ -105,11 +105,10 @@ and there exists `y :: X` so that `Chrt y = id K`. The **Trivial Chart** is the 
 4.6. A **Complete Chart** of cardinality `K` is a chart `Chrt : X -> Ord` of cardinality `K` so that for any `k :: K`
 there exists `x :: X` so that for all `a, b :: N`, `a < b <= k`, `Chrt x a > Chrt x b`.
 
-4.7. An **Admitted Pagination**, given a chart `Chrt : X -> Ord` with cardinality `B`, is a pagination `Pag : B -> A`
+4.7. An **Navigable Pagination**, given a chart `Chrt : X -> Ord` with cardinality `B`, is a pagination `Pag : B -> A`
 so that, for any `x :: X`, `Pag` is a folio on `Chrt x`.
 
-4.8. A **Collapsing Pagination** is an epimorphism `Pag : B -> 1`, so that `Pag ~= B`. Lemma: if the complete chart
-admits a pagination, it is a collapsing pagination. Proof: given pagination `Pag : B -> A`, for any `a :: A`, `Pag` has
+4.8. A **Collapsed Pagination** is an epimorphism `Pag : B -> 1`, so that `Pag ~= B`. Lemma: if a pagination is navigable by the complete chart, it is a collapsed pagination. Proof: given pagination `Pag : B -> A`, for any `a :: A`, `Pag` has
 all sections `Emb : A -> B` so that if `x, y :: A`, `x < y`, `Emb x < Emb y`. Furthermore, `Pag` has all sections
 `Emb' : A -> B` so that if `x, y :: A`, `x < y`, `Emb' x > Emb' y`. This is only vacuously true if there are no
 `x, y :: A` so that `x < y`, which is the case if `A = 1`.
