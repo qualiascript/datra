@@ -100,7 +100,7 @@ of `Fol`, that is, a morphism `Sec : |A| -> |B|` so that `Fol . Sec = id |A|`, `
 `A` and target `B`. A **Folio Strategy** is a folio whose orders have cardinality `N`.
 
 4.5. A **Chart** of cardinality `K` is a monomorphism `Chrt : X -> Ord`, so that for any `x :: X`, `|Chrt x| = K`,
-and there exists `y :: X` so that `Chrt y = id K`. The **Trivial Chart** has `X = 1`.
+and there exists `y :: X` so that `Chrt y = id K`. The **Trivial Chart** is the chart `Chrt : 1 -> Ord`.
 
 4.6. A **Complete Chart** of cardinality `K` is a chart `Chrt : X -> Ord` of cardinality `K` so that for any `k :: K`
 there exists `x :: X` so that for all `a, b :: N`, `a < b <= k`, `Chrt x a > Chrt x b`.
