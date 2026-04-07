@@ -22,10 +22,10 @@ each `b :: B` there exists a `m :: B'` so that `M m = b` iff there exists a `a :
 embedding with image `B'`. Proof: let `X, Y : A -> B` be order embeddings with image `B'`. Let `X', Y' : A -> B'` be
 isomorphisms so that `X' a = X a` and `Y' a = Y a` for all `a :: A`. Then, for the monic `M : B' -> B`, we have that
 `X = M . X'` and `Y = M . Y'`. Let `Z : B' -> |B'|` be an isomorphism so that for all `x, y :: B'` so that `x < y`,
-`Z x < Z y`. We seek to show `Z` is unique by the following argument: assume `Z' : B' -> |B'|` is a distinct isomorphism
-sharing the same property. Then, there is `z :: B'` so that `Z z =/= Z' z`. Let `z' :: B'` be the value so that
-`Z' z' = Z z`. Naturally, `z =/= z'`, so that either `z < z'` or `z' < z`. In the former case, `Z z < Z z'` but
-`Z' z < Z' z' = Z z`, a contradiction. Analogous for the other case. As such, `Z` is unique, so that for
+`Z x < Z y`. We seek to show `Z` is unique by the following argument: assume `Z' : B' -> |B'|` is another isomorphism
+sharing the same property. If they are distinct, there is `z :: B'` so that `Z z =/= Z' z`. Let `z' :: B'` be the value
+so that `Z' z' = Z z`. Naturally, `z =/= z'`, so that either `z < z'` or `z' < z`. In the former case, `Z z < Z z'` but
+`Z' z < Z' z' = Z z`, thus `z` does not exist. Analogous for the other case. As such, `Z` is unique, so that for
 `X', Y' : A -> B'`, there are unique isomorphisms `X'', Y'' : A -> |B'|`, that is, `X'', Y'' : A -> A` so that
 `X'' = Z . X'` and `Y'' = Z . Y'`. As such, `X''` and `Y''` have the property that for all `a, b :: A`, if `X a < X b`,
 `X'' a < X'' b`, and analogous for `Y` and `Y''`.  We may then consider `X'', Y'' : |B'| -> |id |B'||` by isomorphism,
