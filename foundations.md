@@ -120,9 +120,9 @@ Lemma: given a chart, its minimal pagination is unique up to isomorphism. Proof:
 if `x, y :: A`, `x < y`, `Emb x < Emb y`, hence it is uniquely determined by `F : A -> N` so that for `a :: A`,
 `F a = |FibM a|`.
 
-5.1. The **Category of Atlases** `Atl` has as its objects domanial maps `DMap : W -> DomSet`, and its morphisms
+5.1. The **Category of Atlases** `Atl` has as its objects domanial maps `DMap : A -> DomSet`, and its morphisms
 `F : X -> Y`, `X, Y :: Atl` are denoted **Incorporations**, and are defined as follows: An incorporation between
-`X` and `Y` is a regime reduction `RegRet : Rgo X -> Rgo Y`. Given the morphism `Fibr : Y -> 2 ^ X` so that for
-`y :: Y`, `x :: Fibr y` iff `RegRet x = y`, let `RegCop : Y -> DomSet` so that `RegCop y` is the coproduct in `DomSet`
+`X` and `Y` is a regime reduction `RegRed : Rgo X -> Rgo Y`. Given the morphism `Fibr : Y -> 2 ^ X` so that for
+`y :: Y`, `x :: Fibr y` iff `RegRed x = y`, let `RegCop : Y -> DomSet` so that `RegCop y` is the coproduct in `DomSet`
 on diagram `Fibr y`. Then, incorporations fulfull the condition that
 for all `(n, y') :: Rgo Y`, `y <: RegCop y'`.
