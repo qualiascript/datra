@@ -47,22 +47,27 @@ denoted `OrdEmb RegInc`.
 so that, given any section `Sec : Rgo R2 -> Rgo R2` so that `RegRed . Sec = id`, it is a regime inclusion.
 
 2.5. An **Expansion** is a regime inclusion `Exp : N -> M` with the property that for `(n, k) :: Rgo N`,
-`(n', k') :: Exp (n, k)` we have `k <: k'`. An **Annexation** `Anx : N -> M` is an expansion so that `k = k'`.
+`(n', k') :: Exp (n, k)` we have `k <: k'`. 
 
-2.6. The **Category of Dominions** `Dom` has as its objects regimes, and morphisms for `M, N :: Reg`, `F : M -> N`,
+2.6. The **Category of Regimes** `Reg` has as its objects regimes, and morphisms for `X, Y :: Dom`, `F : X -> Y`
+denoted **Annexations**, which are defined as expansions `Anx : X -> Y` with the property that for `(n, k) :: Rgo X`,
+`(n', k') :: Anx (n, k)` we have `k = k'`.
+
+2.7. The **Subexpansion Family** of an expansion `Exp : N -> M` is the collection obtained by precomposing `Exp` with
+all annexations in the Yoneda embedding of `N`, that is, `Exp . Anx_i` for all `Anx_i :: Yo N`.
+
+2.8. The **Category of Dominions** `Dom` has as its objects regimes, and morphisms for `M, N :: Dom`, `F : M -> N`,
 denoted **Consolidations**, are regime inclusions `Cons : Z -> M` so that for `(m, z) :: Rgo Z`,
 `(m', z') :: Cons (m, z)`, we have `z :: z'`. Additionally, consolidations must fulfill the condition that the unique
 `Exp : N -> M` so that `OrdEmb Exp = Comp OrdEmb Cons`, is an Expansion.
 
-2.7. The **Expansion Family** of an expansion `Exp : N -> M` consists of all expansions obtained by precomposing `Exp`
-with annexations `Anx : K -> N`.
-
-2.8. The **Serene Dominion Site** `SerDom` is the site induced on `Dom` by the **Serenity Axiom**: a dominion's
-covering family consists of the consolidations whose expansions are part of a given expansion family. Lemma: `SerDom`
-is a site. Proof: given a dominion `M`, its maximal sieve is the expansion family of `id Reg M`. Stability under
-base change is induced by precomposing the given expansion with the consolidation's expansion, thus obtaining another
-expansion family. The local character condition is induced by the fact that, if by pulling back a sieve on the
-consolidations whose expansions are annexations, one obtains expansion families, that is itself an expansion family.
+2.9. The **Serene Dominion Site** `SerDom` is the site induced on `Dom` by the **Serenity Axiom**: a dominion's
+covering family consists of the consolidations whose expansions are part of a given subexpansion family. Lemma:
+`SerDom` is a site. Proof: given a dominion `M`, its maximal sieve is the subexpansion family of expansion `id Reg M`.
+Stability under base change is induced by precomposing the given expansion with the consolidation's expansion, thus
+obtaining another subexpansion family. The local character condition is induced by the fact that, if by pulling back a
+sieve on the consolidations whose expansions are annexations, one obtains subexpansion families, that is in itself a
+subexpansion family.
 
 3.1. The **Category of Domanial Sets** is the category of sheaves on `SerDom`. It is denoted `DomSet`, and as it is
 a category of sheaves, it is a topos.
