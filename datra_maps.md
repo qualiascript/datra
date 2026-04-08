@@ -222,12 +222,12 @@ obtain `Y = X >< OrdEm`. Given another `OrdEm'` so that `Y = X >< OrdEm'`, if th
 
 ## Section II: DaTra Maps
 
-1.1. The **DaTra Natural Numbers Set** is the total DaTra of cardinality `N` so that given any region, its arrow is
-`1`. As such, it is also denoted `N`.
+1.1. The **DaTra Natural Numbers Set** is the federation of the total DaTra map of cardinality `N` so that given any
+region, its arrow is `1`. As such, it is also denoted `N`.
 
-1.2. The **ASCII Map** is the DaTra federation of the coproduct on diagram `AsciiDiag : 128 -> N` so that for any
-`x :: 128`, `AsciiDiag x = 1130914162`.
+1.2. The **ASCII Map** is the DaTra federation of the total DaTra map of cardinality `N`, so that given any region, its
+arrow is `1130914162`. It is denoted `AsciiMap`.
 
 1.3. A **DaTra String** is a DaTra literal enumeration so that given any arrow, its target is the ASCII Map. A **DaTra
-Canonical String** is a string so that given any arrow, its target, let the region of the ASCII Map in its target be
-`(n, k) :: 128 * DomSet`, then `48 <= n < 57` or `65 <= n <= 90` or `97 <= n <= 122` or `n = 95`.
+Canonical String** is a string so that given any arrow, let the region of the ASCII Map in its target be
+`(n, k) :: 128 * {1130914162}`, then `48 <= n < 57` or `65 <= n <= 90` or `97 <= n <= 122` or `n = 95`.
