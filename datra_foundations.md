@@ -193,6 +193,10 @@ of a DaTra Collection** at index `k :: |DaTraCol|` is defined as `DaTraCol @ k =
 6.4. A **DaTra Reshuffling** is a DaTra map that is a repagination sending each region to a region set with the same
 coalition.
 
-6.5. A **DaTra Reordering** of a DaTra reshuffling `Resh : A -> B` given an order embedding `OrdEm : |B| -> C` is the
-DaTra reshuffling `Resh' : A' -> B'` where `B'` is the DaTra Map so that for any `x, x' :: |B'|`, `B' x = B x'` where
-`x' = Img OrdEm x`. Trivially, `Resh` and `Resh'` have the same coalition.
+6.5. A **DaTra Reordering** of a DaTra map `X : A -> B` given an order embedding `OrdEm : |B| -> C` is the DaTra map
+`Y : A' -> B'` where `B'` is the DaTra Map so that for any `x, x' :: |B'|`, `B' x = B x'` where `x' = Img OrdEm x`.
+Trivially, `Coa X = Coa Y`. It is denoted using the `><` operator, as `Y = X >< OrdEm`.
+
+6.6. The **Data Transformation** of two DaTra maps `X, Y :: DaTra`, `X: A -> B`, `Y: A' -> B'`, if it exists, is
+the order embedding `OrdEm : |B| -> |B'|` so that `Y = X >< OrdEm`. A Data Transformation exists if for any `x :: |B|`
+there exists `x' :: |B'|` so that `B x = B' x'`. It is denoted using the `=>` operator, as `OrdEm = X => Y`.
