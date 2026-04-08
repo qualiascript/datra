@@ -110,13 +110,14 @@ and there exists `y :: X` so that `Chrt y = id K`. The **Trivial Chart** is the 
 4.6. A **Complete Chart** of cardinality `K` is a chart `Chrt : X -> Ord` of cardinality `K` so that for any `k :: K`
 there exists `x :: X` so that for all `a, b :: N`, `a < b <= k`, `Chrt x a > Chrt x b`.
 
-4.7. An **Navigable Pagination**, given a chart `Chrt : X -> Ord` with cardinality `B`, is a pagination `Pag : B -> A`
+4.7. A **Navigable Pagination**, given a chart `Chrt : X -> Ord` with cardinality `B`, is a pagination `Pag : B -> A`
 so that, for any `x :: X`, `Pag` is a folio on `id A` and `Chrt x`.
 
-4.8. A **Collapsed Pagination** is an epimorphism `Pag : B -> 1`, so that `Pag ~= B`. Lemma: if a pagination is navigable by the complete chart, it is a collapsed pagination. Proof: given pagination `Pag : B -> A`, for any `a :: A`, `Pag` has
-all sections `Emb : A -> B` so that if `x, y :: A`, `x < y`, `Emb x < Emb y`. Furthermore, `Pag` has all sections
-`Emb' : A -> B` so that if `x, y :: A`, `x < y`, `Emb' x > Emb' y`. This is only vacuously true if there are no
-`x, y :: A` so that `x < y`, which is the case if `A = 1`.
+4.8. A **Collapsed Pagination** is an epimorphism `Pag : B -> 1`, so that `Pag ~= B`. Lemma: if a pagination is
+navigable by the complete chart, it is a collapsed pagination. Proof: given pagination `Pag : B -> A`, for any
+`a :: A`, `Pag` has all sections `Emb : A -> B` so that if `x, y :: A`, `x < y`, `Emb x < Emb y`. Furthermore, `Pag`
+has all sections `Emb' : A -> B` so that if `x, y :: A`, `x < y`, `Emb' x > Emb' y`. This is only vacuously true if
+there are no `x, y :: A` so that `x < y`, which is the case if `A = 1`.
 
 4.9. A **Chart's Minimal Pagination** is a pagination `Pag : B -> A` that is navigable by `Chrt : X -> Ord` so that,
 given a distinct pagination `OthPag : B -> C` navigable by `Chrt`, for `FibM = Fib Pag`, `FibM' = Fib OthPag`, if
@@ -129,5 +130,4 @@ if `x, y :: A`, `x < y`, `Emb x < Emb y`, hence it is uniquely determined by `F 
 `F : X -> Y`, `X, Y :: Atl` are denoted **Incorporations**, and are defined as follows: An incorporation between
 `X` and `Y` is a regime reduction `RegRed : Rgo X -> Rgo Y`. Given the morphism `Fibr : Y -> 2 ^ X` so that for
 `y :: Y`, `x :: Fibr y` iff `RegRed x = y`, let `RegCop : Y -> DomSet` so that `RegCop y` is the coproduct in `DomSet`
-on diagram `Fibr y`. Then, incorporations fulfull the condition that
-for all `y = (n, y') :: Rgo Y`, `y' <: RegCop y`.
+on diagram `Fibr y`. Then, incorporations fulfill the condition that for all `y = (n, y') :: Rgo Y`, `y' <: RegCop y`.
