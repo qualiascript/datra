@@ -165,3 +165,17 @@ incorporation of the coproduct of the pushout targets defined as follows: it is 
 pagination on the chart containing the collection of orders that navigate by the minimal pagination of each component
 in the pushout's targets. By the Density Theorem, as coproducts and pushouts preserve representability, all DaTra sets
 are representable.
+
+5.7. The **DaTra Free Functor** `DaTraFree : DomSet -> DaTra` maps domanial sets to the DaTra sets whose region set
+has cardinality `1`, and whose unique region's territory is the given domanial set. The **DaTra Forgetful Functor**
+`DaTraForget : DaTra -> DomSet` maps DaTra sets to the federation equivalent to its region set. Lemma: `DaTraFree` is
+left adjoint to `DaTraForget`. Proof: given `X :: DomSet`, `Y :: DaTra`, `hom(DaTraFree X, Y)` consists of
+repaginations `Rep : 1 -> (Rgo Y) ^ 2`, that is `Rep <: Rgo Y`. Furthermore, `hom(X, DaTraForget Y)` consists of the
+subobjects of `Y`'s region set federation. Thus, `hom(DaTraFree X, Y) ~= hom(X, DaTraForget Y)`.
+
+5.8. The **Coalition Lemma** states that the pair of `DaTraFree`, `DaTraForget` form a geometric morphism. Proof: it
+is sufficient to show that `DaTraFree` preserves all limits. This can be trivially seen by reversing all arrows.
+
+5.9. The **Coalizing Comonad** is the comonad defined as `Coa = DaTraFree . DaTraForget`. A **DaTra Set's Coalition**,
+Given any `x :: DaTra`, is the result of `Coa x`. Lemma: `Coa` is an idempotent comonad. Proof: as it is a comonad
+induced by a geometric morphism.
