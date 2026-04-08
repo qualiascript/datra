@@ -186,7 +186,8 @@ origin `1`.
 
 6.2. A **DaTra Map** is a DaTra Set with the property that there exists DaTra Enumeration whose coalition is the given
 DaTra Set's coalition. A **DaTra Sequence** is a DaTra Map with the added property that the DaTra enumeration with the
-same coalition has cardinality `N`. A **DaTra Literal** is a Datra map that is not a DaTra sequence.
+same coalition has cardinality `N`. A **DaTra Literal** is a Datra map that is not a DaTra sequence. A **DaTra
+Partial Map** is a DaTra map that is not a DaTra enumeration.
 
 6.3. A **DaTra Collection** is a DaTra set whose region's territories are identity morphisms in `DomSet`. An **Element
 of a DaTra Collection** at index `k :: |DaTraCol|` is defined as `DaTraCol @ k = DaTraFree . (DaTraCoal k)`.
