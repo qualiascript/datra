@@ -238,5 +238,5 @@ denote a canonical string by writing the ASCII characters corresponding to each 
 1.4. A **DaTra Identifier**, given a DaTra map called the **Identifier's Type**, denoted `T`, is the coalition of the
 DaTra federation map whose arrows have as origin the product of a DaTra canonical string and `T`, and as target the
 DaTra string in the first component of the origin. A **Simple Identifier** is a DaTra identifier where the given
-DaTra federation has cardinality `1`. It is denoted using the `:` operator for canonical string `CaStr` and type
-`T`, as `CaStr : T`, for instance, `\x\ : N`.
+DaTra federation is already a coalition, that is, it has cardinality `1`. It is denoted using the `:` operator for
+canonical string `CaStr` and type `T`, as `CaStr : T`, for instance, `\x\ : N`.
