@@ -191,7 +191,7 @@ same coalition has cardinality `N`. A **DaTra Literal** is a Datra map that is n
 6.3. A **DaTra Collection** is a DaTra map whose region's territories are identity morphisms in `DomSet`. An **Element
 of a DaTra Collection** at index `k :: |DaTraCol|` is defined as `DaTraCol @ k = DaTraFree . (DaTraCoal k)`.
 
-6.4. A **DaTra Reshuffling** is a DaTra map that is a repagination sending each region to a region set with the same
+6.4. A **DaTra Remapping** is a DaTra map that is a repagination sending each region to a region set with the same
 coalition.
 
 6.5. A **DaTra Federation** is a DaTra map `X : A -> B` so that given any `(n, d), (n', d') :: Rgo B` so that
@@ -214,5 +214,5 @@ obtain `Y = X >< OrdEm`. Given another `OrdEm'` so that `Y = X >< OrdEm'`, if th
 `d' : 1 -> d`, `d' :: E` and `d' :: E'`. However, as `E =/= E'`, there exists `n, n' :: |B|` so that `n =/= n'`,
 `E = X n`, `E' = X n'`. Since `X` is a federation, `OrdEm = OrdEm'`.
 
-6.9. The **Data Transformation** of two DaTra federations `X, Y :: DaTra` so that `Coa X = Coa Y` is the DaTra map
+6.9. The **DaTra Reshuffling** of two DaTra federations `X, Y :: DaTra` so that `Coa X = Coa Y` is the DaTra map
 `Z = X >< (ReInx X Y)`. It is denoted using the `=>` operator, as `Z = X => Y`. 
