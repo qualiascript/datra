@@ -240,3 +240,9 @@ DaTra federation map whose arrows have as origin the product of a DaTra canonica
 DaTra string in the first component of the origin. A **Simple Identifier** is a DaTra identifier where the given
 DaTra federation is already a coalition, that is, it has cardinality `1`. It is denoted using the `:` operator for
 canonical string `CaStr` and type `T`, as `CaStr : T`, for instance, `\x\ : N`.
+
+1.5. The **DaTra Literal Notation** is a notation system for denoting a DaTra literal. Given any DaTra literal, it
+can be written in full by writing each of its regions, in the sequential order induced by its indexing. Each arrow
+is then denoted using the `:=` operator, where `A := B` is the arrow with origin `B` and target `A`. Then, separate
+the arrows using the `,` operator and enclose the sequence by `(` at the beginning and `)` at the end. For instance,
+this is a DaTra literal: `(\a\ : N := 1, \b\ : N)`.
