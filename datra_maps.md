@@ -249,4 +249,4 @@ reasoning, given two distinct DaTra strings, their natural encoding is distinct.
 can be written in full by writing each of its regions, in the sequential order induced by its indexing. Each arrow
 is then denoted using the `:=` operator, where `A := B` is the arrow with origin `B` and target `A`. Then, separate
 the arrows using the `,` operator and enclose the sequence by `(` at the beginning and `)` at the end. For instance,
-this is a DaTra literal: `(\a\ : N := 1, \b\ : N)`.
+this is a DaTra literal: `(\a\ : N := 1, \b\ : N * N)`.
