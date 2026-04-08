@@ -144,7 +144,7 @@ value projection of `Rgo X` and `Rgo Y`. Lemma: all incorporations have a region
 trivial chart. Proof: It is an epimorphism whose sections have a trivial order embedding.
 
 5.3. The **Cartographic Atlases Site** `CartAtl` is induced on `Atl` by the **Cartography Axiom**: given any atlas, its
-covering families are the incorporations whose regional paginations are admitted by a given chart. Lemma: `CartAtl` is
+covering families are the incorporations whose regional paginations are navigated by a given chart. Lemma: `CartAtl` is
 a site. Proof: the maximal sieve is determined by the trivial chart. Stability under base change is conferred by the
 incorporation precomposition's regional pagination. The local character condition is conferred by the incorporation
 whose regional pagination is minimal under the chart, which yields another minimal regional pagination so that the
