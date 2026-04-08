@@ -233,7 +233,7 @@ is denoted `AsciiMap`.
 Canonical String** is a string so that given any arrow, let the region of the ASCII Map in its target be
 `(n, k) :: 128 * {1130914162}`, then `48 <= n < 57` or `65 <= n <= 90` or `97 <= n <= 122` or `n = 95`. As such, we
 denote a canonical string by writing the ASCII characters corresponding to each value in sequential order, enclosed by
-`\` characters, for instance, `\Hello\`.
+`\` characters, for instance, `\String\`.
 
 1.4. A **DaTra Identifier**, given a DaTra map called the **Identifier's Type**, denoted `T`, is the coalition of the
 DaTra federation map whose arrows have as origin the product of a DaTra canonical string and `T`, and as target the
