@@ -215,4 +215,4 @@ obtain `Y = X >< OrdEm`. Given another `OrdEm'` so that `Y = X >< OrdEm'`, if th
 `E = X n`, `E' = X n'`. Since `X` is a federation, `OrdEm = OrdEm'`.
 
 6.9. The **Data Transformation** of two DaTra federations `X, Y :: DaTra` so that `Coa X = Coa Y` is the DaTra map
-`Z = X >< (ReInx X Y)`. It is denoted using the `=>` operator, as `X => Y = Z`. 
+`Z = X >< (ReInx X Y)`. It is denoted using the `=>` operator, as `Z = X => Y`. 
