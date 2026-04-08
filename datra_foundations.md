@@ -93,8 +93,8 @@ federalization cannot be an isomorphism.
 `DomSet` on diagram `DMap`.
 
 3.6. A **Region of a Domanial Map** is an element of its region set, so that for `DMap : X -> DomSet`, we have
-`(x, k) :: Rgo DMap <: X * DomSet`. A **Region's Order Value** is the value of `n`, and a **Region's Territory** is
-the value of `k`.
+`(x, k) :: Rgo DMap <: X * DomSet`. A **Region's Indexing** is the projection on the first component, and a **Region's
+Territory** is the projection on the second component.
 
 4.1. A **Reordering** of an order embedding `A, B :: Ord`, `Emb : A -> B` with an order of cardinality `B` denoted a
 **Reorder** `Reo : B -> B` is the order embedding with origin `A` and image `I`, where `i :: I` iff there exists
@@ -152,16 +152,16 @@ original chart can be reconstructed by incorporation composition.
 Cartographic Atlas Site. It is denoted the `DaTra` topos.
 
 5.5. The **Repagination** of a representable Datra sets morphism `A, B :: DaTra`, `F : A -> B` is a morphism on the
-atlas's region sets `Rep : Rgo A -> (Rgo B) ^ 2` with the property that, by projecting to its order values, one obtains
+atlas's region sets `Rep : Rgo A -> (Rgo B) ^ 2` with the property that, by projecting to its indexing, one obtains
 the fiber map of the incorporation `Inc : Rgo B -> Rgo A`.
 
 5.6. The **Repagination Theorem** states that all DaTra morphisms are repagination. In other words, all DaTra sets are
 representable. Proof: by the universal property, morphisms whose origin is the coproduct of representable DaTra sets
 are equivalent to a collection of morphisms from each representable DaTra set. Each representable DaTra set is
 equivalent to its region set, which forms a federation by virtue of being pairwise disjoint at the projection of their
-order values. As such, each coproduct of representable DaTra sets has a canonical representation as a domanial set.
-Given a wide pushout of representable DaTra sets, by the universal property and cartography axiom, it is the result of
-the incorporation of the coproduct of the pushout targets defined as follows: it is the incorporation with the minimal
+indexing. As such, each coproduct of representable DaTra sets has a canonical representation as a domanial set. Given a
+wide pushout of representable DaTra sets, by the universal property and cartography axiom, it is the result of the
+incorporation of the coproduct of the pushout targets defined as follows: it is the incorporation with the minimal
 pagination on the chart containing the collection of orders that navigate by the minimal pagination of each component
 in the pushout's targets. By the Density Theorem, as coproducts and pushouts preserve representability, all DaTra sets
 are representable.
