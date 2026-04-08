@@ -83,13 +83,18 @@ calculated atom-wise, by creating equivalence classes on isomorphic atoms in `F`
 of the resulting atom set. By the density theorem, all domanial sets are the result of colimits, which can be composed
 of coproducts and pushouts, thus this is sufficient.
 
-3.4. A **Federation** is a constant presheaf in `[op Dom, Set]`, that is a set, that is isomorphic to the result of its
-sheafification to `DomSet`. Lemma: federations are sets whose elements are pairwise disjoint. Proof: Given a set, if
-two of its elements have common inhabitants, this does not respect the serenity axiom, and as such its sheafification
-cannot be an isomorphism.
+3.4. A **Federation** is a collection of domanial sets whose coproduct in the presheaf category `[op Dom, Set]` is
+isomorphic to its sheafification to `DomSet`. A **federalization** is a sheafification from `[op Dom, Set]` to
+`DomSet`. Lemma: federations are sets of domanial sets whose elements are pairwise disjoint. Proof: Given a presheaf
+coproduct, if two of its elements have common inhabitants, this does not respect the serenity axiom, and as such its
+federalization cannot be an isomorphism.
 
 3.5. A **Domanial Map** is a regime `DMap : X -> DomSet`. A **Domanial Map's Territory** is the coproduct in
 `DomSet` on diagram `DMap`.
+
+3.6. A **Region of a Domanial Map** is an element of its region set, so that for `DMap : X -> DomSet`, we have
+`(x, k) :: Rgo DMap <: X * DomSet`. A **Region's Order Value** is the value of `n`, and a **Region's Territory** is
+the value of `k`.
 
 4.1. A **Reordering** of an order embedding `A, B :: Ord`, `Emb : A -> B` with an order of cardinality `B` denoted a
 **Reorder** `Reo : B -> B` is the order embedding with origin `A` and image `I`, where `i :: I` iff there exists
@@ -131,3 +136,32 @@ if `x, y :: A`, `x < y`, `Emb x < Emb y`, hence it is uniquely determined by `F 
 `X` and `Y` is a regime reduction `RegRed : Rgo X -> Rgo Y`. Given the morphism `Fibr : Y -> 2 ^ X` so that for
 `y :: Y`, `x :: Fibr y` iff `RegRed x = y`, let `RegCop : Y -> DomSet` so that `RegCop y` is the coproduct in `DomSet`
 on diagram `Fibr y`. Then, incorporations fulfill the condition that for all `y = (n, y') :: Rgo Y`, `y' <: RegCop y`.
+
+5.2. A **Regional Pagination**, given an incorporation `Inc : Rgx X -> Rgo Y` is the pagination obtained on the order
+value projection of `Rgo X` and `Rgo Y`. Lemma: all incorporations have a regional pagination that is navigable by the
+trivial chart. Proof: It is an epimorphism whose sections have a trivial order embedding.
+
+5.3. The **Cartographic Atlases Site** `CartAtl` is induced on `Atl` by the **Cartography Axiom**: given any atlas, its
+covering families are the incorporations whose regional paginations are admitted by a given chart. Lemma: `CartAtl` is
+a site. Proof: the maximal sieve is determined by the trivial chart. Stability under base change is conferred by the
+incorporation precomposition's regional pagination. The local character condition is conferred by the incorporation
+whose regional pagination is minimal under the chart, which yields another minimal regional pagination so that the
+original chart can be reconstructed by incorporation composition.
+
+5.4. The **Category of Data Transformation Sets**, or simply **DaTra Sets**, is the category of sheaves on the
+Cartographic Atlas Site. It is denoted the `DaTra` topos.
+
+5.5. The **Repagination** of a representable Datra sets morphism `A, B :: DaTra`, `F : A -> B` is a morphism on the
+atlas's region sets `Rep : Rgo A -> (Rgo B) ^ 2` with the property that, by projecting to its order values, one obtains
+the fiber map of the incorporation `Inc : Rgo B -> Rgo A`.
+
+5.6. The **Repagination Theorem** states that all DaTra morphisms are repagination. In other words, all DaTra sets are
+representable. Proof: by the universal property, morphisms whose origin is the coproduct of representable DaTra sets
+are equivalent to a collection of morphisms from each representable DaTra set. Each representable DaTra set is
+equivalent to its region set, which forms a federation by virtue of being pairwise disjoint at the projection of their
+order values. As such, each coproduct of representable DaTra sets has a canonical representation as a domanial set.
+Given a wide pushout of representable DaTra sets, by the universal property and cartography axiom, it is the result of
+the incorporation of the coproduct of the pushout targets defined as follows: it is the incorporation with the minimal
+pagination on the chart containing the collection of orders that navigate by the minimal pagination of each component
+in the pushout's targets. By the Density Theorem, as coproducts and pushouts preserve representability, all DaTra sets
+are representable.
