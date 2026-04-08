@@ -125,7 +125,7 @@ has all sections `Emb' : A -> B` so that if `x, y :: A`, `x < y`, `Emb' x > Emb'
 there are no `x, y :: A` so that `x < y`, which is the case if `A = 1`.
 
 4.9. A **Chart's Minimal Pagination** is a pagination `Pag : B -> A` that is navigable by `Chrt : X -> Ord` so that,
-given a distinct pagination `OthPag : B -> C` navigable by `Chrt`, for `FibM = Fib Pag`, `FibM' = Fib OthPag`, if
+given a distinct pagination `Pag' : B -> C` navigable by `Chrt`, for `FibM = Fib Pag`, `FibM' = Fib Pag'`, if
 `x :: N` is the smallest value so that for any `y :: N`, `y < n`, `FibM y = FibM' x`, then `|FibM x| < |FibM' x|`.
 Lemma: given a chart, its minimal pagination is unique up to isomorphism. Proof: `Pag` navigates all sections so that
 if `x, y :: A`, `x < y`, `Emb x < Emb y`, hence it is uniquely determined by `F : A -> N` so that for `a :: A`,
@@ -181,7 +181,8 @@ subobjects of `Y`'s region set federation. Thus, `hom(DaTraFree X, Y) ~= hom(X, 
 Given any `x :: DaTra`, is the result of `Coa x`. Lemma: `Coa` is an idempotent comonad. Proof: as it is a comonad
 induced by a geometric morphism.
 
-6.1. A **DaTra Enumeration** is a DaTra Set whose region's territories are domanial sets with origin `1`.
+6.1. A **DaTra Enumeration**, or **Total DaTra Map** is a DaTra Set whose region's territories are domanial sets with
+origin `1`.
 
 6.2. A **DaTra Map** is a DaTra Set with the property that there exists DaTra Enumeration whose coalition is the given
 DaTra Set's coalition. A **DaTra Sequence** is a DaTra Map with the added property that the DaTra enumeration with the
@@ -193,10 +194,25 @@ of a DaTra Collection** at index `k :: |DaTraCol|` is defined as `DaTraCol @ k =
 6.4. A **DaTra Reshuffling** is a DaTra map that is a repagination sending each region to a region set with the same
 coalition.
 
-6.5. A **DaTra Reordering** of a DaTra map `X : A -> B` given an order embedding `OrdEm : |B| -> C` is the DaTra map
+6.5. A **DaTra Federation** is a DaTra map `X : A -> B` so that given any `(n, d), (n', d') :: Rgo B` so that
+`n =/= n'`, there exists no `k :: 1 -> d` so that the exists `k' :: 1 -> d'` so that `k = k'`. As such, it is a
+DaTra map whose target's region set's territories forms a federation. 
+
+6.6. A **DaTra Reordering** of a DaTra map `X : A -> B` given an order embedding `OrdEm : |B| -> C` is the DaTra map
 `Y : A' -> B'` where `B'` is the DaTra Map so that for any `x, x' :: |B'|`, `B' x = B x'` where `x' = Img OrdEm x`.
 Trivially, `Coa X = Coa Y`. It is denoted using the `><` operator, as `Y = X >< OrdEm`.
 
-6.6. The **Data Transformation** of two DaTra maps `X, Y :: DaTra`, `X: A -> B`, `Y: A' -> B'`, if it exists, is
-the order embedding `OrdEm : |B| -> |B'|` so that `Y = X >< OrdEm`. A Data Transformation exists if for any `x :: |B|`
-there exists `x' :: |B'|` so that `B x = B' x'`. It is denoted using the `=>` operator, as `OrdEm = X => Y`.
+6.7. The **Reindexing** of two DaTra maps `X, Y :: DaTra`, `X: A -> B`, `Y: A' -> B'`, if it exists, is the unique
+order embedding `OrdEm : |B| -> |B'|` so that `Y = X >< OrdEm`. A reindexing exists if for any `x :: |B|` there exists
+`x' :: |B'|` so that `B x = B' x'`, and for any other `x''` so that `B x = B' x''`, `x' = x''`. It is denoted as
+`ReInx X Y = ReOrd`.
+
+6.8. The **Reindexing Lemma** states that if `X : A -> B` is a DaTra federation, given any order embedding
+`OrdEm : |B| -> C`, there exists `Y :: DaTra` so that `OrdEm = ReInx X Y`. Proof: given any order embedding, one can
+obtain `Y = X >< OrdEm`. Given another `OrdEm'` so that `Y = X >< OrdEm'`, if there existed `(x, d) :: X` so that
+`OrdEm x =/= OrdEm' x`, let `E = (OrdEm x, y) :: Rgo Y`, ` E' = (OrdEm' x, y') :: Rgo Y`. Then, given any
+`d' : 1 -> d`, `d' :: E` and `d' :: E'`. However, the image of any federation under an order embedding is a federation.
+Thus, `OrdEm = OrdEm'`.
+
+6.9. The **Data Transformation** of two DaTra federations `X, Y :: DaTra` so that `Coa X = Coa Y` is the DaTra map
+`Z = X >< (ReInx X Y)`. It is denoted using the `=>` operator, as `X => Y = Z`. 
