@@ -1,88 +1,231 @@
 # DaTra Maps
 
-1.1. A **lossless decomposition** is a decomposition so that the requirement that the subobject relation is an
-isomorphism. A **lossless repagination** is a repagination whose corresponding folio is a lossless decomposition.
+## Section I: Foundations
 
-1.2. A **DaTra sum** is a coproduct in DaTra. As such, by repagination, it is the coalition of any DaTra set whose
-arrow set corresponds to the diagram the coproduct is applied on. A **DaTra binary sum** is the coproduct of two DaTra
-set. It is denoted using the `+` operator, as `A + B`.
+1.1. An **Order** is an isomorphism `F : X -> X` where `X` is a conatural number, `X :: N+`.
 
-1.3. A **DaTra product** is a product in DaTra. By repagination and the product-exponent adjunction, a binary product
-has as its repagination to any other object a repagination from pairs of arrows of both objects. In this sense, pairs
-of arrows correspond to DaTra sums of arrows. As such, DaTra products consists of all DaTra sums of one arrow in each
-object selected by the diagram. A **DaTra binary product** is the product of two DaTra sets. It is denoted using the
-`*` operator, as `A * B`.
+1.2. An **Order's Cardinality** given `F : X -> X` is `X`. It is the conatural number that acts as both its domain and
+codomain. Given `A :: Ord`, we denote its cardinality as `|A|`.
 
-1.4. A **DaTra exponent** is the internal homset of two DaTra sets, we denote as `A` and `B`. If `A` and `B` are
-coalitions, by the adjunction property, this is the domanial set internal homset `[B, A]`. Otherwise, it consists of
-all repaginations between `A` and `B`, however, as morphisms are uniquely determined by paginations, it is isomorphic
-to either `0` or `1`. As such, we define a **DaTra function type** as the internal homset of two coalitions, reversing
-contravariance so that, for all `A, B :: DaTra`, the `->` operator is defined as `A -> B = [Coa B, Coa A]`.
+1.3. The **category of Orders** is denoted `Ord` and has orders as its objects.
 
-1.5. The **DaTra subtyping operator**, denoted by the `in` operator, is given by  `A in B = [A. B]`. It is always
-defined whenever both `A` and `B` are not coalitions. If either `A` or `B` is a coalition, the operation is defined iff
-the respective object is also initial in `DaTra`.
+1.4. An **Order Embedding** is a morphism in `Ord`, `Emb : A -> B`. It is a monomorphism `F : |A| -> |B|` with the
+property that for any `x , y :: |A|`, `A x < A y` iff `F A x < F A y`.
 
-1.6. The **natural numbers set** is the DaTra set with `N` arrows, each `1`. It is also denoted as `N`. The
-**conatural numbers set** `N+` has as its arrow at order `0` the value `N`, and as its arrow at order `k :: N+` the
-value `k + 1`.
+1.5. An **Order Embedding's Image** given `Emb : A -> B` is the domain of the monomorphism `M : B' -> B` so that for
+each `b :: B` there exists a `m :: B'` so that `M m = b` iff there exists a `a :: A` so that `Emb a = b`. It is denoted
+`Img Emb`.
 
-1.7. A **total DaTra map** on a set `X` is an inhabitant of `1 -> X`. For instance, `x :: 1 -> N` is a **natural
-number**, and as annexations in `DomSet` must provide a value in the new territory, they are denoted using the `:=`
-operator, as `(X := x) :: 1 -> X`, for example `N := 1`. Lemma: `(1 -> (X := x)) = x`. Proof: trivial.
+1.6. A **Trivial Order** of cardinality `X :: N+` is the order `id X`.
 
-1.8. A **DaTra map** is a DaTra set with the property that there is a total DaTra map in its coalition. A DaTra map
-that is not a total DaTra map is denoted a **DaTra partial map**. A total DaTra map whose arrow set has cardinality
-`N+` is denoted a **DaTra sequence**, and a DaTra map that is not a sequence is denoted a **DaTra literal**.
+1.7. A **Trivial Order Embedding**, given `X, Y :: N+`, is an order embedding on trivial orders `Emb : id X -> id Y`.
 
-1.9. A **collection map** is a DaTra map whose arrow's coalitions are isomorphisms. Its arrows are referred to as
-**elements**. A **collection literal** is a collection map that is a DaTra literal.
+1.8. **Ordering Lemma**: given two orders `A, B :: Ord` and a subset of `B` denoted `B'`, there exists a unique order
+embedding with image `B'`. Proof: let `X, Y : A -> B` be order embeddings with image `B'`. Let `X', Y' : A -> B'` be
+isomorphisms so that `X' a = X a` and `Y' a = Y a` for all `a :: A`. Then, for the monic `M : B' -> B`, we have that
+`X = M . X'` and `Y = M . Y'`. Let `Z : B' -> |B'|` be an isomorphism so that for all `x, y :: B'` so that `x < y`,
+`Z x < Z y`. We seek to show `Z` is unique by the following argument: assume `Z' : B' -> |B'|` is another isomorphism
+sharing the same property. If they are distinct, there is `z :: B'` so that `Z z =/= Z' z`. Let `z' :: B'` be the value
+so that `Z' z' = Z z`. Naturally, `z =/= z'`, so that either `z < z'` or `z' < z`. In the former case, `Z z < Z z'` but
+`Z' z < Z' z' = Z z`, thus `z` does not exist. Analogous for the other case. As such, `Z` is unique, so that for
+`X', Y' : A -> B'`, there are unique isomorphisms `X'', Y'' : A -> |B'|`, that is, `X'', Y'' : A -> A` so that
+`X'' = Z . X'` and `Y'' = Z . Y'`. As such, `X''` and `Y''` have the property that for all `a, b :: A`, if `X a < X b`,
+`X'' a < X'' b`, and analogous for `Y` and `Y''`.  We may then consider `X'', Y'' : |B'| -> |id |B'||` by isomorphism,
+and by analogy to `Z`, `X'' = Y''`, so that `X = Y`.
 
-2.1. A **trivial repagination** is a repagination where all sets in its image have cardinality `1`. A **canonical
-repagination** is a trivial lossless repagination.
+1.9. An **Order Embedding's Complement**, given an order embedding `Emb : A -> B` with image `B'`, is the order
+embedding on image `X`, where `x :: X` iff it is not the case that `x :: B'`. It is denoted `Comp Emb`.
 
-2.1. The **DaTra sequential sum**, or **horizontal sum**, of two DaTra maps `A`, `B` is the canonical repagination of
-`A + B` with a page count of `2`, sending `A` to `0` and `B` to `1`. It is denoted using the `;` operator, as `A ; B`.
+2.1. A **Regime** is a morphism `R : X -> A` where `X :: N+`, denoted its **Cardinality** as `X = |R|`.
 
-3.2.3. A **folio pattern** is a DaTra sequence that inhabits `N -> 2 ^ N` and that is also a folio, in that it
-has a corresponding **DaTra pagination** that inhabits `N -> N` and respects order. Lemma: given any DaTra sequence
-`X :: N -> N` that sends infinitely many numbers to positive values, if `K` is the monomorphism into `X` selecting
-the positive values, there is a unique folio pattern that, at the`k`-th arrow, sends to a set with cardinality `K k`.
-As such, we refer to such a sequence as a folio pattern. Proof: trivial by order preservation.
+2.2. A **Regime's Region Set**, given a regime `R : X -> A`, is denoted `Rgo R`, and it is defined as the subobject
+of `X * A`, which we denote as `Rgo R <: X * A`, with the property that `(x, a) :: Rgo R` iff `R x = a`
 
-2.4. The **vertical folio pattern** of cardinality `k :: N` is the folio pattern whose images are equal to `k`. The
-**trivial folio pattern** is the vertical folio pattern with cardinality `1`.
+2.3. A **Regime Inclusion** of two regimes `R1 : X -> A`, `R2 : Y -> A` is a monomorphism `RegInc : Rgo R1 -> Rgo R2`
+whose projection `F : X -> Y` is a trivial order embedding on `X` and `Y`. The order embedding of a regime inclusion is
+denoted `OrdEmb RegInc`.
 
-2.5. A **reindexing** is a morphism `Reinx : X -> 2 ^ Y` so that, by precomposing with a monomorphism that selects
-the fibers of inhabited sets, one obtains a repagination. A **canonical reindexing** is a reindexing whose
-corresponding repagination is canonical.
+2.4. A **Regime Reduction** of two regimes `R1 : X -> A`, `R2 : Y -> A` is an epimorphism `RegRed : Rgo R1 -> Rgo R2`
+so that, given any section `Sec : Rgo R2 -> Rgo R2` so that `RegRed . Sec = id`, it is a regime inclusion.
 
-2.6. The **deselector** of a canonical reindexing `Reinx : X -> 2 ^ Y` and a set `S :: 2 ^ X` is the order
-preserving monomorphism `Deselect : Y -> S` so that `Deselect y = x'` iff `s :: Reinx x'`. The **deselection**
-is the ordered family corresponding to `Y`.
+2.5. An **Expansion** is a regime inclusion `Exp : N -> M` with the property that for `(n, k) :: Rgo N`,
+`(n', k') :: Exp (n, k)` we have `k <: k'`. 
 
-2.7. The **DaTra folio sum** of a collection map along with a folio pattern and a canonical reindexing is obtained
-as follows: it is the repagination of the reindexing obtained by composing the folio pattern with a morphism sending
-each set in its image to its deselection. A **trivial folio sum** is a folio sum on the trivial folio pattern.
+2.6. The **Category of Regimes** `Reg` has as its objects regimes, and morphisms for `X, Y :: Dom`, `F : X -> Y`
+denoted **Annexations**, which are defined as expansions `Anx : X -> Y` with the property that for `(n, k) :: Rgo X`,
+`(n', k') :: Anx (n, k)` we have `k = k'`.
 
-2.8. The **vertical sum** of cardinality `k :: N` of a collection literal is the folio sum on the vertical folio with
-cardinality `k` along the canonical reindexing so that the `i`th arrow the `n`th element is paginated at `i * k + n`.
-It is denoted the `|` operator, as `k` maps delineated by `k-1` `|` symbols. For instance, `(A ; B) | (C ; D ; E)`
-equals `(A ; C) ; (B ; D) ; E`.
+2.7. The **Subexpansion Family** of an expansion `Exp : N -> M` is the collection obtained by precomposing `Exp` with
+all annexations in the Yoneda embedding of `N`, that is, `Exp . Anx_i` for all `Anx_i :: Yo N`.
 
-2.9. A **prime folio sum** of a collection map, a folio pattern and an epimorphism `ReinxStrat : N * N -> N` denoted
-a **reindexing strategy** is the folio sum obtained by sending the `k`th arrow of the `n`th element to `ReinxStrat n k`
-in the reindexing. When referring to **the prime folio sum**, it is the trivial prime folio sum whose reindexing
-strategy utilizes prime factorization as follows: select the subset of prime numbers so that the `x`th prime number is
-selected iff `2^x` is part of `n+1`'s writing in base 2. Then select the `k+1`th smallest number whose prime
-factorization utilizes the selected subset of primes.
+2.8. The **Category of Dominions** `Dom` has as its objects regimes, and morphisms for `M, N :: Dom`, `F : M -> N`,
+denoted **Consolidations**, are regime inclusions `Cons : Z -> M` so that for `(m, z) :: Rgo Z`,
+`(m', z') :: Cons (m, z)`, we have `z :: z'`. Additionally, consolidations must fulfill the condition that the unique
+`Exp : N -> M` so that `OrdEmb Exp = Comp OrdEmb Cons`, is an Expansion.
 
-2.10. The **diagonal sum** of a collection map is defined on the **diagonal folio pattern**, `id N`, with the
-reindexing strategy so that `k`th arrow of the `n`th element is sent to `n + k + 1` in the reindexing domain and
-each image in the reindexing is ordered by `n`. For instance, applied to `(A ; B) ; (C : D ; E) ; F`, it yields
-`A ; (B ; C) ; (D ; F) ; E`.
+2.9. The **Serene Dominion Site** `SerDom` is the site induced on `Dom` by the **Serenity Axiom**: a dominion's
+covering family consists of the consolidations whose expansions are part of a given subexpansion family. Lemma:
+`SerDom` is a site. Proof: given a dominion `M`, its maximal sieve is the subexpansion family of expansion `id Reg M`.
+Stability under base change is induced by precomposing the given expansion with the consolidation's expansion, thus
+obtaining another subexpansion family. The local character condition is induced by the fact that, if by pulling back a
+sieve on the consolidations whose expansions are annexations, one obtains subexpansion families, that is in itself a
+subexpansion family.
 
-2.11. The **concatenation** of a DaTra literal and a DaTra map is the trivial folio sum whose reindexing includes all
-arrows of both objects. The reindexing preserves order and has the property that no arrow of the map is ordered before
-an arrow of the literal. It is denoted by the `,` operator, as `A , B`. Lemma: concatenation is associative. Proof:
-trivial.
+3.1. The **Category of Domanial Sets** is the category of sheaves on `SerDom`. It is denoted `DomSet`, and as it is
+a category of sheaves, it is a topos.
+
+3.2. A **Domanial Atom** is a domanial set that is the Yoneda Embedding of a regime with cardinality `1`.
+
+3.3. **Domanial Atomicity Lemma**: all domanial sets are coproducts of atoms. Proof: given a representable domanial set
+`X`, by the serenity axiom, there is an expansion family `Exp : 1 -> X` on each region. By the property that each
+matching family has a unique amalgamation, this is isomorphic to the coproduct of `|X|` domanial atoms. As coproducts
+are associative, the coproduct of representable domanial sets, which are coproducts of atoms, is itself a coproduct of
+atoms. Given a pushout of coproducts of domanial atoms, between `F : A -> B` and `G: A -> C` the result can be
+calculated atom-wise, by creating equivalence classes on isomorphic atoms in `F` and `G` and calculating the coproduct
+of the resulting atom set. By the density theorem, all domanial sets are the result of colimits, which can be composed
+of coproducts and pushouts, thus this is sufficient.
+
+3.4. A **Federation** is a collection of domanial sets whose coproduct in the presheaf category `[op Dom, Set]` is
+isomorphic to its sheafification to `DomSet`. A **federalization** is a sheafification from `[op Dom, Set]` to
+`DomSet`. Lemma: federations are sets of domanial sets whose elements are pairwise disjoint. Proof: Given a presheaf
+coproduct, if two of its elements have common inhabitants, this does not respect the serenity axiom, and as such its
+federalization cannot be an isomorphism.
+
+3.5. A **Domanial Map** is a regime `DMap : X -> DomSet`. A **Domanial Map's Territory** is the coproduct in
+`DomSet` on diagram `DMap`.
+
+3.6. A **Region of a Domanial Map** is an element of its region set, so that for `DMap : X -> DomSet`, we have
+`(x, k) :: Rgo DMap <: X * DomSet`. A **Region's Indexing** is the projection on the first component, and a **Region's
+Territory**, or **Arrow** is the projection on the second component.
+
+4.1. A **Reordering** of an order embedding `A, B :: Ord`, `Emb : A -> B` with an order of cardinality `B` denoted a
+**Reorder** `Reo : B -> B` is the order embedding with origin `A` and image `I`, where `i :: I` iff there exists
+`b :: Img Emb` so that `i = Reo b`.
+
+4.2. A **Pagination** is an epimorphism `Pag : B -> A` where `A, B :: N` and `B > 0`. 
+
+4.3. A **Pagination's Fiber Map**, given a pagination `Pag : B -> A`, is a monomorphism `FibM : A -> 2 ^ B` so that
+for any `a :: A`, `x :: FibM a` iff `Pag x = a`. It is denoted `Fib Pag`.
+
+4.4. A **Folio** is a pagination `Fol : |B| -> |A|` along with two orders `A, B :: Ord` so that given any section
+of `Fol`, that is, a morphism `Sec : |A| -> |B|` so that `Fol . Sec = id |A|`, `Sec` is an order embedding with origin
+`A` and target `B`.
+
+4.5. A **Chart** of cardinality `K` is a monomorphism `Chrt : X -> Ord`, so that for any `x :: X`, `|Chrt x| = K`,
+and there exists `y :: X` so that `Chrt y = id K`. The **Trivial Chart** is the chart `Chrt : 1 -> Ord`.
+
+4.6. A **Complete Chart** of cardinality `K` is a chart `Chrt : X -> Ord` of cardinality `K` so that for any `k :: K`
+there exists `x :: X` so that for all `a, b :: N`, `a < b <= k`, `Chrt x a > Chrt x b`.
+
+4.7. A **Navigable Pagination**, given a chart `Chrt : X -> Ord` with cardinality `B`, is a pagination `Pag : B -> A`
+so that, for any `x :: X`, `Pag` is a folio on `id A` and `Chrt x`.
+
+4.8. A **Collapsed Pagination** is an epimorphism `Pag : B -> 1`, so that `Pag ~= B`. Lemma: if a pagination is
+navigable by the complete chart, it is a collapsed pagination. Proof: given pagination `Pag : B -> A`, for any
+`a :: A`, `Pag` has all sections `Emb : A -> B` so that if `x, y :: A`, `x < y`, `Emb x < Emb y`. Furthermore, `Pag`
+has all sections `Emb' : A -> B` so that if `x, y :: A`, `x < y`, `Emb' x > Emb' y`. This is only vacuously true if
+there are no `x, y :: A` so that `x < y`, which is the case if `A = 1`.
+
+4.9. A **Chart's Minimal Pagination** is a pagination `Pag : B -> A` that is navigable by `Chrt : X -> Ord` so that,
+given a distinct pagination `Pag' : B -> C` navigable by `Chrt`, for `FibM = Fib Pag`, `FibM' = Fib Pag'`, if
+`x :: N` is the smallest value so that for any `y :: N`, `y < n`, `FibM y = FibM' x`, then `|FibM x| < |FibM' x|`.
+Lemma: given a chart, its minimal pagination is unique up to isomorphism. Proof: `Pag` navigates all sections so that
+if `x, y :: A`, `x < y`, `Emb x < Emb y`, hence it is uniquely determined by `F : A -> N` so that for `a :: A`,
+`F a = |FibM a|`.
+
+5.1. The **Category of Atlases** `Atl` has as its objects domanial maps `DMap : A -> DomSet`, and its morphisms
+`F : X -> Y`, `X, Y :: Atl` are denoted **Incorporations**, and are defined as follows: An incorporation between
+`X` and `Y` is a regime reduction `RegRed : Rgo X -> Rgo Y`. Given the morphism `Fibr : Y -> 2 ^ X` so that for
+`y :: Y`, `x :: Fibr y` iff `RegRed x = y`, let `RegCop : Y -> DomSet` so that `RegCop y` is the coproduct in `DomSet`
+on diagram `Fibr y`. Then, incorporations fulfill the condition that for all `y = (n, y') :: Rgo Y`, `y' <: RegCop y`.
+
+5.2. A **Regional Pagination**, given an incorporation `Inc : Rgx X -> Rgo Y` is the pagination obtained on the order
+value projection of `Rgo X` and `Rgo Y`. Lemma: all incorporations have a regional pagination that is navigable by the
+trivial chart. Proof: It is an epimorphism whose sections have a trivial order embedding.
+
+5.3. The **Cartographic Atlases Site** `CartAtl` is induced on `Atl` by the **Cartography Axiom**: given any atlas, its
+covering families are the incorporations whose regional paginations are admitted by a given chart. Lemma: `CartAtl` is
+a site. Proof: the maximal sieve is determined by the trivial chart. Stability under base change is conferred by the
+incorporation precomposition's regional pagination. The local character condition is conferred by the incorporation
+whose regional pagination is minimal under the chart, which yields another minimal regional pagination so that the
+original chart can be reconstructed by incorporation composition.
+
+5.4. The **Category of Data Transformation Sets**, or simply **DaTra Sets**, is the category of sheaves on the
+Cartographic Atlas Site. It is denoted the `DaTra` topos.
+
+5.5. The **Repagination** of a representable Datra sets morphism `A, B :: DaTra`, `F : A -> B` is a morphism on the
+atlas's region sets `Rep : Rgo A -> (Rgo B) ^ 2` with the property that, by projecting to its indexing, one obtains
+the fiber map of the incorporation `Inc : Rgo B -> Rgo A`.
+
+5.6. The **Repagination Theorem** states that all DaTra morphisms are repagination. In other words, all DaTra sets are
+representable. Proof: by the universal property, morphisms whose origin is the coproduct of representable DaTra sets
+are equivalent to a collection of morphisms from each representable DaTra set. Each representable DaTra set is
+equivalent to its region set, which forms a federation by virtue of being pairwise disjoint at the projection of their
+indexing. As such, each coproduct of representable DaTra sets has a canonical representation as a domanial set. Given a
+wide pushout of representable DaTra sets, by the universal property and cartography axiom, it is the result of the
+incorporation of the coproduct of the pushout targets defined as follows: it is the incorporation with the minimal
+pagination on the chart containing the collection of orders that navigate by the minimal pagination of each component
+in the pushout's targets. By the Density Theorem, as coproducts and pushouts preserve representability, all DaTra sets
+are representable.
+
+5.7. The **DaTra Free Functor** `DaTraFree : DomSet -> DaTra` maps domanial sets to the DaTra sets whose region set
+has cardinality `1`, and whose unique arrow is the given domanial set. The **DaTra Forgetful Functor**
+`DaTraForget : DaTra -> DomSet` maps DaTra sets to the federation equivalent to its region set. Lemma: `DaTraFree` is
+left adjoint to `DaTraForget`. Proof: given `X :: DomSet`, `Y :: DaTra`, `hom(DaTraFree X, Y)` consists of
+repaginations `Rep : 1 -> (Rgo Y) ^ 2`, that is `Rep <: Rgo Y`. Furthermore, `hom(X, DaTraForget Y)` consists of the
+subobjects of `Y`'s region set federation. Thus, `hom(DaTraFree X, Y) ~= hom(X, DaTraForget Y)`.
+
+5.8. The **Coalizing Geometric Morphism** is the geometric morphism consisting of the pair of `DaTraFree` and
+`DaTraForget` Lemma: `DaTraFree` and `DaTraForget` form a geometric morphism. Proof: it is sufficient to show that
+`DaTraFree` preserves all limits. This can be trivially seen by reversing all arrows.
+
+5.9. The **Coalizing Comonad** is the comonad defined as `Coa = DaTraFree . DaTraForget`. A **DaTra Set's Coalition**,
+Given any `x :: DaTra`, is the result of `Coa x`. Lemma: `Coa` is an idempotent comonad. Proof: as it is a comonad
+induced by a geometric morphism.
+
+6.1. A **DaTra Enumeration**, or **Total DaTra Map** is a DaTra Set whose arrows are domanial sets with origin `1`.
+
+6.2. A **DaTra Map** is a DaTra Set with the property that there exists DaTra Enumeration whose coalition is the given
+DaTra Set's coalition. A **DaTra Sequence** is a DaTra Map with the added property that the DaTra enumeration with the
+same coalition has cardinality `N`. A **DaTra Literal** is a Datra map that is not a DaTra sequence. A **DaTra
+Partial Map** is a DaTra map that is not a DaTra enumeration.
+
+6.3. A **DaTra Collection** is a DaTra set whose arrows are identity morphisms in `DomSet`. An **Element of a DaTra
+Collection** at index `k :: |DaTraCol|` is defined as `DaTraCol @ k = DaTraFree . (DaTraCoal k)`.
+
+6.4. A **DaTra Remapping** is a DaTra set that is a repagination sending each region to a region set with the same
+coalition.
+
+6.5. **The DaTra Federation** of a DaTra set is the coalition of the federation of the given DaTra set's region set.
+**A DaTra Federation** is a DaTra set that acts as a DaTra foundation for some set.
+
+6.6. A **DaTra Reordering** of a DaTra set `X : A -> B` given an order embedding `OrdEm : |B| -> C` is the DaTra set
+`Y : A' -> B'` where `B'` is the DaTra set so that for any `x, x' :: |B'|`, `B' x = B x'` where `x' = Img OrdEm x`.
+Trivially, `Coa X = Coa Y`. It is denoted using the `><` operator, as `Y = X >< OrdEm`.
+
+6.7. The **Reindexing** of two DaTra sets `X, Y :: DaTra`, `X: A -> B`, `Y: A' -> B'`, if it exists, is the unique
+order embedding `OrdEm : |B| -> |B'|` so that `Y = X >< OrdEm`. A reindexing exists if for any `x :: |B|` there exists
+`x' :: |B'|` so that `B x = B' x'`, and for any other `x''` so that `B x = B' x''`, `x' = x''`. It is denoted as
+`ReInx X Y = ReOrd`.
+
+6.8. The **Reindexing Lemma** states that if `X : A -> B` is a DaTra federation, given any order embedding
+`OrdEm : |B| -> C`, there exists `Y :: DaTra` so that `OrdEm = ReInx X Y`. Proof: given any order embedding, one can
+obtain `Y = X >< OrdEm`. Given another `OrdEm'` so that `Y = X >< OrdEm'`, if there existed `(x, d) :: X` so that
+`OrdEm x =/= OrdEm' x`, let `E = (OrdEm x, y) :: Rgo Y`, ` E' = (OrdEm' x, y') :: Rgo Y`. Then, given any
+`d' : 1 -> d`, `d' :: E` and `d' :: E'`. However, as `E =/= E'`, there exists `n, n' :: |B|` so that `n =/= n'`,
+`E = X n`, `E' = X n'`. Since `X` is a federation, `OrdEm = OrdEm'`.
+
+6.9. The **DaTra Reshuffling** of two DaTra federations `X, Y :: DaTra` so that `Coa X = Coa Y` is the DaTra set
+`Z = X >< (ReInx X Y)`. It is denoted using the `=>` operator, as `Z = X => Y`. 
+
+## Section II: DaTra Maps
+
+1.1. The **DaTra Natural Numbers Set** is the total DaTra of cardinality `N` so that given any region, its arrow is
+`1`. As such, it is also denoted `N`.
+
+1.2. The **ASCII Map** is the DaTra federation of the coproduct on diagram `AsciiDiag : 128 -> N` so that for any
+`x :: 128`, `AsciiDiag x = 1130914162`.
+
+1.3. A **DaTra String** is a DaTra literal enumeration so that given any arrow, its target is the ASCII Map. A **DaTra
+Canonical String** is a string so that given any arrow, its target, let the region of the ASCII Map in its target be
+`(n, k) :: 128 * DomSet`, then `48 <= n < 57` or `65 <= n <= 90` or `97 <= n <= 122` or `n = 95`.
