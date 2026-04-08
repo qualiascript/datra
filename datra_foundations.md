@@ -94,7 +94,7 @@ federalization cannot be an isomorphism.
 
 3.6. A **Region of a Domanial Map** is an element of its region set, so that for `DMap : X -> DomSet`, we have
 `(x, k) :: Rgo DMap <: X * DomSet`. A **Region's Indexing** is the projection on the first component, and a **Region's
-Territory** is the projection on the second component.
+Territory**, or **Arrow** is the projection on the second component.
 
 4.1. A **Reordering** of an order embedding `A, B :: Ord`, `Emb : A -> B` with an order of cardinality `B` denoted a
 **Reorder** `Reo : B -> B` is the order embedding with origin `A` and image `I`, where `i :: I` iff there exists
@@ -167,7 +167,7 @@ in the pushout's targets. By the Density Theorem, as coproducts and pushouts pre
 are representable.
 
 5.7. The **DaTra Free Functor** `DaTraFree : DomSet -> DaTra` maps domanial sets to the DaTra sets whose region set
-has cardinality `1`, and whose unique region's territory is the given domanial set. The **DaTra Forgetful Functor**
+has cardinality `1`, and whose unique arrow is the given domanial set. The **DaTra Forgetful Functor**
 `DaTraForget : DaTra -> DomSet` maps DaTra sets to the federation equivalent to its region set. Lemma: `DaTraFree` is
 left adjoint to `DaTraForget`. Proof: given `X :: DomSet`, `Y :: DaTra`, `hom(DaTraFree X, Y)` consists of
 repaginations `Rep : 1 -> (Rgo Y) ^ 2`, that is `Rep <: Rgo Y`. Furthermore, `hom(X, DaTraForget Y)` consists of the
@@ -181,23 +181,21 @@ subobjects of `Y`'s region set federation. Thus, `hom(DaTraFree X, Y) ~= hom(X, 
 Given any `x :: DaTra`, is the result of `Coa x`. Lemma: `Coa` is an idempotent comonad. Proof: as it is a comonad
 induced by a geometric morphism.
 
-6.1. A **DaTra Enumeration**, or **Total DaTra Map** is a DaTra Set whose region's territories are domanial sets with
-origin `1`.
+6.1. A **DaTra Enumeration**, or **Total DaTra Map** is a DaTra Set whose arrows are domanial sets with origin `1`.
 
 6.2. A **DaTra Map** is a DaTra Set with the property that there exists DaTra Enumeration whose coalition is the given
 DaTra Set's coalition. A **DaTra Sequence** is a DaTra Map with the added property that the DaTra enumeration with the
 same coalition has cardinality `N`. A **DaTra Literal** is a Datra map that is not a DaTra sequence. A **DaTra
 Partial Map** is a DaTra map that is not a DaTra enumeration.
 
-6.3. A **DaTra Collection** is a DaTra set whose region's territories are identity morphisms in `DomSet`. An **Element
-of a DaTra Collection** at index `k :: |DaTraCol|` is defined as `DaTraCol @ k = DaTraFree . (DaTraCoal k)`.
+6.3. A **DaTra Collection** is a DaTra set whose arrows are identity morphisms in `DomSet`. An **Element of a DaTra
+Collection** at index `k :: |DaTraCol|` is defined as `DaTraCol @ k = DaTraFree . (DaTraCoal k)`.
 
 6.4. A **DaTra Remapping** is a DaTra set that is a repagination sending each region to a region set with the same
 coalition.
 
-6.5. A **DaTra Federation** is a DaTra set `X : A -> B` so that given any `(n, d), (n', d') :: Rgo B` so that
-`n =/= n'`, there exists no `k :: 1 -> d` so that the exists `k' :: 1 -> d'` so that `k = k'`. As such, it is a
-DaTra set whose target's region set's territories forms a federation. 
+6.5. **The DaTra Federation** of a DaTra set is the coalition of the federation of the given DaTra set's region set.
+**A DaTra Federation** is a DaTra set that acts as a DaTra foundation for some set.
 
 6.6. A **DaTra Reordering** of a DaTra set `X : A -> B` given an order embedding `OrdEm : |B| -> C` is the DaTra set
 `Y : A' -> B'` where `B'` is the DaTra set so that for any `x, x' :: |B'|`, `B' x = B x'` where `x' = Img OrdEm x`.
@@ -217,3 +215,13 @@ obtain `Y = X >< OrdEm`. Given another `OrdEm'` so that `Y = X >< OrdEm'`, if th
 
 6.9. The **DaTra Reshuffling** of two DaTra federations `X, Y :: DaTra` so that `Coa X = Coa Y` is the DaTra set
 `Z = X >< (ReInx X Y)`. It is denoted using the `=>` operator, as `Z = X => Y`. 
+
+7.1. The **DaTra Natural Numbers Set** is the DaTra enumeration of cardinality `N` so that given any region, its arrow
+is `1`. As such, it is also denoted `N`.
+
+7.2. The **ASCII Map** is the DaTra federation of the coproduct on diagram `AsciiDiag : 128 -> N` so that for any
+`x :: 128`, `AsciiDiag x = 1130914162`.
+
+7.3. A **DaTra String** is a DaTra literal enumeration so that given any arrow, its target is the ASCII Map. A **DaTra
+Canonical String** is a string so that given any arrow, its target, let the region of the ASCII Map in its target be
+`(n, k) :: 128 * DomSet`, then `48 <= n < 57` or `65 <= n <= 90` or `97 <= n <= 122` or `n = 95`.
