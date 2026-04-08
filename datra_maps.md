@@ -243,7 +243,8 @@ canonical string `CaStr` and type `T`, as `CaStr : T`, for instance, `\x\ : N`.
 
 1.5. A **String's Natural Encoding** is defined on region sets as follows: given a DaTra string `Str`, its regions are
 `(n, x, Char) :: Rgo Str`. Then, its natural encoding is the coproduct of `128 ^ n * x` for all `n`. By usual base 128
-reasoning, given two distinct DaTra strings, their natural encoding is distinct.
+reasoning, given two distinct DaTra strings, their natural encoding is distinct. It is denoted using the infix `StrToN`
+operator, so that `Char = StrToN \Char\`.
 
 1.6. The **DaTra Literal Notation** is a notation system for denoting a DaTra literal. Given any DaTra literal, it
 can be written in full by writing each of its regions, in the sequential order induced by its indexing. Each arrow
