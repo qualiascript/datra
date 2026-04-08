@@ -257,4 +257,4 @@ federations. It is denoted by enclosing a DaTra map in `{` at the beginning and 
 is written in literal notation, it handles literals stripped of their `()` enclosing. For instance, we have that
 `{\a\ : N, \b\ : N}` is a valid application of the federation operator, but `{N, N}` is not, as it has non-trivial
 federalization. One can still coalize `(N, N)`, however, by direct application of the coalizing comonad, such as
-`Coa (N, N)`.
+`Coa (N, N)`. In this context, `Coa` is also denoted the **Coalition Operator**.
