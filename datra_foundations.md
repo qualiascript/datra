@@ -88,8 +88,8 @@ sheafification to `DomSet`. Lemma: federations are sets whose elements are pairw
 two of its elements have common inhabitants, this does not respect the serenity axiom, and as such its sheafification
 cannot be an isomorphism.
 
-3.5. A **Domanial Map** is a regime `DMap : X -> DomSet`. A **Domanial Map's Territory** is the coproduct of all
-`DMap x` for `x :: X`.
+3.5. A **Domanial Map** is a regime `DMap : X -> DomSet`. A **Domanial Map's Territory** is the coproduct in
+`DomSet` on diagram `DMap`.
 
 4.1. A **Reordering** of an order embedding `A, B :: Ord`, `Emb : A -> B` with an order of cardinality `B` denoted a
 **Reorder** `Reo : B -> B` is the order embedding with origin `A` and image `I`, where `i :: I` iff there exists
@@ -102,7 +102,7 @@ for any `a :: A`, `x :: FibM a` iff `Pag x = a`. It is denoted `Fib Pag`.
 
 4.4. A **Folio** is a pagination `Fol : |B| -> |A|` along with two orders `A, B :: Ord` so that given any section
 of `Fol`, that is, a morphism `Sec : |A| -> |B|` so that `Fol . Sec = id |A|`, `Sec` is an order embedding with origin
-`A` and target `B`. A **Folio Strategy** is a folio whose orders have cardinality `N`.
+`A` and target `B`.
 
 4.5. A **Chart** of cardinality `K` is a monomorphism `Chrt : X -> Ord`, so that for any `x :: X`, `|Chrt x| = K`,
 and there exists `y :: X` so that `Chrt y = id K`. The **Trivial Chart** is the chart `Chrt : 1 -> Ord`.
@@ -110,24 +110,24 @@ and there exists `y :: X` so that `Chrt y = id K`. The **Trivial Chart** is the 
 4.6. A **Complete Chart** of cardinality `K` is a chart `Chrt : X -> Ord` of cardinality `K` so that for any `k :: K`
 there exists `x :: X` so that for all `a, b :: N`, `a < b <= k`, `Chrt x a > Chrt x b`.
 
-4.7. An **Admitted Pagination**, given a chart `Chrt : X -> Ord` with cardinality `B`, is a pagination `Pag : B -> A`
-so that, for any `x :: X`, `Pag` is a folio on `x`.
+4.7. An **Navigable Pagination**, given a chart `Chrt : X -> Ord` with cardinality `B`, is a pagination `Pag : B -> A`
+so that, for any `x :: X`, `Pag` is a folio on `id A` and `Chrt x`.
 
-4.8. A **Collapsing Pagination** is an epimorphism `Pag : B -> 1`, so that `Pag ~= B`. Lemma: if the complete chart
-admits a pagination, it is a collapsing pagination. Proof: given pagination `Pag : B -> A`, for any `a :: A`, `Pag` has
+4.8. A **Collapsed Pagination** is an epimorphism `Pag : B -> 1`, so that `Pag ~= B`. Lemma: if a pagination is navigable by the complete chart, it is a collapsed pagination. Proof: given pagination `Pag : B -> A`, for any `a :: A`, `Pag` has
 all sections `Emb : A -> B` so that if `x, y :: A`, `x < y`, `Emb x < Emb y`. Furthermore, `Pag` has all sections
 `Emb' : A -> B` so that if `x, y :: A`, `x < y`, `Emb' x > Emb' y`. This is only vacuously true if there are no
 `x, y :: A` so that `x < y`, which is the case if `A = 1`.
 
-4.9. A **Chart's Minimal Pagination** is a pagination `Pag : B -> A` that is admitted by `Chrt : X -> Ord` so that,
-given a distinct pagination `OthPag : B -> C` admitted by `Chrt`, for `FibM = Fib Pag`, `FibM' = Fib OthPag`, if
+4.9. A **Chart's Minimal Pagination** is a pagination `Pag : B -> A` that is navigable by `Chrt : X -> Ord` so that,
+given a distinct pagination `OthPag : B -> C` navigable by `Chrt`, for `FibM = Fib Pag`, `FibM' = Fib OthPag`, if
 `x :: N` is the smallest value so that for any `y :: N`, `y < n`, `FibM y = FibM' x`, then `|FibM x| < |FibM' x|`.
-Lemma: given a chart, its minimal pagination is unique up to isomorphism. Proof: `Pag` admits all sections so that
+Lemma: given a chart, its minimal pagination is unique up to isomorphism. Proof: `Pag` navigates all sections so that
 if `x, y :: A`, `x < y`, `Emb x < Emb y`, hence it is uniquely determined by `F : A -> N` so that for `a :: A`,
 `F a = |FibM a|`.
 
-5.1. The **Category of Atlases** `Atl` has as its objects domanial maps `DMap : W -> DomSet`, and its morphisms
+5.1. The **Category of Atlases** `Atl` has as its objects domanial maps `DMap : A -> DomSet`, and its morphisms
 `F : X -> Y`, `X, Y :: Atl` are denoted **Incorporations**, and are defined as follows: An incorporation between
-`X` and `Y` is a regime reduction `RegRet : Rgo X -> Rgo Y`. Given the morphism `Fibr : Y -> 2 ^ X` so that for
-`y :: Y`, `x :: Fibr y` iff `RegRet x = y`, let `RegCop : Y -> DomSet` so that `RegCop y` is the coproduct in `DomSet`
-on diagram `Fibr y`. Then, for all `(n, y') :: Rgo Y`, `y <: RegCop y'`.
+`X` and `Y` is a regime reduction `RegRed : Rgo X -> Rgo Y`. Given the morphism `Fibr : Y -> 2 ^ X` so that for
+`y :: Y`, `x :: Fibr y` iff `RegRed x = y`, let `RegCop : Y -> DomSet` so that `RegCop y` is the coproduct in `DomSet`
+on diagram `Fibr y`. Then, incorporations fulfull the condition that
+for all `y = (n, y') :: Rgo Y`, `y' <: RegCop y`.
