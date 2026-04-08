@@ -249,25 +249,25 @@ operator, so that `Char = StrToN \Char\`.
 1.6. The **DaTra Literal Notation** is a notation system for denoting a DaTra literal. Given any DaTra literal, it
 can be written in full by writing each of its regions, in the sequential order induced by its indexing. Each arrow
 is then denoted using the `:=` operator, where `A := B` is the arrow with origin `B` and target `A`. Then, separate
-the arrows using the `;` operator and enclose the sequence by `(` at the beginning and `)` at the end. For instance,
-this is a DaTra literal: `(\a\ : N := 1; \b\ : N * N)`.
+the arrows using the `;` operator and enclose the sequence by `[` at the beginning and `]` at the end. For instance,
+this is a DaTra literal: `[\a\ : N := 1; \b\ : N * N]`.
 
 1.7. The **Federation Operator** coalizes DaTra federations, but is undefined on DaTra maps that are not DaTra
 federations. It is denoted by enclosing a DaTra map in `{` at the beginning and `}` and the end, and if the DaTra map
-is written in literal notation, it handles literals stripped of their `()` enclosing. For instance, we have that
+is written in literal notation, it handles literals stripped of their `[]` enclosing. For instance, we have that
 `{\a\ : N; \b\ : N}` is a valid application of the federation operator, but `{N; N}` is not, as it has non-trivial
-federalization. One can still coalize `(N; N)`, however, by direct application of the coalizing comonad, such as
-`Coa (N; N)`. In this context, `Coa` is also denoted the **Coalition Operator**.
+federalization. One can still coalize `[N; N]`, however, by direct application of the coalizing comonad, such as
+`Coa [N; N]`. In this context, `Coa` is also denoted the **Coalition Operator**.
 
 1.8. The **Union Operator** is equivalent to a pullback in the `DaTra` category, and as such is defined on DaTra maps
 with isomorphic targets. In case it is defined, its action is to compute the pushout of the origins of each pair of
 arrows and use it as the new arrow origin. It is denoted using the `&` symbol. For instance,
-`(\x\ : N := 1; \y\ : N; \z\ : N := 2) & (\x\ : N; \y\ : N := 2; \z\ : N := 3)` is equal to
-`(\x\ : N := 1; \y\ : N := 2, Coa (\z\ : N := 2, \z\ : N := 3))`. Note the usage of the coalition operator.
+`[\x\ : N := 1; \y\ : N; \z\ : N := 2] & [\x\ : N; \y\ : N := 2; \z\ : N := 3]` is equal to
+`[\x\ : N := 1; \y\ : N := 2, Coa [\z\ : N := 2, \z\ : N := 3]]`. Note the usage of the coalition operator.
 
 1.9. The **Override Operator** given two DaTra maps, `X, Y :: DaTra` is equivalent to the composition of the projection
 `Pr_Y : X & Y -> Y` with `Y`, `Y . Pr_Y`. As such, it is similar to the union operation, but prefers the values
 provided by the second map in case of conflict, instead of coalizing. It is denoted using the `<<` operator. For
-instance, `(\x\ : N := 1; \y\ : N; \z\ : N := 2) << (\x\ : N; \y\ : N := 2; \z\ : N := 3)` is equal to
-`(\x\ : N := 1; \y\ : N := 2; \z\ : N := 3)`. Hence, the override operator provides the semantics for overriding
+instance, `[\x\ : N := 1; \y\ : N; \z\ : N := 2] << [\x\ : N; \y\ : N := 2; \z\ : N := 3]` is equal to
+`[\x\ : N := 1; \y\ : N := 2; \z\ : N := 3]`. Hence, the override operator provides the semantics for overriding
 default values in `DaTra`, with the origins of the arrows of the first map playing the role of the default values.
