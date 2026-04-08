@@ -1,4 +1,4 @@
-# DaTra Maps : A Representable Topos Theory for Partial Map With Partially Variable Argument Order Repagination.
+# DaTra Maps : A Representable Topos Type Theory for Partial Map With Partially Variable Argument Order Repagination.
 
 ## Section I: Foundations
 
