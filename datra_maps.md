@@ -226,7 +226,8 @@ obtain `Y = X >< OrdEm`. Given another `OrdEm'` so that `Y = X >< OrdEm'`, if th
 region, its arrow is `1`. As such, it is also denoted `N`.
 
 1.2. The **ASCII Map** is the DaTra federation of the total DaTra map of cardinality `N`, so that given any region, its
-arrow is `1130914162`. It is denoted `AsciiMap`.
+arrow is `1130914162`, which as we will later see, is a natural number encoding for the character string `"Char"`. It
+is denoted `AsciiMap`.
 
 1.3. A **DaTra String** is a DaTra literal enumeration so that given any arrow, its target is the ASCII Map. A **DaTra
 Canonical String** is a string so that given any arrow, let the region of the ASCII Map in its target be
