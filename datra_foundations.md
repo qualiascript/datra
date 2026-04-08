@@ -186,3 +186,13 @@ induced by a geometric morphism.
 6.2. A **DaTra Map** is a DaTra Set with the property that there exists DaTra Enumeration whose coalition is the given
 DaTra Set's coalition. A **DaTra Sequence** is a DaTra Map with the added property that the DaTra enumeration with the
 same coalition has cardinality `N`. A **DaTra Literal** is a Datra map that is not a DaTra sequence.
+
+6.3. A **DaTra Collection** is a DaTra map whose region's territories are identity morphisms in `DomSet`. An **Element
+of a DaTra Collection** at index `k :: |DaTraCol|` is defined as `DaTraCol @ k = DaTraFree . (DaTraCoal k)`.
+
+6.4. A **DaTra Reshuffling** is a DaTra map that is a repagination sending each region to a region set with the same
+coalition.
+
+6.5. A **DaTra Reordering** of a DaTra reshuffling `Resh : A -> B` given an order embedding `OrdEm : |B| -> C` is the
+DaTra reshuffling `Resh' : A' -> B'` where `B'` is the DaTra Map so that for any `x, x' :: |B'|`, `B' x = B x'` where
+`x' = Img OrdEm x`. Trivially, `Resh` and `Resh'` have the same coalition.
