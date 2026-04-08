@@ -197,7 +197,7 @@ Collection** at index `k :: |DaTraCol|` is defined as `DaTraCol @ k = DaTraFree 
 coalition.
 
 6.5. **The DaTra Federation** of a DaTra set is the coalition of the federation of the given DaTra set's region set.
-**A DaTra Federation** is a DaTra set that acts as a DaTra foundation for some set.
+**A DaTra Federation** is a DaTra set that acts as a DaTra federation for some set.
 
 6.6. A **DaTra Reordering** of a DaTra set `X : A -> B` given an order embedding `OrdEm : |B| -> C` is the DaTra set
 `Y : A' -> B'` where `B'` is the DaTra set so that for any `x, x' :: |B'|`, `B' x = B x'` where `x' = Img OrdEm x`.
