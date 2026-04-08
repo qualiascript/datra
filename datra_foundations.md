@@ -211,8 +211,8 @@ order embedding `OrdEm : |B| -> |B'|` so that `Y = X >< OrdEm`. A reindexing exi
 `OrdEm : |B| -> C`, there exists `Y :: DaTra` so that `OrdEm = ReInx X Y`. Proof: given any order embedding, one can
 obtain `Y = X >< OrdEm`. Given another `OrdEm'` so that `Y = X >< OrdEm'`, if there existed `(x, d) :: X` so that
 `OrdEm x =/= OrdEm' x`, let `E = (OrdEm x, y) :: Rgo Y`, ` E' = (OrdEm' x, y') :: Rgo Y`. Then, given any
-`d' : 1 -> d`, `d' :: E` and `d' :: E'`. However, the image of any federation under an order embedding is a federation.
-Thus, `OrdEm = OrdEm'`.
+`d' : 1 -> d`, `d' :: E` and `d' :: E'`. However, as `E =/= E'`, there exists `n, n' :: |B|` so that `n =/= n'`,
+`E = X n`, `E' = X n'`. Since `X` is a federation, `OrdEm = OrdEm'`.
 
 6.9. The **Data Transformation** of two DaTra federations `X, Y :: DaTra` so that `Coa X = Coa Y` is the DaTra map
 `Z = X >< (ReInx X Y)`. It is denoted using the `=>` operator, as `X => Y = Z`. 
