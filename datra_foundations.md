@@ -125,4 +125,4 @@ if `x, y :: A`, `x < y`, `Emb x < Emb y`, hence it is uniquely determined by `F 
 `X` and `Y` is a regime reduction `RegRed : Rgo X -> Rgo Y`. Given the morphism `Fibr : Y -> 2 ^ X` so that for
 `y :: Y`, `x :: Fibr y` iff `RegRed x = y`, let `RegCop : Y -> DomSet` so that `RegCop y` is the coproduct in `DomSet`
 on diagram `Fibr y`. Then, incorporations fulfull the condition that
-for all `y = (n, y') :: Rgo Y`, `RegCop y <: y'`.
+for all `y = (n, y') :: Rgo Y`, `y' <: RegCop y`.
