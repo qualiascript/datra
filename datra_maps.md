@@ -249,5 +249,12 @@ operator, so that `Char = StrToN \Char\`.
 1.6. The **DaTra Literal Notation** is a notation system for denoting a DaTra literal. Given any DaTra literal, it
 can be written in full by writing each of its regions, in the sequential order induced by its indexing. Each arrow
 is then denoted using the `:=` operator, where `A := B` is the arrow with origin `B` and target `A`. Then, separate
-the arrows using the `,` operator and enclose the sequence by `(` at the beginning and `)` at the end. For instance,
-this is a DaTra literal: `(\a\ : N := 1, \b\ : N * N)`.
+the arrows using the `;` operator and enclose the sequence by `(` at the beginning and `)` at the end. For instance,
+this is a DaTra literal: `(\a\ : N := 1; \b\ : N * N)`.
+
+1.7. The **Federation Operator** coalizes DaTra federations, but is undefined on DaTra maps that are not DaTra
+federations. It is denoted by enclosing a DaTra map in `{` at the beginning and `}` and the end, and if the DaTra map
+is written in literal notation, it handles literals stripped of their `()` enclosing. For instance, we have that
+`{\a\ : N, \b\ : N}` is a valid application of the federation operator, but `{N, N}` is not, as it has non-trivial
+federalization. One can still coalize `(N, N)`, however, by direct application of the coalizing comonad, such as
+`Coa (N, N)`.
