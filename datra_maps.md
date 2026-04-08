@@ -196,8 +196,10 @@ Collection** at index `k :: |DaTraCol|` is defined as `DaTraCol @ k = DaTraFree 
 6.4. A **DaTra Remapping** is a DaTra set that is a repagination sending each region to a region set with the same
 coalition.
 
-6.5. **The DaTra Federation** of a DaTra set is the coalition of the federation of the given DaTra set's region set.
-**A DaTra Federation** is a DaTra set that acts as a DaTra federation for some set.
+6.5. **The DaTra Federation** of a DaTra set is the coalition of the federalization of the given DaTra set's arrows.
+Note that a DaTra set's region set is always a federation, however the federalization of the DaTra set's arrows may
+not necessitate the indexing of all arrows. **A DaTra Federation** is a DaTra set that acts as a DaTra federation for
+some DaTra set.
 
 6.6. A **DaTra Reordering** of a DaTra set `X : A -> B` given an order embedding `OrdEm : |B| -> C` is the DaTra set
 `Y : A' -> B'` where `B'` is the DaTra set so that for any `x, x' :: |B'|`, `B' x = B x'` where `x' = Img OrdEm x`.
