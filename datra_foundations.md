@@ -173,9 +173,16 @@ left adjoint to `DaTraForget`. Proof: given `X :: DomSet`, `Y :: DaTra`, `hom(Da
 repaginations `Rep : 1 -> (Rgo Y) ^ 2`, that is `Rep <: Rgo Y`. Furthermore, `hom(X, DaTraForget Y)` consists of the
 subobjects of `Y`'s region set federation. Thus, `hom(DaTraFree X, Y) ~= hom(X, DaTraForget Y)`.
 
-5.8. The **Coalition Lemma** states that the pair of `DaTraFree`, `DaTraForget` form a geometric morphism. Proof: it
-is sufficient to show that `DaTraFree` preserves all limits. This can be trivially seen by reversing all arrows.
+5.8. The **Coalizing Geometric Morphism** is the geometric morphism consisting of the pair of `DaTraFree` and
+`DaTraForget` Lemma: `DaTraFree` and `DaTraForget` form a geometric morphism. Proof: it is sufficient to show that
+`DaTraFree` preserves all limits. This can be trivially seen by reversing all arrows.
 
 5.9. The **Coalizing Comonad** is the comonad defined as `Coa = DaTraFree . DaTraForget`. A **DaTra Set's Coalition**,
 Given any `x :: DaTra`, is the result of `Coa x`. Lemma: `Coa` is an idempotent comonad. Proof: as it is a comonad
 induced by a geometric morphism.
+
+6.1. A **DaTra Enumeration** is a DaTra Set whose region's territories are domanial sets with origin `1`.
+
+6.2. A **DaTra Map** is a DaTra Set with the property that there exists DaTra Enumeration whose coalition is the given
+DaTra Set's coalition. A **DaTra Sequence** is a DaTra Map with the added property that the DaTra enumeration with the
+same coalition has cardinality `N`. A **DaTra Literal** is a Datra map that is not a DaTra sequence.
