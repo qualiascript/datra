@@ -309,10 +309,9 @@ literal, and as its `X + y`th arrow the `y`th arrow of the DaTra map. As such, i
 It is denoted using the `,` symbol, so for instance `[x : N, y : N] , [z : N] = [x : N, y : N, z : N]`. In particular,
 on strings, it yields exactly the concatenation of the two strings, so that `\Hello_\, \world\ = \Hello_world\`.
 
-2.8. The **Function Type Operator** is defined on a DaTra map and a DaTra coalition. Let `A, B :: DaTra` so that
-`A : V -> A'` is the DaTra map and `B` is the DaTra coalition. Then, the function type is denoted using the `->`
-symbol, and defined as `A -> B = [A; B; (Coa A') ^ (Coa B)]`, where `^` is the internal homset, written contravariantly
-as to account for the arrow reversal in the adjunction.
+2.8. The **Function Type Operator** is defined on two DaTra maps, `A, B :: DaTra`. It is denoted using the `->` symbol,
+and defined as follows: let `A : V -> A'`, then `A -> B = [A; B; (Coa A') ^ (Coa B)]`, where `^` is the internal
+homset, written contravariantly as to account for the arrow reversal in the adjunction.
 
 2.9. The **Function Assignment Operator** is defined on a function type and a DaTra map, and is denoted using the
 `::=` symbol. Given `A -> B = [A; B; (Coa A') ^ (Coa B)]`, it is defined as
@@ -321,8 +320,6 @@ function assignment operator.
 
 2.10. The **Function Application Operator** is defined on a DaTra function, along with a DaTra map whose override of the
 origin map exists and is a total map. Then, for `A -> B ::= C`, `A = X -> A'`, denoting the map as `M : X' -> A'`,
-let `V = A >> M`, then `V : 1 -> A'`. In this case, the function application operator yields `R = C . V`, which is an
-inhabitant of `B`, so that `R :: B`. It is denoted by the space symbol, so that for `F = A -> B := C`, `A : V -> A'`,
-`x : V' -> A'`, `R = F x`. The function application operator, at the base level, does not handle repaginating the
-resulting coalition into a DaTra map, however this can be easily obtained by composition. In practical terms, in the
-context of a programming language, it is likely useful for the repagination to be part of the definition.
+let `V = A >> M`, then `V : 1 -> A'`. Let `B'` be the coalizing morphism `B' : Coa B -> B`. As such, the function
+application operator is defined as `R = B' . C . V`.  It is denoted by the space symbol, so that for
+`F = A -> B ::= C`, `A : V -> A'`, `x : V' -> A'` so that `A << x : 1 -> A'`, we have `R = F x`. 
