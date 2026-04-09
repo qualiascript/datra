@@ -235,6 +235,9 @@ confederation `Z_i` so that there is a remapping `Rem: Z' -> Z_i`.
 
 ## Section II: DaTra Maps
 
+> Note: In order to differentiate between DaTra notation mathematical notation, square brackets will be used for DaTra
+> notation
+
 1.1. The **DaTra Natural Numbers Set** is the federation of the total DaTra map of cardinality `N` so that given any
 region, its arrow is `1`. As such, it is also denoted `N`.
 
@@ -280,13 +283,13 @@ confederations. It is denoted by enclosing a DaTra map in `{` at the beginning a
 map is written in literal notation, it handles literals stripped of their `[]` enclosing. For instance, we have that
 `{a : N; b : N}` is a valid application of the federation operator, but `{N; N}` is not, as it has non-trivial
 federalization. One can still coalize `[N; N]`, however, by direct application of the coalizing comonad, such as
-`Coa [N; N]`. In this context, `Coa` is also denoted the **Coalition Operator**.
+`Coa [N; N]`. The **Coalition Operator** `><` is defined as `[>< X] = Coa X`.
 
 2.1. The **Union Operator** is equivalent to a pullback in the `DaTra` category, and as such is defined on DaTra maps
 with isomorphic targets. In case it is defined, its action is to compute the pushout of the origins of each pair of
 arrows and use it as the new arrow origin. It is denoted using the `&` symbol. For instance,
 `[x : N := 1; y : N; z : N := 2] & [x : N; y : N := 2; z : N := 3]` is equal to
-`[x : N := 1; y : N := 2, Coa [z : N := 2, z : N := 3]]`. Note the usage of the coalition operator.
+`[x : N := 1; y : N := 2, >< [z : N := 2, z : N := 3]]`. Note the usage of the coalition operator.
 
 2.2. The **Override Operator** given two DaTra maps, `X, Y :: DaTra` is equivalent to the composition of the projection
 `Pr_Y : X & Y -> Y` with `Y`, `Y . Pr_Y`. As such, it is similar to the union operation, but prefers the values
@@ -333,16 +336,16 @@ as targets. It is defined as follows: let `Y'` be the DaTra map with cardinality
 application is an extension of the override operator to allow the DaTra restructuring of `X` when unique. 
  
 3.2. The **Function Type Operator** is defined on two DaTra maps, `A, B :: DaTra`. It is denoted using the `->` symbol,
-and defined as follows: let `A : V -> A'`, then `A -> B = (A ; B) <~ ((Coa A') ^ (Coa B))`, where `^` is the internal
+and defined as follows: let `A : V -> A'`, then `A -> B = (A ; B) <~ ((>< A') ^ (>< B))`, where `^` is the internal
 homset, written contravariantly as to account for the arrow reversal in the adjunction. A **DaTra Function** is the
 result of applying the assignment operator to a function type, so that for `A -> B := C`, the resulting function is
-a map of form `[[A, B] -> ((Coa A') ^ (Coa B)) := C]`. The **Origin Map** of a DaTra function `A -> B := C` is `A`,
+a map of form `[[A, B] -> ((>< A') ^ (>< B)) := C]`. The **Origin Map** of a DaTra function `A -> B := C` is `A`,
 and the **Target Map** is `B`.
 
 3.3. The **Function Application Operator**, or **Access Operator**, is defined on a DaTra function, along with a
 DaTra map with the property that the map application of the given map on the origin map yields a total map. Then, for
 `A -> B := C`, `A = X -> A'`, denoting the map as `M : X' -> A'`, let `V = A <& M`, then `V : 1 -> A'`. Let `B'` be
-the coalizing morphism `B' : Coa B -> B`. As such, the function application operator is defined as `R = B' . C . V`. 
+the coalizing morphism `B' : >< B -> B`. As such, the function application operator is defined as `R = B' . C . V`. 
 It is denoted by the `.` symbol, with the value to be applied as the first argument and function as second argument,
 so that for `F = A -> B := C`, `A : V -> A'`, `x : V' -> A'` so that `A <& x : 1 -> A'`, we have `R = x . F`.
 
@@ -356,5 +359,5 @@ fills in values in the origin map. It is denoted by the space symbol, as `F X`. 
 seek to make the space operator eagerly apply a function, as to allow a function to be specified in successive steps
 before application is forced, such as `F X Y .`.
 
-/# - TODO: interval types and slice operator `@`; folio patterns, folio sums, prime folio sum; dependent products in
+/# TODO: interval types and slice operator `@`; folio patterns, folio sums, prime folio sum; dependent products in
 short; kargs example
