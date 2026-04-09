@@ -193,7 +193,7 @@ same coalition has cardinality `N`. A **DaTra Literal** is a Datra map that is n
 Partial Map** is a DaTra map that is not a DaTra enumeration.
 
 6.3. A **DaTra Collection** is a DaTra set whose arrows are identity morphisms in `DomSet`. An **Element of a DaTra
-Collection** at index `k :: |DaTraCol|` is defined as `DaTraCol @ k = DaTraFree . (DaTraCoal k)`.
+Collection** at index `k :: |DaTraCol|` is defined as `DaTraCol_k = DaTraFree . (DaTraCol k)`.
 
 6.4. A **DaTra Remapping** is a DaTra set that is a repagination with the property that all region are sent to a region
 set so that the coproduct of its arrows equals the given region's arrow.
