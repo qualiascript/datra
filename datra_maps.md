@@ -219,7 +219,7 @@ obtain `Y = X >< OrdEm`. Given another `OrdEm'` so that `Y = X >< OrdEm'`, if th
 `E = X n`, `E' = X n'`. Since `X` is a federation, `OrdEm = OrdEm'`.
 
 6.9. The **DaTra Reshuffling** of two DaTra federations `X, Y :: DaTra` so that `Coa X = Coa Y` is the DaTra set
-`Z = X >< (ReInx X Y)`. It is denoted using the `=>` operator, as `Z = X => Y`. 
+`Z = X >< (ReInx X Y)`. 
 
 ## Section II: DaTra Maps
 
@@ -232,9 +232,9 @@ It is denoted `AsciiMap`.
 
 1.3. A **DaTra String** is a DaTra literal enumeration so that given any arrow, its target is the ASCII Map. A **DaTra
 Canonical String** is a string so that given any arrow, let the region of the ASCII Map in its target be
-`(n, k) :: 128 * {\Char\}`, then `48 <= n < 57` or `65 <= n <= 90` or `97 <= n <= 122` or `n = 95`. As such, we
-denote a canonical string by writing the ASCII characters corresponding to each value in sequential order, enclosed by
-`\` characters, for instance, `\String\`.
+`(n, k) :: 128 * {\Char\}`, then `48 <= n < 57` or `65 <= n <= 90` or `97 <= n <= 122` or `n = 95` or `n = 39`. As
+such, we denote a canonical string by writing the ASCII characters corresponding to each value in sequential order,
+enclosed by `\` characters, for instance, `\String\`.
 
 1.4. A **String's Natural Encoding** is defined on region sets as follows: given a DaTra string `Str`, its regions are
 `(n, x, Char) :: Rgo Str`. Then, its natural encoding is the coproduct of `128 ^ n * x` for all `n`. By usual base 128
@@ -246,10 +246,11 @@ and target `B`, and it is a projection of the first component. It is denoted usi
 `\x\ <- N`.
 
 1.6. The **Type Definition Operator** is similar to the imbue operator, but its first argument is a canonical string
-not enclosed in `\`. It uses the `:` symbol, and is defined as `A : B = \A\ <~ B`. A **DaTra Type** is the result of
-the application of the type definition operator. For instance, the **ASCII Character Type** is defined as `Char : 128`.
-In fact, by slight abuse of notation, we will redefine DaTra strings to be enumerations whose target is the ASCII
-Character Type. In practice, a more inclusive encoding such as UTF-8 might be preferred.
+not enclosed in `\`. It uses the `:` symbol, and is defined as `A : B = \A\ <~ B`. A **DaTra Labeled Type** is the
+result of the application of the type definition operator, and `B` is denoted a **DaTra Type**. For instance, the
+**ASCII Character Type** is defined as `Char : 128`. In fact, by slight abuse of notation, we will redefine DaTra
+strings to be enumerations whose target is the ASCII Character Type. In practice, a more inclusive encoding such as
+UTF-8 might be preferred.
 
 1.7. The **Assignment Operator** is defined on a DaTra type, along with a DaTra coalition with origin `1` and target
 as the same target as the DaTra type. In that case, it is the pullback of the two DaTra coalitions. It is denoted using
@@ -281,3 +282,47 @@ provided by the second map in case of conflict, instead of coalizing. It is deno
 instance, `[x : N := 1; y : N; z : N := 2] << [x : N; y : N := 2; z : N := 3]` is equal to
 `[x : N := 1; y : N := 2; z : N := 3]`. Hence, the override operator provides the semantics for overriding
 default values in `DaTra`, with the origins of the arrows of the first map playing the role of the default values.
+
+2.3. The **Binary Sum Operator** is the coproduct of two DaTra maps, which is a coalition regardless of whether the
+original DaTra maps were coalitions. It is denoted using the `+` operator, for instance `5 = 2 + 3`.
+
+2.4. The **Binary Product operator** is the product of two DaTra maps. More specifically, it is the coalition of all
+arrows with origin as an inhabitant of the first map, and target as an inhabitant of the second map. In this context,
+the inhabitant of a map is a total DaTra map. It is denoted using the `*` operator, as `15 = 3 * 5`.
+
+2.5. The **Vertical Sum Operator**, or the **Option Operator**, is defined on any two DaTra maps, and yields a new
+DaTra map whose arrows are DaTra maps of cardinality `2`, whose first arrow is the arrow at the same index in the
+first map, and second arrow is the arrow at the same index in the second map. If either arrow does not exist, it is
+skipped, so that the map at that arrow has cardinality `1`. If both arrows do not exist, the operation stops. We will
+define the operation more rigorously later on. It is denoted using the `|` symbol, as `A | B`. For instance,
+`[x : N := 1; y : N := 2] | [x' : N := 4; y' : N := 3] = [[x : N := 1; x' : N := 4]; [y : N := 2; y' : N := 3]]`.
+Clearly, the vertical sum operator's result is in the coalition of the coproduct of the two DaTra maps.
+
+2.6. The **Horizontal Sum Operator**, or the **Sequential Operator**, is defined on any two DaTra maps, and yields
+a new DaTra map whose first arrow is the first DaTra map, and second arrow is the second DaTra map. It is denoted using
+the `;` operator, as `A ; B`. It has already been implicitly used in the DaTra literal notation. Similarly to the
+vertical sum, the result is in the coalition of the coproduct, and it will be more rigorously defined later on.
+
+2.7. The **Concatenation Operator** is defined on a DaTra literal and a DaTra map, and yields a DaTra map. Let `X` be
+the cardinality of the literal, then for all `x :: X`, the resulting map has as its `x`th arrow the `x`th arrow of the
+literal, and as its `X + y`th arrow the `y`th arrow of the DaTra map. As such, is in the coalition of the coproduct.
+It is denoted using the `,` symbol, so for instance `[x : N, y : N] , [z : N] = [x : N, y : N, z : N]`. In particular,
+on strings, it yields exactly the concatenation of the two strings, so that `\Hello_\, \world\ = \Hello_world\`.
+
+2.8. The **Function Type Operator** is defined on a DaTra map and a DaTra coalition. Let `A, B :: DaTra` so that
+`A : V -> A'` is the DaTra map and `B` is the DaTra coalition. Then, the function type is denoted using the `->`
+symbol, and defined as `A -> B = [A; B; (Coa A') ^ (Coa B)]`, where `^` is the internal homset, written contravariantly
+as to account for the arrow reversal in the adjunction.
+
+2.9. The **Function Assignment Operator** is defined on a function type and a DaTra map, and is denoted using the
+`::=` symbol. Given `A -> B = [A; B; (Coa A') ^ (Coa B)]`, it is defined as
+`A -> B ::= C = [A; B; ((Coa A') ^ (Coa B)) := C]`. A **DaTra function** is the result of the application of the
+function assignment operator.
+
+2.10. The **Function Application Operator** is defined on a DaTra function, along with a DaTra map whose override of the
+origin map exists and is a total map. Then, for `A -> B ::= C`, `A = X -> A'`, denoting the map as `M : X' -> A'`,
+let `V = A >> M`, then `V : 1 -> A'`. In this case, the function application operator yields `R = C . V`, which is an
+inhabitant of `B`, so that `R :: B`. It is denoted by the space symbol, so that for `F = A -> B := C`, `A : V -> A'`,
+`x : V' -> A'`, `R = F x`. The function application operator, at the base level, does not handle repaginating the
+resulting coalition into a DaTra map, however this can be easily obtained by composition. In practical terms, in the
+context of a programming language, it is likely useful for the repagination to be part of the definition.
