@@ -222,6 +222,9 @@ obtain `Y = Reord X OrdEm`. Given another `OrdEm'` so that `Y = Reord X OrdEm'`,
 exists `Z :: DaTra` so that `Z : X -> X'` is a DaTra remapping and `Coa X = Coa Y`. As such, `Y` is itself a DaTra
 remapping.
 
+\# To do: restructuring lemma: two DaTra federations are in a restructure relation if they have paginations to the same
+enumeration.
+
 ## Section II: DaTra Maps
 
 1.1. The **DaTra Natural Numbers Set** is the federation of the total DaTra map of cardinality `N` so that given any
