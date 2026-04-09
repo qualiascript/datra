@@ -322,13 +322,14 @@ It is denoted using the `,` symbol, so for instance `[x : N, y : N] , [z : N] = 
 on strings, it yields exactly the concatenation of the two strings, so that `\Hello_\, \world\ = \Hello_world\`.
 
 3.1. The **Map Application Operator**, or **Map Filling Operator**, of two DaTra maps `Y, X :: DaTra` is defined if
-there is a unique restructuring of `X` denoted `X'`, so that there exists an order embedding `OrdEm : |X'| -> |Y|` so
-that for all `(n, d) :: Rgo X'`, `Y OrdEm n` has the same target as `d`. Furthermore, there is an additional constraint
-that `OrdEm` is unique. In this case, let `Y'` be the DaTra map with cardinality `|Y|` so that for all
-`(n', d') :: Rgo Y'`, if `n' :: Img OrdEm`, for `(n, d) :: Rgo X'` so that `n' = OrdEm n`, `d' = d`, and otherwise,
-`d' = Y n`. Then, the map application of `X` to `Y`, denoted using the `<&` symbol as `Y <& X`, is defined as
-`Y X = Y'`. By definition, `Y' = Y >> Y'`, so that if `X`, `Y` have the same target, `Y <& X = Y << X`. Hence, map
-application is an extension of the override operator to allow the DaTra restructuring of `X` when unique. 
+there is a unique restructuring of `X` denoted `X'`, so that there exists a trivial order embedding
+`OrdEm : id |X'| -> id |Y|` so that for all `(n, d) :: Rgo X'`, `Y OrdEm n` has the same target as `d`. Furthermore,
+there is an additional constraint that `OrdEm` is unique. In this case, let `Y'` be the DaTra map with cardinality
+`|Y|` so that for all`(n', d') :: Rgo Y'`, if `n' :: Img OrdEm`, for `(n, d) :: Rgo X'` so that `n' = OrdEm n`,
+`d' = d`, and otherwise, `d' = Y n`. Then, the map application of `X` to `Y`, denoted using the `<&` symbol as
+`Y <& X`, is defined as `Y X = Y'`. By definition, `Y' = Y >> Y'`, so that if `X`, `Y` have the same target,
+`Y <& X = Y << X`. Hence, map application is an extension of the override operator to allow the DaTra restructuring of
+`X` when unique. 
  
 3.2. The **Function Type Operator** is defined on two DaTra maps, `A, B :: DaTra`. It is denoted using the `->` symbol,
 and defined as follows: let `A : V -> A'`, then `A -> B = (A ; B) <~ ((Coa A') ^ (Coa B))`, where `^` is the internal
@@ -355,4 +356,5 @@ seek to make the space operator eagerly apply a function, as to allow a function
 before application is forced, such as `F X Y .`. DaTra functions are flexible, so that it makes sense for multiple
 related operators to do similar things in different formats.
 
-/# - next up, interval types and slice operator `@`
+/# - TODO: interval types and slice operator `@`; confederation pattern matching; folio patterns, folio sums, prime
+folio sum
