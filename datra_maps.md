@@ -310,16 +310,13 @@ It is denoted using the `,` symbol, so for instance `[x : N, y : N] , [z : N] = 
 on strings, it yields exactly the concatenation of the two strings, so that `\Hello_\, \world\ = \Hello_world\`.
 
 2.8. The **Function Type Operator** is defined on two DaTra maps, `A, B :: DaTra`. It is denoted using the `->` symbol,
-and defined as follows: let `A : V -> A'`, then `A -> B = [A; B; (Coa A') ^ (Coa B)]`, where `^` is the internal
-homset, written contravariantly as to account for the arrow reversal in the adjunction.
+and defined as follows: let `A : V -> A'`, then `A -> B = (A ; B) <~ ((Coa A') ^ (Coa B))`, where `^` is the internal
+homset, written contravariantly as to account for the arrow reversal in the adjunction. A **DaTra Function** is the
+result of applying the assignment operator to a function type, so that for `A -> B := C`, the resulting function is
+a map of form `[[A, B] -> ((Coa A') ^ (Coa B)) := C]`.
 
-2.9. The **Function Assignment Operator** is defined on a function type and a DaTra map, and is denoted using the
-`::=` symbol. Given `A -> B = [A; B; (Coa A') ^ (Coa B)]`, it is defined as
-`A -> B ::= C = [A; B; ((Coa A') ^ (Coa B)) := C]`. A **DaTra function** is the result of the application of the
-function assignment operator.
-
-2.10. The **Function Application Operator** is defined on a DaTra function, along with a DaTra map whose override of the
-origin map exists and is a total map. Then, for `A -> B ::= C`, `A = X -> A'`, denoting the map as `M : X' -> A'`,
+2.9. The **Function Application Operator** is defined on a DaTra function, along with a DaTra map whose override of the
+origin map exists and is a total map. Then, for `A -> B := C`, `A = X -> A'`, denoting the map as `M : X' -> A'`,
 let `V = A >> M`, then `V : 1 -> A'`. Let `B'` be the coalizing morphism `B' : Coa B -> B`. As such, the function
 application operator is defined as `R = B' . C . V`.  It is denoted by the space symbol, so that for
-`F = A -> B ::= C`, `A : V -> A'`, `x : V' -> A'` so that `A << x : 1 -> A'`, we have `R = F x`. 
+`F = A -> B := C`, `A : V -> A'`, `x : V' -> A'` so that `A << x : 1 -> A'`, we have `R = F x`. 
