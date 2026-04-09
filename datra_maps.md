@@ -226,14 +226,14 @@ obtain `Y = X >< OrdEm`. Given another `OrdEm'` so that `Y = X >< OrdEm'`, if th
 region, its arrow is `1`. As such, it is also denoted `N`.
 
 1.2. The **ASCII Map** is the DaTra federation of the total DaTra map of cardinality `N`, so that given any region, its
-arrow is `Char = 1130914162`, which as we will later see, is the natural number encoding for the DaTra string `\Char\`.
+arrow is `1130914162`, which as we will later see, is the natural number encoding for the DaTra string `\Char\`.
 It is denoted `AsciiMap`.
 
 \# Add open / closed interval types definitions
 
 1.3. A **DaTra String** is a DaTra literal enumeration so that given any arrow, its target is the ASCII Map. A **DaTra
 Canonical String** is a string so that given any arrow, let the region of the ASCII Map in its target be
-`(n, k) :: 128 * {Char}`, then `48 <= n < 57` or `65 <= n <= 90` or `97 <= n <= 122` or `n = 95`. As such, we
+`(n, k) :: 128 * {\Char\}`, then `48 <= n < 57` or `65 <= n <= 90` or `97 <= n <= 122` or `n = 95`. As such, we
 denote a canonical string by writing the ASCII characters corresponding to each value in sequential order, enclosed by
 `\` characters, for instance, `\String\`.
 
@@ -246,7 +246,7 @@ canonical string `CaStr` and type `T`, as `CaStr : T`, for instance, `\x\ : N`.
 1.5. A **String's Natural Encoding** is defined on region sets as follows: given a DaTra string `Str`, its regions are
 `(n, x, Char) :: Rgo Str`. Then, its natural encoding is the coproduct of `128 ^ n * x` for all `n`. By usual base 128
 reasoning, given two distinct DaTra strings, their natural encoding is distinct. It is denoted using the infix `StrToN`
-operator, so that `Char = StrToN \Char\`.
+operator, so that `1130914162 = StrToN \Char\`.
 
 1.6. The **DaTra Literal Notation** is a notation system for denoting a DaTra literal. Given any DaTra literal, it
 can be written in full by writing each of its regions, in the sequential order induced by its indexing. Each arrow
