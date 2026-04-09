@@ -207,9 +207,9 @@ some DaTra set.
 in the region set, viewed as a constant presheaf in `[op Dom, Set]`, has trivial federalization. As such, it is a DaTra
 set whose coalizing is a DaTra Federation.
 
-6.7. A **Maximal Extent** of a confederation `X :: DaTra` is the target of the repagination `F : X -> Y`, so that
-`Y` is a confederation and for any other repagination `G : X -> Y'` so that `Y'` is a confederation, `F` has a larger
-or equal page count.
+6.7. A **Maximal Confederation** of a confederation `X :: DaTra` is the target of the repagination `F : X -> Y`, so
+that `Y` is a confederation and for any other repagination `G : X -> Y'` so that `Y'` is a confederation, `F` has a
+larger or equal page count.
 
 7.1. A **DaTra Reordering** of a DaTra set `X : A -> B` given an order embedding `OrdEm : |B| -> C` is the DaTra set
 `Y : A' -> B'` where `B'` is the DaTra set so that for any `x, x' :: |B'|`, `B' x = B x'` where `x' = Img OrdEm x`.
@@ -228,10 +228,10 @@ there exists `Y :: DaTra` so that `OrdEm = ReInx X Y`. Proof: given any order em
 7.3. A **DaTra Restructuring** of a DaTra set `X :: DaTra` is a DaTra set `Y :: DaTra`, `Y : Y' -> X'` so that there
 exists `Z :: DaTra` so that `Z : X -> X'` is a DaTra remapping and `Coa X = Coa Y`. As such, `Y` is itself a DaTra
 remapping. Lemma: if `X, Y :: DaTra` are confederations, `Y` is a restructuring of `X` iff there exists `Z :: DaTra`
-so that `Z` is a maximal extent for both `X` and `Y`. Proof: `Z` has the property that the arrows in its arrow set
-are pairwise disjoint, but there is no DaTra coproduct of arity higher than `1` equal to any arrow. Thus, `Z`'s only
-remapping is `id Z`. Thus, given any other `Z'` that is a remapping of `X` and `Y`, there exists a maximal extent
-`Z_i` so that there is a remapping `Rem: Z' -> Z_i`.
+so that `Z` is a maximal confederation for both `X` and `Y`. Proof: `Z` has the property that the arrows in its arrow
+set are pairwise disjoint, but there is no DaTra coproduct of arity higher than `1` equal to any arrow. Thus, `Z`'s
+only remapping is `id Z`. Thus, given any other `Z'` that is a remapping of `X` and `Y`, there exists a maximal
+confederation `Z_i` so that there is a remapping `Rem: Z' -> Z_i`.
 
 ## Section II: DaTra Maps
 
