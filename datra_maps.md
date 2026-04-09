@@ -348,3 +348,5 @@ fills in values in the origin map. It is denoted by the space symbol, as `F X`. 
 seek to make the space operator eagerly apply a function, as to allow a function to be specified in successive steps
 before application is forced, such as `F X Y .`. DaTra functions are flexible, so that it makes sense for multiple
 related operators to do similar things in different formats.
+
+/# - next up, interval types and slice operator `@`
