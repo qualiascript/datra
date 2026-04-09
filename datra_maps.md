@@ -357,4 +357,4 @@ seek to make the space operator eagerly apply a function, as to allow a function
 before application is forced, such as `F X Y .`. DaTra functions are flexible, so that it makes sense for multiple
 related operators to do similar things in different formats.
 
-/# - TODO: interval types and slice operator `@`; folio patterns, folio sums, prime folio sum
+/# - TODO: interval types and slice operator `@`; folio patterns, folio sums, prime folio sum; dependent products in short; kargs example
