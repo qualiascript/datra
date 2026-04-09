@@ -204,16 +204,16 @@ some DaTra set.
 
 6.6. A **DaTra Reordering** of a DaTra set `X : A -> B` given an order embedding `OrdEm : |B| -> C` is the DaTra set
 `Y : A' -> B'` where `B'` is the DaTra set so that for any `x, x' :: |B'|`, `B' x = B x'` where `x' = Img OrdEm x`.
-Trivially, `Coa X = Coa Y`. It is denoted using the `><` operator, as `Y = X >< OrdEm`.
+Trivially, `Coa X = Coa Y`. It is denoted as `Reord X OrdEm = Y`.
 
 6.7. The **Reindexing** of two DaTra sets `X, Y :: DaTra`, `X: A -> B`, `Y: A' -> B'`, if it exists, is the unique
-order embedding `OrdEm : |B| -> |B'|` so that `Y = X >< OrdEm`. A reindexing exists if for any `x :: |B|` there exists
+order embedding `OrdEm : |B| -> |B'|` so that `Y = Reord X OrdEm`. A reindexing exists if for any `x :: |B|` there exists
 `x' :: |B'|` so that `B x = B' x'`, and for any other `x''` so that `B x = B' x''`, `x' = x''`. It is denoted as
 `ReInx X Y = ReOrd`.
 
 6.8. The **Reindexing Lemma** states that if `X : A -> B` is a DaTra federation, given any order embedding
 `OrdEm : |B| -> C`, there exists `Y :: DaTra` so that `OrdEm = ReInx X Y`. Proof: given any order embedding, one can
-obtain `Y = X >< OrdEm`. Given another `OrdEm'` so that `Y = X >< OrdEm'`, if there existed `(x, d) :: X` so that
+obtain `Y = Reord X OrdEm`. Given another `OrdEm'` so that `Y = Reord X OrdEm'`, if there existed `(x, d) :: X` so that
 `OrdEm x =/= OrdEm' x`, let `E = (OrdEm x, y) :: Rgo Y`, ` E' = (OrdEm' x, y') :: Rgo Y`. Then, given any
 `d' : 1 -> d`, `d' :: E` and `d' :: E'`. However, as `E =/= E'`, there exists `n, n' :: |B|` so that `n =/= n'`,
 `E = X n`, `E' = X n'`. Since `X` is a federation, `OrdEm = OrdEm'`.
@@ -221,7 +221,7 @@ obtain `Y = X >< OrdEm`. Given another `OrdEm'` so that `Y = X >< OrdEm'`, if th
 /# when does this exist? clarify
 
 6.9. The **DaTra Reshuffling** of two DaTra federations `X, Y :: DaTra`, if it exists, is the unique DaTra set
-`Z = X >< (ReInx X Y)`.
+`Z = Reord X (ReInx X Y)`.
 
 6.10. A **DaTra Restructuring** of a DaTra set `X :: DaTra` is a DaTra set `Y :: DaTra`, `Y : Y' -> X'` so that there
 exists `Z :: DaTra` so that `Z : X -> X'` is a DaTra remapping and `Coa X = Coa Y`. As such, `Y` is itself a DaTra
