@@ -320,8 +320,8 @@ there is a unique restructuring of `X` denoted `X'`, so that there exists an ord
 that for all `(n, d) :: Rgo X'`, `Y OrdEm n` has the same target as `d`, and `OrdEm` is unique. In this case, let `Y'`
 be the DaTra map with cardinality `|Y|` so that for all `(n', d') :: Rgo Y'`, if `n' :: Img OrdEm`, for
 `(n, d) :: Rgo X'` so that `n' = OrdEm n`, `d' = d`, and otherwise, `d' = Y n`. Then, the map application of `X` to
-`Y`, denoted using the `<@` symbol as `Y <@ X`, is defined as `Y X = Y'`. By definition, `Y' = Y >> Y'`, so that
-if `X`, `Y` have the same target, `Y <@ X = Y << X`. Hence, map application is an extension of the override operator to
+`Y`, denoted using the `<&` symbol as `Y <& X`, is defined as `Y X = Y'`. By definition, `Y' = Y >> Y'`, so that
+if `X`, `Y` have the same target, `Y <& X = Y << X`. Hence, map application is an extension of the override operator to
 allow the DaTra restructuring of `X` when unique. 
  
 2.9. The **Function Type Operator** is defined on two DaTra maps, `A, B :: DaTra`. It is denoted using the `->` symbol,
@@ -331,20 +331,20 @@ result of applying the assignment operator to a function type, so that for `A ->
 a map of form `[[A, B] -> ((Coa A') ^ (Coa B)) := C]`. The **Origin Map** of a DaTra function `A -> B := C` is `A`,
 and the **Target Map** is `B`.
 
-2.10. The **Function Application Operator**, or **Indexing Operator**, is defined on a DaTra function, along with a
+2.10. The **Function Application Operator**, or **Access Operator**, is defined on a DaTra function, along with a
 DaTra map with the property that the map application of the given map on the origin map yields a total map. Then, for
-`A -> B := C`, `A = X -> A'`, denoting the map as `M : X' -> A'`, let `V = A <@ M`, then `V : 1 -> A'`. Let `B'` be
+`A -> B := C`, `A = X -> A'`, denoting the map as `M : X' -> A'`, let `V = A <& M`, then `V : 1 -> A'`. Let `B'` be
 the coalizing morphism `B' : Coa B -> B`. As such, the function application operator is defined as `R = B' . C . V`. 
-It is denoted by the `@` symbol, so that for `F = A -> B := C`, `A : V -> A'`, `x : V' -> A'` so that
-`A <@ x : 1 -> A'`, we have `R = F @ x`. It can also be denoted in reverse by using the `.` symbol, as `x . F`, in
-which case it is known as the **Access Operator**. 
+It is denoted by the `.` symbol, with the value to be applied as the first argument and function as second argument,
+so that for `F = A -> B := C`, `A : V -> A'`, `x : V' -> A'` so that `A <& x : 1 -> A'`, we have `R = x . F`.
 
 2.11. The **Run Operator**, given a DaTra function `F : A -> B`, is denoted using the postfix `.` symbol, and is
-defined iff `A` is a total map, as `F . = F @ [] = [] . F`. 
+defined iff `A` is a total map, as `F . = [] . F`. 
 
-2.12. The **Specification Operator**, given a DaTra function `F : A -> B` and a DaTra map `X` so that `A <@ X` is
-defined, yields the DaTra function `F : (A <@ X) -> B`. As such, it delays the execution of the function and simply
+2.12. The **Specification Operator**, given a DaTra function `F : A -> B` and a DaTra map `X` so that `A <& X` is
+defined, yields the DaTra function `F : (A <& X) -> B`. As such, it delays the execution of the function and simply
 fills in values in the origin map. It is denoted by the space symbol, as `F X`. As such, if it is defined, we have that
-`F X . = F @ X = X . F`. We do not seek to make the space symbol eagerly apply a function, as this allows a function
-to be specified in successive steps before application is forced. DaTra functions are flexible, so that it makes sense
-for multiple related operators to do similar things in different formats.
+`F X . = X . F = [] . (F X)`. In fact, `F X .` is considered the default notation for function application. We do not
+seek to make the space operator eagerly apply a function, as to allow a function to be specified in successive steps
+before application is forced, such as `F X Y .`. DaTra functions are flexible, so that it makes sense for multiple
+related operators to do similar things in different formats.
