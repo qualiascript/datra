@@ -202,28 +202,23 @@ Note that a DaTra set's region set is always a federation, however the federaliz
 not necessitate the indexing of all arrows. **A DaTra Federation** is a DaTra set that acts as a DaTra federation for
 some DaTra set.
 
-6.6. A **DaTra Reordering** of a DaTra set `X : A -> B` given an order embedding `OrdEm : |B| -> C` is the DaTra set
+7.1. A **DaTra Reordering** of a DaTra set `X : A -> B` given an order embedding `OrdEm : |B| -> C` is the DaTra set
 `Y : A' -> B'` where `B'` is the DaTra set so that for any `x, x' :: |B'|`, `B' x = B x'` where `x' = Img OrdEm x`.
 Trivially, `Coa X = Coa Y`. It is denoted as `Reord X OrdEm = Y`.
 
-6.7. The **Reindexing** of two DaTra sets `X, Y :: DaTra`, `X: A -> B`, `Y: A' -> B'`, if it exists, is the unique
+7.2. The **Reindexing** of two DaTra sets `X, Y :: DaTra`, `X: A -> B`, `Y: A' -> B'`, if it exists, is the unique
 order embedding `OrdEm : |B| -> |B'|` so that `Y = Reord X OrdEm`. A reindexing exists if for any `x :: |B|` there exists
 `x' :: |B'|` so that `B x = B' x'`, and for any other `x''` so that `B x = B' x''`, `x' = x''`. It is denoted as
 `ReInx X Y = ReOrd`.
 
-6.8. The **Reindexing Lemma** states that if `X : A -> B` is a DaTra federation, given any order embedding
+7.3. The **Reindexing Lemma** states that if `X : A -> B` is a DaTra federation, given any order embedding
 `OrdEm : |B| -> C`, there exists `Y :: DaTra` so that `OrdEm = ReInx X Y`. Proof: given any order embedding, one can
 obtain `Y = Reord X OrdEm`. Given another `OrdEm'` so that `Y = Reord X OrdEm'`, if there existed `(x, d) :: X` so that
 `OrdEm x =/= OrdEm' x`, let `E = (OrdEm x, y) :: Rgo Y`, ` E' = (OrdEm' x, y') :: Rgo Y`. Then, given any
 `d' : 1 -> d`, `d' :: E` and `d' :: E'`. However, as `E =/= E'`, there exists `n, n' :: |B|` so that `n =/= n'`,
 `E = X n`, `E' = X n'`. Since `X` is a federation, `OrdEm = OrdEm'`.
 
-/# when does this exist? clarify
-
-6.9. The **DaTra Reshuffling** of two DaTra federations `X, Y :: DaTra`, if it exists, is the unique DaTra set
-`Z = Reord X (ReInx X Y)`.
-
-6.10. A **DaTra Restructuring** of a DaTra set `X :: DaTra` is a DaTra set `Y :: DaTra`, `Y : Y' -> X'` so that there
+7.4. A **DaTra Restructuring** of a DaTra set `X :: DaTra` is a DaTra set `Y :: DaTra`, `Y : Y' -> X'` so that there
 exists `Z :: DaTra` so that `Z : X -> X'` is a DaTra remapping and `Coa X = Coa Y`. As such, `Y` is itself a DaTra
 remapping.
 
@@ -315,7 +310,7 @@ literal, and as its `X + y`th arrow the `y`th arrow of the DaTra map. As such, i
 It is denoted using the `,` symbol, so for instance `[x : N, y : N] , [z : N] = [x : N, y : N, z : N]`. In particular,
 on strings, it yields exactly the concatenation of the two strings, so that `\Hello_\, \world\ = \Hello_world\`.
 
-2.8. The **Map Application Operator**, or **Map Filling Operator**, of two DaTra maps `Y, X :: DaTra` is defined if
+3.1. The **Map Application Operator**, or **Map Filling Operator**, of two DaTra maps `Y, X :: DaTra` is defined if
 there is a unique restructuring of `X` denoted `X'`, so that there exists an order embedding `OrdEm : |X'| -> |Y|` so
 that for all `(n, d) :: Rgo X'`, `Y OrdEm n` has the same target as `d`, and `OrdEm` is unique. In this case, let `Y'`
 be the DaTra map with cardinality `|Y|` so that for all `(n', d') :: Rgo Y'`, if `n' :: Img OrdEm`, for
@@ -324,24 +319,24 @@ be the DaTra map with cardinality `|Y|` so that for all `(n', d') :: Rgo Y'`, if
 if `X`, `Y` have the same target, `Y <& X = Y << X`. Hence, map application is an extension of the override operator to
 allow the DaTra restructuring of `X` when unique. 
  
-2.9. The **Function Type Operator** is defined on two DaTra maps, `A, B :: DaTra`. It is denoted using the `->` symbol,
+3.2. The **Function Type Operator** is defined on two DaTra maps, `A, B :: DaTra`. It is denoted using the `->` symbol,
 and defined as follows: let `A : V -> A'`, then `A -> B = (A ; B) <~ ((Coa A') ^ (Coa B))`, where `^` is the internal
 homset, written contravariantly as to account for the arrow reversal in the adjunction. A **DaTra Function** is the
 result of applying the assignment operator to a function type, so that for `A -> B := C`, the resulting function is
 a map of form `[[A, B] -> ((Coa A') ^ (Coa B)) := C]`. The **Origin Map** of a DaTra function `A -> B := C` is `A`,
 and the **Target Map** is `B`.
 
-2.10. The **Function Application Operator**, or **Access Operator**, is defined on a DaTra function, along with a
+3.3. The **Function Application Operator**, or **Access Operator**, is defined on a DaTra function, along with a
 DaTra map with the property that the map application of the given map on the origin map yields a total map. Then, for
 `A -> B := C`, `A = X -> A'`, denoting the map as `M : X' -> A'`, let `V = A <& M`, then `V : 1 -> A'`. Let `B'` be
 the coalizing morphism `B' : Coa B -> B`. As such, the function application operator is defined as `R = B' . C . V`. 
 It is denoted by the `.` symbol, with the value to be applied as the first argument and function as second argument,
 so that for `F = A -> B := C`, `A : V -> A'`, `x : V' -> A'` so that `A <& x : 1 -> A'`, we have `R = x . F`.
 
-2.11. The **Run Operator**, given a DaTra function `F : A -> B`, is denoted using the postfix `.` symbol, and is
+3.4. The **Run Operator**, given a DaTra function `F : A -> B`, is denoted using the postfix `.` symbol, and is
 defined iff `A` is a total map, as `F . = [] . F`. 
 
-2.12. The **Specification Operator**, given a DaTra function `F : A -> B` and a DaTra map `X` so that `A <& X` is
+3.5. The **Specification Operator**, given a DaTra function `F : A -> B` and a DaTra map `X` so that `A <& X` is
 defined, yields the DaTra function `F : (A <& X) -> B`. As such, it delays the execution of the function and simply
 fills in values in the origin map. It is denoted by the space symbol, as `F X`. As such, if it is defined, we have that
 `F X . = X . F = [] . (F X)`. In fact, `F X .` is considered the default notation for function application. We do not
