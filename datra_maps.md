@@ -155,7 +155,8 @@ Cartographic Atlas Site. It is denoted the `DaTra` topos.
 
 5.5. The **Repagination** of a representable Datra sets morphism `A, B :: DaTra`, `F : A -> B` is a morphism on the
 atlas's region sets `Rep : Rgo A -> (Rgo B) ^ 2` with the property that, by projecting to its indexing, one obtains
-the fiber map of the incorporation `Inc : Rgo B -> Rgo A`.
+the fiber map of the incorporation `Inc : Rgo B -> Rgo A`. The **Repagination's size** is `|A|`, and the
+**Repagination's Page Count** is `|B|`.
 
 5.6. The **Repagination Theorem** states that all DaTra morphisms are repagination. In other words, all DaTra sets are
 representable. Proof: by the universal property, morphisms whose origin is the coproduct of representable DaTra sets
@@ -206,6 +207,10 @@ some DaTra set.
 in the region set, viewed as a constant presheaf in `[op Dom, Set]`, has trivial federalization. As such, it is a DaTra
 set whose coalizing is a DaTra Federation.
 
+6.7. A **Maximal Expansion** of a confederation `X :: DaTra` is the target of the repagination `F : X -> Y`, so that
+`Y` is a confederation and for any other repagination `G : X -> Y'` so that `Y'` is a confederation, `F` has a larger
+or equal page count.
+
 7.1. A **DaTra Reordering** of a DaTra set `X : A -> B` given an order embedding `OrdEm : |B| -> C` is the DaTra set
 `Y : A' -> B'` where `B'` is the DaTra set so that for any `x, x' :: |B'|`, `B' x = B x'` where `x' = Img OrdEm x`.
 Trivially, `Coa X = Coa Y`. It is denoted as `Reord X OrdEm = Y`.
@@ -213,18 +218,20 @@ Trivially, `Coa X = Coa Y`. It is denoted as `Reord X OrdEm = Y`.
 7.2. The **Reindexing** of two DaTra sets `X, Y :: DaTra`, `X: A -> B`, `Y: A' -> B'`, if it exists, is the unique
 order embedding `OrdEm : |B| -> |B'|` so that `Y = Reord X OrdEm`. A reindexing exists if for any `x :: |B|` there
 exists `x' :: |B'|` so that `B x = B' x'`, and for any other `x''` so that `B x = B' x''`, `x' = x''`. It is denoted as
-`ReInx X Y = ReOrd`.
-
-7.3. The **Reindexing Lemma** states that if `X : A -> B` is a DaTra confederation, given any order embedding
-`OrdEm : |B| -> C`, there exists `Y :: DaTra` so that `OrdEm = ReInx X Y`. Proof: given any order embedding, one can
-obtain `Y = Reord X OrdEm`. Given another `OrdEm'` so that `Y = Reord X OrdEm'`, if there existed `(x, d) :: X` so that
+`ReInx X Y = ReOrd`. Lemma: if `X : A -> B` is a DaTra confederation, given any order embedding `OrdEm : |B| -> C`,
+there exists `Y :: DaTra` so that `OrdEm = ReInx X Y`. Proof: given any order embedding, one can obtain
+`Y = Reord X OrdEm`. Given another `OrdEm'` so that `Y = Reord X OrdEm'`, if there existed `(x, d) :: X` so that
 `OrdEm x =/= OrdEm' x`, let `E = (OrdEm x, y) :: Rgo Y`, ` E' = (OrdEm' x, y') :: Rgo Y`. Then, given any
 `d' : 1 -> d`, `d' :: E` and `d' :: E'`. However, as `E =/= E'`, there exists `n, n' :: |B|` so that `n =/= n'`,
 `E = X n`, `E' = X n'`. Since `X` is a confederation, `OrdEm = OrdEm'`.
 
-7.4. A **DaTra Restructuring** of a DaTra set `X :: DaTra` is a DaTra set `Y :: DaTra`, `Y : Y' -> X'` so that there
+7.3. A **DaTra Restructuring** of a DaTra set `X :: DaTra` is a DaTra set `Y :: DaTra`, `Y : Y' -> X'` so that there
 exists `Z :: DaTra` so that `Z : X -> X'` is a DaTra remapping and `Coa X = Coa Y`. As such, `Y` is itself a DaTra
-remapping.
+remapping. Lemma: if `X, Y :: DaTra` are confederations, `Y` is a restructuring of `X` iff there exists `Z :: DaTra`
+so that `Z` is a maximal expansion for both `X` and `Y`. Proof: `Z` has the property that the arrows in its arrow set
+are pairwise disjoint, but there is no DaTra coproduct of arity higher than `1` equal to any arrow. Thus, `Z`'s only
+remapping is `id Z`. Thus, given any other `Z'` that is a remapping of `X` and `Y`, there exists a maximal expansion
+`Z_i` so that there is a remapping `Rem: Z' -> Z_i`.
 
 ## Section II: DaTra Maps
 
