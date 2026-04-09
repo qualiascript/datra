@@ -7,7 +7,7 @@
 1.2. An **Order's Cardinality** given `F : X -> X` is `X`. It is the conatural number that acts as both its domain and
 codomain. Given `A :: Ord`, we denote its cardinality as `|A|`.
 
-1.3. The **category of Orders** is denoted `Ord` and has orders as its objects.
+1.3. The **Category of Orders** is denoted `Ord` and has orders as its objects.
 
 1.4. An **Order Embedding** is a morphism in `Ord`, `Emb : A -> B`. It is a monomorphism `F : |A| -> |B|` with the
 property that for any `x , y :: |A|`, `A x < A y` iff `F A x < F A y`.
@@ -194,36 +194,37 @@ Partial Map** is a DaTra map that is not a DaTra enumeration.
 6.3. A **DaTra Collection** is a DaTra set whose arrows are identity morphisms in `DomSet`. An **Element of a DaTra
 Collection** at index `k :: |DaTraCol|` is defined as `DaTraCol @ k = DaTraFree . (DaTraCoal k)`.
 
-6.4. A **DaTra Remapping** is a DaTra set that is a repagination sending each arrow to an arrow set with the same
-coalition.
+6.4. A **DaTra Remapping** is a DaTra set that is a repagination with the property that all region are sent to a region
+set so that the coproduct of its arrows equals the given region's arrow.
 
 6.5. **The DaTra Federation** of a DaTra set is the coalition of the federalization of the given DaTra set's arrows.
 Note that a DaTra set's region set is always a federation, however the federalization of the DaTra set's arrows may
 not necessitate the indexing of all arrows. **A DaTra Federation** is a DaTra set that acts as a DaTra federation for
 some DaTra set.
 
+6.6. A **DaTra Confederation** is a DaTra set whose **Arrow Set**, defined as the second projection of each region
+in the region set, viewed as a constant presheaf in `[op Dom, Set]`, has trivial federalization. As such, it is a DaTra
+set whose coalizing is a DaTra Federation.
+
 7.1. A **DaTra Reordering** of a DaTra set `X : A -> B` given an order embedding `OrdEm : |B| -> C` is the DaTra set
 `Y : A' -> B'` where `B'` is the DaTra set so that for any `x, x' :: |B'|`, `B' x = B x'` where `x' = Img OrdEm x`.
 Trivially, `Coa X = Coa Y`. It is denoted as `Reord X OrdEm = Y`.
 
 7.2. The **Reindexing** of two DaTra sets `X, Y :: DaTra`, `X: A -> B`, `Y: A' -> B'`, if it exists, is the unique
-order embedding `OrdEm : |B| -> |B'|` so that `Y = Reord X OrdEm`. A reindexing exists if for any `x :: |B|` there exists
-`x' :: |B'|` so that `B x = B' x'`, and for any other `x''` so that `B x = B' x''`, `x' = x''`. It is denoted as
+order embedding `OrdEm : |B| -> |B'|` so that `Y = Reord X OrdEm`. A reindexing exists if for any `x :: |B|` there
+exists `x' :: |B'|` so that `B x = B' x'`, and for any other `x''` so that `B x = B' x''`, `x' = x''`. It is denoted as
 `ReInx X Y = ReOrd`.
 
-7.3. The **Reindexing Lemma** states that if `X : A -> B` is a DaTra federation, given any order embedding
+7.3. The **Reindexing Lemma** states that if `X : A -> B` is a DaTra confederation, given any order embedding
 `OrdEm : |B| -> C`, there exists `Y :: DaTra` so that `OrdEm = ReInx X Y`. Proof: given any order embedding, one can
 obtain `Y = Reord X OrdEm`. Given another `OrdEm'` so that `Y = Reord X OrdEm'`, if there existed `(x, d) :: X` so that
 `OrdEm x =/= OrdEm' x`, let `E = (OrdEm x, y) :: Rgo Y`, ` E' = (OrdEm' x, y') :: Rgo Y`. Then, given any
 `d' : 1 -> d`, `d' :: E` and `d' :: E'`. However, as `E =/= E'`, there exists `n, n' :: |B|` so that `n =/= n'`,
-`E = X n`, `E' = X n'`. Since `X` is a federation, `OrdEm = OrdEm'`.
+`E = X n`, `E' = X n'`. Since `X` is a confederation, `OrdEm = OrdEm'`.
 
 7.4. A **DaTra Restructuring** of a DaTra set `X :: DaTra` is a DaTra set `Y :: DaTra`, `Y : Y' -> X'` so that there
 exists `Z :: DaTra` so that `Z : X -> X'` is a DaTra remapping and `Coa X = Coa Y`. As such, `Y` is itself a DaTra
 remapping.
-
-\# To do: restructuring lemma: two DaTra federations are in a restructure relation if they have repaginations to the
-same enumeration.
 
 ## Section II: DaTra Maps
 
@@ -267,9 +268,9 @@ can be written in full by writing each of its arrows, in the sequential order in
 between regions using the `;` symbol, and enclose the literal starting with `[` and ending with `]`. For instance, this
 is a DaTra literal: `[a : N := 1; b : N * N]`.
 
-1.9. The **Federation Operator** coalizes DaTra federations, but is undefined on DaTra maps that are not DaTra
-federations. It is denoted by enclosing a DaTra map in `{` at the beginning and `}` and the end, and if the DaTra map
-is written in literal notation, it handles literals stripped of their `[]` enclosing. For instance, we have that
+1.9. The **Federation Operator** coalizes DaTra confederations, but is undefined on DaTra maps that are not DaTra
+confederations. It is denoted by enclosing a DaTra map in `{` at the beginning and `}` and the end, and if the DaTra
+map is written in literal notation, it handles literals stripped of their `[]` enclosing. For instance, we have that
 `{a : N; b : N}` is a valid application of the federation operator, but `{N; N}` is not, as it has non-trivial
 federalization. One can still coalize `[N; N]`, however, by direct application of the coalizing comonad, such as
 `Coa [N; N]`. In this context, `Coa` is also denoted the **Coalition Operator**.
