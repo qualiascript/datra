@@ -354,8 +354,7 @@ defined, yields the DaTra function `F : (A <& X) -> B`. As such, it delays the e
 fills in values in the origin map. It is denoted by the space symbol, as `F X`. As such, if it is defined, we have that
 `F X . = X . F = [] . (F X)`. In fact, `F X .` is considered the default notation for function application. We do not
 seek to make the space operator eagerly apply a function, as to allow a function to be specified in successive steps
-before application is forced, such as `F X Y .`. DaTra functions are flexible, so that it makes sense for multiple
-related operators to do similar things in different formats.
+before application is forced, such as `F X Y .`.
 
 /# - TODO: interval types and slice operator `@`; folio patterns, folio sums, prime folio sum; dependent products in
 short; kargs example
