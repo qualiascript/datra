@@ -183,7 +183,8 @@ subobjects of `Y`'s region set federation. Thus, `hom(DaTraFree X, Y) ~= hom(X, 
 Given any `x :: DaTra`, is the result of `Coa x`. Lemma: `Coa` is an idempotent comonad. Proof: as it is a comonad
 induced by a geometric morphism.
 
-6.1. A **DaTra Enumeration**, or **Total DaTra Map** is a DaTra Set whose arrows are domanial sets with origin `1`.
+6.1. A **DaTra Enumeration**, or **Total DaTra Map** is a DaTra Set whose arrows are domanial sets with origin `1`
+and whose target is either not a coalition, or `1`.
 
 6.2. A **DaTra Map** is a DaTra Set with the property that there exists DaTra Enumeration whose coalition is the given
 DaTra Set's coalition. A **DaTra Sequence** is a DaTra Map with the added property that the DaTra enumeration with the
@@ -229,47 +230,54 @@ region, its arrow is `1`. As such, it is also denoted `N`.
 arrow is `1130914162`, which as we will later see, is the natural number encoding for the DaTra string `\Char\`.
 It is denoted `AsciiMap`.
 
-\# Add open / closed interval types definitions
-
 1.3. A **DaTra String** is a DaTra literal enumeration so that given any arrow, its target is the ASCII Map. A **DaTra
 Canonical String** is a string so that given any arrow, let the region of the ASCII Map in its target be
 `(n, k) :: 128 * {\Char\}`, then `48 <= n < 57` or `65 <= n <= 90` or `97 <= n <= 122` or `n = 95`. As such, we
 denote a canonical string by writing the ASCII characters corresponding to each value in sequential order, enclosed by
 `\` characters, for instance, `\String\`.
 
-1.4. A **DaTra Identifier**, given a DaTra map called the **Identifier's Type**, denoted `T`, is the coalition of the
-DaTra federation map whose arrows have as origin the product of a DaTra canonical string and `T`, and as target the
-DaTra string in the first component of the origin. A **Simple Identifier** is a DaTra identifier where the given
-DaTra federation is already a coalition, that is, it has cardinality `1`. It is denoted using the `:` operator for
-canonical string `CaStr` and type `T`, as `CaStr : T`, for instance, `\x\ : N`.
-
-1.5. A **String's Natural Encoding** is defined on region sets as follows: given a DaTra string `Str`, its regions are
+1.4. A **String's Natural Encoding** is defined on region sets as follows: given a DaTra string `Str`, its regions are
 `(n, x, Char) :: Rgo Str`. Then, its natural encoding is the coproduct of `128 ^ n * x` for all `n`. By usual base 128
 reasoning, given two distinct DaTra strings, their natural encoding is distinct. It is denoted using the infix `StrToN`
 operator, so that `1130914162 = StrToN \Char\`.
 
-1.6. The **DaTra Literal Notation** is a notation system for denoting a DaTra literal. Given any DaTra literal, it
-can be written in full by writing each of its regions, in the sequential order induced by its indexing. Each arrow
-is then denoted using the `:=` operator, where `A := B` is the arrow with origin `B` and target `A`. Then, separate
-the arrows using the `;` operator and enclose the sequence by `[` at the beginning and `]` at the end. For instance,
-this is a DaTra literal: `[\a\ : N := 1; \b\ : N * N]`.
+1.5. The **Imbue Operator** given two DaTra coalitions `A, B :: DaTra` is a coalition whose arrow has origin `A * B`
+and target `B`, and it is a projection of the first component. It is denoted using the `<~` symbol, for instance,
+`\x\ <- N`.
 
-1.7. The **Federation Operator** coalizes DaTra federations, but is undefined on DaTra maps that are not DaTra
+1.6. The **Type Definition Operator** is similar to the imbue operator, but its first argument is a canonical string
+not enclosed in `\`. It uses the `:` symbol, and is defined as `A : B = \A\ <~ B`. A **DaTra Type** is the result of
+the application of the type definition operator. For instance, the **ASCII Character Type** is defined as `Char : 128`.
+In fact, by slight abuse of notation, we will redefine DaTra strings to be enumerations whose target is the ASCII
+Character Type. In practice, a more inclusive encoding such as UTF-8 might be preferred.
+
+1.7. The **Assignment Operator** is defined on a DaTra type, along with a DaTra coalition with origin `1` and target
+as the same target as the DaTra type. In that case, it is the pullback of the two DaTra coalitions. It is denoted using
+the `:=` symbol. For instance, `x : N := 3` yields a coalition with origin `\x\` and target as the third arrow of `N`.
+As such, this provides the semantics for assigning labels to values. In this context, `x` is denoted a **Simple
+Identifier**, as it maps one canonical string to its value.
+
+1.8. The **DaTra Literal Notation** is a notation system for denoting a DaTra literal. Given any DaTra literal, it
+can be written in full by writing each of its arrows, in the sequential order induced by its indexing. Then, delineate
+between regions using the `;` symbol, and enclose the literal starting with `[` and ending with `]`. For instance, this
+is a DaTra literal: `[a : N := 1; b : N * N]`.
+
+1.9. The **Federation Operator** coalizes DaTra federations, but is undefined on DaTra maps that are not DaTra
 federations. It is denoted by enclosing a DaTra map in `{` at the beginning and `}` and the end, and if the DaTra map
 is written in literal notation, it handles literals stripped of their `[]` enclosing. For instance, we have that
-`{\a\ : N; \b\ : N}` is a valid application of the federation operator, but `{N; N}` is not, as it has non-trivial
+`{a : N; b : N}` is a valid application of the federation operator, but `{N; N}` is not, as it has non-trivial
 federalization. One can still coalize `[N; N]`, however, by direct application of the coalizing comonad, such as
 `Coa [N; N]`. In this context, `Coa` is also denoted the **Coalition Operator**.
 
-1.8. The **Union Operator** is equivalent to a pullback in the `DaTra` category, and as such is defined on DaTra maps
+2.1. The **Union Operator** is equivalent to a pullback in the `DaTra` category, and as such is defined on DaTra maps
 with isomorphic targets. In case it is defined, its action is to compute the pushout of the origins of each pair of
 arrows and use it as the new arrow origin. It is denoted using the `&` symbol. For instance,
-`[\x\ : N := 1; \y\ : N; \z\ : N := 2] & [\x\ : N; \y\ : N := 2; \z\ : N := 3]` is equal to
-`[\x\ : N := 1; \y\ : N := 2, Coa [\z\ : N := 2, \z\ : N := 3]]`. Note the usage of the coalition operator.
+`[x : N := 1; y : N; z : N := 2] & [x : N; y : N := 2; z : N := 3]` is equal to
+`[x : N := 1; y : N := 2, Coa [z : N := 2, z : N := 3]]`. Note the usage of the coalition operator.
 
-1.9. The **Override Operator** given two DaTra maps, `X, Y :: DaTra` is equivalent to the composition of the projection
+2.2. The **Override Operator** given two DaTra maps, `X, Y :: DaTra` is equivalent to the composition of the projection
 `Pr_Y : X & Y -> Y` with `Y`, `Y . Pr_Y`. As such, it is similar to the union operation, but prefers the values
 provided by the second map in case of conflict, instead of coalizing. It is denoted using the `<<` operator. For
-instance, `[\x\ : N := 1; \y\ : N; \z\ : N := 2] << [\x\ : N; \y\ : N := 2; \z\ : N := 3]` is equal to
-`[\x\ : N := 1; \y\ : N := 2; \z\ : N := 3]`. Hence, the override operator provides the semantics for overriding
+instance, `[x : N := 1; y : N; z : N := 2] << [x : N; y : N := 2; z : N := 3]` is equal to
+`[x : N := 1; y : N := 2; z : N := 3]`. Hence, the override operator provides the semantics for overriding
 default values in `DaTra`, with the origins of the arrows of the first map playing the role of the default values.
