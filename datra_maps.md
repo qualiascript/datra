@@ -332,7 +332,7 @@ there is an additional constraint that `OrdEm` is unique, which is trivially the
 as targets. It is defined as follows: let `Y'` be the DaTra map with cardinality `|Y|` so that for all
 `(n', d') : Rgo Y'`, if `n' : Img OrdEm`, for `(n, d) : Rgo X'` so that `n' = OrdEm n`,`d' = d`, and otherwise,
 `d' = Y n`. Then, the map application of `X` to `Y`, denoted using the `<&` symbol as `[Y <& X]`, is defined as
-`[Y <& X] = Y'`. By definition, `Y' = [Y >> Y']`, so that if `X`, `Y` have the same target, `[Y <& X] = [Y << X]`.
+`[Y <& X] = Y'`. By definition, `Y' = [Y << Y']`, so that if `X`, `Y` have the same target, `[Y <& X] = [Y << X]`.
 Hence, map application is an extension of the override operator to allow the DaTra restructuring of `X` when unique. 
  
 3.2. The **Function Type Operator** is defined on two DaTra maps, `A, B : DaTra`. It is denoted using the `->` symbol,
