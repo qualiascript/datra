@@ -99,7 +99,7 @@ I.4.1. A **Reordering** of an order embedding `A, B : Ord`, `Emb : A -> B` with 
 **Reorder** `Reo : B -> B` is the order embedding with origin `A` and image `I`, where `i : I` iff there exists
 `b : Img Emb` so that `i = Reo b`.
 
-I.4.2. A **Pagination** is an epimorphism `Pag : B -> A` where `A, B : N` and `B > 0`. 
+I.4.2. A **Pagination** is an epimorphism `Pag : B -> A` where `A, B : N`.
 
 I.4.3. A **Pagination's Fiber Map**, given a pagination `Pag : B -> A`, is a monomorphism `FibM : A -> 2 ^ B` so that
 for any `a : A`, `x : FibM a` iff `Pag x = a`. It is denoted `Fib Pag`.
