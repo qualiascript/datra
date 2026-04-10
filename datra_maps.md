@@ -359,4 +359,4 @@ that `[F X .] = [X . F] = [[] . (F X)]`. In fact, `[F X .]` is considered the de
 application. We do not seek to make the space operator eagerly apply a function, as to allow a function to be specified
 in successive steps before application is forced, such as `[F X Y .]`.
 
-/# TODO: function body; interval types and slice operator `@`; folio patterns, folio sums, diagonal sum; future work section
+/# TODO: function body; interval types and slice operator `@`; folio patterns, folio sums, diagonal sum; future work section; intro section
