@@ -457,7 +457,7 @@ II.5.9. The **Diagonal Sum Operator** is defined on any DaTra collection. It is 
 Strategy**, sends `[n : N, k : N]` to the set in the folio pattern's image at `n - k`, so that each such set is ordered
 by `n`. The specific formula for this indexing strategy can be implemented using the anti-diagonal traversal algorithm.
 It is denoted by the `/\` symbol, either in infix notation as `/\ ||C||`, or by delineating the elements of the
-collection, such as `A /\ B /\ C`. For instance, `[[A, B, C] /\ [D, E], [F, G]]`, where the collection of all letters
+collection, such as `A /\ B /\ C`. For instance, `[[A, B, C] /\ [D, E] /\ [F, G]]`, where the collection of all letters
 is a confederation, yields `[[A]; [B, D]; [C, E, F]; [G]]`.
 
 ## Future Work
