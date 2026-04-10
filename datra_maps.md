@@ -149,15 +149,15 @@ conferred by the incorporation precomposition's regional pagination. The local c
 incorporation whose regional pagination is minimal under the chart, which yields another minimal regional pagination
 so that the original chart can be reconstructed by incorporation composition.
 
-I.5.4. The **Category of Data Transformation Maps**, or simply **DaTra Maps**, is the category of sheaves on the
+I.6.1. The **Category of Data Transformation Maps**, or simply **DaTra Maps**, is the category of sheaves on the
 Cartographic Atlas Site. It is denoted the `DaTra` topos.
 
-I.5.5. The **Repagination** of a representable Datra sets morphism `A, B : DaTra`, `F : A -> B` is a morphism on the
+I.6.2. The **Repagination** of a representable Datra sets morphism `A, B : DaTra`, `F : A -> B` is a morphism on the
 atlas's region sets `Rep : Rgo A -> (Rgo B) ^ 2` with the property that, by projecting to its indexing, one obtains
 the fiber map of the incorporation `Inc : Rgo B -> Rgo A`. The **Repagination's size** is `|A|`, and the
 **Repagination's Page Count** is `|B|`.
 
-I.5.6. The **Repagination Theorem** states that all DaTra morphisms are repagination. In other words, all DaTra maps
+I.6.3. The **Repagination Theorem** states that all DaTra morphisms are repagination. In other words, all DaTra maps
 are representable. Proof: by the universal property, morphisms whose origin is the coproduct of representable DaTra
 sets are equivalent to a collection of morphisms from each representable DaTra map. Each representable DaTra map is
 equivalent to its region set, which forms a federation by virtue of being pairwise disjoint at the projection of their
@@ -168,51 +168,51 @@ pagination on the chart containing the collection of orders that navigate by the
 in the pushout's targets. By the Density Theorem, as coproducts and pushouts preserve representability, all DaTra maps
 are representable.
 
-I.5.7. The **DaTra Free Functor** `DaTraFree : DomSet -> DaTra` maps domanial sets to the DaTra maps whose region set
+I.6.4. The **DaTra Free Functor** `DaTraFree : DomSet -> DaTra` maps domanial sets to the DaTra maps whose region set
 has cardinality `1`, and whose unique arrow is the given domanial set. The **DaTra Forgetful Functor**
 `DaTraForget : DaTra -> DomSet` maps DaTra maps to the federation equivalent to its region set. Lemma: `DaTraFree` is
 left adjoint to `DaTraForget`. Proof: given `X : DomSet`, `Y : DaTra`, `hom(DaTraFree X, Y)` consists of
 repaginations `Rep : 1 -> (Rgo Y) ^ 2`, that is `Rep <: Rgo Y`. Furthermore, `hom(X, DaTraForget Y)` consists of the
 subobjects of `Y`'s region set federation. Thus, `hom(DaTraFree X, Y) ~= hom(X, DaTraForget Y)`.
 
-I.5.8. The **Coalizing Geometric Morphism** is the geometric morphism consisting of the pair of `DaTraFree` and
+I.6.5. The **Coalizing Geometric Morphism** is the geometric morphism consisting of the pair of `DaTraFree` and
 `DaTraForget` Lemma: `DaTraFree` and `DaTraForget` form a geometric morphism. Proof: it is sufficient to show that
 `DaTraFree` preserves all limits. This can be trivially seen by reversing all arrows.
 
-I.5.9. The **Coalizing Comonad** is the comonad defined as `Coa = DaTraFree . DaTraForget`. A **DaTra Map's
+I.6.6. The **Coalizing Comonad** is the comonad defined as `Coa = DaTraFree . DaTraForget`. A **DaTra Map's
 Coalition**, Given any `x : DaTra`, is the result of `Coa x`. Lemma: `Coa` is an idempotent comonad. Proof: as it is a
 comonad induced by a geometric morphism.
 
-I.6.1. A **DaTra Enumeration**, or **DaTra Total Map** is a DaTra Map whose arrows are domanial sets with origin `1`.
+I.7.1. A **DaTra Enumeration**, or **DaTra Total Map** is a DaTra Map whose arrows are domanial sets with origin `1`.
 A **DaTra Partial Map** is a DaTra map that is not a DaTra enumeration.
 
-I.6.2. A **DaTra Sequence** is a DaTra Map with cardinality `N`. A **DaTra Literal** is a Datra map that is not a
+I.7.2. A **DaTra Sequence** is a DaTra Map with cardinality `N`. A **DaTra Literal** is a Datra map that is not a
 DaTra sequence. 
 
-I.6.3. A **DaTra Collection** is a DaTra map whose arrows are identity morphisms in `DomSet`. An **Element of a DaTra
+I.7.3. A **DaTra Collection** is a DaTra map whose arrows are identity morphisms in `DomSet`. An **Element of a DaTra
 Collection** at index `k : |DaTraCol|` is defined as `DaTraCol_k = DaTraFree . (DaTraCol k)`.
 
-I.6.4. A **DaTra Remapping** is a DaTra map that is a repagination with the property that all region are sent to a
+I.7.4. A **DaTra Remapping** is a DaTra map that is a repagination with the property that all region are sent to a
 region set so that the coproduct of its arrows equals the given region's arrow.
 
-I.6.5. **The DaTra Federation** of a DaTra map is the coalition of the federalization of the given DaTra map's arrows.
+I.7.5. **The DaTra Federation** of a DaTra map is the coalition of the federalization of the given DaTra map's arrows.
 Note that a DaTra map's region set is always a federation, however the federalization of the DaTra map's arrows may
 not necessitate the indexing of all arrows. **A DaTra Federation** is a DaTra map that acts as a DaTra federation for
 some DaTra map.
 
-I.6.6. A **DaTra Confederation** is a DaTra map whose **Arrow Set**, defined as the second projection of each region
+I.7.6. A **DaTra Confederation** is a DaTra map whose **Arrow Set**, defined as the second projection of each region
 in the region set, viewed as a constant presheaf in `[op Dom, Set]`, has trivial federalization. As such, it is a DaTra
 set whose coalizing is a DaTra Federation.
 
-I.6.7. A **Maximal Confederation** of a confederation `X : DaTra` is the target of the repagination `F : X -> Y`, so
+I.7.7. A **Maximal Confederation** of a confederation `X : DaTra` is the target of the repagination `F : X -> Y`, so
 that `Y` is a confederation and for any other repagination `G : X -> Y'` so that `Y'` is a confederation, `F` has a
 larger or equal page count.
 
-I.7.1. A **DaTra Reordering** of a DaTra map `X : A -> B` given an order embedding `OrdEm : |B| -> C` is the DaTra map
+I.8.1. A **DaTra Reordering** of a DaTra map `X : A -> B` given an order embedding `OrdEm : |B| -> C` is the DaTra map
 `Y : A' -> B'` where `B'` is the DaTra map so that for any `x, x' : |B'|`, `B' x = B x'` where `x' = Img OrdEm x`.
 Trivially, `Coa X = Coa Y`. It is denoted as `Reord X OrdEm = Y`.
 
-I.7.2. The **Reindexing** of two DaTra maps `X, Y : DaTra`, `X: A -> B`, `Y: A' -> B'`, if it exists, is the unique
+I.8.2. The **Reindexing** of two DaTra maps `X, Y : DaTra`, `X: A -> B`, `Y: A' -> B'`, if it exists, is the unique
 order embedding `OrdEm : |B| -> |B'|` so that `Y = Reord X OrdEm`. A reindexing exists if for any `x : |B|` there
 exists `x' : |B'|` so that `B x = B' x'`, and for any other `x''` so that `B x = B' x''`, `x' = x''`. It is denoted as
 `ReInx X Y = ReOrd`. Lemma: if `X : A -> B` is a DaTra confederation, given any order embedding `OrdEm : |B| -> C`,
@@ -222,7 +222,7 @@ there exists `Y : DaTra` so that `OrdEm = ReInx X Y`. Proof: given any order emb
 `d' : 1 -> d`, `d' : E` and `d' : E'`. However, as `E =/= E'`, there exists `n, n' : |B|` so that `n =/= n'`,
 `E = X n`, `E' = X n'`. Since `X` is a confederation, `OrdEm = OrdEm'`.
 
-I.7.3. A **DaTra Restructuring** of a DaTra map `X : DaTra` is a DaTra map `Y : DaTra`, `Y : Y' -> X'` so that there
+I.8.3. A **DaTra Restructuring** of a DaTra map `X : DaTra` is a DaTra map `Y : DaTra`, `Y : Y' -> X'` so that there
 exists `Z : DaTra` so that `Z : X -> X'` is a DaTra remapping and `Coa X = Coa Y`. As such, `Y` is itself a DaTra
 remapping. Lemma: if `X, Y : DaTra` are confederations, `Y` is a restructuring of `X` iff there exists `Z : DaTra`
 so that `Z` is a maximal confederation for both `X` and `Y`. Proof: `Z` has the property that the arrows in its arrow
