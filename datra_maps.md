@@ -9,7 +9,7 @@
 > loss. We show that all DaTra maps are representable by **Atlases**, which have a clearly defined,
 > computationally-friendly structure. In this regard, we define **Domanial Sets** as the underlying data of DaTra maps,
 > and prove that there is a geometric morphism between the DaTra sets topos and the Domanial Maps topos. We provide a 
-> efinition for **DaTra functions**, which utilize DaTra maps to the fullest extent to provide the semantics for
+> definition for **DaTra functions**, which utilize DaTra maps to the fullest extent to provide the semantics for
 > overriding default values in the function's domain, as well as pattern-matching the partially variable argument
 > order. Finally, we introduce the concept of **Folio Sums**, which are able to follow a strategy to combine a
 > potentially countably infinite number of DaTra maps, while ensuring no data loss in the process.
