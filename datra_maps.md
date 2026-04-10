@@ -149,7 +149,7 @@ conferred by the incorporation precomposition's regional pagination. The local c
 incorporation whose regional pagination is minimal under the chart, which yields another minimal regional pagination
 so that the original chart can be reconstructed by incorporation composition.
 
-I.5.4. The **Category of Data Transformation Sets**, or simply **DaTra Maps**, is the category of sheaves on the
+I.5.4. The **Category of Data Transformation Maps**, or simply **DaTra Maps**, is the category of sheaves on the
 Cartographic Atlas Site. It is denoted the `DaTra` topos.
 
 I.5.5. The **Repagination** of a representable Datra sets morphism `A, B : DaTra`, `F : A -> B` is a morphism on the
