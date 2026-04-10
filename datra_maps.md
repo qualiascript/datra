@@ -155,7 +155,7 @@ atlas's region sets `Rep : Rgo A -> (Rgo B) ^ 2` with the property that, by proj
 the fiber map of the incorporation `Inc : Rgo B -> Rgo A`. The **Repagination's size** is `|A|`, and the
 **Repagination's Page Count** is `|B|`.
 
-I.6.3. The **Repagination Theorem** states that all DaTra morphisms are repagination. In other words, all DaTra maps
+I.6.3. The **Repagination Lemma** states that all DaTra morphisms are repagination. In other words, all DaTra maps
 are representable. Proof: by the universal property, morphisms whose origin is the coproduct of representable DaTra
 maps are equivalent to a collection of morphisms from each representable DaTra map. Each representable DaTra map is
 equivalent to its region set, which forms a federation by virtue of being pairwise disjoint at the projection of their
