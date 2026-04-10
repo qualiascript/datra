@@ -152,14 +152,14 @@ so that the original chart can be reconstructed by incorporation composition.
 I.6.1. The **Category of Data Transformation Maps**, or simply **DaTra Maps**, is the category of sheaves on the
 Cartographic Atlas Site. It is denoted the `DaTra` topos.
 
-I.6.2. The **Repagination** of a representable Datra sets morphism `A, B : DaTra`, `F : A -> B` is a morphism on the
+I.6.2. The **Repagination** of a representable DaTra map morphism `A, B : DaTra`, `F : A -> B` is a morphism on the
 atlas's region sets `Rep : Rgo A -> (Rgo B) ^ 2` with the property that, by projecting to its indexing, one obtains
 the fiber map of the incorporation `Inc : Rgo B -> Rgo A`. The **Repagination's size** is `|A|`, and the
 **Repagination's Page Count** is `|B|`.
 
 I.6.3. The **Repagination Theorem** states that all DaTra morphisms are repagination. In other words, all DaTra maps
 are representable. Proof: by the universal property, morphisms whose origin is the coproduct of representable DaTra
-sets are equivalent to a collection of morphisms from each representable DaTra map. Each representable DaTra map is
+maps are equivalent to a collection of morphisms from each representable DaTra map. Each representable DaTra map is
 equivalent to its region set, which forms a federation by virtue of being pairwise disjoint at the projection of their
 indexing. As such, each coproduct of representable DaTra maps has a canonical representation as a domanial set. Given a
 wide pushout of representable DaTra maps, by the universal property and cartography axiom, it is the result of the
@@ -186,7 +186,7 @@ comonad induced by a geometric morphism.
 I.7.1. A **DaTra Enumeration**, or **DaTra Total Map** is a DaTra Map whose arrows are domanial sets with origin `1`.
 A **DaTra Partial Map** is a DaTra map that is not a DaTra enumeration.
 
-I.7.2. A **DaTra Sequence** is a DaTra Map with cardinality `N`. A **DaTra Literal** is a Datra map that is not a
+I.7.2. A **DaTra Sequence** is a DaTra Map with cardinality `N`. A **DaTra Literal** is a DaTra map that is not a
 DaTra sequence. 
 
 I.7.3. A **DaTra Collection** is a DaTra map whose arrows are identity morphisms in `DomSet`. An **Element of a DaTra
@@ -202,7 +202,7 @@ some DaTra map.
 
 I.7.6. A **DaTra Confederation** is a DaTra map whose **Arrow Set**, defined as the second projection of each region
 in the region set, viewed as a constant presheaf in `[op Dom, Set]`, has trivial federalization. As such, it is a DaTra
-set whose coalizing is a DaTra Federation.
+map whose coalizing is a DaTra Federation.
 
 I.7.7. A **Maximal Confederation** of a confederation `X : DaTra` is the target of the repagination `F : X -> Y`, so
 that `Y` is a confederation and for any other repagination `G : X -> Y'` so that `Y'` is a confederation, `F` has a
