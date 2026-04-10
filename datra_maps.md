@@ -15,11 +15,9 @@ I.1.4. An **Order Embedding's Image** given `Emb : A -> B` is the domain of the 
 each `b : B` there exists a `m : B'` so that `M m = b` iff there exists a `a : A` so that `Emb a = b`. It is denoted
 `Img Emb`.
 
-I.1.5. A **Trivial Order** of cardinality `X : N+` is the order `id X`.
+I.1.5. A **Trivial Order** of cardinality `X : N+` is the order `id X`. A **Trivial Order Embedding**, given `X, Y : N+`, is an order embedding on trivial orders `Emb : id X -> id Y`.
 
-I.1.6. A **Trivial Order Embedding**, given `X, Y : N+`, is an order embedding on trivial orders `Emb : id X -> id Y`.
-
-I.1.7. **Ordering Lemma**: given two orders `A, B : Ord` and a subset of `B` denoted `B'`, there exists a unique order
+I.1.6. **Ordering Lemma**: given two orders `A, B : Ord` and a subset of `B` denoted `B'`, there exists a unique order
 embedding with image `B'`. Proof: let `X, Y : A -> B` be order embeddings with image `B'`. Let `X', Y' : A -> B'` be
 isomorphisms so that `X' a = X a` and `Y' a = Y a` for all `a : A`. Then, for the monic `M : B' -> B`, we have that
 `X = M . X'` and `Y = M . Y'`. Let `Z : B' -> |B'|` be an isomorphism so that for all `x, y : B'` so that `x < y`,
@@ -32,7 +30,7 @@ so that `Z' z' = Z z`. Naturally, `z =/= z'`, so that either `z < z'` or `z' < z
 `X'' a < X'' b`, and analogous for `Y` and `Y''`.  We may then consider `X'', Y'' : |B'| -> |id |B'||` by isomorphism,
 and by analogy to `Z`, `X'' = Y''`, so that `X = Y`.
 
-I.1.8. An **Order Embedding's Complement**, given an order embedding `Emb : A -> B` with image `B'`, is the order
+I.1.7. An **Order Embedding's Complement**, given an order embedding `Emb : A -> B` with image `B'`, is the order
 embedding on image `X`, where `x : X` iff it is not the case that `x : B'`. It is denoted `Comp Emb`.
 
 I.2.1. A **Regime** is a morphism `R : X -> A` where `X : N+`, denoted its **Cardinality** as `X = |R|`.
@@ -157,7 +155,7 @@ atlas's region sets `Rep : Rgo A -> (Rgo B) ^ 2` with the property that, by proj
 the fiber map of the incorporation `Inc : Rgo B -> Rgo A`. The **Repagination's size** is `|A|`, and the
 **Repagination's Page Count** is `|B|`.
 
-I.6.3. The **Repagination Theorem** states that all DaTra morphisms are repagination. In other words, all DaTra maps
+I.6.3. The **Repagination Lemma** states that all DaTra morphisms are repagination. In other words, all DaTra maps
 are representable. Proof: by the universal property, morphisms whose origin is the coproduct of representable DaTra
 maps are equivalent to a collection of morphisms from each representable DaTra map. Each representable DaTra map is
 equivalent to its region set, which forms a federation by virtue of being pairwise disjoint at the projection of their
