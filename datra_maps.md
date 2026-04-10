@@ -1,4 +1,18 @@
-# DaTra Maps : A Representable Topos Type Theory for Partial Maps With Partially Variable Argument Order Repagination.
+# DaTra: A Representable Topos Theory for Data Transformation on Partial Maps With Partially Variable Argument Order
+
+### Author: qualiascript
+
+> In this document, we provide the categorical constructions of the `DaTra` topos, whose objects, denoted **DaTra
+> Maps**, are partial maps with partially variable argument order. DaTra maps can have a finite number of arguments,
+> denoted a **DaTra Literal**, or a countably infinite number of arguments, denoted a **DaTra Sequence**. The morphisms
+> in **DaTra**, denoted **repaginations**, restructure DaTra maps while preserving order with or without information
+> loss. We show that all DaTra maps are representable by **Atlases**, which have a clearly defined,
+> computationally-friendly structure. In this regard, we define **Domanial Sets** as the underlying data of DaTra maps,
+> and prove that there is a geometric morphism between the DaTra sets topos and the Domanial Maps topos. We provide a 
+> efinition for **DaTra functions**, which utilize DaTra maps to the fullest extent to provide the semantics for
+> overriding default values in the function's domain, as well as pattern-matching the partially variable argument
+> order. Finally, we introduce the concept of **Folio Sums**, which are able to follow a strategy to combine a
+> potentially countably infinite number of DaTra maps, while ensuring no data loss in the process.
 
 ## Section I: Foundations
 
@@ -15,7 +29,8 @@ I.1.4. An **Order Embedding's Image** given `Emb : A -> B` is the domain of the 
 each `b : B` there exists a `m : B'` so that `M m = b` iff there exists a `a : A` so that `Emb a = b`. It is denoted
 `Img Emb`.
 
-I.1.5. A **Trivial Order** of cardinality `X : N+` is the order `id X`. A **Trivial Order Embedding**, given `X, Y : N+`, is an order embedding on trivial orders `Emb : id X -> id Y`.
+I.1.5. A **Trivial Order** of cardinality `X : N+` is the order `id X`. A **Trivial Order Embedding**, given
+`X, Y : N+`, is an order embedding on trivial orders `Emb : id X -> id Y`.
 
 I.1.6. **Ordering Lemma**: given two orders `A, B : Ord` and a subset of `B` denoted `B'`, there exists a unique order
 embedding with image `B'`. Proof: let `X, Y : A -> B` be order embeddings with image `B'`. Let `X', Y' : A -> B'` be
@@ -79,7 +94,7 @@ matching family has a unique amalgamation, this is isomorphic to the coproduct o
 are associative, the coproduct of representable domanial sets, which are coproducts of atoms, is itself a coproduct of
 atoms. Given a pushout of coproducts of domanial atoms, between `F : A -> B` and `G: A -> C` the result can be
 calculated atom-wise, by creating equivalence classes on isomorphic atoms in `F` and `G` and calculating the coproduct
-of the resulting atom set. By the density theorem, all domanial sets are the result of colimits, which can be composed
+of the resulting atom set. By the Density Theorem, all domanial sets are the result of colimits, which can be composed
 of coproducts and pushouts, thus this is sufficient.
 
 I.3.4. A **Federation** is a collection of domanial sets whose coproduct in the presheaf category `[op Dom, Set]` is
@@ -286,7 +301,9 @@ II.2.1. The **Union Operator** is equivalent to a pullback in the `DaTra` catego
 maps with isomorphic targets. In case it is defined, its action is to compute the pushout of the origins of each pair
 of arrows and use it as the new arrow origin. It is denoted using the `&` symbol. For instance,
 `[[x : N := 1; y : N; z : N := 2] & [x : N; y : N := 2; z : N := 3]]` is equal to
-`[x : N := 1; y : N := 2, >< [z : N := 2, z : N := 3]]`. Note the usage of the coalition operator.
+`[x : N := 1; y : N := 2, >< [z : N := 2, z : N := 3]]`. Note the usage of the coalition operator. The **Safe Union
+Operator**, denoted using the `<>` symbol, has the same action as the union operator but is only defined if there is
+no overlap of distinct values with the same target, that is, no necessity to coalize.
 
 II.2.2. The **Override Operator** given two DaTra maps, `X, Y : DaTra` is equivalent to the composition of the
 projection `Pr_Y : X & Y -> Y` with `Y`, `Y . Pr_Y`. As such, it is similar to the union operation, but prefers the
@@ -302,25 +319,18 @@ II.2.4. The **Binary Product operator** is the product of two DaTra maps. More s
 arrows with origin as an inhabitant of the first map, and target as an inhabitant of the second map. In this context,
 the inhabitant of a map is a total DaTra map. It is denoted using the `*` operator, for instance `[15] = [3 * 5]`.
 
-II.2.5. The **Vertical Sum Operator**, or the **Option Operator**, is defined on any two DaTra maps, and yields a new
-DaTra map whose arrows are DaTra maps of cardinality `2`, whose first arrow is the arrow at the same index in the
-first map, and second arrow is the arrow at the same index in the second map. If either arrow does not exist, it is
-skipped, so that the map at that arrow has cardinality `1`. If both arrows do not exist, the operation stops. We will
-define the operation more rigorously later on. It is denoted using the `|` symbol, as `[A | B]`. For instance,
-`[[x : N := 1; y : N := 2] | [x' : N := 4; y' : N := 3]] = [[x : N := 1; x' : N := 4]; [y : N := 2; y' : N := 3]]`.
-Clearly, the vertical sum operator's result is in the coalition of the coproduct of the two DaTra maps.
-
-II.2.6. The **Horizontal Sum Operator**, or the **Sequential Operator**, is defined on any two DaTra maps, and yields
+II.2.5. The **Sequential Operator**, or **Horizontal Sum Operator**, is defined on any two DaTra maps, and yields
 a new DaTra map whose first arrow is the first DaTra map, and second arrow is the second DaTra map. It is denoted using
-the `;` operator, as `A ; B`. It has already been implicitly used in the DaTra literal notation. Similarly to the
-vertical sum, the result is in the coalition of the coproduct, and it will be more rigorously defined later on.
-Trivially, all DaTra maps are the potentially infinite sequential sum of coalitions.
+the `;` operator, as `A ; B`. It has already been implicitly used in the DaTra literal notation. Clearly, the result is
+in the coalition of the coproduct. Horizontal sums will be more rigorously defined later on. Trivially, all DaTra maps
+are the potentially countably infinite sequential sum of coalitions.
 
-II.2.7. The **Concatenation Operator** is defined on a DaTra literal and a DaTra map, and yields a DaTra map. Let `X`
+II.2.6. The **Concatenation Operator** is defined on a DaTra literal and a DaTra map, and yields a DaTra map. Let `X`
 be the cardinality of the literal, then for all `x : X`, the resulting map has as its `x`th arrow the `x`th arrow of
 the literal, and as its `X + y`th arrow the `y`th arrow of the DaTra map. As such, is in the coalition of the
 coproduct. It is denoted using the `,` symbol, so for instance `[[x : N, y : N]] , [z : N]] = [x : N, y : N, z : N]`.
 In particular, it yields the concatenation of the two strings, so that `[\Hello_\, \world\] = [\Hello_world\]`.
+Similarly to the horizontal sum operator, it will be more rigorously defined later on.
 
 II.3.1. The **Map Application Operator**, or **Map Filling Operator**, of two DaTra maps `Y, X : DaTra` is defined if
 there is a unique restructuring of `X` denoted `X'`, so that there exists a trivial order embedding
@@ -336,7 +346,7 @@ II.3.2. The **Function Type Operator** is defined on two DaTra maps, `A, B : DaT
 symbol, and defined as follows: let `A : V -> A'`, let `F = (Coa A') ^ (Coa B)`, where `^` is the internal homset,
 applied contravariantly as to account for the arrow reversal in the adjunction, then `[A -> B] = [(A ; B) <~ F]`, A
 **DaTra Function** is the result of applying the assignment operator to a function type, so that for `[A -> B := C]`,
-the resulting function is a map of form `[[A, B] -> F := C]`. The **Origin Map** of a DaTra function `[A -> B := C]`
+the resulting function is a map of form `[[A, B] -> [F := C]]`. The **Origin Map** of a DaTra function `[A -> B := C]`
 is `A`, and the **Target Map** is `B`.
 
 II.3.3. The **Function Application Operator**, or **Access Operator**, is defined on a DaTra function, along with a
@@ -356,5 +366,115 @@ that `[F X .] = [X . F] = [[] . (F X)]`. In fact, `[F X .]` is considered the de
 application. We do not seek to make the space operator eagerly apply a function, as to allow a function to be specified
 in successive steps before application is forced, such as `[F X Y .]`.
 
-/# TODO: function body; interval types and slice operator `@`; folio patterns, folio sums, diagonal sum; future work
-section; intro section
+II.3.6. The **Functional Assignment Operator**, given a DaTra function type and a fitting DaTra function, has a similar
+action to the assignment operator, but is not defined if the left side is not a function, and has additional
+functionality. It is denoted using the `::=` symbol, as `F ::= f`. On the right side of the operator, the simple
+identifiers of the function type's origin map are introduced as immutable values, so that they can be utilized as part
+of the function body. Additionally, the **Context Operator**, which is defined only on the right side of `::=`, is
+denoted as `%`, and provides the fully specified origin map as an immutable value. For instance, a binary addition
+function can be written as `[sum : [a : N, b : N] -> N := a + b]`.
+
+II.3.7. A **DaTra Injective Function** has the property that, for all total maps with target as the origin map, the
+function sends it to a different value. A **DaTra Surjective Function** has the property that, for all total maps with
+target as the target map, there is a total map with target in the origin map that is sent to it. a **DaTra Isomorphic
+Function** is a DaTra injective function that is a DaTra surjective function. Note that the existence of an isomorphic
+function between DaTra maps does not make the DaTra maps isomorphic, since it is not a morphism in DaTra.
+
+II.4.1. The **Collapse Operator**, given any DaTra map `M : A -> B`, yields the DaTra map `id B`. As such, it obtains
+a DaTra collection from a DaTra map by forgetting the arrow's origins. It is denoted by enclosing a DaTra map in
+`||` on both sides, such as `[|| X ||]`.
+
+II.4.2. The **Interval Operator** is defined on DaTra natural numbers and has an infix and postfix version, so
+that it accepts either one or two numbers. In both cases, it is denoted using the `..` symbol. In the infix version,
+`[A .. B]` yields the DaTra map whose arrow at index `k` is `A + k`, and so that all arrows have a value smaller than
+`B`. In the postfix version, `[A ..]` is similar, but imposes no restrictions on the largest value. One is also able
+to combine different intervals by concatenation, such as `[2..9, 8..10]`. A DaTra map that is obtainable by the
+concatenation of intervals is denoted a **DaTra Index Map**, and it is a DaTra collection. In particular, a coalition
+of one natural number, such as `[3]`, is an index map.
+
+II.4.3. The **Slice Operator** is defined on a DaTra map along with an index map, and yields a DaTra map whose arrow
+at index `k` is the arrow of the DaTra map at the index provided by the arrow of the index map at `k`. It is undefined
+if any of the values in the index map are out of bounds for the DaTra map's indices. It is denoted using the `@`
+operator, as `[M @ i]`. As such, the slice operator provides the semantics for accessing a map at a collection of
+indices, or in the simplest case, at one specific index. In combination with the context operator `%`, one can utilize
+unlabelled values in a function body, such as `[sum : [N, N] -> N ::= (% @ 0) + (% @ 1)]`. In practice, the origin map
+with unlabeled values could be transformed first into a labeled version, before being utilized in the function body,
+but this is a theoretical example of the necessity for slice operators.
+
+II.5.1. An **Ordered Index Map** is a DaTra index map of pairwise disjoint values, so that there exists a trivial
+order embedding with origin as the cardinality of the map, and target as the map's arrow set.
+
+II.5.2. A **Folio Strategy** is a DaTra function `[F : N -> N]` with the property that there exists an ordered index
+map of cardinality `N` so that, by slicing and then collapsing the function, one obtains an index map with no values
+equal to `0`. A **Sliced Folio Strategy** is the result of slicing a folio strategy with an ordered index map selecting
+all arrows whose targets are not `0`.
+
+II.5.3. A **Folio Pattern**, given a Folio Strategy, is a DaTra map with origin `[N]` and target as a subset of `[N]`,
+which can be encodable as a function `[F : N -> (N -> 2)]`, so that for all `n :: N`, `F n` has the cardinality of the
+value of the sliced folio strategy at `n`. Additionally, the folio pattern, seen as a pagination, must be navigable by
+the trivial chart. There requirement mean that, given any Folio Strategy, it has a unique Folio Pattern.
+
+II.5.4. A **DaTra Folio** is the result of slicing a folio pattern with an ordered indexed map. As such, given any
+folio strategy, one can obtain a folio by slicing its unique folio pattern.
+
+II.5.5. An **Indexing Strategy** is a DaTra injective function `[F : [N, N] -> N]`. For clarity, we may label the
+arguments in the origin map as follows: `[F : [n : N, k : N] -> N]`. An **Indexing Tactic** is a DaTra injective
+function `[F : [n : X, k : N] -> N]`, where `X` is a natural number, denoted the **Indexing Tactic's Cardinality**. 
+
+II.5.6. A **Folio Sum**, given a DaTra collection literal, a folio strategy and an indexing tactic of the same or
+higher cardinality as the collection, is the DaTra map in the collection's coalition defined as follows: first, create
+the map with origin as an ordered indexed map, so that each arrow sends the natural number to the total map with target
+`[n : X, k : N]` the indexing tactic sends to that number. We can consider this map as a function. Compose this
+function with the function that sends total maps with target `[n : X, k : N]` to the collection of cardinality `1`
+with origin as `\Arrow\` and target as the `k`th arrow of the `n`th element. If such an arrow does not exist, the
+function sends the total map to the terminal DaTra map, `[]`. Then, we collapse this function, obtaining what we denote
+the collection literal's **Collection of Arrows**, where some arrows are missing. Obtain the folio strategy's folio
+pattern, and slice it on `0..K` where `K` is the cardinality of the collection of arrows. Then, construct the remapping
+obtained by sending each element of the folio pattern's arrow targets to the target of the collection of arrows sliced
+at that value, removing the element if the arrow does not exist. Finally, slice the remapping with an ordered index
+map so that the arrows selected are the ones not sent to the terminal object. The origin of the remapping is then the
+folio sum. As such, the horizontal sum and concatenation operations are instances of folio sums.
+
+II.5.7. The **Vertical Sum Operator** is defined on a non-terminal DaTra literal collection, let us denote its
+cardinality as `C`. Then, the **Vertical Folio Strategy** of cardinality `C` sends each `x :: N` to `C`. The **Vertical
+Indexing Tactic** of cardinality `C` sends `[n : C, k : N]` to `k * C + n`. Thus, the vertical sum is the folio sum
+on the vertical folio strategy and the vertical indexing tactic. It is denoted using the `|` symbol, either prefix as
+`| ||Col||`, or by writing the elements of the collection in order delineated by `|`, such as `A | B | C`. For instance,
+`[[x : N := 1, y : N := 2] | [x' : N := 4, y' : N := 3]] = [[x : N := 1, x' : N := 4]; [y : N := 2, y' : N := 3]]`.
+
+II.5.8. A **Prime Folio Sum** is a Folio Sum whose indexing tactic is an indexing strategy. As such, it is able to 
+handle DaTra collections that are sequences, whose elements are themselves sequences. The naming is by analogy with the
+infinite sequence of prime numbers, where each prime number yields an infinite sequence of prime powers, inducing an
+isomorphism to the positive integers by prime factorization. In fact, this yields a valid indexing strategy, given
+`[n : N, k : N]`, by writing `n` in base 2, selecting the primes at each index, and sending it to the `k`th number with
+the given prime factors. As such, this can be denoted the **Canonical Prime Folio Sum**, which utilizes the **Trivial
+Folio Strategy** sending `n :: N` to `1`. The canonical prime folio sum is of largely theoretical interest due to its
+computational complexity, and as such it does not have an operator. Given any two DaTra maps `A`, `B`, a prime folio
+sum may be used in order to obtain a DaTra sequence in the coalition of `A * B`, containing all its inhabitants.
+
+II.5.9. The **Diagonal Sum Operator** is defined on any DaTra collection. It is a prime folio sum defined on the
+**Identity Folio Strategy**, which is defined as `id N`. Its indexing strategy, denoted the **Anti-Diagonal Indexing
+Strategy**, sends `[n : N, k : N]` to the set in the folio pattern's image at `n - k`, so that each such set is ordered
+by `n`. The specific formula for this indexing strategy can be implemented using the anti-diagonal traversal algorithm.
+It is denoted by the `/\` symbol, either in infix notation as `/\ ||C||`, or by delineating the elements of the
+collection, such as `A /\ B /\ C`. For instance, `[[A, B, C] /\ [D, E], [F, G]]`, where the collection of all letters
+is a confederation, yields `[[A]; [B, D]; [C, E, F]; [G]]`.
+
+## Future Work
+
+> This document is merely an introductory exploration of the `DaTra` topos, and there is a lot more to research about
+> its mathematical aspects. Furthermore, while we have provided an informal glance at a DaTra type theory, it is by
+> no means complete or formal. In particular, the dependent products in DaTra have not been explored, although they
+> exist by virtue of it being a topos. We believe DaTra provides the right semantics for **Dependent Identifiers**,
+> wherein the value of the identifier varies based on value provided. DaTra maps with dependent identifiers can be
+> shown to be confederations by constructing the identifiers to be constant in slices starting from 0, and making
+> the slices differ. Alternatievely, it can be shwon in other slices provided the variability of the identiifers is
+> itself structured in slices. We believe the algorithm for map filling confederations, provided that their elements
+> are not coalitions whose maximal confederation is a sequence, has `O(n)` complexity, where `n` is the cardinality
+> of the maximal federation. It can be constructed by keeping track of the so-called **Symmetry Zones**, where
+> argument order is variable. We believe DaTra is also the correct construction for the first-class handling of what
+> in Python is denoted `*Args` and `**Kwargs`, by utilizing dependent products in the correct manner. We also believe
+> it can act as a foundation for so-called **Intraidentifiers**, which are identifiers visible within a function's body
+> but not during function call, by transforming the data before it is received. In general, we believe exploration of
+> the `DaTra` topos can act as a source for innovative PL semantics, by regarding identifiers, arguments, partial maps
+> and partially variable argument order as first class.
