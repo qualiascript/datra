@@ -401,7 +401,7 @@ unlabelled values in a function body, such as `[sum : [N, N] -> N ::= (% @ 0) + 
 with unlabeled values could be transformed first into a labeled version, before being utilized in the function body,
 but this is a theoretical example of the necessity for slice operators.
 
-II.5.1. An **Ordered Index Map** is a DaTra index map of pairwise disjoint values, so that there exists a trivial
+II.5.1. An **Ordered Index Map** is a DaTra index map that is a confederation, so that there exists a trivial
 order embedding with origin as the cardinality of the map, and target as the map's arrow set.
 
 II.5.2. A **Folio Strategy** is a DaTra function `[F : N -> N]` with the property that there exists an ordered index
