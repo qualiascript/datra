@@ -7966,6 +7966,20 @@
       "haskell_declaration": "preserveIdentityHomMap",
       "lean_namespace": "Datra.Executable.Atlas.TransposalAction",
       "lean_declaration": "identity_agrees"
+    },
+    {
+      "id": "ATLASHOM-SYMBOLIC-OBJECT-MAP",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Atlas/Morphism/Internal.hs",
+      "haskell_declaration": "mapSymbolicHomElement",
+      "lean_namespace": "Datra.Executable.Atlas.Hom",
+      "lean_declaration": "symbolicObject"
+    },
+    {
+      "id": "ATLASHOM-MATERIALIZED-SYMBOLIC-OBJECT",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Atlas/Morphism/Internal.hs",
+      "haskell_declaration": "materializeAtlasHomObjects",
+      "lean_namespace": "Datra.Executable.Atlas.Hom",
+      "lean_declaration": "materialize_symbolicObject"
     }
   ],
   "modules": [

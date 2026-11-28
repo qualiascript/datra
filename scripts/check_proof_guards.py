@@ -1288,6 +1288,18 @@ MATERIALIZATION_PUBLIC_SOURCE = r"""
 module MaterializationPublicGuard where
 import Atlas
 import Atlas.Materialization
+import PageElements.Structure (SomePageElement)
+
+{-@ observedSymbolicMap :: witness:AtlasWitness source -> hom:AtlasHom source target
+      -> occurrence:SomePageElement (AtlasObjectPaginationScope source)
+      -> {result:SomePageElement (AtlasObjectPaginationScope target) |
+           result == mapSymbolicHomElement witness hom occurrence} @-}
+observedSymbolicMap :: AtlasWitness source -> AtlasHom source target
+  -> SomePageElement (AtlasObjectPaginationScope source)
+  -> SomePageElement (AtlasObjectPaginationScope target)
+observedSymbolicMap witness hom occurrence =
+  materializeAtlasHomObjects witness hom occurrence `seq`
+    mapAtlasMorphismObject (materializeAtlasHom witness hom) occurrence
 
 {-@ observedMaterialization :: witness:AtlasWitness source -> hom:AtlasHom source target
       -> {morphism:AtlasMorphism (AtlasObjectAtlasScope source) (AtlasObjectAtlasScope target)
@@ -1434,6 +1446,11 @@ def materialization_guard(name, old, new):
 
 
 MATERIALIZATION_PUBLIC_GUARDS = {
+    "materialization preserves the symbolic object map": materialization_guard(
+        "observedSymbolicMap", "result == mapSymbolicHomElement witness hom occurrence",
+        "result /= mapSymbolicHomElement witness hom occurrence"),
+    "materialization map agreement cannot prove False": materialization_guard(
+        "observedSymbolicMap", "result == mapSymbolicHomElement witness hom occurrence", "False"),
     "symbolic recovery requires compatible materialization": materialization_guard(
         "observedSymbolicRecovery", "HomCompatible witness hom", "True"),
     "symbolic recovery requires actual source ownership": materialization_guard(

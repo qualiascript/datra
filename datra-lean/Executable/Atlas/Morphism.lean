@@ -500,6 +500,26 @@ theorem Morphism.mapObject_interpretation {X Y : Atlas} (f : Morphism X Y) (x : 
 def Hom.mapObject {X Y : Atlas} (f : Hom X Y) (x : X.Element) : Y.Element :=
   f.materialize.mapObject x
 
+/-- Direct traversal of symbolic syntax. The Atlas indices retain the owners
+that Haskell recovers from its source and intermediate witnesses. -/
+-- ALIGN: ATLASHOM-SYMBOLIC-OBJECT-MAP.
+def Hom.symbolicObject {X Y : Atlas} : Hom X Y → X.Element → Y.Element
+  | .primitive operation, x => operation.mapObject x
+  | .identity, x => x.normalize
+  | .composite second first, x => second.symbolicObject (first.symbolicObject x)
+
+-- ALIGN: ATLASHOM-MATERIALIZED-SYMBOLIC-OBJECT.
+theorem Hom.materialize_symbolicObject {X Y : Atlas} (hom : Hom X Y) :
+    hom.materialize.mapObject = hom.symbolicObject := by
+  induction hom with
+  | primitive => rfl
+  | identity => rfl
+  | composite second first ihSecond ihFirst =>
+      funext source
+      change second.materialize.mapObject (first.materialize.mapObject source) =
+        second.symbolicObject (first.symbolicObject source)
+      rw [ihFirst, ihSecond]
+
 def TransposalElement.mapMorphism {X Y : Atlas} (f : Morphism X Y) (x : X.TransposalElement) :
     Y.TransposalElement := ⟨f.mapObject x.val, f.mapObject_target_normalized x.val⟩
 
