@@ -506,7 +506,7 @@ that Haskell recovers from its source and intermediate witnesses. -/
 def Hom.symbolicObject {X Y : Atlas} : Hom X Y → X.Element → Y.Element
   | .primitive operation, x => operation.mapObject x
   | .identity, x => x.normalize
-  | .composite second first, x => second.symbolicObject (first.symbolicObject x)
+  | .composite second first, x => Hom.symbolicObject second (Hom.symbolicObject first x)
 
 -- ALIGN: ATLASHOM-MATERIALIZED-SYMBOLIC-OBJECT.
 theorem Hom.materialize_symbolicObject {X Y : Atlas} (hom : Hom X Y) :
@@ -516,8 +516,9 @@ theorem Hom.materialize_symbolicObject {X Y : Atlas} (hom : Hom X Y) :
   | identity => rfl
   | composite second first ihSecond ihFirst =>
       funext source
-      change second.materialize.mapObject (first.materialize.mapObject source) =
-        second.symbolicObject (first.symbolicObject source)
+      change Morphism.mapObject (Hom.materialize second)
+        (Morphism.mapObject (Hom.materialize first) source) =
+        Hom.symbolicObject second (Hom.symbolicObject first source)
       rw [ihFirst, ihSecond]
 
 def TransposalElement.mapMorphism {X Y : Atlas} (f : Morphism X Y) (x : X.TransposalElement) :

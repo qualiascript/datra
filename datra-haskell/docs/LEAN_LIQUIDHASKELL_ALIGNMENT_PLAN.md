@@ -332,8 +332,13 @@ transposal elements. Primitive syntax stores a checked native/Hom mapping
 certificate on accepted sources; construction from either an action or an
 existing Hom supplies it. The identity packet retains its included Hom and a
 checked normalized-source mapping certificate alongside its insertion and
-witness transport. General native execution agreement still requires symbolic
-composition preservation and induction over the retained certificates. Public-client checks exercise the indexed
+witness transport. The materializer has a checked pointwise object-map agreement with a direct
+symbolic traversal. Identity index transport is shared by both traversals,
+and the composite materializer retains checked ownership evidence without
+evaluating those proof terms. Lean proves the same recursive object-map
+equation. General native execution agreement still requires preservation of
+that traversal under symbolic identity removal and reassociation, followed by
+induction over the retained native certificates. Public-client checks exercise the indexed
 constructor, its exact materialized payload, and construction followed by the
 native/Hom agreement proof. Rejection checks require both the native-map and
 included-payload certificates, preserve the inverse obligations, and reject

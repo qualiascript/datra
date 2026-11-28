@@ -7971,15 +7971,15 @@
       "id": "ATLASHOM-SYMBOLIC-OBJECT-MAP",
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Atlas/Morphism/Internal.hs",
       "haskell_declaration": "mapSymbolicHomElement",
-      "lean_namespace": "Datra.Executable.Atlas.Hom",
-      "lean_declaration": "symbolicObject"
+      "lean_namespace": "Datra.Executable.Atlas",
+      "lean_declaration": "Hom.symbolicObject"
     },
     {
       "id": "ATLASHOM-MATERIALIZED-SYMBOLIC-OBJECT",
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Atlas/Morphism/Internal.hs",
       "haskell_declaration": "materializeAtlasHomObjects",
-      "lean_namespace": "Datra.Executable.Atlas.Hom",
-      "lean_declaration": "materialize_symbolicObject"
+      "lean_namespace": "Datra.Executable.Atlas",
+      "lean_declaration": "Hom.materialize_symbolicObject"
     }
   ],
   "modules": [
@@ -8113,19 +8113,21 @@
         "homTargetOwner",
         "mapAtlasMorphismObject",
         "symbolicHomSourceOwner",
-        "symbolicHomTargetOwner"
+        "symbolicHomTargetOwner",
+        "mapSymbolicHomElement",
+        "identityAtlasMorphism",
+        "composeAtlasMorphisms",
+        "materializeAtlasHom",
+        "retainMaterialization"
       ],
       "refinements": [
         "withAtlasMorphismImage",
-        "identityAtlasMorphism",
-        "composeAtlasMorphisms",
         "identityAtlasHom",
         "composeAtlasHoms",
         "atlasHomFor",
         "atlasMorphismTargetWitness",
         "atlasMorphismTargetWitnessFor",
         "targetAtlasWitness",
-        "materializeAtlasHom",
         "withAtlasMorphismAction",
         "withIdentityAtlasMorphismAction",
         "atlasMorphismSourceWitness",
@@ -8140,7 +8142,13 @@
         "symbolicHomComposeOwned",
         "primitiveMorphismObjectAgrees",
         "compositeMorphismObjectAgrees",
-        "identityMorphismObjects"
+        "identityMorphismObjects",
+        "identityAtlasMorphism",
+        "composeAtlasMorphisms",
+        "materializeAtlasHom",
+        "retainMaterialization",
+        "identityHomMorphism",
+        "materializeAtlasHomObjects"
       ],
       "lean_target": "Datra.Executable.Atlas.Morphism",
       "coverage": "partial",
@@ -8156,8 +8164,8 @@
       "opaque_reflected": [
         "composeAtlasHoms",
         "targetAtlasWitness",
-        "materializeAtlasHom",
-        "identityAtlasMorphismAction"
+        "identityAtlasMorphismAction",
+        "identityHomMorphism"
       ],
       "measures": [
         "morphismOwnersCompatible",
@@ -12238,7 +12246,6 @@
       "predicates": [],
       "refinement_aliases": [],
       "opaque_reflected": [
-        "normalizeSomeAtlasElement",
         "atlasMorphism"
       ],
       "measures": [],
