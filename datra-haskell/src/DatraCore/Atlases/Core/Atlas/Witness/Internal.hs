@@ -15,7 +15,7 @@ module Atlas.Witness.Internal
   , AtlasOwner, atlasOwner, atlasWitnessOwner
   , AtlasWitness, AtlasWitnessData (..), atlasWitnessFor, atlasWitnessData, atlasWitness, withAtlasWitnessData, withAtlasWitness
   , atlasWitnessElementValid, normalizeAtlasWitnessElement, atlasWitnessNormalizeValid
-  , atlasWitnessOwnerAgrees, atlasOwnersMembershipAgrees, atlasOwnersMapDataAgree
+  , atlasWitnessOwnerAgrees, atlasOwnersMembershipAgrees, atlasOwnersMapDataAgree, atlasWitnessOwnersEqual
   ) where
 
 import Atlas.Internal
@@ -190,3 +190,17 @@ atlasOwnersMembershipAgrees _ _ _ = ()
 atlasOwnersMapDataAgree :: Atlas a s d o f -> Atlas a s d o2 f2
   -> PageElementArrow s source target -> ()
 atlasOwnersMapDataAgree _ _ _ = ()
+
+-- | Index evidence is unique; the complete owner determines the witness.
+{-@ atlasObjectEqualitiesEqual :: first:AtlasObjectEquality object a s d
+      -> second:AtlasObjectEquality object a s d -> {first == second} @-}
+atlasObjectEqualitiesEqual :: AtlasObjectEquality object a s d -> AtlasObjectEquality object a s d -> ()
+atlasObjectEqualitiesEqual AtlasObjectEquality AtlasObjectEquality = ()
+
+-- ALIGN: ATLAS-WITNESS-OWNER-INJECTIVE.
+{-@ atlasWitnessOwnersEqual :: first:AtlasWitnessData object a s d
+      -> second:{AtlasWitnessData object a s d | atlasWitnessOwner second == atlasWitnessOwner first}
+      -> {first == second} @-}
+atlasWitnessOwnersEqual :: AtlasWitnessData object a s d -> AtlasWitnessData object a s d -> ()
+atlasWitnessOwnersEqual (AtlasWitness first _) (AtlasWitness second _) =
+  atlasObjectEqualitiesEqual first second

@@ -327,7 +327,11 @@ retains both the actual action map and the exact primitive Hom payload; the
 public `atlasMorphism` constructor retains the supplied action's complete raw
 object map. General native execution agreement still requires the Hom-based
 constructor case, agreement between witnesses with the same complete owner,
-and symbolic composition preservation.
+and symbolic composition preservation. Public-client checks exercise the indexed
+constructor, its exact materialized payload, and construction followed by the
+native/Hom agreement proof. Rejection checks require both the native-map and
+included-payload certificates, preserve the inverse obligations, and reject
+contradictory observations and false conclusions.
 
 Complete-action identity uses the checked `identityAtlasMorphismAction`
 constructor. It retains both actual owners, the raw identity object callback,

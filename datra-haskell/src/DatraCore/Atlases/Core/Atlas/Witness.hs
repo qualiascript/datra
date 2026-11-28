@@ -15,7 +15,7 @@ module Atlas.Witness
   , AtlasOwner, atlasOwner, atlasWitnessOwner
   , AtlasWitness, AtlasWitnessData, atlasWitnessFor, atlasWitnessData, atlasWitness, withAtlasWitnessData, withAtlasWitness
   , atlasWitnessElementValid, normalizeAtlasWitnessElement, atlasWitnessNormalizeValid
-  , atlasWitnessOwnerAgrees, atlasOwnersMembershipAgrees, atlasOwnersMapDataAgree
+  , atlasWitnessOwnerAgrees, atlasOwnersMembershipAgrees, atlasOwnersMapDataAgree, atlasWitnessOwnersEqual
   ) where
 
 import Atlas.Witness.Internal
@@ -26,7 +26,7 @@ import Atlas.Witness.Internal
   )
 
 import qualified Atlas.Witness.Internal as Internal
-  (atlasWitnessFor, atlasWitnessData, atlasWitness, withAtlasWitnessData, withAtlasWitness, atlasWitnessNormalizeValid, atlasWitnessOwnerAgrees, atlasOwnersMembershipAgrees, atlasOwnersMapDataAgree)
+  (atlasWitnessFor, atlasWitnessData, atlasWitness, withAtlasWitnessData, withAtlasWitness, atlasWitnessNormalizeValid, atlasWitnessOwnerAgrees, atlasOwnersMembershipAgrees, atlasOwnersMapDataAgree, atlasWitnessOwnersEqual)
 import Atlas.Internal (Atlas, atlasPageElements, normalizeAtlasElement, atlasAcceptsDatum, mapAtlasData)
 import PageElements (PageElement, pageElementTraceValid)
 import PageElements.Structure (PageElementArrow, arrowSource, arrowTarget)
@@ -109,3 +109,10 @@ atlasOwnersMembershipAgrees = Internal.atlasOwnersMembershipAgrees
 atlasOwnersMapDataAgree :: Atlas a s d o f -> Atlas a s d o2 f2
   -> PageElementArrow s source target -> ()
 atlasOwnersMapDataAgree = Internal.atlasOwnersMapDataAgree
+
+-- | Preserve witness identity when the entire stored owner agrees.
+{-@ atlasWitnessOwnersEqual :: first:AtlasWitnessData object a s d
+      -> second:{AtlasWitnessData object a s d | atlasWitnessOwner second == atlasWitnessOwner first}
+      -> {first == second} @-}
+atlasWitnessOwnersEqual :: AtlasWitnessData object a s d -> AtlasWitnessData object a s d -> ()
+atlasWitnessOwnersEqual = Internal.atlasWitnessOwnersEqual

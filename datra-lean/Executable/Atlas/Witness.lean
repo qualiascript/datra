@@ -70,6 +70,18 @@ def atlasWitness (owner : Atlas) : AtlasWitness := ⟨owner⟩
 
 def atlasWitnessOwner (witness : AtlasWitness) : AtlasOwner := atlasOwner witness.owner
 
+/-- A complete owner determines its witness; index evidence contributes no data. -/
+-- ALIGN: ATLAS-WITNESS-OWNER-INJECTIVE.
+theorem AtlasWitness.owner_injective (first second : AtlasWitness)
+    (same : atlasWitnessOwner first = atlasWitnessOwner second) : first = second := by
+  cases first with
+  | mk first =>
+    cases second with
+    | mk second =>
+      have owners : first = second := congrArg AtlasOwner.value same
+      cases owners
+      rfl
+
 -- ALIGN: ATLAS-WITNESS-INDEXED-OWNER.
 -- ALIGN: ATLAS-WITNESS-CONSTRUCTION.
 -- ALIGN: ATLAS-WITNESS-RAW-CONSTRUCTION.
