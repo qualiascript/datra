@@ -6,18 +6,19 @@
 {-@ LIQUID "--ple" @-}
 {-@ LIQUID "--higherorder" @-}
 {-@ LIQUID "--etabeta" @-}
+{-@ opaque-reflect normalizeSomeAtlasElement @-}
 
 -- | Genuine elements relative to an actual owning Atlas presentation.
 module AtlasTransposal.Element
   ( AtlasTransposalElement, TransposalElementData
-  , transposalElementSource, transposalElementValid
+  , transposalElementSource, transposalElementValid, transposalElementNormalized
   , transposalElementAt, withTransposalElementOf
   , transposalWitnessElementValid, transposalWitnessOwnerAgrees
   , transposalWitnessDomainAgrees, transposalWitnessDomainsAgree
   , transposalOwnersAgree
   ) where
 
-import Atlas (Atlas, atlasPageElements, normalizeAtlasElement,
+import Atlas (Atlas, atlasPageElements, normalizeAtlasElement, normalizeSomeAtlasElement, normalizeSomeAtlasElementRetains,
   normalizeAtlasElementTraceValid, atlasCoherenceIdempotent)
 import AtlasTransposal.Element.Internal
   (AtlasTransposalElement, TransposalElementData (..))
@@ -123,3 +124,10 @@ transposalWitnessDomainsAt :: AtlasWitnessData object a s d -> AtlasWitnessData 
   -> AtlasObjectEquality object a s d -> Atlas a s d o f -> ()
 transposalWitnessDomainsAt first second _ owner =
   transposalWitnessDomainAgrees first owner `seq` transposalWitnessDomainAgrees second owner
+
+-- ALIGN: ATLAS-TRANSPOSAL-NORMALIZED-SOURCE.
+{-@ transposalElementNormalized :: owner:Atlas a s d o f
+      -> source:{TransposalElementData a s d | transposalElementValid owner source}
+      -> {normalizeSomeAtlasElement owner (transposalElementSource source) == transposalElementSource source} @-}
+transposalElementNormalized :: Atlas a s d o f -> TransposalElementData a s d -> ()
+transposalElementNormalized owner (AtlasTransposalElement source) = normalizeSomeAtlasElementRetains owner source

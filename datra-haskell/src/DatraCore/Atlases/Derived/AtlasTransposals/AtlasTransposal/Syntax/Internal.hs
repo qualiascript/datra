@@ -19,7 +19,7 @@ module AtlasTransposal.Syntax.Internal
   , atlasTransposalLeftInverse, identityAtlasTransposal, identityAtlasTransposalRetains
   , composeAtlasTransposals, composeAtlasTransposalsRetains
   , atlasTransposalLeftIdentity, atlasTransposalRightIdentity, atlasTransposalAssociativity
-  , atlasTransposalHom, atlasTransposalHomOwned
+  , atlasTransposalHom, atlasTransposalHomOwned, identityAtlasTransposalHomObject
   ) where
 
 import Atlas (atlasHomTargetObjectEquality, identityAtlasHom, composeAtlasHoms, AtlasHom, AtlasObjectAtlasScope, AtlasObjectPaginationScope, AtlasObjectCellData)
@@ -27,7 +27,8 @@ import Atlas.Materialization (symbolicHomSourceOwner, symbolicHomTargetOwner,
   symbolicHomTargetMatches, symbolicHomComposeOwned, targetAtlasWitness, homTargetOwner)
 import Atlas.Witness (AtlasWitness, AtlasOwner, atlasOwner, atlasWitnessOwner, atlasWitnessFor)
 import AtlasTransposal.Element (AtlasTransposalElement, transposalElementValid,
-  transposalWitnessElementValid, transposalWitnessOwnerAgrees)
+  transposalWitnessElementValid, transposalWitnessOwnerAgrees, transposalElementSource)
+import AtlasTransposal.Objects (identityAtlasHomObject, mapAtlasHomObject)
 import AtlasTransposal.Action
   (TransposalAction, transposalActionSource, transposalActionTarget,
    mapTransposalAction, transposalActionPreimage, transposalActionLeftInverse)
@@ -525,3 +526,15 @@ atlasTransposalPreimageAssociativity third second _ target =
     Just middle -> case atlasTransposalPreimage second middle of
       Nothing -> ()
       Just _ -> ()
+
+-- | The canonical native identity and its included Hom agree on owning elements.
+-- ALIGN: ATLAS-TRANSPOSAL-IDENTITY-HOM-OBJECT.
+{-@ identityAtlasTransposalHomObject :: witness:AtlasWitness object
+      -> identity:{AtlasTransposal object object | identity == identityAtlasTransposal}
+      -> source:{AtlasTransposalElement object | transposalWitnessElementValid witness source}
+      -> {transposalElementSource (mapAtlasTransposalObject identity source)
+           == transposalElementSource (mapAtlasHomObject witness (atlasTransposalHom identity) source)} @-}
+identityAtlasTransposalHomObject :: AtlasWitness object -> AtlasTransposal object object -> AtlasTransposalElement object -> ()
+identityAtlasTransposalHomObject witness identity source =
+  identityAtlasTransposalRetains identity source `seq`
+  identityAtlasHomObject witness identityAtlasHom source

@@ -41,7 +41,7 @@ module Atlas.Internal
   , atlasFolio
   , atlasPageElements
   , atlasCardinality
-  , normalizeAtlasElement
+  , normalizeAtlasElement, normalizeSomeAtlasElement, normalizeSomeAtlasElementRetains
   , normalizeAtlasArrow
   , atlasNormalizationArrow
   , atlasNormalizationAgrees
@@ -1204,3 +1204,16 @@ atlasCoherenceIdempotent
 atlasCoherenceIdempotent owner =
   normalizePageElementIdempotentAt (atlasDataFinalPage (storedAtlasData owner))
     (atlasDataTraceLimit (storedAtlasData owner))
+
+-- | Normalize an occurrence while retaining its hidden cell identity.
+-- ALIGN: ATLAS-RAW-OBJECT-NORMALIZATION.
+{-@ reflect normalizeSomeAtlasElement @-}
+normalizeSomeAtlasElement :: Atlas a s d o f -> SomePageElement s -> SomePageElement s
+normalizeSomeAtlasElement owner (SomePageElement source) = SomePageElement (normalizeAtlasElement owner source)
+
+-- | The existential observation retains the exact normalized typed occurrence.
+-- ALIGN: ATLAS-RAW-OBJECT-NORMALIZATION-RETAINS.
+{-@ normalizeSomeAtlasElementRetains :: owner:Atlas a s d o f -> source:PageElement s object
+      -> {normalizeSomeAtlasElement owner (SomePageElement source) == SomePageElement (normalizeAtlasElement owner source)} @-}
+normalizeSomeAtlasElementRetains :: Atlas a s d o f -> PageElement s object -> ()
+normalizeSomeAtlasElementRetains _ _ = ()

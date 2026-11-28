@@ -10,7 +10,7 @@ module Atlas.Materialization
   , atlasMorphismSourceWitness, sourceAtlasWitness
   , symbolicHomSourceOwner, symbolicHomTargetOwner
   , symbolicHomSourceMatches, symbolicHomTargetMatches
-  , symbolicHomComposeOwned, symbolicHomOwners, atlasHomFor
+  , symbolicHomComposeOwned, symbolicHomOwners, atlasHomFor, identityMorphismObjects
   ) where
 
 import Atlas.Morphism.Internal
@@ -19,4 +19,4 @@ import Atlas.Morphism.Internal
   , atlasMorphismSourceWitness, sourceAtlasWitness
   , symbolicHomSourceOwner, symbolicHomTargetOwner
   , symbolicHomSourceMatches, symbolicHomTargetMatches
-  , symbolicHomComposeOwned, symbolicHomOwners, atlasHomFor )
+  , symbolicHomComposeOwned, symbolicHomOwners, atlasHomFor, identityMorphismObjects )

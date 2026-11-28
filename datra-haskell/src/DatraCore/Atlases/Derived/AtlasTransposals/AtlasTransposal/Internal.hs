@@ -21,7 +21,7 @@ module AtlasTransposal.Internal
   , withAtlasTransposalElement
   , atlasTransposalElementLT
   , atlasTransposal
-  , atlasTransposalHom, atlasTransposalHomOwned
+  , atlasTransposalHom, atlasTransposalHomOwned, identityAtlasTransposalHomObject
   , atlasTransposalSourceValid
   , atlasTransposalPathValid, atlasTransposalPathSource
   , atlasTransposalSourceOwner, atlasTransposalTargetOwner
@@ -66,7 +66,7 @@ import AtlasTransposal.Syntax.Internal
   , atlasTransposalLeftInverse, identityAtlasTransposal, identityAtlasTransposalRetains
   , composeAtlasTransposals, composeAtlasTransposalsRetains
   , atlasTransposalLeftIdentity, atlasTransposalRightIdentity, atlasTransposalAssociativity
-  , atlasTransposalHom, atlasTransposalHomOwned )
+  , atlasTransposalHom, atlasTransposalHomOwned, identityAtlasTransposalHomObject )
 import qualified AtlasTransposal.Syntax.Internal as Syntax (atlasTransposalMapValid, atlasTransposalOwnedPath)
 import AtlasTransposal.Element.Internal
   (AtlasTransposalElement, TransposalElementData (..))

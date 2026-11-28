@@ -14,7 +14,7 @@
 -- | Symbolic Atlas syntax, materialization, and checked endpoint retention.
 module Atlas.Morphism.Internal
   ( AtlasMorphism (..), AtlasMorphismImage (..), AtlasHom (..), AtlasEquality (..)
-  , atlasMorphism, withAtlasMorphismImage, identityAtlasMorphism, composeAtlasMorphisms
+  , atlasMorphism, withAtlasMorphismImage, materializedImageObject, identityAtlasMorphism, composeAtlasMorphisms
   , identityAtlasHom, composeAtlasHoms, atlasHom, atlasHomFor, atlasHomTargetObjectEquality
   , materializeAtlasHom, atlasMorphismTargetWitness, targetAtlasWitness
   , atlasMorphismSourceWitness, sourceAtlasWitness
@@ -23,12 +23,13 @@ module Atlas.Morphism.Internal
   , symbolicHomSourceMatches, symbolicHomTargetMatches
   , symbolicHomComposeOwned
   , symbolicHomOwners
-  , withAtlasMorphismAction, mapAtlasMorphismObject
+  , withAtlasMorphismAction, mapAtlasMorphismObject, identityMorphismObjects
   ) where
-import Atlas.Internal (Atlas)
+import Atlas.Internal (Atlas, normalizeSomeAtlasElement)
+import Atlas.Witness (atlasWitnessOwnerAgrees)
 import Atlas.Morphism
   ( AtlasMorphismAction, atlasMorphismSource, atlasMorphismTarget
-  , identityAtlasMorphismAction, composeAtlasMorphismActions, composeAtlasMorphismElements
+  , identityAtlasMorphismAction, identityAtlasMorphismElements, composeAtlasMorphismActions, composeAtlasMorphismElements
   , mapAtlasMorphismActionElement, CompositeAtlasObjectMap, compositeActionObject
   , mapAtlasMorphismActionObject )
 import Atlas.Witness.Internal
@@ -37,7 +38,7 @@ import Atlas.Witness.Internal
    AtlasOwner, atlasOwner, atlasWitnessOwner, atlasWitness, atlasWitnessData)
 import Data.Kind (Type)
 import DomanialInsertion (DomanialInsertion)
-import PageElements.Structure (PageElement, SomePageElement)
+import PageElements.Structure (PageElement, SomePageElement (..))
 import Atlas.Morphism.Equality.Internal (AtlasEquality (..))
 import Data.Type.Equality ((:~:) (Refl))
 import Control.Category (Category (..))
@@ -60,6 +61,12 @@ data AtlasMorphismImage
        } -> AtlasMorphismImage targetScope sourceCellData targetCellData sourceObject
 
 -- | Eliminate the hidden target-cell identity of a mapped Atlas cell.
+-- ALIGN: ATLAS-MATERIALIZED-IMAGE-ELIMINATION.
+{-@ withAtlasMorphismImage :: image:AtlasMorphismImage ts sd td source
+      -> (forall target.
+           occurrence:{PageElement ts target | SomePageElement occurrence == materializedImageObject image}
+           -> DomanialInsertion (sd source) (td target) -> result)
+      -> result @-}
 withAtlasMorphismImage
   :: AtlasMorphismImage
        targetScope sourceCellData targetCellData sourceObject
@@ -72,6 +79,11 @@ withAtlasMorphismImage
   -> result
 withAtlasMorphismImage (AtlasMorphismImage target insertion) useImage =
   useImage target insertion
+
+-- ALIGN: ATLAS-MATERIALIZED-IMAGE-OBJECT.
+{-@ reflect materializedImageObject @-}
+materializedImageObject :: AtlasMorphismImage ts sd td source -> SomePageElement ts
+materializedImageObject (AtlasMorphismImage target _) = SomePageElement target
 
 type role AtlasMorphism nominal nominal nominal nominal nominal nominal
 data AtlasMorphism
@@ -124,7 +136,7 @@ atlasMorphism = PrimitiveAtlasMorphism
       -> {result:AtlasMorphism a a s s d d |
            morphismSourceOwner result == atlasOwner owner
            && morphismTargetOwner result == atlasOwner owner
-           && morphismOwnersCompatible result} @-}
+           && morphismOwnersCompatible result && morphismIsIdentity result} @-}
 identityAtlasMorphism
   :: Atlas a s d o f
   -> AtlasMorphism a a s s d d
@@ -140,6 +152,7 @@ identityAtlasMorphism = IdentityAtlasMorphism
       -> {result:AtlasMorphism sa ta ss ts sd td |
            morphismSourceOwner result == morphismSourceOwner first
            && morphismTargetOwner result == morphismTargetOwner second
+           && not (morphismIsIdentity result)
            && (morphismOwnersCompatible result <=>
              (morphismOwnersCompatible first && morphismOwnersCompatible second
                && morphismTargetOwner first == morphismSourceOwner second))} @-}
@@ -180,7 +193,7 @@ data AtlasHom source target
       (AtlasHom source middle)
 
 -- | The symbolic identity used by the ordinary Atlas category.
-{-@ identityAtlasHom :: {hom:AtlasHom object object | symbolicHomCompatible hom && symbolicHomSourceOwner hom == Nothing && symbolicHomTargetOwner hom == Nothing} @-}
+{-@ identityAtlasHom :: {hom:AtlasHom object object | symbolicHomCompatible hom && symbolicHomSourceOwner hom == Nothing && symbolicHomTargetOwner hom == Nothing && symbolicHomMaterializesIdentity hom} @-}
 identityAtlasHom :: AtlasHom object object
 identityAtlasHom = IdentityAtlasHom (AtlasEquality Refl)
 
@@ -299,12 +312,14 @@ targetAtlasWitness sourceWitness (CompositeAtlasHom second first) =
 {-@ opaque-reflect materializeAtlasHom @-}
 -- ALIGN: ATLASHOM-MATERIALIZED-OWNERS.
 -- ALIGN: ATLASHOM-SYMBOLIC-MATERIALIZATION-COMPATIBLE.
+-- ALIGN: ATLASHOM-MATERIALIZED-IDENTITY-CASE.
 {-@ materializeAtlasHom :: witness:AtlasWitness source -> hom:AtlasHom source target
       -> {morphism:AtlasMorphism (AtlasObjectAtlasScope source) (AtlasObjectAtlasScope target)
            (AtlasObjectPaginationScope source) (AtlasObjectPaginationScope target)
            (AtlasObjectCellData source) (AtlasObjectCellData target) |
            morphismSourceOwner morphism == homSourceOwner witness hom
            && morphismTargetOwner morphism == homTargetOwner witness hom
+           && (morphismIsIdentity morphism <=> symbolicHomMaterializesIdentity hom)
            && (SymbolicHomOwned witness hom <=> (morphismOwnersCompatible morphism && morphismSourceOwner morphism == atlasWitnessOwner witness))} @-}
 materializeAtlasHom
   :: AtlasWitness source
@@ -381,7 +396,7 @@ homTargetOwner witness (CompositeAtlasHom second first) =
 mapAtlasMorphismObject :: AtlasMorphism sa ta ss ts sd td -> SomePageElement ss -> SomePageElement ts
 mapAtlasMorphismObject (PrimitiveAtlasMorphism action) source = mapAtlasMorphismActionElement action source
 mapAtlasMorphismObject (IdentityAtlasMorphism owner) source =
-  mapAtlasMorphismActionElement (identityAtlasMorphismAction owner) source
+  normalizeSomeAtlasElement owner source
 mapAtlasMorphismObject (CompositeAtlasMorphism second first) source =
   mapAtlasMorphismObject second (mapAtlasMorphismObject first source)
 
@@ -424,14 +439,14 @@ withAtlasMorphismAction (CompositeAtlasMorphism second first) useAction =
              atlasOwner (atlasMorphismSource action) == atlasOwner owner
              && atlasOwner (atlasMorphismTarget action) == atlasOwner owner}
            -> (source:SomePageElement s -> {mapAtlasMorphismActionElement action source
-                == mapAtlasMorphismActionElement (identityAtlasMorphismAction owner) source})
+                == normalizeSomeAtlasElement owner source})
            -> result)
       -> result @-}
 withIdentityAtlasMorphismAction :: Atlas a s d o f
   -> (forall m so sf to tf. AtlasMorphismAction m a a s s d d so sf to tf
         -> (SomePageElement s -> ()) -> result)
   -> result
-withIdentityAtlasMorphismAction owner useAction = useAction (identityAtlasMorphismAction owner) (primitiveMorphismObjectAgrees (identityAtlasMorphismAction owner))
+withIdentityAtlasMorphismAction owner useAction = useAction (identityAtlasMorphismAction owner) (identityAtlasMorphismElements owner)
 
 -- | Recover the actual source independently of complete-action evaluation.
 -- ALIGN: ATLAS-MORPHISM-SOURCE-WITNESS.
@@ -607,3 +622,29 @@ compositeMorphismObjectAgrees :: (SomePageElement ms -> SomePageElement ts)
 compositeMorphismObjectAgrees _ _ second first combined firstLaw secondLaw source =
   firstLaw source `seq` secondLaw (mapAtlasMorphismActionElement first source) `seq`
     composeAtlasMorphismElements second first combined source
+
+{-@ measure morphismIsIdentity :: AtlasMorphism sa ta ss ts sd td -> Bool
+      morphismIsIdentity (PrimitiveAtlasMorphism action) = false
+      morphismIsIdentity (IdentityAtlasMorphism owner) = true
+      morphismIsIdentity (CompositeAtlasMorphism second first) = false
+  @-}
+
+{-@ measure symbolicHomMaterializesIdentity :: AtlasHom source target -> Bool
+      symbolicHomMaterializesIdentity (PrimitiveAtlasHom sourceEquality targetEquality morphism) = morphismIsIdentity morphism
+      symbolicHomMaterializesIdentity (IdentityAtlasHom equality) = true
+      symbolicHomMaterializesIdentity (CompositeAtlasHom second first) = false
+  @-}
+
+-- | Compare identity execution through its retained owner, without exposing
+-- the constructor's hidden origin and final-page carrier types to the caller.
+-- ALIGN: ATLAS-MATERIALIZED-IDENTITY-OBJECTS.
+{-@ identityMorphismObjects :: morphism:{AtlasMorphism a a s s d d | morphismIsIdentity morphism}
+      -> owner:{Atlas a s d o f | atlasOwner owner == morphismSourceOwner morphism}
+      -> source:SomePageElement s
+      -> {mapAtlasMorphismObject morphism source == normalizeSomeAtlasElement owner source} @-}
+identityMorphismObjects :: AtlasMorphism a a s s d d -> Atlas a s d o f -> SomePageElement s -> ()
+identityMorphismObjects (PrimitiveAtlasMorphism _) _ _ = ()
+identityMorphismObjects (IdentityAtlasMorphism storedOwner) owner (SomePageElement source) =
+  atlasWitnessOwnerAgrees (atlasWitnessData owner) storedOwner source `seq`
+  atlasWitnessOwnerAgrees (atlasWitnessData owner) owner source
+identityMorphismObjects (CompositeAtlasMorphism _ _) _ _ = ()

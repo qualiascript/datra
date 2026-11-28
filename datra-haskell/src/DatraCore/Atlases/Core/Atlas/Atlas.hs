@@ -54,7 +54,7 @@ module Atlas
   , atlasFolio
   , atlasPageElements
   , atlasCardinality
-  , normalizeAtlasElement
+  , normalizeAtlasElement, normalizeSomeAtlasElement, normalizeSomeAtlasElementRetains
   , normalizeAtlasElementTraceValid
   , atlasAcceptsDatumNormalized
   , normalizeAtlasArrow
@@ -87,6 +87,7 @@ module Atlas
   , identityAtlasMorphismPreservesArrow
   , atlasObjectMap
   , withAtlasMorphismImage
+  , materializedImageObject
   , atlasMorphism
   , atlasMorphismPagination
   , mapAtlasMorphismElement
@@ -154,10 +155,10 @@ import Atlas.Internal
   , mapAtlasData
   , normalizeAtlasArrow
   , normalizeAtlasDatum
-  , normalizeAtlasElement
+  , normalizeAtlasElement, normalizeSomeAtlasElement
   , withAtlasPageChain
   )
-import qualified Atlas.Internal as Internal (atlasDataAt, atlasDescriptionMap, atlasNormalizationAgrees, atlasArrowNormalizationAgrees, atlasPresentation, withAtlasPresentation, normalizeAtlasElementTraceValid, atlasAcceptsDatumNormalized, atlasNormalizationArrow, mapAtlasDataNormalized, normalizeAtlasArrowTraceValid)
+import qualified Atlas.Internal as Internal (atlasDataAt, atlasDescriptionMap, atlasNormalizationAgrees, atlasArrowNormalizationAgrees, atlasPresentation, withAtlasPresentation, normalizeAtlasElementTraceValid, atlasAcceptsDatumNormalized, atlasNormalizationArrow, mapAtlasDataNormalized, normalizeAtlasArrowTraceValid, normalizeSomeAtlasElementRetains)
 import Atlas.Morphism
   ( AtlasMorphismAction
   , AtlasObjectMap
@@ -186,14 +187,14 @@ import Atlas.Witness
 import Atlas.Morphism.Internal
   ( AtlasMorphism, AtlasMorphismImage, AtlasHom, identityAtlasHom, composeAtlasHoms
   , atlasMorphism, atlasHom, atlasHomTargetObjectEquality, materializeAtlasHom
-  , composeAtlasMorphisms, identityAtlasMorphism, withAtlasMorphismImage, withAtlasMorphismAction, mapAtlasMorphismObject )
+  , composeAtlasMorphisms, identityAtlasMorphism, withAtlasMorphismImage, materializedImageObject, withAtlasMorphismAction, mapAtlasMorphismObject )
 import Atlas.Morphism.Evaluation.Internal
   ( atlasMorphismPagination, atlasHomPagination
   , mapAtlasHomElement, mapAtlasHomArrow, mapAtlasHomData
   , mapAtlasMorphismArrow, mapAtlasMorphismData, mapAtlasMorphismElement )
 
 import qualified PageElements as Elements
-import PageElements.Structure (PageElement, PageElementArrow, pageElementPage, pageElementPosition,
+import PageElements.Structure (PageElement, SomePageElement (..), PageElementArrow, pageElementPage, pageElementPosition,
   arrowSource, arrowTarget, identityPageElementArrow, composePageElementArrows)
 import Pagination (Pagination, paginationPageElements)
 import Folio (folioLength)
@@ -526,3 +527,8 @@ atlasArrowNormalizationAgrees = Internal.atlasArrowNormalizationAgrees
 {-@ predicate MorphismCompatible M = morphismOwnersCompatible M @-}
 
 {-@ predicate HomCompatible W H = morphismOwnersCompatible (materializeAtlasHom W H) @-}
+
+{-@ normalizeSomeAtlasElementRetains :: owner:Atlas a s d o f -> source:PageElement s object
+      -> {normalizeSomeAtlasElement owner (SomePageElement source) == SomePageElement (normalizeAtlasElement owner source)} @-}
+normalizeSomeAtlasElementRetains :: Atlas a s d o f -> PageElement s object -> ()
+normalizeSomeAtlasElementRetains = Internal.normalizeSomeAtlasElementRetains

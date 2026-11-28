@@ -259,6 +259,10 @@ theorem identity_component (X : Atlas) (source : X.Element) :
 theorem identity_object (X : Atlas) (source : X.Element) :
     (identity X).object source = source := rfl
 
+-- ALIGN: ATLAS-IDENTITY-ACTION-ELEMENTS.
+theorem identity_elements (X : Atlas) (source : X.Element) :
+    (identity X).pageFunctor.obj source = source.normalize := source.normalize_idempotent
+
 /-- The normalized identity callback preserves page arrows. -/
 -- ALIGN: ATLAS-PRIMITIVE-IDENTITY-PAGE.
 theorem identity_preserves_arrow (X : Atlas) {source target : X.Element}
@@ -299,6 +303,10 @@ theorem normalized_object_trace_valid (operation : PrimitiveAtlasMorphism X Y)
     (source : X.Element) :
     Y.pages.traceValid (operation.normalized.object source).val = true :=
   operation.normalized.object_trace_valid source
+
+-- ALIGN: ATLAS-NORMALIZED-OBJECT-ELEMENT.
+theorem normalized_object_element (operation : PrimitiveAtlasMorphism X Y) (source : X.Element) :
+    operation.normalized.object source = operation.pageFunctor.obj source := rfl
 
 /-- Naturality of the actual composed components, before packaging the
 complete morphism. Both steps use the same intermediate owning Atlas. -/
@@ -445,6 +453,17 @@ def Morphism.mapObject {X Y : Atlas} : Morphism X Y → X.Element → Y.Element
   | .identity, x => x.normalize
   | .composite second first, x => (Morphism.mapObject second) ((Morphism.mapObject first) x)
 
+def Morphism.isIdentity {X Y : Atlas} : Morphism X Y → Bool
+  | .primitive _ => false
+  | .identity => true
+  | .composite _ _ => false
+
+-- ALIGN: ATLAS-MATERIALIZED-IDENTITY-OBJECTS.
+theorem Morphism.identity_objects {X : Atlas} (morphism : Morphism X X)
+    (identity : morphism.isIdentity = true) (source : X.Element) :
+    morphism.mapObject source = source.normalize := by
+  cases morphism <;> simp_all [Morphism.isIdentity, Morphism.mapObject]
+
 theorem Morphism.mapObject_source_normalized {X Y : Atlas} (f : Morphism X Y) (x : X.Element) :
     f.mapObject x.normalize = f.mapObject x := by
   induction f with
@@ -572,6 +591,18 @@ def Morphism.action {X Y : Atlas} : Morphism X Y → PrimitiveAtlasMorphism X Y
 
 abbrev Morphism.Image (X Y : Atlas) (source : X.Element) :=
   (target : Y.Element) × DomanialInsertion (X.cellData source.val.cell) (Y.cellData target.val.cell)
+
+-- ALIGN: ATLAS-MATERIALIZED-IMAGE-OBJECT.
+def Morphism.imageObject {X Y : Atlas} {source : X.Element} (image : Morphism.Image X Y source) :
+    Y.Element := image.1
+
+-- ALIGN: ATLAS-MATERIALIZED-IMAGE-ELIMINATION.
+def Morphism.withImage {X Y : Atlas} {source : X.Element} {Result : Sort*}
+    (image : Morphism.Image X Y source)
+    (useImage : (target : Y.Element) →
+      DomanialInsertion (X.cellData source.val.cell) (Y.cellData target.val.cell) →
+      target = Morphism.imageObject image → Result) : Result :=
+  useImage image.1 image.2 rfl
 
 def Morphism.image {X Y : Atlas} (f : Morphism X Y) (source : X.Element) : Morphism.Image X Y source :=
   ⟨f.mapObject source, f.component source⟩

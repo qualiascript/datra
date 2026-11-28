@@ -4,6 +4,14 @@ import Executable.PageElementLookup
 namespace Datra.Executable.Atlas
 open CategoryTheory
 
+-- ALIGN: ATLAS-RAW-OBJECT-NORMALIZATION.
+def normalizeElement (owner : Atlas) (source : PageElement owner.pages) : PageElement owner.pages :=
+  source.normalize (owner.pages.depth - 1) owner.pages.depth
+
+-- ALIGN: ATLAS-RAW-OBJECT-NORMALIZATION-RETAINS.
+theorem normalizeElement_retains (owner : Atlas) (source : PageElement owner.pages) :
+    normalizeElement owner source = source.normalize (owner.pages.depth - 1) owner.pages.depth := rfl
+
 /-- The hidden transposal-element constructor retains only genuine cells.
 Its normalization invariant is established by the public constructor. -/
 def TransposalElement (X : Atlas) := {x : X.Element // x.normalize = x}
@@ -24,6 +32,10 @@ namespace TransposalElementData
 def valid (X : Atlas) (element : TransposalElementData X) : Prop :=
   X.pages.traceValid element.source = true ∧
     element.source.normalize (X.pages.depth - 1) X.pages.depth = element.source
+
+-- ALIGN: ATLAS-TRANSPOSAL-NORMALIZED-SOURCE.
+theorem normalized_source {X : Atlas} (source : TransposalElementData X) (accepted : valid X source) :
+    normalizeElement X source.source = source.source := accepted.2
 
 -- ALIGN: ATLAS-TRANSPOSAL-WITNESSED-SOURCE.
 theorem witnessedSource_agrees (witness : AtlasWitness) (owner : Atlas)
@@ -57,7 +69,7 @@ theorem owners_agree (first second : Atlas)
   rfl
 
 def ofSource (X : Atlas) (source : PageElement X.pages) : TransposalElementData X :=
-  ⟨source.normalize (X.pages.depth - 1) X.pages.depth⟩
+  ⟨normalizeElement X source⟩
 
 def fromWitness (witness : AtlasWitness) (source : PageElement witness.owner.pages) :
     TransposalElementData witness.owner := ofSource witness.owner source

@@ -577,6 +577,13 @@ theorem mapTransposalMorphismElement_materialized {X Y : Atlas} (hom : Hom X Y)
   rw [objectMatches source.val.normalize]
   exact congrArg Subtype.val (hom.materialize.action_object source.val)
 
+-- ALIGN: ATLAS-TRANSPOSAL-HOM-IDENTITY-OBJECT.
+theorem materializedIdentity_source {X : Atlas} (hom : Hom X X)
+    (identity : hom.materializesIdentity = true) (source : X.TransposalElement) :
+    (hom.materialize.mapObject source.val).val = source.val.val := by
+  have identityCase : hom.materialize.isIdentity = true := (hom.materialize_identity_case).trans identity
+  rw [Morphism.identity_objects hom.materialize identityCase source.val, source.property]
+
 theorem mapTransposalMorphismElement_primitive {X Y : Atlas}
     (operation : PrimitiveAtlasMorphism X Y)
     (object : PageElement X.pages → PageElement Y.pages)
@@ -890,6 +897,16 @@ def includeHom (primitiveHom : ∀ {X Y}, Primitive X Y → Atlas.Hom X Y)
   | .identity => .identity
   | .composite second first =>
       AtlasHom.composeAtlasHoms (includeHom @primitiveHom second) (includeHom @primitiveHom first)
+
+-- ALIGN: ATLAS-TRANSPOSAL-IDENTITY-HOM-OBJECT.
+theorem identity_includeHom_object
+    (primitiveHom : ∀ {X Y}, Primitive X Y → Atlas.Hom X Y)
+    (forward : ∀ {X Y}, Primitive X Y → TransposalElementData X → TransposalElementData Y)
+    {X : Atlas} (source : X.TransposalElement) :
+    (mapObject @forward (.identity : AtlasHom Primitive X X) (TransposalElementData.ofElement source)).source =
+      ((includeHom @primitiveHom (.identity : AtlasHom Primitive X X)).materialize.mapObject source.val).val := by
+  change source.val.val = source.val.normalize.val
+  rw [source.property]
 
 -- ALIGN: ATLAS-TRANSPOSAL-INCLUDED-HOM-OWNERS.
 theorem includeHom_owned

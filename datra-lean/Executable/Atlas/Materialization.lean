@@ -158,6 +158,16 @@ theorem Hom.materialize_owners {X Y : Atlas} (hom : Hom X Y) (source : AtlasWitn
   rw [← Hom.targetWitness_owner hom source, Hom.targetWitness_eq hom source owns]
   exact (Morphism.owners (Hom.materialize hom)).2
 
+def Hom.materializesIdentity {X Y : Atlas} : Hom X Y → Bool
+  | .primitive morphism => morphism.isIdentity
+  | .identity => true
+  | .composite _ _ => false
+
+-- ALIGN: ATLASHOM-MATERIALIZED-IDENTITY-CASE.
+theorem Hom.materialize_identity_case {X Y : Atlas} (hom : Hom X Y) :
+    hom.materialize.isIdentity = hom.materializesIdentity := by
+  cases hom <;> rfl
+
 /-- Identity carries no concrete owner; composition retains the first concrete
 source and the last concrete target. -/
 -- ALIGN: ATLASHOM-SYMBOLIC-SOURCE-OWNER.

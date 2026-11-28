@@ -16,15 +16,15 @@ module AtlasTransposal.Objects
   , transposalObjectsTargetWitness, atlasHomTargetWitness
   , homTransposalObjects, homTransposalObjectsRetains
   , atlasHomSourceOwner, atlasHomTargetOwner, atlasHomSourceValid, atlasHomTargetValid, mapAtlasHomObject
-  , transposalObjectsElement, transposalObjectsMap, withTransposalObjects ) where
+  , transposalObjectsElement, transposalObjectsMap, withTransposalObjects, identityAtlasHomObject ) where
 
 import Atlas (Atlas, AtlasMorphismAction, atlasMorphismSource, atlasMorphismTarget,
   AtlasHom, materializeAtlasHom, withAtlasMorphismAction, mapAtlasMorphismObject, mapAtlasMorphismActionElement)
-import Atlas.Materialization (sourceAtlasWitness, targetAtlasWitness, homSourceOwner, homTargetOwner)
+import Atlas.Materialization (sourceAtlasWitness, targetAtlasWitness, homSourceOwner, homTargetOwner, symbolicHomSourceMatches, identityMorphismObjects)
 import Atlas.Witness (AtlasObjectEquality, atlasWitnessFor, AtlasOwner, atlasOwner, AtlasWitnessData, atlasWitnessOwner,
-  AtlasWitness, AtlasObjectAtlasScope, AtlasObjectPaginationScope, AtlasObjectCellData)
+  AtlasWitness, AtlasObjectAtlasScope, AtlasObjectPaginationScope, AtlasObjectCellData, withAtlasWitnessData)
 import AtlasTransposal.Element
-  (AtlasTransposalElement, TransposalElementData, transposalElementValid, transposalWitnessElementValid, transposalWitnessDomainAgrees, transposalElementSource)
+  (AtlasTransposalElement, TransposalElementData, transposalElementValid, transposalWitnessElementValid, transposalWitnessDomainAgrees, transposalElementSource, transposalElementNormalized)
 import AtlasTransposal.Action (mapTransposalMorphismElement)
 import PageElements.Structure (SomePageElement)
 
@@ -214,3 +214,31 @@ homTransposalObjectsRetainsAt :: AtlasWitness source -> AtlasHom source target
 homTransposalObjectsRetainsAt witness hom _ sourceOwner targetOwner _ =
   transposalWitnessDomainAgrees (sourceAtlasWitness witness hom) sourceOwner `seq`
     transposalWitnessDomainAgrees (targetAtlasWitness witness hom) targetOwner
+
+-- | A symbolic identity fixes every accepted, already normalized occurrence.
+-- ALIGN: ATLAS-TRANSPOSAL-HOM-IDENTITY-OBJECT.
+{-@ identityAtlasHomObject :: witness:AtlasWitness object
+      -> hom:{AtlasHom object object | SymbolicHomOwned witness hom && symbolicHomMaterializesIdentity hom}
+      -> source:{AtlasTransposalElement object | transposalWitnessElementValid witness source}
+      -> {transposalElementSource (mapAtlasHomObject witness hom source) == transposalElementSource source} @-}
+identityAtlasHomObject :: AtlasWitness object -> AtlasHom object object -> AtlasTransposalElement object -> ()
+identityAtlasHomObject witness hom source =
+  withAtlasWitnessData witness (identityAtlasHomObjectAt witness hom source)
+
+{-@ identityAtlasHomObjectAt :: witness:AtlasWitness object
+      -> hom:{AtlasHom object object | SymbolicHomOwned witness hom && symbolicHomMaterializesIdentity hom}
+      -> source:{AtlasTransposalElement object | transposalWitnessElementValid witness source}
+      -> AtlasObjectEquality object (AtlasObjectAtlasScope object) (AtlasObjectPaginationScope object) (AtlasObjectCellData object)
+      -> owner:{Atlas (AtlasObjectAtlasScope object) (AtlasObjectPaginationScope object) (AtlasObjectCellData object) o f |
+           atlasOwner owner == atlasWitnessOwner witness}
+      -> {transposalElementSource (mapAtlasHomObject witness hom source) == transposalElementSource source} @-}
+identityAtlasHomObjectAt :: AtlasWitness object -> AtlasHom object object -> AtlasTransposalElement object
+  -> AtlasObjectEquality object (AtlasObjectAtlasScope object) (AtlasObjectPaginationScope object) (AtlasObjectCellData object)
+  -> Atlas (AtlasObjectAtlasScope object) (AtlasObjectPaginationScope object) (AtlasObjectCellData object) o f -> ()
+identityAtlasHomObjectAt witness hom source _ owner =
+  symbolicHomSourceMatches witness hom `seq`
+  materializeAtlasHom witness hom `seq`
+  transposalWitnessDomainAgrees witness owner `seq`
+  identityMorphismObjects (materializeAtlasHom witness hom) owner (transposalElementSource source) `seq`
+  mapAtlasHomObject witness hom source `seq`
+  transposalElementNormalized owner source

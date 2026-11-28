@@ -14,6 +14,7 @@ module Atlas.Morphism
   , identityAtlasMorphismPreservesArrow
   , identityAtlasMorphismAction
   , identityAtlasMorphismComponent
+  , identityAtlasMorphismElements
   , composeAtlasMorphismComponents
   , composeAtlasMorphismNaturality
   , CompositeAtlasObjectMap
@@ -46,6 +47,7 @@ import Atlas.Morphism.LiquidInternal
   , identityAtlasMorphismPreservesArrow
   , identityAtlasMorphismAction
   , identityAtlasMorphismComponent
+  , identityAtlasMorphismElements
   , composeAtlasMorphismComponents
   , composeAtlasMorphismNaturality
   , CompositeAtlasObjectMap

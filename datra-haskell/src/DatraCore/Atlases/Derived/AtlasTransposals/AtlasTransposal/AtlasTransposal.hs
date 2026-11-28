@@ -27,7 +27,7 @@ module AtlasTransposal
   , atlasTransposalElementLT
   , atlasTransposal
   , atlasTransposalFromAction
-  , atlasTransposalHom, atlasTransposalHomOwned
+  , atlasTransposalHom, atlasTransposalHomOwned, identityAtlasTransposalHomObject
   , atlasTransposalSourceValid
   , atlasTransposalPathValid, atlasTransposalPathSource
   , atlasTransposalSourceOwner, atlasTransposalTargetOwner
@@ -59,7 +59,7 @@ import AtlasTransposal.Internal
   , AtlasTransposalElement
   , atlasTransposalElementValid
   , atlasTransposalElementLT
-  , atlasTransposalHom, atlasTransposalHomOwned
+  , atlasTransposalHom, atlasTransposalHomOwned, identityAtlasTransposalHomObject
   , atlasTransposalSourceValid
   , atlasTransposalPathValid
   , atlasTransposalSourceOwner, atlasTransposalTargetOwner

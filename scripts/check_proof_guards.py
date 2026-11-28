@@ -2063,6 +2063,179 @@ DOMINC_MAPPED_COMPONENT_PUBLIC_GUARDS[
     "mapped inclusion components retain the actual target owner"] = _mapped_wrong_owner
 
 
+IDENTITY_HOM_PUBLIC_SOURCE = r"""
+{-# LANGUAGE CPP #-}
+{-# LANGUAGE TypeFamilies #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--higherorder" @-}
+module IdentityHomPublicGuard where
+import Atlas
+import AtlasTransposal
+import AtlasTransposal.Objects (identityAtlasHomObject)
+import AtlasTransposal.Element (transposalElementSource, transposalWitnessElementValid)
+import PageElements.Structure (SomePageElement)
+
+{-@ observedIdentityHom :: witness:AtlasWitness object
+      -> hom:{AtlasHom object object | SymbolicHomOwned witness hom && symbolicHomMaterializesIdentity hom}
+      -> source:{AtlasTransposalElement object | transposalWitnessElementValid witness source}
+      -> {result:SomePageElement (AtlasObjectPaginationScope object) | result == transposalElementSource source} @-}
+observedIdentityHom :: AtlasWitness object -> AtlasHom object object -> AtlasTransposalElement object
+  -> SomePageElement (AtlasObjectPaginationScope object)
+observedIdentityHom witness hom source =
+  materializeAtlasHom witness hom `seq` identityAtlasHomObject witness hom source `seq`
+    transposalElementSource (mapAtlasHomObject witness hom source)
+
+{-@ observedCanonicalHom :: witness:AtlasWitness object
+      -> source:{AtlasTransposalElement object | transposalWitnessElementValid witness source}
+      -> {result:SomePageElement (AtlasObjectPaginationScope object) | result == transposalElementSource source} @-}
+observedCanonicalHom :: AtlasWitness object -> AtlasTransposalElement object -> SomePageElement (AtlasObjectPaginationScope object)
+observedCanonicalHom witness = observedIdentityHom witness identityAtlasHom
+
+{-@ observedNativeIdentity :: witness:AtlasWitness object
+      -> identity:{AtlasTransposal object object | identity == identityAtlasTransposal}
+      -> source:{AtlasTransposalElement object | transposalWitnessElementValid witness source}
+      -> {result:SomePageElement (AtlasObjectPaginationScope object) |
+           result == transposalElementSource (mapAtlasHomObject witness (atlasTransposalHom identity) source)} @-}
+observedNativeIdentity :: AtlasWitness object -> AtlasTransposal object object -> AtlasTransposalElement object
+  -> SomePageElement (AtlasObjectPaginationScope object)
+observedNativeIdentity witness identity source =
+  identityAtlasTransposalHomObject witness identity source `seq`
+    transposalElementSource (mapAtlasTransposalObject identity source)
+"""
+
+
+def identity_hom_guard(name, old, new):
+    block = IDENTITY_HOM_PUBLIC_SOURCE.split("{-@ " + name, 1)[1].split("\n{-@", 1)[0]
+    assert old in block
+    return "{-@ proofGuard" + block.replace(name, "proofGuard").replace(old, new)
+
+
+IDENTITY_HOM_PUBLIC_GUARDS = {
+    "identity Hom observation requires the actual source owner": identity_hom_guard(
+        "observedIdentityHom", "SymbolicHomOwned witness hom", "symbolicHomCompatible hom"),
+    "identity Hom observation requires an identity materialization": identity_hom_guard(
+        "observedIdentityHom", "symbolicHomMaterializesIdentity hom", "True"),
+    "identity Hom observation requires an accepted normalized source": identity_hom_guard(
+        "observedIdentityHom", "transposalWitnessElementValid witness source", "True"),
+    "identity Hom observation retains the source occurrence": identity_hom_guard(
+        "observedIdentityHom", "result == transposalElementSource source", "result /= transposalElementSource source"),
+    "identity Hom observation cannot prove False": identity_hom_guard(
+        "observedIdentityHom", "result == transposalElementSource source", "False"),
+    "native identity agreement requires the canonical identity": identity_hom_guard(
+        "observedNativeIdentity", "identity == identityAtlasTransposal", "True"),
+    "native identity agreement requires an accepted normalized source": identity_hom_guard(
+        "observedNativeIdentity", "transposalWitnessElementValid witness source", "True"),
+    "native identity agrees with its included Hom": identity_hom_guard(
+        "observedNativeIdentity", "result == transposalElementSource (mapAtlasHomObject witness (atlasTransposalHom identity) source)",
+        "result /= transposalElementSource (mapAtlasHomObject witness (atlasTransposalHom identity) source)"),
+}
+
+
+IDENTITY_OBJECT_PUBLIC_SOURCE = r"""
+{-# LANGUAGE CPP #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--higherorder" @-}
+module IdentityObjectPublicGuard where
+import Atlas
+import Atlas.Materialization (identityMorphismObjects, morphismSourceOwner)
+import PageElements.Structure (SomePageElement)
+
+{-@ observedIdentityAt :: morphism:{AtlasMorphism a a s s d d | morphismIsIdentity morphism}
+      -> owner:{Atlas a s d o f | atlasOwner owner == morphismSourceOwner morphism}
+      -> source:SomePageElement s
+      -> {target:SomePageElement s | target == normalizeSomeAtlasElement owner source} @-}
+observedIdentityAt :: AtlasMorphism a a s s d d -> Atlas a s d o f -> SomePageElement s -> SomePageElement s
+observedIdentityAt morphism owner source =
+  identityMorphismObjects morphism owner source `seq` mapAtlasMorphismObject morphism source
+
+{-@ observedConstructedIdentity :: owner:Atlas a s d o f -> source:SomePageElement s
+      -> {target:SomePageElement s | target == normalizeSomeAtlasElement owner source} @-}
+observedConstructedIdentity :: Atlas a s d o f -> SomePageElement s -> SomePageElement s
+observedConstructedIdentity owner = observedIdentityAt (identityAtlasMorphism owner) owner
+"""
+
+
+def identity_object_guard(old, new):
+    block = IDENTITY_OBJECT_PUBLIC_SOURCE.split("{-@ observedIdentityAt", 1)[1].split("\n{-@", 1)[0]
+    assert old in block
+    return "{-@ proofGuard" + block.replace("observedIdentityAt", "proofGuard").replace(old, new)
+
+
+IDENTITY_OBJECT_PUBLIC_GUARDS = {
+    "materialized identity observation requires the identity case": identity_object_guard(
+        "morphismIsIdentity morphism", "True"),
+    "materialized identity observation requires the actual owner": identity_object_guard(
+        "atlasOwner owner == morphismSourceOwner morphism", "True"),
+    "materialized identity observation retains normalization": identity_object_guard(
+        "target == normalizeSomeAtlasElement owner source", "target /= normalizeSomeAtlasElement owner source"),
+    "materialized identity observation does not fix every raw occurrence": identity_object_guard(
+        "target == normalizeSomeAtlasElement owner source", "target == source"),
+    "materialized identity observation cannot prove False": identity_object_guard(
+        "target == normalizeSomeAtlasElement owner source", "False"),
+}
+
+
+IMAGE_OBJECT_PUBLIC_SOURCE = r"""
+{-# LANGUAGE CPP #-}
+{-# LANGUAGE RankNTypes #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--higherorder" @-}
+module ImageObjectPublicGuard where
+import Atlas
+import Atlas.Morphism (identityAtlasMorphismAction, identityAtlasMorphismElements, normalizedActionObject)
+import PageElements.Structure (PageElement, SomePageElement (..))
+
+{-@ observedIdentity :: owner:Atlas a s d o f -> source:SomePageElement s
+      -> {target:SomePageElement s | target == normalizeSomeAtlasElement owner source} @-}
+observedIdentity :: Atlas a s d o f -> SomePageElement s -> SomePageElement s
+observedIdentity owner source =
+  identityAtlasMorphismElements owner source `seq`
+    mapAtlasMorphismActionElement (identityAtlasMorphismAction owner) source
+
+{-@ observedNormalized :: action:AtlasMorphismAction m sa ta ss ts sd td so sf to tf
+      -> source:PageElement ss object
+      -> {target:SomePageElement ts | target == mapAtlasMorphismActionElement action (SomePageElement source)} @-}
+observedNormalized :: AtlasMorphismAction m sa ta ss ts sd td so sf to tf
+  -> PageElement ss object -> SomePageElement ts
+observedNormalized action source = SomePageElement (normalizedActionObject action source)
+
+{-@ observedImage :: image:AtlasMorphismImage ts sd td source
+      -> {target:SomePageElement ts | target == materializedImageObject image} @-}
+observedImage :: AtlasMorphismImage ts sd td source -> SomePageElement ts
+observedImage image = withAtlasMorphismImage image (\target _ -> SomePageElement target)
+"""
+
+
+def image_object_guard(name, old, new):
+    block = IMAGE_OBJECT_PUBLIC_SOURCE.split("{-@ " + name, 1)[1].split("\n{-@", 1)[0]
+    assert old in block
+    return "{-@ proofGuard" + block.replace(name, "proofGuard").replace(old, new)
+
+
+IMAGE_OBJECT_PUBLIC_GUARDS = {
+    "identity action retains actual normalization": image_object_guard(
+        "observedIdentity", "target == normalizeSomeAtlasElement owner source", "target /= normalizeSomeAtlasElement owner source"),
+    "identity action does not leave every raw occurrence unchanged": image_object_guard(
+        "observedIdentity", "target == normalizeSomeAtlasElement owner source", "target == source"),
+    "normalized typed output agrees with the raw action": image_object_guard(
+        "observedNormalized", "target == mapAtlasMorphismActionElement action (SomePageElement source)",
+        "target /= mapAtlasMorphismActionElement action (SomePageElement source)"),
+    "image elimination retains its actual target": image_object_guard(
+        "observedImage", "target == materializedImageObject image", "target /= materializedImageObject image"),
+    "image target evidence cannot prove False": image_object_guard(
+        "observedImage", "target == materializedImageObject image", "False"),
+    "image elimination cannot substitute an unrelated image": r"""
+{-@ proofGuard :: first:AtlasMorphismImage ts sd td source -> second:AtlasMorphismImage ts sd td source
+      -> {target:SomePageElement ts | target == materializedImageObject first} @-}
+proofGuard :: AtlasMorphismImage ts sd td source -> AtlasMorphismImage ts sd td source -> SomePageElement ts
+proofGuard _ second = observedImage second
+""",
+}
+
+
 COMPLETE_ACTION_PUBLIC_SOURCE = r"""
 {-# LANGUAGE CPP #-}
 {-# LANGUAGE RankNTypes #-}
@@ -9100,6 +9273,9 @@ def run(pattern=None):
         check_group(ATLAS_WITNESS_PUBLIC_SOURCE, ATLAS_WITNESS_PUBLIC_GUARDS)
         check_group(ATLAS_OWNER_DATA_PUBLIC_SOURCE, ATLAS_OWNER_DATA_PUBLIC_GUARDS)
         check_group(COMPLETE_ACTION_PUBLIC_SOURCE, COMPLETE_ACTION_PUBLIC_GUARDS)
+        check_group(IMAGE_OBJECT_PUBLIC_SOURCE, IMAGE_OBJECT_PUBLIC_GUARDS)
+        check_group(IDENTITY_OBJECT_PUBLIC_SOURCE, IDENTITY_OBJECT_PUBLIC_GUARDS)
+        check_group(IDENTITY_HOM_PUBLIC_SOURCE, IDENTITY_HOM_PUBLIC_GUARDS)
         check_group(COMPOSITE_ACTION_PUBLIC_SOURCE, COMPOSITE_ACTION_PUBLIC_GUARDS)
         check_group(COMPOSITE_COMPONENT_PUBLIC_SOURCE, COMPOSITE_COMPONENT_PUBLIC_GUARDS)
         check_group(COMPOSITE_NATURALITY_PUBLIC_SOURCE, COMPOSITE_NATURALITY_PUBLIC_GUARDS)

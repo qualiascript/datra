@@ -25,6 +25,7 @@ module Atlas.Morphism.LiquidInternal
   , identityAtlasMorphismPreservesArrow
   , identityAtlasMorphismAction
   , identityAtlasMorphismComponent
+  , identityAtlasMorphismElements
   , composeAtlasMorphismComponents
   , composeAtlasMorphismNaturality
   , CompositeAtlasObjectMap
@@ -434,12 +435,13 @@ atlasMorphismAction
       | otherwise = ()
 
 {-@ reflect normalizedActionObject @-}
--- ALIGN: ATLAS-NORMALIZED-OBJECT-VALIDITY.
+-- ALIGN: ATLAS-NORMALIZED-OBJECT-VALIDITY. ALIGN: ATLAS-NORMALIZED-OBJECT-ELEMENT.
 {-@ normalizedActionObject :: action:AtlasMorphismAction m sa ta ss ts sd td so sf to tf
       -> source:PageElement ss object
       -> {target:PageElement ts (AtlasMappedObject m object) |
-           MorphismCellValid (atlasMorphismSource action) source
-             => MorphismCellValid (atlasMorphismTarget action) target} @-}
+           (MorphismCellValid (atlasMorphismSource action) source
+             => MorphismCellValid (atlasMorphismTarget action) target)
+           && SomePageElement target == mapAtlasMorphismActionElement action (SomePageElement source)} @-}
 normalizedActionObject
   :: AtlasMorphismAction m sa ta ss ts sd td so sf to tf
   -> PageElement ss object -> PageElement ts (AtlasMappedObject m object)
@@ -1240,3 +1242,14 @@ composeAtlasMorphismElements :: AtlasMorphismAction n ma ta ms ts md td mo mf to
   -> SomePageElement ss -> ()
 composeAtlasMorphismElements second first _ (SomePageElement source) =
   compositeActionObject second first (normalizeAtlasElement (atlasMorphismSource first) source) `seq` ()
+
+-- | The complete identity acts by the owner's normalization idempotent.
+-- ALIGN: ATLAS-IDENTITY-ACTION-ELEMENTS.
+{-@ identityAtlasMorphismElements :: owner:Atlas a s d o f -> source:SomePageElement s
+      -> {mapAtlasMorphismActionElement (identityAtlasMorphismAction owner) source
+           == normalizeSomeAtlasElement owner source} @-}
+identityAtlasMorphismElements :: Atlas a s d o f -> SomePageElement s -> ()
+identityAtlasMorphismElements owner (SomePageElement source) =
+  identityAtlasMorphismAction owner `seq`
+  identityAtlasMorphismObject owner (normalizeAtlasElement owner source) `seq`
+  atlasCoherenceIdempotent owner source

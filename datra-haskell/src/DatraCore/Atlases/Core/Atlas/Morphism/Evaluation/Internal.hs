@@ -25,7 +25,7 @@ import Atlas.Morphism
 import Control.Category (Category (..))
 import Atlas.Morphism.Internal
   ( AtlasMorphism (..), AtlasMorphismImage (..), AtlasHom
-  , withAtlasMorphismImage, materializeAtlasHom )
+  , withAtlasMorphismImage, materializedImageObject, materializeAtlasHom )
 import DomanialInsertion
   ( composeInsertions
   , identityInsertion
@@ -34,7 +34,7 @@ import PageElements.Structure
   ( PageElement
   , PageElementArrow
   )
-import PageElements.Structure (SomePageElement (..))
+import PageElements.Structure (SomePageElement)
 import Pagination
   ( PaginationMorphism
   , SomePageElementArrow
@@ -82,9 +82,7 @@ mapAtlasMorphismElement
   -> PageElement sourceScope sourceObject
   -> SomePageElement targetScope
 mapAtlasMorphismElement morphism source =
-  withAtlasMorphismImage
-    (mapAtlasMorphismData morphism source)
-    (\target _ -> SomePageElement target)
+  materializedImageObject (mapAtlasMorphismData morphism source)
 
 -- | Recover the induced functor on the full padded page-element spines.
 atlasMorphismPagination

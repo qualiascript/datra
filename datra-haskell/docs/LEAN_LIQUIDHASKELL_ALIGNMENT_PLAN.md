@@ -260,6 +260,10 @@ materialized Hom's recursive object map. Lean retains the same package equation
 and connects raw complete-action mapping to materialized object evaluation on
 owning elements. This does not yet identify a native transposal's separately
 stored action with its included Hom.
+Public-client checks require the supplied pointwise map-agreement certificate,
+retain the raw output observation, and reject contradictory output equations.
+The Hom-facing observation requires recursive compatibility and cannot be used
+to prove `False`.
 Public-client checks retain both complete domains and the object map, reject
 missing Hom compatibility, and reject substituting an unrelated owner or
 witness. The domain-agreement certificate cannot prove `False`. Native
@@ -2101,7 +2105,13 @@ The alignment is complete when all of the following hold:
 1. Prove agreement of native object execution with the included Hom, using the
    checked native and ordered inclusion ownership certificates to discharge
    materialization's compatibility and source-owner requirements. Carry these
-   contracts through the downstream construction callers.
+   contracts through the downstream construction callers. The remaining proof
+   must retain primitive map agreement through the indexed Hom constructor,
+   establish object-execution agreement for witnesses of the same complete
+   owner, and preserve execution under symbolic identity removal and
+   reassociation. Identity agreement applies to normalized, accepted transposal
+   elements: the native identity returns its input, whereas the materialized
+   identity normalizes it.
 2. Complete the Charter and Dominion-inclusion assembly contracts using the
    checked Coalizing identity/composition laws, while preserving their existing
    Lean interpretation and inverse laws.
