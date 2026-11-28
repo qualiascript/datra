@@ -100,7 +100,7 @@ module Atlas
   , atlasWitnessElementValid
   , normalizeAtlasWitnessElement
   , atlasWitnessNormalizeValid
-  , atlasHom
+  , atlasHomFor
   , atlasHomTargetObjectEquality
   , materializeAtlasHom
   , atlasHomPagination
@@ -184,9 +184,10 @@ import Atlas.Morphism
 import Atlas.Witness
   ( AtlasObjectEquality (..), AtlasObject, AtlasObjectAtlasScope, AtlasObjectPaginationScope, AtlasObjectCellData
   , AtlasOwner, atlasOwner, atlasWitnessOwner, AtlasWitness, AtlasWitnessData, atlasWitness, withAtlasWitness, atlasWitnessElementValid, normalizeAtlasWitnessElement, atlasWitnessNormalizeValid )
+import Atlas.Materialization (atlasMorphism)
 import Atlas.Morphism.Internal
   ( AtlasMorphism, AtlasMorphismImage, AtlasHom, identityAtlasHom, composeAtlasHoms
-  , atlasMorphism, atlasHom, atlasHomTargetObjectEquality, materializeAtlasHom
+  , atlasHomFor, atlasHomTargetObjectEquality, materializeAtlasHom
   , composeAtlasMorphisms, identityAtlasMorphism, withAtlasMorphismImage, materializedImageObject, withAtlasMorphismAction, mapAtlasMorphismObject )
 import Atlas.Morphism.Evaluation.Internal
   ( atlasMorphismPagination, atlasHomPagination

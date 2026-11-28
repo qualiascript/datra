@@ -6,6 +6,7 @@
 
 module Main (main) where
 
+import Atlas.Witness (AtlasObjectEquality (..))
 import Atlas.Witness (atlasWitnessData, withAtlasWitnessData)
 import Atlas
 import AtlasExtent
@@ -1528,7 +1529,7 @@ testAtlas =
                                 (const identityInsertion)
                                 (\_ _ -> ())
                                 (\_ _ -> ()))
-                          valueHom = atlasHom valueMorphism
+                          valueHom = atlasHomFor AtlasObjectEquality AtlasObjectEquality valueMorphism
                           valueWitness = atlasWitness valueAtlas
                           valueTransposal =
                             atlasTransposal
@@ -3076,7 +3077,7 @@ testCharterMapUncoveredInverse =
       testAtlasIdentityLaw testAtlasCompositionLaw testAtlasCoherenceLaw testAtlasDisjointLaw $ \targetAtlas ->
         let sourceWitness = atlasWitness sourceAtlas
             targetWitness = atlasWitness targetAtlas
-            rawHom = atlasHom (atlasMorphism (atlasMorphismAction identityAtlasObjectMap
+            rawHom = atlasHomFor AtlasObjectEquality AtlasObjectEquality (atlasMorphism (atlasMorphismAction identityAtlasObjectMap
               sourceAtlas targetAtlas id coverageWideningComponent (\_ _ -> ()) (\_ _ -> ())))
             -- Exercise complete-action materialization through both identity
             -- and composite syntax, including its inverse composition.
@@ -3515,7 +3516,7 @@ testCoalition =
             doublingTransposal =
               atlasTransposal
                 witness
-                (atlasHom (atlasMorphism doublingAction))
+                (atlasHomFor AtlasObjectEquality AtlasObjectEquality (atlasMorphism doublingAction))
                 Just
                 (const ())
             doublingOrdered = orderedAtlasTransposal doublingTransposal (\_ _ -> ())

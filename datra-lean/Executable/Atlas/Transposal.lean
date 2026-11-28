@@ -809,6 +809,7 @@ def Agrees {X Y : Atlas} (action : TransposalAction X Y) (hom : Hom X Y) : Prop 
 
 /-- A primitive built from one materialized action uses the same normalized
 object map in its raw and owning-cell interpretations. -/
+-- ALIGN: ATLAS-TRANSPOSAL-ACTION-HOM-OBJECT.
 theorem fromMorphism_agrees {X Y : Atlas} (operation : PrimitiveAtlasMorphism X Y)
     (object : PageElement X.pages → PageElement Y.pages)
     (objectMatches : ∀ source : X.Element, object source.val = (operation.object source).val)

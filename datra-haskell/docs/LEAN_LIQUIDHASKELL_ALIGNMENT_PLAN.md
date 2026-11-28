@@ -234,6 +234,13 @@ combined action and the two subtree certificates. The public evaluator callback
 retains the certificate alongside its source and target owners. Lean proves the
 corresponding projection of complete-action evaluation. Agreement with Haskell's
 dependent data-image evaluator remains a separate representation obligation.
+The typed normalized primitive output retains its exact erased object image.
+Materialized identity observation uses the owner's raw normalization directly;
+the complete identity action is proved to produce the same occurrence. A
+checked identity-case observation retains this equation for the actual stored
+owner, and materialization preserves the identity-case classification. Dependent
+image elimination retains its exact target observation through the public
+interface; the object projection of the data evaluator uses that observation.
 `atlasMorphismSourceWitness` and `sourceAtlasWitness` recover the actual source
 structurally, without evaluating a complete action or requiring compatible
 intermediate owners. Primitive syntax supplies its stored source, identity
@@ -277,7 +284,7 @@ compatible primitive syntax, matching concrete intermediate owners, and agreemen
 between the supplied witness and the first concrete source. The actual
 materializer proves that this certificate is equivalent to `HomCompatible`
 together with agreement between its actual source and the supplied witness.
-`identityAtlasHom` and `atlasHom` retain their ownership facts;
+`identityAtlasHom` and `atlasHomFor` retain their ownership facts;
 `composeAtlasHoms` preserves both symbolic endpoints and compatibility while
 removing identities and reassociating composites. `symbolicHomComposeOwned`
 combines certificates using the actual recovered intermediate witness. Lean
@@ -293,7 +300,12 @@ Native primitive construction retains `HomOwners`, which relates its stored Hom
 to the object action's concrete source and target. This also covers an
 identity-only Hom, whose concrete endpoints must agree. `atlasHomFor` carries
 explicit object-index equalities through primitive construction without losing
-the supplied morphism's owners. Construction from an existing compatible Hom
+the supplied morphism's owners. It is the single primitive Hom constructor;
+canonical callers supply `AtlasObjectEquality` for both endpoints. Primitive
+payloads use the source and target's projected carrier types directly, and the
+materializer retains the exact stored morphism. This transfers its raw object
+map through the indexed wrapper without imposing an input membership premise.
+Construction from an existing compatible Hom
 uses the materialization equivalence to recover the same certificate.
 `atlasTransposalHomOwned` derives symbolic ownership of the included Hom from
 the native tree's recursive compatibility and source owner, and identifies its
@@ -305,6 +317,17 @@ Public-client checks cover native, ordered, identity, and composite inclusion;
 nine rejection cases require source and intermediate-owner evidence and reject
 false target or compatibility claims. The existing native and materialized-action
 construction checks retain their public contracts under the constructor invariant.
+For the canonical native identity, raw execution and its included Hom agree on
+accepted, normalized elements. The proof uses the retained materialization case,
+actual source ownership, and normalization of the supplied occurrence. Its
+statement does not extend to arbitrary raw inputs. For primitives built by
+`atlasTransposalFromAction`, `atlasTransposalActionHomObject` proves that the
+native map and included Hom agree on every raw source occurrence. Construction
+retains both the actual action map and the exact primitive Hom payload; the
+public `atlasMorphism` constructor retains the supplied action's complete raw
+object map. General native execution agreement still requires the Hom-based
+constructor case, agreement between witnesses with the same complete owner,
+and symbolic composition preservation.
 
 Complete-action identity uses the checked `identityAtlasMorphismAction`
 constructor. It retains both actual owners, the raw identity object callback,
@@ -2106,8 +2129,8 @@ The alignment is complete when all of the following hold:
    checked native and ordered inclusion ownership certificates to discharge
    materialization's compatibility and source-owner requirements. Carry these
    contracts through the downstream construction callers. The remaining proof
-   must retain primitive map agreement through the indexed Hom constructor,
-   establish object-execution agreement for witnesses of the same complete
+   must propagate the checked action-constructor agreement through the native
+   syntax, cover construction from an existing Hom, establish object-execution agreement for witnesses of the same complete
    owner, and preserve execution under symbolic identity removal and
    reassociation. Identity agreement applies to normalized, accepted transposal
    elements: the native identity returns its input, whereas the materialized

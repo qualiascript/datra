@@ -158,6 +158,18 @@ theorem Hom.materialize_owners {X Y : Atlas} (hom : Hom X Y) (source : AtlasWitn
   rw [← Hom.targetWitness_owner hom source, Hom.targetWitness_eq hom source owns]
   exact (Morphism.owners (Hom.materialize hom)).2
 
+/-- A primitive Hom retains its complete materialized operation. -/
+def Hom.primitiveMorphism {X Y : Atlas} : Hom X Y → Option (Morphism X Y)
+  | .primitive morphism => some morphism
+  | .identity => none
+  | .composite _ _ => none
+
+-- ALIGN: ATLASHOM-PRIMITIVE-MATERIALIZATION.
+theorem Hom.materialize_primitive {X Y : Atlas} (hom : Hom X Y)
+    (morphism : Morphism X Y) (stored : hom.primitiveMorphism = some morphism) :
+    hom.materialize = morphism := by
+  cases hom <;> simp_all [Hom.primitiveMorphism, Hom.materialize, AtlasHom.materialize]
+
 def Hom.materializesIdentity {X Y : Atlas} : Hom X Y → Bool
   | .primitive morphism => morphism.isIdentity
   | .identity => true

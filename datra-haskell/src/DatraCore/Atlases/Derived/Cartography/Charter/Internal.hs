@@ -44,7 +44,7 @@ import Atlas
   , AtlasObjectAtlasScope
   , AtlasObjectPaginationScope
   , AtlasWitness
-  , atlasHom
+  , atlasHomFor
   , identityAtlasObjectMap
   , atlasMorphism
   , atlasMorphismAction
@@ -225,7 +225,7 @@ chartHom
 chartHom sourceWitness targetWitness transversal backward leftInverse =
   withAtlasWitness sourceWitness $ \AtlasObjectEquality _ ->
   withAtlasWitness targetWitness $ \AtlasObjectEquality _ ->
-  atlasHom (chartMorphism (materializeAtlasHom sourceWitness (atlasTransversalHom transversal)) transversal backward leftInverse)
+  atlasHomFor AtlasObjectEquality AtlasObjectEquality (chartMorphism (materializeAtlasHom sourceWitness (atlasTransversalHom transversal)) transversal backward leftInverse)
 
 relabelElement
   :: AtlasWitness (AtlasObject targetAtlasScope scope targetCellData)

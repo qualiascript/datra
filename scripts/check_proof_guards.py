@@ -1380,13 +1380,22 @@ MATERIALIZATION_PUBLIC_SOURCE += r"""
 observedSymbolicIdentity :: AtlasWitness object -> AtlasHom object object
 observedSymbolicIdentity _ = identityAtlasHom
 
-{-@ observedSymbolicPrimitive :: witness:AtlasWitness (AtlasObject sa ss sd)
-      -> morphism:{AtlasMorphism sa ta ss ts sd td | MorphismCompatible morphism
+{-@ observedSymbolicPrimitive :: witness:AtlasWitness source
+      -> sourceEquality:AtlasObjectEquality source (AtlasObjectAtlasScope source) (AtlasObjectPaginationScope source) (AtlasObjectCellData source)
+      -> targetEquality:AtlasObjectEquality target (AtlasObjectAtlasScope target) (AtlasObjectPaginationScope target) (AtlasObjectCellData target)
+      -> morphism:{AtlasMorphism (AtlasObjectAtlasScope source) (AtlasObjectAtlasScope target)
+           (AtlasObjectPaginationScope source) (AtlasObjectPaginationScope target)
+           (AtlasObjectCellData source) (AtlasObjectCellData target) | MorphismCompatible morphism
            && morphismSourceOwner morphism == atlasWitnessOwner witness}
-      -> {hom:AtlasHom (AtlasObject sa ss sd) (AtlasObject ta ts td) | SymbolicHomOwned witness hom} @-}
-observedSymbolicPrimitive :: AtlasWitness (AtlasObject sa ss sd)
-  -> AtlasMorphism sa ta ss ts sd td -> AtlasHom (AtlasObject sa ss sd) (AtlasObject ta ts td)
-observedSymbolicPrimitive _ morphism = atlasHom morphism
+      -> {hom:AtlasHom source target | SymbolicHomOwned witness hom} @-}
+observedSymbolicPrimitive :: AtlasWitness source
+  -> AtlasObjectEquality source (AtlasObjectAtlasScope source) (AtlasObjectPaginationScope source) (AtlasObjectCellData source)
+  -> AtlasObjectEquality target (AtlasObjectAtlasScope target) (AtlasObjectPaginationScope target) (AtlasObjectCellData target)
+  -> AtlasMorphism (AtlasObjectAtlasScope source) (AtlasObjectAtlasScope target)
+       (AtlasObjectPaginationScope source) (AtlasObjectPaginationScope target)
+       (AtlasObjectCellData source) (AtlasObjectCellData target)
+  -> AtlasHom source target
+observedSymbolicPrimitive _ sourceEquality targetEquality morphism = atlasHomFor sourceEquality targetEquality morphism
 
 {-@ observedSymbolicComposition :: witness:AtlasWitness source
       -> first:{AtlasHom source middle | SymbolicHomOwned witness first}
@@ -2061,6 +2070,88 @@ _mapped_wrong_owner = _mapped_wrong_owner.replace(
     "proofGuard witness sourceOwner _ = observedMappedComponent witness sourceOwner")
 DOMINC_MAPPED_COMPONENT_PUBLIC_GUARDS[
     "mapped inclusion components retain the actual target owner"] = _mapped_wrong_owner
+
+
+PRIMITIVE_HOM_PUBLIC_SOURCE = r"""
+{-# LANGUAGE CPP #-}
+{-# LANGUAGE TypeFamilies #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--higherorder" @-}
+module PrimitiveHomPublicGuard where
+import Atlas
+import Atlas.Materialization (atlasHomFor)
+import Atlas.Witness (AtlasObjectEquality)
+import PageElements.Structure (SomePageElement)
+
+{-@ observedPrimitive :: witness:AtlasWitness source
+      -> morphism:AtlasMorphism (AtlasObjectAtlasScope source) (AtlasObjectAtlasScope target)
+           (AtlasObjectPaginationScope source) (AtlasObjectPaginationScope target)
+           (AtlasObjectCellData source) (AtlasObjectCellData target)
+      -> hom:{AtlasHom source target | symbolicHomPrimitiveMorphism hom == Just morphism}
+      -> {result:AtlasMorphism (AtlasObjectAtlasScope source) (AtlasObjectAtlasScope target)
+           (AtlasObjectPaginationScope source) (AtlasObjectPaginationScope target)
+           (AtlasObjectCellData source) (AtlasObjectCellData target) | result == morphism} @-}
+observedPrimitive :: AtlasWitness source
+  -> AtlasMorphism (AtlasObjectAtlasScope source) (AtlasObjectAtlasScope target)
+       (AtlasObjectPaginationScope source) (AtlasObjectPaginationScope target)
+       (AtlasObjectCellData source) (AtlasObjectCellData target)
+  -> AtlasHom source target
+  -> AtlasMorphism (AtlasObjectAtlasScope source) (AtlasObjectAtlasScope target)
+       (AtlasObjectPaginationScope source) (AtlasObjectPaginationScope target)
+       (AtlasObjectCellData source) (AtlasObjectCellData target)
+observedPrimitive witness _ hom = materializeAtlasHom witness hom
+
+{-@ observedIndexed :: witness:AtlasWitness source
+      -> sourceEquality:AtlasObjectEquality source (AtlasObjectAtlasScope source) (AtlasObjectPaginationScope source) (AtlasObjectCellData source)
+      -> targetEquality:AtlasObjectEquality target (AtlasObjectAtlasScope target) (AtlasObjectPaginationScope target) (AtlasObjectCellData target)
+      -> morphism:AtlasMorphism (AtlasObjectAtlasScope source) (AtlasObjectAtlasScope target)
+           (AtlasObjectPaginationScope source) (AtlasObjectPaginationScope target)
+           (AtlasObjectCellData source) (AtlasObjectCellData target)
+      -> occurrence:SomePageElement (AtlasObjectPaginationScope source)
+      -> {result:SomePageElement (AtlasObjectPaginationScope target) | result == mapAtlasMorphismObject morphism occurrence} @-}
+observedIndexed :: AtlasWitness source
+  -> AtlasObjectEquality source (AtlasObjectAtlasScope source) (AtlasObjectPaginationScope source) (AtlasObjectCellData source)
+  -> AtlasObjectEquality target (AtlasObjectAtlasScope target) (AtlasObjectPaginationScope target) (AtlasObjectCellData target)
+  -> AtlasMorphism (AtlasObjectAtlasScope source) (AtlasObjectAtlasScope target)
+       (AtlasObjectPaginationScope source) (AtlasObjectPaginationScope target)
+       (AtlasObjectCellData source) (AtlasObjectCellData target)
+  -> SomePageElement (AtlasObjectPaginationScope source) -> SomePageElement (AtlasObjectPaginationScope target)
+observedIndexed witness sourceEquality targetEquality morphism occurrence =
+  mapAtlasMorphismObject (observedPrimitive witness morphism (atlasHomFor sourceEquality targetEquality morphism)) occurrence
+
+{-@ observedLiftedAction :: action:AtlasMorphismAction m sa ta ss ts sd td so sf to tf
+      -> occurrence:SomePageElement ss
+      -> {result:SomePageElement ts | result == mapAtlasMorphismActionElement action occurrence} @-}
+observedLiftedAction :: AtlasMorphismAction m sa ta ss ts sd td so sf to tf
+  -> SomePageElement ss -> SomePageElement ts
+observedLiftedAction action occurrence = mapAtlasMorphismObject (atlasMorphism action) occurrence
+
+"""
+
+
+def primitive_hom_guard(name, old, new):
+    block = PRIMITIVE_HOM_PUBLIC_SOURCE.split("{-@ " + name, 1)[1].split("\n{-@", 1)[0]
+    assert old in block
+    return "{-@ proofGuard" + block.replace(name, "proofGuard").replace(old, new)
+
+
+PRIMITIVE_HOM_PUBLIC_GUARDS = {
+    "primitive morphism retains the supplied action map": primitive_hom_guard(
+        "observedLiftedAction", "result == mapAtlasMorphismActionElement action occurrence", "result /= mapAtlasMorphismActionElement action occurrence"),
+    "primitive morphism object contract cannot prove False": primitive_hom_guard(
+        "observedLiftedAction", "result == mapAtlasMorphismActionElement action occurrence", "False"),
+    "primitive materialization requires the stored payload": primitive_hom_guard(
+        "observedPrimitive", "symbolicHomPrimitiveMorphism hom == Just morphism", "True"),
+    "primitive materialization retains the exact morphism": primitive_hom_guard(
+        "observedPrimitive", "result == morphism", "result /= morphism"),
+    "primitive materialization cannot prove False": primitive_hom_guard(
+        "observedPrimitive", "result == morphism", "False"),
+    "indexed primitive retains its actual object map": primitive_hom_guard(
+        "observedIndexed", "result == mapAtlasMorphismObject morphism occurrence", "result /= mapAtlasMorphismObject morphism occurrence"),
+    "indexed primitive observation cannot prove False": primitive_hom_guard(
+        "observedIndexed", "result == mapAtlasMorphismObject morphism occurrence", "False"),
+}
 
 
 IDENTITY_HOM_PUBLIC_SOURCE = r"""
@@ -3083,10 +3174,11 @@ TRANSPOSAL_ACTION_CONSTRUCTION_SOURCE = r"""
 {-@ LIQUID "--higherorder" @-}
 module TransposalActionConstructionGuard where
 import Atlas (AtlasWitness, AtlasMorphismAction, AtlasObjectAtlasScope, AtlasObjectPaginationScope,
-  AtlasObjectCellData, atlasMorphismSource, atlasMorphismTarget)
+  AtlasObjectCellData, atlasMorphismSource, atlasMorphismTarget, atlasMorphism)
 import Atlas.Witness (atlasOwner, atlasWitnessOwner)
 import AtlasTransposal
-import AtlasTransposal.Element (transposalElementValid)
+import AtlasTransposal.Element (transposalElementValid, transposalElementSource)
+import PageElements.Structure (SomePageElement)
 import AtlasTransposal.Action (mapTransposalMorphismElement)
 {-@ observedActionConstruction
       :: sourceWitness:AtlasWitness source -> targetWitness:AtlasWitness target
@@ -3101,6 +3193,7 @@ import AtlasTransposal.Action (mapTransposalMorphismElement)
            -> {backward (mapTransposalMorphismElement action source) == Just source})
       -> {result:AtlasTransposal source target |
            TransposalCompatible result
+           && symbolicHomPrimitiveMorphism (atlasTransposalHom result) == Just (atlasMorphism action)
            && atlasTransposalSourceOwner result == Just (atlasOwner (atlasMorphismSource action))
            && atlasTransposalTargetOwner result == Just (atlasOwner (atlasMorphismTarget action))
            && atlasTransposalSourceValid result == transposalElementValid (atlasMorphismSource action)
@@ -3144,7 +3237,51 @@ observedOwnedActionConstruction :: AtlasWitness source -> AtlasWitness target
   -> (AtlasTransposalElement source -> ())
   -> AtlasTransposal source target
 observedOwnedActionConstruction = atlasTransposalFromAction
+
+{-@ observedActionHom :: witness:AtlasWitness source
+      -> action:AtlasMorphismAction m (AtlasObjectAtlasScope source) (AtlasObjectAtlasScope target)
+           (AtlasObjectPaginationScope source) (AtlasObjectPaginationScope target)
+           (AtlasObjectCellData source) (AtlasObjectCellData target) so sf to tf
+      -> arrow:{AtlasTransposal source target |
+           mapAtlasTransposalObject arrow == mapTransposalMorphismElement action
+           && symbolicHomPrimitiveMorphism (atlasTransposalHom arrow) == Just (atlasMorphism action)}
+      -> occurrence:AtlasTransposalElement source
+      -> {result:SomePageElement (AtlasObjectPaginationScope target) |
+           result == transposalElementSource (mapAtlasHomObject witness (atlasTransposalHom arrow) occurrence)} @-}
+observedActionHom :: AtlasWitness source
+  -> AtlasMorphismAction m (AtlasObjectAtlasScope source) (AtlasObjectAtlasScope target)
+       (AtlasObjectPaginationScope source) (AtlasObjectPaginationScope target)
+       (AtlasObjectCellData source) (AtlasObjectCellData target) so sf to tf
+  -> AtlasTransposal source target -> AtlasTransposalElement source -> SomePageElement (AtlasObjectPaginationScope target)
+observedActionHom witness action arrow occurrence =
+  atlasTransposalActionHomObject witness action arrow occurrence `seq`
+    transposalElementSource (mapAtlasTransposalObject arrow occurrence)
 """
+
+# Exercise the public constructor followed by the public agreement proof.
+_constructed_action_hom = "{-@ observedActionConstruction" + TRANSPOSAL_ACTION_CONSTRUCTION_SOURCE.split(
+    "{-@ observedActionConstruction", 1)[1].split("\n{-@ observedOwnedActionConstruction", 1)[0]
+_constructed_action_hom = _constructed_action_hom.replace("observedActionConstruction", "observedConstructedActionHom")
+_result_start = _constructed_action_hom.index("      -> {result:AtlasTransposal source target |")
+_result_end = _constructed_action_hom.index(" @-}", _result_start)
+_constructed_action_hom = (_constructed_action_hom[:_result_start]
+    + "      -> occurrence:AtlasTransposalElement source\n"
+    + "      -> SomePageElement (AtlasObjectPaginationScope target)"
+    + _constructed_action_hom[_result_end:])
+_constructed_action_hom = _constructed_action_hom.replace(
+    "  -> AtlasTransposal source target\nobservedConstructedActionHom = atlasTransposalFromAction",
+    "  -> AtlasTransposalElement source -> SomePageElement (AtlasObjectPaginationScope target)\n"
+    "observedConstructedActionHom sourceWitness targetWitness action backward leftInverse occurrence =\n"
+    "  observedActionHom sourceWitness action\n"
+    "    (observedActionConstruction sourceWitness targetWitness action backward leftInverse) occurrence")
+TRANSPOSAL_ACTION_CONSTRUCTION_SOURCE += _constructed_action_hom
+
+
+def transposal_action_hom_guard(old, new):
+    block = TRANSPOSAL_ACTION_CONSTRUCTION_SOURCE.split("{-@ observedActionHom", 1)[1].split("\n{-@", 1)[0]
+    assert old in block
+    return "{-@ proofGuard" + block.replace("observedActionHom", "proofGuard").replace(old, new)
+
 
 def transposal_action_construction_guard(original, replacement, observed="observedActionConstruction"):
     declaration = TRANSPOSAL_ACTION_CONSTRUCTION_SOURCE.split("{-@ " + observed, 1)[1].split(
@@ -3155,6 +3292,14 @@ def transposal_action_construction_guard(original, replacement, observed="observ
 
 
 TRANSPOSAL_ACTION_CONSTRUCTION_GUARDS = {
+    "primitive native/Hom agreement requires the native map": transposal_action_hom_guard(
+        "mapAtlasTransposalObject arrow == mapTransposalMorphismElement action", "True"),
+    "primitive native/Hom agreement requires the included payload": transposal_action_hom_guard(
+        "symbolicHomPrimitiveMorphism (atlasTransposalHom arrow) == Just (atlasMorphism action)", "True"),
+    "primitive native/Hom agreement retains the same occurrence": transposal_action_hom_guard(
+        "result == transposalElementSource", "result /= transposalElementSource"),
+    "primitive native/Hom agreement cannot prove False": transposal_action_hom_guard(
+        "result == transposalElementSource (mapAtlasHomObject witness (atlasTransposalHom arrow) occurrence)", "False"),
     "materialized transposal requires its actual source witness": transposal_action_construction_guard(
         "atlasOwner (atlasMorphismSource action) == atlasWitnessOwner sourceWitness",
         "True", "observedOwnedActionConstruction"),
@@ -9276,6 +9421,7 @@ def run(pattern=None):
         check_group(IMAGE_OBJECT_PUBLIC_SOURCE, IMAGE_OBJECT_PUBLIC_GUARDS)
         check_group(IDENTITY_OBJECT_PUBLIC_SOURCE, IDENTITY_OBJECT_PUBLIC_GUARDS)
         check_group(IDENTITY_HOM_PUBLIC_SOURCE, IDENTITY_HOM_PUBLIC_GUARDS)
+        check_group(PRIMITIVE_HOM_PUBLIC_SOURCE, PRIMITIVE_HOM_PUBLIC_GUARDS)
         check_group(COMPOSITE_ACTION_PUBLIC_SOURCE, COMPOSITE_ACTION_PUBLIC_GUARDS)
         check_group(COMPOSITE_COMPONENT_PUBLIC_SOURCE, COMPOSITE_COMPONENT_PUBLIC_GUARDS)
         check_group(COMPOSITE_NATURALITY_PUBLIC_SOURCE, COMPOSITE_NATURALITY_PUBLIC_GUARDS)

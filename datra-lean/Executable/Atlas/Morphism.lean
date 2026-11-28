@@ -453,6 +453,10 @@ def Morphism.mapObject {X Y : Atlas} : Morphism X Y → X.Element → Y.Element
   | .identity, x => x.normalize
   | .composite second first, x => (Morphism.mapObject second) ((Morphism.mapObject first) x)
 
+-- ALIGN: ATLAS-PRIMITIVE-MATERIALIZED-OBJECT.
+theorem Morphism.primitive_object {X Y : Atlas} (operation : PrimitiveAtlasMorphism X Y) :
+    Morphism.mapObject (.primitive operation) = normalizedObject operation.object := rfl
+
 def Morphism.isIdentity {X Y : Atlas} : Morphism X Y → Bool
   | .primitive _ => false
   | .identity => true

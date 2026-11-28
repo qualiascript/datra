@@ -26,7 +26,7 @@ module AtlasTransposal
   , withAtlasTransposalElement
   , atlasTransposalElementLT
   , atlasTransposal
-  , atlasTransposalFromAction
+  , atlasTransposalFromAction, atlasTransposalActionHomObject
   , atlasTransposalHom, atlasTransposalHomOwned, identityAtlasTransposalHomObject
   , atlasTransposalSourceValid
   , atlasTransposalPathValid, atlasTransposalPathSource
@@ -79,7 +79,7 @@ import AtlasTransposal.Internal
   , withAtlasTransposalElement
   )
 
-import AtlasTransposal.Primitive.Internal (atlasTransposalFromAction)
+import AtlasTransposal.Primitive.Internal (atlasTransposalFromAction, atlasTransposalActionHomObject)
 
 import qualified AtlasTransposal.Internal as Internal
   (atlasTransposalOwnedPath, atlasTransposalComposeOwned, atlasTransposalTargetWitness, atlasTransposalMapValid, atlasTransposalLeftIdentity, atlasTransposalRightIdentity, atlasTransposalAssociativity, atlasTransposal, atlasTransposalElement, identityAtlasTransposalRetains, composeAtlasTransposalsRetains, atlasHomSourceAgrees, atlasHomTargetAgrees, atlasHomMiddleValid, atlasHomNextSourceValid)
