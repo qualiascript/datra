@@ -1359,6 +1359,62 @@ observedMaterializedComposition = composeAtlasMorphisms
 observedMaterializedPrimitive :: AtlasMorphismAction m sa ta ss ts sd td so sf to tf
   -> AtlasMorphism sa ta ss ts sd td
 observedMaterializedPrimitive = atlasMorphism
+
+{-@ observedSourceWitness :: morphism:AtlasMorphism sa ta ss ts sd td
+      -> {witness:AtlasWitness (AtlasObject sa ss sd) |
+           atlasWitnessOwner witness == morphismSourceOwner morphism} @-}
+observedSourceWitness :: AtlasMorphism sa ta ss ts sd td -> AtlasWitness (AtlasObject sa ss sd)
+observedSourceWitness = atlasMorphismSourceWitness
+
+{-@ observedHomSourceWitness :: witness:AtlasWitness source -> hom:AtlasHom source target
+      -> {result:AtlasWitness source | atlasWitnessOwner result == homSourceOwner witness hom} @-}
+observedHomSourceWitness :: AtlasWitness source -> AtlasHom source target -> AtlasWitness source
+observedHomSourceWitness = sourceAtlasWitness
+"""
+
+
+MATERIALIZATION_PUBLIC_SOURCE += r"""
+
+{-@ observedSymbolicIdentity :: witness:AtlasWitness object
+      -> {hom:AtlasHom object object | SymbolicHomOwned witness hom} @-}
+observedSymbolicIdentity :: AtlasWitness object -> AtlasHom object object
+observedSymbolicIdentity _ = identityAtlasHom
+
+{-@ observedSymbolicPrimitive :: witness:AtlasWitness (AtlasObject sa ss sd)
+      -> morphism:{AtlasMorphism sa ta ss ts sd td | MorphismCompatible morphism
+           && morphismSourceOwner morphism == atlasWitnessOwner witness}
+      -> {hom:AtlasHom (AtlasObject sa ss sd) (AtlasObject ta ts td) | SymbolicHomOwned witness hom} @-}
+observedSymbolicPrimitive :: AtlasWitness (AtlasObject sa ss sd)
+  -> AtlasMorphism sa ta ss ts sd td -> AtlasHom (AtlasObject sa ss sd) (AtlasObject ta ts td)
+observedSymbolicPrimitive _ morphism = atlasHom morphism
+
+{-@ observedSymbolicComposition :: witness:AtlasWitness source
+      -> first:{AtlasHom source middle | SymbolicHomOwned witness first}
+      -> second:{AtlasHom middle target | SymbolicHomOwned (targetAtlasWitness witness first) second}
+      -> {hom:AtlasHom source target | SymbolicHomOwned witness hom} @-}
+observedSymbolicComposition :: AtlasWitness source -> AtlasHom source middle
+  -> AtlasHom middle target -> AtlasHom source target
+observedSymbolicComposition witness first second =
+  symbolicHomComposeOwned witness first second `seq` composeAtlasHoms second first
+
+{-@ observedOwnedHom :: witness:AtlasWitness source
+      -> hom:{AtlasHom source target | SymbolicHomOwned witness hom}
+      -> {HomCompatible witness hom} @-}
+observedOwnedHom :: AtlasWitness source -> AtlasHom source target -> ()
+observedOwnedHom witness hom = materializeAtlasHom witness hom `seq` ()
+
+{-@ observedSymbolicRecovery :: witness:AtlasWitness source
+      -> hom:{AtlasHom source target | HomCompatible witness hom
+           && homSourceOwner witness hom == atlasWitnessOwner witness}
+      -> {SymbolicHomOwned witness hom} @-}
+observedSymbolicRecovery :: AtlasWitness source -> AtlasHom source target -> ()
+observedSymbolicRecovery witness hom = materializeAtlasHom witness hom `seq` ()
+
+{-@ observedOwnedSource :: witness:AtlasWitness source
+      -> hom:{AtlasHom source target | SymbolicHomOwned witness hom}
+      -> {homSourceOwner witness hom == atlasWitnessOwner witness} @-}
+observedOwnedSource :: AtlasWitness source -> AtlasHom source target -> ()
+observedOwnedSource = symbolicHomSourceMatches
 """
 
 
@@ -1369,6 +1425,37 @@ def materialization_guard(name, old, new):
 
 
 MATERIALIZATION_PUBLIC_GUARDS = {
+    "symbolic recovery requires compatible materialization": materialization_guard(
+        "observedSymbolicRecovery", "HomCompatible witness hom", "True"),
+    "symbolic recovery requires actual source ownership": materialization_guard(
+        "observedSymbolicRecovery", "homSourceOwner witness hom == atlasWitnessOwner witness", "True"),
+    "symbolic primitive requires compatible materialized syntax": materialization_guard(
+        "observedSymbolicPrimitive", "MorphismCompatible morphism", "True"),
+    "symbolic primitive requires the actual source owner": materialization_guard(
+        "observedSymbolicPrimitive", "morphismSourceOwner morphism == atlasWitnessOwner witness", "True"),
+    "symbolic composition requires first ownership": materialization_guard(
+        "observedSymbolicComposition", "SymbolicHomOwned witness first", "True"),
+    "symbolic composition requires second ownership": materialization_guard(
+        "observedSymbolicComposition", "SymbolicHomOwned (targetAtlasWitness witness first) second", "True"),
+    "symbolic composition requires the actual intermediate owner": materialization_guard(
+        "observedSymbolicComposition", "SymbolicHomOwned (targetAtlasWitness witness first) second",
+        "symbolicHomCompatible second"),
+    "symbolic materialization requires compatibility": materialization_guard(
+        "observedOwnedHom", "SymbolicHomOwned witness hom",
+        "symbolicHomSourceOwner hom == Just (atlasWitnessOwner witness)"),
+    "symbolic materialization requires source ownership": materialization_guard(
+        "observedOwnedHom", "SymbolicHomOwned witness hom", "symbolicHomCompatible hom"),
+    "symbolic materialization cannot contradict compatibility": materialization_guard(
+        "observedOwnedHom", "{HomCompatible witness hom}", "{not (HomCompatible witness hom)}"),
+    "symbolic owner agreement is consistent": materialization_guard(
+        "observedOwnedSource", "homSourceOwner witness hom == atlasWitnessOwner witness", "False"),
+
+    "materialization source witness retains the actual source owner": materialization_guard(
+        "observedSourceWitness", "== morphismSourceOwner morphism", "/= morphismSourceOwner morphism"),
+    "materialization source witness of a Hom retains the actual source owner": materialization_guard(
+        "observedHomSourceWitness", "== homSourceOwner witness hom", "/= homSourceOwner witness hom"),
+    "materialization source witness cannot substitute the supplied witness": materialization_guard(
+        "observedHomSourceWitness", "== homSourceOwner witness hom", "== atlasWitnessOwner witness"),
     "materialization retains its actual source owner": materialization_guard(
         "observedMaterialization", "== homSourceOwner witness hom", "/= homSourceOwner witness hom"),
     "materialization retains its actual target owner": materialization_guard(
@@ -1453,7 +1540,7 @@ IDENTITY_MORPHISM_STORAGE_GUARDS = {
 proofGuard :: Atlas a s d o f -> PageElement s object -> ()
 proofGuard owner source =
   case coherencePacket (AtlasEquality Refl) owner source of
-    CoherentInsertion _ _ _ _ -> ()
+    OwnedAtlasInsertion _ _ _ _ _ -> ()
 """,
     "complete identity naturality certificate cannot prove False": r"""
 {-@ proofGuard :: Atlas a s d o f -> PageElement s source -> PageElement s target -> {proof:() | False} @-}
@@ -1976,7 +2063,201 @@ DOMINC_MAPPED_COMPONENT_PUBLIC_GUARDS[
     "mapped inclusion components retain the actual target owner"] = _mapped_wrong_owner
 
 
+COMPLETE_ACTION_PUBLIC_SOURCE = r"""
+{-# LANGUAGE CPP #-}
+{-# LANGUAGE RankNTypes #-}
+{-# LANGUAGE TypeFamilies #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--reflection" @-}
+module CompleteActionPublicGuard where
+import Atlas
+import Atlas.Materialization (morphismSourceOwner, morphismTargetOwner)
 
+{-@ observedSourceOwner :: morphism:{AtlasMorphism sa ta ss ts sd td | MorphismCompatible morphism}
+      -> {owner:AtlasOwner | owner == morphismSourceOwner morphism} @-}
+observedSourceOwner :: AtlasMorphism sa ta ss ts sd td -> AtlasOwner
+observedSourceOwner morphism =
+  withAtlasMorphismAction morphism (\action _ -> atlasOwner (atlasMorphismSource action))
+
+{-@ observedTargetOwner :: morphism:{AtlasMorphism sa ta ss ts sd td | MorphismCompatible morphism}
+      -> {owner:AtlasOwner | owner == morphismTargetOwner morphism} @-}
+observedTargetOwner :: AtlasMorphism sa ta ss ts sd td -> AtlasOwner
+observedTargetOwner morphism =
+  withAtlasMorphismAction morphism (\action _ -> atlasOwner (atlasMorphismTarget action))
+
+{-@ observedIdentityOwner :: owner:Atlas a s d o f -> {result:AtlasOwner | result == atlasOwner owner} @-}
+observedIdentityOwner :: Atlas a s d o f -> AtlasOwner
+observedIdentityOwner owner = observedTargetOwner (identityAtlasMorphism owner)
+
+{-@ observedCompositeOwner :: second:{AtlasMorphism ma ta ms ts md td | MorphismCompatible second}
+      -> first:{AtlasMorphism sa ma ss ms sd md |
+           MorphismCompatible first && morphismTargetOwner first == morphismSourceOwner second}
+      -> {owner:AtlasOwner | owner == morphismTargetOwner second} @-}
+observedCompositeOwner :: AtlasMorphism ma ta ms ts md td
+  -> AtlasMorphism sa ma ss ms sd md -> AtlasOwner
+observedCompositeOwner second first = observedTargetOwner (composeAtlasMorphisms second first)
+"""
+
+
+COMPLETE_ACTION_PUBLIC_SOURCE = COMPLETE_ACTION_PUBLIC_SOURCE.replace(
+    "import Atlas\n", "import Atlas\nimport PageElements.Structure (SomePageElement)\n")
+COMPLETE_ACTION_PUBLIC_SOURCE += r"""
+
+{-@ observedObject :: morphism:{AtlasMorphism sa ta ss ts sd td | MorphismCompatible morphism}
+      -> source:SomePageElement ss
+      -> {target:SomePageElement ts | target == mapAtlasMorphismObject morphism source} @-}
+observedObject :: AtlasMorphism sa ta ss ts sd td -> SomePageElement ss -> SomePageElement ts
+observedObject morphism source =
+  withAtlasMorphismAction morphism (\action agrees -> agrees source `seq` mapAtlasMorphismActionElement action source)
+
+{-@ observedEndomorphismObject :: morphism:{AtlasMorphism a a s s d d | MorphismCompatible morphism}
+      -> source:SomePageElement s
+      -> {target:SomePageElement s | target == mapAtlasMorphismObject morphism source} @-}
+observedEndomorphismObject :: AtlasMorphism a a s s d d -> SomePageElement s -> SomePageElement s
+observedEndomorphismObject = observedObject
+"""
+
+
+def complete_action_guard(name, old, new):
+    block = COMPLETE_ACTION_PUBLIC_SOURCE.split("{-@ " + name, 1)[1].split("\n{-@", 1)[0]
+    assert old in block, (name, old)
+    return "{-@ proofGuard" + block.replace(name, "proofGuard").replace(old, new)
+
+
+COMPLETE_ACTION_PUBLIC_GUARDS = {
+    "complete object evaluation requires owner compatibility": complete_action_guard(
+        "observedObject", "MorphismCompatible morphism", "True"),
+    "complete object evaluation retains the actual map": complete_action_guard(
+        "observedObject", "target == mapAtlasMorphismObject morphism source", "target /= mapAtlasMorphismObject morphism source"),
+    "complete object equality needs the supplied certificate": complete_action_guard(
+        "observedObject", "agrees source `seq` ", ""),
+    "complete object evidence cannot prove False": complete_action_guard(
+        "observedObject", "target == mapAtlasMorphismObject morphism source", "False"),
+    "complete endomorphisms need not be identities": complete_action_guard(
+        "observedEndomorphismObject", "target == mapAtlasMorphismObject morphism source", "target == source"),
+
+    "complete evaluation requires recursive owner compatibility": complete_action_guard(
+        "observedSourceOwner", "MorphismCompatible morphism", "True"),
+    "complete evaluation retains the actual source owner": complete_action_guard(
+        "observedSourceOwner", "owner == morphismSourceOwner morphism", "owner /= morphismSourceOwner morphism"),
+    "complete evaluation retains the actual target owner": complete_action_guard(
+        "observedTargetOwner", "owner == morphismTargetOwner morphism", "owner /= morphismTargetOwner morphism"),
+    "complete evaluation of identity cannot prove False": complete_action_guard(
+        "observedIdentityOwner", "result == atlasOwner owner", "False"),
+    "complete evaluation composition requires first subtree compatibility": complete_action_guard(
+        "observedCompositeOwner", "MorphismCompatible first", "True"),
+    "complete evaluation composition requires second subtree compatibility": complete_action_guard(
+        "observedCompositeOwner", "MorphismCompatible second", "True"),
+    "complete evaluation composition requires the actual owner join": complete_action_guard(
+        "observedCompositeOwner", "morphismTargetOwner first == morphismSourceOwner second", "True"),
+}
+
+
+COMPOSITE_ACTION_PUBLIC_SOURCE = r"""
+{-# LANGUAGE CPP #-}
+{-# LANGUAGE TypeFamilies #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--higherorder" @-}
+module CompositeActionPublicGuard where
+import Atlas (Atlas, atlasAcceptsDatum)
+import PageElements (PageElement)
+import DomanialInsertion (DomanialInsertion)
+import Atlas.Morphism
+import Atlas.Witness (atlasOwner)
+
+{-@ observedCompositeAction :: second:AtlasMorphismAction n ma ta ms ts md td mo mf to tf
+      -> first:{AtlasMorphismAction m sa ma ss ms sd md so sf mo2 mf2 |
+           atlasOwner (atlasMorphismTarget first) == atlasOwner (atlasMorphismSource second)}
+      -> {result:AtlasMorphismAction (CompositeAtlasObjectMap m n) sa ta ss ts sd td so sf to tf |
+           atlasMorphismSource result == atlasMorphismSource first
+           && atlasMorphismTarget result == atlasMorphismTarget second
+           && mapAtlasMorphismActionObject result == compositeActionObject second first
+           && mapAtlasMorphismActionComponent result == compositeActionComponent second first} @-}
+observedCompositeAction
+  :: AtlasMorphismAction n ma ta ms ts md td mo mf to tf
+  -> AtlasMorphismAction m sa ma ss ms sd md so sf mo2 mf2
+  -> AtlasMorphismAction (CompositeAtlasObjectMap m n) sa ta ss ts sd td so sf to tf
+observedCompositeAction = composeAtlasMorphismActions
+
+{-@ observedIdentityComposite :: owner:Atlas a s d o f
+      -> {result:AtlasMorphismAction (CompositeAtlasObjectMap IdentityAtlasObjectMap IdentityAtlasObjectMap)
+           a a s s d d o f o f |
+           atlasMorphismSource result == owner && atlasMorphismTarget result == owner} @-}
+observedIdentityComposite :: Atlas a s d o f
+  -> AtlasMorphismAction (CompositeAtlasObjectMap IdentityAtlasObjectMap IdentityAtlasObjectMap)
+       a a s s d d o f o f
+observedIdentityComposite owner =
+  composeAtlasMorphismActions (identityAtlasMorphismAction owner) (identityAtlasMorphismAction owner)
+
+{-@ observedCompositeComponent :: second:AtlasMorphismAction n ma ta ms ts md td mo mf to tf
+      -> first:{AtlasMorphismAction m sa ma ss ms sd md so sf mo2 mf2 |
+           atlasOwner (atlasMorphismTarget first) == atlasOwner (atlasMorphismSource second)}
+      -> source:PageElement ss object
+      -> DomanialInsertion
+          ({datum:sd object | atlasAcceptsDatum (atlasMorphismSource first) source datum})
+          ({datum:td (AtlasMappedObject (CompositeAtlasObjectMap m n) object) |
+            atlasAcceptsDatum (atlasMorphismTarget second) (compositeActionObject second first source) datum}) @-}
+observedCompositeComponent :: AtlasMorphismAction n ma ta ms ts md td mo mf to tf
+  -> AtlasMorphismAction m sa ma ss ms sd md so sf mo2 mf2
+  -> PageElement ss object
+  -> DomanialInsertion (sd object) (td (AtlasMappedObject (CompositeAtlasObjectMap m n) object))
+observedCompositeComponent second first source =
+  mapAtlasMorphismActionComponent (composeAtlasMorphismActions second first) source
+"""
+
+
+COMPOSITE_ACTION_PUBLIC_SOURCE = COMPOSITE_ACTION_PUBLIC_SOURCE.replace(
+    "import PageElements (PageElement)\n", "import PageElements (PageElement)\nimport PageElements.Structure (SomePageElement)\n")
+COMPOSITE_ACTION_PUBLIC_SOURCE += r"""
+
+{-@ observedCompositeElement :: second:AtlasMorphismAction n ma ta ms ts md td mo mf to tf
+      -> first:{AtlasMorphismAction m sa ma ss ms sd md so sf mo2 mf2 |
+           atlasOwner (atlasMorphismTarget first) == atlasOwner (atlasMorphismSource second)}
+      -> source:SomePageElement ss
+      -> {target:SomePageElement ts | target == mapAtlasMorphismActionElement second (mapAtlasMorphismActionElement first source)} @-}
+observedCompositeElement :: AtlasMorphismAction n ma ta ms ts md td mo mf to tf
+  -> AtlasMorphismAction m sa ma ss ms sd md so sf mo2 mf2 -> SomePageElement ss -> SomePageElement ts
+observedCompositeElement second first source =
+  let combined = composeAtlasMorphismActions second first
+  in composeAtlasMorphismElements second first combined source `seq` mapAtlasMorphismActionElement combined source
+"""
+
+
+def composite_action_guard(name, old, new):
+    block = COMPOSITE_ACTION_PUBLIC_SOURCE.split("{-@ " + name, 1)[1].split("\n{-@", 1)[0]
+    assert old in block, (name, old)
+    return "{-@ proofGuard" + block.replace(name, "proofGuard").replace(old, new)
+
+
+COMPOSITE_ACTION_PUBLIC_GUARDS = {
+    "composite object evaluation requires the actual middle owner": composite_action_guard(
+        "observedCompositeElement", "atlasOwner (atlasMorphismTarget first) == atlasOwner (atlasMorphismSource second)", "True"),
+    "composite object evaluation retains sequential execution": composite_action_guard(
+        "observedCompositeElement", "target == mapAtlasMorphismActionElement second", "target /= mapAtlasMorphismActionElement second"),
+
+    "complete composite component requires accepted source data": composite_action_guard(
+        "observedCompositeComponent", "atlasAcceptsDatum (atlasMorphismSource first) source datum", "True"),
+    "complete composite component retains accepted target data": composite_action_guard(
+        "observedCompositeComponent", "atlasAcceptsDatum (atlasMorphismTarget second) (compositeActionObject second first source) datum",
+        "not (atlasAcceptsDatum (atlasMorphismTarget second) (compositeActionObject second first source) datum)"),
+    "complete composite action requires the actual middle owner": composite_action_guard(
+        "observedCompositeAction",
+        "atlasOwner (atlasMorphismTarget first) == atlasOwner (atlasMorphismSource second)", "True"),
+    "complete composite action retains its source owner": composite_action_guard(
+        "observedCompositeAction", "atlasMorphismSource result == atlasMorphismSource first",
+        "atlasMorphismSource result /= atlasMorphismSource first"),
+    "complete composite action retains its target owner": composite_action_guard(
+        "observedCompositeAction", "atlasMorphismTarget result == atlasMorphismTarget second",
+        "atlasMorphismTarget result /= atlasMorphismTarget second"),
+    "complete composite action retains its object callback": composite_action_guard(
+        "observedCompositeAction", "== compositeActionObject second first", "/= compositeActionObject second first"),
+    "complete composite action retains its component callback": composite_action_guard(
+        "observedCompositeAction", "== compositeActionComponent second first", "/= compositeActionComponent second first"),
+    "complete composite action of two identities cannot prove False": composite_action_guard(
+        "observedIdentityComposite",
+        "atlasMorphismSource result == owner && atlasMorphismTarget result == owner", "False"),
+}
 
 
 COMPOSITE_NATURALITY_PUBLIC_SOURCE = r"""
@@ -2724,6 +3005,197 @@ TRANSPOSAL_ACTION_CONSTRUCTION_GUARDS = {
 }
 
 
+
+TRANSPOSAL_HOM_COMPATIBILITY_SOURCE = r"""
+{-# LANGUAGE CPP #-}
+{-# LANGUAGE TypeFamilies #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--ple" @-}
+{-@ LIQUID "--higherorder" @-}
+module TransposalHomCompatibilityGuard where
+import Atlas (Atlas, AtlasHom, AtlasWitness, materializeAtlasHom, mapAtlasMorphismObject)
+import Atlas.Witness
+import Atlas.Materialization (homSourceOwner, homTargetOwner)
+import AtlasTransposal.Element
+import AtlasTransposal.Objects
+
+{-@ observedWitnessDomain :: witness:AtlasWitnessData object a s d
+      -> owner:{Atlas a s d o f | atlasOwner owner == atlasWitnessOwner witness}
+      -> {transposalWitnessElementValid witness == transposalElementValid owner} @-}
+observedWitnessDomain :: AtlasWitnessData object a s d -> Atlas a s d o f -> ()
+observedWitnessDomain = transposalWitnessDomainAgrees
+
+{-@ observedWitnessDomains :: first:AtlasWitnessData object a s d
+      -> second:{AtlasWitnessData other a s d | atlasWitnessOwner second == atlasWitnessOwner first}
+      -> {transposalWitnessElementValid first == transposalWitnessElementValid second} @-}
+observedWitnessDomains :: AtlasWitnessData object a s d -> AtlasWitnessData other a s d -> ()
+observedWitnessDomains = transposalWitnessDomainsAgree
+
+{-@ observedStructuralSource :: witness:AtlasWitness source -> hom:AtlasHom source target
+      -> {owner:AtlasOwner | owner == homSourceOwner witness hom} @-}
+observedStructuralSource :: AtlasWitness source -> AtlasHom source target -> AtlasOwner
+observedStructuralSource = atlasHomSourceOwner
+
+{-@ observedStructuralTarget :: witness:AtlasWitness source -> hom:AtlasHom source target
+      -> {owner:AtlasOwner | owner == homTargetOwner witness hom} @-}
+observedStructuralTarget :: AtlasWitness source -> AtlasHom source target -> AtlasOwner
+observedStructuralTarget = atlasHomTargetOwner
+
+{-@ observedHomObjects :: witness:AtlasWitness source
+      -> hom:{AtlasHom source target | HomCompatible witness hom}
+      -> {objects:TransposalObjects (AtlasObjectAtlasScope source) (AtlasObjectPaginationScope source) (AtlasObjectCellData source)
+           (AtlasObjectAtlasScope target) (AtlasObjectPaginationScope target) (AtlasObjectCellData target) |
+           transposalObjectsSourceOwner objects == homSourceOwner witness hom
+           && transposalObjectsTargetOwner objects == homTargetOwner witness hom
+           && transposalObjectsSource objects == atlasHomSourceValid witness hom
+           && transposalObjectsTarget objects == atlasHomTargetValid witness hom
+           && transposalObjectsMap objects == mapAtlasHomObject witness hom} @-}
+observedHomObjects :: AtlasWitness source -> AtlasHom source target
+  -> TransposalObjects (AtlasObjectAtlasScope source) (AtlasObjectPaginationScope source) (AtlasObjectCellData source)
+       (AtlasObjectAtlasScope target) (AtlasObjectPaginationScope target) (AtlasObjectCellData target)
+observedHomObjects witness hom =
+  seq (homTransposalObjectsRetains witness hom) (homTransposalObjects witness hom)
+
+{-@ observedHomElement :: witness:AtlasWitness source
+      -> hom:{AtlasHom source target | HomCompatible witness hom}
+      -> sourceElement:AtlasTransposalElement source
+      -> {targetElement:AtlasTransposalElement target |
+           transposalElementSource targetElement == mapAtlasMorphismObject (materializeAtlasHom witness hom) (transposalElementSource sourceElement)} @-}
+observedHomElement :: AtlasWitness source -> AtlasHom source target
+  -> AtlasTransposalElement source -> AtlasTransposalElement target
+observedHomElement = mapAtlasHomObject
+"""
+
+
+def transposal_hom_compatibility_guard(name, old, new):
+    block = TRANSPOSAL_HOM_COMPATIBILITY_SOURCE.split("{-@ " + name, 1)[1].split("\n{-@", 1)[0]
+    assert old in block, (name, old)
+    return "{-@ proofGuard" + block.replace(name, "proofGuard").replace(old, new)
+
+
+TRANSPOSAL_HOM_COMPATIBILITY_GUARDS = {
+    "transposal Hom element mapping requires compatibility": transposal_hom_compatibility_guard(
+        "observedHomElement", "HomCompatible witness hom", "True"),
+    "transposal Hom element mapping agrees with materialization": transposal_hom_compatibility_guard(
+        "observedHomElement", "transposalElementSource targetElement ==", "transposalElementSource targetElement /="),
+    "transposal Hom element agreement cannot prove False": transposal_hom_compatibility_guard(
+        "observedHomElement", "transposalElementSource targetElement == mapAtlasMorphismObject (materializeAtlasHom witness hom) (transposalElementSource sourceElement)", "False"),
+    "transposal witness domains require the actual owner": transposal_hom_compatibility_guard(
+        "observedWitnessDomain", "atlasOwner owner == atlasWitnessOwner witness", "True"),
+    "transposal witness domains require matching witnesses": transposal_hom_compatibility_guard(
+        "observedWitnessDomains", "atlasWitnessOwner second == atlasWitnessOwner first", "True"),
+    "transposal structural source cannot substitute its supplied witness": transposal_hom_compatibility_guard(
+        "observedStructuralSource", "owner == homSourceOwner witness hom", "owner == atlasWitnessOwner witness"),
+    "transposal structural target retains the actual owner": transposal_hom_compatibility_guard(
+        "observedStructuralTarget", "owner == homTargetOwner witness hom", "owner /= homTargetOwner witness hom"),
+    "transposal Hom objects require recursive compatibility": transposal_hom_compatibility_guard(
+        "observedHomObjects", "HomCompatible witness hom", "True"),
+    "transposal Hom objects retain the complete source domain": transposal_hom_compatibility_guard(
+        "observedHomObjects", "transposalObjectsSource objects == atlasHomSourceValid witness hom",
+        "transposalObjectsSource objects /= atlasHomSourceValid witness hom"),
+    "transposal Hom objects retain the complete target domain": transposal_hom_compatibility_guard(
+        "observedHomObjects", "transposalObjectsTarget objects == atlasHomTargetValid witness hom",
+        "transposalObjectsTarget objects /= atlasHomTargetValid witness hom"),
+    "transposal Hom objects retain the complete object map": transposal_hom_compatibility_guard(
+        "observedHomObjects", "transposalObjectsMap objects == mapAtlasHomObject witness hom",
+        "transposalObjectsMap objects /= mapAtlasHomObject witness hom"),
+    "transposal witness domain agreement cannot prove False": r"""
+{-@ proofGuard :: AtlasWitnessData object a s d -> {proof:() | False} @-}
+proofGuard :: AtlasWitnessData object a s d -> ()
+proofGuard witness = seq (transposalWitnessDomainsAgree witness witness) ()
+""",
+}
+
+
+TRANSPOSAL_INCLUSION_PUBLIC_SOURCE = r"""
+{-# LANGUAGE CPP #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--ple" @-}
+{-@ LIQUID "--higherorder" @-}
+module TransposalInclusionPublicGuard where
+import Atlas (AtlasWitness, AtlasHom, materializeAtlasHom)
+import Atlas.Witness (atlasWitnessOwner)
+import Atlas.Materialization (homSourceOwner, homTargetOwner)
+import AtlasTransposal
+import OrderedAtlasTransposal
+
+{-@ observedNativeInclusion :: witness:AtlasWitness source
+      -> arrow:{AtlasTransposal source target | TransposalCompatible arrow
+           && (atlasTransposalSourceOwner arrow == Nothing
+                || atlasTransposalSourceOwner arrow == Just (atlasWitnessOwner witness))}
+      -> {hom:AtlasHom source target | SymbolicHomOwned witness hom && HomCompatible witness hom
+           && homSourceOwner witness hom == atlasWitnessOwner witness
+           && homTargetOwner witness hom == atlasWitnessOwner (atlasTransposalTargetWitness witness arrow)} @-}
+observedNativeInclusion :: AtlasWitness source -> AtlasTransposal source target -> AtlasHom source target
+observedNativeInclusion witness arrow =
+  atlasTransposalHomOwned witness arrow `seq` atlasTransposalTargetWitness witness arrow `seq`
+  let hom = atlasTransposalHom arrow in materializeAtlasHom witness hom `seq` hom
+
+{-@ observedOrderedInclusion :: witness:AtlasWitness source
+      -> arrow:{OrderedAtlasTransposal source target | TransposalCompatible (orderedAtlasTransposalTransposal arrow)
+           && (atlasTransposalSourceOwner (orderedAtlasTransposalTransposal arrow) == Nothing
+                || atlasTransposalSourceOwner (orderedAtlasTransposalTransposal arrow) == Just (atlasWitnessOwner witness))}
+      -> {hom:AtlasHom source target | SymbolicHomOwned witness hom && HomCompatible witness hom
+           && homSourceOwner witness hom == atlasWitnessOwner witness
+           && homTargetOwner witness hom == atlasWitnessOwner
+                (atlasTransposalTargetWitness witness (orderedAtlasTransposalTransposal arrow))} @-}
+observedOrderedInclusion :: AtlasWitness source -> OrderedAtlasTransposal source target -> AtlasHom source target
+observedOrderedInclusion witness arrow =
+  orderedAtlasTransposalHomOwned witness arrow `seq`
+  let hom = orderedAtlasTransposalHom arrow in materializeAtlasHom witness hom `seq` hom
+
+{-@ observedIdentityInclusion :: witness:AtlasWitness object
+      -> {hom:AtlasHom object object | HomCompatible witness hom
+           && homSourceOwner witness hom == atlasWitnessOwner witness
+           && homTargetOwner witness hom == atlasWitnessOwner witness} @-}
+observedIdentityInclusion :: AtlasWitness object -> AtlasHom object object
+observedIdentityInclusion witness =
+  atlasTransposalTargetWitness witness identityAtlasTransposal `seq`
+  observedNativeInclusion witness identityAtlasTransposal
+
+{-@ observedCompositeInclusion :: witness:AtlasWitness source
+      -> first:{AtlasTransposal source middle | TransposalOwnedBy witness first}
+      -> second:{AtlasTransposal middle target | TransposalOwnedBy (atlasTransposalTargetWitness witness first) second}
+      -> {hom:AtlasHom source target | HomCompatible witness hom
+           && homSourceOwner witness hom == atlasWitnessOwner witness} @-}
+observedCompositeInclusion :: AtlasWitness source -> AtlasTransposal source middle
+  -> AtlasTransposal middle target -> AtlasHom source target
+observedCompositeInclusion witness first second =
+  atlasTransposalComposeOwned witness first second `seq`
+  observedNativeInclusion witness (composeAtlasTransposals second first)
+"""
+
+
+def transposal_inclusion_guard(name, old, new):
+    block = TRANSPOSAL_INCLUSION_PUBLIC_SOURCE.split("{-@ " + name, 1)[1].split("\n{-@", 1)[0]
+    assert old in block, (name, old)
+    return "{-@ proofGuard" + block.replace(name, "proofGuard").replace(old, new)
+
+
+TRANSPOSAL_INCLUSION_PUBLIC_GUARDS = {
+    "native inclusion requires every join certificate": transposal_inclusion_guard(
+        "observedNativeInclusion", "TransposalCompatible arrow", "True"),
+    "native inclusion requires its actual source": transposal_inclusion_guard(
+        "observedNativeInclusion", "atlasTransposalSourceOwner arrow == Just (atlasWitnessOwner witness)", "True"),
+    "native inclusion retains its target": transposal_inclusion_guard(
+        "observedNativeInclusion", "homTargetOwner witness hom == atlasWitnessOwner", "homTargetOwner witness hom /= atlasWitnessOwner"),
+    "native inclusion cannot contradict compatibility": transposal_inclusion_guard(
+        "observedNativeInclusion", "&& HomCompatible witness hom", "&& not (HomCompatible witness hom)"),
+    "ordered inclusion requires every native join certificate": transposal_inclusion_guard(
+        "observedOrderedInclusion", "TransposalCompatible (orderedAtlasTransposalTransposal arrow)", "True"),
+    "ordered inclusion requires its actual source": transposal_inclusion_guard(
+        "observedOrderedInclusion", "atlasTransposalSourceOwner (orderedAtlasTransposalTransposal arrow) == Just (atlasWitnessOwner witness)", "True"),
+    "ordered inclusion retains its target": transposal_inclusion_guard(
+        "observedOrderedInclusion", "homTargetOwner witness hom == atlasWitnessOwner", "homTargetOwner witness hom /= atlasWitnessOwner"),
+    "composite inclusion requires the actual intermediate owner": transposal_inclusion_guard(
+        "observedCompositeInclusion", "TransposalOwnedBy (atlasTransposalTargetWitness witness first) second", "TransposalCompatible second"),
+    "identity inclusion retains the supplied owner": transposal_inclusion_guard(
+        "observedIdentityInclusion", "homTargetOwner witness hom == atlasWitnessOwner witness", "homTargetOwner witness hom /= atlasWitnessOwner witness"),
+}
+
+
 TRANSPOSAL_NATIVE_PUBLIC_SOURCE = r"""
 {-# LANGUAGE CPP #-}
 {-# LANGUAGE TypeFamilies #-}
@@ -2749,7 +3221,7 @@ observedNativeElement :: AtlasWitness object -> PageElement (AtlasObjectPaginati
 observedNativeElement = atlasTransposalElement
 
 {-@ observedNative :: witness:AtlasWitness source
-      -> hom:{AtlasHom source target | atlasHomSourceOwner witness hom == atlasWitnessOwner witness}
+      -> hom:{AtlasHom source target | HomCompatible witness hom && atlasHomSourceOwner witness hom == atlasWitnessOwner witness}
       -> backward:(targetElement:AtlasTransposalElement target
            -> Maybe ({sourceElement:AtlasTransposalElement source |
                 atlasHomTargetValid witness hom targetElement => atlasHomSourceValid witness hom sourceElement}))
@@ -2769,7 +3241,7 @@ observedNative :: AtlasWitness source -> AtlasHom source target
 observedNative = atlasTransposal
 
 {-@ observedWitnessedMap :: witness:AtlasWitness source
-      -> hom:{AtlasHom source target | atlasHomSourceOwner witness hom == atlasWitnessOwner witness}
+      -> hom:{AtlasHom source target | HomCompatible witness hom && atlasHomSourceOwner witness hom == atlasWitnessOwner witness}
       -> sourceElement:{AtlasTransposalElement source | atlasTransposalElementValid witness sourceElement}
       -> {targetElement:AtlasTransposalElement target | atlasHomTargetValid witness hom targetElement} @-}
 observedWitnessedMap :: AtlasWitness source -> AtlasHom source target -> AtlasTransposalElement source
@@ -2778,7 +3250,7 @@ observedWitnessedMap witness hom source =
   atlasHomSourceAgrees witness hom source `seq` mapAtlasHomObject witness hom source
 
 {-@ observedOwnedComposite :: sourceWitness:AtlasWitness source
-      -> firstHom:{AtlasHom source middle | atlasHomSourceOwner sourceWitness firstHom == atlasWitnessOwner sourceWitness}
+      -> firstHom:{AtlasHom source middle | HomCompatible sourceWitness firstHom && atlasHomSourceOwner sourceWitness firstHom == atlasWitnessOwner sourceWitness}
       -> secondHom:{AtlasHom middle target |
            atlasHomSourceOwner (atlasHomTargetWitness sourceWitness firstHom) secondHom == atlasHomTargetOwner sourceWitness firstHom}
       -> first:{AtlasTransposal source middle |
@@ -2872,7 +3344,7 @@ observedHomTargetWitness :: AtlasWitness source -> AtlasHom source target -> Atl
 observedHomTargetWitness = atlasHomTargetWitness
 
 {-@ observedTargetMap :: sourceWitness:AtlasWitness source
-      -> hom:{AtlasHom source target | atlasHomSourceOwner sourceWitness hom == atlasWitnessOwner sourceWitness}
+      -> hom:{AtlasHom source target | HomCompatible sourceWitness hom && atlasHomSourceOwner sourceWitness hom == atlasWitnessOwner sourceWitness}
       -> sourceElement:{AtlasTransposalElement source | atlasTransposalElementValid sourceWitness sourceElement}
       -> {targetElement:AtlasTransposalElement target |
            atlasTransposalElementValid (atlasHomTargetWitness sourceWitness hom) targetElement} @-}
@@ -3007,6 +3479,10 @@ def native_law_guard(observed, original, replacement):
 
 
 TRANSPOSAL_NATIVE_PUBLIC_GUARDS = {
+    "native transposal constructor requires Hom compatibility": native_transposal_guard(
+        "HomCompatible witness hom", "True"),
+    "native transposal owned composition requires first Hom compatibility": native_owned_composition_guard(
+        "HomCompatible sourceWitness firstHom"),
     "native transposal owner proof requires compatibility at every join": r"""
 {-@ proofGuard :: witness:AtlasWitness source
       -> arrow:{AtlasTransposal source target | atlasTransposalSourceOwner arrow == Nothing
@@ -3115,7 +3591,7 @@ proofGuard :: AtlasWitness source -> AtlasTransposal source target -> AtlasTrans
 proofGuard witness arrow source = observedNativeTargetMap witness arrow source `seq` ()
 """,
     "native transposal target witness membership requires its source owner": r"""
-{-@ proofGuard :: sourceWitness:AtlasWitness source -> hom:AtlasHom source target
+{-@ proofGuard :: sourceWitness:AtlasWitness source -> hom:{AtlasHom source target | HomCompatible sourceWitness hom}
       -> sourceElement:{AtlasTransposalElement source | atlasTransposalElementValid sourceWitness sourceElement}
       -> {targetElement:AtlasTransposalElement target |
            atlasTransposalElementValid (atlasHomTargetWitness sourceWitness hom) targetElement} @-}
@@ -3124,7 +3600,7 @@ proofGuard = observedTargetMap
 """,
     "native transposal target witness membership requires source membership": r"""
 {-@ proofGuard :: sourceWitness:AtlasWitness source
-      -> hom:{AtlasHom source target | atlasHomSourceOwner sourceWitness hom == atlasWitnessOwner sourceWitness}
+      -> hom:{AtlasHom source target | HomCompatible sourceWitness hom && atlasHomSourceOwner sourceWitness hom == atlasWitnessOwner sourceWitness}
       -> sourceElement:AtlasTransposalElement source
       -> {targetElement:AtlasTransposalElement target |
            atlasTransposalElementValid (atlasHomTargetWitness sourceWitness hom) targetElement} @-}
@@ -3203,7 +3679,7 @@ proofGuard sourceWitness hom = observedHomTargetWitness sourceWitness hom `seq` 
         "mapAtlasTransposalObject first == mapAtlasHomObject sourceWitness firstHom"),
 
     "native transposal witnessed map requires owner agreement": r"""
-{-@ proofGuard :: witness:AtlasWitness source -> hom:AtlasHom source target
+{-@ proofGuard :: witness:AtlasWitness source -> hom:{AtlasHom source target | HomCompatible witness hom}
       -> sourceElement:{AtlasTransposalElement source | atlasTransposalElementValid witness sourceElement}
       -> {targetElement:AtlasTransposalElement target | atlasHomTargetValid witness hom targetElement} @-}
 proofGuard :: AtlasWitness source -> AtlasHom source target -> AtlasTransposalElement source
@@ -3212,7 +3688,7 @@ proofGuard = observedWitnessedMap
 """,
     "native transposal witnessed map requires source membership": r"""
 {-@ proofGuard :: witness:AtlasWitness source
-      -> hom:{AtlasHom source target | atlasHomSourceOwner witness hom == atlasWitnessOwner witness}
+      -> hom:{AtlasHom source target | HomCompatible witness hom && atlasHomSourceOwner witness hom == atlasWitnessOwner witness}
       -> sourceElement:AtlasTransposalElement source
       -> {targetElement:AtlasTransposalElement target | atlasHomTargetValid witness hom targetElement} @-}
 proofGuard :: AtlasWitness source -> AtlasHom source target -> AtlasTransposalElement source
@@ -3362,10 +3838,11 @@ TRANSPOSAL_OBJECTS_PUBLIC_SOURCE = r"""
 {-@ LIQUID "--reflection" @-}
 {-@ LIQUID "--higherorder" @-}
 module TransposalObjectsPublicGuard where
-import Atlas (AtlasMorphismAction, atlasMorphismSource, atlasMorphismTarget)
+import Atlas (AtlasMorphismAction, atlasMorphismSource, atlasMorphismTarget, mapAtlasMorphismActionElement)
 import Atlas.Witness (AtlasOwner, atlasOwner, AtlasObjectEquality, AtlasWitnessData, atlasWitnessOwner)
 import AtlasTransposal.Objects
-import AtlasTransposal.Element (TransposalElementData, transposalElementValid)
+import AtlasTransposal.Element (TransposalElementData, transposalElementValid, transposalElementSource)
+import PageElements.Structure (SomePageElement)
 
 {-@ observedObjects :: action:AtlasMorphismAction m sa ta ss ts sd td so sf to tf
       -> {objects:TransposalObjects sa ss sd ta ts td |
@@ -3373,7 +3850,24 @@ import AtlasTransposal.Element (TransposalElementData, transposalElementValid)
            && transposalObjectsTargetOwner objects == atlasOwner (atlasMorphismTarget action)} @-}
 observedObjects :: AtlasMorphismAction m sa ta ss ts sd td so sf to tf
   -> TransposalObjects sa ss sd ta ts td
-observedObjects = transposalObjects
+observedObjects action = transposalObjects action (mapAtlasMorphismActionElement action) (\_ -> ())
+
+{-@ observedObjectAgreement :: action:AtlasMorphismAction m sa ta ss ts sd td so sf to tf
+      -> objectMap:(SomePageElement ss -> SomePageElement ts)
+      -> (source:SomePageElement ss -> {mapAtlasMorphismActionElement action source == objectMap source})
+      -> {objects:TransposalObjects sa ss sd ta ts td | transposalObjectsElement objects == objectMap} @-}
+observedObjectAgreement :: AtlasMorphismAction m sa ta ss ts sd td so sf to tf
+  -> (SomePageElement ss -> SomePageElement ts) -> (SomePageElement ss -> ())
+  -> TransposalObjects sa ss sd ta ts td
+observedObjectAgreement = transposalObjects
+
+{-@ observedRawElement :: objects:TransposalObjects sa ss sd ta ts td
+      -> source:TransposalElementData sa ss sd
+      -> {target:TransposalElementData ta ts td |
+           transposalElementSource target == transposalObjectsElement objects (transposalElementSource source)} @-}
+observedRawElement :: TransposalObjects sa ss sd ta ts td
+  -> TransposalElementData sa ss sd -> TransposalElementData ta ts td
+observedRawElement = transposalObjectsMap
 
 {-@ observedSourceOwner :: objects:TransposalObjects sa ss sd ta ts td
       -> {owner:AtlasOwner | owner == transposalObjectsSourceOwner objects} @-}
@@ -3401,6 +3895,25 @@ observedObjectsMap :: TransposalObjects sa ss sd ta ts td
 observedObjectsMap objects source = withTransposalObjects objects (\_ _ forward -> forward source)
 """
 TRANSPOSAL_OBJECTS_PUBLIC_GUARDS = {
+    "transposal materialization requires object-map agreement evidence": r"""
+{-@ proofGuard :: action:AtlasMorphismAction m sa ta ss ts sd td so sf to tf
+      -> objectMap:(SomePageElement ss -> SomePageElement ts)
+      -> (SomePageElement ss -> ())
+      -> TransposalObjects sa ss sd ta ts td @-}
+proofGuard :: AtlasMorphismAction m sa ta ss ts sd td so sf to tf
+  -> (SomePageElement ss -> SomePageElement ts) -> (SomePageElement ss -> ())
+  -> TransposalObjects sa ss sd ta ts td
+proofGuard = observedObjectAgreement
+""",
+    "transposal materialization retains the raw element observation": r"""
+{-@ proofGuard :: objects:TransposalObjects sa ss sd ta ts td
+      -> source:TransposalElementData sa ss sd
+      -> {target:TransposalElementData ta ts td |
+           transposalElementSource target /= transposalObjectsElement objects (transposalElementSource source)} @-}
+proofGuard :: TransposalObjects sa ss sd ta ts td
+  -> TransposalElementData sa ss sd -> TransposalElementData ta ts td
+proofGuard = observedRawElement
+""",
     "transposal materialization target witness retains its owner": r"""
 {-@ proofGuard :: AtlasObjectEquality target ta ts td -> objects:TransposalObjects sa ss sd ta ts td
       -> {witness:AtlasWitnessData target ta ts td | atlasWitnessOwner witness /= transposalObjectsTargetOwner objects} @-}
@@ -8586,8 +9099,12 @@ def run(pattern=None):
         check_group(TRANSPOSAL_OBJECTS_PUBLIC_SOURCE, TRANSPOSAL_OBJECTS_PUBLIC_GUARDS)
         check_group(ATLAS_WITNESS_PUBLIC_SOURCE, ATLAS_WITNESS_PUBLIC_GUARDS)
         check_group(ATLAS_OWNER_DATA_PUBLIC_SOURCE, ATLAS_OWNER_DATA_PUBLIC_GUARDS)
+        check_group(COMPLETE_ACTION_PUBLIC_SOURCE, COMPLETE_ACTION_PUBLIC_GUARDS)
+        check_group(COMPOSITE_ACTION_PUBLIC_SOURCE, COMPOSITE_ACTION_PUBLIC_GUARDS)
         check_group(COMPOSITE_COMPONENT_PUBLIC_SOURCE, COMPOSITE_COMPONENT_PUBLIC_GUARDS)
         check_group(COMPOSITE_NATURALITY_PUBLIC_SOURCE, COMPOSITE_NATURALITY_PUBLIC_GUARDS)
+        check_group(TRANSPOSAL_HOM_COMPATIBILITY_SOURCE, TRANSPOSAL_HOM_COMPATIBILITY_GUARDS)
+        check_group(TRANSPOSAL_INCLUSION_PUBLIC_SOURCE, TRANSPOSAL_INCLUSION_PUBLIC_GUARDS)
         check_group(TRANSPOSAL_NATIVE_PUBLIC_SOURCE, TRANSPOSAL_NATIVE_PUBLIC_GUARDS)
         check_group(ORDERED_TRANSPOSAL_PUBLIC_SOURCE, ORDERED_TRANSPOSAL_PUBLIC_GUARDS)
         check_group(STABLE_NORMALIZATION_PUBLIC_SOURCE, STABLE_NORMALIZATION_PUBLIC_GUARDS)

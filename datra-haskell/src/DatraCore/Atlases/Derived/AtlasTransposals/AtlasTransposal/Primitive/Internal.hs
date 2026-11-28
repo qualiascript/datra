@@ -1,5 +1,4 @@
 {-# LANGUAGE CPP #-}
-{-# LANGUAGE GADTs #-}
 {-# LANGUAGE TypeFamilies #-}
 #include "../../../../../LiquidPlugin.h"
 {-@ LIQUID "--reflection" @-}
@@ -10,8 +9,9 @@
 -- | Package a checked primitive action without losing its raw observations.
 module AtlasTransposal.Primitive.Internal (primitiveAtlasTransposal, atlasTransposalFromAction) where
 
-import Atlas (AtlasHom, AtlasObjectEquality (..), AtlasWitness, withAtlasWitness, AtlasMorphismAction, atlasHom, atlasMorphism, atlasMorphismSource, atlasMorphismTarget, AtlasObjectAtlasScope, AtlasObjectPaginationScope, AtlasObjectCellData)
-import Atlas.Witness (atlasOwner)
+import Atlas (AtlasHom, AtlasWitness, AtlasMorphismAction, atlasMorphism, atlasMorphismSource, atlasMorphismTarget, AtlasObjectAtlasScope, AtlasObjectPaginationScope, AtlasObjectCellData)
+import Atlas.Witness (atlasOwner, withAtlasWitnessData)
+import Atlas.Materialization (symbolicHomSourceOwner, symbolicHomTargetOwner, atlasHomFor)
 import AtlasTransposal.Element (AtlasTransposalElement, transposalElementValid)
 import AtlasTransposal.Action
   (TransposalAction, transposalAction, mapTransposalMorphismElement, transposalActionSource, transposalActionTarget, mapTransposalAction, transposalActionPreimage)
@@ -20,9 +20,10 @@ import AtlasTransposal.Syntax.Internal
    atlasTransposalSourceValid, atlasTransposalPathValid, mapAtlasTransposalObject, atlasTransposalPreimage)
 
 {-@ primitiveAtlasTransposal :: hom:AtlasHom source target
-      -> action:TransposalAction
+      -> action:{TransposalAction
            (AtlasObjectAtlasScope source) (AtlasObjectPaginationScope source) (AtlasObjectCellData source) so sf
-           (AtlasObjectAtlasScope target) (AtlasObjectPaginationScope target) (AtlasObjectCellData target) to tf
+           (AtlasObjectAtlasScope target) (AtlasObjectPaginationScope target) (AtlasObjectCellData target) to tf |
+           HomOwners hom (atlasOwner (transposalActionSource action)) (atlasOwner (transposalActionTarget action))}
       -> {result:AtlasTransposal source target |
            atlasTransposalOwnersCompatible result
            && atlasTransposalSourceOwner result == Just (atlasOwner (transposalActionSource action))
@@ -72,12 +73,18 @@ atlasTransposalFromAction sourceWitness targetWitness action backward leftInvers
     (transposalAction (atlasMorphismSource action) (atlasMorphismTarget action)
       (mapTransposalMorphismElement action) backward leftInverse)
 
+{-@ actionAtlasHom :: AtlasWitness source -> AtlasWitness target
+      -> action:AtlasMorphismAction m (AtlasObjectAtlasScope source) (AtlasObjectAtlasScope target)
+           (AtlasObjectPaginationScope source) (AtlasObjectPaginationScope target)
+           (AtlasObjectCellData source) (AtlasObjectCellData target) so sf to tf
+      -> {hom:AtlasHom source target |
+           HomOwners hom (atlasOwner (atlasMorphismSource action)) (atlasOwner (atlasMorphismTarget action))} @-}
 actionAtlasHom :: AtlasWitness source -> AtlasWitness target
   -> AtlasMorphismAction m (AtlasObjectAtlasScope source) (AtlasObjectAtlasScope target)
        (AtlasObjectPaginationScope source) (AtlasObjectPaginationScope target)
        (AtlasObjectCellData source) (AtlasObjectCellData target) so sf to tf
   -> AtlasHom source target
 actionAtlasHom sourceWitness targetWitness action =
-  withAtlasWitness sourceWitness $ \AtlasObjectEquality _ ->
-  withAtlasWitness targetWitness $ \AtlasObjectEquality _ ->
-    atlasHom (atlasMorphism action)
+  withAtlasWitnessData sourceWitness $ \sourceEquality _ ->
+  withAtlasWitnessData targetWitness $ \targetEquality _ ->
+    atlasHomFor sourceEquality targetEquality (atlasMorphism action)

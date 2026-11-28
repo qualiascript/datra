@@ -72,7 +72,7 @@ module Atlas
   , atlasMorphismAction
   , atlasMorphismActionNaturality
   , atlasMorphismObjectMapWitness
-  , withAtlasMorphismAction
+  , withAtlasMorphismAction, mapAtlasMorphismObject
   , normalizeAtlasMorphismAction
   , normalizeAtlasMorphismActionRetains
   , atlasMorphismActionPreservesArrow
@@ -186,9 +186,9 @@ import Atlas.Witness
 import Atlas.Morphism.Internal
   ( AtlasMorphism, AtlasMorphismImage, AtlasHom, identityAtlasHom, composeAtlasHoms
   , atlasMorphism, atlasHom, atlasHomTargetObjectEquality, materializeAtlasHom
-  , composeAtlasMorphisms, identityAtlasMorphism, withAtlasMorphismImage )
+  , composeAtlasMorphisms, identityAtlasMorphism, withAtlasMorphismImage, withAtlasMorphismAction, mapAtlasMorphismObject )
 import Atlas.Morphism.Evaluation.Internal
-  ( withAtlasMorphismAction, atlasMorphismPagination, atlasHomPagination
+  ( atlasMorphismPagination, atlasHomPagination
   , mapAtlasHomElement, mapAtlasHomArrow, mapAtlasHomData
   , mapAtlasMorphismArrow, mapAtlasMorphismData, mapAtlasMorphismElement )
 
@@ -522,3 +522,7 @@ atlasNormalizationAgrees = Internal.atlasNormalizationAgrees
            == Elements.normalizePageElementArrow (atlasPageElements owner) arrow} @-}
 atlasArrowNormalizationAgrees :: Atlas a s d o f -> PageElementArrow s source target -> ()
 atlasArrowNormalizationAgrees = Internal.atlasArrowNormalizationAgrees
+
+{-@ predicate MorphismCompatible M = morphismOwnersCompatible M @-}
+
+{-@ predicate HomCompatible W H = morphismOwnersCompatible (materializeAtlasHom W H) @-}

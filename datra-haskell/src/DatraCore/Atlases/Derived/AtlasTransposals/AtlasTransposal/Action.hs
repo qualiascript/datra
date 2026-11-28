@@ -18,9 +18,9 @@ module AtlasTransposal.Action
   ) where
 
 import Atlas (Atlas, AtlasMorphismAction, atlasMorphismSource, atlasMorphismTarget,
-  mapAtlasMorphismActionObject, normalizeAtlasElement, normalizeAtlasElementTraceValid, atlasCoherenceIdempotent)
+  mapAtlasMorphismActionObject, mapAtlasMorphismActionElement, normalizeAtlasElement, normalizeAtlasElementTraceValid, atlasCoherenceIdempotent)
 import AtlasTransposal.Element
-  (transposalElementValid, transposalOwnersAgree)
+  (transposalElementValid, transposalOwnersAgree, transposalElementSource)
 import Atlas.Witness (atlasOwner)
 import AtlasTransposal.Element.Internal (TransposalElementData (..))
 import DomanialInsertion.Core
@@ -218,11 +218,13 @@ composeTransposalActionsPreimage second first target =
 -- | The primitive morphism's object map preserves owning trace validity;
 -- transposal construction then takes its genuine normalized representative.
 -- ALIGN: ATLAS-TRANSPOSAL-MORPHISM-ELEMENT.
+-- ALIGN: ATLAS-TRANSPOSAL-MORPHISM-ELEMENT-SOURCE.
 {-@ reflect mapTransposalMorphismElement @-}
 {-@ mapTransposalMorphismElement :: morphism:AtlasMorphismAction m sa ta ss ts sd td so sf to tf
       -> source:TransposalElementData sa ss sd
       -> {target:TransposalElementData ta ts td |
-           transposalElementValid (atlasMorphismSource morphism) source => transposalElementValid (atlasMorphismTarget morphism) target} @-}
+           (transposalElementValid (atlasMorphismSource morphism) source => transposalElementValid (atlasMorphismTarget morphism) target)
+           && transposalElementSource target == mapAtlasMorphismActionElement morphism (transposalElementSource source)} @-}
 mapTransposalMorphismElement :: AtlasMorphismAction m sa ta ss ts sd td so sf to tf
   -> TransposalElementData sa ss sd -> TransposalElementData ta ts td
 mapTransposalMorphismElement morphism source@(AtlasTransposalElement occurrence) =

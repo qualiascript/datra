@@ -13,7 +13,7 @@ module OrderedAtlasTransposal
   ( OrderedAtlasTransposal
   , orderedAtlasTransposal
   , orderedAtlasTransposalTransposal
-  , orderedAtlasTransposalHom
+  , orderedAtlasTransposalHom, orderedAtlasTransposalHomOwned
   , orderedAtlasTransposalPreservesOrder
   , orderedAtlasTransposalOwnedOrder
   , identityOrderedAtlasTransposal
@@ -35,7 +35,7 @@ import OrderedAtlasTransposal.Internal
   , mapOrderedAtlasTransposalData
   , mapOrderedAtlasTransposalElement
   , mapOrderedAtlasTransposalObject
-  , orderedAtlasTransposalHom
+  , orderedAtlasTransposalHom, orderedAtlasTransposalHomOwned
   , orderedAtlasTransposalLeftInverse
   , orderedAtlasTransposalPagination
   , orderedAtlasTransposalPreimage

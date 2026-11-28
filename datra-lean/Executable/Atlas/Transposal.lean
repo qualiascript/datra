@@ -1,4 +1,4 @@
-import Executable.Atlas.Morphism
+import Executable.Atlas.Materialization
 import Executable.Atlas.Order
 
 namespace Datra.Executable.TransposalPath
@@ -305,6 +305,26 @@ theorem ownerCompatible_comp {Evidence : Object → Type*} {Owner : Type*}
     cases ht : targetOwner (fun operation => owner (primitiveEvidence operation)) first <;>
     cases hn : sourceOwner @sourceOf second <;> simp_all [OwnersCompatible, sourceOwner]
 
+/-- Recover the two stage certificates at the actual intermediate witness. -/
+theorem ownerCompatible_stages {Evidence : Object → Type*} {Owner : Type*}
+    (primitiveEvidence : ∀ {X Y}, Primitive X Y → Evidence Y)
+    (owner : ∀ {X}, Evidence X → Owner)
+    (sourceOf : ∀ {X Y}, Primitive X Y → Owner)
+    {X M Y} (first : AtlasHom Primitive X M) (second : AtlasHom Primitive M Y) (witness : Evidence X)
+    (compatible : OwnersCompatible @sourceOf (fun operation => owner (primitiveEvidence operation))
+      (.composite second first))
+    (ownerMatches : sourceOwner @sourceOf (.composite second first) = none ∨
+      sourceOwner @sourceOf (.composite second first) = some (owner witness)) :
+    (sourceOwner @sourceOf first = none ∨ sourceOwner @sourceOf first = some (owner witness)) ∧
+      (sourceOwner @sourceOf second = none ∨ sourceOwner @sourceOf second =
+        some (owner (first.targetEvidence @primitiveEvidence witness))) := by
+  have firstEmpty := owners_empty @sourceOf (fun operation => owner (primitiveEvidence operation)) first
+  have recovered := targetEvidence_owner @primitiveEvidence @owner first witness
+  have joins := compatible.2.2
+  cases hs : sourceOwner @sourceOf first <;>
+    cases ht : targetOwner (fun operation => owner (primitiveEvidence operation)) first <;>
+    cases hn : sourceOwner @sourceOf second <;> simp_all [sourceOwner]
+
 /-- Owner compatibility discharges every path-domain premise from membership
 in the supplied source witness, without treating a symbolic identity's total
 raw source predicate as owning membership. -/
@@ -333,16 +353,8 @@ theorem ownerCompatible_pathValid {Evidence : Object → Type*} {Owner : Type*}
   | identity => intro _ _ _ _ _; trivial
   | composite second first ih₂ ih₁ =>
       intro witness source compatible ownerMatches valid
-      have firstEmpty := owners_empty @sourceOf (fun operation => owner (primitiveEvidence operation)) first
-      have recovered := targetEvidence_owner @primitiveEvidence @owner first witness
-      have joins := compatible.2.2
-      have stages :
-          (sourceOwner @sourceOf first = none ∨ sourceOwner @sourceOf first = some (owner witness)) ∧
-          (sourceOwner @sourceOf second = none ∨ sourceOwner @sourceOf second =
-            some (owner (first.targetEvidence @primitiveEvidence witness))) := by
-        cases hs : sourceOwner @sourceOf first <;>
-          cases ht : targetOwner (fun operation => owner (primitiveEvidence operation)) first <;>
-          cases hn : sourceOwner @sourceOf second <;> simp_all [sourceOwner]
+      have stages := ownerCompatible_stages @primitiveEvidence @owner @sourceOf
+        first second witness compatible ownerMatches
       have firstPath := ih₁ witness source compatible.1 stages.1 valid
       have middleValid := targetEvidence_map_valid @primitiveEvidence @accepted @domain @forward
         @primitiveValid first witness source valid firstPath
@@ -546,6 +558,25 @@ theorem mapTransposalMorphismElement_valid {X Y : Atlas}
   (TransposalElementData.at_valid Y _ (preservesTrace _
     (X.pages.traceValid_normalize X.pagination.folio.valid _ valid.1))).1
 
+-- ALIGN: ATLAS-TRANSPOSAL-MORPHISM-ELEMENT-SOURCE.
+theorem mapTransposalMorphismElement_source {X Y : Atlas}
+    (object : PageElement X.pages → PageElement Y.pages) (source : TransposalElementData X) :
+    (mapTransposalMorphismElement object source).source =
+      (object (source.source.normalize (X.pages.depth - 1) X.pages.depth)).normalize
+        (Y.pages.depth - 1) Y.pages.depth := rfl
+
+-- ALIGN: ATLAS-TRANSPOSAL-HOM-ELEMENT.
+theorem mapTransposalMorphismElement_materialized {X Y : Atlas} (hom : Hom X Y)
+    (object : PageElement X.pages → PageElement Y.pages)
+    (objectMatches : ∀ source : X.Element,
+      object source.val = (hom.materialize.action.object source).val)
+    (source : X.TransposalElement) :
+    (mapTransposalMorphismElement object (TransposalElementData.ofElement source)).source =
+      (hom.materialize.mapObject source.val).val := by
+  change (object source.val.normalize.val).normalize (Y.pages.depth - 1) Y.pages.depth = _
+  rw [objectMatches source.val.normalize]
+  exact congrArg Subtype.val (hom.materialize.action_object source.val)
+
 theorem mapTransposalMorphismElement_primitive {X Y : Atlas}
     (operation : PrimitiveAtlasMorphism X Y)
     (object : PageElement X.pages → PageElement Y.pages)
@@ -604,6 +635,13 @@ raw object function and the two owner domains used to certify that function. -/
 structure TransposalObjects (X Y : Atlas) where
   map : TransposalElementData X → TransposalElementData Y
   map_valid : ∀ source, TransposalElementData.valid X source → TransposalElementData.valid Y (map source)
+  element : PageElement X.pages → PageElement Y.pages
+  element_eq : ∀ source, (map source).source = element source.source
+
+-- ALIGN: ATLAS-TRANSPOSAL-OBJECTS-ELEMENT.
+theorem TransposalObjects.map_source {X Y : Atlas} (objects : TransposalObjects X Y)
+    (source : TransposalElementData X) :
+    (objects.map source).source = objects.element source.source := objects.element_eq source
 
 -- ALIGN: ATLAS-TRANSPOSAL-MIDDLE-DOMAIN.
 theorem transposalObjects_middle_valid {X M N Y : Atlas}
@@ -627,12 +665,14 @@ def transposalObjectsTargetWitness {X Y : Atlas} (_ : TransposalObjects X Y) : A
 theorem transposalObjectsTargetWitness_owner {X Y : Atlas} (objects : TransposalObjects X Y) :
     atlasWitnessOwner (transposalObjectsTargetWitness objects) = transposalObjectsTargetOwner objects := rfl
 
-/-- In the owner-indexed model, materialization retains the Hom's target Atlas. -/
-def atlasHomTargetWitness {X Y : Atlas} (_ : Hom X Y) : AtlasWitness := atlasWitness Y
+/-- Recover the structural target before evaluating a complete action. -/
+def atlasHomTargetWitness {X Y : Atlas} (source : AtlasWitness) (hom : Hom X Y) : AtlasWitness :=
+  Hom.targetWitness source hom
 
 -- ALIGN: ATLAS-TRANSPOSAL-HOM-TARGET-WITNESS.
-theorem atlasHomTargetWitness_owner {X Y : Atlas} (hom : Hom X Y) (objects : TransposalObjects X Y) :
-    atlasWitnessOwner (atlasHomTargetWitness hom) = transposalObjectsTargetOwner objects := rfl
+theorem atlasHomTargetWitness_owner {X Y : Atlas} (source : AtlasWitness) (hom : Hom X Y) :
+    atlasWitnessOwner (atlasHomTargetWitness source hom) = Hom.targetOwner source hom :=
+  Hom.targetWitness_owner hom source
 
 -- ALIGN: ATLAS-TRANSPOSAL-DERIVED-MIDDLE-DOMAIN.
 theorem transposalObjects_next_source_valid {X M N Y : Atlas}
@@ -645,17 +685,26 @@ theorem transposalObjects_next_source_valid {X M N Y : Atlas}
 
 def transposalObjects {X Y : Atlas}
     (object : PageElement X.pages → PageElement Y.pages)
-    (preservesTrace : ∀ source, X.pages.traceValid source = true → Y.pages.traceValid (object source) = true) :
-    TransposalObjects X Y :=
-  ⟨mapTransposalMorphismElement object, mapTransposalMorphismElement_valid object preservesTrace⟩
+    (preservesTrace : ∀ source, X.pages.traceValid source = true → Y.pages.traceValid (object source) = true)
+    (element : PageElement X.pages → PageElement Y.pages)
+    (agrees : ∀ source, (object (source.normalize (X.pages.depth - 1) X.pages.depth)).normalize
+      (Y.pages.depth - 1) Y.pages.depth = element source) : TransposalObjects X Y where
+  map := mapTransposalMorphismElement object
+  map_valid := mapTransposalMorphismElement_valid object preservesTrace
+  element := element
+  element_eq source := (mapTransposalMorphismElement_source object source).trans (agrees source.source)
 
 -- ALIGN: ATLAS-TRANSPOSAL-OBJECTS-OWNERS.
 theorem transposalObjects_owners {X Y : Atlas}
     (object : PageElement X.pages → PageElement Y.pages)
-    (preservesTrace : ∀ source, X.pages.traceValid source = true → Y.pages.traceValid (object source) = true) :
-    transposalObjectsSourceOwner (transposalObjects object preservesTrace) = atlasOwner X ∧
-      transposalObjectsTargetOwner (transposalObjects object preservesTrace) = atlasOwner Y :=
-  ⟨rfl, rfl⟩
+    (preservesTrace : ∀ source, X.pages.traceValid source = true → Y.pages.traceValid (object source) = true)
+    (element : PageElement X.pages → PageElement Y.pages)
+    (agrees : ∀ source, (object (source.normalize (X.pages.depth - 1) X.pages.depth)).normalize
+      (Y.pages.depth - 1) Y.pages.depth = element source) :
+    transposalObjectsSourceOwner (transposalObjects object preservesTrace element agrees) = atlasOwner X ∧
+      transposalObjectsTargetOwner (transposalObjects object preservesTrace element agrees) = atlasOwner Y ∧
+      (transposalObjects object preservesTrace element agrees).element = element :=
+  ⟨rfl, rfl, rfl⟩
 
 -- ALIGN: ATLAS-TRANSPOSAL-OBJECTS-ELIMINATION.
 def withTransposalObjects {X Y : Atlas} {Result : Sort*} (objects : TransposalObjects X Y)
@@ -825,3 +874,63 @@ theorem toSemantics_comp {X Y Z : Atlas} (second : TransposalAction Y Z) (first 
 
 end TransposalAction
 end Datra.Executable.Atlas
+
+namespace Datra.Executable.TransposalPath
+
+open Atlas
+
+variable {Primitive : Atlas → Atlas → Type*}
+
+/-- Inclusion preserves each stored primitive Hom and uses the public symbolic
+composition operation for native composites. -/
+-- ALIGN: ATLAS-TRANSPOSAL-INCLUDED-HOM.
+def includeHom (primitiveHom : ∀ {X Y}, Primitive X Y → Atlas.Hom X Y)
+    {X Y} : AtlasHom Primitive X Y → Atlas.Hom X Y
+  | .primitive operation => primitiveHom operation
+  | .identity => .identity
+  | .composite second first =>
+      AtlasHom.composeAtlasHoms (includeHom @primitiveHom second) (includeHom @primitiveHom first)
+
+-- ALIGN: ATLAS-TRANSPOSAL-INCLUDED-HOM-OWNERS.
+theorem includeHom_owned
+    (primitiveHom : ∀ {X Y}, Primitive X Y → Atlas.Hom X Y)
+    (primitiveTarget : ∀ {X Y}, Primitive X Y → AtlasWitness)
+    (sourceOf : ∀ {X Y}, Primitive X Y → AtlasOwner)
+    (primitiveOwners : ∀ {X Y} (operation : Primitive X Y),
+      Hom.Owners (primitiveHom operation) (sourceOf operation) (atlasWitnessOwner (primitiveTarget operation)))
+    {X Y} (arrow : AtlasHom Primitive X Y) :
+    ∀ witness : AtlasWitness,
+      OwnersCompatible @sourceOf (fun operation => atlasWitnessOwner (primitiveTarget operation)) arrow →
+      (sourceOwner @sourceOf arrow = none ∨ sourceOwner @sourceOf arrow = some (atlasWitnessOwner witness)) →
+      Hom.SymbolicOwned witness (includeHom @primitiveHom arrow) ∧
+        Hom.targetOwner witness (includeHom @primitiveHom arrow) =
+          atlasWitnessOwner (arrow.targetEvidence @primitiveTarget witness) := by
+  have concrete : ∀ {X Y} (tree : AtlasHom Primitive X Y) (witness : AtlasWitness),
+      OwnersCompatible @sourceOf (fun operation => atlasWitnessOwner (primitiveTarget operation)) tree →
+      (sourceOwner @sourceOf tree = none ∨ sourceOwner @sourceOf tree = some (atlasWitnessOwner witness)) →
+      Hom.Owners (includeHom @primitiveHom tree) (atlasWitnessOwner witness)
+        (atlasWitnessOwner (tree.targetEvidence @primitiveTarget witness)) := by
+    intro X Y tree
+    induction tree with
+    | primitive operation =>
+        intro witness _ owns
+        have hs : sourceOf operation = atlasWitnessOwner witness := by simpa [sourceOwner] using owns
+        simpa only [includeHom, AtlasHom.targetEvidence, ← hs] using primitiveOwners operation
+    | identity =>
+        intro witness _ _
+        simp [includeHom, Hom.Owners, Hom.symbolicSourceOwner, Hom.symbolicTargetOwner,
+          Hom.symbolicCompatible, AtlasHom.targetEvidence]
+    | composite second first ihSecond ihFirst =>
+        intro witness compatible owns
+        have stages := ownerCompatible_stages @primitiveTarget (fun witness => atlasWitnessOwner witness)
+          @sourceOf first second witness compatible owns
+        have firstOwners := ihFirst witness compatible.1 stages.1
+        have secondOwners := ihSecond (first.targetEvidence @primitiveTarget witness) compatible.2.1 stages.2
+        exact Hom.Owners.compose (includeHom @primitiveHom second) (includeHom @primitiveHom first)
+          _ _ _ firstOwners secondOwners
+  intro witness compatible owns
+  have retained := concrete arrow witness compatible owns
+  exact ⟨⟨retained.1, retained.2.1⟩,
+    Hom.Owners.target (includeHom @primitiveHom arrow) witness _ retained⟩
+
+end Datra.Executable.TransposalPath

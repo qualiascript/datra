@@ -185,7 +185,7 @@ chartMorphism
        (ChartedCellData (AtlasObject sourceAtlasScope sourceScope sourceCellData))
        (ChartedCellData (AtlasObject targetAtlasScope targetScope targetCellData))
 chartMorphism morphism transversal backward leftInverse =
-  withAtlasMorphismAction morphism $ \completeAction ->
+  withAtlasMorphismAction morphism $ \completeAction _ ->
     let action = normalizeAtlasMorphismAction completeAction
     in atlasMorphism
       (atlasMorphismAction

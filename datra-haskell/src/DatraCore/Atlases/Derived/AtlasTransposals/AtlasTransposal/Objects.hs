@@ -13,43 +13,55 @@
 module AtlasTransposal.Objects
   ( TransposalObjects, transposalObjects, transposalObjectsSource, transposalObjectsTarget
   , transposalObjectsSourceOwner, transposalObjectsTargetOwner
-  , transposalObjectsWitnessAgrees
   , transposalObjectsTargetWitness, atlasHomTargetWitness
-  , transposalObjectsTargetWitnessAgrees
   , homTransposalObjects, homTransposalObjectsRetains
   , atlasHomSourceOwner, atlasHomTargetOwner, atlasHomSourceValid, atlasHomTargetValid, mapAtlasHomObject
-  , transposalObjectsMap, withTransposalObjects ) where
+  , transposalObjectsElement, transposalObjectsMap, withTransposalObjects ) where
 
 import Atlas (Atlas, AtlasMorphismAction, atlasMorphismSource, atlasMorphismTarget,
-  AtlasHom, atlasHomTargetObjectEquality, materializeAtlasHom, withAtlasMorphismAction)
+  AtlasHom, materializeAtlasHom, withAtlasMorphismAction, mapAtlasMorphismObject, mapAtlasMorphismActionElement)
+import Atlas.Materialization (sourceAtlasWitness, targetAtlasWitness, homSourceOwner, homTargetOwner)
 import Atlas.Witness (AtlasObjectEquality, atlasWitnessFor, AtlasOwner, atlasOwner, AtlasWitnessData, atlasWitnessOwner,
   AtlasWitness, AtlasObjectAtlasScope, AtlasObjectPaginationScope, AtlasObjectCellData)
 import AtlasTransposal.Element
-  (AtlasTransposalElement, TransposalElementData, transposalElementValid, transposalWitnessElementValid, transposalWitnessOwnerAgrees)
+  (AtlasTransposalElement, TransposalElementData, transposalElementValid, transposalWitnessElementValid, transposalWitnessDomainAgrees, transposalElementSource)
 import AtlasTransposal.Action (mapTransposalMorphismElement)
+import PageElements.Structure (SomePageElement)
 
 type role TransposalObjects nominal nominal nominal nominal nominal nominal
+{-@ data TransposalObjects sa ss sd ta ts td where
+      TransposalObjects :: forall sa ss sd ta ts td m so sf to tf.
+        action:AtlasMorphismAction m sa ta ss ts sd td so sf to tf
+        -> objectMap:(SomePageElement ss -> SomePageElement ts)
+        -> (source:SomePageElement ss -> {mapAtlasMorphismActionElement action source == objectMap source})
+        -> TransposalObjects sa ss sd ta ts td @-}
 data TransposalObjects sa ss sd ta ts td where
   TransposalObjects :: forall sa ss sd ta ts td m so sf to tf.
     AtlasMorphismAction m sa ta ss ts sd td so sf to tf
+    -> (SomePageElement ss -> SomePageElement ts)
+    -> (SomePageElement ss -> ())
     -> TransposalObjects sa ss sd ta ts td
 
 -- ALIGN: ATLAS-TRANSPOSAL-OBJECTS-OWNERS.
 {-@ transposalObjects :: action:AtlasMorphismAction m sa ta ss ts sd td so sf to tf
+      -> objectMap:(SomePageElement ss -> SomePageElement ts)
+      -> (source:SomePageElement ss -> {mapAtlasMorphismActionElement action source == objectMap source})
       -> {objects:TransposalObjects sa ss sd ta ts td |
            transposalObjectsSourceOwner objects == atlasOwner (atlasMorphismSource action)
-           && transposalObjectsTargetOwner objects == atlasOwner (atlasMorphismTarget action)} @-}
+           && transposalObjectsTargetOwner objects == atlasOwner (atlasMorphismTarget action)
+           && transposalObjectsElement objects == objectMap} @-}
 transposalObjects :: AtlasMorphismAction m sa ta ss ts sd td so sf to tf
+  -> (SomePageElement ss -> SomePageElement ts) -> (SomePageElement ss -> ())
   -> TransposalObjects sa ss sd ta ts td
 transposalObjects = TransposalObjects
 
 {-@ reflect transposalObjectsSourceOwner @-}
 transposalObjectsSourceOwner :: TransposalObjects sa ss sd ta ts td -> AtlasOwner
-transposalObjectsSourceOwner (TransposalObjects action) = atlasOwner (atlasMorphismSource action)
+transposalObjectsSourceOwner (TransposalObjects action _ _) = atlasOwner (atlasMorphismSource action)
 
 {-@ reflect transposalObjectsTargetOwner @-}
 transposalObjectsTargetOwner :: TransposalObjects sa ss sd ta ts td -> AtlasOwner
-transposalObjectsTargetOwner (TransposalObjects action) = atlasOwner (atlasMorphismTarget action)
+transposalObjectsTargetOwner (TransposalObjects action _ _) = atlasOwner (atlasMorphismTarget action)
 
 -- | Use the target stored in this materialization, not an independently recovered owner.
 -- ALIGN: ATLAS-TRANSPOSAL-OBJECTS-TARGET-WITNESS.
@@ -58,46 +70,33 @@ transposalObjectsTargetOwner (TransposalObjects action) = atlasOwner (atlasMorph
       -> {witness:AtlasWitnessData target ta ts td | atlasWitnessOwner witness == transposalObjectsTargetOwner objects} @-}
 transposalObjectsTargetWitness :: AtlasObjectEquality target ta ts td -> TransposalObjects sa ss sd ta ts td
   -> AtlasWitnessData target ta ts td
-transposalObjectsTargetWitness equality (TransposalObjects action) = atlasWitnessFor equality (atlasMorphismTarget action)
-
-{-@ transposalObjectsWitnessAgrees :: witness:AtlasWitnessData object sa ss sd
-      -> objects:{TransposalObjects sa ss sd ta ts td |
-           transposalObjectsSourceOwner objects == atlasWitnessOwner witness}
-      -> element:TransposalElementData sa ss sd
-      -> {transposalWitnessElementValid witness element <=> transposalObjectsSource objects element} @-}
-transposalObjectsWitnessAgrees :: AtlasWitnessData object sa ss sd -> TransposalObjects sa ss sd ta ts td
-  -> TransposalElementData sa ss sd -> ()
-transposalObjectsWitnessAgrees witness (TransposalObjects action) element =
-  transposalWitnessOwnerAgrees witness (atlasMorphismSource action) element
-
-{-@ transposalObjectsTargetWitnessAgrees :: witness:AtlasWitnessData object ta ts td
-      -> objects:{TransposalObjects sa ss sd ta ts td |
-           transposalObjectsTargetOwner objects == atlasWitnessOwner witness}
-      -> element:TransposalElementData ta ts td
-      -> {transposalWitnessElementValid witness element <=> transposalObjectsTarget objects element} @-}
-transposalObjectsTargetWitnessAgrees :: AtlasWitnessData object ta ts td -> TransposalObjects sa ss sd ta ts td
-  -> TransposalElementData ta ts td -> ()
-transposalObjectsTargetWitnessAgrees witness (TransposalObjects action) element =
-  transposalWitnessOwnerAgrees witness (atlasMorphismTarget action) element
+transposalObjectsTargetWitness equality (TransposalObjects action _ _) = atlasWitnessFor equality (atlasMorphismTarget action)
 
 {-@ reflect transposalObjectsSource @-}
 transposalObjectsSource :: TransposalObjects sa ss sd ta ts td
   -> TransposalElementData sa ss sd -> Bool
-transposalObjectsSource (TransposalObjects action) = transposalElementValid (atlasMorphismSource action)
+transposalObjectsSource (TransposalObjects action _ _) = transposalElementValid (atlasMorphismSource action)
 
 {-@ reflect transposalObjectsTarget @-}
 transposalObjectsTarget :: TransposalObjects sa ss sd ta ts td
   -> TransposalElementData ta ts td -> Bool
-transposalObjectsTarget (TransposalObjects action) = transposalElementValid (atlasMorphismTarget action)
+transposalObjectsTarget (TransposalObjects action _ _) = transposalElementValid (atlasMorphismTarget action)
 
+{-@ reflect transposalObjectsElement @-}
+transposalObjectsElement :: TransposalObjects sa ss sd ta ts td -> SomePageElement ss -> SomePageElement ts
+transposalObjectsElement (TransposalObjects _ objectMap _) = objectMap
+
+-- ALIGN: ATLAS-TRANSPOSAL-OBJECTS-ELEMENT.
 {-@ reflect transposalObjectsMap @-}
 {-@ transposalObjectsMap :: objects:TransposalObjects sa ss sd ta ts td
       -> source:TransposalElementData sa ss sd
       -> {target:TransposalElementData ta ts td |
-           transposalObjectsSource objects source => transposalObjectsTarget objects target} @-}
+           (transposalObjectsSource objects source => transposalObjectsTarget objects target)
+           && transposalElementSource target == transposalObjectsElement objects (transposalElementSource source)} @-}
 transposalObjectsMap :: TransposalObjects sa ss sd ta ts td
   -> TransposalElementData sa ss sd -> TransposalElementData ta ts td
-transposalObjectsMap (TransposalObjects action) source = mapTransposalMorphismElement action source
+transposalObjectsMap (TransposalObjects action _ agrees) source =
+  agrees (transposalElementSource source) `seq` mapTransposalMorphismElement action source
 
 -- ALIGN: ATLAS-TRANSPOSAL-OBJECTS-ELIMINATION.
 {-@ withTransposalObjects :: objects:TransposalObjects sa ss sd ta ts td
@@ -118,16 +117,26 @@ withTransposalObjects :: TransposalObjects sa ss sd ta ts td
   -> (forall so sf to tf. Atlas sa ss sd so sf -> Atlas ta ts td to tf
         -> (TransposalElementData sa ss sd -> TransposalElementData ta ts td) -> result)
   -> result
-withTransposalObjects (TransposalObjects action) useObjects =
+withTransposalObjects objects@(TransposalObjects action _ _) useObjects =
   useObjects (atlasMorphismSource action) (atlasMorphismTarget action)
-    (\source -> mapTransposalMorphismElement action source)
+    (transposalObjectsMap objects)
 
 -- | Materialize once, retaining the exact object map and both owner domains.
 {-@ opaque-reflect homTransposalObjects @-}
+{-@ homTransposalObjects :: witness:AtlasWitness source
+      -> hom:{AtlasHom source target | HomCompatible witness hom}
+      -> {objects:TransposalObjects (AtlasObjectAtlasScope source) (AtlasObjectPaginationScope source) (AtlasObjectCellData source)
+           (AtlasObjectAtlasScope target) (AtlasObjectPaginationScope target) (AtlasObjectCellData target) |
+           transposalObjectsSourceOwner objects == homSourceOwner witness hom
+           && transposalObjectsTargetOwner objects == homTargetOwner witness hom
+           && transposalObjectsElement objects == mapAtlasMorphismObject (materializeAtlasHom witness hom)} @-}
 homTransposalObjects :: AtlasWitness source -> AtlasHom source target
   -> TransposalObjects (AtlasObjectAtlasScope source) (AtlasObjectPaginationScope source) (AtlasObjectCellData source)
        (AtlasObjectAtlasScope target) (AtlasObjectPaginationScope target) (AtlasObjectCellData target)
-homTransposalObjects witness hom = withAtlasMorphismAction (materializeAtlasHom witness hom) transposalObjects
+homTransposalObjects witness hom =
+  let morphism = materializeAtlasHom witness hom
+  in withAtlasMorphismAction morphism
+    (\action agrees -> transposalObjects action (mapAtlasMorphismObject morphism) agrees)
 
 -- | The Hom's index evidence names the owner retained by its object package.
 -- ALIGN: ATLAS-TRANSPOSAL-HOM-TARGET-WITNESS.
@@ -135,40 +144,73 @@ homTransposalObjects witness hom = withAtlasMorphismAction (materializeAtlasHom 
 {-@ atlasHomTargetWitness :: sourceWitness:AtlasWitness source -> hom:AtlasHom source target
       -> {witness:AtlasWitness target | atlasWitnessOwner witness == atlasHomTargetOwner sourceWitness hom} @-}
 atlasHomTargetWitness :: AtlasWitness source -> AtlasHom source target -> AtlasWitness target
-atlasHomTargetWitness sourceWitness hom =
-  transposalObjectsTargetWitness (atlasHomTargetObjectEquality sourceWitness hom) (homTransposalObjects sourceWitness hom)
+atlasHomTargetWitness sourceWitness hom = targetAtlasWitness sourceWitness hom
 
 {-@ reflect atlasHomSourceOwner @-}
 atlasHomSourceOwner :: AtlasWitness source -> AtlasHom source target -> AtlasOwner
-atlasHomSourceOwner witness hom = transposalObjectsSourceOwner (homTransposalObjects witness hom)
+atlasHomSourceOwner witness hom = homSourceOwner witness hom
 
 {-@ reflect atlasHomTargetOwner @-}
 atlasHomTargetOwner :: AtlasWitness source -> AtlasHom source target -> AtlasOwner
-atlasHomTargetOwner witness hom = transposalObjectsTargetOwner (homTransposalObjects witness hom)
+atlasHomTargetOwner witness hom = homTargetOwner witness hom
 
 {-@ reflect atlasHomSourceValid @-}
 atlasHomSourceValid :: AtlasWitness source -> AtlasHom source target -> AtlasTransposalElement source -> Bool
-atlasHomSourceValid witness hom = transposalObjectsSource (homTransposalObjects witness hom)
+atlasHomSourceValid witness hom = transposalWitnessElementValid (sourceAtlasWitness witness hom)
 
 {-@ reflect atlasHomTargetValid @-}
 atlasHomTargetValid :: AtlasWitness source -> AtlasHom source target -> AtlasTransposalElement target -> Bool
-atlasHomTargetValid witness hom = transposalObjectsTarget (homTransposalObjects witness hom)
+atlasHomTargetValid witness hom = transposalWitnessElementValid (targetAtlasWitness witness hom)
 
+-- ALIGN: ATLAS-TRANSPOSAL-HOM-ELEMENT.
 {-@ reflect mapAtlasHomObject @-}
-{-@ mapAtlasHomObject :: witness:AtlasWitness source -> hom:AtlasHom source target
+{-@ mapAtlasHomObject :: witness:AtlasWitness source
+      -> hom:{AtlasHom source target | HomCompatible witness hom}
       -> sourceElement:AtlasTransposalElement source
       -> {targetElement:AtlasTransposalElement target |
-           atlasHomSourceValid witness hom sourceElement => atlasHomTargetValid witness hom targetElement} @-}
+           (atlasHomSourceValid witness hom sourceElement => atlasHomTargetValid witness hom targetElement)
+           && transposalElementSource targetElement == mapAtlasMorphismObject (materializeAtlasHom witness hom) (transposalElementSource sourceElement)} @-}
 mapAtlasHomObject
   :: AtlasWitness source
   -> AtlasHom source target
   -> AtlasTransposalElement source
   -> AtlasTransposalElement target
-mapAtlasHomObject sourceWitness hom = transposalObjectsMap (homTransposalObjects sourceWitness hom)
+mapAtlasHomObject sourceWitness hom =
+  homTransposalObjectsRetains sourceWitness hom `seq` transposalObjectsMap (homTransposalObjects sourceWitness hom)
 
-{-@ homTransposalObjectsRetains :: witness:AtlasWitness source -> hom:AtlasHom source target
+{-@ homTransposalObjectsRetains :: witness:AtlasWitness source
+      -> hom:{AtlasHom source target | HomCompatible witness hom}
       -> {transposalObjectsSource (homTransposalObjects witness hom) == atlasHomSourceValid witness hom
            && transposalObjectsTarget (homTransposalObjects witness hom) == atlasHomTargetValid witness hom
            && transposalObjectsMap (homTransposalObjects witness hom) == mapAtlasHomObject witness hom} @-}
 homTransposalObjectsRetains :: AtlasWitness source -> AtlasHom source target -> ()
-homTransposalObjectsRetains _ _ = ()
+homTransposalObjectsRetains witness hom =
+  let objects = homTransposalObjects witness hom
+  in withTransposalObjects objects (homTransposalObjectsRetainsAt witness hom objects)
+
+{-@ homTransposalObjectsRetainsAt :: witness:AtlasWitness source
+      -> hom:{AtlasHom source target | HomCompatible witness hom}
+      -> objects:{TransposalObjects (AtlasObjectAtlasScope source) (AtlasObjectPaginationScope source) (AtlasObjectCellData source)
+           (AtlasObjectAtlasScope target) (AtlasObjectPaginationScope target) (AtlasObjectCellData target) |
+           objects == homTransposalObjects witness hom
+           && transposalObjectsSourceOwner objects == homSourceOwner witness hom
+           && transposalObjectsTargetOwner objects == homTargetOwner witness hom}
+      -> sourceOwner:{Atlas (AtlasObjectAtlasScope source) (AtlasObjectPaginationScope source) (AtlasObjectCellData source) so sf |
+           atlasOwner sourceOwner == transposalObjectsSourceOwner objects
+           && transposalElementValid sourceOwner == transposalObjectsSource objects}
+      -> targetOwner:{Atlas (AtlasObjectAtlasScope target) (AtlasObjectPaginationScope target) (AtlasObjectCellData target) to tf |
+           atlasOwner targetOwner == transposalObjectsTargetOwner objects
+           && transposalElementValid targetOwner == transposalObjectsTarget objects}
+      -> (AtlasTransposalElement source -> AtlasTransposalElement target)
+      -> {transposalObjectsSource objects == atlasHomSourceValid witness hom
+           && transposalObjectsTarget objects == atlasHomTargetValid witness hom
+           && transposalObjectsMap objects == mapAtlasHomObject witness hom} @-}
+homTransposalObjectsRetainsAt :: AtlasWitness source -> AtlasHom source target
+  -> TransposalObjects (AtlasObjectAtlasScope source) (AtlasObjectPaginationScope source) (AtlasObjectCellData source)
+       (AtlasObjectAtlasScope target) (AtlasObjectPaginationScope target) (AtlasObjectCellData target)
+  -> Atlas (AtlasObjectAtlasScope source) (AtlasObjectPaginationScope source) (AtlasObjectCellData source) so sf
+  -> Atlas (AtlasObjectAtlasScope target) (AtlasObjectPaginationScope target) (AtlasObjectCellData target) to tf
+  -> (AtlasTransposalElement source -> AtlasTransposalElement target) -> ()
+homTransposalObjectsRetainsAt witness hom _ sourceOwner targetOwner _ =
+  transposalWitnessDomainAgrees (sourceAtlasWitness witness hom) sourceOwner `seq`
+    transposalWitnessDomainAgrees (targetAtlasWitness witness hom) targetOwner

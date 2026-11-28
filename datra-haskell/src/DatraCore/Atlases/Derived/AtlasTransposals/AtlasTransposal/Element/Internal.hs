@@ -16,7 +16,7 @@ type AtlasTransposalElement atlasObject =
     (AtlasObjectPaginationScope atlasObject) (AtlasObjectCellData atlasObject)
 
 type role TransposalElementData nominal nominal nominal
-data TransposalElementData atlasScope scope (cellData :: Type -> Type) where
+data TransposalElementData (atlasScope :: Type) (scope :: Type) (cellData :: Type -> Type) where
   AtlasTransposalElement :: PageElement scope object
     -> TransposalElementData atlasScope scope cellData
 

@@ -19,9 +19,12 @@ module AtlasTransposal.Syntax.Internal
   , atlasTransposalLeftInverse, identityAtlasTransposal, identityAtlasTransposalRetains
   , composeAtlasTransposals, composeAtlasTransposalsRetains
   , atlasTransposalLeftIdentity, atlasTransposalRightIdentity, atlasTransposalAssociativity
+  , atlasTransposalHom, atlasTransposalHomOwned
   ) where
 
-import Atlas (atlasHomTargetObjectEquality, identityAtlasHom, AtlasHom, AtlasObjectAtlasScope, AtlasObjectPaginationScope, AtlasObjectCellData)
+import Atlas (atlasHomTargetObjectEquality, identityAtlasHom, composeAtlasHoms, AtlasHom, AtlasObjectAtlasScope, AtlasObjectPaginationScope, AtlasObjectCellData)
+import Atlas.Materialization (symbolicHomSourceOwner, symbolicHomTargetOwner,
+  symbolicHomTargetMatches, symbolicHomComposeOwned, targetAtlasWitness, homTargetOwner)
 import Atlas.Witness (AtlasWitness, AtlasOwner, atlasOwner, atlasWitnessOwner, atlasWitnessFor)
 import AtlasTransposal.Element (AtlasTransposalElement, transposalElementValid,
   transposalWitnessElementValid, transposalWitnessOwnerAgrees)
@@ -41,6 +44,20 @@ import Prelude hiding ((.), id)
 -- Keeping the constructor private ensures identities and composites cannot
 -- enter the subcategory without their derived certificates.
 type role AtlasTransposal nominal nominal
+{-@ data AtlasTransposal source target where
+      PrimitiveAtlasTransposal :: forall source target so sf to tf.
+        hom:AtlasHom source target
+        -> action:{TransposalAction
+             (AtlasObjectAtlasScope source) (AtlasObjectPaginationScope source) (AtlasObjectCellData source) so sf
+             (AtlasObjectAtlasScope target) (AtlasObjectPaginationScope target) (AtlasObjectCellData target) to tf |
+             HomOwners hom (atlasOwner (transposalActionSource action)) (atlasOwner (transposalActionTarget action))}
+        -> AtlasTransposal source target
+      IdentityAtlasTransposal :: forall source target.
+        hom:{AtlasHom source target | symbolicHomCompatible hom
+             && symbolicHomSourceOwner hom == Nothing && symbolicHomTargetOwner hom == Nothing}
+        -> TransposalIdentity source target -> AtlasTransposal source target
+      CompositeAtlasTransposal :: forall source target middle.
+        AtlasTransposal middle target -> AtlasTransposal source middle -> AtlasTransposal source target @-}
 data AtlasTransposal source target where
   PrimitiveAtlasTransposal
     :: AtlasHom source target
@@ -54,6 +71,47 @@ data AtlasTransposal source target where
     -> AtlasTransposal source target
   CompositeAtlasTransposal :: AtlasTransposal middle target -> AtlasTransposal source middle
     -> AtlasTransposal source target
+
+-- | Forget injectivity while retaining the original included symbolic arrows.
+-- ALIGN: ATLAS-TRANSPOSAL-INCLUDED-HOM.
+{-@ reflect atlasTransposalHom @-}
+atlasTransposalHom :: AtlasTransposal source target -> AtlasHom source target
+atlasTransposalHom (PrimitiveAtlasTransposal hom _) = hom
+atlasTransposalHom (IdentityAtlasTransposal hom _) = hom
+atlasTransposalHom (CompositeAtlasTransposal second first) =
+  composeAtlasHoms (atlasTransposalHom second) (atlasTransposalHom first)
+
+-- | Native compatibility supplies the Hom's complete owner certificate and
+-- identifies the included Hom's target with the native target witness.
+-- ALIGN: ATLAS-TRANSPOSAL-INCLUDED-HOM-OWNERS.
+{-@ atlasTransposalHomOwned :: witness:AtlasWitness source
+      -> arrow:{AtlasTransposal source target | atlasTransposalOwnersCompatible arrow
+           && (atlasTransposalSourceOwner arrow == Nothing
+                || atlasTransposalSourceOwner arrow == Just (atlasWitnessOwner witness))}
+      -> {SymbolicHomOwned witness (atlasTransposalHom arrow)
+           && homTargetOwner witness (atlasTransposalHom arrow)
+                == atlasWitnessOwner (atlasTransposalTargetWitness witness arrow)} @-}
+atlasTransposalHomOwned :: AtlasWitness source -> AtlasTransposal source target -> ()
+atlasTransposalHomOwned witness arrow@(PrimitiveAtlasTransposal hom _) =
+  symbolicHomTargetMatches witness hom `seq` atlasTransposalTargetWitness witness arrow `seq` ()
+atlasTransposalHomOwned witness arrow@(IdentityAtlasTransposal hom _) =
+  symbolicHomTargetMatches witness hom `seq` atlasTransposalTargetWitness witness arrow `seq` ()
+atlasTransposalHomOwned witness arrow@(CompositeAtlasTransposal second first) =
+  atlasTransposalOwnersEmpty first `seq`
+  atlasTransposalHomOwned witness first `seq`
+  let middle = targetAtlasWitness witness (atlasTransposalHom first)
+  in atlasTransposalTargetWitness witness first `seq`
+     atlasTransposalHomOwned middle second `seq`
+     symbolicHomComposeOwned witness (atlasTransposalHom first) (atlasTransposalHom second) `seq`
+     composeAtlasHoms (atlasTransposalHom second) (atlasTransposalHom first) `seq`
+     symbolicHomTargetMatches witness (atlasTransposalHom first) `seq`
+     symbolicHomTargetMatches witness (atlasTransposalHom arrow) `seq`
+     symbolicHomTargetMatches middle (atlasTransposalHom second) `seq`
+     atlasTransposalTargetWitness middle second `seq`
+     atlasTransposalTargetWitness witness arrow `seq`
+     case symbolicHomTargetOwner (atlasTransposalHom second) of
+       Nothing -> ()
+       Just _ -> ()
 
 -- | A symbolic identity transports a supplied owner along with its raw action.
 -- Keeping the transport law here avoids specializing object-indexed carriers

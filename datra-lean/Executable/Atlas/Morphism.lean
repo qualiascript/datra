@@ -192,14 +192,22 @@ theorem component_normalized (f : PrimitiveAtlasMorphism X Y) (x : X.Element) :
     HEq (f.component x.normalize.normalize) (f.component x.normalize) := by
   rw [FolioData.ValidElement.normalize_idempotent]
 
-/- The Haskell transport package retains the owner, both selected cells, and
+/- The Haskell transport package retains both owners, both selected cells, and
 their accepted insertion while an equality witness changes the phantom index.
 Here those ownership constraints are carried directly by the indices. -/
-structure CoherentInsertion (X : Atlas) (source target : X.Element) where
-  insertion : DomanialInsertion (X.cellData source.val.cell) (X.cellData target.val.cell)
+structure OwnedAtlasInsertion (X Y : Atlas) (source : X.Element) (target : Y.Element) where
+  insertion : DomanialInsertion (X.cellData source.val.cell) (Y.cellData target.val.cell)
+
+def transportOwnedInsertion {source : X.Element} {target mapped : Y.Element}
+    (same : target = mapped) (packet : OwnedAtlasInsertion X Y source target) :
+    OwnedAtlasInsertion X Y source mapped := same ▸ packet
+
+theorem transportOwnedInsertion_self {source : X.Element} {target : Y.Element}
+    (same : target = target) (packet : OwnedAtlasInsertion X Y source target) :
+    transportOwnedInsertion same packet = packet := rfl
 
 def coherencePacket (X : Atlas) (source target : X.Element) (same : source = target) :
-    CoherentInsertion X source target := by
+    OwnedAtlasInsertion X X source target := by
   subst target
   exact ⟨DomanialInsertion.identity _⟩
 
@@ -310,16 +318,39 @@ theorem composed_naturality {Z : Atlas} (second : PrimitiveAtlasMorphism Y Z)
   have secondStep := second.naturality (first.arrow arrow) ((first.component source.normalize).map datum)
   exact firstStep.trans secondStep
 
+def rawCompositionPacket {Z : Atlas} (second : PrimitiveAtlasMorphism Y Z)
+    (first : PrimitiveAtlasMorphism X Y) (source : X.Element) :
+    OwnedAtlasInsertion X Z source (second.object (first.object source).normalize.normalize) :=
+  ⟨(first.component source).comp (second.component (first.object source).normalize.normalize)⟩
+
+def compositionPacket {Z : Atlas} (second : PrimitiveAtlasMorphism Y Z)
+    (first : PrimitiveAtlasMorphism X Y) (source : X.Element) (selected : Z.Element)
+    (same : second.object (first.object source).normalize.normalize = selected) :
+    OwnedAtlasInsertion X Z source selected :=
+  transportOwnedInsertion same (rawCompositionPacket second first source)
+
+def compositeComponentAt {Z : Atlas} (second : PrimitiveAtlasMorphism Y Z)
+    (first : PrimitiveAtlasMorphism X Y) (source : X.Element) (selected : Z.Element)
+    (same : second.object (first.object source).normalize.normalize = selected) :
+    DomanialInsertion (X.cellData source.val.cell) (Z.cellData selected.val.cell) :=
+  (compositionPacket second first source selected same).insertion
+
 /-- Collapse a composition only after retaining the complete, normalized
 object action and both partial inverses. No coverage condition is imposed on
 the intermediate Atlas or either factor. -/
+-- ALIGN: ATLAS-COMPOSITE-ACTION.
 def comp {Z : Atlas} (second : PrimitiveAtlasMorphism Y Z) (first : PrimitiveAtlasMorphism X Y) :
     PrimitiveAtlasMorphism X Z where
   object source := second.object (first.object source).normalize.normalize
-  component source := (first.component source).comp
-    (second.component (first.object source).normalize.normalize)
+  component source := compositeComponentAt second first source _ rfl
   arrow := fun arrow => second.arrow (first.arrow arrow)
   naturality := composed_naturality second first
+
+-- ALIGN: ATLAS-COMPOSITE-ACTION-ELEMENTS.
+theorem comp_elements {Z : Atlas} (second : PrimitiveAtlasMorphism Y Z)
+    (first : PrimitiveAtlasMorphism X Y) (source : X.Element) :
+    normalizedObject (comp second first).object source =
+      normalizedObject second.object (normalizedObject first.object source) := rfl
 
 -- ALIGN: ATLAS-COMPOSITE-COMPONENT.
 theorem comp_component {Z : Atlas} (second : PrimitiveAtlasMorphism Y Z)
@@ -408,6 +439,7 @@ noncomputable def Hom.toSemantics {X Y : Atlas} (f : Hom X Y) :
   Morphism.toSemantics (Hom.materialize f)
 
 /-- Evaluate the runtime object operation without passing through Mathlib. -/
+-- ALIGN: ATLAS-MATERIALIZED-OBJECT-MAP.
 def Morphism.mapObject {X Y : Atlas} : Morphism X Y → X.Element → Y.Element
   | .primitive operation, x => normalizedObject operation.object x
   | .identity, x => x.normalize
@@ -590,6 +622,11 @@ theorem Morphism.action_image {X Y : Atlas} (f : Morphism X Y) (source : X.Eleme
       exact congrArg (fun result : Morphism.Image B C (Morphism.mapObject first source) =>
         (⟨result.1, (Morphism.component first source).comp result.2⟩ : Morphism.Image A C source))
         (ihSecond (Morphism.mapObject first source))
+
+-- ALIGN: ATLAS-COMPLETE-ACTION-OBJECT.
+theorem Morphism.action_object {X Y : Atlas} (f : Morphism X Y) (source : X.Element) :
+    normalizedObject f.action.object source = f.mapObject source :=
+  congrArg Sigma.fst (f.action_image source)
 
 abbrev DataElement (X : Atlas) := (x : X.Element) × X.cellData x.val.cell
 abbrev SemanticDataElement (X : Atlas) := (x : X.toSemantics.El) × X.toSemantics.Da.obj x

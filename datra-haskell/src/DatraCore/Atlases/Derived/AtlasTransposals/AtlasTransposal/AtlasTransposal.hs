@@ -27,7 +27,7 @@ module AtlasTransposal
   , atlasTransposalElementLT
   , atlasTransposal
   , atlasTransposalFromAction
-  , atlasTransposalHom
+  , atlasTransposalHom, atlasTransposalHomOwned
   , atlasTransposalSourceValid
   , atlasTransposalPathValid, atlasTransposalPathSource
   , atlasTransposalSourceOwner, atlasTransposalTargetOwner
@@ -59,7 +59,7 @@ import AtlasTransposal.Internal
   , AtlasTransposalElement
   , atlasTransposalElementValid
   , atlasTransposalElementLT
-  , atlasTransposalHom
+  , atlasTransposalHom, atlasTransposalHomOwned
   , atlasTransposalSourceValid
   , atlasTransposalPathValid
   , atlasTransposalSourceOwner, atlasTransposalTargetOwner
@@ -142,7 +142,8 @@ atlasHomTargetAgrees :: AtlasWitness source -> AtlasHom source target -> AtlasWi
 atlasHomTargetAgrees sourceWitness hom targetWitness element = Internal.atlasHomTargetAgrees sourceWitness hom targetWitness element
 
 {-@ atlasHomMiddleValid :: sourceWitness:AtlasWitness source
-      -> first:{AtlasHom source middle | atlasHomSourceOwner sourceWitness first == atlasWitnessOwner sourceWitness}
+      -> first:{AtlasHom source middle | HomCompatible sourceWitness first
+           && atlasHomSourceOwner sourceWitness first == atlasWitnessOwner sourceWitness}
       -> middleWitness:{AtlasWitness middle | atlasWitnessOwner middleWitness == atlasHomTargetOwner sourceWitness first}
       -> second:{AtlasHom middle target | atlasHomSourceOwner middleWitness second == atlasWitnessOwner middleWitness}
       -> sourceElement:{AtlasTransposalElement source | atlasTransposalElementValid sourceWitness sourceElement}
@@ -154,7 +155,8 @@ atlasHomMiddleValid sourceWitness first middleWitness second source = Internal.a
 {-@
 atlasTransposal
   :: sourceWitness:AtlasWitness source
-  -> hom:{AtlasHom source target | atlasHomSourceOwner sourceWitness hom == atlasWitnessOwner sourceWitness}
+  -> hom:{AtlasHom source target | HomCompatible sourceWitness hom
+       && atlasHomSourceOwner sourceWitness hom == atlasWitnessOwner sourceWitness}
   -> objectPreimage:(targetElement:AtlasTransposalElement target
        -> Maybe ({sourceElement:AtlasTransposalElement source |
             atlasHomTargetValid sourceWitness hom targetElement => atlasHomSourceValid sourceWitness hom sourceElement}))
@@ -216,7 +218,8 @@ atlasTransposalAssociativity third second first source target =
   Internal.atlasTransposalAssociativity third second first source target
 
 {-@ atlasHomNextSourceValid :: sourceWitness:AtlasWitness source
-      -> first:{AtlasHom source middle | atlasHomSourceOwner sourceWitness first == atlasWitnessOwner sourceWitness}
+      -> first:{AtlasHom source middle | HomCompatible sourceWitness first
+           && atlasHomSourceOwner sourceWitness first == atlasWitnessOwner sourceWitness}
       -> second:{AtlasHom middle target |
            atlasHomSourceOwner (atlasHomTargetWitness sourceWitness first) second == atlasHomTargetOwner sourceWitness first}
       -> sourceElement:{AtlasTransposalElement source | atlasTransposalElementValid sourceWitness sourceElement}

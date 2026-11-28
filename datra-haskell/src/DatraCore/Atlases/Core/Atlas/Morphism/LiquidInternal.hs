@@ -1,3 +1,4 @@
+{-# LANGUAGE UndecidableInstances #-}
 {-# LANGUAGE CPP #-}
 {-# LANGUAGE GADTs #-}
 {-# LANGUAGE ScopedTypeVariables #-}
@@ -26,6 +27,10 @@ module Atlas.Morphism.LiquidInternal
   , identityAtlasMorphismComponent
   , composeAtlasMorphismComponents
   , composeAtlasMorphismNaturality
+  , CompositeAtlasObjectMap
+  , composeAtlasMorphismActions, composeAtlasMorphismElements
+  , compositeActionObject
+  , compositeActionComponent
   , atlasMorphismSource
   , atlasMorphismTarget
   , mapAtlasMorphismActionObject
@@ -678,7 +683,7 @@ coherentInsertionAt :: forall source target a s d o f. AtlasEquality source targ
   -> DomanialInsertion (d source) (d target)
 coherentInsertionAt equality owner element _ =
   case coherencePacket @source @target equality owner element of
-    CoherentInsertion _ _ _ insertion -> insertion
+    OwnedAtlasInsertion _ _ _ _ insertion -> insertion
 
 {-@ type CoherenceLaw a s d o f source target mappedSource mappedTarget =
       sourceEquality:AtlasEquality source mappedSource
@@ -748,35 +753,63 @@ coherenceNaturalityPacket (AtlasEquality Refl) (AtlasEquality Refl) =
   (CoherenceNaturality rawCoherentNaturalityAt
     :: CoherenceNaturality a s d o f source target source target)
 
--- | Keep the insertion with its owner and selected cells so that a nominal
--- type-equality conversion preserves both accepted-data predicates.
-{-@ data CoherentInsertion a s d o f source target = CoherentInsertion
-  { coherentOwner :: Atlas a s d o f
-  , coherentSource :: PageElement s source
-  , coherentTarget :: PageElement s target
-  , coherentMapping :: DomanialInsertion
-      ({datum:d source | atlasAcceptsDatum coherentOwner coherentSource datum})
-      ({datum:d target | atlasAcceptsDatum coherentOwner coherentTarget datum})
+
+-- | Keep both owners and selected cells with the insertion so that nominal
+-- type transport retains its accepted source and target carriers.
+{-@ data OwnedAtlasInsertion sa ss sd so sf ta ts td to tf source target = OwnedAtlasInsertion
+  { ownedInsertionSourceOwner :: Atlas sa ss sd so sf
+  , ownedInsertionTargetOwner :: Atlas ta ts td to tf
+  , ownedInsertionSource :: PageElement ss source
+  , ownedInsertionTarget :: PageElement ts target
+  , ownedInsertionMapping :: DomanialInsertion
+      ({datum:sd source | atlasAcceptsDatum ownedInsertionSourceOwner ownedInsertionSource datum})
+      ({datum:td target | atlasAcceptsDatum ownedInsertionTargetOwner ownedInsertionTarget datum})
   } @-}
-data CoherentInsertion a s d o f source target = CoherentInsertion
-  { coherentOwner :: Atlas a s d o f
-  , coherentSource :: PageElement s source
-  , coherentTarget :: PageElement s target
-  , coherentMapping :: DomanialInsertion (d source) (d target)
+data OwnedAtlasInsertion sa ss sd so sf ta ts td to tf source target = OwnedAtlasInsertion
+  { ownedInsertionSourceOwner :: Atlas sa ss sd so sf
+  , ownedInsertionTargetOwner :: Atlas ta ts td to tf
+  , ownedInsertionSource :: PageElement ss source
+  , ownedInsertionTarget :: PageElement ts target
+  , ownedInsertionMapping :: DomanialInsertion (sd source) (td target)
   }
+
+{-@ reflect transportOwnedInsertion @-}
+{-@ transportOwnedInsertion :: AtlasEquality target mapped
+      -> packet:OwnedAtlasInsertion sa ss sd so sf ta ts td to tf source target
+      -> {result:OwnedAtlasInsertion sa ss sd so sf ta ts td to tf source mapped |
+           ownedInsertionSourceOwner result == ownedInsertionSourceOwner packet
+           && ownedInsertionTargetOwner result == ownedInsertionTargetOwner packet
+           && ownedInsertionSource result == ownedInsertionSource packet
+           && MorphismSameCell (ownedInsertionTarget result) (ownedInsertionTarget packet)} @-}
+transportOwnedInsertion :: forall target mapped sa ss sd so sf ta ts td to tf source.
+  AtlasEquality target mapped
+  -> OwnedAtlasInsertion sa ss sd so sf ta ts td to tf source target
+  -> OwnedAtlasInsertion sa ss sd so sf ta ts td to tf source mapped
+transportOwnedInsertion (AtlasEquality Refl) packet =
+  (packet :: OwnedAtlasInsertion sa ss sd so sf ta ts td to tf source target)
+
+
+{-@ transportOwnedInsertionSelf :: equality:AtlasEquality target target
+      -> packet:OwnedAtlasInsertion sa ss sd so sf ta ts td to tf source target
+      -> {transportOwnedInsertion equality packet == packet} @-}
+transportOwnedInsertionSelf :: forall target sa ss sd so sf ta ts td to tf source. AtlasEquality target target
+  -> OwnedAtlasInsertion sa ss sd so sf ta ts td to tf source target -> ()
+transportOwnedInsertionSelf (AtlasEquality Refl) packet =
+  transportOwnedInsertion @target @target (AtlasEquality Refl) packet `seq` ()
 
 {-@ reflect coherencePacket @-}
 {-@ coherencePacket :: AtlasEquality source target -> owner:Atlas a s d o f
       -> element:PageElement s source
-      -> {packet:CoherentInsertion a s d o f source target |
-           coherentOwner packet == owner
-           && coherentSource packet == element
-           && MorphismSameCell (coherentTarget packet) element} @-}
+      -> {packet:OwnedAtlasInsertion a s d o f a s d o f source target |
+           ownedInsertionSourceOwner packet == owner
+           && ownedInsertionTargetOwner packet == owner
+           && ownedInsertionSource packet == element
+           && MorphismSameCell (ownedInsertionTarget packet) element} @-}
 coherencePacket :: forall source target a s d o f. AtlasEquality source target
-  -> Atlas a s d o f -> PageElement s source -> CoherentInsertion a s d o f source target
+  -> Atlas a s d o f -> PageElement s source -> OwnedAtlasInsertion a s d o f a s d o f source target
 coherencePacket (AtlasEquality Refl) owner element =
-  (CoherentInsertion owner element element (atlasDataCoherence owner element)
-    :: CoherentInsertion a s d o f source source)
+  (OwnedAtlasInsertion owner owner element element (atlasDataCoherence owner element)
+    :: OwnedAtlasInsertion a s d o f a s d o f source source)
 
 -- | Compose accepted components at the normalized middle occurrence, retaining
 -- the actual intermediate owner rather than only its nominal scope.
@@ -882,3 +915,328 @@ composeAtlasMorphismNaturality second first arrow datum =
       (mapAtlasMorphismActionComponent first source) datum `seq`
     composeInsertionsApply (mapAtlasMorphismActionComponent second secondTarget)
       (mapAtlasMorphismActionComponent first target) targetDatum
+
+data CompositeAtlasObjectMap (first :: Type) (second :: Type)
+type instance AtlasMappedObject (CompositeAtlasObjectMap first second) source =
+  AtlasMappedObject second (AtlasMappedObject first source)
+
+{-@ reflect composedActionObject @-}
+{-@ composedActionObject :: second:AtlasMorphismAction n ma ta ms ts md td mo mf to tf
+      -> first:{AtlasMorphismAction m sa ma ss ms sd md so sf mo2 mf2 |
+           atlasOwner (atlasMorphismTarget first) == atlasOwner (atlasMorphismSource second)}
+      -> source:PageElement ss object
+      -> {target:PageElement ts (AtlasMappedObject n (AtlasMappedObject m object)) |
+           target == mapAtlasMorphismActionObject second
+             (normalizeAtlasElement (atlasMorphismSource second)
+               (normalizeAtlasElement (atlasMorphismTarget first) (mapAtlasMorphismActionObject first source)))
+           && (MorphismCellValid (atlasMorphismSource first) source
+             => MorphismCellValid (atlasMorphismTarget second) target)} @-}
+composedActionObject :: AtlasMorphismAction n ma ta ms ts md td mo mf to tf
+  -> AtlasMorphismAction m sa ma ss ms sd md so sf mo2 mf2
+  -> PageElement ss object -> PageElement ts (AtlasMappedObject n (AtlasMappedObject m object))
+composedActionObject second first source =
+  let sourceOwner = atlasMorphismSource first
+      targetFirst = atlasMorphismTarget first
+      sourceSecond = atlasMorphismSource second
+      targetOwner = atlasMorphismTarget second
+      rawMiddle = mapAtlasMorphismActionObject first source
+      firstMiddle = normalizeAtlasElement targetFirst rawMiddle
+      secondMiddle = normalizeAtlasElement sourceSecond firstMiddle
+      target = mapAtlasMorphismActionObject second secondMiddle
+      witness = atlasWitnessData targetFirst
+      validity
+        | Elements.pageElementTraceValid (atlasPageElements sourceOwner) source =
+            normalizeAtlasElementTraceValid targetFirst rawMiddle `seq`
+            atlasWitnessOwnerAgrees witness targetFirst firstMiddle `seq`
+            atlasWitnessOwnerAgrees witness sourceSecond firstMiddle `seq`
+            normalizeAtlasElementTraceValid sourceSecond firstMiddle
+        | otherwise = ()
+  in retainObjectValidity sourceOwner targetOwner source target validity
+
+
+
+{-@ reflect rawCompositionPacket @-}
+{-@ rawCompositionPacket :: second:AtlasMorphismAction n ma ta ms ts md td mo mf to tf
+      -> first:{AtlasMorphismAction m sa ma ss ms sd md so sf mo2 mf2 |
+           atlasOwner (atlasMorphismTarget first) == atlasOwner (atlasMorphismSource second)}
+      -> source:PageElement ss object
+      -> {packet:OwnedAtlasInsertion sa ss sd so sf ta ts td to tf object (AtlasMappedObject n (AtlasMappedObject m object)) |
+           ownedInsertionSourceOwner packet == atlasMorphismSource first
+           && ownedInsertionTargetOwner packet == atlasMorphismTarget second
+           && ownedInsertionSource packet == source
+           && ownedInsertionTarget packet == composedActionObject second first source
+           && ownedInsertionMapping packet == composeAtlasMorphismComponents second first source} @-}
+rawCompositionPacket :: AtlasMorphismAction n ma ta ms ts md td mo mf to tf
+  -> AtlasMorphismAction m sa ma ss ms sd md so sf mo2 mf2
+  -> PageElement ss object
+  -> OwnedAtlasInsertion sa ss sd so sf ta ts td to tf object (AtlasMappedObject n (AtlasMappedObject m object))
+rawCompositionPacket second first source =
+  OwnedAtlasInsertion (atlasMorphismSource first) (atlasMorphismTarget second)
+    source (composedActionObject second first source) (composeAtlasMorphismComponents second first source)
+
+{-@ reflect compositeActionObject @-}
+{-@ compositeActionObject :: second:AtlasMorphismAction n ma ta ms ts md td mo mf to tf
+      -> first:{AtlasMorphismAction m sa ma ss ms sd md so sf mo2 mf2 |
+           atlasOwner (atlasMorphismTarget first) == atlasOwner (atlasMorphismSource second)}
+      -> source:PageElement ss object
+      -> {target:PageElement ts (AtlasMappedObject (CompositeAtlasObjectMap m n) object) |
+           MorphismSameCell target (composedActionObject second first source)
+           && (MorphismCellValid (atlasMorphismSource first) source
+             => MorphismCellValid (atlasMorphismTarget second) target)} @-}
+compositeActionObject :: AtlasMorphismAction n ma ta ms ts md td mo mf to tf
+  -> AtlasMorphismAction m sa ma ss ms sd md so sf mo2 mf2
+  -> PageElement ss object -> PageElement ts (AtlasMappedObject (CompositeAtlasObjectMap m n) object)
+compositeActionObject second first source = composedActionObject second first source
+
+{-@ reflect compositeActionComponent @-}
+{-@ compositeActionComponent :: second:AtlasMorphismAction n ma ta ms ts md td mo mf to tf
+      -> first:{AtlasMorphismAction m sa ma ss ms sd md so sf mo2 mf2 |
+           atlasOwner (atlasMorphismTarget first) == atlasOwner (atlasMorphismSource second)}
+      -> source:PageElement ss object
+      -> DomanialInsertion
+          ({datum:sd object | atlasAcceptsDatum (atlasMorphismSource first) source datum})
+          ({datum:td (AtlasMappedObject (CompositeAtlasObjectMap m n) object) |
+            atlasAcceptsDatum (atlasMorphismTarget second) (compositeActionObject second first source) datum}) @-}
+compositeActionComponent
+  :: forall n ma ta ms ts md td mo mf to tf m sa ss sd so sf mo2 mf2 object.
+     AtlasMorphismAction n ma ta ms ts md td mo mf to tf
+  -> AtlasMorphismAction m sa ma ss ms sd md so sf mo2 mf2
+  -> PageElement ss object
+  -> DomanialInsertion (sd object) (td (AtlasMappedObject (CompositeAtlasObjectMap m n) object))
+compositeActionComponent second first source =
+  compositeComponentAt @object @(AtlasMappedObject (CompositeAtlasObjectMap m n) object)
+    (AtlasEquality Refl) second first source (compositeActionObject second first source)
+
+{-@ reflect compositionPacket @-}
+{-@ compositionPacket :: AtlasEquality (AtlasMappedObject n (AtlasMappedObject m object)) mapped
+      -> second:AtlasMorphismAction n ma ta ms ts md td mo mf to tf
+      -> first:{AtlasMorphismAction m sa ma ss ms sd md so sf mo2 mf2 |
+           atlasOwner (atlasMorphismTarget first) == atlasOwner (atlasMorphismSource second)}
+      -> source:PageElement ss object
+      -> {packet:OwnedAtlasInsertion sa ss sd so sf ta ts td to tf object mapped |
+           ownedInsertionSourceOwner packet == atlasMorphismSource first
+           && ownedInsertionTargetOwner packet == atlasMorphismTarget second
+           && ownedInsertionSource packet == source
+           && MorphismSameCell (ownedInsertionTarget packet) (composedActionObject second first source)} @-}
+compositionPacket
+  :: forall object mapped n ma ta ms ts md td mo mf to tf m sa ss sd so sf mo2 mf2.
+     AtlasEquality (AtlasMappedObject n (AtlasMappedObject m object)) mapped
+  -> AtlasMorphismAction n ma ta ms ts md td mo mf to tf
+  -> AtlasMorphismAction m sa ma ss ms sd md so sf mo2 mf2
+  -> PageElement ss object -> OwnedAtlasInsertion sa ss sd so sf ta ts td to tf object mapped
+compositionPacket equality second first source =
+  transportOwnedInsertion @(AtlasMappedObject n (AtlasMappedObject m object)) @mapped equality
+    (rawCompositionPacket second first source)
+
+{-@ reflect compositeComponentAt @-}
+{-@ compositeComponentAt :: AtlasEquality (AtlasMappedObject n (AtlasMappedObject m object)) mapped
+      -> second:AtlasMorphismAction n ma ta ms ts md td mo mf to tf
+      -> first:{AtlasMorphismAction m sa ma ss ms sd md so sf mo2 mf2 |
+           atlasOwner (atlasMorphismTarget first) == atlasOwner (atlasMorphismSource second)}
+      -> source:PageElement ss object
+      -> selected:{PageElement ts mapped | MorphismSameCell selected (composedActionObject second first source)}
+      -> DomanialInsertion
+          ({datum:sd object | atlasAcceptsDatum (atlasMorphismSource first) source datum})
+          ({datum:td mapped | atlasAcceptsDatum (atlasMorphismTarget second) selected datum}) @-}
+compositeComponentAt
+  :: forall object mapped n ma ta ms ts md td mo mf to tf m sa ss sd so sf mo2 mf2.
+     AtlasEquality (AtlasMappedObject n (AtlasMappedObject m object)) mapped
+  -> AtlasMorphismAction n ma ta ms ts md td mo mf to tf
+  -> AtlasMorphismAction m sa ma ss ms sd md so sf mo2 mf2
+  -> PageElement ss object -> PageElement ts mapped -> DomanialInsertion (sd object) (td mapped)
+compositeComponentAt equality second first source _ =
+  case compositionPacket @object @mapped equality second first source of
+    OwnedAtlasInsertion _ _ _ _ insertion -> insertion
+
+
+{-@ compositeActionPreservesArrow :: witness:AtlasObjectMap (CompositeAtlasObjectMap m n)
+      -> second:AtlasMorphismAction n ma ta ms ts md td mo mf to tf
+      -> first:{AtlasMorphismAction m sa ma ss ms sd md so sf mo2 mf2 |
+           atlasOwner (atlasMorphismTarget first) == atlasOwner (atlasMorphismSource second)}
+      -> source:SomePageElement ss
+      -> target:{SomePageElement ss | somePageElementPrecedes source target && somePageElementTransported source target}
+      -> {somePageElementPrecedes
+            (mapPrimitiveElement witness (atlasMorphismSource first) (atlasMorphismTarget second) (compositeActionObject second first) source)
+            (mapPrimitiveElement witness (atlasMorphismSource first) (atlasMorphismTarget second) (compositeActionObject second first) target)
+          && somePageElementTransported
+            (mapPrimitiveElement witness (atlasMorphismSource first) (atlasMorphismTarget second) (compositeActionObject second first) source)
+            (mapPrimitiveElement witness (atlasMorphismSource first) (atlasMorphismTarget second) (compositeActionObject second first) target)} @-}
+compositeActionPreservesArrow :: AtlasObjectMap (CompositeAtlasObjectMap m n)
+  -> AtlasMorphismAction n ma ta ms ts md td mo mf to tf
+  -> AtlasMorphismAction m sa ma ss ms sd md so sf mo2 mf2
+  -> SomePageElement ss -> SomePageElement ss -> ()
+compositeActionPreservesArrow _ second first source@(SomePageElement left) target@(SomePageElement right) =
+  compositeActionObject second first (normalizeAtlasElement (atlasMorphismSource first) left) `seq`
+  compositeActionObject second first (normalizeAtlasElement (atlasMorphismSource first) right) `seq`
+  atlasMorphismActionPreservesArrow first source target `seq`
+    atlasMorphismActionPreservesArrow second
+      (mapAtlasMorphismActionElement first source) (mapAtlasMorphismActionElement first target)
+
+
+
+{-@ rawCompositeComponentAgrees :: equality:AtlasEquality (AtlasMappedObject n (AtlasMappedObject m object)) (AtlasMappedObject n (AtlasMappedObject m object))
+      -> second:AtlasMorphismAction n ma ta ms ts md td mo mf to tf
+      -> first:{AtlasMorphismAction m sa ma ss ms sd md so sf mo2 mf2 |
+           atlasOwner (atlasMorphismTarget first) == atlasOwner (atlasMorphismSource second)}
+      -> source:PageElement ss object
+      -> selected:{PageElement ts (AtlasMappedObject n (AtlasMappedObject m object)) | MorphismSameCell selected (composedActionObject second first source)}
+      -> {compositeComponentAt equality second first source selected == composeAtlasMorphismComponents second first source} @-}
+rawCompositeComponentAgrees
+  :: forall object n ma ta ms ts md td mo mf to tf m sa ss sd so sf mo2 mf2.
+     AtlasEquality (AtlasMappedObject n (AtlasMappedObject m object)) (AtlasMappedObject n (AtlasMappedObject m object))
+  -> AtlasMorphismAction n ma ta ms ts md td mo mf to tf
+  -> AtlasMorphismAction m sa ma ss ms sd md so sf mo2 mf2
+  -> PageElement ss object -> PageElement ts (AtlasMappedObject n (AtlasMappedObject m object)) -> ()
+rawCompositeComponentAgrees equality second first source selected =
+  transportOwnedInsertionSelf equality (rawCompositionPacket second first source) `seq`
+    compositionPacket @object @(AtlasMappedObject n (AtlasMappedObject m object)) equality second first source `seq`
+      compositeComponentAt @object @(AtlasMappedObject n (AtlasMappedObject m object)) equality second first source selected `seq` ()
+
+{-@ type CompositeLaw n ma ta ms ts md td mo mf to tf m sa ss sd so sf mo2 mf2 source target mappedSource mappedTarget =
+      sourceEquality:AtlasEquality (AtlasMappedObject n (AtlasMappedObject m source)) mappedSource
+      -> targetEquality:AtlasEquality (AtlasMappedObject n (AtlasMappedObject m target)) mappedTarget
+      -> second:AtlasMorphismAction n ma ta ms ts md td mo mf to tf
+      -> first:{AtlasMorphismAction m sa ma ss ms sd md so sf mo2 mf2 |
+           atlasOwner (atlasMorphismTarget first) == atlasOwner (atlasMorphismSource second)}
+      -> arrow:{PageElementArrow ss source target |
+           MorphismCellValid (atlasMorphismSource first) (arrowSource arrow)
+           && MorphismCellValid (atlasMorphismSource first) (arrowTarget arrow)}
+      -> sourceMapped:{PageElement ts mappedSource | MorphismSameCell sourceMapped
+           (composedActionObject second first (normalizeAtlasElement (atlasMorphismSource first) (arrowSource arrow)))}
+      -> targetMapped:{PageElement ts mappedTarget | MorphismSameCell targetMapped
+           (composedActionObject second first (normalizeAtlasElement (atlasMorphismSource first) (arrowTarget arrow)))}
+      -> datum:{sd source | atlasAcceptsDatum (atlasMorphismSource first) (arrowSource arrow) datum}
+      -> {applyInsertion
+            (compositeComponentAt targetEquality second first (normalizeAtlasElement (atlasMorphismSource first) (arrowTarget arrow)) targetMapped)
+            (applyInsertion (mapAtlasData (atlasMorphismSource first) arrow) datum)
+          == applyInsertion
+            (mapAtlasData (atlasMorphismTarget second)
+              (pageElementArrow (normalizeAtlasElement (atlasMorphismTarget second) sourceMapped)
+                (normalizeAtlasElement (atlasMorphismTarget second) targetMapped)))
+            (applyInsertion
+              (compositeComponentAt sourceEquality second first (normalizeAtlasElement (atlasMorphismSource first) (arrowSource arrow)) sourceMapped) datum)} @-}
+
+{-@ compositeNaturalityAt :: CompositeLaw n ma ta ms ts md td mo mf to tf m sa ss sd so sf mo2 mf2 source target mappedSource mappedTarget @-}
+compositeNaturalityAt
+  :: forall source target mappedSource mappedTarget n ma ta ms ts md td mo mf to tf m sa ss sd so sf mo2 mf2.
+     AtlasEquality (AtlasMappedObject n (AtlasMappedObject m source)) mappedSource -> AtlasEquality (AtlasMappedObject n (AtlasMappedObject m target)) mappedTarget
+  -> AtlasMorphismAction n ma ta ms ts md td mo mf to tf
+  -> AtlasMorphismAction m sa ma ss ms sd md so sf mo2 mf2
+  -> PageElementArrow ss source target
+  -> PageElement ts mappedSource -> PageElement ts mappedTarget -> sd source -> ()
+compositeNaturalityAt sourceEquality targetEquality second first arrow sourceMapped targetMapped datum =
+  case transportCompositeNaturality @(AtlasMappedObject n (AtlasMappedObject m source)) @(AtlasMappedObject n (AtlasMappedObject m target)) @mappedSource @mappedTarget
+      sourceEquality targetEquality
+      (rawCompositeNaturalityPacket :: CompositeNaturality n ma ta ms ts md td mo mf to tf m sa ss sd so sf mo2 mf2 source target (AtlasMappedObject n (AtlasMappedObject m source)) (AtlasMappedObject n (AtlasMappedObject m target))) of
+    CompositeNaturality law -> law sourceEquality targetEquality second first arrow sourceMapped targetMapped datum
+
+{-@ rawCompositeNaturalityAt :: CompositeLaw n ma ta ms ts md td mo mf to tf m sa ss sd so sf mo2 mf2 source target (AtlasMappedObject n (AtlasMappedObject m source)) (AtlasMappedObject n (AtlasMappedObject m target)) @-}
+rawCompositeNaturalityAt
+  :: forall source target n ma ta ms ts md td mo mf to tf m sa ss sd so sf mo2 mf2.
+     AtlasEquality (AtlasMappedObject n (AtlasMappedObject m source)) (AtlasMappedObject n (AtlasMappedObject m source)) -> AtlasEquality (AtlasMappedObject n (AtlasMappedObject m target)) (AtlasMappedObject n (AtlasMappedObject m target))
+  -> AtlasMorphismAction n ma ta ms ts md td mo mf to tf
+  -> AtlasMorphismAction m sa ma ss ms sd md so sf mo2 mf2
+  -> PageElementArrow ss source target
+  -> PageElement ts (AtlasMappedObject n (AtlasMappedObject m source)) -> PageElement ts (AtlasMappedObject n (AtlasMappedObject m target)) -> sd source -> ()
+rawCompositeNaturalityAt sourceEquality@(AtlasEquality Refl) targetEquality@(AtlasEquality Refl)
+    second first arrow sourceMapped targetMapped datum =
+  rawCompositeComponentAgrees @source sourceEquality second first
+    (normalizeAtlasElement (atlasMorphismSource first) (arrowSource arrow)) sourceMapped `seq`
+  rawCompositeComponentAgrees @target targetEquality second first
+    (normalizeAtlasElement (atlasMorphismSource first) (arrowTarget arrow)) targetMapped `seq`
+  composeAtlasMorphismNaturality second first arrow datum
+
+{-@ data CompositeNaturality n ma ta ms ts md td mo mf to tf m sa ss sd so sf mo2 mf2 source target mappedSource mappedTarget = CompositeNaturality
+  { compositeNaturalityLaw :: CompositeLaw n ma ta ms ts md td mo mf to tf m sa ss sd so sf mo2 mf2 source target mappedSource mappedTarget } @-}
+data CompositeNaturality n ma ta ms ts md td mo mf to tf m sa ss sd so sf mo2 mf2 source target mappedSource mappedTarget = CompositeNaturality
+  { compositeNaturalityLaw ::
+     AtlasEquality (AtlasMappedObject n (AtlasMappedObject m source)) mappedSource -> AtlasEquality (AtlasMappedObject n (AtlasMappedObject m target)) mappedTarget
+  -> AtlasMorphismAction n ma ta ms ts md td mo mf to tf
+  -> AtlasMorphismAction m sa ma ss ms sd md so sf mo2 mf2
+  -> PageElementArrow ss source target
+  -> PageElement ts mappedSource -> PageElement ts mappedTarget -> sd source -> () }
+
+rawCompositeNaturalityPacket :: CompositeNaturality n ma ta ms ts md td mo mf to tf m sa ss sd so sf mo2 mf2 source target (AtlasMappedObject n (AtlasMappedObject m source)) (AtlasMappedObject n (AtlasMappedObject m target))
+rawCompositeNaturalityPacket = CompositeNaturality rawCompositeNaturalityAt
+
+transportCompositeNaturality
+  :: forall mappedSource mappedTarget chosenSource chosenTarget n ma ta ms ts md td mo mf to tf m sa ss sd so sf mo2 mf2 source target.
+     AtlasEquality mappedSource chosenSource -> AtlasEquality mappedTarget chosenTarget
+  -> CompositeNaturality n ma ta ms ts md td mo mf to tf m sa ss sd so sf mo2 mf2 source target mappedSource mappedTarget
+  -> CompositeNaturality n ma ta ms ts md td mo mf to tf m sa ss sd so sf mo2 mf2 source target chosenSource chosenTarget
+transportCompositeNaturality (AtlasEquality Refl) (AtlasEquality Refl) packet =
+  (packet :: CompositeNaturality n ma ta ms ts md td mo mf to tf m sa ss sd so sf mo2 mf2 source target mappedSource mappedTarget)
+
+{-@ compositeActionNaturality :: second:AtlasMorphismAction n ma ta ms ts md td mo mf to tf
+      -> first:{AtlasMorphismAction m sa ma ss ms sd md so sf mo2 mf2 |
+           atlasOwner (atlasMorphismTarget first) == atlasOwner (atlasMorphismSource second)}
+      -> arrow:{PageElementArrow ss source target |
+           MorphismCellValid (atlasMorphismSource first) (arrowSource arrow)
+           && MorphismCellValid (atlasMorphismSource first) (arrowTarget arrow)}
+      -> datum:{sd source | atlasAcceptsDatum (atlasMorphismSource first) (arrowSource arrow) datum}
+      -> {applyInsertion
+            (compositeActionComponent second first (normalizeAtlasElement (atlasMorphismSource first) (arrowTarget arrow)))
+            (applyInsertion (mapAtlasData (atlasMorphismSource first) arrow) datum)
+          == applyInsertion
+            (mapAtlasData (atlasMorphismTarget second)
+              (pageElementArrow
+                (normalizeAtlasElement (atlasMorphismTarget second)
+                  (compositeActionObject second first (normalizeAtlasElement (atlasMorphismSource first) (arrowSource arrow))))
+                (normalizeAtlasElement (atlasMorphismTarget second)
+                  (compositeActionObject second first (normalizeAtlasElement (atlasMorphismSource first) (arrowTarget arrow))))))
+            (applyInsertion
+              (compositeActionComponent second first (normalizeAtlasElement (atlasMorphismSource first) (arrowSource arrow))) datum)} @-}
+compositeActionNaturality
+  :: forall source target n ma ta ms ts md td mo mf to tf m sa ss sd so sf mo2 mf2.
+     AtlasMorphismAction n ma ta ms ts md td mo mf to tf
+  -> AtlasMorphismAction m sa ma ss ms sd md so sf mo2 mf2
+  -> PageElementArrow ss source target -> sd source -> ()
+compositeActionNaturality second first arrow datum =
+  compositeNaturalityAt @source @target @(AtlasMappedObject (CompositeAtlasObjectMap m n) source) @(AtlasMappedObject (CompositeAtlasObjectMap m n) target)
+    (AtlasEquality Refl) (AtlasEquality Refl) second first arrow
+    (compositeActionObject second first (normalizeAtlasElement (atlasMorphismSource first) (arrowSource arrow)))
+    (compositeActionObject second first (normalizeAtlasElement (atlasMorphismSource first) (arrowTarget arrow)))
+    datum
+
+-- | Assemble a complete action with the actual shared intermediate owner.
+-- ALIGN: ATLAS-COMPOSITE-ACTION.
+{-@ opaque-reflect composeAtlasMorphismActions @-}
+{-@ composeAtlasMorphismActions :: second:AtlasMorphismAction n ma ta ms ts md td mo mf to tf
+      -> first:{AtlasMorphismAction m sa ma ss ms sd md so sf mo2 mf2 |
+           atlasOwner (atlasMorphismTarget first) == atlasOwner (atlasMorphismSource second)}
+      -> {result:AtlasMorphismAction (CompositeAtlasObjectMap m n) sa ta ss ts sd td so sf to tf |
+           atlasMorphismSource result == atlasMorphismSource first
+           && atlasMorphismTarget result == atlasMorphismTarget second
+           && mapAtlasMorphismActionObject result == compositeActionObject second first
+           && mapAtlasMorphismActionComponent result == compositeActionComponent second first} @-}
+composeAtlasMorphismActions
+  :: forall n ma ta ms ts md td mo mf to tf m sa ss sd so sf mo2 mf2.
+     AtlasMorphismAction n ma ta ms ts md td mo mf to tf
+  -> AtlasMorphismAction m sa ma ss ms sd md so sf mo2 mf2
+  -> AtlasMorphismAction (CompositeAtlasObjectMap m n) sa ta ss ts sd td so sf to tf
+composeAtlasMorphismActions second first =
+  atlasMorphismAction atlasObjectMap
+    (atlasMorphismSource first) (atlasMorphismTarget second)
+    (compositeActionObject second first)
+    (compositeActionComponent second first)
+    (compositeActionPreservesArrow atlasObjectMap second first)
+    (compositeActionNaturality second first)
+
+-- | The complete composite has the same normalized object action as executing
+-- its two constituent actions in sequence. ALIGN: ATLAS-COMPOSITE-ACTION-ELEMENTS.
+{-@ composeAtlasMorphismElements :: second:AtlasMorphismAction n ma ta ms ts md td mo mf to tf
+      -> first:{AtlasMorphismAction m sa ma ss ms sd md so sf mo2 mf2 |
+           atlasOwner (atlasMorphismTarget first) == atlasOwner (atlasMorphismSource second)}
+      -> combined:{AtlasMorphismAction (CompositeAtlasObjectMap m n) sa ta ss ts sd td so sf to tf |
+           atlasMorphismSource combined == atlasMorphismSource first
+           && atlasMorphismTarget combined == atlasMorphismTarget second
+           && mapAtlasMorphismActionObject combined == compositeActionObject second first}
+      -> source:SomePageElement ss
+      -> {mapAtlasMorphismActionElement combined source
+           == mapAtlasMorphismActionElement second (mapAtlasMorphismActionElement first source)} @-}
+composeAtlasMorphismElements :: AtlasMorphismAction n ma ta ms ts md td mo mf to tf
+  -> AtlasMorphismAction m sa ma ss ms sd md so sf mo2 mf2
+  -> AtlasMorphismAction (CompositeAtlasObjectMap m n) sa ta ss ts sd td so sf to tf
+  -> SomePageElement ss -> ()
+composeAtlasMorphismElements second first _ (SomePageElement source) =
+  compositeActionObject second first (normalizeAtlasElement (atlasMorphismSource first) source) `seq` ()

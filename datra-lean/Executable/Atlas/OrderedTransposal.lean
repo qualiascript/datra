@@ -165,3 +165,30 @@ theorem toSemantics_comp {X Y Z : Atlas} (second : OrderedTransposal Y Z) (first
 
 end OrderedTransposal
 end Datra.Executable.Atlas
+
+namespace Datra.Executable.TransposalPath
+
+open Atlas
+
+/-- Ordered inclusion consumes the retained owner certificate of its expanded
+native syntax, through the same inclusion theorem as an ordinary transposal. -/
+-- ALIGN: ATLAS-ORDERED-INCLUDED-HOM-OWNERS.
+theorem expanded_includeHom_owned {Outer Native : Atlas → Atlas → Type*}
+    (operation : ∀ {X Y}, Outer X Y → AtlasHom Native X Y)
+    (primitiveHom : ∀ {X Y}, Native X Y → Atlas.Hom X Y)
+    (primitiveTarget : ∀ {X Y}, Native X Y → AtlasWitness)
+    (sourceOf : ∀ {X Y}, Native X Y → AtlasOwner)
+    (primitiveOwners : ∀ {X Y} (primitive : Native X Y),
+      Hom.Owners (primitiveHom primitive) (sourceOf primitive) (atlasWitnessOwner (primitiveTarget primitive)))
+    {X Y} (arrow : AtlasHom Outer X Y) (witness : AtlasWitness)
+    (compatible : OwnersCompatible @sourceOf (fun primitive => atlasWitnessOwner (primitiveTarget primitive))
+      (arrow.expandPrimitives @operation))
+    (owns : sourceOwner @sourceOf (arrow.expandPrimitives @operation) = none ∨
+      sourceOwner @sourceOf (arrow.expandPrimitives @operation) = some (atlasWitnessOwner witness)) :
+    Hom.SymbolicOwned witness (includeHom @primitiveHom (arrow.expandPrimitives @operation)) ∧
+      Hom.targetOwner witness (includeHom @primitiveHom (arrow.expandPrimitives @operation)) =
+        atlasWitnessOwner ((arrow.expandPrimitives @operation).targetEvidence @primitiveTarget witness) :=
+  includeHom_owned @primitiveHom @primitiveTarget @sourceOf @primitiveOwners
+    (arrow.expandPrimitives @operation) witness compatible owns
+
+end Datra.Executable.TransposalPath

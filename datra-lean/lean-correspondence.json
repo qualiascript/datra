@@ -1207,7 +1207,7 @@
     },
     {
       "id": "ATLAS-COMPLETE-ACTION",
-      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Atlas/Morphism/Evaluation/Internal.hs",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Atlas/Morphism/Internal.hs",
       "haskell_declaration": "withAtlasMorphismAction",
       "lean_namespace": "Datra.Executable.Atlas",
       "lean_declaration": "Morphism.action_image"
@@ -7665,6 +7665,174 @@
       "haskell_declaration": "composeAtlasMorphismNaturality",
       "lean_namespace": "Datra.Executable.PrimitiveAtlasMorphism",
       "lean_declaration": "composed_naturality"
+    },
+    {
+      "id": "ATLAS-COMPOSITE-ACTION",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Atlas/Morphism/LiquidInternal.hs",
+      "haskell_declaration": "composeAtlasMorphismActions",
+      "lean_namespace": "Datra.Executable.PrimitiveAtlasMorphism",
+      "lean_declaration": "comp"
+    },
+    {
+      "id": "ATLAS-COMPLETE-ACTION-OWNERS",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Atlas/Morphism/Internal.hs",
+      "haskell_declaration": "withAtlasMorphismAction",
+      "lean_namespace": "Datra.Executable.Atlas",
+      "lean_declaration": "Morphism.action_owners"
+    },
+    {
+      "id": "ATLAS-MORPHISM-SOURCE-WITNESS",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Atlas/Morphism/Internal.hs",
+      "haskell_declaration": "atlasMorphismSourceWitness",
+      "lean_namespace": "Datra.Executable.Atlas",
+      "lean_declaration": "Morphism.sourceWitness_owner"
+    },
+    {
+      "id": "ATLASHOM-RETAINED-SOURCE-WITNESS",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Atlas/Morphism/Internal.hs",
+      "haskell_declaration": "sourceAtlasWitness",
+      "lean_namespace": "Datra.Executable.Atlas",
+      "lean_declaration": "Hom.sourceWitness_owner"
+    },
+    {
+      "id": "ATLAS-TRANSPOSAL-WITNESS-DOMAIN",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransposal/Element.hs",
+      "haskell_declaration": "transposalWitnessDomainAgrees",
+      "lean_namespace": "Datra.Executable.Atlas.TransposalElementData",
+      "lean_declaration": "witnessedDomain_agrees"
+    },
+    {
+      "id": "ATLASHOM-SYMBOLIC-SOURCE-OWNER",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Atlas/Morphism/Internal.hs",
+      "haskell_declaration": "symbolicHomSourceOwner",
+      "lean_namespace": "Datra.Executable.Atlas",
+      "lean_declaration": "Hom.symbolicSourceOwner"
+    },
+    {
+      "id": "ATLASHOM-SYMBOLIC-TARGET-OWNER",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Atlas/Morphism/Internal.hs",
+      "haskell_declaration": "symbolicHomTargetOwner",
+      "lean_namespace": "Datra.Executable.Atlas",
+      "lean_declaration": "Hom.symbolicTargetOwner"
+    },
+    {
+      "id": "ATLASHOM-SYMBOLIC-TARGET-MATCHES",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Atlas/Morphism/Internal.hs",
+      "haskell_declaration": "symbolicHomTargetMatches",
+      "lean_namespace": "Datra.Executable.Atlas",
+      "lean_declaration": "Hom.symbolicTarget_matches"
+    },
+    {
+      "id": "ATLASHOM-SYMBOLIC-SOURCE-MATCHES",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Atlas/Morphism/Internal.hs",
+      "haskell_declaration": "symbolicHomSourceMatches",
+      "lean_namespace": "Datra.Executable.Atlas",
+      "lean_declaration": "Hom.symbolicSource_matches"
+    },
+    {
+      "id": "ATLASHOM-SYMBOLIC-JOIN-MATCHES",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Atlas/Morphism/Internal.hs",
+      "haskell_declaration": "symbolicHomJoinMatches",
+      "lean_namespace": "Datra.Executable.Atlas",
+      "lean_declaration": "Hom.symbolicJoin_matches"
+    },
+    {
+      "id": "ATLASHOM-SYMBOLIC-COMPOSITION-OWNERS",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Atlas/Morphism/Internal.hs",
+      "haskell_declaration": "composeAtlasHoms",
+      "lean_namespace": "Datra.Executable.Atlas",
+      "lean_declaration": "Hom.compose_symbolicOwners"
+    },
+    {
+      "id": "ATLASHOM-SYMBOLIC-MATERIALIZATION-COMPATIBLE",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Atlas/Morphism/Internal.hs",
+      "haskell_declaration": "materializeAtlasHom",
+      "lean_namespace": "Datra.Executable.Atlas",
+      "lean_declaration": "Hom.symbolicOwned_compatible"
+    },
+    {
+      "id": "ATLASHOM-SYMBOLIC-COMPOSE-OWNED",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Atlas/Morphism/Internal.hs",
+      "haskell_declaration": "symbolicHomComposeOwned",
+      "lean_namespace": "Datra.Executable.Atlas",
+      "lean_declaration": "Hom.symbolicCompose_owned"
+    },
+    {
+      "id": "ATLASHOM-SYMBOLIC-CONCRETE-OWNERS",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Atlas/Morphism/Internal.hs",
+      "haskell_declaration": "symbolicHomOwners",
+      "lean_namespace": "Datra.Executable.Atlas",
+      "lean_declaration": "Hom.symbolicOwners"
+    },
+    {
+      "id": "ATLASHOM-PRIMITIVE-INDEXED-OWNERS",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Atlas/Morphism/Internal.hs",
+      "haskell_declaration": "atlasHomFor",
+      "lean_namespace": "Datra.Executable.Atlas",
+      "lean_declaration": "Hom.primitive_symbolicOwners"
+    },
+    {
+      "id": "ATLAS-TRANSPOSAL-INCLUDED-HOM",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransposal/Syntax/Internal.hs",
+      "haskell_declaration": "atlasTransposalHom",
+      "lean_namespace": "Datra.Executable.TransposalPath",
+      "lean_declaration": "includeHom"
+    },
+    {
+      "id": "ATLAS-TRANSPOSAL-INCLUDED-HOM-OWNERS",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransposal/Syntax/Internal.hs",
+      "haskell_declaration": "atlasTransposalHomOwned",
+      "lean_namespace": "Datra.Executable.TransposalPath",
+      "lean_declaration": "includeHom_owned"
+    },
+    {
+      "id": "ATLAS-ORDERED-INCLUDED-HOM-OWNERS",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/OrderedAtlasTransposal/Internal.hs",
+      "haskell_declaration": "orderedAtlasTransposalHomOwned",
+      "lean_namespace": "Datra.Executable.TransposalPath",
+      "lean_declaration": "expanded_includeHom_owned"
+    },
+    {
+      "id": "ATLAS-COMPOSITE-ACTION-ELEMENTS",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Atlas/Morphism/LiquidInternal.hs",
+      "haskell_declaration": "composeAtlasMorphismElements",
+      "lean_namespace": "Datra.Executable.PrimitiveAtlasMorphism",
+      "lean_declaration": "comp_elements"
+    },
+    {
+      "id": "ATLAS-MATERIALIZED-OBJECT-MAP",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Atlas/Morphism/Internal.hs",
+      "haskell_declaration": "mapAtlasMorphismObject",
+      "lean_namespace": "Datra.Executable.Atlas",
+      "lean_declaration": "Morphism.mapObject"
+    },
+    {
+      "id": "ATLAS-COMPLETE-ACTION-OBJECT",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Atlas/Morphism/Internal.hs",
+      "haskell_declaration": "withAtlasMorphismAction",
+      "lean_namespace": "Datra.Executable.Atlas",
+      "lean_declaration": "Morphism.action_object"
+    },
+    {
+      "id": "ATLAS-TRANSPOSAL-MORPHISM-ELEMENT-SOURCE",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransposal/Action.hs",
+      "haskell_declaration": "mapTransposalMorphismElement",
+      "lean_namespace": "Datra.Executable.Atlas",
+      "lean_declaration": "mapTransposalMorphismElement_source"
+    },
+    {
+      "id": "ATLAS-TRANSPOSAL-OBJECTS-ELEMENT",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransposal/Objects.hs",
+      "haskell_declaration": "transposalObjectsMap",
+      "lean_namespace": "Datra.Executable.Atlas",
+      "lean_declaration": "TransposalObjects.map_source"
+    },
+    {
+      "id": "ATLAS-TRANSPOSAL-HOM-ELEMENT",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransposal/Objects.hs",
+      "haskell_declaration": "mapAtlasHomObject",
+      "lean_namespace": "Datra.Executable.Atlas",
+      "lean_declaration": "mapTransposalMorphismElement_materialized"
     }
   ],
   "modules": [
@@ -7792,14 +7960,34 @@
         "morphismSourceOwner",
         "morphismTargetOwner",
         "homSourceOwner",
-        "homTargetOwner"
+        "homTargetOwner",
+        "mapAtlasMorphismObject",
+        "symbolicHomSourceOwner",
+        "symbolicHomTargetOwner"
       ],
       "refinements": [
         "identityAtlasMorphism",
         "composeAtlasMorphisms",
+        "identityAtlasHom",
+        "composeAtlasHoms",
+        "atlasHom",
+        "atlasHomFor",
         "atlasMorphismTargetWitness",
         "targetAtlasWitness",
-        "materializeAtlasHom"
+        "materializeAtlasHom",
+        "withAtlasMorphismAction",
+        "withIdentityAtlasMorphismAction",
+        "atlasMorphismSourceWitness",
+        "sourceAtlasWitness",
+        "symbolicHomOwners",
+        "symbolicHomOwnersEmpty",
+        "symbolicHomTargetMatches",
+        "symbolicHomCompositionOwned",
+        "symbolicHomJoinMatches",
+        "symbolicHomSourceMatches",
+        "symbolicHomComposeOwned",
+        "primitiveMorphismObjectAgrees",
+        "compositeMorphismObjectAgrees"
       ],
       "lean_target": "Datra.Executable.Atlas.Morphism",
       "coverage": "partial",
@@ -7807,12 +7995,21 @@
       "embeddings": [
         "AtlasEquality * as TypeEquality"
       ],
-      "predicates": [],
+      "predicates": [
+        "SymbolicHomOwned",
+        "HomOwners"
+      ],
       "refinement_aliases": [],
       "opaque_reflected": [
-        "materializeAtlasHom"
+        "composeAtlasHoms",
+        "targetAtlasWitness",
+        "materializeAtlasHom",
+        "identityAtlasMorphismAction"
       ],
-      "measures": [],
+      "measures": [
+        "morphismOwnersCompatible",
+        "symbolicHomCompatible"
+      ],
       "variances": [],
       "refined_instances": []
     },
@@ -7823,9 +8020,7 @@
       "coverage": "partial",
       "reflected": [],
       "opaque_reflected": [],
-      "types": [
-        "CompositeAtlasObjectMap"
-      ],
+      "types": [],
       "aliases": [],
       "measures": [],
       "predicates": [],
@@ -7862,7 +8057,9 @@
         "AtlasObjectMap",
         "IdentityAtlasObjectMap",
         "CoherenceNaturality",
-        "CoherentInsertion"
+        "OwnedAtlasInsertion",
+        "CompositeAtlasObjectMap",
+        "CompositeNaturality"
       ],
       "reflected": [
         "atlasMorphismSource",
@@ -7876,7 +8073,14 @@
         "identityAtlasMorphismObject",
         "identityAtlasMorphismComponent",
         "coherentInsertionAt",
-        "coherencePacket"
+        "transportOwnedInsertion",
+        "coherencePacket",
+        "composedActionObject",
+        "rawCompositionPacket",
+        "compositeActionObject",
+        "compositeActionComponent",
+        "compositionPacket",
+        "compositeComponentAt"
       ],
       "refinements": [
         "mapAtlasMorphismActionObject",
@@ -7899,9 +8103,24 @@
         "coherentInsertionAt",
         "coherentInsertionNaturalityAt",
         "rawCoherentNaturalityAt",
+        "transportOwnedInsertion",
+        "transportOwnedInsertionSelf",
         "coherencePacket",
         "composeAtlasMorphismComponents",
-        "composeAtlasMorphismNaturality"
+        "composeAtlasMorphismNaturality",
+        "composedActionObject",
+        "rawCompositionPacket",
+        "compositeActionObject",
+        "compositeActionComponent",
+        "compositionPacket",
+        "compositeComponentAt",
+        "compositeActionPreservesArrow",
+        "rawCompositeComponentAgrees",
+        "compositeNaturalityAt",
+        "rawCompositeNaturalityAt",
+        "compositeActionNaturality",
+        "composeAtlasMorphismActions",
+        "composeAtlasMorphismElements"
       ],
       "lean_target": "Datra.Executable.Atlas.Morphism",
       "coverage": "partial",
@@ -7914,12 +8133,14 @@
         "MorphismCellValid"
       ],
       "refinement_aliases": [
-        "CoherenceLaw"
+        "CoherenceLaw",
+        "CompositeLaw"
       ],
       "opaque_reflected": [
         "normalizeAtlasMorphismAction",
         "identityAtlasMorphismAction",
-        "composeAtlasMorphismComponents"
+        "composeAtlasMorphismComponents",
+        "composeAtlasMorphismActions"
       ],
       "measures": [
         "mapAtlasMorphismActionObject",
@@ -8797,7 +9018,8 @@
       "embeddings": [],
       "predicates": [],
       "refinement_aliases": [],
-      "opaque_reflected": []
+      "opaque_reflected": [],
+      "measures": []
     },
     {
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransversal/Internal.hs",
@@ -8849,11 +9071,13 @@
         "orderedSourceValid",
         "orderedMapObject",
         "orderedAtlasTransposalTransposal",
+        "orderedAtlasTransposalHom",
         "mapOrderedAtlasTransposalObject",
         "orderedAtlasTransposalPreimage"
       ],
       "refinements": [
         "orderedAtlasTransposal",
+        "orderedAtlasTransposalHomOwned",
         "orderedAtlasTransposalPreservesOrder",
         "orderedActionPreservesOrder",
         "orderedAtlasTransposalOwnedOrder",
@@ -8869,7 +9093,8 @@
       "embeddings": [],
       "predicates": [],
       "refinement_aliases": [],
-      "opaque_reflected": []
+      "opaque_reflected": [],
+      "measures": []
     },
     {
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/StableAtlasTransversal/Internal.hs",
@@ -10341,7 +10566,10 @@
       "coverage": "partial",
       "aliases": [],
       "embeddings": [],
-      "predicates": [],
+      "predicates": [
+        "MorphismCompatible",
+        "HomCompatible"
+      ],
       "refinement_aliases": [],
       "opaque_reflected": [
         "atlasMembership",
@@ -10351,7 +10579,8 @@
         "atlasActionMap",
         "atlasDataAt"
       ],
-      "variances": []
+      "variances": [],
+      "measures": []
     },
     {
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Pagination/Pagination.hs",
@@ -11517,7 +11746,11 @@
         "transposalWitnessOwnerAgrees",
         "transposalOwnersAgree",
         "transposalElementAt",
-        "withTransposalElementOf"
+        "withTransposalElementOf",
+        "transposalWitnessPredicate",
+        "transposalWitnessDomainAgrees",
+        "transposalWitnessDomainsAgree",
+        "transposalWitnessDomainsAt"
       ],
       "aliases": [],
       "embeddings": [],
@@ -11580,6 +11813,7 @@
         "transposalObjectsTargetOwner",
         "transposalObjectsSource",
         "transposalObjectsTarget",
+        "transposalObjectsElement",
         "transposalObjectsMap",
         "atlasHomSourceOwner",
         "atlasHomTargetOwner",
@@ -11594,13 +11828,13 @@
       "refinements": [
         "transposalObjects",
         "transposalObjectsTargetWitness",
-        "transposalObjectsWitnessAgrees",
-        "transposalObjectsTargetWitnessAgrees",
         "transposalObjectsMap",
         "withTransposalObjects",
+        "homTransposalObjects",
         "atlasHomTargetWitness",
         "mapAtlasHomObject",
-        "homTransposalObjectsRetains"
+        "homTransposalObjectsRetains",
+        "homTransposalObjectsRetainsAt"
       ],
       "aliases": [],
       "embeddings": [],
@@ -11737,6 +11971,7 @@
         "TransposalIdentity"
       ],
       "reflected": [
+        "atlasTransposalHom",
         "atlasTransposalTargetWitness",
         "atlasTransposalSourceOwner",
         "atlasTransposalTargetOwner",
@@ -11753,6 +11988,7 @@
         "identityAtlasHom"
       ],
       "refinements": [
+        "atlasTransposalHomOwned",
         "atlasTransposalTargetWitness",
         "atlasTransposalMapValid",
         "atlasTransposalOwnersEmpty",
@@ -11790,8 +12026,10 @@
       "opaque_reflected": [],
       "refinements": [
         "primitiveAtlasTransposal",
-        "atlasTransposalFromAction"
-      ]
+        "atlasTransposalFromAction",
+        "actionAtlasHom"
+      ],
+      "measures": []
     },
     {
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/OrderedAtlasTransposal/OrderedAtlasTransposal.hs",

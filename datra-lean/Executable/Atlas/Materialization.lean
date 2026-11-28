@@ -33,6 +33,47 @@ theorem Morphism.owners {X Y : Atlas} (morphism : Morphism X Y) :
   | identity => exact ⟨rfl, rfl⟩
   | composite second first ihSecond ihFirst => exact ⟨ihFirst.1, ihSecond.2⟩
 
+/-- Each composition joins the actual endpoint owners of compatible subtrees. -/
+def Morphism.ownersCompatible {X Y : Atlas} : Morphism X Y → Prop
+  | .primitive _ => True
+  | .identity => True
+  | .composite second first =>
+      Morphism.ownersCompatible first ∧ Morphism.ownersCompatible second ∧
+        Morphism.targetOwner first = Morphism.sourceOwner second
+
+/-- Interpreted morphisms carry owner agreement in their Atlas indices. -/
+theorem Morphism.owners_compatible {X Y : Atlas} (morphism : Morphism X Y) :
+    morphism.ownersCompatible := by
+  induction morphism with
+  | primitive => trivial
+  | identity => trivial
+  | composite second first ihSecond ihFirst =>
+      exact ⟨ihFirst, ihSecond, (Morphism.owners first).2.trans (Morphism.owners second).1.symm⟩
+
+-- ALIGN: ATLAS-COMPLETE-ACTION-OWNERS.
+theorem Morphism.action_owners {X Y : Atlas} (morphism : Morphism X Y) :
+    Morphism.sourceOwner (.primitive morphism.action) = morphism.sourceOwner ∧
+      Morphism.targetOwner (.primitive morphism.action) = morphism.targetOwner :=
+  ⟨morphism.owners.1.symm, morphism.owners.2.symm⟩
+
+def Morphism.sourceWitness {X Y : Atlas} : Morphism X Y → AtlasWitness
+  | .primitive _ => atlasWitness X
+  | .identity => atlasWitness X
+  | .composite _ first => Morphism.sourceWitness first
+
+-- ALIGN: ATLAS-MORPHISM-SOURCE-WITNESS.
+theorem Morphism.sourceWitness_owner {X Y : Atlas} (morphism : Morphism X Y) :
+    atlasWitnessOwner (Morphism.sourceWitness morphism) = Morphism.sourceOwner morphism := by
+  induction morphism with
+  | primitive => rfl
+  | identity => rfl
+  | composite _ first _ ihFirst => exact ihFirst
+
+def Hom.sourceWitness {X Y : Atlas} (source : AtlasWitness) : Hom X Y → AtlasWitness
+  | .primitive operation => Morphism.sourceWitness operation
+  | .identity => source
+  | .composite _ first => Hom.sourceWitness source first
+
 def Morphism.targetWitness {X Y : Atlas} : Morphism X Y → AtlasWitness
   | .primitive _ => atlasWitness Y
   | .identity => atlasWitness Y
@@ -65,6 +106,14 @@ def Hom.sourceOwner {X Y : Atlas} (source : AtlasWitness) : Hom X Y → AtlasOwn
   | .primitive operation => Morphism.sourceOwner operation
   | .identity => atlasWitnessOwner source
   | .composite _ first => Hom.sourceOwner source first
+
+-- ALIGN: ATLASHOM-RETAINED-SOURCE-WITNESS.
+theorem Hom.sourceWitness_owner {X Y : Atlas} (hom : Hom X Y) (source : AtlasWitness) :
+    atlasWitnessOwner (Hom.sourceWitness source hom) = Hom.sourceOwner source hom := by
+  induction hom with
+  | primitive operation => exact Morphism.sourceWitness_owner operation
+  | identity => rfl
+  | composite _ first _ ihFirst => exact ihFirst
 
 -- ALIGN: ATLASHOM-TARGET-OWNER.
 def Hom.targetOwner {X Y : Atlas} (source : AtlasWitness) : Hom X Y → AtlasOwner
@@ -108,5 +157,215 @@ theorem Hom.materialize_owners {X Y : Atlas} (hom : Hom X Y) (source : AtlasWitn
   refine ⟨(Morphism.owners (Hom.materialize hom)).1.trans (Hom.sourceOwner_eq hom source owns).symm, ?_⟩
   rw [← Hom.targetWitness_owner hom source, Hom.targetWitness_eq hom source owns]
   exact (Morphism.owners (Hom.materialize hom)).2
+
+/-- Identity carries no concrete owner; composition retains the first concrete
+source and the last concrete target. -/
+-- ALIGN: ATLASHOM-SYMBOLIC-SOURCE-OWNER.
+def Hom.symbolicSourceOwner {X Y : Atlas} : Hom X Y → Option AtlasOwner
+  | .primitive operation => some operation.sourceOwner
+  | .identity => none
+  | .composite second first =>
+      match (Hom.symbolicSourceOwner first) with
+      | none => (Hom.symbolicSourceOwner second)
+      | some owner => some owner
+
+-- ALIGN: ATLASHOM-SYMBOLIC-TARGET-OWNER.
+def Hom.symbolicTargetOwner {X Y : Atlas} : Hom X Y → Option AtlasOwner
+  | .primitive operation => some operation.targetOwner
+  | .identity => none
+  | .composite second first =>
+      match (Hom.symbolicTargetOwner second) with
+      | none => (Hom.symbolicTargetOwner first)
+      | some owner => some owner
+
+def Hom.symbolicCompatible {X Y : Atlas} : Hom X Y → Prop
+  | .primitive operation => operation.ownersCompatible
+  | .identity => True
+  | .composite second first =>
+      (Hom.symbolicCompatible first) ∧ (Hom.symbolicCompatible second) ∧
+        ((Hom.symbolicTargetOwner first) = none ∨ (Hom.symbolicSourceOwner second) = none ∨
+          (Hom.symbolicTargetOwner first) = (Hom.symbolicSourceOwner second))
+
+def Hom.SymbolicOwned {X Y : Atlas} (source : AtlasWitness) (hom : Hom X Y) : Prop :=
+  (Hom.symbolicCompatible hom) ∧
+    ((Hom.symbolicSourceOwner hom) = none ∨ (Hom.symbolicSourceOwner hom) = some (atlasWitnessOwner source))
+
+theorem Hom.symbolicOwners_empty {X Y : Atlas} (hom : Hom X Y) :
+    (Hom.symbolicSourceOwner hom) = none ↔ (Hom.symbolicTargetOwner hom) = none := by
+  induction hom with
+  | primitive => simp [symbolicSourceOwner, symbolicTargetOwner]
+  | identity => simp [symbolicSourceOwner, symbolicTargetOwner]
+  | composite second first ihSecond ihFirst =>
+      cases hs : (Hom.symbolicSourceOwner first) <;> cases ht : (Hom.symbolicTargetOwner second) <;>
+        simp_all [symbolicSourceOwner, symbolicTargetOwner]
+
+-- ALIGN: ATLASHOM-SYMBOLIC-TARGET-MATCHES.
+theorem Hom.symbolicTarget_matches {X Y : Atlas} (hom : Hom X Y) (source : AtlasWitness) :
+    ((Hom.symbolicTargetOwner hom) = none → (Hom.targetOwner source hom) = atlasWitnessOwner source) ∧
+      ((Hom.symbolicTargetOwner hom) ≠ none → (Hom.symbolicTargetOwner hom) = some ((Hom.targetOwner source hom))) := by
+  induction hom generalizing source with
+  | primitive => simp [symbolicTargetOwner, targetOwner]
+  | identity => simp [symbolicTargetOwner, targetOwner]
+  | composite second first ihSecond ihFirst =>
+      have hsecond := ihSecond ((Hom.targetWitness source first))
+      have hfirst := ihFirst source
+      have hw := (Hom.targetWitness_owner first source)
+      cases ht : (Hom.symbolicTargetOwner second) <;>
+        simp_all [symbolicTargetOwner, targetOwner]
+
+-- ALIGN: ATLASHOM-SYMBOLIC-SOURCE-MATCHES.
+theorem Hom.symbolicSource_matches {X Y : Atlas} (hom : Hom X Y) (source : AtlasWitness)
+    (owns : (Hom.symbolicSourceOwner hom) = none ∨
+      (Hom.symbolicSourceOwner hom) = some (atlasWitnessOwner source)) :
+    (Hom.sourceOwner source hom) = atlasWitnessOwner source := by
+  induction hom with
+  | primitive => simpa [symbolicSourceOwner, sourceOwner] using owns
+  | identity => rfl
+  | composite second first ihSecond ihFirst =>
+      apply ihFirst
+      cases hs : (Hom.symbolicSourceOwner first) <;> simp_all [symbolicSourceOwner]
+
+theorem Hom.symbolicComposition_owned {X M Y : Atlas} (second : Hom M Y)
+    (first : Hom X M) (source : AtlasWitness) :
+    Hom.SymbolicOwned source (AtlasHom.composite second first) ↔
+      first.SymbolicOwned source ∧ second.SymbolicOwned (Hom.targetWitness source first) := by
+  have hempty := (Hom.symbolicOwners_empty first)
+  have htarget := (Hom.symbolicTarget_matches first source)
+  have hw := (Hom.targetWitness_owner first source)
+  cases hs : (Hom.symbolicSourceOwner first) <;> cases ht : (Hom.symbolicTargetOwner first) <;>
+    simp_all [SymbolicOwned, symbolicCompatible, symbolicSourceOwner]
+  all_goals simp only [eq_comm, and_assoc, and_comm]
+
+-- ALIGN: ATLASHOM-SYMBOLIC-JOIN-MATCHES.
+theorem Hom.symbolicJoin_matches {X M Y : Atlas} (second : Hom M Y)
+    (first : Hom X M) (source : AtlasWitness)
+    (owns : Hom.SymbolicOwned source (AtlasHom.composite second first)) :
+    (Hom.targetOwner source first) = Hom.sourceOwner (Hom.targetWitness source first) second := by
+  have hsecond := ((symbolicComposition_owned second first source).mp owns).2.2
+  exact ((Hom.targetWitness_owner first source)).symm.trans
+    (Hom.symbolicSource_matches second (Hom.targetWitness source first) hsecond).symm
+
+theorem Hom.symbolicOwners_associative {W X Y Z : Atlas} (third : Hom Y Z)
+    (second : Hom X Y) (first : Hom W X) :
+    let left := AtlasHom.composite third (AtlasHom.composite second first)
+    let right := AtlasHom.composite (AtlasHom.composite third second) first
+    Hom.symbolicSourceOwner left = Hom.symbolicSourceOwner right ∧
+      Hom.symbolicTargetOwner left = Hom.symbolicTargetOwner right ∧
+      (Hom.symbolicCompatible left ↔ Hom.symbolicCompatible right) := by
+  have hempty := Hom.symbolicOwners_empty second
+  cases hs : Hom.symbolicSourceOwner first <;> cases ht : Hom.symbolicTargetOwner third <;>
+    cases hms : Hom.symbolicSourceOwner second <;> cases hmt : Hom.symbolicTargetOwner second <;>
+      simp_all [symbolicSourceOwner, symbolicTargetOwner, symbolicCompatible] <;> aesop
+
+-- ALIGN: ATLASHOM-SYMBOLIC-COMPOSITION-OWNERS.
+theorem Hom.compose_symbolicOwners {X Y Z : Atlas} (second : Hom Y Z) (first : Hom X Y) :
+    let result := AtlasHom.composeAtlasHoms second first
+    let raw := AtlasHom.composite second first
+    Hom.symbolicSourceOwner result = Hom.symbolicSourceOwner raw ∧
+      Hom.symbolicTargetOwner result = Hom.symbolicTargetOwner raw ∧
+      (Hom.symbolicCompatible result ↔ Hom.symbolicCompatible raw) := by
+  have optionIdentity (owner : Option AtlasOwner) :
+      (match owner with | none => none | some value => some value) = owner := by
+    cases owner <;> rfl
+  induction first generalizing Z with
+  | identity =>
+      cases second <;> simp [AtlasHom.composeAtlasHoms, symbolicSourceOwner,
+        symbolicTargetOwner, symbolicCompatible, optionIdentity]
+  | primitive operation =>
+      cases second <;> simp [AtlasHom.composeAtlasHoms, symbolicSourceOwner,
+        symbolicTargetOwner, symbolicCompatible]
+  | composite middle first ihMiddle ihFirst =>
+      have hassoc := Hom.symbolicOwners_associative second middle first
+      have hmiddle := ihMiddle second
+      have hstep :
+          Hom.symbolicSourceOwner (AtlasHom.composite (AtlasHom.composeAtlasHoms second middle) first) =
+            Hom.symbolicSourceOwner (AtlasHom.composite (AtlasHom.composite second middle) first) ∧
+          Hom.symbolicTargetOwner (AtlasHom.composite (AtlasHom.composeAtlasHoms second middle) first) =
+            Hom.symbolicTargetOwner (AtlasHom.composite (AtlasHom.composite second middle) first) ∧
+          (Hom.symbolicCompatible (AtlasHom.composite (AtlasHom.composeAtlasHoms second middle) first) ↔
+            Hom.symbolicCompatible (AtlasHom.composite (AtlasHom.composite second middle) first)) := by
+        simp only [symbolicSourceOwner, symbolicTargetOwner, symbolicCompatible] at hmiddle ⊢
+        rw [hmiddle.1, hmiddle.2.1, hmiddle.2.2]
+        exact ⟨rfl, rfl, Iff.rfl⟩
+      have hresult := And.intro (hstep.1.trans hassoc.1.symm)
+        (And.intro (hstep.2.1.trans hassoc.2.1.symm) (hstep.2.2.trans hassoc.2.2.symm))
+      cases second with
+      | identity => simp [AtlasHom.composeAtlasHoms, symbolicSourceOwner, symbolicTargetOwner, symbolicCompatible, optionIdentity]
+      | primitive operation => exact hresult
+      | composite third second => exact hresult
+
+/-- Compatibility of materialization at the supplied witness, including the
+actual owners recovered at each composition boundary. -/
+def Hom.ownersCompatible {X Y : Atlas} (source : AtlasWitness) : Hom X Y → Prop
+  | .primitive operation => operation.ownersCompatible
+  | .identity => True
+  | .composite second first =>
+      Hom.ownersCompatible source first ∧
+        Hom.ownersCompatible (Hom.targetWitness source first) second ∧
+        Hom.targetOwner source first = Hom.sourceOwner (Hom.targetWitness source first) second
+
+-- ALIGN: ATLASHOM-SYMBOLIC-MATERIALIZATION-COMPATIBLE.
+theorem Hom.symbolicOwned_compatible {X Y : Atlas} (hom : Hom X Y) (source : AtlasWitness) :
+    Hom.SymbolicOwned source hom ↔ Hom.ownersCompatible source hom ∧
+      Hom.sourceOwner source hom = atlasWitnessOwner source := by
+  induction hom generalizing source with
+  | primitive operation =>
+      simp [SymbolicOwned, symbolicCompatible, symbolicSourceOwner, ownersCompatible, sourceOwner]
+  | identity => simp [SymbolicOwned, symbolicCompatible, symbolicSourceOwner, ownersCompatible, sourceOwner]
+  | composite second first ihSecond ihFirst =>
+      rw [Hom.symbolicComposition_owned, ihFirst, ihSecond, Hom.targetWitness_owner]
+      simp only [ownersCompatible, sourceOwner]
+      aesop
+
+-- ALIGN: ATLASHOM-SYMBOLIC-COMPOSE-OWNED.
+theorem Hom.symbolicCompose_owned {X M Y : Atlas} (second : Hom M Y)
+    (first : Hom X M) (source : AtlasWitness)
+    (hfirst : Hom.SymbolicOwned source first)
+    (hsecond : Hom.SymbolicOwned (Hom.targetWitness source first) second) :
+    Hom.SymbolicOwned source (AtlasHom.composeAtlasHoms second first) := by
+  have hnormalized := Hom.compose_symbolicOwners second first
+  unfold SymbolicOwned
+  rw [hnormalized.1, hnormalized.2.2]
+  exact (Hom.symbolicComposition_owned second first source).mpr ⟨hfirst, hsecond⟩
+
+/-- Concrete endpoints of a symbolic Hom. An identity-only tree retains equal
+source and target owners despite carrying neither endpoint in its syntax. -/
+def Hom.Owners {X Y : Atlas} (hom : Hom X Y) (source target : AtlasOwner) : Prop :=
+  Hom.symbolicCompatible hom ∧
+    (Hom.symbolicSourceOwner hom = none ∨ Hom.symbolicSourceOwner hom = some source) ∧
+    ((Hom.symbolicTargetOwner hom = none ∧ source = target) ∨ Hom.symbolicTargetOwner hom = some target)
+
+-- ALIGN: ATLASHOM-PRIMITIVE-INDEXED-OWNERS.
+theorem Hom.primitive_symbolicOwners {X Y : Atlas} (morphism : Morphism X Y) :
+    (Hom.symbolicCompatible (.primitive morphism) ↔ morphism.ownersCompatible) ∧
+      Hom.symbolicSourceOwner (.primitive morphism) = some morphism.sourceOwner ∧
+      Hom.symbolicTargetOwner (.primitive morphism) = some morphism.targetOwner := ⟨Iff.rfl, rfl, rfl⟩
+
+-- ALIGN: ATLASHOM-SYMBOLIC-CONCRETE-OWNERS.
+theorem Hom.symbolicOwners {X Y : Atlas} (hom : Hom X Y) (source : AtlasWitness)
+    (owns : Hom.SymbolicOwned source hom) :
+    Hom.Owners hom (atlasWitnessOwner source) (Hom.targetOwner source hom) := by
+  have htarget := Hom.symbolicTarget_matches hom source
+  refine ⟨owns.1, owns.2, ?_⟩
+  cases ht : Hom.symbolicTargetOwner hom <;> simp_all
+
+theorem Hom.Owners.target {X Y : Atlas} (hom : Hom X Y) (source : AtlasWitness)
+    (target : AtlasOwner) (owns : Hom.Owners hom (atlasWitnessOwner source) target) :
+    Hom.targetOwner source hom = target := by
+  have htarget := Hom.symbolicTarget_matches hom source
+  cases ht : Hom.symbolicTargetOwner hom <;> simp_all [Hom.Owners]
+
+theorem Hom.Owners.compose {X M Y : Atlas} (second : Hom M Y) (first : Hom X M)
+    (source middle target : AtlasOwner)
+    (hfirst : Hom.Owners first source middle) (hsecond : Hom.Owners second middle target) :
+    Hom.Owners (AtlasHom.composeAtlasHoms second first) source target := by
+  have hnormalized := Hom.compose_symbolicOwners second first
+  have hempty := Hom.symbolicOwners_empty first
+  unfold Hom.Owners
+  rw [hnormalized.1, hnormalized.2.1, hnormalized.2.2]
+  clear hnormalized
+  cases hs : Hom.symbolicSourceOwner first <;> cases ht : Hom.symbolicTargetOwner first <;>
+    cases hn : Hom.symbolicSourceOwner second <;> cases he : Hom.symbolicTargetOwner second <;>
+      simp_all [Hom.Owners, Hom.symbolicSourceOwner, Hom.symbolicTargetOwner, Hom.symbolicCompatible]
 
 end Datra.Executable.Atlas

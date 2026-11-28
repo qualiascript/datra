@@ -15,19 +15,29 @@
 module Atlas.Morphism.Internal
   ( AtlasMorphism (..), AtlasMorphismImage (..), AtlasHom (..), AtlasEquality (..)
   , atlasMorphism, withAtlasMorphismImage, identityAtlasMorphism, composeAtlasMorphisms
-  , identityAtlasHom, composeAtlasHoms, atlasHom, atlasHomTargetObjectEquality
+  , identityAtlasHom, composeAtlasHoms, atlasHom, atlasHomFor, atlasHomTargetObjectEquality
   , materializeAtlasHom, atlasMorphismTargetWitness, targetAtlasWitness
+  , atlasMorphismSourceWitness, sourceAtlasWitness
   , morphismSourceOwner, morphismTargetOwner, homSourceOwner, homTargetOwner
+  , symbolicHomSourceOwner, symbolicHomTargetOwner
+  , symbolicHomSourceMatches, symbolicHomTargetMatches
+  , symbolicHomComposeOwned
+  , symbolicHomOwners
+  , withAtlasMorphismAction, mapAtlasMorphismObject
   ) where
 import Atlas.Internal (Atlas)
-import Atlas.Morphism (AtlasMorphismAction, atlasMorphismSource, atlasMorphismTarget)
+import Atlas.Morphism
+  ( AtlasMorphismAction, atlasMorphismSource, atlasMorphismTarget
+  , identityAtlasMorphismAction, composeAtlasMorphismActions, composeAtlasMorphismElements
+  , mapAtlasMorphismActionElement, CompositeAtlasObjectMap, compositeActionObject
+  , mapAtlasMorphismActionObject )
 import Atlas.Witness.Internal
   (AtlasObjectEquality (..), withAtlasWitness, AtlasObject, AtlasObjectAtlasScope,
    AtlasObjectPaginationScope, AtlasObjectCellData, AtlasWitness, AtlasWitnessData (..),
    AtlasOwner, atlasOwner, atlasWitnessOwner, atlasWitness, atlasWitnessData)
 import Data.Kind (Type)
 import DomanialInsertion (DomanialInsertion)
-import PageElements.Structure (PageElement)
+import PageElements.Structure (PageElement, SomePageElement)
 import Atlas.Morphism.Equality.Internal (AtlasEquality (..))
 import Data.Type.Equality ((:~:) (Refl))
 import Control.Category (Category (..))
@@ -113,7 +123,8 @@ atlasMorphism = PrimitiveAtlasMorphism
 {-@ identityAtlasMorphism :: owner:Atlas a s d o f
       -> {result:AtlasMorphism a a s s d d |
            morphismSourceOwner result == atlasOwner owner
-           && morphismTargetOwner result == atlasOwner owner} @-}
+           && morphismTargetOwner result == atlasOwner owner
+           && morphismOwnersCompatible result} @-}
 identityAtlasMorphism
   :: Atlas a s d o f
   -> AtlasMorphism a a s s d d
@@ -128,7 +139,10 @@ identityAtlasMorphism = IdentityAtlasMorphism
       -> first:AtlasMorphism sa ma ss ms sd md
       -> {result:AtlasMorphism sa ta ss ts sd td |
            morphismSourceOwner result == morphismSourceOwner first
-           && morphismTargetOwner result == morphismTargetOwner second} @-}
+           && morphismTargetOwner result == morphismTargetOwner second
+           && (morphismOwnersCompatible result <=>
+             (morphismOwnersCompatible first && morphismOwnersCompatible second
+               && morphismTargetOwner first == morphismSourceOwner second))} @-}
 composeAtlasMorphisms
   :: AtlasMorphism
        ma ta
@@ -166,10 +180,18 @@ data AtlasHom source target
       (AtlasHom source middle)
 
 -- | The symbolic identity used by the ordinary Atlas category.
+{-@ identityAtlasHom :: {hom:AtlasHom object object | symbolicHomCompatible hom && symbolicHomSourceOwner hom == Nothing && symbolicHomTargetOwner hom == Nothing} @-}
 identityAtlasHom :: AtlasHom object object
 identityAtlasHom = IdentityAtlasHom (AtlasEquality Refl)
 
 -- | Compose symbolic Atlas arrows, simplifying identity nodes eagerly.
+-- ALIGN: ATLASHOM-SYMBOLIC-COMPOSITION-OWNERS.
+{-@ opaque-reflect composeAtlasHoms @-}
+{-@ composeAtlasHoms :: second:AtlasHom middle target -> first:AtlasHom source middle
+      -> {hom:AtlasHom source target |
+           symbolicHomSourceOwner hom == symbolicHomSourceOwner (CompositeAtlasHom second first)
+           && symbolicHomTargetOwner hom == symbolicHomTargetOwner (CompositeAtlasHom second first)
+           && (symbolicHomCompatible hom <=> symbolicHomCompatible (CompositeAtlasHom second first))} @-}
 composeAtlasHoms
   :: AtlasHom middle target
   -> AtlasHom source middle
@@ -177,10 +199,21 @@ composeAtlasHoms
 composeAtlasHoms (IdentityAtlasHom (AtlasEquality Refl)) first = first
 composeAtlasHoms second (IdentityAtlasHom (AtlasEquality Refl)) = second
 composeAtlasHoms second (CompositeAtlasHom middle first) =
-  CompositeAtlasHom (composeAtlasHoms second middle) first
+  symbolicHomOwnersEmpty middle `seq`
+  case (symbolicHomTargetOwner second, symbolicHomTargetOwner middle) of
+    (Nothing, Nothing) -> result
+    (Nothing, Just _) -> result
+    (Just _, Nothing) -> result
+    (Just _, Just _) -> result
+  where result = CompositeAtlasHom (composeAtlasHoms second middle) first
 composeAtlasHoms second first = CompositeAtlasHom second first
 
 -- | Lift a checked semantic morphism into the ordinary category wrapper.
+{-@ atlasHom :: morphism:AtlasMorphism sa ta ss ts sd td
+      -> {hom:AtlasHom (AtlasObject sa ss sd) (AtlasObject ta ts td) |
+           (symbolicHomCompatible hom <=> morphismOwnersCompatible morphism)
+           && symbolicHomSourceOwner hom == Just (morphismSourceOwner morphism)
+           && symbolicHomTargetOwner hom == Just (morphismTargetOwner morphism)} @-}
 {-@ reflect atlasHom @-}
 atlasHom
   :: AtlasMorphism
@@ -190,6 +223,17 @@ atlasHom
        (AtlasObject sa ss sd)
        (AtlasObject ta ts td)
 atlasHom = PrimitiveAtlasHom Refl Refl
+
+-- | Use explicit object-index equalities without losing the morphism's owners. ALIGN: ATLASHOM-PRIMITIVE-INDEXED-OWNERS.
+{-@ atlasHomFor :: AtlasObjectEquality source sa ss sd -> AtlasObjectEquality target ta ts td
+      -> morphism:AtlasMorphism sa ta ss ts sd td
+      -> {hom:AtlasHom source target |
+           (symbolicHomCompatible hom <=> morphismOwnersCompatible morphism)
+           && symbolicHomSourceOwner hom == Just (morphismSourceOwner morphism)
+           && symbolicHomTargetOwner hom == Just (morphismTargetOwner morphism)} @-}
+atlasHomFor :: AtlasObjectEquality source sa ss sd -> AtlasObjectEquality target ta ts td
+  -> AtlasMorphism sa ta ss ts sd td -> AtlasHom source target
+atlasHomFor AtlasObjectEquality AtlasObjectEquality morphism = atlasHom morphism
 
 -- | Recover the target's type indexing without materializing either owner.
 atlasHomTargetObjectEquality :: AtlasWitness source -> AtlasHom source target
@@ -227,6 +271,7 @@ atlasMorphismTargetWitness (CompositeAtlasMorphism second _) =
 -- Identity returns its input witness; primitive arrows recover the target
 -- Atlas stored by their checked action; composition follows the two stages.
 -- ALIGN: ATLASHOM-RETAINED-TARGET-WITNESS.
+{-@ opaque-reflect targetAtlasWitness @-}
 {-@ targetAtlasWitness :: witness:AtlasWitness source -> hom:AtlasHom source target
       -> {result:AtlasWitness target | atlasWitnessOwner result == homTargetOwner witness hom} @-}
 targetAtlasWitness
@@ -253,12 +298,14 @@ targetAtlasWitness sourceWitness (CompositeAtlasHom second first) =
 -- ALIGN: ATLAS-CONCRETE-COMPOSITION.
 {-@ opaque-reflect materializeAtlasHom @-}
 -- ALIGN: ATLASHOM-MATERIALIZED-OWNERS.
+-- ALIGN: ATLASHOM-SYMBOLIC-MATERIALIZATION-COMPATIBLE.
 {-@ materializeAtlasHom :: witness:AtlasWitness source -> hom:AtlasHom source target
       -> {morphism:AtlasMorphism (AtlasObjectAtlasScope source) (AtlasObjectAtlasScope target)
            (AtlasObjectPaginationScope source) (AtlasObjectPaginationScope target)
            (AtlasObjectCellData source) (AtlasObjectCellData target) |
            morphismSourceOwner morphism == homSourceOwner witness hom
-           && morphismTargetOwner morphism == homTargetOwner witness hom} @-}
+           && morphismTargetOwner morphism == homTargetOwner witness hom
+           && (SymbolicHomOwned witness hom <=> (morphismOwnersCompatible morphism && morphismSourceOwner morphism == atlasWitnessOwner witness))} @-}
 materializeAtlasHom
   :: AtlasWitness source
   -> AtlasHom source target
@@ -273,6 +320,8 @@ materializeAtlasHom (AtlasWitness _ valueAtlas) (IdentityAtlasHom (AtlasEquality
   identityAtlasMorphism valueAtlas
 materializeAtlasHom _ (PrimitiveAtlasHom Refl Refl morphism) = morphism
 materializeAtlasHom sourceWitness (CompositeAtlasHom second first) =
+  seq (symbolicHomCompositionOwned sourceWitness second first) $
+  seq (symbolicHomJoinMatches sourceWitness second first) $
   composeAtlasMorphisms
     (materializeAtlasHom
       (targetAtlasWitness sourceWitness first)
@@ -316,3 +365,245 @@ homTargetOwner _ (PrimitiveAtlasHom _ _ morphism) = morphismTargetOwner morphism
 homTargetOwner witness (IdentityAtlasHom _) = atlasWitnessOwner witness
 homTargetOwner witness (CompositeAtlasHom second first) =
   homTargetOwner (targetAtlasWitness witness first) second
+
+-- | Compatibility concerns actual complete owners, not just their nominal types.
+{-@ measure morphismOwnersCompatible :: AtlasMorphism sa ta ss ts sd td -> Bool
+      morphismOwnersCompatible (PrimitiveAtlasMorphism action) = true
+      morphismOwnersCompatible (IdentityAtlasMorphism owner) = true
+      morphismOwnersCompatible (CompositeAtlasMorphism second first) =
+        morphismOwnersCompatible first && morphismOwnersCompatible second
+        && morphismTargetOwner first == morphismSourceOwner second
+  @-}
+
+-- | Execute the normalized object action of the actual materialized syntax. ALIGN: ATLAS-MATERIALIZED-OBJECT-MAP.
+{-@ opaque-reflect identityAtlasMorphismAction @-}
+{-@ reflect mapAtlasMorphismObject @-}
+mapAtlasMorphismObject :: AtlasMorphism sa ta ss ts sd td -> SomePageElement ss -> SomePageElement ts
+mapAtlasMorphismObject (PrimitiveAtlasMorphism action) source = mapAtlasMorphismActionElement action source
+mapAtlasMorphismObject (IdentityAtlasMorphism owner) source =
+  mapAtlasMorphismActionElement (identityAtlasMorphismAction owner) source
+mapAtlasMorphismObject (CompositeAtlasMorphism second first) source =
+  mapAtlasMorphismObject second (mapAtlasMorphismObject first source)
+
+-- | Expose one action for the complete morphism, preserving its normalized
+-- object map and composed data insertion. Restrictions such as Charter must
+-- be applied here: intermediate factors need not preserve the restricted data.
+-- ALIGN: ATLAS-COMPLETE-ACTION.
+-- ALIGN: ATLAS-COMPLETE-ACTION-OWNERS. ALIGN: ATLAS-COMPLETE-ACTION-OBJECT.
+{-@ withAtlasMorphismAction :: morphism:{AtlasMorphism sa ta ss ts sd td | morphismOwnersCompatible morphism}
+      -> (forall m so sf to tf.
+           action:{AtlasMorphismAction m sa ta ss ts sd td so sf to tf |
+             atlasOwner (atlasMorphismSource action) == morphismSourceOwner morphism
+             && atlasOwner (atlasMorphismTarget action) == morphismTargetOwner morphism}
+           -> (source:SomePageElement ss -> {mapAtlasMorphismActionElement action source == mapAtlasMorphismObject morphism source})
+           -> result)
+      -> result @-}
+withAtlasMorphismAction
+  :: AtlasMorphism sourceAtlasScope targetAtlasScope sourceScope targetScope sourceCellData targetCellData
+  -> (forall objectMap sourceOrigin sourceFinal targetOrigin targetFinal.
+        AtlasMorphismAction objectMap sourceAtlasScope targetAtlasScope sourceScope targetScope
+          sourceCellData targetCellData sourceOrigin sourceFinal targetOrigin targetFinal
+        -> (SomePageElement sourceScope -> ())
+        -> result)
+  -> result
+withAtlasMorphismAction (PrimitiveAtlasMorphism action) useAction = useAction action (primitiveMorphismObjectAgrees action)
+withAtlasMorphismAction (IdentityAtlasMorphism valueAtlas) useAction =
+  withIdentityAtlasMorphismAction valueAtlas useAction
+withAtlasMorphismAction (CompositeAtlasMorphism second first) useAction =
+  withAtlasMorphismAction first $ \firstAction firstMap ->
+    withAtlasMorphismAction second $ \secondAction secondMap ->
+      let combined = composeAtlasMorphismActions secondAction firstAction
+      in useAction combined
+        (compositeMorphismObjectAgrees (mapAtlasMorphismObject second) (mapAtlasMorphismObject first)
+          secondAction firstAction combined firstMap secondMap)
+
+-- | Instantiate identity before eliminating the syntax node's endpoint equalities.
+{-@ withIdentityAtlasMorphismAction :: owner:Atlas a s d o f
+      -> (forall m so sf to tf.
+           action:{AtlasMorphismAction m a a s s d d so sf to tf |
+             atlasOwner (atlasMorphismSource action) == atlasOwner owner
+             && atlasOwner (atlasMorphismTarget action) == atlasOwner owner}
+           -> (source:SomePageElement s -> {mapAtlasMorphismActionElement action source
+                == mapAtlasMorphismActionElement (identityAtlasMorphismAction owner) source})
+           -> result)
+      -> result @-}
+withIdentityAtlasMorphismAction :: Atlas a s d o f
+  -> (forall m so sf to tf. AtlasMorphismAction m a a s s d d so sf to tf
+        -> (SomePageElement s -> ()) -> result)
+  -> result
+withIdentityAtlasMorphismAction owner useAction = useAction (identityAtlasMorphismAction owner) (primitiveMorphismObjectAgrees (identityAtlasMorphismAction owner))
+
+-- | Recover the actual source independently of complete-action evaluation.
+-- ALIGN: ATLAS-MORPHISM-SOURCE-WITNESS.
+{-@ atlasMorphismSourceWitness :: morphism:AtlasMorphism sa ta ss ts sd td
+      -> {witness:AtlasWitness (AtlasObject sa ss sd) |
+           atlasWitnessOwner witness == morphismSourceOwner morphism} @-}
+atlasMorphismSourceWitness :: AtlasMorphism sa ta ss ts sd td
+  -> AtlasWitness (AtlasObject sa ss sd)
+atlasMorphismSourceWitness (PrimitiveAtlasMorphism action) = atlasWitness (atlasMorphismSource action)
+atlasMorphismSourceWitness (IdentityAtlasMorphism owner) = atlasWitness owner
+atlasMorphismSourceWitness (CompositeAtlasMorphism _ first) = atlasMorphismSourceWitness first
+
+-- ALIGN: ATLASHOM-RETAINED-SOURCE-WITNESS.
+{-@ sourceAtlasWitness :: witness:AtlasWitness source -> hom:AtlasHom source target
+      -> {result:AtlasWitness source | atlasWitnessOwner result == homSourceOwner witness hom} @-}
+sourceAtlasWitness :: AtlasWitness source -> AtlasHom source target -> AtlasWitness source
+sourceAtlasWitness witness (IdentityAtlasHom _) = witness
+sourceAtlasWitness _ (PrimitiveAtlasHom Refl _ morphism) = atlasMorphismSourceWitness morphism
+sourceAtlasWitness witness (CompositeAtlasHom _ first) = sourceAtlasWitness witness first
+
+{-@ reflect symbolicHomSourceOwner @-}
+-- ALIGN: ATLASHOM-SYMBOLIC-SOURCE-OWNER.
+symbolicHomSourceOwner :: AtlasHom source target -> Maybe AtlasOwner
+symbolicHomSourceOwner (PrimitiveAtlasHom _ _ morphism) = Just (morphismSourceOwner morphism)
+symbolicHomSourceOwner (IdentityAtlasHom _) = Nothing
+symbolicHomSourceOwner (CompositeAtlasHom second first) =
+  case symbolicHomSourceOwner first of
+    Nothing -> symbolicHomSourceOwner second
+    owner -> owner
+
+{-@ reflect symbolicHomTargetOwner @-}
+-- ALIGN: ATLASHOM-SYMBOLIC-TARGET-OWNER.
+symbolicHomTargetOwner :: AtlasHom source target -> Maybe AtlasOwner
+symbolicHomTargetOwner (PrimitiveAtlasHom _ _ morphism) = Just (morphismTargetOwner morphism)
+symbolicHomTargetOwner (IdentityAtlasHom _) = Nothing
+symbolicHomTargetOwner (CompositeAtlasHom second first) =
+  case symbolicHomTargetOwner second of
+    Nothing -> symbolicHomTargetOwner first
+    owner -> owner
+
+{-@ measure symbolicHomCompatible :: AtlasHom source target -> Bool
+      symbolicHomCompatible (PrimitiveAtlasHom sourceEquality targetEquality morphism) = morphismOwnersCompatible morphism
+      symbolicHomCompatible (IdentityAtlasHom equality) = true
+      symbolicHomCompatible (CompositeAtlasHom second first) =
+        symbolicHomCompatible first && symbolicHomCompatible second
+        && (symbolicHomTargetOwner first == Nothing || symbolicHomSourceOwner second == Nothing
+          || symbolicHomTargetOwner first == symbolicHomSourceOwner second)
+  @-}
+
+{-@ predicate SymbolicHomOwned W H = symbolicHomCompatible H
+      && (symbolicHomSourceOwner H == Nothing || symbolicHomSourceOwner H == Just (atlasWitnessOwner W)) @-}
+
+{-@ predicate HomOwners H S T = symbolicHomCompatible H
+      && (symbolicHomSourceOwner H == Nothing || symbolicHomSourceOwner H == Just S)
+      && ((symbolicHomTargetOwner H == Nothing && S == T) || symbolicHomTargetOwner H == Just T) @-}
+
+-- | Retain the concrete endpoint owners even for an identity-only symbolic tree.
+-- ALIGN: ATLASHOM-SYMBOLIC-CONCRETE-OWNERS.
+{-@ symbolicHomOwners :: witness:AtlasWitness source
+      -> hom:{AtlasHom source target | SymbolicHomOwned witness hom}
+      -> {HomOwners hom (atlasWitnessOwner witness) (homTargetOwner witness hom)} @-}
+symbolicHomOwners :: AtlasWitness source -> AtlasHom source target -> ()
+symbolicHomOwners witness hom =
+  symbolicHomTargetMatches witness hom `seq`
+    case symbolicHomTargetOwner hom of
+      Nothing -> ()
+      Just _ -> ()
+
+{-@ symbolicHomOwnersEmpty :: hom:AtlasHom source target
+      -> {(symbolicHomSourceOwner hom == Nothing) <=> (symbolicHomTargetOwner hom == Nothing)} @-}
+symbolicHomOwnersEmpty :: AtlasHom source target -> ()
+symbolicHomOwnersEmpty (PrimitiveAtlasHom _ _ _) = ()
+symbolicHomOwnersEmpty (IdentityAtlasHom _) = ()
+symbolicHomOwnersEmpty (CompositeAtlasHom second first) =
+  seq (symbolicHomOwnersEmpty first) $ seq (symbolicHomOwnersEmpty second) $
+    case (symbolicHomSourceOwner first, symbolicHomTargetOwner second) of
+      (Nothing, Nothing) -> ()
+      (Nothing, Just _) -> ()
+      (Just _, Nothing) -> ()
+      (Just _, Just _) -> ()
+
+{-@ symbolicHomTargetMatches :: witness:AtlasWitness source -> hom:AtlasHom source target
+      -> {(symbolicHomTargetOwner hom == Nothing => homTargetOwner witness hom == atlasWitnessOwner witness)
+           && (symbolicHomTargetOwner hom /= Nothing => symbolicHomTargetOwner hom == Just (homTargetOwner witness hom))} @-}
+-- ALIGN: ATLASHOM-SYMBOLIC-TARGET-MATCHES.
+symbolicHomTargetMatches :: AtlasWitness source -> AtlasHom source target -> ()
+symbolicHomTargetMatches _ (PrimitiveAtlasHom _ _ _) = ()
+symbolicHomTargetMatches _ (IdentityAtlasHom _) = ()
+symbolicHomTargetMatches witness (CompositeAtlasHom second first) =
+  seq (symbolicHomTargetMatches witness first) $
+  seq (symbolicHomTargetMatches (targetAtlasWitness witness first) second) $
+    case symbolicHomTargetOwner second of
+      Nothing -> ()
+      Just _ -> ()
+
+{-@ symbolicHomCompositionOwned :: witness:AtlasWitness source -> second:AtlasHom middle target -> first:AtlasHom source middle
+      -> {SymbolicHomOwned witness (CompositeAtlasHom second first) <=>
+           (SymbolicHomOwned witness first && SymbolicHomOwned (targetAtlasWitness witness first) second)} @-}
+symbolicHomCompositionOwned :: AtlasWitness source -> AtlasHom middle target -> AtlasHom source middle -> ()
+symbolicHomCompositionOwned witness second first =
+  seq (targetAtlasWitness witness first) $
+  seq (symbolicHomOwnersEmpty first) $ seq (symbolicHomTargetMatches witness first) $
+    case (symbolicHomSourceOwner first, symbolicHomTargetOwner first) of
+      (Nothing, Nothing) -> ()
+      (Nothing, Just _) -> ()
+      (Just _, Nothing) -> ()
+      (Just _, Just _) -> ()
+
+{-@ symbolicHomJoinMatches :: witness:AtlasWitness source -> second:AtlasHom middle target -> first:AtlasHom source middle
+      -> {SymbolicHomOwned witness (CompositeAtlasHom second first) =>
+           homTargetOwner witness first == homSourceOwner (targetAtlasWitness witness first) second} @-}
+-- ALIGN: ATLASHOM-SYMBOLIC-JOIN-MATCHES.
+symbolicHomJoinMatches :: AtlasWitness source -> AtlasHom middle target -> AtlasHom source middle -> ()
+symbolicHomJoinMatches witness second first =
+  seq (symbolicHomCompositionOwned witness second first) $
+    symbolicHomSourceMatches (targetAtlasWitness witness first) second
+
+{-@ symbolicHomSourceMatches :: witness:AtlasWitness source -> hom:AtlasHom source target
+      -> {(symbolicHomSourceOwner hom == Nothing || symbolicHomSourceOwner hom == Just (atlasWitnessOwner witness))
+           => homSourceOwner witness hom == atlasWitnessOwner witness} @-}
+-- ALIGN: ATLASHOM-SYMBOLIC-SOURCE-MATCHES.
+symbolicHomSourceMatches :: AtlasWitness source -> AtlasHom source target -> ()
+symbolicHomSourceMatches _ (PrimitiveAtlasHom _ _ _) = ()
+symbolicHomSourceMatches _ (IdentityAtlasHom _) = ()
+symbolicHomSourceMatches witness (CompositeAtlasHom _ first) =
+  seq (symbolicHomSourceMatches witness first) $
+    case symbolicHomSourceOwner first of
+      Nothing -> ()
+      Just _ -> ()
+
+-- | Compose ownership evidence at the actual intermediate witness, retaining
+-- it through the public identity-simplifying composition operation.
+-- ALIGN: ATLASHOM-SYMBOLIC-COMPOSE-OWNED.
+{-@ symbolicHomComposeOwned :: witness:AtlasWitness source
+      -> first:{AtlasHom source middle | SymbolicHomOwned witness first}
+      -> second:{AtlasHom middle target | SymbolicHomOwned (targetAtlasWitness witness first) second}
+      -> {SymbolicHomOwned witness (composeAtlasHoms second first)} @-}
+symbolicHomComposeOwned :: AtlasWitness source -> AtlasHom source middle -> AtlasHom middle target -> ()
+symbolicHomComposeOwned witness first second =
+  symbolicHomOwnersEmpty first `seq`
+  symbolicHomTargetMatches witness first `seq`
+  targetAtlasWitness witness first `seq`
+  composeAtlasHoms second first `seq`
+  case symbolicHomSourceOwner first of
+    Nothing -> ()
+    Just _ -> ()
+
+{-@ primitiveMorphismObjectAgrees :: action:AtlasMorphismAction m sa ta ss ts sd td so sf to tf
+      -> source:SomePageElement ss
+      -> {mapAtlasMorphismActionElement action source == mapAtlasMorphismObject (PrimitiveAtlasMorphism action) source} @-}
+primitiveMorphismObjectAgrees :: AtlasMorphismAction m sa ta ss ts sd td so sf to tf -> SomePageElement ss -> ()
+primitiveMorphismObjectAgrees _ _ = ()
+
+{-@ compositeMorphismObjectAgrees :: secondMap:(SomePageElement ms -> SomePageElement ts)
+      -> firstMap:(SomePageElement ss -> SomePageElement ms)
+      -> second:AtlasMorphismAction n ma ta ms ts md td mo mf to tf
+      -> first:{AtlasMorphismAction m sa ma ss ms sd md so sf mo2 mf2 |
+           atlasOwner (atlasMorphismTarget first) == atlasOwner (atlasMorphismSource second)}
+      -> combined:{AtlasMorphismAction (CompositeAtlasObjectMap m n) sa ta ss ts sd td so sf to tf |
+           atlasMorphismSource combined == atlasMorphismSource first
+           && atlasMorphismTarget combined == atlasMorphismTarget second
+           && mapAtlasMorphismActionObject combined == compositeActionObject second first}
+      -> (source:SomePageElement ss -> {mapAtlasMorphismActionElement first source == firstMap source})
+      -> (middle:SomePageElement ms -> {mapAtlasMorphismActionElement second middle == secondMap middle})
+      -> source:SomePageElement ss
+      -> {mapAtlasMorphismActionElement combined source == secondMap (firstMap source)} @-}
+compositeMorphismObjectAgrees :: (SomePageElement ms -> SomePageElement ts)
+  -> (SomePageElement ss -> SomePageElement ms)
+  -> AtlasMorphismAction n ma ta ms ts md td mo mf to tf
+  -> AtlasMorphismAction m sa ma ss ms sd md so sf mo2 mf2
+  -> AtlasMorphismAction (CompositeAtlasObjectMap m n) sa ta ss ts sd td so sf to tf
+  -> (SomePageElement ss -> ()) -> (SomePageElement ms -> ()) -> SomePageElement ss -> ()
+compositeMorphismObjectAgrees _ _ second first combined firstLaw secondLaw source =
+  firstLaw source `seq` secondLaw (mapAtlasMorphismActionElement first source) `seq`
+    composeAtlasMorphismElements second first combined source

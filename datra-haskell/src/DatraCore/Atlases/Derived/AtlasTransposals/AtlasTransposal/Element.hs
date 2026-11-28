@@ -5,6 +5,7 @@
 {-@ LIQUID "--reflection" @-}
 {-@ LIQUID "--ple" @-}
 {-@ LIQUID "--higherorder" @-}
+{-@ LIQUID "--etabeta" @-}
 
 -- | Genuine elements relative to an actual owning Atlas presentation.
 module AtlasTransposal.Element
@@ -12,6 +13,7 @@ module AtlasTransposal.Element
   , transposalElementSource, transposalElementValid
   , transposalElementAt, withTransposalElementOf
   , transposalWitnessElementValid, transposalWitnessOwnerAgrees
+  , transposalWitnessDomainAgrees, transposalWitnessDomainsAgree
   , transposalOwnersAgree
   ) where
 
@@ -20,7 +22,7 @@ import Atlas (Atlas, atlasPageElements, normalizeAtlasElement,
 import AtlasTransposal.Element.Internal
   (AtlasTransposalElement, TransposalElementData (..))
 import Atlas.Witness
-  (AtlasWitnessData, atlasWitnessData, atlasOwner, atlasWitnessOwner, atlasWitnessElementValid,
+  (AtlasObjectEquality, withAtlasWitnessData, AtlasWitnessData, atlasWitnessData, atlasOwner, atlasWitnessOwner, atlasWitnessElementValid,
    normalizeAtlasWitnessElement, atlasWitnessOwnerAgrees)
 import PageElements (pageElementTraceValid)
 import PageElements.Structure (PageElement, SomePageElement (..))
@@ -85,3 +87,39 @@ transposalElementAt owner source =
 withTransposalElementOf :: Atlas a s d o f -> TransposalElementData a s d
   -> (forall object. PageElement s object -> result) -> result
 withTransposalElementOf _ (AtlasTransposalElement source) useSource = useSource source
+
+{-@ transposalWitnessPredicate :: witness:AtlasWitnessData object a s d
+      -> owner:{Atlas a s d o f | atlasOwner owner == atlasWitnessOwner witness}
+      -> {domain:(TransposalElementData a s d -> Bool) |
+           domain == transposalWitnessElementValid witness
+           && domain == transposalElementValid owner} @-}
+transposalWitnessPredicate :: AtlasWitnessData object a s d -> Atlas a s d o f
+  -> TransposalElementData a s d -> Bool
+transposalWitnessPredicate witness owner element =
+  seq (transposalWitnessOwnerAgrees witness owner element)
+    (transposalWitnessElementValid witness element)
+
+-- | Retain equality of the complete normalized domain, not only one observation.
+-- ALIGN: ATLAS-TRANSPOSAL-WITNESS-DOMAIN.
+{-@ transposalWitnessDomainAgrees :: witness:AtlasWitnessData object a s d
+      -> owner:{Atlas a s d o f | atlasOwner owner == atlasWitnessOwner witness}
+      -> {transposalWitnessElementValid witness == transposalElementValid owner} @-}
+transposalWitnessDomainAgrees :: AtlasWitnessData object a s d -> Atlas a s d o f -> ()
+transposalWitnessDomainAgrees witness owner = seq (transposalWitnessPredicate witness owner) ()
+
+{-@ transposalWitnessDomainsAgree :: first:AtlasWitnessData object a s d
+      -> second:{AtlasWitnessData other a s d | atlasWitnessOwner second == atlasWitnessOwner first}
+      -> {transposalWitnessElementValid first == transposalWitnessElementValid second} @-}
+transposalWitnessDomainsAgree :: AtlasWitnessData object a s d -> AtlasWitnessData other a s d -> ()
+transposalWitnessDomainsAgree first second =
+  withAtlasWitnessData first (transposalWitnessDomainsAt first second)
+
+{-@ transposalWitnessDomainsAt :: first:AtlasWitnessData object a s d
+      -> second:{AtlasWitnessData other a s d | atlasWitnessOwner second == atlasWitnessOwner first}
+      -> AtlasObjectEquality object a s d
+      -> owner:{Atlas a s d o f | atlasOwner owner == atlasWitnessOwner first}
+      -> {transposalWitnessElementValid first == transposalWitnessElementValid second} @-}
+transposalWitnessDomainsAt :: AtlasWitnessData object a s d -> AtlasWitnessData other a s d
+  -> AtlasObjectEquality object a s d -> Atlas a s d o f -> ()
+transposalWitnessDomainsAt first second _ owner =
+  transposalWitnessDomainAgrees first owner `seq` transposalWitnessDomainAgrees second owner

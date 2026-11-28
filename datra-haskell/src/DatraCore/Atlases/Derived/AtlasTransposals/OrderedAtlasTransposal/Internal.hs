@@ -14,6 +14,7 @@ module OrderedAtlasTransposal.Internal
   , orderedAtlasTransposal
   , orderedAtlasTransposalTransposal
   , orderedAtlasTransposalHom
+  , orderedAtlasTransposalHomOwned
   , orderedAtlasTransposalPreservesOrder
   , orderedAtlasTransposalOwnedOrder
   , identityOrderedAtlasTransposal
@@ -35,11 +36,13 @@ import Atlas
   , AtlasWitness
   )
 import AtlasTransposal.Element (TransposalElementData)
+import Atlas.Materialization (homTargetOwner)
+import Atlas.Witness (atlasWitnessOwner)
 import AtlasTransposal
   ( AtlasTransposal
   , AtlasTransposalElement
   , atlasTransposalElementLT
-  , atlasTransposalHom
+  , atlasTransposalHom, atlasTransposalHomOwned, atlasTransposalTargetWitness
   , atlasTransposalSourceValid
   , atlasTransposalPathValid, atlasTransposalPathSource
   , atlasTransposalSourceOwner, atlasTransposalTargetOwner
@@ -184,11 +187,27 @@ orderedAtlasTransposalTransposal
       (orderedAtlasTransposalTransposal first)
 
 -- | Include an ordered transposal all the way into the Atlas category.
+{-@ reflect orderedAtlasTransposalHom @-}
 orderedAtlasTransposalHom
   :: OrderedAtlasTransposal source target
   -> AtlasHom source target
-orderedAtlasTransposalHom =
-  atlasTransposalHom . orderedAtlasTransposalTransposal
+orderedAtlasTransposalHom ordered =
+  atlasTransposalHom (orderedAtlasTransposalTransposal ordered)
+
+-- | The retained native owner certificate also certifies the Atlas inclusion.
+-- ALIGN: ATLAS-ORDERED-INCLUDED-HOM-OWNERS.
+{-@ orderedAtlasTransposalHomOwned :: witness:AtlasWitness source
+      -> ordered:{OrderedAtlasTransposal source target |
+           TransposalCompatible (orderedAtlasTransposalTransposal ordered)
+           && (atlasTransposalSourceOwner (orderedAtlasTransposalTransposal ordered) == Nothing
+                || atlasTransposalSourceOwner (orderedAtlasTransposalTransposal ordered) == Just (atlasWitnessOwner witness))}
+      -> {SymbolicHomOwned witness (orderedAtlasTransposalHom ordered)
+           && homTargetOwner witness (orderedAtlasTransposalHom ordered)
+                == atlasWitnessOwner (atlasTransposalTargetWitness witness (orderedAtlasTransposalTransposal ordered))} @-}
+orderedAtlasTransposalHomOwned :: AtlasWitness source -> OrderedAtlasTransposal source target -> ()
+orderedAtlasTransposalHomOwned witness ordered =
+  atlasTransposalTargetWitness witness (orderedAtlasTransposalTransposal ordered) `seq`
+  atlasTransposalHomOwned witness (orderedAtlasTransposalTransposal ordered)
 
 -- | Invoke the primitive or derived strict-order preservation proof.
 -- ALIGN: ATLAS-ORDERED-PRESERVATION.

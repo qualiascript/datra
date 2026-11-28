@@ -7,8 +7,16 @@
 module Atlas.Materialization
   ( morphismSourceOwner, morphismTargetOwner, homSourceOwner, homTargetOwner
   , atlasMorphismTargetWitness, targetAtlasWitness, materializeAtlasHom
+  , atlasMorphismSourceWitness, sourceAtlasWitness
+  , symbolicHomSourceOwner, symbolicHomTargetOwner
+  , symbolicHomSourceMatches, symbolicHomTargetMatches
+  , symbolicHomComposeOwned, symbolicHomOwners, atlasHomFor
   ) where
 
 import Atlas.Morphism.Internal
   ( morphismSourceOwner, morphismTargetOwner, homSourceOwner, homTargetOwner
-  , atlasMorphismTargetWitness, targetAtlasWitness, materializeAtlasHom )
+  , atlasMorphismTargetWitness, targetAtlasWitness, materializeAtlasHom
+  , atlasMorphismSourceWitness, sourceAtlasWitness
+  , symbolicHomSourceOwner, symbolicHomTargetOwner
+  , symbolicHomSourceMatches, symbolicHomTargetMatches
+  , symbolicHomComposeOwned, symbolicHomOwners, atlasHomFor )

@@ -36,6 +36,15 @@ theorem witnessedSource_agrees (witness : AtlasWitness) (owner : Atlas)
   cases sameOwner
   rfl
 
+-- ALIGN: ATLAS-TRANSPOSAL-WITNESS-DOMAIN.
+theorem witnessedDomain_agrees (witness : AtlasWitness) (owner : Atlas)
+    (ownerMatches : atlasOwner owner = atlasWitnessOwner witness) :
+    let sameOwner : witness.owner = owner := (congrArg AtlasOwner.value ownerMatches).symm
+    valid witness.owner = fun element => valid owner (sameOwner ▸ element) := by
+  dsimp only
+  funext element
+  exact propext (witnessedSource_agrees witness owner ownerMatches element)
+
 -- ALIGN: ATLAS-TRANSPOSAL-OWNER-DOMAIN-AGREEMENT.
 theorem owners_agree (first second : Atlas)
     (owners : atlasOwner first = atlasOwner second)

@@ -196,8 +196,8 @@ The target-witness bridge identifies the materialized target domain in the same
 way. `atlasWitnessFor` preserves an existing object index alongside the actual
 owner, without specializing the carrier parameters. Target type evidence is
 recovered structurally from the Hom; it does not assert equality of owner
-values. `atlasHomTargetWitness` combines this evidence with the target stored in
-the actual materialized object package and retains that package's owner equation.
+values. `atlasHomTargetWitness` uses the checked structural target recovery and
+retains its actual owner equation without evaluating a complete action.
 The public wrapper also retains the exact witness value, so later materialization
 uses the same witness as the checked composition helper.
 `Atlas.Materialization` exposes checked endpoint observations of the actual
@@ -205,10 +205,10 @@ symbolic materializer. A primitive retains its stored materialized owners,
 an identity retains the supplied witness's owner, and a composite follows the
 first subtree's recovered target witness into the second subtree. The resulting
 morphism retains the symbolic source and target observations, and both witness
-recovery functions retain the actual target owner. The syntax and materializer
-live in the checked `Atlas.Morphism.Internal` module. Dependent object/data
-evaluation lives in `Atlas.Morphism.Evaluation.Internal`; there is one
-materializer and one evaluator. The equality-evidence datatype is shared with
+recovery functions retain the actual target owner. The syntax, materializer,
+and complete-action evaluator live in the checked `Atlas.Morphism.Internal`
+module. Raw dependent object/data observations live in
+`Atlas.Morphism.Evaluation.Internal`. The equality-evidence datatype is shared with
 the checked presheaf laws through its private representation module.
 Public-client checks retain the materialized endpoints, target witnesses, and
 primitive/identity/composite endpoint equations. They reject substituting the
@@ -217,15 +217,96 @@ target for the final target, and contradicting any retained owner. The shared
 equality representation also passes the presheaf consistency rejection checks.
 Lean models these structural owner observations and proves the materialization
 bridge with explicit agreement between the supplied source witness and the
-interpreted source Atlas. Connecting the syntax observations to the complete
-action's owners remains an assembly obligation, as does agreement of the native
-raw object map with its included Hom. Nominal type equality alone does not
-establish either agreement.
+interpreted source Atlas. Complete-action evaluation retains the syntax's source
+and target owners under a recursive compatibility premise. Primitive and
+identity nodes are compatible; composition requires both subtree certificates
+and equality of their actual intermediate owners. The public
+`MorphismCompatible` predicate exposes this premise without a runtime equality
+test on function-valued owners. Materialization requires compatibility and
+source-owner agreement; native and ordered inclusion derive both from their
+retained owner certificates. The native raw object map must still be identified
+with its included Hom. Nominal type equality alone does not establish these
+agreements.
+The complete-action evaluator also supplies a pointwise certificate equating
+its normalized object map with `mapAtlasMorphismObject`, the recursive observer
+of materialized syntax. Composition derives this certificate from the actual
+combined action and the two subtree certificates. The public evaluator callback
+retains the certificate alongside its source and target owners. Lean proves the
+corresponding projection of complete-action evaluation. Agreement with Haskell's
+dependent data-image evaluator remains a separate representation obligation.
+`atlasMorphismSourceWitness` and `sourceAtlasWitness` recover the actual source
+structurally, without evaluating a complete action or requiring compatible
+intermediate owners. Primitive syntax supplies its stored source, identity
+supplies its owner or input witness, and composition follows its first subtree.
+Their checked owner equations allow callers to inspect source membership before
+discharging evaluation compatibility. Public-client checks reject replacing
+these recovered owners or substituting a supplied witness for a primitive's
+stored source. Lean proves the corresponding source-witness equations.
+Hom source and target domains use these structural witnesses. Equality of
+complete owners preserves the entire normalized transposal-domain predicate;
+the checked predicate bridge retains that equality through public witness
+elimination. `HomCompatible` requires recursive compatibility of the materialized
+Hom. `homTransposalObjects` consumes this evidence and retains both structural
+owners. Its elimination proof identifies both complete domain predicates and
+the object map with their public Hom observations. Object mapping, construction
+of a native transposal from a Hom, and propagation through an evaluated first
+Hom require this certificate. Source and target owner/domain observations and
+their agreement proofs do not require evaluation compatibility.
+The transposal object package retains the structural object observer and its
+pointwise agreement certificate when hiding the complete action's dependent
+indices. Its actual raw output is proved equal to that observer at the source
+occurrence. `mapAtlasHomObject` consequently retains an equation with the
+materialized Hom's recursive object map. Lean retains the same package equation
+and connects raw complete-action mapping to materialized object evaluation on
+owning elements. This does not yet identify a native transposal's separately
+stored action with its included Hom.
+Public-client checks retain both complete domains and the object map, reject
+missing Hom compatibility, and reject substituting an unrelated owner or
+witness. The domain-agreement certificate cannot prove `False`. Native
+construction and composition checks require compatibility separately from
+source-owner agreement and source membership.
+
+Symbolic Hom ownership now supplies a checked route to that compatibility
+premise. Optional owner observations retain the first concrete source and last
+concrete target, with identities carrying no owner. `SymbolicHomOwned` requires
+compatible primitive syntax, matching concrete intermediate owners, and agreement
+between the supplied witness and the first concrete source. The actual
+materializer proves that this certificate is equivalent to `HomCompatible`
+together with agreement between its actual source and the supplied witness.
+`identityAtlasHom` and `atlasHom` retain their ownership facts;
+`composeAtlasHoms` preserves both symbolic endpoints and compatibility while
+removing identities and reassociating composites. `symbolicHomComposeOwned`
+combines certificates using the actual recovered intermediate witness. Lean
+checks the same optional-owner observations, normalization laws, and recursive
+materialization-compatibility equivalence.
+Public-client checks establish identity, primitive, and composite ownership and
+both directions of the compatibility equivalence. Eleven rejection cases
+require primitive compatibility, source ownership, both composition certificates,
+and the actual intermediate owner; they also reject contradictory compatibility
+and a false owner-agreement conclusion.
+
+Native primitive construction retains `HomOwners`, which relates its stored Hom
+to the object action's concrete source and target. This also covers an
+identity-only Hom, whose concrete endpoints must agree. `atlasHomFor` carries
+explicit object-index equalities through primitive construction without losing
+the supplied morphism's owners. Construction from an existing compatible Hom
+uses the materialization equivalence to recover the same certificate.
+`atlasTransposalHomOwned` derives symbolic ownership of the included Hom from
+the native tree's recursive compatibility and source owner, and identifies its
+target with the native target witness. Ordered inclusion consumes the retained
+native certificate through the exposed interface. Lean proves this inclusion
+over the shared native syntax and its ordered expansion. Agreement of the
+native executable object map with the included Hom remains a separate obligation.
+Public-client checks cover native, ordered, identity, and composite inclusion;
+nine rejection cases require source and intermediate-owner evidence and reject
+false target or compatibility claims. The existing native and materialized-action
+construction checks retain their public contracts under the constructor invariant.
 
 Complete-action identity uses the checked `identityAtlasMorphismAction`
 constructor. It retains both actual owners, the raw identity object callback,
-and the accepted coherence insertion. The insertion travels with its owner and
-endpoint cells through an explicit type-equality witness; a checked naturality
+and the accepted coherence insertion. Identity and composition share an
+`OwnedAtlasInsertion` package retaining both owners and endpoint cells through
+an explicit type-equality witness; a checked naturality
 certificate carries the normalized data equation through the same change of
 phantom indices. The evaluator consumes this constructor directly. Lean uses
 the corresponding transported coherence insertion and proves its naturality
@@ -239,10 +320,20 @@ action's naturality equation feeds the second's through the complete
 middle-owner data-map agreement. Source membership transfers through
 normalization before the component is applied, and the middle arrow is
 constructed only after its page law is established. Lean's composition
-constructor uses the corresponding standalone theorem. The evaluator delegates
-its naturality callback to the checked Haskell proof. Transport to the composite
-object-map symbol, complete composite-action assembly, and the outer evaluation
-owner contract remain separate obligations.
+constructor uses the corresponding standalone theorem. The checked
+`composeAtlasMorphismActions` constructor transports the accepted insertion and
+its naturality certificate to the composite object-map symbol. Transport at an
+unchanged index preserves the entire insertion, so the raw composition law
+applies to the stored callback. The constructor retains both endpoint owners
+and the exact object and component callbacks. Complete-action evaluation uses
+these checked identity and composition constructors directly; the recursive
+compatibility certificate supplies the actual middle-owner equation.
+Public-client checks retain the complete composite's endpoint owners and both
+callbacks and recover its accepted component carriers. They reject a missing
+middle-owner equation, unrestricted source data, a contradictory target domain,
+and deriving `False` from two identities. Complete-evaluation checks retain the
+syntax's actual owners and reject missing compatibility of either subtree or
+the actual join, as well as a false conclusion from identity evaluation.
 Public composite-component checks retain the entire insertion and inverse,
 reject missing middle-owner equality and source membership, and reject a
 contradictory target predicate or a false conclusion from composing identities.
@@ -2007,10 +2098,10 @@ The alignment is complete when all of the following hold:
 
 ## Current implementation priorities
 
-1. Connect the checked materializer's endpoint observations to complete-action
-   evaluation, then discharge source and join owner equations at callers using
-   the native owning-domain theorem and ordered composition's retained owner
-   certificate. Prove agreement of native object execution with the included Hom.
+1. Prove agreement of native object execution with the included Hom, using the
+   checked native and ordered inclusion ownership certificates to discharge
+   materialization's compatibility and source-owner requirements. Carry these
+   contracts through the downstream construction callers.
 2. Complete the Charter and Dominion-inclusion assembly contracts using the
    checked Coalizing identity/composition laws, while preserving their existing
    Lean interpretation and inverse laws.

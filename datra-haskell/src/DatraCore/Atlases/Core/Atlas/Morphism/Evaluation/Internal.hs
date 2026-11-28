@@ -1,11 +1,10 @@
 {-# LANGUAGE GADTs #-}
 {-# LANGUAGE RankNTypes #-}
 {-# LANGUAGE TypeFamilies #-}
-{-# LANGUAGE UndecidableInstances #-}
 
 -- | Evaluate materialized Atlas syntax into dependent object and data actions.
 module Atlas.Morphism.Evaluation.Internal
-  ( withAtlasMorphismAction, atlasMorphismPagination, mapAtlasMorphismElement
+  ( atlasMorphismPagination, mapAtlasMorphismElement
   , mapAtlasMorphismArrow, mapAtlasMorphismData, atlasHomPagination
   , mapAtlasHomElement, mapAtlasHomArrow, mapAtlasHomData
   ) where
@@ -17,19 +16,10 @@ import Atlas.Internal
   , normalizeAtlasElement
   )
 import Atlas.Morphism
-  ( AtlasMorphismAction
-  , AtlasMappedObject
-  , identityAtlasMorphismAction
-  , composeAtlasMorphismComponents
-  , atlasObjectMap
-  , atlasMorphismAction
-  , composeAtlasMorphismNaturality
-  , atlasMorphismActionPreservesArrow
+  ( atlasMorphismActionPreservesArrow
   , atlasMorphismSource
-  , atlasMorphismTarget
   , mapAtlasMorphismActionComponent
   , mapAtlasMorphismActionElement
-  , mapAtlasMorphismActionObject
   , normalizedActionObject
   )
 import Control.Category (Category (..))
@@ -53,54 +43,6 @@ import Pagination
   , paginationMorphism
   )
 import Prelude hiding ((.), id)
-
--- | The object identity of a complete composite retains both component
--- symbols. Normalization preserves these phantom identities.
-data CompositeAtlasObjectMap first second
-
-type instance AtlasMappedObject (CompositeAtlasObjectMap first second) source =
-  AtlasMappedObject second (AtlasMappedObject first source)
-
-composeAtlasMorphismActions
-  :: AtlasMorphismAction second middleAtlasScope targetAtlasScope middleScope targetScope
-       middleCellData targetCellData middleOrigin middleFinal targetOrigin targetFinal
-  -> AtlasMorphismAction first sourceAtlasScope middleAtlasScope sourceScope middleScope
-       sourceCellData middleCellData sourceOrigin sourceFinal middleOrigin' middleFinal'
-  -> AtlasMorphismAction (CompositeAtlasObjectMap first second)
-       sourceAtlasScope targetAtlasScope sourceScope targetScope sourceCellData targetCellData
-       sourceOrigin sourceFinal targetOrigin targetFinal
-composeAtlasMorphismActions second first =
-  atlasMorphismAction atlasObjectMap
-    (atlasMorphismSource first) (atlasMorphismTarget second)
-    (\source -> mapAtlasMorphismActionObject second
-      (normalizeAtlasElement (atlasMorphismSource second)
-        (normalizeAtlasElement (atlasMorphismTarget first) (mapAtlasMorphismActionObject first source))))
-    (composeAtlasMorphismComponents second first)
-    (\source target ->
-      atlasMorphismActionPreservesArrow first source target `seq`
-        atlasMorphismActionPreservesArrow second
-          (mapAtlasMorphismActionElement first source)
-          (mapAtlasMorphismActionElement first target))
-    (composeAtlasMorphismNaturality second first)
-
--- | Expose one action for the complete morphism, preserving its normalized
--- object map and composed data insertion. Restrictions such as Charter must
--- be applied here: intermediate factors need not preserve the restricted data.
--- ALIGN: ATLAS-COMPLETE-ACTION.
-withAtlasMorphismAction
-  :: AtlasMorphism sourceAtlasScope targetAtlasScope sourceScope targetScope sourceCellData targetCellData
-  -> (forall objectMap sourceOrigin sourceFinal targetOrigin targetFinal.
-        AtlasMorphismAction objectMap sourceAtlasScope targetAtlasScope sourceScope targetScope
-          sourceCellData targetCellData sourceOrigin sourceFinal targetOrigin targetFinal
-        -> result)
-  -> result
-withAtlasMorphismAction (PrimitiveAtlasMorphism action) useAction = useAction action
-withAtlasMorphismAction (IdentityAtlasMorphism valueAtlas) useAction =
-  useAction (identityAtlasMorphismAction valueAtlas)
-withAtlasMorphismAction (CompositeAtlasMorphism second first) useAction =
-  withAtlasMorphismAction first $ \firstAction ->
-    withAtlasMorphismAction second $ \secondAction ->
-      useAction (composeAtlasMorphismActions secondAction firstAction)
 
 -- | Apply an Atlas morphism to a cell and its attached data carrier.
 -- Primitive maps normalize at both boundaries. Identity is coherence;
