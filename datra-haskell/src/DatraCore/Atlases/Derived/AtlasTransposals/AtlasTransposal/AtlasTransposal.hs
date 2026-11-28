@@ -164,6 +164,7 @@ atlasTransposal
        -> {objectPreimage (mapAtlasHomObject sourceWitness hom sourceElement) == Just sourceElement})
   -> {result:AtlasTransposal source target |
        atlasTransposalOwnersCompatible result
+       && atlasTransposalHom result == hom
        && atlasTransposalSourceOwner result == Just (atlasWitnessOwner sourceWitness)
        && atlasTransposalTargetOwner result == Just (atlasHomTargetOwner sourceWitness hom)
        && atlasTransposalSourceValid result == atlasHomSourceValid sourceWitness hom

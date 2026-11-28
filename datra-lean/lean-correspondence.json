@@ -7931,6 +7931,41 @@
       "haskell_declaration": "atlasTransposalActionHomObject",
       "lean_namespace": "Datra.Executable.Atlas.TransposalAction",
       "lean_declaration": "fromMorphism_agrees"
+    },
+    {
+      "id": "ATLAS-WITNESS-OWNER-INJECTIVE",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Atlas/Witness/Internal.hs",
+      "haskell_declaration": "atlasWitnessOwnersEqual",
+      "lean_namespace": "Datra.Executable",
+      "lean_declaration": "AtlasWitness.owner_injective"
+    },
+    {
+      "id": "ATLAS-TRANSPOSAL-ELEMENT-EXTENSIONALITY",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransposal/Element.hs",
+      "haskell_declaration": "transposalElementsEqual",
+      "lean_namespace": "Datra.Executable.Atlas.TransposalElementData",
+      "lean_declaration": "source_injective"
+    },
+    {
+      "id": "ATLAS-TRANSPOSAL-HOM-WITNESS-AGREEMENT",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransposal/Objects.hs",
+      "haskell_declaration": "atlasHomWitnessObjectsAgree",
+      "lean_namespace": "Datra.Executable",
+      "lean_declaration": "AtlasWitness.observe_equalOwners"
+    },
+    {
+      "id": "ATLAS-TRANSPOSAL-PRIMITIVE-AGREEMENT",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransposal/Primitive/Internal.hs",
+      "haskell_declaration": "primitiveAtlasTransposal",
+      "lean_namespace": "Datra.Executable.Atlas.TransposalAction",
+      "lean_declaration": "Agrees"
+    },
+    {
+      "id": "ATLAS-TRANSPOSAL-IDENTITY-AGREEMENT",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransposal/Syntax/Internal.hs",
+      "haskell_declaration": "preserveIdentityHomMap",
+      "lean_namespace": "Datra.Executable.Atlas.TransposalAction",
+      "lean_declaration": "identity_agrees"
     }
   ],
   "modules": [
@@ -11860,7 +11895,8 @@
         "transposalWitnessDomainAgrees",
         "transposalWitnessDomainsAgree",
         "transposalWitnessDomainsAt",
-        "transposalElementNormalized"
+        "transposalElementNormalized",
+        "transposalElementsEqual"
       ],
       "aliases": [],
       "embeddings": [],
@@ -11949,7 +11985,8 @@
         "homTransposalObjectsRetains",
         "homTransposalObjectsRetainsAt",
         "identityAtlasHomObject",
-        "identityAtlasHomObjectAt"
+        "identityAtlasHomObjectAt",
+        "atlasHomWitnessObjectsAgree"
       ],
       "aliases": [],
       "embeddings": [],
@@ -12036,7 +12073,9 @@
         "atlasWitnessOwnerAgrees",
         "atlasWitnessNormalizeValid",
         "atlasOwnersMembershipAgrees",
-        "atlasOwnersMapDataAgree"
+        "atlasOwnersMapDataAgree",
+        "atlasObjectEqualitiesEqual",
+        "atlasWitnessOwnersEqual"
       ],
       "lean_target": "Datra.Executable.AtlasWitness",
       "coverage": "partial",
@@ -12065,7 +12104,8 @@
         "atlasWitnessNormalizeValid",
         "atlasWitnessOwnerAgrees",
         "atlasOwnersMembershipAgrees",
-        "atlasOwnersMapDataAgree"
+        "atlasOwnersMapDataAgree",
+        "atlasWitnessOwnersEqual"
       ],
       "lean_target": "Datra.Executable.AtlasWitness",
       "coverage": "partial",
@@ -12113,6 +12153,7 @@
         "atlasTransposalLeftInverse",
         "identityAtlasTransposal",
         "preserveIdentityMembership",
+        "preserveIdentityHomMap",
         "identityAtlasTransposalRetains",
         "atlasTransposalCompositionOwners",
         "atlasTransposalOwnersAssociativity",
@@ -12145,7 +12186,8 @@
         "primitiveAtlasTransposal",
         "atlasTransposalFromAction",
         "actionAtlasHom",
-        "atlasTransposalActionHomObject"
+        "atlasTransposalActionHomObject",
+        "actionAtlasHomObjects"
       ],
       "measures": []
     },

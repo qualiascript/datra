@@ -2072,6 +2072,81 @@ DOMINC_MAPPED_COMPONENT_PUBLIC_GUARDS[
     "mapped inclusion components retain the actual target owner"] = _mapped_wrong_owner
 
 
+WITNESS_EQUALITY_PUBLIC_SOURCE = r"""
+{-# LANGUAGE CPP #-}
+{-# LANGUAGE TypeFamilies #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--higherorder" @-}
+module WitnessEqualityPublicGuard where
+import Atlas
+import Atlas.Witness (atlasWitnessOwnersEqual, atlasWitnessFor)
+import AtlasTransposal.Element
+import AtlasTransposal.Objects (atlasHomWitnessObjectsAgree, mapAtlasHomObject)
+
+{-@ observedWitness :: first:AtlasWitnessData object a s d
+      -> second:{AtlasWitnessData object a s d | atlasWitnessOwner second == atlasWitnessOwner first}
+      -> {result:AtlasWitnessData object a s d | result == second} @-}
+observedWitness :: AtlasWitnessData object a s d -> AtlasWitnessData object a s d -> AtlasWitnessData object a s d
+observedWitness first second = atlasWitnessOwnersEqual first second `seq` first
+
+{-@ observedConstructedWitness :: AtlasObjectEquality object a s d -> AtlasObjectEquality object a s d
+      -> Atlas a s d o f -> {True} @-}
+observedConstructedWitness :: AtlasObjectEquality object a s d -> AtlasObjectEquality object a s d
+  -> Atlas a s d o f -> ()
+observedConstructedWitness firstEquality secondEquality owner =
+  observedWitness (atlasWitnessFor firstEquality owner) (atlasWitnessFor secondEquality owner) `seq` ()
+
+{-@ observedWitnessMap :: first:AtlasWitness source
+      -> second:{AtlasWitness source | atlasWitnessOwner second == atlasWitnessOwner first}
+      -> hom:{AtlasHom source target | HomCompatible first hom}
+      -> source:AtlasTransposalElement source
+      -> {result:AtlasTransposalElement target | result == mapAtlasHomObject second hom source} @-}
+observedWitnessMap :: AtlasWitness source -> AtlasWitness source -> AtlasHom source target
+  -> AtlasTransposalElement source -> AtlasTransposalElement target
+observedWitnessMap first second hom source =
+  atlasHomWitnessObjectsAgree first second hom source `seq` mapAtlasHomObject first hom source
+
+{-@ observedElement :: first:TransposalElementData a s d
+      -> second:{TransposalElementData a s d | transposalElementSource second == transposalElementSource first}
+      -> {result:TransposalElementData a s d | result == second} @-}
+observedElement :: TransposalElementData a s d -> TransposalElementData a s d -> TransposalElementData a s d
+observedElement first second = transposalElementsEqual first second `seq` first
+"""
+
+
+def witness_equality_guard(name, old, new):
+    block = WITNESS_EQUALITY_PUBLIC_SOURCE.split("{-@ " + name, 1)[1].split("\n{-@", 1)[0]
+    assert old in block
+    return "{-@ proofGuard" + block.replace(name, "proofGuard").replace(old, new)
+
+
+WITNESS_EQUALITY_PUBLIC_GUARDS = {
+    "witness equality requires the complete owner": witness_equality_guard(
+        "observedWitness", "atlasWitnessOwner second == atlasWitnessOwner first", "True"),
+    "witness equality retains the same witness": witness_equality_guard(
+        "observedWitness", "result == second", "result /= second"),
+    "equal owner evidence cannot prove False": witness_equality_guard(
+        "observedWitness", "result == second", "False"),
+    "constructing two witnesses cannot prove False": witness_equality_guard(
+        "observedConstructedWitness", "{True}", "{False}"),
+    "Hom witness independence requires the complete owner": witness_equality_guard(
+        "observedWitnessMap", "atlasWitnessOwner second == atlasWitnessOwner first", "True"),
+    "Hom witness observation requires compatibility": witness_equality_guard(
+        "observedWitnessMap", "HomCompatible first hom", "True"),
+    "Hom witness independence retains the whole element": witness_equality_guard(
+        "observedWitnessMap", "result == mapAtlasHomObject second hom source", "result /= mapAtlasHomObject second hom source"),
+    "Hom witness independence cannot prove False": witness_equality_guard(
+        "observedWitnessMap", "result == mapAtlasHomObject second hom source", "False"),
+    "element equality requires the actual occurrence": witness_equality_guard(
+        "observedElement", "transposalElementSource second == transposalElementSource first", "True"),
+    "element equality retains the whole element": witness_equality_guard(
+        "observedElement", "result == second", "result /= second"),
+    "element equality cannot prove False": witness_equality_guard(
+        "observedElement", "result == second", "False"),
+}
+
+
 PRIMITIVE_HOM_PUBLIC_SOURCE = r"""
 {-# LANGUAGE CPP #-}
 {-# LANGUAGE TypeFamilies #-}
@@ -3547,6 +3622,7 @@ observedNativeElement = atlasTransposalElement
            -> {backward (mapAtlasHomObject witness hom sourceElement) == Just sourceElement})
       -> {result:AtlasTransposal source target |
            TransposalOwnedBy witness result
+           && atlasTransposalHom result == hom
            && atlasTransposalSourceOwner result == Just (atlasWitnessOwner witness)
            && atlasTransposalTargetOwner result == Just (atlasHomTargetOwner witness hom)
            && atlasTransposalSourceValid result == atlasHomSourceValid witness hom
@@ -3797,6 +3873,8 @@ def native_law_guard(observed, original, replacement):
 
 
 TRANSPOSAL_NATIVE_PUBLIC_GUARDS = {
+    "native transposal constructor retains the included Hom": native_transposal_guard(
+        "atlasTransposalHom result == hom", "atlasTransposalHom result /= hom"),
     "native transposal constructor requires Hom compatibility": native_transposal_guard(
         "HomCompatible witness hom", "True"),
     "native transposal owned composition requires first Hom compatibility": native_owned_composition_guard(
@@ -9422,6 +9500,7 @@ def run(pattern=None):
         check_group(IDENTITY_OBJECT_PUBLIC_SOURCE, IDENTITY_OBJECT_PUBLIC_GUARDS)
         check_group(IDENTITY_HOM_PUBLIC_SOURCE, IDENTITY_HOM_PUBLIC_GUARDS)
         check_group(PRIMITIVE_HOM_PUBLIC_SOURCE, PRIMITIVE_HOM_PUBLIC_GUARDS)
+        check_group(WITNESS_EQUALITY_PUBLIC_SOURCE, WITNESS_EQUALITY_PUBLIC_GUARDS)
         check_group(COMPOSITE_ACTION_PUBLIC_SOURCE, COMPOSITE_ACTION_PUBLIC_GUARDS)
         check_group(COMPOSITE_COMPONENT_PUBLIC_SOURCE, COMPOSITE_COMPONENT_PUBLIC_GUARDS)
         check_group(COMPOSITE_NATURALITY_PUBLIC_SOURCE, COMPOSITE_NATURALITY_PUBLIC_GUARDS)

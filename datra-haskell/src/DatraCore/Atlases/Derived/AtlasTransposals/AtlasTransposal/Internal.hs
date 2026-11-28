@@ -72,7 +72,7 @@ import AtlasTransposal.Element.Internal
   (AtlasTransposalElement, TransposalElementData (..))
 import AtlasTransposal.Element (transposalElementSource, transposalWitnessElementValid, transposalWitnessDomainsAgree)
 import Atlas.Materialization (sourceAtlasWitness, targetAtlasWitness, materializeAtlasHom, symbolicHomOwners)
-import Atlas.Witness (atlasWitnessOwner,
+import Atlas.Witness (atlasWitnessOwner, atlasWitnessOwnersEqual,
   atlasWitnessElementValid, normalizeAtlasWitnessElement, atlasWitnessNormalizeValid)
 import AtlasTransposal.Action (transposalAction)
 import AtlasTransposal.Objects
@@ -233,6 +233,7 @@ atlasTransposal
        -> {objectPreimage (mapAtlasHomObject sourceWitness hom sourceElement) == Just sourceElement})
   -> {result:AtlasTransposal source target |
        atlasTransposalOwnersCompatible result
+       && atlasTransposalHom result == hom
        && atlasTransposalSourceOwner result == Just (atlasWitnessOwner sourceWitness)
        && atlasTransposalTargetOwner result == Just (atlasHomTargetOwner sourceWitness hom)
        && atlasTransposalSourceValid result == atlasHomSourceValid sourceWitness hom
@@ -255,6 +256,7 @@ atlasTransposal sourceWitness hom objectPreimage leftInverse =
     primitiveAtlasTransposal hom
       (transposalAction sourceOwner targetOwner
         (transposalObjectsMap objects) objectPreimage leftInverse)
+      (\witness _ -> atlasWitnessOwnersEqual sourceWitness witness)
 
 -- | Recover the underlying pagination morphism through the inclusion.
 atlasTransposalPagination

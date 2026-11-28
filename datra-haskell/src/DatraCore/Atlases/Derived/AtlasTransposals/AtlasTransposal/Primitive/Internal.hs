@@ -10,9 +10,9 @@
 module AtlasTransposal.Primitive.Internal (primitiveAtlasTransposal, atlasTransposalFromAction, atlasTransposalActionHomObject) where
 
 import Atlas (AtlasHom, AtlasWitness, AtlasMorphismAction, atlasMorphism, atlasMorphismSource, atlasMorphismTarget, AtlasObjectAtlasScope, AtlasObjectPaginationScope, AtlasObjectCellData, materializeAtlasHom, mapAtlasMorphismObject)
-import Atlas.Witness (atlasOwner, withAtlasWitnessData)
+import Atlas.Witness (atlasOwner, atlasWitnessOwner, withAtlasWitnessData)
 import Atlas.Materialization (symbolicHomSourceOwner, symbolicHomTargetOwner, atlasHomFor)
-import AtlasTransposal.Element (AtlasTransposalElement, transposalElementValid, transposalElementSource)
+import AtlasTransposal.Element (AtlasTransposalElement, transposalElementValid, transposalElementSource, transposalWitnessElementValid, transposalElementsEqual)
 import AtlasTransposal.Action
   (TransposalAction, transposalAction, mapTransposalMorphismElement, transposalActionSource, transposalActionTarget, mapTransposalAction, transposalActionPreimage)
 import AtlasTransposal.Syntax.Internal
@@ -20,11 +20,15 @@ import AtlasTransposal.Syntax.Internal
    atlasTransposalSourceValid, atlasTransposalPathValid, mapAtlasTransposalObject, atlasTransposalPreimage, atlasTransposalHom)
 import AtlasTransposal.Objects (mapAtlasHomObject)
 
+-- ALIGN: ATLAS-TRANSPOSAL-PRIMITIVE-AGREEMENT.
 {-@ primitiveAtlasTransposal :: hom:AtlasHom source target
       -> action:{TransposalAction
            (AtlasObjectAtlasScope source) (AtlasObjectPaginationScope source) (AtlasObjectCellData source) so sf
            (AtlasObjectAtlasScope target) (AtlasObjectPaginationScope target) (AtlasObjectCellData target) to tf |
            HomOwners hom (atlasOwner (transposalActionSource action)) (atlasOwner (transposalActionTarget action))}
+      -> (witness:{AtlasWitness source | atlasWitnessOwner witness == atlasOwner (transposalActionSource action)}
+            -> source:{AtlasTransposalElement source | transposalWitnessElementValid witness source}
+            -> {mapTransposalAction action source == mapAtlasHomObject witness hom source})
       -> {result:AtlasTransposal source target |
            atlasTransposalOwnersCompatible result
            && atlasTransposalHom result == hom
@@ -38,6 +42,7 @@ primitiveAtlasTransposal :: AtlasHom source target
   -> TransposalAction
        (AtlasObjectAtlasScope source) (AtlasObjectPaginationScope source) (AtlasObjectCellData source) so sf
        (AtlasObjectAtlasScope target) (AtlasObjectPaginationScope target) (AtlasObjectCellData target) to tf
+  -> (AtlasWitness source -> AtlasTransposalElement source -> ())
   -> AtlasTransposal source target
 primitiveAtlasTransposal = PrimitiveAtlasTransposal
 
@@ -72,9 +77,11 @@ atlasTransposalFromAction :: AtlasWitness source -> AtlasWitness target
   -> (AtlasTransposalElement source -> ())
   -> AtlasTransposal source target
 atlasTransposalFromAction sourceWitness targetWitness action backward leftInverse =
-  primitiveAtlasTransposal (actionAtlasHom sourceWitness targetWitness action)
+  let hom = actionAtlasHom sourceWitness targetWitness action
+  in primitiveAtlasTransposal hom
     (transposalAction (atlasMorphismSource action) (atlasMorphismTarget action)
       (mapTransposalMorphismElement action) backward leftInverse)
+    (actionAtlasHomObjects action hom)
 
 {-@ actionAtlasHom :: AtlasWitness source -> AtlasWitness target
       -> action:AtlasMorphismAction m (AtlasObjectAtlasScope source) (AtlasObjectAtlasScope target)
@@ -103,15 +110,28 @@ actionAtlasHom sourceWitness targetWitness action =
            mapAtlasTransposalObject arrow == mapTransposalMorphismElement action
            && symbolicHomPrimitiveMorphism (atlasTransposalHom arrow) == Just (atlasMorphism action)}
       -> source:AtlasTransposalElement source
-      -> {transposalElementSource (mapAtlasTransposalObject arrow source)
-           == transposalElementSource (mapAtlasHomObject witness (atlasTransposalHom arrow) source)} @-}
+      -> {mapAtlasTransposalObject arrow source == mapAtlasHomObject witness (atlasTransposalHom arrow) source
+           && transposalElementSource (mapAtlasTransposalObject arrow source)
+             == transposalElementSource (mapAtlasHomObject witness (atlasTransposalHom arrow) source)} @-}
 atlasTransposalActionHomObject :: AtlasWitness source
   -> AtlasMorphismAction m (AtlasObjectAtlasScope source) (AtlasObjectAtlasScope target)
        (AtlasObjectPaginationScope source) (AtlasObjectPaginationScope target)
        (AtlasObjectCellData source) (AtlasObjectCellData target) so sf to tf
   -> AtlasTransposal source target -> AtlasTransposalElement source -> ()
 atlasTransposalActionHomObject witness action arrow source =
+  actionAtlasHomObjects action (atlasTransposalHom arrow) witness source
+
+{-@ actionAtlasHomObjects :: action:AtlasMorphismAction m (AtlasObjectAtlasScope source) (AtlasObjectAtlasScope target)
+           (AtlasObjectPaginationScope source) (AtlasObjectPaginationScope target)
+           (AtlasObjectCellData source) (AtlasObjectCellData target) so sf to tf
+      -> hom:{AtlasHom source target | symbolicHomPrimitiveMorphism hom == Just (atlasMorphism action)}
+      -> witness:AtlasWitness source -> source:AtlasTransposalElement source
+      -> {mapTransposalMorphismElement action source == mapAtlasHomObject witness hom source} @-}
+actionAtlasHomObjects :: AtlasMorphismAction m (AtlasObjectAtlasScope source) (AtlasObjectAtlasScope target)
+       (AtlasObjectPaginationScope source) (AtlasObjectPaginationScope target)
+       (AtlasObjectCellData source) (AtlasObjectCellData target) so sf to tf
+  -> AtlasHom source target -> AtlasWitness source -> AtlasTransposalElement source -> ()
+actionAtlasHomObjects action hom witness source =
   atlasMorphism action `seq`
-  materializeAtlasHom witness (atlasTransposalHom arrow) `seq`
-  mapTransposalMorphismElement action source `seq`
-  mapAtlasHomObject witness (atlasTransposalHom arrow) source `seq` ()
+  materializeAtlasHom witness hom `seq`
+  transposalElementsEqual (mapTransposalMorphismElement action source) (mapAtlasHomObject witness hom source)

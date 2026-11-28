@@ -802,6 +802,7 @@ namespace TransposalAction
 
 /-- The raw object function must agree with the supplied Hom on genuine owning
 cells before its inverse certificate can justify the written transposal. -/
+-- ALIGN: ATLAS-TRANSPOSAL-PRIMITIVE-AGREEMENT.
 def Agrees {X Y : Atlas} (action : TransposalAction X Y) (hom : Hom X Y) : Prop :=
   ∀ source : X.TransposalElement,
     action.map (TransposalElementData.ofElement source) =
@@ -854,6 +855,7 @@ noncomputable def toSemantics {X Y : Atlas} (action : TransposalAction X Y)
       (WideSubcategory.mk Y.toSemantics : Datra.Semantics.AtlTrap) :=
   ⟨hom.finiteSemantics, action.semantic_injective hom agrees⟩
 
+-- ALIGN: ATLAS-TRANSPOSAL-IDENTITY-AGREEMENT.
 theorem identity_agrees (X : Atlas) : (identity X).Agrees .identity := by
   intro source
   exact congrArg TransposalElementData.ofElement ((Transposal.identity X).object_eq source)

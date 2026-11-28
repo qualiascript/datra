@@ -82,6 +82,11 @@ theorem AtlasWitness.owner_injective (first second : AtlasWitness)
       cases owners
       rfl
 
+-- ALIGN: ATLAS-TRANSPOSAL-HOM-WITNESS-AGREEMENT.
+theorem AtlasWitness.observe_equalOwners {Result : Sort*} (observe : AtlasWitness → Result)
+    (first second : AtlasWitness) (same : atlasWitnessOwner first = atlasWitnessOwner second) :
+    observe first = observe second := congrArg observe (AtlasWitness.owner_injective first second same)
+
 -- ALIGN: ATLAS-WITNESS-INDEXED-OWNER.
 -- ALIGN: ATLAS-WITNESS-CONSTRUCTION.
 -- ALIGN: ATLAS-WITNESS-RAW-CONSTRUCTION.

@@ -24,10 +24,10 @@ module AtlasTransposal.Syntax.Internal
 
 import Atlas (atlasHomTargetObjectEquality, identityAtlasHom, composeAtlasHoms, AtlasHom, AtlasObjectAtlasScope, AtlasObjectPaginationScope, AtlasObjectCellData)
 import Atlas.Materialization (symbolicHomSourceOwner, symbolicHomTargetOwner,
-  symbolicHomTargetMatches, symbolicHomComposeOwned, targetAtlasWitness, homTargetOwner)
+  symbolicHomTargetMatches, symbolicHomComposeOwned, targetAtlasWitness, homTargetOwner, materializeAtlasHom)
 import Atlas.Witness (AtlasWitness, AtlasOwner, atlasOwner, atlasWitnessOwner, atlasWitnessFor)
 import AtlasTransposal.Element (AtlasTransposalElement, transposalElementValid,
-  transposalWitnessElementValid, transposalWitnessOwnerAgrees, transposalElementSource)
+  transposalWitnessElementValid, transposalWitnessOwnerAgrees, transposalElementSource, transposalElementsEqual)
 import AtlasTransposal.Objects (identityAtlasHomObject, mapAtlasHomObject)
 import AtlasTransposal.Action
   (TransposalAction, transposalActionSource, transposalActionTarget,
@@ -52,11 +52,12 @@ type role AtlasTransposal nominal nominal
              (AtlasObjectAtlasScope source) (AtlasObjectPaginationScope source) (AtlasObjectCellData source) so sf
              (AtlasObjectAtlasScope target) (AtlasObjectPaginationScope target) (AtlasObjectCellData target) to tf |
              HomOwners hom (atlasOwner (transposalActionSource action)) (atlasOwner (transposalActionTarget action))}
+        -> (witness:{AtlasWitness source | atlasWitnessOwner witness == atlasOwner (transposalActionSource action)}
+              -> source:{AtlasTransposalElement source | transposalWitnessElementValid witness source}
+              -> {mapTransposalAction action source == mapAtlasHomObject witness hom source})
         -> AtlasTransposal source target
       IdentityAtlasTransposal :: forall source target.
-        hom:{AtlasHom source target | symbolicHomCompatible hom
-             && symbolicHomSourceOwner hom == Nothing && symbolicHomTargetOwner hom == Nothing}
-        -> TransposalIdentity source target -> AtlasTransposal source target
+        TransposalIdentity source target -> AtlasTransposal source target
       CompositeAtlasTransposal :: forall source target middle.
         AtlasTransposal middle target -> AtlasTransposal source middle -> AtlasTransposal source target @-}
 data AtlasTransposal source target where
@@ -65,11 +66,10 @@ data AtlasTransposal source target where
     -> TransposalAction
          (AtlasObjectAtlasScope source) (AtlasObjectPaginationScope source) (AtlasObjectCellData source) so sf
          (AtlasObjectAtlasScope target) (AtlasObjectPaginationScope target) (AtlasObjectCellData target) to tf
+    -> (AtlasWitness source -> AtlasTransposalElement source -> ())
     -> AtlasTransposal source target
   IdentityAtlasTransposal
-    :: AtlasHom source target
-    -> TransposalIdentity source target
-    -> AtlasTransposal source target
+    :: TransposalIdentity source target -> AtlasTransposal source target
   CompositeAtlasTransposal :: AtlasTransposal middle target -> AtlasTransposal source middle
     -> AtlasTransposal source target
 
@@ -77,8 +77,8 @@ data AtlasTransposal source target where
 -- ALIGN: ATLAS-TRANSPOSAL-INCLUDED-HOM.
 {-@ reflect atlasTransposalHom @-}
 atlasTransposalHom :: AtlasTransposal source target -> AtlasHom source target
-atlasTransposalHom (PrimitiveAtlasTransposal hom _) = hom
-atlasTransposalHom (IdentityAtlasTransposal hom _) = hom
+atlasTransposalHom (PrimitiveAtlasTransposal hom _ _) = hom
+atlasTransposalHom (IdentityAtlasTransposal identity) = storedIdentityHom identity
 atlasTransposalHom (CompositeAtlasTransposal second first) =
   composeAtlasHoms (atlasTransposalHom second) (atlasTransposalHom first)
 
@@ -93,10 +93,10 @@ atlasTransposalHom (CompositeAtlasTransposal second first) =
            && homTargetOwner witness (atlasTransposalHom arrow)
                 == atlasWitnessOwner (atlasTransposalTargetWitness witness arrow)} @-}
 atlasTransposalHomOwned :: AtlasWitness source -> AtlasTransposal source target -> ()
-atlasTransposalHomOwned witness arrow@(PrimitiveAtlasTransposal hom _) =
+atlasTransposalHomOwned witness arrow@(PrimitiveAtlasTransposal hom _ _) =
   symbolicHomTargetMatches witness hom `seq` atlasTransposalTargetWitness witness arrow `seq` ()
-atlasTransposalHomOwned witness arrow@(IdentityAtlasTransposal hom _) =
-  symbolicHomTargetMatches witness hom `seq` atlasTransposalTargetWitness witness arrow `seq` ()
+atlasTransposalHomOwned witness arrow@(IdentityAtlasTransposal identity) =
+  symbolicHomTargetMatches witness (storedIdentityHom identity) `seq` atlasTransposalTargetWitness witness arrow `seq` ()
 atlasTransposalHomOwned witness arrow@(CompositeAtlasTransposal second first) =
   atlasTransposalOwnersEmpty first `seq`
   atlasTransposalHomOwned witness first `seq`
@@ -118,18 +118,25 @@ atlasTransposalHomOwned witness arrow@(CompositeAtlasTransposal second first) =
 -- Keeping the transport law here avoids specializing object-indexed carriers
 -- when the recursive interpreter eliminates the syntax node.
 {-@ data TransposalIdentity source target = TransposalIdentity
-      { storedIdentityInsertion :: DomanialInsertion (AtlasTransposalElement source) (AtlasTransposalElement target)
+      { storedIdentityHom :: {hom:AtlasHom source target | symbolicHomCompatible hom
+            && symbolicHomSourceOwner hom == Nothing && symbolicHomTargetOwner hom == Nothing}
+      , storedIdentityInsertion :: DomanialInsertion (AtlasTransposalElement source) (AtlasTransposalElement target)
       , identityTargetWitness :: witness:AtlasWitness source
           -> {result:AtlasWitness target | atlasWitnessOwner result == atlasWitnessOwner witness}
       , identityMapValid :: witness:AtlasWitness source
           -> element:{AtlasTransposalElement source | transposalWitnessElementValid witness element}
           -> {transposalWitnessElementValid (identityTargetWitness witness)
                 (applyInsertion storedIdentityInsertion element)}
+      , identityMapAgrees :: witness:AtlasWitness source
+          -> element:{AtlasTransposalElement source | transposalWitnessElementValid witness element}
+          -> {applyInsertion storedIdentityInsertion element == mapAtlasHomObject witness storedIdentityHom element}
       } @-}
 data TransposalIdentity source target = TransposalIdentity
-  { storedIdentityInsertion :: DomanialInsertion (AtlasTransposalElement source) (AtlasTransposalElement target)
+  { storedIdentityHom :: AtlasHom source target
+  , storedIdentityInsertion :: DomanialInsertion (AtlasTransposalElement source) (AtlasTransposalElement target)
   , identityTargetWitness :: AtlasWitness source -> AtlasWitness target
   , identityMapValid :: AtlasWitness source -> AtlasTransposalElement source -> ()
+  , identityMapAgrees :: AtlasWitness source -> AtlasTransposalElement source -> ()
   }
 
 -- | Recover the last stored target, or preserve the supplied owner through an
@@ -143,9 +150,9 @@ data TransposalIdentity source target = TransposalIdentity
            || (atlasTransposalTargetOwner arrow == Nothing
                 && atlasWitnessOwner result == atlasWitnessOwner witness)} @-}
 atlasTransposalTargetWitness :: AtlasWitness source -> AtlasTransposal source target -> AtlasWitness target
-atlasTransposalTargetWitness witness (PrimitiveAtlasTransposal hom action) =
+atlasTransposalTargetWitness witness (PrimitiveAtlasTransposal hom action _) =
   atlasWitnessFor (atlasHomTargetObjectEquality witness hom) (transposalActionTarget action)
-atlasTransposalTargetWitness witness (IdentityAtlasTransposal _ identity) = identityTargetWitness identity witness
+atlasTransposalTargetWitness witness (IdentityAtlasTransposal identity) = identityTargetWitness identity witness
 atlasTransposalTargetWitness witness (CompositeAtlasTransposal second first) =
   atlasTransposalTargetWitness (atlasTransposalTargetWitness witness first) second
 
@@ -158,10 +165,10 @@ atlasTransposalTargetWitness witness (CompositeAtlasTransposal second first) =
       -> {transposalWitnessElementValid (atlasTransposalTargetWitness witness arrow)
            (mapAtlasTransposalObject arrow element)} @-}
 atlasTransposalMapValid :: AtlasWitness source -> AtlasTransposal source target -> AtlasTransposalElement source -> ()
-atlasTransposalMapValid witness arrow@(PrimitiveAtlasTransposal _ action) source =
+atlasTransposalMapValid witness arrow@(PrimitiveAtlasTransposal _ action _) source =
   let target = mapTransposalAction action source
   in transposalWitnessOwnerAgrees (atlasTransposalTargetWitness witness arrow) (transposalActionTarget action) target
-atlasTransposalMapValid witness (IdentityAtlasTransposal _ identity) source = identityMapValid identity witness source
+atlasTransposalMapValid witness (IdentityAtlasTransposal identity) source = identityMapValid identity witness source
 atlasTransposalMapValid witness (CompositeAtlasTransposal second first) source =
   atlasTransposalMapValid witness first source `seq`
     atlasTransposalMapValid (atlasTransposalTargetWitness witness first) second (mapAtlasTransposalObject first source)
@@ -170,9 +177,9 @@ atlasTransposalMapValid witness (CompositeAtlasTransposal second first) source =
 -- and last materialized owners, skipping identity-only subtrees.
 {-@ reflect atlasTransposalSourceOwner @-}
 atlasTransposalSourceOwner :: AtlasTransposal source target -> Maybe AtlasOwner
-atlasTransposalSourceOwner (PrimitiveAtlasTransposal _ action) =
+atlasTransposalSourceOwner (PrimitiveAtlasTransposal _ action _) =
   Just (atlasOwner (transposalActionSource action))
-atlasTransposalSourceOwner (IdentityAtlasTransposal _ _) = Nothing
+atlasTransposalSourceOwner (IdentityAtlasTransposal _) = Nothing
 atlasTransposalSourceOwner (CompositeAtlasTransposal second first) =
   case atlasTransposalSourceOwner first of
     Nothing -> atlasTransposalSourceOwner second
@@ -180,9 +187,9 @@ atlasTransposalSourceOwner (CompositeAtlasTransposal second first) =
 
 {-@ reflect atlasTransposalTargetOwner @-}
 atlasTransposalTargetOwner :: AtlasTransposal source target -> Maybe AtlasOwner
-atlasTransposalTargetOwner (PrimitiveAtlasTransposal _ action) =
+atlasTransposalTargetOwner (PrimitiveAtlasTransposal _ action _) =
   Just (atlasOwner (transposalActionTarget action))
-atlasTransposalTargetOwner (IdentityAtlasTransposal _ _) = Nothing
+atlasTransposalTargetOwner (IdentityAtlasTransposal _) = Nothing
 atlasTransposalTargetOwner (CompositeAtlasTransposal second first) =
   case atlasTransposalTargetOwner second of
     Nothing -> atlasTransposalTargetOwner first
@@ -193,8 +200,8 @@ atlasTransposalTargetOwner (CompositeAtlasTransposal second first) =
 -- Identity-only subtrees have no fixed endpoints; materialized joins must
 -- equate the complete owners, independently of their nominal object indices.
 {-@ measure atlasTransposalOwnersCompatible :: AtlasTransposal source target -> Bool
-      atlasTransposalOwnersCompatible (PrimitiveAtlasTransposal hom action) = true
-      atlasTransposalOwnersCompatible (IdentityAtlasTransposal hom identity) = true
+      atlasTransposalOwnersCompatible (PrimitiveAtlasTransposal hom action _) = true
+      atlasTransposalOwnersCompatible (IdentityAtlasTransposal identity) = true
       atlasTransposalOwnersCompatible (CompositeAtlasTransposal second first) =
         atlasTransposalOwnersCompatible first && atlasTransposalOwnersCompatible second
         && (atlasTransposalTargetOwner first == Nothing
@@ -206,8 +213,8 @@ atlasTransposalTargetOwner (CompositeAtlasTransposal second first) =
 {-@ atlasTransposalOwnersEmpty :: arrow:AtlasTransposal source target
       -> {(atlasTransposalSourceOwner arrow == Nothing) <=> (atlasTransposalTargetOwner arrow == Nothing)} @-}
 atlasTransposalOwnersEmpty :: AtlasTransposal source target -> ()
-atlasTransposalOwnersEmpty (PrimitiveAtlasTransposal _ _) = ()
-atlasTransposalOwnersEmpty (IdentityAtlasTransposal _ _) = ()
+atlasTransposalOwnersEmpty (PrimitiveAtlasTransposal _ _ _) = ()
+atlasTransposalOwnersEmpty (IdentityAtlasTransposal _) = ()
 atlasTransposalOwnersEmpty (CompositeAtlasTransposal second first) =
   atlasTransposalOwnersEmpty first `seq` atlasTransposalOwnersEmpty second `seq`
     case atlasTransposalSourceOwner first of
@@ -228,9 +235,9 @@ atlasTransposalOwnersEmpty (CompositeAtlasTransposal second first) =
       -> source:{AtlasTransposalElement source | transposalWitnessElementValid witness source}
       -> {atlasTransposalPathValid arrow source} @-}
 atlasTransposalOwnedPath :: AtlasWitness source -> AtlasTransposal source target -> AtlasTransposalElement source -> ()
-atlasTransposalOwnedPath witness (PrimitiveAtlasTransposal _ action) source =
+atlasTransposalOwnedPath witness (PrimitiveAtlasTransposal _ action _) source =
   transposalWitnessOwnerAgrees witness (transposalActionSource action) source
-atlasTransposalOwnedPath _ (IdentityAtlasTransposal _ _) _ = ()
+atlasTransposalOwnedPath _ (IdentityAtlasTransposal _) _ = ()
 atlasTransposalOwnedPath witness (CompositeAtlasTransposal second first) source =
   atlasTransposalOwnersEmpty first `seq`
   atlasTransposalOwnedPath witness first source `seq`
@@ -241,9 +248,9 @@ atlasTransposalOwnedPath witness (CompositeAtlasTransposal second first) source 
 -- arrow of a composite. Symbolic identity has a total raw identity action.
 {-@ reflect atlasTransposalSourceValid @-}
 atlasTransposalSourceValid :: AtlasTransposal source target -> AtlasTransposalElement source -> Bool
-atlasTransposalSourceValid (PrimitiveAtlasTransposal _ action) element =
+atlasTransposalSourceValid (PrimitiveAtlasTransposal _ action _) element =
   transposalElementValid (transposalActionSource action) element
-atlasTransposalSourceValid (IdentityAtlasTransposal _ _) _ = True
+atlasTransposalSourceValid (IdentityAtlasTransposal _) _ = True
 atlasTransposalSourceValid (CompositeAtlasTransposal _ first) element = atlasTransposalSourceValid first element
 
 -- | Check the owning domain at every primitive traversed by this raw input.
@@ -251,9 +258,9 @@ atlasTransposalSourceValid (CompositeAtlasTransposal _ first) element = atlasTra
 -- Connecting those predicates requires the middle-owner compatibility proof.
 {-@ reflect atlasTransposalPathValid @-}
 atlasTransposalPathValid :: AtlasTransposal source target -> AtlasTransposalElement source -> Bool
-atlasTransposalPathValid (PrimitiveAtlasTransposal _ action) element =
+atlasTransposalPathValid (PrimitiveAtlasTransposal _ action _) element =
   transposalElementValid (transposalActionSource action) element
-atlasTransposalPathValid (IdentityAtlasTransposal _ _) _ = True
+atlasTransposalPathValid (IdentityAtlasTransposal _) _ = True
 atlasTransposalPathValid (CompositeAtlasTransposal second first) element =
   atlasTransposalPathValid first element
     && atlasTransposalPathValid second (mapAtlasTransposalObject first element)
@@ -265,8 +272,8 @@ atlasTransposalPathValid (CompositeAtlasTransposal second first) element =
       -> source:AtlasTransposalElement source
       -> {atlasTransposalPathValid arrow source => atlasTransposalSourceValid arrow source} @-}
 atlasTransposalPathSource :: AtlasTransposal source target -> AtlasTransposalElement source -> ()
-atlasTransposalPathSource (PrimitiveAtlasTransposal _ _) _ = ()
-atlasTransposalPathSource (IdentityAtlasTransposal _ _) _ = ()
+atlasTransposalPathSource (PrimitiveAtlasTransposal _ _ _) _ = ()
+atlasTransposalPathSource (IdentityAtlasTransposal _) _ = ()
 atlasTransposalPathSource (CompositeAtlasTransposal _ first) source = atlasTransposalPathSource first source
 
 -- | Apply the injective object map on genuine Atlas elements.
@@ -275,8 +282,8 @@ mapAtlasTransposalObject
   :: AtlasTransposal source target
   -> AtlasTransposalElement source
   -> AtlasTransposalElement target
-mapAtlasTransposalObject (PrimitiveAtlasTransposal _ action) source = mapTransposalAction action source
-mapAtlasTransposalObject (IdentityAtlasTransposal _ identity) source = applyInsertion (storedIdentityInsertion identity) source
+mapAtlasTransposalObject (PrimitiveAtlasTransposal _ action _) source = mapTransposalAction action source
+mapAtlasTransposalObject (IdentityAtlasTransposal identity) source = applyInsertion (storedIdentityInsertion identity) source
 mapAtlasTransposalObject (CompositeAtlasTransposal second first) source =
   mapAtlasTransposalObject second (mapAtlasTransposalObject first source)
 
@@ -286,8 +293,8 @@ atlasTransposalPreimage
   :: AtlasTransposal source target
   -> AtlasTransposalElement target
   -> Maybe (AtlasTransposalElement source)
-atlasTransposalPreimage (PrimitiveAtlasTransposal _ action) target = transposalActionPreimage action target
-atlasTransposalPreimage (IdentityAtlasTransposal _ identity) target = preimage (storedIdentityInsertion identity) target
+atlasTransposalPreimage (PrimitiveAtlasTransposal _ action _) target = transposalActionPreimage action target
+atlasTransposalPreimage (IdentityAtlasTransposal identity) target = preimage (storedIdentityInsertion identity) target
 atlasTransposalPreimage (CompositeAtlasTransposal second first) target =
   case atlasTransposalPreimage second target of
     Nothing -> Nothing
@@ -306,10 +313,10 @@ atlasTransposalLeftInverse
   :: AtlasTransposal source target
   -> AtlasTransposalElement source
   -> ()
-atlasTransposalLeftInverse (PrimitiveAtlasTransposal _ action) source
+atlasTransposalLeftInverse (PrimitiveAtlasTransposal _ action _) source
   | transposalElementValid (transposalActionSource action) source = transposalActionLeftInverse action source
   | otherwise = ()
-atlasTransposalLeftInverse (IdentityAtlasTransposal _ identity) source =
+atlasTransposalLeftInverse (IdentityAtlasTransposal identity) source =
   insertionLeftInverse (storedIdentityInsertion identity) source
 atlasTransposalLeftInverse (CompositeAtlasTransposal second first) source =
   atlasTransposalLeftInverse second (mapAtlasTransposalObject first source) `seq`
@@ -323,8 +330,8 @@ atlasTransposalLeftInverse (CompositeAtlasTransposal second first) source =
       atlasTransposalOwnersCompatible result && atlasTransposalSourceOwner result == Nothing
         && atlasTransposalTargetOwner result == Nothing} @-}
 identityAtlasTransposal :: AtlasTransposal object object
-identityAtlasTransposal = IdentityAtlasTransposal identityAtlasHom
-  (TransposalIdentity identityInsertion preserveIdentityWitness preserveIdentityMembership)
+identityAtlasTransposal = IdentityAtlasTransposal
+  (TransposalIdentity identityAtlasHom identityInsertion preserveIdentityWitness preserveIdentityMembership preserveIdentityHomMap)
 
 {-@ reflect preserveIdentityWitness @-}
 preserveIdentityWitness :: AtlasWitness object -> AtlasWitness object
@@ -336,6 +343,17 @@ preserveIdentityWitness witness = witness
            (applyInsertion identityInsertion source)} @-}
 preserveIdentityMembership :: AtlasWitness object -> AtlasTransposalElement object -> ()
 preserveIdentityMembership _ source = identityInsertionApply source
+
+-- ALIGN: ATLAS-TRANSPOSAL-IDENTITY-AGREEMENT.
+{-@ preserveIdentityHomMap :: witness:AtlasWitness object
+      -> source:{AtlasTransposalElement object | transposalWitnessElementValid witness source}
+      -> {applyInsertion identityInsertion source == mapAtlasHomObject witness identityAtlasHom source} @-}
+preserveIdentityHomMap :: AtlasWitness object -> AtlasTransposalElement object -> ()
+preserveIdentityHomMap witness source =
+  identityInsertionApply source `seq`
+  materializeAtlasHom witness identityAtlasHom `seq`
+  identityAtlasHomObject witness identityAtlasHom source `seq`
+  transposalElementsEqual source (mapAtlasHomObject witness identityAtlasHom source)
 
 -- | Observe identity on every raw input, without an owning-domain premise.
 -- ALIGN: ATLAS-TRANSPOSAL-NATIVE-IDENTITY-CALLBACKS.
@@ -535,6 +553,7 @@ atlasTransposalPreimageAssociativity third second _ target =
       -> {transposalElementSource (mapAtlasTransposalObject identity source)
            == transposalElementSource (mapAtlasHomObject witness (atlasTransposalHom identity) source)} @-}
 identityAtlasTransposalHomObject :: AtlasWitness object -> AtlasTransposal object object -> AtlasTransposalElement object -> ()
-identityAtlasTransposalHomObject witness identity source =
-  identityAtlasTransposalRetains identity source `seq`
-  identityAtlasHomObject witness identityAtlasHom source
+identityAtlasTransposalHomObject witness identity source = case identity of
+  IdentityAtlasTransposal evidence -> identityMapAgrees evidence witness source
+  PrimitiveAtlasTransposal _ _ _ -> ()
+  CompositeAtlasTransposal _ _ -> ()

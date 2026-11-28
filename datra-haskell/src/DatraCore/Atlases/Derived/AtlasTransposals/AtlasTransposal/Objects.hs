@@ -16,12 +16,12 @@ module AtlasTransposal.Objects
   , transposalObjectsTargetWitness, atlasHomTargetWitness
   , homTransposalObjects, homTransposalObjectsRetains
   , atlasHomSourceOwner, atlasHomTargetOwner, atlasHomSourceValid, atlasHomTargetValid, mapAtlasHomObject
-  , transposalObjectsElement, transposalObjectsMap, withTransposalObjects, identityAtlasHomObject ) where
+  , transposalObjectsElement, transposalObjectsMap, withTransposalObjects, identityAtlasHomObject, atlasHomWitnessObjectsAgree ) where
 
 import Atlas (Atlas, AtlasMorphismAction, atlasMorphismSource, atlasMorphismTarget,
   AtlasHom, materializeAtlasHom, withAtlasMorphismAction, mapAtlasMorphismObject, mapAtlasMorphismActionElement)
 import Atlas.Materialization (sourceAtlasWitness, targetAtlasWitness, homSourceOwner, homTargetOwner, symbolicHomSourceMatches, identityMorphismObjects)
-import Atlas.Witness (AtlasObjectEquality, atlasWitnessFor, AtlasOwner, atlasOwner, AtlasWitnessData, atlasWitnessOwner,
+import Atlas.Witness (AtlasObjectEquality, atlasWitnessFor, AtlasOwner, atlasOwner, AtlasWitnessData, atlasWitnessOwner, atlasWitnessOwnersEqual,
   AtlasWitness, AtlasObjectAtlasScope, AtlasObjectPaginationScope, AtlasObjectCellData, withAtlasWitnessData)
 import AtlasTransposal.Element
   (AtlasTransposalElement, TransposalElementData, transposalElementValid, transposalWitnessElementValid, transposalWitnessDomainAgrees, transposalElementSource, transposalElementNormalized)
@@ -242,3 +242,14 @@ identityAtlasHomObjectAt witness hom source _ owner =
   identityMorphismObjects (materializeAtlasHom witness hom) owner (transposalElementSource source) `seq`
   mapAtlasHomObject witness hom source `seq`
   transposalElementNormalized owner source
+
+-- | Equal complete owners determine the same witnessed object execution.
+-- ALIGN: ATLAS-TRANSPOSAL-HOM-WITNESS-AGREEMENT.
+{-@ atlasHomWitnessObjectsAgree :: first:AtlasWitness source
+      -> second:{AtlasWitness source | atlasWitnessOwner second == atlasWitnessOwner first}
+      -> hom:{AtlasHom source target | HomCompatible first hom}
+      -> source:AtlasTransposalElement source
+      -> {mapAtlasHomObject first hom source == mapAtlasHomObject second hom source} @-}
+atlasHomWitnessObjectsAgree :: AtlasWitness source -> AtlasWitness source -> AtlasHom source target
+  -> AtlasTransposalElement source -> ()
+atlasHomWitnessObjectsAgree first second _ _ = atlasWitnessOwnersEqual first second

@@ -15,7 +15,7 @@ module AtlasTransposal.Element
   , transposalElementAt, withTransposalElementOf
   , transposalWitnessElementValid, transposalWitnessOwnerAgrees
   , transposalWitnessDomainAgrees, transposalWitnessDomainsAgree
-  , transposalOwnersAgree
+  , transposalOwnersAgree, transposalElementsEqual
   ) where
 
 import Atlas (Atlas, atlasPageElements, normalizeAtlasElement, normalizeSomeAtlasElement, normalizeSomeAtlasElementRetains,
@@ -131,3 +131,11 @@ transposalWitnessDomainsAt first second _ owner =
       -> {normalizeSomeAtlasElement owner (transposalElementSource source) == transposalElementSource source} @-}
 transposalElementNormalized :: Atlas a s d o f -> TransposalElementData a s d -> ()
 transposalElementNormalized owner (AtlasTransposalElement source) = normalizeSomeAtlasElementRetains owner source
+
+-- | The retained raw occurrence completely determines a transposal element.
+-- ALIGN: ATLAS-TRANSPOSAL-ELEMENT-EXTENSIONALITY.
+{-@ transposalElementsEqual :: first:TransposalElementData a s d
+      -> second:{TransposalElementData a s d | transposalElementSource second == transposalElementSource first}
+      -> {first == second} @-}
+transposalElementsEqual :: TransposalElementData a s d -> TransposalElementData a s d -> ()
+transposalElementsEqual (AtlasTransposalElement _) (AtlasTransposalElement _) = ()

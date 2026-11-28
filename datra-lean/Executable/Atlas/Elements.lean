@@ -29,6 +29,15 @@ structure TransposalElementData (X : Atlas) where
 
 namespace TransposalElementData
 
+-- ALIGN: ATLAS-TRANSPOSAL-ELEMENT-EXTENSIONALITY.
+theorem source_injective {X : Atlas} (first second : TransposalElementData X)
+    (same : first.source = second.source) : first = second := by
+  cases first
+  cases second
+  cases same
+  rfl
+
+
 def valid (X : Atlas) (element : TransposalElementData X) : Prop :=
   X.pages.traceValid element.source = true ∧
     element.source.normalize (X.pages.depth - 1) X.pages.depth = element.source

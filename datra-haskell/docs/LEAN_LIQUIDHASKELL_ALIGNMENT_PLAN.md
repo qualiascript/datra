@@ -325,9 +325,15 @@ statement does not extend to arbitrary raw inputs. For primitives built by
 native map and included Hom agree on every raw source occurrence. Construction
 retains both the actual action map and the exact primitive Hom payload; the
 public `atlasMorphism` constructor retains the supplied action's complete raw
-object map. General native execution agreement still requires the Hom-based
-constructor case, agreement between witnesses with the same complete owner,
-and symbolic composition preservation. Public-client checks exercise the indexed
+object map. Equal complete owners determine equal witnesses, and
+`atlasHomWitnessObjectsAgree` retains the entire mapped element under that
+substitution. Equality of raw occurrences also determines equality of complete
+transposal elements. Primitive syntax stores a checked native/Hom mapping
+certificate on accepted sources; construction from either an action or an
+existing Hom supplies it. The identity packet retains its included Hom and a
+checked normalized-source mapping certificate alongside its insertion and
+witness transport. General native execution agreement still requires symbolic
+composition preservation and induction over the retained certificates. Public-client checks exercise the indexed
 constructor, its exact materialized payload, and construction followed by the
 native/Hom agreement proof. Rejection checks require both the native-map and
 included-payload certificates, preserve the inverse obligations, and reject
@@ -2133,10 +2139,10 @@ The alignment is complete when all of the following hold:
    checked native and ordered inclusion ownership certificates to discharge
    materialization's compatibility and source-owner requirements. Carry these
    contracts through the downstream construction callers. The remaining proof
-   must propagate the checked action-constructor agreement through the native
-   syntax, cover construction from an existing Hom, establish object-execution agreement for witnesses of the same complete
-   owner, and preserve execution under symbolic identity removal and
-   reassociation. Identity agreement applies to normalized, accepted transposal
+   must establish materialized Hom execution under symbolic identity removal
+   and reassociation, then derive general native and ordered agreement from
+   the retained primitive and identity certificates. Complete-owner witness
+   independence and both primitive construction paths are checked. Identity agreement applies to normalized, accepted transposal
    elements: the native identity returns its input, whereas the materialized
    identity normalizes it.
 2. Complete the Charter and Dominion-inclusion assembly contracts using the
