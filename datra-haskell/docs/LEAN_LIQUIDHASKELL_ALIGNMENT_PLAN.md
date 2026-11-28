@@ -2142,8 +2142,8 @@ The alignment is complete when all of the following hold:
    must establish materialized Hom execution under symbolic identity removal
    and reassociation, then derive general native and ordered agreement from
    the retained primitive and identity certificates. Complete-owner witness
-   independence and both primitive construction paths are checked. Identity agreement applies to normalized, accepted transposal
-   elements: the native identity returns its input, whereas the materialized
+   independence and both primitive construction paths are checked. Identity
+   agreement applies to normalized, accepted transposal elements: the native identity returns its input, whereas the materialized
    identity normalizes it.
 2. Complete the Charter and Dominion-inclusion assembly contracts using the
    checked Coalizing identity/composition laws, while preserving their existing

@@ -23,9 +23,10 @@ import Atlas.Morphism
   , normalizedActionObject
   )
 import Control.Category (Category (..))
+import Atlas.Materialization (materializeAtlasHom)
 import Atlas.Morphism.Internal
   ( AtlasMorphism (..), AtlasMorphismImage (..), AtlasHom
-  , withAtlasMorphismImage, materializedImageObject, materializeAtlasHom )
+  , withAtlasMorphismImage, materializedImageObject )
 import DomanialInsertion
   ( composeInsertions
   , identityInsertion

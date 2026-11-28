@@ -11,19 +11,19 @@
 {-@ LIQUID "--higherorder" @-}
 {-@ embed AtlasEquality * as TypeEquality @-}
 
--- | Symbolic Atlas syntax, materialization, and checked endpoint retention.
+-- | Symbolic Atlas syntax and checked endpoint observations.
 module Atlas.Morphism.Internal
   ( AtlasMorphism (..), AtlasMorphismImage (..), AtlasHom (..), AtlasEquality (..)
-  , withAtlasMorphismImage, materializedImageObject, identityAtlasMorphism, composeAtlasMorphisms
+  , withAtlasMorphismImage, materializedImageObject
   , identityAtlasHom, composeAtlasHoms, atlasHomFor, atlasHomTargetObjectEquality
-  , materializeAtlasHom, atlasMorphismTargetWitness, targetAtlasWitness
+  , atlasMorphismTargetWitness, targetAtlasWitness
   , atlasMorphismSourceWitness, sourceAtlasWitness
   , morphismSourceOwner, morphismTargetOwner, homSourceOwner, homTargetOwner
   , symbolicHomSourceOwner, symbolicHomTargetOwner
   , symbolicHomSourceMatches, symbolicHomTargetMatches
-  , symbolicHomComposeOwned
+  , symbolicHomComposeOwned, symbolicHomCompositionOwned, symbolicHomJoinMatches
   , symbolicHomOwners
-  , withAtlasMorphismAction, mapAtlasMorphismObject, identityMorphismObjects
+  , withAtlasMorphismAction, mapAtlasMorphismObject, identityMorphismObjects, mapSymbolicHomElement
   ) where
 import Atlas.Internal (Atlas, normalizeSomeAtlasElement)
 import Atlas.Witness (atlasWitnessOwnerAgrees)
@@ -114,47 +114,6 @@ data AtlasMorphism
     -> AtlasMorphism
          sa ta
          ss ts sd td
-
--- | The coherent identity of a particular Atlas. Its page action is the
--- normalization idempotent, not the raw full-spine identity.
--- ALIGN: ATLAS-IDENTITY-COHERENCE.
--- ALIGN: ATLAS-MATERIALIZED-IDENTITY.
--- ALIGN: ATLAS-MATERIALIZED-IDENTITY-OWNERS.
-{-@ identityAtlasMorphism :: owner:Atlas a s d o f
-      -> {result:AtlasMorphism a a s s d d |
-           morphismSourceOwner result == atlasOwner owner
-           && morphismTargetOwner result == atlasOwner owner
-           && morphismOwnersCompatible result && morphismIsIdentity result} @-}
-identityAtlasMorphism
-  :: Atlas a s d o f
-  -> AtlasMorphism a a s s d d
-identityAtlasMorphism = IdentityAtlasMorphism
-
--- | Compose in categorical order. Recursive evaluation explicitly retains
--- the middle Atlas coherence, giving Karoubi composition @g . eMiddle . f@.
--- ALIGN: ATLAS-COMPOSE-COHERENCE.
--- ALIGN: ATLAS-MATERIALIZED-COMPOSITION.
--- ALIGN: ATLAS-MATERIALIZED-COMPOSITION-OWNERS.
-{-@ composeAtlasMorphisms :: second:AtlasMorphism ma ta ms ts md td
-      -> first:AtlasMorphism sa ma ss ms sd md
-      -> {result:AtlasMorphism sa ta ss ts sd td |
-           morphismSourceOwner result == morphismSourceOwner first
-           && morphismTargetOwner result == morphismTargetOwner second
-           && not (morphismIsIdentity result)
-           && (morphismOwnersCompatible result <=>
-             (morphismOwnersCompatible first && morphismOwnersCompatible second
-               && morphismTargetOwner first == morphismSourceOwner second))} @-}
-composeAtlasMorphisms
-  :: AtlasMorphism
-       ma ta
-       ms ts md td
-  -> AtlasMorphism
-       sa ma
-       ss ms sd md
-  -> AtlasMorphism
-       sa ta
-       ss ts sd td
-composeAtlasMorphisms = CompositeAtlasMorphism
 
 -- | A genuine 'Control.Category' arrow over type-level Atlas objects.
 --
@@ -289,52 +248,6 @@ targetAtlasWitness sourceWitness (CompositeAtlasHom second first) =
   targetAtlasWitness
     (targetAtlasWitness sourceWitness first)
     second
-
--- | Interpret a symbolic category arrow as the checked semantic morphism for
--- a particular source object. This is where symbolic 'Category.id' becomes
--- 'identityAtlasMorphism', hence the source Atlas's coherence idempotent.
--- ALIGN: ATLAS-FINITE-NORMALIZED-EQUIVALENCE.
--- ALIGN: ATLASHOM-MATERIALIZE-COMPOSE.
--- ALIGN: ATLASHOM-MATERIALIZE.
--- ALIGN: ATLAS-RESTRICT-TALL.
--- ALIGN: ATLAS-TALL-RESTRICT.
--- ALIGN: ATLAS-CONCRETE-IDENTITY.
--- ALIGN: ATLAS-CONCRETE-COMPOSITION.
-{-@ opaque-reflect materializeAtlasHom @-}
--- ALIGN: ATLASHOM-MATERIALIZED-OWNERS.
--- ALIGN: ATLASHOM-SYMBOLIC-MATERIALIZATION-COMPATIBLE.
--- ALIGN: ATLASHOM-MATERIALIZED-IDENTITY-CASE.
--- ALIGN: ATLASHOM-PRIMITIVE-MATERIALIZATION.
-{-@ materializeAtlasHom :: witness:AtlasWitness source -> hom:AtlasHom source target
-      -> {morphism:AtlasMorphism (AtlasObjectAtlasScope source) (AtlasObjectAtlasScope target)
-           (AtlasObjectPaginationScope source) (AtlasObjectPaginationScope target)
-           (AtlasObjectCellData source) (AtlasObjectCellData target) |
-           morphismSourceOwner morphism == homSourceOwner witness hom
-           && morphismTargetOwner morphism == homTargetOwner witness hom
-           && (morphismIsIdentity morphism <=> symbolicHomMaterializesIdentity hom)
-           && (symbolicHomPrimitiveMorphism hom == Nothing || symbolicHomPrimitiveMorphism hom == Just morphism)
-           && (SymbolicHomOwned witness hom <=> (morphismOwnersCompatible morphism && morphismSourceOwner morphism == atlasWitnessOwner witness))} @-}
-materializeAtlasHom
-  :: AtlasWitness source
-  -> AtlasHom source target
-  -> AtlasMorphism
-       (AtlasObjectAtlasScope source)
-       (AtlasObjectAtlasScope target)
-       (AtlasObjectPaginationScope source)
-       (AtlasObjectPaginationScope target)
-       (AtlasObjectCellData source)
-       (AtlasObjectCellData target)
-materializeAtlasHom (AtlasWitness _ valueAtlas) (IdentityAtlasHom (AtlasEquality Refl)) =
-  identityAtlasMorphism valueAtlas
-materializeAtlasHom _ (PrimitiveAtlasHom _ _ morphism) = morphism
-materializeAtlasHom sourceWitness (CompositeAtlasHom second first) =
-  seq (symbolicHomCompositionOwned sourceWitness second first) $
-  seq (symbolicHomJoinMatches sourceWitness second first) $
-  composeAtlasMorphisms
-    (materializeAtlasHom
-      (targetAtlasWitness sourceWitness first)
-      second)
-    (materializeAtlasHom sourceWitness first)
 
 -- | Symbolic Atlas arrows form an ordinary Haskell category. Simplifying the
 -- two identity cases is sound because primitive actions are already
@@ -659,3 +572,13 @@ identityMorphismObjects (CompositeAtlasMorphism _ _) _ _ = ()
       symbolicHomPrimitiveMorphism (IdentityAtlasHom equality) = Nothing
       symbolicHomPrimitiveMorphism (CompositeAtlasHom second first) = Nothing
   @-}
+
+-- | Follow the symbolic tree's normalized object action at its actual witnesses.
+{-@ reflect mapSymbolicHomElement @-}
+mapSymbolicHomElement :: AtlasWitness source -> AtlasHom source target
+  -> SomePageElement (AtlasObjectPaginationScope source) -> SomePageElement (AtlasObjectPaginationScope target)
+mapSymbolicHomElement (AtlasWitness _ owner) (IdentityAtlasHom (AtlasEquality Refl)) source =
+  normalizeSomeAtlasElement owner source
+mapSymbolicHomElement _ (PrimitiveAtlasHom _ _ morphism) source = mapAtlasMorphismObject morphism source
+mapSymbolicHomElement witness (CompositeAtlasHom second first) source =
+  mapSymbolicHomElement (targetAtlasWitness witness first) second (mapSymbolicHomElement witness first source)

@@ -184,11 +184,11 @@ import Atlas.Morphism
 import Atlas.Witness
   ( AtlasObjectEquality (..), AtlasObject, AtlasObjectAtlasScope, AtlasObjectPaginationScope, AtlasObjectCellData
   , AtlasOwner, atlasOwner, atlasWitnessOwner, AtlasWitness, AtlasWitnessData, atlasWitness, withAtlasWitness, atlasWitnessElementValid, normalizeAtlasWitnessElement, atlasWitnessNormalizeValid )
-import Atlas.Materialization (atlasMorphism)
+import Atlas.Materialization (atlasMorphism, identityAtlasMorphism, composeAtlasMorphisms, materializeAtlasHom)
 import Atlas.Morphism.Internal
   ( AtlasMorphism, AtlasMorphismImage, AtlasHom, identityAtlasHom, composeAtlasHoms
-  , atlasHomFor, atlasHomTargetObjectEquality, materializeAtlasHom
-  , composeAtlasMorphisms, identityAtlasMorphism, withAtlasMorphismImage, materializedImageObject, withAtlasMorphismAction, mapAtlasMorphismObject )
+  , atlasHomFor, atlasHomTargetObjectEquality
+  , withAtlasMorphismImage, materializedImageObject, withAtlasMorphismAction, mapAtlasMorphismObject )
 import Atlas.Morphism.Evaluation.Internal
   ( atlasMorphismPagination, atlasHomPagination
   , mapAtlasHomElement, mapAtlasHomArrow, mapAtlasHomData
