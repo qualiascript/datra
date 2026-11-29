@@ -3482,23 +3482,46 @@ testStableAtlasTransversal =
                   valueAtlas
                   ordered
                   atlasCoveredPageElementWitness
+              restoreCanonical value
+                | CoalitionElement.coalitionElementValid valueAtlas value
+                    && CoalitionElement.coalitionElementSource value ==
+                      originPageElement (atlasPageElements valueAtlas) = Just value
+                | otherwise = Nothing
               stable =
                 stableAtlasTransversal
-                  valueAtlas valueAtlas transversal () Just (const ())
+                  valueAtlas valueAtlas transversal () restoreCanonical (const ())
+              identityRestriction =
+                stableAtlasTransversal
+                  valueAtlas valueAtlas identityAtlasTransversal () restoreCanonical (const ())
               composed = stable Category.. stable
+              compositionCases =
+                [ (identityStableAtlasTransversal, identityStableAtlasTransversal)
+                , (identityStableAtlasTransversal, stable)
+                , (stable, identityStableAtlasTransversal)
+                , (stable, stable)
+                , (stable, composed)
+                , (composed, stable)
+                , (stable, identityRestriction)
+                , (identityRestriction, stable)
+                , (identityRestriction, identityRestriction)
+                ]
               originElement = atlasTransposalElement witness origin
               mappedOrigin =
                 mapStableAtlasTransversalObject composed originElement
           stableAtlasTransversalPreservesExtent composed `seq`
             assert "stable Atlas transversals send extent to extent"
               (mappedOrigin == originElement)
+          mapM_ (\(second, first) ->
+            stableAtlasTransversalComposeOwned witness first second `seq` pure ())
+            compositionCases
           mapM_ (\arrow -> do
             stableAtlasTransversalHomOwned witness arrow `seq` pure ()
             stableAtlasTransversalHomObjects witness arrow originElement `seq` pure ()
             assert "stable native execution agrees with its included Hom"
               (mapStableAtlasTransversalObject arrow originElement ==
                 mapAtlasHomObject witness (stableAtlasTransversalHom arrow) originElement))
-            [identityStableAtlasTransversal, stable, composed]
+            (identityStableAtlasTransversal : identityRestriction : stable :
+              map (uncurry composeStableAtlasTransversals) compositionCases)
 
 testCoalitionCanonicalCodes :: IO ()
 testCoalitionCanonicalCodes =

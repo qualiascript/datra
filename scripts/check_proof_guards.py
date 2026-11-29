@@ -1665,46 +1665,46 @@ STABLE_SOURCE = HASKELL / "src/DatraCore/Atlases/Derived/AtlasTransposals/Stable
 STABLE_GUARDS = {
     "stable join requires its actual mapped target owner": r"""
 {-@ proofGuard
-      :: first:StableTransversalAction sa ss sd so sf ma ms md mo mf ro rf
-      -> second:{StableTransversalAction ma ms md mo2 mf2 ta ts td to tf no nf |
+      :: first:StableTransversalAction source middle sa ss sd so sf ma ms md mo mf ro rf
+      -> second:{StableTransversalAction middle target ma ms md mo2 mf2 ta ts td to tf no nf |
            True}
       -> source:{CoalitionData sa ss sd | StableCoalitionValid (stableActionSource first) source}
       -> {StableCoalitionValid (stableActionSource second) (applyInsertion (stableActionInsertion first) source)} @-}
 proofGuard
-  :: StableTransversalAction sa ss sd so sf ma ms md mo mf ro rf
-  -> StableTransversalAction ma ms md mo2 mf2 ta ts td to tf no nf
+  :: StableTransversalAction source middle sa ss sd so sf ma ms md mo mf ro rf
+  -> StableTransversalAction middle target ma ms md mo2 mf2 ta ts td to tf no nf
   -> CoalitionData sa ss sd -> ()
 proofGuard = stableActionNextSourceValid
 """,
     "stable join cannot substitute its declared target owner": r"""
 {-@ proofGuard
-      :: first:StableTransversalAction sa ss sd so sf ma ms md mo mf ro rf
-      -> second:{StableTransversalAction ma ms md mo2 mf2 ta ts td to tf no nf |
+      :: first:StableTransversalAction source middle sa ss sd so sf ma ms md mo mf ro rf
+      -> second:{StableTransversalAction middle target ma ms md mo2 mf2 ta ts td to tf no nf |
            atlasOwner (stableActionSource second) == atlasOwner (stableActionTarget first)}
       -> source:{CoalitionData sa ss sd | StableCoalitionValid (stableActionSource first) source}
       -> {StableCoalitionValid (stableActionSource second) (applyInsertion (stableActionInsertion first) source)} @-}
 proofGuard
-  :: StableTransversalAction sa ss sd so sf ma ms md mo mf ro rf
-  -> StableTransversalAction ma ms md mo2 mf2 ta ts td to tf no nf
+  :: StableTransversalAction source middle sa ss sd so sf ma ms md mo mf ro rf
+  -> StableTransversalAction middle target ma ms md mo2 mf2 ta ts td to tf no nf
   -> CoalitionData sa ss sd -> ()
 proofGuard = stableActionNextSourceValid
 """,
     "stored stable mapped images retain target validity": """
-{-@ proofGuard :: action:StableTransversalAction sa ss sd so sf ta ts td to tf mo mf
+{-@ proofGuard :: action:StableTransversalAction source target sa ss sd so sf ta ts td to tf mo mf
       -> value:{CoalitionData sa ss sd | StableCoalitionValid (stableActionSource action) value}
       -> {image:CoalitionData ta ts td |
            not (coalitionElementValid (stableActionMappedTarget action) image)} @-}
-proofGuard :: StableTransversalAction sa ss sd so sf ta ts td to tf mo mf
+proofGuard :: StableTransversalAction source target sa ss sd so sf ta ts td to tf mo mf
   -> CoalitionData sa ss sd -> CoalitionData ta ts td
 proofGuard action value =
   stableActionForwardValid action value `seq` applyInsertion (stableActionInsertion action) value
 """,
     "stored stable mapped images retain the canonical target origin": """
-{-@ proofGuard :: action:StableTransversalAction sa ss sd so sf ta ts td to tf mo mf
+{-@ proofGuard :: action:StableTransversalAction source target sa ss sd so sf ta ts td to tf mo mf
       -> value:{CoalitionData sa ss sd | StableCoalitionValid (stableActionSource action) value}
       -> {image:CoalitionData ta ts td |
            coalitionElementSource image /= originPageElement (atlasPageElements (stableActionMappedTarget action))} @-}
-proofGuard :: StableTransversalAction sa ss sd so sf ta ts td to tf mo mf
+proofGuard :: StableTransversalAction source target sa ss sd so sf ta ts td to tf mo mf
   -> CoalitionData sa ss sd -> CoalitionData ta ts td
 proofGuard action value =
   stableActionForwardValid action value `seq` applyInsertion (stableActionInsertion action) value
@@ -1722,7 +1722,9 @@ proofGuard first second target =
   coalitionInverseFunction (composeCoalitionInverseData first second) target
 """,
     "stored stable insertions require canonical source inputs": """
-proofGuard :: StableTransversalAction sa ss sd so sf ta ts td to tf mo mf
+{-@ proofGuard :: StableTransversalAction source target sa ss sd so sf ta ts td to tf mo mf
+      -> {value:CoalitionData sa ss sd | True} -> CoalitionData ta ts td @-}
+proofGuard :: StableTransversalAction source target sa ss sd so sf ta ts td to tf mo mf
   -> CoalitionData sa ss sd -> CoalitionData ta ts td
 proofGuard action value = applyInsertion (stableActionInsertion action) value
 """,
@@ -1736,14 +1738,14 @@ proofGuard action value = applyInsertion (stableActionInsertion action) value
            (CoalitionData ta ts td)
       -> (value:{CoalitionData sa ss sd | StableCoalitionValid source value}
            -> {StableCoalitionValid mapped (applyInsertion insertion value)})
-      -> StableTransversalAction sa ss sd so sf ta ts td to tf mo mf @-}
+      -> StableTransversalAction (AtlasObject sa ss sd) (AtlasObject ta ts td) sa ss sd so sf ta ts td to tf mo mf @-}
 proofGuard :: Atlas sa ss sd so sf -> Atlas ta ts td to tf
   -> AtlasTransversal (AtlasObject sa ss sd) (AtlasObject ta ts td) -> ()
   -> Atlas ta ts td mo mf
   -> DomanialInsertion (CoalitionData sa ss sd) (CoalitionData ta ts td)
   -> (CoalitionData sa ss sd -> ())
-  -> StableTransversalAction sa ss sd so sf ta ts td to tf mo mf
-proofGuard = StableTransversalAction
+  -> StableTransversalAction (AtlasObject sa ss sd) (AtlasObject ta ts td) sa ss sd so sf ta ts td to tf mo mf
+proofGuard = StableTransversalAction AtlasObjectEquality AtlasObjectEquality
 """,
     "stable inverses must retain source validity outside the forward image": """
 {-@ proofGuard :: source:Atlas sa ss sd so sf -> target:Atlas ta ts td to tf
@@ -6134,6 +6136,26 @@ proofGuard = observedOwned
         "observedObjects", "== mapAtlasHomObject", "/= mapAtlasHomObject"),
 }
 
+# Stable inclusion has the same public native composition obligations.
+def stable_composition_source(source):
+    return (source.replace("AtlasTransversal", "StableAtlasTransversal")
+            .replace("atlasTransversal", "stableAtlasTransversal")
+            .replace("TransversalCompositionPublicGuard", "StableCompositionPublicGuard"))
+
+
+STABLE_NATIVE_COMPOSITION_PUBLIC_SOURCE = stable_composition_source(TRANSVERSAL_COMPOSITION_PUBLIC_SOURCE) + r"""
+
+{-@ observedStableIdentity :: witness:AtlasWitness object
+      -> {arrow:StableAtlasTransversal object object | TransposalOwnedBy witness (stableAtlasTransversalTransposal arrow)} @-}
+observedStableIdentity :: AtlasWitness object -> StableAtlasTransversal object object
+observedStableIdentity _ = identityStableAtlasTransversal
+"""
+STABLE_NATIVE_COMPOSITION_PUBLIC_GUARDS = {
+    description.replace("transversal", "stable transversal", 1): stable_composition_source(guard)
+    for description, guard in TRANSVERSAL_COMPOSITION_PUBLIC_GUARDS.items()
+}
+
+
 TRANSVERSAL_PUBLIC_SOURCE = r"""
 {-# LANGUAGE CPP #-}
 #include "LiquidPlugin.h"
@@ -10037,6 +10059,7 @@ def run(pattern=None):
         check_group(TRANSVERSAL_PUBLIC_SOURCE, TRANSVERSAL_PUBLIC_GUARDS)
         check_group(TRANSVERSAL_OWNERS_PUBLIC_SOURCE, TRANSVERSAL_OWNERS_PUBLIC_GUARDS)
         check_group(TRANSVERSAL_COMPOSITION_PUBLIC_SOURCE, TRANSVERSAL_COMPOSITION_PUBLIC_GUARDS)
+        check_group(STABLE_NATIVE_COMPOSITION_PUBLIC_SOURCE, STABLE_NATIVE_COMPOSITION_PUBLIC_GUARDS)
         check_group(TRANSVERSAL_ACTION_PUBLIC_SOURCE, TRANSVERSAL_ACTION_PUBLIC_GUARDS)
         check_group(INSERTION_COMPOSITION_PUBLIC_SOURCE, INSERTION_COMPOSITION_PUBLIC_GUARDS)
         check_group(COALITION_OWNER_TRANSFER_SOURCE, COALITION_OWNER_TRANSFER_GUARDS)

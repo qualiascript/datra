@@ -470,8 +470,15 @@ atlasTransversalPreservesCoverage = mapAtlasTransversalCoveredPageElement
 
 -- | The identity transversal preserves every covered page element unchanged.
 -- ALIGN: ATLAS-TRANSVERSAL-IDENTITY.
-identityAtlasTransversal :: AtlasTransversal object object
-identityAtlasTransversal = IdentityAtlasTransversal
+{-@ identityAtlasTransversal :: {arrow:AtlasTransversal object object |
+      atlasTransversalTransposal arrow == identityAtlasTransposal
+      && atlasTransposalSourceOwner (atlasTransversalTransposal arrow) == Nothing
+      && atlasTransposalTargetOwner (atlasTransversalTransposal arrow) == Nothing
+      && TransposalCompatible (atlasTransversalTransposal arrow)} @-}
+identityAtlasTransversal :: forall object. AtlasTransversal object object
+identityAtlasTransversal =
+  identityOrderedAtlasTransposal @object `seq`
+  identityAtlasTransposal @object `seq` IdentityAtlasTransversal
 
 -- | The raw composite inherits the ordered normalizer's endpoint observations.
 {-@ transversalCompositeOwners :: second:AtlasTransversal middle target

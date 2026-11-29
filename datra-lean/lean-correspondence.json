@@ -8106,6 +8106,27 @@
       "haskell_declaration": "stableAtlasTransversalHomObjects",
       "lean_namespace": "Datra.Executable.Atlas.StableTransversal",
       "lean_declaration": "hom_objects"
+    },
+    {
+      "id": "ATLAS-STABLE-NORMALIZED-NATIVE-OWNERS",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/StableAtlasTransversal/Internal.hs",
+      "haskell_declaration": "composeStableAtlasTransversals",
+      "lean_namespace": "Datra.Executable.TransposalPath",
+      "lean_declaration": "stable_normalized_native_owners"
+    },
+    {
+      "id": "ATLAS-STABLE-COMPOSE-OWNED",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/StableAtlasTransversal/Internal.hs",
+      "haskell_declaration": "stableAtlasTransversalComposeOwned",
+      "lean_namespace": "Datra.Executable.TransposalPath",
+      "lean_declaration": "stable_compose_owned"
+    },
+    {
+      "id": "ATLAS-STABLE-NATIVE-OWNER-SUMMARY",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/StableAtlasTransversal/Internal.hs",
+      "haskell_declaration": "stableNativeOwnersObserved",
+      "lean_namespace": "Datra.Executable.TransposalPath",
+      "lean_declaration": "stable_native_owner_summary"
     }
   ],
   "modules": [
@@ -9366,6 +9387,7 @@
         "transversalCoveredAction",
         "withAtlasTransversalCoveredAction",
         "withAtlasTransversalCoveredImage",
+        "identityAtlasTransversal",
         "transversalCompositeOwners",
         "composeAtlasTransversals",
         "transversalCompositeActions",
@@ -9465,6 +9487,7 @@
         "CoalitionPreimageData",
         "CoalitionInverseData",
         "StableCoalitionInverse",
+        "StableIdentityOwnersProof",
         "ScopedInsertionPayload",
         "ScopedInsertionData",
         "CoalitionCodeFunctions",
@@ -9475,6 +9498,7 @@
         "stableElementPage",
         "stableElementPosition",
         "stableOriginPreserved",
+        "stableTransversalFor",
         "stableAtlasTransversalTransversal",
         "stableAtlasTransversalTransposal",
         "stableAtlasTransversalHom",
@@ -9501,7 +9525,13 @@
         "stableAtlasTransversalHomOwned",
         "stableAtlasTransversalHomObjects",
         "identityStableAtlasTransversal",
+        "stableCompositeOwners",
+        "stableNativeOwnersObserved",
+        "stableIdentityOwnersProof",
+        "rawStableIdentityOwners",
+        "stableNativeOwnersAssociativity",
         "composeStableAtlasTransversals",
+        "stableAtlasTransversalComposeOwned",
         "stableCoalitionOwnersEmpty",
         "stableCoalitionOwnersAssociativity",
         "stableCompatibleAssociativity",
@@ -9554,11 +9584,14 @@
       "embeddings": [],
       "predicates": [
         "StableCoalitionValid",
+        "StableNativeOwners",
         "StableCoalitionOwned",
         "SameStableObservations",
         "NormalizedComposition"
       ],
-      "refinement_aliases": [],
+      "refinement_aliases": [
+        "StableIdentityOwnersLaw"
+      ],
       "opaque_reflected": [
         "stableActionForwardFor",
         "stableCoalitionInsertionData",
@@ -9566,6 +9599,10 @@
       ],
       "measures": [
         "stableAtlasTransversalSize",
+        "stableNativeSourceOwner",
+        "stableNativeTargetOwner",
+        "stableNativeOwnersCompatible",
+        "stableIsIdentity",
         "stableCoalitionOwnersCompatible",
         "stableCoalitionForwardCodes",
         "stableCoalitionInverseCodes"

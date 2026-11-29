@@ -7,6 +7,7 @@
 module StableAtlasTransversal
   ( StableAtlasTransversal
   , stableAtlasTransversal
+  , stableOriginPreserved
   , stableAtlasTransversalTransversal
   , stableAtlasTransversalOrderedTransposal
   , stableAtlasTransversalTransposal
@@ -24,7 +25,7 @@ module StableAtlasTransversal
   -- Identity exposes both scalar code models; normalization preserves their
   -- pointwise forward and inverse observations alongside the endpoint owners.
   , identityStableAtlasTransversal
-  , composeStableAtlasTransversals
+  , composeStableAtlasTransversals, stableAtlasTransversalComposeOwned
   , normalizedForwardCodes, normalizedInverseCodes
   , mapStableAtlasTransversalObject
   , stableAtlasTransversalPreimage
@@ -40,7 +41,7 @@ module StableAtlasTransversal
 
 import StableAtlasTransversal.Internal
   ( StableAtlasTransversal
-  , composeStableAtlasTransversals
+  , composeStableAtlasTransversals, stableAtlasTransversalComposeOwned
   , normalizedForwardCodes, normalizedInverseCodes
   , identityStableAtlasTransversal
   , mapStableAtlasTransversalArrow
@@ -49,6 +50,7 @@ import StableAtlasTransversal.Internal
   , mapStableAtlasTransversalElement
   , mapStableAtlasTransversalObject
   , stableAtlasTransversal
+  , stableOriginPreserved
   , stableAtlasTransversalHom, stableAtlasTransversalHomOwned, stableAtlasTransversalHomObjects
   , stableCoalitionSourceOwner, stableCoalitionTargetOwner, stableCoalitionOwnersEmpty
   , ScopedInsertionData, stableCoalitionInsertionData

@@ -884,6 +884,21 @@ raw coalition mapper, allowing its supplied inverse law to certify the owned
 function without changing either executable direction. Lean models the
 complete operation and proves that its application and composition agree
 with the covered and coalition maps.
+A primitive stable constructor requires the underlying transversal's actual
+endpoint owners and compatible native intermediate owners, alongside origin
+preservation and the explicit coalition inverse. Its result retains the exact
+supplied transversal. The action keeps its public object indices and explicit
+type equalities to the raw coalition scopes, preserving that projection through
+the indexed constructor. The exposed stable interface includes the origin
+predicate and Hom ownership and object-agreement observers. These observers
+reuse the transversal proofs with actual source ownership and, for object
+agreement, accepted normalized input. Lean proves the corresponding constructor
+retention, Hom ownership, and mapped-object equations.
+Public-client checks accept the complete construction and object-agreement
+contracts and reject missing endpoint or intermediate ownership, omitted origin
+preservation, a substituted transversal, contradictory Hom ownership, and
+unaccepted source elements. The coalition inverse and canonical-domain rejection
+checks also retain their obligations through the indexed action package.
 A primitive stable action stores its source
 Atlas together with an insertion restricted to that Atlas's valid canonical
 coalitions. The stored forward function is exactly the coalition mapper, and
@@ -2208,8 +2223,11 @@ The alignment is complete when all of the following hold:
    action-composition observers preserve forward execution, partial inverse lookup,
    and exact path acceptance through normalization. Carry these constructor and
    composition contracts through stable-transversal and derived construction
-   callers. In particular, stable construction must retain the underlying
-   transversal's endpoint ownership alongside its origin and coalition-inverse laws. The dependent data-image and accepted-carrier bridges remain separate
+   callers. Stable primitive construction retains the exact supplied transversal
+   and checks its endpoint ownership alongside its origin and coalition-inverse
+   laws; the stable Hom observers reuse the underlying execution proofs. Stable
+   normalization still needs the corresponding native execution and ownership
+   contracts. The dependent data-image and accepted-carrier bridges remain separate
    obligations.
 2. Complete the Charter and Dominion-inclusion assembly contracts using these
    execution guarantees and the checked Coalizing identity/composition laws,

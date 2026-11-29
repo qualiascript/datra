@@ -2,6 +2,8 @@
 {-# LANGUAGE GADTs #-}
 {-# LANGUAGE RankNTypes #-}
 {-# LANGUAGE RoleAnnotations #-}
+{-# LANGUAGE ScopedTypeVariables #-}
+{-# LANGUAGE TypeApplications #-}
 {-# LANGUAGE TypeFamilies #-}
 {-# OPTIONS_GHC -Wno-unused-imports #-}
 #include "../../../../LiquidPlugin.h"
@@ -31,7 +33,7 @@ module StableAtlasTransversal.Internal
   , withStableAtlasTransversalCoalitionPreimage
   , stableAtlasTransversalPreservesExtent
   , identityStableAtlasTransversal
-  , composeStableAtlasTransversals
+  , composeStableAtlasTransversals, stableAtlasTransversalComposeOwned
   , normalizedForwardCodes, normalizedInverseCodes
   , mapStableAtlasTransversalObject
   , stableAtlasTransversalPreimage
@@ -58,15 +60,17 @@ import Atlas
   , atlasPageElements
   , atlasWitness
   )
-import Atlas.Witness (AtlasOwner, AtlasObjectAtlasScope, atlasOwner, atlasWitnessOwner)
-import AtlasTransposal.Element (TransposalElementData, transposalWitnessElementValid)
+import Atlas.Witness (AtlasObjectEquality (..), AtlasOwner, AtlasObjectAtlasScope, atlasOwner, atlasWitnessOwner)
+import AtlasTransposal.Element (TransposalElementData, transposalElementSource, transposalWitnessElementValid)
 import Atlas.Materialization (homTargetOwner)
 import AtlasTransposal
   ( AtlasTransposal
   , AtlasTransposalElement
   , atlasTransposalElement
-  , withAtlasTransposalElement
   , atlasTransposalTargetWitness, mapAtlasHomObject
+  , composeAtlasTransposals, atlasTransposalCompositionOwners
+  , atlasTransposalSourceOwner, atlasTransposalTargetOwner, atlasTransposalOwnersAssociativity
+  , atlasTransposalComposeOwned
   )
 import AtlasCoveredPageElement (AtlasCoveredPageElement)
 import AtlasTransversal
@@ -101,12 +105,10 @@ import OrderedAtlasTransposal (OrderedAtlasTransposal)
 import PageElements
   ( PageElement
   , PageElementArrow
-  , pageElementPage
-  , pageElementPosition
   , withPageElement
   , originPageElement
   )
-import PageElements.Structure (SomePageElement)
+import PageElements.Structure (SomePageElement, somePageElementPage, somePageElementPosition)
 import Pagination (PaginationMorphism, SomePageElementArrow)
 import Prelude hiding ((.), id)
 
@@ -124,12 +126,12 @@ stableAtlasOrigin valueAtlas =
 {-@ reflect stableElementPage @-}
 stableElementPage :: TransposalElementData a s d -> Natural
 stableElementPage element =
-  withAtlasTransposalElement element pageElementPage
+  somePageElementPage (transposalElementSource element)
 
 {-@ reflect stableElementPosition @-}
 stableElementPosition :: TransposalElementData a s d -> Ordinal
 stableElementPosition element =
-  withAtlasTransposalElement element pageElementPosition
+  somePageElementPosition (transposalElementSource element)
 
 -- | Lean's @IsStableTransversal@ proposition. Comparing the canonical page and
 -- position is equality of Atlas elements, and specifically states that the
@@ -192,8 +194,8 @@ checkedStableOrigin _ _ _ proof = proof
 type role StableAtlasTransversal nominal nominal
 data StableAtlasTransversal source target where
   PrimitiveStableAtlasTransversal
-    :: StableTransversalAction sa ss sd so sf ta ts td to tf mo mf
-    -> StableAtlasTransversal (AtlasObject sa ss sd) (AtlasObject ta ts td)
+    :: StableTransversalAction source target sa ss sd so sf ta ts td to tf mo mf
+    -> StableAtlasTransversal source target
   IdentityStableAtlasTransversal
     :: StableAtlasTransversal object object
   CompositeStableAtlasTransversal
@@ -204,31 +206,46 @@ data StableAtlasTransversal source target where
 {-@ predicate StableCoalitionValid A E = coalitionElementValid A E
       && coalitionElementSource E == originPageElement (atlasPageElements A) @-}
 
-type role StableTransversalAction nominal nominal nominal nominal nominal nominal nominal nominal nominal nominal nominal nominal
-{-@ data StableTransversalAction sa ss sd so sf ta ts td to tf mo mf = StableTransversalAction
-      { stableActionSource :: Atlas sa ss sd so sf
+type role StableTransversalAction nominal nominal nominal nominal nominal nominal nominal nominal nominal nominal nominal nominal nominal nominal
+{-@ data StableTransversalAction source target sa ss sd so sf ta ts td to tf mo mf = StableTransversalAction
+      { stableActionSourceEquality :: AtlasObjectEquality source sa ss sd
+      , stableActionTargetEquality :: AtlasObjectEquality target ta ts td
+      , stableActionSource :: Atlas sa ss sd so sf
       , stableActionTarget :: Atlas ta ts td to tf
-      , stableActionTransversal :: {arrow:AtlasTransversal (AtlasObject sa ss sd) (AtlasObject ta ts td) |
+      , stableActionTransversal :: {arrow:AtlasTransversal source target |
            TransversalOwners stableActionSource stableActionTarget (atlasTransversalOrderedTransposal arrow)}
       , stableActionOrigin :: {proof:() |
-           stableOriginPreserved stableActionSource stableActionTarget stableActionTransversal}
+           stableOriginPreserved stableActionSource stableActionTarget
+             (stableTransversalFor stableActionSourceEquality stableActionTargetEquality stableActionTransversal)}
       , stableActionMappedTarget :: Atlas ta ts td mo mf
       , stableActionInsertion :: {insertion:DomanialInsertion
            ({value:CoalitionData sa ss sd | StableCoalitionValid stableActionSource value})
            (CoalitionData ta ts td) |
-           applyInsertion insertion == mapCoalitionElement stableActionSource stableActionTransversal}
+           applyInsertion insertion == mapCoalitionElement stableActionSource
+             (stableTransversalFor stableActionSourceEquality stableActionTargetEquality stableActionTransversal)}
       , stableActionForwardValid :: value:{CoalitionData sa ss sd | StableCoalitionValid stableActionSource value}
           -> {StableCoalitionValid stableActionMappedTarget (applyInsertion stableActionInsertion value)}
       } @-}
-data StableTransversalAction sa ss sd so sf ta ts td to tf mo mf = StableTransversalAction
-  { stableActionSource :: Atlas sa ss sd so sf
+data StableTransversalAction source target sa ss sd so sf ta ts td to tf mo mf = StableTransversalAction
+  { stableActionSourceEquality :: AtlasObjectEquality source sa ss sd
+  , stableActionTargetEquality :: AtlasObjectEquality target ta ts td
+  , stableActionSource :: Atlas sa ss sd so sf
   , stableActionTarget :: Atlas ta ts td to tf
-  , stableActionTransversal :: AtlasTransversal (AtlasObject sa ss sd) (AtlasObject ta ts td)
+  , stableActionTransversal :: AtlasTransversal source target
   , stableActionOrigin :: ()
   , stableActionMappedTarget :: Atlas ta ts td mo mf
   , stableActionInsertion :: DomanialInsertion (CoalitionData sa ss sd) (CoalitionData ta ts td)
   , stableActionForwardValid :: CoalitionData sa ss sd -> ()
   }
+
+-- | Use the retained index equalities to expose the same transversal to the
+-- raw coalition and origin operations.
+{-@ reflect stableTransversalFor @-}
+stableTransversalFor
+  :: AtlasObjectEquality source sa ss sd -> AtlasObjectEquality target ta ts td
+  -> AtlasTransversal source target
+  -> AtlasTransversal (AtlasObject sa ss sd) (AtlasObject ta ts td)
+stableTransversalFor AtlasObjectEquality AtlasObjectEquality arrow = arrow
 
 -- | Restrict an Atlas transversal to arrows sending extent to extent, with
 -- an executable coalition inverse and its checked left-inverse law.
@@ -305,7 +322,7 @@ retainStableCoalitionTarget
   -> StableAtlasTransversal (AtlasObject sa ss sd) (AtlasObject ta ts td)
 retainStableCoalitionTarget sourceOwner targetOwner transversal proof backward leftInverse mappedOwner forward =
   PrimitiveStableAtlasTransversal
-    (StableTransversalAction sourceOwner targetOwner transversal
+    (StableTransversalAction AtlasObjectEquality AtlasObjectEquality sourceOwner targetOwner transversal
       (checkedStableOrigin sourceOwner targetOwner transversal proof)
       mappedOwner
       (coalitionCounitInsertion (coalitionElementValid sourceOwner) coalitionElementSource
@@ -317,14 +334,14 @@ retainStableCoalitionTarget sourceOwner targetOwner transversal proof backward l
 -- | Feed a mapped canonical coalition into the next action's actual source domain.
 -- ALIGN: ATLAS-STABLE-NEXT-SOURCE-DOMAIN.
 {-@ stableActionNextSourceValid
-      :: first:StableTransversalAction sa ss sd so sf ma ms md mo mf ro rf
-      -> second:{StableTransversalAction ma ms md mo2 mf2 ta ts td to tf no nf |
+      :: first:StableTransversalAction source middle sa ss sd so sf ma ms md mo mf ro rf
+      -> second:{StableTransversalAction middle target ma ms md mo2 mf2 ta ts td to tf no nf |
            atlasOwner (stableActionSource second) == atlasOwner (stableActionMappedTarget first)}
       -> source:{CoalitionData sa ss sd | StableCoalitionValid (stableActionSource first) source}
       -> {StableCoalitionValid (stableActionSource second) (applyInsertion (stableActionInsertion first) source)} @-}
 stableActionNextSourceValid
-  :: StableTransversalAction sa ss sd so sf ma ms md mo mf ro rf
-  -> StableTransversalAction ma ms md mo2 mf2 ta ts td to tf no nf
+  :: StableTransversalAction source middle sa ss sd so sf ma ms md mo mf ro rf
+  -> StableTransversalAction middle target ma ms md mo2 mf2 ta ts td to tf no nf
   -> CoalitionData sa ss sd -> ()
 stableActionNextSourceValid first second source =
   stableActionForwardValid first source `seq`
@@ -398,8 +415,10 @@ stableAtlasTransversalSize (CompositeStableAtlasTransversal second first) =
 stableCoalitionInverse :: StableAtlasTransversal source target -> StableCoalitionInverse source target
 stableCoalitionInverse IdentityStableAtlasTransversal = UnchangedCoalitionInverse
 stableCoalitionInverse (PrimitiveStableAtlasTransversal action) =
-  RestoringCoalitionInverse
-    (CoalitionInverseData (stableActionSource action) (preimage (stableActionInsertion action)))
+  let inverse = CoalitionInverseData (stableActionSource action) (preimage (stableActionInsertion action))
+  in case stableActionSourceEquality action of
+    AtlasObjectEquality -> case stableActionTargetEquality action of
+      AtlasObjectEquality -> RestoringCoalitionInverse inverse
 stableCoalitionInverse (CompositeStableAtlasTransversal second first) =
   composeStableCoalitionInverses (stableCoalitionInverse second) (stableCoalitionInverse first)
 
@@ -519,7 +538,8 @@ stableAtlasTransversalSourceWitness
   -> AtlasWitness source
 stableAtlasTransversalSourceWitness
     (PrimitiveStableAtlasTransversal action) _ =
-  atlasWitness (stableActionSource action)
+  case stableActionSourceEquality action of
+    AtlasObjectEquality -> atlasWitness (stableActionSource action)
 stableAtlasTransversalSourceWitness IdentityStableAtlasTransversal target =
   target
 stableAtlasTransversalSourceWitness
@@ -546,26 +566,167 @@ stableAtlasTransversalPreservesExtent
       && stableCoalitionTargetOwner arrow == Nothing
       && stableCoalitionOwnersCompatible arrow
       && stableCoalitionForwardCodes arrow == coalitionIdentityCode
-      && stableCoalitionInverseCodes arrow == coalitionIdentityCode} @-}
+      && stableCoalitionInverseCodes arrow == coalitionIdentityCode
+      && atlasTransposalSourceOwner (stableAtlasTransversalTransposal arrow) == Nothing
+      && atlasTransposalTargetOwner (stableAtlasTransversalTransposal arrow) == Nothing
+      && TransposalCompatible (stableAtlasTransversalTransposal arrow)} @-}
 identityStableAtlasTransversal :: StableAtlasTransversal object object
-identityStableAtlasTransversal = IdentityStableAtlasTransversal
+identityStableAtlasTransversal =
+  let identity = IdentityStableAtlasTransversal
+  in stableNativeOwnersObserved identity `seq` identity
+
+-- | Structural summaries of the projected native owners. Their agreement
+-- with execution is checked by stableNativeOwnersObserved.
+{-@ measure stableNativeSourceOwner :: StableAtlasTransversal source target -> Maybe AtlasOwner
+      stableNativeSourceOwner (PrimitiveStableAtlasTransversal action) =
+        atlasTransposalSourceOwner (atlasTransversalTransposal (stableActionTransversal action))
+      stableNativeSourceOwner (IdentityStableAtlasTransversal) = Nothing
+      stableNativeSourceOwner (CompositeStableAtlasTransversal second first) =
+        if stableNativeSourceOwner first == Nothing then stableNativeSourceOwner second else stableNativeSourceOwner first
+  @-}
+{-@ measure stableNativeTargetOwner :: StableAtlasTransversal source target -> Maybe AtlasOwner
+      stableNativeTargetOwner (PrimitiveStableAtlasTransversal action) =
+        atlasTransposalTargetOwner (atlasTransversalTransposal (stableActionTransversal action))
+      stableNativeTargetOwner (IdentityStableAtlasTransversal) = Nothing
+      stableNativeTargetOwner (CompositeStableAtlasTransversal second first) =
+        if stableNativeTargetOwner second == Nothing then stableNativeTargetOwner first else stableNativeTargetOwner second
+  @-}
+{-@ measure stableNativeOwnersCompatible :: StableAtlasTransversal source target -> Bool
+      stableNativeOwnersCompatible (PrimitiveStableAtlasTransversal action) =
+        atlasTransposalOwnersCompatible (atlasTransversalTransposal (stableActionTransversal action))
+      stableNativeOwnersCompatible (IdentityStableAtlasTransversal) = true
+      stableNativeOwnersCompatible (CompositeStableAtlasTransversal second first) =
+        stableNativeOwnersCompatible first && stableNativeOwnersCompatible second
+        && (stableNativeTargetOwner first == Nothing || stableNativeSourceOwner second == Nothing
+          || stableNativeTargetOwner first == stableNativeSourceOwner second)
+  @-}
+
+{-@ predicate StableNativeOwners A B =
+      stableNativeSourceOwner A == stableNativeSourceOwner B
+      && stableNativeTargetOwner A == stableNativeTargetOwner B
+      && (stableNativeOwnersCompatible A <=> stableNativeOwnersCompatible B) @-}
+
+{-@ stableCompositeOwners :: second:StableAtlasTransversal middle target
+      -> first:StableAtlasTransversal source middle
+      -> {atlasTransposalSourceOwner (stableAtlasTransversalTransposal (CompositeStableAtlasTransversal second first))
+             == atlasTransposalSourceOwner (composeAtlasTransposals (stableAtlasTransversalTransposal second) (stableAtlasTransversalTransposal first))
+           && atlasTransposalTargetOwner (stableAtlasTransversalTransposal (CompositeStableAtlasTransversal second first))
+             == atlasTransposalTargetOwner (composeAtlasTransposals (stableAtlasTransversalTransposal second) (stableAtlasTransversalTransposal first))
+           && (TransposalCompatible (stableAtlasTransversalTransposal (CompositeStableAtlasTransversal second first))
+             <=> TransposalCompatible (composeAtlasTransposals (stableAtlasTransversalTransposal second) (stableAtlasTransversalTransposal first)))} @-}
+stableCompositeOwners :: StableAtlasTransversal middle target -> StableAtlasTransversal source middle -> ()
+stableCompositeOwners second first =
+  composeAtlasTransversals (stableAtlasTransversalTransversal second) (stableAtlasTransversalTransversal first) `seq` ()
+
+-- | Relate the structural summary to the actual included execution tree.
+-- ALIGN: ATLAS-STABLE-NATIVE-OWNER-SUMMARY.
+{-@ stableNativeOwnersObserved :: arrow:StableAtlasTransversal source target
+      -> {stableNativeSourceOwner arrow == atlasTransposalSourceOwner (stableAtlasTransversalTransposal arrow)
+           && stableNativeTargetOwner arrow == atlasTransposalTargetOwner (stableAtlasTransversalTransposal arrow)
+           && (stableNativeOwnersCompatible arrow <=> TransposalCompatible (stableAtlasTransversalTransposal arrow))}
+      / [stableAtlasTransversalSize arrow] @-}
+stableNativeOwnersObserved :: forall source target. StableAtlasTransversal source target -> ()
+stableNativeOwnersObserved arrow | stableIsIdentity arrow =
+  case stableIdentityOwnersProof arrow of
+    StableIdentityOwnersProof law -> law arrow
+stableNativeOwnersObserved (PrimitiveStableAtlasTransversal _) = ()
+stableNativeOwnersObserved IdentityStableAtlasTransversal = ()
+stableNativeOwnersObserved (CompositeStableAtlasTransversal second first) =
+  stableNativeOwnersObserved first `seq`
+  stableNativeOwnersObserved second `seq`
+  stableCompositeOwners second first `seq`
+  atlasTransposalCompositionOwners (stableAtlasTransversalTransposal second) (stableAtlasTransversalTransposal first)
+
+{-@ measure stableIsIdentity @-}
+stableIsIdentity :: StableAtlasTransversal source target -> Bool
+stableIsIdentity IdentityStableAtlasTransversal = True
+stableIsIdentity (PrimitiveStableAtlasTransversal _) = False
+stableIsIdentity (CompositeStableAtlasTransversal _ _) = False
+
+-- | Keep the identity's endpoint equality inside a checked law before
+-- transporting that law to the caller's two nominal endpoint types.
+{-@ type StableIdentityOwnersLaw source target =
+      arrow:{StableAtlasTransversal source target | stableIsIdentity arrow}
+      -> {stableNativeSourceOwner arrow == atlasTransposalSourceOwner (stableAtlasTransversalTransposal arrow)
+           && stableNativeTargetOwner arrow == atlasTransposalTargetOwner (stableAtlasTransversalTransposal arrow)
+           && (stableNativeOwnersCompatible arrow <=> TransposalCompatible (stableAtlasTransversalTransposal arrow))} @-}
+{-@ data StableIdentityOwnersProof source target = StableIdentityOwnersProof
+      { stableIdentityOwnersLaw :: StableIdentityOwnersLaw source target } @-}
+data StableIdentityOwnersProof source target = StableIdentityOwnersProof
+  { stableIdentityOwnersLaw :: StableAtlasTransversal source target -> () }
+
+{-@ stableIdentityOwnersProof :: {arrow:StableAtlasTransversal source target | stableIsIdentity arrow}
+      -> StableIdentityOwnersProof source target @-}
+stableIdentityOwnersProof :: forall source target.
+  StableAtlasTransversal source target -> StableIdentityOwnersProof source target
+stableIdentityOwnersProof IdentityStableAtlasTransversal =
+  (StableIdentityOwnersProof rawStableIdentityOwners :: StableIdentityOwnersProof source source)
+
+{-@ rawStableIdentityOwners :: StableIdentityOwnersLaw object object @-}
+rawStableIdentityOwners :: forall object. StableAtlasTransversal object object -> ()
+rawStableIdentityOwners IdentityStableAtlasTransversal =
+  identityAtlasTransversal @object `seq` ()
+
+-- | Reassociation preserves the scalar summaries, including ownerless subtrees.
+{-@ stableNativeOwnersAssociativity :: third:StableAtlasTransversal next target
+      -> second:StableAtlasTransversal middle next -> first:StableAtlasTransversal source middle
+      -> {StableNativeOwners (CompositeStableAtlasTransversal third (CompositeStableAtlasTransversal second first))
+           (CompositeStableAtlasTransversal (CompositeStableAtlasTransversal third second) first)} @-}
+stableNativeOwnersAssociativity :: StableAtlasTransversal next target -> StableAtlasTransversal middle next
+  -> StableAtlasTransversal source middle -> ()
+stableNativeOwnersAssociativity third second first =
+  stableNativeOwnersObserved third `seq`
+  stableNativeOwnersObserved second `seq`
+  stableNativeOwnersObserved first `seq`
+  let thirdNative = stableAtlasTransversalTransposal third
+      secondNative = stableAtlasTransversalTransposal second
+      firstNative = stableAtlasTransversalTransposal first
+  in atlasTransposalCompositionOwners secondNative firstNative `seq`
+     atlasTransposalCompositionOwners thirdNative secondNative `seq`
+     atlasTransposalCompositionOwners thirdNative (composeAtlasTransposals secondNative firstNative) `seq`
+     atlasTransposalCompositionOwners (composeAtlasTransposals thirdNative secondNative) firstNative `seq`
+     atlasTransposalOwnersAssociativity thirdNative secondNative firstNative
 
 -- ALIGN: ATLAS-STABLE-COMPOSITION.
 -- ALIGN: ATLAS-STABLE-NORMALIZED-OWNERS.
+-- ALIGN: ATLAS-STABLE-NORMALIZED-NATIVE-OWNERS.
 {-@ reflect composeStableAtlasTransversals @-}
 {-@ composeStableAtlasTransversals :: second:StableAtlasTransversal middle target
       -> first:StableAtlasTransversal source middle
       -> {result:StableAtlasTransversal source target |
            stableCoalitionSourceOwner result == stableCoalitionSourceOwner (CompositeStableAtlasTransversal second first)
            && stableCoalitionTargetOwner result == stableCoalitionTargetOwner (CompositeStableAtlasTransversal second first)
-           && (stableCoalitionOwnersCompatible result <=> stableCoalitionOwnersCompatible (CompositeStableAtlasTransversal second first))}
+           && (stableCoalitionOwnersCompatible result <=> stableCoalitionOwnersCompatible (CompositeStableAtlasTransversal second first))
+           && atlasTransposalSourceOwner (stableAtlasTransversalTransposal result)
+                == atlasTransposalSourceOwner (composeAtlasTransposals (stableAtlasTransversalTransposal second) (stableAtlasTransversalTransposal first))
+           && atlasTransposalTargetOwner (stableAtlasTransversalTransposal result)
+                == atlasTransposalTargetOwner (composeAtlasTransposals (stableAtlasTransversalTransposal second) (stableAtlasTransversalTransposal first))
+           && (TransposalCompatible (stableAtlasTransversalTransposal result)
+                <=> TransposalCompatible (composeAtlasTransposals (stableAtlasTransversalTransposal second) (stableAtlasTransversalTransposal first)))}
       / [stableAtlasTransversalSize first] @-}
 composeStableAtlasTransversals
   :: StableAtlasTransversal middle target
   -> StableAtlasTransversal source middle
   -> StableAtlasTransversal source target
 composeStableAtlasTransversals second first =
-  normalizationResult (normalizedStableData second first)
+  let packet = normalizedStableData second first
+      result = normalizationResult packet
+  in stableNativeOwnersObserved result `seq`
+     stableNativeOwnersObserved (CompositeStableAtlasTransversal second first) `seq`
+     stableCompositeOwners second first `seq` result
+
+-- | Join the native owner certificates at the recovered intermediate witness.
+-- ALIGN: ATLAS-STABLE-COMPOSE-OWNED.
+{-@ stableAtlasTransversalComposeOwned :: witness:AtlasWitness source
+      -> first:{StableAtlasTransversal source middle | TransposalOwnedBy witness (stableAtlasTransversalTransposal first)}
+      -> second:{StableAtlasTransversal middle target |
+           TransposalOwnedBy (atlasTransposalTargetWitness witness (stableAtlasTransversalTransposal first)) (stableAtlasTransversalTransposal second)}
+      -> {TransposalOwnedBy witness (stableAtlasTransversalTransposal (composeStableAtlasTransversals second first))} @-}
+stableAtlasTransversalComposeOwned :: AtlasWitness source -> StableAtlasTransversal source middle
+  -> StableAtlasTransversal middle target -> ()
+stableAtlasTransversalComposeOwned witness first second =
+  atlasTransposalComposeOwned witness (stableAtlasTransversalTransposal first) (stableAtlasTransversalTransposal second) `seq`
+  composeStableAtlasTransversals second first `seq` ()
 
 instance Category StableAtlasTransversal where
   id = identityStableAtlasTransversal
@@ -824,33 +985,33 @@ scopedCoalitionInsertion :: (source -> Bool) -> (source -> SomePageElement ss) -
   -> DomanialInsertion source target
 scopedCoalitionInsertion _ _ _ _ _ _ forward backward inverse = DomanialInsertion forward backward inverse
 {-@ opaque-reflect stableActionForwardFor @-}
-{-@ stableActionForwardFor :: action:StableTransversalAction sa ss sd so sf ta ts td to tf mo mf
+{-@ stableActionForwardFor :: action:StableTransversalAction source target sa ss sd so sf ta ts td to tf mo mf
       -> owner:{Atlas ta ts td no nf | atlasOwner owner == atlasOwner (stableActionMappedTarget action)}
       -> source:{CoalitionData sa ss sd | StableCoalitionValid (stableActionSource action) source}
       -> {target:CoalitionData ta ts td | StableCoalitionValid owner target
            && target == applyInsertion (stableActionInsertion action) source} @-}
-stableActionForwardFor :: StableTransversalAction sa ss sd so sf ta ts td to tf mo mf
+stableActionForwardFor :: StableTransversalAction source target sa ss sd so sf ta ts td to tf mo mf
   -> Atlas ta ts td no nf -> CoalitionData sa ss sd -> CoalitionData ta ts td
 stableActionForwardFor action owner source =
   stableActionForwardValid action source `seq`
     let target = applyInsertion (stableActionInsertion action) source
     in coalitionOwnersAgree (stableActionMappedTarget action) owner target `seq` target
 
-{-@ stableActionForwardForRoundTrip :: action:StableTransversalAction sa ss sd so sf ta ts td to tf mo mf
+{-@ stableActionForwardForRoundTrip :: action:StableTransversalAction source target sa ss sd so sf ta ts td to tf mo mf
       -> owner:{Atlas ta ts td no nf | atlasOwner owner == atlasOwner (stableActionMappedTarget action)}
       -> source:{CoalitionData sa ss sd | StableCoalitionValid (stableActionSource action) source}
       -> {preimage (stableActionInsertion action) (stableActionForwardFor action owner source) == Just source} @-}
-stableActionForwardForRoundTrip :: StableTransversalAction sa ss sd so sf ta ts td to tf mo mf
+stableActionForwardForRoundTrip :: StableTransversalAction source target sa ss sd so sf ta ts td to tf mo mf
   -> Atlas ta ts td no nf -> CoalitionData sa ss sd -> ()
 stableActionForwardForRoundTrip action owner source =
   stableActionForwardFor action owner source `seq` insertionLeftInverse (stableActionInsertion action) source
 
-{-@ stableActionInsertionFor :: action:StableTransversalAction sa ss sd so sf ta ts td to tf mo mf
+{-@ stableActionInsertionFor :: action:StableTransversalAction source target sa ss sd so sf ta ts td to tf mo mf
       -> owner:{Atlas ta ts td no nf | atlasOwner owner == atlasOwner (stableActionMappedTarget action)}
       -> {result:DomanialInsertion
            ({source:CoalitionData sa ss sd | StableCoalitionValid (stableActionSource action) source})
            ({target:CoalitionData ta ts td | StableCoalitionValid owner target}) | applyInsertion result == stableActionForwardFor action owner && preimage result == preimage (stableActionInsertion action)} @-}
-stableActionInsertionFor :: StableTransversalAction sa ss sd so sf ta ts td to tf mo mf
+stableActionInsertionFor :: StableTransversalAction source target sa ss sd so sf ta ts td to tf mo mf
   -> Atlas ta ts td no nf -> DomanialInsertion (CoalitionData sa ss sd) (CoalitionData ta ts td)
 stableActionInsertionFor action owner =
   scopedCoalitionInsertion
@@ -982,7 +1143,9 @@ withStableScopedPackage targetOwner arrow usePackage =
       let sourceName = atlasOwner (stableActionSource action)
           package = retainScopedInsertion sourceName targetName (stableActionForwardCode action) (stableActionInverseCode action)
             (primitiveScopedInsertion action)
-      in withScopedInsertionPayload package usePackage
+      in case stableActionSourceEquality action of
+        AtlasObjectEquality -> case stableActionTargetEquality action of
+          AtlasObjectEquality -> withScopedInsertionPayload package usePackage
     IdentityStableAtlasTransversal -> withScopedInsertionPayload identityPackage usePackage
     CompositeStableAtlasTransversal second first ->
       stableCoalitionOwnersEmpty second `seq`
@@ -994,7 +1157,7 @@ withStableScopedPackage targetOwner arrow usePackage =
             (reownScopedData (scopedInsertionSource secondPackage) targetOwner secondPackage))
 
 {-@ reflect stableActionForwardCode @-}
-stableActionForwardCode :: StableTransversalAction sa ss sd so sf ta ts td to tf mo mf
+stableActionForwardCode :: StableTransversalAction source target sa ss sd so sf ta ts td to tf mo mf
   -> Natural -> Maybe Natural
 stableActionForwardCode action code =
   case coalitionUnrank (stableActionSource action) code of
@@ -1002,7 +1165,7 @@ stableActionForwardCode action code =
     Just source -> Just (coalitionElementCode (applyInsertion (stableActionInsertion action) source))
 
 {-@ reflect stableActionInverseCode @-}
-stableActionInverseCode :: StableTransversalAction sa ss sd so sf ta ts td to tf mo mf
+stableActionInverseCode :: StableTransversalAction source target sa ss sd so sf ta ts td to tf mo mf
   -> Natural -> Maybe Natural
 stableActionInverseCode action code =
   case coalitionUnrank (stableActionMappedTarget action) code of
@@ -1045,20 +1208,20 @@ coalitionMaybeCode :: Maybe (CoalitionData a s d) -> Maybe Natural
 coalitionMaybeCode Nothing = Nothing
 coalitionMaybeCode (Just source) = Just (coalitionElementCode source)
 
-{-@ stableActionForwardCodeAt :: action:StableTransversalAction sa ss sd so sf ta ts td to tf mo mf
+{-@ stableActionForwardCodeAt :: action:StableTransversalAction source target sa ss sd so sf ta ts td to tf mo mf
       -> source:{CoalitionData sa ss sd | StableCoalitionValid (stableActionSource action) source}
       -> {stableActionForwardCode action (coalitionElementCode source)
            == Just (coalitionElementCode (applyInsertion (stableActionInsertion action) source))} @-}
-stableActionForwardCodeAt :: StableTransversalAction sa ss sd so sf ta ts td to tf mo mf
+stableActionForwardCodeAt :: StableTransversalAction source target sa ss sd so sf ta ts td to tf mo mf
   -> CoalitionData sa ss sd -> ()
 stableActionForwardCodeAt action source =
   coalitionRankRoundTrip (stableActionSource action) source
 
-{-@ stableActionInverseCodeAt :: action:StableTransversalAction sa ss sd so sf ta ts td to tf mo mf
+{-@ stableActionInverseCodeAt :: action:StableTransversalAction source target sa ss sd so sf ta ts td to tf mo mf
       -> target:{CoalitionData ta ts td | StableCoalitionValid (stableActionMappedTarget action) target}
       -> {stableActionInverseCode action (coalitionElementCode target)
            == coalitionMaybeCode (preimage (stableActionInsertion action) target)} @-}
-stableActionInverseCodeAt :: StableTransversalAction sa ss sd so sf ta ts td to tf mo mf
+stableActionInverseCodeAt :: StableTransversalAction source target sa ss sd so sf ta ts td to tf mo mf
   -> CoalitionData ta ts td -> ()
 stableActionInverseCodeAt action target =
   coalitionRankRoundTrip (stableActionMappedTarget action) target `seq`
@@ -1066,7 +1229,7 @@ stableActionInverseCodeAt action target =
       Nothing -> ()
       Just _ -> ()
 
-{-@ primitiveForwardObservation :: action:StableTransversalAction sa ss sd so sf ta ts td to tf mo mf
+{-@ primitiveForwardObservation :: action:StableTransversalAction source target sa ss sd so sf ta ts td to tf mo mf
       -> insertion:{DomanialInsertion
            ({v:CoalitionData sa ss sd | StableCoalitionValid (stableActionSource action) v})
            ({v:CoalitionData ta ts td | StableCoalitionValid (stableActionMappedTarget action) v}) |
@@ -1074,13 +1237,13 @@ stableActionInverseCodeAt action target =
       -> source:{CoalitionData sa ss sd | StableCoalitionValid (stableActionSource action) source}
       -> {stableActionForwardCode action (coalitionElementCode source)
            == Just (coalitionElementCode (applyInsertion insertion source))} @-}
-primitiveForwardObservation :: StableTransversalAction sa ss sd so sf ta ts td to tf mo mf
+primitiveForwardObservation :: StableTransversalAction source target sa ss sd so sf ta ts td to tf mo mf
   -> DomanialInsertion (CoalitionData sa ss sd) (CoalitionData ta ts td) -> CoalitionData sa ss sd -> ()
 primitiveForwardObservation action _ source =
   stableActionForwardCodeAt action source `seq`
     stableActionForwardFor action (stableActionMappedTarget action) source `seq` ()
 
-{-@ primitiveInverseObservation :: action:StableTransversalAction sa ss sd so sf ta ts td to tf mo mf
+{-@ primitiveInverseObservation :: action:StableTransversalAction source target sa ss sd so sf ta ts td to tf mo mf
       -> insertion:{DomanialInsertion
            ({v:CoalitionData sa ss sd | StableCoalitionValid (stableActionSource action) v})
            ({v:CoalitionData ta ts td | StableCoalitionValid (stableActionMappedTarget action) v}) |
@@ -1088,17 +1251,17 @@ primitiveForwardObservation action _ source =
       -> target:{CoalitionData ta ts td | StableCoalitionValid (stableActionMappedTarget action) target}
       -> {stableActionInverseCode action (coalitionElementCode target)
            == coalitionMaybeCode (preimage insertion target)} @-}
-primitiveInverseObservation :: StableTransversalAction sa ss sd so sf ta ts td to tf mo mf
+primitiveInverseObservation :: StableTransversalAction source target sa ss sd so sf ta ts td to tf mo mf
   -> DomanialInsertion (CoalitionData sa ss sd) (CoalitionData ta ts td) -> CoalitionData ta ts td -> ()
 primitiveInverseObservation action _ = stableActionInverseCodeAt action
 
-{-@ primitiveScopedInsertion :: action:StableTransversalAction sa ss sd so sf ta ts td to tf mo mf
+{-@ primitiveScopedInsertion :: action:StableTransversalAction source target sa ss sd so sf ta ts td to tf mo mf
       -> {packet:ScopedInsertionData sa ss sd so sf ta ts td mo mf |
            scopedInsertionSource packet == stableActionSource action
            && scopedInsertionTarget packet == stableActionMappedTarget action
            && scopedInsertionForwardCodes packet == stableActionForwardCode action
            && scopedInsertionInverseCodes packet == stableActionInverseCode action} @-}
-primitiveScopedInsertion :: StableTransversalAction sa ss sd so sf ta ts td to tf mo mf
+primitiveScopedInsertion :: StableTransversalAction source target sa ss sd so sf ta ts td to tf mo mf
   -> ScopedInsertionData sa ss sd so sf ta ts td mo mf
 primitiveScopedInsertion action =
   let insertion = stableActionInsertionFor action (stableActionMappedTarget action)
@@ -1273,7 +1436,8 @@ type role NormalizedStable nominal nominal
       , normalizationResult :: {arrow:StableAtlasTransversal source target |
            stableCoalitionSourceOwner arrow == stableCoalitionSourceOwner normalizationOriginal
            && stableCoalitionTargetOwner arrow == stableCoalitionTargetOwner normalizationOriginal
-           && (stableCoalitionOwnersCompatible arrow <=> stableCoalitionOwnersCompatible normalizationOriginal)}
+           && (stableCoalitionOwnersCompatible arrow <=> stableCoalitionOwnersCompatible normalizationOriginal)
+           && StableNativeOwners arrow normalizationOriginal}
       , normalizationForward :: code:Natural
            -> {stableCoalitionForwardCodes normalizationResult code == stableCoalitionForwardCodes normalizationOriginal code}
       , normalizationInverse :: code:Natural
@@ -1290,7 +1454,8 @@ data NormalizedStable source target = NormalizedStable
       && stableCoalitionTargetOwner A == stableCoalitionTargetOwner B
       && (stableCoalitionOwnersCompatible A <=> stableCoalitionOwnersCompatible B)
       && stableCoalitionForwardCodes A == stableCoalitionForwardCodes B
-      && stableCoalitionInverseCodes A == stableCoalitionInverseCodes B @-}
+      && stableCoalitionInverseCodes A == stableCoalitionInverseCodes B
+      && StableNativeOwners A B @-}
 
 {-@ retainNormalization :: original:StableAtlasTransversal originalSource originalTarget
       -> packet:{NormalizedStable source target | SameStableObservations (normalizationOriginal packet) original}
@@ -1357,7 +1522,8 @@ codeReassociatedInverse first middle second normalized childProof code =
       && stableCoalitionForwardCodes (normalizationOriginal P) ==
         composePartialInverses (stableCoalitionForwardCodes SECOND) (stableCoalitionForwardCodes FIRST)
       && stableCoalitionInverseCodes (normalizationOriginal P) ==
-        composePartialInverses (stableCoalitionInverseCodes FIRST) (stableCoalitionInverseCodes SECOND) @-}
+        composePartialInverses (stableCoalitionInverseCodes FIRST) (stableCoalitionInverseCodes SECOND)
+      && StableNativeOwners (normalizationOriginal P) (CompositeStableAtlasTransversal SECOND FIRST) @-}
 
 {-@ identityLeftNormalization :: first:StableAtlasTransversal source target
       -> {packet:NormalizedStable source target |
@@ -1367,7 +1533,8 @@ codeReassociatedInverse first middle second normalized childProof code =
            && stableCoalitionForwardCodes (normalizationOriginal packet) ==
                 composePartialInverses coalitionIdentityCode (stableCoalitionForwardCodes first)
            && stableCoalitionInverseCodes (normalizationOriginal packet) ==
-                composePartialInverses (stableCoalitionInverseCodes first) coalitionIdentityCode} @-}
+                composePartialInverses (stableCoalitionInverseCodes first) coalitionIdentityCode
+           && StableNativeOwners (normalizationOriginal packet) first} @-}
 identityLeftNormalization :: StableAtlasTransversal source target -> NormalizedStable source target
 identityLeftNormalization first =
   let observed = coalitionCodeFunctions first
@@ -1384,7 +1551,8 @@ identityLeftNormalization first =
            && stableCoalitionForwardCodes (normalizationOriginal packet) ==
                 composePartialInverses (stableCoalitionForwardCodes second) coalitionIdentityCode
            && stableCoalitionInverseCodes (normalizationOriginal packet) ==
-                composePartialInverses coalitionIdentityCode (stableCoalitionInverseCodes second)} @-}
+                composePartialInverses coalitionIdentityCode (stableCoalitionInverseCodes second)
+           && StableNativeOwners (normalizationOriginal packet) second} @-}
 identityRightNormalization :: StableAtlasTransversal source target -> NormalizedStable source target
 identityRightNormalization second =
   let observed = coalitionCodeFunctions second
@@ -1408,10 +1576,13 @@ identityRightNormalization second =
                (composePartialInverses (stableCoalitionForwardCodes middle) (stableCoalitionForwardCodes first))
            && stableCoalitionInverseCodes (normalizationOriginal packet) ==
              composePartialInverses (composePartialInverses (stableCoalitionInverseCodes first) (stableCoalitionInverseCodes middle))
-               (stableCoalitionInverseCodes second)} @-}
+               (stableCoalitionInverseCodes second)
+           && StableNativeOwners (normalizationOriginal packet)
+                (CompositeStableAtlasTransversal second (CompositeStableAtlasTransversal middle first))} @-}
 reassociatedNormalization :: StableAtlasTransversal next target -> StableAtlasTransversal mid next
   -> StableAtlasTransversal source mid -> NormalizedStable mid target -> NormalizedStable source target
 reassociatedNormalization second middle first child =
+  stableNativeOwnersAssociativity second middle first `seq`
   stableCoalitionOwnersAssociativity second middle first `seq`
     let firstCodes = coalitionCodeFunctions first
         middleCodes = coalitionCodeFunctions middle
