@@ -1579,6 +1579,88 @@ proofGuard _ _ _ =
 }
 
 
+STABLE_OWNERS_PUBLIC_SOURCE = r"""
+{-# LANGUAGE CPP #-}
+{-# LANGUAGE TypeFamilies #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--ple" @-}
+{-@ LIQUID "--higherorder" @-}
+module StableOwnersPublicGuard where
+import Atlas
+import Atlas.Materialization
+import AtlasTransposal
+import AtlasTransposal.Element (transposalWitnessElementValid)
+import AtlasTransversal
+import StableAtlasTransversal
+import Coalition.Element
+import PageElements (originPageElement)
+
+{-@ observedConstructor :: sourceOwner:Atlas sa ss sd so sf -> targetOwner:Atlas ta ts td to tf
+      -> arrow:{AtlasTransversal (AtlasObject sa ss sd) (AtlasObject ta ts td) |
+           TransversalOwners sourceOwner targetOwner (atlasTransversalOrderedTransposal arrow)}
+      -> {proof:() | stableOriginPreserved sourceOwner targetOwner arrow}
+      -> backward:(CoalitionData ta ts td -> Maybe ({value:CoalitionData sa ss sd |
+           coalitionElementValid sourceOwner value
+           && coalitionElementSource value == originPageElement (atlasPageElements sourceOwner)}))
+      -> (value:{CoalitionData sa ss sd | coalitionElementValid sourceOwner value
+           && coalitionElementSource value == originPageElement (atlasPageElements sourceOwner)}
+           -> {backward (mapCoalitionElement sourceOwner arrow value) == Just value})
+      -> {result:StableAtlasTransversal (AtlasObject sa ss sd) (AtlasObject ta ts td) |
+           stableAtlasTransversalTransversal result == arrow
+           && SymbolicHomOwned (atlasWitness sourceOwner) (stableAtlasTransversalHom result)} @-}
+observedConstructor :: Atlas sa ss sd so sf -> Atlas ta ts td to tf
+  -> AtlasTransversal (AtlasObject sa ss sd) (AtlasObject ta ts td) -> ()
+  -> (CoalitionData ta ts td -> Maybe (CoalitionData sa ss sd))
+  -> (CoalitionData sa ss sd -> ())
+  -> StableAtlasTransversal (AtlasObject sa ss sd) (AtlasObject ta ts td)
+observedConstructor sourceOwner targetOwner arrow origin backward inverse =
+  let result = stableAtlasTransversal sourceOwner targetOwner arrow origin backward inverse
+  in stableAtlasTransversalHomOwned (atlasWitness sourceOwner) result `seq` result
+
+{-@ observedObjects :: witness:AtlasWitness source
+      -> arrow:{StableAtlasTransversal source target | TransposalOwnedBy witness (stableAtlasTransversalTransposal arrow)}
+      -> source:{AtlasTransposalElement source | transposalWitnessElementValid witness source}
+      -> {mapStableAtlasTransversalObject arrow source == mapAtlasHomObject witness (stableAtlasTransversalHom arrow) source} @-}
+observedObjects :: AtlasWitness source -> StableAtlasTransversal source target -> AtlasTransposalElement source -> ()
+observedObjects = stableAtlasTransversalHomObjects
+"""
+
+
+def stable_owners_guard(name, old, new):
+    block = STABLE_OWNERS_PUBLIC_SOURCE.split("{-@ " + name, 1)[1].split("\n{-@", 1)[0]
+    assert old in block
+    return "{-@ proofGuard" + block.replace(name, "proofGuard").replace(old, new)
+
+
+STABLE_OWNERS_PUBLIC_GUARDS = {
+    "stable construction requires endpoint ownership": stable_owners_guard(
+        "observedConstructor", "TransversalOwners sourceOwner targetOwner (atlasTransversalOrderedTransposal arrow)", "True"),
+    "stable construction requires compatible intermediate owners": stable_owners_guard(
+        "observedConstructor", "TransversalOwners sourceOwner targetOwner (atlasTransversalOrderedTransposal arrow)",
+        "(atlasTransposalSourceOwner (atlasTransversalTransposal arrow) == Nothing || atlasTransposalSourceOwner (atlasTransversalTransposal arrow) == Just (atlasOwner sourceOwner)) && ((atlasTransposalTargetOwner (atlasTransversalTransposal arrow) == Nothing && atlasOwner sourceOwner == atlasOwner targetOwner) || atlasTransposalTargetOwner (atlasTransversalTransposal arrow) == Just (atlasOwner targetOwner))"),
+    "stable construction requires the actual source owner": stable_owners_guard(
+        "observedConstructor", "TransversalOwners sourceOwner targetOwner (atlasTransversalOrderedTransposal arrow)",
+        "TransposalCompatible (atlasTransversalTransposal arrow) && ((atlasTransposalTargetOwner (atlasTransversalTransposal arrow) == Nothing && atlasOwner sourceOwner == atlasOwner targetOwner) || atlasTransposalTargetOwner (atlasTransversalTransposal arrow) == Just (atlasOwner targetOwner))"),
+    "stable construction requires the actual target owner": stable_owners_guard(
+        "observedConstructor", "TransversalOwners sourceOwner targetOwner (atlasTransversalOrderedTransposal arrow)",
+        "TransposalCompatible (atlasTransversalTransposal arrow) && (atlasTransposalSourceOwner (atlasTransversalTransposal arrow) == Nothing || atlasTransposalSourceOwner (atlasTransversalTransposal arrow) == Just (atlasOwner sourceOwner))"),
+    "stable construction retains the supplied transversal": stable_owners_guard(
+        "observedConstructor", "stableAtlasTransversalTransversal result == arrow", "stableAtlasTransversalTransversal result /= arrow"),
+    "stable construction retains included Hom ownership": stable_owners_guard(
+        "observedConstructor", "&& SymbolicHomOwned (atlasWitness sourceOwner) (stableAtlasTransversalHom result)",
+        "&& not (SymbolicHomOwned (atlasWitness sourceOwner) (stableAtlasTransversalHom result))"),
+    "stable construction requires its origin law": stable_owners_guard(
+        "observedConstructor", "stableOriginPreserved sourceOwner targetOwner arrow", "True"),
+    "stable object agreement requires ownership": stable_owners_guard(
+        "observedObjects", "TransposalOwnedBy witness (stableAtlasTransversalTransposal arrow)", "True"),
+    "stable object agreement requires accepted input": stable_owners_guard(
+        "observedObjects", "transposalWitnessElementValid witness source", "True"),
+    "stable object agreement retains the mapped object": stable_owners_guard(
+        "observedObjects", "== mapAtlasHomObject", "/= mapAtlasHomObject"),
+}
+
+
 STABLE_SOURCE = HASKELL / "src/DatraCore/Atlases/Derived/AtlasTransposals/StableAtlasTransversal/Internal.hs"
 STABLE_GUARDS = {
     "stable join requires its actual mapped target owner": r"""
@@ -1646,7 +1728,8 @@ proofGuard action value = applyInsertion (stableActionInsertion action) value
 """,
     "stored stable insertions retain the actual forward action": """
 {-@ proofGuard :: source:Atlas sa ss sd so sf -> target:Atlas ta ts td to tf
-      -> arrow:AtlasTransversal (AtlasObject sa ss sd) (AtlasObject ta ts td)
+      -> arrow:{AtlasTransversal (AtlasObject sa ss sd) (AtlasObject ta ts td) |
+           TransversalOwners source target (atlasTransversalOrderedTransposal arrow)}
       -> {proof:() | stableOriginPreserved source target arrow}
       -> mapped:Atlas ta ts td mo mf
       -> insertion:DomanialInsertion ({value:CoalitionData sa ss sd | StableCoalitionValid source value})
@@ -1664,7 +1747,8 @@ proofGuard = StableTransversalAction
 """,
     "stable inverses must retain source validity outside the forward image": """
 {-@ proofGuard :: source:Atlas sa ss sd so sf -> target:Atlas ta ts td to tf
-      -> arrow:AtlasTransversal (AtlasObject sa ss sd) (AtlasObject ta ts td)
+      -> arrow:{AtlasTransversal (AtlasObject sa ss sd) (AtlasObject ta ts td) |
+           TransversalOwners source target (atlasTransversalOrderedTransposal arrow)}
       -> {proof:() | stableOriginPreserved source target arrow}
       -> backward:(CoalitionData ta ts td -> Maybe (CoalitionData sa ss sd))
       -> (value:{CoalitionData sa ss sd | StableCoalitionValid source value}
@@ -1682,7 +1766,8 @@ proofGuard = stableAtlasTransversal
 proofGuard
   :: sourceAtlas:Atlas sa ss sd so sf
   -> targetAtlas:Atlas ta ts td to tf
-  -> transversal:AtlasTransversal (AtlasObject sa ss sd) (AtlasObject ta ts td)
+  -> transversal:{AtlasTransversal (AtlasObject sa ss sd) (AtlasObject ta ts td) |
+       TransversalOwners sourceAtlas targetAtlas (atlasTransversalOrderedTransposal transversal)}
   -> { proof:() | stableOriginPreserved sourceAtlas targetAtlas transversal }
   -> StableAtlasTransversal (AtlasObject sa ss sd) (AtlasObject ta ts td)
 @-}
@@ -2161,6 +2246,204 @@ WITNESS_EQUALITY_PUBLIC_GUARDS = {
         "observedElement", "result == second", "result /= second"),
     "element equality cannot prove False": witness_equality_guard(
         "observedElement", "result == second", "False"),
+}
+
+
+SYMBOLIC_COMPOSITION_PUBLIC_SOURCE = r"""
+{-# LANGUAGE CPP #-}
+{-# LANGUAGE TypeFamilies #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--higherorder" @-}
+module SymbolicCompositionPublicGuard where
+import Atlas
+import Atlas.Materialization
+import PageElements.Structure (SomePageElement)
+
+{-@ observedTarget :: witness:AtlasWitness source -> first:AtlasHom source middle
+      -> second:AtlasHom middle target
+      -> {result:AtlasWitness target |
+           result == targetAtlasWitness (targetAtlasWitness witness first) second} @-}
+observedTarget :: AtlasWitness source -> AtlasHom source middle -> AtlasHom middle target -> AtlasWitness target
+observedTarget witness first second =
+  symbolicHomComposeTarget witness second first `seq`
+    targetAtlasWitness witness (composeAtlasHoms second first)
+
+{-@ observedNormalization :: morphism:{AtlasMorphism sa ta ss ts sd td | MorphismCompatible morphism}
+      -> sourceOwner:{Atlas sa ss sd so sf | atlasOwner sourceOwner == morphismSourceOwner morphism}
+      -> targetOwner:{Atlas ta ts td to tf | atlasOwner targetOwner == morphismTargetOwner morphism}
+      -> occurrence:SomePageElement ss
+      -> {mapAtlasMorphismObject morphism (normalizeSomeAtlasElement sourceOwner occurrence)
+            == mapAtlasMorphismObject morphism occurrence
+           && normalizeSomeAtlasElement targetOwner (mapAtlasMorphismObject morphism occurrence)
+            == mapAtlasMorphismObject morphism occurrence} @-}
+observedNormalization :: AtlasMorphism sa ta ss ts sd td
+  -> Atlas sa ss sd so sf -> Atlas ta ts td to tf -> SomePageElement ss -> ()
+observedNormalization = morphismObjectsNormalized
+
+{-@ observedHomNormalization :: witness:AtlasWitness source
+      -> hom:{AtlasHom source target | SymbolicHomOwned witness hom}
+      -> sourceOwner:{Atlas (AtlasObjectAtlasScope source) (AtlasObjectPaginationScope source)
+           (AtlasObjectCellData source) so sf | atlasOwner sourceOwner == atlasWitnessOwner witness}
+      -> targetOwner:{Atlas (AtlasObjectAtlasScope target) (AtlasObjectPaginationScope target)
+           (AtlasObjectCellData target) to tf | atlasOwner targetOwner == homTargetOwner witness hom}
+      -> occurrence:SomePageElement (AtlasObjectPaginationScope source)
+      -> {mapSymbolicHomElement witness hom (normalizeSomeAtlasElement sourceOwner occurrence)
+            == mapSymbolicHomElement witness hom occurrence
+           && normalizeSomeAtlasElement targetOwner (mapSymbolicHomElement witness hom occurrence)
+            == mapSymbolicHomElement witness hom occurrence} @-}
+observedHomNormalization :: AtlasWitness source -> AtlasHom source target
+  -> Atlas (AtlasObjectAtlasScope source) (AtlasObjectPaginationScope source) (AtlasObjectCellData source) so sf
+  -> Atlas (AtlasObjectAtlasScope target) (AtlasObjectPaginationScope target) (AtlasObjectCellData target) to tf
+  -> SomePageElement (AtlasObjectPaginationScope source) -> ()
+observedHomNormalization = symbolicHomObjectsNormalized
+"""
+
+
+EXECUTION_AGREEMENT_PUBLIC_SOURCE = r"""
+{-# LANGUAGE CPP #-}
+{-# LANGUAGE TypeFamilies #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--higherorder" @-}
+module ExecutionAgreementPublicGuard where
+import Atlas
+import Atlas.Materialization
+import AtlasTransposal
+import AtlasTransposal.Element (transposalWitnessElementValid)
+import AtlasTransposal.Objects (atlasHomCompositionObjects)
+import OrderedAtlasTransposal
+import PageElements.Structure (SomePageElement)
+
+{-@ observedSymbolic :: witness:AtlasWitness source
+      -> second:AtlasHom middle target
+      -> first:{AtlasHom source middle | SymbolicHomOwned witness first
+           && SymbolicHomOwned (targetAtlasWitness witness first) second}
+      -> occurrence:SomePageElement (AtlasObjectPaginationScope source)
+      -> {mapSymbolicHomElement witness (composeAtlasHoms second first) occurrence
+           == mapSymbolicHomElement (targetAtlasWitness witness first) second
+                (mapSymbolicHomElement witness first occurrence)} @-}
+observedSymbolic :: AtlasWitness source -> AtlasHom middle target -> AtlasHom source middle
+  -> SomePageElement (AtlasObjectPaginationScope source) -> ()
+observedSymbolic = symbolicHomComposeObjects
+
+{-@ observedMaterialized :: witness:AtlasWitness source
+      -> first:{AtlasHom source middle | SymbolicHomOwned witness first}
+      -> second:{AtlasHom middle target | SymbolicHomOwned (targetAtlasWitness witness first) second}
+      -> occurrence:SomePageElement (AtlasObjectPaginationScope source)
+      -> {mapAtlasMorphismObject (materializeAtlasHom witness (composeAtlasHoms second first)) occurrence
+           == mapAtlasMorphismObject (materializeAtlasHom (targetAtlasWitness witness first) second)
+                (mapAtlasMorphismObject (materializeAtlasHom witness first) occurrence)} @-}
+observedMaterialized :: AtlasWitness source -> AtlasHom source middle -> AtlasHom middle target
+  -> SomePageElement (AtlasObjectPaginationScope source) -> ()
+observedMaterialized = materializedHomComposeObjects
+
+{-@ observedHom :: witness:AtlasWitness source
+      -> first:{AtlasHom source middle | SymbolicHomOwned witness first}
+      -> second:{AtlasHom middle target | SymbolicHomOwned (targetAtlasWitness witness first) second}
+      -> source:AtlasTransposalElement source
+      -> {mapAtlasHomObject witness (composeAtlasHoms second first) source
+           == mapAtlasHomObject (targetAtlasWitness witness first) second (mapAtlasHomObject witness first source)} @-}
+observedHom :: AtlasWitness source -> AtlasHom source middle -> AtlasHom middle target
+  -> AtlasTransposalElement source -> ()
+observedHom = atlasHomCompositionObjects
+
+{-@ observedNative :: witness:AtlasWitness source
+      -> arrow:{AtlasTransposal source target | TransposalCompatible arrow
+           && (atlasTransposalSourceOwner arrow == Nothing
+                || atlasTransposalSourceOwner arrow == Just (atlasWitnessOwner witness))}
+      -> source:{AtlasTransposalElement source | transposalWitnessElementValid witness source}
+      -> {mapAtlasTransposalObject arrow source == mapAtlasHomObject witness (atlasTransposalHom arrow) source} @-}
+observedNative :: AtlasWitness source -> AtlasTransposal source target -> AtlasTransposalElement source -> ()
+observedNative = atlasTransposalHomObjects
+
+{-@ observedOrdered :: witness:AtlasWitness source
+      -> ordered:{OrderedAtlasTransposal source target |
+           TransposalCompatible (orderedAtlasTransposalTransposal ordered)
+           && (atlasTransposalSourceOwner (orderedAtlasTransposalTransposal ordered) == Nothing
+                || atlasTransposalSourceOwner (orderedAtlasTransposalTransposal ordered) == Just (atlasWitnessOwner witness))}
+      -> source:{AtlasTransposalElement source | transposalWitnessElementValid witness source}
+      -> {mapOrderedAtlasTransposalObject ordered source == mapAtlasHomObject witness (orderedAtlasTransposalHom ordered) source} @-}
+observedOrdered :: AtlasWitness source -> OrderedAtlasTransposal source target
+  -> AtlasTransposalElement source -> ()
+observedOrdered = orderedAtlasTransposalHomObjects
+
+"""
+
+
+def execution_agreement_guard(name, old, new):
+    block = EXECUTION_AGREEMENT_PUBLIC_SOURCE.split("{-@ " + name, 1)[1].split("\n{-@", 1)[0]
+    assert old in block
+    return "{-@ proofGuard" + block.replace(name, "proofGuard").replace(old, new)
+
+
+EXECUTION_AGREEMENT_PUBLIC_GUARDS = {}
+for _name in ("observedSymbolic", "observedMaterialized", "observedHom"):
+    for _premise in ("SymbolicHomOwned witness first", "SymbolicHomOwned (targetAtlasWitness witness first) second"):
+        EXECUTION_AGREEMENT_PUBLIC_GUARDS[_name + " requires " + _premise] = execution_agreement_guard(
+            _name, _premise, "True")
+    EXECUTION_AGREEMENT_PUBLIC_GUARDS[_name + " preserves sequential execution"] = execution_agreement_guard(
+        _name, "           ==", "           /=")
+for _name, _compatibility, _ownership in (
+    ("observedNative", "TransposalCompatible arrow",
+     "atlasTransposalSourceOwner arrow == Nothing\n                || atlasTransposalSourceOwner arrow == Just (atlasWitnessOwner witness)"),
+    ("observedOrdered", "TransposalCompatible (orderedAtlasTransposalTransposal ordered)",
+     "atlasTransposalSourceOwner (orderedAtlasTransposalTransposal ordered) == Nothing\n                || atlasTransposalSourceOwner (orderedAtlasTransposalTransposal ordered) == Just (atlasWitnessOwner witness)"),
+):
+    for _label, _premise in (("compatible owners", _compatibility), ("actual source owner", _ownership),
+                             ("accepted normalized source", "transposalWitnessElementValid witness source")):
+        EXECUTION_AGREEMENT_PUBLIC_GUARDS[_name + " requires " + _label] = execution_agreement_guard(
+            _name, _premise, "True")
+    EXECUTION_AGREEMENT_PUBLIC_GUARDS[_name + " preserves native execution"] = execution_agreement_guard(
+        _name, "source == mapAtlasHomObject", "source /= mapAtlasHomObject")
+
+
+def symbolic_composition_guard(name, old, new):
+    block = SYMBOLIC_COMPOSITION_PUBLIC_SOURCE.split("{-@ " + name, 1)[1].split("\n{-@", 1)[0]
+    assert old in block
+    return "{-@ proofGuard" + block.replace(name, "proofGuard").replace(old, new)
+
+
+SYMBOLIC_COMPOSITION_PUBLIC_GUARDS = {
+    "symbolic composition retains the entire recovered target": symbolic_composition_guard(
+        "observedTarget", "result == targetAtlasWitness", "result /= targetAtlasWitness"),
+    "symbolic target preservation cannot prove False": symbolic_composition_guard(
+        "observedTarget", "result == targetAtlasWitness (targetAtlasWitness witness first) second", "False"),
+    "symbolic composition cannot replace its intermediate witness": r"""
+{-@ proofGuard :: witness:AtlasWitness object -> first:AtlasHom object object
+      -> second:AtlasHom object target
+      -> {result:AtlasWitness target | result == targetAtlasWitness witness second} @-}
+proofGuard :: AtlasWitness object -> AtlasHom object object -> AtlasHom object target -> AtlasWitness target
+proofGuard = observedTarget
+""",
+    "morphism normalization requires compatible syntax": symbolic_composition_guard(
+        "observedNormalization", "MorphismCompatible morphism", "True"),
+    "morphism normalization requires its actual source owner": symbolic_composition_guard(
+        "observedNormalization", "atlasOwner sourceOwner == morphismSourceOwner morphism", "True"),
+    "morphism normalization requires its actual target owner": symbolic_composition_guard(
+        "observedNormalization", "atlasOwner targetOwner == morphismTargetOwner morphism", "True"),
+    "morphism normalization preserves the source action": symbolic_composition_guard(
+        "observedNormalization", "mapAtlasMorphismObject morphism (normalizeSomeAtlasElement sourceOwner occurrence)\n            ==",
+        "mapAtlasMorphismObject morphism (normalizeSomeAtlasElement sourceOwner occurrence)\n            /="),
+    "morphism normalization fixes the target action": symbolic_composition_guard(
+        "observedNormalization", "normalizeSomeAtlasElement targetOwner (mapAtlasMorphismObject morphism occurrence)\n            ==",
+        "normalizeSomeAtlasElement targetOwner (mapAtlasMorphismObject morphism occurrence)\n            /="),
+    "normalization stability does not make every raw source normalized": symbolic_composition_guard(
+        "observedNormalization",
+        "mapAtlasMorphismObject morphism (normalizeSomeAtlasElement sourceOwner occurrence)\n            == mapAtlasMorphismObject morphism occurrence\n           && normalizeSomeAtlasElement targetOwner (mapAtlasMorphismObject morphism occurrence)\n            == mapAtlasMorphismObject morphism occurrence",
+        "normalizeSomeAtlasElement sourceOwner occurrence == occurrence"),
+    "symbolic normalization requires ownership": symbolic_composition_guard(
+        "observedHomNormalization", "SymbolicHomOwned witness hom", "True"),
+    "symbolic normalization requires its witnessed source owner": symbolic_composition_guard(
+        "observedHomNormalization", "atlasOwner sourceOwner == atlasWitnessOwner witness", "True"),
+    "symbolic normalization requires its actual target owner": symbolic_composition_guard(
+        "observedHomNormalization", "atlasOwner targetOwner == homTargetOwner witness hom", "True"),
+    "symbolic normalization preserves the source action": symbolic_composition_guard(
+        "observedHomNormalization", "mapSymbolicHomElement witness hom (normalizeSomeAtlasElement sourceOwner occurrence)\n            ==",
+        "mapSymbolicHomElement witness hom (normalizeSomeAtlasElement sourceOwner occurrence)\n            /="),
+    "symbolic normalization fixes the target action": symbolic_composition_guard(
+        "observedHomNormalization", "normalizeSomeAtlasElement targetOwner (mapSymbolicHomElement witness hom occurrence)\n            ==",
+        "normalizeSomeAtlasElement targetOwner (mapSymbolicHomElement witness hom occurrence)\n            /="),
 }
 
 
@@ -5528,41 +5811,42 @@ proofGuard :: Atlas a s d o f -> (source -> CoveredPageElement a s d) -> Covered
 proofGuard = CoveredActionData
 """,
     "primitive transversal mapping cannot substitute its target owner": """
-{-@ proofGuard :: action:TransversalAction sa ss sd so sf ta ts td to tf
+{-@ proofGuard :: action:TransversalAction (AtlasObject sa ss sd) (AtlasObject ta ts td) sa ss sd so sf ta ts td to tf
       -> other:Atlas ta ts td to tf -> covered:CoveredPageElement sa ss sd
       -> {result:CoveredPageElement ta ts td | coveredPageElementValid other result} @-}
-proofGuard :: TransversalAction sa ss sd so sf ta ts td to tf
+proofGuard :: TransversalAction (AtlasObject sa ss sd) (AtlasObject ta ts td) sa ss sd so sf ta ts td to tf
   -> Atlas ta ts td to tf -> CoveredPageElement sa ss sd -> CoveredPageElement ta ts td
 proofGuard action _ covered = mapTransversalAction action covered
 """,
     "primitive transversal mapping cannot substitute its coverage witness": """
-{-@ proofGuard :: action:TransversalAction sa ss sd so sf ta ts td to tf
+{-@ proofGuard :: action:TransversalAction (AtlasObject sa ss sd) (AtlasObject ta ts td) sa ss sd so sf ta ts td to tf
       -> other:CoverageWitness ta ts td -> covered:CoveredPageElement sa ss sd
       -> {result:CoveredPageElement ta ts td | atlasCoveredPageElementWitness result == other} @-}
-proofGuard :: TransversalAction sa ss sd so sf ta ts td to tf
+proofGuard :: TransversalAction (AtlasObject sa ss sd) (AtlasObject ta ts td) sa ss sd so sf ta ts td to tf
   -> CoverageWitness ta ts td -> CoveredPageElement sa ss sd -> CoveredPageElement ta ts td
 proofGuard action _ covered = mapTransversalAction action covered
 """,
     "stored transversal actions reject coverage evidence for the wrong image": """
 {-@ proofGuard
       :: sourceAtlas:Atlas sa ss sd so sf -> targetAtlas:Atlas ta ts td to tf
-      -> ordered:OrderedAtlasTransposal (AtlasObject sa ss sd) (AtlasObject ta ts td)
+      -> ordered:{OrderedAtlasTransposal (AtlasObject sa ss sd) (AtlasObject ta ts td) | TransversalOwners sourceAtlas targetAtlas ordered}
       -> badCoverage:(covered:CoveredPageElement sa ss sd
            -> {w:CoverageWitness ta ts td |
                 not (transversalImageCovered sourceAtlas targetAtlas ordered covered w)})
-      -> TransversalAction sa ss sd so sf ta ts td to tf @-}
+      -> TransversalAction (AtlasObject sa ss sd) (AtlasObject ta ts td) sa ss sd so sf ta ts td to tf @-}
 proofGuard :: Atlas sa ss sd so sf -> Atlas ta ts td to tf
   -> OrderedAtlasTransposal (AtlasObject sa ss sd) (AtlasObject ta ts td)
   -> (CoveredPageElement sa ss sd -> CoverageWitness ta ts td)
-  -> TransversalAction sa ss sd so sf ta ts td to tf
-proofGuard = TransversalAction
+  -> TransversalAction (AtlasObject sa ss sd) (AtlasObject ta ts td) sa ss sd so sf ta ts td to tf
+proofGuard sourceAtlas targetAtlas ordered coverage =
+  TransversalAction AtlasObjectEquality AtlasObjectEquality sourceAtlas targetAtlas ordered coverage
 """,
     "transversals reject coverage evidence for the wrong image": """
 {-@
 proofGuard
   :: sourceAtlas:Atlas sa ss sd so sf
   -> targetAtlas:Atlas ta ts td to tf
-  -> ordered:OrderedAtlasTransposal (AtlasObject sa ss sd) (AtlasObject ta ts td)
+  -> ordered:{OrderedAtlasTransposal (AtlasObject sa ss sd) (AtlasObject ta ts td) | TransversalOwners sourceAtlas targetAtlas ordered}
   -> badCoverage:(covered:CoveredPageElement sa ss sd
        -> {w:CoverageWitness ta ts td |
          not (transversalImageCovered sourceAtlas targetAtlas ordered covered w)})
@@ -5578,6 +5862,276 @@ proofGuard
 proofGuard sourceAtlas targetAtlas ordered badCoverage =
   atlasTransversal sourceAtlas targetAtlas ordered badCoverage
 """,
+}
+
+TRANSVERSAL_OWNERS_PUBLIC_SOURCE = r"""
+{-# LANGUAGE CPP #-}
+{-# LANGUAGE TypeFamilies #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--ple" @-}
+{-@ LIQUID "--higherorder" @-}
+module TransversalOwnersPublicGuard where
+import Atlas
+import Atlas.Materialization
+import AtlasTransposal
+import AtlasTransposal.Element (transposalWitnessElementValid)
+import OrderedAtlasTransposal
+import AtlasTransversal
+import AtlasCoveredPageElement (CoveredPageElement, CoverageWitness)
+
+{-@ observedConstructor :: witness:AtlasWitness (AtlasObject sa ss sd)
+      -> sourceAtlas:{Atlas sa ss sd so sf | atlasOwner sourceAtlas == atlasWitnessOwner witness}
+      -> targetAtlas:Atlas ta ts td to tf
+      -> ordered:{OrderedAtlasTransposal (AtlasObject sa ss sd) (AtlasObject ta ts td) |
+           TransposalCompatible (orderedAtlasTransposalTransposal ordered)
+           && (atlasTransposalSourceOwner (orderedAtlasTransposalTransposal ordered) == Nothing
+                || atlasTransposalSourceOwner (orderedAtlasTransposalTransposal ordered) == Just (atlasOwner sourceAtlas))
+           && ((atlasTransposalTargetOwner (orderedAtlasTransposalTransposal ordered) == Nothing && atlasOwner sourceAtlas == atlasOwner targetAtlas)
+                || atlasTransposalTargetOwner (orderedAtlasTransposalTransposal ordered) == Just (atlasOwner targetAtlas))}
+      -> coverage:(covered:CoveredPageElement sa ss sd -> {w:CoverageWitness ta ts td |
+           transversalImageCovered sourceAtlas targetAtlas ordered covered w})
+      -> {result:AtlasTransversal (AtlasObject sa ss sd) (AtlasObject ta ts td) |
+           atlasTransversalOrderedTransposal result == ordered
+           && SymbolicHomOwned witness (atlasTransversalHom result)
+           && homTargetOwner witness (atlasTransversalHom result) == atlasOwner targetAtlas} @-}
+observedConstructor :: AtlasWitness (AtlasObject sa ss sd) -> Atlas sa ss sd so sf -> Atlas ta ts td to tf
+  -> OrderedAtlasTransposal (AtlasObject sa ss sd) (AtlasObject ta ts td)
+  -> (CoveredPageElement sa ss sd -> CoverageWitness ta ts td)
+  -> AtlasTransversal (AtlasObject sa ss sd) (AtlasObject ta ts td)
+observedConstructor witness sourceAtlas targetAtlas ordered coverage =
+  let result = atlasTransversal sourceAtlas targetAtlas ordered coverage
+  in atlasTransposalTargetWitness witness (atlasTransversalTransposal result) `seq`
+       atlasTransversalHomOwned witness result `seq` result
+
+{-@ observedOwned :: witness:AtlasWitness source
+      -> arrow:{AtlasTransversal source target | TransposalOwnedBy witness (atlasTransversalTransposal arrow)}
+      -> {SymbolicHomOwned witness (atlasTransversalHom arrow)
+           && homTargetOwner witness (atlasTransversalHom arrow)
+                == atlasWitnessOwner (atlasTransposalTargetWitness witness (atlasTransversalTransposal arrow))} @-}
+observedOwned :: AtlasWitness source -> AtlasTransversal source target -> ()
+observedOwned = atlasTransversalHomOwned
+
+{-@ observedObjects :: witness:AtlasWitness source
+      -> arrow:{AtlasTransversal source target | TransposalOwnedBy witness (atlasTransversalTransposal arrow)}
+      -> source:{AtlasTransposalElement source | transposalWitnessElementValid witness source}
+      -> {mapAtlasTransversalObject arrow source == mapAtlasHomObject witness (atlasTransversalHom arrow) source} @-}
+observedObjects :: AtlasWitness source -> AtlasTransversal source target -> AtlasTransposalElement source -> ()
+observedObjects = atlasTransversalHomObjects
+"""
+
+
+def transversal_owners_guard(name, old, new):
+    block = TRANSVERSAL_OWNERS_PUBLIC_SOURCE.split("{-@ " + name, 1)[1].split("\n{-@", 1)[0]
+    assert old in block
+    return "{-@ proofGuard" + block.replace(name, "proofGuard").replace(old, new)
+
+
+TRANSVERSAL_OWNERS_PUBLIC_GUARDS = {
+    "transversal constructor requires compatible ordered owners": transversal_owners_guard(
+        "observedConstructor", "TransposalCompatible (orderedAtlasTransposalTransposal ordered)", "True"),
+    "transversal constructor requires its actual source owner": transversal_owners_guard(
+        "observedConstructor", "atlasTransposalSourceOwner (orderedAtlasTransposalTransposal ordered) == Nothing\n                || atlasTransposalSourceOwner (orderedAtlasTransposalTransposal ordered) == Just (atlasOwner sourceAtlas)", "True"),
+    "transversal constructor requires its actual target owner": transversal_owners_guard(
+        "observedConstructor", "((atlasTransposalTargetOwner (orderedAtlasTransposalTransposal ordered) == Nothing && atlasOwner sourceAtlas == atlasOwner targetAtlas)\n                || atlasTransposalTargetOwner (orderedAtlasTransposalTransposal ordered) == Just (atlasOwner targetAtlas))", "True"),
+    "owned transversal construction still requires exact-image coverage": transversal_owners_guard(
+        "observedConstructor", "transversalImageCovered sourceAtlas targetAtlas ordered covered w", "True"),
+    "transversal construction retains the supplied ordered map": transversal_owners_guard(
+        "observedConstructor", "atlasTransversalOrderedTransposal result == ordered", "atlasTransversalOrderedTransposal result /= ordered"),
+    "included transversal Hom requires ownership": transversal_owners_guard(
+        "observedOwned", "TransposalOwnedBy witness (atlasTransversalTransposal arrow)", "True"),
+    "included transversal Hom retains its actual target": transversal_owners_guard(
+        "observedOwned", "                == atlasWitnessOwner", "                /= atlasWitnessOwner"),
+    "transversal object agreement requires ownership": transversal_owners_guard(
+        "observedObjects", "TransposalOwnedBy witness (atlasTransversalTransposal arrow)", "True"),
+    "transversal object agreement requires an accepted normalized source": transversal_owners_guard(
+        "observedObjects", "transposalWitnessElementValid witness source", "True"),
+    "transversal object agreement preserves the result": transversal_owners_guard(
+        "observedObjects", "source == mapAtlasHomObject", "source /= mapAtlasHomObject"),
+}
+
+ORDERED_COMPOSITION_PUBLIC_SOURCE = r"""
+{-# LANGUAGE CPP #-}
+{-# LANGUAGE TypeFamilies #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--ple" @-}
+{-@ LIQUID "--higherorder" @-}
+module OrderedCompositionPublicGuard where
+import AtlasTransposal
+import OrderedAtlasTransposal
+import DomanialInsertion.Core (composePartialInverses)
+
+{-@ observed :: second:OrderedAtlasTransposal middle target -> first:OrderedAtlasTransposal source middle
+      -> source:AtlasTransposalElement source -> target:AtlasTransposalElement target
+      -> {mapOrderedAtlasTransposalObject (composeOrderedAtlasTransposals second first) source
+             == mapOrderedAtlasTransposalObject second (mapOrderedAtlasTransposalObject first source)
+           && orderedAtlasTransposalPreimage (composeOrderedAtlasTransposals second first) target
+             == composePartialInverses (orderedAtlasTransposalPreimage first) (orderedAtlasTransposalPreimage second) target
+           && (atlasTransposalPathValid (orderedAtlasTransposalTransposal (composeOrderedAtlasTransposals second first)) source
+             <=> (atlasTransposalPathValid (orderedAtlasTransposalTransposal first) source
+               && atlasTransposalPathValid (orderedAtlasTransposalTransposal second) (mapOrderedAtlasTransposalObject first source)))} @-}
+observed :: OrderedAtlasTransposal middle target -> OrderedAtlasTransposal source middle
+  -> AtlasTransposalElement source -> AtlasTransposalElement target -> ()
+observed second first source target =
+  composeOrderedAtlasTransposalsRetains second first source target `seq`
+  composeAtlasTransposalsRetains (orderedAtlasTransposalTransposal second)
+    (orderedAtlasTransposalTransposal first) source target `seq`
+  case orderedAtlasTransposalPreimage second target of
+    Nothing -> ()
+    Just _ -> ()
+"""
+
+
+def composition_action_guard(source, old, new):
+    block = "{-@ observed" + source.split("{-@ observed", 1)[1]
+    assert old in block
+    return block.replace("observed", "proofGuard").replace(old, new)
+
+
+ORDERED_COMPOSITION_PUBLIC_GUARDS = {
+    "ordered normalization preserves forward execution": composition_action_guard(ORDERED_COMPOSITION_PUBLIC_SOURCE,
+        "== mapOrderedAtlasTransposalObject second", "/= mapOrderedAtlasTransposalObject second"),
+    "ordered normalization preserves partial inverse execution": composition_action_guard(ORDERED_COMPOSITION_PUBLIC_SOURCE,
+        "== composePartialInverses", "/= composePartialInverses"),
+    "ordered normalization preserves exact path acceptance": composition_action_guard(ORDERED_COMPOSITION_PUBLIC_SOURCE,
+        "<=> (atlasTransposalPathValid", "<=> not (atlasTransposalPathValid"),
+}
+
+TRANSVERSAL_ACTION_PUBLIC_SOURCE = r"""
+{-# LANGUAGE CPP #-}
+{-# LANGUAGE TypeFamilies #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--ple" @-}
+{-@ LIQUID "--higherorder" @-}
+module TransversalActionPublicGuard where
+import AtlasTransposal
+import AtlasTransversal
+import DomanialInsertion.Core (composePartialInverses)
+
+{-@ observed :: second:AtlasTransversal middle target -> first:AtlasTransversal source middle
+      -> source:AtlasTransposalElement source -> target:AtlasTransposalElement target
+      -> {mapAtlasTransversalObject (composeAtlasTransversals second first) source
+             == mapAtlasTransversalObject second (mapAtlasTransversalObject first source)
+           && atlasTransversalPreimage (composeAtlasTransversals second first) target
+             == composePartialInverses (atlasTransversalPreimage first) (atlasTransversalPreimage second) target
+           && (atlasTransposalPathValid (atlasTransversalTransposal (composeAtlasTransversals second first)) source
+             <=> (atlasTransposalPathValid (atlasTransversalTransposal first) source
+               && atlasTransposalPathValid (atlasTransversalTransposal second) (mapAtlasTransversalObject first source)))} @-}
+observed :: AtlasTransversal middle target -> AtlasTransversal source middle
+  -> AtlasTransposalElement source -> AtlasTransposalElement target -> ()
+observed second first source target =
+  composeAtlasTransversalsRetains second first source target `seq`
+  composeAtlasTransposalsRetains (atlasTransversalTransposal second)
+    (atlasTransversalTransposal first) source target `seq`
+  case atlasTransversalPreimage second target of
+    Nothing -> ()
+    Just _ -> ()
+"""
+
+
+TRANSVERSAL_ACTION_PUBLIC_GUARDS = {
+    "transversal normalization preserves forward execution": composition_action_guard(TRANSVERSAL_ACTION_PUBLIC_SOURCE,
+        "== mapAtlasTransversalObject second", "/= mapAtlasTransversalObject second"),
+    "transversal normalization preserves partial inverse execution": composition_action_guard(TRANSVERSAL_ACTION_PUBLIC_SOURCE,
+        "== composePartialInverses", "/= composePartialInverses"),
+    "transversal normalization preserves exact path acceptance": composition_action_guard(TRANSVERSAL_ACTION_PUBLIC_SOURCE,
+        "<=> (atlasTransposalPathValid", "<=> not (atlasTransposalPathValid"),
+}
+
+TRANSVERSAL_COMPOSITION_PUBLIC_SOURCE = r"""
+{-# LANGUAGE CPP #-}
+{-# LANGUAGE TypeFamilies #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--ple" @-}
+{-@ LIQUID "--higherorder" @-}
+module TransversalCompositionPublicGuard where
+import Atlas
+import Atlas.Materialization
+import AtlasTransposal
+import AtlasTransposal.Element (transposalWitnessElementValid)
+import AtlasTransversal
+
+{-@ observedNormalized :: second:AtlasTransversal middle target -> first:AtlasTransversal source middle
+      -> {result:AtlasTransversal source target |
+           atlasTransposalSourceOwner (atlasTransversalTransposal result)
+             == atlasTransposalSourceOwner (composeAtlasTransposals (atlasTransversalTransposal second) (atlasTransversalTransposal first))
+           && atlasTransposalTargetOwner (atlasTransversalTransposal result)
+             == atlasTransposalTargetOwner (composeAtlasTransposals (atlasTransversalTransposal second) (atlasTransversalTransposal first))
+           && (TransposalCompatible (atlasTransversalTransposal result)
+             <=> TransposalCompatible (composeAtlasTransposals (atlasTransversalTransposal second) (atlasTransversalTransposal first)))} @-}
+observedNormalized :: AtlasTransversal middle target -> AtlasTransversal source middle -> AtlasTransversal source target
+observedNormalized = composeAtlasTransversals
+
+{-@ observedOwned :: witness:AtlasWitness source
+      -> first:{AtlasTransversal source middle | TransposalOwnedBy witness (atlasTransversalTransposal first)}
+      -> second:{AtlasTransversal middle target |
+           TransposalOwnedBy (atlasTransposalTargetWitness witness (atlasTransversalTransposal first)) (atlasTransversalTransposal second)}
+      -> {result:AtlasTransversal source target | TransposalOwnedBy witness (atlasTransversalTransposal result)
+           && SymbolicHomOwned witness (atlasTransversalHom result)} @-}
+observedOwned :: AtlasWitness source -> AtlasTransversal source middle -> AtlasTransversal middle target
+  -> AtlasTransversal source target
+observedOwned witness first second =
+  atlasTransversalComposeOwned witness first second `seq`
+  let result = composeAtlasTransversals second first
+  in atlasTransversalHomOwned witness result `seq` result
+
+{-@ observedObjects :: witness:AtlasWitness source
+      -> first:{AtlasTransversal source middle | TransposalOwnedBy witness (atlasTransversalTransposal first)}
+      -> second:{AtlasTransversal middle target |
+           TransposalOwnedBy (atlasTransposalTargetWitness witness (atlasTransversalTransposal first)) (atlasTransversalTransposal second)}
+      -> source:{AtlasTransposalElement source | transposalWitnessElementValid witness source}
+      -> {mapAtlasTransversalObject (composeAtlasTransversals second first) source
+           == mapAtlasHomObject witness (atlasTransversalHom (composeAtlasTransversals second first)) source} @-}
+observedObjects :: AtlasWitness source -> AtlasTransversal source middle -> AtlasTransversal middle target
+  -> AtlasTransposalElement source -> ()
+observedObjects witness first second source =
+  atlasTransversalComposeOwned witness first second `seq`
+    atlasTransversalHomObjects witness (composeAtlasTransversals second first) source
+"""
+
+
+def transversal_composition_guard(name, old, new):
+    block = TRANSVERSAL_COMPOSITION_PUBLIC_SOURCE.split("{-@ " + name, 1)[1].split("\n{-@", 1)[0]
+    assert old in block
+    return "{-@ proofGuard" + block.replace(name, "proofGuard").replace(old, new)
+
+
+TRANSVERSAL_COMPOSITION_PUBLIC_GUARDS = {
+    "transversal normalization retains its native source owner": transversal_composition_guard(
+        "observedNormalized", "== atlasTransposalSourceOwner", "/= atlasTransposalSourceOwner"),
+    "transversal normalization retains its native target owner": transversal_composition_guard(
+        "observedNormalized", "== atlasTransposalTargetOwner", "/= atlasTransposalTargetOwner"),
+    "transversal normalization retains compatibility": transversal_composition_guard(
+        "observedNormalized", "<=> TransposalCompatible", "<=> not (TransposalCompatible").replace(
+            "(atlasTransversalTransposal first)))} @-}", "(atlasTransversalTransposal first))))} @-}"),
+    "normalizing a transversal does not certify an incompatible join": r"""
+{-@ proofGuard :: second:AtlasTransversal middle target -> first:AtlasTransversal source middle
+      -> {result:AtlasTransversal source target | TransposalCompatible (atlasTransversalTransposal result)} @-}
+proofGuard :: AtlasTransversal middle target -> AtlasTransversal source middle -> AtlasTransversal source target
+proofGuard = observedNormalized
+""",
+    "transversal composition requires its first owner": transversal_composition_guard(
+        "observedOwned", "TransposalOwnedBy witness (atlasTransversalTransposal first)", "True"),
+    "transversal composition requires its second owner": transversal_composition_guard(
+        "observedOwned", "TransposalOwnedBy (atlasTransposalTargetWitness witness (atlasTransversalTransposal first)) (atlasTransversalTransposal second)", "True"),
+    "owned transversal composition retains Hom ownership": transversal_composition_guard(
+        "observedOwned", "&& SymbolicHomOwned witness (atlasTransversalHom result)", "&& not (SymbolicHomOwned witness (atlasTransversalHom result))"),
+    "transversal composition requires the recovered middle witness": r"""
+{-@ proofGuard :: witness:AtlasWitness object
+      -> first:{AtlasTransversal object object | TransposalOwnedBy witness (atlasTransversalTransposal first)}
+      -> second:{AtlasTransversal object target | TransposalOwnedBy witness (atlasTransversalTransposal second)}
+      -> {result:AtlasTransversal object target | TransposalOwnedBy witness (atlasTransversalTransposal result)} @-}
+proofGuard :: AtlasWitness object -> AtlasTransversal object object -> AtlasTransversal object target
+  -> AtlasTransversal object target
+proofGuard = observedOwned
+""",
+    "composed transversal agreement requires an accepted source": transversal_composition_guard(
+        "observedObjects", "transposalWitnessElementValid witness source", "True"),
+    "composed transversal agreement retains the mapped element": transversal_composition_guard(
+        "observedObjects", "== mapAtlasHomObject", "/= mapAtlasHomObject"),
 }
 
 TRANSVERSAL_PUBLIC_SOURCE = r"""
@@ -9481,9 +10035,13 @@ def run(pattern=None):
         check_group(COALITION_ACTION_PUBLIC_SOURCE, COALITION_ACTION_PUBLIC_GUARDS)
         check_group(COALITION_TRANSPORT_PUBLIC_SOURCE, COALITION_TRANSPORT_PUBLIC_GUARDS)
         check_group(TRANSVERSAL_PUBLIC_SOURCE, TRANSVERSAL_PUBLIC_GUARDS)
+        check_group(TRANSVERSAL_OWNERS_PUBLIC_SOURCE, TRANSVERSAL_OWNERS_PUBLIC_GUARDS)
+        check_group(TRANSVERSAL_COMPOSITION_PUBLIC_SOURCE, TRANSVERSAL_COMPOSITION_PUBLIC_GUARDS)
+        check_group(TRANSVERSAL_ACTION_PUBLIC_SOURCE, TRANSVERSAL_ACTION_PUBLIC_GUARDS)
         check_group(INSERTION_COMPOSITION_PUBLIC_SOURCE, INSERTION_COMPOSITION_PUBLIC_GUARDS)
         check_group(COALITION_OWNER_TRANSFER_SOURCE, COALITION_OWNER_TRANSFER_GUARDS)
         check_group(STABLE_PREIMAGE_PUBLIC_SOURCE, STABLE_PREIMAGE_PUBLIC_GUARDS)
+        check_group(STABLE_OWNERS_PUBLIC_SOURCE, STABLE_OWNERS_PUBLIC_GUARDS)
         check_group(PRIMITIVE_MORPHISM_SOURCE.read_text(), PRIMITIVE_MORPHISM_STORAGE_GUARDS)
         check_group(PRIMITIVE_MORPHISM_PUBLIC_SOURCE, PRIMITIVE_MORPHISM_PUBLIC_GUARDS)
         check_group(TOTAL_MAP_PUBLIC_SOURCE, TOTAL_MAP_PUBLIC_GUARDS)
@@ -9517,6 +10075,8 @@ def run(pattern=None):
         check_group(IDENTITY_OBJECT_PUBLIC_SOURCE, IDENTITY_OBJECT_PUBLIC_GUARDS)
         check_group(IDENTITY_HOM_PUBLIC_SOURCE, IDENTITY_HOM_PUBLIC_GUARDS)
         check_group(PRIMITIVE_HOM_PUBLIC_SOURCE, PRIMITIVE_HOM_PUBLIC_GUARDS)
+        check_group(SYMBOLIC_COMPOSITION_PUBLIC_SOURCE, SYMBOLIC_COMPOSITION_PUBLIC_GUARDS)
+        check_group(EXECUTION_AGREEMENT_PUBLIC_SOURCE, EXECUTION_AGREEMENT_PUBLIC_GUARDS)
         check_group(WITNESS_EQUALITY_PUBLIC_SOURCE, WITNESS_EQUALITY_PUBLIC_GUARDS)
         check_group(COMPOSITE_ACTION_PUBLIC_SOURCE, COMPOSITE_ACTION_PUBLIC_GUARDS)
         check_group(COMPOSITE_COMPONENT_PUBLIC_SOURCE, COMPOSITE_COMPONENT_PUBLIC_GUARDS)
@@ -9525,6 +10085,7 @@ def run(pattern=None):
         check_group(TRANSPOSAL_INCLUSION_PUBLIC_SOURCE, TRANSPOSAL_INCLUSION_PUBLIC_GUARDS)
         check_group(TRANSPOSAL_NATIVE_PUBLIC_SOURCE, TRANSPOSAL_NATIVE_PUBLIC_GUARDS)
         check_group(ORDERED_TRANSPOSAL_PUBLIC_SOURCE, ORDERED_TRANSPOSAL_PUBLIC_GUARDS)
+        check_group(ORDERED_COMPOSITION_PUBLIC_SOURCE, ORDERED_COMPOSITION_PUBLIC_GUARDS)
         check_group(STABLE_NORMALIZATION_PUBLIC_SOURCE, STABLE_NORMALIZATION_PUBLIC_GUARDS)
         check_group(STABLE_CODE_NORMALIZATION_PUBLIC_SOURCE, STABLE_CODE_NORMALIZATION_PUBLIC_GUARDS)
         check_group(STABLE_SCOPED_PUBLIC_SOURCE, STABLE_SCOPED_PUBLIC_GUARDS)

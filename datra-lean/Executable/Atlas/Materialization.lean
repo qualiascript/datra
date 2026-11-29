@@ -316,6 +316,22 @@ theorem Hom.compose_symbolicOwners {X Y Z : Atlas} (second : Hom Y Z) (first : H
       | primitive operation => exact hresult
       | composite third second => exact hresult
 
+/-- Symbolic simplification preserves the complete recovered target witness. -/
+-- ALIGN: ATLASHOM-SYMBOLIC-COMPOSE-TARGET.
+theorem Hom.symbolicCompose_target {X M Y : Atlas} (second : Hom M Y)
+    (first : Hom X M) (source : AtlasWitness) :
+    Hom.targetWitness source (AtlasHom.composeAtlasHoms second first) =
+      Hom.targetWitness (Hom.targetWitness source first) second := by
+  apply AtlasWitness.owner_injective
+  rw [Hom.targetWitness_owner, Hom.targetWitness_owner]
+  have hcomposed := Hom.symbolicTarget_matches (AtlasHom.composeAtlasHoms second first) source
+  have hfirst := Hom.symbolicTarget_matches first source
+  have hsecond := Hom.symbolicTarget_matches second (Hom.targetWitness source first)
+  have hnormalized := (Hom.compose_symbolicOwners second first).2.1
+  have hmiddle := Hom.targetWitness_owner first source
+  cases hs : Hom.symbolicTargetOwner second <;> cases hf : Hom.symbolicTargetOwner first <;>
+    simp_all [Hom.symbolicTargetOwner]
+
 /-- Compatibility of materialization at the supplied witness, including the
 actual owners recovered at each composition boundary. -/
 def Hom.ownersCompatible {X Y : Atlas} (source : AtlasWitness) : Hom X Y → Prop
@@ -349,6 +365,18 @@ theorem Hom.symbolicCompose_owned {X M Y : Atlas} (second : Hom M Y)
   unfold SymbolicOwned
   rw [hnormalized.1, hnormalized.2.2]
   exact (Hom.symbolicComposition_owned second first source).mpr ⟨hfirst, hsecond⟩
+
+/-- In the interpreted model the Atlas indices retain the actual owners. -/
+theorem Hom.indexed_owned {X Y : Atlas} (hom : Hom X Y) :
+    Hom.SymbolicOwned (atlasWitness X) hom := by
+  induction hom with
+  | primitive operation =>
+      exact (Hom.symbolicOwned_compatible (.primitive operation) (atlasWitness _)).mpr
+        ⟨Morphism.owners_compatible operation, (Morphism.owners operation).1⟩
+  | identity => simp [Hom.SymbolicOwned, Hom.symbolicCompatible, Hom.symbolicSourceOwner]
+  | composite second first ihSecond ihFirst =>
+      rw [Hom.symbolicComposition_owned, Hom.targetWitness_eq first (atlasWitness _) rfl]
+      exact ⟨ihFirst, ihSecond⟩
 
 /-- Concrete endpoints of a symbolic Hom. An identity-only tree retains equal
 source and target owners despite carrying neither endpoint in its syntax. -/

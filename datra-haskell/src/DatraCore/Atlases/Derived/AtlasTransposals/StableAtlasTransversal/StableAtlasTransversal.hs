@@ -10,7 +10,7 @@ module StableAtlasTransversal
   , stableAtlasTransversalTransversal
   , stableAtlasTransversalOrderedTransposal
   , stableAtlasTransversalTransposal
-  , stableAtlasTransversalHom
+  , stableAtlasTransversalHom, stableAtlasTransversalHomOwned, stableAtlasTransversalHomObjects
   , stableCoalitionSourceOwner, stableCoalitionTargetOwner, stableCoalitionOwnersEmpty
   , ScopedInsertionData, stableCoalitionInsertionData
   , scopedInsertionSource, scopedInsertionTarget, scopedInsertionValue
@@ -49,7 +49,7 @@ import StableAtlasTransversal.Internal
   , mapStableAtlasTransversalElement
   , mapStableAtlasTransversalObject
   , stableAtlasTransversal
-  , stableAtlasTransversalHom
+  , stableAtlasTransversalHom, stableAtlasTransversalHomOwned, stableAtlasTransversalHomObjects
   , stableCoalitionSourceOwner, stableCoalitionTargetOwner, stableCoalitionOwnersEmpty
   , ScopedInsertionData, stableCoalitionInsertionData
   , scopedInsertionSource, scopedInsertionTarget, scopedInsertionValue

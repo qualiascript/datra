@@ -10,16 +10,16 @@
 module AtlasTransversal
   ( AtlasTransversal
   , atlasTransversal
-  , withTransversalImage
+  , withTransversalImage, transversalImageCovered
   , atlasTransversalOrderedTransposal
   , atlasTransversalTransposal
-  , atlasTransversalHom
+  , atlasTransversalHom, atlasTransversalHomOwned, atlasTransversalHomObjects
   , atlasTransversalPreservesCoverage
   , mapAtlasTransversalCoveredPageElement
   , withAtlasTransversalCoveredImage
   , withAtlasTransversalCoveredAction
   , identityAtlasTransversal
-  , composeAtlasTransversals
+  , composeAtlasTransversals, composeAtlasTransversalsRetains, atlasTransversalComposeOwned
   , mapAtlasTransversalObject
   , atlasTransversalPreimage
   , atlasTransversalLeftInverse
@@ -33,8 +33,8 @@ module AtlasTransversal
 import AtlasTransversal.Internal
   ( AtlasTransversal
   , atlasTransversal
-  , withTransversalImage
-  , atlasTransversalHom
+  , withTransversalImage, transversalImageCovered
+  , atlasTransversalHom, atlasTransversalHomOwned, atlasTransversalHomObjects
   , atlasTransversalLeftInverse
   , atlasTransversalOrderedTransposal
   , atlasTransversalPagination
@@ -42,7 +42,7 @@ import AtlasTransversal.Internal
   , atlasTransversalPreservesOrder
   , atlasTransversalPreservesCoverage
   , atlasTransversalTransposal
-  , composeAtlasTransversals
+  , composeAtlasTransversals, composeAtlasTransversalsRetains, atlasTransversalComposeOwned
   , identityAtlasTransversal
   , mapAtlasTransversalArrow
   , mapAtlasTransversalCoveredPageElement

@@ -87,6 +87,40 @@ theorem normalized_expansion_owners {Object : Type*}
             (middle.expandPrimitives @operation) (first.expandPrimitives @operation)
           exact congruent.trans ⟨assoc.1.symm, assoc.2.1.symm, assoc.2.2.symm⟩
 
+/-- Normalizing ordered composition preserves every raw native callback,
+including failed inverse lookups and rejected execution paths. -/
+-- ALIGN: ATLAS-ORDERED-NORMALIZED-ACTION.
+theorem normalized_expansion_actions {Object : Type*}
+    {Outer Native : Object → Object → Type*} {Raw : Object → Type*}
+    (operation : ∀ {X Y}, Outer X Y → AtlasHom Native X Y)
+    (domain : ∀ {X Y}, Native X Y → Raw X → Prop)
+    (forward : ∀ {X Y}, Native X Y → Raw X → Raw Y)
+    (backward : ∀ {X Y}, Native X Y → Raw Y → Option (Raw X))
+    {X M Y} (first : AtlasHom Outer X M) : ∀ second : AtlasHom Outer M Y,
+    mapObject @forward ((AtlasHom.composeAtlasHoms second first).expandPrimitives @operation) =
+      (fun source => mapObject @forward (second.expandPrimitives @operation)
+        (mapObject @forward (first.expandPrimitives @operation) source)) ∧
+    preimage @backward ((AtlasHom.composeAtlasHoms second first).expandPrimitives @operation) =
+      (fun target => (preimage @backward (second.expandPrimitives @operation) target).bind
+        (preimage @backward (first.expandPrimitives @operation))) ∧
+    pathValid @domain @forward ((AtlasHom.composeAtlasHoms second first).expandPrimitives @operation) =
+      (fun source => pathValid @domain @forward (first.expandPrimitives @operation) source ∧
+        pathValid @domain @forward (second.expandPrimitives @operation)
+          (mapObject @forward (first.expandPrimitives @operation) source)) := by
+  induction first with
+  | identity =>
+      intro second
+      cases second <;> simp [AtlasHom.composeAtlasHoms, AtlasHom.expandPrimitives,
+        mapObject, preimage, pathValid]
+  | primitive value =>
+      intro second
+      cases second <;> simp [AtlasHom.composeAtlasHoms, AtlasHom.expandPrimitives,
+        mapObject, preimage, pathValid]
+  | composite middle first ihMiddle _ =>
+      intro second
+      cases second <;> simp_all [AtlasHom.composeAtlasHoms, AtlasHom.expandPrimitives,
+        mapObject, preimage, pathValid, Option.bind_assoc, and_assoc]
+
 end Datra.Executable.TransposalPath
 
 namespace Datra.Executable.Atlas
@@ -169,6 +203,21 @@ end Datra.Executable.Atlas
 namespace Datra.Executable.TransposalPath
 
 open Atlas
+
+/-- Expanded ordered syntax inherits native execution agreement. -/
+-- ALIGN: ATLAS-ORDERED-INCLUDED-HOM-OBJECT.
+theorem expanded_includeHom_objects {Outer Native : Atlas → Atlas → Type*}
+    (operation : ∀ {X Y}, Outer X Y → AtlasHom Native X Y)
+    (primitiveHom : ∀ {X Y}, Native X Y → Atlas.Hom X Y)
+    (forward : ∀ {X Y}, Native X Y → TransposalElementData X → TransposalElementData Y)
+    (primitiveAgrees : ∀ {X Y} (primitive : Native X Y) (source : X.TransposalElement),
+      forward primitive (TransposalElementData.ofElement source) =
+        TransposalElementData.ofElement (TransposalElement.mapHom (primitiveHom primitive) source))
+    {X Y} (arrow : AtlasHom Outer X Y) (source : X.TransposalElement) :
+    mapObject @forward (arrow.expandPrimitives @operation) (TransposalElementData.ofElement source) =
+      TransposalElementData.ofElement (TransposalElement.mapHom
+        (includeHom @primitiveHom (arrow.expandPrimitives @operation)) source) :=
+  includeHom_objects @primitiveHom @forward @primitiveAgrees (arrow.expandPrimitives @operation) source
 
 /-- Ordered inclusion consumes the retained owner certificate of its expanded
 native syntax, through the same inclusion theorem as an ordinary transposal. -/

@@ -3335,7 +3335,6 @@ testOrderedAtlasTransposal =
                     ordered =
                       orderedAtlasTransposal transposal (\_ _ -> ())
                     composed = ordered Category.. ordered
-                    includedIdentity = Category.id Category.. composed
                     leftElement = atlasTransposalElement witness left
                     rightElement = atlasTransposalElement witness right
                     wrappedIdentity =
@@ -3343,18 +3342,22 @@ testOrderedAtlasTransposal =
                     wrappedComposite =
                       orderedAtlasTransposal (transposal Category.. transposal) (\_ _ -> ())
                     examples =
-                      [ ("left identity", includedIdentity)
-                      , ("right identity", composed Category.. Category.id)
-                      , ("reassociation", ordered Category.. composed)
-                      , ("wrapped identity", wrappedIdentity Category.. composed)
-                      , ("wrapped native composition", wrappedComposite Category.. composed)
-                      , ("identity-only native tree", wrappedIdentity Category.. wrappedIdentity)
+                      [ ("left identity", Category.id, composed)
+                      , ("right identity", composed, Category.id)
+                      , ("both identities", Category.id, Category.id)
+                      , ("reassociation", ordered, composed)
+                      , ("wrapped identity", wrappedIdentity, composed)
+                      , ("wrapped native composition", wrappedComposite, composed)
+                      , ("identity-only native tree", wrappedIdentity, wrappedIdentity)
                       ]
                 assert "ordered transposal test source is strictly ordered"
                   (atlasTransposalElementLT leftElement rightElement)
-                mapM_ (\(label, candidate) -> do
-                  let mappedLeft = mapOrderedAtlasTransposalObject candidate leftElement
+                mapM_ (\(label, second, first) -> do
+                  let candidate = second Category.. first
+                      mappedLeft = mapOrderedAtlasTransposalObject candidate leftElement
                       mappedRight = mapOrderedAtlasTransposalObject candidate rightElement
+                  composeOrderedAtlasTransposalsRetains second first leftElement mappedLeft `seq` pure ()
+                  composeOrderedAtlasTransposalsRetains second first rightElement mappedRight `seq` pure ()
                   orderedAtlasTransposalPreservesOrder
                     candidate leftElement rightElement `seq` pure ()
                   orderedAtlasTransposalOwnedOrder witness
@@ -3390,7 +3393,7 @@ testAtlasTransversal =
                       atlasTransposal
                         witness
                         identityAtlasHom
-                        Just
+                        (\element -> if atlasTransposalElementValid witness element then Just element else Nothing)
                         (const ())
                     ordered =
                       orderedAtlasTransposal transposal (\_ _ -> ())
@@ -3411,6 +3414,37 @@ testAtlasTransversal =
                         ()
                     mappedCovered =
                       mapAtlasTransversalCoveredPageElement composed covered
+                    source = atlasTransposalElement witness region
+                    outside = atlasTransposalElement witness
+                      (RawPageElement.PageElement 0 (finiteOrdinal 100) [finiteOrdinal 100]
+                        (RawPageElement.pageElementCell region))
+                    pairs =
+                      [ ("left identity", identityAtlasTransversal, composed)
+                      , ("right identity", composed, identityAtlasTransversal)
+                      , ("both identities", identityAtlasTransversal, identityAtlasTransversal)
+                      , ("reassociation", transversal, composed)
+                      , ("composite second", composed, transversal)
+                      ]
+                assert "transversal inverse regression target is outside its owner"
+                  (not (atlasTransposalElementValid witness outside))
+                assert "primitive transversal rejects an inverse outside its image"
+                  (atlasTransversalPreimage transversal outside == Nothing)
+                mapM_ (\(label, second, first) -> do
+                  let candidate = composeAtlasTransversals second first
+                  mapM_ (\input -> do
+                    let sequential = mapAtlasTransversalObject second (mapAtlasTransversalObject first input)
+                    mapM_ (\target -> do
+                      composeAtlasTransversalsRetains second first input target `seq` pure ()
+                      assert ("transversal normalized inverse matches sequential lookup: " ++ label)
+                        (atlasTransversalPreimage candidate target ==
+                          (atlasTransversalPreimage second target >>= atlasTransversalPreimage first))) [source, outside]
+                    assert ("transversal normalized forward map matches sequential execution: " ++ label)
+                      (mapAtlasTransversalObject candidate input == sequential)
+                    assert ("transversal normalized path acceptance matches both stages: " ++ label)
+                      (atlasTransposalPathValid (atlasTransversalTransposal candidate) input ==
+                        (atlasTransposalPathValid (atlasTransversalTransposal first) input &&
+                          atlasTransposalPathValid (atlasTransversalTransposal second) (mapAtlasTransversalObject first input))))
+                    [source, outside]) pairs
                 withAtlasCoveredPageElement mappedCovered $ \mapped datum ->
                   assert "transversals preserve covered final-region page elements"
                     ( pageElementPage mapped == 2
@@ -3458,6 +3492,13 @@ testStableAtlasTransversal =
           stableAtlasTransversalPreservesExtent composed `seq`
             assert "stable Atlas transversals send extent to extent"
               (mappedOrigin == originElement)
+          mapM_ (\arrow -> do
+            stableAtlasTransversalHomOwned witness arrow `seq` pure ()
+            stableAtlasTransversalHomObjects witness arrow originElement `seq` pure ()
+            assert "stable native execution agrees with its included Hom"
+              (mapStableAtlasTransversalObject arrow originElement ==
+                mapAtlasHomObject witness (stableAtlasTransversalHom arrow) originElement))
+            [identityStableAtlasTransversal, stable, composed]
 
 testCoalitionCanonicalCodes :: IO ()
 testCoalitionCanonicalCodes =

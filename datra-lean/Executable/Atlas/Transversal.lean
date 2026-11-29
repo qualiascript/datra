@@ -135,6 +135,31 @@ def underlying {X Y : Atlas} : Transversal X Y → OrderedTransposal X Y
   | .identity => .identity
   | .composite second first => OrderedTransposal.comp second.underlying first.underlying
 
+-- ALIGN: ATLAS-TRANSVERSAL-CONSTRUCTOR-OWNERS.
+theorem constructor_owners {X Y : Atlas} (ordered : OrderedTransposal X Y)
+    (preserves : (c : X.CertifiedCoveredElement) →
+      {w : Y.CoverageWitness // w.Valid ∧ transversalImageCovered ordered c w = true}) :
+    (atlasTransversal ordered preserves).underlying = ordered ∧
+      Hom.SymbolicOwned (atlasWitness X) ordered.underlying.hom ∧
+      Hom.targetOwner (atlasWitness X) ordered.underlying.hom = atlasOwner Y := by
+  refine ⟨rfl, Hom.indexed_owned _, ?_⟩
+  rw [← Hom.targetWitness_owner, Hom.targetWitness_eq _ _ rfl]
+  rfl
+
+-- ALIGN: ATLAS-TRANSVERSAL-INCLUDED-HOM-OWNERS.
+theorem hom_owned {X Y : Atlas} (arrow : Transversal X Y) :
+    Hom.SymbolicOwned (atlasWitness X) arrow.underlying.underlying.hom ∧
+      Hom.targetOwner (atlasWitness X) arrow.underlying.underlying.hom = atlasOwner Y := by
+  refine ⟨Hom.indexed_owned _, ?_⟩
+  rw [← Hom.targetWitness_owner, Hom.targetWitness_eq _ _ rfl]
+  rfl
+
+-- ALIGN: ATLAS-TRANSVERSAL-INCLUDED-HOM-OBJECT.
+theorem hom_objects {X Y : Atlas} (arrow : Transversal X Y) (source : X.TransposalElement) :
+    arrow.underlying.mapObject source =
+      TransposalElement.mapHom arrow.underlying.underlying.hom source :=
+  arrow.underlying.underlying.object_eq source
+
 def mapCovered {X Y : Atlas} (f : Transversal X Y)
     (c : X.CertifiedCoveredElement) : Y.CertifiedCoveredElement :=
   (transversalCoveredAction f).resolve c
@@ -264,3 +289,97 @@ theorem toSemantics_comp {X Y Z : Atlas} (second : Transversal Y Z) (first : Tra
 
 end Transversal
 end Datra.Executable.Atlas
+
+namespace Datra.Executable.TransposalPath
+
+/-- Transversal inclusion normalizes ordered composition, then expands it
+into the native syntax whose composition retains its nodes. -/
+def transversalNative {Object : Type*}
+    {Outer Ordered Native : Object → Object → Type*}
+    (orderedOperation : ∀ {X Y}, Outer X Y → AtlasHom Ordered X Y)
+    (nativeOperation : ∀ {X Y}, Ordered X Y → AtlasHom Native X Y)
+    {X Y} (arrow : AtlasHom Outer X Y) : AtlasHom Native X Y :=
+  (arrow.expandNormalized @orderedOperation).expandPrimitives @nativeOperation
+
+theorem transversalNative_compose {Object : Type*}
+    {Outer Ordered Native : Object → Object → Type*}
+    (orderedOperation : ∀ {X Y}, Outer X Y → AtlasHom Ordered X Y)
+    (nativeOperation : ∀ {X Y}, Ordered X Y → AtlasHom Native X Y)
+    {X M Y} (first : AtlasHom Outer X M) (second : AtlasHom Outer M Y) :
+    transversalNative @orderedOperation @nativeOperation (AtlasHom.composeAtlasHoms second first) =
+      (AtlasHom.composeAtlasHoms (second.expandNormalized @orderedOperation)
+        (first.expandNormalized @orderedOperation)).expandPrimitives @nativeOperation := by
+  simp only [transversalNative, AtlasHom.expandNormalized_compose]
+
+-- ALIGN: ATLAS-TRANSVERSAL-NORMALIZED-OWNERS.
+theorem transversal_normalized_owners {Object : Type*}
+    {Outer Ordered Native : Object → Object → Type*} {Owner : Type*}
+    (orderedOperation : ∀ {X Y}, Outer X Y → AtlasHom Ordered X Y)
+    (nativeOperation : ∀ {X Y}, Ordered X Y → AtlasHom Native X Y)
+    (sourceOf targetOf : ∀ {X Y}, Native X Y → Owner)
+    {X M Y} (second : AtlasHom Outer M Y) (first : AtlasHom Outer X M) :
+    SameOwners @sourceOf @targetOf
+      (transversalNative @orderedOperation @nativeOperation (AtlasHom.composeAtlasHoms second first))
+      (.composite (transversalNative @orderedOperation @nativeOperation second)
+        (transversalNative @orderedOperation @nativeOperation first)) := by
+  rw [transversalNative_compose]
+  exact normalized_expansion_owners @nativeOperation @sourceOf @targetOf
+    (first.expandNormalized @orderedOperation) (second.expandNormalized @orderedOperation)
+
+/-- Both inclusion stages preserve sequential raw execution when the outer
+transversal composition removes identities and reassociates its syntax. -/
+-- ALIGN: ATLAS-TRANSVERSAL-NORMALIZED-ACTION.
+theorem transversal_normalized_actions {Object : Type*}
+    {Outer Ordered Native : Object → Object → Type*} {Raw : Object → Type*}
+    (orderedOperation : ∀ {X Y}, Outer X Y → AtlasHom Ordered X Y)
+    (nativeOperation : ∀ {X Y}, Ordered X Y → AtlasHom Native X Y)
+    (domain : ∀ {X Y}, Native X Y → Raw X → Prop)
+    (forward : ∀ {X Y}, Native X Y → Raw X → Raw Y)
+    (backward : ∀ {X Y}, Native X Y → Raw Y → Option (Raw X))
+    {X M Y} (second : AtlasHom Outer M Y) (first : AtlasHom Outer X M) :
+    mapObject @forward (transversalNative @orderedOperation @nativeOperation (AtlasHom.composeAtlasHoms second first)) =
+      (fun source => mapObject @forward (transversalNative @orderedOperation @nativeOperation second)
+        (mapObject @forward (transversalNative @orderedOperation @nativeOperation first) source)) ∧
+    preimage @backward (transversalNative @orderedOperation @nativeOperation (AtlasHom.composeAtlasHoms second first)) =
+      (fun target => (preimage @backward (transversalNative @orderedOperation @nativeOperation second) target).bind
+        (preimage @backward (transversalNative @orderedOperation @nativeOperation first))) ∧
+    pathValid @domain @forward (transversalNative @orderedOperation @nativeOperation (AtlasHom.composeAtlasHoms second first)) =
+      (fun source => pathValid @domain @forward (transversalNative @orderedOperation @nativeOperation first) source ∧
+        pathValid @domain @forward (transversalNative @orderedOperation @nativeOperation second)
+          (mapObject @forward (transversalNative @orderedOperation @nativeOperation first) source)) := by
+  rw [transversalNative_compose]
+  exact normalized_expansion_actions @nativeOperation @domain @forward @backward
+    (first.expandNormalized @orderedOperation) (second.expandNormalized @orderedOperation)
+
+-- ALIGN: ATLAS-TRANSVERSAL-COMPOSE-OWNED.
+theorem transversal_compose_owned {Object : Type*}
+    {Outer Ordered Native : Object → Object → Type*} {Evidence : Object → Type*} {Owner : Type*}
+    (orderedOperation : ∀ {X Y}, Outer X Y → AtlasHom Ordered X Y)
+    (nativeOperation : ∀ {X Y}, Ordered X Y → AtlasHom Native X Y)
+    (primitiveEvidence : ∀ {X Y}, Native X Y → Evidence Y)
+    (owner : ∀ {X}, Evidence X → Owner)
+    (sourceOf : ∀ {X Y}, Native X Y → Owner)
+    {X M Y} (first : AtlasHom Outer X M) (second : AtlasHom Outer M Y) (witness : Evidence X)
+    (firstCompatible : OwnersCompatible @sourceOf (fun operation => owner (primitiveEvidence operation))
+      (transversalNative @orderedOperation @nativeOperation first))
+    (secondCompatible : OwnersCompatible @sourceOf (fun operation => owner (primitiveEvidence operation))
+      (transversalNative @orderedOperation @nativeOperation second))
+    (firstOwner : sourceOwner @sourceOf (transversalNative @orderedOperation @nativeOperation first) = none ∨
+      sourceOwner @sourceOf (transversalNative @orderedOperation @nativeOperation first) = some (owner witness))
+    (secondOwner : sourceOwner @sourceOf (transversalNative @orderedOperation @nativeOperation second) = none ∨
+      sourceOwner @sourceOf (transversalNative @orderedOperation @nativeOperation second) =
+        some (owner ((transversalNative @orderedOperation @nativeOperation first).targetEvidence @primitiveEvidence witness))) :
+    OwnersCompatible @sourceOf (fun operation => owner (primitiveEvidence operation))
+      (transversalNative @orderedOperation @nativeOperation (AtlasHom.composeAtlasHoms second first)) ∧
+      (sourceOwner @sourceOf (transversalNative @orderedOperation @nativeOperation (AtlasHom.composeAtlasHoms second first)) = none ∨
+        sourceOwner @sourceOf (transversalNative @orderedOperation @nativeOperation (AtlasHom.composeAtlasHoms second first)) =
+          some (owner witness)) := by
+  have joined := ownerCompatible_comp @primitiveEvidence @owner @sourceOf
+    (transversalNative @orderedOperation @nativeOperation first)
+    (transversalNative @orderedOperation @nativeOperation second) witness
+    firstCompatible secondCompatible firstOwner secondOwner
+  have normalized := transversal_normalized_owners @orderedOperation @nativeOperation
+    @sourceOf (fun operation => owner (primitiveEvidence operation)) second first
+  exact ⟨normalized.2.2.mpr joined.1, by simpa only [normalized.1] using joined.2⟩
+
+end Datra.Executable.TransposalPath

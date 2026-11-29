@@ -3,6 +3,8 @@
 {-# LANGUAGE RankNTypes #-}
 {-# LANGUAGE RoleAnnotations #-}
 {-# LANGUAGE TypeFamilies #-}
+{-# LANGUAGE ScopedTypeVariables #-}
+{-# LANGUAGE TypeApplications #-}
 -- GHC does not count names referenced only by LiquidHaskell specifications.
 {-# OPTIONS_GHC -Wno-unused-imports #-}
 #include "../../../../LiquidPlugin.h"
@@ -20,14 +22,14 @@ module AtlasTransversal.Internal
   , transversalImageCovered
   , atlasTransversalOrderedTransposal
   , atlasTransversalTransposal
-  , atlasTransversalHom
+  , atlasTransversalHom, atlasTransversalHomOwned, atlasTransversalHomObjects
   , atlasTransversalPreservesCoverage
   , mapAtlasTransversalCoveredPageElement
   , withAtlasTransversalCoveredImage
   , withAtlasTransversalCoveredAction
   , atlasTransversalSize
   , identityAtlasTransversal
-  , composeAtlasTransversals
+  , composeAtlasTransversals, composeAtlasTransversalsRetains, atlasTransversalComposeOwned
   , mapAtlasTransversalObject
   , atlasTransversalPreimage
   , atlasTransversalLeftInverse
@@ -42,11 +44,11 @@ import Atlas
   ( Atlas
   , AtlasHom
   , AtlasMorphismImage
-  , AtlasObject
+  , AtlasObject, AtlasObjectEquality (..)
   , AtlasObjectCellData
   , AtlasObjectPaginationScope
   , AtlasWitness
-  , atlasWitness
+  , atlasWitness, atlasWitnessOwner, atlasOwner
   , withAtlasMorphismImage
   )
 import AtlasCoveredPageElement
@@ -59,18 +61,25 @@ import AtlasCoveredPageElement
   , coveredPageElementValid
   , atlasCoveredPageElementWitness
   )
-import AtlasTransposal (AtlasTransposal, AtlasTransposalElement)
+import Atlas.Materialization (homTargetOwner)
+import AtlasTransposal
+  (AtlasTransposal, AtlasTransposalElement, atlasTransposalSourceOwner, atlasTransposalTargetOwner, atlasTransposalTargetWitness,
+   mapAtlasHomObject, composeAtlasTransposals, atlasTransposalCompositionOwners,
+   atlasTransposalOwnersAssociativity, atlasTransposalComposeOwned, atlasTransposalAssociativity,
+   mapAtlasTransposalObject, atlasTransposalPreimage, atlasTransposalPathValid,
+   identityAtlasTransposal, identityAtlasTransposalRetains)
+import AtlasTransposal.Element (transposalWitnessElementValid)
 import Control.Category (Category (..))
 import DomanialInsertion (applyInsertion)
 import OrderedAtlasTransposal
   ( OrderedAtlasTransposal
-  , composeOrderedAtlasTransposals
+  , composeOrderedAtlasTransposals, composeOrderedAtlasTransposalsRetains
   , identityOrderedAtlasTransposal
   , mapOrderedAtlasTransposalArrow
   , mapOrderedAtlasTransposalData
   , mapOrderedAtlasTransposalElement
   , mapOrderedAtlasTransposalObject
-  , orderedAtlasTransposalHom
+  , orderedAtlasTransposalHom, orderedAtlasTransposalHomOwned, orderedAtlasTransposalHomObjects
   , orderedAtlasTransposalLeftInverse
   , orderedAtlasTransposalPagination
   , orderedAtlasTransposalPreimage
@@ -92,8 +101,8 @@ import Prelude hiding ((.), id)
 type role AtlasTransversal nominal nominal
 data AtlasTransversal source target where
   PrimitiveAtlasTransversal
-    :: TransversalAction sa ss sd so sf ta ts td to tf
-    -> AtlasTransversal (AtlasObject sa ss sd) (AtlasObject ta ts td)
+    :: TransversalAction source target sa ss sd so sf ta ts td to tf
+    -> AtlasTransversal source target
   IdentityAtlasTransversal
     :: AtlasTransversal object object
   CompositeAtlasTransversal
@@ -101,46 +110,67 @@ data AtlasTransversal source target where
     -> AtlasTransversal source middle
     -> AtlasTransversal source target
 
+-- | The ordered action belongs to the exact source and target allocations.
+{-@ predicate TransversalOwners S T O =
+      TransposalCompatible (orderedAtlasTransposalTransposal O)
+      && (atlasTransposalSourceOwner (orderedAtlasTransposalTransposal O) == Nothing
+           || atlasTransposalSourceOwner (orderedAtlasTransposalTransposal O) == Just (atlasOwner S))
+      && ((atlasTransposalTargetOwner (orderedAtlasTransposalTransposal O) == Nothing && atlasOwner S == atlasOwner T)
+           || atlasTransposalTargetOwner (orderedAtlasTransposalTransposal O) == Just (atlasOwner T)) @-}
+
 -- | A primitive action keeps its exact-image coverage law in the stored
 -- field, so the law survives elimination of the outer categorical syntax.
-type role TransversalAction nominal nominal nominal nominal nominal nominal nominal nominal nominal nominal
-{-@ data TransversalAction sa ss sd so sf ta ts td to tf = TransversalAction
-      { transversalSource :: Atlas sa ss sd so sf
+type role TransversalAction nominal nominal nominal nominal nominal nominal nominal nominal nominal nominal nominal nominal
+{-@ data TransversalAction source target sa ss sd so sf ta ts td to tf = TransversalAction
+      { transversalSourceEquality :: AtlasObjectEquality source sa ss sd
+      , transversalTargetEquality :: AtlasObjectEquality target ta ts td
+      , transversalSource :: Atlas sa ss sd so sf
       , transversalTarget :: Atlas ta ts td to tf
-      , transversalOrdered :: OrderedAtlasTransposal (AtlasObject sa ss sd) (AtlasObject ta ts td)
+      , transversalOrdered :: {ordered:OrderedAtlasTransposal source target |
+           TransversalOwners transversalSource transversalTarget ordered}
       , transversalCoverage :: covered:CoveredPageElement sa ss sd
           -> {witness:CoverageWitness ta ts td |
-                transversalImageCovered transversalSource transversalTarget transversalOrdered covered witness}
+                transversalImageCoveredFor transversalSourceEquality transversalTargetEquality transversalSource transversalTarget transversalOrdered covered witness}
       } @-}
-data TransversalAction sa ss sd so sf ta ts td to tf = TransversalAction
-  { transversalSource :: Atlas sa ss sd so sf
+data TransversalAction source target sa ss sd so sf ta ts td to tf = TransversalAction
+  { transversalSourceEquality :: AtlasObjectEquality source sa ss sd
+  , transversalTargetEquality :: AtlasObjectEquality target ta ts td
+  , transversalSource :: Atlas sa ss sd so sf
   , transversalTarget :: Atlas ta ts td to tf
-  , transversalOrdered :: OrderedAtlasTransposal (AtlasObject sa ss sd) (AtlasObject ta ts td)
-  , transversalCoverage :: CoveredPageElement sa ss sd
-      -> CoverageWitness ta ts td
+  , transversalOrdered :: OrderedAtlasTransposal source target
+  , transversalCoverage :: CoveredPageElement sa ss sd -> CoverageWitness ta ts td
   }
 
 -- | A materialized dependent image shared by the coverage predicate and
 -- the mapper. Its cell index remains existential rather than being erased.
-type role TransversalImage nominal
-data TransversalImage target where
-  TransversalImage
-    :: PageElement (AtlasObjectPaginationScope target) object
-    -> AtlasObjectCellData target object
-    -> TransversalImage target
+type role TransversalImage nominal nominal
+{-@ data TransversalImage scope cellData where
+      TransversalImage :: forall scope cellData object.
+        occurrence:PageElement scope object -> datum:cellData object -> TransversalImage scope cellData @-}
+data TransversalImage scope cellData where
+  TransversalImage :: forall scope cellData object.
+    PageElement scope object -> cellData object -> TransversalImage scope cellData
 
 {-@ opaque-reflect transversalImage @-}
 transversalImage
-  :: Atlas sa ss sd so sf
-  -> OrderedAtlasTransposal (AtlasObject sa ss sd) target
-  -> CoveredPageElement sa ss sd
-  -> TransversalImage target
-transversalImage sourceAtlas ordered covered =
+  :: AtlasWitness source -> OrderedAtlasTransposal source target
+  -> AtlasCoveredPageElement source
+  -> TransversalImage (AtlasObjectPaginationScope target) (AtlasObjectCellData target)
+transversalImage sourceWitness ordered covered =
   withAtlasCoveredPageElement covered $ \sourceOccurrence sourceDatum ->
   withAtlasMorphismImage
-    (mapOrderedAtlasTransposalData (atlasWitness sourceAtlas) ordered sourceOccurrence) $
+    (mapOrderedAtlasTransposalData sourceWitness ordered sourceOccurrence) $
       \targetOccurrence insertion ->
         TransversalImage targetOccurrence (applyInsertion insertion sourceDatum)
+
+-- | Reindex the same image through the retained object equalities.
+{-@ opaque-reflect transversalImageFor @-}
+transversalImageFor
+  :: AtlasObjectEquality source sa ss sd -> AtlasObjectEquality target ta ts td
+  -> Atlas sa ss sd so sf -> OrderedAtlasTransposal source target
+  -> CoveredPageElement sa ss sd -> TransversalImage ts td
+transversalImageFor AtlasObjectEquality AtlasObjectEquality sourceAtlas ordered covered =
+  transversalImage (atlasWitness sourceAtlas) ordered covered
 
 -- | Inspect the exact dependent datum produced by an ordered transposal.
 -- Both the preservation contract and the runtime mapper use this operation.
@@ -154,7 +184,7 @@ withTransversalImage
         -> AtlasObjectCellData target object -> result)
   -> result
 withTransversalImage sourceAtlas ordered covered useImage =
-  case transversalImage sourceAtlas ordered covered of
+  case transversalImage (atlasWitness sourceAtlas) ordered covered of
     TransversalImage occurrence datum -> useImage occurrence datum
 
 -- | Coverage is required for the actual image, not arbitrary target data.
@@ -170,9 +200,17 @@ transversalImageCovered
   -> CoverageWitness targetAtlasScope targetScope targetCellData
   -> Bool
 transversalImageCovered sourceAtlas targetAtlas ordered covered witness =
-  case transversalImage sourceAtlas ordered covered of
-    TransversalImage occurrence datum ->
-      coverageWitnessCovers targetAtlas occurrence datum witness
+  transversalImageCoveredFor AtlasObjectEquality AtlasObjectEquality sourceAtlas targetAtlas ordered covered witness
+
+{-@ reflect transversalImageCoveredFor @-}
+transversalImageCoveredFor
+  :: AtlasObjectEquality source sa ss sd -> AtlasObjectEquality target ta ts td
+  -> Atlas sa ss sd so sf -> Atlas ta ts td to tf
+  -> OrderedAtlasTransposal source target -> CoveredPageElement sa ss sd
+  -> CoverageWitness ta ts td -> Bool
+transversalImageCoveredFor sourceEquality targetEquality sourceAtlas targetAtlas ordered covered witness =
+  case transversalImageFor sourceEquality targetEquality sourceAtlas ordered covered of
+    TransversalImage occurrence datum -> coverageWitnessCovers targetAtlas occurrence datum witness
 
 -- | Add the covered-page-element clause to an ordered Atlas transposal.
 -- The callback supplies evidence for the computed image of each covered source.
@@ -182,17 +220,20 @@ atlasTransversal
        sourceAtlasScope sourceScope sourceCellData sourceOrigin sourceFinal
   -> targetAtlas:Atlas
        targetAtlasScope targetScope targetCellData targetOrigin targetFinal
-  -> ordered:OrderedAtlasTransposal
+  -> ordered:{OrderedAtlasTransposal
        (AtlasObject sourceAtlasScope sourceScope sourceCellData)
-       (AtlasObject targetAtlasScope targetScope targetCellData)
+       (AtlasObject targetAtlasScope targetScope targetCellData) |
+       TransversalOwners sourceAtlas targetAtlas ordered}
   -> preservesCoverage:(covered:CoveredPageElement sourceAtlasScope sourceScope sourceCellData
        -> { witness:CoverageWitness targetAtlasScope targetScope targetCellData |
             transversalImageCovered sourceAtlas targetAtlas ordered covered witness })
-  -> AtlasTransversal
+  -> {result:AtlasTransversal
        (AtlasObject sourceAtlasScope sourceScope sourceCellData)
-       (AtlasObject targetAtlasScope targetScope targetCellData)
+       (AtlasObject targetAtlasScope targetScope targetCellData) |
+       atlasTransversalOrderedTransposal result == ordered}
 @-}
 -- ALIGN: ATLAS-TRANSVERSAL-INTERPRETATION.
+-- ALIGN: ATLAS-TRANSVERSAL-CONSTRUCTOR-OWNERS.
 atlasTransversal
   :: Atlas
        sourceAtlasScope sourceScope sourceCellData sourceOrigin sourceFinal
@@ -207,9 +248,10 @@ atlasTransversal
        (AtlasObject sourceAtlasScope sourceScope sourceCellData)
        (AtlasObject targetAtlasScope targetScope targetCellData)
 atlasTransversal sourceAtlas targetAtlas ordered preservesCoverage =
-  PrimitiveAtlasTransversal (TransversalAction sourceAtlas targetAtlas ordered preservesCoverage)
+  PrimitiveAtlasTransversal (TransversalAction AtlasObjectEquality AtlasObjectEquality sourceAtlas targetAtlas ordered preservesCoverage)
 
 -- | Forget the coverage condition while retaining injectivity and order.
+{-@ reflect atlasTransversalOrderedTransposal @-}
 atlasTransversalOrderedTransposal
   :: AtlasTransversal source target
   -> OrderedAtlasTransposal source target
@@ -224,35 +266,56 @@ atlasTransversalOrderedTransposal
       (atlasTransversalOrderedTransposal first)
 
 -- | Include a transversal into the category of Atlas transposals.
+{-@ reflect atlasTransversalTransposal @-}
 atlasTransversalTransposal
   :: AtlasTransversal source target
   -> AtlasTransposal source target
-atlasTransversalTransposal =
-  orderedAtlasTransposalTransposal . atlasTransversalOrderedTransposal
+atlasTransversalTransposal arrow =
+  orderedAtlasTransposalTransposal (atlasTransversalOrderedTransposal arrow)
 
 -- | Include a transversal all the way into the Atlas category.
+{-@ reflect atlasTransversalHom @-}
 atlasTransversalHom
   :: AtlasTransversal source target
   -> AtlasHom source target
-atlasTransversalHom =
-  orderedAtlasTransposalHom . atlasTransversalOrderedTransposal
+atlasTransversalHom arrow =
+  orderedAtlasTransposalHom (atlasTransversalOrderedTransposal arrow)
+
+-- ALIGN: ATLAS-TRANSVERSAL-INCLUDED-HOM-OWNERS.
+{-@ atlasTransversalHomOwned :: witness:AtlasWitness source
+      -> arrow:{AtlasTransversal source target | TransposalOwnedBy witness (atlasTransversalTransposal arrow)}
+      -> {SymbolicHomOwned witness (atlasTransversalHom arrow)
+           && homTargetOwner witness (atlasTransversalHom arrow)
+                == atlasWitnessOwner (atlasTransposalTargetWitness witness (atlasTransversalTransposal arrow))} @-}
+atlasTransversalHomOwned :: AtlasWitness source -> AtlasTransversal source target -> ()
+atlasTransversalHomOwned witness arrow =
+  orderedAtlasTransposalHomOwned witness (atlasTransversalOrderedTransposal arrow)
+
+-- ALIGN: ATLAS-TRANSVERSAL-INCLUDED-HOM-OBJECT.
+{-@ atlasTransversalHomObjects :: witness:AtlasWitness source
+      -> arrow:{AtlasTransversal source target | TransposalOwnedBy witness (atlasTransversalTransposal arrow)}
+      -> source:{AtlasTransposalElement source | transposalWitnessElementValid witness source}
+      -> {mapAtlasTransversalObject arrow source == mapAtlasHomObject witness (atlasTransversalHom arrow) source} @-}
+atlasTransversalHomObjects :: AtlasWitness source -> AtlasTransversal source target -> AtlasTransposalElement source -> ()
+atlasTransversalHomObjects witness arrow source =
+  orderedAtlasTransposalHomObjects witness (atlasTransversalOrderedTransposal arrow) source
 
 -- | Package the primitive's exact image with its supplied witness, retaining
 -- validity for the target Atlas stored in the same action.
 -- ALIGN: ATLAS-TRANSVERSAL-PRIMITIVE-COVERED.
 {-@ mapTransversalAction
-      :: action:TransversalAction sa ss sd so sf ta ts td to tf
+      :: action:TransversalAction source target sa ss sd so sf ta ts td to tf
       -> covered:CoveredPageElement sa ss sd
       -> {result:CoveredPageElement ta ts td |
            coveredPageElementValid (transversalTarget action) result
            && atlasCoveredPageElementWitness result == transversalCoverage action covered} @-}
 mapTransversalAction
-  :: TransversalAction sa ss sd so sf ta ts td to tf
-  -> CoveredPageElement sa ss sd
-  -> CoveredPageElement ta ts td
+  :: TransversalAction source target sa ss sd so sf ta ts td to tf
+  -> CoveredPageElement sa ss sd -> CoveredPageElement ta ts td
 mapTransversalAction action covered =
   let witness = transversalCoverage action covered
-  in case transversalImage (transversalSource action) (transversalOrdered action) covered of
+  in case transversalImageFor (transversalSourceEquality action) (transversalTargetEquality action)
+       (transversalSource action) (transversalOrdered action) covered of
     TransversalImage targetOccurrence targetDatum ->
       atlasCoveredByWitness (transversalTarget action) targetOccurrence targetDatum witness
 
@@ -301,8 +364,10 @@ atlasTransversalSize (CompositeAtlasTransversal second first) =
 transversalCoveredAction :: AtlasTransversal source target -> TransversalCoveredAction source target
 transversalCoveredAction IdentityAtlasTransversal = UnchangedTransversalCoveredAction
 transversalCoveredAction (PrimitiveAtlasTransversal action) =
-  MappedTransversalCoveredAction
-    (CoveredActionData (transversalTarget action) (mapTransversalAction action))
+  let mapped = CoveredActionData (transversalTarget action) (mapTransversalAction action)
+  in case transversalSourceEquality action of
+    AtlasObjectEquality -> case transversalTargetEquality action of
+      AtlasObjectEquality -> MappedTransversalCoveredAction mapped
 transversalCoveredAction (CompositeAtlasTransversal second first) =
   composeTransversalCoveredActions (transversalCoveredAction second) (transversalCoveredAction first)
 
@@ -408,18 +473,236 @@ atlasTransversalPreservesCoverage = mapAtlasTransversalCoveredPageElement
 identityAtlasTransversal :: AtlasTransversal object object
 identityAtlasTransversal = IdentityAtlasTransversal
 
+-- | The raw composite inherits the ordered normalizer's endpoint observations.
+{-@ transversalCompositeOwners :: second:AtlasTransversal middle target
+      -> first:AtlasTransversal source middle
+      -> {atlasTransposalSourceOwner (atlasTransversalTransposal (CompositeAtlasTransversal second first))
+             == atlasTransposalSourceOwner (composeAtlasTransposals (atlasTransversalTransposal second) (atlasTransversalTransposal first))
+           && atlasTransposalTargetOwner (atlasTransversalTransposal (CompositeAtlasTransversal second first))
+             == atlasTransposalTargetOwner (composeAtlasTransposals (atlasTransversalTransposal second) (atlasTransversalTransposal first))
+           && (TransposalCompatible (atlasTransversalTransposal (CompositeAtlasTransversal second first))
+             <=> TransposalCompatible (composeAtlasTransposals (atlasTransversalTransposal second) (atlasTransversalTransposal first)))} @-}
+transversalCompositeOwners :: AtlasTransversal middle target -> AtlasTransversal source middle -> ()
+transversalCompositeOwners second first =
+  composeOrderedAtlasTransposals (atlasTransversalOrderedTransposal second)
+    (atlasTransversalOrderedTransposal first) `seq` ()
+
 -- | Compose Atlas transversals in categorical order.
 -- ALIGN: ATLAS-TRANSVERSAL-COMPOSITION.
+-- ALIGN: ATLAS-TRANSVERSAL-NORMALIZED-OWNERS.
+{-@ reflect composeAtlasTransversals @-}
+{-@ composeAtlasTransversals :: second:AtlasTransversal middle target
+      -> first:AtlasTransversal source middle
+      -> {result:AtlasTransversal source target |
+           atlasTransposalSourceOwner (atlasTransversalTransposal result)
+             == atlasTransposalSourceOwner (composeAtlasTransposals (atlasTransversalTransposal second) (atlasTransversalTransposal first))
+           && atlasTransposalTargetOwner (atlasTransversalTransposal result)
+             == atlasTransposalTargetOwner (composeAtlasTransposals (atlasTransversalTransposal second) (atlasTransversalTransposal first))
+           && (TransposalCompatible (atlasTransversalTransposal result)
+             <=> TransposalCompatible (composeAtlasTransposals (atlasTransversalTransposal second) (atlasTransversalTransposal first)))}
+      / [atlasTransversalSize first] @-}
 composeAtlasTransversals
   :: AtlasTransversal middle target
   -> AtlasTransversal source middle
   -> AtlasTransversal source target
-composeAtlasTransversals IdentityAtlasTransversal first = first
-composeAtlasTransversals second IdentityAtlasTransversal = second
-composeAtlasTransversals second (CompositeAtlasTransversal middle first) =
-  CompositeAtlasTransversal (composeAtlasTransversals second middle) first
 composeAtlasTransversals second first =
-  CompositeAtlasTransversal second first
+  atlasTransposalCompositionOwners (atlasTransversalTransposal second)
+    (atlasTransversalTransposal first) `seq`
+  case (second, first) of
+    (IdentityAtlasTransversal, _) -> first
+    (_, IdentityAtlasTransversal) -> second
+    (_, CompositeAtlasTransversal middle initial) ->
+      transversalCompositeOwners middle initial `seq`
+      atlasTransposalOwnersAssociativity (atlasTransversalTransposal second)
+        (atlasTransversalTransposal middle) (atlasTransversalTransposal initial) `seq`
+      let reduced = composeAtlasTransversals second middle
+      in transversalCompositeOwners reduced initial `seq`
+         atlasTransposalCompositionOwners
+           (composeAtlasTransposals (atlasTransversalTransposal second) (atlasTransversalTransposal middle))
+           (atlasTransversalTransposal initial) `seq`
+         atlasTransposalCompositionOwners (atlasTransversalTransposal reduced)
+           (atlasTransversalTransposal initial) `seq`
+         CompositeAtlasTransversal reduced initial
+    _ -> transversalCompositeOwners second first `seq` CompositeAtlasTransversal second first
+
+{-@ predicate TransversalNativeAction ARROW NATIVE SOURCE TARGET =
+      mapAtlasTransversalObject ARROW SOURCE == mapAtlasTransposalObject NATIVE SOURCE
+      && atlasTransversalPreimage ARROW TARGET == atlasTransposalPreimage NATIVE TARGET
+      && (atlasTransposalPathValid (atlasTransversalTransposal ARROW) SOURCE
+           <=> atlasTransposalPathValid NATIVE SOURCE) @-}
+
+-- | The raw transversal composite executes its normalized ordered projection.
+{-@ transversalCompositeActions :: second:AtlasTransversal middle target -> first:AtlasTransversal source middle
+      -> source:AtlasTransposalElement source -> target:AtlasTransposalElement target
+      -> {TransversalNativeAction (CompositeAtlasTransversal second first)
+           (composeAtlasTransposals (atlasTransversalTransposal second) (atlasTransversalTransposal first)) source target} @-}
+transversalCompositeActions :: AtlasTransversal middle target -> AtlasTransversal source middle
+  -> AtlasTransposalElement source -> AtlasTransposalElement target -> ()
+transversalCompositeActions second first source target =
+  composeOrderedAtlasTransposalsRetains (atlasTransversalOrderedTransposal second)
+    (atlasTransversalOrderedTransposal first) source target
+
+-- | Outer normalization preserves all raw callbacks of sequential native execution.
+-- ALIGN: ATLAS-TRANSVERSAL-NORMALIZED-ACTION.
+{-@ composeAtlasTransversalsRetains :: second:AtlasTransversal middle target -> first:AtlasTransversal source middle
+      -> source:AtlasTransposalElement source -> target:AtlasTransposalElement target
+      -> {TransversalNativeAction (composeAtlasTransversals second first)
+           (composeAtlasTransposals (atlasTransversalTransposal second) (atlasTransversalTransposal first)) source target}
+      / [atlasTransversalSize first] @-}
+composeAtlasTransversalsRetains :: forall source middle target. AtlasTransversal middle target -> AtlasTransversal source middle
+  -> AtlasTransposalElement source -> AtlasTransposalElement target -> ()
+composeAtlasTransversalsRetains second first source target
+  | transversalIsIdentity second = transversalIdentitySecondRetains second first source target
+  | transversalIsIdentity first = transversalIdentityFirstRetains second first source target
+  | otherwise = case first of
+    CompositeAtlasTransversal middle initial ->
+      transversalComposeReassociation second middle initial `seq`
+      transversalCompositeActions middle initial source (mapAtlasTransversalObject first source) `seq`
+      composeAtlasTransversalsRetains second middle (mapAtlasTransversalObject initial source) target `seq`
+      transversalCompositeActions (composeAtlasTransversals second middle) initial source target `seq`
+      atlasTransposalAssociativity (atlasTransversalTransposal second)
+        (atlasTransversalTransposal middle) (atlasTransversalTransposal initial) source target `seq`
+      case atlasTransversalPreimage second target of
+        Nothing -> ()
+        Just value -> transversalCompositeActions middle initial source value `seq`
+          case atlasTransversalPreimage middle value of
+            Nothing -> ()
+            Just _ -> ()
+    PrimitiveAtlasTransversal action ->
+      transversalComposePrimitive second action `seq` transversalCompositeActions second first source target
+    IdentityAtlasTransversal -> ()
+
+-- | Test identity without transporting the caller's indexed inputs.
+{-@ measure transversalIsIdentity @-}
+transversalIsIdentity :: AtlasTransversal source target -> Bool
+transversalIsIdentity IdentityAtlasTransversal = True
+transversalIsIdentity (PrimitiveAtlasTransversal _) = False
+transversalIsIdentity (CompositeAtlasTransversal _ _) = False
+
+-- | Expose normalization branches without reindexing the caller's elements.
+{-@ transversalComposeReassociation :: second:{AtlasTransversal next target | not (transversalIsIdentity second)}
+      -> middle:AtlasTransversal middle next -> first:AtlasTransversal source middle
+      -> {composeAtlasTransversals second (CompositeAtlasTransversal middle first)
+           == CompositeAtlasTransversal (composeAtlasTransversals second middle) first} @-}
+transversalComposeReassociation :: AtlasTransversal next target -> AtlasTransversal middle next
+  -> AtlasTransversal source middle -> ()
+transversalComposeReassociation second@(PrimitiveAtlasTransversal _) middle first =
+  composeAtlasTransversals second (CompositeAtlasTransversal middle first) `seq` ()
+transversalComposeReassociation second@(CompositeAtlasTransversal _ _) middle first =
+  composeAtlasTransversals second (CompositeAtlasTransversal middle first) `seq` ()
+transversalComposeReassociation IdentityAtlasTransversal _ _ = ()
+
+{-@ transversalComposePrimitive :: second:{AtlasTransversal middle target | not (transversalIsIdentity second)}
+      -> action:TransversalAction source middle sa ss sd so sf ma ms md mo mf
+      -> {composeAtlasTransversals second (PrimitiveAtlasTransversal action)
+           == CompositeAtlasTransversal second (PrimitiveAtlasTransversal action)} @-}
+transversalComposePrimitive :: AtlasTransversal middle target
+  -> TransversalAction source middle sa ss sd so sf ma ms md mo mf -> ()
+transversalComposePrimitive second@(PrimitiveAtlasTransversal _) action =
+  composeAtlasTransversals second (PrimitiveAtlasTransversal action) `seq` ()
+transversalComposePrimitive second@(CompositeAtlasTransversal _ _) action =
+  composeAtlasTransversals second (PrimitiveAtlasTransversal action) `seq` ()
+transversalComposePrimitive IdentityAtlasTransversal _ = ()
+
+{-@ transversalComposeRightIdentity :: second:{AtlasTransversal source target | not (transversalIsIdentity second)}
+      -> identity:{AtlasTransversal source source | transversalIsIdentity identity}
+      -> {composeAtlasTransversals second identity == second} @-}
+transversalComposeRightIdentity :: AtlasTransversal source target -> AtlasTransversal source source -> ()
+transversalComposeRightIdentity second@(PrimitiveAtlasTransversal _) identity@IdentityAtlasTransversal =
+  composeAtlasTransversals second identity `seq` ()
+transversalComposeRightIdentity second@(CompositeAtlasTransversal _ _) identity@IdentityAtlasTransversal =
+  composeAtlasTransversals second identity `seq` ()
+transversalComposeRightIdentity IdentityAtlasTransversal _ = ()
+
+{-@ type TransversalIdentitySecondLaw source middle target =
+      second:{AtlasTransversal middle target | transversalIsIdentity second}
+      -> first:AtlasTransversal source middle
+      -> source:AtlasTransposalElement source -> target:AtlasTransposalElement target
+      -> {TransversalNativeAction (composeAtlasTransversals second first)
+           (composeAtlasTransposals (atlasTransversalTransposal second) (atlasTransversalTransposal first)) source target} @-}
+{-@ data TransversalIdentitySecondProof source middle target = TransversalIdentitySecondProof
+      { transversalIdentitySecondLaw :: TransversalIdentitySecondLaw source middle target } @-}
+data TransversalIdentitySecondProof source middle target = TransversalIdentitySecondProof
+  { transversalIdentitySecondLaw :: AtlasTransversal middle target -> AtlasTransversal source middle
+      -> AtlasTransposalElement source -> AtlasTransposalElement target -> () }
+
+{-@ transversalIdentitySecondProof :: {arrow:AtlasTransversal middle target | transversalIsIdentity arrow}
+      -> TransversalIdentitySecondProof source middle target @-}
+transversalIdentitySecondProof :: forall source middle target.
+  AtlasTransversal middle target -> TransversalIdentitySecondProof source middle target
+transversalIdentitySecondProof IdentityAtlasTransversal =
+  (TransversalIdentitySecondProof rawTransversalIdentitySecond :: TransversalIdentitySecondProof source middle middle)
+
+{-@ transversalIdentitySecondRetains :: TransversalIdentitySecondLaw source middle target @-}
+transversalIdentitySecondRetains :: forall source middle target.
+  AtlasTransversal middle target -> AtlasTransversal source middle
+  -> AtlasTransposalElement source -> AtlasTransposalElement target -> ()
+transversalIdentitySecondRetains second first source target =
+  case transversalIdentitySecondProof @source @middle @target second of
+    TransversalIdentitySecondProof law -> law second first source target
+
+{-@ rawTransversalIdentitySecond :: TransversalIdentitySecondLaw source object object @-}
+rawTransversalIdentitySecond :: forall source object.
+  AtlasTransversal object object -> AtlasTransversal source object
+  -> AtlasTransposalElement source -> AtlasTransposalElement object -> ()
+rawTransversalIdentitySecond IdentityAtlasTransversal first source target =
+  identityOrderedAtlasTransposal @object `seq`
+  identityAtlasTransposalRetains (identityAtlasTransposal @object) (mapAtlasTransversalObject first source) `seq`
+  identityAtlasTransposalRetains (identityAtlasTransposal @object) target
+
+{-@ type TransversalIdentityFirstLaw source middle target =
+      second:AtlasTransversal middle target
+      -> first:{AtlasTransversal source middle | transversalIsIdentity first}
+      -> source:AtlasTransposalElement source -> target:AtlasTransposalElement target
+      -> {TransversalNativeAction (composeAtlasTransversals second first)
+           (composeAtlasTransposals (atlasTransversalTransposal second) (atlasTransversalTransposal first)) source target} @-}
+{-@ data TransversalIdentityFirstProof source middle target = TransversalIdentityFirstProof
+      { transversalIdentityFirstLaw :: TransversalIdentityFirstLaw source middle target } @-}
+data TransversalIdentityFirstProof source middle target = TransversalIdentityFirstProof
+  { transversalIdentityFirstLaw :: AtlasTransversal middle target -> AtlasTransversal source middle
+      -> AtlasTransposalElement source -> AtlasTransposalElement target -> () }
+
+{-@ transversalIdentityFirstProof :: {arrow:AtlasTransversal source middle | transversalIsIdentity arrow}
+      -> TransversalIdentityFirstProof source middle target @-}
+transversalIdentityFirstProof :: forall source middle target.
+  AtlasTransversal source middle -> TransversalIdentityFirstProof source middle target
+transversalIdentityFirstProof IdentityAtlasTransversal =
+  (TransversalIdentityFirstProof rawTransversalIdentityFirst :: TransversalIdentityFirstProof source source target)
+
+{-@ transversalIdentityFirstRetains :: TransversalIdentityFirstLaw source middle target @-}
+transversalIdentityFirstRetains :: forall source middle target.
+  AtlasTransversal middle target -> AtlasTransversal source middle
+  -> AtlasTransposalElement source -> AtlasTransposalElement target -> ()
+transversalIdentityFirstRetains second first source target =
+  case transversalIdentityFirstProof @source @middle @target first of
+    TransversalIdentityFirstProof law -> law second first source target
+
+{-@ rawTransversalIdentityFirst :: TransversalIdentityFirstLaw object object target @-}
+rawTransversalIdentityFirst :: forall object target.
+  AtlasTransversal object target -> AtlasTransversal object object
+  -> AtlasTransposalElement object -> AtlasTransposalElement target -> ()
+rawTransversalIdentityFirst second first source target
+  | transversalIsIdentity second = transversalIdentitySecondRetains second first source target
+rawTransversalIdentityFirst second first@IdentityAtlasTransversal source target =
+  transversalComposeRightIdentity second first `seq`
+  identityOrderedAtlasTransposal @object `seq`
+  identityAtlasTransposalRetains (identityAtlasTransposal @object) source `seq`
+  case atlasTransversalPreimage second target of
+    Nothing -> ()
+    Just value -> identityAtlasTransposalRetains (identityAtlasTransposal @object) value
+
+-- | Composition retains ownership at the recovered intermediate owner.
+-- ALIGN: ATLAS-TRANSVERSAL-COMPOSE-OWNED.
+{-@ atlasTransversalComposeOwned :: witness:AtlasWitness source
+      -> first:{AtlasTransversal source middle | TransposalOwnedBy witness (atlasTransversalTransposal first)}
+      -> second:{AtlasTransversal middle target |
+           TransposalOwnedBy (atlasTransposalTargetWitness witness (atlasTransversalTransposal first)) (atlasTransversalTransposal second)}
+      -> {TransposalOwnedBy witness (atlasTransversalTransposal (composeAtlasTransversals second first))} @-}
+atlasTransversalComposeOwned :: AtlasWitness source -> AtlasTransversal source middle
+  -> AtlasTransversal middle target -> ()
+atlasTransversalComposeOwned witness first second =
+  atlasTransposalComposeOwned witness (atlasTransversalTransposal first) (atlasTransversalTransposal second) `seq`
+    composeAtlasTransversals second first `seq` ()
 
 -- | Atlas transversals form the next wide subcategory in the restriction
 -- chain.
@@ -428,6 +711,7 @@ instance Category AtlasTransversal where
   (.) = composeAtlasTransversals
 
 -- | Apply the inherited injective, order-preserving object map.
+{-@ reflect mapAtlasTransversalObject @-}
 mapAtlasTransversalObject
   :: AtlasTransversal source target
   -> AtlasTransposalElement source
@@ -437,6 +721,7 @@ mapAtlasTransversalObject transversal =
     (atlasTransversalOrderedTransposal transversal)
 
 -- | Try to recover an element under the inherited injective object map.
+{-@ reflect atlasTransversalPreimage @-}
 atlasTransversalPreimage
   :: AtlasTransversal source target
   -> AtlasTransposalElement target

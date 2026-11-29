@@ -16,15 +16,15 @@ module AtlasTransposal.Objects
   , transposalObjectsTargetWitness, atlasHomTargetWitness
   , homTransposalObjects, homTransposalObjectsRetains
   , atlasHomSourceOwner, atlasHomTargetOwner, atlasHomSourceValid, atlasHomTargetValid, mapAtlasHomObject
-  , transposalObjectsElement, transposalObjectsMap, withTransposalObjects, identityAtlasHomObject, atlasHomWitnessObjectsAgree ) where
+  , transposalObjectsElement, transposalObjectsMap, withTransposalObjects, identityAtlasHomObject, atlasHomWitnessObjectsAgree, atlasHomCompositionObjects ) where
 
 import Atlas (Atlas, AtlasMorphismAction, atlasMorphismSource, atlasMorphismTarget,
-  AtlasHom, materializeAtlasHom, withAtlasMorphismAction, mapAtlasMorphismObject, mapAtlasMorphismActionElement)
-import Atlas.Materialization (sourceAtlasWitness, targetAtlasWitness, homSourceOwner, homTargetOwner, symbolicHomSourceMatches, identityMorphismObjects)
+  AtlasHom, composeAtlasHoms, materializeAtlasHom, withAtlasMorphismAction, mapAtlasMorphismObject, mapAtlasMorphismActionElement)
+import Atlas.Materialization (sourceAtlasWitness, targetAtlasWitness, homSourceOwner, homTargetOwner, symbolicHomSourceMatches, identityMorphismObjects, symbolicHomComposeOwned, materializedHomComposeObjects)
 import Atlas.Witness (AtlasObjectEquality, atlasWitnessFor, AtlasOwner, atlasOwner, AtlasWitnessData, atlasWitnessOwner, atlasWitnessOwnersEqual,
   AtlasWitness, AtlasObjectAtlasScope, AtlasObjectPaginationScope, AtlasObjectCellData, withAtlasWitnessData)
 import AtlasTransposal.Element
-  (AtlasTransposalElement, TransposalElementData, transposalElementValid, transposalWitnessElementValid, transposalWitnessDomainAgrees, transposalElementSource, transposalElementNormalized)
+  (AtlasTransposalElement, TransposalElementData, transposalElementValid, transposalWitnessElementValid, transposalWitnessDomainAgrees, transposalElementSource, transposalElementNormalized, transposalElementsEqual)
 import AtlasTransposal.Action (mapTransposalMorphismElement)
 import PageElements.Structure (SomePageElement)
 
@@ -177,6 +177,27 @@ mapAtlasHomObject
   -> AtlasTransposalElement target
 mapAtlasHomObject sourceWitness hom =
   homTransposalObjectsRetains sourceWitness hom `seq` transposalObjectsMap (homTransposalObjects sourceWitness hom)
+
+-- | The identity-simplifying Hom operation preserves the whole mapped element.
+-- ALIGN: ATLAS-TRANSPOSAL-HOM-COMPOSITION-OBJECT.
+{-@ atlasHomCompositionObjects :: witness:AtlasWitness source
+      -> first:{AtlasHom source middle | SymbolicHomOwned witness first}
+      -> second:{AtlasHom middle target | SymbolicHomOwned (targetAtlasWitness witness first) second}
+      -> source:AtlasTransposalElement source
+      -> {mapAtlasHomObject witness (composeAtlasHoms second first) source
+           == mapAtlasHomObject (targetAtlasWitness witness first) second (mapAtlasHomObject witness first source)} @-}
+atlasHomCompositionObjects :: AtlasWitness source -> AtlasHom source middle -> AtlasHom middle target
+  -> AtlasTransposalElement source -> ()
+atlasHomCompositionObjects witness first second source =
+  symbolicHomComposeOwned witness first second `seq`
+  let middle = targetAtlasWitness witness first
+      composed = composeAtlasHoms second first
+  in materializeAtlasHom witness first `seq`
+     materializeAtlasHom middle second `seq`
+     materializeAtlasHom witness composed `seq`
+     materializedHomComposeObjects witness first second (transposalElementSource source) `seq`
+     transposalElementsEqual (mapAtlasHomObject witness composed source)
+       (mapAtlasHomObject middle second (mapAtlasHomObject witness first source))
 
 {-@ homTransposalObjectsRetains :: witness:AtlasWitness source
       -> hom:{AtlasHom source target | HomCompatible witness hom}

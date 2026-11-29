@@ -375,6 +375,28 @@ def underlying {X Y : Atlas} : StableTransversal X Y → Transversal X Y
   | .identity => .identity
   | .composite second first => Transversal.comp second.underlying first.underlying
 
+-- ALIGN: ATLAS-STABLE-CONSTRUCTOR-OWNERS.
+theorem constructor_owners {X Y : Atlas} (transversal : Transversal X Y)
+    (preserves : stableOriginPreserved transversal = true)
+    (backward : Y.Coalition → Option X.Coalition)
+    (leftInverse : ∀ value, backward (mapCoalitionElement transversal value) = some value) :
+    (primitiveFromCarrier transversal preserves backward leftInverse).underlying = transversal ∧
+      Hom.SymbolicOwned (atlasWitness X) transversal.underlying.underlying.hom ∧
+      Hom.targetOwner (atlasWitness X) transversal.underlying.underlying.hom = atlasOwner Y :=
+  ⟨rfl, Transversal.hom_owned transversal⟩
+
+-- ALIGN: ATLAS-STABLE-INCLUDED-HOM-OWNERS.
+theorem hom_owned {X Y : Atlas} (arrow : StableTransversal X Y) :
+    Hom.SymbolicOwned (atlasWitness X) arrow.underlying.underlying.underlying.hom ∧
+      Hom.targetOwner (atlasWitness X) arrow.underlying.underlying.underlying.hom = atlasOwner Y :=
+  Transversal.hom_owned arrow.underlying
+
+-- ALIGN: ATLAS-STABLE-INCLUDED-HOM-OBJECT.
+theorem hom_objects {X Y : Atlas} (arrow : StableTransversal X Y) (source : X.TransposalElement) :
+    arrow.underlying.underlying.mapObject source =
+      TransposalElement.mapHom arrow.underlying.underlying.underlying.hom source :=
+  Transversal.hom_objects arrow.underlying source
+
 -- ALIGN: ATLAS-STABLE-INTERPRETATION.
 theorem semantic_stable {X Y : Atlas} (f : StableTransversal X Y) :
     Datra.Semantics.IsStableTransversal f.underlying.toSemantics := by

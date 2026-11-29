@@ -3,6 +3,8 @@
 {-# LANGUAGE RoleAnnotations #-}
 {-# LANGUAGE TypeOperators #-}
 {-# LANGUAGE TypeFamilies #-}
+{-# LANGUAGE ScopedTypeVariables #-}
+{-# LANGUAGE TypeApplications #-}
 #include "../../../../LiquidPlugin.h"
 {-@ LIQUID "--reflection" @-}
 {-@ LIQUID "--ple" @-}
@@ -14,11 +16,11 @@ module OrderedAtlasTransposal.Internal
   , orderedAtlasTransposal
   , orderedAtlasTransposalTransposal
   , orderedAtlasTransposalHom
-  , orderedAtlasTransposalHomOwned
+  , orderedAtlasTransposalHomOwned, orderedAtlasTransposalHomObjects
   , orderedAtlasTransposalPreservesOrder
   , orderedAtlasTransposalOwnedOrder
   , identityOrderedAtlasTransposal
-  , composeOrderedAtlasTransposals
+  , composeOrderedAtlasTransposals, composeOrderedAtlasTransposalsRetains
   , mapOrderedAtlasTransposalObject
   , orderedAtlasTransposalPreimage
   , orderedAtlasTransposalLeftInverse
@@ -35,18 +37,18 @@ import Atlas
   , AtlasObjectPaginationScope
   , AtlasWitness
   )
-import AtlasTransposal.Element (TransposalElementData)
+import AtlasTransposal.Element (TransposalElementData, transposalWitnessElementValid)
 import Atlas.Materialization (homTargetOwner)
 import Atlas.Witness (atlasWitnessOwner)
 import AtlasTransposal
   ( AtlasTransposal
   , AtlasTransposalElement
   , atlasTransposalElementLT
-  , atlasTransposalHom, atlasTransposalHomOwned, atlasTransposalTargetWitness
+  , atlasTransposalHom, atlasTransposalHomOwned, atlasTransposalHomObjects, mapAtlasHomObject, atlasTransposalTargetWitness
   , atlasTransposalSourceValid
   , atlasTransposalPathValid, atlasTransposalPathSource
   , atlasTransposalSourceOwner, atlasTransposalTargetOwner
-  , atlasTransposalCompositionOwners, atlasTransposalOwnersAssociativity
+  , atlasTransposalCompositionOwners, atlasTransposalOwnersAssociativity, atlasTransposalAssociativity
   , atlasTransposalOwnedPath, atlasTransposalElementValid
   , identityAtlasTransposalRetains, composeAtlasTransposalsRetains
   , atlasTransposalLeftInverse
@@ -77,11 +79,8 @@ type role OrderedAtlasTransposal nominal nominal
       PrimitiveOrderedAtlasTransposal :: forall source target.
         OrderedTransposalAction source target -> OrderedAtlasTransposal source target
       IdentityOrderedAtlasTransposal :: forall source target.
-        OrderedIdentityEquality source target
-        -> action:{OrderedTransposalAction source target |
-             atlasTransposalSourceOwner (storedOrderedTransposal action) == Nothing
-             && atlasTransposalTargetOwner (storedOrderedTransposal action) == Nothing
-             && TransposalCompatible (storedOrderedTransposal action)}
+        equality:OrderedIdentityEquality source target
+        -> action:{OrderedTransposalAction source target | OrderedIdentityAction equality action}
         -> OrderedAtlasTransposal source target
       CompositeOrderedAtlasTransposal :: forall source target middle.
         OrderedAtlasTransposal middle target -> OrderedAtlasTransposal source middle
@@ -103,6 +102,17 @@ data OrderedAtlasTransposal source target where
 -- the raw carriers when the order certificate is eliminated.
 type role OrderedIdentityEquality nominal nominal
 data OrderedIdentityEquality source target = OrderedIdentityEquality (source :~: target)
+
+-- | Reindex the native identity through the same endpoint equality as the syntax.
+{-@ reflect orderedIdentityNative @-}
+orderedIdentityNative :: OrderedIdentityEquality source target -> AtlasTransposal source target
+orderedIdentityNative (OrderedIdentityEquality Refl) = identityAtlasTransposal
+
+{-@ predicate OrderedIdentityAction E A =
+      atlasTransposalSourceOwner (storedOrderedTransposal A) == Nothing
+      && atlasTransposalTargetOwner (storedOrderedTransposal A) == Nothing
+      && TransposalCompatible (storedOrderedTransposal A)
+      && storedOrderedTransposal A == orderedIdentityNative E @-}
 
 -- | Retain the primitive's checked law when hiding it in the syntax tree.
 type role OrderedTransposalAction nominal nominal
@@ -209,6 +219,19 @@ orderedAtlasTransposalHomOwned witness ordered =
   atlasTransposalTargetWitness witness (orderedAtlasTransposalTransposal ordered) `seq`
   atlasTransposalHomOwned witness (orderedAtlasTransposalTransposal ordered)
 
+-- ALIGN: ATLAS-ORDERED-INCLUDED-HOM-OBJECT.
+{-@ orderedAtlasTransposalHomObjects :: witness:AtlasWitness source
+      -> ordered:{OrderedAtlasTransposal source target |
+           TransposalCompatible (orderedAtlasTransposalTransposal ordered)
+           && (atlasTransposalSourceOwner (orderedAtlasTransposalTransposal ordered) == Nothing
+                || atlasTransposalSourceOwner (orderedAtlasTransposalTransposal ordered) == Just (atlasWitnessOwner witness))}
+      -> source:{AtlasTransposalElement source | transposalWitnessElementValid witness source}
+      -> {mapOrderedAtlasTransposalObject ordered source == mapAtlasHomObject witness (orderedAtlasTransposalHom ordered) source} @-}
+orderedAtlasTransposalHomObjects :: AtlasWitness source -> OrderedAtlasTransposal source target
+  -> AtlasTransposalElement source -> ()
+orderedAtlasTransposalHomObjects witness ordered source =
+  atlasTransposalHomObjects witness (orderedAtlasTransposalTransposal ordered) source
+
 -- | Invoke the primitive or derived strict-order preservation proof.
 -- ALIGN: ATLAS-ORDERED-PRESERVATION.
 -- ALIGN: ATLAS-ORDERED-PATH-PRESERVATION.
@@ -291,6 +314,7 @@ identityOrderProof identity left right =
 -- | Compose ordered transposals in categorical order.
 -- ALIGN: ATLAS-ORDERED-COMPOSITION.
 -- ALIGN: ATLAS-ORDERED-NORMALIZED-OWNERS.
+{-@ reflect composeOrderedAtlasTransposals @-}
 {-@ composeOrderedAtlasTransposals :: second:OrderedAtlasTransposal middle target
       -> first:OrderedAtlasTransposal source middle
       -> {result:OrderedAtlasTransposal source target |
@@ -321,6 +345,111 @@ composeOrderedAtlasTransposals second first =
            (orderedAtlasTransposalTransposal initial) `seq`
          CompositeOrderedAtlasTransposal reduced initial
     _ -> CompositeOrderedAtlasTransposal second first
+
+{-@ predicate OrderedCompositionRetains SECOND FIRST SOURCE TARGET =
+      mapOrderedAtlasTransposalObject (composeOrderedAtlasTransposals SECOND FIRST) SOURCE
+             == mapAtlasTransposalObject (composeAtlasTransposals (orderedAtlasTransposalTransposal SECOND)
+                  (orderedAtlasTransposalTransposal FIRST)) SOURCE
+           && orderedAtlasTransposalPreimage (composeOrderedAtlasTransposals SECOND FIRST) TARGET
+             == atlasTransposalPreimage (composeAtlasTransposals (orderedAtlasTransposalTransposal SECOND)
+                  (orderedAtlasTransposalTransposal FIRST)) TARGET
+           && (atlasTransposalPathValid (orderedAtlasTransposalTransposal (composeOrderedAtlasTransposals SECOND FIRST)) SOURCE
+             <=> atlasTransposalPathValid (composeAtlasTransposals (orderedAtlasTransposalTransposal SECOND)
+                  (orderedAtlasTransposalTransposal FIRST)) SOURCE) @-}
+
+-- | Normalization preserves native execution, inverse lookup, and path acceptance.
+-- ALIGN: ATLAS-ORDERED-NORMALIZED-ACTION.
+{-@ composeOrderedAtlasTransposalsRetains
+      :: second:OrderedAtlasTransposal middle target -> first:OrderedAtlasTransposal source middle
+      -> source:AtlasTransposalElement source -> target:AtlasTransposalElement target
+      -> {OrderedCompositionRetains second first source target} @-}
+composeOrderedAtlasTransposalsRetains :: OrderedAtlasTransposal middle target
+  -> OrderedAtlasTransposal source middle -> AtlasTransposalElement source -> AtlasTransposalElement target -> ()
+composeOrderedAtlasTransposalsRetains second first source target =
+  case (second, first) of
+    (IdentityOrderedAtlasTransposal equality action, _) ->
+      orderedIdentitySecondRetains equality action first source target
+    (_, IdentityOrderedAtlasTransposal equality action) ->
+      orderedIdentityFirstRetains second equality action source target
+    (_, CompositeOrderedAtlasTransposal middle initial) ->
+      composeOrderedAtlasTransposalsRetains second middle (mapOrderedAtlasTransposalObject initial source) target `seq`
+      atlasTransposalAssociativity (orderedAtlasTransposalTransposal second)
+        (orderedAtlasTransposalTransposal middle) (orderedAtlasTransposalTransposal initial) source target `seq`
+      case orderedAtlasTransposalPreimage (composeOrderedAtlasTransposals second middle) target of
+        Nothing -> ()
+        Just _ -> ()
+    _ -> ()
+
+-- | Transport identity laws across indices without losing their refined callbacks.
+{-@ type OrderedIdentitySecondLaw source middle target =
+      equality:OrderedIdentityEquality middle target
+      -> action:{OrderedTransposalAction middle target | OrderedIdentityAction equality action}
+      -> first:OrderedAtlasTransposal source middle
+      -> source:AtlasTransposalElement source -> target:AtlasTransposalElement target
+      -> {OrderedCompositionRetains (IdentityOrderedAtlasTransposal equality action) first source target} @-}
+{-@ data OrderedIdentitySecondProof source middle target = OrderedIdentitySecondProof
+      { orderedIdentitySecondLaw :: OrderedIdentitySecondLaw source middle target } @-}
+data OrderedIdentitySecondProof source middle target = OrderedIdentitySecondProof
+  { orderedIdentitySecondLaw :: OrderedIdentityEquality middle target -> OrderedTransposalAction middle target
+      -> OrderedAtlasTransposal source middle -> AtlasTransposalElement source -> AtlasTransposalElement target -> () }
+
+orderedIdentitySecondProof :: forall source middle target.
+  OrderedIdentityEquality middle target -> OrderedIdentitySecondProof source middle target
+orderedIdentitySecondProof (OrderedIdentityEquality Refl) =
+  (OrderedIdentitySecondProof rawOrderedIdentitySecond :: OrderedIdentitySecondProof source middle middle)
+
+{-@ orderedIdentitySecondRetains :: OrderedIdentitySecondLaw source middle target @-}
+orderedIdentitySecondRetains :: forall source middle target.
+  OrderedIdentityEquality middle target -> OrderedTransposalAction middle target
+  -> OrderedAtlasTransposal source middle -> AtlasTransposalElement source -> AtlasTransposalElement target -> ()
+orderedIdentitySecondRetains equality action first source target =
+  case orderedIdentitySecondProof @source @middle @target equality of
+    OrderedIdentitySecondProof law -> law equality action first source target
+
+{-@ rawOrderedIdentitySecond :: OrderedIdentitySecondLaw source object object @-}
+rawOrderedIdentitySecond :: OrderedIdentityEquality object object -> OrderedTransposalAction object object
+  -> OrderedAtlasTransposal source object -> AtlasTransposalElement source -> AtlasTransposalElement object -> ()
+rawOrderedIdentitySecond (OrderedIdentityEquality Refl) action first source target =
+  identityAtlasTransposalRetains (storedOrderedTransposal action) (mapOrderedAtlasTransposalObject first source) `seq`
+  identityAtlasTransposalRetains (storedOrderedTransposal action) target
+
+{-@ type OrderedIdentityFirstLaw source middle target =
+      second:OrderedAtlasTransposal middle target
+      -> equality:OrderedIdentityEquality source middle
+      -> action:{OrderedTransposalAction source middle | OrderedIdentityAction equality action}
+      -> source:AtlasTransposalElement source -> target:AtlasTransposalElement target
+      -> {OrderedCompositionRetains second (IdentityOrderedAtlasTransposal equality action) source target} @-}
+{-@ data OrderedIdentityFirstProof source middle target = OrderedIdentityFirstProof
+      { orderedIdentityFirstLaw :: OrderedIdentityFirstLaw source middle target } @-}
+data OrderedIdentityFirstProof source middle target = OrderedIdentityFirstProof
+  { orderedIdentityFirstLaw :: OrderedAtlasTransposal middle target
+      -> OrderedIdentityEquality source middle -> OrderedTransposalAction source middle
+      -> AtlasTransposalElement source -> AtlasTransposalElement target -> () }
+
+orderedIdentityFirstProof :: forall source middle target.
+  OrderedIdentityEquality source middle -> OrderedIdentityFirstProof source middle target
+orderedIdentityFirstProof (OrderedIdentityEquality Refl) =
+  (OrderedIdentityFirstProof rawOrderedIdentityFirst :: OrderedIdentityFirstProof source source target)
+
+{-@ orderedIdentityFirstRetains :: OrderedIdentityFirstLaw source middle target @-}
+orderedIdentityFirstRetains :: forall source middle target.
+  OrderedAtlasTransposal middle target -> OrderedIdentityEquality source middle -> OrderedTransposalAction source middle
+  -> AtlasTransposalElement source -> AtlasTransposalElement target -> ()
+orderedIdentityFirstRetains second equality action source target =
+  case orderedIdentityFirstProof @source @middle @target equality of
+    OrderedIdentityFirstProof law -> law second equality action source target
+
+{-@ rawOrderedIdentityFirst :: OrderedIdentityFirstLaw object object target @-}
+rawOrderedIdentityFirst :: OrderedAtlasTransposal object target
+  -> OrderedIdentityEquality object object -> OrderedTransposalAction object object
+  -> AtlasTransposalElement object -> AtlasTransposalElement target -> ()
+rawOrderedIdentityFirst (IdentityOrderedAtlasTransposal secondEquality secondAction) equality action source target =
+  orderedIdentitySecondRetains secondEquality secondAction (IdentityOrderedAtlasTransposal equality action) source target
+rawOrderedIdentityFirst second (OrderedIdentityEquality Refl) action source target =
+  identityAtlasTransposalRetains (storedOrderedTransposal action) source `seq`
+  case orderedAtlasTransposalPreimage second target of
+    Nothing -> ()
+    Just value -> identityAtlasTransposalRetains (storedOrderedTransposal action) value
 
 -- | Ordered Atlas transposals form the next wide subcategory in the
 -- restriction chain.

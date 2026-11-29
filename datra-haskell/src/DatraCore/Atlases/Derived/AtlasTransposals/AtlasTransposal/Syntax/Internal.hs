@@ -19,16 +19,16 @@ module AtlasTransposal.Syntax.Internal
   , atlasTransposalLeftInverse, identityAtlasTransposal, identityAtlasTransposalRetains
   , composeAtlasTransposals, composeAtlasTransposalsRetains
   , atlasTransposalLeftIdentity, atlasTransposalRightIdentity, atlasTransposalAssociativity
-  , atlasTransposalHom, atlasTransposalHomOwned, identityAtlasTransposalHomObject
+  , atlasTransposalHom, atlasTransposalHomOwned, atlasTransposalHomObjects, identityAtlasTransposalHomObject
   ) where
 
 import Atlas (atlasHomTargetObjectEquality, identityAtlasHom, composeAtlasHoms, AtlasHom, AtlasObjectAtlasScope, AtlasObjectPaginationScope, AtlasObjectCellData)
 import Atlas.Materialization (symbolicHomSourceOwner, symbolicHomTargetOwner,
   symbolicHomTargetMatches, symbolicHomComposeOwned, targetAtlasWitness, homTargetOwner, materializeAtlasHom)
-import Atlas.Witness (AtlasWitness, AtlasOwner, atlasOwner, atlasWitnessOwner, atlasWitnessFor)
+import Atlas.Witness (AtlasWitness, AtlasOwner, atlasOwner, atlasWitnessOwner, atlasWitnessFor, atlasWitnessOwnersEqual)
 import AtlasTransposal.Element (AtlasTransposalElement, transposalElementValid,
   transposalWitnessElementValid, transposalWitnessOwnerAgrees, transposalElementSource, transposalElementsEqual)
-import AtlasTransposal.Objects (identityAtlasHomObject, mapAtlasHomObject)
+import AtlasTransposal.Objects (identityAtlasHomObject, mapAtlasHomObject, atlasHomCompositionObjects)
 import AtlasTransposal.Action
   (TransposalAction, transposalActionSource, transposalActionTarget,
    mapTransposalAction, transposalActionPreimage, transposalActionLeftInverse)
@@ -544,6 +544,30 @@ atlasTransposalPreimageAssociativity third second _ target =
     Just middle -> case atlasTransposalPreimage second middle of
       Nothing -> ()
       Just _ -> ()
+
+-- | Native execution agrees with the included Hom on accepted owning elements.
+-- ALIGN: ATLAS-TRANSPOSAL-NATIVE-HOM-OBJECT.
+{-@ atlasTransposalHomObjects :: witness:AtlasWitness source
+      -> arrow:{AtlasTransposal source target | atlasTransposalOwnersCompatible arrow
+           && (atlasTransposalSourceOwner arrow == Nothing
+                || atlasTransposalSourceOwner arrow == Just (atlasWitnessOwner witness))}
+      -> source:{AtlasTransposalElement source | transposalWitnessElementValid witness source}
+      -> {mapAtlasTransposalObject arrow source == mapAtlasHomObject witness (atlasTransposalHom arrow) source} @-}
+atlasTransposalHomObjects :: AtlasWitness source -> AtlasTransposal source target -> AtlasTransposalElement source -> ()
+atlasTransposalHomObjects witness (PrimitiveAtlasTransposal _ _ agrees) source = agrees witness source
+atlasTransposalHomObjects witness (IdentityAtlasTransposal identity) source = identityMapAgrees identity witness source
+atlasTransposalHomObjects witness (CompositeAtlasTransposal second first) source =
+  atlasTransposalOwnersEmpty first `seq`
+  atlasTransposalHomOwned witness first `seq`
+  atlasTransposalOwnedPath witness first source `seq`
+  atlasTransposalMapValid witness first source `seq`
+  let nativeMiddle = atlasTransposalTargetWitness witness first
+      homMiddle = targetAtlasWitness witness (atlasTransposalHom first)
+  in atlasWitnessOwnersEqual nativeMiddle homMiddle `seq`
+     atlasTransposalHomOwned nativeMiddle second `seq`
+     atlasTransposalHomObjects witness first source `seq`
+     atlasTransposalHomObjects nativeMiddle second (mapAtlasTransposalObject first source) `seq`
+     atlasHomCompositionObjects witness (atlasTransposalHom first) (atlasTransposalHom second) source
 
 -- | The canonical native identity and its included Hom agree on owning elements.
 -- ALIGN: ATLAS-TRANSPOSAL-IDENTITY-HOM-OBJECT.

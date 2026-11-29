@@ -13,11 +13,11 @@ module OrderedAtlasTransposal
   ( OrderedAtlasTransposal
   , orderedAtlasTransposal
   , orderedAtlasTransposalTransposal
-  , orderedAtlasTransposalHom, orderedAtlasTransposalHomOwned
+  , orderedAtlasTransposalHom, orderedAtlasTransposalHomOwned, orderedAtlasTransposalHomObjects
   , orderedAtlasTransposalPreservesOrder
   , orderedAtlasTransposalOwnedOrder
   , identityOrderedAtlasTransposal
-  , composeOrderedAtlasTransposals
+  , composeOrderedAtlasTransposals, composeOrderedAtlasTransposalsRetains
   , mapOrderedAtlasTransposalObject
   , orderedAtlasTransposalPreimage
   , orderedAtlasTransposalLeftInverse
@@ -29,13 +29,13 @@ module OrderedAtlasTransposal
 
 import OrderedAtlasTransposal.Internal
   ( OrderedAtlasTransposal
-  , composeOrderedAtlasTransposals
+  , composeOrderedAtlasTransposals, composeOrderedAtlasTransposalsRetains
   , identityOrderedAtlasTransposal
   , mapOrderedAtlasTransposalArrow
   , mapOrderedAtlasTransposalData
   , mapOrderedAtlasTransposalElement
   , mapOrderedAtlasTransposalObject
-  , orderedAtlasTransposalHom, orderedAtlasTransposalHomOwned
+  , orderedAtlasTransposalHom, orderedAtlasTransposalHomOwned, orderedAtlasTransposalHomObjects
   , orderedAtlasTransposalLeftInverse
   , orderedAtlasTransposalPagination
   , orderedAtlasTransposalPreimage

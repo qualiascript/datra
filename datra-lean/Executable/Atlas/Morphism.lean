@@ -483,6 +483,11 @@ theorem Morphism.mapObject_target_normalized {X Y : Atlas} (f : Morphism X Y) (x
   | identity => exact x.normalize_idempotent
   | composite second first ih₂ ih₁ => exact ih₂ ((Morphism.mapObject first) x)
 
+-- ALIGN: ATLAS-MATERIALIZED-OBJECT-NORMALIZATION.
+theorem Morphism.mapObject_normalized {X Y : Atlas} (f : Morphism X Y) (x : X.Element) :
+    f.mapObject x.normalize = f.mapObject x ∧ (f.mapObject x).normalize = f.mapObject x :=
+  ⟨f.mapObject_source_normalized x, f.mapObject_target_normalized x⟩
+
 -- ALIGN: ATLAS-MATERIALIZED-OBJECT-INTERPRETATION.
 theorem Morphism.mapObject_interpretation {X Y : Atlas} (f : Morphism X Y) (x : X.Element) :
     (FolioData.ValidElement.elementsEquivalence Y.pages).functor.obj (f.mapObject x) =
@@ -521,6 +526,53 @@ theorem Hom.materialize_symbolicObject {X Y : Atlas} (hom : Hom X Y) :
         Hom.symbolicObject second (Hom.symbolicObject first source)
       rw [ihFirst, ihSecond]
 
+theorem Hom.symbolicObject_source_normalized {X Y : Atlas} (hom : Hom X Y) (source : X.Element) :
+    hom.symbolicObject source.normalize = hom.symbolicObject source := by
+  rw [← Hom.materialize_symbolicObject]
+  exact Morphism.mapObject_source_normalized (Hom.materialize hom) source
+
+theorem Hom.symbolicObject_target_normalized {X Y : Atlas} (hom : Hom X Y) (source : X.Element) :
+    (hom.symbolicObject source).normalize = hom.symbolicObject source := by
+  rw [← Hom.materialize_symbolicObject]
+  exact Morphism.mapObject_target_normalized (Hom.materialize hom) source
+
+-- ALIGN: ATLASHOM-SYMBOLIC-OBJECT-NORMALIZATION.
+theorem Hom.symbolicObject_normalized {X Y : Atlas} (hom : Hom X Y) (source : X.Element) :
+    hom.symbolicObject source.normalize = hom.symbolicObject source ∧
+      (hom.symbolicObject source).normalize = hom.symbolicObject source :=
+  ⟨hom.symbolicObject_source_normalized source, hom.symbolicObject_target_normalized source⟩
+
+-- ALIGN: ATLASHOM-SYMBOLIC-COMPOSE-OBJECT.
+theorem Hom.symbolicObject_compose {X M Y : Atlas} (second : Hom M Y) (first : Hom X M) :
+    ∀ source : X.Element,
+      Hom.symbolicObject (AtlasHom.composeAtlasHoms second first) source =
+        Hom.symbolicObject second (Hom.symbolicObject first source) := by
+  induction first generalizing Y with
+  | identity =>
+      intro source
+      have h := (Hom.symbolicObject_source_normalized second source).symm
+      cases second <;> simpa only [AtlasHom.composeAtlasHoms, Hom.symbolicObject] using h
+  | primitive operation =>
+      intro source
+      cases second with
+      | identity => exact (Morphism.mapObject_target_normalized operation source).symm
+      | primitive => rfl
+      | composite => rfl
+  | composite middle first ihMiddle _ =>
+      intro source
+      cases second with
+      | identity => exact (Hom.symbolicObject_target_normalized (AtlasHom.composite middle first) source).symm
+      | primitive operation => exact ihMiddle (.primitive operation) (Hom.symbolicObject first source)
+      | composite third second => exact ihMiddle (.composite third second) (Hom.symbolicObject first source)
+
+-- ALIGN: ATLASHOM-MATERIALIZED-COMPOSE-OBJECT.
+theorem Hom.materialize_compose_object {X M Y : Atlas} (second : Hom M Y) (first : Hom X M)
+    (source : X.Element) :
+    Morphism.mapObject (Hom.materialize (AtlasHom.composeAtlasHoms second first)) source =
+      Morphism.mapObject (Hom.materialize second) (Morphism.mapObject (Hom.materialize first) source) := by
+  simp only [Hom.materialize_symbolicObject]
+  exact Hom.symbolicObject_compose second first source
+
 def TransposalElement.mapMorphism {X Y : Atlas} (f : Morphism X Y) (x : X.TransposalElement) :
     Y.TransposalElement := ⟨f.mapObject x.val, f.mapObject_target_normalized x.val⟩
 
@@ -538,6 +590,7 @@ theorem TransposalElement.mapHom_evaluate {X Y : Atlas} (f : Hom X Y) (x : X.Tra
       rw [ih₂, ih₁]
       rfl
 
+-- ALIGN: ATLAS-TRANSPOSAL-HOM-COMPOSITION-OBJECT.
 theorem TransposalElement.mapHom_compose {X Y Z : Atlas} (second : Hom Y Z) (first : Hom X Y)
     (x : X.TransposalElement) :
     mapHom (AtlasHom.composeAtlasHoms second first) x = mapHom second (mapHom first x) := by

@@ -13,7 +13,7 @@ module Atlas.Materialization
   , atlasMorphismSourceWitness, sourceAtlasWitness
   , symbolicHomSourceOwner, symbolicHomTargetOwner
   , symbolicHomSourceMatches, symbolicHomTargetMatches
-  , symbolicHomComposeOwned, symbolicHomOwners, atlasHomFor, identityMorphismObjects
+  , symbolicHomComposeOwned, symbolicHomComposeTarget, symbolicHomComposeObjects, materializedHomComposeObjects, symbolicHomOwners, atlasHomFor, identityMorphismObjects, morphismObjectsNormalized, symbolicHomObjectsNormalized
   ) where
 
 import Atlas.Morphism (AtlasMorphismAction, atlasMorphismSource, atlasMorphismTarget, mapAtlasMorphismActionElement)
@@ -24,7 +24,7 @@ import Atlas.Morphism.Internal
   , atlasMorphismSourceWitness, sourceAtlasWitness
   , symbolicHomSourceOwner, symbolicHomTargetOwner
   , symbolicHomSourceMatches, symbolicHomTargetMatches
-  , symbolicHomComposeOwned, symbolicHomOwners, atlasHomFor, identityMorphismObjects )
+  , symbolicHomComposeOwned, symbolicHomComposeTarget, symbolicHomComposeObjects, materializedHomComposeObjects, symbolicHomOwners, atlasHomFor, identityMorphismObjects, morphismObjectsNormalized, symbolicHomObjectsNormalized )
 
 -- | Promote the checked action, retaining its owners and complete raw object map.
 -- ALIGN: ATLAS-PRIMITIVE-MATERIALIZED-OBJECT.

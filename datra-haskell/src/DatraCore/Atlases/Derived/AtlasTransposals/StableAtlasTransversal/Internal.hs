@@ -19,7 +19,7 @@ module StableAtlasTransversal.Internal
   , stableAtlasTransversalTransversal
   , stableAtlasTransversalOrderedTransposal
   , stableAtlasTransversalTransposal
-  , stableAtlasTransversalHom
+  , stableAtlasTransversalHom, stableAtlasTransversalHomOwned, stableAtlasTransversalHomObjects
   , stableCoalitionSourceOwner, stableCoalitionTargetOwner, stableCoalitionOwnersEmpty
   , ScopedInsertionData, stableCoalitionInsertionData
   , scopedInsertionSource, scopedInsertionTarget, scopedInsertionValue
@@ -58,18 +58,20 @@ import Atlas
   , atlasPageElements
   , atlasWitness
   )
-import Atlas.Witness (AtlasOwner, AtlasObjectAtlasScope, atlasOwner)
-import AtlasTransposal.Element (TransposalElementData)
+import Atlas.Witness (AtlasOwner, AtlasObjectAtlasScope, atlasOwner, atlasWitnessOwner)
+import AtlasTransposal.Element (TransposalElementData, transposalWitnessElementValid)
+import Atlas.Materialization (homTargetOwner)
 import AtlasTransposal
   ( AtlasTransposal
   , AtlasTransposalElement
   , atlasTransposalElement
   , withAtlasTransposalElement
+  , atlasTransposalTargetWitness, mapAtlasHomObject
   )
 import AtlasCoveredPageElement (AtlasCoveredPageElement)
 import AtlasTransversal
   ( AtlasTransversal
-  , atlasTransversalHom
+  , atlasTransversalHom, atlasTransversalHomOwned, atlasTransversalHomObjects
   , atlasTransversalLeftInverse
   , atlasTransversalOrderedTransposal
   , atlasTransversalPagination
@@ -206,7 +208,8 @@ type role StableTransversalAction nominal nominal nominal nominal nominal nomina
 {-@ data StableTransversalAction sa ss sd so sf ta ts td to tf mo mf = StableTransversalAction
       { stableActionSource :: Atlas sa ss sd so sf
       , stableActionTarget :: Atlas ta ts td to tf
-      , stableActionTransversal :: AtlasTransversal (AtlasObject sa ss sd) (AtlasObject ta ts td)
+      , stableActionTransversal :: {arrow:AtlasTransversal (AtlasObject sa ss sd) (AtlasObject ta ts td) |
+           TransversalOwners stableActionSource stableActionTarget (atlasTransversalOrderedTransposal arrow)}
       , stableActionOrigin :: {proof:() |
            stableOriginPreserved stableActionSource stableActionTarget stableActionTransversal}
       , stableActionMappedTarget :: Atlas ta ts td mo mf
@@ -235,9 +238,10 @@ stableAtlasTransversal
        sourceAtlasScope sourceScope sourceCellData sourceOrigin sourceFinal
   -> targetAtlas:Atlas
        targetAtlasScope targetScope targetCellData targetOrigin targetFinal
-  -> transversal:AtlasTransversal
+  -> transversal:{AtlasTransversal
        (AtlasObject sourceAtlasScope sourceScope sourceCellData)
-       (AtlasObject targetAtlasScope targetScope targetCellData)
+       (AtlasObject targetAtlasScope targetScope targetCellData) |
+         TransversalOwners sourceAtlas targetAtlas (atlasTransversalOrderedTransposal transversal)}
   -> { proof:() | stableOriginPreserved sourceAtlas targetAtlas transversal }
   -> backward:(CoalitionData targetAtlasScope targetScope targetCellData
        -> Maybe ({value:CoalitionData sourceAtlasScope sourceScope sourceCellData |
@@ -245,15 +249,17 @@ stableAtlasTransversal
   -> (value:{CoalitionData sourceAtlasScope sourceScope sourceCellData |
             StableCoalitionValid sourceAtlas value}
        -> { proof:() | backward (mapCoalitionElement sourceAtlas transversal value) == Just value })
-  -> StableAtlasTransversal
+  -> {result:StableAtlasTransversal
        (AtlasObject sourceAtlasScope sourceScope sourceCellData)
-       (AtlasObject targetAtlasScope targetScope targetCellData)
+       (AtlasObject targetAtlasScope targetScope targetCellData) |
+         stableAtlasTransversalTransversal result == transversal}
 @-}
 -- ALIGN: ATLAS-STABLE-INTERPRETATION.
 -- ALIGN: ATLAS-STABLE-CARRIER-CONSTRUCTOR.
 -- ALIGN: ATLAS-STABLE-CARRIER-FORWARD.
 -- ALIGN: ATLAS-STABLE-CARRIER-INVERSE.
 -- ALIGN: ATLAS-STABLE-SOURCE-PACKAGE.
+-- ALIGN: ATLAS-STABLE-CONSTRUCTOR-OWNERS.
 stableAtlasTransversal
   :: Atlas sourceAtlasScope sourceScope sourceCellData sourceOrigin sourceFinal
   -> Atlas targetAtlasScope targetScope targetCellData targetOrigin targetFinal
@@ -277,7 +283,8 @@ stableAtlasTransversal sourceAtlas targetAtlas transversal proof backward leftIn
 {-@ retainStableCoalitionTarget
       :: sourceOwner:Atlas sa ss sd so sf
       -> targetOwner:Atlas ta ts td to tf
-      -> transversal:AtlasTransversal (AtlasObject sa ss sd) (AtlasObject ta ts td)
+      -> transversal:{AtlasTransversal (AtlasObject sa ss sd) (AtlasObject ta ts td) |
+           TransversalOwners sourceOwner targetOwner (atlasTransversalOrderedTransposal transversal)}
       -> {proof:() | stableOriginPreserved sourceOwner targetOwner transversal}
       -> backward:(CoalitionData ta ts td
            -> Maybe ({value:CoalitionData sa ss sd | StableCoalitionValid sourceOwner value}))
@@ -287,7 +294,8 @@ stableAtlasTransversal sourceAtlas targetAtlas transversal proof backward leftIn
       -> ({value:CoalitionData sa ss sd | StableCoalitionValid sourceOwner value}
            -> {image:CoalitionData ta ts td | StableCoalitionValid mappedOwner image
                 && image == mapCoalitionElement sourceOwner transversal value})
-      -> StableAtlasTransversal (AtlasObject sa ss sd) (AtlasObject ta ts td) @-}
+      -> {result:StableAtlasTransversal (AtlasObject sa ss sd) (AtlasObject ta ts td) |
+           stableAtlasTransversalTransversal result == transversal} @-}
 retainStableCoalitionTarget
   :: Atlas sa ss sd so sf -> Atlas ta ts td to tf
   -> AtlasTransversal (AtlasObject sa ss sd) (AtlasObject ta ts td)
@@ -445,6 +453,7 @@ withStableAtlasTransversalCoalitionPreimage targetOwner arrow =
       RestoringCoalitionInverse restored -> withCoalitionInverseData restored target usePreimage
 
 -- | Forget the extent restriction while retaining every transversal law.
+{-@ reflect stableAtlasTransversalTransversal @-}
 stableAtlasTransversalTransversal
   :: StableAtlasTransversal source target
   -> AtlasTransversal source target
@@ -466,18 +475,40 @@ stableAtlasTransversalOrderedTransposal =
   atlasTransversalOrderedTransposal . stableAtlasTransversalTransversal
 
 -- | Include a stable transversal into Atlas transposals.
+{-@ reflect stableAtlasTransversalTransposal @-}
 stableAtlasTransversalTransposal
   :: StableAtlasTransversal source target
   -> AtlasTransposal source target
-stableAtlasTransversalTransposal =
-  atlasTransversalTransposal . stableAtlasTransversalTransversal
+stableAtlasTransversalTransposal arrow =
+  atlasTransversalTransposal (stableAtlasTransversalTransversal arrow)
 
 -- | Include a stable transversal into the Atlas category.
+{-@ reflect stableAtlasTransversalHom @-}
 stableAtlasTransversalHom
   :: StableAtlasTransversal source target
   -> AtlasHom source target
-stableAtlasTransversalHom =
-  atlasTransversalHom . stableAtlasTransversalTransversal
+stableAtlasTransversalHom arrow =
+  atlasTransversalHom (stableAtlasTransversalTransversal arrow)
+
+-- ALIGN: ATLAS-STABLE-INCLUDED-HOM-OWNERS.
+{-@ stableAtlasTransversalHomOwned :: witness:AtlasWitness source
+      -> arrow:{StableAtlasTransversal source target | TransposalOwnedBy witness (stableAtlasTransversalTransposal arrow)}
+      -> {SymbolicHomOwned witness (stableAtlasTransversalHom arrow)
+           && homTargetOwner witness (stableAtlasTransversalHom arrow)
+                == atlasWitnessOwner (atlasTransposalTargetWitness witness (stableAtlasTransversalTransposal arrow))} @-}
+stableAtlasTransversalHomOwned :: AtlasWitness source -> StableAtlasTransversal source target -> ()
+stableAtlasTransversalHomOwned witness arrow =
+  atlasTransversalHomOwned witness (stableAtlasTransversalTransversal arrow)
+
+-- ALIGN: ATLAS-STABLE-INCLUDED-HOM-OBJECT.
+{-@ stableAtlasTransversalHomObjects :: witness:AtlasWitness source
+      -> arrow:{StableAtlasTransversal source target | TransposalOwnedBy witness (stableAtlasTransversalTransposal arrow)}
+      -> source:{AtlasTransposalElement source | transposalWitnessElementValid witness source}
+      -> {mapStableAtlasTransversalObject arrow source == mapAtlasHomObject witness (stableAtlasTransversalHom arrow) source} @-}
+stableAtlasTransversalHomObjects :: AtlasWitness source -> StableAtlasTransversal source target
+  -> AtlasTransposalElement source -> ()
+stableAtlasTransversalHomObjects witness arrow source =
+  atlasTransversalHomObjects witness (stableAtlasTransversalTransversal arrow) source
 
 -- | Recover the source Atlas witness from the target witness carried by a
 -- value.  This is the object action needed when a presheaf is restricted
@@ -540,6 +571,7 @@ instance Category StableAtlasTransversal where
   id = identityStableAtlasTransversal
   (.) = composeStableAtlasTransversals
 
+{-@ reflect mapStableAtlasTransversalObject @-}
 mapStableAtlasTransversalObject
   :: StableAtlasTransversal source target
   -> AtlasTransposalElement source

@@ -901,6 +901,34 @@ def includeHom (primitiveHom : ∀ {X Y}, Primitive X Y → Atlas.Hom X Y)
   | .composite second first =>
       AtlasHom.composeAtlasHoms (includeHom @primitiveHom second) (includeHom @primitiveHom first)
 
+/-- Retained primitive agreement extends to the entire native tree. -/
+-- ALIGN: ATLAS-TRANSPOSAL-NATIVE-HOM-OBJECT.
+theorem includeHom_objects
+    (primitiveHom : ∀ {X Y}, Primitive X Y → Atlas.Hom X Y)
+    (forward : ∀ {X Y}, Primitive X Y → TransposalElementData X → TransposalElementData Y)
+    (primitiveAgrees : ∀ {X Y} (operation : Primitive X Y) (source : X.TransposalElement),
+      forward operation (TransposalElementData.ofElement source) =
+        TransposalElementData.ofElement (TransposalElement.mapHom (primitiveHom operation) source))
+    {X Y} (arrow : AtlasHom Primitive X Y) :
+    ∀ source : X.TransposalElement,
+      mapObject @forward arrow (TransposalElementData.ofElement source) =
+        TransposalElementData.ofElement (TransposalElement.mapHom (includeHom @primitiveHom arrow) source) := by
+  induction arrow with
+  | primitive operation => exact primitiveAgrees operation
+  | identity =>
+      intro source
+      change TransposalElementData.ofElement source =
+        TransposalElementData.ofElement (TransposalElement.mapHom .identity source)
+      congr 1
+      apply Subtype.ext
+      exact source.property.symm
+  | composite second first ihSecond ihFirst =>
+      intro source
+      change mapObject @forward second (mapObject @forward first (TransposalElementData.ofElement source)) =
+        TransposalElementData.ofElement (TransposalElement.mapHom
+          (AtlasHom.composeAtlasHoms (includeHom @primitiveHom second) (includeHom @primitiveHom first)) source)
+      rw [ihFirst, ihSecond, TransposalElement.mapHom_compose]
+
 -- ALIGN: ATLAS-TRANSPOSAL-IDENTITY-HOM-OBJECT.
 theorem identity_includeHom_object
     (primitiveHom : ∀ {X Y}, Primitive X Y → Atlas.Hom X Y)

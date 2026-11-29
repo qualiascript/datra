@@ -111,6 +111,44 @@ def composeAtlasHoms {X Y Z : Object} : AtlasHom Primitive Y Z → AtlasHom Prim
   | second, .composite middle first => .composite (composeAtlasHoms second middle) first
   | second, .primitive first => .composite second (.primitive first)
 
+@[simp] theorem composeAtlasHoms_left_identity (arrow : AtlasHom Primitive X Y) :
+    composeAtlasHoms .identity arrow = arrow := by cases arrow <;> rfl
+
+@[simp] theorem composeAtlasHoms_right_identity (arrow : AtlasHom Primitive X Y) :
+    composeAtlasHoms arrow .identity = arrow := by cases arrow <;> rfl
+
+theorem composeAtlasHoms_assoc (third : AtlasHom Primitive Y Z)
+    (second : AtlasHom Primitive X Y) (first : AtlasHom Primitive W X) :
+    composeAtlasHoms third (composeAtlasHoms second first) =
+      composeAtlasHoms (composeAtlasHoms third second) first := by
+  induction first with
+  | identity => simp
+  | primitive operation => cases second <;> cases third <;> rfl
+  | composite middle first ihMiddle _ =>
+      cases second <;> cases third <;> simp_all [composeAtlasHoms]
+
+/-- Include a syntax layer using the same composition normalizer as the
+executable wrappers at every composite node. -/
+def expandNormalized {Underlying : Object → Object → Type*}
+    (operation : ∀ {X Y}, Primitive X Y → AtlasHom Underlying X Y)
+    {X Y} : AtlasHom Primitive X Y → AtlasHom Underlying X Y
+  | .primitive value => operation value
+  | .identity => .identity
+  | .composite second first =>
+      composeAtlasHoms (expandNormalized @operation second) (expandNormalized @operation first)
+
+theorem expandNormalized_compose {Underlying : Object → Object → Type*}
+    (operation : ∀ {X Y}, Primitive X Y → AtlasHom Underlying X Y)
+    {X M Y} (first : AtlasHom Primitive X M) : ∀ second : AtlasHom Primitive M Y,
+    (composeAtlasHoms second first).expandNormalized @operation =
+      composeAtlasHoms (second.expandNormalized @operation) (first.expandNormalized @operation) := by
+  induction first with
+  | identity => intro second; cases second <;> simp [composeAtlasHoms, expandNormalized]
+  | primitive value => intro second; cases second <;> simp [composeAtlasHoms, expandNormalized]
+  | composite middle first ihMiddle _ =>
+      intro second
+      cases second <;> simp_all [composeAtlasHoms, expandNormalized, composeAtlasHoms_assoc]
+
 end AtlasHom
 
 end Datra.Executable

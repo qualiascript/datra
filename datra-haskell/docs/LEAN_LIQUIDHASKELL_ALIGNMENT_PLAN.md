@@ -336,11 +336,24 @@ witness transport. The materializer has a checked pointwise object-map agreement
 symbolic traversal. Identity index transport is shared by both traversals,
 and the composite materializer retains checked ownership evidence without
 evaluating those proof terms. Lean proves the same recursive object-map
-equation. General native execution agreement still requires preservation of
-that traversal under symbolic identity removal and reassociation, followed by
-induction over the retained native certificates. Public-client checks exercise the indexed
+equation. Simplifying symbolic composition preserves the complete recovered
+target witness. The materialized and symbolic object maps have checked source
+normalization and target fixed-point laws at their actual owners. Lean also
+proves symbolic object execution under identity removal and reassociation.
+Haskell checks the same law by transporting checked identity-law records through
+the equality indices. Materialized composition consequently agrees with sequential
+execution, including equality of whole Hom-mapped elements. Native execution
+agrees with the included Hom by induction over the retained primitive and identity
+certificates; the composite case uses the actual intermediate owner and the
+checked Hom-composition equation. Ordered inclusion reuses this theorem on its
+expanded native syntax. Native and ordered agreement require compatible owners,
+the caller's actual source owner, and an accepted normalized source element.
+Public-client checks exercise the indexed
 constructor, its exact materialized payload, and construction followed by the
-native/Hom agreement proof. Rejection checks require both the native-map and
+native/Hom agreement proof. The five execution-agreement entry points pass public
+checks; seventeen rejection checks enforce both composition ownership premises,
+compatible native and ordered owners, the actual source witness, accepted
+normalized inputs, and the stated execution equalities. Rejection checks require both the native-map and
 included-payload certificates, preserve the inverse obligations, and reject
 contradictory observations and false conclusions.
 
@@ -528,9 +541,9 @@ the corresponding trace tests for the original and normalized object maps.
 Identity assembly uses a checked raw object callback preserving its page,
 position, trace, and cell, and a checked page-arrow preservation certificate
 for the normalized callback. Lean proves the matching identity-object and
-page-arrow laws. Identity data-naturality assembly remains open: the Haskell
-type-family specialization must retain the dependent identity insertion's
-application equation across the mapped-object type.
+page-arrow laws. Identity data-naturality is checked through the coherence-naturality packet.
+Its law is proved at identical cell indices and retained in a dependent record
+field when transported to the mapped-object types.
 Primitive components are insertions between their stored owners' accepted
 carriers. The forward map preserves target membership, and successful inverse
 lookups preserve source membership. The record, constructor, and public
@@ -547,8 +560,50 @@ carrier interpretation must also retain dependent payload invariants, and
 generic identity/composition assembly and matching intermediate owners remain
 separate obligations.
 
-Primitive transversal actions store their exact-image coverage law in a checked
-record. The image operation retains the dependent target cell and datum before
+Primitive transversal actions store their exact-image coverage law and complete
+ordered-map ownership in a checked record. The record retains the source and
+target object indices, with explicit equality evidence for its raw Atlas scopes.
+The constructor requires compatible ordered owners and the actual source and
+target allocations; an identity-only ordered map retains equal endpoint owners.
+Its result retains the exact supplied ordered map. Public Hom observers derive
+symbolic ownership and native/Hom object agreement from the included transposal's
+owner certificate, with normalized accepted input required for object agreement.
+Public checks construct a transversal and recover its exact ordered map and
+included Hom owners. Fifteen rejection checks protect the endpoint, coverage,
+map-retention, accepted-input, and stored-witness obligations. The five focused
+transposal and transversal runtime tests pass with the same indexed action record.
+Transversal composition retains the native source owner, target owner, and full
+compatibility certificate while removing identities and reassociating syntax.
+The owning-composition lemma requires the second arrow to belong to the first
+arrow's recovered target. It supplies the ownership premise of the included
+Hom and execution observers. Ten public rejection checks protect normalization
+owners, compatibility, both owning premises, the recovered middle witness, and
+accepted-input execution agreement. Lean models normalization of the ordered
+inclusion followed by native expansion that retains composition nodes. It
+proves owner preservation for this exact inclusion and proves that ordered
+normalization preserves raw forward execution, partial inverse lookup, and path
+acceptance.
+The checked ordered-composition observer equates normalized execution with
+native sequential execution for every raw input: it preserves the forward map,
+partial inverse (including failure), and exact path acceptance. Public-client
+checks derive all three sequential-execution equations and reject a contradiction
+of each. The focused ordered runtime check invokes the law through both
+identity cases, reassociation, wrapped identities, and wrapped native composites;
+all five transposal/transversal runtime tests pass. The ordered identity stores
+its exact native identity through the same endpoint equality;
+checked proof records transport the identity cases across those indices. The
+transversal action-composition observer carries these same raw equations through
+the outer normalizer. Its identity cases transport checked laws across the
+endpoint indices; its structural lemmas use the actual retained identity value
+and checked normalization branches. Lean proves the matching equations by
+combining ordered normalization with the exact two-stage native inclusion.
+Public-client checks derive all three sequential equations and reject a
+contradiction of each. The focused runtime regression checks identity removal
+and reassociation on accepted and out-of-domain inputs, including rejected
+inverse lookups. All five transposal/transversal runtime tests pass.
+Stable and derived callers still need the constructor and execution contracts,
+and dependent data-image and accepted-carrier bridges remain separate obligations.
+The image operation retains the dependent target cell and datum before
 the public coverage constructor packages them. Their shared primitive mapper
 retains validity for the action's stored target Atlas and the exact witness
 returned by its coverage callback. Both languages check these guarantees;
@@ -2140,19 +2195,25 @@ The alignment is complete when all of the following hold:
 
 ## Current implementation priorities
 
-1. Prove agreement of native object execution with the included Hom, using the
-   checked native and ordered inclusion ownership certificates to discharge
-   materialization's compatibility and source-owner requirements. Carry these
-   contracts through the downstream construction callers. The remaining proof
-   must establish materialized Hom execution under symbolic identity removal
-   and reassociation, then derive general native and ordered agreement from
-   the retained primitive and identity certificates. Complete-owner witness
-   independence and both primitive construction paths are checked. Identity
-   agreement applies to normalized, accepted transposal elements: the native identity returns its input, whereas the materialized
-   identity normalizes it.
-2. Complete the Charter and Dominion-inclusion assembly contracts using the
-   checked Coalizing identity/composition laws, while preserving their existing
-   Lean interpretation and inverse laws.
+1. Carry the checked native and ordered execution-agreement contracts through
+   downstream construction callers. Symbolic and materialized object composition,
+   identity index transport, complete-owner witness independence, and both
+   primitive construction paths are checked. Native and ordered agreement apply
+   to normalized, accepted transposal elements and require the actual source
+   owner and compatible intermediate owners. `TransversalAction` retains these
+   owner requirements alongside its coverage callback, and its constructor
+   retains the exact supplied ordered map. Normalized transversal composition
+   preserves native owner observations and compatibility, and its owning
+   composition lemma supplies the Hom observers' premises. Ordered and transversal
+   action-composition observers preserve forward execution, partial inverse lookup,
+   and exact path acceptance through normalization. Carry these constructor and
+   composition contracts through stable-transversal and derived construction
+   callers. In particular, stable construction must retain the underlying
+   transversal's endpoint ownership alongside its origin and coalition-inverse laws. The dependent data-image and accepted-carrier bridges remain separate
+   obligations.
+2. Complete the Charter and Dominion-inclusion assembly contracts using these
+   execution guarantees and the checked Coalizing identity/composition laws,
+   while preserving their existing Lean interpretation and inverse laws.
 3. Finish the remaining core representation bridges and derived constructions
    in Phase 7's dependency order. Keep the manifest's partial and pending
    statuses until their complete obligations are checked.
