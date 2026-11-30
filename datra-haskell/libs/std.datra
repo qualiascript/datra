@@ -1,5 +1,5 @@
 datra.(
-    begin
+    Std : (begin
         let := (_DependentDeclaration -> _DependentDeclaration) let_body
         def := (_DependentDeclaration -> _DependentDeclaration) def_body
         val := (_DependentDeclaration -> _DependentDeclaration) val_body
@@ -70,5 +70,5 @@ datra.(
             ((&_declaration :: _declarations) do
               yield if _declaration._key[0] = "_" then () else _declaration),
           ))
-    yield public this
+    yield public this)
 )
