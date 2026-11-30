@@ -87,14 +87,12 @@ module Evaluation.Value
   , interpretedSimpleIdentifierName
   , InterpretedAtlasMapFederationPrimitive (..)
   , InterpretedAtlasMapFederation
-  , PresentationOwner (..)
   , IntegerLimit (..)
   , ValueSemantics (..)
   , DynamicScopeLabel (..)
   , ScopeActivation (..)
   , ScopeProtectionPolicy (..)
   , ScopeProtection (..)
-  , semanticValueSemantics
   , CanonicalResult (..)
   , InterpretedValue
   , InterpretedValueTotality (..)
@@ -134,16 +132,8 @@ module Evaluation.Value
   , interpretedTypeIsTotal
   , interpretedCanonicalResult
   , interpretedSemanticResult
-  , interpretedSemanticSemantics
   , withInterpretedSemantics
-  , interpretedCanonicalPresentation
-  , withCanonicalReference
-  , withCanonicalNamedAccess
-  , withCanonicalApplication
-  , withoutCanonicalPresentation
-  , withoutCanonicalOwners
-  , interpretedEvaluationSource
-  , withEvaluationSource
+  , asTotalBlockValue
   , interpretedValueKind
   , interpretedStringTemplate
   , interpretedIdentifierExpression
@@ -700,7 +690,6 @@ interpretedSimpleIdentifierName value =
         SimpleIdentifierDependency name -> Just name
         DependentArgumentDependency {} -> Nothing
     semanticName semantics = case semantics of
-      PresentedSemantics _ _ underlying -> semanticName underlying
       AssignmentSemantics name _ _ -> Just name
       DependentArgumentTypeSemantics
           (SimpleIdentifierDependency name) _ _ _ -> Just name
@@ -933,7 +922,6 @@ data InterpretedValue = InterpretedValue
   , interpretedAtlasMapFederation :: InterpretedAtlasMapFederation
   , interpretedTotalAtlasMap :: Maybe InterpretedTotalAtlasMap
   , interpretedSemantics :: ValueSemantics
-  , interpretedEvaluationSource :: Maybe String
   , interpretedScopeProtection :: Maybe ScopeProtection
   , interpretedDependentSumView :: Maybe EvaluatedDependentSum
   , interpretedSpecificationTargetEvidence :: Maybe InterpretedValue
@@ -990,7 +978,6 @@ makeInterpretedValue datraType form capability valueMap federation totality sema
           TotalInterpretedMap -> Just (InterpretedTotalAtlasMap valueMap)
           NonTotalInterpretedMap -> Nothing
     , interpretedSemantics = semantics
-    , interpretedEvaluationSource = Nothing
     , interpretedScopeProtection = Nothing
     , interpretedDependentSumView = Nothing
     , interpretedSpecificationTargetEvidence = Nothing
@@ -1382,17 +1369,12 @@ interpretedTypeIsTotal value =
         Nothing -> False
       _ -> False
 
--- | Retain evaluation provenance without changing the semantic map or codec.
-withEvaluationSource :: Maybe String -> InterpretedValue -> InterpretedValue
-withEvaluationSource source value =
-  value
-    { interpretedDatraType =
-        maybe
-          (interpretedDatraType value)
-          (const totalBlockDatraType)
-          source
-    , interpretedEvaluationSource = source
-    }
+-- | Mark the result of the legacy begin/yield evaluator as a total block.
+-- Blocks become first-class values in Part C; no source spelling is retained
+-- on an ordinary evaluated value in the meantime.
+asTotalBlockValue :: InterpretedValue -> InterpretedValue
+asTotalBlockValue value = value
+  { interpretedDatraType = totalBlockDatraType }
 
 interpretedCanonicalResult :: InterpretedValue -> CanonicalResult
 interpretedCanonicalResult value =
@@ -1431,13 +1413,9 @@ componentsAt coalized valueMap rank =
         Just member -> interpretedCanonicalResult member
           : componentsAt coalized valueMap (rank + 1)
 
--- | Presentation-free identity for type checks and semantic comparisons.
+-- | Structural identity for type checks and semantic comparisons.
 interpretedSemanticResult :: InterpretedValue -> CanonicalResult
-interpretedSemanticResult = semanticCanonicalResult . interpretedSemantics
-
--- | Runtime operations inspect the denoted value, never its retained name.
-interpretedSemanticSemantics :: InterpretedValue -> ValueSemantics
-interpretedSemanticSemantics = semanticValueSemantics . interpretedSemantics
+interpretedSemanticResult = canonicalResult . interpretedSemantics
 
 withInterpretedSemantics
   :: ValueSemantics
@@ -1445,67 +1423,6 @@ withInterpretedSemantics
   -> InterpretedValue
 withInterpretedSemantics semantics value = value
   { interpretedSemantics = semantics }
-
-interpretedCanonicalPresentation
-  :: InterpretedValue
-  -> Maybe ([PresentationOwner], CanonicalResult)
-interpretedCanonicalPresentation = canonicalPresentation . interpretedSemantics
-
-withCanonicalReference
-  :: [PresentationOwner]
-  -> String
-  -> InterpretedValue
-  -> InterpretedValue
-withCanonicalReference dependencies name value = value
-  { interpretedSemantics = PresentedSemantics
-      dependencies
-      (AtomicPresentation (CanonicalReference name))
-      (interpretedSemantics value)
-  }
-
-withCanonicalNamedAccess
-  :: [PresentationOwner]
-  -> CanonicalResult
-  -> String
-  -> InterpretedValue
-  -> InterpretedValue
-withCanonicalNamedAccess dependencies operand name value = value
-  { interpretedSemantics = PresentedSemantics
-      dependencies
-      (AtomicPresentation (CanonicalNamedAccess operand name))
-      (interpretedSemantics value)
-  }
-
-withCanonicalApplication
-  :: InterpretedValue
-  -> InterpretedValue
-  -> InterpretedValue
-  -> InterpretedValue
-withCanonicalApplication function argument value =
-  case ( interpretedCanonicalPresentation function
-       , interpretedCanonicalPresentation argument
-       ) of
-    (Nothing, Nothing) -> value
-    _ -> value
-      { interpretedSemantics = PresentedSemantics
-          []
-          (ApplicationPresentation
-            (presentationForSemantics (interpretedSemantics function))
-            (presentationForSemantics (interpretedSemantics argument)))
-          (interpretedSemantics value)
-      }
-
-withoutCanonicalPresentation :: InterpretedValue -> InterpretedValue
-withoutCanonicalPresentation value = value
-  { interpretedSemantics = semanticValueSemantics (interpretedSemantics value) }
-
-withoutCanonicalOwners
-  :: [PresentationOwner]
-  -> InterpretedValue
-  -> InterpretedValue
-withoutCanonicalOwners owners value = value
-  { interpretedSemantics =
-      stripPresentedOwners owners (interpretedSemantics value) }
 
 interpretedValueKind :: InterpretedValue -> InterpretedValueKind
 interpretedValueKind value =

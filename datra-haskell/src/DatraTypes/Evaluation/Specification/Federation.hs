@@ -200,7 +200,7 @@ mapSubrange
   :: InterpretedValue
   -> Maybe NaturalRange.NaturalSubrangeDescription
 mapSubrange value =
-  case interpretedSemanticSemantics value of
+  case interpretedSemantics value of
     MapSemantics _ [RangeSemantics description] ->
       describedRangeSubrange 1 description
     MapSemantics _ [ExplicitSemantics level ordinalValue] -> do

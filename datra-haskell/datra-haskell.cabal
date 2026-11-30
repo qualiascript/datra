@@ -402,7 +402,7 @@ executable datra-haskell
         Evaluation.Identifier
         Evaluation.Scope
         Evaluation.Scope.GenericProtection
-        Evaluation.Scope.Syntax
+        Evaluation.Scope.DependentDeclarations
         LibraryFiles
         Parsing
         SyntaxRewriting
@@ -481,7 +481,7 @@ test-suite datra-parsing-test
         Evaluation.Identifier
         Evaluation.Scope
         Evaluation.Scope.GenericProtection
-        Evaluation.Scope.Syntax
+        Evaluation.Scope.DependentDeclarations
         Rendering
         Evaluation.Scope.Protection
         StringParsing
@@ -546,7 +546,7 @@ test-suite datra-interpreting-test
         Evaluation.Identifier
         Evaluation.Scope
         Evaluation.Scope.GenericProtection
-        Evaluation.Scope.Syntax
+        Evaluation.Scope.DependentDeclarations
         LibraryFiles
         Parsing
         SyntaxRewriting

@@ -38,6 +38,9 @@ The cleanup removed:
   functions;
 - the `$val` runtime marker and every presentation branch which treated it as
   canonical identity;
+- `PresentedSemantics`, `ValuePresentation`, `PresentationOwner`, canonical
+  reference/application wrappers, lexical-owner stripping, and retained
+  evaluation-source spellings;
 - the stale non-injective string and dependent-declaration diagnostics;
 - canonical decoding by rendering a semantic value, parsing the text, and
   rewriting it back into an AST; and
@@ -48,8 +51,9 @@ The cleanup removed:
 total concrete value. A pointwise conversion of a non-total federation reaches
 the same intentional unimplemented boundary.
 
-The existing tests were deliberately left unchanged. Some still describe the
-removed behavior and must be replaced when structural injectivity is built.
+The current tests assert this boundary: total concrete values may be converted
+to strings, existing strings are identity, and non-total pointwise conversion
+fails with `InjectiveValueConstructionNotImplemented`.
 
 ## Required semantic invariant
 
@@ -66,8 +70,9 @@ name^-1(name(c)) = c
 value^-1(value(c)) = c
 ```
 
-Equality is semantic equality after removing presentation. References, module
-paths, markers, or different renderings do not make equal results distinct.
+Equality is semantic equality. References, module paths, markers, or different
+renderings do not make equal results distinct. There is no presentation layer
+to remove before `val` has proved one.
 
 Once both insertions are proved, canonical naming is composition:
 
@@ -79,6 +84,53 @@ canonicalName^-1  = value . name^-1
 For a range value, `value^-1` must recover its endpoints. For a constant
 dependent family, two distinct captures provide a collision witness and the
 family is refuted. Infinite families are never accepted from sampling.
+
+## Canonical presentation capability
+
+`val` is the only operation which may introduce a canonical presentation. The
+capability is created only after both insertions above are proved. Before that
+point, a value has semantic structure and may have a normalized renderer, but
+it has no preferred spelling which can be accepted as truly canonical.
+
+The future representation should distinguish three things explicitly:
+
+1. the semantic target value;
+2. the proved `val` image containing its unique source witness; and
+3. the canonical presentation capability derived from the name and value
+   insertions.
+
+Conceptually, the capability supplies total checked operations:
+
+```text
+presentCanonical : value(C) -> Str
+presentCanonical(v) = name(value^-1(v))
+
+recoverCanonical : Str -> value(C)
+recoverCanonical(s) = value(name^-1(s))
+```
+
+The two round trips are part of the evidence. A renderer callback, retained
+identifier, module path, source AST, or equality with one sample cannot
+construct this capability.
+
+Canonical presentation is owned by the proved `val` declaration/image, not by
+all `InterpretedValue`s and not by lexical presentation-owner frames. Selecting
+a member of that image may carry its presentation capability with the selected
+member. Aliases, imports, opened scopes, and prepared modules preserve that
+same evidence because they preserve the declaration; they do not manufacture
+new evidence from the alias spelling.
+
+Two different proved `val` declarations may provide different canonical
+presentations of semantically equal values. Neither spelling becomes a global
+property of the underlying value. The declaration selected by ordinary lookup
+determines the available capability. Derived operations retain a canonical
+presentation only when their insertion evidence composes structurally; ordinary
+function application or evaluation never concatenates presentation trees.
+
+`def` remains orthogonal. Shadowing consistency compares semantic results only,
+including for `val` declarations; presentation equality or inequality is not a
+shadowing condition. `CanonicalResult` likewise remains normalized semantic
+structure for equality and fallback rendering, not a `val` proof.
 
 ## Future representation
 
@@ -98,6 +150,10 @@ preimage is an ordinary callable function, not an insertion.
 The image of an insertion must retain its source witness. Selection of an
 image member must select the target member, recover its unique source, and
 verify that source belongs to the source federation.
+
+The canonical-presentation capability is a view derived from two such retained
+insertions. It should not be encoded as another `ValueSemantics` constructor or
+as source provenance on every value.
 
 ## Decision rules
 
@@ -129,11 +185,17 @@ The future implementation should:
 3. evaluate the implementation while retaining the same witnesses;
 4. decide `value : C -> V`;
 5. retain both insertions on the prepared declaration and image; and
-6. derive canonical naming from their composition.
+6. derive the canonical-presentation capability from their composition.
 
 The retained evidence must travel with scoped declarations, declaration
 layers, prepared modules, imports, aliases, and projections. Non-`val`
 declarations use ordinary lookup without requiring implementation injectivity.
+
+Future standalone tests must verify that proved evidence presents and recovers
+every selected member, refuted evidence exposes an actual collision, aliases
+preserve but do not rename a capability, semantic shadowing ignores
+presentation differences, and an ordinary non-`val` value cannot acquire a
+canonical presentation through rendering.
 
 The final decision has exactly three outcomes:
 

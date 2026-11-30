@@ -213,10 +213,6 @@ localizeInterpretingError reason =
       LocalizedMessage
         "ascunderea identificatorului nu este consecventă cu legarea existentă"
         ["identificator: " <> name]
-    LetBindingCannotShadowConsistentIdentifier name ->
-      LocalizedMessage
-        "o legare let nu poate ascunde un identificator cu ascundere consecventă"
-        ["identificator: " <> name]
     UnknownIdentifier name ->
       LocalizedMessage "identificatorul nu este disponibil în acest domeniu" ["identificator: " <> name]
     PrivateParameterCannotBeOptional name ->

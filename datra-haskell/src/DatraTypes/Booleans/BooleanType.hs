@@ -5,8 +5,7 @@
 -- 'Bool', lets other typed Datra values (notably integers) carry the actual
 -- Datra Boolean representation.
 module BooleanType
-  ( BooleanType
-  , DatraBoolean (..)
+  ( DatraBoolean (..)
   , false
   , true
   , booleanNatural
@@ -18,8 +17,6 @@ import Numeric.Natural (Natural)
 
 data DatraBoolean = DatraFalse | DatraTrue
   deriving (Eq, Ord, Show)
-
-type BooleanType = DatraBoolean
 
 false :: DatraBoolean
 false = DatraFalse

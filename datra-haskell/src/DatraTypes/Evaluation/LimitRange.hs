@@ -63,7 +63,7 @@ integerLimitRangeIsSubfederationOf source target = do
 integerLimitRangeEndpoints
   :: InterpretedValue
   -> Maybe (IntegerLimit, IntegerLimit)
-integerLimitRangeEndpoints = fromSemantics . interpretedSemanticSemantics
+integerLimitRangeEndpoints = fromSemantics . interpretedSemantics
   where
     fromSemantics semantics = case semantics of
       IntegerLimitRangeSemantics origin target -> Just (origin, target)
@@ -119,13 +119,12 @@ requireIntegerRangeEndpoint
   :: InterpretedValue
   -> Either InterpretingError IntegerRangeEndpoint
 requireIntegerRangeEndpoint value =
-  case rangeDirection (interpretedSemanticSemantics value) of
+  case rangeDirection (interpretedSemantics value) of
     Just True -> Right UpwardsEndpoint
     Just False -> Right DownwardsEndpoint
     Nothing -> FiniteEndpoint <$> requireIntegerLimit value
 
 rangeDirection :: ValueSemantics -> Maybe Bool
-rangeDirection (PresentedSemantics _ _ semantics) = rangeDirection semantics
 rangeDirection semantics =
   case semantics of
     AsciiStringSemantics "up" -> Just True

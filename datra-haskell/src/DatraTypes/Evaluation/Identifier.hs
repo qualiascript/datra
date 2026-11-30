@@ -139,7 +139,7 @@ identifierValueAtUnderlying
   -> Maybe InterpretedValue
 identifierValueAtUnderlying family underlying = do
   identifier <- evaluatedIdentifierType family
-  isCanonical <- case interpretedSemanticSemantics family of
+  isCanonical <- case interpretedSemantics family of
     DependentArgumentTypeSemantics _ _ _ canonical -> Just canonical
     _ -> Nothing
   nameFederation <- case evaluatedIdentifierDependency identifier of

@@ -40,7 +40,6 @@ import Evaluation.Expression
   ( InterpretedValue
   , InterpretedValueKind (..)
   , InterpretingError (..)
-  , canonicalStringCodec
   , interpretExpressionReason
   , interpretLocatedExpression
   , interpretWithModules
@@ -600,7 +599,7 @@ testClosedInfiniteValuedRange = do
     Right closed -> do
       assert "closed infinite valued range has order type omega plus one"
         (interpretedMapFinalOrderType (interpretedMap closed) == ordinal [1, 1])
-      case Types.toStringValue canonicalStringCodec closed of
+      case Types.toStringValue renderInterpretedValue closed of
         Left failure ->
           assertFailure ("closed infinite valued range is not canonical: " <> show failure)
         Right _ -> pure ()
@@ -613,7 +612,7 @@ testClosedInfiniteValuedRange = do
         pure
         (Types.eitherValue complement (Types.makeAtlasMap 0 []))
       let signedLimit = Types.makeAtlasMap 2 [closed, complementBranch]
-      case Types.toStringValue canonicalStringCodec signedLimit of
+      case Types.toStringValue renderInterpretedValue signedLimit of
         Left failure ->
           assertFailure ("IntLimit representation is not canonical: " <> show failure)
         Right _ -> pure ()
@@ -955,7 +954,7 @@ expectInternalEvalValue source target check = do
   targetValue <- either (fail . show) pure
     (interpretExpressionReason targetExpression)
   either (fail . show) check
-    (Types.evalValues canonicalStringCodec sourceValue targetValue)
+    (Types.evalValues renderInterpretedValue sourceValue targetValue)
 
 expectInternalEvalRejection
   :: String
@@ -968,7 +967,7 @@ expectInternalEvalRejection source target matches = do
   case do
       sourceValue <- interpretExpressionReason sourceExpression
       targetValue <- interpretExpressionReason targetExpression
-      Types.evalValues canonicalStringCodec sourceValue targetValue of
+      Types.evalValues renderInterpretedValue sourceValue targetValue of
     Left rejection
       | matches rejection -> pure ()
       | otherwise -> fail ("unexpected internal decode rejection: " <> show rejection)
@@ -1079,11 +1078,11 @@ testCanonicalTypes = do
     , "IntValRange"
     ]
   expectSourceValue "canonical function string capability" "Nat -> Nat" $ \value ->
-    case Types.toStringValue canonicalStringCodec value of
+    case Types.toStringValue renderInterpretedValue value of
       Left rejection -> fail ("function conversion was rejected: " <> show rejection)
       Right _ -> pure ()
   expectSourceValue "canonical begin block capability" "begin yield 11" $ \value -> do
-    case Types.toStringValue canonicalStringCodec value of
+    case Types.toStringValue renderInterpretedValue value of
       Left rejection ->
         fail ("canonical block conversion was rejected: " <> show rejection)
       Right rendered ->
@@ -1093,7 +1092,7 @@ testCanonicalTypes = do
   where
     expectCanonicalType source =
       expectSourceValue (source <> " is canonical") source $ \value ->
-        case Types.toStringValue canonicalStringCodec value of
+        case Types.toStringValue renderInterpretedValue value of
           Left rejection -> fail
             (source <> " canonical conversion was rejected: " <> show rejection)
           Right _ -> pure ()
@@ -1657,7 +1656,7 @@ testStringTemplates = do
             Types.dependentArgumentTypeValue "n" (const "same") naturals
       assert "dependent argument type carries an injective toString proof"
         (case Types.toStringValue
-            canonicalStringCodec dependentArgument of
+            renderInterpretedValue dependentArgument of
           Right _ -> True
           Left _ -> False)
     Left rejection ->

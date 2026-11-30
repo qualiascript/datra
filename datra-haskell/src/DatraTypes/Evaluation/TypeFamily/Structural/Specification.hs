@@ -157,8 +157,6 @@ identifierStringMismatch source target = do
         )
 
 simpleIdentifierStringFromSemantics :: ValueSemantics -> Maybe String
-simpleIdentifierStringFromSemantics (PresentedSemantics _ _ semantics) =
-  simpleIdentifierStringFromSemantics semantics
 simpleIdentifierStringFromSemantics semantics =
   case semantics of
     DependentArgumentTypeSemantics
@@ -368,7 +366,7 @@ specifiedValue sourceValue totalSource sourceCanonical target member =
 
 originalSpecificationSourceSemantics :: InterpretedValue -> ValueSemantics
 originalSpecificationSourceSemantics value =
-  case interpretedSemanticSemantics value of
+  case interpretedSemantics value of
     SpecificationSemantics source _ -> source
     AssignmentSemantics identifierString _ givenValueSemantics ->
       DependentArgumentTypeSemantics

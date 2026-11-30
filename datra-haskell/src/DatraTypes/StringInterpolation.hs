@@ -3,25 +3,30 @@
 -- | Declarative string interpolations. Syntax function bodies preserve control semantics
 -- without evaluating their captures or interpolating source strings.
 module StringInterpolation
-  ( SyntaxRule (..)
-  , SyntaxRuleMode (..)
-  , DeclarativeMatcherPlan (..)
+  ( DeclarativeMatcherPlan (..)
   , IdentifierApplicationPattern (..), LiteralExpressionPattern (..)
   , LiteralExpressionPatternPart (..)
   , DeclarativeCapture (..)
   , StringInterpolationTemplate, StringTemplateInterpolation (..)
   , StringExpression (..)
   , TemplateSelection (..)
-  , declarationRules, declarationRuleBranches
-  , identifierExpressionBranches, identifierExpressionMatchingBranches
-  , syntaxRuleCaptures, mapSyntaxRuleCaptures
+  , identifierExpressionMatchingBranches
+  , declarationBranchMatcherPlan
+  , declarationBranchCaptures
+  , declarationBranchDescriptorExpression
+  , declarationBranchApplication
   , literalExpressionPattern
-  , identifierApplicationRule
   , declarationLiterals
   ) where
-import DatraLanguage.DependentDeclaration (dependentDeclaration)
+import DatraLanguage.DependentDeclaration
+  ( DependentDeclarationBranch
+  , dependentDeclaration
+  , dependentDeclarationBranchSimpleIdentifier
+  , dependentDeclarationBranchTemplate
+  , identifierExpressionBranches
+  )
 import DatraLanguage.AST
-import DatraLanguage.ConcreteSyntax (sourceSpace)
+import DatraTypes.Lookup (lookupValueFieldPosition)
 import StringExpression
   ( StringExpression (..)
   , StringInterpolationTemplate
@@ -55,27 +60,64 @@ newtype DeclarativeCapture
   = StringExpressionCapture (StringExpression Expression)
   deriving (Eq, Show)
 
-data SyntaxRule = SyntaxRule
-  { declarativeMatcherPlan :: DeclarativeMatcherPlan
-  , syntaxRuleAdapter :: Expression
-  , syntaxRuleDomain :: Expression
-  , syntaxRuleCodomain :: Expression
-  , syntaxRuleMode :: SyntaxRuleMode
-  } deriving (Eq,Show)
+-- | Compile only the matching view of a declaration branch. The branch keeps
+-- declaration identity; this matcher contains no implementation or scope
+-- semantics and is safe to discard after candidate enumeration.
+declarationBranchMatcherPlan
+  :: DependentDeclarationBranch
+  -> DeclarativeMatcherPlan
+declarationBranchMatcherPlan branch =
+  case dependentDeclarationBranchSimpleIdentifier branch of
+    Just name -> IdentifierApplicationMatcher
+      (IdentifierApplicationPattern
+        (IdentifierReference name)
+        (ExpressionString (AtlasMap [])))
+    Nothing -> LiteralExpressionMatcher
+      (literalExpressionPattern template)
+  where
+    (template, _) = compileDependentDeclarationTemplate
+      (dependentDeclarationBranchTemplate branch)
 
-data SyntaxRuleMode
-  = ExpressionMode
-  | FunctionMode
-  deriving (Eq, Show)
-
-syntaxRuleCaptures :: SyntaxRule -> [DeclarativeCapture]
-syntaxRuleCaptures rule = case declarativeMatcherPlan rule of
+declarationBranchCaptures
+  :: DependentDeclarationBranch
+  -> [DeclarativeCapture]
+declarationBranchCaptures branch = case declarationBranchMatcherPlan branch of
   IdentifierApplicationMatcher patternValue ->
     [StringExpressionCapture (identifierApplicationOperand patternValue)]
   LiteralExpressionMatcher (LiteralExpressionPattern parts) ->
     [ StringExpressionCapture capture
     | LiteralExpressionPatternCapture capture <- parts
     ]
+
+-- | The existing callable surface of a declaration branch. Simple names are
+-- ordinary identifier references. Dependent templates resolve their branch
+-- descriptor through the ordinary lookup row and project its value.
+declarationBranchDescriptorExpression
+  :: DependentDeclarationBranch
+  -> Expression
+declarationBranchDescriptorExpression branch =
+  case dependentDeclarationBranchSimpleIdentifier branch of
+    Just name -> IdentifierReference name
+    Nothing -> MapAccess
+      (MapAccess
+        (Lookup (StringTemplate
+          (dependentDeclarationBranchTemplate branch)))
+        (EllipsisNatural 0))
+      (EllipsisNatural lookupValueFieldPosition)
+
+-- | Apply a branch descriptor to the raw expressions selected by matching.
+-- Captures remain AST here; their schemas constrain candidate selection but
+-- do not change their transport representation.
+declarationBranchApplication
+  :: DependentDeclarationBranch
+  -> [Expression]
+  -> Expression
+declarationBranchApplication branch captures = case captures of
+  [] -> descriptor
+  [capture] -> FunctionApplication descriptor capture
+  _ -> FunctionApplication descriptor (AtlasMap captures)
+  where
+    descriptor = declarationBranchDescriptorExpression branch
 
 literalExpressionPattern
   :: StringInterpolationTemplate Expression
@@ -86,174 +128,6 @@ literalExpressionPattern = LiteralExpressionPattern . map part
       case expressionValue of
         LiteralString literal -> LiteralExpressionPatternLiteral literal
         capture -> LiteralExpressionPatternCapture capture
-
-mapSyntaxRuleCaptures
-  :: (DeclarativeCapture -> DeclarativeCapture)
-  -> SyntaxRule
-  -> SyntaxRule
-mapSyntaxRuleCaptures transform rule = rule
-  { declarativeMatcherPlan = case declarativeMatcherPlan rule of
-      IdentifierApplicationMatcher patternValue -> IdentifierApplicationMatcher
-        patternValue
-          { identifierApplicationOperand =
-              mapStringCapture (identifierApplicationOperand patternValue)
-          }
-      LiteralExpressionMatcher (LiteralExpressionPattern parts) ->
-        LiteralExpressionMatcher
-          (LiteralExpressionPattern (map mapLiteralExpressionPart parts))
-  }
-  where
-    mapLiteralExpressionPart partValue = case partValue of
-      LiteralExpressionPatternLiteral literal ->
-        LiteralExpressionPatternLiteral literal
-      LiteralExpressionPatternCapture capture ->
-        LiteralExpressionPatternCapture (mapStringCapture capture)
-    mapStringCapture capture = case transform
-        (StringExpressionCapture capture) of
-      StringExpressionCapture transformed -> transformed
-
-declarationRules :: Expression -> [SyntaxRule]
-declarationRules = map third . declarationRuleBranches
-  where
-    third (_, _, rule) = rule
-
-declarationRuleBranches
-  :: Expression
-  -> [(DependentDeclaration Expression, Int, SyntaxRule)]
-declarationRuleBranches expressionValue =
-  case dependentDeclaration expressionValue of
-    Nothing -> []
-    Just declaration -> dependentDeclarationRuleBranches declaration
-
-dependentDeclarationRuleBranches
-  :: DependentDeclaration Expression
-  -> [(DependentDeclaration Expression, Int, SyntaxRule)]
-dependentDeclarationRuleBranches declaration =
-  case literalIdentifierName (dependentDeclarationHead declaration) of
-    Just name ->
-      [(declaration, 0, identifierDeclarationRule declaration name)]
-    Nothing -> zipWith
-      (\branch parts ->
-        (declaration, branch, directTemplateRule declaration parts))
-      [0 ..]
-      (dependentDeclarationSyntaxAlternatives declaration)
-
-identifierDeclarationRule
-  :: DependentDeclaration Expression
-  -> SimpleIdentifierString
-  -> SyntaxRule
-identifierDeclarationRule declaration (SimpleIdentifierString text) =
-  identifierApplicationRule
-    (SimpleIdentifierString text)
-    (dependentDeclarationImplementation declaration)
-
-identifierApplicationRule
-  :: SimpleIdentifierString
-  -> Expression
-  -> SyntaxRule
-identifierApplicationRule literalHead implementation = SyntaxRule
-  { declarativeMatcherPlan = IdentifierApplicationMatcher
-      (IdentifierApplicationPattern
-        (IdentifierReference literalHead)
-        (ExpressionString (AtlasMap [])))
-  , syntaxRuleAdapter = adapter
-  , syntaxRuleDomain = domain
-  , syntaxRuleCodomain = codomain
-  , syntaxRuleMode = mode
-  }
-  where
-    (adapter, domain, codomain, mode) = ruleContract (AtlasMap []) implementation
-
-directTemplateRule
-  :: DependentDeclaration Expression
-  -> [StringTemplateInterpolation Expression]
-  -> SyntaxRule
-directTemplateRule declaration parts =
-  SyntaxRule
-    { declarativeMatcherPlan =
-        LiteralExpressionMatcher (literalExpressionPattern template)
-    , syntaxRuleAdapter = adapter
-    , syntaxRuleDomain = domain
-    , syntaxRuleCodomain = codomain
-    , syntaxRuleMode = mode
-    }
-  where
-    (template, captures) = compileDependentDeclarationTemplate parts
-    implementation = dependentDeclarationImplementation declaration
-    fallbackDomain = captureDomain captures
-    (adapter, domain, codomain, mode) = ruleContract
-      fallbackDomain implementation
-
-captureDomain
-  :: [Maybe (SimpleIdentifierString, Expression)]
-  -> Expression
-captureDomain captures = case map capture captures of
-  [] -> AtlasMap []
-  [single] -> single
-  members -> AtlasMap members
-  where
-    capture Nothing = AnyType
-    capture (Just (name, target)) = DependentArgument
-      (literalIdentifierExpression name) (Just target)
-
-ruleContract
-  :: Expression
-  -> Expression
-  -> (Expression, Expression, Expression, SyntaxRuleMode)
-ruleContract fallbackDomain implementation = case implementation of
-  FunctionApplication signature adapter
-    | Just (domain, codomain) <- functionContract signature ->
-        (adapter, domain, codomain, FunctionMode)
-  MapSpecification adapter signature
-    | Just (domain, codomain) <- functionContract signature ->
-        (adapter, domain, codomain, FunctionMode)
-  _ -> (implementation, fallbackDomain, implementation, ExpressionMode)
-  where
-    functionContract value = case value of
-      FunctionTypeExpression _ domain codomain -> Just (domain, codomain)
-      SyntaxBoundary inner -> functionContract inner
-      _ -> Nothing
-
-dependentDeclarationSyntaxAlternatives
-  :: DependentDeclaration Expression
-  -> [[StringTemplateInterpolation Expression]]
-dependentDeclarationSyntaxAlternatives declaration = case
-    dependentDeclarationHead declaration of
-  identifier -> identifierExpressionBranches identifier
-
-identifierExpressionBranches
-  :: IdentifierExpression Expression
-  -> [[StringTemplateInterpolation Expression]]
-identifierExpressionBranches identifier = case identifier of
-  IdentifierExpressionBody body -> identifierBranches body
-  where
-    identifierBranches (AsciiStringLiteral name) =
-      [[stringLiteral name]]
-    identifierBranches (AtlasMap members) = identifierSequence members
-    identifierBranches (MapSequence members) = identifierSequence members
-    identifierBranches (EitherType left right) =
-      identifierBranches left <> identifierBranches right
-    identifierBranches (OptionalType present) =
-      identifierBranches present <> [[]]
-    identifierBranches (StringTemplate parts) = [parts]
-    identifierBranches identifier@(IdentifierExpression expressionValue) =
-      case expressionValue of
-        AsciiStringLiteral literal -> [[stringLiteral literal]]
-        _ -> [[StringTemplateInterpolation identifier]]
-    identifierBranches expressionValue =
-      [[StringTemplateInterpolation expressionValue]]
-
-    identifierSequence = foldl combine [[]] . map identifierBranches
-    combine prefixes suffixes =
-      [ join prefix suffix
-      | prefix <- prefixes
-      , suffix <- suffixes
-      ]
-    join [] suffix = suffix
-    join prefix [] = prefix
-    join prefix suffix =
-      prefix <> [stringLiteral sourceSpace] <> suffix
-    stringLiteral = StringTemplateInterpolation . AsciiStringLiteral
 
 -- | Retain exactly the alternatives whose literal components can consume the
 -- requested identifier. Interpolations remain unevaluated wildcards here;

@@ -151,8 +151,6 @@ describedRangeSemantics described
     description = describedRangeDescription described
 
 semanticAccessSource :: ValueSemantics -> AccessSource
-semanticAccessSource (PresentedSemantics _ _ semantics) =
-  semanticAccessSource semantics
 semanticAccessSource semantics =
   case semantics of
     NeverSemantics -> ordinarySource []

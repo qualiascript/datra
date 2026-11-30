@@ -10,7 +10,6 @@ data CanonicalForm
   = ArgumentativeMapForm
   | FunctionForm
   | GenericIntroductionForm
-  | InModuleForm
   | GenericPrefixForm
   | BindingsForm
   | IdentifierReferenceForm
@@ -24,7 +23,6 @@ canonicalFormName :: CanonicalForm -> String
 canonicalFormName ArgumentativeMapForm = "argumentative-map"
 canonicalFormName FunctionForm = "fun"
 canonicalFormName GenericIntroductionForm = "generic-introduction"
-canonicalFormName InModuleForm = "in-module"
 canonicalFormName GenericPrefixForm = "generic-prefix"
 canonicalFormName BindingsForm = "bindings"
 canonicalFormName IdentifierReferenceForm = "ref"

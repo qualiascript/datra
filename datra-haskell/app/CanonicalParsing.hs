@@ -110,8 +110,7 @@ astForm :: Parser Expression
 astForm =
   between (astDelimiter OpenParenthesis) (astDelimiter CloseParenthesis)
     (choice
-      [ InModule <$> (astCanonicalForm InModuleForm *> astString) <*> astExpression
-      , astUnaryForm FunctionForm Fun
+      [ astUnaryForm FunctionForm Fun
       , astGenericIntroduction
       , astFunctionType
       , astBlock Reserved.DoWord FunctionBody

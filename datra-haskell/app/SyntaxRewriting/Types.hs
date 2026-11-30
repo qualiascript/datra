@@ -1,6 +1,5 @@
 module SyntaxRewriting.Types
-  ( RewriteRule (..)
-  , CaptureExtent (..)
+  ( CaptureExtent (..)
   , RewriteNodeId (..)
   , RewriteLocus (..)
   , StructuralCandidate (..)
@@ -33,20 +32,11 @@ import StringExpression
 import DatraTypes
   ( InterpretedValue )
 import DatraTypes.Scope
-  ( DeclarationLayerImportPolicy, Scope )
+  ( DeclarationLayerImportPolicy )
+import Evaluation.Scope
+  ( ScopedDependentDeclarationBranch )
 import StringInterpolation
-  ( DeclarativeCapture
-  , SyntaxRule
-  )
-
-data RewriteRule = RewriteRule
-  { rewriteRule :: SyntaxRule
-  , rewriteRuleBranch :: Int
-  , rewriteRuleReturnType :: Maybe InterpretedValue
-  , rewriteRuleFamilyScope :: Scope
-  , rewriteRuleImportPolicy :: DeclarationLayerImportPolicy
-  , rewriteRuleLayer :: Int
-  }
+  ( DeclarativeCapture )
 
 data CaptureExtent
   = WholeCaptureExtent
@@ -64,7 +54,10 @@ data RewriteLocus
   | RewriteChild Expression Int Expression
 
 data StructuralCandidate = StructuralCandidate
-  { structuralCandidateRule :: RewriteRule
+  { structuralCandidateDeclarationBranch
+      :: ScopedDependentDeclarationBranch
+  , structuralCandidateImportPolicy :: DeclarationLayerImportPolicy
+  , structuralCandidateLayer :: Int
   , structuralCandidateSelection
       :: TemplateSelection Expression Expression
   , structuralCandidateCaptures
@@ -126,8 +119,8 @@ data CandidateFrameProgress
       [RewriteResult]
 
 data CandidateRejectionDetails = CandidateRejectionDetails
-  { candidateRejectionRule :: RewriteRule
-  , candidateRejectionBranch :: Int
+  { candidateRejectionDeclarationBranch
+      :: ScopedDependentDeclarationBranch
   , candidateRejectionCaptureIndex :: Int
   , candidateRejectionSource :: Expression
   , candidateRejectionExpected :: Maybe InterpretedValue

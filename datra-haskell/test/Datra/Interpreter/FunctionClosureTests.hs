@@ -4,10 +4,7 @@ import Control.Monad (when)
 import Data.List (isInfixOf, isPrefixOf, tails)
 import Datra.TestSupport
 import DatraTypes
-import Evaluation.Expression
-  ( canonicalStringCodec
-  , interpretClosedExpression
-  )
+import Evaluation.Expression (interpretClosedExpression)
 import Interpreting.Source
   ( StandardLibraryVisibility (AllStandardLibrary)
   , emptyPreparedModules
@@ -225,7 +222,7 @@ roundTripWith independentlyClosed checkCanonical
     assertEqual "canonical identity survives"
       (interpretedSemanticResult original)
       (interpretedSemanticResult reconstructed)
-    case toStringValue canonicalStringCodec original of
+    case toStringValue renderInterpretedValue original of
       Left failure -> assertFailure (show failure)
       Right _ -> pure ()
   if independentlyClosed

@@ -14,29 +14,49 @@ import DatraTypes
       ( AmbiguousStrictImport
       , InconsistentShadowing
       , FunctionEvaluationFailed
-      , LetBindingCannotShadowConsistentIdentifier
       , OperationHasNoEffect
       , UnknownIdentifier
       )
   , anyTypeValue
   , decideClosedPublicResultContract
   , interpretedScopeProtection
+  , interpretedInteger
   , makeAtlasMap
   , makeFunctionValue
   , naturalValue
   , neverValue
   )
 import Rendering (renderInterpretedValue)
-import DatraLanguage.AST (Expression (AnyType, FunctionTypeExpression))
+import DatraLanguage.AST
+  ( DeclarationModifier (..)
+  , DependentDeclaration (..)
+  , Expression (..)
+  , SimpleIdentifierString (..)
+  , literalIdentifierExpression
+  )
+import DatraLanguage.ContextualDeclaration
+  ( ContextualRole (ContextualIt, ContextualThis)
+  , contextualAccessAt
+  , contextualSurfaceDeclaration
+  )
+import Evaluation.Expression
+  ( interpretClosedExpression
+  )
 import Evaluation.Scope.GenericProtection
 import Evaluation.Scope.Protection
 import Test.Tasty (TestTree, testGroup)
-import Test.Tasty.HUnit (assertBool, assertEqual, testCase)
+import Test.Tasty.HUnit
+  ( assertBool
+  , assertEqual
+  , assertFailure
+  , testCase
+  )
 
 scopeTests :: TestTree
 scopeTests =
   testGroup "lexical scope"
     [ scopeProtectionTests
+    , partBStandaloneTests
     , testGroup "contextual depth"
         [ programCase "this selects explicit declaration scopes"
             ( "yield begin middle := 20; "
@@ -144,11 +164,10 @@ scopeTests =
         , programCase "an equal value is a consistent fixed point"
             "def locked := 1\nyield begin locked := 1; yield locked"
             "1"
-        , programFailureCase
-            "let cannot shadow a consistent binding even with an equal value"
+        , programCase
+            "let uses the ordinary consistency rule"
             "def locked := 1\nyield begin let locked := 1; yield locked"
-            (SourceEvaluationFailure
-              (LetBindingCannotShadowConsistentIdentifier "locked"))
+            "1"
         , programCase
             "a new def let does not shadow itself"
             "yield begin let def locked := 1; yield locked"
@@ -325,6 +344,143 @@ scopeTests =
         ]
     ]
 
+partBStandaloneTests :: TestTree
+partBStandaloneTests = testGroup "unified declaration scopes"
+  [ closedIntegerCase
+      "scope construction does not evaluate an unused let implementation"
+      (Begin
+        [binding [DeclarationLet] "unused" (identifier "missing")]
+        (EllipsisNatural 1))
+      1
+  , closedFailureCase
+      "a let implementation is evaluated when its member is selected"
+      (Begin
+        [binding [DeclarationLet] "selected" (identifier "missing")]
+        (identifier "selected"))
+      (UnknownIdentifier "missing")
+  , closedIntegerCase
+      "public this is an ordinary depth-zero declaration"
+      (Begin
+        [binding [] "inner" (EllipsisNatural 30)]
+        (ScopedExpression
+          (identifier "this")
+          (identifier "inner")))
+      30
+  , testCase "the public contextual declaration is def-marked" $
+      case contextualSurfaceDeclaration ContextualThis of
+        DependentDeclaration _ modifiers _ ->
+          assertBool "this must remain protected"
+            (DeclarationDef `elem` modifiers)
+  , closedFailureCase
+      "a user declaration cannot replace public this"
+      (Begin
+        [ binding [] "this" (EllipsisNatural 99)
+        , binding [] "inner" (EllipsisNatural 30)
+        ]
+        (ScopedExpression
+          (identifier "this")
+          (identifier "inner")))
+      (InconsistentShadowing "this")
+  , closedFailureCase
+      "a user declaration cannot replace private _this"
+      (Begin
+        [ binding [] "_this" (EllipsisNatural 99)
+        , binding [] "inner" (EllipsisNatural 30)
+        ]
+        (ScopedExpression
+          (contextualAccessAt ContextualThis 0)
+          (identifier "inner")))
+      (InconsistentShadowing "_this")
+  , closedFailureCase
+      "a user declaration cannot replace public it"
+      (FunctionApplication
+        (FunctionApplication
+          (FunctionTypeExpression [] AnyType AnyType)
+          (FunctionBody
+            [binding [] "it" (EllipsisNatural 99)]
+            (identifier "it")))
+        (EllipsisNatural 7))
+      (InconsistentShadowing "it")
+  , closedFailureCase
+      "a user declaration cannot replace private _it"
+      (FunctionApplication
+        (FunctionApplication
+          (FunctionTypeExpression [] AnyType AnyType)
+          (FunctionBody
+            [binding [] "_it" (EllipsisNatural 99)]
+            (contextualAccessAt ContextualIt 0)))
+        (EllipsisNatural 7))
+      (InconsistentShadowing "_it")
+  , closedIntegerCase
+      "private this selects an inherited contextual scope"
+      (Begin
+        [binding [] "middle" (EllipsisNatural 20)]
+        (Begin
+          [binding [] "inner" (EllipsisNatural 30)]
+          (ScopedExpression
+            (contextualAccessAt ContextualThis 1)
+            (identifier "middle"))))
+      20
+  , closedFailureCase
+      "private this rejects the first unavailable depth"
+      (Begin [] (contextualAccessAt ContextualThis 1))
+      (FunctionEvaluationFailed NoApplicableFunctionAlternative)
+  , closedIntegerCase
+      "opening a named map installs an ordinary declaration"
+      (ScopedExpression
+        (AtlasMap
+          [DependentArgument
+            (literalIdentifierExpression (SimpleIdentifierString "opened"))
+            (Just (EllipsisNatural 5))])
+        (identifier "opened"))
+      5
+  , closedIntegerCase
+      "an equal replacement is shadowing-consistent"
+      (Begin
+        [binding [DeclarationDef] "locked" (EllipsisNatural 1)]
+        (Begin
+          [binding [] "locked" (EllipsisNatural 1)]
+          (identifier "locked")))
+      1
+  , closedFailureCase
+      "shadowing checks every protected outer declaration layer"
+      (Begin
+        [binding [DeclarationDef] "locked" (EllipsisNatural 1)]
+        (Begin
+          [binding [DeclarationDef] "locked" (EllipsisNatural 2)]
+          (Begin
+            [binding [] "locked" (EllipsisNatural 2)]
+            (identifier "locked"))))
+      (InconsistentShadowing "locked")
+  ]
+
+identifier :: String -> Expression
+identifier = IdentifierReference . SimpleIdentifierString
+
+binding
+  :: [DeclarationModifier]
+  -> String
+  -> Expression
+  -> DependentDeclaration Expression
+binding modifiers name implementation = DependentDeclaration
+  (literalIdentifierExpression (SimpleIdentifierString name))
+  modifiers
+  implementation
+
+closedIntegerCase :: String -> Expression -> Integer -> TestTree
+closedIntegerCase name expression expected = testCase name $
+  case interpretClosedExpression expression of
+    Left failure -> assertFailure ("unexpected failure: " <> show failure)
+    Right value -> assertEqual "integer value"
+      (Just expected) (interpretedInteger value)
+
+closedFailureCase :: String -> Expression -> InterpretingError -> TestTree
+closedFailureCase name expression expected = testCase name $
+  case interpretClosedExpression expression of
+    Left failure -> assertEqual name expected failure
+    Right value -> assertFailure
+      ("unexpected value: " <> renderInterpretedValue value)
+
 scopeProtectionTests :: TestTree
 scopeProtectionTests =
   testGroup "scope-protection substrate"
@@ -424,7 +580,7 @@ scopeProtectionTests =
                 Nothing Nothing Nothing
                 (FunctionSource
                   (FunctionTypeExpression [] AnyType AnyType))
-                Nothing Nothing False Nothing)
+                Nothing Nothing False)
         assertEqual "function contract"
           DecisionRefuted
           (decideClosedPublicResultContract function)

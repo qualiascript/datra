@@ -85,14 +85,10 @@ data TemplateComposition value
   | TemplateOptional (TemplateComposition value)
 
 newtype ParsedLiteralTemplate = ParsedLiteralTemplate
-  { parsedLiteralTemplateBody
-      :: TemplateComposition ParsedTemplateSequence
-  }
+  (TemplateComposition ParsedTemplateSequence)
 
 newtype ParsedTemplateSequence = ParsedTemplateSequence
-  { parsedTemplateParts
-      :: NonEmpty (TemplateComposition ParsedTemplateAtom)
-  }
+  (NonEmpty (TemplateComposition ParsedTemplateAtom))
 
 data ParsedTemplateAtom
   = ParsedTemplateLiteral String

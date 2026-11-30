@@ -271,7 +271,6 @@ data Expression
   | Coalization Expression
   | Fun Expression
   | GenericIntroductionExpression (GenericArgument Expression)
-  | InModule String Expression
   | FunctionTypeExpression [GenericBinder Expression] Expression Expression
   | FunctionBody [DependentDeclaration Expression] Expression
   | FunctionApplication Expression Expression
@@ -609,7 +608,6 @@ data OperatorExpression
   | FunValue OperatorExpression
   | GenericIntroductionValue
       (GenericArgument OperatorExpression)
-  | InModuleValue String OperatorExpression
   | FunctionTypeValue
       [GenericBinder OperatorExpression]
       OperatorExpression
@@ -734,7 +732,6 @@ normalizeExpression (Fun operand) = Fun (normalizeExpression operand)
 normalizeExpression (GenericIntroductionExpression introduction) =
   GenericIntroductionExpression
     (mapGenericArgument normalizeExpression introduction)
-normalizeExpression (InModule path value) = InModule path (normalizeExpression value)
 normalizeExpression (FunctionTypeExpression generics input output) =
   FunctionTypeExpression
       [ binder
@@ -902,7 +899,6 @@ lower (Coalization operand) = CoalizationValue (lower operand)
 lower (Fun operand) = FunValue (lower operand)
 lower (GenericIntroductionExpression introduction) =
   GenericIntroductionValue (mapGenericArgument lower introduction)
-lower (InModule path value) = InModuleValue path (lower value)
 lower (FunctionTypeExpression generics input output) =
   FunctionTypeValue
     [ binder
@@ -1044,7 +1040,6 @@ traverseExpressionChildren visit expression = case expression of
     <$> traverse (traverseExpressionDependentDeclaration visit) xs
     <*> visit y
   Conditional a b c -> Conditional <$> visit a <*> visit b <*> visit c
-  InModule path value -> InModule path <$> visit value
   ScopedExpression source body ->
     ScopedExpression <$> visit source <*> visit body
   WithScopes sources body ->

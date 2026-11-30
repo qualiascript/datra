@@ -296,20 +296,19 @@ testEvaluationBoundary = do
 
 testStringExpressionFederationInvariant :: IO ()
 testStringExpressionFederationInvariant = do
-  let codec = Types.CanonicalStringCodec
-        { Types.renderCanonicalString = const "rendered"
-        , Types.decodeCanonicalString = const []
-        }
-      totalResult = Types.stringFederationValue codec (Types.naturalValue 7)
-      nonTotalResult = Types.stringFederationValue codec Types.anyTypeValue
+  totalResult <- expectRight "convert total value to string"
+    (Types.toStringValue (const "rendered") (Types.naturalValue 7))
   stringResult <- expectRight "construct source string"
     (Types.asciiStringValue "already a string")
-  let identityResult = Types.stringFederationValue codec stringResult
-  assert "total values become string subfederations"
+  identityResult <- expectRight "retain source string"
+    (Types.toStringValue (const "unused") stringResult)
+  assert "total values become concrete strings"
     (Types.stringConversionIsIdentity totalResult)
-  assert "non-total values become pointwise string subfederations"
-    (Types.stringConversionIsIdentity nonTotalResult)
-  assert "string inputs remain string subfederations"
+  assert "non-total conversion awaits injective val support"
+    (case Types.toStringValue (const "rendered") Types.anyTypeValue of
+      Left Types.InjectiveValueConstructionNotImplemented -> True
+      _ -> False)
+  assert "string inputs remain unchanged"
     (Types.stringConversionIsIdentity identityResult)
 
 testMapLength :: IO ()

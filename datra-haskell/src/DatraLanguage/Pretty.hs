@@ -170,8 +170,6 @@ prettyOperator (GenericIntroductionValue introduction) =
     (pretty (genericPolaritySymbol
       (genericArgumentPolarity introduction))
       : prettyGenericArgument introduction)
-prettyOperator (InModuleValue path value) = prettyCanonicalForm InModuleForm
-  [pretty (renderAsciiStringLiteral path), prettyOperator value]
 prettyOperator (FunctionTypeValue generics input output) =
   prettyFormFor FunctionTypeOperator
     (genericPrefix <> [prettyOperator input, prettyOperator output])

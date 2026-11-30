@@ -15,6 +15,10 @@ import DatraLanguage.AST.Source (renderSourceExpression)
 import DatraLanguage.Diagnostics.Application
   ( CandidateRejectionReport (..) )
 import Rendering (renderInterpretedValue)
+import DatraLanguage.DependentDeclaration
+  ( dependentDeclarationBranchOrdinal )
+import Evaluation.Scope
+  ( scopedDependentDeclarationBranchValue )
 import SyntaxRewriting.Types
   ( CandidateRejection (..)
   , CandidateRejectionDetails (..)
@@ -43,7 +47,9 @@ reportCandidateRejections = map report . flattenCandidateRejections
     report rejection = fmap summarize
       (candidateRejectionDiagnostic rejection)
     summarize details = CandidateRejectionReport
-      { rejectedCandidateBranch = candidateRejectionBranch details
+      { rejectedCandidateBranch = dependentDeclarationBranchOrdinal
+          (scopedDependentDeclarationBranchValue
+            (candidateRejectionDeclarationBranch details))
       , rejectedCandidateCapture = candidateRejectionCaptureIndex details
       , rejectedCandidateSource = renderSourceExpression
           (candidateRejectionSource details)
