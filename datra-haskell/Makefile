@@ -1,7 +1,11 @@
-.PHONY: check check-alignment coverage verify-liquid docker-images docker-development docker-prod
+.PHONY: check check-alignment coverage verify-liquid verify-liquid-focused docker-images docker-development docker-prod
 
 CABAL_PROJECT ?= cabal.project
 CABAL := cabal --project-file=$(CABAL_PROJECT)
+RUNTIME_BUILD_DIR ?= dist-runtime
+RUNTIME_CABAL := $(CABAL) --builddir=$(RUNTIME_BUILD_DIR)
+CORE_TEST_PATTERN ?=
+MODULES ?=
 ifneq ($(wildcard ../.tools/z3-4.15.4/bin/z3),)
 export PATH := $(abspath ../.tools/z3-4.15.4/bin):$(PATH)
 endif
@@ -10,20 +14,25 @@ endif
 
 check:
 	cabal check
-	$(CABAL) build all --enable-tests -f-liquid -j1
-	$(CABAL) test all -f-liquid -j1 --test-show-details=direct
+	$(RUNTIME_CABAL) build all --enable-tests -f-liquid -j1
+	$(RUNTIME_CABAL) test all -f-liquid -j1 --test-show-details=direct
 
 # Runtime validation for the Lean alignment goal excludes language tests.
 check-alignment:
 	cabal check
-	$(CABAL) test test:datra-core-test -f-liquid -j1 --test-show-details=direct
+	$(RUNTIME_CABAL) test test:datra-core-test -f-liquid -j1 --test-show-details=direct $(if $(CORE_TEST_PATTERN),--test-option='--pattern=$(CORE_TEST_PATTERN)')
 
 coverage:
-	$(CABAL) test all --enable-coverage -f-liquid -j1 --test-show-details=direct
+	$(RUNTIME_CABAL) test all --enable-coverage -f-liquid -j1 --test-show-details=direct
 
 verify-liquid:
 	python3 ../scripts/check_solver.py
 	$(CABAL) build lib:datra-haskell -fliquid -j1
+
+# The driver checks only the selected modules' dependency closure and retains
+# refinement-sensitive cache entries separately from Cabal's complete build.
+verify-liquid-focused:
+	python3 ../scripts/check_liquid_modules.py $(MODULES)
 
 docker-images: docker-development docker-prod
 

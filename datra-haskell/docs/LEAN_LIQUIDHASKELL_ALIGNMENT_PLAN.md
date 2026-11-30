@@ -2247,9 +2247,30 @@ excluded validation without retrying it or attempting the module-loading repair.
 This restriction does not apply to unrelated work.
 
 Use focused positive and rejection checks while completing each construction.
-Rebuild the affected public interfaces before testing refinement-only changes:
-GHC export hashes need not change with LiquidHaskell contracts, so cached
-re-exports can retain stale specifications. Final LiquidHaskell verification
+For iterative LiquidHaskell checks, run the selected public module through the
+dependency-aware verifier, then select its public rejection checks:
+
+```sh
+make -C datra-haskell verify-liquid-focused MODULES=StableAtlasTransversal
+make verify-proof-guards GUARD_FILTER='stable transversal' GUARD_INTERFACES=datra-haskell/dist-newstyle/alignment-liquid
+make -C datra-haskell check-alignment CORE_TEST_PATTERN='/transposal/ || /transversal/ || /coalition/'
+```
+
+The focused verifier retains successful interfaces in the ignored
+`datra-haskell/dist-newstyle/alignment-liquid` build cache. It follows only the
+requested modules' local dependencies and fingerprints source text transitively,
+so refinement-only changes also rebuild dependent public interfaces even when
+GHC export hashes stay unchanged. It checks the pinned solver and includes solver
+and compiler configuration in the cache key. Failed checks invalidate their cache entries.
+Select public facades as targets so their refinements are refreshed before client
+checks. Temporary rejection-test sources are removed after use.
+
+Runtime checks use the separate ignored `datra-haskell/dist-runtime` build cache;
+switching between them and LiquidHaskell checks must not reconfigure the same
+artifacts. Keep these build caches across iterations. Use targeted Lean builds
+for the changed executable modules. Reserve complete-library proof builds and
+the preprint build for final validation, rather than repeating them after each
+change. Final LiquidHaskell verification
 must use fresh `datra-haskell` library artifacts to check the complete dependency
 graph against the final contracts.
 The absence of trust directives is an invariant throughout this work, not a

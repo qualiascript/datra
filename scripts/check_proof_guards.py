@@ -4,7 +4,8 @@
 Each check compiles an isolated copy of the production module using the built
 library's interfaces. No failed proof or expected-failure directive enters the
 library, and the temporary sources and compiler artifacts are always removed.
-Run after `make -C datra-haskell verify-liquid`.
+Run after `make -C datra-haskell verify-liquid`, or select guards with --filter
+and supply --interface-dir after checking their modules with check_liquid_modules.py.
 """
 import argparse
 import json
@@ -9961,7 +9962,9 @@ proofGuard = observedPagination
 """,
 }
 
-def run(pattern=None):
+def run(pattern=None, interface_dir=None):
+    if interface_dir is not None and not Path(interface_dir).is_dir():
+        raise SystemExit(f"Focused interface directory does not exist: {interface_dir}")
     plan = json.loads((HASKELL / "dist-newstyle/cache/plan.json").read_text())
     library = next(unit for unit in plan["install-plan"]
                    if unit.get("pkg-name") == "datra-haskell"
@@ -9969,6 +9972,7 @@ def run(pattern=None):
     if not any(dep.startswith("liquidhaskell-") for dep in library["depends"]):
         raise SystemExit("Build the library with -fliquid before checking proof guards")
     project = os.environ.get("CABAL_PROJECT", "cabal.project")
+    checked = 0
     with tempfile.TemporaryDirectory(prefix="datra-proof-guards-") as directory:
         temporary = Path(directory)
         target = temporary / "LiquidInternal.hs"
@@ -9977,9 +9981,13 @@ def run(pattern=None):
                    "-hide-all-packages",
                    "-this-unit-id", library["id"],
                    "-i" + str(Path(library["dist-dir"]) / "build")]
+        if interface_dir is not None:
+            # Prefer freshly checked public refinements over Cabal's interfaces.
+            command.insert(-1, "-i" + str(Path(interface_dir).resolve()))
         for dependency in library["depends"]:
             command.extend(["-package-id", dependency])
         def check_group(source, guards):
+            nonlocal checked
             source = re.sub(r'#include "[^"]*LiquidPlugin.h"',
                             f'#include "{HASKELL / "src/DatraCore/LiquidPlugin.h"}"',
                             source)
@@ -9997,6 +10005,7 @@ def run(pattern=None):
                         or any(int(line) < guard_start_line for line in error_lines)):
                     raise SystemExit(f"Proof guard did not produce the required rejection: {description}\n{output}")
                 print(f"Rejected false law: {description}")
+                checked += 1
 
         for source_path, guards in [(SOURCE, GUARDS), (CHAIN_SOURCE, CHAIN_GUARDS),
                                     (DATA_TRANSFORMATION_SOURCE, DATA_TRANSFORMATION_GUARDS),
@@ -10250,9 +10259,16 @@ def run(pattern=None):
                     or not any(int(line) > source.count("\n") for line in error_lines)):
                 raise SystemExit(f"Type guard did not produce the required rejection: {description}\n{output}")
             print(f"Rejected invalid type use: {description}")
+            checked += 1
+    if checked == 0:
+        raise SystemExit(f"No proof guards matched filter: {pattern!r}")
+    print(f"Checked {checked} proof guards")
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--filter", help="Run only guard descriptions matching this regular expression")
-    run(parser.parse_args().filter)
+    parser.add_argument("--interface-dir", type=Path,
+                        help="Prefer interfaces from a focused LiquidHaskell check")
+    arguments = parser.parse_args()
+    run(arguments.filter, arguments.interface_dir)

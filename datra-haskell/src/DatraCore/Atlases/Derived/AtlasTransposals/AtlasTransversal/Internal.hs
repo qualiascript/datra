@@ -477,8 +477,7 @@ atlasTransversalPreservesCoverage = mapAtlasTransversalCoveredPageElement
       && TransposalCompatible (atlasTransversalTransposal arrow)} @-}
 identityAtlasTransversal :: forall object. AtlasTransversal object object
 identityAtlasTransversal =
-  identityOrderedAtlasTransposal @object `seq`
-  identityAtlasTransposal @object `seq` IdentityAtlasTransversal
+  identityOrderedAtlasTransposal @object `seq` IdentityAtlasTransversal
 
 -- | The raw composite inherits the ordered normalizer's endpoint observations.
 {-@ transversalCompositeOwners :: second:AtlasTransversal middle target

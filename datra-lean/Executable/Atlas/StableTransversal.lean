@@ -720,6 +720,34 @@ theorem stable_normalized_native_owners {Object : Type*}
   exact transversal_normalized_owners @orderedOperation @nativeOperation @sourceOf @targetOf
     (second.expandNormalized @transversalOperation) (first.expandNormalized @transversalOperation)
 
+/-- All three inclusion stages preserve sequential execution, including failed
+inverse lookups and the exact accepted path, when stable syntax is normalized. -/
+theorem stable_normalized_native_actions {Object : Type*}
+    {Stable Transversal Ordered Native : Object → Object → Type*} {Raw : Object → Type*}
+    (transversalOperation : ∀ {X Y}, Stable X Y → AtlasHom Transversal X Y)
+    (orderedOperation : ∀ {X Y}, Transversal X Y → AtlasHom Ordered X Y)
+    (nativeOperation : ∀ {X Y}, Ordered X Y → AtlasHom Native X Y)
+    (domain : ∀ {X Y}, Native X Y → Raw X → Prop)
+    (forward : ∀ {X Y}, Native X Y → Raw X → Raw Y)
+    (backward : ∀ {X Y}, Native X Y → Raw Y → Option (Raw X))
+    {X M Y} (second : AtlasHom Stable M Y) (first : AtlasHom Stable X M) :
+    mapObject @forward (stableNative @transversalOperation @orderedOperation @nativeOperation
+      (AtlasHom.composeAtlasHoms second first)) =
+      (fun source => mapObject @forward (stableNative @transversalOperation @orderedOperation @nativeOperation second)
+        (mapObject @forward (stableNative @transversalOperation @orderedOperation @nativeOperation first) source)) ∧
+    preimage @backward (stableNative @transversalOperation @orderedOperation @nativeOperation
+      (AtlasHom.composeAtlasHoms second first)) =
+      (fun target => (preimage @backward (stableNative @transversalOperation @orderedOperation @nativeOperation second) target).bind
+        (preimage @backward (stableNative @transversalOperation @orderedOperation @nativeOperation first))) ∧
+    pathValid @domain @forward (stableNative @transversalOperation @orderedOperation @nativeOperation
+      (AtlasHom.composeAtlasHoms second first)) =
+      (fun source => pathValid @domain @forward (stableNative @transversalOperation @orderedOperation @nativeOperation first) source ∧
+        pathValid @domain @forward (stableNative @transversalOperation @orderedOperation @nativeOperation second)
+          (mapObject @forward (stableNative @transversalOperation @orderedOperation @nativeOperation first) source)) := by
+  simpa only [stableNative, AtlasHom.expandNormalized_compose] using
+    (transversal_normalized_actions @orderedOperation @nativeOperation @domain @forward @backward
+      (second.expandNormalized @transversalOperation) (first.expandNormalized @transversalOperation))
+
 -- ALIGN: ATLAS-STABLE-COMPOSE-OWNED.
 theorem stable_compose_owned {Object : Type*}
     {Stable Transversal Ordered Native : Object → Object → Type*}
