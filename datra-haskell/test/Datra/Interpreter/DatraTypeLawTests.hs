@@ -13,7 +13,6 @@ import DatraTypes
   , interpretedTypeIsTotal
   , toStringValue
   )
-import Evaluation.Expression (canonicalStringCodec)
 import Rendering (renderInterpretedValue)
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit
@@ -107,7 +106,7 @@ assertStringCapability
   :: InterpretedValue
   -> Assertion
 assertStringCapability value =
-  case toStringValue canonicalStringCodec value of
+  case toStringValue renderInterpretedValue value of
     Left rejection ->
       assertFailure ("canonical toString failed: " <> show rejection)
     Right _ -> assertCanonicalRoundTrip value

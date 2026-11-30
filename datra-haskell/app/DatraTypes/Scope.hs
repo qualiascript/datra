@@ -1,21 +1,23 @@
 module DatraTypes.Scope
   ( Scope (..)
   , ScopeHandoff (..)
+  , DependentDeclarationImplementation (..)
+  , DependentDeclarationBinding (..)
   , ScopedDependentDeclaration (..)
-  , RuntimeSingletonPayload (..)
-  , RuntimeDeclarationValue (..)
-  , RuntimeDeclarationPresentation (..)
-  , DeclarationLayerOrigin (..)
   , DeclarationLayerImportPolicy (..)
+  , DeclarationLayerIdentity (..)
   , DependentDeclarationLayer (..)
   ) where
 
-import DatraLanguage.AST (Expression)
+import DatraLanguage.AST
+  ( DeclarationModifier
+  , Expression
+  , IdentifierExpression
+  )
 import DatraLanguage.ContextualDeclaration (ContextualRole)
-import DatraLanguage.DependentDeclaration (DependentDeclaration)
 import DatraTypes
 import DatraTypes.Closure (DependencyAddress)
-import DatraTypes.Resolution (ResolutionStack)
+import DatraTypes.Contextual (ScopeContextualLevels)
 import DatraTypes.Scope.Protection (ScopeHandoffDecision)
 
 -- | A scope owns the declaration layers and runtime authority active at one
@@ -23,7 +25,7 @@ import DatraTypes.Scope.Protection (ScopeHandoffDecision)
 -- layers; it must not be represented by a parallel context.
 data Scope = Scope
   { scopeDependentDeclarationLayers :: [DependentDeclarationLayer]
-  , scopePresentationOwner :: Maybe PresentationOwner
+  , scopeContextualLevels :: ScopeContextualLevels
   , scopeActivation :: ScopeActivation
   , scopeHandoff :: Maybe ScopeHandoff
   }
@@ -34,51 +36,35 @@ data ScopeHandoff = ScopeHandoff
       :: ScopeProtectionPolicy -> ScopeHandoffDecision
   }
 
--- | A declaration's name family and implementation are interpreted in the
--- lexical snapshots at its source position.  This representation is mutually
--- recursive with 'Scope', so the complete runtime declaration SCC lives here.
-data ScopedDependentDeclaration
-  = ScopedDatraDependentDeclaration
-      Scope
-      Scope
-      (DependentDeclaration Expression)
-      (Maybe RuntimeSingletonPayload)
-  | ScopedRuntimeSingletonDeclaration Scope RuntimeSingletonPayload
-  | ScopedProjectedDependentDeclaration Scope NamedMapView
+-- | Source and evaluator-created declarations differ only in how their
+-- selected implementation is materialized. A source declaration permanently
+-- retains its expression; evaluation never overwrites it with a cached value.
+data DependentDeclarationImplementation
+  = SourceDependentDeclarationImplementation Expression
+  | EvaluatedDependentDeclarationImplementation InterpretedValue
 
--- | Metadata for a runtime-created singleton declaration.  Runtime names use
--- the same declaration layers, overlap checks, protection, and closure rules
--- as source declarations.
-data RuntimeSingletonPayload = RuntimeSingletonPayload
-  { runtimeDeclarationName :: String
-  , runtimeDeclarationIsDefinition :: Bool
-  , runtimeDeclarationValue :: RuntimeDeclarationValue
-  , runtimeDeclarationPresentation :: RuntimeDeclarationPresentation
-  , runtimeDeclarationOrigin :: Maybe DependencyAddress
-  , runtimeDeclarationDefinition
+-- | The complete declaration identity independent of one lexical occurrence.
+-- Definition and module provenance are retained here so aliases and opened
+-- members do not need a parallel runtime payload.
+data DependentDeclarationBinding = DependentDeclarationBinding
+  { dependentDeclarationBindingHead :: IdentifierExpression Expression
+  , dependentDeclarationBindingModifiers :: [DeclarationModifier]
+  , dependentDeclarationBindingImplementation
+      :: DependentDeclarationImplementation
+  , dependentDeclarationBindingOrigin :: Maybe DependencyAddress
+  , dependentDeclarationBindingDefinition
       :: Maybe (Scope, Maybe Expression, Expression)
-  , runtimeDeclarationPublicScope :: Maybe Scope
-  , runtimeDeclarationReevaluatesForRestrictedReduction :: Bool
+  , dependentDeclarationBindingPublicScope :: Maybe Scope
   }
 
-data RuntimeDeclarationValue
-  = EvaluatedRuntimeValue InterpretedValue
-  | ContextualRuntimeValue
-      ContextualRole
-      Bool
-      (Maybe [ScopedDependentDeclaration])
-      (ResolutionStack
-        -> ReductionContext
-        -> Either InterpretingError InterpretedValue)
-
-data RuntimeDeclarationPresentation
-  = DirectRuntimePresentation
-  | TransparentRuntimePresentation
-
-data DeclarationLayerOrigin
-  = SourceDeclarationLayer
-  | RuntimeDeclarationLayer
-  deriving (Eq)
+-- | A declaration occurrence closes one binding over the ordinary and family
+-- scopes at its lexical position. There are no runtime-singleton or projected
+-- namespace constructors.
+data ScopedDependentDeclaration = ScopedDependentDeclaration
+  { scopedDeclarationCapturedScope :: Scope
+  , scopedDeclarationFamilyCapturedScope :: Scope
+  , scopedDeclarationBinding :: DependentDeclarationBinding
+  }
 
 data DeclarationLayerImportPolicy
   = LocalDeclarationLayer
@@ -86,8 +72,15 @@ data DeclarationLayerImportPolicy
   | StrictImport
   deriving (Eq)
 
+-- | Identity for a scope-owned declaration slot. Reinstalling the same slot
+-- replaces its previous layer before ordinary lookup; user-authored layers
+-- have no identity and remain subject to normal shadowing validation.
+data DeclarationLayerIdentity
+  = ContextualDeclarationLayer ContextualRole
+  deriving (Eq)
+
 data DependentDeclarationLayer = DependentDeclarationLayer
-  { dependentDeclarationLayerOrigin :: DeclarationLayerOrigin
-  , dependentDeclarationLayerImportPolicy :: DeclarationLayerImportPolicy
+  { dependentDeclarationLayerImportPolicy :: DeclarationLayerImportPolicy
+  , dependentDeclarationLayerIdentity :: Maybe DeclarationLayerIdentity
   , dependentDeclarationLayerMembers :: [ScopedDependentDeclaration]
   }

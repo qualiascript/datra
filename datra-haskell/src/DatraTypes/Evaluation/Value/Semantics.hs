@@ -1,4 +1,4 @@
--- | Source-independent semantic identity and canonical presentation.
+-- | Source-independent semantic identity and canonical rendering.
 --
 -- Runtime representations may retain evaluators, maps, and source provenance;
 -- this module deliberately contains none of those.  It is the stable meaning
@@ -9,25 +9,14 @@ module Evaluation.Value.Semantics
   , identifierDependencyStringFor
   , identifierDependencyRepresentativeString
   , identifierDependenciesCompatible
-  , PresentationOwner (..)
-  , ValuePresentation (..)
   , FunctionSource (..)
   , ValueSemantics (..)
   , CanonicalResult (..)
   , canonicalResult
-  , semanticCanonicalResult
-  , canonicalPresentation
-  , presentationForSemantics
-  , semanticValueSemantics
-  , mapValueSemanticsChildren
-  , stripPresentedOwners
   ) where
 
 import DatraLanguage.AST
-  ( DependentDeclaration
-  , Expression
-  , FunctionSource (..)
-  )
+  ( FunctionSource (..) )
 import DatraOrdinal (Ordinal)
 import Evaluation.DatraType (PrimitiveType)
 import IntegerRange qualified
@@ -94,22 +83,12 @@ identifierDependenciesCompatible left right =
         leftKey == rightKey
     _ -> False
 
--- | Typed owner of a retained canonical presentation. Lexical ownership is
--- structural; module ownership uses the module's stable source identity.
-data PresentationOwner
-  = LexicalPresentationOwner
-      (Maybe PresentationOwner)
-      [DependentDeclaration Expression]
-  | ModulePresentationOwner FilePath
-  deriving (Eq, Show)
-
 -- | Semantic provenance retained after existential Atlas witnesses have been
--- erased. Evaluation modules inspect this structure; presentation is derived
--- separately as 'CanonicalResult'.
+-- erased. Evaluation modules inspect this structure and derive its canonical
+-- result directly; preferred presentations belong to @val@ and are not stored
+-- on ordinary evaluated values.
 data ValueSemantics
-  = PresentedSemantics
-      [PresentationOwner] ValuePresentation ValueSemantics
-  | NeverSemantics
+  = NeverSemantics
   | PrimitiveTypeSemantics PrimitiveType
   | FunctionSemantics
       ValueSemantics ValueSemantics (Maybe FunctionSource)
@@ -154,20 +133,9 @@ data ValueSemantics
   | ArgumentativeMapSemantics Bool [ValueSemantics]
   | SpecificationSemantics ValueSemantics ValueSemantics
 
--- | A canonical spelling whose dependencies remain local to its leaves.
--- Applications compose operand presentations directly, so lexical fallback
--- never requires enumerating their Cartesian product.
-data ValuePresentation
-  = AtomicPresentation CanonicalResult
-  | SemanticPresentation ValueSemantics
-  | ApplicationPresentation ValuePresentation ValuePresentation
-
--- | A normalized, source-independent presentation of an evaluated value.
+-- | A normalized, source-independent representation of an evaluated value.
 data CanonicalResult
-  = CanonicalReference String
-  | CanonicalNever
-  | CanonicalNamedAccess CanonicalResult String
-  | CanonicalApplication CanonicalResult CanonicalResult
+  = CanonicalNever
   | CanonicalPrimitiveType PrimitiveType
   | CanonicalFunction
       CanonicalResult CanonicalResult (Maybe FunctionSource)
@@ -211,115 +179,8 @@ data CanonicalResult
   deriving (Eq, Show)
 
 canonicalResult :: ValueSemantics -> CanonicalResult
-canonicalResult = canonicalResultWith True
-
--- | The presentation-free normal form used for semantic comparisons. Named
--- references never replace the value they denote; this view recursively
--- discards presentation wrappers and exposes that underlying value.
-semanticCanonicalResult :: ValueSemantics -> CanonicalResult
-semanticCanonicalResult = canonicalResultWith False
-
--- | Read only an explicitly retained presentation. Derived values without a
--- binding or named application deliberately return 'Nothing'.
-canonicalPresentation
-  :: ValueSemantics
-  -> Maybe ([PresentationOwner], CanonicalResult)
-canonicalPresentation (PresentedSemantics dependencies presentation _) =
-  Just
-    ( dependencies <> presentationOwners presentation
-    , presentationResult presentation
-    )
-canonicalPresentation _ = Nothing
-
--- | Remove presentation at an operation boundary while retaining the full
--- underlying semantic structure.
-semanticValueSemantics :: ValueSemantics -> ValueSemantics
-semanticValueSemantics (PresentedSemantics _ _ semantics) =
-  semanticValueSemantics semantics
-semanticValueSemantics semantics = semantics
-
--- | Apply one transformation to every immediate recursive semantic child.
--- Scope cleanup and future semantic rewrites share this constructor knowledge
--- instead of each maintaining their own traversal.
-mapValueSemanticsChildren
-  :: (ValueSemantics -> ValueSemantics)
-  -> ValueSemantics
-  -> ValueSemantics
-mapValueSemanticsChildren recur semantics =
+canonicalResult semantics =
   case semantics of
-    PresentedSemantics dependencies presentation underlying ->
-      PresentedSemantics dependencies presentation (recur underlying)
-    FunctionSemantics input output body ->
-      FunctionSemantics (recur input) (recur output) body
-    EitherSemantics left right -> EitherSemantics (recur left) (recur right)
-    SkipSemantics payload -> SkipSemantics (recur payload)
-    ConcatenationSemantics members -> ConcatenationSemantics (map recur members)
-    ToStringSemantics source -> ToStringSemantics (recur source)
-    TemplateSemantics source -> TemplateSemantics (recur source)
-    DependentArgumentTypeSemantics
-        dependency underlying isTotal isCanonical ->
-      DependentArgumentTypeSemantics
-        dependency (recur underlying) isTotal isCanonical
-    IdentifierStringProjectionSemantics dependency underlying isTotal ->
-      IdentifierStringProjectionSemantics dependency (recur underlying) isTotal
-    AssignmentSemantics identifierString typeAnnotation givenValue ->
-      AssignmentSemantics
-        identifierString (recur typeAnnotation) (recur givenValue)
-    CoalizationSemantics operand -> CoalizationSemantics (recur operand)
-    MapSemantics cardinality members -> MapSemantics cardinality (map recur members)
-    ArgumentativeMapSemantics total members ->
-      ArgumentativeMapSemantics total (map recur members)
-    SpecificationSemantics source target ->
-      SpecificationSemantics (recur source) (recur target)
-    _ -> semantics
-
--- | Remove presentations owned by lexical scopes that have just expired.
--- The denoted semantic value and presentations owned by enclosing scopes are
--- retained unchanged.
-stripPresentedOwners
-  :: [PresentationOwner]
-  -> ValueSemantics
-  -> ValueSemantics
-stripPresentedOwners expired semantics =
-  case semantics of
-    PresentedSemantics
-        dependencies presentation@(ApplicationPresentation _ _) underlying
-      | any (`elem` expired) dependencies -> recur underlying
-      | otherwise ->
-          let stripped = stripPresentationOwners expired presentation
-          in if presentationRetainsName stripped
-            then PresentedSemantics dependencies stripped (recur underlying)
-            else recur underlying
-    PresentedSemantics dependencies presentation underlying
-      | any (`elem` expired)
-          (dependencies <> presentationOwners presentation) ->
-            recur underlying
-    PresentedSemantics dependencies presentation underlying ->
-      PresentedSemantics
-        dependencies
-        (stripPresentationOwners expired presentation)
-        (recur underlying)
-    _ -> mapValueSemanticsChildren recur semantics
-  where
-    recur = stripPresentedOwners expired
-
-presentationRetainsName :: ValuePresentation -> Bool
-presentationRetainsName presentation =
-  case presentation of
-    AtomicPresentation _ -> True
-    SemanticPresentation semantics ->
-      case canonicalPresentation semantics of
-        Just _ -> True
-        Nothing -> False
-    ApplicationPresentation function argument ->
-      presentationRetainsName function || presentationRetainsName argument
-
-canonicalResultWith :: Bool -> ValueSemantics -> CanonicalResult
-canonicalResultWith retainPresentation semantics =
-  case semantics of
-    PresentedSemantics _ presentation underlying
-      | retainPresentation -> presentationResult presentation
-      | otherwise -> canonicalResultWith False underlying
     NeverSemantics -> CanonicalNever
     PrimitiveTypeSemantics kind -> CanonicalPrimitiveType kind
     FunctionSemantics input output body ->
@@ -391,47 +252,11 @@ canonicalResultWith retainPresentation semantics =
         (recur source)
         (recur target)
   where
-    recur = canonicalResultWith retainPresentation
+    recur = canonicalResult
 
-presentationForSemantics :: ValueSemantics -> ValuePresentation
-presentationForSemantics = SemanticPresentation
-
-presentationResult :: ValuePresentation -> CanonicalResult
-presentationResult presentation =
-  case presentation of
-    AtomicPresentation result -> result
-    SemanticPresentation semantics -> canonicalResult semantics
-    ApplicationPresentation function argument ->
-      CanonicalApplication
-        (presentationResult function)
-        (presentationResult argument)
-
-presentationOwners :: ValuePresentation -> [PresentationOwner]
-presentationOwners presentation =
-  case presentation of
-    AtomicPresentation _ -> []
-    SemanticPresentation semantics ->
-      maybe [] fst (canonicalPresentation semantics)
-    ApplicationPresentation function argument ->
-      presentationOwners function <> presentationOwners argument
-
-stripPresentationOwners
-  :: [PresentationOwner]
-  -> ValuePresentation
-  -> ValuePresentation
-stripPresentationOwners expired presentation =
-  case presentation of
-    AtomicPresentation _ -> presentation
-    SemanticPresentation semantics ->
-      SemanticPresentation (stripPresentedOwners expired semantics)
-    ApplicationPresentation function argument ->
-      ApplicationPresentation
-        (stripPresentationOwners expired function)
-        (stripPresentationOwners expired argument)
-
--- Specifications into optional identifier slots have an assignment
--- presentation that carries the selected source values directly. This is the
--- canonical value, not merely a renderer shorthand.
+-- Specifications into optional identifier slots have an assignment result
+-- that carries the selected source values directly. This is semantic
+-- structure, not a retained source spelling.
 canonicalSpecificationResult
   :: CanonicalResult
   -> CanonicalResult

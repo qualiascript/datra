@@ -26,7 +26,8 @@ publishDependentDeclaration expressionValue scope = do
   declaration <- dependentDeclaration expressionValue
   let names = bindingNames expressionValue
       retained = filter (not . declarationMatchesAny names)
-      scoped = ScopedDatraDependentDeclaration scope scope declaration Nothing
+      scoped = ScopedDependentDeclaration
+        scope scope (sourceDependentDeclarationBinding declaration)
       publish layer = layer
         { dependentDeclarationLayerMembers =
             retained (dependentDeclarationLayerMembers layer) <> [scoped] }
@@ -34,8 +35,7 @@ publishDependentDeclaration expressionValue scope = do
     { scopeDependentDeclarationLayers =
         case scopeDependentDeclarationLayers scope of
           layer : outer
-            | dependentDeclarationLayerOrigin layer == SourceDeclarationLayer
-            , dependentDeclarationLayerImportPolicy layer ==
+            | dependentDeclarationLayerImportPolicy layer ==
                 LocalDeclarationLayer -> publish layer : outer
           layers -> publish (dependentDeclarationLayer []) : layers
     }
@@ -62,7 +62,7 @@ openDependentDeclarationScope
   -> Expression
   -> Scope
 openDependentDeclarationScope evaluate policy enclosing source =
-  case evaluate enclosing source >>= (`runtimePublicScopeForValue` enclosing) of
+  case evaluate enclosing source >>= (`publicScopeForValue` enclosing) of
     Just public -> installOpenedLayers policy enclosing public
     Nothing -> enclosing
 
@@ -80,5 +80,4 @@ installOpenedLayers policy enclosing opened = enclosing
     publicLayers = take 1
       [ layer
       | layer <- scopeDependentDeclarationLayers opened
-      , dependentDeclarationLayerOrigin layer == SourceDeclarationLayer
       ]

@@ -15,7 +15,6 @@ data EvaluatedDeclarationCapture = EvaluatedDeclarationCapture
   { evaluatedDeclarationCaptureName :: Maybe String
   , evaluatedDeclarationCaptureSchema :: InterpretedValue
   , evaluatedDeclarationCaptureBound :: InterpretedValue
-  , evaluatedDeclarationCapturePresentation :: InterpretedValue
   }
 
 data PreparedDependentDeclarationSelection

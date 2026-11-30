@@ -357,8 +357,6 @@ preservesConcatenationBoundary value =
     _ -> False
 
 semanticsContainsRange :: ValueSemantics -> Bool
-semanticsContainsRange (PresentedSemantics _ _ semantics) =
-  semanticsContainsRange semantics
 semanticsContainsRange (NaturalRangeSemantics _ _) = True
 semanticsContainsRange (ValuedNaturalRangeSemantics _ _) = True
 semanticsContainsRange (IntegerRangeSemantics _ _) = True

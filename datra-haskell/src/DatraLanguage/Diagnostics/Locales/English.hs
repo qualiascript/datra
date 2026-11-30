@@ -214,10 +214,6 @@ localizeInterpretingError reason =
       LocalizedMessage
         "identifier shadowing is inconsistent with its existing binding"
         ["identifier: " <> name]
-    LetBindingCannotShadowConsistentIdentifier name ->
-      LocalizedMessage
-        "let binding cannot shadow a shadowing-consistent identifier"
-        ["identifier: " <> name]
     UnknownIdentifier name ->
       LocalizedMessage "identifier is not available in this scope" ["identifier: " <> name]
     PrivateParameterCannotBeOptional name ->

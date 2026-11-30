@@ -19,8 +19,7 @@ specifyTotalBlock
   -> Either InterpretingError InterpretedValue
 specifyTotalBlock source target
   | interpretedSemanticResult source == interpretedSemanticResult target =
-      -- Prefer the block presentation so its canonical rendering continues
-      -- to retain both the block and its yielded value.
+      -- Preserve the target's block type while returning the equal value.
       Right target
   | otherwise = Left
       (AtlasMapFederationOperationRefuted

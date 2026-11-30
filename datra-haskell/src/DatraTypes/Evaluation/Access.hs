@@ -280,7 +280,7 @@ naturalRangeAccessResult
   :: InterpretedValue
   -> Either InterpretingError InterpretedValue
 naturalRangeAccessResult selected =
-  case interpretedSemanticSemantics selected of
+  case interpretedSemantics selected of
     MapSemantics 0 _ -> Right selected
     ExplicitSemantics _ value ->
       case naturalAtOrdinal value of

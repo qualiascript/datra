@@ -83,10 +83,6 @@ import SyntaxRewriting.Stack
   , runRewriteStack
   )
 
-type RuntimeRewriteResult = RewriteResult
-type RuntimeCandidateRejection = CandidateRejection
-type RuntimeStructuralCandidate = StructuralCandidate
-
 prepareSelectedDeclarationApplication
   :: SelectedCandidate
   -> PreparedExpansion
@@ -171,7 +167,7 @@ runStructuralCandidates
   -> Scope
   -> Expression
   -> Either SyntaxRewriteFailure
-      (RuntimeRewriteResult, [RuntimeCandidateRejection])
+      (RewriteResult, [CandidateRejection])
 runStructuralCandidates evaluate sourceSpan environment source =
   runRewriteStack operations environment source
   where
@@ -382,7 +378,7 @@ publishChild
   :: Scope
   -> Expression
   -> Int
-  -> RuntimeRewriteResult
+  -> RewriteResult
   -> Either SyntaxRewriteFailure (Maybe Scope)
 publishChild environment parent cursor result = Right $ case parent of
   AtlasMap {} -> publishDependentDeclaration entry environment
@@ -401,7 +397,7 @@ structuralCandidatesFor
   :: SyntaxEvaluator
   -> Scope
   -> Expression
-  -> [RuntimeStructuralCandidate]
+  -> [StructuralCandidate]
 structuralCandidatesFor = declaredCandidatesFor
 
 declaredExtent
@@ -419,7 +415,7 @@ declaredExtent evaluate environment value =
       )
     [] -> Nothing
 
-candidateClaimsSyntax :: RuntimeStructuralCandidate -> Bool
+candidateClaimsSyntax :: StructuralCandidate -> Bool
 candidateClaimsSyntax candidate = case declarationBranchMatcherPlan branch of
   IdentifierApplicationMatcher {} -> True
   LiteralExpressionMatcher (LiteralExpressionPattern parts) ->
@@ -435,7 +431,7 @@ declaredCandidatesFor
   :: SyntaxEvaluator
   -> Scope
   -> Expression
-  -> [RuntimeStructuralCandidate]
+  -> [StructuralCandidate]
 declaredCandidatesFor evaluate environment value =
     enumerate environment value <> scopedCandidates
   where

@@ -98,7 +98,7 @@ requireOrdinal
   :: InterpretedValue
   -> Either InterpretingError Ordinal
 requireOrdinal value =
-  case ordinalProjection (interpretedSemanticSemantics value) of
+  case ordinalProjection (interpretedSemantics value) of
     Just (_, ordinalValue) -> Right ordinalValue
     Nothing -> noApplicableAlternative
 
@@ -106,7 +106,7 @@ requireExplicit
   :: InterpretedValue
   -> Either InterpretingError EvaluatedExplicit
 requireExplicit value =
-  case ordinalProjection (interpretedSemanticSemantics value) of
+  case ordinalProjection (interpretedSemantics value) of
     Just (_, ordinalValue) ->
       Right (makeExplicitValue ComputedOrigin ordinalValue)
     Nothing -> noApplicableAlternative
@@ -115,7 +115,7 @@ requireRangeUpperBoundary
   :: InterpretedValue
   -> Either InterpretingError (Natural, Ordinal)
 requireRangeUpperBoundary value =
-  case ordinalProjection (interpretedSemanticSemantics value) of
+  case ordinalProjection (interpretedSemantics value) of
     Just boundary -> Right boundary
     Nothing -> noApplicableAlternative
 
@@ -124,7 +124,6 @@ noApplicableAlternative =
   Left (FunctionEvaluationFailed NoApplicableFunctionAlternative)
 
 ordinalProjection :: ValueSemantics -> Maybe (Natural, Ordinal)
-ordinalProjection (PresentedSemantics _ _ semantics) = ordinalProjection semantics
 ordinalProjection semantics =
   case semantics of
     ExplicitSemantics level value -> Just (level, value)

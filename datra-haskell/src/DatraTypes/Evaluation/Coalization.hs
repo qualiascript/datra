@@ -49,7 +49,7 @@ coalizeValue value
 -- to remain one operand when its source is parsed again.
 coalizeMapMemberAt :: Natural -> InterpretedValue -> InterpretedValue
 coalizeMapMemberAt outerCardinality value =
-  case interpretedSemanticSemantics value of
+  case interpretedSemantics value of
     MapSemantics memberCardinality _
       | memberCardinality >= outerCardinality -> coalizeValue value
     _ -> value

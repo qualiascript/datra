@@ -38,7 +38,6 @@ source context expression =
     GenericIntroductionValue introduction -> wrapped 0
       (genericPolarity introduction
         <> renderGenericArgument introduction)
-    InModuleValue _ value -> source context value
     FunctionTypeValue _ input output -> wrapped 11
       (source 12 input <> spaced AST.FunctionTypeOperator <> functionTypeOutput output)
     FunctionApplicationValue function LineBreakValue ->

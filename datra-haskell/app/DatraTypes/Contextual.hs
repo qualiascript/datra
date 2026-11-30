@@ -1,18 +1,48 @@
 module DatraTypes.Contextual
-  ( ContextualLevel
-  , ContextualMap (..)
+  ( ContextualLevel (..)
+  , ScopeContextualLevels
+  , emptyScopeContextualLevels
+  , contextualLevelsFor
+  , prependContextualLevel
   , RecursivePrefix (..)
   , RecursiveCollection (..)
   ) where
 
 import DatraLanguage.AST (Expression)
-import DatraLanguage.ContextualDeclaration (ContextualRole)
+import DatraLanguage.ContextualDeclaration (ContextualRole (..))
 import DatraTypes
 
-type ContextualLevel =
-  (Bool, ReductionContext -> Either InterpretingError InterpretedValue)
+data ContextualLevel = ContextualLevel
+  { contextualLevelIncludesDependencies :: Bool
+  , contextualLevelValue
+      :: ReductionContext -> Either InterpretingError InterpretedValue
+  }
 
-data ContextualMap = ContextualMap ContextualRole [ContextualLevel]
+data ScopeContextualLevels = ScopeContextualLevels
+  [ContextualLevel]
+  [ContextualLevel]
+
+emptyScopeContextualLevels :: ScopeContextualLevels
+emptyScopeContextualLevels = ScopeContextualLevels [] []
+
+contextualLevelsFor
+  :: ContextualRole
+  -> ScopeContextualLevels
+  -> [ContextualLevel]
+contextualLevelsFor role (ScopeContextualLevels thisLevels itLevels) =
+  case role of
+    ContextualThis -> thisLevels
+    ContextualIt -> itLevels
+
+prependContextualLevel
+  :: ContextualRole
+  -> ContextualLevel
+  -> ScopeContextualLevels
+  -> ScopeContextualLevels
+prependContextualLevel role level (ScopeContextualLevels thisLevels itLevels) =
+  case role of
+    ContextualThis -> ScopeContextualLevels (level : thisLevels) itLevels
+    ContextualIt -> ScopeContextualLevels thisLevels (level : itLevels)
 
 data RecursivePrefix
   = RecursiveConcatenation Expression

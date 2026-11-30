@@ -9,29 +9,28 @@ module Evaluation.Scope
   , scopeDependentDeclarationBranches
   , scopedIdentifierBranches
   , scopedIdentifierMatchingBranches
-  , scopedDependentDeclarationRuntime
-  , scopedDependentDeclarationRuntimeProjection
+  , scopedDependentDeclarationImplementation
+  , scopedDependentDeclarationEvaluatedValue
+  , scopedDependentDeclarationPublicScope
+  , scopedDependentDeclarationOrigin
   , scopedDependentDeclarationIsDefinition
   , dependentDeclarationSingletonName
   , dependentDeclarationLayer
-  , runtimeDeclarationLayer
   , withDeclarationLayerImportPolicy
   , extendImportedDeclarationLayer
   , dependentDeclarationCandidates
-  , extendRuntimeDeclarations
-  , extendImportedRuntimeScope
-  , extendContextualRuntimeDeclarations
-  , runtimeDeclarationByName
+  , sourceDependentDeclarationBinding
+  , evaluatedDependentDeclaration
+  , extendDependentDeclarations
+  , extendImportedDependentDeclarations
+  , replaceDependentDeclarationLayer
+  , dependentDeclarationByName
   , declarationDefinitionByName
   , scopedDeclarationDefinition
-  , runtimePublicScopeForValue
-  , evaluatedRuntimeDeclaration
-  , contextualRuntimeDeclaration
-  , constantContextualRuntimeDeclaration
+  , publicScopeForValue
   , rootScope
-  , withPresentationOwner
   , enterScope
-  , enterRuntimeScope
+  , enterScopeWithDeclarations
   , enterScopeWithReceiver
   , handoffScopeValue
   , scopeProtectedValues
@@ -44,9 +43,9 @@ import DatraLanguage.DependentDeclaration
   , dependentDeclarationBranches
   , identifierExpressionBranches
   )
-import DatraLanguage.ContextualDeclaration
 import DatraTypes
-import DatraTypes.Resolution
+import DatraTypes.Closure (DependencyAddress)
+import DatraTypes.Contextual (emptyScopeContextualLevels)
 import DatraTypes.Scope
 import DatraTypes.Scope.Protection
 import Evaluation.Scope.Protection
@@ -99,78 +98,77 @@ scopeDependentDeclarationBranches scope =
   ]
 
 scopedDependentDeclarationScope :: ScopedDependentDeclaration -> Scope
-scopedDependentDeclarationScope scoped = case scoped of
-  ScopedDatraDependentDeclaration captured _ _ _ -> captured
-  ScopedRuntimeSingletonDeclaration captured _ -> captured
-  ScopedProjectedDependentDeclaration captured _ -> captured
+scopedDependentDeclarationScope = scopedDeclarationCapturedScope
 
 scopedDependentDeclarationFamilyScope :: ScopedDependentDeclaration -> Scope
-scopedDependentDeclarationFamilyScope scoped = case scoped of
-  ScopedDatraDependentDeclaration _ familyCaptured _ _ -> familyCaptured
-  ScopedRuntimeSingletonDeclaration captured _ -> captured
-  ScopedProjectedDependentDeclaration captured _ -> captured
+scopedDependentDeclarationFamilyScope = scopedDeclarationFamilyCapturedScope
 
 scopedDependentDeclarationValue
   :: ScopedDependentDeclaration
   -> Maybe (DependentDeclaration Expression)
-scopedDependentDeclarationValue scoped = case scoped of
-  ScopedDatraDependentDeclaration _ _ declaration _ -> Just declaration
-  ScopedRuntimeSingletonDeclaration {} -> Nothing
-  ScopedProjectedDependentDeclaration {} -> Nothing
+scopedDependentDeclarationValue scoped = case
+    scopedDependentDeclarationImplementation scoped of
+  SourceDependentDeclarationImplementation implementation ->
+    Just (DependentDeclaration
+      (dependentDeclarationBindingHead binding)
+      (dependentDeclarationBindingModifiers binding)
+      implementation)
+  EvaluatedDependentDeclarationImplementation _ -> Nothing
+  where
+    binding = scopedDeclarationBinding scoped
 
 scopedIdentifierBranches
   :: ScopedDependentDeclaration
   -> [[StringTemplateInterpolation Expression]]
-scopedIdentifierBranches scoped = case scoped of
-  ScopedDatraDependentDeclaration _ _ declaration _ ->
-    identifierExpressionBranches (dependentDeclarationHead declaration)
-  ScopedRuntimeSingletonDeclaration _ runtime ->
-    [[StringTemplateInterpolation (AsciiStringLiteral name)]]
-    where
-      name = runtimeDeclarationName runtime
-  ScopedProjectedDependentDeclaration {} -> []
+scopedIdentifierBranches = identifierExpressionBranches
+  . dependentDeclarationBindingHead
+  . scopedDeclarationBinding
 
 scopedIdentifierMatchingBranches
   :: String
   -> ScopedDependentDeclaration
   -> [[StringTemplateInterpolation Expression]]
-scopedIdentifierMatchingBranches requested scoped = case scoped of
-  ScopedDatraDependentDeclaration _ _ declaration _ ->
-    identifierExpressionMatchingBranches
-      (dependentDeclarationHead declaration) requested
-  ScopedRuntimeSingletonDeclaration _ runtime
-    | runtimeDeclarationName runtime == requested ->
-        scopedIdentifierBranches scoped
-    | otherwise -> []
-  ScopedProjectedDependentDeclaration {} ->
-    -- A projected runtime map owns its membership operation and cannot expose
-    -- an unevaluated source template here.
-    [[]]
+scopedIdentifierMatchingBranches requested =
+  identifierExpressionMatchingBranchesFor requested
+    . dependentDeclarationBindingHead
+    . scopedDeclarationBinding
+  where
+    identifierExpressionMatchingBranchesFor name identifier =
+      identifierExpressionMatchingBranches identifier name
 
-scopedDependentDeclarationRuntime
+scopedDependentDeclarationImplementation
   :: ScopedDependentDeclaration
-  -> Maybe RuntimeSingletonPayload
-scopedDependentDeclarationRuntime scoped = case scoped of
-  ScopedDatraDependentDeclaration _ _ _ runtime -> runtime
-  ScopedRuntimeSingletonDeclaration _ runtime -> Just runtime
-  ScopedProjectedDependentDeclaration {} -> Nothing
+  -> DependentDeclarationImplementation
+scopedDependentDeclarationImplementation = dependentDeclarationBindingImplementation
+  . scopedDeclarationBinding
 
-scopedDependentDeclarationRuntimeProjection
+scopedDependentDeclarationEvaluatedValue
   :: ScopedDependentDeclaration
-  -> Maybe NamedMapView
-scopedDependentDeclarationRuntimeProjection scoped = case scoped of
-  ScopedDatraDependentDeclaration {} -> Nothing
-  ScopedRuntimeSingletonDeclaration {} -> Nothing
-  ScopedProjectedDependentDeclaration _ projection -> Just projection
+  -> Maybe InterpretedValue
+scopedDependentDeclarationEvaluatedValue scoped = case
+    scopedDependentDeclarationImplementation scoped of
+  EvaluatedDependentDeclarationImplementation value -> Just value
+  SourceDependentDeclarationImplementation _ -> Nothing
+
+scopedDependentDeclarationPublicScope
+  :: ScopedDependentDeclaration
+  -> Maybe Scope
+scopedDependentDeclarationPublicScope = dependentDeclarationBindingPublicScope
+  . scopedDeclarationBinding
+
+scopedDependentDeclarationOrigin
+  :: ScopedDependentDeclaration
+  -> Maybe DependencyAddress
+scopedDependentDeclarationOrigin = dependentDeclarationBindingOrigin
+  . scopedDeclarationBinding
 
 scopedDependentDeclarationIsDefinition
   :: ScopedDependentDeclaration
   -> Bool
-scopedDependentDeclarationIsDefinition scoped =
-  maybe False dependentDeclarationIsDefinition
-      (scopedDependentDeclarationValue scoped)
-    || maybe False runtimeDeclarationIsDefinition
-      (scopedDependentDeclarationRuntime scoped)
+scopedDependentDeclarationIsDefinition =
+  elem DeclarationDef
+    . dependentDeclarationBindingModifiers
+    . scopedDeclarationBinding
 
 dependentDeclarationSingletonName
   :: ScopedDependentDeclaration
@@ -184,27 +182,19 @@ dependentDeclarationLayer
   :: [ScopedDependentDeclaration]
   -> DependentDeclarationLayer
 dependentDeclarationLayer =
-  makeDependentDeclarationLayer SourceDeclarationLayer
-
-runtimeDeclarationLayer
-  :: [ScopedDependentDeclaration]
-  -> DependentDeclarationLayer
-runtimeDeclarationLayer =
-  makeDependentDeclarationLayer RuntimeDeclarationLayer
-
-makeDependentDeclarationLayer
-  :: DeclarationLayerOrigin
-  -> [ScopedDependentDeclaration]
-  -> DependentDeclarationLayer
-makeDependentDeclarationLayer origin =
-  DependentDeclarationLayer origin LocalDeclarationLayer
+  DependentDeclarationLayer LocalDeclarationLayer Nothing
 
 withDeclarationLayerImportPolicy
   :: DeclarationLayerImportPolicy
   -> DependentDeclarationLayer
   -> DependentDeclarationLayer
 withDeclarationLayerImportPolicy policy layer = layer
-  { dependentDeclarationLayerImportPolicy = policy }
+  { dependentDeclarationLayerImportPolicy = policy
+  , dependentDeclarationLayerIdentity = case policy of
+      LocalDeclarationLayer -> dependentDeclarationLayerIdentity layer
+      PreferentialImport -> Nothing
+      StrictImport -> Nothing
+  }
 
 extendImportedDeclarationLayer
   :: DeclarationLayerImportPolicy
@@ -225,105 +215,94 @@ dependentDeclarationCandidates name layer =
     (not . null . scopedIdentifierMatchingBranches name)
     (dependentDeclarationLayerMembers layer)
 
-scopedRuntimeDeclarations
-  :: Scope
-  -> RuntimeSingletonPayload
-  -> [ScopedDependentDeclaration]
-scopedRuntimeDeclarations scope runtime =
-  [ScopedRuntimeSingletonDeclaration scope runtime]
+sourceDependentDeclarationBinding
+  :: DependentDeclaration Expression
+  -> DependentDeclarationBinding
+sourceDependentDeclarationBinding declaration = DependentDeclarationBinding
+  { dependentDeclarationBindingHead = dependentDeclarationHead declaration
+  , dependentDeclarationBindingModifiers =
+      dependentDeclarationModifierApplications declaration
+  , dependentDeclarationBindingImplementation =
+      SourceDependentDeclarationImplementation
+        (dependentDeclarationImplementation declaration)
+  , dependentDeclarationBindingOrigin = Nothing
+  , dependentDeclarationBindingDefinition = Nothing
+  , dependentDeclarationBindingPublicScope = Nothing
+  }
 
-scopedContextualSurfaceDeclarations
-  :: Scope
-  -> [RuntimeSingletonPayload]
-  -> [ScopedDependentDeclaration]
-scopedContextualSurfaceDeclarations captured declarations =
-  [ ScopedDatraDependentDeclaration
-      captured
-      captured
-      declaration
-      Nothing
-  | runtime <- declarations
-  , ContextualRuntimeValue role _ _ _ <- [runtimeDeclarationValue runtime]
-  , let declaration = contextualSurfaceDeclaration role
-  ]
+evaluatedDependentDeclaration
+  :: String
+  -> InterpretedValue
+  -> DependentDeclarationBinding
+evaluatedDependentDeclaration name value = DependentDeclarationBinding
+  { dependentDeclarationBindingHead = literalIdentifierExpression
+      (SimpleIdentifierString name)
+  , dependentDeclarationBindingModifiers = []
+  , dependentDeclarationBindingImplementation =
+      EvaluatedDependentDeclarationImplementation value
+  , dependentDeclarationBindingOrigin = Nothing
+  , dependentDeclarationBindingDefinition = Nothing
+  , dependentDeclarationBindingPublicScope = Nothing
+  }
 
-extendRuntimeDeclarations :: [RuntimeSingletonPayload] -> Scope -> Scope
-extendRuntimeDeclarations = extendRuntimeDeclarationsWithPolicy
+extendDependentDeclarations :: [DependentDeclarationBinding] -> Scope -> Scope
+extendDependentDeclarations = extendDependentDeclarationsWithPolicy
   LocalDeclarationLayer
 
-extendImportedRuntimeScope
+extendImportedDependentDeclarations
   :: DeclarationLayerImportPolicy
-  -> [RuntimeSingletonPayload]
-  -> Maybe NamedMapView
+  -> [DependentDeclarationBinding]
   -> Scope
   -> Scope
-extendImportedRuntimeScope _ [] Nothing scope = scope
-extendImportedRuntimeScope policy declarations projection parent = scope
+extendImportedDependentDeclarations = extendDependentDeclarationsWithPolicy
+
+replaceDependentDeclarationLayer
+  :: DeclarationLayerIdentity
+  -> [DependentDeclarationBinding]
+  -> Scope
+  -> Scope
+replaceDependentDeclarationLayer identity declarations parent = scope
+  where
+    scope = parent
+      { scopeDependentDeclarationLayers = ownedLayer
+          : filter ((/= Just identity) . dependentDeclarationLayerIdentity)
+              (scopeDependentDeclarationLayers parent)
+      }
+    ownedLayer = (dependentDeclarationLayer
+      [ ScopedDependentDeclaration scope scope declaration
+      | declaration <- declarations
+      ])
+      { dependentDeclarationLayerIdentity = Just identity }
+
+extendDependentDeclarationsWithPolicy
+  :: DeclarationLayerImportPolicy
+  -> [DependentDeclarationBinding]
+  -> Scope
+  -> Scope
+extendDependentDeclarationsWithPolicy _ [] scope = scope
+extendDependentDeclarationsWithPolicy policy declarations parent = scope
   where
     scope = parent
       { scopeDependentDeclarationLayers =
           withDeclarationLayerImportPolicy policy
-            (runtimeDeclarationLayer
-              ( concatMap (scopedRuntimeDeclarations scope) declarations
-                <> maybe [] (pure . ScopedProjectedDependentDeclaration scope)
-                  projection
-              ))
+            (dependentDeclarationLayer
+              [ ScopedDependentDeclaration scope scope declaration
+              | declaration <- declarations
+              ])
             : scopeDependentDeclarationLayers parent
       }
 
-extendRuntimeDeclarationsWithPolicy
-  :: DeclarationLayerImportPolicy
-  -> [RuntimeSingletonPayload]
+dependentDeclarationByName
+  :: String
   -> Scope
-  -> Scope
-extendRuntimeDeclarationsWithPolicy _ [] scope = scope
-extendRuntimeDeclarationsWithPolicy policy declarations parent = scope
-  where
-    scope = parent
-      { scopeDependentDeclarationLayers =
-          withDeclarationLayerImportPolicy policy
-            (runtimeDeclarationLayer
-              (concatMap
-                (scopedRuntimeDeclarations scope)
-                declarations))
-            : scopeDependentDeclarationLayers parent
-      }
-
--- A contextual surface declaration belongs to the semantic scope which makes
--- its private value available. Ordinary runtime declaration extension remains
--- context-free: callers which establish a contextual scope opt into this paired
--- private/surface layer explicitly.
-extendContextualRuntimeDeclarations
-  :: [RuntimeSingletonPayload]
-  -> Scope
-  -> Scope
-extendContextualRuntimeDeclarations [] scope = scope
-extendContextualRuntimeDeclarations declarations parent = surfaceScope
-  where
-    primitiveScope = extendRuntimeDeclarations declarations parent
-    surfaceDeclarations =
-      scopedContextualSurfaceDeclarations primitiveScope declarations
-    surfaceScope
-      | null surfaceDeclarations = primitiveScope
-      | otherwise = primitiveScope
-          { scopeDependentDeclarationLayers =
-              runtimeDeclarationLayer surfaceDeclarations
-                : scopeDependentDeclarationLayers primitiveScope
-          }
-
-runtimeDeclarationByName :: String -> Scope -> Maybe RuntimeSingletonPayload
-runtimeDeclarationByName name scope = firstLayer
+  -> Maybe ScopedDependentDeclaration
+dependentDeclarationByName name scope = firstLayer
   (scopeDependentDeclarationLayers scope)
   where
     firstLayer [] = Nothing
     firstLayer (layer : remaining) =
-      case
-          [ runtime
-          | scoped <- dependentDeclarationCandidates name layer
-          , Just runtime <- [scopedDependentDeclarationRuntime scoped]
-          , runtimeDeclarationName runtime == name
-          ] of
-        runtime : _ -> Just runtime
+      case dependentDeclarationCandidates name layer of
+        scoped : _ -> Just scoped
         [] -> firstLayer remaining
 
 declarationDefinitionByName
@@ -343,10 +322,10 @@ scopedDeclarationDefinition
   :: ScopedDependentDeclaration
   -> Maybe (Scope, Maybe Expression, Expression)
 scopedDeclarationDefinition scoped =
-  runtimeDefinition <|> sourceDefinition
+  retainedDefinition <|> sourceDefinition
   where
-    runtimeDefinition = scopedDependentDeclarationRuntime scoped
-      >>= runtimeDeclarationDefinition
+    retainedDefinition = dependentDeclarationBindingDefinition
+      (scopedDeclarationBinding scoped)
     sourceDefinition = do
       declaration <- scopedDependentDeclarationValue scoped
       pure
@@ -360,76 +339,28 @@ scopedDeclarationDefinition scoped =
 -- declaration provenance, never on the syntactic shape of the expression
 -- which selected it.  An identifier reference, an alias, and a dependent
 -- declaration application therefore all use this same path.
-runtimePublicScopeForValue :: InterpretedValue -> Scope -> Maybe Scope
-runtimePublicScopeForValue selected scope = firstLayer
+publicScopeForValue :: InterpretedValue -> Scope -> Maybe Scope
+publicScopeForValue selected scope = firstLayer
   (scopeDependentDeclarationLayers scope)
   where
     firstLayer [] = Nothing
     firstLayer (layer : outer) = case
         [ public
         | scoped <- dependentDeclarationLayerMembers layer
-        , Just runtime <- [scopedDependentDeclarationRuntime scoped]
-        , EvaluatedRuntimeValue value <- [runtimeDeclarationValue runtime]
+        , Just value <- [scopedDependentDeclarationEvaluatedValue scoped]
         , interpretedSemanticResult value == interpretedSemanticResult selected
-        , Just public <- [runtimeDeclarationPublicScope runtime]
+        , Just public <- [scopedDependentDeclarationPublicScope scoped]
         ] of
       public : _ -> Just public
       [] -> firstLayer outer
 
-evaluatedRuntimeDeclaration
-  :: String
-  -> InterpretedValue
-  -> RuntimeSingletonPayload
-evaluatedRuntimeDeclaration name value = RuntimeSingletonPayload
-  { runtimeDeclarationName = name
-  , runtimeDeclarationIsDefinition = False
-  , runtimeDeclarationValue = EvaluatedRuntimeValue value
-  , runtimeDeclarationPresentation = DirectRuntimePresentation
-  , runtimeDeclarationOrigin = Nothing
-  , runtimeDeclarationDefinition = Nothing
-  , runtimeDeclarationPublicScope = Nothing
-  , runtimeDeclarationReevaluatesForRestrictedReduction = False
-  }
-
-contextualRuntimeDeclaration
-  :: ContextualRole
-  -> Bool
-  -> Maybe [ScopedDependentDeclaration]
-  -> (ResolutionStack
-      -> ReductionContext
-      -> Either InterpretingError InterpretedValue)
-  -> RuntimeSingletonPayload
-contextualRuntimeDeclaration role includesDependencies declarations value =
-  RuntimeSingletonPayload
-    { runtimeDeclarationName = contextualPrivateName role
-    , runtimeDeclarationIsDefinition = True
-    , runtimeDeclarationValue = ContextualRuntimeValue
-        role includesDependencies declarations value
-    , runtimeDeclarationPresentation = DirectRuntimePresentation
-    , runtimeDeclarationOrigin = Nothing
-    , runtimeDeclarationDefinition = Nothing
-    , runtimeDeclarationPublicScope = Nothing
-    , runtimeDeclarationReevaluatesForRestrictedReduction = False
-    }
-
-constantContextualRuntimeDeclaration
-  :: ContextualRole
-  -> InterpretedValue
-  -> RuntimeSingletonPayload
-constantContextualRuntimeDeclaration role value =
-  contextualRuntimeDeclaration role False Nothing (const (const (Right value)))
-
 rootScope :: salt -> Scope
 rootScope salt = Scope
   { scopeDependentDeclarationLayers = []
-  , scopePresentationOwner = Nothing
+  , scopeContextualLevels = emptyScopeContextualLevels
   , scopeActivation = initialScopeActivation salt
   , scopeHandoff = Nothing
   }
-
-withPresentationOwner :: PresentationOwner -> Scope -> Scope
-withPresentationOwner owner scope = scope
-  { scopePresentationOwner = Just owner }
 
 enterScope
   :: salt
@@ -438,19 +369,19 @@ enterScope
   -> Scope
 enterScope salt decide parent = Scope
   { scopeDependentDeclarationLayers = scopeDependentDeclarationLayers parent
-  , scopePresentationOwner = scopePresentationOwner parent
+  , scopeContextualLevels = scopeContextualLevels parent
   , scopeActivation = enterScopeActivation salt (scopeActivation parent)
   , scopeHandoff = Just (ScopeHandoff (scopeActivation parent) decide)
   }
 
-enterRuntimeScope
+enterScopeWithDeclarations
   :: salt
-  -> [RuntimeSingletonPayload]
+  -> [DependentDeclarationBinding]
   -> (ScopeProtectionPolicy -> ScopeHandoffDecision)
   -> Scope
   -> Scope
-enterRuntimeScope salt declarations decide parent =
-  extendRuntimeDeclarations declarations (enterScope salt decide parent)
+enterScopeWithDeclarations salt declarations decide parent =
+  extendDependentDeclarations declarations (enterScope salt decide parent)
 
 enterScopeWithReceiver
   :: salt
@@ -477,8 +408,7 @@ scopeProtectedValues scope =
   [ value
   | layer <- scopeDependentDeclarationLayers scope
   , scoped <- dependentDeclarationLayerMembers layer
-  , Just runtime <- [scopedDependentDeclarationRuntime scoped]
-  , EvaluatedRuntimeValue value <- [runtimeDeclarationValue runtime]
+  , Just value <- [scopedDependentDeclarationEvaluatedValue scoped]
   , valueIsScopeProtected value
   ]
 

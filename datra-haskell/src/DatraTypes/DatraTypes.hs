@@ -252,17 +252,9 @@ module DatraTypes
   , interpretedDatraType
   , interpretedValueHasTotalMap
   , interpretedTypeIsTotal
-  , PresentationOwner (..)
   , interpretedCanonicalResult
   , interpretedSemanticResult
-  , interpretedCanonicalPresentation
-  , withCanonicalReference
-  , withCanonicalNamedAccess
-  , withCanonicalApplication
-  , withoutCanonicalPresentation
-  , withoutCanonicalOwners
-  , interpretedEvaluationSource
-  , withEvaluationSource
+  , asTotalBlockValue
   , interpretedExplicitOrdinal
   , interpretedSpecificationSourceValue
   , interpretedFederationSpecificationBranches
@@ -524,7 +516,6 @@ import Evaluation.Value
   , functionSignature
   , callableFunction
   , interpretedFunction
-  , PresentationOwner (..)
   , CanonicalResult (..)
   , InterpretedMap
   , InterpretedValue
@@ -558,17 +549,10 @@ import Evaluation.Value
   , withoutScopeProtection
   , interpretedCanonicalResult
   , interpretedSemanticResult
-  , interpretedCanonicalPresentation
   , interpretedNamedMapView
   , withSpecificationTargetEvidence
-  , withCanonicalReference
-  , withCanonicalNamedAccess
-  , withCanonicalApplication
-  , withoutCanonicalPresentation
-  , withoutCanonicalOwners
   , interpretedDatraType
-  , interpretedEvaluationSource
-  , withEvaluationSource
+  , asTotalBlockValue
   , interpretedExplicitOrdinal
   , interpretedSpecificationSourceValue
   , interpretedFederationSpecificationBranches

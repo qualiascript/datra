@@ -36,7 +36,6 @@ import DatraTypes
   , IntegerLimit (..)
   , InterpretedValue
   , interpretedCanonicalResult
-  , interpretedEvaluationSource
   )
 import DatraOrdinal
   ( Ordinal
@@ -64,29 +63,14 @@ import SuperEllipsisRange
 -- operators never appear here; maps use parentheses and semicolons, while
 -- compact ranges retain their range notation.
 renderInterpretedValue :: InterpretedValue -> String
-renderInterpretedValue value =
-  retainSource value (renderCanonicalResult (interpretedCanonicalResult value))
-
-retainSource :: InterpretedValue -> String -> String
-retainSource value result
-  | CanonicalFunction {} <- interpretedCanonicalResult value = result
-  | otherwise = case interpretedEvaluationSource value of
-    Nothing -> result
-    Just block -> operand
-      <> spacedSourceSymbol ReverseSpecificationOperator <> block
-      where
-        operand = case interpretedCanonicalResult value of
-          CanonicalExplicit {} -> result
-          _ -> delimitText OpenParenthesis CloseParenthesis result
+renderInterpretedValue = renderCanonicalResult . interpretedCanonicalResult
 
 -- | Render only the root map using implicit newline notation. Nested maps
 -- keep their canonical parentheses. A semicolon is retained before a newline
 -- when omitting it would let the range parser consume the next line.
 renderInterpretedValueAsNewlineMap :: InterpretedValue -> String
-renderInterpretedValueAsNewlineMap value =
-  case interpretedEvaluationSource value of
-    Just _ -> renderInterpretedValue value
-    Nothing -> renderCanonicalResultAsNewlineMap (interpretedCanonicalResult value)
+renderInterpretedValueAsNewlineMap =
+  renderCanonicalResultAsNewlineMap . interpretedCanonicalResult
 
 renderCanonicalResult :: CanonicalResult -> String
 renderCanonicalResult = renderCompact . prettyCanonicalResult
@@ -131,14 +115,6 @@ prettyNonKeywordCanonicalResult :: CanonicalResult -> Doc annotation
 prettyNonKeywordCanonicalResult result =
   case result of
     CanonicalNever -> "Never"
-    CanonicalReference name -> pretty (renderIdentifierString name)
-    CanonicalNamedAccess operand name ->
-      prettyCanonicalAccessOperand operand
-        <> prettySourceSymbol ScopeAccessOperator
-        <> pretty (renderIdentifierString name)
-    CanonicalApplication function argument ->
-      prettyCanonicalApplicationOperand function
-        <+> prettyCanonicalApplicationArgument argument
     CanonicalPrimitiveType kind -> pretty (show kind)
     CanonicalFunction input output body ->
       let signature = parens (prettyCanonicalResult input)
@@ -246,37 +222,6 @@ prettyNonKeywordCanonicalResult result =
             <+> prettySourceSymbol SpecificationOperator
             <+> prettySpecificationOperand target
 
-prettyCanonicalApplicationOperand :: CanonicalResult -> Doc annotation
-prettyCanonicalApplicationOperand operand =
-  case operand of
-    CanonicalReference {} -> prettyCanonicalResult operand
-    CanonicalNamedAccess {} -> prettyCanonicalResult operand
-    CanonicalApplication {} -> prettyCanonicalResult operand
-    _ -> parens (prettyCanonicalResult operand)
-
-prettyCanonicalAccessOperand :: CanonicalResult -> Doc annotation
-prettyCanonicalAccessOperand operand =
-  case operand of
-    CanonicalReference {} -> prettyCanonicalResult operand
-    CanonicalNamedAccess {} -> prettyCanonicalResult operand
-    _ -> parens (prettyCanonicalResult operand)
-
-prettyCanonicalApplicationArgument :: CanonicalResult -> Doc annotation
-prettyCanonicalApplicationArgument argument =
-  case argument of
-    CanonicalReference {} -> prettyCanonicalResult argument
-    CanonicalNamedAccess {} -> prettyCanonicalResult argument
-    CanonicalPrimitiveType {} -> prettyCanonicalResult argument
-    CanonicalExplicit {} -> prettyCanonicalResult argument
-    CanonicalInteger {} -> prettyCanonicalResult argument
-    CanonicalFormulation {} -> prettyCanonicalResult argument
-    CanonicalNaturalType -> prettyCanonicalResult argument
-    CanonicalIntegerType -> prettyCanonicalResult argument
-    CanonicalDependentSum {} -> prettyCanonicalResult argument
-    CanonicalAsciiString {} -> prettyCanonicalResult argument
-    CanonicalArgumentativeMap {} -> prettyCanonicalResult argument
-    _ -> parens (prettyCanonicalResult argument)
-
 prettyConcatenationMember :: CanonicalResult -> Doc annotation
 prettyConcatenationMember member@CanonicalSpecification {} =
   parens (prettyCanonicalResult member)
@@ -296,12 +241,6 @@ canonicalStringTemplateParts
   -> Maybe [StringTemplateInterpolation CanonicalResult]
 canonicalStringTemplateParts result =
   case result of
-      CanonicalReference {} ->
-        Just [StringTemplateInterpolation result]
-      CanonicalNamedAccess {} ->
-        Just [StringTemplateInterpolation result]
-      CanonicalApplication {} ->
-        Just [StringTemplateInterpolation result]
       CanonicalConcatenation members ->
         concat <$> traverse canonicalStringTemplateParts members
       CanonicalAsciiString value ->
@@ -312,7 +251,6 @@ canonicalStringTemplateParts result =
 
 compactCanonicalStringInterpolation :: CanonicalResult -> Maybe String
 compactCanonicalStringInterpolation result
-  | CanonicalReference name <- result = Just name
   | result == CanonicalNaturalType = reserved Reserved.NaturalTypeSymbol
   | result == CanonicalIntegerType = reserved Reserved.IntegerTypeSymbol
   | isBooleanValue "False" 0 result = reserved Reserved.FalseSymbol
@@ -377,8 +315,6 @@ prettyMaybe operand =
       | otherwise = parens (prettyCanonicalResult operand)
 
 isAtomicOptionalOperand :: CanonicalResult -> Bool
-isAtomicOptionalOperand CanonicalReference {} = True
-isAtomicOptionalOperand CanonicalNamedAccess {} = True
 isAtomicOptionalOperand CanonicalNaturalType = True
 isAtomicOptionalOperand CanonicalIntegerType = True
 isAtomicOptionalOperand operand = isBooleanType operand
@@ -571,7 +507,6 @@ prettyCoalizationOperand operand
 coalizationOperandNeedsParens :: CanonicalResult -> Bool
 coalizationOperandNeedsParens operand =
   case operand of
-    CanonicalApplication {} -> True
     CanonicalFunction {} -> True
     CanonicalEither {} -> True
     CanonicalRangeConcatenation {} -> True
@@ -686,23 +621,11 @@ prettySpacedSourceSymbol operator =
 sourceSymbol :: Operator -> String
 sourceSymbol = operatorPreferredSymbol
 
-spacedSourceSymbol :: Operator -> String
-spacedSourceSymbol operator =
-  sourceSpace <> sourceSymbol operator <> sourceSpace
-
 sourceSpaceDoc :: Doc annotation
 sourceSpaceDoc = pretty sourceSpace
 
 delimiterDoc :: StructuralDelimiter -> Doc annotation
 delimiterDoc = pretty . delimiterText
-
-delimitText
-  :: StructuralDelimiter
-  -> StructuralDelimiter
-  -> String
-  -> String
-delimitText opening closing body =
-  delimiterText opening <> body <> delimiterText closing
 
 renderCompact :: Doc annotation -> String
 renderCompact = renderString . layoutCompact

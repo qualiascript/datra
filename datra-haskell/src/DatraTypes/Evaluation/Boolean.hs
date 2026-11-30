@@ -135,7 +135,7 @@ booleanCondition
   :: InterpretedValue
   -> Either InterpretingError Bool
 booleanCondition value =
-  case booleanFromSemantics (interpretedSemanticSemantics value) of
+  case booleanFromSemantics (interpretedSemantics value) of
     Just DatraFalse -> Right False
     Just DatraTrue -> Right True
     Nothing -> Left
@@ -145,14 +145,12 @@ requireBoolean
   :: InterpretedValue
   -> Either InterpretingError DatraBoolean
 requireBoolean value =
-  case booleanFromSemantics (interpretedSemanticSemantics value) of
+  case booleanFromSemantics (interpretedSemantics value) of
     Just flag -> Right flag
     Nothing -> Left
       (FunctionEvaluationFailed NoApplicableFunctionAlternative)
 
 booleanFromSemantics :: ValueSemantics -> Maybe DatraBoolean
-booleanFromSemantics (PresentedSemantics _ _ semantics) =
-  booleanFromSemantics semantics
 booleanFromSemantics semantics =
   case semantics of
     DependentArgumentTypeSemantics

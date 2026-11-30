@@ -126,7 +126,6 @@ data InterpretingError
   | OverlappingBindings String
   | AmbiguousStrictImport String
   | InconsistentShadowing String
-  | LetBindingCannotShadowConsistentIdentifier String
   | UnknownIdentifier String
   | PrivateParameterCannotBeOptional String
   | GenericIntroductionOutsideFunctionType String

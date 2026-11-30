@@ -24,14 +24,16 @@ A scoped dependent declaration owns:
 - modifiers such as `let`, `def`, and `val`;
 - captured and family scopes;
 - its implementation;
-- definition and presentation provenance; and
+- definition and module provenance; and
 - any public declaration layer produced by materialization.
 
-The implementation has three forms:
+Part B implements two forms:
 
 1. a source `Expression`;
-2. an already evaluated `InterpretedValue`; or
-3. a typed Haskell hook.
+2. an already evaluated `InterpretedValue`.
+
+Part C adds a typed Haskell hook as the third form after the old runtime
+payload path is absent.
 
 An evaluated implementation is a genuine declaration implementation, not a
 cache. It is used for exact evaluator-introduced declarations such as function
@@ -170,9 +172,10 @@ head in an ordinary layer.
 ## Scope model
 
 `Scope` contains ordinary dependent declaration layers together with its
-non-name state, including activation, handoff, and presentation ownership. It
-does not contain a second exact-value environment, contextual-value registry,
-runtime-singleton layer, or projected namespace lookup path.
+non-name state: activation, handoff, and inherited contextual levels. It does
+not contain a second exact-value environment, contextual-value registry,
+runtime-singleton layer, projected namespace lookup path, or preferred source
+presentation.
 
 Every lexical name is introduced as a dependent declaration:
 
@@ -200,10 +203,25 @@ and dependent declaration families alike.
 
 Shadowing consistency is checked when a concrete declaration member is
 materialized. If the selected member overlaps an outer `def`, the original and
-replacement are compared at that boundary. A bounded shadowing-consistency
-reduction may prevent divergent validation, but there is no cache produced
-under unrestricted evaluation which must later be bypassed. An unused
-declaration does not fail merely because its scope was constructed.
+replacement are compared at that boundary using only semantic equality:
+
+```text
+interpretedSemanticResult original
+  == interpretedSemanticResult replacement
+```
+
+Every protected outer declaration layer is checked, not only the nearest one.
+A bounded shadowing-consistency reduction may prevent divergent validation,
+but there is no cache produced under unrestricted evaluation which must later
+be bypassed. An unused declaration does not fail merely because its scope was
+constructed.
+
+There is no additional “equal value, different presentation” condition. A
+canonical source representation can be treated as genuinely canonical only
+after `val` proves the relevant conversion injective. Until `val` exists,
+ordinary evaluated values retain no preferred spelling or lexical presentation
+owner. `CanonicalResult` is normalized semantic structure used for equality
+and rendering; it is not evidence that some source spelling is canonical.
 
 ### Contextual declarations
 
@@ -224,9 +242,23 @@ syntax. The private functions do not advertise the public names as function
 syntax. Internal or generated expressions may call `_this n` or `_it n`
 directly.
 
-The private function value retains the lazy contextual levels and any closure
-evidence it requires. This state belongs to that evaluated function value, not
-to a separate contextual declaration mechanism.
+The inherited level lists are explicit non-name state on `Scope`, because
+contextual depth belongs to nested lexical scope rather than to functions.
+Each scope extension prepends its level and constructs the private function
+declaration from the resulting list. Both the private and public contextual
+declarations are `def`-marked, so user declarations cannot replace the active
+contextual names.
+
+Advancing to another interpreter-created contextual scope is not user
+shadowing. Contextual declarations occupy a scope-owned declaration-layer slot;
+reinstalling the same role atomically replaces that owned layer before normal
+lookup. All members of the replacement remain ordinary dependent declarations.
+User-authored layers have no owned-layer identity and never use this update
+path, so they remain subject to ordinary `def` consistency. The prior values
+remain accessible only through the new `_this n` or `_it n` function's retained
+level list. Owned-layer identity is local construction state and is cleared
+when a layer is imported. There is no function-specific contextual registry or
+shadow-check exception in lookup.
 
 ### Opening named maps
 
@@ -239,10 +271,10 @@ declaration is used so its head, modifiers, family behavior, and public scope
 survive. Otherwise the member becomes an evaluated singleton declaration with
 a simple name.
 
-A lazy or name-indexed map may materialize an equivalent declaration on
-demand, but the result still enters ordinary dependent-declaration lookup.
-There is no projected-declaration constructor or parallel `NamedMapView`
-authority inside the opened scope.
+Opening consumes the map's declared named-member manifest and installs the
+resulting declarations once. A lazy `NamedMapView` may supply that manifest,
+but it is not retained as a lookup authority inside the opened scope. There is
+no projected-declaration constructor or second name-resolution path.
 
 Consequently, in:
 
@@ -270,8 +302,12 @@ constructs an `ExpressionBlock` value through `DatraTypes`.
 The DatraTypes representation retains:
 
 - the yielded value;
-- canonical presentation source; and
+- normalized semantic structure for canonical rendering; and
 - expression-block specification, subfederation, and totality evidence.
+
+It does not retain a source spelling. Any future preferred spelling belongs to
+the injectivity guarantee supplied by `val`, not to expression blocks or
+ordinary evaluated values.
 
 Application `Scope` does not enter `DatraTypes`. The application-layer
 materialization result associates the evaluated expression block with its
@@ -388,12 +424,18 @@ paths are absent:
 - eager `let` forcing, retained eager-value rebuilding,
   `runtimeDeclarationReevaluatesForRestrictedReduction`, and scope-construction
   shadowing validation;
+- `PresentedSemantics`, `PresentationOwner`, `ValuePresentation`, retained
+  canonical references/applications, lexical presentation stripping,
+  `interpretedEvaluationSource`, `withEvaluationSource`, and every other
+  pre-`val` preferred-spelling path;
+- the semantically empty `InModule`/`InModuleValue` AST wrapper and its
+  canonical parser/renderer form;
 - the `Begin` AST constructor and all traversal, normalization, lowering,
   pretty-printing, closure, evaluation, syntax-scope, and module branches for
   it;
 - `BeginValue`, `BeginWord`, `namedBeginBlock`, `yieldedIdentifier`, and
   resource-level implicit-block evaluation;
-- `TotalBlockTypeFamily`, `totalBlockDatraType`, `withEvaluationSource`, and
+- `TotalBlockTypeFamily`, `totalBlockDatraType`, `asTotalBlockValue`, and
   other `TotalBlock` compatibility names;
 - `SyntaxRule`, `SyntaxRuleMode`, `ScopeSyntaxRule`, `scopeSyntaxRules`,
   `declarationRules`, `declarationRuleBranches`, `ruleContract`, and the
@@ -488,42 +530,54 @@ precedence, and unresolved postfix matching without preparing or evaluating a
 module. Compilation and source search verify that the removed abstractions and
 syntax-named scope paths are absent.
 
-### Part B — Unified declaration scopes and runtime-path removal
+### Part B — Unified declaration scopes and runtime-path removal (implemented)
 
-Part B replaces every parallel lexical binding mechanism with ordinary scoped
-dependent declarations. Haskell-backed declarations are deliberately excluded
-until this part has deleted the runtime payload model.
+Part B replaced the parallel lexical binding mechanisms with ordinary scoped
+dependent declarations. Haskell-backed declarations remain deliberately
+excluded until Part C.
 
-1. **Define the unified implementation representation.** Add source and
-   evaluated implementation forms, owner-retaining scoped declarations, and
-   evaluated singleton declaration construction. Direct tests construct both
-   forms and exercise lookup, precedence, protection, provenance, and
-   materialization without parsing a resource.
-2. **Replace contextual bindings.** Implement `_this` and `_it` as evaluated
-   numerical function declarations and `this` and `it` as the ordinary source
-   declarations `def this := _this 0` and `def it := _it 0`. Direct tests invoke
-   valid and invalid private depths and verify that the public declarations
-   select depth zero.
-3. **Replace named-map opening.** Convert finite and lazy named-map members into
-   dependent declarations, preserving retained source declarations when
-   present. Direct tests open constructed maps and inspect ordinary declaration
-   lookup, family heads, provenance, and import policy.
-4. **Replace eager `let` handling.** Predeclare source implementations without
-   evaluation or caching and move shadowing consistency to concrete member
-   materialization. A counted or deliberately failing implementation verifies
-   that scope construction is inert and first materialization performs the
-   check.
-5. **Switch all producers and delete the old path.** Migrate arguments, generic
-   witnesses, captures, contextual levels, opened members, and `let`
-   declarations together. Delete `RuntimeSingletonPayload`, all runtime
-   declaration layers and presentation payloads, projected declarations,
-   contextual registries, eager-`let` rebuilding, and restricted-evaluation
-   cache bypasses in the same gate.
+1. `DependentDeclarationImplementation` now distinguishes only retained source
+   expressions from evaluator-supplied values. `DependentDeclarationBinding`
+   owns the head, modifiers, implementation, definition/module provenance, and
+   optional public scope. Every `ScopedDependentDeclaration` closes that same
+   binding over its captured and family scopes.
+2. Arguments, generic witnesses, prepared captures, module members, opened map
+   members, and private contextual functions now use evaluated dependent
+   declarations. Source bindings, including `let`, retain source expressions;
+   evaluation never rewrites them into caches.
+3. Contextual levels are inherited explicitly by `Scope`. Each contextual
+   extension installs `_this` or `_it` as an evaluated numerical function and
+   installs `def this := _this 0` or `def it := _it 0` as an ordinary source
+   declaration. Both declarations are protected. Interpreter-created child
+   scopes update a tagged, scope-owned layer rather than shadowing it through
+   user lookup; user layers cannot use that replacement path. Valid inherited
+   depths, depth zero, user replacement attempts, and the first invalid depth
+   are covered by construction-level tests.
+4. Declaration-scope construction predeclares `let` visibility without forcing
+   implementations. Shadowing validation occurs only when lookup materializes
+   a concrete member, compares semantic results only, and checks every outer
+   `def` layer. Equal literals are accepted; unequal nested replacements fail.
+5. Named-map opening installs evaluated dependent declarations in an ordinary
+   imported declaration layer. Namespace values with a retained public layer
+   install that layer directly. No projected declaration constructor or
+   parallel named-map lookup authority remains in `Scope`.
+6. The runtime singleton/contextual/projected variants, layer-origin split,
+   eager-`let` rebuild, restricted-reduction cache bypass, and obsolete
+   let-specific diagnostic were deleted. The repo-wide alias audit also
+   replaced the contextual tuple alias with a real `ContextualLevel` type and
+   found no other identity alias in the Part B scope path.
+7. The pre-`val` presentation subsystem was deleted rather than folded into
+   the unified declarations: evaluated values retain no canonical reference,
+   presentation owner, application spelling, or evaluation-source fallback.
+   The semantically empty `InModule` AST wrapper was deleted at the same gate.
 
-Part B is complete only when scope, closure, and declaration tests use the
-unified representation and source search finds none of the runtime-singleton,
-projected-namespace, contextual-registry, or eager-`let` paths. That deletion
-is a prerequisite for Part C.
+The standalone Part B suite constructs AST and scope values directly. It
+verifies inert unused `let` declarations, selected failure, contextual depth,
+ordinary opened-map lookup, equal-value replacement, and validation across
+multiple protected layers without depending on standard-library parsing. Source
+searches verify that the removed runtime, projected, presentation, and
+`InModule` paths are absent. This completed deletion is the prerequisite for
+Part C.
 
 ### Part C — Expression blocks and Haskell-backed declaration families
 
@@ -531,9 +585,10 @@ Part C introduces native hooks only through the unified declaration
 implementation and replaces block-specific AST behavior in the same sequence.
 
 1. **Introduce `ExpressionBlock`.** Add the DatraTypes value and its
-   specification, subfederation, totality, yielded-value, and canonical
-   presentation operations. Direct DatraTypes tests construct values and test
-   those laws without a parser, evaluator resource, or application `Scope`.
+   specification, subfederation, totality, yielded-value, and normalized
+   semantic operations. Direct DatraTypes tests construct values and test those
+   laws without a parser, evaluator resource, or application `Scope`. It does
+   not retain a preferred source spelling before `val` exists.
 2. **Add the typed hook implementation.** Extend the unified declaration
    implementation with a typed Haskell hook selected only after ordinary branch
    lookup, capture preparation, and piping. Direct tests compare source,

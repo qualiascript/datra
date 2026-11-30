@@ -1054,8 +1054,7 @@ regressionTests = do
       (Exponentiation EllipsisLiteral (natural 0))
       (natural 3))
   mapM_ (\value -> assertAstRoundTrip "new syntax AST roundtrip" (renderExpression value))
-    [ InModule "std" (ref "_this")
-    , scopeAccess (ref "_this") "abc"
+    [ scopeAccess (ref "_this") "abc"
     , WithScopes [ref "First", ref "Second"]
         (Begin [] (natural 1))
     , FunctionBody [] (IdentifierReference (SimpleIdentifierString "x"))
@@ -2556,7 +2555,6 @@ genExpression =
     , Gen.subterm2 genExpression genExpression ScopedExpression
     , Gen.subterm2 genExpression genExpression
         (\source body -> WithScopes [source] body)
-    , Gen.subterm genExpression (InModule "std")
     , Gen.subterm2 genExpression genExpression
         (\binding result -> FunctionBody [generatedDeclaration binding] result)
     , Gen.subterm2 genExpression genExpression
@@ -2735,12 +2733,12 @@ assertAstSyntax = do
         == "(~> (<..> 2 5) (ref $Nat))"
     )
   assertEqual
-    "bounded from calls retain their scoped signature and checked captures"
-    "(apply-func (in-module $Std (ref $'from)) (<:> 2 5))"
+    "bounded from calls retain their checked captures"
+    "(apply-func (ref $'from) (<:> 2 5))"
     (renderExpression (fromTo 2 5))
   assertEqual
     "directional from calls retain the private direction type"
-    "(apply-func (in-module $Std (ref $'from)) (<:> 2 $up))"
+    "(apply-func (ref $'from) (<:> 2 $up))"
     (renderExpression (fromUpwards 2))
   assert "library types render as identifier references"
     (renderExpression (ref "Nat") == "(ref $Nat)")
@@ -2889,7 +2887,7 @@ data RangeEnd = UpperBound Expression | Upwards | Downwards
 
 rangeCall :: String -> Expression -> RangeEnd -> Expression
 rangeCall name start end = FunctionApplication
-  (InModule "Std" (ref ('\'' : name)))
+  (ref ('\'' : name))
   (AtlasMap [start, endpoint])
   where
     endpoint = case end of

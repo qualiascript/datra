@@ -10,7 +10,6 @@
 -- assigning the codes @2*n@ and @2*n+1@ respectively.
 module EllipsisInteger
   ( EllipsisInteger
-  , IntegerComplement
   , pattern Direct
   , pattern Complemented
   , ellipsisInteger
@@ -26,8 +25,6 @@ module EllipsisInteger
 
 import Numeric.Natural (Natural)
 import BooleanType (DatraBoolean (..))
-
-type IntegerComplement = DatraBoolean
 
 pattern Direct :: DatraBoolean
 pattern Direct = DatraFalse
