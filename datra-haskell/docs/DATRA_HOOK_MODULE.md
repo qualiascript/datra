@@ -1,11 +1,18 @@
-# `datra` Host Declarations and Module Bootstrap
+# `datra` Dependent-Family Hooks and Module Bootstrap
 
 ## Invariants
 
-`DatraHost` is an ordinary dependent-declaration family. Its declaration
-heads are Datra ASTs and its implementations are typed Haskell hooks. It does
-not construct an Atlas-map namespace, maintain a second declaration registry,
-or dispatch hooks by rendered names or AST equality.
+There is one abstraction for dependent-declaration families. It owns ordinary
+Datra AST heads and adapters while allowing the retained implementation to be
+either a Datra expression or a typed Haskell hook. Source declarations,
+contextual declarations, evaluated declarations, and native-backed
+declarations use that same abstraction and the same scoped-declaration node.
+
+`DatraDependentFamilyHooks` implements this abstraction directly for the
+initial native-backed family. It contributes an ordinary `datra` family to a
+scope. It does not construct an Atlas-map namespace, maintain a second
+declaration registry, create runtime-singleton declarations, or dispatch hooks
+by rendered names or AST equality.
 
 The declaration layer remains responsible for:
 
@@ -16,17 +23,36 @@ The declaration layer remains responsible for:
 - lexical and public scopes; and
 - presentation derived from retained semantic evidence.
 
-The host owns only the implementation of capabilities which cannot yet be
-written in Datra. A hook is reached through its retained dependent declaration,
-not through a parallel host namespace.
+The hook provider owns only the implementation of capabilities which cannot
+yet be written in Datra. A hook is reached through its retained dependent
+declaration, not through a parallel native namespace.
 
-`SyntaxRule` adapters remain ordinary `Expression` values. Host declarations
+`SyntaxRule` adapters remain ordinary `Expression` values. Hooked declarations
 must use the existing expression, capture, and piping mechanisms; they do not
 introduce a second adapter representation or a hook-specific rewriting path.
 
+The shared family representation therefore exposes an ordinary `Expression`
+adapter for every declaration and retains the source expression or Haskell
+hook which implements it. The rewriter sees only the adapter. Declaration
+materialization invokes the retained implementation after ordinary family
+selection, capture preparation, and piping. Hook identity travels with the
+selected declaration and is never recovered by inspecting the adapter.
+
+`scopeSyntaxRules` remains the sole syntax-discovery path. A native-backed
+family must not add a `ScopedHostDeclaration`, hook-specific declaration
+layer, host syntax registry, or alternate rule enumerator.
+
+The existing `Scope`, `DependentDeclarationLayer`, family/capture scope
+snapshots, `scopeSyntaxRules`, and ordinary declaration materialization are the
+abstractions to extend. The surviving scoped-declaration constructor may be
+renamed as part of the unification, but there remains exactly one constructor
+for a retained dependent declaration. `RuntimeSingletonPayload` and
+`ScopedRuntimeSingletonDeclaration` are not that abstraction and are removed,
+including their contextual- and evaluator-created uses.
+
 ## Initial `datra` family
 
-The first host family provides these private types:
+`DatraDependentFamilyHooks` initially contributes these private types:
 
 - `_Expr`;
 - `_DependentArgument`;
@@ -50,7 +76,7 @@ The initial block declaration has the ordinary, unnamed head:
 `begin %_Block? yield %_Expr`
 ```
 
-Capture names are not part of the host declaration. The standard library
+Capture names are not part of the hooked declaration. The standard library
 introduces names when it republishes the syntax:
 
 ```text
@@ -75,18 +101,20 @@ ordinary expression constructs an `ExpressionBlock` value through
 `DatraTypes`; the syntax rewriter does not construct a privileged block AST.
 
 The `ExpressionBlock` representation and its checked construction operation
-belong in `DatraTypes`. Its semantic evidence retains or produces:
+belong in `DatraTypes`. Its semantic evidence retains:
 
-- the declaration scope evaluated by the block;
 - the yielded value;
 - the source needed for canonical presentation; and
-- the public declaration layer exposed when the value is opened.
+- the expression-block type evidence used by specification, subfederation,
+  and totality.
 
-Scope construction remains an application-layer responsibility and is passed
-to the DatraTypes operation through the same typed callback boundary used by
-other evaluator-owned recursive operations. `DatraTypes` must not import the
-application `Scope`, and the application must not duplicate expression-block
-typing rules.
+Scope construction remains an application-layer responsibility.
+`DatraTypes` must not import the application `Scope`, and the application must
+not duplicate expression-block typing rules. The unified scoped declaration
+which materializes an expression block retains its lexical scope, evaluated
+cache, and public declaration scope. Opening the resulting value follows that
+ordinary declaration provenance; the scope is not embedded in the DatraTypes
+value and is not carried by a parallel runtime payload.
 
 Specification, subfederation, and totality belong to the expression-block type
 family, as they do for every other Datra type. Rename the existing
@@ -96,7 +124,7 @@ qualified scope opening consume retained expression-block evidence; they must
 not recover it by inspecting source syntax or by rendering and reparsing a
 value.
 
-Removal of the old path precedes host implementation. Delete:
+Removal of the old path precedes activation of the hooked family. Delete:
 
 - the `Begin` AST constructor and every traversal, normalization, lowering,
   pretty-printing, and canonical-parser branch for it;
@@ -105,37 +133,46 @@ Removal of the old path precedes host implementation. Delete:
 - `TotalBlockTypeFamily`, `totalBlockDatraType`, and other names which preserve
   the old representation rather than describe `ExpressionBlock`;
 - `SyntaxFunctionInsertion`, `SyntaxBegin`, or any equivalent rewriter-side
-  callback that invokes Haskell with raw captures; and
+  callback that invokes Haskell with raw captures;
+- `RuntimeSingletonPayload`, `ScopedRuntimeSingletonDeclaration`, and the
+  parallel name/value/modifier/public-scope representation they define; and
 - diagnostics and tests whose only purpose is to accept the old block or
   module representation.
 
 There must be one expression-block construction and typing path. A temporary
-bridge which accepts both `Begin` and `ExpressionBlock`, or a host-only rewrite
+bridge which accepts both `Begin` and `ExpressionBlock`, or a hook-only rewrite
 branch added before `Begin` is removed, violates this design.
 
 ## Implementation order
 
 The dependencies are implemented in this order:
 
-1. Define the `ExpressionBlock` runtime type and checked operations in
+1. Refactor scoped declarations around the shared dependent-family
+   implementation abstraction. Migrate source, contextual, and
+   evaluator-created declarations to it, establish the typed Haskell-hook
+   implementation variant, then delete `RuntimeSingletonPayload` and
+   `ScopedRuntimeSingletonDeclaration` rather than retaining compatibility
+   constructors.
+2. Define the `ExpressionBlock` runtime type and checked operations in
    `DatraTypes`, including specification, subfederation, totality, and retained
    presentation evidence.
-2. Move existing evaluated block semantics to that type and migrate their
+3. Move existing evaluated block semantics to that type and migrate their
    tests.
-3. Replace consumers of the `Begin` AST with the ordinary expression-block
+4. Replace consumers of the `Begin` AST with the ordinary expression-block
    value and declaration abstractions, then delete `Begin` and the old
    `TotalBlock` family completely.
-4. Refactor modules to accept only the singleton-dependent-argument shape whose
+5. Refactor modules to accept only the singleton-dependent-argument shape whose
    right hand side evaluates to `ExpressionBlock`.
-5. Make raw resource parsing uniform and remove standard-library filename and
+6. Make raw resource parsing uniform and remove standard-library filename and
    source-content branches.
-6. Activate the initial `DatraHost` dependent declarations and supply `datra`
-   as the standard library's sole additional dependency.
+7. Implement the initial family in `DatraDependentFamilyHooks` and add its
+   ordinary `datra` scope contribution while `std.datra` is rewritten and
+   prepared.
 
-No host hook or parser shortcut is introduced to make an intermediate
-`Begin`-based system work. Compilation may be temporarily broken while the
-representation is being replaced, but the finished change has only the new
-path.
+No hook-specific rewrite or parser shortcut is introduced to make an
+intermediate `Begin`-based system work. Compilation may be temporarily broken
+while the representation is being replaced, but the finished change has only
+the new path.
 
 ## Canonical module shape
 
@@ -168,8 +205,8 @@ module. Module preparation:
 3. requires its right hand side to be an `_ExpressionBlock`;
 4. installs that dependent argument as the module's sole prepared declaration;
    and
-5. uses the expression block's retained declaration layer as the declaration's
-   public scope.
+5. retains the expression block's evaluated declaration layer as that unified
+   declaration's public scope.
 
 The previous protocol in which a resource was a special block that yielded an
 identifier-binder federation is not supported. Named-map exports, mixed export
@@ -180,27 +217,37 @@ than alternate module encodings.
 
 All source modules use the same raw parser, syntax rewriter, and module
 preparation path. A resource may be any ordinary top-level expression;
-`datra.(...)` and `Std.(...)` require no parser production of their own.
+`datra.(...)` and `Std.(...)` require no parser production of their own. The
+raw parser is declaration-independent and never consults either object.
 
-The only difference while preparing the bundled standard library is its input
-dependency: `datra` is installed before `std.datra` is rewritten and prepared.
-There is no filename check, bundled-source equality check, special standard
-library envelope, or bootstrap-only syntax scope.
+The source-parsing pipeline for `std.datra` receives a base scope containing
+the ordinary `datra` family before syntax rewriting and module preparation.
+This is the same dependency-scope mechanism by which `numbers.datra` receives
+`Std`; it is not a distinct parser or bootstrap mode. There is no filename
+check, bundled-source equality check, special standard-library envelope, or
+bootstrap-only syntax scope.
 
 Ordinary source evaluated with `NoStandardLibrary` receives neither `Std` nor
 `datra` unless the caller explicitly supplies such a module.
 
 ## Native boundary
 
-Host identities are typed and unforgeable. Source selects a hook only through
+Hook identities are typed and unforgeable. Source selects a hook only through
 the dependent declaration which retains it. Haskell hook values are not
 encoded as strings, reconstructed from rendered source, or stored in a host
 Atlas map.
 
-A host hook is a dependent declaration implementation. It is not a
-`SyntaxRule` extension, an evaluated function-body insertion, or a callback
-discovered by inspecting an adapter expression. `SyntaxRule` continues to
-carry only its ordinary `Expression` adapter.
+A Haskell hook is one implementation of the shared dependent-family
+abstraction. It is not a `SyntaxRule` extension, an evaluated function-body
+insertion, or a callback discovered by inspecting an adapter expression.
+`SyntaxRule` continues to carry only its ordinary `Expression` adapter.
+
+The scoped declaration itself owns modifiers, evaluated cache, lexical and
+family scopes, presentation, definition provenance, and public scope. There
+is no runtime-singleton declaration language alongside it. Contextual and
+evaluator-created declarations use the same representation with typed
+implementations rather than recreating `RuntimeSingletonPayload` under a new
+name.
 
 Evaluation does not normalize syntax a second time and does not reconstruct an
 AST by rendering, parsing, and rewriting an evaluated value. Retained syntax,
@@ -213,13 +260,14 @@ canonical declarations and module shape.
 
 ## First implementation boundary
 
-The first implementation begins by completing the `ExpressionBlock` migration
-and deleting the old block path. It then ends at one precise bootstrap
+The first implementation begins by unifying scoped declarations and deleting
+the runtime-singleton representation, then completes the `ExpressionBlock`
+migration and deletes the old block path. It ends at one precise bootstrap
 failure:
 
 1. `std.datra` is read by the ordinary resource parser;
 2. `datra.()` opens through ordinary qualified-scope handling;
-3. the host `begin %_Block? yield %_Expr` declaration produces an
+3. the hooked `begin %_Block? yield %_Expr` declaration produces an
    `_ExpressionBlock`;
 4. `Std : <expression block>` is prepared as the module's singleton dependent
    argument; and
