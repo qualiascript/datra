@@ -1,84 +1,74 @@
-(datra.begin (()
-  Std := datra.begin ((
-    _Expr := datra.Expr
-    _DependentArgument := datra.DependentArgument
-    _DependentDeclaration := datra.DependentDeclaration
-    _Block := datra.Block
-    _FunctionBody := datra.FunctionBody
-    _IdentifierExpr := datra.IdentifierExpr
-    _NaturalLiteral := datra.NaturalLiteral
+datra.(
+    begin
+        let := (_DependentDeclaration -> _DependentDeclaration) let_body
+        def := (_DependentDeclaration -> _DependentDeclaration) def_body
+        val := (_DependentDeclaration -> _DependentDeclaration) val_body
 
-    let := (_DependentDeclaration -> _DependentDeclaration) datra.let_body
-    def := (_DependentDeclaration -> _DependentDeclaration) datra.def_body
-    val := (_DependentDeclaration -> _DependentDeclaration) datra.val_body
+        def val datra := datra
 
-    def val datra := datra
+        val Any := Any
+        val Never := never
+        val Ordinal := Ordinal
+        val Char := Char
 
-    val Any := datra.Any
-    val Never := datra.never
-    val Ordinal := datra.Ordinal
-    val Char := datra.Char
+        def val $"%(_NaturalLiteral)" := (_NaturalLiteral -> Nat) parse_natural
+        val Infinity := Infinity
+        val false := (False : 0)
+        val true := (True : 1)
+        val nothing := (Nothing? : ())
+        val Bool := false | true
+        _Direction := $up | $down
 
-    def val $"%(_NaturalLiteral)" := (_NaturalLiteral -> Nat) datra.parse_natural
-    val Infinity := datra.Infinity
-    val false := (False : 0)
-    val true := (True : 1)
-    val nothing := (Nothing? : ())
-    val Bool := false | true
-    _Direction := $up | $down
+        val NatRange := NatRange
+        val IntRange := IntRange
+        val NatValRange := NatValRange
+        val IntValRange := IntValRange
 
-    val NatRange := datra.NatRange
-    val IntRange := datra.IntRange
-    val NatValRange := datra.NatValRange
-    val IntValRange := datra.IntValRange
+        `begin %(_b : _Block)? yield %(_e : _Expr)` := begin _b yield _e
+        `fun %_Expr` := (_Expr -> _Expr) fun_body
+        `if %Bool then %_Expr (else %_Expr)?` :=
+          (Bool; _Expr; _Expr? -> _Expr) if_body
+        `len %_Expr` := (Any -> NatLimit) len_body
+        `with %(List _Expr) %_FunctionBody` :=
+          (List _Expr; _FunctionBody -> _Expr) with_body
 
-    `begin %_Block? yield %_Expr` := datra.begin
-    `fun %_Expr` := (_Expr -> _Expr) datra.fun_body
-    `if %Bool then %_Expr (else %_Expr)?` :=
-      (Bool; _Expr; _Expr? -> _Expr) datra.if_body
-    `len %_Expr` := (Any -> NatLimit) datra.len_body
-    `with %(List _Expr) %_FunctionBody` :=
-      (List _Expr; _FunctionBody -> _Expr) datra.with_body
+        # These parsing rules are ordered from lower to higher precedence.
+        `%Bool or %Bool` := (Bool; Bool -> Bool) or_body
+        `%Bool and %Bool` := (Bool; Bool -> Bool) and_body
+        `%_Expr of %_Expr` := (_Expr; _Expr -> _Expr) of_body
+        `not %Bool` := (Bool -> Bool) not_body
 
-    # These parsing rules are ordered from lower to higher precedence.
-    `%Bool or %Bool` := (Bool; Bool -> Bool) datra.or_body
-    `%Bool and %Bool` := (Bool; Bool -> Bool) datra.and_body
-    `%_Expr of %_Expr` := (_Expr; _Expr -> _Expr) datra.of_body
-    `not %Bool` := (Bool -> Bool) datra.not_body
+        `do %_Block? yield %_Expr` :=
+          (_Block?; _Expr -> _FunctionBody) do_body
+        let val `from %Int (to %IntLimit | %_Direction)` :=
+          ({origin : Int; ((target? : IntLimit) | (direction? : _Direction))} -> IntValRange) from_body
+        let val `range %IntLimit to %IntLimit` :=
+          ({origin : IntLimit; target? : IntLimit} -> IntRange) range_body
 
-    `do %_Block? yield %_Expr` :=
-      (_Block?; _Expr -> _FunctionBody) datra.do_body
-    let val `from %Int (to %IntLimit | %_Direction)` :=
-      ({origin : Int; ((target? : IntLimit) | (direction? : _Direction))} -> IntValRange) datra.from_body
-    let val `range %IntLimit to %IntLimit` :=
-      ({origin : IntLimit; target? : IntLimit} -> IntRange) datra.range_body
+        let val List := &T? do yield fun (() | (T; this))
+        val InhabitedList := &T? do yield (T; List T)
+        let val Just := &T? do yield Just : T
+        let val Maybe := &T? do yield (nothing | Just T)
+        let val Str := >< (List Char)
+        let val InhabitedStr := >< (InhabitedList Char)
+        val Stream := &T? do yield fun (T ; this)
+        val Collection := &T? do yield ((List T) | (Stream T))
 
-    let val List := &T? do yield fun (() | (T; this))
-    val InhabitedList := &T? do yield (T; List T)
-    let val Just := &T? do yield Just : T
-    let val Maybe := &T? do yield (nothing | Just T)
-    let val Str := >< (List Char)
-    let val InhabitedStr := >< (InhabitedList Char)
-    val Stream := &T? do yield fun (T ; this)
-    val Collection := &T? do yield ((List T) | (Stream T))
+        let val Nat := from 0 up
+        let val NatLimit := from 0 to Infinity
+        let val Int := >< (Nat; $Complement?)
+        let val IntLimit := >< (NatLimit; $Complement?)
 
-    let val Nat := from 0 up
-    let val NatLimit := from 0 to Infinity
-    let val Int := >< (Nat; $Complement?)
-    let val IntLimit := >< (NatLimit; $Complement?)
+        val Args := (&T? do
+          slots := (^_i :: Nat) do yield $"arg%(_i)"? : T
+        yield ((^n? :: Nat) do yield slots[0..n]))
 
-    val Args := (&T? do
-      slots := (^_i :: Nat) do yield $"arg%(_i)"? : T
-    yield ((^n? :: Nat) do yield slots[0..n]))
+        val _DeclarationEntry := {_key : InhabitedStr; _value : Any; $def?; $val?}
 
-    val _DeclarationEntry := {_key : InhabitedStr; _value : Any; $def?; $val?}
-
-    public := ({_declarations : Collection _DeclarationEntry} do
-      yield (
-        ((&_declaration :: _declarations) do
-          yield if _declaration._key[0] = "_" then () else _declaration),
-      ))
-
-  )
-  public this))
+        public := ({_declarations : Collection _DeclarationEntry} do
+          yield (
+            ((&_declaration :: _declarations) do
+              yield if _declaration._key[0] = "_" then () else _declaration),
+          ))
+    yield public this
 )
