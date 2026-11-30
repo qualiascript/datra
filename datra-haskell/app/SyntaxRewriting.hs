@@ -31,13 +31,16 @@ import DatraTypes
   )
 import DatraTypes.Scope
   ( DeclarationLayerImportPolicy (..), Scope )
-import Evaluation.Scope.Syntax
-  ( ScopeSyntaxRule (..)
-  , enterSyntaxScope
-  , openSyntaxScope
-  , predeclareSyntaxLets
-  , publishSyntaxDeclaration
-  , scopeSyntaxRules
+import Evaluation.Scope
+  ( scopeDependentDeclarationBranches
+  , scopedDependentDeclarationBranchFamilyScope
+  , scopedDependentDeclarationBranchValue
+  )
+import Evaluation.Scope.DependentDeclarations
+  ( enterDependentDeclarationScope
+  , openDependentDeclarationScope
+  , predeclareDependentDeclarationLets
+  , publishDependentDeclaration
   )
 import StringExpression
   ( StringExpression (..)
@@ -48,11 +51,9 @@ import StringInterpolation
   , DeclarativeMatcherPlan (..)
   , LiteralExpressionPattern (..)
   , LiteralExpressionPatternPart (..)
-  , SyntaxRule (..)
-  , SyntaxRuleMode (..)
+  , declarationBranchApplication
+  , declarationBranchMatcherPlan
   )
-import StringInterpolation.Matching
-  ( SyntaxMatch (..) )
 import SyntaxRewriting.Types
   ( CandidateRejection
   , CandidateDecision (..)
@@ -60,15 +61,12 @@ import SyntaxRewriting.Types
   , CandidateTypingContext (..)
   , PreparedExpansion (..)
   , RewriteResult (..)
-  , RewriteRule (..)
   , RewriteLocus (..)
   , SelectedCandidate (..)
   , StructuralCandidate (..)
   )
 import SyntaxRewriting.Candidates
-  ( compileRewriteRule
-  , enumerateRuleStructuralCandidates
-  , structuralCandidateMatch
+  ( enumerateDeclarationStructuralCandidates
   )
 import SyntaxRewriting.Capture
   ( prepareStructuralCapture )
@@ -85,55 +83,32 @@ import SyntaxRewriting.Stack
   , runRewriteStack
   )
 
-type RuntimeRewriteRule = RewriteRule
 type RuntimeRewriteResult = RewriteResult
 type RuntimeCandidateRejection = CandidateRejection
 type RuntimeStructuralCandidate = StructuralCandidate
 
-rewriteRuleImplementation :: RuntimeRewriteRule -> Expression
-rewriteRuleImplementation compiled =
-  case attachedFunctionImplementation implementation of
-    Just adapter -> adapter
-    Nothing -> implementation
-  where
-    implementation = syntaxRuleAdapter (rewriteRule compiled)
-
-prepareSelectedSyntaxMatch
-  :: RuntimeRewriteRule
-  -> SyntaxMatch
+prepareSelectedDeclarationApplication
+  :: SelectedCandidate
   -> PreparedExpansion
-prepareSelectedSyntaxMatch rule matched =
-  case syntaxRuleMode (rewriteRule rule) of
-    ExpressionMode -> prepared
-      (syntaxRuleAdapter (rewriteRule rule))
-    FunctionMode -> prepared
-      (functionApplicationExpression rule captures)
+prepareSelectedDeclarationApplication selected = PreparedExpansion
+  { preparedExpansionExpression = candidateApplication candidate captures
+  , preparedExpansionRemaining = structuralCandidateRemaining candidate
+  }
   where
-    selection = syntaxMatchSelection matched
-    captures = templateSelectionCaptures selection
-    prepared expansion = PreparedExpansion
-      { preparedExpansionExpression = expansion
-      , preparedExpansionRemaining = syntaxMatchRemaining matched
-      }
+    candidate = selectedStructuralCandidate selected
+    captures = map rewriteResultExpression (selectedCaptures selected)
+
+candidateApplication :: StructuralCandidate -> [Expression] -> Expression
+candidateApplication candidate = declarationBranchApplication branch
+  where
+    branch = scopedDependentDeclarationBranchValue
+      (structuralCandidateDeclarationBranch candidate)
+
+candidateFamilyScope :: StructuralCandidate -> Scope
+candidateFamilyScope = scopedDependentDeclarationBranchFamilyScope
+  . structuralCandidateDeclarationBranch
 
 type SyntaxEvaluator = Scope -> Expression -> Maybe InterpretedValue
-
-scopeRewriteRules
-  :: SyntaxEvaluator
-  -> Scope
-  -> [RuntimeRewriteRule]
-scopeRewriteRules evaluate scope =
-  [ (compileRewriteRule
-        familyScope
-        (scopeSyntaxRuleImportPolicy visible)
-        (scopeSyntaxRuleLayer visible)
-        (evaluate familyScope (syntaxRuleCodomain rule))
-        rule)
-      { rewriteRuleBranch = scopeSyntaxRuleBranch visible }
-  | visible <- scopeSyntaxRules scope
-  , let rule = scopeSyntaxRuleValue visible
-        familyScope = scopeSyntaxRuleFamilyScope visible
-  ]
 
 -- | Rewrite one already-delimited expression with the same declaration
 -- environment used by resource rewriting.  Canonical values cross this
@@ -189,19 +164,6 @@ runRewriteExpression evaluate sourceSpan environment value = do
     (Nothing, _ : _) -> Left
       (RejectedSyntaxCandidates (reportCandidateRejections rejections))
     _ -> Right (rewriteResultExpression result)
-
-functionApplicationExpression
-  :: RuntimeRewriteRule
-  -> [Expression]
-  -> Expression
-functionApplicationExpression selectedRule captures =
-  FunctionApplication
-    (rewriteRuleImplementation selectedRule) suppliedInput
-  where
-    suppliedInput = case captures of
-      [] -> AtlasMap []
-      [capture] -> capture
-      _ -> AtlasMap captures
 
 runStructuralCandidates
   :: SyntaxEvaluator
@@ -276,17 +238,12 @@ runStructuralCandidates evaluate sourceSpan environment source =
           [] -> Nothing
         classifyCapture selectedCandidate kind = case kind of
           StringExpressionCapture (ValueString target) ->
-            evaluate
-              (rewriteRuleFamilyScope
-                (structuralCandidateRule selectedCandidate))
-              target
+            evaluate (candidateFamilyScope selectedCandidate) target
           _ -> Nothing
-    candidateReturn _ candidate _ =
-      rewriteRuleReturnType compiled <|>
-        evaluate (rewriteRuleFamilyScope compiled)
-          (syntaxRuleCodomain (rewriteRule compiled))
-      where
-        compiled = structuralCandidateRule candidate
+    candidateReturn _ candidate captureResults _ =
+      evaluate (candidateFamilyScope candidate)
+        (candidateApplication candidate
+          (map rewriteResultExpression captureResults))
     decideCandidate selectedEnvironment selected =
       case firstRefuted checks of
         Just rejectedDetails -> CandidateRefuted rejectedDetails
@@ -347,19 +304,18 @@ runStructuralCandidates evaluate sourceSpan environment source =
               IdentifierReference (SimpleIdentifierString name) ->
                 either (const Nothing) Just (asciiStringValue name)
               _ -> Nothing
-        returnType = candidateReturn selectedEnvironment candidate context
+        returnType = selectedReturnType selected
         returnBlockers = case returnType of
           Just _ -> []
-          Nothing -> [syntaxRuleCodomain (rewriteRule
-            (structuralCandidateRule candidate))]
+          Nothing -> [candidateApplication candidate
+            (map rewriteResultExpression captures)]
         fallback = rejectionDetails 0
           (templateSelectionWhole (structuralCandidateSelection candidate))
           Nothing Nothing TypedHoleMismatch
         rejectionDetails index captureSource expected actual reason =
           CandidateRejectionDetails
-          { candidateRejectionRule = structuralCandidateRule candidate
-          , candidateRejectionBranch = rewriteRuleBranch
-              (structuralCandidateRule candidate)
+          { candidateRejectionDeclarationBranch =
+              structuralCandidateDeclarationBranch candidate
           , candidateRejectionCaptureIndex = index
           , candidateRejectionSource = captureSource
           , candidateRejectionExpected = expected
@@ -372,10 +328,7 @@ runStructuralCandidates evaluate sourceSpan environment source =
         Just _ -> True
         Nothing -> False
     prepareCandidate _ selected =
-      let candidate = selectedStructuralCandidate selected
-          compiled = structuralCandidateRule candidate
-      in prepareSelectedSyntaxMatch compiled
-          (structuralCandidateMatch candidate)
+      prepareSelectedDeclarationApplication selected
     expandCandidate selectedEnvironment prepared = do
       pure (postRewriteExpansion
         (declaredExtent evaluate selectedEnvironment)
@@ -392,18 +345,19 @@ rewriteScope evaluate environment locus = case locus of
     childScopes expressionValue = case expressionValue of
       MaybeThen _ _ ->
         [ environment
-        , enterSyntaxScope Nothing environment
+        , enterDependentDeclarationScope Nothing environment
         ]
       ScopedExpression source _ ->
         [ environment
-        , enterSyntaxScope Nothing
-            (openSyntaxScope evaluate PreferentialImport environment source)
+        , enterDependentDeclarationScope Nothing
+            (openDependentDeclarationScope
+              evaluate PreferentialImport environment source)
         ]
       WithScopes sources _ ->
         replicate (length sources) environment <>
-          [ enterSyntaxScope Nothing
+          [ enterDependentDeclarationScope Nothing
               (foldl
-                (openSyntaxScope evaluate StrictImport)
+                (openDependentDeclarationScope evaluate StrictImport)
                 environment
                 sources)
           ]
@@ -415,13 +369,13 @@ rewriteScope evaluate environment locus = case locus of
       [] -> environment
 
     expressionScope selected expressionValue = case expressionValue of
-      AtlasMap entries -> predeclareSyntaxLets entries selected
-      Begin declarations result -> predeclareSyntaxLets
+      AtlasMap entries -> predeclareDependentDeclarationLets entries selected
+      Begin declarations result -> predeclareDependentDeclarationLets
         (map DeclarationExpression declarations <> [result])
-        (enterSyntaxScope Nothing selected)
-      FunctionBody declarations result -> predeclareSyntaxLets
+        (enterDependentDeclarationScope Nothing selected)
+      FunctionBody declarations result -> predeclareDependentDeclarationLets
         (map DeclarationExpression declarations <> [result])
-        (enterSyntaxScope Nothing selected)
+        (enterDependentDeclarationScope Nothing selected)
       _ -> selected
 
 publishChild
@@ -431,14 +385,14 @@ publishChild
   -> RuntimeRewriteResult
   -> Either SyntaxRewriteFailure (Maybe Scope)
 publishChild environment parent cursor result = Right $ case parent of
-  AtlasMap {} -> publishSyntaxDeclaration entry environment
-  MapSequence {} -> publishSyntaxDeclaration entry environment
+  AtlasMap {} -> publishDependentDeclaration entry environment
+  MapSequence {} -> publishDependentDeclaration entry environment
   Begin declarations _
     | cursor < length declarations ->
-        publishSyntaxDeclaration entry environment
+        publishDependentDeclaration entry environment
   FunctionBody declarations _
     | cursor < length declarations ->
-        publishSyntaxDeclaration entry environment
+        publishDependentDeclaration entry environment
   _ -> Nothing
   where
     entry = rewriteResultExpression result
@@ -458,16 +412,15 @@ declaredExtent
 declaredExtent evaluate environment value =
   case declaredCandidatesFor evaluate environment value of
   candidates -> case filter
-      (rewriteRuleClaimsSyntax . structuralCandidateRule) candidates of
+      candidateClaimsSyntax candidates of
     candidate : _ -> Just
       ( templateSelectionWhole (structuralCandidateSelection candidate)
       , structuralCandidateRemaining candidate
       )
     [] -> Nothing
 
-rewriteRuleClaimsSyntax :: RuntimeRewriteRule -> Bool
-rewriteRuleClaimsSyntax compiled = case declarativeMatcherPlan
-    (rewriteRule compiled) of
+candidateClaimsSyntax :: RuntimeStructuralCandidate -> Bool
+candidateClaimsSyntax candidate = case declarationBranchMatcherPlan branch of
   IdentifierApplicationMatcher {} -> True
   LiteralExpressionMatcher (LiteralExpressionPattern parts) ->
     any expressionLiteral parts
@@ -475,6 +428,8 @@ rewriteRuleClaimsSyntax compiled = case declarativeMatcherPlan
     expressionLiteral (LiteralExpressionPatternLiteral literal) =
       not (null literal)
     expressionLiteral LiteralExpressionPatternCapture {} = False
+    branch = scopedDependentDeclarationBranchValue
+      (structuralCandidateDeclarationBranch candidate)
 
 declaredCandidatesFor
   :: SyntaxEvaluator
@@ -482,21 +437,24 @@ declaredCandidatesFor
   -> Expression
   -> [RuntimeStructuralCandidate]
 declaredCandidatesFor evaluate environment value =
-    enumerate value (scopeRewriteRules evaluate environment) <> scopedCandidates
+    enumerate environment value <> scopedCandidates
   where
-    enumerate selectedValue = concatMap (\rule ->
-      enumerateRuleStructuralCandidates rule selectedValue)
+    enumerate selectedEnvironment selectedValue = concat
+      [ enumerateDeclarationStructuralCandidates
+          branch importPolicy layer selectedValue
+      | (branch, importPolicy, layer) <-
+          scopeDependentDeclarationBranches selectedEnvironment
+      ]
     scopedCandidates = case applicationSpine value of
       (ScopedExpression source body, arguments@(_ : _)) ->
-        let scopedEnvironment = openSyntaxScope
+        let scopedEnvironment = openDependentDeclarationScope
               evaluate PreferentialImport environment source
-            compiled = scopeRewriteRules evaluate scopedEnvironment
             scopedValue = applicationFrom (body : arguments)
-        in enumerate scopedValue compiled
+        in enumerate scopedEnvironment scopedValue
       (WithScopes sources body, arguments@(_ : _)) ->
         let scopedEnvironment = foldl
-              (openSyntaxScope evaluate StrictImport) environment sources
-            compiled = scopeRewriteRules evaluate scopedEnvironment
+              (openDependentDeclarationScope evaluate StrictImport)
+              environment sources
             scopedValue = applicationFrom (body : arguments)
-        in enumerate scopedValue compiled
+        in enumerate scopedEnvironment scopedValue
       _ -> []

@@ -24,7 +24,6 @@ import DatraLanguage.AST
   , expressionChildren
   , genericArgumentExpression
   , literalIdentifierExpression
-  , literalIdentifierName
   , normalizeExpression
   , optionalIdentifierExpression
   , toOperatorExpression
@@ -34,6 +33,10 @@ import DatraLanguage.DependentDeclaration
   ( DeclarationModifier (..)
   , applyDeclarationModifier
   , dependentDeclaration
+  , dependentDeclarationBranches
+  , dependentDeclarationBranchOrdinal
+  , dependentDeclarationBranchOwner
+  , dependentDeclarationBranchTemplate
   )
 import DatraLanguage.AST.Syntax
   ( natural
@@ -87,19 +90,23 @@ import DatraTypes.FunctionType
   , prepareFunctionDomain
   , prepareFunctionDomainExpression
   )
+import DatraTypes (anyTypeValue)
+import Evaluation.Scope (rootScope)
+import Evaluation.Scope.DependentDeclarations (publishDependentDeclaration)
+import SyntaxRewriting (rewriteStandaloneSyntax)
 import StringInterpolation
-  ( DeclarativeMatcherPlan (..)
+  ( DeclarativeCapture (..)
+  , DeclarativeMatcherPlan (..)
   , IdentifierApplicationPattern (..)
   , LiteralExpressionPattern (..)
   , LiteralExpressionPatternPart (..)
   , StringExpression (..)
-  , SyntaxRule (..)
-  , SyntaxRuleMode (..)
-  , declarationRuleBranches
-  , declarationRules
+  , declarationBranchApplication
+  , declarationBranchCaptures
+  , declarationBranchMatcherPlan
   )
 import StringInterpolation.Matching
-  ( enumerateSyntaxRuleSelections
+  ( enumerateDeclarativeMatcherSelections
   )
 import Numeric (showHex)
 import Hedgehog qualified as H
@@ -135,14 +142,16 @@ testTree =
   testGroup "Datra parser"
     [ testCase "brace separator semantics" testBraceSeparatorSemantics
     , testCase "bundled module block shape" assertBundledModuleBlockShape
-    , testCase "standard syntax declarations are admissible"
-        assertStandardSyntaxDeclarationsAdmissible
     , testCase "generic AST representation" testGenericAstRepresentation
     , testCase "dependent declaration modifier projection"
         testDependentDeclarationModifierProjection
     , testCase "generic source parsing" testGenericSourceParsing
     , testCase "dependent declaration precedence"
         testDependentDeclarationPrecedence
+    , testCase "dependent declaration branch operations"
+        testDependentDeclarationBranchOperations
+    , testCase "declaration-owned rewriting"
+        testDeclarationOwnedRewriting
     , testGroup "template parsing"
         [ testCase "quoted string templates" testStringTemplateParsing
         , testCase "literal templates" testLiteralTemplateParsing
@@ -162,6 +171,110 @@ testTree =
         , testProperty "natural maps parse in order" propNaturalMapParsing
         ]
     ]
+
+testDependentDeclarationBranchOperations :: IO ()
+testDependentDeclarationBranchOperations = do
+  let expressionCapture = ref "_Expr"
+      leftTemplate =
+        [ templateLiteral "left "
+        , StringTemplateInterpolation expressionCapture
+        ]
+      rightTemplate =
+        [ templateLiteral "right "
+        , StringTemplateInterpolation expressionCapture
+        ]
+      declaration = DependentDeclaration
+        { dependentDeclarationHead = IdentifierExpressionBody
+            (EitherType
+              (StringTemplate leftTemplate)
+              (StringTemplate rightTemplate))
+        , dependentDeclarationModifierApplications = []
+        , dependentDeclarationImplementation = ref "implementation"
+        }
+      branches = dependentDeclarationBranches declaration
+  assertEqual "branch alternatives retain source order"
+    [0, 1]
+    (map dependentDeclarationBranchOrdinal branches)
+  assertEqual "every branch retains its owning declaration"
+    [declaration, declaration]
+    (map dependentDeclarationBranchOwner branches)
+  assertEqual "branch templates are derived from the owner"
+    [leftTemplate, rightTemplate]
+    (map dependentDeclarationBranchTemplate branches)
+  case branches of
+    leftBranch : _ -> do
+      assertEqual "branch matcher is derived without implementation semantics"
+        (LiteralExpressionMatcher
+          (LiteralExpressionPattern
+            [ LiteralExpressionPatternLiteral "left "
+            , LiteralExpressionPatternCapture
+                (ValueString expressionCapture)
+            ]))
+        (declarationBranchMatcherPlan leftBranch)
+      assertEqual "branch captures retain the declared target"
+        [StringExpressionCapture (ValueString expressionCapture)]
+        (declarationBranchCaptures leftBranch)
+      let descriptor = MapAccess
+            (MapAccess
+              (Lookup (StringTemplate leftTemplate))
+              (EllipsisNatural 0))
+            (EllipsisNatural 1)
+      assertEqual "dependent syntax applies its ordinary descriptor"
+        (FunctionApplication descriptor (ref "captured"))
+        (declarationBranchApplication leftBranch [ref "captured"])
+    [] -> assertFailure "dependent declaration produced no branches"
+
+  let simpleDeclaration = DependentDeclaration
+        { dependentDeclarationHead = IdentifierExpressionBody
+            (AsciiStringLiteral "apply")
+        , dependentDeclarationModifierApplications = []
+        , dependentDeclarationImplementation = ref "implementation"
+        }
+  case dependentDeclarationBranches simpleDeclaration of
+    [simpleBranch] -> do
+      assertEqual "simple names derive identifier application matching"
+        (IdentifierApplicationMatcher
+          (IdentifierApplicationPattern
+            (ref "apply")
+            (ExpressionString (AtlasMap []))))
+        (declarationBranchMatcherPlan simpleBranch)
+      assertEqual "simple names apply their ordinary identifier"
+        (FunctionApplication (ref "apply") (ref "argument"))
+        (declarationBranchApplication simpleBranch [ref "argument"])
+    actual -> assertFailure
+      ("simple declaration produced unexpected branches: " <> show actual)
+
+testDeclarationOwnedRewriting :: IO ()
+testDeclarationOwnedRewriting = do
+  let expressionCapture = ref "_Expr"
+      template =
+        [ templateLiteral "left "
+        , StringTemplateInterpolation expressionCapture
+        ]
+      declaration = DependentDeclaration
+        { dependentDeclarationHead = IdentifierExpressionBody
+            (StringTemplate template)
+        , dependentDeclarationModifierApplications = []
+        , dependentDeclarationImplementation = ref "implementation"
+        }
+      source = UnresolvedApplication [ref "left", ref "captured"]
+      evaluate _ _ = Just anyTypeValue
+      expectedDescriptor = MapAccess
+        (MapAccess
+          (Lookup (StringTemplate template))
+          (EllipsisNatural 0))
+        (EllipsisNatural 1)
+      expected = FunctionApplication expectedDescriptor (ref "captured")
+  case publishDependentDeclaration
+      (DeclarationExpression declaration)
+      (rootScope (AtlasMap [])) of
+    Nothing -> assertFailure "declaration was not published"
+    Just scope -> case rewriteStandaloneSyntax evaluate scope source of
+      Left failure -> assertFailure
+        ("declaration-owned rewrite failed: " <> show failure)
+      Right actual -> assertEqual
+        "rewriting applies the selected declaration descriptor"
+        expected actual
 
 testStringTemplateParsing :: IO ()
 testStringTemplateParsing = do
@@ -371,36 +484,18 @@ testUnresolvedPostfixSyntax = do
         [ref "Nat", LineBreak, UnresolvedSyntaxLiteral "++"]
       punctuated = UnresolvedApplication
         [ref "hello", UnresolvedSyntaxLiteral "!!!!"]
-      exact sourceText = SyntaxRule
-        { declarativeMatcherPlan = LiteralExpressionMatcher
-            (LiteralExpressionPattern
-              [LiteralExpressionPatternLiteral sourceText])
-        , syntaxRuleAdapter = ref "exact-match"
-        , syntaxRuleDomain = AtlasMap []
-        , syntaxRuleCodomain = ref "exact-match"
-        , syntaxRuleMode = ExpressionMode
-        }
-      structural = SyntaxRule
-        { declarativeMatcherPlan = LiteralExpressionMatcher
-            (LiteralExpressionPattern
-              [ LiteralExpressionPatternLiteral "Nat"
-              , LiteralExpressionPatternLiteral "++"
-              ])
-        , syntaxRuleAdapter = ref "structural-match"
-        , syntaxRuleDomain = AtlasMap []
-        , syntaxRuleCodomain = ref "structural-match"
-        , syntaxRuleMode = ExpressionMode
-        }
-      identifierApplication = SyntaxRule
-        { declarativeMatcherPlan = IdentifierApplicationMatcher
-            (IdentifierApplicationPattern
-              (ref "Nat")
-              (ExpressionString (AtlasMap [])))
-        , syntaxRuleAdapter = ref "application-match"
-        , syntaxRuleDomain = AtlasMap []
-        , syntaxRuleCodomain = ref "application-match"
-        , syntaxRuleMode = ExpressionMode
-        }
+      exact sourceText = LiteralExpressionMatcher
+        (LiteralExpressionPattern
+          [LiteralExpressionPatternLiteral sourceText])
+      structural = LiteralExpressionMatcher
+        (LiteralExpressionPattern
+          [ LiteralExpressionPatternLiteral "Nat"
+          , LiteralExpressionPatternLiteral "++"
+          ])
+      identifierApplication = IdentifierApplicationMatcher
+        (IdentifierApplicationPattern
+          (ref "Nat")
+          (ExpressionString (AtlasMap [])))
   assertRaw "numeric-looking heads remain identifiers before declarations"
     "(2++)"
     (UnresolvedApplication [ref "2", UnresolvedSyntaxLiteral "++"])
@@ -448,7 +543,7 @@ testUnresolvedPostfixSyntax = do
     )
   where
     matches rule = not . null
-      . enumerateSyntaxRuleSelections expressionParser rule
+      . enumerateDeclarativeMatcherSelections expressionParser rule
     assertRaw label source expected =
       case parseDatraRawLocatedWithSourceName testSourceName source of
         Right (Located _ parsed) ->
@@ -819,17 +914,21 @@ testDependentDeclarationPrecedence = do
       (MapConcatenation
         (IdentifierExpression (AsciiStringLiteral "left"))
         (IdentifierExpression (AsciiStringLiteral "right"))))
-  case ( dependentDeclaration expected
-       , declarationRuleBranches expected
-       ) of
-    (Just declaration, branches) ->
+  case dependentDeclaration expected of
+    Just declaration ->
+      let branches = dependentDeclarationBranches declaration
+      in
       assertEqual
-        "compiled syntax branches retain dependent-declaration identity and order"
+        "declaration branches retain dependent-declaration identity and order"
         [ (declaration, 0)
         , (declaration, 1)
         ]
-        [ (owner, branch) | (owner, branch, _) <- branches ]
-    _ -> assertFailure "dependent declaration did not compile into syntax rules"
+        [ ( dependentDeclarationBranchOwner branch
+          , dependentDeclarationBranchOrdinal branch
+          )
+        | branch <- branches
+        ]
+    _ -> assertFailure "dependent declaration did not expose branches"
   where
     source = "`verify %_Expr | hard %_Expr` := body"
     expected = MapSpecification (ref "body")
@@ -2597,31 +2696,6 @@ assertBundledModuleBlockShape = do
     openedBody (ScopedExpression _ body) = openedBody body
     openedBody (SyntaxBoundary body) = openedBody body
     openedBody value = value
-
-assertStandardSyntaxDeclarationsAdmissible :: IO ()
-assertStandardSyntaxDeclarationsAdmissible = do
-  source <- readFile "libs/std.datra"
-  case parseDatraRawLocatedWithSourceName "libs/std.datra" source of
-    Left failure -> fail
-      ("Std source parse failed: " <> renderParseFailure failure)
-    Right (Located _ raw) -> do
-      let declarations = syntaxDeclarations raw
-      assert "Std contains syntax declarations" (not (null declarations))
-      assert "every Std syntax declaration is admissible"
-        (all
-          (not . null . declarationRules)
-          declarations)
-  where
-    syntaxDeclarations expressionValue = current
-      <> concatMap syntaxDeclarations
-        (expressionChildren expressionValue)
-      where
-        current = case dependentDeclaration expressionValue of
-          Just declaration
-            | Just _ <- literalIdentifierName
-                (dependentDeclarationHead declaration) -> []
-            | otherwise -> [expressionValue]
-          Nothing -> []
 
 assertAstSyntax :: IO ()
 assertAstSyntax = do

@@ -1,9 +1,7 @@
 module SyntaxRewriting.Candidates
-  ( compileRewriteRule
-  , enumerateRuleStructuralCandidates
+  ( enumerateDeclarationStructuralCandidates
   , initialCandidateFrame
   , advanceCandidateFrameWith
-  , structuralCandidateMatch
   ) where
 
 import DatraLanguage.AST (Expression)
@@ -16,13 +14,17 @@ import StringInterpolation
   , DeclarativeMatcherPlan (..)
   , LiteralExpressionPattern (..)
   , LiteralExpressionPatternPart (..)
-  , SyntaxRule (..)
-  , syntaxRuleCaptures
+  , declarationBranchCaptures
+  , declarationBranchMatcherPlan
   )
 import Data.Map.Strict qualified as Map
 import DatraTypes (InterpretedValue)
 import DatraTypes.Scope
-  ( DeclarationLayerImportPolicy, Scope )
+  ( DeclarationLayerImportPolicy )
+import Evaluation.Scope
+  ( ScopedDependentDeclarationBranch
+  , scopedDependentDeclarationBranchValue
+  )
 import SyntaxRewriting.Types
   ( CaptureExtent (..)
   , CandidateFrame (..)
@@ -31,13 +33,11 @@ import SyntaxRewriting.Types
   , CandidateRejectionReason (..)
   , CandidateTypingContext (..)
   , RewriteResult (..)
-  , RewriteRule (..)
   , StructuralCandidate (..)
   )
 import StringInterpolation.Matching
-  ( SyntaxMatch (..)
-  , DeclarativeMatch (..)
-  , enumerateSyntaxRuleSelections
+  ( DeclarativeMatch (..)
+  , enumerateDeclarativeMatcherSelections
   )
 import Parsing (expressionParser)
 
@@ -70,34 +70,32 @@ advanceCandidateFrameWith
 advanceCandidateFrameWith prepareCapture expectedHole candidate =
   advance
   where
-    advance frame
-      | captureIndex >= length captures =
-          CandidateFrameComplete
-            context
-            [ preparedResult
-            | index <- [0 .. length captures - 1]
-            , Just childResult <- [Map.lookup index results]
-            , let preparedResult = childResult
-                    { rewriteResultExpression = Map.findWithDefault
-                        (rewriteResultExpression childResult) index
-                        (candidateFramePreparedCaptures frame)
-                    }
-            ]
-      | otherwise =
-          case Map.lookup captureIndex results of
-            Nothing -> case extent of
-              WholeCaptureExtent ->
-                CandidateFrameNeedsTerminal frame captureIndex kind source
-              ProperCaptureExtent ->
-                CandidateFrameNeedsChild frame captureIndex kind source
-            Just result -> checkResult frame result
+    advance frame = case drop captureIndex captures of
+      [] -> CandidateFrameComplete
+        context
+        [ preparedResult
+        | index <- [0 .. length captures - 1]
+        , Just childResult <- [Map.lookup index results]
+        , let preparedResult = childResult
+                { rewriteResultExpression = Map.findWithDefault
+                    (rewriteResultExpression childResult) index
+                    (candidateFramePreparedCaptures frame)
+                }
+        ]
+      (kind, source, extent) : _ ->
+        case Map.lookup captureIndex results of
+          Nothing -> case extent of
+            WholeCaptureExtent ->
+              CandidateFrameNeedsTerminal frame captureIndex kind source
+            ProperCaptureExtent ->
+              CandidateFrameNeedsChild frame captureIndex kind source
+          Just result -> checkResult kind frame result
       where
         captures = structuralCandidateCaptures candidate
         captureIndex = candidateFrameNextCapture frame
         context = candidateFrameTypingContext frame
         results = candidateFrameResults frame
-        (kind, source, extent) = captures !! captureIndex
-    checkResult frame result = check
+    checkResult kind frame result = check
       where
         check = case expected of
           Just _ -> acceptSelectedCapture frame result
@@ -109,9 +107,6 @@ advanceCandidateFrameWith prepareCapture expectedHole candidate =
         index = candidateFrameNextCapture frame
         context = candidateFrameTypingContext frame
         expected = expectedHole context index
-        captures = structuralCandidateCaptures
-          candidate
-        (kind, _, _) = captures !! index
         acceptSelectedCapture selectedFrame selectedResult =
           acceptPreparedCapture selectedFrame selectedResult
             (rewriteResultExpression selectedResult)
@@ -152,9 +147,8 @@ advanceCandidateFrameWith prepareCapture expectedHole candidate =
 
     rejectionDetails reason expected actual frame =
       CandidateRejectionDetails
-        { candidateRejectionRule = structuralCandidateRule candidate
-        , candidateRejectionBranch = rewriteRuleBranch
-            (structuralCandidateRule candidate)
+        { candidateRejectionDeclarationBranch =
+            structuralCandidateDeclarationBranch candidate
         , candidateRejectionCaptureIndex = index
         , candidateRejectionSource = source
         , candidateRejectionExpected = expected
@@ -170,61 +164,46 @@ advanceCandidateFrameWith prepareCapture expectedHole candidate =
           [] -> templateSelectionWhole
             (structuralCandidateSelection candidate)
 
-compileRewriteRule
-  :: Scope
+enumerateDeclarationStructuralCandidates
+  :: ScopedDependentDeclarationBranch
   -> DeclarationLayerImportPolicy
   -> Int
-  -> Maybe InterpretedValue
-  -> SyntaxRule
-  -> RewriteRule
-compileRewriteRule familyScope importPolicy layer returnType rule = RewriteRule
-  { rewriteRule = rule
-  , rewriteRuleBranch = 0
-  , rewriteRuleReturnType = returnType
-  , rewriteRuleFamilyScope = familyScope
-  , rewriteRuleImportPolicy = importPolicy
-  , rewriteRuleLayer = layer
-  }
-
-enumerateRuleStructuralCandidates
-  :: RewriteRule
   -> Expression
   -> [StructuralCandidate]
-enumerateRuleStructuralCandidates compiled expressionValue =
+enumerateDeclarationStructuralCandidates scopedBranch importPolicy layer
+    expressionValue =
   [ StructuralCandidate
-      { structuralCandidateRule = compiled
+      { structuralCandidateDeclarationBranch = scopedBranch
+      , structuralCandidateImportPolicy = importPolicy
+      , structuralCandidateLayer = layer
       , structuralCandidateSelection =
           declarativeMatchSelection matched
       , structuralCandidateCaptures =
           zipWith
             (\(kind, captured) extent -> (kind, captured, extent))
             (declarativeMatchCaptures matched)
-            (ruleCaptureExtents rule)
+            (matcherCaptureExtents matcher captures)
       , structuralCandidateRemaining =
           declarativeMatchRemaining matched
       }
-  | matched <- enumerateSyntaxRuleSelections
-      expressionParser rule expressionValue
+  | matched <- enumerateDeclarativeMatcherSelections
+      expressionParser matcher expressionValue
   ]
   where
-    rule = rewriteRule compiled
+    branch = scopedDependentDeclarationBranchValue scopedBranch
+    matcher = declarationBranchMatcherPlan branch
+    captures = declarationBranchCaptures branch
 
-ruleCaptureExtents :: SyntaxRule -> [CaptureExtent]
-ruleCaptureExtents rule = case declarativeMatcherPlan rule of
+matcherCaptureExtents
+  :: DeclarativeMatcherPlan
+  -> [DeclarativeCapture]
+  -> [CaptureExtent]
+matcherCaptureExtents matcher captures = case matcher of
   IdentifierApplicationMatcher {} ->
-    replicate (length (syntaxRuleCaptures rule)) ProperCaptureExtent
+    replicate (length captures) ProperCaptureExtent
   LiteralExpressionMatcher (LiteralExpressionPattern parts) -> case parts of
     [LiteralExpressionPatternCapture _] -> [WholeCaptureExtent]
     _ ->
       [ ProperCaptureExtent
       | LiteralExpressionPatternCapture _ <- parts
       ]
-
-structuralCandidateMatch
-  :: StructuralCandidate
-  -> SyntaxMatch
-structuralCandidateMatch candidate = SyntaxMatch
-  { syntaxMatchRule = rewriteRule (structuralCandidateRule candidate)
-  , syntaxMatchSelection = structuralCandidateSelection candidate
-  , syntaxMatchRemaining = structuralCandidateRemaining candidate
-  }

@@ -2,6 +2,11 @@ module Evaluation.Scope
   ( scopedDependentDeclarationScope
   , scopedDependentDeclarationFamilyScope
   , scopedDependentDeclarationValue
+  , ScopedDependentDeclarationBranch
+  , scopedDependentDeclarationBranches
+  , scopedDependentDeclarationBranchValue
+  , scopedDependentDeclarationBranchFamilyScope
+  , scopeDependentDeclarationBranches
   , scopedIdentifierBranches
   , scopedIdentifierMatchingBranches
   , scopedDependentDeclarationRuntime
@@ -34,13 +39,64 @@ module Evaluation.Scope
 
 import Control.Applicative ((<|>))
 import DatraLanguage.AST
+import DatraLanguage.DependentDeclaration
+  ( DependentDeclarationBranch
+  , dependentDeclarationBranches
+  , identifierExpressionBranches
+  )
 import DatraLanguage.ContextualDeclaration
 import DatraTypes
 import DatraTypes.Resolution
 import DatraTypes.Scope
 import DatraTypes.Scope.Protection
 import Evaluation.Scope.Protection
-import StringInterpolation
+import StringInterpolation (identifierExpressionMatchingBranches)
+
+-- | One branch of one scoped source declaration. The constructor is private,
+-- so a branch can only be paired with the scope of the declaration that
+-- produced it.
+data ScopedDependentDeclarationBranch = ScopedDependentDeclarationBranch
+  ScopedDependentDeclaration
+  DependentDeclarationBranch
+
+scopedDependentDeclarationBranches
+  :: ScopedDependentDeclaration
+  -> [ScopedDependentDeclarationBranch]
+scopedDependentDeclarationBranches scoped = case
+    scopedDependentDeclarationValue scoped of
+  Nothing -> []
+  Just declaration ->
+    [ ScopedDependentDeclarationBranch scoped branch
+    | branch <- dependentDeclarationBranches declaration
+    ]
+
+scopedDependentDeclarationBranchValue
+  :: ScopedDependentDeclarationBranch
+  -> DependentDeclarationBranch
+scopedDependentDeclarationBranchValue
+    (ScopedDependentDeclarationBranch _ branch) = branch
+
+scopedDependentDeclarationBranchFamilyScope
+  :: ScopedDependentDeclarationBranch
+  -> Scope
+scopedDependentDeclarationBranchFamilyScope
+    (ScopedDependentDeclarationBranch scoped _) =
+  scopedDependentDeclarationFamilyScope scoped
+
+scopeDependentDeclarationBranches
+  :: Scope
+  -> [ ( ScopedDependentDeclarationBranch
+       , DeclarationLayerImportPolicy
+       , Int
+       )
+     ]
+scopeDependentDeclarationBranches scope =
+  [ (branch, dependentDeclarationLayerImportPolicy layer, layerIndex)
+  | (layerIndex, layer) <- zip [0 ..]
+      (scopeDependentDeclarationLayers scope)
+  , scoped <- dependentDeclarationLayerMembers layer
+  , branch <- scopedDependentDeclarationBranches scoped
+  ]
 
 scopedDependentDeclarationScope :: ScopedDependentDeclaration -> Scope
 scopedDependentDeclarationScope scoped = case scoped of

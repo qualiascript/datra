@@ -36,7 +36,6 @@ import SyntaxRewriting.Types
   , RewriteNodeState (..)
   , RewriteLocus (..)
   , RewriteResult (..)
-  , RewriteRule (..)
   , RewriteWork (..)
   , SelectedCandidate (..)
   , StructuralCandidate (..)
@@ -61,6 +60,7 @@ data RewriteStackOperations environment failure = RewriteStackOperations
   , stackCandidateReturn
       :: environment
       -> StructuralCandidate
+      -> [RewriteResult]
       -> CandidateTypingContext
       -> Maybe InterpretedValue
   , stackDecideCandidate
@@ -304,7 +304,7 @@ runRewriteStack operations initialEnvironment source =
                             { structuralCandidateSelection = selection }
                         , selectedCaptures = captureResults
                         , selectedReturnType = stackCandidateReturn operations
-                            environment candidate typingContext
+                            environment candidate captureResults typingContext
                         , selectedTypingContext = typingContext
                         }
                       prepared = stackPrepareCandidate operations
@@ -349,7 +349,8 @@ runRewriteStack operations initialEnvironment source =
         Just _ -> Left (stackStrictImportAmbiguity operations environment
           (rewriteNodeExpression (nodeAt nodeId machine)))
         Nothing
-          | rewriteRuleImportPolicy selectedRule == StrictImport ->
+          | structuralCandidateImportPolicy selectedCandidate ==
+              StrictImport ->
               let provisional = ProvisionalCandidate
                     { provisionalCandidateSelected = selected
                     , provisionalCandidatePrepared = prepared
@@ -373,8 +374,7 @@ runRewriteStack operations initialEnvironment source =
         search = heldCandidateSearch held
         selected = heldCandidateSelected held
         prepared = heldCandidatePrepared held
-        selectedRule = structuralCandidateRule
-          (selectedStructuralCandidate selected)
+        selectedCandidate = selectedStructuralCandidate selected
 
     commitAcceptedCandidate nodeId search selected prepared returnType stack
         machine = do
@@ -396,13 +396,12 @@ runRewriteStack operations initialEnvironment source =
       case candidateSearchProvisional search of
         Nothing -> True
         Just provisional ->
-          rewriteRuleImportPolicy candidateRule == StrictImport
-            && rewriteRuleLayer candidateRule > rewriteRuleLayer selectedRule
+          structuralCandidateImportPolicy candidate == StrictImport
+            && structuralCandidateLayer candidate >
+              structuralCandidateLayer selectedCandidate
           where
-            candidateRule = structuralCandidateRule candidate
-            selectedRule = structuralCandidateRule
-              (selectedStructuralCandidate
-                (provisionalCandidateSelected provisional))
+            selectedCandidate = selectedStructuralCandidate
+              (provisionalCandidateSelected provisional)
 
     rejectHeldCandidate nodeId held stack machine =
       let environment = rewriteNodeEnvironment (nodeAt nodeId machine)
@@ -428,9 +427,8 @@ runRewriteStack operations initialEnvironment source =
       in run (nodeId : stack) advanced
 
     fallbackDetails selected = CandidateRejectionDetails
-      { candidateRejectionRule = structuralCandidateRule candidate
-      , candidateRejectionBranch = rewriteRuleBranch
-          (structuralCandidateRule candidate)
+      { candidateRejectionDeclarationBranch =
+          structuralCandidateDeclarationBranch candidate
       , candidateRejectionCaptureIndex = 0
       , candidateRejectionSource = templateSelectionWhole
           (structuralCandidateSelection candidate)

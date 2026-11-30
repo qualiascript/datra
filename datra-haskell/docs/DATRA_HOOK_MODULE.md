@@ -55,12 +55,14 @@ positions, and import policies in records which can disagree with the
 declarations they represent.
 
 The pure declaration layer exposes the alternatives of a declaration head as
-branches. A branch is identified by its owning declaration and branch ordinal;
-it is not freely constructible with a copied head, implementation, or
-contract. Accessors derive its template and capture descriptors directly from
-the owner. Evaluation may prepare that branch by evaluating its capture
-schemas in the declaration's family scope, but the prepared value continues to
-retain the owning scoped declaration and branch identity.
+branches. A branch retains its owning declaration, branch ordinal, and total
+template; its constructor is private, so those fields can only be created
+together by declaration branch enumeration. It is not freely constructible
+with a copied head, implementation, or contract, and no accessor recovers a
+branch by partial ordinal indexing. Capture descriptors are derived from that
+total branch value. Evaluation may prepare the branch by evaluating its
+capture schemas in the declaration's family scope, but the prepared value
+continues to retain the owning scoped declaration and branch identity.
 
 The syntax rewriter enumerates declaration occurrences directly from the
 ordinary scope layers. Layer position and import policy belong to that
@@ -154,12 +156,11 @@ happens to look like a function signature.
 ### Shared scope operations
 
 Rewriting still needs the lexical scope at every AST position, but it does not
-maintain a syntax declaration system. Entering a declaration scope,
+maintain a syntax declaration system. `Evaluation.Scope.DependentDeclarations`
+owns the shared operations for entering a dependent-declaration scope,
 predeclaring lazy `let` declarations, publishing a completed declaration, and
-opening a public scope use the same declaration-layer operations as evaluation.
-The current `enterSyntaxScope`, `predeclareSyntaxLets`,
-`publishSyntaxDeclaration`, and `openSyntaxScope` helpers move behind those
-shared scope operations or are deleted.
+opening a public declaration layer. The operations are named for declarations,
+not syntax, and the internal frame constructor is not exported.
 
 There is no host syntax registry, adapter registry, hook-specific matcher,
 syntax-only declaration layer, `DependentSyntaxRule`, or syntax callback. A
@@ -452,144 +453,136 @@ standard-library pipeline until module preparation uses expression blocks.
 
 ## Implementation order
 
-1. **Build the declaration-owned branch operations.** Add the owner-retaining
-   declaration branch API together with pure matching and
-   callable-descriptor-application lowering over raw captures. These operations
-   are tested directly but are not installed as a second active candidate
-   source.
+### Part A — Declaration-owned rewriting (implemented)
 
-   Standalone verification constructs declaration ASTs directly and tests
-   branch enumeration, optional and alternative heads, matcher extent, raw
-   capture retention, and descriptor-application lowering without parsing
-   source text or evaluating a module.
+Part A replaced the independent syntax-rule model with views derived directly
+from dependent declarations:
 
-2. **Switch rewriting and delete the syntax projections.** Make the rewriter
-   enumerate scoped declarations directly, migrate candidates and diagnostics
-   to declaration occurrences and branch ordinals, and remove `SyntaxRule`,
-   `SyntaxRuleMode`, `ScopeSyntaxRule`, the current `RewriteRule`, and their
-   construction and inspection helpers. Move declaration publication,
-   predeclaration, and scope opening behind the shared scope operations. The
-   switch and deletion are one replacement, not a compatibility period with
-   both candidate sources active.
+1. `DependentDeclarationBranch` now retains its owner, ordinal, and total
+   template behind a private constructor. Branch enumeration, matcher
+   derivation, capture extraction, callable-descriptor construction, and raw
+   capture application are pure declaration operations.
+2. Structural candidates retain a `ScopedDependentDeclarationBranch` together
+   with the import policy and layer of that occurrence. Matcher plans and match
+   results contain no implementation, adapter, copied contract, family scope,
+   or second declaration identity.
+3. Candidate typing evaluates capture schemas and the ordinary descriptor
+   application in the declaration's family scope. Expansion applies that same
+   descriptor to the rewritten raw capture expressions.
+4. Diagnostics derive the branch ordinal from the retained branch. Candidate
+   progression and branch access use total structural values rather than
+   impossible `error` cases or partial ordinal lookup.
+5. Declaration scope entry, publication, lazy-`let` predeclaration, and opening
+   now live in `Evaluation.Scope.DependentDeclarations`. The old syntax-named
+   scope module and its exported frame helper are absent.
 
-   Standalone verification constructs scopes and unresolved AST applications
-   directly, exercises candidate precedence and strict-import ambiguity, and
-   confirms by compilation and source search that none of the removed types or
-   helpers remains.
+Part A deleted `SyntaxRule`, `SyntaxRuleMode`, `ScopeSyntaxRule`, `RewriteRule`,
+`SyntaxMatch`, their rule constructors and adapters, mode-specific expansion,
+and all syntax-rule enumeration paths. No compatibility candidate source
+remains.
 
-3. **Build the unified declaration representation.** Define source and evaluated
-   implementation forms, owner-retaining scoped declarations, and ordinary
-   singleton declaration construction. Keep this replacement outside active
-   scopes until all runtime-declaration producers are ready. Do not add the
-   Haskell-hook case while the runtime declaration model still exists.
+Its standalone tests construct declaration and unresolved-application ASTs
+directly. They verify branch identity and ordering, matcher and raw-capture
+derivation, descriptor application, declaration-owned rewriting, declaration
+precedence, and unresolved postfix matching without preparing or evaluating a
+module. Compilation and source search verify that the removed abstractions and
+syntax-named scope paths are absent.
 
-   Standalone verification constructs each implementation form and declaration
-   layer directly, then tests lookup, protection, precedence, provenance, and
-   evaluated-singleton materialization without the parser or resource loader.
+### Part B — Unified declaration scopes and runtime-path removal
 
-4. **Build contextual declarations.** Implement `_this` and `_it` as evaluated
-   numerical function declarations and construct `def this := _this 0` and
-   `def it := _it 0` as ordinary source declarations against the replacement
-   representation. Do not install them beside contextual runtime payloads.
+Part B replaces every parallel lexical binding mechanism with ordinary scoped
+dependent declarations. Haskell-backed declarations are deliberately excluded
+until this part has deleted the runtime payload model.
 
-   Standalone verification builds contextual levels as values, invokes the
-   private numerical function directly at valid and invalid depths, and checks
-   that the public source declaration selects depth zero. It does not parse or
-   prepare a module.
+1. **Define the unified implementation representation.** Add source and
+   evaluated implementation forms, owner-retaining scoped declarations, and
+   evaluated singleton declaration construction. Direct tests construct both
+   forms and exercise lookup, precedence, protection, provenance, and
+   materialization without parsing a resource.
+2. **Replace contextual bindings.** Implement `_this` and `_it` as evaluated
+   numerical function declarations and `this` and `it` as the ordinary source
+   declarations `def this := _this 0` and `def it := _it 0`. Direct tests invoke
+   valid and invalid private depths and verify that the public declarations
+   select depth zero.
+3. **Replace named-map opening.** Convert finite and lazy named-map members into
+   dependent declarations, preserving retained source declarations when
+   present. Direct tests open constructed maps and inspect ordinary declaration
+   lookup, family heads, provenance, and import policy.
+4. **Replace eager `let` handling.** Predeclare source implementations without
+   evaluation or caching and move shadowing consistency to concrete member
+   materialization. A counted or deliberately failing implementation verifies
+   that scope construction is inert and first materialization performs the
+   check.
+5. **Switch all producers and delete the old path.** Migrate arguments, generic
+   witnesses, captures, contextual levels, opened members, and `let`
+   declarations together. Delete `RuntimeSingletonPayload`, all runtime
+   declaration layers and presentation payloads, projected declarations,
+   contextual registries, eager-`let` rebuilding, and restricted-evaluation
+   cache bypasses in the same gate.
 
-5. **Build declarative scope opening.** Implement conversion of named-map
-   members into replacement declaration layers, preserving retained source
-   declarations when present. Keep it as a directly tested operation until the
-   projected namespace path is removed.
+Part B is complete only when scope, closure, and declaration tests use the
+unified representation and source search finds none of the runtime-singleton,
+projected-namespace, contextual-registry, or eager-`let` paths. That deletion
+is a prerequisite for Part C.
 
-   Standalone verification opens constructed finite and lazy named maps into a
-   constructed scope and checks that their members resolve as ordinary
-   declarations with the expected layer policy, retained head, and provenance.
+### Part C — Expression blocks and Haskell-backed declaration families
 
-6. **Build lazy declaration materialization.** Implement predeclaration without
-   forcing or caching and perform shadowing consistency when a concrete member
-   is materialized. Test it directly without routing active scopes through both
-   eager and lazy paths.
+Part C introduces native hooks only through the unified declaration
+implementation and replaces block-specific AST behavior in the same sequence.
 
-   Standalone verification constructs a scope containing a deliberately
-   failing or counted `let` implementation, proves that scope construction does
-   not touch it, and proves that first materialization performs evaluation and
-   shadowing validation.
+1. **Introduce `ExpressionBlock`.** Add the DatraTypes value and its
+   specification, subfederation, totality, yielded-value, and canonical
+   presentation operations. Direct DatraTypes tests construct values and test
+   those laws without a parser, evaluator resource, or application `Scope`.
+2. **Add the typed hook implementation.** Extend the unified declaration
+   implementation with a typed Haskell hook selected only after ordinary branch
+   lookup, capture preparation, and piping. Direct tests compare source,
+   evaluated, and hooked declarations with the same head: matching and lowering
+   are identical, while materialization alone distinguishes implementations.
+3. **Build `DatraDependentFamilyHooks`.** Construct the initial `datra` family,
+   including the unnamed `begin %_Block? yield %_Expr` declaration and the
+   initial private type declarations. Direct tests install the family into an
+   explicitly constructed scope, select the begin branch, pipe raw captures,
+   invoke the hook, and inspect the resulting `ExpressionBlock` and public
+   declaration layer.
+4. **Delete block-specific paths.** Migrate block execution to the hooked
+   declaration and remove `Begin`, `TotalBlock`, implicit resource blocks, and
+   every parser, traversal, normalization, rewriting, closure, rendering,
+   evaluation, and module branch dedicated to them. The replacement gate ends
+   with compilation and source-search checks that those paths are absent.
 
-7. **Switch scopes and delete the runtime declaration model.** In one gate,
-   migrate exact bindings, captures, contextual declarations, opened maps, and
-   `let` declarations to the prepared replacement operations. Remove every
-   runtime-singleton, runtime-layer, projected-declaration, and eager-`let` type
-   and helper in the same change. This deletion is a hard prerequisite for
-   introducing Haskell-backed declarations.
+### Part D — Canonical modules and the uniform bootstrap pipeline
 
-   Standalone verification compiles the scope, closure, and declaration test
-   targets; exercises exact bindings, captures, contextual declarations, and
-   opened members through the unified representation; and confirms by source
-   search that the runtime and projected constructors are absent.
+Part D installs the completed declaration and expression-block model into
+module and resource processing.
 
-8. **Introduce `ExpressionBlock`.** Add its DatraTypes value, type family,
-   specification, subfederation, totality, and presentation operations.
+1. **Replace module preparation.** Accept only one simply named dependent
+   argument whose right hand side is an `ExpressionBlock`; retain that block's
+   declaration layer as the public module scope. Direct tests pass constructed
+   scoped expressions, dependent arguments, blocks, and layers, and reject old
+   export maps, mixed federations, and multiple declarations without raw
+   parsing.
+2. **Make dependency injection uniform.** Parse every resource as one ordinary
+   expression and accept its initial dependencies explicitly. The `std.datra`
+   caller contributes the ordinary `datra` family exactly as `numbers.datra`
+   receives `Std`. Direct parser and scope-builder tests prove that filenames
+   and source contents cannot select another pipeline.
+3. **Delete legacy module and bootstrap paths.** Remove `ModuleExport`, export
+   federation interpretation, `resourceBlock`, implicit blocks, standard-library
+   filename or content checks, bootstrap syntax scopes, and render/parse/rewrite
+   rematerialization seams.
+4. **Verify the first end-to-end boundary.** First use a constructed evaluator
+   test to establish unresolved `let_body` as the next missing declaration.
+   Then run the resource pipeline once and verify that `std.datra` is parsed as
+   an ordinary scoped expression, opens `datra.()`, recognizes the singleton
+   `Std` dependent argument, materializes its expression block, and reaches the
+   same unresolved `let_body` cause. The current diagnostic may wrap that cause
+   as the no-implicit-`begin` error.
 
-   Standalone verification constructs `ExpressionBlock` values directly and
-   tests their specification, subfederation, totality, canonical presentation,
-   and yielded-value behavior entirely within DatraTypes.
-
-9. **Replace block execution with hooked declarations.** Add the typed hook
-   implementation case and `DatraDependentFamilyHooks`, verify the unnamed
-   `begin %_Block? yield %_Expr` declaration through an explicitly supplied
-   scope, migrate block behavior to its `ExpressionBlock` result, and delete
-   `Begin`, `TotalBlock`, and every syntax- or evaluator-specific block path in
-   the same replacement gate.
-
-   Standalone verification constructs the hook family, branch, raw captures,
-   and scope directly; selects and invokes the hook without reading a resource;
-   and checks the resulting `ExpressionBlock` and public declaration layer.
-   Compilation and source search confirm that `Begin` and `TotalBlock` are
-   absent.
-
-10. **Replace module preparation.** Accept only the singleton dependent
-   argument with an expression-block right hand side and delete export-map
-   interpretation.
-
-    Standalone verification calls module preparation with constructed scoped
-    expressions, dependent arguments, expression blocks, and declaration
-    layers. It accepts exactly the singleton named argument shape and rejects
-    maps, mixed federations, and multiple declarations without invoking the raw
-    parser.
-
-11. **Make resource processing uniform.** Parse one ordinary expression, pass
-   dependency scopes explicitly, remove all standard-library branches, and add
-   the ordinary `datra` family to the explicitly supplied `std.datra` base
-   scope.
-
-    Standalone verification separately tests the raw parser on generic scoped
-    expressions and tests the initial-scope builder from explicit dependency
-    values. Neither test evaluates or prepares a module; filename and source
-    content cannot affect the resulting scope.
-
-12. **Verify the first boundary.** Confirm that `std.datra` reaches evaluation
-    of the `Std` expression block and fails because `let_body` is unresolved.
-
-    Before the end-to-end check, a standalone evaluator test invokes an already
-    constructed `Std` expression block whose first unresolved dependency is
-    `let_body` and confirms the underlying failure. The full resource pipeline
-    is then run once to prove that parsing, dependency injection, rewriting,
-    module preparation, and evaluation reach that same cause.
-
-Each step deletes the superseded path as its consumers migrate. Tests for
-surviving behavior move to the unified path; tests specifying removed module,
-block, or runtime-singleton representations are deleted rather than preserved
-as compatibility requirements.
-
-The declaration-owned rewriting refactor preserves tests for template extent,
-optional and alternative branches, capture typing, layer precedence, strict
-import ambiguity, and diagnostics. Tests which construct `SyntaxRule` values or
-assert `ExpressionMode`/`FunctionMode` are replaced with tests built from real
-dependent declarations. The critical new assertion is that two declarations
-with the same head but different implementation forms produce the same matcher
-and descriptor-application lowering; only materialization distinguishes their
-implementations.
+Every chunk in Parts B–D has a standalone construction-level test before its
+pipeline integration. Each replacement gate migrates all consumers and deletes
+the superseded representation immediately; no completed part retains both old
+and new semantic paths.
 
 ## First verification boundary
 

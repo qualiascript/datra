@@ -1,11 +1,8 @@
-module Evaluation.Scope.Syntax
-  ( ScopeSyntaxRule (..)
-  , scopeSyntaxRules
-  , enterSyntaxFrame
-  , enterSyntaxScope
-  , publishSyntaxDeclaration
-  , predeclareSyntaxLets
-  , openSyntaxScope
+module Evaluation.Scope.DependentDeclarations
+  ( enterDependentDeclarationScope
+  , publishDependentDeclaration
+  , predeclareDependentDeclarationLets
+  , openDependentDeclarationScope
   ) where
 
 import DatraLanguage.AST
@@ -14,45 +11,18 @@ import DatraTypes (InterpretedValue)
 import DatraTypes.Scope
 import Evaluation.Scope
 import Evaluation.Scope.GenericProtection (genericContinuationHandoff)
-import StringInterpolation
 
-data ScopeSyntaxRule = ScopeSyntaxRule
-  { scopeSyntaxRuleBranch :: Int
-  , scopeSyntaxRuleValue :: SyntaxRule
-  , scopeSyntaxRuleFamilyScope :: Scope
-  , scopeSyntaxRuleImportPolicy :: DeclarationLayerImportPolicy
-  , scopeSyntaxRuleLayer :: Int
-  }
+enterDependentDeclarationScope :: salt -> Scope -> Scope
+enterDependentDeclarationScope salt = enterDependentDeclarationFrame
+  . enterScope salt genericContinuationHandoff
 
-scopeSyntaxRules :: Scope -> [ScopeSyntaxRule]
-scopeSyntaxRules scope =
-  [ ScopeSyntaxRule
-      { scopeSyntaxRuleBranch = branch
-      , scopeSyntaxRuleValue = rule
-      , scopeSyntaxRuleFamilyScope = scopedDependentDeclarationFamilyScope scoped
-      , scopeSyntaxRuleImportPolicy =
-          dependentDeclarationLayerImportPolicy layer
-      , scopeSyntaxRuleLayer = layerIndex
-      }
-  | (layerIndex, layer) <- zip [0 ..]
-      (scopeDependentDeclarationLayers scope)
-  , scoped <- dependentDeclarationLayerMembers layer
-  , Just declaration <- [scopedDependentDeclarationValue scoped]
-  , let expressionValue = DeclarationExpression declaration
-  , (_, branch, rule) <- declarationRuleBranches expressionValue
-  ]
-
-enterSyntaxFrame :: Scope -> Scope
-enterSyntaxFrame scope = scope
+enterDependentDeclarationFrame :: Scope -> Scope
+enterDependentDeclarationFrame scope = scope
   { scopeDependentDeclarationLayers =
       dependentDeclarationLayer [] : scopeDependentDeclarationLayers scope }
 
-enterSyntaxScope :: salt -> Scope -> Scope
-enterSyntaxScope salt = enterSyntaxFrame
-  . enterScope salt genericContinuationHandoff
-
-publishSyntaxDeclaration :: Expression -> Scope -> Maybe Scope
-publishSyntaxDeclaration expressionValue scope = do
+publishDependentDeclaration :: Expression -> Scope -> Maybe Scope
+publishDependentDeclaration expressionValue scope = do
   declaration <- dependentDeclaration expressionValue
   let names = bindingNames expressionValue
       retained = filter (not . declarationMatchesAny names)
@@ -77,21 +47,21 @@ publishSyntaxDeclaration expressionValue scope = do
           (filter (`elem` names)
             (bindingNames (DeclarationExpression declaration))))
 
-predeclareSyntaxLets :: [Expression] -> Scope -> Scope
-predeclareSyntaxLets entries scope = foldl publish scope entries
+predeclareDependentDeclarationLets :: [Expression] -> Scope -> Scope
+predeclareDependentDeclarationLets entries scope = foldl publish scope entries
   where
     publish current entry
       | maybe False dependentDeclarationIsLet (dependentDeclaration entry) =
-          maybe current id (publishSyntaxDeclaration entry current)
+          maybe current id (publishDependentDeclaration entry current)
       | otherwise = current
 
-openSyntaxScope
+openDependentDeclarationScope
   :: (Scope -> Expression -> Maybe InterpretedValue)
   -> DeclarationLayerImportPolicy
   -> Scope
   -> Expression
   -> Scope
-openSyntaxScope evaluate policy enclosing source =
+openDependentDeclarationScope evaluate policy enclosing source =
   case evaluate enclosing source >>= (`runtimePublicScopeForValue` enclosing) of
     Just public -> installOpenedLayers policy enclosing public
     Nothing -> enclosing

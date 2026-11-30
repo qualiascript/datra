@@ -115,8 +115,7 @@ import Rendering (renderCanonicalResult, renderInterpretedValue)
 import Evaluation.Scope.GenericProtection
 import Evaluation.Scope.Protection
 import StringInterpolation
-  ( identifierExpressionBranches
-  , identifierExpressionMatchingBranches
+  ( identifierExpressionMatchingBranches
   )
 import DatraLanguage.Application (applicationFrom)
 import StringInterpolation.Exact (matchExactSegments)

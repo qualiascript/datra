@@ -3,10 +3,8 @@
 -- shared after a match has been produced.
 module StringInterpolation.Matching
   ( ExpressionParser (..)
-  , SyntaxMatch (..)
   , DeclarativeMatch (..)
-  , enumerateSyntaxRulesSelections
-  , enumerateSyntaxRuleSelections
+  , enumerateDeclarativeMatcherSelections
   ) where
 
 import Data.Functor.Identity (runIdentity)
@@ -25,7 +23,6 @@ import StringInterpolation
   , LiteralExpressionPattern (..)
   , LiteralExpressionPatternPart (..)
   , StringExpression (..)
-  , SyntaxRule (..)
   , TemplateSelection (..)
   )
 import StringInterpolation.Exact (matchExactSegments)
@@ -34,52 +31,34 @@ newtype ExpressionParser = ExpressionParser
   { parseExpressionText :: String -> Maybe Expression
   }
 
-data SyntaxMatch = SyntaxMatch
-  { syntaxMatchRule :: SyntaxRule
-  , syntaxMatchSelection :: TemplateSelection Expression Expression
-  , syntaxMatchRemaining :: [Expression]
-  }
-
 -- | The common result produced only after one concrete matcher mode succeeds.
 -- Capture membership and generic inference have not yet run.
 data DeclarativeMatch = DeclarativeMatch
-  { declarativeMatchRule :: SyntaxRule
-  , declarativeMatchSelection
+  { declarativeMatchSelection
       :: TemplateSelection Expression Expression
   , declarativeMatchCaptures
       :: [(DeclarativeCapture, Expression)]
   , declarativeMatchRemaining :: [Expression]
   }
 
-enumerateSyntaxRuleSelections
+enumerateDeclarativeMatcherSelections
   :: ExpressionParser
-  -> SyntaxRule
+  -> DeclarativeMatcherPlan
   -> Expression
   -> [DeclarativeMatch]
-enumerateSyntaxRuleSelections parser rule =
-  enumerateSyntaxRulesSelections parser [rule]
-
-enumerateSyntaxRulesSelections
-  :: ExpressionParser
-  -> [SyntaxRule]
-  -> Expression
-  -> [DeclarativeMatch]
-enumerateSyntaxRulesSelections parser rules expressionValue =
-  concatMap matchesRule rules
-  where
-    matchesRule rule = case declarativeMatcherPlan rule of
-      IdentifierApplicationMatcher patternValue ->
-        matchIdentifierApplication rule patternValue expressionValue
-      LiteralExpressionMatcher patternValue ->
-        matchLiteralExpression parser rule patternValue expressionValue
+enumerateDeclarativeMatcherSelections parser matcher expressionValue =
+  case matcher of
+    IdentifierApplicationMatcher patternValue ->
+      matchIdentifierApplication patternValue expressionValue
+    LiteralExpressionMatcher patternValue ->
+      matchLiteralExpression parser patternValue expressionValue
 
 matchIdentifierApplication
-  :: SyntaxRule
-  -> IdentifierApplicationPattern
+  :: IdentifierApplicationPattern
   -> Expression
   -> [DeclarativeMatch]
-matchIdentifierApplication rule patternValue expressionValue =
-  [ DeclarativeMatch rule
+matchIdentifierApplication patternValue expressionValue =
+  [ DeclarativeMatch
       (TemplateSelection selected [captured])
       [ ( StringExpressionCapture
             (identifierApplicationOperand patternValue)
@@ -97,23 +76,21 @@ matchIdentifierApplication rule patternValue expressionValue =
 
 matchLiteralExpression
   :: ExpressionParser
-  -> SyntaxRule
   -> LiteralExpressionPattern (StringExpression Expression)
   -> Expression
   -> [DeclarativeMatch]
-matchLiteralExpression parser rule patternValue expressionValue =
-  [ declarativeMatch rule selected captures remaining
+matchLiteralExpression parser patternValue expressionValue =
+  [ declarativeMatch selected captures remaining
   | (selected, remaining) <- applicationSelections expressionValue
   , captures <- literalExpressionCaptures parser patternValue selected
   ]
 
 declarativeMatch
-  :: SyntaxRule
-  -> Expression
+  :: Expression
   -> [(DeclarativeCapture, Expression)]
   -> [Expression]
   -> DeclarativeMatch
-declarativeMatch rule selected captures remaining = DeclarativeMatch rule
+declarativeMatch selected captures remaining = DeclarativeMatch
   (TemplateSelection selected (map snd captures)) captures remaining
 
 literalExpressionCaptures

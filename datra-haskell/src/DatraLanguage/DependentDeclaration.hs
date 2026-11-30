@@ -2,11 +2,18 @@
 -- evaluation, and AST-category capture.
 module DatraLanguage.DependentDeclaration
   ( DependentDeclaration (..)
+  , DependentDeclarationBranch
   , DeclarationModifier (..)
   , dependentDeclarationIsLet
   , dependentDeclarationIsDefinition
   , dependentDeclarationIsCanonicalValue
   , dependentDeclaration
+  , dependentDeclarationBranches
+  , dependentDeclarationBranchOwner
+  , dependentDeclarationBranchOrdinal
+  , dependentDeclarationBranchTemplate
+  , dependentDeclarationBranchSimpleIdentifier
+  , identifierExpressionBranches
   , dependentDeclarationCandidate
   , applyDeclarationModifier
   , invalidDependentDeclarationModifiers
@@ -19,6 +26,83 @@ module DatraLanguage.DependentDeclaration
 
 import DatraLanguage.AST
 import DatraLanguage.AST.Operator (operatorCanonicalSymbol)
+import DatraLanguage.ConcreteSyntax (sourceSpace)
+
+-- | One alternative of a dependent declaration head. The constructor remains
+-- private so the owner, ordinal, and total branch template can only be created
+-- together by 'dependentDeclarationBranches'.
+data DependentDeclarationBranch = DependentDeclarationBranch
+  (DependentDeclaration Expression)
+  Int
+  [StringTemplateInterpolation Expression]
+  deriving (Eq, Show)
+
+dependentDeclarationBranches
+  :: DependentDeclaration Expression
+  -> [DependentDeclarationBranch]
+dependentDeclarationBranches declaration = zipWith
+  (DependentDeclarationBranch declaration)
+  [0 ..]
+  (identifierExpressionBranches (dependentDeclarationHead declaration))
+
+dependentDeclarationBranchOwner
+  :: DependentDeclarationBranch
+  -> DependentDeclaration Expression
+dependentDeclarationBranchOwner
+    (DependentDeclarationBranch declaration _ _) =
+  declaration
+
+dependentDeclarationBranchOrdinal :: DependentDeclarationBranch -> Int
+dependentDeclarationBranchOrdinal
+    (DependentDeclarationBranch _ ordinal _) =
+  ordinal
+
+dependentDeclarationBranchTemplate
+  :: DependentDeclarationBranch
+  -> [StringTemplateInterpolation Expression]
+dependentDeclarationBranchTemplate
+    (DependentDeclarationBranch _ _ template) = template
+
+dependentDeclarationBranchSimpleIdentifier
+  :: DependentDeclarationBranch
+  -> Maybe SimpleIdentifierString
+dependentDeclarationBranchSimpleIdentifier branch =
+  literalIdentifierName
+    (dependentDeclarationHead (dependentDeclarationBranchOwner branch))
+
+identifierExpressionBranches
+  :: IdentifierExpression Expression
+  -> [[StringTemplateInterpolation Expression]]
+identifierExpressionBranches identifier = case identifier of
+  IdentifierExpressionBody body -> identifierBranches body
+  where
+    identifierBranches (AsciiStringLiteral name) =
+      [[stringLiteral name]]
+    identifierBranches (AtlasMap members) = identifierSequence members
+    identifierBranches (MapSequence members) = identifierSequence members
+    identifierBranches (EitherType left right) =
+      identifierBranches left <> identifierBranches right
+    identifierBranches (OptionalType present) =
+      identifierBranches present <> [[]]
+    identifierBranches (StringTemplate parts) = [parts]
+    identifierBranches identifierValue@(IdentifierExpression expressionValue) =
+      case expressionValue of
+        AsciiStringLiteral literal -> [[stringLiteral literal]]
+        _ -> [[StringTemplateInterpolation identifierValue]]
+    identifierBranches expressionValue =
+      [[StringTemplateInterpolation expressionValue]]
+
+    identifierSequence = foldl combine [[]] . map identifierBranches
+    combine prefixes suffixes =
+      [ join prefix suffix
+      | prefix <- prefixes
+      , suffix <- suffixes
+      ]
+    join [] suffix = suffix
+    join prefix [] = prefix
+    join prefix suffix =
+      prefix <> [stringLiteral sourceSpace] <> suffix
+    stringLiteral = StringTemplateInterpolation . AsciiStringLiteral
 
 -- A declaration is an inferred assignment in block position. Identifier
 -- annotations and dependent arguments remain expressions until an explicit
