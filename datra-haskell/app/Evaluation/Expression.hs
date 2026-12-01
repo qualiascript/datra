@@ -9,7 +9,6 @@ module Evaluation.Expression
   ( prepareModuleSource
   , installPreparedModules
   , standardLibraryModuleSource
-  , moduleExportNames
   , interpretLocatedWithModulesAndStandardLibraryVisibility
   , interpretWithModules
   , interpretWithModulesAndStandardLibraryVisibility
@@ -209,9 +208,7 @@ installPreparedModules
   -> Scope
   -> Either InterpretingError Scope
 installPreparedModules (PreparedModules modules) base =
-  foldM install base modules
-  where
-    install scope prepared = installPreparedModule scope False prepared
+  foldM installPreparedModule base modules
 
 prepareModuleSource
   :: PreparedModules
@@ -241,7 +238,10 @@ standardModuleScope allNames = do
   source <- standardLibraryModuleSource
   let base = rootScope source
   prepared <- prepareModuleWithBase UnqualifiedModuleImport base source
-  installPreparedModule base allNames prepared
+  qualified <- installPreparedModule base prepared
+  if allNames
+    then openPreparedModuleDeclarations qualified prepared
+    else Right qualified
 
 syntaxExpressionType :: Scope -> Expression -> Maybe InterpretedValue
 syntaxExpressionType scope expressionValue = either (const Nothing) Just
@@ -794,14 +794,14 @@ interpretExpressionWith reduction scope resolving expressionValue =
                 _ -> Right (neverValue, Nothing)
       case interpretDemanded function of
         Left failure -> Left failure
-        Right callable -> case interpretedDependentDeclarationBranch callable of
-          Just branch -> case
-              evaluatedDependentDeclarationBranchImplementation branch of
-            InterpretedDependentDeclarationValue implementation -> do
+        Right callable -> case dependentDeclarationBranchApplication callable of
+          Just branchApplication -> case branchApplication of
+            ApplyInterpretedDeclarationBranch implementation -> do
               supplied <- interpretDemanded argument
               applyEvaluated implementation supplied
-            NativeDependentDeclarationHook hook -> do
-              captures <- declarationApplicationCaptures branch argument
+            InvokeNativeDeclarationBranch preparedCaptures hook -> do
+              captures <- declarationApplicationCaptures
+                preparedCaptures argument
               invokeNativeDependentDeclarationHook hook captures
           Nothing -> do
             supplied <- interpretDemanded argument
@@ -897,9 +897,8 @@ interpretExpressionWith reduction scope resolving expressionValue =
     interpret = evalInScopeWith reduction scope resolving
     interpretDemanded expression = interpret expression
       >>= demandValue reduction scope resolving
-    declarationApplicationCaptures branch argument =
-      let expected = length
-            (evaluatedDependentDeclarationBranchCaptures branch)
+    declarationApplicationCaptures preparedCaptures argument =
+      let expected = length preparedCaptures
       in case expected of
         1 -> Right [argument]
         _ -> case stripSyntaxBoundary argument of
@@ -1943,20 +1942,24 @@ contextualSpecificationValue value =
 
 installPreparedModule
   :: Scope
-  -> Bool
   -> PreparedModule
   -> Either InterpretingError Scope
-installPreparedModule scope openMembers prepared =
-  if openMembers
-    then do
-      opened <- concat <$> traverse openedDeclarations declarations
-      pure (extendImportedDependentDeclarations
-        PreferentialImport opened qualified)
-    else Right qualified
+installPreparedModule scope prepared = Right
+  (extendImportedDependentDeclarations
+    PreferentialImport
+    (preparedModuleDeclarations prepared)
+    scope)
+
+openPreparedModuleDeclarations
+  :: Scope
+  -> PreparedModule
+  -> Either InterpretingError Scope
+openPreparedModuleDeclarations scope prepared = do
+  opened <- concat <$> traverse openedDeclarations
+    (preparedModuleDeclarations prepared)
+  pure (extendImportedDependentDeclarations
+    PreferentialImport opened scope)
   where
-    declarations = preparedModuleDeclarations prepared
-    qualified = extendImportedDependentDeclarations
-      PreferentialImport declarations scope
     openedDeclarations declaration = case
         dependentDeclarationBindingImplementation declaration of
       EvaluatedDependentDeclarationImplementation
@@ -1987,14 +1990,6 @@ prepareModuleWithBase mode base (ModuleSource path expression) = do
     { preparedModuleIdentity = path
     , preparedModuleDeclarations = selected
     }
-
-moduleExportNames :: ModuleSource -> Either InterpretingError [String]
-moduleExportNames source = do
-  prepared <- prepareModuleWithBase
-    QualifiedModuleImport (rootScope source) source
-  pure (catMaybes
-    (map dependentDeclarationBindingName
-      (preparedModuleDeclarations prepared)))
 
 evaluateLookup
   :: ReductionContext
@@ -2362,16 +2357,9 @@ resolveIdentifierAccess reduction scope resolving name =
 
 resolvedNamedMemberValue :: NamedMember -> InterpretedValue
 resolvedNamedMemberValue member =
-  case interpretedDependentDeclaration selected of
-    Just declaration -> case
-        evaluatedDependentDeclarationImplementation declaration of
-      InterpretedDependentDeclarationValue value ->
-        maybe value (`withDependentDeclarationBranch` value)
-          (interpretedDependentDeclarationBranch selected)
-      NativeDependentDeclarationHook _ -> selected
-    Nothing -> case identifierUnderlyingValue selected of
-      Just underlying -> underlying
-      Nothing -> selected
+  case identifierUnderlyingValue selected of
+    Just underlying -> underlying
+    Nothing -> selected
   where
     selected = namedMemberValue member
 
@@ -2709,7 +2697,6 @@ evaluatedDependentDeclarationNamedView
 evaluatedDependentDeclarationNamedView reduction resolving scoped
     implementation = Right (NamedMapView delayedProjection)
   where
-    binding = scopedDeclarationBinding scoped
     familyCaptured = scopedDependentDeclarationFamilyScope scoped
     delayedProjection = NamedMapProjection
       (preparedProjection >>= namedProjectionCollection)
@@ -2739,17 +2726,7 @@ evaluatedDependentDeclarationNamedView reduction resolving scoped
     evaluatedDeclarationDescriptorMember branch =
       let name = renderDeclarationDescriptorKey
             (preparedDeclarationTemplate branch)
-          declaration = EvaluatedDependentDeclaration
-            (dependentDeclarationBindingHead binding)
-            (dependentDeclarationBindingModifiers binding)
-            implementation
-          selected = EvaluatedDependentDeclarationBranch
-            (preparedDeclarationTemplate branch)
-            (preparedDeclarationCaptures branch)
-            implementation
-      in Right (NamedMember name
-        (withDependentDeclarationBranch selected
-          (makeDependentDeclarationValue declaration)))
+      in Right (selectedDeclarationMember name branch implementation)
 
 dynamicDependentDeclarationProjection
   :: ReductionContext
@@ -2908,13 +2885,8 @@ dynamicDependentDeclarationProjection reduction familyCaptured captured resolvin
       evaluated <- evaluatedDeclarationForBranch branch
       let name = renderDeclarationDescriptorKey
             (preparedDeclarationTemplate branch)
-      pure (NamedMember name
-        (withDependentDeclarationBranch
-          (EvaluatedDependentDeclarationBranch
-            (preparedDeclarationTemplate branch)
-            (preparedDeclarationCaptures branch)
-            (evaluatedDependentDeclarationImplementation evaluated))
-          (makeDependentDeclarationValue evaluated)))
+      pure (selectedDeclarationMember name branch
+        (evaluatedDependentDeclarationImplementation evaluated))
 
     -- A declaration family with no name captures is the declaration value
     -- itself. Introducing a synthetic unit-domain callable here would replace
@@ -3056,8 +3028,8 @@ dependentDeclarationMemberByName reduction resolving scoped name = do
             selected <- selectPreparedDeclaration decode name prepared
             traverse (materialize declaration active) selected
     decode = decodeCanonicalTemplate
-    seedMember declaration payload =
-      Right (Just (namedDeclarationMember declaration name payload))
+    seedMember _ payload =
+      Right (Just (NamedMember name payload))
     materialize declaration active selected =
       case selected of
         PreparedDeclarationDescriptor branch -> do
@@ -3066,7 +3038,8 @@ dependentDeclarationMemberByName reduction resolving scoped name = do
             (dependentDeclarationImplementation declaration)
           let template = preparedDeclarationTemplate branch
           attached <- attachDeclarationSyntax template payload
-          pure (namedDeclarationDescriptorMember declaration branch name attached)
+          pure (selectedDeclarationMember name branch
+            (InterpretedDependentDeclarationValue attached))
         PreparedDeclarationConcrete branch decoded ->
           materializeDependentDeclarationActive
             reduction captured active declaration
@@ -3197,7 +3170,7 @@ materializeDependentDeclaration reduction captured resolving declaration
         evaluatedCaptures template name values
   where
     implementation = dependentDeclarationImplementation declaration
-    seedMember payload = Right (namedDeclarationMember declaration name payload)
+    seedMember payload = Right (NamedMember name payload)
 
 materializeDependentDeclarationActive
   :: ReductionContext
@@ -3213,7 +3186,7 @@ materializeDependentDeclarationActive reduction captured resolving declaration
     evaluatedCaptures template name values = do
   payload <- evaluateMaterializedDeclaration
     reduction captured resolving implementation evaluatedCaptures values template
-  pure (namedDeclarationMember declaration name payload)
+  pure (NamedMember name payload)
   where
     implementation = dependentDeclarationImplementation declaration
 
@@ -3329,38 +3302,6 @@ attachDeclarationSyntax template payload =
         pure [StringTemplateInterpolation
           (specializeStringExpression schema (ValueString stringFederation))]
 
-namedDeclarationMember
-  :: DependentDeclaration Expression
-  -> String
-  -> InterpretedValue
-  -> NamedMember
-namedDeclarationMember declaration name payload =
-  NamedMember name (evaluatedDeclarationValue declaration
-    (InterpretedDependentDeclarationValue payload))
-
-namedDeclarationDescriptorMember
-  :: DependentDeclaration Expression
-  -> PreparedDependentDeclaration
-  -> String
-  -> InterpretedValue
-  -> NamedMember
-namedDeclarationDescriptorMember declaration branch name payload =
-  NamedMember name (withDependentDeclarationBranch
-    (EvaluatedDependentDeclarationBranch
-      (preparedDeclarationTemplate branch)
-      (preparedDeclarationCaptures branch)
-      implementation)
-    (evaluatedDeclarationValue declaration implementation))
-  where
-    implementation = InterpretedDependentDeclarationValue payload
-
-evaluatedDeclarationValue
-  :: DependentDeclaration Expression
-  -> EvaluatedDependentDeclarationImplementation
-  -> InterpretedValue
-evaluatedDeclarationValue declaration implementation =
-  makeDependentDeclarationValue (evaluatedDeclaration declaration implementation)
-
 evaluatedDeclaration
   :: DependentDeclaration Expression
   -> EvaluatedDependentDeclarationImplementation
@@ -3369,6 +3310,23 @@ evaluatedDeclaration declaration implementation = EvaluatedDependentDeclaration
     (dependentDeclarationHead declaration)
     (dependentDeclarationModifierApplications declaration)
     implementation
+
+selectedDeclarationMember
+  :: String
+  -> PreparedDependentDeclaration
+  -> EvaluatedDependentDeclarationImplementation
+  -> NamedMember
+selectedDeclarationMember name branch implementation =
+  NamedMember name value
+  where
+    captures = preparedDeclarationCaptures branch
+    value = case (captures, implementation) of
+      ([], InterpretedDependentDeclarationValue payload) -> payload
+      _ -> makeDependentDeclarationBranchValue
+        (EvaluatedDependentDeclarationBranch
+          (preparedDeclarationTemplate branch)
+          captures
+          implementation)
 
 captureExpression :: Expression -> (Maybe String, Expression)
 captureExpression (SyntaxBoundary inner) = captureExpression inner

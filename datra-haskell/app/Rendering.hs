@@ -125,8 +125,8 @@ prettyNonKeywordCanonicalResult result =
     CanonicalFunctionBody source -> prettyFunctionSource source
     CanonicalExpressionBlock _ ->
       error "internal invariant: expression blocks are not renderable values"
-    CanonicalOpaqueDependentDeclaration -> error
-      "internal invariant: declaration descriptors are not renderable values"
+    CanonicalNativeDependentDeclarationBranch {} -> error
+      "internal invariant: native declaration branches are not renderable values"
     CanonicalExplicit _ value -> prettyExplicit value
     CanonicalInteger value ->
       prettySourceSymbol MinusOperator <> pretty (negate value)

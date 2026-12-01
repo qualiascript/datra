@@ -453,7 +453,6 @@ federationOperation AtlasMapFederationSubfederation = "subfederation"
 valueKind :: InterpretedValueKind -> String
 valueKind FunctionValueKind = "function"
 valueKind ExpressionBlockValueKind = "expression block"
-valueKind DependentDeclarationValueKind = "dependent declaration"
 valueKind NaturalValueKind = "natural"
 valueKind IntegerValueKind = "integer"
 valueKind BooleanValueKind = "Boolean"

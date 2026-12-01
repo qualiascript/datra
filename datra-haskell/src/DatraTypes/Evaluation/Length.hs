@@ -43,6 +43,7 @@ hasDeterminateMapLength form =
   case form of
     PrimitiveTypeForm {} -> False
     FunctionForm {} -> False
+    DependentDeclarationBranchForm {} -> False
     ToStringForm -> False
     TemplateForm {} -> False
     DependentSumForm {} -> False

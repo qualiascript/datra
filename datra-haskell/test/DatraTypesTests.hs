@@ -161,6 +161,8 @@ testTree =
             testCollectionLengthDisjointness
         , testCase "evaluation boundary" testEvaluationBoundary
         , testCase "closed expression block value" testExpressionBlockValue
+        , testCase "dependent declaration branch value"
+            testDependentDeclarationBranchValue
         , testCase "string-expression federation invariant"
             testStringExpressionFederationInvariant
         , testCase "map length" testMapLength
@@ -338,6 +340,52 @@ testExpressionBlockValue = do
       (Types.interpretedSemanticResult specified)
     Left failure -> fail
       ("equal expression-block specification failed: " <> show failure)
+
+testDependentDeclarationBranchValue :: IO ()
+testDependentDeclarationBranchValue = do
+  let payload = Types.naturalValue 7
+      capture schema = Types.EvaluatedDeclarationCapture
+        (Just "body") schema schema
+      template schema = Types.EvaluatedStringTemplate
+        [ Types.EvaluatedStringTemplateLiteral "begin "
+        , Types.EvaluatedStringTemplateCapture 0 schema schema
+        ]
+      branch implementation schema = Types.EvaluatedDependentDeclarationBranch
+        (template schema)
+        [capture schema]
+        implementation
+      interpreted = Types.makeDependentDeclarationBranchValue
+        (branch (Types.InterpretedDependentDeclarationValue payload)
+          Types.naturalRangeTypeValue)
+      native schema = Types.makeDependentDeclarationBranchValue
+        (branch
+          (Types.NativeDependentDeclarationHook
+            Types.ExpressionBlockDeclarationHook)
+          schema)
+  assertEqual "an interpreted branch is semantically transparent"
+    (Types.interpretedSemanticResult payload)
+    (Types.interpretedSemanticResult interpreted)
+  case Types.dependentDeclarationBranchApplication interpreted of
+    Just (Types.ApplyInterpretedDeclarationBranch selected) ->
+      assertEqual "application removes only the interpreted branch envelope"
+        (Types.interpretedSemanticResult payload)
+        (Types.interpretedSemanticResult selected)
+    _ -> fail "interpreted branch did not project ordinary application"
+  case Types.dependentDeclarationBranchApplication
+      (native Types.naturalRangeTypeValue) of
+    Just (Types.InvokeNativeDeclarationBranch captures hook) -> do
+      assertEqual "native application retains prepared captures" 1
+        (length captures)
+      assertEqual "native application retains its structural hook"
+        Types.ExpressionBlockDeclarationHook hook
+    _ -> fail "native branch did not project native application"
+  assertBool "native semantic identity includes capture schemas"
+    (Types.interpretedSemanticResult (native Types.naturalRangeTypeValue)
+      /= Types.interpretedSemanticResult (native Types.integerRangeTypeValue))
+  assertBool "native branches do not acquire an empty-map length"
+    (case Types.mapLengthValue (native Types.naturalRangeTypeValue) of
+      Left (Types.MapLengthFailed Types.IndeterminateMapLength) -> True
+      _ -> False)
 
 testStringExpressionFederationInvariant :: IO ()
 testStringExpressionFederationInvariant = do

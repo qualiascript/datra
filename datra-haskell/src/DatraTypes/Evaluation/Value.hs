@@ -75,8 +75,10 @@ module Evaluation.Value
   , EvaluatedDependentDeclarationImplementation (..)
   , EvaluatedDependentDeclaration (..)
   , EvaluatedDependentDeclarationBranch (..)
+  , DependentDeclarationBranchApplication (..)
   , DependentDeclarationFamily (..)
   , makeDependentDeclarationBranchValue
+  , dependentDeclarationBranchApplication
   , withDependentDeclarationFamily
   , NamedMapOrdinalProjection (..)
   , NamedMapProjection (..)
@@ -130,6 +132,7 @@ module Evaluation.Value
   , makeLazyMapValue
   , makeCheckedLazyMapValue
   , interpretedForm
+  , mapInterpretedForm
   , interpretedInsertionCapability
   , interpretedMap
   , interpretedAtlasMapFederation
@@ -145,10 +148,8 @@ module Evaluation.Value
   , interpretedStringTemplate
   , interpretedIdentifierExpression
   , interpretedNamedMapView
-  , interpretedDependentDeclarationBranch
   , interpretedDependentDeclarationFamily
   , withNamedMapView
-  , withDependentDeclarationBranch
   , withStringTemplatePlan
   , withIdentifierExpressionPlan
   , interpretedExplicitOrdinal
@@ -492,12 +493,12 @@ withFunctionSyntax
   -> InterpretedValue
 withFunctionSyntax evaluated value =
   case interpretedForm value of
-    FunctionForm function -> value
-      { interpretedForm = FunctionForm function
-          { functionSyntax = Just evaluated
-          }
-      }
+    FunctionForm _ -> mapInterpretedForm attach value
     _ -> value
+  where
+    attach (FunctionForm function) = FunctionForm function
+      { functionSyntax = Just evaluated }
+    attach form = form
 
 makeFunctionBodyValue :: EvaluatedFunctionBody -> InterpretedValue
 makeFunctionBodyValue body@(EvaluatedRuntimeFunctionBody _ implementation) =
@@ -559,18 +560,38 @@ makeDependentDeclarationBranchValue
   :: EvaluatedDependentDeclarationBranch
   -> InterpretedValue
 makeDependentDeclarationBranchValue branch =
-  withDependentDeclarationBranch branch payload
-  where
-    payload = case evaluatedDependentDeclarationBranchImplementation branch of
-      InterpretedDependentDeclarationValue value -> value
-      NativeDependentDeclarationHook _ -> makeInterpretedValue
+  case evaluatedDependentDeclarationBranchImplementation branch of
+    InterpretedDependentDeclarationValue value -> value
+      { interpretedStoredForm = DependentDeclarationBranchForm branch }
+    NativeDependentDeclarationHook hook -> makeInterpretedValue
         structuralDatraType
-        OpaqueDependentDeclarationForm
+        (DependentDeclarationBranchForm branch)
         NoInsertion
         emptyInterpretedMap
         (SingletonAtlasMapFederation emptyInterpretedMap)
-        TotalInterpretedMap
-        OpaqueDependentDeclarationSemantics
+        NonTotalInterpretedMap
+        (nativeDependentDeclarationBranchSemantics hook branch)
+
+nativeDependentDeclarationBranchSemantics
+  :: NativeDeclarationHook
+  -> EvaluatedDependentDeclarationBranch
+  -> ValueSemantics
+nativeDependentDeclarationBranchSemantics hook branch =
+  NativeDependentDeclarationBranchSemantics hook template captures
+  where
+    template = map segment
+      (evaluatedStringTemplateSegments
+        (evaluatedDependentDeclarationBranchTemplate branch))
+    segment value = case value of
+      EvaluatedStringTemplateLiteral literal -> Left literal
+      EvaluatedStringTemplateCapture index _ _ -> Right index
+    captures =
+      [ ( evaluatedDeclarationCaptureName capture
+        , interpretedSemantics (evaluatedDeclarationCaptureSchema capture)
+        , interpretedSemantics (evaluatedDeclarationCaptureBound capture)
+        )
+      | capture <- evaluatedDependentDeclarationBranchCaptures branch
+      ]
 
 interpretedFunction :: InterpretedValue -> Maybe EvaluatedFunction
 interpretedFunction value = case interpretedForm value of
@@ -637,7 +658,7 @@ data ValueForm
   | PrimitiveTypeForm PrimitiveType
   | FunctionForm EvaluatedFunction
   | ExpressionBlockForm ExpressionBlock
-  | OpaqueDependentDeclarationForm
+  | DependentDeclarationBranchForm EvaluatedDependentDeclarationBranch
   | ExplicitForm EvaluatedExplicit
   | IntegerForm Integer
   | BooleanForm DatraBoolean
@@ -720,6 +741,12 @@ data EvaluatedDependentDeclarationBranch = EvaluatedDependentDeclarationBranch
   , evaluatedDependentDeclarationBranchImplementation
       :: EvaluatedDependentDeclarationImplementation
   }
+
+data DependentDeclarationBranchApplication
+  = ApplyInterpretedDeclarationBranch InterpretedValue
+  | InvokeNativeDeclarationBranch
+      [EvaluatedDeclarationCapture]
+      NativeDeclarationHook
 
 -- | The complete declarations exported by a value. The delayed projection
 -- keeps declaration implementations lazy while retaining heads which cannot
@@ -993,7 +1020,7 @@ type InterpretedAtlasMapFederation =
 
 data InterpretedValue = InterpretedValue
   { interpretedDatraType :: DatraType
-  , interpretedForm :: ValueForm
+  , interpretedStoredForm :: ValueForm
   , interpretedInsertionCapability :: InsertionCapability
   , interpretedMap :: InterpretedMap
   , interpretedAtlasMapFederation :: InterpretedAtlasMapFederation
@@ -1008,8 +1035,6 @@ data InterpretedValue = InterpretedValue
   , interpretedStringTemplate :: Maybe EvaluatedStringTemplate
   , interpretedIdentifierExpression :: Maybe EvaluatedIdentifierExpression
   , interpretedNamedMapView :: Maybe NamedMapView
-  , interpretedDependentDeclarationBranch
-      :: Maybe EvaluatedDependentDeclarationBranch
   , interpretedDependentDeclarationFamily
       :: Maybe DependentDeclarationFamily
   }
@@ -1050,7 +1075,7 @@ makeInterpretedValue
 makeInterpretedValue datraType form capability valueMap federation totality semantics =
   InterpretedValue
     { interpretedDatraType = datraType
-    , interpretedForm = form
+    , interpretedStoredForm = form
     , interpretedInsertionCapability = capability
     , interpretedMap = valueMap
     , interpretedAtlasMapFederation = federation
@@ -1067,19 +1092,56 @@ makeInterpretedValue datraType form capability valueMap federation totality sema
     , interpretedStringTemplate = Nothing
     , interpretedIdentifierExpression = Nothing
     , interpretedNamedMapView = Nothing
-    , interpretedDependentDeclarationBranch = Nothing
     , interpretedDependentDeclarationFamily = Nothing
     }
 
+interpretedForm :: InterpretedValue -> ValueForm
+interpretedForm value = case interpretedStoredForm value of
+  DependentDeclarationBranchForm branch -> case
+      evaluatedDependentDeclarationBranchImplementation branch of
+    InterpretedDependentDeclarationValue payload -> interpretedForm payload
+    NativeDependentDeclarationHook _ -> DependentDeclarationBranchForm branch
+  form -> form
+
+-- This is pure reconstruction of an immutable value, not runtime state
+-- mutation. Keeping it centralized prevents a form update from discarding a
+-- selected declaration branch while leaving every ordinary form consumer
+-- unaware of the storage envelope.
+mapInterpretedForm
+  :: (ValueForm -> ValueForm)
+  -> InterpretedValue
+  -> InterpretedValue
+mapInterpretedForm operation value = case interpretedStoredForm value of
+  DependentDeclarationBranchForm branch -> case
+      evaluatedDependentDeclarationBranchImplementation branch of
+    InterpretedDependentDeclarationValue payload -> value
+      { interpretedStoredForm = DependentDeclarationBranchForm branch
+          { evaluatedDependentDeclarationBranchImplementation =
+              InterpretedDependentDeclarationValue
+                (mapInterpretedForm operation payload)
+          }
+      }
+    NativeDependentDeclarationHook _ -> value
+  form -> value { interpretedStoredForm = operation form }
+
+dependentDeclarationBranchApplication
+  :: InterpretedValue
+  -> Maybe DependentDeclarationBranchApplication
+dependentDeclarationBranchApplication value =
+  case interpretedStoredForm value of
+    DependentDeclarationBranchForm branch -> Just (case
+        evaluatedDependentDeclarationBranchImplementation branch of
+      InterpretedDependentDeclarationValue payload ->
+        ApplyInterpretedDeclarationBranch
+          (value { interpretedStoredForm = interpretedForm payload })
+      NativeDependentDeclarationHook hook ->
+        InvokeNativeDeclarationBranch
+          (evaluatedDependentDeclarationBranchCaptures branch)
+          hook)
+    _ -> Nothing
+
 withNamedMapView :: NamedMapView -> InterpretedValue -> InterpretedValue
 withNamedMapView view value = value { interpretedNamedMapView = Just view }
-
-withDependentDeclarationBranch
-  :: EvaluatedDependentDeclarationBranch
-  -> InterpretedValue
-  -> InterpretedValue
-withDependentDeclarationBranch branch value = value
-  { interpretedDependentDeclarationBranch = Just branch }
 
 withDependentDeclarationFamily
   :: DependentDeclarationFamily
@@ -1407,7 +1469,9 @@ mapDependentSumView
 mapDependentSumView operation value =
   case interpretedForm value of
     DependentSumForm dependent ->
-      value { interpretedForm = DependentSumForm (operation dependent) }
+      mapInterpretedForm
+        (const (DependentSumForm (operation dependent)))
+        value
     _ -> value
       { interpretedDependentSumView = operation
           <$> interpretedDependentSumView value
@@ -1479,6 +1543,7 @@ coalizedMapResult :: InterpretedValue -> Maybe CanonicalResult
 coalizedMapResult value = do
   guard (case interpretedForm value of
     FunctionForm _ -> False
+    DependentDeclarationBranchForm _ -> False
     _ -> True)
   coalized <- interpretedCoalizedMapView value
   let valueMap = interpretedMap (coalizedMapOrdinalValue coalized)
@@ -1520,7 +1585,7 @@ interpretedValueKind value =
     PrimitiveTypeForm _ -> RangeValueKind
     FunctionForm _ -> FunctionValueKind
     ExpressionBlockForm _ -> ExpressionBlockValueKind
-    OpaqueDependentDeclarationForm -> DependentDeclarationValueKind
+    DependentDeclarationBranchForm _ -> FunctionValueKind
     ExplicitForm (EvaluatedExplicit _ NaturalOrigin _) -> NaturalValueKind
     ExplicitForm _ -> ExplicitOrdinalValueKind
     IntegerForm _ -> IntegerValueKind

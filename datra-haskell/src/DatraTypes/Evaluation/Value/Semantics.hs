@@ -15,13 +15,9 @@ module Evaluation.Value.Semantics
   , canonicalResult
   ) where
 
-import DatraLanguage.AST
-  ( DeclarationModifier
-  , Expression
-  , FunctionSource (..)
-  , IdentifierExpression
-  )
+import DatraLanguage.AST (FunctionSource (..))
 import DatraTypes.ExpressionBlock (ExpressionBlock)
+import DatraTypes.NativeDeclarationHook (NativeDeclarationHook)
 import DatraOrdinal (Ordinal)
 import Evaluation.DatraType (PrimitiveType)
 import IntegerRange qualified
@@ -99,7 +95,10 @@ data ValueSemantics
       ValueSemantics ValueSemantics (Maybe FunctionSource)
   | FunctionBodySemantics FunctionSource
   | ExpressionBlockSemantics ExpressionBlock
-  | OpaqueDependentDeclarationSemantics
+  | NativeDependentDeclarationBranchSemantics
+      NativeDeclarationHook
+      [Either String Natural]
+      [(Maybe String, ValueSemantics, ValueSemantics)]
   | ExplicitSemantics Natural Ordinal
   | IntegerSemantics Integer
   | IntegerLimitSemantics IntegerLimit
@@ -148,7 +147,10 @@ data CanonicalResult
       CanonicalResult CanonicalResult (Maybe FunctionSource)
   | CanonicalFunctionBody FunctionSource
   | CanonicalExpressionBlock ExpressionBlock
-  | CanonicalOpaqueDependentDeclaration
+  | CanonicalNativeDependentDeclarationBranch
+      NativeDeclarationHook
+      [Either String Natural]
+      [(Maybe String, CanonicalResult, CanonicalResult)]
   | CanonicalExplicit Natural Ordinal
   | CanonicalInteger Integer
   | CanonicalFormulation Natural
@@ -197,8 +199,11 @@ canonicalResult semantics =
         (recur input) (recur output) body
     FunctionBodySemantics source -> CanonicalFunctionBody source
     ExpressionBlockSemantics block -> CanonicalExpressionBlock block
-    OpaqueDependentDeclarationSemantics ->
-      CanonicalOpaqueDependentDeclaration
+    NativeDependentDeclarationBranchSemantics hook template captures ->
+      CanonicalNativeDependentDeclarationBranch hook template
+        [ (name, recur schema, recur bound)
+        | (name, schema, bound) <- captures
+        ]
     ExplicitSemantics level value -> CanonicalExplicit level value
     IntegerSemantics value -> CanonicalInteger value
     IntegerLimitSemantics value -> CanonicalIntegerLimit value

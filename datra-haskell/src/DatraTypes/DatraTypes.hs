@@ -84,8 +84,10 @@ module DatraTypes
   , EvaluatedDependentDeclarationImplementation (..)
   , EvaluatedDependentDeclaration (..)
   , EvaluatedDependentDeclarationBranch (..)
+  , DependentDeclarationBranchApplication (..)
   , DependentDeclarationFamily (..)
   , makeDependentDeclarationBranchValue
+  , dependentDeclarationBranchApplication
   , withDependentDeclarationFamily
   , NamedMapOrdinalProjection (..)
   , NamedMapProjection (..)
@@ -102,7 +104,6 @@ module DatraTypes
   , coalizeNamedMapView
   , coalizeNamedOrdinalMapView
   , withNamedMapView
-  , withDependentDeclarationBranch
   , InterpretingError (..)
   , FunctionFailure (..)
   , ModuleEvaluationFailure (..)
@@ -262,7 +263,6 @@ module DatraTypes
   , interpretedStringTemplate
   , interpretedIdentifierExpression
   , interpretedNamedMapView
-  , interpretedDependentDeclarationBranch
   , interpretedDependentDeclarationFamily
   , withStringTemplatePlan
   , withIdentifierExpressionPlan
@@ -550,8 +550,10 @@ import Evaluation.Value
   , EvaluatedDependentDeclarationImplementation (..)
   , EvaluatedDependentDeclaration (..)
   , EvaluatedDependentDeclarationBranch (..)
+  , DependentDeclarationBranchApplication (..)
   , DependentDeclarationFamily (..)
   , makeDependentDeclarationBranchValue
+  , dependentDeclarationBranchApplication
   , withDependentDeclarationFamily
   , NamedMapOrdinalProjection (..)
   , NamedMapProjection (..)
@@ -568,7 +570,6 @@ import Evaluation.Value
   , coalizeNamedMapView
   , coalizeNamedOrdinalMapView
   , withNamedMapView
-  , withDependentDeclarationBranch
   , EvaluatedStringTemplate (..)
   , EvaluatedStringTemplateSegment (..)
   , EvaluatedIdentifierExpression (..)
@@ -583,7 +584,6 @@ import Evaluation.Value
   , interpretedCanonicalResult
   , interpretedSemanticResult
   , interpretedNamedMapView
-  , interpretedDependentDeclarationBranch
   , interpretedDependentDeclarationFamily
   , withSpecificationTargetEvidence
   , interpretedDatraType

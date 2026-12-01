@@ -19,6 +19,7 @@ import DatraLanguage.AST
   , SimpleIdentifierString (SimpleIdentifierString)
   , StringTemplateInterpolation (..)
   , literalIdentifierExpression
+  , literalIdentifierName
   , pattern FunctionType
   )
 import DatraLanguage.ContextualDeclaration
@@ -52,14 +53,20 @@ import Evaluation.Expression
   , interpretedMapValueAt
   , interpretedRangeDescription
   , interpretedValueKind
-  , moduleExportNames
+  , prepareModuleSource
   )
 import Interpreting.Source
   ( StandardLibraryVisibility (AllStandardLibrary)
   , ModuleSource (..)
-  , PreparedModules
   , emptyPreparedModules
   , parseDatraSourceLocatedWithModulesAndStandardLibraryVisibility
+  )
+import DatraTypes.Module
+  ( PreparedModule (..)
+  , PreparedModules (..)
+  )
+import DatraTypes.Scope
+  ( DependentDeclarationBinding (..)
   )
 import DatraLanguage.Diagnostics.Interpreter
   ( AtlasMapFederationOperation (..)
@@ -198,17 +205,31 @@ testModuleSyntaxAlias = do
         (identifierReference "this")
       isolatedSource = ModuleSource "isolated-module.datra"
         (Begin [] (member "IsolatedModule" isolatedBody))
-  case moduleExportNames isolatedSource of
+  case moduleDeclarationNames isolatedSource of
     Left (UnknownIdentifier "Int") -> pure ()
     result -> assertFailure
       ("a loaded module implicitly received Std: " <> show result)
   let qualifiedStdSource = ModuleSource "qualified-std-module.datra"
         (ScopedExpression (identifierReference "Std")
           (Begin [] (member "QualifiedModule" isolatedBody)))
-  case moduleExportNames qualifiedStdSource of
+  case moduleDeclarationNames qualifiedStdSource of
     Right ["x"] -> pure ()
     result -> assertFailure
       ("qualified Std did not supply module bindings: " <> show result)
+
+moduleDeclarationNames :: ModuleSource -> Either InterpretingError [String]
+moduleDeclarationNames source = do
+  PreparedModules prepared <- prepareModuleSource emptyPreparedModules source
+  case reverse prepared of
+    [] -> Right []
+    latest : _ -> Right
+      [ name
+      | declaration <- preparedModuleDeclarations latest
+      , Just (SimpleIdentifierString name) <-
+          [ literalIdentifierName
+              (dependentDeclarationBindingHead declaration)
+          ]
+      ]
 
 identifierReference :: String -> Expression
 identifierReference = IdentifierReference . SimpleIdentifierString

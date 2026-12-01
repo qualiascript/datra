@@ -23,6 +23,10 @@ import DatraTypes.Scope.Protection
 -- top-level pure evaluation owns one private monotonic supply.  Activated
 -- lexical scopes carry the resulting ancestry; the local reference only
 -- allocates fresh labels without imposing an evaluator-wide state monad.
+-- This allocation is genuine internal mutation, unlike the pure record
+-- reconstruction used for InterpretedValue forms. Replacing this unsafe
+-- boundary belongs to a separate evaluator-state refactor; no semantic result
+-- may depend on allocation order in the meantime.
 initialScopeActivation :: salt -> ScopeActivation
 initialScopeActivation salt = unsafePerformIO $ do
   salt `seq` pure ()
