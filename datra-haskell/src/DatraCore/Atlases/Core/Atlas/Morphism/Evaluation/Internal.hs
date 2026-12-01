@@ -1,36 +1,27 @@
 {-# LANGUAGE GADTs #-}
-{-# LANGUAGE RankNTypes #-}
 {-# LANGUAGE TypeFamilies #-}
 
--- | Evaluate materialized Atlas syntax into dependent object and data actions.
+-- | Evaluate materialized Atlas syntax into pagination and arrow actions.
 module Atlas.Morphism.Evaluation.Internal
   ( atlasMorphismPagination, mapAtlasMorphismElement
-  , mapAtlasMorphismArrow, mapAtlasMorphismData, atlasHomPagination
-  , mapAtlasHomElement, mapAtlasHomArrow, mapAtlasHomData
+  , mapAtlasMorphismArrow, atlasHomPagination
+  , mapAtlasHomElement, mapAtlasHomArrow
   ) where
 
 import Atlas.Witness
-  (AtlasObjectPaginationScope, AtlasObjectCellData, AtlasWitness)
+  (AtlasObjectPaginationScope, AtlasWitness)
 import Atlas.Internal
-  ( atlasCoherence
-  , normalizeAtlasElement
-  )
+  ( atlasCoherence )
+import Atlas.Morphism.Data (mapAtlasMorphismData)
 import Atlas.Morphism
   ( atlasMorphismActionPreservesArrow
-  , atlasMorphismSource
-  , mapAtlasMorphismActionComponent
   , mapAtlasMorphismActionElement
-  , normalizedActionObject
   )
 import Control.Category (Category (..))
 import Atlas.Materialization (materializeAtlasHom)
 import Atlas.Morphism.Internal
-  ( AtlasMorphism (..), AtlasMorphismImage (..), AtlasHom
-  , withAtlasMorphismImage, materializedImageObject )
-import DomanialInsertion
-  ( composeInsertions
-  , identityInsertion
-  )
+  ( AtlasMorphism (..), AtlasHom
+  , materializedImageObject )
 import PageElements.Structure
   ( PageElement
   , PageElementArrow
@@ -44,35 +35,6 @@ import Pagination
   , paginationMorphism
   )
 import Prelude hiding ((.), id)
-
--- | Apply an Atlas morphism to a cell and its attached data carrier.
--- Primitive maps normalize at both boundaries. Identity is coherence;
--- composition recursively inserts the middle object's coherence.
--- ALIGN: ATLAS-MATERIALIZED-DATA-INTERPRETATION.
-mapAtlasMorphismData
-  :: AtlasMorphism
-       sourceAtlasScope targetAtlasScope
-       sourceScope targetScope sourceCellData targetCellData
-  -> PageElement sourceScope sourceObject
-  -> AtlasMorphismImage
-       targetScope sourceCellData targetCellData sourceObject
-mapAtlasMorphismData (PrimitiveAtlasMorphism action) source =
-  let sourceAtlas = atlasMorphismSource action
-      normalizedSource = normalizeAtlasElement sourceAtlas source
-  in AtlasMorphismImage
-      (normalizedActionObject action source)
-      (mapAtlasMorphismActionComponent action normalizedSource)
-mapAtlasMorphismData (IdentityAtlasMorphism valueAtlas) source =
-  AtlasMorphismImage
-    (normalizeAtlasElement valueAtlas source)
-    identityInsertion
-mapAtlasMorphismData (CompositeAtlasMorphism second first) source =
-  withAtlasMorphismImage
-    (mapAtlasMorphismData first source) $ \middle firstInsertion ->
-      withAtlasMorphismImage
-        (mapAtlasMorphismData second middle) $ \target secondInsertion ->
-          AtlasMorphismImage target
-            (composeInsertions secondInsertion firstInsertion)
 
 -- | Apply the page-element part of an Atlas morphism.
 -- ALIGN: ATLAS-MATERIALIZED-OBJECT-INTERPRETATION.
@@ -141,17 +103,3 @@ mapAtlasHomArrow
   -> SomePageElementArrow (AtlasObjectPaginationScope target)
 mapAtlasHomArrow sourceWitness hom =
   mapAtlasMorphismArrow (materializeAtlasHom sourceWitness hom)
-
--- | Apply a symbolic Atlas arrow to a cell and its dependent data component.
--- ALIGN: ATLASHOM-DATA-INTERPRETATION.
-mapAtlasHomData
-  :: AtlasWitness source
-  -> AtlasHom source target
-  -> PageElement (AtlasObjectPaginationScope source) sourceObject
-  -> AtlasMorphismImage
-       (AtlasObjectPaginationScope target)
-       (AtlasObjectCellData source)
-       (AtlasObjectCellData target)
-       sourceObject
-mapAtlasHomData sourceWitness hom =
-  mapAtlasMorphismData (materializeAtlasHom sourceWitness hom)

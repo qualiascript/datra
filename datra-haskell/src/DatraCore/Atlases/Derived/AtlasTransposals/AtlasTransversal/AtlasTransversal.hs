@@ -10,6 +10,7 @@
 module AtlasTransversal
   ( AtlasTransversal
   , atlasTransversal
+  , atlasTransversalCoverageSourceOwner, atlasTransversalCoverageTargetOwner, atlasTransversalCoveredSourceValid
   , withTransversalImage, transversalImageCovered
   , atlasTransversalOrderedTransposal
   , atlasTransversalTransposal
@@ -33,6 +34,7 @@ module AtlasTransversal
 import AtlasTransversal.Internal
   ( AtlasTransversal
   , atlasTransversal
+  , atlasTransversalCoverageSourceOwner, atlasTransversalCoverageTargetOwner, atlasTransversalCoveredSourceValid
   , withTransversalImage, transversalImageCovered
   , atlasTransversalHom, atlasTransversalHomOwned, atlasTransversalHomObjects
   , atlasTransversalLeftInverse

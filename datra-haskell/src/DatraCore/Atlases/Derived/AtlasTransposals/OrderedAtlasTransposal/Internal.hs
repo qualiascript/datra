@@ -33,6 +33,8 @@ module OrderedAtlasTransposal.Internal
 import Atlas
   ( AtlasHom
   , AtlasMorphismImage
+  , materializedImageSource, materializedImageSourceOwner, materializedImageTargetOwner
+  , AtlasObjectAtlasScope
   , AtlasObjectCellData
   , AtlasObjectPaginationScope
   , AtlasWitness
@@ -523,11 +525,25 @@ mapOrderedAtlasTransposalArrow sourceWitness ordered =
     (orderedAtlasTransposalTransposal ordered)
 
 -- | Apply the included arrow to a cell and its dependent datum.
+-- ALIGN: ATLAS-ORDERED-DATA-IMAGE.
+{-@ mapOrderedAtlasTransposalData :: witness:AtlasWitness source
+      -> arrow:{OrderedAtlasTransposal source target | TransposalOwnedBy witness (orderedAtlasTransposalTransposal arrow)}
+      -> occurrence:PageElement (AtlasObjectPaginationScope source) object
+      -> {image:AtlasMorphismImage (AtlasObjectAtlasScope source) (AtlasObjectAtlasScope target)
+           (AtlasObjectPaginationScope source) (AtlasObjectPaginationScope target)
+           (AtlasObjectCellData source) (AtlasObjectCellData target) object |
+           materializedImageSource image == occurrence
+           && materializedImageSourceOwner image == atlasWitnessOwner witness
+           && materializedImageTargetOwner image
+                == atlasWitnessOwner (atlasTransposalTargetWitness witness (orderedAtlasTransposalTransposal arrow))} @-}
 mapOrderedAtlasTransposalData
   :: AtlasWitness source
   -> OrderedAtlasTransposal source target
   -> PageElement (AtlasObjectPaginationScope source) sourceObject
   -> AtlasMorphismImage
+       (AtlasObjectAtlasScope source)
+       (AtlasObjectAtlasScope target)
+       (AtlasObjectPaginationScope source)
        (AtlasObjectPaginationScope target)
        (AtlasObjectCellData source)
        (AtlasObjectCellData target)

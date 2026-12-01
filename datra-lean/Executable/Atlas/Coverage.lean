@@ -198,6 +198,15 @@ def CoveredPageElement.Valid {X : Atlas} (covered : X.CoveredPageElement) : Prop
 def coveredPageElementValid (X : Atlas) (covered : X.CoveredPageElement) : Bool :=
   X.coverageWitnessCovers covered.source covered.datum covered.witness
 
+/-- A change of the owner's presentation by equality preserves the complete
+coverage decision, including invalid cached witnesses. -/
+-- ALIGN: ATLAS-COVERED-OWNER-DOMAIN.
+theorem coveredPageElementOwnersAgree (X Y : Atlas) (sameOwner : X = Y)
+    (covered : X.CoveredPageElement) :
+    X.coveredPageElementValid covered = Y.coveredPageElementValid (sameOwner ▸ covered) := by
+  subst Y
+  rfl
+
 -- ALIGN: ATLAS-COVERED-SOURCE.
 def coveredPageElementSource {X : Atlas} (covered : X.CoveredPageElement) : X.Element :=
   covered.source

@@ -33,6 +33,7 @@ module AtlasTransversalMap.Internal
 import Atlas
   ( AtlasHom
   , AtlasMorphismImage
+  , AtlasObjectAtlasScope
   , AtlasObjectCellData
   , AtlasObjectPaginationScope
   , AtlasWitness
@@ -237,6 +238,9 @@ mapAtlasTransversalMapData
   -> AtlasTransversalMap source target
   -> PageElement (AtlasObjectPaginationScope source) sourceObject
   -> AtlasMorphismImage
+       (AtlasObjectAtlasScope source)
+       (AtlasObjectAtlasScope target)
+       (AtlasObjectPaginationScope source)
        (AtlasObjectPaginationScope target)
        (AtlasObjectCellData source)
        (AtlasObjectCellData target)

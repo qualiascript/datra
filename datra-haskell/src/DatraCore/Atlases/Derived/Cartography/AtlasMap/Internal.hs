@@ -324,6 +324,9 @@ mapAtlasMapHomData
   -> AtlasMapHom source target
   -> PageElement (AtlasObjectPaginationScope source) sourceObject
   -> AtlasMorphismImage
+       (AtlasObjectAtlasScope source)
+       (AtlasObjectAtlasScope target)
+       (AtlasObjectPaginationScope source)
        (AtlasObjectPaginationScope target)
        (AtlasObjectCellData source)
        (AtlasObjectCellData target)

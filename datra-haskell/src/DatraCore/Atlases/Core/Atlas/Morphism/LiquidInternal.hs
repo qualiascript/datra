@@ -44,6 +44,9 @@ module Atlas.Morphism.LiquidInternal
   , normalizedActionObject
   , normalizeAtlasMorphismAction
   , normalizeAtlasMorphismActionRetains
+  , OwnedAtlasInsertion, ownedAtlasInsertion
+  , ownedInsertionSourceOwner, ownedInsertionTargetOwner
+  , ownedInsertionSource, ownedInsertionTarget, ownedInsertionMapping
   ) where
 
 import Atlas.Witness (atlasOwner, atlasWitnessData, atlasWitnessOwnerAgrees, atlasOwnersMembershipAgrees, atlasOwnersMapDataAgree)
@@ -774,6 +777,22 @@ data OwnedAtlasInsertion sa ss sd so sf ta ts td to tf source target = OwnedAtla
   , ownedInsertionTarget :: PageElement ts target
   , ownedInsertionMapping :: DomanialInsertion (sd source) (td target)
   }
+
+-- | Package an insertion without erasing either accepted carrier.
+{-@ ownedAtlasInsertion :: sourceOwner:Atlas sa ss sd so sf -> targetOwner:Atlas ta ts td to tf
+      -> source:PageElement ss source -> target:PageElement ts target
+      -> mapping:DomanialInsertion
+           ({datum:sd source | atlasAcceptsDatum sourceOwner source datum})
+           ({datum:td target | atlasAcceptsDatum targetOwner target datum})
+      -> {packet:OwnedAtlasInsertion sa ss sd so sf ta ts td to tf source target |
+           ownedInsertionSourceOwner packet == sourceOwner
+           && ownedInsertionTargetOwner packet == targetOwner
+           && ownedInsertionSource packet == source && ownedInsertionTarget packet == target
+           && ownedInsertionMapping packet == mapping} @-}
+ownedAtlasInsertion :: Atlas sa ss sd so sf -> Atlas ta ts td to tf
+  -> PageElement ss source -> PageElement ts target -> DomanialInsertion (sd source) (td target)
+  -> OwnedAtlasInsertion sa ss sd so sf ta ts td to tf source target
+ownedAtlasInsertion = OwnedAtlasInsertion
 
 {-@ reflect transportOwnedInsertion @-}
 {-@ transportOwnedInsertion :: AtlasEquality target mapped

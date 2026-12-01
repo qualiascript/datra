@@ -670,18 +670,6 @@ def Morphism.action {X Y : Atlas} : Morphism X Y → PrimitiveAtlasMorphism X Y
 abbrev Morphism.Image (X Y : Atlas) (source : X.Element) :=
   (target : Y.Element) × DomanialInsertion (X.cellData source.val.cell) (Y.cellData target.val.cell)
 
--- ALIGN: ATLAS-MATERIALIZED-IMAGE-OBJECT.
-def Morphism.imageObject {X Y : Atlas} {source : X.Element} (image : Morphism.Image X Y source) :
-    Y.Element := image.1
-
--- ALIGN: ATLAS-MATERIALIZED-IMAGE-ELIMINATION.
-def Morphism.withImage {X Y : Atlas} {source : X.Element} {Result : Sort*}
-    (image : Morphism.Image X Y source)
-    (useImage : (target : Y.Element) →
-      DomanialInsertion (X.cellData source.val.cell) (Y.cellData target.val.cell) →
-      target = Morphism.imageObject image → Result) : Result :=
-  useImage image.1 image.2 rfl
-
 def Morphism.image {X Y : Atlas} (f : Morphism X Y) (source : X.Element) : Morphism.Image X Y source :=
   ⟨f.mapObject source, f.component source⟩
 
@@ -736,6 +724,67 @@ theorem Morphism.action_image {X Y : Atlas} (f : Morphism X Y) (source : X.Eleme
 theorem Morphism.action_object {X Y : Atlas} (f : Morphism X Y) (source : X.Element) :
     normalizedObject f.action.object source = f.mapObject source :=
   congrArg Sigma.fst (f.action_image source)
+
+/-- An evaluated image keeps the actual allocations and the source occurrence
+in its indices, so its insertion acts on their accepted runtime carriers. -/
+structure Morphism.AcceptedImage {SourceOwner TargetOwner : Type}
+    (X : AtlasAllocation SourceOwner) (Y : AtlasAllocation TargetOwner)
+    (source : X.toAtlas.Element) where
+  target : Y.toAtlas.Element
+  insertion : DomanialInsertion (X.AcceptedDatum source.val) (Y.AcceptedDatum target.val)
+
+namespace Morphism
+variable {SourceOwner TargetOwner : Type}
+variable {X : AtlasAllocation SourceOwner} {Y : AtlasAllocation TargetOwner}
+variable {source : X.toAtlas.Element}
+
+def ownedImage (target : Y.toAtlas.Element)
+    (insertion : DomanialInsertion (X.AcceptedDatum source.val) (Y.AcceptedDatum target.val)) :
+    AcceptedImage X Y source := ⟨target, insertion⟩
+
+-- ALIGN: ATLAS-MATERIALIZED-IMAGE-OBJECT.
+def imageObject (image : AcceptedImage X Y source) : Y.toAtlas.Element := image.target
+
+def imageSource (_image : AcceptedImage X Y source) : X.toAtlas.Element := source
+
+def imageSourceOwner (_image : AcceptedImage X Y source) : AtlasAllocation SourceOwner := X
+
+def imageTargetOwner (_image : AcceptedImage X Y source) : AtlasAllocation TargetOwner := Y
+
+-- ALIGN: ATLAS-MATERIALIZED-IMAGE-ELIMINATION.
+def withImage {Result : Sort*} (image : AcceptedImage X Y source)
+    (useImage : (packet : AcceptedImage X Y source) → packet = image → Result) : Result :=
+  useImage image rfl
+
+/-- Change only the membership proofs used by the categorical carriers. -/
+def acceptImage (image : Image X.toAtlas Y.toAtlas source) : AcceptedImage X Y source :=
+  ownedImage image.1 (image.2.reindex (X.acceptedCarrierEquiv source)
+    (Y.acceptedCarrierEquiv image.1))
+
+def acceptedImage (f : Morphism X.toAtlas Y.toAtlas) (source : X.toAtlas.Element) :
+    AcceptedImage X Y source := acceptImage (f.image source)
+
+theorem acceptImage_map (image : Image X.toAtlas Y.toAtlas source)
+    (datum : X.AcceptedDatum source.val) :
+    ((acceptImage image).insertion.map datum).val =
+      (image.2.map ((X.acceptedCarrierEquiv source).symm datum)).val := rfl
+
+theorem acceptImage_preimage (image : Image X.toAtlas Y.toAtlas source)
+    (datum : Y.AcceptedDatum image.1.val) :
+    ((acceptImage image).insertion.preimage datum).map Subtype.val =
+      (image.2.preimage ((Y.acceptedCarrierEquiv image.1).symm datum)).map Subtype.val := by
+  simp only [acceptImage, ownedImage, DomanialInsertion.reindex, Option.map_map,
+    Function.comp_def, AtlasAllocation.acceptedCarrierEquiv_val]
+
+/-- The runtime evaluator uses the normalized complete action. Equality of the
+whole accepted image retains forward execution, inverse success and failure,
+and the target occurrence, with both owning carriers fixed. -/
+theorem accepted_normalized_action_image (f : Morphism X.toAtlas Y.toAtlas)
+    (source : X.toAtlas.Element) :
+    acceptedImage (.primitive f.action.normalized) source = f.acceptedImage source :=
+  congrArg acceptImage ((normalized_action_image f.action source).trans (f.action_image source))
+
+end Morphism
 
 abbrev DataElement (X : Atlas) := (x : X.Element) × X.cellData x.val.cell
 abbrev SemanticDataElement (X : Atlas) := (x : X.toSemantics.El) × X.toSemantics.Da.obj x
@@ -810,7 +859,6 @@ theorem Morphism.normalized_finiteSemantics {X Y : Atlas} (f : Morphism X Y) :
       rw [ih₁, ih₂]
       rfl
 
--- ALIGN: ATLAS-MATERIALIZED-DATA-INTERPRETATION.
 theorem Morphism.mapData_interpretation {X Y : Atlas} (f : Morphism X Y) (source : X.SemanticDataElement) :
     fromSemanticData Y (mapSemanticData f.finiteSemantics source) =
       f.mapData (fromSemanticData X source) := by
@@ -851,11 +899,36 @@ theorem Hom.finiteSemantics_materialize {X Y : Atlas} (f : Hom X Y) :
 def Hom.mapData {X Y : Atlas} (f : Hom X Y) (source : X.DataElement) : Y.DataElement :=
   f.materialize.mapData source
 
--- ALIGN: ATLASHOM-DATA-INTERPRETATION.
 theorem Hom.mapData_interpretation {X Y : Atlas} (f : Hom X Y) (source : X.SemanticDataElement) :
     fromSemanticData Y (mapSemanticData f.finiteSemantics source) =
       f.mapData (fromSemanticData X source) := by
   rw [f.finiteSemantics_materialize]
   exact f.materialize.mapData_interpretation source
+
+/-- Reading an accepted image back through its carrier equivalence gives the
+finite semantic data action, with the same dependent target occurrence. -/
+-- ALIGN: ATLAS-MATERIALIZED-DATA-INTERPRETATION.
+theorem Morphism.acceptedImage_interpretation {SourceOwner TargetOwner : Type}
+    {X : AtlasAllocation SourceOwner} {Y : AtlasAllocation TargetOwner}
+    (f : Morphism X.toAtlas Y.toAtlas) (source : X.toAtlas.SemanticDataElement) :
+    let runtime := fromSemanticData X.toAtlas source
+    let image := f.acceptedImage runtime.1
+    (⟨image.target, (Y.acceptedCarrierEquiv image.target).symm
+      (image.insertion.map (X.acceptedCarrierEquiv runtime.1 runtime.2))⟩ : Y.toAtlas.DataElement) =
+        fromSemanticData Y.toAtlas (mapSemanticData f.finiteSemantics source) := by
+  simpa [acceptedImage, acceptImage, ownedImage, DomanialInsertion.reindex, image, mapData]
+    using (f.mapData_interpretation source).symm
+
+-- ALIGN: ATLASHOM-DATA-INTERPRETATION.
+theorem Hom.acceptedImage_interpretation {SourceOwner TargetOwner : Type}
+    {X : AtlasAllocation SourceOwner} {Y : AtlasAllocation TargetOwner}
+    (f : Hom X.toAtlas Y.toAtlas) (source : X.toAtlas.SemanticDataElement) :
+    let runtime := fromSemanticData X.toAtlas source
+    let image := f.materialize.acceptedImage runtime.1
+    (⟨image.target, (Y.acceptedCarrierEquiv image.target).symm
+      (image.insertion.map (X.acceptedCarrierEquiv runtime.1 runtime.2))⟩ : Y.toAtlas.DataElement) =
+        fromSemanticData Y.toAtlas (mapSemanticData f.finiteSemantics source) := by
+  rw [f.finiteSemantics_materialize]
+  exact f.materialize.acceptedImage_interpretation source
 
 end Datra.Executable.Atlas

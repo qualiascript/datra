@@ -2671,10 +2671,10 @@ observedNormalized :: AtlasMorphismAction m sa ta ss ts sd td so sf to tf
   -> PageElement ss object -> SomePageElement ts
 observedNormalized action source = SomePageElement (normalizedActionObject action source)
 
-{-@ observedImage :: image:AtlasMorphismImage ts sd td source
+{-@ observedImage :: image:AtlasMorphismImage sa ta ss ts sd td source
       -> {target:SomePageElement ts | target == materializedImageObject image} @-}
-observedImage :: AtlasMorphismImage ts sd td source -> SomePageElement ts
-observedImage image = withAtlasMorphismImage image (\target _ -> SomePageElement target)
+observedImage :: AtlasMorphismImage sa ta ss ts sd td source -> SomePageElement ts
+observedImage image = withAtlasMorphismImage image (\packet -> SomePageElement (ownedInsertionTarget packet))
 """
 
 
@@ -2697,12 +2697,225 @@ IMAGE_OBJECT_PUBLIC_GUARDS = {
     "image target evidence cannot prove False": image_object_guard(
         "observedImage", "target == materializedImageObject image", "False"),
     "image elimination cannot substitute an unrelated image": r"""
-{-@ proofGuard :: first:AtlasMorphismImage ts sd td source -> second:AtlasMorphismImage ts sd td source
+{-@ proofGuard :: first:AtlasMorphismImage sa ta ss ts sd td source -> second:AtlasMorphismImage sa ta ss ts sd td source
       -> {target:SomePageElement ts | target == materializedImageObject first} @-}
-proofGuard :: AtlasMorphismImage ts sd td source -> AtlasMorphismImage ts sd td source -> SomePageElement ts
+proofGuard :: AtlasMorphismImage sa ta ss ts sd td source -> AtlasMorphismImage sa ta ss ts sd td source -> SomePageElement ts
 proofGuard _ second = observedImage second
 """,
 }
+
+
+IMAGE_DATA_PUBLIC_SOURCE = r"""
+{-# LANGUAGE CPP #-}
+{-# LANGUAGE RankNTypes #-}
+{-# LANGUAGE TypeFamilies #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--higherorder" @-}
+{-@ opaque-reflect applyInsertion @-}
+{-@ opaque-reflect preimage @-}
+module ImageDataPublicGuard where
+import Atlas
+import Atlas.Morphism
+import Atlas.Materialization (morphismSourceOwner, morphismTargetOwner, homTargetOwner)
+import Atlas.Witness (AtlasOwner, atlasOwner, atlasWitnessOwner)
+import DomanialInsertion (applyInsertion, preimage, insertionLeftInverse)
+import PageElements.Structure (PageElement, SomePageElement (..))
+
+{-@ observedImageSource :: image:AtlasMorphismImage sa ta ss ts sd td source
+      -> {occurrence:PageElement ss source | occurrence == materializedImageSource image} @-}
+observedImageSource :: AtlasMorphismImage sa ta ss ts sd td source -> PageElement ss source
+observedImageSource image = withAtlasMorphismImage image ownedInsertionSource
+
+{-@ observedImageSourceOwner :: image:AtlasMorphismImage sa ta ss ts sd td source
+      -> {owner:AtlasOwner | owner == materializedImageSourceOwner image} @-}
+observedImageSourceOwner :: AtlasMorphismImage sa ta ss ts sd td source -> AtlasOwner
+observedImageSourceOwner image =
+  withAtlasMorphismImage image (\packet -> atlasOwner (ownedInsertionSourceOwner packet))
+
+{-@ observedImageTargetOwner :: image:AtlasMorphismImage sa ta ss ts sd td source
+      -> {owner:AtlasOwner | owner == materializedImageTargetOwner image} @-}
+observedImageTargetOwner :: AtlasMorphismImage sa ta ss ts sd td source -> AtlasOwner
+observedImageTargetOwner image =
+  withAtlasMorphismImage image (\packet -> atlasOwner (ownedInsertionTargetOwner packet))
+
+{-@ observedImageForward :: packet:OwnedAtlasInsertion sa ss sd so sf ta ts td to tf source target
+      -> datum:{sd source | atlasAcceptsDatum (ownedInsertionSourceOwner packet) (ownedInsertionSource packet) datum}
+      -> {mapped:td target | atlasAcceptsDatum (ownedInsertionTargetOwner packet) (ownedInsertionTarget packet) mapped} @-}
+observedImageForward :: OwnedAtlasInsertion sa ss sd so sf ta ts td to tf source target
+  -> sd source -> td target
+observedImageForward packet datum = applyInsertion (ownedInsertionMapping packet) datum
+
+{-@ observedImageInverse :: packet:OwnedAtlasInsertion sa ss sd so sf ta ts td to tf source target
+      -> datum:{td target | atlasAcceptsDatum (ownedInsertionTargetOwner packet) (ownedInsertionTarget packet) datum}
+      -> Maybe ({recovered:sd source | atlasAcceptsDatum (ownedInsertionSourceOwner packet) (ownedInsertionSource packet) recovered}) @-}
+observedImageInverse :: OwnedAtlasInsertion sa ss sd so sf ta ts td to tf source target
+  -> td target -> Maybe (sd source)
+observedImageInverse packet datum = preimage (ownedInsertionMapping packet) datum
+
+{-@ observedImageRoundTrip :: packet:OwnedAtlasInsertion sa ss sd so sf ta ts td to tf source target
+      -> datum:{sd source | atlasAcceptsDatum (ownedInsertionSourceOwner packet) (ownedInsertionSource packet) datum}
+      -> {preimage (ownedInsertionMapping packet) (applyInsertion (ownedInsertionMapping packet) datum) == Just datum} @-}
+observedImageRoundTrip :: OwnedAtlasInsertion sa ss sd so sf ta ts td to tf source target
+  -> sd source -> ()
+observedImageRoundTrip packet datum = insertionLeftInverse (ownedInsertionMapping packet) datum
+
+{-@ observedMorphismImage :: morphism:{AtlasMorphism sa ta ss ts sd td | morphismOwnersCompatible morphism}
+      -> source:PageElement ss object
+      -> {image:AtlasMorphismImage sa ta ss ts sd td object |
+           materializedImageSource image == source
+           && materializedImageSourceOwner image == morphismSourceOwner morphism
+           && materializedImageTargetOwner image == morphismTargetOwner morphism} @-}
+observedMorphismImage :: AtlasMorphism sa ta ss ts sd td -> PageElement ss object
+  -> AtlasMorphismImage sa ta ss ts sd td object
+observedMorphismImage = mapAtlasMorphismData
+
+{-@ observedHomImage :: witness:AtlasWitness source
+      -> hom:{AtlasHom source target | SymbolicHomOwned witness hom}
+      -> occurrence:PageElement (AtlasObjectPaginationScope source) object
+      -> {image:AtlasMorphismImage (AtlasObjectAtlasScope source) (AtlasObjectAtlasScope target)
+           (AtlasObjectPaginationScope source) (AtlasObjectPaginationScope target)
+           (AtlasObjectCellData source) (AtlasObjectCellData target) object |
+           materializedImageSource image == occurrence
+           && materializedImageSourceOwner image == atlasWitnessOwner witness
+           && materializedImageTargetOwner image == homTargetOwner witness hom} @-}
+observedHomImage :: AtlasWitness source -> AtlasHom source target
+  -> PageElement (AtlasObjectPaginationScope source) object
+  -> AtlasMorphismImage (AtlasObjectAtlasScope source) (AtlasObjectAtlasScope target)
+       (AtlasObjectPaginationScope source) (AtlasObjectPaginationScope target)
+       (AtlasObjectCellData source) (AtlasObjectCellData target) object
+observedHomImage = mapAtlasHomData
+"""
+
+
+def image_data_guard(name, old, new):
+    block = IMAGE_DATA_PUBLIC_SOURCE.split("{-@ " + name, 1)[1].split("\n{-@", 1)[0]
+    assert old in block
+    return "{-@ proofGuard" + block.replace(name, "proofGuard").replace(old, new)
+
+
+IMAGE_DATA_PUBLIC_GUARDS = {
+    "accepted image retains its original source occurrence": image_data_guard(
+        "observedImageSource", "occurrence == materializedImageSource image", "occurrence /= materializedImageSource image"),
+    "accepted image retains its actual source owner": image_data_guard(
+        "observedImageSourceOwner", "owner == materializedImageSourceOwner image", "owner /= materializedImageSourceOwner image"),
+    "accepted image retains its actual target owner": image_data_guard(
+        "observedImageTargetOwner", "owner == materializedImageTargetOwner image", "owner /= materializedImageTargetOwner image"),
+    "accepted image forward execution requires source membership": image_data_guard(
+        "observedImageForward", "datum:{sd source | atlasAcceptsDatum (ownedInsertionSourceOwner packet) (ownedInsertionSource packet) datum}", "datum:sd source"),
+    "accepted image forward execution retains target membership": image_data_guard(
+        "observedImageForward", "mapped:td target | atlasAcceptsDatum", "mapped:td target | not (atlasAcceptsDatum").replace("(ownedInsertionTarget packet) mapped}", "(ownedInsertionTarget packet) mapped)}"),
+    "accepted image inverse execution requires target membership": image_data_guard(
+        "observedImageInverse", "datum:{td target | atlasAcceptsDatum (ownedInsertionTargetOwner packet) (ownedInsertionTarget packet) datum}", "datum:td target"),
+    "accepted image inverse execution retains source membership": image_data_guard(
+        "observedImageInverse", "recovered:sd source | atlasAcceptsDatum", "recovered:sd source | not (atlasAcceptsDatum").replace("(ownedInsertionSource packet) recovered}", "(ownedInsertionSource packet) recovered)}"),
+    "accepted image insertion retains its left inverse": image_data_guard(
+        "observedImageRoundTrip", "== Just datum", "/= Just datum"),
+    "accepted image evaluation requires compatible owners": image_data_guard(
+        "observedMorphismImage", "morphism:{AtlasMorphism sa ta ss ts sd td | morphismOwnersCompatible morphism}", "morphism:AtlasMorphism sa ta ss ts sd td"),
+    "accepted image evaluation retains its source owner": image_data_guard(
+        "observedMorphismImage", "materializedImageSourceOwner image == morphismSourceOwner morphism", "materializedImageSourceOwner image /= morphismSourceOwner morphism"),
+    "accepted image evaluation retains its target owner": image_data_guard(
+        "observedMorphismImage", "materializedImageTargetOwner image == morphismTargetOwner morphism", "materializedImageTargetOwner image /= morphismTargetOwner morphism"),
+    "accepted symbolic image requires owning source witness": image_data_guard(
+        "observedHomImage", "hom:{AtlasHom source target | SymbolicHomOwned witness hom}", "hom:AtlasHom source target"),
+    "accepted symbolic image retains its actual target owner": image_data_guard(
+        "observedHomImage", "materializedImageTargetOwner image == homTargetOwner witness hom", "materializedImageTargetOwner image /= homTargetOwner witness hom"),
+}
+
+
+TRANSPOSAL_DATA_PUBLIC_SOURCE = r"""
+{-# LANGUAGE CPP #-}
+{-# LANGUAGE RankNTypes #-}
+{-# LANGUAGE TypeFamilies #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--higherorder" @-}
+module TransposalDataPublicGuard where
+import Atlas
+import Atlas.Morphism
+import Atlas.Witness (atlasOwner, atlasWitnessOwner, atlasOwnersMembershipAgrees)
+import AtlasTransposal
+import DomanialInsertion (applyInsertion)
+import PageElements.Structure (PageElement)
+
+{-@ observedImage :: witness:AtlasWitness source
+      -> arrow:{AtlasTransposal source target | TransposalOwnedBy witness arrow}
+      -> occurrence:PageElement (AtlasObjectPaginationScope source) object
+      -> {image:AtlasMorphismImage (AtlasObjectAtlasScope source) (AtlasObjectAtlasScope target)
+           (AtlasObjectPaginationScope source) (AtlasObjectPaginationScope target)
+           (AtlasObjectCellData source) (AtlasObjectCellData target) object |
+           materializedImageSource image == occurrence
+           && materializedImageSourceOwner image == atlasWitnessOwner witness
+           && materializedImageTargetOwner image
+                == atlasWitnessOwner (atlasTransposalTargetWitness witness arrow)} @-}
+observedImage :: AtlasWitness source -> AtlasTransposal source target
+  -> PageElement (AtlasObjectPaginationScope source) object
+  -> AtlasMorphismImage (AtlasObjectAtlasScope source) (AtlasObjectAtlasScope target)
+       (AtlasObjectPaginationScope source) (AtlasObjectPaginationScope target)
+       (AtlasObjectCellData source) (AtlasObjectCellData target) object
+observedImage = mapAtlasTransposalData
+
+{-@ applyImagePayload :: packet:OwnedAtlasInsertion sa ss sd so sf ta ts td to tf source target
+      -> datum:{sd source | atlasAcceptsDatum (ownedInsertionSourceOwner packet) (ownedInsertionSource packet) datum}
+      -> {mapped:td target | atlasAcceptsDatum (ownedInsertionTargetOwner packet) (ownedInsertionTarget packet) mapped} @-}
+applyImagePayload :: OwnedAtlasInsertion sa ss sd so sf ta ts td to tf source target -> sd source -> td target
+applyImagePayload packet datum = applyInsertion (ownedInsertionMapping packet) datum
+
+{-@ observedPayload :: witness:AtlasWitness source
+      -> owner:{Atlas (AtlasObjectAtlasScope source) (AtlasObjectPaginationScope source)
+           (AtlasObjectCellData source) so sf | atlasOwner owner == atlasWitnessOwner witness}
+      -> arrow:{AtlasTransposal source target | TransposalOwnedBy witness arrow}
+      -> occurrence:PageElement (AtlasObjectPaginationScope source) object
+      -> datum:AtlasObjectCellData source object
+      -> {proof:() | atlasAcceptsDatum owner occurrence datum}
+      -> {accepted:Bool | accepted} @-}
+observedPayload :: AtlasWitness source
+  -> Atlas (AtlasObjectAtlasScope source) (AtlasObjectPaginationScope source)
+       (AtlasObjectCellData source) so sf
+  -> AtlasTransposal source target
+  -> PageElement (AtlasObjectPaginationScope source) object -> AtlasObjectCellData source object -> () -> Bool
+observedPayload witness owner arrow occurrence datum accepted =
+  accepted `seq`
+  withAtlasMorphismImage (mapAtlasTransposalData witness arrow occurrence) $ \packet ->
+    atlasOwnersMembershipAgrees owner (ownedInsertionSourceOwner packet) occurrence `seq`
+      atlasAcceptsDatum (ownedInsertionTargetOwner packet) (ownedInsertionTarget packet)
+        (applyImagePayload packet datum)
+
+"""
+
+
+def transposal_data_guards(source, label):
+    def change(name, old, new):
+        block = source.split("{-@ " + name, 1)[1].split("\n{-@", 1)[0]
+        assert old in block
+        return "{-@ proofGuard" + block.replace(name, "proofGuard").replace(old, new)
+    return {
+        label + " data image retains source occurrence": change("observedImage",
+            "materializedImageSource image == occurrence", "materializedImageSource image /= occurrence"),
+        label + " data image retains source owner": change("observedImage",
+            "materializedImageSourceOwner image == atlasWitnessOwner witness",
+            "materializedImageSourceOwner image /= atlasWitnessOwner witness"),
+        label + " data image retains target owner": change("observedImage",
+            "materializedImageTargetOwner image\n                ==", "materializedImageTargetOwner image\n                /="),
+        label + " data image requires owned compatible arrow": change("observedImage",
+            "| TransposalOwnedBy witness " + ("(orderedAtlasTransposalTransposal arrow)" if label == "ordered transposal" else "arrow"), "| true"),
+        label + " data image requires accepted source payload": change("observedPayload",
+            "-> {proof:() | atlasAcceptsDatum owner occurrence datum}", "-> ()"),
+        label + " data image produces accepted target payload": change("observedPayload",
+            "accepted:Bool | accepted", "accepted:Bool | not accepted"),
+    }
+
+
+TRANSPOSAL_DATA_PUBLIC_GUARDS = transposal_data_guards(TRANSPOSAL_DATA_PUBLIC_SOURCE, "native transposal")
+ORDERED_DATA_PUBLIC_SOURCE = TRANSPOSAL_DATA_PUBLIC_SOURCE.replace(
+    "module TransposalDataPublicGuard", "module OrderedDataPublicGuard").replace(
+    "import AtlasTransposal", "import AtlasTransposal\nimport OrderedAtlasTransposal").replace(
+    "AtlasTransposal source target", "OrderedAtlasTransposal source target").replace(
+    "mapAtlasTransposalData", "mapOrderedAtlasTransposalData").replace(
+    "TransposalOwnedBy witness arrow", "TransposalOwnedBy witness (orderedAtlasTransposalTransposal arrow)").replace(
+    "atlasTransposalTargetWitness witness arrow", "atlasTransposalTargetWitness witness (orderedAtlasTransposalTransposal arrow)")
+ORDERED_DATA_PUBLIC_GUARDS = transposal_data_guards(ORDERED_DATA_PUBLIC_SOURCE, "ordered transposal")
 
 
 COMPLETE_ACTION_PUBLIC_SOURCE = r"""
@@ -6154,6 +6367,19 @@ observedStableIdentity _ = identityStableAtlasTransversal
 STABLE_NATIVE_COMPOSITION_PUBLIC_GUARDS = {
     description.replace("transversal", "stable transversal", 1): stable_composition_source(guard)
     for description, guard in TRANSVERSAL_COMPOSITION_PUBLIC_GUARDS.items()
+}
+
+def stable_native_action_source(source):
+    # Expose the intermediate map before it occurs under the native path predicate.
+    return (stable_composition_source(source)
+            .replace("TransversalActionPublicGuard", "StableNativeActionPublicGuard")
+            .replace("  composeStableAtlasTransversalsRetains", "  mapStableAtlasTransversalObject first source `seq`\n  composeStableAtlasTransversalsRetains"))
+
+
+STABLE_NATIVE_ACTION_PUBLIC_SOURCE = stable_native_action_source(TRANSVERSAL_ACTION_PUBLIC_SOURCE)
+STABLE_NATIVE_ACTION_PUBLIC_GUARDS = {
+    description.replace("transversal", "stable transversal", 1): stable_native_action_source(guard)
+    for description, guard in TRANSVERSAL_ACTION_PUBLIC_GUARDS.items()
 }
 
 
@@ -10069,6 +10295,7 @@ def run(pattern=None, interface_dir=None):
         check_group(TRANSVERSAL_OWNERS_PUBLIC_SOURCE, TRANSVERSAL_OWNERS_PUBLIC_GUARDS)
         check_group(TRANSVERSAL_COMPOSITION_PUBLIC_SOURCE, TRANSVERSAL_COMPOSITION_PUBLIC_GUARDS)
         check_group(STABLE_NATIVE_COMPOSITION_PUBLIC_SOURCE, STABLE_NATIVE_COMPOSITION_PUBLIC_GUARDS)
+        check_group(STABLE_NATIVE_ACTION_PUBLIC_SOURCE, STABLE_NATIVE_ACTION_PUBLIC_GUARDS)
         check_group(TRANSVERSAL_ACTION_PUBLIC_SOURCE, TRANSVERSAL_ACTION_PUBLIC_GUARDS)
         check_group(INSERTION_COMPOSITION_PUBLIC_SOURCE, INSERTION_COMPOSITION_PUBLIC_GUARDS)
         check_group(COALITION_OWNER_TRANSFER_SOURCE, COALITION_OWNER_TRANSFER_GUARDS)
@@ -10104,6 +10331,9 @@ def run(pattern=None, interface_dir=None):
         check_group(ATLAS_OWNER_DATA_PUBLIC_SOURCE, ATLAS_OWNER_DATA_PUBLIC_GUARDS)
         check_group(COMPLETE_ACTION_PUBLIC_SOURCE, COMPLETE_ACTION_PUBLIC_GUARDS)
         check_group(IMAGE_OBJECT_PUBLIC_SOURCE, IMAGE_OBJECT_PUBLIC_GUARDS)
+        check_group(IMAGE_DATA_PUBLIC_SOURCE, IMAGE_DATA_PUBLIC_GUARDS)
+        check_group(TRANSPOSAL_DATA_PUBLIC_SOURCE, TRANSPOSAL_DATA_PUBLIC_GUARDS)
+        check_group(ORDERED_DATA_PUBLIC_SOURCE, ORDERED_DATA_PUBLIC_GUARDS)
         check_group(IDENTITY_OBJECT_PUBLIC_SOURCE, IDENTITY_OBJECT_PUBLIC_GUARDS)
         check_group(IDENTITY_HOM_PUBLIC_SOURCE, IDENTITY_HOM_PUBLIC_GUARDS)
         check_group(PRIMITIVE_HOM_PUBLIC_SOURCE, PRIMITIVE_HOM_PUBLIC_GUARDS)

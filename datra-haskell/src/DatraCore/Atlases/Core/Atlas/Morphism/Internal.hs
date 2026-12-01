@@ -15,7 +15,8 @@
 -- | Symbolic Atlas syntax and checked endpoint observations.
 module Atlas.Morphism.Internal
   ( AtlasMorphism (..), AtlasMorphismImage (..), AtlasHom (..), AtlasEquality (..)
-  , withAtlasMorphismImage, materializedImageObject
+  , withAtlasMorphismImage, materializedImageObject, materializedImageSource
+  , materializedImageSourceOwner, materializedImageTargetOwner
   , identityAtlasHom, composeAtlasHoms, atlasHomFor, atlasHomTargetObjectEquality
   , identityAtlasMorphism, composeAtlasMorphisms, materializeAtlasHom, materializeAtlasHomObjects
   , atlasMorphismTargetWitness, targetAtlasWitness
@@ -32,59 +33,60 @@ import Atlas.Morphism
   ( AtlasMorphismAction, atlasMorphismSource, atlasMorphismTarget
   , identityAtlasMorphismAction, identityAtlasMorphismElements, composeAtlasMorphismActions, composeAtlasMorphismElements
   , mapAtlasMorphismActionElement, CompositeAtlasObjectMap, compositeActionObject
-  , mapAtlasMorphismActionObject )
+  , mapAtlasMorphismActionObject
+  , OwnedAtlasInsertion, ownedInsertionSourceOwner, ownedInsertionTargetOwner
+  , ownedInsertionSource, ownedInsertionTarget, ownedInsertionMapping )
 import Atlas.Witness.Internal
   (AtlasObjectEquality (..), withAtlasWitness, AtlasObject, AtlasObjectAtlasScope,
    AtlasObjectPaginationScope, AtlasObjectCellData, AtlasWitness, AtlasWitnessData (..),
    AtlasOwner, atlasOwner, atlasWitnessOwner, atlasWitnessData, atlasWitnessFor)
 import Data.Kind (Type)
-import DomanialInsertion (DomanialInsertion)
 import PageElements.Structure (PageElement, SomePageElement (..))
 import Atlas.Morphism.Equality.Internal (AtlasEquality (..))
 import Data.Type.Equality ((:~:) (Refl))
 import Control.Category (Category (..))
 import Prelude hiding ((.), id)
 
--- | The observable image of one source cell. Its target identity remains
--- existential, keeping the target cell and its correctly indexed data
--- insertion together.
-type role AtlasMorphismImage nominal nominal nominal nominal
-data AtlasMorphismImage
-  (targetScope :: Type)
-  (sourceCellData :: Type -> Type)
-  (targetCellData :: Type -> Type)
-  (sourceObject :: Type) where
-  AtlasMorphismImage
-    :: forall targetScope sourceCellData targetCellData sourceObject targetObject.
-       { materializedImageTarget :: PageElement targetScope targetObject
-       , materializedImageInsertion :: DomanialInsertion
-           (sourceCellData sourceObject) (targetCellData targetObject)
-       } -> AtlasMorphismImage targetScope sourceCellData targetCellData sourceObject
+-- | Keep the dependent target cell with the actual owners, source occurrence,
+-- and insertion between their accepted carriers.
+type role AtlasMorphismImage nominal nominal nominal nominal nominal nominal nominal
+data AtlasMorphismImage sa ta ss ts sd td source where
+  AtlasMorphismImage :: forall sa ta ss ts sd td source so sf to tf target.
+    OwnedAtlasInsertion sa ss sd so sf ta ts td to tf source target
+    -> AtlasMorphismImage sa ta ss ts sd td source
 
--- | Eliminate the hidden target-cell identity of a mapped Atlas cell.
+-- | Eliminate the target-cell index without discarding carrier membership.
 -- ALIGN: ATLAS-MATERIALIZED-IMAGE-ELIMINATION.
-{-@ withAtlasMorphismImage :: image:AtlasMorphismImage ts sd td source
-      -> (forall target.
-           occurrence:{PageElement ts target | SomePageElement occurrence == materializedImageObject image}
-           -> DomanialInsertion (sd source) (td target) -> result)
+{-@ withAtlasMorphismImage :: image:AtlasMorphismImage sa ta ss ts sd td source
+      -> (forall so sf to tf target.
+           packet:{OwnedAtlasInsertion sa ss sd so sf ta ts td to tf source target |
+             SomePageElement (ownedInsertionTarget packet) == materializedImageObject image
+             && ownedInsertionSource packet == materializedImageSource image
+             && atlasOwner (ownedInsertionSourceOwner packet) == materializedImageSourceOwner image
+             && atlasOwner (ownedInsertionTargetOwner packet) == materializedImageTargetOwner image}
+           -> result)
       -> result @-}
-withAtlasMorphismImage
-  :: AtlasMorphismImage
-       targetScope sourceCellData targetCellData sourceObject
-  -> (forall targetObject.
-        PageElement targetScope targetObject
-        -> DomanialInsertion
-             (sourceCellData sourceObject)
-             (targetCellData targetObject)
-        -> result)
+withAtlasMorphismImage :: AtlasMorphismImage sa ta ss ts sd td source
+  -> (forall so sf to tf target. OwnedAtlasInsertion sa ss sd so sf ta ts td to tf source target -> result)
   -> result
-withAtlasMorphismImage (AtlasMorphismImage target insertion) useImage =
-  useImage target insertion
+withAtlasMorphismImage (AtlasMorphismImage packet) useImage = useImage packet
 
 -- ALIGN: ATLAS-MATERIALIZED-IMAGE-OBJECT.
 {-@ reflect materializedImageObject @-}
-materializedImageObject :: AtlasMorphismImage ts sd td source -> SomePageElement ts
-materializedImageObject (AtlasMorphismImage target _) = SomePageElement target
+materializedImageObject :: AtlasMorphismImage sa ta ss ts sd td source -> SomePageElement ts
+materializedImageObject (AtlasMorphismImage packet) = SomePageElement (ownedInsertionTarget packet)
+
+{-@ reflect materializedImageSource @-}
+materializedImageSource :: AtlasMorphismImage sa ta ss ts sd td source -> PageElement ss source
+materializedImageSource (AtlasMorphismImage packet) = ownedInsertionSource packet
+
+{-@ reflect materializedImageSourceOwner @-}
+materializedImageSourceOwner :: AtlasMorphismImage sa ta ss ts sd td source -> AtlasOwner
+materializedImageSourceOwner (AtlasMorphismImage packet) = atlasOwner (ownedInsertionSourceOwner packet)
+
+{-@ reflect materializedImageTargetOwner @-}
+materializedImageTargetOwner :: AtlasMorphismImage sa ta ss ts sd td source -> AtlasOwner
+materializedImageTargetOwner (AtlasMorphismImage packet) = atlasOwner (ownedInsertionTargetOwner packet)
 
 type role AtlasMorphism nominal nominal nominal nominal nominal nominal
 data AtlasMorphism

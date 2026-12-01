@@ -159,6 +159,7 @@ library
         Pagination
         Atlas
         Atlas.Morphism
+        Atlas.Morphism.Data
         Atlas.Materialization
         Atlas.Witness
         Atlas.Presheaf

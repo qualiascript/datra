@@ -1,4 +1,4 @@
-.PHONY: check check-alignment coverage verify-liquid verify-liquid-focused docker-images docker-development docker-prod
+.PHONY: check check-alignment coverage verify-liquid verify-liquid-focused verify-liquid-plan docker-images docker-development docker-prod
 
 CABAL_PROJECT ?= cabal.project
 CABAL := cabal --project-file=$(CABAL_PROJECT)
@@ -6,6 +6,7 @@ RUNTIME_BUILD_DIR ?= dist-runtime
 RUNTIME_CABAL := $(CABAL) --builddir=$(RUNTIME_BUILD_DIR)
 CORE_TEST_PATTERN ?=
 MODULES ?=
+BINDERS ?=
 ifneq ($(wildcard ../.tools/z3-4.15.4/bin/z3),)
 export PATH := $(abspath ../.tools/z3-4.15.4/bin):$(PATH)
 endif
@@ -31,8 +32,10 @@ verify-liquid:
 
 # The driver checks only the selected modules' dependency closure and retains
 # refinement-sensitive cache entries separately from Cabal's complete build.
-verify-liquid-focused:
-	python3 ../scripts/check_liquid_modules.py $(MODULES)
+# BINDERS narrows proof diagnostics without certifying the target module.
+# The plan target reports cache misses without invoking the compiler.
+verify-liquid-focused verify-liquid-plan:
+	python3 ../scripts/check_liquid_modules.py $(MODULES) $(foreach binder,$(BINDERS),--binder $(binder)) $(if $(filter verify-liquid-plan,$@),--dry-run)
 
 docker-images: docker-development docker-prod
 

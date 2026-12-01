@@ -796,6 +796,20 @@ theorem toSemantics_comp {X Y Z : Atlas} (second : Transposal Y Z) (first : Tran
   apply Subtype.ext
   exact Hom.finiteSemantics_compose second.hom first.hom
 
+/-- The data image uses the included Hom and retains its actual owning
+allocations through the accepted insertion. -/
+-- ALIGN: ATLAS-TRANSPOSAL-DATA-IMAGE.
+def acceptedImage {SourceOwner TargetOwner : Type}
+    {X : AtlasAllocation SourceOwner} {Y : AtlasAllocation TargetOwner}
+    (f : Transposal X.toAtlas Y.toAtlas) (source : X.toAtlas.Element) :
+    Morphism.AcceptedImage X Y source := f.hom.materialize.acceptedImage source
+
+theorem acceptedImage_action {SourceOwner TargetOwner : Type}
+    {X : AtlasAllocation SourceOwner} {Y : AtlasAllocation TargetOwner}
+    (f : Transposal X.toAtlas Y.toAtlas) (source : X.toAtlas.Element) :
+    Morphism.acceptedImage (.primitive f.hom.materialize.action.normalized) source =
+      f.acceptedImage source := f.hom.materialize.accepted_normalized_action_image source
+
 end Transposal
 
 namespace TransposalAction

@@ -722,6 +722,7 @@ theorem stable_normalized_native_owners {Object : Type*}
 
 /-- All three inclusion stages preserve sequential execution, including failed
 inverse lookups and the exact accepted path, when stable syntax is normalized. -/
+-- ALIGN: ATLAS-STABLE-NORMALIZED-NATIVE-ACTION.
 theorem stable_normalized_native_actions {Object : Type*}
     {Stable Transversal Ordered Native : Object → Object → Type*} {Raw : Object → Type*}
     (transversalOperation : ∀ {X Y}, Stable X Y → AtlasHom Transversal X Y)

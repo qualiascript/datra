@@ -738,17 +738,17 @@
     },
     {
       "id": "ATLAS-MATERIALIZED-DATA-INTERPRETATION",
-      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Atlas/Morphism/Evaluation/Internal.hs",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Atlas/Morphism/Data.hs",
       "haskell_declaration": "mapAtlasMorphismData",
       "lean_namespace": "Datra.Executable.Atlas",
-      "lean_declaration": "Morphism.mapData_interpretation"
+      "lean_declaration": "Morphism.acceptedImage_interpretation"
     },
     {
       "id": "ATLASHOM-DATA-INTERPRETATION",
-      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Atlas/Morphism/Evaluation/Internal.hs",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Atlas/Morphism/Data.hs",
       "haskell_declaration": "mapAtlasHomData",
       "lean_namespace": "Datra.Executable.Atlas",
-      "lean_declaration": "Hom.mapData_interpretation"
+      "lean_declaration": "Hom.acceptedImage_interpretation"
     },
     {
       "id": "ATLAS-TRANSVERSAL-COVERED-IMAGE",
@@ -7866,15 +7866,15 @@
       "id": "ATLAS-MATERIALIZED-IMAGE-OBJECT",
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Atlas/Morphism/Internal.hs",
       "haskell_declaration": "materializedImageObject",
-      "lean_namespace": "Datra.Executable.Atlas",
-      "lean_declaration": "Morphism.imageObject"
+      "lean_namespace": "Datra.Executable.Atlas.Morphism",
+      "lean_declaration": "imageObject"
     },
     {
       "id": "ATLAS-MATERIALIZED-IMAGE-ELIMINATION",
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Atlas/Morphism/Internal.hs",
       "haskell_declaration": "withAtlasMorphismImage",
-      "lean_namespace": "Datra.Executable.Atlas",
-      "lean_declaration": "Morphism.withImage"
+      "lean_namespace": "Datra.Executable.Atlas.Morphism",
+      "lean_declaration": "withImage"
     },
     {
       "id": "ATLAS-MATERIALIZED-IDENTITY-OBJECTS",
@@ -8127,6 +8127,27 @@
       "haskell_declaration": "stableNativeOwnersObserved",
       "lean_namespace": "Datra.Executable.TransposalPath",
       "lean_declaration": "stable_native_owner_summary"
+    },
+    {
+      "id": "ATLAS-STABLE-NORMALIZED-NATIVE-ACTION",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/StableAtlasTransversal/Internal.hs",
+      "haskell_declaration": "composeStableAtlasTransversalsRetains",
+      "lean_namespace": "Datra.Executable.TransposalPath",
+      "lean_declaration": "stable_normalized_native_actions"
+    },
+    {
+      "id": "ATLAS-TRANSPOSAL-DATA-IMAGE",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransposal/Internal.hs",
+      "haskell_declaration": "mapAtlasTransposalData",
+      "lean_namespace": "Datra.Executable.Atlas.Transposal",
+      "lean_declaration": "acceptedImage"
+    },
+    {
+      "id": "ATLAS-ORDERED-DATA-IMAGE",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/OrderedAtlasTransposal/Internal.hs",
+      "haskell_declaration": "mapOrderedAtlasTransposalData",
+      "lean_namespace": "Datra.Executable.Atlas.OrderedTransposal",
+      "lean_declaration": "acceptedImage"
     }
   ],
   "modules": [
@@ -8255,6 +8276,9 @@
       ],
       "reflected": [
         "materializedImageObject",
+        "materializedImageSource",
+        "materializedImageSourceOwner",
+        "materializedImageTargetOwner",
         "composeAtlasHoms",
         "atlasHomFor",
         "morphismSourceOwner",
@@ -8434,6 +8458,7 @@
         "coherentInsertionAt",
         "coherentInsertionNaturalityAt",
         "rawCoherentNaturalityAt",
+        "ownedAtlasInsertion",
         "transportOwnedInsertion",
         "transportOwnedInsertionSelf",
         "coherencePacket",
@@ -8477,7 +8502,9 @@
       "measures": [
         "mapAtlasMorphismActionObject",
         "mapAtlasMorphismActionComponent"
-      ]
+      ],
+      "variances": [],
+      "refined_instances": []
     },
     {
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Chain/Internal.hs",
@@ -9342,7 +9369,8 @@
         "atlasHomTargetAgrees",
         "atlasHomMiddleValid",
         "atlasHomNextSourceValid",
-        "atlasTransposal"
+        "atlasTransposal",
+        "mapAtlasTransposalData"
       ],
       "lean_target": "Datra.Executable.Atlas.Transposal",
       "coverage": "partial",
@@ -9388,6 +9416,7 @@
         "withAtlasTransversalCoveredAction",
         "withAtlasTransversalCoveredImage",
         "identityAtlasTransversal",
+        "transversalIdentityNative",
         "transversalCompositeOwners",
         "composeAtlasTransversals",
         "transversalCompositeActions",
@@ -9401,7 +9430,8 @@
         "transversalIdentityFirstProof",
         "transversalIdentityFirstRetains",
         "rawTransversalIdentityFirst",
-        "atlasTransversalComposeOwned"
+        "atlasTransversalComposeOwned",
+        "mapAtlasTransversalData"
       ],
       "lean_target": "Datra.Executable.Atlas.Transversal",
       "coverage": "partial",
@@ -9417,7 +9447,8 @@
       ],
       "opaque_reflected": [
         "transversalImage",
-        "transversalImageFor"
+        "transversalImageFor",
+        "identityOrderedAtlasTransposal"
       ],
       "measures": [
         "atlasTransversalSize",
@@ -9461,7 +9492,8 @@
         "rawOrderedIdentitySecond",
         "orderedIdentityFirstRetains",
         "rawOrderedIdentityFirst",
-        "orderedAtlasTransposalLeftInverse"
+        "orderedAtlasTransposalLeftInverse",
+        "mapOrderedAtlasTransposalData"
       ],
       "lean_target": "Datra.Executable.Atlas.OrderedTransposal",
       "coverage": "partial",
@@ -9491,7 +9523,9 @@
         "ScopedInsertionPayload",
         "ScopedInsertionData",
         "CoalitionCodeFunctions",
-        "NormalizedStable"
+        "NormalizedStable",
+        "StableLeftNormalization",
+        "StableRightNormalization"
       ],
       "reflected": [
         "stableAtlasOrigin",
@@ -9504,6 +9538,7 @@
         "stableAtlasTransversalHom",
         "composeStableAtlasTransversals",
         "mapStableAtlasTransversalObject",
+        "stableAtlasTransversalPreimage",
         "stableCoalitionSourceOwner",
         "stableCoalitionTargetOwner",
         "stableActionForwardCode",
@@ -9532,6 +9567,11 @@
         "stableNativeOwnersAssociativity",
         "composeStableAtlasTransversals",
         "stableAtlasTransversalComposeOwned",
+        "stableCompositeActions",
+        "stableIdentityActions",
+        "nativeIdentityLeft",
+        "nativeIdentityRight",
+        "mapStableAtlasTransversalData",
         "stableCoalitionOwnersEmpty",
         "stableCoalitionOwnersAssociativity",
         "stableCompatibleAssociativity",
@@ -9564,17 +9604,22 @@
         "composeScopedData",
         "coalitionCodeFunctions",
         "codeCompositionAssociative",
+        "normalizationNativeOriginalObserved",
         "retainNormalization",
         "unchangedNormalization",
         "codeLeftIdentity",
         "codeRightIdentity",
         "codeReassociatedForward",
         "codeReassociatedInverse",
-        "identityLeftNormalization",
-        "identityRightNormalization",
+        "stableLeftNormalization",
+        "rawIdentityLeftNormalization",
+        "stableRightNormalization",
+        "rawIdentityRightNormalization",
+        "nativeReassociated",
         "reassociatedNormalization",
         "withNormalizedStable",
         "normalizedStableData",
+        "composeStableAtlasTransversalsRetains",
         "normalizedForwardCodes",
         "normalizedInverseCodes"
       ],
@@ -9585,14 +9630,17 @@
       "predicates": [
         "StableCoalitionValid",
         "StableNativeOwners",
+        "StableNativeAction",
+        "SameStableNativeActions",
         "StableCoalitionOwned",
-        "SameStableObservations",
+        "NormalizationObservations",
         "NormalizedComposition"
       ],
       "refinement_aliases": [
         "StableIdentityOwnersLaw"
       ],
       "opaque_reflected": [
+        "identityAtlasTransversal",
         "stableActionForwardFor",
         "stableCoalitionInsertionData",
         "normalizedStableData"
@@ -9605,7 +9653,8 @@
         "stableIsIdentity",
         "stableCoalitionOwnersCompatible",
         "stableCoalitionForwardCodes",
-        "stableCoalitionInverseCodes"
+        "stableCoalitionInverseCodes",
+        "normalizationNativeOriginal"
       ],
       "variances": [
         "ScopedInsertionPayload invariant invariant"
@@ -12280,7 +12329,8 @@
         "atlasTransposalComposeOwned",
         "atlasTransposalPathSource",
         "atlasTransposalCompositionOwners",
-        "atlasTransposalOwnersAssociativity"
+        "atlasTransposalOwnersAssociativity",
+        "mapAtlasTransposalData"
       ],
       "lean_target": "Datra.Executable.TransposalPath",
       "coverage": "partial",
@@ -12492,6 +12542,50 @@
       "measures": [],
       "variances": [],
       "refined_instances": []
+    },
+    {
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Atlas/Morphism/Data.hs",
+      "module": "Atlas.Morphism.Data",
+      "lean_target": "Datra.Executable.Atlas.Morphism",
+      "coverage": "partial",
+      "reflected": [],
+      "opaque_reflected": [],
+      "types": [],
+      "aliases": [],
+      "measures": [],
+      "predicates": [],
+      "refinement_aliases": [],
+      "embeddings": [],
+      "refinements": [
+        "mapAtlasMorphismData",
+        "materializedActionImage",
+        "mapAtlasHomData"
+      ],
+      "variances": [],
+      "refined_instances": []
+    },
+    {
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Atlas/Morphism.hs",
+      "module": "Atlas.Morphism",
+      "lean_target": "Datra.Executable.Atlas.Morphism",
+      "coverage": "partial",
+      "types": [],
+      "aliases": [],
+      "reflected": [],
+      "measures": [],
+      "predicates": [],
+      "refinement_aliases": [],
+      "embeddings": [],
+      "refinements": [],
+      "variances": [],
+      "refined_instances": [],
+      "opaque_reflected": [
+        "ownedInsertionSourceOwner",
+        "ownedInsertionTargetOwner",
+        "ownedInsertionSource",
+        "ownedInsertionTarget",
+        "ownedInsertionMapping"
+      ]
     }
   ],
   "trust_boundary": []

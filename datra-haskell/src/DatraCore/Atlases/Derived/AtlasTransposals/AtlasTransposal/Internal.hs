@@ -48,6 +48,8 @@ module AtlasTransposal.Internal
 import Atlas
   ( AtlasHom
   , AtlasMorphismImage
+  , materializedImageSource, materializedImageSourceOwner, materializedImageTargetOwner
+  , AtlasObjectAtlasScope
   , AtlasObjectCellData
   , AtlasObjectPaginationScope
   , AtlasWitness
@@ -288,14 +290,31 @@ mapAtlasTransposalArrow sourceWitness transposal =
   mapAtlasHomArrow sourceWitness (atlasTransposalHom transposal)
 
 -- | Apply the included Atlas arrow to a cell and its dependent datum.
+-- ALIGN: ATLAS-TRANSPOSAL-DATA-IMAGE.
+{-@ mapAtlasTransposalData :: witness:AtlasWitness source
+      -> arrow:{AtlasTransposal source target | atlasTransposalOwnersCompatible arrow
+           && (atlasTransposalSourceOwner arrow == Nothing
+                || atlasTransposalSourceOwner arrow == Just (atlasWitnessOwner witness))}
+      -> occurrence:PageElement (AtlasObjectPaginationScope source) object
+      -> {image:AtlasMorphismImage (AtlasObjectAtlasScope source) (AtlasObjectAtlasScope target)
+           (AtlasObjectPaginationScope source) (AtlasObjectPaginationScope target)
+           (AtlasObjectCellData source) (AtlasObjectCellData target) object |
+           materializedImageSource image == occurrence
+           && materializedImageSourceOwner image == atlasWitnessOwner witness
+           && materializedImageTargetOwner image
+                == atlasWitnessOwner (atlasTransposalTargetWitness witness arrow)} @-}
 mapAtlasTransposalData
   :: AtlasWitness source
   -> AtlasTransposal source target
   -> PageElement (AtlasObjectPaginationScope source) sourceObject
   -> AtlasMorphismImage
+       (AtlasObjectAtlasScope source)
+       (AtlasObjectAtlasScope target)
+       (AtlasObjectPaginationScope source)
        (AtlasObjectPaginationScope target)
        (AtlasObjectCellData source)
        (AtlasObjectCellData target)
        sourceObject
-mapAtlasTransposalData sourceWitness transposal =
-  mapAtlasHomData sourceWitness (atlasTransposalHom transposal)
+mapAtlasTransposalData sourceWitness transposal source =
+  atlasTransposalHomOwned sourceWitness transposal `seq`
+  mapAtlasHomData sourceWitness (atlasTransposalHom transposal) source

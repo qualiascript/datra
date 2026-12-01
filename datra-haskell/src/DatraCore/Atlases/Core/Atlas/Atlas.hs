@@ -24,6 +24,8 @@ module Atlas
   , AtlasMappedObject
   , IdentityAtlasObjectMap
   , AtlasMorphismImage
+  , OwnedAtlasInsertion, ownedInsertionSourceOwner, ownedInsertionTargetOwner
+  , ownedInsertionSource, ownedInsertionTarget, ownedInsertionMapping
   , AtlasObject
   , AtlasObjectEquality (..)
   , AtlasObjectAtlasScope
@@ -88,6 +90,7 @@ module Atlas
   , atlasObjectMap
   , withAtlasMorphismImage
   , materializedImageObject
+  , materializedImageSource, materializedImageSourceOwner, materializedImageTargetOwner
   , atlasMorphism
   , atlasMorphismPagination
   , mapAtlasMorphismElement
@@ -180,6 +183,8 @@ import Atlas.Morphism
   , atlasMorphismObjectMapWitness
   , normalizeAtlasMorphismAction
   , normalizeAtlasMorphismActionRetains
+  , OwnedAtlasInsertion, ownedInsertionSourceOwner, ownedInsertionTargetOwner
+  , ownedInsertionSource, ownedInsertionTarget, ownedInsertionMapping
   )
 import Atlas.Witness
   ( AtlasObjectEquality (..), AtlasObject, AtlasObjectAtlasScope, AtlasObjectPaginationScope, AtlasObjectCellData
@@ -188,11 +193,14 @@ import Atlas.Materialization (atlasMorphism, identityAtlasMorphism, composeAtlas
 import Atlas.Morphism.Internal
   ( AtlasMorphism, AtlasMorphismImage, AtlasHom, identityAtlasHom, composeAtlasHoms
   , atlasHomFor, atlasHomTargetObjectEquality
-  , withAtlasMorphismImage, materializedImageObject, withAtlasMorphismAction, mapAtlasMorphismObject )
+  , withAtlasMorphismImage, materializedImageObject, materializedImageSource
+  , materializedImageSourceOwner, materializedImageTargetOwner
+  , withAtlasMorphismAction, mapAtlasMorphismObject )
 import Atlas.Morphism.Evaluation.Internal
   ( atlasMorphismPagination, atlasHomPagination
-  , mapAtlasHomElement, mapAtlasHomArrow, mapAtlasHomData
-  , mapAtlasMorphismArrow, mapAtlasMorphismData, mapAtlasMorphismElement )
+  , mapAtlasHomElement, mapAtlasHomArrow
+  , mapAtlasMorphismArrow, mapAtlasMorphismElement )
+import Atlas.Morphism.Data (mapAtlasMorphismData, mapAtlasHomData)
 
 import qualified PageElements as Elements
 import PageElements.Structure (PageElement, SomePageElement (..), PageElementArrow, pageElementPage, pageElementPosition,

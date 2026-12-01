@@ -39,6 +39,7 @@ module AtlasCoveredPageElement
   , atlasCoveredAt
   , withAtlasCoveredPageElement
   , coveredPageElementValid
+  , coveredPageElementOwnersAgree
   , coveredPageElementSource
   , withAtlasCoveredPageElementOf
   , atlasCoveredPageElementWitness
@@ -77,10 +78,21 @@ import AtlasCoveredPageElement.Internal
 
 import qualified AtlasCoveredPageElement.Internal as Internal
 import Atlas (Atlas, AtlasObject, atlasAcceptsDatum, mapAtlasData, normalizeAtlasElement)
+import Atlas.Witness (atlasOwner)
 import AtlasExtent (cellTraceValid)
 import PageElements.Structure (PageElement, SomePageElement (..), PageElementArrow, arrowSource, arrowTarget)
 import DomanialInsertion.Core (applyInsertion)
 import Numeric.Natural (Natural)
+
+-- | Equal complete owners define the same covered-data domain, including
+-- rejection of invalid payloads and stale cached witnesses.
+-- ALIGN: ATLAS-COVERED-OWNER-DOMAIN.
+{-@ ple coveredPageElementOwnersAgree @-}
+{-@ coveredPageElementOwnersAgree :: first:Atlas a s d o f
+      -> second:{Atlas a s d o2 f2 | atlasOwner second == atlasOwner first}
+      -> {coveredPageElementValid first == coveredPageElementValid second} @-}
+coveredPageElementOwnersAgree :: Atlas a s d o f -> Atlas a s d o2 f2 -> ()
+coveredPageElementOwnersAgree _ _ = ()
 
 -- | Retain coverage evidence for the exact cell and datum it certifies.
 -- ALIGN: ATLAS-COVERED-BY-WITNESS.

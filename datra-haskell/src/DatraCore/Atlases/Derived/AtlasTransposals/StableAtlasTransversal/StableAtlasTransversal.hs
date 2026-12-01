@@ -26,6 +26,7 @@ module StableAtlasTransversal
   -- pointwise forward and inverse observations alongside the endpoint owners.
   , identityStableAtlasTransversal
   , composeStableAtlasTransversals, stableAtlasTransversalComposeOwned
+  , composeStableAtlasTransversalsRetains
   , normalizedForwardCodes, normalizedInverseCodes
   , mapStableAtlasTransversalObject
   , stableAtlasTransversalPreimage
@@ -42,6 +43,7 @@ module StableAtlasTransversal
 import StableAtlasTransversal.Internal
   ( StableAtlasTransversal
   , composeStableAtlasTransversals, stableAtlasTransversalComposeOwned
+  , composeStableAtlasTransversalsRetains
   , normalizedForwardCodes, normalizedInverseCodes
   , identityStableAtlasTransversal
   , mapStableAtlasTransversalArrow

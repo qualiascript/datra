@@ -197,6 +197,20 @@ theorem toSemantics_comp {X Y Z : Atlas} (second : OrderedTransposal Y Z) (first
   | primitive _ _ => cases second <;> simp [comp]
   | composite middle first ih _ => cases second <;> simp_all [comp, Category.assoc]
 
+/-- The data image uses the included Hom and retains its actual owning
+allocations through the accepted insertion. -/
+-- ALIGN: ATLAS-ORDERED-DATA-IMAGE.
+def acceptedImage {SourceOwner TargetOwner : Type}
+    {X : AtlasAllocation SourceOwner} {Y : AtlasAllocation TargetOwner}
+    (f : OrderedTransposal X.toAtlas Y.toAtlas) (source : X.toAtlas.Element) :
+    Morphism.AcceptedImage X Y source := f.underlying.hom.materialize.acceptedImage source
+
+theorem acceptedImage_action {SourceOwner TargetOwner : Type}
+    {X : AtlasAllocation SourceOwner} {Y : AtlasAllocation TargetOwner}
+    (f : OrderedTransposal X.toAtlas Y.toAtlas) (source : X.toAtlas.Element) :
+    Morphism.acceptedImage (.primitive f.underlying.hom.materialize.action.normalized) source =
+      f.acceptedImage source := f.underlying.hom.materialize.accepted_normalized_action_image source
+
 end OrderedTransposal
 end Datra.Executable.Atlas
 

@@ -224,23 +224,54 @@ and equality of their actual intermediate owners. The public
 `MorphismCompatible` predicate exposes this premise without a runtime equality
 test on function-valued owners. Materialization requires compatibility and
 source-owner agreement; native and ordered inclusion derive both from their
-retained owner certificates. The native raw object map must still be identified
-with its included Hom. Nominal type equality alone does not establish these
+retained owner certificates. Their checked object observers equate raw execution
+with the included Hom under compatibility, source-owner agreement, and accepted
+source-input premises. Nominal type equality alone does not establish these
 agreements.
 The complete-action evaluator also supplies a pointwise certificate equating
 its normalized object map with `mapAtlasMorphismObject`, the recursive observer
 of materialized syntax. Composition derives this certificate from the actual
 combined action and the two subtree certificates. The public evaluator callback
 retains the certificate alongside its source and target owners. Lean proves the
-corresponding projection of complete-action evaluation. Agreement with Haskell's
-dependent data-image evaluator remains a separate representation obligation.
+corresponding projection of complete-action evaluation. `Atlas.Morphism.Data`
+evaluates dependent images through this same complete action. Each image keeps
+its original source occurrence, existential target, and actual source and target
+owners in an `OwnedAtlasInsertion`; the insertion's domain and codomain are the
+owners' accepted data carriers. The checked image eliminator retains all four
+observations. Materialized evaluation requires compatible intermediate owners;
+symbolic evaluation additionally requires its supplied source witness to own the
+Hom. Lean's `Morphism.AcceptedImage` fixes these allocations and occurrences in
+its indices. Reindexing through `acceptedCarrierEquiv` preserves both raw
+callbacks, including failed preimages. Lean proves equality of the whole image
+from the normalized complete action and the recursive model, and connects its
+forward data action to finite semantics. Derived coverage and Charter assembly
+must still establish their callers' compatibility and accepted-input premises.
+The checked data module verifies 25 constraints, and the public Atlas facade
+verifies 184. Two public-client baselines and nineteen rejection cases cover
+image observations, accepted forward and inverse data, the left inverse, and
+owner compatibility, including symbolic evaluation with its owning witness. The
+public Atlas interface re-exports these contracts directly from the checked data
+module. Twenty-seven focused Atlas, Charter, and Dominion-inclusion
+runtime tests pass, including retained source occurrences and inverse lookups.
+Native and ordered data-evaluation wrappers also retain the original source
+occurrence and both owners under the public `TransposalOwnedBy` premise. The
+native facade states its target equation using the public target-witness
+function. Their full implementation checks verify 115 and 230 constraints;
+the facades verify 84 and 19. Two public payload baselines and twelve rejection
+cases check owner retention and accepted input/output data through the returned
+insertion. Abstract cell-data families carry their source-membership premise as
+an explicit proposition, so the premise survives type-family refinement
+handling. Lean's native and ordered accepted-image definitions use the included
+Hom and prove agreement with its normalized complete action. Coverage,
+transversal, stable, and cartographic callers still need their assembly contracts
+and a dependency refresh against this image layer.
 The typed normalized primitive output retains its exact erased object image.
 Materialized identity observation uses the owner's raw normalization directly;
 the complete identity action is proved to produce the same occurrence. A
 checked identity-case observation retains this equation for the actual stored
 owner, and materialization preserves the identity-case classification. Dependent
-image elimination retains its exact target observation through the public
-interface; the object projection of the data evaluator uses that observation.
+image elimination retains the source, target, and both owners through the public
+interface; the object projection of the data evaluator uses the target observation.
 `atlasMorphismSourceWitness` and `sourceAtlasWitness` recover the actual source
 structurally, without evaluating a complete action or requiring compatible
 intermediate owners. Primitive syntax supplies its stored source, identity
@@ -601,8 +632,10 @@ Public-client checks derive all three sequential equations and reject a
 contradiction of each. The focused runtime regression checks identity removal
 and reassociation on accepted and out-of-domain inputs, including rejected
 inverse lookups. All five transposal/transversal runtime tests pass.
-Stable and derived callers still need the constructor and execution contracts,
-and dependent data-image and accepted-carrier bridges remain separate obligations.
+Stable inclusion and normalization retain these constructor and execution
+contracts through all three layers. Derived callers still need their assembly
+contracts, including compatibility and accepted-input premises for the checked
+dependent data-image evaluator.
 The image operation retains the dependent target cell and datum before
 the public coverage constructor packages them. Their shared primitive mapper
 retains validity for the action's stored target Atlas and the exact witness
@@ -899,6 +932,34 @@ contracts and reject missing endpoint or intermediate ownership, omitted origin
 preservation, a substituted transversal, contradictory Hom ownership, and
 unaccepted source elements. The coalition inverse and canonical-domain rejection
 checks also retain their obligations through the indexed action package.
+Stable normalization preserves the source owner, target owner, and complete
+join-compatibility certificate of its native inclusion. Structural owner summaries
+agree with the actual inclusion through the transversal and ordered layers, and
+the normalization packet retains those summaries through identity removal and
+reassociation. The identity proofs consume the lower layer's checked public
+certificates explicitly. The owning composition lemma joins the second arrow at
+the first arrow's recovered native target witness, supplying the composed Hom
+observers' ownership premises. Lean proves the matching three-stage inclusion
+and owner-preservation equations. Public-client checks accept ownerless identities
+and owned normalized compositions, and reject changed endpoints, incompatible
+joins, missing constituent ownership, a substituted middle witness, and false Hom
+object-agreement conclusions.
+Lean's raw forward, partial-inverse, and path normalization theorem is checked.
+The Haskell normalization packet also carries a pointwise native-action
+certificate relating its result to the original tree. Identity-law
+records retain the caller's endpoint indices, and reassociation uses the public
+transversal and native execution laws. The public
+`composeStableAtlasTransversalsRetains` observer exposes these three execution
+obligations together. Complete module verification checks 1,179 constraints and
+refreshes the public facade. Four stable public-client baselines and twenty-one
+rejection cases cover native execution, native ownership, coalition ownership,
+and coalition code composition. The raw execution check explicitly observes the
+intermediate public map before applying the path-acceptance equation. The
+underlying transversal execution checks also pass. Fourteen focused core runtime
+tests pass, including both stable identity positions, reassociation, primitives
+whose native inclusion is an identity-only tree, failed inverse lookups, and
+rejected source paths. These execution laws do not discharge derived callers' compatibility and
+accepted-input obligations for dependent data-image evaluation.
 A primitive stable action stores its source
 Atlas together with an insertion restricted to that Atlas's valid canonical
 coalitions. The stored forward function is exactly the coalition mapper, and
@@ -2226,9 +2287,22 @@ The alignment is complete when all of the following hold:
    callers. Stable primitive construction retains the exact supplied transversal
    and checks its endpoint ownership alongside its origin and coalition-inverse
    laws; the stable Hom observers reuse the underlying execution proofs. Stable
-   normalization still needs the corresponding native execution and ownership
-   contracts. The dependent data-image and accepted-carrier bridges remain separate
-   obligations.
+   normalization preserves native endpoints and compatibility, and its owning
+   composition lemma supplies the Hom observers' premises using the recovered
+   intermediate witness. Haskell and Lean also check stable native
+   execution-normalization for forward execution, partial inverses, and path
+   acceptance. The dependent data-image evaluator retains its accepted carriers
+   and actual owners. Carry its compatibility, source-owner, and accepted-input
+   premises through derived callers, retaining their payload invariants and
+   actual intermediate owners.
+   In coverage assembly, retain the source owner as well as the target owner of
+   the covered-data map. A primitive coverage callback is required on data
+   certified for that source; composition must transfer coverage validity across
+   equal intermediate owners. Use the certified covered-element eliminator when
+   applying a dependent insertion, so raw existential unpacking cannot discard
+   the membership premise. Preserve image metadata when nominal object types
+   are reduced to their scope and data-family indices. The final covered-action
+   eliminator must expose the actual target owner to Coalition and Charter callers.
 2. Complete the Charter and Dominion-inclusion assembly contracts using these
    execution guarantees and the checked Coalizing identity/composition laws,
    while preserving their existing Lean interpretation and inverse laws.
@@ -2247,8 +2321,19 @@ excluded validation without retrying it or attempting the module-loading repair.
 This restriction does not apply to unrelated work.
 
 Use focused positive and rejection checks while completing each construction.
-For iterative LiquidHaskell checks, run the selected public module through the
-dependency-aware verifier, then select its public rejection checks:
+During proof development, diagnose only the definitions being changed. Check the
+complete public module and its rejection checks once that proof works, rather
+than after every intermediate edit. Preview the dependency cache before an
+expensive check:
+
+```sh
+make -C datra-haskell verify-liquid-plan MODULES=AtlasTransversal.Internal
+make -C datra-haskell verify-liquid-focused MODULES=AtlasTransversal.Internal BINDERS='composeTransversalCoveredActions withAtlasTransversalCoveredAction'
+```
+
+At a completed construction, run the selected public module through the
+dependency-aware verifier, then select its public rejection checks and relevant
+runtime tests:
 
 ```sh
 make -C datra-haskell verify-liquid-focused MODULES=StableAtlasTransversal
@@ -2265,10 +2350,30 @@ and compiler configuration in the cache key. Failed checks invalidate their cach
 Select public facades as targets so their refinements are refreshed before client
 checks. Temporary rejection-test sources are removed after use.
 
+For proof debugging within a large module, select explicitly typed top-level
+binders without certifying the whole module:
+
+```sh
+python3 scripts/check_liquid_modules.py StableAtlasTransversal.Internal --binder nativeIdentityLeft --binder nativeIdentityRight
+```
+
+This diagnostic mode verifies or reuses dependencies normally, but compiles the
+target in a temporary directory and never updates its cached interfaces or
+success stamp. The temporary directory is removed on success or failure. A
+successful diagnostic is not a full-module verification result: run the selected
+public facade's full check before its public-client checks.
+
 Runtime checks use the separate ignored `datra-haskell/dist-runtime` build cache;
 switching between them and LiquidHaskell checks must not reconfigure the same
 artifacts. Keep these build caches across iterations. Use targeted Lean builds
-for the changed executable modules. Reserve complete-library proof builds and
+for the changed executable modules, for example
+`LEAN_NUM_THREADS=1 ELAN_HOME="$PWD/.elan" .elan/bin/lake build Executable.Atlas.Coverage`
+from the repository root. A runtime test-name filter limits executed tests; it
+does not narrow Cabal's library dependency graph. Run runtime checks after
+executable changes or a completed construction, rather than after edits confined
+to LiquidHaskell annotations. Binder diagnostics still need GHC to compile the
+target module, but avoid verifying every unrelated definition in it. Keep one
+compiler job active at a time. Reserve complete-library proof builds and
 the preprint build for final validation, rather than repeating them after each
 change. Final LiquidHaskell verification
 must use fresh `datra-haskell` library artifacts to check the complete dependency

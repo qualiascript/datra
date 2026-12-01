@@ -1,6 +1,11 @@
 {-# LANGUAGE CPP #-}
 #include "../../../LiquidPlugin.h"
 {-@ LIQUID "--reflection" @-}
+{-@ opaque-reflect ownedInsertionSourceOwner @-}
+{-@ opaque-reflect ownedInsertionTargetOwner @-}
+{-@ opaque-reflect ownedInsertionSource @-}
+{-@ opaque-reflect ownedInsertionTarget @-}
+{-@ opaque-reflect ownedInsertionMapping @-}
 
 -- | Checked primitive morphisms between the owning accepted data carriers.
 -- Naturality observations require valid owning arrows and accepted source data.
@@ -35,6 +40,9 @@ module Atlas.Morphism
   , normalizedActionObject
   , normalizeAtlasMorphismAction
   , normalizeAtlasMorphismActionRetains
+  , OwnedAtlasInsertion, ownedAtlasInsertion
+  , ownedInsertionSourceOwner, ownedInsertionTargetOwner
+  , ownedInsertionSource, ownedInsertionTarget, ownedInsertionMapping
   ) where
 
 import Atlas.Morphism.LiquidInternal
@@ -68,4 +76,7 @@ import Atlas.Morphism.LiquidInternal
   , normalizedActionObject
   , normalizeAtlasMorphismAction
   , normalizeAtlasMorphismActionRetains
+  , OwnedAtlasInsertion, ownedAtlasInsertion
+  , ownedInsertionSourceOwner, ownedInsertionTargetOwner
+  , ownedInsertionSource, ownedInsertionTarget, ownedInsertionMapping
   )
