@@ -21,6 +21,7 @@ module Evaluation.Expression
   , interpretExpressionReason
   , interpretClosedExpression
   , interpretClosedWithDeclarations
+  , dependentDeclarationFamilyValueForBindings
   , interpretedValueKind
   , interpretedValueHasTotalMap
   , interpretedCanonicalResult
@@ -440,6 +441,23 @@ dependentDeclarationFamilyForScope reduction resolving entries = do
       (\declaration -> dependentDeclarationContainsName
         reduction resolving declaration name)
       (dependentDeclarationCandidates name layer)
+
+-- | Project ordinary declaration bindings through the same complete-family
+-- machinery used by contextual @this@. Bootstrap hosts use this boundary so
+-- they do not construct a parallel named namespace or reproduce declaration
+-- selection semantics.
+dependentDeclarationFamilyValueForBindings
+  :: [DependentDeclarationBinding]
+  -> Either InterpretingError InterpretedValue
+dependentDeclarationFamilyValueForBindings bindings = do
+  family <- dependentDeclarationFamilyForScope
+    UnrestrictedReduction [] scoped
+  dependentDeclarationFamilyValue family
+  where
+    scope = extendDependentDeclarations bindings (rootScope ())
+    scoped = case scopeDependentDeclarationLayers scope of
+      layer : _ -> dependentDeclarationLayerMembers layer
+      [] -> []
 
 -- A finite access into a productive recursive map only needs finitely many
 -- unfoldings. Both comma concatenation and semicolon sequencing delegate back

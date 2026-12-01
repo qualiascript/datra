@@ -16,18 +16,16 @@ import DatraLanguage.AST
   , SimpleIdentifierString (SimpleIdentifierString)
   , StringTemplateInterpolation (StringTemplateInterpolation)
   , literalIdentifierExpression
-  , literalIdentifierName
   )
 import DatraTypes
 import DatraTypes.Scope (DependentDeclarationBinding, Scope)
+import Evaluation.Expression
+  ( dependentDeclarationFamilyValueForBindings )
 import Evaluation.Scope
   ( evaluatedDependentDeclarationBinding
   , extendDependentDeclarations
   , rootScope
   )
-import Evaluation.Scope.DependentDeclarations
-  ( dependentDeclarationFamilyValue )
-import DatraOrdinal (finiteOrdinal, naturalAtOrdinal)
 
 datraDeclaration :: Either InterpretingError DependentDeclarationBinding
 datraDeclaration = evaluatedDependentDeclarationBinding
@@ -43,11 +41,8 @@ datraScope :: salt -> Either InterpretingError Scope
 datraScope salt = installDatraDeclaration (rootScope salt)
 
 datraValue :: Either InterpretingError InterpretedValue
-datraValue = dependentDeclarationFamilyValue family
-  where
-    family = DependentDeclarationFamily
-      (const (Right datraDeclarations))
-      (Just (namedDeclarationsView namedValues))
+datraValue = dependentDeclarationFamilyValueForBindings
+  (map evaluatedDependentDeclarationBinding datraDeclarations)
 
 datraDeclarations :: [EvaluatedDependentDeclaration]
 datraDeclarations =
@@ -65,17 +60,6 @@ datraDeclarations =
       beginHead
       []
       (NativeDependentDeclarationHook ExpressionBlockDeclarationHook)
-  ]
-
-namedValues :: [(String, InterpretedValue)]
-namedValues =
-  [ (name, withCanonicalValueName identifier value)
-  | declaration <- datraDeclarations
-  , DeclarationVal `elem` evaluatedDependentDeclarationModifiers declaration
-  , Just identifier@(SimpleIdentifierString name) <-
-      [literalIdentifierName (evaluatedDependentDeclarationHead declaration)]
-  , InterpretedDependentDeclarationValue value <-
-      [evaluatedDependentDeclarationImplementation declaration]
   ]
 
 valType :: String -> InterpretedValue -> EvaluatedDependentDeclaration
@@ -103,23 +87,3 @@ beginHead = IdentifierExpressionBody (StringTemplate
     literal = StringTemplateInterpolation . AsciiStringLiteral
     capture = StringTemplateInterpolation
     reference = IdentifierReference . SimpleIdentifierString
-
-namedDeclarationsView :: [(String, InterpretedValue)] -> NamedMapView
-namedDeclarationsView values = namedMapView
-  (finiteOrdinal (fromIntegral (length members)))
-  memberAt
-  memberByName
-  (fmap (maybe False (const True)) . memberByName)
-  where
-    members = [NamedMember name value | (name, value) <- values]
-    memberAt position = Right $ do
-      index <- naturalAtOrdinal position
-      if index < fromIntegral (length members)
-        then Just (members !! fromIntegral index)
-        else Nothing
-    memberByName name = Right (select members)
-      where
-        select [] = Nothing
-        select (member : remaining)
-          | namedMemberName member == name = Just member
-          | otherwise = select remaining
