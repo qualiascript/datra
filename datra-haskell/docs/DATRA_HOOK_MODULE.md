@@ -57,10 +57,10 @@ The implementation builds on these existing abstractions:
   already interpreted value or a typed native hook.
 - syntax rewriting reads the same dependent declarations and declaration
   layers as evaluation; it has no parallel syntax scope.
-- `this` is constructed through `scopeEntriesValue` and carries one
-  dependent-declaration-family capability. The named-map and collection views
-  are projections of that capability; neither projection is the declaration
-  identity.
+- `this` is constructed directly from its scoped dependent declarations and
+  carries one `DependentDeclarationFamily`. The named-map and collection views
+  are projections of that family; neither projection is the declaration
+  identity or an authority from which declarations are reconstructed.
 - contextual values are represented by contextual levels plus ordinary
   protected dependent declarations.
 
@@ -92,6 +92,93 @@ and evaluated implementations. It changes only how an evaluated implementation
 is materialized and does not define another matcher, binding, runtime
 declaration, syntax rule, or scope representation. Every implementation uses
 the same declaration selection and prepared captures.
+
+### Selected branches are transparent value envelopes
+
+`EvaluatedDependentDeclaration` is a complete declaration-family entry. It
+retains the declaration head, modifiers, and evaluated implementation needed by
+scope opening and import. It is never wrapped in an `InterpretedValue` merely so
+that named lookup can return it.
+
+`EvaluatedDependentDeclarationBranch` is different: it is one already-selected
+descriptor branch whose template and capture schemas have been prepared. A
+selected branch is represented by one explicit `ValueForm` constructor for
+both evaluated implementation subforms:
+
+```text
+ValueForm
+  = ...
+  | DependentDeclarationBranchForm
+      EvaluatedDependentDeclarationBranch
+```
+
+The branch retains its evaluated implementation:
+
+```text
+EvaluatedDependentDeclarationBranch
+  { template
+  , captures
+  , implementation
+  }
+```
+
+`InterpretedValue` stores this in a private `interpretedStoredForm` field. The
+public `interpretedForm` operation is the only ordinary observation of that
+field and projects the operational form:
+
+1. any non-branch form is returned directly;
+2. a branch with an interpreted implementation recursively returns the
+   implementation value's operational form; and
+3. a branch with a native hook returns the stored
+   `DependentDeclarationBranchForm`, because it has no interpreted payload.
+
+Consequently ordinary function inspection, overload selection, specification,
+argument presentation, type-family decisions, map behavior, and rendering do
+not each acquire an interpreted-branch case. They continue to consume the
+operational form through `interpretedForm`. Only application and the few
+stored-form construction operations inspect a branch directly. The private
+stored-form field is not exported as a record updater; callers cannot bypass
+the projection or discard a branch through a direct update.
+
+Every operation which changes an operational form uses one centralized
+branch-preserving transformation. For an interpreted branch it transforms the
+implementation payload inside `DependentDeclarationBranchForm` while retaining
+the selected branch. For an ordinary value it transforms the stored form. A
+native branch has no underlying operational form to transform. No form-writing
+operation can silently replace a branch with its payload.
+
+Application projects a type-safe sum from the envelope:
+
+```text
+DependentDeclarationBranchApplication
+  = ApplyInterpretedDeclarationBranch InterpretedValue
+  | InvokeNativeDeclarationBranch
+      [EvaluatedDeclarationCapture]
+      NativeDeclarationHook
+```
+
+The interpreted alternative removes only `DependentDeclarationBranchForm` from
+the current value and then follows ordinary eager argument evaluation and
+`applyFunction`. It must retain protection, specification evidence, mapped
+views, and other transformations accumulated on that current value; it must
+not return a stale copy of the originally attached payload. The native
+alternative prepares raw syntax captures and invokes the typed hook without
+evaluating those captures.
+
+For a native implementation, `DependentDeclarationBranchForm` is not an opaque
+declaration value or an ordinary function containing a hidden hook. It is the
+honest operational form of a selected branch which has no interpreted payload.
+Its semantic identity is structural and includes the hook, selected template,
+capture names, capture schema semantics, and capture-bound semantics. It is
+non-renderable, has no ordinary `EvaluatedFunction`, is not coalizable, and has
+indeterminate map length. Interpreted branches render only through their
+underlying value; an expression-block value itself remains non-renderable.
+
+There is no `DependentDeclarationForm`, declaration-wrapper semantics,
+`makeDependentDeclarationValue`, `interpretedDependentDeclaration`, opaque
+branch shell, or declaration-specific unwrapping in named lookup. Concrete
+members contain their ordinary values directly. Only selected descriptor
+members carry the branch envelope.
 
 ### An execution block is a closed computation
 
@@ -192,11 +279,11 @@ evaluate source
   -> install ordinary dependent declarations
 ```
 
-The dependent-declaration-family view produced by `scopeEntriesValue` is the
-canonical capability for this operation. It enumerates complete declaration
-descriptors by declaration head, not by concrete member name, so it can retain
-both a declaration such as `Std` and an unnamed template declaration such as
-``begin %_Block? yield %_Expr``. `NamedMapView` and
+`DependentDeclarationFamily` is the canonical capability for this operation.
+It is built directly from scoped declarations and enumerates complete
+declaration descriptors by declaration head, not by concrete member name, so
+it can retain both a declaration such as `Std` and an unnamed template
+declaration such as ``begin %_Block? yield %_Expr``. `NamedMapView` and
 `Collection _DeclarationEntry` are Datra-visible projections of that family,
 not a second namespace, declaration layer, or source of declaration identity.
 If opening needs more semantic evidence, that evidence is added to the family
@@ -422,13 +509,51 @@ Workstream checkpoint tests cover source position, block-wide `let`, recursion,
 transitive and private dependencies, shared qualified prefixes, written-path
 retention, and `_this`/`_it` depth without reconstructed contextual declarations.
 
-#### 3. Add typed hooks and declarative `begin`
+#### 3. Finalize selected branches, typed hooks, and declarative `begin`
 
-Add the typed Haskell-hook case to `DependentDeclarationImplementation`. Hook
-identity is structural and typed. Hook invocation receives the same prepared raw
-expression captures and ordinary capture bindings as a retained source
-implementation; it does not introduce another matcher, binding type, syntax
-scope, or declaration layer.
+Keep `DependentDeclarationImplementation` divided only into source and
+evaluated implementations. Finalize the evaluated implementation as the sum of
+an already interpreted value and a typed native hook. Hook identity is
+structural and typed. Hook invocation receives the same selected branch and
+uses the same declaration matching and branch preparation as the
+retained-source path. Its prepared captures retain raw syntax instead of
+evaluating it. The hook does not introduce another matcher, binding type,
+syntax scope, declaration layer, or stored application abstraction.
+
+Implement the transparent representation defined above and connect all of its
+production consumers in one workstream:
+
+1. rename the stored form field to private `interpretedStoredForm` and retain
+   `interpretedForm` as the total operational-form projection;
+2. add `DependentDeclarationBranchForm EvaluatedDependentDeclarationBranch` to
+   `ValueForm` and use it for both interpreted and native selected descriptors;
+3. add one branch-preserving operational-form transformation and migrate every
+   direct form writer to it;
+4. project the type-safe interpreted/native application sum at the expression
+   application boundary;
+5. make concrete declaration members carry their ordinary payload directly;
+6. make source-evaluated and already-evaluated descriptor members use the same
+   branch constructor; and
+7. delete the whole-declaration value wrapper, opaque native shell, record
+   capability, named-lookup unwrapping, and descriptor-specific member helpers
+   in the same cutover.
+
+Constructing an interpreted branch copies the payload's current value
+capabilities and replaces only its private stored form with
+`DependentDeclarationBranchForm`; the branch's interpreted implementation
+remains the source of the projected operational form. Projecting its
+application replaces only that stored branch form on the current outer value.
+The resulting ordinary value therefore uses the payload's operational form
+together with the current value's protection, specification evidence, map
+views, and other capabilities. This is the single place where an interpreted
+selected branch becomes an ordinary callable.
+
+The interpreted application alternative demands its argument and delegates to
+ordinary `applyFunction` with the current operational payload. The native
+alternative alone decodes the raw application syntax and invokes the hook.
+Native-hook dispatch exists only at this selected-branch application boundary;
+it does not appear in `EvaluatedFunction`, function semantics, rendering,
+named-map machinery, or module loading.
 
 Build `DatraDependentFamilyHooks` as an ordinary dependent declaration named
 `datra`. Its value exposes hook declarations through the canonical
@@ -460,7 +585,22 @@ does not acquire a separate resource AST or an implicit block wrapper.
 Workstream checkpoint tests compare retained, evaluated, and hooked
 implementations of the same declaration head; cover selection, capture
 preparation, piping, optional names, specification, subfederation, protection,
-and shadowing; and prove that the hook captures without evaluation.
+and shadowing; and prove that the hook captures without evaluation. Pure
+`DatraTypes` tests additionally prove that an interpreted branch has the same
+operational form, type, semantics, function signature, overload alternatives,
+and rendering as its payload; branch-preserving transformations cannot discard
+the envelope; removing the envelope returns the transformed current payload
+rather than the original payload; native semantic identity distinguishes hook,
+template, schema, and bound changes; and a native branch cannot be rendered,
+coalized, or assigned a determinate map length.
+
+Interpreter tests construct declarations and scopes directly without loading
+the standard library. They prove that concrete members are unwrapped ordinary
+values, interpreted descriptor arguments are evaluated exactly once through
+ordinary application, native captures are not evaluated, a single Atlas-map
+expression remains one capture, multiple captures split only at the exact
+prepared arity, and unresolved captured expressions survive structurally in
+the resulting `ExpressionBlock`.
 
 #### 4. Add the single execution boundary and one-layer demand
 
@@ -506,10 +646,11 @@ subfederation, and shadowing.
 #### 5. Define one value-to-declaration-family operation
 
 Define one operation which obtains importable dependent declarations from an
-evaluated value. Build it on the declaration-family capability produced by
-`scopeEntriesValue`. Derive `NamedMapView` and the collection projection from
-that capability rather than using named members as an authority; a named-only
-authority cannot represent the unnamed native `begin` declaration.
+evaluated value. Build it on the `DependentDeclarationFamily` constructed
+directly from scoped declarations. Derive `NamedMapView` and the collection
+projection from that capability rather than using named members as an
+authority; a named-only authority cannot represent the unnamed native `begin`
+declaration.
 
 Opening a value performs one-layer demand first. It then materializes selected
 members as ordinary `DependentDeclarationBinding` values. It never creates a
@@ -599,6 +740,26 @@ Before the gate closes, delete all legacy representations and bridges:
   block wrappers;
 - `dependencyReference`, closure-generated underscore prefixes, nested
   synthetic child scopes, and every other capture-name reconstruction path;
+- `DependentDeclarationForm`, `DependentDeclarationSemantics`,
+  `CanonicalDependentDeclaration`, `makeDependentDeclarationValue`,
+  `interpretedDependentDeclaration`, and every whole-declaration value wrapper;
+- `OpaqueDependentDeclarationForm`, `OpaqueDependentDeclarationSemantics`,
+  `CanonicalOpaqueDependentDeclaration`, `DependentDeclarationValueKind`, and
+  every placeholder value used only to carry a native selected branch;
+- `interpretedDependentDeclarationBranch`,
+  `withDependentDeclarationBranch`, declaration-specific named-member
+  unwrapping, and every optional record capability superseded by
+  `DependentDeclarationBranchForm` and the dedicated application projection;
+- `evaluatedDeclarationValue`, `namedDeclarationDescriptorMember`, a trivial
+  `namedDeclarationMember`, and any declaration-specific branch of
+  `resolvedNamedMemberValue`; do not retain helpers which only construct and
+  immediately reverse the removed declaration wrappers;
+- `functionNativeDeclarationHook` and every native-hook field, semantic case,
+  rendering case, or dispatch branch owned by ordinary `EvaluatedFunction`;
+- `scopeEntriesValue`, `scopeEntriesProjection`,
+  `declarationFamilyFromNamedView`, `namedProjectionDeclaredMembers`,
+  `namedMapDeclaredMembers`, and every path which reconstructs declaration
+  identity from a named-map manifest;
 - `dependentDeclarationBindingPublicScope`,
   `scopedDependentDeclarationPublicScope`, `publicScopeForValue`, and every
   attached-public-scope field or recovery path;
@@ -638,6 +799,26 @@ transparentDependencyBlock
 inlineDependencies
 dependencyReference
 prependDependentDeclarationName
+DependentDeclarationForm
+DependentDeclarationSemantics
+CanonicalDependentDeclaration
+makeDependentDeclarationValue
+interpretedDependentDeclaration
+OpaqueDependentDeclarationForm
+OpaqueDependentDeclarationSemantics
+CanonicalOpaqueDependentDeclaration
+DependentDeclarationValueKind
+interpretedDependentDeclarationBranch
+withDependentDeclarationBranch
+evaluatedDeclarationValue
+namedDeclarationDescriptorMember
+namedDeclarationMember
+functionNativeDeclarationHook
+scopeEntriesValue
+scopeEntriesProjection
+declarationFamilyFromNamedView
+namedProjectionDeclaredMembers
+namedMapDeclaredMembers
 ModuleExport
 prepareModuleResource
 preparedModuleNamespaces
@@ -678,6 +859,15 @@ the rendered diagnostic still wraps it in the no-implicit-`begin` message.
 
 - `DependentDeclarationBinding` remains the single declaration identity for
   source, evaluated, contextual, imported, and hooked declarations.
+- Complete declarations remain `EvaluatedDependentDeclaration` family entries;
+  selected descriptors use one `DependentDeclarationBranchForm` for both
+  interpreted and native evaluated implementations.
+- Interpreted branch envelopes project their payload's operational form through
+  one central operation and survive every form transformation; native branches
+  expose that same branch form directly and require no opaque placeholder
+  value.
+- Native hooks occur only as evaluated declaration implementations and are
+  invoked only at selected-branch application.
 - Execution blocks are closed structural computations; executing one returns
   only its yielded value plus an application-layer completed scope.
 - A block's completed scope is never an implicit export.
