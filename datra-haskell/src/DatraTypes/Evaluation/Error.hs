@@ -24,6 +24,7 @@ import SuperEllipsisRange
 
 data InterpretedValueKind
   = FunctionValueKind
+  | ExpressionBlockValueKind
   | NaturalValueKind
   | IntegerValueKind
   | BooleanValueKind
@@ -77,8 +78,7 @@ overloadFailureIsAmbiguous failure =
     _ -> False
 
 data FunctionFailure
-  = HostSyntaxHookRequiresAstCaptures
-  | MissingNativeArgument String
+  = MissingNativeArgument String
   | AmbiguousFunctionSumApplication
   | AmbiguousFunctionArgumentBindings
   | NoApplicableFunctionAlternative

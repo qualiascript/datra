@@ -53,7 +53,7 @@ isContextualAccessOf role expression = case expression of
 -- the contextual name is not syntax and does not require template lookup.
 contextualSurfaceDeclaration
   :: ContextualRole
-  -> DependentDeclaration Expression
+  -> DependentDeclaration Expression Expression
 contextualSurfaceDeclaration role = DependentDeclaration
   (literalIdentifierExpression
     (SimpleIdentifierString (contextualSurfaceName role)))

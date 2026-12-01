@@ -182,17 +182,17 @@ inferredIdentifierAssignmentValue
   -> InterpretedValue
   -> InterpretedValue
 inferredIdentifierAssignmentValue identifierString underlying =
-  (makeDependentArgumentTypeValue
+  withInterpretedSemantics
+    (AssignmentSemantics
+      identifierString
+      (interpretedSemantics underlying)
+      (interpretedSemantics underlying))
+    (makeDependentArgumentTypeValue
       (SimpleIdentifierDependency identifierString)
       Nothing
       Nothing
       True
       underlying)
-    { interpretedSemantics = AssignmentSemantics
-        identifierString
-        (interpretedSemantics underlying)
-        (interpretedSemantics underlying)
-    }
 
 -- | Append compiler-owned metadata to an identifier's map view without
 -- changing the identifier's denotation, callable form, or federation. The

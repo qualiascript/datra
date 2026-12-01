@@ -121,23 +121,25 @@ declarationModifierOperator modifier = case modifier of
   DeclarationDef -> DefOperator
   DeclarationVal -> ValOperator
 
-data DependentDeclaration expression = DependentDeclaration
-  { dependentDeclarationHead :: IdentifierExpression expression
+data DependentDeclaration head implementation = DependentDeclaration
+  { dependentDeclarationHead :: IdentifierExpression head
   , dependentDeclarationModifierApplications :: [DeclarationModifier]
-  , dependentDeclarationImplementation :: expression
+  , dependentDeclarationImplementation :: implementation
   }
   deriving (Eq, Ord, Show)
 
-dependentDeclarationIsLet :: DependentDeclaration expression -> Bool
+dependentDeclarationIsLet :: DependentDeclaration head implementation -> Bool
 dependentDeclarationIsLet =
   elem DeclarationLet . dependentDeclarationModifierApplications
 
-dependentDeclarationIsDefinition :: DependentDeclaration expression -> Bool
+dependentDeclarationIsDefinition
+  :: DependentDeclaration head implementation
+  -> Bool
 dependentDeclarationIsDefinition =
   elem DeclarationDef . dependentDeclarationModifierApplications
 
 dependentDeclarationIsCanonicalValue
-  :: DependentDeclaration expression
+  :: DependentDeclaration head implementation
   -> Bool
 dependentDeclarationIsCanonicalValue =
   elem DeclarationVal . dependentDeclarationModifierApplications
@@ -145,8 +147,8 @@ dependentDeclarationIsCanonicalValue =
 traverseDependentDeclaration
   :: Applicative f
   => (left -> f right)
-  -> DependentDeclaration left
-  -> f (DependentDeclaration right)
+  -> DependentDeclaration left left
+  -> f (DependentDeclaration right right)
 traverseDependentDeclaration visit declaration = DependentDeclaration
   <$> traverseIdentifierExpression visit (dependentDeclarationHead declaration)
   <*> pure (dependentDeclarationModifierApplications declaration)
@@ -154,8 +156,8 @@ traverseDependentDeclaration visit declaration = DependentDeclaration
 
 mapDependentDeclaration
   :: (left -> right)
-  -> DependentDeclaration left
-  -> DependentDeclaration right
+  -> DependentDeclaration left left
+  -> DependentDeclaration right right
 mapDependentDeclaration transform =
   runIdentity . traverseDependentDeclaration (pure . transform)
 
@@ -200,8 +202,8 @@ traverseIdentifierExpressionInterpolations visit
 traverseExpressionDependentDeclaration
   :: Applicative f
   => (Expression -> f Expression)
-  -> DependentDeclaration Expression
-  -> f (DependentDeclaration Expression)
+  -> DependentDeclaration Expression Expression
+  -> f (DependentDeclaration Expression Expression)
 traverseExpressionDependentDeclaration visit declaration =
   DependentDeclaration
     <$> traverseIdentifierExpressionInterpolations visit
@@ -209,7 +211,9 @@ traverseExpressionDependentDeclaration visit declaration =
     <*> pure (dependentDeclarationModifierApplications declaration)
     <*> visit (dependentDeclarationImplementation declaration)
 
-dependentDeclarationIsValid :: DependentDeclaration expression -> Bool
+dependentDeclarationIsValid
+  :: DependentDeclaration head implementation
+  -> Bool
 dependentDeclarationIsValid declaration = applications == canonical
   where
     applications = dependentDeclarationModifierApplications declaration
@@ -272,10 +276,10 @@ data Expression
   | Fun Expression
   | GenericIntroductionExpression (GenericArgument Expression)
   | FunctionTypeExpression [GenericBinder Expression] Expression Expression
-  | FunctionBody [DependentDeclaration Expression] Expression
+  | FunctionBody [DependentDeclaration Expression Expression] Expression
   | FunctionApplication Expression Expression
-  | DeclarationExpression (DependentDeclaration Expression)
-  | Begin [DependentDeclaration Expression] Expression
+  | DeclarationExpression (DependentDeclaration Expression Expression)
+  | Begin [DependentDeclaration Expression Expression] Expression
   | IdentifierReference SimpleIdentifierString
   -- | A transient logical source newline. Declarative matching sees its
   -- source spelling before ordinary syntax rewriting lowers it to a sequence.
@@ -372,7 +376,7 @@ yieldedIdentifier _ = Nothing
 namedBeginBlock
   :: Expression
   -> Maybe
-      (SimpleIdentifierString, [DependentDeclaration Expression], Expression)
+      (SimpleIdentifierString, [DependentDeclaration Expression Expression], Expression)
 namedBeginBlock expressionValue = do
   (name, annotation, given) <- yieldedIdentifier expressionValue
   let value = maybe annotation id given
@@ -613,12 +617,12 @@ data OperatorExpression
       OperatorExpression
       OperatorExpression
   | FunctionBodyValue
-      [DependentDeclaration OperatorExpression]
+      [DependentDeclaration OperatorExpression OperatorExpression]
       OperatorExpression
   | FunctionApplicationValue OperatorExpression OperatorExpression
-  | DeclarationValue (DependentDeclaration OperatorExpression)
+  | DeclarationValue (DependentDeclaration OperatorExpression OperatorExpression)
   | BeginValue
-      [DependentDeclaration OperatorExpression]
+      [DependentDeclaration OperatorExpression OperatorExpression]
       OperatorExpression
   | IdentifierReferenceValue SimpleIdentifierString
   | LineBreakValue

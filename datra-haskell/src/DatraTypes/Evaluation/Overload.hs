@@ -889,12 +889,13 @@ projectedBodyDomain target =
         (fmap (argumentSchemaBodyDomain . argumentSchemaFromValue) . project)
         target
     Nothing -> case interpretedForm target of
-      EitherForm alternatives -> target
-        { interpretedForm = EitherForm alternatives
-            { evaluatedEitherLeft =
-                projectedBodyDomain (evaluatedEitherLeft alternatives)
-            , evaluatedEitherRight =
-                projectedBodyDomain (evaluatedEitherRight alternatives) } }
+      EitherForm alternatives -> mapInterpretedForm
+        (const (EitherForm alternatives
+          { evaluatedEitherLeft =
+              projectedBodyDomain (evaluatedEitherLeft alternatives)
+          , evaluatedEitherRight =
+              projectedBodyDomain (evaluatedEitherRight alternatives) }))
+        target
       _ -> argumentSchemaBodyDomain (argumentSchemaFromValue target)
 
 namedSlot :: (Maybe String, InterpretedValue) -> InterpretedValue

@@ -34,6 +34,9 @@ decideClosedPublicResultContract = go 256
             PrimitiveTypeForm IntValRangePrimitive -> eligible
             PrimitiveTypeForm _ -> ineligible
             FunctionForm _ -> ineligible
+            ExpressionBlockForm _ -> ineligible
+            ExpressionBlockTypeForm -> ineligible
+            DependentDeclarationBranchForm _ -> ineligible
             ExplicitForm _ -> eligible
             IntegerForm _ -> eligible
             BooleanForm _ -> eligible

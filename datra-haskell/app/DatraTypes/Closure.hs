@@ -25,7 +25,7 @@ data DependencyKey
 data Dependency = Dependency
   { dependencyKey :: DependencyKey
   , dependencyAddress :: DependencyAddress
-  , dependencyDeclaration :: DependentDeclaration Expression
+  , dependencyDeclaration :: DependentDeclaration Expression Expression
   , dependencyResolver :: Resolver
   }
 

@@ -12,13 +12,16 @@ import Datra.Interpreter.OverloadTests (overloadTests)
 import Datra.Interpreter.ScopeTests (scopeTests)
 import Datra.Interpreter.StandardLibraryTests (standardLibraryTests)
 import Datra.TestSupport (runProgram)
+import DatraHost (datraDeclaration, datraDeclarations, datraValue)
 import DatraLanguage.AST
-  ( DependentDeclaration (..)
+  ( DeclarationModifier (DeclarationVal)
+  , DependentDeclaration (..)
   , Expression (..)
   , IdentifierExpression (..)
   , SimpleIdentifierString (SimpleIdentifierString)
   , StringTemplateInterpolation (..)
   , literalIdentifierExpression
+  , literalIdentifierName
   , pattern FunctionType
   )
 import DatraLanguage.ContextualDeclaration
@@ -40,6 +43,8 @@ import Evaluation.Expression
   ( InterpretedValue
   , InterpretedValueKind (..)
   , InterpretingError (..)
+  , interpretClosedExpression
+  , interpretClosedWithDeclarations
   , interpretExpressionReason
   , interpretLocatedExpression
   , interpretWithModules
@@ -52,14 +57,20 @@ import Evaluation.Expression
   , interpretedMapValueAt
   , interpretedRangeDescription
   , interpretedValueKind
-  , moduleExportNames
+  , prepareModuleSource
   )
 import Interpreting.Source
   ( StandardLibraryVisibility (AllStandardLibrary)
   , ModuleSource (..)
-  , PreparedModules
   , emptyPreparedModules
   , parseDatraSourceLocatedWithModulesAndStandardLibraryVisibility
+  )
+import DatraTypes.Module
+  ( PreparedModule (..)
+  , PreparedModules (..)
+  )
+import DatraTypes.Scope
+  ( DependentDeclarationBinding (..)
   )
 import DatraLanguage.Diagnostics.Interpreter
   ( AtlasMapFederationOperation (..)
@@ -68,8 +79,12 @@ import DatraLanguage.Diagnostics.Interpreter
   , FunctionFailure (..)
   )
 import Rendering
-  ( renderInterpretedValue
+  ( PresentationFailure (..)
+  , SelectedPresentation (..)
+  , renderInterpretedValue
   , renderInterpretedValueAsNewlineMap
+  , renderInterpretedValueResult
+  , selectValuePresentation
   )
 import DatraOrdinal
   ( addOrdinals
@@ -145,6 +160,10 @@ testTree =
         , testCase "combinatorial numerical systems" testCombinatorialNumericalSystems
         , testCase "ranges" testRanges
         , testCase "canonical results" testCanonicalResults
+        , testCase "explicit datra host" testDatraHost
+        , testCase "typed presentation boundary" testPresentationBoundary
+        , testCase "identifier mismatch diagnostics without libraries"
+            testIdentifierMismatchDiagnostics
         , testCase "rendering" testRendering
         , testCase "maps" testMaps
         , testCase "atlas-map federations" testAtlasMapFederations
@@ -198,17 +217,31 @@ testModuleSyntaxAlias = do
         (identifierReference "this")
       isolatedSource = ModuleSource "isolated-module.datra"
         (Begin [] (member "IsolatedModule" isolatedBody))
-  case moduleExportNames isolatedSource of
+  case moduleDeclarationNames isolatedSource of
     Left (UnknownIdentifier "Int") -> pure ()
     result -> assertFailure
       ("a loaded module implicitly received Std: " <> show result)
   let qualifiedStdSource = ModuleSource "qualified-std-module.datra"
         (ScopedExpression (identifierReference "Std")
           (Begin [] (member "QualifiedModule" isolatedBody)))
-  case moduleExportNames qualifiedStdSource of
+  case moduleDeclarationNames qualifiedStdSource of
     Right ["x"] -> pure ()
     result -> assertFailure
       ("qualified Std did not supply module bindings: " <> show result)
+
+moduleDeclarationNames :: ModuleSource -> Either InterpretingError [String]
+moduleDeclarationNames source = do
+  PreparedModules prepared <- prepareModuleSource emptyPreparedModules source
+  case reverse prepared of
+    [] -> Right []
+    latest : _ -> Right
+      [ name
+      | declaration <- preparedModuleDeclarations latest
+      , Just (SimpleIdentifierString name) <-
+          [ literalIdentifierName
+              (dependentDeclarationBindingHead declaration)
+          ]
+      ]
 
 identifierReference :: String -> Expression
 identifierReference = IdentifierReference . SimpleIdentifierString
@@ -2448,6 +2481,155 @@ testCanonicalResults = do
         ((..+) (natural 4))) $ \value ->
     assert "overlapping ranges remain an ordered map result"
       (renderInterpretedValue value == "3.., 4..")
+
+testDatraHost :: IO ()
+testDatraHost = do
+  host <- case datraValue of
+    Left failure -> assertFailure
+      ("explicit datra host construction failed: " <> show failure)
+      >> fail "unreachable"
+    Right value -> pure value
+  let names =
+        [ name
+        | declaration <- datraDeclarations
+        , Just (SimpleIdentifierString name) <-
+            [literalIdentifierName
+              (dependentDeclarationHead declaration)]
+        ]
+      unnamed =
+        [ declaration
+        | declaration <- datraDeclarations
+        , Nothing <-
+            [literalIdentifierName
+              (dependentDeclarationHead declaration)]
+        ]
+  assertEqual "datra contains exactly the seven named type declarations"
+    [ "_Expr"
+    , "_DependentArgument"
+    , "_DependentDeclaration"
+    , "_Block"
+    , "_FunctionBody"
+    , "_IdentifierExpr"
+    , "_ExpressionBlock"
+    ]
+    names
+  assert "datra retains one unnamed native begin declaration"
+    (case unnamed of
+      [declaration] -> case
+          dependentDeclarationImplementation declaration of
+        Types.NativeDependentDeclarationHook
+            Types.ExpressionBlockDeclarationHook -> True
+        _ -> False
+      _ -> False)
+  mapM_ (assertNamedType host) names
+  family <- case Types.interpretedDependentDeclarationFamily host of
+    Nothing -> assertFailure "datra lost its declaration family" >> fail "unreachable"
+    Just available -> pure available
+  complete <- case Types.dependentDeclarationFamilyDeclarations family () of
+    Left failure -> assertFailure
+      ("datra family enumeration failed: " <> show failure) >> fail "unreachable"
+    Right declarations -> pure declarations
+  assertEqual "complete family retains the unnamed descriptor" 8
+    (length complete)
+  declaration <- case datraDeclaration of
+    Left failure -> assertFailure
+      ("datra declaration construction failed: " <> show failure)
+      >> fail "unreachable"
+    Right binding -> pure binding
+  opened <- case interpretClosedWithDeclarations [declaration]
+      (ScopedExpression
+        (IdentifierReference (SimpleIdentifierString "datra"))
+        (IdentifierReference (SimpleIdentifierString "_ExpressionBlock"))) of
+    Left failure -> assertFailure
+      ("ordinary datra scope opening failed: " <> show failure)
+      >> fail "unreachable"
+    Right value -> pure value
+  assertEqual "datra opens through the ordinary declaration-family boundary"
+    (Right "_ExpressionBlock")
+    (renderInterpretedValueResult opened)
+  where
+    assertNamedType host name =
+      case Types.namedAccessValue host name of
+        Left failure -> assertFailure
+          ("datra named type " <> name <> " was unavailable: " <> show failure)
+        Right value -> assertEqual
+          ("datra named type renders through val: " <> name)
+          (Right name)
+          (renderInterpretedValueResult value)
+
+testPresentationBoundary :: IO ()
+testPresentationBoundary = do
+  let named = Types.withCanonicalValueName
+        (SimpleIdentifierString "Seven")
+        (Types.naturalValue 7)
+      astOwned = Types.withValuePresentation
+        (Types.ASTPresentation (natural 9))
+        (Types.naturalValue 7)
+      block = Types.makeExpressionBlockValue
+        (Types.makeExpressionBlock [] [] (natural 4))
+      containingBlock = Types.makeAtlasMap 1 [Types.naturalValue 1, block]
+      valDeclaration = DependentDeclaration
+        (literalIdentifierExpression (SimpleIdentifierString "Seven"))
+        [DeclarationVal]
+        (natural 7)
+      selectedVal = interpretClosedExpression
+        (Begin [valDeclaration]
+          (IdentifierReference (SimpleIdentifierString "Seven")))
+      unsupportedVal = DependentDeclaration
+        (IdentifierExpressionBody
+          (AtlasMap [AsciiStringLiteral "A", AsciiStringLiteral "B"]))
+        [DeclarationVal]
+        (natural 7)
+  assert "val presentation is selected before semantic fallback"
+    (case selectValuePresentation named of
+      Right (OwnedPresentation (Types.ValPresentation _)) ->
+        renderInterpretedValueResult named == Right "Seven"
+      _ -> False)
+  assert "AST presentation is rendered by the AST source renderer"
+    (case selectValuePresentation astOwned of
+      Right (OwnedPresentation (Types.ASTPresentation _)) ->
+        renderInterpretedValueResult astOwned == Right "9"
+      _ -> False)
+  assert "closed blocks have typed presentation failure"
+    (selectValuePresentation block
+      == Left (PresentationUnavailable Types.ExpressionBlockValueKind))
+  assert "legacy compounds reject an unavailable nested value"
+    (case selectValuePresentation containingBlock of
+      Left (PresentationUnavailable Types.MapValueKind) -> True
+      _ -> False)
+  assert "source declarations use the narrow val materialization rule"
+    (case selectedVal of
+      Right selected ->
+        renderInterpretedValueResult selected == Right "Seven"
+          && Types.interpretedExplicitOrdinal selected
+            == Types.interpretedExplicitOrdinal (Types.naturalValue 7)
+      Left _ -> False)
+  case interpretClosedExpression (Begin [unsupportedVal] (natural 0)) of
+    Left Types.InjectiveValueConstructionNotImplemented -> pure ()
+    Left failure -> assertFailure
+      ("non-simple val produced the wrong failure: " <> show failure)
+    Right _ -> assertFailure "non-simple val unexpectedly produced a value"
+
+testIdentifierMismatchDiagnostics :: IO ()
+testIdentifierMismatchDiagnostics = do
+  assert "identifier value diagnostics retain the nested evaluated values"
+    (case interpretClosedExpression
+        ((~>)
+          (AST.dependentArgumentType "x" (natural 12))
+          (AST.dependentArgumentType "x" (ValuedNaturalRange 1 10))) of
+      Left (GivenValueOutsideTypeAnnotation expected given) ->
+        expected == "from 1 to 10" && given == "12"
+      _ -> False)
+  assert "intermediate annotation diagnostics retain the evaluated target"
+    (case interpretClosedExpression
+        ((~>)
+          ((~>)
+            (AST.dependentArgumentType "x" (natural 8))
+            (AST.dependentArgumentType "x" (ValuedNaturalRange 5 20)))
+          (AST.dependentArgumentType "x" (ValuedNaturalRange 1 10))) of
+      Left (IntermediateTypeAnnotationOutsideTarget expected given) ->
+        expected == "from 1 to 10" && given == "from 5 to 20"
+      _ -> False)
 
 testRendering :: IO ()
 testRendering = do

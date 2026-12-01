@@ -235,7 +235,7 @@ astConditional = do
 
 astBlock
   :: Reserved.ReservedWord
-  -> ([DependentDeclaration Expression] -> Expression -> Expression)
+  -> ([DependentDeclaration Expression Expression] -> Expression -> Expression)
   -> Parser Expression
 astBlock blockWord construct = do
   _ <- astReservedWord blockWord

@@ -349,8 +349,6 @@ localizeInterpretingError reason =
 localizeFunctionFailure :: FunctionFailure -> LocalizedMessage
 localizeFunctionFailure failure =
   case failure of
-    HostSyntaxHookRequiresAstCaptures ->
-      LocalizedMessage "cârligul de sintaxă gazdă necesită capturi AST neevaluate" []
     MissingNativeArgument name ->
       LocalizedMessage "funcția nativă nu a primit un argument obligatoriu"
         ["argument: " <> name]
@@ -458,6 +456,7 @@ federationOperation AtlasMapFederationSubfederation = "subfederație"
 
 valueKind :: InterpretedValueKind -> String
 valueKind FunctionValueKind = "function"
+valueKind ExpressionBlockValueKind = "bloc de expresii"
 valueKind NaturalValueKind = "număr natural"
 valueKind IntegerValueKind = "număr întreg"
 valueKind BooleanValueKind = "boolean"

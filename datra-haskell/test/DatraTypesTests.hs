@@ -134,14 +134,14 @@ import qualified SuperEllipsisRange as SuperRange
 import SuperEllipsisValue
 import ValuedNaturalRange
 
-import Data.Maybe (fromMaybe, isNothing)
+import Data.Maybe (fromMaybe, isJust, isNothing)
 import Hedgehog qualified as H
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import qualified NumericalOperators as Numeric
 import Test.Tasty (TestTree, defaultMain, testGroup)
 import Test.Tasty.Hedgehog (testProperty)
-import Test.Tasty.HUnit (assertBool, testCase)
+import Test.Tasty.HUnit (assertBool, assertEqual, testCase)
 
 main :: IO ()
 main = defaultMain testTree
@@ -160,6 +160,10 @@ testTree =
         , testCase "collection length disjointness"
             testCollectionLengthDisjointness
         , testCase "evaluation boundary" testEvaluationBoundary
+        , testCase "canonical value name" testCanonicalValueName
+        , testCase "closed expression block value" testExpressionBlockValue
+        , testCase "dependent declaration branch value"
+            testDependentDeclarationBranchValue
         , testCase "string-expression federation invariant"
             testStringExpressionFederationInvariant
         , testCase "map length" testMapLength
@@ -292,6 +296,141 @@ testEvaluationBoundary = do
             (SuperRange.SuperEllipsisRangeInvalidDescendingBounds
               start target)) ->
         start == omega && target == finiteOrdinal 2
+      _ -> False)
+
+testCanonicalValueName :: IO ()
+testCanonicalValueName = do
+  let original = Types.naturalValue 7
+      name = AST.SimpleIdentifierString "Seven"
+      named = Types.withCanonicalValueName name original
+  assertEqual "val supplies typed identifier presentation"
+    (Just (Types.ValPresentation name))
+    (Types.interpretedValuePresentation named)
+  assertEqual "val supplies canonical semantic identity"
+    (Types.CanonicalNamedValue "Seven")
+    (Types.interpretedSemanticResult named)
+  assertEqual "val preserves the operational form"
+    (Types.interpretedExplicitOrdinal original)
+    (Types.interpretedExplicitOrdinal named)
+  assertEqual "val preserves the Datra type"
+    (Types.interpretedDatraType original)
+    (Types.interpretedDatraType named)
+  let renamed = Types.withCanonicalValueName
+        (AST.SimpleIdentifierString "Renamed") named
+  assertEqual "renaming replaces rather than nests canonical identity"
+    (Types.CanonicalNamedValue "Renamed")
+    (Types.interpretedSemanticResult renamed)
+
+testExpressionBlockValue :: IO ()
+testExpressionBlockValue = do
+  let headExpression = AST.literalIdentifierExpression
+        (AST.SimpleIdentifierString "member")
+      reversed = AST.ReverseMapSpecification
+        (AST.NaturalType)
+        (AST.EllipsisNatural 1)
+      normalized = AST.MapSpecification
+        (AST.EllipsisNatural 1)
+        AST.NaturalType
+      declaration implementation = AST.DependentDeclaration
+        headExpression [] implementation
+      source = Types.makeExpressionBlock
+        [declaration reversed]
+        [declaration reversed]
+        reversed
+      canonical = Types.makeExpressionBlock
+        [declaration normalized]
+        [declaration normalized]
+        normalized
+      different = Types.makeExpressionBlock
+        [declaration normalized]
+        [declaration normalized]
+        (AST.EllipsisNatural 2)
+      value = Types.makeExpressionBlockValue source
+      blockType = Types.expressionBlockTypeValue
+      namedBlockType = Types.withCanonicalValueName
+        (AST.SimpleIdentifierString "_ExpressionBlock") blockType
+  assertEqual "block construction normalizes every structural field"
+    canonical source
+  assertBool "different yielded syntax changes block identity"
+    (source /= different)
+  assertBool "the block can be recovered without execution"
+    (isJust (Types.interpretedExpressionBlock value))
+  assertBool "the closed block value itself is total"
+    (Types.interpretedTypeIsTotal value)
+  assertEqual "the canonical identity retains the normalized block"
+    (Types.CanonicalExpressionBlock canonical)
+    (Types.interpretedSemanticResult value)
+  case Types.specifyValues value (Types.makeExpressionBlockValue canonical) of
+    Right specified -> assertEqual
+      "equal blocks specify structurally without execution"
+      (Types.interpretedSemanticResult value)
+      (Types.interpretedSemanticResult specified)
+    Left failure -> fail
+      ("equal expression-block specification failed: " <> show failure)
+  assertEqual "the unnamed block type has no presentation"
+    Nothing
+    (Types.interpretedValuePresentation blockType)
+  assertEqual "val is the only source spelling for the block type"
+    (Just (Types.ValPresentation
+      (AST.SimpleIdentifierString "_ExpressionBlock")))
+    (Types.interpretedValuePresentation namedBlockType)
+  assertBool "the all-blocks value admits a concrete block"
+    (case Types.specifyValues value namedBlockType of
+      Right _ -> True
+      Left _ -> False)
+  assertBool "the all-blocks value admits itself"
+    (case Types.specifyValues namedBlockType namedBlockType of
+      Right _ -> True
+      Left _ -> False)
+  assertBool "a concrete block does not admit the all-blocks value"
+    (case Types.specifyValues namedBlockType value of
+      Left _ -> True
+      Right _ -> False)
+
+testDependentDeclarationBranchValue :: IO ()
+testDependentDeclarationBranchValue = do
+  let payload = Types.naturalValue 7
+      capture schema = Types.EvaluatedDeclarationCapture
+        (Just "body") schema schema
+      template schema = Types.EvaluatedStringTemplate
+        [ Types.EvaluatedStringTemplateLiteral "begin "
+        , Types.EvaluatedStringTemplateCapture 0 schema schema
+        ]
+      branch implementation schema = Types.EvaluatedDependentDeclarationBranch
+        (template schema)
+        [capture schema]
+        implementation
+      interpreted = Types.makeDependentDeclarationBranchValue
+        (branch (Types.InterpretedDependentDeclarationValue payload)
+          Types.naturalRangeTypeValue)
+      native schema = Types.makeDependentDeclarationBranchValue
+        (branch
+          (Types.NativeDependentDeclarationHook
+            Types.ExpressionBlockDeclarationHook)
+          schema)
+  assertEqual "an interpreted branch is semantically transparent"
+    (Types.interpretedSemanticResult payload)
+    (Types.interpretedSemanticResult interpreted)
+  case Types.dependentDeclarationBranchApplication interpreted of
+    Just (Types.ApplyInterpretedDeclarationBranch selected) ->
+      assertEqual "application removes only the interpreted branch envelope"
+        (Types.interpretedSemanticResult payload)
+        (Types.interpretedSemanticResult selected)
+    _ -> fail "interpreted branch did not project ordinary application"
+  case Types.dependentDeclarationBranchApplication
+      (native Types.naturalRangeTypeValue) of
+    Just (Types.InvokeNativeDeclarationBranch captures hook) -> do
+      assertEqual "native application retains prepared captures" 1
+        (length captures)
+      assertEqual "native application retains its structural hook"
+        Types.ExpressionBlockDeclarationHook hook
+    _ -> fail "native branch did not project native application"
+  assertBool "native semantic identity includes capture schemas"
+    (Types.interpretedSemanticResult (native Types.naturalRangeTypeValue)
+      /= Types.interpretedSemanticResult (native Types.integerRangeTypeValue))
+  assertBool "native branches do not acquire an empty-map length"
+    (case Types.mapLengthValue (native Types.naturalRangeTypeValue) of
+      Left (Types.MapLengthFailed Types.IndeterminateMapLength) -> True
       _ -> False)
 
 testStringExpressionFederationInvariant :: IO ()

@@ -13,7 +13,7 @@ module Evaluation.DatraType
   , structuralDatraType
   , functionDatraType
   , primitiveDatraType
-  , totalBlockDatraType
+  , expressionBlockDatraType
   , composedStructuralDatraType
   , datraTypeFamily
   ) where
@@ -47,7 +47,7 @@ data DatraTypeFamily
   = StructuralTypeFamily
   | FunctionTypeFamily
   | PrimitiveTypeFamily PrimitiveType
-  | TotalBlockTypeFamily
+  | ExpressionBlockTypeFamily
   deriving (Eq, Show)
 
 newtype TypeImplementations = TypeImplementations
@@ -72,11 +72,10 @@ primitiveDatraType :: PrimitiveType -> DatraType
 primitiveDatraType kind =
   makeDatraType (PrimitiveTypeFamily kind)
 
--- | An evaluated begin/yield block is a total singleton type.  Its sole
--- member is the yielded value; block source is retained separately as
--- canonical presentation provenance rather than becoming nominal identity.
-totalBlockDatraType :: DatraType
-totalBlockDatraType = makeDatraType TotalBlockTypeFamily
+-- | The family of closed execution-block values. The block itself is total;
+-- its yielded value is not coerced into this family.
+expressionBlockDatraType :: DatraType
+expressionBlockDatraType = makeDatraType ExpressionBlockTypeFamily
 
 makeDatraType :: DatraTypeFamily -> DatraType
 makeDatraType = DatraType . TypeImplementations

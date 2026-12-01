@@ -461,7 +461,7 @@ binding
   :: [DeclarationModifier]
   -> String
   -> Expression
-  -> DependentDeclaration Expression
+  -> DependentDeclaration Expression Expression
 binding modifiers name implementation = DependentDeclaration
   (literalIdentifierExpression (SimpleIdentifierString name))
   modifiers

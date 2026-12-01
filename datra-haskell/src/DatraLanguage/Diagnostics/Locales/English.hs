@@ -348,8 +348,6 @@ localizeInterpretingError reason =
 localizeFunctionFailure :: FunctionFailure -> LocalizedMessage
 localizeFunctionFailure failure =
   case failure of
-    HostSyntaxHookRequiresAstCaptures ->
-      LocalizedMessage "host syntax hook requires unevaluated AST captures" []
     MissingNativeArgument name ->
       LocalizedMessage "native function did not receive a required argument"
         ["argument: " <> name]
@@ -454,6 +452,7 @@ federationOperation AtlasMapFederationSubfederation = "subfederation"
 
 valueKind :: InterpretedValueKind -> String
 valueKind FunctionValueKind = "function"
+valueKind ExpressionBlockValueKind = "expression block"
 valueKind NaturalValueKind = "natural"
 valueKind IntegerValueKind = "integer"
 valueKind BooleanValueKind = "Boolean"

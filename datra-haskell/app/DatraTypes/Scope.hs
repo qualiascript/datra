@@ -41,7 +41,8 @@ data ScopeHandoff = ScopeHandoff
 -- retains its expression; evaluation never overwrites it with a cached value.
 data DependentDeclarationImplementation
   = SourceDependentDeclarationImplementation Expression
-  | EvaluatedDependentDeclarationImplementation InterpretedValue
+  | EvaluatedDependentDeclarationImplementation
+      EvaluatedDependentDeclarationImplementation
 
 -- | The complete declaration identity independent of one lexical occurrence.
 -- Definition and module provenance are retained here so aliases and opened
@@ -54,7 +55,6 @@ data DependentDeclarationBinding = DependentDeclarationBinding
   , dependentDeclarationBindingOrigin :: Maybe DependencyAddress
   , dependentDeclarationBindingDefinition
       :: Maybe (Scope, Maybe Expression, Expression)
-  , dependentDeclarationBindingPublicScope :: Maybe Scope
   }
 
 -- | A declaration occurrence closes one binding over the ordinary and family

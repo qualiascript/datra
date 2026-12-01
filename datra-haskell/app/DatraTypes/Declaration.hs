@@ -11,12 +11,6 @@ data PreparedDependentDeclaration = PreparedDependentDeclaration
   , preparedDeclarationTemplate :: EvaluatedStringTemplate
   }
 
-data EvaluatedDeclarationCapture = EvaluatedDeclarationCapture
-  { evaluatedDeclarationCaptureName :: Maybe String
-  , evaluatedDeclarationCaptureSchema :: InterpretedValue
-  , evaluatedDeclarationCaptureBound :: InterpretedValue
-  }
-
 data PreparedDependentDeclarationSelection
   = PreparedDeclarationDescriptor PreparedDependentDeclaration
   | PreparedDeclarationConcrete

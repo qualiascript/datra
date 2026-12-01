@@ -89,6 +89,8 @@ library
         DatraLanguage.AST.Syntax
         DatraLanguage.DependentDeclaration
         DatraTypes.FunctionType
+        DatraTypes.ExpressionBlock
+        DatraTypes.NativeDeclarationHook
         DatraLanguage.ContextualRole
         DatraLanguage.ContextualDeclaration
         DatraLanguage.Identifier
@@ -303,7 +305,7 @@ library
         Evaluation.TypeFamily.Structural
         Evaluation.TypeFamily.Structural.Specification
         Evaluation.TypeFamily.Structural.Subfederation
-        Evaluation.TypeFamily.TotalBlock
+        Evaluation.TypeFamily.ExpressionBlock
         Evaluation.Specification.Projection
         Evaluation.Value
         Evaluation.Value.Semantics
@@ -413,6 +415,7 @@ executable datra-haskell
         SyntaxRewriting.Diagnostics
         SyntaxRewriting.Stack
         Rendering
+        Rendering.LegacyCanonical
         Evaluation.Scope.Protection
         StringParsing
         Paths_datra_haskell
@@ -483,6 +486,7 @@ test-suite datra-parsing-test
         Evaluation.Scope.GenericProtection
         Evaluation.Scope.DependentDeclarations
         Rendering
+        Rendering.LegacyCanonical
         Evaluation.Scope.Protection
         StringParsing
         LibraryFiles
@@ -557,6 +561,7 @@ test-suite datra-interpreting-test
         SyntaxRewriting.Diagnostics
         SyntaxRewriting.Stack
         Rendering
+        Rendering.LegacyCanonical
         Evaluation.Scope.Protection
         StringParsing
         Paths_datra_haskell

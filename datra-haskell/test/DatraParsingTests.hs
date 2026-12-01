@@ -34,8 +34,8 @@ import DatraLanguage.DependentDeclaration
   , applyDeclarationModifier
   , dependentDeclaration
   , dependentDeclarationBranches
+  , dependentDeclarationBranchHead
   , dependentDeclarationBranchOrdinal
-  , dependentDeclarationBranchOwner
   , dependentDeclarationBranchTemplate
   )
 import DatraLanguage.AST.Syntax
@@ -195,10 +195,10 @@ testDependentDeclarationBranchOperations = do
   assertEqual "branch alternatives retain source order"
     [0, 1]
     (map dependentDeclarationBranchOrdinal branches)
-  assertEqual "every branch retains its owning declaration"
-    [declaration, declaration]
-    (map dependentDeclarationBranchOwner branches)
-  assertEqual "branch templates are derived from the owner"
+  assertEqual "every branch retains its complete declaration head"
+    (replicate 2 (dependentDeclarationHead declaration))
+    (map dependentDeclarationBranchHead branches)
+  assertEqual "branch templates are derived from the head"
     [leftTemplate, rightTemplate]
     (map dependentDeclarationBranchTemplate branches)
   case branches of
@@ -919,11 +919,11 @@ testDependentDeclarationPrecedence = do
       let branches = dependentDeclarationBranches declaration
       in
       assertEqual
-        "declaration branches retain dependent-declaration identity and order"
-        [ (declaration, 0)
-        , (declaration, 1)
+        "declaration branches retain dependent-declaration heads and order"
+        [ (dependentDeclarationHead declaration, 0)
+        , (dependentDeclarationHead declaration, 1)
         ]
-        [ ( dependentDeclarationBranchOwner branch
+        [ ( dependentDeclarationBranchHead branch
           , dependentDeclarationBranchOrdinal branch
           )
         | branch <- branches
@@ -2849,7 +2849,7 @@ scopeAccess source name = ScopedExpression source
 templateLiteral :: String -> StringTemplateInterpolation Expression
 templateLiteral = StringTemplateInterpolation . AsciiStringLiteral
 
-declarationEntry :: Expression -> DependentDeclaration Expression
+declarationEntry :: Expression -> DependentDeclaration Expression Expression
 declarationEntry expressionValue =
   case dependentDeclaration expressionValue of
     Just declaration -> declaration
@@ -2861,7 +2861,7 @@ modified modifier expressionValue =
     Just result -> result
     Nothing -> error "test declaration modifier is invalid"
 
-generatedDeclaration :: Expression -> DependentDeclaration Expression
+generatedDeclaration :: Expression -> DependentDeclaration Expression Expression
 generatedDeclaration = DependentDeclaration
   (literalIdentifierExpression (SimpleIdentifierString "generated"))
   []
