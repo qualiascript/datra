@@ -11,6 +11,7 @@ module DatraHost
 
 import DatraLanguage.AST
   ( DeclarationModifier (DeclarationVal)
+  , DependentDeclaration (DependentDeclaration)
   , Expression (..)
   , IdentifierExpression (IdentifierExpressionBody)
   , SimpleIdentifierString (SimpleIdentifierString)
@@ -56,7 +57,7 @@ datraDeclarations =
   , valType "_IdentifierExpr"
       (syntaxCategoryTypeValue IdentifierExpressionAST)
   , valType "_ExpressionBlock" expressionBlockTypeValue
-  , EvaluatedDependentDeclaration
+  , DependentDeclaration
       beginHead
       []
       (NativeDependentDeclarationHook ExpressionBlockDeclarationHook)
@@ -71,7 +72,7 @@ evaluated
   -> [DeclarationModifier]
   -> EvaluatedDependentDeclarationImplementation
   -> EvaluatedDependentDeclaration
-evaluated name modifiers implementation = EvaluatedDependentDeclaration
+evaluated name modifiers implementation = DependentDeclaration
   (literalIdentifierExpression (SimpleIdentifierString name))
   modifiers
   implementation

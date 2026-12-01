@@ -1305,7 +1305,7 @@ inferGenericArgument captured resolving generics binder _ evidence prior = do
 
 createFunction :: ReductionContext -> Scope -> ResolutionStack
   -> Expression -> Expression -> Expression
-  -> [DependentDeclaration Expression] -> Expression
+  -> [DependentDeclaration Expression Expression] -> Expression
   -> Either InterpretingError InterpretedValue
 createFunction reduction captured resolving
     signature writtenDomainExpression writtenOutput bindings result =
@@ -1319,7 +1319,7 @@ createFunctionWithGenerics
   -> Expression
   -> Expression
   -> Expression
-  -> [DependentDeclaration Expression]
+  -> [DependentDeclaration Expression Expression]
   -> Expression
   -> [GenericBinder Expression]
   -> Either InterpretingError InterpretedValue
@@ -1337,7 +1337,7 @@ createFunctionWithEvaluatedTypes
   -> Expression
   -> Expression
   -> Expression
-  -> [DependentDeclaration Expression]
+  -> [DependentDeclaration Expression Expression]
   -> Expression
   -> [GenericBinder Expression]
   -> Either InterpretingError InterpretedValue
@@ -2459,14 +2459,14 @@ recursiveFunctionImplementation expressionValue =
 evaluateDeclarationScope
   :: Scope
   -> ResolutionStack
-  -> [DependentDeclaration Expression]
+  -> [DependentDeclaration Expression Expression]
   -> Either InterpretingError Scope
 evaluateDeclarationScope = buildDeclarationScope True False True
 
 evaluateDeclarationScopeWithoutContextualThis
   :: Scope
   -> ResolutionStack
-  -> [DependentDeclaration Expression]
+  -> [DependentDeclaration Expression Expression]
   -> Either InterpretingError Scope
 evaluateDeclarationScopeWithoutContextualThis =
   buildDeclarationScope True False False
@@ -2474,7 +2474,7 @@ evaluateDeclarationScopeWithoutContextualThis =
 evaluateDeclarationScopeWithin
   :: Scope
   -> ResolutionStack
-  -> [DependentDeclaration Expression]
+  -> [DependentDeclaration Expression Expression]
   -> Either InterpretingError Scope
 evaluateDeclarationScopeWithin = buildDeclarationScope False True True
 
@@ -2484,7 +2484,7 @@ buildDeclarationScope
   -> Bool
   -> Scope
   -> ResolutionStack
-  -> [DependentDeclaration Expression]
+  -> [DependentDeclaration Expression Expression]
   -> Either InterpretingError Scope
 buildDeclarationScope activate validateFamilies introducesThis enclosing
     resolving entries = do
@@ -2678,7 +2678,7 @@ dependentDeclarationProjection reduction resolving scoped =
       view <- evaluatedDependentDeclarationNamedView
         reduction resolving scoped implementation
       let binding = scopedDeclarationBinding scoped
-          declaration = EvaluatedDependentDeclaration
+          declaration = DependentDeclaration
             (dependentDeclarationBindingHead binding)
             (dependentDeclarationBindingModifiers binding)
             implementation
@@ -2741,7 +2741,7 @@ dynamicDependentDeclarationProjection
   -> Scope
   -> Scope
   -> ResolutionStack
-  -> DependentDeclaration Expression
+  -> DependentDeclaration Expression Expression
   -> Either InterpretingError
       ( NamedMapView
       , () -> Either InterpretingError [EvaluatedDependentDeclaration]
@@ -2896,7 +2896,7 @@ dynamicDependentDeclarationProjection reduction familyCaptured captured resolvin
       pure (selectedDeclarationMember
         (canonicalValueDeclarationName declaration)
         name branch
-        (evaluatedDependentDeclarationImplementation evaluated))
+        (dependentDeclarationImplementation evaluated))
 
     -- A declaration family with no name captures is the declaration value
     -- itself. Introducing a synthetic unit-domain callable here would replace
@@ -3065,7 +3065,7 @@ prepareDependentDeclaration
   :: ReductionContext
   -> Scope
   -> ResolutionStack
-  -> DependentDeclaration Expression
+  -> DependentDeclaration Expression Expression
   -> Either InterpretingError
       [PreparedDependentDeclaration]
 prepareDependentDeclaration reduction captured resolving declaration =
@@ -3078,7 +3078,7 @@ prepareDependentDeclarationForName
   -> Scope
   -> ResolutionStack
   -> String
-  -> DependentDeclaration Expression
+  -> DependentDeclaration Expression Expression
   -> Either InterpretingError [PreparedDependentDeclaration]
 prepareDependentDeclarationForName reduction captured resolving requested
     declaration = do
@@ -3088,7 +3088,7 @@ prepareDependentDeclarationForName reduction captured resolving requested
       (dependentDeclarationHead declaration) requested)
 
 requireImplementedDeclaration
-  :: DependentDeclaration Expression
+  :: DependentDeclaration Expression Expression
   -> Either InterpretingError ()
 requireImplementedDeclaration declaration
   | dependentDeclarationIsCanonicalValue declaration
@@ -3097,7 +3097,7 @@ requireImplementedDeclaration declaration
   | otherwise = Right ()
 
 canonicalValueDeclarationName
-  :: DependentDeclaration Expression
+  :: DependentDeclaration Expression Expression
   -> Maybe SimpleIdentifierString
 canonicalValueDeclarationName declaration
   | dependentDeclarationIsCanonicalValue declaration =
@@ -3189,7 +3189,7 @@ materializeDependentDeclaration
   :: ReductionContext
   -> Scope
   -> ResolutionStack
-  -> DependentDeclaration Expression
+  -> DependentDeclaration Expression Expression
   -> [EvaluatedDeclarationCapture]
   -> EvaluatedStringTemplate
   -> String
@@ -3211,7 +3211,7 @@ materializeDependentDeclarationActive
   :: ReductionContext
   -> Scope
   -> ResolutionStack
-  -> DependentDeclaration Expression
+  -> DependentDeclaration Expression Expression
   -> [EvaluatedDeclarationCapture]
   -> EvaluatedStringTemplate
   -> String
@@ -3339,13 +3339,10 @@ attachDeclarationSyntax template payload =
           (specializeStringExpression schema (ValueString stringFederation))]
 
 evaluatedDeclaration
-  :: DependentDeclaration Expression
+  :: DependentDeclaration Expression Expression
   -> EvaluatedDependentDeclarationImplementation
   -> EvaluatedDependentDeclaration
-evaluatedDeclaration declaration implementation = EvaluatedDependentDeclaration
-    (dependentDeclarationHead declaration)
-    (dependentDeclarationModifierApplications declaration)
-    implementation
+evaluatedDeclaration = flip dependentDeclarationWithImplementation
 
 selectedDeclarationMember
   :: Maybe SimpleIdentifierString
@@ -3369,7 +3366,7 @@ selectedDeclarationMember canonicalName name branch implementation =
       Nothing -> selected
 
 applyCanonicalValueDeclaration
-  :: DependentDeclaration Expression
+  :: DependentDeclaration Expression Expression
   -> [EvaluatedDeclarationCapture]
   -> InterpretedValue
   -> InterpretedValue
@@ -3689,7 +3686,7 @@ closureResolver scope = resolver
 singletonDependencyDeclaration
   :: String
   -> Expression
-  -> DependentDeclaration Expression
+  -> DependentDeclaration Expression Expression
 singletonDependencyDeclaration name implementation = DependentDeclaration
   (literalIdentifierExpression (SimpleIdentifierString name))
   [DeclarationLet] implementation

@@ -242,7 +242,7 @@ prettyDependentArgumentName
 prettyDependentArgumentName = prettyOperator . identifierHeadValue
 
 prettyDeclaration
-  :: DependentDeclaration OperatorExpression
+  :: DependentDeclaration OperatorExpression OperatorExpression
   -> Doc annotation
 prettyDeclaration declaration =
   applyLet (applyDefinition (applyCanonical base))

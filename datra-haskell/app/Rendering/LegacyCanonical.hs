@@ -53,136 +53,48 @@ import SuperEllipsisRange
   , SuperEllipsisRangeTarget (..)
   )
 
--- | The exact pre-Gate-1 semantic forms which may temporarily use the old
--- pretty-printer. Its constructor is private, so rendering is total by
--- construction: closed blocks, native branches, internal block-type identity,
--- and Gate-1 canonical names cannot inhabit this type.
-data LegacyCanonicalPresentation
-  = CanonicalNever
-  | CanonicalPrimitiveType String
-  | CanonicalFunction
-      LegacyCanonicalPresentation
-      LegacyCanonicalPresentation
-  | CanonicalExplicit Natural Ordinal
-  | CanonicalInteger Integer
-  | CanonicalFormulation Natural
-  | CanonicalRange SuperEllipsisRangeDescription
-  | CanonicalNaturalRange Natural NaturalRangeTarget
-  | CanonicalValuedNaturalRange Natural NaturalRangeTarget
-  | CanonicalNaturalType
-  | CanonicalIntegerRange Integer IntegerRangeTarget
-  | CanonicalValuedIntegerRange Integer IntegerRangeTarget
-  | CanonicalIntegerLimit IntegerLimit
-  | CanonicalIntegerLimitRange IntegerLimit IntegerLimit
-  | CanonicalIntegerType
-  | CanonicalEither
-      LegacyCanonicalPresentation LegacyCanonicalPresentation
-  | CanonicalSkip LegacyCanonicalPresentation
-  | CanonicalRangeConcatenation [SuperEllipsisRangeDescription]
-  | CanonicalConcatenation [LegacyCanonicalPresentation]
-  | CanonicalAsciiString String
-  | CanonicalIdentifierExpression String
-  | CanonicalToString LegacyCanonicalPresentation
-  | CanonicalTemplate LegacyCanonicalPresentation
-  | CanonicalDependentSum String
-  | CanonicalSimpleIdentifierType
-      String LegacyCanonicalPresentation
-  | CanonicalDependentArgumentType
-      String LegacyCanonicalPresentation
-  | CanonicalIdentifierStringProjection
-      String LegacyCanonicalPresentation
-  | CanonicalAssignment
-      String LegacyCanonicalPresentation LegacyCanonicalPresentation
-  | CanonicalCoalization LegacyCanonicalPresentation
-  | CanonicalMap Natural [LegacyCanonicalPresentation]
-  | CanonicalArgumentativeMap Bool [LegacyCanonicalPresentation]
-  | CanonicalSpecification
-      LegacyCanonicalPresentation LegacyCanonicalPresentation
+-- | A successfully validated legacy presentation. It stores only rendered
+-- source, not a second semantic tree mirroring 'Types.CanonicalResult'. The
+-- constructor is private, so unsupported Gate-1 results can never reach either
+-- rendering operation.
+data LegacyCanonicalPresentation = LegacyCanonicalPresentation
+  { legacyCanonicalSource :: String
+  , legacyCanonicalNewlineSource :: String
+  }
   deriving (Eq, Show)
 
--- | Convert only the explicit legacy allowlist. Every recursive child must be
--- accepted before a compound presentation can be constructed.
+-- | Convert only the exact recursive legacy allowlist. Rendering happens only
+-- after the complete result tree has passed this check.
 legacyCanonicalPresentation
   :: Types.CanonicalResult
   -> Maybe LegacyCanonicalPresentation
-legacyCanonicalPresentation result =
-  case result of
-    Types.CanonicalNever -> pure CanonicalNever
-    Types.CanonicalNamedValue _ -> Nothing
-    Types.CanonicalPrimitiveType kind ->
-      pure (CanonicalPrimitiveType (show kind))
-    Types.CanonicalFunction input output Nothing ->
-      CanonicalFunction <$> recur input <*> recur output
-    Types.CanonicalFunction _ _ (Just _) -> Nothing
-    Types.CanonicalFunctionBody _ -> Nothing
-    Types.CanonicalExpressionBlock _ -> Nothing
-    Types.CanonicalExpressionBlockType -> Nothing
-    Types.CanonicalNativeDependentDeclarationBranch {} -> Nothing
-    Types.CanonicalExplicit level value -> pure (CanonicalExplicit level value)
-    Types.CanonicalInteger value -> pure (CanonicalInteger value)
-    Types.CanonicalFormulation level -> pure (CanonicalFormulation level)
-    Types.CanonicalRange description -> pure (CanonicalRange description)
-    Types.CanonicalNaturalRange origin target ->
-      pure (CanonicalNaturalRange origin target)
-    Types.CanonicalValuedNaturalRange origin target ->
-      pure (CanonicalValuedNaturalRange origin target)
-    Types.CanonicalNaturalType -> pure CanonicalNaturalType
-    Types.CanonicalIntegerRange origin target ->
-      pure (CanonicalIntegerRange origin target)
-    Types.CanonicalValuedIntegerRange origin target ->
-      pure (CanonicalValuedIntegerRange origin target)
-    Types.CanonicalIntegerLimit limit -> pure (CanonicalIntegerLimit limit)
-    Types.CanonicalIntegerLimitRange origin target ->
-      pure (CanonicalIntegerLimitRange origin target)
-    Types.CanonicalIntegerType -> pure CanonicalIntegerType
-    Types.CanonicalEither left right ->
-      CanonicalEither <$> recur left <*> recur right
-    Types.CanonicalSkip payload -> CanonicalSkip <$> recur payload
-    Types.CanonicalRangeConcatenation descriptions ->
-      pure (CanonicalRangeConcatenation descriptions)
-    Types.CanonicalConcatenation members ->
-      CanonicalConcatenation <$> traverse recur members
-    Types.CanonicalAsciiString value -> pure (CanonicalAsciiString value)
-    Types.CanonicalIdentifierExpression value ->
-      pure (CanonicalIdentifierExpression value)
-    Types.CanonicalToString source -> CanonicalToString <$> recur source
-    Types.CanonicalTemplate source -> CanonicalTemplate <$> recur source
-    Types.CanonicalDependentSum source -> pure (CanonicalDependentSum source)
-    Types.CanonicalSimpleIdentifierType name annotation ->
-      CanonicalSimpleIdentifierType name <$> recur annotation
-    Types.CanonicalDependentArgumentType key annotation ->
-      CanonicalDependentArgumentType key <$> recur annotation
-    Types.CanonicalIdentifierStringProjection key annotation ->
-      CanonicalIdentifierStringProjection key <$> recur annotation
-    Types.CanonicalAssignment name annotation given ->
-      CanonicalAssignment name <$> recur annotation <*> recur given
-    Types.CanonicalCoalization operand -> CanonicalCoalization <$> recur operand
-    Types.CanonicalMap cardinality components ->
-      CanonicalMap cardinality <$> traverse recur components
-    Types.CanonicalArgumentativeMap total components ->
-      CanonicalArgumentativeMap total <$> traverse recur components
-    Types.CanonicalSpecification source target ->
-      CanonicalSpecification <$> recur source <*> recur target
-  where
-    recur = legacyCanonicalPresentation
+legacyCanonicalPresentation result = LegacyCanonicalPresentation
+  <$> renderLegacyCanonicalResult result
+  <*> renderLegacyCanonicalResultAsNewlineMap result
 
 renderLegacyCanonicalPresentation :: LegacyCanonicalPresentation -> String
-renderLegacyCanonicalPresentation = renderCompact . prettyLegacyCanonicalPresentation
+renderLegacyCanonicalPresentation = legacyCanonicalSource
 
 renderLegacyCanonicalPresentationAsNewlineMap :: LegacyCanonicalPresentation -> String
-renderLegacyCanonicalPresentationAsNewlineMap result =
-  case result of
-    CanonicalMap cardinality components ->
-      renderNewlineMap cardinality components
-    _ -> renderLegacyCanonicalPresentation result
+renderLegacyCanonicalPresentationAsNewlineMap = legacyCanonicalNewlineSource
 
-renderNewlineMap :: Natural -> [LegacyCanonicalPresentation] -> String
-renderNewlineMap _ [] = ""
-renderNewlineMap _ [component] = renderLegacyCanonicalPresentation component
-renderNewlineMap _ components =
-  intercalate sourceLineFeed (terminateBeforeNewline renderedComponents)
-  where
-    renderedComponents = map renderLegacyCanonicalPresentation components
+renderLegacyCanonicalResult :: Types.CanonicalResult -> Maybe String
+renderLegacyCanonicalResult = fmap renderCompact . prettyLegacyCanonicalResult
+
+renderLegacyCanonicalResultAsNewlineMap
+  :: Types.CanonicalResult
+  -> Maybe String
+renderLegacyCanonicalResultAsNewlineMap result = case result of
+  Types.CanonicalMap _ components -> renderNewlineMap components
+  _ -> renderLegacyCanonicalResult result
+
+renderNewlineMap :: [Types.CanonicalResult] -> Maybe String
+renderNewlineMap [] = Just ""
+renderNewlineMap [component] = renderLegacyCanonicalResult component
+renderNewlineMap components = do
+  renderedComponents <- traverse renderLegacyCanonicalResult components
+  pure (intercalate sourceLineFeed
+    (terminateBeforeNewline renderedComponents))
 
 terminateBeforeNewline :: [String] -> [String]
 terminateBeforeNewline [] = []
@@ -195,154 +107,197 @@ terminateBeforeNewline (component : remaining) =
           rendered <> sourceSymbol SequentialOperator
       | otherwise = rendered
 
-prettyLegacyCanonicalPresentation :: LegacyCanonicalPresentation -> Doc annotation
-prettyLegacyCanonicalPresentation result
+prettyLegacyCanonicalResult
+  :: Types.CanonicalResult
+  -> Maybe (Doc annotation)
+prettyLegacyCanonicalResult result
   | isBooleanValue "False" 0 result =
-      pretty (Reserved.reservedSymbolIdentifierString Reserved.FalseSymbol)
+      pure (pretty
+        (Reserved.reservedSymbolIdentifierString Reserved.FalseSymbol))
   | isBooleanValue "True" 1 result =
-      pretty (Reserved.reservedSymbolIdentifierString Reserved.TrueSymbol)
+      pure (pretty
+        (Reserved.reservedSymbolIdentifierString Reserved.TrueSymbol))
   | isNothingValue result =
-      pretty (Reserved.reservedSymbolIdentifierString Reserved.NothingSymbol)
-  | otherwise = prettyNonKeywordLegacyCanonicalPresentation result
+      pure (pretty
+        (Reserved.reservedSymbolIdentifierString Reserved.NothingSymbol))
+  | otherwise = prettyNonKeywordLegacyCanonicalResult result
 
-prettyNonKeywordLegacyCanonicalPresentation :: LegacyCanonicalPresentation -> Doc annotation
-prettyNonKeywordLegacyCanonicalPresentation result =
+prettyNonKeywordLegacyCanonicalResult
+  :: Types.CanonicalResult
+  -> Maybe (Doc annotation)
+prettyNonKeywordLegacyCanonicalResult result =
   case result of
-    CanonicalNever -> "Never"
-    CanonicalPrimitiveType kind -> pretty kind
-    CanonicalFunction input output ->
-      parens (prettyLegacyCanonicalPresentation input)
+    Types.CanonicalNever -> pure "Never"
+    Types.CanonicalNamedValue _ -> Nothing
+    Types.CanonicalPrimitiveType kind -> pure (pretty (show kind))
+    Types.CanonicalFunction input output Nothing -> do
+      inputDoc <- prettyLegacyCanonicalResult input
+      outputDoc <- prettyLegacyCanonicalResult output
+      pure (parens inputDoc
         <+> prettySourceSymbol FunctionTypeOperator
-        <+> parens (prettyLegacyCanonicalPresentation output)
-    CanonicalExplicit _ value -> prettyExplicit value
-    CanonicalInteger value ->
-      prettySourceSymbol MinusOperator <> pretty (negate value)
-    CanonicalIntegerLimit value -> case value of
+        <+> parens outputDoc)
+    Types.CanonicalFunction _ _ (Just _) -> Nothing
+    Types.CanonicalFunctionBody _ -> Nothing
+    Types.CanonicalExpressionBlock _ -> Nothing
+    Types.CanonicalExpressionBlockType -> Nothing
+    Types.CanonicalNativeDependentDeclarationBranch {} -> Nothing
+    Types.CanonicalExplicit _ value -> pure (prettyExplicit value)
+    Types.CanonicalInteger value ->
+      pure (prettySourceSymbol MinusOperator <> pretty (negate value))
+    Types.CanonicalIntegerLimit value -> pure (case value of
       NegativeInfinity -> prettySourceSymbol MinusOperator <> "Infinity"
       FiniteInteger integer -> pretty integer
-      PositiveInfinity -> "Infinity"
-    CanonicalFormulation level -> prettyFormulation level
-    CanonicalSkip _ -> pretty skipSourceSymbol
-    CanonicalRange description -> prettyRange description
-    CanonicalNaturalRange origin target -> prettyNaturalRange origin target
-    CanonicalValuedNaturalRange origin target ->
-      prettyValuedNaturalRange origin target
-    CanonicalNaturalType -> reservedSymbolDoc Reserved.NaturalTypeSymbol
-    CanonicalIntegerRange origin target -> prettyIntegerRange origin target
-    CanonicalValuedIntegerRange origin target ->
-      prettyValuedIntegerRange origin target
-    CanonicalIntegerLimitRange origin target ->
-      rangeWord <+> prettyIntegerLimit origin
-        <+> toWord <+> prettyIntegerLimit target
-    CanonicalIntegerType -> reservedSymbolDoc Reserved.IntegerTypeSymbol
-    CanonicalEither left right -> prettyEither result left right
-    CanonicalRangeConcatenation descriptions ->
-      concatWith (\left right ->
+      PositiveInfinity -> "Infinity")
+    Types.CanonicalFormulation level -> pure (prettyFormulation level)
+    Types.CanonicalSkip payload ->
+      prettyLegacyCanonicalResult payload >> pure (pretty skipSourceSymbol)
+    Types.CanonicalRange description -> pure (prettyRange description)
+    Types.CanonicalNaturalRange origin target ->
+      pure (prettyNaturalRange origin target)
+    Types.CanonicalValuedNaturalRange origin target ->
+      pure (prettyValuedNaturalRange origin target)
+    Types.CanonicalNaturalType ->
+      pure (reservedSymbolDoc Reserved.NaturalTypeSymbol)
+    Types.CanonicalIntegerRange origin target ->
+      pure (prettyIntegerRange origin target)
+    Types.CanonicalValuedIntegerRange origin target ->
+      pure (prettyValuedIntegerRange origin target)
+    Types.CanonicalIntegerLimitRange origin target ->
+      pure (rangeWord <+> prettyIntegerLimit origin
+        <+> toWord <+> prettyIntegerLimit target)
+    Types.CanonicalIntegerType ->
+      pure (reservedSymbolDoc Reserved.IntegerTypeSymbol)
+    Types.CanonicalEither left right -> prettyEither result left right
+    Types.CanonicalRangeConcatenation descriptions ->
+      pure (concatWith (\left right ->
         left <> prettySourceSymbol ConcatenationOperator <> sourceSpaceDoc <> right)
-        (map prettyRange descriptions)
-    CanonicalConcatenation members ->
-      concatWith (\left right ->
+        (map prettyRange descriptions))
+    Types.CanonicalConcatenation members -> do
+      memberDocs <- traverse prettyConcatenationMember members
+      pure (concatWith (\left right ->
         left <> prettySourceSymbol ConcatenationOperator <> sourceSpaceDoc <> right)
-        (map prettyConcatenationMember members)
-    CanonicalAsciiString value -> pretty (renderAsciiStringLiteral value)
-    CanonicalIdentifierExpression value ->
-      pretty (sourceSymbol IdentifierExpressionOperator
-        <> renderIdentifierString value)
-    CanonicalToString source ->
-      pretty
-        (renderStringTemplate
-          renderLegacyCanonicalPresentation
-          canonicalStringLiteral
-          compactCanonicalStringInterpolation
-          [StringTemplateInterpolation source])
-    CanonicalTemplate template ->
+        memberDocs)
+    Types.CanonicalAsciiString value ->
+      pure (pretty (renderAsciiStringLiteral value))
+    Types.CanonicalIdentifierExpression value ->
+      pure (pretty (sourceSymbol IdentifierExpressionOperator
+        <> renderIdentifierString value))
+    Types.CanonicalToString source -> pretty <$> renderLegacyStringTemplate
+      [StringTemplateInterpolation source]
+    Types.CanonicalTemplate template ->
       case canonicalStringTemplateParts template of
-        Just parts ->
-          pretty
-            (renderStringTemplate
-              renderLegacyCanonicalPresentation
-              canonicalStringLiteral
-              compactCanonicalStringInterpolation
-              parts)
-        Nothing -> prettyLegacyCanonicalPresentation template
-    CanonicalDependentSum source -> pretty source
-    CanonicalSimpleIdentifierType identifierString typeAnnotation ->
-      pretty (renderIdentifierString identifierString)
+        Just parts -> pretty <$> renderLegacyStringTemplate parts
+        Nothing -> prettyLegacyCanonicalResult template
+    Types.CanonicalDependentSum source -> pure (pretty source)
+    Types.CanonicalSimpleIdentifierType identifierString typeAnnotation -> do
+      annotationDoc <- prettyLegacyCanonicalResult typeAnnotation
+      pure (pretty (renderIdentifierString identifierString)
         <+> prettySourceSymbol DependentArgumentTypeOperator
-        <+> prettyLegacyCanonicalPresentation typeAnnotation
-    CanonicalDependentArgumentType familyKey typeAnnotation ->
-      pretty familyKey
+        <+> annotationDoc)
+    Types.CanonicalDependentArgumentType familyKey typeAnnotation -> do
+      annotationDoc <- prettyLegacyCanonicalResult typeAnnotation
+      pure (pretty familyKey
         <+> prettySourceSymbol DependentArgumentTypeOperator
-        <+> prettyLegacyCanonicalPresentation typeAnnotation
-    CanonicalIdentifierStringProjection familyKey typeAnnotation ->
-      parens
+        <+> annotationDoc)
+    Types.CanonicalIdentifierStringProjection familyKey typeAnnotation -> do
+      annotationDoc <- prettyLegacyCanonicalResult typeAnnotation
+      pure (parens
         (pretty familyKey
           <+> prettySourceSymbol DependentArgumentTypeOperator
-          <+> prettyLegacyCanonicalPresentation typeAnnotation)
+          <+> annotationDoc)
         <+> prettySourceSymbol AccessOperator
-        <+> "0"
-    CanonicalAssignment identifierString typeAnnotation givenValue ->
+        <+> "0")
+    Types.CanonicalAssignment identifierString typeAnnotation givenValue ->
       prettyAssignment identifierString typeAnnotation givenValue
-    CanonicalCoalization operand ->
-      prettySourceSymbol CoalizationOperator
+    Types.CanonicalCoalization operand -> do
+      operandDoc <- prettyCoalizationOperand operand
+      pure (prettySourceSymbol CoalizationOperator
         <> sourceSpaceDoc
-        <> prettyCoalizationOperand operand
-    CanonicalMap cardinality components ->
+        <> operandDoc)
+    Types.CanonicalMap cardinality components ->
       prettyMap cardinality components
-    CanonicalArgumentativeMap _ components ->
-      delimiterDoc OpenBrace
+    Types.CanonicalArgumentativeMap _ components -> do
+      componentDocs <- traverse prettyArgumentMember components
+      pure (delimiterDoc OpenBrace
         <> concatWith (\left right ->
           left <> prettySourceSymbol SequentialOperator <> sourceSpaceDoc <> right)
-          (map prettyArgumentMember components)
-        <> delimiterDoc CloseBrace
-    CanonicalSpecification source target ->
+          componentDocs
+        <> delimiterDoc CloseBrace)
+    Types.CanonicalSpecification source target -> do
+      sourceDoc <- prettySpecificationOperand source
+      targetDoc <- prettySpecificationOperand target
       case (source, target) of
-        ( CanonicalSimpleIdentifierType sourceString givenValue
-          , CanonicalSimpleIdentifierType targetString typeAnnotation
+        ( Types.CanonicalSimpleIdentifierType sourceString givenValue
+          , Types.CanonicalSimpleIdentifierType targetString typeAnnotation
           )
           | sourceString == targetString ->
               prettyAssignment sourceString typeAnnotation givenValue
-        ( CanonicalAssignment sourceString sourceType givenValue
-          , CanonicalSimpleIdentifierType targetString typeAnnotation
+        ( Types.CanonicalAssignment sourceString sourceType givenValue
+          , Types.CanonicalSimpleIdentifierType targetString typeAnnotation
           )
           | sourceString == targetString && sourceType == givenValue ->
               prettyAssignment sourceString typeAnnotation givenValue
-        _ ->
-          prettySpecificationOperand source
+        _ -> pure
+          (sourceDoc
             <+> prettySourceSymbol SpecificationOperator
-            <+> prettySpecificationOperand target
+            <+> targetDoc)
 
-prettyConcatenationMember :: LegacyCanonicalPresentation -> Doc annotation
-prettyConcatenationMember member@CanonicalSpecification {} =
-  parens (prettyLegacyCanonicalPresentation member)
-prettyConcatenationMember member = prettyLegacyCanonicalPresentation member
+prettyConcatenationMember
+  :: Types.CanonicalResult
+  -> Maybe (Doc annotation)
+prettyConcatenationMember member@Types.CanonicalSpecification {} =
+  fmap parens (prettyLegacyCanonicalResult member)
+prettyConcatenationMember member = prettyLegacyCanonicalResult member
 
 -- A nested concatenation is one argument, rather than additional arguments
 -- at the enclosing brace level. Specifications also need their own boundary.
-prettyArgumentMember :: LegacyCanonicalPresentation -> Doc annotation
-prettyArgumentMember member@CanonicalConcatenation {} =
-  parens (prettyLegacyCanonicalPresentation member)
-prettyArgumentMember member@CanonicalRangeConcatenation {} =
-  parens (prettyLegacyCanonicalPresentation member)
+prettyArgumentMember
+  :: Types.CanonicalResult
+  -> Maybe (Doc annotation)
+prettyArgumentMember member@Types.CanonicalConcatenation {} =
+  fmap parens (prettyLegacyCanonicalResult member)
+prettyArgumentMember member@Types.CanonicalRangeConcatenation {} =
+  fmap parens (prettyLegacyCanonicalResult member)
 prettyArgumentMember member = prettyConcatenationMember member
 
 canonicalStringTemplateParts
-  :: LegacyCanonicalPresentation
-  -> Maybe [StringTemplateInterpolation LegacyCanonicalPresentation]
+  :: Types.CanonicalResult
+  -> Maybe [StringTemplateInterpolation Types.CanonicalResult]
 canonicalStringTemplateParts result =
   case result of
-      CanonicalConcatenation members ->
+      Types.CanonicalConcatenation members ->
         concat <$> traverse canonicalStringTemplateParts members
-      CanonicalAsciiString value ->
-        Just [StringTemplateInterpolation (CanonicalAsciiString value)]
-      CanonicalToString source -> Just [StringTemplateInterpolation source]
-      CanonicalTemplate nested -> canonicalStringTemplateParts nested
+      Types.CanonicalAsciiString value ->
+        Just [StringTemplateInterpolation (Types.CanonicalAsciiString value)]
+      Types.CanonicalToString source -> Just [StringTemplateInterpolation source]
+      Types.CanonicalTemplate nested -> canonicalStringTemplateParts nested
       _ -> Nothing
 
-compactCanonicalStringInterpolation :: LegacyCanonicalPresentation -> Maybe String
+data RenderedCanonicalResult = RenderedCanonicalResult
+  { renderedCanonicalResult :: Types.CanonicalResult
+  , renderedCanonicalSource :: String
+  }
+
+renderLegacyStringTemplate
+  :: [StringTemplateInterpolation Types.CanonicalResult]
+  -> Maybe String
+renderLegacyStringTemplate parts = do
+  renderedParts <- traverse renderPart parts
+  pure (renderStringTemplate
+    renderedCanonicalSource
+    (canonicalStringLiteral . renderedCanonicalResult)
+    (compactCanonicalStringInterpolation . renderedCanonicalResult)
+    renderedParts)
+  where
+    renderPart (StringTemplateInterpolation result) = do
+      source <- renderLegacyCanonicalResult result
+      pure (StringTemplateInterpolation
+        (RenderedCanonicalResult result source))
+
+compactCanonicalStringInterpolation :: Types.CanonicalResult -> Maybe String
 compactCanonicalStringInterpolation result
-  | result == CanonicalNaturalType = reserved Reserved.NaturalTypeSymbol
-  | result == CanonicalIntegerType = reserved Reserved.IntegerTypeSymbol
+  | result == Types.CanonicalNaturalType = reserved Reserved.NaturalTypeSymbol
+  | result == Types.CanonicalIntegerType = reserved Reserved.IntegerTypeSymbol
   | isBooleanValue "False" 0 result = reserved Reserved.FalseSymbol
   | isBooleanValue "True" 1 result = reserved Reserved.TrueSymbol
   | isBooleanType result = reserved Reserved.BooleanTypeSymbol
@@ -351,154 +306,157 @@ compactCanonicalStringInterpolation result
   where
     reserved = Just . Reserved.reservedSymbolIdentifierString
 
-canonicalStringLiteral :: LegacyCanonicalPresentation -> Maybe String
-canonicalStringLiteral (CanonicalAsciiString value) = Just value
+canonicalStringLiteral :: Types.CanonicalResult -> Maybe String
+canonicalStringLiteral (Types.CanonicalAsciiString value) = Just value
 canonicalStringLiteral _ = Nothing
 
-prettySpecificationOperand :: LegacyCanonicalPresentation -> Doc annotation
+prettySpecificationOperand
+  :: Types.CanonicalResult
+  -> Maybe (Doc annotation)
 prettySpecificationOperand operand =
   if isKeywordValue operand
-    then prettyLegacyCanonicalPresentation operand
+    then prettyLegacyCanonicalResult operand
     else prettyNonKeywordSpecificationOperand operand
 
 prettyNonKeywordSpecificationOperand
-  :: LegacyCanonicalPresentation
-  -> Doc annotation
+  :: Types.CanonicalResult
+  -> Maybe (Doc annotation)
 prettyNonKeywordSpecificationOperand operand =
   case operand of
-    CanonicalAssignment {} -> parens (prettyLegacyCanonicalPresentation operand)
-    CanonicalEither {}
+    Types.CanonicalAssignment {} ->
+      fmap parens (prettyLegacyCanonicalResult operand)
+    Types.CanonicalEither {}
       | isBooleanType operand || isMaybeType operand ->
-          prettyLegacyCanonicalPresentation operand
-      | otherwise -> parens (prettyLegacyCanonicalPresentation operand)
-    CanonicalSpecification {} -> parens (prettyLegacyCanonicalPresentation operand)
-    _ -> prettyLegacyCanonicalPresentation operand
+          prettyLegacyCanonicalResult operand
+      | otherwise -> fmap parens (prettyLegacyCanonicalResult operand)
+    Types.CanonicalSpecification {} ->
+      fmap parens (prettyLegacyCanonicalResult operand)
+    _ -> prettyLegacyCanonicalResult operand
 
-isKeywordValue :: LegacyCanonicalPresentation -> Bool
+isKeywordValue :: Types.CanonicalResult -> Bool
 isKeywordValue value =
   isBooleanValue "False" 0 value
     || isBooleanValue "True" 1 value
     || isNothingValue value
-    || value == CanonicalAsciiString "Nothing"
+    || value == Types.CanonicalAsciiString "Nothing"
 
 prettyEither
-  :: LegacyCanonicalPresentation
-  -> LegacyCanonicalPresentation
-  -> LegacyCanonicalPresentation
-  -> Doc annotation
+  :: Types.CanonicalResult
+  -> Types.CanonicalResult
+  -> Types.CanonicalResult
+  -> Maybe (Doc annotation)
 prettyEither whole left right
-  | isBooleanType whole = reservedSymbolDoc Reserved.BooleanTypeSymbol
+  | isBooleanType whole =
+      pure (reservedSymbolDoc Reserved.BooleanTypeSymbol)
   | Just operand <- maybeTypeOperand left right = prettyMaybe operand
-  | Just optionalIdentifier <- optionalIdentifierParts left right =
-      optionalIdentifier
-  | otherwise =
-      prettyLegacyCanonicalPresentation left
-        <+> prettySourceSymbol EitherOperator
-        <+> prettyLegacyCanonicalPresentation right
+  | otherwise = do
+      leftDoc <- prettyLegacyCanonicalResult left
+      rightDoc <- prettyLegacyCanonicalResult right
+      case left of
+        Types.CanonicalSimpleIdentifierType identifierString typeAnnotation
+          | typeAnnotation == right -> pure
+              (pretty (renderIdentifierString identifierString)
+                <> prettySourceSymbol OptionalOperator
+                <+> prettySourceSymbol DependentArgumentTypeOperator
+                <+> rightDoc)
+        Types.CanonicalAssignment identifierString typeAnnotation givenValue
+          | typeAnnotation == right -> do
+              typeDoc <- prettyLegacyCanonicalResult typeAnnotation
+              givenDoc <- prettyLegacyCanonicalResult givenValue
+              pure
+                (pretty (renderIdentifierString identifierString)
+                  <> prettySourceSymbol OptionalOperator
+                  <+> if typeAnnotation == givenValue
+                    then
+                      prettySourceSymbol DependentArgumentTypeOperator
+                        <+> givenDoc
+                    else
+                      prettySourceSymbol DependentArgumentTypeOperator
+                        <+> typeDoc
+                        <+> prettySourceSymbol AssignmentOperator
+                        <+> givenDoc)
+        _ -> pure
+          (leftDoc
+            <+> prettySourceSymbol EitherOperator
+            <+> rightDoc)
 
-prettyMaybe :: LegacyCanonicalPresentation -> Doc annotation
-prettyMaybe operand =
-  "Maybe" <+> optionalOperand
-  where
-    optionalOperand
-      | isAtomicOptionalOperand operand = prettyLegacyCanonicalPresentation operand
-      | otherwise = parens (prettyLegacyCanonicalPresentation operand)
+prettyMaybe
+  :: Types.CanonicalResult
+  -> Maybe (Doc annotation)
+prettyMaybe operand = do
+  operandDoc <- prettyLegacyCanonicalResult operand
+  pure ("Maybe" <+> if isAtomicOptionalOperand operand
+    then operandDoc
+    else parens operandDoc)
 
-isAtomicOptionalOperand :: LegacyCanonicalPresentation -> Bool
-isAtomicOptionalOperand CanonicalNaturalType = True
-isAtomicOptionalOperand CanonicalIntegerType = True
+isAtomicOptionalOperand :: Types.CanonicalResult -> Bool
+isAtomicOptionalOperand Types.CanonicalNaturalType = True
+isAtomicOptionalOperand Types.CanonicalIntegerType = True
 isAtomicOptionalOperand operand = isBooleanType operand
 
-optionalIdentifierParts
-  :: LegacyCanonicalPresentation
-  -> LegacyCanonicalPresentation
-  -> Maybe (Doc annotation)
-optionalIdentifierParts left right =
-  case left of
-    CanonicalSimpleIdentifierType identifierString typeAnnotation
-      | typeAnnotation == right ->
-          Just
-            (pretty (renderIdentifierString identifierString)
-              <> prettySourceSymbol OptionalOperator
-              <+> prettySourceSymbol DependentArgumentTypeOperator
-              <+> prettyLegacyCanonicalPresentation typeAnnotation)
-    CanonicalAssignment identifierString typeAnnotation givenValue
-      | typeAnnotation == right ->
-          Just
-            (pretty (renderIdentifierString identifierString)
-              <> prettySourceSymbol OptionalOperator
-              <+> if typeAnnotation == givenValue
-                then
-                  prettySourceSymbol DependentArgumentTypeOperator
-                    <+> prettyLegacyCanonicalPresentation givenValue
-                else
-                  prettySourceSymbol DependentArgumentTypeOperator
-                    <+> prettyLegacyCanonicalPresentation typeAnnotation
-                    <+> prettySourceSymbol AssignmentOperator
-                    <+> prettyLegacyCanonicalPresentation givenValue)
-    _ -> Nothing
-
-isMaybeType :: LegacyCanonicalPresentation -> Bool
-isMaybeType (CanonicalEither left right) =
+isMaybeType :: Types.CanonicalResult -> Bool
+isMaybeType (Types.CanonicalEither left right) =
   case maybeTypeOperand left right of
     Just _ -> True
     Nothing -> False
 isMaybeType _ = False
 
 maybeTypeOperand
-  :: LegacyCanonicalPresentation
-  -> LegacyCanonicalPresentation
-  -> Maybe LegacyCanonicalPresentation
+  :: Types.CanonicalResult
+  -> Types.CanonicalResult
+  -> Maybe Types.CanonicalResult
 maybeTypeOperand left right
   | isNothingValue left
-  , CanonicalSimpleIdentifierType "Just" operand <- right = Just operand
+  , Types.CanonicalSimpleIdentifierType "Just" operand <- right = Just operand
   | otherwise = Nothing
 
-isNothingValue :: LegacyCanonicalPresentation -> Bool
+isNothingValue :: Types.CanonicalResult -> Bool
 isNothingValue
-    (CanonicalAssignment "Nothing" typeAnnotation givenValue) =
-  typeAnnotation == CanonicalMap 0 [] && givenValue == typeAnnotation
+    (Types.CanonicalAssignment "Nothing" typeAnnotation givenValue) =
+  typeAnnotation == Types.CanonicalMap 0 [] && givenValue == typeAnnotation
 isNothingValue _ = False
 
-isBooleanType :: LegacyCanonicalPresentation -> Bool
-isBooleanType (CanonicalEither falseValue trueValue) =
+isBooleanType :: Types.CanonicalResult -> Bool
+isBooleanType (Types.CanonicalEither falseValue trueValue) =
   isBooleanValue "False" 0 falseValue
     && isBooleanValue "True" 1 trueValue
 isBooleanType _ = False
 
-isBooleanValue :: String -> Natural -> LegacyCanonicalPresentation -> Bool
+isBooleanValue :: String -> Natural -> Types.CanonicalResult -> Bool
 isBooleanValue identifierString expected value =
   case value of
-    CanonicalAssignment actual typeAnnotation givenValue ->
+    Types.CanonicalAssignment actual typeAnnotation givenValue ->
       actual == identifierString
         && typeAnnotation == givenValue
         && case givenValue of
-          CanonicalExplicit 1 ordinalValue ->
+          Types.CanonicalExplicit 1 ordinalValue ->
             naturalAtOrdinal ordinalValue == Just expected
           _ -> False
     _ -> False
 
 prettyAssignment
   :: String
-  -> LegacyCanonicalPresentation
-  -> LegacyCanonicalPresentation
-  -> Doc annotation
+  -> Types.CanonicalResult
+  -> Types.CanonicalResult
+  -> Maybe (Doc annotation)
 prettyAssignment identifierString
-    (CanonicalMap 0 [])
-    (CanonicalMap 0 []) =
-  pretty (renderAsciiStringLiteral identifierString)
-prettyAssignment identifierString typeAnnotation givenValue =
-  if typeAnnotation == givenValue
+    (Types.CanonicalMap 0 [])
+    (Types.CanonicalMap 0 []) =
+  pure (pretty (renderAsciiStringLiteral identifierString))
+prettyAssignment identifierString typeAnnotation givenValue = do
+  typeDoc <- prettyLegacyCanonicalResult typeAnnotation
+  givenDoc <- prettyLegacyCanonicalResult givenValue
+  pure (if typeAnnotation == givenValue
     then
       pretty (renderIdentifierString identifierString)
         <+> prettySourceSymbol DependentArgumentTypeOperator
-        <+> prettyLegacyCanonicalPresentation givenValue
+        <+> givenDoc
     else
       pretty (renderIdentifierString identifierString)
         <+> prettySourceSymbol DependentArgumentTypeOperator
-        <+> prettyLegacyCanonicalPresentation typeAnnotation
+        <+> typeDoc
         <+> prettySourceSymbol AssignmentOperator
-        <+> prettyLegacyCanonicalPresentation givenValue
+        <+> givenDoc)
 
 prettyNaturalRange
   :: Natural
@@ -578,38 +536,45 @@ reservedWordDoc = pretty . Reserved.reservedWordText
 reservedSymbolDoc :: Reserved.ReservedSymbol -> Doc annotation
 reservedSymbolDoc = pretty . Reserved.reservedSymbolIdentifierString
 
-prettyMap :: Natural -> [LegacyCanonicalPresentation] -> Doc annotation
+prettyMap
+  :: Natural
+  -> [Types.CanonicalResult]
+  -> Maybe (Doc annotation)
 prettyMap 0 _ =
-  delimiterDoc OpenParenthesis <> delimiterDoc CloseParenthesis
-prettyMap _ [component] = prettyLegacyCanonicalPresentation component
-prettyMap _ components =
-  parens
+  pure (delimiterDoc OpenParenthesis <> delimiterDoc CloseParenthesis)
+prettyMap _ [component] = prettyLegacyCanonicalResult component
+prettyMap _ components = do
+  componentDocs <- traverse prettyLegacyCanonicalResult components
+  pure (parens
     (concatWith (\left right ->
       left <> prettySourceSymbol SequentialOperator <> sourceSpaceDoc <> right)
-      (map prettyLegacyCanonicalPresentation components))
+      componentDocs))
 
-prettyCoalizationOperand :: LegacyCanonicalPresentation -> Doc annotation
-prettyCoalizationOperand operand
-  | coalizationOperandNeedsParens operand =
-      parens (prettyLegacyCanonicalPresentation operand)
-  | otherwise = prettyLegacyCanonicalPresentation operand
+prettyCoalizationOperand
+  :: Types.CanonicalResult
+  -> Maybe (Doc annotation)
+prettyCoalizationOperand operand = do
+  operandDoc <- prettyLegacyCanonicalResult operand
+  pure (if coalizationOperandNeedsParens operand
+    then parens operandDoc
+    else operandDoc)
 
-coalizationOperandNeedsParens :: LegacyCanonicalPresentation -> Bool
+coalizationOperandNeedsParens :: Types.CanonicalResult -> Bool
 coalizationOperandNeedsParens operand =
   case operand of
-    CanonicalFunction {} -> True
-    CanonicalEither {} -> True
-    CanonicalRangeConcatenation {} -> True
-    CanonicalConcatenation {} -> True
-    CanonicalTemplate {} -> True
-    CanonicalDependentSum {} -> True
-    CanonicalSimpleIdentifierType {} -> True
-    CanonicalDependentArgumentType {} -> True
-    CanonicalIdentifierStringProjection {} -> True
-    CanonicalAssignment {} -> True
-    CanonicalSpecification {} -> True
-    CanonicalMap 0 _ -> False
-    CanonicalMap _ [_] -> True
+    Types.CanonicalFunction {} -> True
+    Types.CanonicalEither {} -> True
+    Types.CanonicalRangeConcatenation {} -> True
+    Types.CanonicalConcatenation {} -> True
+    Types.CanonicalTemplate {} -> True
+    Types.CanonicalDependentSum {} -> True
+    Types.CanonicalSimpleIdentifierType {} -> True
+    Types.CanonicalDependentArgumentType {} -> True
+    Types.CanonicalIdentifierStringProjection {} -> True
+    Types.CanonicalAssignment {} -> True
+    Types.CanonicalSpecification {} -> True
+    Types.CanonicalMap 0 _ -> False
+    Types.CanonicalMap _ [_] -> True
     _ -> False
 
 prettyRange :: SuperEllipsisRangeDescription -> Doc annotation

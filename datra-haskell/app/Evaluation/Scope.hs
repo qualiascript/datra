@@ -104,7 +104,7 @@ scopedDependentDeclarationFamilyScope = scopedDeclarationFamilyCapturedScope
 
 scopedDependentDeclarationValue
   :: ScopedDependentDeclaration
-  -> Maybe (DependentDeclaration Expression)
+  -> Maybe (DependentDeclaration Expression Expression)
 scopedDependentDeclarationValue scoped = case
     scopedDependentDeclarationImplementation scoped of
   SourceDependentDeclarationImplementation implementation ->
@@ -209,7 +209,7 @@ dependentDeclarationCandidates name layer =
     (dependentDeclarationLayerMembers layer)
 
 sourceDependentDeclarationBinding
-  :: DependentDeclaration Expression
+  :: DependentDeclaration Expression Expression
   -> DependentDeclarationBinding
 sourceDependentDeclarationBinding declaration = DependentDeclarationBinding
   { dependentDeclarationBindingHead = dependentDeclarationHead declaration
@@ -242,12 +242,12 @@ evaluatedDependentDeclarationBinding
   -> DependentDeclarationBinding
 evaluatedDependentDeclarationBinding declaration = DependentDeclarationBinding
   { dependentDeclarationBindingHead =
-      evaluatedDependentDeclarationHead declaration
+      dependentDeclarationHead declaration
   , dependentDeclarationBindingModifiers =
-      evaluatedDependentDeclarationModifiers declaration
+      dependentDeclarationModifierApplications declaration
   , dependentDeclarationBindingImplementation =
       EvaluatedDependentDeclarationImplementation
-        (evaluatedDependentDeclarationImplementation declaration)
+        (dependentDeclarationImplementation declaration)
   , dependentDeclarationBindingOrigin = Nothing
   , dependentDeclarationBindingDefinition = Nothing
   }

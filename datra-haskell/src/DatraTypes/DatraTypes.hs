@@ -84,7 +84,7 @@ module DatraTypes
   , NamedMember (..)
   , EvaluatedDeclarationCapture (..)
   , EvaluatedDependentDeclarationImplementation (..)
-  , EvaluatedDependentDeclaration (..)
+  , EvaluatedDependentDeclaration
   , EvaluatedDependentDeclarationBranch (..)
   , DependentDeclarationBranchApplication (..)
   , DependentDeclarationFamily (..)
@@ -555,7 +555,7 @@ import Evaluation.Value
   , NamedMember (..)
   , EvaluatedDeclarationCapture (..)
   , EvaluatedDependentDeclarationImplementation (..)
-  , EvaluatedDependentDeclaration (..)
+  , EvaluatedDependentDeclaration
   , EvaluatedDependentDeclarationBranch (..)
   , DependentDeclarationBranchApplication (..)
   , DependentDeclarationFamily (..)

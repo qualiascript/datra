@@ -39,7 +39,7 @@ data DependentDeclarationBranch = DependentDeclarationBranch
   deriving (Eq, Show)
 
 dependentDeclarationBranches
-  :: DependentDeclaration Expression
+  :: DependentDeclaration Expression Expression
   -> [DependentDeclarationBranch]
 dependentDeclarationBranches = dependentDeclarationHeadBranches
   . dependentDeclarationHead
@@ -114,7 +114,7 @@ identifierExpressionBranches identifier = case identifier of
 -- A declaration is an inferred assignment in block position. Identifier
 -- annotations and dependent arguments remain expressions until an explicit
 -- assignment gives them a value.
-dependentDeclaration :: Expression -> Maybe (DependentDeclaration Expression)
+dependentDeclaration :: Expression -> Maybe (DependentDeclaration Expression Expression)
 dependentDeclaration = declaration
   where
     declaration (DeclarationExpression semantic) = Just semantic
@@ -144,7 +144,7 @@ applyDeclarationModifier modifier expressionValue = do
     (withModifierApplications applications declaration))
 
 invalidDependentDeclarationModifiers
-  :: DependentDeclaration expression
+  :: DependentDeclaration head implementation
   -> Maybe ([String], [String])
 invalidDependentDeclarationModifiers declaration
   | dependentDeclarationIsValid declaration = Nothing
@@ -157,8 +157,8 @@ invalidDependentDeclarationModifiers declaration
 
 withModifierApplications
   :: [DeclarationModifier]
-  -> DependentDeclaration expression
-  -> DependentDeclaration expression
+  -> DependentDeclaration head implementation
+  -> DependentDeclaration head implementation
 withModifierApplications applications declaration = declaration
   { dependentDeclarationModifierApplications = applications }
 
@@ -176,13 +176,13 @@ dependentDeclarationCandidate = maybe False (const True) . dependentDeclaration
 
 
 dependentDeclarationNameExpression
-  :: DependentDeclaration Expression
+  :: DependentDeclaration Expression implementation
   -> Expression
 dependentDeclarationNameExpression declaration =
   identifierExpressionExpression (dependentDeclarationHead declaration)
 
 dependentDeclarationNameFamilyExpression
-  :: DependentDeclaration Expression
+  :: DependentDeclaration Expression implementation
   -> Expression
 dependentDeclarationNameFamilyExpression =
   identifierHeadExpression . dependentDeclarationHead
@@ -197,8 +197,8 @@ identifierHeadExpression = identifierExpressionExpression
 -- original family was a singleton identifier or a dependent template.
 prependDependentDeclarationName
   :: String
-  -> DependentDeclaration Expression
-  -> DependentDeclaration Expression
+  -> DependentDeclaration Expression implementation
+  -> DependentDeclaration Expression implementation
 prependDependentDeclarationName prefix declaration = declaration
   { dependentDeclarationHead = prependHead (dependentDeclarationHead declaration)
   }
@@ -211,9 +211,9 @@ prependDependentDeclarationName prefix declaration = declaration
       (MapConcatenation (AsciiStringLiteral prefix) operand)
 
 dependentDeclarationWithImplementation
-  :: Expression
-  -> DependentDeclaration Expression
-  -> DependentDeclaration Expression
+  :: replacement
+  -> DependentDeclaration head implementation
+  -> DependentDeclaration head replacement
 dependentDeclarationWithImplementation implementation declaration = declaration
   { dependentDeclarationImplementation = implementation }
 

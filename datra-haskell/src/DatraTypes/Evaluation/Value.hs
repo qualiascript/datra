@@ -75,7 +75,7 @@ module Evaluation.Value
   , NamedMember (..)
   , EvaluatedDeclarationCapture (..)
   , EvaluatedDependentDeclarationImplementation (..)
-  , EvaluatedDependentDeclaration (..)
+  , EvaluatedDependentDeclaration
   , EvaluatedDependentDeclarationBranch (..)
   , DependentDeclarationBranchApplication (..)
   , DependentDeclarationFamily (..)
@@ -200,9 +200,8 @@ import StringExpression
   )
 import DatraLanguage.StringTemplate (StringTemplateInterpolation (..))
 import DatraLanguage.AST
-  ( DeclarationModifier
+  ( DependentDeclaration
   , Expression
-  , IdentifierExpression
   , SimpleIdentifierString
   , simpleIdentifierStringText
   , applyFunctionSource
@@ -758,12 +757,8 @@ data EvaluatedDependentDeclarationImplementation
   = InterpretedDependentDeclarationValue InterpretedValue
   | NativeDependentDeclarationHook NativeDeclarationHook
 
-data EvaluatedDependentDeclaration = EvaluatedDependentDeclaration
-  { evaluatedDependentDeclarationHead :: IdentifierExpression Expression
-  , evaluatedDependentDeclarationModifiers :: [DeclarationModifier]
-  , evaluatedDependentDeclarationImplementation
-      :: EvaluatedDependentDeclarationImplementation
-  }
+type EvaluatedDependentDeclaration =
+  DependentDeclaration Expression EvaluatedDependentDeclarationImplementation
 
 -- | One declaration branch after its capture schemas have been evaluated.
 -- This is attached only to the callable produced for that branch. Complete

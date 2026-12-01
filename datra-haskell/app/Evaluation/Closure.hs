@@ -35,7 +35,7 @@ type References = [(DependencyKey, ActiveReference)]
 type Collected =
   [ ( DependencyKey
     , DependencyAddress
-    , DependentDeclaration Expression
+    , DependentDeclaration Expression Expression
     )
   ]
 
@@ -64,7 +64,7 @@ closeFunction resolver self explicitSelf selfIncludesDependencies expression =
 
 closeExpressionBlock
   :: Resolver
-  -> [DependentDeclaration Expression]
+  -> [DependentDeclaration Expression Expression]
   -> Expression
   -> ExpressionBlock
 closeExpressionBlock resolver declarations yielded =
@@ -206,10 +206,10 @@ rewriteBlockParts
   -> References
   -> Resolver
   -> [BoundName]
-  -> [DependentDeclaration Expression]
+  -> [DependentDeclaration Expression Expression]
   -> Expression
   -> State ClosureState
-      ([DependentDeclaration Expression], Expression)
+      ([DependentDeclaration Expression Expression], Expression)
 rewriteBlockParts inDefinition active resolver bound entries result = do
   closedEntries <- traverse (traverseDependentDeclaration inside) entries
   closedResult <- inside result
@@ -310,10 +310,10 @@ prependIdentifier (SimpleIdentifierString name) = SimpleIdentifierString
 -- Captured declarations are grouped by their structural origin. Only the
 -- declaration entering the closure gets translated by the injective @_@
 -- prefix; members retain their names inside a recreated scope.
-dependencyDefinitions :: Collected -> [DependentDeclaration Expression]
+dependencyDefinitions :: Collected -> [DependentDeclaration Expression Expression]
 dependencyDefinitions = scopeDefinitions True
 
-scopeDefinitions :: Bool -> Collected -> [DependentDeclaration Expression]
+scopeDefinitions :: Bool -> Collected -> [DependentDeclaration Expression Expression]
 scopeDefinitions prefixHere collected =
   directDefinitions <> map childDefinition childNames
   where
@@ -342,8 +342,8 @@ scopeDefinitions prefixHere collected =
 capturedDeclaration
   :: Bool
   -> SimpleIdentifierString
-  -> DependentDeclaration Expression
-  -> DependentDeclaration Expression
+  -> DependentDeclaration Expression Expression
+  -> DependentDeclaration Expression Expression
 capturedDeclaration prefixHere _ declaration =
   translated
   where
@@ -408,7 +408,7 @@ parameterNames value
       optionalIdentifierExpression value = bindingNames named
 parameterNames value = concatMap parameterNames (expressionChildren value)
 
-declarationBindingNames :: DependentDeclaration Expression -> [String]
+declarationBindingNames :: DependentDeclaration Expression Expression -> [String]
 declarationBindingNames declaration =
   maybe [] (pure . simpleIdentifierStringText)
     (literalIdentifierName (dependentDeclarationHead declaration))

@@ -20,9 +20,9 @@ import DatraLanguage.AST
 
 data ExpressionBlock = ExpressionBlock
   { expressionBlockCapturedDeclarations
-      :: [DependentDeclaration Expression]
+      :: [DependentDeclaration Expression Expression]
   , expressionBlockBodyDeclarations
-      :: [DependentDeclaration Expression]
+      :: [DependentDeclaration Expression Expression]
   , expressionBlockYieldedExpression :: Expression
   }
   deriving (Eq, Ord, Show)
@@ -31,8 +31,8 @@ data ExpressionBlock = ExpressionBlock
 -- deciding which declarations it captures are application-layer operations;
 -- normalization of those closed parts belongs to the value itself.
 makeExpressionBlock
-  :: [DependentDeclaration Expression]
-  -> [DependentDeclaration Expression]
+  :: [DependentDeclaration Expression Expression]
+  -> [DependentDeclaration Expression Expression]
   -> Expression
   -> ExpressionBlock
 makeExpressionBlock captured body yielded = ExpressionBlock

@@ -2492,14 +2492,14 @@ testDatraHost = do
         | declaration <- datraDeclarations
         , Just (SimpleIdentifierString name) <-
             [literalIdentifierName
-              (Types.evaluatedDependentDeclarationHead declaration)]
+              (dependentDeclarationHead declaration)]
         ]
       unnamed =
         [ declaration
         | declaration <- datraDeclarations
         , Nothing <-
             [literalIdentifierName
-              (Types.evaluatedDependentDeclarationHead declaration)]
+              (dependentDeclarationHead declaration)]
         ]
   assertEqual "datra contains exactly the seven named type declarations"
     [ "_Expr"
@@ -2514,7 +2514,7 @@ testDatraHost = do
   assert "datra retains one unnamed native begin declaration"
     (case unnamed of
       [declaration] -> case
-          Types.evaluatedDependentDeclarationImplementation declaration of
+          dependentDeclarationImplementation declaration of
         Types.NativeDependentDeclarationHook
             Types.ExpressionBlockDeclarationHook -> True
         _ -> False

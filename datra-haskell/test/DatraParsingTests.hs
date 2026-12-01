@@ -2849,7 +2849,7 @@ scopeAccess source name = ScopedExpression source
 templateLiteral :: String -> StringTemplateInterpolation Expression
 templateLiteral = StringTemplateInterpolation . AsciiStringLiteral
 
-declarationEntry :: Expression -> DependentDeclaration Expression
+declarationEntry :: Expression -> DependentDeclaration Expression Expression
 declarationEntry expressionValue =
   case dependentDeclaration expressionValue of
     Just declaration -> declaration
@@ -2861,7 +2861,7 @@ modified modifier expressionValue =
     Just result -> result
     Nothing -> error "test declaration modifier is invalid"
 
-generatedDeclaration :: Expression -> DependentDeclaration Expression
+generatedDeclaration :: Expression -> DependentDeclaration Expression Expression
 generatedDeclaration = DependentDeclaration
   (literalIdentifierExpression (SimpleIdentifierString "generated"))
   []
