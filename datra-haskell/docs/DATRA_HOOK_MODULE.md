@@ -313,242 +313,315 @@ library caller. No basename or content branch installs it implicitly.
 
 ## Gated implementation plan
 
-Every gate ends in focused tests which do not load `std.datra` or any bundled
+There are two mergeable gates. Gate 1 is deliberately a broad vertical cutover:
+its numbered workstreams are an implementation order, not compatibility stages
+which may land independently. Replacement types and pure helpers may be built
+and tested while disconnected, but production evaluation must never choose
+between the replacement and legacy models. Gate 1 closes only after the new
+block, hook, closure, value-opening, scoped-expression, and module paths are
+connected together and all superseded paths are deleted.
+
+Every workstream adds focused tests which do not load `std.datra` or any bundled
 library. Tests construct expressions, declarations, execution blocks, scopes,
-and module sources directly wherever possible. A parser-facing gate may parse a
-minimal source under explicitly constructed declarations, but it may not obtain
-those declarations from the standard library. The standard library is exercised
-only by the final integration assertion.
+and module inputs directly wherever possible. Parser-facing tests use explicitly
+constructed bootstrap declarations. Only Gate 2 loads the standard library.
 
-When a gate replaces an abstraction, its previous representation, evaluator
-branch, helpers, diagnostics, and obsolete tests are deleted before the gate is
-closed. Compatibility branches do not cross gates.
+### Gate 1: atomic execution-block and module cutover
 
-### Gate 1: closed execution blocks and one execution boundary
+#### 1. Add the final structural block value to `DatraTypes`
 
-Implement the structural `ExpressionBlock` representation and
-`BlockExecutionResult { value, completedScope }`. Close block bodies over their
-required declarations in structural Datra form; do not retain a live `Scope`.
+Add `src/DatraTypes/ExpressionBlock.hs` and re-export it from `DatraTypes`. The
+closed representation is a Datra value, not an AST node or application-layer
+evaluator object:
 
-Route block execution through one application-layer operation. A retained
-declaration implementation which evaluates to an execution block is executed
-when ordinary declaration materialization demands its value. Resource and
-scope-opening consumers use the same execution operation rather than evaluating
-block bodies themselves.
+```text
+ExpressionBlock
+  { capturedDeclarations
+  , bodyDeclarations
+  , yieldedExpression
+  }
+```
 
-Keep the `Begin` AST constructor temporarily as a producer of the new block
-representation. Remove `TotalBlockTypeFamily`, `asTotalBlockValue`, direct
-`Begin` evaluation which bypasses the block representation, and every second
-block-execution helper before closing the gate.
+`capturedDeclarations` are an outer structural environment. They are distinct
+from `bodyDeclarations`, so captured dependencies are visible during execution
+but are not members of the body's `this`. Every field contains normalized Datra
+syntax and declarations, never a live `Scope`, callback, cache, module identity,
+filename, or rendered source.
 
-Construction tests prove:
+Keep the constructor private. Provide a smart constructor over already-closed
+parts and read-only decomposition functions. Integrate it into the value model
+with `ExpressionBlockForm`, structural semantics, a canonical form,
+`makeExpressionBlockValue`, `interpretedExpressionBlock`, and an
+`ExpressionBlockTypeFamily` whose specification and subfederation decisions
+compare block structure without execution. The unexecuted block value is total;
+that fact says nothing about the type of the value it eventually yields.
 
-- a block yielding a scalar returns that scalar;
-- a block yielding `this` returns a declaration-family value;
-- `completedScope` is not an implicit export;
-- building `this` does not materialize a nested block-backed declaration;
-- selecting that declaration executes its block exactly once for that
-  materialization attempt;
-- block-backed implementations retain optional-name, specification, and
-  subfederation behavior through ordinary declaration materialization;
-- deliberately yielding an execution block is distinct from executing it; and
-- structural equality neither executes blocks nor depends on runtime scopes.
+Update `DatraTypes.hs`, rendering, exhaustive value-form operations, Cabal
+modules, and pure law tests in the same workstream. `_Block` remains the raw
+syntax category for a declaration list. `_ExpressionBlock` denotes the closed
+value and is not an alias of `_Block`.
 
-Gate exit: every active block execution passes through the new operation, and
-the total-block compatibility type no longer exists.
+Workstream checkpoint tests cover normalization, structural equality and
+inequality across all three fields, specification, subfederation, rendering,
+and totality without executing the block.
 
-### Gate 2: canonical declaration-family materialization
+#### 2. Close blocks and qualified dependencies structurally
 
-Define one operation which obtains importable dependent declarations from an
-evaluated value. Build it on the declaration-family capability already produced
-by `scopeEntriesValue` and exposed by `NamedMapView`. Generalize that capability
-only where necessary to retain complete declaration semantics.
+Refactor `Evaluation.Closure` so block closing returns structural captured
+declarations separately from the body:
 
-Materialize imported members as ordinary `DependentDeclarationBinding` values.
-Do not create runtime payloads, projected declaration constructors, namespace
-layers, or string/value export records.
+```text
+closeExpressionBlock
+  :: Resolver
+  -> [DependentDeclaration Expression]
+  -> Expression
+  -> ExpressionBlock
+```
 
-This gate establishes the lower-level operation without adding a new import
-wrapper or changing module and scope-opening consumers piecemeal. Those
-consumers migrate as complete vertical replacements in the following gates.
+Reuse position-aware dependency collection, recursion detection, transitive
+collection, and contextual depth. Do not evaluate captured implementations.
+Capture an ordinary qualified root declaration such as `Std` once, retain its
+written addresses such as `Std.Int` and `Std.Bool`, and resolve later path
+segments by materializing and opening the root value. Do not generate aliases,
+flatten qualified paths, attach public scopes, or manufacture outer `Begin`
+nodes.
 
-Construction tests prove:
+Make function closure construction use the same structural capture model. Keep
+`FunctionBody` as the existing distinct syntax-category value and callable
+function path; it is not an execution block.
 
-- `this`, an alias of `this`, and its collection projection open the same
-  declarations;
-- evaluated, retained, optional-name, specified, and subfederated declarations
-  retain their behavior after materialization;
-- materializing a block-backed family member executes its retained block and
-  returns the yielded value;
-- a scalar has no declaration family; and
-- no evaluator behavior recognizes the identifier `public`.
+Delete `inlineDependencies`, `transparentDependencyBlock`, generated qualified
+aliases, qualified-path rewriting, flattened capture maps, rematerialization
+branches, and closure construction through generated `Begin` nodes.
 
-Gate exit: one construction-tested operation converts values to ordinary
-dependent declarations, and no new namespace, export, or public-scope
-representation has been introduced.
+Workstream checkpoint tests cover source position, block-wide `let`, recursion,
+transitive and private dependencies, shared qualified prefixes, written-path
+retention, and `_this`/`_it` depth without reconstructed contextual declarations.
 
-### Gate 3: delete and recreate module loading
-
-Delete the existing module preparation and export pipeline before connecting
-the replacement. Remove `prepareModuleResource`, `ModuleExport`,
-`moduleExportMembers`, `moduleExportsFromValue`, `moduleNamedMembers`,
-`namedMembers`, declaration-AST public-scope recovery, collection export-map
-projection, mixed-federation export inspection, filename/content branches,
-pre-parsed standard-module special cases, and their obsolete diagnostics.
-
-Do not adapt those helpers to accept execution blocks. Even where inputs or
-outputs appear similar, recreate module preparation directly from:
-
-1. an explicitly prepared base scope;
-2. one evaluated execution block;
-3. its yielded value;
-4. the canonical value-to-declaration-family operation; and
-5. ordinary declaration materialization and layer installation.
-
-Replace `preparedModuleNamespaces` with prepared ordinary dependent
-declarations and explicit import mode. Prepared modules retain the ordinary
-scoped declarations required by their bindings, but contain no additional
-module-owned scope, export map, public scope, or namespace wrapper.
-
-Implement unqualified singleton validation and qualified all-declarations
-installation as separate small operations over the same yielded family.
-Installation is atomic and ordered.
-
-Construction tests prove:
-
-- an unqualified block yielding one declaration succeeds;
-- zero and plural declarations fail only the unqualified cardinality rule;
-- a qualified import accepts zero, one, or several declarations;
-- a block yielding a scalar is not treated as an export map;
-- a block local omitted from the yielded value is not imported;
-- importing a block-backed declaration executes the retained block and installs
-  its yielded value;
-- imported syntax, modifiers, protection, optional names, specification,
-  subfederation, provenance, and private closure dependencies survive;
-- imports are ordered and atomic; and
-- changing only a module filename cannot change its declarations.
-
-Gate exit: no old module resource or export-projection code compiles, and module
-tests use only execution blocks plus ordinary dependent declarations.
-
-### Gate 4: unified scoped expressions and `WithScopes`
-
-Migrate ordinary scoped-expression evaluation and syntax rewriting to the
-canonical declaration-family operation. Migrate the `WithScopes` evaluator and
-rewriter branches to the same operand preparation while retaining the AST
-model and strict peer layers.
-
-Delete `OpenedScopeContribution`, the attached-public-scope fast path from
-ordinary scope opening, and named-map fallbacks which approximate a different
-import result. The closure-only public-scope field may remain until Gate 5, but
-it is no longer read by scope opening or modules.
-
-Construction tests prove:
-
-- a scoped expression opens `this`, an alias, and its collection projection
-  identically;
-- `with` opens a named block-backed declaration and an equivalent inline block
-  identically;
-- a block yielding `4` makes `with` reject `4` rather than import block locals;
-- syntax and values come from the same imported declarations;
-- strict peer ambiguity and preferential shadowing use existing layer policy;
-  and
-- `WithScopes` preserves distinct peer layers and its existing AST ownership.
-
-Gate exit: scoped expressions and `WithScopes` have one value-opening path, and
-no general opener consults an attached public scope.
-
-### Gate 5: structural qualified closure capture
-
-Migrate qualified dependency capture away from attached public scopes. Capture
-the ordinary root declaration and its retained implementation, preserve its
-written dependency address, and resolve later path segments by materializing
-and opening the resulting value through the canonical declaration-family
-operation.
-
-Make function and execution-block closure construction emit structural captured
-declarations rather than generated ambient-scope snapshots. Preserve declaration
-position, recursion, shared qualified prefixes, and contextual depth.
-
-Delete `dependentDeclarationBindingPublicScope`,
-`scopedDependentDeclarationPublicScope`, `publicScopeForValue`, module-origin
-public-scope recovery, generated qualified aliases, qualified-path rewriting,
-flattened capture maps, rematerialization branches, and unused closure inlining
-modes.
-
-Construction tests prove:
-
-- `Std.Int` retains one captured `Std` declaration and the written path;
-- `Std.Int` and `Std.Bool` share that captured prefix;
-- aliases of the same declaration-family value qualify identically;
-- transitive and private dependencies remain available after import;
-- ordinary declarations obey source position while `let` remains block-wide;
-- recursive declarations terminate through the ordinary dependency graph; and
-- `_this` and `_it` depths are inherited without reconstructed contextual
-  declarations.
-
-Gate exit: no binding or closure contains an attached public `Scope`, and
-qualified closure resolution uses the same yielded-value opening semantics as
-ordinary evaluation.
-
-### Gate 6: typed native declarations and declarative `begin`
+#### 3. Add typed hooks and declarative `begin`
 
 Add the typed Haskell-hook case to `DependentDeclarationImplementation`. Hook
 identity is structural and typed. Hook invocation receives the same prepared raw
 expression captures and ordinary capture bindings as a retained source
-implementation.
+implementation; it does not introduce another matcher, binding type, syntax
+scope, or declaration layer.
 
 Build `DatraDependentFamilyHooks` as an ordinary dependent declaration named
-`datra`. Its evaluated value exposes the hook declarations through the canonical
-declaration-family capability; it does not carry an attached public scope or
-host namespace map.
+`datra`. Its value exposes hook declarations through the canonical
+declaration-family capability. It has no attached public scope or host namespace
+map. The initial family contains only `_Expr`, `_DependentArgument`,
+`_DependentDeclaration`, `_Block`, `_FunctionBody`, `_IdentifierExpr`,
+`_ExpressionBlock`, and the unnamed begin/yield declaration.
 
-The first bootstrap family contains only:
-
-- `_Expr`;
-- `_DependentArgument`;
-- `_DependentDeclaration`;
-- `_Block`;
-- `_FunctionBody`;
-- `_IdentifierExpr`;
-- `_ExpressionBlock`; and
-- the unnamed begin/yield declaration.
-
-The native begin declaration head is exactly:
+The native declaration head is exactly:
 
 ```text
 `begin %_Block? yield %_Expr`
 ```
 
-Its hook constructs a closed `ExpressionBlock`; it does not execute the block.
-Capture names are introduced only by the ordinary standard-library declaration:
+Its hook uses `closeExpressionBlock` to close the captured declaration body and
+yielded expression and constructs an `ExpressionBlock`; it does not execute
+either capture. Capture names are introduced only by the ordinary
+standard-library declaration:
 
 ```text
 `begin %(_b : _Block)? yield %(_e : _Expr)` := begin _b yield _e
 ```
 
-After raw and canonical syntax can reach this declaration through the injected
-`datra` value, delete `Begin`, `BeginValue`, `BeginWord`, begin-specific parser,
-normalization, pretty-printing, and evaluator branches, resource implicit-block
-fallbacks, and hook-specific AST workarounds. `WithScopes` and `with_body`
-remain AST-owned and are not part of this deletion.
+Raw and canonical parser paths must reach this declaration through an explicitly
+supplied `datra` value before the cutover is connected. There is no fallback to
+a core `Begin` constructor. A source file remains one ordinary expression; it
+does not acquire a separate resource AST or an implicit block wrapper.
 
-Construction tests prove:
+Workstream checkpoint tests compare retained, evaluated, and hooked
+implementations of the same declaration head; cover selection, capture
+preparation, piping, optional names, specification, subfederation, protection,
+and shadowing; and prove that the hook captures without evaluation.
 
-- retained, evaluated, and hooked declarations with the same head share
-  selection, capture preparation, piping, protection, and shadowing;
-- hook declarations interact correctly with optional names, specification, and
-  subfederation;
-- opening `datra` uses the ordinary yielded-value import path;
-- the begin hook captures its block and yield expressions without evaluating
-  either;
-- executing the constructed block returns only its yielded value; and
-- a hook cannot introduce a parallel syntax rule or declaration layer.
+#### 4. Add the single execution boundary and one-layer demand
 
-Gate exit: `begin` is ordinary declared syntax backed by one typed hook, and no
-core `Begin` representation remains.
+Keep `ExpressionBlock` in `DatraTypes`, but define the runtime result beside the
+application evaluation types:
 
-### Gate 7: standard-library boundary
+```text
+BlockExecutionResult
+  { value :: InterpretedValue
+  , completedScope :: Scope
+  }
+```
+
+The executor:
+
+1. derives an isolated parent which retains activation, handoff, contextual
+   levels, and contextual declaration slots but not ambient ordinary layers;
+2. installs captured declarations without adding them to the body's `this`;
+3. installs body declarations in source order, with normal block-wide `let`
+   visibility and a `this` containing only body declarations;
+4. raw-evaluates the yielded expression exactly once; and
+5. returns that exact value plus the completed body scope.
+
+There is no resource mode or resource evaluator. A source expression is
+raw-evaluated normally; if a module consumer requires the result to be an
+`ExpressionBlock`, that consumer executes it through this boundary. Every
+execution block therefore has ordinary block-local `this` semantics.
+
+Separate raw expression evaluation from ordinary value demand. Raw evaluation
+may produce an `ExpressionBlock`; one-layer demand executes at most that block
+through the single executor. Block execution raw-evaluates its result, so a
+block which yields another block returns the inner block unexecuted. Wire demand
+into declaration materialization, callable/operator operands, scoped-expression
+operands, `WithScopes` operands, and module preparation.
+
+Workstream checkpoint tests prove scalar and `this` yields, non-exported body
+locals, isolation from ambient declarations, captured visibility without
+membership in `this`, lazy block-backed members, exactly one execution layer,
+and the separation of `value` from `completedScope`. Preserve source order,
+block-wide `let`, contextual protection, optional names, specification,
+subfederation, and shadowing.
+
+#### 5. Define one value-to-declaration-family operation
+
+Define one operation which obtains importable dependent declarations from an
+evaluated value. Build it on the declaration-family capability produced by
+`scopeEntriesValue` and exposed by `NamedMapView`; extend that capability only
+where necessary to retain complete declaration semantics.
+
+Opening a value performs one-layer demand first. It then materializes selected
+members as ordinary `DependentDeclarationBinding` values. It never creates a
+namespace value, projected declaration constructor, export record, public
+layer, or string/value reconstruction.
+
+Workstream checkpoint tests prove that `this`, its alias, and its
+`Collection _DeclarationEntry` projection open identically; complete retained
+and evaluated declaration behavior survives materialization; a block-backed
+member executes when selected; a scalar is non-openable; and no evaluator
+behavior recognizes the name `public`.
+
+#### 6. Reconnect scoped expressions and `WithScopes`
+
+Migrate ordinary scoped-expression evaluation and syntax rewriting to the
+canonical value-opening operation. Migrate `WithScopes` evaluation and
+rewriting to the same operand preparation while retaining `WithScopes` and
+`with_body` as AST-owned constructs with distinct strict peer layers.
+
+Delete `OpenedScopeContribution`, attached-public-scope fast paths, and named-map
+fallbacks which approximate a different import result.
+
+Workstream checkpoint tests prove identical opening for `this`, aliases, and
+collection projections; identical operand semantics for a named block-backed
+value and an inline block; rejection when a block yields `4`; shared syntax and
+value declarations; ordinary strict ambiguity and preferential shadowing; and
+unchanged `WithScopes` AST ownership.
+
+#### 7. Delete and recreate module loading
+
+First disconnect and delete the existing module preparation and export
+pipeline. Remove `prepareModuleResource`, `ModuleExport`,
+`moduleExportMembers`, `moduleExportsFromValue`, `moduleNamedMembers`,
+`namedMembers`, `resourceBlock`, declaration-AST public-scope recovery,
+collection export-map projection, mixed-federation export inspection,
+filename/content branches, pre-parsed standard-module special cases, and their
+obsolete diagnostics. Do not adapt these helpers into the replacement even
+where their surface types appear similar.
+
+Then recreate module preparation directly from:
+
+1. an explicitly prepared base scope;
+2. one ordinary source expression which raw-evaluates to an
+   `ExpressionBlock`;
+3. the block executor's yielded `value`;
+4. the canonical value-to-declaration-family operation; and
+5. ordinary declaration materialization and layer installation.
+
+Replace `preparedModuleNamespaces` with prepared ordinary dependent
+declarations plus an explicit import mode. An unqualified import validates one
+yielded declaration and installs it under its own declaration head. A qualified
+import installs every yielded declaration. Both use the same yielded family;
+installation is ordered and atomic. Prepared modules have no module-owned
+scope, export map, public scope, namespace wrapper, or filename-derived shape.
+
+Workstream checkpoint tests cover unqualified cardinality, qualified empty and
+plural families, scalar rejection, omission of non-yielded locals, execution of
+block-backed declarations, preservation of complete declaration semantics and
+private captures, ordered atomic imports, and filename independence.
+
+#### 8. Perform one atomic production cutover
+
+Connect the workstreams in dependency order:
+
+1. remove the resource-specific `Begin` interpretation and keep parser and
+   rewrite roots as ordinary expressions;
+2. supply `datra` explicitly and resolve declared `begin` through the normal
+   dependent-declaration matcher;
+3. construct closed `DatraTypes.ExpressionBlock` values through the hook;
+4. route every demanded block through the single executor;
+5. route every scope-opening consumer through the canonical declaration-family
+   operation; and
+6. connect only the recreated module loader.
+
+Before the gate closes, delete all legacy representations and bridges:
+
+- `Begin`, `BeginValue`, and `BeginWord`, including parser, normalization,
+  traversal, pretty-printing, syntax-rewriter, evaluator, and generated-closure
+  branches;
+- `TotalBlockTypeFamily`, `totalBlockDatraType`,
+  `Evaluation.TypeFamily.TotalBlock`, `asTotalBlockValue`, and yielded-value
+  total-block laws;
+- `evaluateBlockInScope` and every other direct block-body evaluator;
+- `evalResourceInScopeWith` and every resource-specific expression-evaluation
+  branch;
+- `inlineDependencies`, `transparentDependencyBlock`, and generated outer
+  block wrappers;
+- `dependentDeclarationBindingPublicScope`,
+  `scopedDependentDeclarationPublicScope`, `publicScopeForValue`, and every
+  attached-public-scope field or recovery path;
+- the disconnected old module resource/export pipeline; and
+- all compatibility diagnostics, tests, exports, imports, and Cabal entries
+  owned only by those paths.
+
+The only intentionally retained structures in this area are the ordinary source
+`Expression`, `_Block` as raw declaration-list syntax, `ExpressionBlock` as the
+closed Datra value, `FunctionBody` as callable syntax, and AST-owned
+`WithScopes`/`with_body`.
+
+Gate-wide tests run without the standard library and prove the combined path:
+a minimal explicitly supplied `datra` family parses declared `begin`, constructs
+and executes a closed block, opens its yielded declaration family through a
+scoped expression and `WithScopes`, and imports the same block through both
+module modes. Tests must also exercise qualified closure capture and a retained
+block-backed singleton declaration, so no workstream is validated only in
+isolation.
+
+Gate exit requires focused tests, affected library/interpreter builds, and
+searches showing no live references to:
+
+```text
+BeginValue
+BeginWord
+TotalBlockTypeFamily
+totalBlockDatraType
+asTotalBlockValue
+Evaluation.TypeFamily.TotalBlock
+evaluateBlockInScope
+evalResourceInScopeWith
+transparentDependencyBlock
+inlineDependencies
+ModuleExport
+prepareModuleResource
+preparedModuleNamespaces
+resourceBlock
+OpenedScopeContribution
+dependentDeclarationBindingPublicScope
+scopedDependentDeclarationPublicScope
+publicScopeForValue
+```
+
+There must also be no `Begin` expression constructor, generated `Begin` closure,
+implicit resource block or resource evaluator, second block executor,
+module/public namespace wrapper, or production dispatch between legacy and
+replacement semantics.
+
+### Gate 2: standard-library boundary
 
 Supply the initial `datra` declaration explicitly to the standard-library
 caller. Parse, rewrite, and prepare the current `libs/std.datra` through the
@@ -590,7 +663,7 @@ the rendered diagnostic still wraps it in the no-implicit-`begin` message.
   every import boundary.
 - The old module resource/export pipeline, total-block compatibility type,
   public-scope attachment, core `Begin` representation, and other superseded
-  pathways are deleted at their gates.
+  pathways are deleted in the atomic Gate 1 cutover.
 - `WithScopes` and `with_body` remain on the AST model in this plan while using
   the unified operand execution and value-opening semantics.
 - Supplying the initial `datra` declaration is the only bootstrap-specific
