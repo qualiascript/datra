@@ -14,12 +14,20 @@ module DatraTypes
   , EvaluatedFunctionBody (..)
   , functionBodySource
   , EvaluatedFunction (..)
+  , NativeDeclarationHook (..)
   , ReductionContext (..)
   , functionSyntaxEquivalent
   , makeFunctionValue
   , withFunctionSyntax
   , makeFunctionBodyValue
   , interpretedFunctionBody
+  , ExpressionBlock
+  , makeExpressionBlock
+  , expressionBlockCapturedDeclarations
+  , expressionBlockBodyDeclarations
+  , expressionBlockYieldedExpression
+  , makeExpressionBlockValue
+  , interpretedExpressionBlock
   , makeDependentSumValue
   , dependentSumView
   , dependentSumElementType
@@ -72,6 +80,10 @@ module DatraTypes
   , InterpretedValueKind (..)
   , InterpretedMap
   , NamedMember (..)
+  , EvaluatedDependentDeclarationImplementation (..)
+  , EvaluatedDependentDeclaration (..)
+  , makeDependentDeclarationValue
+  , interpretedDependentDeclaration
   , NamedMapOrdinalProjection (..)
   , NamedMapProjection (..)
   , NamedMapView (..)
@@ -254,7 +266,6 @@ module DatraTypes
   , interpretedTypeIsTotal
   , interpretedCanonicalResult
   , interpretedSemanticResult
-  , asTotalBlockValue
   , interpretedExplicitOrdinal
   , interpretedSpecificationSourceValue
   , interpretedFederationSpecificationBranches
@@ -346,6 +357,14 @@ import Evaluation.IdentifierErasure
   , stripOuterIdentifierType
   )
 import Evaluation.Eval (evalValues)
+import DatraTypes.NativeDeclarationHook (NativeDeclarationHook (..))
+import DatraTypes.ExpressionBlock
+  ( ExpressionBlock
+  , expressionBlockBodyDeclarations
+  , expressionBlockCapturedDeclarations
+  , expressionBlockYieldedExpression
+  , makeExpressionBlock
+  )
 import BooleanType qualified
 import Evaluation.Map
   ( concatenateValues
@@ -488,6 +507,8 @@ import Evaluation.Value
   , withFunctionSyntax
   , makeFunctionBodyValue
   , interpretedFunctionBody
+  , makeExpressionBlockValue
+  , interpretedExpressionBlock
   , makeDependentSumValue
   , dependentSumView
   , dependentSumElementType
@@ -520,6 +541,10 @@ import Evaluation.Value
   , InterpretedMap
   , InterpretedValue
   , NamedMember (..)
+  , EvaluatedDependentDeclarationImplementation (..)
+  , EvaluatedDependentDeclaration (..)
+  , makeDependentDeclarationValue
+  , interpretedDependentDeclaration
   , NamedMapOrdinalProjection (..)
   , NamedMapProjection (..)
   , NamedMapView (..)
@@ -552,7 +577,6 @@ import Evaluation.Value
   , interpretedNamedMapView
   , withSpecificationTargetEvidence
   , interpretedDatraType
-  , asTotalBlockValue
   , interpretedExplicitOrdinal
   , interpretedSpecificationSourceValue
   , interpretedFederationSpecificationBranches

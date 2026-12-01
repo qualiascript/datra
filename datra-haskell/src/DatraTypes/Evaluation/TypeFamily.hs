@@ -17,7 +17,7 @@ import Evaluation.Specification.Decision (Decision)
 import Evaluation.TypeFamily.Primitive qualified as Primitive
 import Evaluation.TypeFamily.Function qualified as Function
 import Evaluation.TypeFamily.Structural qualified as Structural
-import Evaluation.TypeFamily.TotalBlock qualified as TotalBlock
+import Evaluation.TypeFamily.ExpressionBlock qualified as ExpressionBlock
 import Evaluation.Value (InterpretedValue)
 
 type SpecifyValues =
@@ -60,8 +60,8 @@ typeFamilyOperations family =
       , decideTypeFamilySubfederation =
           Structural.decideStructuralSubfederation
       }
-    TotalBlockTypeFamily -> TypeFamilyOperations
-      { specifyTypeFamily = \_ _ -> TotalBlock.specifyTotalBlock
+    ExpressionBlockTypeFamily -> TypeFamilyOperations
+      { specifyTypeFamily = \_ _ -> ExpressionBlock.specifyExpressionBlock
       , decideTypeFamilySubfederation = \_ ->
-          TotalBlock.decideTotalBlockSubfederation
+          ExpressionBlock.decideExpressionBlockSubfederation
       }

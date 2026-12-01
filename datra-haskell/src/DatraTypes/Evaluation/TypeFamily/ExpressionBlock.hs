@@ -1,7 +1,7 @@
--- | Fundamental typing operations for retained begin/yield blocks.
-module Evaluation.TypeFamily.TotalBlock
-  ( specifyTotalBlock
-  , decideTotalBlockSubfederation
+-- | Fundamental typing operations for closed expression-block values.
+module Evaluation.TypeFamily.ExpressionBlock
+  ( specifyExpressionBlock
+  , decideExpressionBlockSubfederation
   ) where
 
 import Evaluation.Error
@@ -13,23 +13,22 @@ import Evaluation.Error
 import Evaluation.Specification.Decision (Decision (..))
 import Evaluation.Value
 
-specifyTotalBlock
+specifyExpressionBlock
   :: InterpretedValue
   -> InterpretedValue
   -> Either InterpretingError InterpretedValue
-specifyTotalBlock source target
+specifyExpressionBlock source target
   | interpretedSemanticResult source == interpretedSemanticResult target =
-      -- Preserve the target's block type while returning the equal value.
       Right target
   | otherwise = Left
       (AtlasMapFederationOperationRefuted
         AtlasMapFederationSpecificationHasNoMatchingMember)
 
-decideTotalBlockSubfederation
+decideExpressionBlockSubfederation
   :: InterpretedValue
   -> InterpretedValue
   -> Decision ()
-decideTotalBlockSubfederation source target
+decideExpressionBlockSubfederation source target
   | interpretedSemanticResult source == interpretedSemanticResult target =
       DecisionProved ()
   | otherwise = DecisionRefuted

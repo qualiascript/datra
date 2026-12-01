@@ -4,20 +4,16 @@ module Datra.Interpreter.DatraTypeLawTests
 
 import Datra.TestSupport
 import DatraTypes
-  ( AtlasMapFederationRefutation
-      (AtlasMapFederationSpecificationHasNoMatchingMember)
-  , FunctionFailure (NoApplicableFunctionAlternative)
+  ( FunctionFailure (NoApplicableFunctionAlternative)
   , InterpretedValue
   , InterpretingError (..)
   , interpretedCanonicalResult
-  , interpretedTypeIsTotal
   , toStringValue
   )
 import Rendering (renderInterpretedValue)
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit
   ( Assertion
-  , assertBool
   , assertEqual
   , assertFailure
   , testCase
@@ -38,7 +34,6 @@ datraTypeLawTests =
     , extensionalEqualityTests
     , skipCoercionTests
     , neverLawsTests
-    , totalBlockTests
     ]
 
 -- Adding a standard-library type requires placing it in this table.  The
@@ -177,25 +172,6 @@ assertEqualityLaw left right expectedLeft expectedRight = do
   assertEqual "right-to-left inclusion" expectedRight rightInLeft
   assertEqual "equality agrees with mutual inclusion"
     (leftInRight && rightInLeft) equal
-
-totalBlockTests :: TestTree
-totalBlockTests =
-  testGroup "total begin/yield blocks"
-    [ testCase "totality follows the block, not the yielded federation" $ do
-        value <- requireExpression "begin yield Nat"
-        assertBool "begin/yield block is total" (interpretedTypeIsTotal value)
-    , expressionCase "its yielded value is its only member"
-        "(5 of (begin yield 5)) and not (6 of (begin yield 5))"
-        "true"
-    , expressionCase "equal source specifies it"
-        "5 ~> (begin yield 5)"
-        "5 <~ begin yield 5"
-    , expressionFailureCase "unequal source cannot specify it"
-        "6 ~> (begin yield 5)"
-        (SourceEvaluationFailure
-          (AtlasMapFederationOperationRefuted
-            AtlasMapFederationSpecificationHasNoMatchingMember))
-    ]
 
 requireExpression :: String -> IO InterpretedValue
 requireExpression source =

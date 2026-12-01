@@ -134,14 +134,14 @@ import qualified SuperEllipsisRange as SuperRange
 import SuperEllipsisValue
 import ValuedNaturalRange
 
-import Data.Maybe (fromMaybe, isNothing)
+import Data.Maybe (fromMaybe, isJust, isNothing)
 import Hedgehog qualified as H
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import qualified NumericalOperators as Numeric
 import Test.Tasty (TestTree, defaultMain, testGroup)
 import Test.Tasty.Hedgehog (testProperty)
-import Test.Tasty.HUnit (assertBool, testCase)
+import Test.Tasty.HUnit (assertBool, assertEqual, testCase)
 
 main :: IO ()
 main = defaultMain testTree
@@ -160,6 +160,7 @@ testTree =
         , testCase "collection length disjointness"
             testCollectionLengthDisjointness
         , testCase "evaluation boundary" testEvaluationBoundary
+        , testCase "closed expression block value" testExpressionBlockValue
         , testCase "string-expression federation invariant"
             testStringExpressionFederationInvariant
         , testCase "map length" testMapLength
@@ -293,6 +294,50 @@ testEvaluationBoundary = do
               start target)) ->
         start == omega && target == finiteOrdinal 2
       _ -> False)
+
+testExpressionBlockValue :: IO ()
+testExpressionBlockValue = do
+  let headExpression = AST.literalIdentifierExpression
+        (AST.SimpleIdentifierString "member")
+      reversed = AST.ReverseMapSpecification
+        (AST.NaturalType)
+        (AST.EllipsisNatural 1)
+      normalized = AST.MapSpecification
+        (AST.EllipsisNatural 1)
+        AST.NaturalType
+      declaration implementation = AST.DependentDeclaration
+        headExpression [] implementation
+      source = Types.makeExpressionBlock
+        [declaration reversed]
+        [declaration reversed]
+        reversed
+      canonical = Types.makeExpressionBlock
+        [declaration normalized]
+        [declaration normalized]
+        normalized
+      different = Types.makeExpressionBlock
+        [declaration normalized]
+        [declaration normalized]
+        (AST.EllipsisNatural 2)
+      value = Types.makeExpressionBlockValue source
+  assertEqual "block construction normalizes every structural field"
+    canonical source
+  assertBool "different yielded syntax changes block identity"
+    (source /= different)
+  assertBool "the block can be recovered without execution"
+    (isJust (Types.interpretedExpressionBlock value))
+  assertBool "the closed block value itself is total"
+    (Types.interpretedTypeIsTotal value)
+  assertEqual "the canonical identity retains the normalized block"
+    (Types.CanonicalExpressionBlock canonical)
+    (Types.interpretedSemanticResult value)
+  case Types.specifyValues value (Types.makeExpressionBlockValue canonical) of
+    Right specified -> assertEqual
+      "equal blocks specify structurally without execution"
+      (Types.interpretedSemanticResult value)
+      (Types.interpretedSemanticResult specified)
+    Left failure -> fail
+      ("equal expression-block specification failed: " <> show failure)
 
 testStringExpressionFederationInvariant :: IO ()
 testStringExpressionFederationInvariant = do

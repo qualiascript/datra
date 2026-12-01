@@ -3,11 +3,12 @@ module Evaluation.Scope.DependentDeclarations
   , publishDependentDeclaration
   , predeclareDependentDeclarationLets
   , openDependentDeclarationScope
+  , dependentDeclarationsForValue
   ) where
 
 import DatraLanguage.AST
 import DatraLanguage.DependentDeclaration
-import DatraTypes (InterpretedValue)
+import DatraTypes
 import DatraTypes.Scope
 import Evaluation.Scope
 import Evaluation.Scope.GenericProtection (genericContinuationHandoff)
@@ -62,22 +63,29 @@ openDependentDeclarationScope
   -> Expression
   -> Scope
 openDependentDeclarationScope evaluate policy enclosing source =
-  case evaluate enclosing source >>= (`publicScopeForValue` enclosing) of
-    Just public -> installOpenedLayers policy enclosing public
+  case evaluate enclosing source >>= either (const Nothing) Just
+      . dependentDeclarationsForValue of
+    Just declarations ->
+      extendImportedDependentDeclarations policy declarations enclosing
     Nothing -> enclosing
 
-installOpenedLayers
-  :: DeclarationLayerImportPolicy
-  -> Scope
-  -> Scope
-  -> Scope
-installOpenedLayers policy enclosing opened = enclosing
-  { scopeDependentDeclarationLayers =
-      map (withDeclarationLayerImportPolicy policy) publicLayers
-        <> scopeDependentDeclarationLayers enclosing
-  }
+-- | The one value-level scope-opening boundary. A value is openable exactly
+-- when it carries the declaration-family capability produced by @this@ (or a
+-- value-preserving projection of it). Each member already contains its full
+-- evaluated declaration; names are never used to reconstruct declarations.
+dependentDeclarationsForValue
+  :: InterpretedValue
+  -> Either InterpretingError [DependentDeclarationBinding]
+dependentDeclarationsForValue value = do
+  view <- maybe
+    (Left (NamedAccessFailed NamedFieldMapNotInspectable))
+    Right
+    (namedMapViewForValue value)
+  members <- namedMapDeclaredMembers view
+  traverse memberDeclaration members
   where
-    publicLayers = take 1
-      [ layer
-      | layer <- scopeDependentDeclarationLayers opened
-      ]
+    memberDeclaration member =
+      maybe
+        (Left (NamedAccessFailed NamedFieldMapNotInspectable))
+        (Right . evaluatedDependentDeclarationBinding)
+        (interpretedDependentDeclaration (namedMemberValue member))

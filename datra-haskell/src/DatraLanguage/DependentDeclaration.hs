@@ -9,7 +9,8 @@ module DatraLanguage.DependentDeclaration
   , dependentDeclarationIsCanonicalValue
   , dependentDeclaration
   , dependentDeclarationBranches
-  , dependentDeclarationBranchOwner
+  , dependentDeclarationHeadBranches
+  , dependentDeclarationBranchHead
   , dependentDeclarationBranchOrdinal
   , dependentDeclarationBranchTemplate
   , dependentDeclarationBranchSimpleIdentifier
@@ -32,7 +33,7 @@ import DatraLanguage.ConcreteSyntax (sourceSpace)
 -- private so the owner, ordinal, and total branch template can only be created
 -- together by 'dependentDeclarationBranches'.
 data DependentDeclarationBranch = DependentDeclarationBranch
-  (DependentDeclaration Expression)
+  (IdentifierExpression Expression)
   Int
   [StringTemplateInterpolation Expression]
   deriving (Eq, Show)
@@ -40,17 +41,23 @@ data DependentDeclarationBranch = DependentDeclarationBranch
 dependentDeclarationBranches
   :: DependentDeclaration Expression
   -> [DependentDeclarationBranch]
-dependentDeclarationBranches declaration = zipWith
-  (DependentDeclarationBranch declaration)
-  [0 ..]
-  (identifierExpressionBranches (dependentDeclarationHead declaration))
+dependentDeclarationBranches = dependentDeclarationHeadBranches
+  . dependentDeclarationHead
 
-dependentDeclarationBranchOwner
+dependentDeclarationHeadBranches
+  :: IdentifierExpression Expression
+  -> [DependentDeclarationBranch]
+dependentDeclarationHeadBranches headExpression = zipWith
+  (DependentDeclarationBranch headExpression)
+  [0 ..]
+  (identifierExpressionBranches headExpression)
+
+dependentDeclarationBranchHead
   :: DependentDeclarationBranch
-  -> DependentDeclaration Expression
-dependentDeclarationBranchOwner
-    (DependentDeclarationBranch declaration _ _) =
-  declaration
+  -> IdentifierExpression Expression
+dependentDeclarationBranchHead
+    (DependentDeclarationBranch headExpression _ _) =
+  headExpression
 
 dependentDeclarationBranchOrdinal :: DependentDeclarationBranch -> Int
 dependentDeclarationBranchOrdinal
@@ -68,7 +75,7 @@ dependentDeclarationBranchSimpleIdentifier
   -> Maybe SimpleIdentifierString
 dependentDeclarationBranchSimpleIdentifier branch =
   literalIdentifierName
-    (dependentDeclarationHead (dependentDeclarationBranchOwner branch))
+    (dependentDeclarationBranchHead branch)
 
 identifierExpressionBranches
   :: IdentifierExpression Expression

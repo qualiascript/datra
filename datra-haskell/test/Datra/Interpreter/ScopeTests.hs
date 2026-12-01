@@ -580,7 +580,7 @@ scopeProtectionTests =
                 Nothing Nothing Nothing
                 (FunctionSource
                   (FunctionTypeExpression [] AnyType AnyType))
-                Nothing Nothing False)
+                Nothing Nothing Nothing False)
         assertEqual "function contract"
           DecisionRefuted
           (decideClosedPublicResultContract function)

@@ -51,6 +51,8 @@ accessSource value =
     NeverForm -> ordinarySource []
     PrimitiveTypeForm _ -> ordinarySource []
     FunctionForm _ -> ordinarySource []
+    ExpressionBlockForm _ -> ordinarySource []
+    DependentDeclarationForm _ -> ordinarySource []
     RangeForm valueRange ->
       rangeSource [evaluatedDescribedRange valueRange]
     NaturalRangeForm valueRange ->
@@ -157,6 +159,8 @@ semanticAccessSource semantics =
     PrimitiveTypeSemantics _ -> ordinarySource []
     FunctionSemantics {} -> ordinarySource []
     FunctionBodySemantics {} -> ordinarySource []
+    ExpressionBlockSemantics {} -> ordinarySource []
+    DependentDeclarationSemantics {} -> ordinarySource []
     ExplicitSemantics level value ->
       ordinarySource [singletonDescribedRange level value]
     IntegerSemantics _ -> ordinarySource []

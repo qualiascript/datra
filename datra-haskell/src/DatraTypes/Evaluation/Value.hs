@@ -12,7 +12,7 @@ module Evaluation.Value
   , composedStructuralDatraType
   , functionDatraType
   , primitiveDatraType
-  , totalBlockDatraType
+  , expressionBlockDatraType
   , datraTypeFamily
   , PreparedFunctionArgument (..)
   , EvaluatedFunctionInvocation (..)
@@ -28,6 +28,8 @@ module Evaluation.Value
   , withFunctionSyntax
   , makeFunctionBodyValue
   , interpretedFunctionBody
+  , makeExpressionBlockValue
+  , interpretedExpressionBlock
   , syntaxCategoryTypeValue
   , functionAlternatives
   , isFunctionFamily
@@ -69,6 +71,10 @@ module Evaluation.Value
   , InterpretedMap (..)
   , interpretedMapCardinality
   , NamedMember (..)
+  , EvaluatedDependentDeclarationImplementation (..)
+  , EvaluatedDependentDeclaration (..)
+  , makeDependentDeclarationValue
+  , interpretedDependentDeclaration
   , NamedMapOrdinalProjection (..)
   , NamedMapProjection (..)
   , NamedMapView (..)
@@ -133,7 +139,6 @@ module Evaluation.Value
   , interpretedCanonicalResult
   , interpretedSemanticResult
   , withInterpretedSemantics
-  , asTotalBlockValue
   , interpretedValueKind
   , interpretedStringTemplate
   , interpretedIdentifierExpression
@@ -184,11 +189,15 @@ import StringExpression
   )
 import DatraLanguage.StringTemplate (StringTemplateInterpolation (..))
 import DatraLanguage.AST
-  ( Expression
+  ( DeclarationModifier
+  , Expression
+  , IdentifierExpression
   , SimpleIdentifierString
   , applyFunctionSource
   , specifyFunctionSource
   )
+import DatraTypes.ExpressionBlock (ExpressionBlock)
+import DatraTypes.NativeDeclarationHook (NativeDeclarationHook)
 import DatraOrdinal
   ( Ordinal
   , addOrdinals
@@ -398,6 +407,7 @@ data EvaluatedFunction = EvaluatedFunction
         -> ReductionContext
         -> PreparedFunctionArgument
         -> Either InterpretingError EvaluatedFunctionInvocation)
+  , functionNativeDeclarationHook :: Maybe NativeDeclarationHook
   , functionValidatesResult :: Bool
   }
 
@@ -464,7 +474,8 @@ makeFunctionValue function = makeInterpretedValue functionDatraType
   (SingletonAtlasMapFederation emptyInterpretedMap) NonTotalInterpretedMap
   (FunctionSemantics (interpretedSemantics (functionDomain function))
     (interpretedSemantics (functionCodomain function))
-    (Just canonicalSource))
+    (Just canonicalSource)
+    (functionNativeDeclarationHook function))
   where
     signature = functionSignatureSource function
     canonicalSource = maybe signature id (functionSource function)
@@ -518,6 +529,60 @@ interpretedFunctionBody value = case interpretedForm value of
     interpretedFunctionBody (evaluatedSpecificationSourceValue specification)
   SpecificationForm specification ->
     interpretedFunctionBody (evaluatedSpecificationSourceValue specification)
+  _ -> Nothing
+
+makeExpressionBlockValue :: ExpressionBlock -> InterpretedValue
+makeExpressionBlockValue block = makeInterpretedValue
+  expressionBlockDatraType
+  (ExpressionBlockForm block)
+  NoInsertion
+  emptyInterpretedMap
+  (SingletonAtlasMapFederation emptyInterpretedMap)
+  TotalInterpretedMap
+  (ExpressionBlockSemantics block)
+
+interpretedExpressionBlock :: InterpretedValue -> Maybe ExpressionBlock
+interpretedExpressionBlock value = case interpretedForm value of
+  ExpressionBlockForm block -> Just block
+  DependentArgumentTypeForm identifier ->
+    interpretedExpressionBlock (evaluatedIdentifierUnderlying identifier)
+  AssignmentForm specification ->
+    interpretedExpressionBlock (evaluatedSpecificationSourceValue specification)
+  SpecificationForm specification ->
+    interpretedExpressionBlock (evaluatedSpecificationSourceValue specification)
+  _ -> Nothing
+
+makeDependentDeclarationValue
+  :: EvaluatedDependentDeclaration
+  -> InterpretedValue
+makeDependentDeclarationValue declaration = makeInterpretedValue
+  structuralDatraType
+  (DependentDeclarationForm declaration)
+  NoInsertion
+  emptyInterpretedMap
+  (SingletonAtlasMapFederation emptyInterpretedMap)
+  TotalInterpretedMap
+  (DependentDeclarationSemantics
+    (evaluatedDependentDeclarationHead declaration)
+    (evaluatedDependentDeclarationModifiers declaration)
+    (case evaluatedDependentDeclarationImplementation declaration of
+      InterpretedDependentDeclarationValue value ->
+        Right (interpretedSemantics value)
+      NativeDependentDeclarationHook hook -> Left hook))
+
+interpretedDependentDeclaration
+  :: InterpretedValue
+  -> Maybe EvaluatedDependentDeclaration
+interpretedDependentDeclaration value = case interpretedForm value of
+  DependentDeclarationForm declaration -> Just declaration
+  DependentArgumentTypeForm identifier ->
+    interpretedDependentDeclaration (evaluatedIdentifierUnderlying identifier)
+  AssignmentForm specification ->
+    interpretedDependentDeclaration
+      (evaluatedSpecificationSourceValue specification)
+  SpecificationForm specification ->
+    interpretedDependentDeclaration
+      (evaluatedSpecificationSourceValue specification)
   _ -> Nothing
 
 interpretedFunction :: InterpretedValue -> Maybe EvaluatedFunction
@@ -584,6 +649,8 @@ data ValueForm
   = NeverForm
   | PrimitiveTypeForm PrimitiveType
   | FunctionForm EvaluatedFunction
+  | ExpressionBlockForm ExpressionBlock
+  | DependentDeclarationForm EvaluatedDependentDeclaration
   | ExplicitForm EvaluatedExplicit
   | IntegerForm Integer
   | BooleanForm DatraBoolean
@@ -636,6 +703,17 @@ data InterpretedMap = InterpretedMap
 data NamedMember = NamedMember
   { namedMemberName :: String
   , namedMemberValue :: InterpretedValue
+  }
+
+data EvaluatedDependentDeclarationImplementation
+  = InterpretedDependentDeclarationValue InterpretedValue
+  | NativeDependentDeclarationHook NativeDeclarationHook
+
+data EvaluatedDependentDeclaration = EvaluatedDependentDeclaration
+  { evaluatedDependentDeclarationHead :: IdentifierExpression Expression
+  , evaluatedDependentDeclarationModifiers :: [DeclarationModifier]
+  , evaluatedDependentDeclarationImplementation
+      :: EvaluatedDependentDeclarationImplementation
   }
 
 -- | A namespace-preserving view of an Atlas map. Ordinal access retains the
@@ -1356,25 +1434,16 @@ makeCheckedLazyMapValue orderType valueAt =
 interpretedValueHasTotalMap :: InterpretedValue -> Bool
 interpretedValueHasTotalMap = maybe False (const True) . interpretedTotalAtlasMap
 
--- | Totality at the Datra type level. Begin/yield blocks are singleton types
--- even when the yielded value denotes a wider federation.
 interpretedTypeIsTotal :: InterpretedValue -> Bool
 interpretedTypeIsTotal value =
   interpretedValueHasTotalMap value
     || case datraTypeFamily
         (interpretedDatraType value) of
-      TotalBlockTypeFamily -> True
+      ExpressionBlockTypeFamily -> True
       FunctionTypeFamily -> case interpretedFunction value of
         Just function -> maybe False (const True) (functionSource function)
         Nothing -> False
       _ -> False
-
--- | Mark the result of the legacy begin/yield evaluator as a total block.
--- Blocks become first-class values in Part C; no source spelling is retained
--- on an ordinary evaluated value in the meantime.
-asTotalBlockValue :: InterpretedValue -> InterpretedValue
-asTotalBlockValue value = value
-  { interpretedDatraType = totalBlockDatraType }
 
 interpretedCanonicalResult :: InterpretedValue -> CanonicalResult
 interpretedCanonicalResult value =
@@ -1431,6 +1500,8 @@ interpretedValueKind value =
     PrimitiveTypeForm (SyntaxPrimitive _) -> FunctionValueKind
     PrimitiveTypeForm _ -> RangeValueKind
     FunctionForm _ -> FunctionValueKind
+    ExpressionBlockForm _ -> ExpressionBlockValueKind
+    DependentDeclarationForm _ -> DependentDeclarationValueKind
     ExplicitForm (EvaluatedExplicit _ NaturalOrigin _) -> NaturalValueKind
     ExplicitForm _ -> ExplicitOrdinalValueKind
     IntegerForm _ -> IntegerValueKind

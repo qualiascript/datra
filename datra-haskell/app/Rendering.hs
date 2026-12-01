@@ -22,8 +22,7 @@ import DatraLanguage.ConcreteSyntax
   )
 import DatraLanguage.AST.Reserved qualified as Reserved
 import DatraLanguage.AST
-  ( StringTemplateInterpolation (..)
-  )
+  ( StringTemplateInterpolation (..) )
 import DatraLanguage.AST.Source (renderSourceExpression)
 import DatraLanguage.Pretty
   ( renderAsciiStringLiteral
@@ -116,14 +115,21 @@ prettyNonKeywordCanonicalResult result =
   case result of
     CanonicalNever -> "Never"
     CanonicalPrimitiveType kind -> pretty (show kind)
-    CanonicalFunction input output body ->
+    CanonicalFunction input output body nativeHook ->
       let signature = parens (prettyCanonicalResult input)
             <+> prettySourceSymbol FunctionTypeOperator
             <+> parens (prettyCanonicalResult output)
-      in case body of
-        Nothing -> signature
-        Just source -> parens (prettyFunctionSource source)
+      in case nativeHook of
+        Just _ -> error
+          "internal invariant: native declaration hooks are not renderable values"
+        Nothing -> case body of
+          Nothing -> signature
+          Just source -> parens (prettyFunctionSource source)
     CanonicalFunctionBody source -> prettyFunctionSource source
+    CanonicalExpressionBlock _ ->
+      error "internal invariant: expression blocks are not renderable values"
+    CanonicalDependentDeclaration {} -> error
+      "internal invariant: declaration descriptors are not renderable values"
     CanonicalExplicit _ value -> prettyExplicit value
     CanonicalInteger value ->
       prettySourceSymbol MinusOperator <> pretty (negate value)

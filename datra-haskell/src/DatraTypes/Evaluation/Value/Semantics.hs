@@ -16,7 +16,13 @@ module Evaluation.Value.Semantics
   ) where
 
 import DatraLanguage.AST
-  ( FunctionSource (..) )
+  ( DeclarationModifier
+  , Expression
+  , FunctionSource (..)
+  , IdentifierExpression
+  )
+import DatraTypes.ExpressionBlock (ExpressionBlock)
+import DatraTypes.NativeDeclarationHook (NativeDeclarationHook)
 import DatraOrdinal (Ordinal)
 import Evaluation.DatraType (PrimitiveType)
 import IntegerRange qualified
@@ -92,7 +98,13 @@ data ValueSemantics
   | PrimitiveTypeSemantics PrimitiveType
   | FunctionSemantics
       ValueSemantics ValueSemantics (Maybe FunctionSource)
+      (Maybe NativeDeclarationHook)
   | FunctionBodySemantics FunctionSource
+  | ExpressionBlockSemantics ExpressionBlock
+  | DependentDeclarationSemantics
+      (IdentifierExpression Expression)
+      [DeclarationModifier]
+      (Either NativeDeclarationHook ValueSemantics)
   | ExplicitSemantics Natural Ordinal
   | IntegerSemantics Integer
   | IntegerLimitSemantics IntegerLimit
@@ -139,7 +151,13 @@ data CanonicalResult
   | CanonicalPrimitiveType PrimitiveType
   | CanonicalFunction
       CanonicalResult CanonicalResult (Maybe FunctionSource)
+      (Maybe NativeDeclarationHook)
   | CanonicalFunctionBody FunctionSource
+  | CanonicalExpressionBlock ExpressionBlock
+  | CanonicalDependentDeclaration
+      (IdentifierExpression Expression)
+      [DeclarationModifier]
+      (Either NativeDeclarationHook CanonicalResult)
   | CanonicalExplicit Natural Ordinal
   | CanonicalInteger Integer
   | CanonicalFormulation Natural
@@ -183,10 +201,14 @@ canonicalResult semantics =
   case semantics of
     NeverSemantics -> CanonicalNever
     PrimitiveTypeSemantics kind -> CanonicalPrimitiveType kind
-    FunctionSemantics input output body ->
+    FunctionSemantics input output body nativeHook ->
       CanonicalFunction
-        (recur input) (recur output) body
+        (recur input) (recur output) body nativeHook
     FunctionBodySemantics source -> CanonicalFunctionBody source
+    ExpressionBlockSemantics block -> CanonicalExpressionBlock block
+    DependentDeclarationSemantics headExpression modifiers implementation ->
+      CanonicalDependentDeclaration headExpression modifiers
+        (fmap recur implementation)
     ExplicitSemantics level value -> CanonicalExplicit level value
     IntegerSemantics value -> CanonicalInteger value
     IntegerLimitSemantics value -> CanonicalIntegerLimit value

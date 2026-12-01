@@ -32,6 +32,8 @@ module Evaluation.Expression
   , interpretedMapCardinality
   , interpretedMapFinalOrderType
   , interpretedMapValueAt
+  , executeExpressionBlock
+  , demandValue
   -- Stateless evaluation capabilities used while source rewriting derives
   -- syntax visibility directly from Scope.
   , standardLibraryEnvironment
@@ -44,7 +46,7 @@ import Data.Char (isSpace)
 import Data.List (nub, nubBy)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
-import Data.Maybe (catMaybes)
+import Data.Maybe (catMaybes, isJust)
 import Data.Set qualified as Set
 import DatraLanguage.DependentDeclaration
 import DatraTypes.Closure
@@ -59,6 +61,8 @@ import DatraTypes.Scope
 import Evaluation.Closure
 import Evaluation.Identifier
 import Evaluation.Scope
+import Evaluation.Scope.DependentDeclarations
+  ( dependentDeclarationsForValue )
 import DatraLanguage.Identifier
   ( isIdentifierValue
   )
@@ -136,13 +140,11 @@ import DatraLanguage.Diagnostics.Localization
 import Numeric.Natural (Natural)
 import DatraOrdinal
   ( finiteOrdinal
-  , finiteOrdinalPositions
   , naturalAtOrdinal
   , naturalsBelow
   , omega
   )
 import FoliageMap (foliageMap, foliageMapPositionAt)
-import System.FilePath (takeFileName)
 
 shadowingConsistencyFuel :: Int
 shadowingConsistencyFuel = 64
@@ -170,12 +172,15 @@ interpretExpressionReason
   -> Either InterpretingError InterpretedValue
 interpretExpressionReason expressionValue = do
   scope <- defaultModuleScope
-  evalInScope scope [] expressionValue
+  evalInScope scope [] expressionValue >>= demandValue
+    UnrestrictedReduction scope []
 
 -- | Evaluate a closed reconstruction without installing Std or any modules.
 interpretClosedExpression :: Expression -> Either InterpretingError InterpretedValue
 interpretClosedExpression expressionValue =
-  evalInScope (rootScope expressionValue) [] expressionValue
+  let scope = rootScope expressionValue
+  in evalInScope scope [] expressionValue >>= demandValue
+    UnrestrictedReduction scope []
 
 interpretWithModules
   :: PreparedModules
@@ -184,9 +189,8 @@ interpretWithModules
 interpretWithModules modules expression = do
   scope <- defaultModuleScope
   installed <- installPreparedModules modules scope
-  evalResourceInScopeWith UnrestrictedReduction
-    installed
-    [] expression
+  evalInScopeWith UnrestrictedReduction installed [] expression
+    >>= demandValue UnrestrictedReduction installed []
 
 interpretWithModulesAndStandardLibraryVisibility
   :: StandardLibraryVisibility
@@ -197,10 +201,8 @@ interpretWithModulesAndStandardLibraryVisibility
     visibility modules expression = do
   base <- standardLibraryEnvironment visibility expression
   installed <- installPreparedModules modules base
-  evalResourceInScopeWith UnrestrictedReduction
-    installed
-    []
-    expression
+  evalInScopeWith UnrestrictedReduction installed [] expression
+    >>= demandValue UnrestrictedReduction installed []
 
 installPreparedModules
   :: PreparedModules
@@ -217,7 +219,7 @@ prepareModuleSource
   -> Either InterpretingError PreparedModules
 prepareModuleSource prepared@(PreparedModules modules) source = do
   base <- installPreparedModules prepared (rootScope source)
-  loaded <- prepareModuleWithBase base source
+  loaded <- prepareModuleWithBase QualifiedModuleImport base source
   pure (PreparedModules (modules <> [loaded]))
 
 defaultModuleScope :: Either InterpretingError Scope
@@ -238,7 +240,7 @@ standardModuleScope
 standardModuleScope allNames = do
   source <- standardLibraryModuleSource
   let base = rootScope source
-  prepared <- prepareModuleWithBase base source
+  prepared <- prepareModuleWithBase UnqualifiedModuleImport base source
   installPreparedModule base allNames prepared
 
 syntaxExpressionType :: Scope -> Expression -> Maybe InterpretedValue
@@ -333,6 +335,7 @@ contextualFunction retainedLevels =
     signatureSource
     (Just (prepare schema))
     (Just invoke)
+    Nothing
     False)
   where
     levels = NonEmpty.toList retainedLevels
@@ -546,24 +549,6 @@ evalInScopeWith :: ReductionContext -> Scope -> ResolutionStack -> Interpreter
 evalInScopeWith reduction scope resolving =
   interpretExpressionWith reduction scope resolving
 
--- A source resource is an implicit block even though it shares the 'Begin'
--- AST node with explicit nested blocks. The resource boundary supplies the
--- evaluation context: its declarations are scoped, but no fresh @this@ is
--- installed. Nested 'Begin' nodes continue through ordinary expression
--- evaluation and therefore do install @this@.
-evalResourceInScopeWith
-  :: ReductionContext
-  -> Scope
-  -> ResolutionStack
-  -> Interpreter
-evalResourceInScopeWith reduction scope resolving expressionValue =
-  case expressionValue of
-    Begin bindings result ->
-      evaluateBlockInScope False reduction scope resolving
-        bindings result
-    expression ->
-      interpretExpressionWith reduction scope resolving expression
-
 evalInContextualContinuationScopeWith
   :: salt
   -> ReductionContext
@@ -581,22 +566,41 @@ evalInContextualContinuationScopeWith
   result <- evalInScopeWith reduction child resolving expressionValue
   pure (handoffScopeValue child result)
 
-evaluateBlockInScope
-  :: Bool
-  -> ReductionContext
+executeExpressionBlock
+  :: ReductionContext
   -> Scope
   -> ResolutionStack
-  -> [DependentDeclaration Expression]
-  -> Expression
+  -> ExpressionBlock
+  -> Either InterpretingError BlockExecutionResult
+executeExpressionBlock reduction scope resolving block = do
+  capturedScope <- evaluateDeclarationScopeWithoutContextualThis
+    isolated resolving (expressionBlockCapturedDeclarations block)
+  completed <- evaluateDeclarationScope capturedScope resolving
+    (expressionBlockBodyDeclarations block)
+  yielded <- evalInScopeWith reduction completed resolving
+    (expressionBlockYieldedExpression block)
+  pure BlockExecutionResult
+    { blockExecutionValue = handoffScopeValue completed yielded
+    , blockExecutionCompletedScope = completed
+    }
+  where
+    isolated = scope
+      { scopeDependentDeclarationLayers = filter
+          (isJust . dependentDeclarationLayerIdentity)
+          (scopeDependentDeclarationLayers scope)
+      }
+
+demandValue
+  :: ReductionContext
+  -> Scope
+  -> ResolutionStack
+  -> InterpretedValue
   -> Either InterpretingError InterpretedValue
-evaluateBlockInScope introducesThis reduction scope resolving
-    bindings result = do
-  innerScope <- (if introducesThis
-      then evaluateDeclarationScope
-      else evaluateDeclarationScopeWithoutContextualThis)
-    scope resolving bindings
-  value <- evalInScopeWith reduction innerScope resolving result
-  pure (handoffScopeValue innerScope value)
+demandValue reduction scope resolving value =
+  case interpretedExpressionBlock value of
+    Nothing -> Right value
+    Just block -> blockExecutionValue <$>
+      executeExpressionBlock reduction scope resolving block
 
 interpretExpressionWith
   :: ReductionContext
@@ -784,14 +788,14 @@ interpretExpressionWith reduction scope resolving expressionValue =
                   applyFunction
                     (scopeActivation scope) reduction actualCallable input
                 _ -> Right (neverValue, Nothing)
-      case interpret function of
+      case interpretDemanded function of
         Left failure -> Left failure
         Right callable -> do
-          supplied <- interpret argument
+          supplied <- interpretDemanded argument
           applyEvaluated callable supplied
-    Begin bindings result ->
-      asTotalBlockValue <$> evaluateBlockInScope True
-        reduction scope resolving bindings result
+    Begin bindings result -> Right
+      (makeExpressionBlockValue
+        (closeExpressionBlock (closureResolver scope) bindings result))
     DeclarationExpression _ -> Left OperationHasNoEffect
     LineBreak -> Left (UnknownIdentifier "\\n")
     UnresolvedSyntaxLiteral literal ->
@@ -830,13 +834,13 @@ interpretExpressionWith reduction scope resolving expressionValue =
     -- strict layer.
     WithScopes operands body -> do
       let distinctOperands = nub operands
-      sources <- traverse interpret distinctOperands
+      sources <- traverse interpretDemanded distinctOperands
       runProtectedOperation protection sources $ \actuals -> do
         enterStrictOpenedScopes expressionValue
           (zip distinctOperands actuals) body
     ScopedExpression operand body
       | Just (SimpleIdentifierString name) <- scopedLiteralMemberName body -> do
-      source <- interpret operand
+      source <- interpretDemanded operand
       runProtectedOperation protection [source] $ \actuals ->
         case actuals of
           [actual] -> do
@@ -844,7 +848,7 @@ interpretExpressionWith reduction scope resolving expressionValue =
             accessValues selected (naturalValue 1)
           _ -> Right neverValue
     ScopedExpression operand body -> do
-      source <- interpret operand
+      source <- interpretDemanded operand
       runProtectedOperation protection [source] $ \actuals ->
         case actuals of
           [actual] -> enterOpenedScope expressionValue
@@ -878,6 +882,8 @@ interpretExpressionWith reduction scope resolving expressionValue =
   where
     protection = scopeActivation scope
     interpret = evalInScopeWith reduction scope resolving
+    interpretDemanded expression = interpret expression
+      >>= demandValue reduction scope resolving
     interpretDependentArgumentName nameExpression typeAnnotation =
       case literalIdentifierName nameExpression of
         Just (SimpleIdentifierString identifierString) ->
@@ -905,21 +911,21 @@ interpretExpressionWith reduction scope resolving expressionValue =
               Right (dependentArgumentTemplateTypeValue
                 familyKey identifier nameFamily typeAnnotation)
     unary operation operand = do
-      value <- interpret operand
+      value <- interpretDemanded operand
       runProtectedOperation protection [value] $ \actuals ->
         case actuals of
           [actual] -> operation actual
           _ -> Right neverValue
     binary operation left right = do
-      leftValue <- interpret left
-      rightValue <- interpret right
+      leftValue <- interpretDemanded left
+      rightValue <- interpretDemanded right
       runProtectedOperation protection [leftValue, rightValue] $ \actuals ->
         case actuals of
           [actualLeft, actualRight] -> operation actualLeft actualRight
           _ -> Right neverValue
     checkedConcatenation rejection comparison left right = do
-      leftValue <- interpret left
-      rightValue <- interpret right
+      leftValue <- interpretDemanded left
+      rightValue <- interpretDemanded right
       runProtectedOperation protection [leftValue, rightValue] $ \actuals ->
         case actuals of
           [actualLeft, actualRight] -> do
@@ -933,7 +939,7 @@ interpretExpressionWith reduction scope resolving expressionValue =
             if equivalent then Left rejection else Right result
           _ -> Right neverValue
     checkedUnary operation operand = do
-      value <- interpret operand
+      value <- interpretDemanded operand
       runProtectedOperationWithContract
         protection
         genericOperationResultDecision
@@ -943,8 +949,8 @@ interpretExpressionWith reduction scope resolving expressionValue =
             [actual] -> checkedResult (operation actual)
             _ -> Right (neverValue, Nothing)
     checkedBinary operation left right = do
-      leftValue <- interpret left
-      rightValue <- interpret right
+      leftValue <- interpretDemanded left
+      rightValue <- interpretDemanded right
       runProtectedOperationWithContract
         protection
         genericOperationResultDecision
@@ -959,23 +965,23 @@ interpretExpressionWith reduction scope resolving expressionValue =
       pure (result, Just result)
     enterOpenedScope salt contributions selectedBody = do
       prepared <- traverse
-        (prepareOpenedScopeContribution scope) contributions
+        (dependentDeclarationsForValue . snd) contributions
       let activated = enterScope salt genericContinuationHandoff scope
           child = foldl
-            (flip (installOpenedScopeContribution PreferentialImport))
+            (flip (extendImportedDependentDeclarations PreferentialImport))
             activated
             prepared
-      value <- evalResourceInScopeWith reduction child resolving selectedBody
+      value <- evalInScopeWith reduction child resolving selectedBody
       pure (handoffScopeValue child value)
     enterStrictOpenedScopes salt contributions selectedBody = do
       prepared <- traverse
-        (prepareOpenedScopeContribution scope) contributions
+        (dependentDeclarationsForValue . snd) contributions
       let activated = enterScope salt genericContinuationHandoff scope
           child = foldl
-            (flip (installOpenedScopeContribution StrictImport))
+            (flip (extendImportedDependentDeclarations StrictImport))
             activated
             prepared
-      value <- evalResourceInScopeWith reduction child resolving selectedBody
+      value <- evalInScopeWith reduction child resolving selectedBody
       pure (handoffScopeValue child value)
     interpretProtectedValues expressions operation = do
       values <- traverse interpret expressions
@@ -1031,7 +1037,7 @@ interpretExpressionWith reduction scope resolving expressionValue =
         case actuals of
           [actualInput, actualOutput] -> pure (makeFunctionValue
             (EvaluatedFunction actualInput actualOutput Nothing Nothing Nothing
-              signatureSource (Just prepare) Nothing True))
+              signatureSource (Just prepare) Nothing Nothing True))
           _ -> Right neverValue
 
 
@@ -1433,7 +1439,7 @@ createFunctionWithEvaluatedTypes evaluatedTypes reduction captured resolving
   let functionValue = makeFunctionValue
         (EvaluatedFunction input output Nothing
           (Just (FunctionSource closed)) Nothing signatureSource
-          (Just prepare) (Just invoke) False)
+          (Just prepare) (Just invoke) Nothing False)
       validateExistentialPackage source = do
         rows <- argumentRows source
         tryPackageRows source Nothing rows
@@ -1898,345 +1904,60 @@ contextualSpecificationValue value =
     Nothing -> maybe (Right value) contextualSpecificationValue
       (interpretedSpecificationSourceValue value)
 
-installModuleSource
-  :: Scope
-  -> Bool
-  -> ModuleSource
-  -> Either InterpretingError Scope
-installModuleSource scope openMembers source = do
-  prepared <- prepareModuleWithBase scope source
-  installPreparedModule scope openMembers prepared
-
 installPreparedModule
   :: Scope
   -> Bool
   -> PreparedModule
   -> Either InterpretingError Scope
 installPreparedModule scope openMembers prepared =
-  Right (if openMembers then openNamespaces else qualified)
+  if openMembers
+    then do
+      opened <- concat <$> traverse openedDeclarations declarations
+      pure (extendImportedDependentDeclarations
+        PreferentialImport opened qualified)
+    else Right qualified
   where
-    namespaceLayer = preparedModuleNamespaces prepared
-    qualified = scope
-      { scopeDependentDeclarationLayers = namespaceLayer
-          : scopeDependentDeclarationLayers scope }
-    openNamespaces = foldl openNamespace qualified
-      (dependentDeclarationLayerMembers namespaceLayer)
-    openNamespace current scoped = case
-        scopedDependentDeclarationPublicScope scoped of
-      Nothing -> current
-      Just public -> case scopeDependentDeclarationLayers public of
-        layer : _ -> current
-          { scopeDependentDeclarationLayers =
-              withDeclarationLayerImportPolicy PreferentialImport layer
-                : scopeDependentDeclarationLayers current }
-        [] -> current
-
--- An opened namespace either contributes the exact declaration layer retained
--- by its selected value or, for an ordinary runtime map, its native named-map
--- projection.  In particular, this boundary never inspects whether the source
--- expression is a simple identifier: aliases and dependent declaration
--- applications follow the same provenance lookup.
-data OpenedScopeContribution
-  = OpenedDeclarationLayer DependentDeclarationLayer
-  | OpenedDependentDeclarations [DependentDeclarationBinding]
-
-prepareOpenedScopeContribution
-  :: Scope
-  -> (Expression, InterpretedValue)
-  -> Either InterpretingError OpenedScopeContribution
-prepareOpenedScopeContribution scope (_, actual) =
-  case publicScopeForValue actual scope >>= publicDeclarationLayer of
-    Just layer -> Right (OpenedDeclarationLayer layer)
-    Nothing -> do
-      members <- openedMembers actual
-      OpenedDependentDeclarations <$> traverse openedDeclaration members
-  where
-    openedMembers value = case namedMapViewForValue value of
-      Just view -> do
-        declared <- namedMapDeclaredMembers view
-        if null declared
-          then namedMembers value
-          else Right
-            [ (namedMemberName member, namedMemberValue member)
-            | member <- declared
-            ]
-      Nothing -> namedMembers value
-    openedDeclaration (name, selected) = do
-      payload <- moduleMemberPayload selected
-      pure ((evaluatedDependentDeclaration name payload)
-        { dependentDeclarationBindingModifiers =
-            [ DeclarationDef
-            | hasTrailingIdentifierMarker definitionMarker selected
-            ]
-        })
-
-publicDeclarationLayer :: Scope -> Maybe DependentDeclarationLayer
-publicDeclarationLayer public = case scopeDependentDeclarationLayers public of
-  layer : _ -> Just layer
-  [] -> Nothing
-
-installOpenedScopeContribution
-  :: DeclarationLayerImportPolicy
-  -> OpenedScopeContribution
-  -> Scope
-  -> Scope
-installOpenedScopeContribution policy contribution = case contribution of
-  OpenedDeclarationLayer layer -> extendImportedDeclarationLayer policy layer
-  OpenedDependentDeclarations declarations ->
-    extendImportedDependentDeclarations policy declarations
+    declarations = preparedModuleDeclarations prepared
+    qualified = extendImportedDependentDeclarations
+      PreferentialImport declarations scope
+    openedDeclarations declaration = case
+        dependentDeclarationBindingImplementation declaration of
+      EvaluatedDependentDeclarationImplementation
+          (InterpretedDependentDeclarationValue value) ->
+        dependentDeclarationsForValue value
+      _ -> Right []
 
 prepareModuleWithBase
-  :: Scope
+  :: ModuleImportMode
+  -> Scope
   -> ModuleSource
   -> Either InterpretingError PreparedModule
-prepareModuleWithBase base
-    moduleSource@(ModuleSource path expression) = do
-  prepared <- moduleBaseScope base moduleSource
-  (resourceBase, resource) <- prepareModuleResource prepared expression
-  (resourceDeclarations, resultExpression) <- resourceBlock resource
-  outer <- evaluateDeclarationScopeWithoutContextualThis
-    resourceBase [] resourceDeclarations
-  result <- evalInScope outer [] resultExpression
-  exported <- case moduleExportMembers result of
-    Right members@(_ : _) -> Right members
-    _ | interpretedValueKind result == DependentArgumentTypeValueKind ->
-      Right []
-    Right [] -> Left (ModuleEvaluationFailed
-      ModuleRequiresIdentifierBinderFederation)
-    Left _ -> Left (ModuleEvaluationFailed
-      ModuleRequiresIdentifierBinderFederation)
-  declarations <- concat <$> traverse
-    (preparedDeclarations outer resourceDeclarations) exported
+prepareModuleWithBase mode base (ModuleSource path expression) = do
+  constructed <- evalInScope base [] expression
+  block <- maybe
+    (Left (ModuleEvaluationFailed ModuleRequiresBlock))
+    Right
+    (interpretedExpressionBlock constructed)
+  execution <- executeExpressionBlock UnrestrictedReduction base [] block
+  declarations <- dependentDeclarationsForValue (blockExecutionValue execution)
+  selected <- case mode of
+    QualifiedModuleImport -> Right declarations
+    UnqualifiedModuleImport -> case declarations of
+      [declaration] -> Right [declaration]
+      _ -> Left (ModuleEvaluationFailed
+        ModuleRequiresIdentifierBinderFederation)
   pure PreparedModule
     { preparedModuleIdentity = path
-    , preparedModuleNamespaces = dependentDeclarationLayer declarations
+    , preparedModuleDeclarations = selected
     }
-  where
-    preparedDeclarations outer declarations exported@(ModuleExport name _ _) =
-      traverse (materializeExport outer exported)
-        [ scoped
-        | layer <- scopeDependentDeclarationLayers outer
-        , scoped <- dependentDeclarationLayerMembers layer
-        , Just declaration <- [scopedDependentDeclarationValue scoped]
-        , declaration `elem` declarations
-        , either (const False) id
-            (dependentDeclarationContainsName
-              UnrestrictedReduction [] scoped name)
-        ]
-    materializeExport outer (ModuleExport name isDefinition value)
-        scoped = do
-      public <- declarationPublicScope outer scoped
-      let binding = (evaluatedDependentDeclaration name
-              (handoffScopeValue outer value))
-            { dependentDeclarationBindingModifiers =
-                [DeclarationDef | isDefinition]
-            , dependentDeclarationBindingOrigin = Just
-                (DependencyAddress [SimpleIdentifierString name])
-            , dependentDeclarationBindingDefinition =
-                scopedDeclarationDefinition scoped
-            , dependentDeclarationBindingPublicScope = Just public
-            }
-      pure (ScopedDependentDeclaration
-        (scopedDependentDeclarationScope scoped)
-        (scopedDependentDeclarationFamilyScope scoped)
-        binding)
-
-declarationPublicScope
-  :: Scope
-  -> ScopedDependentDeclaration
-  -> Either InterpretingError Scope
-declarationPublicScope outer scoped =
-  case scopedDependentDeclarationValue scoped of
-    Just declaration -> case dependentDeclarationImplementation declaration of
-      Begin declarations _ -> evaluateDeclarationScope outer [] declarations
-      SyntaxBoundary inner -> publicFrom inner
-      _ -> Right outer
-    Nothing -> Right outer
-  where
-    publicFrom expressionValue = case expressionValue of
-      Begin declarations _ -> evaluateDeclarationScope outer [] declarations
-      SyntaxBoundary inner -> publicFrom inner
-      _ -> Right outer
-
-moduleBaseScope
-  :: Scope
-  -> ModuleSource
-  -> Either InterpretingError Scope
-moduleBaseScope base
-    (ModuleSource path _) = do
-  if takeFileName path == standardLibraryFileName
-    then Right base
-    else standardLibraryModuleSource >>= installModuleSource base False
-
--- Resource-level scope access and import wrap the declarations which produce
--- a module value. Prepare those lexical scopes once so value evaluation and
--- retained export definitions close over precisely the same bindings.
-prepareModuleResource
-  :: Scope
-  -> Expression
-  -> Either InterpretingError (Scope, Expression)
-prepareModuleResource base expressionValue = case expressionValue of
-  SyntaxBoundary body -> prepareModuleResource base body
-  ScopedExpression source body -> do
-    value <- evalInScope base [] source
-    contribution <- prepareOpenedScopeContribution base (source, value)
-    prepareModuleResource
-      (installOpenedScopeContribution PreferentialImport contribution base)
-      body
-  WithScopes sources body -> do
-    let distinctSources = nub sources
-    values <- traverse (evalInScope base []) distinctSources
-    contributions <- traverse
-      (prepareOpenedScopeContribution base)
-      (zip distinctSources values)
-    prepareModuleResource
-      (foldl
-        (flip (installOpenedScopeContribution StrictImport))
-        base
-        contributions)
-      body
-  _ -> Right (base, expressionValue)
 
 moduleExportNames :: ModuleSource -> Either InterpretingError [String]
 moduleExportNames source = do
-  prepared <- prepareModuleWithBase (rootScope source) source
-  concat <$> traverse declarationExports
-    (dependentDeclarationLayerMembers (preparedModuleNamespaces prepared))
-  where
-    declarationExports scoped = case
-        scopedDependentDeclarationEvaluatedValue scoped of
-      Just value -> map moduleExportName <$> moduleExportsFromValue value
-      Nothing -> Right []
-
-moduleExportsFromValue
-  :: InterpretedValue
-  -> Either InterpretingError [ModuleExport]
-moduleExportsFromValue value =
-  case moduleNamedMembers value >>= traverse namedMemberPayload of
-    Right exports -> Right exports
-    Left failure@(ModuleEvaluationFailed reason) ->
-      case reason of
-        ModuleRequiresNamedExports -> invalid
-        ModuleExportRequiresIdentifier -> invalid
-        _ -> Left failure
-    Left failure -> Left failure
-  where
-    invalid = Left (ModuleEvaluationFailed
-      ModuleScopeRequiresTotalMapOfSimpleIdentifierTypes)
-
--- Module consumers first use the collection projection when it is finite.
--- A transfinite namespace still has a finite manifest of declaration-family
--- descriptors, exposed by the same named-map view without enumerating its
--- concrete member order. Syntax discovery and lexical opening must share this
--- boundary so neither path materializes a Stream.
-moduleNamedMembers
-  :: InterpretedValue
-  -> Either InterpretingError [(String, InterpretedValue)]
-moduleNamedMembers value =
-  case namedMembers value of
-    Right members -> Right members
-    Left (ModuleEvaluationFailed ModuleRequiresNamedExports) ->
-      case namedMapViewForValue value of
-        Just view -> map namedMemberPair <$> namedMapDeclaredMembers view
-        Nothing -> Right []
-    Left failure -> Left failure
-  where
-    namedMemberPair member =
-      (namedMemberName member, namedMemberValue member)
-
-namedMembers
-  :: InterpretedValue
-  -> Either InterpretingError [(String, InterpretedValue)]
-namedMembers value =
-  case namedMapViewForValue value of
-    Just named -> do
-      orderType <- namedMapOrderType named
-      positions <- maybe invalid Right (finiteOrdinalPositions orderType)
-      members <- traverse
-        (\position -> namedMapMemberAt named position >>= maybe invalid Right)
-        positions
-      pure
-        [ (namedMemberName member, namedMemberValue member)
-        | member <- members
-        ]
-    Nothing -> case argumentativeMapMembers value of
-      Just members
-        | Right named <- traverse field members -> Right named
-      _ -> projectedMembers
-  where
-    projectedMembers = case simpleIdentifierName value of
-      Just name -> Right [(name, value)]
-      Nothing -> do
-        positions <- maybe invalid Right
-          (finiteOrdinalPositions
-            (interpretedMapFinalOrderType (interpretedMap value)))
-        members <- traverse memberAt positions
-        traverse field members
-    invalid = Left (ModuleEvaluationFailed
-      ModuleRequiresNamedExports)
-    memberAt position = maybe invalid Right
-      (interpretedMapValueAt (interpretedMap value) position)
-    field member = case simpleIdentifierName member of
-      Just name -> Right (name, member)
-      Nothing -> Left (ModuleEvaluationFailed ModuleExportRequiresIdentifier)
-
--- A module may yield a federation that mixes ordinary named binders
--- with dependent argument binders.  The dependent fibers remain in the
--- complete federation used as the synthesized function domain; this view is
--- only for installing the ordinary names as qualified declarations.
-moduleExportMembers
-  :: InterpretedValue
-  -> Either InterpretingError [ModuleExport]
-moduleExportMembers value =
-  case namedMembers value of
-    Right members -> traverse namedMemberPayload members
-    Left _ -> mixedMembers
-  where
-    mixedMembers = do
-      members <- case argumentativeMapMembers value of
-        Just arguments -> Right arguments
-        Nothing -> do
-          count <- maybe invalid Right
-            (naturalAtOrdinal
-              (interpretedMapFinalOrderType (interpretedMap value)))
-          traverse memberAt (naturalsBelow count)
-      catMaybes <$> traverse export members
-    invalid = Left (ModuleEvaluationFailed
-      ModuleRequiresIdentifierBinderFederation)
-    memberAt index = maybe invalid Right
-      (interpretedMapValueAt (interpretedMap value) (finiteOrdinal index))
-    export member = case simpleIdentifierName member of
-      Just name -> Just <$> namedMemberPayload (name, member)
-      Nothing
-        | interpretedValueKind member == DependentArgumentTypeValueKind ->
-            Right Nothing
-        | otherwise -> invalid
-
-namedMemberPayload
-  :: (String, InterpretedValue)
-  -> Either InterpretingError ModuleExport
-namedMemberPayload (name, selected) = do
-  payload <- moduleMemberPayload selected
-  pure (ModuleExport
-    name
-    (hasTrailingIdentifierMarker definitionMarker selected)
-    payload)
-
--- A module member remains a named declaration descriptor in its enclosing
--- federation. Consumers project its evaluated payload through the ordinary
--- map-access operation, so opening a scope, installing a declaration, and reading
--- syntax metadata all observe the same already-evaluated declaration value.
-moduleMemberPayload
-  :: InterpretedValue
-  -> Either InterpretingError InterpretedValue
-moduleMemberPayload selected = accessValues selected (naturalValue 1)
-
-resourceBlock
-  :: Expression
-  -> Either InterpretingError
-      ([DependentDeclaration Expression], Expression)
-resourceBlock (Begin bindings result) = Right (bindings, result)
-resourceBlock _ = Left (ModuleEvaluationFailed ModuleRequiresBlock)
+  prepared <- prepareModuleWithBase
+    QualifiedModuleImport (rootScope source) source
+  pure (catMaybes
+    (map dependentDeclarationBindingName
+      (preparedModuleDeclarations prepared)))
 
 evaluateLookup
   :: ReductionContext
@@ -2604,9 +2325,14 @@ resolveIdentifierAccess reduction scope resolving name =
 
 resolvedNamedMemberValue :: NamedMember -> InterpretedValue
 resolvedNamedMemberValue member =
-  case identifierUnderlyingValue selected of
-    Just underlying -> underlying
-    Nothing -> selected
+  case interpretedDependentDeclaration selected of
+    Just declaration -> case
+        evaluatedDependentDeclarationImplementation declaration of
+      InterpretedDependentDeclarationValue value -> value
+      NativeDependentDeclarationHook _ -> selected
+    Nothing -> case identifierUnderlyingValue selected of
+      Just underlying -> underlying
+      Nothing -> selected
   where
     selected = namedMemberValue member
 
@@ -2953,12 +2679,12 @@ evaluatedDeclarationDescriptorMember
 evaluatedDeclarationDescriptorMember scoped payload = do
   name <- maybe (Left AmbiguousStringTemplate) Right
     (dependentDeclarationSingletonName scoped)
-  let marked
-        | scopedDependentDeclarationIsDefinition scoped =
-            withTrailingIdentifierMarker definitionMarker named
-        | otherwise = named
-      named = simpleIdentifierTypeValue name payload
-  pure (NamedMember name marked)
+  let binding = scopedDeclarationBinding scoped
+  pure (NamedMember name (makeDependentDeclarationValue
+    (EvaluatedDependentDeclaration
+      (dependentDeclarationBindingHead binding)
+      (dependentDeclarationBindingModifiers binding)
+      (InterpretedDependentDeclarationValue payload))))
 
 dynamicDependentDeclarationNamedView
   :: ReductionContext
@@ -3151,6 +2877,7 @@ dynamicDependentDeclarationNamedView reduction familyCaptured captured resolving
                 (IdentifierReference (SimpleIdentifierString name)))
               (Just prepare)
               (Just invoke)
+              Nothing
               False))
 
     captureSlot capture =
@@ -3438,7 +3165,7 @@ evaluateMaterializedDeclaration reduction captured resolving implementation
       resolving
       Nothing
       implementation
-  payload <- if null evaluatedCaptures
+  unapplied <- if null evaluatedCaptures
     then Right implementationValue
     else applyDependentDeclarationImplementation
       (scopeActivation implementationScope)
@@ -3446,6 +3173,7 @@ evaluateMaterializedDeclaration reduction captured resolving implementation
       input
       supplied
       implementationValue
+  payload <- demandValue reduction implementationScope resolving unapplied
   attachDeclarationSyntax template payload
   where
     contextualCapture (capture, value) =
@@ -3518,39 +3246,27 @@ namedDeclarationMember
   -> InterpretedValue
   -> NamedMember
 namedDeclarationMember declaration name payload =
-  NamedMember name marked
-  where
-    named = simpleIdentifierTypeValue name payload
-    -- Definition protection belongs on the concrete member used by lookup.
-    -- Declaration descriptors retain only definition metadata. Canonical
-    -- identity awaits the structural val implementation.
-    marked = markDefinitionEntry declaration named
+  NamedMember name (evaluatedDeclarationValue declaration
+    (InterpretedDependentDeclarationValue payload))
 
 namedDeclarationDescriptorMember
   :: DependentDeclaration Expression
   -> String
   -> InterpretedValue
   -> NamedMember
-namedDeclarationDescriptorMember declaration name payload = NamedMember name marked
-  where
-    named = simpleIdentifierTypeValue name payload
-    marked = markDeclarationEntry declaration named
+namedDeclarationDescriptorMember declaration name payload =
+  NamedMember name (evaluatedDeclarationValue declaration
+    (InterpretedDependentDeclarationValue payload))
 
-markDeclarationEntry
+evaluatedDeclarationValue
   :: DependentDeclaration Expression
+  -> EvaluatedDependentDeclarationImplementation
   -> InterpretedValue
-  -> InterpretedValue
-markDeclarationEntry declaration =
-  markDefinitionEntry declaration
-
-markDefinitionEntry
-  :: DependentDeclaration Expression
-  -> InterpretedValue
-  -> InterpretedValue
-markDefinitionEntry declaration value
-  | dependentDeclarationIsDefinition declaration =
-      withTrailingIdentifierMarker definitionMarker value
-  | otherwise = value
+evaluatedDeclarationValue declaration implementation =
+  makeDependentDeclarationValue (EvaluatedDependentDeclaration
+    (dependentDeclarationHead declaration)
+    (dependentDeclarationModifierApplications declaration)
+    implementation)
 
 captureExpression :: Expression -> (Maybe String, Expression)
 captureExpression (SyntaxBoundary inner) = captureExpression inner
@@ -3844,19 +3560,7 @@ closureResolver scope = resolver
     resolveAmbient [context, name]
       | context == contextualPrivateName ContextualThis =
           resolveAmbient [name]
-    resolveAmbient (name : fields@(_ : _))
-      | Just declaration <- dependentDeclarationByName name scope
-      , Just public <- scopedDependentDeclarationPublicScope declaration
-      , Just dependency <- resolveDependency
-          (closureResolver public)
-          (DependencyPath AmbientRoot fields) =
-          Just dependency
-            { dependencyAddress = prependDependencyAddress
-                (originAddress name)
-                (dependencyAddress dependency)
-            , dependencyDeclaration = dependencyDeclaration dependency
-            }
-    resolveAmbient [name]
+    resolveAmbient (name : _)
       | Just (lexical, _, expressionValue) <-
           declarationDefinitionByName scope name =
           Just Dependency
@@ -3871,10 +3575,6 @@ closureResolver scope = resolver
       | Just declaration <- dependentDeclarationByName name scope
       , Just origin <- scopedDependentDeclarationOrigin declaration = origin
       | otherwise = DependencyAddress [SimpleIdentifierString name]
-
-    prependDependencyAddress
-        (DependencyAddress prefix)
-        (DependencyAddress suffix) = DependencyAddress (prefix <> suffix)
 
 singletonDependencyDeclaration
   :: String

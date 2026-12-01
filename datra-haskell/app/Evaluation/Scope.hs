@@ -11,7 +11,6 @@ module Evaluation.Scope
   , scopedIdentifierMatchingBranches
   , scopedDependentDeclarationImplementation
   , scopedDependentDeclarationEvaluatedValue
-  , scopedDependentDeclarationPublicScope
   , scopedDependentDeclarationOrigin
   , scopedDependentDeclarationIsDefinition
   , dependentDeclarationSingletonName
@@ -21,13 +20,13 @@ module Evaluation.Scope
   , dependentDeclarationCandidates
   , sourceDependentDeclarationBinding
   , evaluatedDependentDeclaration
+  , evaluatedDependentDeclarationBinding
   , extendDependentDeclarations
   , extendImportedDependentDeclarations
   , replaceDependentDeclarationLayer
   , dependentDeclarationByName
   , declarationDefinitionByName
   , scopedDeclarationDefinition
-  , publicScopeForValue
   , rootScope
   , enterScope
   , enterScopeWithDeclarations
@@ -40,7 +39,7 @@ import Control.Applicative ((<|>))
 import DatraLanguage.AST
 import DatraLanguage.DependentDeclaration
   ( DependentDeclarationBranch
-  , dependentDeclarationBranches
+  , dependentDeclarationHeadBranches
   , identifierExpressionBranches
   )
 import DatraTypes
@@ -62,11 +61,11 @@ scopedDependentDeclarationBranches
   :: ScopedDependentDeclaration
   -> [ScopedDependentDeclarationBranch]
 scopedDependentDeclarationBranches scoped = case
-    scopedDependentDeclarationValue scoped of
-  Nothing -> []
-  Just declaration ->
+    dependentDeclarationHeadBranches
+      (dependentDeclarationBindingHead (scopedDeclarationBinding scoped)) of
+  branches ->
     [ ScopedDependentDeclarationBranch scoped branch
-    | branch <- dependentDeclarationBranches declaration
+    | branch <- branches
     ]
 
 scopedDependentDeclarationBranchValue
@@ -147,14 +146,10 @@ scopedDependentDeclarationEvaluatedValue
   -> Maybe InterpretedValue
 scopedDependentDeclarationEvaluatedValue scoped = case
     scopedDependentDeclarationImplementation scoped of
-  EvaluatedDependentDeclarationImplementation value -> Just value
+  EvaluatedDependentDeclarationImplementation evaluated -> case evaluated of
+    InterpretedDependentDeclarationValue value -> Just value
+    NativeDependentDeclarationHook _ -> Nothing
   SourceDependentDeclarationImplementation _ -> Nothing
-
-scopedDependentDeclarationPublicScope
-  :: ScopedDependentDeclaration
-  -> Maybe Scope
-scopedDependentDeclarationPublicScope = dependentDeclarationBindingPublicScope
-  . scopedDeclarationBinding
 
 scopedDependentDeclarationOrigin
   :: ScopedDependentDeclaration
@@ -227,7 +222,6 @@ sourceDependentDeclarationBinding declaration = DependentDeclarationBinding
         (dependentDeclarationImplementation declaration)
   , dependentDeclarationBindingOrigin = Nothing
   , dependentDeclarationBindingDefinition = Nothing
-  , dependentDeclarationBindingPublicScope = Nothing
   }
 
 evaluatedDependentDeclaration
@@ -239,10 +233,25 @@ evaluatedDependentDeclaration name value = DependentDeclarationBinding
       (SimpleIdentifierString name)
   , dependentDeclarationBindingModifiers = []
   , dependentDeclarationBindingImplementation =
-      EvaluatedDependentDeclarationImplementation value
+      EvaluatedDependentDeclarationImplementation
+        (InterpretedDependentDeclarationValue value)
   , dependentDeclarationBindingOrigin = Nothing
   , dependentDeclarationBindingDefinition = Nothing
-  , dependentDeclarationBindingPublicScope = Nothing
+  }
+
+evaluatedDependentDeclarationBinding
+  :: EvaluatedDependentDeclaration
+  -> DependentDeclarationBinding
+evaluatedDependentDeclarationBinding declaration = DependentDeclarationBinding
+  { dependentDeclarationBindingHead =
+      evaluatedDependentDeclarationHead declaration
+  , dependentDeclarationBindingModifiers =
+      evaluatedDependentDeclarationModifiers declaration
+  , dependentDeclarationBindingImplementation =
+      EvaluatedDependentDeclarationImplementation
+        (evaluatedDependentDeclarationImplementation declaration)
+  , dependentDeclarationBindingOrigin = Nothing
+  , dependentDeclarationBindingDefinition = Nothing
   }
 
 extendDependentDeclarations :: [DependentDeclarationBinding] -> Scope -> Scope
@@ -333,26 +342,6 @@ scopedDeclarationDefinition scoped =
         , Nothing
         , dependentDeclarationImplementation declaration
         )
-
--- | Recover the retained declaration scope which produced an evaluated
--- namespace value.  Namespace opening is based on the selected value and its
--- declaration provenance, never on the syntactic shape of the expression
--- which selected it.  An identifier reference, an alias, and a dependent
--- declaration application therefore all use this same path.
-publicScopeForValue :: InterpretedValue -> Scope -> Maybe Scope
-publicScopeForValue selected scope = firstLayer
-  (scopeDependentDeclarationLayers scope)
-  where
-    firstLayer [] = Nothing
-    firstLayer (layer : outer) = case
-        [ public
-        | scoped <- dependentDeclarationLayerMembers layer
-        , Just value <- [scopedDependentDeclarationEvaluatedValue scoped]
-        , interpretedSemanticResult value == interpretedSemanticResult selected
-        , Just public <- [scopedDependentDeclarationPublicScope scoped]
-        ] of
-      public : _ -> Just public
-      [] -> firstLayer outer
 
 rootScope :: salt -> Scope
 rootScope salt = Scope
