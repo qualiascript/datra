@@ -27,6 +27,7 @@ module DatraTypes
   , expressionBlockBodyDeclarations
   , expressionBlockYieldedExpression
   , makeExpressionBlockValue
+  , expressionBlockTypeValue
   , interpretedExpressionBlock
   , makeDependentSumValue
   , dependentSumView
@@ -63,6 +64,7 @@ module DatraTypes
   , callableFunction
   , interpretedFunction
   , InterpretedValue
+  , ValuePresentation (..)
   , EvaluatedStringTemplate (..)
   , EvaluatedStringTemplateSegment (..)
   , EvaluatedIdentifierExpression (..)
@@ -260,6 +262,8 @@ module DatraTypes
   , IdentifierNameDisjointness (..)
   , identifierNameDisjointness
   , interpretedValueKind
+  , interpretedValuePresentation
+  , withValuePresentation
   , interpretedStringTemplate
   , interpretedIdentifierExpression
   , interpretedNamedMapView
@@ -271,6 +275,7 @@ module DatraTypes
   , interpretedTypeIsTotal
   , interpretedCanonicalResult
   , interpretedSemanticResult
+  , withCanonicalValueName
   , interpretedExplicitOrdinal
   , interpretedSpecificationSourceValue
   , interpretedFederationSpecificationBranches
@@ -513,6 +518,7 @@ import Evaluation.Value
   , makeFunctionBodyValue
   , interpretedFunctionBody
   , makeExpressionBlockValue
+  , expressionBlockTypeValue
   , interpretedExpressionBlock
   , makeDependentSumValue
   , dependentSumView
@@ -545,6 +551,7 @@ import Evaluation.Value
   , CanonicalResult (..)
   , InterpretedMap
   , InterpretedValue
+  , ValuePresentation (..)
   , NamedMember (..)
   , EvaluatedDeclarationCapture (..)
   , EvaluatedDependentDeclarationImplementation (..)
@@ -583,6 +590,9 @@ import Evaluation.Value
   , withoutScopeProtection
   , interpretedCanonicalResult
   , interpretedSemanticResult
+  , interpretedValuePresentation
+  , withValuePresentation
+  , withCanonicalValueName
   , interpretedNamedMapView
   , interpretedDependentDeclarationFamily
   , withSpecificationTargetEvidence

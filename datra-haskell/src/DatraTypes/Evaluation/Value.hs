@@ -29,6 +29,7 @@ module Evaluation.Value
   , makeFunctionBodyValue
   , interpretedFunctionBody
   , makeExpressionBlockValue
+  , expressionBlockTypeValue
   , interpretedExpressionBlock
   , syntaxCategoryTypeValue
   , functionAlternatives
@@ -65,6 +66,7 @@ module Evaluation.Value
   , EvaluatedAtlasMapFederationMember (..)
   , EvaluatedSpecification (..)
   , ValueForm (..)
+  , ValuePresentation (..)
   , SomeSuperEllipsisInsertion
   , InsertionCapability (..)
   , OrdinalOrderedValues (..)
@@ -138,12 +140,15 @@ module Evaluation.Value
   , interpretedAtlasMapFederation
   , interpretedTotalAtlasMap
   , interpretedSemantics
+  , interpretedValuePresentation
+  , withValuePresentation
   , interpretedDatraType
   , interpretedValueHasTotalMap
   , interpretedTypeIsTotal
   , interpretedCanonicalResult
   , interpretedSemanticResult
   , withInterpretedSemantics
+  , withCanonicalValueName
   , interpretedValueKind
   , interpretedStringTemplate
   , interpretedIdentifierExpression
@@ -199,6 +204,7 @@ import DatraLanguage.AST
   , Expression
   , IdentifierExpression
   , SimpleIdentifierString
+  , simpleIdentifierStringText
   , applyFunctionSource
   , specifyFunctionSource
   )
@@ -474,15 +480,18 @@ functionSyntaxEquivalent left right =
         == interpretedSemanticResult rightValue
 
 makeFunctionValue :: EvaluatedFunction -> InterpretedValue
-makeFunctionValue function = makeInterpretedValue functionDatraType
-  (FunctionForm function) NoInsertion emptyInterpretedMap
-  (SingletonAtlasMapFederation emptyInterpretedMap) NonTotalInterpretedMap
-  (FunctionSemantics (interpretedSemantics (functionDomain function))
-    (interpretedSemantics (functionCodomain function))
-    (Just canonicalSource))
+makeFunctionValue function = withValuePresentation
+  (ASTPresentation sourceExpression)
+  (makeInterpretedValue functionDatraType
+    (FunctionForm function) NoInsertion emptyInterpretedMap
+    (SingletonAtlasMapFederation emptyInterpretedMap) NonTotalInterpretedMap
+    (FunctionSemantics (interpretedSemantics (functionDomain function))
+      (interpretedSemantics (functionCodomain function))
+      (Just canonicalSource)))
   where
     signature = functionSignatureSource function
     canonicalSource = maybe signature id (functionSource function)
+    FunctionSource sourceExpression = canonicalSource
 
 -- | Add a declaration's callable syntax without rebuilding the function.
 -- Reconstructing through 'makeFunctionValue' would discard auxiliary runtime
@@ -504,14 +513,17 @@ makeFunctionBodyValue :: EvaluatedFunctionBody -> InterpretedValue
 makeFunctionBodyValue body@(EvaluatedRuntimeFunctionBody _ implementation) =
     bodyValue (FunctionForm implementation)
   where
-    bodyValue form = makeInterpretedValue
-      (primitiveDatraType (SyntaxPrimitive FunctionBodyAST))
-      form
-      NoInsertion
-      emptyInterpretedMap
-      (SingletonAtlasMapFederation emptyInterpretedMap)
-      TotalInterpretedMap
-      (FunctionBodySemantics (functionBodySource body))
+    bodyValue form = withValuePresentation
+      (ASTPresentation sourceExpression)
+      (makeInterpretedValue
+        (primitiveDatraType (SyntaxPrimitive FunctionBodyAST))
+        form
+        NoInsertion
+        emptyInterpretedMap
+        (SingletonAtlasMapFederation emptyInterpretedMap)
+        TotalInterpretedMap
+        (FunctionBodySemantics source))
+    source@(FunctionSource sourceExpression) = functionBodySource body
 
 functionBodySource :: EvaluatedFunctionBody -> FunctionSource
 functionBodySource (EvaluatedRuntimeFunctionBody source _) = source
@@ -544,6 +556,19 @@ makeExpressionBlockValue block = makeInterpretedValue
   (SingletonAtlasMapFederation emptyInterpretedMap)
   TotalInterpretedMap
   (ExpressionBlockSemantics block)
+
+-- | The Datra value denoting the family of all closed expression blocks.
+-- Source spelling is supplied only when the ordinary @_ExpressionBlock@
+-- declaration applies the narrow @val@ capability.
+expressionBlockTypeValue :: InterpretedValue
+expressionBlockTypeValue = makeInterpretedValue
+  expressionBlockDatraType
+  ExpressionBlockTypeForm
+  NoInsertion
+  emptyInterpretedMap
+  (SingletonAtlasMapFederation emptyInterpretedMap)
+  TotalInterpretedMap
+  ExpressionBlockTypeSemantics
 
 interpretedExpressionBlock :: InterpretedValue -> Maybe ExpressionBlock
 interpretedExpressionBlock value = case interpretedForm value of
@@ -658,6 +683,7 @@ data ValueForm
   | PrimitiveTypeForm PrimitiveType
   | FunctionForm EvaluatedFunction
   | ExpressionBlockForm ExpressionBlock
+  | ExpressionBlockTypeForm
   | DependentDeclarationBranchForm EvaluatedDependentDeclarationBranch
   | ExplicitForm EvaluatedExplicit
   | IntegerForm Integer
@@ -691,6 +717,15 @@ data ValueForm
   | ExpansionMapForm InterpretedValue InterpretedValue
   | ConcatenatedMapForm InterpretedValue InterpretedValue
   | MapForm
+
+-- | Source presentation is an explicit capability, independent of semantic
+-- identity. A value can be presented either by the simple identifier supplied
+-- by @val@ or by normalized Datra syntax. Values without either capability are
+-- not renderable.
+data ValuePresentation
+  = ValPresentation SimpleIdentifierString
+  | ASTPresentation Expression
+  deriving (Eq, Show)
 
 data InsertionCapability
   = NoInsertion
@@ -1025,7 +1060,8 @@ data InterpretedValue = InterpretedValue
   , interpretedMap :: InterpretedMap
   , interpretedAtlasMapFederation :: InterpretedAtlasMapFederation
   , interpretedTotalAtlasMap :: Maybe InterpretedTotalAtlasMap
-  , interpretedSemantics :: ValueSemantics
+  , interpretedStoredSemantics :: ValueSemantics
+  , interpretedValuePresentation :: Maybe ValuePresentation
   , interpretedScopeProtection :: Maybe ScopeProtection
   , interpretedDependentSumView :: Maybe EvaluatedDependentSum
   , interpretedSpecificationTargetEvidence :: Maybe InterpretedValue
@@ -1083,7 +1119,8 @@ makeInterpretedValue datraType form capability valueMap federation totality sema
         case totality of
           TotalInterpretedMap -> Just (InterpretedTotalAtlasMap valueMap)
           NonTotalInterpretedMap -> Nothing
-    , interpretedSemantics = semantics
+    , interpretedStoredSemantics = semantics
+    , interpretedValuePresentation = Nothing
     , interpretedScopeProtection = Nothing
     , interpretedDependentSumView = Nothing
     , interpretedSpecificationTargetEvidence = Nothing
@@ -1532,7 +1569,7 @@ interpretedCanonicalResult :: InterpretedValue -> CanonicalResult
 interpretedCanonicalResult value =
   case coalizedMapResult value of
     Just result -> result
-    Nothing -> canonicalResult (interpretedSemantics value)
+    Nothing -> canonicalResult (interpretedStoredSemantics value)
 
 -- | Canonical rendering is a consumer of a coalized map, not part of its
 -- construction. It follows the same foliage traversal for every ordinal
@@ -1568,14 +1605,51 @@ componentsAt coalized valueMap rank =
 
 -- | Structural identity for type checks and semantic comparisons.
 interpretedSemanticResult :: InterpretedValue -> CanonicalResult
-interpretedSemanticResult = canonicalResult . interpretedSemantics
+interpretedSemanticResult = canonicalResult . interpretedStoredSemantics
+
+-- | Operational semantics deliberately hide the canonical-name envelope.
+-- Datra operations therefore keep seeing the original value structure after
+-- @val@ assigns source identity. Semantic comparison uses the stored envelope
+-- through 'interpretedSemanticResult'.
+interpretedSemantics :: InterpretedValue -> ValueSemantics
+interpretedSemantics value = case interpretedStoredSemantics value of
+  CanonicalValueSemantics _ underlying -> underlying
+  semantics -> semantics
 
 withInterpretedSemantics
   :: ValueSemantics
   -> InterpretedValue
   -> InterpretedValue
 withInterpretedSemantics semantics value = value
-  { interpretedSemantics = semantics }
+  { interpretedStoredSemantics = semantics }
+
+-- This is immutable capability attachment, not mutation of a shared runtime
+-- value. Keeping the update here makes presentation ownership explicit and
+-- prevents unrelated record reconstruction from inventing source text.
+withValuePresentation
+  :: ValuePresentation
+  -> InterpretedValue
+  -> InterpretedValue
+withValuePresentation presentation value = value
+  { interpretedValuePresentation = Just presentation }
+
+-- | Apply the narrow, capture-free @val@ semantics without changing any
+-- operational capability of the selected value. Re-aliasing replaces only
+-- the outer canonical name; canonical envelopes never accumulate.
+withCanonicalValueName
+  :: SimpleIdentifierString
+  -> InterpretedValue
+  -> InterpretedValue
+withCanonicalValueName name value = value
+  { interpretedStoredSemantics = CanonicalValueSemantics
+      (simpleIdentifierStringText name)
+      underlyingSemantics
+  , interpretedValuePresentation = Just (ValPresentation name)
+  }
+  where
+    underlyingSemantics = case interpretedStoredSemantics value of
+      CanonicalValueSemantics _ underlying -> underlying
+      semantics -> semantics
 
 interpretedValueKind :: InterpretedValue -> InterpretedValueKind
 interpretedValueKind value =
@@ -1585,6 +1659,7 @@ interpretedValueKind value =
     PrimitiveTypeForm _ -> RangeValueKind
     FunctionForm _ -> FunctionValueKind
     ExpressionBlockForm _ -> ExpressionBlockValueKind
+    ExpressionBlockTypeForm -> ExpressionBlockValueKind
     DependentDeclarationBranchForm _ -> FunctionValueKind
     ExplicitForm (EvaluatedExplicit _ NaturalOrigin _) -> NaturalValueKind
     ExplicitForm _ -> ExplicitOrdinalValueKind

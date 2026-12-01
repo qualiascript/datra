@@ -18,7 +18,7 @@ specifyExpressionBlock
   -> InterpretedValue
   -> Either InterpretingError InterpretedValue
 specifyExpressionBlock source target
-  | interpretedSemanticResult source == interpretedSemanticResult target =
+  | expressionBlockIncludes source target =
       Right target
   | otherwise = Left
       (AtlasMapFederationOperationRefuted
@@ -29,6 +29,18 @@ decideExpressionBlockSubfederation
   -> InterpretedValue
   -> Decision ()
 decideExpressionBlockSubfederation source target
-  | interpretedSemanticResult source == interpretedSemanticResult target =
+  | expressionBlockIncludes source target =
       DecisionProved ()
   | otherwise = DecisionRefuted
+
+-- | A concrete block is contained by itself and by the all-blocks value. The
+-- all-blocks value is contained only by itself. The relation is decided from
+-- operational forms so a @val@ name cannot change membership.
+expressionBlockIncludes :: InterpretedValue -> InterpretedValue -> Bool
+expressionBlockIncludes source target =
+  case (interpretedForm source, interpretedForm target) of
+    (ExpressionBlockTypeForm, ExpressionBlockTypeForm) -> True
+    (ExpressionBlockForm _, ExpressionBlockTypeForm) -> True
+    (ExpressionBlockForm sourceBlock, ExpressionBlockForm targetBlock) ->
+      sourceBlock == targetBlock
+    _ -> False

@@ -415,6 +415,7 @@ executable datra-haskell
         SyntaxRewriting.Diagnostics
         SyntaxRewriting.Stack
         Rendering
+        Rendering.LegacyCanonical
         Evaluation.Scope.Protection
         StringParsing
         Paths_datra_haskell
@@ -485,6 +486,7 @@ test-suite datra-parsing-test
         Evaluation.Scope.GenericProtection
         Evaluation.Scope.DependentDeclarations
         Rendering
+        Rendering.LegacyCanonical
         Evaluation.Scope.Protection
         StringParsing
         LibraryFiles
@@ -559,6 +561,7 @@ test-suite datra-interpreting-test
         SyntaxRewriting.Diagnostics
         SyntaxRewriting.Stack
         Rendering
+        Rendering.LegacyCanonical
         Evaluation.Scope.Protection
         StringParsing
         Paths_datra_haskell

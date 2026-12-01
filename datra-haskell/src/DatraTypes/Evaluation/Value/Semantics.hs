@@ -1,8 +1,9 @@
--- | Source-independent semantic identity and canonical rendering.
+-- | Source-independent semantic identity.
 --
 -- Runtime representations may retain evaluators, maps, and source provenance;
 -- this module deliberately contains none of those.  It is the stable meaning
--- used by equality, specification, and rendering.
+-- used by equality and specification. Source presentation is carried
+-- separately by evaluated values.
 module Evaluation.Value.Semantics
   ( IntegerLimit (..)
   , IdentifierDependency (..)
@@ -90,11 +91,13 @@ identifierDependenciesCompatible left right =
 -- on ordinary evaluated values.
 data ValueSemantics
   = NeverSemantics
+  | CanonicalValueSemantics String ValueSemantics
   | PrimitiveTypeSemantics PrimitiveType
   | FunctionSemantics
       ValueSemantics ValueSemantics (Maybe FunctionSource)
   | FunctionBodySemantics FunctionSource
   | ExpressionBlockSemantics ExpressionBlock
+  | ExpressionBlockTypeSemantics
   | NativeDependentDeclarationBranchSemantics
       NativeDeclarationHook
       [Either String Natural]
@@ -142,11 +145,13 @@ data ValueSemantics
 -- | A normalized, source-independent representation of an evaluated value.
 data CanonicalResult
   = CanonicalNever
+  | CanonicalNamedValue String
   | CanonicalPrimitiveType PrimitiveType
   | CanonicalFunction
       CanonicalResult CanonicalResult (Maybe FunctionSource)
   | CanonicalFunctionBody FunctionSource
   | CanonicalExpressionBlock ExpressionBlock
+  | CanonicalExpressionBlockType
   | CanonicalNativeDependentDeclarationBranch
       NativeDeclarationHook
       [Either String Natural]
@@ -193,12 +198,14 @@ canonicalResult :: ValueSemantics -> CanonicalResult
 canonicalResult semantics =
   case semantics of
     NeverSemantics -> CanonicalNever
+    CanonicalValueSemantics name _ -> CanonicalNamedValue name
     PrimitiveTypeSemantics kind -> CanonicalPrimitiveType kind
     FunctionSemantics input output body ->
       CanonicalFunction
         (recur input) (recur output) body
     FunctionBodySemantics source -> CanonicalFunctionBody source
     ExpressionBlockSemantics block -> CanonicalExpressionBlock block
+    ExpressionBlockTypeSemantics -> CanonicalExpressionBlockType
     NativeDependentDeclarationBranchSemantics hook template captures ->
       CanonicalNativeDependentDeclarationBranch hook template
         [ (name, recur schema, recur bound)

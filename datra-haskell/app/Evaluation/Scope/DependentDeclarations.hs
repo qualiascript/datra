@@ -4,6 +4,7 @@ module Evaluation.Scope.DependentDeclarations
   , predeclareDependentDeclarationLets
   , openDependentDeclarationScope
   , dependentDeclarationsForValue
+  , dependentDeclarationFamilyValue
   ) where
 
 import DatraLanguage.AST
@@ -83,3 +84,23 @@ dependentDeclarationsForValue value = do
     (interpretedDependentDeclarationFamily value)
   declarations <- dependentDeclarationFamilyDeclarations family ()
   pure (map evaluatedDependentDeclarationBinding declarations)
+
+-- | Construct the ordinary Datra value projected by a complete declaration
+-- family. The family remains the authority; named and ordinal maps are only
+-- value projections. Contextual @this@ values and the explicit host use this
+-- same boundary.
+dependentDeclarationFamilyValue
+  :: DependentDeclarationFamily
+  -> Either InterpretingError InterpretedValue
+dependentDeclarationFamilyValue family =
+  case dependentDeclarationFamilyNamedView family of
+    Nothing -> Right (attach (makeAtlasMap 0 []))
+    Just view -> do
+      collection <- coalizeNamedMapView view
+      let declared = attach collection
+      case coalizeNamedOrdinalMapView view of
+        Right ordinal -> Right (withCoalizedMapView ordinal declared)
+        Left LookupCaptureHasNoGenericMapView {} -> Right declared
+        Left failure -> Left failure
+  where
+    attach = withDependentDeclarationFamily family

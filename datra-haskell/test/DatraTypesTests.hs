@@ -160,6 +160,7 @@ testTree =
         , testCase "collection length disjointness"
             testCollectionLengthDisjointness
         , testCase "evaluation boundary" testEvaluationBoundary
+        , testCase "canonical value name" testCanonicalValueName
         , testCase "closed expression block value" testExpressionBlockValue
         , testCase "dependent declaration branch value"
             testDependentDeclarationBranchValue
@@ -297,6 +298,29 @@ testEvaluationBoundary = do
         start == omega && target == finiteOrdinal 2
       _ -> False)
 
+testCanonicalValueName :: IO ()
+testCanonicalValueName = do
+  let original = Types.naturalValue 7
+      name = AST.SimpleIdentifierString "Seven"
+      named = Types.withCanonicalValueName name original
+  assertEqual "val supplies typed identifier presentation"
+    (Just (Types.ValPresentation name))
+    (Types.interpretedValuePresentation named)
+  assertEqual "val supplies canonical semantic identity"
+    (Types.CanonicalNamedValue "Seven")
+    (Types.interpretedSemanticResult named)
+  assertEqual "val preserves the operational form"
+    (Types.interpretedExplicitOrdinal original)
+    (Types.interpretedExplicitOrdinal named)
+  assertEqual "val preserves the Datra type"
+    (Types.interpretedDatraType original)
+    (Types.interpretedDatraType named)
+  let renamed = Types.withCanonicalValueName
+        (AST.SimpleIdentifierString "Renamed") named
+  assertEqual "renaming replaces rather than nests canonical identity"
+    (Types.CanonicalNamedValue "Renamed")
+    (Types.interpretedSemanticResult renamed)
+
 testExpressionBlockValue :: IO ()
 testExpressionBlockValue = do
   let headExpression = AST.literalIdentifierExpression
@@ -322,6 +346,9 @@ testExpressionBlockValue = do
         [declaration normalized]
         (AST.EllipsisNatural 2)
       value = Types.makeExpressionBlockValue source
+      blockType = Types.expressionBlockTypeValue
+      namedBlockType = Types.withCanonicalValueName
+        (AST.SimpleIdentifierString "_ExpressionBlock") blockType
   assertEqual "block construction normalizes every structural field"
     canonical source
   assertBool "different yielded syntax changes block identity"
@@ -340,6 +367,25 @@ testExpressionBlockValue = do
       (Types.interpretedSemanticResult specified)
     Left failure -> fail
       ("equal expression-block specification failed: " <> show failure)
+  assertEqual "the unnamed block type has no presentation"
+    Nothing
+    (Types.interpretedValuePresentation blockType)
+  assertEqual "val is the only source spelling for the block type"
+    (Just (Types.ValPresentation
+      (AST.SimpleIdentifierString "_ExpressionBlock")))
+    (Types.interpretedValuePresentation namedBlockType)
+  assertBool "the all-blocks value admits a concrete block"
+    (case Types.specifyValues value namedBlockType of
+      Right _ -> True
+      Left _ -> False)
+  assertBool "the all-blocks value admits itself"
+    (case Types.specifyValues namedBlockType namedBlockType of
+      Right _ -> True
+      Left _ -> False)
+  assertBool "a concrete block does not admit the all-blocks value"
+    (case Types.specifyValues namedBlockType value of
+      Left _ -> True
+      Right _ -> False)
 
 testDependentDeclarationBranchValue :: IO ()
 testDependentDeclarationBranchValue = do
