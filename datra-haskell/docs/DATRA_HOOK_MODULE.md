@@ -44,6 +44,13 @@ bootstrap scope, module shape, block execution, or declaration-family import.
 
 The implementation builds on these existing abstractions:
 
+- `DependentDeclaration head implementation` is the single structural
+  declaration shape. Source declarations instantiate it as
+  `DependentDeclaration Expression Expression`.
+- `EvaluatedDependentDeclaration` is only the heterogeneous alias
+  `DependentDeclaration Expression
+  EvaluatedDependentDeclarationImplementation`; it is not a parallel record
+  with duplicate head and modifier fields.
 - `DependentDeclarationBinding` is the complete identity of both source and
   evaluator-created declarations.
 - `ScopedDependentDeclaration` closes one binding over its ordinary and family
@@ -96,10 +103,12 @@ the same declaration selection and prepared captures.
 
 ### Selected branches are transparent value envelopes
 
-`EvaluatedDependentDeclaration` is a complete declaration-family entry. It
-retains the declaration head, modifiers, and evaluated implementation needed by
-scope opening and import. It is never wrapped in an `InterpretedValue` merely so
-that named lookup can return it.
+An `EvaluatedDependentDeclaration` is an ordinary heterogeneous
+`DependentDeclaration`: it retains the same declaration head and modifiers as
+the source form while replacing only the implementation parameter. It is a
+complete declaration-family entry needed by scope opening and import, not a
+second declaration abstraction. It is never wrapped in an `InterpretedValue`
+merely so that named lookup can return it.
 
 `EvaluatedDependentDeclarationBranch` is different: it is one already-selected
 descriptor branch whose template and capture schemas have been prepared. A
@@ -278,9 +287,12 @@ explicit ValPresentation or ASTPresentation
 
 `LegacyCanonicalPresentation` has a private constructor and lives in one module,
 for example `Rendering.LegacyCanonical`. That module alone may inspect the old
-semantic result for presentation. Its conversion has an exhaustive allowlist
-of pre-existing renderable semantic forms and recursively validates every child
-before constructing the private presentation. It has no wildcard acceptance.
+semantic result for presentation. It stores only the already-rendered ordinary
+and newline-map strings; it does not mirror `CanonicalResult` with a second
+recursive tree. One exhaustive `CanonicalResult -> Maybe Doc` traversal both
+validates and formats the allowlisted legacy forms. Compound forms traverse
+every child, and unsupported forms return `Nothing`. It has no wildcard or
+allegedly-impossible fallback.
 
 Closed blocks, native declaration branches, the unnamed expression-block type
 capability, and any compound value containing one of them return
