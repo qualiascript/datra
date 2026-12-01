@@ -120,10 +120,7 @@ import Parsing
 import SyntaxRewriting
   ( rewriteResourceSyntaxLocated
   )
-import Rendering
-  ( renderCanonicalResultForDiagnostic
-  , renderInterpretedValue
-  )
+import Rendering (renderInterpretedValue)
 import Evaluation.Scope.GenericProtection
 import Evaluation.Scope.Protection
 import StringInterpolation
@@ -3480,57 +3477,54 @@ identifierIntermediateAnnotationMismatch =
   identifierValueMismatch identifierIntermediateValue
 
 identifierValueMismatch
-  :: (CanonicalResult -> Maybe (String, CanonicalResult))
+  :: (InterpretedValue -> Maybe (String, InterpretedValue))
   -> InterpretedValue
   -> InterpretedValue
   -> Maybe (String, String)
 identifierValueMismatch givenValueFor source target = do
-  (givenString, givenResult) <-
-    givenValueFor (interpretedSemanticResult source)
-  (expectedString, expectedResult) <-
-    identifierExpectedValue (interpretedSemanticResult target)
+  (givenString, givenValue) <- givenValueFor source
+  (expectedString, expectedValue) <- identifierExpectedValue target
   if givenString == expectedString
     then
       Just
-        ( renderCanonicalResultForDiagnostic expectedResult
-        , renderCanonicalResultForDiagnostic givenResult
+        ( renderInterpretedValue expectedValue
+        , renderInterpretedValue givenValue
         )
     else Nothing
 
 identifierGivenValue
-  :: CanonicalResult
-  -> Maybe (String, CanonicalResult)
-identifierGivenValue result =
-  case result of
-    CanonicalSimpleIdentifierType identifierString givenValue ->
-      Just (identifierString, givenValue)
-    CanonicalAssignment identifierString _ givenValue ->
-      Just (identifierString, givenValue)
-    CanonicalSpecification source _ -> identifierGivenValue source
-    _ -> Nothing
+  :: InterpretedValue
+  -> Maybe (String, InterpretedValue)
+identifierGivenValue value =
+  case interpretedAssignmentValues value of
+    Just (given, target) -> do
+      name <- simpleIdentifierName target
+      pure (name, given)
+    Nothing -> case interpretedSpecificationValues value of
+      Just (source, _) -> identifierGivenValue source
+      Nothing -> (,) <$> simpleIdentifierName value
+        <*> identifierUnderlyingValue value
 
 identifierExpectedValue
-  :: CanonicalResult
-  -> Maybe (String, CanonicalResult)
-identifierExpectedValue result =
-  case result of
-    CanonicalSimpleIdentifierType identifierString typeAnnotation ->
-      Just (identifierString, typeAnnotation)
-    CanonicalAssignment identifierString typeAnnotation _ ->
-      Just (identifierString, typeAnnotation)
-    CanonicalSpecification _ target -> identifierExpectedValue target
-    _ -> Nothing
+  :: InterpretedValue
+  -> Maybe (String, InterpretedValue)
+identifierExpectedValue value =
+  case interpretedAssignmentValues value of
+    Just (_, target) -> identifierExpectedValue target
+    Nothing -> case interpretedSpecificationValues value of
+      Just (_, target) -> identifierExpectedValue target
+      Nothing -> (,) <$> simpleIdentifierName value
+        <*> identifierUnderlyingValue value
 
 identifierIntermediateValue
-  :: CanonicalResult
-  -> Maybe (String, CanonicalResult)
-identifierIntermediateValue result =
-  case result of
-    CanonicalAssignment identifierString typeAnnotation _ ->
-      Just (identifierString, typeAnnotation)
-    CanonicalSpecification _ intermediate ->
-      identifierExpectedValue intermediate
-    _ -> Nothing
+  :: InterpretedValue
+  -> Maybe (String, InterpretedValue)
+identifierIntermediateValue value =
+  case interpretedAssignmentValues value of
+    Just (_, target) -> identifierExpectedValue target
+    Nothing -> case interpretedSpecificationValues value of
+      Just (_, intermediate) -> identifierExpectedValue intermediate
+      Nothing -> Nothing
 
 buildAtlasMapFromValues
   :: (Natural -> [InterpretedValue] -> InterpretedValue)

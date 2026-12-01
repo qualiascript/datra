@@ -7,7 +7,6 @@ module Rendering
   , renderInterpretedValueResult
   , renderInterpretedValue
   , renderInterpretedValueAsNewlineMap
-  , renderCanonicalResultForDiagnostic
   ) where
 
 import DatraLanguage.AST
@@ -16,8 +15,7 @@ import DatraLanguage.AST
 import DatraLanguage.AST.Source (renderSourceExpression)
 import DatraLanguage.Pretty (renderIdentifierString)
 import DatraTypes
-  ( CanonicalResult
-  , InterpretedValue
+  ( InterpretedValue
   , InterpretedValueKind
   , ValuePresentation (..)
   , interpretedCanonicalResult
@@ -87,15 +85,6 @@ renderInterpretedValueAsNewlineMap value =
     Right (LegacyPresentation legacy) ->
       renderLegacyCanonicalPresentationAsNewlineMap legacy
     Left failure -> presentationFailureDiagnostic failure
-
--- | A bounded bridge for diagnostics which retain semantic fragments instead
--- of complete values. It uses the same exact allowlist and never invents a
--- Datra spelling for an unavailable result.
-renderCanonicalResultForDiagnostic :: CanonicalResult -> String
-renderCanonicalResultForDiagnostic result =
-  case legacyCanonicalPresentation result of
-    Just legacy -> renderLegacyCanonicalPresentation legacy
-    Nothing -> "<presentation unavailable>"
 
 presentationFailureDiagnostic :: PresentationFailure -> String
 presentationFailureDiagnostic (PresentationUnavailable kind) =

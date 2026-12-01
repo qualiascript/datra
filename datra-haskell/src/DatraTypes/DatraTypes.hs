@@ -278,6 +278,8 @@ module DatraTypes
   , withCanonicalValueName
   , interpretedExplicitOrdinal
   , interpretedSpecificationSourceValue
+  , interpretedSpecificationValues
+  , interpretedAssignmentValues
   , interpretedFederationSpecificationBranches
   , interpretedFederationSpecificationSourceValue
   , interpretedInteger
@@ -599,6 +601,8 @@ import Evaluation.Value
   , interpretedDatraType
   , interpretedExplicitOrdinal
   , interpretedSpecificationSourceValue
+  , interpretedSpecificationValues
+  , interpretedAssignmentValues
   , interpretedFederationSpecificationBranches
   , interpretedFederationSpecificationSourceValue
   , interpretedInteger

@@ -162,6 +162,8 @@ testTree =
         , testCase "canonical results" testCanonicalResults
         , testCase "explicit datra host" testDatraHost
         , testCase "typed presentation boundary" testPresentationBoundary
+        , testCase "identifier mismatch diagnostics without libraries"
+            testIdentifierMismatchDiagnostics
         , testCase "rendering" testRendering
         , testCase "maps" testMaps
         , testCase "atlas-map federations" testAtlasMapFederations
@@ -2607,6 +2609,27 @@ testPresentationBoundary = do
     Left failure -> assertFailure
       ("non-simple val produced the wrong failure: " <> show failure)
     Right _ -> assertFailure "non-simple val unexpectedly produced a value"
+
+testIdentifierMismatchDiagnostics :: IO ()
+testIdentifierMismatchDiagnostics = do
+  assert "identifier value diagnostics retain the nested evaluated values"
+    (case interpretClosedExpression
+        ((~>)
+          (AST.dependentArgumentType "x" (natural 12))
+          (AST.dependentArgumentType "x" (ValuedNaturalRange 1 10))) of
+      Left (GivenValueOutsideTypeAnnotation expected given) ->
+        expected == "from 1 to 10" && given == "12"
+      _ -> False)
+  assert "intermediate annotation diagnostics retain the evaluated target"
+    (case interpretClosedExpression
+        ((~>)
+          ((~>)
+            (AST.dependentArgumentType "x" (natural 8))
+            (AST.dependentArgumentType "x" (ValuedNaturalRange 5 20)))
+          (AST.dependentArgumentType "x" (ValuedNaturalRange 1 10))) of
+      Left (IntermediateTypeAnnotationOutsideTarget expected given) ->
+        expected == "from 1 to 10" && given == "from 5 to 20"
+      _ -> False)
 
 testRendering :: IO ()
 testRendering = do

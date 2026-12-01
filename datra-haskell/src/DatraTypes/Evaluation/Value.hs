@@ -159,6 +159,8 @@ module Evaluation.Value
   , withIdentifierExpressionPlan
   , interpretedExplicitOrdinal
   , interpretedSpecificationSourceValue
+  , interpretedSpecificationValues
+  , interpretedAssignmentValues
   , interpretedSpecificationTargetEvidence
   , interpretedFederationSpecificationBranches
   , interpretedFederationSpecificationSourceValue
@@ -1702,6 +1704,28 @@ interpretedSpecificationSourceValue value =
   case interpretedForm value of
     SpecificationForm specification ->
       Just (evaluatedSpecificationSourceValue specification)
+    _ -> Nothing
+
+interpretedSpecificationValues
+  :: InterpretedValue
+  -> Maybe (InterpretedValue, InterpretedValue)
+interpretedSpecificationValues value =
+  case interpretedForm value of
+    SpecificationForm specification -> Just
+      ( evaluatedSpecificationSourceValue specification
+      , evaluatedSpecificationTarget specification
+      )
+    _ -> Nothing
+
+interpretedAssignmentValues
+  :: InterpretedValue
+  -> Maybe (InterpretedValue, InterpretedValue)
+interpretedAssignmentValues value =
+  case interpretedForm value of
+    AssignmentForm specification -> Just
+      ( evaluatedSpecificationSourceValue specification
+      , evaluatedSpecificationTarget specification
+      )
     _ -> Nothing
 
 interpretedFederationSpecificationBranches
