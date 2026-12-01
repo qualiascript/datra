@@ -66,8 +66,9 @@ The implementation builds on these existing abstractions:
 
 The implementation must not reintroduce runtime-singleton declarations,
 projected-namespace declaration constructors, declaration-layer origins,
-presentation owners, a syntax-only scope, a module namespace type, or a
-render/parse reconstruction path.
+untyped presentation-owner tags, a syntax-only scope, a module namespace type,
+or a render/parse reconstruction path. The typed `ValuePresentation` boundary
+defined below is the only presentation ownership added by this plan.
 
 ## Semantic invariants
 
@@ -133,12 +134,14 @@ field and projects the operational form:
    `DependentDeclarationBranchForm`, because it has no interpreted payload.
 
 Consequently ordinary function inspection, overload selection, specification,
-argument presentation, type-family decisions, map behavior, and rendering do
-not each acquire an interpreted-branch case. They continue to consume the
-operational form through `interpretedForm`. Only application and the few
-stored-form construction operations inspect a branch directly. The private
-stored-form field is not exported as a record updater; callers cannot bypass
-the projection or discard a branch through a direct update.
+argument presentation, type-family decisions, and map behavior do not each
+acquire an interpreted-branch case. Those operational consumers continue to
+consume the projected form through `interpretedForm`. Rendering is separate: it
+consumes only the typed presentation selection described below, never
+`ValueForm`. Only application and the few stored-form construction operations
+inspect a branch directly. The private stored-form field is not exported as a
+record updater; callers cannot bypass the projection or discard a branch
+through a direct update.
 
 Every operation which changes an operational form uses one centralized
 branch-preserving transformation. For an interpreted branch it transforms the
@@ -171,8 +174,9 @@ honest operational form of a selected branch which has no interpreted payload.
 Its semantic identity is structural and includes the hook, selected template,
 capture names, capture schema semantics, and capture-bound semantics. It is
 non-renderable, has no ordinary `EvaluatedFunction`, is not coalizable, and has
-indeterminate map length. Interpreted branches render only through their
-underlying value; an expression-block value itself remains non-renderable.
+indeterminate map length. An interpreted branch can obtain presentation only
+from its underlying value; a native branch and an expression-block value have
+no presentation.
 
 There is no `DependentDeclarationForm`, declaration-wrapper semantics,
 `makeDependentDeclarationValue`, `interpretedDependentDeclaration`, opaque
@@ -197,10 +201,9 @@ form, `DatraType`, insertion capability, map and federation views, totality,
 protection, declaration-family capability, and every other value capability.
 It is pure immutable reconstruction, not mutation of a shared value.
 
-The envelope belongs to ordinary value semantics and canonical rendering. It
-is not a declaration wrapper, presentation-owner field, named-map annotation,
-or renderer override. A canonical named result renders through the same value
-pipeline as every other renderable Datra value.
+The envelope belongs to ordinary value semantics. Its source presentation is
+owned separately by `val`, as described below. It is not a declaration wrapper,
+named-map annotation, or renderer override.
 
 This rule applies uniformly when the declaration implementation originated in
 source or was constructed by the evaluator. It is decided from the complete
@@ -213,6 +216,89 @@ non-simple identifier head, any branch with captures, and any attempt to use
 the descriptor name as a canonical member name continue to fail with
 `InjectiveValueConstructionNotImplemented`. The implementation must not ignore
 the modifier, guess a name, or approximate broader `val` semantics.
+
+Repeated modifier applications remain in the declaration's ordered modifier
+list. A duplicate `val` is rejected by the existing invalid/duplicated modifier
+ordering diagnostic before this narrow materialization rule runs; it is not
+deduplicated and does not become
+`InjectiveValueConstructionNotImplemented`. Broader duplicate-modifier
+semantics are outside this gate.
+
+### Rendering is owned only by `val` or AST
+
+Semantic identity is not source presentation. The presentation boundary has
+exactly two owners:
+
+```text
+ValuePresentation
+  = ValPresentation SimpleIdentifierString
+  | ASTPresentation Expression
+```
+
+A simple capture-free `val` supplies `ValPresentation`. Every other newly
+presented value supplies normalized Datra AST, including the explicit closure
+`with` form used to present a closed function. The final `Rendering` boundary
+consumes only `ValuePresentation`: it renders a `val` identifier or delegates to
+ordinary AST source rendering. It never accepts semantic-result constructors.
+
+Closed `ExpressionBlock` values, native declaration branches, and the unnamed
+internal expression-block type capability have semantic identity but no
+presentation. They therefore cannot be passed to `Rendering` at the type
+level. `_ExpressionBlock` becomes renderable only after its ordinary `val`
+declaration supplies `ValPresentation "_ExpressionBlock"`.
+
+The existing use of `CanonicalResult` as both semantic identity and a rendering
+AST is a stale conflation. Split or rename it so semantic equality remains
+source-independent, then migrate renderable values to `ValuePresentation`. A
+missing presentation is a typed result of presentation selection; it is never
+discovered by an exhaustive renderer match.
+
+#### Partial legacy presentation fallback
+
+Gate 1 does not need to migrate every pre-existing numerical, range, map, and
+identifier presentation. Until those values acquire AST ownership, isolate the
+existing semantic-result presentation behind this explicit migration seam:
+
+```text
+SelectedPresentation
+  = OwnedPresentation ValuePresentation
+  | LegacyPresentation LegacyCanonicalPresentation
+
+PresentationFailure
+  = PresentationUnavailable InterpretedValueKind
+```
+
+Selection is ordered and total:
+
+```text
+explicit ValPresentation or ASTPresentation
+  -> private legacy allowlist conversion
+  -> PresentationUnavailable
+```
+
+`LegacyCanonicalPresentation` has a private constructor and lives in one module,
+for example `Rendering.LegacyCanonical`. That module alone may inspect the old
+semantic result for presentation. Its conversion has an exhaustive allowlist
+of pre-existing renderable semantic forms and recursively validates every child
+before constructing the private presentation. It has no wildcard acceptance.
+
+Closed blocks, native declaration branches, the unnamed expression-block type
+capability, and any compound value containing one of them return
+`PresentationUnavailable`. The conversion and both renderers are total; none
+contains `error`, `undefined`, or an allegedly impossible fallback match.
+
+The central application boundary is the only module allowed to select between
+owned and legacy presentation. Explicit ownership always wins. The legacy
+module cannot attach presentation to a value, affect semantic identity, recover
+declarations, or feed parsing. Nothing introduced or rebuilt by Gate 1 may be
+added to its allowlist. In particular, `_ExpressionBlock` uses `ValPresentation`,
+and function closures rebuilt by this gate use `ASTPresentation`.
+
+The public `renderCanonicalResult` path is removed. Existing pretty logic needed
+by the allowlist moves behind the private legacy type rather than continuing to
+accept arbitrary semantic results. Only that bounded fallback may remain at
+Gate 1 exit; its accepted-form manifest must shrink during the later general
+presentation migration.
 
 ### An execution block is a closed computation
 
@@ -260,8 +346,8 @@ simple capture-free `val` declaration `_ExpressionBlock` is the ordinary
 Datra-level type value which admits closed `ExpressionBlock` values. It receives
 the canonical name `_ExpressionBlock` from the narrow `val` rule above. A
 closed `ExpressionBlock` instance is still a computation and is not directly
-renderable. No renderer case invents `"ExpressionBlock"` or any other source
-name for either the instance or its internal type-family capability.
+renderable. No presentation path invents `"ExpressionBlock"` or any other
+source name for either the instance or its internal type-family capability.
 
 ### The yielded value is the only block export
 
@@ -462,11 +548,13 @@ library caller. No basename or content branch installs it implicitly.
 
 There are two mergeable gates. Gate 1 is one vertical production cutover, not a
 series of compatibility modes. Its numbered checkpoints define implementation
-order and focused test boundaries; they do not authorize production dispatch
-between old and new representations. Disconnected constructors and pure helpers
-may exist while a checkpoint is under development, but Gate 1 closes only after
-the declared `begin`, structural closure, execution, value-opening, and recreated
-module paths are connected together and every superseded path is deleted.
+order and focused test boundaries; they do not authorize semantic or evaluator
+dispatch between old and new representations. The sole temporary compatibility
+boundary is the typed, presentation-only legacy allowlist defined above.
+Disconnected constructors and pure helpers may exist while a checkpoint is
+under development, but Gate 1 closes only after the declared `begin`, structural
+closure, execution, value-opening, and recreated module paths are connected
+together and every superseded semantic path is deleted.
 
 The current foundation already contains the structural `ExpressionBlock`, the
 source/evaluated declaration-implementation split, the interpreted/native
@@ -480,7 +568,13 @@ declaration. Only Gate 2 loads the bundled standard library.
 
 ### Gate 1: atomic declaration, block, closure, and module cutover
 
-#### 1. Add the narrow `val` rule and the expression-block type value
+#### 1. Establish the presentation seam, narrow `val`, and block type
+
+Add `ValuePresentation`, `SelectedPresentation`, and `PresentationFailure` as
+defined above. Move the existing semantic-result pretty logic behind the
+private legacy allowlist, make the central selector prefer explicit ownership,
+and remove every non-renderable `error` branch before adding the new block type.
+No Gate 1 constructor may be placed on the allowlist.
 
 Implement canonical naming as an ordinary value-semantic envelope. The proposed
 shape is:
@@ -500,10 +594,10 @@ CanonicalResult
 
 The underlying semantics are retained for structural provenance and recursive
 semantic inspection, but `canonicalResult` for the envelope is exactly
-`CanonicalNamedValue name`. Rendering a canonical named value uses the ordinary
-identifier renderer. Do not store a preferred source string on
-`InterpretedValue`, add a presentation owner, or special-case a particular
-bootstrap type in `Rendering`.
+`CanonicalNamedValue name`. Separately attach
+`ValPresentation (SimpleIdentifierString name)` through the ordinary value
+presentation capability. Do not store an untyped preferred source string or
+special-case a particular bootstrap type in `Rendering`.
 
 Provide one pure helper which applies this envelope while preserving every
 other field of the current `InterpretedValue`. Applying it twice with the same
@@ -541,9 +635,12 @@ not `_Block`. Extend `ExpressionBlockTypeFamily` so that:
 
 The internal type-family identity does not own a source spelling. Its renderable
 exposure is the simple capture-free `val` declaration `_ExpressionBlock`, so
-ordinary selection produces `CanonicalNamedValue "_ExpressionBlock"`. A closed
-block instance remains non-renderable. No case in `Rendering` may turn an
-internal constructor into the literal `"ExpressionBlock"`.
+ordinary selection produces both the semantic identity
+`CanonicalNamedValue "_ExpressionBlock"` and the presentation
+`ValPresentation "_ExpressionBlock"`. A closed block instance remains
+non-renderable. No semantic result for the internal capability is admitted by
+the presentation type, and no case in `Rendering` can turn it into the literal
+`"ExpressionBlock"`.
 
 Apply the same `val` declaration shape to the other bootstrap type capabilities
 so their canonical values are their declaration names rather than Haskell
@@ -562,6 +659,13 @@ _ExpressionBlock
 Checkpoint tests, without the standard library, must prove:
 
 - a simple capture-free interpreted `val` renders as its identifier;
+- `Rendering` is total over `ValuePresentation` and has no block, native-branch,
+  or unnamed-type case;
+- legacy conversion is limited to its exact pre-existing allowlist and rejects
+  a compound value when any nested result is non-renderable;
+- explicit owned presentation takes precedence over the legacy fallback;
+- `PresentationUnavailable` is returned instead of raising an invariant error;
+- no Gate 1 value is accepted by `Rendering.LegacyCanonical`;
 - its operational form, `DatraType`, maps, family views, protection, and
   callable behavior are unchanged;
 - source and evaluator-created declarations use the same rule;
@@ -570,7 +674,7 @@ Checkpoint tests, without the standard library, must prove:
 - an `_ExpressionBlock` type value admits structurally different closed blocks;
 - concrete block equality remains structural;
 - `_Block` and `_ExpressionBlock` are not interchangeable; and
-- rendering a closed block still fails the non-renderable invariant.
+- presenting a closed block returns `PresentationUnavailable`.
 
 Primary files to change are
 `src/DatraTypes/Evaluation/Value/Semantics.hs`,
@@ -847,7 +951,10 @@ There must also be no:
 - renderer spelling for an expression-block instance or internal type-family
   capability;
 - native hook field on `EvaluatedFunction`; or
-- production dispatch between legacy and replacement paths.
+- production dispatch between legacy and replacement semantic paths;
+- presentation dispatch outside the single central selector;
+- an import of the private legacy presentation module outside that selector; or
+- a Gate 1 value admitted by the legacy presentation allowlist.
 
 Gate-wide tests run without the standard library. One construction test must
 exercise the entire connected path: an explicitly supplied `datra` family
@@ -896,10 +1003,19 @@ must be `let_body`.
   value presentation without changing its operational capabilities.
 - Non-simple and captured `val` remain explicitly unimplemented.
 - `_ExpressionBlock` is a normal `val` declaration in `datra`; its value is the
-  type of closed expression blocks and renders through the ordinary canonical
-  named-value pipeline.
+  type of closed expression blocks and renders through
+  `ValPresentation "_ExpressionBlock"`.
 - Closed `ExpressionBlock` instances remain structural, total computations and
   are not directly renderable.
+- Rendering accepts only presentation-owned input: `ValPresentation` or
+  `ASTPresentation`. It has no semantic-result cases and no partial invariant
+  failures.
+- The one central presentation selector prefers explicit ownership, may convert
+  only the documented pre-existing forms through a private exact legacy
+  allowlist, and otherwise returns typed `PresentationUnavailable`.
+- The public `renderCanonicalResult` path is gone. No Gate 1 value, including a
+  closed block, native branch, or unnamed block-type capability, can enter the
+  legacy presentation fallback.
 - Complete declarations remain family entries; only selected descriptor
   branches carry `DependentDeclarationBranchForm`.
 - Native hooks are invoked only at selected-branch application and receive raw
