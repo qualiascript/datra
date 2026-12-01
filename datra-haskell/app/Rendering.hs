@@ -115,20 +115,17 @@ prettyNonKeywordCanonicalResult result =
   case result of
     CanonicalNever -> "Never"
     CanonicalPrimitiveType kind -> pretty (show kind)
-    CanonicalFunction input output body nativeHook ->
+    CanonicalFunction input output body ->
       let signature = parens (prettyCanonicalResult input)
             <+> prettySourceSymbol FunctionTypeOperator
             <+> parens (prettyCanonicalResult output)
-      in case nativeHook of
-        Just _ -> error
-          "internal invariant: native declaration hooks are not renderable values"
-        Nothing -> case body of
-          Nothing -> signature
-          Just source -> parens (prettyFunctionSource source)
+      in case body of
+        Nothing -> signature
+        Just source -> parens (prettyFunctionSource source)
     CanonicalFunctionBody source -> prettyFunctionSource source
     CanonicalExpressionBlock _ ->
       error "internal invariant: expression blocks are not renderable values"
-    CanonicalDependentDeclaration {} -> error
+    CanonicalOpaqueDependentDeclaration -> error
       "internal invariant: declaration descriptors are not renderable values"
     CanonicalExplicit _ value -> prettyExplicit value
     CanonicalInteger value ->

@@ -10,7 +10,7 @@ module Evaluation.Scope
   , scopedIdentifierBranches
   , scopedIdentifierMatchingBranches
   , scopedDependentDeclarationImplementation
-  , scopedDependentDeclarationEvaluatedValue
+  , scopedDependentDeclarationEvaluatedImplementation
   , scopedDependentDeclarationOrigin
   , scopedDependentDeclarationIsDefinition
   , dependentDeclarationSingletonName
@@ -141,14 +141,12 @@ scopedDependentDeclarationImplementation
 scopedDependentDeclarationImplementation = dependentDeclarationBindingImplementation
   . scopedDeclarationBinding
 
-scopedDependentDeclarationEvaluatedValue
+scopedDependentDeclarationEvaluatedImplementation
   :: ScopedDependentDeclaration
-  -> Maybe InterpretedValue
-scopedDependentDeclarationEvaluatedValue scoped = case
+  -> Maybe EvaluatedDependentDeclarationImplementation
+scopedDependentDeclarationEvaluatedImplementation scoped = case
     scopedDependentDeclarationImplementation scoped of
-  EvaluatedDependentDeclarationImplementation evaluated -> case evaluated of
-    InterpretedDependentDeclarationValue value -> Just value
-    NativeDependentDeclarationHook _ -> Nothing
+  EvaluatedDependentDeclarationImplementation evaluated -> Just evaluated
   SourceDependentDeclarationImplementation _ -> Nothing
 
 scopedDependentDeclarationOrigin
@@ -397,7 +395,8 @@ scopeProtectedValues scope =
   [ value
   | layer <- scopeDependentDeclarationLayers scope
   , scoped <- dependentDeclarationLayerMembers layer
-  , Just value <- [scopedDependentDeclarationEvaluatedValue scoped]
+  , Just (InterpretedDependentDeclarationValue value) <-
+      [scopedDependentDeclarationEvaluatedImplementation scoped]
   , valueIsScopeProtected value
   ]
 

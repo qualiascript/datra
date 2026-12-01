@@ -77,15 +77,9 @@ dependentDeclarationsForValue
   :: InterpretedValue
   -> Either InterpretingError [DependentDeclarationBinding]
 dependentDeclarationsForValue value = do
-  view <- maybe
+  family <- maybe
     (Left (NamedAccessFailed NamedFieldMapNotInspectable))
     Right
-    (namedMapViewForValue value)
-  members <- namedMapDeclaredMembers view
-  traverse memberDeclaration members
-  where
-    memberDeclaration member =
-      maybe
-        (Left (NamedAccessFailed NamedFieldMapNotInspectable))
-        (Right . evaluatedDependentDeclarationBinding)
-        (interpretedDependentDeclaration (namedMemberValue member))
+    (interpretedDependentDeclarationFamily value)
+  declarations <- dependentDeclarationFamilyDeclarations family ()
+  pure (map evaluatedDependentDeclarationBinding declarations)

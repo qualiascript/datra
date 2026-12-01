@@ -349,8 +349,6 @@ localizeInterpretingError reason =
 localizeFunctionFailure :: FunctionFailure -> LocalizedMessage
 localizeFunctionFailure failure =
   case failure of
-    HostSyntaxHookRequiresAstCaptures ->
-      LocalizedMessage "cârligul de sintaxă gazdă necesită capturi AST neevaluate" []
     MissingNativeArgument name ->
       LocalizedMessage "funcția nativă nu a primit un argument obligatoriu"
         ["argument: " <> name]

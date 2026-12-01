@@ -71,10 +71,13 @@ module Evaluation.Value
   , InterpretedMap (..)
   , interpretedMapCardinality
   , NamedMember (..)
+  , EvaluatedDeclarationCapture (..)
   , EvaluatedDependentDeclarationImplementation (..)
   , EvaluatedDependentDeclaration (..)
-  , makeDependentDeclarationValue
-  , interpretedDependentDeclaration
+  , EvaluatedDependentDeclarationBranch (..)
+  , DependentDeclarationFamily (..)
+  , makeDependentDeclarationBranchValue
+  , withDependentDeclarationFamily
   , NamedMapOrdinalProjection (..)
   , NamedMapProjection (..)
   , NamedMapView (..)
@@ -85,7 +88,6 @@ module Evaluation.Value
   , namedMapOrdinalMemberAt
   , namedMapMemberByName
   , namedMapContainsName
-  , namedMapDeclaredMembers
   , namedMapViewForValue
   , appendNamedMapViews
   , coalizeNamedMapView
@@ -143,7 +145,10 @@ module Evaluation.Value
   , interpretedStringTemplate
   , interpretedIdentifierExpression
   , interpretedNamedMapView
+  , interpretedDependentDeclarationBranch
+  , interpretedDependentDeclarationFamily
   , withNamedMapView
+  , withDependentDeclarationBranch
   , withStringTemplatePlan
   , withIdentifierExpressionPlan
   , interpretedExplicitOrdinal
@@ -407,7 +412,6 @@ data EvaluatedFunction = EvaluatedFunction
         -> ReductionContext
         -> PreparedFunctionArgument
         -> Either InterpretingError EvaluatedFunctionInvocation)
-  , functionNativeDeclarationHook :: Maybe NativeDeclarationHook
   , functionValidatesResult :: Bool
   }
 
@@ -474,8 +478,7 @@ makeFunctionValue function = makeInterpretedValue functionDatraType
   (SingletonAtlasMapFederation emptyInterpretedMap) NonTotalInterpretedMap
   (FunctionSemantics (interpretedSemantics (functionDomain function))
     (interpretedSemantics (functionCodomain function))
-    (Just canonicalSource)
-    (functionNativeDeclarationHook function))
+    (Just canonicalSource))
   where
     signature = functionSignatureSource function
     canonicalSource = maybe signature id (functionSource function)
@@ -552,38 +555,22 @@ interpretedExpressionBlock value = case interpretedForm value of
     interpretedExpressionBlock (evaluatedSpecificationSourceValue specification)
   _ -> Nothing
 
-makeDependentDeclarationValue
-  :: EvaluatedDependentDeclaration
+makeDependentDeclarationBranchValue
+  :: EvaluatedDependentDeclarationBranch
   -> InterpretedValue
-makeDependentDeclarationValue declaration = makeInterpretedValue
-  structuralDatraType
-  (DependentDeclarationForm declaration)
-  NoInsertion
-  emptyInterpretedMap
-  (SingletonAtlasMapFederation emptyInterpretedMap)
-  TotalInterpretedMap
-  (DependentDeclarationSemantics
-    (evaluatedDependentDeclarationHead declaration)
-    (evaluatedDependentDeclarationModifiers declaration)
-    (case evaluatedDependentDeclarationImplementation declaration of
-      InterpretedDependentDeclarationValue value ->
-        Right (interpretedSemantics value)
-      NativeDependentDeclarationHook hook -> Left hook))
-
-interpretedDependentDeclaration
-  :: InterpretedValue
-  -> Maybe EvaluatedDependentDeclaration
-interpretedDependentDeclaration value = case interpretedForm value of
-  DependentDeclarationForm declaration -> Just declaration
-  DependentArgumentTypeForm identifier ->
-    interpretedDependentDeclaration (evaluatedIdentifierUnderlying identifier)
-  AssignmentForm specification ->
-    interpretedDependentDeclaration
-      (evaluatedSpecificationSourceValue specification)
-  SpecificationForm specification ->
-    interpretedDependentDeclaration
-      (evaluatedSpecificationSourceValue specification)
-  _ -> Nothing
+makeDependentDeclarationBranchValue branch =
+  withDependentDeclarationBranch branch payload
+  where
+    payload = case evaluatedDependentDeclarationBranchImplementation branch of
+      InterpretedDependentDeclarationValue value -> value
+      NativeDependentDeclarationHook _ -> makeInterpretedValue
+        structuralDatraType
+        OpaqueDependentDeclarationForm
+        NoInsertion
+        emptyInterpretedMap
+        (SingletonAtlasMapFederation emptyInterpretedMap)
+        TotalInterpretedMap
+        OpaqueDependentDeclarationSemantics
 
 interpretedFunction :: InterpretedValue -> Maybe EvaluatedFunction
 interpretedFunction value = case interpretedForm value of
@@ -650,7 +637,7 @@ data ValueForm
   | PrimitiveTypeForm PrimitiveType
   | FunctionForm EvaluatedFunction
   | ExpressionBlockForm ExpressionBlock
-  | DependentDeclarationForm EvaluatedDependentDeclaration
+  | OpaqueDependentDeclarationForm
   | ExplicitForm EvaluatedExplicit
   | IntegerForm Integer
   | BooleanForm DatraBoolean
@@ -705,6 +692,12 @@ data NamedMember = NamedMember
   , namedMemberValue :: InterpretedValue
   }
 
+data EvaluatedDeclarationCapture = EvaluatedDeclarationCapture
+  { evaluatedDeclarationCaptureName :: Maybe String
+  , evaluatedDeclarationCaptureSchema :: InterpretedValue
+  , evaluatedDeclarationCaptureBound :: InterpretedValue
+  }
+
 data EvaluatedDependentDeclarationImplementation
   = InterpretedDependentDeclarationValue InterpretedValue
   | NativeDependentDeclarationHook NativeDeclarationHook
@@ -714,6 +707,28 @@ data EvaluatedDependentDeclaration = EvaluatedDependentDeclaration
   , evaluatedDependentDeclarationModifiers :: [DeclarationModifier]
   , evaluatedDependentDeclarationImplementation
       :: EvaluatedDependentDeclarationImplementation
+  }
+
+-- | One declaration branch after its capture schemas have been evaluated.
+-- This is attached only to the callable produced for that branch. Complete
+-- declaration families remain a separate value capability.
+data EvaluatedDependentDeclarationBranch = EvaluatedDependentDeclarationBranch
+  { evaluatedDependentDeclarationBranchTemplate
+      :: EvaluatedStringTemplate
+  , evaluatedDependentDeclarationBranchCaptures
+      :: [EvaluatedDeclarationCapture]
+  , evaluatedDependentDeclarationBranchImplementation
+      :: EvaluatedDependentDeclarationImplementation
+  }
+
+-- | The complete declarations exported by a value. The delayed projection
+-- keeps declaration implementations lazy while retaining heads which cannot
+-- be represented by concrete named-map members, including syntax templates.
+-- Scope layers and import policy remain application-layer concerns.
+data DependentDeclarationFamily = DependentDeclarationFamily
+  { dependentDeclarationFamilyDeclarations
+      :: () -> Either InterpretingError [EvaluatedDependentDeclaration]
+  , dependentDeclarationFamilyNamedView :: Maybe NamedMapView
   }
 
 -- | A namespace-preserving view of an Atlas map. Ordinal access retains the
@@ -738,11 +753,6 @@ data NamedMapProjection = NamedMapProjection
       :: String -> Either InterpretingError (Maybe NamedMember)
   , namedProjectionContainsName
       :: String -> Either InterpretingError Bool
-  -- The manifest may materialize representative declarations. Keep it
-  -- explicitly delayed so composing namespace views cannot evaluate those
-  -- declarations while the surrounding recursive scope is still forming.
-  , namedProjectionDeclaredMembers
-      :: () -> Either InterpretingError [NamedMember]
   }
 
 newtype NamedMapView = NamedMapView
@@ -784,8 +794,7 @@ namedMapView orderType memberAt memberByName containsName =
     (Right ordinalProjection)
     (Right (NamedMapOrdinalProjection orderType memberAt))
     memberByName
-    containsName
-    (const (Right [])))
+    containsName)
   where
     ordinalProjection = NamedMapOrdinalProjection orderType memberAt
 
@@ -827,12 +836,6 @@ namedMapContainsName
   -> Either InterpretingError Bool
 namedMapContainsName = namedProjectionContainsName . namedMapProjection
 
-namedMapDeclaredMembers
-  :: NamedMapView
-  -> Either InterpretingError [NamedMember]
-namedMapDeclaredMembers view =
-  namedProjectionDeclaredMembers (namedMapProjection view) ()
-
 namedMapViewForValue :: InterpretedValue -> Maybe NamedMapView
 namedMapViewForValue value =
   case interpretedNamedMapView value of
@@ -846,8 +849,7 @@ namedMapViewForValue value =
             (if position == finiteOrdinal 0 then Just member else Nothing))))
         (\candidate -> Right
           (if candidate == name then Just member else Nothing))
-        (\candidate -> Right (candidate == name))
-        (const (Right [member]))))
+        (\candidate -> Right (candidate == name))))
         where
           member = NamedMember name value
           singletonProjection = NamedMapOrdinalProjection
@@ -876,9 +878,6 @@ appendNamedMapProjections left right = NamedMapProjection
   (\name -> (||)
     <$> namedProjectionContainsName left name
     <*> namedProjectionContainsName right name)
-  (\() -> (<>)
-    <$> namedProjectionDeclaredMembers left ()
-    <*> namedProjectionDeclaredMembers right ())
   where
     appendOrdinalProjections leftOrdinal rightOrdinal =
       NamedMapOrdinalProjection
@@ -1009,6 +1008,10 @@ data InterpretedValue = InterpretedValue
   , interpretedStringTemplate :: Maybe EvaluatedStringTemplate
   , interpretedIdentifierExpression :: Maybe EvaluatedIdentifierExpression
   , interpretedNamedMapView :: Maybe NamedMapView
+  , interpretedDependentDeclarationBranch
+      :: Maybe EvaluatedDependentDeclarationBranch
+  , interpretedDependentDeclarationFamily
+      :: Maybe DependentDeclarationFamily
   }
 
 newtype DynamicScopeLabel = DynamicScopeLabel Natural
@@ -1064,10 +1067,26 @@ makeInterpretedValue datraType form capability valueMap federation totality sema
     , interpretedStringTemplate = Nothing
     , interpretedIdentifierExpression = Nothing
     , interpretedNamedMapView = Nothing
+    , interpretedDependentDeclarationBranch = Nothing
+    , interpretedDependentDeclarationFamily = Nothing
     }
 
 withNamedMapView :: NamedMapView -> InterpretedValue -> InterpretedValue
 withNamedMapView view value = value { interpretedNamedMapView = Just view }
+
+withDependentDeclarationBranch
+  :: EvaluatedDependentDeclarationBranch
+  -> InterpretedValue
+  -> InterpretedValue
+withDependentDeclarationBranch branch value = value
+  { interpretedDependentDeclarationBranch = Just branch }
+
+withDependentDeclarationFamily
+  :: DependentDeclarationFamily
+  -> InterpretedValue
+  -> InterpretedValue
+withDependentDeclarationFamily family value = value
+  { interpretedDependentDeclarationFamily = Just family }
 
 withStringTemplatePlan
   :: EvaluatedStringTemplate
@@ -1501,7 +1520,7 @@ interpretedValueKind value =
     PrimitiveTypeForm _ -> RangeValueKind
     FunctionForm _ -> FunctionValueKind
     ExpressionBlockForm _ -> ExpressionBlockValueKind
-    DependentDeclarationForm _ -> DependentDeclarationValueKind
+    OpaqueDependentDeclarationForm -> DependentDeclarationValueKind
     ExplicitForm (EvaluatedExplicit _ NaturalOrigin _) -> NaturalValueKind
     ExplicitForm _ -> ExplicitOrdinalValueKind
     IntegerForm _ -> IntegerValueKind
