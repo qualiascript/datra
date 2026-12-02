@@ -17,13 +17,14 @@ import Evaluation.Value
 -- strings; it is intentionally unavailable until the structural insertion
 -- design is implemented.
 toStringValue
-  :: (InterpretedValue -> String)
+  :: (InterpretedValue -> Either InterpretingError String)
   -> InterpretedValue
   -> Either InterpretingError InterpretedValue
 toStringValue render source
   | stringConversionIsIdentity source = Right source
-  | interpretedTypeIsTotal source =
-      Right (makeAsciiString (render source))
+  | interpretedTypeIsTotal source = do
+      rendered <- render source
+      Right (makeAsciiString rendered)
   | otherwise = Left InjectiveValueConstructionNotImplemented
 
 -- | Retain the ordinary concatenation result while recording that its members

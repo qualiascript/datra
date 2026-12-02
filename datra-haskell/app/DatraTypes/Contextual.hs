@@ -12,9 +12,8 @@ import DatraLanguage.AST (Expression)
 import DatraLanguage.ContextualDeclaration (ContextualRole (..))
 import DatraTypes
 
-data ContextualLevel = ContextualLevel
-  { contextualLevelIncludesDependencies :: Bool
-  , contextualLevelValue
+newtype ContextualLevel = ContextualLevel
+  { contextualLevelValue
       :: ReductionContext -> Either InterpretingError InterpretedValue
   }
 

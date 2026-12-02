@@ -64,7 +64,6 @@ import Evaluation.Expression
   , evaluateWithExpression
   , executeExpressionBlock
   , dependentDeclarationFamilyValueForBindings
-  , interpretClosedExpression
   , prepareModule
   )
 import Evaluation.Scope.DependentDeclarations
@@ -655,14 +654,14 @@ binding modifiers name implementation = DependentDeclaration
 
 closedIntegerCase :: String -> Expression -> Integer -> TestTree
 closedIntegerCase name expression expected = testCase name $
-  case interpretClosedExpression expression of
+  case evaluateClosedExpression expression of
     Left failure -> assertFailure ("unexpected failure: " <> show failure)
     Right value -> assertEqual "integer value"
       (Just expected) (interpretedInteger value)
 
 closedFailureCase :: String -> Expression -> InterpretingError -> TestTree
 closedFailureCase name expression expected = testCase name $
-  case interpretClosedExpression expression of
+  case evaluateClosedExpression expression of
     Left failure -> assertEqual name expected failure
     Right value -> assertFailure
       ("unexpected value: " <> renderInterpretedValue value)

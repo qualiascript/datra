@@ -1,13 +1,15 @@
--- | Close a function over exactly the identifier definitions it references.
--- Dependency blocks are executable Datra, not snapshots of an ambient scope.
+-- | Close expressions and expression blocks over exactly the root
+-- declarations they reference. Captures are executable Datra declarations,
+-- not snapshots of an ambient scope.
 module Evaluation.Closure
-  ( DependencyKey (..)
+  ( DependencyKey
+  , scopedDependencyIdentity
   , DependencyPath (..)
   , DependencyRoot (..)
   , Dependency (..)
   , Resolver (..)
   , closeExpressionBlock
-  , closeFunction
+  , closeExpression
   ) where
 
 import DatraTypes.Closure
@@ -40,7 +42,6 @@ type Collected =
 
 data ClosureState = ClosureState
   { closureSelfReferenced :: Bool
-  , closureSelfReferencedInDefinition :: Bool
   , closureCollected :: Collected
   }
 
@@ -50,37 +51,14 @@ data BoundName
   | FixedThisBound
   deriving (Eq)
 
-closeFunction
+closeExpression
   :: Resolver
   -> Maybe DependencyKey
   -> Bool
-  -> Bool
   -> Expression
   -> ClosedExpression
-closeFunction resolver self explicitSelf selfIncludesDependencies expression =
-  close resolver self
-    explicitSelf selfIncludesDependencies expression
-
-closeExpressionBlock
-  :: Resolver
-  -> [DependentDeclaration Expression Expression]
-  -> Expression
-  -> ExpressionBlock
-closeExpressionBlock resolver declarations yielded =
-  makeExpressionBlock
-    (dependencyDefinitions (closureCollected finalState))
-    closedDeclarations
-    closedYielded
-  where
-    ((closedDeclarations, closedYielded), finalState) = runState
-      (rewriteBlockParts False [] resolver []
-        declarations yielded)
-      (ClosureState False False [])
-
-close :: Resolver
-  -> Maybe DependencyKey -> Bool -> Bool -> Expression -> ClosedExpression
-close resolver self
-    explicitSelf _ original = makeClosedExpression definitions closedBody
+closeExpression resolver self explicitSelf original =
+  makeClosedExpression definitions closedBody
   where
     expression = original
     active = maybe []
@@ -96,32 +74,48 @@ close resolver self
           , LexicalBound (contextualPrivateName ContextualThis)
           ]
       | otherwise = []
-    (rewritten, ClosureState recursive _ collected) =
+    (rewritten, ClosureState recursive collected) =
       runState
-        (rewrite False active resolver initiallyBound expression)
-        (ClosureState False False [])
+        (rewrite active resolver initiallyBound expression)
+        (ClosureState False [])
     definitions = dependencyDefinitions collected
     selfBound = explicitSelf || recursive
     closedBody
       | selfBound = Fun rewritten
       | otherwise = rewritten
 
-rewrite :: Bool -> References -> Resolver -> [BoundName]
+closeExpressionBlock
+  :: Resolver
+  -> [DependentDeclaration Expression Expression]
+  -> Expression
+  -> ExpressionBlock
+closeExpressionBlock resolver declarations yielded =
+  makeExpressionBlock
+    (dependencyDefinitions (closureCollected finalState))
+    closedDeclarations
+    closedYielded
+  where
+    ((closedDeclarations, closedYielded), finalState) = runState
+      (rewriteBlockParts [] resolver []
+        declarations yielded)
+      (ClosureState False [])
+
+rewrite :: References -> Resolver -> [BoundName]
   -> Expression -> State ClosureState Expression
-rewrite inDefinition active resolver bound
+rewrite active resolver bound
     (MapAccess thisValue index)
   | isContextualAccessOf ContextualThis thisValue
   , Just name <- resolveScopeIndex resolver index = do
       -- Pure captured selectors have a fixed result. Retain the calculation's
       -- dependencies as well as the selected declaration, without rebuilding
       -- unrelated entries of the original scope map.
-      _ <- rewrite inDefinition active resolver bound index
-      value <- rewrite inDefinition active resolver bound
+      _ <- rewrite active resolver bound index
+      value <- rewrite active resolver bound
         (IdentifierReference (SimpleIdentifierString name))
       pure (DependentArgument
         (literalIdentifierExpression (SimpleIdentifierString name))
         (Just value))
-rewrite inDefinition active resolver bound expression
+rewrite active resolver bound expression
   | FunctionApplication
       (IdentifierReference identifier)
       (EllipsisNatural requestedDepth) <- expression
@@ -132,28 +126,28 @@ rewrite inDefinition active resolver bound expression
         else case resolveContextualDepth resolver role
             (requestedDepth - localDepth) of
           Just dependency -> do
-            replacement <- collectDependency inDefinition active dependency
+            replacement <- collectDependency active dependency
             pure (maybe expression id replacement)
           Nothing -> pure expression
-rewrite _ _ _ bound expression
+rewrite _ _ bound expression
   | Just path <- referencePath expression
   , Just lexicalName <- dependencyPathLexicalName path
   , LexicalBound lexicalName `elem` bound = pure expression
-rewrite inDefinition active resolver bound expression
+rewrite active resolver bound expression
   | Just path <- referencePath expression
   , Just lexicalName <- dependencyPathLexicalName path
   , LexicalBound lexicalName `notElem` bound
   , Just dependency <- resolveDependency resolver path = do
-      replacement <- collectDependency inDefinition active dependency
+      replacement <- collectDependency active dependency
       pure (maybe expression id replacement)
-rewrite _ _ _ _ expression
+rewrite _ _ _ expression
   | Just path <- referencePath expression
   , referencePathIsInternalContext path = pure expression
-rewrite _ _ resolver _ expression
+rewrite _ resolver _ expression
   | Just path <- referencePath expression
   , resolveDefinitionReference resolver path = pure expression
 
-rewrite inDefinition active resolver bound expression =
+rewrite active resolver bound expression =
   case expression of
     FunctionApplication
         (FunctionTypeExpression generics domain codomain)
@@ -161,7 +155,7 @@ rewrite inDefinition active resolver bound expression =
       let parameters = parameterNames domain
       closedGenerics <- traverse
         (\binder -> do
-          closedBound <- rewrite inDefinition active resolver bound
+          closedBound <- rewrite active resolver bound
             (genericArgumentBound (genericBinderArgument binder))
           pure binder
             { genericBinderArgument =
@@ -170,11 +164,11 @@ rewrite inDefinition active resolver bound expression =
                   }
             })
         generics
-      closedDomain <- rewrite inDefinition active resolver
+      closedDomain <- rewrite active resolver
         (map LexicalBound parameters <> bound) domain
-      closedCodomain <- rewrite inDefinition active resolver
+      closedCodomain <- rewrite active resolver
         (map LexicalBound parameters <> bound) codomain
-      body <- rewrite inDefinition active resolver
+      body <- rewrite active resolver
         ( ContextualBound ContextualIt
         : LexicalBound (contextualPrivateName ContextualIt)
         : map LexicalBound parameters <> bound)
@@ -184,22 +178,21 @@ rewrite inDefinition active resolver bound expression =
         body)
     FunctionBody entries result -> do
       (closedEntries, closedResult) <- rewriteBlockParts
-        inDefinition active resolver bound entries result
+        active resolver bound entries result
       pure (FunctionBody closedEntries closedResult)
     _ -> traverseExpressionChildren recur expression
   where
-    recur = rewrite inDefinition active resolver bound
+    recur = rewrite active resolver bound
 
 rewriteBlockParts
-  :: Bool
-  -> References
+  :: References
   -> Resolver
   -> [BoundName]
   -> [DependentDeclaration Expression Expression]
   -> Expression
   -> State ClosureState
       ([DependentDeclaration Expression Expression], Expression)
-rewriteBlockParts inDefinition active resolver bound entries result = do
+rewriteBlockParts active resolver bound entries result = do
   closedEntries <- traverse (traverseDependentDeclaration inside) entries
   closedResult <- inside result
   pure (closedEntries, closedResult)
@@ -214,24 +207,20 @@ rewriteBlockParts inDefinition active resolver bound entries result = do
           ContextualBound ContextualThis
           : LexicalBound (contextualPrivateName ContextualThis)
           : map LexicalBound names <> bound
-    inside = rewrite inDefinition active
+    inside = rewrite active
       resolver { resolveScopeIndex = const Nothing }
       contextualBound
 
 collectDependency
-  :: Bool
-  -> References
+  :: References
   -> Dependency
   -> State ClosureState (Maybe Expression)
-collectDependency inDefinition active dependency =
+collectDependency active dependency =
   case lookup (dependencyKey dependency) active of
     Just reference -> do
       if activeReferenceIsClosureSelf reference
         then modify' (\state -> state
-          { closureSelfReferenced = True
-          , closureSelfReferencedInDefinition =
-              closureSelfReferencedInDefinition state || inDefinition
-          })
+          { closureSelfReferenced = True })
         else pure ()
       pure (Just (activeReferenceExpression reference))
     Nothing -> do
@@ -248,7 +237,7 @@ collectDependency inDefinition active dependency =
               reference = declarationReference declaration
           modify' (\state -> state
             { closureCollected = collected <> [pending] })
-          value <- rewrite True
+          value <- rewrite
             ((key, ActiveReference reference False) : active)
             (dependencyResolver dependency)
             []

@@ -12,17 +12,11 @@ module Evaluation.Expression
   , executeLocatedExpressionInScope
   , evaluateExpressionInScope
   , executeExpressionInScope
-  , interpretWithModules
   , InterpretedValue
   , CanonicalResult (..)
   , InterpretedValueKind (..)
   , InterpretedMap
   , InterpretingError (..)
-  , interpretLocatedExpression
-  , interpretExpressionReason
-  , interpretClosedExpression
-  , interpretClosedWithDeclarations
-  , interpretClosedWithExpression
   , evaluateWithExpression
   , dependentDeclarationFamilyValueForBindings
   , interpretedValueKind
@@ -37,7 +31,6 @@ module Evaluation.Expression
   , interpretedMapFinalOrderType
   , interpretedMapValueAt
   , executeExpressionBlock
-  , openExpressionDeclarations
   -- Stateless evaluation capabilities used while source rewriting derives
   -- syntax visibility directly from Scope.
   , syntaxExpressionType
@@ -109,7 +102,10 @@ import DatraTypes.FunctionType
   , prepareFunctionDomainExpression
   , prepareGenericExpression
   )
-import Rendering (renderInterpretedValue)
+import Rendering
+  ( renderInterpretedValue
+  , renderInterpretedValueResult
+  )
 import Evaluation.Scope.GenericProtection
 import Evaluation.Scope.Protection
 import StringInterpolation
@@ -133,13 +129,6 @@ import FoliageMap (foliageMap, foliageMapPositionAt)
 
 shadowingConsistencyFuel :: Int
 shadowingConsistencyFuel = 64
-
-interpretLocatedExpression
-  :: Located Expression
-  -> Either (DatraError InterpretingError) InterpretedValue
-interpretLocatedExpression (Located sourceSpan expressionValue) =
-  Bifunctor.first (atSourceSpan sourceSpan)
-    (interpretExpressionReason expressionValue)
 
 evaluateLocatedExpressionInScope
   :: Scope
@@ -176,42 +165,6 @@ executeExpressionInScope scope expressionValue = do
   blockExecutionValue <$>
     executeExpressionBlock UnrestrictedReduction scope [] block
 
-interpretExpressionReason
-  :: Expression
-  -> Either InterpretingError InterpretedValue
-interpretExpressionReason expressionValue =
-  evaluateExpressionInScope (rootScope expressionValue) expressionValue
-
--- | Evaluate a closed reconstruction without installing Std or any modules.
-interpretClosedExpression :: Expression -> Either InterpretingError InterpretedValue
-interpretClosedExpression expressionValue =
-  let scope = rootScope expressionValue
-  in evaluateExpressionInScope scope expressionValue
-
-interpretClosedWithDeclarations
-  :: [DependentDeclarationBinding]
-  -> Expression
-  -> Either InterpretingError InterpretedValue
-interpretClosedWithDeclarations declarations expressionValue =
-  let scope = extendDependentDeclarations declarations (rootScope expressionValue)
-  in evaluateExpressionInScope scope expressionValue
-
-interpretClosedWithExpression
-  :: WithExpression
-  -> Either InterpretingError InterpretedValue
-interpretClosedWithExpression withExpression =
-  let scope = rootScope withExpression
-  in evaluateWithExpression
-      UnrestrictedReduction scope [] withExpression
-
-interpretWithModules
-  :: PreparedModules
-  -> Expression
-  -> Either InterpretingError InterpretedValue
-interpretWithModules modules expression = do
-  installed <- installPreparedModules modules (rootScope expression)
-  evaluateExpressionInScope installed expression
-
 installPreparedModules
   :: PreparedModules
   -> Scope
@@ -244,12 +197,11 @@ dependentDeclarationBindingName binding =
 
 extendContextualScope
   :: ContextualRole
-  -> Bool
   -> (ReductionContext -> Either InterpretingError InterpretedValue)
   -> Scope
   -> Scope
-extendContextualScope role includesDependencies value parent =
-  let level = ContextualLevel includesDependencies value
+extendContextualScope role value parent =
+  let level = ContextualLevel value
       levels = level :| contextualLevelsFor role
         (scopeContextualLevels parent)
       private = (evaluatedDependentDeclaration
@@ -272,7 +224,7 @@ extendConstantContextualScope
   -> Scope
   -> Scope
 extendConstantContextualScope role value =
-  extendContextualScope role False (const (Right value))
+  extendContextualScope role (const (Right value))
 
 -- | A contextual function has the exact valued-natural domain of its
 -- available same-kind lexical levels. @_this n@ and @_it n@ lower inside the
@@ -326,7 +278,7 @@ accessContextualLevels reduction depth levels
   | otherwise = select depth levels
   where
     select _ [] = unavailable
-    select 0 (ContextualLevel _ value : _) = value reduction
+    select 0 (ContextualLevel value : _) = value reduction
     select remaining (_ : outer) = select (remaining - 1) outer
     unavailable = Left
       (FunctionEvaluationFailed NoApplicableFunctionAlternative)
@@ -338,7 +290,7 @@ extendDeclarationContextualScope
   -> Scope
   -> Scope
 extendDeclarationContextualScope role declarations resolving =
-  extendContextualScope role False
+  extendContextualScope role
     (\reduction -> dependentDeclarationFamilyForScope
       reduction resolving declarations >>= dependentDeclarationFamilyValue)
 
@@ -500,22 +452,18 @@ evalInScope :: Scope -> ResolutionStack -> Interpreter
 evalInScope = evalInScopeWith UnrestrictedReduction
 
 evalInScopeWith :: ReductionContext -> Scope -> ResolutionStack -> Interpreter
-evalInScopeWith reduction scope resolving =
-  interpretExpressionWith reduction scope resolving
-
 evalInContextualContinuationScopeWith
   :: salt
   -> ReductionContext
   -> ContextualRole
-  -> Bool
   -> (ReductionContext -> Either InterpretingError InterpretedValue)
   -> Scope
   -> ResolutionStack
   -> Interpreter
 evalInContextualContinuationScopeWith
-    salt reduction role includesDependencies contextualValue parent resolving
+    salt reduction role contextualValue parent resolving
     expressionValue = do
-  let child = extendContextualScope role includesDependencies contextualValue
+  let child = extendContextualScope role contextualValue
         (enterScope salt genericContinuationHandoff parent)
   result <- evalInScopeWith reduction child resolving expressionValue
   pure (handoffScopeValue child result)
@@ -544,16 +492,6 @@ executeExpressionBlock reduction scope resolving block = do
           (scopeDependentDeclarationLayers scope)
       }
 
-openExpressionDeclarations
-  :: DeclarationLayerImportPolicy
-  -> Scope
-  -> Expression
-  -> Either InterpretingError Scope
-openExpressionDeclarations policy scope operand = do
-  value <- evaluateExpressionInScope scope operand
-  declarations <- dependentDeclarationsForValue value
-  pure (extendImportedDependentDeclarations policy declarations scope)
-
 evaluateWithExpression
   :: ReductionContext
   -> Scope
@@ -580,12 +518,7 @@ evaluateWithExpression reduction scope resolving withExpression = do
       (withExpressionBody withExpression)
     pure (handoffScopeValue child value)
 
-interpretExpressionWith
-  :: ReductionContext
-  -> Scope
-  -> ResolutionStack
-  -> Interpreter
-interpretExpressionWith reduction scope resolving expressionValue =
+evalInScopeWith reduction scope resolving expressionValue =
   case expressionValue of
     EllipsisNatural value -> Right (naturalValue value)
     EllipsisLiteral -> Right (formulationValue 1)
@@ -651,7 +584,7 @@ interpretExpressionWith reduction scope resolving expressionValue =
             case justUnderlying actualOptional of
               Just _ -> do
                 result <- evalInContextualContinuationScopeWith branch reduction
-                  ContextualIt False (const (Right actualOptional))
+                  ContextualIt (const (Right actualOptional))
                   scope resolving branch
                 liftMaybeResult result
               Nothing ->
@@ -711,7 +644,6 @@ interpretExpressionWith reduction scope resolving expressionValue =
         recursive activeReduction = do
           evalInContextualContinuationScopeWith operand activeReduction
             ContextualThis
-            False
             recursive scope resolving operand
     GenericIntroductionExpression introduction ->
       Left (GenericIntroductionOutsideFunctionType
@@ -893,7 +825,7 @@ interpretExpressionWith reduction scope resolving expressionValue =
                 (identifierExpressionExpression nameExpression)
               nameFamily supplied = do
                 evalInContextualContinuationScopeWith body reduction
-                  ContextualIt False (const (Right supplied))
+                  ContextualIt (const (Right supplied))
                   scope resolving body
           identifier <- nameFamily typeAnnotation
           case asciiStringFromInterpretedMap (interpretedMap identifier) of
@@ -1304,12 +1236,8 @@ createFunctionWithEvaluatedTypes evaluatedTypes reduction captured resolving
     name : _ -> Left (OverlappingBindings name)
     [] -> pure ()
   input <- parameterDomain schema
-  let selfLevels = contextualLevelsFor ContextualThis
-        (scopeContextualLevels captured)
-      explicitSelf = not (null selfLevels)
-      selfIncludesDependencies = case selfLevels of
-        ContextualLevel includesDependencies _ : _ -> includesDependencies
-        [] -> False
+  let explicitSelf = not (null (contextualLevelsFor ContextualThis
+        (scopeContextualLevels captured)))
   output <- case evaluatedTypes of
     Just (_, preparedOutput) -> pure preparedOutput
     Nothing -> evaluate specifiedOutput
@@ -1408,20 +1336,20 @@ createFunctionWithEvaluatedTypes evaluatedTypes reduction captured resolving
       signatureSource = makeFunctionSource
         (makeClosedExpression [] definition)
       signatureText = renderSourceExpression definition
-      self = case [BindingDependency name expressionValue
+      self = case [scopedDependencyIdentity
+                      (scopeActivation lexical) name expressionValue
                   | layer <- scopeDependentDeclarationLayers captured
                   , scoped <- dependentDeclarationLayerMembers layer
                   , Just name <- [dependentDeclarationSingletonName scoped]
-                  , Just (_, _, expressionValue) <-
+                  , Just (lexical, _, expressionValue) <-
                       [scopedDeclarationDefinition scoped]
                   , expressionValue == definition] of
         key : _ -> Just key
         [] -> Nothing
-      closed = closeFunction
+      closed = closeExpression
         (closureResolver captured)
         self
         explicitSelf
-        selfIncludesDependencies
         definition
   let functionValue = makeFunctionValue
         (EvaluatedFunction input output Nothing
@@ -2098,13 +2026,23 @@ renderLookupTemplateKey template witness = do
 -- non-canonical collection traversal. Capture schemas describe the family;
 -- concrete canonical declarations are produced separately from capture
 -- witnesses in foliage order.
-renderDeclarationDescriptorKey :: EvaluatedStringTemplate -> String
-renderDeclarationDescriptorKey = concatMap renderSegment
-  . evaluatedStringTemplateSegments
+renderDeclarationDescriptorKey
+  :: EvaluatedStringTemplate
+  -> Either InterpretingError String
+renderDeclarationDescriptorKey template =
+  concat <$> traverse renderSegment
+    (evaluatedStringTemplateSegments template)
   where
-    renderSegment (EvaluatedStringTemplateLiteral literal) = literal
+    renderSegment (EvaluatedStringTemplateLiteral literal) = Right literal
     renderSegment (EvaluatedStringTemplateCapture _ schema _) =
-      renderInterpretedValue schema
+      renderSemanticValue schema
+
+renderSemanticValue
+  :: InterpretedValue
+  -> Either InterpretingError String
+renderSemanticValue = Bifunctor.first
+  (const InjectiveValueConstructionNotImplemented)
+  . renderInterpretedValueResult
 
 captureWitnesses
   :: Int
@@ -2127,7 +2065,7 @@ captureWitnesses count witness =
 canonicalCaptureText :: InterpretedValue -> Maybe String
 canonicalCaptureText value = do
   rendered <- either (const Nothing) Just
-    (toStringValue renderInterpretedValue value)
+    (toStringValue renderSemanticValue value)
   case interpretedSemanticResult rendered of
     CanonicalAsciiString text -> Just text
     _ -> case asciiStringFromInterpretedMap (interpretedMap rendered) of
@@ -2171,7 +2109,7 @@ preparedCaptureCandidates
   -> Either InterpretingError [InterpretedValue]
 preparedCaptureCandidates schema captured = do
   source <- asciiStringValue captured
-  pure $ case evalValues renderInterpretedValue source schema of
+  pure $ case evalValues renderSemanticValue source schema of
     Left _ -> []
     Right selected ->
       [ prepared
@@ -2550,7 +2488,7 @@ interpretStringTemplateWith protection interpret parts = do
         [value] $ \actuals ->
           case actuals of
             [actual] -> checkedString
-              (toStringValue renderInterpretedValue actual)
+              (toStringValue renderSemanticValue actual)
             _ -> Right (neverValue, Nothing)
       pure (converted, Just (captureSchema expressionValue value))
 
@@ -2684,11 +2622,11 @@ evaluatedDependentDeclarationNamedView reduction resolving scoped
           base = namedMapView orderType memberAt memberByName containsName
       pure base
 
-    evaluatedDeclarationDescriptorMember canonicalName branch =
-      let name = renderDeclarationDescriptorKey
-            (preparedDeclarationTemplate branch)
-      in Right
-        (selectedDeclarationMember canonicalName name branch implementation)
+    evaluatedDeclarationDescriptorMember canonicalName branch = do
+      name <- renderDeclarationDescriptorKey
+        (preparedDeclarationTemplate branch)
+      Right (selectedDeclarationMember
+        canonicalName name branch implementation)
 
 dynamicDependentDeclarationProjection
   :: ReductionContext
@@ -2837,7 +2775,7 @@ dynamicDependentDeclarationProjection reduction familyCaptured captured resolvin
     -- the descriptor manifest itself is being discovered.
     evaluatedDeclarationForBranch branch = do
       let template = preparedDeclarationTemplate branch
-      let name = renderDeclarationDescriptorKey template
+      name <- renderDeclarationDescriptorKey template
       payload <- declarationFamilyValue name branch
       attached <- attachDeclarationSyntax template payload
       pure (evaluatedDeclaration declaration
@@ -2845,8 +2783,8 @@ dynamicDependentDeclarationProjection reduction familyCaptured captured resolvin
 
     descriptorMember branch = do
       evaluated <- evaluatedDeclarationForBranch branch
-      let name = renderDeclarationDescriptorKey
-            (preparedDeclarationTemplate branch)
+      name <- renderDeclarationDescriptorKey
+        (preparedDeclarationTemplate branch)
       pure (selectedDeclarationMember
         (canonicalValueDeclarationName declaration)
         name branch
@@ -3109,16 +3047,17 @@ selectPreparedDeclaration
   -> Either InterpretingError
       (Maybe PreparedDependentDeclarationSelection)
 selectPreparedDeclaration decode name prepared =
-  case
-      [ branch
-      | branch <- prepared
-      , renderDeclarationDescriptorKey
-          (preparedDeclarationTemplate branch) == name
-      ] of
-    [branch] -> Right (Just (PreparedDeclarationDescriptor branch))
-    _ : _ -> Left AmbiguousStringTemplate
-    [] -> fmap (fmap (uncurry PreparedDeclarationConcrete))
-      (selectPreparedBranch decode name prepared)
+  do
+    descriptors <- traverse descriptor prepared
+    case [branch | (descriptorName, branch) <- descriptors
+                 , descriptorName == name] of
+      [branch] -> Right (Just (PreparedDeclarationDescriptor branch))
+      _ : _ -> Left AmbiguousStringTemplate
+      [] -> fmap (fmap (uncurry PreparedDeclarationConcrete))
+        (selectPreparedBranch decode name prepared)
+  where
+    descriptor branch = (, branch) <$> renderDeclarationDescriptorKey
+      (preparedDeclarationTemplate branch)
 
 selectPreparedBranch
   :: (EvaluatedStringTemplate
@@ -3209,7 +3148,7 @@ evaluateMaterializedDeclaration reduction captured resolving implementation
       contextualScope
         | null evaluatedCaptures = captured
         | otherwise = extendContextualScope
-            ContextualIt False (const contextualArgument) captured
+            ContextualIt (const contextualArgument) captured
       implementationScope =
         extendDependentDeclarations implementationDeclarations contextualScope
   implementationValue <- evaluateDeclarationDefinitionActive reduction
@@ -3287,7 +3226,7 @@ attachDeclarationSyntax template payload =
           (words literal))
       EvaluatedStringTemplateCapture _ schema _ -> do
         stringFederation <- templateValue <$>
-          toStringValue renderInterpretedValue schema
+          toStringValue renderSemanticValue schema
         pure [StringTemplateInterpolation
           (specializeStringExpression schema (ValueString stringFederation))]
 
@@ -3622,7 +3561,8 @@ closureResolver scope = resolver
       , Just declaration <- scopedDependentDeclarationValue scoped
       , Just (lexical, _, expressionValue) <- scopedDeclarationDefinition scoped =
           Just Dependency
-            { dependencyKey = BindingDependency name expressionValue
+            { dependencyKey = scopedDependencyIdentity
+                (scopeActivation lexical) name expressionValue
             , dependencyDeclaration = declaration
             , dependencyResolver = closureResolver lexical
             }

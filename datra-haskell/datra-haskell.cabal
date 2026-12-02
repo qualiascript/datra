@@ -541,8 +541,8 @@ test-suite datra-interpreting-test
         DatraTypes.Resolution
         DatraTypes.Scope
         DatraTypes.Scope.Protection
+        Datra.Interpreter.ClosureCollectorTests
         Datra.Interpreter.DatraTypeLawTests
-        Datra.Interpreter.FunctionClosureTests
         Datra.Interpreter.FunctionTests
         Datra.Interpreter.IntegrationTests
         Datra.Interpreter.OverloadTests

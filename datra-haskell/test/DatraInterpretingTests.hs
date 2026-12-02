@@ -4,14 +4,21 @@
 
 module DatraInterpretingTests (main) where
 
-import Datra.Interpreter.FunctionClosureTests (functionClosureTests)
+import Datra.Interpreter.ClosureCollectorTests (closureCollectorTests)
 import Datra.Interpreter.FunctionTests (functionTests)
 import Datra.Interpreter.DatraTypeLawTests (datraTypeLawTests)
 import Datra.Interpreter.IntegrationTests (integrationTests)
 import Datra.Interpreter.OverloadTests (overloadTests)
 import Datra.Interpreter.ScopeTests (scopeTests)
 import Datra.Interpreter.StandardLibraryTests (standardLibraryTests)
-import Datra.TestSupport (runProgram)
+import Datra.TestSupport
+  ( evaluateClosedExpression
+  , evaluateClosedLocatedExpression
+  , evaluateClosedWithDeclarations
+  , evaluateWithModules
+  , renderSemanticValue
+  , runProgram
+  )
 import DatraHost (datraDeclaration, datraDeclarations, datraValue)
 import DatraLanguage.AST
   ( DeclarationModifier (DeclarationVal)
@@ -43,11 +50,6 @@ import Evaluation.Expression
   ( InterpretedValue
   , InterpretedValueKind (..)
   , InterpretingError (..)
-  , interpretClosedExpression
-  , interpretClosedWithDeclarations
-  , interpretExpressionReason
-  , interpretLocatedExpression
-  , interpretWithModules
   , interpretedExplicitOrdinal
   , interpretedFormulationLevel
   , interpretedInteger
@@ -60,16 +62,11 @@ import Evaluation.Expression
   )
 import Interpreting.Source
   ( StandardLibraryVisibility (AllStandardLibrary)
-  , ModuleSource (..)
   , emptyPreparedModules
   , parseDatraSourceLocatedWithModulesAndStandardLibraryVisibility
   )
 import DatraTypes.Module
-  ( PreparedModule (..)
-  , PreparedModules (..)
-  )
-import DatraTypes.Scope
-  ( DependentDeclarationBinding (..)
+  ( PreparedModules (..)
   )
 import Evaluation.Scope (sourceDependentDeclarationBinding)
 import DatraLanguage.Diagnostics.Interpreter
@@ -82,7 +79,6 @@ import Rendering
   ( PresentationFailure (..)
   , SelectedPresentation (..)
   , renderInterpretedValue
-  , renderInterpretedValueAsNewlineMap
   , renderInterpretedValueResult
   , selectValuePresentation
   )
@@ -173,7 +169,7 @@ testTree =
         , testCase "typed rejections" testTypedRejections
         , testCase "located rejection" testLocatedRejection
         ]
-    , functionClosureTests
+    , closureCollectorTests
     , functionTests
     , datraTypeLawTests
     , integrationTests
@@ -346,7 +342,7 @@ propNestedIntegerRangeSubtyping = H.property $ do
         ( integerExpression selected
             ~> AST.integerWithinTo innerLower innerUpper
         ) ~> AST.integerWithinTo outerLower outerUpper
-  case interpretExpressionReason expressionValue of
+  case evaluateClosedExpression expressionValue of
     Right _ -> H.success
     Left rejection -> H.annotateShow rejection >> H.failure
 
@@ -368,7 +364,7 @@ propConditionalArithmeticRange = H.property $ do
           selectedResult
           rejectedDeadBranch
           ~> AST.integerWithinTo (-40) 40
-  case interpretExpressionReason expressionValue of
+  case evaluateClosedExpression expressionValue of
     Right _ -> H.success
     Left rejection -> H.annotateShow rejection >> H.failure
 
@@ -384,7 +380,7 @@ propOptionalIntegerRangeBranches = H.property $ do
           (justValue (integerExpression selected))
           nothingValue
           ~> maybeType (AST.integerWithinTo (-25) 25)
-  case interpretExpressionReason expressionValue of
+  case evaluateClosedExpression expressionValue of
     Right _ -> H.success
     Left rejection -> H.annotateShow rejection >> H.failure
 
@@ -401,19 +397,19 @@ integerExpression value
 
 interpretedSigned :: Expression -> Maybe Integer
 interpretedSigned expressionValue =
-  case interpretExpressionReason expressionValue of
+  case evaluateClosedExpression expressionValue of
     Left _ -> Nothing
     Right value -> interpretedInteger value
 
 interpretedNatural :: Expression -> Maybe Natural
 interpretedNatural expressionValue =
-  case interpretExpressionReason expressionValue of
+  case evaluateClosedExpression expressionValue of
     Left _ -> Nothing
     Right value -> naturalOrdinal value
 
 expectValue :: String -> Expression -> (InterpretedValue -> IO ()) -> IO ()
 expectValue label expressionValue check =
-  case interpretExpressionReason expressionValue of
+  case evaluateClosedExpression expressionValue of
     Left rejection ->
       fail (label <> ": unexpected rejection: " <> show rejection)
     Right value -> check value
@@ -425,7 +421,7 @@ expectValueWithModules
   -> (InterpretedValue -> IO ())
   -> IO ()
 expectValueWithModules modules label expressionValue check =
-  case interpretWithModules modules expressionValue of
+  case evaluateWithModules modules expressionValue of
     Left rejection ->
       fail (label <> ": unexpected rejection: " <> show rejection)
     Right value -> check value
@@ -456,7 +452,7 @@ expectSourceRejection label source matches =
     Left message -> fail
       (label <> ": unexpected parse failure: " <> renderParseFailure message)
     Right expressionValue ->
-      case interpretExpressionReason expressionValue of
+      case evaluateClosedExpression expressionValue of
         Left rejection
           | matches rejection -> pure ()
           | otherwise ->
@@ -565,7 +561,7 @@ testIntegers = do
     assert "unary plus preserves positive Infinity"
       (renderInterpretedValue value == "Infinity")
   assert "negative exponents remain unsupported"
-    (case interpretExpressionReason
+    (case evaluateClosedExpression
         ((AST.^) (natural 2) (AST.minus (natural 1))) of
       Left (ExpectedNaturalExponent IntegerValueKind) -> True
       _ -> False)
@@ -592,7 +588,7 @@ testClosedInfiniteValuedRange = do
     Right closed -> do
       assert "closed infinite valued range has order type omega plus one"
         (interpretedMapFinalOrderType (interpretedMap closed) == ordinal [1, 1])
-      case Types.toStringValue renderInterpretedValue closed of
+      case Types.toStringValue renderSemanticValue closed of
         Left failure ->
           assertFailure ("closed infinite valued range is not canonical: " <> show failure)
         Right _ -> pure ()
@@ -605,7 +601,7 @@ testClosedInfiniteValuedRange = do
         pure
         (Types.eitherValue complement (Types.makeAtlasMap 0 []))
       let signedLimit = Types.makeAtlasMap 2 [closed, complementBranch]
-      case Types.toStringValue renderInterpretedValue signedLimit of
+      case Types.toStringValue renderSemanticValue signedLimit of
         Left failure ->
           assertFailure ("IntLimit representation is not canonical: " <> show failure)
         Right _ -> pure ()
@@ -943,11 +939,11 @@ expectInternalEvalValue source target check = do
   sourceExpression <- parseTestExpression source
   targetExpression <- parseTestExpression target
   sourceValue <- either (fail . show) pure
-    (interpretExpressionReason sourceExpression)
+    (evaluateClosedExpression sourceExpression)
   targetValue <- either (fail . show) pure
-    (interpretExpressionReason targetExpression)
+    (evaluateClosedExpression targetExpression)
   either (fail . show) check
-    (Types.evalValues renderInterpretedValue sourceValue targetValue)
+    (Types.evalValues renderSemanticValue sourceValue targetValue)
 
 expectInternalEvalRejection
   :: String
@@ -958,9 +954,9 @@ expectInternalEvalRejection source target matches = do
   sourceExpression <- parseTestExpression source
   targetExpression <- parseTestExpression target
   case do
-      sourceValue <- interpretExpressionReason sourceExpression
-      targetValue <- interpretExpressionReason targetExpression
-      Types.evalValues renderInterpretedValue sourceValue targetValue of
+      sourceValue <- evaluateClosedExpression sourceExpression
+      targetValue <- evaluateClosedExpression targetExpression
+      Types.evalValues renderSemanticValue sourceValue targetValue of
     Left rejection
       | matches rejection -> pure ()
       | otherwise -> fail ("unexpected internal decode rejection: " <> show rejection)
@@ -1071,11 +1067,11 @@ testCanonicalTypes = do
     , "IntValRange"
     ]
   expectSourceValue "canonical function string capability" "Nat -> Nat" $ \value ->
-    case Types.toStringValue renderInterpretedValue value of
+    case Types.toStringValue renderSemanticValue value of
       Left rejection -> fail ("function conversion was rejected: " <> show rejection)
       Right _ -> pure ()
   expectSourceValue "canonical begin block capability" "begin yield 11" $ \value -> do
-    case Types.toStringValue renderInterpretedValue value of
+    case Types.toStringValue renderSemanticValue value of
       Left rejection ->
         fail ("canonical block conversion was rejected: " <> show rejection)
       Right rendered ->
@@ -1085,7 +1081,7 @@ testCanonicalTypes = do
   where
     expectCanonicalType source =
       expectSourceValue (source <> " is canonical") source $ \value ->
-        case Types.toStringValue renderInterpretedValue value of
+        case Types.toStringValue renderSemanticValue value of
           Left rejection -> fail
             (source <> " canonical conversion was rejected: " <> show rejection)
           Right _ -> pure ()
@@ -1186,7 +1182,7 @@ testSlotOrdinalDistinctness = do
         [AsciiStringLiteral "all", coalizedString]
       unitFunction domain = FunctionType domain (AtlasMap [])
   assert "different exact slot ordinals distinguish function alternatives"
-    (case interpretExpressionReason
+    (case evaluateClosedExpression
         (EitherType
           (unitFunction allKeywordDomain)
           (unitFunction coalizedString)) of
@@ -1508,7 +1504,7 @@ testStringTemplates = do
           == "\"12:3\" ~> \"%(from 0 up):%(from 0 up)\""
       )
   assert "an invalid natural field is finitely refuted"
-    (case interpretExpressionReason
+    (case evaluateClosedExpression
         (AsciiStringLiteral "12:x" ~> separatedNaturals) of
       Left
           (AtlasMapFederationOperationRefuted
@@ -1587,7 +1583,7 @@ testStringTemplates = do
     assert "a delimiter excluded from the right side fixes the final split"
       (not (Types.interpretedValueHasTotalMap value))
   assert "a possible natural digit is not a safe delimiter"
-    (case interpretExpressionReason
+    (case evaluateClosedExpression
         (StringTemplate
           [ StringTemplateInterpolation NaturalType
           , templateLiteral "1"
@@ -1619,7 +1615,7 @@ testStringTemplates = do
         && not (Types.interpretedValueHasTotalMap value)
       )
   assert "adjacent Nat interpolations have a dedicated ambiguity error"
-    (case interpretExpressionReason
+    (case evaluateClosedExpression
         (StringTemplate
           [ StringTemplateInterpolation NaturalType
           , StringTemplateInterpolation NaturalType
@@ -1627,7 +1623,7 @@ testStringTemplates = do
       Left AmbiguousStringTemplate -> True
       _ -> False)
   assert "adjacent Str interpolations are ambiguous"
-    (case interpretExpressionReason
+    (case evaluateClosedExpression
         (StringTemplate
           [ StringTemplateInterpolation AST.stringType
           , StringTemplateInterpolation AST.stringType
@@ -1635,7 +1631,7 @@ testStringTemplates = do
       Left AmbiguousStringTemplate -> True
       _ -> False)
   assert "a delimiter cannot disambiguate arbitrary Str values"
-    (case interpretExpressionReason
+    (case evaluateClosedExpression
         (StringTemplate
           [ StringTemplateInterpolation AST.stringType
           , templateLiteral ":"
@@ -1649,7 +1645,7 @@ testStringTemplates = do
             Types.dependentArgumentTypeValue "n" (const "same") naturals
       assert "dependent argument type carries an injective toString proof"
         (case Types.toStringValue
-            renderInterpretedValue dependentArgument of
+            renderSemanticValue dependentArgument of
           Right _ -> True
           Left _ -> False)
     Left rejection ->
@@ -1668,7 +1664,7 @@ testStringTemplates = do
         && renderInterpretedValue value == "\"\""
       )
   assert "errors raised inside a hole are not reported as ambiguity"
-    (case interpretExpressionReason
+    (case evaluateClosedExpression
         (StringTemplate
           [StringTemplateInterpolation
             (Addition (AsciiStringLiteral "x") (natural 1))]) of
@@ -1915,17 +1911,17 @@ testBooleansAndEither = do
     assert "the same Atlas maps form the same federation in either order"
       (renderInterpretedValue value == "true")
   assert "Either rejects duplicate Atlas-map alternatives"
-    (case interpretExpressionReason
+    (case evaluateClosedExpression
         (AST.eitherType AST.naturalType AST.naturalType) of
       Left EitherAlternativesNotDistinct -> True
       _ -> False)
   assert "Either rejects a member overlapping a federation"
-    (case interpretExpressionReason
+    (case evaluateClosedExpression
         (AST.eitherType (natural 0) AST.naturalType) of
       Left EitherAlternativesNotDistinct -> True
       _ -> False)
   assert "Either rejects a nested duplicate alternative"
-    (case interpretExpressionReason
+    (case evaluateClosedExpression
         (AST.eitherType
           (AST.eitherType (natural 0) (natural 1))
           (natural 1)) of
@@ -1944,7 +1940,7 @@ testBooleansAndEither = do
       (AST.eitherType AST.naturalType AST.stringType) $ \value ->
     assert "numeric and string Atlas maps are distinguishable"
       (renderInterpretedValue value == "from 0 up | Str")
-  case interpretExpressionReason
+  case evaluateClosedExpression
       (AST.eitherType
         (AST.dependentArgumentType "x" (natural 0))
         (AST.dependentArgumentType "x" AST.naturalType)) of
@@ -1983,7 +1979,7 @@ testBooleansAndEither = do
     assert "specification composes through a larger Either federation"
       (renderInterpretedValue value == "1 ~> (0 | 1 | 2)")
   assert "Boolean operators reject non-Booleans"
-    (case interpretExpressionReason
+    (case evaluateClosedExpression
         (booleanAnd (natural 1) (AST.boolean True)) of
       Left (FunctionEvaluationFailed NoApplicableFunctionAlternative) -> True
       _ -> False)
@@ -2169,7 +2165,7 @@ testOptionalsAndConditionals = do
     assert "an unselected ill-typed branch is not evaluated"
       (renderInterpretedValue value == "7")
   assert "if rejects a non-Boolean condition"
-    (case interpretExpressionReason
+    (case evaluateClosedExpression
         (AST.conditional (natural 1) (natural 2) (natural 3)) of
       Left (FunctionEvaluationFailed NoApplicableFunctionAlternative) -> True
       _ -> False)
@@ -2496,7 +2492,7 @@ testDatraHost = do
       ("datra declaration construction failed: " <> show failure)
       >> fail "unreachable"
     Right binding -> pure binding
-  opened <- case interpretClosedWithDeclarations [declaration]
+  opened <- case evaluateClosedWithDeclarations [declaration]
       (ScopedExpression
         (IdentifierReference (SimpleIdentifierString "datra"))
         (IdentifierReference (SimpleIdentifierString "_ExpressionBlock"))) of
@@ -2532,7 +2528,7 @@ testPresentationBoundary = do
         (literalIdentifierExpression (SimpleIdentifierString "Seven"))
         [DeclarationVal]
         (natural 7)
-      selectedVal = interpretClosedWithDeclarations
+      selectedVal = evaluateClosedWithDeclarations
         [sourceDependentDeclarationBinding valDeclaration]
         (IdentifierReference (SimpleIdentifierString "Seven"))
       unsupportedVal = DependentDeclaration
@@ -2564,7 +2560,7 @@ testPresentationBoundary = do
           && Types.interpretedExplicitOrdinal selected
             == Types.interpretedExplicitOrdinal (Types.naturalValue 7)
       Left _ -> False)
-  case interpretClosedWithDeclarations
+  case evaluateClosedWithDeclarations
       [sourceDependentDeclarationBinding unsupportedVal] (natural 0) of
     Left Types.InjectiveValueConstructionNotImplemented -> pure ()
     Left failure -> assertFailure
@@ -2574,7 +2570,7 @@ testPresentationBoundary = do
 testIdentifierMismatchDiagnostics :: IO ()
 testIdentifierMismatchDiagnostics = do
   assert "identifier value diagnostics retain the nested evaluated values"
-    (case interpretClosedExpression
+    (case evaluateClosedExpression
         ((~>)
           (AST.dependentArgumentType "x" (natural 12))
           (AST.dependentArgumentType "x" (ValuedNaturalRange 1 10))) of
@@ -2582,7 +2578,7 @@ testIdentifierMismatchDiagnostics = do
         expected == "from 1 to 10" && given == "12"
       _ -> False)
   assert "intermediate annotation diagnostics retain the evaluated target"
-    (case interpretClosedExpression
+    (case evaluateClosedExpression
         ((~>)
           ((~>)
             (AST.dependentArgumentType "x" (natural 8))
@@ -2596,17 +2592,10 @@ testRendering :: IO ()
 testRendering = do
   ordinalModules <- requireOrdinalLibraryModules
   expectValue
-      "root map rendering modes"
+      "root map rendering"
       (AtlasMap [natural 1, natural 2]) $ \value ->
-    assert "only newline mode removes the root map parentheses"
-      ( renderInterpretedValue value == "(1; 2)"
-        && renderInterpretedValueAsNewlineMap value == "1\n2"
-      )
-  expectValue
-      "newline map rendering disambiguates an open range"
-      (AtlasMap [(..+) (natural 1), natural 10]) $ \value ->
-    assert "an open range keeps a semicolon before the next line"
-      (renderInterpretedValueAsNewlineMap value == "1..;\n10")
+    assert "root maps use the canonical presentation"
+      (renderInterpretedValue value == "(1; 2)")
   expectValue
       "singleton arithmetic map"
       (AtlasMap [(AST.+) (natural 2) (natural 2)]) $ \value ->
@@ -2653,7 +2642,7 @@ testRendering = do
     ]
   where
     assertCanonicalMapRoundTrip expressionValue =
-      case interpretExpressionReason expressionValue of
+      case evaluateClosedExpression expressionValue of
         Left rejection ->
           fail ("map construction was rejected: " <> show rejection)
         Right original ->
@@ -2664,7 +2653,7 @@ testRendering = do
                   ("canonical map did not parse: "
                     <> renderParseFailure message)
               Right roundTripExpression ->
-                case interpretExpressionReason roundTripExpression of
+                case evaluateClosedExpression roundTripExpression of
                   Left rejection ->
                     fail
                       ("canonical map round trip was rejected: "
@@ -2903,21 +2892,21 @@ testAtlasMapFederations = do
       (renderInterpretedValue value
         == "range 2 to 5, range 6 up")
   assert "overlapping finite NaturalRanges have a collision witness"
-    (case interpretExpressionReason
+    (case evaluateClosedExpression
         ((<.>) (NaturalRange 2 5) (NaturalRange 3 6)) of
       Left
           (AtlasMapFederationOperationRefuted
             (AtlasMapFederationConcatenationCollision 3)) -> True
       _ -> False)
   assert "a shared NaturalRange endpoint is overlap"
-    (case interpretExpressionReason
+    (case evaluateClosedExpression
         ((<.>) (NaturalRange 2 5) (NaturalRangeUpwards 5)) of
       Left
           (AtlasMapFederationOperationRefuted
             (AtlasMapFederationConcatenationCollision 5)) -> True
       _ -> False)
   assert "two up NaturalRanges always overlap"
-    (case interpretExpressionReason
+    (case evaluateClosedExpression
         ((<.>)
           (NaturalRangeUpwards 2)
           (NaturalRangeUpwards 20)) of
@@ -2932,21 +2921,21 @@ testAtlasMapFederations = do
       (renderInterpretedValue value
         == "from 2 to 5, from 6 to 9")
   assert "overlapping ValuedNaturalRanges have a collision witness"
-    (case interpretExpressionReason
+    (case evaluateClosedExpression
         ((<.>) (ValuedNaturalRange 2 5) (ValuedNaturalRange 4 8)) of
       Left
           (AtlasMapFederationOperationRefuted
             (AtlasMapFederationConcatenationCollision 4)) -> True
       _ -> False)
   assert "NaturalRange and ValuedNaturalRange singleton Atlases can collide"
-    (case interpretExpressionReason
+    (case evaluateClosedExpression
         ((<.>) (NaturalRange 2 5) (ValuedNaturalRange 5 8)) of
       Left
           (AtlasMapFederationOperationRefuted
             (AtlasMapFederationConcatenationCollision 5)) -> True
       _ -> False)
   assert "unknown structured concatenation is undecidable, not refuted"
-    (case interpretExpressionReason
+    (case evaluateClosedExpression
         ((<.>)
           (NaturalRange 2 4 <:> NaturalRange 8 10)
           (NaturalRange 20 22 <:> NaturalRange 30 32)) of
@@ -3038,7 +3027,7 @@ testAccess = do
     assert "an empty source produces an empty result"
       (renderInterpretedValue value == "()")
   assert "valued ranges remain exact access insertions"
-    (case interpretExpressionReason
+    (case evaluateClosedExpression
         ((<@>) fiveValues (ValuedNaturalRange 3 10)) of
       Left (AccessRejected (AccessPositionOutOfBounds _ _)) -> True
       _ -> False)
@@ -3106,7 +3095,7 @@ testAccess = do
     assert "range comma selectors preserve selector order"
       (renderInterpretedValue value == "(1; 2; 3)")
   assert "an exact leaf rejects a mixed selector concatenation"
-    (case interpretExpressionReason
+    (case evaluateClosedExpression
         ((<@>)
           threeValues
           ((<.>)
@@ -3141,7 +3130,7 @@ testAccess = do
       ("comma concatenation exposes the valued range members: got "
         <> renderInterpretedValue value)
       (renderInterpretedValue value == "1")
-  let crossingUncertainSuffix = interpretExpressionReason
+  let crossingUncertainSuffix = evaluateClosedExpression
         ((<@>)
           stableConcatenationPrefix
           ((<..>) (natural 0) (natural 4)))
@@ -3377,7 +3366,7 @@ testAccess = do
     assert "finite access renders its selected result values"
       (renderInterpretedValue value == "(2; 3; 4; 5; 6; 7)")
   assert "range overlap is rejected before clipping"
-    (case interpretExpressionReason
+    (case evaluateClosedExpression
         ((<@>)
           (AtlasMap [natural 0])
           ((<.>)
@@ -3409,7 +3398,7 @@ testAccess = do
           == finiteOrdinal 0
       )
   assert "Infinity cannot be accessed at its own boundary"
-    (case interpretExpressionReason ((<@>) (...) (...)) of
+    (case evaluateClosedExpression ((<@>) (...) (...)) of
       Left
           (AccessRejected
             (AccessPositionOutOfBounds position orderType)) ->
@@ -3423,7 +3412,7 @@ testAccess = do
         && renderInterpretedValue value == "..."
       )
   assert "Infinity is an index, not a full-prefix range selector"
-    (case interpretExpressionReason ((<@>) ((..+) (natural 10)) (...)) of
+    (case evaluateClosedExpression ((<@>) ((..+) (natural 10)) (...)) of
       Left
           (AccessRejected
             (AccessPositionOutOfBounds position orderType)) ->
@@ -3482,7 +3471,7 @@ testAccess = do
     assert "the empty and singleton pointwise results form a NaturalRange"
       (renderInterpretedValue value == "range 2 to 2")
   assert "exact valued-range access still sees the empty counterexample"
-    (case interpretExpressionReason
+    (case evaluateClosedExpression
         ((<@>) (NaturalRange 2 10) (ValuedNaturalRange 0 0)) of
       Left
           (AtlasMapFederationOperationRefuted
@@ -3491,7 +3480,7 @@ testAccess = do
   let concatenatedNaturalRanges =
         (<.>) (NaturalRange 1 10) (NaturalRange 20 30)
   assert "nonempty access into concatenated NaturalRanges is refuted explicitly"
-    (case interpretExpressionReason
+    (case evaluateClosedExpression
         ((<@>) concatenatedNaturalRanges (natural 5)) of
       Left
           (AtlasMapFederationOperationRefuted
@@ -3529,7 +3518,7 @@ testSpecification = do
             )
       expectNoMember label source target =
         assert label
-          (case interpretExpressionReason ((~>) source target) of
+          (case evaluateClosedExpression ((~>) source target) of
             Left
                 (AtlasMapFederationOperationRefuted
                   AtlasMapFederationSpecificationHasNoMatchingMember) -> True
@@ -3669,7 +3658,7 @@ testSpecification = do
     assert "expansion composition retains a specification"
       (interpretedValueKind value == SpecificationValueKind)
   assert "composite subfederations report a missing component"
-    (case interpretExpressionReason
+    (case evaluateClosedExpression
         ((~>)
           ((~>) compositeSequenceSource compositeSequenceIntermediate)
           (AtlasMap [AsciiStringLiteral "b", NaturalType])) of
@@ -3808,7 +3797,7 @@ testSpecification = do
     ((<..>) (natural 2) (natural 3))
     (ValuedNaturalRange 0 5)
   assert "a NaturalRange federation is not itself a TotalAtlasMap"
-    (case interpretExpressionReason
+    (case evaluateClosedExpression
         ((~>) (NaturalRange 2 5) (NaturalRange 0 10)) of
       Left (ExpectedTotalAtlasMap RangeValueKind) -> True
       _ -> False)
@@ -3817,7 +3806,7 @@ testSpecification = do
     ((<..>) (natural 2) (natural 5))
     ((<..>) (natural 0) (natural 10))
   assert "composition rejects an intermediate federation with a missing member"
-    (case interpretExpressionReason
+    (case evaluateClosedExpression
         ((~>)
           ((~>)
             ((<..>) (natural 2) (natural 4))
@@ -3828,7 +3817,7 @@ testSpecification = do
             AtlasMapFederationSubfederationHasMissingMember) -> True
       _ -> False)
   assert "composition rejects incompatible NaturalRange directions"
-    (case interpretExpressionReason
+    (case evaluateClosedExpression
         ((~>)
           ((~>)
             ((<..>) (natural 2) (natural 3))
@@ -3839,7 +3828,7 @@ testSpecification = do
             AtlasMapFederationSubfederationHasMissingMember) -> True
       _ -> False)
   assert "an up intermediate federation is not finite"
-    (case interpretExpressionReason
+    (case evaluateClosedExpression
         ((~>)
           ((~>)
             ((..+) (natural 3))
@@ -3850,7 +3839,7 @@ testSpecification = do
             AtlasMapFederationSubfederationHasMissingMember) -> True
       _ -> False)
   assert "an unknown subfederation relation remains undecided"
-    (case interpretExpressionReason
+    (case evaluateClosedExpression
         ((~>)
           ((~>)
             ((<..>) (natural 2) (natural 3))
@@ -3862,7 +3851,7 @@ testSpecification = do
               AtlasMapFederationSubfederation)) -> True
       _ -> False)
   assert "NaturalRange and ValuedNaturalRange are distinct federation families"
-    (case interpretExpressionReason
+    (case evaluateClosedExpression
         ((~>)
           ((~>) (natural 2) (ValuedNaturalRange 0 5))
           (NaturalRange 0 5)) of
@@ -3996,7 +3985,7 @@ testIdentifiers = do
             ]))
         (Just NaturalType)
   assert "different dependent expressions are not assumed disjoint"
-    (case interpretExpressionReason
+    (case evaluateClosedExpression
         (AST.eitherType directName nestedEquivalentName) of
       Left EitherAlternativesNotDistinct -> True
       _ -> False)
@@ -4029,8 +4018,8 @@ testIdentifiers = do
       valueUnit = identifier "Value" (AtlasMap [])
       equivalentSpecification =
         (identifier "x" (natural 5)) ~> xNatural
-  case ( interpretExpressionReason xAssignment
-       , interpretExpressionReason equivalentSpecification
+  case ( evaluateClosedExpression xAssignment
+       , evaluateClosedExpression equivalentSpecification
        ) of
     (Right assignmentValue, Right specificationValue) ->
       assert "assignment and equivalent specification share one canonical form"
@@ -4204,7 +4193,7 @@ testIdentifiers = do
           == "(x : 5; y : 6) ~> (x : from 0 up; y : from 0 up)"
       )
   assert "different identifier strings do not specify each other"
-    (case interpretExpressionReason
+    (case evaluateClosedExpression
         ((~>)
           (identifier "x" (natural 5))
           (identifier "y" NaturalType)) of
@@ -4212,7 +4201,7 @@ testIdentifiers = do
         expected == "$y" && given == "$x"
       _ -> False)
   assert "assignment widening reports a mismatched identifier string"
-    (case interpretExpressionReason
+    (case evaluateClosedExpression
         ((~>)
           (identifier "b" (natural 10))
           (identifier "a" NaturalType)) of
@@ -4220,7 +4209,7 @@ testIdentifiers = do
         expected == "$a" && given == "$b"
       _ -> False)
   assert "an identifier value outside its annotation gets a direct type error"
-    (case interpretExpressionReason
+    (case evaluateClosedExpression
         ((~>)
           (identifier "x" (natural 12))
           (identifier "x" (ValuedNaturalRange 1 10))) of
@@ -4228,7 +4217,7 @@ testIdentifiers = do
         expected == "from 1 to 10" && given == "12"
       _ -> False)
   assert "a failed annotation widening reports the intermediate annotation"
-    (case interpretExpressionReason
+    (case evaluateClosedExpression
         ((~>)
           ((~>)
             (identifier "x" (natural 8))
@@ -4239,7 +4228,7 @@ testIdentifiers = do
           && given == "from 5 to 20"
       _ -> False)
   assert "an assignment outside its annotation gets a direct type error"
-    (case interpretExpressionReason
+    (case evaluateClosedExpression
         (assignment
           "a"
           NaturalType
@@ -4247,8 +4236,8 @@ testIdentifiers = do
       Left (GivenValueOutsideTypeAnnotation expected given) ->
         expected == "from 0 up" && given == "1..3"
       _ -> False)
-  case ( interpretExpressionReason (natural 5)
-       , interpretExpressionReason NaturalType
+  case ( evaluateClosedExpression (natural 5)
+       , evaluateClosedExpression NaturalType
        ) of
     (Right five, Right naturals) -> do
       let dependentArgumentString canonical =
@@ -4293,21 +4282,21 @@ testTypedRejections :: IO ()
 testTypedRejections = do
   ordinalModules <- requireOrdinalLibraryModules
   assert "non-ASCII programmatic string literals are rejected"
-    (case interpretExpressionReason (AsciiStringLiteral "λ") of
+    (case evaluateClosedExpression (AsciiStringLiteral "λ") of
       Left (InvalidAsciiStringCharacter 'λ') -> True
       _ -> False)
   assert "maps are rejected as numerical operands with a specific side"
-    (case interpretExpressionReason
+    (case evaluateClosedExpression
         ((AST.+) (AtlasMap [natural 0, natural 1]) (natural 1)) of
       Left (FunctionEvaluationFailed NoApplicableFunctionAlternative) -> True
       _ -> False)
   assert "non-total identifiers are rejected as numerical operands"
-    (case interpretExpressionReason
+    (case evaluateClosedExpression
         ((AST.+) (AST.dependentArgumentType "x" NaturalType) (natural 1)) of
       Left (FunctionEvaluationFailed NoApplicableFunctionAlternative) -> True
       _ -> False)
   assert "computed non-natural values are rejected as exponents"
-    (case interpretWithModules ordinalModules
+    (case evaluateWithModules ordinalModules
         ((AST.^)
           (natural 2)
           (ordinalSum (...) (natural 0))) of
@@ -4323,7 +4312,7 @@ testTypedRejections = do
     assert "the existing suffix remains"
       (renderInterpretedValue value == "2")
   assert "infinite-rank access reports the map order type"
-    (case interpretExpressionReason
+    (case evaluateClosedExpression
         ((<@>)
           (AtlasMap (map natural [0 .. 2]))
           (...)) of
@@ -4340,7 +4329,7 @@ testTypedRejections = do
     assert "the available tail is selected"
       (renderInterpretedValue value == "(2; 3)")
   assert "overlapping access ranges retain the exact overlap rejection"
-    (case interpretExpressionReason
+    (case evaluateClosedExpression
         ((<@>)
           (AtlasMap (map natural [0 .. 9]))
           ((<.>)
@@ -4366,7 +4355,7 @@ testLocatedRejection = do
       expressionValue =
         (AST.+) (AtlasMap [natural 0, natural 1]) (natural 1)
   assert "typed interpretation errors retain their supplied source span"
-    (case interpretLocatedExpression (Located sourceSpan expressionValue) of
+    (case evaluateClosedLocatedExpression (Located sourceSpan expressionValue) of
       Left
           (DatraError
             (Just actualSpan)
@@ -4374,14 +4363,14 @@ testLocatedRejection = do
         actualSpan == sourceSpan
       _ -> False)
   assert "English interpretation errors are localized only at display time"
-    (case interpretLocatedExpression (Located sourceSpan expressionValue) of
+    (case evaluateClosedLocatedExpression (Located sourceSpan expressionValue) of
       Left valueError ->
         renderDatraError English valueError
           == "test/DatraInterpretingTests.hs:1:5: left operand must be a finite integer\n"
               <> "  actual value kind: map"
       Right _ -> False)
   assert "Romanian interpretation errors are localized only at display time"
-    (case interpretLocatedExpression (Located sourceSpan expressionValue) of
+    (case evaluateClosedLocatedExpression (Located sourceSpan expressionValue) of
       Left valueError ->
         renderDatraError Romanian valueError
           == "test/DatraInterpretingTests.hs:1:5: operandul stâng trebuie să fie un întreg finit\n"
@@ -4393,7 +4382,7 @@ testLocatedRejection = do
           , StringTemplateInterpolation NaturalType
           ]
   assert "string-template ambiguity has a specific English diagnostic"
-    (case interpretLocatedExpression
+    (case evaluateClosedLocatedExpression
         (Located sourceSpan ambiguousTemplate) of
       Left valueError ->
         renderDatraError English valueError
@@ -4401,7 +4390,7 @@ testLocatedRejection = do
               <> "  the template does not map each source configuration to a unique string"
       Right _ -> False)
   assert "string-template ambiguity has a specific Romanian diagnostic"
-    (case interpretLocatedExpression
+    (case evaluateClosedLocatedExpression
         (Located sourceSpan ambiguousTemplate) of
       Left valueError ->
         renderDatraError Romanian valueError
@@ -4415,7 +4404,7 @@ testLocatedRejection = do
             (literalIdentifierExpression (SimpleIdentifierString "a"))
             (Just NaturalType))
   assert "assignment mismatches have a concise English diagnostic"
-    (case interpretLocatedExpression (Located sourceSpan invalidAssignment) of
+    (case evaluateClosedLocatedExpression (Located sourceSpan invalidAssignment) of
       Left valueError ->
         renderDatraError English valueError
           == "<test>:1:5: the given value is outside the type annotation\n"
@@ -4423,7 +4412,7 @@ testLocatedRejection = do
               <> "  given: 1..3"
       Right _ -> False)
   assert "assignment mismatches have a concise Romanian diagnostic"
-    (case interpretLocatedExpression (Located sourceSpan invalidAssignment) of
+    (case evaluateClosedLocatedExpression (Located sourceSpan invalidAssignment) of
       Left valueError ->
         renderDatraError Romanian valueError
           == "<test>:1:5: valoarea dată este în afara adnotării de tip\n"
@@ -4439,7 +4428,7 @@ testLocatedRejection = do
             (literalIdentifierExpression (SimpleIdentifierString "a"))
             (Just NaturalType))
   assert "identifier mismatches show expected and given identifier strings"
-    (case interpretLocatedExpression
+    (case evaluateClosedLocatedExpression
         (Located sourceSpan mismatchedIdentifier) of
       Left valueError ->
         renderDatraError English valueError
@@ -4456,7 +4445,7 @@ testLocatedRejection = do
             (literalIdentifierExpression (SimpleIdentifierString "x"))
             (Just (ValuedNaturalRange 1 10)))
   assert "identifier membership errors show canonical expected and given values"
-    (case interpretLocatedExpression
+    (case evaluateClosedLocatedExpression
         (Located sourceSpan valueOutsideIdentifierAnnotation) of
       Left valueError ->
         renderDatraError English valueError
@@ -4477,7 +4466,7 @@ testLocatedRejection = do
             (literalIdentifierExpression (SimpleIdentifierString "x"))
             (Just (ValuedNaturalRange 1 10)))
   assert "failed annotation widening identifies the intermediate federation"
-    (case interpretLocatedExpression
+    (case evaluateClosedLocatedExpression
         (Located sourceSpan incompatibleIntermediateAnnotation) of
       Left valueError ->
         renderDatraError English valueError
@@ -4496,7 +4485,7 @@ testLocatedRejection = do
               (natural 4)
               (natural 7)))
   assert "overlap diagnostics use source range notation and half-open bounds"
-    (case interpretLocatedExpression (Located sourceSpan overlapExpression) of
+    (case evaluateClosedLocatedExpression (Located sourceSpan overlapExpression) of
       Left valueError ->
         renderDatraError English valueError
           == "<test>:1:5: cannot use overlapping ranges to access a map\n"
@@ -4505,7 +4494,7 @@ testLocatedRejection = do
               <> "  overlap: 4..5 (upper bound excluded)"
       Right _ -> False)
   assert "Romanian overlap diagnostics use Datra range notation"
-    (case interpretLocatedExpression (Located sourceSpan overlapExpression) of
+    (case evaluateClosedLocatedExpression (Located sourceSpan overlapExpression) of
       Left valueError ->
         renderDatraError Romanian valueError
           == "<test>:1:5: intervalele suprapuse nu pot fi folosite pentru a accesa o hartă\n"

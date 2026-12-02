@@ -6,17 +6,16 @@ Finish the declaration-driven block and module cutover, then run
 `libs/std.datra` far enough that its first causal missing declaration is
 `let_body`.
 
-The structural values, resource entry points, direct `WithExpression`
-semantics, and rewrite-stack environment model have landed. This document now
-describes only the remaining work:
+The structural values, root-based closure collector, explicit evaluation and
+execution entry points, direct `WithExpression` semantics, and rewrite-stack
+environment model have landed. This document now describes only the remaining
+work:
 
-1. replace closure collection from the roots;
-2. remove ambiguous evaluator and renderer compatibility surfaces;
-3. finish retained-source module preparation behind the existing minimal
+1. finish retained-source module preparation behind the existing minimal
    module boundary;
-4. integrate the explicit `datra` declaration without privileged scope logic;
-5. run the focused non-stdlib gate; and
-6. trace the real standard library to unresolved `let_body`.
+2. integrate the explicit `datra` declaration without privileged scope logic;
+3. run the focused non-stdlib gate; and
+4. trace the real standard library to unresolved `let_body`.
 
 Delete stale paths while making each change. Do not preserve forwarding
 wrappers or parallel implementations for hypothetical callers.
@@ -32,6 +31,12 @@ Treat the following as fixed constraints, not work to reimplement:
 - `eval` evaluates once. `build` and canonical-AST `interpret` require and
   execute one `ExpressionBlock`.
 - `executeExpressionBlock` is the single block executor.
+- `closeExpression` and `closeExpressionBlock` share one structural closure
+  traversal. Captures retain complete root declarations in encounter order,
+  preserve written qualified paths, and close transitively without evaluation.
+- Closure dependency identity is private, activation-aware, and independent of
+  rendered names or source-expression equality. Obsolete placement flags and
+  forwarding closure entry points are gone.
 - Ordinary declaration and expression evaluation leave an `ExpressionBlock`
   as a value.
 - Direct `WithExpression` evaluation explicitly consumes one block per operand
@@ -42,6 +47,15 @@ Treat the following as fixed constraints, not work to reimplement:
   and scoped bodies wait for finalized sources.
 - Syntax-only strict-import scheduling and the generic rewrite-scope machinery
   are gone.
+- Production evaluation exposes explicit evaluate/execute boundaries; repeated
+  closed-expression setup exists only in test support.
+- Successful rendering is typed. Semantic string conversion propagates a
+  presentation failure instead of turning diagnostic fallback text into a
+  Datra string. The newline-map renderer and its legacy storage are gone.
+- `mapInterpretedForm` is not part of the public `DatraTypes` surface. Its
+  remaining internal consumers preserve declaration-branch envelopes while
+  updating function, dependent-sum, or either forms, so it is retained as the
+  private reconstruction primitive rather than replaced by another wrapper.
 - Module preparation already has the minimal `PreparedModule` record and the
   intended cardinality tests, but retained-source evaluation and code ownership
   still need completion.
@@ -184,77 +198,21 @@ Do not reintroduce `rewriteScope`, `RewriteLocus`, a generic stack environment,
 stored frame-owner fields, synthetic scoped candidates, or a post-rewrite
 normalization pass.
 
-## Remaining implementation order
+### Closure and presentation boundary
 
-### 1. Replace closure collection from the roots
+Closure collection starts from resolved declaration roots. A qualified path
+such as `Std.Int` remains written as `Std.Int`; the collector captures the
+complete `Std` declaration once, even when another path such as `Std.Bool` is
+also used. Captured implementations resolve through their own captured scope
+and provenance. Block locals remain local, and only an actual recursive self
+edge is rewritten to contextual `this` and wrapped in `Fun`.
 
-This is the next primary change. Replace the current name/expression-keyed
-collector rather than adapting its placement flags.
-
-The new collector receives a lexical resolver and a structural boundary and
-returns the same body shape plus an ordered list of captured root declarations.
-It must:
-
-- retain written references such as `Std.Int` in the closed body;
-- capture the root `Std` declaration once for both `Std.Int` and `Std.Bool`;
-- emit each captured root's complete head, modifiers, and closed
-  implementation;
-- resolve that implementation through the root binding's own captured scope and
-  provenance rather than the closing site's ambient scope;
-- close captured implementations transitively without evaluating them;
-- honor source position, block-wide `let`, private dependencies, recursion,
-  mutual recursion, and contextual `_this`/`_it` depth;
-- deduplicate by collector-private scoped declaration identity, not rendered
-  name or source expression;
-- keep block locals out of captures; and
-- keep captures outside the block body's contextual `this`.
-
-Only the actual recursive self edge may be rewritten to contextual `this` and
-wrapped in `Fun`. Ordinary qualified paths remain written as written. The
-collector must not prefix names, generate aliases, flatten qualified members,
-recover declarations from maps, or create synthetic child scopes.
-
-Use one collection engine for `ClosedExpression` and `ExpressionBlock`, with
-separate result constructors. Do not add a sum type merely to share traversal.
-
-Delete obsolete closure state as its last consumer disappears:
-
-- `closureSelfReferencedInDefinition` and the `inDefinition` traversal flag;
-- the ignored `selfIncludesDependencies` argument and its caller plumbing;
-- `contextualLevelIncludesDependencies` if the audit confirms it has no
-  remaining non-closure meaning; and
-- `BindingDependency String Expression` as declaration identity.
-
-Keep identity private to closure evaluation. Do not revive public
-`DependencyAddress` or expose scope internals through DatraTypes.
-
-Add focused tests before removing the old collector. Cover capture-free and
-captured functions, composed function-source presentation, retained qualified
-paths, one capture for a shared root, identical declarations in distinct
-scopes, source order, block-wide `let`, private/transitive dependencies,
-recursion, mutual recursion, and contextual depth. Assert that no generated
-alias, prefixed member, or synthetic scope appears.
-
-### 2. Shrink evaluator and renderer surfaces
-
-After closure callers use the new collector, make evaluation versus execution
-explicit throughout production and tests.
-
-Keep the named application boundaries:
-
-```text
-evaluateExpressionInScope
-executeExpressionInScope
-executeExpressionBlock
-evaluateWithExpression
-```
-
-Migrate callers away from ambiguous production wrappers such as
-`interpretClosedExpression`, `interpretClosedWithDeclarations`,
-`interpretLocatedExpression`, `interpretExpressionReason`, and
-`interpretWithModules`. Repeated closed-expression setup belongs in test
-support, not the evaluator API. Delete wrappers once their callers are explicit;
-do not replace them with differently named aliases over the same operation.
+The focused closure suite is deliberately stdlib-free. It covers retained
+qualified paths, capture-free and first-reference-order behavior, shared-root
+deduplication, identity across distinct scope activations, transitive
+dependencies, recursion, mutual recursion, block-wide `let`, and contextual
+depth. The old bundled-stdlib closure suite has been removed rather than kept
+as a second compatibility contract.
 
 Keep one typed successful-value rendering path:
 
@@ -265,34 +223,14 @@ InterpretedValue
   -> Either PresentationFailure String
 ```
 
-Make `renderSelectedPresentation` private. Remove
-`renderInterpretedValueAsNewlineMap`, its test-only consumers, and legacy
-newline-specific storage. Keep a clearly diagnostic-only string adapter only
-where diagnostics cannot yet consume the typed rendering result. Migrate
-evaluator call sites which currently use that adapter for semantic conversion
-to the typed presentation result or to the narrower semantic operation they
-actually require; diagnostic fallback text must not become a Datra value.
-The private legacy selector remains an allowlist for pre-cutover values only; it
-must not acquire a case for `ExpressionBlock` or another value introduced by
-this cutover.
+`renderInterpretedValue` is diagnostic-only compatibility. Evaluator semantics
+must use the typed result. `renderSelectedPresentation` and the legacy selector
+remain private, and the legacy allowlist must not acquire a case for
+`ExpressionBlock` or another value introduced by this cutover.
 
-Audit `mapInterpretedForm` after renderer cleanup. If only branch-preserving
-DatraTypes consumers remain, replace its public general-purpose surface with the
-narrow operation those consumers need. Do not change semantic branches merely
-to reduce exports.
+## Remaining implementation order
 
-The resource parser and CLI split are already implemented. Add or retain only
-focused contract tests:
-
-- `eval 7` and `eval (7)` agree;
-- `build 7` and `build (7)` report the same block-required failure;
-- `build begin yield 7` executes once; and
-- source execution and canonical-AST execution agree.
-
-Test helpers must choose evaluation or execution explicitly. Do not wrap input
-in parentheses or synthesize a core `begin` to select behavior.
-
-### 3. Finish module preparation in a focused module
+### 1. Finish module preparation in a focused module
 
 Move `prepareModule`, prepared-module installation, and their private helpers
 out of `Evaluation.Expression` into one focused application-layer module. This
@@ -311,8 +249,8 @@ Complete retained-source preparation there:
 Keep `dependentDeclarationsForValue` as the one family-extraction boundary. It
 accepts an already evaluated value and fails when that value has no declaration
 family. Callers own evaluation and any explicit block consumption before using
-it. Delete the unused `openExpressionDeclarations` evaluate-and-open wrapper;
-do not introduce another combined boundary in the module code.
+it. The old evaluate-and-open wrapper is gone; do not introduce another
+combined boundary in the module code.
 
 Delete duplicate preparation, export-scope reconstruction, namespace-shaped
 module values, standard-library content bypasses, and installation paths as
@@ -360,7 +298,7 @@ ambiguous use, higher-local precedence, non-singleton families, multi-name
 declarations, explicit block operands, and nested block rejection. Do not move
 those semantics into module preparation or source syntax.
 
-### 4. Integrate and delete stale paths
+### 2. Integrate and delete stale paths
 
 Add one non-stdlib integration test which:
 
@@ -402,6 +340,19 @@ Run focused DatraTypes, parser, interpreter, CLI, closure, and module tests afte
 each checkpoint. Broad bundled fixtures may remain out of date while the
 cutover is in flux; do not restore compatibility code merely to make old
 `Std.(yield ...)` envelopes or namespace-shaped expectations pass.
+
+The retained CLI contract is intentionally small:
+
+- `eval 7` and `eval (7)` agree;
+- `build 7` and `build (7)` report the same block-required failure;
+- `build begin yield 7` executes once; and
+- source execution and canonical-AST execution agree.
+
+These tests currently meet the known bundled-stdlib `_declaration` boundary
+before reaching their assertions. Do not bypass that boundary with synthetic
+syntax or parenthesis-driven behavior; they become part of the focused gate
+once ordinary `datra` installation and module preparation let the real standard
+library load far enough.
 
 ## Standard-library gate
 
