@@ -3,8 +3,6 @@
 -- syntax registry.
 module DatraHost
   ( datraDeclaration
-  , datraValue
-  , datraDeclarations
   ) where
 
 import DatraLanguage.AST
@@ -27,14 +25,14 @@ import Evaluation.Scope
 datraDeclaration :: Either InterpretingError DependentDeclarationBinding
 datraDeclaration = evaluatedDependentDeclarationBinding
   . evaluated "datra" [] . InterpretedDependentDeclarationValue
-  <$> datraValue
+  <$> hostValue
 
-datraValue :: Either InterpretingError InterpretedValue
-datraValue = dependentDeclarationFamilyValueForBindings
-  (map evaluatedDependentDeclarationBinding datraDeclarations)
+hostValue :: Either InterpretingError InterpretedValue
+hostValue = dependentDeclarationFamilyValueForBindings
+  (map evaluatedDependentDeclarationBinding hostDeclarations)
 
-datraDeclarations :: [EvaluatedDependentDeclaration]
-datraDeclarations =
+hostDeclarations :: [EvaluatedDependentDeclaration]
+hostDeclarations =
   [ valType "_Expr" (syntaxCategoryTypeValue ExpressionAST)
   , valType "_DependentArgument"
       (syntaxCategoryTypeValue DependentArgumentAST)

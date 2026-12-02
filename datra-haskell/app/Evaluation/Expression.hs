@@ -6,9 +6,7 @@
 -- semantic operations and their strongly typed failures remain in 'DatraTypes';
 -- structural scope and closure operations live in sibling Evaluation modules.
 module Evaluation.Expression
-  ( prepareModule
-  , installPreparedModules
-  , evaluateLocatedExpressionInScope
+  ( evaluateLocatedExpressionInScope
   , executeLocatedExpressionInScope
   , evaluateExpressionInScope
   , executeExpressionInScope
@@ -49,8 +47,6 @@ import DatraTypes.Contextual
 import DatraTypes.Declaration
 import DatraTypes.Evaluation
 import DatraTypes.LookupCapture
-import DatraTypes.Module
-import DatraTypes.Module.Source
 import DatraTypes.Resolution
 import DatraTypes.Scope
 import Evaluation.Closure
@@ -164,13 +160,6 @@ executeExpressionInScope scope expressionValue = do
     (interpretedExpressionBlock value)
   blockExecutionValue <$>
     executeExpressionBlock UnrestrictedReduction scope [] block
-
-installPreparedModules
-  :: PreparedModules
-  -> Scope
-  -> Either InterpretingError Scope
-installPreparedModules (PreparedModules modules) base =
-  foldM installPreparedModule base modules
 
 syntaxExpressionType
   :: Scope
@@ -1811,70 +1800,6 @@ contextualSpecificationValue value =
         [] -> Right value
     Nothing -> maybe (Right value) contextualSpecificationValue
       (interpretedSpecificationSourceValue value)
-
-installPreparedModule
-  :: Scope
-  -> PreparedModule
-  -> Either InterpretingError Scope
-installPreparedModule scope prepared = Right
-  (extendImportedDependentDeclarations
-    PreferentialImport
-    (preparedModuleDeclarations prepared)
-    scope)
-
-prepareModule
-  :: ModuleImportMode
-  -> Scope
-  -> ModuleSource
-  -> Either InterpretingError PreparedModule
-prepareModule mode base (ModuleSource path expression) = do
-  yielded <- executeExpressionInScope base expression
-  declarations <- dependentDeclarationsForValue yielded
-  selected <- case mode of
-    QualifiedModuleImport -> traverse
-      (prepareImportedDeclaration base)
-      declarations
-    UnqualifiedModuleImport -> case declarations of
-      [declaration]
-        | Just _ <- dependentDeclarationBindingName declaration -> do
-            prepared <- prepareImportedDeclaration base declaration
-            value <- importedDeclarationValue prepared
-            dependentDeclarationsForValue value
-      _ -> Left (ModuleEvaluationFailed
-        ModuleRequiresIdentifierBinderFederation)
-  pure PreparedModule
-    { preparedModuleIdentity = path
-    , preparedModuleImportMode = mode
-    , preparedModuleDeclarations = selected
-    }
-
-prepareImportedDeclaration
-  :: Scope
-  -> DependentDeclarationBinding
-  -> Either InterpretingError DependentDeclarationBinding
-prepareImportedDeclaration scope declaration =
-  case dependentDeclarationBindingImplementation declaration of
-    EvaluatedDependentDeclarationImplementation
-        (InterpretedDependentDeclarationValue value) -> do
-      prepared <- case interpretedExpressionBlock value of
-        Nothing -> Right value
-        Just block -> blockExecutionValue <$>
-          executeExpressionBlock UnrestrictedReduction scope [] block
-      pure declaration
-        { dependentDeclarationBindingImplementation =
-            EvaluatedDependentDeclarationImplementation
-              (InterpretedDependentDeclarationValue prepared)
-        }
-    _ -> Right declaration
-
-importedDeclarationValue
-  :: DependentDeclarationBinding
-  -> Either InterpretingError InterpretedValue
-importedDeclarationValue declaration =
-  case dependentDeclarationBindingImplementation declaration of
-    EvaluatedDependentDeclarationImplementation
-        (InterpretedDependentDeclarationValue value) -> Right value
-    _ -> Left (ModuleEvaluationFailed ModuleRequiresNamedExports)
 
 evaluateLookup
   :: ReductionContext

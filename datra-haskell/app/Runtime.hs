@@ -16,8 +16,8 @@ import DatraTypes.Module (PreparedModules, StandardLibraryVisibility)
 import Evaluation.Expression
   ( evaluateExpressionInScope
   , executeExpressionInScope
-  , installPreparedModules
   )
+import Evaluation.Module (installPreparedModules)
 import StandardLibrary (standardLibraryScope)
 
 evaluateLocatedWithModulesAndStandardLibraryVisibility

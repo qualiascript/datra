@@ -20,10 +20,10 @@ import DatraTypes.Module
 import DatraTypes.Module.Source (ModuleSource (ModuleSource))
 import DatraTypes.Scope
   ( Scope )
-import Evaluation.Expression
+import Evaluation.Expression (syntaxExpressionType)
+import Evaluation.Module
   ( installPreparedModules
   , prepareModule
-  , syntaxExpressionType
   )
 import Evaluation.Scope
   ( extendDependentDeclarations

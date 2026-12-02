@@ -27,8 +27,8 @@ import Evaluation.Expression
   ( evaluateExpressionInScope
   , evaluateLocatedExpressionInScope
   , executeExpressionInScope
-  , installPreparedModules
   )
+import Evaluation.Module (installPreparedModules)
 import Evaluation.Scope (extendDependentDeclarations, rootScope)
 import Interpreting.Source
   ( StandardLibraryVisibility (AllStandardLibrary)

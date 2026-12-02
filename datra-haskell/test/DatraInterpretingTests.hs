@@ -19,7 +19,7 @@ import Datra.TestSupport
   , renderSemanticValue
   , runProgram
   )
-import DatraHost (datraDeclaration, datraDeclarations, datraValue)
+import DatraHost (datraDeclaration)
 import DatraLanguage.AST
   ( DeclarationModifier (DeclarationVal)
   , DependentDeclaration (..)
@@ -61,14 +61,20 @@ import Evaluation.Expression
   , interpretedValueKind
   )
 import Interpreting.Source
-  ( StandardLibraryVisibility (AllStandardLibrary)
+  ( StandardLibraryVisibility (AllStandardLibrary, NoStandardLibrary)
   , emptyPreparedModules
   , parseDatraSourceLocatedWithModulesAndStandardLibraryVisibility
   )
 import DatraTypes.Module
   ( PreparedModules (..)
   )
+import DatraTypes.Scope
+  ( DependentDeclarationBinding (..)
+  , DependentDeclarationImplementation (..)
+  )
 import Evaluation.Scope (sourceDependentDeclarationBinding)
+import Evaluation.Scope.DependentDeclarations
+  ( dependentDeclarationsForValue )
 import DatraLanguage.Diagnostics.Interpreter
   ( AtlasMapFederationOperation (..)
   , AtlasMapFederationRefutation (..)
@@ -429,7 +435,7 @@ expectValueWithModules modules label expressionValue check =
 requireOrdinalLibraryModules :: IO PreparedModules
 requireOrdinalLibraryModules = do
   loaded <- loadRequestedModules
-    "test/fixtures/modules/main.datra" ["ordinals"]
+    NoStandardLibrary "test/fixtures/modules/main.datra" ["ordinals"]
   case loaded of
     Left failure -> fail
       ("could not load the ordinal library: " <> show failure)
@@ -2440,24 +2446,33 @@ testCanonicalResults = do
 
 testDatraHost :: IO ()
 testDatraHost = do
-  host <- case datraValue of
+  declaration <- case datraDeclaration of
     Left failure -> assertFailure
-      ("explicit datra host construction failed: " <> show failure)
+      ("datra declaration construction failed: " <> show failure)
       >> fail "unreachable"
-    Right value -> pure value
+    Right binding -> pure binding
+  host <- case dependentDeclarationBindingImplementation declaration of
+    EvaluatedDependentDeclarationImplementation
+        (Types.InterpretedDependentDeclarationValue value) -> pure value
+    _ -> assertFailure "datra is not an ordinary evaluated declaration"
+      >> fail "unreachable"
+  complete <- case dependentDeclarationsForValue host of
+    Left failure -> assertFailure
+      ("datra family enumeration failed: " <> show failure) >> fail "unreachable"
+    Right declarations -> pure declarations
   let names =
         [ name
-        | declaration <- datraDeclarations
+        | member <- complete
         , Just (SimpleIdentifierString name) <-
             [literalIdentifierName
-              (dependentDeclarationHead declaration)]
+              (dependentDeclarationBindingHead member)]
         ]
       unnamed =
-        [ declaration
-        | declaration <- datraDeclarations
+        [ member
+        | member <- complete
         , Nothing <-
             [literalIdentifierName
-              (dependentDeclarationHead declaration)]
+              (dependentDeclarationBindingHead member)]
         ]
   assertEqual "datra contains exactly the seven named type declarations"
     [ "_Expr"
@@ -2471,27 +2486,15 @@ testDatraHost = do
     names
   assert "datra retains one unnamed native begin declaration"
     (case unnamed of
-      [declaration] -> case
-          dependentDeclarationImplementation declaration of
-        Types.NativeDependentDeclarationHook
-            Types.ExpressionBlockDeclarationHook -> True
+      [member] -> case dependentDeclarationBindingImplementation member of
+        EvaluatedDependentDeclarationImplementation
+            (Types.NativeDependentDeclarationHook
+              Types.ExpressionBlockDeclarationHook) -> True
         _ -> False
       _ -> False)
   mapM_ (assertNamedType host) names
-  family <- case Types.interpretedDependentDeclarationFamily host of
-    Nothing -> assertFailure "datra lost its declaration family" >> fail "unreachable"
-    Just available -> pure available
-  complete <- case Types.dependentDeclarationFamilyDeclarations family () of
-    Left failure -> assertFailure
-      ("datra family enumeration failed: " <> show failure) >> fail "unreachable"
-    Right declarations -> pure declarations
   assertEqual "complete family retains the unnamed descriptor" 8
     (length complete)
-  declaration <- case datraDeclaration of
-    Left failure -> assertFailure
-      ("datra declaration construction failed: " <> show failure)
-      >> fail "unreachable"
-    Right binding -> pure binding
   opened <- case evaluateClosedWithDeclarations [declaration]
       (ScopedExpression
         (IdentifierReference (SimpleIdentifierString "datra"))

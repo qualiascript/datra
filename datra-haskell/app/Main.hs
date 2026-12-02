@@ -264,7 +264,8 @@ runCommand commandValue =
         standardLibraryVisibility -> do
       let errorPath = errorPathFor input [outputPath, astPath]
       (sourceName, source) <- readInput input
-      modules <- loadRequestedModules sourceName modulePaths
+      modules <- loadRequestedModules
+        standardLibraryVisibility sourceName modulePaths
         >>= diagnosticOrFail locale errorPath
       parsed <- diagnosticOrFail locale errorPath
         (parseDatraSourceSyntax standardLibraryVisibility sourceName source)
@@ -283,7 +284,8 @@ runCommand commandValue =
         standardLibraryVisibility -> do
       let errorPath = errorPathFor input [outputPath]
       (sourceName, source) <- readInput input
-      modules <- loadRequestedModules sourceName modulePaths
+      modules <- loadRequestedModules
+        standardLibraryVisibility sourceName modulePaths
         >>= diagnosticOrFail locale errorPath
       parsed <- diagnosticOrFail locale errorPath
         (parseDatraSourceSyntax standardLibraryVisibility sourceName source)
@@ -298,7 +300,8 @@ runCommand commandValue =
     GenerateAst input modulePaths outputPath standardLibraryVisibility -> do
       let errorPath = errorPathFor input [outputPath]
       (sourceName, source) <- readInput input
-      modules <- loadRequestedModules sourceName modulePaths
+      modules <- loadRequestedModules
+        standardLibraryVisibility sourceName modulePaths
         >>= diagnosticOrFail English errorPath
       parsed <- diagnosticOrFail English errorPath
         (parseDatraSourceSyntax standardLibraryVisibility sourceName source)
@@ -314,7 +317,8 @@ runCommand commandValue =
       locatedExpression <-
         diagnosticOrFail locale errorPath
           (parseDatraAstLocatedWithSourceName sourceName source)
-      modules <- loadRequestedModules sourceName modulePaths
+      modules <- loadRequestedModules
+        standardLibraryVisibility sourceName modulePaths
         >>= diagnosticOrFail locale errorPath
       interpreted <- either (failWithOutput errorPath . renderDatraError locale) pure
         (executeLocatedWithModulesAndStandardLibraryVisibility

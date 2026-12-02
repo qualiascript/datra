@@ -404,6 +404,7 @@ executable datra-haskell
         ModuleInputs
         Evaluation.Closure
         Evaluation.Expression
+        Evaluation.Module
         Evaluation.Identifier
         Evaluation.Scope
         Evaluation.Scope.GenericProtection
@@ -486,6 +487,7 @@ test-suite datra-parsing-test
         DatraHost
         Evaluation.Closure
         Evaluation.Expression
+        Evaluation.Module
         Evaluation.Identifier
         Evaluation.Scope
         Evaluation.Scope.GenericProtection
@@ -554,6 +556,7 @@ test-suite datra-interpreting-test
         ModuleInputs
         Evaluation.Closure
         Evaluation.Expression
+        Evaluation.Module
         Evaluation.Identifier
         Evaluation.Scope
         Evaluation.Scope.GenericProtection

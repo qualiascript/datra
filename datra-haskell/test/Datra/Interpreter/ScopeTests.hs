@@ -64,8 +64,8 @@ import Evaluation.Expression
   , evaluateWithExpression
   , executeExpressionBlock
   , dependentDeclarationFamilyValueForBindings
-  , prepareModule
   )
+import Evaluation.Module (prepareModule)
 import Evaluation.Scope.DependentDeclarations
   ( dependentDeclarationsForValue )
 import Evaluation.Scope

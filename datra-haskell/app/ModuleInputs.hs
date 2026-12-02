@@ -9,23 +9,23 @@ import Data.Bifunctor qualified as Bifunctor
 import DatraLanguage.Diagnostics (Located (locatedValue))
 import DatraLanguage.Diagnostics.Application
   ( ModuleInputFailure (..))
-import Evaluation.Expression
+import Evaluation.Module
   ( installPreparedModules
   , prepareModule
   )
-import Evaluation.Scope (rootScope)
 import DatraTypes.Module
   ( ModuleImportMode (QualifiedModuleImport)
   , PreparedModules (PreparedModules)
   )
 import Interpreting.Source
   ( ModuleSource (..)
-  , StandardLibraryVisibility (NoStandardLibrary)
+  , StandardLibraryVisibility
   , emptyPreparedModules
   , parseDatraSourceSyntax
   , preparedModuleContains
   , rewriteParsedDatraSourceWithModules
   )
+import StandardLibrary (standardLibraryScope)
 import LibraryFiles (bundledLibrary)
 import System.Directory (canonicalizePath)
 import System.FilePath
@@ -41,32 +41,34 @@ data ModuleInput = ModuleInput
   }
 
 loadRequestedModules
-  :: FilePath
+  :: StandardLibraryVisibility
+  -> FilePath
   -> [FilePath]
   -> IO (Either ModuleInputFailure PreparedModules)
-loadRequestedModules origin requested = do
+loadRequestedModules visibility origin requested = do
   foldRequested (Right emptyPreparedModules) requested
   where
     foldRequested state [] = pure state
     foldRequested state (next : remaining) = do
       advanced <- case state of
         Left failure -> pure (Left failure)
-        Right prepared -> loadRequestedModule origin prepared next
+        Right prepared -> loadRequestedModule visibility origin prepared next
       foldRequested advanced remaining
 
 loadRequestedModule
-  :: FilePath
+  :: StandardLibraryVisibility
+  -> FilePath
   -> PreparedModules
   -> FilePath
   -> IO (Either ModuleInputFailure PreparedModules)
-loadRequestedModule origin prepared requested = do
+loadRequestedModule visibility origin prepared requested = do
   resolved <- resolveModuleInput origin requested
   pure $ do
     input <- resolved
     if preparedModuleContains
         (moduleInputIdentity input) prepared
       then Right prepared
-      else prepareModuleInput prepared input
+      else prepareModuleInput visibility prepared input
 
 resolveModuleInput
   :: FilePath
@@ -111,14 +113,15 @@ resolveFileModule origin requested = do
     forceText text = length text `seq` pure text
 
 prepareModuleInput
-  :: PreparedModules
+  :: StandardLibraryVisibility
+  -> PreparedModules
   -> ModuleInput
   -> Either ModuleInputFailure PreparedModules
-prepareModuleInput prepared input = do
+prepareModuleInput visibility prepared input = do
   parsed <- Bifunctor.first
     (ModuleParseFailed (moduleInputIdentity input))
     (parseDatraSourceSyntax
-      NoStandardLibrary
+      visibility
       (moduleInputIdentity input)
       (moduleInputSource input))
   located <- Bifunctor.first
@@ -127,9 +130,12 @@ prepareModuleInput prepared input = do
   let source = ModuleSource
         (moduleInputIdentity input)
         (locatedValue located)
+  standardLibrary <- Bifunctor.first
+    (ModulePreparationFailed (moduleInputIdentity input))
+    (standardLibraryScope visibility source)
   base <- Bifunctor.first
     (ModulePreparationFailed (moduleInputIdentity input))
-    (installPreparedModules prepared (rootScope source))
+    (installPreparedModules prepared standardLibrary)
   loaded <- Bifunctor.first
     (ModulePreparationFailed (moduleInputIdentity input))
     (prepareModule QualifiedModuleImport base source)

@@ -283,6 +283,9 @@ skipLeadingComments boundary = do
 
 -- Comments are lexical layout. Their contents are consumed to the enclosing
 -- line or expression boundary and never enter the syntax AST.
+-- TODO: A line comment must ignore enclosing expression delimiters until the
+-- physical line ends. Using @boundary@ here currently makes a @)@ inside the
+-- comment terminate it early, leaving the rest of the commented source active.
 sourceComment :: Parser () -> Parser ()
 sourceComment boundary = do
   _ <- char commentCharacter

@@ -16,10 +16,8 @@ import DatraTypes.Module
 import DatraTypes.Module.Source
 import DatraTypes.Scope (Scope)
 import DatraTypes.FunctionType (resolveGenericFunctionTypes)
-import Evaluation.Expression
-  ( installPreparedModules
-  , syntaxExpressionType
-  )
+import Evaluation.Expression (syntaxExpressionType)
+import Evaluation.Module (installPreparedModules)
 import Parsing (parseDatraRawLocatedWithSourceName)
 import StandardLibrary (standardLibraryScope)
 import SyntaxRewriting (rewriteResourceSyntaxLocated)
