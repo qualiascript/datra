@@ -5,8 +5,10 @@ import Data.List.NonEmpty (NonEmpty (..))
 import DatraTypes
   ( DynamicScopeLabel (..)
   , Decision (..)
+  , EvaluatedDependentDeclarationImplementation (..)
   , EvaluatedFunction (..)
   , FunctionFailure (NoApplicableFunctionAlternative)
+  , ModuleEvaluationFailure (ModuleRequiresIdentifierBinderFederation)
   , ScopeProtection (..)
   , ScopeProtectionPolicy (..)
   , InterpretedValue
@@ -14,6 +16,7 @@ import DatraTypes
       ( AmbiguousStrictImport
       , InconsistentShadowing
       , FunctionEvaluationFailed
+      , ModuleEvaluationFailed
       , OperationHasNoEffect
       , UnknownIdentifier
       )
@@ -24,9 +27,11 @@ import DatraTypes
   , makeAtlasMap
   , makeClosedExpression
   , makeExpressionBlock
+  , makeExpressionBlockValue
   , makeFunctionValue
   , makeFunctionSource
   , makeWithExpression
+  , interpretedExpressionBlock
   , naturalValue
   , neverValue
   , ReductionContext (UnrestrictedReduction)
@@ -34,15 +39,21 @@ import DatraTypes
 import DatraTypes.Evaluation
   ( BlockExecutionResult (..)
   )
+import DatraTypes.Module
+  ( ModuleImportMode (..)
+  , PreparedModule (..)
+  )
+import DatraTypes.Module.Source (ModuleSource (..))
 import Rendering (renderInterpretedValue)
 import DatraLanguage.AST
   ( DeclarationModifier (..)
   , DependentDeclaration (..)
   , Expression (..)
+  , IdentifierExpression (..)
   , SimpleIdentifierString (..)
   , literalIdentifierExpression
+  , literalIdentifierName
   )
-import DatraLanguage.AST.Syntax qualified as AST
 import DatraLanguage.ContextualDeclaration
   ( ContextualRole (ContextualIt, ContextualThis)
   , contextualAccessAt
@@ -50,11 +61,25 @@ import DatraLanguage.ContextualDeclaration
   )
 import Evaluation.Expression
   ( evaluateExpressionInScope
+  , evaluateWithExpression
   , executeExpressionBlock
+  , dependentDeclarationFamilyValueForBindings
   , interpretClosedExpression
-  , interpretClosedWithExpression
+  , prepareModule
   )
-import Evaluation.Scope (rootScope)
+import Evaluation.Scope.DependentDeclarations
+  ( dependentDeclarationsForValue )
+import Evaluation.Scope
+  ( evaluatedDependentDeclaration
+  , extendDependentDeclarations
+  , replaceDependentDeclarationLayer
+  , rootScope
+  )
+import DatraTypes.Scope
+  ( DeclarationLayerIdentity (ContextualDeclarationLayer)
+  , DependentDeclarationBinding (..)
+  , DependentDeclarationImplementation (..)
+  )
 import Evaluation.Scope.GenericProtection
 import Evaluation.Scope.Protection
 import Test.Tasty (TestTree, testGroup)
@@ -71,6 +96,7 @@ scopeTests =
     [ scopeProtectionTests
     , partBStandaloneTests
     , withExpressionTests
+    , modulePreparationTests
     , testGroup "contextual depth"
         [ programCase "this selects explicit declaration scopes"
             ( "yield begin middle := 20; "
@@ -335,7 +361,7 @@ withExpressionTests = testGroup "structural with strict imports"
       assertWithValue "6" (withExpression
         (Addition (ref "only_first") (ref "only_second")))
   , testCase "using overlap reports strict-import ambiguity" $ do
-      case interpretClosedWithExpression (withExpression (ref "x")) of
+      case evaluate (withExpression (ref "x")) of
         Left failure -> assertEqual "strict overlap"
           (AmbiguousStrictImport "x") failure
         Right value -> assertFailure
@@ -343,26 +369,174 @@ withExpressionTests = testGroup "structural with strict imports"
   , testCase "a higher local declaration wins over overlap" $ do
       assertWithValue "9" (withExpression
         (ScopedExpression
-          (AtlasMap [AST.assignment "x" (natural 9) (natural 9)])
+          (ref "local")
           (ref "x")))
+  , testCase "ordinary declaration lookup preserves a block value" $ do
+      case evaluateExpressionInScope blockScope (ref "block_source") of
+        Left failure -> assertFailure (show failure)
+        Right value -> assertBool "block was not executed"
+          (case interpretedExpressionBlock value of
+            Just _ -> True
+            Nothing -> False)
+  , testCase "an explicit block operand is executed by WithExpression" $ do
+      case evaluateWithExpression UnrestrictedReduction blockScope []
+          (makeWithExpression [ref "block_source"] (ref "only_first")) of
+        Left failure -> assertFailure (show failure)
+        Right value -> assertEqual "with block result"
+          "2" (renderInterpretedValue value)
   ]
   where
     withExpression body = makeWithExpression
-      [ namespace [("x", 1), ("only_first", 2)]
-      , namespace [("x", 3), ("only_second", 4)]
+      [ ref "first"
+      , ref "second"
       ]
       body
-    namespace members = AtlasMap
-      [ AST.assignment name (natural value) (natural value)
-      | (name, value) <- members
+    scope = extendDependentDeclarations
+      [ evaluatedDependentDeclaration "first"
+          (family [("x", 1), ("only_first", 2)])
+      , evaluatedDependentDeclaration "second"
+          (family [("x", 3), ("only_second", 4)])
+      , evaluatedDependentDeclaration "local" (family [("x", 9)])
       ]
+      (rootScope ())
+    blockValue = makeExpressionBlockValue
+      (makeExpressionBlock []
+        [ declaration "x" 1
+        , declaration "only_first" 2
+        ]
+        (ref "this"))
+    blockScope = replaceDependentDeclarationLayer
+      (ContextualDeclarationLayer ContextualIt)
+      [evaluatedDependentDeclaration "block_source" blockValue]
+      (rootScope ())
+    declaration name value = DependentDeclaration
+      (literalIdentifierExpression (SimpleIdentifierString name))
+      []
+      (natural value)
+    family members = either (error . show) id
+      (dependentDeclarationFamilyValueForBindings
+        [ evaluatedDependentDeclaration name (naturalValue value)
+        | (name, value) <- members
+        ])
     natural = EllipsisNatural
     ref = IdentifierReference . SimpleIdentifierString
+    evaluate = evaluateWithExpression
+      UnrestrictedReduction scope []
     assertWithValue expected expression =
-      case interpretClosedWithExpression expression of
+      case evaluate expression of
         Left failure -> assertFailure (show failure)
         Right value -> assertEqual "with result"
           expected (renderInterpretedValue value)
+
+modulePreparationTests :: TestTree
+modulePreparationTests = testGroup "module preparation"
+  [ testCase "unqualified import opens one singleton declaration" $ do
+      prepared <- requirePrepared UnqualifiedModuleImport
+        (family [evaluatedDependentDeclaration "Std" innerBlock])
+      assertEqual "opened inner declarations"
+        [Just "a", Just "b"]
+        (map bindingName (preparedModuleDeclarations prepared))
+  , testCase "qualified import evaluates and retains outer declarations" $ do
+      prepared <- requirePrepared QualifiedModuleImport
+        (family [evaluatedDependentDeclaration "Std" innerBlock])
+      case preparedModuleDeclarations prepared of
+        [preparedDeclaration] -> do
+          assertEqual "retained outer name" (Just "Std")
+            (bindingName preparedDeclaration)
+          value <- requireBindingValue preparedDeclaration
+          opened <- either
+            (\failure -> assertFailure (show failure) >> fail "unreachable")
+            pure
+            (dependentDeclarationsForValue value)
+          assertEqual "qualified declaration value was evaluated"
+            [Just "a", Just "b"] (map bindingName opened)
+        declarations -> assertFailure
+          ("expected one qualified declaration, received "
+            <> show (length declarations))
+  , testCase "unqualified import rejects several declarations" $ do
+      assertPreparationFailure UnqualifiedModuleImport
+        (family
+          [ evaluatedDependentDeclaration "Std1" innerBlock
+          , evaluatedDependentDeclaration "Std2" innerBlock
+          ])
+        (ModuleEvaluationFailed ModuleRequiresIdentifierBinderFederation)
+  , testCase "qualified import keeps several declarations" $ do
+      prepared <- requirePrepared QualifiedModuleImport
+        (family
+          [ evaluatedDependentDeclaration "Std1" innerBlock
+          , evaluatedDependentDeclaration "Std2" innerBlock
+          ])
+      assertEqual "qualified outer declarations"
+        [Just "Std1", Just "Std2"]
+        (map bindingName (preparedModuleDeclarations prepared))
+  , testCase "unqualified import rejects one multi-rule declaration" $ do
+      assertPreparationFailure UnqualifiedModuleImport
+        (family [multiRuleDeclaration])
+        (ModuleEvaluationFailed ModuleRequiresIdentifierBinderFederation)
+  , testCase "qualified import preserves one multi-rule declaration" $ do
+      prepared <- requirePrepared QualifiedModuleImport
+        (family [multiRuleDeclaration])
+      case preparedModuleDeclarations prepared of
+        [preparedDeclaration] -> assertEqual "multi-rule head"
+          (dependentDeclarationBindingHead multiRuleDeclaration)
+          (dependentDeclarationBindingHead preparedDeclaration)
+        declarations -> assertFailure
+          ("expected one multi-rule declaration, received "
+            <> show (length declarations))
+  ]
+  where
+    ref = IdentifierReference . SimpleIdentifierString
+    natural = EllipsisNatural
+    sourceDeclaration name value = DependentDeclaration
+      (literalIdentifierExpression (SimpleIdentifierString name))
+      []
+      (natural value)
+    innerBlock = makeExpressionBlockValue
+      (makeExpressionBlock []
+        [ sourceDeclaration "a" 1
+        , sourceDeclaration "b" 2
+        ]
+        (ref "this"))
+    multiRuleDeclaration = DependentDeclarationBinding
+      { dependentDeclarationBindingHead = IdentifierExpressionBody
+          (EitherType
+            (AsciiStringLiteral "first syntax")
+            (AsciiStringLiteral "second syntax"))
+      , dependentDeclarationBindingModifiers = []
+      , dependentDeclarationBindingImplementation =
+          EvaluatedDependentDeclarationImplementation
+            (InterpretedDependentDeclarationValue innerBlock)
+      , dependentDeclarationBindingDefinition = Nothing
+      }
+    family declarations = either (error . show) id
+      (dependentDeclarationFamilyValueForBindings declarations)
+    moduleScope exports = replaceDependentDeclarationLayer
+      (ContextualDeclarationLayer ContextualIt)
+      [ evaluatedDependentDeclaration "module_block" outerBlock
+      , evaluatedDependentDeclaration "module_exports" exports
+      ]
+      (rootScope ())
+    outerBlock = makeExpressionBlockValue
+      (makeExpressionBlock [] [] (ref "module_exports"))
+    prepare mode exports = prepareModule mode (moduleScope exports)
+      (ModuleSource "scope-test.datra" (ref "module_block"))
+    requirePrepared mode exports = case prepare mode exports of
+      Left failure -> assertFailure (show failure) >> fail "unreachable"
+      Right prepared -> pure prepared
+    assertPreparationFailure mode exports expected =
+      case prepare mode exports of
+        Left failure -> assertEqual "module preparation failure"
+          expected failure
+        Right _ -> assertFailure "module preparation unexpectedly succeeded"
+    bindingName importedBinding = simpleIdentifierStringText <$>
+      literalIdentifierName
+        (dependentDeclarationBindingHead importedBinding)
+    requireBindingValue importedBinding =
+      case dependentDeclarationBindingImplementation importedBinding of
+        EvaluatedDependentDeclarationImplementation
+            (InterpretedDependentDeclarationValue value) -> pure value
+        _ -> assertFailure "expected an evaluated declaration value"
+          >> fail "unreachable"
 
 partBStandaloneTests :: TestTree
 partBStandaloneTests = testGroup "unified declaration scopes"

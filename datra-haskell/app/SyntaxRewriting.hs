@@ -11,10 +11,6 @@ module SyntaxRewriting
 import Control.Applicative ((<|>))
 import Data.Map.Strict qualified as Map
 import DatraLanguage.AST
-import DatraLanguage.Application
-  ( applicationFrom
-  , applicationSpine
-  )
 import DatraLanguage.Diagnostics.Application
   ( CandidateRejectionReason (..)
   , SyntaxRewriteFailure (..)
@@ -32,13 +28,14 @@ import DatraTypes
 import DatraTypes.Scope
   ( DeclarationLayerImportPolicy (..), Scope )
 import Evaluation.Scope
-  ( scopeDependentDeclarationBranches
+  ( extendImportedDependentDeclarations
+  , scopeDependentDeclarationBranches
   , scopedDependentDeclarationBranchFamilyScope
   , scopedDependentDeclarationBranchValue
   )
 import Evaluation.Scope.DependentDeclarations
   ( enterDependentDeclarationScope
-  , openDependentDeclarationScope
+  , dependentDeclarationsForValue
   , predeclareDependentDeclarationLets
   , publishDependentDeclaration
   )
@@ -346,8 +343,7 @@ rewriteScope evaluate environment locus = case locus of
       ScopedExpression source _ ->
         [ environment
         , enterDependentDeclarationScope Nothing
-            (openDependentDeclarationScope
-              evaluate PreferentialImport environment source)
+            (openScopedSource evaluate environment source)
         ]
       _ -> map (const environment)
         (expressionChildren expressionValue)
@@ -374,10 +370,18 @@ publishChild environment parent cursor result = Right $ case parent of
   MapSequence {} -> publishDependentDeclaration entry environment
   FunctionBody declarations _
     | cursor < length declarations ->
-        publishDependentDeclaration entry environment
+        (publishDependentDeclaration entry environment)
   _ -> Nothing
   where
     entry = rewriteResultExpression result
+
+openScopedSource :: SyntaxEvaluator -> Scope -> Expression -> Scope
+openScopedSource evaluate environment source = case
+    evaluate environment source >>= either (const Nothing) Just
+      . dependentDeclarationsForValue of
+  Just declarations -> extendImportedDependentDeclarations
+    PreferentialImport declarations environment
+  Nothing -> environment
 
 structuralCandidatesFor
   :: SyntaxEvaluator
@@ -418,8 +422,8 @@ declaredCandidatesFor
   -> Scope
   -> Expression
   -> [StructuralCandidate]
-declaredCandidatesFor evaluate environment value =
-    enumerate environment value <> scopedCandidates
+declaredCandidatesFor _ environment value =
+    enumerate environment value
   where
     enumerate selectedEnvironment selectedValue = concat
       [ enumerateDeclarationStructuralCandidates
@@ -427,10 +431,3 @@ declaredCandidatesFor evaluate environment value =
       | (branch, importPolicy, layer) <-
           scopeDependentDeclarationBranches selectedEnvironment
       ]
-    scopedCandidates = case applicationSpine value of
-      (ScopedExpression source body, arguments@(_ : _)) ->
-        let scopedEnvironment = openDependentDeclarationScope
-              evaluate PreferentialImport environment source
-            scopedValue = applicationFrom (body : arguments)
-        in enumerate scopedEnvironment scopedValue
-      _ -> []

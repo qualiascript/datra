@@ -38,7 +38,6 @@ module Evaluation.Expression
   , interpretedMapValueAt
   , executeExpressionBlock
   , openExpressionDeclarations
-  , demandValue
   -- Stateless evaluation capabilities used while source rewriting derives
   -- syntax visibility directly from Scope.
   , syntaxExpressionType
@@ -187,8 +186,7 @@ interpretExpressionReason expressionValue =
 interpretClosedExpression :: Expression -> Either InterpretingError InterpretedValue
 interpretClosedExpression expressionValue =
   let scope = rootScope expressionValue
-  in evalInScope scope [] expressionValue >>= demandValue
-    UnrestrictedReduction scope []
+  in evaluateExpressionInScope scope expressionValue
 
 interpretClosedWithDeclarations
   :: [DependentDeclarationBinding]
@@ -196,8 +194,7 @@ interpretClosedWithDeclarations
   -> Either InterpretingError InterpretedValue
 interpretClosedWithDeclarations declarations expressionValue =
   let scope = extendDependentDeclarations declarations (rootScope expressionValue)
-  in evalInScope scope [] expressionValue >>= demandValue
-    UnrestrictedReduction scope []
+  in evaluateExpressionInScope scope expressionValue
 
 interpretClosedWithExpression
   :: WithExpression
@@ -206,7 +203,6 @@ interpretClosedWithExpression withExpression =
   let scope = rootScope withExpression
   in evaluateWithExpression
       UnrestrictedReduction scope [] withExpression
-      >>= demandValue UnrestrictedReduction scope []
 
 interpretWithModules
   :: PreparedModules
@@ -545,18 +541,6 @@ executeExpressionBlock reduction scope resolving block = do
           (scopeDependentDeclarationLayers scope)
       }
 
-demandValue
-  :: ReductionContext
-  -> Scope
-  -> ResolutionStack
-  -> InterpretedValue
-  -> Either InterpretingError InterpretedValue
-demandValue reduction scope resolving value =
-  case interpretedExpressionBlock value of
-    Nothing -> Right value
-    Just block -> blockExecutionValue <$>
-      executeExpressionBlock reduction scope resolving block
-
 openExpressionDeclarations
   :: DeclarationLayerImportPolicy
   -> Scope
@@ -564,7 +548,6 @@ openExpressionDeclarations
   -> Either InterpretingError Scope
 openExpressionDeclarations policy scope operand = do
   value <- evaluateExpressionInScope scope operand
-    >>= demandValue UnrestrictedReduction scope []
   declarations <- dependentDeclarationsForValue value
   pure (extendImportedDependentDeclarations policy declarations scope)
 
@@ -576,8 +559,12 @@ evaluateWithExpression
   -> Either InterpretingError InterpretedValue
 evaluateWithExpression reduction scope resolving withExpression = do
   let operands = nub (withExpressionOperands withExpression)
-      evaluate operand = evalInScopeWith reduction scope resolving operand
-        >>= demandValue reduction scope resolving
+      evaluate operand = do
+        value <- evalInScopeWith reduction scope resolving operand
+        case interpretedExpressionBlock value of
+          Nothing -> Right value
+          Just block -> blockExecutionValue <$>
+            executeExpressionBlock reduction scope resolving block
   sources <- traverse evaluate operands
   runProtectedOperation (scopeActivation scope) sources $ \actuals -> do
     declarations <- traverse dependentDeclarationsForValue actuals
@@ -776,19 +763,19 @@ interpretExpressionWith reduction scope resolving expressionValue =
                   applyFunction
                     (scopeActivation scope) reduction actualCallable input
                 _ -> Right (neverValue, Nothing)
-      case interpretDemanded function of
+      case interpret function of
         Left failure -> Left failure
         Right callable -> case dependentDeclarationBranchApplication callable of
           Just branchApplication -> case branchApplication of
             ApplyInterpretedDeclarationBranch implementation -> do
-              supplied <- interpretDemanded argument
+              supplied <- interpret argument
               applyEvaluated implementation supplied
             InvokeNativeDeclarationBranch preparedCaptures hook -> do
               captures <- declarationApplicationCaptures
                 preparedCaptures argument
               invokeNativeDependentDeclarationHook hook captures
           Nothing -> do
-            supplied <- interpretDemanded argument
+            supplied <- interpret argument
             applyEvaluated callable supplied
     DeclarationExpression _ -> Left OperationHasNoEffect
     LineBreak -> Left (UnknownIdentifier "\\n")
@@ -824,7 +811,7 @@ interpretExpressionWith reduction scope resolving expressionValue =
     SafeOverload defaults supplied ->
       binary safeOverloadValues defaults supplied
     ScopedExpression operand body -> do
-      source <- interpretDemanded operand
+      source <- interpret operand
       runProtectedOperation protection [source] $ \actuals ->
         case actuals of
           [actual] -> enterOpenedScope expressionValue
@@ -858,8 +845,6 @@ interpretExpressionWith reduction scope resolving expressionValue =
   where
     protection = scopeActivation scope
     interpret = evalInScopeWith reduction scope resolving
-    interpretDemanded expression = interpret expression
-      >>= demandValue reduction scope resolving
     declarationApplicationCaptures preparedCaptures argument =
       let expected = length preparedCaptures
       in case expected of
@@ -918,21 +903,21 @@ interpretExpressionWith reduction scope resolving expressionValue =
               Right (dependentArgumentTemplateTypeValue
                 familyKey identifier nameFamily typeAnnotation)
     unary operation operand = do
-      value <- interpretDemanded operand
+      value <- interpret operand
       runProtectedOperation protection [value] $ \actuals ->
         case actuals of
           [actual] -> operation actual
           _ -> Right neverValue
     binary operation left right = do
-      leftValue <- interpretDemanded left
-      rightValue <- interpretDemanded right
+      leftValue <- interpret left
+      rightValue <- interpret right
       runProtectedOperation protection [leftValue, rightValue] $ \actuals ->
         case actuals of
           [actualLeft, actualRight] -> operation actualLeft actualRight
           _ -> Right neverValue
     checkedConcatenation rejection comparison left right = do
-      leftValue <- interpretDemanded left
-      rightValue <- interpretDemanded right
+      leftValue <- interpret left
+      rightValue <- interpret right
       runProtectedOperation protection [leftValue, rightValue] $ \actuals ->
         case actuals of
           [actualLeft, actualRight] -> do
@@ -946,7 +931,7 @@ interpretExpressionWith reduction scope resolving expressionValue =
             if equivalent then Left rejection else Right result
           _ -> Right neverValue
     checkedUnary operation operand = do
-      value <- interpretDemanded operand
+      value <- interpret operand
       runProtectedOperationWithContract
         protection
         genericOperationResultDecision
@@ -956,8 +941,8 @@ interpretExpressionWith reduction scope resolving expressionValue =
             [actual] -> checkedResult (operation actual)
             _ -> Right (neverValue, Nothing)
     checkedBinary operation left right = do
-      leftValue <- interpretDemanded left
-      rightValue <- interpretDemanded right
+      leftValue <- interpret left
+      rightValue <- interpret right
       runProtectedOperationWithContract
         protection
         genericOperationResultDecision
@@ -1915,9 +1900,15 @@ prepareModule mode base (ModuleSource path expression) = do
   yielded <- executeExpressionInScope base expression
   declarations <- dependentDeclarationsForValue yielded
   selected <- case mode of
-    QualifiedModuleImport -> Right declarations
+    QualifiedModuleImport -> traverse
+      (prepareImportedDeclaration base)
+      declarations
     UnqualifiedModuleImport -> case declarations of
-      [declaration] -> Right [declaration]
+      [declaration]
+        | Just _ <- dependentDeclarationBindingName declaration -> do
+            prepared <- prepareImportedDeclaration base declaration
+            value <- importedDeclarationValue prepared
+            dependentDeclarationsForValue value
       _ -> Left (ModuleEvaluationFailed
         ModuleRequiresIdentifierBinderFederation)
   pure PreparedModule
@@ -1925,6 +1916,34 @@ prepareModule mode base (ModuleSource path expression) = do
     , preparedModuleImportMode = mode
     , preparedModuleDeclarations = selected
     }
+
+prepareImportedDeclaration
+  :: Scope
+  -> DependentDeclarationBinding
+  -> Either InterpretingError DependentDeclarationBinding
+prepareImportedDeclaration scope declaration =
+  case dependentDeclarationBindingImplementation declaration of
+    EvaluatedDependentDeclarationImplementation
+        (InterpretedDependentDeclarationValue value) -> do
+      prepared <- case interpretedExpressionBlock value of
+        Nothing -> Right value
+        Just block -> blockExecutionValue <$>
+          executeExpressionBlock UnrestrictedReduction scope [] block
+      pure declaration
+        { dependentDeclarationBindingImplementation =
+            EvaluatedDependentDeclarationImplementation
+              (InterpretedDependentDeclarationValue prepared)
+        }
+    _ -> Right declaration
+
+importedDeclarationValue
+  :: DependentDeclarationBinding
+  -> Either InterpretingError InterpretedValue
+importedDeclarationValue declaration =
+  case dependentDeclarationBindingImplementation declaration of
+    EvaluatedDependentDeclarationImplementation
+        (InterpretedDependentDeclarationValue value) -> Right value
+    _ -> Left (ModuleEvaluationFailed ModuleRequiresNamedExports)
 
 evaluateLookup
   :: ReductionContext
@@ -3203,8 +3222,7 @@ evaluateMaterializedDeclaration reduction captured resolving implementation
       input
       supplied
       implementationValue
-  payload <- demandValue reduction implementationScope resolving unapplied
-  attachDeclarationSyntax template payload
+  attachDeclarationSyntax template unapplied
   where
     contextualCapture (capture, value) =
       case captureName of

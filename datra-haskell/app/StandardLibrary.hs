@@ -4,9 +4,7 @@ module StandardLibrary
   , preparedStandardLibrary
   ) where
 
-import Data.Bifunctor qualified as Bifunctor
 import DatraHost (datraDeclaration)
-import DatraLanguage.AST (identifierExpressionExpression)
 import DatraLanguage.Diagnostics
   ( Located (Located, locatedValue)
   , withoutSourceSpan
@@ -21,13 +19,9 @@ import DatraTypes.FunctionType (resolveGenericFunctionTypes)
 import DatraTypes.Module
 import DatraTypes.Module.Source (ModuleSource (ModuleSource))
 import DatraTypes.Scope
-  ( DeclarationLayerImportPolicy (PreferentialImport)
-  , DependentDeclarationBinding (dependentDeclarationBindingHead)
-  , Scope
-  )
+  ( Scope )
 import Evaluation.Expression
   ( installPreparedModules
-  , openExpressionDeclarations
   , prepareModule
   , syntaxExpressionType
   )
@@ -48,25 +42,26 @@ standardLibraryScope
   -> Either InterpretingError Scope
 standardLibraryScope visibility salt = case visibility of
   NoStandardLibrary -> Right (rootScope salt)
-  QualifiedStandardLibrary -> install False
-  AllStandardLibrary -> install True
+  QualifiedStandardLibrary -> install preparedQualifiedStandardLibrary
+  AllStandardLibrary -> install preparedStandardLibrary
   where
-    install openContents = do
-      prepared <- preparedStandardLibrary
-      qualified <- installPreparedModules
+    install preparedModule = do
+      prepared <- preparedModule
+      installPreparedModules
         (PreparedModules [prepared]) (rootScope salt)
-      if openContents
-        then case preparedModuleDeclarations prepared of
-          [declaration] -> openExpressionDeclarations PreferentialImport
-            qualified
-            (identifierExpressionExpression
-              (dependentDeclarationBindingHead declaration))
-          _ -> Left (ModuleEvaluationFailed
-            ModuleRequiresIdentifierBinderFederation)
-        else Right qualified
 
 preparedStandardLibrary :: Either InterpretingError PreparedModule
-preparedStandardLibrary = do
+preparedStandardLibrary = prepareStandardLibrary UnqualifiedModuleImport
+{-# NOINLINE preparedStandardLibrary #-}
+
+preparedQualifiedStandardLibrary :: Either InterpretingError PreparedModule
+preparedQualifiedStandardLibrary = prepareStandardLibrary QualifiedModuleImport
+{-# NOINLINE preparedQualifiedStandardLibrary #-}
+
+prepareStandardLibrary
+  :: ModuleImportMode
+  -> Either InterpretingError PreparedModule
+prepareStandardLibrary mode = do
   Located sourceSpan raw <- either parseFailure Right
     (parseDatraRawLocatedWithSourceName standardLibraryFileName sourceText)
   host <- datraDeclaration
@@ -77,11 +72,10 @@ preparedStandardLibrary = do
     Right
     (rewriteResourceSyntaxLocated syntaxExpressionType base locatedRaw)
   let resolved = resolveGenericFunctionTypes (locatedValue rewritten)
-  prepareModule UnqualifiedModuleImport base
+  prepareModule mode base
     (ModuleSource standardLibraryFileName resolved)
   where
     sourceText = requiredBundledLibrarySource standardLibraryFileName
     parseFailure failure = Left (ModuleEvaluationFailed
       (StandardLibraryParseFailure standardLibraryFileName
         (renderDatraError English (withoutSourceSpan failure))))
-{-# NOINLINE preparedStandardLibrary #-}

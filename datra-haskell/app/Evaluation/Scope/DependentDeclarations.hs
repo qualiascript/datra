@@ -2,7 +2,6 @@ module Evaluation.Scope.DependentDeclarations
   ( enterDependentDeclarationScope
   , publishDependentDeclaration
   , predeclareDependentDeclarationLets
-  , openDependentDeclarationScope
   , dependentDeclarationsForValue
   , dependentDeclarationFamilyValue
   ) where
@@ -56,19 +55,6 @@ predeclareDependentDeclarationLets entries scope = foldl publish scope entries
       | maybe False dependentDeclarationIsLet (dependentDeclaration entry) =
           maybe current id (publishDependentDeclaration entry current)
       | otherwise = current
-
-openDependentDeclarationScope
-  :: (Scope -> Expression -> Maybe InterpretedValue)
-  -> DeclarationLayerImportPolicy
-  -> Scope
-  -> Expression
-  -> Scope
-openDependentDeclarationScope evaluate policy enclosing source =
-  case evaluate enclosing source >>= either (const Nothing) Just
-      . dependentDeclarationsForValue of
-    Just declarations ->
-      extendImportedDependentDeclarations policy declarations enclosing
-    Nothing -> enclosing
 
 -- | The one value-level scope-opening boundary. A value is openable exactly
 -- when it carries the declaration-family capability produced by @this@ (or a

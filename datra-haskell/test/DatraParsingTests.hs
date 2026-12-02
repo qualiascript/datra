@@ -91,7 +91,14 @@ import DatraTypes.FunctionType
   , prepareFunctionDomainExpression
   )
 import DatraTypes (anyTypeValue)
-import Evaluation.Scope (rootScope)
+import Evaluation.Expression
+  ( dependentDeclarationFamilyValueForBindings
+  , syntaxExpressionType
+  )
+import Evaluation.Scope
+  ( evaluatedDependentDeclaration
+  , rootScope
+  )
 import Evaluation.Scope.DependentDeclarations (publishDependentDeclaration)
 import SyntaxRewriting (rewriteStandaloneSyntax)
 import StringInterpolation
@@ -151,6 +158,18 @@ testTree =
         testDependentDeclarationBranchOperations
     , testCase "declaration-owned rewriting"
         testDeclarationOwnedRewriting
+    , testGroup "rewrite stack scope transitions"
+        [ testCase "ordinary declarations wake earlier uses"
+            testRewritePublicationOrder
+        , testCase "let declarations are visible block-wide"
+            testRewriteBlockWideLet
+        , testCase "function bodies publish declarations before their result"
+            testRewriteFunctionBodyScope
+        , testCase "scoped sources open only after finalization"
+            testRewriteFinalizedScopedSource
+        , testCase "non-openable scoped sources stay closed"
+            testRewriteInvalidScopedSource
+        ]
     , testGroup "template parsing"
         [ testCase "quoted string templates" testStringTemplateParsing
         , testCase "literal templates" testLiteralTemplateParsing
@@ -274,6 +293,96 @@ testDeclarationOwnedRewriting = do
       Right actual -> assertEqual
         "rewriting applies the selected declaration descriptor"
         expected actual
+
+testRewritePublicationOrder :: IO ()
+testRewritePublicationOrder = assertRewritten
+  "ordinary declaration publication wakes earlier held uses"
+  (AtlasMap
+    [ unresolvedCall "apply" (natural 1)
+    , DeclarationExpression (sourceRule [] "apply")
+    , unresolvedCall "apply" (natural 2)
+    ])
+  (AtlasMap
+    [ resolvedCall "apply" (natural 1)
+    , DeclarationExpression (sourceRule [] "apply")
+    , resolvedCall "apply" (natural 2)
+    ])
+
+testRewriteBlockWideLet :: IO ()
+testRewriteBlockWideLet = assertRewritten
+  "let declarations remain visible throughout their containing block"
+  (AtlasMap
+    [ unresolvedCall "apply" (natural 1)
+    , DeclarationExpression (sourceRule [DeclarationLet] "apply")
+    ])
+  (AtlasMap
+    [ resolvedCall "apply" (natural 1)
+    , DeclarationExpression (sourceRule [DeclarationLet] "apply")
+    ])
+
+testRewriteFunctionBodyScope :: IO ()
+testRewriteFunctionBodyScope = assertRewritten
+  "function declarations remain visible to the result"
+  (FunctionBody
+    [sourceRule [] "apply"]
+    (unresolvedCall "apply" (natural 1)))
+  (FunctionBody
+    [sourceRule [] "apply"]
+    (resolvedCall "apply" (natural 1)))
+
+testRewriteFinalizedScopedSource :: IO ()
+testRewriteFinalizedScopedSource = do
+  let namespace = ref "namespace"
+      family = either (error . show) id
+        (dependentDeclarationFamilyValueForBindings
+          [evaluatedDependentDeclaration "apply" anyTypeValue])
+      evaluate selected expressionValue
+        | expressionValue == namespace = Just family
+        | otherwise = syntaxExpressionType selected expressionValue
+      scoped = ScopedExpression namespace
+        (unresolvedCall "apply" (natural 1))
+      outside = unresolvedCall "apply" (natural 2)
+  case rewriteStandaloneSyntax evaluate (rootScope (AtlasMap []))
+      (AtlasMap [scoped, outside]) of
+    Left failure -> assertFailure
+      ("scoped-source rewrite failed: " <> show failure)
+    Right actual -> assertEqual
+      "the finalized source opens declarations only for its scoped body"
+      (AtlasMap
+        [ ScopedExpression namespace (resolvedCall "apply" (natural 1))
+        , outside
+        ])
+      actual
+
+testRewriteInvalidScopedSource :: IO ()
+testRewriteInvalidScopedSource = assertRewritten
+  "a non-openable scoped source does not invent a declaration scope"
+  (ScopedExpression (natural 0) (unresolvedCall "apply" (natural 1)))
+  (ScopedExpression (natural 0) (unresolvedCall "apply" (natural 1)))
+
+assertRewritten :: String -> Expression -> Expression -> IO ()
+assertRewritten description source expected =
+  case rewriteStandaloneSyntax syntaxExpressionType (rootScope source) source of
+    Left failure -> assertFailure
+      (description <> " failed: " <> show failure)
+    Right actual -> assertEqual description expected actual
+
+sourceRule
+  :: [DeclarationModifier]
+  -> String
+  -> DependentDeclaration Expression Expression
+sourceRule modifiers name = DependentDeclaration
+  { dependentDeclarationHead = literalIdentifierExpression
+      (SimpleIdentifierString name)
+  , dependentDeclarationModifierApplications = modifiers
+  , dependentDeclarationImplementation = natural 0
+  }
+
+unresolvedCall :: String -> Expression -> Expression
+unresolvedCall name argument = UnresolvedApplication [ref name, argument]
+
+resolvedCall :: String -> Expression -> Expression
+resolvedCall name argument = FunctionApplication (ref name) argument
 
 testStringTemplateParsing :: IO ()
 testStringTemplateParsing = do
