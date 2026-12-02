@@ -6,11 +6,8 @@ module Evaluation.Module
   , installPreparedModules
   ) where
 
-import Control.Monad (foldM)
 import DatraLanguage.AST
-  ( SimpleIdentifierString (simpleIdentifierStringText)
-  , literalIdentifierName
-  )
+  ( literalIdentifierName )
 import DatraTypes
 import DatraTypes.Evaluation
   ( BlockExecutionResult (blockExecutionValue) )
@@ -25,23 +22,19 @@ import Evaluation.Scope
   ( extendImportedDependentDeclarations )
 import Evaluation.Scope.DependentDeclarations
   ( dependentDeclarationsForValue )
+import Debug.Trace (trace)
 
 installPreparedModules
   :: PreparedModules
   -> Scope
   -> Either InterpretingError Scope
 installPreparedModules (PreparedModules modules) base =
-  foldM installPreparedModule base modules
-
-installPreparedModule
-  :: Scope
-  -> PreparedModule
-  -> Either InterpretingError Scope
-installPreparedModule scope prepared = Right
-  (extendImportedDependentDeclarations
-    PreferentialImport
-    (preparedModuleDeclarations prepared)
-    scope)
+  Right (foldl install base modules)
+  where
+    install scope prepared = extendImportedDependentDeclarations
+      PreferentialImport
+      (preparedModuleDeclarations prepared)
+      scope
 
 prepareModule
   :: ModuleImportMode
@@ -49,18 +42,25 @@ prepareModule
   -> ModuleSource
   -> Either InterpretingError PreparedModule
 prepareModule mode base (ModuleSource path expression) = do
-  yielded <- executeExpressionInScope base expression
-  declarations <- dependentDeclarationsForValue yielded
+  yielded <- trace "module: execute-source"
+    (executeExpressionInScope base expression)
+  declarations <- trace "module: enumerate-source"
+    (dependentDeclarationsForValue yielded)
   selected <- case mode of
-    QualifiedModuleImport -> traverse
+    QualifiedModuleImport -> trace "module: prepare-qualified" $ traverse
       (prepareImportedDeclaration base)
       declarations
-    UnqualifiedModuleImport -> case declarations of
+    UnqualifiedModuleImport -> trace "module: prepare-unqualified" $
+      case declarations of
       [declaration]
-        | Just _ <- dependentDeclarationBindingName declaration -> do
-            prepared <- prepareImportedDeclaration base declaration
-            value <- importedDeclarationValue prepared
-            dependentDeclarationsForValue value
+        | Just _ <- literalIdentifierName
+            (dependentDeclarationBindingHead declaration) -> do
+            prepared <- trace "module: prepare-outer"
+              (prepareImportedDeclaration base declaration)
+            value <- trace "module: outer-value"
+              (importedDeclarationValue prepared)
+            trace "module: enumerate-inner"
+              (dependentDeclarationsForValue value)
       _ -> Left (ModuleEvaluationFailed
         ModuleRequiresIdentifierBinderFederation)
   pure PreparedModule
@@ -68,13 +68,6 @@ prepareModule mode base (ModuleSource path expression) = do
     , preparedModuleImportMode = mode
     , preparedModuleDeclarations = selected
     }
-
-dependentDeclarationBindingName
-  :: DependentDeclarationBinding
-  -> Maybe String
-dependentDeclarationBindingName binding =
-  simpleIdentifierStringText <$>
-    literalIdentifierName (dependentDeclarationBindingHead binding)
 
 prepareImportedDeclaration
   :: Scope

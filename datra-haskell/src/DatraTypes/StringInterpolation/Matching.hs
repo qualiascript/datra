@@ -15,11 +15,7 @@ import DatraLanguage.Application
   )
 import DatraLanguage.AST
   ( Expression (..) )
-import DatraLanguage.AST.Source (renderSourceExpression)
-import DatraLanguage.ConcreteSyntax
-  ( isSourceLineBreakCharacter
-  , sourceSpaceCharacter
-  )
+import DatraLanguage.AST.Source (renderLogicalSourceExpression)
 import StringInterpolation
   ( DeclarativeMatcherPlan (..)
   , DeclarativeCapture (..)
@@ -109,7 +105,7 @@ literalExpressionCaptures parser (LiteralExpressionPattern parts) source =
   [ zip (map StringExpressionCapture captureKinds) selected
   | selected <- runIdentity
       (matchExactSegments view decode parts
-        (logicalWhitespace (renderSourceExpression source)))
+        (renderLogicalSourceExpression source))
   ]
   where
     captureKinds =
@@ -118,13 +114,9 @@ literalExpressionCaptures parser (LiteralExpressionPattern parts) source =
       ]
     view partValue = case partValue of
       LiteralExpressionPatternLiteral literal ->
-        Right (logicalWhitespace literal)
+        Right literal
       LiteralExpressionPatternCapture capture -> Left capture
     decode = decodeCapture parser
-    logicalWhitespace = map (\character ->
-      if isSourceLineBreakCharacter character
-        then sourceSpaceCharacter
-        else character)
 
 decodeCapture
   :: Applicative f

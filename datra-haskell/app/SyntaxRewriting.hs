@@ -74,6 +74,7 @@ import SyntaxRewriting.Stack
   ( RewriteStackOperations (..)
   , runRewriteStack
   )
+import Debug.Trace (trace)
 
 prepareSelectedDeclarationApplication
   :: SelectedCandidate
@@ -176,7 +177,9 @@ runStructuralCandidates evaluate sourceSpan environment source =
           candidateRejectionAt
             sourceSpan details
       }
-    finalizeOrdinary selectedContext rawExpression = case expressionValue of
+    finalizeOrdinary selectedContext rawExpression = trace
+      ("rewrite-finalize: " <> take 160 (show rawExpression)) $
+      case expressionValue of
       FunctionApplication _ Skip -> Left AmbiguousBareSkipApplication
       _ -> Right RewriteResult
         { rewriteResultExpression = expressionValue

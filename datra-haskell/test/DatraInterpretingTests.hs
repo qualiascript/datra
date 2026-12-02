@@ -45,8 +45,7 @@ import DatraLanguage.AST.Syntax
   , (~>)
   )
 import DatraLanguage.AST.Syntax qualified as AST
-import DatraTypes qualified as Types
-import Evaluation.Expression
+import DatraTypes
   ( InterpretedValue
   , InterpretedValueKind (..)
   , InterpretingError (..)
@@ -60,6 +59,7 @@ import Evaluation.Expression
   , interpretedRangeDescription
   , interpretedValueKind
   )
+import DatraTypes qualified as Types
 import Interpreting.Source
   ( StandardLibraryVisibility (AllStandardLibrary, NoStandardLibrary)
   , emptyPreparedModules
@@ -2556,7 +2556,7 @@ testPresentationBoundary = do
     (case selectValuePresentation containingBlock of
       Left (PresentationUnavailable Types.MapValueKind) -> True
       _ -> False)
-  assert "source declarations use the narrow val materialization rule"
+  assert "source declarations use the narrow val evaluation rule"
     (case selectedVal of
       Right selected ->
         renderInterpretedValueResult selected == Right "Seven"

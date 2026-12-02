@@ -50,7 +50,10 @@ import DatraLanguage.AST.Syntax
   )
 import DatraLanguage.AST.Syntax qualified as AST
 import DatraLanguage.AST.Reserved qualified as Reserved
-import DatraLanguage.AST.Source (renderSourceExpression)
+import DatraLanguage.AST.Source
+  ( renderLogicalSourceExpression
+  , renderSourceExpression
+  )
 import DatraLanguage.ConcreteSyntax (sourceSpace)
 import DatraLanguage.Diagnostics
   ( Located (Located, locatedValue)
@@ -760,6 +763,11 @@ testAbsentOptionalCaptureContinuation = do
 
 testMultilineCandidateWhitespace :: IO ()
 testMultilineCandidateWhitespace = do
+  let literalWithNewline = AsciiStringLiteral "first\nsecond"
+  assertEqual
+    "logical rendering does not rewrite literal-owned newlines"
+    (renderSourceExpression literalWithNewline)
+    (renderLogicalSourceExpression literalWithNewline)
   let outerRule = captureContinuationRule "multiline_continuation" "_Expr"
       first = natural 1
       yielded = natural 2

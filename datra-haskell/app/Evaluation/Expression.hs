@@ -6,28 +6,10 @@
 -- semantic operations and their strongly typed failures remain in 'DatraTypes';
 -- structural scope and closure operations live in sibling Evaluation modules.
 module Evaluation.Expression
-  ( evaluateLocatedExpressionInScope
-  , executeLocatedExpressionInScope
-  , evaluateExpressionInScope
+  ( evaluateExpressionInScope
   , executeExpressionInScope
-  , InterpretedValue
-  , CanonicalResult (..)
-  , InterpretedValueKind (..)
-  , InterpretedMap
-  , InterpretingError (..)
   , evaluateWithExpression
   , dependentDeclarationFamilyValueForBindings
-  , interpretedValueKind
-  , interpretedValueHasTotalMap
-  , interpretedCanonicalResult
-  , interpretedExplicitOrdinal
-  , interpretedInteger
-  , interpretedFormulationLevel
-  , interpretedRangeDescription
-  , interpretedMap
-  , interpretedMapCardinality
-  , interpretedMapFinalOrderType
-  , interpretedMapValueAt
   , executeExpressionBlock
   -- Stateless evaluation capabilities used while source rewriting derives
   -- syntax visibility directly from Scope.
@@ -109,11 +91,6 @@ import StringInterpolation
   )
 import DatraLanguage.Application (applicationFrom)
 import StringInterpolation.Exact (matchExactSegments)
-import DatraLanguage.Diagnostics
-  ( DatraError
-  , Located (Located)
-  , atSourceSpan
-  )
 import Numeric.Natural (Natural)
 import DatraOrdinal
   ( finiteOrdinal
@@ -122,25 +99,10 @@ import DatraOrdinal
   , omega
   )
 import FoliageMap (foliageMap, foliageMapPositionAt)
+import Debug.Trace (trace)
 
 shadowingConsistencyFuel :: Int
 shadowingConsistencyFuel = 64
-
-evaluateLocatedExpressionInScope
-  :: Scope
-  -> Located Expression
-  -> Either (DatraError InterpretingError) InterpretedValue
-evaluateLocatedExpressionInScope scope (Located sourceSpan expressionValue) =
-  Bifunctor.first (atSourceSpan sourceSpan)
-    (evaluateExpressionInScope scope expressionValue)
-
-executeLocatedExpressionInScope
-  :: Scope
-  -> Located Expression
-  -> Either (DatraError InterpretingError) InterpretedValue
-executeLocatedExpressionInScope scope (Located sourceSpan expressionValue) =
-  Bifunctor.first (atSourceSpan sourceSpan)
-    (executeExpressionInScope scope expressionValue)
 
 evaluateExpressionInScope
   :: Scope
@@ -176,13 +138,6 @@ syntaxExpressionType scope expressionValue =
       GreaterThan {} -> BooleanType
       GreaterThanOrEqual {} -> BooleanType
       _ -> expressionValue
-
-dependentDeclarationBindingName
-  :: DependentDeclarationBinding
-  -> Maybe String
-dependentDeclarationBindingName binding =
-  simpleIdentifierStringText <$>
-    literalIdentifierName (dependentDeclarationBindingHead binding)
 
 extendContextualScope
   :: ContextualRole
@@ -289,8 +244,9 @@ dependentDeclarationFamilyForScope
   -> [ScopedDependentDeclaration]
   -> Either InterpretingError DependentDeclarationFamily
 dependentDeclarationFamilyForScope reduction resolving entries = do
+  trace ("family: begin " <> show (length entries)) (Right ())
   (combined, familyEntries) <- foldM appendEntry (Nothing, []) entries
-  pure (DependentDeclarationFamily
+  pure (trace "family: constructed" $ DependentDeclarationFamily
     (\() -> concat <$> traverse ($ ()) familyEntries)
     (indexedView <$> combined))
   where
@@ -515,7 +471,7 @@ evalInScopeWith reduction scope resolving expressionValue =
     AsciiStringLiteral value -> asciiStringValue value
     NothingLiteral -> Right nothingValue
     StringTemplate parts ->
-      interpretStringTemplateWith protection interpret parts
+      evaluateStringTemplate protection interpret parts
     IdentifierExpression body -> interpretIdentifierExpression interpret body
     AtlasMap expressions -> interpretContainer
       (interpretProtectedAtlasMap makeAtlasMap expressions)
@@ -817,10 +773,9 @@ evalInScopeWith reduction scope resolving expressionValue =
                   ContextualIt (const (Right supplied))
                   scope resolving body
           identifier <- nameFamily typeAnnotation
-          case asciiStringFromInterpretedMap (interpretedMap identifier) of
+          case concreteStringValue identifier of
             Just identifierString
-              | interpretedValueHasTotalMap identifier
-              , isIdentifierValue identifierString ->
+              | isIdentifierValue identifierString ->
               interpretSimpleDependentArgument protection
                 identifierString typeAnnotation
             _ ->
@@ -856,29 +811,11 @@ evalInScopeWith reduction scope resolving expressionValue =
           _ -> Right neverValue
     checkedUnary operation operand = do
       value <- interpret operand
-      runProtectedOperationWithContract
-        protection
-        genericOperationResultDecision
-        contextuallySpecify
-        [value] $ \actuals ->
-          case actuals of
-            [actual] -> checkedResult (operation actual)
-            _ -> Right (neverValue, Nothing)
+      checkedProtectedUnary protection operation value
     checkedBinary operation left right = do
       leftValue <- interpret left
       rightValue <- interpret right
-      runProtectedOperationWithContract
-        protection
-        genericOperationResultDecision
-        contextuallySpecify
-        [leftValue, rightValue] $ \actuals ->
-          case actuals of
-            [actualLeft, actualRight] ->
-              checkedResult (operation actualLeft actualRight)
-            _ -> Right (neverValue, Nothing)
-    checkedResult operation = do
-      result <- operation
-      pure (result, Just result)
+      checkedProtectedBinary protection operation leftValue rightValue
     enterOpenedScope salt contributions selectedBody = do
       prepared <- traverse
         (dependentDeclarationsForValue . snd) contributions
@@ -1272,7 +1209,9 @@ createFunctionWithEvaluatedTypes evaluatedTypes reduction captured resolving
         let ordinaryDependentScope =
               [ declaration
               | declaration <- dependentScope
-              , dependentDeclarationBindingName declaration
+              , (simpleIdentifierStringText <$>
+                  literalIdentifierName
+                    (dependentDeclarationBindingHead declaration))
                   `notElem` map Just genericNames
               ]
             codomainScope = ordinaryDependentScope <>
@@ -1801,6 +1740,45 @@ contextualSpecificationValue value =
     Nothing -> maybe (Right value) contextualSpecificationValue
       (interpretedSpecificationSourceValue value)
 
+checkedProtectedUnary
+  :: ScopeActivation
+  -> (InterpretedValue -> Either InterpretingError InterpretedValue)
+  -> InterpretedValue
+  -> Either InterpretingError InterpretedValue
+checkedProtectedUnary protection operation value =
+  runProtectedOperationWithContract
+    protection
+    genericOperationResultDecision
+    contextuallySpecify
+    [value] $ \actuals -> case actuals of
+      [actual] -> checkedResult (operation actual)
+      _ -> Right (neverValue, Nothing)
+
+checkedProtectedBinary
+  :: ScopeActivation
+  -> (InterpretedValue
+      -> InterpretedValue
+      -> Either InterpretingError InterpretedValue)
+  -> InterpretedValue
+  -> InterpretedValue
+  -> Either InterpretingError InterpretedValue
+checkedProtectedBinary protection operation left right =
+  runProtectedOperationWithContract
+    protection
+    genericOperationResultDecision
+    contextuallySpecify
+    [left, right] $ \actuals -> case actuals of
+      [actualLeft, actualRight] ->
+        checkedResult (operation actualLeft actualRight)
+      _ -> Right (neverValue, Nothing)
+
+checkedResult
+  :: Either InterpretingError InterpretedValue
+  -> Either InterpretingError (InterpretedValue, Maybe InterpretedValue)
+checkedResult operation = do
+  result <- operation
+  pure (result, Just result)
+
 evaluateLookup
   :: ReductionContext
   -> Scope
@@ -1991,11 +1969,7 @@ canonicalCaptureText :: InterpretedValue -> Maybe String
 canonicalCaptureText value = do
   rendered <- either (const Nothing) Just
     (toStringValue renderSemanticValue value)
-  case interpretedSemanticResult rendered of
-    CanonicalAsciiString text -> Just text
-    _ -> case asciiStringFromInterpretedMap (interpretedMap rendered) of
-      Just text | interpretedValueHasTotalMap rendered -> Just text
-      _ -> Nothing
+  concreteStringValue rendered
 
 -- | Canonical reverse matching mirrors function-domain preparation. The
 -- existing pointwise string specification recovers the selected member of
@@ -2183,20 +2157,6 @@ resolvedNamedMemberValue member =
   where
     selected = namedMemberValue member
 
-evaluateDeclarationDefinitionWith
-  :: ReductionContext
-  -> Scope
-  -> ResolutionStack
-  -> String
-  -> Maybe Expression
-  -> Expression
-  -> Either InterpretingError InterpretedValue
-evaluateDeclarationDefinitionWith reduction captured resolving name annotation expressionValue =
-  evaluateDeferredDeclarationWith
-    reduction captured resolving name expressionValue Right $ \activeResolving ->
-      evaluateDeclarationDefinitionActive reduction captured activeResolving
-        annotation expressionValue
-
 evaluateDeferredDeclarationWith
   :: ReductionContext
   -> Scope
@@ -2373,12 +2333,12 @@ validateDeclarationFamilies = go []
     dependentDeclarationLabel = renderSourceExpression
       . dependentDeclarationNameExpression
 
-interpretStringTemplateWith
+evaluateStringTemplate
   :: ScopeActivation
   -> Interpreter
   -> [StringTemplateInterpolation Expression]
   -> Either InterpretingError InterpretedValue
-interpretStringTemplateWith protection interpret parts = do
+evaluateStringTemplate protection interpret parts = do
   evaluated <- traverse interpretPart parts
   case map fst evaluated of
     [] -> asciiStringValue ""
@@ -2406,15 +2366,8 @@ interpretStringTemplateWith protection interpret parts = do
       (, Nothing) <$> asciiStringValue value
     interpretPart (StringTemplateInterpolation expressionValue) = do
       value <- interpret expressionValue
-      converted <- runProtectedOperationWithContract
-        protection
-        genericOperationResultDecision
-        contextuallySpecify
-        [value] $ \actuals ->
-          case actuals of
-            [actual] -> checkedString
-              (toStringValue renderSemanticValue actual)
-            _ -> Right (neverValue, Nothing)
+      converted <- checkedProtectedUnary protection
+        (toStringValue renderSemanticValue) value
       pure (converted, Just (captureSchema expressionValue value))
 
     captureSchema expressionValue value =
@@ -2428,11 +2381,12 @@ interpretStringTemplateWith protection interpret parts = do
     appendPart (captureIndex, segments) (converted, maybeCaptureSchema) =
       case maybeCaptureSchema of
         Nothing ->
-          (captureIndex, appendLiteral (concreteString converted) segments)
+          (captureIndex,
+            appendLiteralSegment (concreteString converted) segments)
         Just schema ->
-          case concreteStringMaybe converted of
+          case concreteStringValue converted of
             Just literal ->
-              (captureIndex, appendLiteral literal segments)
+              (captureIndex, appendLiteralSegment literal segments)
             Nothing ->
               ( captureIndex + 1
               , segments <>
@@ -2444,42 +2398,13 @@ interpretStringTemplateWith protection interpret parts = do
                   ]
               )
 
-    appendLiteral "" segments = segments
-    appendLiteral literal segments =
-      case reverse segments of
-        EvaluatedStringTemplateLiteral previous : remaining ->
-          reverse remaining <>
-            [EvaluatedStringTemplateLiteral (previous <> literal)]
-        _ -> segments <> [EvaluatedStringTemplateLiteral literal]
-
     concreteString converted =
-      case concreteStringMaybe converted of
+      case concreteStringValue converted of
         Just value -> value
         Nothing -> ""
 
-    concreteStringMaybe converted =
-      case interpretedSemanticResult converted of
-        CanonicalAsciiString value -> Just value
-        _ | interpretedValueHasTotalMap converted ->
-              asciiStringFromInterpretedMap (interpretedMap converted)
-          | otherwise -> Nothing
-
     concatenateTemplateValues left right =
-      case runProtectedOperationWithContract
-          protection
-          genericOperationResultDecision
-          contextuallySpecify
-          [left, right] $ \actuals ->
-          case actuals of
-            [actualLeft, actualRight] -> checkedString
-              (concatenateValues actualLeft actualRight)
-            _ -> Right (neverValue, Nothing) of
-        Right value -> Right value
-        Left _ -> Left AmbiguousStringTemplate
-
-    checkedString operation = do
-      result <- operation
-      pure (result, Just result)
+      checkedProtectedBinary protection concatenateValues left right
 
 dependentDeclarationProjection
   :: ReductionContext
@@ -2611,7 +2536,7 @@ dynamicDependentDeclarationProjection reduction familyCaptured captured resolvin
               projection = namedMapProjection combined
               selectedMember name = do
                 selected <- selectPreparedDeclaration decode name prepared
-                traverse (materializeSelection name) selected
+                traverse (evaluateSelection name) selected
               selectedAt position = do
                 ordinal <- namedProjectionOrdinal projection
                 member <- namedOrdinalProjectionMemberAt ordinal position
@@ -2662,7 +2587,7 @@ dynamicDependentDeclarationProjection reduction familyCaptured captured resolvin
                     else Right Nothing))
       let selectedMember name = do
             selected <- selectPreparedDeclaration decode name [branch]
-            traverse (materializeSelection name) selected
+            traverse (evaluateSelection name) selected
       pure (NamedMapView (NamedMapProjection
         collection
         ordinalProjection
@@ -2691,7 +2616,7 @@ dynamicDependentDeclarationProjection reduction familyCaptured captured resolvin
       Just witness -> do
         values <- captureWitnesses (length evaluatedCaptures) witness
         name <- renderLookupTemplateKey template witness
-        Just <$> materializeMember evaluatedCaptures template name values
+        Just <$> evaluateMember evaluatedCaptures template name values
 
     -- A declaration descriptor represents the callable family, not one
     -- concrete member of that family. Its implementation is therefore
@@ -2703,8 +2628,9 @@ dynamicDependentDeclarationProjection reduction familyCaptured captured resolvin
       name <- renderDeclarationDescriptorKey template
       payload <- declarationFamilyValue name branch
       attached <- attachDeclarationSyntax template payload
-      pure (evaluatedDeclaration declaration
-        (InterpretedDependentDeclarationValue attached))
+      pure (dependentDeclarationWithImplementation
+        (InterpretedDependentDeclarationValue attached)
+        declaration)
 
     descriptorMember branch = do
       evaluated <- evaluatedDeclarationForBranch branch
@@ -2721,7 +2647,7 @@ dynamicDependentDeclarationProjection reduction familyCaptured captured resolvin
     -- with the behavior of its descriptor wrapper.
     declarationFamilyValue name branch
       | null (preparedDeclarationCaptures branch) =
-          evaluateMaterializedDeclaration
+          evaluateDependentDeclarationPayload
             reduction captured resolving
             (dependentDeclarationImplementation declaration)
             [] [] (preparedDeclarationTemplate branch)
@@ -2732,11 +2658,6 @@ dynamicDependentDeclarationProjection reduction familyCaptured captured resolvin
           schema = orderedArgumentSchema 2 (map captureSlot captures)
           template = preparedDeclarationTemplate branch
           implementation = dependentDeclarationImplementation declaration
-          capabilityEnvelope = do
-            evaluated <- either (const Nothing) Just
-              (evaluateDeclarationDefinitionWith
-                reduction captured resolving name Nothing implementation)
-            interpretedFunction evaluated
           prepare argument = do
             (prepared, bindings) <-
               overloadArgumentSchemaComplete schema argument
@@ -2744,7 +2665,7 @@ dynamicDependentDeclarationProjection reduction familyCaptured captured resolvin
           evaluatePrepared activeReduction prepared = do
             values <- captureWitnesses
               (length captures) (functionPreparedArgument prepared)
-            evaluateMaterializedDeclaration
+            evaluateDependentDeclarationPayload
               activeReduction captured resolving
               implementation
               captures values template
@@ -2755,10 +2676,10 @@ dynamicDependentDeclarationProjection reduction familyCaptured captured resolvin
       pure (makeFunctionValue
             (EvaluatedFunction
               domain
-              (maybe anyTypeValue functionCodomain capabilityEnvelope)
+              anyTypeValue
               Nothing
-              (capabilityEnvelope >>= functionSource)
-              (capabilityEnvelope >>= functionBody)
+              Nothing
+              Nothing
               (makeFunctionSource (makeClosedExpression []
                 (IdentifierReference (SimpleIdentifierString name))))
               (Just prepare)
@@ -2775,22 +2696,22 @@ dynamicDependentDeclarationProjection reduction familyCaptured captured resolvin
 
     declaredMembers branch = pure <$> descriptorMember branch
 
-    materializeSelection name selected =
+    evaluateSelection name selected =
       case selected of
         PreparedDeclarationDescriptor branch ->
           descriptorMember branch
         PreparedDeclarationConcrete branch values ->
-          materializeSelected name branch values
+          evaluateSelected name branch values
 
-    materializeSelected name branch values =
-      materializeMember
+    evaluateSelected name branch values =
+      evaluateMember
         (preparedDeclarationCaptures branch)
         (preparedDeclarationTemplate branch)
         name
         values
 
-    materializeMember evaluatedCaptures template name values =
-      materializeDependentDeclaration
+    evaluateMember evaluatedCaptures template name values =
+      evaluateDependentDeclarationMember
         reduction captured resolving declaration
         evaluatedCaptures template name values
 
@@ -2853,12 +2774,12 @@ dependentDeclarationMemberByName reduction resolving scoped name = do
           (seedMember declaration) $ \active -> do
             prepared <- prepare active
             selected <- selectPreparedDeclaration decode name prepared
-            traverse (materialize declaration active) selected
+            traverse (evaluateSelection declaration active) selected
     decode = decodeCanonicalTemplate
     seedMember declaration payload =
       Right (Just (NamedMember name
         (applyCanonicalValueDeclaration declaration [] payload)))
-    materialize declaration active selected =
+    evaluateSelection declaration active selected =
       case selected of
         PreparedDeclarationDescriptor branch -> do
           payload <- evaluateDeclarationDefinitionActive
@@ -2871,7 +2792,7 @@ dependentDeclarationMemberByName reduction resolving scoped name = do
             name branch
             (InterpretedDependentDeclarationValue attached))
         PreparedDeclarationConcrete branch decoded ->
-          materializeDependentDeclarationActive
+          evaluateDependentDeclarationMemberActive
             reduction captured active declaration
             (preparedDeclarationCaptures branch)
             (preparedDeclarationTemplate branch)
@@ -3003,7 +2924,7 @@ selectPreparedBranch decode name prepared = do
       decoded <- decode (preparedDeclarationTemplate branch) name
       pure (maybe [] (\values -> [(branch, values)]) decoded)
 
-materializeDependentDeclaration
+evaluateDependentDeclarationMember
   :: ReductionContext
   -> Scope
   -> ResolutionStack
@@ -3013,11 +2934,11 @@ materializeDependentDeclaration
   -> String
   -> [InterpretedValue]
   -> Either InterpretingError NamedMember
-materializeDependentDeclaration reduction captured resolving declaration
+evaluateDependentDeclarationMember reduction captured resolving declaration
     evaluatedCaptures template name values =
   evaluateDeferredDeclarationWith
     reduction captured resolving name implementation seedMember $ \active ->
-      materializeDependentDeclarationActive
+      evaluateDependentDeclarationMemberActive
         reduction captured active declaration
         evaluatedCaptures template name values
   where
@@ -3025,7 +2946,7 @@ materializeDependentDeclaration reduction captured resolving declaration
     seedMember payload = Right (NamedMember name
       (applyCanonicalValueDeclaration declaration evaluatedCaptures payload))
 
-materializeDependentDeclarationActive
+evaluateDependentDeclarationMemberActive
   :: ReductionContext
   -> Scope
   -> ResolutionStack
@@ -3035,16 +2956,16 @@ materializeDependentDeclarationActive
   -> String
   -> [InterpretedValue]
   -> Either InterpretingError NamedMember
-materializeDependentDeclarationActive reduction captured resolving declaration
+evaluateDependentDeclarationMemberActive reduction captured resolving declaration
     evaluatedCaptures template name values = do
-  payload <- evaluateMaterializedDeclaration
+  payload <- evaluateDependentDeclarationPayload
     reduction captured resolving implementation evaluatedCaptures values template
   pure (NamedMember name
     (applyCanonicalValueDeclaration declaration evaluatedCaptures payload))
   where
     implementation = dependentDeclarationImplementation declaration
 
-evaluateMaterializedDeclaration
+evaluateDependentDeclarationPayload
   :: ReductionContext
   -> Scope
   -> ResolutionStack
@@ -3053,9 +2974,9 @@ evaluateMaterializedDeclaration
   -> [InterpretedValue]
   -> EvaluatedStringTemplate
   -> Either InterpretingError InterpretedValue
-evaluateMaterializedDeclaration reduction captured resolving implementation
+evaluateDependentDeclarationPayload reduction captured resolving implementation
     evaluatedCaptures values template = do
-  input <- dependentDeclarationInput
+  bindings <- dependentDeclarationBindings
     [ (captureName, Just schema, value)
     | (capture, value) <- zip evaluatedCaptures values
     , let captureName = evaluatedDeclarationCaptureName capture
@@ -3068,7 +2989,7 @@ evaluateMaterializedDeclaration reduction captured resolving implementation
         makeArgumentativeMapPreservingSingleton members
       implementationDeclarations =
         [ evaluatedDependentDeclaration identifier value
-        | (identifier, value) <- functionPreparedBindings input
+        | (identifier, value) <- bindings
         ]
       contextualScope
         | null evaluatedCaptures = captured
@@ -3081,14 +3002,13 @@ evaluateMaterializedDeclaration reduction captured resolving implementation
       resolving
       Nothing
       implementation
-  unapplied <- if null evaluatedCaptures
+  unapplied <- if null evaluatedCaptures || not (isFunctionFamily implementationValue)
     then Right implementationValue
-    else applyDependentDeclarationImplementation
+    else fst <$> applyFunction
       (scopeActivation implementationScope)
       reduction
-      input
-      supplied
       implementationValue
+      supplied
   attachDeclarationSyntax template unapplied
   where
     contextualCapture (capture, value) =
@@ -3099,14 +3019,14 @@ evaluateMaterializedDeclaration reduction captured resolving implementation
         captureName = evaluatedDeclarationCaptureName capture
         schema = evaluatedDeclarationCaptureSchema capture
 
-dependentDeclarationInput
+dependentDeclarationBindings
   :: [(Maybe String, Maybe InterpretedValue, InterpretedValue)]
-  -> Either InterpretingError PreparedFunctionArgument
-dependentDeclarationInput captures = do
+  -> Either InterpretingError [(String, InterpretedValue)]
+dependentDeclarationBindings captures = do
   let supplied = makeAtlasMap 2 (map captureValue captures)
       schema = orderedArgumentSchema 2 (map captureSchema captures)
-  (prepared, bindings) <- overloadArgumentSchemaComplete schema supplied
-  pure (PreparedFunctionArgument supplied prepared bindings)
+  (_, bindings) <- overloadArgumentSchemaComplete schema supplied
+  pure bindings
   where
     captureSchema (captureName, annotation, value) =
       maybe
@@ -3116,18 +3036,6 @@ dependentDeclarationInput captures = do
       where
         domainValue = maybe value id annotation
     captureValue (_, _, value) = value
-
-applyDependentDeclarationImplementation
-  :: ScopeActivation
-  -> ReductionContext
-  -> PreparedFunctionArgument
-  -> InterpretedValue
-  -> InterpretedValue
-  -> Either InterpretingError InterpretedValue
-applyDependentDeclarationImplementation activation reduction _ supplied payload =
-  if isFunctionFamily payload
-    then fst <$> applyFunction activation reduction payload supplied
-    else Right payload
 
 attachDeclarationSyntax
   :: EvaluatedStringTemplate
@@ -3146,20 +3054,12 @@ attachDeclarationSyntax template payload =
   where
     evaluatedPiece segment = case segment of
       EvaluatedStringTemplateLiteral literal ->
-        Right (map
-          (StringTemplateInterpolation . LiteralString)
-          (words literal))
+        Right [StringTemplateInterpolation (LiteralString literal)]
       EvaluatedStringTemplateCapture _ schema _ -> do
         stringFederation <- templateValue <$>
           toStringValue renderSemanticValue schema
         pure [StringTemplateInterpolation
           (specializeStringExpression schema (ValueString stringFederation))]
-
-evaluatedDeclaration
-  :: DependentDeclaration Expression Expression
-  -> EvaluatedDependentDeclarationImplementation
-  -> EvaluatedDependentDeclaration
-evaluatedDeclaration = flip dependentDeclarationWithImplementation
 
 selectedDeclarationMember
   :: Maybe SimpleIdentifierString

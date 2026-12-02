@@ -145,6 +145,7 @@ module DatraTypes
   , stringConversionIsIdentity
   , toStringValue
   , templateValue
+  , concreteStringValue
   , stripOuterIdentifierValue
   , stripOuterIdentifierType
   , evalValues
@@ -370,7 +371,8 @@ import Evaluation.Optional
   , optionalUnderlying
   )
 import Evaluation.ToString
-  ( stringConversionIsIdentity
+  ( concreteStringValue
+  , stringConversionIsIdentity
   , templateValue
   , toStringValue
   )

@@ -15,7 +15,12 @@ module Datra.TestSupport
   ) where
 
 import DatraLanguage.AST (Expression)
-import DatraLanguage.Diagnostics (DatraError, Located (..))
+import Data.Bifunctor qualified as Bifunctor
+import DatraLanguage.Diagnostics
+  ( DatraError
+  , Located (..)
+  , atSourceSpan
+  )
 import DatraLanguage.Diagnostics.Application (ParseFailure)
 import DatraTypes
   ( InterpretedValue
@@ -25,7 +30,6 @@ import DatraTypes.Module (PreparedModules (..))
 import DatraTypes.Scope (DependentDeclarationBinding)
 import Evaluation.Expression
   ( evaluateExpressionInScope
-  , evaluateLocatedExpressionInScope
   , executeExpressionInScope
   )
 import Evaluation.Module (installPreparedModules)
@@ -78,8 +82,11 @@ evaluateClosedExpression expression =
 evaluateClosedLocatedExpression
   :: Located Expression
   -> Either (DatraError InterpretingError) InterpretedValue
-evaluateClosedLocatedExpression located@(Located _ expression) =
-  evaluateLocatedExpressionInScope (rootScope expression) located
+evaluateClosedLocatedExpression (Located sourceSpan expressionValue) =
+  Bifunctor.first (atSourceSpan sourceSpan)
+    (evaluateExpressionInScope
+      (rootScope expressionValue)
+      expressionValue)
 
 evaluateClosedWithDeclarations
   :: [DependentDeclarationBinding]
