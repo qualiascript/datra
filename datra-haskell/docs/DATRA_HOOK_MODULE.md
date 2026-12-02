@@ -489,13 +489,13 @@ An ordinary child returns `continue` with the existing scope; this is the
 trivial unchanged case, not a third effect. A finalized scoped source returns
 `continue` with its advanced scope.
 
-An `AtlasMap` or `MapSequence` does not publish by constructor. It produces
-declaration publications only while traversed through a declaration-sequence
-structural view, such as a block capture. Each complete `FunctionBody`
-declaration child has the same view. In either case, the finalized child
-produces `publish` only when the existing `dependentDeclaration` view and
-`publishDependentDeclaration` accept it. An ordinary expression capture which
-happens to contain an `AtlasMap` therefore remains ordinary. A finalized
+An `AtlasMap` or `MapSequence` does not itself publish merely because of its
+constructor; it supplies an ordered local continuation to its actual children.
+Any finalized actual child accepted by the existing `dependentDeclaration`
+view produces `publish` to children on its right. Each complete `FunctionBody`
+declaration child follows the same rule. Capture definitions do not enable or
+suppress this effect: the same actual child has the same local structural
+effect under `_Block`, `_Expr`, an alias, or no capture at all. A finalized
 `ScopedExpression` source produces `continue`:
 evaluate it authoritatively, extract its declaration family, install one
 preferential layer, and do not wake unrelated nodes. The body edge then enters
@@ -529,17 +529,15 @@ The continuation effect is selected by existing structural views, not by a
 Datra identifier, an arbitrary AST constructor, or a generic named-map
 projection:
 
-- `compileDependentDeclarationTemplate` already returns a named-argument view
-  aligned with the compiled captures. Stop discarding its second result.
-  Retain that per-capture metadata through `declarationBranchCaptures`,
-  `StructuralCandidate`, and `CandidateFrame`. When a present named capture
-  finalizes, introduce its name with the finalized actual through the existing
-  evaluated `DependentDeclarationBinding` path. This is the same structural
-  named-argument invariant used elsewhere; do not recover it later by matching
-  `DependentArgumentString`, inspecting source spelling, or consulting
-  `NamedMapView`.
-- The evaluated counterpart is the existing
-  `argumentSchemaBindings . argumentSchemaFromValue` view. When a finalized
+- A name written on a template interpolation is template-local metadata, not a
+  lexical declaration for another captured expression. In
+  `%(_b : _Block) ... %(_e : _Expr)`, `_b` identifies the first capture to the
+  declaration application, but it must not be installed in the `Scope` used to
+  rewrite `_e`. Do not turn the second result of
+  `compileDependentDeclarationTemplate` into a `DependentDeclarationBinding`
+  or retain it in `CandidateFrame` as a scope effect.
+- The evaluated named-argument view is the existing
+  `argumentSchemaBindings . argumentSchemaFromValue` projection. When a finalized
   structural child exposes named-argument bindings, install those bindings
   through `evaluatedDependentDeclaration` in the child's continuation before
   the structurally dependent children run. This preserves cases where a named
@@ -547,17 +545,18 @@ projection:
   existing structural child topology still decides which children are
   downstream; this cutover does not redesign conditional or alternative-branch
   topology.
-- The existing syntax-category specialization supplies the block/declaration
-  view. A target which specializes to the block capture capability is traversed
-  as a declaration sequence: block-wide `let` declarations are predeclared,
-  ordinary complete declarations publish from left to right, and the final
-  continuation is exported to the next capture. This is a property of the
-  evaluated capture contract and survives a named or optional wrapper; it is
-  not a test for the literal identifier `_Block`.
-- These views compose. A capture such as `%(_b : _Block)` has both a named
-  argument view and a block/declaration view. After the present capture has
-  finalized, later captures see `_b` and the declarations published by the
-  block. An absent optional capture contributes neither.
+- Every capture child is rewritten as an actual structural child with its own
+  local continuation. Effects produced by that child's finalized descendants
+  are exported to the next capture; the capture definition is consulted only
+  for matching and typing. Thus a captured map or sequence predeclares its
+  actual `let` children, publishes its actual ordinary declaration children
+  from left to right, and exports the resulting local continuation regardless
+  of whether the admitting capture was `_Block`, `_Expr`, or an alias.
+- A named block interpolation therefore has only the actual captured child's
+  lexical effect. After `%(_b : _Block)` finalizes, later captures see
+  declarations published by the captured expression, but they do not see
+  `_b`. An absent optional capture has no actual child and therefore contributes
+  no effect.
 
 Keep the two declaration mechanisms distinct. A captured block exposes source
 declarations structurally through `dependentDeclaration`; an evaluated value
@@ -570,31 +569,33 @@ Keep typing dependency separate from lexical dependency:
 - every completed capture may contribute its interpreted value to the existing
   `CandidateTypingContext`, allowing later expected types and the dependent
   declaration result to specialize from earlier inputs;
-- a capture advances lexical scope only through one of the structural views
-  above; the AST shape alone never opens a scope.
+- a capture advances lexical scope only through structural views exposed by its
+  finalized actual child; its capture definition never opens a scope.
 
 Captures with neither view keep the candidate continuation unchanged. In
-particular, an expression capture which happens to contain an `AtlasMap` is not
-a lexical block, and merely capturing one declaration AST does not declare it.
-Delete the old adjacency rules for `DependentArgumentString` and
-`ValueString`-of-`DependentArgument`: the retained named-capture view replaces
-their semantic purpose without restoring a parallel syntax context.
+particular, an empty or ordinary-value map contributes no declarations merely
+because it is map-shaped, while an actual child with a dependent-declaration
+view contributes that declaration regardless of its capture type. Delete the
+old adjacency rules for `DependentArgumentString` and
+`ValueString`-of-`DependentArgument`; do not replace them with a template-name
+binder or restore a parallel syntax context.
 
 This is the declared `begin` instance of the general invariant. For
 `begin %(_b : _Block)? yield %(_e : _Expr)`, rewrite a present `_b` completely
 in the invocation environment, continue the candidate with its finalized
-declaration environment and named `_b` binding, and only then allocate/rewrite
-`_e`. If `_b` is absent, `_e` uses the unchanged invocation environment. The
-native hook then receives the already rewritten block and yielded expression
-and closes them; hook invocation is too late to repair syntax resolution in
-`_e`.
+declaration environment, and only then allocate/rewrite `_e`. `_e` may use
+declarations from the captured block but may not reference the template-local
+name `_b`. If the block is absent, `_e` uses the unchanged invocation
+environment. The native hook then receives the already rewritten block and
+yielded expression and closes them; hook invocation is too late to repair
+syntax resolution in `_e`.
 
 The older matcher passed completed captures into later capture validation,
 while the old core `Begin` node separately supplied the declaration frame
 shared by its declarations and result. Preserve those two invariants through
-the retained named-capture metadata and one candidate-local continuation; do
-not restore core `Begin`, `rewriteScope`, a parallel syntax context, AST-based
-binder reconstruction, or generic "captured maps open scopes" behavior.
+one candidate-local continuation; do not restore core `Begin`, `rewriteScope`,
+a parallel syntax context, template-name bindings, AST-based binder
+reconstruction, or generic "captured maps open scopes" behavior.
 
 Do not make a replacement `rewriteScope` fallible. Make the syntax evaluator
 retain its `Either InterpretingError` result and convert failure to `Nothing`
@@ -765,31 +766,32 @@ one rewrite of the scheduler:
 4. Consolidate `resumeNode`'s immediate-child installation and
    `installPending` around one finalized-child installer. Add the private
    continue/publish effect there, retaining current publish-and-wake behavior
-   for declaration-sequence children and complete function-body declarations.
-   Do not infer that effect from `AtlasMap` or `MapSequence` alone. Tag blocked
+   for actual dependent-declaration children and complete function-body
+   declarations. Do not infer an effect from a capture definition. Tag blocked
    registrations with their structural declaration-frame owner and restrict
    publication wake-up to that owner.
-5. Preserve the named-capture projection already returned by
-   `compileDependentDeclarationTemplate` instead of discarding it in
-   `declarationBranchMatcherPlan`. Give `CandidateFrame` a candidate-local
-   continuation scope and allocate captures from it in source order. A
-   finalized capture advances that continuation through its declaration-
-   sequence view, its named-argument view, or both; a capture with neither view
-   leaves it unchanged. Reset the continuation for the next candidate and
-   discard it after expansion. Keep all capture values in the existing typing
-   context. Do not reintroduce the old adjacent-capture binder recognizers.
+5. Give `CandidateFrame` a candidate-local continuation scope and allocate
+   captures from it in source order. A finalized capture advances that
+   continuation only with effects produced locally by its finalized actual
+   child, including actual dependent declarations and evaluated named-argument
+   views; a child with neither view leaves it unchanged. Capture definitions
+   and template interpolation names never advance this scope. Reset the
+   continuation for the next candidate and discard it after expansion. Keep all
+   capture values in the existing typing context. Do not reintroduce the old
+   adjacent-capture binder recognizers.
 6. Add the source-before-body finalization dependency using the existing
    `NodeWaiting`, `NodeHeld`, pending-child map, and blocked-candidate index.
    Recognize transitively suspended children so an outer map can continue and
    publish what the held source needs. Do not add a second blocked-node table,
    a new scope kind, or a general dependency graph.
 7. Move environment ownership into the structural transitions themselves:
-   root and accepted expansions retain their environment; a declaration-
-   sequence view over `AtlasMap` or `MapSequence` predeclares block-wide lets
-   once; `FunctionBody` enters one declaration frame and predeclares lets once;
-   and only the body edges of `MaybeThen` and `ScopedExpression` enter their
-   frames. Specialize the single-caller Stack and its nodes to `Scope` instead
-   of retaining a generic environment parameter plus generic scope callbacks.
+   root and accepted expansions retain their environment; `AtlasMap` and
+   `MapSequence` create an ordered local continuation and predeclare their
+   actual `let` children once; `FunctionBody` enters one declaration frame and
+   predeclares lets once; and only the body edges of `MaybeThen` and
+   `ScopedExpression` enter their frames. Specialize the single-caller Stack
+   and its nodes to `Scope` instead of retaining a generic environment
+   parameter plus generic scope callbacks.
 8. Make the syntax evaluator retain `Either InterpretingError` and suppress it
    only at named speculative typing sites. At the finalized scoped-source
    transition, evaluate authoritatively, require the family, return the private
@@ -818,13 +820,14 @@ complete `FunctionBody` declaration publication and result visibility;
 resolved by a later outer declaration; no leakage into an outer sibling;
 authoritative failure instead of silent scope fallback; identical immediate
 and pending finalized-child effects; publication isolation between nested and
-outer frames; candidate rejection rolling back its continuation; `_Expr` maps
-not opening accidentally; a non-`_Block` alias with the same block capture
-capability opening structurally; named-capture metadata visible only to later
-captures; an evaluated named-argument view extending the existing downstream
-structural children; named and block views composing on one capture; absent
-optional captures contributing neither view; optional empty/single-declaration
-`begin`; a yielded expression using syntax declared in its captured block; and
+outer frames; candidate rejection rolling back its continuation; identical
+effectful actual children producing identical local effects under `_Block`,
+`_Expr`, and an alias; capture definitions with no effectful actual child
+producing no effect; a template name such as `_b` remaining invisible to later
+captured expressions; declarations from the actual captured block remaining
+visible to those same expressions; an evaluated named-argument view extending
+the existing downstream structural children; absent optional captures
+contributing no effect; optional empty/single-declaration `begin`; and
 multiline declared `begin`. These cases
 construct their scopes directly, use syntax distinguishable from ordinary
 application fallback, and do not load the standard library.
