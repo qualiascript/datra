@@ -25,6 +25,7 @@ module AtlasTransposal
   , atlasTransposalElementValid
   , withAtlasTransposalElement
   , atlasTransposalElementLT
+  , atlasTransposalOrderAgrees
   , atlasTransposal
   , atlasTransposalFromAction, atlasTransposalActionHomObject
   , atlasTransposalHom, atlasTransposalHomOwned, atlasTransposalHomObjects, identityAtlasTransposalHomObject
@@ -59,6 +60,7 @@ import AtlasTransposal.Internal
   , AtlasTransposalElement
   , atlasTransposalElementValid
   , atlasTransposalElementLT
+  , atlasTransposalOrderAgrees
   , atlasTransposalHom, atlasTransposalHomOwned, atlasTransposalHomObjects, identityAtlasTransposalHomObject
   , atlasTransposalSourceValid
   , atlasTransposalPathValid

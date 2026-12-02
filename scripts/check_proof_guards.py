@@ -7517,6 +7517,196 @@ CHARTER_COVERAGE_PUBLIC_GUARDS = {
 }
 
 
+INDEXED_ORDERED_PUBLIC_SOURCE = r"""
+{-# LANGUAGE CPP #-}
+{-# LANGUAGE RankNTypes #-}
+{-# LANGUAGE ScopedTypeVariables #-}
+{-# LANGUAGE TypeFamilies #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--ple" @-}
+{-@ LIQUID "--higherorder" @-}
+module IndexedOrderedPublicGuard where
+import Atlas
+import Atlas.Witness
+import Atlas.Morphism
+import Atlas.Morphism.Index
+import AtlasTransposal
+import AtlasTransposal.Element
+import AtlasTransposal.Action
+import OrderedAtlasTransposal
+import OrderedAtlasTransposal.Action
+import DomanialInsertion.Core (applyInsertion, preimage, insertionLeftInverse)
+import PageElements.Structure (PageElement)
+
+{-@ observedIndex :: sourceEquality:AtlasObjectEquality source sa ss sd -> targetEquality:AtlasObjectEquality target ta ts td
+      -> action:AtlasMorphismAction m sa ta ss ts sd td so sf to tf
+      -> {native:AtlasMorphismAction m
+           (AtlasObjectAtlasScope source) (AtlasObjectAtlasScope target)
+           (AtlasObjectPaginationScope source) (AtlasObjectPaginationScope target)
+           (AtlasObjectCellData source) (AtlasObjectCellData target) so sf to tf |
+           atlasOwner (atlasMorphismSource native) == atlasOwner (atlasMorphismSource action)
+           && atlasOwner (atlasMorphismTarget native) == atlasOwner (atlasMorphismTarget action)
+           && atlasMorphismObjectMapWitness native == atlasMorphismObjectMapWitness action
+           && mapAtlasMorphismActionObject native == atlasMorphismObjectFor sourceEquality targetEquality action
+           && mapAtlasMorphismActionComponent native == atlasMorphismComponentFor sourceEquality targetEquality action} @-}
+observedIndex :: forall source sa ss sd target ta ts td m so sf to tf.
+     AtlasObjectEquality source sa ss sd -> AtlasObjectEquality target ta ts td
+  -> AtlasMorphismAction m sa ta ss ts sd td so sf to tf
+  -> AtlasMorphismAction m
+       (AtlasObjectAtlasScope source) (AtlasObjectAtlasScope target)
+       (AtlasObjectPaginationScope source) (AtlasObjectPaginationScope target)
+       (AtlasObjectCellData source) (AtlasObjectCellData target) so sf to tf
+observedIndex = atlasMorphismActionFor
+
+{-@ observedPacket :: action:AtlasMorphismAction m sa ta ss ts sd td so sf to tf
+      -> backward:(target:TransposalElementData ta ts td
+           -> Maybe ({source:TransposalElementData sa ss sd |
+                transposalElementValid (atlasMorphismTarget action) target
+                  => transposalElementValid (atlasMorphismSource action) source}))
+      -> (source:{TransposalElementData sa ss sd | transposalElementValid (atlasMorphismSource action) source}
+           -> {backward (mapTransposalMorphismElement action source) == Just source})
+      -> (left:{TransposalElementData sa ss sd | transposalElementValid (atlasMorphismSource action) left}
+           -> right:{TransposalElementData sa ss sd |
+                transposalElementValid (atlasMorphismSource action) right && atlasTransposalElementLT left right}
+           -> {atlasTransposalElementLT (mapTransposalMorphismElement action left) (mapTransposalMorphismElement action right)})
+      -> {result:OrderedMorphismAction m sa ta ss ts sd td so sf to tf |
+           orderedMorphism result == action && orderedObjectPreimage result == backward} @-}
+observedPacket :: AtlasMorphismAction m sa ta ss ts sd td so sf to tf
+  -> (TransposalElementData ta ts td -> Maybe (TransposalElementData sa ss sd))
+  -> (TransposalElementData sa ss sd -> ())
+  -> (TransposalElementData sa ss sd -> TransposalElementData sa ss sd -> ())
+  -> OrderedMorphismAction m sa ta ss ts sd td so sf to tf
+observedPacket = orderedMorphismAction
+
+{-@ observedPacketIndex :: sourceEquality:AtlasObjectEquality source sa ss sd
+      -> targetEquality:AtlasObjectEquality target ta ts td
+      -> action:OrderedMorphismAction m sa ta ss ts sd td so sf to tf
+      -> {native:OrderedMorphismAction m
+           (AtlasObjectAtlasScope source) (AtlasObjectAtlasScope target)
+           (AtlasObjectPaginationScope source) (AtlasObjectPaginationScope target)
+           (AtlasObjectCellData source) (AtlasObjectCellData target) so sf to tf |
+           orderedMorphism native == atlasMorphismActionFor sourceEquality targetEquality (orderedMorphism action)
+           && orderedObjectPreimage native == orderedObjectPreimageFor sourceEquality targetEquality action} @-}
+observedPacketIndex :: forall source sa ss sd target ta ts td m so sf to tf.
+     AtlasObjectEquality source sa ss sd -> AtlasObjectEquality target ta ts td
+  -> OrderedMorphismAction m sa ta ss ts sd td so sf to tf
+  -> OrderedMorphismAction m
+       (AtlasObjectAtlasScope source) (AtlasObjectAtlasScope target)
+       (AtlasObjectPaginationScope source) (AtlasObjectPaginationScope target)
+       (AtlasObjectCellData source) (AtlasObjectCellData target) so sf to tf
+observedPacketIndex = orderedMorphismActionFor
+
+{-@ observedNative :: sourceWitness:AtlasWitness source -> targetWitness:AtlasWitness target
+      -> action:OrderedMorphismAction m (AtlasObjectAtlasScope source) (AtlasObjectAtlasScope target)
+           (AtlasObjectPaginationScope source) (AtlasObjectPaginationScope target)
+           (AtlasObjectCellData source) (AtlasObjectCellData target) so sf to tf
+      -> {result:OrderedAtlasTransposal source target |
+           TransposalCompatible (orderedAtlasTransposalTransposal result)
+           && symbolicHomPrimitiveMorphism (atlasTransposalHom (orderedAtlasTransposalTransposal result))
+                == Just (atlasMorphism (orderedMorphism action))
+           && atlasTransposalSourceOwner (orderedAtlasTransposalTransposal result)
+                == Just (atlasOwner (atlasMorphismSource (orderedMorphism action)))
+           && atlasTransposalTargetOwner (orderedAtlasTransposalTransposal result)
+                == Just (atlasOwner (atlasMorphismTarget (orderedMorphism action)))
+           && atlasTransposalSourceValid (orderedAtlasTransposalTransposal result)
+                == transposalElementValid (atlasMorphismSource (orderedMorphism action))
+           && atlasTransposalPathValid (orderedAtlasTransposalTransposal result)
+                == transposalElementValid (atlasMorphismSource (orderedMorphism action))
+           && mapAtlasTransposalObject (orderedAtlasTransposalTransposal result)
+                == mapTransposalMorphismElement (orderedMorphism action)
+           && atlasTransposalPreimage (orderedAtlasTransposalTransposal result) == orderedObjectPreimage action} @-}
+observedNative :: AtlasWitness source -> AtlasWitness target
+  -> OrderedMorphismAction m (AtlasObjectAtlasScope source) (AtlasObjectAtlasScope target)
+       (AtlasObjectPaginationScope source) (AtlasObjectPaginationScope target)
+       (AtlasObjectCellData source) (AtlasObjectCellData target) so sf to tf
+  -> OrderedAtlasTransposal source target
+observedNative = orderedAtlasTransposalFromAction
+
+{-@ observedIndexedApply :: sourceEquality:AtlasObjectEquality source sa ss sd
+      -> targetEquality:AtlasObjectEquality target ta ts td
+      -> action:AtlasMorphismAction m sa ta ss ts sd td so sf to tf
+      -> occurrence:PageElement (AtlasObjectPaginationScope source) object
+      -> datum:{AtlasObjectCellData source object |
+           atlasAcceptsDatum (atlasMorphismSource (atlasMorphismActionFor sourceEquality targetEquality action)) occurrence datum}
+      -> {result:AtlasObjectCellData target (AtlasMappedObject m object) |
+           atlasAcceptsDatum (atlasMorphismTarget (atlasMorphismActionFor sourceEquality targetEquality action))
+             (atlasMorphismObjectFor sourceEquality targetEquality action occurrence) result} @-}
+observedIndexedApply :: AtlasObjectEquality source sa ss sd -> AtlasObjectEquality target ta ts td
+  -> AtlasMorphismAction m sa ta ss ts sd td so sf to tf
+  -> PageElement (AtlasObjectPaginationScope source) object -> AtlasObjectCellData source object
+  -> AtlasObjectCellData target (AtlasMappedObject m object)
+observedIndexedApply sourceEquality targetEquality action occurrence datum =
+  applyInsertion (atlasMorphismComponentFor sourceEquality targetEquality action occurrence) datum
+
+{-@ observedIndexedInverse :: sourceEquality:AtlasObjectEquality source sa ss sd
+      -> targetEquality:AtlasObjectEquality target ta ts td
+      -> action:AtlasMorphismAction m sa ta ss ts sd td so sf to tf
+      -> occurrence:PageElement (AtlasObjectPaginationScope source) object
+      -> datum:{AtlasObjectCellData source object |
+           atlasAcceptsDatum (atlasMorphismSource (atlasMorphismActionFor sourceEquality targetEquality action)) occurrence datum}
+      -> {preimage (atlasMorphismComponentFor sourceEquality targetEquality action occurrence)
+           (applyInsertion (atlasMorphismComponentFor sourceEquality targetEquality action occurrence) datum) == Just datum} @-}
+observedIndexedInverse :: AtlasObjectEquality source sa ss sd -> AtlasObjectEquality target ta ts td
+  -> AtlasMorphismAction m sa ta ss ts sd td so sf to tf
+  -> PageElement (AtlasObjectPaginationScope source) object -> AtlasObjectCellData source object -> ()
+observedIndexedInverse sourceEquality targetEquality action occurrence datum =
+  insertionLeftInverse (atlasMorphismComponentFor sourceEquality targetEquality action occurrence) datum
+"""
+
+INDEXED_ORDERED_PUBLIC_GUARDS = {
+    "indexed ordered component requires accepted source data": public_observation_guard(
+        INDEXED_ORDERED_PUBLIC_SOURCE, "observedIndexedApply", "atlasAcceptsDatum (atlasMorphismSource (atlasMorphismActionFor sourceEquality targetEquality action)) occurrence datum", "True"),
+    "indexed ordered component returns accepted target data": public_observation_guard(
+        INDEXED_ORDERED_PUBLIC_SOURCE, "observedIndexedApply", "atlasAcceptsDatum (atlasMorphismTarget (atlasMorphismActionFor sourceEquality targetEquality action))\n             (atlasMorphismObjectFor sourceEquality targetEquality action occurrence) result", "False"),
+    "indexed ordered component inverse requires accepted source data": public_observation_guard(
+        INDEXED_ORDERED_PUBLIC_SOURCE, "observedIndexedInverse", "atlasAcceptsDatum (atlasMorphismSource (atlasMorphismActionFor sourceEquality targetEquality action)) occurrence datum", "True"),
+    "indexed ordered component inverse recovers its accepted input": public_observation_guard(
+        INDEXED_ORDERED_PUBLIC_SOURCE, "observedIndexedInverse", "== Just datum", "/= Just datum"),
+
+    'indexed ordered action retains its source owner': public_observation_guard(
+        INDEXED_ORDERED_PUBLIC_SOURCE, 'observedIndex', 'atlasOwner (atlasMorphismSource native) ==', 'atlasOwner (atlasMorphismSource native) /='),
+    'indexed ordered action retains its target owner': public_observation_guard(
+        INDEXED_ORDERED_PUBLIC_SOURCE, 'observedIndex', 'atlasOwner (atlasMorphismTarget native) ==', 'atlasOwner (atlasMorphismTarget native) /='),
+    'indexed ordered action retains its object-map witness': public_observation_guard(
+        INDEXED_ORDERED_PUBLIC_SOURCE, 'observedIndex', 'atlasMorphismObjectMapWitness native ==', 'atlasMorphismObjectMapWitness native /='),
+    'indexed ordered action retains its object callback': public_observation_guard(
+        INDEXED_ORDERED_PUBLIC_SOURCE, 'observedIndex', 'mapAtlasMorphismActionObject native ==', 'mapAtlasMorphismActionObject native /='),
+    'indexed ordered action retains its component callback': public_observation_guard(
+        INDEXED_ORDERED_PUBLIC_SOURCE, 'observedIndex', 'mapAtlasMorphismActionComponent native ==', 'mapAtlasMorphismActionComponent native /='),
+    'indexed ordered packet retains its morphism': public_observation_guard(
+        INDEXED_ORDERED_PUBLIC_SOURCE, 'observedPacket', 'orderedMorphism result ==', 'orderedMorphism result /='),
+    'indexed ordered packet retains its inverse': public_observation_guard(
+        INDEXED_ORDERED_PUBLIC_SOURCE, 'observedPacket', 'orderedObjectPreimage result ==', 'orderedObjectPreimage result /='),
+    'indexed ordered packet requires inverse evidence': public_observation_guard(
+        INDEXED_ORDERED_PUBLIC_SOURCE, 'observedPacket', 'backward (mapTransposalMorphismElement action source) == Just source', 'True'),
+    'indexed ordered packet requires order evidence': public_observation_guard(
+        INDEXED_ORDERED_PUBLIC_SOURCE, 'observedPacket', 'atlasTransposalElementLT (mapTransposalMorphismElement action left) (mapTransposalMorphismElement action right)', 'True'),
+    'indexed ordered packet requires preimage membership': public_observation_guard(
+        INDEXED_ORDERED_PUBLIC_SOURCE, 'observedPacket', 'transposalElementValid (atlasMorphismSource action) source', 'True'),
+    'indexed ordered reindexing retains its morphism': public_observation_guard(
+        INDEXED_ORDERED_PUBLIC_SOURCE, 'observedPacketIndex', 'orderedMorphism native ==', 'orderedMorphism native /='),
+    'indexed ordered reindexing retains its inverse': public_observation_guard(
+        INDEXED_ORDERED_PUBLIC_SOURCE, 'observedPacketIndex', 'orderedObjectPreimage native ==', 'orderedObjectPreimage native /='),
+    'indexed ordered native arrow retains its primitive morphism': public_observation_guard(
+        INDEXED_ORDERED_PUBLIC_SOURCE, 'observedNative', '== Just (atlasMorphism (orderedMorphism action))', '/= Just (atlasMorphism (orderedMorphism action))'),
+    'indexed ordered native arrow retains its source owner': public_observation_guard(
+        INDEXED_ORDERED_PUBLIC_SOURCE, 'observedNative', '== Just (atlasOwner (atlasMorphismSource (orderedMorphism action)))', '/= Just (atlasOwner (atlasMorphismSource (orderedMorphism action)))'),
+    'indexed ordered native arrow retains its target owner': public_observation_guard(
+        INDEXED_ORDERED_PUBLIC_SOURCE, 'observedNative', '== Just (atlasOwner (atlasMorphismTarget (orderedMorphism action)))', '/= Just (atlasOwner (atlasMorphismTarget (orderedMorphism action)))'),
+    'indexed ordered native arrow retains its source domain': public_observation_guard(
+        INDEXED_ORDERED_PUBLIC_SOURCE, 'observedNative', 'atlasTransposalSourceValid (orderedAtlasTransposalTransposal result)\n                ==', 'atlasTransposalSourceValid (orderedAtlasTransposalTransposal result)\n                /='),
+    'indexed ordered native arrow retains its path domain': public_observation_guard(
+        INDEXED_ORDERED_PUBLIC_SOURCE, 'observedNative', 'atlasTransposalPathValid (orderedAtlasTransposalTransposal result)\n                ==', 'atlasTransposalPathValid (orderedAtlasTransposalTransposal result)\n                /='),
+    'indexed ordered native arrow retains its object map': public_observation_guard(
+        INDEXED_ORDERED_PUBLIC_SOURCE, 'observedNative', 'mapAtlasTransposalObject (orderedAtlasTransposalTransposal result)\n                ==', 'mapAtlasTransposalObject (orderedAtlasTransposalTransposal result)\n                /='),
+    'indexed ordered native arrow retains its inverse': public_observation_guard(
+        INDEXED_ORDERED_PUBLIC_SOURCE, 'observedNative', 'atlasTransposalPreimage (orderedAtlasTransposalTransposal result) ==', 'atlasTransposalPreimage (orderedAtlasTransposalTransposal result) /='),
+    'indexed ordered native arrow retains owner compatibility': public_observation_guard(
+        INDEXED_ORDERED_PUBLIC_SOURCE, 'observedNative', 'TransposalCompatible (orderedAtlasTransposalTransposal result)', 'not (TransposalCompatible (orderedAtlasTransposalTransposal result))'),
+}
+
+
 CHARTER_COUNIT_PUBLIC_SOURCE = r"""
 {-# LANGUAGE CPP #-}
 {-# LANGUAGE RankNTypes #-}
@@ -7530,11 +7720,15 @@ import Atlas.Construction (ConstructedAtlasScope)
 import Atlas.Morphism
 import Charter.Allocation (chartAtlas, chartAtlasNormalizedMembership)
 import Charter.Data (ChartedDatum, chartedDatumValid, chartedCellDataValue)
-import Charter.Counit (chartCounitValue, chartCounitComponent, chartCounitComponents, chartCounitAction, chartCounitElements, chartCounitPreimage, chartCounitObjectLeftInverse)
+import Charter.Counit (chartCounitValue, chartCounitComponent, chartCounitComponents, chartCounitAction, chartCounitElements, chartCounitPreimage, chartCounitObjectLeftInverse, chartCounitObjectSource, chartCounitPreservesOrder, chartCounitOrderedAction, chartCounitOrdered)
 import DomanialInsertion (DomanialInsertion, applyInsertion, preimage)
 import PageElements.Structure (PageElement, SomePageElement)
 import AtlasTransposal.Element (TransposalElementData, transposalElementValid, transposalElementSource)
 import AtlasTransposal.Action (mapTransposalMorphismElement)
+import AtlasTransposal
+import OrderedAtlasTransposal
+import OrderedAtlasTransposal.Action
+import Atlas.Morphism.Index
 {-@ opaque-reflect preimage @-}
 
 {-@ observedNormalizedMembership :: owner:Atlas a s d o f -> source:PageElement s object
@@ -7629,9 +7823,121 @@ observedObjectRoundTrip :: Atlas a s d o f
 observedObjectRoundTrip owner backward leftInverse source =
   chartCounitObjectLeftInverse owner backward leftInverse source `seq`
   chartCounitPreimage owner (mapTransposalMorphismElement (chartCounitAction owner backward leftInverse) source)
+{-@ observedObjectSource :: owner:Atlas a s d o f
+      -> backward:(forall object. source:PageElement s object
+           -> {value:d object | atlasAcceptsDatum owner source value}
+           -> Maybe ({datum:ChartedDatum a s d object | atlasAcceptsDatum (chartAtlas owner) source datum}))
+      -> leftInverse:(forall object. source:PageElement s object
+           -> datum:{ChartedDatum a s d object | atlasAcceptsDatum (chartAtlas owner) source datum}
+           -> {backward source (chartedCellDataValue datum) == Just datum})
+      -> source:{TransposalElementData (ConstructedAtlasScope ChartedDatum a s d) s (ChartedDatum a s d) |
+           transposalElementValid (chartAtlas owner) source}
+      -> {result:SomePageElement s | result == transposalElementSource source} @-}
+observedObjectSource :: Atlas a s d o f
+  -> (forall object. PageElement s object -> d object -> Maybe (ChartedDatum a s d object))
+  -> (forall object. PageElement s object -> ChartedDatum a s d object -> ())
+  -> TransposalElementData (ConstructedAtlasScope ChartedDatum a s d) s (ChartedDatum a s d) -> SomePageElement s
+observedObjectSource owner backward leftInverse source =
+  chartCounitObjectSource owner backward leftInverse source `seq`
+  transposalElementSource (mapTransposalMorphismElement (chartCounitAction owner backward leftInverse) source)
+
+{-@ observedCounitOrder :: owner:Atlas a s d o f
+      -> backward:(forall object. source:PageElement s object
+           -> {value:d object | atlasAcceptsDatum owner source value}
+           -> Maybe ({datum:ChartedDatum a s d object | atlasAcceptsDatum (chartAtlas owner) source datum}))
+      -> leftInverse:(forall object. source:PageElement s object
+           -> datum:{ChartedDatum a s d object | atlasAcceptsDatum (chartAtlas owner) source datum}
+           -> {backward source (chartedCellDataValue datum) == Just datum})
+      -> left:{TransposalElementData (ConstructedAtlasScope ChartedDatum a s d) s (ChartedDatum a s d) |
+           transposalElementValid (chartAtlas owner) left}
+      -> right:{TransposalElementData (ConstructedAtlasScope ChartedDatum a s d) s (ChartedDatum a s d) |
+           transposalElementValid (chartAtlas owner) right}
+      -> {result:Bool | result == atlasTransposalElementLT left right} @-}
+observedCounitOrder :: Atlas a s d o f
+  -> (forall object. PageElement s object -> d object -> Maybe (ChartedDatum a s d object))
+  -> (forall object. PageElement s object -> ChartedDatum a s d object -> ())
+  -> TransposalElementData (ConstructedAtlasScope ChartedDatum a s d) s (ChartedDatum a s d)
+  -> TransposalElementData (ConstructedAtlasScope ChartedDatum a s d) s (ChartedDatum a s d) -> Bool
+observedCounitOrder owner backward leftInverse left right =
+  chartCounitPreservesOrder owner backward leftInverse left right `seq`
+  let action = chartCounitAction owner backward leftInverse
+  in atlasTransposalElementLT (mapTransposalMorphismElement action left) (mapTransposalMorphismElement action right)
+
+{-@ observedOrderOccurrences :: left:TransposalElementData a s d -> right:TransposalElementData a s d
+      -> mappedLeft:{TransposalElementData b s e | transposalElementSource mappedLeft == transposalElementSource left}
+      -> mappedRight:{TransposalElementData b s e | transposalElementSource mappedRight == transposalElementSource right}
+      -> {result:Bool | result == atlasTransposalElementLT left right} @-}
+observedOrderOccurrences :: TransposalElementData a s d -> TransposalElementData a s d
+  -> TransposalElementData b s e -> TransposalElementData b s e -> Bool
+observedOrderOccurrences left right mappedLeft mappedRight =
+  atlasTransposalOrderAgrees left right mappedLeft mappedRight `seq`
+  atlasTransposalElementLT mappedLeft mappedRight
+{-@ type CounitBackward a s d O = forall object. source:PageElement s object
+      -> {value:d object | atlasAcceptsDatum O source value}
+      -> Maybe ({datum:ChartedDatum a s d object | atlasAcceptsDatum (chartAtlas O) source datum}) @-}
+{-@ type CounitLeftInverse a s d O B = forall object. source:PageElement s object
+      -> datum:{ChartedDatum a s d object | atlasAcceptsDatum (chartAtlas O) source datum}
+      -> {B source (chartedCellDataValue datum) == Just datum} @-}
+{-@ observedCounitPacket :: owner:Atlas a s d o f
+      -> backward:CounitBackward a s d owner
+      -> leftInverse:CounitLeftInverse a s d owner backward
+      -> {result:OrderedMorphismAction IdentityAtlasObjectMap
+           (ConstructedAtlasScope ChartedDatum a s d) a s s (ChartedDatum a s d) d o f o f |
+           orderedMorphism result == chartCounitAction owner backward leftInverse
+           && orderedObjectPreimage result == chartCounitPreimage owner} @-}
+observedCounitPacket :: Atlas a s d o f
+  -> (forall object. PageElement s object -> d object -> Maybe (ChartedDatum a s d object))
+  -> (forall object. PageElement s object -> ChartedDatum a s d object -> ())
+  -> OrderedMorphismAction IdentityAtlasObjectMap
+       (ConstructedAtlasScope ChartedDatum a s d) a s s (ChartedDatum a s d) d o f o f
+observedCounitPacket = chartCounitOrderedAction
+
+{-@ observedCounitNative :: owner:Atlas a s d o f
+      -> backward:CounitBackward a s d owner
+      -> leftInverse:CounitLeftInverse a s d owner backward
+      -> {result:OrderedAtlasTransposal
+           (AtlasObject (ConstructedAtlasScope ChartedDatum a s d) s (ChartedDatum a s d)) (AtlasObject a s d) |
+           result == orderedAtlasTransposalFromAction (atlasWitness (chartAtlas owner)) (atlasWitness owner)
+             (orderedMorphismActionFor atlasObjectEquality atlasObjectEquality (chartCounitOrderedAction owner backward leftInverse))
+           && TransposalCompatible (orderedAtlasTransposalTransposal result)
+           && atlasTransposalSourceOwner (orderedAtlasTransposalTransposal result) == Just (atlasOwner (chartAtlas owner))
+           && atlasTransposalTargetOwner (orderedAtlasTransposalTransposal result) == Just (atlasOwner owner)} @-}
+observedCounitNative :: Atlas a s d o f
+  -> (forall object. PageElement s object -> d object -> Maybe (ChartedDatum a s d object))
+  -> (forall object. PageElement s object -> ChartedDatum a s d object -> ())
+  -> OrderedAtlasTransposal
+       (AtlasObject (ConstructedAtlasScope ChartedDatum a s d) s (ChartedDatum a s d)) (AtlasObject a s d)
+observedCounitNative = chartCounitOrdered
 """
 
 CHARTER_COUNIT_PUBLIC_GUARDS = {
+    "Charter counit packet morphism": public_observation_guard(
+        CHARTER_COUNIT_PUBLIC_SOURCE, 'observedCounitPacket', 'orderedMorphism result ==', 'orderedMorphism result /='),
+    "Charter counit packet inverse": public_observation_guard(
+        CHARTER_COUNIT_PUBLIC_SOURCE, 'observedCounitPacket', 'orderedObjectPreimage result ==', 'orderedObjectPreimage result /='),
+    "Charter counit native exact assembly": public_observation_guard(
+        CHARTER_COUNIT_PUBLIC_SOURCE, 'observedCounitNative', 'result == orderedAtlasTransposalFromAction', 'result /= orderedAtlasTransposalFromAction'),
+    "Charter counit native source owner": public_observation_guard(
+        CHARTER_COUNIT_PUBLIC_SOURCE, 'observedCounitNative', '== Just (atlasOwner (chartAtlas owner))', '/= Just (atlasOwner (chartAtlas owner))'),
+    "Charter counit native target owner": public_observation_guard(
+        CHARTER_COUNIT_PUBLIC_SOURCE, 'observedCounitNative', '== Just (atlasOwner owner)', '/= Just (atlasOwner owner)'),
+
+    "Charter counit object source retains its complete occurrence": public_observation_guard(
+        CHARTER_COUNIT_PUBLIC_SOURCE, "observedObjectSource", "result ==", "result /="),
+    "Charter counit object source requires its allocated domain": public_observation_guard(
+        CHARTER_COUNIT_PUBLIC_SOURCE, "observedObjectSource", "transposalElementValid (chartAtlas owner) source", "True"),
+    "Charter counit order retains the exact comparison": public_observation_guard(
+        CHARTER_COUNIT_PUBLIC_SOURCE, "observedCounitOrder", "result ==", "result /="),
+    "Charter counit order requires the left allocated domain": public_observation_guard(
+        CHARTER_COUNIT_PUBLIC_SOURCE, "observedCounitOrder", "transposalElementValid (chartAtlas owner) left", "True"),
+    "Charter counit order requires the right allocated domain": public_observation_guard(
+        CHARTER_COUNIT_PUBLIC_SOURCE, "observedCounitOrder", "transposalElementValid (chartAtlas owner) right", "True"),
+    "Charter counit occurrence comparison retains its result": public_observation_guard(
+        CHARTER_COUNIT_PUBLIC_SOURCE, "observedOrderOccurrences", "result ==", "result /="),
+    "Charter counit occurrence comparison requires the left occurrence": public_observation_guard(
+        CHARTER_COUNIT_PUBLIC_SOURCE, "observedOrderOccurrences", "transposalElementSource mappedLeft == transposalElementSource left", "True"),
+    "Charter counit occurrence comparison requires the right occurrence": public_observation_guard(
+        CHARTER_COUNIT_PUBLIC_SOURCE, "observedOrderOccurrences", "transposalElementSource mappedRight == transposalElementSource right", "True"),
     "Charter counit action retains its object-map witness": public_observation_guard(
         CHARTER_COUNIT_PUBLIC_SOURCE, "observedAction", "atlasMorphismObjectMapWitness action ==", "atlasMorphismObjectMapWitness action /="),
     "Charter counit object action retains the normalized occurrence": public_observation_guard(
@@ -11304,6 +11610,7 @@ def run(pattern=None, interface_dir=None, batch_size=1):
         check_group(CHARTER_ALLOCATION_PUBLIC_SOURCE, CHARTER_ALLOCATION_PUBLIC_GUARDS)
         check_group(CHARTER_EXECUTION_PUBLIC_SOURCE, CHARTER_EXECUTION_PUBLIC_GUARDS)
         check_group(CHARTER_COVERAGE_PUBLIC_SOURCE, CHARTER_COVERAGE_PUBLIC_GUARDS)
+        check_group(INDEXED_ORDERED_PUBLIC_SOURCE, INDEXED_ORDERED_PUBLIC_GUARDS)
         check_group(CHARTER_COUNIT_PUBLIC_SOURCE, CHARTER_COUNIT_PUBLIC_GUARDS)
         check_group(PRIMITIVE_MORPHISM_SOURCE.read_text(), PRIMITIVE_MORPHISM_STORAGE_GUARDS)
         check_group(PRIMITIVE_MORPHISM_PUBLIC_SOURCE, PRIMITIVE_MORPHISM_PUBLIC_GUARDS)

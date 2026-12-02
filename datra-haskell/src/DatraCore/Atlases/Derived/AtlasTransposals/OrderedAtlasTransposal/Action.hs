@@ -1,0 +1,134 @@
+{-# LANGUAGE CPP #-}
+{-# LANGUAGE GADTs #-}
+{-# LANGUAGE ScopedTypeVariables #-}
+{-# LANGUAGE TypeFamilies #-}
+#include "../../../../LiquidPlugin.h"
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--ple" @-}
+{-@ LIQUID "--higherorder" @-}
+
+-- | Keep a primitive morphism and its object certificates together while
+-- crossing from explicit carrier parameters to native Atlas object indices.
+module OrderedAtlasTransposal.Action
+  ( OrderedMorphismAction, orderedMorphismAction, orderedMorphism
+  , orderedObjectPreimage, orderedMorphismActionFor, orderedObjectPreimageFor
+  , orderedAtlasTransposalFromAction ) where
+
+import Atlas (AtlasMorphismAction, atlasMorphismSource, atlasMorphismTarget, atlasMorphism)
+import Atlas.Morphism.Index (atlasMorphismActionFor)
+import Atlas.Witness
+  ( AtlasObjectEquality (..), AtlasObjectAtlasScope, AtlasObjectPaginationScope, AtlasObjectCellData
+  , AtlasWitness, atlasOwner )
+import AtlasTransposal
+  ( atlasTransposalFromAction, atlasTransposalElementLT, atlasTransposalSourceOwner, atlasTransposalTargetOwner
+  , atlasTransposalSourceValid, atlasTransposalPathValid, atlasTransposalHom
+  , mapAtlasTransposalObject, atlasTransposalPreimage )
+import AtlasTransposal.Element (TransposalElementData, AtlasTransposalElement, transposalElementValid)
+import AtlasTransposal.Action (mapTransposalMorphismElement)
+import OrderedAtlasTransposal
+  ( OrderedAtlasTransposal, orderedAtlasTransposal, orderedAtlasTransposalTransposal )
+
+{-@ data OrderedMorphismAction m sa ta ss ts sd td so sf to tf = OrderedMorphismAction
+      { orderedMorphism :: AtlasMorphismAction m sa ta ss ts sd td so sf to tf
+      , orderedObjectPreimage :: target:TransposalElementData ta ts td
+          -> Maybe ({source:TransposalElementData sa ss sd |
+               transposalElementValid (atlasMorphismTarget orderedMorphism) target
+                 => transposalElementValid (atlasMorphismSource orderedMorphism) source})
+      , orderedObjectLeftInverse :: source:{TransposalElementData sa ss sd |
+            transposalElementValid (atlasMorphismSource orderedMorphism) source}
+          -> {orderedObjectPreimage (mapTransposalMorphismElement orderedMorphism source) == Just source}
+      , orderedObjectOrder :: left:{TransposalElementData sa ss sd |
+            transposalElementValid (atlasMorphismSource orderedMorphism) left}
+          -> right:{TransposalElementData sa ss sd |
+            transposalElementValid (atlasMorphismSource orderedMorphism) right && atlasTransposalElementLT left right}
+          -> {atlasTransposalElementLT (mapTransposalMorphismElement orderedMorphism left)
+               (mapTransposalMorphismElement orderedMorphism right)}
+      } @-}
+data OrderedMorphismAction m sa ta ss ts sd td so sf to tf = OrderedMorphismAction
+  { orderedMorphism :: AtlasMorphismAction m sa ta ss ts sd td so sf to tf
+  , orderedObjectPreimage :: TransposalElementData ta ts td -> Maybe (TransposalElementData sa ss sd)
+  , orderedObjectLeftInverse :: TransposalElementData sa ss sd -> ()
+  , orderedObjectOrder :: TransposalElementData sa ss sd -> TransposalElementData sa ss sd -> ()
+  }
+
+-- ALIGN: ORDERED-MORPHISM-PACKET.
+{-@ orderedMorphismAction :: action:AtlasMorphismAction m sa ta ss ts sd td so sf to tf
+      -> backward:(target:TransposalElementData ta ts td
+           -> Maybe ({source:TransposalElementData sa ss sd |
+                transposalElementValid (atlasMorphismTarget action) target
+                  => transposalElementValid (atlasMorphismSource action) source}))
+      -> (source:{TransposalElementData sa ss sd | transposalElementValid (atlasMorphismSource action) source}
+           -> {backward (mapTransposalMorphismElement action source) == Just source})
+      -> (left:{TransposalElementData sa ss sd | transposalElementValid (atlasMorphismSource action) left}
+           -> right:{TransposalElementData sa ss sd |
+                transposalElementValid (atlasMorphismSource action) right && atlasTransposalElementLT left right}
+           -> {atlasTransposalElementLT (mapTransposalMorphismElement action left) (mapTransposalMorphismElement action right)})
+      -> {result:OrderedMorphismAction m sa ta ss ts sd td so sf to tf |
+           orderedMorphism result == action && orderedObjectPreimage result == backward} @-}
+orderedMorphismAction :: AtlasMorphismAction m sa ta ss ts sd td so sf to tf
+  -> (TransposalElementData ta ts td -> Maybe (TransposalElementData sa ss sd))
+  -> (TransposalElementData sa ss sd -> ())
+  -> (TransposalElementData sa ss sd -> TransposalElementData sa ss sd -> ())
+  -> OrderedMorphismAction m sa ta ss ts sd td so sf to tf
+orderedMorphismAction = OrderedMorphismAction
+
+-- ALIGN: ORDERED-MORPHISM-INDEX-PREIMAGE.
+{-@ reflect orderedObjectPreimageFor @-}
+orderedObjectPreimageFor :: forall source sa ss sd target ta ts td m so sf to tf.
+     AtlasObjectEquality source sa ss sd -> AtlasObjectEquality target ta ts td
+  -> OrderedMorphismAction m sa ta ss ts sd td so sf to tf
+  -> AtlasTransposalElement target -> Maybe (AtlasTransposalElement source)
+orderedObjectPreimageFor AtlasObjectEquality AtlasObjectEquality action = orderedObjectPreimage action
+
+-- ALIGN: ORDERED-MORPHISM-INDEX.
+{-@ opaque-reflect orderedMorphismActionFor @-}
+{-@ orderedMorphismActionFor :: sourceEquality:AtlasObjectEquality source sa ss sd
+      -> targetEquality:AtlasObjectEquality target ta ts td
+      -> action:OrderedMorphismAction m sa ta ss ts sd td so sf to tf
+      -> {native:OrderedMorphismAction m
+           (AtlasObjectAtlasScope source) (AtlasObjectAtlasScope target)
+           (AtlasObjectPaginationScope source) (AtlasObjectPaginationScope target)
+           (AtlasObjectCellData source) (AtlasObjectCellData target) so sf to tf |
+           orderedMorphism native == atlasMorphismActionFor sourceEquality targetEquality (orderedMorphism action)
+           && orderedObjectPreimage native == orderedObjectPreimageFor sourceEquality targetEquality action} @-}
+orderedMorphismActionFor :: forall source sa ss sd target ta ts td m so sf to tf.
+     AtlasObjectEquality source sa ss sd -> AtlasObjectEquality target ta ts td
+  -> OrderedMorphismAction m sa ta ss ts sd td so sf to tf
+  -> OrderedMorphismAction m
+       (AtlasObjectAtlasScope source) (AtlasObjectAtlasScope target)
+       (AtlasObjectPaginationScope source) (AtlasObjectPaginationScope target)
+       (AtlasObjectCellData source) (AtlasObjectCellData target) so sf to tf
+orderedMorphismActionFor sourceEquality@AtlasObjectEquality targetEquality@AtlasObjectEquality action =
+  atlasMorphismActionFor sourceEquality targetEquality (orderedMorphism action) `seq`
+  (action :: OrderedMorphismAction m sa ta ss ts sd td so sf to tf)
+
+-- ALIGN: ORDERED-MORPHISM-NATIVE.
+-- ALIGN: ORDERED-MORPHISM-SEMANTICS.
+{-@ orderedAtlasTransposalFromAction :: sourceWitness:AtlasWitness source -> targetWitness:AtlasWitness target
+      -> action:OrderedMorphismAction m (AtlasObjectAtlasScope source) (AtlasObjectAtlasScope target)
+           (AtlasObjectPaginationScope source) (AtlasObjectPaginationScope target)
+           (AtlasObjectCellData source) (AtlasObjectCellData target) so sf to tf
+      -> {result:OrderedAtlasTransposal source target |
+           TransposalCompatible (orderedAtlasTransposalTransposal result)
+           && symbolicHomPrimitiveMorphism (atlasTransposalHom (orderedAtlasTransposalTransposal result))
+                == Just (atlasMorphism (orderedMorphism action))
+           && atlasTransposalSourceOwner (orderedAtlasTransposalTransposal result)
+                == Just (atlasOwner (atlasMorphismSource (orderedMorphism action)))
+           && atlasTransposalTargetOwner (orderedAtlasTransposalTransposal result)
+                == Just (atlasOwner (atlasMorphismTarget (orderedMorphism action)))
+           && atlasTransposalSourceValid (orderedAtlasTransposalTransposal result)
+                == transposalElementValid (atlasMorphismSource (orderedMorphism action))
+           && atlasTransposalPathValid (orderedAtlasTransposalTransposal result)
+                == transposalElementValid (atlasMorphismSource (orderedMorphism action))
+           && mapAtlasTransposalObject (orderedAtlasTransposalTransposal result)
+                == mapTransposalMorphismElement (orderedMorphism action)
+           && atlasTransposalPreimage (orderedAtlasTransposalTransposal result) == orderedObjectPreimage action} @-}
+orderedAtlasTransposalFromAction :: AtlasWitness source -> AtlasWitness target
+  -> OrderedMorphismAction m (AtlasObjectAtlasScope source) (AtlasObjectAtlasScope target)
+       (AtlasObjectPaginationScope source) (AtlasObjectPaginationScope target)
+       (AtlasObjectCellData source) (AtlasObjectCellData target) so sf to tf
+  -> OrderedAtlasTransposal source target
+orderedAtlasTransposalFromAction sourceWitness targetWitness action =
+  let transposal = atlasTransposalFromAction sourceWitness targetWitness (orderedMorphism action)
+        (orderedObjectPreimage action) (orderedObjectLeftInverse action)
+  in orderedAtlasTransposal transposal (orderedObjectOrder action)

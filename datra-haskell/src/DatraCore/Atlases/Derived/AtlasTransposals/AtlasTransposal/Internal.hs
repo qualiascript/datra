@@ -20,6 +20,7 @@ module AtlasTransposal.Internal
   , atlasTransposalElementValid
   , withAtlasTransposalElement
   , atlasTransposalElementLT
+  , atlasTransposalOrderAgrees
   , atlasTransposal
   , atlasTransposalHom, atlasTransposalHomOwned, atlasTransposalHomObjects, identityAtlasTransposalHomObject
   , atlasTransposalSourceValid
@@ -159,6 +160,21 @@ atlasTransposalElementLT
         (Just leftPosition, Just rightPosition) ->
           ordinalLT leftPosition rightPosition
         _ -> False
+
+-- | Changing the Atlas or datum carrier cannot change the order of the same
+-- complete page occurrences.
+-- ALIGN: ATLAS-TRANSPOSAL-ORDER-OCCURRENCES.
+{-@ atlasTransposalOrderAgrees :: left:TransposalElementData a s d
+      -> right:TransposalElementData a s d
+      -> mappedLeft:{TransposalElementData b s e |
+           transposalElementSource mappedLeft == transposalElementSource left}
+      -> mappedRight:{TransposalElementData b s e |
+           transposalElementSource mappedRight == transposalElementSource right}
+      -> {atlasTransposalElementLT left right == atlasTransposalElementLT mappedLeft mappedRight} @-}
+atlasTransposalOrderAgrees :: TransposalElementData a s d -> TransposalElementData a s d
+  -> TransposalElementData b s e -> TransposalElementData b s e -> ()
+atlasTransposalOrderAgrees (AtlasTransposalElement _) (AtlasTransposalElement _)
+    (AtlasTransposalElement _) (AtlasTransposalElement _) = ()
 
 -- | Transfer owning membership only after identifying the complete owners.
 -- ALIGN: ATLAS-TRANSPOSAL-WITNESSED-SOURCE.

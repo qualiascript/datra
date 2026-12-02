@@ -1,5 +1,6 @@
 import Executable.Atlas.Map
 import Executable.Atlas.Construction
+import Executable.Atlas.OrderedMorphism
 
 namespace Datra.Executable.Charter
 open CategoryTheory
@@ -872,6 +873,28 @@ theorem cachedCounitPreimage_retains (X : Atlas) (target : Atlas.TransposalEleme
   · rename_i rejected
     simp [rejected]
 
+-- ALIGN: CHARTER-COUNIT-OBJECT-SOURCE.
+theorem cachedCounitObjectSource (X : Atlas)
+    (source : Atlas.TransposalElementData (cachedAtlas X))
+    (accepted : Atlas.TransposalElementData.valid (cachedAtlas X) source) :
+    (Atlas.mapTransposalMorphismElement (X := cachedAtlas X) (Y := X) id source).source =
+      source.source := by
+  change (source.source.normalize (X.pages.depth - 1) X.pages.depth).normalize
+    (X.pages.depth - 1) X.pages.depth = source.source
+  have normalized : source.source.normalize (X.pages.depth - 1) X.pages.depth = source.source := accepted.2
+  rw [normalized, normalized]
+
+-- ALIGN: CHARTER-COUNIT-OBJECT-ORDER.
+theorem cachedCounitPreservesOrder (X : Atlas)
+    (left right : Atlas.TransposalElementData (cachedAtlas X))
+    (leftValid : Atlas.TransposalElementData.valid (cachedAtlas X) left)
+    (rightValid : Atlas.TransposalElementData.valid (cachedAtlas X) right) :
+    PageElement.elementLT left.source right.source = PageElement.elementLT
+      (Atlas.mapTransposalMorphismElement (X := cachedAtlas X) (Y := X) id left).source
+      (Atlas.mapTransposalMorphismElement (X := cachedAtlas X) (Y := X) id right).source :=
+  Atlas.TransposalElement.order_occurrences _ _ _ _
+    (cachedCounitObjectSource X left leftValid) (cachedCounitObjectSource X right rightValid)
+
 -- ALIGN: CHARTER-COUNIT-OBJECT-LEFT-INVERSE.
 theorem cachedCounitObjectLeftInverse (X : Atlas)
     (source : Atlas.TransposalElementData (cachedAtlas X))
@@ -883,9 +906,7 @@ theorem cachedCounitObjectLeftInverse (X : Atlas)
   have mapped : Atlas.mapTransposalMorphismElement (X := cachedAtlas X) (Y := X) id source =
       ⟨source.source⟩ := by
     apply Atlas.TransposalElementData.source_injective
-    change (source.source.normalize (X.pages.depth - 1) X.pages.depth).normalize
-      (X.pages.depth - 1) X.pages.depth = source.source
-    rw [normalized, normalized]
+    exact cachedCounitObjectSource X source accepted
   rw [mapped]
   have targetValid : Atlas.TransposalElementData.valid X ⟨source.source⟩ := accepted
   simp only [cachedCounitPreimage, if_pos targetValid]
@@ -913,6 +934,49 @@ theorem cachedCounitTransposal_agrees (X : Atlas)
     id (fun _ => rfl) (fun _ accepted => accepted) (cachedCounitPreimage X)
     (fun target source _ found => ((cachedCounitPreimage_retains X target).2 source found).1)
     (cachedCounitObjectLeftInverse X)
+
+-- ALIGN: CHARTER-COUNIT-ORDERED-ACTION.
+noncomputable def cachedCounitOrderedAction (X : Atlas)
+    (backward : (source : X.Element) → X.cellData source.val.cell →
+      Option (IndexedCachedCellData X source.val.cell))
+    (leftInverse : ∀ source datum, backward source datum.val.value = some datum) :
+    Atlas.OrderedMorphismAction (cachedAtlas X) X where
+  morphism := cachedCounitMorphism X backward leftInverse
+  object := id
+  objectMatches _ := rfl
+  preservesTrace _ accepted := accepted
+  backward := cachedCounitPreimage X
+  backwardValid target source _ found := ((cachedCounitPreimage_retains X target).2 source found).1
+  leftInverse := cachedCounitObjectLeftInverse X
+  preservesOrder left right leftValid rightValid ordered :=
+    (cachedCounitPreservesOrder X left right leftValid rightValid).symm.trans ordered
+
+def cachedCounitNativeTransposal (X : Atlas)
+    (backward : (source : X.Element) → X.cellData source.val.cell →
+      Option (IndexedCachedCellData X source.val.cell))
+    (leftInverse : ∀ source datum, backward source datum.val.value = some datum) :
+    Atlas.Transposal (cachedAtlas X) X where
+  hom := .primitive (.primitive (cachedCounitMorphism X backward leftInverse))
+  objectInsertion := DomanialInsertion.identity _
+  object_eq source := Subtype.ext ((source.val.normalize_idempotent.trans source.property).symm)
+
+-- ALIGN: CHARTER-COUNIT-ORDERED-ASSEMBLY.
+def cachedCounitOrdered (X : Atlas)
+    (backward : (source : X.Element) → X.cellData source.val.cell →
+      Option (IndexedCachedCellData X source.val.cell))
+    (leftInverse : ∀ source datum, backward source datum.val.value = some datum) :
+    Atlas.OrderedTransposal (cachedAtlas X) X :=
+  .primitive (cachedCounitNativeTransposal X backward leftInverse) (fun _ _ ordered => ordered)
+
+-- ALIGN: CHARTER-COUNIT-ORDERED-INTERPRETATION.
+theorem cachedCounitOrderedAction_interpretation (X : Atlas)
+    (backward : (source : X.Element) → X.cellData source.val.cell →
+      Option (IndexedCachedCellData X source.val.cell))
+    (leftInverse : ∀ source datum, backward source datum.val.value = some datum) :
+    (cachedCounitOrderedAction X backward leftInverse).toSemantics =
+      (cachedCounitOrdered X backward leftInverse).toSemantics := by
+  apply Subtype.ext
+  rfl
 
 -- ALIGN: CHARTER-MAP-INSERTION.
 def cachedMapInsertion {X Y : Atlas} {source : X.Element} {target : Y.Element}

@@ -121,6 +121,7 @@ testTree =
         , testCase "charter canonicalizes duplicate decoder codes" testCharterCanonicalCodes
         , testCase "charter rejects false inverse candidates" testCharterPartialInverse
         , testCase "charter counit rejects uncovered inverse" testCharterCounitUncoveredInverse
+        , testCase "charter counit preserves occurrence order" testCharterCounitOrder
         , testCase "charter map rejects uncovered source inverse" testCharterMapUncoveredInverse
         , testCase "ordered atlas transposal" testOrderedAtlasTransposal
         , testCase "transposal action composition across witness eliminations" testTransposalActionWitnessComposition
@@ -3229,6 +3230,31 @@ partialChartInverse valueAtlas occurrence datum@(TestCellData value) = do
       | pageElementPage occurrence == 1 && evenBranch =
           if even value then Just (0, value `div` 2) else Nothing
       | otherwise = Just (if evenBranch then 0 else 1, value)
+
+testCharterCounitOrder :: IO ()
+testCharterCounitOrder =
+  withPartialCoverageAtlas $ \valueAtlas ->
+    let charted = chartAtlas valueAtlas
+        witness = atlasWitness charted
+        ordered = atlasTransversalOrderedTransposal
+          (chartCounit valueAtlas (partialChartInverse valueAtlas) (\_ _ -> ()))
+    in case (pageElementIndex (atlasPageElements charted) 2 (finiteOrdinal 0),
+             pageElementIndex (atlasPageElements charted) 2 (finiteOrdinal 1)) of
+      (Just leftIndex, Just rightIndex) ->
+        withPageElement (pageElement leftIndex) $ \left ->
+        withPageElement (pageElement rightIndex) $ \right -> do
+          let leftElement = atlasTransposalElement witness left
+              rightElement = atlasTransposalElement witness right
+          assert "the counit order regression contains a strictly ordered pair"
+            (atlasTransposalElementLT leftElement rightElement)
+          mapM_ (\(first, second) -> do
+            orderedAtlasTransposalPreservesOrder ordered first second `seq` pure ()
+            assert "the counit retains strict, reversed, and equal comparisons"
+              (atlasTransposalElementLT first second == atlasTransposalElementLT
+                (mapOrderedAtlasTransposalObject ordered first)
+                (mapOrderedAtlasTransposalObject ordered second)))
+            [(leftElement, rightElement), (rightElement, leftElement), (leftElement, leftElement)]
+      _ -> fail "missing the two final regions for the counit order regression"
 
 testCharterCounitUncoveredInverse :: IO ()
 testCharterCounitUncoveredInverse =

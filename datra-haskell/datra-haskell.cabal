@@ -162,6 +162,7 @@ library
         Atlas
         Atlas.Morphism
         Atlas.Morphism.Data
+        Atlas.Morphism.Index
         Atlas.Materialization
         Atlas.Witness
         Atlas.Presheaf
@@ -180,6 +181,7 @@ library
         AtlasTransposal.Action
         AtlasTransposal.Objects
         OrderedAtlasTransposal
+        OrderedAtlasTransposal.Action
         ChainedDominionAtlas
         ChainedDominionAtlas.Data
         ChainedDominionAtlas.Action

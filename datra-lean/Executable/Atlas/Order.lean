@@ -8,6 +8,13 @@ page. Missing trace positions return false, as in the executable operation. -/
 def lt {X : Atlas} (x y : X.TransposalElement) : Bool :=
   PageElement.elementLT x.val.val y.val.val
 
+-- ALIGN: ATLAS-TRANSPOSAL-ORDER-OCCURRENCES.
+theorem order_occurrences {Scope : Type*} {owner : Scope}
+    (left right mappedLeft mappedRight : PageElement owner)
+    (sameLeft : mappedLeft = left) (sameRight : mappedRight = right) :
+    PageElement.elementLT left right = PageElement.elementLT mappedLeft mappedRight := by
+  rw [sameLeft, sameRight]
+
 theorem lt_fromSemantics (X : Atlas) (x y : X.toSemantics.El) :
     lt (fromSemantics X x) (fromSemantics X y) = true ↔
       Datra.Semantics.elementLT X.toSemantics x y := by

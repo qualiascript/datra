@@ -87,7 +87,7 @@ import AtlasTransversalMap
   , composeAtlasTransversalMaps
   )
 import Charter.Allocation (chartAtlas)
-import Charter.Counit (chartCounitAction, chartCounitPreimage, chartCounitObjectLeftInverse)
+import Charter.Counit (chartCounitOrdered)
 import Charter.LiquidInternal (chartAtlasMap, chartCoverageWitness)
 import Charter.Data
   ( ChartedCellData
@@ -301,19 +301,7 @@ chartCounit valueAtlas backward leftInverse =
       chartedCellCoverage valueAtlas occurrence datum)
   where
     charted = chartAtlas valueAtlas
-    chartedWitness = atlasWitness charted
-
-    action = chartCounitAction valueAtlas backward leftInverse
-
-    transposal =
-      atlasTransposalFromAction
-        chartedWitness
-        (atlasWitness valueAtlas)
-        action
-        (chartCounitPreimage valueAtlas)
-        (chartCounitObjectLeftInverse valueAtlas backward leftInverse)
-
-    ordered = orderedAtlasTransposal transposal (\_ _ -> ())
+    ordered = chartCounitOrdered valueAtlas backward leftInverse
 
 -- | Unit-at-an-Atlas-map, used to define the forward hom equivalence.
 -- ALIGN: CHARTER-UNIT-INTERPRETATION.

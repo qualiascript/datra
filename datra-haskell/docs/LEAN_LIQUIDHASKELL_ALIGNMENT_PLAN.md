@@ -1750,10 +1750,18 @@ complete normalized occurrence. The checked object preimage accepts exactly
 genuine original elements, returns genuine allocated elements with the same
 occurrence, and recovers each source element after the forward action. Lean
 checks the corresponding raw inverse and its agreement with the cached
-morphism. The runtime counit delegates its morphism action and object inverse
-to this checked module; its transposal, ordered, and transversal packaging
-still require their own assembly contracts. Those contracts must retain the
-same morphism and raw action across the abstract Atlas-object indices.
+morphism. A shared occurrence lemma supports both the object inverse and the
+order proof. The order proof retains the exact Boolean comparison for every
+pair of genuine allocated elements. `Atlas.Morphism.Index` retains the owners
+and complete callbacks through explicit object-index evidence.
+`OrderedAtlasTransposal.Action` keeps the morphism, object inverse, and order
+certificate in one checked packet, transports it through that evidence, and
+builds the native ordered arrow with its exact included morphism, map,
+preimage, and domains. The runtime counit delegates its entire ordered-arrow
+construction to `Charter.Counit`; its contract identifies that exact native
+construction and both allocated owners. Lean relates the packet's ordered
+interpretation to the cached counit. The remaining counit assembly obligation
+is coverage preservation for the actual normalized image in its transversal.
 Charter uses the construction interface for its object and morphism scopes.
 Lean models the fixed object recipe and its retained
 pagination, and relates presentation allocation to that object action. Focused
@@ -2405,19 +2413,22 @@ The alignment is complete when all of the following hold:
    The allocation baseline and its five rejection cases pass. The coverage
    baseline and all five rejection cases also pass, protecting the allocated
    owner, origin code, exact covered datum, and canonical-input requirements.
-   All five Charter core-runtime cases pass using the separate runtime cache
+   All six Charter core-runtime cases pass using the separate runtime cache
    and the `charter` test pattern.
-   The counit's allocated morphism action and object inverse verify 160
-   constraints. Lean identifies the written counit and proves the raw object
-   inverse agrees with that same morphism. Its public baseline and all 19
+   The counit's allocated morphism action, object inverse, and order proof
+   verify 187 constraints. Lean identifies the written counit and proves the raw object
+   inverse agrees with that same morphism. Its public baseline and all 27
    rejection cases pass, covering normalized
    membership, projection, complete inverse retention, endpoint owners, object
    and component callbacks, required inverse evidence, exact object-action
    normalization, genuine preimage membership, and the complete object round
-   trip. The runtime counit uses this checked object inverse and its proof.
+   trip. The order checks additionally require both complete occurrences and
+   both allocated domains, and preserve the exact comparison. The runtime
+   counit uses the checked object inverse and order witnesses.
    The Charter runtime case checks that assembled inverse on a genuine image
    and rejects an invalid target, including equality of the recovered page,
-   position, trace, and cell identity.
+   position, trace, and cell identity. A two-region regression checks strict,
+   reversed, and equal comparisons through the assembled counit.
    Continue through the morphism map, the counit's transposal and transversal
    packaging, unit, and hom-equivalence assembly. These higher-level runtime
    definitions still need their own contracts; compiling their unannotated

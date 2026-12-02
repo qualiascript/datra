@@ -8372,6 +8372,111 @@
       "haskell_declaration": "chartCounitObjectLeftInverse",
       "lean_namespace": "Datra.Executable.Charter",
       "lean_declaration": "cachedCounitObjectLeftInverse"
+    },
+    {
+      "id": "ATLAS-TRANSPOSAL-ORDER-OCCURRENCES",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransposal/Internal.hs",
+      "haskell_declaration": "atlasTransposalOrderAgrees",
+      "lean_namespace": "Datra.Executable.Atlas.TransposalElement",
+      "lean_declaration": "order_occurrences"
+    },
+    {
+      "id": "CHARTER-COUNIT-OBJECT-SOURCE",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/Cartography/Charter/Counit.hs",
+      "haskell_declaration": "chartCounitObjectSource",
+      "lean_namespace": "Datra.Executable.Charter",
+      "lean_declaration": "cachedCounitObjectSource"
+    },
+    {
+      "id": "CHARTER-COUNIT-OBJECT-ORDER",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/Cartography/Charter/Counit.hs",
+      "haskell_declaration": "chartCounitPreservesOrder",
+      "lean_namespace": "Datra.Executable.Charter",
+      "lean_declaration": "cachedCounitPreservesOrder"
+    },
+    {
+      "id": "ATLAS-MORPHISM-INDEX-EVIDENCE",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Atlas/Morphism/Index.hs",
+      "haskell_declaration": "atlasObjectEquality",
+      "lean_namespace": "Datra.Executable.PrimitiveAtlasMorphism",
+      "lean_declaration": "indexEvidence"
+    },
+    {
+      "id": "ATLAS-MORPHISM-INDEX-OBJECT",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Atlas/Morphism/Index.hs",
+      "haskell_declaration": "atlasMorphismObjectFor",
+      "lean_namespace": "Datra.Executable.PrimitiveAtlasMorphism",
+      "lean_declaration": "objectForIndices"
+    },
+    {
+      "id": "ATLAS-MORPHISM-INDEX-COMPONENT",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Atlas/Morphism/Index.hs",
+      "haskell_declaration": "atlasMorphismComponentFor",
+      "lean_namespace": "Datra.Executable.PrimitiveAtlasMorphism",
+      "lean_declaration": "componentForIndices"
+    },
+    {
+      "id": "ATLAS-MORPHISM-INDEX",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Atlas/Morphism/Index.hs",
+      "haskell_declaration": "atlasMorphismActionFor",
+      "lean_namespace": "Datra.Executable.PrimitiveAtlasMorphism",
+      "lean_declaration": "forIndices"
+    },
+    {
+      "id": "ORDERED-MORPHISM-PACKET",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/OrderedAtlasTransposal/Action.hs",
+      "haskell_declaration": "orderedMorphismAction",
+      "lean_namespace": "Datra.Executable.Atlas",
+      "lean_declaration": "orderedMorphismAction"
+    },
+    {
+      "id": "ORDERED-MORPHISM-INDEX",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/OrderedAtlasTransposal/Action.hs",
+      "haskell_declaration": "orderedMorphismActionFor",
+      "lean_namespace": "Datra.Executable.Atlas.OrderedMorphismAction",
+      "lean_declaration": "forIndices"
+    },
+    {
+      "id": "ORDERED-MORPHISM-INDEX-PREIMAGE",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/OrderedAtlasTransposal/Action.hs",
+      "haskell_declaration": "orderedObjectPreimageFor",
+      "lean_namespace": "Datra.Executable.Atlas.OrderedMorphismAction",
+      "lean_declaration": "preimageForIndices"
+    },
+    {
+      "id": "ORDERED-MORPHISM-NATIVE",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/OrderedAtlasTransposal/Action.hs",
+      "haskell_declaration": "orderedAtlasTransposalFromAction",
+      "lean_namespace": "Datra.Executable.Atlas.OrderedMorphismAction",
+      "lean_declaration": "native"
+    },
+    {
+      "id": "ORDERED-MORPHISM-SEMANTICS",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/OrderedAtlasTransposal/Action.hs",
+      "haskell_declaration": "orderedAtlasTransposalFromAction",
+      "lean_namespace": "Datra.Executable.Atlas.OrderedMorphismAction",
+      "lean_declaration": "toSemantics"
+    },
+    {
+      "id": "CHARTER-COUNIT-ORDERED-ACTION",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/Cartography/Charter/Counit.hs",
+      "haskell_declaration": "chartCounitOrderedAction",
+      "lean_namespace": "Datra.Executable.Charter",
+      "lean_declaration": "cachedCounitOrderedAction"
+    },
+    {
+      "id": "CHARTER-COUNIT-ORDERED-ASSEMBLY",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/Cartography/Charter/Counit.hs",
+      "haskell_declaration": "chartCounitOrdered",
+      "lean_namespace": "Datra.Executable.Charter",
+      "lean_declaration": "cachedCounitOrdered"
+    },
+    {
+      "id": "CHARTER-COUNIT-ORDERED-INTERPRETATION",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/Cartography/Charter/Counit.hs",
+      "haskell_declaration": "chartCounitOrdered",
+      "lean_namespace": "Datra.Executable.Charter",
+      "lean_declaration": "cachedCounitOrderedAction_interpretation"
     }
   ],
   "modules": [
@@ -9589,6 +9694,7 @@
         "atlasTransposalElement",
         "atlasTransposalMapValid",
         "atlasTransposalOwnedPath",
+        "atlasTransposalOrderAgrees",
         "atlasHomSourceAgrees",
         "atlasHomTargetAgrees",
         "atlasHomMiddleValid",
@@ -12940,7 +13046,11 @@
         "chartCounitPreimage",
         "chartCounitPreimageAt",
         "chartCounitObjectLeftInverse",
-        "chartCounitObjectLeftInverseAt"
+        "chartCounitObjectSource",
+        "chartCounitObjectSourceAt",
+        "chartCounitPreservesOrder",
+        "chartCounitOrderedAction",
+        "chartCounitOrdered"
       ],
       "lean_target": "Datra.Executable.Charter",
       "coverage": "partial",
@@ -12957,7 +13067,60 @@
         "chartCounitComponent",
         "chartCounitComponents",
         "chartCounitAction",
-        "chartCounitPreimage"
+        "chartCounitPreimage",
+        "chartCounitOrderedAction",
+        "orderedAtlasTransposalFromAction",
+        "atlasWitness",
+        "chartCounitOrdered"
+      ],
+      "measures": []
+    },
+    {
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Atlas/Morphism/Index.hs",
+      "module": "Atlas.Morphism.Index",
+      "lean_target": "Datra.Executable.PrimitiveAtlasMorphism",
+      "coverage": "partial",
+      "types": [],
+      "aliases": [],
+      "reflected": [
+        "atlasMorphismObjectFor",
+        "atlasMorphismComponentFor"
+      ],
+      "opaque_reflected": [
+        "atlasObjectEquality",
+        "atlasMorphismActionFor"
+      ],
+      "measures": [],
+      "predicates": [],
+      "refinement_aliases": [],
+      "embeddings": [],
+      "refinements": [
+        "atlasMorphismActionFor"
+      ]
+    },
+    {
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/OrderedAtlasTransposal/Action.hs",
+      "module": "OrderedAtlasTransposal.Action",
+      "lean_target": "Datra.Executable.Atlas.OrderedMorphismAction",
+      "coverage": "partial",
+      "types": [
+        "OrderedMorphismAction"
+      ],
+      "aliases": [],
+      "reflected": [
+        "orderedObjectPreimageFor"
+      ],
+      "opaque_reflected": [
+        "orderedMorphismActionFor"
+      ],
+      "measures": [],
+      "predicates": [],
+      "refinement_aliases": [],
+      "embeddings": [],
+      "refinements": [
+        "orderedMorphismAction",
+        "orderedMorphismActionFor",
+        "orderedAtlasTransposalFromAction"
       ]
     }
   ],
