@@ -467,32 +467,91 @@ applied exactly once.
 
 #### Finalized-child effects
 
-The current `Maybe environment` publication result incorrectly conflates two
-effects. Make the distinction private to the stack:
+The current `Maybe environment` publication result incorrectly interprets
+every changed environment as a publication. Make the actual two-way
+distinction private to the stack:
 
 ```text
-unchanged
-  -> keep the parent environment
+continue Scope
+  -> use this parent's continuation environment without waking blocked nodes
 
-advanced Scope
-  -> replace only this parent's continuation environment
-
-published Scope
-  -> replace the parent environment and wake blocked candidates
+publish Scope
+  -> replace the parent environment and wake blocked candidates owned by the
+     same structural declaration frame
 ```
 
+An ordinary child returns `continue` with the existing scope; this is the
+trivial unchanged case, not a third effect. A finalized scoped source returns
+`continue` with its advanced scope.
+
 `AtlasMap`, `MapSequence`, and complete `FunctionBody` declaration children
-produce `published` only when `publishDependentDeclaration` accepts the
-finalized child. A finalized `ScopedExpression` source produces `advanced`:
+produce `publish` only when `publishDependentDeclaration` accepts the
+finalized child. A finalized `ScopedExpression` source produces `continue`:
 evaluate it authoritatively, extract its declaration family, install one
 preferential layer, and do not wake unrelated nodes. The body edge then enters
 its ordinary declaration frame using that advanced environment. No scoped
 environment is written into an outer node or the global blocked-candidate
 wake path.
 
+Publication is local even though the blocker index is shared by the machine.
+Tag a held node with the structural declaration-frame owner under which its
+candidate was enumerated, and wake it only from a publication by that owner.
+An earlier child of the same map or function body may be retried; a held node
+in an outer sibling, nested block, scoped body, or candidate capture may not be
+given the publishing node's environment. Keep one blocker index and filter it
+by owner rather than adding a second scheduler or blocker table.
+
 This effect may be a private stack type, but it must not be exported or become
 a language-level import/scope abstraction. Consolidate the duplicate immediate
 child and pending-child installation paths around it.
+
+#### Candidate-capture continuations
+
+Syntax-candidate captures are a second structural sequence. The matcher and
+`CandidateFrame` already process them from left to right, but every child is
+currently allocated from the candidate node's original environment. Give each
+candidate frame a private continuation `Scope`; initialize it from the
+invocation environment, allocate the next capture in it, and update it only
+after the previous capture finalizes. Discard the continuation when that
+candidate is rejected, and do not install it on the accepted expansion.
+
+Keep typing dependency separate from lexical dependency:
+
+- every completed capture may contribute its interpreted value to the existing
+  `CandidateTypingContext`, allowing later expected types and the dependent
+  declaration result to specialize from earlier inputs;
+- a capture advances lexical scope only when its declared capture contract has
+  lexical meaning; the AST shape alone never opens a scope.
+
+The initial lexical capture contracts are:
+
+- a present `_Block`/`BlockString` capture continues with the finalized block
+  child's declaration environment, including block-wide `let` declarations
+  and ordinary declarations published from left to right;
+- the established dependent-binder patterns continue with their validation
+  binder after the binder and its bound capture have both finalized; preserve
+  the old `DependentArgumentString` pair and `ValueString`-of-
+  `DependentArgument` rules without restoring their old parallel syntax
+  context; and
+- `_Expr`, value, function-body, identifier, literal, and declaration-AST
+  captures otherwise keep the candidate continuation unchanged. In particular,
+  an `_Expr` which happens to contain an `AtlasMap` is not a lexical block, and
+  merely capturing a declaration AST does not declare it.
+
+This is the declared `begin` invariant. For
+`begin %(_b : _Block)? yield %(_e : _Expr)`, rewrite a present `_b` completely
+in the invocation environment, continue the candidate with its finalized
+declaration environment, and only then allocate/rewrite `_e`. If `_b` is
+absent, `_e` uses the unchanged invocation environment. The native hook then
+receives the already rewritten block and yielded expression and closes them;
+hook invocation is too late to repair syntax resolution in `_e`.
+
+The older matcher passed completed captures into later capture validation and
+derived dependent validation binders from them, while the old core `Begin`
+node separately supplied the declaration frame shared by its declarations and
+result. Preserve those two invariants through this one candidate-local
+continuation; do not restore core `Begin`, `rewriteScope`, a parallel syntax
+context, or generic "captured maps open scopes" behavior.
 
 Do not make a replacement `rewriteScope` fallible. Make the syntax evaluator
 retain its `Either InterpretingError` result and convert failure to `Nothing`
@@ -662,34 +721,43 @@ one rewrite of the scheduler:
    after their complete declaration finalizes.
 4. Consolidate `resumeNode`'s immediate-child installation and
    `installPending` around one finalized-child installer. Add the private
-   unchanged/advanced/published effect there, retaining current publish-and-
-   wake behavior for map and complete function-body declarations.
-5. Add the source-before-body finalization dependency using the existing
+   continue/publish effect there, retaining current publish-and-wake behavior
+   for map and complete function-body declarations. Tag blocked registrations
+   with their structural declaration-frame owner and restrict publication
+   wake-up to that owner.
+5. Give `CandidateFrame` a candidate-local continuation scope. Allocate
+   captures from it in source order; after a finalized `_Block`, continue from
+   the block child's final declaration environment; after an established
+   dependent-binder pair, install only its validation binder; otherwise keep
+   the scope unchanged. Reset it for the next candidate and discard it after
+   expansion. Keep all capture values in the existing typing context.
+6. Add the source-before-body finalization dependency using the existing
    `NodeWaiting`, `NodeHeld`, pending-child map, and blocked-candidate index.
    Recognize transitively suspended children so an outer map can continue and
    publish what the held source needs. Do not add a second blocked-node table,
    a new scope kind, or a general dependency graph.
-6. Move environment ownership into the structural transitions themselves:
+7. Move environment ownership into the structural transitions themselves:
    root and accepted expansions retain their environment; `AtlasMap` and
    `MapSequence` predeclare block-wide lets once; `FunctionBody` enters one
    declaration frame and predeclares lets once; and only the body edges of
    `MaybeThen` and `ScopedExpression` enter their frames. Specialize the
    single-caller Stack and its nodes to `Scope` instead of retaining a generic
    environment parameter plus generic scope callbacks.
-7. Make the syntax evaluator retain `Either InterpretingError` and suppress it
+8. Make the syntax evaluator retain `Either InterpretingError` and suppress it
    only at named speculative typing sites. At the finalized scoped-source
    transition, evaluate authoritatively, require the family, return the private
-   `advanced` effect, and never call the global wake path. Preserve an
-   evaluation/family failure in the scoped-source rewrite diagnostic.
-8. In the same checkpoint, delete `rewriteScope`, `RewriteLocus`,
+   `continue` effect with the advanced scope, and never call a publication wake
+   path. Preserve an evaluation/family failure in the scoped-source rewrite
+   diagnostic.
+9. In the same checkpoint, delete `rewriteScope`, `RewriteLocus`,
    `stackRewriteScope`, `openDependentDeclarationScope`, the temporary
    `openScopedSource`, `declaredCandidatesFor.scopedCandidates`, and the unused
    `ExpectedDependentDeclaration` fallback. Do not leave forwarding wrappers
    or an evaluator which silently returns the enclosing scope.
-9. Delete the marked external `normalizeExpression` and
+10. Delete the marked external `normalizeExpression` and
    `obsoleteNormalizeRewrittenSequence` seams by making candidate expansion and
    ordinary traversal construct the final sequence shape directly.
-10. Fix declaration-template matching only where the declared `begin` path
+11. Fix declaration-template matching only where the declared `begin` path
    exposes generic matcher defects: programmatic optional interpolation must
    branch both present and absent forms, and logical line breaks must count as
    token whitespace for literal matching. Do not hardcode `begin`, add a parser
@@ -702,10 +770,13 @@ complete `FunctionBody` declaration publication and result visibility;
 `MaybeThen` frame isolation; immediate scoped opening; a held scoped source
 resolved by a later outer declaration; no leakage into an outer sibling;
 authoritative failure instead of silent scope fallback; identical immediate
-and pending finalized-child effects; optional empty/single-declaration `begin`;
-and multiline declared `begin`. These cases construct their scopes directly,
-use syntax distinguishable from ordinary application fallback, and do not load
-the standard library.
+and pending finalized-child effects; publication isolation between nested and
+outer frames; candidate rejection rolling back its continuation; `_Expr` maps
+not opening accidentally; dependent binders visible only to later captures;
+optional empty/single-declaration `begin`; a yielded expression using syntax
+declared in its captured block; and multiline declared `begin`. These cases
+construct their scopes directly, use syntax distinguishable from ordinary
+application fallback, and do not load the standard library.
 
 ### 4. Replace closure collection from the roots
 
@@ -816,8 +887,8 @@ Search gates must prove deleted symbols are absent, that
 block executor, block renderer, standard-library bypass, generated closure
 alias, synthetic child scope, map-to-declaration reconstruction, or privileged
 Datra scope remains. The rewrite Stack has no generic locus-to-scope callback;
-its only finalized-child environment effects are the private local advance and
-declaration publication paths described above.
+its only finalized-child environment effects are the private continuation and
+publication paths described above.
 
 One non-stdlib integration test must install the ordinary `datraDeclaration`,
 parse declared `begin`, construct and execute a closed block, open its yielded
