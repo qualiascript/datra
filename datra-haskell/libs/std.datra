@@ -66,11 +66,11 @@ datra.(
 
             val _DeclarationEntry := {_key : InhabitedStr; _value : Any; $def?; $val?}
 
-            public := ({_declarations : Collection _DeclarationEntry} do
-              yield (
-                ((&_declaration :: _declarations) do
-                  yield if _declaration._key[0] = "_" then () else _declaration),
-              ))
-        yield public this)
+            # public := ({_declarations : Collection _DeclarationEntry} do
+            #   yield (
+            #     ((&_declaration :: _declarations) do
+            #       yield if _declaration._key[0] = "_" then () else _declaration),
+            #   ))
+        yield this)
     yield this
 )
