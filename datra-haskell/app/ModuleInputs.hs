@@ -10,19 +10,23 @@ import DatraLanguage.Diagnostics (Located (locatedValue))
 import DatraLanguage.Diagnostics.Application
   ( ModuleInputFailure (..))
 import Evaluation.Expression
-  ( prepareModuleSource
-  , standardLibraryModuleSource
+  ( installPreparedModules
+  , prepareModule
+  )
+import Evaluation.Scope (rootScope)
+import DatraTypes.Module
+  ( ModuleImportMode (QualifiedModuleImport)
+  , PreparedModules (PreparedModules)
   )
 import Interpreting.Source
   ( ModuleSource (..)
-  , PreparedModules
-  , StandardLibraryVisibility (QualifiedStandardLibrary)
+  , StandardLibraryVisibility (NoStandardLibrary)
   , emptyPreparedModules
   , parseDatraSourceSyntax
   , preparedModuleContains
   , rewriteParsedDatraSourceWithModules
   )
-import LibraryFiles (bundledLibrary, standardLibraryFileName)
+import LibraryFiles (bundledLibrary)
 import System.Directory (canonicalizePath)
 import System.FilePath
   ( (</>)
@@ -111,29 +115,23 @@ prepareModuleInput
   -> ModuleInput
   -> Either ModuleInputFailure PreparedModules
 prepareModuleInput prepared input = do
-  source <- if isStandardLibraryInput input
-    then Bifunctor.first
-      (ModulePreparationFailed (moduleInputIdentity input))
-      standardLibraryModuleSource
-    else do
-      parsed <- Bifunctor.first
-        (ModuleParseFailed (moduleInputIdentity input))
-        (parseDatraSourceSyntax
-          QualifiedStandardLibrary
-          (moduleInputIdentity input)
-          (moduleInputSource input))
-      located <- Bifunctor.first
-        (ModuleParseFailed (moduleInputIdentity input))
-        (rewriteParsedDatraSourceWithModules
-          prepared parsed)
-      pure (ModuleSource
+  parsed <- Bifunctor.first
+    (ModuleParseFailed (moduleInputIdentity input))
+    (parseDatraSourceSyntax
+      NoStandardLibrary
+      (moduleInputIdentity input)
+      (moduleInputSource input))
+  located <- Bifunctor.first
+    (ModuleParseFailed (moduleInputIdentity input))
+    (rewriteParsedDatraSourceWithModules prepared parsed)
+  let source = ModuleSource
         (moduleInputIdentity input)
-        (locatedValue located))
-  updated <- Bifunctor.first
+        (locatedValue located)
+  base <- Bifunctor.first
     (ModulePreparationFailed (moduleInputIdentity input))
-    (prepareModuleSource prepared source)
-  pure updated
-
-isStandardLibraryInput :: ModuleInput -> Bool
-isStandardLibraryInput =
-  (== standardLibraryFileName) . takeFileName . moduleInputIdentity
+    (installPreparedModules prepared (rootScope source))
+  loaded <- Bifunctor.first
+    (ModulePreparationFailed (moduleInputIdentity input))
+    (prepareModule QualifiedModuleImport base source)
+  let PreparedModules modules = prepared
+  pure (PreparedModules (modules <> [loaded]))

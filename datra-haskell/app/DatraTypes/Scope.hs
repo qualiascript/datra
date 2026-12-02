@@ -16,7 +16,6 @@ import DatraLanguage.AST
   )
 import DatraLanguage.ContextualDeclaration (ContextualRole)
 import DatraTypes
-import DatraTypes.Closure (DependencyAddress)
 import DatraTypes.Contextual (ScopeContextualLevels)
 import DatraTypes.Scope.Protection (ScopeHandoffDecision)
 
@@ -52,7 +51,6 @@ data DependentDeclarationBinding = DependentDeclarationBinding
   , dependentDeclarationBindingModifiers :: [DeclarationModifier]
   , dependentDeclarationBindingImplementation
       :: DependentDeclarationImplementation
-  , dependentDeclarationBindingOrigin :: Maybe DependencyAddress
   , dependentDeclarationBindingDefinition
       :: Maybe (Scope, Maybe Expression, Expression)
   }

@@ -8,9 +8,15 @@ module DatraTypes
   , DatraType
   , PreparedFunctionArgument (..)
   , EvaluatedFunctionInvocation (..)
-  , FunctionSource (..)
+  , ClosedExpression
+  , makeClosedExpression
+  , closedExpressionCapturedDeclarations
+  , closedExpressionBody
+  , FunctionSource
+  , makeFunctionSource
   , applyFunctionSource
   , specifyFunctionSource
+  , functionSourcePresentation
   , EvaluatedFunctionBody (..)
   , functionBodySource
   , EvaluatedFunction (..)
@@ -29,6 +35,10 @@ module DatraTypes
   , makeExpressionBlockValue
   , expressionBlockTypeValue
   , interpretedExpressionBlock
+  , WithExpression
+  , makeWithExpression
+  , withExpressionOperands
+  , withExpressionBody
   , makeDependentSumValue
   , dependentSumView
   , dependentSumElementType
@@ -370,12 +380,31 @@ import Evaluation.IdentifierErasure
   )
 import Evaluation.Eval (evalValues)
 import DatraTypes.NativeDeclarationHook (NativeDeclarationHook (..))
+import DatraTypes.ClosedExpression
+  ( ClosedExpression
+  , makeClosedExpression
+  , closedExpressionCapturedDeclarations
+  , closedExpressionBody
+  )
+import DatraTypes.FunctionSource
+  ( FunctionSource
+  , makeFunctionSource
+  , applyFunctionSource
+  , specifyFunctionSource
+  , functionSourcePresentation
+  )
 import DatraTypes.ExpressionBlock
   ( ExpressionBlock
   , expressionBlockBodyDeclarations
   , expressionBlockCapturedDeclarations
   , expressionBlockYieldedExpression
   , makeExpressionBlock
+  )
+import DatraTypes.WithExpression
+  ( WithExpression
+  , makeWithExpression
+  , withExpressionOperands
+  , withExpressionBody
   )
 import BooleanType qualified
 import Evaluation.Map
@@ -507,9 +536,6 @@ import Evaluation.Value
   , PreparedFunctionArgument (..)
   , EvaluatedFunction (..)
   , EvaluatedFunctionBody (..)
-  , FunctionSource (..)
-  , applyFunctionSource
-  , specifyFunctionSource
   , functionBodySource
   , EvaluatedFunctionInvocation (..)
   , ReductionContext (..)

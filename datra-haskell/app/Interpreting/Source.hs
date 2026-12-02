@@ -18,16 +18,13 @@ import DatraTypes.Scope (Scope)
 import DatraTypes.FunctionType (resolveGenericFunctionTypes)
 import Evaluation.Expression
   ( installPreparedModules
-  , parsedDefaultModule
-  , standardLibraryEnvironment
   , syntaxExpressionType
   )
-import LibraryFiles (requiredBundledLibrarySource, standardLibraryFileName)
 import Parsing (parseDatraRawLocatedWithSourceName)
+import StandardLibrary (standardLibraryScope)
 import SyntaxRewriting (rewriteResourceSyntaxLocated)
 import DatraLanguage.Diagnostics (Located (..))
 import DatraLanguage.Diagnostics.Application (ParseFailure (..))
-import System.FilePath (takeFileName)
 
 -- | Production source parsing is deliberately split into two phases. The
 -- the source parser first reads an unresolved AST without consulting declarations;
@@ -48,7 +45,7 @@ parseDatraSourceSyntax standardLibraryVisibility sourceName source = do
     parseDatraRawLocatedWithSourceName sourceName source
   base <-
     Bifunctor.first (SyntaxEnvironmentParseFailure . show)
-      (standardLibraryEnvironment standardLibraryVisibility raw)
+      (standardLibraryScope standardLibraryVisibility raw)
   pure ParsedDatraSource
     { parsedRawExpression = locatedRaw
     , parsedBaseScope = base
@@ -62,24 +59,9 @@ parseDatraSourceLocatedWithModulesAndStandardLibraryVisibility
   -> Either ParseFailure (Located Expression)
 parseDatraSourceLocatedWithModulesAndStandardLibraryVisibility
     standardLibraryVisibility prepared sourceName source = do
-  if standardLibraryVisibility == NoStandardLibrary
-      && preparedModulesEmpty prepared
-      && takeFileName sourceName == standardLibraryFileName
-      && source == requiredBundledLibrarySource standardLibraryFileName
-    then do
-      Located sourceSpan _ <-
-        parseDatraRawLocatedWithSourceName sourceName source
-      expressionValue <- Bifunctor.first
-        (SyntaxEnvironmentParseFailure . show)
-        parsedDefaultModule
-      pure (Located sourceSpan expressionValue)
-    else do
-      parsed <- parseDatraSourceSyntax
-        standardLibraryVisibility sourceName source
-      rewritten <- rewriteParsedDatraSourceWithModules prepared parsed
-      pure rewritten
-  where
-    preparedModulesEmpty (PreparedModules modules) = null modules
+  parsed <- parseDatraSourceSyntax
+    standardLibraryVisibility sourceName source
+  rewriteParsedDatraSourceWithModules prepared parsed
 
 rewriteParsedDatraSourceWithModules
   :: PreparedModules

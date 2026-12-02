@@ -11,6 +11,7 @@ import DatraTypes.Scope (DependentDeclarationBinding)
 
 data PreparedModule = PreparedModule
   { preparedModuleIdentity :: FilePath
+  , preparedModuleImportMode :: ModuleImportMode
   , preparedModuleDeclarations :: [DependentDeclarationBinding]
   }
 

@@ -198,6 +198,9 @@ localizeInterpretingError reason =
     ModuleEvaluationFailed failure -> localizeModuleFailure failure
     ExpectedPrimitiveType ->
       LocalizedMessage "valoarea nu aparține tipului primitiv necesar" []
+    ExpectedExpressionBlock actual ->
+      LocalizedMessage "execuția necesită un bloc de expresii"
+        ["tipul efectiv al valorii: " <> valueKind actual]
     OverloadError failure ->
       LocalizedMessage "supraîncărcarea a eșuat" [overloadFailure failure]
     OperationHasNoEffect ->
@@ -413,8 +416,6 @@ localizeModuleFailure failure =
     StandardLibraryRequiresDeclarationBlock path ->
       LocalizedMessage "biblioteca standard trebuie să conțină un bloc de declarații"
         ["cale: " <> path]
-    ModuleRequiresBlock ->
-      LocalizedMessage "modulul trebuie să se reducă la un bloc" []
     ModuleRequiresIdentifierBinderFederation ->
       LocalizedMessage
         "modulul trebuie să producă o federație de identificatori"

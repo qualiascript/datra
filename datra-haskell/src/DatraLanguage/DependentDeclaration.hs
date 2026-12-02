@@ -20,7 +20,6 @@ module DatraLanguage.DependentDeclaration
   , invalidDependentDeclarationModifiers
   , dependentDeclarationNameExpression
   , dependentDeclarationNameFamilyExpression
-  , prependDependentDeclarationName
   , dependentDeclarationWithImplementation
   , bindingNames
   ) where
@@ -189,26 +188,6 @@ dependentDeclarationNameFamilyExpression =
 
 identifierHeadExpression :: IdentifierExpression Expression -> Expression
 identifierHeadExpression = identifierExpressionExpression
-
--- | Translate a declaration's complete name family by one literal prefix.
--- This is one operation for every dependent declaration: the cases below
--- only preserve the most precise AST encoding available for the translated
--- family.  In particular, prefixing is injective regardless of whether the
--- original family was a singleton identifier or a dependent template.
-prependDependentDeclarationName
-  :: String
-  -> DependentDeclaration Expression implementation
-  -> DependentDeclaration Expression implementation
-prependDependentDeclarationName prefix declaration = declaration
-  { dependentDeclarationHead = prependHead (dependentDeclarationHead declaration)
-  }
-  where
-    prependHead
-        (IdentifierExpressionBody
-          (AsciiStringLiteral name)) =
-      IdentifierExpressionBody (AsciiStringLiteral (prefix <> name))
-    prependHead (IdentifierExpressionBody operand) = IdentifierExpressionBody
-      (MapConcatenation (AsciiStringLiteral prefix) operand)
 
 dependentDeclarationWithImplementation
   :: replacement

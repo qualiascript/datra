@@ -20,9 +20,6 @@ module DatraLanguage.AST
   , traverseDependentDeclaration
   , mapDependentDeclaration
   , Expression (..)
-  , FunctionSource (..)
-  , applyFunctionSource
-  , specifyFunctionSource
   , pattern FunctionType
   , attachedFunctionImplementation
   , OperatorExpression (..)
@@ -30,7 +27,6 @@ module DatraLanguage.AST
   , traverseExpressionChildren
   , mapExpressionChildren
   , expressionChildren
-  , namedBeginBlock
   , dependentArgumentExpression
   , constructDependentArgument
   , unaryExpressionOperators
@@ -279,7 +275,6 @@ data Expression
   | FunctionBody [DependentDeclaration Expression Expression] Expression
   | FunctionApplication Expression Expression
   | DeclarationExpression (DependentDeclaration Expression Expression)
-  | Begin [DependentDeclaration Expression Expression] Expression
   | IdentifierReference SimpleIdentifierString
   -- | A transient logical source newline. Declarative matching sees its
   -- source spelling before ordinary syntax rewriting lowers it to a sequence.
@@ -297,7 +292,6 @@ data Expression
   -- | Open several explicitly selected namespaces for a @with@ body. This is
   -- distinct from opening an ordinary argumentative-map value: overlaps are
   -- retained and diagnosed only if the body selects an ambiguous name.
-  | WithScopes [Expression] Expression
   | MapAccess Expression Expression
   | MapSpecification Expression Expression
   | Overload Expression Expression
@@ -312,21 +306,6 @@ data Expression
       , dependentArgumentTypeAnnotation :: Maybe Expression
       }
   deriving (Eq, Ord, Show)
-
--- | A function's retained source remains an AST until the application layer
--- chooses how to render it.
-newtype FunctionSource = FunctionSource
-  { functionSourceExpression :: Expression
-  }
-  deriving (Eq, Ord, Show)
-
-applyFunctionSource :: FunctionSource -> FunctionSource -> FunctionSource
-applyFunctionSource (FunctionSource function) (FunctionSource argument) =
-  FunctionSource (FunctionApplication function argument)
-
-specifyFunctionSource :: FunctionSource -> FunctionSource -> FunctionSource
-specifyFunctionSource (FunctionSource source) (FunctionSource target) =
-  FunctionSource (MapSpecification source target)
 
 -- | Convenience pattern for a function type without a generic prefix.
 -- Generic-aware code matches 'FunctionTypeExpression' directly so a
@@ -349,40 +328,6 @@ attachedFunctionImplementation expression = case expression of
     functionTypeSignature (SyntaxBoundary inner) =
       functionTypeSignature inner
     functionTypeSignature _ = False
-
--- | A module resource yields exactly one simple identifier type. Its
--- annotation or assigned implementation is the value installed under that
--- identifier.
-yieldedIdentifier
-  :: Expression
-  -> Maybe (SimpleIdentifierString, Expression, Maybe Expression)
-yieldedIdentifier (Begin _ result) = yieldedIdentifier result
-yieldedIdentifier (ScopedExpression _ body) = yieldedIdentifier body
-yieldedIdentifier (WithScopes _ body) = yieldedIdentifier body
-yieldedIdentifier
-    (DependentArgument nameExpression (Just annotation))
-      | Just name <- literalIdentifierName nameExpression =
-  Just (name, annotation, Nothing)
-yieldedIdentifier
-    (MapSpecification given
-      (DependentArgument nameExpression annotation))
-      | Just name <- literalIdentifierName nameExpression =
-  Just (name, maybe given id annotation, Just given)
-yieldedIdentifier _ = Nothing
-
--- | Some named module values are begin blocks. Their declarations remain
--- available for syntax discovery and lexical evaluation, but begin is not a
--- requirement of the general module contract.
-namedBeginBlock
-  :: Expression
-  -> Maybe
-      (SimpleIdentifierString, [DependentDeclaration Expression Expression], Expression)
-namedBeginBlock expressionValue = do
-  (name, annotation, given) <- yieldedIdentifier expressionValue
-  let value = maybe annotation id given
-  case value of
-    Begin bindings result -> Just (name, bindings, result)
-    _ -> Nothing
 
 -- | View both a bare dependent argument and its specification-sugar form.
 -- Assignment does not add another dependent-argument AST case: @name := value@
@@ -621,9 +566,6 @@ data OperatorExpression
       OperatorExpression
   | FunctionApplicationValue OperatorExpression OperatorExpression
   | DeclarationValue (DependentDeclaration OperatorExpression OperatorExpression)
-  | BeginValue
-      [DependentDeclaration OperatorExpression OperatorExpression]
-      OperatorExpression
   | IdentifierReferenceValue SimpleIdentifierString
   | LineBreakValue
   | UnresolvedSyntaxValue String
@@ -632,7 +574,6 @@ data OperatorExpression
   | Power OperatorExpression OperatorExpression
   | Concatenate OperatorExpression OperatorExpression
   | ScopedExpressionValue OperatorExpression OperatorExpression
-  | WithScopesValue [OperatorExpression] OperatorExpression
   | Access OperatorExpression OperatorExpression
   | Specify OperatorExpression OperatorExpression
   | OverloadValue OperatorExpression OperatorExpression
@@ -753,10 +694,6 @@ normalizeExpression (FunctionBody bindings result) =
 normalizeExpression (FunctionApplication function input) = FunctionApplication (normalizeExpression function) (normalizeExpression input)
 normalizeExpression (DeclarationExpression declaration) =
   DeclarationExpression (mapDependentDeclaration normalizeExpression declaration)
-normalizeExpression (Begin bindings result) =
-  Begin
-    (map (mapDependentDeclaration normalizeExpression) bindings)
-    (normalizeExpression result)
 normalizeExpression (IdentifierReference name) = IdentifierReference name
 normalizeExpression LineBreak = LineBreak
 normalizeExpression literal@UnresolvedSyntaxLiteral {} = literal
@@ -769,8 +706,6 @@ normalizeExpression (MapConcatenation left right) =
   MapConcatenation (normalizeExpression left) (normalizeExpression right)
 normalizeExpression (ScopedExpression source body) =
   ScopedExpression (normalizeExpression source) (normalizeExpression body)
-normalizeExpression (WithScopes sources body) =
-  WithScopes (map normalizeExpression sources) (normalizeExpression body)
 normalizeExpression (MapAccess left right) =
   MapAccess (normalizeExpression left) (normalizeExpression right)
 normalizeExpression (MapSpecification left right) =
@@ -918,8 +853,6 @@ lower (FunctionBody bindings result) = FunctionBodyValue
 lower (FunctionApplication function input) = FunctionApplicationValue (lower function) (lower input)
 lower (DeclarationExpression declaration) =
   DeclarationValue (mapDependentDeclaration lower declaration)
-lower (Begin bindings result) = BeginValue
-  (map (mapDependentDeclaration lower) bindings) (lower result)
 lower (IdentifierReference name) = IdentifierReferenceValue name
 lower LineBreak = LineBreakValue
 lower (UnresolvedSyntaxLiteral literal) = UnresolvedSyntaxValue literal
@@ -930,8 +863,6 @@ lower (MapConcatenation left right) =
   Concatenate (lower left) (lower right)
 lower (ScopedExpression source body) =
   ScopedExpressionValue (lower source) (lower body)
-lower (WithScopes sources body) =
-  WithScopesValue (map lower sources) (lower body)
 lower (MapAccess left right) = Access (lower left) (lower right)
 lower (MapSpecification left right) = Specify (lower left) (lower right)
 lower (Overload left right) = OverloadValue (lower left) (lower right)
@@ -1037,17 +968,12 @@ traverseExpressionChildren visit expression = case expression of
     ReverseMapSpecification <$> visit a <*> visit b
   ReverseOverload a b -> ReverseOverload <$> visit a <*> visit b
   ReverseSafeOverload a b -> ReverseSafeOverload <$> visit a <*> visit b
-  Begin xs y ->
-    Begin <$> traverse (traverseExpressionDependentDeclaration visit) xs
-      <*> visit y
   FunctionBody xs y -> FunctionBody
     <$> traverse (traverseExpressionDependentDeclaration visit) xs
     <*> visit y
   Conditional a b c -> Conditional <$> visit a <*> visit b <*> visit c
   ScopedExpression source body ->
     ScopedExpression <$> visit source <*> visit body
-  WithScopes sources body ->
-    WithScopes <$> traverse visit sources <*> visit body
   DependentArgument name annotation ->
     DependentArgument
       <$> traverseIdentifierExpressionInterpolations visit name

@@ -200,6 +200,9 @@ localizeInterpretingError reason =
     ModuleEvaluationFailed failure -> localizeModuleFailure failure
     ExpectedPrimitiveType ->
       LocalizedMessage "value does not belong to the required primitive type" []
+    ExpectedExpressionBlock actual ->
+      LocalizedMessage "execution requires an expression block"
+        ["actual value kind: " <> valueKind actual]
     OverloadError failure ->
       LocalizedMessage "overloading failed" [overloadFailure failure]
     OperationHasNoEffect ->
@@ -410,8 +413,6 @@ localizeModuleFailure failure =
     StandardLibraryRequiresDeclarationBlock path ->
       LocalizedMessage "standard library must contain a declaration block"
         ["path: " <> path]
-    ModuleRequiresBlock ->
-      LocalizedMessage "module must reduce to a block" []
     ModuleRequiresIdentifierBinderFederation ->
       LocalizedMessage "module must yield an identifier-binder federation"
         ["use yield Name : value or a federation of identifier binders"]

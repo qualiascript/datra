@@ -141,7 +141,6 @@ testTree :: TestTree
 testTree =
   testGroup "Datra parser"
     [ testCase "brace separator semantics" testBraceSeparatorSemantics
-    , testCase "bundled module block shape" assertBundledModuleBlockShape
     , testCase "generic AST representation" testGenericAstRepresentation
     , testCase "dependent declaration modifier projection"
         testDependentDeclarationModifierProjection
@@ -976,11 +975,6 @@ regressionTests = do
     "this" (ref "this")
   assertParsed "an explicit resource does not introduce surface it"
     "it" (ref "it")
-  assertParsed "a nested begin introduces surface this"
-    "value := begin yield this"
-    (AST.assignment "value"
-      (Begin [] (ref "this"))
-      (Begin [] (ref "this")))
   assertParsed "explicit contextual depth remains an ordinary application"
     "_this 2"
     (FunctionApplication
@@ -1055,8 +1049,6 @@ regressionTests = do
       (natural 3))
   mapM_ (\value -> assertAstRoundTrip "new syntax AST roundtrip" (renderExpression value))
     [ scopeAccess (ref "_this") "abc"
-    , WithScopes [ref "First", ref "Second"]
-        (Begin [] (natural 1))
     , FunctionBody [] (IdentifierReference (SimpleIdentifierString "x"))
     , Overload (natural 1) (natural 2)
     , Coalization (AtlasMap [natural 1, natural 2])
@@ -1065,14 +1057,6 @@ regressionTests = do
         (genericArgument GenericProduct "T" True AnyType)
     , GenericIntroductionExpression
         (genericArgument GenericSum "T" False AnyType)
-    , Begin []
-        (AST.assignment "Example"
-          (Begin
-            [declarationEntry (AST.assignment "x" (natural 1) (natural 1))]
-            (FunctionApplication (ref "public") (ref "_this")))
-          (Begin
-            [declarationEntry (AST.assignment "x" (natural 1) (natural 1))]
-            (FunctionApplication (ref "public") (ref "_this"))))
     ]
   assertAstOutput "eval is available as an ordinary user identifier"
     "eval : Nat" (AST.dependentArgumentType "eval" (ref "Nat"))
@@ -2554,11 +2538,7 @@ genExpression =
     , Gen.subterm2 genExpression genExpression FunctionApplication
     , Gen.subterm2 genExpression genExpression ScopedExpression
     , Gen.subterm2 genExpression genExpression
-        (\source body -> WithScopes [source] body)
-    , Gen.subterm2 genExpression genExpression
         (\binding result -> FunctionBody [generatedDeclaration binding] result)
-    , Gen.subterm2 genExpression genExpression
-        (\binding result -> Begin [generatedDeclaration binding] result)
     , Gen.subterm genExpression (StringTemplate . (:[]) . StringTemplateInterpolation)
     , Gen.subterm genExpression IdentifierExpression
     , Gen.subterm2 genExpression genExpression MapExpansion
@@ -2666,34 +2646,6 @@ assertLocatedParse =
         )
     Right actual ->
       fail ("located parse returned an unexpected value: " <> show actual)
-
-assertBundledModuleBlockShape :: IO ()
-assertBundledModuleBlockShape = do
-  assertModule "libs/std.datra" NoStandardLibrary "Std"
-  assertModule "libs/numbers.datra" QualifiedStandardLibrary "Numbers"
-  where
-    assertModule path visibility expectedName = do
-      source <- readFile path
-      case parseDatraSourceLocatedWithModulesAndStandardLibraryVisibility
-          visibility emptyPreparedModules path source of
-        Left failure -> fail
-          (path <> ": unexpected parse failure: " <> renderParseFailure failure)
-        Right located -> case openedBody (locatedValue located) of
-          Begin [] dependent
-            | Just
-                ( IdentifierExpressionBody
-                    (AsciiStringLiteral actualName)
-                , annotation
-                , given
-                ) <- dependentArgumentExpression dependent
-            , actualName == expectedName
-            , Just (Begin {}) <- given <|> annotation -> pure ()
-          actual -> fail
-            (path <> ": expected an outer block yielding a named inner block, got "
-              <> show actual)
-    openedBody (ScopedExpression _ body) = openedBody body
-    openedBody (SyntaxBoundary body) = openedBody body
-    openedBody value = value
 
 assertAstSyntax :: IO ()
 assertAstSyntax = do

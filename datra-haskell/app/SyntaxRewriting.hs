@@ -349,14 +349,6 @@ rewriteScope evaluate environment locus = case locus of
             (openDependentDeclarationScope
               evaluate PreferentialImport environment source)
         ]
-      WithScopes sources _ ->
-        replicate (length sources) environment <>
-          [ enterDependentDeclarationScope Nothing
-              (foldl
-                (openDependentDeclarationScope evaluate StrictImport)
-                environment
-                sources)
-          ]
       _ -> map (const environment)
         (expressionChildren expressionValue)
 
@@ -366,9 +358,6 @@ rewriteScope evaluate environment locus = case locus of
 
     expressionScope selected expressionValue = case expressionValue of
       AtlasMap entries -> predeclareDependentDeclarationLets entries selected
-      Begin declarations result -> predeclareDependentDeclarationLets
-        (map DeclarationExpression declarations <> [result])
-        (enterDependentDeclarationScope Nothing selected)
       FunctionBody declarations result -> predeclareDependentDeclarationLets
         (map DeclarationExpression declarations <> [result])
         (enterDependentDeclarationScope Nothing selected)
@@ -383,9 +372,6 @@ publishChild
 publishChild environment parent cursor result = Right $ case parent of
   AtlasMap {} -> publishDependentDeclaration entry environment
   MapSequence {} -> publishDependentDeclaration entry environment
-  Begin declarations _
-    | cursor < length declarations ->
-        publishDependentDeclaration entry environment
   FunctionBody declarations _
     | cursor < length declarations ->
         publishDependentDeclaration entry environment
@@ -445,12 +431,6 @@ declaredCandidatesFor evaluate environment value =
       (ScopedExpression source body, arguments@(_ : _)) ->
         let scopedEnvironment = openDependentDeclarationScope
               evaluate PreferentialImport environment source
-            scopedValue = applicationFrom (body : arguments)
-        in enumerate scopedEnvironment scopedValue
-      (WithScopes sources body, arguments@(_ : _)) ->
-        let scopedEnvironment = foldl
-              (openDependentDeclarationScope evaluate StrictImport)
-              environment sources
             scopedValue = applicationFrom (body : arguments)
         in enumerate scopedEnvironment scopedValue
       _ -> []

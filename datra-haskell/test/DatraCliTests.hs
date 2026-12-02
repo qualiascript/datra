@@ -48,7 +48,6 @@ main = defaultMain $ testGroup "Datra CLI"
   , testCase "module namespace is independent of filename" testDeclaredModuleNamespace
   , testCase "multiple and repeated modules are deterministic" testMultipleModules
   , testCase "module-owned syntax remains qualified" testQualifiedModuleSyntax
-  , testCase "with opens explicit modules" testWithModules
   , testCase "module private closure state is retained" testModuleClosure
   , testCase "module AST requires the same interpret input" testModuleAstRoundTrip
   , testCase "bundled modules are explicit inputs" testBundledModules
@@ -285,17 +284,6 @@ testQualifiedModuleSyntax = do
     ]
   assertEqual ("exit status; stderr: " <> errors) ExitSuccess status
   assertEqual "qualified syntax result" "11\n" output
-
-testWithModules :: Assertion
-testWithModules = do
-  (status, output, errors) <- runDatra
-    [ "build", "--qualified-std"
-    , "--module", moduleFixture "multiple_exports"
-    , "--source", "(Std.(with First; Second do yield x + shift second 3))"
-    , "--ast-output", "/dev/null", "--output", "-"
-    ]
-  assertEqual ("exit status; stderr: " <> errors) ExitSuccess status
-  assertEqual "opened module result" "10\n" output
 
 testModuleClosure :: Assertion
 testModuleClosure = do

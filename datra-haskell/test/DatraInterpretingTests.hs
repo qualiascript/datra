@@ -57,7 +57,6 @@ import Evaluation.Expression
   , interpretedMapValueAt
   , interpretedRangeDescription
   , interpretedValueKind
-  , prepareModuleSource
   )
 import Interpreting.Source
   ( StandardLibraryVisibility (AllStandardLibrary)
@@ -151,7 +150,6 @@ testTree =
         , testCase "template-backed keyword forms" testEvalBackedKeywords
         , testCase "begin/yield scope and provenance" testBegin
         , testCase "begin/yield scope rejections" testBeginRejections
-        , testCase "module aliases retain syntax rules" testModuleSyntaxAlias
         , testCase "integers and integer ranges" testIntegers
         , testCase "closed infinite valued range" testClosedInfiniteValuedRange
         , testCase "booleans and Either" testBooleansAndEither
@@ -203,45 +201,6 @@ testTree =
 
 assert :: String -> Bool -> IO ()
 assert = assertBool
-
-testModuleSyntaxAlias :: IO ()
-testModuleSyntaxAlias = do
-  let binding name value = DependentDeclaration
-        (IdentifierExpressionBody
-          (IdentifierReference (SimpleIdentifierString name)))
-        [] value
-      member name value = DependentArgument
-        (literalIdentifierExpression (SimpleIdentifierString name)) (Just value)
-  let isolatedBody = Begin
-        [binding "x" (identifierReference "Int")]
-        (identifierReference "this")
-      isolatedSource = ModuleSource "isolated-module.datra"
-        (Begin [] (member "IsolatedModule" isolatedBody))
-  case moduleDeclarationNames isolatedSource of
-    Left (UnknownIdentifier "Int") -> pure ()
-    result -> assertFailure
-      ("a loaded module implicitly received Std: " <> show result)
-  let qualifiedStdSource = ModuleSource "qualified-std-module.datra"
-        (ScopedExpression (identifierReference "Std")
-          (Begin [] (member "QualifiedModule" isolatedBody)))
-  case moduleDeclarationNames qualifiedStdSource of
-    Right ["x"] -> pure ()
-    result -> assertFailure
-      ("qualified Std did not supply module bindings: " <> show result)
-
-moduleDeclarationNames :: ModuleSource -> Either InterpretingError [String]
-moduleDeclarationNames source = do
-  PreparedModules prepared <- prepareModuleSource emptyPreparedModules source
-  case reverse prepared of
-    [] -> Right []
-    latest : _ -> Right
-      [ name
-      | declaration <- preparedModuleDeclarations latest
-      , Just (SimpleIdentifierString name) <-
-          [ literalIdentifierName
-              (dependentDeclarationBindingHead declaration)
-          ]
-      ]
 
 identifierReference :: String -> Expression
 identifierReference = IdentifierReference . SimpleIdentifierString

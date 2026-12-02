@@ -16,9 +16,11 @@ module Evaluation.Value
   , datraTypeFamily
   , PreparedFunctionArgument (..)
   , EvaluatedFunctionInvocation (..)
-  , FunctionSource (..)
+  , FunctionSource
+  , makeFunctionSource
   , applyFunctionSource
   , specifyFunctionSource
+  , functionSourcePresentation
   , EvaluatedFunctionBody (..)
   , functionBodySource
   , EvaluatedFunction (..)
@@ -206,8 +208,13 @@ import DatraLanguage.AST
   , Expression
   , SimpleIdentifierString
   , simpleIdentifierStringText
+  )
+import DatraTypes.FunctionSource
+  ( FunctionSource
+  , makeFunctionSource
   , applyFunctionSource
   , specifyFunctionSource
+  , functionSourcePresentation
   )
 import DatraTypes.ExpressionBlock (ExpressionBlock)
 import DatraTypes.NativeDeclarationHook (NativeDeclarationHook)
@@ -492,7 +499,7 @@ makeFunctionValue function = withValuePresentation
   where
     signature = functionSignatureSource function
     canonicalSource = maybe signature id (functionSource function)
-    FunctionSource sourceExpression = canonicalSource
+    sourceExpression = functionSourcePresentation canonicalSource
 
 -- | Add a declaration's callable syntax without rebuilding the function.
 -- Reconstructing through 'makeFunctionValue' would discard auxiliary runtime
@@ -524,7 +531,8 @@ makeFunctionBodyValue body@(EvaluatedRuntimeFunctionBody _ implementation) =
         (SingletonAtlasMapFederation emptyInterpretedMap)
         TotalInterpretedMap
         (FunctionBodySemantics source))
-    source@(FunctionSource sourceExpression) = functionBodySource body
+    source = functionBodySource body
+    sourceExpression = functionSourcePresentation source
 
 functionBodySource :: EvaluatedFunctionBody -> FunctionSource
 functionBodySource (EvaluatedRuntimeFunctionBody source _) = source

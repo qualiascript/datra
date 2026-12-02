@@ -90,6 +90,9 @@ library
         DatraLanguage.DependentDeclaration
         DatraTypes.FunctionType
         DatraTypes.ExpressionBlock
+        DatraTypes.WithExpression
+      DatraTypes.ClosedExpression
+      DatraTypes.FunctionSource
         DatraTypes.NativeDeclarationHook
         DatraLanguage.ContextualRole
         DatraLanguage.ContextualDeclaration
@@ -418,6 +421,8 @@ executable datra-haskell
         Rendering.LegacyCanonical
         Evaluation.Scope.Protection
         StringParsing
+        StandardLibrary
+        Runtime
         Paths_datra_haskell
     autogen-modules:
         Paths_datra_haskell
@@ -489,6 +494,8 @@ test-suite datra-parsing-test
         Rendering.LegacyCanonical
         Evaluation.Scope.Protection
         StringParsing
+        StandardLibrary
+        Runtime
         LibraryFiles
         Parsing
         SyntaxRewriting
@@ -564,6 +571,8 @@ test-suite datra-interpreting-test
         Rendering.LegacyCanonical
         Evaluation.Scope.Protection
         StringParsing
+        StandardLibrary
+        Runtime
         Paths_datra_haskell
     autogen-modules:
         Paths_datra_haskell

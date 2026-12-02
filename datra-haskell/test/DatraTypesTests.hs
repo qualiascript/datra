@@ -162,6 +162,7 @@ testTree =
         , testCase "evaluation boundary" testEvaluationBoundary
         , testCase "canonical value name" testCanonicalValueName
         , testCase "closed expression block value" testExpressionBlockValue
+        , testCase "structural with expression" testWithExpression
         , testCase "dependent declaration branch value"
             testDependentDeclarationBranchValue
         , testCase "string-expression federation invariant"
@@ -387,6 +388,29 @@ testExpressionBlockValue = do
       Left _ -> True
       Right _ -> False)
 
+testWithExpression :: IO ()
+testWithExpression = do
+  let reversed = AST.ReverseMapSpecification
+        AST.NaturalType
+        (AST.EllipsisNatural 1)
+      normalized = AST.MapSpecification
+        (AST.EllipsisNatural 1)
+        AST.NaturalType
+      source = Types.makeWithExpression [reversed] reversed
+      canonical = Types.makeWithExpression [normalized] normalized
+      different = Types.makeWithExpression
+        [normalized]
+        (AST.EllipsisNatural 2)
+  assertEqual "with construction normalizes its syntax" canonical source
+  assertEqual "with operands remain ordered"
+    [normalized]
+    (Types.withExpressionOperands source)
+  assertEqual "with body remains structural syntax"
+    normalized
+    (Types.withExpressionBody source)
+  assertBool "different with bodies have different identity"
+    (source /= different)
+
 testDependentDeclarationBranchValue :: IO ()
 testDependentDeclarationBranchValue = do
   let payload = Types.naturalValue 7
@@ -590,14 +614,16 @@ testDiagnostics = do
         (Types.ModuleEvaluationFailed (Types.ModuleNotLoaded "missing"))
         == LocalizedMessage "modulul nu a fost încărcat" ["modul: missing"]
     )
-  assert "unnamed modules have a localized module failure"
+  assert "block requirements and module cardinality are localized"
     ( localizeDiagnostic English
-        (Types.ModuleEvaluationFailed Types.ModuleRequiresBlock)
-        == LocalizedMessage "module must reduce to a block" []
+        (Types.ExpectedExpressionBlock Types.NaturalValueKind)
+        == LocalizedMessage "execution requires an expression block"
+          ["actual value kind: natural"]
       && localizeDiagnostic Romanian
-        (Types.ModuleEvaluationFailed Types.ModuleRequiresBlock)
+        (Types.ExpectedExpressionBlock Types.NaturalValueKind)
         == LocalizedMessage
-          "modulul trebuie să se reducă la un bloc" []
+          "execuția necesită un bloc de expresii"
+          ["tipul efectiv al valorii: număr natural"]
       && localizeDiagnostic English
         (Types.ModuleEvaluationFailed
           Types.ModuleRequiresIdentifierBinderFederation)

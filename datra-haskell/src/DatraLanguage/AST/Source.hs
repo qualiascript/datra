@@ -7,7 +7,7 @@ import Data.List (intercalate)
 import Data.List.NonEmpty qualified as NonEmpty
 import DatraLanguage.AST
 import DatraLanguage.AST.CanonicalForm
-  ( CanonicalForm (FunctionForm, WithScopesForm)
+  ( CanonicalForm (FunctionForm)
   , canonicalFormName
   )
 import DatraLanguage.AST.Operator qualified as AST
@@ -53,8 +53,6 @@ source context expression =
       sourceDeclaration declaration
     FunctionBodyValue bindings result -> wrapped 0
       (block Reserved.DoWord bindings result)
-    BeginValue bindings result -> wrapped 0
-      (block Reserved.BeginWord bindings result)
     IdentifierReferenceValue (SimpleIdentifierString name) -> name
     LineBreakValue -> sourceLineFeed
     UnresolvedSyntaxValue literal -> literal
@@ -111,11 +109,6 @@ source context expression =
           <> scopeSelectorSource selector)
     ScopedExpressionValue operand body ->
       wrapped 12 (source 12 operand <> op AST.ScopeAccessOperator <> scopeBody body)
-    WithScopesValue sources body -> wrapped 0
-      (canonicalFormName WithScopesForm <> sourceSpace
-        <> delimit OpenParenthesis CloseParenthesis
-          (intercalate (spaced AST.SequentialOperator) (map (source 0) sources))
-        <> sourceSpace <> source 0 body)
     -- Access associates to the left, so a second page selection can continue
     -- directly as @value[first][second]@.  Operands with genuinely looser
     -- precedence are still parenthesized by their own renderer.

@@ -12,7 +12,6 @@ module DatraLanguage.AST.Reserved
 
 data ReservedWord
   = DoWord
-  | BeginWord
   | ThenWord
   | ElseWord
   | YieldWord
@@ -23,7 +22,6 @@ data ReservedWord
 
 reservedWordText :: ReservedWord -> String
 reservedWordText DoWord = "do"
-reservedWordText BeginWord = "begin"
 reservedWordText ThenWord = "then"
 reservedWordText ElseWord = "else"
 reservedWordText YieldWord = "yield"

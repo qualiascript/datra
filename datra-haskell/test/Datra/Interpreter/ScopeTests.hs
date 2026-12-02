@@ -6,7 +6,6 @@ import DatraTypes
   ( DynamicScopeLabel (..)
   , Decision (..)
   , EvaluatedFunction (..)
-  , FunctionSource (FunctionSource)
   , FunctionFailure (NoApplicableFunctionAlternative)
   , ScopeProtection (..)
   , ScopeProtectionPolicy (..)
@@ -22,7 +21,10 @@ import DatraTypes
   , interpretedScopeProtection
   , interpretedInteger
   , makeAtlasMap
+  , makeClosedExpression
   , makeFunctionValue
+  , makeFunctionSource
+  , makeWithExpression
   , naturalValue
   , neverValue
   )
@@ -34,6 +36,7 @@ import DatraLanguage.AST
   , SimpleIdentifierString (..)
   , literalIdentifierExpression
   )
+import DatraLanguage.AST.Syntax qualified as AST
 import DatraLanguage.ContextualDeclaration
   ( ContextualRole (ContextualIt, ContextualThis)
   , contextualAccessAt
@@ -41,6 +44,7 @@ import DatraLanguage.ContextualDeclaration
   )
 import Evaluation.Expression
   ( interpretClosedExpression
+  , interpretClosedWithExpression
   )
 import Evaluation.Scope.GenericProtection
 import Evaluation.Scope.Protection
@@ -57,6 +61,7 @@ scopeTests =
   testGroup "lexical scope"
     [ scopeProtectionTests
     , partBStandaloneTests
+    , withExpressionTests
     , testGroup "contextual depth"
         [ programCase "this selects explicit declaration scopes"
             ( "yield begin middle := 20; "
@@ -234,37 +239,6 @@ scopeTests =
             "def locked := 1\nsource := (locked:1)\nyield source.locked"
             "1"
         ]
-    , testGroup "with strict imports"
-        [ expressionCase "unused overlap is accepted"
-            ( "begin\n"
-                <> " first := (x:1; only_first:2)\n"
-                <> " second := (x:3; only_second:4)\n"
-                <> "yield with first; second do yield 0"
-            )
-            "0 <~ begin first := (x : 1; only_first : 2); second := (x : 3; only_second : 4); yield 0"
-        , expressionCase "disjoint members remain available beside overlap"
-            ( "begin\n"
-                <> " first := (x:1; only_first:2)\n"
-                <> " second := (x:3; only_second:4)\n"
-                <> "yield with first; second do "
-                <> "yield only_first + only_second"
-            )
-            "6 <~ begin first := (x : 1; only_first : 2); second := (x : 3; only_second : 4); yield 6"
-        , expressionFailureCase "using overlap reports strict-import ambiguity"
-            ( "begin\n"
-                <> " first := (x:1; only_first:2)\n"
-                <> " second := (x:3; only_second:4)\n"
-                <> "yield with first; second do yield x"
-            )
-            (SourceEvaluationFailure (AmbiguousStrictImport "x"))
-        , expressionCase "a higher local declaration wins over overlap"
-            ( "begin\n"
-                <> " first := (x:1)\n"
-                <> " second := (x:3)\n"
-                <> "yield with first; second do x := 9; yield x"
-            )
-            "9 <~ begin first := (x : 1); second := (x : 3); yield 9"
-        ]
     , testGroup "let block declarations"
         [ expressionCase "let is visible before its declaration"
             "begin a := x + 1; let x := 10 yield a"
@@ -343,6 +317,44 @@ scopeTests =
             (SourceEvaluationFailure OperationHasNoEffect)
         ]
     ]
+
+withExpressionTests :: TestTree
+withExpressionTests = testGroup "structural with strict imports"
+  [ testCase "unused overlap is accepted" $ do
+      assertWithValue "0" (withExpression (natural 0))
+  , testCase "disjoint members remain available beside overlap" $ do
+      assertWithValue "6" (withExpression
+        (Addition (ref "only_first") (ref "only_second")))
+  , testCase "using overlap reports strict-import ambiguity" $ do
+      case interpretClosedWithExpression (withExpression (ref "x")) of
+        Left failure -> assertEqual "strict overlap"
+          (AmbiguousStrictImport "x") failure
+        Right value -> assertFailure
+          ("expected strict overlap, received " <> renderInterpretedValue value)
+  , testCase "a higher local declaration wins over overlap" $ do
+      let local = DependentDeclaration
+            (literalIdentifierExpression (SimpleIdentifierString "x"))
+            []
+            (natural 9)
+      assertWithValue "9" (withExpression (Begin [local] (ref "x")))
+  ]
+  where
+    withExpression body = makeWithExpression
+      [ namespace [("x", 1), ("only_first", 2)]
+      , namespace [("x", 3), ("only_second", 4)]
+      ]
+      body
+    namespace members = AtlasMap
+      [ AST.assignment name (natural value) (natural value)
+      | (name, value) <- members
+      ]
+    natural = EllipsisNatural
+    ref = IdentifierReference . SimpleIdentifierString
+    assertWithValue expected expression =
+      case interpretClosedWithExpression expression of
+        Left failure -> assertFailure (show failure)
+        Right value -> assertEqual "with result"
+          expected (renderInterpretedValue value)
 
 partBStandaloneTests :: TestTree
 partBStandaloneTests = testGroup "unified declaration scopes"
@@ -578,8 +590,8 @@ scopeProtectionTests =
               (EvaluatedFunction
                 (naturalValue 0) (naturalValue 1)
                 Nothing Nothing Nothing
-                (FunctionSource
-                  (FunctionTypeExpression [] AnyType AnyType))
+                (makeFunctionSource (makeClosedExpression []
+                  (FunctionTypeExpression [] AnyType AnyType)))
                 Nothing Nothing False)
         assertEqual "function contract"
           DecisionRefuted

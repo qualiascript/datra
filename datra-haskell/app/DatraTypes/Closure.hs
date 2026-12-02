@@ -1,6 +1,5 @@
 module DatraTypes.Closure
   ( DependencyKey (..)
-  , DependencyAddress (..)
   , DependencyPath (..)
   , DependencyRoot (..)
   , Dependency (..)
@@ -13,18 +12,12 @@ import Numeric.Natural (Natural)
 
 -- | Runtime dependency identity and resolver types.  Dependency discovery and
 -- AST rewriting are evaluation operations and live in 'Evaluation.Closure'.
-newtype DependencyAddress = DependencyAddress
-  { dependencyAddressSegments :: [SimpleIdentifierString]
-  }
-  deriving (Eq, Show)
-
 data DependencyKey
   = BindingDependency String Expression
   deriving (Eq, Show)
 
 data Dependency = Dependency
   { dependencyKey :: DependencyKey
-  , dependencyAddress :: DependencyAddress
   , dependencyDeclaration :: DependentDeclaration Expression Expression
   , dependencyResolver :: Resolver
   }

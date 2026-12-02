@@ -15,8 +15,10 @@ import DatraLanguage.Diagnostics.Localization
   , LocalizedDiagnostic
   , renderDatraError
   )
-import Evaluation.Expression
-  ( interpretLocatedWithModulesAndStandardLibraryVisibility )
+import Runtime
+  ( evaluateLocatedWithModulesAndStandardLibraryVisibility
+  , executeLocatedWithModulesAndStandardLibraryVisibility
+  )
 import Interpreting.Source
   ( StandardLibraryVisibility (..)
   , parseDatraSourceSyntax
@@ -27,13 +29,14 @@ import Options.Applicative
 import CanonicalParsing
   ( parseDatraAstLocatedWithSourceName )
 import Rendering
-  ( renderInterpretedValue
+  ( renderInterpretedValueResult
   )
 import System.Exit (die)
 import System.FilePath ((</>), takeDirectory)
 
 data Command
   = Build Input [FilePath] FilePath FilePath Locale StandardLibraryVisibility
+  | Evaluate Input [FilePath] FilePath Locale StandardLibraryVisibility
   | GenerateAst Input [FilePath] FilePath StandardLibraryVisibility
   | InterpretAst Input [FilePath] FilePath Locale StandardLibraryVisibility
 
@@ -86,6 +89,9 @@ commandSubparser =
         <> command "build"
           (info buildParser
             (progDesc "Generate the AST and interpret the Datra source"))
+        <> command "eval"
+          (info evaluateParser
+            (progDesc "Evaluate Datra source without executing a block"))
     )
 
 buildParser :: Parser Command
@@ -105,6 +111,20 @@ buildParser =
       defaultOutputPath
       "FILE"
       "Write the interpreted value to FILE; use - for stdout"
+    <*> localeOption
+    <*> standardLibraryOption
+
+evaluateParser :: Parser Command
+evaluateParser =
+  Evaluate
+    <$> sourceInputParser defaultSourcePath
+    <*> moduleOptions
+    <*> outputPathOption
+      "output"
+      (Just 'o')
+      defaultOutputPath
+      "FILE"
+      "Write the evaluated value to FILE; use - for stdout"
     <*> localeOption
     <*> standardLibraryOption
 
@@ -254,9 +274,27 @@ runCommand commandValue =
       writeOutput astPath
         (renderExpression (locatedValue locatedExpression))
       interpreted <- either (failWithOutput errorPath . renderDatraError locale) pure
-        (interpretLocatedWithModulesAndStandardLibraryVisibility
+        (executeLocatedWithModulesAndStandardLibraryVisibility
           standardLibraryVisibility modules locatedExpression)
-      writeOutput outputPath (renderInterpretedValue interpreted)
+      rendered <- either (failWithOutput errorPath . show) pure
+        (renderInterpretedValueResult interpreted)
+      writeOutput outputPath rendered
+    Evaluate input modulePaths outputPath locale
+        standardLibraryVisibility -> do
+      let errorPath = errorPathFor input [outputPath]
+      (sourceName, source) <- readInput input
+      modules <- loadRequestedModules sourceName modulePaths
+        >>= diagnosticOrFail locale errorPath
+      parsed <- diagnosticOrFail locale errorPath
+        (parseDatraSourceSyntax standardLibraryVisibility sourceName source)
+      locatedExpression <- diagnosticOrFail locale errorPath
+        (rewriteParsedDatraSourceWithModules modules parsed)
+      evaluated <- either (failWithOutput errorPath . renderDatraError locale) pure
+        (evaluateLocatedWithModulesAndStandardLibraryVisibility
+          standardLibraryVisibility modules locatedExpression)
+      rendered <- either (failWithOutput errorPath . show) pure
+        (renderInterpretedValueResult evaluated)
+      writeOutput outputPath rendered
     GenerateAst input modulePaths outputPath standardLibraryVisibility -> do
       let errorPath = errorPathFor input [outputPath]
       (sourceName, source) <- readInput input
@@ -279,9 +317,11 @@ runCommand commandValue =
       modules <- loadRequestedModules sourceName modulePaths
         >>= diagnosticOrFail locale errorPath
       interpreted <- either (failWithOutput errorPath . renderDatraError locale) pure
-        (interpretLocatedWithModulesAndStandardLibraryVisibility
+        (executeLocatedWithModulesAndStandardLibraryVisibility
           standardLibraryVisibility modules locatedExpression)
-      writeOutput outputPath (renderInterpretedValue interpreted)
+      rendered <- either (failWithOutput errorPath . show) pure
+        (renderInterpretedValueResult interpreted)
+      writeOutput outputPath rendered
 
 errorPathFor :: Input -> [FilePath] -> FilePath
 errorPathFor input outputPaths =

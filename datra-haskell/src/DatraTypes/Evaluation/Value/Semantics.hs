@@ -10,13 +10,13 @@ module Evaluation.Value.Semantics
   , identifierDependencyStringFor
   , identifierDependencyRepresentativeString
   , identifierDependenciesCompatible
-  , FunctionSource (..)
+  , FunctionSource
   , ValueSemantics (..)
   , CanonicalResult (..)
   , canonicalResult
   ) where
 
-import DatraLanguage.AST (FunctionSource (..))
+import DatraTypes.FunctionSource (FunctionSource)
 import DatraTypes.ExpressionBlock (ExpressionBlock)
 import DatraTypes.NativeDeclarationHook (NativeDeclarationHook)
 import DatraOrdinal (Ordinal)
