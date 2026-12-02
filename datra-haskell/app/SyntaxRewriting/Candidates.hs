@@ -19,8 +19,6 @@ import StringInterpolation
   )
 import Data.Map.Strict qualified as Map
 import DatraTypes (InterpretedValue)
-import DatraTypes.Scope
-  ( DeclarationLayerImportPolicy )
 import Evaluation.Scope
   ( ScopedDependentDeclarationBranch
   , scopedDependentDeclarationBranchValue
@@ -166,16 +164,11 @@ advanceCandidateFrameWith prepareCapture expectedHole candidate =
 
 enumerateDeclarationStructuralCandidates
   :: ScopedDependentDeclarationBranch
-  -> DeclarationLayerImportPolicy
-  -> Int
   -> Expression
   -> [StructuralCandidate]
-enumerateDeclarationStructuralCandidates scopedBranch importPolicy layer
-    expressionValue =
+enumerateDeclarationStructuralCandidates scopedBranch expressionValue =
   [ StructuralCandidate
       { structuralCandidateDeclarationBranch = scopedBranch
-      , structuralCandidateImportPolicy = importPolicy
-      , structuralCandidateLayer = layer
       , structuralCandidateSelection =
           declarativeMatchSelection matched
       , structuralCandidateCaptures =

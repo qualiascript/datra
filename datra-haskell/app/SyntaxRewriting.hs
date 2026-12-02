@@ -186,7 +186,6 @@ runStructuralCandidates evaluate sourceSpan environment source =
       , stackCandidateRejection = \_ details ->
           candidateRejectionAt
             sourceSpan details
-      , stackStrictImportAmbiguity = \_ -> AmbiguousStrictSyntaxImport
       }
     finalizeOrdinary selectedContext rawExpression = case expressionValue of
       FunctionApplication _ Skip -> Left AmbiguousBareSkipApplication
@@ -354,6 +353,7 @@ rewriteScope evaluate environment locus = case locus of
 
     expressionScope selected expressionValue = case expressionValue of
       AtlasMap entries -> predeclareDependentDeclarationLets entries selected
+      MapSequence entries -> predeclareDependentDeclarationLets entries selected
       FunctionBody declarations result -> predeclareDependentDeclarationLets
         (map DeclarationExpression declarations <> [result])
         (enterDependentDeclarationScope Nothing selected)
@@ -426,8 +426,7 @@ declaredCandidatesFor _ environment value =
     enumerate environment value
   where
     enumerate selectedEnvironment selectedValue = concat
-      [ enumerateDeclarationStructuralCandidates
-          branch importPolicy layer selectedValue
-      | (branch, importPolicy, layer) <-
+      [ enumerateDeclarationStructuralCandidates branch selectedValue
+      | (branch, _, _) <-
           scopeDependentDeclarationBranches selectedEnvironment
       ]

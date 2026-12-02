@@ -123,9 +123,6 @@ localizeSyntaxRewriteFailure :: SyntaxRewriteFailure -> LocalizedMessage
 localizeSyntaxRewriteFailure failure = case failure of
   AmbiguousBareSkipApplication ->
     LocalizedMessage "aplicarea simplă de omitere este ambiguă" []
-  AmbiguousStrictSyntaxImport expressionValue ->
-    LocalizedMessage "declarațiile importate strict sunt ambigue"
-      ["expresie: " <> renderSourceExpression expressionValue]
   RewriteStackExhausted ->
     LocalizedMessage "stiva de rescriere sintactică s-a epuizat înainte de finalizare" []
   OverlappingDependentDeclarations earlier later ->

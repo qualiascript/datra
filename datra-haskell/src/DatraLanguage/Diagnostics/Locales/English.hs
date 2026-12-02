@@ -127,9 +127,6 @@ localizeSyntaxRewriteFailure :: SyntaxRewriteFailure -> LocalizedMessage
 localizeSyntaxRewriteFailure failure = case failure of
   AmbiguousBareSkipApplication ->
     LocalizedMessage "bare skip application is ambiguous" []
-  AmbiguousStrictSyntaxImport expressionValue ->
-    LocalizedMessage "strictly imported declarations are ambiguous"
-      ["expression: " <> renderSourceExpression expressionValue]
   RewriteStackExhausted ->
     LocalizedMessage "syntax rewrite stack exhausted before completion" []
   OverlappingDependentDeclarations earlier later ->

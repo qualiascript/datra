@@ -53,7 +53,6 @@ data CandidateRejectionReport = CandidateRejectionReport
 
 data SyntaxRewriteFailure
   = AmbiguousBareSkipApplication
-  | AmbiguousStrictSyntaxImport Expression
   | RewriteStackExhausted
   | OverlappingDependentDeclarations String String
   | InvalidDependentDeclarationModifiers [String] [String]

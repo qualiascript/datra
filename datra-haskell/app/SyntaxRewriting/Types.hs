@@ -14,7 +14,6 @@ module SyntaxRewriting.Types
   , CandidateRejectionDetails (..)
   , CandidateRejection (..)
   , RewriteResult (..)
-  , ProvisionalCandidate (..)
   , CandidateSearch (..)
   , OrdinaryTraversal (..)
   , RewriteWork (..)
@@ -31,8 +30,6 @@ import StringExpression
   ( TemplateSelection )
 import DatraTypes
   ( InterpretedValue )
-import DatraTypes.Scope
-  ( DeclarationLayerImportPolicy )
 import Evaluation.Scope
   ( ScopedDependentDeclarationBranch )
 import StringInterpolation
@@ -56,8 +53,6 @@ data RewriteLocus
 data StructuralCandidate = StructuralCandidate
   { structuralCandidateDeclarationBranch
       :: ScopedDependentDeclarationBranch
-  , structuralCandidateImportPolicy :: DeclarationLayerImportPolicy
-  , structuralCandidateLayer :: Int
   , structuralCandidateSelection
       :: TemplateSelection Expression Expression
   , structuralCandidateCaptures
@@ -141,17 +136,10 @@ data RewriteResult = RewriteResult
   , rewriteResultSelection :: Maybe SelectedCandidate
   }
 
-data ProvisionalCandidate = ProvisionalCandidate
-  { provisionalCandidateSelected :: SelectedCandidate
-  , provisionalCandidatePrepared :: PreparedExpansion
-  , provisionalCandidateReturnType :: InterpretedValue
-  }
-
 data CandidateSearch = CandidateSearch
   { candidateSearchRemaining :: [StructuralCandidate]
   , candidateSearchRejections :: [CandidateRejection]
   , candidateSearchFrame :: Maybe CandidateFrame
-  , candidateSearchProvisional :: Maybe ProvisionalCandidate
   }
 
 data OrdinaryTraversal = OrdinaryTraversal
