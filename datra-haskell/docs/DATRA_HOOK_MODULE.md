@@ -406,7 +406,12 @@ pair. The rewrite machine already knows whether it is entering a structural
 child, accepting an expansion, or resuming after a finalized child; those
 transitions own the environment they need.
 
-The replacement is structural and has no generic scope callback:
+The replacement is structural and has no generic scope callback. Keep the
+rewrite stack Datra-specific rather than preserving an unused generic
+`environment` parameter: it has one caller and already schedules `Expression`
+and declaration publication. `RewriteNode` owns a `Scope` directly, and the
+stack calls the existing frame, predeclaration, and publication operations only
+at the structural transitions below:
 
 - the root uses the supplied environment unchanged;
 - an accepted candidate expansion keeps the current environment;
@@ -414,24 +419,96 @@ The replacement is structural and has no generic scope callback:
   once before child traversal, then publish ordinary declarations as finalized
   children advance;
 - `FunctionBody` explicitly enters its declaration frame and predeclares its
-  block-wide `let` declarations before traversing parameters and result;
+  block-wide `let` declarations before traversing complete declarations and
+  its result;
 - the body edge of `MaybeThen` explicitly enters its declaration frame; and
 - `ScopedExpression` rewrites its source in the enclosing environment, then at
   the existing fallible finalized-child/publication boundary evaluates that
   finalized source, requires its declaration family directly, installs one
   preferential layer, and traverses the body in the opened environment.
 
-Do not make a replacement `rewriteScope` fallible. Use the fallible boundary
-which already processes a finalized child and can advance the parent's
-environment. A failed authoritative scoped open must return the existing typed
-rewrite/declaration failure; it must not silently keep the enclosing scope.
-Keep speculative candidate typing as `Maybe`: it answers whether a candidate
-can type-check, not whether an authoritative scope transition succeeded.
+Ordinary traversal uses structural children, not an unqualified flattening of
+every AST child. All expressions except `FunctionBody` retain their existing
+immediate children. A `FunctionBody declarations result` instead traverses
+`map DeclarationExpression declarations <> [result]`, with the inverse
+installer rebuilding the `FunctionBody`. This makes one finalized declaration,
+one publication cursor, and one complete head/implementation indivisible;
+generic traversal of each `DependentDeclaration` remains inside its
+`DeclarationExpression` child. Delete the current assumption that
+`cursor < length declarations` identifies a declaration while generic AST
+traversal may have produced several children for that declaration.
+
+#### Finalization dependencies
+
+Add one private structural ordering rule to ordinary traversal: a later child
+may declare that its environment depends on an earlier child's finalized
+result. This is scheduler ordering, not a new scope, AST, declaration, or
+public dependency model. The only initial instance is the edge from a
+`ScopedExpression` source to its body.
+
+Most held children keep the existing behavior: record the child in
+`ordinaryTraversalPending`, advance the cursor, and allow later siblings to
+publish declarations which may wake it. A held `ScopedExpression` source does
+not advance to the body. Keep that parent in `NodeWaiting` and treat a node
+which is transitively waiting on a held descendant as a suspended child of its
+outer parent. The outer traversal may put the whole scoped expression in its
+existing pending map and continue with later outer siblings. If one of those
+siblings publishes the declaration needed by the source, the existing wake
+index resumes the source, then the scoped parent, and only then allocates the
+body. A dependency cycle in which the source needs its own body remains
+blocked and reports through the existing exhausted/rejection path.
+
+Do not add another scheduler or copy the held-candidate index. Reuse
+`NodeWaiting`, `NodeHeld`, `ordinaryTraversalPending`, and `machineBlocked`;
+the missing operation is a transitive suspended-node check plus the one
+source-before-body edge rule. Immediate and formerly pending finalized children
+must pass through one shared child-installation function so the transition is
+applied exactly once.
+
+#### Finalized-child effects
+
+The current `Maybe environment` publication result incorrectly conflates two
+effects. Make the distinction private to the stack:
+
+```text
+unchanged
+  -> keep the parent environment
+
+advanced Scope
+  -> replace only this parent's continuation environment
+
+published Scope
+  -> replace the parent environment and wake blocked candidates
+```
+
+`AtlasMap`, `MapSequence`, and complete `FunctionBody` declaration children
+produce `published` only when `publishDependentDeclaration` accepts the
+finalized child. A finalized `ScopedExpression` source produces `advanced`:
+evaluate it authoritatively, extract its declaration family, install one
+preferential layer, and do not wake unrelated nodes. The body edge then enters
+its ordinary declaration frame using that advanced environment. No scoped
+environment is written into an outer node or the global blocked-candidate
+wake path.
+
+This effect may be a private stack type, but it must not be exported or become
+a language-level import/scope abstraction. Consolidate the duplicate immediate
+child and pending-child installation paths around it.
+
+Do not make a replacement `rewriteScope` fallible. Make the syntax evaluator
+retain its `Either InterpretingError` result and convert failure to `Nothing`
+only at speculative candidate-typing sites. The fallible finalized-child
+boundary uses the same evaluator authoritatively and preserves its failure;
+family extraction failures are preserved there as well. Replace the unused
+generic `ExpectedDependentDeclaration` fallback with one scoped-source failure
+which carries the finalized source and underlying `InterpretingError`. A failed
+authoritative scoped open must never silently keep the enclosing scope.
 
 Delete `openDependentDeclarationScope`. Also delete
 `declaredCandidatesFor.scopedCandidates`: a `ScopedExpression` body is
 traversed once in its opened environment, so enumerating a second synthetic
-qualified application path is duplicate semantics.
+qualified application path is duplicate semantics. Delete the temporary
+`openScopedSource` helper with `rewriteScope`; it is the same silent fallback
+under a narrower name, not the finalized-child boundary described here.
 
 ### Recreated module boundary
 
@@ -563,26 +640,72 @@ block remaining a value. Keep the four strict-import tests as direct
 
 ### 3. Make rewrite environments structural
 
-1. Move root, expansion, lexical-frame, block-wide-`let`, and child-publication
-   transitions into the rewrite scheduler states which own those events.
-2. Implement finalized-source opening for `ScopedExpression` at the existing
-   fallible child-publication boundary.
-3. Delete `rewriteScope`, `RewriteLocus`, `stackRewriteScope`,
-   `openDependentDeclarationScope`, and
-   `declaredCandidatesFor.scopedCandidates` together.
-4. Delete the marked external `normalizeExpression` and
+Make the Stack changes as small independently checked transitions. Do not land
+one rewrite of the scheduler:
+
+1. First replace the current simple-identifier Stack tests with a nontrivial
+   declarative template whose selected expansion differs from ordinary
+   `FunctionApplication` fallback. Add stdlib-free characterization for
+   immediate and held children before changing production code. The held case
+   places the declaration which resolves a scoped source in a later outer
+   sibling; the body must not start until that source finalizes.
+2. Delete syntax-only strict-import scheduling independently:
+   `AmbiguousStrictSyntaxImport`, `ProvisionalCandidate`,
+   `candidateSearchProvisional`, the strict candidate scan/commit branches,
+   `stackStrictImportAmbiguity`, and the now-unused import-policy and layer
+   fields on `StructuralCandidate`. Keep runtime `StrictImport` and
+   `AmbiguousStrictImport` for direct `WithExpression` evaluation.
+3. Introduce the private structural-child view and inverse installer. In
+   particular, traverse each `FunctionBody` declaration as one
+   `DeclarationExpression`, not as an assumed cursor over generic AST
+   children. Prove that multi-rule/interpolated declaration heads publish only
+   after their complete declaration finalizes.
+4. Consolidate `resumeNode`'s immediate-child installation and
+   `installPending` around one finalized-child installer. Add the private
+   unchanged/advanced/published effect there, retaining current publish-and-
+   wake behavior for map and complete function-body declarations.
+5. Add the source-before-body finalization dependency using the existing
+   `NodeWaiting`, `NodeHeld`, pending-child map, and blocked-candidate index.
+   Recognize transitively suspended children so an outer map can continue and
+   publish what the held source needs. Do not add a second blocked-node table,
+   a new scope kind, or a general dependency graph.
+6. Move environment ownership into the structural transitions themselves:
+   root and accepted expansions retain their environment; `AtlasMap` and
+   `MapSequence` predeclare block-wide lets once; `FunctionBody` enters one
+   declaration frame and predeclares lets once; and only the body edges of
+   `MaybeThen` and `ScopedExpression` enter their frames. Specialize the
+   single-caller Stack and its nodes to `Scope` instead of retaining a generic
+   environment parameter plus generic scope callbacks.
+7. Make the syntax evaluator retain `Either InterpretingError` and suppress it
+   only at named speculative typing sites. At the finalized scoped-source
+   transition, evaluate authoritatively, require the family, return the private
+   `advanced` effect, and never call the global wake path. Preserve an
+   evaluation/family failure in the scoped-source rewrite diagnostic.
+8. In the same checkpoint, delete `rewriteScope`, `RewriteLocus`,
+   `stackRewriteScope`, `openDependentDeclarationScope`, the temporary
+   `openScopedSource`, `declaredCandidatesFor.scopedCandidates`, and the unused
+   `ExpectedDependentDeclaration` fallback. Do not leave forwarding wrappers
+   or an evaluator which silently returns the enclosing scope.
+9. Delete the marked external `normalizeExpression` and
    `obsoleteNormalizeRewrittenSequence` seams by making candidate expansion and
    ordinary traversal construct the final sequence shape directly.
-5. Fix declaration-template matching only where the declared `begin` path
+10. Fix declaration-template matching only where the declared `begin` path
    exposes generic matcher defects: programmatic optional interpolation must
    branch both present and absent forms, and logical line breaks must count as
    token whitespace for literal matching. Do not hardcode `begin`, add a parser
    fallback, or restore a core constructor.
 
-Tests cover root and child environment identity, block-wide `let`, function and
-`MaybeThen` frames, preferential scoped opening, failure instead of silent
-scope fallback, optional empty/single-declaration `begin`, and multiline
-declared `begin`.
+Run the focused tests after every numbered checkpoint. They cover root and
+accepted-expansion environment identity; `AtlasMap` and `MapSequence`
+block-wide `let`; ordinary declaration publication waking an earlier held use;
+complete `FunctionBody` declaration publication and result visibility;
+`MaybeThen` frame isolation; immediate scoped opening; a held scoped source
+resolved by a later outer declaration; no leakage into an outer sibling;
+authoritative failure instead of silent scope fallback; identical immediate
+and pending finalized-child effects; optional empty/single-declaration `begin`;
+and multiline declared `begin`. These cases construct their scopes directly,
+use syntax distinguishable from ordinary application fallback, and do not load
+the standard library.
 
 ### 4. Replace closure collection from the roots
 
@@ -669,8 +792,10 @@ current checkpoint, delete or privatize these surviving paths:
   declaration call; only direct `WithExpression` operand consumption and module
   preparation gain explicit non-resource execution calls instead;
 - `rewriteScope`, `RewriteLocus`, `stackRewriteScope`,
-  `openDependentDeclarationScope`, synthetic `scopedCandidates`, and the
-  syntax-only strict-import scheduler/diagnostic machinery;
+  `openDependentDeclarationScope`, temporary `openScopedSource`, synthetic
+  `scopedCandidates`, the generic Stack environment parameter, the unused
+  `ExpectedDependentDeclaration` fallback, and the syntax-only strict-import
+  scheduler/diagnostic machinery;
 - marked post-rewrite normalization seams;
 - unused closure state and dependency-inclusion flags, plus collision-prone
   collector identity which depends only on rendered name and expression;
@@ -690,7 +815,9 @@ Search gates must prove deleted symbols are absent, that
 `Rendering.LegacyCanonical` is imported only by `Rendering`, and that no second
 block executor, block renderer, standard-library bypass, generated closure
 alias, synthetic child scope, map-to-declaration reconstruction, or privileged
-Datra scope remains.
+Datra scope remains. The rewrite Stack has no generic locus-to-scope callback;
+its only finalized-child environment effects are the private local advance and
+declaration publication paths described above.
 
 One non-stdlib integration test must install the ordinary `datraDeclaration`,
 parse declared `begin`, construct and execute a closed block, open its yielded
@@ -755,6 +882,9 @@ not reach the target. No diagnostic or control path may refer to an implicit
 - Native hooks receive raw prepared captures and dispatch only from a selected
   declaration branch.
 - Qualified closures retain written paths and capture each ordinary root once.
+- A `ScopedExpression` body is not allocated until its source is finalized.
+  Opening advances only that scoped parent's continuation environment and
+  never wakes unrelated blocked nodes.
 - Module mode is explicit: unqualified requires one declaration defining one
   name, evaluates it, and opens its resulting family; qualified evaluates every
   yielded declaration and retains the complete outer declarations around their
