@@ -2970,6 +2970,27 @@ testCharter =
             charted : _ -> do
               let TestCellData value = chartedCellDataValue charted
               assert "Charter retains covered cell data" (value == 7)
+              let counit = chartCounit valueAtlas (onePageChartInverse valueAtlas) (\_ _ -> ())
+                  rawCounit = orderedAtlasTransposalTransposal (atlasTransversalOrderedTransposal counit)
+                  sourceElement = atlasTransposalElement (atlasWitness (chartAtlas valueAtlas)) extent
+                  targetElement = mapAtlasTransposalObject rawCounit sourceElement
+                  outside = atlasTransposalElement witness
+                    (RawPageElement.PageElement 0 (finiteOrdinal 100) [finiteOrdinal 100]
+                      (RawPageElement.pageElementCell extent))
+              case atlasTransposalPreimage rawCounit targetElement of
+                Nothing -> fail "the counit object inverse lost a genuine image"
+                Just original -> withAtlasTransposalElement original $ \occurrence ->
+                  withAtlasTransposalElement sourceElement $ \source ->
+                    assert "the counit object inverse recovers the complete occurrence"
+                      (pageElementPage occurrence == pageElementPage source
+                        && pageElementPosition occurrence == pageElementPosition source
+                        && RawPageElement.pageElementTrace occurrence == RawPageElement.pageElementTrace source
+                        && RawPageElement.pageElementCell occurrence == RawPageElement.pageElementCell source)
+              assert "the counit inverse regression uses an invalid target"
+                (not (atlasTransposalElementValid witness outside))
+              case atlasTransposalPreimage rawCounit outside of
+                Nothing -> pure ()
+                Just _ -> fail "the counit object inverse accepted an invalid target"
               case unrank chartedDom (rank chartedDom charted) of
                 Nothing -> fail "charted Dominion rank did not round-trip"
                 Just roundTripped ->

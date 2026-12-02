@@ -1722,8 +1722,40 @@ constructor, retaining the owning pagination and the exact certified action. Its
 normalized laws use the explicit normalization equalities. Stable object
 allocation uses the exposed `Atlas.Construction` interface. A pure construction
 instance fixes the data-family recipe, and the recipe together with the original
-owner determines the nominal output scope. Charter uses that interface for its
-object and morphism scopes. Lean models the fixed object recipe and its retained
+owner determines the nominal output scope. The generic allocator retains the
+exact presentation supplied by that recipe. Charter's checked allocator retains
+its pagination and canonical cached action, and its public membership observer
+equates acceptance with the original owner's cached-data predicate. Lean proves
+the matching characterization of the allocated carrier. The cached Dominion
+retains its exact rank and finite decoder; public allocation observers identify
+the cell rank with the retained coverage code and the normalized Atlas insertion
+with the complete cached-data map. These equations are proved in both languages.
+The origin encoding of a cached datum is its retained code. Coverage assembly
+decodes the original witness, wraps its final-region datum with a canonical
+code, and proves that the source and region codes agree. It constructs coverage
+for the actual allocated cached Atlas, then uses that guarantee to construct its
+Atlas-map object while retaining the allocated owner. `Charter.Allocation`
+exposes the checked allocator and carrier observations; the owning coverage
+implementation consumes that interface. Lean's corresponding construction uses
+the cached Atlas and finite witness decoder directly.
+The counit morphism consumes the actual allocated membership predicate,
+including normalization of raw occurrences. Its projection retains the original
+accepted datum, and its component retains the supplied checked inverse. Composing
+with the certified identity component preserves the defunctionalized target
+index. `Charter.Counit` checks the page law and normalized naturality and retains
+the exact source owner, target owner, object callback, and complete component
+family. Lean proves that this assembled cached morphism interprets to the written
+counit through the cached-carrier isomorphism. Its object action retains the
+complete normalized occurrence. The checked object preimage accepts exactly
+genuine original elements, returns genuine allocated elements with the same
+occurrence, and recovers each source element after the forward action. Lean
+checks the corresponding raw inverse and its agreement with the cached
+morphism. The runtime counit delegates its morphism action and object inverse
+to this checked module; its transposal, ordered, and transversal packaging
+still require their own assembly contracts. Those contracts must retain the
+same morphism and raw action across the abstract Atlas-object indices.
+Charter uses the construction interface for its object and morphism scopes.
+Lean models the fixed object recipe and its retained
 pagination, and relates presentation allocation to that object action. Focused
 rejection checks protect the normalized laws, retained pagination and action,
 instance method contracts, and scope identity.
@@ -2362,6 +2394,34 @@ The alignment is complete when all of the following hold:
 2. Complete the Charter and Dominion-inclusion assembly contracts using these
    execution guarantees and the checked Coalizing identity/composition laws,
    while preserving their existing Lean interpretation and inverse laws.
+   Charter's allocation, membership, rank, normalized data-map, coverage-witness,
+   and Atlas-map object contracts are checked. Its data module verifies 459
+   constraints, the allocation module verifies 125, and coverage assembly
+   verifies 101; the public facade passes and the matching Lean module builds.
+   The public execution baseline and all six rejection
+   cases pass, checking the exact decoder, rank, complete mapped datum, and
+   canonical-input requirements. Public mapping observations use the existing
+   owner-aware insertion API to retain both accepted carrier refinements.
+   The allocation baseline and its five rejection cases pass. The coverage
+   baseline and all five rejection cases also pass, protecting the allocated
+   owner, origin code, exact covered datum, and canonical-input requirements.
+   All five Charter core-runtime cases pass using the separate runtime cache
+   and the `charter` test pattern.
+   The counit's allocated morphism action and object inverse verify 160
+   constraints. Lean identifies the written counit and proves the raw object
+   inverse agrees with that same morphism. Its public baseline and all 19
+   rejection cases pass, covering normalized
+   membership, projection, complete inverse retention, endpoint owners, object
+   and component callbacks, required inverse evidence, exact object-action
+   normalization, genuine preimage membership, and the complete object round
+   trip. The runtime counit uses this checked object inverse and its proof.
+   The Charter runtime case checks that assembled inverse on a genuine image
+   and rejects an invalid target, including equality of the recovered page,
+   position, trace, and cell identity.
+   Continue through the morphism map, the counit's transposal and transversal
+   packaging, unit, and hom-equivalence assembly. These higher-level runtime
+   definitions still need their own contracts; compiling their unannotated
+   implementation does not establish LiquidHaskell verification.
 3. Finish the remaining core representation bridges and derived constructions
    in Phase 7's dependency order. Keep the manifest's partial and pending
    statuses until their complete obligations are checked.

@@ -14,7 +14,6 @@ module Charter.Internal
   , chartCellData
   , chartedCellDataValue
   , chartedDatumValid
-  , chartAtlasMap
   , chartCounit
   , chartMap
   , charterFunctorObject
@@ -62,9 +61,8 @@ import Atlas
   )
 import Atlas.Construction (ConstructedAtlasScope)
 import AtlasCoveredPageElement
-  ( AtlasCoverageWitness, atlasCoverageWitness, withAtlasCoverageWitness
-  , atlasCoveredByWitness, atlasCoveredPageElementWitness, withAtlasCoveredPageElement )
-import AtlasMap (AtlasMap, atlasMap, atlasMapAtlas, atlasMapCoversDatum)
+  ( atlasCoveredByWitness, atlasCoveredPageElementWitness, withAtlasCoveredPageElement )
+import AtlasMap (AtlasMap, atlasMapAtlas, atlasMapCoversDatum)
 import AtlasTransposal
   ( AtlasTransposalElement
   , atlasTransposal, atlasTransposalFromAction
@@ -88,12 +86,13 @@ import AtlasTransversalMap
   , atlasTransversalMapTransversal
   , composeAtlasTransversalMaps
   )
-import Charter.LiquidInternal (chartAtlas)
+import Charter.Allocation (chartAtlas)
+import Charter.Counit (chartCounitAction, chartCounitPreimage, chartCounitObjectLeftInverse)
+import Charter.LiquidInternal (chartAtlasMap, chartCoverageWitness)
 import Charter.Data
   ( ChartedCellData
   , ChartedDatum
   , chartCellData
-  , chartCounitInsertion
   , chartMapInsertion
   , chartHomLeftInverseValue
   , chartHomNaturalityLeftValue
@@ -127,33 +126,6 @@ type ChartedAtlasObject source =
       (AtlasObjectPaginationScope source) (AtlasObjectCellData source))
     (AtlasObjectPaginationScope source)
     (ChartedCellData source)
-
--- ALIGN: CHARTER-COVERAGE-WITNESS.
-chartCoverageWitness
-  :: Atlas atlasScope scope cellData origin final
-  -> PageElement scope object
-  -> ChartedCellData (AtlasObject atlasScope scope cellData) object
-  -> AtlasCoverageWitness
-       (ChartedAtlasObject (AtlasObject atlasScope scope cellData))
-chartCoverageWitness valueAtlas source covered =
-  let original = chartedCellCoverage valueAtlas source covered
-  in withAtlasCoverageWitness valueAtlas original $ \region regionDatum ->
-      atlasCoverageWitness
-        (chartAtlas valueAtlas)
-        source
-        covered
-        region
-        (chartCellData valueAtlas region regionDatum original ())
-        ()
-
--- | Charter lands in Atlas maps: every charted datum already carries the
--- defining coverage property by construction.
--- ALIGN: CHARTER-ATLAS-COVERED.
-chartAtlasMap
-  :: Atlas atlasScope scope cellData origin final
-  -> AtlasMap (ChartedAtlasObject (AtlasObject atlasScope scope cellData))
-chartAtlasMap valueAtlas =
-  atlasMap (chartAtlas valueAtlas) (chartCoverageWitness valueAtlas)
 
 chartMorphism
   :: AtlasMorphism
@@ -331,25 +303,15 @@ chartCounit valueAtlas backward leftInverse =
     charted = chartAtlas valueAtlas
     chartedWitness = atlasWitness charted
 
-    action =
-      atlasMorphismAction
-        identityAtlasObjectMap
-        charted
-        valueAtlas
-        id
-        (\occurrence -> chartCounitInsertion valueAtlas occurrence (backward occurrence) (leftInverse occurrence))
-        (\source _ ->
-          somePageElementPrecedesReflexive source `seq`
-            somePageElementTransportedReflexive source)
-        (\_ _ -> ())
+    action = chartCounitAction valueAtlas backward leftInverse
 
     transposal =
       atlasTransposalFromAction
         chartedWitness
         (atlasWitness valueAtlas)
         action
-        (Just . relabelElement chartedWitness)
-        (const ())
+        (chartCounitPreimage valueAtlas)
+        (chartCounitObjectLeftInverse valueAtlas backward leftInverse)
 
     ordered = orderedAtlasTransposal transposal (\_ _ -> ())
 

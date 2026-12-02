@@ -1,93 +1,72 @@
 {-# LANGUAGE CPP #-}
-{-# LANGUAGE TypeApplications #-}
+{-# LANGUAGE RankNTypes #-}
 #include "../../../../LiquidPlugin.h"
 {-@ LIQUID "--reflection" @-}
 {-@ LIQUID "--ple" @-}
 {-@ LIQUID "--higherorder" @-}
--- All carrier and law contracts are explicit. Avoid inferring refinements on
--- the partially applied carrier family as though it were a cell datum.
-{-@ LIQUID "--fast" @-}
 
--- | Assemble the certified cached action through the public Atlas interface.
-module Charter.LiquidInternal (chartedPresentation, chartAtlas, chartAtlasMembership) where
+-- | Assemble cached coverage through the exposed allocation and data interfaces.
+module Charter.LiquidInternal (chartCoverageWitness, chartAtlasMap) where
 
 import Atlas
-  ( Atlas, AtlasPresentation, atlasPresentationForPredicate
-  , atlasPresentationPagination, atlasPresentationAction, atlasPagination, atlasDescription
-  , atlasAcceptsDatum, atlasDescriptionMembership, atlasMembership, atlasNormalizationAgrees )
-import Atlas.Construction (AtlasDataConstruction (..), ConstructedAtlasScope, constructAtlasData)
+  ( Atlas, AtlasObject, atlasOwner, atlasWitnessOwner, normalizeAtlasElement
+  , atlasNormalizationAgrees, normalizeAtlasElementTraceValid )
+import Atlas.Construction (ConstructedAtlasScope)
+import AtlasMap (AtlasMap, atlasMap, atlasMapAtlas)
 import AtlasExtent (cellTraceValid)
-import PageElements.Structure (PageElement)
+import AtlasCoveredPageElement
+  ( CoverageWitness, atlasCoverageWitness, withAtlasCoverageWitness
+  , coverageWitnessCovers, coverageWitnessRankMatches
+  , coverageRankCanonicalSameOrigin, coverageRankCanonicalUnique )
+import Charter.Allocation (chartAtlas, chartAtlasMembership, chartAtlasOriginRank)
 import Charter.Data
-  ( ChartedDatum, chartedDatumValid, chartedDatumValidNormalized, chartedAction
-  , chartedNormalizedIdentityLaw, chartedNormalizedCompositionLaw
-  , chartedNormalizedCoherenceLaw, chartedNormalizedDisjointLaw )
+  ( ChartedDatum, chartedDatumValid, chartedDatumValidNormalized
+  , chartedCellDataValue, chartedCellDataRank, chartCellData, chartedCellCoverage )
+import PageElements.Structure (PageElement)
 
-{-@ opaque-reflect chartedAction @-}
-
-{-@ opaque-reflect atlasPresentationPagination @-}
-{-@ opaque-reflect atlasPresentationAction @-}
-
--- | Certify the owning pagination and the complete normalized data assignment.
--- ALIGN: CHARTER-PRESENTATION-INTERPRETATION.
-{-@ chartedPresentation :: owner:Atlas a s d o f
-      -> {presentation:AtlasPresentation s (ChartedDatum a s d) o f |
-           atlasPresentationPagination presentation == atlasPagination owner
-           && atlasPresentationAction presentation == chartedAction owner} @-}
-chartedPresentation :: Atlas a s d o f -> AtlasPresentation s (ChartedDatum a s d) o f
-chartedPresentation owner =
-  atlasPresentationForPredicate (atlasPagination owner) (chartedDatumValid owner) (chartedAction owner)
-    (chartedNormalizedIdentityLaw owner)
-    (chartedNormalizedCompositionLaw owner)
-    (chartedNormalizedCoherenceLaw owner)
-    (chartedNormalizedDisjointLaw owner)
-
--- The canonical cached-data recipe is fixed for this data-family constructor.
-{-@ instance AtlasDataConstruction ChartedDatum where
-      atlasDataPresentation :: owner:Atlas a s d o f
-        -> {presentation:AtlasPresentation s (ChartedDatum a s d) o f |
-             atlasPresentationPagination presentation == atlasPagination owner
-             && atlasPresentationAction presentation == chartedAction owner}
-  @-}
-instance AtlasDataConstruction ChartedDatum where
-  atlasDataPresentation = chartedPresentation
-
--- | Retain the canonical cached presentation when allocating the derived owner.
--- ALIGN: CHARTER-ATLAS-INTERPRETATION.
-{-@ opaque-reflect chartAtlas @-}
-{-@ chartAtlas :: owner:Atlas a s d o f
-      -> {value:Atlas (ConstructedAtlasScope ChartedDatum a s d) s (ChartedDatum a s d) o f |
-           atlasPagination value == atlasPagination owner
-           && atlasPresentationAction (atlasDescription value) == chartedAction owner} @-}
-chartAtlas :: Atlas a s d o f
-  -> Atlas (ConstructedAtlasScope ChartedDatum a s d) s (ChartedDatum a s d) o f
-chartAtlas owner =
-  retainChartedAtlas owner (atlasDataPresentation @ChartedDatum owner) (constructAtlasData owner)
-
-{-@ retainChartedAtlas :: owner:Atlas a s d o f
-      -> presentation:{AtlasPresentation s (ChartedDatum a s d) o f |
-           atlasPresentationAction presentation == chartedAction owner}
-      -> value:{Atlas (ConstructedAtlasScope ChartedDatum a s d) s (ChartedDatum a s d) o f |
-           atlasDescription value == presentation && atlasPagination value == atlasPagination owner}
-      -> {result:Atlas (ConstructedAtlasScope ChartedDatum a s d) s (ChartedDatum a s d) o f |
-           atlasPagination result == atlasPagination owner
-           && atlasPresentationAction (atlasDescription result) == chartedAction owner} @-}
-retainChartedAtlas :: Atlas a s d o f -> AtlasPresentation s (ChartedDatum a s d) o f
-  -> Atlas (ConstructedAtlasScope ChartedDatum a s d) s (ChartedDatum a s d) o f
-  -> Atlas (ConstructedAtlasScope ChartedDatum a s d) s (ChartedDatum a s d) o f
-retainChartedAtlas _ _ value = value
-
--- | Allocation keeps exactly the original owner's canonical cached carrier.
--- ALIGN: CHARTER-ALLOCATION-MEMBERSHIP.
-{-@ chartAtlasMembership :: owner:Atlas a s d o f
+-- | Lift the original final-region witness with its canonical cached datum.
+-- ALIGN: CHARTER-COVERAGE-WITNESS.
+{-@ chartCoverageWitness :: owner:Atlas a s d o f
       -> source:{PageElement s object | cellTraceValid owner source}
-      -> datum:ChartedDatum a s d object
-      -> {atlasAcceptsDatum (chartAtlas owner) source datum == chartedDatumValid owner source datum} @-}
-chartAtlasMembership :: Atlas a s d o f -> PageElement s object -> ChartedDatum a s d object -> ()
-chartAtlasMembership owner source datum =
-  chartedAction owner `seq`
-  atlasMembership (chartedDatumValid owner) `seq`
-  atlasNormalizationAgrees owner source `seq`
-  atlasNormalizationAgrees (chartAtlas owner) source `seq`
-  atlasDescriptionMembership (chartAtlas owner) source datum `seq`
-  chartedDatumValidNormalized owner source datum
+      -> datum:{ChartedDatum a s d object | chartedDatumValid owner source datum}
+      -> {witness:CoverageWitness (ConstructedAtlasScope ChartedDatum a s d) s (ChartedDatum a s d) |
+           coverageWitnessCovers (chartAtlas owner) source datum witness} @-}
+chartCoverageWitness :: Atlas a s d o f -> PageElement s object -> ChartedDatum a s d object
+  -> CoverageWitness (ConstructedAtlasScope ChartedDatum a s d) s (ChartedDatum a s d)
+chartCoverageWitness owner source datum =
+  let original = chartedCellCoverage owner source datum
+      value = chartedCellDataValue datum
+      charted = chartAtlas owner
+  in coverageWitnessRankMatches owner source value original `seq`
+     withAtlasCoverageWitness owner original (\region regionDatum ->
+       coverageWitnessCovers owner region regionDatum original `seq`
+       let cachedRegion = chartCellData owner region regionDatum original ()
+           normalizedSource = normalizeAtlasElement charted source
+           normalizedRegion = normalizeAtlasElement charted region
+       in coverageRankCanonicalSameOrigin owner source value region regionDatum (chartedCellDataRank datum) `seq`
+          coverageRankCanonicalUnique owner region regionDatum (chartedCellDataRank datum) (chartedCellDataRank cachedRegion) `seq`
+          chartAtlasMembership owner source datum `seq`
+          chartAtlasMembership owner region cachedRegion `seq`
+          atlasNormalizationAgrees owner source `seq`
+          atlasNormalizationAgrees charted source `seq`
+          atlasNormalizationAgrees owner region `seq`
+          atlasNormalizationAgrees charted region `seq`
+          normalizeAtlasElementTraceValid owner source `seq`
+          normalizeAtlasElementTraceValid owner region `seq`
+          chartedDatumValidNormalized owner source datum `seq`
+          chartedDatumValidNormalized owner region cachedRegion `seq`
+          chartAtlasOriginRank owner source datum `seq`
+          chartAtlasOriginRank owner normalizedSource datum `seq`
+          chartAtlasOriginRank owner normalizedRegion cachedRegion `seq`
+          atlasCoverageWitness charted source datum region cachedRegion ())
+
+-- | Every accepted cached datum carries coverage for the actual derived owner.
+-- ALIGN: CHARTER-ATLAS-COVERED.
+{-@ chartAtlasMap :: owner:Atlas a s d o f
+      -> {result:AtlasMap (AtlasObject (ConstructedAtlasScope ChartedDatum a s d) s (ChartedDatum a s d)) |
+           atlasWitnessOwner (atlasMapAtlas result) == atlasOwner (chartAtlas owner)} @-}
+chartAtlasMap :: Atlas a s d o f
+  -> AtlasMap (AtlasObject (ConstructedAtlasScope ChartedDatum a s d) s (ChartedDatum a s d))
+chartAtlasMap owner =
+  atlasMap (chartAtlas owner) (\source datum ->
+    chartAtlasMembership owner source datum `seq` chartCoverageWitness owner source datum)

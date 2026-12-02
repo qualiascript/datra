@@ -16,6 +16,10 @@ module Charter
   , chartedCellDataValue
   , chartAtlas
   , chartAtlasMembership
+  , chartAtlasDataRank
+  , chartAtlasDataMap
+  , chartAtlasOriginRank
+  , chartCoverageWitness
   , chartAtlasMap
   , chartCounit
   , chartMap
@@ -36,4 +40,6 @@ module Charter
   ) where
 
 import Charter.Internal
-import Charter.LiquidInternal (chartAtlas, chartAtlasMembership)
+import Charter.Allocation
+  ( chartAtlas, chartAtlasMembership, chartAtlasDataRank, chartAtlasDataMap, chartAtlasOriginRank )
+import Charter.LiquidInternal (chartCoverageWitness, chartAtlasMap)

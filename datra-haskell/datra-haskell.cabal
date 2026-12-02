@@ -72,6 +72,8 @@ library
         Atlas.Construction
         DataTransformation.Core
         Charter.Data
+        Charter.Allocation
+        Charter.Counit
         AtlasMerge.Data
         AtlasMerge.Assembly
         AtlasSequence.Data

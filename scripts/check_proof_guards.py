@@ -7308,7 +7308,7 @@ proofGuard = atlasMapCoversDatum
 }
 
 
-CHARTER_PRESENTATION_SOURCE = HASKELL / "src/DatraCore/Atlases/Derived/Cartography/Charter/LiquidInternal.hs"
+CHARTER_PRESENTATION_SOURCE = HASKELL / "src/DatraCore/Atlases/Derived/Cartography/Charter/Allocation.hs"
 CHARTER_PRESENTATION_GUARDS = {
     "Charter presentation construction rejects dummy normalized laws": """
 {-@ proofGuard :: owner:Atlas a s d o f -> AtlasPresentation s (ChartedDatum a s d) o f @-}
@@ -7385,6 +7385,295 @@ CHARTER_ALLOCATION_PUBLIC_GUARDS = {
     "Charter allocation membership requires the owning occurrence": public_observation_guard(
         CHARTER_ALLOCATION_PUBLIC_SOURCE, "observedMembership",
         "cellTraceValid owner source", "True"),
+}
+
+
+CHARTER_EXECUTION_PUBLIC_SOURCE = r"""
+{-# LANGUAGE CPP #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--ple" @-}
+{-@ LIQUID "--higherorder" @-}
+module CharterExecutionPublicGuard where
+import Atlas
+import Atlas.Morphism (ownedAtlasInsertion, applyOwnedInsertion)
+import AtlasExtent (cellTraceValid)
+import Charter (ChartedDatum, chartAtlas, chartAtlasMembership, chartAtlasDataRank, chartAtlasDataMap)
+import Charter.Data (chartedDominion, chartedUnrank, chartedCellDataRank, chartedDatumValid, chartedDataMap)
+import Dominion (Dominion, rank, unrank)
+import Numeric.Natural (Natural)
+import PageElements.Structure (PageElement, PageElementArrow, arrowSource, arrowTarget)
+{-@ opaque-reflect unrank @-}
+
+{-@ observedDominion :: owner:Atlas a s d o f
+      -> source:{PageElement s object | cellTraceValid owner source}
+      -> {result:Dominion ({datum:ChartedDatum a s d object | chartedDatumValid owner source datum}) |
+           rank result == chartedCellDataRank && unrank result == chartedUnrank owner source} @-}
+observedDominion :: Atlas a s d o f -> PageElement s object -> Dominion (ChartedDatum a s d object)
+observedDominion = chartedDominion
+
+{-@ observedRank :: owner:Atlas a s d o f
+      -> source:{PageElement s object | cellTraceValid owner source}
+      -> datum:{ChartedDatum a s d object | chartedDatumValid owner source datum}
+      -> {result:Natural | result == chartedCellDataRank datum} @-}
+observedRank :: Atlas a s d o f -> PageElement s object -> ChartedDatum a s d object -> Natural
+observedRank owner source datum =
+  chartAtlasMembership owner source datum `seq`
+  chartAtlasDataRank owner source datum `seq` rank (atlasDataAt (chartAtlas owner) source) datum
+
+{-@ observedMap :: owner:Atlas a s d o f
+      -> arrow:{PageElementArrow s source target |
+           cellTraceValid owner (arrowSource arrow) && cellTraceValid owner (arrowTarget arrow)}
+      -> datum:{ChartedDatum a s d source | chartedDatumValid owner (arrowSource arrow) datum}
+      -> {result:ChartedDatum a s d target |
+           atlasAcceptsDatum (chartAtlas owner) (arrowTarget arrow) result
+           && result == chartedDataMap owner arrow datum} @-}
+observedMap :: Atlas a s d o f -> PageElementArrow s source target
+  -> ChartedDatum a s d source -> ChartedDatum a s d target
+observedMap owner arrow datum =
+  chartAtlasMembership owner (arrowSource arrow) datum `seq`
+  chartAtlasDataMap owner arrow datum `seq`
+  let charted = chartAtlas owner
+      packet = ownedAtlasInsertion charted charted (arrowSource arrow) (arrowTarget arrow)
+        (mapAtlasData charted arrow)
+  in applyOwnedInsertion packet datum
+"""
+
+CHARTER_EXECUTION_PUBLIC_GUARDS = {
+    "Charter execution retains the cached rank function": public_observation_guard(
+        CHARTER_EXECUTION_PUBLIC_SOURCE, "observedDominion", "rank result ==", "rank result /="),
+    "Charter execution retains the finite decoder": public_observation_guard(
+        CHARTER_EXECUTION_PUBLIC_SOURCE, "observedDominion", "unrank result ==", "unrank result /="),
+    "Charter execution ranks by the retained code": public_observation_guard(
+        CHARTER_EXECUTION_PUBLIC_SOURCE, "observedRank", "result == chartedCellDataRank", "result /= chartedCellDataRank"),
+    "Charter execution rank requires canonical data": public_observation_guard(
+        CHARTER_EXECUTION_PUBLIC_SOURCE, "observedRank", "chartedDatumValid owner source datum", "True"),
+    "Charter execution maps the complete cached datum": public_observation_guard(
+        CHARTER_EXECUTION_PUBLIC_SOURCE, "observedMap", "result == chartedDataMap", "result /= chartedDataMap"),
+    "Charter execution map requires canonical data": public_observation_guard(
+        CHARTER_EXECUTION_PUBLIC_SOURCE, "observedMap", "chartedDatumValid owner (arrowSource arrow) datum", "True"),
+}
+
+
+CHARTER_COVERAGE_PUBLIC_SOURCE = r"""
+{-# LANGUAGE CPP #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--ple" @-}
+{-@ LIQUID "--higherorder" @-}
+module CharterCoveragePublicGuard where
+import Atlas (Atlas, AtlasObject, AtlasOwner, atlasOwner, atlasWitnessOwner)
+import AtlasMap (AtlasMap, atlasMapAtlas, withAtlasMapExtent)
+import Atlas.Construction (ConstructedAtlasScope)
+import AtlasExtent (cellTraceValid)
+import AtlasCoveredPageElement (CoverageWitness, coverageWitnessCovers, atlasOriginImageRank)
+import Charter (ChartedDatum, chartAtlas, chartAtlasMembership, chartAtlasOriginRank, chartCoverageWitness, chartAtlasMap)
+import Charter.Data (chartedDatumValid, chartedCellDataRank)
+import Numeric.Natural (Natural)
+import PageElements.Structure (PageElement)
+
+{-@ observedOriginRank :: owner:Atlas a s d o f
+      -> source:{PageElement s object | cellTraceValid owner source}
+      -> datum:{ChartedDatum a s d object | chartedDatumValid owner source datum}
+      -> {result:Natural | result == chartedCellDataRank datum} @-}
+observedOriginRank :: Atlas a s d o f -> PageElement s object -> ChartedDatum a s d object -> Natural
+observedOriginRank owner source datum =
+  chartAtlasMembership owner source datum `seq`
+  chartAtlasOriginRank owner source datum `seq` atlasOriginImageRank (chartAtlas owner) source datum
+
+{-@ observedCoverage :: owner:Atlas a s d o f
+      -> source:{PageElement s object | cellTraceValid owner source}
+      -> datum:{ChartedDatum a s d object | chartedDatumValid owner source datum}
+      -> {witness:CoverageWitness (ConstructedAtlasScope ChartedDatum a s d) s (ChartedDatum a s d) |
+           coverageWitnessCovers (chartAtlas owner) source datum witness} @-}
+observedCoverage :: Atlas a s d o f -> PageElement s object -> ChartedDatum a s d object
+  -> CoverageWitness (ConstructedAtlasScope ChartedDatum a s d) s (ChartedDatum a s d)
+observedCoverage = chartCoverageWitness
+
+{-@ readMapOwner :: value:AtlasMap (AtlasObject a s d)
+      -> {result:AtlasOwner | result == atlasWitnessOwner (atlasMapAtlas value)} @-}
+readMapOwner :: AtlasMap (AtlasObject a s d) -> AtlasOwner
+readMapOwner value = withAtlasMapExtent value (\owner _ _ _ -> atlasOwner owner)
+
+{-@ observedMapOwner :: owner:Atlas a s d o f
+      -> {result:AtlasOwner | result == atlasOwner (chartAtlas owner)} @-}
+observedMapOwner :: Atlas a s d o f -> AtlasOwner
+observedMapOwner owner = readMapOwner (chartAtlasMap owner)
+"""
+
+CHARTER_COVERAGE_PUBLIC_GUARDS = {
+    "Charter coverage map retains its allocated owner": public_observation_guard(
+        CHARTER_COVERAGE_PUBLIC_SOURCE, "observedMapOwner", "result ==", "result /="),
+    "Charter coverage origin rank retains the code": public_observation_guard(
+        CHARTER_COVERAGE_PUBLIC_SOURCE, "observedOriginRank", "result ==", "result /="),
+    "Charter coverage origin rank requires canonical data": public_observation_guard(
+        CHARTER_COVERAGE_PUBLIC_SOURCE, "observedOriginRank", "chartedDatumValid owner source datum", "True"),
+    "Charter coverage witness covers the allocated datum": public_observation_guard(
+        CHARTER_COVERAGE_PUBLIC_SOURCE, "observedCoverage",
+        "coverageWitnessCovers (chartAtlas owner) source datum witness",
+        "not (coverageWitnessCovers (chartAtlas owner) source datum witness)"),
+    "Charter coverage witness requires canonical data": public_observation_guard(
+        CHARTER_COVERAGE_PUBLIC_SOURCE, "observedCoverage", "chartedDatumValid owner source datum", "True"),
+}
+
+
+CHARTER_COUNIT_PUBLIC_SOURCE = r"""
+{-# LANGUAGE CPP #-}
+{-# LANGUAGE RankNTypes #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--ple" @-}
+{-@ LIQUID "--higherorder" @-}
+module CharterCounitPublicGuard where
+import Atlas
+import Atlas.Construction (ConstructedAtlasScope)
+import Atlas.Morphism
+import Charter.Allocation (chartAtlas, chartAtlasNormalizedMembership)
+import Charter.Data (ChartedDatum, chartedDatumValid, chartedCellDataValue)
+import Charter.Counit (chartCounitValue, chartCounitComponent, chartCounitComponents, chartCounitAction, chartCounitElements, chartCounitPreimage, chartCounitObjectLeftInverse)
+import DomanialInsertion (DomanialInsertion, applyInsertion, preimage)
+import PageElements.Structure (PageElement, SomePageElement)
+import AtlasTransposal.Element (TransposalElementData, transposalElementValid, transposalElementSource)
+import AtlasTransposal.Action (mapTransposalMorphismElement)
+{-@ opaque-reflect preimage @-}
+
+{-@ observedNormalizedMembership :: owner:Atlas a s d o f -> source:PageElement s object
+      -> datum:ChartedDatum a s d object
+      -> {result:Bool | result == chartedDatumValid owner (normalizeAtlasElement owner source) datum} @-}
+observedNormalizedMembership :: Atlas a s d o f -> PageElement s object -> ChartedDatum a s d object -> Bool
+observedNormalizedMembership owner source datum =
+  chartAtlasNormalizedMembership owner source datum `seq` atlasAcceptsDatum (chartAtlas owner) source datum
+
+{-@ observedProjection :: owner:Atlas a s d o f -> source:PageElement s object
+      -> datum:{ChartedDatum a s d object | atlasAcceptsDatum (chartAtlas owner) source datum}
+      -> {value:d object | value == chartedCellDataValue datum && atlasAcceptsDatum owner source value} @-}
+observedProjection :: Atlas a s d o f -> PageElement s object -> ChartedDatum a s d object -> d object
+observedProjection = chartCounitValue
+
+{-@ observedComponent :: owner:Atlas a s d o f -> source:PageElement s object
+      -> backward:({value:d object | atlasAcceptsDatum owner source value}
+           -> Maybe ({datum:ChartedDatum a s d object | atlasAcceptsDatum (chartAtlas owner) source datum}))
+      -> (datum:{ChartedDatum a s d object | atlasAcceptsDatum (chartAtlas owner) source datum}
+           -> {backward (chartedCellDataValue datum) == Just datum})
+      -> {component:DomanialInsertion
+           ({datum:ChartedDatum a s d object | atlasAcceptsDatum (chartAtlas owner) source datum})
+           ({value:d object | atlasAcceptsDatum owner source value}) |
+           applyInsertion component == chartCounitValue owner source && preimage component == backward} @-}
+observedComponent :: Atlas a s d o f -> PageElement s object
+  -> (d object -> Maybe (ChartedDatum a s d object)) -> (ChartedDatum a s d object -> ())
+  -> DomanialInsertion (ChartedDatum a s d object) (d object)
+observedComponent = chartCounitComponent
+
+{-@ observedAction :: owner:Atlas a s d o f
+      -> backward:(forall object. source:PageElement s object
+           -> {value:d object | atlasAcceptsDatum owner source value}
+           -> Maybe ({datum:ChartedDatum a s d object | atlasAcceptsDatum (chartAtlas owner) source datum}))
+      -> leftInverse:(forall object. source:PageElement s object
+           -> datum:{ChartedDatum a s d object | atlasAcceptsDatum (chartAtlas owner) source datum}
+           -> {backward source (chartedCellDataValue datum) == Just datum})
+      -> {action:AtlasMorphismAction IdentityAtlasObjectMap
+           (ConstructedAtlasScope ChartedDatum a s d) a s s (ChartedDatum a s d) d o f o f |
+           atlasMorphismSource action == chartAtlas owner && atlasMorphismTarget action == owner
+           && atlasMorphismObjectMapWitness action == identityAtlasObjectMap
+           && mapAtlasMorphismActionObject action == identityAtlasMorphismObject owner
+           && mapAtlasMorphismActionComponent action == chartCounitComponents owner backward leftInverse} @-}
+observedAction :: Atlas a s d o f
+  -> (forall object. PageElement s object -> d object -> Maybe (ChartedDatum a s d object))
+  -> (forall object. PageElement s object -> ChartedDatum a s d object -> ())
+  -> AtlasMorphismAction IdentityAtlasObjectMap
+       (ConstructedAtlasScope ChartedDatum a s d) a s s (ChartedDatum a s d) d o f o f
+observedAction = chartCounitAction
+
+{-@ observedElements :: owner:Atlas a s d o f
+      -> backward:(forall object. source:PageElement s object
+           -> {value:d object | atlasAcceptsDatum owner source value}
+           -> Maybe ({datum:ChartedDatum a s d object | atlasAcceptsDatum (chartAtlas owner) source datum}))
+      -> leftInverse:(forall object. source:PageElement s object
+           -> datum:{ChartedDatum a s d object | atlasAcceptsDatum (chartAtlas owner) source datum}
+           -> {backward source (chartedCellDataValue datum) == Just datum})
+      -> source:SomePageElement s
+      -> {result:SomePageElement s | result == normalizeSomeAtlasElement owner source} @-}
+observedElements :: Atlas a s d o f
+  -> (forall object. PageElement s object -> d object -> Maybe (ChartedDatum a s d object))
+  -> (forall object. PageElement s object -> ChartedDatum a s d object -> ())
+  -> SomePageElement s -> SomePageElement s
+observedElements owner backward leftInverse source =
+  chartCounitElements owner backward leftInverse source `seq`
+  mapAtlasMorphismActionElement (chartCounitAction owner backward leftInverse) source
+
+{-@ observedPreimage :: owner:Atlas a s d o f -> target:TransposalElementData a s d
+      -> {result:Maybe ({source:TransposalElementData (ConstructedAtlasScope ChartedDatum a s d) s (ChartedDatum a s d) |
+           transposalElementValid (chartAtlas owner) source
+           && transposalElementSource source == transposalElementSource target}) |
+           (result == Nothing <=> not (transposalElementValid owner target))} @-}
+observedPreimage :: Atlas a s d o f -> TransposalElementData a s d
+  -> Maybe (TransposalElementData (ConstructedAtlasScope ChartedDatum a s d) s (ChartedDatum a s d))
+observedPreimage = chartCounitPreimage
+
+{-@ observedObjectRoundTrip :: owner:Atlas a s d o f
+      -> backward:(forall object. source:PageElement s object
+           -> {value:d object | atlasAcceptsDatum owner source value}
+           -> Maybe ({datum:ChartedDatum a s d object | atlasAcceptsDatum (chartAtlas owner) source datum}))
+      -> leftInverse:(forall object. source:PageElement s object
+           -> datum:{ChartedDatum a s d object | atlasAcceptsDatum (chartAtlas owner) source datum}
+           -> {backward source (chartedCellDataValue datum) == Just datum})
+      -> source:{TransposalElementData (ConstructedAtlasScope ChartedDatum a s d) s (ChartedDatum a s d) |
+           transposalElementValid (chartAtlas owner) source}
+      -> {result:Maybe (TransposalElementData (ConstructedAtlasScope ChartedDatum a s d) s (ChartedDatum a s d)) |
+           result == Just source} @-}
+observedObjectRoundTrip :: Atlas a s d o f
+  -> (forall object. PageElement s object -> d object -> Maybe (ChartedDatum a s d object))
+  -> (forall object. PageElement s object -> ChartedDatum a s d object -> ())
+  -> TransposalElementData (ConstructedAtlasScope ChartedDatum a s d) s (ChartedDatum a s d)
+  -> Maybe (TransposalElementData (ConstructedAtlasScope ChartedDatum a s d) s (ChartedDatum a s d))
+observedObjectRoundTrip owner backward leftInverse source =
+  chartCounitObjectLeftInverse owner backward leftInverse source `seq`
+  chartCounitPreimage owner (mapTransposalMorphismElement (chartCounitAction owner backward leftInverse) source)
+"""
+
+CHARTER_COUNIT_PUBLIC_GUARDS = {
+    "Charter counit action retains its object-map witness": public_observation_guard(
+        CHARTER_COUNIT_PUBLIC_SOURCE, "observedAction", "atlasMorphismObjectMapWitness action ==", "atlasMorphismObjectMapWitness action /="),
+    "Charter counit object action retains the normalized occurrence": public_observation_guard(
+        CHARTER_COUNIT_PUBLIC_SOURCE, "observedElements", "result == normalizeSomeAtlasElement", "result /= normalizeSomeAtlasElement"),
+    "Charter counit object preimage requires genuine target elements": public_observation_guard(
+        CHARTER_COUNIT_PUBLIC_SOURCE, "observedPreimage", "not (transposalElementValid owner target)", "transposalElementValid owner target"),
+    "Charter counit object preimage returns genuine allocated elements": public_observation_guard(
+        CHARTER_COUNIT_PUBLIC_SOURCE, "observedPreimage", "transposalElementValid (chartAtlas owner) source", "not (transposalElementValid (chartAtlas owner) source)"),
+    "Charter counit object preimage retains the whole occurrence": public_observation_guard(
+        CHARTER_COUNIT_PUBLIC_SOURCE, "observedPreimage", "transposalElementSource source ==", "transposalElementSource source /="),
+    "Charter counit object inverse returns the original element": public_observation_guard(
+        CHARTER_COUNIT_PUBLIC_SOURCE, "observedObjectRoundTrip", "result == Just source", "result /= Just source"),
+    "Charter counit object inverse requires its allocated domain": public_observation_guard(
+        CHARTER_COUNIT_PUBLIC_SOURCE, "observedObjectRoundTrip", "transposalElementValid (chartAtlas owner) source", "True"),
+    "Charter counit membership uses the normalized carrier": public_observation_guard(
+        CHARTER_COUNIT_PUBLIC_SOURCE, "observedNormalizedMembership", "result ==", "result /="),
+    "Charter counit membership does not accept arbitrary cached data": public_observation_guard(
+        CHARTER_COUNIT_PUBLIC_SOURCE, "observedNormalizedMembership",
+        "result == chartedDatumValid owner (normalizeAtlasElement owner source) datum", "result"),
+    "Charter counit projection retains the original value": public_observation_guard(
+        CHARTER_COUNIT_PUBLIC_SOURCE, "observedProjection", "value ==", "value /="),
+    "Charter counit projection requires allocated membership": public_observation_guard(
+        CHARTER_COUNIT_PUBLIC_SOURCE, "observedProjection",
+        "atlasAcceptsDatum (chartAtlas owner) source datum", "True"),
+    "Charter counit component retains its projection": public_observation_guard(
+        CHARTER_COUNIT_PUBLIC_SOURCE, "observedComponent", "applyInsertion component ==", "applyInsertion component /="),
+    "Charter counit component retains its complete inverse": public_observation_guard(
+        CHARTER_COUNIT_PUBLIC_SOURCE, "observedComponent", "preimage component ==", "preimage component /="),
+    "Charter counit inverse returns accepted allocated data": public_observation_guard(
+        CHARTER_COUNIT_PUBLIC_SOURCE, "observedComponent",
+        "Maybe ({datum:ChartedDatum a s d object | atlasAcceptsDatum (chartAtlas owner) source datum})",
+        "Maybe (ChartedDatum a s d object)"),
+    "Charter counit action retains its allocated source": public_observation_guard(
+        CHARTER_COUNIT_PUBLIC_SOURCE, "observedAction", "atlasMorphismSource action ==", "atlasMorphismSource action /="),
+    "Charter counit action retains its original target": public_observation_guard(
+        CHARTER_COUNIT_PUBLIC_SOURCE, "observedAction", "atlasMorphismTarget action ==", "atlasMorphismTarget action /="),
+    "Charter counit action retains its object callback": public_observation_guard(
+        CHARTER_COUNIT_PUBLIC_SOURCE, "observedAction", "mapAtlasMorphismActionObject action ==", "mapAtlasMorphismActionObject action /="),
+    "Charter counit action retains its complete components": public_observation_guard(
+        CHARTER_COUNIT_PUBLIC_SOURCE, "observedAction", "mapAtlasMorphismActionComponent action ==", "mapAtlasMorphismActionComponent action /="),
+    "Charter counit action requires checked inverse evidence": public_observation_guard(
+        CHARTER_COUNIT_PUBLIC_SOURCE, "observedAction", "backward source (chartedCellDataValue datum) == Just datum", "True"),
 }
 
 
@@ -11013,6 +11302,9 @@ def run(pattern=None, interface_dir=None, batch_size=1):
         check_group(ATLAS_MAP_OWNER_PUBLIC_SOURCE, ATLAS_MAP_OWNER_PUBLIC_GUARDS)
         check_group(ATLAS_MAP_EXTENT_PUBLIC_SOURCE, ATLAS_MAP_EXTENT_PUBLIC_GUARDS)
         check_group(CHARTER_ALLOCATION_PUBLIC_SOURCE, CHARTER_ALLOCATION_PUBLIC_GUARDS)
+        check_group(CHARTER_EXECUTION_PUBLIC_SOURCE, CHARTER_EXECUTION_PUBLIC_GUARDS)
+        check_group(CHARTER_COVERAGE_PUBLIC_SOURCE, CHARTER_COVERAGE_PUBLIC_GUARDS)
+        check_group(CHARTER_COUNIT_PUBLIC_SOURCE, CHARTER_COUNIT_PUBLIC_GUARDS)
         check_group(PRIMITIVE_MORPHISM_SOURCE.read_text(), PRIMITIVE_MORPHISM_STORAGE_GUARDS)
         check_group(PRIMITIVE_MORPHISM_PUBLIC_SOURCE, PRIMITIVE_MORPHISM_PUBLIC_GUARDS)
         check_group(TOTAL_MAP_PUBLIC_SOURCE, TOTAL_MAP_PUBLIC_GUARDS)

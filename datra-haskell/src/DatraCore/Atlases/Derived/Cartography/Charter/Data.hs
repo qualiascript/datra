@@ -33,6 +33,7 @@ module Charter.Data
   , chartedDominion
   , chartedInsertion
   , chartedAction
+  , chartedNormalizedInsertionMap
   , chartedNormalizedIdentityLaw
   , chartedNormalizedCompositionLaw
   , chartedNormalizedCoherenceLaw
@@ -59,7 +60,7 @@ import AtlasCoveredPageElement
   , coverageRankCanonical, coverageRankCanonicalUnique, coverageRankWitness, coverageRankAlongArrow, coverageRankNormalized
   , atlasCoverageAt, coverageResultCovers, atlasCoveredPageElementAt, coverageRankCandidateExact )
 import Numeric.Natural (Natural)
-import Dominion (Dominion, dominion, rank, dominionCoherence)
+import Dominion (Dominion, dominion, rank, unrank, dominionCoherence)
 import DomanialInsertion.Core
   ( DomanialInsertion (..), domanialInsertion, insertionOn )
 import PageElements.Structure (PageElement, PageElementArrow, arrowSource, arrowTarget
@@ -187,20 +188,24 @@ chartedRankRoundTrip owner occurrence value =
     Just (datum, witness) ->
       chartedCellDataEqual owner occurrence value (chartCellData owner occurrence datum witness ())
 
+{-@ opaque-reflect unrank @-}
 {-@ dominionOn :: accepts:(a -> Bool)
       -> valueRank:({value:a | accepts value} -> Natural)
       -> valueAt:(Natural -> Maybe ({value:a | accepts value}))
       -> (value:{a | accepts value} -> {valueAt (valueRank value) == Just value})
-      -> Dominion ({value:a | accepts value}) @-}
+      -> {result:Dominion ({value:a | accepts value}) |
+           rank result == valueRank && unrank result == valueAt} @-}
 dominionOn :: (a -> Bool) -> (a -> Natural) -> (Natural -> Maybe a) -> (a -> ()) -> Dominion a
 dominionOn _ = dominion
 
 -- | The cached code is a rank on exactly the canonical covered carrier.
 -- ALIGN: CHARTER-DOMINION-ROUNDTRIP.
+-- ALIGN: CHARTER-DOMINION-FUNCTIONS.
 {-@ opaque-reflect chartedDominion @-}
 {-@ chartedDominion :: owner:Atlas a s d o f
       -> occurrence:{PageElement s object | cellTraceValid owner occurrence}
-      -> Dominion ({value:ChartedDatum a s d object | chartedDatumValid owner occurrence value}) @-}
+      -> {result:Dominion ({value:ChartedDatum a s d object | chartedDatumValid owner occurrence value}) |
+           rank result == chartedCellDataRank && unrank result == chartedUnrank owner occurrence} @-}
 chartedDominion :: Atlas a s d o f -> PageElement s object -> Dominion (ChartedDatum a s d object)
 chartedDominion owner occurrence =
   dominionOn (chartedDatumValid owner occurrence) chartedCellDataRank
