@@ -90,6 +90,9 @@ library
         DatraLanguage.DependentDeclaration
         DatraTypes.FunctionType
         DatraTypes.ExpressionBlock
+        DatraTypes.WithExpression
+      DatraTypes.ClosedExpression
+      DatraTypes.FunctionSource
         DatraTypes.NativeDeclarationHook
         DatraLanguage.ContextualRole
         DatraLanguage.ContextualDeclaration
@@ -401,6 +404,7 @@ executable datra-haskell
         ModuleInputs
         Evaluation.Closure
         Evaluation.Expression
+        Evaluation.Module
         Evaluation.Identifier
         Evaluation.Scope
         Evaluation.Scope.GenericProtection
@@ -418,6 +422,8 @@ executable datra-haskell
         Rendering.LegacyCanonical
         Evaluation.Scope.Protection
         StringParsing
+        StandardLibrary
+        Runtime
         Paths_datra_haskell
     autogen-modules:
         Paths_datra_haskell
@@ -481,6 +487,7 @@ test-suite datra-parsing-test
         DatraHost
         Evaluation.Closure
         Evaluation.Expression
+        Evaluation.Module
         Evaluation.Identifier
         Evaluation.Scope
         Evaluation.Scope.GenericProtection
@@ -489,6 +496,8 @@ test-suite datra-parsing-test
         Rendering.LegacyCanonical
         Evaluation.Scope.Protection
         StringParsing
+        StandardLibrary
+        Runtime
         LibraryFiles
         Parsing
         SyntaxRewriting
@@ -534,8 +543,8 @@ test-suite datra-interpreting-test
         DatraTypes.Resolution
         DatraTypes.Scope
         DatraTypes.Scope.Protection
+        Datra.Interpreter.ClosureCollectorTests
         Datra.Interpreter.DatraTypeLawTests
-        Datra.Interpreter.FunctionClosureTests
         Datra.Interpreter.FunctionTests
         Datra.Interpreter.IntegrationTests
         Datra.Interpreter.OverloadTests
@@ -547,6 +556,7 @@ test-suite datra-interpreting-test
         ModuleInputs
         Evaluation.Closure
         Evaluation.Expression
+        Evaluation.Module
         Evaluation.Identifier
         Evaluation.Scope
         Evaluation.Scope.GenericProtection
@@ -564,6 +574,8 @@ test-suite datra-interpreting-test
         Rendering.LegacyCanonical
         Evaluation.Scope.Protection
         StringParsing
+        StandardLibrary
+        Runtime
         Paths_datra_haskell
     autogen-modules:
         Paths_datra_haskell

@@ -19,8 +19,7 @@ import StringInterpolation
   )
 import Data.Map.Strict qualified as Map
 import DatraTypes (InterpretedValue)
-import DatraTypes.Scope
-  ( DeclarationLayerImportPolicy )
+import DatraTypes.Scope (Scope)
 import Evaluation.Scope
   ( ScopedDependentDeclarationBranch
   , scopedDependentDeclarationBranchValue
@@ -42,10 +41,12 @@ import StringInterpolation.Matching
 import Parsing (expressionParser)
 
 initialCandidateFrame
-  :: StructuralCandidate
+  :: Scope
+  -> StructuralCandidate
   -> CandidateFrame
-initialCandidateFrame _ = CandidateFrame
+initialCandidateFrame continuation _ = CandidateFrame
   { candidateFrameNextCapture = 0
+  , candidateFrameContinuation = continuation
   , candidateFrameTypingContext = CandidateTypingContext
       { candidateTypingInputs = Map.empty
       , candidateTypingExpectedHoles = Map.empty
@@ -166,16 +167,11 @@ advanceCandidateFrameWith prepareCapture expectedHole candidate =
 
 enumerateDeclarationStructuralCandidates
   :: ScopedDependentDeclarationBranch
-  -> DeclarationLayerImportPolicy
-  -> Int
   -> Expression
   -> [StructuralCandidate]
-enumerateDeclarationStructuralCandidates scopedBranch importPolicy layer
-    expressionValue =
+enumerateDeclarationStructuralCandidates scopedBranch expressionValue =
   [ StructuralCandidate
       { structuralCandidateDeclarationBranch = scopedBranch
-      , structuralCandidateImportPolicy = importPolicy
-      , structuralCandidateLayer = layer
       , structuralCandidateSelection =
           declarativeMatchSelection matched
       , structuralCandidateCaptures =

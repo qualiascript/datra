@@ -16,7 +16,7 @@ module DatraLanguage.Diagnostics.Locales.English
   ) where
 
 import DatraLanguage.Diagnostics
-  ( LocalizedMessage (LocalizedMessage)
+  ( LocalizedMessage (..)
   , renderDatraErrorWith
   )
 import DatraLanguage.Diagnostics.Application
@@ -127,9 +127,6 @@ localizeSyntaxRewriteFailure :: SyntaxRewriteFailure -> LocalizedMessage
 localizeSyntaxRewriteFailure failure = case failure of
   AmbiguousBareSkipApplication ->
     LocalizedMessage "bare skip application is ambiguous" []
-  AmbiguousStrictSyntaxImport expressionValue ->
-    LocalizedMessage "strictly imported declarations are ambiguous"
-      ["expression: " <> renderSourceExpression expressionValue]
   RewriteStackExhausted ->
     LocalizedMessage "syntax rewrite stack exhausted before completion" []
   OverlappingDependentDeclarations earlier later ->
@@ -142,9 +139,13 @@ localizeSyntaxRewriteFailure failure = case failure of
       [ "written modifiers: " <> unwords written
       , "correct modifiers: " <> unwords correct
       ]
-  ExpectedDependentDeclaration expressionValue ->
-    LocalizedMessage "operation has no effect inside block"
-      ["expression: " <> renderSourceExpression expressionValue]
+  ScopedSourceOpenFailed expressionValue sourceFailure ->
+    let nested = localizeInterpretingError sourceFailure
+    in LocalizedMessage "scoped source could not be opened"
+      ( [ "source: " <> renderSourceExpression expressionValue
+        , "reason: " <> localizedSummary nested
+        ] <> localizedDetails nested
+      )
   RejectedSyntaxCandidates attempts ->
     LocalizedMessage "syntax candidates were rejected by typing"
       (map (renderDatraErrorWith localizeCandidateRejectionReport) attempts)
@@ -200,6 +201,9 @@ localizeInterpretingError reason =
     ModuleEvaluationFailed failure -> localizeModuleFailure failure
     ExpectedPrimitiveType ->
       LocalizedMessage "value does not belong to the required primitive type" []
+    ExpectedExpressionBlock actual ->
+      LocalizedMessage "execution requires an expression block"
+        ["actual value kind: " <> valueKind actual]
     OverloadError failure ->
       LocalizedMessage "overloading failed" [overloadFailure failure]
     OperationHasNoEffect ->
@@ -410,8 +414,6 @@ localizeModuleFailure failure =
     StandardLibraryRequiresDeclarationBlock path ->
       LocalizedMessage "standard library must contain a declaration block"
         ["path: " <> path]
-    ModuleRequiresBlock ->
-      LocalizedMessage "module must reduce to a block" []
     ModuleRequiresIdentifierBinderFederation ->
       LocalizedMessage "module must yield an identifier-binder federation"
         ["use yield Name : value or a federation of identifier binders"]

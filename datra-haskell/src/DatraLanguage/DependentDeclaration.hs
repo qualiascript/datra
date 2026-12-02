@@ -20,7 +20,6 @@ module DatraLanguage.DependentDeclaration
   , invalidDependentDeclarationModifiers
   , dependentDeclarationNameExpression
   , dependentDeclarationNameFamilyExpression
-  , prependDependentDeclarationName
   , dependentDeclarationWithImplementation
   , bindingNames
   ) where
@@ -91,13 +90,27 @@ identifierExpressionBranches identifier = case identifier of
       identifierBranches left <> identifierBranches right
     identifierBranches (OptionalType present) =
       identifierBranches present <> [[]]
-    identifierBranches (StringTemplate parts) = [parts]
+    identifierBranches (StringTemplate parts) =
+      foldl appendTemplate [[]] (map interpolationBranches parts)
     identifierBranches identifierValue@(IdentifierExpression expressionValue) =
       case expressionValue of
         AsciiStringLiteral literal -> [[stringLiteral literal]]
         _ -> [[StringTemplateInterpolation identifierValue]]
     identifierBranches expressionValue =
       [[StringTemplateInterpolation expressionValue]]
+
+    interpolationBranches interpolation = case interpolation of
+      StringTemplateInterpolation (OptionalType present) ->
+        [ [StringTemplateInterpolation present]
+        , []
+        ]
+      _ -> [[interpolation]]
+
+    appendTemplate prefixes suffixes =
+      [ prefix <> suffix
+      | prefix <- prefixes
+      , suffix <- suffixes
+      ]
 
     identifierSequence = foldl combine [[]] . map identifierBranches
     combine prefixes suffixes =
@@ -189,26 +202,6 @@ dependentDeclarationNameFamilyExpression =
 
 identifierHeadExpression :: IdentifierExpression Expression -> Expression
 identifierHeadExpression = identifierExpressionExpression
-
--- | Translate a declaration's complete name family by one literal prefix.
--- This is one operation for every dependent declaration: the cases below
--- only preserve the most precise AST encoding available for the translated
--- family.  In particular, prefixing is injective regardless of whether the
--- original family was a singleton identifier or a dependent template.
-prependDependentDeclarationName
-  :: String
-  -> DependentDeclaration Expression implementation
-  -> DependentDeclaration Expression implementation
-prependDependentDeclarationName prefix declaration = declaration
-  { dependentDeclarationHead = prependHead (dependentDeclarationHead declaration)
-  }
-  where
-    prependHead
-        (IdentifierExpressionBody
-          (AsciiStringLiteral name)) =
-      IdentifierExpressionBody (AsciiStringLiteral (prefix <> name))
-    prependHead (IdentifierExpressionBody operand) = IdentifierExpressionBody
-      (MapConcatenation (AsciiStringLiteral prefix) operand)
 
 dependentDeclarationWithImplementation
   :: replacement

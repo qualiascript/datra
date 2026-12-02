@@ -3,10 +3,6 @@
 -- syntax registry.
 module DatraHost
   ( datraDeclaration
-  , datraValue
-  , datraDeclarations
-  , installDatraDeclaration
-  , datraScope
   ) where
 
 import DatraLanguage.AST
@@ -19,34 +15,24 @@ import DatraLanguage.AST
   , literalIdentifierExpression
   )
 import DatraTypes
-import DatraTypes.Scope (DependentDeclarationBinding, Scope)
+import DatraTypes.Scope (DependentDeclarationBinding)
 import Evaluation.Expression
   ( dependentDeclarationFamilyValueForBindings )
 import Evaluation.Scope
   ( evaluatedDependentDeclarationBinding
-  , extendDependentDeclarations
-  , rootScope
   )
 
 datraDeclaration :: Either InterpretingError DependentDeclarationBinding
 datraDeclaration = evaluatedDependentDeclarationBinding
   . evaluated "datra" [] . InterpretedDependentDeclarationValue
-  <$> datraValue
+  <$> hostValue
 
-installDatraDeclaration :: Scope -> Either InterpretingError Scope
-installDatraDeclaration scope = do
-  declaration <- datraDeclaration
-  pure (extendDependentDeclarations [declaration] scope)
+hostValue :: Either InterpretingError InterpretedValue
+hostValue = dependentDeclarationFamilyValueForBindings
+  (map evaluatedDependentDeclarationBinding hostDeclarations)
 
-datraScope :: salt -> Either InterpretingError Scope
-datraScope salt = installDatraDeclaration (rootScope salt)
-
-datraValue :: Either InterpretingError InterpretedValue
-datraValue = dependentDeclarationFamilyValueForBindings
-  (map evaluatedDependentDeclarationBinding datraDeclarations)
-
-datraDeclarations :: [EvaluatedDependentDeclaration]
-datraDeclarations =
+hostDeclarations :: [EvaluatedDependentDeclaration]
+hostDeclarations =
   [ valType "_Expr" (syntaxCategoryTypeValue ExpressionAST)
   , valType "_DependentArgument"
       (syntaxCategoryTypeValue DependentArgumentAST)

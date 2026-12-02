@@ -117,11 +117,9 @@ astForm =
       , astSequence
       , ArgumentativeMap <$>
           (astCanonicalForm ArgumentativeMapForm *> many astExpression)
-      , astWithScopes
       , astNaturalRangeExpression
       , astDependentArgument AST.AssignmentOperator (Just ())
       , astDependentArgument AST.DependentArgumentTypeOperator Nothing
-      , astBlock Reserved.BeginWord Begin
       , astDeclarationModifier AST.LetOperator DeclarationLet
       , astDeclarationModifier AST.DefOperator DeclarationDef
       , astDeclarationModifier AST.ValOperator DeclarationVal
@@ -134,15 +132,6 @@ astForm =
       , try astRegisteredBinary
       , astRegisteredUnary
       ])
-
-astWithScopes :: Parser Expression
-astWithScopes = do
-  _ <- astCanonicalForm WithScopesForm
-  sources <- between
-    (astDelimiter OpenParenthesis)
-    (astDelimiter CloseParenthesis)
-    (astCanonicalForm ArgumentativeMapForm *> many astExpression)
-  WithScopes sources <$> astExpression
 
 astGenericIntroduction :: Parser Expression
 astGenericIntroduction = do

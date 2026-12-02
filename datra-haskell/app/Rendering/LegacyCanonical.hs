@@ -4,11 +4,9 @@ module Rendering.LegacyCanonical
   ( LegacyCanonicalPresentation
   , legacyCanonicalPresentation
   , renderLegacyCanonicalPresentation
-  , renderLegacyCanonicalPresentationAsNewlineMap
   ) where
 
 import Data.Char (isDigit)
-import Data.List (intercalate, isSuffixOf)
 import DatraLanguage.AST.Operator
   ( Operator (..)
   , ellipsisSymbol
@@ -18,7 +16,6 @@ import DatraLanguage.AST.Operator
 import DatraLanguage.ConcreteSyntax
   ( StructuralDelimiter (..)
   , delimiterText
-  , sourceLineFeed
   , sourceSpace
   )
 import DatraLanguage.AST.Reserved qualified as Reserved
@@ -57,10 +54,8 @@ import SuperEllipsisRange
 -- source, not a second semantic tree mirroring 'Types.CanonicalResult'. The
 -- constructor is private, so unsupported Gate-1 results can never reach either
 -- rendering operation.
-data LegacyCanonicalPresentation = LegacyCanonicalPresentation
-  { legacyCanonicalSource :: String
-  , legacyCanonicalNewlineSource :: String
-  }
+newtype LegacyCanonicalPresentation = LegacyCanonicalPresentation
+  { legacyCanonicalSource :: String }
   deriving (Eq, Show)
 
 -- | Convert only the exact recursive legacy allowlist. Rendering happens only
@@ -70,42 +65,12 @@ legacyCanonicalPresentation
   -> Maybe LegacyCanonicalPresentation
 legacyCanonicalPresentation result = LegacyCanonicalPresentation
   <$> renderLegacyCanonicalResult result
-  <*> renderLegacyCanonicalResultAsNewlineMap result
 
 renderLegacyCanonicalPresentation :: LegacyCanonicalPresentation -> String
 renderLegacyCanonicalPresentation = legacyCanonicalSource
 
-renderLegacyCanonicalPresentationAsNewlineMap :: LegacyCanonicalPresentation -> String
-renderLegacyCanonicalPresentationAsNewlineMap = legacyCanonicalNewlineSource
-
 renderLegacyCanonicalResult :: Types.CanonicalResult -> Maybe String
 renderLegacyCanonicalResult = fmap renderCompact . prettyLegacyCanonicalResult
-
-renderLegacyCanonicalResultAsNewlineMap
-  :: Types.CanonicalResult
-  -> Maybe String
-renderLegacyCanonicalResultAsNewlineMap result = case result of
-  Types.CanonicalMap _ components -> renderNewlineMap components
-  _ -> renderLegacyCanonicalResult result
-
-renderNewlineMap :: [Types.CanonicalResult] -> Maybe String
-renderNewlineMap [] = Just ""
-renderNewlineMap [component] = renderLegacyCanonicalResult component
-renderNewlineMap components = do
-  renderedComponents <- traverse renderLegacyCanonicalResult components
-  pure (intercalate sourceLineFeed
-    (terminateBeforeNewline renderedComponents))
-
-terminateBeforeNewline :: [String] -> [String]
-terminateBeforeNewline [] = []
-terminateBeforeNewline [lastComponent] = [lastComponent]
-terminateBeforeNewline (component : remaining) =
-  disambiguate component : terminateBeforeNewline remaining
-  where
-    disambiguate rendered
-      | sourceSymbol RangeOperator `isSuffixOf` rendered =
-          rendered <> sourceSymbol SequentialOperator
-      | otherwise = rendered
 
 prettyLegacyCanonicalResult
   :: Types.CanonicalResult

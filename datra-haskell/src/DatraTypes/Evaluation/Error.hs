@@ -95,7 +95,6 @@ data FunctionFailure
 data ModuleEvaluationFailure
   = StandardLibraryParseFailure FilePath String
   | StandardLibraryRequiresDeclarationBlock FilePath
-  | ModuleRequiresBlock
   | ModuleRequiresIdentifierBinderFederation
   | ModuleScopeRequiresTotalMapOfSimpleIdentifierTypes
   | ModuleRequiresNamedExports
@@ -121,6 +120,7 @@ data InterpretingError
   | FunctionEvaluationFailed FunctionFailure
   | ModuleEvaluationFailed ModuleEvaluationFailure
   | ExpectedPrimitiveType
+  | ExpectedExpressionBlock InterpretedValueKind
   | OverloadError OverloadFailure
   | OperationHasNoEffect
   | OverlappingBindings String

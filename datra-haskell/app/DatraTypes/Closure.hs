@@ -1,6 +1,6 @@
 module DatraTypes.Closure
-  ( DependencyKey (..)
-  , DependencyAddress (..)
+  ( DependencyKey
+  , scopedDependencyIdentity
   , DependencyPath (..)
   , DependencyRoot (..)
   , Dependency (..)
@@ -9,22 +9,34 @@ module DatraTypes.Closure
 
 import DatraLanguage.AST
 import DatraLanguage.ContextualDeclaration (ContextualRole)
+import DatraTypes (DynamicScopeLabel, ScopeActivation (..))
+import Data.IORef (IORef)
 import Numeric.Natural (Natural)
 
--- | Runtime dependency identity and resolver types.  Dependency discovery and
--- AST rewriting are evaluation operations and live in 'Evaluation.Closure'.
-newtype DependencyAddress = DependencyAddress
-  { dependencyAddressSegments :: [SimpleIdentifierString]
-  }
-  deriving (Eq, Show)
-
+-- | Collector-private identity for one declaration in one active lexical
+-- chain. The activation supply distinguishes independent evaluations, while
+-- its label distinguishes lexical scopes within that evaluation. The retained
+-- name and definition distinguish declaration slots in the same scope without
+-- turning either one into identity on its own.
 data DependencyKey
-  = BindingDependency String Expression
-  deriving (Eq, Show)
+  = ScopedDependencyIdentity
+      (IORef Natural)
+      DynamicScopeLabel
+      String
+      Expression
+  deriving (Eq)
+
+scopedDependencyIdentity
+  :: ScopeActivation
+  -> String
+  -> Expression
+  -> DependencyKey
+scopedDependencyIdentity activation = ScopedDependencyIdentity
+  (scopeActivationLabelSupply activation)
+  (scopeActivationLabel activation)
 
 data Dependency = Dependency
   { dependencyKey :: DependencyKey
-  , dependencyAddress :: DependencyAddress
   , dependencyDeclaration :: DependentDeclaration Expression Expression
   , dependencyResolver :: Resolver
   }

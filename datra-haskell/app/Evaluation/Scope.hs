@@ -11,7 +11,6 @@ module Evaluation.Scope
   , scopedIdentifierMatchingBranches
   , scopedDependentDeclarationImplementation
   , scopedDependentDeclarationEvaluatedImplementation
-  , scopedDependentDeclarationOrigin
   , scopedDependentDeclarationIsDefinition
   , dependentDeclarationSingletonName
   , dependentDeclarationLayer
@@ -43,7 +42,6 @@ import DatraLanguage.DependentDeclaration
   , identifierExpressionBranches
   )
 import DatraTypes
-import DatraTypes.Closure (DependencyAddress)
 import DatraTypes.Contextual (emptyScopeContextualLevels)
 import DatraTypes.Scope
 import DatraTypes.Scope.Protection
@@ -149,12 +147,6 @@ scopedDependentDeclarationEvaluatedImplementation scoped = case
   EvaluatedDependentDeclarationImplementation evaluated -> Just evaluated
   SourceDependentDeclarationImplementation _ -> Nothing
 
-scopedDependentDeclarationOrigin
-  :: ScopedDependentDeclaration
-  -> Maybe DependencyAddress
-scopedDependentDeclarationOrigin = dependentDeclarationBindingOrigin
-  . scopedDeclarationBinding
-
 scopedDependentDeclarationIsDefinition
   :: ScopedDependentDeclaration
   -> Bool
@@ -218,7 +210,6 @@ sourceDependentDeclarationBinding declaration = DependentDeclarationBinding
   , dependentDeclarationBindingImplementation =
       SourceDependentDeclarationImplementation
         (dependentDeclarationImplementation declaration)
-  , dependentDeclarationBindingOrigin = Nothing
   , dependentDeclarationBindingDefinition = Nothing
   }
 
@@ -233,7 +224,6 @@ evaluatedDependentDeclaration name value = DependentDeclarationBinding
   , dependentDeclarationBindingImplementation =
       EvaluatedDependentDeclarationImplementation
         (InterpretedDependentDeclarationValue value)
-  , dependentDeclarationBindingOrigin = Nothing
   , dependentDeclarationBindingDefinition = Nothing
   }
 
@@ -248,7 +238,6 @@ evaluatedDependentDeclarationBinding declaration = DependentDeclarationBinding
   , dependentDeclarationBindingImplementation =
       EvaluatedDependentDeclarationImplementation
         (dependentDeclarationImplementation declaration)
-  , dependentDeclarationBindingOrigin = Nothing
   , dependentDeclarationBindingDefinition = Nothing
   }
 

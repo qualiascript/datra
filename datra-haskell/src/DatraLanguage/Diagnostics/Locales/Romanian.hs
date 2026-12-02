@@ -13,7 +13,7 @@ module DatraLanguage.Diagnostics.Locales.Romanian
   ) where
 
 import DatraLanguage.Diagnostics
-  ( LocalizedMessage (LocalizedMessage)
+  ( LocalizedMessage (..)
   , renderDatraErrorWith
   )
 import DatraLanguage.Diagnostics.Application
@@ -123,9 +123,6 @@ localizeSyntaxRewriteFailure :: SyntaxRewriteFailure -> LocalizedMessage
 localizeSyntaxRewriteFailure failure = case failure of
   AmbiguousBareSkipApplication ->
     LocalizedMessage "aplicarea simplă de omitere este ambiguă" []
-  AmbiguousStrictSyntaxImport expressionValue ->
-    LocalizedMessage "declarațiile importate strict sunt ambigue"
-      ["expresie: " <> renderSourceExpression expressionValue]
   RewriteStackExhausted ->
     LocalizedMessage "stiva de rescriere sintactică s-a epuizat înainte de finalizare" []
   OverlappingDependentDeclarations earlier later ->
@@ -138,9 +135,13 @@ localizeSyntaxRewriteFailure failure = case failure of
       [ "modificatori scriși: " <> unwords written
       , "modificatori corecți: " <> unwords correct
       ]
-  ExpectedDependentDeclaration expressionValue ->
-    LocalizedMessage "operația nu are efect în interiorul blocului"
-      ["expresie: " <> renderSourceExpression expressionValue]
+  ScopedSourceOpenFailed expressionValue sourceFailure ->
+    let nested = localizeInterpretingError sourceFailure
+    in LocalizedMessage "sursa domeniului nu a putut fi deschisă"
+      ( [ "sursă: " <> renderSourceExpression expressionValue
+        , "motiv: " <> localizedSummary nested
+        ] <> localizedDetails nested
+      )
   RejectedSyntaxCandidates attempts ->
     LocalizedMessage "candidații sintactici au fost respinși de tipizare"
       (map (renderDatraErrorWith localizeCandidateRejectionReport) attempts)
@@ -198,6 +199,9 @@ localizeInterpretingError reason =
     ModuleEvaluationFailed failure -> localizeModuleFailure failure
     ExpectedPrimitiveType ->
       LocalizedMessage "valoarea nu aparține tipului primitiv necesar" []
+    ExpectedExpressionBlock actual ->
+      LocalizedMessage "execuția necesită un bloc de expresii"
+        ["tipul efectiv al valorii: " <> valueKind actual]
     OverloadError failure ->
       LocalizedMessage "supraîncărcarea a eșuat" [overloadFailure failure]
     OperationHasNoEffect ->
@@ -413,8 +417,6 @@ localizeModuleFailure failure =
     StandardLibraryRequiresDeclarationBlock path ->
       LocalizedMessage "biblioteca standard trebuie să conțină un bloc de declarații"
         ["cale: " <> path]
-    ModuleRequiresBlock ->
-      LocalizedMessage "modulul trebuie să se reducă la un bloc" []
     ModuleRequiresIdentifierBinderFederation ->
       LocalizedMessage
         "modulul trebuie să producă o federație de identificatori"

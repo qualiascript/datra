@@ -6,21 +6,43 @@ module Datra.TestSupport
   , programFailureCase
   , runExpression
   , runProgram
+  , evaluateClosedExpression
+  , evaluateClosedLocatedExpression
+  , evaluateClosedWithDeclarations
+  , evaluateWithModules
+  , executeWithModules
+  , renderSemanticValue
   ) where
 
-import DatraLanguage.Diagnostics (Located (locatedValue))
-import DatraLanguage.Diagnostics.Application (ParseFailure)
-import DatraTypes (InterpretedValue, InterpretingError)
-import Evaluation.Expression
-  ( interpretExpressionReason
-  , interpretWithModules
+import DatraLanguage.AST (Expression)
+import Data.Bifunctor qualified as Bifunctor
+import DatraLanguage.Diagnostics
+  ( DatraError
+  , Located (..)
+  , atSourceSpan
   )
+import DatraLanguage.Diagnostics.Application (ParseFailure)
+import DatraTypes
+  ( InterpretedValue
+  , InterpretingError (InjectiveValueConstructionNotImplemented)
+  )
+import DatraTypes.Module (PreparedModules (..))
+import DatraTypes.Scope (DependentDeclarationBinding)
+import Evaluation.Expression
+  ( evaluateExpressionInScope
+  , executeExpressionInScope
+  )
+import Evaluation.Module (installPreparedModules)
+import Evaluation.Scope (extendDependentDeclarations, rootScope)
 import Interpreting.Source
   ( StandardLibraryVisibility (AllStandardLibrary)
   , emptyPreparedModules
   , parseDatraSourceLocatedWithModulesAndStandardLibraryVisibility
   )
-import Rendering (renderInterpretedValue)
+import Rendering
+  ( renderInterpretedValue
+  , renderInterpretedValueResult
+  )
 import Test.Tasty (TestName, TestTree)
 import Test.Tasty.HUnit
   ( Assertion
@@ -40,7 +62,7 @@ runExpression source = do
     (locatedValue <$> parseDatraSourceLocatedWithModulesAndStandardLibraryVisibility
       AllStandardLibrary emptyPreparedModules
       "test/Datra/TestSupport.hs" ("(" <> source <> "\n)"))
-  first SourceEvaluationFailure (interpretExpressionReason expression)
+  first SourceEvaluationFailure (evaluateClosedExpression expression)
 
 runProgram :: String -> Either SourceFailure InterpretedValue
 runProgram source = do
@@ -49,7 +71,54 @@ runProgram source = do
       AllStandardLibrary emptyPreparedModules
       "test/Datra/TestSupport.hs" ("(begin\n" <> source <> "\n)"))
   first SourceEvaluationFailure
-    (interpretWithModules emptyPreparedModules expression)
+    (executeWithModules emptyPreparedModules expression)
+
+evaluateClosedExpression
+  :: Expression
+  -> Either InterpretingError InterpretedValue
+evaluateClosedExpression expression =
+  evaluateExpressionInScope (rootScope expression) expression
+
+evaluateClosedLocatedExpression
+  :: Located Expression
+  -> Either (DatraError InterpretingError) InterpretedValue
+evaluateClosedLocatedExpression (Located sourceSpan expressionValue) =
+  Bifunctor.first (atSourceSpan sourceSpan)
+    (evaluateExpressionInScope
+      (rootScope expressionValue)
+      expressionValue)
+
+evaluateClosedWithDeclarations
+  :: [DependentDeclarationBinding]
+  -> Expression
+  -> Either InterpretingError InterpretedValue
+evaluateClosedWithDeclarations declarations expression =
+  evaluateExpressionInScope
+    (extendDependentDeclarations declarations (rootScope expression))
+    expression
+
+evaluateWithModules
+  :: PreparedModules
+  -> Expression
+  -> Either InterpretingError InterpretedValue
+evaluateWithModules modules expression = do
+  installed <- installPreparedModules modules (rootScope expression)
+  evaluateExpressionInScope installed expression
+
+executeWithModules
+  :: PreparedModules
+  -> Expression
+  -> Either InterpretingError InterpretedValue
+executeWithModules modules expression = do
+  installed <- installPreparedModules modules (rootScope expression)
+  executeExpressionInScope installed expression
+
+renderSemanticValue
+  :: InterpretedValue
+  -> Either InterpretingError String
+renderSemanticValue = first
+  (const InjectiveValueConstructionNotImplemented)
+  . renderInterpretedValueResult
 
 expressionCase :: TestName -> String -> String -> TestTree
 expressionCase name source expected =

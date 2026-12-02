@@ -1,13 +1,14 @@
 -- | Source rendering for retained, unevaluated block specifications.
 module DatraLanguage.AST.Source
   ( renderSourceExpression
+  , renderLogicalSourceExpression
   ) where
 
 import Data.List (intercalate)
 import Data.List.NonEmpty qualified as NonEmpty
 import DatraLanguage.AST
 import DatraLanguage.AST.CanonicalForm
-  ( CanonicalForm (FunctionForm, WithScopesForm)
+  ( CanonicalForm (FunctionForm)
   , canonicalFormName
   )
 import DatraLanguage.AST.Operator qualified as AST
@@ -26,12 +27,19 @@ import DatraLanguage.Pretty
 
 renderSourceExpression :: Expression -> String
 renderSourceExpression =
-  source 0 . toOperatorExpression
+  sourceWithLineBreak sourceLineFeed 0 . toOperatorExpression
+
+-- | Render a matcher-visible logical line break as ordinary source spacing.
+-- This changes only the transient 'LineBreak' AST node; newline characters
+-- owned by literals and templates retain their source spelling.
+renderLogicalSourceExpression :: Expression -> String
+renderLogicalSourceExpression =
+  sourceWithLineBreak sourceSpace 0 . toOperatorExpression
 
 -- Parenthesize nested operations conservatively, while leaving each block
 -- entry and the yield expression readable at their own expression boundary.
-source :: Int -> OperatorExpression -> String
-source context expression =
+sourceWithLineBreak :: String -> Int -> OperatorExpression -> String
+sourceWithLineBreak lineBreak context expression =
   case expression of
     FunValue operand -> wrapped 0
       (canonicalFormName FunctionForm <> sourceSpace <> source 0 operand)
@@ -41,7 +49,7 @@ source context expression =
     FunctionTypeValue _ input output -> wrapped 11
       (source 12 input <> spaced AST.FunctionTypeOperator <> functionTypeOutput output)
     FunctionApplicationValue function LineBreakValue ->
-      wrapped 11 (source 11 function <> sourceLineFeed)
+      wrapped 11 (source 11 function <> lineBreak)
     FunctionApplicationValue function (UnresolvedSyntaxValue literal) ->
       wrapped 11 (source 11 function <> literal)
     FunctionApplicationValue function input -> wrapped 11
@@ -53,10 +61,8 @@ source context expression =
       sourceDeclaration declaration
     FunctionBodyValue bindings result -> wrapped 0
       (block Reserved.DoWord bindings result)
-    BeginValue bindings result -> wrapped 0
-      (block Reserved.BeginWord bindings result)
     IdentifierReferenceValue (SimpleIdentifierString name) -> name
-    LineBreakValue -> sourceLineFeed
+    LineBreakValue -> lineBreak
     UnresolvedSyntaxValue literal -> literal
     LookupValue operand -> unary (op AST.LookupOperator) operand
     DependentArgumentValue name (Just annotation) ->
@@ -110,12 +116,8 @@ source context expression =
         (source 12 operand <> op AST.ScopeAccessOperator
           <> scopeSelectorSource selector)
     ScopedExpressionValue operand body ->
-      wrapped 12 (source 12 operand <> op AST.ScopeAccessOperator <> scopeBody body)
-    WithScopesValue sources body -> wrapped 0
-      (canonicalFormName WithScopesForm <> sourceSpace
-        <> delimit OpenParenthesis CloseParenthesis
-          (intercalate (spaced AST.SequentialOperator) (map (source 0) sources))
-        <> sourceSpace <> source 0 body)
+      wrapped 12
+        (source 12 operand <> op AST.ScopeAccessOperator <> scopeBody source body)
     -- Access associates to the left, so a second page selection can continue
     -- directly as @value[first][second]@.  Operands with genuinely looser
     -- precedence are still parenthesized by their own renderer.
@@ -160,6 +162,7 @@ source context expression =
     BooleanValue _ -> atom
     BooleanTypeValue -> atom
   where
+    source = sourceWithLineBreak lineBreak
     atom = renderOperatorExpression expression
     stringLiteral (AsciiStringValue value) = Just value
     stringLiteral _ = Nothing
@@ -262,10 +265,10 @@ identifierHeadValue :: IdentifierExpression OperatorExpression -> OperatorExpres
 identifierHeadValue headValue = case headValue of
   IdentifierExpressionBody body -> IdentifierExpressionValue body
 
-scopeBody :: OperatorExpression -> String
-scopeBody body = case body of
-  Sequential {} -> source 0 body
-  Expansion {} -> source 0 body
-  EmptyMap -> source 0 body
-  _ -> delimiterText OpenParenthesis <> source 0 body <>
+scopeBody :: (Int -> OperatorExpression -> String) -> OperatorExpression -> String
+scopeBody render body = case body of
+  Sequential {} -> render 0 body
+  Expansion {} -> render 0 body
+  EmptyMap -> render 0 body
+  _ -> delimiterText OpenParenthesis <> render 0 body <>
     delimiterText CloseParenthesis

@@ -3,6 +3,7 @@
 module Evaluation.ToString
   ( toStringValue
   , templateValue
+  , concreteStringValue
   , stringConversionIsIdentity
   ) where
 
@@ -17,13 +18,14 @@ import Evaluation.Value
 -- strings; it is intentionally unavailable until the structural insertion
 -- design is implemented.
 toStringValue
-  :: (InterpretedValue -> String)
+  :: (InterpretedValue -> Either InterpretingError String)
   -> InterpretedValue
   -> Either InterpretingError InterpretedValue
 toStringValue render source
   | stringConversionIsIdentity source = Right source
-  | interpretedTypeIsTotal source =
-      Right (makeAsciiString (render source))
+  | interpretedTypeIsTotal source = do
+      rendered <- render source
+      Right (makeAsciiString rendered)
   | otherwise = Left InjectiveValueConstructionNotImplemented
 
 -- | Retain the ordinary concatenation result while recording that its members
@@ -46,6 +48,18 @@ templateValue value =
           then TotalInterpretedMap
           else NonTotalInterpretedMap)
         (TemplateSemantics (interpretedSemantics value))
+
+-- | Recover the one concrete string denoted by a total string value. Keep
+-- this decision with string conversion so evaluator clients do not duplicate
+-- semantic-form and map-shape tests.
+concreteStringValue :: InterpretedValue -> Maybe String
+concreteStringValue value =
+  case interpretedSemanticResult value of
+    CanonicalAsciiString text -> Just text
+    _
+      | interpretedValueHasTotalMap value ->
+          asciiStringFromInterpretedMap (interpretedMap value)
+      | otherwise -> Nothing
 
 stringConversionIsIdentity :: InterpretedValue -> Bool
 stringConversionIsIdentity = valueProducesStrings

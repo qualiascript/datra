@@ -3,10 +3,8 @@ module Rendering
   , SelectedPresentation (..)
   , selectValuePresentation
   , renderValuePresentation
-  , renderSelectedPresentation
   , renderInterpretedValueResult
   , renderInterpretedValue
-  , renderInterpretedValueAsNewlineMap
   ) where
 
 import DatraLanguage.AST
@@ -26,7 +24,6 @@ import Rendering.LegacyCanonical
   ( LegacyCanonicalPresentation
   , legacyCanonicalPresentation
   , renderLegacyCanonicalPresentation
-  , renderLegacyCanonicalPresentationAsNewlineMap
   )
 
 data PresentationFailure
@@ -76,14 +73,6 @@ renderInterpretedValue :: InterpretedValue -> String
 renderInterpretedValue value =
   case renderInterpretedValueResult value of
     Right rendered -> rendered
-    Left failure -> presentationFailureDiagnostic failure
-
-renderInterpretedValueAsNewlineMap :: InterpretedValue -> String
-renderInterpretedValueAsNewlineMap value =
-  case selectValuePresentation value of
-    Right (OwnedPresentation presentation) -> renderValuePresentation presentation
-    Right (LegacyPresentation legacy) ->
-      renderLegacyCanonicalPresentationAsNewlineMap legacy
     Left failure -> presentationFailureDiagnostic failure
 
 presentationFailureDiagnostic :: PresentationFailure -> String

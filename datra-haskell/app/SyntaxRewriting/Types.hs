@@ -1,7 +1,6 @@
 module SyntaxRewriting.Types
   ( CaptureExtent (..)
   , RewriteNodeId (..)
-  , RewriteLocus (..)
   , StructuralCandidate (..)
   , SelectedCandidate (..)
   , PreparedExpansion (..)
@@ -14,7 +13,6 @@ module SyntaxRewriting.Types
   , CandidateRejectionDetails (..)
   , CandidateRejection (..)
   , RewriteResult (..)
-  , ProvisionalCandidate (..)
   , CandidateSearch (..)
   , OrdinaryTraversal (..)
   , RewriteWork (..)
@@ -31,8 +29,7 @@ import StringExpression
   ( TemplateSelection )
 import DatraTypes
   ( InterpretedValue )
-import DatraTypes.Scope
-  ( DeclarationLayerImportPolicy )
+import DatraTypes.Scope (Scope)
 import Evaluation.Scope
   ( ScopedDependentDeclarationBranch )
 import StringInterpolation
@@ -43,21 +40,18 @@ data CaptureExtent
   | ProperCaptureExtent
   deriving (Eq, Show)
 
+-- | Private scheduler identity for nodes whose state can outlive the current
+-- call stack. Waiting parents, pending siblings, and blocked candidates all
+-- retain these handles so the machine can resume the exact node later.
+-- Removing node identities would require representing the same shared state
+-- with a zipper or an explicit continuation graph; it is not a local cleanup
+-- of the stack representation.
 newtype RewriteNodeId = RewriteNodeId Int
   deriving (Eq, Ord, Show)
-
--- | The only scope question the rewrite machine asks the interpreter.  A
--- detached expression is a root, capture, or freshly expanded expression;
--- a child locus additionally describes the semantic edge used to reach it.
-data RewriteLocus
-  = RewriteExpression Expression
-  | RewriteChild Expression Int Expression
 
 data StructuralCandidate = StructuralCandidate
   { structuralCandidateDeclarationBranch
       :: ScopedDependentDeclarationBranch
-  , structuralCandidateImportPolicy :: DeclarationLayerImportPolicy
-  , structuralCandidateLayer :: Int
   , structuralCandidateSelection
       :: TemplateSelection Expression Expression
   , structuralCandidateCaptures
@@ -97,6 +91,7 @@ data CandidateTypingContext = CandidateTypingContext
 
 data CandidateFrame = CandidateFrame
   { candidateFrameNextCapture :: Int
+  , candidateFrameContinuation :: Scope
   , candidateFrameTypingContext :: CandidateTypingContext
   , candidateFrameResults :: Map Int RewriteResult
   , candidateFramePreparedCaptures :: Map Int Expression
@@ -141,17 +136,10 @@ data RewriteResult = RewriteResult
   , rewriteResultSelection :: Maybe SelectedCandidate
   }
 
-data ProvisionalCandidate = ProvisionalCandidate
-  { provisionalCandidateSelected :: SelectedCandidate
-  , provisionalCandidatePrepared :: PreparedExpansion
-  , provisionalCandidateReturnType :: InterpretedValue
-  }
-
 data CandidateSearch = CandidateSearch
   { candidateSearchRemaining :: [StructuralCandidate]
   , candidateSearchRejections :: [CandidateRejection]
   , candidateSearchFrame :: Maybe CandidateFrame
-  , candidateSearchProvisional :: Maybe ProvisionalCandidate
   }
 
 data OrdinaryTraversal = OrdinaryTraversal
@@ -163,7 +151,6 @@ data OrdinaryTraversal = OrdinaryTraversal
 
 data RewriteWork
   = SearchCandidates CandidateSearch
-  | DecideCandidate HeldCandidate
   | TraverseChildren OrdinaryTraversal
 
 data RewriteNodeState
@@ -173,9 +160,9 @@ data RewriteNodeState
   | NodeHeld HeldCandidate
   | NodeFinalized RewriteResult
 
-data RewriteNode environment = RewriteNode
+data RewriteNode = RewriteNode
   { rewriteNodeExpression :: Expression
-  , rewriteNodeEnvironment :: environment
+  , rewriteNodeEnvironment :: Scope
   , rewriteNodeParent :: Maybe RewriteNodeId
   , rewriteNodeRejections :: [CandidateRejection]
   , rewriteNodeState :: RewriteNodeState

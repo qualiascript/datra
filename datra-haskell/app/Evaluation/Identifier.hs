@@ -17,7 +17,7 @@ interpretIdentifierExpression interpret body = case body of
     Right (makeIdentifierExpression (SimpleIdentifierString name))
   _ -> do
     rendered <- interpret body
-    case asciiStringFromInterpretedMap (interpretedMap rendered) of
+    case concreteStringValue rendered of
       Just name -> Right
         (makeIdentifierExpression (SimpleIdentifierString name))
       Nothing -> Left (LookupRequiresString (interpretedValueKind rendered))

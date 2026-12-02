@@ -15,7 +15,7 @@ import Evaluation.ToString
 import Evaluation.Value
 
 evalValues
-  :: (InterpretedValue -> String)
+  :: (InterpretedValue -> Either InterpretingError String)
   -> InterpretedValue
   -> InterpretedValue
   -> Either InterpretingError InterpretedValue

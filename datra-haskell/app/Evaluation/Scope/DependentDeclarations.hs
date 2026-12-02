@@ -2,7 +2,6 @@ module Evaluation.Scope.DependentDeclarations
   ( enterDependentDeclarationScope
   , publishDependentDeclaration
   , predeclareDependentDeclarationLets
-  , openDependentDeclarationScope
   , dependentDeclarationsForValue
   , dependentDeclarationFamilyValue
   ) where
@@ -13,6 +12,7 @@ import DatraTypes
 import DatraTypes.Scope
 import Evaluation.Scope
 import Evaluation.Scope.GenericProtection (genericContinuationHandoff)
+import Debug.Trace (trace)
 
 enterDependentDeclarationScope :: salt -> Scope -> Scope
 enterDependentDeclarationScope salt = enterDependentDeclarationFrame
@@ -57,19 +57,6 @@ predeclareDependentDeclarationLets entries scope = foldl publish scope entries
           maybe current id (publishDependentDeclaration entry current)
       | otherwise = current
 
-openDependentDeclarationScope
-  :: (Scope -> Expression -> Maybe InterpretedValue)
-  -> DeclarationLayerImportPolicy
-  -> Scope
-  -> Expression
-  -> Scope
-openDependentDeclarationScope evaluate policy enclosing source =
-  case evaluate enclosing source >>= either (const Nothing) Just
-      . dependentDeclarationsForValue of
-    Just declarations ->
-      extendImportedDependentDeclarations policy declarations enclosing
-    Nothing -> enclosing
-
 -- | The one value-level scope-opening boundary. A value is openable exactly
 -- when it carries the declaration-family capability produced by @this@ (or a
 -- value-preserving projection of it). Each member already contains its full
@@ -85,22 +72,21 @@ dependentDeclarationsForValue value = do
   declarations <- dependentDeclarationFamilyDeclarations family ()
   pure (map evaluatedDependentDeclarationBinding declarations)
 
--- | Construct the ordinary Datra value projected by a complete declaration
--- family. The family remains the authority; named and ordinal maps are only
--- value projections. Contextual @this@ values and the explicit host use this
--- same boundary.
+-- | Construct the ordinary Datra value carried by a complete declaration
+-- family. The family remains the authority and the named projection stays
+-- lazy; constructing contextual @this@ must not enumerate declarations or
+-- evaluate their capture schemas. Consumers that explicitly need a manifest
+-- can coalize the attached named view at that boundary.
 dependentDeclarationFamilyValue
   :: DependentDeclarationFamily
   -> Either InterpretingError InterpretedValue
 dependentDeclarationFamilyValue family =
+  trace "family-value: begin" $
   case dependentDeclarationFamilyNamedView family of
-    Nothing -> Right (attach (makeAtlasMap 0 []))
-    Just view -> do
-      collection <- coalizeNamedMapView view
-      let declared = attach collection
-      case coalizeNamedOrdinalMapView view of
-        Right ordinal -> Right (withCoalizedMapView ordinal declared)
-        Left LookupCaptureHasNoGenericMapView {} -> Right declared
-        Left failure -> Left failure
+    Nothing -> trace "family-value: empty" $
+      Right (attach (makeAtlasMap 0 []))
+    Just view -> Right
+      (trace "family-value: named" $
+        attach (withNamedMapView view (makeAtlasMap 0 [])))
   where
     attach = withDependentDeclarationFamily family
