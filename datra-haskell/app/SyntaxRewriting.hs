@@ -180,22 +180,12 @@ runStructuralCandidates evaluate sourceSpan environment source =
       FunctionApplication _ Skip -> Left AmbiguousBareSkipApplication
       _ -> Right RewriteResult
         { rewriteResultExpression = expressionValue
-        , rewriteResultType = structuralResultType
+        , rewriteResultType = evaluateSpeculatively
             selectedContext expressionValue
         , rewriteResultSelection = Nothing
         }
       where
         expressionValue = rawExpression
-
-    -- A generic introduction is a structural named-argument view. Its bound
-    -- is an actual finalized child, so the ordinary dependent-argument
-    -- abstraction can publish that name to later children without evaluating
-    -- the introduction as a standalone expression.
-    structuralResultType selectedContext expressionValue =
-      evaluateSpeculatively selectedContext (case expressionValue of
-        GenericIntroductionExpression argument ->
-          genericArgumentExpression argument
-        _ -> expressionValue)
 
     expectedHole selectedEnvironment candidate context index =
       Map.lookup index (candidateTypingExpectedHoles context)
