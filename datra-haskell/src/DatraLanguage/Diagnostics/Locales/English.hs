@@ -16,7 +16,7 @@ module DatraLanguage.Diagnostics.Locales.English
   ) where
 
 import DatraLanguage.Diagnostics
-  ( LocalizedMessage (LocalizedMessage)
+  ( LocalizedMessage (..)
   , renderDatraErrorWith
   )
 import DatraLanguage.Diagnostics.Application
@@ -139,9 +139,13 @@ localizeSyntaxRewriteFailure failure = case failure of
       [ "written modifiers: " <> unwords written
       , "correct modifiers: " <> unwords correct
       ]
-  ExpectedDependentDeclaration expressionValue ->
-    LocalizedMessage "operation has no effect inside block"
-      ["expression: " <> renderSourceExpression expressionValue]
+  ScopedSourceOpenFailed expressionValue sourceFailure ->
+    let nested = localizeInterpretingError sourceFailure
+    in LocalizedMessage "scoped source could not be opened"
+      ( [ "source: " <> renderSourceExpression expressionValue
+        , "reason: " <> localizedSummary nested
+        ] <> localizedDetails nested
+      )
   RejectedSyntaxCandidates attempts ->
     LocalizedMessage "syntax candidates were rejected by typing"
       (map (renderDatraErrorWith localizeCandidateRejectionReport) attempts)

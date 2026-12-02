@@ -1,7 +1,6 @@
 module SyntaxRewriting.Types
   ( CaptureExtent (..)
   , RewriteNodeId (..)
-  , RewriteLocus (..)
   , StructuralCandidate (..)
   , SelectedCandidate (..)
   , PreparedExpansion (..)
@@ -30,6 +29,7 @@ import StringExpression
   ( TemplateSelection )
 import DatraTypes
   ( InterpretedValue )
+import DatraTypes.Scope (Scope)
 import Evaluation.Scope
   ( ScopedDependentDeclarationBranch )
 import StringInterpolation
@@ -40,15 +40,14 @@ data CaptureExtent
   | ProperCaptureExtent
   deriving (Eq, Show)
 
+-- | Private scheduler identity for nodes whose state can outlive the current
+-- call stack. Waiting parents, pending siblings, and blocked candidates all
+-- retain these handles so the machine can resume the exact node later.
+-- Removing node identities would require representing the same shared state
+-- with a zipper or an explicit continuation graph; it is not a local cleanup
+-- of the stack representation.
 newtype RewriteNodeId = RewriteNodeId Int
   deriving (Eq, Ord, Show)
-
--- | The only scope question the rewrite machine asks the interpreter.  A
--- detached expression is a root, capture, or freshly expanded expression;
--- a child locus additionally describes the semantic edge used to reach it.
-data RewriteLocus
-  = RewriteExpression Expression
-  | RewriteChild Expression Int Expression
 
 data StructuralCandidate = StructuralCandidate
   { structuralCandidateDeclarationBranch
@@ -92,6 +91,7 @@ data CandidateTypingContext = CandidateTypingContext
 
 data CandidateFrame = CandidateFrame
   { candidateFrameNextCapture :: Int
+  , candidateFrameContinuation :: Scope
   , candidateFrameTypingContext :: CandidateTypingContext
   , candidateFrameResults :: Map Int RewriteResult
   , candidateFramePreparedCaptures :: Map Int Expression
@@ -151,7 +151,6 @@ data OrdinaryTraversal = OrdinaryTraversal
 
 data RewriteWork
   = SearchCandidates CandidateSearch
-  | DecideCandidate HeldCandidate
   | TraverseChildren OrdinaryTraversal
 
 data RewriteNodeState
@@ -161,9 +160,9 @@ data RewriteNodeState
   | NodeHeld HeldCandidate
   | NodeFinalized RewriteResult
 
-data RewriteNode environment = RewriteNode
+data RewriteNode = RewriteNode
   { rewriteNodeExpression :: Expression
-  , rewriteNodeEnvironment :: environment
+  , rewriteNodeEnvironment :: Scope
   , rewriteNodeParent :: Maybe RewriteNodeId
   , rewriteNodeRejections :: [CandidateRejection]
   , rewriteNodeState :: RewriteNodeState

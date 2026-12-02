@@ -19,6 +19,7 @@ import StringInterpolation
   )
 import Data.Map.Strict qualified as Map
 import DatraTypes (InterpretedValue)
+import DatraTypes.Scope (Scope)
 import Evaluation.Scope
   ( ScopedDependentDeclarationBranch
   , scopedDependentDeclarationBranchValue
@@ -40,10 +41,12 @@ import StringInterpolation.Matching
 import Parsing (expressionParser)
 
 initialCandidateFrame
-  :: StructuralCandidate
+  :: Scope
+  -> StructuralCandidate
   -> CandidateFrame
-initialCandidateFrame _ = CandidateFrame
+initialCandidateFrame continuation _ = CandidateFrame
   { candidateFrameNextCapture = 0
+  , candidateFrameContinuation = continuation
   , candidateFrameTypingContext = CandidateTypingContext
       { candidateTypingInputs = Map.empty
       , candidateTypingExpectedHoles = Map.empty

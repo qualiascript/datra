@@ -219,9 +219,12 @@ installPreparedModules
 installPreparedModules (PreparedModules modules) base =
   foldM installPreparedModule base modules
 
-syntaxExpressionType :: Scope -> Expression -> Maybe InterpretedValue
-syntaxExpressionType scope expressionValue = either (const Nothing) Just
-  (evalInScope scope [] typeExpression)
+syntaxExpressionType
+  :: Scope
+  -> Expression
+  -> Either InterpretingError InterpretedValue
+syntaxExpressionType scope expressionValue =
+  evalInScope scope [] typeExpression
   where
     typeExpression = case expressionValue of
       Equality {} -> BooleanType

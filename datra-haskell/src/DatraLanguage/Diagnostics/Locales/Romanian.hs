@@ -13,7 +13,7 @@ module DatraLanguage.Diagnostics.Locales.Romanian
   ) where
 
 import DatraLanguage.Diagnostics
-  ( LocalizedMessage (LocalizedMessage)
+  ( LocalizedMessage (..)
   , renderDatraErrorWith
   )
 import DatraLanguage.Diagnostics.Application
@@ -135,9 +135,13 @@ localizeSyntaxRewriteFailure failure = case failure of
       [ "modificatori scriși: " <> unwords written
       , "modificatori corecți: " <> unwords correct
       ]
-  ExpectedDependentDeclaration expressionValue ->
-    LocalizedMessage "operația nu are efect în interiorul blocului"
-      ["expresie: " <> renderSourceExpression expressionValue]
+  ScopedSourceOpenFailed expressionValue sourceFailure ->
+    let nested = localizeInterpretingError sourceFailure
+    in LocalizedMessage "sursa domeniului nu a putut fi deschisă"
+      ( [ "sursă: " <> renderSourceExpression expressionValue
+        , "motiv: " <> localizedSummary nested
+        ] <> localizedDetails nested
+      )
   RejectedSyntaxCandidates attempts ->
     LocalizedMessage "candidații sintactici au fost respinși de tipizare"
       (map (renderDatraErrorWith localizeCandidateRejectionReport) attempts)

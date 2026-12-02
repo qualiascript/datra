@@ -504,12 +504,22 @@ environment is written into an outer node or the global blocked-candidate
 wake path.
 
 Publication is local even though the blocker index is shared by the machine.
-Tag a held node with the structural declaration-frame owner under which its
-candidate was enumerated, and wake it only from a publication by that owner.
-An earlier child of the same map or function body may be retried; a held node
-in an outer sibling, nested block, scoped body, or candidate capture may not be
-given the publishing node's environment. Keep one blocker index and filter it
-by owner rather than adding a second scheduler or blocker table.
+Derive a held node's nearest structural declaration-frame owner from its
+immutable parent chain, starting at the held node's parent, and wake it only
+from a publication by that owner. Do not store or propagate a second frame-owner
+field on rewrite nodes. Starting at the parent is significant: a nested map's
+own candidate still belongs to the surrounding frame until expansion is
+accepted, while children allocated during that map's traversal belong to the
+nested map. An earlier child of the same map or function body may be retried; a
+held node in an outer sibling, nested block, scoped body, or candidate capture
+may not be given the publishing node's environment. Keep one blocker index and
+filter it by the derived owner rather than adding a second scheduler or blocker
+table.
+
+`RewriteNodeId` remains private scheduler identity: waiting parents, pending
+siblings, and blocked candidates retain exact node handles after their original
+call stack has unwound. Removing node identity would require a zipper or an
+explicit continuation graph; it is not part of this cutover.
 
 This effect may be a private stack type, but it must not be exported or become
 a language-level import/scope abstraction. Consolidate the duplicate immediate
@@ -767,9 +777,10 @@ one rewrite of the scheduler:
    `installPending` around one finalized-child installer. Add the private
    continue/publish effect there, retaining current publish-and-wake behavior
    for actual dependent-declaration children and complete function-body
-   declarations. Do not infer an effect from a capture definition. Tag blocked
-   registrations with their structural declaration-frame owner and restrict
-   publication wake-up to that owner.
+   declarations. Do not infer an effect from a capture definition. Derive each
+   blocked node's structural declaration-frame owner through its parent chain
+   and restrict publication wake-up to that owner; do not add a stored owner
+   field to rewrite nodes.
 5. Give `CandidateFrame` a candidate-local continuation scope and allocate
    captures from it in source order. A finalized capture advances that
    continuation only with effects produced locally by its finalized actual
