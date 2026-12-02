@@ -320,6 +320,18 @@ def StableTransversalAction.ofInverse {X Y : Atlas} (transversal : Transversal X
   insertion := ⟨fun value => (mapCoalitionElement transversal value).val, backward, leftInverse⟩
   forward _ := rfl
 
+-- ALIGN: ATLAS-STABLE-CONSTRUCTOR-COALITION-OWNERS.
+theorem StableTransversalAction.ofInverse_owners {X Y : Atlas} (transversal : Transversal X Y)
+    (preserves : stableOriginPreserved transversal = true)
+    (backward : Y.CoalitionElement → Option X.Coalition)
+    (leftInverse : ∀ value, backward (mapCoalitionElement transversal value).val = some value) :
+    let arrow : StableCoalitionSyntax.Syntax X Y :=
+      .primitive (ofInverse transversal preserves backward leftInverse)
+    StableCoalitionSyntax.sourceOwner arrow = some (atlasOwner X) ∧
+      StableCoalitionSyntax.targetOwner arrow = some (atlasOwner Y) ∧
+      StableCoalitionSyntax.OwnersCompatible arrow :=
+  ⟨rfl, rfl, trivial⟩
+
 theorem StableTransversalAction.ofInverse_preimage {X Y : Atlas} (transversal : Transversal X Y)
     (preserves : stableOriginPreserved transversal = true)
     (backward : Y.CoalitionElement → Option X.Coalition)
@@ -382,8 +394,11 @@ theorem constructor_owners {X Y : Atlas} (transversal : Transversal X Y)
     (leftInverse : ∀ value, backward (mapCoalitionElement transversal value) = some value) :
     (primitiveFromCarrier transversal preserves backward leftInverse).underlying = transversal ∧
       Hom.SymbolicOwned (atlasWitness X) transversal.underlying.underlying.hom ∧
-      Hom.targetOwner (atlasWitness X) transversal.underlying.underlying.hom = atlasOwner Y :=
-  ⟨rfl, Transversal.hom_owned transversal⟩
+      Hom.targetOwner (atlasWitness X) transversal.underlying.underlying.hom = atlasOwner Y ∧
+      transversal.CoverageOwnedBy (atlasOwner X) ∧
+      transversal.coveredTargetOwner (atlasOwner X) = atlasOwner Y :=
+  ⟨rfl, (Transversal.hom_owned transversal).1, (Transversal.hom_owned transversal).2,
+    Transversal.coverage_owned transversal⟩
 
 -- ALIGN: ATLAS-STABLE-INCLUDED-HOM-OWNERS.
 theorem hom_owned {X Y : Atlas} (arrow : StableTransversal X Y) :

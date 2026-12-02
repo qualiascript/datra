@@ -238,7 +238,10 @@ evaluates dependent images through this same complete action. Each image keeps
 its original source occurrence, existential target, and actual source and target
 owners in an `OwnedAtlasInsertion`; the insertion's domain and codomain are the
 owners' accepted data carriers. The checked image eliminator retains all four
-observations. Materialized evaluation requires compatible intermediate owners;
+observations. The public `Atlas.Morphism.applyOwnedInsertion` applies this
+retained insertion with an explicit accepted-source premise and preserves both
+target membership and equality with the stored forward function. Materialized
+evaluation requires compatible intermediate owners;
 symbolic evaluation additionally requires its supplied source witness to own the
 Hom. Lean's `Morphism.AcceptedImage` fixes these allocations and occurrences in
 its indices. Reindexing through `acceptedCarrierEquiv` preserves both raw
@@ -247,7 +250,7 @@ from the normalized complete action and the recursive model, and connects its
 forward data action to finite semantics. Derived coverage and Charter assembly
 must still establish their callers' compatibility and accepted-input premises.
 The checked data module verifies 25 constraints, and the public Atlas facade
-verifies 184. Two public-client baselines and nineteen rejection cases cover
+verifies 184. Public-client baselines and rejection cases cover
 image observations, accepted forward and inverse data, the left inverse, and
 owner compatibility, including symbolic evaluation with its owning witness. The
 public Atlas interface re-exports these contracts directly from the checked data
@@ -2207,6 +2210,9 @@ Maintain three kinds of tests:
 Rejection checks must locate every reported type error in the injected negative
 case. An error in its supporting implementation or positive examples invalidates
 the check instead of counting as a successful rejection.
+The final correspondence audit must resolve the manifest's fully qualified Lean
+declaration names against the compiled project; marker and name-presence checks
+alone do not validate namespaces or the meaning of a bridge theorem.
 
 Pin Lean/Mathlib, GHC, LiquidHaskell, and Z3 versions in CI. Yoneda packaging is
 compiler/elaborator-sensitive, so version changes must rerun the assumption-free
@@ -2295,14 +2301,64 @@ The alignment is complete when all of the following hold:
    and actual owners. Carry its compatibility, source-owner, and accepted-input
    premises through derived callers, retaining their payload invariants and
    actual intermediate owners.
-   In coverage assembly, retain the source owner as well as the target owner of
-   the covered-data map. A primitive coverage callback is required on data
-   certified for that source; composition must transfer coverage validity across
-   equal intermediate owners. Use the certified covered-element eliminator when
-   applying a dependent insertion, so raw existential unpacking cannot discard
-   the membership premise. Preserve image metadata when nominal object types
-   are reduced to their scope and data-family indices. The final covered-action
-   eliminator must expose the actual target owner to Coalition and Charter callers.
+   Covered-data assembly retains both complete owners and maps only data
+   certified for its stored source. Composition transfers coverage validity
+   across equal intermediate owners. Primitive payload evaluation uses the
+   certified covered-element eliminator and the public accepted-insertion
+   application; explicit type transports preserve ownership and membership
+   when nominal object indices reduce to their scope and data-family indices.
+   The covered-action and covered-image eliminators expose the actual target
+   owner, using the caller's allocation for structural identity. The complete
+   transversal implementation verifies 462 constraints, and its public facade
+   passes. Public clients exercise accepted insertion application, equal-owner
+   coverage domains, constructor ownership, exact target-owner retention, and
+   structural identity's use of the caller allocation. Normalized composition
+   preserves the independent coverage endpoints and the complete compatibility
+   condition, including rejection of incompatible joins. Its public composition
+   lemma requires the actual intermediate owner. A public baseline and six
+   rejection cases pass. Lean proves these laws over arbitrary raw syntax and
+   instantiates them for indexed coverage actions; indexed actions also recover
+   their source and target Atlas owners, including structural identity.
+   Coalition actions require an owning coverage action and retain its actual
+   target owner through canonicalization. The full action module verifies 52
+   constraints, and its public facade passes. Its updated public-client baseline
+   and two owner-rejection cases pass. The coverage-to-Coalition baseline and
+   both integration rejection cases pass: source coverage must be certified,
+   and the actual target owner cannot be substituted. Stable
+   construction now requires both native and coverage ownership and equates
+   its stored mapped target with the supplied target. Its raw coverage wrappers
+   require compatible underlying coverage owners and accepted source coverage.
+   Structural projection and coalition-owner observers use checked measure
+   equations, retaining their observations through GADT construction. Native
+   reassociation compares the actual original and result by their projections
+   and carries inverse evidence at each recovered intermediate. The complete
+   Stable implementation verifies 1,199 constraints, and its public facade
+   passes. Its public baseline and all 18 ownership, coverage, and object-action
+   rejection cases pass, together with the selected pagination-retention and
+   nominal-scope guards. The matching Lean constructor ownership
+   theorem compiles. The Atlas-map Hom wrapper retains its exact underlying
+   arrow, and its data-image operation requires the owning source and preserves
+   the source occurrence and actual endpoint owners. The constructor and extent
+   eliminator also retain the actual Atlas owner; identity and composition
+   retain their underlying Hom. An explicit owner projection and checked index
+   transport preserve the complete owner when the extent's existential indices
+   are exposed. The full implementation and facade verify 63 and 5 constraints.
+   Both public baselines and all ten rejection cases pass, including identity's
+   unchanged owner. The matching Lean owner and underlying-arrow laws compile.
+   The extent callback additionally retains coverage validity for its supplied
+   owner and the exact extent occurrence. The matching Lean callback exposes
+   the origin proof and a certified covered element at that extent; it compiles.
+   The public extent baseline and both rejection cases pass.
+   The Atlas-transversal-map wrapper retains its exact
+   arrow through construction and normalized composition, and its data-image
+   contract retains the source occurrence and actual endpoint owners. Its
+   coverage wrappers carry the same compatibility and accepted-input premises.
+   The Lean wrapper and accepted-image definitions compile, and the Haskell
+   implementation and facade pass their full checks against the current
+   Atlas-map interfaces. Its public baseline and all eight rejection cases pass.
+   Carry these contracts through the remaining Stable and Charter callers. Native
+   owner compatibility alone is insufficient: a primitive coverage action can
+   retain concrete owners even when its included native arrow is an identity.
 2. Complete the Charter and Dominion-inclusion assembly contracts using these
    execution guarantees and the checked Coalizing identity/composition laws,
    while preserving their existing Lean interpretation and inverse laws.
@@ -2350,6 +2406,17 @@ and compiler configuration in the cache key. Failed checks invalidate their cach
 Select public facades as targets so their refinements are refreshed before client
 checks. Temporary rejection-test sources are removed after use.
 
+For public fixtures with independent rejection functions, add
+`GUARD_BATCH_SIZE=8` to share compiler startup and interface loading. Batch mode
+first verifies the positive fixture, then requires a refinement mismatch in
+every separately named rejection function. Missing rejections, errors in the
+positive fixture, and compiler/backend failures fail the check. Tests with extra
+declarations and mutations of production modules remain isolated. For example:
+
+```sh
+make verify-proof-guards GUARD_FILTER='^Atlas map Hom (wrapper|data retains)' GUARD_INTERFACES=datra-haskell/dist-newstyle/alignment-liquid GUARD_BATCH_SIZE=4
+```
+
 For proof debugging within a large module, select explicitly typed top-level
 binders without certifying the whole module:
 
@@ -2362,6 +2429,13 @@ target in a temporary directory and never updates its cached interfaces or
 success stamp. The temporary directory is removed on success or failure. A
 successful diagnostic is not a full-module verification result: run the selected
 public facade's full check before its public-client checks.
+
+Keep LiquidHaskell's built-in `--diffcheck` mode diagnostic-only as well. In
+the pinned version, it compares the target file with a saved source snapshot
+and prunes binders with unchanged signatures; it does not establish that
+imported refinements or reflected dependencies are unchanged. The alignment
+verifier's transitive dependency fingerprints and complete-module success
+stamps remain the authority for reusing public proof interfaces.
 
 Runtime checks use the separate ignored `datra-haskell/dist-runtime` build cache;
 switching between them and LiquidHaskell checks must not reconfigure the same

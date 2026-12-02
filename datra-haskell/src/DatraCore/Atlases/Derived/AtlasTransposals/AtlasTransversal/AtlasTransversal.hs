@@ -11,6 +11,7 @@ module AtlasTransversal
   ( AtlasTransversal
   , atlasTransversal
   , atlasTransversalCoverageSourceOwner, atlasTransversalCoverageTargetOwner, atlasTransversalCoveredSourceValid
+  , atlasTransversalCoveredTargetOwner
   , withTransversalImage, transversalImageCovered
   , atlasTransversalOrderedTransposal
   , atlasTransversalTransposal
@@ -21,6 +22,7 @@ module AtlasTransversal
   , withAtlasTransversalCoveredAction
   , identityAtlasTransversal
   , composeAtlasTransversals, composeAtlasTransversalsRetains, atlasTransversalComposeOwned
+  , atlasTransversalComposeCoverageOwned
   , mapAtlasTransversalObject
   , atlasTransversalPreimage
   , atlasTransversalLeftInverse
@@ -35,6 +37,7 @@ import AtlasTransversal.Internal
   ( AtlasTransversal
   , atlasTransversal
   , atlasTransversalCoverageSourceOwner, atlasTransversalCoverageTargetOwner, atlasTransversalCoveredSourceValid
+  , atlasTransversalCoveredTargetOwner
   , withTransversalImage, transversalImageCovered
   , atlasTransversalHom, atlasTransversalHomOwned, atlasTransversalHomObjects
   , atlasTransversalLeftInverse
@@ -45,6 +48,7 @@ import AtlasTransversal.Internal
   , atlasTransversalPreservesCoverage
   , atlasTransversalTransposal
   , composeAtlasTransversals, composeAtlasTransversalsRetains, atlasTransversalComposeOwned
+  , atlasTransversalComposeCoverageOwned
   , identityAtlasTransversal
   , mapAtlasTransversalArrow
   , mapAtlasTransversalCoveredPageElement

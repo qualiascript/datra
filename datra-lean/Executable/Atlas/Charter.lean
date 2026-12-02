@@ -583,6 +583,18 @@ def cachedAtlas (X : Atlas) : Atlas where
         exact cachedNormalizedDisjoint hp hv ho leftArrow rightArrow
           (indexedCachedCellEquiv X _ left) (indexedCachedCellEquiv X _ right) values }
 
+/-- The allocated carrier accepts exactly the canonical cached data at the
+original owning occurrence, including its normalized presentations. -/
+-- ALIGN: CHARTER-ALLOCATION-MEMBERSHIP.
+theorem cachedAtlas_membership (X : Atlas) (source : X.Element)
+    (datum : CachedCellData X source.val.cell) :
+    (∃ accepted : (cachedAtlas X).cellData source.val.cell, accepted.val = datum) ↔ datum.Valid source := by
+  constructor
+  · rintro ⟨⟨value, canonical⟩, rfl⟩
+    exact (CachedCellData.canonical_iff_valid source value).mp canonical
+  · intro valid
+    exact ⟨⟨datum, (CachedCellData.canonical_iff_valid source datum).mpr valid⟩, rfl⟩
+
 /-- The canonical cached-data family fixes Charter's object construction. -/
 def dataConstruction : AtlasDataConstruction where
   object := cachedAtlas

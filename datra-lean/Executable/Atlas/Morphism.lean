@@ -198,6 +198,11 @@ Here those ownership constraints are carried directly by the indices. -/
 structure OwnedAtlasInsertion (X Y : Atlas) (source : X.Element) (target : Y.Element) where
   insertion : DomanialInsertion (X.cellData source.val.cell) (Y.cellData target.val.cell)
 
+-- ALIGN: ATLAS-OWNED-INSERTION-APPLY.
+def applyOwnedInsertion {source : X.Element} {target : Y.Element}
+    (packet : OwnedAtlasInsertion X Y source target) (datum : X.cellData source.val.cell) :
+    Y.cellData target.val.cell := packet.insertion.map datum
+
 def transportOwnedInsertion {source : X.Element} {target mapped : Y.Element}
     (same : target = mapped) (packet : OwnedAtlasInsertion X Y source target) :
     OwnedAtlasInsertion X Y source mapped := same ▸ packet

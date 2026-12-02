@@ -1193,10 +1193,17 @@
     },
     {
       "id": "CHARTER-ATLAS-INTERPRETATION",
-      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/Cartography/Charter/Internal.hs",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/Cartography/Charter/LiquidInternal.hs",
       "haskell_declaration": "chartAtlas",
       "lean_namespace": "Datra.Executable.Charter",
       "lean_declaration": "cachedInterpretationIso"
+    },
+    {
+      "id": "CHARTER-ALLOCATION-MEMBERSHIP",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/Cartography/Charter/LiquidInternal.hs",
+      "haskell_declaration": "chartAtlasMembership",
+      "lean_namespace": "Datra.Executable.Charter",
+      "lean_declaration": "cachedAtlas_membership"
     },
     {
       "id": "CHARTER-ATLAS-COVERED",
@@ -5003,14 +5010,14 @@
       "id": "ATLAS-NORMALIZATION-AGREES",
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Atlas/Atlas.hs",
       "haskell_declaration": "atlasNormalizationAgrees",
-      "lean_namespace": "Datra.Executable.Atlas",
+      "lean_namespace": "Datra.Executable",
       "lean_declaration": "Atlas.normalizationAgrees"
     },
     {
       "id": "ATLAS-ARROW-NORMALIZATION-AGREES",
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Atlas/Atlas.hs",
       "haskell_declaration": "atlasArrowNormalizationAgrees",
-      "lean_namespace": "Datra.Executable.Atlas",
+      "lean_namespace": "Datra.Executable",
       "lean_declaration": "Atlas.arrowNormalizationAgrees"
     },
     {
@@ -5038,7 +5045,7 @@
       "id": "PAGINATION-FROM-PAGE-ELEMENTS",
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Pagination/Pagination.hs",
       "haskell_declaration": "paginationFromPageElements",
-      "lean_namespace": "Datra.Executable.Pagination",
+      "lean_namespace": "Datra.Executable",
       "lean_declaration": "Pagination.fromPageElements"
     },
     {
@@ -8148,6 +8155,132 @@
       "haskell_declaration": "mapOrderedAtlasTransposalData",
       "lean_namespace": "Datra.Executable.Atlas.OrderedTransposal",
       "lean_declaration": "acceptedImage"
+    },
+    {
+      "id": "ATLAS-COVERED-OWNER-DOMAIN",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasDerived/AtlasCoveredPageElement/AtlasCoveredPageElement.hs",
+      "haskell_declaration": "coveredPageElementOwnersAgree",
+      "lean_namespace": "Datra.Executable.Atlas",
+      "lean_declaration": "coveredPageElementOwnersAgree"
+    },
+    {
+      "id": "ATLAS-OWNED-INSERTION-APPLY",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Atlas/Morphism.hs",
+      "haskell_declaration": "applyOwnedInsertion",
+      "lean_namespace": "Datra.Executable.PrimitiveAtlasMorphism",
+      "lean_declaration": "applyOwnedInsertion"
+    },
+    {
+      "id": "ATLAS-TRANSVERSAL-COVERAGE-SOURCE-OWNER",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransversal/Internal.hs",
+      "haskell_declaration": "atlasTransversalCoverageSourceOwner",
+      "lean_namespace": "Datra.Executable.Atlas.Transversal",
+      "lean_declaration": "coverageSourceOwner"
+    },
+    {
+      "id": "ATLAS-TRANSVERSAL-COVERAGE-TARGET-OWNER",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransversal/Internal.hs",
+      "haskell_declaration": "atlasTransversalCoverageTargetOwner",
+      "lean_namespace": "Datra.Executable.Atlas.Transversal",
+      "lean_declaration": "coverageTargetOwner"
+    },
+    {
+      "id": "ATLAS-TRANSVERSAL-COVERED-TARGET-OWNER",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransversal/Internal.hs",
+      "haskell_declaration": "atlasTransversalCoveredTargetOwner",
+      "lean_namespace": "Datra.Executable.Atlas.Transversal",
+      "lean_declaration": "coveredTargetOwner"
+    },
+    {
+      "id": "ATLAS-TRANSVERSAL-NORMALIZED-COVERAGE-OWNERS",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransversal/Internal.hs",
+      "haskell_declaration": "composeAtlasTransversals",
+      "lean_namespace": "Datra.Executable.TransposalPath",
+      "lean_declaration": "coverage_normalized_owners"
+    },
+    {
+      "id": "ATLAS-TRANSVERSAL-COVERAGE-OWNED-COMPOSITION",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransversal/Internal.hs",
+      "haskell_declaration": "atlasTransversalComposeCoverageOwned",
+      "lean_namespace": "Datra.Executable.TransposalPath",
+      "lean_declaration": "coverage_comp_owned"
+    },
+    {
+      "id": "ATLAS-STABLE-CONSTRUCTOR-COALITION-OWNERS",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/StableAtlasTransversal/Internal.hs",
+      "haskell_declaration": "stableAtlasTransversal",
+      "lean_namespace": "Datra.Executable.Atlas",
+      "lean_declaration": "StableTransversalAction.ofInverse_owners"
+    },
+    {
+      "id": "ATLAS-TRANSVERSAL-MAP-RETAINED-ARROW",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/Cartography/AtlasTransversalMap/Internal.hs",
+      "haskell_declaration": "atlasTransversalMap",
+      "lean_namespace": "Datra.Executable.AtlasTransversalMap",
+      "lean_declaration": "retained_transversal"
+    },
+    {
+      "id": "ATLAS-TRANSVERSAL-MAP-COMPOSITION-ARROW",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/Cartography/AtlasTransversalMap/Internal.hs",
+      "haskell_declaration": "composeAtlasTransversalMaps",
+      "lean_namespace": "Datra.Executable.AtlasTransversalMap",
+      "lean_declaration": "comp_transversal"
+    },
+    {
+      "id": "ATLAS-TRANSVERSAL-MAP-OWNED-DATA",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/Cartography/AtlasTransversalMap/Internal.hs",
+      "haskell_declaration": "mapAtlasTransversalMapData",
+      "lean_namespace": "Datra.Executable.AtlasTransversalMap",
+      "lean_declaration": "acceptedImage"
+    },
+    {
+      "id": "ATLAS-MAP-HOM-RETAINED-ARROW",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/Cartography/AtlasMap/Internal.hs",
+      "haskell_declaration": "atlasMapHom",
+      "lean_namespace": "Datra.Executable.AtlasMap.Hom",
+      "lean_declaration": "retained_hom"
+    },
+    {
+      "id": "ATLAS-MAP-HOM-OWNED-DATA",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/Cartography/AtlasMap/Internal.hs",
+      "haskell_declaration": "mapAtlasMapHomData",
+      "lean_namespace": "Datra.Executable.AtlasMap.Hom",
+      "lean_declaration": "acceptedImage"
+    },
+    {
+      "id": "ATLAS-MAP-CONSTRUCTOR-OWNER",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/Cartography/AtlasMap/AtlasMap.hs",
+      "haskell_declaration": "atlasMap",
+      "lean_namespace": "Datra.Executable.AtlasMap",
+      "lean_declaration": "included_owner"
+    },
+    {
+      "id": "ATLAS-MAP-EXTENT-OWNER",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/Cartography/AtlasMap/Internal.hs",
+      "haskell_declaration": "withAtlasMapExtent",
+      "lean_namespace": "Datra.Executable.AtlasMap",
+      "lean_declaration": "withExtent"
+    },
+    {
+      "id": "ATLAS-MAP-EXTENT-COVERAGE",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/Cartography/AtlasMap/Internal.hs",
+      "haskell_declaration": "mapExtentCovered",
+      "lean_namespace": "Datra.Executable.AtlasMap",
+      "lean_declaration": "extentCovered"
+    },
+    {
+      "id": "ATLAS-MAP-HOM-IDENTITY-ARROW",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/Cartography/AtlasMap/Internal.hs",
+      "haskell_declaration": "identityAtlasMapHom",
+      "lean_namespace": "Datra.Executable.AtlasMap.Hom",
+      "lean_declaration": "identity_hom"
+    },
+    {
+      "id": "ATLAS-MAP-HOM-COMPOSITION-ARROW",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/Cartography/AtlasMap/Internal.hs",
+      "haskell_declaration": "composeAtlasMapHoms",
+      "lean_namespace": "Datra.Executable.AtlasMap.Hom",
+      "lean_declaration": "comp_hom"
     }
   ],
   "modules": [
@@ -9395,30 +9528,59 @@
         "TransversalIdentityFirstProof"
       ],
       "reflected": [
+        "atlasTransversalCoverageSourceOwner",
+        "atlasTransversalCoverageTargetOwner",
+        "atlasTransversalCoveredTargetOwner",
+        "transportCoverageOwner",
         "withTransversalImage",
         "transversalImageCovered",
         "transversalImageCoveredFor",
         "atlasTransversalOrderedTransposal",
         "atlasTransversalTransposal",
         "atlasTransversalHom",
+        "coveredActionSourceOwner",
+        "coveredActionTargetOwner",
+        "atlasTransversalCoveredSourceValid",
         "composeAtlasTransversals",
         "mapAtlasTransversalObject",
         "atlasTransversalPreimage"
       ],
       "refinements": [
+        "transversalImage",
+        "acceptedTransversalImage",
+        "acceptedTransversalPayload",
+        "transportCoverageOwner",
+        "transportCoverageInput",
+        "transportCoverageOrdered",
+        "transversalImageFor",
+        "withTransversalImage",
+        "transversalImageCovered",
+        "transversalImageCoveredFor",
         "atlasTransversal",
         "atlasTransversalHomOwned",
         "atlasTransversalHomObjects",
         "mapTransversalAction",
+        "transportCoveredActionData",
         "composeCoveredActionData",
         "atlasTransversalSize",
         "transversalCoveredAction",
+        "composeTransversalCoveredActions",
+        "transportCoveredConsumer",
+        "useIdentityCoveredAction",
+        "useMappedCoveredAction",
         "withAtlasTransversalCoveredAction",
         "withAtlasTransversalCoveredImage",
+        "atlasTransversalCoveredSourceValid",
+        "mapAtlasTransversalCoveredPageElement",
+        "atlasTransversalPreservesCoverage",
         "identityAtlasTransversal",
         "transversalIdentityNative",
         "transversalCompositeOwners",
+        "transversalCoverageOwnersEmpty",
+        "transversalCoverageCompatibleAssociativity",
+        "transversalCoverageOwnersAssociativity",
         "composeAtlasTransversals",
+        "atlasTransversalComposeCoverageOwned",
         "transversalCompositeActions",
         "composeAtlasTransversalsRetains",
         "transversalComposeReassociation",
@@ -9439,6 +9601,8 @@
       "embeddings": [],
       "predicates": [
         "TransversalOwners",
+        "CoveredTransversalOwned",
+        "SameCoverageOwners",
         "TransversalNativeAction"
       ],
       "refinement_aliases": [
@@ -9448,9 +9612,11 @@
       "opaque_reflected": [
         "transversalImage",
         "transversalImageFor",
+        "transversalCoveredAction",
         "identityOrderedAtlasTransposal"
       ],
       "measures": [
+        "atlasTransversalCoverageCompatible",
         "atlasTransversalSize",
         "transversalIsIdentity"
       ]
@@ -9533,14 +9699,11 @@
         "stableElementPosition",
         "stableOriginPreserved",
         "stableTransversalFor",
-        "stableAtlasTransversalTransversal",
         "stableAtlasTransversalTransposal",
         "stableAtlasTransversalHom",
         "composeStableAtlasTransversals",
         "mapStableAtlasTransversalObject",
         "stableAtlasTransversalPreimage",
-        "stableCoalitionSourceOwner",
-        "stableCoalitionTargetOwner",
         "stableActionForwardCode",
         "stableActionInverseCode",
         "coalitionIdentityCode",
@@ -9548,6 +9711,7 @@
       ],
       "refinements": [
         "checkedStableOrigin",
+        "stableTransversalFor",
         "stableAtlasTransversal",
         "retainStableCoalitionTarget",
         "stableActionNextSourceValid",
@@ -9557,6 +9721,10 @@
         "stableCoalitionInverse",
         "withCoalitionInverseData",
         "withStableAtlasTransversalCoalitionPreimage",
+        "stableAtlasTransversalTransversal",
+        "stableAtlasTransversalOrderedTransposal",
+        "stableAtlasTransversalTransposal",
+        "stableAtlasTransversalHom",
         "stableAtlasTransversalHomOwned",
         "stableAtlasTransversalHomObjects",
         "identityStableAtlasTransversal",
@@ -9567,11 +9735,18 @@
         "stableNativeOwnersAssociativity",
         "composeStableAtlasTransversals",
         "stableAtlasTransversalComposeOwned",
+        "mapStableAtlasTransversalObject",
+        "stableAtlasTransversalPreimage",
+        "stableNativeActionsObserved",
         "stableCompositeActions",
         "stableIdentityActions",
         "nativeIdentityLeft",
         "nativeIdentityRight",
+        "stableAtlasTransversalPreservesCoverage",
         "mapStableAtlasTransversalData",
+        "mapStableAtlasTransversalCoveredPageElement",
+        "stableCoalitionSourceOwner",
+        "stableCoalitionTargetOwner",
         "stableCoalitionOwnersEmpty",
         "stableCoalitionOwnersAssociativity",
         "stableCompatibleAssociativity",
@@ -9615,6 +9790,7 @@
         "rawIdentityLeftNormalization",
         "stableRightNormalization",
         "rawIdentityRightNormalization",
+        "normalizationCompositeActions",
         "nativeReassociated",
         "reassociatedNormalization",
         "withNormalizedStable",
@@ -9629,6 +9805,7 @@
       "embeddings": [],
       "predicates": [
         "StableCoalitionValid",
+        "StableTransversalOwners",
         "StableNativeOwners",
         "StableNativeAction",
         "SameStableNativeActions",
@@ -9647,10 +9824,13 @@
       ],
       "measures": [
         "stableAtlasTransversalSize",
+        "stableAtlasTransversalTransversal",
         "stableNativeSourceOwner",
         "stableNativeTargetOwner",
         "stableNativeOwnersCompatible",
         "stableIsIdentity",
+        "stableCoalitionSourceOwner",
+        "stableCoalitionTargetOwner",
         "stableCoalitionOwnersCompatible",
         "stableCoalitionForwardCodes",
         "stableCoalitionInverseCodes",
@@ -9674,21 +9854,36 @@
         "atlasMapCellValid",
         "atlasMapRegionValid",
         "atlasMapAcceptsDatum",
-        "atlasMapWitnessCovers"
+        "atlasMapWitnessCovers",
+        "atlasMapAtlas",
+        "atlasMapHomUnderlying"
       ],
       "refinements": [
         "atlasMap",
+        "retainAtlasMap",
+        "atlasMapAtlas",
         "withAtlasMapExtent",
+        "transportAtlasMapData",
         "mapExtentCovered",
         "atlasMapCoversDatum",
-        "mapCoveredDatum"
+        "mapCoveredDatum",
+        "atlasMapHom",
+        "identityAtlasMapHom",
+        "composeAtlasMapHoms",
+        "mapAtlasMapHomData"
       ],
       "lean_target": "Datra.Executable.AtlasMap",
       "coverage": "partial",
       "aliases": [],
       "embeddings": [],
       "predicates": [],
-      "refinement_aliases": []
+      "refinement_aliases": [],
+      "opaque_reflected": [
+        "identityAtlasHom"
+      ],
+      "measures": [
+        "atlasMapOwner"
+      ]
     },
     {
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/Cartography/AtlasTransversalMap/Internal.hs",
@@ -9697,14 +9892,26 @@
         "AtlasTransversalMap",
         "AtlasTransversalMapInclusionFunctor"
       ],
-      "reflected": [],
-      "refinements": [],
+      "reflected": [
+        "atlasTransversalMapTransversal"
+      ],
+      "refinements": [
+        "atlasTransversalMap",
+        "identityAtlasTransversalMap",
+        "composeAtlasTransversalMaps",
+        "mapAtlasTransversalMapCoveredPageElement",
+        "atlasTransversalMapPreservesCoverage",
+        "mapAtlasTransversalMapData"
+      ],
       "lean_target": "Datra.Executable.AtlasTransversalMap",
       "coverage": "partial",
       "aliases": [],
       "embeddings": [],
       "predicates": [],
-      "refinement_aliases": []
+      "refinement_aliases": [],
+      "opaque_reflected": [
+        "identityAtlasTransversal"
+      ]
     },
     {
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/Cartography/ChainedDominionAtlas.hs",
@@ -11215,6 +11422,7 @@
       "types": [],
       "reflected": [],
       "refinements": [
+        "coveredPageElementOwnersAgree",
         "atlasCoveredByWitness",
         "atlasCoveredAt",
         "coverageWitnessBound",
@@ -11229,7 +11437,8 @@
       "embeddings": [],
       "predicates": [],
       "refinement_aliases": [],
-      "opaque_reflected": []
+      "opaque_reflected": [],
+      "measures": []
     },
     {
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/NaturalEncoding.hs",
@@ -11300,7 +11509,10 @@
       "types": [],
       "reflected": [],
       "refinements": [
-        "chartedPresentation"
+        "chartedPresentation",
+        "chartAtlas",
+        "retainChartedAtlas",
+        "chartAtlasMembership"
       ],
       "lean_target": "Datra.Executable.Charter",
       "coverage": "partial",
@@ -11311,7 +11523,11 @@
       "opaque_reflected": [
         "chartedAction",
         "atlasPresentationPagination",
-        "atlasPresentationAction"
+        "atlasPresentationAction",
+        "chartAtlas"
+      ],
+      "refined_instances": [
+        "AtlasDataConstruction ChartedDatum"
       ]
     },
     {
@@ -11337,6 +11553,7 @@
       "predicates": [],
       "refinement_aliases": [],
       "opaque_reflected": [
+        "atlasDataPresentation",
         "atlasConstructionPresentation"
       ],
       "refined_instances": []
@@ -11538,6 +11755,7 @@
         "CoalitionAction"
       ],
       "reflected": [
+        "coalitionActionTargetOwner",
         "coalitionActionMap",
         "mapCoalitionElement"
       ],
@@ -11545,6 +11763,7 @@
         "mapCanonicalCoalition",
         "coalitionActionMap",
         "coalitionAction",
+        "mappedCoalitionAction",
         "withCoalitionAction",
         "mapCoalitionElement",
         "withMappedCoalitionAction",
@@ -12576,10 +12795,13 @@
       "predicates": [],
       "refinement_aliases": [],
       "embeddings": [],
-      "refinements": [],
+      "refinements": [
+        "applyOwnedInsertion"
+      ],
       "variances": [],
       "refined_instances": [],
       "opaque_reflected": [
+        "applyInsertion",
         "ownedInsertionSourceOwner",
         "ownedInsertionTargetOwner",
         "ownedInsertionSource",

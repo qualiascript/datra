@@ -14,7 +14,6 @@ module Charter.Internal
   , chartCellData
   , chartedCellDataValue
   , chartedDatumValid
-  , chartAtlas
   , chartAtlasMap
   , chartCounit
   , chartMap
@@ -61,7 +60,7 @@ import Atlas
   , mapAtlasMorphismActionObject
   , materializeAtlasHom
   )
-import Atlas.Construction (ConstructedAtlasScope, constructAtlasData)
+import Atlas.Construction (ConstructedAtlasScope)
 import AtlasCoveredPageElement
   ( AtlasCoverageWitness, atlasCoverageWitness, withAtlasCoverageWitness
   , atlasCoveredByWitness, atlasCoveredPageElementWitness, withAtlasCoveredPageElement )
@@ -89,7 +88,7 @@ import AtlasTransversalMap
   , atlasTransversalMapTransversal
   , composeAtlasTransversalMaps
   )
-import Charter.LiquidInternal ()
+import Charter.LiquidInternal (chartAtlas)
 import Charter.Data
   ( ChartedCellData
   , ChartedDatum
@@ -128,18 +127,6 @@ type ChartedAtlasObject source =
       (AtlasObjectPaginationScope source) (AtlasObjectCellData source))
     (AtlasObjectPaginationScope source)
     (ChartedCellData source)
-
--- | Retain exactly the covered page elements in every Atlas cell.
--- ALIGN: CHARTER-ATLAS-INTERPRETATION.
-chartAtlas
-  :: Atlas atlasScope scope cellData origin final
-  -> Atlas
-       (ConstructedAtlasScope ChartedDatum atlasScope scope cellData)
-       scope
-       (ChartedCellData (AtlasObject atlasScope scope cellData))
-       origin
-       final
-chartAtlas = constructAtlasData
 
 -- ALIGN: CHARTER-COVERAGE-WITNESS.
 chartCoverageWitness

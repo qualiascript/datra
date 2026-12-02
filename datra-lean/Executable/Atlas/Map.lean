@@ -21,14 +21,20 @@ def atlasMap (X : Atlas)
         X.coverageWitnessCovers (FolioData.ValidElement.originElement X.pages) datum w = true}) : AtlasMap X :=
   ⟨FolioData.ValidElement.originElement X.pages, rfl, covers⟩
 
+-- ALIGN: ATLAS-MAP-EXTENT-COVERAGE.
+def extentCovered (value : AtlasMap X) (datum : X.cellData value.extent.val.cell) :
+    {covered : X.CertifiedCoveredElement // covered.val.source = value.extent} :=
+  ⟨X.atlasCoveredByWitness value.extent datum
+    (value.coversExtent datum).val (value.coversExtent datum).property.2, rfl⟩
+
+-- ALIGN: ATLAS-MAP-EXTENT-OWNER.
 def withExtent {Result : Sort*} (value : AtlasMap X)
     (useExtent : (owner : Atlas) → owner = X → (extent : owner.Element) →
+      extent = FolioData.ValidElement.originElement owner.pages →
       Dominion (owner.cellData extent.val.cell) →
-      (owner.cellData extent.val.cell → owner.CertifiedCoveredElement) → Result) : Result :=
-  useExtent X rfl value.extent (X.dataAt value.extent) (fun datum =>
-    X.atlasCoveredByWitness value.extent datum
-      (value.coversExtent datum).val
-      (value.coversExtent datum).property.2)
+      (owner.cellData extent.val.cell →
+        {covered : owner.CertifiedCoveredElement // covered.val.source = extent}) → Result) : Result :=
+  useExtent X rfl value.extent value.isOrigin (X.dataAt value.extent) value.extentCovered
 
 def toExtent (value : AtlasMap X) (source : X.Element) : source ⟶ value.extent :=
   source.toOrigin ≫ eqToHom value.isOrigin.symm
@@ -69,10 +75,26 @@ structure Hom (X Y : Atlas) where
 namespace Hom
 variable {X Y Z : Atlas}
 
+-- ALIGN: ATLAS-MAP-HOM-RETAINED-ARROW.
+theorem retained_hom (arrow : Atlas.Hom X Y) : (⟨arrow⟩ : Hom X Y).hom = arrow := rfl
+
+-- ALIGN: ATLAS-MAP-HOM-OWNED-DATA.
+def acceptedImage {SourceOwner TargetOwner : Type}
+    {X : AtlasAllocation SourceOwner} {Y : AtlasAllocation TargetOwner}
+    (f : Hom X.toAtlas Y.toAtlas) (source : X.toAtlas.Element) :
+    Atlas.Morphism.AcceptedImage X Y source := f.hom.materialize.acceptedImage source
+
 def identity (X : Atlas) : Hom X X := ⟨.identity⟩
 
 def comp (second : Hom Y Z) (first : Hom X Y) : Hom X Z :=
   ⟨AtlasHom.composeAtlasHoms second.hom first.hom⟩
+
+-- ALIGN: ATLAS-MAP-HOM-IDENTITY-ARROW.
+theorem identity_hom : (identity X).hom = AtlasHom.identity := rfl
+
+-- ALIGN: ATLAS-MAP-HOM-COMPOSITION-ARROW.
+theorem comp_hom (second : Hom Y Z) (first : Hom X Y) :
+    (comp second first).hom = AtlasHom.composeAtlasHoms second.hom first.hom := rfl
 
 def materialize (f : Hom X Y) : Atlas.Morphism X Y := f.hom.materialize
 
@@ -116,6 +138,9 @@ structure InclusionFunctor where
 def inclusionFunctor : InclusionFunctor :=
   ⟨fun {X} _ => ⟨X, rfl⟩, Hom.hom⟩
 
+-- ALIGN: ATLAS-MAP-CONSTRUCTOR-OWNER.
+theorem included_owner (value : AtlasMap X) : (inclusionFunctor.object value).val = X := rfl
+
 -- ALIGN: ATLAS-MAP-INCLUSION.
 theorem inclusion_interpretation {Y : Atlas} (source : AtlasMap X) (target : AtlasMap Y)
     (f : Hom X Y) :
@@ -131,6 +156,10 @@ structure AtlasTransversalMap (X Y : Atlas) where
 namespace AtlasTransversalMap
 variable {X Y Z : Atlas}
 
+-- ALIGN: ATLAS-TRANSVERSAL-MAP-RETAINED-ARROW.
+theorem retained_transversal (arrow : Atlas.Transversal X Y) :
+    (⟨arrow⟩ : AtlasTransversalMap X Y).transversal = arrow := rfl
+
 def hom (f : AtlasTransversalMap X Y) : AtlasMap.Hom X Y :=
   ⟨f.transversal.underlying.underlying.hom⟩
 
@@ -138,6 +167,17 @@ def identity (X : Atlas) : AtlasTransversalMap X X := ⟨.identity⟩
 
 def comp (second : AtlasTransversalMap Y Z) (first : AtlasTransversalMap X Y) :
     AtlasTransversalMap X Z := ⟨Atlas.Transversal.comp second.transversal first.transversal⟩
+
+-- ALIGN: ATLAS-TRANSVERSAL-MAP-COMPOSITION-ARROW.
+theorem comp_transversal (second : AtlasTransversalMap Y Z) (first : AtlasTransversalMap X Y) :
+    (comp second first).transversal =
+      Atlas.Transversal.comp second.transversal first.transversal := rfl
+
+-- ALIGN: ATLAS-TRANSVERSAL-MAP-OWNED-DATA.
+def acceptedImage {SourceOwner TargetOwner : Type}
+    {X : AtlasAllocation SourceOwner} {Y : AtlasAllocation TargetOwner}
+    (f : AtlasTransversalMap X.toAtlas Y.toAtlas) (source : X.toAtlas.Element) :
+    Atlas.Morphism.AcceptedImage X Y source := f.transversal.underlying.acceptedImage source
 
 def mapCovered (f : AtlasTransversalMap X Y) :
     X.CertifiedCoveredElement → Y.CertifiedCoveredElement := f.transversal.mapCovered

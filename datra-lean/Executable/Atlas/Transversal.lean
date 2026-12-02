@@ -1,6 +1,43 @@
 import Executable.Atlas.OrderedTransposal
 import Executable.Atlas.Coverage
 
+namespace Datra.Executable.TransposalPath
+
+/-- Coverage ownership follows the retained primitive, independently of any
+native expansion. This also preserves rejection of incompatible raw joins. -/
+-- ALIGN: ATLAS-TRANSVERSAL-NORMALIZED-COVERAGE-OWNERS.
+theorem coverage_normalized_owners {Object : Type*} {Primitive : Object → Object → Type*}
+    {Owner : Type*} (sourceOf targetOf : ∀ {X Y}, Primitive X Y → Owner)
+    {X M Y} (second : AtlasHom Primitive M Y) (first : AtlasHom Primitive X M) :
+    SameOwners @sourceOf @targetOf (AtlasHom.composeAtlasHoms second first) (.composite second first) := by
+  have expanded {A B : Object} (arrow : AtlasHom Primitive A B) :
+      arrow.expandPrimitives (fun action => .primitive action) = arrow := by
+    induction arrow <;> simp_all [AtlasHom.expandPrimitives]
+  simpa only [expanded] using normalized_expansion_owners
+    (fun action : Primitive _ _ => .primitive action) @sourceOf @targetOf first second
+
+-- ALIGN: ATLAS-TRANSVERSAL-COVERAGE-OWNED-COMPOSITION.
+theorem coverage_comp_owned {Object : Type*} {Primitive : Object → Object → Type*}
+    {Owner : Type*} (sourceOf targetOf : ∀ {X Y}, Primitive X Y → Owner)
+    {X M Y} (first : AtlasHom Primitive X M) (second : AtlasHom Primitive M Y) (owner : Owner)
+    (firstCompatible : OwnersCompatible @sourceOf @targetOf first)
+    (secondCompatible : OwnersCompatible @sourceOf @targetOf second)
+    (firstOwner : sourceOwner @sourceOf first = none ∨ sourceOwner @sourceOf first = some owner)
+    (secondOwner : sourceOwner @sourceOf second = none ∨ sourceOwner @sourceOf second =
+      some ((targetOwner @targetOf first).getD owner)) :
+    OwnersCompatible @sourceOf @targetOf (AtlasHom.composeAtlasHoms second first) ∧
+      (sourceOwner @sourceOf (AtlasHom.composeAtlasHoms second first) = none ∨
+        sourceOwner @sourceOf (AtlasHom.composeAtlasHoms second first) = some owner) := by
+  have recovered := targetEvidence_owner (Evidence := fun _ : Object => Owner)
+    @targetOf (fun {_} (value : Owner) => value) first owner
+  have joined := ownerCompatible_comp (Evidence := fun _ : Object => Owner)
+    @targetOf (fun {_} (value : Owner) => value) @sourceOf first second owner
+    firstCompatible secondCompatible firstOwner (by simpa only [recovered] using secondOwner)
+  have normalized := coverage_normalized_owners @sourceOf @targetOf second first
+  exact ⟨normalized.2.2.mpr joined.1, by simpa only [normalized.1] using joined.2⟩
+
+end Datra.Executable.TransposalPath
+
 namespace Datra.Executable.Atlas
 open CategoryTheory
 
@@ -129,6 +166,60 @@ def withAtlasTransversalCoveredImage {X Y : Atlas} {Result : Sort*}
   withAtlasTransversalCoveredAction f (fun forward => useImage (forward covered))
 
 namespace Transversal
+
+/-- Retain coverage primitives themselves, including those whose included
+native operation is an identity. -/
+def coverageSyntax {X Y : Atlas} : Transversal X Y → AtlasHom TransversalAction X Y
+  | .primitive action => .primitive action
+  | .identity => .identity
+  | .composite second first => .composite second.coverageSyntax first.coverageSyntax
+
+-- ALIGN: ATLAS-TRANSVERSAL-COVERAGE-SOURCE-OWNER.
+def coverageSourceOwner {X Y : Atlas} (arrow : Transversal X Y) : Option AtlasOwner :=
+  TransposalPath.sourceOwner (fun {X _} _ => atlasOwner X) arrow.coverageSyntax
+
+-- ALIGN: ATLAS-TRANSVERSAL-COVERAGE-TARGET-OWNER.
+def coverageTargetOwner {X Y : Atlas} (arrow : Transversal X Y) : Option AtlasOwner :=
+  TransposalPath.targetOwner (fun {_ Y} _ => atlasOwner Y) arrow.coverageSyntax
+
+def CoverageCompatible {X Y : Atlas} (arrow : Transversal X Y) : Prop :=
+  TransposalPath.OwnersCompatible (fun {X _} _ => atlasOwner X)
+    (fun {_ Y} _ => atlasOwner Y) arrow.coverageSyntax
+
+-- ALIGN: ATLAS-TRANSVERSAL-COVERED-TARGET-OWNER.
+def coveredTargetOwner {X Y : Atlas} (owner : AtlasOwner) (arrow : Transversal X Y) : AtlasOwner :=
+  arrow.coverageTargetOwner.getD owner
+
+def CoverageOwnedBy {X Y : Atlas} (owner : AtlasOwner) (arrow : Transversal X Y) : Prop :=
+  arrow.CoverageCompatible ∧
+    (arrow.coverageSourceOwner = none ∨ arrow.coverageSourceOwner = some owner)
+
+/-- Atlas indices fix the retained coverage owners. Only a tree of structural
+identities has no stored owners, in which case its two Atlas indices agree. -/
+theorem coverage_indexed_owners {X Y : Atlas} (arrow : Transversal X Y) :
+    arrow.CoverageCompatible ∧
+      ((arrow.coverageSourceOwner = none ∧ arrow.coverageTargetOwner = none ∧ X = Y) ∨
+        (arrow.coverageSourceOwner = some (atlasOwner X) ∧
+          arrow.coverageTargetOwner = some (atlasOwner Y))) := by
+  induction arrow with
+  | primitive action => exact ⟨trivial, Or.inr ⟨rfl, rfl⟩⟩
+  | identity => exact ⟨trivial, Or.inl ⟨rfl, rfl, rfl⟩⟩
+  | composite second first ih₂ ih₁ =>
+      rcases ih₁ with ⟨c₁, h₁⟩
+      rcases ih₂ with ⟨c₂, h₂⟩
+      rcases h₁ with ⟨s₁, t₁, rfl⟩ | ⟨s₁, t₁⟩ <;>
+        rcases h₂ with ⟨s₂, t₂, rfl⟩ | ⟨s₂, t₂⟩ <;>
+        simp_all [CoverageCompatible, coverageSourceOwner, coverageTargetOwner,
+          coverageSyntax, TransposalPath.OwnersCompatible,
+          TransposalPath.sourceOwner, TransposalPath.targetOwner]
+
+theorem coverage_owned {X Y : Atlas} (arrow : Transversal X Y) :
+    arrow.CoverageOwnedBy (atlasOwner X) ∧
+      arrow.coveredTargetOwner (atlasOwner X) = atlasOwner Y := by
+  rcases arrow.coverage_indexed_owners with ⟨compatible, empty | retained⟩
+  · rcases empty with ⟨source, target, rfl⟩
+    exact ⟨⟨compatible, Or.inl source⟩, by simp [coveredTargetOwner, target]⟩
+  · exact ⟨⟨compatible, Or.inr retained.1⟩, by simp [coveredTargetOwner, retained.2]⟩
 
 def underlying {X Y : Atlas} : Transversal X Y → OrderedTransposal X Y
   | .primitive action => action.ordered
@@ -266,6 +357,39 @@ def comp {X Y Z : Atlas} : Transversal Y Z → Transversal X Y → Transversal X
   | second, .identity => second
   | second, .composite middle first => .composite (comp second middle) first
   | second, first => .composite second first
+
+theorem coverageSyntax_comp {X M Y : Atlas} (second : Transversal M Y) (first : Transversal X M) :
+    (comp second first).coverageSyntax =
+      AtlasHom.composeAtlasHoms second.coverageSyntax first.coverageSyntax := by
+  induction first with
+  | identity => cases second <;> rfl
+  | primitive _ => cases second <;> rfl
+  | composite middle first ih _ =>
+      cases second <;> simp_all [comp, coverageSyntax, AtlasHom.composeAtlasHoms]
+
+theorem normalized_coverage_owners {X M Y : Atlas}
+    (second : Transversal M Y) (first : Transversal X M) :
+    (comp second first).coverageSourceOwner = (composite second first).coverageSourceOwner ∧
+    (comp second first).coverageTargetOwner = (composite second first).coverageTargetOwner ∧
+    ((comp second first).CoverageCompatible ↔ (composite second first).CoverageCompatible) := by
+  have retained := TransposalPath.coverage_normalized_owners
+    (fun {X _} _ => atlasOwner X) (fun {_ Y} _ => atlasOwner Y)
+    second.coverageSyntax first.coverageSyntax
+  simpa only [TransposalPath.SameOwners, coverageSourceOwner, coverageTargetOwner,
+    CoverageCompatible, coverageSyntax_comp, coverageSyntax] using retained
+
+theorem compose_coverage_owned {X M Y : Atlas} (owner : AtlasOwner)
+    (first : Transversal X M) (second : Transversal M Y)
+    (firstOwned : first.CoverageOwnedBy owner)
+    (secondOwned : second.CoverageOwnedBy (first.coveredTargetOwner owner)) :
+    (comp second first).CoverageOwnedBy owner := by
+  have joined := TransposalPath.coverage_comp_owned
+    (fun {X _} (_ : TransversalAction X _) => atlasOwner X)
+    (fun {_ Y} (_ : TransversalAction _ Y) => atlasOwner Y)
+    first.coverageSyntax second.coverageSyntax owner firstOwned.1 secondOwned.1 firstOwned.2
+    (by simpa only [coveredTargetOwner, coverageSourceOwner, coverageTargetOwner]
+          using secondOwned.2)
+  simpa only [CoverageOwnedBy, CoverageCompatible, coverageSourceOwner, coverageSyntax_comp] using joined
 
 -- ALIGN: ATLAS-TRANSVERSAL-IDENTITY.
 @[simp] theorem toSemantics_identity (X : Atlas) :

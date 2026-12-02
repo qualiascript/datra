@@ -27,7 +27,7 @@ verify-fixtures:
 	python3 scripts/check_fixtures.py
 
 verify-proof-guards:
-	python3 scripts/check_proof_guards.py $(if $(GUARD_FILTER),--filter '$(GUARD_FILTER)') $(if $(GUARD_INTERFACES),--interface-dir '$(GUARD_INTERFACES)')
+	python3 scripts/check_proof_guards.py $(if $(GUARD_FILTER),--filter '$(GUARD_FILTER)') $(if $(GUARD_INTERFACES),--interface-dir '$(GUARD_INTERFACES)') $(if $(GUARD_BATCH_SIZE),--batch-size '$(GUARD_BATCH_SIZE)')
 
 preprint-full:
 	$(MAKE) -C datra-docs preprint_full

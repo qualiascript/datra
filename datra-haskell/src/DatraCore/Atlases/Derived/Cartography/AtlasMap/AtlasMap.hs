@@ -22,6 +22,7 @@ module AtlasMap
   , withAtlasMapExtent
   , AtlasMapHom
   , atlasMapHom
+  , atlasMapHomUnderlying
   , identityAtlasMapHom
   , composeAtlasMapHoms
   , materializeAtlasMapHom
@@ -46,6 +47,7 @@ import AtlasMap.Internal
   , atlasMapRegionValid
   , atlasMapWitnessCovers
   , atlasMapHom
+  , atlasMapHomUnderlying
   , atlasMapHomPagination
   , atlasMapInclusionFunctor
   , atlasMapInclusionHom
@@ -60,7 +62,7 @@ import AtlasMap.Internal
   )
 
 import qualified AtlasMap.Internal as Internal (atlasMap)
-import Atlas (Atlas, AtlasObject, atlasPageElements, atlasAcceptsDatum)
+import Atlas (Atlas, AtlasObject, atlasPageElements, atlasAcceptsDatum, atlasOwner, atlasWitnessOwner)
 import AtlasCoveredPageElement (CoverageWitness, coverageWitnessCovers)
 import AtlasExtent (cellTraceValid)
 import PageElements (originPageElement)
@@ -68,12 +70,14 @@ import PageElements.Structure (PageElement, SomePageElement (..))
 
 -- | Preserve the origin and accepted-datum conditions through the exposed API.
 -- ALIGN: ATLAS-MAP-PUBLIC-CONSTRUCTION.
+-- ALIGN: ATLAS-MAP-CONSTRUCTOR-OWNER.
 {-@ atlasMap :: owner:Atlas a s d o f
       -> (forall object. source:{PageElement s object | cellTraceValid owner source
              && SomePageElement source == originPageElement (atlasPageElements owner)}
            -> datum:{d object | atlasAcceptsDatum owner source datum}
            -> {witness:CoverageWitness a s d | coverageWitnessCovers owner source datum witness})
-      -> AtlasMap (AtlasObject a s d) @-}
+      -> {result:AtlasMap (AtlasObject a s d) |
+           atlasWitnessOwner (atlasMapAtlas result) == atlasOwner owner} @-}
 atlasMap :: Atlas a s d o f
   -> (forall object. PageElement s object -> d object -> CoverageWitness a s d)
   -> AtlasMap (AtlasObject a s d)

@@ -44,10 +44,12 @@ class AtlasDataConstruction
 
 -- ALIGN: ATLAS-DATA-CONSTRUCTION.
 -- ALIGN: ATLAS-DATA-CONSTRUCTION-PAGINATION.
+{-@ opaque-reflect atlasDataPresentation @-}
 {-@ constructAtlasData :: AtlasDataConstruction construction
       => owner:Atlas a s d o f
       -> {value:Atlas (ConstructedAtlasScope construction a s d) s (construction a s d) o f |
-           atlasPagination value == atlasPagination owner} @-}
+           atlasPagination value == atlasPagination owner
+           && atlasDescription value == atlasDataPresentation owner} @-}
 constructAtlasData :: AtlasDataConstruction construction
   => Atlas a s d o f
   -> Atlas (ConstructedAtlasScope construction a s d) s (construction a s d) o f
