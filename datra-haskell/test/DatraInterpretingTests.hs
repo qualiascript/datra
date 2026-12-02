@@ -71,6 +71,7 @@ import DatraTypes.Module
 import DatraTypes.Scope
   ( DependentDeclarationBinding (..)
   )
+import Evaluation.Scope (sourceDependentDeclarationBinding)
 import DatraLanguage.Diagnostics.Interpreter
   ( AtlasMapFederationOperation (..)
   , AtlasMapFederationRefutation (..)
@@ -2531,9 +2532,9 @@ testPresentationBoundary = do
         (literalIdentifierExpression (SimpleIdentifierString "Seven"))
         [DeclarationVal]
         (natural 7)
-      selectedVal = interpretClosedExpression
-        (Begin [valDeclaration]
-          (IdentifierReference (SimpleIdentifierString "Seven")))
+      selectedVal = interpretClosedWithDeclarations
+        [sourceDependentDeclarationBinding valDeclaration]
+        (IdentifierReference (SimpleIdentifierString "Seven"))
       unsupportedVal = DependentDeclaration
         (IdentifierExpressionBody
           (AtlasMap [AsciiStringLiteral "A", AsciiStringLiteral "B"]))
@@ -2563,7 +2564,8 @@ testPresentationBoundary = do
           && Types.interpretedExplicitOrdinal selected
             == Types.interpretedExplicitOrdinal (Types.naturalValue 7)
       Left _ -> False)
-  case interpretClosedExpression (Begin [unsupportedVal] (natural 0)) of
+  case interpretClosedWithDeclarations
+      [sourceDependentDeclarationBinding unsupportedVal] (natural 0) of
     Left Types.InjectiveValueConstructionNotImplemented -> pure ()
     Left failure -> assertFailure
       ("non-simple val produced the wrong failure: " <> show failure)

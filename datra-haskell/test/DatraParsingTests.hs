@@ -1115,28 +1115,6 @@ regressionTests = do
       ])
   assertRejected "private argument names cannot be optional"
     "{_x? : Nat; y : Nat}"
-  let block = Begin
-        [ declarationEntry (AST.dependentArgumentType "a"
-            (Multiplication (natural 2) (natural 3)))
-        , declarationEntry (AST.dependentArgumentType "b" (natural 5))
-        ]
-        (Addition (IdentifierReference (SimpleIdentifierString "a")) (IdentifierReference (SimpleIdentifierString "b")))
-  assertParsed "begin newline bindings" "begin\n a : 2 * 3\n b : 5\nyield a + b" block
-  let assignedBlock = Begin
-        [ declarationEntry (AST.assignment "a" (natural 2) (natural 2))
-        , declarationEntry (AST.assignment "b" (natural 3) (natural 3))
-        ]
-        (Addition (ref "a") (ref "b"))
-  assertParsed "assignment infers a grouped begin block"
-    "my_val := (begin\n a := 2\n b := 3\nyield a + b)"
-    (AST.assignment "my_val" assignedBlock assignedBlock)
-  assertParsed "assignment specifies a grouped begin block"
-    "my_val : 5 := (begin\n a := 2\n b := 3\nyield a + b)"
-    (AST.assignment "my_val" (natural 5) assignedBlock)
-  assertParsed "optional assignment specifies a grouped begin block"
-    "my_val? : 5 := (begin\n a := 2\n b := 3\nyield a + b)"
-    (OptionalType
-      (AST.assignment "my_val" (natural 5) assignedBlock))
   assertParsed "an unmarked multiline sequence remains ordinary syntax"
     "my_val := 5 ~>\n a := 2\nyield a"
     (AtlasMap
@@ -1148,17 +1126,6 @@ regressionTests = do
   assertAstOutput "module remains an ordinary identifier"
     "module : Nat"
     (AST.dependentArgumentType "module" (ref "Nat"))
-  assertAstOutput "begin AST roundtrip" "begin a : 2 * 3; b : 5 yield a + b" block
-  assertParsed "let in begin"
-    "begin let x := 10 yield x"
-    (Begin [declarationEntry (modified DeclarationLet
-        (AST.assignment "x" (natural 10) (natural 10)))]
-      (IdentifierReference (SimpleIdentifierString "x")))
-  assertParsed "references are parsed independently of lexical lookup" "(begin x : 1 yield x), x"
-    (MapConcatenation (Begin
-        [declarationEntry (AST.dependentArgumentType "x" (natural 1))]
-        (IdentifierReference (SimpleIdentifierString "x")))
-      (IdentifierReference (SimpleIdentifierString "x")))
   assertParsed "let accepts an assigned declaration" "let x := 1"
     (modified DeclarationLet (AST.assignment "x" (natural 1) (natural 1)))
   assertParsed "val marks one assigned declaration" "val x := 1"
@@ -1571,30 +1538,6 @@ regressionTests = do
       (ref "true")
       (natural 1)
       (AST.minus (natural 2)))
-  let nextValue = FunctionApplication (ref "compute") (ref "input")
-      nextDeclaration = AST.assignment "next" nextValue nextValue
-  assertAstOutput
-    "a referenced named condition value becomes a local declaration"
-    ("if candidate >= (next : compute input) "
-      <> "then candidate else next")
-    (Begin
-      [declarationEntry nextDeclaration]
-      (AST.conditional
-        (AST.greaterOrEqual (ref "candidate") (ref "next"))
-        (ref "candidate")
-        (ref "next")))
-  assertAstOutput
-    "condition-local declarations are not comparison-specific"
-    "if valid (parsed : parse input) then parsed else fallback"
-    (Begin
-      [ declarationEntry
-          (let parsed = FunctionApplication (ref "parse") (ref "input")
-          in AST.assignment "parsed" parsed parsed)
-      ]
-      (AST.conditional
-        (FunctionApplication (ref "valid") (ref "parsed"))
-        (ref "parsed")
-        (ref "fallback")))
   assertAstOutput
     "an unreferenced named condition value remains a value"
     "if valid (parsed : parse input) then accepted else fallback"

@@ -9,6 +9,7 @@ import DatraTypes
   , FunctionFailure (NoApplicableFunctionAlternative)
   , ScopeProtection (..)
   , ScopeProtectionPolicy (..)
+  , InterpretedValue
   , InterpretingError
       ( AmbiguousStrictImport
       , InconsistentShadowing
@@ -22,11 +23,16 @@ import DatraTypes
   , interpretedInteger
   , makeAtlasMap
   , makeClosedExpression
+  , makeExpressionBlock
   , makeFunctionValue
   , makeFunctionSource
   , makeWithExpression
   , naturalValue
   , neverValue
+  , ReductionContext (UnrestrictedReduction)
+  )
+import DatraTypes.Evaluation
+  ( BlockExecutionResult (..)
   )
 import Rendering (renderInterpretedValue)
 import DatraLanguage.AST
@@ -43,9 +49,12 @@ import DatraLanguage.ContextualDeclaration
   , contextualSurfaceDeclaration
   )
 import Evaluation.Expression
-  ( interpretClosedExpression
+  ( evaluateExpressionInScope
+  , executeExpressionBlock
+  , interpretClosedExpression
   , interpretClosedWithExpression
   )
+import Evaluation.Scope (rootScope)
 import Evaluation.Scope.GenericProtection
 import Evaluation.Scope.Protection
 import Test.Tasty (TestTree, testGroup)
@@ -332,11 +341,10 @@ withExpressionTests = testGroup "structural with strict imports"
         Right value -> assertFailure
           ("expected strict overlap, received " <> renderInterpretedValue value)
   , testCase "a higher local declaration wins over overlap" $ do
-      let local = DependentDeclaration
-            (literalIdentifierExpression (SimpleIdentifierString "x"))
-            []
-            (natural 9)
-      assertWithValue "9" (withExpression (Begin [local] (ref "x")))
+      assertWithValue "9" (withExpression
+        (ScopedExpression
+          (AtlasMap [AST.assignment "x" (natural 9) (natural 9)])
+          (ref "x")))
   ]
   where
     withExpression body = makeWithExpression
@@ -358,50 +366,45 @@ withExpressionTests = testGroup "structural with strict imports"
 
 partBStandaloneTests :: TestTree
 partBStandaloneTests = testGroup "unified declaration scopes"
-  [ closedIntegerCase
+  [ closedScopeIntegerCase
       "scope construction does not evaluate an unused let implementation"
-      (Begin
-        [binding [DeclarationLet] "unused" (identifier "missing")]
-        (EllipsisNatural 1))
+      [[binding [DeclarationLet] "unused" (identifier "missing")]]
+      (EllipsisNatural 1)
       1
-  , closedFailureCase
+  , closedScopeFailureCase
       "a let implementation is evaluated when its member is selected"
-      (Begin
-        [binding [DeclarationLet] "selected" (identifier "missing")]
-        (identifier "selected"))
+      [[binding [DeclarationLet] "selected" (identifier "missing")]]
+      (identifier "selected")
       (UnknownIdentifier "missing")
-  , closedIntegerCase
+  , closedScopeIntegerCase
       "public this is an ordinary depth-zero declaration"
-      (Begin
-        [binding [] "inner" (EllipsisNatural 30)]
-        (ScopedExpression
-          (identifier "this")
-          (identifier "inner")))
+      [[binding [] "inner" (EllipsisNatural 30)]]
+      (ScopedExpression
+        (identifier "this")
+        (identifier "inner"))
       30
   , testCase "the public contextual declaration is def-marked" $
       case contextualSurfaceDeclaration ContextualThis of
         DependentDeclaration _ modifiers _ ->
           assertBool "this must remain protected"
             (DeclarationDef `elem` modifiers)
-  , closedFailureCase
+  , closedScopeFailureCase
       "a user declaration cannot replace public this"
-      (Begin
-        [ binding [] "this" (EllipsisNatural 99)
+      [[ binding [] "this" (EllipsisNatural 99)
         , binding [] "inner" (EllipsisNatural 30)
-        ]
-        (ScopedExpression
-          (identifier "this")
-          (identifier "inner")))
+        ]]
+      (ScopedExpression
+        (identifier "this")
+        (identifier "inner"))
       (InconsistentShadowing "this")
-  , closedFailureCase
+  , closedScopeFailureCase
       "a user declaration cannot replace private _this"
-      (Begin
-        [ binding [] "_this" (EllipsisNatural 99)
+      [[ binding [] "_this" (EllipsisNatural 99)
         , binding [] "inner" (EllipsisNatural 30)
-        ]
-        (ScopedExpression
-          (contextualAccessAt ContextualThis 0)
-          (identifier "inner")))
+        ]]
+      (ScopedExpression
+        (contextualAccessAt ContextualThis 0)
+        (identifier "inner"))
       (InconsistentShadowing "_this")
   , closedFailureCase
       "a user declaration cannot replace public it"
@@ -423,19 +426,19 @@ partBStandaloneTests = testGroup "unified declaration scopes"
             (contextualAccessAt ContextualIt 0)))
         (EllipsisNatural 7))
       (InconsistentShadowing "_it")
-  , closedIntegerCase
+  , closedScopeIntegerCase
       "private this selects an inherited contextual scope"
-      (Begin
-        [binding [] "middle" (EllipsisNatural 20)]
-        (Begin
-          [binding [] "inner" (EllipsisNatural 30)]
-          (ScopedExpression
-            (contextualAccessAt ContextualThis 1)
-            (identifier "middle"))))
+      [ [binding [] "middle" (EllipsisNatural 20)]
+      , [binding [] "inner" (EllipsisNatural 30)]
+      ]
+      (ScopedExpression
+        (contextualAccessAt ContextualThis 1)
+        (identifier "middle"))
       20
-  , closedFailureCase
+  , closedScopeFailureCase
       "private this rejects the first unavailable depth"
-      (Begin [] (contextualAccessAt ContextualThis 1))
+      [[]]
+      (contextualAccessAt ContextualThis 1)
       (FunctionEvaluationFailed NoApplicableFunctionAlternative)
   , closedIntegerCase
       "opening a named map installs an ordinary declaration"
@@ -446,23 +449,20 @@ partBStandaloneTests = testGroup "unified declaration scopes"
             (Just (EllipsisNatural 5))])
         (identifier "opened"))
       5
-  , closedIntegerCase
+  , closedScopeIntegerCase
       "an equal replacement is shadowing-consistent"
-      (Begin
-        [binding [DeclarationDef] "locked" (EllipsisNatural 1)]
-        (Begin
-          [binding [] "locked" (EllipsisNatural 1)]
-          (identifier "locked")))
+      [ [binding [DeclarationDef] "locked" (EllipsisNatural 1)]
+      , [binding [] "locked" (EllipsisNatural 1)]
+      ]
+      (identifier "locked")
       1
-  , closedFailureCase
+  , closedScopeFailureCase
       "shadowing checks every protected outer declaration layer"
-      (Begin
-        [binding [DeclarationDef] "locked" (EllipsisNatural 1)]
-        (Begin
-          [binding [DeclarationDef] "locked" (EllipsisNatural 2)]
-          (Begin
-            [binding [] "locked" (EllipsisNatural 2)]
-            (identifier "locked"))))
+      [ [binding [DeclarationDef] "locked" (EllipsisNatural 1)]
+      , [binding [DeclarationDef] "locked" (EllipsisNatural 2)]
+      , [binding [] "locked" (EllipsisNatural 2)]
+      ]
+      (identifier "locked")
       (InconsistentShadowing "locked")
   ]
 
@@ -492,6 +492,45 @@ closedFailureCase name expression expected = testCase name $
     Left failure -> assertEqual name expected failure
     Right value -> assertFailure
       ("unexpected value: " <> renderInterpretedValue value)
+
+closedScopeIntegerCase
+  :: String
+  -> [[DependentDeclaration Expression Expression]]
+  -> Expression
+  -> Integer
+  -> TestTree
+closedScopeIntegerCase name layers expression expected = testCase name $
+  case executeScopeLayers layers expression of
+    Left failure -> assertFailure ("unexpected failure: " <> show failure)
+    Right value -> assertEqual "integer value"
+      (Just expected) (interpretedInteger value)
+
+closedScopeFailureCase
+  :: String
+  -> [[DependentDeclaration Expression Expression]]
+  -> Expression
+  -> InterpretingError
+  -> TestTree
+closedScopeFailureCase name layers expression expected = testCase name $
+  case executeScopeLayers layers expression of
+    Left failure -> assertEqual name expected failure
+    Right value -> assertFailure
+      ("unexpected value: " <> renderInterpretedValue value)
+
+executeScopeLayers
+  :: [[DependentDeclaration Expression Expression]]
+  -> Expression
+  -> Either InterpretingError InterpretedValue
+executeScopeLayers layers expression = go (rootScope expression) layers
+  where
+    go scope [] = evaluateExpressionInScope scope expression
+    go scope [declarations] = blockExecutionValue <$>
+      executeExpressionBlock UnrestrictedReduction scope []
+        (makeExpressionBlock [] declarations expression)
+    go scope (declarations : remaining) = do
+      result <- executeExpressionBlock UnrestrictedReduction scope []
+        (makeExpressionBlock [] declarations (EllipsisNatural 0))
+      go (blockExecutionCompletedScope result) remaining
 
 scopeProtectionTests :: TestTree
 scopeProtectionTests =
