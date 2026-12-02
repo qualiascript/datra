@@ -30,14 +30,25 @@ datra.(
 ```
 
 The outer block yields a declaration family containing `Std`. `Std` is a source
-declaration whose implementation constructs and executes the inner block when
-the declaration is materialized. It is neither a namespace wrapper nor the
-already-yielded value of that block.
+declaration whose implementation constructs the inner block. Ordinary
+declaration evaluation leaves that block as a value. The module import
+mechanism is solely responsible for executing it during import preparation.
+Unqualified import opens the resulting inner family; qualified import retains
+the complete `Std` declaration around the resulting value. `Std` is neither a
+filename-derived namespace nor the already-yielded value of that block before
+import preparation.
 
 Gate 1 finishes the shared machinery without loading a bundled library. Gate 2
-supplies `datra` explicitly to `std.datra` and verifies that parsing, block
-execution, singleton import, and `Std` materialization succeed before unresolved
-`let_body` stops evaluation.
+supplies `datra` explicitly to `std.datra` and verifies parsing, outer block
+execution, singleton/single-name unqualified selection, and entry into `Std`
+import preparation before unresolved `let_body` stops evaluation.
+
+The tree is partway through this cutover. Structural DatraTypes ownership,
+ordinary resource parsing, explicit evaluation/execution entry points, the
+minimal prepared-module record, and removal of core `Begin`/`WithScopes` are
+already present. The remaining plan below starts from that tree. It must delete
+the surviving compatibility paths rather than recreate abstractions already
+removed.
 
 ## Foundation to preserve
 
@@ -63,7 +74,11 @@ The remaining work must use these existing abstractions:
 - `WithExpression` is private-constructor structural DatraTypes data. It is not
   an AST form, interpreted-value form, type value, presentation, host
   declaration, or native hook. `with_body` resolves to nothing and stays that
-  way.
+  way. A direct application-layer evaluator may consume an explicitly
+  constructed `WithExpression`; this does not expose `with` to Datra source.
+- Runtime `StrictImport` and `AmbiguousStrictImport` remain solely for that
+  direct evaluator. Strict-import syntax-candidate machinery and
+  `AmbiguousStrictSyntaxImport` do not.
 - Presentation is owned by `ValPresentation` or `ASTPresentation`. The central
   selector may use the private legacy allowlist only for pre-Gate-1 values.
 
@@ -75,7 +90,7 @@ execution-mode type.
 
 ### Structural closure data
 
-Add this DatraTypes structure with a private constructor:
+Use the existing DatraTypes structure with its private constructor:
 
 ```text
 ClosedExpression
@@ -104,7 +119,7 @@ constructor. `ClosedExpression` and `ExpressionBlock` share one application-laye
 capture algorithm and one set of capture invariants. They do not need a new sum
 type merely to share code.
 
-Add this separate DatraTypes structure with a private constructor:
+Use the existing separate DatraTypes structure with its private constructor:
 
 ```text
 WithExpression
@@ -115,9 +130,9 @@ WithExpression
 
 Its smart constructor normalizes its operands and body. It contains syntax only:
 no `Scope`, import policy, evaluated operand, callback, cache, presentation, or
-host identity. Its entire public surface is the opaque type,
+host identity. Its entire DatraTypes public surface is the opaque type,
 `makeWithExpression`, and the two field projections above. Gate 1 does not make
-it executable or add it to `ValueForm`,
+it a source-level executable form or add it to `ValueForm`,
 `ValueSemantics`, `CanonicalResult`, the canonical AST, or DatraHost. Direct
 DatraTypes tests cover construction, normalization, equality, and ordering. It
 has no Datra specification, subfederation, optional-name, or `of` surface in
@@ -125,16 +140,42 @@ this gate; do not add placeholder operations for them. A later `with_body`
 implementation can add the application boundary it needs without reviving an
 AST-owned semantic form.
 
+The application layer retains direct evaluation of an explicitly constructed
+`WithExpression`. It evaluates each explicitly supplied operand; when an
+operand produces an `ExpressionBlock`, the `WithExpression` evaluator executes
+exactly that block, then requires a `DependentDeclarationFamily` on the result.
+A non-block operand is required to carry the family directly. It imports the
+complete declarations from every family unqualified, without a singleton or
+single-name restriction, and evaluates the body. Each operand family is one
+strict peer layer. Reuse the existing runtime strict-overlap resolution: do not
+reject an unused overlapping declaration at import time, but reject an
+expression as soon as resolving it finds equally applicable declarations from
+multiple peer families. A higher local declaration still wins. Preserve these
+four semantic cases in direct evaluator tests:
+
+- an unused overlapping name is accepted;
+- disjoint members beside an overlap remain available;
+- using the overlap reports `AmbiguousStrictImport`; and
+- a higher local declaration wins over the overlap.
+
+Also cover one operand family containing several declarations and one complete
+dependent declaration defining several names. Neither is a cardinality error
+for `WithExpression`.
+
 Delete `WithScopes`, `WithScopesValue`, and `WithScopesForm` and all of their
 normalization, lowering, traversal, canonical parsing, rendering,
 pretty-printing, syntax-rewriting, evaluation, property-generator, and fixture
-paths. With no executable `with` path, also delete `StrictImport`,
-`AmbiguousStrictImport`, `AmbiguousStrictSyntaxImport`, and the syntax-rewriter
-provisional-candidate machinery whose only purpose is strict peer imports. Do
-not retain these for a future host implementation.
+paths. With no source-level `with` path, delete `AmbiguousStrictSyntaxImport`
+and the syntax-rewriter provisional-candidate machinery whose only purpose is
+strict peer syntax imports. Do not preserve syntax-level strict imports for a
+future host implementation. Retain the runtime strict layer and runtime
+ambiguity diagnostic only because the direct `WithExpression` evaluator uses
+them now. Before deleting any syntax-side strict branch, verify it is not the
+implementation of the runtime overlap resolution just described; delete by
+consumer, not by similar naming.
 
-Move `FunctionSource` out of `DatraLanguage.AST` and into DatraTypes. It becomes
-a small structural source algebra:
+`FunctionSource` now lives in DatraTypes rather than `DatraLanguage.AST`. Keep
+it as this small structural source algebra:
 
 ```text
 FunctionSource
@@ -190,9 +231,9 @@ from a map.
 
 This replaces the current closure reconstruction. Delete its generated private
 references, prefixing, grouped child scopes, and source-placement flags rather
-than adapting them to produce `ClosedExpression`. If `DependencyAddress` or
-`dependentDeclarationBindingOrigin` has no remaining consumer after roots are
-captured directly, remove it as part of that cutover.
+than adapting them to produce `ClosedExpression`. `DependencyAddress` and
+`dependentDeclarationBindingOrigin` are already absent; do not reintroduce
+either as the collector is replaced.
 
 ### Declared `begin`
 
@@ -217,7 +258,7 @@ Raw and canonical parsing both produce unresolved syntax and use the ordinary
 syntax rewriter with an explicitly supplied `datra` binding. There is no parser
 fallback to a core block constructor.
 
-After connection, delete all core ownership of `begin`:
+Core ownership of `begin` has been removed. Keep all of these absent:
 
 ```text
 Expression.Begin
@@ -250,8 +291,8 @@ parentheses.
 The parser does not inspect the first token, require an outer parenthesis,
 classify a resource envelope, or synthesize `begin`/`yield`.
 
-Create exactly two application entry points over the same evaluator and
-installed scope:
+Keep exactly two application entry points over the same evaluator and installed
+scope:
 
 ```text
 evaluate expression
@@ -270,9 +311,12 @@ This is a thin entry-point split over the existing evaluator and
 
 The block requirement uses one general typed failure, including the actual
 value kind. Delete `ModuleRequiresBlock` and any command- or module-specific
-block recognition once their callers use this boundary. `demandValue` remains
-an internal operation for operands which intentionally demand at most one block
-layer; it is not a resource execution policy.
+block recognition once their callers use this boundary. Delete `demandValue`
+entirely. An `ExpressionBlock` is an ordinary value everywhere except an
+explicit execution boundary; function operands, arguments, scoped operands,
+opening, rendering, and ordinary evaluator helpers must not execute it
+implicitly. Direct `WithExpression` evaluation is itself an explicit execution
+boundary for the operands supplied to it.
 
 The CLI reuses the existing source input, module, standard-library, locale, and
 output option parsers. It adds no mode flag or second parsing pipeline:
@@ -306,32 +350,98 @@ and CLI tests use execution.
 5. returns `{ value, completedScope }`.
 
 `completedScope` is only for lexical execution, closure capture, and handoff. It
-is never an export surface. Resource execution and ordinary demand each execute
-at most one block layer, but only resource execution requires the initial value
-to be a block.
+is never an export surface. There is no ordinary demand operation.
 
-Create one application-layer value-opening operation:
+There are exactly three owners of block execution:
+
+1. the resource execution entry point evaluated an expression and requires the
+   result to be an `ExpressionBlock`; or
+2. a direct `WithExpression` evaluator is consuming an explicitly supplied
+   operand as an import source; or
+3. the module import mechanism is preparing a selected declaration for import
+   and that declaration's implementation evaluates to an `ExpressionBlock`.
+
+Ordinary declaration resolution is not the second boundary. It evaluates or
+applies the declaration implementation and returns the resulting value
+unchanged, including an `ExpressionBlock`. Remove the current declaration-site
+call to `demandValue` without replacing it. Module import owns the explicit
+one-block execution needed to prepare a block-backed declaration such as `Std`.
+Unqualified import opens the yielded family; qualified import installs that
+yielded value behind the complete outer declaration. If that block yields
+another block, unqualified opening rejects it while qualified import retains it
+as the outer declaration's value.
+
+The direct `WithExpression` evaluator implements its one-block rule at its own
+operand boundary. It does not share a generic demand helper with module
+preparation or resource execution. If the executed operand block yields another
+block, family extraction rejects that second block as non-openable.
+
+Keep one application-layer value-to-declarations boundary:
 
 ```text
-evaluate operand
-  -> demand at most one ExpressionBlock
-  -> require DependentDeclarationFamily on the yielded value
-  -> materialize complete DependentDeclarationBinding values
-  -> install one explicit import layer
+declarations for value
+  -> require DependentDeclarationFamily directly on that value
+  -> enumerate complete DependentDeclarationBinding values
 ```
 
-Evaluation, syntax rewriting, scoped expressions, and modules use it. Failures
-remain typed; no caller converts them to absence. Scoped expressions use
-preferential import. There is no strict peer-import mode in Gate 1.
+Callers own evaluation and then pass the resulting value to this boundary.
+Scope-opening callers install the returned bindings as one explicit layer;
+module preparation transforms selected bindings before atomic installation.
+Failures remain typed; no caller converts them to absence. Scoped expressions
+use preferential import. The direct `WithExpression` evaluator uses the same
+family extraction with runtime `StrictImport`, without adding a source-syntax
+opening mode. Do not add a second map-to-declaration or namespace-opening path.
 
-Opening a block which yields `4` therefore attempts to open `4` and reports the
-same non-openable-value error as every other consumer. The completed scope and
-non-yielded locals are irrelevant.
+Ordinary scoped opening of an `ExpressionBlock` therefore rejects the block
+itself as non-openable; it does not execute it and then inspect the yielded
+value. Direct `WithExpression` and module preparation perform their explicit
+one-block consumption before calling the family boundary. The completed scope
+and non-yielded locals are never declaration exports.
+
+### Syntax-rewriting environments
+
+Delete `rewriteScope`, `RewriteLocus`, and `stackRewriteScope`. Scope is not a
+property that can be recomputed generically from an arbitrary expression/locus
+pair. The rewrite machine already knows whether it is entering a structural
+child, accepting an expansion, or resuming after a finalized child; those
+transitions own the environment they need.
+
+The replacement is structural and has no generic scope callback:
+
+- the root uses the supplied environment unchanged;
+- an accepted candidate expansion keeps the current environment;
+- `AtlasMap` and `MapSequence` establish their block-wide `let` declarations
+  once before child traversal, then publish ordinary declarations as finalized
+  children advance;
+- `FunctionBody` explicitly enters its declaration frame and predeclares its
+  block-wide `let` declarations before traversing parameters and result;
+- the body edge of `MaybeThen` explicitly enters its declaration frame; and
+- `ScopedExpression` rewrites its source in the enclosing environment, then at
+  the existing fallible finalized-child/publication boundary evaluates that
+  finalized source, requires its declaration family directly, installs one
+  preferential layer, and traverses the body in the opened environment.
+
+Do not make a replacement `rewriteScope` fallible. Use the fallible boundary
+which already processes a finalized child and can advance the parent's
+environment. A failed authoritative scoped open must return the existing typed
+rewrite/declaration failure; it must not silently keep the enclosing scope.
+Keep speculative candidate typing as `Maybe`: it answers whether a candidate
+can type-check, not whether an authoritative scope transition succeeded.
+
+Delete `openDependentDeclarationScope`. Also delete
+`declaredCandidatesFor.scopedCandidates`: a `ScopedExpression` body is
+traversed once in its opened environment, so enumerating a second synthetic
+qualified application path is duplicate semantics.
 
 ### Recreated module boundary
 
-Delete current module preparation and installation before adding the
-replacement. Do not adapt it in place.
+The minimal prepared-module record now exists. Treat it as the replacement
+boundary, not as permission to retain the old loader around it. Disconnect and
+delete old preparation, namespace/export-scope reconstruction, standard-library
+bypasses, and duplicate installation paths before completing behavior through
+this record. Moving `prepareModule` out of the oversized evaluator module into
+a focused application-layer module is file ownership, not a new module
+abstraction.
 
 The replacement stores only:
 
@@ -347,13 +457,39 @@ Preparation receives an explicit base and one ordinary source expression,
 executes it through the shared resource boundary, and opens only its yielded
 value through the shared family operation.
 
-- `UnqualifiedModuleImport` requires exactly one yielded declaration.
-- `QualifiedModuleImport` accepts zero, one, or many and installs all of them.
+- `UnqualifiedModuleImport` requires exactly one yielded dependent declaration,
+  and that declaration must define exactly one name. It evaluates that
+  declaration through its captured environment, explicitly executes one block
+  if evaluation returns an `ExpressionBlock`, requires a declaration family on
+  the resulting value, and installs that resulting family's complete
+  declarations unqualified. Zero declarations, multiple declarations, or a
+  declaration which defines multiple names are rejected.
+- `QualifiedModuleImport` accepts zero, one, or many yielded dependent
+  declarations, including declarations which define multiple names. It
+  evaluates every yielded declaration through its captured environment,
+  explicitly executes one block when a declaration evaluation returns an
+  `ExpressionBlock`, and retains each complete outer declaration around its
+  evaluated result. It installs those prepared outer declarations under their
+  declared names rather than opening each result's family.
 
-Both preserve complete heads, modifiers, captures, syntax, and provenance.
-Neither derives a name from the filename, inspects block locals, opens named-map
-members, or stores a namespace/export scope. Imports fold in request order and
-one module installs atomically.
+These transformations belong to module preparation and occur before atomic
+installation; ordinary declaration lookup never performs them. A non-block
+declaration result is used unchanged. If an executed block yields another
+block, unqualified import rejects it as non-openable, while qualified import
+retains it as the outer declaration's value.
+
+Both modes preserve the complete heads, modifiers, captures, syntax, identity,
+and provenance appropriate to what they install. Neither derives a name from
+the filename, inspects block locals, opens named-map members, or stores a
+namespace/export scope. Imports fold in request order and one module installs
+atomically.
+
+The loader receives its base visibility from the caller. It must not hardcode
+`NoStandardLibrary`. Each requested module is prepared with the same explicit
+base plus declarations from earlier requested modules, so request order has one
+meaning in both rewriting and installation. Gate-level tests may call the
+lower-level preparation boundary with an explicitly constructed base instead of
+loading bundled fixtures.
 
 Module identity remains only for locating input, deduplication, request order,
 and diagnostics.
@@ -364,139 +500,212 @@ Gate 1 is one production cutover. These are implementation/test checkpoints,
 not permission to retain both semantic paths. Gate 1 tests explicitly construct
 their environment and never load `std.datra` or another bundled library.
 
-### 1. Structural ownership and AST cleanup
+Net deletion is part of the gate. Each explicit local rule must replace and
+delete a broader compatibility path in the same checkpoint; do not leave a
+generic wrapper behind for hypothetical callers. Most of the expected line-count
+drop comes from the evaluator demand path, rewrite-scope machinery, old closure
+state, module-loader duplication, renderer adapters, and stale tests after their
+replacement coverage is in place.
 
-1. Add private-constructor `ClosedExpression`, the DatraTypes `FunctionSource`
-   algebra, and private-constructor `WithExpression`.
-2. Add pure function-source projection tests and direct `WithExpression`
-   normalization/identity tests.
-3. Delete the complete `WithScopes` AST, canonical, rewriting, evaluation, and
-   test surface.
-4. Delete strict-import scope policy, lookup, syntax-candidate, diagnostics, and
-   tests once the `WithScopes` consumers are gone.
+### 1. Lock structural ownership and remove host conveniences
 
-Search gates prove that `WithScopes`, `WithScopesValue`, `WithScopesForm`,
-`StrictImport`, `AmbiguousStrictImport`, and `AmbiguousStrictSyntaxImport` are
-absent. `WithExpression` is exported only as structural DatraTypes data and has
-no `ValueForm`, semantic-result, presentation, parser, evaluator, or host path.
+The DatraTypes structures and removal of core `Begin`/`WithScopes` have landed.
+Do not reimplement them. First make the remaining ownership boundary exact:
 
-### 2. Structural closure and declared syntax
+1. Keep `WithExpression` structural and opaque, with only its direct internal
+   evaluator outside DatraTypes.
+2. Preserve runtime `StrictImport` and `AmbiguousStrictImport` for the four
+   direct semantic tests above.
+3. Delete `AmbiguousStrictSyntaxImport`, provisional strict syntax candidates,
+   and strict-candidate scheduler branches.
+4. Reduce DatraHost's public application surface to the ordinary complete
+   `datraDeclaration` binding. Delete `installDatraDeclaration` and
+   `datraScope`; callers install the binding through the same declaration path
+   as any other supplied value. Do not add `explicitDatraScope`, a special
+   scope kind, or a name-aware bootstrap branch.
 
-1. Replace closure collection with root-preserving structural capture.
-2. Use the collector to construct `ExpressionBlock` from hook captures.
-3. Route parser tests through an explicitly installed `datra` binding.
-4. Connect declared `begin`, then delete core `Begin` and current closure
-   reconstruction in the same production cutover.
+Search gates prove that core `Begin`, `WithScopes`, and all generated closure
+alias helpers remain absent; `AmbiguousStrictSyntaxImport` is absent; runtime
+strict imports have only the direct `WithExpression` consumer; and DatraHost
+does not construct or install a privileged scope.
+
+### 2. Establish explicit block consumers and remove implicit demand
+
+1. Connect direct `WithExpression` operands to a local explicit one-block
+   consumption case, keeping each resulting family as a separate strict peer
+   layer.
+2. Implement the two module-preparation rules at the module boundary:
+   singleton/single-name evaluation followed by family opening for unqualified
+   import, and evaluation of every complete outer declaration for qualified
+   import. Both explicitly consume one block result when present.
+3. At the retained-source declaration boundary, return the implementation or
+   applied implementation result unchanged. Do not add a replacement helper.
+4. Remove `demandValue` from declaration application, ordinary function
+   application, operands, scoped expressions, opening, closed-expression
+   helpers, and the old `WithExpression` path; then delete it.
+5. Migrate callers to `evaluateExpressionInScope` or
+   `executeExpressionInScope` and delete ambiguous `interpret*` wrappers whose
+   only distinction was permissive demand.
+6. Keep `executeExpressionBlock` as the single executor and verify that explicit
+   resource execution, direct `WithExpression` operand consumption, and module
+   import call it rather than duplicate its logic.
+7. Make the shared family-opening boundary accept an already evaluated value
+   and require the family directly.
+
+Focused tests cover blocks remaining values in ordinary function/operand and
+scoped-expression positions, direct family requirements for non-block import
+sources, a block-backed retained declaration remaining a block under ordinary
+resolution, one execution by the resource boundary, one execution of an
+explicit block operand by direct `WithExpression`, one execution during module
+import, a non-singleton/multi-name `WithExpression` operand, and a nested yielded
+block remaining a value. Keep the four strict-import tests as direct
+`WithExpression` evaluator tests.
+
+### 3. Make rewrite environments structural
+
+1. Move root, expansion, lexical-frame, block-wide-`let`, and child-publication
+   transitions into the rewrite scheduler states which own those events.
+2. Implement finalized-source opening for `ScopedExpression` at the existing
+   fallible child-publication boundary.
+3. Delete `rewriteScope`, `RewriteLocus`, `stackRewriteScope`,
+   `openDependentDeclarationScope`, and
+   `declaredCandidatesFor.scopedCandidates` together.
+4. Delete the marked external `normalizeExpression` and
+   `obsoleteNormalizeRewrittenSequence` seams by making candidate expansion and
+   ordinary traversal construct the final sequence shape directly.
+5. Fix declaration-template matching only where the declared `begin` path
+   exposes generic matcher defects: programmatic optional interpolation must
+   branch both present and absent forms, and logical line breaks must count as
+   token whitespace for literal matching. Do not hardcode `begin`, add a parser
+   fallback, or restore a core constructor.
+
+Tests cover root and child environment identity, block-wide `let`, function and
+`MaybeThen` frames, preferential scoped opening, failure instead of silent
+scope fallback, optional empty/single-declaration `begin`, and multiline
+declared `begin`.
+
+### 4. Replace closure collection from the roots
+
+1. Replace the current collector with root-preserving structural capture using
+   a collector-private scoped declaration identity.
+2. Use the same collector for `ClosedExpression` and `ExpressionBlock` without
+   adding a shared sum type.
+3. Delete `closureSelfReferencedInDefinition`, its `inDefinition` plumbing,
+   `selfIncludesDependencies`, and
+   `contextualLevelIncludesDependencies` if their only remaining role is the
+   ignored closure-placement path.
+4. Do not revive public `DependencyAddress` or declaration-name prefixing to
+   solve identity. The current `BindingDependency String Expression` key can
+   collide for identical declarations in distinct scopes; fix that inside the
+   collector with opaque scoped identity.
 
 Tests cover capture-free and captured presentation, application/specification
-composition, optional empty and single-declaration blocks, exact capture arity,
-retained `Std.Int`, shared `Std` prefixes, source position, block-wide `let`,
-recursion, mutual recursion, transitive/private dependencies, and `_this`/`_it`
-depth. They assert that no generated alias or synthetic child scope appears.
+composition, retained `Std.Int`, one capture for a shared `Std` root, source
+position, block-wide `let`, recursion, mutual recursion, transitive/private
+dependencies, and `_this`/`_it` depth. They assert that no generated alias,
+flattened qualified member, or synthetic child scope appears.
 
-### 3. Uniform resources, execution, and opening
+### 5. Finish the focused resource and renderer cutover
 
-1. Tighten `executeExpressionBlock` to the isolation and one-yield rules.
-2. Add the evaluation-only and block-required execution entry points; migrate
-   their callers and delete ambiguous top-level `interpret*` wrappers.
-3. Keep internal `demandValue` to one block layer, never as resource policy.
-4. Reuse end-delimited element/sequence parsing for one ordinary resource
-   expression, with no added `SyntaxBoundary`, outer-parenthesis requirement,
-   or implicit block.
-5. Add the source `eval` CLI command by reusing existing input and environment
-   preparation; route `build` and canonical-AST `interpret` through execution.
-6. Replace `openDependentDeclarationScope` with typed shared opening.
-7. Route scoped evaluation and syntax rewriting through it, then delete
-   direct-family and named-map alternatives which bypass it.
+1. Keep raw source as one end-delimited ordinary expression and remove any
+   remaining helper/test assumption that written parentheses select behavior.
+2. Route `eval` through evaluation and `build` plus canonical-AST `interpret`
+   through execution.
+3. Update the focused CLI cases and canonical/source goldens now: `eval 7` and
+   `eval (7)` agree; `build 7` and `build (7)` fail with the same block-required
+   error; `build begin yield 7` executes once; source and canonical execution
+   agree.
+4. Make test helpers choose evaluation or execution explicitly instead of
+   wrapping expressions in parentheses or programs in an implicit `begin`.
+5. Keep one typed successful-value rendering path. Privatize
+   `renderSelectedPresentation`; remove the test-only
+   `renderInterpretedValueAsNewlineMap` compatibility path and its legacy
+   newline storage; retain a clearly diagnostic-only string adapter only where
+   diagnostics independently need one.
+6. Narrow or hide the public `mapInterpretedForm` surface after its remaining
+   branch-preserving consumer has an appropriately scoped operation.
 
-Tests cover scalar and `this` yields, omission of non-yielded locals, capture
-visibility without membership in `this`, ambient isolation, lazy block-backed
-declarations, nested-block one-layer demand, preferential shadowing,
-syntax/value agreement, and failure when a block yields `4`.
+Do not migrate broad bundled-module fixtures merely to make unrelated suites
+green while this implementation is in flux. In particular, defer mass changes
+to old `Std.(yield ...)` envelopes and namespace-shaped expectations. Focused
+CLI/golden changes are in scope because they directly specify the new resource
+contract.
 
-CLI and parser tests prove that `eval 7` and `eval (7)` agree; `build 7` and
-`build (7)` fail with the same block-required error; `build begin yield 7`
-executes once; and source/canonical-AST execution agree. Test helpers select
-evaluation or execution explicitly and never add outer parentheses to choose a
-mode.
+### 6. Clean and integrate the recreated module flow
 
-### 4. Delete and recreate modules
+1. Move preparation behind the minimal `PreparedModule` boundary and delete
+   duplicate/legacy preparation, installation, export-scope, and std-content
+   bypass paths.
+2. Pass caller visibility into module loading instead of hardcoding
+   `NoStandardLibrary`.
+3. Preserve the mode-specific preparation behavior established in step 2 while
+   moving it out of the oversized evaluator module; do not introduce a second
+   preparation abstraction.
+4. Prepare requested modules against the explicit base plus earlier requested
+   modules, execute each source through the shared resource executor, and
+   enumerate only the yielded value's family.
+5. Install the fully prepared declarations atomically in request order. No
+   ordinary declaration-resolution path may perform import preparation.
 
-1. Disconnect and delete current preparation/installation and the std parser
-   bypass.
-2. Introduce the minimal `PreparedModule` above.
-3. Prepare through the shared executor and value opener.
-4. Install complete declarations atomically in request order.
+Focused Gate 1 tests construct explicit bases and cover unqualified zero,
+plural, and multi-name rejection; unqualified single-name evaluation and inner
+family opening; qualified empty/single/plural and multi-name evaluation;
+non-family and scalar rejection where the selected mode requires opening;
+non-yielded-local omission; block-backed import preparation; retained outer
+heads, modifiers, and private captures in qualified mode; ordered imports;
+atomic failure; and filename independence. Broad bundled-library fixture
+migration waits for Gate 2 unless a fixture is needed to prove one of these
+boundaries.
 
-Tests cover unqualified zero/single/plural cardinality; qualified
-empty/single/plural families; scalar rejection; non-yielded-local omission;
-block-backed singleton materialization; retained heads, modifiers, and private
-captures; ordered imports; atomic failure; and filename independence.
+### 7. Final stale-path audit and verification
 
-### 5. Current stale-path and integration audit
+Audit `Evaluation/Expression.hs` first, then transitive consumers. At the
+current checkpoint, delete or privatize these surviving paths:
 
-Audit `Evaluation/Expression.hs` first, then transitive consumers. The current
-tree still contains these paths, and Gate 1 deletes or privatizes all of them:
+- `interpretClosedExpression`, `interpretClosedWithDeclarations`, and other
+  ambiguous wrappers which still demand or obscure evaluation versus
+  execution;
+- every `demandValue`/`interpretDemanded` call, including the retained-source
+  declaration call; only direct `WithExpression` operand consumption and module
+  preparation gain explicit non-resource execution calls instead;
+- `rewriteScope`, `RewriteLocus`, `stackRewriteScope`,
+  `openDependentDeclarationScope`, synthetic `scopedCandidates`, and the
+  syntax-only strict-import scheduler/diagnostic machinery;
+- marked post-rewrite normalization seams;
+- unused closure state and dependency-inclusion flags, plus collision-prone
+  collector identity which depends only on rendered name and expression;
+- `installDatraDeclaration` and `datraScope`;
+- module loading that hardcodes `NoStandardLibrary`, prepares inside the large
+  evaluator module, or preserves duplicate preparation/installation paths;
+- renderer compatibility exports and test-only newline-map rendering; and
+- test helpers, focused CLI cases, README commands, and goldens which still use
+  outer parentheses or an implicit core `begin` as a mode selector.
 
-- core block syntax: `Begin`, `BeginValue`, `BeginWord`, their canonical parser,
-  normalizer, lowering, traversal, renderer, pretty-printer, syntax-rewriter,
-  evaluator, and closure cases;
-- semantic `with` syntax: `WithScopes`, `WithScopesValue`, `WithScopesForm`,
-  their canonical/source/pretty cases, syntax-rewriter scope cases, evaluator
-  case, AST generators, source fixtures, and successful surface-`with` tests;
-- strict peer imports after semantic `with` is gone: `StrictImport`, runtime and
-  syntax ambiguity diagnostics, strict-layer lookup, provisional syntax
-  candidates, and their tests;
-- resource-mode remnants: the raw parser's required outer parenthesis, test
-  helpers which add parentheses or `begin` to select a mode, permissive
-  top-level `interpret*` wrappers, resource-level use of `demandValue`,
-  `ModuleRequiresBlock`, and duplicated block-recognition branches;
-- README commands, module/integration fixtures, CLI cases, and golden files
-  which rely on an implicit program envelope or on outer parentheses selecting
-  evaluation;
-- resource-shape helpers `yieldedIdentifier` and `namedBeginBlock`;
-- closure reconstruction through `dependencyReference`,
-  `prependDependentDeclarationName`, `scopeDefinitions`, generated underscore
-  aliases, synthetic qualified child scopes, and the current source-placement
-  flags;
-- scope opening through `openDependentDeclarationScope`, which converts typed
-  evaluation/family failures to absence and bypasses one-layer demand;
-- module flow through `prepareModuleWithBase`, `installPreparedModule`,
-  `openPreparedModuleDeclarations`, `parsedDefaultModule`, Boolean
-  `standardModuleScope`, implicit `defaultModuleScope`/
-  `standardLibraryModuleSource` bootstrapping, and the standard-library
-  filename/content bypass;
-- module tests and CLI assumptions which still describe imported declarations
-  as a filename-independent namespace rather than explicit import-mode results;
-- presentation compatibility wrappers: privatize
-  `renderSelectedPresentation`; migrate production callers of
-  `renderInterpretedValue` and `renderInterpretedValueAsNewlineMap` to the typed
-  presentation result where they must distinguish unavailable presentation;
-  retain a diagnostic-string adapter only where it has an independent
-  diagnostic responsibility;
-- the public `mapInterpretedForm` surface after its external consumers are moved
-  behind branch-preserving value operations; and
-- `DependencyAddress`/declaration-origin plumbing if the new root capture and
-  recreated module paths leave it without an independent semantic role.
-
-Keep `NamedMapView`: ordinary named access and map behavior still use it. It
+Keep `NamedMapView`: ordinary named access and map behavior still use it, but it
 must not become declaration authority. Keep `NoInsertion`: it is an ordinary
-value capability unrelated to this cutover.
+value capability unrelated to this cutover. Keep runtime `StrictImport` and
+`AmbiguousStrictImport` only for direct `WithExpression` evaluation.
 
-Search gates must prove the deleted symbols are absent, that
+Search gates must prove deleted symbols are absent, that
 `Rendering.LegacyCanonical` is imported only by `Rendering`, and that no second
 block executor, block renderer, standard-library bypass, generated closure
-alias, synthetic child scope, or map-to-declaration reconstruction remains.
+alias, synthetic child scope, map-to-declaration reconstruction, or privileged
+Datra scope remains.
 
-One non-stdlib integration test must explicitly install `datra`, parse declared
-`begin`, construct and execute a closed block, open its yielded family through a
-scoped expression, and import the same block in both module modes. Include a
-retained block-backed singleton and qualified closure capture. Separate CLI
-integration tests cover evaluation versus execution; no Gate 1 integration test
-constructs or executes `WithExpression`.
+One non-stdlib integration test must install the ordinary `datraDeclaration`,
+parse declared `begin`, construct and execute a closed block, open its yielded
+family through a scoped expression, and import the same block in both module
+modes. Assert that unqualified import opens the evaluated singleton's inner
+family while qualified import retains the evaluated complete outer declaration.
+Include a retained block-backed singleton and qualified closure capture.
+Separate CLI integration tests cover evaluation versus execution. The direct
+`WithExpression` cardinality and strict-overlap cases remain internal evaluator
+tests; no Gate 1 source integration test parses or executes `with`.
 
-At gate exit run affected DatraTypes, parser, interpreter, CLI, and library
-suites. Bundled-library failures are not Gate 1 evidence.
+At gate exit run affected DatraTypes, parser, interpreter, CLI, and focused
+module suites. Classify unrelated bundled-fixture failures, but do not let them
+drive compatibility code back into production. Gate 2 owns the bundled-library
+trace.
 
 ## Gate 2: standard-library boundary
 
@@ -513,12 +722,13 @@ The trace must prove, in order:
 1. explicit `datra` opens;
 2. declared `begin` constructs and executes the outer block;
 3. the yielded family contains exactly `Std`;
-4. unqualified import materializes `Std`;
-5. materializing `Std` executes its retained inner block; and
+4. unqualified module preparation accepts `Std` as exactly one declaration
+   defining exactly one name;
+5. module preparation evaluates `Std` and enters its retained inner block; and
 6. evaluation stops because `let_body` is unresolved.
 
 The causal missing declaration must be `let_body`. Failure in parsing, bootstrap
-opening, block construction, module cardinality, or `Std` materialization does
+opening, block construction, module cardinality, or `Std` import preparation does
 not reach the target. No diagnostic or control path may refer to an implicit
 `begin`.
 
@@ -534,6 +744,10 @@ not reach the target. No diagnostic or control path may refer to an implicit
 - Parentheses never select resource behavior. Execution requires one explicit
   expression-block value; top-level evaluation is selected only through the
   explicit evaluation entry point and `eval` command.
+- Ordinary expression and declaration evaluation never auto-execute an
+  `ExpressionBlock`. Only the explicit resource executor, a direct
+  `WithExpression` consuming an explicitly supplied operand, and module import
+  preparation execute blocks.
 - Expression-block values never render. Function closures render only through
   `ASTPresentation` of explicit `with` syntax.
 - Rendering is owned only by `val` or AST. The legacy allowlist never admits a
@@ -541,6 +755,17 @@ not reach the target. No diagnostic or control path may refer to an implicit
 - Native hooks receive raw prepared captures and dispatch only from a selected
   declaration branch.
 - Qualified closures retain written paths and capture each ordinary root once.
-- Module mode is explicit: unqualified means exactly one yielded declaration;
-  qualified means every yielded declaration.
+- Module mode is explicit: unqualified requires one declaration defining one
+  name, evaluates it, and opens its resulting family; qualified evaluates every
+  yielded declaration and retains the complete outer declarations around their
+  resulting values.
+- Direct `WithExpression` opening is unqualified but has no singleton or
+  single-name restriction. Separate operand families are strict peers; an
+  unused overlap is valid, an ambiguous use fails, and a higher local wins.
+- Module preparation and direct `WithExpression`, not ordinary declaration
+  lookup, own their explicit block-consumption rules.
 - Module handling is deleted and recreated, not layered over the old loader.
+
+After both gates, search gates, and focused integration tests pass, delete this
+transitional design document rather than maintaining it as a second source of
+truth.
