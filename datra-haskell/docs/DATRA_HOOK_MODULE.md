@@ -18,20 +18,146 @@ The standard-library path currently:
 
 1. parses `libs/std.datra`;
 2. constructs and ordinarily installs `datraDeclaration`; and
-3. rewrites nearly the entire source.
+3. enters syntax rewriting.
 
-It then stalls while finalizing the inner block's last expression:
+It does not reach generic resolution or module preparation. The rewrite stalls
+while checking the declared host candidate:
+
+```datra
+begin %_Block? yield %_Expr
+```
+
+Capture zero is the inner block. Capture one is the final `this` in:
 
 ```datra
 yield this
 ```
 
-The last observed event is `IdentifierReference "this"`. Generic resolution,
-module preparation, block execution, and export enumeration have not started,
-so this is currently a rewrite-time demand problem rather than an import
-failure.
+The cycle is in candidate continuation construction:
 
-The temporary tracing used to locate this force has been removed.
+1. `stackFinalizeOrdinary` creates a lazy `RewriteResult` for the `_Block`
+   capture. Its `rewriteResultNamedBindings` field is derived from speculative
+   semantic evaluation of the captured block.
+2. `advanceCaptureContinuation` immediately applies that field to construct the
+   scope for the `_Expr` capture.
+3. Demanding the scope therefore evaluates the entire block merely to discover
+   whether it has named arguments.
+4. That evaluation reaches the final `this`. Lookup misses the immediate local
+   layer, the DatraHost preferential layer, and the outer `datra` layer, then
+   reaches the suspended candidate-continuation tail and re-enters the same
+   `_Expr` typing computation.
+
+This is a nonproductive scope knot, not an import, contextual-family,
+shadow-validation, scheduler, or capture-extent failure. Both captures are
+correctly classified as `ProperCaptureExtent`, and no candidate has yet been
+selected when the cycle occurs.
+
+The root cause begins before continuation construction. The host declaration
+retains its ordinary source head, so its captures reach the matcher as
+`ValueString (IdentifierReference "_Block")` and `ValueString
+(IdentifierReference "_Expr")`. `expectedHole` evaluates those target
+expressions and obtains syntax-category values, but `advanceCandidateFrameWith`
+treats any available expected value as a semantic hole. It accepts the raw AST
+without calling `captureSyntaxExpression` and later asks `syntaxExpressionType`
+to evaluate the captured AST as its actual value.
+
+`prepareStructuralCapture` is reached only when the matcher already carries a
+specialized structural `StringExpression`. That is not the ordinary host path.
+`specializeStringExpression` is attached to evaluated callable syntax, while
+candidate enumeration reads the retained declaration head. Structural capture
+must therefore be selected from the evaluated target schema, not inferred only
+from the matcher's presentation constructor.
+
+The existing structural APIs overlap but disagree. `prepareStructuralCapture`
+normalizes a singleton `_Block` into an `AtlasMap`, while
+`captureSyntaxExpression` rejects the same non-map input for `BlockAST`.
+`captureSyntaxExpression` also understands syntax-category lists, while the
+rewriter-local helper does not. The replacement needs one authoritative
+three-way decision: the target is not a syntax contract, the target is a syntax
+contract which accepts and normalizes the AST, or the target is a syntax
+contract which rejects it. A plain `Maybe Expression` cannot distinguish the
+last two failure modes.
+
+`ValueString` is also carrying incompatible phase meanings. In a retained
+source declaration, `ValueString (IdentifierReference "_Block")` stores the
+unevaluated schema expression. In evaluated `FunctionSyntax`, `ValueString`
+stores the string federation produced by `toStringValue`, not the schema which
+produced it. `specializeStringExpression` may then replace that constructor
+with a structural presentation constructor. Matching and candidate typing
+should not depend on a constructor whose payload changes meaning between
+source, evaluated presentation, and rewrite phases.
+
+Compile a declaration branch into two separate products instead:
+
+- a literal/capture matcher whose capture positions contain stable slot
+  identity and parsing extent only; and
+- an ordered capture descriptor list containing every optional source name and
+  target schema expression.
+
+Candidate preparation evaluates a descriptor's target exactly when its slot is
+reached and retains the resulting contract. Evaluated callable presentation may
+continue to use `StringExpression`, but it must not be the transport for source
+schema expressions. Rename or remove `ValueString` once its source-schema use is
+gone so its remaining semantic-string meaning is unambiguous.
+
+### Related stale paths
+
+The confirmed cycle is one symptom of a wider result/effect conflation:
+
+- `finalizeOrdinary` stores finalized syntax, a lazy speculative semantic
+  result, and named-binding discovery in one `RewriteResult`;
+- `rewriteResultType :: Maybe InterpretedValue` does not distinguish semantic
+  evaluation not requested, evaluation deferred, and evaluation refuted;
+- `candidateFrameResults` and `candidateFramePreparedCaptures` are parallel
+  maps, and completion replaces only `rewriteResultExpression`. The retained
+  type and named bindings may therefore describe the pre-normalized AST rather
+  than the prepared capture;
+- `CandidateTypingContext` does not instantiate later holes or the candidate
+  return. Its input map is consumed only by diagnostics, and the return callback
+  ignores the context;
+- `captureActual` treats `rewriteResultType` as the proof for both structural
+  and semantic captures, while `missingCaptureBlockers` turns a missing value
+  into a blocker even after structural acceptance would have been sufficient;
+- `candidateFrameContinuation :: Scope` hides whether its layers came from a
+  completed child environment or from a pending semantic named-binding
+  projection;
+- `advanceCaptureContinuation` forces named-binding discovery merely because
+  another capture exists. The force is duplicated for terminal and proper
+  captures, with different implicit environment sources;
+- `heldCandidateEnvironment` reuses that derived scope, while
+  `refreshHeldCandidate` reevaluates the complete candidate application without
+  identifying which semantic observation was stale;
+- `evaluateSpeculatively` collapses every `InterpretingError` to absence, and
+  `machineBlocked` indexes only by `Expression`. A permanent mismatch, a
+  missing declaration, an expected-schema failure, and a return failure can
+  become the same blocker;
+- `wakeResolved` probes blockers in the publishing frame's ambient scope rather
+  than the held candidate's continuation scope, then clears
+  `candidateSearchFrame`. Completed structural captures and proven
+  candidate-local effects are recomputed from scratch;
+- `ordinaryTraversalFinalizedCaptures` scans accepted capture subtrees into a
+  `Map Expression Int`. Structural equality is then used to guess which nodes
+  in the expansion were already finalized, so an equal non-capture occurrence
+  can consume the reuse count intended for the actual capture;
+- `namedBindingsForType` repeats named-effect derivation after selected
+  finalization, while ordinary child effects can still force semantic
+  evaluation of every non-final child even when only structural publication is
+  needed; and
+- candidate rejection gathers rejections from every direct child ever
+  allocated under the rewrite node. Children from prior candidate attempts are
+  not owned by one attempt, so stale nested diagnostics can be attached to a
+  later rejection.
+
+Most of these are correctness or productivity risks in the capture lifecycle;
+the duplicated named-effect derivation and unowned rejection trees are also
+cleanup and ownership gaps. Address them in the same refactor because they
+consume the same ambiguous result state.
+Removing only the immediate force in `advanceCaptureContinuation` would leave
+candidate proof, wake-up, expansion reuse, and ordinary child finalization able
+to rematerialize the same capture later.
+
+All diagnostic tracing used to locate the cycle is removed from the working
+tree.
 
 `public` is temporarily disabled and the block directly yields `this`.
 `Parsing.hs` records the separate bug where a delimiter inside a comment can
@@ -69,17 +195,61 @@ evaluate capture schemas, or execute declaration implementations. Manifest or
 ordinal projection belongs to the explicit consumer that requests it.
 
 Only actual finalized children produce local rewrite effects. Capture
-definitions never publish names. A finalized child advances later children
-when its resulting value structurally carries named arguments; a block child
-may publish its dependent declarations. Do not special-case the spellings
-`this`, `datra`, or `_Block` to simulate these capabilities.
+definitions never publish names. A semantic capture result may expose proven
+named arguments to later captures of the same candidate; structural capture
+evidence never does. An ordinary finalized child may expose proven named
+arguments to later children, and a block child may publish its dependent
+declarations. Do not special-case the spellings `this`, `datra`, `_Block`, or
+`_Expr` to simulate these capabilities.
+
+### Dependent declarations and dependent arguments
+
+Dependent declarations and dependent arguments share a binding protocol but
+not an ownership model. Both have a name computation, a target schema, supplied
+values, an `ArgumentSchema`, binding extraction, and one side evaluated with the
+other side available as contextual `it`.
+
+The direction differs:
+
+- a dependent argument evaluates its name family with the right-hand target or
+  supplied specification as `it`; and
+- a dependent declaration evaluates its right-hand implementation with the
+  capture tuple selected by the left-hand head as `it`.
+
+Unify the preparation and matching operations which are genuinely symmetric:
+schema evaluation, slot construction, supplied-value preparation,
+subfederation checking, and named-binding extraction. Use the existing
+`ArgumentSchema` algebra rather than adding a second declaration-only overload
+model. Make the `it` direction explicit through two named entry points over one
+contextual-evaluation primitive; do not encode it as a Boolean or infer it from
+AST shape.
+
+Keep these surfaces separate:
+
+- `DependentArgument` and `DependentDeclaration` AST ownership;
+- declaration alternatives, modifiers, implementation, captured/family
+  scopes, descriptor lookup, publication, and provenance;
+- argument optionality, defaults, given values, identifier-family value
+  semantics, and ordinary function-call preparation; and
+- declaration contextual `this` versus the dependent computation's contextual
+  `it`.
+
+In particular, do not replace either construct with a generic dependent-pair
+AST or make declarations into argument values. The safe convergence is a
+shared prepared-slot and matching protocol, with direction and ownership kept
+at the caller.
 
 ### Rewrite stack
 
 Preserve block-wide `let` predeclaration, source-order publication,
-candidate-local capture continuations, template-local capture names,
+candidate-local visibility between captures, template-local capture names,
 finalized-source opening, and wake-up restricted to the nearest declaration
 frame.
+
+Candidate continuation state contains only completed structural judgments and
+proven candidate-local effects. It must not store a `Scope` whose spine or tail
+depends on evaluating an unfinished capture. Lookup must never force a pending
+capture effect by traversing a scope.
 
 Do not reintroduce `rewriteScope`, `RewriteLocus`, a generic stack environment,
 stored frame owners, synthetic scoped candidates, or post-rewrite
@@ -127,107 +297,254 @@ undefined and `with` is not added to DatraHost.
 
 ## Remaining work
 
-### Implementation plan
+### 1. Characterize every observation boundary
 
-The cutover is implemented in dependency order so that no replacement path can
-silently retain the obsolete behavior it replaces:
+Add the failing stdlib-free host case before changing representations. It
+installs `datraDeclaration` and rewrites a declared `begin` whose block contains
+ordinary declarations and ends in `yield this`. A poison evaluator must fail if
+the rewriter asks for the semantic value of either `_Block` or `_Expr`; target
+schema expressions may still be evaluated once to obtain their contracts. The
+rewrite must select the host declaration and construct an `ExpressionBlock`.
 
-1. Add stdlib-free productivity regressions for a final `yield this`, named
-   arguments reaching later captures and ordinary children, rejected-candidate
-   rollback, declaration-family construction, protected shadowing, closure
-   collection, and held-candidate wake-up. Poison declarations in these tests
-   must fail if an unrelated capture schema, implementation, or family manifest
-   is evaluated.
-2. Separate finalized syntax, typing evidence, and local rewrite effects.
-   `RewriteResult` must not use one speculative value both to type candidates
-   and to discover scope effects. A committed child effect records facts such
-   as named bindings, declaration publication, or finalized-source opening; it
-   does not contain a precomputed replacement `Scope`.
-3. Remove `advanceWithNamedArguments`. Only an actual finalized child may
-   derive a named-binding effect, only a later child may observe it, and an
-   effect produced while trying a candidate remains candidate-local until that
-   candidate is accepted. Apply named bindings as ordinary evaluated
-   declarations at the single child-effect commit boundary.
-4. Make contextual-family construction productive. Retain the declaration
-   layer without folding over every member. Named lookup considers only the
-   requested name, ordinal projection is constructed only for an ordinal
-   request, and complete-family enumeration occurs only through
-   `dependentDeclarationsForValue` at an explicit opening boundary.
-5. Make ordinary lookup and shadow validation demand-directed. Stop after a
-   second same-layer match proves ambiguity, select the winning layer before
-   checking protected outer declarations, and validate only protected matches
-   for the requested name. Scope construction and existence checks use retained
-   structural declaration evidence rather than evaluating implementations.
-6. Make closure collection evaluation-free. Dependency resolution uses retained
-   declaration identity and structural heads. Only a statically evident ordinal
-   selector may be resolved during collection; a dynamic selector stays in the
-   closed expression and contributes its own dependencies. Closure collection
-   never evaluates contextual `this`, a declaration schema, or an
-   implementation.
-7. Delete the remaining reconstruction surface and tracing. Replace external
-   uses of raw `mapInterpretedForm` with narrow branch-preserving value
-   operations, make raw form rewriting private, and remove every temporary
-   `Debug.Trace` call.
-8. Run focused DatraTypes, parser/rewrite-stack, closure, `WithExpression`,
-   module, integration, and CLI gates before the production standard-library
-   trace. Broad interpreting failures caused solely by the known stdlib-loading
-   failure are expected during the cutover and are reported separately rather
-   than treated as regressions.
+Add focused cases for:
 
-### 1. Remove the final-`this` demand
+- valid and invalid raw source captures targeting each syntax category;
+- singleton, sequence, empty, and `SyntaxBoundary` `_Block` normalization;
+- optional and list-valued syntax-category targets;
+- a semantic target which genuinely requires actual-value evaluation;
+- a permanent semantic failure which must refute rather than wait;
+- a missing declaration which may be satisfied by later publication;
+- equal ASTs appearing once as a finalized capture and once as an unrelated
+  expansion node; and
+- two structurally equal captures whose finalized identities remain distinct.
 
-Trace the force immediately after finalization of `IdentifierReference
-"this"`. Check, in order:
+Keep the current stack cases as hard regressions: actual-capture child effects,
+semantic named arguments reaching later captures and ordinary children,
+template-name isolation, absent optional captures, rejected-candidate rollback,
+held scoped sources, nested publication isolation, final-child non-demand,
+block-wide `let`, source-order publication, and function-body scope.
 
-1. whether every finalized child unnecessarily forces `rewriteResultType` to
-   discover an empty named-argument effect;
-2. whether contextual surface lookup evaluates or validates unrelated
-   declarations before reaching `_inner_this`;
-3. whether contextual-family construction forces a named or ordinal manifest;
-4. whether shadowing validation recursively evaluates the same declaration;
-   and
-5. whether a held node is rescheduled without a structural state change.
+### 2. Remove source schemas from `StringExpression`
 
-Fix the first obsolete eager path proven by the trace. Do not add a
-`this`-specific shortcut. Avoid changing the scheduler or stack algorithm
-unless a small stdlib-free reproduction proves the fault is there.
+Change declaration-branch compilation to retain an ordered source capture
+descriptor for every interpolation. A descriptor contains its stable slot,
+optional literal name, and target schema expression. The literal matcher refers
+to the slot; it does not store the target as `ValueString Expression`.
 
-Add the smallest stdlib-free regression containing ordinary declarations and
-a final `yield this`. It must detect evaluation of unrelated implementations
-or family manifests. The std rewrite must then terminate. Remove all tracing.
+Keep parsing extent separate from capture contract. Before its schema is
+evaluated, an interpolated source capture may parse a candidate expression but
+cannot claim that the expression is a block, declaration, identifier, or
+semantic value.
 
-### 2. Finish focused coverage
+Evaluated `FunctionSyntax` remains presentation attached to a callable and may
+retain semantic string federations. It is not read back to recover a source
+schema. Once the source use is removed, rename the remaining `ValueString`
+constructor to describe semantic string presentation, or delete it if ordinary
+string interpolation already covers its remaining consumers.
 
-The existing module tests cover singleton opening, qualified outer retention,
-plural declarations, and multi-rule declarations. Add the missing boundary
-cases:
+Tests for `declarationBranchMatcherPlan` and `declarationBranchCaptures` must
+assert slot/descriptor alignment rather than the old
+`ValueString (ref target)` encoding.
 
-- zero declarations and non-family rejection;
-- qualified empty input;
-- retained-source, evaluated, native, and block-backed declarations;
-- one block execution at import and none at lookup;
-- nested yielded blocks;
-- preservation of heads, modifiers, captures, identity, and provenance;
-- private non-yielded locals;
-- ordered imports and filename independence; and
-- atomic failure without partial installation.
+### 3. Establish one schema-driven capture contract
 
-Add one stdlib-free integration test that ordinarily installs
-`datraDeclaration`, rewrites declared `begin`, executes its closed block, opens
-the yielded family, and prepares the same block-backed declaration in both
-module modes. Include one qualified closure capture.
+Resolve one descriptor when its candidate cursor reaches that slot. The result
+is one of:
 
-Do not repair unrelated broad fixtures while implementation is in flux.
+- a resolved syntax contract;
+- a resolved semantic contract;
+- a publication-resolvable deferred schema; or
+- a refuted schema evaluation.
 
-### 3. Run the final gates
+DatraTypes owns the authoritative syntax-contract decision. It distinguishes
+"not a syntax category" from "syntax category rejected this AST" and returns
+the normalized AST on success. Move singleton block normalization and syntax
+list handling behind that operation. `prepareStructuralCapture` becomes a thin
+adapter or is deleted; it must not duplicate category rules.
 
-Run focused DatraTypes, parser, rewrite-stack, closure, `WithExpression`,
-module, integration, and CLI tests. The retained CLI contract is:
+A resolved syntax contract produces structural evidence without evaluating the
+captured expression. A resolved semantic contract evaluates the captured
+expression and applies `decideValueSubfederation`. Rejection by a syntax
+contract is final and never falls back to semantic evaluation.
+
+Split or rename `syntaxExpressionType`. Production callers must say whether
+they are resolving a target schema, evaluating a semantic capture, evaluating a
+candidate return, or opening a finalized scoped source. One callback named as
+if it merely computes a type must not perform all four operations.
+
+### 4. Replace parallel frame maps with completed captures
+
+Represent each accepted slot as one completed-capture record containing:
+
+- slot and extent identity;
+- original source AST;
+- prepared AST;
+- resolved contract;
+- structural or semantic evidence; and
+- any proven candidate-local semantic effect.
+
+The frame cursor is derived from the ordered completed prefix. Remove the
+parallel result, prepared-expression, typing-input, and expected-hole maps.
+Candidate diagnostics project expected, actual, and prior inputs from completed
+captures rather than maintaining a second `CandidateTypingContext`.
+
+Do not update only the expression field of a general `RewriteResult` after
+normalization. Evidence and effects belong to the completed prepared capture
+which produced them. `RewriteResult` returns to its ordinary purpose: finalized
+syntax, selected-candidate provenance, and an explicit semantic observation
+state when one was actually requested.
+
+The semantic observation state distinguishes at least not requested, proven,
+deferred with a dependency, and refuted with an error. `Maybe` is not sufficient
+for this boundary.
+
+### 5. Make candidate continuation an opaque completed checkpoint
+
+Replace the raw frame `Scope` with an opaque candidate-continuation state. Its
+scope projection is constructed only by these transitions:
+
+1. initialize from the candidate's stable node environment;
+2. after a proper capture child fully finalizes, adopt that child's completed
+   environment so its structural declaration publication and scoped-source
+   effects remain visible to later captures; and
+3. after a semantic capture is proven, append its named bindings for later
+   captures.
+
+Terminal and proper captures call the same completion transition. The only
+difference is whether a finalized child environment is available. Applying
+semantic bindings happens after adopting the completed child environment.
+
+The continuation may retain a completed `Scope` checkpoint, but no checkpoint
+may depend on an unrequested, deferred, or refuted semantic observation. Its
+constructor and transitions remain private to the stack. Rejection drops the
+whole candidate continuation; acceptance does not publish it to the surrounding
+ordinary traversal.
+
+Delete `candidateFrameContinuation`, `advanceCaptureContinuation`, and direct
+scope construction from `RewriteResult` fields after the opaque transition is
+in place.
+
+### 6. Make held candidates retry exact dependencies
+
+Replace expression-only blockers with blockers which identify candidate slot,
+observation role, and the publication-resolvable dependency. Classify a
+semantic error as deferred only when the evaluator can identify such a
+dependency; other failures refute immediately.
+
+Publication marks matching observations stale. Retry them inside the held
+candidate's completed continuation, not in the publisher's ambient scope.
+Retain completed structural captures, successful semantic captures, and proven
+effects. Recompute the candidate return only when its own observation was
+deferred.
+
+Do not clear the whole candidate frame on wake-up. A restart from slot zero is
+reserved for a structural change which invalidates the candidate match itself,
+not ordinary declaration publication.
+
+Track child rejection trees by candidate attempt. Rejecting one candidate
+discards its continuation, child ownership, and nested diagnostics together;
+later candidates cannot inherit them.
+
+### 7. Preserve finalized-capture provenance through expansion
+
+`PreparedExpansion` must retain where each prepared capture was inserted. Feed
+that internal provenance into ordinary traversal so the exact occurrence can
+reuse its finalized result. Do not recover capture identity with
+`Map Expression Int`, expression closure scans, rendered text, or another
+post-rewrite normalization pass.
+
+The provenance is scheduler-internal and does not become a public AST node.
+`RewriteNodeId` remains private machine identity. The implementation may use an
+internal traversal plan or exact child paths, but it must identify occurrences
+rather than values: two equal ASTs can have different rewrite histories.
+
+Delete `ordinaryTraversalFinalizedCaptures` and `expressionClosure` after exact
+reuse is connected.
+
+### 8. Separate ordinary child effects from semantic observations
+
+Keep `FinalizedChildEffect` as the single ordinary commit boundary for named
+bindings, declaration publication, and finalized-source opening. Construct the
+structural publication/opening parts without semantic evaluation.
+
+If a later ordinary child can observe named arguments, explicitly request one
+semantic observation of the finalized child at this boundary. Derive bindings
+from the proven value with one shared operation. A final child requests no such
+observation. Failure to obtain an optional ordinary named effect remains
+distinct from candidate type refutation.
+
+Remove `rewriteResultNamedBindings` and `namedBindingsForType`. Candidate-local
+continuation and committed ordinary-child continuation consume the same pure
+`namedBindingsFromValue` operation, but retain their different lifetime and
+failure policies.
+
+Preserve effect order: completed child environment, semantic named bindings,
+scoped-source opening, declaration publication, then nearest-frame wake-up.
+
+### 9. Share the dependent binding protocol safely
+
+Use the source capture descriptors from step 2 as the declaration-side input to
+the same slot preparation algebra used by dependent parameters. Consolidate the
+current repeated paths around `evaluatedDeclarationCapture`, `captureSlot`,
+`dependentDeclarationBindings`, `compileDependentParameter`,
+`prepareArguments`, and `matchArguments`.
+
+The shared layer owns:
+
+- evaluated target schema and positional bound;
+- optional resolved name;
+- `ArgumentSchema` slot construction;
+- supplied-value preparation and matching; and
+- named-binding extraction.
+
+Expose two direction-specific contextual operations:
+
+- evaluate a dependent name with the target/supplied value as `it`; and
+- evaluate a declaration implementation with prepared capture values as `it`.
+
+Both operations use the existing contextual continuation machinery, but their
+activation, handoff, and captured scope remain explicit inputs. Preserve the
+declaration split between ordinary captured scope and family captured scope.
+
+Do not merge `EvaluatedDependentArgumentType` with evaluated declarations.
+Do not move declaration modifiers, alternatives, implementation, publication,
+or provenance into `ArgumentSchema`. Do not move argument defaults, given
+values, or identifier-family semantics into declaration bindings.
+
+Add paired tests proving that both constructs compile equivalent simple named
+slots and extract the same bindings, plus direction tests proving that a
+dependent argument's left-hand name sees the right-hand value as `it` while a
+declaration's right-hand implementation sees the left-hand capture tuple as
+`it`. The opposite side must not become visible accidentally.
+
+### 10. Delete residue and run the gates
+
+Delete obsolete constructors, adapters, callbacks, and fields in the same
+cutover: source-schema `ValueString`, duplicate syntax capture classification,
+parallel candidate maps, `CandidateTypingContext` if no real dependent
+instantiation remains, expression-only blocker probing, raw candidate
+continuation scopes, equality-based finalized-capture reuse, and lazy named
+bindings on `RewriteResult`.
+
+Run focused DatraTypes syntax-capture and dependent-argument tests, then the
+complete parser/rewrite-stack group. Run closure, `WithExpression`, module,
+integration, and CLI gates only after the stack suite is clean. The retained CLI
+contract is:
 
 - `eval 7` and `eval (7)` agree;
 - `build 7` and `build (7)` report the same block-required failure;
 - `build begin yield 7` executes once; and
 - source execution and canonical-AST execution agree.
+
+Finally run the unchanged standard-library production path. It must leave
+syntax rewriting, resolve generic function types, and enter module preparation.
+Continue diagnosis at the first new causal failure only; do not preemptively
+change module or execution code based on the current rewrite-time cycle.
+
+Broad interpreting tests are expected to keep failing while the standard
+library cannot load. Treat failures that have the same stdlib-loading cause as
+known, but treat parser, rewrite-stack, syntax-capture, or stack-environment
+regressions as failures of this refactor.
 
 Delete final-callers and residue as they become obsolete. The completed tree
 must have no evaluator forwarding exports, located/`interpret*` wrappers,
