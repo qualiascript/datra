@@ -68,6 +68,57 @@ class HistoryTests(unittest.TestCase):
         self.assertEqual(len(result['rows']), 8)
         self.assertIsNone(result['rows'][5]['rate'])
         self.assertEqual(result['rows'][-1]['rate'], 0)
+        self.assertEqual(result['rows'][-1]['churn'], 2)
+        self.assertEqual(result['rows'][0]['churn'], 3)
+
+    def test_churn_counts_replacements_additions_and_removals_on_the_same_day(self):
+        self.code.write_text('a\nreplacement\nc\n')
+        self.commit('Replace one line')
+        self.code.write_text('a\nreplacement\nc\nnew\n')
+        self.commit('Add one line')
+        self.code.write_text('replacement\nc\nnew\n')
+        self.commit('Remove one line')
+        result = self.build()
+        self.assertEqual(result['rows'][-1]['net_loc'], 0)
+        self.assertEqual(result['rows'][-1]['churn'], 4)
+        self.assertEqual([row['churn'] for row in result['rows'][1:-1]], [0] * 6)
+        self.assertEqual(self.build()['rows'], result['rows'])
+
+    def test_churn_excludes_docs_tests_binary_symlinks_and_outside_files(self):
+        for name in ['docs/a.txt', 'src/DatraCore/Core.hs', 'test/Test.hs']:
+            (self.repo / 'datra-haskell' / name).write_text('changed\n')
+        (self.repo / 'outside.txt').write_text('outside\n')
+        (self.repo / 'datra-haskell/app/blob.bin').write_bytes(b'\0changed\n')
+        (self.repo / 'datra-haskell/app/link.hs').symlink_to('Main.hs')
+        self.commit('Excluded changes')
+        self.assertEqual(self.build()['rows'][-1]['churn'], 0)
+
+    def test_churn_counts_only_regular_side_of_symlink_transition(self):
+        self.code.unlink()
+        self.code.symlink_to('Other.hs')
+        self.commit('Replace code with symlink', days_ago=1)
+        self.code.unlink()
+        self.code.write_text('restored\n')
+        self.commit('Replace symlink with code')
+        self.assertEqual([r['churn'] for r in self.build()['rows'][-2:]], [3, 1])
+
+    def test_merge_does_not_recount_branch_churn(self):
+        self.git('checkout', '-b', 'feature')
+        self.code.write_text('a\nreplacement\nc\n')
+        self.commit('Replace one line', days_ago=2)
+        self.git('checkout', 'main')
+        stamp = self.today.isoformat() + 'T12:00:00-05:00'
+        self.git('merge', '--no-ff', 'feature', '-m', 'Merge feature',
+                 env=dict(os.environ, GIT_AUTHOR_DATE=stamp, GIT_COMMITTER_DATE=stamp))
+        self.assertEqual([r['churn'] for r in self.build()['rows'][-3:]], [2, 0, 0])
+
+    def test_churn_uses_configured_calendar_timezone_and_committer_date(self):
+        self.code.write_text('a\nreplacement\nc\n')
+        self.git('add', '.')
+        self.git('commit', '-m', 'Late UTC edit', env=dict(
+            os.environ, GIT_AUTHOR_DATE='2026-01-01T12:00:00Z',
+            GIT_COMMITTER_DATE=self.today.isoformat() + 'T01:00:00Z'))
+        self.assertEqual([r['churn'] for r in self.build()['rows'][-2:]], [2, 0])
 
     def test_squash_changes_are_spread_over_original_days(self):
         self.squash_feature()
@@ -76,9 +127,26 @@ class HistoryTests(unittest.TestCase):
         self.assertEqual(result['expanded_prs'], 1)
         self.assertEqual(result['original_commits'], 2)
         self.assertEqual([r['net_loc'] for r in result['rows'][-3:]], [1, 1, 0])
+        self.assertEqual([r['churn'] for r in result['rows'][-3:]], [1, 1, 0])
         self.assertAlmostEqual(result['rate'], 2 / 7)
         self.assertEqual(result['missing_prs'], [])
         self.assertEqual(result['reconciliations'], [])
+
+    def test_squash_churn_includes_reverted_work_without_net_growth(self):
+        self.git('checkout', '-b', 'feature')
+        self.code.write_text('a\nreplacement\nc\n')
+        self.commit('Replace one line', days_ago=2)
+        self.code.write_text('a\nb\nc\n')
+        head = self.commit('Revert replacement', days_ago=1)
+        self.git('checkout', 'main')
+        self.git('merge', '--squash', 'feature')
+        stamp = self.today.isoformat() + 'T12:00:00-05:00'
+        self.git('commit', '--allow-empty', '-m', 'Feature (#1)',
+                 env=dict(os.environ, GIT_AUTHOR_DATE=stamp, GIT_COMMITTER_DATE=stamp))
+        run(self.history.g + ['fetch', '--quiet', str(self.repo), head + ':refs/pr/1'])
+        result = self.build()
+        self.assertEqual([r['net_loc'] for r in result['rows'][-3:]], [0, 0, 0])
+        self.assertEqual([r['churn'] for r in result['rows'][-3:]], [2, 2, 0])
 
     def test_missing_pr_preserves_endpoint_and_reports_merge_day_fallback(self):
         self.code.write_text('a\nb\nc\nd\n')
@@ -86,6 +154,7 @@ class HistoryTests(unittest.TestCase):
         result = self.build()
         self.assertEqual(result['total'], 4)
         self.assertEqual(result['rows'][-1]['net_loc'], 1)
+        self.assertEqual(result['rows'][-1]['churn'], 1)
         self.assertEqual(result['missing_prs'], [999])
         self.assertTrue(any('#999' in warning for warning in result['warnings']))
 
