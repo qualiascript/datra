@@ -7,7 +7,6 @@ module SyntaxRewriting
   , rewriteResourceSyntax
   , rewriteResourceSyntaxLocated
   ) where
-import Control.Applicative ((<|>))
 import Data.Bifunctor qualified as Bifunctor
 import Data.Map.Strict qualified as Map
 import DatraLanguage.AST
@@ -22,7 +21,7 @@ import DatraLanguage.Diagnostics
 import DatraTypes
   ( Decision (..)
   , InterpretedValue
-  , InterpretingError
+  , InterpretingError (..)
   , argumentSchemaBindings
   , argumentSchemaFromValue
   , asciiStringValue
@@ -50,7 +49,9 @@ import StringInterpolation
   )
 import SyntaxRewriting.Types
   ( CandidateRejection
+  , CandidateBlocker (..)
   , CandidateDecision (..)
+  , CandidateObservationRole (..)
   , CandidateRejectionDetails (..)
   , candidateTypingExpectedAt
   , candidateTypingCaptureIsStructural
@@ -58,6 +59,8 @@ import SyntaxRewriting.Types
   , ExpandedCandidate (..)
   , ExpressionPath (..)
   , RewriteResult (..)
+  , SemanticObservation (..)
+  , MissingDeclaration (..)
   , SelectedCandidate (..)
   , StructuralCandidate (..)
   )
@@ -193,43 +196,45 @@ runStructuralCandidates evaluate sourceSpan environment source =
       FunctionApplication _ Skip -> Left AmbiguousBareSkipApplication
       _ -> Right RewriteResult
         { rewriteResultExpression = expressionValue
-        , rewriteResultType = evaluated
-        , rewriteResultNamedBindings = maybe []
-            (argumentSchemaBindings . argumentSchemaFromValue)
-            evaluated
+        , rewriteResultObservation = evaluated
+        , rewriteResultNamedBindings = case evaluated of
+            SemanticProved observed -> argumentSchemaBindings
+              (argumentSchemaFromValue observed)
+            _ -> []
         , rewriteResultPublications = []
         , rewriteResultSelection = Nothing
         }
       where
         expressionValue = rawExpression
-        evaluated = evaluateSpeculatively selectedContext expressionValue
+        evaluated = observeSemantic selectedContext expressionValue
 
     expectedHole selectedEnvironment candidate context index =
-      candidateTypingExpectedAt index context
-        <|> classified
+      maybe classified SemanticProved
+        (candidateTypingExpectedAt index context)
       where
         classified = case drop index
             (structuralCandidateCaptures candidate) of
           (kind, _, _) : _ -> classifyCapture kind
-          [] -> Nothing
+          [] -> SemanticNotRequested
         classifyCapture kind = case kind of
           TargetCapture (DependentSlot _ target) ->
-            evaluateSpeculatively
-              selectedEnvironment target
-          _ -> Nothing
+            observeSemantic selectedEnvironment target
+          _ -> SemanticNotRequested
     candidateReturn selectedEnvironment candidate captureResults _ =
-      evaluateSpeculatively selectedEnvironment
+      observeSemantic selectedEnvironment
         (candidateApplication candidate
           (map rewriteResultExpression captureResults))
     decideCandidate selectedEnvironment selected =
       case firstRefuted checks of
         Just rejectedDetails -> CandidateRefuted rejectedDetails
-        Nothing -> case blockers of
-          _ : _ -> CandidateHeld blockers fallback
-          [] -> case returnType of
-            Just selectedReturn
-              | allProved checks -> CandidateAccepted selectedReturn
-            _ -> CandidateRefuted fallback
+        Nothing -> case returnObservation of
+          SemanticRefuted _ -> CandidateRefuted fallback
+          _ -> case blockers of
+            _ : _ -> CandidateHeld blockers fallback
+            [] -> case returnObservation of
+              SemanticProved selectedReturn
+                | allProved checks -> CandidateAccepted selectedReturn
+              _ -> CandidateRefuted fallback
       where
         candidate = selectedStructuralCandidate selected
         context = selectedTypingContext selected
@@ -243,12 +248,18 @@ runStructuralCandidates evaluate sourceSpan environment source =
           if candidateTypingCaptureIsStructural index context
             then Right True
             else case (actual, expected) of
-              (Just actualValue, Just expectedValue) ->
+              (SemanticProved actualValue, SemanticProved expectedValue) ->
                 case decideValueSubfederation actualValue expectedValue of
                   DecisionProved () -> Right True
                   DecisionRefuted -> Left (rejectionDetails index captureSource
                     (Just expectedValue) (Just actualValue) TypedHoleMismatch)
                   DecisionUndecidable -> Right False
+              (SemanticRefuted _, _) -> Left (rejectionDetails index
+                captureSource (observedValue expected)
+                (observedValue actual) TypedHoleMismatch)
+              (_, SemanticRefuted _) -> Left (rejectionDetails index
+                captureSource (observedValue expected)
+                (observedValue actual) TypedHoleMismatch)
               _ -> Right False
           where
             expected = expectedHole selectedEnvironment candidate context index
@@ -269,27 +280,37 @@ runStructuralCandidates evaluate sourceSpan environment source =
             then []
             else expectedBlockers <> actualBlockers
           where
-            expectedBlockers = case expectedHole selectedEnvironment
-                candidate context index of
-              Just _ -> []
-              Nothing -> case kind of
-                TargetCapture (DependentSlot _ target) ->
-                  [target]
-                _ -> []
-            actualBlockers = case captureActual result of
-              Just _ -> []
-              Nothing -> [rewriteResultExpression result]
-        captureActual result = rewriteResultType result <|> lexicalValue
+            expectedBlockers = case kind of
+              TargetCapture (DependentSlot _ target) -> observationBlocker
+                (CaptureExpectedObservation index)
+                target
+                (expectedHole selectedEnvironment candidate context index)
+              _ -> []
+            actualBlockers = observationBlocker
+              (CaptureActualObservation index)
+              (rewriteResultExpression result)
+              (captureActual result)
+        captureActual result = case rewriteResultObservation result of
+          SemanticProved value -> SemanticProved value
+          original -> maybe original SemanticProved lexicalValue
           where
             lexicalValue = case rewriteResultExpression result of
               IdentifierReference (SimpleIdentifierString name) ->
                 either (const Nothing) Just (asciiStringValue name)
               _ -> Nothing
-        returnType = selectedReturnType selected
-        returnBlockers = case returnType of
-          Just _ -> []
-          Nothing -> [candidateApplication candidate
-            (map rewriteResultExpression captures)]
+        returnObservation = selectedReturnObservation selected
+        returnExpression = candidateApplication candidate
+          (map rewriteResultExpression captures)
+        returnBlockers = observationBlocker CandidateReturnObservation
+          returnExpression returnObservation
+        observationBlocker role expressionValue observation =
+          case observation of
+            SemanticPublicationBlocked missing ->
+              [CandidateBlocker role missing expressionValue]
+            _ -> []
+        observedValue observation = case observation of
+          SemanticProved observed -> Just observed
+          _ -> Nothing
         fallback = rejectionDetails 0
           (templateSelectionWhole (structuralCandidateSelection candidate))
           Nothing Nothing TypedHoleMismatch
@@ -305,9 +326,11 @@ runStructuralCandidates evaluate sourceSpan environment source =
           , candidateRejectionReason = reason
           }
     blockerResolved selectedEnvironment blocker =
-      case evaluateSpeculatively selectedEnvironment blocker of
-        Just _ -> True
-        Nothing -> False
+      case observeSemantic selectedEnvironment
+          (candidateBlockerExpression blocker) of
+        SemanticPublicationBlocked missing ->
+          missing /= candidateBlockerMissingDeclaration blocker
+        _ -> True
     prepareCandidate _ selected =
       prepareSelectedDeclarationApplication selected
     expandCandidate selectedEnvironment prepared =
@@ -323,9 +346,12 @@ runStructuralCandidates evaluate sourceSpan environment source =
     prefixPath prefix (ExpressionPath path) =
       ExpressionPath (prefix <> path)
 
-    evaluateSpeculatively selectedEnvironment expressionValue =
-      either (const Nothing) Just
-        (evaluate selectedEnvironment expressionValue)
+    observeSemantic selectedEnvironment expressionValue =
+      case evaluate selectedEnvironment expressionValue of
+        Right observed -> SemanticProved observed
+        Left (UnknownIdentifier name) ->
+          SemanticPublicationBlocked (MissingDeclaration name)
+        Left failure -> SemanticRefuted failure
 
 openFinalizedScopedSource
   :: SyntaxEvaluator

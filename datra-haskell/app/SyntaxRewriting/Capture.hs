@@ -24,7 +24,7 @@ prepareCapture
 prepareCapture kind expected captured = case kind of
   AnyExpressionCapture -> CapturePrepared captured
   TargetCapture {} -> case expected of
-    Nothing -> CaptureDeferred
+    Nothing -> CaptureRejected
     Just target -> case prepareSyntaxCapture target captured of
       SyntaxCaptureAccepted prepared -> CapturePrepared prepared
       SyntaxCaptureRejected -> CaptureRejected

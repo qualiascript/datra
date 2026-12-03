@@ -8,6 +8,10 @@ module SyntaxRewriting.Types
   , ExpandedCandidate (..)
   , ExpressionPath (..)
   , CandidateDecision (..)
+  , CandidateBlocker (..)
+  , CandidateObservationRole (..)
+  , MissingDeclaration (..)
+  , SemanticObservation (..)
   , HeldCandidate (..)
   , CandidateTypingContext (..)
   , CandidateCaptureEvidence (..)
@@ -47,7 +51,9 @@ import DatraLanguage.Diagnostics.Application
 import StringExpression
   ( TemplateSelection )
 import DatraTypes
-  ( InterpretedValue )
+  ( InterpretedValue
+  , InterpretingError
+  )
 import DatraTypes.Scope (Scope)
 import Evaluation.Scope
   ( ScopedDependentDeclarationBranch
@@ -67,7 +73,6 @@ data CaptureExtent
 data CapturePreparation
   = CapturePrepared Expression
   | CaptureRequiresSemantic
-  | CaptureDeferred
   | CaptureRejected
 
 -- | Private scheduler identity for nodes whose state can outlive the current
@@ -92,7 +97,7 @@ data StructuralCandidate = StructuralCandidate
 data SelectedCandidate = SelectedCandidate
   { selectedStructuralCandidate :: StructuralCandidate
   , selectedCaptures :: [RewriteResult]
-  , selectedReturnType :: Maybe InterpretedValue
+  , selectedReturnObservation :: SemanticObservation
   , selectedTypingContext :: CandidateTypingContext
   , selectedContinuation :: CandidateContinuation
   }
@@ -113,12 +118,35 @@ newtype ExpressionPath = ExpressionPath [Int]
 
 data CandidateDecision
   = CandidateAccepted InterpretedValue
-  | CandidateHeld [Expression] CandidateRejectionDetails
+  | CandidateHeld [CandidateBlocker] CandidateRejectionDetails
   | CandidateRefuted CandidateRejectionDetails
+
+newtype MissingDeclaration = MissingDeclaration String
+  deriving (Eq, Ord, Show)
+
+data CandidateObservationRole
+  = CaptureExpectedObservation Int
+  | CaptureActualObservation Int
+  | CandidateReturnObservation
+  deriving (Eq, Ord, Show)
+
+data CandidateBlocker = CandidateBlocker
+  { candidateBlockerRole :: CandidateObservationRole
+  , candidateBlockerMissingDeclaration :: MissingDeclaration
+  , candidateBlockerExpression :: Expression
+  }
+
+-- | Semantic evaluation is an observation requested by a specific consumer.
+-- Absence is never overloaded to mean failure, deferral, or irrelevance.
+data SemanticObservation
+  = SemanticNotRequested
+  | SemanticProved InterpretedValue
+  | SemanticPublicationBlocked MissingDeclaration
+  | SemanticRefuted InterpretingError
 
 data HeldCandidate = HeldCandidate
   { heldCandidateSearch :: CandidateSearch
-  , heldCandidateBlockers :: [Expression]
+  , heldCandidateBlockers :: [CandidateBlocker]
   , heldCandidateFallback :: CandidateRejectionDetails
   }
 
@@ -259,7 +287,7 @@ data CandidateFrameProgress
       Expression
   | CandidateFrameDeferred
       CandidateFrame
-      [Expression]
+      [CandidateBlocker]
       CandidateRejectionDetails
   | CandidateFrameRejected [CandidateRejection] CandidateRejectionDetails
   | CandidateFrameComplete CandidateFrame
@@ -283,7 +311,7 @@ data CandidateRejection = CandidateRejection
 
 data RewriteResult = RewriteResult
   { rewriteResultExpression :: Expression
-  , rewriteResultType :: Maybe InterpretedValue
+  , rewriteResultObservation :: SemanticObservation
   , rewriteResultNamedBindings :: [(String, InterpretedValue)]
   , rewriteResultPublications :: [Expression]
   , rewriteResultSelection :: Maybe SelectedCandidate

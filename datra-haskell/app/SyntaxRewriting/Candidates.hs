@@ -30,6 +30,8 @@ import SyntaxRewriting.Types
   , candidateFrameTypingContext
   , candidateFrameRejections
   , CandidateFrameProgress (..)
+  , CandidateBlocker (..)
+  , CandidateObservationRole (..)
   , CandidateRejectionDetails (..)
   , CandidateRejectionReason (..)
   , CandidateTypingContext (..)
@@ -37,6 +39,7 @@ import SyntaxRewriting.Types
   , initialCandidateContinuation
   , completeCandidateContinuation
   , RewriteResult (..)
+  , SemanticObservation (..)
   , StructuralCandidate (..)
   )
 import StringInterpolation.Matching
@@ -65,7 +68,7 @@ advanceCandidateFrameWith
        -> Expression
        -> CapturePreparation
      )
-  -> (CandidateTypingContext -> Int -> Maybe InterpretedValue)
+  -> (CandidateTypingContext -> Int -> SemanticObservation)
   -> StructuralCandidate
   -> CandidateFrame
   -> CandidateFrameProgress
@@ -86,29 +89,41 @@ advanceCandidateFrameWith prepareCapture expectedHole candidate =
         captures = structuralCandidateCaptures candidate
         captureIndex = candidateFrameNextIndex frame
     checkResult kind frame observation =
-      case prepareCapture kind expected (rewriteResultExpression result) of
-        CapturePrepared preparedExpression ->
-          acceptPreparedCapture True frame observation preparedExpression
-        CaptureRequiresSemantic ->
-          acceptPreparedCapture False frame observation
-            (rewriteResultExpression result)
-        CaptureDeferred -> CandidateFrameDeferred
+      case expectedObservation of
+        SemanticPublicationBlocked missing -> CandidateFrameDeferred
           frame
-          (captureBlockers kind)
-          (rejectionDetails TypedHoleMismatch expected
-            (rewriteResultType result) frame)
-        CaptureRejected -> CandidateFrameRejected
-          (candidateFrameRejections frame)
-          (rejectionDetails RequiredChildExhausted expected Nothing frame)
+          [CandidateBlocker
+            (CaptureExpectedObservation index)
+            missing
+            (captureExpectedSource kind)]
+          (rejectionDetails TypedHoleMismatch Nothing actual frame)
+        SemanticRefuted _ -> rejected
+        SemanticNotRequested
+          | TargetCapture {} <- kind -> rejected
+        _ -> prepared
       where
+        prepared = case prepareCapture kind expected
+            (rewriteResultExpression result) of
+          CapturePrepared preparedExpression ->
+            acceptPreparedCapture True frame observation preparedExpression
+          CaptureRequiresSemantic ->
+            acceptPreparedCapture False frame observation
+              (rewriteResultExpression result)
+          CaptureRejected -> CandidateFrameRejected
+            (candidateFrameRejections frame)
+            (rejectionDetails RequiredChildExhausted expected Nothing frame)
+        rejected = CandidateFrameRejected
+          (candidateFrameRejections frame)
+          (rejectionDetails TypedHoleMismatch expected actual frame)
         result = candidateCaptureObservationResult observation
         index = candidateFrameNextIndex frame
         context = candidateFrameTypingContext frame
-        expected = expectedHole context index
-
-    captureBlockers capture = case capture of
-      TargetCapture (DependentSlot _ target) -> [target]
-      AnyExpressionCapture -> []
+        expectedObservation = expectedHole context index
+        expected = observedValue expectedObservation
+        actual = observedValue (rewriteResultObservation result)
+        captureExpectedSource capture = case capture of
+          TargetCapture (DependentSlot _ target) -> target
+          AnyExpressionCapture -> rewriteResultExpression result
 
     acceptPreparedCapture structural frame observation preparedExpression =
       advance frame
@@ -119,7 +134,9 @@ advanceCandidateFrameWith prepareCapture expectedHole candidate =
                   (result { rewriteResultExpression = preparedExpression })
                   (CandidateCaptureEvidence
                     expected
-                    (if structural then Nothing else rewriteResultType result)
+                    (if structural
+                      then Nothing
+                      else observedValue (rewriteResultObservation result))
                     structural)
                   (candidateCaptureObservationRejections observation)]
           , candidateFrameObservedCapture = Nothing
@@ -128,7 +145,7 @@ advanceCandidateFrameWith prepareCapture expectedHole candidate =
         result = candidateCaptureObservationResult observation
         index = candidateFrameNextIndex frame
         context = candidateFrameTypingContext frame
-        expected = expectedHole context index
+        expected = observedValue (expectedHole context index)
         nextContinuation = completeCandidateContinuation
           (rewriteResultPublications result)
           (if structural then [] else rewriteResultNamedBindings result)
@@ -152,6 +169,10 @@ advanceCandidateFrameWith prepareCapture expectedHole candidate =
           (_, captured, _) : _ -> captured
           [] -> templateSelectionWhole
             (structuralCandidateSelection candidate)
+
+    observedValue observation = case observation of
+      SemanticProved value -> Just value
+      _ -> Nothing
 
 enumerateDeclarationStructuralCandidates
   :: ScopedDependentDeclarationBranch

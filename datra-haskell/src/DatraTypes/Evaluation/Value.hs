@@ -404,6 +404,7 @@ data PreparedFunctionArgument = PreparedFunctionArgument
   { functionSuppliedArgument :: InterpretedValue
   , functionPreparedArgument :: InterpretedValue
   , functionPreparedBindings :: [(String, InterpretedValue)]
+  , functionPreparedSlotValues :: Maybe [InterpretedValue]
   }
 
 -- | The value produced by one invocation and the checked semantic contract

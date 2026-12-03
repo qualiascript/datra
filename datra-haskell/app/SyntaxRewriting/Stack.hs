@@ -6,7 +6,6 @@ module SyntaxRewriting.Stack
 import Control.Monad.Trans.State.Strict (runState, state)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
-import Data.Set (Set)
 import Data.Set qualified as Set
 import DatraLanguage.AST
   ( Expression (..), expressionChildren, traverseExpressionChildren )
@@ -31,6 +30,8 @@ import SyntaxRewriting.Candidates
 import SyntaxRewriting.Types
   ( CapturePreparation (..)
   , CandidateCaptureObservation (..)
+  , CandidateBlocker (..)
+  , CandidateObservationRole (..)
   , CandidateFrame (..)
   , CandidateDecision (..)
   , CandidateFrameProgress (..)
@@ -54,6 +55,8 @@ import SyntaxRewriting.Types
   , RewriteNodeState (..)
   , RewriteResult (..)
   , RewriteWork (..)
+  , SemanticObservation (..)
+  , MissingDeclaration
   , SelectedCandidate (..)
   , StructuralCandidate (..)
   )
@@ -74,19 +77,19 @@ data RewriteStackOperations failure = RewriteStackOperations
       -> StructuralCandidate
       -> CandidateTypingContext
       -> Int
-      -> Maybe InterpretedValue
+      -> SemanticObservation
   , stackCandidateReturn
       :: Scope
       -> StructuralCandidate
       -> [RewriteResult]
       -> CandidateTypingContext
-      -> Maybe InterpretedValue
+      -> SemanticObservation
   , stackDecideCandidate
       :: Scope
       -> SelectedCandidate
       -> CandidateDecision
   , stackBlockerResolved
-      :: Scope -> Expression -> Bool
+      :: Scope -> CandidateBlocker -> Bool
   , stackFinalizeOrdinary
       :: Scope
       -> Expression
@@ -108,16 +111,38 @@ data RewriteStackOperations failure = RewriteStackOperations
       -> CandidateRejection
   }
 
-data FinalizedChildEffect
-  = FinalizedChildEffect
-      { finalizedChildNamedBindings :: [(String, InterpretedValue)]
-      , finalizedChildPublications :: [Expression]
-      , finalizedChildScopedSource :: Maybe Expression
-      }
+data OrdinaryEffect
+  = AddSemanticBindings [(String, InterpretedValue)]
+  | OpenFinalizedScopedSource Expression
+  | PublishFinalizedDeclaration Expression
+
+newtype CandidateAttemptId = CandidateAttemptId RewriteNodeId
+  deriving (Eq, Ord, Show)
+
+newtype CaptureOccurrenceId = CaptureOccurrenceId Int
+  deriving (Eq, Ord, Show)
+
+data RewriteDependencyRole
+  = CaptureExpectedDependency CaptureOccurrenceId
+  | CaptureActualDependency CaptureOccurrenceId
+  | CandidateReturnDependency
+  deriving (Eq, Ord, Show)
+
+data RewriteDependencyKey = RewriteDependencyKey
+  { rewriteDependencyAttempt :: CandidateAttemptId
+  , rewriteDependencyRole :: RewriteDependencyRole
+  , rewriteDependencyMissingDeclaration :: MissingDeclaration
+  }
+  deriving (Eq, Ord, Show)
+
+data RegisteredDependency = RegisteredDependency
+  { registeredDependencyNode :: RewriteNodeId
+  , registeredDependencyBlocker :: CandidateBlocker
+  }
 
 data RewriteMachine = RewriteMachine
   { machineNodes :: Map RewriteNodeId RewriteNode
-  , machineBlocked :: Map Expression (Set RewriteNodeId)
+  , machineBlocked :: Map RewriteDependencyKey RegisteredDependency
   }
 
 initialMachine
@@ -329,7 +354,7 @@ runRewriteStack operations initialEnvironment source =
                       selected = SelectedCandidate
                         { selectedStructuralCandidate = candidate
                         , selectedCaptures = captureResults
-                        , selectedReturnType = stackCandidateReturn operations
+                        , selectedReturnObservation = stackCandidateReturn operations
                             completedEnvironment candidate captureResults
                               typingContext
                         , selectedTypingContext = typingContext
@@ -346,7 +371,7 @@ runRewriteStack operations initialEnvironment source =
                 (selectedContinuation staleSelected)
               candidate = selectedStructuralCandidate staleSelected
               selected = staleSelected
-                { selectedReturnType = stackCandidateReturn operations
+                { selectedReturnObservation = stackCandidateReturn operations
                     candidateEnvironment candidate
                     (selectedCaptures staleSelected)
                     (selectedTypingContext staleSelected)
@@ -379,7 +404,8 @@ runRewriteStack operations initialEnvironment source =
       let environment = candidateContinuationScope
             (selectedContinuation selected)
       expanded <- stackExpandCandidate operations environment prepared
-      let accepted = selected { selectedReturnType = Just returnType }
+      let accepted = selected
+            { selectedReturnObservation = SemanticProved returnType }
           withAcceptedEnvironment = updateNode nodeId
             (\node -> node { rewriteNodeEnvironment = environment })
             (unregisterNode nodeId machine)
@@ -560,9 +586,11 @@ runRewriteStack operations initialEnvironment source =
                   let result = case ordinaryTraversalSelection traversal of
                         Nothing -> ordinaryResult
                         Just selected -> ordinaryResult
-                          { rewriteResultType = selectedReturnType selected
-                          , rewriteResultNamedBindings = namedBindingsForType
-                              (selectedReturnType selected)
+                          { rewriteResultObservation =
+                              selectedReturnObservation selected
+                          , rewriteResultNamedBindings =
+                              namedBindingsForObservation
+                                (selectedReturnObservation selected)
                           , rewriteResultSelection = Just selected
                           }
                       finalized = updateNode nodeId (\current -> current
@@ -612,9 +640,9 @@ runRewriteStack operations initialEnvironment source =
             | otherwise = parentEnvironment
           installed = installChild cursor childResult
             (rewriteNodeExpression node)
-      let effect = stackFinalizeChild installed cursor childResult
-      (nextEnvironment, publishes) <- applyFinalizedChildEffect
-        operations environment effect
+      let effects = stackFinalizeChild installed cursor childResult
+      (nextEnvironment, publishes) <- applyOrdinaryEffects
+        operations environment effects
       let withoutPending = traversal
             { ordinaryTraversalCursor = max (ordinaryTraversalCursor traversal)
                 (cursor + 1)
@@ -624,7 +652,9 @@ runRewriteStack operations initialEnvironment source =
                 removeFinalizedCapturesAt cursor traversal
             , ordinaryTraversalPublications =
                 ordinaryTraversalPublications traversal <>
-                  finalizedChildPublications effect
+                  [ published
+                  | PublishFinalizedDeclaration published <- effects
+                  ]
             }
           (transitioned, woken)
             | publishes =
@@ -640,11 +670,14 @@ runRewriteStack operations initialEnvironment source =
                 (TraverseChildren withoutPending) }) transitioned
       run (woken <> (nodeId : stack)) ready
 
-    stackFinalizeChild parent cursor result = FinalizedChildEffect
-      { finalizedChildNamedBindings = namedBindings
-      , finalizedChildPublications = publications
-      , finalizedChildScopedSource = scopedSource
-      }
+    stackFinalizeChild parent cursor result =
+      [ AddSemanticBindings namedBindings
+      | not (null namedBindings)
+      ] <>
+      [ OpenFinalizedScopedSource scopedSource
+      | Just scopedSource <- [scopedSource]
+      ] <>
+      map PublishFinalizedDeclaration publications
       where
         namedBindings
           | cursor + 1 < length (ordinaryChildren parent) =
@@ -663,21 +696,22 @@ runRewriteStack operations initialEnvironment source =
           _ -> Nothing
         entry = rewriteResultExpression result
 
-    applyFinalizedChildEffect selectedOperations environment effect = do
-      opened <- case finalizedChildScopedSource effect of
-        Nothing -> Right withNamedBindings
-        Just finalizedSource -> stackOpenScopedSource selectedOperations
-          withNamedBindings finalizedSource
-      let (published, didPublish) = foldl publish
-            (opened, False) (finalizedChildPublications effect)
-      Right (published, didPublish)
+    applyOrdinaryEffects selectedOperations environment =
+      apply environment False
       where
-        withNamedBindings = applyNamedBindings environment
-          (finalizedChildNamedBindings effect)
-        publish (current, changed) entry =
-          case publishDependentDeclaration entry current of
-            Nothing -> (current, changed)
-            Just next -> (next, True)
+        apply current changed effects = case effects of
+          [] -> Right (current, changed)
+          effect : remaining -> case effect of
+            AddSemanticBindings bindings ->
+              apply (applyNamedBindings current bindings) changed remaining
+            OpenFinalizedScopedSource finalizedSource -> do
+              opened <- stackOpenScopedSource selectedOperations
+                current finalizedSource
+              apply opened changed remaining
+            PublishFinalizedDeclaration entry ->
+              case publishDependentDeclaration entry current of
+                Nothing -> apply current changed remaining
+                Just next -> apply next True remaining
 
     addOwnPublication environment result = result
       { rewriteResultPublications = own <> rewriteResultPublications result }
@@ -713,7 +747,9 @@ runRewriteStack operations initialEnvironment source =
     registerHeld nodeId held machine =
       let cleared = unregisterNode nodeId machine
           indexed = foldr
-            (\blocker -> Map.insertWith Set.union blocker (Set.singleton nodeId))
+            (\blocker -> Map.insert
+              (dependencyKey nodeId blocker)
+              (RegisteredDependency nodeId blocker))
             (machineBlocked cleared)
             (heldCandidateBlockers held)
       in (updateNode nodeId (\node -> node
@@ -721,27 +757,20 @@ runRewriteStack operations initialEnvironment source =
           { machineBlocked = indexed }
 
     unregisterNode nodeId machine = machine
-      { machineBlocked = foldr remove
-          (machineBlocked machine) blockers }
-      where
-        blockers = case rewriteNodeState (nodeAt nodeId machine) of
-          NodeHeld held -> heldCandidateBlockers held
-          _ -> []
-        remove blocker = Map.update
-          (\waiting -> case Set.delete nodeId waiting of
-            remaining | Set.null remaining -> Nothing
-            remaining -> Just remaining)
-          blocker
+      { machineBlocked = Map.filter
+          ((/= nodeId) . registeredDependencyNode)
+          (machineBlocked machine) }
 
     wakeResolved owner environment machine =
       (foldr wake cleared nodeIds, nodeIds)
       where
-        nodeIds = Set.toAscList (Set.unions
-          [ Set.filter
-              (\nodeId -> nearestDeclarationFrame nodeId machine == owner)
-              waiting
-          | (blocker, waiting) <- Map.toList (machineBlocked machine)
-          , stackBlockerResolved operations environment blocker
+        nodeIds = Set.toAscList (Set.fromList
+          [ nodeId
+          | registered <- Map.elems (machineBlocked machine)
+          , let nodeId = registeredDependencyNode registered
+          , nearestDeclarationFrame nodeId machine == owner
+          , stackBlockerResolved operations environment
+              (registeredDependencyBlocker registered)
           ])
         cleared = foldr unregisterNode machine nodeIds
         wake nodeId = updateNode nodeId (\node -> case rewriteNodeState node of
@@ -778,8 +807,22 @@ runRewriteStack operations initialEnvironment source =
       | (name, value) <- bindings
       ] environment
 
-    namedBindingsForType = maybe []
-      (argumentSchemaBindings . argumentSchemaFromValue)
+    namedBindingsForObservation observation = case observation of
+      SemanticProved value ->
+        argumentSchemaBindings (argumentSchemaFromValue value)
+      _ -> []
+
+    dependencyKey nodeId blocker = RewriteDependencyKey
+      { rewriteDependencyAttempt = CandidateAttemptId nodeId
+      , rewriteDependencyRole = case candidateBlockerRole blocker of
+          CaptureExpectedObservation index ->
+            CaptureExpectedDependency (CaptureOccurrenceId index)
+          CaptureActualObservation index ->
+            CaptureActualDependency (CaptureOccurrenceId index)
+          CandidateReturnObservation -> CandidateReturnDependency
+      , rewriteDependencyMissingDeclaration =
+          candidateBlockerMissingDeclaration blocker
+      }
 
     nearestDeclarationFrame nodeId machine =
       rewriteNodeParent (nodeAt nodeId machine) >>= ascend

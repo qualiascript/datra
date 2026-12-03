@@ -202,7 +202,7 @@ contextualFunction retainedLevels =
     -- @_this n@ and @_it n@ calls overload that default with @n@.
     prepare selectedSchema supplied = do
       (depth, bindings) <- overloadArgumentSchemaComplete selectedSchema supplied
-      pure (PreparedFunctionArgument supplied depth bindings)
+      pure (PreparedFunctionArgument supplied depth bindings Nothing)
 
     invoke _ reduction prepared = do
       depth <- requireFiniteInteger
@@ -788,7 +788,7 @@ evalInScopeWith reduction scope resolving expressionValue =
             (makeClosedExpression [] written)
           prepare argument = do
             (prepared, bindings) <- overloadArgumentSchemaComplete schema argument
-            pure (PreparedFunctionArgument argument prepared bindings)
+            pure (PreparedFunctionArgument argument prepared bindings Nothing)
       runProtectedOperation protection [input, output] $ \actuals ->
         case actuals of
           [actualInput, actualOutput] -> pure (makeFunctionValue
@@ -1096,7 +1096,7 @@ createFunctionWithEvaluatedTypes evaluatedTypes reduction captured resolving
         supplied <- if argumentSchemaHasInferredGenerics schema
           then argumentSchemaValidationArgument schema prepared
           else Right argument
-        pure (PreparedFunctionArgument supplied prepared selectedBindings)
+        pure (PreparedFunctionArgument supplied prepared selectedBindings Nothing)
       prepare = prepareWith []
       evaluatePreparedBodyWith bodyResult
           callerActivation invocationReduction preparedCall = do
@@ -1583,7 +1583,7 @@ applyFunction activation reduction callable input =
       where
         attempt argument = case functionPrepare function of
           Just operation -> operation argument
-          Nothing -> PreparedFunctionArgument argument argument []
+          Nothing -> PreparedFunctionArgument argument argument [] Nothing
             <$ validateFunctionInput argument (functionDomain function)
 
 attachedFunctionInvocation
@@ -1778,12 +1778,7 @@ renderDeclarationDescriptorKey template =
   where
     renderSegment (EvaluatedStringTemplateLiteral literal) = Right literal
     renderSegment (EvaluatedStringTemplateCapture _ schema _) =
-      renderSemanticValue schema
-
-renderSemanticValue
-  :: InterpretedValue
-  -> Either InterpretingError String
-renderSemanticValue = renderInterpretedValueResult
+      renderInterpretedValueResult schema
 
 captureWitnesses
   :: Int
@@ -1806,7 +1801,7 @@ captureWitnesses count witness =
 canonicalCaptureText :: InterpretedValue -> Maybe String
 canonicalCaptureText value = do
   rendered <- either (const Nothing) Just
-    (toStringValue renderSemanticValue value)
+    (toStringValue renderInterpretedValueResult value)
   concreteStringValue rendered
 
 -- | Canonical reverse matching mirrors function-domain preparation. The
@@ -1846,7 +1841,7 @@ preparedCaptureCandidates
   -> Either InterpretingError [InterpretedValue]
 preparedCaptureCandidates schema captured = do
   source <- asciiStringValue captured
-  pure $ case evalValues renderSemanticValue source schema of
+  pure $ case evalValues renderInterpretedValueResult source schema of
     Left _ -> []
     Right selected ->
       [ prepared
@@ -2400,12 +2395,17 @@ dynamicDependentDeclarationProjection reduction familyCaptured captured resolvin
           template = preparedDeclarationTemplate branch
           implementation = dependentDeclarationImplementation declaration
           prepare argument = do
-            (prepared, bindings) <-
-              overloadArgumentSchemaComplete schema argument
-            pure (PreparedFunctionArgument argument prepared bindings)
+            prepared <- prepareDependentSlotApplication captures argument
+            pure (PreparedFunctionArgument
+              argument
+              (preparedDependentSlotAggregate prepared)
+              (preparedDependentSlotBindings prepared)
+              (Just (preparedDependentSlotValues prepared)))
           evaluatePrepared activeReduction prepared = do
-            values <- captureWitnesses
-              (length captures) (functionPreparedArgument prepared)
+            values <- maybe
+              (Left (OverloadError OverloadNoMatch))
+              Right
+              (functionPreparedSlotValues prepared)
             evaluateDependentDeclarationPayload
               activeReduction captured resolving
               implementation
@@ -2604,18 +2604,31 @@ prepareDependentDeclarationBranches reduction captured resolving =
   where
     prepareBranch parts = do
       let partList = NonEmpty.toList parts
-      let captureSlots =
-            [ captureDescriptor value
-            | StringTemplateInterpolation value <- partList
-            , case value of
-                AsciiStringLiteral {} -> False
-                _ -> True
-            ]
-      evaluatedCaptures <- traverse evaluateCapture captureSlots
-      segments <- dependentTemplateSegments partList evaluatedCaptures
+      (evaluatedCaptures, segments) <- prepareParts 0 partList
       pure (PreparedDependentDeclaration
         evaluatedCaptures
         (makeEvaluatedStringTemplate segments))
+    prepareParts _ [] = Right ([], [])
+    prepareParts index
+        (StringTemplateInterpolation value : remaining) =
+      case value of
+        AsciiStringLiteral literal -> do
+          (captures, segments) <- prepareParts index remaining
+          pure
+            ( captures
+            , EvaluatedStringTemplateLiteral literal : segments
+            )
+        _ -> do
+          capture <- evaluateCapture (captureDescriptor value)
+          (captures, segments) <- prepareParts (index + 1) remaining
+          pure
+            ( capture : captures
+            , EvaluatedStringTemplateCapture
+                index
+                (preparedDependentSlotTarget capture)
+                (preparedDependentSlotPositionalDomain capture)
+                : segments
+            )
     evaluateCapture (DependentSlot name expressionValue) = do
       schema <- evalInScopeWith reduction captured resolving expressionValue
       pure (prepareDependentSlot
@@ -2696,11 +2709,12 @@ evaluateDependentDeclarationMemberActive
   -> Either InterpretingError NamedMember
 evaluateDependentDeclarationMemberActive reduction captured resolving declaration
     evaluatedCaptures template name values = do
-  (prepared, bindings) <- prepareDependentSlotValues evaluatedCaptures values
-  preparedValues <- captureWitnesses (length evaluatedCaptures) prepared
+  supplied <- makeArgumentativeMap values
+  prepared <- prepareDependentSlotApplication evaluatedCaptures supplied
   payload <- evaluateDependentDeclarationPayload
-    reduction captured resolving implementation evaluatedCaptures preparedValues
-      bindings template
+    reduction captured resolving implementation evaluatedCaptures
+      (preparedDependentSlotValues prepared)
+      (preparedDependentSlotBindings prepared) template
   pure (NamedMember name
     (applyCanonicalValueDeclaration declaration evaluatedCaptures payload))
   where
@@ -2720,8 +2734,7 @@ evaluateDependentDeclarationPayload reduction captured resolving implementation
     evaluatedCaptures values bindings template = do
   supplied <- makeArgumentativeMap values
   let contextualArgument = do
-        members <- traverse contextualCapture
-          (zip evaluatedCaptures values)
+        members <- contextualCaptures evaluatedCaptures values
         makeArgumentativeMapPreservingSingleton members
       implementationDeclarations =
         [ evaluatedDependentDeclaration identifier value
@@ -2747,7 +2760,14 @@ evaluateDependentDeclarationPayload reduction captured resolving implementation
       supplied
   attachDeclarationSyntax template unapplied
   where
-    contextualCapture (capture, value) =
+    contextualCaptures [] [] = Right []
+    contextualCaptures (capture : remainingCaptures)
+        (value : remainingValues) = do
+      prepared <- contextualCapture capture value
+      remaining <- contextualCaptures remainingCaptures remainingValues
+      pure (prepared : remaining)
+    contextualCaptures _ _ = Left (OverloadError OverloadNoMatch)
+    contextualCapture capture value =
       case captureName of
         Just name -> assignIdentifierValues name schema value
         Nothing -> specifyValues value schema
@@ -2775,7 +2795,7 @@ attachDeclarationSyntax template payload =
         Right [StringTemplateInterpolation (LiteralString literal)]
       EvaluatedStringTemplateCapture _ schema _ -> do
         stringFederation <- templateValue <$>
-          toStringValue renderSemanticValue schema
+          toStringValue renderInterpretedValueResult schema
         pure [StringTemplateInterpolation
           (TypedString schema stringFederation)]
 
@@ -2809,33 +2829,6 @@ applyCanonicalValueDeclaration declaration captures payload =
   case (canonicalValueDeclarationName declaration, captures) of
     (Just name, []) -> withCanonicalValueName name payload
     _ -> payload
-
-dependentTemplateSegments
-  :: [StringTemplateInterpolation Expression]
-  -> [PreparedDependentSlot]
-  -> Either InterpretingError [EvaluatedStringTemplateSegment]
-dependentTemplateSegments = go 0 []
-  where
-    go _ segments [] [] = Right segments
-    go _ _ [] _ = Left AmbiguousStringTemplate
-    go index segments
-        (StringTemplateInterpolation (AsciiStringLiteral literal) : remaining)
-        captures =
-      go index
-        (segments <> [EvaluatedStringTemplateLiteral literal])
-        remaining captures
-    go index segments
-        (StringTemplateInterpolation _ : remaining)
-        (capture : captures) =
-      go (index + 1)
-        (segments <>
-          [ EvaluatedStringTemplateCapture
-              index
-              (preparedDependentSlotTarget capture)
-              (preparedDependentSlotPositionalDomain capture)
-          ])
-        remaining captures
-    go _ _ _ [] = Left AmbiguousStringTemplate
 
 interpretSpecificationWith
   :: ScopeActivation
