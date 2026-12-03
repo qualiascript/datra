@@ -69,28 +69,32 @@ compileParametersWithGenerics generics evaluate written static =
                   genericEvidenceArgumentSchema (genericReferences writtenValue)
                     <$> parameterSlot (Just name) True annotation given
         AtlasMap staticMembers
-          | AtlasMap writtenMembers <- writtenValue
-          , length writtenMembers == length staticMembers ->
+          | AtlasMap writtenMembers <- writtenValue -> do
+              paired <- alignMembers writtenMembers staticMembers
               orderedArgumentSchema 2
-                <$> traverse (uncurry (compileWith True))
-                  (zip writtenMembers staticMembers)
+                <$> traverse (uncurry (compileWith True)) paired
         MapSequence staticMembers
-          | MapSequence writtenMembers <- writtenValue
-          , length writtenMembers == length staticMembers ->
+          | MapSequence writtenMembers <- writtenValue -> do
+              paired <- alignMembers writtenMembers staticMembers
               orderedArgumentSchema 2
-                <$> traverse (uncurry (compileWith True))
-                  (zip writtenMembers staticMembers)
+                <$> traverse (uncurry (compileWith True)) paired
         ArgumentativeMap staticMembers
-          | ArgumentativeMap writtenMembers <- writtenValue
-          , length writtenMembers == length staticMembers -> do
+          | ArgumentativeMap writtenMembers <- writtenValue -> do
+              paired <- alignMembers writtenMembers staticMembers
               traverse_ validateArgumentativeMapName writtenMembers
               unorderedArgumentSchema
-                <$> traverse (uncurry (compileWith False))
-                  (zip writtenMembers staticMembers)
+                <$> traverse (uncurry (compileWith False)) paired
         _ -> do
           annotation <- evaluate staticValue
           pure (genericEvidenceArgumentSchema (genericReferences writtenValue)
             (argumentSchemaFromValue annotation))
+    alignMembers [] [] = Right []
+    alignMembers
+        (writtenMember : remainingWritten)
+        (staticMember : remainingStatic) =
+      ((writtenMember, staticMember) :) <$>
+        alignMembers remainingWritten remainingStatic
+    alignMembers _ _ = Left (OverloadError OverloadNoMatch)
     genericByName target = findGeneric generics
       where
         findGeneric [] = Nothing
@@ -144,7 +148,9 @@ compileDependentParameter
   -> Bool
   -> InterpretedValue
   -> ArgumentSchema
-compileDependentParameter = dependentArgumentSlotSchema
+compileDependentParameter name optional target =
+  preparedDependentSlotArgumentSchema optional
+    (prepareDependentSlot (Just name) target)
 
 parameterBindings :: ArgumentSchema -> [(String, InterpretedValue)]
 parameterBindings = argumentSchemaBindings

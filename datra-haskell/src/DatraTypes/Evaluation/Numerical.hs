@@ -18,12 +18,6 @@ module Evaluation.Numerical
   , numericallyEquivalent
   ) where
 
-import AtlasMapFederationExpression
-  ( AtlasMapFederationExpression (SequentialAtlasMapFederation) )
-import DatraLanguage.AST.Operator
-  ( Operator (AdditionOperator, MultiplicationOperator, SubtractionOperator)
-  , operatorPreferredSymbol
-  )
 import DatraOrdinal
   ( Ordinal
   , finiteOrdinal
@@ -38,7 +32,7 @@ import Evaluation.Construction
   , makeFormulation
   , makeInteger
   )
-import Evaluation.Identifier (integerComplementValue)
+import Evaluation.Presentation (canonicalValueText)
 import Evaluation.Value
 import NaturalRange qualified
 import Numeric.Natural (Natural)
@@ -59,7 +53,7 @@ addValues
 addValues left right = do
   case (integerLimitProjection left, integerLimitProjection right) of
     (Just leftLimit, Just rightLimit) ->
-      addIntegerLimits AdditionOperator leftLimit rightLimit
+      addIntegerLimits left right leftLimit rightLimit
     _ -> case (numericalProjection left, numericalProjection right) of
       (Just (IntegerNumerical _), _) -> integerBinary (+) left right
       (_, Just (IntegerNumerical _)) -> integerBinary (+) left right
@@ -76,7 +70,8 @@ subtractValues
 subtractValues left right = do
   leftValue <- requireIntegerLimit left
   rightValue <- requireIntegerLimit right
-  addIntegerLimits SubtractionOperator leftValue (negateIntegerLimit rightValue)
+  addIntegerLimits
+    left right leftValue (negateIntegerLimit rightValue)
 
 plusValue
   :: InterpretedValue
@@ -100,7 +95,7 @@ multiplyValues
 multiplyValues left right = do
   case (integerLimitProjection left, integerLimitProjection right) of
     (Just leftLimit, Just rightLimit) ->
-      multiplyIntegerLimits leftLimit rightLimit
+      multiplyIntegerLimits left right leftLimit rightLimit
     _ -> case (numericalProjection left, numericalProjection right) of
       (Just (IntegerNumerical _), _) -> integerBinary (*) left right
       (_, Just (IntegerNumerical _)) -> integerBinary (*) left right
@@ -135,42 +130,57 @@ integerBinary operation left right = do
   pure (makeInteger (operation leftValue rightValue))
 
 addIntegerLimits
-  :: Operator
+  :: InterpretedValue
+  -> InterpretedValue
   -> IntegerLimit
   -> IntegerLimit
   -> Either InterpretingError InterpretedValue
-addIntegerLimits operator PositiveInfinity NegativeInfinity = indeterminate operator
-addIntegerLimits operator NegativeInfinity PositiveInfinity = indeterminate operator
-addIntegerLimits _ PositiveInfinity _ = Right (makeIntegerLimit PositiveInfinity)
-addIntegerLimits _ _ PositiveInfinity = Right (makeIntegerLimit PositiveInfinity)
-addIntegerLimits _ NegativeInfinity _ = Right (makeIntegerLimit NegativeInfinity)
-addIntegerLimits _ _ NegativeInfinity = Right (makeIntegerLimit NegativeInfinity)
-addIntegerLimits _ (FiniteInteger left) (FiniteInteger right) =
+addIntegerLimits leftValue rightValue PositiveInfinity NegativeInfinity =
+  indeterminate leftValue rightValue
+addIntegerLimits leftValue rightValue NegativeInfinity PositiveInfinity =
+  indeterminate leftValue rightValue
+addIntegerLimits _ _ PositiveInfinity _ =
+  Right (makeIntegerLimit PositiveInfinity)
+addIntegerLimits _ _ _ PositiveInfinity =
+  Right (makeIntegerLimit PositiveInfinity)
+addIntegerLimits _ _ NegativeInfinity _ =
+  Right (makeIntegerLimit NegativeInfinity)
+addIntegerLimits _ _ _ NegativeInfinity =
+  Right (makeIntegerLimit NegativeInfinity)
+addIntegerLimits _ _ (FiniteInteger left) (FiniteInteger right) =
   Right (makeInteger (left + right))
 
 multiplyIntegerLimits
-  :: IntegerLimit
+  :: InterpretedValue
+  -> InterpretedValue
+  -> IntegerLimit
   -> IntegerLimit
   -> Either InterpretingError InterpretedValue
-multiplyIntegerLimits (FiniteInteger 0) PositiveInfinity =
-  indeterminate MultiplicationOperator
-multiplyIntegerLimits (FiniteInteger 0) NegativeInfinity =
-  indeterminate MultiplicationOperator
-multiplyIntegerLimits PositiveInfinity (FiniteInteger 0) =
-  indeterminate MultiplicationOperator
-multiplyIntegerLimits NegativeInfinity (FiniteInteger 0) =
-  indeterminate MultiplicationOperator
-multiplyIntegerLimits (FiniteInteger left) (FiniteInteger right) =
+multiplyIntegerLimits leftValue rightValue (FiniteInteger 0) PositiveInfinity =
+  indeterminate leftValue rightValue
+multiplyIntegerLimits leftValue rightValue (FiniteInteger 0) NegativeInfinity =
+  indeterminate leftValue rightValue
+multiplyIntegerLimits leftValue rightValue PositiveInfinity (FiniteInteger 0) =
+  indeterminate leftValue rightValue
+multiplyIntegerLimits leftValue rightValue NegativeInfinity (FiniteInteger 0) =
+  indeterminate leftValue rightValue
+multiplyIntegerLimits _ _ (FiniteInteger left) (FiniteInteger right) =
   Right (makeInteger (left * right))
-multiplyIntegerLimits left right =
+multiplyIntegerLimits _ _ left right =
   Right (makeIntegerLimit
     (if integerLimitSign left == integerLimitSign right
       then PositiveInfinity
       else NegativeInfinity))
 
-indeterminate :: Operator -> Either InterpretingError value
-indeterminate =
-  Left . IndeterminateInfinityOperation . operatorPreferredSymbol
+indeterminate
+  :: InterpretedValue
+  -> InterpretedValue
+  -> Either InterpretingError value
+indeterminate left right = do
+  leftPresentation <- canonicalValueText left
+  rightPresentation <- canonicalValueText right
+  Left (IndeterminateInfinityOperation
+    leftPresentation rightPresentation)
 
 integerLimitSign :: IntegerLimit -> Ordering
 integerLimitSign NegativeInfinity = LT
@@ -196,33 +206,18 @@ makeIntegerLimit NegativeInfinity = makeNegativeInfinity
 makeIntegerLimit PositiveInfinity = makePositiveInfinity
 makeIntegerLimit (FiniteInteger integer) = makeInteger integer
 
--- Negative infinity is the complemented positive-infinity magnitude, exactly
--- like the negative half of Std.IntLimit.  It is not a second infinity atom.
+-- Negative infinity is a typed numerical atom. Its sign is semantic data; it
+-- must not be reconstructed through the source spellings of Std.Maybe or a
+-- distinguished string payload.
 makeNegativeInfinity :: InterpretedValue
-makeNegativeInfinity = withOrderedAtlasMapView value
+makeNegativeInfinity = value
   where
-    values =
-      [ makePositiveInfinity
-      , integerComplementValue
-      ]
-    finalValues = foldl
-      appendOrdinalOrderedValues
-      emptyOrdinalOrderedValues
-      (map singletonOrdinalOrderedValues values)
-    components = map interpretedSemantics values
     semantics = IntegerLimitSemantics NegativeInfinity
-    valueMap = InterpretedMap
-      2
-      finalValues
-      (Right . ordinalOrderedValueAt finalValues)
-      components
-    value = makeInterpretedValue
-      (composedStructuralDatraType (map interpretedDatraType values))
-      SequentialMapForm
+    value = makeSingletonInterpretedValue
+      structuralDatraType
+      (IntegerLimitForm NegativeInfinity)
       NoInsertion
-      valueMap
-      (SequentialAtlasMapFederation
-        (map interpretedAtlasMapFederation values))
+      (singletonMap semantics value)
       TotalInterpretedMap
       semantics
 
@@ -356,21 +351,10 @@ integerLimitSemantics semantics =
               NegativeInfinity -> NegativeInfinity)
       | otherwise = Nothing
 
-    absentComplement (MapSemantics 0 []) = True
-    absentComplement
-        (DependentArgumentTypeSemantics
-          (SimpleIdentifierDependency "Nothing")
-          (MapSemantics 0 [])
-          True
-          _) = True
+    absentComplement OptionalAbsentSemantics = True
     absentComplement _ = False
 
-    presentComplement
-        (DependentArgumentTypeSemantics
-          (SimpleIdentifierDependency "Just")
-          (AsciiStringSemantics "Complement")
-          _
-          _) = True
+    presentComplement (OptionalPresentSemantics _) = True
     presentComplement _ = False
 
 -- | Numerical operators first recognize direct numerical values, then view
@@ -494,21 +478,10 @@ optionalComplement semantics =
       flattenEither left <> flattenEither right
     flattenEither member = [member]
 
-    isAbsent (MapSemantics 0 []) = True
-    isAbsent
-        (DependentArgumentTypeSemantics
-          (SimpleIdentifierDependency "Nothing")
-          (MapSemantics 0 [])
-          True
-          _) = True
+    isAbsent OptionalAbsentSemantics = True
     isAbsent _ = False
 
-    isComplement
-        (DependentArgumentTypeSemantics
-          (SimpleIdentifierDependency "Just")
-          (AsciiStringSemantics "Complement")
-          _
-          _) = True
+    isComplement (OptionalPresentSemantics _) = True
     isComplement _ = False
 
 finiteInteger :: NumericalProjection -> Maybe Integer

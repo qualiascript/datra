@@ -5,16 +5,11 @@ module DatraTypes.FunctionSource
   , applyFunctionSource
   , specifyFunctionSource
   , functionSourcePresentation
+  , functionSourceClosedExpression
   ) where
 
 import DatraLanguage.AST
-  ( Expression (..)
-  , SimpleIdentifierString (SimpleIdentifierString)
-  )
-import DatraLanguage.ContextualDeclaration
-  ( ContextualRole (ContextualThis)
-  , contextualAccess
-  )
+  ( Expression (..) )
 import DatraTypes.ClosedExpression
 
 data FunctionSource
@@ -32,36 +27,20 @@ applyFunctionSource = AppliedFunctionSource
 specifyFunctionSource :: FunctionSource -> FunctionSource -> FunctionSource
 specifyFunctionSource = SpecifiedFunctionSource
 
-functionSourcePresentation :: FunctionSource -> Expression
+functionSourcePresentation :: FunctionSource -> Maybe Expression
 functionSourcePresentation source = case source of
-  ClosedFunctionSource closed -> closedPresentation closed
-  AppliedFunctionSource function argument ->
-    FunctionApplication
-      (functionSourcePresentation function)
-      (functionSourcePresentation argument)
-  SpecifiedFunctionSource presented target ->
-    MapSpecification
-      (functionSourcePresentation presented)
-      (functionSourcePresentation target)
+  ClosedFunctionSource closed
+    | null (closedExpressionCapturedDeclarations closed) ->
+        Just (closedExpressionBody closed)
+    | otherwise -> Nothing
+  AppliedFunctionSource function argument -> FunctionApplication
+    <$> functionSourcePresentation function
+    <*> functionSourcePresentation argument
+  SpecifiedFunctionSource presented target -> MapSpecification
+    <$> functionSourcePresentation presented
+    <*> functionSourcePresentation target
 
-closedPresentation :: ClosedExpression -> Expression
-closedPresentation closed
-  | null captured = body
-  | Fun recursiveBody <- body = Fun (withCapturedScope recursiveBody)
-  | otherwise = withCapturedScope body
-  where
-    captured = closedExpressionCapturedDeclarations closed
-    body = closedExpressionBody closed
-    withCapturedScope expression = FunctionApplication
-      (FunctionApplication (identifier "with") capturedScope)
-      expression
-    capturedScope = application
-      ( [identifier "begin"]
-          <> [ AtlasMap (map DeclarationExpression captured)
-             | not (null captured)
-             ]
-          <> [identifier "yield", contextualAccess ContextualThis]
-      )
-    application [] = AtlasMap []
-    application (first : remaining) = foldl FunctionApplication first remaining
-    identifier = IdentifierReference . SimpleIdentifierString
+functionSourceClosedExpression :: FunctionSource -> Maybe ClosedExpression
+functionSourceClosedExpression source = case source of
+  ClosedFunctionSource closed -> Just closed
+  _ -> Nothing

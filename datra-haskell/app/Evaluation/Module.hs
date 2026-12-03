@@ -22,14 +22,13 @@ import Evaluation.Scope
   ( extendImportedDependentDeclarations )
 import Evaluation.Scope.DependentDeclarations
   ( dependentDeclarationsForValue )
-import Debug.Trace (trace)
 
 installPreparedModules
   :: PreparedModules
   -> Scope
-  -> Either InterpretingError Scope
+  -> Scope
 installPreparedModules (PreparedModules modules) base =
-  Right (foldl install base modules)
+  foldl install base modules
   where
     install scope prepared = extendImportedDependentDeclarations
       PreferentialImport
@@ -42,30 +41,23 @@ prepareModule
   -> ModuleSource
   -> Either InterpretingError PreparedModule
 prepareModule mode base (ModuleSource path expression) = do
-  yielded <- trace "module: execute-source"
-    (executeExpressionInScope base expression)
-  declarations <- trace "module: enumerate-source"
-    (dependentDeclarationsForValue yielded)
+  yielded <- executeExpressionInScope base expression
+  declarations <- dependentDeclarationsForValue yielded
   selected <- case mode of
-    QualifiedModuleImport -> trace "module: prepare-qualified" $ traverse
+    QualifiedModuleImport -> traverse
       (prepareImportedDeclaration base)
       declarations
-    UnqualifiedModuleImport -> trace "module: prepare-unqualified" $
-      case declarations of
+    UnqualifiedModuleImport -> case declarations of
       [declaration]
         | Just _ <- literalIdentifierName
             (dependentDeclarationBindingHead declaration) -> do
-            prepared <- trace "module: prepare-outer"
-              (prepareImportedDeclaration base declaration)
-            value <- trace "module: outer-value"
-              (importedDeclarationValue prepared)
-            trace "module: enumerate-inner"
-              (dependentDeclarationsForValue value)
+            prepared <- prepareImportedDeclaration base declaration
+            value <- importedDeclarationValue prepared
+            dependentDeclarationsForValue value
       _ -> Left (ModuleEvaluationFailed
         ModuleRequiresIdentifierBinderFederation)
   pure PreparedModule
     { preparedModuleIdentity = path
-    , preparedModuleImportMode = mode
     , preparedModuleDeclarations = selected
     }
 

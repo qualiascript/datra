@@ -11,7 +11,6 @@ module Evaluation.Specification
 
 import Control.Monad (foldM)
 import Evaluation.Arguments (argumentAlternatives)
-import Evaluation.Boolean (makeBoolean)
 import Evaluation.Either (makeEitherValue)
 import Evaluation.Error
   ( AtlasMapFederationRefutation
@@ -163,7 +162,7 @@ assignIdentifierValues
   -> Either InterpretingError InterpretedValue
 assignIdentifierValues =
   Structural.assignIdentifierValues
-    makeBoolean specifyValues decideValueSubfederation
+    specifyValues decideValueSubfederation
 
 validateFunctionInput
   :: InterpretedValue

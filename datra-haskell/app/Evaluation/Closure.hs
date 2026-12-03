@@ -102,19 +102,6 @@ closeExpressionBlock resolver declarations yielded =
 
 rewrite :: References -> Resolver -> [BoundName]
   -> Expression -> State ClosureState Expression
-rewrite active resolver bound
-    (MapAccess thisValue index)
-  | isContextualAccessOf ContextualThis thisValue
-  , Just name <- resolveScopeIndex resolver index = do
-      -- Pure captured selectors have a fixed result. Retain the calculation's
-      -- dependencies as well as the selected declaration, without rebuilding
-      -- unrelated entries of the original scope map.
-      _ <- rewrite active resolver bound index
-      value <- rewrite active resolver bound
-        (IdentifierReference (SimpleIdentifierString name))
-      pure (DependentArgument
-        (literalIdentifierExpression (SimpleIdentifierString name))
-        (Just value))
 rewrite active resolver bound expression
   | FunctionApplication
       (IdentifierReference identifier)
@@ -207,9 +194,7 @@ rewriteBlockParts active resolver bound entries result = do
           ContextualBound ContextualThis
           : LexicalBound (contextualPrivateName ContextualThis)
           : map LexicalBound names <> bound
-    inside = rewrite active
-      resolver { resolveScopeIndex = const Nothing }
-      contextualBound
+    inside = rewrite active resolver contextualBound
 
 collectDependency
   :: References

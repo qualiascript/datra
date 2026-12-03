@@ -146,6 +146,10 @@ localizeSyntaxRewriteFailure failure = case failure of
         , "reason: " <> localizedSummary nested
         ] <> localizedDetails nested
       )
+  SyntaxPresentationFailed sourceFailure ->
+    let nested = localizeInterpretingError sourceFailure
+    in LocalizedMessage "syntax diagnostic presentation failed"
+      (localizedSummary nested : localizedDetails nested)
   RejectedSyntaxCandidates attempts ->
     LocalizedMessage "syntax candidates were rejected by typing"
       (map (renderDatraErrorWith localizeCandidateRejectionReport) attempts)
@@ -204,6 +208,10 @@ localizeInterpretingError reason =
     ExpectedExpressionBlock actual ->
       LocalizedMessage "execution requires an expression block"
         ["actual value kind: " <> valueKind actual]
+    TemporaryCanonicalPresentationUnavailable actual ->
+      LocalizedMessage
+        "canonical presentation is temporarily unavailable during migration"
+        ["actual value kind: " <> valueKind actual]
     OverloadError failure ->
       LocalizedMessage "overloading failed" [overloadFailure failure]
     OperationHasNoEffect ->
@@ -250,10 +258,12 @@ localizeInterpretingError reason =
       LocalizedMessage
         "exponent must be a natural value"
         ["actual value kind: " <> valueKind actual]
-    IndeterminateInfinityOperation operator ->
+    IndeterminateInfinityOperation left right ->
       LocalizedMessage
         "operation is indeterminate for these infinity operands"
-        ["operator: " <> operator]
+        [ "left operand: " <> left
+        , "right operand: " <> right
+        ]
     ExpectedInsertionOperand actual ->
       LocalizedMessage
         "right operand of map access must define a super-ellipsis insertion"
@@ -411,22 +421,12 @@ localizeModuleFailure failure =
     StandardLibraryParseFailure path message ->
       LocalizedMessage "standard library failed to parse"
         ["path: " <> path, message]
-    StandardLibraryRequiresDeclarationBlock path ->
-      LocalizedMessage "standard library must contain a declaration block"
-        ["path: " <> path]
     ModuleRequiresIdentifierBinderFederation ->
       LocalizedMessage "module must yield an identifier-binder federation"
         ["use yield Name : value or a federation of identifier binders"]
-    ModuleScopeRequiresTotalMapOfSimpleIdentifierTypes ->
-      LocalizedMessage
-        "module scope requires a total map of simple identifier types" []
     ModuleRequiresNamedExports ->
       LocalizedMessage "module must yield a scope or named map"
         ["use yield this to export its scope"]
-    ModuleExportRequiresIdentifier ->
-      LocalizedMessage "module export must have an identifier" []
-    ModuleNotLoaded path ->
-      LocalizedMessage "module was not loaded" ["module: " <> path]
 
 overloadFailure :: OverloadFailure -> String
 overloadFailure failure =

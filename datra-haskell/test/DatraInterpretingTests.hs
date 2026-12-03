@@ -4,6 +4,7 @@
 
 module DatraInterpretingTests (main) where
 
+import Data.List.NonEmpty qualified as NonEmpty
 import Datra.Interpreter.ClosureCollectorTests (closureCollectorTests)
 import Datra.Interpreter.FunctionTests (functionTests)
 import Datra.Interpreter.DatraTypeLawTests (datraTypeLawTests)
@@ -16,7 +17,7 @@ import Datra.TestSupport
   , evaluateClosedLocatedExpression
   , evaluateClosedWithDeclarations
   , evaluateWithModules
-  , renderSemanticValue
+  , renderInterpretedValue
   , runProgram
   )
 import DatraHost (datraDeclaration)
@@ -46,7 +47,11 @@ import DatraLanguage.AST.Syntax
   )
 import DatraLanguage.AST.Syntax qualified as AST
 import DatraTypes
-  ( InterpretedValue
+  ( AtlasMapFederationOperation (..)
+  , AtlasMapFederationRefutation (..)
+  , AtlasMapFederationUncertainty (..)
+  , FunctionFailure (..)
+  , InterpretedValue
   , InterpretedValueKind (..)
   , InterpretingError (..)
   , interpretedExplicitOrdinal
@@ -75,19 +80,6 @@ import DatraTypes.Scope
 import Evaluation.Scope (sourceDependentDeclarationBinding)
 import Evaluation.Scope.DependentDeclarations
   ( dependentDeclarationsForValue )
-import DatraLanguage.Diagnostics.Interpreter
-  ( AtlasMapFederationOperation (..)
-  , AtlasMapFederationRefutation (..)
-  , AtlasMapFederationUncertainty (..)
-  , FunctionFailure (..)
-  )
-import Rendering
-  ( PresentationFailure (..)
-  , SelectedPresentation (..)
-  , renderInterpretedValue
-  , renderInterpretedValueResult
-  , selectValuePresentation
-  )
 import DatraOrdinal
   ( addOrdinals
   , finiteOrdinal
@@ -210,6 +202,14 @@ identifierReference = IdentifierReference . SimpleIdentifierString
 
 templateLiteral :: String -> StringTemplateInterpolation Expression
 templateLiteral = StringTemplateInterpolation . AsciiStringLiteral
+
+testStringTemplate
+  :: [StringTemplateInterpolation Expression]
+  -> Expression
+testStringTemplate parts =
+  case NonEmpty.nonEmpty parts of
+    Just nonEmptyParts -> StringTemplate nonEmptyParts
+    Nothing -> error "test attempted to construct an empty string template"
 
 hostOperator :: String -> [Expression] -> Expression
 hostOperator body arguments =
@@ -442,8 +442,9 @@ requireOrdinalLibraryModules = do
     Right modules -> pure modules
 
 expectSourceValue :: String -> String -> (InterpretedValue -> IO ()) -> IO ()
-expectSourceValue label source check =
-  case parseProductionSource ("(" <> source <> "\n)") of
+expectSourceValue label source check = do
+  parsed <- parseProductionSource ("(" <> source <> "\n)")
+  case parsed of
     Left message -> fail
       (label <> ": unexpected parse failure: " <> renderParseFailure message)
     Right expressionValue -> expectValue label expressionValue check
@@ -453,8 +454,9 @@ expectSourceRejection
   -> String
   -> (InterpretingError -> Bool)
   -> IO ()
-expectSourceRejection label source matches =
-  case parseProductionSource ("(" <> source <> "\n)") of
+expectSourceRejection label source matches = do
+  parsed <- parseProductionSource ("(" <> source <> "\n)")
+  case parsed of
     Left message -> fail
       (label <> ": unexpected parse failure: " <> renderParseFailure message)
     Right expressionValue ->
@@ -594,7 +596,7 @@ testClosedInfiniteValuedRange = do
     Right closed -> do
       assert "closed infinite valued range has order type omega plus one"
         (interpretedMapFinalOrderType (interpretedMap closed) == ordinal [1, 1])
-      case Types.toStringValue renderSemanticValue closed of
+      case Types.toStringValue closed of
         Left failure ->
           assertFailure ("closed infinite valued range is not canonical: " <> show failure)
         Right _ -> pure ()
@@ -607,7 +609,7 @@ testClosedInfiniteValuedRange = do
         pure
         (Types.eitherValue complement (Types.makeAtlasMap 0 []))
       let signedLimit = Types.makeAtlasMap 2 [closed, complementBranch]
-      case Types.toStringValue renderSemanticValue signedLimit of
+      case Types.toStringValue signedLimit of
         Left failure ->
           assertFailure ("IntLimit representation is not canonical: " <> show failure)
         Right _ -> pure ()
@@ -949,7 +951,7 @@ expectInternalEvalValue source target check = do
   targetValue <- either (fail . show) pure
     (evaluateClosedExpression targetExpression)
   either (fail . show) check
-    (Types.evalValues renderSemanticValue sourceValue targetValue)
+    (Types.evalValues sourceValue targetValue)
 
 expectInternalEvalRejection
   :: String
@@ -962,7 +964,7 @@ expectInternalEvalRejection source target matches = do
   case do
       sourceValue <- evaluateClosedExpression sourceExpression
       targetValue <- evaluateClosedExpression targetExpression
-      Types.evalValues renderSemanticValue sourceValue targetValue of
+      Types.evalValues sourceValue targetValue of
     Left rejection
       | matches rejection -> pure ()
       | otherwise -> fail ("unexpected internal decode rejection: " <> show rejection)
@@ -970,8 +972,9 @@ expectInternalEvalRejection source target matches = do
       fail ("internal decode unexpectedly produced " <> renderInterpretedValue value)
 
 parseTestExpression :: String -> IO Expression
-parseTestExpression source =
-  case parseProductionSource ("(" <> source <> "\n)") of
+parseTestExpression source = do
+  parsed <- parseProductionSource ("(" <> source <> "\n)")
+  case parsed of
     Left message -> fail
       ("test expression failed to parse: " <> renderParseFailure message)
     Right expressionValue -> pure expressionValue
@@ -1073,11 +1076,11 @@ testCanonicalTypes = do
     , "IntValRange"
     ]
   expectSourceValue "canonical function string capability" "Nat -> Nat" $ \value ->
-    case Types.toStringValue renderSemanticValue value of
+    case Types.toStringValue value of
       Left rejection -> fail ("function conversion was rejected: " <> show rejection)
       Right _ -> pure ()
   expectSourceValue "canonical begin block capability" "begin yield 11" $ \value -> do
-    case Types.toStringValue renderSemanticValue value of
+    case Types.toStringValue value of
       Left rejection ->
         fail ("canonical block conversion was rejected: " <> show rejection)
       Right rendered ->
@@ -1087,7 +1090,7 @@ testCanonicalTypes = do
   where
     expectCanonicalType source =
       expectSourceValue (source <> " is canonical") source $ \value ->
-        case Types.toStringValue renderSemanticValue value of
+        case Types.toStringValue value of
           Left rejection -> fail
             (source <> " canonical conversion was rejected: " <> show rejection)
           Right _ -> pure ()
@@ -1406,7 +1409,7 @@ testStringTemplates = do
       "(\"hello world\" <~ \"hello world\") [0]" $ \value ->
     assert "no synthetic Str capture is introduced"
       (renderInterpretedValue value == "$h")
-  let template = StringTemplate
+  let template = testStringTemplate
         [ templateLiteral "example"
         , StringTemplateInterpolation
             (Addition (natural 2) (natural 2))
@@ -1419,7 +1422,7 @@ testStringTemplates = do
       )
   expectValue
       "numeric interpolation"
-      (StringTemplate [StringTemplateInterpolation (natural 4)]) $ \value ->
+      (testStringTemplate [StringTemplateInterpolation (natural 4)]) $ \value ->
     assert "numeric interpolation produces a string rather than an integer"
       ( interpretedValueKind value == AsciiStringValueKind
         && interpretedInteger value == Nothing
@@ -1427,7 +1430,7 @@ testStringTemplates = do
       )
   expectValue
       "negative interpolation"
-      (StringTemplate
+      (testStringTemplate
         [StringTemplateInterpolation (Minus (natural 10))]) $ \value ->
     assert "compound signed values retain their canonical minus spelling"
       ( interpretedValueKind value == AsciiStringValueKind
@@ -1435,7 +1438,7 @@ testStringTemplates = do
       )
   expectValue
       "string interpolation"
-      (StringTemplate
+      (testStringTemplate
         [ templateLiteral "hello, "
         , StringTemplateInterpolation (AsciiStringLiteral "world")
         , templateLiteral "!"
@@ -1444,7 +1447,7 @@ testStringTemplates = do
       (renderInterpretedValue value == "\"hello, world!\"")
   expectValue
       "empty string interpolation"
-      (StringTemplate
+      (testStringTemplate
         [ templateLiteral "left"
         , StringTemplateInterpolation (AsciiStringLiteral "")
         , templateLiteral "right"
@@ -1453,20 +1456,20 @@ testStringTemplates = do
       (renderInterpretedValue value == "$leftright")
   expectValue
       "map interpolation"
-      (StringTemplate
+      (testStringTemplate
         [StringTemplateInterpolation
           (AtlasMap [natural 1, natural 2])]) $ \value ->
     assert "total maps use their canonical pretty spelling"
       (renderInterpretedValue value == "\"(1; 2)\"")
   expectValue
       "Boolean interpolation"
-      (StringTemplate
+      (testStringTemplate
         [StringTemplateInterpolation (BooleanLiteral True)]) $ \value ->
     assert "non-string total values use canonical source text"
       (renderInterpretedValue value == "$true")
   expectValue
       "single non-total interpolation"
-      (StringTemplate
+      (testStringTemplate
         [StringTemplateInterpolation NaturalType]) $ \value ->
     assert "a non-total hole remains a non-total string federation"
       ( interpretedValueKind value == AsciiStringValueKind
@@ -1475,7 +1478,7 @@ testStringTemplates = do
       )
   expectValue
       "fixed prefix and suffix around a non-total interpolation"
-      (StringTemplate
+      (testStringTemplate
         [ templateLiteral "n="
         , StringTemplateInterpolation NaturalType
         , templateLiteral "."
@@ -1486,7 +1489,7 @@ testStringTemplates = do
       )
   expectValue
       "delimiter-separated non-total interpolations"
-      (StringTemplate
+      (testStringTemplate
         [ StringTemplateInterpolation NaturalType
         , templateLiteral ":"
         , StringTemplateInterpolation NaturalType
@@ -1496,7 +1499,7 @@ testStringTemplates = do
         && not (Types.interpretedValueHasTotalMap value)
       )
   let separatedNaturals =
-        StringTemplate
+        testStringTemplate
           [ StringTemplateInterpolation NaturalType
           , templateLiteral ":"
           , StringTemplateInterpolation NaturalType
@@ -1527,14 +1530,14 @@ testStringTemplates = do
     assert "every member produced by the template is a string"
       (renderInterpretedValue value == "true")
   let booleanTemplate =
-        StringTemplate [StringTemplateInterpolation BooleanType]
+        testStringTemplate [StringTemplateInterpolation BooleanType]
       adjacentBooleans =
-        StringTemplate
+        testStringTemplate
           [ StringTemplateInterpolation BooleanType
           , StringTemplateInterpolation BooleanType
           ]
       optionalIntegerTemplate =
-        StringTemplate
+        testStringTemplate
           [StringTemplateInterpolation (maybeType IntegerType)]
   expectValue
       "\"true\" ~> \"%Bool\""
@@ -1563,7 +1566,7 @@ testStringTemplates = do
       )
   expectValue
       "non-digit delimiter between natural interpolations"
-      (StringTemplate
+      (testStringTemplate
         [ StringTemplateInterpolation NaturalType
         , templateLiteral "-"
         , StringTemplateInterpolation NaturalType
@@ -1572,7 +1575,7 @@ testStringTemplates = do
       (not (Types.interpretedValueHasTotalMap value))
   expectValue
       "natural then arbitrary string separated by a delimiter"
-      (StringTemplate
+      (testStringTemplate
         [ StringTemplateInterpolation NaturalType
         , templateLiteral ":"
         , StringTemplateInterpolation AST.stringType
@@ -1581,7 +1584,7 @@ testStringTemplates = do
       (not (Types.interpretedValueHasTotalMap value))
   expectValue
       "arbitrary string then natural separated by a delimiter"
-      (StringTemplate
+      (testStringTemplate
         [ StringTemplateInterpolation AST.stringType
         , templateLiteral ":"
         , StringTemplateInterpolation NaturalType
@@ -1590,7 +1593,7 @@ testStringTemplates = do
       (not (Types.interpretedValueHasTotalMap value))
   assert "a possible natural digit is not a safe delimiter"
     (case evaluateClosedExpression
-        (StringTemplate
+        (testStringTemplate
           [ StringTemplateInterpolation NaturalType
           , templateLiteral "1"
           , StringTemplateInterpolation NaturalType
@@ -1599,7 +1602,7 @@ testStringTemplates = do
       _ -> False)
   expectValue
       "three delimiter-separated non-total interpolations"
-      (StringTemplate
+      (testStringTemplate
         [ StringTemplateInterpolation NaturalType
         , templateLiteral ":"
         , StringTemplateInterpolation NaturalType
@@ -1610,9 +1613,9 @@ testStringTemplates = do
       (not (Types.interpretedValueHasTotalMap value))
   expectValue
       "nested non-total string template interpolation"
-      (StringTemplate
+      (testStringTemplate
         [StringTemplateInterpolation
-          (StringTemplate
+          (testStringTemplate
             [ templateLiteral "n="
             , StringTemplateInterpolation NaturalType
             ])]) $ \value ->
@@ -1622,7 +1625,7 @@ testStringTemplates = do
       )
   assert "adjacent Nat interpolations have a dedicated ambiguity error"
     (case evaluateClosedExpression
-        (StringTemplate
+        (testStringTemplate
           [ StringTemplateInterpolation NaturalType
           , StringTemplateInterpolation NaturalType
           ]) of
@@ -1630,7 +1633,7 @@ testStringTemplates = do
       _ -> False)
   assert "adjacent Str interpolations are ambiguous"
     (case evaluateClosedExpression
-        (StringTemplate
+        (testStringTemplate
           [ StringTemplateInterpolation AST.stringType
           , StringTemplateInterpolation AST.stringType
           ]) of
@@ -1638,7 +1641,7 @@ testStringTemplates = do
       _ -> False)
   assert "a delimiter cannot disambiguate arbitrary Str values"
     (case evaluateClosedExpression
-        (StringTemplate
+        (testStringTemplate
           [ StringTemplateInterpolation AST.stringType
           , templateLiteral ":"
           , StringTemplateInterpolation AST.stringType
@@ -1648,38 +1651,32 @@ testStringTemplates = do
   case Types.naturalTypeValue of
     Right naturals -> do
       let dependentArgument =
-            Types.dependentArgumentTypeValue "n" (const "same") naturals
+            Types.dependentArgumentTypeValue naturals (const "same") naturals
       assert "dependent argument type carries an injective toString proof"
-        (case Types.toStringValue
-            renderSemanticValue dependentArgument of
+        (case Types.toStringValue dependentArgument of
           Right _ -> True
           Left _ -> False)
     Left rejection ->
       fail ("Nat construction was rejected: " <> show rejection)
   expectValue
       "interpolated output is not reparsed"
-      (StringTemplate
+      (testStringTemplate
         [ StringTemplateInterpolation (AsciiStringLiteral "$4")
         , StringTemplateInterpolation (AsciiStringLiteral "#text")
         ]) $ \value ->
     assert "dollar and hash characters produced by holes remain data"
       (renderInterpretedValue value == "\"$4\\#text\"")
-  expectValue "programmatic empty template" (StringTemplate []) $ \value ->
-    assert "an empty template is the empty total ASCII string"
-      ( Types.interpretedValueHasTotalMap value
-        && renderInterpretedValue value == "\"\""
-      )
   assert "errors raised inside a hole are not reported as ambiguity"
     (case evaluateClosedExpression
-        (StringTemplate
+        (testStringTemplate
           [StringTemplateInterpolation
             (Addition (AsciiStringLiteral "x") (natural 1))]) of
       Left (FunctionEvaluationFailed NoApplicableFunctionAlternative) -> True
       _ -> False)
 
 testLookupFoliageTraversal :: IO ()
-testLookupFoliageTraversal =
-  case runProgram (unlines
+testLookupFoliageTraversal = do
+  result <- runProgram (unlines
       [ "$\"cell2.0\" := 20"
       , "$\"cell0.2\" := 2"
       , "$\"cell1.1\" := 11"
@@ -1689,7 +1686,8 @@ testLookupFoliageTraversal =
       , "rows := ~\"cell%Nat.%Nat\""
       , "yield (rows[0].key; rows[1].key; rows[2].key; "
           <> "rows[3].key; rows[4].key; rows[5].key)"
-      ]) of
+      ])
+  case result of
     Left failure -> assertFailure
       ("transfinite lookup failed: " <> show failure)
     Right value -> assertEqual
@@ -1805,14 +1803,16 @@ testDependentDeclarations = do
       , "yield abc"
       ])
   where
-    expectProgram label source expected =
-      case runProgram source of
+    expectProgram label source expected = do
+      result <- runProgram source
+      case result of
         Left failure -> assertFailure
           (label <> ": unexpected failure: " <> show failure)
         Right value -> assertEqual label expected
           (renderInterpretedValue value)
-    expectFailure label expected source =
-      case runProgram source of
+    expectFailure label expected source = do
+      result <- runProgram source
+      case result of
         Left failure -> assert
           (label <> ": " <> show failure)
           (expected `contains` show failure)
@@ -2505,7 +2505,7 @@ testDatraHost = do
     Right value -> pure value
   assertEqual "datra opens through the ordinary declaration-family boundary"
     (Right "_ExpressionBlock")
-    (renderInterpretedValueResult opened)
+    (Types.canonicalValueText opened)
   where
     assertNamedType host name =
       case Types.namedAccessValue host name of
@@ -2514,7 +2514,7 @@ testDatraHost = do
         Right value -> assertEqual
           ("datra named type renders through val: " <> name)
           (Right name)
-          (renderInterpretedValueResult value)
+          (Types.canonicalValueText value)
 
 testPresentationBoundary :: IO ()
 testPresentationBoundary = do
@@ -2540,26 +2540,29 @@ testPresentationBoundary = do
         [DeclarationVal]
         (natural 7)
   assert "val presentation is selected before semantic fallback"
-    (case selectValuePresentation named of
-      Right (OwnedPresentation (Types.ValPresentation _)) ->
-        renderInterpretedValueResult named == Right "Seven"
+    (case Types.selectValuePresentation named of
+      Right (Types.ValPresentation _) ->
+        Types.canonicalValueText named == Right "Seven"
       _ -> False)
   assert "AST presentation is rendered by the AST source renderer"
-    (case selectValuePresentation astOwned of
-      Right (OwnedPresentation (Types.ASTPresentation _)) ->
-        renderInterpretedValueResult astOwned == Right "9"
+    (case Types.selectValuePresentation astOwned of
+      Right (Types.ASTPresentation _) ->
+        Types.canonicalValueText astOwned == Right "9"
       _ -> False)
   assert "closed blocks have typed presentation failure"
-    (selectValuePresentation block
-      == Left (PresentationUnavailable Types.ExpressionBlockValueKind))
-  assert "legacy compounds reject an unavailable nested value"
-    (case selectValuePresentation containingBlock of
-      Left (PresentationUnavailable Types.MapValueKind) -> True
+    (Types.selectValuePresentation block
+      == Left
+        (TemporaryCanonicalPresentationUnavailable
+          Types.ExpressionBlockValueKind))
+  assert "presentation-less compounds fail eagerly"
+    (case Types.selectValuePresentation containingBlock of
+      Left (TemporaryCanonicalPresentationUnavailable Types.MapValueKind) ->
+        True
       _ -> False)
   assert "source declarations use the narrow val evaluation rule"
     (case selectedVal of
       Right selected ->
-        renderInterpretedValueResult selected == Right "Seven"
+        Types.canonicalValueText selected == Right "Seven"
           && Types.interpretedExplicitOrdinal selected
             == Types.interpretedExplicitOrdinal (Types.naturalValue 7)
       Left _ -> False)
@@ -2648,9 +2651,10 @@ testRendering = do
       case evaluateClosedExpression expressionValue of
         Left rejection ->
           fail ("map construction was rejected: " <> show rejection)
-        Right original ->
+        Right original -> do
           let rendered = renderInterpretedValue original
-          in case parseProductionSource ("(" <> rendered <> "\n)") of
+          parsed <- parseProductionSource ("(" <> rendered <> "\n)")
+          case parsed of
               Left message ->
                 fail
                   ("canonical map did not parse: "
@@ -2671,9 +2675,10 @@ testRendering = do
                             (interpretedMap roundTripped)
                       )
 
-parseProductionSource :: String -> Either ParseFailure Expression
+parseProductionSource :: String -> IO (Either ParseFailure Expression)
 parseProductionSource source =
-  locatedValue <$> parseDatraSourceLocatedWithModulesAndStandardLibraryVisibility
+  fmap locatedValue <$>
+    parseDatraSourceLocatedWithModulesAndStandardLibraryVisibility
     AllStandardLibrary emptyPreparedModules
     "test/DatraInterpretingTests.hs" source
 
@@ -3972,16 +3977,16 @@ testIdentifiers = do
   let contextualIt = contextualAccess ContextualIt
       directName = DependentArgument
         (IdentifierExpressionBody
-          (StringTemplate
+          (testStringTemplate
             [ templateLiteral "x"
             , StringTemplateInterpolation contextualIt
             ]))
         (Just NaturalType)
       nestedEquivalentName = DependentArgument
         (IdentifierExpressionBody
-          (StringTemplate
+          (testStringTemplate
             [ StringTemplateInterpolation
-              (StringTemplate
+              (testStringTemplate
                 [ templateLiteral "x"
                 , StringTemplateInterpolation contextualIt
                 ])
@@ -4250,9 +4255,11 @@ testIdentifiers = do
                   (naturalAtOrdinal ordinalValue)
               _ -> "natural"
           source =
-            Types.dependentArgumentTypeValue "n" dependentArgumentString five
+            Types.dependentArgumentTypeValue
+              naturals dependentArgumentString five
           target =
-            Types.dependentArgumentTypeValue "n" dependentArgumentString naturals
+            Types.dependentArgumentTypeValue
+              naturals dependentArgumentString naturals
       case Types.accessValues source (Types.naturalValue 0) of
         Left rejection ->
           fail
@@ -4380,7 +4387,7 @@ testLocatedRejection = do
               <> "  tipul efectiv al valorii: hartă"
       Right _ -> False)
   let ambiguousTemplate =
-        StringTemplate
+        testStringTemplate
           [ StringTemplateInterpolation NaturalType
           , StringTemplateInterpolation NaturalType
           ]

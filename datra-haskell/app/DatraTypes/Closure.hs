@@ -10,7 +10,6 @@ module DatraTypes.Closure
 import DatraLanguage.AST
 import DatraLanguage.ContextualDeclaration (ContextualRole)
 import DatraTypes (DynamicScopeLabel, ScopeActivation (..))
-import Data.IORef (IORef)
 import Numeric.Natural (Natural)
 
 -- | Collector-private identity for one declaration in one active lexical
@@ -20,7 +19,6 @@ import Numeric.Natural (Natural)
 -- turning either one into identity on its own.
 data DependencyKey
   = ScopedDependencyIdentity
-      (IORef Natural)
       DynamicScopeLabel
       String
       Expression
@@ -32,7 +30,6 @@ scopedDependencyIdentity
   -> Expression
   -> DependencyKey
 scopedDependencyIdentity activation = ScopedDependencyIdentity
-  (scopeActivationLabelSupply activation)
   (scopeActivationLabel activation)
 
 data Dependency = Dependency
@@ -54,7 +51,6 @@ data DependencyPath = DependencyPath
 
 data Resolver = Resolver
   { resolveDependency :: DependencyPath -> Maybe Dependency
-  , resolveScopeIndex :: Expression -> Maybe String
   , resolveContextualDepth :: ContextualRole -> Natural -> Maybe Dependency
   , resolveDefinitionReference :: DependencyPath -> Bool
   }

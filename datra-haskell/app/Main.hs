@@ -28,9 +28,7 @@ import ModuleInputs (loadRequestedModules)
 import Options.Applicative
 import CanonicalParsing
   ( parseDatraAstLocatedWithSourceName )
-import Rendering
-  ( renderInterpretedValueResult
-  )
+import DatraTypes (canonicalValueText)
 import System.Exit (die)
 import System.FilePath ((</>), takeDirectory)
 
@@ -267,18 +265,19 @@ runCommand commandValue =
       modules <- loadRequestedModules
         standardLibraryVisibility sourceName modulePaths
         >>= diagnosticOrFail locale errorPath
-      parsed <- diagnosticOrFail locale errorPath
-        (parseDatraSourceSyntax standardLibraryVisibility sourceName source)
+      parsed <- parseDatraSourceSyntax
+        standardLibraryVisibility sourceName source
+        >>= diagnosticOrFail locale errorPath
       locatedExpression <-
         diagnosticOrFail locale errorPath
           (rewriteParsedDatraSourceWithModules modules parsed)
       writeOutput astPath
         (renderExpression (locatedValue locatedExpression))
-      interpreted <- either (failWithOutput errorPath . renderDatraError locale) pure
-        (executeLocatedWithModulesAndStandardLibraryVisibility
-          standardLibraryVisibility modules locatedExpression)
+      interpreted <- executeLocatedWithModulesAndStandardLibraryVisibility
+        standardLibraryVisibility modules locatedExpression
+        >>= either (failWithOutput errorPath . renderDatraError locale) pure
       rendered <- either (failWithOutput errorPath . show) pure
-        (renderInterpretedValueResult interpreted)
+        (canonicalValueText interpreted)
       writeOutput outputPath rendered
     Evaluate input modulePaths outputPath locale
         standardLibraryVisibility -> do
@@ -287,15 +286,16 @@ runCommand commandValue =
       modules <- loadRequestedModules
         standardLibraryVisibility sourceName modulePaths
         >>= diagnosticOrFail locale errorPath
-      parsed <- diagnosticOrFail locale errorPath
-        (parseDatraSourceSyntax standardLibraryVisibility sourceName source)
+      parsed <- parseDatraSourceSyntax
+        standardLibraryVisibility sourceName source
+        >>= diagnosticOrFail locale errorPath
       locatedExpression <- diagnosticOrFail locale errorPath
         (rewriteParsedDatraSourceWithModules modules parsed)
-      evaluated <- either (failWithOutput errorPath . renderDatraError locale) pure
-        (evaluateLocatedWithModulesAndStandardLibraryVisibility
-          standardLibraryVisibility modules locatedExpression)
+      evaluated <- evaluateLocatedWithModulesAndStandardLibraryVisibility
+        standardLibraryVisibility modules locatedExpression
+        >>= either (failWithOutput errorPath . renderDatraError locale) pure
       rendered <- either (failWithOutput errorPath . show) pure
-        (renderInterpretedValueResult evaluated)
+        (canonicalValueText evaluated)
       writeOutput outputPath rendered
     GenerateAst input modulePaths outputPath standardLibraryVisibility -> do
       let errorPath = errorPathFor input [outputPath]
@@ -303,8 +303,9 @@ runCommand commandValue =
       modules <- loadRequestedModules
         standardLibraryVisibility sourceName modulePaths
         >>= diagnosticOrFail English errorPath
-      parsed <- diagnosticOrFail English errorPath
-        (parseDatraSourceSyntax standardLibraryVisibility sourceName source)
+      parsed <- parseDatraSourceSyntax
+        standardLibraryVisibility sourceName source
+        >>= diagnosticOrFail English errorPath
       locatedExpression <-
         diagnosticOrFail English errorPath
           (rewriteParsedDatraSourceWithModules modules parsed)
@@ -320,11 +321,11 @@ runCommand commandValue =
       modules <- loadRequestedModules
         standardLibraryVisibility sourceName modulePaths
         >>= diagnosticOrFail locale errorPath
-      interpreted <- either (failWithOutput errorPath . renderDatraError locale) pure
-        (executeLocatedWithModulesAndStandardLibraryVisibility
-          standardLibraryVisibility modules locatedExpression)
+      interpreted <- executeLocatedWithModulesAndStandardLibraryVisibility
+        standardLibraryVisibility modules locatedExpression
+        >>= either (failWithOutput errorPath . renderDatraError locale) pure
       rendered <- either (failWithOutput errorPath . show) pure
-        (renderInterpretedValueResult interpreted)
+        (canonicalValueText interpreted)
       writeOutput outputPath rendered
 
 errorPathFor :: Input -> [FilePath] -> FilePath

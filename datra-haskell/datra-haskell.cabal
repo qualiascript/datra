@@ -149,7 +149,6 @@ library
         SpecificationOperator
         DatraLanguage.Diagnostics
         DatraLanguage.Diagnostics.Application
-        DatraLanguage.Diagnostics.Interpreter
         DatraLanguage.Diagnostics.Locales.English
         DatraLanguage.Diagnostics.Locales.Romanian
         DatraLanguage.Diagnostics.Localization
@@ -290,6 +289,7 @@ library
         Evaluation.Ordinal
         Evaluation.Optional
         Evaluation.Overload
+        Evaluation.Presentation
         Evaluation.DatraType
         Evaluation.Range
         Evaluation.ResultContract
@@ -404,6 +404,11 @@ executable datra-haskell
         ModuleInputs
         Evaluation.Closure
         Evaluation.Expression
+        Evaluation.Expression.Map
+        Evaluation.Expression.Protected
+        Evaluation.Expression.Recursion
+        Evaluation.Expression.StringTemplate
+        Evaluation.Expression.Template
         Evaluation.Module
         Evaluation.Identifier
         Evaluation.Scope
@@ -418,8 +423,6 @@ executable datra-haskell
         SyntaxRewriting.PostRewrite
         SyntaxRewriting.Diagnostics
         SyntaxRewriting.Stack
-        Rendering
-        Rendering.LegacyCanonical
         Evaluation.Scope.Protection
         StringParsing
         StandardLibrary
@@ -487,13 +490,16 @@ test-suite datra-parsing-test
         DatraHost
         Evaluation.Closure
         Evaluation.Expression
+        Evaluation.Expression.Map
+        Evaluation.Expression.Protected
+        Evaluation.Expression.Recursion
+        Evaluation.Expression.StringTemplate
+        Evaluation.Expression.Template
         Evaluation.Module
         Evaluation.Identifier
         Evaluation.Scope
         Evaluation.Scope.GenericProtection
         Evaluation.Scope.DependentDeclarations
-        Rendering
-        Rendering.LegacyCanonical
         Evaluation.Scope.Protection
         StringParsing
         StandardLibrary
@@ -556,6 +562,11 @@ test-suite datra-interpreting-test
         ModuleInputs
         Evaluation.Closure
         Evaluation.Expression
+        Evaluation.Expression.Map
+        Evaluation.Expression.Protected
+        Evaluation.Expression.Recursion
+        Evaluation.Expression.StringTemplate
+        Evaluation.Expression.Template
         Evaluation.Module
         Evaluation.Identifier
         Evaluation.Scope
@@ -570,8 +581,6 @@ test-suite datra-interpreting-test
         SyntaxRewriting.PostRewrite
         SyntaxRewriting.Diagnostics
         SyntaxRewriting.Stack
-        Rendering
-        Rendering.LegacyCanonical
         Evaluation.Scope.Protection
         StringParsing
         StandardLibrary

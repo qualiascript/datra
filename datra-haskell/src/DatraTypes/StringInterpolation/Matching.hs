@@ -18,11 +18,9 @@ import DatraLanguage.AST
 import DatraLanguage.AST.Source (renderLogicalSourceExpression)
 import StringInterpolation
   ( DeclarativeMatcherPlan (..)
-  , DeclarativeCapture (..)
   , IdentifierApplicationPattern (..)
   , LiteralExpressionPattern (..)
   , LiteralExpressionPatternPart (..)
-  , StringExpression (..)
   , TemplateSelection (..)
   )
 import StringInterpolation.Exact (matchExactSegments)
@@ -33,19 +31,19 @@ newtype ExpressionParser = ExpressionParser
 
 -- | The common result produced only after one concrete matcher mode succeeds.
 -- Capture membership and generic inference have not yet run.
-data DeclarativeMatch = DeclarativeMatch
+data DeclarativeMatch capture = DeclarativeMatch
   { declarativeMatchSelection
       :: TemplateSelection Expression Expression
   , declarativeMatchCaptures
-      :: [(DeclarativeCapture, Expression)]
+      :: [(capture, Expression)]
   , declarativeMatchRemaining :: [Expression]
   }
 
 enumerateDeclarativeMatcherSelections
   :: ExpressionParser
-  -> DeclarativeMatcherPlan
+  -> DeclarativeMatcherPlan capture
   -> Expression
-  -> [DeclarativeMatch]
+  -> [DeclarativeMatch capture]
 enumerateDeclarativeMatcherSelections parser matcher expressionValue =
   case matcher of
     IdentifierApplicationMatcher patternValue ->
@@ -54,17 +52,13 @@ enumerateDeclarativeMatcherSelections parser matcher expressionValue =
       matchLiteralExpression parser patternValue expressionValue
 
 matchIdentifierApplication
-  :: IdentifierApplicationPattern
+  :: IdentifierApplicationPattern capture
   -> Expression
-  -> [DeclarativeMatch]
+  -> [DeclarativeMatch capture]
 matchIdentifierApplication patternValue expressionValue =
   [ DeclarativeMatch
       (TemplateSelection selected [captured])
-      [ ( StringExpressionCapture
-            (identifierApplicationOperand patternValue)
-        , captured
-        )
-      ]
+      [(identifierApplicationOperand patternValue, captured)]
       remaining
   | (selected, remaining) <- applicationSelections expressionValue
   , actualHead : operands <- [rawApplicationPhrase selected]
@@ -76,9 +70,9 @@ matchIdentifierApplication patternValue expressionValue =
 
 matchLiteralExpression
   :: ExpressionParser
-  -> LiteralExpressionPattern (StringExpression Expression)
+  -> LiteralExpressionPattern capture
   -> Expression
-  -> [DeclarativeMatch]
+  -> [DeclarativeMatch capture]
 matchLiteralExpression parser patternValue expressionValue =
   [ declarativeMatch selected captures remaining
   | (selected, remaining) <- applicationSelections expressionValue
@@ -87,22 +81,22 @@ matchLiteralExpression parser patternValue expressionValue =
 
 declarativeMatch
   :: Expression
-  -> [(DeclarativeCapture, Expression)]
+  -> [(capture, Expression)]
   -> [Expression]
-  -> DeclarativeMatch
+  -> DeclarativeMatch capture
 declarativeMatch selected captures remaining = DeclarativeMatch
   (TemplateSelection selected (map snd captures)) captures remaining
 
 literalExpressionCaptures
   :: ExpressionParser
-  -> LiteralExpressionPattern (StringExpression Expression)
+  -> LiteralExpressionPattern capture
   -> Expression
-  -> [[(DeclarativeCapture, Expression)]]
+  -> [[(capture, Expression)]]
 literalExpressionCaptures _
     (LiteralExpressionPattern [LiteralExpressionPatternCapture kind]) source =
-  [[(StringExpressionCapture kind, source)]]
+  [[(kind, source)]]
 literalExpressionCaptures parser (LiteralExpressionPattern parts) source =
-  [ zip (map StringExpressionCapture captureKinds) selected
+  [ zip captureKinds selected
   | selected <- runIdentity
       (matchExactSegments view decode parts
         (renderLogicalSourceExpression source))
@@ -121,20 +115,12 @@ literalExpressionCaptures parser (LiteralExpressionPattern parts) source =
 decodeCapture
   :: Applicative f
   => ExpressionParser
-  -> StringExpression Expression
+  -> capture
   -> String
   -> f [Expression]
-decodeCapture parser kind captured = pure (captureExpressions kind captured)
+decodeCapture parser _ captured = pure (captureExpressions captured)
   where
-    captureExpressions selectedKind sourceText = case selectedKind of
-      LiteralString {} -> []
-      ExpressionString {} -> parsed
-      BlockString {} -> parsed
-      FunctionBodyString {} -> parsed
-      DeclarationString {} -> parsed
-      DependentArgumentString {} -> parsed
-      IdentifierExpressionString {} -> parsed
-      ValueString {} -> parsed
+    captureExpressions sourceText = parsed
       where
         parsed = case parseExpressionText parser sourceText of
           Just expressionValue -> [expressionValue]

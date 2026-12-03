@@ -1,13 +1,13 @@
 module DatraTypes.Declaration
   ( PreparedDependentDeclaration (..)
-  , EvaluatedDeclarationCapture (..)
+  , PreparedDependentSlot (..)
   , PreparedDependentDeclarationSelection (..)
   ) where
 
 import DatraTypes
 
 data PreparedDependentDeclaration = PreparedDependentDeclaration
-  { preparedDeclarationCaptures :: [EvaluatedDeclarationCapture]
+  { preparedDeclarationCaptures :: [PreparedDependentSlot]
   , preparedDeclarationTemplate :: EvaluatedStringTemplate
   }
 

@@ -34,6 +34,7 @@ import DatraLanguage.ConcreteSyntax
   )
 import DatraLanguage.AST.Reserved qualified as Reserved
 import DatraLanguage.Identifier (isIdentifierCharacter, isIdentifierValue)
+import Data.List.NonEmpty qualified as NonEmpty
 import Numeric (showHex)
 import Numeric.Natural (Natural)
 import Prettyprinter
@@ -64,7 +65,7 @@ prettyOperator (AsciiStringValue value) =
 prettyOperator NothingValue =
   pretty (Reserved.reservedSymbolIdentifierString Reserved.NothingSymbol)
 prettyOperator (StringTemplateValue parts) =
-  pretty (renderOperatorStringTemplate parts)
+  pretty (renderOperatorStringTemplate (NonEmpty.toList parts))
 prettyOperator (IdentifierExpressionValue operand) =
   prettyFormFor IdentifierExpressionOperator [prettyOperator operand]
 prettyOperator EmptyMap = pretty

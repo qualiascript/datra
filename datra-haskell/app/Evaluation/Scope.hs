@@ -27,6 +27,8 @@ module Evaluation.Scope
   , declarationDefinitionByName
   , scopedDeclarationDefinition
   , rootScope
+  , scopeEvaluationIdentity
+  , scopeChildEvaluationIdentity
   , enterScope
   , enterScopeWithDeclarations
   , enterScopeWithReceiver
@@ -34,7 +36,6 @@ module Evaluation.Scope
   , scopeProtectedValues
   ) where
 
-import Control.Applicative ((<|>))
 import DatraLanguage.AST
 import DatraLanguage.DependentDeclaration
   ( DependentDeclarationBranch
@@ -47,6 +48,8 @@ import DatraTypes.Scope
 import DatraTypes.Scope.Protection
 import Evaluation.Scope.Protection
 import StringInterpolation (identifierExpressionMatchingBranches)
+import Data.List.NonEmpty (NonEmpty (..))
+import Numeric.Natural (Natural)
 
 -- | One branch of one scoped source declaration. The constructor is private,
 -- so a branch can only be paired with the scope of the declaration that
@@ -116,7 +119,7 @@ scopedDependentDeclarationValue scoped = case
 
 scopedIdentifierBranches
   :: ScopedDependentDeclaration
-  -> [[StringTemplateInterpolation Expression]]
+  -> [NonEmpty (StringTemplateInterpolation Expression)]
 scopedIdentifierBranches = identifierExpressionBranches
   . dependentDeclarationBindingHead
   . scopedDeclarationBinding
@@ -124,7 +127,7 @@ scopedIdentifierBranches = identifierExpressionBranches
 scopedIdentifierMatchingBranches
   :: String
   -> ScopedDependentDeclaration
-  -> [[StringTemplateInterpolation Expression]]
+  -> [NonEmpty (StringTemplateInterpolation Expression)]
 scopedIdentifierMatchingBranches requested =
   identifierExpressionMatchingBranchesFor requested
     . dependentDeclarationBindingHead
@@ -160,7 +163,7 @@ dependentDeclarationSingletonName
   -> Maybe String
 dependentDeclarationSingletonName scoped =
   case scopedIdentifierBranches scoped of
-    [[StringTemplateInterpolation (AsciiStringLiteral name)]] -> Just name
+    [StringTemplateInterpolation (AsciiStringLiteral name) :| []] -> Just name
     _ -> Nothing
 
 dependentDeclarationLayer
@@ -210,7 +213,6 @@ sourceDependentDeclarationBinding declaration = DependentDeclarationBinding
   , dependentDeclarationBindingImplementation =
       SourceDependentDeclarationImplementation
         (dependentDeclarationImplementation declaration)
-  , dependentDeclarationBindingDefinition = Nothing
   }
 
 evaluatedDependentDeclaration
@@ -224,7 +226,6 @@ evaluatedDependentDeclaration name value = DependentDeclarationBinding
   , dependentDeclarationBindingImplementation =
       EvaluatedDependentDeclarationImplementation
         (InterpretedDependentDeclarationValue value)
-  , dependentDeclarationBindingDefinition = Nothing
   }
 
 evaluatedDependentDeclarationBinding
@@ -238,7 +239,6 @@ evaluatedDependentDeclarationBinding declaration = DependentDeclarationBinding
   , dependentDeclarationBindingImplementation =
       EvaluatedDependentDeclarationImplementation
         (dependentDeclarationImplementation declaration)
-  , dependentDeclarationBindingDefinition = Nothing
   }
 
 extendDependentDeclarations :: [DependentDeclarationBinding] -> Scope -> Scope
@@ -318,55 +318,60 @@ scopedDeclarationDefinition
   :: ScopedDependentDeclaration
   -> Maybe (Scope, Maybe Expression, Expression)
 scopedDeclarationDefinition scoped =
-  retainedDefinition <|> sourceDefinition
-  where
-    retainedDefinition = dependentDeclarationBindingDefinition
-      (scopedDeclarationBinding scoped)
-    sourceDefinition = do
-      declaration <- scopedDependentDeclarationValue scoped
-      pure
-        ( scopedDependentDeclarationScope scoped
-        , Nothing
-        , dependentDeclarationImplementation declaration
-        )
+  do
+    declaration <- scopedDependentDeclarationValue scoped
+    pure
+      ( scopedDependentDeclarationScope scoped
+      , Nothing
+      , dependentDeclarationImplementation declaration
+      )
 
-rootScope :: salt -> Scope
-rootScope salt = Scope
+rootScope :: Scope
+rootScope = Scope
   { scopeDependentDeclarationLayers = []
   , scopeContextualLevels = emptyScopeContextualLevels
-  , scopeActivation = initialScopeActivation salt
+  , scopeActivation = initialScopeActivation
   , scopeHandoff = Nothing
   }
 
+scopeEvaluationIdentity :: Scope -> EvaluationIdentity
+scopeEvaluationIdentity scope =
+  case currentScopeLabel (scopeActivation scope) of
+    DynamicScopeLabel identity -> identity
+
+scopeChildEvaluationIdentity :: Natural -> Scope -> EvaluationIdentity
+scopeChildEvaluationIdentity occurrence scope =
+  childEvaluationIdentity occurrence (scopeEvaluationIdentity scope)
+
 enterScope
-  :: salt
+  :: EvaluationIdentity
   -> (ScopeProtectionPolicy -> ScopeHandoffDecision)
   -> Scope
   -> Scope
-enterScope salt decide parent = Scope
+enterScope identity decide parent = Scope
   { scopeDependentDeclarationLayers = scopeDependentDeclarationLayers parent
   , scopeContextualLevels = scopeContextualLevels parent
-  , scopeActivation = enterScopeActivation salt (scopeActivation parent)
+  , scopeActivation = enterScopeActivation identity (scopeActivation parent)
   , scopeHandoff = Just (ScopeHandoff (scopeActivation parent) decide)
   }
 
 enterScopeWithDeclarations
-  :: salt
+  :: EvaluationIdentity
   -> [DependentDeclarationBinding]
   -> (ScopeProtectionPolicy -> ScopeHandoffDecision)
   -> Scope
   -> Scope
-enterScopeWithDeclarations salt declarations decide parent =
-  extendDependentDeclarations declarations (enterScope salt decide parent)
+enterScopeWithDeclarations identity declarations decide parent =
+  extendDependentDeclarations declarations (enterScope identity decide parent)
 
 enterScopeWithReceiver
-  :: salt
+  :: EvaluationIdentity
   -> ScopeActivation
   -> (ScopeProtectionPolicy -> ScopeHandoffDecision)
   -> Scope
   -> Scope
-enterScopeWithReceiver salt receiver decide parent =
-  (enterScope salt decide parent)
+enterScopeWithReceiver identity receiver decide parent =
+  (enterScope identity decide parent)
     { scopeHandoff = Just (ScopeHandoff receiver decide) }
 
 handoffScopeValue :: Scope -> InterpretedValue -> InterpretedValue

@@ -13,7 +13,11 @@ module Evaluation.Overload
   , genericArgumentBinderIsInferred
   , argumentSchemaFromValue
   , argumentSlotSchema
-  , dependentArgumentSlotSchema
+  , prepareDependentSlot
+  , preparedDependentSlotArgumentSchema
+  , preparedDependentSlotsArgumentSchema
+  , PreparedDependentSlotApplication (..)
+  , prepareDependentSlotApplication
   , genericArgumentSlotSchema
   , genericEvidenceArgumentSchema
   , orderedArgumentSchema
@@ -720,13 +724,59 @@ argumentSlotSchema
 argumentSlotSchema name optional annotation defaultValue =
   ArgumentSlotSchema 0 name optional False annotation defaultValue
 
-dependentArgumentSlotSchema
-  :: String
-  -> Bool
+prepareDependentSlot
+  :: Maybe String
   -> InterpretedValue
+  -> PreparedDependentSlot
+prepareDependentSlot name target = PreparedDependentSlot
+  name
+  target
+  (argumentSchemaPositionalDomain (argumentSchemaFromValue target))
+
+preparedDependentSlotArgumentSchema
+  :: Bool
+  -> PreparedDependentSlot
   -> ArgumentSchema
-dependentArgumentSlotSchema name optional annotation =
-  ArgumentSlotSchema 0 (Just name) optional True annotation Nothing
+preparedDependentSlotArgumentSchema optional slot =
+  ArgumentSlotSchema
+    0
+    (preparedDependentSlotName slot)
+    optional
+    (case preparedDependentSlotName slot of
+      Just _ -> True
+      Nothing -> False)
+    (preparedDependentSlotTarget slot)
+    Nothing
+
+preparedDependentSlotsArgumentSchema
+  :: [PreparedDependentSlot]
+  -> ArgumentSchema
+preparedDependentSlotsArgumentSchema = orderedArgumentSchema 2
+  . map (preparedDependentSlotArgumentSchema False)
+
+data PreparedDependentSlotApplication = PreparedDependentSlotApplication
+  { preparedDependentSlotAggregate :: InterpretedValue
+  , preparedDependentSlotValues :: [InterpretedValue]
+  , preparedDependentSlotBindings :: [(String, InterpretedValue)]
+  }
+
+prepareDependentSlotApplication
+  :: [PreparedDependentSlot]
+  -> InterpretedValue
+  -> Either InterpretingError
+      PreparedDependentSlotApplication
+prepareDependentSlotApplication slots supplied = do
+  (prepared, bindings) <- overloadArgumentSchemaComplete
+    (preparedDependentSlotsArgumentSchema slots)
+    supplied
+  values <- canonicalArgumentMembers prepared
+  aligned <- align slots values
+  pure (PreparedDependentSlotApplication prepared aligned bindings)
+  where
+    align [] [] = Right []
+    align (_ : remainingSlots) (value : remainingValues) =
+      (value :) <$> align remainingSlots remainingValues
+    align _ _ = Left (OverloadError OverloadNoMatch)
 
 genericArgumentSlotSchema
   :: GenericArgumentBinder
@@ -888,15 +938,10 @@ projectedBodyDomain target =
       withDependentSumAccess
         (fmap (argumentSchemaBodyDomain . argumentSchemaFromValue) . project)
         target
-    Nothing -> case interpretedForm target of
-      EitherForm alternatives -> mapInterpretedForm
-        (const (EitherForm alternatives
-          { evaluatedEitherLeft =
-              projectedBodyDomain (evaluatedEitherLeft alternatives)
-          , evaluatedEitherRight =
-              projectedBodyDomain (evaluatedEitherRight alternatives) }))
-        target
-      _ -> argumentSchemaBodyDomain (argumentSchemaFromValue target)
+    Nothing -> maybe
+      (argumentSchemaBodyDomain (argumentSchemaFromValue target))
+      id
+      (mapEitherAlternatives projectedBodyDomain target)
 
 namedSlot :: (Maybe String, InterpretedValue) -> InterpretedValue
 namedSlot (name, value) = maybe value (`simpleIdentifierTypeValue` value) name
@@ -1085,13 +1130,10 @@ foliageArgumentValuesCompleteWith complete family supplied = do
               (ArgumentativeMap.argumentReservations
                 selectFederationMember supplied [candidate]) of
             Left _ -> undecidable
-            Right candidateReservations ->
-              let admitsReserved = and
-                    (zipWith
-                      (\reserved admitted -> not reserved || admitted)
-                      reservations
-                      candidateReservations)
-              in if not admitsReserved
+            Right candidateReservations -> case reservationsAdmit
+                reservations candidateReservations of
+              Nothing -> undecidable
+              Just admitsReserved -> if not admitsReserved
                 then if conclusive then missing else later candidateOrder
                 else case complete
                     (argumentSchemaFromValue candidate) positional of
@@ -1104,6 +1146,13 @@ foliageArgumentValuesCompleteWith complete family supplied = do
           remaining exhausted
 
     naturalPositions = naturalsBelow
+
+    reservationsAdmit [] [] = Just True
+    reservationsAdmit (reserved : remainingReserved)
+        (admitted : remainingAdmitted) =
+      ((not reserved || admitted) &&)
+        <$> reservationsAdmit remainingReserved remainingAdmitted
+    reservationsAdmit _ _ = Nothing
 
     decisionEither decision =
       case decision of
@@ -1178,12 +1227,10 @@ overloadArgumentSchemaCompleteWithTrustedGenerics
             ]
       completed <- completeGenericSlots trustedInfer
         evidence genericSlots provisional
+      bindings <- completedBindings genericSlots completed
       let prepared = makeAtlasMapPreservingSingleton 2
             (map namedSlot completed <> projectedMembers)
-      pure
-        ( prepared
-        , completedBindings genericSlots completed
-        )
+      pure (prepared, bindings)
     Nothing -> case schema of
       ProjectedArgumentSchema _ -> do
         prepared <- argumentSchemaBodyValues schema supplied
@@ -1192,15 +1239,24 @@ overloadArgumentSchemaCompleteWithTrustedGenerics
         replacements <- resolveReplacements normalized supplied
         let slots = templateSlots normalized
         provisional <- traverse (completeTrustedSlot replacements) slots
+        evidence <- genericEvidence slots provisional
         completed <- completeGenericSlots trustedInfer
-          (genericEvidence slots provisional) slots provisional
+          evidence slots provisional
+        bindings <- completedBindings slots completed
         let prepared = bodyAggregate normalized (map namedSlot completed)
-        pure (prepared, completedBindings slots completed)
+        pure (prepared, bindings)
   where
-    completedBindings slots completed =
-      [ (name, trustedBindingValue slot value)
-      | (slot, (Just name, value)) <- zip slots completed
-      ]
+    completedBindings slots completed = align slots completed
+      where
+        align [] [] = Right []
+        align (slot : remainingSlots)
+            ((name, value) : remainingCompleted) = do
+          remaining <- align remainingSlots remainingCompleted
+          pure $ case name of
+            Just selected ->
+              (selected, trustedBindingValue slot value) : remaining
+            Nothing -> remaining
+        align _ _ = Left (OverloadError OverloadNoMatch)
     trustedBindingValue slot fallback =
       case slotGenericBinder slot of
         Just binder -> maybe fallback id
@@ -1314,10 +1370,15 @@ completeGenericSlots infer evidence = go []
 genericEvidence
   :: [Slot]
   -> [(Maybe String, InterpretedValue)]
-  -> [(GenericBinderId, [InterpretedValue])]
-genericEvidence slots completed = foldr add [] (zip slots completed)
+  -> Either InterpretingError [(GenericBinderId, [InterpretedValue])]
+genericEvidence = collect
   where
-    add (slot, (_, value)) evidence =
+    collect [] [] = Right []
+    collect (slot : remainingSlots) ((_, value) : remainingCompleted) = do
+      evidence <- collect remainingSlots remainingCompleted
+      pure (add (slot, value) evidence)
+    collect _ _ = Left (OverloadError OverloadNoMatch)
+    add (slot, value) evidence =
       foldr (insertEvidence (eraseIdentifier value)) evidence
         (slotEvidenceBinders slot)
     insertEvidence value binderId evidence =

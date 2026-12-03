@@ -7,7 +7,8 @@ import DatraLanguage.ContextualDeclaration
   , contextualAccessAt
   )
 import DatraTypes
-  ( EvaluatedFunction (..)
+  ( ClosedExpression
+  , EvaluatedFunction (..)
   , ExpressionBlock
   , ReductionContext (UnrestrictedReduction)
   , closedExpressionBody
@@ -15,7 +16,7 @@ import DatraTypes
   , expressionBlockBodyDeclarations
   , expressionBlockCapturedDeclarations
   , expressionBlockYieldedExpression
-  , functionSourcePresentation
+  , functionSourceClosedExpression
   , interpretedFunction
   , makeExpressionBlock
   )
@@ -51,11 +52,13 @@ closureCollectorTests = testGroup "structural closure collection"
       testEvaluatedMutualRecursion
   , testCase "outer contextual depth is captured structurally"
       testContextualDepth
+  , testCase "contextual selectors remain structural"
+      testContextualSelector
   ]
 
 testCaptureFree :: Assertion
 testCaptureFree = do
-  let scope = rootScope ("capture-free" :: String)
+  let scope = rootScope
       unused = declaration "unused" (EllipsisNatural 9)
       dependency = dependencyIn scope "unused" unused emptyResolver
       body = AtlasMap [EllipsisNatural 1, EllipsisNatural 2]
@@ -67,9 +70,23 @@ testCaptureFree = do
   assertEqual "capture-free body is unchanged" body
     (closedExpressionBody closed)
 
+testContextualSelector :: Assertion
+testContextualSelector = do
+  let scope = rootScope
+      selector = declaration "selector" (EllipsisNatural 1)
+      dependency = dependencyIn scope "selector" selector emptyResolver
+      body = MapAccess (contextualAccess ContextualThis) (ref "selector")
+      closed = closeExpression
+        (resolverFor [(ambient ["selector"], dependency)])
+        Nothing False body
+  assertEqual "the contextual access is not evaluated or reconstructed"
+    body (closedExpressionBody closed)
+  assertEqual "the selector dependency is still collected"
+    [selector] (closedExpressionCapturedDeclarations closed)
+
 testCaptureOrder :: Assertion
 testCaptureOrder = do
-  let scope = rootScope ("capture-order" :: String)
+  let scope = rootScope
       first = declaration "first" (EllipsisNatural 1)
       second = declaration "second" (EllipsisNatural 2)
       firstDependency = dependencyIn scope "first" first emptyResolver
@@ -85,7 +102,7 @@ testCaptureOrder = do
 
 testQualifiedRoot :: Assertion
 testQualifiedRoot = do
-  let scope = rootScope ("qualified-root" :: String)
+  let scope = rootScope
       root = declaration "Std" (ref "family")
       dependency = dependencyIn scope "Std" root emptyResolver
       body = qualified "Std" "Int"
@@ -98,7 +115,7 @@ testQualifiedRoot = do
 
 testSharedRoot :: Assertion
 testSharedRoot = do
-  let scope = rootScope ("shared-root" :: String)
+  let scope = rootScope
       root = declaration "Std" (ref "family")
       dependency = dependencyIn scope "Std" root emptyResolver
       resolver = resolverFor
@@ -113,8 +130,8 @@ testSharedRoot = do
 
 testDistinctScopes :: Assertion
 testDistinctScopes = do
-  let leftScope = rootScope ("left-scope" :: String)
-      rightScope = rootScope ("right-scope" :: String)
+  let leftScope = rootScope
+      rightScope = rootScope
       same = declaration "same" (EllipsisNatural 1)
       left = dependencyIn leftScope "same" same emptyResolver
       right = dependencyIn rightScope "same" same emptyResolver
@@ -129,7 +146,7 @@ testDistinctScopes = do
 
 testTransitiveCapture :: Assertion
 testTransitiveCapture = do
-  let scope = rootScope ("transitive" :: String)
+  let scope = rootScope
       inner = declaration "inner" (EllipsisNatural 2)
       innerDependency = dependencyIn scope "inner" inner emptyResolver
       innerResolver = resolverFor [(ambient ["inner"], innerDependency)]
@@ -143,7 +160,7 @@ testTransitiveCapture = do
 
 testRecursiveSelf :: Assertion
 testRecursiveSelf = do
-  let scope = rootScope ("recursive" :: String)
+  let scope = rootScope
       definition = FunctionApplication (ref "self") (EllipsisNatural 1)
       self = scopedDependencyIdentity
         (scopeActivation scope) "self" definition
@@ -183,11 +200,14 @@ testEvaluatedBlockWideLet = do
         , std
         ]
         (ref "f")
-  presentation <- evaluatedFunctionPresentation block
+  closed <- evaluatedFunctionSource block
   assertBool "captured root declaration is present"
-    (containsDeclaration "Std" presentation)
+    (any ((== literalIdentifierExpression (SimpleIdentifierString "Std"))
+      . dependentDeclarationHead)
+      (closedExpressionCapturedDeclarations closed))
   assertBool "qualified use remains written in the function body"
-    (containsExpression (qualified "Std" "Int") presentation)
+    (containsExpression (qualified "Std" "Int")
+      (closedExpressionBody closed))
 
 testEvaluatedMutualRecursion :: Assertion
 testEvaluatedMutualRecursion = do
@@ -201,15 +221,18 @@ testEvaluatedMutualRecursion = do
         , recursive "odd" oddFunction
         ]
         (ref "even")
-  presentation <- evaluatedFunctionPresentation block
+  closed <- evaluatedFunctionSource block
   assertBool "the peer declaration is retained"
-    (containsDeclaration "odd" presentation)
+    (any ((== literalIdentifierExpression (SimpleIdentifierString "odd"))
+      . dependentDeclarationHead)
+      (closedExpressionCapturedDeclarations closed))
   assertBool "the recursive back edge uses contextual this"
-    (containsExpression (contextualAccess ContextualThis) presentation)
+    (containsExpression (contextualAccess ContextualThis)
+      (closedExpressionBody closed))
 
 testContextualDepth :: Assertion
 testContextualDepth = do
-  let scope = rootScope ("contextual-depth" :: String)
+  let scope = rootScope
       outer = declaration "outer" (EllipsisNatural 7)
       dependency = dependencyIn scope "outer" outer emptyResolver
       resolver = emptyResolver
@@ -221,32 +244,24 @@ testContextualDepth = do
   assertEqual "outer contextual declaration is captured" [outer]
     (closedExpressionCapturedDeclarations closed)
 
-evaluatedFunctionPresentation
+evaluatedFunctionSource
   :: ExpressionBlock
-  -> IO Expression
-evaluatedFunctionPresentation block = do
-  let scope = rootScope block
+  -> IO ClosedExpression
+evaluatedFunctionSource block = do
+  let scope = rootScope
   value <- either (assertFailure . show) (pure . blockExecutionValue)
     (executeExpressionBlock UnrestrictedReduction scope [] block)
   function <- maybe (assertFailure "yielded value is not a function") pure
     (interpretedFunction value)
   source <- maybe (assertFailure "function has no retained source") pure
     (functionSource function)
-  pure (functionSourcePresentation source)
+  maybe (assertFailure "function source is not a closed expression") pure
+    (functionSourceClosedExpression source)
 
 functionExpression :: Expression -> Expression
 functionExpression body = FunctionApplication
   (FunctionTypeExpression [] AnyType AnyType)
   (FunctionBody [] body)
-
-containsDeclaration :: String -> Expression -> Bool
-containsDeclaration name expressionValue =
-  any matches (expressionUniverse expressionValue)
-  where
-    matches (DeclarationExpression selected) =
-      dependentDeclarationHead selected
-        == literalIdentifierExpression (SimpleIdentifierString name)
-    matches _ = False
 
 containsExpression :: Expression -> Expression -> Bool
 containsExpression wanted = elem wanted . expressionUniverse
@@ -276,7 +291,6 @@ resolverFor dependencies = emptyResolver
 emptyResolver :: Resolver
 emptyResolver = Resolver
   { resolveDependency = const Nothing
-  , resolveScopeIndex = const Nothing
   , resolveContextualDepth = \_ _ -> Nothing
   , resolveDefinitionReference = const False
   }

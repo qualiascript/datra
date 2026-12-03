@@ -3,7 +3,8 @@ module Datra.Interpreter.ScopeTests (scopeTests) where
 import Datra.TestSupport
 import Data.List.NonEmpty (NonEmpty (..))
 import DatraTypes
-  ( DynamicScopeLabel (..)
+  ( ScopeActivation
+  , DynamicScopeLabel (..)
   , Decision (..)
   , EvaluatedDependentDeclarationImplementation (..)
   , EvaluatedFunction (..)
@@ -22,6 +23,7 @@ import DatraTypes
       )
   , anyTypeValue
   , decideClosedPublicResultContract
+  , interpretedSemanticResult
   , interpretedScopeProtection
   , interpretedInteger
   , makeAtlasMap
@@ -34,6 +36,8 @@ import DatraTypes
   , interpretedExpressionBlock
   , naturalValue
   , neverValue
+  , rootEvaluationIdentity
+  , childEvaluationIdentity
   , ReductionContext (UnrestrictedReduction)
   )
 import DatraTypes.Evaluation
@@ -44,7 +48,6 @@ import DatraTypes.Module
   , PreparedModule (..)
   )
 import DatraTypes.Module.Source (ModuleSource (..))
-import Rendering (renderInterpretedValue)
 import DatraLanguage.AST
   ( DeclarationModifier (..)
   , DependentDeclaration (..)
@@ -81,6 +84,7 @@ import DatraTypes.Scope
   )
 import Evaluation.Scope.GenericProtection
 import Evaluation.Scope.Protection
+import Numeric.Natural (Natural)
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit
   ( assertBool
@@ -142,7 +146,14 @@ scopeTests =
               (FunctionEvaluationFailed NoApplicableFunctionAlternative))
         ]
     , testGroup "ordinary block declarations"
-        [ programCase "quoted identifier can name a block entry"
+        [ testCase "constructing this does not enumerate its family" $ do
+            let firstBinding = evaluatedDependentDeclaration "first" anyTypeValue
+                bindings = firstBinding : error "contextual family tail was forced"
+            case dependentDeclarationFamilyValueForBindings bindings of
+              Left failure -> assertFailure
+                ("family construction failed: " <> show failure)
+              Right _ -> pure ()
+        , programCase "quoted identifier can name a block entry"
             "value := begin\n $\"~~~\" := 2\nyield this.$\"~~~\"\nyield value"
             "2"
         , programCase "computed this projection demands only its selected declaration"
@@ -383,6 +394,13 @@ withExpressionTests = testGroup "structural with strict imports"
         Left failure -> assertFailure (show failure)
         Right value -> assertEqual "with block result"
           "2" (renderInterpretedValue value)
+  , testCase "repeated operands retain written multiplicity" $ do
+      case evaluate
+          (makeWithExpression [ref "first", ref "first"] (ref "only_first")) of
+        Left failure -> assertEqual "repeated strict import"
+          (AmbiguousStrictImport "only_first") failure
+        Right value -> assertFailure
+          ("repeated operand was collapsed: " <> renderInterpretedValue value)
   ]
   where
     withExpression body = makeWithExpression
@@ -397,7 +415,7 @@ withExpressionTests = testGroup "structural with strict imports"
           (family [("x", 3), ("only_second", 4)])
       , evaluatedDependentDeclaration "local" (family [("x", 9)])
       ]
-      (rootScope ())
+      rootScope
     blockValue = makeExpressionBlockValue
       (makeExpressionBlock []
         [ declaration "x" 1
@@ -407,7 +425,7 @@ withExpressionTests = testGroup "structural with strict imports"
     blockScope = replaceDependentDeclarationLayer
       (ContextualDeclarationLayer ContextualIt)
       [evaluatedDependentDeclaration "block_source" blockValue]
-      (rootScope ())
+      rootScope
     declaration name value = DependentDeclaration
       (literalIdentifierExpression (SimpleIdentifierString name))
       []
@@ -505,7 +523,6 @@ modulePreparationTests = testGroup "module preparation"
       , dependentDeclarationBindingImplementation =
           EvaluatedDependentDeclarationImplementation
             (InterpretedDependentDeclarationValue innerBlock)
-      , dependentDeclarationBindingDefinition = Nothing
       }
     family declarations = either (error . show) id
       (dependentDeclarationFamilyValueForBindings declarations)
@@ -514,7 +531,7 @@ modulePreparationTests = testGroup "module preparation"
       [ evaluatedDependentDeclaration "module_block" outerBlock
       , evaluatedDependentDeclaration "module_exports" exports
       ]
-      (rootScope ())
+      rootScope
     outerBlock = makeExpressionBlockValue
       (makeExpressionBlock [] [] (ref "module_exports"))
     prepare mode exports = prepareModule mode (moduleScope exports)
@@ -694,7 +711,7 @@ executeScopeLayers
   :: [[DependentDeclaration Expression Expression]]
   -> Expression
   -> Either InterpretingError InterpretedValue
-executeScopeLayers layers expression = go (rootScope expression) layers
+executeScopeLayers layers expression = go rootScope layers
   where
     go scope [] = evaluateExpressionInScope scope expression
     go scope [declarations] = blockExecutionValue <$>
@@ -708,16 +725,19 @@ executeScopeLayers layers expression = go (rootScope expression) layers
 scopeProtectionTests :: TestTree
 scopeProtectionTests =
   testGroup "scope-protection substrate"
-    [ testCase "fresh nested scopes receive distinct monotonic labels" $ do
-        let root = initialScopeActivation (0 :: Int)
-            child = enterScopeActivation (1 :: Int) root
-            grandchild = enterScopeActivation (2 :: Int) child
+    [ testCase "nested scopes retain deterministic occurrence identities" $ do
+        let root = initialScopeActivation
+            child = testChildActivation 0 root
+            grandchild = testChildActivation 0 child
             DynamicScopeLabel first = currentScopeLabel child
             DynamicScopeLabel second = currentScopeLabel grandchild
-        assertBool "the second label follows the first" (second > first)
+        assertEqual "child occurrence identity"
+          (childEvaluationIdentity 0 rootEvaluationIdentity) first
+        assertEqual "grandchild occurrence identity"
+          (childEvaluationIdentity 0 first) second
     , testCase "an active ancestor label authorizes observation" $ do
-        let root = initialScopeActivation (0 :: Int)
-            child = enterScopeActivation (1 :: Int) root
+        let root = initialScopeActivation
+            child = testChildActivation 0 root
             label = currentScopeLabel child
             protected = protectGenericExistential label (naturalValue 3)
         case authorizeProtectedValue child protected of
@@ -728,8 +748,8 @@ scopeProtectionTests =
             assertEqual "authorized value did not unwrap temporarily"
               "3" (renderInterpretedValue actual)
     , testCase "an expired label produces Never without running the operation" $ do
-        let root = initialScopeActivation (0 :: Int)
-            child = enterScopeActivation (1 :: Int) root
+        let root = initialScopeActivation
+            child = testChildActivation 0 root
             label = currentScopeLabel child
             protected = protectGenericExistential label (naturalValue 3)
             result = runProtectedOperation root [protected]
@@ -737,11 +757,11 @@ scopeProtectionTests =
         case result of
           Left failure -> assertBool (show failure) False
           Right value -> assertEqual "inaccessible observation"
-            (renderInterpretedValue neverValue)
-            (renderInterpretedValue value)
+            (interpretedSemanticResult neverValue)
+            (interpretedSemanticResult value)
     , testCase "derived results retain normalized policy metadata" $ do
-        let root = initialScopeActivation (0 :: Int)
-            child = enterScopeActivation (1 :: Int) root
+        let root = initialScopeActivation
+            child = testChildActivation 0 root
             label = currentScopeLabel child
             protected = protectGenericExistential label (naturalValue 3)
             result = runProtectedOperation child [protected]
@@ -759,8 +779,8 @@ scopeProtectionTests =
                   (case scopeProtectionPolicies protection of
                     first :| remaining -> first : remaining)
     , testCase "eligible result contracts remove protection after validation" $ do
-        let root = initialScopeActivation (0 :: Int)
-            child = enterScopeActivation (1 :: Int) root
+        let root = initialScopeActivation
+            child = testChildActivation 0 root
             protected = protectGenericExistential
               (currentScopeLabel child) (naturalValue 3)
             result = runProtectedOperationWithContract child
@@ -775,8 +795,8 @@ scopeProtectionTests =
             assertEqual "removed protection" Nothing
               (interpretedScopeProtection value)
     , testCase "undecidable result contracts conservatively retain protection" $ do
-        let root = initialScopeActivation (0 :: Int)
-            child = enterScopeActivation (1 :: Int) root
+        let root = initialScopeActivation
+            child = testChildActivation 0 root
             protected = protectGenericExistential
               (currentScopeLabel child) (naturalValue 3)
             result = runProtectedOperationWithContract child
@@ -817,8 +837,8 @@ scopeProtectionTests =
           DecisionUndecidable
           (decideClosedPublicResultContract deeplyNested)
     , testCase "handoff preserves an ancestor-protected wrapper" $ do
-        let root = initialScopeActivation (0 :: Int)
-            child = enterScopeActivation (1 :: Int) root
+        let root = initialScopeActivation
+            child = testChildActivation 0 root
             protected = protectGenericExistential
               (currentScopeLabel root) (naturalValue 3)
             handed = handoffProtectedValue child root
@@ -827,8 +847,8 @@ scopeProtectionTests =
           (interpretedScopeProtection protected)
           (interpretedScopeProtection handed)
     , testCase "handoff transfers protection to the receiver" $ do
-        let root = initialScopeActivation (0 :: Int)
-            child = enterScopeActivation (1 :: Int) root
+        let root = initialScopeActivation
+            child = testChildActivation 0 root
             protected = protectGenericExistential
               (currentScopeLabel child) (naturalValue 3)
             handed = handoffProtectedValue child root
@@ -839,13 +859,20 @@ scopeProtectionTests =
             (currentScopeLabel root)
             (scopeProtectionLabel protection)
     , testCase "handoff rejection produces Never" $ do
-        let root = initialScopeActivation (0 :: Int)
-            child = enterScopeActivation (1 :: Int) root
+        let root = initialScopeActivation
+            child = testChildActivation 0 root
             protected = protectGenericExistential
               (currentScopeLabel child) (naturalValue 3)
             handed = handoffProtectedValue child root
               (const RejectScopeProtection) protected
         assertEqual "rejected handoff"
-          (renderInterpretedValue neverValue)
-          (renderInterpretedValue handed)
+          (interpretedSemanticResult neverValue)
+          (interpretedSemanticResult handed)
     ]
+
+testChildActivation :: Natural -> ScopeActivation -> ScopeActivation
+testChildActivation occurrence parent =
+  case currentScopeLabel parent of
+    DynamicScopeLabel identity -> enterScopeActivation
+      (childEvaluationIdentity occurrence identity)
+      parent

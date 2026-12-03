@@ -24,22 +24,22 @@ evaluateLocatedWithModulesAndStandardLibraryVisibility
   :: StandardLibraryVisibility
   -> PreparedModules
   -> Located Expression
-  -> Either (DatraError InterpretingError) InterpretedValue
+  -> IO (Either (DatraError InterpretingError) InterpretedValue)
 evaluateLocatedWithModulesAndStandardLibraryVisibility
-    visibility modules (Located sourceSpan expression) =
-  Bifunctor.first (atSourceSpan sourceSpan) $ do
-    base <- standardLibraryScope visibility expression
-    installed <- installPreparedModules modules base
-    evaluateExpressionInScope installed expression
+    visibility modules (Located sourceSpan expression) = do
+  baseResult <- standardLibraryScope visibility
+  pure (Bifunctor.first (atSourceSpan sourceSpan) $ do
+    base <- baseResult
+    evaluateExpressionInScope (installPreparedModules modules base) expression)
 
 executeLocatedWithModulesAndStandardLibraryVisibility
   :: StandardLibraryVisibility
   -> PreparedModules
   -> Located Expression
-  -> Either (DatraError InterpretingError) InterpretedValue
+  -> IO (Either (DatraError InterpretingError) InterpretedValue)
 executeLocatedWithModulesAndStandardLibraryVisibility
-    visibility modules (Located sourceSpan expression) =
-  Bifunctor.first (atSourceSpan sourceSpan) $ do
-    base <- standardLibraryScope visibility expression
-    installed <- installPreparedModules modules base
-    executeExpressionInScope installed expression
+    visibility modules (Located sourceSpan expression) = do
+  baseResult <- standardLibraryScope visibility
+  pure (Bifunctor.first (atSourceSpan sourceSpan) $ do
+    base <- baseResult
+    executeExpressionInScope (installPreparedModules modules base) expression)

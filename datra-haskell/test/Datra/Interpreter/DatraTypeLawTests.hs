@@ -10,7 +10,6 @@ import DatraTypes
   , interpretedCanonicalResult
   , toStringValue
   )
-import Rendering (renderInterpretedValue)
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit
   ( Assertion
@@ -101,7 +100,7 @@ assertStringCapability
   :: InterpretedValue
   -> Assertion
 assertStringCapability value =
-  case toStringValue renderSemanticValue value of
+  case toStringValue value of
     Left rejection ->
       assertFailure ("canonical toString failed: " <> show rejection)
     Right _ -> assertCanonicalRoundTrip value
@@ -174,8 +173,9 @@ assertEqualityLaw left right expectedLeft expectedRight = do
     (leftInRight && rightInLeft) equal
 
 requireExpression :: String -> IO InterpretedValue
-requireExpression source =
-  case runExpression source of
+requireExpression source = do
+  result <- runExpression source
+  case result of
     Left failure -> assertFailure
       ("expression failed: " <> source <> ": " <> show failure)
     Right value -> pure value

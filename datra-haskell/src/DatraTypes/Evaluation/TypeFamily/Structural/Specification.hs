@@ -4,10 +4,8 @@ module Evaluation.TypeFamily.Structural.Specification
   , specifyStructural
   ) where
 
-import BooleanType (DatraBoolean (..))
 import DatraLanguage.Pretty (renderAsciiStringLiteral)
 import Evaluation.Arguments (argumentAlternatives)
-import Evaluation.Construction (makeAsciiString)
 import Evaluation.Error
   ( AtlasMapFederationOperation
       ( AtlasMapFederationSpecification
@@ -19,13 +17,11 @@ import Evaluation.Error
       )
   , AtlasMapFederationUncertainty
       (NoAtlasMapFederationDecisionProcedure)
-  , InterpretedValueKind (MapValueKind, NaturalValueKind)
   , InterpretingError (..)
   , FunctionFailure (ExpectedFunctionType)
   )
 import Evaluation.Identifier (simpleIdentifierTypeValue)
 import Evaluation.Map (concatenateValues)
-import Evaluation.Optional (makeNothing)
 import Evaluation.Specification.Composition (selectFederationMember)
 import Evaluation.Specification.Decision
 import Evaluation.Value
@@ -138,6 +134,7 @@ specifyFamily specify source branches target = do
       emptyInterpretedMap
       (interpretedAtlasMapFederation target)
       NonTotalInterpretedMap
+      DefinedInterpretedMapLength
       (SpecificationSemantics
         (interpretedSemantics source) (interpretedSemantics target)))
 
@@ -173,69 +170,40 @@ simpleIdentifierStringFromSemantics semantics =
 -- but remains marked for canonical assignment rendering even when its source
 -- and target coincide.
 assignIdentifierValues
-  :: (DatraBoolean -> InterpretedValue)
-  -> Specifier
+  :: Specifier
   -> SubfederationDecider
   -> String
   -> InterpretedValue
   -> InterpretedValue
   -> Either InterpretingError InterpretedValue
 assignIdentifierValues
-    makeBoolean
     specify
     decideSubfederation
     identifierString
     typeAnnotation
     givenValue = do
-  case distinguishedAssignment
-      makeBoolean identifierString typeAnnotation givenValue of
-    Just value -> Right value
-    Nothing -> do
-      let source = simpleIdentifierTypeValue identifierString givenValue
-          target = simpleIdentifierTypeValue identifierString typeAnnotation
-      specified <-
-        specifyValuesWithoutIdentity
-          specify decideSubfederation source target
-      case interpretedForm specified of
-        SpecificationForm specification ->
-          Right
-            (makeInterpretedValue
-              (composedStructuralDatraType
-                (map interpretedDatraType [typeAnnotation, givenValue]))
-              (AssignmentForm specification)
-              NoInsertion
-              (interpretedMap specified)
-              (interpretedAtlasMapFederation specified)
-              NonTotalInterpretedMap
-              (AssignmentSemantics
-                identifierString
-                (interpretedSemantics typeAnnotation)
-                (interpretedSemantics givenValue)))
-        _ -> Right specified
-
-distinguishedAssignment
-  :: (DatraBoolean -> InterpretedValue)
-  -> String
-  -> InterpretedValue
-  -> InterpretedValue
-  -> Maybe InterpretedValue
-distinguishedAssignment makeBoolean identifierString typeAnnotation givenValue
-  | interpretedSemanticResult typeAnnotation
-      /= interpretedSemanticResult givenValue = Nothing
-  | otherwise =
-      case ( identifierString
-           , interpretedValueKind givenValue
-           , interpretedInteger givenValue
-           , interpretedSemanticResult givenValue
-           ) of
-        ("False", NaturalValueKind, Just 0, _) ->
-          Just (makeBoolean DatraFalse)
-        ("True", NaturalValueKind, Just 1, _) ->
-          Just (makeBoolean DatraTrue)
-        ("Nothing", MapValueKind, _, CanonicalMap 0 []) -> Just makeNothing
-        (_, MapValueKind, _, CanonicalMap 0 []) ->
-          Just (makeAsciiString identifierString)
-        _ -> Nothing
+  let source = simpleIdentifierTypeValue identifierString givenValue
+      target = simpleIdentifierTypeValue identifierString typeAnnotation
+  specified <-
+    specifyValuesWithoutIdentity
+      specify decideSubfederation source target
+  case interpretedForm specified of
+    SpecificationForm specification ->
+      Right
+        (makeInterpretedValue
+          (composedStructuralDatraType
+            (map interpretedDatraType [typeAnnotation, givenValue]))
+          (AssignmentForm specification)
+          NoInsertion
+          (interpretedMap specified)
+          (interpretedAtlasMapFederation specified)
+          NonTotalInterpretedMap
+          DefinedInterpretedMapLength
+          (AssignmentSemantics
+            identifierString
+            (interpretedSemantics typeAnnotation)
+            (interpretedSemantics givenValue)))
+    _ -> Right specified
 
 specifyTotalAtlasMap
   :: InterpretedValue
@@ -361,6 +329,7 @@ specifiedValue sourceValue totalSource sourceCanonical target member =
       (interpretedTotalAtlasMapUnderlying totalSource)
       (interpretedAtlasMapFederation target)
       NonTotalInterpretedMap
+      DefinedInterpretedMapLength
       (SpecificationSemantics sourceCanonical (interpretedSemantics target)))
     { interpretedNamedMapView = interpretedNamedMapView sourceValue }
 

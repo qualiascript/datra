@@ -29,6 +29,7 @@ coalizeValue value
         (CoalizedAtlasMapFederation
           (interpretedAtlasMapFederation value))
         totality
+        DefinedInterpretedMapLength
         (CoalizationSemantics (interpretedSemantics value)))
   where
     operandMap = interpretedMap value

@@ -9,7 +9,6 @@ import Control.Exception (IOException, try)
 import Paths_datra_haskell (getDataFileName)
 import System.Directory (doesFileExist)
 import System.FilePath (takeExtension, takeFileName, (</>))
-import System.IO.Unsafe (unsafePerformIO)
 
 standardLibraryFileName :: FilePath
 standardLibraryFileName = "std.datra"
@@ -34,12 +33,11 @@ bundledLibrary requested = do
           then filename <> ".datra"
           else filename
 
--- | The parser bootstrap is pure and cached for the process lifetime. Cabal's
--- data-file lookup keeps this independent of the current working directory.
-requiredBundledLibrarySource :: FilePath -> String
-requiredBundledLibrarySource requested = unsafePerformIO $ do
+-- | Require one shipped library at an explicit IO boundary. Cabal's data-file
+-- lookup keeps this independent of the current working directory.
+requiredBundledLibrarySource :: FilePath -> IO String
+requiredBundledLibrarySource requested = do
   loaded <- bundledLibrary requested
   case loaded of
     Just (_, source) -> pure source
     Nothing -> ioError (userError ("missing bundled Datra library: " <> requested))
-{-# NOINLINE requiredBundledLibrarySource #-}

@@ -233,6 +233,7 @@ interpretedNaturalRangeValue valueRange =
     (PrimitiveAtlasMapFederation
       (NaturalRangeAtlasMapFederation evaluatedNaturalRange))
     NonTotalInterpretedMap
+    DefinedInterpretedMapLength
     semantics
   where
     evaluatedNaturalRange = EvaluatedNaturalRange valueRange
@@ -261,6 +262,7 @@ interpretedValuedNaturalRangeValue semantics valueRange =
     (PrimitiveAtlasMapFederation
       (ValuedNaturalRangeAtlasMapFederation evaluatedValuedNaturalRange))
     NonTotalInterpretedMap
+    DefinedInterpretedMapLength
     semantics)
   where
     evaluatedValuedNaturalRange = EvaluatedValuedNaturalRange valueRange
@@ -284,6 +286,7 @@ interpretedIntegerRangeValue valueRange =
     (PrimitiveAtlasMapFederation
       (IntegerRangeAtlasMapFederation evaluatedIntegerRange))
     NonTotalInterpretedMap
+    DefinedInterpretedMapLength
     semantics
   where
     evaluatedIntegerRange = EvaluatedIntegerRange valueRange
@@ -309,6 +312,7 @@ interpretedValuedIntegerRangeValue semantics valueRange =
       (ValuedIntegerRangeAtlasMapFederation
         evaluatedValuedIntegerRange))
     NonTotalInterpretedMap
+    DefinedInterpretedMapLength
     semantics)
   where
     evaluatedValuedIntegerRange = EvaluatedValuedIntegerRange valueRange

@@ -10,6 +10,7 @@ module Evaluation.ToString
 import Evaluation.Construction (makeAsciiString)
 import Evaluation.Error
   ( InterpretingError (InjectiveValueConstructionNotImplemented) )
+import Evaluation.Presentation (canonicalValueText)
 import Evaluation.Specification.String (valueProducesStrings)
 import Evaluation.Value
 
@@ -18,13 +19,12 @@ import Evaluation.Value
 -- strings; it is intentionally unavailable until the structural insertion
 -- design is implemented.
 toStringValue
-  :: (InterpretedValue -> Either InterpretingError String)
-  -> InterpretedValue
+  :: InterpretedValue
   -> Either InterpretingError InterpretedValue
-toStringValue render source
+toStringValue source
   | stringConversionIsIdentity source = Right source
   | interpretedTypeIsTotal source = do
-      rendered <- render source
+      rendered <- canonicalValueText source
       Right (makeAsciiString rendered)
   | otherwise = Left InjectiveValueConstructionNotImplemented
 
@@ -47,6 +47,7 @@ templateValue value =
         (if interpretedValueHasTotalMap value
           then TotalInterpretedMap
           else NonTotalInterpretedMap)
+        IndeterminateInterpretedMapLength
         (TemplateSemantics (interpretedSemantics value))
 
 -- | Recover the one concrete string denoted by a total string value. Keep

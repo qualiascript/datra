@@ -6,16 +6,17 @@ module StringInterpolation
   ( DeclarativeMatcherPlan (..)
   , IdentifierApplicationPattern (..), LiteralExpressionPattern (..)
   , LiteralExpressionPatternPart (..)
+  , DependentSlot (..)
   , DeclarativeCapture (..)
   , StringInterpolationTemplate, StringTemplateInterpolation (..)
   , StringExpression (..)
   , TemplateSelection (..)
   , identifierExpressionMatchingBranches
   , declarationBranchMatcherPlan
-  , declarationBranchCaptures
   , declarationBranchDescriptorExpression
   , declarationBranchApplication
   , literalExpressionPattern
+  , captureDescriptor
   , declarationLiterals
   ) where
 import DatraLanguage.DependentDeclaration
@@ -25,6 +26,7 @@ import DatraLanguage.DependentDeclaration
   , dependentDeclarationBranchTemplate
   , identifierExpressionBranches
   )
+import Data.List.NonEmpty qualified as NonEmpty
 import DatraLanguage.AST
 import DatraTypes.Lookup (lookupValueFieldPosition)
 import StringExpression
@@ -34,15 +36,15 @@ import StringExpression
   )
 import StringInterpolation.Exact (matchesExactSkeleton)
 
-data DeclarativeMatcherPlan
-  = IdentifierApplicationMatcher IdentifierApplicationPattern
+data DeclarativeMatcherPlan capture
+  = IdentifierApplicationMatcher (IdentifierApplicationPattern capture)
   | LiteralExpressionMatcher
-      (LiteralExpressionPattern (StringExpression Expression))
+      (LiteralExpressionPattern capture)
   deriving (Eq, Show)
 
-data IdentifierApplicationPattern = IdentifierApplicationPattern
+data IdentifierApplicationPattern capture = IdentifierApplicationPattern
   { identifierApplicationHead :: Expression
-  , identifierApplicationOperand :: StringExpression Expression
+  , identifierApplicationOperand :: capture
   }
   deriving (Eq, Show)
 
@@ -56,8 +58,18 @@ data LiteralExpressionPatternPart capture
   | LiteralExpressionPatternCapture capture
   deriving (Eq, Show)
 
-newtype DeclarativeCapture
-  = StringExpressionCapture (StringExpression Expression)
+-- | The common dependency-bearing part of a declaration interpolation.
+-- Matching, evaluation, and later argument-schema compilation all consume the
+-- same named target rather than rediscovering a binder from rendered text.
+data DependentSlot target = DependentSlot
+  { dependentSlotName :: Maybe SimpleIdentifierString
+  , dependentSlotTarget :: target
+  }
+  deriving (Eq, Show)
+
+data DeclarativeCapture
+  = AnyExpressionCapture
+  | TargetCapture (DependentSlot Expression)
   deriving (Eq, Show)
 
 -- | Compile only the matching view of a declaration branch. The branch keeps
@@ -65,29 +77,16 @@ newtype DeclarativeCapture
 -- semantics and is safe to discard after candidate enumeration.
 declarationBranchMatcherPlan
   :: DependentDeclarationBranch
-  -> DeclarativeMatcherPlan
+  -> DeclarativeMatcherPlan DeclarativeCapture
 declarationBranchMatcherPlan branch =
   case dependentDeclarationBranchSimpleIdentifier branch of
     Just name -> IdentifierApplicationMatcher
       (IdentifierApplicationPattern
         (IdentifierReference name)
-        (ExpressionString (AtlasMap [])))
+        AnyExpressionCapture)
     Nothing -> LiteralExpressionMatcher
-      (literalExpressionPattern template)
-  where
-    (template, _) = compileDependentDeclarationTemplate
-      (dependentDeclarationBranchTemplate branch)
-
-declarationBranchCaptures
-  :: DependentDeclarationBranch
-  -> [DeclarativeCapture]
-declarationBranchCaptures branch = case declarationBranchMatcherPlan branch of
-  IdentifierApplicationMatcher patternValue ->
-    [StringExpressionCapture (identifierApplicationOperand patternValue)]
-  LiteralExpressionMatcher (LiteralExpressionPattern parts) ->
-    [ StringExpressionCapture capture
-    | LiteralExpressionPatternCapture capture <- parts
-    ]
+      (literalExpressionPattern
+        (NonEmpty.toList (dependentDeclarationBranchTemplate branch)))
 
 -- | The existing callable surface of a declaration branch. Simple names are
 -- ordinary identifier references. Dependent templates resolve their branch
@@ -120,14 +119,17 @@ declarationBranchApplication branch captures = case captures of
     descriptor = declarationBranchDescriptorExpression branch
 
 literalExpressionPattern
-  :: StringInterpolationTemplate Expression
-  -> LiteralExpressionPattern (StringExpression Expression)
-literalExpressionPattern = LiteralExpressionPattern . map part
+  :: [StringTemplateInterpolation Expression]
+  -> LiteralExpressionPattern DeclarativeCapture
+literalExpressionPattern = LiteralExpressionPattern . foldMap part
   where
     part (StringTemplateInterpolation expressionValue) =
       case expressionValue of
-        LiteralString literal -> LiteralExpressionPatternLiteral literal
-        capture -> LiteralExpressionPatternCapture capture
+        AsciiStringLiteral literal ->
+          [LiteralExpressionPatternLiteral literal]
+        _ ->
+          [LiteralExpressionPatternCapture
+            (TargetCapture (captureDescriptor expressionValue))]
 
 -- | Retain exactly the alternatives whose literal components can consume the
 -- requested identifier. Interpolations remain unevaluated wildcards here;
@@ -135,9 +137,11 @@ literalExpressionPattern = LiteralExpressionPattern . map part
 identifierExpressionMatchingBranches
   :: IdentifierExpression Expression
   -> String
-  -> [[StringTemplateInterpolation Expression]]
+  -> [NonEmpty.NonEmpty (StringTemplateInterpolation Expression)]
 identifierExpressionMatchingBranches identifier requested =
-  filter (\branch -> matchesExactSkeleton view branch requested)
+  filter
+    (\branch -> matchesExactSkeleton view
+      (NonEmpty.toList branch) requested)
     (identifierExpressionBranches identifier)
   where
     view (StringTemplateInterpolation expressionValue) =
@@ -145,30 +149,14 @@ identifierExpressionMatchingBranches identifier requested =
         AsciiStringLiteral literal -> Right literal
         capture -> Left capture
 
-compileDependentDeclarationTemplate
-  :: [StringTemplateInterpolation Expression]
-  -> ( StringInterpolationTemplate Expression
-     , [Maybe (SimpleIdentifierString, Expression)]
-     )
-compileDependentDeclarationTemplate parts =
-  let (pieces, captures) = foldMap compilePart parts
-  in (pieces, captures)
-  where
-    compilePart
-        (StringTemplateInterpolation (AsciiStringLiteral literal)) =
-      ([StringTemplateInterpolation (LiteralString literal)], [])
-    compilePart (StringTemplateInterpolation expressionValue) =
-      let (target, name) = captureDescriptor expressionValue
-      in ([StringTemplateInterpolation (ValueString target)], [name])
-
 captureDescriptor
   :: Expression
-  -> (Expression, Maybe (SimpleIdentifierString, Expression))
+  -> DependentSlot Expression
 captureDescriptor (SyntaxBoundary inner) = captureDescriptor inner
 captureDescriptor (DependentArgument nameExpression (Just annotation))
   | Just name <- literalIdentifierName nameExpression =
-      (annotation, Just (name, annotation))
-captureDescriptor value = (value, Nothing)
+      DependentSlot (Just name) annotation
+captureDescriptor value = DependentSlot Nothing value
 
 -- Literal alternatives of a named type can be spelled as keywords in an AST
 -- pattern, while ordinary application keeps their $identifier value spelling.

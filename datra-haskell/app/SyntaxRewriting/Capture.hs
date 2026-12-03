@@ -1,54 +1,31 @@
 module SyntaxRewriting.Capture
-  ( prepareStructuralCapture
+  ( prepareCapture
   ) where
 
-import DatraLanguage.Application (applicationPhrase)
-import DatraLanguage.AST
-  ( Expression (..)
-  )
-import DatraLanguage.DependentDeclaration
-  ( dependentDeclarationCandidate )
-import StringExpression
-  ( StringExpression (..)
+import DatraLanguage.AST (Expression)
+import DatraTypes
+  ( InterpretedValue
+  , SyntaxCaptureDecision (..)
+  , prepareSyntaxCapture
   )
 import StringInterpolation
   ( DeclarativeCapture (..)
   )
+import SyntaxRewriting.Types (CapturePreparation (..))
 
 -- | Validate and normalize capture categories whose contracts are purely
 -- structural. Semantic value captures are typed by the rewrite stack and
 -- deliberately have no fallback here.
-prepareStructuralCapture
+prepareCapture
   :: DeclarativeCapture
+  -> Maybe InterpretedValue
   -> Expression
-  -> Maybe Expression
-prepareStructuralCapture kind captured = case kind of
-  StringExpressionCapture stringKind -> case stringKind of
-    LiteralString literal -> case captured of
-      AsciiStringLiteral actual
-        | actual == literal -> Just captured
-      _ -> Nothing
-    ExpressionString {} -> Just captured
-    BlockString {} -> case captured of
-      AtlasMap {} -> Just captured
-      MapSequence {} -> Just captured
-      _ -> Just (AtlasMap (applicationPhrase captured))
-    FunctionBodyString {} -> case captured of
-      FunctionBody {} -> Just captured
-      _ -> Nothing
-    DeclarationString {}
-      | dependentDeclarationCandidate captured -> Just captured
-      | otherwise -> Nothing
-    DependentArgumentString {} -> dependentArgument captured
-    IdentifierExpressionString {} -> case captured of
-      IdentifierReference {} -> Just captured
-      _ -> Nothing
-    ValueString {} -> Nothing
-  where
-    dependentArgument value = case value of
-      IdentifierReference {} -> Just value
-      AsciiStringLiteral {} -> Just value
-      StringTemplate {} -> Just value
-      DependentArgument {} -> Just value
-      OptionalType inner -> OptionalType <$> dependentArgument inner
-      _ -> Nothing
+  -> CapturePreparation
+prepareCapture kind expected captured = case kind of
+  AnyExpressionCapture -> CapturePrepared captured
+  TargetCapture {} -> case expected of
+    Nothing -> CaptureRejected
+    Just target -> case prepareSyntaxCapture target captured of
+      SyntaxCaptureAccepted prepared -> CapturePrepared prepared
+      SyntaxCaptureRejected -> CaptureRejected
+      NotSyntaxCapture -> CaptureRequiresSemantic

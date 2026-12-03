@@ -6,6 +6,7 @@
 
 module Main (main) where
 
+import Data.List.NonEmpty (NonEmpty (..))
 import AsciiMap
 import qualified AsciiString
 import Atlas
@@ -165,8 +166,10 @@ testTree =
         , testCase "structural with expression" testWithExpression
         , testCase "dependent declaration branch value"
             testDependentDeclarationBranchValue
-        , testCase "string-expression federation invariant"
-            testStringExpressionFederationInvariant
+        , testCase "string conversion invariant"
+            testStringConversionInvariant
+        , testCase "schema-driven syntax capture"
+            testSchemaDrivenSyntaxCapture
         , testCase "map length" testMapLength
         , testCase "ASCII map" testAsciiMap
         , testCase "ASCII string" testAsciiString
@@ -283,7 +286,8 @@ testEvaluationBoundary = do
           2
           [Types.naturalValue 0, Types.naturalValue 1]
   assert "DatraTypes rejects non-finite operands without AST interpretation"
-    (case Types.addValues nonemptyMap (Types.naturalValue 1) of
+    (case Types.addValues
+        nonemptyMap (Types.naturalValue 1) of
       Left
           (Types.FunctionEvaluationFailed
             Types.NoApplicableFunctionAlternative) -> True
@@ -414,12 +418,12 @@ testWithExpression = do
 testDependentDeclarationBranchValue :: IO ()
 testDependentDeclarationBranchValue = do
   let payload = Types.naturalValue 7
-      capture schema = Types.EvaluatedDeclarationCapture
+      capture schema = Types.PreparedDependentSlot
         (Just "body") schema schema
-      template schema = Types.EvaluatedStringTemplate
-        [ Types.EvaluatedStringTemplateLiteral "begin "
-        , Types.EvaluatedStringTemplateCapture 0 schema schema
-        ]
+      template schema = Types.makeEvaluatedStringTemplate
+        ( Types.EvaluatedStringTemplateLiteral "begin " :|
+          [Types.EvaluatedStringTemplateCapture 0 schema schema]
+        )
       branch implementation schema = Types.EvaluatedDependentDeclarationBranch
         (template schema)
         [capture schema]
@@ -457,23 +461,52 @@ testDependentDeclarationBranchValue = do
       Left (Types.MapLengthFailed Types.IndeterminateMapLength) -> True
       _ -> False)
 
-testStringExpressionFederationInvariant :: IO ()
-testStringExpressionFederationInvariant = do
+testStringConversionInvariant :: IO ()
+testStringConversionInvariant = do
   totalResult <- expectRight "convert total value to string"
-    (Types.toStringValue (const (Right "rendered")) (Types.naturalValue 7))
+    (Types.toStringValue (Types.naturalValue 7))
   stringResult <- expectRight "construct source string"
     (Types.asciiStringValue "already a string")
   identityResult <- expectRight "retain source string"
-    (Types.toStringValue (const (Right "unused")) stringResult)
+    (Types.toStringValue stringResult)
   assert "total values become concrete strings"
     (Types.stringConversionIsIdentity totalResult)
   assert "non-total conversion awaits injective val support"
-    (case Types.toStringValue
-        (const (Right "rendered")) Types.anyTypeValue of
+    (case Types.toStringValue Types.anyTypeValue of
       Left Types.InjectiveValueConstructionNotImplemented -> True
       _ -> False)
   assert "string inputs remain unchanged"
     (Types.stringConversionIsIdentity identityResult)
+
+testSchemaDrivenSyntaxCapture :: IO ()
+testSchemaDrivenSyntaxCapture = do
+  let reference name = AST.IdentifierReference
+        (AST.SimpleIdentifierString name)
+      captured = reference "captured"
+      expressionType = Types.syntaxCategoryTypeValue Types.ExpressionAST
+      blockType = Types.syntaxCategoryTypeValue Types.BlockAST
+      functionBodyType =
+        Types.syntaxCategoryTypeValue Types.FunctionBodyAST
+  assertEqual "expression syntax accepts an AST without evaluating it"
+    (Types.SyntaxCaptureAccepted captured)
+    (Types.prepareSyntaxCapture expressionType captured)
+  assertEqual "a singleton block is normalized structurally"
+    (Types.SyntaxCaptureAccepted (AST.AtlasMap [captured]))
+    (Types.prepareSyntaxCapture blockType captured)
+  assertEqual "an existing block retains its extent"
+    (Types.SyntaxCaptureAccepted (AST.MapSequence [captured]))
+    (Types.prepareSyntaxCapture blockType (AST.MapSequence [captured]))
+  assertEqual "syntax boundaries retain their structural ownership"
+    (Types.SyntaxCaptureAccepted
+      (AST.SyntaxBoundary (AST.AtlasMap [captured])))
+    (Types.prepareSyntaxCapture blockType
+      (AST.SyntaxBoundary captured))
+  assertEqual "the wrong AST shape refutes a syntax contract"
+    Types.SyntaxCaptureRejected
+    (Types.prepareSyntaxCapture functionBodyType captured)
+  assertEqual "ordinary semantic targets are not syntax contracts"
+    Types.NotSyntaxCapture
+    (Types.prepareSyntaxCapture Types.anyTypeValue captured)
 
 testMapLength :: IO ()
 testMapLength = do
@@ -483,6 +516,7 @@ testMapLength = do
       omegaMap = Types.makeLazyMapValue omega (const Nothing)
       aboveOmega = addOrdinals omega (finiteOrdinal 1)
       aboveOmegaMap = Types.makeLazyMapValue aboveOmega (const Nothing)
+      templateMap = Types.templateValue finiteMap
   assert "finite final-page length is a natural"
     (case Types.mapLengthValue finiteMap of
       Right value -> Types.interpretedInteger value == Just 3
@@ -494,6 +528,10 @@ testMapLength = do
       Left _ -> False)
   assert "host meta-types have indeterminate map length"
     (case Types.mapLengthValue Types.anyTypeValue of
+      Left (Types.MapLengthFailed Types.IndeterminateMapLength) -> True
+      _ -> False)
+  assert "template storage does not invent a map length capability"
+    (case Types.mapLengthValue templateMap of
       Left (Types.MapLengthFailed Types.IndeterminateMapLength) -> True
       _ -> False)
   assert "ordered lengths above omega are not collapsed to Infinity"
@@ -607,15 +645,7 @@ testDiagnostics = do
           "obiectul nu are o lungime determinată a paginii finale"
           []
     )
-  assert "module failures are localized from semantic fields"
-    ( localizeDiagnostic English
-        (Types.ModuleEvaluationFailed (Types.ModuleNotLoaded "missing"))
-        == LocalizedMessage "module was not loaded" ["module: missing"]
-      && localizeDiagnostic Romanian
-        (Types.ModuleEvaluationFailed (Types.ModuleNotLoaded "missing"))
-        == LocalizedMessage "modulul nu a fost încărcat" ["modul: missing"]
-    )
-  assert "block requirements and module cardinality are localized"
+  assert "block and module requirements are localized"
     ( localizeDiagnostic English
         (Types.ExpectedExpressionBlock Types.NaturalValueKind)
         == LocalizedMessage "execution requires an expression block"
@@ -637,16 +667,6 @@ testDiagnostics = do
         == LocalizedMessage
           "modulul trebuie să producă o federație de identificatori"
           ["folosiți yield Nume : valoare sau o federație de identificatori"]
-      && localizeDiagnostic English
-        (Types.ModuleEvaluationFailed
-          Types.ModuleScopeRequiresTotalMapOfSimpleIdentifierTypes)
-        == LocalizedMessage
-          "module scope requires a total map of simple identifier types" []
-      && localizeDiagnostic Romanian
-        (Types.ModuleEvaluationFailed
-          Types.ModuleScopeRequiresTotalMapOfSimpleIdentifierTypes)
-        == LocalizedMessage
-          "domeniul modulului necesită o hartă totală de tipuri de identificator simplu" []
     )
   assert "named-access failures are localized from semantic fields"
     ( localizeDiagnostic English
@@ -731,10 +751,9 @@ testGenericIdentifierDisjointness = do
     (Types.eitherValue first second)
   naturalType <- expectRight "construct dependent argument bound"
     Types.naturalTypeValue
-  let family = Types.identifierTemplateTypeValue
-        "generic-disjointness-test" names naturalType
+  let family = Types.identifierTemplateTypeValue names naturalType
       opaque = Types.dependentArgumentTypeValue
-        "opaque-generic-disjointness-test" (const "T") naturalType
+        naturalType (const "T") naturalType
       namedAny = Types.simpleIdentifierTypeValue "T" Types.anyTypeValue
   assert "a named Any remains a dependent argument type"
     (Types.interpretedValueKind namedAny
@@ -756,8 +775,8 @@ testGenericIdentifierDisjointness = do
 testCollectionLengthDisjointness :: IO ()
 testCollectionLengthDisjointness = do
   let elementType = Types.anyTypeValue
-      listType = Types.listTypeValue "List Any" elementType
-      streamType = Types.streamTypeValue "Stream Any" elementType
+      listType = Types.listTypeValue elementType
+      streamType = Types.streamTypeValue elementType
   assert "finite lists and omega-length streams are disjoint map families"
     (case Types.eitherValue listType streamType of
       Right _ -> True
@@ -821,7 +840,7 @@ testArgumentSchemas = do
     (Types.makeArgumentativeMap [text, Types.naturalValue 7])
   characterType <- expectRight "construct Char" Types.charTypeValue
   let stringType = Types.coalizeValue
-        (Types.listTypeValue "List Char" characterType)
+        (Types.listTypeValue characterType)
   let reorderSchema = Types.unorderedArgumentSchema
         [ Types.argumentSlotSchema (Just "x") True integerType Nothing
         , Types.argumentSlotSchema
