@@ -219,7 +219,7 @@ semanticAccessSource semantics =
     DependentArgumentTypeSemantics _ _ _ _ -> ordinarySource []
     IdentifierStringProjectionSemantics _ _ _ -> ordinarySource []
     AssignmentSemantics _ _ _ -> ordinarySource []
-    DependentSumSemantics _ -> ordinarySource []
+    DependentSumSemantics -> ordinarySource []
     CoalizationSemantics operand -> semanticAccessSource operand
   where
     ordinarySource ranges = AccessSource ranges False Nothing

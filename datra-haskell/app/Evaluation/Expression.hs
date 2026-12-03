@@ -16,7 +16,6 @@ module Evaluation.Expression
   , syntaxExpressionType
   ) where
 
-import Data.Char (isSpace)
 import Data.List (nubBy)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
@@ -494,10 +493,8 @@ evalInScopeWith reduction scope resolving expressionValue =
           runProtectedOperation protection [elementType] $ \actuals ->
             case actuals of
               [actualElement] -> pure $ case collection of
-                RecursiveList _ -> listTypeValue
-                  (renderSourceExpression expressionValue) actualElement
-                RecursiveStream _ -> streamTypeValue
-                  (renderSourceExpression expressionValue) actualElement
+                RecursiveList _ -> listTypeValue actualElement
+                RecursiveStream _ -> streamTypeValue actualElement
               _ -> Right neverValue
         Nothing -> recursive reduction
       where
@@ -573,9 +570,8 @@ evalInScopeWith reduction scope resolving expressionValue =
             supplied <- interpret argument
             applyEvaluated callable supplied
     DeclarationExpression _ -> Left OperationHasNoEffect
-    LineBreak -> Left (UnknownIdentifier "\\n")
-    UnresolvedSyntaxLiteral literal ->
-      Left (UnknownIdentifier (dropWhile isSpace literal))
+    LineBreak -> Left OperationHasNoEffect
+    UnresolvedSyntaxLiteral _ -> Left OperationHasNoEffect
     IdentifierReference (SimpleIdentifierString name) ->
       resolveIdentifierAccess reduction scope resolving name
     Lookup operand -> do
@@ -1179,7 +1175,6 @@ createFunctionWithEvaluatedTypes evaluatedTypes reduction captured resolving
           (FunctionBody bindings result)
       signatureSource = makeFunctionSource
         (makeClosedExpression [] definition)
-      signatureText = renderSourceExpression definition
       self = case [scopedDependencyIdentity
                       (scopeActivation lexical) name expressionValue
                   | layer <- scopeDependentDeclarationLayers captured
@@ -1230,10 +1225,7 @@ createFunctionWithEvaluatedTypes evaluatedTypes reduction captured resolving
               . genericArgumentPolarity
               . genericBinderArgument)
             generics =
-            Just (makeDependentSumValue
-              signatureText
-              input
-              validateExistentialPackage)
+            Just (makeDependentSumValue input validateExistentialPackage)
         | otherwise = Nothing
       existentialFunction = maybe functionValue
         (`withDependentSumView` functionValue) existentialView

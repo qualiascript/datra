@@ -126,7 +126,7 @@ data ValueSemantics
   | IdentifierExpressionSemantics String
   | ToStringSemantics ValueSemantics
   | TemplateSemantics ValueSemantics
-  | DependentSumSemantics String
+  | DependentSumSemantics
   | DependentArgumentTypeSemantics
       IdentifierDependency
       ValueSemantics
@@ -183,7 +183,7 @@ data CanonicalResult
   | CanonicalIdentifierExpression String
   | CanonicalToString CanonicalResult
   | CanonicalTemplate CanonicalResult
-  | CanonicalDependentSum String
+  | CanonicalDependentSum
   | CanonicalSimpleIdentifierType
       { canonicalIdentifierString :: String
       , canonicalSimpleIdentifierTypeAnnotation :: CanonicalResult
@@ -250,7 +250,7 @@ canonicalResult semantics =
     ToStringSemantics source -> CanonicalToString (recur source)
     TemplateSemantics source ->
       CanonicalTemplate (recur source)
-    DependentSumSemantics source -> CanonicalDependentSum source
+    DependentSumSemantics -> CanonicalDependentSum
     DependentArgumentTypeSemantics dependency underlying isTotal _ ->
       let underlyingResult = recur underlying
       in case dependency of

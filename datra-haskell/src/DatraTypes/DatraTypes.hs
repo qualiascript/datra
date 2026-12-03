@@ -17,6 +17,7 @@ module DatraTypes
   , applyFunctionSource
   , specifyFunctionSource
   , functionSourcePresentation
+  , functionSourceClosedExpression
   , EvaluatedFunctionBody (..)
   , functionBodySource
   , EvaluatedFunction (..)
@@ -400,6 +401,7 @@ import DatraTypes.FunctionSource
   , applyFunctionSource
   , specifyFunctionSource
   , functionSourcePresentation
+  , functionSourceClosedExpression
   )
 import DatraTypes.ExpressionBlock
   ( ExpressionBlock
@@ -717,19 +719,19 @@ charTypeValue = do
   characters <- valuedNaturalRangeValue 0 255
   pure
     (withDependentSumStructure CharacterDependentSum
-      (makeDependentSumValue "Char" characters $ \source -> do
+      (makeDependentSumValue characters $ \source -> do
         _ <- specifyValues source characters
         pure source))
 
 -- | A semantic recursive-list fixed point. The language layer supplies the
 -- canonical source of the evaluated @fun@ expression; this semantic helper
 -- has no knowledge of surface binders or standard-library names.
-listTypeValue :: String -> InterpretedValue -> InterpretedValue
-listTypeValue presentationSource elementType =
+listTypeValue :: InterpretedValue -> InterpretedValue
+listTypeValue elementType =
   withDependentSumStructure (ListDependentSum elementType) value
   where
     value = withDependentSumAccess project
-      (makeDependentSumValue presentationSource staticTarget validate)
+      (makeDependentSumValue staticTarget validate)
     staticTarget = makeLazyMapValue omega (const (Just elementType))
     project insertion =
       case interpretedValueKind insertion of
@@ -767,12 +769,12 @@ listTypeValue presentationSource elementType =
 -- a stream has exactly the natural positions and validates each element only
 -- when that position is demanded. This preserves type checking without
 -- attempting to traverse an infinite source during specification.
-streamTypeValue :: String -> InterpretedValue -> InterpretedValue
-streamTypeValue presentationSource elementType =
+streamTypeValue :: InterpretedValue -> InterpretedValue
+streamTypeValue elementType =
   withDependentSumStructure (StreamDependentSum elementType) value
   where
     value = withDependentSumAccess project
-      (makeDependentSumValue presentationSource staticTarget validate)
+      (makeDependentSumValue staticTarget validate)
     staticTarget = makeLazyMapValue omega (const (Just elementType))
     project insertion =
       case interpretedValueKind insertion of

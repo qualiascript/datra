@@ -7,7 +7,8 @@ import DatraLanguage.ContextualDeclaration
   , contextualAccessAt
   )
 import DatraTypes
-  ( EvaluatedFunction (..)
+  ( ClosedExpression
+  , EvaluatedFunction (..)
   , ExpressionBlock
   , ReductionContext (UnrestrictedReduction)
   , closedExpressionBody
@@ -15,7 +16,7 @@ import DatraTypes
   , expressionBlockBodyDeclarations
   , expressionBlockCapturedDeclarations
   , expressionBlockYieldedExpression
-  , functionSourcePresentation
+  , functionSourceClosedExpression
   , interpretedFunction
   , makeExpressionBlock
   )
@@ -199,11 +200,14 @@ testEvaluatedBlockWideLet = do
         , std
         ]
         (ref "f")
-  presentation <- evaluatedFunctionPresentation block
+  closed <- evaluatedFunctionSource block
   assertBool "captured root declaration is present"
-    (containsDeclaration "Std" presentation)
+    (any ((== literalIdentifierExpression (SimpleIdentifierString "Std"))
+      . dependentDeclarationHead)
+      (closedExpressionCapturedDeclarations closed))
   assertBool "qualified use remains written in the function body"
-    (containsExpression (qualified "Std" "Int") presentation)
+    (containsExpression (qualified "Std" "Int")
+      (closedExpressionBody closed))
 
 testEvaluatedMutualRecursion :: Assertion
 testEvaluatedMutualRecursion = do
@@ -217,11 +221,14 @@ testEvaluatedMutualRecursion = do
         , recursive "odd" oddFunction
         ]
         (ref "even")
-  presentation <- evaluatedFunctionPresentation block
+  closed <- evaluatedFunctionSource block
   assertBool "the peer declaration is retained"
-    (containsDeclaration "odd" presentation)
+    (any ((== literalIdentifierExpression (SimpleIdentifierString "odd"))
+      . dependentDeclarationHead)
+      (closedExpressionCapturedDeclarations closed))
   assertBool "the recursive back edge uses contextual this"
-    (containsExpression (contextualAccess ContextualThis) presentation)
+    (containsExpression (contextualAccess ContextualThis)
+      (closedExpressionBody closed))
 
 testContextualDepth :: Assertion
 testContextualDepth = do
@@ -237,10 +244,10 @@ testContextualDepth = do
   assertEqual "outer contextual declaration is captured" [outer]
     (closedExpressionCapturedDeclarations closed)
 
-evaluatedFunctionPresentation
+evaluatedFunctionSource
   :: ExpressionBlock
-  -> IO Expression
-evaluatedFunctionPresentation block = do
+  -> IO ClosedExpression
+evaluatedFunctionSource block = do
   let scope = rootScope block
   value <- either (assertFailure . show) (pure . blockExecutionValue)
     (executeExpressionBlock UnrestrictedReduction scope [] block)
@@ -248,21 +255,13 @@ evaluatedFunctionPresentation block = do
     (interpretedFunction value)
   source <- maybe (assertFailure "function has no retained source") pure
     (functionSource function)
-  pure (functionSourcePresentation source)
+  maybe (assertFailure "function source is not a closed expression") pure
+    (functionSourceClosedExpression source)
 
 functionExpression :: Expression -> Expression
 functionExpression body = FunctionApplication
   (FunctionTypeExpression [] AnyType AnyType)
   (FunctionBody [] body)
-
-containsDeclaration :: String -> Expression -> Bool
-containsDeclaration name expressionValue =
-  any matches (expressionUniverse expressionValue)
-  where
-    matches (DeclarationExpression selected) =
-      dependentDeclarationHead selected
-        == literalIdentifierExpression (SimpleIdentifierString name)
-    matches _ = False
 
 containsExpression :: Expression -> Expression -> Bool
 containsExpression wanted = elem wanted . expressionUniverse

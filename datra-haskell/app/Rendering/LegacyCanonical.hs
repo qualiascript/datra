@@ -156,7 +156,7 @@ prettyNonKeywordLegacyCanonicalResult result =
       case canonicalStringTemplateParts template of
         Just parts -> pretty <$> renderLegacyStringTemplate parts
         Nothing -> prettyLegacyCanonicalResult template
-    Types.CanonicalDependentSum source -> pure (pretty source)
+    Types.CanonicalDependentSum -> Nothing
     Types.CanonicalSimpleIdentifierType identifierString typeAnnotation -> do
       annotationDoc <- prettyLegacyCanonicalResult typeAnnotation
       pure (pretty (renderIdentifierString identifierString)
@@ -535,7 +535,7 @@ coalizationOperandNeedsParens operand =
     Types.CanonicalRangeConcatenation {} -> True
     Types.CanonicalConcatenation {} -> True
     Types.CanonicalTemplate {} -> True
-    Types.CanonicalDependentSum {} -> True
+    Types.CanonicalDependentSum -> True
     Types.CanonicalSimpleIdentifierType {} -> True
     Types.CanonicalDependentArgumentType {} -> True
     Types.CanonicalIdentifierStringProjection {} -> True

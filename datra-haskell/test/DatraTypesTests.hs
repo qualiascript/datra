@@ -777,8 +777,8 @@ testGenericIdentifierDisjointness = do
 testCollectionLengthDisjointness :: IO ()
 testCollectionLengthDisjointness = do
   let elementType = Types.anyTypeValue
-      listType = Types.listTypeValue "List Any" elementType
-      streamType = Types.streamTypeValue "Stream Any" elementType
+      listType = Types.listTypeValue elementType
+      streamType = Types.streamTypeValue elementType
   assert "finite lists and omega-length streams are disjoint map families"
     (case Types.eitherValue listType streamType of
       Right _ -> True
@@ -842,7 +842,7 @@ testArgumentSchemas = do
     (Types.makeArgumentativeMap [text, Types.naturalValue 7])
   characterType <- expectRight "construct Char" Types.charTypeValue
   let stringType = Types.coalizeValue
-        (Types.listTypeValue "List Char" characterType)
+        (Types.listTypeValue characterType)
   let reorderSchema = Types.unorderedArgumentSchema
         [ Types.argumentSlotSchema (Just "x") True integerType Nothing
         , Types.argumentSlotSchema

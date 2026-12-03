@@ -474,8 +474,9 @@ functionSyntaxEquivalent left right =
         == interpretedSemanticResult rightValue
 
 makeFunctionValue :: EvaluatedFunction -> InterpretedValue
-makeFunctionValue function = withValuePresentation
-  (ASTPresentation sourceExpression)
+makeFunctionValue function = maybe id
+  (withValuePresentation . ASTPresentation)
+  (functionSourcePresentation canonicalSource)
   (makeInterpretedValue functionDatraType
     (FunctionForm function) NoInsertion emptyInterpretedMap
     (SingletonAtlasMapFederation emptyInterpretedMap) NonTotalInterpretedMap
@@ -486,7 +487,6 @@ makeFunctionValue function = withValuePresentation
   where
     signature = functionSignatureSource function
     canonicalSource = maybe signature id (functionSource function)
-    sourceExpression = functionSourcePresentation canonicalSource
 
 -- | Add a declaration's callable syntax without rebuilding the function.
 -- Reconstructing through 'makeFunctionValue' would discard auxiliary runtime
@@ -507,8 +507,9 @@ makeFunctionBodyValue :: EvaluatedFunctionBody -> InterpretedValue
 makeFunctionBodyValue body@(EvaluatedRuntimeFunctionBody _ implementation) =
     bodyValue (FunctionForm implementation)
   where
-    bodyValue form = withValuePresentation
-      (ASTPresentation sourceExpression)
+    bodyValue form = maybe id
+      (withValuePresentation . ASTPresentation)
+      (functionSourcePresentation source)
       (makeInterpretedValue
         (primitiveDatraType (SyntaxPrimitive FunctionBodyAST))
         form
@@ -519,7 +520,6 @@ makeFunctionBodyValue body@(EvaluatedRuntimeFunctionBody _ implementation) =
         IndeterminateInterpretedMapLength
         (FunctionBodySemantics source))
     source = functionBodySource body
-    sourceExpression = functionSourcePresentation source
 
 functionBodySource :: EvaluatedFunctionBody -> FunctionSource
 functionBodySource (EvaluatedRuntimeFunctionBody source _) = source
@@ -1273,11 +1273,10 @@ makeSingletonInterpretedValue datraType form capability valueMap totality =
       DefinedInterpretedMapLength
 
 makeDependentSumValue
-  :: String
-  -> InterpretedValue
+  :: InterpretedValue
   -> (InterpretedValue -> Either InterpretingError InterpretedValue)
   -> InterpretedValue
-makeDependentSumValue source staticTarget specify =
+makeDependentSumValue staticTarget specify =
   makeInterpretedValue
     structuralDatraType
     (DependentSumForm
@@ -1288,7 +1287,7 @@ makeDependentSumValue source staticTarget specify =
     (interpretedAtlasMapFederation staticTarget)
     NonTotalInterpretedMap
     IndeterminateInterpretedMapLength
-    (DependentSumSemantics source)
+    DependentSumSemantics
 
 -- | Observe the existential capability of a value independently of its
 -- primary runtime form. Ordinary dependent sums carry the capability in their
