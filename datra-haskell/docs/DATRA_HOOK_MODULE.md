@@ -18,6 +18,41 @@ is incomplete while compatibility aliases, duplicated rematerialization,
 render-derived semantic recovery, superseded state representations, or tests
 for deleted behavior remain reachable.
 
+## Current architecture
+
+The refactor crosses four concentrated boundaries:
+
+- `app/Evaluation` owns runtime orchestration and scope-sensitive evaluation.
+  `Evaluation.Expression` is the 3,300-line convergence point for declaration
+  preparation, template decoding, recursive resolution, contextual bindings,
+  presentation recovery, and ordinary expression evaluation.
+- `src/DatraTypes/Evaluation` owns value semantics. `Evaluation.Value` and
+  `Evaluation.Overload` are the main representation hubs; changes to their
+  capabilities rebuild nearly every evaluator and test component.
+- `SyntaxRewriting` owns declarative matching and the scheduler. Its stack is
+  independent of standard-library loading and must stay testable with host
+  declarations alone.
+- `Rendering` remains a cross-layer dependency because evaluation and syntax
+  diagnostics still import the same facade as user-facing output. The legacy
+  renderer is therefore not isolated yet.
+
+The important non-module boundaries are:
+
+- scope identity is allocated inside otherwise pure evaluation through
+  `unsafePerformIO` and `IORef`;
+- bundled-library source is loaded through another pure `unsafePerformIO`
+  cache;
+- scheduler blockers and recursive resolution still use expressions as
+  identity;
+- canonical presentation is split between owned value presentation and the
+  legacy `CanonicalResult` renderer; and
+- the largest tests are monolithic entry modules, while the stack tests are a
+  focused stdlib-independent gate.
+
+Do not split large modules merely to reduce their line counts. First move each
+semantic capability to its single owner and delete the displaced path; module
+extraction should follow those ownership cuts.
+
 ## Required invariants
 
 ### Syntax and semantic observation
@@ -149,6 +184,21 @@ extraction primitive. Delete call-site schema reconstruction, positional
 re-indexing, and `zip`-based alignment left in `Evaluation.Expression` and
 `Evaluation.Overload`.
 
+This cleanup is already independent of presentation and deterministic scope
+identity. Finish it before the larger cutovers: prepared slot matching should
+return the prepared value, bindings, and aligned slot witnesses once, and all
+declaration invocation paths should consume that result directly.
+
+### Hardcoded semantic tags
+
+Optional and complemented-integer recognition still pattern matches strings
+such as `Nothing`, `Just`, and `Complement`. These are semantic constructors,
+not presentation text. Replace them with typed optional/present and complement
+capabilities, then delete string-based recognition in `Evaluation.Optional`,
+`Evaluation.Numerical`, and construction special cases. This is separate from
+the renderer migration but should use the same rule: names do not establish
+runtime identity.
+
 ### Scope identity and hidden IO
 
 Introduce evaluator state containing deterministic next-scope and next-attempt
@@ -175,16 +225,21 @@ any legacy presentation path remains reachable.
 
 ## Implementation order
 
-1. Replace expression-keyed blockers and speculative observation with typed
+1. Finish immediately available deletion work in dependent-slot alignment and
+   remove string-tagged optional/complement recognition behind typed value
+   capabilities.
+2. Replace expression-keyed blockers and speculative observation with typed
    attempt/occurrence dependencies.
-2. Complete the explicit ordinary-effect algebra and add rollback/order tests.
-3. Thread deterministic evaluator identity state; remove salts, `IORef`, and
+3. Complete the explicit ordinary-effect algebra and add rollback/order tests.
+4. Thread deterministic evaluator identity state; remove salts, `IORef`, and
    scope-allocation `unsafePerformIO`.
-4. Make bundled-library loading explicit and re-establish the production
-   standard-library acceptance path.
-5. Remove render/parse semantic recovery from `Evaluation.Expression`.
-6. Finish the shared prepared-slot protocol and delete reconstructed schemas.
-7. Migrate canonical presentation owners and remove the legacy renderer.
+5. Make bundled-library loading explicit and drive `libs/std.datra` to the
+   intentional `let_body` failure.
+6. Replace render/parse semantic recovery in `Evaluation.Expression` with
+   owned canonical-form and insertion capabilities, deleting displaced lookup,
+   descriptor, capture, and scope-key paths.
+7. Migrate all remaining canonical presentation owners and delete the legacy
+   renderer completely.
 
 ## Required gates
 
