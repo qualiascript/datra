@@ -123,11 +123,13 @@ import Evaluation.Scope.DependentDeclarations
   )
 import SyntaxRewriting (rewriteStandaloneSyntax)
 import StringInterpolation
-  ( DeclarativeCapture (..)
+  ( DependentSlot (..)
+  , DeclarativeCapture (..)
   , DeclarativeMatcherPlan (..)
   , IdentifierApplicationPattern (..)
   , LiteralExpressionPattern (..)
   , LiteralExpressionPatternPart (..)
+  , captureDescriptor
   , declarationBranchApplication
   , declarationBranchMatcherPlan
   )
@@ -242,6 +244,9 @@ testTree =
 testDependentDeclarationBranchOperations :: IO ()
 testDependentDeclarationBranchOperations = do
   let expressionCapture = ref "_Expr"
+      namedCapture = DependentArgument
+        (literalIdentifierExpression (SimpleIdentifierString "item"))
+        (Just expressionCapture)
       leftTemplate =
         [ templateLiteral "left "
         , StringTemplateInterpolation expressionCapture
@@ -259,6 +264,11 @@ testDependentDeclarationBranchOperations = do
         , dependentDeclarationImplementation = ref "implementation"
         }
       branches = dependentDeclarationBranches declaration
+  assertEqual "one descriptor owns matcher and evaluator capture structure"
+    (DependentSlot
+      (Just (SimpleIdentifierString "item"))
+      expressionCapture)
+    (captureDescriptor (SyntaxBoundary namedCapture))
   assertEqual "branch alternatives retain source order"
     [0, 1]
     (map dependentDeclarationBranchOrdinal branches)
@@ -275,7 +285,7 @@ testDependentDeclarationBranchOperations = do
           (LiteralExpressionPattern
             [ LiteralExpressionPatternLiteral "left "
             , LiteralExpressionPatternCapture
-                (TargetCapture Nothing expressionCapture)
+                (TargetCapture (DependentSlot Nothing expressionCapture))
             ]))
         (declarationBranchMatcherPlan leftBranch)
       let descriptor = MapAccess

@@ -6,6 +6,7 @@ module StringInterpolation
   ( DeclarativeMatcherPlan (..)
   , IdentifierApplicationPattern (..), LiteralExpressionPattern (..)
   , LiteralExpressionPatternPart (..)
+  , DependentSlot (..)
   , DeclarativeCapture (..)
   , StringInterpolationTemplate, StringTemplateInterpolation (..)
   , StringExpression (..)
@@ -15,6 +16,7 @@ module StringInterpolation
   , declarationBranchDescriptorExpression
   , declarationBranchApplication
   , literalExpressionPattern
+  , captureDescriptor
   , declarationLiterals
   ) where
 import DatraLanguage.DependentDeclaration
@@ -55,12 +57,18 @@ data LiteralExpressionPatternPart capture
   | LiteralExpressionPatternCapture capture
   deriving (Eq, Show)
 
+-- | The common dependency-bearing part of a declaration interpolation.
+-- Matching, evaluation, and later argument-schema compilation all consume the
+-- same named target rather than rediscovering a binder from rendered text.
+data DependentSlot target = DependentSlot
+  { dependentSlotName :: Maybe SimpleIdentifierString
+  , dependentSlotTarget :: target
+  }
+  deriving (Eq, Show)
+
 data DeclarativeCapture
   = AnyExpressionCapture
-  | TargetCapture
-      { declarativeCaptureName :: Maybe SimpleIdentifierString
-      , declarativeCaptureTarget :: Expression
-      }
+  | TargetCapture (DependentSlot Expression)
   deriving (Eq, Show)
 
 -- | Compile only the matching view of a declaration branch. The branch keeps
@@ -120,7 +128,7 @@ literalExpressionPattern = LiteralExpressionPattern . foldMap part
           [LiteralExpressionPatternLiteral literal]
         _ ->
           [LiteralExpressionPatternCapture
-            (captureDescriptor expressionValue)]
+            (TargetCapture (captureDescriptor expressionValue))]
 
 -- | Retain exactly the alternatives whose literal components can consume the
 -- requested identifier. Interpolations remain unevaluated wildcards here;
@@ -140,12 +148,12 @@ identifierExpressionMatchingBranches identifier requested =
 
 captureDescriptor
   :: Expression
-  -> DeclarativeCapture
+  -> DependentSlot Expression
 captureDescriptor (SyntaxBoundary inner) = captureDescriptor inner
 captureDescriptor (DependentArgument nameExpression (Just annotation))
   | Just name <- literalIdentifierName nameExpression =
-      TargetCapture (Just name) annotation
-captureDescriptor value = TargetCapture Nothing value
+      DependentSlot (Just name) annotation
+captureDescriptor value = DependentSlot Nothing value
 
 -- Literal alternatives of a named type can be spelled as keywords in an AST
 -- pattern, while ordinary application keeps their $identifier value spelling.

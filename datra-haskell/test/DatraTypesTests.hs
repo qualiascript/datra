@@ -165,8 +165,8 @@ testTree =
         , testCase "structural with expression" testWithExpression
         , testCase "dependent declaration branch value"
             testDependentDeclarationBranchValue
-        , testCase "string-expression federation invariant"
-            testStringExpressionFederationInvariant
+        , testCase "string conversion invariant"
+            testStringConversionInvariant
         , testCase "schema-driven syntax capture"
             testSchemaDrivenSyntaxCapture
         , testCase "map length" testMapLength
@@ -459,8 +459,8 @@ testDependentDeclarationBranchValue = do
       Left (Types.MapLengthFailed Types.IndeterminateMapLength) -> True
       _ -> False)
 
-testStringExpressionFederationInvariant :: IO ()
-testStringExpressionFederationInvariant = do
+testStringConversionInvariant :: IO ()
+testStringConversionInvariant = do
   totalResult <- expectRight "convert total value to string"
     (Types.toStringValue (const (Right "rendered")) (Types.naturalValue 7))
   stringResult <- expectRight "construct source string"
@@ -515,6 +515,7 @@ testMapLength = do
       omegaMap = Types.makeLazyMapValue omega (const Nothing)
       aboveOmega = addOrdinals omega (finiteOrdinal 1)
       aboveOmegaMap = Types.makeLazyMapValue aboveOmega (const Nothing)
+      templateMap = Types.templateValue finiteMap
   assert "finite final-page length is a natural"
     (case Types.mapLengthValue finiteMap of
       Right value -> Types.interpretedInteger value == Just 3
@@ -526,6 +527,10 @@ testMapLength = do
       Left _ -> False)
   assert "host meta-types have indeterminate map length"
     (case Types.mapLengthValue Types.anyTypeValue of
+      Left (Types.MapLengthFailed Types.IndeterminateMapLength) -> True
+      _ -> False)
+  assert "template storage does not invent a map length capability"
+    (case Types.mapLengthValue templateMap of
       Left (Types.MapLengthFailed Types.IndeterminateMapLength) -> True
       _ -> False)
   assert "ordered lengths above omega are not collapsed to Infinity"

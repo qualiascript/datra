@@ -16,25 +16,16 @@ import DatraLanguage.StringTemplate (StringTemplateInterpolation (..))
 
 data StringExpression value
   = LiteralString String
-  | ExpressionString value
-  | BlockString value
-  | FunctionBodyString value
-  | DeclarationString value
-  | DependentArgumentString value
-  | IdentifierExpressionString value
-  | FederationString value
+  | TypedString
+      { typedStringTarget :: value
+      , typedStringPayload :: value
+      }
   deriving (Eq, Show)
 
 stringExpressionValue :: StringExpression value -> Maybe value
 stringExpressionValue expression = case expression of
   LiteralString {} -> Nothing
-  ExpressionString value -> Just value
-  BlockString value -> Just value
-  FunctionBodyString value -> Just value
-  DeclarationString value -> Just value
-  DependentArgumentString value -> Just value
-  IdentifierExpressionString value -> Just value
-  FederationString value -> Just value
+  TypedString _ value -> Just value
 
 mapStringExpression
   :: (source -> target)
@@ -42,14 +33,8 @@ mapStringExpression
   -> StringExpression target
 mapStringExpression transform expression = case expression of
   LiteralString value -> LiteralString value
-  ExpressionString value -> ExpressionString (transform value)
-  BlockString value -> BlockString (transform value)
-  FunctionBodyString value -> FunctionBodyString (transform value)
-  DeclarationString value -> DeclarationString (transform value)
-  DependentArgumentString value -> DependentArgumentString (transform value)
-  IdentifierExpressionString value ->
-    IdentifierExpressionString (transform value)
-  FederationString value -> FederationString (transform value)
+  TypedString target value ->
+    TypedString (transform target) (transform value)
 
 type StringInterpolationTemplate value =
   [StringTemplateInterpolation (StringExpression value)]
@@ -83,12 +68,5 @@ traverseStringInterpolationTemplate transform = traverse traversePart
         <$> traverseStringExpression expression
     traverseStringExpression expression = case expression of
       LiteralString value -> pure (LiteralString value)
-      ExpressionString value -> ExpressionString <$> transform value
-      BlockString value -> BlockString <$> transform value
-      FunctionBodyString value -> FunctionBodyString <$> transform value
-      DeclarationString value -> DeclarationString <$> transform value
-      DependentArgumentString value ->
-        DependentArgumentString <$> transform value
-      IdentifierExpressionString value ->
-        IdentifierExpressionString <$> transform value
-      FederationString value -> FederationString <$> transform value
+      TypedString target value ->
+        TypedString <$> transform target <*> transform value

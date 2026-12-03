@@ -63,7 +63,6 @@ module DatraTypes
   , SyntaxCaptureDecision (..)
   , prepareSyntaxCapture
   , captureSyntaxExpression
-  , specializeStringExpression
   , functionAlternatives
   , isFunctionFamily
   , anyTypeValue
@@ -332,7 +331,6 @@ import Evaluation.SyntaxCapture
   ( SyntaxCaptureDecision (..)
   , prepareSyntaxCapture
   , captureSyntaxExpression
-  , specializeStringExpression
   )
 import Evaluation.Boolean
   ( booleanAndValues

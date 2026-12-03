@@ -3,7 +3,6 @@ module Evaluation.SyntaxCapture
   ( SyntaxCaptureDecision (..)
   , prepareSyntaxCapture
   , captureSyntaxExpression
-  , specializeStringExpression
   ) where
 
 import Control.Applicative ((<|>))
@@ -23,7 +22,6 @@ import DatraLanguage.AST
   )
 import DatraLanguage.Application (applicationPhrase)
 import DatraLanguage.DependentDeclaration (dependentDeclarationCandidate)
-import StringExpression (StringExpression (..))
 import DatraOrdinal (finiteOrdinal)
 import Evaluation.IdentifierErasure (stripOuterIdentifierType)
 import Evaluation.Value
@@ -150,32 +148,3 @@ syntaxCategoryTarget :: InterpretedValue -> InterpretedValue
 syntaxCategoryTarget target = case stripOuterIdentifierType target of
   Right unwrapped -> syntaxCategoryTarget unwrapped
   Left _ -> target
-
--- | Give a typed interpolation the parser capability owned by its evaluated
--- target type. Ordinary types remain value captures; AST category types carry
--- the few structural capabilities required by syntax rewriting.
-specializeStringExpression
-  :: InterpretedValue
-  -> StringExpression value
-  -> StringExpression value
-specializeStringExpression target hole =
-  case (interpretedForm normalized, hole) of
-  (PrimitiveTypeForm (SyntaxPrimitive ExpressionAST), FederationString value) ->
-    ExpressionString value
-  (PrimitiveTypeForm (SyntaxPrimitive BlockAST), FederationString value) ->
-    BlockString value
-  (PrimitiveTypeForm (SyntaxPrimitive FunctionBodyAST), FederationString value) ->
-    FunctionBodyString value
-  (PrimitiveTypeForm (SyntaxPrimitive DeclarationAST), FederationString value) ->
-    DeclarationString value
-  ( PrimitiveTypeForm (SyntaxPrimitive DependentArgumentAST)
-    , FederationString value
-    ) -> DependentArgumentString value
-  ( PrimitiveTypeForm (SyntaxPrimitive IdentifierExpressionAST)
-    , FederationString value
-    ) -> IdentifierExpressionString value
-  (_, FederationString value)
-    | Just _ <- syntaxListElement normalized -> ExpressionString value
-  _ -> hole
-  where
-    normalized = syntaxCategoryTarget target

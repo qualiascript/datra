@@ -41,7 +41,8 @@ import Evaluation.Scope.DependentDeclarations
   )
 import StringExpression (TemplateSelection (..))
 import StringInterpolation
-  ( DeclarativeCapture (..)
+  ( DependentSlot (..)
+  , DeclarativeCapture (..)
   , DeclarativeMatcherPlan (..)
   , LiteralExpressionPattern (..)
   , LiteralExpressionPatternPart (..)
@@ -202,7 +203,7 @@ runStructuralCandidates evaluate sourceSpan environment source =
           (kind, _, _) : _ -> classifyCapture kind
           [] -> Nothing
         classifyCapture kind = case kind of
-          TargetCapture _ target ->
+          TargetCapture (DependentSlot _ target) ->
             evaluateSpeculatively
               selectedEnvironment target
           _ -> Nothing
@@ -262,7 +263,7 @@ runStructuralCandidates evaluate sourceSpan environment source =
                 candidate context index of
               Just _ -> []
               Nothing -> case kind of
-                TargetCapture _ target ->
+                TargetCapture (DependentSlot _ target) ->
                   [target]
                 _ -> []
             actualBlockers = case captureActual result of

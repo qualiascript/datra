@@ -463,28 +463,9 @@ functionSyntaxEquivalent left right =
         (LiteralString rightLiteral) =
       leftLiteral == rightLiteral
     holeEquivalent
-        (ExpressionString leftValue)
-        (ExpressionString rightValue) = equivalent leftValue rightValue
-    holeEquivalent
-        (BlockString leftValue)
-        (BlockString rightValue) = equivalent leftValue rightValue
-    holeEquivalent
-        (FunctionBodyString leftValue)
-        (FunctionBodyString rightValue) = equivalent leftValue rightValue
-    holeEquivalent
-        (DeclarationString leftValue)
-        (DeclarationString rightValue) = equivalent leftValue rightValue
-    holeEquivalent
-        (DependentArgumentString leftValue)
-        (DependentArgumentString rightValue) =
-          equivalent leftValue rightValue
-    holeEquivalent
-        (IdentifierExpressionString leftValue)
-        (IdentifierExpressionString rightValue) =
-          equivalent leftValue rightValue
-    holeEquivalent
-        (FederationString leftValue) (FederationString rightValue) =
-      equivalent leftValue rightValue
+        (TypedString leftTarget leftValue)
+        (TypedString rightTarget rightValue) =
+      equivalent leftTarget rightTarget && equivalent leftValue rightValue
     holeEquivalent _ _ = False
     equivalent leftValue rightValue =
       interpretedSemanticResult leftValue

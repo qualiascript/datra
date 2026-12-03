@@ -84,7 +84,9 @@ import Rendering
 import Evaluation.Scope.GenericProtection
 import Evaluation.Scope.Protection
 import StringInterpolation
-  ( identifierExpressionMatchingBranches
+  ( DependentSlot (..)
+  , captureDescriptor
+  , identifierExpressionMatchingBranches
   )
 import DatraLanguage.Application (applicationFrom)
 import StringInterpolation.Exact (matchExactSegments)
@@ -2347,8 +2349,8 @@ evaluateStringTemplate protection interpret parts = do
       pure (converted, Just (captureSchema expressionValue value))
 
     captureSchema expressionValue value =
-      case captureExpression expressionValue of
-        (Just name, _)
+      case captureDescriptor expressionValue of
+        DependentSlot (Just (SimpleIdentifierString name)) _
           | Just underlying <- identifierUnderlyingValue value ->
               simpleIdentifierTypeValue name underlying
         _ -> value
@@ -2850,21 +2852,23 @@ prepareDependentDeclarationBranches reduction captured resolving =
   traverse prepareBranch
   where
     prepareBranch parts = do
-      let captureExpressions =
-            [ captureExpression value
+      let captureSlots =
+            [ captureDescriptor value
             | StringTemplateInterpolation value <- parts
             , case value of
                 AsciiStringLiteral {} -> False
                 _ -> True
             ]
-      evaluatedCaptures <- traverse evaluateCapture captureExpressions
+      evaluatedCaptures <- traverse evaluateCapture captureSlots
       let segments = dependentTemplateSegments parts evaluatedCaptures
       pure (PreparedDependentDeclaration
         evaluatedCaptures
         (EvaluatedStringTemplate segments))
-    evaluateCapture (name, expressionValue) = do
+    evaluateCapture (DependentSlot name expressionValue) = do
       schema <- evalInScopeWith reduction captured resolving expressionValue
-      pure (evaluatedDeclarationCapture name schema)
+      pure (evaluatedDeclarationCapture
+        (simpleIdentifierStringText <$> name)
+        schema)
 
 selectPreparedDeclaration
   :: (EvaluatedStringTemplate
@@ -3041,8 +3045,7 @@ attachDeclarationSyntax template payload =
         stringFederation <- templateValue <$>
           toStringValue renderSemanticValue schema
         pure [StringTemplateInterpolation
-          (specializeStringExpression schema
-            (FederationString stringFederation))]
+          (TypedString schema stringFederation)]
 
 selectedDeclarationMember
   :: Maybe SimpleIdentifierString
@@ -3074,15 +3077,6 @@ applyCanonicalValueDeclaration declaration captures payload =
   case (canonicalValueDeclarationName declaration, captures) of
     (Just name, []) -> withCanonicalValueName name payload
     _ -> payload
-
-captureExpression :: Expression -> (Maybe String, Expression)
-captureExpression (SyntaxBoundary inner) = captureExpression inner
-captureExpression
-    (DependentArgument nameExpression (Just annotation))
-      | Just (SimpleIdentifierString name) <-
-          literalIdentifierName nameExpression =
-            (Just name, annotation)
-captureExpression expressionValue = (Nothing, expressionValue)
 
 evaluatedDeclarationCapture
   :: Maybe String
