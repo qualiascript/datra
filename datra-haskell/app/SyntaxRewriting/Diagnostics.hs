@@ -14,8 +14,7 @@ import DatraLanguage.Diagnostics
 import DatraLanguage.AST.Source (renderSourceExpression)
 import DatraLanguage.Diagnostics.Application
   ( CandidateRejectionReport (..) )
-import DatraTypes (InterpretingError)
-import Rendering (renderInterpretedValueResult)
+import DatraTypes (InterpretingError, canonicalValueText)
 import DatraLanguage.DependentDeclaration
   ( dependentDeclarationBranchOrdinal )
 import Evaluation.Scope
@@ -47,13 +46,13 @@ reportCandidateRejections = traverse report . flattenCandidateRejections
     report rejection = traverse summarize
       (candidateRejectionDiagnostic rejection)
     summarize details = do
-      expected <- traverse renderInterpretedValueResult
+      expected <- traverse canonicalValueText
         (candidateRejectionExpected details)
-      actual <- traverse renderInterpretedValueResult
+      actual <- traverse canonicalValueText
         (candidateRejectionActual details)
       inputs <- traverse
         (\(index, value) ->
-          (,) index <$> renderInterpretedValueResult value)
+          (,) index <$> canonicalValueText value)
         (candidateTypingInputValues
           (candidateRejectionContext details))
       pure CandidateRejectionReport

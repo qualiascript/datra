@@ -14,6 +14,7 @@ import Evaluation.Numerical
   , requireIntegerLimit
   )
 import Evaluation.Map (concatenateValues)
+import Evaluation.Presentation (canonicalValueText)
 import Evaluation.Range
 import Evaluation.Value
 
@@ -23,12 +24,11 @@ data IntegerRangeKind
   deriving (Eq, Show)
 
 integerLimitRangeValue
-  :: (InterpretedValue -> Either InterpretingError String)
-  -> IntegerRangeKind
+  :: IntegerRangeKind
   -> InterpretedValue
   -> InterpretedValue
   -> Either InterpretingError InterpretedValue
-integerLimitRangeValue present kind startValue endpointValue = do
+integerLimitRangeValue kind startValue endpointValue = do
   start <- requireIntegerLimit startValue
   endpoint <- requireIntegerLimit endpointValue
   result <- case start of
@@ -47,8 +47,8 @@ integerLimitRangeValue present kind startValue endpointValue = do
     infiniteStartRange IntegerRangeKind infinity target =
       unvaluedInfiniteStartRange indeterminateRange infinity target
     indeterminateRange = do
-      startPresentation <- present startValue
-      endpointPresentation <- present endpointValue
+      startPresentation <- canonicalValueText startValue
+      endpointPresentation <- canonicalValueText endpointValue
       Left (IndeterminateInfinityOperation
         startPresentation endpointPresentation)
 

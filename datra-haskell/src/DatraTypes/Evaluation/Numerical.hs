@@ -32,6 +32,7 @@ import Evaluation.Construction
   , makeFormulation
   , makeInteger
   )
+import Evaluation.Presentation (canonicalValueText)
 import Evaluation.Value
 import NaturalRange qualified
 import Numeric.Natural (Natural)
@@ -46,14 +47,13 @@ import NumericalOperators.NumericalOperand (someSuperEllipsis)
 import SuperEllipsisInsertion (fullSomeSuperEllipsisInsertion)
 
 addValues
-  :: (InterpretedValue -> Either InterpretingError String)
-  -> InterpretedValue
+  :: InterpretedValue
   -> InterpretedValue
   -> Either InterpretingError InterpretedValue
-addValues present left right = do
+addValues left right = do
   case (integerLimitProjection left, integerLimitProjection right) of
     (Just leftLimit, Just rightLimit) ->
-      addIntegerLimits present left right leftLimit rightLimit
+      addIntegerLimits left right leftLimit rightLimit
     _ -> case (numericalProjection left, numericalProjection right) of
       (Just (IntegerNumerical _), _) -> integerBinary (+) left right
       (_, Just (IntegerNumerical _)) -> integerBinary (+) left right
@@ -64,15 +64,14 @@ addValues present left right = do
           (addNumericalDenotations leftValue rightValue))
 
 subtractValues
-  :: (InterpretedValue -> Either InterpretingError String)
-  -> InterpretedValue
+  :: InterpretedValue
   -> InterpretedValue
   -> Either InterpretingError InterpretedValue
-subtractValues present left right = do
+subtractValues left right = do
   leftValue <- requireIntegerLimit left
   rightValue <- requireIntegerLimit right
   addIntegerLimits
-    present left right leftValue (negateIntegerLimit rightValue)
+    left right leftValue (negateIntegerLimit rightValue)
 
 plusValue
   :: InterpretedValue
@@ -90,14 +89,13 @@ minusValue value =
     <$> requireIntegerLimit value
 
 multiplyValues
-  :: (InterpretedValue -> Either InterpretingError String)
-  -> InterpretedValue
+  :: InterpretedValue
   -> InterpretedValue
   -> Either InterpretingError InterpretedValue
-multiplyValues present left right = do
+multiplyValues left right = do
   case (integerLimitProjection left, integerLimitProjection right) of
     (Just leftLimit, Just rightLimit) ->
-      multiplyIntegerLimits present left right leftLimit rightLimit
+      multiplyIntegerLimits left right leftLimit rightLimit
     _ -> case (numericalProjection left, numericalProjection right) of
       (Just (IntegerNumerical _), _) -> integerBinary (*) left right
       (_, Just (IntegerNumerical _)) -> integerBinary (*) left right
@@ -132,58 +130,55 @@ integerBinary operation left right = do
   pure (makeInteger (operation leftValue rightValue))
 
 addIntegerLimits
-  :: (InterpretedValue -> Either InterpretingError String)
-  -> InterpretedValue
+  :: InterpretedValue
   -> InterpretedValue
   -> IntegerLimit
   -> IntegerLimit
   -> Either InterpretingError InterpretedValue
-addIntegerLimits present leftValue rightValue PositiveInfinity NegativeInfinity =
-  indeterminate present leftValue rightValue
-addIntegerLimits present leftValue rightValue NegativeInfinity PositiveInfinity =
-  indeterminate present leftValue rightValue
-addIntegerLimits _ _ _ PositiveInfinity _ =
+addIntegerLimits leftValue rightValue PositiveInfinity NegativeInfinity =
+  indeterminate leftValue rightValue
+addIntegerLimits leftValue rightValue NegativeInfinity PositiveInfinity =
+  indeterminate leftValue rightValue
+addIntegerLimits _ _ PositiveInfinity _ =
   Right (makeIntegerLimit PositiveInfinity)
-addIntegerLimits _ _ _ _ PositiveInfinity =
+addIntegerLimits _ _ _ PositiveInfinity =
   Right (makeIntegerLimit PositiveInfinity)
-addIntegerLimits _ _ _ NegativeInfinity _ =
+addIntegerLimits _ _ NegativeInfinity _ =
   Right (makeIntegerLimit NegativeInfinity)
-addIntegerLimits _ _ _ _ NegativeInfinity =
+addIntegerLimits _ _ _ NegativeInfinity =
   Right (makeIntegerLimit NegativeInfinity)
-addIntegerLimits _ _ _ (FiniteInteger left) (FiniteInteger right) =
+addIntegerLimits _ _ (FiniteInteger left) (FiniteInteger right) =
   Right (makeInteger (left + right))
 
 multiplyIntegerLimits
-  :: (InterpretedValue -> Either InterpretingError String)
-  -> InterpretedValue
+  :: InterpretedValue
   -> InterpretedValue
   -> IntegerLimit
   -> IntegerLimit
   -> Either InterpretingError InterpretedValue
-multiplyIntegerLimits present leftValue rightValue (FiniteInteger 0) PositiveInfinity =
-  indeterminate present leftValue rightValue
-multiplyIntegerLimits present leftValue rightValue (FiniteInteger 0) NegativeInfinity =
-  indeterminate present leftValue rightValue
-multiplyIntegerLimits present leftValue rightValue PositiveInfinity (FiniteInteger 0) =
-  indeterminate present leftValue rightValue
-multiplyIntegerLimits present leftValue rightValue NegativeInfinity (FiniteInteger 0) =
-  indeterminate present leftValue rightValue
-multiplyIntegerLimits _ _ _ (FiniteInteger left) (FiniteInteger right) =
+multiplyIntegerLimits leftValue rightValue (FiniteInteger 0) PositiveInfinity =
+  indeterminate leftValue rightValue
+multiplyIntegerLimits leftValue rightValue (FiniteInteger 0) NegativeInfinity =
+  indeterminate leftValue rightValue
+multiplyIntegerLimits leftValue rightValue PositiveInfinity (FiniteInteger 0) =
+  indeterminate leftValue rightValue
+multiplyIntegerLimits leftValue rightValue NegativeInfinity (FiniteInteger 0) =
+  indeterminate leftValue rightValue
+multiplyIntegerLimits _ _ (FiniteInteger left) (FiniteInteger right) =
   Right (makeInteger (left * right))
-multiplyIntegerLimits _ _ _ left right =
+multiplyIntegerLimits _ _ left right =
   Right (makeIntegerLimit
     (if integerLimitSign left == integerLimitSign right
       then PositiveInfinity
       else NegativeInfinity))
 
 indeterminate
-  :: (InterpretedValue -> Either InterpretingError String)
-  -> InterpretedValue
+  :: InterpretedValue
   -> InterpretedValue
   -> Either InterpretingError value
-indeterminate present left right = do
-  leftPresentation <- present left
-  rightPresentation <- present right
+indeterminate left right = do
+  leftPresentation <- canonicalValueText left
+  rightPresentation <- canonicalValueText right
   Left (IndeterminateInfinityOperation
     leftPresentation rightPresentation)
 

@@ -51,6 +51,7 @@ module DatraTypes
   , withCoalizedMapView
   , interpretedCoalizedMapView
   , OrdinalIndexedFamily (..)
+  , OrdinalIndexedProductFamily (..)
   , ordinalIndexedValueFamily
   , ordinalIndexedProductFamily
   , withDependentSumAccess
@@ -77,6 +78,9 @@ module DatraTypes
   , interpretedFunction
   , InterpretedValue
   , ValuePresentation (..)
+  , canonicalValueText
+  , selectValuePresentation
+  , renderValuePresentation
   , EvaluatedStringTemplate
   , evaluatedStringTemplateSegments
   , makeEvaluatedStringTemplate
@@ -156,6 +160,7 @@ module DatraTypes
   , stripOuterIdentifierValue
   , stripOuterIdentifierType
   , evalValues
+  , canonicalCaptureCandidates
   , requireFiniteInteger
   , IntegerLimit (..)
   , integerLimitProjection
@@ -387,11 +392,16 @@ import Evaluation.ToString
   , templateValue
   , toStringValue
   )
+import Evaluation.Presentation
+  ( canonicalValueText
+  , selectValuePresentation
+  , renderValuePresentation
+  )
 import Evaluation.IdentifierErasure
   ( stripOuterIdentifierValue
   , stripOuterIdentifierType
   )
-import Evaluation.Eval (evalValues)
+import Evaluation.Eval (evalValues, canonicalCaptureCandidates)
 import DatraTypes.NativeDeclarationHook (NativeDeclarationHook (..))
 import DatraTypes.ClosedExpression
   ( ClosedExpression
@@ -527,6 +537,7 @@ import Evaluation.Identifier
   )
 import Evaluation.OrdinalIndexedFamily
   ( OrdinalIndexedFamily (..)
+  , OrdinalIndexedProductFamily (..)
   , ordinalIndexedValueFamily
   , ordinalIndexedProductFamily
   )

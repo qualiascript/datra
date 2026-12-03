@@ -23,6 +23,7 @@ import DatraTypes
       )
   , anyTypeValue
   , decideClosedPublicResultContract
+  , interpretedSemanticResult
   , interpretedScopeProtection
   , interpretedInteger
   , makeAtlasMap
@@ -756,8 +757,8 @@ scopeProtectionTests =
         case result of
           Left failure -> assertBool (show failure) False
           Right value -> assertEqual "inaccessible observation"
-            (renderInterpretedValue neverValue)
-            (renderInterpretedValue value)
+            (interpretedSemanticResult neverValue)
+            (interpretedSemanticResult value)
     , testCase "derived results retain normalized policy metadata" $ do
         let root = initialScopeActivation
             child = testChildActivation 0 root
@@ -865,8 +866,8 @@ scopeProtectionTests =
             handed = handoffProtectedValue child root
               (const RejectScopeProtection) protected
         assertEqual "rejected handoff"
-          (renderInterpretedValue neverValue)
-          (renderInterpretedValue handed)
+          (interpretedSemanticResult neverValue)
+          (interpretedSemanticResult handed)
     ]
 
 testChildActivation :: Natural -> ScopeActivation -> ScopeActivation

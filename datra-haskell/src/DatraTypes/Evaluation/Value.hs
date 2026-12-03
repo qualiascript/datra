@@ -54,9 +54,9 @@ module Evaluation.Value
   , EvaluatedIntegerRange (..)
   , EvaluatedValuedIntegerRange (..)
   , EvaluatedEither (..)
+  , DependentArgumentIdentity (..)
   , IdentifierDependency (..)
   , identifierDependencyStringFor
-  , identifierDependencyRepresentativeString
   , identifierDependenciesCompatible
   , EvaluatedDependentArgumentType (..)
   , DependentSumStructure (..)
@@ -1030,9 +1030,14 @@ interpretedMapCardinality = interpretedMapPageCardinality
 -- | The evaluated, non-total holes retained by a string template. Total
 -- interpolations are folded into adjacent literal chunks before this plan is
 -- attached, so every capture here participates in lookup enumeration.
-data EvaluatedStringTemplate = EvaluatedStringTemplate
-  { evaluatedStringTemplateSegments :: [EvaluatedStringTemplateSegment]
-  }
+newtype EvaluatedStringTemplate = EvaluatedStringTemplate
+  (NonEmpty EvaluatedStringTemplateSegment)
+
+evaluatedStringTemplateSegments
+  :: EvaluatedStringTemplate
+  -> [EvaluatedStringTemplateSegment]
+evaluatedStringTemplateSegments (EvaluatedStringTemplate segments) =
+  NonEmpty.toList segments
 
 data EvaluatedStringTemplateSegment
   = EvaluatedStringTemplateLiteral String
@@ -1041,24 +1046,26 @@ data EvaluatedStringTemplateSegment
       InterpretedValue
       InterpretedValue
 
--- | Construct the only normalized evaluated-template representation. Empty
--- literal chunks are the textual monoid identity, and adjacent chunks are one
--- literal segment; callers cannot retain a second, evaluator-local shape.
+-- | Construct the only normalized evaluated-template representation. The
+-- source template is non-empty and that invariant remains present after
+-- evaluation; adjacent literal chunks are represented by one segment.
 makeEvaluatedStringTemplate
-  :: [EvaluatedStringTemplateSegment]
+  :: NonEmpty EvaluatedStringTemplateSegment
   -> EvaluatedStringTemplate
-makeEvaluatedStringTemplate = EvaluatedStringTemplate . foldl append []
+makeEvaluatedStringTemplate (first NonEmpty.:| remaining) =
+  EvaluatedStringTemplate
+    (foldl appendOne (first NonEmpty.:| []) remaining)
   where
-    append segments (EvaluatedStringTemplateLiteral literal)
-      | null literal = segments
-    append segments (EvaluatedStringTemplateLiteral literal) =
-      case reverse segments of
-        EvaluatedStringTemplateLiteral previous : remaining ->
-          reverse remaining <>
-            [EvaluatedStringTemplateLiteral (previous <> literal)]
-        _ -> segments <> [EvaluatedStringTemplateLiteral literal]
-    append segments capture@EvaluatedStringTemplateCapture {} =
-      segments <> [capture]
+    appendOne segments (EvaluatedStringTemplateLiteral literal) =
+      case NonEmpty.reverse segments of
+        EvaluatedStringTemplateLiteral previous NonEmpty.:| earlier ->
+          NonEmpty.reverse
+            (EvaluatedStringTemplateLiteral (previous <> literal)
+              NonEmpty.:| earlier)
+        _ -> segments <>
+          (EvaluatedStringTemplateLiteral literal NonEmpty.:| [])
+    appendOne segments capture@EvaluatedStringTemplateCapture {} =
+      segments <> (capture NonEmpty.:| [])
 
 newtype EvaluatedIdentifierExpression = EvaluatedIdentifierExpression
   { evaluatedIdentifierExpressionBody :: Expression

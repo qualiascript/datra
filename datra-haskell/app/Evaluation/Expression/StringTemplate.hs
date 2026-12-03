@@ -16,7 +16,6 @@ import Evaluation.Expression.Protected
   , checkedProtectedUnary
   )
 import Evaluation.Scope.Protection (runProtectedOperation)
-import Rendering (renderInterpretedValueResult)
 import StringInterpolation
   ( DependentSlot (..)
   , captureDescriptor
@@ -57,7 +56,7 @@ evaluateStringTemplate protection interpret parts = do
     interpretPart (StringTemplateInterpolation expressionValue) = do
       value <- interpret expressionValue
       converted <- checkedProtectedUnary protection
-        (toStringValue renderInterpretedValueResult) value
+        toStringValue value
       pure
         (case concreteStringValue converted of
           Just literal -> EvaluatedTemplateLiteral converted literal
@@ -81,23 +80,24 @@ evaluateStringTemplate protection interpret parts = do
         EvaluatedTemplateCapture {} -> True
         EvaluatedTemplateLiteral {} -> False
 
-    templateSegments = snd . foldl appendPart (0, [])
+    templateSegments (first :| remaining) =
+      let (nextIndex, firstSegment) = segmentAt 0 first
+      in snd (foldl appendPart
+        (nextIndex, firstSegment :| []) remaining)
     appendPart (captureIndex, segments) part =
-      case part of
-        EvaluatedTemplateLiteral _ literal ->
-          ( captureIndex
-          , segments <> [EvaluatedStringTemplateLiteral literal]
-          )
-        EvaluatedTemplateCapture _ schema ->
-          ( captureIndex + 1
-          , segments <>
-              [ EvaluatedStringTemplateCapture
-                  captureIndex
-                  schema
-                  (argumentSchemaPositionalDomain
-                    (argumentSchemaFromValue schema))
-              ]
-          )
+      let (nextIndex, segment) = segmentAt captureIndex part
+      in (nextIndex, segments <> (segment :| []))
+    segmentAt captureIndex part = case part of
+      EvaluatedTemplateLiteral _ literal ->
+        (captureIndex, EvaluatedStringTemplateLiteral literal)
+      EvaluatedTemplateCapture _ schema ->
+        ( captureIndex + 1
+        , EvaluatedStringTemplateCapture
+            captureIndex
+            schema
+            (argumentSchemaPositionalDomain
+              (argumentSchemaFromValue schema))
+        )
 
     concatenateTemplateValues left right =
       checkedProtectedBinary protection concatenateValues left right

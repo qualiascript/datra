@@ -1,25 +1,18 @@
-module Rendering
-  ( selectValuePresentation
+-- | Canonical text is a capability owned by an evaluated value. This module
+-- is the only boundary which projects that capability to source text.
+module Evaluation.Presentation
+  ( canonicalValueText
+  , selectValuePresentation
   , renderValuePresentation
-  , renderInterpretedValueResult
   ) where
 
-import DatraLanguage.AST
-  ( SimpleIdentifierString (..)
-  )
+import DatraLanguage.AST (SimpleIdentifierString (..))
 import DatraLanguage.AST.Source (renderSourceExpression)
 import DatraLanguage.Pretty (renderIdentifierString)
-import DatraTypes
-  ( InterpretedValue
-  , InterpretingError (TemporaryCanonicalPresentationUnavailable)
-  , ValuePresentation (..)
-  , interpretedValueKind
-  , interpretedValuePresentation
-  )
+import Evaluation.Error
+  ( InterpretingError (TemporaryCanonicalPresentationUnavailable) )
+import Evaluation.Value
 
--- | Select the canonical presentation owned by the value itself. Missing
--- ownership is an eager migration error until every producer has crossed the
--- typed presentation boundary.
 selectValuePresentation
   :: InterpretedValue
   -> Either InterpretingError ValuePresentation
@@ -36,8 +29,7 @@ renderValuePresentation presentation =
     ValPresentation (SimpleIdentifierString name) -> renderIdentifierString name
     ASTPresentation expressionValue -> renderSourceExpression expressionValue
 
-renderInterpretedValueResult
+canonicalValueText
   :: InterpretedValue
   -> Either InterpretingError String
-renderInterpretedValueResult =
-  fmap renderValuePresentation . selectValuePresentation
+canonicalValueText = fmap renderValuePresentation . selectValuePresentation

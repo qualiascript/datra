@@ -16,7 +16,6 @@ module Evaluation.Expression
   , syntaxExpressionType
   ) where
 
-import Data.List (nubBy)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Maybe (isJust)
@@ -34,6 +33,7 @@ import Evaluation.Expression.Map
 import Evaluation.Expression.Protected
 import Evaluation.Expression.Recursion
 import Evaluation.Expression.StringTemplate
+import Evaluation.Expression.Template
 import Evaluation.Identifier
 import Evaluation.Scope
 import Evaluation.Scope.DependentDeclarations
@@ -49,7 +49,6 @@ import DatraTypes.Lookup
   )
 import Control.Applicative ((<|>))
 import Control.Monad (foldM)
-import DatraLanguage.AST.Source (renderSourceExpression)
 import DatraLanguage.AST.Operator qualified as AST
 import DatraLanguage.AST
   ( Expression (..)
@@ -63,7 +62,6 @@ import DatraLanguage.AST
   , StringTemplateInterpolation (..)
   , attachedFunctionImplementation
   , dependentArgumentExpression
-  , identifierExpressionExpression
   , literalIdentifierName
   , optionalIdentifierExpression
   , mapExpressionChildren
@@ -82,8 +80,6 @@ import DatraTypes.FunctionType
   , prepareFunctionDomainExpression
   , prepareGenericExpression
   )
-import Rendering
-  ( renderInterpretedValueResult )
 import Evaluation.Scope.GenericProtection
 import Evaluation.Scope.Protection
 import StringInterpolation
@@ -92,8 +88,6 @@ import StringInterpolation
   , identifierExpressionMatchingBranches
   )
 import DatraLanguage.Application (applicationFrom)
-import StringInterpolation.Exact (matchExactSegments)
-import Numeric.Natural (Natural)
 import DatraOrdinal
   ( finiteOrdinal
   , naturalAtOrdinal
@@ -495,13 +489,13 @@ evalInScopeWith identity reduction scope resolving expressionValue =
             interpret (if conditionFlag then consequent else alternative)
           _ -> Right neverValue
     Addition left right ->
-      checkedBinary (addValues renderInterpretedValueResult) left right
+      checkedBinary addValues left right
     Subtraction left right ->
-      checkedBinary (subtractValues renderInterpretedValueResult) left right
+      checkedBinary subtractValues left right
     Plus operand -> checkedUnary plusValue operand
     Minus operand -> checkedUnary minusValue operand
     Multiplication left right ->
-      checkedBinary (multiplyValues renderInterpretedValueResult) left right
+      checkedBinary multiplyValues left right
     Exponentiation base exponentValue ->
       checkedBinary exponentiateValues base exponentValue
     Equality left right -> checkedBinary equalValues left right
@@ -719,9 +713,7 @@ evalInScopeWith identity reduction scope resolving expressionValue =
             interpretDependentArgumentNameFamily body
       where
         interpretDependentArgumentNameFamily body = do
-          let familyKey = renderSourceExpression
-                (identifierExpressionExpression nameExpression)
-              nameFamily supplied = do
+          let nameFamily supplied = do
                 evalInContextualContinuationScopeWith
                   (childEvaluationIdentity 0 identity) reduction
                   ContextualIt (const (Right supplied))
@@ -734,7 +726,7 @@ evalInScopeWith identity reduction scope resolving expressionValue =
                 identifierString typeAnnotation
             _ ->
               Right (dependentArgumentTemplateTypeValue
-                familyKey identifier nameFamily typeAnnotation)
+                identifier nameFamily typeAnnotation)
     unary operation operand = do
       value <- interpret operand
       runProtectedOperation protection [value] $ \actuals ->
@@ -1711,7 +1703,7 @@ evaluateLookup reduction scope resolving query =
       Just template -> do
         family <- compileLookupCaptureFamily template
         keys <- filterMRight
-          (matchCanonicalTemplate template)
+          (fmap isJust . matchEvaluatedTemplate template)
           (scopeLookupKeys scope)
         lookupTemplateResult reduction scope resolving template family keys
       Nothing -> Left (LookupRequiresString (interpretedValueKind query))
@@ -1740,7 +1732,7 @@ lookupTemplateResult
   -> Scope
   -> ResolutionStack
   -> EvaluatedStringTemplate
-  -> OrdinalIndexedFamily
+  -> OrdinalIndexedProductFamily
   -> [String]
   -> Either InterpretingError InterpretedValue
 lookupTemplateResult reduction scope resolving template family keys =
@@ -1748,7 +1740,7 @@ lookupTemplateResult reduction scope resolving template family keys =
     (finiteOrdinal (fromIntegral (length keys)))
     (rowAt . naturalAtOrdinal))
   where
-    traversal = foliageMap (ordinalIndexedFamilyOrderType family)
+    traversal = foliageMap (ordinalIndexedProductOrderType family)
 
     rowAt Nothing = Right Nothing
     rowAt (Just requested) = seek 0 0 []
@@ -1758,11 +1750,11 @@ lookupTemplateResult reduction scope resolving template family keys =
             (Left AmbiguousStringTemplate)
             Right
             (foliageMapPositionAt traversal rank)
-          witness <- maybe
+          values <- maybe
             (Left AmbiguousStringTemplate)
             Right
-            (ordinalIndexedFamilyValueAt family sourcePosition)
-          key <- renderLookupTemplateKey template witness
+            (ordinalIndexedProductValuesAt family sourcePosition)
+          key <- canonicalTemplateText template values
           if key `elem` keys && key `notElem` emittedKeys
             then if emitted == requested
               then Just <$> lookupRow reduction scope resolving key
@@ -1794,147 +1786,26 @@ lookupRowValue key resolved = do
 
 compileLookupCaptureFamily
   :: EvaluatedStringTemplate
-  -> Either InterpretingError OrdinalIndexedFamily
+  -> Either InterpretingError OrdinalIndexedProductFamily
 compileLookupCaptureFamily template =
   case captures of
     [] -> Left AmbiguousStringTemplate
-    _ -> case ordinalIndexedValueFamily
-        (makeAtlasMap 2 (map captureBound captures)) of
+    _ -> case ordinalIndexedProductFamily (map captureBound captures) of
       Just family -> Right family
       Nothing ->
         case [capture | capture <- captures
               , Nothing <- [ordinalIndexedValueFamily
                   (captureBound capture)]] of
           capture : _ -> do
-            rendered <- renderInterpretedValueResult (captureSchema capture)
+            rendered <- canonicalValueText (captureSchema capture)
             Left (LookupCaptureHasNoGenericMapView
               (captureIndex capture) rendered)
           [] -> do
-            rendered <- renderInterpretedValueResult
+            rendered <- canonicalValueText
               (makeAtlasMap 2 (map captureBound captures))
             Left (LookupCaptureHasNoGenericMapView 0 rendered)
   where
     captures = templateCaptures template
-
-templateCaptures :: EvaluatedStringTemplate -> [LookupCapture]
-templateCaptures template =
-  [ LookupCapture index schema bound
-  | EvaluatedStringTemplateCapture index schema bound <-
-      evaluatedStringTemplateSegments template
-  ]
-
-renderLookupTemplateKey
-  :: EvaluatedStringTemplate
-  -> InterpretedValue
-  -> Either InterpretingError String
-renderLookupTemplateKey template witness = do
-  witnesses <- captureWitnesses (length captures) witness
-  concat <$> traverse (renderSegment witnesses)
-    (evaluatedStringTemplateSegments template)
-  where
-    captures = templateCaptures template
-    renderSegment _ (EvaluatedStringTemplateLiteral literal) = Right literal
-    renderSegment witnesses
-        (EvaluatedStringTemplateCapture index _ _) = do
-      selected <- maybe
-        (Left AmbiguousStringTemplate)
-        Right
-        (naturalListAt index witnesses)
-      maybe (Left AmbiguousStringTemplate) Right
-        (canonicalCaptureText selected)
-
--- | Render the single declaration-family row used for syntax discovery and
--- non-canonical collection traversal. Capture schemas describe the family;
--- concrete canonical declarations are produced separately from capture
--- witnesses in foliage order.
-renderDeclarationDescriptorKey
-  :: EvaluatedStringTemplate
-  -> Either InterpretingError String
-renderDeclarationDescriptorKey template =
-  concat <$> traverse renderSegment
-    (evaluatedStringTemplateSegments template)
-  where
-    renderSegment (EvaluatedStringTemplateLiteral literal) = Right literal
-    renderSegment (EvaluatedStringTemplateCapture _ schema _) =
-      renderInterpretedValueResult schema
-
-captureWitnesses
-  :: Int
-  -> InterpretedValue
-  -> Either InterpretingError [InterpretedValue]
-captureWitnesses 1 witness = Right [witness]
-captureWitnesses count witness =
-  traverse member [0 .. count - 1]
-  where
-    member index = maybe
-      (Left AmbiguousStringTemplate)
-      Right
-      (interpretedMapValueAt
-        (interpretedMap witness)
-        (finiteOrdinal (fromIntegral index)))
-
--- Capture families are enumerated before their keys are rendered, so this
--- conversion is only for one concrete witness. A non-concrete conversion is
--- not an exceptional host state; it simply cannot name a declaration member.
-canonicalCaptureText :: InterpretedValue -> Maybe String
-canonicalCaptureText value = do
-  rendered <- either (const Nothing) Just
-    (toStringValue renderInterpretedValueResult value)
-  concreteStringValue rendered
-
--- | Canonical reverse matching mirrors function-domain preparation. The
--- existing pointwise string specification recovers the selected member of
--- the capture schema; identifiers are then erased to positional payloads, and
--- the payload must render byte-for-byte to the captured substring.
-matchCanonicalTemplate
-  :: EvaluatedStringTemplate
-  -> String
-  -> Either InterpretingError Bool
-matchCanonicalTemplate template input =
-  maybe False (const True) <$>
-    decodeCanonicalTemplate template input
-
-decodeCanonicalTemplate
-  :: EvaluatedStringTemplate
-  -> String
-  -> Either InterpretingError (Maybe [InterpretedValue])
-decodeCanonicalTemplate template input = do
-  matches <- matchExactSegments view preparedCaptureCandidates
-    (evaluatedStringTemplateSegments template) input
-  let distinct = nubBy samePrepared matches
-  case distinct of
-    [] -> Right Nothing
-    [matched] -> Right (Just matched)
-    _ -> Left AmbiguousStringTemplate
-  where
-    samePrepared left right =
-      map interpretedSemanticResult left == map interpretedSemanticResult right
-    view segment = case segment of
-      EvaluatedStringTemplateLiteral literal -> Right literal
-      EvaluatedStringTemplateCapture _ schema _ -> Left schema
-
-preparedCaptureCandidates
-  :: InterpretedValue
-  -> String
-  -> Either InterpretingError [InterpretedValue]
-preparedCaptureCandidates schema captured = do
-  source <- asciiStringValue captured
-  pure $ case evalValues renderInterpretedValueResult source schema of
-    Left _ -> []
-    Right selected ->
-      [ prepared
-      | Right prepared <-
-          [argumentSchemaValuesComplete
-            (argumentSchemaFromValue schema)
-            selected]
-      , Just rendered <- [canonicalCaptureText prepared]
-      , rendered == captured
-      ]
-
-naturalListAt :: Natural -> [value] -> Maybe value
-naturalListAt 0 (value : _) = Just value
-naturalListAt index (_ : remaining) = naturalListAt (index - 1) remaining
-naturalListAt _ [] = Nothing
 
 anyMRight
   :: (value -> Either error Bool)
@@ -2192,22 +2063,25 @@ buildDeclarationScope activate introducesThis identity enclosing
         | activate = enterScope identity genericContinuationHandoff enclosing
         | otherwise = enclosing
       scopedEnclosing = activated
-      positionedMembers = zip [0 :: Int ..] entries
       finalPosition = length entries
       scopedMembersLayer = dependentDeclarationLayer scopedMembers
+      scopedEntries = buildScopedEntries 0 entries
       scopedMembers =
-        [ ScopedDependentDeclaration
+        [ scoped | (_, _, scoped) <- scopedEntries ]
+      buildScopedEntries _ [] = []
+      buildScopedEntries position (declaration : remaining) =
+        ( position
+        , declaration
+        , ScopedDependentDeclaration
             (scopeAt position)
             (scopeAt position)
             (sourceDependentDeclarationBinding declaration)
-        | (position, declaration) <- positionedMembers
-        ]
+        ) : buildScopedEntries (position + 1) remaining
       scopeAt position = namedScope
         where
           visible =
             [ scoped
-            | ((declaredAt, declaration), scoped) <-
-                zip positionedMembers scopedMembers
+            | (declaredAt, declaration, scoped) <- scopedEntries
             , declaredAt < position || dependentDeclarationIsLet declaration
             ]
           contextualBase
@@ -2290,7 +2164,7 @@ evaluatedDependentDeclarationNamedView reduction resolving scoped
       pure base
 
     evaluatedDeclarationDescriptorMember canonicalName branch = do
-      name <- renderDeclarationDescriptorKey
+      name <- canonicalDeclarationDescriptorText
         (preparedDeclarationTemplate branch)
       Right (selectedDeclarationMember
         canonicalName name branch implementation)
@@ -2373,14 +2247,14 @@ dynamicDependentDeclarationProjection reduction familyCaptured captured resolvin
                   . flip (selectPreparedDeclaration decode) prepared
             })
 
-    decode = decodeCanonicalTemplate
+    decode = matchEvaluatedTemplate
     branchView branch = do
       let evaluatedCaptures = preparedDeclarationCaptures branch
           template = preparedDeclarationTemplate branch
           captureBounds = map preparedDependentSlotPositionalDomain evaluatedCaptures
       ordinalProjection <- case ordinalIndexedProductFamily captureBounds of
         Just family ->
-          let sourceOrder = ordinalIndexedFamilyOrderType family
+          let sourceOrder = ordinalIndexedProductOrderType family
               traversal = foliageMap sourceOrder
               localOrder =
                 maybe omega finiteOrdinal (naturalAtOrdinal sourceOrder)
@@ -2422,21 +2296,20 @@ dynamicDependentDeclarationProjection reduction familyCaptured captured resolvin
           , Nothing <- [ordinalIndexedValueFamily bound]
           ] of
         (index, schema) : _ -> do
-          rendered <- renderInterpretedValueResult schema
+          rendered <- canonicalValueText schema
           pure (LookupCaptureHasNoGenericMapView index rendered)
         [] -> do
-          rendered <- renderInterpretedValueResult
+          rendered <- canonicalValueText
             (makeAtlasMap 2 captureBounds)
           pure (LookupCaptureHasNoGenericMapView 0 rendered)
 
     memberAt evaluatedCaptures template family traversal position = case do
         rank <- naturalAtOrdinal position
         sourcePosition <- foliageMapPositionAt traversal rank
-        ordinalIndexedFamilyValueAt family sourcePosition of
+        ordinalIndexedProductValuesAt family sourcePosition of
       Nothing -> Right Nothing
-      Just witness -> do
-        values <- captureWitnesses (length evaluatedCaptures) witness
-        name <- renderLookupTemplateKey template witness
+      Just values -> do
+        name <- canonicalTemplateText template values
         Just <$> evaluateMember evaluatedCaptures template name values
 
     -- A declaration descriptor represents the callable family, not one
@@ -2446,7 +2319,7 @@ dynamicDependentDeclarationProjection reduction familyCaptured captured resolvin
     -- the descriptor manifest itself is being discovered.
     evaluatedDeclarationForBranch branch = do
       let template = preparedDeclarationTemplate branch
-      name <- renderDeclarationDescriptorKey template
+      name <- canonicalDeclarationDescriptorText template
       payload <- declarationFamilyValue name branch
       attached <- attachDeclarationSyntax template payload
       pure (dependentDeclarationWithImplementation
@@ -2455,7 +2328,7 @@ dynamicDependentDeclarationProjection reduction familyCaptured captured resolvin
 
     descriptorMember branch = do
       evaluated <- evaluatedDeclarationForBranch branch
-      name <- renderDeclarationDescriptorKey
+      name <- canonicalDeclarationDescriptorText
         (preparedDeclarationTemplate branch)
       pure (selectedDeclarationMember
         (canonicalValueDeclarationName declaration)
@@ -2564,7 +2437,7 @@ dependentDeclarationContainsName reduction resolving scoped name = do
             prepared <- prepare active
             maybe False (const True) <$>
               selectPreparedDeclaration decode name prepared
-    decode = decodeCanonicalTemplate
+    decode = matchEvaluatedTemplate
 
 dependentDeclarationMemberByName
   :: ReductionContext
@@ -2595,7 +2468,7 @@ dependentDeclarationMemberByName reduction resolving scoped name = do
             prepared <- prepare active
             selected <- selectPreparedDeclaration decode name prepared
             traverse (evaluateSelection declaration active) selected
-    decode = decodeCanonicalTemplate
+    decode = matchEvaluatedTemplate
     seedMember declaration payload =
       Right (Just (NamedMember name
         (applyCanonicalValueDeclaration declaration [] payload)))
@@ -2688,31 +2561,34 @@ prepareDependentDeclarationBranches reduction captured resolving =
   traverse prepareBranch
   where
     prepareBranch parts = do
-      let partList = NonEmpty.toList parts
-      (evaluatedCaptures, segments) <- prepareParts 0 partList
+      (evaluatedCaptures, segments) <- prepareParts 0 parts
       pure (PreparedDependentDeclaration
         evaluatedCaptures
         (makeEvaluatedStringTemplate segments))
-    prepareParts _ [] = Right ([], [])
     prepareParts index
-        (StringTemplateInterpolation value : remaining) =
+        (StringTemplateInterpolation value :| remaining) = do
+      (capture, nextIndex, segment) <- preparePart index value
+      (captures, segments) <- prepareRemaining nextIndex remaining
+      pure (capture <> captures, segment :| segments)
+    prepareRemaining _ [] = Right ([], [])
+    prepareRemaining index
+        (StringTemplateInterpolation value : remaining) = do
+      (capture, nextIndex, segment) <- preparePart index value
+      (captures, segments) <- prepareRemaining nextIndex remaining
+      pure (capture <> captures, segment : segments)
+    preparePart index value =
       case value of
-        AsciiStringLiteral literal -> do
-          (captures, segments) <- prepareParts index remaining
-          pure
-            ( captures
-            , EvaluatedStringTemplateLiteral literal : segments
-            )
+        AsciiStringLiteral literal ->
+          Right ([], index, EvaluatedStringTemplateLiteral literal)
         _ -> do
           capture <- evaluateCapture index (captureDescriptor value)
-          (captures, segments) <- prepareParts (index + 1) remaining
           pure
-            ( capture : captures
+            ( [capture]
+            , index + 1
             , EvaluatedStringTemplateCapture
                 index
                 (preparedDependentSlotTarget capture)
                 (preparedDependentSlotPositionalDomain capture)
-                : segments
             )
     evaluateCapture index (DependentSlot name expressionValue) = do
       schema <- evalInScopeWith (scopeChildEvaluationIdentity index captured)
@@ -2739,7 +2615,7 @@ selectPreparedDeclaration decode name prepared =
       [] -> fmap (fmap (uncurry PreparedDeclarationConcrete))
         (selectPreparedBranch decode name prepared)
   where
-    descriptor branch = (, branch) <$> renderDeclarationDescriptorKey
+    descriptor branch = (, branch) <$> canonicalDeclarationDescriptorText
       (preparedDeclarationTemplate branch)
 
 selectPreparedBranch
@@ -2882,7 +2758,7 @@ attachDeclarationSyntax template payload =
         Right [StringTemplateInterpolation (LiteralString literal)]
       EvaluatedStringTemplateCapture _ schema _ -> do
         stringFederation <- templateValue <$>
-          toStringValue renderInterpretedValueResult schema
+          toStringValue schema
         pure [StringTemplateInterpolation
           (TypedString schema stringFederation)]
 
@@ -2979,8 +2855,8 @@ identifierValueMismatch givenValueFor source target =
   case (givenValueFor source, identifierExpectedValue target) of
     (Just (givenString, givenValue), Just (expectedString, expectedValue))
       | givenString == expectedString -> do
-          expected <- renderInterpretedValueResult expectedValue
-          given <- renderInterpretedValueResult givenValue
+          expected <- canonicalValueText expectedValue
+          given <- canonicalValueText givenValue
           pure (Just (expected, given))
     _ -> Right Nothing
 

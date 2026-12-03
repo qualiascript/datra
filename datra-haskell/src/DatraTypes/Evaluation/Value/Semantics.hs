@@ -6,9 +6,9 @@
 -- separately by evaluated values.
 module Evaluation.Value.Semantics
   ( IntegerLimit (..)
+  , DependentArgumentIdentity (..)
   , IdentifierDependency (..)
   , identifierDependencyStringFor
-  , identifierDependencyRepresentativeString
   , identifierDependenciesCompatible
   , FunctionSource
   , ValueSemantics (..)
@@ -33,45 +33,34 @@ data IntegerLimit
   | PositiveInfinity
   deriving (Eq, Ord, Show)
 
--- | Runtime string rule for an identifier type. The stable key makes two
--- dependent rules comparable for subfederation decisions; simple identifiers
--- additionally retain their literal string for source rendering.
+-- | Semantic identity of a dependent name family. It is derived from an
+-- evaluated Datra witness, never from rendered source or an identifier tag.
+newtype DependentArgumentIdentity = DependentArgumentIdentity CanonicalResult
+  deriving (Eq, Show)
+
+-- | Runtime name capability for an identifier type. Source-defined families
+-- retain their evaluator separately and therefore have no host string rule.
 data IdentifierDependency
   = SimpleIdentifierDependency
       { simpleIdentifierString :: String
       }
   | DependentArgumentDependency
-      { dependentArgumentFamilyKey :: String
-      , dependentArgumentStringFor :: CanonicalResult -> String
+      { dependentArgumentIdentity :: DependentArgumentIdentity
+      , dependentArgumentStringFor :: Maybe (CanonicalResult -> String)
       }
 
 identifierDependencyStringFor
   :: IdentifierDependency
   -> CanonicalResult
-  -> String
+  -> Maybe String
 identifierDependencyStringFor dependency value =
   case dependency of
-    SimpleIdentifierDependency identifierString -> identifierString
+    SimpleIdentifierDependency identifierString -> Just identifierString
     DependentArgumentDependency _ identifierStringFor ->
-      identifierStringFor value
-
--- | Choose the string that can represent an identifier before a particular
--- federation member is known. A total underlying value supplies that member;
--- otherwise dependent arguments retain their stable family key.
-identifierDependencyRepresentativeString
-  :: IdentifierDependency
-  -> Maybe CanonicalResult
-  -> String
-identifierDependencyRepresentativeString dependency selectedValue =
-  case dependency of
-    SimpleIdentifierDependency identifierString -> identifierString
-    DependentArgumentDependency familyKey identifierStringFor ->
-      case selectedValue of
-        Just value -> identifierStringFor value
-        Nothing -> familyKey
+      ($ value) <$> identifierStringFor
 
 -- | Constant dependencies agree by identifier string. Dependent dependencies
--- are comparable when they carry the same stable family key.
+-- are comparable when their typed family witnesses agree.
 identifierDependenciesCompatible
   :: IdentifierDependency
   -> IdentifierDependency
@@ -81,9 +70,9 @@ identifierDependenciesCompatible left right =
     (SimpleIdentifierDependency leftString,
       SimpleIdentifierDependency rightString) ->
         leftString == rightString
-    (DependentArgumentDependency leftKey _,
-      DependentArgumentDependency rightKey _) ->
-        leftKey == rightKey
+    (DependentArgumentDependency leftIdentity _,
+      DependentArgumentDependency rightIdentity _) ->
+        leftIdentity == rightIdentity
     _ -> False
 
 -- | Semantic provenance retained after existential Atlas witnesses have been
@@ -188,8 +177,10 @@ data CanonicalResult
       { canonicalIdentifierString :: String
       , canonicalSimpleIdentifierTypeAnnotation :: CanonicalResult
       }
-  | CanonicalDependentArgumentType String CanonicalResult
-  | CanonicalIdentifierStringProjection String CanonicalResult
+  | CanonicalDependentArgumentType
+      DependentArgumentIdentity CanonicalResult
+  | CanonicalIdentifierStringProjection
+      DependentArgumentIdentity CanonicalResult
   | CanonicalAssignment
       { canonicalAssignmentIdentifierString :: String
       , canonicalAssignmentTypeAnnotation :: CanonicalResult
@@ -260,17 +251,22 @@ canonicalResult semantics =
                 identifierString underlyingResult underlyingResult
           | otherwise ->
               CanonicalSimpleIdentifierType identifierString underlyingResult
-        DependentArgumentDependency familyKey _ ->
-          CanonicalDependentArgumentType familyKey underlyingResult
+        DependentArgumentDependency identity _ ->
+          CanonicalDependentArgumentType identity underlyingResult
     IdentifierStringProjectionSemantics dependency underlying isTotal ->
       let underlyingResult = recur underlying
-      in if isTotal
-        then CanonicalAsciiString
-          (identifierDependencyRepresentativeString
-            dependency (Just underlyingResult))
-        else CanonicalIdentifierStringProjection
-          (identifierDependencyRepresentativeString dependency Nothing)
-          underlyingResult
+      in case dependency of
+        SimpleIdentifierDependency identifierString
+          | isTotal -> CanonicalAsciiString identifierString
+          | otherwise -> CanonicalIdentifierStringProjection
+              (DependentArgumentIdentity
+                (CanonicalAsciiString identifierString))
+              underlyingResult
+        DependentArgumentDependency identity identifierStringFor ->
+          case identifierStringFor <*> pure underlyingResult of
+            Just identifierString | isTotal ->
+              CanonicalAsciiString identifierString
+            _ -> CanonicalIdentifierStringProjection identity underlyingResult
     AssignmentSemantics identifierString typeAnnotation givenValue ->
       CanonicalAssignment
         identifierString

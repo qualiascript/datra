@@ -18,7 +18,6 @@ import Datra.TestSupport
   , evaluateClosedWithDeclarations
   , evaluateWithModules
   , renderInterpretedValue
-  , renderSemanticValue
   , runProgram
   )
 import DatraHost (datraDeclaration)
@@ -81,10 +80,6 @@ import DatraTypes.Scope
 import Evaluation.Scope (sourceDependentDeclarationBinding)
 import Evaluation.Scope.DependentDeclarations
   ( dependentDeclarationsForValue )
-import Rendering
-  ( renderInterpretedValueResult
-  , selectValuePresentation
-  )
 import DatraOrdinal
   ( addOrdinals
   , finiteOrdinal
@@ -593,7 +588,6 @@ testClosedInfiniteValuedRange = do
     (interpretedMapCardinality (interpretedMap negativeInfinity) == 2)
   case do
       Types.integerLimitRangeValue
-        renderSemanticValue
         Types.ValuedIntegerRangeKind
         (Types.naturalValue 0)
         positiveInfinity of
@@ -602,7 +596,7 @@ testClosedInfiniteValuedRange = do
     Right closed -> do
       assert "closed infinite valued range has order type omega plus one"
         (interpretedMapFinalOrderType (interpretedMap closed) == ordinal [1, 1])
-      case Types.toStringValue renderSemanticValue closed of
+      case Types.toStringValue closed of
         Left failure ->
           assertFailure ("closed infinite valued range is not canonical: " <> show failure)
         Right _ -> pure ()
@@ -615,7 +609,7 @@ testClosedInfiniteValuedRange = do
         pure
         (Types.eitherValue complement (Types.makeAtlasMap 0 []))
       let signedLimit = Types.makeAtlasMap 2 [closed, complementBranch]
-      case Types.toStringValue renderSemanticValue signedLimit of
+      case Types.toStringValue signedLimit of
         Left failure ->
           assertFailure ("IntLimit representation is not canonical: " <> show failure)
         Right _ -> pure ()
@@ -957,7 +951,7 @@ expectInternalEvalValue source target check = do
   targetValue <- either (fail . show) pure
     (evaluateClosedExpression targetExpression)
   either (fail . show) check
-    (Types.evalValues renderSemanticValue sourceValue targetValue)
+    (Types.evalValues sourceValue targetValue)
 
 expectInternalEvalRejection
   :: String
@@ -970,7 +964,7 @@ expectInternalEvalRejection source target matches = do
   case do
       sourceValue <- evaluateClosedExpression sourceExpression
       targetValue <- evaluateClosedExpression targetExpression
-      Types.evalValues renderSemanticValue sourceValue targetValue of
+      Types.evalValues sourceValue targetValue of
     Left rejection
       | matches rejection -> pure ()
       | otherwise -> fail ("unexpected internal decode rejection: " <> show rejection)
@@ -1082,11 +1076,11 @@ testCanonicalTypes = do
     , "IntValRange"
     ]
   expectSourceValue "canonical function string capability" "Nat -> Nat" $ \value ->
-    case Types.toStringValue renderSemanticValue value of
+    case Types.toStringValue value of
       Left rejection -> fail ("function conversion was rejected: " <> show rejection)
       Right _ -> pure ()
   expectSourceValue "canonical begin block capability" "begin yield 11" $ \value -> do
-    case Types.toStringValue renderSemanticValue value of
+    case Types.toStringValue value of
       Left rejection ->
         fail ("canonical block conversion was rejected: " <> show rejection)
       Right rendered ->
@@ -1096,7 +1090,7 @@ testCanonicalTypes = do
   where
     expectCanonicalType source =
       expectSourceValue (source <> " is canonical") source $ \value ->
-        case Types.toStringValue renderSemanticValue value of
+        case Types.toStringValue value of
           Left rejection -> fail
             (source <> " canonical conversion was rejected: " <> show rejection)
           Right _ -> pure ()
@@ -1657,10 +1651,9 @@ testStringTemplates = do
   case Types.naturalTypeValue of
     Right naturals -> do
       let dependentArgument =
-            Types.dependentArgumentTypeValue "n" (const "same") naturals
+            Types.dependentArgumentTypeValue naturals (const "same") naturals
       assert "dependent argument type carries an injective toString proof"
-        (case Types.toStringValue
-            renderSemanticValue dependentArgument of
+        (case Types.toStringValue dependentArgument of
           Right _ -> True
           Left _ -> False)
     Left rejection ->
@@ -2512,7 +2505,7 @@ testDatraHost = do
     Right value -> pure value
   assertEqual "datra opens through the ordinary declaration-family boundary"
     (Right "_ExpressionBlock")
-    (renderInterpretedValueResult opened)
+    (Types.canonicalValueText opened)
   where
     assertNamedType host name =
       case Types.namedAccessValue host name of
@@ -2521,7 +2514,7 @@ testDatraHost = do
         Right value -> assertEqual
           ("datra named type renders through val: " <> name)
           (Right name)
-          (renderInterpretedValueResult value)
+          (Types.canonicalValueText value)
 
 testPresentationBoundary :: IO ()
 testPresentationBoundary = do
@@ -2547,29 +2540,29 @@ testPresentationBoundary = do
         [DeclarationVal]
         (natural 7)
   assert "val presentation is selected before semantic fallback"
-    (case selectValuePresentation named of
+    (case Types.selectValuePresentation named of
       Right (Types.ValPresentation _) ->
-        renderInterpretedValueResult named == Right "Seven"
+        Types.canonicalValueText named == Right "Seven"
       _ -> False)
   assert "AST presentation is rendered by the AST source renderer"
-    (case selectValuePresentation astOwned of
+    (case Types.selectValuePresentation astOwned of
       Right (Types.ASTPresentation _) ->
-        renderInterpretedValueResult astOwned == Right "9"
+        Types.canonicalValueText astOwned == Right "9"
       _ -> False)
   assert "closed blocks have typed presentation failure"
-    (selectValuePresentation block
+    (Types.selectValuePresentation block
       == Left
         (TemporaryCanonicalPresentationUnavailable
           Types.ExpressionBlockValueKind))
   assert "presentation-less compounds fail eagerly"
-    (case selectValuePresentation containingBlock of
+    (case Types.selectValuePresentation containingBlock of
       Left (TemporaryCanonicalPresentationUnavailable Types.MapValueKind) ->
         True
       _ -> False)
   assert "source declarations use the narrow val evaluation rule"
     (case selectedVal of
       Right selected ->
-        renderInterpretedValueResult selected == Right "Seven"
+        Types.canonicalValueText selected == Right "Seven"
           && Types.interpretedExplicitOrdinal selected
             == Types.interpretedExplicitOrdinal (Types.naturalValue 7)
       Left _ -> False)
@@ -4262,9 +4255,11 @@ testIdentifiers = do
                   (naturalAtOrdinal ordinalValue)
               _ -> "natural"
           source =
-            Types.dependentArgumentTypeValue "n" dependentArgumentString five
+            Types.dependentArgumentTypeValue
+              naturals dependentArgumentString five
           target =
-            Types.dependentArgumentTypeValue "n" dependentArgumentString naturals
+            Types.dependentArgumentTypeValue
+              naturals dependentArgumentString naturals
       case Types.accessValues source (Types.naturalValue 0) of
         Left rejection ->
           fail

@@ -28,9 +28,7 @@ import ModuleInputs (loadRequestedModules)
 import Options.Applicative
 import CanonicalParsing
   ( parseDatraAstLocatedWithSourceName )
-import Rendering
-  ( renderInterpretedValueResult
-  )
+import DatraTypes (canonicalValueText)
 import System.Exit (die)
 import System.FilePath ((</>), takeDirectory)
 
@@ -279,7 +277,7 @@ runCommand commandValue =
         standardLibraryVisibility modules locatedExpression
         >>= either (failWithOutput errorPath . renderDatraError locale) pure
       rendered <- either (failWithOutput errorPath . show) pure
-        (renderInterpretedValueResult interpreted)
+        (canonicalValueText interpreted)
       writeOutput outputPath rendered
     Evaluate input modulePaths outputPath locale
         standardLibraryVisibility -> do
@@ -297,7 +295,7 @@ runCommand commandValue =
         standardLibraryVisibility modules locatedExpression
         >>= either (failWithOutput errorPath . renderDatraError locale) pure
       rendered <- either (failWithOutput errorPath . show) pure
-        (renderInterpretedValueResult evaluated)
+        (canonicalValueText evaluated)
       writeOutput outputPath rendered
     GenerateAst input modulePaths outputPath standardLibraryVisibility -> do
       let errorPath = errorPathFor input [outputPath]
@@ -327,7 +325,7 @@ runCommand commandValue =
         standardLibraryVisibility modules locatedExpression
         >>= either (failWithOutput errorPath . renderDatraError locale) pure
       rendered <- either (failWithOutput errorPath . show) pure
-        (renderInterpretedValueResult interpreted)
+        (canonicalValueText interpreted)
       writeOutput outputPath rendered
 
 errorPathFor :: Input -> [FilePath] -> FilePath

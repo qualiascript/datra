@@ -12,7 +12,6 @@ module Evaluation.Identifier
   , privateIdentifierUnderlying
   , simpleIdentifierTypeValue
   , inferredIdentifierAssignmentValue
-  , identifierStringProjectionValue
   ) where
 
 import AtlasMapFederationExpression
@@ -22,7 +21,7 @@ import AtlasMapFederationExpression
       )
   )
 import Evaluation.Construction (makeAsciiString)
-import Evaluation.Error (InterpretingError)
+import Evaluation.Error (InterpretingError (OperationHasNoEffect))
 import Evaluation.Value
 import DatraLanguage.Identifier (isPrivateIdentifier)
 
@@ -60,45 +59,57 @@ privateIdentifierUnderlying value = do
     else Nothing
 
 dependentArgumentTypeValue
-  :: String
+  :: InterpretedValue
   -> (CanonicalResult -> String)
   -> InterpretedValue
   -> InterpretedValue
-dependentArgumentTypeValue familyKey identifierStringFor =
+dependentArgumentTypeValue familyWitness identifierStringFor underlying =
   makeDependentArgumentTypeValue
-    (DependentArgumentDependency familyKey identifierStringFor)
+    (DependentArgumentDependency
+      (DependentArgumentIdentity
+        (interpretedSemanticResult familyWitness))
+      (Just identifierStringFor))
+    (makeAsciiString
+      (identifierStringFor (interpretedSemanticResult underlying)))
     Nothing
     Nothing
     False
+    underlying
 
 -- | A source-level identifier string expression evaluated with its supplied
 -- specification as contextual @it@.  The already-instantiated federation is
 -- retained for ordinary map access; the family evaluator is retained for
 -- matching against narrower supplied specifications.
 dependentArgumentTemplateTypeValue
-  :: String
-  -> InterpretedValue
+  :: InterpretedValue
   -> (InterpretedValue -> Either InterpretingError InterpretedValue)
   -> InterpretedValue
   -> InterpretedValue
-dependentArgumentTemplateTypeValue familyKey nameFederation nameFamily =
+dependentArgumentTemplateTypeValue nameFederation nameFamily =
   makeDependentArgumentTypeValue
-    (DependentArgumentDependency familyKey (const familyKey))
+    (DependentArgumentDependency
+      (DependentArgumentIdentity
+        (interpretedSemanticResult nameFederation))
+      Nothing)
+    nameFederation
     (Just nameFederation)
     (Just nameFamily)
     True
 
 -- | An identifier whose spelling is selected from an ordinary string
--- federation.  The federation is retained for name admission and inversion;
--- its rendered source remains the stable dependency key.
+-- federation. The evaluated federation is both its name capability and its
+-- typed semantic identity.
 identifierTemplateTypeValue
-  :: String
+  :: InterpretedValue
   -> InterpretedValue
   -> InterpretedValue
-  -> InterpretedValue
-identifierTemplateTypeValue familyKey nameFederation =
+identifierTemplateTypeValue nameFederation =
   makeDependentArgumentTypeValue
-    (DependentArgumentDependency familyKey (const familyKey))
+    (DependentArgumentDependency
+      (DependentArgumentIdentity
+        (interpretedSemanticResult nameFederation))
+      Nothing)
+    nameFederation
     (Just nameFederation)
     (Just (const (Right nameFederation)))
     True
@@ -113,11 +124,13 @@ identifierNameFederationFor
 identifierNameFederationFor identifier supplied =
   case evaluatedIdentifierNameFamily identifier of
     Just nameFamily -> nameFamily supplied
-    Nothing ->
-      Right (makeAsciiString
-        (identifierDependencyStringFor
+    Nothing -> case evaluatedIdentifierNameFederation identifier of
+      Just nameFederation -> Right nameFederation
+      Nothing -> case identifierDependencyStringFor
           (evaluatedIdentifierDependency identifier)
-          (interpretedSemanticResult supplied)))
+          (interpretedSemanticResult supplied) of
+        Just identifierString -> Right (makeAsciiString identifierString)
+        Nothing -> Left OperationHasNoEffect
 
 -- | Select one underlying member of an identifier family without erasing
 -- the identifier that distinguishes that member. Canonical aliases are
@@ -132,14 +145,14 @@ identifierValueAtUnderlying family underlying = do
   isCanonical <- case interpretedSemantics family of
     DependentArgumentTypeSemantics _ _ _ canonical -> Just canonical
     _ -> Nothing
-  nameFederation <- case evaluatedIdentifierDependency identifier of
-    SimpleIdentifierDependency _ ->
-      Just (evaluatedIdentifierNameFederation identifier)
-    DependentArgumentDependency {} ->
-      Just (either (const Nothing) Just
-        (identifierNameFederationFor identifier underlying))
+  identifierStringValue <- either (const Nothing) Just
+    (identifierNameFederationFor identifier underlying)
+  let nameFederation = case evaluatedIdentifierDependency identifier of
+        SimpleIdentifierDependency _ -> Nothing
+        DependentArgumentDependency {} -> Just identifierStringValue
   pure (makeDependentArgumentTypeValue
     (evaluatedIdentifierDependency identifier)
+    identifierStringValue
     nameFederation
     (evaluatedIdentifierNameFamily identifier)
     isCanonical
@@ -152,6 +165,7 @@ simpleIdentifierTypeValue
 simpleIdentifierTypeValue identifierString underlying =
   makeDependentArgumentTypeValue
     (SimpleIdentifierDependency identifierString)
+    (makeAsciiString identifierString)
     Nothing
     Nothing
     True
@@ -172,66 +186,28 @@ inferredIdentifierAssignmentValue identifierString underlying =
       (interpretedSemantics underlying))
     (makeDependentArgumentTypeValue
       (SimpleIdentifierDependency identifierString)
+      (makeAsciiString identifierString)
       Nothing
       Nothing
       True
       underlying)
 
-identifierStringProjectionValue
-  :: EvaluatedDependentArgumentType
-  -> InterpretedValue
-identifierStringProjectionValue evaluated = value
-  where
-    dependency = evaluatedIdentifierDependency evaluated
-    underlying = evaluatedIdentifierUnderlying evaluated
-    underlyingResult = interpretedSemanticResult underlying
-    isTotal = interpretedValueHasTotalMap underlying
-    representativeString =
-      identifierDependencyRepresentativeString
-        dependency
-        (if isTotal then Just underlyingResult else Nothing)
-    representative = makeAsciiString representativeString
-    semantics =
-      IdentifierStringProjectionSemantics
-        dependency
-        (interpretedSemantics underlying)
-        isTotal
-    resultMap =
-      (interpretedMap representative)
-        { interpretedMapComponents = [semantics] }
-    value =
-      makeEvaluatedIdentifierValue
-        structuralDatraType
-        (IdentifierStringProjectionForm evaluated)
-        (IdentifierStringProjectionAtlasMapFederation evaluated)
-        isTotal
-        IndeterminateInterpretedMapLength
-        resultMap
-        semantics
-
 makeDependentArgumentTypeValue
   :: IdentifierDependency
+  -> InterpretedValue
   -> Maybe InterpretedValue
   -> Maybe (InterpretedValue -> Either InterpretingError InterpretedValue)
   -> Bool
   -> InterpretedValue
   -> InterpretedValue
 makeDependentArgumentTypeValue
-    dependency nameFederation nameFamily isCanonical underlying = value
+    dependency identifierStringValue nameFederation nameFamily
+    isCanonical underlying = value
   where
     evaluated = EvaluatedDependentArgumentType
       dependency underlying nameFederation nameFamily
-    underlyingResult = interpretedSemanticResult underlying
     isTotal = interpretedValueHasTotalMap underlying
       && maybe True interpretedValueHasTotalMap nameFederation
-    representativeString =
-      identifierDependencyRepresentativeString
-        dependency
-        (if isTotal then Just underlyingResult else Nothing)
-    identifierStringValue = maybe
-      (makeAsciiString representativeString)
-      id
-      nameFederation
     finalValues =
       appendOrdinalOrderedValues
         (singletonOrdinalOrderedValues identifierStringValue)

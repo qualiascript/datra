@@ -100,7 +100,7 @@ assertStringCapability
   :: InterpretedValue
   -> Assertion
 assertStringCapability value =
-  case toStringValue renderSemanticValue value of
+  case toStringValue value of
     Left rejection ->
       assertFailure ("canonical toString failed: " <> show rejection)
     Right _ -> assertCanonicalRoundTrip value

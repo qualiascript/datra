@@ -6,6 +6,7 @@
 
 module Main (main) where
 
+import Data.List.NonEmpty (NonEmpty (..))
 import AsciiMap
 import qualified AsciiString
 import Atlas
@@ -286,7 +287,6 @@ testEvaluationBoundary = do
           [Types.naturalValue 0, Types.naturalValue 1]
   assert "DatraTypes rejects non-finite operands without AST interpretation"
     (case Types.addValues
-        (const (Right "unreached presentation"))
         nonemptyMap (Types.naturalValue 1) of
       Left
           (Types.FunctionEvaluationFailed
@@ -421,9 +421,9 @@ testDependentDeclarationBranchValue = do
       capture schema = Types.PreparedDependentSlot
         (Just "body") schema schema
       template schema = Types.makeEvaluatedStringTemplate
-        [ Types.EvaluatedStringTemplateLiteral "begin "
-        , Types.EvaluatedStringTemplateCapture 0 schema schema
-        ]
+        ( Types.EvaluatedStringTemplateLiteral "begin " :|
+          [Types.EvaluatedStringTemplateCapture 0 schema schema]
+        )
       branch implementation schema = Types.EvaluatedDependentDeclarationBranch
         (template schema)
         [capture schema]
@@ -464,16 +464,15 @@ testDependentDeclarationBranchValue = do
 testStringConversionInvariant :: IO ()
 testStringConversionInvariant = do
   totalResult <- expectRight "convert total value to string"
-    (Types.toStringValue (const (Right "rendered")) (Types.naturalValue 7))
+    (Types.toStringValue (Types.naturalValue 7))
   stringResult <- expectRight "construct source string"
     (Types.asciiStringValue "already a string")
   identityResult <- expectRight "retain source string"
-    (Types.toStringValue (const (Right "unused")) stringResult)
+    (Types.toStringValue stringResult)
   assert "total values become concrete strings"
     (Types.stringConversionIsIdentity totalResult)
   assert "non-total conversion awaits injective val support"
-    (case Types.toStringValue
-        (const (Right "rendered")) Types.anyTypeValue of
+    (case Types.toStringValue Types.anyTypeValue of
       Left Types.InjectiveValueConstructionNotImplemented -> True
       _ -> False)
   assert "string inputs remain unchanged"
@@ -752,10 +751,9 @@ testGenericIdentifierDisjointness = do
     (Types.eitherValue first second)
   naturalType <- expectRight "construct dependent argument bound"
     Types.naturalTypeValue
-  let family = Types.identifierTemplateTypeValue
-        "generic-disjointness-test" names naturalType
+  let family = Types.identifierTemplateTypeValue names naturalType
       opaque = Types.dependentArgumentTypeValue
-        "opaque-generic-disjointness-test" (const "T") naturalType
+        naturalType (const "T") naturalType
       namedAny = Types.simpleIdentifierTypeValue "T" Types.anyTypeValue
   assert "a named Any remains a dependent argument type"
     (Types.interpretedValueKind namedAny

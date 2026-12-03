@@ -366,16 +366,16 @@ runRewriteStack operations initialEnvironment source =
                   decidePreparedCandidate nodeId search selected prepared
                     captureRejections stack machine
 
-    decidePreparedCandidate nodeId search staleSelected prepared
+    decidePreparedCandidate nodeId search previousSelected prepared
         captureRejections stack machine =
           let candidateEnvironment = candidateContinuationScope
-                (selectedContinuation staleSelected)
-              candidate = selectedStructuralCandidate staleSelected
-              selected = staleSelected
+                (selectedContinuation previousSelected)
+              candidate = selectedStructuralCandidate previousSelected
+              selected = previousSelected
                 { selectedReturnObservation = stackCandidateReturn operations
                     candidateEnvironment candidate
-                    (selectedCaptures staleSelected)
-                    (selectedTypingContext staleSelected)
+                    (selectedCaptures previousSelected)
+                    (selectedTypingContext previousSelected)
                 }
               preparedSearch = search
                 { candidateSearchPhase = CandidatePrepared selected prepared
