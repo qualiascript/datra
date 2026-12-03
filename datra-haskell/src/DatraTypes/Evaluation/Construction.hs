@@ -55,7 +55,6 @@ makeInteger integer
 -- | Construct the semantic two-page presentation of a nonempty ASCII string,
 -- or the canonical empty presentation for an empty string.
 makeAsciiString :: String -> InterpretedValue
-makeAsciiString "Nothing" = makeNothing
 makeAsciiString characters = value
   where
     characterValues =
@@ -186,13 +185,7 @@ mapFromInsertion insertion components =
 makeNothing :: InterpretedValue
 makeNothing = value
   where
-    unitSemantics = MapSemantics 0 []
-    semantics =
-      DependentArgumentTypeSemantics
-        (SimpleIdentifierDependency "Nothing")
-        unitSemantics
-        True
-        True
+    semantics = OptionalAbsentSemantics
     value =
       makeSingletonInterpretedValue
         structuralDatraType

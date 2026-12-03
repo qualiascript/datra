@@ -158,6 +158,9 @@ semanticAccessSource :: ValueSemantics -> AccessSource
 semanticAccessSource semantics =
   case semantics of
     NeverSemantics -> ordinarySource []
+    OptionalAbsentSemantics -> ordinarySource []
+    OptionalPresentSemantics _ -> ordinarySource []
+    BooleanSemantics _ -> ordinarySource []
     CanonicalValueSemantics _ underlying -> semanticAccessSource underlying
     PrimitiveTypeSemantics _ -> ordinarySource []
     FunctionSemantics {} -> ordinarySource []

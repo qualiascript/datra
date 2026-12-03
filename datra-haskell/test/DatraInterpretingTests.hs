@@ -1661,11 +1661,6 @@ testStringTemplates = do
         ]) $ \value ->
     assert "dollar and hash characters produced by holes remain data"
       (renderInterpretedValue value == "\"$4\\#text\"")
-  expectValue "programmatic empty template" (StringTemplate []) $ \value ->
-    assert "an empty template is the empty total ASCII string"
-      ( Types.interpretedValueHasTotalMap value
-        && renderInterpretedValue value == "\"\""
-      )
   assert "errors raised inside a hole are not reported as ambiguity"
     (case evaluateClosedExpression
         (StringTemplate

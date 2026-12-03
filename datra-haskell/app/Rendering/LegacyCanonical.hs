@@ -93,6 +93,9 @@ prettyNonKeywordLegacyCanonicalResult
 prettyNonKeywordLegacyCanonicalResult result =
   case result of
     Types.CanonicalNever -> pure "Never"
+    Types.CanonicalOptionalAbsent -> Nothing
+    Types.CanonicalOptionalPresent _ -> Nothing
+    Types.CanonicalBoolean _ -> Nothing
     Types.CanonicalNamedValue _ -> Nothing
     Types.CanonicalPrimitiveType kind -> pure (pretty (show kind))
     Types.CanonicalFunction input output Nothing -> do

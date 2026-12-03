@@ -19,9 +19,7 @@ module Evaluation.Numerical
   ) where
 
 import DatraLanguage.AST.Operator
-  ( Operator (AdditionOperator, MultiplicationOperator, SubtractionOperator)
-  , operatorPreferredSymbol
-  )
+  ( Operator (AdditionOperator, MultiplicationOperator, SubtractionOperator) )
 import DatraOrdinal
   ( Ordinal
   , finiteOrdinal
@@ -29,6 +27,7 @@ import DatraOrdinal
   )
 import Evaluation.Error
   ( FunctionFailure (NoApplicableFunctionAlternative)
+  , InfinityOperation (InfinityNumericalOperator)
   , InterpretingError (..)
   )
 import Evaluation.Construction
@@ -167,7 +166,7 @@ multiplyIntegerLimits left right =
 
 indeterminate :: Operator -> Either InterpretingError value
 indeterminate =
-  Left . IndeterminateInfinityOperation . operatorPreferredSymbol
+  Left . IndeterminateInfinityOperation . InfinityNumericalOperator
 
 integerLimitSign :: IntegerLimit -> Ordering
 integerLimitSign NegativeInfinity = LT
@@ -338,21 +337,10 @@ integerLimitSemantics semantics =
               NegativeInfinity -> NegativeInfinity)
       | otherwise = Nothing
 
-    absentComplement (MapSemantics 0 []) = True
-    absentComplement
-        (DependentArgumentTypeSemantics
-          (SimpleIdentifierDependency "Nothing")
-          (MapSemantics 0 [])
-          True
-          _) = True
+    absentComplement OptionalAbsentSemantics = True
     absentComplement _ = False
 
-    presentComplement
-        (DependentArgumentTypeSemantics
-          (SimpleIdentifierDependency "Just")
-          (AsciiStringSemantics "Complement")
-          _
-          _) = True
+    presentComplement (OptionalPresentSemantics _) = True
     presentComplement _ = False
 
 -- | Numerical operators first recognize direct numerical values, then view
@@ -476,21 +464,10 @@ optionalComplement semantics =
       flattenEither left <> flattenEither right
     flattenEither member = [member]
 
-    isAbsent (MapSemantics 0 []) = True
-    isAbsent
-        (DependentArgumentTypeSemantics
-          (SimpleIdentifierDependency "Nothing")
-          (MapSemantics 0 [])
-          True
-          _) = True
+    isAbsent OptionalAbsentSemantics = True
     isAbsent _ = False
 
-    isComplement
-        (DependentArgumentTypeSemantics
-          (SimpleIdentifierDependency "Just")
-          (AsciiStringSemantics "Complement")
-          _
-          _) = True
+    isComplement (OptionalPresentSemantics _) = True
     isComplement _ = False
 
 finiteInteger :: NumericalProjection -> Maybe Integer

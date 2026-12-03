@@ -27,6 +27,7 @@ module DatraLanguage.DependentDeclaration
 import DatraLanguage.AST
 import DatraLanguage.AST.Operator (operatorCanonicalSymbol)
 import DatraLanguage.ConcreteSyntax (sourceSpace)
+import Data.List.NonEmpty qualified as NonEmpty
 
 -- | One alternative of a dependent declaration head. The constructor remains
 -- private so the owner, ordinal, and total branch template can only be created
@@ -91,7 +92,8 @@ identifierExpressionBranches identifier = case identifier of
     identifierBranches (OptionalType present) =
       identifierBranches present <> [[]]
     identifierBranches (StringTemplate parts) =
-      foldl appendTemplate [[]] (map interpolationBranches parts)
+      foldl appendTemplate [[]]
+        (map interpolationBranches (NonEmpty.toList parts))
     identifierBranches identifierValue@(IdentifierExpression expressionValue) =
       case expressionValue of
         AsciiStringLiteral literal -> [[stringLiteral literal]]

@@ -224,7 +224,7 @@ data Expression
   | Skip
   | AsciiStringLiteral String
   | NothingLiteral
-  | StringTemplate [StringTemplateInterpolation Expression]
+  | StringTemplate (NonEmpty (StringTemplateInterpolation Expression))
   | IdentifierExpression Expression
   | AtlasMap [Expression]
   | ArgumentativeMap [Expression]
@@ -462,7 +462,7 @@ literalIdentifierName expressionValue = case expressionValue of
   IdentifierExpressionBody (AsciiStringLiteral name) ->
     Just (SimpleIdentifierString name)
   IdentifierExpressionBody (StringTemplate
-      [StringTemplateInterpolation (AsciiStringLiteral name)]) ->
+      (StringTemplateInterpolation (AsciiStringLiteral name) :| [])) ->
     Just (SimpleIdentifierString name)
   _ -> Nothing
 
@@ -512,7 +512,8 @@ data OperatorExpression
   | SkipValue
   | AsciiStringValue String
   | NothingValue
-  | StringTemplateValue [StringTemplateInterpolation OperatorExpression]
+  | StringTemplateValue
+      (NonEmpty (StringTemplateInterpolation OperatorExpression))
   | IdentifierExpressionValue OperatorExpression
   | EmptyMap
   | Sequential (NonEmpty OperatorExpression)
@@ -593,7 +594,7 @@ normalizeExpression Skip = Skip
 normalizeExpression (AsciiStringLiteral value) = AsciiStringLiteral value
 normalizeExpression NothingLiteral = NothingLiteral
 normalizeExpression (StringTemplate parts) =
-  StringTemplate (map normalizeStringTemplateInterpolation parts)
+  StringTemplate (fmap normalizeStringTemplateInterpolation parts)
 normalizeExpression (IdentifierExpression operand) =
   IdentifierExpression (normalizeExpression operand)
 normalizeExpression (AtlasMap expressions) =
@@ -778,7 +779,7 @@ lower Skip = SkipValue
 lower (AsciiStringLiteral value) = AsciiStringValue value
 lower NothingLiteral = NothingValue
 lower (StringTemplate parts) =
-  StringTemplateValue (map lowerStringTemplateInterpolation parts)
+  StringTemplateValue (fmap lowerStringTemplateInterpolation parts)
 lower (IdentifierExpression operand) = IdentifierExpressionValue (lower operand)
 lower (AtlasMap []) = EmptyMap
 lower (AtlasMap expressions) =

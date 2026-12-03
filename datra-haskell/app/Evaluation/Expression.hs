@@ -31,6 +31,10 @@ import DatraTypes.LookupCapture
 import DatraTypes.Resolution
 import DatraTypes.Scope
 import Evaluation.Closure
+import Evaluation.Expression.Map
+import Evaluation.Expression.Protected
+import Evaluation.Expression.Recursion
+import Evaluation.Expression.StringTemplate
 import Evaluation.Identifier
 import Evaluation.Scope
 import Evaluation.Scope.DependentDeclarations
@@ -94,7 +98,6 @@ import Numeric.Natural (Natural)
 import DatraOrdinal
   ( finiteOrdinal
   , naturalAtOrdinal
-  , naturalsBelow
   , omega
   )
 import FoliageMap (foliageMap, foliageMapPositionAt)
@@ -304,104 +307,6 @@ dependentDeclarationFamilyValueForBindings bindings = do
     scoped = case scopeDependentDeclarationLayers scope of
       layer : _ -> dependentDeclarationLayerMembers layer
       [] -> []
-
--- A finite access into a productive recursive map only needs finitely many
--- unfoldings. Both comma concatenation and semicolon sequencing delegate back
--- to their ordinary evaluators after the recursive tail has been removed.
-lazyRecursivePrefix :: Scope -> Expression -> Maybe (Scope, RecursivePrefix)
-lazyRecursivePrefix scope expression = case expression of
-  Fun value -> (scope,) <$> recursivePrefixFor
-    (isContextualDeclarationReference ContextualThis scope) value
-  IdentifierReference (SimpleIdentifierString name) -> do
-    (captured, _, definition) <- declarationDefinitionByName scope name
-    let isSelf value = value == IdentifierReference (SimpleIdentifierString name)
-    prefix <- case definition of
-      Fun value -> recursivePrefixFor
-        (isContextualAccessOf ContextualThis) value
-      value -> recursivePrefixFor isSelf value
-    pure (captured, prefix)
-  _ -> Nothing
-
--- Contextual surface names are ordinary singleton declarations. Productive
--- recursion follows their implementations through the declaration environment
--- instead of recognizing a privileged source spelling.
-isContextualDeclarationReference
-  :: ContextualRole
-  -> Scope
-  -> Expression
-  -> Bool
-isContextualDeclarationReference role scope = go []
-  where
-    go visited expressionValue
-      | isContextualAccessOf role expressionValue = True
-      | IdentifierReference (SimpleIdentifierString name) <- expressionValue
-      , name `notElem` visited
-      , Just (_, _, implementation) <- declarationDefinitionByName scope name =
-          go (name : visited) implementation
-      | otherwise = False
-
-recursivePrefixFor :: (Expression -> Bool) -> Expression -> Maybe RecursivePrefix
-recursivePrefixFor isSelf expression = case expression of
-  MapConcatenation prefix suffix
-    | isSelf suffix -> Just (RecursiveConcatenation prefix)
-  AtlasMap members -> RecursiveAtlasSequence <$> sequencePrefix members
-  MapSequence members -> RecursiveMapSequence <$> sequencePrefix members
-  _ -> Nothing
-  where
-    sequencePrefix members = case reverse members of
-      suffix : reversedPrefix
-        | isSelf suffix
-        , not (null reversedPrefix) -> Just (reverse reversedPrefix)
-      _ -> Nothing
-
-accessRepeatedPrefix
-  :: Scope
-  -> ResolutionStack
-  -> RecursivePrefix
-  -> InterpretedValue
-  -> Either InterpretingError InterpretedValue
-accessRepeatedPrefix captured resolving recursivePrefix insertion = do
-  prefix <- evalInScope captured resolving (prefixExpression recursivePrefix)
-  case (selectionMaximum insertion, naturalAtOrdinal (interpretedMapFinalOrderType (interpretedMap prefix))) of
-    (Just maximumPosition, Just prefixLength)
-      | prefixLength > 0 -> do
-          repeated <- unfold (maximumPosition `div` prefixLength + 1) prefix
-          accessValues repeated insertion
-    _ -> accessValues prefix insertion
-  where
-    prefixExpression (RecursiveConcatenation value) = value
-    prefixExpression (RecursiveAtlasSequence values) = AtlasMap values
-    prefixExpression (RecursiveMapSequence values) = MapSequence values
-
-    unfold copies value = case recursivePrefix of
-      RecursiveConcatenation _ -> repeatValue value copies
-      RecursiveAtlasSequence values ->
-        evalInScope captured resolving (AtlasMap (repeatExpressions copies values))
-      RecursiveMapSequence values ->
-        evalInScope captured resolving (MapSequence (repeatExpressions copies values))
-
-    repeatValue value copies = go copies value
-      where
-        go remaining accumulated
-          | remaining <= 1 = Right accumulated
-          | otherwise = concatenateValues accumulated value >>= go (remaining - 1)
-
-    repeatExpressions copies values = go copies
-      where
-        go remaining
-          | remaining <= 0 = []
-          | otherwise = values <> go (remaining - 1)
-
-selectionMaximum :: InterpretedValue -> Maybe Natural
-selectionMaximum insertion = do
-  count <- naturalAtOrdinal (interpretedMapFinalOrderType (interpretedMap insertion))
-  positions <- traverse selected (naturalsBelow count)
-  pure (if null positions then 0 else maximum positions)
-  where
-    selected position = do
-      value <- interpretedMapValueAt (interpretedMap insertion) (finiteOrdinal position)
-      (_, ordinal) <- interpretedExplicitOrdinal value
-      naturalAtOrdinal ordinal
 
 evalInScope :: Scope -> ResolutionStack -> Interpreter
 evalInScope = evalInScopeWith UnrestrictedReduction
@@ -711,7 +616,8 @@ evalInScopeWith reduction scope resolving expressionValue =
       case lazyRecursivePrefix scope mapOperand of
         Just (captured, prefix) -> do
           insertion <- interpret insertionOperand
-          accessRepeatedPrefix captured resolving prefix insertion
+          accessRepeatedPrefix
+            (evalInScope captured resolving) prefix insertion
         Nothing -> binary accessValues mapOperand insertionOperand
     optionalName
       | Just (present, missing) <-
@@ -1719,72 +1625,6 @@ consumeReduction (ShadowingConsistencyReduction name remaining)
       Right (ShadowingConsistencyReduction name (remaining - 1))
   | otherwise = Left (InconsistentShadowing name)
 
-contextuallySpecify
-  :: InterpretedValue
-  -> InterpretedValue
-  -> Either InterpretingError InterpretedValue
-contextuallySpecify source target =
-  contextuallySpecifyValues source target >>= contextualSpecificationValue
-
-contextualSpecificationValue
-  :: InterpretedValue
-  -> Either InterpretingError InterpretedValue
-contextualSpecificationValue value =
-  case interpretedFederationSpecificationBranches value of
-    Just branches -> do
-      selected <- traverse contextualSpecificationValue branches
-      case selected of
-        first : rest -> do
-          materialized <- foldM eitherValue first rest
-          pure
-            (case interpretedFederationSpecificationSourceValue value of
-              Just source
-                | interpretedSemanticResult source
-                    == interpretedSemanticResult materialized -> source
-              _ -> materialized)
-        [] -> Right value
-    Nothing -> maybe (Right value) contextualSpecificationValue
-      (interpretedSpecificationSourceValue value)
-
-checkedProtectedUnary
-  :: ScopeActivation
-  -> (InterpretedValue -> Either InterpretingError InterpretedValue)
-  -> InterpretedValue
-  -> Either InterpretingError InterpretedValue
-checkedProtectedUnary protection operation value =
-  runProtectedOperationWithContract
-    protection
-    genericOperationResultDecision
-    contextuallySpecify
-    [value] $ \actuals -> case actuals of
-      [actual] -> checkedResult (operation actual)
-      _ -> Right (neverValue, Nothing)
-
-checkedProtectedBinary
-  :: ScopeActivation
-  -> (InterpretedValue
-      -> InterpretedValue
-      -> Either InterpretingError InterpretedValue)
-  -> InterpretedValue
-  -> InterpretedValue
-  -> Either InterpretingError InterpretedValue
-checkedProtectedBinary protection operation left right =
-  runProtectedOperationWithContract
-    protection
-    genericOperationResultDecision
-    contextuallySpecify
-    [left, right] $ \actuals -> case actuals of
-      [actualLeft, actualRight] ->
-        checkedResult (operation actualLeft actualRight)
-      _ -> Right (neverValue, Nothing)
-
-checkedResult
-  :: Either InterpretingError InterpretedValue
-  -> Either InterpretingError (InterpretedValue, Maybe InterpretedValue)
-checkedResult operation = do
-  result <- operation
-  pure (result, Just result)
-
 evaluateLookup
   :: ReductionContext
   -> Scope
@@ -2310,82 +2150,6 @@ buildDeclarationScope activate introducesThis enclosing
                   <> scopeDependentDeclarationLayers contextualBase
             }
   pure (scopeAt finalPosition)
-
-evaluateStringTemplate
-  :: ScopeActivation
-  -> Interpreter
-  -> [StringTemplateInterpolation Expression]
-  -> Either InterpretingError InterpretedValue
-evaluateStringTemplate protection interpret parts = do
-  evaluated <- traverse interpretPart parts
-  case map fst evaluated of
-    [] -> asciiStringValue ""
-    firstValue : remaining -> do
-      result <- foldM concatenateTemplateValues firstValue remaining
-      runProtectedOperation protection [result] $ \actuals ->
-        case actuals of
-          [actual] ->
-            let segments = templateSegments evaluated
-                captures =
-                  [ ()
-                  | EvaluatedStringTemplateCapture {} <- segments
-                  ]
-                templated = templateValue actual
-            in Right
-              (if null captures
-                then templated
-                else withStringTemplatePlan
-                  (makeEvaluatedStringTemplate segments)
-                  templated)
-          _ -> Right neverValue
-  where
-    interpretPart
-        (StringTemplateInterpolation (AsciiStringLiteral value)) =
-      (, Nothing) <$> asciiStringValue value
-    interpretPart (StringTemplateInterpolation expressionValue) = do
-      value <- interpret expressionValue
-      converted <- checkedProtectedUnary protection
-        (toStringValue renderSemanticValue) value
-      pure (converted, Just (captureSchema expressionValue value))
-
-    captureSchema expressionValue value =
-      case captureDescriptor expressionValue of
-        DependentSlot (Just (SimpleIdentifierString name)) _
-          | Just underlying <- identifierUnderlyingValue value ->
-              simpleIdentifierTypeValue name underlying
-        _ -> value
-
-    templateSegments = snd . foldl appendPart (0, [])
-    appendPart (captureIndex, segments) (converted, maybeCaptureSchema) =
-      case maybeCaptureSchema of
-        Nothing ->
-          (captureIndex,
-            segments <>
-              [EvaluatedStringTemplateLiteral (concreteString converted)])
-        Just schema ->
-          case concreteStringValue converted of
-            Just literal ->
-              ( captureIndex
-              , segments <> [EvaluatedStringTemplateLiteral literal]
-              )
-            Nothing ->
-              ( captureIndex + 1
-              , segments <>
-                  [ EvaluatedStringTemplateCapture
-                      captureIndex
-                      schema
-                      (argumentSchemaPositionalDomain
-                        (argumentSchemaFromValue schema))
-                  ]
-              )
-
-    concreteString converted =
-      case concreteStringValue converted of
-        Just value -> value
-        Nothing -> ""
-
-    concatenateTemplateValues left right =
-      checkedProtectedBinary protection concatenateValues left right
 
 dependentDeclarationProjection
   :: ReductionContext
@@ -3180,94 +2944,6 @@ identifierIntermediateValue value =
     Nothing -> case interpretedSpecificationValues value of
       Just (_, intermediate) -> identifierExpectedValue intermediate
       Nothing -> Nothing
-
-buildAtlasMapFromValues
-  :: (Natural -> [InterpretedValue] -> InterpretedValue)
-  -> [Expression]
-  -> [InterpretedValue]
-  -> InterpretedValue
-buildAtlasMapFromValues buildMap expressions values =
-  let nestingDepths =
-        zipWith expressionNestingDepth expressions values
-      mapDepth
-        | null expressions = 0
-        | otherwise = 1 + maximum nestingDepths
-      cardinality
-        | mapDepth == 0 = 0
-        | otherwise = mapDepth + 1
-  in buildMap cardinality (map (coalizeMapMemberAt cardinality) values)
-
-expressionNestingDepth :: Expression -> InterpretedValue -> Natural
-expressionNestingDepth expressionValue value =
-  case expressionValue of
-    AtlasMap _ -> mapNestingDepth
-    MapSequence _ -> mapNestingDepth
-    MapExpansion _ _ -> mapNestingDepth
-    _ -> 0
-  where
-    mapNestingDepth =
-      let cardinality = interpretedMapCardinality (interpretedMap value)
-      in if cardinality == 0 then 0 else cardinality - 1
-
-ensureMapLevel :: Expression -> Expression
-ensureMapLevel expressionValue =
-  case expressionValue of
-    AtlasMap _ -> expressionValue
-    MapSequence _ -> expressionValue
-    MapExpansion _ _ -> expressionValue
-    _ -> AtlasMap [expressionValue]
-
--- The ordinary fixed-point spelling of homogeneous finite Atlas maps.  Both
--- explicit concatenation and an explicitly grouped sequence denote the same
--- functor; recognizing it here prevents construction from forcing its tail.
-recursiveCollectionElement :: RecursiveCollection -> Expression
-recursiveCollectionElement collection =
-  case collection of
-    RecursiveList element -> element
-    RecursiveStream element -> element
-
-recursiveCollection :: Scope -> Expression -> Maybe RecursiveCollection
-recursiveCollection scope expressionValue =
-  case expressionValue of
-    recursiveStep
-      | Just (EitherType empty element, self) <-
-          twoCellMapExpression recursiveStep
-      , isEmptyMapExpression empty
-      , isSelf self -> Just (RecursiveList element)
-    EitherType empty recursiveStep
-      | isEmptyMapExpression empty
-      , Just (element, self) <- twoCellMapExpression recursiveStep
-      , isSelf self -> Just (RecursiveList element)
-    recursiveStep
-      | Just (headExpression, self) <-
-          twoCellMapExpression recursiveStep
-      , isSelf self -> Just (RecursiveStream
-          (requiredStreamElement headExpression))
-    _ -> Nothing
-  where
-    isSelf = isContextualDeclarationReference ContextualThis scope
-    requiredStreamElement headExpression =
-      case headExpression of
-        EitherType empty element
-          | isEmptyMapExpression empty -> element
-        _ -> headExpression
-
-twoCellMapExpression :: Expression -> Maybe (Expression, Expression)
-twoCellMapExpression expressionValue =
-  case expressionValue of
-    MapConcatenation left right -> Just (left, right)
-    MapSequence [first, second] -> Just (first, second)
-    AtlasMap [first, second] -> Just (first, second)
-    SyntaxBoundary inner -> twoCellMapExpression inner
-    _ -> Nothing
-
-isEmptyMapExpression :: Expression -> Bool
-isEmptyMapExpression expressionValue =
-  case expressionValue of
-    AtlasMap [] -> True
-    MapSequence [] -> True
-    SyntaxBoundary inner -> isEmptyMapExpression inner
-    _ -> False
 
 -- Generic bounds form one ordered telescope. Static function signatures use
 -- each binder's upper bound, while invocation repeats the checks with the

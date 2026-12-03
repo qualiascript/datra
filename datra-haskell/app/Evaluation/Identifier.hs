@@ -30,15 +30,6 @@ interpretSimpleDependentArgument
 interpretSimpleDependentArgument protection identifierString typeAnnotation =
   runProtectedOperation protection [typeAnnotation] $ \actuals ->
     case actuals of
-      [actualAnnotation]
-        | identifierString == "False"
-        , interpretedValueKind actualAnnotation == NaturalValueKind
-        , interpretedInteger actualAnnotation == Just 0 ->
-            Right (booleanValue False)
-        | identifierString == "True"
-        , interpretedValueKind actualAnnotation == NaturalValueKind
-        , interpretedInteger actualAnnotation == Just 1 ->
-            Right (booleanValue True)
-        | otherwise -> Right
-            (simpleIdentifierTypeValue identifierString actualAnnotation)
+      [actualAnnotation] -> Right
+        (simpleIdentifierTypeValue identifierString actualAnnotation)
       _ -> Right neverValue

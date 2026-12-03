@@ -19,6 +19,7 @@ module Evaluation.Value.Semantics
 import DatraTypes.FunctionSource (FunctionSource)
 import DatraTypes.ExpressionBlock (ExpressionBlock)
 import DatraTypes.NativeDeclarationHook (NativeDeclarationHook)
+import BooleanType (DatraBoolean)
 import DatraOrdinal (Ordinal)
 import Evaluation.DatraType (PrimitiveType)
 import IntegerRange qualified
@@ -91,6 +92,9 @@ identifierDependenciesCompatible left right =
 -- on ordinary evaluated values.
 data ValueSemantics
   = NeverSemantics
+  | OptionalAbsentSemantics
+  | OptionalPresentSemantics ValueSemantics
+  | BooleanSemantics DatraBoolean
   | CanonicalValueSemantics String ValueSemantics
   | PrimitiveTypeSemantics PrimitiveType
   | FunctionSemantics
@@ -145,6 +149,9 @@ data ValueSemantics
 -- | A normalized, source-independent representation of an evaluated value.
 data CanonicalResult
   = CanonicalNever
+  | CanonicalOptionalAbsent
+  | CanonicalOptionalPresent CanonicalResult
+  | CanonicalBoolean DatraBoolean
   | CanonicalNamedValue String
   | CanonicalPrimitiveType PrimitiveType
   | CanonicalFunction
@@ -198,6 +205,10 @@ canonicalResult :: ValueSemantics -> CanonicalResult
 canonicalResult semantics =
   case semantics of
     NeverSemantics -> CanonicalNever
+    OptionalAbsentSemantics -> CanonicalOptionalAbsent
+    OptionalPresentSemantics underlying ->
+      CanonicalOptionalPresent (recur underlying)
+    BooleanSemantics flag -> CanonicalBoolean flag
     CanonicalValueSemantics name _ -> CanonicalNamedValue name
     PrimitiveTypeSemantics kind -> CanonicalPrimitiveType kind
     FunctionSemantics input output body ->

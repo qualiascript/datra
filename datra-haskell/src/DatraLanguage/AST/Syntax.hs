@@ -56,6 +56,7 @@ import DatraLanguage.AST
   , StringTemplateInterpolation
   , literalIdentifierExpression
   )
+import Data.List.NonEmpty (NonEmpty)
 import Numeric.Natural (Natural)
 import Prelude hiding ((+), (-), (*), (^))
 
@@ -83,7 +84,9 @@ asciiString = AsciiStringLiteral
 nothing :: Expression
 nothing = NothingLiteral
 
-stringTemplate :: [StringTemplateInterpolation Expression] -> Expression
+stringTemplate
+  :: NonEmpty (StringTemplateInterpolation Expression)
+  -> Expression
 stringTemplate = StringTemplate
 
 stringType :: Expression
