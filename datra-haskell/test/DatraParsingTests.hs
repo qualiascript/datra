@@ -5,6 +5,8 @@ module DatraParsingTests (main) where
 
 import Data.Char (chr, toUpper)
 import Data.Either (isLeft)
+import Data.List.NonEmpty (NonEmpty (..))
+import Data.List.NonEmpty qualified as NonEmpty
 import DatraLanguage.AST
   ( Expression (..)
   , DependentDeclaration (..)
@@ -262,8 +264,8 @@ testDependentDeclarationBranchOperations = do
       declaration = DependentDeclaration
         { dependentDeclarationHead = IdentifierExpressionBody
             (EitherType
-              (StringTemplate leftTemplate)
-              (StringTemplate rightTemplate))
+              (testStringTemplate leftTemplate)
+              (testStringTemplate rightTemplate))
         , dependentDeclarationModifierApplications = []
         , dependentDeclarationImplementation = ref "implementation"
         }
@@ -281,7 +283,7 @@ testDependentDeclarationBranchOperations = do
     (map dependentDeclarationBranchHead branches)
   assertEqual "branch templates are derived from the head"
     [leftTemplate, rightTemplate]
-    (map dependentDeclarationBranchTemplate branches)
+    (map (NonEmpty.toList . dependentDeclarationBranchTemplate) branches)
   case branches of
     leftBranch : _ -> do
       assertEqual "branch matcher is derived without implementation semantics"
@@ -294,7 +296,7 @@ testDependentDeclarationBranchOperations = do
         (declarationBranchMatcherPlan leftBranch)
       let descriptor = MapAccess
             (MapAccess
-              (Lookup (StringTemplate leftTemplate))
+              (Lookup (testStringTemplate leftTemplate))
               (EllipsisNatural 0))
             (EllipsisNatural 1)
       assertEqual "dependent syntax applies its ordinary descriptor"
@@ -331,7 +333,7 @@ testDeclarationOwnedRewriting = do
         ]
       declaration = DependentDeclaration
         { dependentDeclarationHead = IdentifierExpressionBody
-            (StringTemplate template)
+            (testStringTemplate template)
         , dependentDeclarationModifierApplications = []
         , dependentDeclarationImplementation = ref "implementation"
         }
@@ -339,7 +341,7 @@ testDeclarationOwnedRewriting = do
       evaluate _ _ = Right anyTypeValue
       expectedDescriptor = MapAccess
         (MapAccess
-          (Lookup (StringTemplate template))
+          (Lookup (testStringTemplate template))
           (EllipsisNatural 0))
         (EllipsisNatural 1)
       expected = FunctionApplication expectedDescriptor (ref "captured")
@@ -424,7 +426,7 @@ testRewriteFunctionBodyScope = do
 testRewriteCompleteFunctionDeclaration :: IO ()
 testRewriteCompleteFunctionDeclaration = do
   let helper = syntaxRule [] "helper"
-      capture name = StringTemplate
+      capture name = testStringTemplate
         [ templateLiteral (name <> " ")
         , StringTemplateInterpolation (ref "_Expr")
         ]
@@ -846,7 +848,7 @@ testAbsentOptionalCaptureContinuation = do
   let name = "optional_continuation"
       outerRule = DependentDeclaration
         { dependentDeclarationHead = IdentifierExpressionBody
-            (StringTemplate
+            (testStringTemplate
               [ templateLiteral (name <> " ")
               , StringTemplateInterpolation
                   (OptionalType
@@ -962,7 +964,7 @@ syntaxRule
   -> DependentDeclaration Expression Expression
 syntaxRule modifiers name = DependentDeclaration
   { dependentDeclarationHead = IdentifierExpressionBody
-      (StringTemplate
+      (testStringTemplate
         [ templateLiteral (name <> " ")
         , StringTemplateInterpolation (natural 1)
         ])
@@ -985,7 +987,7 @@ captureContinuationRuleWithYieldTarget
 captureContinuationRuleWithYieldTarget name target yieldTarget =
   DependentDeclaration
   { dependentDeclarationHead = IdentifierExpressionBody
-      (StringTemplate
+      (testStringTemplate
         [ templateLiteral (name <> " ")
         , StringTemplateInterpolation
             (DependentArgument
@@ -1007,7 +1009,7 @@ captureContinuationCall declaration captured yielded =
   case dependentDeclarationBranches declaration of
     branch : _ ->
       let literalHead = case dependentDeclarationBranchTemplate branch of
-            StringTemplateInterpolation (AsciiStringLiteral name) : _ -> name
+            StringTemplateInterpolation (AsciiStringLiteral name) :| _ -> name
             _ -> error "capture continuation rule has no literal head"
           ruleName = takeWhile (/= ' ') literalHead
       in UnresolvedApplication
@@ -1024,7 +1026,7 @@ deferredCaptureRule
   -> DependentDeclaration Expression Expression
 deferredCaptureRule name targets = DependentDeclaration
   { dependentDeclarationHead = IdentifierExpressionBody
-      (StringTemplate (templateLiteral (name <> " ") : slots targets))
+      (testStringTemplate (templateLiteral (name <> " ") : slots targets))
   , dependentDeclarationModifierApplications = []
   , dependentDeclarationImplementation = natural 0
   }
@@ -1085,7 +1087,7 @@ testStringTemplateParsing = do
   assertTemplateParsed
     "quoted templates retain literal text around shared simple interpolation"
     "\"before %value after\""
-    (StringTemplate
+    (testStringTemplate
       [ templateLiteral "before "
       , StringTemplateInterpolation (ref "value")
       , templateLiteral " after"
@@ -1093,7 +1095,7 @@ testStringTemplateParsing = do
   assertTemplateParsed
     "quoted templates use the shared compound-interpolation parser"
     "\"sum: %(2 + 3)\""
-    (StringTemplate
+    (testStringTemplate
       [ templateLiteral "sum: "
       , StringTemplateInterpolation
           (Addition (ref "2") (ref "3"))
@@ -1101,7 +1103,7 @@ testStringTemplateParsing = do
   assertTemplateParsed
     "quoted-template escapes remain literal text"
     "\"\\%%value\""
-    (StringTemplate
+    (testStringTemplate
       [ templateLiteral "%"
       , StringTemplateInterpolation (ref "value")
       ])
@@ -1145,7 +1147,7 @@ testLiteralTemplateParsing = do
     identifierTemplate (first : remaining) = IdentifierExpression
       (foldl EitherType (stringBranch first) (map stringBranch remaining))
     identifierTemplate [] = error "test identifier template must be nonempty"
-    stringBranch = StringTemplate . foldr prepend []
+    stringBranch = testStringTemplate . foldr prepend []
     prepend
         (StringTemplateInterpolation (AsciiStringLiteral prefix))
         (StringTemplateInterpolation (AsciiStringLiteral suffix) : remaining) =
@@ -1742,7 +1744,7 @@ testDependentDeclarationPrecedence = do
             (sequenceValue "verify")
             (sequenceValue "hard")))
         Nothing)
-    sequenceValue literal = StringTemplate
+    sequenceValue literal = testStringTemplate
       [ templateLiteral (literal <> sourceSpace)
       , StringTemplateInterpolation (ref "_Expr")
       ]
@@ -2040,7 +2042,7 @@ regressionTests = do
       rewritten == FunctionApplication (ref "gate")
         (AtlasMap [ref "x", ref "Int", ref "x"])
     _ -> False
-  let dependentArgumentTemplate = StringTemplate
+  let dependentArgumentTemplate = testStringTemplate
         [ templateLiteral "abc"
         , StringTemplateInterpolation
             (ref "it")
@@ -2682,7 +2684,7 @@ regressionTests = do
   assertAstOutput
     "string template interpolates a compound expression"
     "\"example%(2 + 2)\""
-    (StringTemplate
+    (testStringTemplate
       [ templateLiteral "example"
       , StringTemplateInterpolation
           (Addition (natural 2) (natural 2))
@@ -2690,35 +2692,35 @@ regressionTests = do
   assertParsed
     "simple numeric interpolation has string-template syntax"
     "\"%4\""
-    (StringTemplate [StringTemplateInterpolation (natural 4)])
+    (testStringTemplate [StringTemplateInterpolation (natural 4)])
   assertParsed
     "library names may be simple interpolations"
     "\"%Str\""
-    (StringTemplate [StringTemplateInterpolation (ref "Str")])
+    (testStringTemplate [StringTemplateInterpolation (ref "Str")])
   assertParsed
     "IdenStr is available to string templates"
     "\"%IdenStr\""
-    (StringTemplate [StringTemplateInterpolation (ref "IdenStr")])
+    (testStringTemplate [StringTemplateInterpolation (ref "IdenStr")])
   assertRejected
     "the removed weak interpolation marker is rejected"
     "\"%!Str\""
   assertParsed
     "a question mark after simple interpolation is literal text"
     "\"%Int?\""
-    (StringTemplate
+    (testStringTemplate
       [ StringTemplateInterpolation (ref "Int")
       , templateLiteral "?"
       ])
   assertParsed
     "Maybe interpolation uses an explicit expression"
     "\"%(Maybe Int)\""
-    (StringTemplate
+    (testStringTemplate
       [StringTemplateInterpolation
         (FunctionApplication (ref "Maybe") (ref "Int"))])
   assertParsed
     "an escaped question mark remains text after a simple interpolation"
     "\"%Int\\?\""
-    (StringTemplate
+    (testStringTemplate
       [ StringTemplateInterpolation (ref "Int")
       , templateLiteral "?"
       ])
@@ -2727,16 +2729,16 @@ regressionTests = do
     "\"\\?\""
     (AsciiStringLiteral "?")
   assertParsed "simple interpolation can reference the lexical scope" "\"%abc\""
-    (StringTemplate [StringTemplateInterpolation (IdentifierReference (SimpleIdentifierString "abc"))])
+    (testStringTemplate [StringTemplateInterpolation (IdentifierReference (SimpleIdentifierString "abc"))])
   assertParsed
     "a compact string can itself be interpolated"
     "\"%$abc\""
-    (StringTemplate
+    (testStringTemplate
       [StringTemplateInterpolation (AsciiStringLiteral "abc")])
   assertParsed
     "signed interpolation requires the compound form"
     "\"%(-10)\""
-    (StringTemplate
+    (testStringTemplate
       [StringTemplateInterpolation (Minus (natural 10))])
   assertRejected
     "signed interpolation rejects the simple form"
@@ -2744,7 +2746,7 @@ regressionTests = do
   assertParsed
     "a nested quoted string is one simple interpolation"
     "\"hello, %\"world\"!\""
-    (StringTemplate
+    (testStringTemplate
       [ templateLiteral "hello, "
       , StringTemplateInterpolation (AsciiStringLiteral "world")
       , templateLiteral "!"
@@ -2752,14 +2754,14 @@ regressionTests = do
   assertParsed
     "operators outside parentheses remain template text"
     "\"%2 + 2\""
-    (StringTemplate
+    (testStringTemplate
       [ StringTemplateInterpolation (natural 2)
       , templateLiteral " + 2"
       ])
   assertParsed
     "interpolation comments terminate at the closing parenthesis"
     "\"a%(2 # ignored)b\""
-    (StringTemplate
+    (testStringTemplate
       [ templateLiteral "a"
       , StringTemplateInterpolation (natural 2)
       , templateLiteral "b"
@@ -2767,7 +2769,7 @@ regressionTests = do
   assertParsed
     "interpolation comments terminate at newline without emitting it"
     "\"a%(2 # ignored\n)b\""
-    (StringTemplate
+    (testStringTemplate
       [ templateLiteral "a"
       , StringTemplateInterpolation (natural 2)
       , templateLiteral "b"
@@ -2779,14 +2781,14 @@ regressionTests = do
   assertParsed
     "escaped hashes and percents remain literal template text"
     "\"\\#\\%%4\""
-    (StringTemplate
+    (testStringTemplate
       [ templateLiteral "#%"
       , StringTemplateInterpolation (natural 4)
       ])
   assertAstOutput
     "parentheses inside nested strings do not close interpolation"
     "\"x%(\"a)b\")y\""
-    (StringTemplate
+    (testStringTemplate
       [ templateLiteral "x"
       , StringTemplateInterpolation (AsciiStringLiteral "a)b")
       , templateLiteral "y"
@@ -2794,7 +2796,7 @@ regressionTests = do
   assertAstOutput
     "nested grouping composes inside interpolation"
     "\"x%((2 + 3) * 4)y\""
-    (StringTemplate
+    (testStringTemplate
       [ templateLiteral "x"
       , StringTemplateInterpolation
           (Multiplication
@@ -2889,7 +2891,7 @@ regressionTests = do
     "~\"a\"" (Lookup (AsciiStringLiteral "a"))
   assertAstOutput "lookup retains a string-template operand"
     "~\"arg%Nat\""
-    (Lookup (StringTemplate
+    (Lookup (testStringTemplate
       [ templateLiteral "arg"
       , StringTemplateInterpolation (ref "Nat")
       ]))
@@ -2898,7 +2900,7 @@ regressionTests = do
   assertAstOutput "postfix selection applies to the lookup result"
     "~\"arg%Nat\"[0]"
     (MapAccess
-      (Lookup (StringTemplate
+      (Lookup (testStringTemplate
         [ templateLiteral "arg"
         , StringTemplateInterpolation (ref "Nat")
         ]))
@@ -3183,7 +3185,7 @@ regressionTests = do
     (Subtraction (AsciiStringLiteral "bad") (IdentifierReference (SimpleIdentifierString "name")))
   assertRejected "StandardString rejects unsupported escapes" "\"bad\\t\""
   assertParsed "percent introduces a lexical interpolation" "\"bad%value\""
-    (StringTemplate [templateLiteral "bad", StringTemplateInterpolation (IdentifierReference (SimpleIdentifierString "value"))])
+    (testStringTemplate [templateLiteral "bad", StringTemplateInterpolation (IdentifierReference (SimpleIdentifierString "value"))])
   assertRejected "StandardString rejects the obsolete dollar escape" "\"bad\\$value\""
   assertRejected "StandardString rejects an unterminated literal" "\"bad"
   assertRejected "ASCII strings reject characters outside the ASCII map" "\"λ\""
@@ -3287,7 +3289,7 @@ genExpression =
     , Gen.subterm2 genExpression genExpression ScopedExpression
     , Gen.subterm2 genExpression genExpression
         (\binding result -> FunctionBody [generatedDeclaration binding] result)
-    , Gen.subterm genExpression (StringTemplate . (:[]) . StringTemplateInterpolation)
+    , Gen.subterm genExpression (testStringTemplate . (:[]) . StringTemplateInterpolation)
     , Gen.subterm genExpression IdentifierExpression
     , Gen.subterm2 genExpression genExpression MapExpansion
     , Gen.subterm2 genExpression genExpression SuperEllipsisRange
@@ -3404,7 +3406,7 @@ assertAstSyntax = do
     )
   assert "template rendering delimits a reference before a literal optional suffix"
     ( renderExpression
-        (StringTemplate
+        (testStringTemplate
           [ StringTemplateInterpolation (ref "Int")
           , templateLiteral "?"
           ])
@@ -3454,7 +3456,7 @@ assertIdentifierOperatorAstSyntax = do
     )
   where
     template = IdentifierExpression
-      (StringTemplate
+      (testStringTemplate
         [ templateLiteral "hello"
         , templateLiteral sourceSpace
         , StringTemplateInterpolation (ref "Int")
@@ -3548,6 +3550,14 @@ scopeAccess source name = ScopedExpression source
 
 templateLiteral :: String -> StringTemplateInterpolation Expression
 templateLiteral = StringTemplateInterpolation . AsciiStringLiteral
+
+testStringTemplate
+  :: [StringTemplateInterpolation Expression]
+  -> Expression
+testStringTemplate parts =
+  case NonEmpty.nonEmpty parts of
+    Just nonEmptyParts -> StringTemplate nonEmptyParts
+    Nothing -> error "test attempted to construct an empty string template"
 
 modified :: DeclarationModifier -> Expression -> Expression
 modified modifier expressionValue =

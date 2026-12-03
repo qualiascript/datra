@@ -4,6 +4,7 @@
 
 module DatraInterpretingTests (main) where
 
+import Data.List.NonEmpty qualified as NonEmpty
 import Datra.Interpreter.ClosureCollectorTests (closureCollectorTests)
 import Datra.Interpreter.FunctionTests (functionTests)
 import Datra.Interpreter.DatraTypeLawTests (datraTypeLawTests)
@@ -207,6 +208,14 @@ identifierReference = IdentifierReference . SimpleIdentifierString
 
 templateLiteral :: String -> StringTemplateInterpolation Expression
 templateLiteral = StringTemplateInterpolation . AsciiStringLiteral
+
+testStringTemplate
+  :: [StringTemplateInterpolation Expression]
+  -> Expression
+testStringTemplate parts =
+  case NonEmpty.nonEmpty parts of
+    Just nonEmptyParts -> StringTemplate nonEmptyParts
+    Nothing -> error "test attempted to construct an empty string template"
 
 hostOperator :: String -> [Expression] -> Expression
 hostOperator body arguments =
@@ -1404,7 +1413,7 @@ testStringTemplates = do
       "(\"hello world\" <~ \"hello world\") [0]" $ \value ->
     assert "no synthetic Str capture is introduced"
       (renderInterpretedValue value == "$h")
-  let template = StringTemplate
+  let template = testStringTemplate
         [ templateLiteral "example"
         , StringTemplateInterpolation
             (Addition (natural 2) (natural 2))
@@ -1417,7 +1426,7 @@ testStringTemplates = do
       )
   expectValue
       "numeric interpolation"
-      (StringTemplate [StringTemplateInterpolation (natural 4)]) $ \value ->
+      (testStringTemplate [StringTemplateInterpolation (natural 4)]) $ \value ->
     assert "numeric interpolation produces a string rather than an integer"
       ( interpretedValueKind value == AsciiStringValueKind
         && interpretedInteger value == Nothing
@@ -1425,7 +1434,7 @@ testStringTemplates = do
       )
   expectValue
       "negative interpolation"
-      (StringTemplate
+      (testStringTemplate
         [StringTemplateInterpolation (Minus (natural 10))]) $ \value ->
     assert "compound signed values retain their canonical minus spelling"
       ( interpretedValueKind value == AsciiStringValueKind
@@ -1433,7 +1442,7 @@ testStringTemplates = do
       )
   expectValue
       "string interpolation"
-      (StringTemplate
+      (testStringTemplate
         [ templateLiteral "hello, "
         , StringTemplateInterpolation (AsciiStringLiteral "world")
         , templateLiteral "!"
@@ -1442,7 +1451,7 @@ testStringTemplates = do
       (renderInterpretedValue value == "\"hello, world!\"")
   expectValue
       "empty string interpolation"
-      (StringTemplate
+      (testStringTemplate
         [ templateLiteral "left"
         , StringTemplateInterpolation (AsciiStringLiteral "")
         , templateLiteral "right"
@@ -1451,20 +1460,20 @@ testStringTemplates = do
       (renderInterpretedValue value == "$leftright")
   expectValue
       "map interpolation"
-      (StringTemplate
+      (testStringTemplate
         [StringTemplateInterpolation
           (AtlasMap [natural 1, natural 2])]) $ \value ->
     assert "total maps use their canonical pretty spelling"
       (renderInterpretedValue value == "\"(1; 2)\"")
   expectValue
       "Boolean interpolation"
-      (StringTemplate
+      (testStringTemplate
         [StringTemplateInterpolation (BooleanLiteral True)]) $ \value ->
     assert "non-string total values use canonical source text"
       (renderInterpretedValue value == "$true")
   expectValue
       "single non-total interpolation"
-      (StringTemplate
+      (testStringTemplate
         [StringTemplateInterpolation NaturalType]) $ \value ->
     assert "a non-total hole remains a non-total string federation"
       ( interpretedValueKind value == AsciiStringValueKind
@@ -1473,7 +1482,7 @@ testStringTemplates = do
       )
   expectValue
       "fixed prefix and suffix around a non-total interpolation"
-      (StringTemplate
+      (testStringTemplate
         [ templateLiteral "n="
         , StringTemplateInterpolation NaturalType
         , templateLiteral "."
@@ -1484,7 +1493,7 @@ testStringTemplates = do
       )
   expectValue
       "delimiter-separated non-total interpolations"
-      (StringTemplate
+      (testStringTemplate
         [ StringTemplateInterpolation NaturalType
         , templateLiteral ":"
         , StringTemplateInterpolation NaturalType
@@ -1494,7 +1503,7 @@ testStringTemplates = do
         && not (Types.interpretedValueHasTotalMap value)
       )
   let separatedNaturals =
-        StringTemplate
+        testStringTemplate
           [ StringTemplateInterpolation NaturalType
           , templateLiteral ":"
           , StringTemplateInterpolation NaturalType
@@ -1525,14 +1534,14 @@ testStringTemplates = do
     assert "every member produced by the template is a string"
       (renderInterpretedValue value == "true")
   let booleanTemplate =
-        StringTemplate [StringTemplateInterpolation BooleanType]
+        testStringTemplate [StringTemplateInterpolation BooleanType]
       adjacentBooleans =
-        StringTemplate
+        testStringTemplate
           [ StringTemplateInterpolation BooleanType
           , StringTemplateInterpolation BooleanType
           ]
       optionalIntegerTemplate =
-        StringTemplate
+        testStringTemplate
           [StringTemplateInterpolation (maybeType IntegerType)]
   expectValue
       "\"true\" ~> \"%Bool\""
@@ -1561,7 +1570,7 @@ testStringTemplates = do
       )
   expectValue
       "non-digit delimiter between natural interpolations"
-      (StringTemplate
+      (testStringTemplate
         [ StringTemplateInterpolation NaturalType
         , templateLiteral "-"
         , StringTemplateInterpolation NaturalType
@@ -1570,7 +1579,7 @@ testStringTemplates = do
       (not (Types.interpretedValueHasTotalMap value))
   expectValue
       "natural then arbitrary string separated by a delimiter"
-      (StringTemplate
+      (testStringTemplate
         [ StringTemplateInterpolation NaturalType
         , templateLiteral ":"
         , StringTemplateInterpolation AST.stringType
@@ -1579,7 +1588,7 @@ testStringTemplates = do
       (not (Types.interpretedValueHasTotalMap value))
   expectValue
       "arbitrary string then natural separated by a delimiter"
-      (StringTemplate
+      (testStringTemplate
         [ StringTemplateInterpolation AST.stringType
         , templateLiteral ":"
         , StringTemplateInterpolation NaturalType
@@ -1588,7 +1597,7 @@ testStringTemplates = do
       (not (Types.interpretedValueHasTotalMap value))
   assert "a possible natural digit is not a safe delimiter"
     (case evaluateClosedExpression
-        (StringTemplate
+        (testStringTemplate
           [ StringTemplateInterpolation NaturalType
           , templateLiteral "1"
           , StringTemplateInterpolation NaturalType
@@ -1597,7 +1606,7 @@ testStringTemplates = do
       _ -> False)
   expectValue
       "three delimiter-separated non-total interpolations"
-      (StringTemplate
+      (testStringTemplate
         [ StringTemplateInterpolation NaturalType
         , templateLiteral ":"
         , StringTemplateInterpolation NaturalType
@@ -1608,9 +1617,9 @@ testStringTemplates = do
       (not (Types.interpretedValueHasTotalMap value))
   expectValue
       "nested non-total string template interpolation"
-      (StringTemplate
+      (testStringTemplate
         [StringTemplateInterpolation
-          (StringTemplate
+          (testStringTemplate
             [ templateLiteral "n="
             , StringTemplateInterpolation NaturalType
             ])]) $ \value ->
@@ -1620,7 +1629,7 @@ testStringTemplates = do
       )
   assert "adjacent Nat interpolations have a dedicated ambiguity error"
     (case evaluateClosedExpression
-        (StringTemplate
+        (testStringTemplate
           [ StringTemplateInterpolation NaturalType
           , StringTemplateInterpolation NaturalType
           ]) of
@@ -1628,7 +1637,7 @@ testStringTemplates = do
       _ -> False)
   assert "adjacent Str interpolations are ambiguous"
     (case evaluateClosedExpression
-        (StringTemplate
+        (testStringTemplate
           [ StringTemplateInterpolation AST.stringType
           , StringTemplateInterpolation AST.stringType
           ]) of
@@ -1636,7 +1645,7 @@ testStringTemplates = do
       _ -> False)
   assert "a delimiter cannot disambiguate arbitrary Str values"
     (case evaluateClosedExpression
-        (StringTemplate
+        (testStringTemplate
           [ StringTemplateInterpolation AST.stringType
           , templateLiteral ":"
           , StringTemplateInterpolation AST.stringType
@@ -1656,7 +1665,7 @@ testStringTemplates = do
       fail ("Nat construction was rejected: " <> show rejection)
   expectValue
       "interpolated output is not reparsed"
-      (StringTemplate
+      (testStringTemplate
         [ StringTemplateInterpolation (AsciiStringLiteral "$4")
         , StringTemplateInterpolation (AsciiStringLiteral "#text")
         ]) $ \value ->
@@ -1664,7 +1673,7 @@ testStringTemplates = do
       (renderInterpretedValue value == "\"$4\\#text\"")
   assert "errors raised inside a hole are not reported as ambiguity"
     (case evaluateClosedExpression
-        (StringTemplate
+        (testStringTemplate
           [StringTemplateInterpolation
             (Addition (AsciiStringLiteral "x") (natural 1))]) of
       Left (FunctionEvaluationFailed NoApplicableFunctionAlternative) -> True
@@ -3968,16 +3977,16 @@ testIdentifiers = do
   let contextualIt = contextualAccess ContextualIt
       directName = DependentArgument
         (IdentifierExpressionBody
-          (StringTemplate
+          (testStringTemplate
             [ templateLiteral "x"
             , StringTemplateInterpolation contextualIt
             ]))
         (Just NaturalType)
       nestedEquivalentName = DependentArgument
         (IdentifierExpressionBody
-          (StringTemplate
+          (testStringTemplate
             [ StringTemplateInterpolation
-              (StringTemplate
+              (testStringTemplate
                 [ templateLiteral "x"
                 , StringTemplateInterpolation contextualIt
                 ])
@@ -4376,7 +4385,7 @@ testLocatedRejection = do
               <> "  tipul efectiv al valorii: hartă"
       Right _ -> False)
   let ambiguousTemplate =
-        StringTemplate
+        testStringTemplate
           [ StringTemplateInterpolation NaturalType
           , StringTemplateInterpolation NaturalType
           ]
