@@ -26,6 +26,70 @@ proving the result in Lean, and then porting the same structural argument to a
 LiquidHaskell-friendly first-order proof function. Lean is the reference model
 and regression oracle; LiquidHaskell remains the checker for the Haskell code.
 
+## Remaining-module audit
+
+The [remaining-module audit](LEAN_LIQUIDHASKELL_ALIGNMENT_AUDIT.md) classifies
+all 79 partial and 14 pending manifest entries by their actual completion gate.
+The manifest also contains 42 aligned modules and 1,243 theorem correspondences.
+
+| Remaining work | Partial | Pending | Total |
+| --- | ---: | ---: | ---: |
+| Proof/coverage closure candidates | 64 | 3 | 67 |
+| Checked-contract or assembly work | 15 | 6 | 21 |
+| Identified representation/API repairs | 0 | 5 | 5 |
+| **Total** | **79** | **14** | **93** |
+
+All 14 pending entries additionally need dedicated executable Lean models;
+related abstract mathematics does not replace that work. These are static
+classifications, not completion percentages or a guarantee that the proof
+candidates will require no source changes. Several modules share one underlying
+obligation. Some small helpers and facades may need only a closure review;
+others still need substantial interpretation or observation proofs.
+
+The contract/assembly group includes the outer Charter and Dominion-inclusion
+constructions, their chained/ranked callers, merge/sequence inclusions, and
+remaining pagination/morphism or presheaf law boundaries. Their existing runtime
+algorithms may survive unchanged, but they need checked Haskell refinements,
+evidence propagation or assembly helpers. A Lean theorem about a lower helper
+does not automatically certify an unannotated caller.
+
+The five representation/API repair entries have concrete missing invariants:
+
+- `AtlasConfederation.Internal`: existential component arrows are not tied to
+  the selected source and target tags; component composition accepts unrelated
+  endpoints. The tagged family and merge presentation are also independent.
+  `Semantics.StableAtlasFamily` repeats the latter independence, so aligning
+  those records alone would not connect the presentation to the stated family.
+  Resolve that relation in code on both sides, including the countable-family
+  versus finite-presentation boundary, without rewriting the prose definition.
+- `AtlasFederation.Internal`: separation is supplied as a page/ordinal hint
+  without a checked inequality or no-common-element certificate about the
+  actual components. Distinct tags alone do not establish separation.
+- `StableDataTransversal.Internal`: the Kan-extension representation has no
+  enforced coend relation, and its public eliminator accepts arbitrary consumers
+  of representatives. Add quotient-respecting operations/elimination and prove
+  the extension's universal property, alongside checked presheaf laws.
+- `HorizontalSum.Internal`: raw Day generators are publicly exposed without
+  the coend relation; `horizontalSum` ignores its input presheaf dictionaries.
+  Establish the relation, respectful operations and actual Day/monoidal
+  interpretation. Presheaf laws on free representatives are insufficient.
+- `StableConfederalDataMonoidal.Internal`: unit-returning callbacks do not
+  check the endofunctor/monad laws, unit/join naturality in presheaf arrows, or
+  Fubini coherence. Supply the complete checked law interface. The existing
+  Kleisli bind order itself is not an identified algorithm defect.
+
+These repairs need stronger interfaces or admissibility conditions, not
+necessarily different runtime storage in every case. In addition, the core
+owning-payload bridge remains an explicit contract gate: scalar trace validity
+cannot stand in for agreement of the cached dependent cell. Prove preservation
+through the exposed constructors or strengthen their boundary where needed;
+the audit does not establish that proof additions alone suffice everywhere.
+
+The detailed audit gives all 93 entries exactly once, with source links,
+completion gates and dependencies. Keep manifest statuses unchanged until their
+complete obligations are checked. An ALIGN marker or absence of trust directives
+does not establish semantic alignment.
+
 ## Current state
 
 ### Lean
@@ -2284,7 +2348,8 @@ verification rather than relying on cached results.
 
 ## Definition of done
 
-The alignment is complete when all of the following hold:
+The alignment is complete only when all of the following hold. Removing
+assumptions and checking Yoneda do not replace the remaining obligations.
 
 - Lean definitions cover the actual executable representations, including
   traces, normalization, generative ownership, and symbolic Atlas arrows.
@@ -2299,10 +2364,72 @@ The alignment is complete when all of the following hold:
 - `lake build`, `make verify-liquid`, and `make check-alignment` pass in the pinned toolchain.
 - Derived constructions use the aligned core or have explicit, documented
   bridge theorems showing why the old semantic definition is equivalent.
+- Every remaining audit obligation is discharged, including checked higher-level
+  assembly, the owning-payload bridge, the five representation/API repair areas,
+  and the fourteen missing dedicated executable models. The correspondence
+  manifest records verified coverage and resolves its fully qualified theorem
+  names against the compiled project; its statuses are not promoted from marker
+  counts alone.
+- Primitive executable stable transversals require explicit checked coalition
+  inverse evidence. Derived constructors supply that evidence for their actual
+  forward action; coverage preservation is not treated as providing an inverse
+  and is not implemented by an unbounded search outside the image.
+- Haskell consumers use exposed interfaces. No component imports another
+  component's `Internal` or `LiquidInternal` implementation. Access to private
+  modules stays within the owning component; `LiquidInternal` is consumed only
+  by its owning public root or its own `Internal` assembly. Check the complete
+  import inventory at final validation, including derived callers and fixtures.
+- Lean remains split into cohesive files following the design's component
+  boundaries. `datra.lean` is the entry point, the module directory is
+  `datra-lean`, and `lean-correspondence.json` lives there. Build scripts, imports
+  and documentation use those locations.
+- Once the aligned replacements are established, remove stale Lean definitions,
+  duplicate implementations, obsolete aliases and abandoned scaffolding.
+  Preserve the semantic definitions and bridges still required by the preprint;
+  an abstract specification is not stale merely because an executable model
+  exists alongside it.
+- Remove temporary proof/debug sources, scratch outputs and temporary rejection
+  fixtures, including those produced by failed checks. Retain only intentional
+  project artifacts and the ignored incremental build caches used by the focused
+  workflow; caches are not scratch source files.
 - `make preprint-full` succeeds with the split Lean modules, includes only
   preprint-relevant Lean code, and places code corresponding to the unchanged
   written definitions in each section. Its appendix does not include the entire
-  `Executable` alignment layer. The complete Lean project still builds.
+  `Executable` alignment layer. Audit each section's code against what its
+  nearby definition actually says; fix the code rather than rewriting the
+  written definitions to accommodate it. The complete Lean project still builds.
+- Perform the full preprint build and inspect its selected sources and rendered
+  output once the implementation and cleanup are finished. Do not rebuild the
+  preprint after intermediate proof or source changes.
+- Final runtime validation remains limited to relevant core-library behavior.
+  Do not run parsing/interpreting, CLI or mixed evaluation tests and do not
+  investigate or repair `ModuleRequiresBlock` for this goal. Report the excluded
+  checks explicitly; this restriction does not apply to unrelated work.
+
+## Working requirements for this goal
+
+- Continue implementation on `lean-improvements`. The separately published
+  Haskell-only branch is outside this work; its committed-only extraction rule
+  does not authorize transferring current uncommitted work into it.
+- Give regular status updates during active work, stating the concrete boundary
+  being solved, what has been established and what remains. Distinguish proof
+  closure, checked assembly, missing models and representation repair instead
+  of presenting every partial module as equivalent work.
+- Prefer closing coherent construction boundaries using the checked interfaces
+  already available. Revisit lower-level proofs only when a specific caller
+  obligation requires it; do not restart completed ownership or inverse work
+  merely because its encompassing module remains partial.
+- Use dependency-aware incremental verification and focused binder diagnostics
+  during proof development. Check the completed public boundary and relevant
+  rejection cases once its proof works, and run core runtime tests when behavior
+  changes or a construction is completed. Avoid rebuilding the whole library on
+  each edit, keep one compiler job active, and use separate runtime/proof caches.
+  The commands and cache rules below govern this workflow.
+- Reserve complete-project formal checks and the preprint check for final
+  validation. A failed or omitted check remains visible in the final report;
+  an excluded parser/interpreter test is not retried as alignment work.
+- Audit and documentation updates do not resume a paused implementation goal.
+  Resume implementation only when the user requests it.
 
 ## Main risks and mitigations
 

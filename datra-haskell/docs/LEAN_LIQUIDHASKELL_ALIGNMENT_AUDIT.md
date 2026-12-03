@@ -1,0 +1,281 @@
+# Remaining Lean/LiquidHaskell alignment audit
+
+This is a static audit of every `partial` and `pending` entry in
+[`lean-correspondence.json`](../../datra-lean/lean-correspondence.json), together
+with the relevant Haskell boundaries and Lean definitions. It separates the kind
+of work needed from the manifest's conservative completion status. It does not
+resume implementation or certify the modules by a fresh compiler run.
+
+The inventory contains **42 aligned, 79 partial and 14 pending modules**, and
+**1,243 theorem correspondences**. This audit covers all **93 unfinished entries**.
+Counts are module counts, not percentages of effort or proof completion. Several
+entries are layers of the same abstraction and share one outstanding bridge.
+
+## Classification
+
+- **P — proof/coverage closure candidate:** an existing computation and its
+  relevant checked boundary provide a plausible basis for completion. Remaining
+  work is interpretation, observation equations, proof transfer or a complete
+  declaration-by-declaration closure review. No independent runtime redesign was
+  identified. Some rows may need only a closure review; others need substantial
+  proofs. This is not a claim that every remaining proof is easy or that source
+  edits will be unnecessary.
+- **C — checked-contract/assembly work:** a specific constructor, wrapper or law
+  boundary still needs checked Haskell refinements, evidence propagation or
+  assembly helpers. Existing runtime algorithms may survive unchanged, but
+  adding Lean theorems alone will not close these entries. Failed proofs may
+  expose further representation changes.
+- **R — representation/API repair:** the current interface admits data without
+  an invariant needed by the intended mathematics, or exposes representatives
+  without the required equivalence discipline. A stronger admissibility or
+  elimination interface is necessary. This can sometimes be implemented with
+  refinements/certificates rather than changing the underlying runtime storage.
+- **M — missing dedicated executable Lean model:** an additional requirement on
+  **every pending entry**. Its manifest target has no dedicated counterpart found
+  in `datra-lean/Executable`. Related abstract mathematics and reusable generic
+  models exist, but new executable definitions and their interpretation are
+  needed, not only a theorem over an already matched datatype.
+
+| Manifest status | P | C | R | Total | Also M |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| partial | 64 | 15 | 0 | 79 | 0 |
+| pending | 3 | 6 | 5 | 14 | 14 |
+| **Total** | **67** | **21** | **5** | **93** | **14** |
+
+The P classification is deliberately provisional. A `partial` status does not
+identify a missing theorem, and an ALIGN marker is not evidence that every
+Haskell input satisfies its Lean counterpart's premises. The inventory checker
+checks declarations, markers, imports and trust directives; it does not prove
+semantic equivalence or decide that a module can be marked aligned.
+
+## Concrete repair findings
+
+### Confederation components and presentation
+
+[`AtlasConfederation.Internal`](../src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasConfederation/Internal.hs)
+packages each component arrow existentially. `atlasConfederationHom` accepts a
+per-tag component callback without requiring its endpoints to be the selected
+source component and mapped target component. Component composition accepts any
+two such values, and removes an identity without checking which component it
+belongs to. Typed primitive stable transversals do not repair the lost endpoint
+relationship at this outer boundary. In contrast,
+`Semantics.StableAtlasFamilyHom.component` is dependent on exactly those selected
+components. Checked endpoint evidence or a dependent component package is needed.
+
+There is a separate specification/representation gap: `atlasConfederation`
+accepts the tagged family and merge presentation independently. A nonempty family
+can be paired with the empty presentation; forgetting evaluates only that
+presentation. **The semantic `StableAtlasFamily` repeats this independence.**
+Merely aligning these two records would not establish that the presentation
+actually assembles the stated family. Resolve the relation required by the
+written definition, including how the countable family relates to finite merge
+syntax, and enforce it in code on both sides. This audit does not rewrite the
+written definition or assert that arbitrary countable merging is implementable.
+
+### Federation evidence
+
+[`AtlasFederation.Internal`](../src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasFederation/Internal.hs)
+accepts a function returning `DifferentPageOrderTypes page` or
+`SeparatedCorrespondingPageElements page ordinal`. Neither alternative contains
+or requires evidence about the actual two components. In particular, two tags
+may select the same nonempty singleton Atlas while a constant
+`DifferentPageOrderTypes 0` callback is accepted. Checking that tag ranks differ
+only checks which tags were requested; it does not validate separation.
+`Semantics.IsAtlasFederation` requires an actual ordinal inequality or the
+specified no-common-element property. The public constructor needs checked
+evidence for that property.
+
+### Kan extension and Day convolution
+
+[`StableDataTransversal.Internal`](../src/DatraCore/DataTransformations/DataTransformations/StableDataTransversal/Internal.hs)
+retains a Kan-extension representative and exposes it through
+`withLeftKanExtensionValue` to an arbitrary callback. Its comment requires
+invariance under stable reindexing, but the interface does not enforce this.
+`extendStableDataTransversalToDataTransformation` ignores the supplied presheaf
+action and precomposes only the represented arrow.
+
+Similarly,
+[`HorizontalSum.Internal`](../src/DatraCore/DataTransformations/StableConfederalData/HorizontalSum/Internal.hs)
+represents Day generators, ignores the supplied presheaf dictionaries in
+`horizontalSum`, and has no enforced coend relation. The public `HorizontalSum`
+facade exports `HorizontalSumValue(..)`.
+
+Precomposition can be a lawful action on free representatives. That is
+insufficient to identify its carrier with the Kan extension or Day convolution
+in [`Semantics.lean`](../../datra-lean/Semantics.lean), which uses `lan` and the
+Day-convolution construction. Retaining representatives is possible, but the
+relation, equality discipline and allowed eliminators must respect the quotient;
+the universal property and monoidal structure then need proofs. Simply hiding
+constructors, or proving presheaf identity/composition on raw representatives,
+does not complete this repair.
+
+### Monad law interface
+
+[`StableConfederalDataMonoidal.Internal`](../src/DatraCore/DataTransformations/StableConfederalData/StableConfederalDataMonoidal/Internal.hs)
+stores endofunctor and monad law callbacks returning unrefined `()`. Its unit and
+multiplication are polymorphic families of base-category homs, without checked
+naturality in arrows between presheaves. The supplied Fubini family also needs
+checked naturality/coherence and commutativity. Polymorphic families alone do
+not provide those laws. Define a complete law-bearing API and connect it to the
+repaired horizontal sum. The current Kleisli bind order, `join . fmap continuation
+. computation`, is not itself an identified algorithm defect.
+
+### The remaining core payload gate
+
+There is also an unresolved gate in otherwise advanced partial modules.
+[`PageElementLookup.lean`](../../datra-lean/Executable/PageElementLookup.lean)
+explicitly proves that fully indexed occurrences pass the scalar `traceValid`
+test, while the converse needs agreement of the cached existential payload.
+Matching page, position and trace does not prove that agreement.
+
+Finish the proof that the exposed construction paths retain the necessary
+payload invariant, or strengthen the relevant accepted-cell/constructor boundary
+where they do not. The audit does not establish which of those approaches
+suffices everywhere. This is tracked as C for owning PageElements/Atlas/morphism
+boundaries, not concealed under the P classifications of their scalar helpers.
+
+## Partial modules
+
+Source links identify the inspected Haskell module. The manifest supplies its
+exact Lean target and mapped declarations. Each row records the next closure
+gate, not a claim that every listed observation is currently absent.
+
+| Module | Class | Evidence and completion gate |
+| --- | :---: | --- |
+| [Atlas.Internal](../src/DatraCore/Atlases/Core/Atlas/Internal.hs) | C | Accepted-carrier and presentation contracts exist. Finish the complete dependent-payload interpretation and propagate owning-cell premises through remaining action/coherence assembly; scalar trace validity alone is insufficient. |
+| [Atlas.LiquidInternal](../src/DatraCore/Atlases/Core/Atlas/LiquidInternal.hs) | C | The membership/action package exists. Close its full dependent action and law boundary against the retained owner and accepted carriers; keep this separate from scalar normalization lemmas. |
+| [Atlas.Morphism.Internal](../src/DatraCore/Atlases/Core/Atlas/Morphism/Internal.hs) | C | Symbolic ownership, materialization and complete-image evaluation are checked. Close the remaining carrier/payload interpretation and generic construction boundary; require actual intermediate-owner compatibility, not just matching nominal indices. |
+| [Atlas.Morphism.Evaluation.Internal](../src/DatraCore/Atlases/Core/Atlas/Morphism/Evaluation/Internal.hs) | C | The raw element, pagination and arrow evaluators are unannotated wrappers. Give their results the same ownership, compatibility and action-agreement contracts as the checked materializer/data evaluator. |
+| [Atlas.Morphism.LiquidInternal](../src/DatraCore/Atlases/Core/Atlas/Morphism/LiquidInternal.hs) | C | Primitive law records, normalization and accepted components are checked. Finish the dependent-payload bridge and any remaining identity/composition assembly contracts over the actual owners. |
+| [Chain.Internal](../src/DatraCore/Atlases/Core/Chain/Internal.hs) | P | Checked chain construction, reindexing and index lookup already exist. Close declaration coverage for order/lookup observations and their Chain interpretation; no replacement of the chain representation identified. |
+| [Chain.Sum](../src/DatraCore/Atlases/Core/Chain/Sum.hs) | P | Sum construction has bound, injectivity and surjectivity certificates. Close position, lookup and comparison correspondence for the complete exposed sum operation. |
+| [Consolidation.Core](../src/DatraCore/Atlases/Core/Consolidation/Core.hs) | P | Construction, identity, composition, chosen preimages and transport have contracts. Close the remaining observation/interpretation coverage, preserving the exact chosen preimage as well as forward action. |
+| [DatraOrdinal.Internal](../src/DatraCore/Atlases/Core/DatraOrdinal/Internal.hs) | P | The canonical coefficient algorithms have executable Lean counterparts. Audit remaining arithmetic/comparison/encoding declarations and their normalization equations, rather than treating existing marker coverage as complete. |
+| [DatraOrdinal.Laws](../src/DatraCore/Atlases/Core/DatraOrdinal/Laws.hs) | P | Arithmetic, comparison, subtraction and finite-position proofs are present. Close coverage of the exported laws and their precise domains; no arithmetic algorithm defect identified in this audit. |
+| [Dominion.Internal](../src/DatraCore/Atlases/Core/Dominion/Internal.hs) | P | The checked constructor retains rank and decoder. Close constructor/observation correspondence, including off-image decoder behavior; no carrier redesign identified. |
+| [Folio.Internal](../src/DatraCore/Atlases/Core/Folio/Internal.hs) | P | The nonempty finite spine, padded lookup and public transport have existing models/contracts. Close all exposed lookup/transport observations against the exact stored spine. |
+| [Folio.Presentation](../src/DatraCore/Atlases/Core/Folio/Presentation.hs) | P | Origin/snoc presentation and transport laws are represented. Close constructor/eliminator and interval-transport coverage, including the chosen inverse operations. |
+| [PageElements.Internal](../src/DatraCore/Atlases/Core/PageElements/Internal.hs) | C | Allocation and lookup retain traces and owners. Finish the full owning-payload bridge through public construction/elimination; do not promote a successful scalar trace test into equality of an arbitrary cached dependent cell. |
+| [PageElements.Structure](../src/DatraCore/Atlases/Core/PageElements/Structure.hs) | P | Raw trace, arrow and normalization operations have proofs. Close their full scalar-operation coverage and payload-retention equations; this does not by itself solve the owning-payload gap in PageElements.Internal. |
+| [Pagination.Internal](../src/DatraCore/Atlases/Core/Pagination/Internal.hs) | C | The owning PageElements projection and morphism constructor are checked. Close the public map/coherence/identity/composition wrappers so their observable contracts retain the same owner and action. |
+| [Pagination.LiquidInternal](../src/DatraCore/Atlases/Core/Pagination/LiquidInternal.hs) | C | Arrow-preservation fields and identity/composition proof workers exist. Finish exact map/normalization/identity/composition result contracts and full correspondence; lack of a local ALIGN marker is not itself a missing algorithm. |
+| [AtlasMerge.Internal](../src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasMerge/Internal.hs) | C | Left/right inclusion callbacks still assemble morphisms, inverse and order evidence with unannotated callers and unit callbacks. Supply checked membership, object lookup, inverse, owner and order certificates using the existing merge interpretation. |
+| [AtlasSequence](../src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/AtlasSequence.hs) | C | The top-level Atlas and member-inclusion assemblers still use unannotated callbacks. Connect checked folio/data helpers to exact membership, arrow, inverse, order and Atlas-law obligations. |
+| [AtlasExtent.Internal](../src/DatraCore/Atlases/Derived/AtlasDerived/AtlasExtent/Internal.hs) | P | Cell Dominions, origin-rank insertion and trace evidence are checked. Close full cell/extent interpretation and observation coverage through the public owner-preserving eliminators. |
+| [AtlasTransposal.Internal](../src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransposal/Internal.hs) | P | The native syntax, ownership, inverse and image interfaces are checked. Close remaining pagination/arrow observations and complete representation coverage; caller assembly and the shared payload bridge remain separate dependencies. |
+| [AtlasTransversal.Internal](../src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransversal/Internal.hs) | P | Constructor, coverage, composition and covered-image contracts are checked. Close remaining wrapper/interpretation coverage against those exact retained actions, not a replacement transversal algorithm. |
+| [OrderedAtlasTransposal.Internal](../src/DatraCore/Atlases/Derived/AtlasTransposals/OrderedAtlasTransposal/Internal.hs) | P | Order, owning-domain composition and execution-normalization are checked. Close remaining order/pagination/inverse observations and full interpretation coverage. |
+| [StableAtlasTransversal.Internal](../src/DatraCore/Atlases/Derived/AtlasTransposals/StableAtlasTransversal/Internal.hs) | P | Explicit coalition-inverse evidence, ownership and normalization are checked. Close remaining stable observations and full interpretation coverage; this audit found no reason to replace the repaired inverse design. |
+| [AtlasMap.Internal](../src/DatraCore/Atlases/Derived/Cartography/AtlasMap/Internal.hs) | P | Owner retention, coverage, Hom wrappers and data images are checked. Close complete public observation/full-subcategory correspondence; derived Atlas-map factories are separate assembly obligations. |
+| [AtlasTransversalMap.Internal](../src/DatraCore/Atlases/Derived/Cartography/AtlasTransversalMap/Internal.hs) | P | Underlying-arrow, composition and image/coverage contracts exist. Close projection/inclusion and full-subcategory coverage using those checked wrappers. |
+| [ChainedDominionAtlas](../src/DatraCore/Atlases/Derived/Cartography/ChainedDominionAtlas.hs) | C | chainedDominionInsertionTraversal is an unannotated coaToDomInc caller. Thread the retained target, coalition insertion and component inverse evidence through the completed stable constructor. |
+| [Charter.Data](../src/DatraCore/Atlases/Derived/Cartography/Charter/Data.hs) | P | Allocation-facing membership, rank, decoder, normalized map and coverage operations are checked. Close full declaration/interpretation coverage and exact observation equations; the outer Charter construction is tracked separately. |
+| [RankedDominionAtlas](../src/DatraCore/Atlases/Derived/Cartography/RankedDominionAtlas.hs) | C | rankedDominionInsertionTraversal is an unannotated coaToDomInc caller. Transfer the checked ranked coalition/component inverse and retained target into its stable assembly contract. |
+| [TotalAtlasMap.Internal](../src/DatraCore/Atlases/Derived/Cartography/TotalAtlasMap/Internal.hs) | P | Singleton construction, owner-restricted totality and elimination are checked and interpreted. Expose the exact Haskell construction/observation equation, including the selected accepted datum; no singleton representation repair identified. |
+| [Coalition.Internal](../src/DatraCore/Atlases/Derived/Coalitions/Coalition/Internal.hs) | P | Coalizing identity/composition and complete inverse observations have contracts. Close the complete functor/interpretation inventory over canonical, owning coalition values. |
+| [Coalition.Element.Internal](../src/DatraCore/Atlases/Derived/Coalitions/Coalition/Element/Internal.hs) | P | This is the private raw carrier and code-based observations. Close its correspondence to canonical certified elements through Coalition.Element.Data; do not claim arbitrary raw records satisfy the certified laws. |
+| [DomanialInclusion.Internal](../src/DatraCore/Atlases/Derived/Coalitions/DomanialInclusion/Internal.hs) | C | coaToDomInc and higher functor/hom-equivalence assembly are unannotated. Connect canonical-origin elimination to the checked primitive, then inverse/order/coverage/stable certificates and both hom maps. |
+| [DomanialInclusion.LiquidInternal](../src/DatraCore/Atlases/Derived/Coalitions/DomanialInclusion/LiquidInternal.hs) | P | The constant-origin and coalition insertion/equivalence helpers have checked contracts. Close their complete retained-owner/forward/inverse correspondence; the outer hom construction belongs to DomanialInclusion.Internal. |
+| [DataTransformation.Internal](../src/DatraCore/DataTransformations/DataTransformations/DataTransformation/Internal.hs) | C | The generic presheaf core and primitive natural constructor are checked. Finish symbolic Hom naturality/category and Yoneda-map wrapper contracts, retaining their actual presheaf actions through identity/composition. |
+| [Charter.Internal](../src/DatraCore/Atlases/Derived/Cartography/Charter/Internal.hs) | C | chartCounit still needs its outer exact-image coverage contract; chartMorphism/chartHom, unit, lift/lower and hom-equivalence assembly need their own contracts. Instantiate existing image/owner lemmas instead of assuming checked lower helpers certify these callers. |
+| [AtlasMerge.Resolution](../src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasMerge/Resolution.hs) | P | Native component resolution has checked trace/tag/page-position observations. Close all resolver correspondence and owning-input coverage needed by inclusion assembly. |
+| [AtlasSequence.Resolution](../src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/Resolution.hs) | P | Native sequence cell resolution has checked callbacks. Close full tag/member/trace observation and interpretation coverage before using it in member inclusions. |
+| [PageElements.TraceChain](../src/DatraCore/Atlases/Core/PageElements/TraceChain.hs) | P | Trace-chain construction, membership and transport helpers are checked. Close the complete scalar-trace/lookup interpretation; this is not certification of an arbitrary existential cell payload. |
+| [AtlasMerge.Page](../src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasMerge/Page.hs) | P | Page-chain encoding/decoding, transitions and position equations have checked helpers. Close the remaining native page/transition correspondence to the merge model. |
+| [AtlasMerge.Action](../src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasMerge/Action.hs) | P | The raw merge Atlas action and its presentation laws are checked. Close full action/observation coverage; do not reopen this assembly merely because AtlasMerge.Internal inclusions are unfinished. |
+| [PageElements](../src/DatraCore/Atlases/Core/PageElements/PageElements.hs) | P | The facade's own allocation/lookup/normalization functions have contracts. Close public-interface coverage and prove retained observations without exposing private constructors. |
+| [Atlas](../src/DatraCore/Atlases/Core/Atlas/Atlas.hs) | P | The facade exports checked ownership, accepted insertion and image operations. Close the complete public-observation inventory; core payload and derived assembly obligations remain in their owning modules. |
+| [Pagination](../src/DatraCore/Atlases/Core/Pagination/Pagination.hs) | P | The facade preserves the allocated PageElements owner. Close public constructor/observation coverage after the internal morphism-wrapper contracts are complete. |
+| [Chain](../src/DatraCore/Atlases/Core/Chain/Chain.hs) | P | The public spine/chain interface has checked construction. Close public observation coverage against the retained order and lookup operations. |
+| [Dominion](../src/DatraCore/Atlases/Core/Dominion/Dominion.hs) | P | Constructor and checked rank lookup preserve the original functions. Close public lookup/decoder observations, including rejected candidates and off-image results. |
+| [AtlasExtent](../src/DatraCore/Atlases/Derived/AtlasDerived/AtlasExtent/AtlasExtent.hs) | P | The public cell/extent wrappers carry owning evidence. Close facade observations and their relation to the existing cell-Dominion model. |
+| [Coalition.Element.Data](../src/DatraCore/Atlases/Derived/Coalitions/Coalition/Element/Data.hs) | P | Canonical construction, reconstruction, rank round trips and owner-aware transport are checked. Close the complete canonical-carrier interpretation and public observation inventory. |
+| [AtlasCoveredPageElement](../src/DatraCore/Atlases/Derived/AtlasDerived/AtlasCoveredPageElement/AtlasCoveredPageElement.hs) | P | The public covered-element interface preserves owning coverage and dependent input observations. Close its complete construction/elimination and normalization correspondence. |
+| [NaturalEncoding](../src/DatraCore/Atlases/Core/NaturalEncoding.hs) | P | Pair/unpair and list encode/decode laws are checked. Close the encoding inventory and ordinal integration; no change to the pairing algorithm identified. |
+| [Charter.Allocation](../src/DatraCore/Atlases/Derived/Cartography/Charter/Allocation.hs) | P | Generative allocation retains its presentation, owner and supplied data action. Close all allocation/observation correspondence used by the higher Charter assembly. |
+| [Charter.LiquidInternal](../src/DatraCore/Atlases/Derived/Cartography/Charter/LiquidInternal.hs) | P | chartCoverageWitness and chartAtlasMap have checked construction contracts. Close the exact owner, witness and public observation coverage; chartCounit is a different boundary. |
+| [Atlas.Construction](../src/DatraCore/Atlases/Core/Atlas/Construction.hs) | P | Fixed recipes have a checked class-method construction contract. Close correspondence for the retained recipe/presentation and its consumers. |
+| [PageElements.Construction](../src/DatraCore/Atlases/Core/PageElements/Construction.hs) | P | The class method has a checked fixed-folio contract. Close the public allocation/retained-folio correspondence. |
+| [DomanialInclusion.Data](../src/DatraCore/Atlases/Derived/Coalitions/DomanialInclusion/Data.hs) | P | Constant carrier rank, raw decoder and identity insertion are checked. Close all forward/inverse observation coverage without silently filtering the original decoder. |
+| [DomanialInclusion.Presentation](../src/DatraCore/Atlases/Derived/Coalitions/DomanialInclusion/Presentation.hs) | P | The one-page predicate action and four Atlas presentation laws are checked. Close their allocation/action interpretation and exact retained observations. |
+| [AtlasMap](../src/DatraCore/Atlases/Derived/Cartography/AtlasMap/AtlasMap.hs) | P | The public facade retains the constructed Atlas map. Close public observation coverage using the existing checked owner/coverage interface. |
+| [Coalition.Action](../src/DatraCore/Atlases/Derived/Coalitions/Coalition/Action.hs) | P | The checked mapping worker preserves the actual coverage target and canonicalization. Close full forward-action interpretation and observations over owning input coverage. |
+| [ChainedDominionAtlas.Presentation](../src/DatraCore/Atlases/Derived/Cartography/ChainedDominionAtlas/Presentation.hs) | P | The two-page presentation, compatibility, normalization and Atlas laws are checked. Close complete presentation/action correspondence. |
+| [ChainedDominionAtlas.Owner](../src/DatraCore/Atlases/Derived/Cartography/ChainedDominionAtlas/Owner.hs) | P | The owner handle retains the supplied chain, Dominion and presentation through allocation. Close exact constructor/observer correspondence. |
+| [ChainedDominionAtlas.Canonical](../src/DatraCore/Atlases/Derived/Cartography/ChainedDominionAtlas/Canonical.hs) | P | Canonical recipe, pagination and owner construction have contracts. Close their public observation and interpretation coverage. |
+| [ChainedDominionAtlas.Coverage](../src/DatraCore/Atlases/Derived/Cartography/ChainedDominionAtlas/Coverage.hs) | P | Region/extent coverage and Atlas-map construction are checked. Close complete coverage-witness and retained-owner correspondence. |
+| [ChainedDominionAtlas.Coalition](../src/DatraCore/Atlases/Derived/Cartography/ChainedDominionAtlas/Coalition.hs) | P | Canonical coalition construction, reconstruction and insertion have contracts. Close full carrier and inverse observations; the outer insertion traversal is a separate C entry. |
+| [AtlasTransposal.Element.Internal](../src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransposal/Element/Internal.hs) | P | This small private raw carrier has no separate executable algorithm. Close its representation correspondence through the checked Element interface; do not require duplicate law workers in the carrier module. |
+| [AtlasTransposal.Action](../src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransposal/Action.hs) | P | Owner-dependent forward/inverse actions and compatible composition have contracts. Close their full raw-versus-certified interpretation and observation coverage. |
+| [AtlasTransposal.Objects](../src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransposal/Objects.hs) | P | Materialized object packages retain owners, domains and object-map agreement. Close their complete construction/elimination correspondence under the actual compatibility premises. |
+| [AtlasTransposal](../src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransposal/AtlasTransposal.hs) | P | The public native facade carries the checked owning/image contracts. Close full exported-observation coverage without duplicating the private implementation's proofs. |
+| [Atlas.Witness.Internal](../src/DatraCore/Atlases/Core/Atlas/Witness/Internal.hs) | P | Construction/elimination retain the complete owner and explicit index evidence. Close witness observation coverage, including the cross-carrier owner agreement laws already provided. |
+| [Atlas.Witness](../src/DatraCore/Atlases/Core/Atlas/Witness.hs) | P | The public witness interface exports the checked retained-owner laws. Close the facade inventory and source/target witness observations. |
+| [AtlasTransposal.Syntax.Internal](../src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransposal/Syntax/Internal.hs) | P | Native syntax normalization, ownership and execution equations are checked. Close the entire syntax/interpretation inventory over compatible trees. |
+| [AtlasTransposal.Primitive.Internal](../src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransposal/Primitive/Internal.hs) | P | The primitive-from-action constructor retains exact owners, Hom and inverse. Close its full interpretation under the supplied object-action and owner agreements; callers must establish those premises. |
+| [OrderedAtlasTransposal](../src/DatraCore/Atlases/Derived/AtlasTransposals/OrderedAtlasTransposal/OrderedAtlasTransposal.hs) | P | The facade preserves checked order and owning data-image behavior. Close public observations against the internal ordered-action model. |
+| [Atlas.Materialization](../src/DatraCore/Atlases/Core/Atlas/Materialization.hs) | P | The public materializer retains structural source/target observations. Close complete facade correspondence under compatibility and source-owner agreement. |
+| [Atlas.Morphism.Data](../src/DatraCore/Atlases/Core/Atlas/Morphism/Data.hs) | P | Dependent images and accepted forward/inverse observations are checked. Close complete packet-retention and interpretation coverage; callers still need their accepted-input premises. |
+| [Atlas.Morphism](../src/DatraCore/Atlases/Core/Atlas/Morphism.hs) | P | The exposed primitive-action interface retains owners, callbacks and laws. Close facade observation coverage rather than bypassing it through LiquidInternal. |
+| [Charter.Counit](../src/DatraCore/Atlases/Derived/Cartography/Charter/Counit.hs) | P | The ordered counit, complete dependent image and cached coverage helpers are checked. Finish their application/owner transport proof as needed by chartCounit; this module's helpers do not certify the outer transversal constructor. |
+| [Atlas.Morphism.Index](../src/DatraCore/Atlases/Core/Atlas/Morphism/Index.hs) | P | Identity/type-equality transport retains complete values at matching carriers. Close all index-transport observations needed by dependent image assembly. |
+| [OrderedAtlasTransposal.Action](../src/DatraCore/Atlases/Derived/AtlasTransposals/OrderedAtlasTransposal/Action.hs) | P | The ordered-action wrapper has normalization and execution equations. Close complete forward/inverse/path and primitive-image observation coverage. |
+| [AtlasTransversal.Image](../src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransversal/Image.hs) | P | Covered application/index transport and exact image retention are checked. Finish source-owner observation across the transported counit input and connect the cached witness to that exact image in Charter.Internal. |
+
+## Pending modules
+
+All rows additionally require **M**: a dedicated executable Lean model and its
+interpretation. P here means that no independent Haskell algorithm/API repair
+was identified, not that the Lean implementation already exists.
+
+| Module | Class | Evidence and completion gate |
+| --- | :---: | --- |
+| [AtlasConfederation.Internal](../src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasConfederation/Internal.hs) | R + M | Existential component arrows are not tied to the selected source/target tags, and component composition accepts unrelated endpoints. Repair that boundary. Also resolve the family/merge-presentation relation in both models; currently their fields are independent. |
+| [AtlasFederation.Internal](../src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasFederation/Internal.hs) | R + M | A page/ordinal hint is accepted as separation without a proof about either actual component. Introduce checked separation evidence tied to the two components and the written predicate. |
+| [AtlasMapFederation.Internal](../src/DatraCore/DataTransformations/DataTransformationMaps/AtlasMapFederation/Internal.hs) | C + M | The wrapper combines a federation, canonical forgetting and a map witness. Require the exact retained federation/forgotten object and navigation-owner contracts after federation and Kan-extension repairs. |
+| [DataTransformationMap.Internal](../src/DatraCore/DataTransformations/DataTransformationMaps/DataTransformationMap/Internal.hs) | C + M | The rank-polymorphic callback returns an AtlasMap at the same nominal object. Require the actual navigation owner and underlying presheaf action to agree, then prove the full-subcategory/expedition observations. |
+| [Expedition.Internal](../src/DatraCore/DataTransformations/DataTransformationMaps/Expedition/Internal.hs) | C + M | expedition forwards a checked navigation inverse, but expeditionFromNavigation pairs a map and navigation directly. Establish actual representing-owner agreement and retained-observer contracts. |
+| [Navigation.Internal](../src/DatraCore/DataTransformations/DataTransformationMaps/Navigation/Internal.hs) | P + M | The constructor already requires a checked pointwise left inverse. Build its executable model and prove interpretation into semantic Mono, plus constructor/eliminator observations; do not assume every semantic mono has an executable partial inverse. |
+| [DataTransversal.Internal](../src/DatraCore/DataTransformations/DataTransformations/DataTransversal/Internal.hs) | C + M | Identity/composition/naturality callbacks are only unrefined unit functions. Add checked law packages tied to the stored actions, and model the presheaf/Hom syntax. An indexed value-family refactor may help but is not established as mandatory by this audit. |
+| [StableDataTransversal.Internal](../src/DatraCore/DataTransformations/DataTransformations/StableDataTransversal/Internal.hs) | R + M | In addition to unchecked presheaf laws, the purported Kan extension exposes unrestricted representatives and has no enforced coend relation. Supply quotient-respecting equality/elimination and the extension universal property. |
+| [HorizontalSum.Internal](../src/DatraCore/DataTransformations/StableConfederalData/HorizontalSum/Internal.hs) | R + M | The public value constructor exposes Day generators, with no enforced coend relation; horizontalSum ignores both presheaf dictionaries. Define the relation, respectful operations/elimination and Day interpretation, including the required monoidal structure. |
+| [StableConfederalData.Internal](../src/DatraCore/DataTransformations/StableConfederalData/StableConfederalData/Internal.hs) | C + M | Presheaf/Hom law callbacks and representable/restriction assemblies are unrefined. Add checked packages and exact singleton-family/owner contracts; forgetting also depends on the repaired stable Kan extension. |
+| [StableConfederalDataKleisli.Internal](../src/DatraCore/DataTransformations/StableConfederalData/StableConfederalDataKleisli/Internal.hs) | P + M | The wrapper and composition implement join after fmap after the first arrow. Once the monad is lawful, model them and prove category/evaluation equations; no independent composition algorithm defect identified. |
+| [StableConfederalDataKleisli.Syntax](../src/DatraCore/DataTransformations/StableConfederalData/StableConfederalDataKleisli/Syntax.hs) | P + M | ProgramResult retains the target and passes the same supplied monad through composition. Model and prove run/return/sequence equations, retaining intermediate objects; correctness depends on the repaired monad interface. |
+| [StableConfederalDataMonoidal.Internal](../src/DatraCore/DataTransformations/StableConfederalData/StableConfederalDataMonoidal/Internal.hs) | R + M | Endofunctor/monad laws are unrefined unit callbacks; unit/join families lack checked naturality in presheaf arrows and Fubini lacks checked coherence. Strengthen the law-bearing API and model the resulting lawful monad; bind's evaluation order itself is standard. |
+| [AtlasHorizontalSum.Internal](../src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasHorizontalSum/Internal.hs) | C + M | Either reindexing gives the expected braider/associator/unitors. Certify each selected component's actual endpoints through the repaired confederation API, then prove inverse, naturality and coherence laws. |
+
+## Dependency order and closure rules
+
+1. Close the current Charter exact-image/source-owner proof and the outer
+   counit contract, then Charter's remaining maps, unit and hom equivalence.
+   Complete Dominion-inclusion assembly and its chained/ranked callers using
+   the existing checked lower components.
+2. Resolve the core owning-payload gate and remaining pagination/morphism
+   boundary coverage. Reuse public contracts; do not repeat already completed
+   native/ordered/stable ownership work or reopen the explicit inverse design.
+3. Finish merge/sequence inclusion assembly. Repair confederation component
+   endpoints and settle its presentation relation before dependent horizontal
+   and confederal constructions.
+4. Build checked data-transversal/confederal law packages and their executable
+   Lean models. Navigation/expedition/map work can proceed against the checked
+   presheaf core, retaining actual owner/action relationships.
+5. Repair federation evidence, Kan extension and Day convolution, then the
+   monad interface. Prove the dependent forgetting, federation-map and Kleisli
+   results against those repaired interfaces.
+6. Close P entries in coherent dependency groups. Review every exposed
+   declaration and its premises before changing manifest status. Do not add a
+   duplicate proof solely to give a private carrier or facade another marker.
+
+For each completed boundary, the relevant evidence is the executable Lean
+interpretation, a checked Haskell public contract, and focused positive/rejection
+checks where a misuse must be excluded. Module counts do not prescribe one test
+suite or one independent feature per row.
+
+This audit changes documentation only. It does not change manifest coverage,
+implement repairs, or run Lean/LiquidHaskell, runtime, parser/interpreter or
+preprint builds. Implementation remains paused. Existing validation results in
+the alignment plan are not new results from this audit. The public-import rule
+remains in force; no source imports are changed here. The final preprint check
+remains deferred until implementation is finished, and its content must contain
+only the Lean relevant to the preprint, not the entire executable layer.
