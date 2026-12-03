@@ -216,9 +216,18 @@ ordering.
 
 ### Capture descriptors and dependent binding
 
-The matcher owns `DeclarativeCapture`, while declaration evaluation separately
-reconstructs the same source descriptor in `captureExpression`. These two
-decoders can disagree about `SyntaxBoundary`, names, and annotations.
+The source-descriptor duplication has been removed. `captureDescriptor` now
+produces one `DependentSlot Expression`, and both `DeclarativeCapture` matching
+and declaration evaluation consume that slot. `SyntaxBoundary` removal, the
+optional binder name, and the target annotation therefore have one owner.
+
+This is deliberately only the source half of the unification. After target
+evaluation, declaration captures still become `EvaluatedDeclarationCapture`,
+while dependent arguments compile independently into `ArgumentSchema`. Those
+representations still duplicate positional-domain derivation, slot projection,
+supplied-value preparation, and named-binding extraction. Do not widen the
+source descriptor into a second evaluated schema representation; replace both
+evaluated paths with the neutral prepared slot described below.
 
 Declaration call preparation and implementation binding also build equivalent
 ordered schemas twice:
@@ -249,7 +258,11 @@ the presented value data. Evaluation must use the applicable semantic
 operation directly: canonical-form inspection for types, explicit string
 conversion for names, and retained insertions for reversible `val` naming.
 The legacy renderer remains only while a value producer has not yet migrated
-to one of the two owners.
+to one of the two owners. Its producer-by-producer migration and deletion are
+stage 11 work: do not intermingle that broad presentation cutover with the
+runtime-identity, capture-state, or stack-transition stages. Earlier stages may
+remove semantic uses of rendering, but they retain the explicitly fallible WIP
+presentation boundary until stage 11.
 
 ## Codebase-wide deletion ledger
 
@@ -353,30 +366,21 @@ and reverse recovery must share the same prepared slots and witnesses. Delete
 the five distributed helpers above and every path that turns a render/parse
 round trip into semantic authority.
 
-### Interpolation constructors as duplicated type evidence
+### Interpolation target evidence
 
-The former `ValueString` path was stale more broadly than its use with
-`_Expr` or `_Block`. Renaming its unresolved case to `FederationString` removed
-the misleading value/source collision, and `specializeStringExpression` now
-consults an evaluated target instead of those literal identifiers. However,
-the representation still starts with a generic interpolation constructor and
-then retags it as `ExpressionString`, `BlockString`, or another syntax category.
-That tag duplicates the evaluated schema and can remain unspecialized or become
-stale when the schema is normalized, deferred, or replaced.
+Interpolations now retain either literal text or one `TypedString` carrying
+the evaluated target and converted payload. There is no unresolved value-string
+variant, post-evaluation retagging function, or parallel constructor for each
+syntax category. `%_Expr`, `%_Block`, aliases, and structurally composed syntax
+targets therefore keep the actual evaluated type at the interpolation boundary
+instead of recovering behavior from a literal identifier or duplicate tag.
 
-Compile each interpolation to a prepared slot from the target's canonical
-semantic form. The slot owns either an explicit string-conversion capability
-or a structural syntax-capture capability parameterized by `SyntaxCategory`;
-optional and list structure is normalized generically around that capability.
-This preserves an evaluator form for `%_Expr` captures without depending on
-the spelling `_Expr`: aliases and other types with the same canonical form
-select the same capability.
-
-After both template matching and declaration syntax consume prepared slots,
-delete `FederationString`, `specializeStringExpression`, and the parallel
-category constructors in `StringExpression`. Literal template segments remain
-literal data; capture modes remain typed capabilities, not another string
-expression tag.
+The remaining cutover is to compile that retained target into the same neutral
+prepared-slot protocol used by syntax candidates and dependent declarations.
+The slot must own either string conversion or structural syntax capture after
+generic optional/list normalization. Literal template segments remain literal
+data; capture behavior comes only from the evaluated target's canonical
+capabilities.
 
 ### Stringly semantic identity
 
@@ -430,20 +434,21 @@ capabilities. Delete duplicate upper-bound evaluation,
 and catch-all error-to-absence conversions. Capability absence and capability
 failure must be different results.
 
-### Value-form envelopes and partial rematerialization
+### Explicit value capabilities
 
-`DependentDeclarationBranchForm` replaces a payload's primary form while
-retaining the rest of its `InterpretedValue`. `interpretedForm` transparently
-unwraps that envelope; `dependentDeclarationBranchApplication` swaps only the
-form back; and `mapInterpretedForm` recursively edits the hidden payload while
-all parallel capabilities and semantic fields remain outside the operation.
+Declaration-branch invocation is an independent value capability. A selected
+interpreted branch retains its ordinary primary form, while native invocation
+retains its hook and evaluated captures without posing as a second form.
+`interpretedForm` therefore exposes the stored form directly; function syntax,
+Either alternatives, and dependent-sum views use narrow record operations
+instead of a generic form-rematerialization operation.
 
-Represent declaration-branch invocation as an explicit capability rather than
-an alternate primary form. Replace generic form rewriting with narrow
-capability-preserving operations whose result type states what changed. Delete
-`DependentDeclarationBranchForm`, transparent `interpretedForm` unwrapping,
-form-only branch rematerialization, and `mapInterpretedForm` after its narrow
-callers migrate.
+Final-page length is likewise positive evidence. `Lengthable` carries the
+meaningful final order type independently of totality: lazy maps may be
+lengthable, while function, template, identifier-projection, dependent-sum,
+and native-call placeholder maps are not. Length operations consume this
+capability rather than maintaining a negative list of forms. New value
+constructors must state length capability explicitly.
 
 ### Catch-all absence conversions
 
@@ -708,17 +713,19 @@ knot.
 
 ### 4. Compile capture descriptors and dependent slots once
 
-Introduce the shared source descriptor and compiled branch plan. Move matcher
-slot/descriptor alignment and extent classification into its smart
-constructor. Route both syntax rewriting and dependent declaration preparation
-through it, then delete `captureExpression`, `listAt` alignment, and silent
-candidate omission.
+The shared source descriptor is now `DependentSlot Expression`, and both syntax
+rewriting and dependent declaration preparation use `captureDescriptor`;
+`captureExpression` is deleted. Keep that representation as source evidence,
+not as an evaluated compatibility envelope.
+
+Next, finish the compiled branch plan: move matcher slot/descriptor alignment
+and extent classification into its smart constructor, then delete `listAt`
+alignment and silent candidate omission.
 
 Compile interpolation slots from normalized evaluated target types at this
 boundary. Preserve structural syntax capture as a typed evaluator capability,
-then delete `FederationString`, `specializeStringExpression`, and duplicated
-`StringExpression` category tags; no capture mode is recovered from a literal
-identifier.
+then consume the retained `TypedString` target directly; no capture mode is
+recovered from a literal identifier or a parallel string-expression tag.
 
 At the same boundary introduce the neutral prepared dependent slot over
 `ArgumentSchema`. Route argument and declaration preparation through it, but
@@ -794,16 +801,21 @@ both recursive AST recognizers, and their syntax-shape helpers.
 ### 10. Remove stringly semantics and form rematerialization
 
 Replace rendered dependent-sum and dependent-name-family identity with
-structural descriptors. Move declaration branch invocation out of the primary
-`ValueForm` and into an explicit capability.
+structural descriptors. Keep all value capabilities orthogonal to the primary
+form and require their constructors to state their evidence explicitly.
 
 Delete `DependentSumSemantics String`, `CanonicalDependentSum String`, rendered
-family keys/callbacks, string compatibility checks,
-`DependentDeclarationBranchForm`, transparent form unwrapping, form-only branch
-application, and `mapInterpretedForm`. Migrate each narrow caller in the same
-change so parallel value capabilities cannot describe a stale form.
+family keys/callbacks, and string compatibility checks. Audit capability
+updates together so primary form, semantic identity, presentation, named-map
+view, dependent-sum view, declaration application, and length evidence cannot
+describe different values.
 
 ### 11. Complete owned presentation and delete the legacy renderer
+
+This stage is intentionally later than the evaluator-state, prepared-slot, and
+rewrite-stack cutovers. Until it starts, preserve the single existing migration
+bridge and the eager temporary failure for values outside its allowlist; do not
+partially grow a parallel producer migration during earlier stages.
 
 Inventory every `CanonicalResult` case admitted by
 `Rendering.LegacyCanonical`, migrate legitimate renderable forms to owned
