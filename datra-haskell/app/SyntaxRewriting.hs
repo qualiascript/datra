@@ -22,6 +22,8 @@ import DatraTypes
   ( Decision (..)
   , InterpretedValue
   , InterpretingError
+  , argumentSchemaBindings
+  , argumentSchemaFromValue
   , asciiStringValue
   , decideValueSubfederation
   )
@@ -74,7 +76,6 @@ import SyntaxRewriting.Stack
   ( RewriteStackOperations (..)
   , runRewriteStack
   )
-import Debug.Trace (trace)
 
 prepareSelectedDeclarationApplication
   :: SelectedCandidate
@@ -177,18 +178,19 @@ runStructuralCandidates evaluate sourceSpan environment source =
           candidateRejectionAt
             sourceSpan details
       }
-    finalizeOrdinary selectedContext rawExpression = trace
-      ("rewrite-finalize: " <> take 160 (show rawExpression)) $
-      case expressionValue of
+    finalizeOrdinary selectedContext rawExpression = case expressionValue of
       FunctionApplication _ Skip -> Left AmbiguousBareSkipApplication
       _ -> Right RewriteResult
         { rewriteResultExpression = expressionValue
-        , rewriteResultType = evaluateSpeculatively
-            selectedContext expressionValue
+        , rewriteResultType = evaluated
+        , rewriteResultNamedBindings = maybe []
+            (argumentSchemaBindings . argumentSchemaFromValue)
+            evaluated
         , rewriteResultSelection = Nothing
         }
       where
         expressionValue = rawExpression
+        evaluated = evaluateSpeculatively selectedContext expressionValue
 
     expectedHole selectedEnvironment candidate context index =
       Map.lookup index (candidateTypingExpectedHoles context)

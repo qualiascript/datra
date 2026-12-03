@@ -101,8 +101,11 @@ data RewriteStackOperations failure = RewriteStackOperations
   }
 
 data FinalizedChildEffect
-  = ContinueWith Scope
-  | PublishWith Scope
+  = FinalizedChildEffect
+      { finalizedChildNamedBindings :: [(String, InterpretedValue)]
+      , finalizedChildPublication :: Maybe Expression
+      , finalizedChildScopedSource :: Maybe Expression
+      }
 
 data RewriteMachine = RewriteMachine
   { machineNodes :: Map RewriteNodeId RewriteNode
@@ -258,7 +261,8 @@ runRewriteStack operations initialEnvironment source =
                     (finalizeOrdinaryShape terminalSource)
                   let consumed = progressed
                         { candidateFrameContinuation =
-                            advanceWithNamedArguments continuation terminalResult
+                            advanceCaptureContinuation candidate progressed
+                              continuation terminalResult
                         , candidateFrameResults = Map.insert index terminalResult
                             (candidateFrameResults progressed) }
                       readySearch = search
@@ -485,7 +489,7 @@ runRewriteStack operations initialEnvironment source =
                   index = candidateFrameNextCapture frame
                   consumed = frame
                     { candidateFrameContinuation =
-                        advanceWithNamedArguments
+                        advanceCaptureContinuation candidate frame
                           (rewriteNodeEnvironment (nodeAt childId machine))
                           childResult
                     , candidateFrameResults = Map.insert index childResult
@@ -543,6 +547,8 @@ runRewriteStack operations initialEnvironment source =
                         Nothing -> ordinaryResult
                         Just selected -> ordinaryResult
                           { rewriteResultType = selectedReturnType selected
+                          , rewriteResultNamedBindings = namedBindingsForType
+                              (selectedReturnType selected)
                           , rewriteResultSelection = Just selected
                           }
                       finalized = updateNode nodeId (\current -> current
@@ -588,46 +594,64 @@ runRewriteStack operations initialEnvironment source =
             | otherwise = parentEnvironment
           installed = installChild cursor childResult
             (rewriteNodeExpression node)
-      effect <- stackFinalizeChild operations environment
-        installed cursor childResult
+      let effect = stackFinalizeChild installed cursor childResult
+      (nextEnvironment, publishes) <- applyFinalizedChildEffect
+        operations environment effect
       let withoutPending = traversal
             { ordinaryTraversalCursor = max (ordinaryTraversalCursor traversal)
                 (cursor + 1)
             , ordinaryTraversalPending = Map.delete cursor
                 (ordinaryTraversalPending traversal)
             }
-          (transitioned, woken) = case effect of
-            ContinueWith nextEnvironment ->
-              (updateNode nodeId (\current -> current
-                { rewriteNodeEnvironment = nextEnvironment }) machine, [])
-            PublishWith nextEnvironment ->
+          (transitioned, woken)
+            | publishes =
               wakeResolved (Just nodeId) nextEnvironment
                 (updateNode nodeId (\current -> current
                   { rewriteNodeEnvironment = nextEnvironment }) machine)
+            | otherwise =
+              (updateNode nodeId (\current -> current
+                { rewriteNodeEnvironment = nextEnvironment }) machine, [])
           ready = updateNode nodeId (\current -> current
             { rewriteNodeExpression = installed
             , rewriteNodeState = NodeReady
                 (TraverseChildren withoutPending) }) transitioned
       run (woken <> (nodeId : stack)) ready
 
-    stackFinalizeChild selectedOperations environment parent cursor result =
-      case parent of
-        ScopedExpression {}
-          | cursor == 0 -> ContinueWith <$>
-              stackOpenScopedSource selectedOperations continuation entry
-        _ -> Right $ case publication of
-          Just next -> PublishWith next
-          Nothing -> ContinueWith continuation
+    stackFinalizeChild parent cursor result = FinalizedChildEffect
+      { finalizedChildNamedBindings = namedBindings
+      , finalizedChildPublication = publication
+      , finalizedChildScopedSource = scopedSource
+      }
       where
-        continuation = advanceWithNamedArguments environment result
+        namedBindings
+          | cursor + 1 < length (ordinaryChildren parent) =
+              rewriteResultNamedBindings result
+          | otherwise = []
         publication = case parent of
-          AtlasMap {} -> publishDependentDeclaration entry continuation
-          MapSequence {} -> publishDependentDeclaration entry continuation
+          AtlasMap {} -> Just entry
+          MapSequence {} -> Just entry
           FunctionBody declarations _
-            | cursor < length declarations ->
-                publishDependentDeclaration entry continuation
+            | cursor < length declarations -> Just entry
+          _ -> Nothing
+        scopedSource = case parent of
+          ScopedExpression {}
+            | cursor == 0 -> Just entry
           _ -> Nothing
         entry = rewriteResultExpression result
+
+    applyFinalizedChildEffect selectedOperations environment effect = do
+      opened <- case finalizedChildScopedSource effect of
+        Nothing -> Right withNamedBindings
+        Just finalizedSource -> stackOpenScopedSource selectedOperations
+          withNamedBindings finalizedSource
+      case finalizedChildPublication effect of
+        Nothing -> Right (opened, False)
+        Just entry -> case publishDependentDeclaration entry opened of
+          Nothing -> Right (opened, False)
+          Just published -> Right (published, True)
+      where
+        withNamedBindings = applyNamedBindings environment
+          (finalizedChildNamedBindings effect)
 
     installChild cursor childResult = installOrdinaryChild cursor
       (rewriteResultExpression childResult)
@@ -679,14 +703,19 @@ runRewriteStack operations initialEnvironment source =
             }
           _ -> node)
 
-    advanceWithNamedArguments environment result =
-      extendDependentDeclarations
-        [ evaluatedDependentDeclaration name value
-        | (name, value) <- maybe []
-            (argumentSchemaBindings . argumentSchemaFromValue)
-            (rewriteResultType result)
-        ]
-        environment
+    advanceCaptureContinuation candidate frame environment result
+      | candidateFrameNextCapture frame + 1 <
+          length (structuralCandidateCaptures candidate) =
+          applyNamedBindings environment (rewriteResultNamedBindings result)
+      | otherwise = environment
+
+    applyNamedBindings environment bindings = extendDependentDeclarations
+      [ evaluatedDependentDeclaration name value
+      | (name, value) <- bindings
+      ] environment
+
+    namedBindingsForType = maybe []
+      (argumentSchemaBindings . argumentSchemaFromValue)
 
     nearestDeclarationFrame nodeId machine =
       rewriteNodeParent (nodeAt nodeId machine) >>= ascend

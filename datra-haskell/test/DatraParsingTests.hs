@@ -114,7 +114,10 @@ import Evaluation.Scope
   ( dependentDeclarationByName
   , rootScope
   )
-import Evaluation.Scope.DependentDeclarations (publishDependentDeclaration)
+import Evaluation.Scope.DependentDeclarations
+  ( predeclareDependentDeclarationLets
+  , publishDependentDeclaration
+  )
 import SyntaxRewriting (rewriteStandaloneSyntax)
 import StringInterpolation
   ( DeclarativeCapture (..)
@@ -180,6 +183,8 @@ testTree =
             testRewriteMapSequencePublication
         , testCase "let declarations are visible block-wide"
             testRewriteBlockWideLet
+        , testCase "block-wide let predeclaration has a productive layer"
+            testRewriteBlockWideLetProductivity
         , testCase "function bodies publish declarations before their result"
             testRewriteFunctionBodyScope
         , testCase "function bodies publish only complete declarations"
@@ -202,6 +207,8 @@ testTree =
             testNamedArgumentCaptureContinuation
         , testCase "evaluated named arguments reach downstream children"
             testNamedArgumentOrdinaryContinuation
+        , testCase "a final child has no unobserved named-argument effect"
+            testFinalChildDoesNotDemandNamedArguments
         , testCase "rejected candidates discard local continuations"
             testRejectedCandidateContinuationRollback
         , testCase "absent optional captures add no continuation effect"
@@ -376,6 +383,21 @@ testRewriteBlockWideLet = do
       [ declaredSyntaxCall rule (ref "1")
       , DeclarationExpression rule
       ])
+
+testRewriteBlockWideLetProductivity :: IO ()
+testRewriteBlockWideLetProductivity = do
+  let declarations =
+        [ DeclarationExpression
+            ((valueRule ("rule" <> show index))
+              { dependentDeclarationModifierApplications = [DeclarationLet] })
+        | index <- [0 :: Int .. 499]
+        ]
+      scope = predeclareDependentDeclarationLets declarations
+        (rootScope declarations)
+  assertBool "the final predeclared let is reachable without a scope thunk"
+    (case dependentDeclarationByName "rule499" scope of
+      Just _ -> True
+      Nothing -> False)
 
 testRewriteFunctionBodyScope :: IO ()
 testRewriteFunctionBodyScope = do
@@ -686,6 +708,21 @@ testNamedArgumentOrdinaryContinuation = do
       Right actual -> assertEqual
         "a finalized named-argument view extends downstream structural children"
         expected actual
+
+testFinalChildDoesNotDemandNamedArguments :: IO ()
+testFinalChildDoesNotDemandNamedArguments = do
+  let finalChild = ref "final"
+      source = AtlasMap [finalChild]
+      evaluate _ expressionValue
+        | expressionValue == finalChild =
+            error "the final child type was evaluated for an unobserved effect"
+        | otherwise = Right anyTypeValue
+  case rewriteStandaloneSyntax evaluate (rootScope source) source of
+    Left failure -> assertFailure
+      ("final-child rewrite failed: " <> show failure)
+    Right actual -> assertEqual
+      "a child with no downstream observer does not materialize bindings"
+      finalChild actual
 
 testRejectedCandidateContinuationRollback :: IO ()
 testRejectedCandidateContinuationRollback = do

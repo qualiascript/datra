@@ -35,7 +35,6 @@ import LibraryFiles
   )
 import Parsing (parseDatraRawLocatedWithSourceName)
 import SyntaxRewriting (rewriteResourceSyntaxLocated)
-import Debug.Trace (trace)
 
 standardLibraryScope
   :: StandardLibraryVisibility
@@ -63,18 +62,17 @@ prepareStandardLibrary
   :: ModuleImportMode
   -> Either InterpretingError PreparedModule
 prepareStandardLibrary mode = do
-  Located sourceSpan raw <- trace "std: parse" $ either parseFailure Right
+  Located sourceSpan raw <- either parseFailure Right
     (parseDatraRawLocatedWithSourceName standardLibraryFileName sourceText)
-  host <- trace "std: host" datraDeclaration
+  host <- datraDeclaration
   let base = extendDependentDeclarations [host] (rootScope raw)
       locatedRaw = Located sourceSpan raw
-  rewritten <- trace "std: rewrite" $ either
+  rewritten <- either
     (parseFailure . SyntaxRewriteParseFailure)
     Right
     (rewriteResourceSyntaxLocated syntaxExpressionType base locatedRaw)
-  let resolved = trace "std: resolve"
-        (resolveGenericFunctionTypes (locatedValue rewritten))
-  trace "std: prepare" $ prepareModule mode base
+  let resolved = resolveGenericFunctionTypes (locatedValue rewritten)
+  prepareModule mode base
     (ModuleSource standardLibraryFileName resolved)
   where
     sourceText = requiredBundledLibrarySource standardLibraryFileName

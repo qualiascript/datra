@@ -136,7 +136,7 @@ module Evaluation.Value
   , makeLazyMapValue
   , makeCheckedLazyMapValue
   , interpretedForm
-  , mapInterpretedForm
+  , mapEitherAlternatives
   , interpretedInsertionCapability
   , interpretedMap
   , interpretedAtlasMapFederation
@@ -1144,6 +1144,20 @@ interpretedForm value = case interpretedStoredForm value of
     InterpretedDependentDeclarationValue payload -> interpretedForm payload
     NativeDependentDeclarationHook _ -> DependentDeclarationBranchForm branch
   form -> form
+
+mapEitherAlternatives
+  :: (InterpretedValue -> InterpretedValue)
+  -> InterpretedValue
+  -> Maybe InterpretedValue
+mapEitherAlternatives operation value =
+  case interpretedForm value of
+    EitherForm alternatives -> Just (mapInterpretedForm
+      (const (EitherForm alternatives
+        { evaluatedEitherLeft = operation (evaluatedEitherLeft alternatives)
+        , evaluatedEitherRight = operation (evaluatedEitherRight alternatives)
+        }))
+      value)
+    _ -> Nothing
 
 -- This is pure reconstruction of an immutable value, not runtime state
 -- mutation. Keeping it centralized prevents a form update from discarding a

@@ -31,8 +31,7 @@ module preparation, block execution, and export enumeration have not started,
 so this is currently a rewrite-time demand problem rather than an import
 failure.
 
-Temporary tracing exists only to locate this force and must be removed with
-the fix.
+The temporary tracing used to locate this force has been removed.
 
 `public` is temporarily disabled and the block directly yields `this`.
 `Parsing.hs` records the separate bug where a delimiter inside a comment can
@@ -127,6 +126,53 @@ undefined and `with` is not added to DatraHost.
   syntax must preserve literal whitespace.
 
 ## Remaining work
+
+### Implementation plan
+
+The cutover is implemented in dependency order so that no replacement path can
+silently retain the obsolete behavior it replaces:
+
+1. Add stdlib-free productivity regressions for a final `yield this`, named
+   arguments reaching later captures and ordinary children, rejected-candidate
+   rollback, declaration-family construction, protected shadowing, closure
+   collection, and held-candidate wake-up. Poison declarations in these tests
+   must fail if an unrelated capture schema, implementation, or family manifest
+   is evaluated.
+2. Separate finalized syntax, typing evidence, and local rewrite effects.
+   `RewriteResult` must not use one speculative value both to type candidates
+   and to discover scope effects. A committed child effect records facts such
+   as named bindings, declaration publication, or finalized-source opening; it
+   does not contain a precomputed replacement `Scope`.
+3. Remove `advanceWithNamedArguments`. Only an actual finalized child may
+   derive a named-binding effect, only a later child may observe it, and an
+   effect produced while trying a candidate remains candidate-local until that
+   candidate is accepted. Apply named bindings as ordinary evaluated
+   declarations at the single child-effect commit boundary.
+4. Make contextual-family construction productive. Retain the declaration
+   layer without folding over every member. Named lookup considers only the
+   requested name, ordinal projection is constructed only for an ordinal
+   request, and complete-family enumeration occurs only through
+   `dependentDeclarationsForValue` at an explicit opening boundary.
+5. Make ordinary lookup and shadow validation demand-directed. Stop after a
+   second same-layer match proves ambiguity, select the winning layer before
+   checking protected outer declarations, and validate only protected matches
+   for the requested name. Scope construction and existence checks use retained
+   structural declaration evidence rather than evaluating implementations.
+6. Make closure collection evaluation-free. Dependency resolution uses retained
+   declaration identity and structural heads. Only a statically evident ordinal
+   selector may be resolved during collection; a dynamic selector stays in the
+   closed expression and contributes its own dependencies. Closure collection
+   never evaluates contextual `this`, a declaration schema, or an
+   implementation.
+7. Delete the remaining reconstruction surface and tracing. Replace external
+   uses of raw `mapInterpretedForm` with narrow branch-preserving value
+   operations, make raw form rewriting private, and remove every temporary
+   `Debug.Trace` call.
+8. Run focused DatraTypes, parser/rewrite-stack, closure, `WithExpression`,
+   module, integration, and CLI gates before the production standard-library
+   trace. Broad interpreting failures caused solely by the known stdlib-loading
+   failure are expected during the cutover and are reported separately rather
+   than treated as regressions.
 
 ### 1. Remove the final-`this` demand
 

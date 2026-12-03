@@ -133,6 +133,7 @@ data CandidateRejection = CandidateRejection
 data RewriteResult = RewriteResult
   { rewriteResultExpression :: Expression
   , rewriteResultType :: Maybe InterpretedValue
+  , rewriteResultNamedBindings :: [(String, InterpretedValue)]
   , rewriteResultSelection :: Maybe SelectedCandidate
   }
 

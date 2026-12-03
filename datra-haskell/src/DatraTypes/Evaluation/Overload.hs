@@ -888,15 +888,10 @@ projectedBodyDomain target =
       withDependentSumAccess
         (fmap (argumentSchemaBodyDomain . argumentSchemaFromValue) . project)
         target
-    Nothing -> case interpretedForm target of
-      EitherForm alternatives -> mapInterpretedForm
-        (const (EitherForm alternatives
-          { evaluatedEitherLeft =
-              projectedBodyDomain (evaluatedEitherLeft alternatives)
-          , evaluatedEitherRight =
-              projectedBodyDomain (evaluatedEitherRight alternatives) }))
-        target
-      _ -> argumentSchemaBodyDomain (argumentSchemaFromValue target)
+    Nothing -> maybe
+      (argumentSchemaBodyDomain (argumentSchemaFromValue target))
+      id
+      (mapEitherAlternatives projectedBodyDomain target)
 
 namedSlot :: (Maybe String, InterpretedValue) -> InterpretedValue
 namedSlot (name, value) = maybe value (`simpleIdentifierTypeValue` value) name

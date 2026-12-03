@@ -51,6 +51,8 @@ closureCollectorTests = testGroup "structural closure collection"
       testEvaluatedMutualRecursion
   , testCase "outer contextual depth is captured structurally"
       testContextualDepth
+  , testCase "contextual selectors remain structural"
+      testContextualSelector
   ]
 
 testCaptureFree :: Assertion
@@ -66,6 +68,20 @@ testCaptureFree = do
     (closedExpressionCapturedDeclarations closed)
   assertEqual "capture-free body is unchanged" body
     (closedExpressionBody closed)
+
+testContextualSelector :: Assertion
+testContextualSelector = do
+  let scope = rootScope ("contextual-selector" :: String)
+      selector = declaration "selector" (EllipsisNatural 1)
+      dependency = dependencyIn scope "selector" selector emptyResolver
+      body = MapAccess (contextualAccess ContextualThis) (ref "selector")
+      closed = closeExpression
+        (resolverFor [(ambient ["selector"], dependency)])
+        Nothing False body
+  assertEqual "the contextual access is not evaluated or reconstructed"
+    body (closedExpressionBody closed)
+  assertEqual "the selector dependency is still collected"
+    [selector] (closedExpressionCapturedDeclarations closed)
 
 testCaptureOrder :: Assertion
 testCaptureOrder = do
@@ -276,7 +292,6 @@ resolverFor dependencies = emptyResolver
 emptyResolver :: Resolver
 emptyResolver = Resolver
   { resolveDependency = const Nothing
-  , resolveScopeIndex = const Nothing
   , resolveContextualDepth = \_ _ -> Nothing
   , resolveDefinitionReference = const False
   }

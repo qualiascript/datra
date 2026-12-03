@@ -142,7 +142,14 @@ scopeTests =
               (FunctionEvaluationFailed NoApplicableFunctionAlternative))
         ]
     , testGroup "ordinary block declarations"
-        [ programCase "quoted identifier can name a block entry"
+        [ testCase "constructing this does not enumerate its family" $ do
+            let firstBinding = evaluatedDependentDeclaration "first" anyTypeValue
+                bindings = firstBinding : error "contextual family tail was forced"
+            case dependentDeclarationFamilyValueForBindings bindings of
+              Left failure -> assertFailure
+                ("family construction failed: " <> show failure)
+              Right _ -> pure ()
+        , programCase "quoted identifier can name a block entry"
             "value := begin\n $\"~~~\" := 2\nyield this.$\"~~~\"\nyield value"
             "2"
         , programCase "computed this projection demands only its selected declaration"

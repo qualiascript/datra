@@ -54,7 +54,6 @@ data DependencyPath = DependencyPath
 
 data Resolver = Resolver
   { resolveDependency :: DependencyPath -> Maybe Dependency
-  , resolveScopeIndex :: Expression -> Maybe String
   , resolveContextualDepth :: ContextualRole -> Natural -> Maybe Dependency
   , resolveDefinitionReference :: DependencyPath -> Bool
   }

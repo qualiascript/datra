@@ -21,7 +21,7 @@ import Data.Char (isSpace)
 import Data.List (nub, nubBy)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
-import Data.Maybe (catMaybes, isJust)
+import Data.Maybe (isJust)
 import Data.Set qualified as Set
 import DatraLanguage.DependentDeclaration
 import DatraTypes.Closure
@@ -99,7 +99,6 @@ import DatraOrdinal
   , omega
   )
 import FoliageMap (foliageMap, foliageMapPositionAt)
-import Debug.Trace (trace)
 
 shadowingConsistencyFuel :: Int
 shadowingConsistencyFuel = 64
@@ -243,36 +242,48 @@ dependentDeclarationFamilyForScope
   -> ResolutionStack
   -> [ScopedDependentDeclaration]
   -> Either InterpretingError DependentDeclarationFamily
-dependentDeclarationFamilyForScope reduction resolving entries = do
-  trace ("family: begin " <> show (length entries)) (Right ())
-  (combined, familyEntries) <- foldM appendEntry (Nothing, []) entries
-  pure (trace "family: constructed" $ DependentDeclarationFamily
-    (\() -> concat <$> traverse ($ ()) familyEntries)
-    (indexedView <$> combined))
+dependentDeclarationFamilyForScope reduction resolving entries =
+  Right (DependentDeclarationFamily declarations namedView)
   where
-    appendEntry (accumulated, families) entry = do
-      (next, family) <- dependentDeclarationProjection
-        reduction resolving entry
-      pure
-        ( Just (maybe next (`appendNamedMapViews` next) accumulated)
-        , families <> [family]
-        )
-    layer = dependentDeclarationLayer entries
-    indexedView combined = NamedMapView projection
-      { namedProjectionMemberByName = memberByName
+    declarations () = do
+      projections <- traverse
+        (dependentDeclarationProjection reduction resolving) entries
+      concat <$> traverse (\(_, family) -> family ()) projections
+
+    namedView = case entries of
+      [] -> Nothing
+      _ : _ -> Just indexedView
+
+    indexedView = NamedMapView NamedMapProjection
+      { namedProjectionCollection =
+          combinedProjection >>= namedProjectionCollection
+      , namedProjectionOrdinal =
+          combinedProjection >>= namedProjectionOrdinal
+      , namedProjectionMemberByName = memberByName
       , namedProjectionContainsName = containsName
       }
+
+    combinedProjection = namedMapProjection <$> combinedView
+    combinedView = do
+      views <- traverse
+        (fmap fst . dependentDeclarationProjection reduction resolving) entries
+      case views of
+        [] -> Left (NamedAccessFailed NamedFieldMapNotInspectable)
+        first : remaining -> Right (foldl appendNamedMapViews first remaining)
+
+    layer = dependentDeclarationLayer entries
+    memberByName name = select Nothing
+      (dependentDeclarationCandidates name layer)
       where
-        projection = namedMapProjection combined
-    memberByName name = do
-      members <- catMaybes <$> traverse
-        (\declaration -> dependentDeclarationMemberByName
-          reduction resolving declaration name)
-        (dependentDeclarationCandidates name layer)
-      case members of
-        [] -> Right Nothing
-        [member] -> Right (Just member)
-        _ -> Left (NamedAccessFailed (NamedFieldAmbiguous name))
+        select selected [] = Right selected
+        select selected (declaration : remaining) = do
+          member <- dependentDeclarationMemberByName
+            reduction resolving declaration name
+          case (selected, member) of
+            (_, Nothing) -> select selected remaining
+            (Nothing, Just found) -> select (Just found) remaining
+            (Just _, Just _) ->
+              Left (NamedAccessFailed (NamedFieldAmbiguous name))
     containsName name = anyMRight
       (\declaration -> dependentDeclarationContainsName
         reduction resolving declaration name)
@@ -1345,14 +1356,10 @@ createFunctionWithEvaluatedTypes evaluatedTypes reduction captured resolving
     captured resolving reduction generics prepareWith invoke
   let projectedFunction = maybe reservedFunction
         (`withCoalizedMapView` reservedFunction) coalizedMapView
-      protectedFunction = protectWithPoliciesOf
-        (scopeActivation captured)
-        (scopeProtectedValues captured)
-        projectedFunction
   pure (protectWithPoliciesOf
     (scopeActivation captured)
     (scopeProtectedValues captured)
-    protectedFunction)
+    projectedFunction)
   where
     evaluate = evalInScopeWith reduction captured resolving
 
@@ -2093,15 +2100,15 @@ resolveIdentifierAccess reduction scope resolving name =
   where
     firstDeclarationLayer [] = Right Nothing
     firstDeclarationLayer (layer : outer) = do
-      let protected = protectedCandidates outer
-          activeReduction = case (reduction, protected) of
-            (UnrestrictedReduction, _ : _) ->
-              ShadowingConsistencyReduction name shadowingConsistencyFuel
-            _ -> reduction
-      member <- memberInLayer activeReduction layer
+      member <- memberInLayer reduction layer
       case member of
         Nothing -> firstDeclarationLayer outer
         Just selected -> do
+          let protected = protectedCandidates outer
+              activeReduction = case (reduction, protected) of
+                (UnrestrictedReduction, _ : _) ->
+                  ShadowingConsistencyReduction name shadowingConsistencyFuel
+                _ -> reduction
           mapM_ (validateProtected activeReduction selected) protected
           case dependentDeclarationLayerImportPolicy layer of
             LocalDeclarationLayer -> Right (Just selected)
@@ -2121,15 +2128,18 @@ resolveIdentifierAccess reduction scope resolving name =
             Just selected -> Right (Just selected)
         LocalDeclarationLayer -> firstStrictMember activeReduction outer
         PreferentialImport -> firstStrictMember activeReduction outer
-    memberInLayer activeReduction layer = do
-      members <- catMaybes <$> traverse
-        (\declaration -> dependentDeclarationMemberByName
-          activeReduction resolving declaration name)
-        (dependentDeclarationCandidates name layer)
-      case members of
-        [] -> Right Nothing
-        [member] -> Right (Just member)
-        _ -> Left (NamedAccessFailed (NamedFieldAmbiguous name))
+    memberInLayer activeReduction layer = select Nothing
+      (dependentDeclarationCandidates name layer)
+      where
+        select selected [] = Right selected
+        select selected (declaration : remaining) = do
+          member <- dependentDeclarationMemberByName
+            activeReduction resolving declaration name
+          case (selected, member) of
+            (_, Nothing) -> select selected remaining
+            (Nothing, Just found) -> select (Just found) remaining
+            (Just _, Just _) ->
+              Left (NamedAccessFailed (NamedFieldAmbiguous name))
     protectedCandidates layers =
       [ declaration
       | layer <- layers
@@ -2238,7 +2248,7 @@ evaluateDeclarationScope
   -> ResolutionStack
   -> [DependentDeclaration Expression Expression]
   -> Either InterpretingError Scope
-evaluateDeclarationScope = buildDeclarationScope True False True
+evaluateDeclarationScope = buildDeclarationScope True True
 
 evaluateDeclarationScopeWithoutContextualThis
   :: Scope
@@ -2246,24 +2256,23 @@ evaluateDeclarationScopeWithoutContextualThis
   -> [DependentDeclaration Expression Expression]
   -> Either InterpretingError Scope
 evaluateDeclarationScopeWithoutContextualThis =
-  buildDeclarationScope True False False
+  buildDeclarationScope True False
 
 evaluateDeclarationScopeWithin
   :: Scope
   -> ResolutionStack
   -> [DependentDeclaration Expression Expression]
   -> Either InterpretingError Scope
-evaluateDeclarationScopeWithin = buildDeclarationScope False True True
+evaluateDeclarationScopeWithin = buildDeclarationScope False True
 
 buildDeclarationScope
   :: Bool
-  -> Bool
   -> Bool
   -> Scope
   -> ResolutionStack
   -> [DependentDeclaration Expression Expression]
   -> Either InterpretingError Scope
-buildDeclarationScope activate validateFamilies introducesThis enclosing
+buildDeclarationScope activate introducesThis enclosing
     resolving entries = do
   -- Modifier/head support is structural and must be checked even when a lazy
   -- declaration is never materialized. This does not evaluate implementations.
@@ -2301,37 +2310,7 @@ buildDeclarationScope activate validateFamilies introducesThis enclosing
                 | not (null visible)]
                   <> scopeDependentDeclarationLayers contextualBase
             }
-  if validateFamilies
-    then validateDeclarationFamilies scopedMembers
-    else Right ()
   pure (scopeAt finalPosition)
-
-validateDeclarationFamilies
-  :: [ScopedDependentDeclaration]
-  -> Either InterpretingError ()
-validateDeclarationFamilies = go []
-  where
-    go _ [] = Right ()
-    go earlier (scoped : remaining) = do
-      case scopedDependentDeclarationValue scoped of
-        Nothing -> go earlier remaining
-        Just declaration ->
-          validate scoped earlier remaining declaration
-
-    validate scoped earlier remaining declaration = do
-      family <- evalInScope
-        (scopedDependentDeclarationFamilyScope scoped) []
-        (dependentDeclarationNameFamilyExpression declaration)
-      mapM_ (requireDistinct declaration family) earlier
-      go ((declaration, family) : earlier) remaining
-
-    requireDistinct declaration family (_, previous)
-      | Right _ <- eitherValue previous family = Right ()
-      | otherwise = Left (OverlappingBindings
-          (dependentDeclarationLabel declaration))
-
-    dependentDeclarationLabel = renderSourceExpression
-      . dependentDeclarationNameExpression
 
 evaluateStringTemplate
   :: ScopeActivation
@@ -2722,14 +2701,16 @@ dependentDeclarationContainsName
   -> String
   -> Either InterpretingError Bool
 dependentDeclarationContainsName reduction resolving scoped name = do
-  case scopedDependentDeclarationEvaluatedImplementation scoped of
-    Just implementation -> do
-      view <- evaluatedDependentDeclarationNamedView
-        reduction resolving scoped implementation
-      namedMapContainsName view name
-    Nothing -> case scopedDependentDeclarationValue scoped of
-      Nothing -> Right False
-      Just declaration -> sourceContains declaration
+  case dependentDeclarationSingletonName scoped of
+    Just singleton -> Right (singleton == name)
+    Nothing -> case scopedDependentDeclarationEvaluatedImplementation scoped of
+      Just implementation -> do
+        view <- evaluatedDependentDeclarationNamedView
+          reduction resolving scoped implementation
+        namedMapContainsName view name
+      Nothing -> case scopedDependentDeclarationValue scoped of
+        Nothing -> Right False
+        Just declaration -> sourceContains declaration
   where
     captured = scopedDependentDeclarationScope scoped
     familyCaptured = scopedDependentDeclarationFamilyScope scoped
@@ -3341,34 +3322,18 @@ isEmptyMapExpression expressionValue =
 closureResolver :: Scope -> Resolver
 closureResolver scope = resolver
   where
-    resolver = Resolver
-      resolve scopeIndex contextualDepth definitionReference
+    resolver = Resolver resolve contextualDepth definitionReference
     definitionReference path
       | dependencyPathRoot path == ContextualRoot ContextualThis = True
       | otherwise = case dependencyPathSegments path of
           [] -> False
           name : _ -> definitionName name
     definitionName name =
-      any protectedDeclaration
+      any scopedDependentDeclarationIsDefinition
           [ scoped
           | layer <- scopeDependentDeclarationLayers scope
           , scoped <- dependentDeclarationCandidates name layer
           ]
-      where
-        protectedDeclaration scoped =
-          scopedDependentDeclarationIsDefinition scoped
-            && either (const False) id
-              (dependentDeclarationContainsName
-                UnrestrictedReduction [] scoped name)
-    scopeIndex expressionValue = do
-      index <- either (const Nothing) Just (evalInScope scope [] expressionValue)
-      (_, position) <- interpretedExplicitOrdinal index
-      contextual <- either (const Nothing) Just
-        (evalInScope scope [] (contextualAccess ContextualThis))
-      view <- namedMapViewForValue contextual
-      member <- either (const Nothing) id
-        (namedMapOrdinalMemberAt view position)
-      pure (namedMemberName member)
     -- Evaluated contextual values are not reconstructed as source syntax.
     contextualDepth _ _ = Nothing
     resolve path
