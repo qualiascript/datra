@@ -70,9 +70,52 @@ theorem CertifiedCoveredElement.covered {X : Atlas} (c : X.CertifiedCoveredEleme
 
 abbrev TransversalImage (Y : Atlas) := Y.DataElement
 
+structure TransversalImageIdentity where
+  payload : Σ Carrier : Type _, Carrier
+  carrier_shape : ∃ Y : Atlas, payload.1 = TransversalImage Y
+
+-- ALIGN: ATLAS-TRANSVERSAL-IMAGE-IDENTITY.
+def transversalImageIdentity {Y : Atlas} (image : TransversalImage Y) : TransversalImageIdentity :=
+  ⟨⟨TransversalImage Y, image⟩, ⟨Y, rfl⟩⟩
+
+-- ALIGN: ATLAS-TRANSVERSAL-IMAGE-IDENTITY-AGREES.
+theorem transversalImageIdentity_agrees {Y : Atlas} (first second : TransversalImage Y)
+    (same : transversalImageIdentity first = transversalImageIdentity second) :
+    first = second := eq_of_heq (Sigma.mk.inj (congrArg TransversalImageIdentity.payload same)).2
+
+/-- Apply the retained insertion to the accepted source datum and keep the
+dependent target occurrence with its resulting datum. -/
+-- ALIGN: ATLAS-TRANSVERSAL-ACCEPTED-PAYLOAD.
+def acceptedTransversalImage {SourceOwner TargetOwner : Type}
+    {X : AtlasAllocation SourceOwner} {Y : AtlasAllocation TargetOwner}
+    {source : X.toAtlas.Element} (datum : X.AcceptedDatum source.val)
+    (image : Morphism.AcceptedImage X Y source) : TransversalImage Y.toAtlas :=
+  ⟨image.target, (Y.acceptedCarrierEquiv image.target).symm (image.insertion.map datum)⟩
+
 def transversalImage {X Y : Atlas} (ordered : OrderedTransposal X Y)
     (covered : X.CertifiedCoveredElement) : TransversalImage Y :=
   ordered.underlying.hom.mapData covered.data
+
+def transversalImageFor {X X' Y Y' : Atlas} (source : X = X') (target : Y = Y')
+    (ordered : OrderedTransposal X' Y') (covered : X.CertifiedCoveredElement) :
+    TransversalImage Y := target.symm ▸ transversalImage ordered (source ▸ covered)
+
+-- ALIGN: ATLAS-TRANSVERSAL-INDEX-IMAGE.
+theorem transversalImageFor_identity {X X' Y Y' : Atlas} (source : X = X') (target : Y = Y')
+    (ordered : OrderedTransposal X' Y') (covered : X.CertifiedCoveredElement) :
+    transversalImageIdentity (transversalImageFor source target ordered covered) =
+      transversalImageIdentity (transversalImage ordered (source ▸ covered)) := by
+  cases target
+  rfl
+
+-- ALIGN: ATLAS-TRANSVERSAL-ACCEPTED-IMAGE.
+theorem transversalImage_accepted {SourceOwner TargetOwner : Type}
+    {X : AtlasAllocation SourceOwner} {Y : AtlasAllocation TargetOwner}
+    (ordered : OrderedTransposal X.toAtlas Y.toAtlas)
+    (covered : X.toAtlas.CertifiedCoveredElement) :
+    transversalImage ordered covered =
+      acceptedTransversalImage (X.acceptedCarrierEquiv covered.data.1 covered.data.2)
+        (ordered.acceptedImage covered.data.1) := rfl
 
 -- ALIGN: ATLAS-TRANSVERSAL-IMAGE.
 def withTransversalImage {X Y : Atlas} {Result : Sort*} (ordered : OrderedTransposal X Y)

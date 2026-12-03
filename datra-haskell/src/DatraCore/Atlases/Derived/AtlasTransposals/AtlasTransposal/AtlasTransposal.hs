@@ -88,7 +88,7 @@ import qualified AtlasTransposal.Syntax.Internal as Syntax (atlasTransposalPathS
 import qualified AtlasTransposal.Objects as Objects (atlasHomTargetWitness)
 import DomanialInsertion.Core (composePartialInverses)
 
-import Atlas (AtlasHom, AtlasMorphismImage, materializedImageSource,
+import Atlas (AtlasHom, AtlasMorphismImage, mapAtlasHomData, materializedImageSource,
   materializedImageSourceOwner, materializedImageTargetOwner)
 import Atlas.Witness (AtlasWitness, AtlasObjectAtlasScope, AtlasObjectCellData, AtlasObjectPaginationScope, atlasWitnessOwner, atlasWitnessElementValid, normalizeAtlasWitnessElement)
 import AtlasTransposal.Element (transposalElementSource)
@@ -312,6 +312,7 @@ atlasTransposalOwnersAssociativity :: AtlasTransposal next target -> AtlasTransp
 atlasTransposalOwnersAssociativity third second first = Syntax.atlasTransposalOwnersAssociativity third second first
 
 -- | Retain the image contract in the public target-witness vocabulary.
+{-@ opaque-reflect mapAtlasTransposalData @-}
 {-@ mapAtlasTransposalData :: witness:AtlasWitness source
       -> arrow:{AtlasTransposal source target | TransposalOwnedBy witness arrow}
       -> occurrence:PageElement (AtlasObjectPaginationScope source) object
@@ -321,7 +322,8 @@ atlasTransposalOwnersAssociativity third second first = Syntax.atlasTransposalOw
            materializedImageSource image == occurrence
            && materializedImageSourceOwner image == atlasWitnessOwner witness
            && materializedImageTargetOwner image
-                == atlasWitnessOwner (atlasTransposalTargetWitness witness arrow)} @-}
+                == atlasWitnessOwner (atlasTransposalTargetWitness witness arrow)
+           && image == mapAtlasHomData witness (atlasTransposalHom arrow) occurrence} @-}
 mapAtlasTransposalData :: AtlasWitness source -> AtlasTransposal source target
   -> PageElement (AtlasObjectPaginationScope source) object
   -> AtlasMorphismImage (AtlasObjectAtlasScope source) (AtlasObjectAtlasScope target)

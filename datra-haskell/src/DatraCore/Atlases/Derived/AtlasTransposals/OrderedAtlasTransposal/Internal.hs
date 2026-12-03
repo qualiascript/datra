@@ -526,6 +526,9 @@ mapOrderedAtlasTransposalArrow sourceWitness ordered =
 
 -- | Apply the included arrow to a cell and its dependent datum.
 -- ALIGN: ATLAS-ORDERED-DATA-IMAGE.
+-- ALIGN: ATLAS-ORDERED-DATA-IMAGE-EXACT.
+{-@ opaque-reflect mapAtlasTransposalData @-}
+{-@ opaque-reflect mapOrderedAtlasTransposalData @-}
 {-@ mapOrderedAtlasTransposalData :: witness:AtlasWitness source
       -> arrow:{OrderedAtlasTransposal source target | TransposalOwnedBy witness (orderedAtlasTransposalTransposal arrow)}
       -> occurrence:PageElement (AtlasObjectPaginationScope source) object
@@ -535,7 +538,8 @@ mapOrderedAtlasTransposalArrow sourceWitness ordered =
            materializedImageSource image == occurrence
            && materializedImageSourceOwner image == atlasWitnessOwner witness
            && materializedImageTargetOwner image
-                == atlasWitnessOwner (atlasTransposalTargetWitness witness (orderedAtlasTransposalTransposal arrow))} @-}
+                == atlasWitnessOwner (atlasTransposalTargetWitness witness (orderedAtlasTransposalTransposal arrow))
+           && image == mapAtlasTransposalData witness (orderedAtlasTransposalTransposal arrow) occurrence} @-}
 mapOrderedAtlasTransposalData
   :: AtlasWitness source
   -> OrderedAtlasTransposal source target
@@ -548,7 +552,8 @@ mapOrderedAtlasTransposalData
        (AtlasObjectCellData source)
        (AtlasObjectCellData target)
        sourceObject
-mapOrderedAtlasTransposalData sourceWitness ordered =
+mapOrderedAtlasTransposalData sourceWitness ordered source =
   mapAtlasTransposalData
     sourceWitness
     (orderedAtlasTransposalTransposal ordered)
+    source

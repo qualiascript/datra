@@ -12,17 +12,25 @@ def forIndices {X Y X' Y' : Atlas} (source : X = X') (target : Y = Y')
     (action : PrimitiveAtlasMorphism X Y) : PrimitiveAtlasMorphism X' Y' :=
   source ▸ target ▸ action
 
--- ALIGN: ATLAS-MORPHISM-INDEX-OBJECT.
-def objectForIndices {X Y X' Y' : Atlas} (source : X = X') (target : Y = Y')
-    (action : PrimitiveAtlasMorphism X Y) : X'.Element → Y'.Element :=
-  (forIndices source target action).object
+/-- The complete action with its source and target hidden in dependent pairs. -/
+abbrev ActionIdentity := Σ X : Atlas, Σ Y : Atlas, PrimitiveAtlasMorphism X Y
 
--- ALIGN: ATLAS-MORPHISM-INDEX-COMPONENT.
-def componentForIndices {X Y X' Y' : Atlas} (source : X = X') (target : Y = Y')
-    (action : PrimitiveAtlasMorphism X Y) (occurrence : X'.Element) :
-    DomanialInsertion (X'.cellData occurrence.val.cell)
-      (Y'.cellData ((forIndices source target action).object occurrence).val.cell) :=
-  (forIndices source target action).component occurrence
+-- ALIGN: ATLAS-MORPHISM-ACTION-IDENTITY.
+def actionIdentity {X Y : Atlas} (action : PrimitiveAtlasMorphism X Y) : ActionIdentity :=
+  ⟨X, Y, action⟩
+
+-- ALIGN: ATLAS-MORPHISM-ACTION-IDENTITY-AGREES.
+theorem actionIdentity_agrees {X Y : Atlas} (first second : PrimitiveAtlasMorphism X Y)
+    (same : actionIdentity first = actionIdentity second) : first = second := by
+  have targets := eq_of_heq (Sigma.mk.inj same).2
+  exact eq_of_heq (Sigma.mk.inj targets).2
+
+theorem forIndices_identity {X Y X' Y' : Atlas} (source : X = X') (target : Y = Y')
+    (action : PrimitiveAtlasMorphism X Y) :
+    actionIdentity (forIndices source target action) = actionIdentity action := by
+  cases source
+  cases target
+  rfl
 
 theorem forIndices_retains {X Y X' Y' : Atlas} (source : X = X') (target : Y = Y')
     (action : PrimitiveAtlasMorphism X Y) :

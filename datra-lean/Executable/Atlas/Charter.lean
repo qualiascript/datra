@@ -805,6 +805,24 @@ def cachedCounitValue (X : Atlas) (source : X.Element)
     (datum : IndexedCachedCellData X source.val.cell) : X.cellData source.val.cell :=
   datum.val.value
 
+def cachedCounitCoverage (X : Atlas) (source : X.Element)
+    (datum : IndexedCachedCellData X source.val.cell) : X.CoverageWitness :=
+  chartedCellCoverage source datum.val
+    (CachedCellData.accepted (indexedCachedCellEquiv X source datum).property)
+
+-- ALIGN: CHARTER-COUNIT-PROJECTED-COVERAGE.
+theorem cachedCounitCoverage_spec (X : Atlas) (source : X.Element)
+    (datum : IndexedCachedCellData X source.val.cell) :
+    cachedCounitCoverage X source datum = chartedCellCoverage source datum.val
+        (CachedCellData.accepted (indexedCachedCellEquiv X source datum).property) ∧
+      X.coverageWitnessCovers source (cachedCounitValue X source datum)
+        (cachedCounitCoverage X source datum) = true ∧
+      X.coverageWitnessCovers source.normalize (cachedCounitValue X source datum)
+        (cachedCounitCoverage X source datum) = true := by
+  have covers := chartedCellCoverage_spec source datum.val
+    (CachedCellData.accepted (indexedCachedCellEquiv X source datum).property)
+  exact ⟨rfl, covers, (X.coverageWitnessNormalized source _ _).symm.trans covers⟩
+
 -- ALIGN: CHARTER-COUNIT-ALLOCATED-COMPONENT.
 def cachedCounitComponent (X : Atlas) (source : X.Element)
     (backward : X.cellData source.val.cell → Option (IndexedCachedCellData X source.val.cell))
@@ -821,6 +839,20 @@ def cachedCounitComponents (X : Atlas) (source : X.Element)
     DomanialInsertion (IndexedCachedCellData X source.val.cell) (X.cellData source.val.cell) :=
   (cachedCounitComponent X source backward leftInverse).comp
     ((PrimitiveAtlasMorphism.identity X).component source)
+
+def cachedCounitComponentImage (X : Atlas) (source : X.Element)
+    (backward : X.cellData source.val.cell → Option (IndexedCachedCellData X source.val.cell))
+    (leftInverse : ∀ datum, backward datum.val.value = some datum)
+    (datum : IndexedCachedCellData X source.val.cell) : X.DataElement :=
+  ⟨(PrimitiveAtlasMorphism.identity X).object source,
+    (cachedCounitComponents X source backward leftInverse).map datum⟩
+
+-- ALIGN: CHARTER-COUNIT-COMPONENT-IMAGE.
+theorem cachedCounitComponentImage_value (X : Atlas) (source : X.Element)
+    (backward : X.cellData source.val.cell → Option (IndexedCachedCellData X source.val.cell))
+    (leftInverse : ∀ datum, backward datum.val.value = some datum)
+    (datum : IndexedCachedCellData X source.val.cell) :
+    cachedCounitComponentImage X source backward leftInverse datum = ⟨source, datum.val.value⟩ := rfl
 
 -- ALIGN: CHARTER-COUNIT-ALLOCATED-ACTION.
 def cachedCounitMorphism (X : Atlas)
@@ -847,6 +879,31 @@ theorem cachedCounitMorphism_elements (X : Atlas)
     normalizedObject (cachedCounitMorphism X backward leftInverse).object source =
       source.normalize := by
   exact FolioData.ValidElement.normalize_idempotent source
+
+/-- Public data evaluation normalizes the occurrence and forgets the cache. -/
+theorem cachedCounitMorphism_data (X : Atlas)
+    (backward : (source : X.Element) → X.cellData source.val.cell →
+      Option (IndexedCachedCellData X source.val.cell))
+    (leftInverse : ∀ source datum, backward source datum.val.value = some datum)
+    (source : X.Element) (datum : IndexedCachedCellData X source.val.cell) :
+    Atlas.Morphism.mapData (.primitive (cachedCounitMorphism X backward leftInverse))
+      ⟨source, datum⟩ = ⟨source.normalize, datum.val.value⟩ := by
+  apply Sigma.ext
+  · exact cachedCounitMorphism_elements X backward leftInverse source
+  · rfl
+
+/-- The cached witness covers the result of the executable counit evaluator. -/
+theorem cachedCounitMorphism_coverage (X : Atlas)
+    (backward : (source : X.Element) → X.cellData source.val.cell →
+      Option (IndexedCachedCellData X source.val.cell))
+    (leftInverse : ∀ source datum, backward source datum.val.value = some datum)
+    (source : X.Element) (datum : IndexedCachedCellData X source.val.cell) :
+    let image := Atlas.Morphism.mapData (.primitive (cachedCounitMorphism X backward leftInverse))
+      ⟨source, datum⟩
+    X.coverageWitnessCovers image.1 image.2 (cachedCounitCoverage X source datum) = true := by
+  dsimp only
+  rw [cachedCounitMorphism_data]
+  exact (cachedCounitCoverage_spec X source datum).2.2
 
 -- ALIGN: CHARTER-COUNIT-OBJECT-PREIMAGE.
 noncomputable def cachedCounitPreimage (X : Atlas) (target : Atlas.TransposalElementData X) :

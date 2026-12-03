@@ -201,6 +201,7 @@ library
         RankedDominionAtlas.Coverage
         RankedDominionAtlas.Coalition
         AtlasTransversal
+        AtlasTransversal.Image
         AtlasTransversalMap
         Charter
         Coalition

@@ -802,7 +802,13 @@ allocations through the accepted insertion. -/
 def acceptedImage {SourceOwner TargetOwner : Type}
     {X : AtlasAllocation SourceOwner} {Y : AtlasAllocation TargetOwner}
     (f : Transposal X.toAtlas Y.toAtlas) (source : X.toAtlas.Element) :
-    Morphism.AcceptedImage X Y source := f.hom.materialize.acceptedImage source
+    Morphism.AcceptedImage X Y source := f.hom.acceptedImage source
+
+-- ALIGN: ATLAS-TRANSPOSAL-DATA-IMAGE-EXACT.
+theorem acceptedImage_hom {SourceOwner TargetOwner : Type}
+    {X : AtlasAllocation SourceOwner} {Y : AtlasAllocation TargetOwner}
+    (f : Transposal X.toAtlas Y.toAtlas) (source : X.toAtlas.Element) :
+    f.acceptedImage source = f.hom.acceptedImage source := rfl
 
 theorem acceptedImage_action {SourceOwner TargetOwner : Type}
     {X : AtlasAllocation SourceOwner} {Y : AtlasAllocation TargetOwner}

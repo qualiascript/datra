@@ -25,6 +25,7 @@ module Atlas.Morphism.LiquidInternal
   , identityAtlasMorphismPreservesArrow
   , identityAtlasMorphismAction
   , identityAtlasMorphismComponent
+  , identityAtlasMorphismObserve
   , identityAtlasMorphismElements
   , composeAtlasMorphismComponents
   , composeAtlasMorphismNaturality
@@ -646,6 +647,58 @@ identityAtlasMorphismComponent owner source =
   coherentInsertionAt @object @(AtlasMappedObject IdentityAtlasObjectMap object)
     (AtlasEquality Refl) owner source (identityAtlasMorphismObject owner source)
 
+-- | Observe the whole dependent occurrence/datum pair through the identity.
+-- ALIGN: ATLAS-PRIMITIVE-IDENTITY-OBSERVATION.
+{-@ identityAtlasMorphismObserve :: owner:Atlas a s d o f
+      -> source:PageElement s object
+      -> datum:{d object | atlasAcceptsDatum owner source datum}
+      -> observe:(forall cell. PageElement s cell -> d cell -> result)
+      -> {observe (identityAtlasMorphismObject owner source)
+            (applyInsertion (identityAtlasMorphismComponent owner source) datum)
+           == observe source datum} @-}
+identityAtlasMorphismObserve :: forall a s d o f object result. Atlas a s d o f
+  -> PageElement s object -> d object
+  -> (forall cell. PageElement s cell -> d cell -> result) -> ()
+identityAtlasMorphismObserve owner source datum observe =
+  case coherenceObservationPacket @a @s @d @o @f @object
+      @(AtlasMappedObject IdentityAtlasObjectMap object) @result (AtlasEquality Refl) of
+    CoherenceObservation law ->
+      law (AtlasEquality Refl) owner source (identityAtlasMorphismObject owner source) datum observe
+
+{-@ type CoherenceObservationLaw a s d o f source target result =
+      equality:AtlasEquality source target
+      -> owner:Atlas a s d o f
+      -> occurrence:PageElement s source
+      -> selected:{PageElement s target | MorphismSameCell selected occurrence}
+      -> datum:{d source | atlasAcceptsDatum owner occurrence datum}
+      -> observe:(forall cell. PageElement s cell -> d cell -> result)
+      -> {observe selected (applyInsertion (coherentInsertionAt equality owner occurrence selected) datum)
+           == observe occurrence datum} @-}
+
+{-@ rawCoherenceObservation :: CoherenceObservationLaw a s d o f source source result @-}
+rawCoherenceObservation :: forall a s d o f source result. AtlasEquality source source
+  -> Atlas a s d o f -> PageElement s source -> PageElement s source -> d source
+  -> (forall cell. PageElement s cell -> d cell -> result) -> ()
+rawCoherenceObservation equality@(AtlasEquality Refl) owner
+    occurrence@(PageElement _ _ _ _) selected@(PageElement _ _ _ _) datum _ =
+  coherencePacket @source @source (AtlasEquality Refl) owner occurrence `seq`
+  coherencePacketSelf equality owner occurrence `seq`
+  coherentInsertionAt @source @source equality owner occurrence selected `seq`
+  atlasDataCoherence owner occurrence `seq`
+  identityInsertionApply datum
+
+{-@ data CoherenceObservation a s d o f source target result = CoherenceObservation
+  { coherenceObservationLaw :: CoherenceObservationLaw a s d o f source target result } @-}
+data CoherenceObservation a s d o f source target result = CoherenceObservation
+  { coherenceObservationLaw :: AtlasEquality source target
+      -> Atlas a s d o f -> PageElement s source -> PageElement s target -> d source
+      -> (forall cell. PageElement s cell -> d cell -> result) -> () }
+
+coherenceObservationPacket :: forall a s d o f source target result.
+  AtlasEquality source target -> CoherenceObservation a s d o f source target result
+coherenceObservationPacket (AtlasEquality Refl) =
+  (CoherenceObservation rawCoherenceObservation :: CoherenceObservation a s d o f source source result)
+
 {-@ identityAtlasMorphismNaturality :: owner:Atlas a s d o f
       -> arrow:{PageElementArrow s source target |
            MorphismCellValid owner (arrowSource arrow)
@@ -730,6 +783,8 @@ rawCoherentNaturalityAt
   -> Atlas a s d o f -> PageElementArrow s source target
   -> PageElement s source -> PageElement s target -> d source -> ()
 rawCoherentNaturalityAt sourceEquality@(AtlasEquality Refl) targetEquality@(AtlasEquality Refl) owner arrow sourceMapped targetMapped datum =
+  coherencePacketSelf sourceEquality owner (normalizeAtlasElement owner (arrowSource arrow)) `seq`
+  coherencePacketSelf targetEquality owner (normalizeAtlasElement owner (arrowTarget arrow)) `seq`
   coherencePacket @source @source (AtlasEquality Refl) owner (normalizeAtlasElement owner (arrowSource arrow)) `seq`
     coherencePacket @target @target (AtlasEquality Refl) owner (normalizeAtlasElement owner (arrowTarget arrow)) `seq`
       atlasCoherenceIdempotent owner (arrowSource arrow) `seq`
@@ -828,9 +883,18 @@ transportOwnedInsertionSelf (AtlasEquality Refl) packet =
            && MorphismSameCell (ownedInsertionTarget packet) element} @-}
 coherencePacket :: forall source target a s d o f. AtlasEquality source target
   -> Atlas a s d o f -> PageElement s source -> OwnedAtlasInsertion a s d o f a s d o f source target
-coherencePacket (AtlasEquality Refl) owner element =
-  (OwnedAtlasInsertion owner owner element element (atlasDataCoherence owner element)
-    :: OwnedAtlasInsertion a s d o f a s d o f source source)
+coherencePacket equality owner element =
+  transportOwnedInsertion equality
+    (OwnedAtlasInsertion owner owner element element (atlasDataCoherence owner element))
+
+{-@ coherencePacketSelf :: equality:AtlasEquality object object
+      -> owner:Atlas a s d o f -> occurrence:PageElement s object
+      -> {ownedInsertionMapping (coherencePacket equality owner occurrence)
+           == atlasDataCoherence owner occurrence} @-}
+coherencePacketSelf :: AtlasEquality object object -> Atlas a s d o f -> PageElement s object -> ()
+coherencePacketSelf equality owner occurrence =
+  transportOwnedInsertionSelf equality
+    (OwnedAtlasInsertion owner owner occurrence occurrence (atlasDataCoherence owner occurrence))
 
 -- | Compose accepted components at the normalized middle occurrence, retaining
 -- the actual intermediate owner rather than only its nominal scope.

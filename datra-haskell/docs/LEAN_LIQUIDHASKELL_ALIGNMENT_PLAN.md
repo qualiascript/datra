@@ -237,8 +237,12 @@ corresponding projection of complete-action evaluation. `Atlas.Morphism.Data`
 evaluates dependent images through this same complete action. Each image keeps
 its original source occurrence, existential target, and actual source and target
 owners in an `OwnedAtlasInsertion`; the insertion's domain and codomain are the
-owners' accepted data carriers. The checked image eliminator retains all four
-observations. The public `Atlas.Morphism.applyOwnedInsertion` applies this
+owners' accepted data carriers. The public image constructor and checked
+eliminator retain the whole packet: repacking the exposed packet recovers the
+original image. Primitive promotion retains the actual primitive node, and
+evaluating that node yields exactly the normalized action's dependent image,
+including its selected insertion and both callbacks. The public
+`Atlas.Morphism.applyOwnedInsertion` applies this
 retained insertion with an explicit accepted-source premise and preserves both
 target membership and equality with the stored forward function. Materialized
 evaluation requires compatible intermediate owners;
@@ -1753,7 +1757,11 @@ checks the corresponding raw inverse and its agreement with the cached
 morphism. A shared occurrence lemma supports both the object inverse and the
 order proof. The order proof retains the exact Boolean comparison for every
 pair of genuine allocated elements. `Atlas.Morphism.Index` retains the owners
-and complete callbacks through explicit object-index evidence.
+and the complete action through explicit object-index evidence. Its private
+existential identity package stores the actual action, including both component
+functions; equality of packages identifies the entire action when its carrier
+types agree. Component operations use the owner-aware insertion interface, so
+index transport does not expose an inverse on arbitrary raw data.
 `OrderedAtlasTransposal.Action` keeps the morphism, object inverse, and order
 certificate in one checked packet, transports it through that evidence, and
 builds the native ordered arrow with its exact included morphism, map,
@@ -2338,7 +2346,9 @@ The alignment is complete when all of the following hold:
    intermediate witness. Haskell and Lean also check stable native
    execution-normalization for forward execution, partial inverses, and path
    acceptance. The dependent data-image evaluator retains its accepted carriers
-   and actual owners. Carry its compatibility, source-owner, and accepted-input
+   and actual owners. Primitive evaluation also identifies the complete
+   normalized insertion packet, and image elimination retains the whole image.
+   Carry its compatibility, source-owner, and accepted-input
    premises through derived callers, retaining their payload invariants and
    actual intermediate owners.
    Covered-data assembly retains both complete owners and maps only data
@@ -2415,23 +2425,57 @@ The alignment is complete when all of the following hold:
    owner, origin code, exact covered datum, and canonical-input requirements.
    All six Charter core-runtime cases pass using the separate runtime cache
    and the `charter` test pattern.
-   The counit's allocated morphism action, object inverse, and order proof
-   verify 187 constraints. Lean identifies the written counit and proves the raw object
-   inverse agrees with that same morphism. Its public baseline and all 27
-   rejection cases pass, covering normalized
+   The counit's allocated morphism action, object inverse, order proof, and
+   native ordered construction are checked together. Lean identifies the written
+   counit, proves that the raw object inverse agrees with that morphism, and
+   identifies the checked ordered-action packet's semantic interpretation.
+   Public counit checks cover normalized
    membership, projection, complete inverse retention, endpoint owners, object
    and component callbacks, required inverse evidence, exact object-action
    normalization, genuine preimage membership, and the complete object round
    trip. The order checks additionally require both complete occurrences and
    both allocated domains, and preserve the exact comparison. The runtime
-   counit uses the checked object inverse and order witnesses.
+   counit delegates its ordered construction to the checked packet builder,
+   retaining the primitive morphism, complete object map and preimage, domains,
+   and endpoint owners. The index bridge preserves the complete action through
+   an existential identity package. Public rejection cases protect the retained
+   identity, its injectivity on matching carriers, both callbacks, accepted data,
+   and the inverse law. The corresponding Lean identity and transport laws build.
    The Charter runtime case checks that assembled inverse on a genuine image
    and rejects an invalid target, including equality of the recovered page,
    position, trace, and cell identity. A two-region regression checks strict,
    reversed, and equal comparisons through the assembled counit.
-   Continue through the morphism map, the counit's transposal and transversal
-   packaging, unit, and hom-equivalence assembly. These higher-level runtime
-   definitions still need their own contracts; compiling their unannotated
+   The shared primitive data-image evaluator identifies the entire normalized
+   insertion packet, and its public eliminator retains that exact image.
+   Symbolic, native, and ordered data evaluation retain that complete image.
+   The checked ordered-action agreement identifies it with the included
+   primitive's normalized insertion; public rejection tests require that
+   primitive identity and the source owner. Lean proves the corresponding
+   evaluation equations. Certified covered-source elimination and native
+   transversal image construction expose the actual source datum and its
+   application through that insertion. The exposed `AtlasTransversal.Image`
+   interface retains the complete covered payload through `transportCoverageInput`
+   and relates `transversalImageFor` to the native image. Its existential packages
+   store the actual values and recover equality at matching carrier types.
+   The source witness retains the object index, so the original ordered arrow
+   passes directly into native evaluation. Public rejection checks protect the
+   complete values, identity premises, and required ownership and coverage.
+   The public coverage interface also preserves the same coverage witness under
+   occurrence normalization. The counit's cached-witness helper retains the
+   decoded witness and proves coverage of the projected datum at both the source
+   and its normalization; its focused proof passes. The core identity component
+   has a public observation law for the complete dependent occurrence/datum pair.
+   Its proof transports the whole owning insertion packet, and the full core
+   morphism module verifies 436 constraints. The counit component-image proof
+   and public rejection checks remain to be completed before these facts certify
+   the assembled transversal.
+   Use these equations to identify the counit's normalized target occurrence
+   and projected datum, then attach its cached coverage witness to that exact
+   result; matching the target occurrence and owners alone does not establish
+   coverage of the produced datum.
+   Continue through the morphism map, the counit's transversal coverage for its
+   exact normalized image, unit, and hom-equivalence assembly. These higher-level
+   runtime definitions still need their own contracts; compiling their unannotated
    implementation does not establish LiquidHaskell verification.
 3. Finish the remaining core representation bridges and derived constructions
    in Phase 7's dependency order. Keep the manifest's partial and pending
@@ -2466,6 +2510,14 @@ runtime tests:
 make -C datra-haskell verify-liquid-focused MODULES=StableAtlasTransversal
 make verify-proof-guards GUARD_FILTER='stable transversal' GUARD_INTERFACES=datra-haskell/dist-newstyle/alignment-liquid
 make -C datra-haskell check-alignment CORE_TEST_PATTERN='/transposal/ || /transversal/ || /coalition/'
+```
+
+For dependent-image and index-conversion proofs, target the exposed image
+interface before checking its higher-level clients:
+
+```sh
+python3 scripts/check_liquid_modules.py AtlasTransversal.Image
+make verify-proof-guards GUARD_FILTER='^transversal image (index|identity)' GUARD_INTERFACES=datra-haskell/dist-newstyle/alignment-liquid GUARD_BATCH_SIZE=8
 ```
 
 The focused verifier retains successful interfaces in the ignored

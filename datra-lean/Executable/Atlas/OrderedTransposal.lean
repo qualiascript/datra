@@ -203,7 +203,24 @@ allocations through the accepted insertion. -/
 def acceptedImage {SourceOwner TargetOwner : Type}
     {X : AtlasAllocation SourceOwner} {Y : AtlasAllocation TargetOwner}
     (f : OrderedTransposal X.toAtlas Y.toAtlas) (source : X.toAtlas.Element) :
-    Morphism.AcceptedImage X Y source := f.underlying.hom.materialize.acceptedImage source
+    Morphism.AcceptedImage X Y source := f.underlying.acceptedImage source
+
+-- ALIGN: ATLAS-ORDERED-DATA-IMAGE-EXACT.
+theorem acceptedImage_underlying {SourceOwner TargetOwner : Type}
+    {X : AtlasAllocation SourceOwner} {Y : AtlasAllocation TargetOwner}
+    (f : OrderedTransposal X.toAtlas Y.toAtlas) (source : X.toAtlas.Element) :
+    f.acceptedImage source = f.underlying.acceptedImage source := rfl
+
+-- ALIGN: ATLAS-ORDERED-PRIMITIVE-DATA-IMAGE.
+theorem acceptedImage_primitive {SourceOwner TargetOwner : Type}
+    {X : AtlasAllocation SourceOwner} {Y : AtlasAllocation TargetOwner}
+    (f : OrderedTransposal X.toAtlas Y.toAtlas)
+    (action : PrimitiveAtlasMorphism X.toAtlas Y.toAtlas)
+    (primitive : f.underlying.hom.materialize = .primitive action) (source : X.toAtlas.Element) :
+    f.acceptedImage source = Morphism.actionAcceptedImage action source := by
+  change f.underlying.hom.materialize.acceptedImage source = _
+  rw [primitive]
+  exact Morphism.primitive_acceptedImage action source
 
 theorem acceptedImage_action {SourceOwner TargetOwner : Type}
     {X : AtlasAllocation SourceOwner} {Y : AtlasAllocation TargetOwner}

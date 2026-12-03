@@ -12,21 +12,24 @@
 module OrderedAtlasTransposal.Action
   ( OrderedMorphismAction, orderedMorphismAction, orderedMorphism
   , orderedObjectPreimage, orderedMorphismActionFor, orderedObjectPreimageFor
-  , orderedAtlasTransposalFromAction ) where
+  , orderedAtlasTransposalFromAction, orderedAtlasTransposalActionDataAgrees ) where
 
 import Atlas (AtlasMorphismAction, atlasMorphismSource, atlasMorphismTarget, atlasMorphism)
 import Atlas.Morphism.Index (atlasMorphismActionFor)
+import Atlas.Morphism.Data (mapAtlasHomData, mapAtlasMorphismActionData, primitiveMorphismDataAgrees)
+import Atlas.Materialization (materializeAtlasHom)
 import Atlas.Witness
   ( AtlasObjectEquality (..), AtlasObjectAtlasScope, AtlasObjectPaginationScope, AtlasObjectCellData
-  , AtlasWitness, atlasOwner )
+  , AtlasWitness, atlasOwner, atlasWitnessOwner )
 import AtlasTransposal
   ( atlasTransposalFromAction, atlasTransposalElementLT, atlasTransposalSourceOwner, atlasTransposalTargetOwner
   , atlasTransposalSourceValid, atlasTransposalPathValid, atlasTransposalHom
-  , mapAtlasTransposalObject, atlasTransposalPreimage )
+  , mapAtlasTransposalObject, atlasTransposalPreimage, atlasTransposalHomOwned, mapAtlasTransposalData )
 import AtlasTransposal.Element (TransposalElementData, AtlasTransposalElement, transposalElementValid)
 import AtlasTransposal.Action (mapTransposalMorphismElement)
 import OrderedAtlasTransposal
-  ( OrderedAtlasTransposal, orderedAtlasTransposal, orderedAtlasTransposalTransposal )
+  ( OrderedAtlasTransposal, orderedAtlasTransposal, orderedAtlasTransposalTransposal, mapOrderedAtlasTransposalData )
+import PageElements.Structure (PageElement)
 
 {-@ data OrderedMorphismAction m sa ta ss ts sd td so sf to tf = OrderedMorphismAction
       { orderedMorphism :: AtlasMorphismAction m sa ta ss ts sd td so sf to tf
@@ -132,3 +135,34 @@ orderedAtlasTransposalFromAction sourceWitness targetWitness action =
   let transposal = atlasTransposalFromAction sourceWitness targetWitness (orderedMorphism action)
         (orderedObjectPreimage action) (orderedObjectLeftInverse action)
   in orderedAtlasTransposal transposal (orderedObjectOrder action)
+
+-- | Recover the complete normalized data image of the included primitive.
+-- ALIGN: ATLAS-ORDERED-PRIMITIVE-DATA-IMAGE.
+{-@ opaque-reflect mapAtlasHomData @-}
+{-@ opaque-reflect mapAtlasTransposalData @-}
+{-@ opaque-reflect mapOrderedAtlasTransposalData @-}
+{-@ orderedAtlasTransposalActionDataAgrees :: witness:AtlasWitness source
+      -> action:AtlasMorphismAction m (AtlasObjectAtlasScope source) (AtlasObjectAtlasScope target)
+           (AtlasObjectPaginationScope source) (AtlasObjectPaginationScope target)
+           (AtlasObjectCellData source) (AtlasObjectCellData target) so sf to tf
+      -> arrow:{OrderedAtlasTransposal source target |
+           TransposalOwnedBy witness (orderedAtlasTransposalTransposal arrow)
+           && symbolicHomPrimitiveMorphism (atlasTransposalHom (orderedAtlasTransposalTransposal arrow))
+                == Just (atlasMorphism action)}
+      -> occurrence:PageElement (AtlasObjectPaginationScope source) object
+      -> {mapOrderedAtlasTransposalData witness arrow occurrence == mapAtlasMorphismActionData action occurrence} @-}
+orderedAtlasTransposalActionDataAgrees :: AtlasWitness source
+  -> AtlasMorphismAction m (AtlasObjectAtlasScope source) (AtlasObjectAtlasScope target)
+       (AtlasObjectPaginationScope source) (AtlasObjectPaginationScope target)
+       (AtlasObjectCellData source) (AtlasObjectCellData target) so sf to tf
+  -> OrderedAtlasTransposal source target
+  -> PageElement (AtlasObjectPaginationScope source) object -> ()
+orderedAtlasTransposalActionDataAgrees witness action arrow occurrence =
+  let native = orderedAtlasTransposalTransposal arrow
+      hom = atlasTransposalHom native
+  in atlasTransposalHomOwned witness native `seq`
+     materializeAtlasHom witness hom `seq`
+     primitiveMorphismDataAgrees action occurrence `seq`
+     mapAtlasHomData witness hom occurrence `seq`
+     mapAtlasTransposalData witness native occurrence `seq`
+     mapOrderedAtlasTransposalData witness arrow occurrence `seq` ()

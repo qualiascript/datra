@@ -307,6 +307,8 @@ mapAtlasTransposalArrow sourceWitness transposal =
 
 -- | Apply the included Atlas arrow to a cell and its dependent datum.
 -- ALIGN: ATLAS-TRANSPOSAL-DATA-IMAGE.
+-- ALIGN: ATLAS-TRANSPOSAL-DATA-IMAGE-EXACT.
+{-@ opaque-reflect mapAtlasTransposalData @-}
 {-@ mapAtlasTransposalData :: witness:AtlasWitness source
       -> arrow:{AtlasTransposal source target | atlasTransposalOwnersCompatible arrow
            && (atlasTransposalSourceOwner arrow == Nothing
@@ -318,7 +320,8 @@ mapAtlasTransposalArrow sourceWitness transposal =
            materializedImageSource image == occurrence
            && materializedImageSourceOwner image == atlasWitnessOwner witness
            && materializedImageTargetOwner image
-                == atlasWitnessOwner (atlasTransposalTargetWitness witness arrow)} @-}
+                == atlasWitnessOwner (atlasTransposalTargetWitness witness arrow)
+           && image == mapAtlasHomData witness (atlasTransposalHom arrow) occurrence} @-}
 mapAtlasTransposalData
   :: AtlasWitness source
   -> AtlasTransposal source target

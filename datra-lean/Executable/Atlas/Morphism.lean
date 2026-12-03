@@ -212,9 +212,8 @@ theorem transportOwnedInsertion_self {source : X.Element} {target : Y.Element}
     transportOwnedInsertion same packet = packet := rfl
 
 def coherencePacket (X : Atlas) (source target : X.Element) (same : source = target) :
-    OwnedAtlasInsertion X X source target := by
-  subst target
-  exact ⟨DomanialInsertion.identity _⟩
+    OwnedAtlasInsertion X X source target :=
+  transportOwnedInsertion same ⟨DomanialInsertion.identity _⟩
 
 -- ALIGN: ATLAS-COHERENT-INSERTION-TRANSPORT.
 def coherentInsertionAt (X : Atlas) (source target : X.Element) (same : source = target) :
@@ -258,6 +257,13 @@ def identity (X : Atlas) : PrimitiveAtlasMorphism X X where
 -- ALIGN: ATLAS-PRIMITIVE-IDENTITY-COMPONENT.
 theorem identity_component (X : Atlas) (source : X.Element) :
     (identity X).component source = DomanialInsertion.identity _ := rfl
+
+-- ALIGN: ATLAS-PRIMITIVE-IDENTITY-OBSERVATION.
+theorem identity_observe (X : Atlas) (source : X.Element)
+    (datum : X.cellData source.val.cell) {Result : Type*}
+    (observe : (cell : X.Element) → X.cellData cell.val.cell → Result) :
+    observe ((identity X).object source) ((identity X).component source |>.map datum) =
+      observe source datum := rfl
 
 /-- The raw identity object callback preserves the complete occurrence. -/
 -- ALIGN: ATLAS-PRIMITIVE-IDENTITY-OBJECT.
@@ -707,6 +713,23 @@ theorem Morphism.normalized_action_image {X Y : Atlas}
     · rfl
   exact normal.trans (Morphism.image_normalize (.primitive operation) source)
 
+def Morphism.primitiveImage {X Y : Atlas} : (f : Morphism X Y) → (source : X.Element) →
+    Option (Morphism.Image X Y source)
+  | .primitive action, source => some (Morphism.image (.primitive action.normalized) source)
+  | .identity, _ => none
+  | .composite _ _, _ => none
+
+theorem Morphism.primitiveImage_agrees {X Y : Atlas} (f : Morphism X Y)
+    (source : X.Element) (image : Morphism.Image X Y source)
+    (found : f.primitiveImage source = some image) : image = f.image source := by
+  cases f with
+  | primitive action =>
+      simp only [primitiveImage, Option.some.injEq] at found
+      rw [← found]
+      exact normalized_action_image action source
+  | identity => simp [primitiveImage] at found
+  | composite => simp [primitiveImage] at found
+
 -- ALIGN: ATLAS-COMPLETE-ACTION.
 theorem Morphism.action_image {X Y : Atlas} (f : Morphism X Y) (source : X.Element) :
     Morphism.image (.primitive f.action) source = f.image source := by
@@ -743,6 +766,7 @@ variable {SourceOwner TargetOwner : Type}
 variable {X : AtlasAllocation SourceOwner} {Y : AtlasAllocation TargetOwner}
 variable {source : X.toAtlas.Element}
 
+-- ALIGN: ATLAS-MATERIALIZED-IMAGE-CONSTRUCTION.
 def ownedImage (target : Y.toAtlas.Element)
     (insertion : DomanialInsertion (X.AcceptedDatum source.val) (Y.AcceptedDatum target.val)) :
     AcceptedImage X Y source := ⟨target, insertion⟩
@@ -768,6 +792,29 @@ def acceptImage (image : Image X.toAtlas Y.toAtlas source) : AcceptedImage X Y s
 
 def acceptedImage (f : Morphism X.toAtlas Y.toAtlas) (source : X.toAtlas.Element) :
     AcceptedImage X Y source := acceptImage (f.image source)
+
+-- ALIGN: ATLAS-PRIMITIVE-DATA-IMAGE.
+def actionAcceptedImage (action : PrimitiveAtlasMorphism X.toAtlas Y.toAtlas)
+    (source : X.toAtlas.Element) : AcceptedImage X Y source :=
+  acceptedImage (.primitive action.normalized) source
+
+-- ALIGN: ATLAS-PRIMITIVE-DATA-IMAGE-AGREEMENT.
+theorem primitive_acceptedImage (action : PrimitiveAtlasMorphism X.toAtlas Y.toAtlas)
+    (source : X.toAtlas.Element) :
+    acceptedImage (.primitive action) source = actionAcceptedImage action source :=
+  (congrArg acceptImage (normalized_action_image action source)).symm
+
+-- ALIGN: ATLAS-PRIMITIVE-DATA-IMAGE-OBSERVATION.
+def primitiveAcceptedImage (f : Morphism X.toAtlas Y.toAtlas) (source : X.toAtlas.Element) :
+    Option (AcceptedImage X Y source) :=
+  (f.primitiveImage source).map acceptImage
+
+theorem primitiveAcceptedImage_agrees (f : Morphism X.toAtlas Y.toAtlas)
+    (source : X.toAtlas.Element) (image : AcceptedImage X Y source)
+    (found : primitiveAcceptedImage f source = some image) : image = acceptedImage f source := by
+  obtain ⟨raw, foundRaw, same⟩ := Option.map_eq_some_iff.mp found
+  rw [← same, f.primitiveImage_agrees source raw foundRaw]
+  rfl
 
 theorem acceptImage_map (image : Image X.toAtlas Y.toAtlas source)
     (datum : X.AcceptedDatum source.val) :
@@ -924,12 +971,23 @@ theorem Morphism.acceptedImage_interpretation {SourceOwner TargetOwner : Type}
   simpa [acceptedImage, acceptImage, ownedImage, DomanialInsertion.reindex, image, mapData]
     using (f.mapData_interpretation source).symm
 
+def Hom.acceptedImage {SourceOwner TargetOwner : Type}
+    {X : AtlasAllocation SourceOwner} {Y : AtlasAllocation TargetOwner}
+    (f : Hom X.toAtlas Y.toAtlas) (source : X.toAtlas.Element) :
+    Morphism.AcceptedImage X Y source := f.materialize.acceptedImage source
+
+-- ALIGN: ATLASHOM-DATA-IMAGE-EXACT.
+theorem Hom.acceptedImage_materialize {SourceOwner TargetOwner : Type}
+    {X : AtlasAllocation SourceOwner} {Y : AtlasAllocation TargetOwner}
+    (f : Hom X.toAtlas Y.toAtlas) (source : X.toAtlas.Element) :
+    f.acceptedImage source = f.materialize.acceptedImage source := rfl
+
 -- ALIGN: ATLASHOM-DATA-INTERPRETATION.
 theorem Hom.acceptedImage_interpretation {SourceOwner TargetOwner : Type}
     {X : AtlasAllocation SourceOwner} {Y : AtlasAllocation TargetOwner}
     (f : Hom X.toAtlas Y.toAtlas) (source : X.toAtlas.SemanticDataElement) :
     let runtime := fromSemanticData X.toAtlas source
-    let image := f.materialize.acceptedImage runtime.1
+    let image := f.acceptedImage runtime.1
     (⟨image.target, (Y.acceptedCarrierEquiv image.target).symm
       (image.insertion.map (X.acceptedCarrierEquiv runtime.1 runtime.2))⟩ : Y.toAtlas.DataElement) =
         fromSemanticData Y.toAtlas (mapSemanticData f.finiteSemantics source) := by

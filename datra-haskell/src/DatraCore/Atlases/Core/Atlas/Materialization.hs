@@ -31,7 +31,8 @@ import Atlas.Morphism.Internal
 {-@ opaque-reflect atlasMorphism @-}
 {-@ atlasMorphism :: action:AtlasMorphismAction m sa ta ss ts sd td so sf to tf
       -> {morphism:AtlasMorphism sa ta ss ts sd td |
-           morphismSourceOwner morphism == atlasOwner (atlasMorphismSource action)
+           morphism == PrimitiveAtlasMorphism action
+           && morphismSourceOwner morphism == atlasOwner (atlasMorphismSource action)
            && morphismTargetOwner morphism == atlasOwner (atlasMorphismTarget action)
            && morphismOwnersCompatible morphism && not (morphismIsIdentity morphism)
            && mapAtlasMorphismObject morphism == mapAtlasMorphismActionElement action} @-}

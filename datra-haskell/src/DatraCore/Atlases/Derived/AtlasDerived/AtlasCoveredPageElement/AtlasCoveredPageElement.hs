@@ -1,4 +1,5 @@
 {-# LANGUAGE CPP #-}
+{-# LANGUAGE GADTs #-}
 #include "../../../../LiquidPlugin.h"
 {-@ LIQUID "--reflection" @-}
 {-@ LIQUID "--ple-local" @-}
@@ -9,6 +10,7 @@ module AtlasCoveredPageElement
   , CoverageWitness
   , AtlasCoveredPageElement
   , CoveredPageElement
+  , CoveredPageElementIdentity, coveredPageElementIdentity, coveredPageElementIdentityAgrees
   , atlasCoverageWitness
   , coverageWitnessCovers
   , coverageWitnessValid
@@ -20,6 +22,7 @@ module AtlasCoveredPageElement
   , coverageWitnessBound
   , coverageWitnessAlongArrow
   , coverageWitnessTransport
+  , coverageWitnessNormalized
   , atlasCoveredPageElement
   , atlasCoveredByWitness
   , atlasCoverageAt
@@ -77,12 +80,31 @@ import AtlasCoveredPageElement.Internal
   )
 
 import qualified AtlasCoveredPageElement.Internal as Internal
-import Atlas (Atlas, AtlasObject, atlasAcceptsDatum, mapAtlasData, normalizeAtlasElement)
+import Atlas (Atlas, AtlasObject, atlasAcceptsDatum, mapAtlasData, normalizeAtlasElement,
+  atlasNormalizationArrow, atlasCoherenceWitness)
 import Atlas.Witness (atlasOwner)
 import AtlasExtent (cellTraceValid)
 import PageElements.Structure (PageElement, SomePageElement (..), PageElementArrow, arrowSource, arrowTarget)
 import DomanialInsertion.Core (applyInsertion)
 import Numeric.Natural (Natural)
+
+-- | Store the complete dependent payload while hiding its carrier indices.
+data CoveredPageElementIdentity where
+  CoveredPageElementIdentity :: CoveredPageElement a s d -> CoveredPageElementIdentity
+
+-- ALIGN: ATLAS-COVERED-PAYLOAD-IDENTITY.
+{-@ reflect coveredPageElementIdentity @-}
+coveredPageElementIdentity :: CoveredPageElement a s d -> CoveredPageElementIdentity
+coveredPageElementIdentity = CoveredPageElementIdentity
+
+-- ALIGN: ATLAS-COVERED-PAYLOAD-IDENTITY-AGREES.
+{-@ ple coveredPageElementIdentityAgrees @-}
+{-@ coveredPageElementIdentityAgrees :: first:CoveredPageElement a s d
+      -> second:{CoveredPageElement a s d |
+           coveredPageElementIdentity second == coveredPageElementIdentity first}
+      -> {first == second} @-}
+coveredPageElementIdentityAgrees :: CoveredPageElement a s d -> CoveredPageElement a s d -> ()
+coveredPageElementIdentityAgrees _ _ = ()
 
 -- | Equal complete owners define the same covered-data domain, including
 -- rejection of invalid payloads and stale cached witnesses.
@@ -96,6 +118,7 @@ coveredPageElementOwnersAgree _ _ = ()
 
 -- | Retain coverage evidence for the exact cell and datum it certifies.
 -- ALIGN: ATLAS-COVERED-BY-WITNESS.
+{-@ reflect atlasCoveredByWitness @-}
 {-@ ple atlasCoveredByWitness @-}
 {-@ atlasCoveredByWitness :: owner:Atlas a s d o f
       -> source:PageElement s object -> datum:d object
@@ -193,6 +216,22 @@ coverageRankNormalized = Internal.coverageRankNormalized
 coverageWitnessTransport :: Atlas a s d o f -> PageElementArrow s source target
   -> d source -> CoverageWitness a s d -> ()
 coverageWitnessTransport = Internal.coverageWitnessTransport
+
+-- | Normalizing an occurrence retains coverage by the same cached witness.
+-- ALIGN: ATLAS-COVERAGE-WITNESS-NORMALIZATION.
+{-@ ple coverageWitnessNormalized @-}
+{-@ coverageWitnessNormalized :: owner:Atlas a s d o f
+      -> source:{PageElement s object | cellTraceValid owner source}
+      -> datum:{d object | atlasAcceptsDatum owner source datum}
+      -> witness:CoverageWitness a s d
+      -> {coverageWitnessCovers owner source datum witness
+           == coverageWitnessCovers owner (normalizeAtlasElement owner source) datum witness} @-}
+coverageWitnessNormalized :: Atlas a s d o f -> PageElement s object
+  -> d object -> CoverageWitness a s d -> ()
+coverageWitnessNormalized owner source datum witness =
+  let arrow = atlasNormalizationArrow owner source
+  in atlasCoherenceWitness owner source arrow datum `seq`
+     coverageWitnessTransport owner arrow datum witness
 
 -- | Equal origin images have the same canonical-code predicate.
 {-@ coverageRankCanonicalSameOrigin :: owner:Atlas a s d o f

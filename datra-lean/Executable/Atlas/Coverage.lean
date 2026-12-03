@@ -51,6 +51,13 @@ theorem coverageWitnessTransport {X : Atlas} {source target : X.Element}
       X.coverageWitnessCovers target ((X.data.action.normalizedMap arrow).map datum) witness := by
   simp only [coverageWitnessCovers, originImageRank, originImage_map]
 
+-- ALIGN: ATLAS-COVERAGE-WITNESS-NORMALIZATION.
+theorem coverageWitnessNormalized (X : Atlas) (source : X.Element)
+    (datum : X.cellData source.val.cell) (witness : X.CoverageWitness) :
+    X.coverageWitnessCovers source datum witness =
+      X.coverageWitnessCovers source.normalize datum witness := by
+  simp only [coverageWitnessCovers, X.originImageRank_normalize]
+
 -- ALIGN: ATLAS-COVERAGE-TRANSPORT.
 -- Transport preserves the origin image, so the cached witness covers both data.
 theorem coverageWitnessAlongArrow {X : Atlas} {source target : X.Element}
@@ -243,13 +250,35 @@ def withAtlasCoveredPageElement {X : Atlas} {Result : Sort*} (covered : X.Covere
     (useCovered : (source : X.Element) → X.cellData source.val.cell → Result) : Result :=
   useCovered covered.source covered.datum
 
+/-- The complete covered value with its carrier type hidden in a dependent pair. -/
+structure CoveredPageElementIdentity where
+  payload : Σ Carrier : Type _, Carrier
+  carrier_shape : ∃ X : Atlas, payload.1 = X.CoveredPageElement
+
+-- ALIGN: ATLAS-COVERED-PAYLOAD-IDENTITY.
+def coveredPageElementIdentity {X : Atlas} (covered : X.CoveredPageElement) :
+    CoveredPageElementIdentity := ⟨⟨X.CoveredPageElement, covered⟩, ⟨X, rfl⟩⟩
+
+-- ALIGN: ATLAS-COVERED-PAYLOAD-IDENTITY-AGREES.
+theorem coveredPageElementIdentity_agrees {X : Atlas} (first second : X.CoveredPageElement)
+    (same : coveredPageElementIdentity first = coveredPageElementIdentity second) :
+    first = second := eq_of_heq (Sigma.mk.inj (congrArg CoveredPageElementIdentity.payload same)).2
+
+-- ALIGN: ATLAS-COVERED-INDEX-PAYLOAD.
+theorem coveredPageElementIdentity_reindex {X Y : Atlas} (indices : X = Y)
+    (covered : X.CoveredPageElement) :
+    coveredPageElementIdentity (indices ▸ covered) = coveredPageElementIdentity covered := by
+  cases indices
+  rfl
+
 -- ALIGN: ATLAS-COVERED-CERTIFIED-ELIM.
 def withAtlasCoveredPageElementOf (X : Atlas) {Result : Sort*} (covered : X.CoveredPageElement)
     (valid : X.coveredPageElementValid covered = true)
     (useCovered : (source : X.Element) → (datum : X.cellData source.val.cell) →
       (witness : X.CoverageWitness) → X.coverageWitnessCovers source datum witness = true →
-      source = covered.source → witness = covered.witness → Result) : Result :=
-  useCovered covered.source covered.datum covered.witness valid rfl rfl
+      source = covered.source → witness = covered.witness →
+      (⟨source, datum, witness⟩ : X.CoveredPageElement) = covered → Result) : Result :=
+  useCovered covered.source covered.datum covered.witness valid rfl rfl rfl
 
 theorem CoveredPageElement.covered {X : Atlas} {element : X.CoveredPageElement}
     (valid : element.Valid) : X.Covered element.source element.datum :=

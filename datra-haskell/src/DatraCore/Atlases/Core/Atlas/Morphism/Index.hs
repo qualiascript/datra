@@ -10,54 +10,44 @@
 
 -- | Carry a checked action through the object equalities used by native arrows.
 module Atlas.Morphism.Index
-  ( atlasObjectEquality, atlasMorphismActionFor, atlasMorphismObjectFor, atlasMorphismComponentFor ) where
+  ( AtlasMorphismActionIdentity, atlasMorphismActionIdentity, atlasMorphismActionIdentityAgrees
+  , atlasObjectEquality, atlasMorphismActionFor ) where
 
-import Atlas (atlasAcceptsDatum)
 import Atlas.Morphism
-  ( AtlasMorphismAction, AtlasMappedObject, atlasMorphismSource, atlasMorphismTarget
-  , atlasMorphismObjectMapWitness, mapAtlasMorphismActionObject, mapAtlasMorphismActionComponent )
+  ( AtlasMorphismAction, atlasMorphismSource, atlasMorphismTarget
+  , atlasMorphismObjectMapWitness )
 import Atlas.Witness
   ( AtlasObjectEquality (..), AtlasObject, AtlasObjectAtlasScope, AtlasObjectPaginationScope, AtlasObjectCellData
   , atlasOwner )
-import DomanialInsertion.Core (DomanialInsertion)
-import PageElements.Structure (PageElement)
+
+-- | Retain the complete action without exposing an insertion at erased carriers.
+-- This is the stored action, not a hash or a separately allocated identifier.
+-- The constructor is private: this observation identifies an action, but cannot
+-- be used to extract its component's inverse at a different accepted type.
+data AtlasMorphismActionIdentity where
+  AtlasMorphismActionIdentity :: AtlasMorphismAction m sa ta ss ts sd td so sf to tf
+    -> AtlasMorphismActionIdentity
+
+-- ALIGN: ATLAS-MORPHISM-ACTION-IDENTITY.
+{-@ reflect atlasMorphismActionIdentity @-}
+atlasMorphismActionIdentity :: AtlasMorphismAction m sa ta ss ts sd td so sf to tf
+  -> AtlasMorphismActionIdentity
+atlasMorphismActionIdentity = AtlasMorphismActionIdentity
+
+-- ALIGN: ATLAS-MORPHISM-ACTION-IDENTITY-AGREES.
+{-@ atlasMorphismActionIdentityAgrees :: first:AtlasMorphismAction m sa ta ss ts sd td so sf to tf
+      -> second:{AtlasMorphismAction m sa ta ss ts sd td so sf to tf |
+           atlasMorphismActionIdentity second == atlasMorphismActionIdentity first}
+      -> {first == second} @-}
+atlasMorphismActionIdentityAgrees :: AtlasMorphismAction m sa ta ss ts sd td so sf to tf
+  -> AtlasMorphismAction m sa ta ss ts sd td so sf to tf -> ()
+atlasMorphismActionIdentityAgrees _ _ = ()
 
 -- | Name the canonical index evidence independently of GHC's constructor wrapper.
 -- ALIGN: ATLAS-MORPHISM-INDEX-EVIDENCE.
 {-@ opaque-reflect atlasObjectEquality @-}
 atlasObjectEquality :: AtlasObjectEquality (AtlasObject a s d) a s d
 atlasObjectEquality = AtlasObjectEquality
-
--- ALIGN: ATLAS-MORPHISM-INDEX-OBJECT.
-{-@ reflect atlasMorphismObjectFor @-}
-atlasMorphismObjectFor :: forall source sa ss sd target ta ts td m so sf to tf object.
-     AtlasObjectEquality source sa ss sd -> AtlasObjectEquality target ta ts td
-  -> AtlasMorphismAction m sa ta ss ts sd td so sf to tf
-  -> PageElement (AtlasObjectPaginationScope source) object
-  -> PageElement (AtlasObjectPaginationScope target) (AtlasMappedObject m object)
-atlasMorphismObjectFor AtlasObjectEquality AtlasObjectEquality action =
-  mapAtlasMorphismActionObject action
-
--- ALIGN: ATLAS-MORPHISM-INDEX-COMPONENT.
-{-@ reflect atlasMorphismComponentFor @-}
-{-@ atlasMorphismComponentFor :: sourceEquality:AtlasObjectEquality source sa ss sd
-      -> targetEquality:AtlasObjectEquality target ta ts td
-      -> action:AtlasMorphismAction m sa ta ss ts sd td so sf to tf
-      -> occurrence:PageElement (AtlasObjectPaginationScope source) object
-      -> DomanialInsertion
-           ({datum:AtlasObjectCellData source object |
-                atlasAcceptsDatum (atlasMorphismSource (atlasMorphismActionFor sourceEquality targetEquality action)) occurrence datum})
-           ({datum:AtlasObjectCellData target (AtlasMappedObject m object) |
-                atlasAcceptsDatum (atlasMorphismTarget (atlasMorphismActionFor sourceEquality targetEquality action))
-                  (atlasMorphismObjectFor sourceEquality targetEquality action occurrence) datum}) @-}
-atlasMorphismComponentFor :: forall source sa ss sd target ta ts td m so sf to tf object.
-     AtlasObjectEquality source sa ss sd -> AtlasObjectEquality target ta ts td
-  -> AtlasMorphismAction m sa ta ss ts sd td so sf to tf
-  -> PageElement (AtlasObjectPaginationScope source) object
-  -> DomanialInsertion (AtlasObjectCellData source object) (AtlasObjectCellData target (AtlasMappedObject m object))
-atlasMorphismComponentFor sourceEquality@AtlasObjectEquality targetEquality@AtlasObjectEquality action occurrence =
-  atlasMorphismActionFor sourceEquality targetEquality action `seq`
-  mapAtlasMorphismActionComponent action occurrence
 
 -- ALIGN: ATLAS-MORPHISM-INDEX.
 {-@ opaque-reflect atlasMorphismActionFor @-}
@@ -70,8 +60,7 @@ atlasMorphismComponentFor sourceEquality@AtlasObjectEquality targetEquality@Atla
            atlasOwner (atlasMorphismSource native) == atlasOwner (atlasMorphismSource action)
            && atlasOwner (atlasMorphismTarget native) == atlasOwner (atlasMorphismTarget action)
            && atlasMorphismObjectMapWitness native == atlasMorphismObjectMapWitness action
-           && mapAtlasMorphismActionObject native == atlasMorphismObjectFor sourceEquality targetEquality action
-           && mapAtlasMorphismActionComponent native == atlasMorphismComponentFor sourceEquality targetEquality action} @-}
+           && atlasMorphismActionIdentity native == atlasMorphismActionIdentity action} @-}
 atlasMorphismActionFor :: forall source sa ss sd target ta ts td m so sf to tf.
      AtlasObjectEquality source sa ss sd -> AtlasObjectEquality target ta ts td
   -> AtlasMorphismAction m sa ta ss ts sd td so sf to tf

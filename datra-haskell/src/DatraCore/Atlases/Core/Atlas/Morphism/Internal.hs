@@ -15,7 +15,7 @@
 -- | Symbolic Atlas syntax and checked endpoint observations.
 module Atlas.Morphism.Internal
   ( AtlasMorphism (..), AtlasMorphismImage (..), AtlasHom (..), AtlasEquality (..)
-  , withAtlasMorphismImage, materializedImageObject, materializedImageSource
+  , ownedMorphismImage, withAtlasMorphismImage, materializedImageObject, materializedImageSource
   , materializedImageSourceOwner, materializedImageTargetOwner
   , identityAtlasHom, composeAtlasHoms, atlasHomFor, atlasHomTargetObjectEquality
   , identityAtlasMorphism, composeAtlasMorphisms, materializeAtlasHom, materializeAtlasHomObjects
@@ -55,12 +55,21 @@ data AtlasMorphismImage sa ta ss ts sd td source where
     OwnedAtlasInsertion sa ss sd so sf ta ts td to tf source target
     -> AtlasMorphismImage sa ta ss ts sd td source
 
+-- | Hide the dependent target index while retaining the complete owned packet.
+-- ALIGN: ATLAS-MATERIALIZED-IMAGE-CONSTRUCTION.
+{-@ reflect ownedMorphismImage @-}
+ownedMorphismImage :: OwnedAtlasInsertion sa ss sd so sf ta ts td to tf source target
+  -> AtlasMorphismImage sa ta ss ts sd td source
+ownedMorphismImage = AtlasMorphismImage
+
 -- | Eliminate the target-cell index without discarding carrier membership.
 -- ALIGN: ATLAS-MATERIALIZED-IMAGE-ELIMINATION.
+{-@ reflect withAtlasMorphismImage @-}
 {-@ withAtlasMorphismImage :: image:AtlasMorphismImage sa ta ss ts sd td source
       -> (forall so sf to tf target.
            packet:{OwnedAtlasInsertion sa ss sd so sf ta ts td to tf source target |
-             SomePageElement (ownedInsertionTarget packet) == materializedImageObject image
+             ownedMorphismImage packet == image
+             && SomePageElement (ownedInsertionTarget packet) == materializedImageObject image
              && ownedInsertionSource packet == materializedImageSource image
              && atlasOwner (ownedInsertionSourceOwner packet) == materializedImageSourceOwner image
              && atlasOwner (ownedInsertionTargetOwner packet) == materializedImageTargetOwner image}
