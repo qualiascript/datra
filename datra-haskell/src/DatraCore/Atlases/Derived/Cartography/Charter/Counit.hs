@@ -12,10 +12,10 @@
 module Charter.Counit
   ( chartCounitValue, chartCounitComponent, chartCounitComponents, chartCounitAction
   , chartCounitCoverage
-  , chartCounitComponentImage
+  , chartCounitComponentImage, chartCounitImage, chartCounitImageCoverage
   , chartCounitElements, chartCounitPreimage, chartCounitObjectLeftInverse
   , chartCounitObjectSource, chartCounitPreservesOrder
-  , chartCounitOrderedAction, chartCounitOrdered ) where
+  , chartCounitOrderedAction, chartCounitOrdered, chartCounitOrderedDataAgrees ) where
 
 import Atlas
   ( Atlas, AtlasObject, atlasOwner, atlasWitness, atlasAcceptsDatum, atlasAcceptsDatumNormalized, normalizeAtlasElement
@@ -29,22 +29,27 @@ import Atlas.Morphism
   , atlasMorphismAction, atlasMorphismSource, atlasMorphismTarget
   , identityAtlasMorphismAction, identityAtlasMorphismComponent, atlasMorphismActionNaturality
   , ownedAtlasInsertion, applyOwnedInsertion, identityAtlasMorphismObserve
+  , normalizeAtlasMorphismAction, normalizeAtlasMorphismActionRetains, normalizedActionObject
   , mapAtlasMorphismActionObject, mapAtlasMorphismActionComponent
   , mapAtlasMorphismActionElement, atlasMorphismObjectMapWitness, identityAtlasMorphismElements )
 import AtlasExtent (cellTraceValid)
 import AtlasCoveredPageElement (CoverageWitness, coverageWitnessCovers, coverageWitnessNormalized)
+import Atlas.Morphism.Data (mapAtlasMorphismActionData)
+import Atlas.Witness (AtlasObjectAtlasScope, AtlasObjectPaginationScope, AtlasObjectCellData)
 import Atlas.Morphism.Index (atlasObjectEquality, atlasMorphismActionFor)
 import AtlasTransposal.Element
   ( TransposalElementData, transposalElementValid, transposalElementSource
   , transposalElementAt, withTransposalElementOf, transposalElementsEqual )
 import AtlasTransposal.Action (mapTransposalMorphismElement)
-import AtlasTransversal.Image (TransversalImage (..), acceptedTransversalPayload)
+import AtlasTransversal.Image
+  ( TransversalImage (..), acceptedTransversalPayload, acceptedTransversalImage, normalizeTransversalImage
+  , transversalImageWitnessCovers )
 import AtlasTransposal
   ( atlasTransposalElementLT, atlasTransposalOrderAgrees, atlasTransposalSourceOwner, atlasTransposalTargetOwner )
-import OrderedAtlasTransposal (OrderedAtlasTransposal, orderedAtlasTransposalTransposal)
+import OrderedAtlasTransposal (OrderedAtlasTransposal, orderedAtlasTransposalTransposal, mapOrderedAtlasTransposalData)
 import OrderedAtlasTransposal.Action
   ( OrderedMorphismAction, orderedMorphismAction, orderedMorphism, orderedObjectPreimage
-  , orderedMorphismActionFor, orderedAtlasTransposalFromAction )
+  , orderedMorphismActionFor, orderedAtlasTransposalFromAction, orderedAtlasTransposalActionDataAgrees )
 import Charter.Allocation
   ( chartAtlas, chartAtlasNormalizedMembership, chartAtlasMembership, chartAtlasDataMap )
 import Charter.Data (ChartedDatum, chartedCellDataValue, chartedDataMap, chartedCellCoverage)
@@ -135,6 +140,24 @@ chartCounitComponents owner backward leftInverse source =
     @(ChartedDatum a s d object) (identityAtlasMorphismComponent owner source)
     (chartCounitComponent owner source (backward source) (leftInverse source))
 
+-- | Instantiate the identity observation with a checked dependent-pair observer.
+{-@ counitIdentityPair :: owner:Atlas a s d o f -> source:PageElement s object
+      -> datum:{d object | atlasAcceptsDatum owner source datum}
+      -> observe:(forall cell. occurrence:PageElement s cell -> value:d cell
+           -> {image:TransversalImage s d | image == TransversalImage occurrence value})
+      -> {TransversalImage (identityAtlasMorphismObject owner source)
+            (applyInsertion (identityAtlasMorphismComponent owner source) datum)
+           == TransversalImage source datum} @-}
+counitIdentityPair :: forall a s d o f object. Atlas a s d o f -> PageElement s object -> d object
+  -> (forall cell. PageElement s cell -> d cell -> TransversalImage s d) -> ()
+counitIdentityPair owner source datum observe =
+  identityAtlasMorphismObserve owner source datum observe `seq`
+  observe @object source datum `seq`
+  observe @(AtlasMappedObject IdentityAtlasObjectMap object)
+    (identityAtlasMorphismObject owner source)
+    (applyInsertion @(d object) @(d (AtlasMappedObject IdentityAtlasObjectMap object))
+      (identityAtlasMorphismComponent owner source) datum) `seq` ()
+
 -- | The identity-indexed component projects the datum at the same occurrence.
 -- ALIGN: CHARTER-COUNIT-COMPONENT-IMAGE.
 {-@ opaque-reflect chartCounitComponentImage @-}
@@ -155,14 +178,97 @@ chartCounitComponentImage owner backward leftInverse source datum =
   chartCounitComponent owner source (backward source) (leftInverse source) `seq`
   chartCounitComponents owner backward leftInverse source `seq`
   chartCounitValue owner source datum `seq`
-  identityAtlasMorphismObserve owner source (chartedCellDataValue datum) TransversalImage `seq`
+  counitIdentityPair owner source (chartedCellDataValue datum) TransversalImage `seq`
   composeInsertionsApply @(d object) @(d (AtlasMappedObject IdentityAtlasObjectMap object))
     @(ChartedDatum a s d object) (identityAtlasMorphismComponent owner source)
     (chartCounitComponent owner source (backward source) (leftInverse source)) datum `seq`
-  let packet = ownedAtlasInsertion (chartAtlas owner) owner source (identityAtlasMorphismObject owner source)
+  let packet = ownedAtlasInsertion
+        @(ConstructedAtlasScope ChartedDatum a s d) @s @(ChartedDatum a s d) @o @f
+        @a @s @d @o @f @object @(AtlasMappedObject IdentityAtlasObjectMap object)
+        (chartAtlas owner) owner source (identityAtlasMorphismObject owner source)
         (chartCounitComponents owner backward leftInverse source)
-  in applyOwnedInsertion packet datum `seq`
-     acceptedTransversalPayload (chartAtlas owner) source datum packet
+  in applyOwnedInsertion
+       @(ConstructedAtlasScope ChartedDatum a s d) @s @(ChartedDatum a s d) @o @f
+       @a @s @d @o @f @object @(AtlasMappedObject IdentityAtlasObjectMap object)
+       packet datum `seq`
+     acceptedTransversalPayload
+       @(ConstructedAtlasScope ChartedDatum a s d) @s @(ChartedDatum a s d) @o @f
+       @object @o @f @a @s @d @o @f @(AtlasMappedObject IdentityAtlasObjectMap object)
+       (chartAtlas owner) source datum packet
+
+-- | Identify the complete image produced by normalized primitive evaluation.
+-- ALIGN: CHARTER-COUNIT-NORMALIZED-IMAGE.
+{-@ opaque-reflect chartCounitImage @-}
+{-@ chartCounitImage :: owner:Atlas a s d o f
+      -> backward:CounitBackward a s d owner
+      -> leftInverse:CounitLeftInverse a s d owner backward
+      -> source:PageElement s object
+      -> datum:{ChartedDatum a s d object | atlasAcceptsDatum (chartAtlas owner) source datum}
+      -> {image:TransversalImage s d |
+           image == TransversalImage (normalizeAtlasElement owner source) (chartedCellDataValue datum)
+           && image == acceptedTransversalImage (chartAtlas owner) source datum
+                (mapAtlasMorphismActionData (chartCounitAction owner backward leftInverse) source)} @-}
+chartCounitImage :: forall a s d o f object. Atlas a s d o f
+  -> (forall object. PageElement s object -> d object -> Maybe (ChartedDatum a s d object))
+  -> (forall object. PageElement s object -> ChartedDatum a s d object -> ())
+  -> PageElement s object -> ChartedDatum a s d object -> TransversalImage s d
+chartCounitImage owner backward leftInverse source datum =
+  let charted = chartAtlas owner
+      action = chartCounitAction owner backward leftInverse
+      normalized = normalizeAtlasMorphismAction action
+      normalizedSource = normalizeAtlasElement charted source
+  in atlasAcceptsDatumNormalized charted source datum `seq`
+     atlasNormalizationAgrees charted source `seq`
+     atlasNormalizationAgrees owner source `seq`
+     atlasCoherenceIdempotent owner source `seq`
+     normalizeAtlasMorphismActionRetains action source `seq`
+     let componentImage = chartCounitComponentImage owner backward leftInverse normalizedSource datum
+         rawPacket = ownedAtlasInsertion
+           @(ConstructedAtlasScope ChartedDatum a s d) @s @(ChartedDatum a s d) @o @f
+           @a @s @d @o @f @object @(AtlasMappedObject IdentityAtlasObjectMap object)
+           charted owner normalizedSource (identityAtlasMorphismObject owner normalizedSource)
+           (chartCounitComponents owner backward leftInverse normalizedSource)
+         packet = ownedAtlasInsertion
+           @(ConstructedAtlasScope ChartedDatum a s d) @s @(ChartedDatum a s d) @o @f
+           @a @s @d @o @f @object @(AtlasMappedObject IdentityAtlasObjectMap object)
+           charted owner source (normalizedActionObject action source)
+           (mapAtlasMorphismActionComponent normalized source)
+     in normalizeTransversalImage owner componentImage `seq`
+        applyOwnedInsertion
+          @(ConstructedAtlasScope ChartedDatum a s d) @s @(ChartedDatum a s d) @o @f
+          @a @s @d @o @f @object @(AtlasMappedObject IdentityAtlasObjectMap object)
+          rawPacket datum `seq`
+        normalizeTransversalImage owner
+          (acceptedTransversalPayload
+            @(ConstructedAtlasScope ChartedDatum a s d) @s @(ChartedDatum a s d) @o @f
+            @object @o @f @a @s @d @o @f @(AtlasMappedObject IdentityAtlasObjectMap object)
+            charted normalizedSource datum rawPacket) `seq`
+        applyOwnedInsertion
+          @(ConstructedAtlasScope ChartedDatum a s d) @s @(ChartedDatum a s d) @o @f
+          @a @s @d @o @f @object @(AtlasMappedObject IdentityAtlasObjectMap object)
+          packet datum `seq`
+        acceptedTransversalImage charted source datum (mapAtlasMorphismActionData action source)
+
+-- | The retained cache witness covers the actual normalized data evaluator.
+-- ALIGN: CHARTER-COUNIT-NORMALIZED-COVERAGE.
+{-@ opaque-reflect chartCounitImageCoverage @-}
+{-@ chartCounitImageCoverage :: owner:Atlas a s d o f
+      -> backward:CounitBackward a s d owner
+      -> leftInverse:CounitLeftInverse a s d owner backward
+      -> source:{PageElement s object | cellTraceValid owner source}
+      -> datum:{ChartedDatum a s d object | atlasAcceptsDatum (chartAtlas owner) source datum}
+      -> {witness:CoverageWitness a s d |
+           witness == chartedCellCoverage owner source datum
+           && transversalImageWitnessCovers owner
+                (acceptedTransversalImage (chartAtlas owner) source datum
+                  (mapAtlasMorphismActionData (chartCounitAction owner backward leftInverse) source)) witness} @-}
+chartCounitImageCoverage :: Atlas a s d o f
+  -> (forall object. PageElement s object -> d object -> Maybe (ChartedDatum a s d object))
+  -> (forall object. PageElement s object -> ChartedDatum a s d object -> ())
+  -> PageElement s object -> ChartedDatum a s d object -> CoverageWitness a s d
+chartCounitImageCoverage owner backward leftInverse source datum =
+  chartCounitImage owner backward leftInverse source datum `seq`
+  chartCounitCoverage owner source datum
 
 {-@ chartCounitPageLaw :: owner:Atlas a s d o f -> source:SomePageElement s
       -> target:{SomePageElement s | somePageElementPrecedes source target && somePageElementTransported source target}
@@ -428,3 +534,37 @@ chartCounitOrdered owner backward leftInverse =
   in atlasMorphismActionFor atlasObjectEquality atlasObjectEquality (orderedMorphism packet) `seq`
      orderedAtlasTransposalFromAction (atlasWitness (chartAtlas owner)) (atlasWitness owner) native
 
+
+-- | The assembled ordered arrow evaluates its retained indexed primitive.
+-- ALIGN: CHARTER-COUNIT-ORDERED-DATA.
+{-@ opaque-reflect mapOrderedAtlasTransposalData @-}
+{-@ chartCounitOrderedDataAgrees :: owner:Atlas a s d o f
+      -> backward:CounitBackward a s d owner
+      -> leftInverse:CounitLeftInverse a s d owner backward
+      -> source:PageElement (AtlasObjectPaginationScope
+           (AtlasObject (ConstructedAtlasScope ChartedDatum a s d) s (ChartedDatum a s d))) object
+      -> {mapOrderedAtlasTransposalData (atlasWitness (chartAtlas owner))
+            (chartCounitOrdered owner backward leftInverse) source
+           == mapAtlasMorphismActionData
+                (atlasMorphismActionFor atlasObjectEquality atlasObjectEquality
+                  (chartCounitAction owner backward leftInverse)) source} @-}
+chartCounitOrderedDataAgrees :: forall a s d o f object. Atlas a s d o f
+  -> (forall object. PageElement s object -> d object -> Maybe (ChartedDatum a s d object))
+  -> (forall object. PageElement s object -> ChartedDatum a s d object -> ())
+  -> PageElement (AtlasObjectPaginationScope
+       (AtlasObject (ConstructedAtlasScope ChartedDatum a s d) s (ChartedDatum a s d))) object -> ()
+chartCounitOrderedDataAgrees owner backward leftInverse source =
+  let sourceWitness = atlasWitness (chartAtlas owner)
+      targetWitness = atlasWitness owner
+      packet = chartCounitOrderedAction owner backward leftInverse
+      native = orderedMorphismActionFor atlasObjectEquality atlasObjectEquality packet
+      ordered = chartCounitOrdered owner backward leftInverse
+      nativeAction = orderedMorphism @IdentityAtlasObjectMap
+        @(AtlasObjectAtlasScope (AtlasObject (ConstructedAtlasScope ChartedDatum a s d) s (ChartedDatum a s d)))
+        @(AtlasObjectAtlasScope (AtlasObject a s d))
+        @(AtlasObjectPaginationScope (AtlasObject (ConstructedAtlasScope ChartedDatum a s d) s (ChartedDatum a s d)))
+        @(AtlasObjectPaginationScope (AtlasObject a s d))
+        @(AtlasObjectCellData (AtlasObject (ConstructedAtlasScope ChartedDatum a s d) s (ChartedDatum a s d)))
+        @(AtlasObjectCellData (AtlasObject a s d)) @o @f @o @f native
+  in orderedAtlasTransposalFromAction sourceWitness targetWitness native `seq`
+     orderedAtlasTransposalActionDataAgrees sourceWitness nativeAction ordered source

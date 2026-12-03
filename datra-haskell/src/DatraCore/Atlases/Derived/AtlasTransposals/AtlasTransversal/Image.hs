@@ -15,15 +15,15 @@ module AtlasTransversal.Image
   ( TransversalImage (..), TransversalImageIdentity
   , transversalImageIdentity, transversalImageIdentityAgrees
   , transversalImage, transversalImageFor, withTransversalImage
-  , transversalImageCovered, transversalImageCoveredFor
-  , acceptedTransversalImage, acceptedTransversalPayload
+  , transversalImageCovered, transversalImageCoveredFor, transversalImageWitnessCovers
+  , acceptedTransversalImage, acceptedTransversalPayload, normalizeTransversalImage
   , transportCoverageOwner, transportCoverageInput, coverageSourceWitness
   ) where
 
 import Atlas
   ( Atlas, AtlasObject, AtlasObjectEquality (..)
   , AtlasObjectAtlasScope, AtlasObjectPaginationScope, AtlasObjectCellData
-  , AtlasWitness, atlasWitness, atlasWitnessOwner, atlasOwner, atlasAcceptsDatum
+  , AtlasWitness, atlasWitness, atlasWitnessOwner, atlasOwner, atlasAcceptsDatum, normalizeAtlasElement
   , AtlasMorphismImage, materializedImageSource, materializedImageSourceOwner
   , OwnedAtlasInsertion, withAtlasMorphismImage
   , ownedInsertionSourceOwner, ownedInsertionSource, ownedInsertionTarget )
@@ -55,6 +55,13 @@ type role TransversalImage nominal nominal
 data TransversalImage scope cellData where
   TransversalImage :: forall scope cellData object.
     PageElement scope object -> cellData object -> TransversalImage scope cellData
+
+-- | Normalize the occurrence while retaining the complete dependent datum.
+-- ALIGN: ATLAS-TRANSVERSAL-IMAGE-NORMALIZATION.
+{-@ reflect normalizeTransversalImage @-}
+normalizeTransversalImage :: Atlas a s d o f -> TransversalImage s d -> TransversalImage s d
+normalizeTransversalImage owner (TransversalImage occurrence datum) =
+  TransversalImage (normalizeAtlasElement owner occurrence) datum
 
 data TransversalImageIdentity where
   TransversalImageIdentity :: TransversalImage scope cellData -> TransversalImageIdentity
@@ -201,6 +208,13 @@ withTransversalImage sourceAtlas ordered covered useImage =
       (transportCoverageInput AtlasObjectEquality sourceAtlas covered) of
     TransversalImage occurrence datum -> useImage occurrence datum
 
+-- | Check a witness against the occurrence and datum of one complete image.
+-- ALIGN: ATLAS-TRANSVERSAL-IMAGE-WITNESS.
+{-@ reflect transversalImageWitnessCovers @-}
+transversalImageWitnessCovers :: Atlas a s d o f -> TransversalImage s d -> CoverageWitness a s d -> Bool
+transversalImageWitnessCovers owner (TransversalImage occurrence datum) witness =
+  coverageWitnessCovers owner occurrence datum witness
+
 -- | Coverage is required for the actual image, not arbitrary target data.
 {-@ reflect transversalImageCovered @-}
 {-@ transversalImageCovered :: sourceAtlas:Atlas sa ss sd so sf -> targetAtlas:Atlas ta ts td to tf
@@ -233,6 +247,6 @@ transversalImageCoveredFor
   -> OrderedAtlasTransposal source target -> CoveredPageElement sa ss sd
   -> CoverageWitness ta ts td -> Bool
 transversalImageCoveredFor sourceEquality targetEquality sourceAtlas targetAtlas ordered covered witness =
-  case transversalImageFor sourceEquality targetEquality sourceAtlas ordered covered of
-    TransversalImage occurrence datum -> coverageWitnessCovers targetAtlas occurrence datum witness
+  transversalImageWitnessCovers targetAtlas
+    (transversalImageFor sourceEquality targetEquality sourceAtlas ordered covered) witness
 

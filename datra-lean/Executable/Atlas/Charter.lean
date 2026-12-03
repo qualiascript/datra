@@ -881,6 +881,7 @@ theorem cachedCounitMorphism_elements (X : Atlas)
   exact FolioData.ValidElement.normalize_idempotent source
 
 /-- Public data evaluation normalizes the occurrence and forgets the cache. -/
+-- ALIGN: CHARTER-COUNIT-NORMALIZED-IMAGE.
 theorem cachedCounitMorphism_data (X : Atlas)
     (backward : (source : X.Element) → X.cellData source.val.cell →
       Option (IndexedCachedCellData X source.val.cell))
@@ -893,6 +894,7 @@ theorem cachedCounitMorphism_data (X : Atlas)
   · rfl
 
 /-- The cached witness covers the result of the executable counit evaluator. -/
+-- ALIGN: CHARTER-COUNIT-NORMALIZED-COVERAGE.
 theorem cachedCounitMorphism_coverage (X : Atlas)
     (backward : (source : X.Element) → X.cellData source.val.cell →
       Option (IndexedCachedCellData X source.val.cell))
@@ -900,8 +902,8 @@ theorem cachedCounitMorphism_coverage (X : Atlas)
     (source : X.Element) (datum : IndexedCachedCellData X source.val.cell) :
     let image := Atlas.Morphism.mapData (.primitive (cachedCounitMorphism X backward leftInverse))
       ⟨source, datum⟩
-    X.coverageWitnessCovers image.1 image.2 (cachedCounitCoverage X source datum) = true := by
-  dsimp only
+    Atlas.transversalImageWitnessCovers X image (cachedCounitCoverage X source datum) = true := by
+  dsimp only [Atlas.transversalImageWitnessCovers]
   rw [cachedCounitMorphism_data]
   exact (cachedCounitCoverage_spec X source datum).2.2
 
@@ -1024,6 +1026,16 @@ def cachedCounitOrdered (X : Atlas)
     (leftInverse : ∀ source datum, backward source datum.val.value = some datum) :
     Atlas.OrderedTransposal (cachedAtlas X) X :=
   .primitive (cachedCounitNativeTransposal X backward leftInverse) (fun _ _ ordered => ordered)
+
+-- ALIGN: CHARTER-COUNIT-ORDERED-DATA.
+theorem cachedCounitOrdered_data (X : Atlas)
+    (backward : (source : X.Element) → X.cellData source.val.cell →
+      Option (IndexedCachedCellData X source.val.cell))
+    (leftInverse : ∀ source datum, backward source datum.val.value = some datum)
+    (source : X.Element) :
+    (cachedCounitOrdered X backward leftInverse).underlying.hom.materialize.image source =
+      Atlas.Morphism.image (.primitive (cachedCounitMorphism X backward leftInverse).normalized) source := by
+  exact (Atlas.Morphism.normalized_action_image (cachedCounitMorphism X backward leftInverse) source).symm
 
 -- ALIGN: CHARTER-COUNIT-ORDERED-INTERPRETATION.
 theorem cachedCounitOrderedAction_interpretation (X : Atlas)

@@ -262,7 +262,7 @@ theorem identity_component (X : Atlas) (source : X.Element) :
 theorem identity_observe (X : Atlas) (source : X.Element)
     (datum : X.cellData source.val.cell) {Result : Type*}
     (observe : (cell : X.Element) → X.cellData cell.val.cell → Result) :
-    observe ((identity X).object source) ((identity X).component source |>.map datum) =
+    observe ((identity X).object source) (((identity X).component source).map datum) =
       observe source datum := rfl
 
 /-- The raw identity object callback preserves the complete occurrence. -/

@@ -70,6 +70,10 @@ theorem CertifiedCoveredElement.covered {X : Atlas} (c : X.CertifiedCoveredEleme
 
 abbrev TransversalImage (Y : Atlas) := Y.DataElement
 
+-- ALIGN: ATLAS-TRANSVERSAL-IMAGE-NORMALIZATION.
+def normalizeTransversalImage (Y : Atlas) (image : TransversalImage Y) : TransversalImage Y :=
+  ⟨image.1.normalize, image.2⟩
+
 structure TransversalImageIdentity where
   payload : Σ Carrier : Type _, Carrier
   carrier_shape : ∃ Y : Atlas, payload.1 = TransversalImage Y
@@ -124,11 +128,15 @@ def withTransversalImage {X Y : Atlas} {Result : Sort*} (ordered : OrderedTransp
   let image := transversalImage ordered covered
   useImage image.1 image.2
 
+-- ALIGN: ATLAS-TRANSVERSAL-IMAGE-WITNESS.
+def transversalImageWitnessCovers (Y : Atlas) (image : TransversalImage Y)
+    (witness : Y.CoverageWitness) : Bool :=
+  Y.coverageWitnessCovers image.1 image.2 witness
+
 -- ALIGN: ATLAS-TRANSVERSAL-IMAGE-COVERAGE.
 def transversalImageCovered {X Y : Atlas} (ordered : OrderedTransposal X Y)
     (covered : X.CertifiedCoveredElement) (witness : Y.CoverageWitness) : Bool :=
-  let image := transversalImage ordered covered
-  Y.coverageWitnessCovers image.1 image.2 witness
+  transversalImageWitnessCovers Y (transversalImage ordered covered) witness
 
 /-- A primitive action stores the law of its exact image with the callback. -/
 structure TransversalAction (X Y : Atlas) where

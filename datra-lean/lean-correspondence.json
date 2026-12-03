@@ -8617,6 +8617,41 @@
       "haskell_declaration": "identityAtlasMorphismObserve",
       "lean_namespace": "Datra.Executable.PrimitiveAtlasMorphism",
       "lean_declaration": "identity_observe"
+    },
+    {
+      "id": "ATLAS-TRANSVERSAL-IMAGE-NORMALIZATION",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransversal/Image.hs",
+      "haskell_declaration": "normalizeTransversalImage",
+      "lean_namespace": "Datra.Executable.Atlas",
+      "lean_declaration": "normalizeTransversalImage"
+    },
+    {
+      "id": "CHARTER-COUNIT-NORMALIZED-IMAGE",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/Cartography/Charter/Counit.hs",
+      "haskell_declaration": "chartCounitImage",
+      "lean_namespace": "Datra.Executable.Charter",
+      "lean_declaration": "cachedCounitMorphism_data"
+    },
+    {
+      "id": "ATLAS-TRANSVERSAL-IMAGE-WITNESS",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransversal/Image.hs",
+      "haskell_declaration": "transversalImageWitnessCovers",
+      "lean_namespace": "Datra.Executable.Atlas",
+      "lean_declaration": "transversalImageWitnessCovers"
+    },
+    {
+      "id": "CHARTER-COUNIT-NORMALIZED-COVERAGE",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/Cartography/Charter/Counit.hs",
+      "haskell_declaration": "chartCounitImageCoverage",
+      "lean_namespace": "Datra.Executable.Charter",
+      "lean_declaration": "cachedCounitMorphism_coverage"
+    },
+    {
+      "id": "CHARTER-COUNIT-ORDERED-DATA",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/Cartography/Charter/Counit.hs",
+      "haskell_declaration": "chartCounitOrderedDataAgrees",
+      "lean_namespace": "Datra.Executable.Charter",
+      "lean_declaration": "cachedCounitOrdered_data"
     }
   ],
   "modules": [
@@ -13192,7 +13227,10 @@
         "chartCounitCoverage",
         "chartCounitComponent",
         "chartCounitComponents",
+        "counitIdentityPair",
         "chartCounitComponentImage",
+        "chartCounitImage",
+        "chartCounitImageCoverage",
         "chartCounitPageLaw",
         "chartCounitNaturality",
         "chartCounitAction",
@@ -13204,7 +13242,8 @@
         "chartCounitObjectSourceAt",
         "chartCounitPreservesOrder",
         "chartCounitOrderedAction",
-        "chartCounitOrdered"
+        "chartCounitOrdered",
+        "chartCounitOrderedDataAgrees"
       ],
       "lean_target": "Datra.Executable.Charter",
       "coverage": "partial",
@@ -13222,12 +13261,15 @@
         "chartCounitComponent",
         "chartCounitComponents",
         "chartCounitComponentImage",
+        "chartCounitImage",
+        "chartCounitImageCoverage",
         "chartCounitAction",
         "chartCounitPreimage",
         "chartCounitOrderedAction",
         "orderedAtlasTransposalFromAction",
         "atlasWitness",
-        "chartCounitOrdered"
+        "chartCounitOrdered",
+        "mapOrderedAtlasTransposalData"
       ],
       "measures": []
     },
@@ -13296,12 +13338,14 @@
       ],
       "aliases": [],
       "reflected": [
+        "normalizeTransversalImage",
         "transversalImageIdentity",
         "transversalImage",
         "acceptedTransversalImage",
         "acceptedTransversalPayload",
         "transportCoverageOwner",
         "withTransversalImage",
+        "transversalImageWitnessCovers",
         "transversalImageCovered",
         "transversalImageCoveredFor"
       ],

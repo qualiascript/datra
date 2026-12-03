@@ -8119,6 +8119,236 @@ IDENTITY_OBSERVATION_PUBLIC_GUARDS = {
         "atlasAcceptsDatum owner source datum", "True"),
 }
 
+CHARTER_COUNIT_IMAGE_PUBLIC_SOURCE = r"""
+{-# LANGUAGE CPP #-}
+{-# LANGUAGE RankNTypes #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--ple" @-}
+{-@ LIQUID "--higherorder" @-}
+module CharterCounitImagePublicGuard where
+import Atlas (Atlas, atlasAcceptsDatum)
+import Atlas.Morphism (ownedAtlasInsertion, identityAtlasMorphismObject)
+import AtlasTransversal.Image (TransversalImage (..), acceptedTransversalPayload)
+import Charter.Allocation (chartAtlas)
+import Charter.Data (ChartedDatum, chartedCellDataValue)
+import Charter.Counit (chartCounitComponentImage, chartCounitComponents)
+import PageElements.Structure (PageElement)
+
+{-@ observedComponentImage :: owner:Atlas a s d o f
+      -> backward:(forall object. source:PageElement s object
+           -> {value:d object | atlasAcceptsDatum owner source value}
+           -> Maybe ({datum:ChartedDatum a s d object | atlasAcceptsDatum (chartAtlas owner) source datum}))
+      -> leftInverse:(forall object. source:PageElement s object
+           -> datum:{ChartedDatum a s d object | atlasAcceptsDatum (chartAtlas owner) source datum}
+           -> {backward source (chartedCellDataValue datum) == Just datum})
+      -> occurrence:PageElement s object
+      -> datum:{ChartedDatum a s d object | atlasAcceptsDatum (chartAtlas owner) occurrence datum}
+      -> {image:TransversalImage s d | image == TransversalImage occurrence (chartedCellDataValue datum)
+           && image == acceptedTransversalPayload (chartAtlas owner) occurrence datum
+                (ownedAtlasInsertion (chartAtlas owner) owner occurrence (identityAtlasMorphismObject owner occurrence)
+                  (chartCounitComponents owner backward leftInverse occurrence))} @-}
+observedComponentImage :: Atlas a s d o f
+  -> (forall object. PageElement s object -> d object -> Maybe (ChartedDatum a s d object))
+  -> (forall object. PageElement s object -> ChartedDatum a s d object -> ())
+  -> PageElement s object -> ChartedDatum a s d object -> TransversalImage s d
+observedComponentImage = chartCounitComponentImage
+"""
+
+CHARTER_COUNIT_IMAGE_PUBLIC_GUARDS = {
+    "counit component image retains the projected pair": public_observation_guard(
+        CHARTER_COUNIT_IMAGE_PUBLIC_SOURCE, "observedComponentImage",
+        "image == TransversalImage", "image /= TransversalImage"),
+    "counit component image retains actual insertion evaluation": public_observation_guard(
+        CHARTER_COUNIT_IMAGE_PUBLIC_SOURCE, "observedComponentImage",
+        "image == acceptedTransversalPayload", "image /= acceptedTransversalPayload"),
+    "counit component image requires inverse evidence": public_observation_guard(
+        CHARTER_COUNIT_IMAGE_PUBLIC_SOURCE, "observedComponentImage",
+        "backward source (chartedCellDataValue datum) == Just datum", "True"),
+    "counit component image requires accepted charted data": public_observation_guard(
+        CHARTER_COUNIT_IMAGE_PUBLIC_SOURCE, "observedComponentImage",
+        "atlasAcceptsDatum (chartAtlas owner) occurrence datum", "True"),
+}
+
+TRANSVERSAL_IMAGE_NORMALIZATION_PUBLIC_SOURCE = r"""
+{-# LANGUAGE CPP #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--ple" @-}
+{-@ LIQUID "--higherorder" @-}
+module TransversalImageNormalizationPublicGuard where
+import Atlas (Atlas, normalizeAtlasElement)
+import AtlasCoveredPageElement (CoverageWitness, coverageWitnessCovers)
+import AtlasTransversal.Image (TransversalImage (..), normalizeTransversalImage, transversalImageWitnessCovers)
+import PageElements.Structure (PageElement)
+
+{-@ observedNormalization :: owner:Atlas a s d o f -> source:PageElement s object
+      -> datum:d object -> other:d object
+      -> {image:TransversalImage s d | image == TransversalImage (normalizeAtlasElement owner source) datum} @-}
+observedNormalization :: Atlas a s d o f -> PageElement s object -> d object -> d object -> TransversalImage s d
+observedNormalization owner source datum _ = normalizeTransversalImage owner (TransversalImage source datum)
+
+{-@ observedWitness :: owner:Atlas a s d o f -> source:PageElement s object
+      -> datum:d object -> witness:CoverageWitness a s d
+      -> {result:Bool | result == coverageWitnessCovers owner source datum witness} @-}
+observedWitness :: Atlas a s d o f -> PageElement s object -> d object -> CoverageWitness a s d -> Bool
+observedWitness owner source datum witness = transversalImageWitnessCovers owner (TransversalImage source datum) witness
+"""
+
+TRANSVERSAL_IMAGE_NORMALIZATION_PUBLIC_GUARDS = {
+    "image normalization retains the normalized occurrence": public_observation_guard(
+        TRANSVERSAL_IMAGE_NORMALIZATION_PUBLIC_SOURCE, "observedNormalization",
+        "image == TransversalImage (normalizeAtlasElement owner source) datum", "image == TransversalImage source datum"),
+    "image normalization retains the original datum": public_observation_guard(
+        TRANSVERSAL_IMAGE_NORMALIZATION_PUBLIC_SOURCE, "observedNormalization",
+        "image == TransversalImage (normalizeAtlasElement owner source) datum", "image == TransversalImage (normalizeAtlasElement owner source) other"),
+    "image witness observation retains coverage truth": public_observation_guard(
+        TRANSVERSAL_IMAGE_NORMALIZATION_PUBLIC_SOURCE, "observedWitness",
+        "result == coverageWitnessCovers", "result /= coverageWitnessCovers"),
+}
+
+CHARTER_COUNIT_NORMALIZED_PUBLIC_SOURCE = r"""
+{-# LANGUAGE CPP #-}
+{-# LANGUAGE RankNTypes #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--ple" @-}
+{-@ LIQUID "--higherorder" @-}
+module CharterCounitNormalizedPublicGuard where
+import Atlas (Atlas, atlasAcceptsDatum, normalizeAtlasElement)
+import AtlasExtent (cellTraceValid)
+import AtlasCoveredPageElement (CoverageWitness)
+import Atlas.Morphism.Data (mapAtlasMorphismActionData)
+import AtlasTransversal.Image (TransversalImage (..), acceptedTransversalImage, transversalImageWitnessCovers)
+import Charter.Allocation (chartAtlas)
+import Charter.Data (ChartedDatum, chartedCellDataValue, chartedCellCoverage)
+import Charter.Counit (chartCounitAction, chartCounitImage, chartCounitImageCoverage)
+import PageElements.Structure (PageElement)
+
+{-@ observedNormalizedImage :: owner:Atlas a s d o f
+      -> backward:(forall object. source:PageElement s object
+           -> {value:d object | atlasAcceptsDatum owner source value}
+           -> Maybe ({datum:ChartedDatum a s d object | atlasAcceptsDatum (chartAtlas owner) source datum}))
+      -> leftInverse:(forall object. source:PageElement s object
+           -> datum:{ChartedDatum a s d object | atlasAcceptsDatum (chartAtlas owner) source datum}
+           -> {backward source (chartedCellDataValue datum) == Just datum})
+      -> occurrence:PageElement s object
+      -> datum:{ChartedDatum a s d object | atlasAcceptsDatum (chartAtlas owner) occurrence datum}
+      -> {image:TransversalImage s d |
+           image == TransversalImage (normalizeAtlasElement owner occurrence) (chartedCellDataValue datum)
+           && image == acceptedTransversalImage (chartAtlas owner) occurrence datum
+                (mapAtlasMorphismActionData (chartCounitAction owner backward leftInverse) occurrence)} @-}
+observedNormalizedImage :: Atlas a s d o f
+  -> (forall object. PageElement s object -> d object -> Maybe (ChartedDatum a s d object))
+  -> (forall object. PageElement s object -> ChartedDatum a s d object -> ())
+  -> PageElement s object -> ChartedDatum a s d object -> TransversalImage s d
+observedNormalizedImage = chartCounitImage
+
+{-@ observedNormalizedCoverage :: owner:Atlas a s d o f
+      -> backward:(forall object. source:PageElement s object
+           -> {value:d object | atlasAcceptsDatum owner source value}
+           -> Maybe ({datum:ChartedDatum a s d object | atlasAcceptsDatum (chartAtlas owner) source datum}))
+      -> leftInverse:(forall object. source:PageElement s object
+           -> datum:{ChartedDatum a s d object | atlasAcceptsDatum (chartAtlas owner) source datum}
+           -> {backward source (chartedCellDataValue datum) == Just datum})
+      -> occurrence:{PageElement s object | cellTraceValid owner occurrence}
+      -> datum:{ChartedDatum a s d object | atlasAcceptsDatum (chartAtlas owner) occurrence datum}
+      -> {witness:CoverageWitness a s d |
+           witness == chartedCellCoverage owner occurrence datum
+           && transversalImageWitnessCovers owner
+                (acceptedTransversalImage (chartAtlas owner) occurrence datum
+                  (mapAtlasMorphismActionData (chartCounitAction owner backward leftInverse) occurrence)) witness} @-}
+observedNormalizedCoverage :: Atlas a s d o f
+  -> (forall object. PageElement s object -> d object -> Maybe (ChartedDatum a s d object))
+  -> (forall object. PageElement s object -> ChartedDatum a s d object -> ())
+  -> PageElement s object -> ChartedDatum a s d object -> CoverageWitness a s d
+observedNormalizedCoverage = chartCounitImageCoverage
+"""
+
+CHARTER_COUNIT_NORMALIZED_PUBLIC_GUARDS = {
+    "normalized counit image requires normalization": public_observation_guard(
+        CHARTER_COUNIT_NORMALIZED_PUBLIC_SOURCE, "observedNormalizedImage",
+        "image == TransversalImage (normalizeAtlasElement owner occurrence)", "image == TransversalImage occurrence"),
+    "normalized counit image retains the projected pair": public_observation_guard(
+        CHARTER_COUNIT_NORMALIZED_PUBLIC_SOURCE, "observedNormalizedImage",
+        "image == TransversalImage", "image /= TransversalImage"),
+    "normalized counit image retains actual primitive evaluation": public_observation_guard(
+        CHARTER_COUNIT_NORMALIZED_PUBLIC_SOURCE, "observedNormalizedImage",
+        "image == acceptedTransversalImage", "image /= acceptedTransversalImage"),
+    "normalized counit image requires inverse evidence": public_observation_guard(
+        CHARTER_COUNIT_NORMALIZED_PUBLIC_SOURCE, "observedNormalizedImage",
+        "backward source (chartedCellDataValue datum) == Just datum", "True"),
+    "normalized counit image requires accepted charted data": public_observation_guard(
+        CHARTER_COUNIT_NORMALIZED_PUBLIC_SOURCE, "observedNormalizedImage",
+        "atlasAcceptsDatum (chartAtlas owner) occurrence datum", "True"),
+    "normalized counit coverage retains its cached witness": public_observation_guard(
+        CHARTER_COUNIT_NORMALIZED_PUBLIC_SOURCE, "observedNormalizedCoverage",
+        "witness == chartedCellCoverage", "witness /= chartedCellCoverage"),
+    "normalized counit coverage covers actual primitive evaluation": public_observation_guard(
+        CHARTER_COUNIT_NORMALIZED_PUBLIC_SOURCE, "observedNormalizedCoverage",
+        "&& transversalImageWitnessCovers owner\n                (acceptedTransversalImage (chartAtlas owner) occurrence datum\n                  (mapAtlasMorphismActionData (chartCounitAction owner backward leftInverse) occurrence)) witness",
+        "&& not (transversalImageWitnessCovers owner\n                (acceptedTransversalImage (chartAtlas owner) occurrence datum\n                  (mapAtlasMorphismActionData (chartCounitAction owner backward leftInverse) occurrence)) witness)"),
+    "normalized counit coverage requires an owning occurrence": public_observation_guard(
+        CHARTER_COUNIT_NORMALIZED_PUBLIC_SOURCE, "observedNormalizedCoverage",
+        "cellTraceValid owner occurrence", "True"),
+    "normalized counit coverage requires accepted charted data": public_observation_guard(
+        CHARTER_COUNIT_NORMALIZED_PUBLIC_SOURCE, "observedNormalizedCoverage",
+        "atlasAcceptsDatum (chartAtlas owner) occurrence datum", "True"),
+    "normalized counit coverage requires inverse evidence": public_observation_guard(
+        CHARTER_COUNIT_NORMALIZED_PUBLIC_SOURCE, "observedNormalizedCoverage",
+        "backward source (chartedCellDataValue datum) == Just datum", "True"),
+}
+
+CHARTER_COUNIT_ORDERED_DATA_PUBLIC_SOURCE = r"""
+{-# LANGUAGE CPP #-}
+{-# LANGUAGE RankNTypes #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--ple" @-}
+{-@ LIQUID "--higherorder" @-}
+module CharterCounitOrderedDataPublicGuard where
+import Atlas (Atlas, AtlasObject, atlasAcceptsDatum, atlasWitness)
+import Atlas.Witness (AtlasObjectPaginationScope)
+import Atlas.Construction (ConstructedAtlasScope)
+import Atlas.Morphism.Data (mapAtlasMorphismActionData)
+import Atlas.Morphism.Index (atlasObjectEquality, atlasMorphismActionFor)
+import OrderedAtlasTransposal (mapOrderedAtlasTransposalData)
+import Charter.Allocation (chartAtlas)
+import Charter.Data (ChartedDatum, chartedCellDataValue)
+import Charter.Counit (chartCounitAction, chartCounitOrdered, chartCounitOrderedDataAgrees)
+import PageElements.Structure (PageElement)
+
+{-@ observedOrderedData :: owner:Atlas a s d o f
+      -> backward:(forall object. source:PageElement s object
+           -> {value:d object | atlasAcceptsDatum owner source value}
+           -> Maybe ({datum:ChartedDatum a s d object | atlasAcceptsDatum (chartAtlas owner) source datum}))
+      -> leftInverse:(forall object. source:PageElement s object
+           -> datum:{ChartedDatum a s d object | atlasAcceptsDatum (chartAtlas owner) source datum}
+           -> {backward source (chartedCellDataValue datum) == Just datum})
+      -> occurrence:PageElement (AtlasObjectPaginationScope
+           (AtlasObject (ConstructedAtlasScope ChartedDatum a s d) s (ChartedDatum a s d))) object
+      -> {mapOrderedAtlasTransposalData (atlasWitness (chartAtlas owner))
+            (chartCounitOrdered owner backward leftInverse) occurrence
+           == mapAtlasMorphismActionData
+                (atlasMorphismActionFor atlasObjectEquality atlasObjectEquality
+                  (chartCounitAction owner backward leftInverse)) occurrence} @-}
+observedOrderedData :: Atlas a s d o f
+  -> (forall object. PageElement s object -> d object -> Maybe (ChartedDatum a s d object))
+  -> (forall object. PageElement s object -> ChartedDatum a s d object -> ())
+  -> PageElement (AtlasObjectPaginationScope
+       (AtlasObject (ConstructedAtlasScope ChartedDatum a s d) s (ChartedDatum a s d))) object -> ()
+observedOrderedData = chartCounitOrderedDataAgrees
+"""
+
+CHARTER_COUNIT_ORDERED_DATA_PUBLIC_GUARDS = {
+    "counit ordered data retains its actual indexed primitive": public_observation_guard(
+        CHARTER_COUNIT_ORDERED_DATA_PUBLIC_SOURCE, "observedOrderedData",
+        "== mapAtlasMorphismActionData", "/= mapAtlasMorphismActionData"),
+    "counit ordered data requires inverse evidence": public_observation_guard(
+        CHARTER_COUNIT_ORDERED_DATA_PUBLIC_SOURCE, "observedOrderedData",
+        "backward source (chartedCellDataValue datum) == Just datum", "True"),
+}
+
 CHARTER_COUNIT_COVERAGE_PUBLIC_SOURCE = r"""
 {-# LANGUAGE CPP #-}
 #include "LiquidPlugin.h"
@@ -12093,6 +12323,10 @@ def run(pattern=None, interface_dir=None, batch_size=1):
         check_group(PRIMITIVE_DATA_IMAGE_PUBLIC_SOURCE, PRIMITIVE_DATA_IMAGE_PUBLIC_GUARDS)
         check_group(INDEXED_ORDERED_PUBLIC_SOURCE, INDEXED_ORDERED_PUBLIC_GUARDS)
         check_group(IDENTITY_OBSERVATION_PUBLIC_SOURCE, IDENTITY_OBSERVATION_PUBLIC_GUARDS)
+        check_group(CHARTER_COUNIT_IMAGE_PUBLIC_SOURCE, CHARTER_COUNIT_IMAGE_PUBLIC_GUARDS)
+        check_group(TRANSVERSAL_IMAGE_NORMALIZATION_PUBLIC_SOURCE, TRANSVERSAL_IMAGE_NORMALIZATION_PUBLIC_GUARDS)
+        check_group(CHARTER_COUNIT_NORMALIZED_PUBLIC_SOURCE, CHARTER_COUNIT_NORMALIZED_PUBLIC_GUARDS)
+        check_group(CHARTER_COUNIT_ORDERED_DATA_PUBLIC_SOURCE, CHARTER_COUNIT_ORDERED_DATA_PUBLIC_GUARDS)
         check_group(CHARTER_COUNIT_COVERAGE_PUBLIC_SOURCE, CHARTER_COUNIT_COVERAGE_PUBLIC_GUARDS)
         check_group(CHARTER_COUNIT_PUBLIC_SOURCE, CHARTER_COUNIT_PUBLIC_GUARDS)
         check_group(PRIMITIVE_MORPHISM_SOURCE.read_text(), PRIMITIVE_MORPHISM_STORAGE_GUARDS)

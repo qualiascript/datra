@@ -2460,15 +2460,21 @@ The alignment is complete when all of the following hold:
    The source witness retains the object index, so the original ordered arrow
    passes directly into native evaluation. Public rejection checks protect the
    complete values, identity premises, and required ownership and coverage.
-   The public coverage interface also preserves the same coverage witness under
+   The public coverage interface preserves the same coverage witness under
    occurrence normalization. The counit's cached-witness helper retains the
    decoded witness and proves coverage of the projected datum at both the source
-   and its normalization; its focused proof passes. The core identity component
-   has a public observation law for the complete dependent occurrence/datum pair.
-   Its proof transports the whole owning insertion packet, and the full core
-   morphism module verifies 436 constraints. The counit component-image proof
-   and public rejection checks remain to be completed before these facts certify
-   the assembled transversal.
+   and its normalization. The core identity component has a public observation
+   law for the complete dependent occurrence/datum pair. Its proof transports
+   the whole owning insertion packet, and the full core morphism module verifies
+   436 constraints. The counit component-image contract identifies the projected
+   pair and retains its exact evaluation through the owning insertion; the full
+   counit module verifies 268 constraints. Twenty public rejection checks protect
+   both image equations, the cached witness, source and normalized coverage,
+   ownership, accepted-data requirements, and inverse evidence. The matching
+   Lean module builds and additionally proves the normalized counit's complete
+   data output and coverage by the same cached witness. Haskell's normalized
+   evaluator still needs that final connection before these facts certify the
+   assembled transversal.
    Use these equations to identify the counit's normalized target occurrence
    and projected datum, then attach its cached coverage witness to that exact
    result; matching the target occurrence and owners alone does not establish
