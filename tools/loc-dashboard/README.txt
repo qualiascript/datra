@@ -14,7 +14,9 @@ Press Ctrl+C in its terminal to stop it. Use --port 8766 if needed.
 WHAT IT DOES
 - Reads the checkout's currently selected branch and committed HEAD.
 - Automatically rebuilds after commits, branch changes, or a new calendar day.
-- Draws total physical LOC and trailing seven-calendar-day net growth.
+- Draws total physical LOC, trailing seven-calendar-day net growth, and daily
+  code churn (lines added + lines removed). Churn is also in the day inspector
+  and CSV export.
 - Excludes datra-haskell/docs/, datra-haskell/src/DatraCore/, and
   datra-haskell/test/ (including fixtures).
 - Expands GitHub squash PRs whose commit subjects end with (#number), using
@@ -56,6 +58,12 @@ Physical lines include blank lines and comments, plus build/configuration and
 root text files outside the excluded directories. Binary files and symlinks do
 not count. A final nonempty line without a newline counts as one line.
 Days without changes carry the previous total forward through the current day.
+Daily churn sums Git additions and deletions for non-merge commits, so replacing
+a line counts as two even when total LOC stays unchanged. Renames count as
+removal and addition. Original PR commits replace available squash commits;
+missing PRs use the squash commit on its committer date. Each original commit
+is counted once. Merge commits and squash reconciliation adjustments are omitted
+from churn to avoid counting branch work again. Inactive days have zero churn.
 The first six days have no seven-day rate. The daily reconstruction combines
 concurrent branch contributions; it is not a literal historical master checkout.
 

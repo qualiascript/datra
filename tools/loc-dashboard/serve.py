@@ -35,7 +35,7 @@ class History:
         if not self.gitdir.exists():
             run(['git', 'init', '--bare', str(self.gitdir)])
         self.g = ['git', '--git-dir=' + str(self.gitdir)]
-        self.blobs, self.counts = {}, {}
+        self.blobs, self.counts, self.churns = {}, {}, {}
         self.last_remote_sync = None
 
     def git(self, *args):
@@ -79,6 +79,13 @@ class History:
             ref, sha = line.split()
             pr_refs[ref.rsplit('/', 1)[-1]] = sha
         cat = subprocess.Popen(self.g + ['cat-file', '--batch'], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+        def blob_lines(blob):
+            if blob not in self.blobs:
+                cat.stdin.write(blob + b'\n'); cat.stdin.flush()
+                size = int(cat.stdout.readline().split()[2])
+                data = cat.stdout.read(size); cat.stdout.read(1)
+                self.blobs[blob] = 0 if b'\0' in data else data.count(b'\n') + int(bool(data) and not data.endswith(b'\n'))
+            return self.blobs[blob]
         def loc(sha):
             if sha in self.counts:
                 return self.counts[sha]
@@ -91,16 +98,45 @@ class History:
                 mode, kind, blob = info.split()
                 if kind != b'blob' or mode == b'120000' or path.startswith(EXCLUDED):
                     continue
-                if blob not in self.blobs:
-                    cat.stdin.write(blob + b'\n'); cat.stdin.flush()
-                    size = int(cat.stdout.readline().split()[2])
-                    data = cat.stdout.read(size); cat.stdout.read(1)
-                    self.blobs[blob] = 0 if b'\0' in data else data.count(b'\n') + int(bool(data) and not data.endswith(b'\n'))
-                total += self.blobs[blob]
+                total += blob_lines(blob)
             self.counts[sha] = total
             return total
         def day(stamp):
             return dt.datetime.fromisoformat(stamp.replace('Z', '+00:00')).astimezone(self.timezone).date().isoformat()
+        churn_daily, churn_seen = collections.Counter(), set()
+        def add_churn(sha, direct=False):
+            # Count each original commit once. Merge commits would recount work
+            # already present in their parents; squash commits are replaced below.
+            if sha in churn_seen or len(metadata[sha][0]) > 1:
+                return
+            churn_seen.add(sha)
+            if sha not in self.churns:
+                raw = run(self.g + ['diff-tree', '--root', '--no-commit-id', '-r',
+                                   '--raw', '--numstat', '-z', '--no-renames',
+                                   '--no-ext-diff', '--no-textconv', sha, '--', 'datra-haskell']).stdout
+                records = iter(raw.split(b'\0'))
+                modes, churn = {}, 0
+                for record in records:
+                    if not record:
+                        continue
+                    if record.startswith(b':'):
+                        old_mode, new_mode, old_blob, new_blob, _ = record[1:].split()
+                        modes[next(records)] = (old_mode, new_mode, old_blob, new_blob)
+                        continue
+                    added, removed, path = record.split(b'\t', 2)
+                    if path.startswith(EXCLUDED):
+                        continue
+                    old_mode, new_mode, old_blob, new_blob = modes[path]
+                    regular = lambda mode: mode.startswith(b'100')
+                    if any(mode not in (b'000000', b'100644', b'100755') for mode in (old_mode, new_mode)):
+                        # File/symlink or submodule transitions count only text sides.
+                        churn += blob_lines(old_blob) if regular(old_mode) else 0
+                        churn += blob_lines(new_blob) if regular(new_mode) else 0
+                    elif added != b'-' and removed != b'-':
+                        churn += int(added) + int(removed)
+                self.churns[sha] = churn
+            if self.churns[sha]:
+                churn_daily[day(metadata[sha][2 if direct else 1])] += self.churns[sha]
         events, ancestors, weights = [], {}, {}
         expanded, original_commits, missing, residuals = [], 0, [], []
         def add(sha, value, direct=False):
@@ -133,6 +169,7 @@ class History:
                         value = loc(q) - loc(merge_base) - sum(lw[p] for p in inherited)
                         lw[q] = value
                         add(q, value)
+                        add_churn(q)
                     residual = weight - sum(lw.values())
                     add(sha, residual, direct=True)
                     if residual:
@@ -142,26 +179,29 @@ class History:
                     if candidate:
                         missing.append(int(number))
                     add(sha, weight, direct=True)
+                    add_churn(sha, direct=True)
                 if index % 50 == 0:
                     self.progress('Counting commit %d of %d' % (index + 1, len(commits)))
             endpoint = loc(head)
             assert sum(v for _, v in events) == endpoint
         finally:
             cat.stdin.close(); cat.stdout.close(); cat.terminate(); cat.wait()
-        if not events:
+        if not events and not any(churn_daily.values()):
             raise RuntimeError('No implementation history was found under datra-haskell/ on this branch.')
         daily = collections.Counter()
         for date, value in events:
             daily[date] += value
-        start = dt.date.fromisoformat(min(daily))
+        dates = daily.keys() | churn_daily.keys()
+        start = dt.date.fromisoformat(min(dates))
         today = dt.datetime.now(self.timezone).date()
-        end = max(today, dt.date.fromisoformat(max(daily)))
+        end = max(today, dt.date.fromisoformat(max(dates)))
         rows, total = [], 0
         for i in range((end - start).days + 1):
             date = (start + dt.timedelta(days=i)).isoformat()
             delta = daily[date]; total += delta
             net7 = None if i < 6 else sum(row['net_loc'] for row in rows[-6:]) + delta
-            rows.append({'date': date, 'total_loc': total, 'net_loc': delta, 'rate': None if net7 is None else net7 / 7, 'net_7d': net7})
+            rows.append({'date': date, 'total_loc': total, 'net_loc': delta, 'churn': churn_daily[date],
+                         'rate': None if net7 is None else net7 / 7, 'net_7d': net7})
         assert rows[-1]['total_loc'] == endpoint
         if min(row['total_loc'] for row in rows) < 0:
             warnings.append('Some reconstructed dates are negative because branch histories overlap. Treat daily attribution cautiously; the final total is exact.')
