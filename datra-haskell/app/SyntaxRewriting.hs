@@ -9,7 +9,7 @@ module SyntaxRewriting
   ) where
 import Control.Applicative ((<|>))
 import Data.Bifunctor qualified as Bifunctor
-import Data.Set qualified as Set
+import Data.Map.Strict qualified as Map
 import DatraLanguage.AST
 import DatraLanguage.Diagnostics.Application
   ( CandidateRejectionReason (..)
@@ -52,7 +52,6 @@ import SyntaxRewriting.Types
   ( CandidateRejection
   , CandidateDecision (..)
   , CandidateRejectionDetails (..)
-  , CandidateTypingContext (..)
   , candidateTypingExpectedAt
   , candidateTypingCaptureIsStructural
   , PreparedExpansion (..)
@@ -86,10 +85,13 @@ prepareSelectedDeclarationApplication
 prepareSelectedDeclarationApplication selected = PreparedExpansion
   { preparedExpansionExpression = candidateApplication candidate captures
   , preparedExpansionRemaining = structuralCandidateRemaining candidate
-  , preparedExpansionFinalizedCapturePaths =
-      if null captures
-        then Set.empty
-        else Set.singleton (ExpressionPath [1])
+  , preparedExpansionFinalizedCaptures = case selectedCaptures selected of
+      [] -> Map.empty
+      [result] -> Map.singleton (ExpressionPath [1]) result
+      results -> Map.fromList
+        [ (ExpressionPath [1, index], result)
+        | (index, result) <- zip [0 ..] results
+        ]
   }
   where
     candidate = selectedStructuralCandidate selected
@@ -195,6 +197,7 @@ runStructuralCandidates evaluate sourceSpan environment source =
         , rewriteResultNamedBindings = maybe []
             (argumentSchemaBindings . argumentSchemaFromValue)
             evaluated
+        , rewriteResultPublications = []
         , rewriteResultSelection = Nothing
         }
       where
@@ -307,14 +310,15 @@ runStructuralCandidates evaluate sourceSpan environment source =
         Nothing -> False
     prepareCandidate _ selected =
       prepareSelectedDeclarationApplication selected
-    expandCandidate selectedEnvironment prepared = do
-      let (expanded, anchor) = postRewriteExpansion
-        (declaredExtent evaluate selectedEnvironment)
-        (preparedExpansionExpression prepared)
-        (preparedExpansionRemaining prepared)
+    expandCandidate selectedEnvironment prepared =
       pure (ExpandedCandidate expanded
-        (Set.map (prefixPath anchor)
-          (preparedExpansionFinalizedCapturePaths prepared)))
+        (Map.mapKeys (prefixPath anchor)
+          (preparedExpansionFinalizedCaptures prepared)))
+      where
+        (expanded, anchor) = postRewriteExpansion
+          (declaredExtent evaluate selectedEnvironment)
+          (preparedExpansionExpression prepared)
+          (preparedExpansionRemaining prepared)
 
     prefixPath prefix (ExpressionPath path) =
       ExpressionPath (prefix <> path)

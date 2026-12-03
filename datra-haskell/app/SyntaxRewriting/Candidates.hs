@@ -28,6 +28,7 @@ import SyntaxRewriting.Types
   , CompletedCandidateCapture (..)
   , candidateFrameNextIndex
   , candidateFrameTypingContext
+  , candidateFrameRejections
   , CandidateFrameProgress (..)
   , CandidateRejectionDetails (..)
   , CandidateRejectionReason (..)
@@ -73,9 +74,11 @@ advanceCandidateFrameWith prepareCapture expectedHole candidate =
   where
     advance frame = case drop captureIndex captures of
       [] -> CandidateFrameComplete
+        (candidateFrameContinuation frame)
         context
         (map completedCandidateCaptureResult
           (candidateFrameCompletedCaptures frame))
+        (candidateFrameRejections frame)
       (kind, source, extent) : _ ->
         case candidateFrameObservedCapture frame of
           Nothing -> case extent of
@@ -100,7 +103,7 @@ advanceCandidateFrameWith prepareCapture expectedHole candidate =
           (captureBlockers kind)
           (rejectionDetails TypedHoleMismatch expected
             (rewriteResultType result) frame)
-        CaptureRejected -> CandidateFrameRejected
+        CaptureRejected -> CandidateFrameRejected frame
           (rejectionDetails RequiredChildExhausted expected Nothing frame)
       where
         result = candidateCaptureObservationResult observation
@@ -122,7 +125,8 @@ advanceCandidateFrameWith prepareCapture expectedHole candidate =
                   (CandidateCaptureEvidence
                     expected
                     (if structural then Nothing else rewriteResultType result)
-                    structural)]
+                    structural)
+                  (candidateCaptureObservationRejections observation)]
           , candidateFrameObservedCapture = Nothing
           }
       where
@@ -130,14 +134,10 @@ advanceCandidateFrameWith prepareCapture expectedHole candidate =
         index = candidateFrameNextIndex frame
         context = candidateFrameTypingContext frame
         expected = expectedHole context index
-        nextContinuation
-          | index + 1 >= length captures =
-              candidateFrameContinuation frame
-          | otherwise = completeCandidateContinuation
-              (candidateCaptureObservationCompletedScope observation)
-              (if structural then [] else rewriteResultNamedBindings result)
-              (candidateFrameContinuation frame)
-        captures = structuralCandidateCaptures candidate
+        nextContinuation = completeCandidateContinuation
+          (rewriteResultPublications result)
+          (if structural then [] else rewriteResultNamedBindings result)
+          (candidateFrameContinuation frame)
 
     rejectionDetails reason expected actual frame =
       CandidateRejectionDetails

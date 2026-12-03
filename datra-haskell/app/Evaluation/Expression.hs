@@ -2856,7 +2856,7 @@ prepareDependentDeclarationBranches reduction captured resolving =
                 _ -> True
             ]
       evaluatedCaptures <- traverse evaluateCapture captureSlots
-      let segments = dependentTemplateSegments parts evaluatedCaptures
+      segments <- dependentTemplateSegments parts evaluatedCaptures
       pure (PreparedDependentDeclaration
         evaluatedCaptures
         (makeEvaluatedStringTemplate segments))
@@ -3065,10 +3065,11 @@ applyCanonicalValueDeclaration declaration captures payload =
 dependentTemplateSegments
   :: [StringTemplateInterpolation Expression]
   -> [PreparedDependentSlot]
-  -> [EvaluatedStringTemplateSegment]
+  -> Either InterpretingError [EvaluatedStringTemplateSegment]
 dependentTemplateSegments = go 0 []
   where
-    go _ segments [] _ = segments
+    go _ segments [] [] = Right segments
+    go _ _ [] _ = Left AmbiguousStringTemplate
     go index segments
         (StringTemplateInterpolation (AsciiStringLiteral literal) : remaining)
         captures =
@@ -3086,7 +3087,7 @@ dependentTemplateSegments = go 0 []
               (preparedDependentSlotPositionalDomain capture)
           ])
         remaining captures
-    go _ segments _ [] = segments
+    go _ _ _ [] = Left AmbiguousStringTemplate
 
 interpretSpecificationWith
   :: ScopeActivation

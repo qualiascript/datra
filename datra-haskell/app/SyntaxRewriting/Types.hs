@@ -18,16 +18,20 @@ module SyntaxRewriting.Types
   , initialCandidateContinuation
   , candidateContinuationScope
   , completeCandidateContinuation
+  , rebaseCandidateContinuation
   , CandidateFrame (..)
   , CandidateCaptureObservation (..)
   , CompletedCandidateCapture (..)
   , candidateFrameNextIndex
   , candidateFrameTypingContext
+  , candidateFrameRejections
   , CandidateFrameProgress (..)
   , CandidateRejectionReason (..)
   , CandidateRejectionDetails (..)
   , CandidateRejection (..)
   , RewriteResult (..)
+  , PreparedCandidateAttempt (..)
+  , CandidateSearchPhase (..)
   , CandidateSearch (..)
   , OrdinaryTraversal (..)
   , RewriteWork (..)
@@ -36,7 +40,6 @@ module SyntaxRewriting.Types
   ) where
 
 import Data.Map.Strict (Map)
-import Data.Set (Set)
 import DatraLanguage.AST (Expression)
 import DatraLanguage.Diagnostics (DatraError)
 import DatraLanguage.Diagnostics.Application
@@ -51,6 +54,8 @@ import Evaluation.Scope
   , evaluatedDependentDeclaration
   , extendDependentDeclarations
   )
+import Evaluation.Scope.DependentDeclarations
+  ( publishDependentDeclaration )
 import StringInterpolation
   ( DeclarativeCapture )
 
@@ -89,17 +94,19 @@ data SelectedCandidate = SelectedCandidate
   , selectedCaptures :: [RewriteResult]
   , selectedReturnType :: Maybe InterpretedValue
   , selectedTypingContext :: CandidateTypingContext
+  , selectedContinuation :: CandidateContinuation
+  , selectedCaptureRejections :: [CandidateRejection]
   }
 
 data PreparedExpansion = PreparedExpansion
   { preparedExpansionExpression :: Expression
   , preparedExpansionRemaining :: [Expression]
-  , preparedExpansionFinalizedCapturePaths :: Set ExpressionPath
+  , preparedExpansionFinalizedCaptures :: Map ExpressionPath RewriteResult
   }
 
 data ExpandedCandidate = ExpandedCandidate
   { expandedCandidateExpression :: Expression
-  , expandedCandidateFinalizedCapturePaths :: Set ExpressionPath
+  , expandedCandidateFinalizedCaptures :: Map ExpressionPath RewriteResult
   }
 
 newtype ExpressionPath = ExpressionPath [Int]
@@ -110,19 +117,11 @@ data CandidateDecision
   | CandidateHeld [Expression] CandidateRejectionDetails
   | CandidateRefuted CandidateRejectionDetails
 
-data HeldCandidate
-  = HeldPreparedCandidate
-      { heldCandidateSearch :: CandidateSearch
-      , heldCandidateSelected :: SelectedCandidate
-      , heldCandidatePrepared :: PreparedExpansion
-      , heldCandidateBlockers :: [Expression]
-      , heldCandidateFallback :: CandidateRejectionDetails
-      }
-  | HeldCaptureCandidate
-      { heldCandidateSearch :: CandidateSearch
-      , heldCandidateBlockers :: [Expression]
-      , heldCandidateFallback :: CandidateRejectionDetails
-      }
+data HeldCandidate = HeldCandidate
+  { heldCandidateSearch :: CandidateSearch
+  , heldCandidateBlockers :: [Expression]
+  , heldCandidateFallback :: CandidateRejectionDetails
+  }
 
 newtype CandidateTypingContext = CandidateTypingContext
   { candidateTypingCaptures :: [CandidateCaptureEvidence]
@@ -168,30 +167,53 @@ captureEvidenceAt index values
       value : _ -> Just value
       [] -> Nothing
 
--- | A candidate-local checkpoint. Pending capture observations are never
--- allowed to become part of its scope spine.
-newtype CandidateContinuation = CandidateContinuation Scope
+-- | A stable lexical base plus candidate-local effects which can be replayed
+-- after publication changes the surrounding declaration frame.
+data CandidateContinuation = CandidateContinuation
+  { candidateContinuationBase :: Scope
+  , candidateContinuationEffects :: [CandidateContinuationEffect]
+  }
+
+data CandidateContinuationEffect
+  = CandidateDeclarationPublication Expression
+  | CandidateNamedBindings [(String, InterpretedValue)]
 
 initialCandidateContinuation :: Scope -> CandidateContinuation
-initialCandidateContinuation = CandidateContinuation
+initialCandidateContinuation environment = CandidateContinuation environment []
 
 candidateContinuationScope :: CandidateContinuation -> Scope
-candidateContinuationScope (CandidateContinuation environment) = environment
+candidateContinuationScope continuation = foldl applyEffect
+  (candidateContinuationBase continuation)
+  (candidateContinuationEffects continuation)
+  where
+    applyEffect environment effect = case effect of
+      CandidateDeclarationPublication expressionValue ->
+        maybe environment id
+          (publishDependentDeclaration expressionValue environment)
+      CandidateNamedBindings bindings -> extendDependentDeclarations
+        [ evaluatedDependentDeclaration name value
+        | (name, value) <- bindings
+        ] environment
 
 completeCandidateContinuation
-  :: Maybe Scope
+  :: [Expression]
   -> [(String, InterpretedValue)]
   -> CandidateContinuation
   -> CandidateContinuation
-completeCandidateContinuation completedChild bindings
-    (CandidateContinuation prior) = CandidateContinuation
-      (extendDependentDeclarations declarations base)
-  where
-    base = maybe prior id completedChild
-    declarations =
-      [ evaluatedDependentDeclaration name value
-      | (name, value) <- bindings
-      ]
+completeCandidateContinuation publications bindings continuation =
+  continuation
+    { candidateContinuationEffects =
+        candidateContinuationEffects continuation <>
+          map CandidateDeclarationPublication publications <>
+          [ CandidateNamedBindings bindings | not (null bindings) ]
+    }
+
+rebaseCandidateContinuation
+  :: Scope
+  -> CandidateContinuation
+  -> CandidateContinuation
+rebaseCandidateContinuation environment continuation = continuation
+  { candidateContinuationBase = environment }
 
 data CandidateFrame = CandidateFrame
   { candidateFrameContinuation :: CandidateContinuation
@@ -202,11 +224,12 @@ data CandidateFrame = CandidateFrame
 data CompletedCandidateCapture = CompletedCandidateCapture
   { completedCandidateCaptureResult :: RewriteResult
   , completedCandidateCaptureEvidence :: CandidateCaptureEvidence
+  , completedCandidateCaptureRejections :: [CandidateRejection]
   }
 
 data CandidateCaptureObservation = CandidateCaptureObservation
   { candidateCaptureObservationResult :: RewriteResult
-  , candidateCaptureObservationCompletedScope :: Maybe Scope
+  , candidateCaptureObservationRejections :: [CandidateRejection]
   }
 
 candidateFrameNextIndex :: CandidateFrame -> Int
@@ -216,6 +239,13 @@ candidateFrameTypingContext :: CandidateFrame -> CandidateTypingContext
 candidateFrameTypingContext = CandidateTypingContext
   . map completedCandidateCaptureEvidence
   . candidateFrameCompletedCaptures
+
+candidateFrameRejections :: CandidateFrame -> [CandidateRejection]
+candidateFrameRejections frame =
+  concatMap completedCandidateCaptureRejections
+    (candidateFrameCompletedCaptures frame) <>
+  maybe [] candidateCaptureObservationRejections
+    (candidateFrameObservedCapture frame)
 
 data CandidateFrameProgress
   = CandidateFrameNeedsChild
@@ -232,10 +262,12 @@ data CandidateFrameProgress
       CandidateFrame
       [Expression]
       CandidateRejectionDetails
-  | CandidateFrameRejected CandidateRejectionDetails
+  | CandidateFrameRejected CandidateFrame CandidateRejectionDetails
   | CandidateFrameComplete
+      CandidateContinuation
       CandidateTypingContext
       [RewriteResult]
+      [CandidateRejection]
 
 data CandidateRejectionDetails = CandidateRejectionDetails
   { candidateRejectionDeclarationBranch
@@ -258,25 +290,35 @@ data RewriteResult = RewriteResult
   { rewriteResultExpression :: Expression
   , rewriteResultType :: Maybe InterpretedValue
   , rewriteResultNamedBindings :: [(String, InterpretedValue)]
+  , rewriteResultPublications :: [Expression]
   , rewriteResultSelection :: Maybe SelectedCandidate
   }
 
 data CandidateSearch = CandidateSearch
   { candidateSearchRemaining :: [StructuralCandidate]
   , candidateSearchRejections :: [CandidateRejection]
-  , candidateSearchFrame :: Maybe CandidateFrame
+  , candidateSearchPhase :: CandidateSearchPhase
+  }
+
+data CandidateSearchPhase
+  = CandidateCapturing (Maybe CandidateFrame)
+  | CandidatePrepared PreparedCandidateAttempt
+
+data PreparedCandidateAttempt = PreparedCandidateAttempt
+  { preparedCandidateSelected :: SelectedCandidate
+  , preparedCandidateExpansion :: PreparedExpansion
   }
 
 data OrdinaryTraversal = OrdinaryTraversal
   { ordinaryTraversalCursor :: Int
   , ordinaryTraversalSelection :: Maybe SelectedCandidate
-  , ordinaryTraversalFinalizedCapturePaths :: Set ExpressionPath
+  , ordinaryTraversalFinalizedCaptures :: Map ExpressionPath RewriteResult
+  , ordinaryTraversalPublications :: [Expression]
   , ordinaryTraversalPending :: Map Int RewriteNodeId
   }
 
 data RewriteWork
   = SearchCandidates CandidateSearch
-  | ReconsiderCandidate HeldCandidate
   | TraverseChildren OrdinaryTraversal
 
 data RewriteNodeState
@@ -291,6 +333,6 @@ data RewriteNode = RewriteNode
   , rewriteNodeEnvironment :: Scope
   , rewriteNodeParent :: Maybe RewriteNodeId
   , rewriteNodeRejections :: [CandidateRejection]
-  , rewriteNodeFinalizedCapturePaths :: Set ExpressionPath
+  , rewriteNodeFinalizedCaptures :: Map ExpressionPath RewriteResult
   , rewriteNodeState :: RewriteNodeState
   }
