@@ -19,6 +19,7 @@ import DatraTypes.Scope (Scope)
 import Evaluation.Scope
   ( evaluatedDependentDeclaration
   , extendDependentDeclarations
+  , scopeChildEvaluationIdentity
   )
 import Evaluation.Scope.DependentDeclarations
   ( enterDependentDeclarationScope
@@ -463,7 +464,7 @@ runRewriteStack operations initialEnvironment source =
         finalizedCaptures machine =
       updateNode nodeId (\current -> current
         { rewriteNodeExpression = expressionValue
-        , rewriteNodeEnvironment = traversalEnvironment
+        , rewriteNodeEnvironment = traversalEnvironment nodeId
             (rewriteNodeEnvironment current) expressionValue
         , rewriteNodeRejections = rejections
         , rewriteNodeFinalizedCaptures = finalizedCaptures
@@ -472,7 +473,7 @@ runRewriteStack operations initialEnvironment source =
               (ordinary selection finalizedCaptures))
         }) machine
 
-    traversalEnvironment environment expressionValue = case expressionValue of
+    traversalEnvironment nodeId environment expressionValue = case expressionValue of
       AtlasMap entries ->
         predeclareDependentDeclarationLets entries environment
       MapSequence entries ->
@@ -480,7 +481,8 @@ runRewriteStack operations initialEnvironment source =
       FunctionBody declarations result ->
         predeclareDependentDeclarationLets
           (map DeclarationExpression declarations <> [result])
-          (enterDependentDeclarationScope Nothing environment)
+          (enterDependentDeclarationScope
+            (nodeIdentity nodeId environment) environment)
       _ -> environment
 
     allocateChild parentId work childSource cursor finalizedCaptures
@@ -507,10 +509,17 @@ runRewriteStack operations initialEnvironment source =
 
     ordinaryChildEnvironment environment parent cursor = case parent of
       MaybeThen _ _
-        | cursor == 1 -> enterDependentDeclarationScope Nothing environment
+        | cursor == 1 -> enterDependentDeclarationScope
+            (scopeChildEvaluationIdentity (fromIntegral cursor) environment)
+            environment
       ScopedExpression _ _
-        | cursor == 1 -> enterDependentDeclarationScope Nothing environment
+        | cursor == 1 -> enterDependentDeclarationScope
+            (scopeChildEvaluationIdentity (fromIntegral cursor) environment)
+            environment
       _ -> environment
+
+    nodeIdentity (RewriteNodeId occurrence) =
+      scopeChildEvaluationIdentity (fromIntegral occurrence)
 
     resumeNode nodeId work childId stack machine =
       if suspendedNode childId machine

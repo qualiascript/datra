@@ -108,7 +108,8 @@ evaluateExpressionInScope
   :: Scope
   -> Expression
   -> Either InterpretingError InterpretedValue
-evaluateExpressionInScope scope = evalInScopeWith UnrestrictedReduction scope []
+evaluateExpressionInScope scope =
+  evalInScopeWith rootEvaluationIdentity UnrestrictedReduction scope []
 
 executeExpressionInScope
   :: Scope
@@ -121,14 +122,16 @@ executeExpressionInScope scope expressionValue = do
     Right
     (interpretedExpressionBlock value)
   blockExecutionValue <$>
-    executeExpressionBlock UnrestrictedReduction scope [] block
+    executeExpressionBlockAt rootEvaluationIdentity
+      UnrestrictedReduction scope [] block
 
 syntaxExpressionType
   :: Scope
   -> Expression
   -> Either InterpretingError InterpretedValue
 syntaxExpressionType scope expressionValue =
-  evalInScope scope [] typeExpression
+  evalInScopeWith rootEvaluationIdentity
+    UnrestrictedReduction scope [] typeExpression
   where
     typeExpression = case expressionValue of
       Equality {} -> BooleanType
@@ -204,7 +207,7 @@ contextualFunction retainedLevels =
       (depth, bindings) <- overloadArgumentSchemaComplete selectedSchema supplied
       pure (PreparedFunctionArgument supplied depth bindings Nothing)
 
-    invoke _ reduction prepared = do
+    invoke _ _ reduction prepared = do
       depth <- requireFiniteInteger
         (functionPreparedArgument prepared)
       value <- accessContextualLevels reduction depth levels
@@ -302,17 +305,19 @@ dependentDeclarationFamilyValueForBindings bindings = do
     UnrestrictedReduction [] scoped
   dependentDeclarationFamilyValue family
   where
-    scope = extendDependentDeclarations bindings (rootScope ())
+    scope = extendDependentDeclarations bindings rootScope
     scoped = case scopeDependentDeclarationLayers scope of
       layer : _ -> dependentDeclarationLayerMembers layer
       [] -> []
 
-evalInScope :: Scope -> ResolutionStack -> Interpreter
-evalInScope = evalInScopeWith UnrestrictedReduction
-
-evalInScopeWith :: ReductionContext -> Scope -> ResolutionStack -> Interpreter
+evalInScopeWith
+  :: EvaluationIdentity
+  -> ReductionContext
+  -> Scope
+  -> ResolutionStack
+  -> Interpreter
 evalInContextualContinuationScopeWith
-  :: salt
+  :: EvaluationIdentity
   -> ReductionContext
   -> ContextualRole
   -> (ReductionContext -> Either InterpretingError InterpretedValue)
@@ -320,11 +325,13 @@ evalInContextualContinuationScopeWith
   -> ResolutionStack
   -> Interpreter
 evalInContextualContinuationScopeWith
-    salt reduction role contextualValue parent resolving
+    identity reduction role contextualValue parent resolving
     expressionValue = do
   let child = extendContextualScope role contextualValue
-        (enterScope salt genericContinuationHandoff parent)
-  result <- evalInScopeWith reduction child resolving expressionValue
+        (enterScope identity genericContinuationHandoff parent)
+  result <- evalInScopeWith
+    (childEvaluationIdentity 0 identity)
+    reduction child resolving expressionValue
   pure (handoffScopeValue child result)
 
 executeExpressionBlock
@@ -333,12 +340,24 @@ executeExpressionBlock
   -> ResolutionStack
   -> ExpressionBlock
   -> Either InterpretingError BlockExecutionResult
-executeExpressionBlock reduction scope resolving block = do
+executeExpressionBlock = executeExpressionBlockAt rootEvaluationIdentity
+
+executeExpressionBlockAt
+  :: EvaluationIdentity
+  -> ReductionContext
+  -> Scope
+  -> ResolutionStack
+  -> ExpressionBlock
+  -> Either InterpretingError BlockExecutionResult
+executeExpressionBlockAt identity reduction scope resolving block = do
   capturedScope <- evaluateDeclarationScopeWithoutContextualThis
+    (childEvaluationIdentity 0 identity)
     isolated resolving (expressionBlockCapturedDeclarations block)
-  completed <- evaluateDeclarationScope capturedScope resolving
+  completed <- evaluateDeclarationScope
+    (childEvaluationIdentity 1 identity) capturedScope resolving
     (expressionBlockBodyDeclarations block)
-  yielded <- evalInScopeWith reduction completed resolving
+  yielded <- evalInScopeWith (childEvaluationIdentity 2 identity)
+    reduction completed resolving
     (expressionBlockYieldedExpression block)
   pure BlockExecutionResult
     { blockExecutionValue = handoffScopeValue completed yielded
@@ -357,27 +376,41 @@ evaluateWithExpression
   -> ResolutionStack
   -> WithExpression
   -> Either InterpretingError InterpretedValue
-evaluateWithExpression reduction scope resolving withExpression = do
+evaluateWithExpression = evaluateWithExpressionAt rootEvaluationIdentity
+
+evaluateWithExpressionAt
+  :: EvaluationIdentity
+  -> ReductionContext
+  -> Scope
+  -> ResolutionStack
+  -> WithExpression
+  -> Either InterpretingError InterpretedValue
+evaluateWithExpressionAt identity reduction scope resolving withExpression = do
   let operands = withExpressionOperands withExpression
-      evaluate operand = do
-        value <- evalInScopeWith reduction scope resolving operand
+      evaluate (occurrence, operand) = do
+        let operandIdentity = childEvaluationIdentity occurrence identity
+        value <- evalInScopeWith operandIdentity reduction scope resolving operand
         case interpretedExpressionBlock value of
           Nothing -> Right value
           Just block -> blockExecutionValue <$>
-            executeExpressionBlock reduction scope resolving block
-  sources <- traverse evaluate operands
+            executeExpressionBlockAt operandIdentity
+              reduction scope resolving block
+  sources <- traverse evaluate (zip [0 ..] operands)
   runProtectedOperation (scopeActivation scope) sources $ \actuals -> do
     declarations <- traverse dependentDeclarationsForValue actuals
-    let activated = enterScope withExpression genericContinuationHandoff scope
+    let bodyIdentity = childEvaluationIdentity
+          (fromIntegral (length operands)) identity
+        activated = enterScope bodyIdentity genericContinuationHandoff scope
         child = foldl
           (flip (extendImportedDependentDeclarations StrictImport))
           activated
           declarations
-    value <- evalInScopeWith reduction child resolving
+    value <- evalInScopeWith (childEvaluationIdentity 0 bodyIdentity)
+      reduction child resolving
       (withExpressionBody withExpression)
     pure (handoffScopeValue child value)
 
-evalInScopeWith reduction scope resolving expressionValue =
+evalInScopeWith identity reduction scope resolving expressionValue =
   case expressionValue of
     EllipsisNatural value -> Right (naturalValue value)
     EllipsisLiteral -> Right (formulationValue 1)
@@ -442,7 +475,8 @@ evalInScopeWith reduction scope resolving expressionValue =
           [actualOptional] ->
             case justUnderlying actualOptional of
               Just _ -> do
-                result <- evalInContextualContinuationScopeWith branch reduction
+                result <- evalInContextualContinuationScopeWith
+                  (childEvaluationIdentity 1 identity) reduction
                   ContextualIt (const (Right actualOptional))
                   scope resolving branch
                 liftMaybeResult result
@@ -499,7 +533,8 @@ evalInScopeWith reduction scope resolving expressionValue =
         Nothing -> recursive reduction
       where
         recursive activeReduction = do
-          evalInContextualContinuationScopeWith operand activeReduction
+          evalInContextualContinuationScopeWith
+            (childEvaluationIdentity 0 identity) activeReduction
             ContextualThis
             recursive scope resolving operand
     GenericIntroductionExpression introduction ->
@@ -518,7 +553,7 @@ evalInScopeWith reduction scope resolving expressionValue =
       evaluateFunctionType generics expressionValue
         preparedDomain preparedCodomain
     FunctionBody bindings result -> do
-      implementation <- createFunctionWithEvaluatedTypes
+      implementation <- createFunctionWithEvaluatedTypes identity
         (Just (anyTypeValue, anyTypeValue))
         reduction scope resolving expressionValue
         (AtlasMap []) (AtlasMap []) bindings result []
@@ -531,7 +566,7 @@ evalInScopeWith reduction scope resolving expressionValue =
     FunctionApplication
         signature@(FunctionTypeExpression [] domain codomain)
         (FunctionBody bindings result) ->
-      createFunction reduction scope resolving signature
+      createFunction identity reduction scope resolving signature
         domain codomain bindings result
     FunctionApplication
         signature@(FunctionTypeExpression generics domain codomain)
@@ -539,7 +574,7 @@ evalInScopeWith reduction scope resolving expressionValue =
       validateGenericFunctionType interpret generics domain codomain
       let preparedDomain = prepareFunctionDomainExpression generics domain
           preparedCodomain = prepareGenericExpression generics codomain
-      createFunctionWithGenerics reduction scope resolving
+      createFunctionWithGenerics identity reduction scope resolving
         signature preparedDomain preparedCodomain bindings result
         generics
     FunctionApplication function argument -> do
@@ -553,6 +588,7 @@ evalInScopeWith reduction scope resolving expressionValue =
                 [actualCallable, actualSupplied] -> do
                   input <- functionArgumentValue actualSupplied
                   applyFunction
+                    (childEvaluationIdentity 2 identity)
                     (scopeActivation scope) reduction actualCallable input
                 _ -> Right (neverValue, Nothing)
       case interpret function of
@@ -605,7 +641,8 @@ evalInScopeWith reduction scope resolving expressionValue =
       source <- interpret operand
       runProtectedOperation protection [source] $ \actuals ->
         case actuals of
-          [actual] -> enterOpenedScope expressionValue
+          [actual] -> enterOpenedScope
+            (childEvaluationIdentity 1 identity)
             [(operand, actual)] body
           _ -> Right neverValue
     MapAccess mapOperand insertionOperand ->
@@ -613,7 +650,8 @@ evalInScopeWith reduction scope resolving expressionValue =
         Just (captured, prefix) -> do
           insertion <- interpret insertionOperand
           accessRepeatedPrefix
-            (evalInScope captured resolving) prefix insertion
+            (evalInScopeWith (childEvaluationIdentity 0 identity)
+              UnrestrictedReduction captured resolving) prefix insertion
         Nothing -> binary accessValues mapOperand insertionOperand
     optionalName
       | Just (present, missing) <-
@@ -636,7 +674,10 @@ evalInScopeWith reduction scope resolving expressionValue =
 
   where
     protection = scopeActivation scope
-    interpret = evalInScopeWith reduction scope resolving
+    interpret = interpretAt 0
+    interpretAt occurrence = evalInScopeWith
+      (childEvaluationIdentity occurrence identity)
+      reduction scope resolving
     declarationApplicationCaptures preparedCaptures argument =
       let expected = length preparedCaptures
       in case expected of
@@ -681,7 +722,8 @@ evalInScopeWith reduction scope resolving expressionValue =
           let familyKey = renderSourceExpression
                 (identifierExpressionExpression nameExpression)
               nameFamily supplied = do
-                evalInContextualContinuationScopeWith body reduction
+                evalInContextualContinuationScopeWith
+                  (childEvaluationIdentity 0 identity) reduction
                   ContextualIt (const (Right supplied))
                   scope resolving body
           identifier <- nameFamily typeAnnotation
@@ -700,15 +742,15 @@ evalInScopeWith reduction scope resolving expressionValue =
           [actual] -> operation actual
           _ -> Right neverValue
     binary operation left right = do
-      leftValue <- interpret left
-      rightValue <- interpret right
+      leftValue <- interpretAt 0 left
+      rightValue <- interpretAt 1 right
       runProtectedOperation protection [leftValue, rightValue] $ \actuals ->
         case actuals of
           [actualLeft, actualRight] -> operation actualLeft actualRight
           _ -> Right neverValue
     checkedConcatenation rejection comparison left right = do
-      leftValue <- interpret left
-      rightValue <- interpret right
+      leftValue <- interpretAt 0 left
+      rightValue <- interpretAt 1 right
       runProtectedOperation protection [leftValue, rightValue] $ \actuals ->
         case actuals of
           [actualLeft, actualRight] -> do
@@ -728,15 +770,16 @@ evalInScopeWith reduction scope resolving expressionValue =
       leftValue <- interpret left
       rightValue <- interpret right
       checkedProtectedBinary protection operation leftValue rightValue
-    enterOpenedScope salt contributions selectedBody = do
+    enterOpenedScope openedIdentity contributions selectedBody = do
       prepared <- traverse
         (dependentDeclarationsForValue . snd) contributions
-      let activated = enterScope salt genericContinuationHandoff scope
+      let activated = enterScope openedIdentity genericContinuationHandoff scope
           child = foldl
             (flip (extendImportedDependentDeclarations PreferentialImport))
             activated
             prepared
-      value <- evalInScopeWith reduction child resolving selectedBody
+      value <- evalInScopeWith (childEvaluationIdentity 0 openedIdentity)
+        reduction child resolving selectedBody
       pure (handoffScopeValue child value)
     interpretProtectedValues expressions operation = do
       values <- traverse interpret expressions
@@ -746,8 +789,8 @@ evalInScopeWith reduction scope resolving expressionValue =
       runProtectedOperation protection values $ \actuals ->
         Right (buildAtlasMapFromValues buildMap expressions actuals)
     binaryComparison predicate left right = do
-      leftValue <- interpret left
-      rightValue <- interpret right
+      leftValue <- interpretAt 0 left
+      rightValue <- interpretAt 1 right
       runProtectedOperationWithContract
         protection
         genericOperationResultDecision
@@ -914,7 +957,9 @@ validateGenericArgumentsExcept
           bound = prepareGenericExpression generics writtenBound
       witness <- maybe (Left (UnknownIdentifier name)) Right
         (lookup name supplied)
-      target <- evalInScope
+      target <- evalInScopeWith
+        (scopeChildEvaluationIdentity (fromIntegral (length genericScope)) captured)
+        UnrestrictedReduction
         (extendDependentDeclarations genericScope captured) resolving bound
       _ <- if name `elem` trusted
         then Right witness
@@ -949,7 +994,10 @@ validateGenericArgumentsExcept
       case lookup name supplied of
         Nothing -> Right ()
         Just value -> do
-          target <- evalInScope
+          target <- evalInScopeWith
+            (scopeChildEvaluationIdentity
+              (fromIntegral (length genericScope)) captured)
+            UnrestrictedReduction
             (extendDependentDeclarations genericScope captured) resolving annotation
           () <$ specifyValues value target
 
@@ -972,7 +1020,9 @@ inferGenericArgument captured resolving generics binder _ evidence prior = do
             (genericArgumentBinderName priorBinder) value
         | (priorBinder, value) <- prior
         ]
-  bound <- evalInScope
+  bound <- evalInScopeWith
+    (scopeChildEvaluationIdentity (fromIntegral (length prior)) captured)
+    UnrestrictedReduction
     (extendDependentDeclarations currentBindings captured) resolving boundExpression
   admissible <- keepSuccessful (`specifyValues` bound) evidence
   case admissible of
@@ -1013,34 +1063,17 @@ inferGenericArgument captured resolving generics binder _ evidence prior = do
           else eitherValue left right
 
 
-createFunction :: ReductionContext -> Scope -> ResolutionStack
+createFunction :: EvaluationIdentity -> ReductionContext -> Scope -> ResolutionStack
   -> Expression -> Expression -> Expression
   -> [DependentDeclaration Expression Expression] -> Expression
   -> Either InterpretingError InterpretedValue
-createFunction reduction captured resolving
+createFunction identity reduction captured resolving
     signature writtenDomainExpression writtenOutput bindings result =
-  createFunctionWithGenerics reduction captured resolving
+  createFunctionWithGenerics identity reduction captured resolving
     signature writtenDomainExpression writtenOutput bindings result []
 
 createFunctionWithGenerics
-  :: ReductionContext
-  -> Scope
-  -> ResolutionStack
-  -> Expression
-  -> Expression
-  -> Expression
-  -> [DependentDeclaration Expression Expression]
-  -> Expression
-  -> [GenericBinder Expression]
-  -> Either InterpretingError InterpretedValue
-createFunctionWithGenerics reduction captured resolving
-    signature writtenDomainExpression writtenOutput bindings result
-    generics = createFunctionWithEvaluatedTypes Nothing
-      reduction captured resolving signature writtenDomainExpression
-      writtenOutput bindings result generics
-
-createFunctionWithEvaluatedTypes
-  :: Maybe (InterpretedValue, InterpretedValue)
+  :: EvaluationIdentity
   -> ReductionContext
   -> Scope
   -> ResolutionStack
@@ -1051,7 +1084,26 @@ createFunctionWithEvaluatedTypes
   -> Expression
   -> [GenericBinder Expression]
   -> Either InterpretingError InterpretedValue
-createFunctionWithEvaluatedTypes evaluatedTypes reduction captured resolving
+createFunctionWithGenerics identity reduction captured resolving
+    signature writtenDomainExpression writtenOutput bindings result
+    generics = createFunctionWithEvaluatedTypes identity Nothing
+      reduction captured resolving signature writtenDomainExpression
+      writtenOutput bindings result generics
+
+createFunctionWithEvaluatedTypes
+  :: EvaluationIdentity
+  -> Maybe (InterpretedValue, InterpretedValue)
+  -> ReductionContext
+  -> Scope
+  -> ResolutionStack
+  -> Expression
+  -> Expression
+  -> Expression
+  -> [DependentDeclaration Expression Expression]
+  -> Expression
+  -> [GenericBinder Expression]
+  -> Either InterpretingError InterpretedValue
+createFunctionWithEvaluatedTypes identity evaluatedTypes reduction captured resolving
     signature writtenDomainExpression writtenOutput bindings result
     generics = do
   let (domainExpression, substitutions) =
@@ -1098,7 +1150,7 @@ createFunctionWithEvaluatedTypes evaluatedTypes reduction captured resolving
           else Right argument
         pure (PreparedFunctionArgument supplied prepared selectedBindings Nothing)
       prepare = prepareWith []
-      evaluatePreparedBodyWith bodyResult
+      evaluatePreparedBodyWith bodyResult invocationIdentity
           callerActivation invocationReduction preparedCall = do
         let argument = functionPreparedArgument preparedCall
             selectedBindings = functionPreparedBindings preparedCall
@@ -1106,8 +1158,9 @@ createFunctionWithEvaluatedTypes evaluatedTypes reduction captured resolving
               { scopeActivation = callerActivation
               , scopeHandoff = Nothing
               }
+            bodyIdentity = childEvaluationIdentity 0 invocationIdentity
             bodySeed = enterScopeWithReceiver
-              preparedCall callerActivation
+              bodyIdentity callerActivation
               genericFunctionReturnHandoff callCaptured
         let genericNames =
               [ name | binder <- generics
@@ -1150,20 +1203,26 @@ createFunctionWithEvaluatedTypes evaluatedTypes reduction captured resolving
             bodyBase = extendDependentDeclarations localDeclarations
               (extendConstantContextualScope
                 ContextualIt bodyArgument bodySeed)
-        bodyScope <- evaluateDeclarationScopeWithin bodyBase [] preparedBindings
-        value <- evalInScopeWith invocationReduction bodyScope [] bodyResult
+        bodyScope <- evaluateDeclarationScopeWithin
+          (childEvaluationIdentity 0 bodyIdentity)
+          bodyBase [] preparedBindings
+        value <- evalInScopeWith (childEvaluationIdentity 1 bodyIdentity)
+          invocationReduction bodyScope [] bodyResult
         let escaped = value
-            codomainEvaluationScope = enterScopeWithDeclarations preparedCall
+            codomainIdentity = childEvaluationIdentity 1 invocationIdentity
+            codomainEvaluationScope = enterScopeWithDeclarations codomainIdentity
               codomainScope genericContinuationHandoff callCaptured
         pure (bodyScope, escaped, codomainEvaluationScope)
       evaluatePreparedBody = evaluatePreparedBodyWith preparedResult
-      invoke callerActivation invocationReduction preparedCall = do
+      invoke invocationIdentity callerActivation invocationReduction preparedCall = do
         (bodyScope, escaped, codomainEvaluationScope) <-
-          evaluatePreparedBody callerActivation invocationReduction preparedCall
+          evaluatePreparedBody invocationIdentity
+            callerActivation invocationReduction preparedCall
         let handed = handoffScopeValue bodyScope escaped
         dynamicOutput <- case evaluatedTypes of
           Just (_, preparedOutput) -> pure preparedOutput
-          Nothing -> evalInScopeWith invocationReduction
+          Nothing -> evalInScopeWith
+            (childEvaluationIdentity 2 invocationIdentity) invocationReduction
             codomainEvaluationScope resolving writtenOutput
         let handedOutput = handoffScopeValue
               codomainEvaluationScope dynamicOutput
@@ -1211,6 +1270,7 @@ createFunctionWithEvaluatedTypes evaluatedTypes reduction captured resolving
       validatePackageRow source prefix fibreMembers = do
         preparedCall <- prepare (makeAtlasMap 2 prefix)
         (bodyScope, protectedFibre, _) <- evaluatePreparedBody
+          (childEvaluationIdentity 3 identity)
           (scopeActivation captured) reduction preparedCall
         fibre <- case authorizeProtectedValue
             (scopeActivation bodyScope) protectedFibre of
@@ -1239,6 +1299,7 @@ createFunctionWithEvaluatedTypes evaluatedTypes reduction captured resolving
             Left _ -> Right Nothing
             Right preparedCall ->
               case evaluatePreparedBodyWith envelopeResult
+                  (childEvaluationIdentity 4 identity)
                   (scopeActivation captured) reduction preparedCall of
                 Left _ -> Right Nothing
                 Right (bodyScope, value, _) ->
@@ -1250,6 +1311,7 @@ createFunctionWithEvaluatedTypes evaluatedTypes reduction captured resolving
         (`withDependentSumReservationTarget` existentialFunction)
         reservationTarget
   coalizedMapView <- genericFunctionCoalizedMapView
+    (childEvaluationIdentity 5 identity)
     captured resolving reduction generics prepareWith invoke
   let projectedFunction = maybe reservedFunction
         (`withCoalizedMapView` reservedFunction) coalizedMapView
@@ -1258,7 +1320,8 @@ createFunctionWithEvaluatedTypes evaluatedTypes reduction captured resolving
     (scopeProtectedValues captured)
     projectedFunction)
   where
-    evaluate = evalInScopeWith reduction captured resolving
+    evaluate = evalInScopeWith
+      (childEvaluationIdentity 0 identity) reduction captured resolving
 
 -- | Split a dependent-sum package without letting an optional generic slot
 -- consume the entire package as one positional value. Explicitly named
@@ -1295,20 +1358,22 @@ splitExistentialRow binders = select [] binders
 -- the next curried map. Naming optionality and privacy affect calls, not
 -- whether this map view exists.
 genericFunctionCoalizedMapView
-  :: Scope
+  :: EvaluationIdentity
+  -> Scope
   -> ResolutionStack
   -> ReductionContext
   -> [GenericBinder Expression]
   -> ( [(GenericBinderId, InterpretedValue)]
        -> InterpretedValue
        -> Either InterpretingError PreparedFunctionArgument)
-  -> ( ScopeActivation
+  -> ( EvaluationIdentity
+       -> ScopeActivation
        -> ReductionContext
        -> PreparedFunctionArgument
        -> Either InterpretingError EvaluatedFunctionInvocation)
   -> Either InterpretingError (Maybe InterpretedValue)
 genericFunctionCoalizedMapView
-    captured resolving reduction generics prepare invoke =
+    identity captured resolving reduction generics prepare invoke =
   case generics of
     [] -> Right Nothing
     _ -> build [] generics
@@ -1316,6 +1381,7 @@ genericFunctionCoalizedMapView
     build selected [] = do
       prepared <- prepare (reverse selected) (makeAtlasMap 0 [])
       invocation <- invoke
+        (childEvaluationIdentity (fromIntegral (length selected)) identity)
         (scopeActivation captured) reduction prepared
       pure (Just (functionInvocationValue invocation))
     build selected (binder : remaining) = do
@@ -1324,11 +1390,13 @@ genericFunctionCoalizedMapView
           selectedScope =
             [ evaluatedDependentDeclaration name witness
             | selectedBinder <- generics
-            , let identity = genericBinderId selectedBinder
-            , Just witness <- [lookup identity selected]
+            , let binderIdentity = genericBinderId selectedBinder
+            , Just witness <- [lookup binderIdentity selected]
             , let (name, _, _) = genericBinderParts selectedBinder
             ]
-      bound <- evalInScopeWith reduction
+      bound <- evalInScopeWith
+        (childEvaluationIdentity (fromIntegral (length selected)) identity)
+        reduction
         (extendDependentDeclarations selectedScope captured) resolving boundExpression
       case namedMapViewForValue bound of
         Just sourceView -> do
@@ -1423,7 +1491,9 @@ genericUpperBoundWitnesses captured resolving reduction generics =
             [ evaluatedDependentDeclaration selectedName value
             | (_, selectedName, value) <- selected
             ]
-      bound <- evalInScopeWith reduction
+      bound <- evalInScopeWith
+        (scopeChildEvaluationIdentity (fromIntegral (length selected)) captured)
+        reduction
         (extendDependentDeclarations selectedScope captured) resolving boundExpression
       go ((genericBinderId binder, name, bound) : selected) remaining
 
@@ -1469,7 +1539,8 @@ prepareProtectedDomain
     | (name, value) <- prepared
     ]
   where
-    domainScope = enterScopeWithReceiver supplied
+    domainScope = enterScopeWithReceiver
+      (scopeChildEvaluationIdentity 0 parent)
       (scopeActivation bodyScope)
       genericDomainToBodyHandoff
       parent
@@ -1486,7 +1557,9 @@ prepareProtectedDomain
             ]
       witness <- maybe (Left (UnknownIdentifier name)) Right
         (lookup name supplied)
-      target <- evalInScope
+      target <- evalInScopeWith
+        (scopeChildEvaluationIdentity (fromIntegral (length prepared)) domainScope)
+        UnrestrictedReduction
         (extendDependentDeclarations dependentScope domainScope) resolving boundExpression
       let protectedWitness =
             case genericArgumentPolarity (genericBinderArgument binder) of
@@ -1507,7 +1580,10 @@ prepareProtectedDomain
         Just (name, annotation)
           | name `notElem` genericNames
           , Just value <- lookup name supplied -> do
-              target <- evalInScope
+              target <- evalInScopeWith
+                (scopeChildEvaluationIdentity
+                  (fromIntegral (length prepared)) domainScope)
+                UnrestrictedReduction
                 (extendDependentDeclarations
                   (preparedDeclarations prepared) domainScope)
                 resolving
@@ -1549,18 +1625,19 @@ prepareProtectedDomain
       ]
 
 applyFunction
-  :: ScopeActivation
+  :: EvaluationIdentity
+  -> ScopeActivation
   -> ReductionContext
   -> InterpretedValue
   -> InterpretedValue
   -> Either InterpretingError
       (InterpretedValue, Maybe InterpretedValue)
-applyFunction activation reduction callable input =
+applyFunction identity activation reduction callable input =
   case selectFunctionCandidate preparations of
     Right (function, preparedCall)
       | Just invoke <- attachedFunctionInvocation function -> do
         nextReduction <- consumeReduction reduction
-        invocation <- invoke activation nextReduction preparedCall
+        invocation <- invoke identity activation nextReduction preparedCall
         let value = functionInvocationValue invocation
         (result, contract) <- if attachedFunctionValidatesResult function
           then do
@@ -1589,7 +1666,8 @@ applyFunction activation reduction callable input =
 attachedFunctionInvocation
   :: EvaluatedFunction
   -> Maybe
-      (ScopeActivation
+      (EvaluationIdentity
+        -> ScopeActivation
         -> ReductionContext
         -> PreparedFunctionArgument
         -> Either InterpretingError EvaluatedFunctionInvocation)
@@ -2006,7 +2084,8 @@ evaluateDeferredDeclarationWith reduction captured resolving name expressionValu
     seedResult evaluate
   | resolutionKey `elem` resolving
   , Just implementation <- recursiveFunctionImplementation expressionValue = do
-      seed <- evalInScopeWith reduction captured resolving implementation
+      seed <- evalInScopeWith (scopeChildEvaluationIdentity 0 captured)
+        reduction captured resolving implementation
       seedResult (case interpretedFunctionBody seed of
         Just (EvaluatedRuntimeFunctionBody _ function) ->
           makeFunctionValue function
@@ -2027,9 +2106,11 @@ evaluateDeclarationDefinitionActive reduction captured activeResolving
   case annotation of
     Nothing -> pure ()
     Just typeExpression ->
-      () <$ evalInScopeWith reduction captured activeResolving typeExpression
+      () <$ evalInScopeWith (scopeChildEvaluationIdentity 0 captured)
+        reduction captured activeResolving typeExpression
   resolveInferredEitherAlias annotation <$>
-    evalInScopeWith reduction captured activeResolving expressionValue
+    evalInScopeWith (scopeChildEvaluationIdentity 1 captured)
+      reduction captured activeResolving expressionValue
 
 resolveInferredEitherAlias
   :: Maybe Expression
@@ -2070,14 +2151,16 @@ recursiveFunctionImplementation expressionValue =
 -- visible throughout the block. Scope construction never evaluates a
 -- declaration implementation.
 evaluateDeclarationScope
-  :: Scope
+  :: EvaluationIdentity
+  -> Scope
   -> ResolutionStack
   -> [DependentDeclaration Expression Expression]
   -> Either InterpretingError Scope
 evaluateDeclarationScope = buildDeclarationScope True True
 
 evaluateDeclarationScopeWithoutContextualThis
-  :: Scope
+  :: EvaluationIdentity
+  -> Scope
   -> ResolutionStack
   -> [DependentDeclaration Expression Expression]
   -> Either InterpretingError Scope
@@ -2085,7 +2168,8 @@ evaluateDeclarationScopeWithoutContextualThis =
   buildDeclarationScope True False
 
 evaluateDeclarationScopeWithin
-  :: Scope
+  :: EvaluationIdentity
+  -> Scope
   -> ResolutionStack
   -> [DependentDeclaration Expression Expression]
   -> Either InterpretingError Scope
@@ -2094,17 +2178,18 @@ evaluateDeclarationScopeWithin = buildDeclarationScope False True
 buildDeclarationScope
   :: Bool
   -> Bool
+  -> EvaluationIdentity
   -> Scope
   -> ResolutionStack
   -> [DependentDeclaration Expression Expression]
   -> Either InterpretingError Scope
-buildDeclarationScope activate introducesThis enclosing
+buildDeclarationScope activate introducesThis identity enclosing
     resolving entries = do
   -- Modifier/head support is structural and must be checked even when a lazy
   -- declaration is never materialized. This does not evaluate implementations.
   mapM_ requireImplementedDeclaration entries
   let activated
-        | activate = enterScope entries genericContinuationHandoff enclosing
+        | activate = enterScope identity genericContinuationHandoff enclosing
         | otherwise = enclosing
       scopedEnclosing = activated
       positionedMembers = zip [0 :: Int ..] entries
@@ -2410,7 +2495,7 @@ dynamicDependentDeclarationProjection reduction familyCaptured captured resolvin
               activeReduction captured resolving
               implementation
               captures values (functionPreparedBindings prepared) template
-          invoke _ activeReduction prepared = do
+          invoke _ _ activeReduction prepared = do
             payload <- evaluatePrepared activeReduction prepared
             pure (EvaluatedFunctionInvocation payload Nothing)
       domain <- argumentSchemaDomain schema
@@ -2619,7 +2704,7 @@ prepareDependentDeclarationBranches reduction captured resolving =
             , EvaluatedStringTemplateLiteral literal : segments
             )
         _ -> do
-          capture <- evaluateCapture (captureDescriptor value)
+          capture <- evaluateCapture index (captureDescriptor value)
           (captures, segments) <- prepareParts (index + 1) remaining
           pure
             ( capture : captures
@@ -2629,8 +2714,9 @@ prepareDependentDeclarationBranches reduction captured resolving =
                 (preparedDependentSlotPositionalDomain capture)
                 : segments
             )
-    evaluateCapture (DependentSlot name expressionValue) = do
-      schema <- evalInScopeWith reduction captured resolving expressionValue
+    evaluateCapture index (DependentSlot name expressionValue) = do
+      schema <- evalInScopeWith (scopeChildEvaluationIdentity index captured)
+        reduction captured resolving expressionValue
       pure (prepareDependentSlot
         (simpleIdentifierStringText <$> name)
         schema)
@@ -2754,6 +2840,7 @@ evaluateDependentDeclarationPayload reduction captured resolving implementation
   unapplied <- if null evaluatedCaptures || not (isFunctionFamily implementationValue)
     then Right implementationValue
     else fst <$> applyFunction
+      (scopeChildEvaluationIdentity 0 implementationScope)
       (scopeActivation implementationScope)
       reduction
       implementationValue

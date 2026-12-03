@@ -448,8 +448,9 @@ requireOrdinalLibraryModules = do
     Right modules -> pure modules
 
 expectSourceValue :: String -> String -> (InterpretedValue -> IO ()) -> IO ()
-expectSourceValue label source check =
-  case parseProductionSource ("(" <> source <> "\n)") of
+expectSourceValue label source check = do
+  parsed <- parseProductionSource ("(" <> source <> "\n)")
+  case parsed of
     Left message -> fail
       (label <> ": unexpected parse failure: " <> renderParseFailure message)
     Right expressionValue -> expectValue label expressionValue check
@@ -459,8 +460,9 @@ expectSourceRejection
   -> String
   -> (InterpretingError -> Bool)
   -> IO ()
-expectSourceRejection label source matches =
-  case parseProductionSource ("(" <> source <> "\n)") of
+expectSourceRejection label source matches = do
+  parsed <- parseProductionSource ("(" <> source <> "\n)")
+  case parsed of
     Left message -> fail
       (label <> ": unexpected parse failure: " <> renderParseFailure message)
     Right expressionValue ->
@@ -977,8 +979,9 @@ expectInternalEvalRejection source target matches = do
       fail ("internal decode unexpectedly produced " <> renderInterpretedValue value)
 
 parseTestExpression :: String -> IO Expression
-parseTestExpression source =
-  case parseProductionSource ("(" <> source <> "\n)") of
+parseTestExpression source = do
+  parsed <- parseProductionSource ("(" <> source <> "\n)")
+  case parsed of
     Left message -> fail
       ("test expression failed to parse: " <> renderParseFailure message)
     Right expressionValue -> pure expressionValue
@@ -1680,8 +1683,8 @@ testStringTemplates = do
       _ -> False)
 
 testLookupFoliageTraversal :: IO ()
-testLookupFoliageTraversal =
-  case runProgram (unlines
+testLookupFoliageTraversal = do
+  result <- runProgram (unlines
       [ "$\"cell2.0\" := 20"
       , "$\"cell0.2\" := 2"
       , "$\"cell1.1\" := 11"
@@ -1691,7 +1694,8 @@ testLookupFoliageTraversal =
       , "rows := ~\"cell%Nat.%Nat\""
       , "yield (rows[0].key; rows[1].key; rows[2].key; "
           <> "rows[3].key; rows[4].key; rows[5].key)"
-      ]) of
+      ])
+  case result of
     Left failure -> assertFailure
       ("transfinite lookup failed: " <> show failure)
     Right value -> assertEqual
@@ -1807,14 +1811,16 @@ testDependentDeclarations = do
       , "yield abc"
       ])
   where
-    expectProgram label source expected =
-      case runProgram source of
+    expectProgram label source expected = do
+      result <- runProgram source
+      case result of
         Left failure -> assertFailure
           (label <> ": unexpected failure: " <> show failure)
         Right value -> assertEqual label expected
           (renderInterpretedValue value)
-    expectFailure label expected source =
-      case runProgram source of
+    expectFailure label expected source = do
+      result <- runProgram source
+      case result of
         Left failure -> assert
           (label <> ": " <> show failure)
           (expected `contains` show failure)
@@ -2653,9 +2659,10 @@ testRendering = do
       case evaluateClosedExpression expressionValue of
         Left rejection ->
           fail ("map construction was rejected: " <> show rejection)
-        Right original ->
+        Right original -> do
           let rendered = renderInterpretedValue original
-          in case parseProductionSource ("(" <> rendered <> "\n)") of
+          parsed <- parseProductionSource ("(" <> rendered <> "\n)")
+          case parsed of
               Left message ->
                 fail
                   ("canonical map did not parse: "
@@ -2676,9 +2683,10 @@ testRendering = do
                             (interpretedMap roundTripped)
                       )
 
-parseProductionSource :: String -> Either ParseFailure Expression
+parseProductionSource :: String -> IO (Either ParseFailure Expression)
 parseProductionSource source =
-  locatedValue <$> parseDatraSourceLocatedWithModulesAndStandardLibraryVisibility
+  fmap locatedValue <$>
+    parseDatraSourceLocatedWithModulesAndStandardLibraryVisibility
     AllStandardLibrary emptyPreparedModules
     "test/DatraInterpretingTests.hs" source
 

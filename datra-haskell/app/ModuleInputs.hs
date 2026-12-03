@@ -63,12 +63,12 @@ loadRequestedModule
   -> IO (Either ModuleInputFailure PreparedModules)
 loadRequestedModule visibility origin prepared requested = do
   resolved <- resolveModuleInput origin requested
-  pure $ do
-    input <- resolved
-    if preparedModuleContains
-        (moduleInputIdentity input) prepared
-      then Right prepared
-      else prepareModuleInput visibility prepared input
+  case resolved of
+    Left failure -> pure (Left failure)
+    Right input
+      | preparedModuleContains (moduleInputIdentity input) prepared ->
+          pure (Right prepared)
+      | otherwise -> prepareModuleInput visibility prepared input
 
 resolveModuleInput
   :: FilePath
@@ -116,26 +116,32 @@ prepareModuleInput
   :: StandardLibraryVisibility
   -> PreparedModules
   -> ModuleInput
-  -> Either ModuleInputFailure PreparedModules
+  -> IO (Either ModuleInputFailure PreparedModules)
 prepareModuleInput visibility prepared input = do
-  parsed <- Bifunctor.first
-    (ModuleParseFailed (moduleInputIdentity input))
-    (parseDatraSourceSyntax
-      visibility
-      (moduleInputIdentity input)
-      (moduleInputSource input))
-  located <- Bifunctor.first
-    (ModuleParseFailed (moduleInputIdentity input))
-    (rewriteParsedDatraSourceWithModules prepared parsed)
-  let source = ModuleSource
-        (moduleInputIdentity input)
-        (locatedValue located)
-  standardLibrary <- Bifunctor.first
-    (ModulePreparationFailed (moduleInputIdentity input))
-    (standardLibraryScope visibility source)
-  let base = installPreparedModules prepared standardLibrary
-  loaded <- Bifunctor.first
-    (ModulePreparationFailed (moduleInputIdentity input))
-    (prepareModule QualifiedModuleImport base source)
-  let PreparedModules modules = prepared
-  pure (PreparedModules (modules <> [loaded]))
+  parsedResult <- parseDatraSourceSyntax
+    visibility
+    (moduleInputIdentity input)
+    (moduleInputSource input)
+  case Bifunctor.first
+      (ModuleParseFailed (moduleInputIdentity input)) parsedResult of
+    Left failure -> pure (Left failure)
+    Right parsed ->
+      case Bifunctor.first
+          (ModuleParseFailed (moduleInputIdentity input))
+          (rewriteParsedDatraSourceWithModules prepared parsed) of
+        Left failure -> pure (Left failure)
+        Right located -> do
+          let source = ModuleSource
+                (moduleInputIdentity input)
+                (locatedValue located)
+          standardLibraryResult <- standardLibraryScope visibility
+          pure $ do
+            standardLibrary <- Bifunctor.first
+              (ModulePreparationFailed (moduleInputIdentity input))
+              standardLibraryResult
+            let base = installPreparedModules prepared standardLibrary
+            loaded <- Bifunctor.first
+              (ModulePreparationFailed (moduleInputIdentity input))
+              (prepareModule QualifiedModuleImport base source)
+            let PreparedModules modules = prepared
+            pure (PreparedModules (modules <> [loaded]))

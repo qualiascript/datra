@@ -38,44 +38,44 @@ import SyntaxRewriting (rewriteResourceSyntaxLocated)
 
 standardLibraryScope
   :: StandardLibraryVisibility
-  -> salt
-  -> Either InterpretingError Scope
-standardLibraryScope visibility salt = case visibility of
-  NoStandardLibrary -> Right (rootScope salt)
+  -> IO (Either InterpretingError Scope)
+standardLibraryScope visibility = case visibility of
+  NoStandardLibrary -> pure (Right rootScope)
   QualifiedStandardLibrary -> install preparedQualifiedStandardLibrary
   AllStandardLibrary -> install preparedStandardLibrary
   where
     install preparedModule = do
-      prepared <- preparedModule
-      pure (installPreparedModules
-        (PreparedModules [prepared]) (rootScope salt))
+      preparedResult <- preparedModule
+      pure $ do
+        prepared <- preparedResult
+        pure (installPreparedModules
+          (PreparedModules [prepared]) rootScope)
 
-preparedStandardLibrary :: Either InterpretingError PreparedModule
+preparedStandardLibrary :: IO (Either InterpretingError PreparedModule)
 preparedStandardLibrary = prepareStandardLibrary UnqualifiedModuleImport
-{-# NOINLINE preparedStandardLibrary #-}
 
-preparedQualifiedStandardLibrary :: Either InterpretingError PreparedModule
+preparedQualifiedStandardLibrary :: IO (Either InterpretingError PreparedModule)
 preparedQualifiedStandardLibrary = prepareStandardLibrary QualifiedModuleImport
-{-# NOINLINE preparedQualifiedStandardLibrary #-}
 
 prepareStandardLibrary
   :: ModuleImportMode
-  -> Either InterpretingError PreparedModule
+  -> IO (Either InterpretingError PreparedModule)
 prepareStandardLibrary mode = do
-  Located sourceSpan raw <- either parseFailure Right
-    (parseDatraRawLocatedWithSourceName standardLibraryFileName sourceText)
-  host <- datraDeclaration
-  let base = extendDependentDeclarations [host] (rootScope raw)
-      locatedRaw = Located sourceSpan raw
-  rewritten <- either
-    (parseFailure . SyntaxRewriteParseFailure)
-    Right
-    (rewriteResourceSyntaxLocated syntaxExpressionType base locatedRaw)
-  let resolved = resolveGenericFunctionTypes (locatedValue rewritten)
-  prepareModule mode base
-    (ModuleSource standardLibraryFileName resolved)
+  sourceText <- requiredBundledLibrarySource standardLibraryFileName
+  pure $ do
+    Located sourceSpan raw <- either parseFailure Right
+      (parseDatraRawLocatedWithSourceName standardLibraryFileName sourceText)
+    host <- datraDeclaration
+    let base = extendDependentDeclarations [host] rootScope
+        locatedRaw = Located sourceSpan raw
+    rewritten <- either
+      (parseFailure . SyntaxRewriteParseFailure)
+      Right
+      (rewriteResourceSyntaxLocated syntaxExpressionType base locatedRaw)
+    let resolved = resolveGenericFunctionTypes (locatedValue rewritten)
+    prepareModule mode base
+      (ModuleSource standardLibraryFileName resolved)
   where
-    sourceText = requiredBundledLibrarySource standardLibraryFileName
     parseFailure failure = Left (ModuleEvaluationFailed
       (StandardLibraryParseFailure standardLibraryFileName
         (renderDatraError English (withoutSourceSpan failure))))

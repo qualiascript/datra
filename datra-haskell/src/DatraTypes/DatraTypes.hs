@@ -82,6 +82,9 @@ module DatraTypes
   , makeEvaluatedStringTemplate
   , EvaluatedStringTemplateSegment (..)
   , EvaluatedIdentifierExpression (..)
+  , EvaluationIdentity
+  , rootEvaluationIdentity
+  , childEvaluationIdentity
   , DynamicScopeLabel (..)
   , ScopeActivation (..)
   , ScopeProtectionPolicy (..)
@@ -622,6 +625,9 @@ import Evaluation.Value
   , makeEvaluatedStringTemplate
   , EvaluatedStringTemplateSegment (..)
   , EvaluatedIdentifierExpression (..)
+  , EvaluationIdentity
+  , rootEvaluationIdentity
+  , childEvaluationIdentity
   , DynamicScopeLabel (..)
   , ScopeActivation (..)
   , ScopeProtectionPolicy (..)

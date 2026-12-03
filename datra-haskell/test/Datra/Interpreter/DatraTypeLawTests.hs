@@ -173,8 +173,9 @@ assertEqualityLaw left right expectedLeft expectedRight = do
     (leftInRight && rightInLeft) equal
 
 requireExpression :: String -> IO InterpretedValue
-requireExpression source =
-  case runExpression source of
+requireExpression source = do
+  result <- runExpression source
+  case result of
     Left failure -> assertFailure
       ("expression failed: " <> source <> ": " <> show failure)
     Right value -> pure value

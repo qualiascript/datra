@@ -37,29 +37,31 @@ parseDatraSourceSyntax
   :: StandardLibraryVisibility
   -> FilePath
   -> String
-  -> Either ParseFailure ParsedDatraSource
-parseDatraSourceSyntax standardLibraryVisibility sourceName source = do
-  locatedRaw@(Located _ raw) <-
-    parseDatraRawLocatedWithSourceName sourceName source
-  base <-
-    Bifunctor.first (SyntaxEnvironmentParseFailure . show)
-      (standardLibraryScope standardLibraryVisibility raw)
-  pure ParsedDatraSource
-    { parsedRawExpression = locatedRaw
-    , parsedBaseScope = base
-    }
+  -> IO (Either ParseFailure ParsedDatraSource)
+parseDatraSourceSyntax standardLibraryVisibility sourceName source =
+  case parseDatraRawLocatedWithSourceName sourceName source of
+    Left failure -> pure (Left failure)
+    Right locatedRaw -> do
+      baseResult <- standardLibraryScope standardLibraryVisibility
+      pure $ do
+        base <- Bifunctor.first (SyntaxEnvironmentParseFailure . show)
+          baseResult
+        pure ParsedDatraSource
+          { parsedRawExpression = locatedRaw
+          , parsedBaseScope = base
+          }
 
 parseDatraSourceLocatedWithModulesAndStandardLibraryVisibility
   :: StandardLibraryVisibility
   -> PreparedModules
   -> FilePath
   -> String
-  -> Either ParseFailure (Located Expression)
+  -> IO (Either ParseFailure (Located Expression))
 parseDatraSourceLocatedWithModulesAndStandardLibraryVisibility
     standardLibraryVisibility prepared sourceName source = do
-  parsed <- parseDatraSourceSyntax
+  parsedResult <- parseDatraSourceSyntax
     standardLibraryVisibility sourceName source
-  rewriteParsedDatraSourceWithModules prepared parsed
+  pure (parsedResult >>= rewriteParsedDatraSourceWithModules prepared)
 
 rewriteParsedDatraSourceWithModules
   :: PreparedModules

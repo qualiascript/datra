@@ -58,7 +58,7 @@ closureCollectorTests = testGroup "structural closure collection"
 
 testCaptureFree :: Assertion
 testCaptureFree = do
-  let scope = rootScope ("capture-free" :: String)
+  let scope = rootScope
       unused = declaration "unused" (EllipsisNatural 9)
       dependency = dependencyIn scope "unused" unused emptyResolver
       body = AtlasMap [EllipsisNatural 1, EllipsisNatural 2]
@@ -72,7 +72,7 @@ testCaptureFree = do
 
 testContextualSelector :: Assertion
 testContextualSelector = do
-  let scope = rootScope ("contextual-selector" :: String)
+  let scope = rootScope
       selector = declaration "selector" (EllipsisNatural 1)
       dependency = dependencyIn scope "selector" selector emptyResolver
       body = MapAccess (contextualAccess ContextualThis) (ref "selector")
@@ -86,7 +86,7 @@ testContextualSelector = do
 
 testCaptureOrder :: Assertion
 testCaptureOrder = do
-  let scope = rootScope ("capture-order" :: String)
+  let scope = rootScope
       first = declaration "first" (EllipsisNatural 1)
       second = declaration "second" (EllipsisNatural 2)
       firstDependency = dependencyIn scope "first" first emptyResolver
@@ -102,7 +102,7 @@ testCaptureOrder = do
 
 testQualifiedRoot :: Assertion
 testQualifiedRoot = do
-  let scope = rootScope ("qualified-root" :: String)
+  let scope = rootScope
       root = declaration "Std" (ref "family")
       dependency = dependencyIn scope "Std" root emptyResolver
       body = qualified "Std" "Int"
@@ -115,7 +115,7 @@ testQualifiedRoot = do
 
 testSharedRoot :: Assertion
 testSharedRoot = do
-  let scope = rootScope ("shared-root" :: String)
+  let scope = rootScope
       root = declaration "Std" (ref "family")
       dependency = dependencyIn scope "Std" root emptyResolver
       resolver = resolverFor
@@ -130,8 +130,8 @@ testSharedRoot = do
 
 testDistinctScopes :: Assertion
 testDistinctScopes = do
-  let leftScope = rootScope ("left-scope" :: String)
-      rightScope = rootScope ("right-scope" :: String)
+  let leftScope = rootScope
+      rightScope = rootScope
       same = declaration "same" (EllipsisNatural 1)
       left = dependencyIn leftScope "same" same emptyResolver
       right = dependencyIn rightScope "same" same emptyResolver
@@ -146,7 +146,7 @@ testDistinctScopes = do
 
 testTransitiveCapture :: Assertion
 testTransitiveCapture = do
-  let scope = rootScope ("transitive" :: String)
+  let scope = rootScope
       inner = declaration "inner" (EllipsisNatural 2)
       innerDependency = dependencyIn scope "inner" inner emptyResolver
       innerResolver = resolverFor [(ambient ["inner"], innerDependency)]
@@ -160,7 +160,7 @@ testTransitiveCapture = do
 
 testRecursiveSelf :: Assertion
 testRecursiveSelf = do
-  let scope = rootScope ("recursive" :: String)
+  let scope = rootScope
       definition = FunctionApplication (ref "self") (EllipsisNatural 1)
       self = scopedDependencyIdentity
         (scopeActivation scope) "self" definition
@@ -232,7 +232,7 @@ testEvaluatedMutualRecursion = do
 
 testContextualDepth :: Assertion
 testContextualDepth = do
-  let scope = rootScope ("contextual-depth" :: String)
+  let scope = rootScope
       outer = declaration "outer" (EllipsisNatural 7)
       dependency = dependencyIn scope "outer" outer emptyResolver
       resolver = emptyResolver
@@ -248,7 +248,7 @@ evaluatedFunctionSource
   :: ExpressionBlock
   -> IO ClosedExpression
 evaluatedFunctionSource block = do
-  let scope = rootScope block
+  let scope = rootScope
   value <- either (assertFailure . show) (pure . blockExecutionValue)
     (executeExpressionBlock UnrestrictedReduction scope [] block)
   function <- maybe (assertFailure "yielded value is not a function") pure

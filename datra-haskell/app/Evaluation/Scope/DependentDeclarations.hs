@@ -14,9 +14,9 @@ import Evaluation.Scope
 import Evaluation.Scope.GenericProtection (genericContinuationHandoff)
 import Data.Set qualified as Set
 
-enterDependentDeclarationScope :: salt -> Scope -> Scope
-enterDependentDeclarationScope salt = enterDependentDeclarationFrame
-  . enterScope salt genericContinuationHandoff
+enterDependentDeclarationScope :: EvaluationIdentity -> Scope -> Scope
+enterDependentDeclarationScope identity = enterDependentDeclarationFrame
+  . enterScope identity genericContinuationHandoff
 
 enterDependentDeclarationFrame :: Scope -> Scope
 enterDependentDeclarationFrame scope = scope

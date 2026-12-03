@@ -105,6 +105,9 @@ module Evaluation.Value
   , InterpretedAtlasMapFederation
   , IntegerLimit (..)
   , ValueSemantics (..)
+  , EvaluationIdentity
+  , rootEvaluationIdentity
+  , childEvaluationIdentity
   , DynamicScopeLabel (..)
   , ScopeActivation (..)
   , ScopeProtectionPolicy (..)
@@ -201,7 +204,6 @@ import BooleanType (DatraBoolean)
 import AtlasMapFederationExpression
   ( AtlasMapFederationExpression (SingletonAtlasMapFederation) )
 import Data.Char (chr)
-import Data.IORef (IORef)
 import Data.List.NonEmpty (NonEmpty)
 import Data.List.NonEmpty qualified as NonEmpty
 import StringExpression
@@ -429,7 +431,8 @@ data EvaluatedFunction = EvaluatedFunction
   , functionPrepare :: Maybe
       (InterpretedValue -> Either InterpretingError PreparedFunctionArgument)
   , functionInvoke :: Maybe
-      (ScopeActivation
+      (EvaluationIdentity
+        -> ScopeActivation
         -> ReductionContext
         -> PreparedFunctionArgument
         -> Either InterpretingError EvaluatedFunctionInvocation)
@@ -1101,15 +1104,24 @@ data InterpretedValue = InterpretedValue
       :: Maybe DependentDeclarationBranchApplication
   }
 
-newtype DynamicScopeLabel = DynamicScopeLabel Natural
+newtype EvaluationIdentity = EvaluationIdentity [Natural]
   deriving (Eq, Ord, Show)
 
--- | Runtime identity for one active lexical-scope chain.  The supply belongs
--- to the complete evaluation; the labels are obtained from the active scope
--- ancestry rather than from a separate protection-only stack.
+rootEvaluationIdentity :: EvaluationIdentity
+rootEvaluationIdentity = EvaluationIdentity []
+
+childEvaluationIdentity :: Natural -> EvaluationIdentity -> EvaluationIdentity
+childEvaluationIdentity child (EvaluationIdentity ancestry) =
+  EvaluationIdentity (ancestry <> [child])
+
+newtype DynamicScopeLabel = DynamicScopeLabel EvaluationIdentity
+  deriving (Eq, Ord, Show)
+
+-- | Runtime identity for one active lexical-scope chain. Identity is supplied
+-- by the evaluator's deterministic occurrence path; activation itself owns no
+-- mutable allocator.
 data ScopeActivation = ScopeActivation
-  { scopeActivationLabelSupply :: IORef Natural
-  , scopeActivationLabel :: DynamicScopeLabel
+  { scopeActivationLabel :: DynamicScopeLabel
   , scopeActivationParent :: Maybe ScopeActivation
   }
 
