@@ -2425,6 +2425,14 @@ assumptions and checking Yoneda do not replace the remaining obligations.
   changes or a construction is completed. Avoid rebuilding the whole library on
   each edit, keep one compiler job active, and use separate runtime/proof caches.
   The commands and cache rules below govern this workflow.
+- Schedule verification so waiting for tests does not become a bottleneck in
+  implementation speed. Run the smallest check that answers the current proof
+  or behavior question, and continue independent implementation, Lean proof
+  preparation, public-client fixtures, or documentation while it runs. Wait only
+  when the result determines the next dependent change. Batch related checks at
+  a completed boundary, reuse valid caches, and avoid repeatedly polling or
+  rerunning unchanged checks. Keep one compiler job active and complete the
+  required validation before claiming a boundary is checked.
 - Reserve complete-project formal checks and the preprint check for final
   validation. A failed or omitted check remains visible in the final report;
   an excluded parser/interpreter test is not retried as alignment work.
