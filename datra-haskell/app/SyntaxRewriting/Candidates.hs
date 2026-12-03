@@ -5,12 +5,10 @@ module SyntaxRewriting.Candidates
   ) where
 
 import DatraLanguage.AST (Expression)
-import StringExpression
-  ( StringExpression (..)
-  , TemplateSelection (..)
-  )
+import StringExpression (TemplateSelection (..))
 import StringInterpolation
   ( DeclarativeCapture (..)
+  , DeclarativeCaptureSlot (..)
   , DeclarativeMatcherPlan (..)
   , LiteralExpressionPattern (..)
   , LiteralExpressionPatternPart (..)
@@ -18,6 +16,7 @@ import StringInterpolation
   , declarationBranchMatcherPlan
   )
 import Data.Map.Strict qualified as Map
+import Data.Set qualified as Set
 import DatraTypes (InterpretedValue)
 import DatraTypes.Scope (Scope)
 import Evaluation.Scope
@@ -26,11 +25,13 @@ import Evaluation.Scope
   )
 import SyntaxRewriting.Types
   ( CaptureExtent (..)
+  , CapturePreparation (..)
   , CandidateFrame (..)
   , CandidateFrameProgress (..)
   , CandidateRejectionDetails (..)
   , CandidateRejectionReason (..)
   , CandidateTypingContext (..)
+  , initialCandidateContinuation
   , RewriteResult (..)
   , StructuralCandidate (..)
   )
@@ -46,10 +47,11 @@ initialCandidateFrame
   -> CandidateFrame
 initialCandidateFrame continuation _ = CandidateFrame
   { candidateFrameNextCapture = 0
-  , candidateFrameContinuation = continuation
+  , candidateFrameContinuation = initialCandidateContinuation continuation
   , candidateFrameTypingContext = CandidateTypingContext
       { candidateTypingInputs = Map.empty
       , candidateTypingExpectedHoles = Map.empty
+      , candidateTypingStructuralCaptures = Set.empty
       }
   , candidateFrameResults = Map.empty
   , candidateFramePreparedCaptures = Map.empty
@@ -61,8 +63,9 @@ initialCandidateFrame continuation _ = CandidateFrame
 -- Completed captures are retained in the returned frame and never revisited.
 advanceCandidateFrameWith
   :: ( DeclarativeCapture
+       -> Maybe InterpretedValue
        -> Expression
-       -> Maybe Expression
+       -> CapturePreparation
      )
   -> (CandidateTypingContext -> Int -> Maybe InterpretedValue)
   -> StructuralCandidate
@@ -96,44 +99,43 @@ advanceCandidateFrameWith prepareCapture expectedHole candidate =
         captureIndex = candidateFrameNextCapture frame
         context = candidateFrameTypingContext frame
         results = candidateFrameResults frame
-    checkResult kind frame result = check
+    checkResult kind frame result =
+      case prepareCapture kind expected (rewriteResultExpression result) of
+        CapturePrepared preparedExpression ->
+          acceptPreparedCapture True frame result preparedExpression
+        CaptureRequiresSemantic ->
+          acceptPreparedCapture False frame result
+            (rewriteResultExpression result)
+        CaptureDeferred ->
+          acceptPreparedCapture False frame result
+            (rewriteResultExpression result)
+        CaptureRejected -> CandidateFrameRejected
+          (rejectionDetails RequiredChildExhausted expected Nothing frame)
       where
-        check = case expected of
-          Just _ -> acceptSelectedCapture frame result
-          Nothing -> case kind of
-            StringExpressionCapture ValueString {} ->
-              acceptSelectedCapture frame result
-            _ -> prepareStructuralResult frame result
-
         index = candidateFrameNextCapture frame
         context = candidateFrameTypingContext frame
         expected = expectedHole context index
-        acceptSelectedCapture selectedFrame selectedResult =
-          acceptPreparedCapture selectedFrame selectedResult
-            (rewriteResultExpression selectedResult)
 
-        prepareStructuralResult selectedFrame selectedResult =
-          case prepareCapture kind
-              (rewriteResultExpression selectedResult) of
-            Just preparedExpression -> acceptPreparedCapture
-              selectedFrame selectedResult preparedExpression
-            Nothing -> CandidateFrameRejected
-              (rejectionDetails RequiredChildExhausted expected Nothing
-                selectedFrame)
-
-    acceptPreparedCapture frame result preparedExpression = advance frame
+    acceptPreparedCapture structural frame result preparedExpression =
+      advance frame
           { candidateFrameNextCapture = index + 1
           , candidateFrameTypingContext = context
-              { candidateTypingInputs = maybe
-                  (candidateTypingInputs context)
-                  (\actual -> Map.insert index actual
-                    (candidateTypingInputs context))
-                  (rewriteResultType result)
+              { candidateTypingInputs = if structural
+                  then candidateTypingInputs context
+                  else maybe
+                      (candidateTypingInputs context)
+                      (\actual -> Map.insert index actual
+                        (candidateTypingInputs context))
+                      (rewriteResultType result)
               , candidateTypingExpectedHoles = maybe
                   (candidateTypingExpectedHoles context)
                   (\wanted -> Map.insert index wanted
                     (candidateTypingExpectedHoles context))
                   expected
+              , candidateTypingStructuralCaptures = if structural
+                  then Set.insert index
+                      (candidateTypingStructuralCaptures context)
+                  else candidateTypingStructuralCaptures context
               }
           , candidateFramePreparedCaptures = Map.insert
               index preparedExpression
@@ -174,32 +176,35 @@ enumerateDeclarationStructuralCandidates scopedBranch expressionValue =
       { structuralCandidateDeclarationBranch = scopedBranch
       , structuralCandidateSelection =
           declarativeMatchSelection matched
-      , structuralCandidateCaptures =
-          zipWith
-            (\(kind, captured) extent -> (kind, captured, extent))
-            (declarativeMatchCaptures matched)
-            (matcherCaptureExtents matcher captures)
+      , structuralCandidateCaptures = matchedCaptures
       , structuralCandidateRemaining =
           declarativeMatchRemaining matched
       }
   | matched <- enumerateDeclarativeMatcherSelections
       expressionParser matcher expressionValue
+  , Just matchedCaptures <- [traverse attachDescriptor
+      (declarativeMatchCaptures matched)]
   ]
   where
     branch = scopedDependentDeclarationBranchValue scopedBranch
     matcher = declarationBranchMatcherPlan branch
     captures = declarationBranchCaptures branch
+    descriptorAt (DeclarativeCaptureSlot slot) = listAt slot captures
+    attachDescriptor (slot, captured) =
+      (\descriptor ->
+        (descriptor, captured, matcherCaptureExtent matcher))
+        <$> descriptorAt slot
 
-matcherCaptureExtents
+matcherCaptureExtent
   :: DeclarativeMatcherPlan
-  -> [DeclarativeCapture]
-  -> [CaptureExtent]
-matcherCaptureExtents matcher captures = case matcher of
-  IdentifierApplicationMatcher {} ->
-    replicate (length captures) ProperCaptureExtent
+  -> CaptureExtent
+matcherCaptureExtent matcher = case matcher of
+  IdentifierApplicationMatcher {} -> ProperCaptureExtent
   LiteralExpressionMatcher (LiteralExpressionPattern parts) -> case parts of
-    [LiteralExpressionPatternCapture _] -> [WholeCaptureExtent]
-    _ ->
-      [ ProperCaptureExtent
-      | LiteralExpressionPatternCapture _ <- parts
-      ]
+    [LiteralExpressionPatternCapture _] -> WholeCaptureExtent
+    _ -> ProperCaptureExtent
+
+listAt :: Int -> [value] -> Maybe value
+listAt selected values = case drop selected values of
+  value : _ -> Just value
+  [] -> Nothing

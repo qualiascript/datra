@@ -22,6 +22,7 @@ import DatraLanguage.AST
   , expressionChildren
   , genericArgumentExpression
   , literalIdentifierExpression
+  , literalIdentifierName
   , normalizeExpression
   , optionalIdentifierExpression
   , toOperatorExpression
@@ -71,6 +72,7 @@ import DatraLanguage.Diagnostics.Localization
   , renderDatraError
   )
 import DatraLanguage.Identifier qualified as Identifier
+import DatraHost (datraDeclaration)
 import Interpreting.Source
   ( StandardLibraryVisibility
       (AllStandardLibrary, NoStandardLibrary)
@@ -112,6 +114,7 @@ import Evaluation.Expression
   )
 import Evaluation.Scope
   ( dependentDeclarationByName
+  , extendDependentDeclarations
   , rootScope
   )
 import Evaluation.Scope.DependentDeclarations
@@ -121,11 +124,11 @@ import Evaluation.Scope.DependentDeclarations
 import SyntaxRewriting (rewriteStandaloneSyntax)
 import StringInterpolation
   ( DeclarativeCapture (..)
+  , DeclarativeCaptureSlot (..)
   , DeclarativeMatcherPlan (..)
   , IdentifierApplicationPattern (..)
   , LiteralExpressionPattern (..)
   , LiteralExpressionPatternPart (..)
-  , StringExpression (..)
   , declarationBranchApplication
   , declarationBranchCaptures
   , declarationBranchMatcherPlan
@@ -215,6 +218,8 @@ testTree =
             testAbsentOptionalCaptureContinuation
         , testCase "logical line breaks match template whitespace"
             testMultilineCandidateWhitespace
+        , testCase "host syntax captures remain structural"
+            testHostSyntaxCapturesRemainStructural
         ]
     , testGroup "template parsing"
         [ testCase "quoted string templates" testStringTemplateParsing
@@ -272,11 +277,11 @@ testDependentDeclarationBranchOperations = do
           (LiteralExpressionPattern
             [ LiteralExpressionPatternLiteral "left "
             , LiteralExpressionPatternCapture
-                (ValueString expressionCapture)
+                (DeclarativeCaptureSlot 0)
             ]))
         (declarationBranchMatcherPlan leftBranch)
       assertEqual "branch captures retain the declared target"
-        [StringExpressionCapture (ValueString expressionCapture)]
+        [TargetCapture Nothing expressionCapture]
         (declarationBranchCaptures leftBranch)
       let descriptor = MapAccess
             (MapAccess
@@ -300,7 +305,7 @@ testDependentDeclarationBranchOperations = do
         (IdentifierApplicationMatcher
           (IdentifierApplicationPattern
             (ref "apply")
-            (ExpressionString (AtlasMap []))))
+            (DeclarativeCaptureSlot 0)))
         (declarationBranchMatcherPlan simpleBranch)
       assertEqual "simple names apply their ordinary identifier"
         (FunctionApplication (ref "apply") (ref "argument"))
@@ -828,6 +833,35 @@ testMultilineCandidateWhitespace = do
         "a logical line break satisfies literal template whitespace"
         expected actual
 
+testHostSyntaxCapturesRemainStructural :: IO ()
+testHostSyntaxCapturesRemainStructural = do
+  raw <- case parseDatra "begin x := 7; yield this" of
+    Left failure -> assertFailure (renderParseFailure failure) >> pure Skip
+    Right parsed -> pure parsed
+  host <- case datraDeclaration of
+    Left failure -> assertFailure (show failure) >> pure
+      (error "unavailable Datra host declaration")
+    Right declaration -> pure declaration
+  let scope = extendDependentDeclarations [host] (rootScope raw)
+      evaluate selected expressionValue
+        | expressionValue == ref "this" =
+            error "the _Expr capture was semantically evaluated"
+        | directBlockCapture expressionValue =
+            error "the _Block capture was semantically evaluated"
+        | otherwise = syntaxExpressionType selected expressionValue
+  case rewriteStandaloneSyntax evaluate scope raw of
+    Left failure -> assertFailure
+      ("host structural rewrite failed: " <> show failure)
+    Right rewritten -> assertBool
+      "the host declaration rewrites the raw begin phrase"
+      (rewritten /= raw)
+  where
+    directBlockCapture expressionValue = case expressionValue of
+      ReverseMapSpecification (EllipsisNatural 7) (DependentArgument name _)
+        | literalIdentifierName name == Just (SimpleIdentifierString "x") ->
+            True
+      _ -> False
+
 assertRewritten :: String -> Expression -> Expression -> IO ()
 assertRewritten description source expected =
   case rewriteStandaloneSyntax stackTestType (rootScope source) source of
@@ -1158,7 +1192,7 @@ testUnresolvedPostfixSyntax = do
       identifierApplication = IdentifierApplicationMatcher
         (IdentifierApplicationPattern
           (ref "Nat")
-          (ExpressionString (AtlasMap [])))
+          (DeclarativeCaptureSlot 0))
   assertRaw "numeric-looking heads remain identifiers before declarations"
     "(2++)"
     (UnresolvedApplication [ref "2", UnresolvedSyntaxLiteral "++"])

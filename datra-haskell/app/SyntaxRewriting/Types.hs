@@ -1,5 +1,6 @@
 module SyntaxRewriting.Types
   ( CaptureExtent (..)
+  , CapturePreparation (..)
   , RewriteNodeId (..)
   , StructuralCandidate (..)
   , SelectedCandidate (..)
@@ -7,6 +8,10 @@ module SyntaxRewriting.Types
   , CandidateDecision (..)
   , HeldCandidate (..)
   , CandidateTypingContext (..)
+  , CandidateContinuation
+  , initialCandidateContinuation
+  , candidateContinuationScope
+  , completeCandidateContinuation
   , CandidateFrame (..)
   , CandidateFrameProgress (..)
   , CandidateRejectionReason (..)
@@ -21,6 +26,7 @@ module SyntaxRewriting.Types
   ) where
 
 import Data.Map.Strict (Map)
+import Data.Set (Set)
 import DatraLanguage.AST (Expression)
 import DatraLanguage.Diagnostics (DatraError)
 import DatraLanguage.Diagnostics.Application
@@ -31,7 +37,10 @@ import DatraTypes
   ( InterpretedValue )
 import DatraTypes.Scope (Scope)
 import Evaluation.Scope
-  ( ScopedDependentDeclarationBranch )
+  ( ScopedDependentDeclarationBranch
+  , evaluatedDependentDeclaration
+  , extendDependentDeclarations
+  )
 import StringInterpolation
   ( DeclarativeCapture )
 
@@ -39,6 +48,12 @@ data CaptureExtent
   = WholeCaptureExtent
   | ProperCaptureExtent
   deriving (Eq, Show)
+
+data CapturePreparation
+  = CapturePrepared Expression
+  | CaptureRequiresSemantic
+  | CaptureDeferred
+  | CaptureRejected
 
 -- | Private scheduler identity for nodes whose state can outlive the current
 -- call stack. Waiting parents, pending siblings, and blocked candidates all
@@ -87,11 +102,37 @@ data HeldCandidate = HeldCandidate
 data CandidateTypingContext = CandidateTypingContext
   { candidateTypingInputs :: Map Int InterpretedValue
   , candidateTypingExpectedHoles :: Map Int InterpretedValue
+  , candidateTypingStructuralCaptures :: Set Int
   }
+
+-- | A candidate-local checkpoint. Pending capture observations are never
+-- allowed to become part of its scope spine.
+newtype CandidateContinuation = CandidateContinuation Scope
+
+initialCandidateContinuation :: Scope -> CandidateContinuation
+initialCandidateContinuation = CandidateContinuation
+
+candidateContinuationScope :: CandidateContinuation -> Scope
+candidateContinuationScope (CandidateContinuation environment) = environment
+
+completeCandidateContinuation
+  :: Maybe Scope
+  -> [(String, InterpretedValue)]
+  -> CandidateContinuation
+  -> CandidateContinuation
+completeCandidateContinuation completedChild bindings
+    (CandidateContinuation prior) = CandidateContinuation
+      (extendDependentDeclarations declarations base)
+  where
+    base = maybe prior id completedChild
+    declarations =
+      [ evaluatedDependentDeclaration name value
+      | (name, value) <- bindings
+      ]
 
 data CandidateFrame = CandidateFrame
   { candidateFrameNextCapture :: Int
-  , candidateFrameContinuation :: Scope
+  , candidateFrameContinuation :: CandidateContinuation
   , candidateFrameTypingContext :: CandidateTypingContext
   , candidateFrameResults :: Map Int RewriteResult
   , candidateFramePreparedCaptures :: Map Int Expression

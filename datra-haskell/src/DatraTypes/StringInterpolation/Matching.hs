@@ -18,11 +18,10 @@ import DatraLanguage.AST
 import DatraLanguage.AST.Source (renderLogicalSourceExpression)
 import StringInterpolation
   ( DeclarativeMatcherPlan (..)
-  , DeclarativeCapture (..)
+  , DeclarativeCaptureSlot
   , IdentifierApplicationPattern (..)
   , LiteralExpressionPattern (..)
   , LiteralExpressionPatternPart (..)
-  , StringExpression (..)
   , TemplateSelection (..)
   )
 import StringInterpolation.Exact (matchExactSegments)
@@ -37,7 +36,7 @@ data DeclarativeMatch = DeclarativeMatch
   { declarativeMatchSelection
       :: TemplateSelection Expression Expression
   , declarativeMatchCaptures
-      :: [(DeclarativeCapture, Expression)]
+      :: [(DeclarativeCaptureSlot, Expression)]
   , declarativeMatchRemaining :: [Expression]
   }
 
@@ -60,11 +59,7 @@ matchIdentifierApplication
 matchIdentifierApplication patternValue expressionValue =
   [ DeclarativeMatch
       (TemplateSelection selected [captured])
-      [ ( StringExpressionCapture
-            (identifierApplicationOperand patternValue)
-        , captured
-        )
-      ]
+      [(identifierApplicationOperand patternValue, captured)]
       remaining
   | (selected, remaining) <- applicationSelections expressionValue
   , actualHead : operands <- [rawApplicationPhrase selected]
@@ -76,7 +71,7 @@ matchIdentifierApplication patternValue expressionValue =
 
 matchLiteralExpression
   :: ExpressionParser
-  -> LiteralExpressionPattern (StringExpression Expression)
+  -> LiteralExpressionPattern DeclarativeCaptureSlot
   -> Expression
   -> [DeclarativeMatch]
 matchLiteralExpression parser patternValue expressionValue =
@@ -87,7 +82,7 @@ matchLiteralExpression parser patternValue expressionValue =
 
 declarativeMatch
   :: Expression
-  -> [(DeclarativeCapture, Expression)]
+  -> [(DeclarativeCaptureSlot, Expression)]
   -> [Expression]
   -> DeclarativeMatch
 declarativeMatch selected captures remaining = DeclarativeMatch
@@ -95,14 +90,14 @@ declarativeMatch selected captures remaining = DeclarativeMatch
 
 literalExpressionCaptures
   :: ExpressionParser
-  -> LiteralExpressionPattern (StringExpression Expression)
+  -> LiteralExpressionPattern DeclarativeCaptureSlot
   -> Expression
-  -> [[(DeclarativeCapture, Expression)]]
+  -> [[(DeclarativeCaptureSlot, Expression)]]
 literalExpressionCaptures _
     (LiteralExpressionPattern [LiteralExpressionPatternCapture kind]) source =
-  [[(StringExpressionCapture kind, source)]]
+  [[(kind, source)]]
 literalExpressionCaptures parser (LiteralExpressionPattern parts) source =
-  [ zip (map StringExpressionCapture captureKinds) selected
+  [ zip captureKinds selected
   | selected <- runIdentity
       (matchExactSegments view decode parts
         (renderLogicalSourceExpression source))
@@ -121,20 +116,12 @@ literalExpressionCaptures parser (LiteralExpressionPattern parts) source =
 decodeCapture
   :: Applicative f
   => ExpressionParser
-  -> StringExpression Expression
+  -> DeclarativeCaptureSlot
   -> String
   -> f [Expression]
-decodeCapture parser kind captured = pure (captureExpressions kind captured)
+decodeCapture parser _ captured = pure (captureExpressions captured)
   where
-    captureExpressions selectedKind sourceText = case selectedKind of
-      LiteralString {} -> []
-      ExpressionString {} -> parsed
-      BlockString {} -> parsed
-      FunctionBodyString {} -> parsed
-      DeclarationString {} -> parsed
-      DependentArgumentString {} -> parsed
-      IdentifierExpressionString {} -> parsed
-      ValueString {} -> parsed
+    captureExpressions sourceText = parsed
       where
         parsed = case parseExpressionText parser sourceText of
           Just expressionValue -> [expressionValue]

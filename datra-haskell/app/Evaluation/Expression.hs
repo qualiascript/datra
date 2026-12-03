@@ -3040,7 +3040,8 @@ attachDeclarationSyntax template payload =
         stringFederation <- templateValue <$>
           toStringValue renderSemanticValue schema
         pure [StringTemplateInterpolation
-          (specializeStringExpression schema (ValueString stringFederation))]
+          (specializeStringExpression schema
+            (FederationString stringFederation))]
 
 selectedDeclarationMember
   :: Maybe SimpleIdentifierString

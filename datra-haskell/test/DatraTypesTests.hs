@@ -167,6 +167,8 @@ testTree =
             testDependentDeclarationBranchValue
         , testCase "string-expression federation invariant"
             testStringExpressionFederationInvariant
+        , testCase "schema-driven syntax capture"
+            testSchemaDrivenSyntaxCapture
         , testCase "map length" testMapLength
         , testCase "ASCII map" testAsciiMap
         , testCase "ASCII string" testAsciiString
@@ -474,6 +476,36 @@ testStringExpressionFederationInvariant = do
       _ -> False)
   assert "string inputs remain unchanged"
     (Types.stringConversionIsIdentity identityResult)
+
+testSchemaDrivenSyntaxCapture :: IO ()
+testSchemaDrivenSyntaxCapture = do
+  let reference name = AST.IdentifierReference
+        (AST.SimpleIdentifierString name)
+      captured = reference "captured"
+      expressionType = Types.syntaxCategoryTypeValue Types.ExpressionAST
+      blockType = Types.syntaxCategoryTypeValue Types.BlockAST
+      functionBodyType =
+        Types.syntaxCategoryTypeValue Types.FunctionBodyAST
+  assertEqual "expression syntax accepts an AST without evaluating it"
+    (Types.SyntaxCaptureAccepted captured)
+    (Types.prepareSyntaxCapture expressionType captured)
+  assertEqual "a singleton block is normalized structurally"
+    (Types.SyntaxCaptureAccepted (AST.AtlasMap [captured]))
+    (Types.prepareSyntaxCapture blockType captured)
+  assertEqual "an existing block retains its extent"
+    (Types.SyntaxCaptureAccepted (AST.MapSequence [captured]))
+    (Types.prepareSyntaxCapture blockType (AST.MapSequence [captured]))
+  assertEqual "syntax boundaries retain their structural ownership"
+    (Types.SyntaxCaptureAccepted
+      (AST.SyntaxBoundary (AST.AtlasMap [captured])))
+    (Types.prepareSyntaxCapture blockType
+      (AST.SyntaxBoundary captured))
+  assertEqual "the wrong AST shape refutes a syntax contract"
+    Types.SyntaxCaptureRejected
+    (Types.prepareSyntaxCapture functionBodyType captured)
+  assertEqual "ordinary semantic targets are not syntax contracts"
+    Types.NotSyntaxCapture
+    (Types.prepareSyntaxCapture Types.anyTypeValue captured)
 
 testMapLength :: IO ()
 testMapLength = do

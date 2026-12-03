@@ -60,6 +60,8 @@ module DatraTypes
   , coalizeValue
   , coalizeMapMemberAt
   , syntaxCategoryTypeValue
+  , SyntaxCaptureDecision (..)
+  , prepareSyntaxCapture
   , captureSyntaxExpression
   , specializeStringExpression
   , functionAlternatives
@@ -330,7 +332,11 @@ import Evaluation.Construction
   )
 import Evaluation.Coalization (coalizeMapMemberAt, coalizeValue)
 import Evaluation.SyntaxCapture
-  ( captureSyntaxExpression, specializeStringExpression )
+  ( SyntaxCaptureDecision (..)
+  , prepareSyntaxCapture
+  , captureSyntaxExpression
+  , specializeStringExpression
+  )
 import Evaluation.Boolean
   ( booleanAndValues
   , booleanCondition

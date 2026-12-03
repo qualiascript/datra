@@ -1,6 +1,8 @@
 -- | AST capture supplied by explicitly declared syntax-category types.
 module Evaluation.SyntaxCapture
-  ( captureSyntaxExpression
+  ( SyntaxCaptureDecision (..)
+  , prepareSyntaxCapture
+  , captureSyntaxExpression
   , specializeStringExpression
   ) where
 
@@ -19,6 +21,7 @@ import DatraLanguage.AST
       , SyntaxBoundary
       )
   )
+import DatraLanguage.Application (applicationPhrase)
 import DatraLanguage.DependentDeclaration (dependentDeclarationCandidate)
 import StringExpression (StringExpression (..))
 import DatraOrdinal (finiteOrdinal)
@@ -35,41 +38,61 @@ import Evaluation.Value
   , interpretedMapValueAt
   )
 
+data SyntaxCaptureDecision
+  = NotSyntaxCapture
+  | SyntaxCaptureRejected
+  | SyntaxCaptureAccepted Expression
+  deriving (Eq, Show)
+
+prepareSyntaxCapture
+  :: InterpretedValue
+  -> Expression
+  -> SyntaxCaptureDecision
+prepareSyntaxCapture target captured =
+  case syntaxListElement normalized of
+    Just element -> decision (captureSyntaxList element captured)
+    Nothing -> case syntaxCategory normalized of
+      Nothing -> NotSyntaxCapture
+      Just category -> decision (captureSyntaxCategory category captured)
+  where
+    normalized = syntaxCategoryTarget target
+    decision = maybe SyntaxCaptureRejected SyntaxCaptureAccepted
+
 captureSyntaxExpression
   :: InterpretedValue
   -> Expression
   -> Maybe Expression
 captureSyntaxExpression target captured =
-  case syntaxListElement normalized of
-    Just element -> captureSyntaxList element captured
-    Nothing -> captureAtomicSyntaxExpression normalized captured
-  where
-    normalized = syntaxCategoryTarget target
+  case prepareSyntaxCapture target captured of
+    SyntaxCaptureAccepted prepared -> Just prepared
+    NotSyntaxCapture -> Nothing
+    SyntaxCaptureRejected -> Nothing
 
-captureAtomicSyntaxExpression
-  :: InterpretedValue
+syntaxCategory :: InterpretedValue -> Maybe SyntaxCategory
+syntaxCategory target = case interpretedForm target of
+  PrimitiveTypeForm (SyntaxPrimitive category) -> Just category
+  _ -> Nothing
+
+captureSyntaxCategory
+  :: SyntaxCategory
   -> Expression
   -> Maybe Expression
-captureAtomicSyntaxExpression target captured =
-  case interpretedForm target of
-    PrimitiveTypeForm (SyntaxPrimitive ExpressionAST) -> Just captured
-    PrimitiveTypeForm (SyntaxPrimitive BlockAST) ->
-      case captured of
-        AtlasMap {} -> Just captured
-        MapSequence {} -> Just captured
-        _ -> Nothing
-    PrimitiveTypeForm (SyntaxPrimitive FunctionBodyAST) ->
-      case captured of
-        FunctionBody {} -> Just captured
-        _ -> Nothing
-    PrimitiveTypeForm (SyntaxPrimitive DeclarationAST)
-      | dependentDeclarationCandidate captured -> Just captured
-    PrimitiveTypeForm (SyntaxPrimitive DependentArgumentAST) ->
-      dependentArgument captured
-    PrimitiveTypeForm (SyntaxPrimitive IdentifierExpressionAST) ->
-      case captured of
-        IdentifierReference {} -> Just captured
-        _ -> Nothing
+captureSyntaxCategory category captured = case category of
+  ExpressionAST -> Just captured
+  BlockAST -> case captured of
+    SyntaxBoundary inner -> SyntaxBoundary <$> captureSyntaxCategory BlockAST inner
+    AtlasMap {} -> Just captured
+    MapSequence {} -> Just captured
+    _ -> Just (AtlasMap (applicationPhrase captured))
+  FunctionBodyAST -> case captured of
+    FunctionBody {} -> Just captured
+    _ -> Nothing
+  DeclarationAST
+    | dependentDeclarationCandidate captured -> Just captured
+    | otherwise -> Nothing
+  DependentArgumentAST -> dependentArgument captured
+  IdentifierExpressionAST -> case captured of
+    IdentifierReference {} -> Just captured
     _ -> Nothing
   where
     dependentArgument value = case value of
@@ -137,21 +160,21 @@ specializeStringExpression
   -> StringExpression value
 specializeStringExpression target hole =
   case (interpretedForm normalized, hole) of
-  (PrimitiveTypeForm (SyntaxPrimitive ExpressionAST), ValueString value) ->
+  (PrimitiveTypeForm (SyntaxPrimitive ExpressionAST), FederationString value) ->
     ExpressionString value
-  (PrimitiveTypeForm (SyntaxPrimitive BlockAST), ValueString value) ->
+  (PrimitiveTypeForm (SyntaxPrimitive BlockAST), FederationString value) ->
     BlockString value
-  (PrimitiveTypeForm (SyntaxPrimitive FunctionBodyAST), ValueString value) ->
+  (PrimitiveTypeForm (SyntaxPrimitive FunctionBodyAST), FederationString value) ->
     FunctionBodyString value
-  (PrimitiveTypeForm (SyntaxPrimitive DeclarationAST), ValueString value) ->
+  (PrimitiveTypeForm (SyntaxPrimitive DeclarationAST), FederationString value) ->
     DeclarationString value
   ( PrimitiveTypeForm (SyntaxPrimitive DependentArgumentAST)
-    , ValueString value
+    , FederationString value
     ) -> DependentArgumentString value
   ( PrimitiveTypeForm (SyntaxPrimitive IdentifierExpressionAST)
-    , ValueString value
+    , FederationString value
     ) -> IdentifierExpressionString value
-  (_, ValueString value)
+  (_, FederationString value)
     | Just _ <- syntaxListElement normalized -> ExpressionString value
   _ -> hole
   where

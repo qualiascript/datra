@@ -9,6 +9,7 @@ module SyntaxRewriting
   ) where
 import Control.Applicative ((<|>))
 import Data.Map.Strict qualified as Map
+import Data.Set qualified as Set
 import DatraLanguage.AST
 import DatraLanguage.Diagnostics.Application
   ( CandidateRejectionReason (..)
@@ -37,10 +38,7 @@ import Evaluation.Scope
 import Evaluation.Scope.DependentDeclarations
   ( dependentDeclarationsForValue
   )
-import StringExpression
-  ( StringExpression (..)
-  , TemplateSelection (..)
-  )
+import StringExpression (TemplateSelection (..))
 import StringInterpolation
   ( DeclarativeCapture (..)
   , DeclarativeMatcherPlan (..)
@@ -63,7 +61,7 @@ import SyntaxRewriting.Candidates
   ( enumerateDeclarationStructuralCandidates
   )
 import SyntaxRewriting.Capture
-  ( prepareStructuralCapture )
+  ( prepareCapture )
 import SyntaxRewriting.Diagnostics
   ( candidateRejectionAt
   , reportCandidateRejections
@@ -165,7 +163,7 @@ runStructuralCandidates evaluate sourceSpan environment source =
       , stackEnumerateCandidates = structuralCandidatesFor evaluate
       , stackPostRewrite = \selectedEnvironment ->
           terminalFallback (declaredExtent evaluate selectedEnvironment)
-      , stackPrepareStructuralCapture = prepareStructuralCapture
+      , stackPrepareCapture = prepareCapture
       , stackExpectedHole = expectedHole
       , stackCandidateReturn = candidateReturn
       , stackDecideCandidate = decideCandidate
@@ -201,7 +199,7 @@ runStructuralCandidates evaluate sourceSpan environment source =
           (kind, _, _) : _ -> classifyCapture kind
           [] -> Nothing
         classifyCapture kind = case kind of
-          StringExpressionCapture (ValueString target) ->
+          TargetCapture _ target ->
             evaluateSpeculatively
               selectedEnvironment target
           _ -> Nothing
@@ -228,14 +226,16 @@ runStructuralCandidates evaluate sourceSpan environment source =
               (zip (structuralCandidateCaptures candidate) captures)
           ]
         checkCapture index captureSource result =
-          case (actual, expected) of
-            (Just actualValue, Just expectedValue) ->
-              case decideValueSubfederation actualValue expectedValue of
-                DecisionProved () -> Right True
-                DecisionRefuted -> Left (rejectionDetails index captureSource
-                  (Just expectedValue) (Just actualValue) TypedHoleMismatch)
-                DecisionUndecidable -> Right False
-            _ -> Right False
+          if Set.member index (candidateTypingStructuralCaptures context)
+            then Right True
+            else case (actual, expected) of
+              (Just actualValue, Just expectedValue) ->
+                case decideValueSubfederation actualValue expectedValue of
+                  DecisionProved () -> Right True
+                  DecisionRefuted -> Left (rejectionDetails index captureSource
+                    (Just expectedValue) (Just actualValue) TypedHoleMismatch)
+                  DecisionUndecidable -> Right False
+              _ -> Right False
           where
             expected = expectedHole selectedEnvironment candidate context index
             actual = captureActual result
@@ -251,13 +251,15 @@ runStructuralCandidates evaluate sourceSpan environment source =
               (structuralCandidateCaptures candidate) captures
           ] <> returnBlockers
         missingCaptureBlockers index kind result =
-          expectedBlockers <> actualBlockers
+          if Set.member index (candidateTypingStructuralCaptures context)
+            then []
+            else expectedBlockers <> actualBlockers
           where
             expectedBlockers = case expectedHole selectedEnvironment
                 candidate context index of
               Just _ -> []
               Nothing -> case kind of
-                StringExpressionCapture (ValueString target) ->
+                TargetCapture _ target ->
                   [target]
                 _ -> []
             actualBlockers = case captureActual result of

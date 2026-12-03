@@ -22,7 +22,7 @@ data StringExpression value
   | DeclarationString value
   | DependentArgumentString value
   | IdentifierExpressionString value
-  | ValueString value
+  | FederationString value
   deriving (Eq, Show)
 
 stringExpressionValue :: StringExpression value -> Maybe value
@@ -34,7 +34,7 @@ stringExpressionValue expression = case expression of
   DeclarationString value -> Just value
   DependentArgumentString value -> Just value
   IdentifierExpressionString value -> Just value
-  ValueString value -> Just value
+  FederationString value -> Just value
 
 mapStringExpression
   :: (source -> target)
@@ -49,7 +49,7 @@ mapStringExpression transform expression = case expression of
   DependentArgumentString value -> DependentArgumentString (transform value)
   IdentifierExpressionString value ->
     IdentifierExpressionString (transform value)
-  ValueString value -> ValueString (transform value)
+  FederationString value -> FederationString (transform value)
 
 type StringInterpolationTemplate value =
   [StringTemplateInterpolation (StringExpression value)]
@@ -91,4 +91,4 @@ traverseStringInterpolationTemplate transform = traverse traversePart
         DependentArgumentString <$> transform value
       IdentifierExpressionString value ->
         IdentifierExpressionString <$> transform value
-      ValueString value -> ValueString <$> transform value
+      FederationString value -> FederationString <$> transform value

@@ -480,7 +480,7 @@ functionSyntaxEquivalent left right =
         (IdentifierExpressionString rightValue) =
           equivalent leftValue rightValue
     holeEquivalent
-        (ValueString leftValue) (ValueString rightValue) =
+        (FederationString leftValue) (FederationString rightValue) =
       equivalent leftValue rightValue
     holeEquivalent _ _ = False
     equivalent leftValue rightValue =

@@ -31,7 +31,8 @@ import Evaluation.Scope.DependentDeclarations
 import SyntaxRewriting.Candidates
   ( advanceCandidateFrameWith, initialCandidateFrame )
 import SyntaxRewriting.Types
-  ( CandidateFrame (..)
+  ( CapturePreparation (..)
+  , CandidateFrame (..)
   , CandidateDecision (..)
   , CandidateFrameProgress (..)
   , CandidateRejection
@@ -39,6 +40,8 @@ import SyntaxRewriting.Types
   , CandidateRejectionDetails (..)
   , CandidateSearch (..)
   , CandidateTypingContext (..)
+  , candidateContinuationScope
+  , completeCandidateContinuation
   , HeldCandidate (..)
   , OrdinaryTraversal (..)
   , PreparedExpansion (..)
@@ -57,10 +60,11 @@ data RewriteStackOperations failure = RewriteStackOperations
       :: Scope -> Expression -> [StructuralCandidate]
   , stackPostRewrite
       :: Scope -> Expression -> Maybe Expression
-  , stackPrepareStructuralCapture
+  , stackPrepareCapture
       :: DeclarativeCapture
+      -> Maybe InterpretedValue
       -> Expression
-      -> Maybe Expression
+      -> CapturePreparation
   , stackExpectedHole
       :: Scope
       -> StructuralCandidate
@@ -245,9 +249,10 @@ runRewriteStack operations initialEnvironment source =
               environment = rewriteNodeEnvironment node
               frame = maybe (initialCandidateFrame environment candidate) id
                 (candidateSearchFrame search)
-              continuation = candidateFrameContinuation frame
+              continuation = candidateContinuationScope
+                (candidateFrameContinuation frame)
               progress = advanceCandidateFrameWith
-                (stackPrepareStructuralCapture operations)
+                (stackPrepareCapture operations)
                 (stackExpectedHole operations continuation candidate)
                 candidate frame
           in case progress of
@@ -261,8 +266,8 @@ runRewriteStack operations initialEnvironment source =
                     (finalizeOrdinaryShape terminalSource)
                   let consumed = progressed
                         { candidateFrameContinuation =
-                            advanceCaptureContinuation candidate progressed
-                              continuation terminalResult
+                            advanceCaptureContinuation operations candidate
+                              progressed Nothing terminalResult
                         , candidateFrameResults = Map.insert index terminalResult
                             (candidateFrameResults progressed) }
                       readySearch = search
@@ -343,7 +348,7 @@ runRewriteStack operations initialEnvironment source =
         held = refreshHeldCandidate candidateEnvironment staleHeld
 
     heldCandidateEnvironment fallback held = maybe fallback
-      candidateFrameContinuation
+      (candidateContinuationScope . candidateFrameContinuation)
       (candidateSearchFrame (heldCandidateSearch held))
 
     refreshHeldCandidate environment held = held
@@ -489,9 +494,9 @@ runRewriteStack operations initialEnvironment source =
                   index = candidateFrameNextCapture frame
                   consumed = frame
                     { candidateFrameContinuation =
-                        advanceCaptureContinuation candidate frame
-                          (rewriteNodeEnvironment (nodeAt childId machine))
-                          childResult
+                        advanceCaptureContinuation operations candidate frame
+                          (Just (rewriteNodeEnvironment
+                            (nodeAt childId machine))) childResult
                     , candidateFrameResults = Map.insert index childResult
                         (candidateFrameResults frame) }
                   readySearch = search { candidateSearchFrame = Just consumed }
@@ -703,11 +708,33 @@ runRewriteStack operations initialEnvironment source =
             }
           _ -> node)
 
-    advanceCaptureContinuation candidate frame environment result
+    advanceCaptureContinuation selectedOperations candidate frame completedChild
+        result
       | candidateFrameNextCapture frame + 1 <
-          length (structuralCandidateCaptures candidate) =
-          applyNamedBindings environment (rewriteResultNamedBindings result)
-      | otherwise = environment
+          length (structuralCandidateCaptures candidate) = case preparation of
+          CaptureRequiresSemantic ->
+            completeCandidateContinuation completedChild
+              (rewriteResultNamedBindings result) continuation
+          CapturePrepared {} ->
+            completeCandidateContinuation completedChild [] continuation
+          CaptureDeferred ->
+            completeCandidateContinuation completedChild [] continuation
+          CaptureRejected -> continuation
+      | otherwise = continuation
+      where
+        continuation = candidateFrameContinuation frame
+        environment = maybe (candidateContinuationScope continuation) id
+          completedChild
+        index = candidateFrameNextCapture frame
+        capture = case drop index (structuralCandidateCaptures candidate) of
+          (kind, _, _) : _ -> Just kind
+          [] -> Nothing
+        expected = stackExpectedHole selectedOperations environment candidate
+          (candidateFrameTypingContext frame) index
+        preparation = case capture of
+          Just kind -> stackPrepareCapture selectedOperations kind expected
+            (rewriteResultExpression result)
+          Nothing -> CaptureRejected
 
     applyNamedBindings environment bindings = extendDependentDeclarations
       [ evaluatedDependentDeclaration name value
