@@ -13,7 +13,8 @@ module Evaluation.Overload
   , genericArgumentBinderIsInferred
   , argumentSchemaFromValue
   , argumentSlotSchema
-  , dependentArgumentSlotSchema
+  , prepareDependentSlot
+  , preparedDependentSlotArgumentSchema
   , genericArgumentSlotSchema
   , genericEvidenceArgumentSchema
   , orderedArgumentSchema
@@ -720,13 +721,29 @@ argumentSlotSchema
 argumentSlotSchema name optional annotation defaultValue =
   ArgumentSlotSchema 0 name optional False annotation defaultValue
 
-dependentArgumentSlotSchema
-  :: String
-  -> Bool
+prepareDependentSlot
+  :: Maybe String
   -> InterpretedValue
+  -> PreparedDependentSlot
+prepareDependentSlot name target = PreparedDependentSlot
+  name
+  target
+  (argumentSchemaPositionalDomain (argumentSchemaFromValue target))
+
+preparedDependentSlotArgumentSchema
+  :: Bool
+  -> PreparedDependentSlot
   -> ArgumentSchema
-dependentArgumentSlotSchema name optional annotation =
-  ArgumentSlotSchema 0 (Just name) optional True annotation Nothing
+preparedDependentSlotArgumentSchema optional slot =
+  ArgumentSlotSchema
+    0
+    (preparedDependentSlotName slot)
+    optional
+    (case preparedDependentSlotName slot of
+      Just _ -> True
+      Nothing -> False)
+    (preparedDependentSlotTarget slot)
+    Nothing
 
 genericArgumentSlotSchema
   :: GenericArgumentBinder

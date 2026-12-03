@@ -198,6 +198,10 @@ testTree =
             testRewriteFinalizedScopedSource
         , testCase "held scoped sources wait for finalization"
             testRewriteHeldScopedSource
+        , testCase "deferred captures do not advance"
+            testDeferredCaptureDoesNotAdvance
+        , testCase "capture wake-up preserves the completed prefix"
+            testCaptureWakePreservesCompletedPrefix
         , testCase "outer publication does not enter a nested frame"
             testRewriteNestedPublicationIsolation
         , testCase "non-openable scoped sources stay closed"
@@ -513,6 +517,78 @@ testRewriteHeldScopedSource = do
     Right actual -> assertEqual
       "the body waits for its source to finalize and open"
       expected actual
+
+testDeferredCaptureDoesNotAdvance :: IO ()
+testDeferredCaptureDoesNotAdvance = do
+  let rule = deferredCaptureRule
+        "deferred_capture" ["_Expr", "unlock", "_Expr"]
+      first = ref "first"
+      waiting = ref "waiting"
+      final = ref "final"
+      source = AtlasMap
+        [ deferredCaptureCall "deferred_capture"
+            [first, waiting, final]
+        , DeclarationExpression (valueRule "unlock")
+        ]
+      evaluate selected expressionValue
+        | expressionValue == first = Right anyTypeValue
+        | expressionValue == waiting = Right anyTypeValue
+        | expressionValue == final =
+            case dependentDeclarationByName "unlock" selected of
+              Just _ -> Right anyTypeValue
+              Nothing -> error
+                "a deferred capture advanced before its target was published"
+        | expressionValue == ref "unlock" =
+            syntaxExpressionType selected expressionValue
+        | otherwise = stackTestType selected expressionValue
+  case publishDependentDeclaration
+      (DeclarationExpression rule) (rootScope source) of
+    Nothing -> assertFailure "deferred capture rule was not published"
+    Just scope -> case rewriteStandaloneSyntax evaluate scope source of
+      Left failure -> assertFailure
+        ("deferred capture rewrite failed: " <> show failure)
+      Right (AtlasMap [rewritten, DeclarationExpression _]) ->
+        assertBool "the deferred candidate resumes after publication"
+          (case rewritten of
+            FunctionApplication {} -> True
+            _ -> False)
+      Right actual -> assertFailure
+        ("deferred capture produced an unexpected shape: " <> show actual)
+
+testCaptureWakePreservesCompletedPrefix :: IO ()
+testCaptureWakePreservesCompletedPrefix = do
+  let rule = deferredCaptureRule
+        "prefix_capture" ["_Expr", "unlock"]
+      completed = ref "completed"
+      waiting = ref "waiting"
+      source = AtlasMap
+        [ deferredCaptureCall "prefix_capture" [completed, waiting]
+        , DeclarationExpression (valueRule "unlock")
+        ]
+      evaluate selected expressionValue
+        | expressionValue == completed =
+            case dependentDeclarationByName "unlock" selected of
+              Nothing -> Right anyTypeValue
+              Just _ -> error
+                "wake-up replayed an already completed capture"
+        | expressionValue == waiting = Right anyTypeValue
+        | expressionValue == ref "unlock" =
+            syntaxExpressionType selected expressionValue
+        | otherwise = stackTestType selected expressionValue
+  case publishDependentDeclaration
+      (DeclarationExpression rule) (rootScope source) of
+    Nothing -> assertFailure "prefix capture rule was not published"
+    Just scope -> case rewriteStandaloneSyntax evaluate scope source of
+      Left failure -> assertFailure
+        ("capture-prefix rewrite failed: " <> show failure)
+      Right (AtlasMap [rewritten, DeclarationExpression _]) ->
+        assertBool "wake-up resumes the retained candidate frame"
+          (case rewritten of
+            FunctionApplication {} -> True
+            _ -> False)
+      Right actual -> assertFailure
+        ("capture-prefix rewrite produced an unexpected shape: "
+          <> show actual)
 
 testRewriteNestedPublicationIsolation :: IO ()
 testRewriteNestedPublicationIsolation = do
@@ -941,6 +1017,33 @@ captureContinuationCall declaration captured yielded =
         , yielded
         ]
     [] -> error "capture continuation rule produced no branch"
+
+deferredCaptureRule
+  :: String
+  -> [String]
+  -> DependentDeclaration Expression Expression
+deferredCaptureRule name targets = DependentDeclaration
+  { dependentDeclarationHead = IdentifierExpressionBody
+      (StringTemplate (templateLiteral (name <> " ") : slots targets))
+  , dependentDeclarationModifierApplications = []
+  , dependentDeclarationImplementation = natural 0
+  }
+  where
+    slots [] = []
+    slots [target] = [StringTemplateInterpolation (ref target)]
+    slots (target : remaining) =
+      StringTemplateInterpolation (ref target)
+        : templateLiteral " then "
+        : slots remaining
+
+deferredCaptureCall :: String -> [Expression] -> Expression
+deferredCaptureCall name captures =
+  UnresolvedApplication (ref name : operands captures)
+  where
+    operands [] = []
+    operands [capture] = [capture]
+    operands (capture : remaining) =
+      capture : ref "then" : operands remaining
 
 valueRule :: String -> DependentDeclaration Expression Expression
 valueRule name = DependentDeclaration

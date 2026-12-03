@@ -32,6 +32,7 @@ import SyntaxRewriting.Candidates
   ( advanceCandidateFrameWith, initialCandidateFrame )
 import SyntaxRewriting.Types
   ( CapturePreparation (..)
+  , CandidateCaptureObservation (..)
   , CandidateFrame (..)
   , CandidateDecision (..)
   , CandidateFrameProgress (..)
@@ -41,10 +42,11 @@ import SyntaxRewriting.Types
   , CandidateSearch (..)
   , CandidateTypingContext (..)
   , candidateContinuationScope
-  , completeCandidateContinuation
   , HeldCandidate (..)
   , OrdinaryTraversal (..)
   , PreparedExpansion (..)
+  , ExpandedCandidate (..)
+  , ExpressionPath (..)
   , RewriteNode (..)
   , RewriteNodeId (..)
   , RewriteNodeState (..)
@@ -96,7 +98,7 @@ data RewriteStackOperations failure = RewriteStackOperations
       -> SelectedCandidate
       -> PreparedExpansion
   , stackExpandCandidate
-      :: Scope -> PreparedExpansion -> Either failure Expression
+      :: Scope -> PreparedExpansion -> Either failure ExpandedCandidate
   , stackCandidateRejection
       :: Scope
       -> CandidateRejectionDetails
@@ -129,6 +131,7 @@ initialMachine environment source = (rootId,
       , rewriteNodeEnvironment = environment
       , rewriteNodeParent = Nothing
       , rewriteNodeRejections = []
+      , rewriteNodeFinalizedCapturePaths = Set.empty
       , rewriteNodeState = NodePending
       }
 
@@ -150,9 +153,10 @@ allocateNode
   :: Expression
   -> Scope
   -> Maybe RewriteNodeId
+  -> Set ExpressionPath
   -> RewriteMachine
   -> (RewriteNodeId, RewriteMachine)
-allocateNode source environment parent machine =
+allocateNode source environment parent finalizedCapturePaths machine =
   (nodeId, machine
     { machineNodes = Map.insert nodeId node (machineNodes machine) })
   where
@@ -162,6 +166,7 @@ allocateNode source environment parent machine =
       , rewriteNodeEnvironment = environment
       , rewriteNodeParent = parent
       , rewriteNodeRejections = []
+      , rewriteNodeFinalizedCapturePaths = finalizedCapturePaths
       , rewriteNodeState = NodePending
       }
 
@@ -220,23 +225,17 @@ runRewriteStack operations initialEnvironment source =
                 machine
           in run (nodeId : stack) entered
 
-    ordinary selection = OrdinaryTraversal
+    ordinary selection finalizedCapturePaths = OrdinaryTraversal
       { ordinaryTraversalCursor = 0
       , ordinaryTraversalSelection = selection
-      , ordinaryTraversalFinalizedCaptures = Map.fromListWith (+)
-          [ (expressionValue, 1)
-          | expressionValue <- maybe []
-              (concatMap (expressionClosure . rewriteResultExpression)
-                . selectedCaptures) selection
-          ]
+      , ordinaryTraversalFinalizedCapturePaths = finalizedCapturePaths
       , ordinaryTraversalPending = Map.empty
       }
 
-    expressionClosure expressionValue = expressionValue :
-      concatMap expressionClosure (expressionChildren expressionValue)
-
     runReady nodeId work stack machine = case work of
       SearchCandidates search -> searchCandidate nodeId search stack machine
+      ReconsiderCandidate held ->
+        decideHeldCandidate nodeId held stack machine
       TraverseChildren traversal ->
         traverseOrdinary nodeId traversal stack machine
 
@@ -261,21 +260,30 @@ runRewriteStack operations initialEnvironment source =
                     (SearchCandidates search
                       { candidateSearchFrame = Just progressed }) childSource
                     stack machine
-                CandidateFrameNeedsTerminal progressed index _ terminalSource -> do
+                CandidateFrameNeedsTerminal progressed _ _ terminalSource -> do
                   terminalResult <- stackFinalizeOrdinary operations continuation
                     (finalizeOrdinaryShape terminalSource)
                   let consumed = progressed
-                        { candidateFrameContinuation =
-                            advanceCaptureContinuation operations candidate
-                              progressed Nothing terminalResult
-                        , candidateFrameResults = Map.insert index terminalResult
-                            (candidateFrameResults progressed) }
+                        { candidateFrameObservedCapture = Just
+                            (CandidateCaptureObservation terminalResult Nothing)
+                        }
                       readySearch = search
                         { candidateSearchFrame = Just consumed }
                       ready = updateNode nodeId (\current -> current
                         { rewriteNodeState = NodeReady
                             (SearchCandidates readySearch) }) machine
                   run (nodeId : stack) ready
+                CandidateFrameDeferred progressed blockers fallback ->
+                  let suspended = HeldCaptureCandidate
+                        { heldCandidateSearch = search
+                            { candidateSearchFrame = Just progressed }
+                        , heldCandidateBlockers = blockers
+                        , heldCandidateFallback = fallback
+                        }
+                      registered = registerHeld nodeId suspended machine
+                  in run (maybe stack (: stack)
+                        (rewriteNodeParent (nodeAt nodeId registered)))
+                      registered
                 CandidateFrameRejected details ->
                   let childRejections = concatMap rewriteNodeRejections
                         [ child
@@ -316,7 +324,7 @@ runRewriteStack operations initialEnvironment source =
     decidePreparedCandidate nodeId search selected prepared stack
         machine = decideHeldCandidate nodeId held stack machine
       where
-        held = HeldCandidate
+        held = HeldPreparedCandidate
           { heldCandidateSearch = search
           , heldCandidateSelected = selected
           , heldCandidatePrepared = prepared
@@ -325,23 +333,28 @@ runRewriteStack operations initialEnvironment source =
           }
 
     decideHeldCandidate nodeId staleHeld stack machine =
-      case stackDecideCandidate operations candidateEnvironment
-          (heldCandidateSelected held) of
-        CandidateAccepted returnType ->
-          acceptCandidate nodeId held returnType stack machine
-        CandidateHeld blockers fallback
-          | null blockers -> rejectHeldCandidate nodeId
-              held { heldCandidateFallback = fallback } stack machine
-          | otherwise ->
-              let suspended = held
-                    { heldCandidateBlockers = blockers
-                    , heldCandidateFallback = fallback
-                    }
-                  registered = registerHeld nodeId suspended machine
-              in run (maybe stack (: stack)
-                    (rewriteNodeParent (nodeAt nodeId registered))) registered
-        CandidateRefuted details -> rejectHeldCandidate nodeId
-          held { heldCandidateFallback = details } stack machine
+      case staleHeld of
+        HeldCaptureCandidate {} ->
+          runReady nodeId
+            (SearchCandidates (heldCandidateSearch staleHeld)) stack machine
+        HeldPreparedCandidate {} ->
+          case stackDecideCandidate operations candidateEnvironment
+              (heldCandidateSelected held) of
+            CandidateAccepted returnType ->
+              acceptCandidate nodeId held returnType stack machine
+            CandidateHeld blockers fallback
+              | null blockers -> rejectHeldCandidate nodeId
+                  held { heldCandidateFallback = fallback } stack machine
+              | otherwise ->
+                  let suspended = held
+                        { heldCandidateBlockers = blockers
+                        , heldCandidateFallback = fallback
+                        }
+                      registered = registerHeld nodeId suspended machine
+                  in run (maybe stack (: stack)
+                        (rewriteNodeParent (nodeAt nodeId registered))) registered
+            CandidateRefuted details -> rejectHeldCandidate nodeId
+              held { heldCandidateFallback = details } stack machine
       where
         environment = rewriteNodeEnvironment (nodeAt nodeId machine)
         candidateEnvironment = heldCandidateEnvironment environment staleHeld
@@ -351,7 +364,7 @@ runRewriteStack operations initialEnvironment source =
       (candidateContinuationScope . candidateFrameContinuation)
       (candidateSearchFrame (heldCandidateSearch held))
 
-    refreshHeldCandidate environment held = held
+    refreshHeldCandidate environment held@HeldPreparedCandidate {} = held
       { heldCandidateSelected = selected
           { selectedReturnType = stackCandidateReturn operations
               environment candidate
@@ -362,8 +375,9 @@ runRewriteStack operations initialEnvironment source =
       where
         selected = heldCandidateSelected held
         candidate = selectedStructuralCandidate selected
+    refreshHeldCandidate _ held@HeldCaptureCandidate {} = held
 
-    acceptCandidate nodeId held returnType stack machine =
+    acceptCandidate nodeId held@HeldPreparedCandidate {} returnType stack machine =
       commitAcceptedCandidate nodeId search selected
         prepared returnType stack machine
       where
@@ -376,8 +390,10 @@ runRewriteStack operations initialEnvironment source =
       let environment = rewriteNodeEnvironment (nodeAt nodeId machine)
       expanded <- stackExpandCandidate operations environment prepared
       let accepted = selected { selectedReturnType = Just returnType }
-          advanced = beginTraversal nodeId (Just accepted)
-            (candidateSearchRejections search) expanded
+          advanced = beginTraversalWithPaths nodeId (Just accepted)
+            (candidateSearchRejections search)
+            (expandedCandidateExpression expanded)
+            (expandedCandidateFinalizedCapturePaths expanded)
             (unregisterNode nodeId machine)
       run (nodeId : stack) advanced
 
@@ -433,13 +449,20 @@ runRewriteStack operations initialEnvironment source =
           in run (nodeId : stack) advanced
 
     beginTraversal nodeId selection rejections expressionValue machine =
+      beginTraversalWithPaths nodeId selection rejections expressionValue
+        (rewriteNodeFinalizedCapturePaths (nodeAt nodeId machine)) machine
+
+    beginTraversalWithPaths nodeId selection rejections expressionValue
+        finalizedCapturePaths machine =
       updateNode nodeId (\current -> current
         { rewriteNodeExpression = expressionValue
         , rewriteNodeEnvironment = traversalEnvironment
             (rewriteNodeEnvironment current) expressionValue
         , rewriteNodeRejections = rejections
+        , rewriteNodeFinalizedCapturePaths = finalizedCapturePaths
         , rewriteNodeState = NodeReady
-            (TraverseChildren (ordinary selection))
+            (TraverseChildren
+              (ordinary selection finalizedCapturePaths))
         }) machine
 
     traversalEnvironment environment expressionValue = case expressionValue of
@@ -453,20 +476,23 @@ runRewriteStack operations initialEnvironment source =
           (enterDependentDeclarationScope Nothing environment)
       _ -> environment
 
-    allocateChild parentId work childSource cursor stack machine =
+    allocateChild parentId work childSource cursor finalizedCapturePaths
+        stack machine =
       let parent = nodeAt parentId machine
           parentEnvironment = rewriteNodeEnvironment parent
           childEnvironment = ordinaryChildEnvironment parentEnvironment
             (rewriteNodeExpression parent) cursor
       in allocateChildWith childEnvironment parentId work childSource
-          stack machine
+          finalizedCapturePaths stack machine
 
     allocateChildFrom environment parentId work childSource stack machine =
-      allocateChildWith environment parentId work childSource stack machine
+      allocateChildWith environment parentId work childSource Set.empty
+        stack machine
 
-    allocateChildWith childEnvironment parentId work childSource stack machine =
+    allocateChildWith childEnvironment parentId work childSource
+        finalizedCapturePaths stack machine =
       let (childId, allocatedChild) = allocateNode childSource childEnvironment
-            (Just parentId) machine
+            (Just parentId) finalizedCapturePaths machine
           waiting = updateNode parentId (\current -> current
             { rewriteNodeState = NodeWaiting work childId })
             allocatedChild
@@ -491,14 +517,13 @@ runRewriteStack operations initialEnvironment source =
                     (initialCandidateFrame
                       (rewriteNodeEnvironment (nodeAt nodeId machine)) candidate)
                     id (candidateSearchFrame search)
-                  index = candidateFrameNextCapture frame
                   consumed = frame
-                    { candidateFrameContinuation =
-                        advanceCaptureContinuation operations candidate frame
+                    { candidateFrameObservedCapture = Just
+                        (CandidateCaptureObservation
+                          childResult
                           (Just (rewriteNodeEnvironment
-                            (nodeAt childId machine))) childResult
-                    , candidateFrameResults = Map.insert index childResult
-                        (candidateFrameResults frame) }
+                            (nodeAt childId machine))))
+                    }
                   readySearch = search { candidateSearchFrame = Just consumed }
                   ready = updateNode nodeId (\current -> current
                     { rewriteNodeState = NodeReady
@@ -562,13 +587,11 @@ runRewriteStack operations initialEnvironment source =
                     Nothing -> run (nodeId : stack) finalized
                     Just parent -> run (parent : stack) finalized
             Just childSource
-              | Map.member childSource
-                  (ordinaryTraversalFinalizedCaptures traversal) ->
+              | captureFinalizedAt cursor traversal ->
                   let advancedTraversal = traversal
                         { ordinaryTraversalCursor = cursor + 1
-                        , ordinaryTraversalFinalizedCaptures = Map.update
-                            decrement childSource
-                            (ordinaryTraversalFinalizedCaptures traversal)
+                        , ordinaryTraversalFinalizedCapturePaths =
+                            removeCapturePathsAt cursor traversal
                         }
                       ready = updateNode nodeId (\current -> current
                         { rewriteNodeState = NodeReady
@@ -576,7 +599,9 @@ runRewriteStack operations initialEnvironment source =
                   in run (nodeId : stack) ready
               | otherwise ->
                   allocateChild nodeId (TraverseChildren traversal)
-                    childSource cursor stack machine
+                    childSource cursor
+                    (capturePathsBelow cursor traversal)
+                    stack machine
 
     finalizedPending traversal machine = listHead
       [ (cursor, childId, result)
@@ -607,6 +632,8 @@ runRewriteStack operations initialEnvironment source =
                 (cursor + 1)
             , ordinaryTraversalPending = Map.delete cursor
                 (ordinaryTraversalPending traversal)
+            , ordinaryTraversalFinalizedCapturePaths =
+                removeCapturePathsAt cursor traversal
             }
           (transitioned, woken)
             | publishes =
@@ -661,9 +688,25 @@ runRewriteStack operations initialEnvironment source =
     installChild cursor childResult = installOrdinaryChild cursor
       (rewriteResultExpression childResult)
 
-    decrement count
-      | count <= 1 = Nothing
-      | otherwise = Just (count - 1)
+    captureFinalizedAt cursor traversal =
+      Set.member (ExpressionPath [cursor])
+        (ordinaryTraversalFinalizedCapturePaths traversal)
+
+    capturePathsBelow cursor traversal = Set.fromList
+      [ ExpressionPath remaining
+      | ExpressionPath (selected : remaining) <- Set.toList
+          (ordinaryTraversalFinalizedCapturePaths traversal)
+      , selected == cursor
+      , not (null remaining)
+      ]
+
+    removeCapturePathsAt cursor traversal = Set.filter
+      (not . beginsAt cursor)
+      (ordinaryTraversalFinalizedCapturePaths traversal)
+      where
+        beginsAt selected (ExpressionPath path) = case path of
+          first : _ -> first == selected
+          [] -> False
 
     registerHeld nodeId held machine =
       let cleared = unregisterNode nodeId machine
@@ -700,41 +743,16 @@ runRewriteStack operations initialEnvironment source =
           ])
         cleared = foldr unregisterNode machine nodeIds
         wake nodeId = updateNode nodeId (\node -> case rewriteNodeState node of
-          NodeHeld held -> node
+          NodeHeld held@HeldPreparedCandidate {} -> node
             { rewriteNodeEnvironment = environment
-            , rewriteNodeState = NodeReady (SearchCandidates
-                ((heldCandidateSearch held)
-                  { candidateSearchFrame = Nothing }))
+            , rewriteNodeState = NodeReady (ReconsiderCandidate held)
+            }
+          NodeHeld held@HeldCaptureCandidate {} -> node
+            { rewriteNodeEnvironment = environment
+            , rewriteNodeState = NodeReady
+                (SearchCandidates (heldCandidateSearch held))
             }
           _ -> node)
-
-    advanceCaptureContinuation selectedOperations candidate frame completedChild
-        result
-      | candidateFrameNextCapture frame + 1 <
-          length (structuralCandidateCaptures candidate) = case preparation of
-          CaptureRequiresSemantic ->
-            completeCandidateContinuation completedChild
-              (rewriteResultNamedBindings result) continuation
-          CapturePrepared {} ->
-            completeCandidateContinuation completedChild [] continuation
-          CaptureDeferred ->
-            completeCandidateContinuation completedChild [] continuation
-          CaptureRejected -> continuation
-      | otherwise = continuation
-      where
-        continuation = candidateFrameContinuation frame
-        environment = maybe (candidateContinuationScope continuation) id
-          completedChild
-        index = candidateFrameNextCapture frame
-        capture = case drop index (structuralCandidateCaptures candidate) of
-          (kind, _, _) : _ -> Just kind
-          [] -> Nothing
-        expected = stackExpectedHole selectedOperations environment candidate
-          (candidateFrameTypingContext frame) index
-        preparation = case capture of
-          Just kind -> stackPrepareCapture selectedOperations kind expected
-            (rewriteResultExpression result)
-          Nothing -> CaptureRejected
 
     applyNamedBindings environment bindings = extendDependentDeclarations
       [ evaluatedDependentDeclaration name value

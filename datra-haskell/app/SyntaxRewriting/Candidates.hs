@@ -7,14 +7,13 @@ module SyntaxRewriting.Candidates
 import DatraLanguage.AST (Expression)
 import StringExpression (TemplateSelection (..))
 import StringInterpolation
-  ( DeclarativeCapture (..)
+  ( DependentSlot (..)
+  , DeclarativeCapture (..)
   , DeclarativeMatcherPlan (..)
   , LiteralExpressionPattern (..)
   , LiteralExpressionPatternPart (..)
   , declarationBranchMatcherPlan
   )
-import Data.Map.Strict qualified as Map
-import Data.Set qualified as Set
 import DatraTypes (InterpretedValue)
 import DatraTypes.Scope (Scope)
 import Evaluation.Scope
@@ -25,11 +24,17 @@ import SyntaxRewriting.Types
   ( CaptureExtent (..)
   , CapturePreparation (..)
   , CandidateFrame (..)
+  , CandidateCaptureObservation (..)
+  , CompletedCandidateCapture (..)
+  , candidateFrameNextIndex
+  , candidateFrameTypingContext
   , CandidateFrameProgress (..)
   , CandidateRejectionDetails (..)
   , CandidateRejectionReason (..)
   , CandidateTypingContext (..)
+  , CandidateCaptureEvidence (..)
   , initialCandidateContinuation
+  , completeCandidateContinuation
   , RewriteResult (..)
   , StructuralCandidate (..)
   )
@@ -44,15 +49,9 @@ initialCandidateFrame
   -> StructuralCandidate
   -> CandidateFrame
 initialCandidateFrame continuation _ = CandidateFrame
-  { candidateFrameNextCapture = 0
-  , candidateFrameContinuation = initialCandidateContinuation continuation
-  , candidateFrameTypingContext = CandidateTypingContext
-      { candidateTypingInputs = Map.empty
-      , candidateTypingExpectedHoles = Map.empty
-      , candidateTypingStructuralCaptures = Set.empty
-      }
-  , candidateFrameResults = Map.empty
-  , candidateFramePreparedCaptures = Map.empty
+  { candidateFrameContinuation = initialCandidateContinuation continuation
+  , candidateFrameCompletedCaptures = []
+  , candidateFrameObservedCapture = Nothing
   }
 
 -- | Continue one candidate from its stored capture cursor.  The callbacks are
@@ -75,76 +74,70 @@ advanceCandidateFrameWith prepareCapture expectedHole candidate =
     advance frame = case drop captureIndex captures of
       [] -> CandidateFrameComplete
         context
-        [ preparedResult
-        | index <- [0 .. length captures - 1]
-        , Just childResult <- [Map.lookup index results]
-        , let preparedResult = childResult
-                { rewriteResultExpression = Map.findWithDefault
-                    (rewriteResultExpression childResult) index
-                    (candidateFramePreparedCaptures frame)
-                }
-        ]
+        (map completedCandidateCaptureResult
+          (candidateFrameCompletedCaptures frame))
       (kind, source, extent) : _ ->
-        case Map.lookup captureIndex results of
+        case candidateFrameObservedCapture frame of
           Nothing -> case extent of
             WholeCaptureExtent ->
               CandidateFrameNeedsTerminal frame captureIndex kind source
             ProperCaptureExtent ->
               CandidateFrameNeedsChild frame captureIndex kind source
-          Just result -> checkResult kind frame result
+          Just observation -> checkResult kind frame observation
       where
         captures = structuralCandidateCaptures candidate
-        captureIndex = candidateFrameNextCapture frame
+        captureIndex = candidateFrameNextIndex frame
         context = candidateFrameTypingContext frame
-        results = candidateFrameResults frame
-    checkResult kind frame result =
+    checkResult kind frame observation =
       case prepareCapture kind expected (rewriteResultExpression result) of
         CapturePrepared preparedExpression ->
-          acceptPreparedCapture True frame result preparedExpression
+          acceptPreparedCapture True frame observation preparedExpression
         CaptureRequiresSemantic ->
-          acceptPreparedCapture False frame result
+          acceptPreparedCapture False frame observation
             (rewriteResultExpression result)
-        CaptureDeferred ->
-          acceptPreparedCapture False frame result
-            (rewriteResultExpression result)
+        CaptureDeferred -> CandidateFrameDeferred
+          frame
+          (captureBlockers kind)
+          (rejectionDetails TypedHoleMismatch expected
+            (rewriteResultType result) frame)
         CaptureRejected -> CandidateFrameRejected
           (rejectionDetails RequiredChildExhausted expected Nothing frame)
       where
-        index = candidateFrameNextCapture frame
+        result = candidateCaptureObservationResult observation
+        index = candidateFrameNextIndex frame
         context = candidateFrameTypingContext frame
         expected = expectedHole context index
 
-    acceptPreparedCapture structural frame result preparedExpression =
+    captureBlockers capture = case capture of
+      TargetCapture (DependentSlot _ target) -> [target]
+      AnyExpressionCapture -> []
+
+    acceptPreparedCapture structural frame observation preparedExpression =
       advance frame
-          { candidateFrameNextCapture = index + 1
-          , candidateFrameTypingContext = context
-              { candidateTypingInputs = if structural
-                  then candidateTypingInputs context
-                  else maybe
-                      (candidateTypingInputs context)
-                      (\actual -> Map.insert index actual
-                        (candidateTypingInputs context))
-                      (rewriteResultType result)
-              , candidateTypingExpectedHoles = maybe
-                  (candidateTypingExpectedHoles context)
-                  (\wanted -> Map.insert index wanted
-                    (candidateTypingExpectedHoles context))
-                  expected
-              , candidateTypingStructuralCaptures = if structural
-                  then Set.insert index
-                      (candidateTypingStructuralCaptures context)
-                  else candidateTypingStructuralCaptures context
-              }
-          , candidateFramePreparedCaptures = Map.insert
-              index preparedExpression
-              (candidateFramePreparedCaptures frame)
-          , candidateFrameResults = Map.insert index result
-              (candidateFrameResults frame)
+          { candidateFrameContinuation = nextContinuation
+          , candidateFrameCompletedCaptures =
+              candidateFrameCompletedCaptures frame <>
+                [CompletedCandidateCapture
+                  (result { rewriteResultExpression = preparedExpression })
+                  (CandidateCaptureEvidence
+                    expected
+                    (if structural then Nothing else rewriteResultType result)
+                    structural)]
+          , candidateFrameObservedCapture = Nothing
           }
       where
-        index = candidateFrameNextCapture frame
+        result = candidateCaptureObservationResult observation
+        index = candidateFrameNextIndex frame
         context = candidateFrameTypingContext frame
         expected = expectedHole context index
+        nextContinuation
+          | index + 1 >= length captures =
+              candidateFrameContinuation frame
+          | otherwise = completeCandidateContinuation
+              (candidateCaptureObservationCompletedScope observation)
+              (if structural then [] else rewriteResultNamedBindings result)
+              (candidateFrameContinuation frame)
+        captures = structuralCandidateCaptures candidate
 
     rejectionDetails reason expected actual frame =
       CandidateRejectionDetails
@@ -159,7 +152,7 @@ advanceCandidateFrameWith prepareCapture expectedHole candidate =
         }
       where
         captures = structuralCandidateCaptures candidate
-        index = candidateFrameNextCapture frame
+        index = candidateFrameNextIndex frame
         source = case drop index captures of
           (_, captured, _) : _ -> captured
           [] -> templateSelectionWhole

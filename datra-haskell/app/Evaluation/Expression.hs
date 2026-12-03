@@ -2335,7 +2335,7 @@ evaluateStringTemplate protection interpret parts = do
               (if null captures
                 then templated
                 else withStringTemplatePlan
-                  (EvaluatedStringTemplate segments)
+                  (makeEvaluatedStringTemplate segments)
                   templated)
           _ -> Right neverValue
   where
@@ -2360,11 +2360,14 @@ evaluateStringTemplate protection interpret parts = do
       case maybeCaptureSchema of
         Nothing ->
           (captureIndex,
-            appendLiteralSegment (concreteString converted) segments)
+            segments <>
+              [EvaluatedStringTemplateLiteral (concreteString converted)])
         Just schema ->
           case concreteStringValue converted of
             Just literal ->
-              (captureIndex, appendLiteralSegment literal segments)
+              ( captureIndex
+              , segments <> [EvaluatedStringTemplateLiteral literal]
+              )
             Nothing ->
               ( captureIndex + 1
               , segments <>
@@ -2538,7 +2541,7 @@ dynamicDependentDeclarationProjection reduction familyCaptured captured resolvin
     branchView branch = do
       let evaluatedCaptures = preparedDeclarationCaptures branch
           template = preparedDeclarationTemplate branch
-          captureBounds = map evaluatedDeclarationCaptureBound evaluatedCaptures
+          captureBounds = map preparedDependentSlotPositionalDomain evaluatedCaptures
       ordinalProjection <- case ordinalIndexedProductFamily captureBounds of
         Just family ->
           let sourceOrder = ordinalIndexedFamilyOrderType family
@@ -2578,8 +2581,8 @@ dynamicDependentDeclarationProjection reduction familyCaptured captured resolvin
       case
           [ (index, schema)
           | (index, capture) <- zip [0 ..] evaluatedCaptures
-          , let schema = evaluatedDeclarationCaptureSchema capture
-                bound = evaluatedDeclarationCaptureBound capture
+          , let schema = preparedDependentSlotTarget capture
+                bound = preparedDependentSlotPositionalDomain capture
           , Nothing <- [ordinalIndexedValueFamily bound]
           ] of
         (index, schema) : _ -> do
@@ -2637,7 +2640,8 @@ dynamicDependentDeclarationProjection reduction familyCaptured captured resolvin
 
     declarationFamilyFunction name branch = do
       let captures = preparedDeclarationCaptures branch
-          schema = orderedArgumentSchema 2 (map captureSlot captures)
+          schema = orderedArgumentSchema 2
+            (map (preparedDependentSlotArgumentSchema False) captures)
           template = preparedDeclarationTemplate branch
           implementation = dependentDeclarationImplementation declaration
           prepare argument = do
@@ -2667,14 +2671,6 @@ dynamicDependentDeclarationProjection reduction familyCaptured captured resolvin
               (Just prepare)
               (Just invoke)
               False))
-
-    captureSlot capture =
-      maybe
-        (argumentSlotSchema Nothing False schema Nothing)
-        (\name -> dependentArgumentSlotSchema name False schema)
-        (evaluatedDeclarationCaptureName capture)
-      where
-        schema = evaluatedDeclarationCaptureSchema capture
 
     declaredMembers branch = pure <$> descriptorMember branch
 
@@ -2863,10 +2859,10 @@ prepareDependentDeclarationBranches reduction captured resolving =
       let segments = dependentTemplateSegments parts evaluatedCaptures
       pure (PreparedDependentDeclaration
         evaluatedCaptures
-        (EvaluatedStringTemplate segments))
+        (makeEvaluatedStringTemplate segments))
     evaluateCapture (DependentSlot name expressionValue) = do
       schema <- evalInScopeWith reduction captured resolving expressionValue
-      pure (evaluatedDeclarationCapture
+      pure (prepareDependentSlot
         (simpleIdentifierStringText <$> name)
         schema)
 
@@ -2915,7 +2911,7 @@ evaluateDependentDeclarationMember
   -> Scope
   -> ResolutionStack
   -> DependentDeclaration Expression Expression
-  -> [EvaluatedDeclarationCapture]
+  -> [PreparedDependentSlot]
   -> EvaluatedStringTemplate
   -> String
   -> [InterpretedValue]
@@ -2937,7 +2933,7 @@ evaluateDependentDeclarationMemberActive
   -> Scope
   -> ResolutionStack
   -> DependentDeclaration Expression Expression
-  -> [EvaluatedDeclarationCapture]
+  -> [PreparedDependentSlot]
   -> EvaluatedStringTemplate
   -> String
   -> [InterpretedValue]
@@ -2956,18 +2952,13 @@ evaluateDependentDeclarationPayload
   -> Scope
   -> ResolutionStack
   -> Expression
-  -> [EvaluatedDeclarationCapture]
+  -> [PreparedDependentSlot]
   -> [InterpretedValue]
   -> EvaluatedStringTemplate
   -> Either InterpretingError InterpretedValue
 evaluateDependentDeclarationPayload reduction captured resolving implementation
     evaluatedCaptures values template = do
-  bindings <- dependentDeclarationBindings
-    [ (captureName, Just schema, value)
-    | (capture, value) <- zip evaluatedCaptures values
-    , let captureName = evaluatedDeclarationCaptureName capture
-          schema = evaluatedDeclarationCaptureSchema capture
-    ]
+  bindings <- dependentDeclarationBindings evaluatedCaptures values
   supplied <- makeArgumentativeMap values
   let contextualArgument = do
         members <- traverse contextualCapture
@@ -3002,26 +2993,19 @@ evaluateDependentDeclarationPayload reduction captured resolving implementation
         Just name -> assignIdentifierValues name schema value
         Nothing -> specifyValues value schema
       where
-        captureName = evaluatedDeclarationCaptureName capture
-        schema = evaluatedDeclarationCaptureSchema capture
+        captureName = preparedDependentSlotName capture
+        schema = preparedDependentSlotTarget capture
 
 dependentDeclarationBindings
-  :: [(Maybe String, Maybe InterpretedValue, InterpretedValue)]
+  :: [PreparedDependentSlot]
+  -> [InterpretedValue]
   -> Either InterpretingError [(String, InterpretedValue)]
-dependentDeclarationBindings captures = do
-  let supplied = makeAtlasMap 2 (map captureValue captures)
-      schema = orderedArgumentSchema 2 (map captureSchema captures)
+dependentDeclarationBindings slots values = do
+  let supplied = makeAtlasMap 2 values
+      schema = orderedArgumentSchema 2
+        (map (preparedDependentSlotArgumentSchema False) slots)
   (_, bindings) <- overloadArgumentSchemaComplete schema supplied
   pure bindings
-  where
-    captureSchema (captureName, annotation, value) =
-      maybe
-        (argumentSlotSchema Nothing False domainValue Nothing)
-        (\name -> dependentArgumentSlotSchema name False domainValue)
-        captureName
-      where
-        domainValue = maybe value id annotation
-    captureValue (_, _, value) = value
 
 attachDeclarationSyntax
   :: EvaluatedStringTemplate
@@ -3070,7 +3054,7 @@ selectedDeclarationMember canonicalName name branch implementation =
 
 applyCanonicalValueDeclaration
   :: DependentDeclaration Expression Expression
-  -> [EvaluatedDeclarationCapture]
+  -> [PreparedDependentSlot]
   -> InterpretedValue
   -> InterpretedValue
 applyCanonicalValueDeclaration declaration captures payload =
@@ -3078,30 +3062,9 @@ applyCanonicalValueDeclaration declaration captures payload =
     (Just name, []) -> withCanonicalValueName name payload
     _ -> payload
 
-evaluatedDeclarationCapture
-  :: Maybe String
-  -> InterpretedValue
-  -> EvaluatedDeclarationCapture
-evaluatedDeclarationCapture name schema =
-  EvaluatedDeclarationCapture
-    name
-    schema
-    (argumentSchemaPositionalDomain (argumentSchemaFromValue schema))
-
-appendLiteralSegment
-  :: String
-  -> [EvaluatedStringTemplateSegment]
-  -> [EvaluatedStringTemplateSegment]
-appendLiteralSegment "" segments = segments
-appendLiteralSegment literal segments = case reverse segments of
-  EvaluatedStringTemplateLiteral previous : remaining ->
-    reverse remaining <>
-      [EvaluatedStringTemplateLiteral (previous <> literal)]
-  _ -> segments <> [EvaluatedStringTemplateLiteral literal]
-
 dependentTemplateSegments
   :: [StringTemplateInterpolation Expression]
-  -> [EvaluatedDeclarationCapture]
+  -> [PreparedDependentSlot]
   -> [EvaluatedStringTemplateSegment]
 dependentTemplateSegments = go 0 []
   where
@@ -3109,7 +3072,9 @@ dependentTemplateSegments = go 0 []
     go index segments
         (StringTemplateInterpolation (AsciiStringLiteral literal) : remaining)
         captures =
-      go index (appendLiteralSegment literal segments) remaining captures
+      go index
+        (segments <> [EvaluatedStringTemplateLiteral literal])
+        remaining captures
     go index segments
         (StringTemplateInterpolation _ : remaining)
         (capture : captures) =
@@ -3117,8 +3082,8 @@ dependentTemplateSegments = go 0 []
         (segments <>
           [ EvaluatedStringTemplateCapture
               index
-              (evaluatedDeclarationCaptureSchema capture)
-              (evaluatedDeclarationCaptureBound capture)
+              (preparedDependentSlotTarget capture)
+              (preparedDependentSlotPositionalDomain capture)
           ])
         remaining captures
     go _ segments _ [] = segments

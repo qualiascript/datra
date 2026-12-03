@@ -23,9 +23,8 @@ import Evaluation.Scope
 import SyntaxRewriting.Types
   ( CandidateRejection (..)
   , CandidateRejectionDetails (..)
-  , CandidateTypingContext (..)
+  , candidateTypingInputValues
   )
-import Data.Map.Strict qualified as Map
 
 candidateRejectionAt
   :: Maybe SourceSpan
@@ -55,8 +54,8 @@ reportCandidateRejections = traverse report . flattenCandidateRejections
       inputs <- traverse
         (\(index, value) ->
           (,) index <$> renderInterpretedValueResult value)
-        (Map.toAscList
-          (candidateTypingInputs (candidateRejectionContext details)))
+        (candidateTypingInputValues
+          (candidateRejectionContext details))
       pure CandidateRejectionReport
         { rejectedCandidateBranch = dependentDeclarationBranchOrdinal
           (scopedDependentDeclarationBranchValue

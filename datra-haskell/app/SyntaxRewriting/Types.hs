@@ -5,14 +5,24 @@ module SyntaxRewriting.Types
   , StructuralCandidate (..)
   , SelectedCandidate (..)
   , PreparedExpansion (..)
+  , ExpandedCandidate (..)
+  , ExpressionPath (..)
   , CandidateDecision (..)
   , HeldCandidate (..)
   , CandidateTypingContext (..)
+  , CandidateCaptureEvidence (..)
+  , candidateTypingExpectedAt
+  , candidateTypingCaptureIsStructural
+  , candidateTypingInputValues
   , CandidateContinuation
   , initialCandidateContinuation
   , candidateContinuationScope
   , completeCandidateContinuation
   , CandidateFrame (..)
+  , CandidateCaptureObservation (..)
+  , CompletedCandidateCapture (..)
+  , candidateFrameNextIndex
+  , candidateFrameTypingContext
   , CandidateFrameProgress (..)
   , CandidateRejectionReason (..)
   , CandidateRejectionDetails (..)
@@ -84,26 +94,79 @@ data SelectedCandidate = SelectedCandidate
 data PreparedExpansion = PreparedExpansion
   { preparedExpansionExpression :: Expression
   , preparedExpansionRemaining :: [Expression]
+  , preparedExpansionFinalizedCapturePaths :: Set ExpressionPath
   }
+
+data ExpandedCandidate = ExpandedCandidate
+  { expandedCandidateExpression :: Expression
+  , expandedCandidateFinalizedCapturePaths :: Set ExpressionPath
+  }
+
+newtype ExpressionPath = ExpressionPath [Int]
+  deriving (Eq, Ord, Show)
 
 data CandidateDecision
   = CandidateAccepted InterpretedValue
   | CandidateHeld [Expression] CandidateRejectionDetails
   | CandidateRefuted CandidateRejectionDetails
 
-data HeldCandidate = HeldCandidate
-  { heldCandidateSearch :: CandidateSearch
-  , heldCandidateSelected :: SelectedCandidate
-  , heldCandidatePrepared :: PreparedExpansion
-  , heldCandidateBlockers :: [Expression]
-  , heldCandidateFallback :: CandidateRejectionDetails
+data HeldCandidate
+  = HeldPreparedCandidate
+      { heldCandidateSearch :: CandidateSearch
+      , heldCandidateSelected :: SelectedCandidate
+      , heldCandidatePrepared :: PreparedExpansion
+      , heldCandidateBlockers :: [Expression]
+      , heldCandidateFallback :: CandidateRejectionDetails
+      }
+  | HeldCaptureCandidate
+      { heldCandidateSearch :: CandidateSearch
+      , heldCandidateBlockers :: [Expression]
+      , heldCandidateFallback :: CandidateRejectionDetails
+      }
+
+newtype CandidateTypingContext = CandidateTypingContext
+  { candidateTypingCaptures :: [CandidateCaptureEvidence]
   }
 
-data CandidateTypingContext = CandidateTypingContext
-  { candidateTypingInputs :: Map Int InterpretedValue
-  , candidateTypingExpectedHoles :: Map Int InterpretedValue
-  , candidateTypingStructuralCaptures :: Set Int
+data CandidateCaptureEvidence = CandidateCaptureEvidence
+  { candidateCaptureExpected :: Maybe InterpretedValue
+  , candidateCaptureActual :: Maybe InterpretedValue
+  , candidateCaptureIsStructural :: Bool
   }
+
+candidateTypingExpectedAt
+  :: Int
+  -> CandidateTypingContext
+  -> Maybe InterpretedValue
+candidateTypingExpectedAt index =
+  (candidateCaptureExpected =<<)
+    . captureEvidenceAt index
+    . candidateTypingCaptures
+
+candidateTypingCaptureIsStructural
+  :: Int
+  -> CandidateTypingContext
+  -> Bool
+candidateTypingCaptureIsStructural index =
+  maybe False candidateCaptureIsStructural
+    . captureEvidenceAt index
+    . candidateTypingCaptures
+
+candidateTypingInputValues
+  :: CandidateTypingContext
+  -> [(Int, InterpretedValue)]
+candidateTypingInputValues context =
+  [ (index, actual)
+  | (index, evidence) <- zip [0 ..] (candidateTypingCaptures context)
+  , Just actual <- [candidateCaptureActual evidence]
+  ]
+
+captureEvidenceAt :: Int -> [value] -> Maybe value
+captureEvidenceAt index values
+  | index < 0 = Nothing
+  | otherwise = case drop index values of
+      value : _ -> Just value
+      [] -> Nothing
 
 -- | A candidate-local checkpoint. Pending capture observations are never
 -- allowed to become part of its scope spine.
@@ -131,12 +194,28 @@ completeCandidateContinuation completedChild bindings
       ]
 
 data CandidateFrame = CandidateFrame
-  { candidateFrameNextCapture :: Int
-  , candidateFrameContinuation :: CandidateContinuation
-  , candidateFrameTypingContext :: CandidateTypingContext
-  , candidateFrameResults :: Map Int RewriteResult
-  , candidateFramePreparedCaptures :: Map Int Expression
+  { candidateFrameContinuation :: CandidateContinuation
+  , candidateFrameCompletedCaptures :: [CompletedCandidateCapture]
+  , candidateFrameObservedCapture :: Maybe CandidateCaptureObservation
   }
+
+data CompletedCandidateCapture = CompletedCandidateCapture
+  { completedCandidateCaptureResult :: RewriteResult
+  , completedCandidateCaptureEvidence :: CandidateCaptureEvidence
+  }
+
+data CandidateCaptureObservation = CandidateCaptureObservation
+  { candidateCaptureObservationResult :: RewriteResult
+  , candidateCaptureObservationCompletedScope :: Maybe Scope
+  }
+
+candidateFrameNextIndex :: CandidateFrame -> Int
+candidateFrameNextIndex = length . candidateFrameCompletedCaptures
+
+candidateFrameTypingContext :: CandidateFrame -> CandidateTypingContext
+candidateFrameTypingContext = CandidateTypingContext
+  . map completedCandidateCaptureEvidence
+  . candidateFrameCompletedCaptures
 
 data CandidateFrameProgress
   = CandidateFrameNeedsChild
@@ -149,6 +228,10 @@ data CandidateFrameProgress
       Int
       DeclarativeCapture
       Expression
+  | CandidateFrameDeferred
+      CandidateFrame
+      [Expression]
+      CandidateRejectionDetails
   | CandidateFrameRejected CandidateRejectionDetails
   | CandidateFrameComplete
       CandidateTypingContext
@@ -187,12 +270,13 @@ data CandidateSearch = CandidateSearch
 data OrdinaryTraversal = OrdinaryTraversal
   { ordinaryTraversalCursor :: Int
   , ordinaryTraversalSelection :: Maybe SelectedCandidate
-  , ordinaryTraversalFinalizedCaptures :: Map Expression Int
+  , ordinaryTraversalFinalizedCapturePaths :: Set ExpressionPath
   , ordinaryTraversalPending :: Map Int RewriteNodeId
   }
 
 data RewriteWork
   = SearchCandidates CandidateSearch
+  | ReconsiderCandidate HeldCandidate
   | TraverseChildren OrdinaryTraversal
 
 data RewriteNodeState
@@ -207,5 +291,6 @@ data RewriteNode = RewriteNode
   , rewriteNodeEnvironment :: Scope
   , rewriteNodeParent :: Maybe RewriteNodeId
   , rewriteNodeRejections :: [CandidateRejection]
+  , rewriteNodeFinalizedCapturePaths :: Set ExpressionPath
   , rewriteNodeState :: RewriteNodeState
   }

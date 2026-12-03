@@ -62,7 +62,9 @@ module Evaluation.Value
   , DependentSumStructure (..)
   , EvaluatedDependentSum (..)
   , InterpretedTotalAtlasMap (..)
-  , EvaluatedStringTemplate (..)
+  , EvaluatedStringTemplate
+  , evaluatedStringTemplateSegments
+  , makeEvaluatedStringTemplate
   , EvaluatedStringTemplateSegment (..)
   , EvaluatedIdentifierExpression (..)
   , EvaluatedAtlasMapFederationMember (..)
@@ -75,7 +77,7 @@ module Evaluation.Value
   , InterpretedMap (..)
   , interpretedMapCardinality
   , NamedMember (..)
-  , EvaluatedDeclarationCapture (..)
+  , PreparedDependentSlot (..)
   , EvaluatedDependentDeclarationImplementation (..)
   , EvaluatedDependentDeclaration
   , EvaluatedDependentDeclarationBranch (..)
@@ -612,9 +614,9 @@ nativeDependentDeclarationBranchSemantics hook branch =
       EvaluatedStringTemplateLiteral literal -> Left literal
       EvaluatedStringTemplateCapture index _ _ -> Right index
     captures =
-      [ ( evaluatedDeclarationCaptureName capture
-        , interpretedSemantics (evaluatedDeclarationCaptureSchema capture)
-        , interpretedSemantics (evaluatedDeclarationCaptureBound capture)
+      [ ( preparedDependentSlotName capture
+        , interpretedSemantics (preparedDependentSlotTarget capture)
+        , interpretedSemantics (preparedDependentSlotPositionalDomain capture)
         )
       | capture <- evaluatedDependentDeclarationBranchCaptures branch
       ]
@@ -750,10 +752,13 @@ data NamedMember = NamedMember
   , namedMemberValue :: InterpretedValue
   }
 
-data EvaluatedDeclarationCapture = EvaluatedDeclarationCapture
-  { evaluatedDeclarationCaptureName :: Maybe String
-  , evaluatedDeclarationCaptureSchema :: InterpretedValue
-  , evaluatedDeclarationCaptureBound :: InterpretedValue
+-- | One evaluated dependency slot shared by dependent declarations and the
+-- dependent-argument schema compiler. The target remains the semantic type;
+-- its positional domain is derived once and retained as evidence.
+data PreparedDependentSlot = PreparedDependentSlot
+  { preparedDependentSlotName :: Maybe String
+  , preparedDependentSlotTarget :: InterpretedValue
+  , preparedDependentSlotPositionalDomain :: InterpretedValue
   }
 
 data EvaluatedDependentDeclarationImplementation
@@ -770,7 +775,7 @@ data EvaluatedDependentDeclarationBranch = EvaluatedDependentDeclarationBranch
   { evaluatedDependentDeclarationBranchTemplate
       :: EvaluatedStringTemplate
   , evaluatedDependentDeclarationBranchCaptures
-      :: [EvaluatedDeclarationCapture]
+      :: [PreparedDependentSlot]
   , evaluatedDependentDeclarationBranchImplementation
       :: EvaluatedDependentDeclarationImplementation
   }
@@ -778,7 +783,7 @@ data EvaluatedDependentDeclarationBranch = EvaluatedDependentDeclarationBranch
 data DependentDeclarationBranchApplication
   = ApplyInterpretedDeclarationBranch InterpretedValue
   | InvokeNativeDeclarationBranch
-      [EvaluatedDeclarationCapture]
+      [PreparedDependentSlot]
       NativeDeclarationHook
 
 -- | The complete declarations exported by a value. The delayed projection
@@ -1031,6 +1036,25 @@ data EvaluatedStringTemplateSegment
       Natural
       InterpretedValue
       InterpretedValue
+
+-- | Construct the only normalized evaluated-template representation. Empty
+-- literal chunks are the textual monoid identity, and adjacent chunks are one
+-- literal segment; callers cannot retain a second, evaluator-local shape.
+makeEvaluatedStringTemplate
+  :: [EvaluatedStringTemplateSegment]
+  -> EvaluatedStringTemplate
+makeEvaluatedStringTemplate = EvaluatedStringTemplate . foldl append []
+  where
+    append segments (EvaluatedStringTemplateLiteral literal)
+      | null literal = segments
+    append segments (EvaluatedStringTemplateLiteral literal) =
+      case reverse segments of
+        EvaluatedStringTemplateLiteral previous : remaining ->
+          reverse remaining <>
+            [EvaluatedStringTemplateLiteral (previous <> literal)]
+        _ -> segments <> [EvaluatedStringTemplateLiteral literal]
+    append segments capture@EvaluatedStringTemplateCapture {} =
+      segments <> [capture]
 
 newtype EvaluatedIdentifierExpression = EvaluatedIdentifierExpression
   { evaluatedIdentifierExpressionBody :: Expression

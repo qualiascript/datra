@@ -76,7 +76,9 @@ module DatraTypes
   , interpretedFunction
   , InterpretedValue
   , ValuePresentation (..)
-  , EvaluatedStringTemplate (..)
+  , EvaluatedStringTemplate
+  , evaluatedStringTemplateSegments
+  , makeEvaluatedStringTemplate
   , EvaluatedStringTemplateSegment (..)
   , EvaluatedIdentifierExpression (..)
   , DynamicScopeLabel (..)
@@ -93,7 +95,7 @@ module DatraTypes
   , InterpretedValueKind (..)
   , InterpretedMap
   , NamedMember (..)
-  , EvaluatedDeclarationCapture (..)
+  , PreparedDependentSlot (..)
   , EvaluatedDependentDeclarationImplementation (..)
   , EvaluatedDependentDeclaration
   , EvaluatedDependentDeclarationBranch (..)
@@ -222,7 +224,8 @@ module DatraTypes
   , ArgumentSchema
   , argumentSchemaFromValue
   , argumentSlotSchema
-  , dependentArgumentSlotSchema
+  , prepareDependentSlot
+  , preparedDependentSlotArgumentSchema
   , orderedArgumentSchema
   , unorderedArgumentSchema
   , concatenatedArgumentSchema
@@ -439,7 +442,8 @@ import Evaluation.Overload
   , suppliedArgumentValue
   , foliageArgumentValuesComplete
   , argumentSlotSchema
-  , dependentArgumentSlotSchema
+  , prepareDependentSlot
+  , preparedDependentSlotArgumentSchema
   , concatenatedArgumentSchema
   , projectedArgumentSchema
   , orderedArgumentSchema
@@ -581,7 +585,7 @@ import Evaluation.Value
   , InterpretedValue
   , ValuePresentation (..)
   , NamedMember (..)
-  , EvaluatedDeclarationCapture (..)
+  , PreparedDependentSlot (..)
   , EvaluatedDependentDeclarationImplementation (..)
   , EvaluatedDependentDeclaration
   , EvaluatedDependentDeclarationBranch (..)
@@ -605,7 +609,9 @@ import Evaluation.Value
   , coalizeNamedMapView
   , coalizeNamedOrdinalMapView
   , withNamedMapView
-  , EvaluatedStringTemplate (..)
+  , EvaluatedStringTemplate
+  , evaluatedStringTemplateSegments
+  , makeEvaluatedStringTemplate
   , EvaluatedStringTemplateSegment (..)
   , EvaluatedIdentifierExpression (..)
   , DynamicScopeLabel (..)

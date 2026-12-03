@@ -9,7 +9,6 @@ module SyntaxRewriting
   ) where
 import Control.Applicative ((<|>))
 import Data.Bifunctor qualified as Bifunctor
-import Data.Map.Strict qualified as Map
 import Data.Set qualified as Set
 import DatraLanguage.AST
 import DatraLanguage.Diagnostics.Application
@@ -54,7 +53,11 @@ import SyntaxRewriting.Types
   , CandidateDecision (..)
   , CandidateRejectionDetails (..)
   , CandidateTypingContext (..)
+  , candidateTypingExpectedAt
+  , candidateTypingCaptureIsStructural
   , PreparedExpansion (..)
+  , ExpandedCandidate (..)
+  , ExpressionPath (..)
   , RewriteResult (..)
   , SelectedCandidate (..)
   , StructuralCandidate (..)
@@ -83,6 +86,10 @@ prepareSelectedDeclarationApplication
 prepareSelectedDeclarationApplication selected = PreparedExpansion
   { preparedExpansionExpression = candidateApplication candidate captures
   , preparedExpansionRemaining = structuralCandidateRemaining candidate
+  , preparedExpansionFinalizedCapturePaths =
+      if null captures
+        then Set.empty
+        else Set.singleton (ExpressionPath [1])
   }
   where
     candidate = selectedStructuralCandidate selected
@@ -195,7 +202,7 @@ runStructuralCandidates evaluate sourceSpan environment source =
         evaluated = evaluateSpeculatively selectedContext expressionValue
 
     expectedHole selectedEnvironment candidate context index =
-      Map.lookup index (candidateTypingExpectedHoles context)
+      candidateTypingExpectedAt index context
         <|> classified
       where
         classified = case drop index
@@ -230,7 +237,7 @@ runStructuralCandidates evaluate sourceSpan environment source =
               (zip (structuralCandidateCaptures candidate) captures)
           ]
         checkCapture index captureSource result =
-          if Set.member index (candidateTypingStructuralCaptures context)
+          if candidateTypingCaptureIsStructural index context
             then Right True
             else case (actual, expected) of
               (Just actualValue, Just expectedValue) ->
@@ -255,7 +262,7 @@ runStructuralCandidates evaluate sourceSpan environment source =
               (structuralCandidateCaptures candidate) captures
           ] <> returnBlockers
         missingCaptureBlockers index kind result =
-          if Set.member index (candidateTypingStructuralCaptures context)
+          if candidateTypingCaptureIsStructural index context
             then []
             else expectedBlockers <> actualBlockers
           where
@@ -301,10 +308,16 @@ runStructuralCandidates evaluate sourceSpan environment source =
     prepareCandidate _ selected =
       prepareSelectedDeclarationApplication selected
     expandCandidate selectedEnvironment prepared = do
-      pure (postRewriteExpansion
+      let (expanded, anchor) = postRewriteExpansion
         (declaredExtent evaluate selectedEnvironment)
         (preparedExpansionExpression prepared)
-        (preparedExpansionRemaining prepared))
+        (preparedExpansionRemaining prepared)
+      pure (ExpandedCandidate expanded
+        (Set.map (prefixPath anchor)
+          (preparedExpansionFinalizedCapturePaths prepared)))
+
+    prefixPath prefix (ExpressionPath path) =
+      ExpressionPath (prefix <> path)
 
     evaluateSpeculatively selectedEnvironment expressionValue =
       either (const Nothing) Just

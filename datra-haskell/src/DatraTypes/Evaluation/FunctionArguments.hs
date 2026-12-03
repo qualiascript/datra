@@ -144,7 +144,9 @@ compileDependentParameter
   -> Bool
   -> InterpretedValue
   -> ArgumentSchema
-compileDependentParameter = dependentArgumentSlotSchema
+compileDependentParameter name optional target =
+  preparedDependentSlotArgumentSchema optional
+    (prepareDependentSlot (Just name) target)
 
 parameterBindings :: ArgumentSchema -> [(String, InterpretedValue)]
 parameterBindings = argumentSchemaBindings

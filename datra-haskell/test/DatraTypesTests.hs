@@ -416,9 +416,9 @@ testWithExpression = do
 testDependentDeclarationBranchValue :: IO ()
 testDependentDeclarationBranchValue = do
   let payload = Types.naturalValue 7
-      capture schema = Types.EvaluatedDeclarationCapture
+      capture schema = Types.PreparedDependentSlot
         (Just "body") schema schema
-      template schema = Types.EvaluatedStringTemplate
+      template schema = Types.makeEvaluatedStringTemplate
         [ Types.EvaluatedStringTemplateLiteral "begin "
         , Types.EvaluatedStringTemplateCapture 0 schema schema
         ]
