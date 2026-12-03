@@ -11,6 +11,7 @@ module Evaluation.Boolean
   ) where
 
 import BooleanType (DatraBoolean (..), booleanNatural)
+import DatraLanguage.AST (Expression (BooleanLiteral, BooleanType))
 import Evaluation.Construction (makeNatural)
 import Evaluation.Either (makeEitherValue)
 import Evaluation.Error
@@ -29,18 +30,19 @@ makeBoolean flag = value
   where
     underlying = makeNatural (booleanNatural flag)
     semantics = BooleanSemantics flag
-    value =
-      makeSingletonInterpretedValue
+    value = withValuePresentation
+      (ASTPresentation (BooleanLiteral (flag == DatraTrue)))
+      (makeSingletonInterpretedValue
         structuralDatraType
         (BooleanForm flag)
         NoInsertion
         (interpretedMap underlying)
         TotalInterpretedMap
-        semantics
+        semantics)
 
 -- | @Bool@ is definitionally @False := 0 | True := 1@.
 makeBooleanType :: Either InterpretingError InterpretedValue
-makeBooleanType =
+makeBooleanType = withValuePresentation (ASTPresentation BooleanType) <$>
   makeEitherValue (makeBoolean DatraFalse) (makeBoolean DatraTrue)
 
 -- | Boolean existence of the canonical inclusion morphism.

@@ -1,6 +1,5 @@
 module Rendering
-  ( SelectedPresentation (..)
-  , selectValuePresentation
+  ( selectValuePresentation
   , renderValuePresentation
   , renderInterpretedValueResult
   ) where
@@ -14,35 +13,22 @@ import DatraTypes
   ( InterpretedValue
   , InterpretingError (TemporaryCanonicalPresentationUnavailable)
   , ValuePresentation (..)
-  , interpretedCanonicalResult
   , interpretedValueKind
   , interpretedValuePresentation
   )
-import Rendering.LegacyCanonical
-  ( LegacyCanonicalPresentation
-  , legacyCanonicalPresentation
-  , renderLegacyCanonicalPresentation
-  )
 
-data SelectedPresentation
-  = OwnedPresentation ValuePresentation
-  | LegacyPresentation LegacyCanonicalPresentation
-  deriving (Eq, Show)
-
--- | The single compatibility selector. Explicit @val@ or AST ownership wins;
--- only otherwise may a pre-Gate-1 semantic form enter the private allowlist.
+-- | Select the canonical presentation owned by the value itself. Missing
+-- ownership is an eager migration error until every producer has crossed the
+-- typed presentation boundary.
 selectValuePresentation
   :: InterpretedValue
-  -> Either InterpretingError SelectedPresentation
+  -> Either InterpretingError ValuePresentation
 selectValuePresentation value =
   case interpretedValuePresentation value of
-    Just presentation -> Right (OwnedPresentation presentation)
-    Nothing -> case legacyCanonicalPresentation
-        (interpretedCanonicalResult value) of
-      Just legacy -> Right (LegacyPresentation legacy)
-      Nothing -> Left
-        (TemporaryCanonicalPresentationUnavailable
-          (interpretedValueKind value))
+    Just presentation -> Right presentation
+    Nothing -> Left
+      (TemporaryCanonicalPresentationUnavailable
+        (interpretedValueKind value))
 
 renderValuePresentation :: ValuePresentation -> String
 renderValuePresentation presentation =
@@ -50,14 +36,8 @@ renderValuePresentation presentation =
     ValPresentation (SimpleIdentifierString name) -> renderIdentifierString name
     ASTPresentation expressionValue -> renderSourceExpression expressionValue
 
-renderSelectedPresentation :: SelectedPresentation -> String
-renderSelectedPresentation selected =
-  case selected of
-    OwnedPresentation presentation -> renderValuePresentation presentation
-    LegacyPresentation legacy -> renderLegacyCanonicalPresentation legacy
-
 renderInterpretedValueResult
   :: InterpretedValue
   -> Either InterpretingError String
 renderInterpretedValueResult =
-  fmap renderSelectedPresentation . selectValuePresentation
+  fmap renderValuePresentation . selectValuePresentation

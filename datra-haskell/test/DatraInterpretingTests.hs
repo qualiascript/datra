@@ -82,8 +82,7 @@ import Evaluation.Scope (sourceDependentDeclarationBinding)
 import Evaluation.Scope.DependentDeclarations
   ( dependentDeclarationsForValue )
 import Rendering
-  ( SelectedPresentation (..)
-  , renderInterpretedValueResult
+  ( renderInterpretedValueResult
   , selectValuePresentation
   )
 import DatraOrdinal
@@ -2549,12 +2548,12 @@ testPresentationBoundary = do
         (natural 7)
   assert "val presentation is selected before semantic fallback"
     (case selectValuePresentation named of
-      Right (OwnedPresentation (Types.ValPresentation _)) ->
+      Right (Types.ValPresentation _) ->
         renderInterpretedValueResult named == Right "Seven"
       _ -> False)
   assert "AST presentation is rendered by the AST source renderer"
     (case selectValuePresentation astOwned of
-      Right (OwnedPresentation (Types.ASTPresentation _)) ->
+      Right (Types.ASTPresentation _) ->
         renderInterpretedValueResult astOwned == Right "9"
       _ -> False)
   assert "closed blocks have typed presentation failure"
@@ -2562,7 +2561,7 @@ testPresentationBoundary = do
       == Left
         (TemporaryCanonicalPresentationUnavailable
           Types.ExpressionBlockValueKind))
-  assert "legacy compounds reject an unavailable nested value"
+  assert "presentation-less compounds fail eagerly"
     (case selectValuePresentation containingBlock of
       Left (TemporaryCanonicalPresentationUnavailable Types.MapValueKind) ->
         True
