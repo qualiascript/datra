@@ -53,6 +53,37 @@ Do not split large modules merely to reduce their line counts. First move each
 semantic capability to its single owner and delete the displaced path; module
 extraction should follow those ownership cuts.
 
+## Audit snapshot and deletion map
+
+The current code shape makes the next cuts explicit:
+
+| Area | Current concentration | Required deletion cut | Must exist first |
+| --- | ---: | --- | --- |
+| Expression orchestration | `Evaluation.Expression`: 3,313 lines | renderer-derived keys, canonical-text decoding, duplicated slot reconstruction, expression-keyed recursion guards | typed observations, prepared-slot results, owned canonical forms |
+| Runtime values | `Evaluation.Value`: 1,902 lines; `Evaluation.Overload`: 1,536 lines | string-tagged semantic recognition and duplicated dependent-value preparation | typed optional/complement capabilities and one prepared-slot protocol |
+| Syntax scheduler | `SyntaxRewriting.Stack`: 873 lines | `Map Expression` blocker identity and any rematerialized attempt state | attempt/occurrence/observation identities and typed observation results |
+| Presentation | `Rendering.LegacyCanonical`: 660 lines plus the `Rendering` facade | legacy selection algebra, allowlist, production imports, and compatibility tests | `ValPresentation` or `ASTPresentation` on every legitimate producer |
+| Scope/runtime setup | `Evaluation.Scope.Protection`, closure identity, `LibraryFiles` | salts, `IORef` label supply, scope `unsafePerformIO`, pure bundled-library cache | explicit evaluator identity state and an IO initialization boundary |
+
+The legacy renderer is not merely a leaf file: `Evaluation.Expression`, syntax
+diagnostics, the executable, and interpreter test support still enter through
+the shared `Rendering` facade. Deleting the 660-line implementation before
+those callers own presentation would only recreate it elsewhere. Migrate those
+owners, remove each facade branch as its last caller disappears, and then
+delete the module and its tests in the same cut.
+
+Likewise, the stack is now small enough that further scheduler cleanup should
+be judged by state ownership, not raw line count. Its remaining structural
+staleness is the expression-keyed blocker map. The larger deletions become
+available only after that map no longer forces callers to rematerialize
+expressions as dependency identities.
+
+Every replacement in this plan has a deletion obligation. A new typed API is
+not a completed migration while the old renderer-backed, string-tagged,
+salted, expression-keyed, or reconstructing path remains callable. Do not add
+compatibility wrappers for production callers; cut callers over and remove the
+superseded symbol in the same batch.
+
 ## Required invariants
 
 ### Syntax and semantic observation
