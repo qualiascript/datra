@@ -89,8 +89,10 @@ compileParametersWithGenerics generics evaluate written static =
           pure (genericEvidenceArgumentSchema (genericReferences writtenValue)
             (argumentSchemaFromValue annotation))
     alignMembers [] [] = Right []
-    alignMembers (written : remainingWritten) (static : remainingStatic) =
-      ((written, static) :) <$>
+    alignMembers
+        (writtenMember : remainingWritten)
+        (staticMember : remainingStatic) =
+      ((writtenMember, staticMember) :) <$>
         alignMembers remainingWritten remainingStatic
     alignMembers _ _ = Left (OverloadError OverloadNoMatch)
     genericByName target = findGeneric generics

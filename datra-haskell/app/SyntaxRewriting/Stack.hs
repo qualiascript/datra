@@ -674,8 +674,8 @@ runRewriteStack operations initialEnvironment source =
       [ AddSemanticBindings namedBindings
       | not (null namedBindings)
       ] <>
-      [ OpenFinalizedScopedSource scopedSource
-      | Just scopedSource <- [scopedSource]
+      [ OpenFinalizedScopedSource finalizedSource
+      | Just finalizedSource <- [scopedSource]
       ] <>
       map PublishFinalizedDeclaration publications
       where
