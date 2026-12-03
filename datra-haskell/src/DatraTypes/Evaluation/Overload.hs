@@ -15,6 +15,8 @@ module Evaluation.Overload
   , argumentSlotSchema
   , prepareDependentSlot
   , preparedDependentSlotArgumentSchema
+  , preparedDependentSlotsArgumentSchema
+  , prepareDependentSlotValues
   , genericArgumentSlotSchema
   , genericEvidenceArgumentSchema
   , orderedArgumentSchema
@@ -744,6 +746,21 @@ preparedDependentSlotArgumentSchema optional slot =
       Nothing -> False)
     (preparedDependentSlotTarget slot)
     Nothing
+
+preparedDependentSlotsArgumentSchema
+  :: [PreparedDependentSlot]
+  -> ArgumentSchema
+preparedDependentSlotsArgumentSchema = orderedArgumentSchema 2
+  . map (preparedDependentSlotArgumentSchema False)
+
+prepareDependentSlotValues
+  :: [PreparedDependentSlot]
+  -> [InterpretedValue]
+  -> Either InterpretingError
+      (InterpretedValue, [(String, InterpretedValue)])
+prepareDependentSlotValues slots = overloadArgumentSchemaComplete
+  (preparedDependentSlotsArgumentSchema slots)
+  . makeAtlasMap 2
 
 genericArgumentSlotSchema
   :: GenericArgumentBinder

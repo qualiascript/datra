@@ -73,24 +73,18 @@ advanceCandidateFrameWith prepareCapture expectedHole candidate =
   advance
   where
     advance frame = case drop captureIndex captures of
-      [] -> CandidateFrameComplete
-        (candidateFrameContinuation frame)
-        context
-        (map completedCandidateCaptureResult
-          (candidateFrameCompletedCaptures frame))
-        (candidateFrameRejections frame)
+      [] -> CandidateFrameComplete frame
       (kind, source, extent) : _ ->
         case candidateFrameObservedCapture frame of
           Nothing -> case extent of
             WholeCaptureExtent ->
-              CandidateFrameNeedsTerminal frame captureIndex kind source
+              CandidateFrameNeedsTerminal frame source
             ProperCaptureExtent ->
-              CandidateFrameNeedsChild frame captureIndex kind source
+              CandidateFrameNeedsChild frame source
           Just observation -> checkResult kind frame observation
       where
         captures = structuralCandidateCaptures candidate
         captureIndex = candidateFrameNextIndex frame
-        context = candidateFrameTypingContext frame
     checkResult kind frame observation =
       case prepareCapture kind expected (rewriteResultExpression result) of
         CapturePrepared preparedExpression ->
@@ -103,7 +97,8 @@ advanceCandidateFrameWith prepareCapture expectedHole candidate =
           (captureBlockers kind)
           (rejectionDetails TypedHoleMismatch expected
             (rewriteResultType result) frame)
-        CaptureRejected -> CandidateFrameRejected frame
+        CaptureRejected -> CandidateFrameRejected
+          (candidateFrameRejections frame)
           (rejectionDetails RequiredChildExhausted expected Nothing frame)
       where
         result = candidateCaptureObservationResult observation

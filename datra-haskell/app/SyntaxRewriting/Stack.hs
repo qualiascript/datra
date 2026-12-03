@@ -10,8 +10,6 @@ import Data.Set (Set)
 import Data.Set qualified as Set
 import DatraLanguage.AST
   ( Expression (..), expressionChildren, traverseExpressionChildren )
-import StringExpression
-  ( TemplateSelection (..) )
 import StringInterpolation (DeclarativeCapture)
 import DatraTypes
   ( InterpretedValue
@@ -37,6 +35,8 @@ import SyntaxRewriting.Types
   , CandidateDecision (..)
   , CandidateFrameProgress (..)
   , candidateFrameRejections
+  , candidateFrameResults
+  , candidateFrameTypingContext
   , CandidateRejection
   , CandidateRejectionDetails (..)
   , CandidateSearch (..)
@@ -47,7 +47,6 @@ import SyntaxRewriting.Types
   , HeldCandidate (..)
   , OrdinaryTraversal (..)
   , PreparedExpansion (..)
-  , PreparedCandidateAttempt (..)
   , ExpandedCandidate (..)
   , ExpressionPath (..)
   , RewriteNode (..)
@@ -243,10 +242,10 @@ runRewriteStack operations initialEnvironment source =
 
     searchCandidate nodeId search stack machine =
       case candidateSearchPhase search of
-        CandidatePrepared prepared -> decidePreparedCandidate nodeId
+        CandidatePrepared selected prepared captureRejections ->
+          decidePreparedCandidate nodeId
           (search { candidateSearchPhase = CandidateCapturing Nothing })
-          (preparedCandidateSelected prepared)
-          (preparedCandidateExpansion prepared)
+          selected prepared captureRejections
           stack machine
         CandidateCapturing frame -> captureCandidate nodeId search frame
           stack machine
@@ -267,14 +266,14 @@ runRewriteStack operations initialEnvironment source =
                 (stackExpectedHole operations continuation candidate)
                 candidate frame
           in case progress of
-                CandidateFrameNeedsChild progressed _ _ childSource ->
+                CandidateFrameNeedsChild progressed childSource ->
                   allocateChildFrom (candidateContinuationScope
                     (candidateFrameContinuation progressed)) nodeId
                     (SearchCandidates search
                       { candidateSearchPhase = CandidateCapturing
                           (Just progressed) }) childSource
                     stack machine
-                CandidateFrameNeedsTerminal progressed _ _ terminalSource -> do
+                CandidateFrameNeedsTerminal progressed terminalSource -> do
                   let progressedEnvironment = candidateContinuationScope
                         (candidateFrameContinuation progressed)
                   rawTerminalResult <- stackFinalizeOrdinary operations
@@ -305,10 +304,9 @@ runRewriteStack operations initialEnvironment source =
                   in run (maybe stack (: stack)
                         (rewriteNodeParent (nodeAt nodeId registered)))
                       registered
-                CandidateFrameRejected rejectedFrame details ->
+                CandidateFrameRejected captureRejections details ->
                   let rejection = stackCandidateRejection operations
-                        environment details
-                        (candidateFrameRejections rejectedFrame)
+                        environment details captureRejections
                       advancedSearch = search
                         { candidateSearchRemaining = drop 1
                             (candidateSearchRemaining search)
@@ -320,31 +318,30 @@ runRewriteStack operations initialEnvironment source =
                         { rewriteNodeState = NodeReady
                             (SearchCandidates advancedSearch) }) machine
                   in run (nodeId : stack) advanced
-                CandidateFrameComplete completedContinuation typingContext
-                    captureResults captureRejections -> do
-                  let rewrittenCaptures =
-                        map rewriteResultExpression captureResults
+                CandidateFrameComplete completedFrame -> do
+                  let completedContinuation = candidateFrameContinuation
+                        completedFrame
+                      typingContext = candidateFrameTypingContext completedFrame
+                      captureResults = candidateFrameResults completedFrame
+                      captureRejections = candidateFrameRejections completedFrame
                       completedEnvironment = candidateContinuationScope
                         completedContinuation
-                      selection = (structuralCandidateSelection candidate)
-                        { templateSelectionCaptures = rewrittenCaptures }
                       selected = SelectedCandidate
                         { selectedStructuralCandidate = candidate
-                            { structuralCandidateSelection = selection }
                         , selectedCaptures = captureResults
                         , selectedReturnType = stackCandidateReturn operations
                             completedEnvironment candidate captureResults
                               typingContext
                         , selectedTypingContext = typingContext
                         , selectedContinuation = completedContinuation
-                        , selectedCaptureRejections = captureRejections
                         }
                       prepared = stackPrepareCandidate operations
                         completedEnvironment selected
                   decidePreparedCandidate nodeId search selected prepared
-                    stack machine
+                    captureRejections stack machine
 
-    decidePreparedCandidate nodeId search staleSelected prepared stack machine =
+    decidePreparedCandidate nodeId search staleSelected prepared
+        captureRejections stack machine =
           let candidateEnvironment = candidateContinuationScope
                 (selectedContinuation staleSelected)
               candidate = selectedStructuralCandidate staleSelected
@@ -355,10 +352,8 @@ runRewriteStack operations initialEnvironment source =
                     (selectedTypingContext staleSelected)
                 }
               preparedSearch = search
-                { candidateSearchPhase = CandidatePrepared PreparedCandidateAttempt
-                    { preparedCandidateSelected = selected
-                    , preparedCandidateExpansion = prepared
-                    }
+                { candidateSearchPhase = CandidatePrepared selected prepared
+                    captureRejections
                 }
               held selectedFallback selectedBlockers = HeldCandidate
                 preparedSearch selectedBlockers
@@ -418,8 +413,7 @@ runRewriteStack operations initialEnvironment source =
         (heldCandidateSearch held) of
       CandidateCapturing (Just frame) -> candidateFrameRejections frame
       CandidateCapturing Nothing -> []
-      CandidatePrepared prepared -> selectedCaptureRejections
-        (preparedCandidateSelected prepared)
+      CandidatePrepared _ _ captureRejections -> captureRejections
 
     continueAfterCandidates nodeId rejections stack machine =
       let node = nodeAt nodeId machine
@@ -763,16 +757,14 @@ runRewriteStack operations initialEnvironment source =
                                   (candidateFrameContinuation capturing)
                             })
                           frame)
-                      CandidatePrepared prepared -> CandidatePrepared
-                        prepared
-                          { preparedCandidateSelected =
-                              let selected = preparedCandidateSelected prepared
-                              in selected
-                                { selectedContinuation =
-                                    rebaseCandidateContinuation environment
-                                      (selectedContinuation selected)
-                                }
-                          }
+                      CandidatePrepared selected prepared rejections ->
+                        CandidatePrepared
+                          selected
+                            { selectedContinuation =
+                                rebaseCandidateContinuation environment
+                                  (selectedContinuation selected)
+                            }
+                          prepared rejections
                   }
             in node
             { rewriteNodeEnvironment = environment

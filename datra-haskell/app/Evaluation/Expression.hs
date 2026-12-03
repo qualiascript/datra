@@ -2635,13 +2635,12 @@ dynamicDependentDeclarationProjection reduction familyCaptured captured resolvin
           evaluateDependentDeclarationPayload
             reduction captured resolving
             (dependentDeclarationImplementation declaration)
-            [] [] (preparedDeclarationTemplate branch)
+            [] [] [] (preparedDeclarationTemplate branch)
       | otherwise = declarationFamilyFunction name branch
 
     declarationFamilyFunction name branch = do
       let captures = preparedDeclarationCaptures branch
-          schema = orderedArgumentSchema 2
-            (map (preparedDependentSlotArgumentSchema False) captures)
+          schema = preparedDependentSlotsArgumentSchema captures
           template = preparedDeclarationTemplate branch
           implementation = dependentDeclarationImplementation declaration
           prepare argument = do
@@ -2654,7 +2653,7 @@ dynamicDependentDeclarationProjection reduction familyCaptured captured resolvin
             evaluateDependentDeclarationPayload
               activeReduction captured resolving
               implementation
-              captures values template
+              captures values (functionPreparedBindings prepared) template
           invoke _ activeReduction prepared = do
             payload <- evaluatePrepared activeReduction prepared
             pure (EvaluatedFunctionInvocation payload Nothing)
@@ -2940,8 +2939,11 @@ evaluateDependentDeclarationMemberActive
   -> Either InterpretingError NamedMember
 evaluateDependentDeclarationMemberActive reduction captured resolving declaration
     evaluatedCaptures template name values = do
+  (prepared, bindings) <- prepareDependentSlotValues evaluatedCaptures values
+  preparedValues <- captureWitnesses (length evaluatedCaptures) prepared
   payload <- evaluateDependentDeclarationPayload
-    reduction captured resolving implementation evaluatedCaptures values template
+    reduction captured resolving implementation evaluatedCaptures preparedValues
+      bindings template
   pure (NamedMember name
     (applyCanonicalValueDeclaration declaration evaluatedCaptures payload))
   where
@@ -2954,11 +2956,11 @@ evaluateDependentDeclarationPayload
   -> Expression
   -> [PreparedDependentSlot]
   -> [InterpretedValue]
+  -> [(String, InterpretedValue)]
   -> EvaluatedStringTemplate
   -> Either InterpretingError InterpretedValue
 evaluateDependentDeclarationPayload reduction captured resolving implementation
-    evaluatedCaptures values template = do
-  bindings <- dependentDeclarationBindings evaluatedCaptures values
+    evaluatedCaptures values bindings template = do
   supplied <- makeArgumentativeMap values
   let contextualArgument = do
         members <- traverse contextualCapture
@@ -2995,17 +2997,6 @@ evaluateDependentDeclarationPayload reduction captured resolving implementation
       where
         captureName = preparedDependentSlotName capture
         schema = preparedDependentSlotTarget capture
-
-dependentDeclarationBindings
-  :: [PreparedDependentSlot]
-  -> [InterpretedValue]
-  -> Either InterpretingError [(String, InterpretedValue)]
-dependentDeclarationBindings slots values = do
-  let supplied = makeAtlasMap 2 values
-      schema = orderedArgumentSchema 2
-        (map (preparedDependentSlotArgumentSchema False) slots)
-  (_, bindings) <- overloadArgumentSchemaComplete schema supplied
-  pure bindings
 
 attachDeclarationSyntax
   :: EvaluatedStringTemplate

@@ -24,13 +24,13 @@ module SyntaxRewriting.Types
   , CompletedCandidateCapture (..)
   , candidateFrameNextIndex
   , candidateFrameTypingContext
+  , candidateFrameResults
   , candidateFrameRejections
   , CandidateFrameProgress (..)
   , CandidateRejectionReason (..)
   , CandidateRejectionDetails (..)
   , CandidateRejection (..)
   , RewriteResult (..)
-  , PreparedCandidateAttempt (..)
   , CandidateSearchPhase (..)
   , CandidateSearch (..)
   , OrdinaryTraversal (..)
@@ -95,7 +95,6 @@ data SelectedCandidate = SelectedCandidate
   , selectedReturnType :: Maybe InterpretedValue
   , selectedTypingContext :: CandidateTypingContext
   , selectedContinuation :: CandidateContinuation
-  , selectedCaptureRejections :: [CandidateRejection]
   }
 
 data PreparedExpansion = PreparedExpansion
@@ -240,6 +239,10 @@ candidateFrameTypingContext = CandidateTypingContext
   . map completedCandidateCaptureEvidence
   . candidateFrameCompletedCaptures
 
+candidateFrameResults :: CandidateFrame -> [RewriteResult]
+candidateFrameResults = map completedCandidateCaptureResult
+  . candidateFrameCompletedCaptures
+
 candidateFrameRejections :: CandidateFrame -> [CandidateRejection]
 candidateFrameRejections frame =
   concatMap completedCandidateCaptureRejections
@@ -250,24 +253,16 @@ candidateFrameRejections frame =
 data CandidateFrameProgress
   = CandidateFrameNeedsChild
       CandidateFrame
-      Int
-      DeclarativeCapture
       Expression
   | CandidateFrameNeedsTerminal
       CandidateFrame
-      Int
-      DeclarativeCapture
       Expression
   | CandidateFrameDeferred
       CandidateFrame
       [Expression]
       CandidateRejectionDetails
-  | CandidateFrameRejected CandidateFrame CandidateRejectionDetails
-  | CandidateFrameComplete
-      CandidateContinuation
-      CandidateTypingContext
-      [RewriteResult]
-      [CandidateRejection]
+  | CandidateFrameRejected [CandidateRejection] CandidateRejectionDetails
+  | CandidateFrameComplete CandidateFrame
 
 data CandidateRejectionDetails = CandidateRejectionDetails
   { candidateRejectionDeclarationBranch
@@ -302,12 +297,10 @@ data CandidateSearch = CandidateSearch
 
 data CandidateSearchPhase
   = CandidateCapturing (Maybe CandidateFrame)
-  | CandidatePrepared PreparedCandidateAttempt
-
-data PreparedCandidateAttempt = PreparedCandidateAttempt
-  { preparedCandidateSelected :: SelectedCandidate
-  , preparedCandidateExpansion :: PreparedExpansion
-  }
+  | CandidatePrepared
+      SelectedCandidate
+      PreparedExpansion
+      [CandidateRejection]
 
 data OrdinaryTraversal = OrdinaryTraversal
   { ordinaryTraversalCursor :: Int
