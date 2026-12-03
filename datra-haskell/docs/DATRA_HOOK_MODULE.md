@@ -7,9 +7,16 @@ presentation enforce their boundaries in data types. The remaining migration
 must delete recovery through rendered strings, expression equality, arbitrary
 scope salts, hidden IO, and speculative whole-attempt restarts.
 
-The production acceptance path is `libs/std.datra`. Interpreter tests which
-require the standard library may fail while library loading is under repair;
-that failure is not supported behavior and must not be asserted by tests.
+The production acceptance target is exact: `libs/std.datra` must load and
+advance until the intentionally unresolved `let_body` declaration fails.
+Interpreter tests which require the standard library may fail while library
+loading is under repair, but an earlier parser, loader, presentation, or
+evaluation failure is a regression and must not be asserted by tests.
+
+Removing stale paths is required work, not a follow-up optimization. A cutover
+is incomplete while compatibility aliases, duplicated rematerialization,
+render-derived semantic recovery, superseded state representations, or tests
+for deleted behavior remain reachable.
 
 ## Required invariants
 
@@ -129,6 +136,11 @@ Audit hardcoded identifier strings as suspected stale semantics. Text is valid
 only when it is source syntax or a true textual monoid identity; runtime type
 selection must use typed constructors and capabilities.
 
+The stack cutover does not by itself unlock deletion of these presentation
+paths. They depend on typed observation results and canonical presentation
+ownership. Until those land, keep the boundary explicit and do not add another
+renderer-backed compatibility route.
+
 ### Dependent slot duplication
 
 Finish the prepared-slot cutover by making declaration calls and dependent
@@ -152,19 +164,14 @@ module preparation, and evaluation. Then delete:
 Move bundled library reads out of `requiredBundledLibrarySource`'s hidden
 `unsafePerformIO` cache and into explicit runtime/module initialization.
 
-### Generic binders
-
-Generic binder introduction remains broken for declarations such as `public`.
-Keep this marked as a known parser/evaluator boundary; do not broaden the
-current refactor to diagnose it until deterministic state and standard-library
-loading are stable.
-
 ### Legacy renderer
 
-Leave renderer deletion until the scheduler, deterministic-state, slot, and
-typed-presentation cutovers are complete. Then migrate remaining canonical
-value producers and delete `Rendering.LegacyCanonical`, its recursive
-allowlist, selection algebra, tests, and all production imports.
+Legacy renderer deletion is required for this goal. Sequence it after the
+scheduler, deterministic-state, slot, and typed-presentation cutovers so every
+legitimate value has an owned replacement. Then delete
+`Rendering.LegacyCanonical`, its recursive allowlist, selection algebra,
+compatibility tests, and all production imports. The goal is not complete while
+any legacy presentation path remains reachable.
 
 ## Implementation order
 
@@ -178,7 +185,6 @@ allowlist, selection algebra, tests, and all production imports.
 5. Remove render/parse semantic recovery from `Evaluation.Expression`.
 6. Finish the shared prepared-slot protocol and delete reconstructed schemas.
 7. Migrate canonical presentation owners and remove the legacy renderer.
-8. Revisit generic binder creation after the preceding boundaries are stable.
 
 ## Required gates
 
@@ -206,3 +212,6 @@ all scope effects are explicit, dependent slots share one semantic protocol,
 evaluation contains no render/parse recovery, every Datra value has owned
 canonical presentation, the legacy renderer is gone, bundled-library IO is
 explicit, and `libs/std.datra` reaches the next genuine semantic boundary.
+The required boundary for this goal is the intentional `let_body` failure.
+No stale implementation or compatibility path superseded during the refactor
+may remain.
