@@ -157,6 +157,7 @@ makeSkip =
       })
     (interpretedAtlasMapFederation payload)
     TotalInterpretedMap
+    IndeterminateInterpretedMapLength
     semantics
   where
     payload = makeFormulation 0

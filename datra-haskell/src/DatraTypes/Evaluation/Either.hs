@@ -392,6 +392,7 @@ rawEither left right =
     (PrimitiveAtlasMapFederation
       (EitherAtlasMapFederation alternatives))
     NonTotalInterpretedMap
+    DefinedInterpretedMapLength
     (EitherSemantics
       (interpretedSemantics left)
       (interpretedSemantics right))

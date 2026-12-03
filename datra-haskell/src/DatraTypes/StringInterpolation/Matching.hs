@@ -18,7 +18,6 @@ import DatraLanguage.AST
 import DatraLanguage.AST.Source (renderLogicalSourceExpression)
 import StringInterpolation
   ( DeclarativeMatcherPlan (..)
-  , DeclarativeCaptureSlot
   , IdentifierApplicationPattern (..)
   , LiteralExpressionPattern (..)
   , LiteralExpressionPatternPart (..)
@@ -32,19 +31,19 @@ newtype ExpressionParser = ExpressionParser
 
 -- | The common result produced only after one concrete matcher mode succeeds.
 -- Capture membership and generic inference have not yet run.
-data DeclarativeMatch = DeclarativeMatch
+data DeclarativeMatch capture = DeclarativeMatch
   { declarativeMatchSelection
       :: TemplateSelection Expression Expression
   , declarativeMatchCaptures
-      :: [(DeclarativeCaptureSlot, Expression)]
+      :: [(capture, Expression)]
   , declarativeMatchRemaining :: [Expression]
   }
 
 enumerateDeclarativeMatcherSelections
   :: ExpressionParser
-  -> DeclarativeMatcherPlan
+  -> DeclarativeMatcherPlan capture
   -> Expression
-  -> [DeclarativeMatch]
+  -> [DeclarativeMatch capture]
 enumerateDeclarativeMatcherSelections parser matcher expressionValue =
   case matcher of
     IdentifierApplicationMatcher patternValue ->
@@ -53,9 +52,9 @@ enumerateDeclarativeMatcherSelections parser matcher expressionValue =
       matchLiteralExpression parser patternValue expressionValue
 
 matchIdentifierApplication
-  :: IdentifierApplicationPattern
+  :: IdentifierApplicationPattern capture
   -> Expression
-  -> [DeclarativeMatch]
+  -> [DeclarativeMatch capture]
 matchIdentifierApplication patternValue expressionValue =
   [ DeclarativeMatch
       (TemplateSelection selected [captured])
@@ -71,9 +70,9 @@ matchIdentifierApplication patternValue expressionValue =
 
 matchLiteralExpression
   :: ExpressionParser
-  -> LiteralExpressionPattern DeclarativeCaptureSlot
+  -> LiteralExpressionPattern capture
   -> Expression
-  -> [DeclarativeMatch]
+  -> [DeclarativeMatch capture]
 matchLiteralExpression parser patternValue expressionValue =
   [ declarativeMatch selected captures remaining
   | (selected, remaining) <- applicationSelections expressionValue
@@ -82,17 +81,17 @@ matchLiteralExpression parser patternValue expressionValue =
 
 declarativeMatch
   :: Expression
-  -> [(DeclarativeCaptureSlot, Expression)]
+  -> [(capture, Expression)]
   -> [Expression]
-  -> DeclarativeMatch
+  -> DeclarativeMatch capture
 declarativeMatch selected captures remaining = DeclarativeMatch
   (TemplateSelection selected (map snd captures)) captures remaining
 
 literalExpressionCaptures
   :: ExpressionParser
-  -> LiteralExpressionPattern DeclarativeCaptureSlot
+  -> LiteralExpressionPattern capture
   -> Expression
-  -> [[(DeclarativeCaptureSlot, Expression)]]
+  -> [[(capture, Expression)]]
 literalExpressionCaptures _
     (LiteralExpressionPattern [LiteralExpressionPatternCapture kind]) source =
   [[(kind, source)]]
@@ -116,7 +115,7 @@ literalExpressionCaptures parser (LiteralExpressionPattern parts) source =
 decodeCapture
   :: Applicative f
   => ExpressionParser
-  -> DeclarativeCaptureSlot
+  -> capture
   -> String
   -> f [Expression]
 decodeCapture parser _ captured = pure (captureExpressions captured)

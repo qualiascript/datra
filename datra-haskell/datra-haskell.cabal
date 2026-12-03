@@ -149,7 +149,6 @@ library
         SpecificationOperator
         DatraLanguage.Diagnostics
         DatraLanguage.Diagnostics.Application
-        DatraLanguage.Diagnostics.Interpreter
         DatraLanguage.Diagnostics.Locales.English
         DatraLanguage.Diagnostics.Locales.Romanian
         DatraLanguage.Diagnostics.Localization

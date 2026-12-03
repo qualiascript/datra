@@ -16,6 +16,7 @@ import Datra.TestSupport
   , evaluateClosedLocatedExpression
   , evaluateClosedWithDeclarations
   , evaluateWithModules
+  , renderInterpretedValue
   , renderSemanticValue
   , runProgram
   )
@@ -46,7 +47,11 @@ import DatraLanguage.AST.Syntax
   )
 import DatraLanguage.AST.Syntax qualified as AST
 import DatraTypes
-  ( InterpretedValue
+  ( AtlasMapFederationOperation (..)
+  , AtlasMapFederationRefutation (..)
+  , AtlasMapFederationUncertainty (..)
+  , FunctionFailure (..)
+  , InterpretedValue
   , InterpretedValueKind (..)
   , InterpretingError (..)
   , interpretedExplicitOrdinal
@@ -75,16 +80,8 @@ import DatraTypes.Scope
 import Evaluation.Scope (sourceDependentDeclarationBinding)
 import Evaluation.Scope.DependentDeclarations
   ( dependentDeclarationsForValue )
-import DatraLanguage.Diagnostics.Interpreter
-  ( AtlasMapFederationOperation (..)
-  , AtlasMapFederationRefutation (..)
-  , AtlasMapFederationUncertainty (..)
-  , FunctionFailure (..)
-  )
 import Rendering
-  ( PresentationFailure (..)
-  , SelectedPresentation (..)
-  , renderInterpretedValue
+  ( SelectedPresentation (..)
   , renderInterpretedValueResult
   , selectValuePresentation
   )
@@ -2551,10 +2548,13 @@ testPresentationBoundary = do
       _ -> False)
   assert "closed blocks have typed presentation failure"
     (selectValuePresentation block
-      == Left (PresentationUnavailable Types.ExpressionBlockValueKind))
+      == Left
+        (TemporaryCanonicalPresentationUnavailable
+          Types.ExpressionBlockValueKind))
   assert "legacy compounds reject an unavailable nested value"
     (case selectValuePresentation containingBlock of
-      Left (PresentationUnavailable Types.MapValueKind) -> True
+      Left (TemporaryCanonicalPresentationUnavailable Types.MapValueKind) ->
+        True
       _ -> False)
   assert "source declarations use the narrow val evaluation rule"
     (case selectedVal of

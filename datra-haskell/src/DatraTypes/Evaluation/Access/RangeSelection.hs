@@ -46,14 +46,14 @@ data AccessSource = AccessSource
   }
 
 accessSource :: InterpretedValue -> AccessSource
-accessSource value =
-  case interpretedForm value of
+accessSource value
+  | Just _ <- dependentDeclarationBranchApplication value = ordinarySource []
+  | otherwise = case interpretedForm value of
     NeverForm -> ordinarySource []
     PrimitiveTypeForm _ -> ordinarySource []
     FunctionForm _ -> ordinarySource []
     ExpressionBlockForm _ -> ordinarySource []
     ExpressionBlockTypeForm -> ordinarySource []
-    DependentDeclarationBranchForm _ -> ordinarySource []
     RangeForm valueRange ->
       rangeSource [evaluatedDescribedRange valueRange]
     NaturalRangeForm valueRange ->
@@ -65,6 +65,7 @@ accessSource value =
         [evaluatedDescribedRange
           (valuedNaturalRangeAsEvaluatedRange valueRange)]
     IntegerForm _ -> ordinarySource []
+    IntegerLimitForm _ -> semanticAccessSource (interpretedSemantics value)
     IntegerRangeForm _ -> rangeSource []
     ValuedIntegerRangeForm _ -> rangeSource []
     BooleanForm _ -> ordinarySource []

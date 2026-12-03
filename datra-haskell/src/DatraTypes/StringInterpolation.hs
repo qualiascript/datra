@@ -6,14 +6,12 @@ module StringInterpolation
   ( DeclarativeMatcherPlan (..)
   , IdentifierApplicationPattern (..), LiteralExpressionPattern (..)
   , LiteralExpressionPatternPart (..)
-  , DeclarativeCaptureSlot (..)
   , DeclarativeCapture (..)
   , StringInterpolationTemplate, StringTemplateInterpolation (..)
   , StringExpression (..)
   , TemplateSelection (..)
   , identifierExpressionMatchingBranches
   , declarationBranchMatcherPlan
-  , declarationBranchCaptures
   , declarationBranchDescriptorExpression
   , declarationBranchApplication
   , literalExpressionPattern
@@ -35,15 +33,15 @@ import StringExpression
   )
 import StringInterpolation.Exact (matchesExactSkeleton)
 
-data DeclarativeMatcherPlan
-  = IdentifierApplicationMatcher IdentifierApplicationPattern
+data DeclarativeMatcherPlan capture
+  = IdentifierApplicationMatcher (IdentifierApplicationPattern capture)
   | LiteralExpressionMatcher
-      (LiteralExpressionPattern DeclarativeCaptureSlot)
+      (LiteralExpressionPattern capture)
   deriving (Eq, Show)
 
-data IdentifierApplicationPattern = IdentifierApplicationPattern
+data IdentifierApplicationPattern capture = IdentifierApplicationPattern
   { identifierApplicationHead :: Expression
-  , identifierApplicationOperand :: DeclarativeCaptureSlot
+  , identifierApplicationOperand :: capture
   }
   deriving (Eq, Show)
 
@@ -56,9 +54,6 @@ data LiteralExpressionPatternPart capture
   = LiteralExpressionPatternLiteral String
   | LiteralExpressionPatternCapture capture
   deriving (Eq, Show)
-
-newtype DeclarativeCaptureSlot = DeclarativeCaptureSlot Int
-  deriving (Eq, Ord, Show)
 
 data DeclarativeCapture
   = AnyExpressionCapture
@@ -73,31 +68,16 @@ data DeclarativeCapture
 -- semantics and is safe to discard after candidate enumeration.
 declarationBranchMatcherPlan
   :: DependentDeclarationBranch
-  -> DeclarativeMatcherPlan
+  -> DeclarativeMatcherPlan DeclarativeCapture
 declarationBranchMatcherPlan branch =
   case dependentDeclarationBranchSimpleIdentifier branch of
     Just name -> IdentifierApplicationMatcher
       (IdentifierApplicationPattern
         (IdentifierReference name)
-        (DeclarativeCaptureSlot 0))
+        AnyExpressionCapture)
     Nothing -> LiteralExpressionMatcher
       (literalExpressionPattern
         (dependentDeclarationBranchTemplate branch))
-
-declarationBranchCaptures
-  :: DependentDeclarationBranch
-  -> [DeclarativeCapture]
-declarationBranchCaptures branch =
-  case dependentDeclarationBranchSimpleIdentifier branch of
-    Just _ -> [AnyExpressionCapture]
-    Nothing ->
-      [ captureDescriptor expressionValue
-      | StringTemplateInterpolation expressionValue <-
-          dependentDeclarationBranchTemplate branch
-      , case expressionValue of
-          AsciiStringLiteral {} -> False
-          _ -> True
-      ]
 
 -- | The existing callable surface of a declaration branch. Simple names are
 -- ordinary identifier references. Dependent templates resolve their branch
@@ -131,18 +111,16 @@ declarationBranchApplication branch captures = case captures of
 
 literalExpressionPattern
   :: [StringTemplateInterpolation Expression]
-  -> LiteralExpressionPattern DeclarativeCaptureSlot
-literalExpressionPattern = LiteralExpressionPattern . snd . foldl part (0, [])
+  -> LiteralExpressionPattern DeclarativeCapture
+literalExpressionPattern = LiteralExpressionPattern . foldMap part
   where
-    part (slot, parts) (StringTemplateInterpolation expressionValue) =
+    part (StringTemplateInterpolation expressionValue) =
       case expressionValue of
         AsciiStringLiteral literal ->
-          (slot, parts <> [LiteralExpressionPatternLiteral literal])
+          [LiteralExpressionPatternLiteral literal]
         _ ->
-          ( slot + 1
-          , parts <>
-              [LiteralExpressionPatternCapture (DeclarativeCaptureSlot slot)]
-          )
+          [LiteralExpressionPatternCapture
+            (captureDescriptor expressionValue)]
 
 -- | Retain exactly the alternatives whose literal components can consume the
 -- requested identifier. Interpolations remain unevaluated wildcards here;

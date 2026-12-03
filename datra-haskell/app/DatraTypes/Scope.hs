@@ -51,8 +51,6 @@ data DependentDeclarationBinding = DependentDeclarationBinding
   , dependentDeclarationBindingModifiers :: [DeclarationModifier]
   , dependentDeclarationBindingImplementation
       :: DependentDeclarationImplementation
-  , dependentDeclarationBindingDefinition
-      :: Maybe (Scope, Maybe Expression, Expression)
   }
 
 -- | A declaration occurrence closes one binding over the ordinary and family

@@ -26,9 +26,9 @@ import Evaluation.Scope.DependentDeclarations
 installPreparedModules
   :: PreparedModules
   -> Scope
-  -> Either InterpretingError Scope
+  -> Scope
 installPreparedModules (PreparedModules modules) base =
-  Right (foldl install base modules)
+  foldl install base modules
   where
     install scope prepared = extendImportedDependentDeclarations
       PreferentialImport
@@ -58,7 +58,6 @@ prepareModule mode base (ModuleSource path expression) = do
         ModuleRequiresIdentifierBinderFederation)
   pure PreparedModule
     { preparedModuleIdentity = path
-    , preparedModuleImportMode = mode
     , preparedModuleDeclarations = selected
     }
 

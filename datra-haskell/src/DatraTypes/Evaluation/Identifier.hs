@@ -11,12 +11,8 @@ module Evaluation.Identifier
   , privateSimpleIdentifier
   , privateIdentifierUnderlying
   , simpleIdentifierTypeValue
-  , integerComplementValue
   , inferredIdentifierAssignmentValue
   , identifierStringProjectionValue
-  , definitionMarker
-  , withTrailingIdentifierMarker
-  , hasTrailingIdentifierMarker
   ) where
 
 import AtlasMapFederationExpression
@@ -28,13 +24,7 @@ import AtlasMapFederationExpression
 import Evaluation.Construction (makeAsciiString)
 import Evaluation.Error (InterpretingError)
 import Evaluation.Value
-import DatraOrdinal (finiteOrdinal, naturalAtOrdinal)
 import DatraLanguage.Identifier (isPrivateIdentifier)
-
--- | Compiler-owned metadata identifying a declaration whose binding cannot
--- be replaced inconsistently by an overlapping declaration.
-definitionMarker :: String
-definitionMarker = "def"
 
 evaluatedIdentifierType
   :: InterpretedValue
@@ -167,13 +157,6 @@ simpleIdentifierTypeValue identifierString underlying =
     True
     underlying
 
--- | The ordinary Datra value selecting the complemented half of Int/IntLimit.
--- Numerical construction depends on this typed constructor, not on its
--- identifier spellings.
-integerComplementValue :: InterpretedValue
-integerComplementValue =
-  simpleIdentifierTypeValue "Just" (makeAsciiString "Complement")
-
 -- | An inferred assignment may bind a non-total value such as a type.  Its
 -- federation remains the dependent argument family, while its canonical
 -- presentation records that the value was explicitly supplied.
@@ -193,52 +176,6 @@ inferredIdentifierAssignmentValue identifierString underlying =
       Nothing
       True
       underlying)
-
--- | Append compiler-owned metadata to an identifier's map view without
--- changing the identifier's denotation, callable form, or federation. The
--- metadata lives at the final index so import code can inspect it without
--- relying on rendered canonical syntax.
-withTrailingIdentifierMarker :: String -> InterpretedValue -> InterpretedValue
-withTrailingIdentifierMarker marker value
-  | hasTrailingIdentifierMarker marker value = value
-  | otherwise = marked
-  where
-    marked = value
-      { interpretedMap = markedMap
-      , interpretedTotalAtlasMap =
-          case interpretedTotalAtlasMap value of
-            Just _ -> Just (InterpretedTotalAtlasMap markedMap)
-            Nothing -> Nothing
-      }
-    markerValue = makeAsciiString marker
-    sourceMap = interpretedMap value
-    markedMap = sourceMap
-      { interpretedMapPageCardinality =
-          interpretedMapPageCardinality sourceMap + 1
-      , interpretedMapFinalValues = markedFinalValues
-      , interpretedMapCheckedValueAt =
-          Right . ordinalOrderedValueAt markedFinalValues
-      , interpretedMapComponents =
-          interpretedMapComponents sourceMap
-            <> [interpretedSemantics markerValue]
-      }
-    markedFinalValues = appendOrdinalOrderedValues
-      (interpretedMapFinalValues sourceMap)
-      (singletonOrdinalOrderedValues markerValue)
-
-hasTrailingIdentifierMarker :: String -> InterpretedValue -> Bool
-hasTrailingIdentifierMarker marker value =
-  case naturalAtOrdinal (interpretedMapFinalOrderType valueMap) of
-    Just count
-      | count > 0
-      , Just finalValue <- interpretedMapValueAt
-          valueMap (finiteOrdinal (count - 1)) ->
-          case interpretedForm finalValue of
-            AsciiStringForm found -> found == marker
-            _ -> False
-    _ -> False
-  where
-    valueMap = interpretedMap value
 
 identifierStringProjectionValue
   :: EvaluatedDependentArgumentType
@@ -268,6 +205,7 @@ identifierStringProjectionValue evaluated = value
         (IdentifierStringProjectionForm evaluated)
         (IdentifierStringProjectionAtlasMapFederation evaluated)
         isTotal
+        IndeterminateInterpretedMapLength
         resultMap
         semantics
 
@@ -318,6 +256,7 @@ makeDependentArgumentTypeValue
         (DependentArgumentTypeForm evaluated)
         (DependentArgumentTypeAtlasMapFederation evaluated)
         isTotal
+        DefinedInterpretedMapLength
         valueMap
         semantics
     value = base
@@ -331,10 +270,12 @@ makeEvaluatedIdentifierValue
   -> ValueForm
   -> InterpretedAtlasMapFederationPrimitive
   -> Bool
+  -> InterpretedValueLength
   -> InterpretedMap
   -> ValueSemantics
   -> InterpretedValue
-makeEvaluatedIdentifierValue canonicalType form primitive isTotal valueMap semantics =
+makeEvaluatedIdentifierValue canonicalType form primitive isTotal
+    lengthCapability valueMap semantics =
   makeInterpretedValue
     canonicalType
     form
@@ -346,4 +287,5 @@ makeEvaluatedIdentifierValue canonicalType form primitive isTotal valueMap seman
     (if isTotal
       then TotalInterpretedMap
       else NonTotalInterpretedMap)
+    lengthCapability
     semantics

@@ -57,6 +57,7 @@ data SyntaxRewriteFailure
   | OverlappingDependentDeclarations String String
   | InvalidDependentDeclarationModifiers [String] [String]
   | ScopedSourceOpenFailed Expression InterpretingError
+  | SyntaxPresentationFailed InterpretingError
   | RejectedSyntaxCandidates [DatraError CandidateRejectionReport]
   deriving (Eq, Show)
 

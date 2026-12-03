@@ -47,8 +47,8 @@ standardLibraryScope visibility salt = case visibility of
   where
     install preparedModule = do
       prepared <- preparedModule
-      installPreparedModules
-        (PreparedModules [prepared]) (rootScope salt)
+      pure (installPreparedModules
+        (PreparedModules [prepared]) (rootScope salt))
 
 preparedStandardLibrary :: Either InterpretingError PreparedModule
 preparedStandardLibrary = prepareStandardLibrary UnqualifiedModuleImport

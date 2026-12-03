@@ -10,7 +10,6 @@ import DatraTypes
   , interpretedCanonicalResult
   , toStringValue
   )
-import Rendering (renderInterpretedValue)
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit
   ( Assertion

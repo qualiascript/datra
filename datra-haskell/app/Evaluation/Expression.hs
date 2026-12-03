@@ -16,9 +16,8 @@ module Evaluation.Expression
   , syntaxExpressionType
   ) where
 
-import Data.Bifunctor qualified as Bifunctor
 import Data.Char (isSpace)
-import Data.List (nub, nubBy)
+import Data.List (nubBy)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Maybe (isJust)
@@ -81,9 +80,7 @@ import DatraTypes.FunctionType
   , prepareGenericExpression
   )
 import Rendering
-  ( renderInterpretedValue
-  , renderInterpretedValueResult
-  )
+  ( renderInterpretedValueResult )
 import Evaluation.Scope.GenericProtection
 import Evaluation.Scope.Protection
 import StringInterpolation
@@ -455,7 +452,7 @@ evaluateWithExpression
   -> WithExpression
   -> Either InterpretingError InterpretedValue
 evaluateWithExpression reduction scope resolving withExpression = do
-  let operands = nub (withExpressionOperands withExpression)
+  let operands = withExpressionOperands withExpression
       evaluate operand = do
         value <- evalInScopeWith reduction scope resolving operand
         case interpretedExpressionBlock value of
@@ -1896,12 +1893,14 @@ compileLookupCaptureFamily template =
         case [capture | capture <- captures
               , Nothing <- [ordinalIndexedValueFamily
                   (captureBound capture)]] of
-          capture : _ -> Left (LookupCaptureHasNoGenericMapView
-            (captureIndex capture)
-            (renderInterpretedValue (captureSchema capture)))
-          [] -> Left (LookupCaptureHasNoGenericMapView
-            0 (renderInterpretedValue
-              (makeAtlasMap 2 (map captureBound captures))))
+          capture : _ -> do
+            rendered <- renderInterpretedValueResult (captureSchema capture)
+            Left (LookupCaptureHasNoGenericMapView
+              (captureIndex capture) rendered)
+          [] -> do
+            rendered <- renderInterpretedValueResult
+              (makeAtlasMap 2 (map captureBound captures))
+            Left (LookupCaptureHasNoGenericMapView 0 rendered)
   where
     captures = templateCaptures template
 
@@ -1950,9 +1949,7 @@ renderDeclarationDescriptorKey template =
 renderSemanticValue
   :: InterpretedValue
   -> Either InterpretingError String
-renderSemanticValue = Bifunctor.first
-  (const InjectiveValueConstructionNotImplemented)
-  . renderInterpretedValueResult
+renderSemanticValue = renderInterpretedValueResult
 
 captureWitnesses
   :: Int
@@ -2540,20 +2537,21 @@ dynamicDependentDeclarationProjection reduction familyCaptured captured resolvin
       let evaluatedCaptures = preparedDeclarationCaptures branch
           template = preparedDeclarationTemplate branch
           captureBounds = map evaluatedDeclarationCaptureBound evaluatedCaptures
-          ordinalProjection = case ordinalIndexedProductFamily captureBounds of
-            Just family ->
-              let sourceOrder = ordinalIndexedFamilyOrderType family
-                  traversal = foliageMap sourceOrder
-                  localOrder =
-                    maybe omega finiteOrdinal (naturalAtOrdinal sourceOrder)
-              in Right (NamedMapOrdinalProjection
-                localOrder
-                (memberAt evaluatedCaptures template family traversal))
-            Nothing -> Left (captureOrdinalCapabilityFailure
-              evaluatedCaptures captureBounds)
+      ordinalProjection <- case ordinalIndexedProductFamily captureBounds of
+        Just family ->
+          let sourceOrder = ordinalIndexedFamilyOrderType family
+              traversal = foliageMap sourceOrder
+              localOrder =
+                maybe omega finiteOrdinal (naturalAtOrdinal sourceOrder)
+          in Right (NamedMapOrdinalProjection
+            localOrder
+            (memberAt evaluatedCaptures template family traversal))
+        Nothing -> Left =<< captureOrdinalCapabilityFailure
+          evaluatedCaptures captureBounds
+      let
           collection
             | dependentDeclarationIsCanonicalValue declaration =
-                ordinalProjection
+                Right ordinalProjection
             | otherwise = Right (NamedMapOrdinalProjection
                 (finiteOrdinal 1)
                 (\position ->
@@ -2569,7 +2567,7 @@ dynamicDependentDeclarationProjection reduction familyCaptured captured resolvin
             traverse (evaluateSelection name) selected
       pure (NamedMapView (NamedMapProjection
         collection
-        ordinalProjection
+        (Right ordinalProjection)
         selectedMember
         (fmap (maybe False (const True))
           . flip (selectPreparedDeclaration decode) [branch])))
@@ -2582,10 +2580,13 @@ dynamicDependentDeclarationProjection reduction familyCaptured captured resolvin
                 bound = evaluatedDeclarationCaptureBound capture
           , Nothing <- [ordinalIndexedValueFamily bound]
           ] of
-        (index, schema) : _ -> LookupCaptureHasNoGenericMapView
-          index (renderInterpretedValue schema)
-        [] -> LookupCaptureHasNoGenericMapView
-          0 (renderInterpretedValue (makeAtlasMap 2 captureBounds))
+        (index, schema) : _ -> do
+          rendered <- renderInterpretedValueResult schema
+          pure (LookupCaptureHasNoGenericMapView index rendered)
+        [] -> do
+          rendered <- renderInterpretedValueResult
+            (makeAtlasMap 2 captureBounds)
+          pure (LookupCaptureHasNoGenericMapView 0 rendered)
 
     memberAt evaluatedCaptures template family traversal position = case do
         rank <- naturalAtOrdinal position
@@ -3145,36 +3146,39 @@ interpretSpecificationWith protection interpret sourceExpression targetExpressio
   case operation of
     Left
         (AtlasMapFederationOperationRefuted
-          AtlasMapFederationSpecificationHasNoMatchingMember)
-      | Just (expected, given) <- identifierAnnotationMismatch source target ->
-          Left
-            (GivenValueOutsideTypeAnnotation
-              { expectedTypeAnnotation = expected
-              , givenValue = given
-              })
+          AtlasMapFederationSpecificationHasNoMatchingMember) -> do
+      mismatch <- identifierAnnotationMismatch source target
+      case mismatch of
+        Just (expected, given) -> Left
+          (GivenValueOutsideTypeAnnotation
+            { expectedTypeAnnotation = expected
+            , givenValue = given
+            })
+        Nothing -> operation
     Left
         (AtlasMapFederationOperationRefuted
-          AtlasMapFederationSubfederationHasMissingMember)
-      | Just (expected, given) <-
-          identifierIntermediateAnnotationMismatch source target ->
-          Left
-            (IntermediateTypeAnnotationOutsideTarget
-              { expectedTargetTypeAnnotation = expected
-              , givenIntermediateTypeAnnotation = given
-              })
+          AtlasMapFederationSubfederationHasMissingMember) -> do
+      mismatch <- identifierIntermediateAnnotationMismatch source target
+      case mismatch of
+        Just (expected, given) -> Left
+          (IntermediateTypeAnnotationOutsideTarget
+            { expectedTargetTypeAnnotation = expected
+            , givenIntermediateTypeAnnotation = given
+            })
+        Nothing -> operation
     result -> result
 
 identifierAnnotationMismatch
   :: InterpretedValue
   -> InterpretedValue
-  -> Maybe (String, String)
+  -> Either InterpretingError (Maybe (String, String))
 identifierAnnotationMismatch =
   identifierValueMismatch identifierGivenValue
 
 identifierIntermediateAnnotationMismatch
   :: InterpretedValue
   -> InterpretedValue
-  -> Maybe (String, String)
+  -> Either InterpretingError (Maybe (String, String))
 identifierIntermediateAnnotationMismatch =
   identifierValueMismatch identifierIntermediateValue
 
@@ -3182,17 +3186,15 @@ identifierValueMismatch
   :: (InterpretedValue -> Maybe (String, InterpretedValue))
   -> InterpretedValue
   -> InterpretedValue
-  -> Maybe (String, String)
-identifierValueMismatch givenValueFor source target = do
-  (givenString, givenValue) <- givenValueFor source
-  (expectedString, expectedValue) <- identifierExpectedValue target
-  if givenString == expectedString
-    then
-      Just
-        ( renderInterpretedValue expectedValue
-        , renderInterpretedValue givenValue
-        )
-    else Nothing
+  -> Either InterpretingError (Maybe (String, String))
+identifierValueMismatch givenValueFor source target =
+  case (givenValueFor source, identifierExpectedValue target) of
+    (Just (givenString, givenValue), Just (expectedString, expectedValue))
+      | givenString == expectedString -> do
+          expected <- renderInterpretedValueResult expectedValue
+          given <- renderInterpretedValueResult givenValue
+          pure (Just (expected, given))
+    _ -> Right Nothing
 
 identifierGivenValue
   :: InterpretedValue

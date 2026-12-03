@@ -12,6 +12,7 @@ module Datra.TestSupport
   , evaluateWithModules
   , executeWithModules
   , renderSemanticValue
+  , renderInterpretedValue
   ) where
 
 import DatraLanguage.AST (Expression)
@@ -40,9 +41,7 @@ import Interpreting.Source
   , parseDatraSourceLocatedWithModulesAndStandardLibraryVisibility
   )
 import Rendering
-  ( renderInterpretedValue
-  , renderInterpretedValueResult
-  )
+  ( renderInterpretedValueResult )
 import Test.Tasty (TestName, TestTree)
 import Test.Tasty.HUnit
   ( Assertion
@@ -102,16 +101,16 @@ evaluateWithModules
   -> Expression
   -> Either InterpretingError InterpretedValue
 evaluateWithModules modules expression = do
-  installed <- installPreparedModules modules (rootScope expression)
-  evaluateExpressionInScope installed expression
+  evaluateExpressionInScope
+    (installPreparedModules modules (rootScope expression)) expression
 
 executeWithModules
   :: PreparedModules
   -> Expression
   -> Either InterpretingError InterpretedValue
 executeWithModules modules expression = do
-  installed <- installPreparedModules modules (rootScope expression)
-  executeExpressionInScope installed expression
+  executeExpressionInScope
+    (installPreparedModules modules (rootScope expression)) expression
 
 renderSemanticValue
   :: InterpretedValue
@@ -119,6 +118,14 @@ renderSemanticValue
 renderSemanticValue = first
   (const InjectiveValueConstructionNotImplemented)
   . renderInterpretedValueResult
+
+-- Test assertions are intentionally strict: requesting presentation for an
+-- unmigrated value fails the test immediately instead of inventing text.
+renderInterpretedValue :: InterpretedValue -> String
+renderInterpretedValue value = case renderInterpretedValueResult value of
+  Right rendered -> rendered
+  Left failure -> error
+    ("test requested unavailable canonical presentation: " <> show failure)
 
 expressionCase :: TestName -> String -> String -> TestTree
 expressionCase name source expected =

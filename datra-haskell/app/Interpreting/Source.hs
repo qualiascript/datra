@@ -66,8 +66,7 @@ rewriteParsedDatraSourceWithModules
   -> ParsedDatraSource
   -> Either ParseFailure (Located Expression)
 rewriteParsedDatraSourceWithModules prepared parsed = do
-  scope <- Bifunctor.first (SyntaxEnvironmentParseFailure . show)
-    (installPreparedModules prepared (parsedBaseScope parsed))
+  let scope = installPreparedModules prepared (parsedBaseScope parsed)
   let rewrite = rewriteResourceSyntaxLocated
         syntaxExpressionType scope (parsedRawExpression parsed)
   rewritten <- Bifunctor.first rewriteParseFailure rewrite

@@ -8,11 +8,9 @@ import DatraLanguage.AST (Expression)
 import StringExpression (TemplateSelection (..))
 import StringInterpolation
   ( DeclarativeCapture (..)
-  , DeclarativeCaptureSlot (..)
   , DeclarativeMatcherPlan (..)
   , LiteralExpressionPattern (..)
   , LiteralExpressionPatternPart (..)
-  , declarationBranchCaptures
   , declarationBranchMatcherPlan
   )
 import Data.Map.Strict qualified as Map
@@ -176,35 +174,25 @@ enumerateDeclarationStructuralCandidates scopedBranch expressionValue =
       { structuralCandidateDeclarationBranch = scopedBranch
       , structuralCandidateSelection =
           declarativeMatchSelection matched
-      , structuralCandidateCaptures = matchedCaptures
+      , structuralCandidateCaptures =
+          [ (descriptor, captured, matcherCaptureExtent matcher)
+          | (descriptor, captured) <- declarativeMatchCaptures matched
+          ]
       , structuralCandidateRemaining =
           declarativeMatchRemaining matched
       }
   | matched <- enumerateDeclarativeMatcherSelections
       expressionParser matcher expressionValue
-  , Just matchedCaptures <- [traverse attachDescriptor
-      (declarativeMatchCaptures matched)]
   ]
   where
     branch = scopedDependentDeclarationBranchValue scopedBranch
     matcher = declarationBranchMatcherPlan branch
-    captures = declarationBranchCaptures branch
-    descriptorAt (DeclarativeCaptureSlot slot) = listAt slot captures
-    attachDescriptor (slot, captured) =
-      (\descriptor ->
-        (descriptor, captured, matcherCaptureExtent matcher))
-        <$> descriptorAt slot
 
 matcherCaptureExtent
-  :: DeclarativeMatcherPlan
+  :: DeclarativeMatcherPlan capture
   -> CaptureExtent
 matcherCaptureExtent matcher = case matcher of
   IdentifierApplicationMatcher {} -> ProperCaptureExtent
   LiteralExpressionMatcher (LiteralExpressionPattern parts) -> case parts of
     [LiteralExpressionPatternCapture _] -> WholeCaptureExtent
     _ -> ProperCaptureExtent
-
-listAt :: Int -> [value] -> Maybe value
-listAt selected values = case drop selected values of
-  value : _ -> Just value
-  [] -> Nothing

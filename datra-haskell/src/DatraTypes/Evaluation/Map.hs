@@ -115,6 +115,7 @@ makeProductMap productForm preserveSingleton cardinality values productFederatio
               && atlasMapFederationExpressionIsSingleton federation
           then TotalInterpretedMap
           else NonTotalInterpretedMap)
+        DefinedInterpretedMapLength
         semantics)
 
 concatenateValues
@@ -254,6 +255,7 @@ concatenateProjectedValues left right = do
                 && atlasMapFederationExpressionIsSingleton federation
             then TotalInterpretedMap
             else NonTotalInterpretedMap)
+          DefinedInterpretedMapLength
           valueSemantics
       ordinaryResult =
         makeResult resultMap (resultFederation resultMap) finalSemantics

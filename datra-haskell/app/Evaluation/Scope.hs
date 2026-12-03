@@ -34,7 +34,6 @@ module Evaluation.Scope
   , scopeProtectedValues
   ) where
 
-import Control.Applicative ((<|>))
 import DatraLanguage.AST
 import DatraLanguage.DependentDeclaration
   ( DependentDeclarationBranch
@@ -210,7 +209,6 @@ sourceDependentDeclarationBinding declaration = DependentDeclarationBinding
   , dependentDeclarationBindingImplementation =
       SourceDependentDeclarationImplementation
         (dependentDeclarationImplementation declaration)
-  , dependentDeclarationBindingDefinition = Nothing
   }
 
 evaluatedDependentDeclaration
@@ -224,7 +222,6 @@ evaluatedDependentDeclaration name value = DependentDeclarationBinding
   , dependentDeclarationBindingImplementation =
       EvaluatedDependentDeclarationImplementation
         (InterpretedDependentDeclarationValue value)
-  , dependentDeclarationBindingDefinition = Nothing
   }
 
 evaluatedDependentDeclarationBinding
@@ -238,7 +235,6 @@ evaluatedDependentDeclarationBinding declaration = DependentDeclarationBinding
   , dependentDeclarationBindingImplementation =
       EvaluatedDependentDeclarationImplementation
         (dependentDeclarationImplementation declaration)
-  , dependentDeclarationBindingDefinition = Nothing
   }
 
 extendDependentDeclarations :: [DependentDeclarationBinding] -> Scope -> Scope
@@ -318,17 +314,13 @@ scopedDeclarationDefinition
   :: ScopedDependentDeclaration
   -> Maybe (Scope, Maybe Expression, Expression)
 scopedDeclarationDefinition scoped =
-  retainedDefinition <|> sourceDefinition
-  where
-    retainedDefinition = dependentDeclarationBindingDefinition
-      (scopedDeclarationBinding scoped)
-    sourceDefinition = do
-      declaration <- scopedDependentDeclarationValue scoped
-      pure
-        ( scopedDependentDeclarationScope scoped
-        , Nothing
-        , dependentDeclarationImplementation declaration
-        )
+  do
+    declaration <- scopedDependentDeclarationValue scoped
+    pure
+      ( scopedDependentDeclarationScope scoped
+      , Nothing
+      , dependentDeclarationImplementation declaration
+      )
 
 rootScope :: salt -> Scope
 rootScope salt = Scope

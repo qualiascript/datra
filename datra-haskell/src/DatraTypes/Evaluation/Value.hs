@@ -110,6 +110,10 @@ module Evaluation.Value
   , CanonicalResult (..)
   , InterpretedValue
   , InterpretedValueTotality (..)
+  , InterpretedValueLength (..)
+  , Lengthable
+  , lengthableOrderType
+  , interpretedLengthable
   , makeInterpretedValue
   , neverValue
   , interpretedScopeProtection
@@ -210,8 +214,7 @@ import DatraLanguage.AST
   , simpleIdentifierStringText
   )
 import DatraTypes.FunctionSource
-  ( FunctionSource
-  , makeFunctionSource
+  ( makeFunctionSource
   , applyFunctionSource
   , specifyFunctionSource
   , functionSourcePresentation
@@ -493,6 +496,7 @@ makeFunctionValue function = withValuePresentation
   (makeInterpretedValue functionDatraType
     (FunctionForm function) NoInsertion emptyInterpretedMap
     (SingletonAtlasMapFederation emptyInterpretedMap) NonTotalInterpretedMap
+    IndeterminateInterpretedMapLength
     (FunctionSemantics (interpretedSemantics (functionDomain function))
       (interpretedSemantics (functionCodomain function))
       (Just canonicalSource)))
@@ -510,12 +514,11 @@ withFunctionSyntax
   -> InterpretedValue
 withFunctionSyntax evaluated value =
   case interpretedForm value of
-    FunctionForm _ -> mapInterpretedForm attach value
+    FunctionForm function -> value
+      { interpretedStoredForm = FunctionForm function
+          { functionSyntax = Just evaluated }
+      }
     _ -> value
-  where
-    attach (FunctionForm function) = FunctionForm function
-      { functionSyntax = Just evaluated }
-    attach form = form
 
 makeFunctionBodyValue :: EvaluatedFunctionBody -> InterpretedValue
 makeFunctionBodyValue body@(EvaluatedRuntimeFunctionBody _ implementation) =
@@ -530,6 +533,7 @@ makeFunctionBodyValue body@(EvaluatedRuntimeFunctionBody _ implementation) =
         emptyInterpretedMap
         (SingletonAtlasMapFederation emptyInterpretedMap)
         TotalInterpretedMap
+        IndeterminateInterpretedMapLength
         (FunctionBodySemantics source))
     source = functionBodySource body
     sourceExpression = functionSourcePresentation source
@@ -564,6 +568,7 @@ makeExpressionBlockValue block = makeInterpretedValue
   emptyInterpretedMap
   (SingletonAtlasMapFederation emptyInterpretedMap)
   TotalInterpretedMap
+  DefinedInterpretedMapLength
   (ExpressionBlockSemantics block)
 
 -- | The Datra value denoting the family of all closed expression blocks.
@@ -577,6 +582,7 @@ expressionBlockTypeValue = makeInterpretedValue
   emptyInterpretedMap
   (SingletonAtlasMapFederation emptyInterpretedMap)
   TotalInterpretedMap
+  DefinedInterpretedMapLength
   ExpressionBlockTypeSemantics
 
 interpretedExpressionBlock :: InterpretedValue -> Maybe ExpressionBlock
@@ -596,15 +602,20 @@ makeDependentDeclarationBranchValue
 makeDependentDeclarationBranchValue branch =
   case evaluatedDependentDeclarationBranchImplementation branch of
     InterpretedDependentDeclarationValue value -> value
-      { interpretedStoredForm = DependentDeclarationBranchForm branch }
-    NativeDependentDeclarationHook hook -> makeInterpretedValue
-        structuralDatraType
-        (DependentDeclarationBranchForm branch)
-        NoInsertion
-        emptyInterpretedMap
-        (SingletonAtlasMapFederation emptyInterpretedMap)
-        NonTotalInterpretedMap
-        (nativeDependentDeclarationBranchSemantics hook branch)
+      { interpretedDependentDeclarationApplication = Just
+          (ApplyInterpretedDeclarationBranch value)
+      }
+    NativeDependentDeclarationHook hook ->
+      (makeInterpretedValue
+        structuralDatraType MapForm NoInsertion emptyInterpretedMap
+        (SingletonAtlasMapFederation emptyInterpretedMap) NonTotalInterpretedMap
+        IndeterminateInterpretedMapLength
+        (nativeDependentDeclarationBranchSemantics hook branch))
+          { interpretedDependentDeclarationApplication = Just
+              (InvokeNativeDeclarationBranch
+                (evaluatedDependentDeclarationBranchCaptures branch)
+                hook)
+          }
 
 nativeDependentDeclarationBranchSemantics
   :: NativeDeclarationHook
@@ -673,7 +684,8 @@ primitiveTypeValue :: PrimitiveType -> InterpretedValue
 primitiveTypeValue kind = makeInterpretedValue
   (primitiveDatraType kind)
   (PrimitiveTypeForm kind) NoInsertion emptyInterpretedMap
-  (SingletonAtlasMapFederation emptyInterpretedMap) NonTotalInterpretedMap (PrimitiveTypeSemantics kind)
+  (SingletonAtlasMapFederation emptyInterpretedMap) NonTotalInterpretedMap
+  IndeterminateInterpretedMapLength (PrimitiveTypeSemantics kind)
 
 anyTypeValue, ordinalTypeValue, naturalRangeTypeValue, integerRangeTypeValue,
   naturalValuedRangeTypeValue, integerValuedRangeTypeValue :: InterpretedValue
@@ -693,9 +705,9 @@ data ValueForm
   | FunctionForm EvaluatedFunction
   | ExpressionBlockForm ExpressionBlock
   | ExpressionBlockTypeForm
-  | DependentDeclarationBranchForm EvaluatedDependentDeclarationBranch
   | ExplicitForm EvaluatedExplicit
   | IntegerForm Integer
+  | IntegerLimitForm IntegerLimit
   | BooleanForm DatraBoolean
   | NothingForm
   | FormulationForm SomeSuperEllipsis
@@ -1065,6 +1077,7 @@ data InterpretedValue = InterpretedValue
   , interpretedMap :: InterpretedMap
   , interpretedAtlasMapFederation :: InterpretedAtlasMapFederation
   , interpretedTotalAtlasMap :: Maybe InterpretedTotalAtlasMap
+  , interpretedLengthable :: Maybe Lengthable
   , interpretedStoredSemantics :: ValueSemantics
   , interpretedValuePresentation :: Maybe ValuePresentation
   , interpretedScopeProtection :: Maybe ScopeProtection
@@ -1078,6 +1091,8 @@ data InterpretedValue = InterpretedValue
   , interpretedNamedMapView :: Maybe NamedMapView
   , interpretedDependentDeclarationFamily
       :: Maybe DependentDeclarationFamily
+  , interpretedDependentDeclarationApplication
+      :: Maybe DependentDeclarationBranchApplication
   }
 
 newtype DynamicScopeLabel = DynamicScopeLabel Natural
@@ -1104,6 +1119,16 @@ data ScopeProtection = ScopeProtection
 
 data InterpretedValueTotality = TotalInterpretedMap | NonTotalInterpretedMap
 
+-- | Evidence that a value's final Atlas page has a semantically meaningful
+-- order type. This is distinct from map totality: lazy maps have a known
+-- length, while function and template placeholder maps do not.
+newtype Lengthable = Lengthable
+  { lengthableOrderType :: Ordinal }
+
+data InterpretedValueLength
+  = DefinedInterpretedMapLength
+  | IndeterminateInterpretedMapLength
+
 makeInterpretedValue
   :: DatraType
   -> ValueForm
@@ -1111,9 +1136,11 @@ makeInterpretedValue
   -> InterpretedMap
   -> InterpretedAtlasMapFederation
   -> InterpretedValueTotality
+  -> InterpretedValueLength
   -> ValueSemantics
   -> InterpretedValue
-makeInterpretedValue datraType form capability valueMap federation totality semantics =
+makeInterpretedValue datraType form capability valueMap federation totality
+    lengthCapability semantics =
   InterpretedValue
     { interpretedDatraType = datraType
     , interpretedStoredForm = form
@@ -1124,6 +1151,10 @@ makeInterpretedValue datraType form capability valueMap federation totality sema
         case totality of
           TotalInterpretedMap -> Just (InterpretedTotalAtlasMap valueMap)
           NonTotalInterpretedMap -> Nothing
+    , interpretedLengthable = case lengthCapability of
+        DefinedInterpretedMapLength ->
+          Just (Lengthable (interpretedMapFinalOrderType valueMap))
+        IndeterminateInterpretedMapLength -> Nothing
     , interpretedStoredSemantics = semantics
     , interpretedValuePresentation = Nothing
     , interpretedScopeProtection = Nothing
@@ -1135,15 +1166,11 @@ makeInterpretedValue datraType form capability valueMap federation totality sema
     , interpretedIdentifierExpression = Nothing
     , interpretedNamedMapView = Nothing
     , interpretedDependentDeclarationFamily = Nothing
+    , interpretedDependentDeclarationApplication = Nothing
     }
 
 interpretedForm :: InterpretedValue -> ValueForm
-interpretedForm value = case interpretedStoredForm value of
-  DependentDeclarationBranchForm branch -> case
-      evaluatedDependentDeclarationBranchImplementation branch of
-    InterpretedDependentDeclarationValue payload -> interpretedForm payload
-    NativeDependentDeclarationHook _ -> DependentDeclarationBranchForm branch
-  form -> form
+interpretedForm = interpretedStoredForm
 
 mapEitherAlternatives
   :: (InterpretedValue -> InterpretedValue)
@@ -1151,50 +1178,19 @@ mapEitherAlternatives
   -> Maybe InterpretedValue
 mapEitherAlternatives operation value =
   case interpretedForm value of
-    EitherForm alternatives -> Just (mapInterpretedForm
-      (const (EitherForm alternatives
+    EitherForm alternatives -> Just (value
+      { interpretedStoredForm = EitherForm alternatives
         { evaluatedEitherLeft = operation (evaluatedEitherLeft alternatives)
         , evaluatedEitherRight = operation (evaluatedEitherRight alternatives)
-        }))
-      value)
+        }
+      })
     _ -> Nothing
-
--- This is pure reconstruction of an immutable value, not runtime state
--- mutation. Keeping it centralized prevents a form update from discarding a
--- selected declaration branch while leaving every ordinary form consumer
--- unaware of the storage envelope.
-mapInterpretedForm
-  :: (ValueForm -> ValueForm)
-  -> InterpretedValue
-  -> InterpretedValue
-mapInterpretedForm operation value = case interpretedStoredForm value of
-  DependentDeclarationBranchForm branch -> case
-      evaluatedDependentDeclarationBranchImplementation branch of
-    InterpretedDependentDeclarationValue payload -> value
-      { interpretedStoredForm = DependentDeclarationBranchForm branch
-          { evaluatedDependentDeclarationBranchImplementation =
-              InterpretedDependentDeclarationValue
-                (mapInterpretedForm operation payload)
-          }
-      }
-    NativeDependentDeclarationHook _ -> value
-  form -> value { interpretedStoredForm = operation form }
 
 dependentDeclarationBranchApplication
   :: InterpretedValue
   -> Maybe DependentDeclarationBranchApplication
-dependentDeclarationBranchApplication value =
-  case interpretedStoredForm value of
-    DependentDeclarationBranchForm branch -> Just (case
-        evaluatedDependentDeclarationBranchImplementation branch of
-      InterpretedDependentDeclarationValue payload ->
-        ApplyInterpretedDeclarationBranch
-          (value { interpretedStoredForm = interpretedForm payload })
-      NativeDependentDeclarationHook hook ->
-        InvokeNativeDeclarationBranch
-          (evaluatedDependentDeclarationBranchCaptures branch)
-          hook)
-    _ -> Nothing
+dependentDeclarationBranchApplication =
+  interpretedDependentDeclarationApplication
 
 withNamedMapView :: NamedMapView -> InterpretedValue -> InterpretedValue
 withNamedMapView view value = value { interpretedNamedMapView = Just view }
@@ -1229,6 +1225,7 @@ neverValue =
     emptyInterpretedMap
     (SingletonAtlasMapFederation emptyInterpretedMap)
     NonTotalInterpretedMap
+    DefinedInterpretedMapLength
     NeverSemantics
 
 protectInterpretedValue
@@ -1268,6 +1265,7 @@ makeSingletonInterpretedValue datraType form capability valueMap totality =
       valueMap
       (SingletonAtlasMapFederation valueMap)
       totality
+      DefinedInterpretedMapLength
 
 makeDependentSumValue
   :: String
@@ -1284,6 +1282,7 @@ makeDependentSumValue source staticTarget specify =
     (interpretedMap staticTarget)
     (interpretedAtlasMapFederation staticTarget)
     NonTotalInterpretedMap
+    IndeterminateInterpretedMapLength
     (DependentSumSemantics source)
 
 -- | Observe the existential capability of a value independently of its
@@ -1524,10 +1523,8 @@ mapDependentSumView
   -> InterpretedValue
 mapDependentSumView operation value =
   case interpretedForm value of
-    DependentSumForm dependent ->
-      mapInterpretedForm
-        (const (DependentSumForm (operation dependent)))
-        value
+    DependentSumForm dependent -> value
+      { interpretedStoredForm = DependentSumForm (operation dependent) }
     _ -> value
       { interpretedDependentSumView = operation
           <$> interpretedDependentSumView value
@@ -1560,6 +1557,7 @@ makeCheckedLazyMapValue orderType valueAt =
       valueMap
       (SingletonAtlasMapFederation valueMap)
       NonTotalInterpretedMap
+      DefinedInterpretedMapLength
       (MapSemantics 1 []))
   where
     values = OrdinalOrderedValues orderType
@@ -1597,9 +1595,11 @@ interpretedCanonicalResult value =
 -- concatenation produces a map value.
 coalizedMapResult :: InterpretedValue -> Maybe CanonicalResult
 coalizedMapResult value = do
+  guard (case interpretedDependentDeclarationApplication value of
+    Nothing -> True
+    Just _ -> False)
   guard (case interpretedForm value of
     FunctionForm _ -> False
-    DependentDeclarationBranchForm _ -> False
     _ -> True)
   coalized <- interpretedCoalizedMapView value
   let valueMap = interpretedMap (coalizedMapOrdinalValue coalized)
@@ -1671,18 +1671,20 @@ withCanonicalValueName name value = value
       semantics -> semantics
 
 interpretedValueKind :: InterpretedValue -> InterpretedValueKind
-interpretedValueKind value =
-  case interpretedForm value of
+interpretedValueKind value
+  | Just _ <- interpretedDependentDeclarationApplication value =
+      FunctionValueKind
+  | otherwise = case interpretedForm value of
     NeverForm -> MapValueKind
     PrimitiveTypeForm (SyntaxPrimitive _) -> FunctionValueKind
     PrimitiveTypeForm _ -> RangeValueKind
     FunctionForm _ -> FunctionValueKind
     ExpressionBlockForm _ -> ExpressionBlockValueKind
     ExpressionBlockTypeForm -> ExpressionBlockValueKind
-    DependentDeclarationBranchForm _ -> FunctionValueKind
     ExplicitForm (EvaluatedExplicit _ NaturalOrigin _) -> NaturalValueKind
     ExplicitForm _ -> ExplicitOrdinalValueKind
     IntegerForm _ -> IntegerValueKind
+    IntegerLimitForm _ -> IntegerValueKind
     BooleanForm _ -> BooleanValueKind
     NothingForm -> MapValueKind
     FormulationForm _ -> FormulationValueKind
@@ -1770,6 +1772,7 @@ interpretedInteger :: InterpretedValue -> Maybe Integer
 interpretedInteger value =
   case interpretedForm value of
     IntegerForm integer -> Just integer
+    IntegerLimitForm (FiniteInteger integer) -> Just integer
     ExplicitForm (EvaluatedExplicit 1 _ explicitValue) ->
       toInteger <$> naturalAtOrdinal (superEllipsisValueOrdinal explicitValue)
     _ -> Nothing

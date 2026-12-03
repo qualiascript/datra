@@ -44,7 +44,6 @@ import DatraTypes.Module
   , PreparedModule (..)
   )
 import DatraTypes.Module.Source (ModuleSource (..))
-import Rendering (renderInterpretedValue)
 import DatraLanguage.AST
   ( DeclarationModifier (..)
   , DependentDeclaration (..)
@@ -390,6 +389,13 @@ withExpressionTests = testGroup "structural with strict imports"
         Left failure -> assertFailure (show failure)
         Right value -> assertEqual "with block result"
           "2" (renderInterpretedValue value)
+  , testCase "repeated operands retain written multiplicity" $ do
+      case evaluate
+          (makeWithExpression [ref "first", ref "first"] (ref "only_first")) of
+        Left failure -> assertEqual "repeated strict import"
+          (AmbiguousStrictImport "only_first") failure
+        Right value -> assertFailure
+          ("repeated operand was collapsed: " <> renderInterpretedValue value)
   ]
   where
     withExpression body = makeWithExpression
@@ -512,7 +518,6 @@ modulePreparationTests = testGroup "module preparation"
       , dependentDeclarationBindingImplementation =
           EvaluatedDependentDeclarationImplementation
             (InterpretedDependentDeclarationValue innerBlock)
-      , dependentDeclarationBindingDefinition = Nothing
       }
     family declarations = either (error . show) id
       (dependentDeclarationFamilyValueForBindings declarations)

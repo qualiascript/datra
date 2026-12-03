@@ -124,13 +124,11 @@ import Evaluation.Scope.DependentDeclarations
 import SyntaxRewriting (rewriteStandaloneSyntax)
 import StringInterpolation
   ( DeclarativeCapture (..)
-  , DeclarativeCaptureSlot (..)
   , DeclarativeMatcherPlan (..)
   , IdentifierApplicationPattern (..)
   , LiteralExpressionPattern (..)
   , LiteralExpressionPatternPart (..)
   , declarationBranchApplication
-  , declarationBranchCaptures
   , declarationBranchMatcherPlan
   )
 import StringInterpolation.Matching
@@ -277,12 +275,9 @@ testDependentDeclarationBranchOperations = do
           (LiteralExpressionPattern
             [ LiteralExpressionPatternLiteral "left "
             , LiteralExpressionPatternCapture
-                (DeclarativeCaptureSlot 0)
+                (TargetCapture Nothing expressionCapture)
             ]))
         (declarationBranchMatcherPlan leftBranch)
-      assertEqual "branch captures retain the declared target"
-        [TargetCapture Nothing expressionCapture]
-        (declarationBranchCaptures leftBranch)
       let descriptor = MapAccess
             (MapAccess
               (Lookup (StringTemplate leftTemplate))
@@ -305,7 +300,7 @@ testDependentDeclarationBranchOperations = do
         (IdentifierApplicationMatcher
           (IdentifierApplicationPattern
             (ref "apply")
-            (DeclarativeCaptureSlot 0)))
+            AnyExpressionCapture))
         (declarationBranchMatcherPlan simpleBranch)
       assertEqual "simple names apply their ordinary identifier"
         (FunctionApplication (ref "apply") (ref "argument"))
@@ -955,7 +950,6 @@ evaluatedSyntaxRule declaration = DependentDeclarationBinding
   , dependentDeclarationBindingImplementation =
       EvaluatedDependentDeclarationImplementation
         (InterpretedDependentDeclarationValue anyTypeValue)
-  , dependentDeclarationBindingDefinition = Nothing
   }
 
 rawSyntaxCall :: String -> Expression -> Expression
@@ -1192,7 +1186,7 @@ testUnresolvedPostfixSyntax = do
       identifierApplication = IdentifierApplicationMatcher
         (IdentifierApplicationPattern
           (ref "Nat")
-          (DeclarativeCaptureSlot 0))
+          AnyExpressionCapture)
   assertRaw "numeric-looking heads remain identifiers before declarations"
     "(2++)"
     (UnresolvedApplication [ref "2", UnresolvedSyntaxLiteral "++"])

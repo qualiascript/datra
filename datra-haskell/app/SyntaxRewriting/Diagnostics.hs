@@ -14,7 +14,8 @@ import DatraLanguage.Diagnostics
 import DatraLanguage.AST.Source (renderSourceExpression)
 import DatraLanguage.Diagnostics.Application
   ( CandidateRejectionReport (..) )
-import Rendering (renderInterpretedValue)
+import DatraTypes (InterpretingError)
+import Rendering (renderInterpretedValueResult)
 import DatraLanguage.DependentDeclaration
   ( dependentDeclarationBranchOrdinal )
 import Evaluation.Scope
@@ -41,29 +42,33 @@ candidateRejectionAt sourceSpan details children = CandidateRejection
 
 reportCandidateRejections
   :: [CandidateRejection]
-  -> [DatraError CandidateRejectionReport]
-reportCandidateRejections = map report . flattenCandidateRejections
+  -> Either InterpretingError [DatraError CandidateRejectionReport]
+reportCandidateRejections = traverse report . flattenCandidateRejections
   where
-    report rejection = fmap summarize
+    report rejection = traverse summarize
       (candidateRejectionDiagnostic rejection)
-    summarize details = CandidateRejectionReport
-      { rejectedCandidateBranch = dependentDeclarationBranchOrdinal
+    summarize details = do
+      expected <- traverse renderInterpretedValueResult
+        (candidateRejectionExpected details)
+      actual <- traverse renderInterpretedValueResult
+        (candidateRejectionActual details)
+      inputs <- traverse
+        (\(index, value) ->
+          (,) index <$> renderInterpretedValueResult value)
+        (Map.toAscList
+          (candidateTypingInputs (candidateRejectionContext details)))
+      pure CandidateRejectionReport
+        { rejectedCandidateBranch = dependentDeclarationBranchOrdinal
           (scopedDependentDeclarationBranchValue
             (candidateRejectionDeclarationBranch details))
-      , rejectedCandidateCapture = candidateRejectionCaptureIndex details
-      , rejectedCandidateSource = renderSourceExpression
+        , rejectedCandidateCapture = candidateRejectionCaptureIndex details
+        , rejectedCandidateSource = renderSourceExpression
           (candidateRejectionSource details)
-      , rejectedCandidateExpected =
-          renderInterpretedValue <$> candidateRejectionExpected details
-      , rejectedCandidateActual =
-          renderInterpretedValue <$> candidateRejectionActual details
-      , rejectedCandidateInputs =
-          [ (index, renderInterpretedValue value)
-          | (index, value) <- Map.toAscList
-              (candidateTypingInputs (candidateRejectionContext details))
-          ]
-      , rejectedCandidateReason = candidateRejectionReason details
-      }
+        , rejectedCandidateExpected = expected
+        , rejectedCandidateActual = actual
+        , rejectedCandidateInputs = inputs
+        , rejectedCandidateReason = candidateRejectionReason details
+        }
 
 -- | Preserve semantic attempt order while exposing nested causal paths to a
 -- diagnostic renderer.  Children immediately follow the parent candidate

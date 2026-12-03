@@ -29,8 +29,7 @@ evaluateLocatedWithModulesAndStandardLibraryVisibility
     visibility modules (Located sourceSpan expression) =
   Bifunctor.first (atSourceSpan sourceSpan) $ do
     base <- standardLibraryScope visibility expression
-    installed <- installPreparedModules modules base
-    evaluateExpressionInScope installed expression
+    evaluateExpressionInScope (installPreparedModules modules base) expression
 
 executeLocatedWithModulesAndStandardLibraryVisibility
   :: StandardLibraryVisibility
@@ -41,5 +40,4 @@ executeLocatedWithModulesAndStandardLibraryVisibility
     visibility modules (Located sourceSpan expression) =
   Bifunctor.first (atSourceSpan sourceSpan) $ do
     base <- standardLibraryScope visibility expression
-    installed <- installPreparedModules modules base
-    executeExpressionInScope installed expression
+    executeExpressionInScope (installPreparedModules modules base) expression

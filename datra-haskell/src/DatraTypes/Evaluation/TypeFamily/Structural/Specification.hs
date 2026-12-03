@@ -138,6 +138,7 @@ specifyFamily specify source branches target = do
       emptyInterpretedMap
       (interpretedAtlasMapFederation target)
       NonTotalInterpretedMap
+      DefinedInterpretedMapLength
       (SpecificationSemantics
         (interpretedSemantics source) (interpretedSemantics target)))
 
@@ -207,6 +208,7 @@ assignIdentifierValues
               (interpretedMap specified)
               (interpretedAtlasMapFederation specified)
               NonTotalInterpretedMap
+              DefinedInterpretedMapLength
               (AssignmentSemantics
                 identifierString
                 (interpretedSemantics typeAnnotation)
@@ -361,6 +363,7 @@ specifiedValue sourceValue totalSource sourceCanonical target member =
       (interpretedTotalAtlasMapUnderlying totalSource)
       (interpretedAtlasMapFederation target)
       NonTotalInterpretedMap
+      DefinedInterpretedMapLength
       (SpecificationSemantics sourceCanonical (interpretedSemantics target)))
     { interpretedNamedMapView = interpretedNamedMapView sourceValue }
 

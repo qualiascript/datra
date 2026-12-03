@@ -1,10 +1,8 @@
 module Rendering
-  ( PresentationFailure (..)
-  , SelectedPresentation (..)
+  ( SelectedPresentation (..)
   , selectValuePresentation
   , renderValuePresentation
   , renderInterpretedValueResult
-  , renderInterpretedValue
   ) where
 
 import DatraLanguage.AST
@@ -14,7 +12,7 @@ import DatraLanguage.AST.Source (renderSourceExpression)
 import DatraLanguage.Pretty (renderIdentifierString)
 import DatraTypes
   ( InterpretedValue
-  , InterpretedValueKind
+  , InterpretingError (TemporaryCanonicalPresentationUnavailable)
   , ValuePresentation (..)
   , interpretedCanonicalResult
   , interpretedValueKind
@@ -26,10 +24,6 @@ import Rendering.LegacyCanonical
   , renderLegacyCanonicalPresentation
   )
 
-data PresentationFailure
-  = PresentationUnavailable InterpretedValueKind
-  deriving (Eq, Show)
-
 data SelectedPresentation
   = OwnedPresentation ValuePresentation
   | LegacyPresentation LegacyCanonicalPresentation
@@ -39,14 +33,16 @@ data SelectedPresentation
 -- only otherwise may a pre-Gate-1 semantic form enter the private allowlist.
 selectValuePresentation
   :: InterpretedValue
-  -> Either PresentationFailure SelectedPresentation
+  -> Either InterpretingError SelectedPresentation
 selectValuePresentation value =
   case interpretedValuePresentation value of
     Just presentation -> Right (OwnedPresentation presentation)
     Nothing -> case legacyCanonicalPresentation
         (interpretedCanonicalResult value) of
       Just legacy -> Right (LegacyPresentation legacy)
-      Nothing -> Left (PresentationUnavailable (interpretedValueKind value))
+      Nothing -> Left
+        (TemporaryCanonicalPresentationUnavailable
+          (interpretedValueKind value))
 
 renderValuePresentation :: ValuePresentation -> String
 renderValuePresentation presentation =
@@ -62,19 +58,6 @@ renderSelectedPresentation selected =
 
 renderInterpretedValueResult
   :: InterpretedValue
-  -> Either PresentationFailure String
+  -> Either InterpretingError String
 renderInterpretedValueResult =
   fmap renderSelectedPresentation . selectValuePresentation
-
--- | Compatibility for existing diagnostic call sites while they migrate to
--- the typed result. The failure text is diagnostic metadata, not Datra source;
--- no presentation is invented for the unavailable value.
-renderInterpretedValue :: InterpretedValue -> String
-renderInterpretedValue value =
-  case renderInterpretedValueResult value of
-    Right rendered -> rendered
-    Left failure -> presentationFailureDiagnostic failure
-
-presentationFailureDiagnostic :: PresentationFailure -> String
-presentationFailureDiagnostic (PresentationUnavailable kind) =
-  "<presentation unavailable: " <> show kind <> ">"

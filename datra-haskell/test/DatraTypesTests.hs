@@ -639,15 +639,7 @@ testDiagnostics = do
           "obiectul nu are o lungime determinată a paginii finale"
           []
     )
-  assert "module failures are localized from semantic fields"
-    ( localizeDiagnostic English
-        (Types.ModuleEvaluationFailed (Types.ModuleNotLoaded "missing"))
-        == LocalizedMessage "module was not loaded" ["module: missing"]
-      && localizeDiagnostic Romanian
-        (Types.ModuleEvaluationFailed (Types.ModuleNotLoaded "missing"))
-        == LocalizedMessage "modulul nu a fost încărcat" ["modul: missing"]
-    )
-  assert "block requirements and module cardinality are localized"
+  assert "block and module requirements are localized"
     ( localizeDiagnostic English
         (Types.ExpectedExpressionBlock Types.NaturalValueKind)
         == LocalizedMessage "execution requires an expression block"
@@ -669,16 +661,6 @@ testDiagnostics = do
         == LocalizedMessage
           "modulul trebuie să producă o federație de identificatori"
           ["folosiți yield Nume : valoare sau o federație de identificatori"]
-      && localizeDiagnostic English
-        (Types.ModuleEvaluationFailed
-          Types.ModuleScopeRequiresTotalMapOfSimpleIdentifierTypes)
-        == LocalizedMessage
-          "module scope requires a total map of simple identifier types" []
-      && localizeDiagnostic Romanian
-        (Types.ModuleEvaluationFailed
-          Types.ModuleScopeRequiresTotalMapOfSimpleIdentifierTypes)
-        == LocalizedMessage
-          "domeniul modulului necesită o hartă totală de tipuri de identificator simplu" []
     )
   assert "named-access failures are localized from semantic fields"
     ( localizeDiagnostic English

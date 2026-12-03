@@ -94,12 +94,8 @@ data FunctionFailure
 
 data ModuleEvaluationFailure
   = StandardLibraryParseFailure FilePath String
-  | StandardLibraryRequiresDeclarationBlock FilePath
   | ModuleRequiresIdentifierBinderFederation
-  | ModuleScopeRequiresTotalMapOfSimpleIdentifierTypes
   | ModuleRequiresNamedExports
-  | ModuleExportRequiresIdentifier
-  | ModuleNotLoaded String
   deriving (Eq, Show)
 
 data NamedAccessFailure
@@ -121,6 +117,9 @@ data InterpretingError
   | ModuleEvaluationFailed ModuleEvaluationFailure
   | ExpectedPrimitiveType
   | ExpectedExpressionBlock InterpretedValueKind
+  -- Temporary migration boundary. Remove once every value producer owns a
+  -- ValPresentation or ASTPresentation.
+  | TemporaryCanonicalPresentationUnavailable InterpretedValueKind
   | OverloadError OverloadFailure
   | OperationHasNoEffect
   | OverlappingBindings String

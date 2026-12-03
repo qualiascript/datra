@@ -133,9 +133,7 @@ prepareModuleInput visibility prepared input = do
   standardLibrary <- Bifunctor.first
     (ModulePreparationFailed (moduleInputIdentity input))
     (standardLibraryScope visibility source)
-  base <- Bifunctor.first
-    (ModulePreparationFailed (moduleInputIdentity input))
-    (installPreparedModules prepared standardLibrary)
+  let base = installPreparedModules prepared standardLibrary
   loaded <- Bifunctor.first
     (ModulePreparationFailed (moduleInputIdentity input))
     (prepareModule QualifiedModuleImport base source)

@@ -205,9 +205,6 @@ module DatraTypes
   , identifierUnderlyingValue
   , simpleIdentifierTypeValue
   , inferredIdentifierAssignmentValue
-  , definitionMarker
-  , withTrailingIdentifierMarker
-  , hasTrailingIdentifierMarker
   , assignIdentifierValues
   , makeAtlasMap
   , makeAtlasMapPreservingSingleton
@@ -510,13 +507,10 @@ import Evaluation.Identifier
   ( dependentArgumentTypeValue
   , dependentArgumentTemplateTypeValue
   , identifierTemplateTypeValue
-  , definitionMarker
-  , hasTrailingIdentifierMarker
   , simpleIdentifierName
   , identifierUnderlyingValue
   , simpleIdentifierTypeValue
   , inferredIdentifierAssignmentValue
-  , withTrailingIdentifierMarker
   )
 import Evaluation.OrdinalIndexedFamily
   ( OrdinalIndexedFamily (..)

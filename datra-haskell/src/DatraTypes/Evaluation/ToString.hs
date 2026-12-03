@@ -47,6 +47,7 @@ templateValue value =
         (if interpretedValueHasTotalMap value
           then TotalInterpretedMap
           else NonTotalInterpretedMap)
+        IndeterminateInterpretedMapLength
         (TemplateSemantics (interpretedSemantics value))
 
 -- | Recover the one concrete string denoted by a total string value. Keep

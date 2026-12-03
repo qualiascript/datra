@@ -8,6 +8,7 @@ module SyntaxRewriting
   , rewriteResourceSyntaxLocated
   ) where
 import Control.Applicative ((<|>))
+import Data.Bifunctor qualified as Bifunctor
 import Data.Map.Strict qualified as Map
 import Data.Set qualified as Set
 import DatraLanguage.AST
@@ -144,8 +145,10 @@ runRewriteExpression evaluate sourceSpan environment value = do
   (result, rejections) <- runStructuralCandidates
     evaluate sourceSpan environment value
   case (rewriteResultSelection result, rejections) of
-    (Nothing, _ : _) -> Left
-      (RejectedSyntaxCandidates (reportCandidateRejections rejections))
+    (Nothing, _ : _) -> do
+      reports <- Bifunctor.first SyntaxPresentationFailed
+        (reportCandidateRejections rejections)
+      Left (RejectedSyntaxCandidates reports)
     _ -> Right (rewriteResultExpression result)
 
 runStructuralCandidates

@@ -18,8 +18,6 @@ module Evaluation.Numerical
   , numericallyEquivalent
   ) where
 
-import AtlasMapFederationExpression
-  ( AtlasMapFederationExpression (SequentialAtlasMapFederation) )
 import DatraLanguage.AST.Operator
   ( Operator (AdditionOperator, MultiplicationOperator, SubtractionOperator)
   , operatorPreferredSymbol
@@ -38,7 +36,6 @@ import Evaluation.Construction
   , makeFormulation
   , makeInteger
   )
-import Evaluation.Identifier (integerComplementValue)
 import Evaluation.Value
 import NaturalRange qualified
 import Numeric.Natural (Natural)
@@ -196,33 +193,18 @@ makeIntegerLimit NegativeInfinity = makeNegativeInfinity
 makeIntegerLimit PositiveInfinity = makePositiveInfinity
 makeIntegerLimit (FiniteInteger integer) = makeInteger integer
 
--- Negative infinity is the complemented positive-infinity magnitude, exactly
--- like the negative half of Std.IntLimit.  It is not a second infinity atom.
+-- Negative infinity is a typed numerical atom. Its sign is semantic data; it
+-- must not be reconstructed through the source spellings of Std.Maybe or a
+-- distinguished string payload.
 makeNegativeInfinity :: InterpretedValue
-makeNegativeInfinity = withOrderedAtlasMapView value
+makeNegativeInfinity = value
   where
-    values =
-      [ makePositiveInfinity
-      , integerComplementValue
-      ]
-    finalValues = foldl
-      appendOrdinalOrderedValues
-      emptyOrdinalOrderedValues
-      (map singletonOrdinalOrderedValues values)
-    components = map interpretedSemantics values
     semantics = IntegerLimitSemantics NegativeInfinity
-    valueMap = InterpretedMap
-      2
-      finalValues
-      (Right . ordinalOrderedValueAt finalValues)
-      components
-    value = makeInterpretedValue
-      (composedStructuralDatraType (map interpretedDatraType values))
-      SequentialMapForm
+    value = makeSingletonInterpretedValue
+      structuralDatraType
+      (IntegerLimitForm NegativeInfinity)
       NoInsertion
-      valueMap
-      (SequentialAtlasMapFederation
-        (map interpretedAtlasMapFederation values))
+      (singletonMap semantics value)
       TotalInterpretedMap
       semantics
 

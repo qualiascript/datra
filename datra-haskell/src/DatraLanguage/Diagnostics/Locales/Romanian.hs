@@ -142,6 +142,10 @@ localizeSyntaxRewriteFailure failure = case failure of
         , "motiv: " <> localizedSummary nested
         ] <> localizedDetails nested
       )
+  SyntaxPresentationFailed sourceFailure ->
+    let nested = localizeInterpretingError sourceFailure
+    in LocalizedMessage "prezentarea diagnosticului sintactic a eșuat"
+      (localizedSummary nested : localizedDetails nested)
   RejectedSyntaxCandidates attempts ->
     LocalizedMessage "candidații sintactici au fost respinși de tipizare"
       (map (renderDatraErrorWith localizeCandidateRejectionReport) attempts)
@@ -201,6 +205,10 @@ localizeInterpretingError reason =
       LocalizedMessage "valoarea nu aparține tipului primitiv necesar" []
     ExpectedExpressionBlock actual ->
       LocalizedMessage "execuția necesită un bloc de expresii"
+        ["tipul efectiv al valorii: " <> valueKind actual]
+    TemporaryCanonicalPresentationUnavailable actual ->
+      LocalizedMessage
+        "prezentarea canonică este indisponibilă temporar în timpul migrării"
         ["tipul efectiv al valorii: " <> valueKind actual]
     OverloadError failure ->
       LocalizedMessage "supraîncărcarea a eșuat" [overloadFailure failure]
@@ -414,23 +422,13 @@ localizeModuleFailure failure =
     StandardLibraryParseFailure path message ->
       LocalizedMessage "biblioteca standard nu a putut fi analizată"
         ["cale: " <> path, message]
-    StandardLibraryRequiresDeclarationBlock path ->
-      LocalizedMessage "biblioteca standard trebuie să conțină un bloc de declarații"
-        ["cale: " <> path]
     ModuleRequiresIdentifierBinderFederation ->
       LocalizedMessage
         "modulul trebuie să producă o federație de identificatori"
         ["folosiți yield Nume : valoare sau o federație de identificatori"]
-    ModuleScopeRequiresTotalMapOfSimpleIdentifierTypes ->
-      LocalizedMessage
-        "domeniul modulului necesită o hartă totală de tipuri de identificator simplu" []
     ModuleRequiresNamedExports ->
       LocalizedMessage "modulul trebuie să producă un domeniu sau o hartă denumită"
         ["folosiți yield this pentru a exporta domeniul"]
-    ModuleExportRequiresIdentifier ->
-      LocalizedMessage "exportul modulului trebuie să aibă un identificator" []
-    ModuleNotLoaded path ->
-      LocalizedMessage "modulul nu a fost încărcat" ["modul: " <> path]
 
 overloadFailure :: OverloadFailure -> String
 overloadFailure failure =
