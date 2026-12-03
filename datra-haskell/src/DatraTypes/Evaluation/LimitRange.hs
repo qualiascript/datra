@@ -7,7 +7,8 @@ module Evaluation.LimitRange
 
 import Evaluation.Either (makeEitherValue)
 import Evaluation.Coalization (coalizeValue)
-import Evaluation.Error (InterpretingError (..))
+import Evaluation.Error
+  ( InterpretingError (..) )
 import Evaluation.Numerical
   ( makeIntegerLimit
   , requireIntegerLimit
@@ -22,11 +23,12 @@ data IntegerRangeKind
   deriving (Eq, Show)
 
 integerLimitRangeValue
-  :: IntegerRangeKind
+  :: (InterpretedValue -> Either InterpretingError String)
+  -> IntegerRangeKind
   -> InterpretedValue
   -> InterpretedValue
   -> Either InterpretingError InterpretedValue
-integerLimitRangeValue kind startValue endpointValue = do
+integerLimitRangeValue present kind startValue endpointValue = do
   start <- requireIntegerLimit startValue
   endpoint <- requireIntegerLimit endpointValue
   result <- case start of
@@ -41,9 +43,14 @@ integerLimitRangeValue kind startValue endpointValue = do
     _ -> result)
   where
     infiniteStartRange ValuedIntegerRangeKind _ _ =
-      Left (IndeterminateInfinityOperation InfinityRangeFrom)
+      indeterminateRange
     infiniteStartRange IntegerRangeKind infinity target =
-      unvaluedInfiniteStartRange infinity target
+      unvaluedInfiniteStartRange indeterminateRange infinity target
+    indeterminateRange = do
+      startPresentation <- present startValue
+      endpointPresentation <- present endpointValue
+      Left (IndeterminateInfinityOperation
+        startPresentation endpointPresentation)
 
 integerLimitRangeIsSubfederationOf
   :: InterpretedValue
@@ -83,10 +90,11 @@ directedSubrangeFits outerOrigin outerTarget innerOrigin innerTarget
         && innerOrigin <= outerOrigin
 
 unvaluedInfiniteStartRange
-  :: IntegerLimit
+  :: Either InterpretingError InterpretedValue
+  -> IntegerLimit
   -> IntegerLimit
   -> Either InterpretingError InterpretedValue
-unvaluedInfiniteStartRange infinity endpoint =
+unvaluedInfiniteStartRange indeterminateRange infinity endpoint =
   case (infinity, endpoint) of
     (_, same) | same == infinity -> singleton infinity
     (PositiveInfinity, FiniteInteger target) ->
@@ -95,8 +103,7 @@ unvaluedInfiniteStartRange infinity endpoint =
       integerRangeDownwardsValue target >>= include NegativeInfinity
     (PositiveInfinity, NegativeInfinity) -> allLimits
     (NegativeInfinity, PositiveInfinity) -> allLimits
-    _ -> Left
-      (IndeterminateInfinityOperation InfinityRangeConstruction)
+    _ -> indeterminateRange
   where
     singleton = Right . makeIntegerLimit
     include limit finite = makeEitherValue finite (makeIntegerLimit limit)

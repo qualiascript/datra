@@ -27,7 +27,9 @@ module DatraLanguage.DependentDeclaration
 import DatraLanguage.AST
 import DatraLanguage.AST.Operator (operatorCanonicalSymbol)
 import DatraLanguage.ConcreteSyntax (sourceSpace)
+import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
+import Data.Maybe (mapMaybe)
 
 -- | One alternative of a dependent declaration head. The constructor remains
 -- private so the owner, ordinal, and total branch template can only be created
@@ -35,7 +37,7 @@ import Data.List.NonEmpty qualified as NonEmpty
 data DependentDeclarationBranch = DependentDeclarationBranch
   (IdentifierExpression Expression)
   Int
-  [StringTemplateInterpolation Expression]
+  (NonEmpty (StringTemplateInterpolation Expression))
   deriving (Eq, Show)
 
 dependentDeclarationBranches
@@ -66,7 +68,7 @@ dependentDeclarationBranchOrdinal
 
 dependentDeclarationBranchTemplate
   :: DependentDeclarationBranch
-  -> [StringTemplateInterpolation Expression]
+  -> NonEmpty (StringTemplateInterpolation Expression)
 dependentDeclarationBranchTemplate
     (DependentDeclarationBranch _ _ template) = template
 
@@ -79,9 +81,10 @@ dependentDeclarationBranchSimpleIdentifier branch =
 
 identifierExpressionBranches
   :: IdentifierExpression Expression
-  -> [[StringTemplateInterpolation Expression]]
+  -> [NonEmpty (StringTemplateInterpolation Expression)]
 identifierExpressionBranches identifier = case identifier of
-  IdentifierExpressionBody body -> identifierBranches body
+  IdentifierExpressionBody body ->
+    mapMaybe NonEmpty.nonEmpty (identifierBranches body)
   where
     identifierBranches (AsciiStringLiteral name) =
       [[stringLiteral name]]

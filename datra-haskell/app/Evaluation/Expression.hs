@@ -462,13 +462,13 @@ evalInScopeWith reduction scope resolving expressionValue =
             interpret (if conditionFlag then consequent else alternative)
           _ -> Right neverValue
     Addition left right ->
-      checkedBinary addValues left right
+      checkedBinary (addValues renderInterpretedValueResult) left right
     Subtraction left right ->
-      checkedBinary subtractValues left right
+      checkedBinary (subtractValues renderInterpretedValueResult) left right
     Plus operand -> checkedUnary plusValue operand
     Minus operand -> checkedUnary minusValue operand
     Multiplication left right ->
-      checkedBinary multiplyValues left right
+      checkedBinary (multiplyValues renderInterpretedValueResult) left right
     Exponentiation base exponentValue ->
       checkedBinary exponentiateValues base exponentValue
     Equality left right -> checkedBinary equalValues left right
@@ -2604,22 +2604,23 @@ prepareDependentDeclarationBranches
   :: ReductionContext
   -> Scope
   -> ResolutionStack
-  -> [[StringTemplateInterpolation Expression]]
+  -> [NonEmpty (StringTemplateInterpolation Expression)]
   -> Either InterpretingError
       [PreparedDependentDeclaration]
 prepareDependentDeclarationBranches reduction captured resolving =
   traverse prepareBranch
   where
     prepareBranch parts = do
+      let partList = NonEmpty.toList parts
       let captureSlots =
             [ captureDescriptor value
-            | StringTemplateInterpolation value <- parts
+            | StringTemplateInterpolation value <- partList
             , case value of
                 AsciiStringLiteral {} -> False
                 _ -> True
             ]
       evaluatedCaptures <- traverse evaluateCapture captureSlots
-      segments <- dependentTemplateSegments parts evaluatedCaptures
+      segments <- dependentTemplateSegments partList evaluatedCaptures
       pure (PreparedDependentDeclaration
         evaluatedCaptures
         (makeEvaluatedStringTemplate segments))

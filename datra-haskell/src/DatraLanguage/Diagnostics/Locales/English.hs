@@ -258,10 +258,12 @@ localizeInterpretingError reason =
       LocalizedMessage
         "exponent must be a natural value"
         ["actual value kind: " <> valueKind actual]
-    IndeterminateInfinityOperation operator ->
+    IndeterminateInfinityOperation left right ->
       LocalizedMessage
         "operation is indeterminate for these infinity operands"
-        ["operator: " <> operator]
+        [ "left operand: " <> left
+        , "right operand: " <> right
+        ]
     ExpectedInsertionOperand actual ->
       LocalizedMessage
         "right operand of map access must define a super-ellipsis insertion"

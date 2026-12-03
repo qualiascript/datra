@@ -2,7 +2,6 @@
 -- locale selection deliberately live outside this module.
 module Evaluation.Error
   ( InterpretedValueKind (..)
-  , InfinityOperation (..)
   , InterpretingError (..)
   , FunctionFailure (..)
   , ModuleEvaluationFailure (..)
@@ -16,7 +15,6 @@ module Evaluation.Error
   ) where
 
 import DatraOrdinal (Ordinal)
-import DatraLanguage.AST.Operator (Operator)
 import MapOperators.AccessOperator (AccessError)
 import Numeric.Natural (Natural)
 import SuperEllipsisRange
@@ -112,12 +110,6 @@ data MapLengthFailure
   | MapLengthExceedsNaturalLimit Ordinal
   deriving (Eq, Show)
 
-data InfinityOperation
-  = InfinityNumericalOperator Operator
-  | InfinityRangeFrom
-  | InfinityRangeConstruction
-  deriving (Eq, Show)
-
 data InterpretingError
   = NamedAccessFailed NamedAccessFailure
   | MapLengthFailed MapLengthFailure
@@ -141,7 +133,10 @@ data InterpretingError
   | GenericIdentifierOverlap String
   | GenericIdentifierDisjointnessUndecidable String
   | ExpectedNaturalExponent InterpretedValueKind
-  | IndeterminateInfinityOperation InfinityOperation
+  | IndeterminateInfinityOperation
+      { indeterminateLeftOperand :: String
+      , indeterminateRightOperand :: String
+      }
   | ExpectedInsertionOperand InterpretedValueKind
   | ExpectedTotalAtlasMap InterpretedValueKind
   | RangeConstructionRejected SuperEllipsisRangeError

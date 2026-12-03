@@ -2,11 +2,14 @@
 module Evaluation.Expression.Protected
   ( checkedProtectedUnary
   , checkedProtectedBinary
+  , checkedResult
   , contextuallySpecify
   ) where
 
 import Control.Monad (foldM)
 import DatraTypes
+import Evaluation.Scope.GenericProtection
+  ( genericOperationResultDecision )
 import Evaluation.Scope.Protection
   ( runProtectedOperationWithContract )
 

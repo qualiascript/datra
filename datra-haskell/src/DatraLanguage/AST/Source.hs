@@ -147,7 +147,8 @@ sourceWithLineBreak lineBreak context expression =
     InclusiveValuedIntegerRangeDownwards start ->
       open Reserved.FromSymbol start Reserved.DownwardsWord
     StringTemplateValue parts -> renderStringTemplate
-      (source 0) stringLiteral compactStringInterpolation parts
+      (source 0) stringLiteral compactStringInterpolation
+      (NonEmpty.toList parts)
     IdentifierExpressionValue operand -> identifierExpressionSource operand
     -- Atomic AST notation is also its source notation.
     NaturalValue _ -> atom
@@ -187,7 +188,8 @@ sourceWithLineBreak lineBreak context expression =
       op AST.IdentifierExpressionOperator <> case operand of
         AsciiStringValue value -> renderIdentifierString value
         StringTemplateValue parts -> renderStringTemplate
-          (source 0) stringLiteral compactStringInterpolation parts
+          (source 0) stringLiteral compactStringInterpolation
+          (NonEmpty.toList parts)
         _ -> delimit OpenParenthesis CloseParenthesis (source 0 operand)
     scopeSelectorSource selector = case selector of
       AsciiStringValue name

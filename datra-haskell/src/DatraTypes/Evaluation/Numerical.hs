@@ -18,8 +18,6 @@ module Evaluation.Numerical
   , numericallyEquivalent
   ) where
 
-import DatraLanguage.AST.Operator
-  ( Operator (AdditionOperator, MultiplicationOperator, SubtractionOperator) )
 import DatraOrdinal
   ( Ordinal
   , finiteOrdinal
@@ -27,7 +25,6 @@ import DatraOrdinal
   )
 import Evaluation.Error
   ( FunctionFailure (NoApplicableFunctionAlternative)
-  , InfinityOperation (InfinityNumericalOperator)
   , InterpretingError (..)
   )
 import Evaluation.Construction
@@ -49,13 +46,14 @@ import NumericalOperators.NumericalOperand (someSuperEllipsis)
 import SuperEllipsisInsertion (fullSomeSuperEllipsisInsertion)
 
 addValues
-  :: InterpretedValue
+  :: (InterpretedValue -> Either InterpretingError String)
+  -> InterpretedValue
   -> InterpretedValue
   -> Either InterpretingError InterpretedValue
-addValues left right = do
+addValues present left right = do
   case (integerLimitProjection left, integerLimitProjection right) of
     (Just leftLimit, Just rightLimit) ->
-      addIntegerLimits AdditionOperator leftLimit rightLimit
+      addIntegerLimits present left right leftLimit rightLimit
     _ -> case (numericalProjection left, numericalProjection right) of
       (Just (IntegerNumerical _), _) -> integerBinary (+) left right
       (_, Just (IntegerNumerical _)) -> integerBinary (+) left right
@@ -66,13 +64,15 @@ addValues left right = do
           (addNumericalDenotations leftValue rightValue))
 
 subtractValues
-  :: InterpretedValue
+  :: (InterpretedValue -> Either InterpretingError String)
+  -> InterpretedValue
   -> InterpretedValue
   -> Either InterpretingError InterpretedValue
-subtractValues left right = do
+subtractValues present left right = do
   leftValue <- requireIntegerLimit left
   rightValue <- requireIntegerLimit right
-  addIntegerLimits SubtractionOperator leftValue (negateIntegerLimit rightValue)
+  addIntegerLimits
+    present left right leftValue (negateIntegerLimit rightValue)
 
 plusValue
   :: InterpretedValue
@@ -90,13 +90,14 @@ minusValue value =
     <$> requireIntegerLimit value
 
 multiplyValues
-  :: InterpretedValue
+  :: (InterpretedValue -> Either InterpretingError String)
+  -> InterpretedValue
   -> InterpretedValue
   -> Either InterpretingError InterpretedValue
-multiplyValues left right = do
+multiplyValues present left right = do
   case (integerLimitProjection left, integerLimitProjection right) of
     (Just leftLimit, Just rightLimit) ->
-      multiplyIntegerLimits leftLimit rightLimit
+      multiplyIntegerLimits present left right leftLimit rightLimit
     _ -> case (numericalProjection left, numericalProjection right) of
       (Just (IntegerNumerical _), _) -> integerBinary (*) left right
       (_, Just (IntegerNumerical _)) -> integerBinary (*) left right
@@ -131,42 +132,60 @@ integerBinary operation left right = do
   pure (makeInteger (operation leftValue rightValue))
 
 addIntegerLimits
-  :: Operator
+  :: (InterpretedValue -> Either InterpretingError String)
+  -> InterpretedValue
+  -> InterpretedValue
   -> IntegerLimit
   -> IntegerLimit
   -> Either InterpretingError InterpretedValue
-addIntegerLimits operator PositiveInfinity NegativeInfinity = indeterminate operator
-addIntegerLimits operator NegativeInfinity PositiveInfinity = indeterminate operator
-addIntegerLimits _ PositiveInfinity _ = Right (makeIntegerLimit PositiveInfinity)
-addIntegerLimits _ _ PositiveInfinity = Right (makeIntegerLimit PositiveInfinity)
-addIntegerLimits _ NegativeInfinity _ = Right (makeIntegerLimit NegativeInfinity)
-addIntegerLimits _ _ NegativeInfinity = Right (makeIntegerLimit NegativeInfinity)
-addIntegerLimits _ (FiniteInteger left) (FiniteInteger right) =
+addIntegerLimits present leftValue rightValue PositiveInfinity NegativeInfinity =
+  indeterminate present leftValue rightValue
+addIntegerLimits present leftValue rightValue NegativeInfinity PositiveInfinity =
+  indeterminate present leftValue rightValue
+addIntegerLimits _ _ _ PositiveInfinity _ =
+  Right (makeIntegerLimit PositiveInfinity)
+addIntegerLimits _ _ _ _ PositiveInfinity =
+  Right (makeIntegerLimit PositiveInfinity)
+addIntegerLimits _ _ _ NegativeInfinity _ =
+  Right (makeIntegerLimit NegativeInfinity)
+addIntegerLimits _ _ _ _ NegativeInfinity =
+  Right (makeIntegerLimit NegativeInfinity)
+addIntegerLimits _ _ _ (FiniteInteger left) (FiniteInteger right) =
   Right (makeInteger (left + right))
 
 multiplyIntegerLimits
-  :: IntegerLimit
+  :: (InterpretedValue -> Either InterpretingError String)
+  -> InterpretedValue
+  -> InterpretedValue
+  -> IntegerLimit
   -> IntegerLimit
   -> Either InterpretingError InterpretedValue
-multiplyIntegerLimits (FiniteInteger 0) PositiveInfinity =
-  indeterminate MultiplicationOperator
-multiplyIntegerLimits (FiniteInteger 0) NegativeInfinity =
-  indeterminate MultiplicationOperator
-multiplyIntegerLimits PositiveInfinity (FiniteInteger 0) =
-  indeterminate MultiplicationOperator
-multiplyIntegerLimits NegativeInfinity (FiniteInteger 0) =
-  indeterminate MultiplicationOperator
-multiplyIntegerLimits (FiniteInteger left) (FiniteInteger right) =
+multiplyIntegerLimits present leftValue rightValue (FiniteInteger 0) PositiveInfinity =
+  indeterminate present leftValue rightValue
+multiplyIntegerLimits present leftValue rightValue (FiniteInteger 0) NegativeInfinity =
+  indeterminate present leftValue rightValue
+multiplyIntegerLimits present leftValue rightValue PositiveInfinity (FiniteInteger 0) =
+  indeterminate present leftValue rightValue
+multiplyIntegerLimits present leftValue rightValue NegativeInfinity (FiniteInteger 0) =
+  indeterminate present leftValue rightValue
+multiplyIntegerLimits _ _ _ (FiniteInteger left) (FiniteInteger right) =
   Right (makeInteger (left * right))
-multiplyIntegerLimits left right =
+multiplyIntegerLimits _ _ _ left right =
   Right (makeIntegerLimit
     (if integerLimitSign left == integerLimitSign right
       then PositiveInfinity
       else NegativeInfinity))
 
-indeterminate :: Operator -> Either InterpretingError value
-indeterminate =
-  Left . IndeterminateInfinityOperation . InfinityNumericalOperator
+indeterminate
+  :: (InterpretedValue -> Either InterpretingError String)
+  -> InterpretedValue
+  -> InterpretedValue
+  -> Either InterpretingError value
+indeterminate present left right = do
+  leftPresentation <- present left
+  rightPresentation <- present right
+  Left (IndeterminateInfinityOperation
+    leftPresentation rightPresentation)
 
 integerLimitSign :: IntegerLimit -> Ordering
 integerLimitSign NegativeInfinity = LT

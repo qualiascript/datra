@@ -26,6 +26,7 @@ import DatraLanguage.DependentDeclaration
   , dependentDeclarationBranchTemplate
   , identifierExpressionBranches
   )
+import Data.List.NonEmpty qualified as NonEmpty
 import DatraLanguage.AST
 import DatraTypes.Lookup (lookupValueFieldPosition)
 import StringExpression
@@ -85,7 +86,7 @@ declarationBranchMatcherPlan branch =
         AnyExpressionCapture)
     Nothing -> LiteralExpressionMatcher
       (literalExpressionPattern
-        (dependentDeclarationBranchTemplate branch))
+        (NonEmpty.toList (dependentDeclarationBranchTemplate branch)))
 
 -- | The existing callable surface of a declaration branch. Simple names are
 -- ordinary identifier references. Dependent templates resolve their branch
@@ -136,9 +137,11 @@ literalExpressionPattern = LiteralExpressionPattern . foldMap part
 identifierExpressionMatchingBranches
   :: IdentifierExpression Expression
   -> String
-  -> [[StringTemplateInterpolation Expression]]
+  -> [NonEmpty.NonEmpty (StringTemplateInterpolation Expression)]
 identifierExpressionMatchingBranches identifier requested =
-  filter (\branch -> matchesExactSkeleton view branch requested)
+  filter
+    (\branch -> matchesExactSkeleton view
+      (NonEmpty.toList branch) requested)
     (identifierExpressionBranches identifier)
   where
     view (StringTemplateInterpolation expressionValue) =

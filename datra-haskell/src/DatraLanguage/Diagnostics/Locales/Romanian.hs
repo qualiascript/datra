@@ -257,10 +257,12 @@ localizeInterpretingError reason =
       LocalizedMessage
         "exponentul trebuie să fie o valoare naturală"
         ["tipul efectiv al valorii: " <> valueKind actual]
-    IndeterminateInfinityOperation operator ->
+    IndeterminateInfinityOperation left right ->
       LocalizedMessage
         "operația este nedeterminată pentru acești operanzi infiniți"
-        ["operator: " <> operator]
+        [ "operand stâng: " <> left
+        , "operand drept: " <> right
+        ]
     ExpectedInsertionOperand actual ->
       LocalizedMessage
         ( "operandul drept al accesării hărții trebuie să definească "

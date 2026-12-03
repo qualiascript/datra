@@ -46,6 +46,7 @@ import DatraTypes.Scope
 import DatraTypes.Scope.Protection
 import Evaluation.Scope.Protection
 import StringInterpolation (identifierExpressionMatchingBranches)
+import Data.List.NonEmpty (NonEmpty (..))
 
 -- | One branch of one scoped source declaration. The constructor is private,
 -- so a branch can only be paired with the scope of the declaration that
@@ -115,7 +116,7 @@ scopedDependentDeclarationValue scoped = case
 
 scopedIdentifierBranches
   :: ScopedDependentDeclaration
-  -> [[StringTemplateInterpolation Expression]]
+  -> [NonEmpty (StringTemplateInterpolation Expression)]
 scopedIdentifierBranches = identifierExpressionBranches
   . dependentDeclarationBindingHead
   . scopedDeclarationBinding
@@ -123,7 +124,7 @@ scopedIdentifierBranches = identifierExpressionBranches
 scopedIdentifierMatchingBranches
   :: String
   -> ScopedDependentDeclaration
-  -> [[StringTemplateInterpolation Expression]]
+  -> [NonEmpty (StringTemplateInterpolation Expression)]
 scopedIdentifierMatchingBranches requested =
   identifierExpressionMatchingBranchesFor requested
     . dependentDeclarationBindingHead
@@ -159,7 +160,7 @@ dependentDeclarationSingletonName
   -> Maybe String
 dependentDeclarationSingletonName scoped =
   case scopedIdentifierBranches scoped of
-    [[StringTemplateInterpolation (AsciiStringLiteral name)]] -> Just name
+    [StringTemplateInterpolation (AsciiStringLiteral name) :| []] -> Just name
     _ -> Nothing
 
 dependentDeclarationLayer

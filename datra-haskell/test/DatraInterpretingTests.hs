@@ -583,6 +583,7 @@ testClosedInfiniteValuedRange = do
     (interpretedMapCardinality (interpretedMap negativeInfinity) == 2)
   case do
       Types.integerLimitRangeValue
+        renderSemanticValue
         Types.ValuedIntegerRangeKind
         (Types.naturalValue 0)
         positiveInfinity of

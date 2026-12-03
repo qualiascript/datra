@@ -5,6 +5,7 @@ module DatraHost
   ( datraDeclaration
   ) where
 
+import Data.List.NonEmpty (NonEmpty (..))
 import DatraLanguage.AST
   ( DeclarationModifier (DeclarationVal)
   , DependentDeclaration (DependentDeclaration)
@@ -65,11 +66,11 @@ evaluated name modifiers implementation = DependentDeclaration
 
 beginHead :: IdentifierExpression Expression
 beginHead = IdentifierExpressionBody (StringTemplate
-  [ literal "begin "
-  , capture (OptionalType (reference "_Block"))
-  , literal " yield "
-  , capture (reference "_Expr")
-  ])
+  ( literal "begin " :|
+    [ capture (OptionalType (reference "_Block"))
+    , literal " yield "
+    , capture (reference "_Expr")
+    ]))
   where
     literal = StringTemplateInterpolation . AsciiStringLiteral
     capture = StringTemplateInterpolation

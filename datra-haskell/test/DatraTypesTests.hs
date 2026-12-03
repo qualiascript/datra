@@ -285,7 +285,9 @@ testEvaluationBoundary = do
           2
           [Types.naturalValue 0, Types.naturalValue 1]
   assert "DatraTypes rejects non-finite operands without AST interpretation"
-    (case Types.addValues nonemptyMap (Types.naturalValue 1) of
+    (case Types.addValues
+        (const (Right "unreached presentation"))
+        nonemptyMap (Types.naturalValue 1) of
       Left
           (Types.FunctionEvaluationFailed
             Types.NoApplicableFunctionAlternative) -> True
