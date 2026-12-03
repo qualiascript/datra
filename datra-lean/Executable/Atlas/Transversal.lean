@@ -1,5 +1,6 @@
 import Executable.Atlas.OrderedTransposal
 import Executable.Atlas.Coverage
+import Executable.Atlas.MorphismIndex
 
 namespace Datra.Executable.TransposalPath
 
@@ -87,6 +88,47 @@ theorem transversalImageIdentity_agrees {Y : Atlas} (first second : TransversalI
     (same : transversalImageIdentity first = transversalImageIdentity second) :
     first = second := eq_of_heq (Sigma.mk.inj (congrArg TransversalImageIdentity.payload same)).2
 
+/-- An action and its certified input travel together through object-index
+conversion, so observing the result requires no separately cast argument. -/
+structure CoveredMorphismApplication (X Y : Atlas) where
+  action : PrimitiveAtlasMorphism X Y
+  input : X.CertifiedCoveredElement
+
+-- ALIGN: ATLAS-COVERED-APPLICATION.
+def coveredMorphismApplication {X Y : Atlas} (action : PrimitiveAtlasMorphism X Y)
+    (input : X.CertifiedCoveredElement) : CoveredMorphismApplication X Y :=
+  ⟨action, input⟩
+
+-- ALIGN: ATLAS-COVERED-APPLICATION-IMAGE.
+def applicationImage {X Y : Atlas} (application : CoveredMorphismApplication X Y) :
+    TransversalImage Y := Morphism.mapData (.primitive application.action) application.input.data
+
+abbrev CoveredMorphismApplicationIdentity := Σ X : Atlas, Σ Y : Atlas, CoveredMorphismApplication X Y
+
+-- ALIGN: ATLAS-COVERED-APPLICATION-IDENTITY.
+def coveredMorphismApplicationIdentity {X Y : Atlas} (application : CoveredMorphismApplication X Y) :
+    CoveredMorphismApplicationIdentity := ⟨X, Y, application⟩
+
+-- ALIGN: ATLAS-COVERED-APPLICATION-OBSERVATION.
+def applicationIdentityImage (identity : CoveredMorphismApplicationIdentity) : TransversalImageIdentity :=
+  transversalImageIdentity (applicationImage identity.2.2)
+
+def transportCoveredMorphismApplication {X X' Y Y' : Atlas} (source : X = X') (target : Y = Y')
+    (application : CoveredMorphismApplication X Y) : CoveredMorphismApplication X' Y' :=
+  source ▸ target ▸ application
+
+-- ALIGN: ATLAS-COVERED-APPLICATION-INDEX.
+theorem transportCoveredMorphismApplication_retains {X X' Y Y' : Atlas}
+    (source : X = X') (target : Y = Y') (application : CoveredMorphismApplication X Y) :
+    let native := transportCoveredMorphismApplication source target application
+    coveredMorphismApplicationIdentity native = coveredMorphismApplicationIdentity application ∧
+      PrimitiveAtlasMorphism.actionIdentity native.action = PrimitiveAtlasMorphism.actionIdentity application.action ∧
+      coveredPageElementIdentity native.input.val = coveredPageElementIdentity application.input.val ∧
+      transversalImageIdentity (applicationImage native) = transversalImageIdentity (applicationImage application) := by
+  cases source
+  cases target
+  exact ⟨rfl, rfl, rfl, rfl⟩
+
 /-- Apply the retained insertion to the accepted source datum and keep the
 dependent target occurrence with its resulting datum. -/
 -- ALIGN: ATLAS-TRANSVERSAL-ACCEPTED-PAYLOAD.
@@ -99,6 +141,15 @@ def acceptedTransversalImage {SourceOwner TargetOwner : Type}
 def transversalImage {X Y : Atlas} (ordered : OrderedTransposal X Y)
     (covered : X.CertifiedCoveredElement) : TransversalImage Y :=
   ordered.underlying.hom.mapData covered.data
+
+-- ALIGN: ATLAS-ORDERED-COVERED-APPLICATION.
+theorem orderedApplicationImageAgrees {X Y : Atlas} (application : CoveredMorphismApplication X Y)
+    (ordered : OrderedTransposal X Y)
+    (agrees : ∀ source, ordered.underlying.hom.materialize.image source =
+      Morphism.image (.primitive application.action) source) :
+    transversalImage ordered application.input = applicationImage application := by
+  exact congrArg (fun image : Morphism.Image X Y application.input.data.1 =>
+    (⟨image.1, image.2.map application.input.data.2⟩ : Y.DataElement)) (agrees application.input.data.1)
 
 def transversalImageFor {X X' Y Y' : Atlas} (source : X = X') (target : Y = Y')
     (ordered : OrderedTransposal X' Y') (covered : X.CertifiedCoveredElement) :

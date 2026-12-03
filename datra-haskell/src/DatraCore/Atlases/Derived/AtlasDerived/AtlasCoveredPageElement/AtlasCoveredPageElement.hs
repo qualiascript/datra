@@ -1,8 +1,10 @@
 {-# LANGUAGE CPP #-}
 {-# LANGUAGE GADTs #-}
+{-# LANGUAGE RankNTypes #-}
 #include "../../../../LiquidPlugin.h"
 {-@ LIQUID "--reflection" @-}
 {-@ LIQUID "--ple-local" @-}
+{-@ LIQUID "--higherorder" @-}
 
 -- | Evidence that Atlas data is covered by data in final regions.
 module AtlasCoveredPageElement
@@ -45,6 +47,7 @@ module AtlasCoveredPageElement
   , coveredPageElementOwnersAgree
   , coveredPageElementSource
   , withAtlasCoveredPageElementOf
+  , coveredObservationAt
   , atlasCoveredPageElementWitness
   ) where
 
@@ -131,6 +134,25 @@ atlasCoveredByWitness
   :: Atlas a s d o f -> PageElement s object -> d object
   -> CoverageWitness a s d -> CoveredPageElement a s d
 atlasCoveredByWitness _ source datum witness = Internal.AtlasCoveredPageElement source datum witness
+
+-- | Evaluate a certified observation at its original dependent carrier.
+{-@ ple coveredObservationAt @-}
+-- ALIGN: ATLAS-COVERED-OBSERVATION.
+{-@ coveredObservationAt :: owner:Atlas a s d o f
+      -> source:{PageElement s object | cellTraceValid owner source}
+      -> datum:{d object | atlasAcceptsDatum owner source datum}
+      -> witness:{CoverageWitness a s d | coverageWitnessCovers owner source datum witness}
+      -> observe:(forall cell. occurrence:{PageElement s cell | cellTraceValid owner occurrence}
+           -> value:{d cell | atlasAcceptsDatum owner occurrence value}
+           -> evidence:{CoverageWitness a s d | coverageWitnessCovers owner occurrence value evidence}
+           -> result)
+      -> {withAtlasCoveredPageElementOf owner (atlasCoveredByWitness owner source datum witness) observe
+           == observe source datum witness} @-}
+coveredObservationAt :: Atlas a s d o f -> PageElement s object -> d object -> CoverageWitness a s d
+  -> (forall cell. PageElement s cell -> d cell -> CoverageWitness a s d -> result) -> ()
+coveredObservationAt owner source datum witness observe =
+  withAtlasCoveredPageElementOf owner (atlasCoveredByWitness owner source datum witness) observe `seq`
+  observe source datum witness `seq` ()
 
 -- | Decode one finite enumeration index, retaining its checked coverage.
 -- ALIGN: ATLAS-COVERED-DECODE.

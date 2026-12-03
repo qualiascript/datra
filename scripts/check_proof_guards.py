@@ -8170,6 +8170,176 @@ CHARTER_COUNIT_IMAGE_PUBLIC_GUARDS = {
         "atlasAcceptsDatum (chartAtlas owner) occurrence datum", "True"),
 }
 
+COVERED_OBSERVATION_PUBLIC_SOURCE = r"""
+{-# LANGUAGE CPP #-}
+{-# LANGUAGE RankNTypes #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--ple" @-}
+{-@ LIQUID "--higherorder" @-}
+module CoveredObservationPublicGuard where
+import Atlas (Atlas, atlasAcceptsDatum)
+import AtlasExtent (cellTraceValid)
+import AtlasCoveredPageElement
+import PageElements.Structure (PageElement)
+
+{-@ observedBeta :: owner:Atlas a s d o f
+      -> source:{PageElement s object | cellTraceValid owner source}
+      -> datum:{d object | atlasAcceptsDatum owner source datum}
+      -> witness:{CoverageWitness a s d | coverageWitnessCovers owner source datum witness}
+      -> observe:(forall cell. occurrence:{PageElement s cell | cellTraceValid owner occurrence}
+           -> value:{d cell | atlasAcceptsDatum owner occurrence value}
+           -> evidence:{CoverageWitness a s d | coverageWitnessCovers owner occurrence value evidence}
+           -> result)
+      -> {withAtlasCoveredPageElementOf owner (atlasCoveredByWitness owner source datum witness) observe
+           == observe source datum witness} @-}
+observedBeta :: Atlas a s d o f -> PageElement s object -> d object -> CoverageWitness a s d
+  -> (forall cell. PageElement s cell -> d cell -> CoverageWitness a s d -> result) -> ()
+observedBeta = coveredObservationAt
+
+{-@ observedProof :: owner:Atlas a s d o f
+      -> input:{CoveredPageElement a s d | coveredPageElementValid owner input}
+      -> claim:Bool
+      -> (forall cell. source:{PageElement s cell | cellTraceValid owner source}
+           -> datum:{d cell | atlasAcceptsDatum owner source datum}
+           -> witness:{CoverageWitness a s d | coverageWitnessCovers owner source datum witness}
+           -> {claim})
+      -> {claim} @-}
+observedProof :: Atlas a s d o f -> CoveredPageElement a s d -> Bool
+  -> (forall cell. PageElement s cell -> d cell -> CoverageWitness a s d -> ()) -> ()
+observedProof owner input _ prove = withAtlasCoveredPageElementOf owner input prove
+
+{-@ observedReconstruction :: owner:Atlas a s d o f
+      -> input:{CoveredPageElement a s d | coveredPageElementValid owner input}
+      -> {result:CoveredPageElement a s d | result == input} @-}
+observedReconstruction :: Atlas a s d o f -> CoveredPageElement a s d -> CoveredPageElement a s d
+observedReconstruction owner input = withAtlasCoveredPageElementOf owner input $ \source datum witness ->
+  atlasCoveredByWitness owner source datum witness
+"""
+
+COVERED_OBSERVATION_PUBLIC_GUARDS = {
+    "covered observation evaluates the original dependent payload": public_observation_guard(
+        COVERED_OBSERVATION_PUBLIC_SOURCE, "observedBeta", "== observe source datum witness", "/= observe source datum witness"),
+    "covered observation requires checked coverage": public_observation_guard(
+        COVERED_OBSERVATION_PUBLIC_SOURCE, "observedBeta", "coverageWitnessCovers owner source datum witness", "True"),
+    "covered observation preserves the callback proof": public_observation_guard(
+        COVERED_OBSERVATION_PUBLIC_SOURCE, "observedProof", "-> {claim} @-}", "-> {not claim} @-}"),
+    "covered observation requires the callback proof": public_observation_guard(
+        COVERED_OBSERVATION_PUBLIC_SOURCE, "observedProof", "-> {claim})", "-> ())"),
+    "covered observation retains the whole reconstruction": public_observation_guard(
+        COVERED_OBSERVATION_PUBLIC_SOURCE, "observedReconstruction", "result == input", "result /= input"),
+}
+
+COVERED_MORPHISM_APPLICATION_PUBLIC_SOURCE = r"""
+{-# LANGUAGE CPP #-}
+{-# LANGUAGE GADTs #-}
+{-# LANGUAGE RankNTypes #-}
+{-# LANGUAGE TypeFamilies #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--ple" @-}
+{-@ LIQUID "--higherorder" @-}
+module CoveredMorphismApplicationPublicGuard where
+import Atlas (AtlasObjectEquality, AtlasObjectAtlasScope, AtlasObjectPaginationScope, AtlasObjectCellData,
+  AtlasWitness, atlasOwner, atlasWitnessOwner)
+import Atlas.Morphism (AtlasMorphismAction, atlasMorphismSource)
+import Atlas.Morphism.Index (atlasMorphismActionIdentity)
+import Atlas.Morphism.Data (mapAtlasMorphismActionData)
+import AtlasCoveredPageElement (CoveredPageElement, coveredPageElementValid, coveredPageElementIdentity)
+import AtlasTransversal.Image
+import OrderedAtlasTransposal (OrderedAtlasTransposal, orderedAtlasTransposalTransposal, mapOrderedAtlasTransposalData)
+import PageElements.Structure (PageElement)
+
+{-@ observedApplication :: action:AtlasMorphismAction m sa ta ss ts sd td so sf to tf
+      -> input:{CoveredPageElement sa ss sd | coveredPageElementValid (atlasMorphismSource action) input}
+      -> {result:CoveredMorphismApplication m sa ta ss ts sd td so sf to tf |
+           applicationAction result == action && applicationInput result == input} @-}
+observedApplication :: AtlasMorphismAction m sa ta ss ts sd td so sf to tf
+  -> CoveredPageElement sa ss sd -> CoveredMorphismApplication m sa ta ss ts sd td so sf to tf
+observedApplication = coveredMorphismApplication
+
+{-@ observedTransport :: AtlasObjectEquality source sa ss sd -> AtlasObjectEquality target ta ts td
+      -> application:CoveredMorphismApplication m sa ta ss ts sd td so sf to tf
+      -> {native:CoveredMorphismApplication m
+           (AtlasObjectAtlasScope source) (AtlasObjectAtlasScope target)
+           (AtlasObjectPaginationScope source) (AtlasObjectPaginationScope target)
+           (AtlasObjectCellData source) (AtlasObjectCellData target) so sf to tf |
+           coveredMorphismApplicationIdentity native == coveredMorphismApplicationIdentity application
+           && atlasMorphismActionIdentity (applicationAction native) == atlasMorphismActionIdentity (applicationAction application)
+           && coveredPageElementIdentity (applicationInput native) == coveredPageElementIdentity (applicationInput application)
+           && transversalImageIdentity (applicationImage native) == transversalImageIdentity (applicationImage application)} @-}
+observedTransport :: AtlasObjectEquality source sa ss sd -> AtlasObjectEquality target ta ts td
+  -> CoveredMorphismApplication m sa ta ss ts sd td so sf to tf
+  -> CoveredMorphismApplication m
+       (AtlasObjectAtlasScope source) (AtlasObjectAtlasScope target)
+       (AtlasObjectPaginationScope source) (AtlasObjectPaginationScope target)
+       (AtlasObjectCellData source) (AtlasObjectCellData target) so sf to tf
+observedTransport = transportCoveredMorphismApplication
+
+{-@ observedEvaluation :: application:CoveredMorphismApplication m sa ta ss ts sd td so sf to tf
+      -> {image:TransversalImage ts td | transversalImageIdentity image
+           == applicationIdentityImage (coveredMorphismApplicationIdentity application)} @-}
+observedEvaluation :: CoveredMorphismApplication m sa ta ss ts sd td so sf to tf -> TransversalImage ts td
+observedEvaluation = applicationImage
+
+{-@ observedOrdered :: witness:AtlasWitness source
+      -> application:{CoveredMorphismApplication m
+           (AtlasObjectAtlasScope source) (AtlasObjectAtlasScope target)
+           (AtlasObjectPaginationScope source) (AtlasObjectPaginationScope target)
+           (AtlasObjectCellData source) (AtlasObjectCellData target) so sf to tf |
+           atlasOwner (atlasMorphismSource (applicationAction application)) == atlasWitnessOwner witness}
+      -> ordered:{OrderedAtlasTransposal source target | TransposalOwnedBy witness (orderedAtlasTransposalTransposal ordered)}
+      -> (forall object. occurrence:PageElement (AtlasObjectPaginationScope source) object
+           -> {mapOrderedAtlasTransposalData witness ordered occurrence
+                == mapAtlasMorphismActionData (applicationAction application) occurrence})
+      -> {transversalImage witness (atlasMorphismSource (applicationAction application)) ordered (applicationInput application)
+           == applicationImage application} @-}
+observedOrdered :: AtlasWitness source
+  -> CoveredMorphismApplication m
+       (AtlasObjectAtlasScope source) (AtlasObjectAtlasScope target)
+       (AtlasObjectPaginationScope source) (AtlasObjectPaginationScope target)
+       (AtlasObjectCellData source) (AtlasObjectCellData target) so sf to tf
+  -> OrderedAtlasTransposal source target
+  -> (forall object. PageElement (AtlasObjectPaginationScope source) object -> ()) -> ()
+observedOrdered = orderedApplicationImageAgrees
+"""
+
+COVERED_MORPHISM_APPLICATION_PUBLIC_GUARDS = {
+    "covered application requires a valid owned input": public_observation_guard(
+        COVERED_MORPHISM_APPLICATION_PUBLIC_SOURCE, "observedApplication",
+        "coveredPageElementValid (atlasMorphismSource action) input", "True"),
+    "covered application retains the action": public_observation_guard(
+        COVERED_MORPHISM_APPLICATION_PUBLIC_SOURCE, "observedApplication",
+        "applicationAction result == action", "applicationAction result /= action"),
+    "covered application retains the input": public_observation_guard(
+        COVERED_MORPHISM_APPLICATION_PUBLIC_SOURCE, "observedApplication",
+        "applicationInput result == input", "applicationInput result /= input"),
+    "covered application transport retains the complete application": public_observation_guard(
+        COVERED_MORPHISM_APPLICATION_PUBLIC_SOURCE, "observedTransport",
+        "coveredMorphismApplicationIdentity native ==", "coveredMorphismApplicationIdentity native /="),
+    "covered application transport retains the action": public_observation_guard(
+        COVERED_MORPHISM_APPLICATION_PUBLIC_SOURCE, "observedTransport",
+        "atlasMorphismActionIdentity (applicationAction native) ==", "atlasMorphismActionIdentity (applicationAction native) /="),
+    "covered application transport retains the input": public_observation_guard(
+        COVERED_MORPHISM_APPLICATION_PUBLIC_SOURCE, "observedTransport",
+        "coveredPageElementIdentity (applicationInput native) ==", "coveredPageElementIdentity (applicationInput native) /="),
+    "covered application transport retains the evaluated image": public_observation_guard(
+        COVERED_MORPHISM_APPLICATION_PUBLIC_SOURCE, "observedTransport",
+        "transversalImageIdentity (applicationImage native) ==", "transversalImageIdentity (applicationImage native) /="),
+    "covered application observation retains the evaluated image": public_observation_guard(
+        COVERED_MORPHISM_APPLICATION_PUBLIC_SOURCE, "observedEvaluation",
+        "== applicationIdentityImage", "/= applicationIdentityImage"),
+    "covered application ordered evaluation retains its complete image": public_observation_guard(
+        COVERED_MORPHISM_APPLICATION_PUBLIC_SOURCE, "observedOrdered",
+        "== applicationImage application", "/= applicationImage application"),
+    "covered application ordered evaluation requires pointwise agreement": public_observation_guard(
+        COVERED_MORPHISM_APPLICATION_PUBLIC_SOURCE, "observedOrdered",
+        "mapOrderedAtlasTransposalData witness ordered occurrence\n                == mapAtlasMorphismActionData (applicationAction application) occurrence", "True"),
+    "covered application ordered evaluation requires the witness owner": public_observation_guard(
+        COVERED_MORPHISM_APPLICATION_PUBLIC_SOURCE, "observedOrdered",
+        "atlasOwner (atlasMorphismSource (applicationAction application)) == atlasWitnessOwner witness", "True"),
+}
+
 TRANSVERSAL_IMAGE_NORMALIZATION_PUBLIC_SOURCE = r"""
 {-# LANGUAGE CPP #-}
 #include "LiquidPlugin.h"
@@ -12324,6 +12494,8 @@ def run(pattern=None, interface_dir=None, batch_size=1):
         check_group(INDEXED_ORDERED_PUBLIC_SOURCE, INDEXED_ORDERED_PUBLIC_GUARDS)
         check_group(IDENTITY_OBSERVATION_PUBLIC_SOURCE, IDENTITY_OBSERVATION_PUBLIC_GUARDS)
         check_group(CHARTER_COUNIT_IMAGE_PUBLIC_SOURCE, CHARTER_COUNIT_IMAGE_PUBLIC_GUARDS)
+        check_group(COVERED_OBSERVATION_PUBLIC_SOURCE, COVERED_OBSERVATION_PUBLIC_GUARDS)
+        check_group(COVERED_MORPHISM_APPLICATION_PUBLIC_SOURCE, COVERED_MORPHISM_APPLICATION_PUBLIC_GUARDS)
         check_group(TRANSVERSAL_IMAGE_NORMALIZATION_PUBLIC_SOURCE, TRANSVERSAL_IMAGE_NORMALIZATION_PUBLIC_GUARDS)
         check_group(CHARTER_COUNIT_NORMALIZED_PUBLIC_SOURCE, CHARTER_COUNIT_NORMALIZED_PUBLIC_GUARDS)
         check_group(CHARTER_COUNIT_ORDERED_DATA_PUBLIC_SOURCE, CHARTER_COUNIT_ORDERED_DATA_PUBLIC_GUARDS)

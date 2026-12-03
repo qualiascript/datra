@@ -280,6 +280,16 @@ def withAtlasCoveredPageElementOf (X : Atlas) {Result : Sort*} (covered : X.Cove
       (⟨source, datum, witness⟩ : X.CoveredPageElement) = covered → Result) : Result :=
   useCovered covered.source covered.datum covered.witness valid rfl rfl rfl
 
+-- ALIGN: ATLAS-COVERED-OBSERVATION.
+theorem coveredObservationAt (X : Atlas) {Result : Sort*} (source : X.Element)
+    (datum : X.cellData source.val.cell) (witness : X.CoverageWitness)
+    (covers : X.coverageWitnessCovers source datum witness = true)
+    (observe : (occurrence : X.Element) → (value : X.cellData occurrence.val.cell) →
+      (evidence : X.CoverageWitness) → X.coverageWitnessCovers occurrence value evidence = true → Result) :
+    X.withAtlasCoveredPageElementOf (X.atlasCoveredByWitness source datum witness covers).val covers
+      (fun occurrence value evidence valid _ _ _ => observe occurrence value evidence valid) =
+        observe source datum witness covers := rfl
+
 theorem CoveredPageElement.covered {X : Atlas} {element : X.CoveredPageElement}
     (valid : element.Valid) : X.Covered element.source element.datum :=
   coverageWitnessCovers_sound valid.1 valid.2

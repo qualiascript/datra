@@ -2467,18 +2467,31 @@ The alignment is complete when all of the following hold:
    law for the complete dependent occurrence/datum pair. Its proof transports
    the whole owning insertion packet, and the full core morphism module verifies
    436 constraints. The counit component-image contract identifies the projected
-   pair and retains its exact evaluation through the owning insertion; the full
-   counit module verifies 268 constraints. Twenty public rejection checks protect
+   pair and retains its exact evaluation through the owning insertion. The
+   normalized image contract identifies both the projected pair and the actual
+   primitive evaluator, and its coverage contract attaches the same cached
+   witness to that exact result. The ordered evaluator agrees with its indexed
+   primitive action; the full counit module verifies 330 constraints. Public
+   rejection checks protect
    both image equations, the cached witness, source and normalized coverage,
    ownership, accepted-data requirements, and inverse evidence. The matching
-   Lean module builds and additionally proves the normalized counit's complete
-   data output and coverage by the same cached witness. Haskell's normalized
-   evaluator still needs that final connection before these facts certify the
-   assembled transversal.
-   Use these equations to identify the counit's normalized target occurrence
-   and projected datum, then attach its cached coverage witness to that exact
-   result; matching the target occurrence and owners alone does not establish
-   coverage of the produced datum.
+   Lean module builds and proves the normalized counit's complete data output,
+   coverage by the same cached witness, and the ordered evaluator equation.
+   A checked covered-application package retains the action and a covered input
+   valid for that action's source. Its index transport preserves the complete
+   package, both fields, and the evaluated image; the full image module verifies
+   86 constraints. The certified covered-input eliminator retains the callback's
+   result refinement. Its public observation law evaluates at the original
+   dependent carrier, and the ordered-application law lifts pointwise evaluator
+   agreement to equality of the complete dependent image. Twenty focused public
+   rejection checks protect these laws, the supplied callback proof, coverage,
+   complete payload retention, and constructor ownership. The corresponding Lean
+   modules build. Instantiate these
+   laws for the counit's indexed action and transported covered input, retaining
+   the exact source owner, then attach the cached witness to the assembled
+   transversal's exact image.
+   Matching the target occurrence and owners alone does not establish coverage
+   of the produced datum.
    Continue through the morphism map, the counit's transversal coverage for its
    exact normalized image, unit, and hom-equivalence assembly. These higher-level
    runtime definitions still need their own contracts; compiling their unannotated

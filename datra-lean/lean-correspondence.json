@@ -8652,6 +8652,55 @@
       "haskell_declaration": "chartCounitOrderedDataAgrees",
       "lean_namespace": "Datra.Executable.Charter",
       "lean_declaration": "cachedCounitOrdered_data"
+    },
+    {
+      "id": "ATLAS-COVERED-APPLICATION",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransversal/Image.hs",
+      "haskell_declaration": "coveredMorphismApplication",
+      "lean_namespace": "Datra.Executable.Atlas",
+      "lean_declaration": "coveredMorphismApplication"
+    },
+    {
+      "id": "ATLAS-COVERED-APPLICATION-IMAGE",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransversal/Image.hs",
+      "haskell_declaration": "applicationImage",
+      "lean_namespace": "Datra.Executable.Atlas",
+      "lean_declaration": "applicationImage"
+    },
+    {
+      "id": "ATLAS-COVERED-APPLICATION-IDENTITY",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransversal/Image.hs",
+      "haskell_declaration": "coveredMorphismApplicationIdentity",
+      "lean_namespace": "Datra.Executable.Atlas",
+      "lean_declaration": "coveredMorphismApplicationIdentity"
+    },
+    {
+      "id": "ATLAS-COVERED-APPLICATION-OBSERVATION",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransversal/Image.hs",
+      "haskell_declaration": "applicationIdentityImage",
+      "lean_namespace": "Datra.Executable.Atlas",
+      "lean_declaration": "applicationIdentityImage"
+    },
+    {
+      "id": "ATLAS-COVERED-APPLICATION-INDEX",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransversal/Image.hs",
+      "haskell_declaration": "transportCoveredMorphismApplication",
+      "lean_namespace": "Datra.Executable.Atlas",
+      "lean_declaration": "transportCoveredMorphismApplication_retains"
+    },
+    {
+      "id": "ATLAS-COVERED-OBSERVATION",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasDerived/AtlasCoveredPageElement/AtlasCoveredPageElement.hs",
+      "haskell_declaration": "coveredObservationAt",
+      "lean_namespace": "Datra.Executable.Atlas",
+      "lean_declaration": "coveredObservationAt"
+    },
+    {
+      "id": "ATLAS-ORDERED-COVERED-APPLICATION",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransversal/Image.hs",
+      "haskell_declaration": "orderedApplicationImageAgrees",
+      "lean_namespace": "Datra.Executable.Atlas",
+      "lean_declaration": "orderedApplicationImageAgrees"
     }
   ],
   "modules": [
@@ -11798,6 +11847,7 @@
         "coveredPageElementIdentityAgrees",
         "coveredPageElementOwnersAgree",
         "atlasCoveredByWitness",
+        "coveredObservationAt",
         "atlasCoveredAt",
         "coverageWitnessBound",
         "atlasCoverageRank",
@@ -13334,13 +13384,21 @@
       "coverage": "partial",
       "types": [
         "TransversalImage",
-        "TransversalImageIdentity"
+        "TransversalImageIdentity",
+        "CoveredMorphismApplication",
+        "CoveredMorphismApplicationIdentity"
       ],
       "aliases": [],
       "reflected": [
         "normalizeTransversalImage",
         "transversalImageIdentity",
+        "coveredMorphismApplication",
+        "applicationImage",
+        "applicationDatumImage",
+        "coveredMorphismApplicationIdentity",
+        "applicationIdentityImage",
         "transversalImage",
+        "transversalDatumImage",
         "acceptedTransversalImage",
         "acceptedTransversalPayload",
         "transportCoverageOwner",
@@ -13350,6 +13408,7 @@
         "transversalImageCoveredFor"
       ],
       "opaque_reflected": [
+        "transportCoveredMorphismApplication",
         "transportCoverageInput",
         "coverageSourceWitness",
         "transversalImageFor"
@@ -13362,7 +13421,13 @@
       "embeddings": [],
       "refinements": [
         "transversalImageIdentityAgrees",
+        "coveredMorphismApplication",
+        "applicationDatumImage",
+        "orderedApplicationImageAgrees",
+        "orderedApplicationImageAt",
+        "transportCoveredMorphismApplication",
         "transversalImage",
+        "transversalDatumImage",
         "acceptedTransversalImage",
         "acceptedTransversalPayload",
         "transportCoverageOwner",

@@ -18,6 +18,11 @@ module AtlasTransversal.Image
   , transversalImageCovered, transversalImageCoveredFor, transversalImageWitnessCovers
   , acceptedTransversalImage, acceptedTransversalPayload, normalizeTransversalImage
   , transportCoverageOwner, transportCoverageInput, coverageSourceWitness
+  , CoveredMorphismApplication, coveredMorphismApplication
+  , applicationAction, applicationInput, applicationImage
+  , CoveredMorphismApplicationIdentity, coveredMorphismApplicationIdentity
+  , applicationIdentityImage, transportCoveredMorphismApplication
+  , orderedApplicationImageAgrees
   ) where
 
 import Atlas
@@ -27,12 +32,15 @@ import Atlas
   , AtlasMorphismImage, materializedImageSource, materializedImageSourceOwner
   , OwnedAtlasInsertion, withAtlasMorphismImage
   , ownedInsertionSourceOwner, ownedInsertionSource, ownedInsertionTarget )
-import Atlas.Morphism (applyOwnedInsertion)
+import Atlas.Morphism (applyOwnedInsertion, AtlasMorphismAction, atlasMorphismSource)
+import Atlas.Morphism.Data (mapAtlasMorphismActionData)
+import Atlas.Morphism.Index (atlasMorphismActionIdentity)
 import Atlas.Witness (atlasWitnessFor, atlasOwnersMembershipAgrees)
 import AtlasCoveredPageElement
   ( CoverageWitness, CoveredPageElement, AtlasCoveredPageElement
   , withAtlasCoveredPageElementOf, coverageWitnessCovers, coveredPageElementValid
-  , coveredPageElementIdentity )
+  , coveredPageElementIdentity, coveredObservationAt, atlasCoveredByWitness )
+import AtlasExtent (cellTraceValid)
 import AtlasTransposal (atlasTransposalSourceOwner, atlasTransposalTargetOwner)
 import OrderedAtlasTransposal
   ( OrderedAtlasTransposal, mapOrderedAtlasTransposalData, orderedAtlasTransposalTransposal )
@@ -78,6 +86,151 @@ transversalImageIdentity = TransversalImageIdentity
 transversalImageIdentityAgrees :: TransversalImage s d -> TransversalImage s d -> ()
 transversalImageIdentityAgrees _ _ = ()
 
+-- | Keep the action and its accepted covered input together while changing
+-- object indices. An observer of this package never needs to apply an erased
+-- action to an independently cast datum.
+{-@ data CoveredMorphismApplication m sa ta ss ts sd td so sf to tf = CoveredMorphismApplication
+      { applicationAction :: AtlasMorphismAction m sa ta ss ts sd td so sf to tf
+      , applicationInput :: {input:CoveredPageElement sa ss sd |
+           coveredPageElementValid (atlasMorphismSource applicationAction) input}
+      } @-}
+data CoveredMorphismApplication m sa ta ss ts sd td so sf to tf = CoveredMorphismApplication
+  { applicationAction :: AtlasMorphismAction m sa ta ss ts sd td so sf to tf
+  , applicationInput :: CoveredPageElement sa ss sd
+  }
+
+-- ALIGN: ATLAS-COVERED-APPLICATION.
+{-@ reflect coveredMorphismApplication @-}
+{-@ coveredMorphismApplication :: action:AtlasMorphismAction m sa ta ss ts sd td so sf to tf
+      -> input:{CoveredPageElement sa ss sd | coveredPageElementValid (atlasMorphismSource action) input}
+      -> {result:CoveredMorphismApplication m sa ta ss ts sd td so sf to tf |
+           applicationAction result == action && applicationInput result == input} @-}
+coveredMorphismApplication :: AtlasMorphismAction m sa ta ss ts sd td so sf to tf
+  -> CoveredPageElement sa ss sd -> CoveredMorphismApplication m sa ta ss ts sd td so sf to tf
+coveredMorphismApplication = CoveredMorphismApplication
+
+-- ALIGN: ATLAS-COVERED-APPLICATION-IMAGE.
+{-@ reflect applicationImage @-}
+applicationImage :: CoveredMorphismApplication m sa ta ss ts sd td so sf to tf -> TransversalImage ts td
+applicationImage (CoveredMorphismApplication action input) =
+  withAtlasCoveredPageElementOf (atlasMorphismSource action) input (applicationDatumImage action)
+
+{-@ reflect applicationDatumImage @-}
+{-@ applicationDatumImage :: action:AtlasMorphismAction m sa ta ss ts sd td so sf to tf
+      -> source:PageElement ss object
+      -> datum:{sd object | atlasAcceptsDatum (atlasMorphismSource action) source datum}
+      -> CoverageWitness sa ss sd -> TransversalImage ts td @-}
+applicationDatumImage :: AtlasMorphismAction m sa ta ss ts sd td so sf to tf
+  -> PageElement ss object -> sd object -> CoverageWitness sa ss sd -> TransversalImage ts td
+applicationDatumImage action source datum _ =
+  acceptedTransversalImage (atlasMorphismSource action) source datum (mapAtlasMorphismActionData action source)
+
+-- | Retain the complete dependent image when the ordered and primitive
+-- evaluators agree at every occurrence.
+-- ALIGN: ATLAS-ORDERED-COVERED-APPLICATION.
+{-@ orderedApplicationImageAgrees :: witness:AtlasWitness source
+      -> application:{CoveredMorphismApplication m
+           (AtlasObjectAtlasScope source) (AtlasObjectAtlasScope target)
+           (AtlasObjectPaginationScope source) (AtlasObjectPaginationScope target)
+           (AtlasObjectCellData source) (AtlasObjectCellData target) so sf to tf |
+           atlasOwner (atlasMorphismSource (applicationAction application)) == atlasWitnessOwner witness}
+      -> ordered:{OrderedAtlasTransposal source target | TransposalOwnedBy witness (orderedAtlasTransposalTransposal ordered)}
+      -> (forall object. occurrence:PageElement (AtlasObjectPaginationScope source) object
+           -> {mapOrderedAtlasTransposalData witness ordered occurrence
+                == mapAtlasMorphismActionData (applicationAction application) occurrence})
+      -> {transversalImage witness (atlasMorphismSource (applicationAction application)) ordered (applicationInput application)
+           == applicationImage application} @-}
+orderedApplicationImageAgrees :: AtlasWitness source
+  -> CoveredMorphismApplication m
+       (AtlasObjectAtlasScope source) (AtlasObjectAtlasScope target)
+       (AtlasObjectPaginationScope source) (AtlasObjectPaginationScope target)
+       (AtlasObjectCellData source) (AtlasObjectCellData target) so sf to tf
+  -> OrderedAtlasTransposal source target
+  -> (forall object. PageElement (AtlasObjectPaginationScope source) object -> ()) -> ()
+orderedApplicationImageAgrees witness application ordered agrees =
+  let owner = atlasMorphismSource (applicationAction application)
+  in withAtlasCoveredPageElementOf owner (applicationInput application) $ \source datum coverage ->
+       atlasCoveredByWitness owner source datum coverage `seq`
+       orderedApplicationImageAt witness application ordered agrees source datum coverage
+
+{-@ orderedApplicationImageAt :: witness:AtlasWitness source
+      -> application:{CoveredMorphismApplication m
+           (AtlasObjectAtlasScope source) (AtlasObjectAtlasScope target)
+           (AtlasObjectPaginationScope source) (AtlasObjectPaginationScope target)
+           (AtlasObjectCellData source) (AtlasObjectCellData target) so sf to tf |
+           atlasOwner (atlasMorphismSource (applicationAction application)) == atlasWitnessOwner witness}
+      -> ordered:{OrderedAtlasTransposal source target | TransposalOwnedBy witness (orderedAtlasTransposalTransposal ordered)}
+      -> (forall cell. occurrence:PageElement (AtlasObjectPaginationScope source) cell
+           -> {mapOrderedAtlasTransposalData witness ordered occurrence
+                == mapAtlasMorphismActionData (applicationAction application) occurrence})
+      -> occurrence:{PageElement (AtlasObjectPaginationScope source) object |
+           cellTraceValid (atlasMorphismSource (applicationAction application)) occurrence}
+      -> datum:{AtlasObjectCellData source object |
+           atlasAcceptsDatum (atlasMorphismSource (applicationAction application)) occurrence datum}
+      -> coverage:{CoverageWitness (AtlasObjectAtlasScope source) (AtlasObjectPaginationScope source) (AtlasObjectCellData source) |
+           coverageWitnessCovers (atlasMorphismSource (applicationAction application)) occurrence datum coverage
+           && atlasCoveredByWitness (atlasMorphismSource (applicationAction application)) occurrence datum coverage
+                == applicationInput application}
+      -> {transversalImage witness (atlasMorphismSource (applicationAction application)) ordered (applicationInput application)
+           == applicationImage application} @-}
+orderedApplicationImageAt :: AtlasWitness source
+  -> CoveredMorphismApplication m
+       (AtlasObjectAtlasScope source) (AtlasObjectAtlasScope target)
+       (AtlasObjectPaginationScope source) (AtlasObjectPaginationScope target)
+       (AtlasObjectCellData source) (AtlasObjectCellData target) so sf to tf
+  -> OrderedAtlasTransposal source target
+  -> (forall cell. PageElement (AtlasObjectPaginationScope source) cell -> ())
+  -> PageElement (AtlasObjectPaginationScope source) object -> AtlasObjectCellData source object
+  -> CoverageWitness (AtlasObjectAtlasScope source) (AtlasObjectPaginationScope source) (AtlasObjectCellData source) -> ()
+orderedApplicationImageAt witness application@(CoveredMorphismApplication action input) ordered agrees source datum coverage =
+  let owner = atlasMorphismSource action
+  in agrees source `seq`
+     coveredObservationAt owner source datum coverage (applicationDatumImage action) `seq`
+     coveredObservationAt owner source datum coverage (transversalDatumImage witness owner ordered) `seq`
+     applicationDatumImage action source datum coverage `seq`
+     transversalDatumImage witness owner ordered source datum coverage `seq`
+     applicationImage application `seq`
+     transversalImage witness owner ordered input `seq` ()
+
+data CoveredMorphismApplicationIdentity where
+  CoveredMorphismApplicationIdentity :: CoveredMorphismApplication m sa ta ss ts sd td so sf to tf
+    -> CoveredMorphismApplicationIdentity
+
+-- ALIGN: ATLAS-COVERED-APPLICATION-IDENTITY.
+{-@ reflect coveredMorphismApplicationIdentity @-}
+coveredMorphismApplicationIdentity :: CoveredMorphismApplication m sa ta ss ts sd td so sf to tf
+  -> CoveredMorphismApplicationIdentity
+coveredMorphismApplicationIdentity = CoveredMorphismApplicationIdentity
+
+-- ALIGN: ATLAS-COVERED-APPLICATION-OBSERVATION.
+{-@ reflect applicationIdentityImage @-}
+applicationIdentityImage :: CoveredMorphismApplicationIdentity -> TransversalImageIdentity
+applicationIdentityImage (CoveredMorphismApplicationIdentity application) =
+  transversalImageIdentity (applicationImage application)
+
+-- ALIGN: ATLAS-COVERED-APPLICATION-INDEX.
+{-@ opaque-reflect transportCoveredMorphismApplication @-}
+{-@ transportCoveredMorphismApplication :: AtlasObjectEquality source sa ss sd -> AtlasObjectEquality target ta ts td
+      -> application:CoveredMorphismApplication m sa ta ss ts sd td so sf to tf
+      -> {native:CoveredMorphismApplication m
+           (AtlasObjectAtlasScope source) (AtlasObjectAtlasScope target)
+           (AtlasObjectPaginationScope source) (AtlasObjectPaginationScope target)
+           (AtlasObjectCellData source) (AtlasObjectCellData target) so sf to tf |
+           coveredMorphismApplicationIdentity native == coveredMorphismApplicationIdentity application
+           && atlasMorphismActionIdentity (applicationAction native) == atlasMorphismActionIdentity (applicationAction application)
+           && coveredPageElementIdentity (applicationInput native) == coveredPageElementIdentity (applicationInput application)
+           && transversalImageIdentity (applicationImage native) == transversalImageIdentity (applicationImage application)} @-}
+transportCoveredMorphismApplication :: forall source sa ss sd target ta ts td m so sf to tf.
+     AtlasObjectEquality source sa ss sd -> AtlasObjectEquality target ta ts td
+  -> CoveredMorphismApplication m sa ta ss ts sd td so sf to tf
+  -> CoveredMorphismApplication m
+       (AtlasObjectAtlasScope source) (AtlasObjectAtlasScope target)
+       (AtlasObjectPaginationScope source) (AtlasObjectPaginationScope target)
+       (AtlasObjectCellData source) (AtlasObjectCellData target) so sf to tf
+transportCoveredMorphismApplication AtlasObjectEquality AtlasObjectEquality application =
+  applicationIdentityImage (coveredMorphismApplicationIdentity application) `seq`
+    (application :: CoveredMorphismApplication m sa ta ss ts sd td so sf to tf)
+
 -- ALIGN: ATLAS-TRANSVERSAL-ACCEPTED-IMAGE.
 {-@ reflect transversalImage @-}
 {-@ transversalImage :: sourceWitness:AtlasWitness source
@@ -93,9 +246,26 @@ transversalImage
   -> AtlasCoveredPageElement source
   -> TransversalImage (AtlasObjectPaginationScope target) (AtlasObjectCellData target)
 transversalImage sourceWitness sourceOwner ordered covered =
-  withAtlasCoveredPageElementOf sourceOwner covered $ \sourceOccurrence sourceDatum _ ->
-    acceptedTransversalImage sourceOwner sourceOccurrence sourceDatum
-      (mapOrderedAtlasTransposalData sourceWitness ordered sourceOccurrence)
+  withAtlasCoveredPageElementOf sourceOwner covered (transversalDatumImage sourceWitness sourceOwner ordered)
+
+{-@ reflect transversalDatumImage @-}
+{-@ transversalDatumImage :: witness:AtlasWitness source
+      -> owner:{Atlas (AtlasObjectAtlasScope source) (AtlasObjectPaginationScope source) (AtlasObjectCellData source) so sf |
+           atlasOwner owner == atlasWitnessOwner witness}
+      -> ordered:{OrderedAtlasTransposal source target | TransposalOwnedBy witness (orderedAtlasTransposalTransposal ordered)}
+      -> occurrence:PageElement (AtlasObjectPaginationScope source) object
+      -> datum:{AtlasObjectCellData source object | atlasAcceptsDatum owner occurrence datum}
+      -> coverage:{CoverageWitness (AtlasObjectAtlasScope source) (AtlasObjectPaginationScope source) (AtlasObjectCellData source) |
+           coverageWitnessCovers owner occurrence datum coverage}
+      -> TransversalImage (AtlasObjectPaginationScope target) (AtlasObjectCellData target) @-}
+transversalDatumImage :: AtlasWitness source
+  -> Atlas (AtlasObjectAtlasScope source) (AtlasObjectPaginationScope source) (AtlasObjectCellData source) so sf
+  -> OrderedAtlasTransposal source target -> PageElement (AtlasObjectPaginationScope source) object
+  -> AtlasObjectCellData source object
+  -> CoverageWitness (AtlasObjectAtlasScope source) (AtlasObjectPaginationScope source) (AtlasObjectCellData source)
+  -> TransversalImage (AtlasObjectPaginationScope target) (AtlasObjectCellData target)
+transversalDatumImage witness owner ordered occurrence datum _ =
+  acceptedTransversalImage owner occurrence datum (mapOrderedAtlasTransposalData witness ordered occurrence)
 
 -- ALIGN: ATLAS-TRANSVERSAL-ACCEPTED-PAYLOAD.
 {-@ reflect acceptedTransversalImage @-}
