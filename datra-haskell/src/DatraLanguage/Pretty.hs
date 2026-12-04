@@ -181,10 +181,10 @@ prettyOperator (FunctionApplicationValue function input) = prettyBinary Applicat
 prettyOperator (DeclarationValue declaration) =
   prettyDeclaration declaration
 prettyOperator (DeclarationBranchValue reference) =
-  prettyCanonicalForm DeclarationBranchForm
-    [ prettyOperator (identifierHeadValue (declarationReferenceHead reference))
-    , pretty (declarationReferenceBranch reference)
-    ]
+  prettyCanonicalForm DeclarationBranchForm (prettyBranchReference reference)
+prettyOperator (DeclarationBranchApplicationValue reference captures) =
+  prettyCanonicalForm DeclarationBranchApplicationForm
+    (prettyBranchReference reference <> map prettyOperator captures)
 prettyOperator (IdentifierReferenceValue (SimpleIdentifierString name)) =
   prettyCanonicalForm IdentifierReferenceForm
     [pretty (renderAsciiStringLiteral name)]
@@ -255,6 +255,12 @@ prettyDeclaration declaration =
         | dependentDeclarationIsLet declaration =
             prettyFormFor LetOperator . pure
         | otherwise = id
+
+prettyBranchReference :: DeclarationBranchReference OperatorExpression -> [Doc annotation]
+prettyBranchReference reference =
+  [ prettyOperator (identifierHeadValue (declarationReferenceHead reference))
+  , pretty (declarationReferenceBranch reference)
+  ]
 
 identifierHeadValue :: IdentifierExpression OperatorExpression -> OperatorExpression
 identifierHeadValue headValue = case headValue of

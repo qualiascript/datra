@@ -54,6 +54,7 @@ import DatraLanguage.AST
   , SimpleIdentifierString (..)
   , StringTemplateInterpolation (..)
   , DeclarationBranchReference (..)
+  , applicationFrom
   , attachedFunctionImplementation
   , dependentArgumentExpression
   , literalIdentifierName
@@ -82,7 +83,6 @@ import StringInterpolation
   , captureDescriptor
   , identifierExpressionMatchingBranches
   )
-import DatraLanguage.Application (applicationFrom)
 import DatraOrdinal
   ( finiteOrdinal
   , naturalAtOrdinal
@@ -429,35 +429,24 @@ evalWithDeclarationSelf declarationSelf identity reduction scope resolving expre
         signature (prepareFunctionDomainExpression generics domain) codomain
         bindings result generics
     FunctionApplication function argument -> do
-      let applyEvaluated callable supplied =
-            runProtectedOperationWithContract
-              protection
-              genericOperationResultDecision
-              contextuallySpecify
-              [callable, supplied] $ \actuals ->
-              case actuals of
-                [actualCallable, actualSupplied] -> do
-                  input <- functionArgumentValue actualSupplied
-                  applyFunction
-                    (childEvaluationIdentity 2 identity)
-                    (scopeActivation scope) reduction actualCallable input
-                _ -> Right (neverValue, Nothing)
-      case interpret function of
-        Left failure -> Left failure
-        Right callable -> case dependentDeclarationBranchApplication callable of
-          Just branchApplication -> case branchApplication of
-            ApplyInterpretedDeclarationBranch implementation -> do
-              supplied <- interpret argument
-              applyEvaluated implementation supplied
-            InvokeNativeDeclarationBranch preparedCaptures hook -> do
-              captures <- declarationApplicationCaptures
-                preparedCaptures argument
-              prepared <- traverse prepareNativeCapture
-                (zip preparedCaptures captures)
+      callable <- interpret function
+      case dependentDeclarationBranchApplication callable of
+        Just (InvokeNativeDeclarationBranch _ _) ->
+          Left (FunctionEvaluationFailed NoApplicableFunctionAlternative)
+        _ -> interpret argument >>= applyDeclarationValue callable
+    DeclarationBranchApplication reference captures -> do
+      callable <- evaluateReferencedDeclarationBranch reduction scope resolving reference
+      case dependentDeclarationBranchApplication callable of
+        Just (InvokeNativeDeclarationBranch slots hook)
+          | length slots == length captures -> do
+              prepared <- traverse prepareNativeCapture (zip slots captures)
               invokeNativeDependentDeclarationHook hook prepared
-          Nothing -> do
-            supplied <- interpret argument
-            applyEvaluated callable supplied
+          | otherwise -> Left (FunctionEvaluationFailed NoApplicableFunctionAlternative)
+        _ -> case captures of
+          [] -> Right callable
+          [capture] -> interpret capture >>= applyDeclarationValue callable
+          _ -> interpretProtectedAtlasMap makeAtlasMap captures
+            >>= applyDeclarationValue callable
     DeclarationExpression _ -> Left OperationHasNoEffect
     DeclarationBranchExpression reference ->
       evaluateReferencedDeclarationBranch reduction scope resolving reference
@@ -537,16 +526,20 @@ evalWithDeclarationSelf declarationSelf identity reduction scope resolving expre
     interpretAt occurrence = evalInScopeWith
       (childEvaluationIdentity occurrence identity)
       reduction scope resolving
-    declarationApplicationCaptures preparedCaptures argument =
-      let expected = length preparedCaptures
-      in case expected of
-        1 -> Right [argument]
-        _ -> case stripSyntaxBoundary argument of
-          AtlasMap captures
-            | length captures == expected -> Right captures
-          MapSequence captures
-            | length captures == expected -> Right captures
-          _ -> Left (FunctionEvaluationFailed NoApplicableFunctionAlternative)
+    applyDeclarationValue callable supplied =
+      runProtectedOperationWithContract
+        protection genericOperationResultDecision contextuallySpecify
+        [implementation, supplied] $ \actuals -> case actuals of
+          [actualCallable, actualSupplied] -> do
+            input <- functionArgumentValue actualSupplied
+            applyFunction
+              (childEvaluationIdentity 2 identity)
+              (scopeActivation scope) reduction actualCallable input
+          _ -> Right (neverValue, Nothing)
+      where
+        implementation = case dependentDeclarationBranchApplication callable of
+          Just (ApplyInterpretedDeclarationBranch value) -> value
+          _ -> callable
     stripSyntaxBoundary (SyntaxBoundary inner) = stripSyntaxBoundary inner
     stripSyntaxBoundary value = value
     prepareNativeCapture (slot, capture) =

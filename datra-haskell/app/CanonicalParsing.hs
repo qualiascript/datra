@@ -124,6 +124,8 @@ astForm =
       , astDeclarationModifier AST.DefOperator DeclarationDef
       , astDeclarationModifier AST.ValOperator DeclarationVal
       , astDeclarationBranchReference
+      , astCanonicalForm DeclarationBranchApplicationForm *>
+          (DeclarationBranchApplication <$> astBranchReference <*> many astExpression)
       , IdentifierReference . SimpleIdentifierString <$>
           (astCanonicalForm IdentifierReferenceForm *> astString)
       , LineBreak <$ astCanonicalForm LineBreakForm
@@ -135,13 +137,15 @@ astForm =
       ])
 
 astDeclarationBranchReference :: Parser Expression
-astDeclarationBranchReference = do
-  _ <- astCanonicalForm DeclarationBranchForm
+astDeclarationBranchReference =
+  DeclarationBranchExpression <$> (astCanonicalForm DeclarationBranchForm *> astBranchReference)
+
+astBranchReference :: Parser (DeclarationBranchReference Expression)
+astBranchReference = do
   headExpression <- astExpression
   declarationHead <- maybe empty pure (identifierExpressionFromExpression headExpression)
   branch <- astLexeme Lexer.decimal
-  pure (DeclarationBranchExpression
-    (DeclarationBranchReference declarationHead branch))
+  pure (DeclarationBranchReference declarationHead branch)
 
 astGenericIntroduction :: Parser Expression
 astGenericIntroduction = do

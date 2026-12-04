@@ -8,7 +8,12 @@ import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Set qualified as Set
 import DatraLanguage.AST
-  ( Expression (..), expressionChildren, traverseExpressionChildren )
+  ( Expression (..)
+  , expansionFrom
+  , rewriteChildren
+  , sequenceFrom
+  , traverseRewriteChildren
+  )
 import DatraLanguage.DependentDeclaration (dependentDeclarationCandidate)
 import StringInterpolation (DeclarativeCapture)
 import DatraTypes
@@ -577,7 +582,7 @@ runRewriteStack operations initialEnvironment source =
         node = nodeAt nodeId machine
         environment = rewriteNodeEnvironment node
         cursor = ordinaryTraversalCursor traversal
-        children = ordinaryChildren (rewriteNodeExpression node)
+        children = rewriteChildren (rewriteNodeExpression node)
         traverseNext =
           case drop cursor children of
             []
@@ -691,7 +696,7 @@ runRewriteStack operations initialEnvironment source =
       map PublishFinalizedDeclaration publications
       where
         namedBindings
-          | cursor + 1 < length (ordinaryChildren parent) =
+          | cursor + 1 < length (rewriteChildren parent) =
               rewriteResultNamedBindings result
           | otherwise = []
         publications = case parent of
@@ -855,38 +860,27 @@ runRewriteStack operations initialEnvironment source =
       NodeWaiting _ childId -> suspendedNode childId machine
       NodeReady (TraverseChildren traversal) ->
         ordinaryTraversalCursor traversal >= length
-          (ordinaryChildren (rewriteNodeExpression (nodeAt nodeId machine)))
+          (rewriteChildren (rewriteNodeExpression (nodeAt nodeId machine)))
           && not (Map.null (ordinaryTraversalPending traversal))
           && all (`suspendedNode` machine)
             (Map.elems (ordinaryTraversalPending traversal))
       _ -> False
 
-ordinaryChildren :: Expression -> [Expression]
-ordinaryChildren expressionValue = case expressionValue of
-  FunctionBody declarations result ->
-    map DeclarationExpression declarations <> [result]
-  _ -> expressionChildren expressionValue
-
 installOrdinaryChild :: Int -> Expression -> Expression -> Expression
-installOrdinaryChild cursor child expressionValue = case expressionValue of
-  FunctionBody declarations result
-    | cursor < length declarations -> case child of
-        DeclarationExpression declaration -> FunctionBody
-          (replaceAt cursor declaration declarations) result
-        _ -> expressionValue
-    | cursor == length declarations -> FunctionBody declarations child
-    | otherwise -> expressionValue
-  _ -> fst (runState
-    (traverseExpressionChildren
+installOrdinaryChild cursor child expressionValue =
+  fst (runState
+    (traverseRewriteChildren
       (\current -> state $ \index ->
-        (if index == cursor then child else current, index + 1))
+        (if index == cursor then preserveSequenceGrouping current else current, index + 1))
       expressionValue)
     0)
-
-replaceAt :: Int -> value -> [value] -> [value]
-replaceAt selected replacement values = case splitAt selected values of
-  (before, _ : after) -> before <> (replacement : after)
-  _ -> values
+  where
+    preserveSequenceGrouping SyntaxBoundary {} = case expressionValue of
+      AtlasMap {} -> SyntaxBoundary child
+      MapSequence {} -> SyntaxBoundary child
+      ArgumentativeMap {} -> SyntaxBoundary child
+      _ -> child
+    preserveSequenceGrouping _ = child
 
 finalizedChildRequired :: Expression -> Int -> Bool
 finalizedChildRequired parent cursor = case parent of
@@ -900,26 +894,14 @@ finalizedChildRequired parent cursor = case parent of
 finalizeOrdinaryShape :: Expression -> Expression
 finalizeOrdinaryShape expressionValue = case expressionValue of
   SyntaxBoundary child -> child
-  AtlasMap members -> finalizeSequence AtlasMap members
-  MapSequence members -> finalizeSequence MapSequence members
+  AtlasMap members -> sequenceFrom AtlasMap (concatMap sequenceMembers members)
+  MapSequence members -> sequenceFrom MapSequence (concatMap sequenceMembers members)
   ArgumentativeMap members -> ArgumentativeMap (concatMap sequenceMembers members)
-  MapExpansion left right
-    | emptyMap left -> right
-    | emptyMap right -> left
+  MapExpansion left right -> expansionFrom left right
   _ -> expressionValue
   where
-    finalizeSequence constructor members = case
-        filter (not . emptyMap) (concatMap sequenceMembers members) of
-      [] -> AtlasMap []
-      [member] -> member
-      finalized -> constructor finalized
-
     sequenceMembers member = case member of
+      SyntaxBoundary child -> [child]
       AtlasMap children -> children
       MapSequence children -> children
       _ -> [member]
-
-    emptyMap member = case member of
-      AtlasMap [] -> True
-      MapSequence [] -> True
-      _ -> False

@@ -95,16 +95,15 @@ declarationBranchApplication
   :: DependentDeclarationBranch
   -> [Expression]
   -> Expression
-declarationBranchApplication branch captures = case captures of
-  [] -> descriptor
-  [capture] -> FunctionApplication descriptor capture
-  _ -> FunctionApplication descriptor (AtlasMap captures)
+declarationBranchApplication branch captures = case
+    (dependentDeclarationBranchSimpleIdentifier branch, captures) of
+  (Just name, []) -> IdentifierReference name
+  (Just name, [capture]) -> FunctionApplication (IdentifierReference name) capture
+  (_, []) -> DeclarationBranchExpression reference
+  _ -> DeclarationBranchApplication reference captures
   where
-    descriptor = case dependentDeclarationBranchSimpleIdentifier branch of
-      Just name -> IdentifierReference name
-      Nothing -> DeclarationBranchExpression
-        (DeclarationBranchReference (dependentDeclarationBranchHead branch)
-          (fromIntegral (dependentDeclarationBranchOrdinal branch)))
+    reference = DeclarationBranchReference (dependentDeclarationBranchHead branch)
+      (fromIntegral (dependentDeclarationBranchOrdinal branch))
 
 literalExpressionPattern
   :: [StringTemplateInterpolation Expression]

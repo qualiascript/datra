@@ -4,7 +4,6 @@ module DatraLanguage.Application
   , applicationSpine
   , rawApplicationPhrase
   , unresolvedApplicationFrom
-  , applicationFrom
   ) where
 
 import DatraLanguage.AST (Expression (..))
@@ -52,8 +51,3 @@ unresolvedApplicationFrom :: [Expression] -> Expression
 unresolvedApplicationFrom [] = AtlasMap []
 unresolvedApplicationFrom [expressionValue] = expressionValue
 unresolvedApplicationFrom expressions = UnresolvedApplication expressions
-
-applicationFrom :: [Expression] -> Expression
-applicationFrom [] = AtlasMap []
-applicationFrom (first : remaining) =
-  foldl FunctionApplication first remaining

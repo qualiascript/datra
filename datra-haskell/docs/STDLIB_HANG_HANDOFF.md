@@ -98,7 +98,7 @@ Supply the ordinary `datra` declaration in these probes because
 
 | Focused gate | Current result |
 | --- | --- |
-| Declaration branch operations and rewrite-stack transitions | 26/26. Includes function-local publication isolation, capture preservation on wake-up, and two declarations in a single slot through canonical AST. |
+| Declaration branch operations, generic syntax, normalization, and rewrite-stack transitions | 30/30. Includes grouped sequence operands, selector-preserving normalization, capture preservation on wake-up, and two declarations in a single slot through canonical AST. |
 | Nested generic construction, domain ownership, scope protection, strict imports, and module preparation | 39/39. Includes named row absence versus failure, aliases targeting one slot, protected `^` results, and contextual depth through `with`. |
 | Shared diagnostic and identifier-name decisions | 2/2. |
 | Structural closure collection | 16/16. Includes distinct scopes and slots, contextual recursion, and source-order capture. |
@@ -160,6 +160,10 @@ show where those boundaries still leak.
   in a pattern does not publish it. A scoped source opens after it finalizes.
 - **Capture and matching preserve structure.** After parsing, syntax matching
   works on source-order AST regions with their original grouping and layout.
+  A composition can retain a region as one operand while still visiting its
+  contents. Only the boundary's owning operation consumes the grouping or
+  capture delimiter. Atlas coalization is the evaluated operation for
+  retaining an Atlas as a one-page operand.
   Closure collection keeps written lookup paths, captures lexical roots
   transitively without evaluation, and deduplicates by declaration identity.
   `ClosedExpression`, `ExpressionBlock`, `WithExpression`, and
@@ -560,6 +564,32 @@ argument and result contract.
   typed head information where a pattern needs it.
   [Matching.hs](../src/DatraTypes/StringInterpolation/Matching.hs) ·
   [Application.hs](../src/DatraLanguage/Application.hs)
+- Use a shared notion of a whole AST region wherever a parent can splice its
+  children. This is coalization at the AST composition boundary. The parent
+  sees one operand while recursive rewriting, closure collection, and
+  capture validation can still inspect its contents. Keep the boundary kind
+  explicit so source grouping, capture slots, and Atlas value coalization
+  can be consumed where each contract requires it. Introduce a shared
+  representation when more than one composition needs it. Derive which
+  regions can splice from the parent operation.
+
+  | Boundary | Who may open or splice it |
+  | --- | --- |
+  | `SyntaxBoundary` | Parentheses protect an operand during source projection, application and arrow binding, and sequence composition. Retain the group until its parent has composed it. Lower the marker once the chosen AST structure carries the grouping. |
+  | `DeclarationBranchApplication` | A capture slot holds one structural region even when that region contains several declarations. The selected invocation receives the ordered slots. Rewriting and canonical normalization operate inside each slot independently. |
+  | `UnresolvedApplication`, `MapSequence`, and `AtlasMap` | The application spine and sequence constructors each expose their own ungrouped operands. Reuse the region operation for longest-prefix selection, fallback, and sequence installation, while preserving logical breaks and the different composition rules. |
+  | `FunctionBody` and `ScopedExpression` | A body introduces declaration ownership or scoped visibility. Splice rules may describe their position in a containing phrase; existing scope and publication operations still govern their children. |
+  | `Coalization` | The authored `><` expression reaches `coalizeValue`, which changes Atlas page decomposition. Argument and specification consumers may inspect its operand under the value contract. AST grouping and capture delimiters use syntax operations. |
+
+  `rawApplicationPhrase` sees `(f g) h` as two operands and `f g h` as
+  three. The logical renderer emits the same string for both. Use these as a
+  structural matcher regression, alongside `f (g h)`, a grouped capture
+  whose contents resemble the template delimiter, and a residual suffix.
+  Exercise a grouped function as the last member of a domain and the
+  corresponding ungrouped arrow through `delimitedSequenceExpression`.
+  [Parsing.hs](../app/Parsing.hs) ·
+  [Source.hs](../src/DatraLanguage/AST/Source.hs) ·
+  [Coalization.hs](../src/DatraTypes/Evaluation/Coalization.hs)
 - Cut callers over before deleting `ExpressionParser`, `decodeCapture`, the
   second matcher mode, and extent rules that depend only on which matcher was
   used. Preserve capture arity, candidate order, precedence, implicit resource
@@ -628,17 +658,29 @@ argument and result contract.
   contracts that admit it, and keep unresolved semantic references eligible
   for the correct typed rejection or publication retry.
   [SyntaxRewriting.hs](../app/SyntaxRewriting.hs#L195)
-- `finalizeOrdinaryShape` still joins ordinary sequence members, removes
-  empty members, collapses singletons, and unwraps completed grouping.
-  Preserve those contracts after removing syntax-call payloads from its
-  input. It shares neutral-element and singleton rules with
-  `normalizeExpression` but also splices sequence children. Test nested
-  Atlas maps, map sequences, argumentative maps, and an explicit grouped
-  child through source traversal and canonical execution. Share the rules
-  whose results agree, with a distinct step for source-sequence splicing if
-  those tests show that the phase boundary matters.
-  [Stack.hs](../app/SyntaxRewriting/Stack.hs#L900) ·
-  [AST.hs](../src/DatraLanguage/AST.hs#L730)
+- Keep one set of neutral-element and singleton rules in `sequenceFrom`
+  and `expansionFrom`.
+  `finalizeOrdinaryShape` first composes source sequence members and then uses
+  those rules. A grouped child stays whole until the parent composes it.
+  `normalizeExpression` is the single AST normalization entry point. It
+  uses the shared child traversal, with canonical
+  access to identifier and branch-selector syntax. Its local rules apply
+  only where the node changes shape. Alternatives keep their order and
+  share their already-normalized right subtree. Blocks and function sources
+  apply `normalizeExpression` through the declaration traversal.
+  Keep grouped `a; (b; c)`, flat `a; b; c`, insignificant
+  empty and singleton groups, and explicit `a; >< (b; c)` as separate
+  regressions. Extend coverage to argumentative maps, nested map sequences,
+  and canonical execution when the shared region operation lands.
+  [Stack.hs](../app/SyntaxRewriting/Stack.hs#L894) ·
+  [AST.hs](../src/DatraLanguage/AST.hs#L603)
+- Collect and replace rewrite children through `traverseRewriteChildren`.
+  It shares the expression tree walk with analysis and normalization, and
+  presents a function-body declaration as one child. Executable traversal
+  visits interpolation expressions and capture slots. Canonical
+  normalization also visits branch-selector syntax so it can normalize the
+  selector without presenting it as an executable dependency. Keep the
+  contracts explicit when adding AST forms.
 
 ### 6. Make identifier and closure identity explicit
 

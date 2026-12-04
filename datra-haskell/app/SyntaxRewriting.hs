@@ -86,19 +86,20 @@ prepareSelectedDeclarationApplication
   :: SelectedCandidate
   -> PreparedExpansion
 prepareSelectedDeclarationApplication selected = PreparedExpansion
-  { preparedExpansionExpression = candidateApplication candidate captures
+  { preparedExpansionExpression = application
   , preparedExpansionRemaining = structuralCandidateRemaining candidate
-  , preparedExpansionFinalizedCaptures = case selectedCaptures selected of
-      [] -> Map.empty
-      [result] -> Map.singleton (ExpressionPath [1]) result
-      results -> Map.fromList
-        [ (ExpressionPath [1, index], result)
-        | (index, result) <- zip [0 ..] results
-        ]
+  , preparedExpansionFinalizedCaptures = Map.fromList
+      (zip capturePaths (selectedCaptures selected))
   }
   where
     candidate = selectedStructuralCandidate selected
     captures = map rewriteResultExpression (selectedCaptures selected)
+    application = candidateApplication candidate captures
+    capturePaths = case application of
+      DeclarationBranchApplication _ slots ->
+        [ExpressionPath [index] | (index, _) <- zip [0 ..] slots]
+      FunctionApplication {} -> [ExpressionPath [1]]
+      _ -> []
 
 candidateApplication :: StructuralCandidate -> [Expression] -> Expression
 candidateApplication candidate = declarationBranchApplication
