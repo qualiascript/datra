@@ -19,6 +19,7 @@ module DatraLanguage.AST
   , dependentDeclarationIsValid
   , traverseDependentDeclaration
   , mapDependentDeclaration
+  , DeclarationBranchReference (..)
   , Expression (..)
   , pattern FunctionType
   , attachedFunctionImplementation
@@ -216,6 +217,25 @@ dependentDeclarationIsValid declaration = applications == canonical
     canonical = filter (`elem` applications)
       [DeclarationVal, DeclarationDef, DeclarationLet]
 
+-- | An occurrence of a declaration with this head in lexical lookup order,
+-- followed by the ordinal of the selected alternative in that declaration.
+-- The head is reference metadata, not an expression to evaluate.
+data DeclarationBranchReference expression = DeclarationBranchReference
+  { declarationReferenceHead :: IdentifierExpression expression
+  , declarationReferenceOccurrence :: Natural
+  , declarationReferenceBranch :: Natural
+  }
+  deriving (Eq, Ord, Show)
+
+mapDeclarationBranchReference
+  :: (left -> right)
+  -> DeclarationBranchReference left
+  -> DeclarationBranchReference right
+mapDeclarationBranchReference visit reference = reference
+  { declarationReferenceHead =
+      mapIdentifierExpression visit (declarationReferenceHead reference)
+  }
+
 -- | Unevaluated Datra syntax. Capabilities and silent coercions are resolved
 -- later by the type checker and interpreter, not while constructing the AST.
 data Expression
@@ -275,6 +295,7 @@ data Expression
   | FunctionBody [DependentDeclaration Expression Expression] Expression
   | FunctionApplication Expression Expression
   | DeclarationExpression (DependentDeclaration Expression Expression)
+  | DeclarationBranchExpression (DeclarationBranchReference Expression)
   | IdentifierReference SimpleIdentifierString
   -- | A transient logical source newline. Declarative matching sees its
   -- source spelling before ordinary syntax rewriting lowers it to a sequence.
@@ -567,6 +588,7 @@ data OperatorExpression
       OperatorExpression
   | FunctionApplicationValue OperatorExpression OperatorExpression
   | DeclarationValue (DependentDeclaration OperatorExpression OperatorExpression)
+  | DeclarationBranchValue (DeclarationBranchReference OperatorExpression)
   | IdentifierReferenceValue SimpleIdentifierString
   | LineBreakValue
   | UnresolvedSyntaxValue String
@@ -695,6 +717,8 @@ normalizeExpression (FunctionBody bindings result) =
 normalizeExpression (FunctionApplication function input) = FunctionApplication (normalizeExpression function) (normalizeExpression input)
 normalizeExpression (DeclarationExpression declaration) =
   DeclarationExpression (mapDependentDeclaration normalizeExpression declaration)
+normalizeExpression (DeclarationBranchExpression reference) =
+  DeclarationBranchExpression (mapDeclarationBranchReference normalizeExpression reference)
 normalizeExpression (IdentifierReference name) = IdentifierReference name
 normalizeExpression LineBreak = LineBreak
 normalizeExpression literal@UnresolvedSyntaxLiteral {} = literal
@@ -854,6 +878,8 @@ lower (FunctionBody bindings result) = FunctionBodyValue
 lower (FunctionApplication function input) = FunctionApplicationValue (lower function) (lower input)
 lower (DeclarationExpression declaration) =
   DeclarationValue (mapDependentDeclaration lower declaration)
+lower (DeclarationBranchExpression reference) =
+  DeclarationBranchValue (mapDeclarationBranchReference lower reference)
 lower (IdentifierReference name) = IdentifierReferenceValue name
 lower LineBreak = LineBreakValue
 lower (UnresolvedSyntaxLiteral literal) = UnresolvedSyntaxValue literal

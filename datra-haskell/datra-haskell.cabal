@@ -404,11 +404,13 @@ executable datra-haskell
         ModuleInputs
         Evaluation.Closure
         Evaluation.Expression
+        Evaluation.Expression.Lookup
         Evaluation.Expression.Map
         Evaluation.Expression.Protected
         Evaluation.Expression.Recursion
         Evaluation.Expression.StringTemplate
         Evaluation.Expression.Template
+        Evaluation.Function
         Evaluation.Module
         Evaluation.Identifier
         Evaluation.Scope
@@ -490,11 +492,13 @@ test-suite datra-parsing-test
         DatraHost
         Evaluation.Closure
         Evaluation.Expression
+        Evaluation.Expression.Lookup
         Evaluation.Expression.Map
         Evaluation.Expression.Protected
         Evaluation.Expression.Recursion
         Evaluation.Expression.StringTemplate
         Evaluation.Expression.Template
+        Evaluation.Function
         Evaluation.Module
         Evaluation.Identifier
         Evaluation.Scope
@@ -562,11 +566,13 @@ test-suite datra-interpreting-test
         ModuleInputs
         Evaluation.Closure
         Evaluation.Expression
+        Evaluation.Expression.Lookup
         Evaluation.Expression.Map
         Evaluation.Expression.Protected
         Evaluation.Expression.Recursion
         Evaluation.Expression.StringTemplate
         Evaluation.Expression.Template
+        Evaluation.Function
         Evaluation.Module
         Evaluation.Identifier
         Evaluation.Scope

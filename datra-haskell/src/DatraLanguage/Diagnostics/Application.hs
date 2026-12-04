@@ -17,7 +17,7 @@ import Evaluation.Error (InterpretingError)
 data ParseFailure
   = DatraSourceParseFailure String
   | DatraLiteralTemplateParseFailure LiteralTemplateParseFailure
-  | SyntaxEnvironmentParseFailure String
+  | SyntaxEnvironmentParseFailure InterpretingError
   | SyntaxRewriteParseFailure SyntaxRewriteFailure
   deriving (Eq, Show)
 

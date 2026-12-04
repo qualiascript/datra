@@ -16,24 +16,25 @@ module Evaluation.Expression
   , syntaxExpressionType
   ) where
 
+import Control.Monad (foldM)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Maybe (isJust)
-import Data.Set qualified as Set
 import DatraLanguage.DependentDeclaration
 import DatraTypes.Closure
 import DatraTypes.Contextual
 import DatraTypes.Declaration
 import DatraTypes.Evaluation
-import DatraTypes.LookupCapture
 import DatraTypes.Resolution
 import DatraTypes.Scope
 import Evaluation.Closure
+import Evaluation.Expression.Lookup (evaluateLookup)
 import Evaluation.Expression.Map
 import Evaluation.Expression.Protected
 import Evaluation.Expression.Recursion
 import Evaluation.Expression.StringTemplate
 import Evaluation.Expression.Template
+import Evaluation.Function (applyFunction)
 import Evaluation.Identifier
 import Evaluation.Scope
 import Evaluation.Scope.DependentDeclarations
@@ -43,12 +44,7 @@ import Evaluation.Scope.DependentDeclarations
 import DatraLanguage.Identifier
   ( isIdentifierValue
   )
-import DatraTypes.Lookup
-  ( lookupKeyFieldName
-  , lookupValueFieldName
-  )
 import Control.Applicative ((<|>))
-import Control.Monad (foldM)
 import DatraLanguage.AST.Operator qualified as AST
 import DatraLanguage.AST
   ( Expression (..)
@@ -60,6 +56,7 @@ import DatraLanguage.AST
   , IdentifierExpression (..)
   , SimpleIdentifierString (..)
   , StringTemplateInterpolation (..)
+  , DeclarationBranchReference (..)
   , attachedFunctionImplementation
   , dependentArgumentExpression
   , literalIdentifierName
@@ -595,18 +592,26 @@ evalInScopeWith identity reduction scope resolving expressionValue =
             InvokeNativeDeclarationBranch preparedCaptures hook -> do
               captures <- declarationApplicationCaptures
                 preparedCaptures argument
-              invokeNativeDependentDeclarationHook hook captures
+              prepared <- traverse prepareNativeCapture
+                (zip preparedCaptures captures)
+              invokeNativeDependentDeclarationHook hook prepared
           Nothing -> do
             supplied <- interpret argument
             applyEvaluated callable supplied
     DeclarationExpression _ -> Left OperationHasNoEffect
+    DeclarationBranchExpression reference ->
+      evaluateReferencedDeclarationBranch reduction scope resolving reference
     LineBreak -> Left OperationHasNoEffect
     UnresolvedSyntaxLiteral _ -> Left OperationHasNoEffect
     IdentifierReference (SimpleIdentifierString name) ->
       resolveIdentifierAccess reduction scope resolving name
     Lookup operand -> do
       query <- interpret operand
-      evaluateLookup reduction scope resolving query
+      evaluateLookup
+        (scopeNameExists reduction scope resolving)
+        (resolveIdentifierAccess reduction scope resolving)
+        scope
+        query
     MapConcatenation left right
       | AtlasMap [] <- right ->
           case left of
@@ -684,6 +689,10 @@ evalInScopeWith identity reduction scope resolving expressionValue =
           _ -> Left (FunctionEvaluationFailed NoApplicableFunctionAlternative)
     stripSyntaxBoundary (SyntaxBoundary inner) = stripSyntaxBoundary inner
     stripSyntaxBoundary value = value
+    prepareNativeCapture (slot, capture) =
+      case prepareSyntaxCapture (preparedDependentSlotTarget slot) capture of
+        SyntaxCaptureAccepted prepared -> Right prepared
+        _ -> Left (FunctionEvaluationFailed NoApplicableFunctionAlternative)
     invokeNativeDependentDeclarationHook hook captures = case hook of
       ExpressionBlockDeclarationHook -> do
         (declarations, yielded) <- case captures of
@@ -698,7 +707,7 @@ evalInScopeWith identity reduction scope resolving expressionValue =
     capturedBlockDeclarations block = case stripSyntaxBoundary block of
       AtlasMap entries -> traverse capturedDeclaration entries
       MapSequence entries -> traverse capturedDeclaration entries
-      _ -> Left (FunctionEvaluationFailed NoApplicableFunctionAlternative)
+      entry -> pure <$> capturedDeclaration entry
     capturedDeclaration entry = maybe
       (Left (FunctionEvaluationFailed NoApplicableFunctionAlternative))
       Right
@@ -1402,14 +1411,13 @@ genericFunctionCoalizedMapView
           pure (Just projected)
         Nothing -> case ordinalIndexedValueFamily bound of
           Nothing -> pure Nothing
-          Just family -> pure (Just (makeLazyMapValue
+          Just family -> pure (Just (makeCheckedLazyMapValue
             (ordinalIndexedFamilyOrderType family)
-            (\position -> do
-              witness <- ordinalIndexedFamilyValueAt family position
-              either (const Nothing) id
-                (build
-                  ((genericBinderId binder, witness) : selected)
-                  remaining))))
+            (\position -> case ordinalIndexedFamilyValueAt family position of
+              Nothing -> Right Nothing
+              Just witness -> build
+                ((genericBinderId binder, witness) : selected)
+                remaining)))
 
     mapNamedView selected binder remaining bound sourceView =
       NamedMapView (NamedMapProjection
@@ -1616,197 +1624,6 @@ prepareProtectedDomain
       , let (name, _, _) = genericBinderParts binder
       ]
 
-applyFunction
-  :: EvaluationIdentity
-  -> ScopeActivation
-  -> ReductionContext
-  -> InterpretedValue
-  -> InterpretedValue
-  -> Either InterpretingError
-      (InterpretedValue, Maybe InterpretedValue)
-applyFunction identity activation reduction callable input =
-  case selectFunctionCandidate preparations of
-    Right (function, preparedCall)
-      | Just invoke <- attachedFunctionInvocation function -> do
-        nextReduction <- consumeReduction reduction
-        invocation <- invoke identity activation nextReduction preparedCall
-        let value = functionInvocationValue invocation
-        (result, contract) <- if attachedFunctionValidatesResult function
-          then do
-            checked <- contextuallySpecify value (functionCodomain function)
-            pure (checked, Just (functionCodomain function))
-          else pure (value, functionInvocationContract invocation)
-        pure (result, contract)
-    Right _ -> Left (FunctionEvaluationFailed NoApplicableFunctionAlternative)
-    Left failure -> Left failure
-  where
-    preparations = [(function, prepare function)
-      | function <- functionAlternatives callable]
-    prepare function =
-      case attempt input of
-        Right prepared -> Right prepared
-        Left failure@(OverloadError OverloadNamedPrivateSlot) -> Left failure
-        Left original -> case stripOuterIdentifierValue input of
-          Right erased -> attempt erased
-          Left _ -> Left original
-      where
-        attempt argument = case functionPrepare function of
-          Just operation -> operation argument
-          Nothing -> PreparedFunctionArgument argument argument [] Nothing
-            <$ validateFunctionInput argument (functionDomain function)
-
-attachedFunctionInvocation
-  :: EvaluatedFunction
-  -> Maybe
-      (EvaluationIdentity
-        -> ScopeActivation
-        -> ReductionContext
-        -> PreparedFunctionArgument
-        -> Either InterpretingError EvaluatedFunctionInvocation)
-attachedFunctionInvocation function =
-  case functionInvoke function of
-    Just invoke -> Just invoke
-    Nothing -> case functionBody function of
-      Just (EvaluatedRuntimeFunctionBody _ implementation) ->
-        functionInvoke implementation
-      _ -> Nothing
-
-attachedFunctionValidatesResult :: EvaluatedFunction -> Bool
-attachedFunctionValidatesResult function =
-  case functionBody function of
-    Just (EvaluatedRuntimeFunctionBody _ implementation) ->
-      functionValidatesResult implementation
-    _ -> functionValidatesResult function
-
-consumeReduction
-  :: ReductionContext
-  -> Either InterpretingError ReductionContext
-consumeReduction UnrestrictedReduction = Right UnrestrictedReduction
-consumeReduction (ShadowingConsistencyReduction name remaining)
-  | remaining > 0 =
-      Right (ShadowingConsistencyReduction name (remaining - 1))
-  | otherwise = Left (InconsistentShadowing name)
-
-evaluateLookup
-  :: ReductionContext
-  -> Scope
-  -> ResolutionStack
-  -> InterpretedValue
-  -> Either InterpretingError InterpretedValue
-evaluateLookup reduction scope resolving query =
-  case interpretedSemanticResult query of
-    CanonicalAsciiString key ->
-      do
-        exists <- scopeNameExists reduction scope resolving key
-        lookupResult reduction scope resolving [key | exists]
-    _ -> case interpretedStringTemplate query of
-      Just template -> do
-        family <- compileLookupCaptureFamily template
-        keys <- filterMRight
-          (fmap isJust . matchEvaluatedTemplate template)
-          (scopeLookupKeys scope)
-        lookupTemplateResult reduction scope resolving template family keys
-      Nothing -> Left (LookupRequiresString (interpretedValueKind query))
-
-lookupResult
-  :: ReductionContext
-  -> Scope
-  -> ResolutionStack
-  -> [String]
-  -> Either InterpretingError InterpretedValue
-lookupResult reduction scope resolving keys =
-  Right (makeCheckedLazyMapValue
-    (finiteOrdinal (fromIntegral (length keys)))
-    (\position -> case naturalAtOrdinal position of
-      Just index -> case valueAt index keys of
-        Just key -> Just <$> lookupRow reduction scope resolving key
-        Nothing -> Right Nothing
-      Nothing -> Right Nothing))
-  where
-    valueAt 0 (value : _) = Just value
-    valueAt index (_ : remaining) = valueAt (index - 1) remaining
-    valueAt _ [] = Nothing
-
-lookupTemplateResult
-  :: ReductionContext
-  -> Scope
-  -> ResolutionStack
-  -> EvaluatedStringTemplate
-  -> OrdinalIndexedProductFamily
-  -> [String]
-  -> Either InterpretingError InterpretedValue
-lookupTemplateResult reduction scope resolving template family keys =
-  Right (makeCheckedLazyMapValue
-    (finiteOrdinal (fromIntegral (length keys)))
-    (rowAt . naturalAtOrdinal))
-  where
-    traversal = foliageMap (ordinalIndexedProductOrderType family)
-
-    rowAt Nothing = Right Nothing
-    rowAt (Just requested) = seek 0 0 []
-      where
-        seek rank emitted emittedKeys = do
-          sourcePosition <- maybe
-            (Left AmbiguousStringTemplate)
-            Right
-            (foliageMapPositionAt traversal rank)
-          values <- maybe
-            (Left AmbiguousStringTemplate)
-            Right
-            (ordinalIndexedProductValuesAt family sourcePosition)
-          key <- canonicalTemplateText template values
-          if key `elem` keys && key `notElem` emittedKeys
-            then if emitted == requested
-              then Just <$> lookupRow reduction scope resolving key
-              else seek (rank + 1) (emitted + 1) (key : emittedKeys)
-            else seek (rank + 1) emitted emittedKeys
-
-lookupRow
-  :: ReductionContext
-  -> Scope
-  -> ResolutionStack
-  -> String
-  -> Either InterpretingError InterpretedValue
-lookupRow reduction scope resolving key = do
-  resolved <- resolveIdentifierAccess reduction scope resolving key
-  lookupRowValue key resolved
-
-lookupRowValue
-  :: String
-  -> InterpretedValue
-  -> Either InterpretingError InterpretedValue
-lookupRowValue key resolved = do
-  keyValue <- asciiStringValue key
-  pure (makeAtlasMapPreservingSingleton 2
-    [ simpleIdentifierTypeValue
-        (simpleIdentifierStringText lookupKeyFieldName) keyValue
-    , simpleIdentifierTypeValue
-        (simpleIdentifierStringText lookupValueFieldName) resolved
-    ])
-
-compileLookupCaptureFamily
-  :: EvaluatedStringTemplate
-  -> Either InterpretingError OrdinalIndexedProductFamily
-compileLookupCaptureFamily template =
-  case captures of
-    [] -> Left AmbiguousStringTemplate
-    _ -> case ordinalIndexedProductFamily (map captureBound captures) of
-      Just family -> Right family
-      Nothing ->
-        case [capture | capture <- captures
-              , Nothing <- [ordinalIndexedValueFamily
-                  (captureBound capture)]] of
-          capture : _ -> do
-            rendered <- canonicalValueText (captureSchema capture)
-            Left (LookupCaptureHasNoGenericMapView
-              (captureIndex capture) rendered)
-          [] -> do
-            rendered <- canonicalValueText
-              (makeAtlasMap 2 (map captureBound captures))
-            Left (LookupCaptureHasNoGenericMapView 0 rendered)
-  where
-    captures = templateCaptures template
-
 anyMRight
   :: (value -> Either error Bool)
   -> [value]
@@ -1815,32 +1632,6 @@ anyMRight _ [] = Right False
 anyMRight predicate (value : remaining) = do
   accepted <- predicate value
   if accepted then Right True else anyMRight predicate remaining
-
-filterMRight
-  :: (value -> Either error Bool)
-  -> [value]
-  -> Either error [value]
-filterMRight predicate = retain
-  where
-    retain [] = Right []
-    retain (value : remaining) = do
-      accepted <- predicate value
-      retained <- retain remaining
-      pure (if accepted then value : retained else retained)
-
-scopeLookupKeys :: Scope -> [String]
-scopeLookupKeys scope = stableUnique
-  [ name
-  | layer <- scopeDependentDeclarationLayers scope
-  , scoped <- dependentDeclarationLayerMembers layer
-  , Just name <- [dependentDeclarationSingletonName scoped]
-  ]
-  where
-    stableUnique = go Set.empty
-    go _ [] = []
-    go seen (name : remaining)
-      | Set.member name seen = go seen remaining
-      | otherwise = name : go (Set.insert name seen) remaining
 
 scopeNameExists
   :: ReductionContext
@@ -2251,18 +2042,12 @@ dynamicDependentDeclarationProjection reduction familyCaptured captured resolvin
     branchView branch = do
       let evaluatedCaptures = preparedDeclarationCaptures branch
           template = preparedDeclarationTemplate branch
-          captureBounds = map preparedDependentSlotPositionalDomain evaluatedCaptures
-      ordinalProjection <- case ordinalIndexedProductFamily captureBounds of
-        Just family ->
-          let sourceOrder = ordinalIndexedProductOrderType family
-              traversal = foliageMap sourceOrder
-              localOrder =
-                maybe omega finiteOrdinal (naturalAtOrdinal sourceOrder)
-          in Right (NamedMapOrdinalProjection
-            localOrder
-            (memberAt evaluatedCaptures template family traversal))
-        Nothing -> Left =<< captureOrdinalCapabilityFailure
-          evaluatedCaptures captureBounds
+      family <- compileCaptureOrdinalFamily (templateCaptures template)
+      let sourceOrder = ordinalIndexedProductOrderType family
+          traversal = foliageMap sourceOrder
+          localOrder = maybe omega finiteOrdinal (naturalAtOrdinal sourceOrder)
+          ordinalProjection = NamedMapOrdinalProjection localOrder
+            (memberAt evaluatedCaptures template family traversal)
       let
           collection
             | dependentDeclarationIsCanonicalValue declaration =
@@ -2286,22 +2071,6 @@ dynamicDependentDeclarationProjection reduction familyCaptured captured resolvin
         selectedMember
         (fmap (maybe False (const True))
           . flip (selectPreparedDeclaration decode) [branch])))
-
-    captureOrdinalCapabilityFailure evaluatedCaptures captureBounds =
-      case
-          [ (index, schema)
-          | (index, capture) <- zip [0 ..] evaluatedCaptures
-          , let schema = preparedDependentSlotTarget capture
-                bound = preparedDependentSlotPositionalDomain capture
-          , Nothing <- [ordinalIndexedValueFamily bound]
-          ] of
-        (index, schema) : _ -> do
-          rendered <- canonicalValueText schema
-          pure (LookupCaptureHasNoGenericMapView index rendered)
-        [] -> do
-          rendered <- canonicalValueText
-            (makeAtlasMap 2 captureBounds)
-          pure (LookupCaptureHasNoGenericMapView 0 rendered)
 
     memberAt evaluatedCaptures template family traversal position = case do
         rank <- naturalAtOrdinal position

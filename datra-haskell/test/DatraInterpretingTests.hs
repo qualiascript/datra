@@ -66,7 +66,7 @@ import DatraTypes
   )
 import DatraTypes qualified as Types
 import Interpreting.Source
-  ( StandardLibraryVisibility (AllStandardLibrary, NoStandardLibrary)
+  ( StandardLibraryVisibility (AllStandardLibrary)
   , emptyPreparedModules
   , parseDatraSourceLocatedWithModulesAndStandardLibraryVisibility
   )
@@ -77,7 +77,7 @@ import DatraTypes.Scope
   ( DependentDeclarationBinding (..)
   , DependentDeclarationImplementation (..)
   )
-import Evaluation.Scope (sourceDependentDeclarationBinding)
+import Evaluation.Scope (rootScope, sourceDependentDeclarationBinding)
 import Evaluation.Scope.DependentDeclarations
   ( dependentDeclarationsForValue )
 import DatraOrdinal
@@ -137,6 +137,8 @@ testTree =
         , testCase "dependent declarations" testDependentDeclarations
         , testCase "lookup follows transfinite foliage traversal"
             testLookupFoliageTraversal
+        , testCase "transfinite position recovery preserves the proof gate"
+            testTransfinitePositionRecovery
         , testCase "named field access" testNamedAccess
         , testCase "argumentative maps" testArgumentativeMaps
         , testCase "argumentative maps in concatenation" testArgumentativeMapConcatenation
@@ -435,7 +437,7 @@ expectValueWithModules modules label expressionValue check =
 requireOrdinalLibraryModules :: IO PreparedModules
 requireOrdinalLibraryModules = do
   loaded <- loadRequestedModules
-    NoStandardLibrary "test/fixtures/modules/main.datra" ["ordinals"]
+    rootScope "test/fixtures/modules/main.datra" ["ordinals"]
   case loaded of
     Left failure -> fail
       ("could not load the ordinal library: " <> show failure)
@@ -1694,6 +1696,41 @@ testLookupFoliageTraversal = do
       "omega-squared captures use Cantor-diagonal foliage order"
       "(\"cell0.0\"; \"cell0.1\"; \"cell1.0\"; \"cell0.2\"; \"cell1.1\"; \"cell2.0\")"
       (renderInterpretedValue value)
+
+testTransfinitePositionRecovery :: IO ()
+testTransfinitePositionRecovery = do
+  let captureDomain = ValuedNaturalRangeUpwards 10
+      template = testStringTemplate
+        [ templateLiteral "cell"
+        , StringTemplateInterpolation captureDomain
+        ]
+  case evaluateClosedExpression (Lookup template) of
+    Left InjectiveValueConstructionNotImplemented -> pure ()
+    Left failure -> assertFailure ("unexpected template rejection: " <> show failure)
+    Right _ -> assertFailure "lookup admitted a template without string insertion evidence"
+
+  let family = do
+        domain <- either (const Nothing) Just
+          (evaluateClosedExpression captureDomain)
+        Types.ordinalIndexedProductFamily [domain, domain]
+  case family of
+    Nothing -> assertFailure "the natural product has no ordinal view"
+    Just productFamily -> do
+      let distant = Types.naturalValue 1000010
+          first = Types.naturalValue 10
+          outside = Types.naturalValue 9
+          position = ordinal [1000000, 0]
+      case Types.ordinalIndexedProductPositionsOf productFamily of
+        Nothing -> assertFailure "the natural product lost its structural preimage"
+        Just recover -> do
+          assertEqual "recover a distant product position directly"
+            [position] (recover [distant, first])
+          assertEqual "a value outside the insertion image has no position"
+            [] (recover [outside, first])
+          assertEqual "recovered positions select the original witness"
+            (Just (map Types.interpretedSemanticResult [distant, first]))
+            (fmap (map Types.interpretedSemanticResult)
+              (Types.ordinalIndexedProductValuesAt productFamily position))
 
 testDependentDeclarations :: IO ()
 testDependentDeclarations = do

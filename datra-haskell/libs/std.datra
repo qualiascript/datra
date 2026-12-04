@@ -28,10 +28,10 @@ datra.(
             `begin %(_b : _Block)? yield %(_e : _Expr)` := begin _b yield _e
             `fun %_Expr` := (_Expr -> _Expr) fun_body
             `if %Bool then %_Expr (else %_Expr)?` :=
-              (Bool; _Expr; _Expr? -> _Expr) if_body
+                (Bool; _Expr; _Expr? -> _Expr) if_body
             `len %_Expr` := (Any -> NatLimit) len_body
             `with %(List _Expr) %_FunctionBody` :=
-              (List _Expr; _FunctionBody -> _Expr) with_body
+                (List _Expr; _FunctionBody -> _Expr) with_body
 
             # These parsing rules are ordered from lower to higher precedence.
             `%Bool or %Bool` := (Bool; Bool -> Bool) or_body
@@ -40,11 +40,11 @@ datra.(
             `not %Bool` := (Bool -> Bool) not_body
 
             `do %_Block? yield %_Expr` :=
-              (_Block?; _Expr -> _FunctionBody) do_body
+                (_Block?; _Expr -> _FunctionBody) do_body
             let val `from %Int (to %IntLimit | %_Direction)` :=
-              ({origin : Int; ((target? : IntLimit) | (direction? : _Direction))} -> IntValRange) from_body
+                ({origin : Int; ((target? : IntLimit) | (direction? : _Direction))} -> IntValRange) from_body
             let val `range %IntLimit to %IntLimit` :=
-              ({origin : IntLimit; target? : IntLimit} -> IntRange) range_body
+                ({origin : IntLimit; target? : IntLimit} -> IntRange) range_body
 
             let val List := &T? do yield fun (() | (T; this))
             val InhabitedList := &T? do yield (T; List T)
@@ -61,7 +61,7 @@ datra.(
             let val IntLimit := >< (NatLimit; $Complement?)
 
             val Args := (&T? do
-              slots := (^_i :: Nat) do yield $"arg%(_i)"? : T
+                slots := (^_i :: Nat) do yield $"arg%(_i)"? : T
             yield ((^n? :: Nat) do yield slots[0..n]))
 
             val _DeclarationEntry := {_key : InhabitedStr; _value : Any; $def?; $val?}

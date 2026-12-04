@@ -4,9 +4,7 @@ module Interpreting.Source
   , emptyPreparedModules
   , preparedModuleContains
   , StandardLibraryVisibility (..)
-  , ParsedDatraSource
-  , parseDatraSourceSyntax
-  , rewriteParsedDatraSourceWithModules
+  , rewriteDatraSourceInScope
   , parseDatraSourceLocatedWithModulesAndStandardLibraryVisibility
   ) where
 
@@ -24,33 +22,6 @@ import SyntaxRewriting (rewriteResourceSyntaxLocated)
 import DatraLanguage.Diagnostics (Located (..))
 import DatraLanguage.Diagnostics.Application (ParseFailure (..))
 
--- | Production source parsing is deliberately split into two phases. The
--- the source parser first reads an unresolved AST without consulting declarations;
--- this pass then applies the syntax functions visible through Std, explicit
--- module inputs, and declarations introduced by the resource itself.
-data ParsedDatraSource = ParsedDatraSource
-  { parsedRawExpression :: Located Expression
-  , parsedBaseScope :: Scope
-  }
-
-parseDatraSourceSyntax
-  :: StandardLibraryVisibility
-  -> FilePath
-  -> String
-  -> IO (Either ParseFailure ParsedDatraSource)
-parseDatraSourceSyntax standardLibraryVisibility sourceName source =
-  case parseDatraRawLocatedWithSourceName sourceName source of
-    Left failure -> pure (Left failure)
-    Right locatedRaw -> do
-      baseResult <- standardLibraryScope standardLibraryVisibility
-      pure $ do
-        base <- Bifunctor.first (SyntaxEnvironmentParseFailure . show)
-          baseResult
-        pure ParsedDatraSource
-          { parsedRawExpression = locatedRaw
-          , parsedBaseScope = base
-          }
-
 parseDatraSourceLocatedWithModulesAndStandardLibraryVisibility
   :: StandardLibraryVisibility
   -> PreparedModules
@@ -58,21 +29,21 @@ parseDatraSourceLocatedWithModulesAndStandardLibraryVisibility
   -> String
   -> IO (Either ParseFailure (Located Expression))
 parseDatraSourceLocatedWithModulesAndStandardLibraryVisibility
-    standardLibraryVisibility prepared sourceName source = do
-  parsedResult <- parseDatraSourceSyntax
-    standardLibraryVisibility sourceName source
-  pure (parsedResult >>= rewriteParsedDatraSourceWithModules prepared)
+    standardLibraryVisibility prepared sourceName source =
+  case parseDatraRawLocatedWithSourceName sourceName source of
+    Left failure -> pure (Left failure)
+    Right raw -> do
+      baseResult <- standardLibraryScope standardLibraryVisibility
+      pure $ do
+        base <- Bifunctor.first SyntaxEnvironmentParseFailure baseResult
+        rewriteDatraSourceInScope (installPreparedModules prepared base) raw
 
-rewriteParsedDatraSourceWithModules
-  :: PreparedModules
-  -> ParsedDatraSource
+rewriteDatraSourceInScope
+  :: Scope
+  -> Located Expression
   -> Either ParseFailure (Located Expression)
-rewriteParsedDatraSourceWithModules prepared parsed = do
-  let scope = installPreparedModules prepared (parsedBaseScope parsed)
-  let rewrite = rewriteResourceSyntaxLocated
-        syntaxExpressionType scope (parsedRawExpression parsed)
-  rewritten <- Bifunctor.first rewriteParseFailure rewrite
+rewriteDatraSourceInScope scope raw = do
+  rewritten <- Bifunctor.first SyntaxRewriteParseFailure
+    (rewriteResourceSyntaxLocated syntaxExpressionType scope raw)
   pure (resolveGenericFunctionTypes <$> rewritten)
-  where
-    rewriteParseFailure = SyntaxRewriteParseFailure
 

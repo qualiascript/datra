@@ -32,6 +32,7 @@ import DatraTypes.Scope
 import Evaluation.Scope
   ( extendImportedDependentDeclarations
   , scopeDependentDeclarationBranches
+  , scopedDependentDeclarationBranchReference
   , scopedDependentDeclarationBranchValue
   )
 import Evaluation.Scope.DependentDeclarations
@@ -101,18 +102,17 @@ prepareSelectedDeclarationApplication selected = PreparedExpansion
     captures = map rewriteResultExpression (selectedCaptures selected)
 
 candidateApplication :: StructuralCandidate -> [Expression] -> Expression
-candidateApplication candidate = declarationBranchApplication branch
+candidateApplication candidate = declarationBranchApplication
+  (scopedDependentDeclarationBranchValue branch)
+  (scopedDependentDeclarationBranchReference branch)
   where
-    branch = scopedDependentDeclarationBranchValue
-      (structuralCandidateDeclarationBranch candidate)
+    branch = structuralCandidateDeclarationBranch candidate
 
 type SyntaxEvaluator =
   Scope -> Expression -> Either InterpretingError InterpretedValue
 
--- | Rewrite one already-delimited expression with the same declaration
--- environment used by resource rewriting.  Canonical values cross this
--- boundary after rendering and parsing, so they must recover dependent
--- declaration invocations before closure collection inspects references.
+-- | Rewrite one already-delimited expression with the supplied declaration
+-- environment.
 rewriteStandaloneSyntax
   :: SyntaxEvaluator
   -> Scope
@@ -409,6 +409,5 @@ declaredCandidatesFor _ environment value =
   where
     enumerate selectedEnvironment selectedValue = concat
       [ enumerateDeclarationStructuralCandidates branch selectedValue
-      | (branch, _, _) <-
-          scopeDependentDeclarationBranches selectedEnvironment
+      | branch <- scopeDependentDeclarationBranches selectedEnvironment
       ]

@@ -123,6 +123,7 @@ astForm =
       , astDeclarationModifier AST.LetOperator DeclarationLet
       , astDeclarationModifier AST.DefOperator DeclarationDef
       , astDeclarationModifier AST.ValOperator DeclarationVal
+      , astDeclarationBranchReference
       , IdentifierReference . SimpleIdentifierString <$>
           (astCanonicalForm IdentifierReferenceForm *> astString)
       , LineBreak <$ astCanonicalForm LineBreakForm
@@ -132,6 +133,16 @@ astForm =
       , try astRegisteredBinary
       , astRegisteredUnary
       ])
+
+astDeclarationBranchReference :: Parser Expression
+astDeclarationBranchReference = do
+  _ <- astCanonicalForm DeclarationBranchForm
+  headExpression <- astExpression
+  declarationHead <- maybe empty pure (identifierExpressionFromExpression headExpression)
+  occurrence <- astLexeme Lexer.decimal
+  branch <- astLexeme Lexer.decimal
+  pure (DeclarationBranchExpression
+    (DeclarationBranchReference declarationHead occurrence branch))
 
 astGenericIntroduction :: Parser Expression
 astGenericIntroduction = do

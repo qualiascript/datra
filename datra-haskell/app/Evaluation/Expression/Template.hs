@@ -2,7 +2,8 @@
 -- Template structure and typed capture admission live here; expression
 -- orchestration consumes the resulting values without rebuilding them.
 module Evaluation.Expression.Template
-  ( templateCaptures
+  ( compileCaptureOrdinalFamily
+  , templateCaptures
   , canonicalTemplateText
   , canonicalDeclarationDescriptorText
   , matchEvaluatedTemplate
@@ -77,3 +78,19 @@ naturalListAt :: Natural -> [value] -> Maybe value
 naturalListAt 0 (value : _) = Just value
 naturalListAt index (_ : remaining) = naturalListAt (index - 1) remaining
 naturalListAt _ [] = Nothing
+
+compileCaptureOrdinalFamily
+  :: [LookupCapture]
+  -> Either InterpretingError OrdinalIndexedProductFamily
+compileCaptureOrdinalFamily captures = case ordinalIndexedProductFamily bounds of
+  Just family -> Right family
+  Nothing -> case
+      [capture | capture <- captures
+        , Nothing <- [ordinalIndexedValueFamily (captureBound capture)]] of
+    capture : _ -> report (captureIndex capture) (captureSchema capture)
+    [] -> report 0 (makeAtlasMap 2 bounds)
+  where
+    bounds = map captureBound captures
+    report index schema = do
+      rendered <- canonicalValueText schema
+      Left (LookupCaptureHasNoGenericMapView index rendered)

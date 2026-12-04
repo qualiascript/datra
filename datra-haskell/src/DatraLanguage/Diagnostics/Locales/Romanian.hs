@@ -74,8 +74,10 @@ localizeParseFailure failure = case failure of
       NullableLiteralTemplate ->
         LocalizedMessage "șablonul literal poate corespunde unui identificator gol"
           ["faceți cel puțin o componentă obligatorie în fiecare alternativă"]
-  SyntaxEnvironmentParseFailure message ->
-    LocalizedMessage "mediul sintactic nu a putut fi construit" [message]
+  SyntaxEnvironmentParseFailure cause ->
+    let nested = localizeInterpretingError cause
+    in LocalizedMessage "mediul sintactic nu a putut fi construit"
+      (localizedSummary nested : localizedDetails nested)
   SyntaxRewriteParseFailure reason ->
     localizeSyntaxRewriteFailure reason
 

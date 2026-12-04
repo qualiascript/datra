@@ -1,6 +1,7 @@
 -- | Runtime views of retained Atlas-map federation construction structure.
 module Evaluation.Federation.Structure
   ( sequenceOperands
+  , finiteMapValues
   , expansionOperands
   , concatenationOperands
   ) where

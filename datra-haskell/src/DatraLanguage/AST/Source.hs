@@ -59,6 +59,7 @@ sourceWithLineBreak lineBreak context expression =
       )
     DeclarationValue declaration ->
       sourceDeclaration declaration
+    DeclarationBranchValue {} -> renderOperatorExpression expression
     FunctionBodyValue bindings result -> wrapped 0
       (block Reserved.DoWord bindings result)
     IdentifierReferenceValue (SimpleIdentifierString name) -> name

@@ -187,6 +187,12 @@ prettyOperator (FunctionBodyValue bindings result) =
 prettyOperator (FunctionApplicationValue function input) = prettyBinary ApplicationOperator function input
 prettyOperator (DeclarationValue declaration) =
   prettyDeclaration declaration
+prettyOperator (DeclarationBranchValue reference) =
+  prettyCanonicalForm DeclarationBranchForm
+    [ prettyOperator (identifierHeadValue (declarationReferenceHead reference))
+    , pretty (declarationReferenceOccurrence reference)
+    , pretty (declarationReferenceBranch reference)
+    ]
 prettyOperator (IdentifierReferenceValue (SimpleIdentifierString name)) =
   prettyCanonicalForm IdentifierReferenceForm
     [pretty (renderAsciiStringLiteral name)]

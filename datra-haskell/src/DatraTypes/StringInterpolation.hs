@@ -13,7 +13,6 @@ module StringInterpolation
   , TemplateSelection (..)
   , identifierExpressionMatchingBranches
   , declarationBranchMatcherPlan
-  , declarationBranchDescriptorExpression
   , declarationBranchApplication
   , literalExpressionPattern
   , captureDescriptor
@@ -28,7 +27,6 @@ import DatraLanguage.DependentDeclaration
   )
 import Data.List.NonEmpty qualified as NonEmpty
 import DatraLanguage.AST
-import DatraTypes.Lookup (lookupValueFieldPosition)
 import StringExpression
   ( StringExpression (..)
   , StringInterpolationTemplate
@@ -88,35 +86,22 @@ declarationBranchMatcherPlan branch =
       (literalExpressionPattern
         (NonEmpty.toList (dependentDeclarationBranchTemplate branch)))
 
--- | The existing callable surface of a declaration branch. Simple names are
--- ordinary identifier references. Dependent templates resolve their branch
--- descriptor through the ordinary lookup row and project its value.
-declarationBranchDescriptorExpression
-  :: DependentDeclarationBranch
-  -> Expression
-declarationBranchDescriptorExpression branch =
-  case dependentDeclarationBranchSimpleIdentifier branch of
-    Just name -> IdentifierReference name
-    Nothing -> MapAccess
-      (MapAccess
-        (Lookup (StringTemplate
-          (dependentDeclarationBranchTemplate branch)))
-        (EllipsisNatural 0))
-      (EllipsisNatural lookupValueFieldPosition)
-
--- | Apply a branch descriptor to the raw expressions selected by matching.
+-- | Apply the selected declaration branch to the raw expressions from matching.
 -- Captures remain AST here; their schemas constrain candidate selection but
 -- do not change their transport representation.
 declarationBranchApplication
   :: DependentDeclarationBranch
+  -> DeclarationBranchReference Expression
   -> [Expression]
   -> Expression
-declarationBranchApplication branch captures = case captures of
+declarationBranchApplication branch reference captures = case captures of
   [] -> descriptor
   [capture] -> FunctionApplication descriptor capture
   _ -> FunctionApplication descriptor (AtlasMap captures)
   where
-    descriptor = declarationBranchDescriptorExpression branch
+    descriptor = case dependentDeclarationBranchSimpleIdentifier branch of
+      Just name -> IdentifierReference name
+      Nothing -> DeclarationBranchExpression reference
 
 literalExpressionPattern
   :: [StringTemplateInterpolation Expression]

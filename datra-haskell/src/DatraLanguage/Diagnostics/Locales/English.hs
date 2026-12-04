@@ -78,8 +78,10 @@ localizeParseFailure failure = case failure of
       NullableLiteralTemplate ->
         LocalizedMessage "literal template can match an empty identifier"
           ["make at least one component required in every alternative"]
-  SyntaxEnvironmentParseFailure message ->
-    LocalizedMessage "syntax environment could not be constructed" [message]
+  SyntaxEnvironmentParseFailure cause ->
+    let nested = localizeInterpretingError cause
+    in LocalizedMessage "syntax environment could not be constructed"
+      (localizedSummary nested : localizedDetails nested)
   SyntaxRewriteParseFailure reason ->
     localizeSyntaxRewriteFailure reason
 

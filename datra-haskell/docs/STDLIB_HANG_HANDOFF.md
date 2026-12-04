@@ -155,6 +155,31 @@ a regression can be attributed to one boundary.
 
 ### 3. Consolidate template evidence and declaration selection
 
+Track proof blockers by the operation that actually requires the proof.
+Admitting a dependent `val` requires both the name and implementation
+insertions. Constructing a non-total pointwise string image also requires
+its insertion. In both cases the matcher and capturer must receive the inverse
+and its witness as evidence. A decimal parser or a successful renderer is
+insufficient evidence. A key outside a proved image is a non-match.
+
+The production trace completed raw parsing and host setup. During rewriting,
+the selected `begin` candidate was evaluated through a generated
+`FunctionApplication` over `MapAccess (MapAccess (Lookup (StringTemplate ...)) ...)`.
+That observation returned `InjectiveValueConstructionNotImplemented`, and
+rejection led back into repeated matching of the large application. An isolated
+probe with only the ordinary `datra` host installed reproduced the same error
+by evaluating the generated `begin` string template over `_Block?` and `_Expr`.
+It occurs during pointwise string conversion before named lookup. Invoke the
+selected branch using its prepared capture evidence. A branch reference that
+survives into the canonical AST must carry structural selection information
+and resolve through the ordinary lexical declaration system. That preserves
+canonical-AST execution without requiring a proof for a synthetic string image.
+Only an error caused by an operation that needs the actual insertion proof
+counts as a `val` blocker.
+[StringInterpolation.hs](../src/DatraTypes/StringInterpolation.hs#L92) ·
+[SyntaxRewriting.hs](../app/SyntaxRewriting.hs#L223) ·
+[ToString.hs](../src/DatraTypes/Evaluation/ToString.hs)
+
 - `canonicalCaptureCandidates` calls `evalValues`, which renders a non-string
   target through `toStringValue`, specifies the input against the resulting
   template, and renders the prepared value again for equality. It also
@@ -204,6 +229,23 @@ a regression can be attributed to one boundary.
   exist. Cover ordinary capture-free `val` and presentation-independent
   shadowing during this refactor.
   [Dependent declaration injectivity](DEPENDENT_DECLARATION_INJECTIVITY.md)
+
+#### Remaining evaluator audit
+
+| Path | Finding and verification |
+| --- | --- |
+| Named access and family projection | The source name path calls `evaluateDeclarationDefinitionActive` for a descriptor. The collection path can build a lazy `declarationFamilyFunction` for the same prepared branch. Compare direct lookup and family lookup with a body that needs capture-local `it`. Both routes should share selected-branch materialization. |
+| Multi-branch ordinal projection | `selectedAt` obtains a `NamedMember` at a position and reselects it using `namedMemberName`. The first projection can already have evaluated the member. Carry the selected branch and position witness into one demand for the payload. Check overlapping rendered names and a failure or expensive computation behind the ordinal. |
+| Function syntax attachment | `attachDeclarationSyntax` reconstructs a string federation from capture schemas. `FunctionSyntax` still has live consumers in `Either` and structural function comparison. Migrate those consumers to the retained typed pattern and insertion evidence before removing the attachment. Test overload separation and function subfederation independently of presentation. |
+| Generic map projection | The unnamed ordinal route converts `Left` from `build` into an absent member. The named route's contains callback also reaches `mapMemberByName` and can evaluate a body to see whether it yields an empty map. Preserve checked access, then characterize when a mapped branch can be known empty without invoking it. |
+| Declaration-family opening | A source occurrence can become one evaluated declaration per prepared branch, each retaining the whole original head. Opening then rebuilds scopes from those bindings. Test multi-branch imports for branch duplication and retained-source declarations that depend on private lexical bindings before changing ownership. |
+| Diagnostic construction | `identifierValueMismatch` and `reportCandidateRejections` require canonical rendering to construct structured diagnostic results. Rendering failure can replace the specification or syntax rejection that triggered it. Test a mismatch whose values lack presentations and keep the original typed cause available to the locale renderer. |
+
+[Expression.hs](../app/Evaluation/Expression.hs) ·
+[TypeFamily/Function.hs](../src/DatraTypes/Evaluation/TypeFamily/Function.hs) ·
+[Either.hs](../src/DatraTypes/Evaluation/Either.hs) ·
+[Scope/DependentDeclarations.hs](../app/Evaluation/Scope/DependentDeclarations.hs) ·
+[SyntaxRewriting/Diagnostics.hs](../app/SyntaxRewriting/Diagnostics.hs)
 
 ### 4. Replace parser rematerialization with a structural matcher
 
@@ -366,6 +408,30 @@ a regression can be attributed to one boundary.
   Check that formatting is idempotent and preserves the parsed structure,
   disregarding source locations. Keep the formatting diff separate from
   semantic changes. [std.datra](../libs/std.datra#L28)
+
+## Expression evaluator module boundaries
+
+`Evaluation.Expression` should dispatch on AST forms, direct evaluation of
+child expressions, and pass the current scope, reduction context, and
+evaluation identity to the operation that owns each form. Remove any forwarding
+export as its caller moves to the owning module. Reuse the existing interpreter
+operation for recursive evaluation at an explicit lexical scope. Keep the
+dispatch module above its dependencies so the split introduces no import cycle.
+
+| Responsibility | Destination and extraction order |
+| --- | --- |
+| Text lookup and row ordering | `Evaluation.Expression.Lookup` owns template selection and checked lazy rows. The expression dispatcher supplies name presence and resolution. The template module owns preparation shared by lookup and declaration branches. |
+| Declaration selection and lexical visibility | Extend `Evaluation.Scope.DependentDeclarations` with prepared-branch selection and complete-family opening. Give the name resolver a single selected-branch operation for `contains`, named selection, and ordinal selection where their demands agree. Delete the competing descriptor routes and lookup reconstruction as part of the move. Iterate on scope/frame construction in the existing scope modules. |
+| Block execution and contextual scope | Put execution of `ExpressionBlock` in its own evaluator and keep exactly one executor. Move the contextual declaration setup and lexical level access under `Evaluation.Scope`; leave `WithExpression` strict-peer composition at the scope boundary. The module loader calls the block executor and declaration-family opening directly. Keep an explicit scoped-evaluation operation available to the executor for evaluating the yield. |
+| Function evaluation and generics | `Evaluation.Function` owns ordinary application, including argument preparation, overload selection, invocation, and result checking. Move function creation into that boundary next, then extract telescope validation and witness inference once their common inputs are explicit. Share the selected invocation through ordinary application, native declaration application, and projected generic calls. Move the generic map projection with the witness selection that defines it. Keep its checked row access. |
+| Structural closure and recursive identity | Keep collection in `Evaluation.Closure` and move its lexical resolver out of the expression dispatcher when actual declaration occurrence identity is available. Move the recursion detection with that resolver. Audit the name-plus-AST resolution key and the equality scan for function self before moving either. |
+| Specification diagnostics | Keep protected execution and operand interpretation at the expression boundary. Move typed mismatch recognition next to specification and subfederation decisions. Render diagnostic operands in the diagnostic layer. |
+
+Lookup is a small extraction because its application logic needs only two
+lexical operations. Declaration and function extraction should follow the
+structural selection and identity changes. Moving the existing textual
+descriptor pipeline or the parallel source and evaluated selection routines
+wholesale would preserve the responsibilities that are currently intertwined.
 
 ## Reusable design principles
 
