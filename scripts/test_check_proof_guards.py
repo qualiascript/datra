@@ -1,7 +1,16 @@
 """Check that batching cannot turn partial or unrelated failures into a pass."""
 import unittest
+import ast
+from collections import Counter
+import contextlib
+import io
+import json
+from pathlib import Path
+import tempfile
+from unittest.mock import patch
 
-from check_proof_guards import batch_rejected, guard_batch, independent_guard, public_observation_guard
+import check_proof_guards as guards
+from check_proof_guards import batch_rejected, guard_batch, guard_batches, independent_guard, public_observation_guard
 
 
 GUARD = """
@@ -12,6 +21,16 @@ proofGuard value = value
 
 
 class BatchedGuardTests(unittest.TestCase):
+    def test_public_fixtures_cannot_shadow_existing_coverage(self):
+        tree = ast.parse(Path(guards.__file__).read_text())
+        names = [target.id for node in tree.body if isinstance(node, ast.Assign)
+                 for target in node.targets if isinstance(target, ast.Name)
+                 and target.id.endswith(("_PUBLIC_SOURCE", "_PUBLIC_GUARDS"))
+                 and not any(isinstance(value, ast.Name) and value.id == target.id
+                             for value in ast.walk(node.value))]
+        duplicates = [name for name, count in Counter(names).items() if count > 1]
+        self.assertEqual(duplicates, [])
+
     def setUp(self):
         self.source = "module ExamplePublicGuard where\n"
         self.text, self.spans = guard_batch(
@@ -25,6 +44,7 @@ class BatchedGuardTests(unittest.TestCase):
         first, second = (span[1] + 1 for span in self.spans)
         complete = self.error(first) + self.error(second)
         self.assertTrue(batch_rejected(1, complete, self.target, self.spans))
+        self.assertTrue(batch_rejected(1, "\x1b[0m" + complete, self.target, self.spans))
         self.assertFalse(batch_rejected(0, complete, self.target, self.spans))
         self.assertFalse(batch_rejected(1, self.error(first), self.target, self.spans))
         self.assertFalse(batch_rejected(1, self.error(first) * 2, self.target, self.spans))
@@ -36,6 +56,11 @@ class BatchedGuardTests(unittest.TestCase):
         self.assertFalse(batch_rejected(
             1, self.error(first) + self.error(second, "Unbound symbol"), self.target, self.spans))
         self.assertFalse(batch_rejected(1, "compiler crashed", self.target, self.spans))
+        self.assertFalse(batch_rejected(-11, complete, self.target, self.spans))
+        self.assertFalse(batch_rejected(1, complete + "LIQUID: ERROR", self.target, self.spans))
+        self.assertFalse(batch_rejected(1, complete + "<no location info>: error: solver failed", self.target, self.spans))
+        self.assertFalse(batch_rejected(1, complete + "/tmp/Support.hs:1:1: error:\nLiquid Type Mismatch\n",
+                                        self.target, self.spans))
 
     def test_spans_and_names_are_independent(self):
         lines = self.text.splitlines()
@@ -54,6 +79,18 @@ class BatchedGuardTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             guard_batch(self.source, [("dependent", GUARD + "helper = ()\n")])
 
+    def test_mixed_fixture_batches_only_independent_cases(self):
+        isolated = GUARD + "helper = ()\n"
+        cases = [("first", GUARD), ("second", GUARD), ("isolated", isolated),
+                 ("third", GUARD), ("fourth", GUARD), ("last", GUARD)]
+        batches = guard_batches(self.source, cases, 2)
+        self.assertEqual([(batch, [name for name, _ in items]) for batch, items in batches],
+                         [(True, ["first", "second"]), (False, ["isolated"]),
+                          (True, ["third", "fourth"]), (False, ["last"])])
+        self.assertEqual([case for _, items in batches for case in items], cases)
+        self.assertTrue(all(not batch for batch, _ in guard_batches(self.source, cases, 1)))
+        self.assertTrue(all(not batch for batch, _ in guard_batches("module Production where\n", cases, 8)))
+
     def test_result_delegation_preserves_the_mutated_signature(self):
         source = """
 {-@ observed :: value:Int -> {result:Int | result == value} @-}
@@ -69,6 +106,22 @@ observed value = libraryCall value
         self.assertIn("proofGuard\n  :: Int -> Int", delegated)
         self.assertTrue(delegated.endswith("proofGuard = observed\n"))
         self.assertNotIn("libraryCall", delegated)
+
+    def test_dry_run_never_invokes_a_compiler(self):
+        with tempfile.TemporaryDirectory(prefix="datra-guard-plan-test-") as directory:
+            root = Path(directory)
+            plan = root / "dist-newstyle/cache/plan.json"
+            plan.parent.mkdir(parents=True)
+            plan.write_text(json.dumps({"install-plan": [{
+                "pkg-name": "datra-haskell", "component-name": "lib", "id": "test-library",
+                "depends": ["liquidhaskell-test"], "dist-dir": str(root / "build"),
+            }]}))
+            output = io.StringIO()
+            with patch.object(guards, "HASKELL", root), contextlib.redirect_stdout(output):
+                with patch.object(guards.subprocess, "run", side_effect=AssertionError("unexpected compiler")):
+                    guards.run(pattern="^counit assembly", dry_run=True)
+            self.assertIn("separate positive baseline", output.getvalue())
+            self.assertRegex(output.getvalue(), r"Planned \d+ proof guards in \d+ compiler calls")
 
 
 if __name__ == "__main__":

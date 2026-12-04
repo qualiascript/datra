@@ -1,4 +1,4 @@
-.PHONY: verify-formal verify-alignment verify-fixtures verify-proof-guards preprint-full
+.PHONY: verify-formal verify-alignment verify-fixtures verify-proof-guards verify-proof-guards-plan preprint-full
 
 ifneq ($(wildcard .elan/bin/lake),)
 LAKE ?= $(CURDIR)/.elan/bin/lake
@@ -26,8 +26,8 @@ verify-formal:
 verify-fixtures:
 	python3 scripts/check_fixtures.py
 
-verify-proof-guards:
-	python3 scripts/check_proof_guards.py $(if $(GUARD_FILTER),--filter '$(GUARD_FILTER)') $(if $(GUARD_INTERFACES),--interface-dir '$(GUARD_INTERFACES)') $(if $(GUARD_BATCH_SIZE),--batch-size '$(GUARD_BATCH_SIZE)')
+verify-proof-guards verify-proof-guards-plan:
+	python3 scripts/check_proof_guards.py $(if $(GUARD_FILTER),--filter '$(GUARD_FILTER)') $(if $(GUARD_INTERFACES),--interface-dir '$(GUARD_INTERFACES)') $(if $(GUARD_BATCH_SIZE),--batch-size '$(GUARD_BATCH_SIZE)') $(if $(filter verify-proof-guards-plan,$@),--dry-run)
 
 preprint-full:
 	$(MAKE) -C datra-docs preprint_full

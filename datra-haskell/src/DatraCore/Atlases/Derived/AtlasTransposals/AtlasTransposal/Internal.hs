@@ -313,7 +313,7 @@ mapAtlasTransposalArrow sourceWitness transposal =
       -> arrow:{AtlasTransposal source target | atlasTransposalOwnersCompatible arrow
            && (atlasTransposalSourceOwner arrow == Nothing
                 || atlasTransposalSourceOwner arrow == Just (atlasWitnessOwner witness))}
-      -> occurrence:PageElement (AtlasObjectPaginationScope source) object
+      -> occurrence:{PageElement (AtlasObjectPaginationScope source) object | atlasWitnessElementValid witness occurrence}
       -> {image:AtlasMorphismImage (AtlasObjectAtlasScope source) (AtlasObjectAtlasScope target)
            (AtlasObjectPaginationScope source) (AtlasObjectPaginationScope target)
            (AtlasObjectCellData source) (AtlasObjectCellData target) object |

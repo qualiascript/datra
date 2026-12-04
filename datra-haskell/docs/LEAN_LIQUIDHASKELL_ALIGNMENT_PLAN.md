@@ -29,15 +29,15 @@ and regression oracle; LiquidHaskell remains the checker for the Haskell code.
 ## Remaining-module audit
 
 The [remaining-module audit](LEAN_LIQUIDHASKELL_ALIGNMENT_AUDIT.md) classifies
-all 79 partial and 14 pending manifest entries by their actual completion gate.
-The manifest also contains 42 aligned modules and 1,243 theorem correspondences.
+all 80 partial and 14 pending manifest entries by their actual completion gate.
+The manifest also contains 49 aligned modules and 1,271 theorem correspondences.
 
 | Remaining work | Partial | Pending | Total |
 | --- | ---: | ---: | ---: |
-| Proof/coverage closure candidates | 64 | 3 | 67 |
+| Proof/coverage closure candidates | 65 | 3 | 68 |
 | Checked-contract or assembly work | 15 | 6 | 21 |
 | Identified representation/API repairs | 0 | 5 | 5 |
-| **Total** | **79** | **14** | **93** |
+| **Total** | **80** | **14** | **94** |
 
 All 14 pending entries additionally need dedicated executable Lean models;
 related abstract mathematics does not replace that work. These are static
@@ -85,7 +85,7 @@ cannot stand in for agreement of the cached dependent cell. Prove preservation
 through the exposed constructors or strengthen their boundary where needed;
 the audit does not establish that proof additions alone suffice everywhere.
 
-The detailed audit gives all 93 entries exactly once, with source links,
+The detailed audit gives all 94 entries exactly once, with source links,
 completion gates and dependencies. Keep manifest statuses unchanged until their
 complete obligations are checked. An ALIGN marker or absence of trust directives
 does not establish semantic alignment.
@@ -309,7 +309,7 @@ including its selected insertion and both callbacks. The public
 `Atlas.Morphism.applyOwnedInsertion` applies this
 retained insertion with an explicit accepted-source premise and preserves both
 target membership and equality with the stored forward function. Materialized
-evaluation requires compatible intermediate owners;
+evaluation requires a valid source occurrence and compatible intermediate owners;
 symbolic evaluation additionally requires its supplied source witness to own the
 Hom. Lean's `Morphism.AcceptedImage` fixes these allocations and occurrences in
 its indices. Reindexing through `acceptedCarrierEquiv` preserves both raw
@@ -317,18 +317,27 @@ callbacks, including failed preimages. Lean proves equality of the whole image
 from the normalized complete action and the recursive model, and connects its
 forward data action to finite semantics. Derived coverage and Charter assembly
 must still establish their callers' compatibility and accepted-input premises.
-The checked data module verifies 25 constraints, and the public Atlas facade
+The checked data module verifies 82 constraints, and the public Atlas facade
 verifies 184. Public-client baselines and rejection cases cover
 image observations, accepted forward and inverse data, the left inverse, and
 owner compatibility, including symbolic evaluation with its owning witness. The
 public Atlas interface re-exports these contracts directly from the checked data
 module. Twenty-seven focused Atlas, Charter, and Dominion-inclusion
 runtime tests pass, including retained source occurrences and inverse lookups.
+Primitive components, materialized data images and symbolic data evaluation
+require trace validity for the actual source owner. Normalization and composition
+preserve that domain. Datum acceptance alone does not imply it. Complete owner
+agreement transfers validity from a supplied witness to the materialized source;
+Lean proves this with transport of the occurrence. Raw object evaluation remains
+total and uses the object evaluator directly. Forty-four public primitive and
+composition rejection checks pass in seven compiler calls. Dependent image and
+Charter fixtures retain valid-source premises when testing separate ownership,
+acceptance or inverse requirements.
 Native and ordered data-evaluation wrappers also retain the original source
 occurrence and both owners under the public `TransposalOwnedBy` premise. The
 native facade states its target equation using the public target-witness
-function. Their full implementation checks verify 115 and 230 constraints;
-the facades verify 84 and 19. Two public payload baselines and twelve rejection
+function. Their full implementation checks verify 119 and 232 constraints;
+the facades verify 86 and 19. Two public payload baselines and twelve rejection
 cases check owner retention and accepted input/output data through the returned
 insertion. Abstract cell-data families carry their source-membership premise as
 an explicit proposition, so the premise survives type-family refinement
@@ -1832,8 +1841,12 @@ builds the native ordered arrow with its exact included morphism, map,
 preimage, and domains. The runtime counit delegates its entire ordered-arrow
 construction to `Charter.Counit`; its contract identifies that exact native
 construction and both allocated owners. Lean relates the packet's ordered
-interpretation to the cached counit. The remaining counit assembly obligation
-is coverage preservation for the actual normalized image in its transversal.
+interpretation to the cached counit. `Charter.Counit.Coverage` proves coverage
+of the actual normalized image with the retained cached witness, and
+`Charter.Counit.Transversal` assembles the checked transversal.
+`Charter.Lower` composes through that counit, retaining the complete arrow and
+the native and coverage owners. Its Lean interpretation uses the actual cached
+allocation and the transported inverse hom equivalence.
 Charter uses the construction interface for its object and morphism scopes.
 Lean models the fixed object recipe and its retained
 pagination, and relates presentation allocation to that object action. Focused
@@ -1841,8 +1854,9 @@ rejection checks protect the normalized laws, retained pagination and action,
 instance method contracts, and scope identity.
 Lean proves that cached ranking, finite unranking, and both directions of data
 insertion agree with the covered-carrier model.
-The checked insertion helpers alone do not discharge those assembly obligations;
-these modules remain partially aligned. The runtime Atlas membership checks
+The outer map, unit, lift and remaining hom-equivalence assemblies still need
+their own checked contracts; the surrounding Charter modules remain partially
+aligned. The runtime Atlas membership checks
 accepted data and canonical codes. Counit and mapping insertion contracts restrict
 both their carriers and inverse callbacks to that membership; projecting arbitrary
 datum/code pairs would not be injective. The Dominion constructor uses that same
@@ -2601,12 +2615,13 @@ assumptions and checking Yoneda do not replace the remaining obligations.
    and its normalization. The core identity component has a public observation
    law for the complete dependent occurrence/datum pair. Its proof transports
    the whole owning insertion packet, and the full core morphism module verifies
-   436 constraints. The counit component-image contract identifies the projected
+   471 constraints. The counit component-image contract identifies the projected
    pair and retains its exact evaluation through the owning insertion. The
    normalized image contract identifies both the projected pair and the actual
    primitive evaluator, and its coverage contract attaches the same cached
    witness to that exact result. The ordered evaluator agrees with its indexed
-   primitive action; the full counit module verifies 330 constraints. Public
+   primitive action, including any witness with the complete allocated owner;
+   the full counit module verifies 336 constraints. Public
    rejection checks protect
    both image equations, the cached witness, source and normalized coverage,
    ownership, accepted-data requirements, and inverse evidence. The matching
@@ -2614,21 +2629,86 @@ assumptions and checking Yoneda do not replace the remaining obligations.
    coverage by the same cached witness, and the ordered evaluator equation.
    A checked covered-application package retains the action and a covered input
    valid for that action's source. Its index transport preserves the complete
-   package, both fields, and the evaluated image; the full image module verifies
-   86 constraints. The certified covered-input eliminator retains the callback's
+   package, both fields, and the evaluated image. The runtime image module and
+   separate application module verify 40 and 56 constraints. The certified
+   covered-input eliminator retains the callback's
    result refinement. Its public observation law evaluates at the original
    dependent carrier, and the ordered-application law lifts pointwise evaluator
    agreement to equality of the complete dependent image. Twenty focused public
    rejection checks protect these laws, the supplied callback proof, coverage,
    complete payload retention, and constructor ownership. The corresponding Lean
-   modules build. Instantiate these
-   laws for the counit's indexed action and transported covered input, retaining
-   the exact source owner, then attach the cached witness to the assembled
-   transversal's exact image.
-   Matching the target occurrence and owners alone does not establish coverage
-   of the produced datum.
-   Continue through the morphism map, the counit's transversal coverage for its
-   exact normalized image, unit, and hom-equivalence assembly. These higher-level
+   modules build. The counit now instantiates these laws for its indexed action
+   and transported covered input, retaining the complete source owner and the
+   dependent image. Its coverage callback recovers the original cached witness
+   and proves that it covers that exact image. The complete coverage module
+   verifies 98 constraints; the separate constructor verifies 27 and retains the
+   exact ordered arrow, native and coverage endpoint owners, and both compatibility
+   guarantees. The runtime counit delegates to this checked constructor. Lean constructs the
+   same cached counit and proves its interpretation as the written counit after
+   the allocation identification. The public counit baseline and 13 assembly
+   rejection cases pass in three compiler calls; the application and owning-witness
+   checks also pass. All six Charter core-runtime cases pass, including the new
+   complete covered-output check for the assembled counit. The declaration
+   review closes `Charter.Counit.Coverage` and `Charter.Counit.Transversal` as
+   aligned; the surrounding Charter construction remains partial.
+   `Charter.Lower` now contains the lowering and inverse hom-map contracts,
+   requiring both native and coverage paths to meet the actual allocated
+   Charted owner. They retain the complete composite and both sets of endpoint
+   owners, including structural identity's source-owner fallback. The matching
+   cached Lean construction, interpretation and transported hom-equivalence
+   theorem compile. All six Charter runtime cases pass with new identity and
+   composed-lowering coverage checks. The full 39-constraint LiquidHaskell check
+   exports successfully under a 32 GiB heap cap. The public baseline and all 16
+   rejection cases pass in three compiler calls. A declaration review closes both
+   exported functions against `cachedLower` and `cachedCartographyHomEquiv_from`;
+   `Charter.Lower` is aligned.
+   Atlas-map predicates use the checked index transport shared with extent
+   elimination. Its public owner-agreement helpers preserve raw trace validity,
+   datum membership and pointwise coverage despite independently hidden origin
+   and final carriers. The implementation and public facade verify 76 and five
+   constraints. Lean retains the raw membership owner alongside the Atlas map
+   on its accepted carrier and proves the corresponding agreements.
+   `Charter.Unit.Component` constructs canonical cached data from the retained
+   Atlas-map coverage, projects accepted cached data, assembles the insertion,
+   and proves the complete reverse cache round trip. The runtime unit and lift
+   use these shared helpers. Its full LiquidHaskell check verifies 46 constraints.
+   The public baseline and all 11 unit rejection cases pass, alongside four
+   owner-agreement cases. One hundred focused image, index, owner and unit
+   rejection cases pass with their positive baselines. All 28 selected Atlas,
+   transposal and Charter core-runtime cases pass. A declaration review closes
+   the four exported component operations against their cached Lean definitions;
+   `Charter.Unit.Component` is aligned. Lean proves both
+   insertion directions agree with the covered-carrier unit after reindexing.
+   It also constructs the complete cached unit, including naturality, the object
+   insertion, the ordered wrapper and the coverage callback. The compiled
+   `cachedUnit_interpretation` identifies this allocated construction with the
+   written unit. `Charter.Unit.Action` isolates the indexed component, complete
+   cache normalization, transport naturality and primitive morphism assembly.
+   The runtime unit uses this action. Its full LiquidHaskell check verifies 161
+   constraints and exports in 56 seconds, reusing verified dependencies. Its
+   public baseline and all 15 rejection cases pass. The wider refresh passes
+   all 66 selected rejection cases in 15 compiler calls, and all six Charter
+   core-runtime cases pass against the updated library. A declaration review
+   closes the four exports against the cached Lean definitions and the complete
+   insertion-composition law; `Charter.Unit.Action` is aligned.
+   `AtlasTransposal.Element.Reindex` preserves the exact normalized raw occurrence
+   between owners with the same pagination, transfers validity on owning inputs,
+   and proves the complete round trip. Its full eight-constraint check exports
+   in 17 seconds. `Charter.Unit.Ordered` uses this shared operation for the raw
+   inverse, proves the complete object map and order relation, and assembles the
+   native ordered action with its actual owners and exact data evaluation.
+   Its full 59-constraint check exports in 50 seconds, reusing 64 dependencies.
+   Lean models the raw preimage on every input, relates it to the certified
+   insertion, and retains the native owners, forward action and raw inverse.
+   The targeted Lean build, two public baselines, all 33 new rejection cases
+   in five compiler calls, and all six Charter core-runtime cases pass. The
+   runtime regression checks complete valid-occurrence recovery and preserves
+   the raw inverse result on off-domain targets. Declaration review closes
+   both new modules as aligned. The runtime unit delegates its ordered assembly
+   to the checked helper; the Charter morphism map uses the shared relabel
+   operation. The outer Haskell unit still needs its coverage callback and
+   final transversal assembly contracts.
+   Continue through the morphism map, unit, and hom-equivalence assembly. These higher-level
    runtime definitions still need their own contracts; compiling their unannotated
    implementation does not establish LiquidHaskell verification.
 3. Finish the remaining core representation bridges and derived constructions
@@ -2671,8 +2751,119 @@ interface before checking its higher-level clients:
 
 ```sh
 python3 scripts/check_liquid_modules.py AtlasTransversal.Image
+python3 scripts/check_liquid_modules.py AtlasTransversal.Image.Application
 make verify-proof-guards GUARD_FILTER='^transversal image (index|identity)' GUARD_INTERFACES=datra-haskell/dist-newstyle/alignment-liquid GUARD_BATCH_SIZE=8
 ```
+
+### Verification waiting-time audit
+
+The local cache audit found that broad dependency invalidation dominates the
+wait: previous successful checks took approximately 607 seconds for
+`StableAtlasTransversal.Internal`, 466 seconds for `Charter.Coverage`,
+141 seconds for `Charter.Data`, 135 seconds for
+`AtlasCoveredPageElement.Internal`, and 92 seconds for `Charter.Counit`.
+These are local cache measurements, not promised runtimes. Do not put those
+modules on the edit/check loop for an independent leaf proof.
+
+The implementation separates `AtlasTransversal.Image.Application` from the
+runtime `AtlasTransversal.Image` operations. Application observation and index
+proof edits consequently do not invalidate `AtlasTransversal.Internal`.
+`Charter.Counit.Coverage` checks the counit's image and witness without importing
+the transversal implementation; `Charter.Counit.Transversal` performs the final
+constructor assembly after that boundary closes. `Charter.Unit.Action` checks
+the unit's component and naturality without importing the outer Charter or
+transversal assembly. `Charter.Unit.Ordered` adds the inverse and native ordered
+constructor within that same dependency boundary. The shared
+`AtlasTransposal.Element.Reindex` helper depends only on element operations,
+so its verification does not import the native transposal implementation.
+The accepted-carrier insertion helpers live in `DomanialInsertion.Accepted`,
+so image observation proofs can reuse them without importing Charter. The
+shared identity-payload law stays in `AtlasTransversal.Image.Application`,
+which is outside the runtime transversal dependency closure. Unit image and
+coverage proofs reuse `Charter.Coverage` through its public interface;
+`Charter.Unit.Transversal` alone adds the outer transversal constructor.
+Dependency-boundary regression tests protect these separations. Follow the same dependency direction when
+adding later construction proofs, rather than putting unused proof helpers in a
+widely imported runtime module.
+
+Use this sequence when introducing or changing a dependent construction:
+
+```sh
+make -C datra-haskell check-types-focused MODULES=Charter.Counit.Coverage
+make -C datra-haskell verify-liquid-plan MODULES=Charter.Counit.Coverage
+make -C datra-haskell verify-liquid-focused MODULES=Charter.Counit.Coverage BINDERS=chartCounitCoveredImageAgrees
+# Once the leaf proof is ready, check its full public boundary and assembly.
+make -C datra-haskell verify-liquid-focused MODULES=Charter.Counit.Transversal
+make verify-proof-guards-plan GUARD_FILTER='^counit assembly'
+make verify-proof-guards GUARD_FILTER='^counit assembly' GUARD_INTERFACES=datra-haskell/dist-newstyle/alignment-liquid
+```
+
+The fast typecheck compiles the current selected source closure with GHC in a
+temporary directory, with LiquidHaskell disabled. It catches imports, GADTs and
+type errors without first running dependent proofs; it cannot certify any
+refinement and never writes proof certificates or interfaces to the proof cache.
+The counit constructor's source-closure precheck completed in 1.7 seconds in the
+local audit. Binder checks likewise remain
+diagnostic only. Binder diagnostics and public guards keep the LiquidHaskell
+plugin enabled but skip GHC object-code generation (`-fno-code`); their temporary
+outputs have no consumers. Full checks keep transitive source/refinement fingerprints and
+the compiler/solver cache key. Do not substitute an export hash or stale proof
+interface to avoid a necessary recheck.
+
+Use `--ghc-timings` with the focused checker when a process spends substantial
+time after reporting a proof result. It reports compiler phases, heap residency
+and garbage-collection costs without changing the proof cache key.
+A `LIQUID: SAFE` line is not a completed module check: the
+process must also export its interface and exit successfully before the driver
+writes a certificate. In particular, a failure while exporting LiquidHaskell's
+annotation must not be treated as an ordinary GHC optimization problem.
+
+The combined `Charter.Lower` closure exports successfully with
+`python3 scripts/check_liquid_modules.py Charter.Lower --heap-limit 32G`.
+The Make targets accept the same cap as `HEAP_LIMIT=32G`.
+Its measured full check took 77 seconds, with about 62 seconds in garbage
+collection and 30 GiB total compiler memory in use. `Charter.Unit.Coverage` also
+requires a 32 GiB cap for interface export: its complete 67-constraint check
+exports in 75 seconds, with 52 seconds in garbage collection and about 30 GiB
+total compiler memory in use. These measurements distinguish completed proofs
+from failed exports.
+
+The driver records the heap cap of each successful full check in separate,
+atomic resource metadata. Its automatic choice is 24 GiB, or a remembered
+successful 32 GiB cap for that module; an explicit `--heap-limit` or
+`HEAP_LIMIT` overrides it. Other or malformed remembered values use 24 GiB.
+Resource hints survive a failed recheck, so invalidating a certificate does not
+repeat a known heap-cap failure. They never certify a module, alter a proof
+fingerprint, or skip a required check. Diagnostics and typechecks do not record
+export settings; plans remain read-only and report the selected cap. Check host
+headroom before selecting a larger cap. Bound diagnostic runs, inspect their
+terminal result, and stop repeated runs with unchanged inputs. An import-only diagnostic
+can distinguish dependency/interface costs from the target theorem before
+changing proof structure or compiler optimization flags.
+
+Verification plans are read-only and can run while a check holds the cache lock.
+They report previous per-module timings, their sum and missing measurements;
+these estimates exclude configuration and binder-diagnostic time. Successful
+checks print their measured duration. The planner treats missing or partially
+written certificates as cache misses, and new certificates are replaced
+atomically.
+
+Public rejection cases now batch eight independent functions by default.
+Mixed fixtures batch their independent runs while keeping extra declarations,
+production mutations and type failures isolated. Every batch requires a checked
+positive fixture and a refinement mismatch in each negative function. The
+current 1,275-case inventory plans 639 compiler calls instead of 1,275; the thirteen
+counit assembly cases plan three instead of thirteen. This measures startup count,
+not a wall-clock speedup. Use `GUARD_BATCH_SIZE=1` for isolated diagnostics.
+`verify-proof-guards-plan` reports selections and compiler calls without running
+them. Do not repeatedly run all guards while developing a local proof.
+
+Keep runtime and proof caches separate, one compiler active at a time, and work
+on independent source, Lean proofs, fixtures or documentation while a necessary
+check runs. Complete the relevant public checks and core runtime regression
+after a construction closes; reserve full-library checks and the preprint audit
+for final validation. Splitting a module has a one-time verification cost, so
+prefer stable boundaries that remove repeated downstream work.
 
 The focused verifier retains successful interfaces in the ignored
 `datra-haskell/dist-newstyle/alignment-liquid` build cache. It follows only the
@@ -2683,8 +2874,9 @@ and compiler configuration in the cache key. Failed checks invalidate their cach
 Select public facades as targets so their refinements are refreshed before client
 checks. Temporary rejection-test sources are removed after use.
 
-For public fixtures with independent rejection functions, add
-`GUARD_BATCH_SIZE=8` to share compiler startup and interface loading. Batch mode
+Public fixtures with independent rejection functions use batches of eight by
+default to share compiler startup and interface loading. `GUARD_BATCH_SIZE`
+overrides that size. Batch mode
 first verifies the positive fixture, then requires a refinement mismatch in
 every separately named rejection function. Missing rejections, errors in the
 positive fixture, and compiler/backend failures fail the check. Tests with extra

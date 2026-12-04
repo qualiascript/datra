@@ -103,6 +103,15 @@ def coveredMorphismApplication {X Y : Atlas} (action : PrimitiveAtlasMorphism X 
 def applicationImage {X Y : Atlas} (application : CoveredMorphismApplication X Y) :
     TransversalImage Y := Morphism.mapData (.primitive application.action) application.input.data
 
+/-- Eliminate the covered input at its retained dependent carrier, then evaluate
+the very same primitive insertion. This is the public beta rule used by Charter. -/
+-- ALIGN: ATLAS-COVERED-APPLICATION-AT.
+theorem applicationImageAt {X Y : Atlas} (application : CoveredMorphismApplication X Y)
+    (input : X.CertifiedCoveredElement) (retains : input = application.input) :
+    applicationImage application = Morphism.mapData (.primitive application.action) input.data := by
+  rw [retains]
+  rfl
+
 abbrev CoveredMorphismApplicationIdentity := Σ X : Atlas, Σ Y : Atlas, CoveredMorphismApplication X Y
 
 -- ALIGN: ATLAS-COVERED-APPLICATION-IDENTITY.
@@ -124,10 +133,12 @@ theorem transportCoveredMorphismApplication_retains {X X' Y Y' : Atlas}
     coveredMorphismApplicationIdentity native = coveredMorphismApplicationIdentity application ∧
       PrimitiveAtlasMorphism.actionIdentity native.action = PrimitiveAtlasMorphism.actionIdentity application.action ∧
       coveredPageElementIdentity native.input.val = coveredPageElementIdentity application.input.val ∧
-      transversalImageIdentity (applicationImage native) = transversalImageIdentity (applicationImage application) := by
+      transversalImageIdentity (applicationImage native) = transversalImageIdentity (applicationImage application) ∧
+      native.action = (source ▸ target ▸ application.action) ∧
+      native.input = (source ▸ application.input) := by
   cases source
   cases target
-  exact ⟨rfl, rfl, rfl, rfl⟩
+  exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 /-- Apply the retained insertion to the accepted source datum and keep the
 dependent target occurrence with its resulting datum. -/
@@ -137,6 +148,24 @@ def acceptedTransversalImage {SourceOwner TargetOwner : Type}
     {source : X.toAtlas.Element} (datum : X.AcceptedDatum source.val)
     (image : Morphism.AcceptedImage X Y source) : TransversalImage Y.toAtlas :=
   ⟨image.target, (Y.acceptedCarrierEquiv image.target).symm (image.insertion.map datum)⟩
+
+/-- The raw identity packet retains its occurrence even outside the owning
+trace domain; only the supplied datum must belong to its accepted carrier. -/
+def identityRawPayload (owner : RawAtlasOwner) (source : PageElement owner.pagination.pages)
+    (datum : {value : owner.cellData source.cell // owner.accepts source value = true}) :
+    (target : PageElement owner.pagination.pages) × owner.cellData target.cell :=
+  ⟨source, ((DomanialInsertion.identity _).map datum).val⟩
+
+-- ALIGN: ATLAS-IDENTITY-TRANSVERSAL-PAYLOAD.
+theorem identityTransversalPayload (owner : RawAtlasOwner) (source : PageElement owner.pagination.pages)
+    (datum : {value : owner.cellData source.cell // owner.accepts source value = true}) :
+    identityRawPayload owner source datum = ⟨source, datum.val⟩ := rfl
+
+theorem identityCertifiedPayload (X : Atlas) (source : X.Element)
+    (datum : X.cellData source.val.cell) :
+    (⟨(PrimitiveAtlasMorphism.identity X).object source,
+      ((PrimitiveAtlasMorphism.identity X).component source).map datum⟩ : X.DataElement) =
+      ⟨source, datum⟩ := rfl
 
 def transversalImage {X Y : Atlas} (ordered : OrderedTransposal X Y)
     (covered : X.CertifiedCoveredElement) : TransversalImage Y :=

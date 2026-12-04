@@ -92,7 +92,7 @@ type role AtlasMorphismAction
       -> {target:PageElement targetScope (AtlasMappedObject objectMap sourceObject) |
            MorphismCellValid actionSource source => MorphismCellValid actionTarget target}
   , actionComponent :: forall sourceObject.
-      source:PageElement sourceScope sourceObject
+      source:{PageElement sourceScope sourceObject | MorphismCellValid actionSource source}
       -> DomanialInsertion
            ({datum:sourceCellData sourceObject | atlasAcceptsDatum actionSource source datum})
            ({datum:targetCellData (AtlasMappedObject objectMap sourceObject) |
@@ -212,7 +212,7 @@ mapAtlasMorphismActionObject (AtlasMorphismAction _ _ _ mapObject _ _ _) =
 -- ALIGN: ATLAS-PRIMITIVE-COMPONENT-MEMBERSHIP.
 {-@ measure mapAtlasMorphismActionComponent @-}
 {-@ mapAtlasMorphismActionComponent :: action:AtlasMorphismAction m sa ta ss ts sd td so sf to tf
-      -> (forall object. source:PageElement ss object
+      -> (forall object. source:{PageElement ss object | MorphismCellValid (atlasMorphismSource action) source}
           -> DomanialInsertion
                ({datum:sd object | atlasAcceptsDatum (atlasMorphismSource action) source datum})
                ({datum:td (AtlasMappedObject m object) |
@@ -342,7 +342,7 @@ atlasMorphismAction
        -> {target:PageElement targetScope (AtlasMappedObject objectMap sourceObject) |
             MorphismCellValid sourceAtlas source => MorphismCellValid targetAtlas target})
   -> component:(forall sourceObject.
-       source:PageElement sourceScope sourceObject
+       source:{PageElement sourceScope sourceObject | MorphismCellValid sourceAtlas source}
        -> DomanialInsertion
             ({datum:sourceCellData sourceObject | atlasAcceptsDatum sourceAtlas source datum})
             ({datum:targetCellData (AtlasMappedObject objectMap sourceObject) |
@@ -475,7 +475,7 @@ retainObjectValidity _ _ _ target _ = target
 
 {-@ reflect normalizedActionComponent @-}
 {-@ normalizedActionComponent :: action:AtlasMorphismAction m sa ta ss ts sd td so sf to tf
-      -> source:PageElement ss object
+      -> source:{PageElement ss object | MorphismCellValid (atlasMorphismSource action) source}
       -> DomanialInsertion
            ({datum:sd object | atlasAcceptsDatum (atlasMorphismSource action) source datum})
            ({datum:td (AtlasMappedObject m object) |
@@ -484,6 +484,7 @@ normalizedActionComponent
   :: AtlasMorphismAction m sa ta ss ts sd td so sf to tf
   -> PageElement ss object -> DomanialInsertion (sd object) (td (AtlasMappedObject m object))
 normalizedActionComponent action source =
+  normalizeAtlasElementTraceValid (atlasMorphismSource action) source `seq`
   atlasCoherenceIdempotent (atlasMorphismSource action) source `seq`
     atlasCoherenceIdempotent (atlasMorphismTarget action)
       (mapAtlasMorphismActionObject action
@@ -533,7 +534,7 @@ normalizeAtlasMorphismAction action =
 -- | Observe normalization without exposing its implementation callbacks.
 -- ALIGN: ATLAS-NORMALIZED-ACTION-RETENTION.
 {-@ normalizeAtlasMorphismActionRetains :: action:AtlasMorphismAction m sa ta ss ts sd td so sf to tf
-      -> source:PageElement ss object
+      -> source:{PageElement ss object | MorphismCellValid (atlasMorphismSource action) source}
       -> {mapAtlasMorphismActionObject (normalizeAtlasMorphismAction action) source
             == normalizeAtlasElement (atlasMorphismTarget action)
               (mapAtlasMorphismActionObject action
@@ -545,7 +546,8 @@ normalizeAtlasMorphismActionRetains :: AtlasMorphismAction m sa ta ss ts sd td s
   -> PageElement ss object -> ()
 normalizeAtlasMorphismActionRetains action source =
   let normalized = normalizeAtlasMorphismAction action
-  in mapAtlasMorphismActionObject normalized source `seq`
+  in normalizeAtlasElementTraceValid (atlasMorphismSource action) source `seq`
+     mapAtlasMorphismActionObject normalized source `seq`
        normalizedActionObject action source `seq`
          mapAtlasMorphismActionComponent normalized source `seq`
            normalizedActionComponent action source `seq` ()
@@ -903,7 +905,7 @@ coherencePacketSelf equality owner occurrence =
 {-@ composeAtlasMorphismComponents :: second:AtlasMorphismAction n ma ta ms ts md td mo mf to tf
       -> first:{AtlasMorphismAction m sa ma ss ms sd md so sf mo2 mf2 |
            atlasOwner (atlasMorphismTarget first) == atlasOwner (atlasMorphismSource second)}
-      -> source:PageElement ss object
+      -> source:{PageElement ss object | MorphismCellValid (atlasMorphismSource first) source}
       -> {result:DomanialInsertion
            ({datum:sd object | atlasAcceptsDatum (atlasMorphismSource first) source datum})
            ({datum:td (AtlasMappedObject n (AtlasMappedObject m object)) |
@@ -929,11 +931,13 @@ composeAtlasMorphismComponents second first source =
       rawMiddle = mapAtlasMorphismActionObject first source
       witness = atlasWitnessData targetFirst
       middle = normalizeAtlasElement sourceSecond (normalizeAtlasElement targetFirst rawMiddle)
-  in atlasWitnessOwnerAgrees witness targetFirst rawMiddle `seq`
+  in normalizeAtlasElementTraceValid targetFirst rawMiddle `seq`
+    atlasWitnessOwnerAgrees witness targetFirst rawMiddle `seq`
     atlasWitnessOwnerAgrees witness sourceSecond rawMiddle `seq`
     atlasOwnersMembershipAgrees targetFirst sourceSecond rawMiddle `seq`
     atlasCoherenceIdempotent targetFirst rawMiddle `seq`
     atlasCoherenceIdempotent sourceSecond rawMiddle `seq`
+    normalizeAtlasElementTraceValid sourceSecond (normalizeAtlasElement targetFirst rawMiddle) `seq`
       composeInsertions (mapAtlasMorphismActionComponent second middle)
         (mapAtlasMorphismActionComponent first source)
 
@@ -1044,7 +1048,7 @@ composedActionObject second first source =
 {-@ rawCompositionPacket :: second:AtlasMorphismAction n ma ta ms ts md td mo mf to tf
       -> first:{AtlasMorphismAction m sa ma ss ms sd md so sf mo2 mf2 |
            atlasOwner (atlasMorphismTarget first) == atlasOwner (atlasMorphismSource second)}
-      -> source:PageElement ss object
+      -> source:{PageElement ss object | MorphismCellValid (atlasMorphismSource first) source}
       -> {packet:OwnedAtlasInsertion sa ss sd so sf ta ts td to tf object (AtlasMappedObject n (AtlasMappedObject m object)) |
            ownedInsertionSourceOwner packet == atlasMorphismSource first
            && ownedInsertionTargetOwner packet == atlasMorphismTarget second
@@ -1077,7 +1081,7 @@ compositeActionObject second first source = composedActionObject second first so
 {-@ compositeActionComponent :: second:AtlasMorphismAction n ma ta ms ts md td mo mf to tf
       -> first:{AtlasMorphismAction m sa ma ss ms sd md so sf mo2 mf2 |
            atlasOwner (atlasMorphismTarget first) == atlasOwner (atlasMorphismSource second)}
-      -> source:PageElement ss object
+      -> source:{PageElement ss object | MorphismCellValid (atlasMorphismSource first) source}
       -> DomanialInsertion
           ({datum:sd object | atlasAcceptsDatum (atlasMorphismSource first) source datum})
           ({datum:td (AtlasMappedObject (CompositeAtlasObjectMap m n) object) |
@@ -1097,7 +1101,7 @@ compositeActionComponent second first source =
       -> second:AtlasMorphismAction n ma ta ms ts md td mo mf to tf
       -> first:{AtlasMorphismAction m sa ma ss ms sd md so sf mo2 mf2 |
            atlasOwner (atlasMorphismTarget first) == atlasOwner (atlasMorphismSource second)}
-      -> source:PageElement ss object
+      -> source:{PageElement ss object | MorphismCellValid (atlasMorphismSource first) source}
       -> {packet:OwnedAtlasInsertion sa ss sd so sf ta ts td to tf object mapped |
            ownedInsertionSourceOwner packet == atlasMorphismSource first
            && ownedInsertionTargetOwner packet == atlasMorphismTarget second
@@ -1118,7 +1122,7 @@ compositionPacket equality second first source =
       -> second:AtlasMorphismAction n ma ta ms ts md td mo mf to tf
       -> first:{AtlasMorphismAction m sa ma ss ms sd md so sf mo2 mf2 |
            atlasOwner (atlasMorphismTarget first) == atlasOwner (atlasMorphismSource second)}
-      -> source:PageElement ss object
+      -> source:{PageElement ss object | MorphismCellValid (atlasMorphismSource first) source}
       -> selected:{PageElement ts mapped | MorphismSameCell selected (composedActionObject second first source)}
       -> DomanialInsertion
           ({datum:sd object | atlasAcceptsDatum (atlasMorphismSource first) source datum})
@@ -1163,7 +1167,7 @@ compositeActionPreservesArrow _ second first source@(SomePageElement left) targe
       -> second:AtlasMorphismAction n ma ta ms ts md td mo mf to tf
       -> first:{AtlasMorphismAction m sa ma ss ms sd md so sf mo2 mf2 |
            atlasOwner (atlasMorphismTarget first) == atlasOwner (atlasMorphismSource second)}
-      -> source:PageElement ss object
+      -> source:{PageElement ss object | MorphismCellValid (atlasMorphismSource first) source}
       -> selected:{PageElement ts (AtlasMappedObject n (AtlasMappedObject m object)) | MorphismSameCell selected (composedActionObject second first source)}
       -> {compositeComponentAt equality second first source selected == composeAtlasMorphismComponents second first source} @-}
 rawCompositeComponentAgrees
@@ -1225,6 +1229,8 @@ rawCompositeNaturalityAt
   -> PageElement ts (AtlasMappedObject n (AtlasMappedObject m source)) -> PageElement ts (AtlasMappedObject n (AtlasMappedObject m target)) -> sd source -> ()
 rawCompositeNaturalityAt sourceEquality@(AtlasEquality Refl) targetEquality@(AtlasEquality Refl)
     second first arrow sourceMapped targetMapped datum =
+  normalizeAtlasElementTraceValid (atlasMorphismSource first) (arrowSource arrow) `seq`
+  normalizeAtlasElementTraceValid (atlasMorphismSource first) (arrowTarget arrow) `seq`
   rawCompositeComponentAgrees @source sourceEquality second first
     (normalizeAtlasElement (atlasMorphismSource first) (arrowSource arrow)) sourceMapped `seq`
   rawCompositeComponentAgrees @target targetEquality second first

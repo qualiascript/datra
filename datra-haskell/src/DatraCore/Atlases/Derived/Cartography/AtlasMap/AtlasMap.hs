@@ -19,6 +19,8 @@ module AtlasMap
   , atlasMapCellValid
   , atlasMapRegionValid
   , atlasMapWitnessCovers
+  , atlasMapOwnerAgrees
+  , atlasMapCoverageAgrees
   , withAtlasMapExtent
   , AtlasMapHom
   , atlasMapHom
@@ -46,6 +48,8 @@ import AtlasMap.Internal
   , atlasMapCellValid
   , atlasMapRegionValid
   , atlasMapWitnessCovers
+  , atlasMapOwnerAgrees
+  , atlasMapCoverageAgrees
   , atlasMapHom
   , atlasMapHomUnderlying
   , atlasMapHomPagination

@@ -12,7 +12,6 @@ import Atlas.Witness
   (AtlasObjectPaginationScope, AtlasWitness)
 import Atlas.Internal
   ( atlasCoherence )
-import Atlas.Morphism.Data (mapAtlasMorphismData)
 import Atlas.Morphism
   ( atlasMorphismActionPreservesArrow
   , mapAtlasMorphismActionElement
@@ -21,12 +20,12 @@ import Control.Category (Category (..))
 import Atlas.Materialization (materializeAtlasHom)
 import Atlas.Morphism.Internal
   ( AtlasMorphism (..), AtlasHom
-  , materializedImageObject )
+  , mapAtlasMorphismObject )
 import PageElements.Structure
   ( PageElement
   , PageElementArrow
   )
-import PageElements.Structure (SomePageElement)
+import PageElements.Structure (SomePageElement (..))
 import Pagination
   ( PaginationMorphism
   , SomePageElementArrow
@@ -45,7 +44,7 @@ mapAtlasMorphismElement
   -> PageElement sourceScope sourceObject
   -> SomePageElement targetScope
 mapAtlasMorphismElement morphism source =
-  materializedImageObject (mapAtlasMorphismData morphism source)
+  mapAtlasMorphismObject morphism (SomePageElement source)
 
 -- | Recover the induced functor on the full padded page-element spines.
 atlasMorphismPagination

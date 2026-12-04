@@ -97,6 +97,38 @@ theorem at_valid (X : Atlas) (source : PageElement X.pages)
   ⟨⟨X.pages.traceValid_normalize X.pagination.folio.valid source accepted,
       PageElement.normalize_idempotent _ _ source⟩, rfl⟩
 
+/-- Relabel the raw occurrence and normalize it against the destination owner.
+No test filters inputs outside the owning trace domain. -/
+-- ALIGN: ATLAS-TRANSPOSAL-RELABEL.
+def relabel {X Y : Atlas} (pagination : X.pagination = Y.pagination)
+    (source : TransposalElementData X) : TransposalElementData Y :=
+  ofSource Y (cast (congrArg (fun p : Pagination => PageElement p.pages) pagination) source.source)
+
+theorem relabel_source {X Y : Atlas} (pagination : X.pagination = Y.pagination)
+    (source : TransposalElementData X) :
+    (relabel pagination source).source = normalizeElement Y (cast (congrArg (fun p : Pagination => PageElement p.pages) pagination) source.source) := rfl
+
+theorem relabel_valid {X Y : Atlas} (pagination : X.pagination = Y.pagination)
+    (source : TransposalElementData X) (accepted : valid X source) :
+    valid Y (relabel pagination source) ∧
+      (relabel pagination source).source = cast (congrArg (fun p : Pagination => PageElement p.pages) pagination) source.source := by
+  rcases X with ⟨pages, sourceData, sourceAction⟩
+  rcases Y with ⟨_, targetData, targetAction⟩
+  cases pagination
+  exact ⟨(at_valid _ source.source accepted.1).1, accepted.2⟩
+
+-- ALIGN: ATLAS-TRANSPOSAL-RELABEL-ROUNDTRIP.
+theorem relabel_roundTrip {X Y : Atlas} (pagination : X.pagination = Y.pagination)
+    (source : TransposalElementData X) (accepted : valid X source) :
+    relabel pagination.symm (relabel pagination source) = source := by
+  rcases X with ⟨pages, sourceData, sourceAction⟩
+  rcases Y with ⟨_, targetData, targetAction⟩
+  cases pagination
+  apply source_injective
+  change (source.source.normalize (pages.pages.depth - 1) pages.pages.depth).normalize
+    (pages.pages.depth - 1) pages.pages.depth = source.source
+  rw [accepted.2, accepted.2]
+
 -- ALIGN: ATLAS-TRANSPOSAL-OWNED-ELIMINATION.
 def withOwned {X : Atlas} {Result : Sort*} (element : TransposalElementData X)
     (accepted : valid X element)

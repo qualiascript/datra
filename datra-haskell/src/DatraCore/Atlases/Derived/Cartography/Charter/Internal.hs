@@ -43,7 +43,6 @@ import Atlas
   , AtlasObjectPaginationScope
   , AtlasWitness
   , atlasHomFor
-  , identityAtlasObjectMap
   , atlasMorphism
   , atlasMorphismAction
   , atlasWitness
@@ -61,14 +60,10 @@ import Atlas
   )
 import Atlas.Construction (ConstructedAtlasScope)
 import AtlasCoveredPageElement
-  ( atlasCoveredByWitness, atlasCoveredPageElementWitness, withAtlasCoveredPageElement )
-import AtlasMap (AtlasMap, atlasMapAtlas, atlasMapCoversDatum)
-import AtlasTransposal
-  ( AtlasTransposalElement
-  , atlasTransposal, atlasTransposalFromAction
-  , atlasTransposalElement
-  , withAtlasTransposalElement
-  )
+  ( atlasCoveredByWitness, atlasCoveredPageElementWitness )
+import AtlasMap (AtlasMap, atlasMapAtlas)
+import AtlasTransposal (atlasTransposal)
+import AtlasTransposal.Element.Reindex (relabelTransposalElement)
 import AtlasTransversal
   ( AtlasTransversal
   , atlasTransversal
@@ -78,17 +73,18 @@ import AtlasTransversal
   , atlasTransversalLeftInverse
   , atlasTransversalPreimage
   , atlasTransversalPreservesOrder
-  , composeAtlasTransversals
   )
 import AtlasTransversalMap
   ( AtlasTransversalMap
   , atlasTransversalMap
-  , atlasTransversalMapTransversal
   , composeAtlasTransversalMaps
   )
 import Charter.Allocation (chartAtlas)
-import Charter.Counit (chartCounitOrdered)
-import Charter.LiquidInternal (chartAtlasMap, chartCoverageWitness)
+import Charter.Counit.Transversal (chartCounit)
+import Charter.Lower (chartLower, chartHomEquivFrom)
+import Charter.Unit.Component (chartUnitValue, chartUnitRoundTrip)
+import Charter.Unit.Transversal (ChartedAtlasObject, chartUnit)
+import Charter.Coverage (chartAtlasMap, chartCoverageWitness)
 import Charter.Data
   ( ChartedCellData
   , ChartedDatum
@@ -105,27 +101,12 @@ import Charter.Data
   , chartedCellCoverage
   )
 import DomanialInsertion
-  ( applyInsertion
-  , domanialInsertion
-  )
+  ( applyInsertion )
 import Numeric.Natural (Natural)
 import OrderedAtlasTransposal (orderedAtlasTransposal)
 import PageElements.Structure
   ( PageElement
   )
-import PageElements.Structure
-  ( somePageElementPrecedesReflexive
-  , somePageElementTransportedReflexive
-  )
-
--- | The cached-data construction and original owner jointly name the derived
--- Atlas, making the object action stable across separate calls.
-type ChartedAtlasObject source =
-  AtlasObject
-    (ConstructedAtlasScope ChartedDatum (AtlasObjectAtlasScope source)
-      (AtlasObjectPaginationScope source) (AtlasObjectCellData source))
-    (AtlasObjectPaginationScope source)
-    (ChartedCellData source)
 
 chartMorphism
   :: AtlasMorphism
@@ -186,13 +167,6 @@ chartHom sourceWitness targetWitness transversal backward leftInverse =
   withAtlasWitness targetWitness $ \AtlasObjectEquality _ ->
   atlasHomFor AtlasObjectEquality AtlasObjectEquality (chartMorphism (materializeAtlasHom sourceWitness (atlasTransversalHom transversal)) transversal backward leftInverse)
 
-relabelElement
-  :: AtlasWitness (AtlasObject targetAtlasScope scope targetCellData)
-  -> AtlasTransposalElement (AtlasObject sourceAtlasScope scope sourceCellData)
-  -> AtlasTransposalElement (AtlasObject targetAtlasScope scope targetCellData)
-relabelElement targetWitness element =
-  withAtlasTransposalElement element (atlasTransposalElement targetWitness)
-
 -- | Arrow action of the Charter functor.
 -- ALIGN: CHARTER-MAP-INTERPRETATION.
 -- ALIGN: CHARTER-MAP-FULL-SUBCATEGORY.
@@ -218,17 +192,17 @@ chartMap sourceWitness targetWitness transversal backward leftInverse =
           sourceChartWitness
           hom
           (\targetElement ->
-            relabelElement sourceChartWitness
+            relabelTransposalElement sourceAtlas (chartAtlas sourceAtlas)
               <$> atlasTransversalPreimage transversal
-                    (relabelElement targetWitness targetElement))
-          (atlasTransversalLeftInverse transversal . relabelElement sourceWitness)
+                    (relabelTransposalElement (chartAtlas targetAtlas) targetAtlas targetElement))
+          (atlasTransversalLeftInverse transversal . relabelTransposalElement (chartAtlas sourceAtlas) sourceAtlas)
 
       chartedOrdered =
         orderedAtlasTransposal chartedTransposal $ \left right ->
           atlasTransversalPreservesOrder
             transversal
-            (relabelElement sourceWitness left)
-            (relabelElement sourceWitness right)
+            (relabelTransposalElement (chartAtlas sourceAtlas) sourceAtlas left)
+            (relabelTransposalElement (chartAtlas sourceAtlas) sourceAtlas right)
   in atlasTransversalMap
     (atlasTransversal
       (chartAtlas sourceAtlas)
@@ -280,71 +254,6 @@ charterFunctorComposition =
   charterCompositionValue
     @(AtlasObjectAtlasScope source) @(AtlasObjectPaginationScope source) @(AtlasObjectCellData source) @sourceObject @(AtlasObjectAtlasScope middle) @(AtlasObjectPaginationScope middle) @(AtlasObjectCellData middle) @middleObject @(AtlasObjectAtlasScope target) @(AtlasObjectPaginationScope target) @(AtlasObjectCellData target) @targetObject
 
--- | Counit component: forget the coverage subtype. Its explicit inverse
--- handles uncovered original data without an unbounded coverage search.
--- ALIGN: CHARTER-COUNIT-ARROW.
-chartCounit
-  :: Atlas atlasScope scope cellData origin final
-  -> (forall object. PageElement scope object -> cellData object
-        -> Maybe (ChartedCellData (AtlasObject atlasScope scope cellData) object))
-  -> (forall object. PageElement scope object
-        -> ChartedCellData (AtlasObject atlasScope scope cellData) object -> ())
-  -> AtlasTransversal
-       (ChartedAtlasObject (AtlasObject atlasScope scope cellData))
-       (AtlasObject atlasScope scope cellData)
-chartCounit valueAtlas backward leftInverse =
-  atlasTransversal
-    charted
-    valueAtlas
-    ordered
-    (\covered -> withAtlasCoveredPageElement covered $ \occurrence datum ->
-      chartedCellCoverage valueAtlas occurrence datum)
-  where
-    charted = chartAtlas valueAtlas
-    ordered = chartCounitOrdered valueAtlas backward leftInverse
-
--- | Unit-at-an-Atlas-map, used to define the forward hom equivalence.
--- ALIGN: CHARTER-UNIT-INTERPRETATION.
-chartUnit
-  :: AtlasMap source
-  -> AtlasTransversal source (ChartedAtlasObject source)
-chartUnit sourceMap =
-  withAtlasWitness (atlasMapAtlas sourceMap) $ \AtlasObjectEquality valueAtlas ->
-  let ordered = orderedAtlasTransposal transposal (\_ _ -> ())
-      sourceWitness = atlasWitness valueAtlas
-      action =
-        atlasMorphismAction
-          identityAtlasObjectMap
-          valueAtlas
-          (chartAtlas valueAtlas)
-          id
-          (\occurrence ->
-            domanialInsertion
-              (\datum ->
-                chartCellData valueAtlas occurrence datum
-                  (atlasMapCoversDatum sourceMap occurrence datum) ())
-              (Just . chartedCellDataValue)
-              (const ()))
-          (\source _ ->
-            somePageElementPrecedesReflexive source `seq`
-              somePageElementTransportedReflexive source)
-          (\_ _ -> ())
-
-      transposal =
-        atlasTransposalFromAction
-          sourceWitness
-          (atlasWitness (chartAtlas valueAtlas))
-          action
-          (Just . relabelElement sourceWitness)
-          (const ())
-  in atlasTransversal
-      valueAtlas
-      (chartAtlas valueAtlas)
-      ordered
-      (\covered -> withTransversalImage valueAtlas ordered covered $
-        \targetOccurrence targetDatum ->
-          chartCoverageWitness valueAtlas targetOccurrence targetDatum)
-
 -- | Forward direction of the hom-set equivalence, Lean's @chartLift@.
 -- ALIGN: CHARTER-LIFT-INTERPRETATION.
 -- ALIGN: CHARTER-LIFT-FULL-SUBCATEGORY.
@@ -358,28 +267,9 @@ chartLift sourceMap targetWitness arrow =
   in withAtlasWitness sourceWitness $ \AtlasObjectEquality sourceAtlas ->
       composeAtlasTransversalMaps
         (chartMap sourceWitness targetWitness arrow
-          (\occurrence datum -> Just (chartCellData sourceAtlas occurrence datum
-            (atlasMapCoversDatum sourceMap occurrence datum) ()))
-          (\_ _ -> ()))
+          (\occurrence datum -> Just (chartUnitValue sourceMap sourceAtlas occurrence datum))
+          (chartUnitRoundTrip sourceMap sourceAtlas))
         (atlasTransversalMap (chartUnit sourceMap))
-
--- | Inverse direction: include an Atlas-transversal map and compose it with
--- the chart counit.
--- ALIGN: CHARTER-LOWER-INTERPRETATION.
--- ALIGN: CHARTER-LOWER-FULL-SUBCATEGORY.
-chartLower
-  :: Atlas atlasScope scope cellData origin final
-  -> (forall object. PageElement scope object -> cellData object
-        -> Maybe (ChartedCellData (AtlasObject atlasScope scope cellData) object))
-  -> (forall object. PageElement scope object
-        -> ChartedCellData (AtlasObject atlasScope scope cellData) object -> ())
-  -> AtlasTransversalMap source
-       (ChartedAtlasObject (AtlasObject atlasScope scope cellData))
-  -> AtlasTransversal source (AtlasObject atlasScope scope cellData)
-chartLower valueAtlas backward leftInverse arrow =
-  composeAtlasTransversals
-    (chartCounit valueAtlas backward leftInverse)
-    (atlasTransversalMapTransversal arrow)
 
 -- ALIGN: CHARTER-HOM-EQUIV-TO.
 chartHomEquivTo
@@ -388,18 +278,6 @@ chartHomEquivTo
   -> AtlasTransversal source target
   -> AtlasTransversalMap source (ChartedAtlasObject target)
 chartHomEquivTo = chartLift
-
--- ALIGN: CHARTER-HOM-EQUIV-FROM.
-chartHomEquivFrom
-  :: Atlas atlasScope scope cellData origin final
-  -> (forall object. PageElement scope object -> cellData object
-        -> Maybe (ChartedCellData (AtlasObject atlasScope scope cellData) object))
-  -> (forall object. PageElement scope object
-        -> ChartedCellData (AtlasObject atlasScope scope cellData) object -> ())
-  -> AtlasTransversalMap source
-       (ChartedAtlasObject (AtlasObject atlasScope scope cellData))
-  -> AtlasTransversal source (AtlasObject atlasScope scope cellData)
-chartHomEquivFrom = chartLower
 
 -- The remaining functions are the checked pointwise equations underlying
 -- Lean's two inverse and two naturality extensionality proofs.

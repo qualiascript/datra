@@ -16,6 +16,7 @@ import re
 from pathlib import Path
 import subprocess
 import tempfile
+import time
 
 ROOT = Path(__file__).resolve().parents[1]
 HASKELL = ROOT / "datra-haskell"
@@ -46,10 +47,41 @@ def guard_batch(source, cases):
     return text, spans
 
 
+def guard_batches(source, cases, batch_size):
+    """Batch independent public cases even when a fixture has isolated cases."""
+    public = (batch_size > 1
+              and re.search(r"^module\s+\w*Public\w*Guard\s+where", source, re.M)
+              and not re.search(r"\bproofGuard\b", source))
+    batches, pending = [], []
+
+    def flush():
+        if pending:
+            batches.append((len(pending) > 1, pending.copy()))
+            pending.clear()
+
+    for case in cases:
+        if public and independent_guard(case[1]):
+            pending.append(case)
+            if len(pending) == batch_size:
+                flush()
+        else:
+            flush()
+            batches.append((False, [case]))
+    flush()
+    return batches
+
+
 def batch_rejected(returncode, output, target, spans):
     """Accept only refinement mismatches inside every requested case."""
+    output = re.sub(r"\x1b\[[0-9;]*m", "", output)
+    if (returncode != 1 or "LIQUID: ERROR" in output
+            or re.search(r"^<no location info>: error", output, re.M)):
+        return False
+    reported = re.findall(r"^(.+?):\d+:\d+: error:", output, re.M)
+    if any(path != str(target) for path in reported):
+        return False
     errors = list(re.finditer(re.escape(str(target)) + r":(\d+):\d+: error:", output))
-    if returncode == 0 or not errors:
+    if not errors:
         return False
     rejected = set()
     for index, error in enumerate(errors):
@@ -1876,6 +1908,7 @@ ATLAS_MAP_HOM_PUBLIC_SOURCE = r"""
 module AtlasMapHomPublicGuard where
 import Atlas
 import AtlasMap
+import Atlas.Witness (atlasWitnessElementValid)
 import Atlas.Materialization (homTargetOwner, symbolicHomTargetMatches)
 import PageElements (PageElement)
 
@@ -1896,7 +1929,7 @@ observedHomComposition :: AtlasMapHom middle target -> AtlasMapHom source middle
 observedHomComposition = composeAtlasMapHoms
 
 {-@ observedIdentityData :: owner:AtlasMap object
-      -> occurrence:PageElement (AtlasObjectPaginationScope object) cell
+      -> occurrence:{PageElement (AtlasObjectPaginationScope object) cell | atlasWitnessElementValid (atlasMapAtlas owner) occurrence}
       -> {image:AtlasMorphismImage (AtlasObjectAtlasScope object) (AtlasObjectAtlasScope object)
            (AtlasObjectPaginationScope object) (AtlasObjectPaginationScope object)
            (AtlasObjectCellData object) (AtlasObjectCellData object) cell |
@@ -1912,7 +1945,7 @@ observedIdentityData owner occurrence =
 
 {-@ observedMapData :: owner:AtlasMap source
       -> arrow:{AtlasMapHom source target | SymbolicHomOwned (atlasMapAtlas owner) (atlasMapHomUnderlying arrow)}
-      -> occurrence:PageElement (AtlasObjectPaginationScope source) object
+      -> occurrence:{PageElement (AtlasObjectPaginationScope source) object | atlasWitnessElementValid (atlasMapAtlas owner) occurrence}
       -> {image:AtlasMorphismImage (AtlasObjectAtlasScope source) (AtlasObjectAtlasScope target)
            (AtlasObjectPaginationScope source) (AtlasObjectPaginationScope target)
            (AtlasObjectCellData source) (AtlasObjectCellData target) object |
@@ -1962,6 +1995,7 @@ TRANSVERSAL_MAP_PUBLIC_SOURCE = r"""
 module TransversalMapPublicGuard where
 import Atlas
 import AtlasMap (AtlasMap, atlasMapAtlas)
+import Atlas.Witness (atlasWitnessElementValid)
 import AtlasTransposal (atlasTransposalTargetWitness)
 import AtlasTransversal
 import AtlasTransversalMap
@@ -1983,7 +2017,7 @@ observedMapComposition = composeAtlasTransversalMaps
 {-@ observedMapData :: owner:AtlasMap source
       -> arrow:{AtlasTransversalMap source target |
            TransposalOwnedBy (atlasMapAtlas owner) (atlasTransversalTransposal (atlasTransversalMapTransversal arrow))}
-      -> occurrence:PageElement (AtlasObjectPaginationScope source) object
+      -> occurrence:{PageElement (AtlasObjectPaginationScope source) object | atlasWitnessElementValid (atlasMapAtlas owner) occurrence}
       -> {image:AtlasMorphismImage (AtlasObjectAtlasScope source) (AtlasObjectAtlasScope target)
            (AtlasObjectPaginationScope source) (AtlasObjectPaginationScope target)
            (AtlasObjectCellData source) (AtlasObjectCellData target) object |
@@ -3089,8 +3123,9 @@ IMAGE_DATA_PUBLIC_SOURCE = r"""
 module ImageDataPublicGuard where
 import Atlas
 import Atlas.Morphism
-import Atlas.Materialization (morphismSourceOwner, morphismTargetOwner, homTargetOwner)
-import Atlas.Witness (AtlasOwner, atlasOwner, atlasWitnessOwner)
+import Atlas.Morphism.Data (morphismSourceWitnessAgrees)
+import Atlas.Materialization (morphismSourceOwner, morphismTargetOwner, homTargetOwner, atlasMorphismSourceWitness)
+import Atlas.Witness (AtlasOwner, AtlasWitnessData, atlasOwner, atlasWitnessOwner, atlasWitnessElementValid)
 import DomanialInsertion (applyInsertion, preimage, insertionLeftInverse)
 import PageElements.Structure (PageElement, SomePageElement (..))
 
@@ -3134,7 +3169,7 @@ observedImageRoundTrip :: OwnedAtlasInsertion sa ss sd so sf ta ts td to tf sour
 observedImageRoundTrip packet datum = insertionLeftInverse (ownedInsertionMapping packet) datum
 
 {-@ observedMorphismImage :: morphism:{AtlasMorphism sa ta ss ts sd td | morphismOwnersCompatible morphism}
-      -> source:PageElement ss object
+      -> source:{PageElement ss object | MorphismSourceValid morphism source}
       -> {image:AtlasMorphismImage sa ta ss ts sd td object |
            materializedImageSource image == source
            && materializedImageSourceOwner image == morphismSourceOwner morphism
@@ -3145,7 +3180,7 @@ observedMorphismImage = mapAtlasMorphismData
 
 {-@ observedHomImage :: witness:AtlasWitness source
       -> hom:{AtlasHom source target | SymbolicHomOwned witness hom}
-      -> occurrence:PageElement (AtlasObjectPaginationScope source) object
+      -> occurrence:{PageElement (AtlasObjectPaginationScope source) object | atlasWitnessElementValid witness occurrence}
       -> {image:AtlasMorphismImage (AtlasObjectAtlasScope source) (AtlasObjectAtlasScope target)
            (AtlasObjectPaginationScope source) (AtlasObjectPaginationScope target)
            (AtlasObjectCellData source) (AtlasObjectCellData target) object |
@@ -3158,6 +3193,16 @@ observedHomImage :: AtlasWitness source -> AtlasHom source target
        (AtlasObjectPaginationScope source) (AtlasObjectPaginationScope target)
        (AtlasObjectCellData source) (AtlasObjectCellData target) object
 observedHomImage = mapAtlasHomData
+
+{-@ observedSourceDomain :: morphism:AtlasMorphism sa ta ss ts sd td
+      -> witness:{AtlasWitnessData object sa ss sd | atlasWitnessOwner witness == morphismSourceOwner morphism}
+      -> source:PageElement ss cell
+      -> {valid:Bool | valid == atlasWitnessElementValid witness source} @-}
+observedSourceDomain :: AtlasMorphism sa ta ss ts sd td -> AtlasWitnessData object sa ss sd
+  -> PageElement ss cell -> Bool
+observedSourceDomain morphism witness source =
+  morphismSourceWitnessAgrees morphism witness source `seq`
+    atlasWitnessElementValid (atlasMorphismSourceWitness morphism) source
 """
 
 
@@ -3168,6 +3213,14 @@ def image_data_guard(name, old, new):
 
 
 IMAGE_DATA_PUBLIC_GUARDS = {
+    "accepted image evaluation requires a valid source occurrence": image_data_guard(
+        "observedMorphismImage", "MorphismSourceValid morphism source", "True"),
+    "accepted symbolic image requires a valid source occurrence": image_data_guard(
+        "observedHomImage", "atlasWitnessElementValid witness occurrence", "True"),
+    "accepted image source domain requires the complete owner": image_data_guard(
+        "observedSourceDomain", "atlasWitnessOwner witness == morphismSourceOwner morphism", "True"),
+    "accepted image source domain retains actual trace validity": image_data_guard(
+        "observedSourceDomain", "valid == atlasWitnessElementValid witness source", "valid /= atlasWitnessElementValid witness source"),
     "accepted image retains its original source occurrence": image_data_guard(
         "observedImageSource", "occurrence == materializedImageSource image", "occurrence /= materializedImageSource image"),
     "accepted image retains its actual source owner": image_data_guard(
@@ -3209,13 +3262,13 @@ TRANSPOSAL_DATA_PUBLIC_SOURCE = r"""
 module TransposalDataPublicGuard where
 import Atlas
 import Atlas.Morphism
-import Atlas.Witness (atlasOwner, atlasWitnessOwner, atlasOwnersMembershipAgrees)
+import Atlas.Witness (atlasOwner, atlasWitnessOwner, atlasWitnessElementValid, atlasOwnersMembershipAgrees)
 import AtlasTransposal
 import PageElements.Structure (PageElement)
 
 {-@ observedImage :: witness:AtlasWitness source
       -> arrow:{AtlasTransposal source target | TransposalOwnedBy witness arrow}
-      -> occurrence:PageElement (AtlasObjectPaginationScope source) object
+      -> occurrence:{PageElement (AtlasObjectPaginationScope source) object | atlasWitnessElementValid witness occurrence}
       -> {image:AtlasMorphismImage (AtlasObjectAtlasScope source) (AtlasObjectAtlasScope target)
            (AtlasObjectPaginationScope source) (AtlasObjectPaginationScope target)
            (AtlasObjectCellData source) (AtlasObjectCellData target) object |
@@ -3240,7 +3293,7 @@ applyImagePayload packet datum = applyOwnedInsertion packet datum
       -> owner:{Atlas (AtlasObjectAtlasScope source) (AtlasObjectPaginationScope source)
            (AtlasObjectCellData source) so sf | atlasOwner owner == atlasWitnessOwner witness}
       -> arrow:{AtlasTransposal source target | TransposalOwnedBy witness arrow}
-      -> occurrence:PageElement (AtlasObjectPaginationScope source) object
+      -> occurrence:{PageElement (AtlasObjectPaginationScope source) object | atlasWitnessElementValid witness occurrence}
       -> datum:AtlasObjectCellData source object
       -> {proof:() | atlasAcceptsDatum owner occurrence datum}
       -> {accepted:Bool | accepted} @-}
@@ -3265,6 +3318,8 @@ def transposal_data_guards(source, label):
         assert old in block
         return "{-@ proofGuard" + block.replace(name, "proofGuard").replace(old, new)
     return {
+        label + " data image requires a valid source occurrence": change("observedImage",
+            "atlasWitnessElementValid witness occurrence", "True"),
         label + " data image retains source occurrence": change("observedImage",
             "materializedImageSource image == occurrence", "materializedImageSource image /= occurrence"),
         label + " data image retains source owner": change("observedImage",
@@ -3422,7 +3477,7 @@ observedIdentityComposite owner =
 {-@ observedCompositeComponent :: second:AtlasMorphismAction n ma ta ms ts md td mo mf to tf
       -> first:{AtlasMorphismAction m sa ma ss ms sd md so sf mo2 mf2 |
            atlasOwner (atlasMorphismTarget first) == atlasOwner (atlasMorphismSource second)}
-      -> source:PageElement ss object
+      -> source:{PageElement ss object | MorphismCellValid (atlasMorphismSource first) source}
       -> DomanialInsertion
           ({datum:sd object | atlasAcceptsDatum (atlasMorphismSource first) source datum})
           ({datum:td (AtlasMappedObject (CompositeAtlasObjectMap m n) object) |
@@ -3678,7 +3733,7 @@ import PageElements (PageElement)
 {-@ observedComposite :: second:AtlasMorphismAction n ma ta ms ts md td mo mf to tf
       -> first:{AtlasMorphismAction m sa ma ss ms sd md so sf mo2 mf2 |
            atlasOwner (atlasMorphismTarget first) == atlasOwner (atlasMorphismSource second)}
-      -> source:PageElement ss object
+      -> source:{PageElement ss object | MorphismCellValid (atlasMorphismSource first) source}
       -> {result:DomanialInsertion
            ({datum:sd object | atlasAcceptsDatum (atlasMorphismSource first) source datum})
            ({datum:td (AtlasMappedObject n (AtlasMappedObject m object)) |
@@ -3695,7 +3750,7 @@ observedComposite = composeAtlasMorphismComponents
 {-@ observedInverse :: second:AtlasMorphismAction n ma ta ms ts md td mo mf to tf
       -> first:{AtlasMorphismAction m sa ma ss ms sd md so sf mo2 mf2 |
            atlasOwner (atlasMorphismTarget first) == atlasOwner (atlasMorphismSource second)}
-      -> source:PageElement ss object
+      -> source:{PageElement ss object | MorphismCellValid (atlasMorphismSource first) source}
       -> datum:{td (AtlasMappedObject n (AtlasMappedObject m object)) |
            atlasAcceptsDatum (atlasMorphismTarget second) (mapAtlasMorphismActionObject second (normalizeAtlasElement (atlasMorphismSource second) (normalizeAtlasElement (atlasMorphismTarget first) (mapAtlasMorphismActionObject first source)))) datum}
       -> {result:Maybe ({candidate:sd object | atlasAcceptsDatum (atlasMorphismSource first) source candidate}) |
@@ -3713,7 +3768,7 @@ COMPOSITE_COMPONENT_PUBLIC_GUARDS = {
     "composite component requires the complete middle owner": r"""
 {-@ proofGuard :: second:AtlasMorphismAction n ma ta ms ts md td mo mf to tf
       -> first:AtlasMorphismAction m sa ma ss ms sd md so sf mo2 mf2
-      -> source:PageElement ss object -> () @-}
+      -> source:{PageElement ss object | MorphismCellValid (atlasMorphismSource first) source} -> () @-}
 proofGuard :: AtlasMorphismAction n ma ta ms ts md td mo mf to tf
   -> AtlasMorphismAction m sa ma ss ms sd md so sf mo2 mf2 -> PageElement ss object -> ()
 proofGuard second first source = seq (observedComposite second first source) ()
@@ -3722,7 +3777,7 @@ proofGuard second first source = seq (observedComposite second first source) ()
 {-@ proofGuard :: second:AtlasMorphismAction n ma ta ms ts md td mo mf to tf
       -> first:{AtlasMorphismAction m sa ma ss ms sd md so sf mo2 mf2 |
            atlasOwner (atlasMorphismTarget first) == atlasOwner (atlasMorphismSource second)}
-      -> source:PageElement ss object -> datum:sd object
+      -> source:{PageElement ss object | MorphismCellValid (atlasMorphismSource first) source} -> datum:sd object
       -> td (AtlasMappedObject n (AtlasMappedObject m object)) @-}
 proofGuard :: AtlasMorphismAction n ma ta ms ts md td mo mf to tf
   -> AtlasMorphismAction m sa ma ss ms sd md so sf mo2 mf2
@@ -3733,7 +3788,7 @@ proofGuard second first source datum = applyInsertion (observedComposite second 
 {-@ proofGuard :: second:AtlasMorphismAction n ma ta ms ts md td mo mf to tf
       -> first:{AtlasMorphismAction m sa ma ss ms sd md so sf mo2 mf2 |
            atlasOwner (atlasMorphismTarget first) == atlasOwner (atlasMorphismSource second)}
-      -> source:PageElement ss object
+      -> source:{PageElement ss object | MorphismCellValid (atlasMorphismSource first) source}
       -> datum:{sd object | atlasAcceptsDatum (atlasMorphismSource first) source datum}
       -> {result:td (AtlasMappedObject n (AtlasMappedObject m object)) |
            not (atlasAcceptsDatum (atlasMorphismTarget second) (mapAtlasMorphismActionObject second (normalizeAtlasElement (atlasMorphismSource second) (normalizeAtlasElement (atlasMorphismTarget first) (mapAtlasMorphismActionObject first source)))) result)} @-}
@@ -3743,13 +3798,17 @@ proofGuard :: AtlasMorphismAction n ma ta ms ts md td mo mf to tf
 proofGuard second first source datum = applyInsertion (observedComposite second first source) datum
 """,
     "composite component cannot prove false on two identities": r"""
-{-@ proofGuard :: owner:Atlas a s d o f -> source:PageElement s object -> {proof:() | False} @-}
+{-@ proofGuard :: owner:Atlas a s d o f -> source:{PageElement s object | MorphismCellValid owner source} -> {proof:() | False} @-}
 proofGuard :: Atlas a s d o f -> PageElement s object -> ()
 proofGuard owner source =
   let action = identityAtlasMorphismAction owner
   in seq (observedComposite action action source) ()
 """,
 }
+
+COMPOSITE_COMPONENT_PUBLIC_GUARDS["composite component requires a valid source occurrence"] = public_observation_guard(
+    COMPOSITE_COMPONENT_PUBLIC_SOURCE, "observedComposite",
+    "MorphismCellValid (atlasMorphismSource first) source", "True")
 
 ATLAS_OWNER_DATA_PUBLIC_SOURCE = r"""
 {-# LANGUAGE CPP #-}
@@ -7467,7 +7526,9 @@ import AtlasMap (AtlasMap, atlasMapAtlas, withAtlasMapExtent)
 import Atlas.Construction (ConstructedAtlasScope)
 import AtlasExtent (cellTraceValid)
 import AtlasCoveredPageElement (CoverageWitness, coverageWitnessCovers, atlasOriginImageRank)
-import Charter (ChartedDatum, chartAtlas, chartAtlasMembership, chartAtlasOriginRank, chartCoverageWitness, chartAtlasMap)
+import Charter.Data (ChartedDatum)
+import Charter.Allocation (chartAtlas, chartAtlasMembership, chartAtlasOriginRank)
+import Charter.Coverage (chartCoverageWitness, chartAtlasMap)
 import Charter.Data (chartedDatumValid, chartedCellDataRank)
 import Numeric.Natural (Natural)
 import PageElements.Structure (PageElement)
@@ -7649,7 +7710,7 @@ import PageElements.Structure (PageElement)
 
 {-@ observedSymbolic :: witness:AtlasWitness source
       -> hom:{AtlasHom source target | SymbolicHomOwned witness hom}
-      -> occurrence:PageElement (AtlasObjectPaginationScope source) object
+      -> occurrence:{PageElement (AtlasObjectPaginationScope source) object | atlasWitnessElementValid witness occurrence}
       -> {image:AtlasMorphismImage (AtlasObjectAtlasScope source) (AtlasObjectAtlasScope target)
            (AtlasObjectPaginationScope source) (AtlasObjectPaginationScope target)
            (AtlasObjectCellData source) (AtlasObjectCellData target) object |
@@ -7663,7 +7724,7 @@ observedSymbolic = mapAtlasHomData
 
 {-@ observedNative :: witness:AtlasWitness source
       -> arrow:{AtlasTransposal source target | TransposalOwnedBy witness arrow}
-      -> occurrence:PageElement (AtlasObjectPaginationScope source) object
+      -> occurrence:{PageElement (AtlasObjectPaginationScope source) object | atlasWitnessElementValid witness occurrence}
       -> {image:AtlasMorphismImage (AtlasObjectAtlasScope source) (AtlasObjectAtlasScope target)
            (AtlasObjectPaginationScope source) (AtlasObjectPaginationScope target)
            (AtlasObjectCellData source) (AtlasObjectCellData target) object |
@@ -7677,7 +7738,7 @@ observedNative = mapAtlasTransposalData
 
 {-@ observedOrdered :: witness:AtlasWitness source
       -> arrow:{OrderedAtlasTransposal source target | TransposalOwnedBy witness (orderedAtlasTransposalTransposal arrow)}
-      -> occurrence:PageElement (AtlasObjectPaginationScope source) object
+      -> occurrence:{PageElement (AtlasObjectPaginationScope source) object | atlasWitnessElementValid witness occurrence}
       -> {image:AtlasMorphismImage (AtlasObjectAtlasScope source) (AtlasObjectAtlasScope target)
            (AtlasObjectPaginationScope source) (AtlasObjectPaginationScope target)
            (AtlasObjectCellData source) (AtlasObjectCellData target) object |
@@ -7694,7 +7755,7 @@ observedOrdered = mapOrderedAtlasTransposalData
            TransposalCompatible (orderedAtlasTransposalTransposal arrow)
            && (atlasTransposalSourceOwner (orderedAtlasTransposalTransposal arrow) == Nothing
                 || atlasTransposalSourceOwner (orderedAtlasTransposalTransposal arrow) == Just (atlasWitnessOwner witness))}
-      -> occurrence:PageElement (AtlasObjectPaginationScope source) object
+      -> occurrence:{PageElement (AtlasObjectPaginationScope source) object | atlasWitnessElementValid witness occurrence}
       -> {image:AtlasMorphismImage (AtlasObjectAtlasScope source) (AtlasObjectAtlasScope target)
            (AtlasObjectPaginationScope source) (AtlasObjectPaginationScope target)
            (AtlasObjectCellData source) (AtlasObjectCellData target) object |
@@ -7755,7 +7816,7 @@ import PageElements.Structure (PageElement)
                 || atlasTransposalSourceOwner (orderedAtlasTransposalTransposal arrow) == Just (atlasWitnessOwner witness))
            && symbolicHomPrimitiveMorphism (atlasTransposalHom (orderedAtlasTransposalTransposal arrow))
                 == Just (atlasMorphism action)}
-      -> occurrence:PageElement (AtlasObjectPaginationScope source) object
+      -> occurrence:{PageElement (AtlasObjectPaginationScope source) object | atlasWitnessElementValid witness occurrence}
       -> {image:AtlasMorphismImage (AtlasObjectAtlasScope source) (AtlasObjectAtlasScope target)
            (AtlasObjectPaginationScope source) (AtlasObjectPaginationScope target)
            (AtlasObjectCellData source) (AtlasObjectCellData target) object |
@@ -7774,6 +7835,8 @@ observedAction witness action arrow occurrence =
     mapOrderedAtlasTransposalData witness arrow occurrence
 """
 ORDERED_PRIMITIVE_DATA_IMAGE_PUBLIC_GUARDS = {
+    "ordered primitive data image requires a valid source occurrence": public_observation_guard(
+        ORDERED_PRIMITIVE_DATA_IMAGE_PUBLIC_SOURCE, "observedAction", "atlasWitnessElementValid witness occurrence", "True"),
     "ordered primitive data image agrees with its included action": public_observation_guard(
         ORDERED_PRIMITIVE_DATA_IMAGE_PUBLIC_SOURCE, "observedAction", "image == mapAtlasMorphismActionData", "image /= mapAtlasMorphismActionData"),
     "ordered primitive data image requires the included primitive": public_observation_guard(
@@ -7796,14 +7859,14 @@ module PrimitiveDataImagePublicGuard where
 import Atlas (atlasAcceptsDatum)
 import Atlas.Morphism
 import Atlas.Morphism.Data
-import Atlas.Materialization (atlasMorphism)
-import Atlas.Witness (atlasOwnersMembershipAgrees)
+import Atlas.Materialization (atlasMorphism, atlasMorphismSourceWitness)
+import Atlas.Witness (atlasOwnersMembershipAgrees, atlasWitnessOwnerAgrees)
 import DomanialInsertion.Core (applyInsertion, preimage, insertionLeftInverse)
 import PageElements.Structure (PageElement)
 {-@ opaque-reflect ownedAtlasInsertion @-}
 
 {-@ observedActionImage :: action:AtlasMorphismAction m sa ta ss ts sd td so sf to tf
-      -> source:PageElement ss object
+      -> source:{PageElement ss object | MorphismCellValid (atlasMorphismSource action) source}
       -> {image:AtlasMorphismImage sa ta ss ts sd td object |
            image == ownedMorphismImage
              (ownedAtlasInsertion (atlasMorphismSource action) (atlasMorphismTarget action)
@@ -7815,13 +7878,17 @@ observedActionImage = mapAtlasMorphismActionData
 
 {-@ observedPrimitiveImage :: first:AtlasMorphismAction m sa ta ss ts sd td so sf to tf
       -> second:AtlasMorphismAction m sa ta ss ts sd td so sf to tf
-      -> source:PageElement ss object
+      -> source:{PageElement ss object | MorphismCellValid (atlasMorphismSource first) source
+           && MorphismCellValid (atlasMorphismSource second) source}
       -> {image:AtlasMorphismImage sa ta ss ts sd td object |
            image == mapAtlasMorphismActionData second source} @-}
 observedPrimitiveImage :: AtlasMorphismAction m sa ta ss ts sd td so sf to tf
   -> AtlasMorphismAction m sa ta ss ts sd td so sf to tf
   -> PageElement ss object -> AtlasMorphismImage sa ta ss ts sd td object
 observedPrimitiveImage _ second source =
+  atlasMorphism second `seq`
+  atlasWitnessOwnerAgrees (atlasMorphismSourceWitness (atlasMorphism second))
+    (atlasMorphismSource second) source `seq`
   primitiveMorphismDataAgrees second source `seq`
   mapAtlasMorphismData (atlasMorphism second) source
 
@@ -7844,6 +7911,8 @@ observedPackedInverse packet datum =
     preimage (ownedInsertionMapping stored) (applyOwnedInsertion stored datum)
 """
 PRIMITIVE_DATA_IMAGE_PUBLIC_GUARDS = {
+    "primitive data image requires a valid source occurrence": public_observation_guard(
+        PRIMITIVE_DATA_IMAGE_PUBLIC_SOURCE, "observedActionImage", "MorphismCellValid (atlasMorphismSource action) source", "True"),
     "primitive data image retains the complete normalized packet": public_observation_guard(
         PRIMITIVE_DATA_IMAGE_PUBLIC_SOURCE, "observedActionImage", "image == ownedMorphismImage", "image /= ownedMorphismImage"),
     "primitive data image requires the normalized component": public_observation_guard(
@@ -7994,7 +8063,7 @@ observedIdentityAgrees = atlasMorphismActionIdentityAgrees
 {-@ observedIndexedApply :: action:AtlasMorphismAction m sa ta ss ts sd td so sf to tf
       -> native:{AtlasMorphismAction m sa ta ss ts sd td so sf to tf |
            atlasMorphismActionIdentity native == atlasMorphismActionIdentity action}
-      -> occurrence:PageElement ss object
+      -> occurrence:{PageElement ss object | MorphismCellValid (atlasMorphismSource action) occurrence}
       -> datum:{sd object | atlasAcceptsDatum (atlasMorphismSource action) occurrence datum}
       -> {result:td (AtlasMappedObject m object) |
            atlasAcceptsDatum (atlasMorphismTarget action) (mapAtlasMorphismActionObject action occurrence) result} @-}
@@ -8010,7 +8079,7 @@ observedIndexedApply action native occurrence datum =
 {-@ observedIndexedInverse :: action:AtlasMorphismAction m sa ta ss ts sd td so sf to tf
       -> native:{AtlasMorphismAction m sa ta ss ts sd td so sf to tf |
            atlasMorphismActionIdentity native == atlasMorphismActionIdentity action}
-      -> occurrence:PageElement ss object
+      -> occurrence:{PageElement ss object | MorphismCellValid (atlasMorphismSource action) occurrence}
       -> datum:{sd object | atlasAcceptsDatum (atlasMorphismSource action) occurrence datum}
       -> {preimage (mapAtlasMorphismActionComponent action occurrence)
            (applyInsertion (mapAtlasMorphismActionComponent action occurrence) datum) == Just datum} @-}
@@ -8119,6 +8188,911 @@ IDENTITY_OBSERVATION_PUBLIC_GUARDS = {
         "atlasAcceptsDatum owner source datum", "True"),
 }
 
+ATLAS_MAP_OWNER_AGREEMENT_PUBLIC_SOURCE = r"""
+{-# LANGUAGE CPP #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--ple" @-}
+{-@ LIQUID "--higherorder" @-}
+module AtlasMapOwnerAgreementPublicGuard where
+import Atlas (Atlas, AtlasObject, atlasOwner, atlasWitnessOwner, atlasAcceptsDatum)
+import AtlasMap
+import AtlasExtent (cellTraceValid)
+import AtlasCoveredPageElement (CoverageWitness, coverageWitnessCovers)
+import PageElements.Structure (PageElement)
+
+{-@ observedOwner :: value:AtlasMap (AtlasObject a s d)
+      -> owner:{Atlas a s d o f | atlasOwner owner == atlasWitnessOwner (atlasMapAtlas value)}
+      -> source:PageElement s cell -> datum:d cell -> witness:CoverageWitness a s d
+      -> {atlasMapCellValid value source == cellTraceValid owner source
+           && atlasMapAcceptsDatum value source datum == atlasAcceptsDatum owner source datum
+           && atlasMapWitnessCovers value source datum witness == coverageWitnessCovers owner source datum witness} @-}
+observedOwner :: AtlasMap (AtlasObject a s d) -> Atlas a s d o f -> PageElement s cell
+  -> d cell -> CoverageWitness a s d -> ()
+observedOwner value owner source datum witness =
+  atlasMapOwnerAgrees value owner source datum `seq`
+    atlasMapCoverageAgrees value owner source datum witness
+"""
+ATLAS_MAP_OWNER_AGREEMENT_PUBLIC_GUARDS = {
+    "Atlas map owner agreement requires the complete owner": public_observation_guard(
+        ATLAS_MAP_OWNER_AGREEMENT_PUBLIC_SOURCE, "observedOwner",
+        "atlasOwner owner == atlasWitnessOwner (atlasMapAtlas value)", "True"),
+    "Atlas map owner agreement retains trace validity": public_observation_guard(
+        ATLAS_MAP_OWNER_AGREEMENT_PUBLIC_SOURCE, "observedOwner", "== cellTraceValid", "/= cellTraceValid"),
+    "Atlas map owner agreement retains raw membership": public_observation_guard(
+        ATLAS_MAP_OWNER_AGREEMENT_PUBLIC_SOURCE, "observedOwner", "== atlasAcceptsDatum", "/= atlasAcceptsDatum"),
+    "Atlas map owner agreement retains coverage": public_observation_guard(
+        ATLAS_MAP_OWNER_AGREEMENT_PUBLIC_SOURCE, "observedOwner", "== coverageWitnessCovers", "/= coverageWitnessCovers"),
+}
+
+CHARTER_UNIT_COMPONENT_PUBLIC_SOURCE = r"""
+{-# LANGUAGE CPP #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--ple" @-}
+{-@ LIQUID "--higherorder" @-}
+module CharterUnitComponentPublicGuard where
+import Atlas (Atlas, AtlasObject, atlasOwner, atlasWitnessOwner, atlasAcceptsDatum)
+import AtlasMap (AtlasMap, atlasMapAtlas)
+import AtlasExtent (cellTraceValid)
+import Charter.Allocation (chartAtlas)
+import Charter.Data (ChartedDatum, chartedCellDataValue, chartedDatumValid)
+import Charter.Unit.Component
+import DomanialInsertion.Core (applyInsertion, preimage)
+import PageElements.Structure (PageElement)
+
+{-@ observedValue :: value:AtlasMap (AtlasObject a s d)
+      -> owner:{Atlas a s d o f | atlasOwner owner == atlasWitnessOwner (atlasMapAtlas value)}
+      -> source:{PageElement s object | cellTraceValid owner source}
+      -> datum:{d object | atlasAcceptsDatum owner source datum}
+      -> {charted:ChartedDatum a s d object | chartedCellDataValue charted == datum
+           && chartedDatumValid owner source charted
+           && atlasAcceptsDatum (chartAtlas owner) source charted} @-}
+observedValue :: AtlasMap (AtlasObject a s d) -> Atlas a s d o f -> PageElement s object
+  -> d object -> ChartedDatum a s d object
+observedValue = chartUnitValue
+
+{-@ observedForward :: value:AtlasMap (AtlasObject a s d)
+      -> owner:{Atlas a s d o f | atlasOwner owner == atlasWitnessOwner (atlasMapAtlas value)}
+      -> source:{PageElement s object | cellTraceValid owner source}
+      -> datum:{d object | atlasAcceptsDatum owner source datum}
+      -> {charted:ChartedDatum a s d object | charted == chartUnitValue value owner source datum
+           && atlasAcceptsDatum (chartAtlas owner) source charted} @-}
+observedForward :: AtlasMap (AtlasObject a s d) -> Atlas a s d o f -> PageElement s object
+  -> d object -> ChartedDatum a s d object
+observedForward value owner source datum = applyInsertion (chartUnitComponent value owner source) datum
+
+{-@ observedInverse :: value:AtlasMap (AtlasObject a s d)
+      -> owner:{Atlas a s d o f | atlasOwner owner == atlasWitnessOwner (atlasMapAtlas value)}
+      -> source:{PageElement s object | cellTraceValid owner source}
+      -> datum:{ChartedDatum a s d object | atlasAcceptsDatum (chartAtlas owner) source datum}
+      -> {result:Maybe ({recovered:d object | atlasAcceptsDatum owner source recovered}) |
+           result == Just (chartedCellDataValue datum)} @-}
+observedInverse :: AtlasMap (AtlasObject a s d) -> Atlas a s d o f -> PageElement s object
+  -> ChartedDatum a s d object -> Maybe (d object)
+observedInverse value owner source datum =
+  chartUnitPreimage owner source datum `seq` preimage (chartUnitComponent value owner source) datum
+
+{-@ observedRoundTrip :: value:AtlasMap (AtlasObject a s d)
+      -> owner:{Atlas a s d o f | atlasOwner owner == atlasWitnessOwner (atlasMapAtlas value)}
+      -> source:{PageElement s object | cellTraceValid owner source}
+      -> datum:{ChartedDatum a s d object | atlasAcceptsDatum (chartAtlas owner) source datum}
+      -> {chartUnitValue value owner source (chartedCellDataValue datum) == datum} @-}
+observedRoundTrip :: AtlasMap (AtlasObject a s d) -> Atlas a s d o f -> PageElement s object
+  -> ChartedDatum a s d object -> ()
+observedRoundTrip = chartUnitRoundTrip
+"""
+CHARTER_UNIT_COMPONENT_PUBLIC_GUARDS = {
+    "unit component requires the Atlas map owner": public_observation_guard(
+        CHARTER_UNIT_COMPONENT_PUBLIC_SOURCE, "observedValue",
+        "atlasOwner owner == atlasWitnessOwner (atlasMapAtlas value)", "True"),
+    "unit component requires a valid source occurrence": public_observation_guard(
+        CHARTER_UNIT_COMPONENT_PUBLIC_SOURCE, "observedValue", "cellTraceValid owner source", "True"),
+    "unit component requires accepted source data": public_observation_guard(
+        CHARTER_UNIT_COMPONENT_PUBLIC_SOURCE, "observedValue", "atlasAcceptsDatum owner source datum", "True"),
+    "unit component retains the source datum": public_observation_guard(
+        CHARTER_UNIT_COMPONENT_PUBLIC_SOURCE, "observedValue", "chartedCellDataValue charted == datum", "chartedCellDataValue charted /= datum"),
+    "unit component retains canonical cached data": public_observation_guard(
+        CHARTER_UNIT_COMPONENT_PUBLIC_SOURCE, "observedValue", "&& chartedDatumValid owner source charted", "&& not (chartedDatumValid owner source charted)"),
+    "unit component forward retains the entire cached value": public_observation_guard(
+        CHARTER_UNIT_COMPONENT_PUBLIC_SOURCE, "observedForward", "charted == chartUnitValue", "charted /= chartUnitValue"),
+    "unit component forward produces accepted allocated data": public_observation_guard(
+        CHARTER_UNIT_COMPONENT_PUBLIC_SOURCE, "observedForward", "&& atlasAcceptsDatum (chartAtlas owner) source charted", "&& not (atlasAcceptsDatum (chartAtlas owner) source charted)"),
+    "unit component inverse requires accepted allocated data": public_observation_guard(
+        CHARTER_UNIT_COMPONENT_PUBLIC_SOURCE, "observedInverse", "atlasAcceptsDatum (chartAtlas owner) source datum", "True"),
+    "unit component inverse retains projection": public_observation_guard(
+        CHARTER_UNIT_COMPONENT_PUBLIC_SOURCE, "observedInverse", "result == Just", "result /= Just"),
+    "unit component round trip retains the entire canonical cache": public_observation_guard(
+        CHARTER_UNIT_COMPONENT_PUBLIC_SOURCE, "observedRoundTrip", "(chartedCellDataValue datum) == datum", "(chartedCellDataValue datum) /= datum"),
+    "unit component round trip requires accepted cached data": public_observation_guard(
+        CHARTER_UNIT_COMPONENT_PUBLIC_SOURCE, "observedRoundTrip", "atlasAcceptsDatum (chartAtlas owner) source datum", "True"),
+}
+
+
+CHARTER_UNIT_ACTION_PUBLIC_SOURCE = r"""
+{-# LANGUAGE CPP #-}
+{-# LANGUAGE GADTs #-}
+{-# LANGUAGE ScopedTypeVariables #-}
+{-# LANGUAGE TypeApplications #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--ple" @-}
+{-@ LIQUID "--higherorder" @-}
+{-@ LIQUID "--fast" @-}
+
+-- | The allocated unit's natural data action on the owning Atlas map.
+module CharterUnitActionPublicGuard where
+
+import Atlas
+  ( Atlas, AtlasObject, atlasOwner, atlasWitnessOwner, atlasAcceptsDatum, atlasAcceptsDatumNormalized
+  , normalizeAtlasElement, normalizeAtlasElementTraceValid, atlasNormalizationAgrees
+  , mapAtlasData )
+import Atlas.Construction (ConstructedAtlasScope)
+import Atlas.Morphism
+  ( AtlasMorphismAction, AtlasMappedObject, IdentityAtlasObjectMap, identityAtlasObjectMap
+  , identityAtlasMorphismObject, identityAtlasMorphismComponent, identityAtlasMorphismPreservesArrow
+  , identityAtlasMorphismAction, atlasMorphismActionNaturality, mapPrimitiveElement
+  , atlasMorphismAction, atlasMorphismSource, atlasMorphismTarget, atlasMorphismObjectMapWitness
+  , mapAtlasMorphismActionObject, mapAtlasMorphismActionComponent )
+import AtlasExtent (cellTraceValid)
+import AtlasMap (AtlasMap, atlasMapAtlas)
+import Charter.Allocation (chartAtlas, chartAtlasDataMap)
+import Charter.Data
+  ( ChartedDatum, chartedDataMap, chartedCellDataEqual, chartedDatumValidNormalized )
+import Charter.Unit.Component (chartUnitValue, chartUnitComponent)
+import DomanialInsertion.Core (DomanialInsertion, applyInsertion, composeInsertions, composeInsertionsApply)
+import PageElements.Structure
+  ( PageElement, PageElementArrow, SomePageElement (..), arrowSource, arrowTarget, pageElementArrow
+  , somePageElementPrecedes, somePageElementTransported )
+
+import Charter.Unit.Action
+
+{-@ observedNormalization :: value:AtlasMap (AtlasObject a s d)
+      -> owner:{Atlas a s d o f | atlasOwner owner == atlasWitnessOwner (atlasMapAtlas value)}
+      -> source:{PageElement s object | cellTraceValid owner source}
+      -> datum:{d object | atlasAcceptsDatum owner source datum}
+      -> {chartUnitValue value owner (normalizeAtlasElement owner source) datum
+           == chartUnitValue value owner source datum} @-}
+observedNormalization :: AtlasMap (AtlasObject a s d) -> Atlas a s d o f
+  -> PageElement s object -> d object -> ()
+observedNormalization = chartUnitValueNormalized
+
+{-@ observedNaturality :: value:AtlasMap (AtlasObject a s d)
+      -> owner:{Atlas a s d o f | atlasOwner owner == atlasWitnessOwner (atlasMapAtlas value)}
+      -> arrow:{PageElementArrow s source target |
+           cellTraceValid owner (arrowSource arrow) && cellTraceValid owner (arrowTarget arrow)}
+      -> datum:{d source | atlasAcceptsDatum owner (arrowSource arrow) datum}
+      -> {chartUnitValue value owner (arrowTarget arrow) (applyInsertion (mapAtlasData owner arrow) datum)
+           == chartedDataMap owner arrow (chartUnitValue value owner (arrowSource arrow) datum)} @-}
+observedNaturality :: AtlasMap (AtlasObject a s d) -> Atlas a s d o f
+  -> PageElementArrow s source target -> d source -> ()
+observedNaturality = chartUnitValueNaturality
+
+{-@ observedIndexed :: value:AtlasMap (AtlasObject a s d)
+      -> owner:{Atlas a s d o f | atlasOwner owner == atlasWitnessOwner (atlasMapAtlas value)}
+      -> source:{PageElement s object | cellTraceValid owner source}
+      -> {component:DomanialInsertion
+           ({datum:d object | atlasAcceptsDatum owner source datum})
+           ({datum:ChartedDatum a s d (AtlasMappedObject IdentityAtlasObjectMap object) |
+                atlasAcceptsDatum (chartAtlas owner) (identityAtlasMorphismObject (chartAtlas owner) source) datum}) |
+           component == composeInsertions (identityAtlasMorphismComponent (chartAtlas owner) source)
+             (chartUnitComponent value owner source)} @-}
+observedIndexed :: forall a s d o f object. AtlasMap (AtlasObject a s d) -> Atlas a s d o f
+  -> PageElement s object
+  -> DomanialInsertion (d object) (ChartedDatum a s d (AtlasMappedObject IdentityAtlasObjectMap object))
+observedIndexed = chartUnitComponents
+
+{-@ observedAction :: value:AtlasMap (AtlasObject a s d)
+      -> owner:{Atlas a s d o f | atlasOwner owner == atlasWitnessOwner (atlasMapAtlas value)}
+      -> {action:AtlasMorphismAction IdentityAtlasObjectMap
+           a (ConstructedAtlasScope ChartedDatum a s d) s s d (ChartedDatum a s d) o f o f |
+           atlasMorphismSource action == owner && atlasMorphismTarget action == chartAtlas owner
+           && atlasMorphismObjectMapWitness action == identityAtlasObjectMap
+           && mapAtlasMorphismActionObject action == identityAtlasMorphismObject (chartAtlas owner)
+           && mapAtlasMorphismActionComponent action == chartUnitComponents value owner} @-}
+observedAction :: AtlasMap (AtlasObject a s d) -> Atlas a s d o f
+  -> AtlasMorphismAction IdentityAtlasObjectMap
+       a (ConstructedAtlasScope ChartedDatum a s d) s s d (ChartedDatum a s d) o f o f
+observedAction = chartUnitAction
+
+"""
+
+CHARTER_UNIT_ACTION_PUBLIC_GUARDS = {
+    "unit action normalization retains the whole cache": public_observation_guard(
+        CHARTER_UNIT_ACTION_PUBLIC_SOURCE, "observedNormalization", "== chartUnitValue value owner source datum", "/= chartUnitValue value owner source datum"),
+    "unit action normalization requires its owner": public_observation_guard(
+        CHARTER_UNIT_ACTION_PUBLIC_SOURCE, "observedNormalization", "atlasOwner owner == atlasWitnessOwner (atlasMapAtlas value)", "True"),
+    "unit action normalization requires a valid occurrence": public_observation_guard(
+        CHARTER_UNIT_ACTION_PUBLIC_SOURCE, "observedNormalization", "cellTraceValid owner source", "True"),
+    "unit action normalization requires an accepted datum": public_observation_guard(
+        CHARTER_UNIT_ACTION_PUBLIC_SOURCE, "observedNormalization", "atlasAcceptsDatum owner source datum", "True"),
+    "unit action naturality retains the complete transported cache": public_observation_guard(
+        CHARTER_UNIT_ACTION_PUBLIC_SOURCE, "observedNaturality", "== chartedDataMap owner arrow", "/= chartedDataMap owner arrow"),
+    "unit action naturality requires a valid source": public_observation_guard(
+        CHARTER_UNIT_ACTION_PUBLIC_SOURCE, "observedNaturality", "cellTraceValid owner (arrowSource arrow)", "True"),
+    "unit action naturality requires a valid target": public_observation_guard(
+        CHARTER_UNIT_ACTION_PUBLIC_SOURCE, "observedNaturality", "cellTraceValid owner (arrowTarget arrow)", "True"),
+    "unit action naturality requires an accepted datum": public_observation_guard(
+        CHARTER_UNIT_ACTION_PUBLIC_SOURCE, "observedNaturality", "atlasAcceptsDatum owner (arrowSource arrow) datum", "True"),
+    "unit action indexed component retains the complete insertion": public_observation_guard(
+        CHARTER_UNIT_ACTION_PUBLIC_SOURCE, "observedIndexed", "component == composeInsertions", "component /= composeInsertions"),
+    "unit action assembly requires its Atlas map owner": public_observation_guard(
+        CHARTER_UNIT_ACTION_PUBLIC_SOURCE, "observedAction", "atlasOwner owner == atlasWitnessOwner (atlasMapAtlas value)", "True"),
+    "unit action assembly retains its source owner": public_observation_guard(
+        CHARTER_UNIT_ACTION_PUBLIC_SOURCE, "observedAction", "atlasMorphismSource action == owner", "atlasMorphismSource action /= owner"),
+    "unit action assembly retains its allocated target": public_observation_guard(
+        CHARTER_UNIT_ACTION_PUBLIC_SOURCE, "observedAction", "atlasMorphismTarget action == chartAtlas owner", "atlasMorphismTarget action /= chartAtlas owner"),
+    "unit action assembly retains its object-map witness": public_observation_guard(
+        CHARTER_UNIT_ACTION_PUBLIC_SOURCE, "observedAction", "atlasMorphismObjectMapWitness action == identityAtlasObjectMap", "atlasMorphismObjectMapWitness action /= identityAtlasObjectMap"),
+    "unit action assembly retains its object callback": public_observation_guard(
+        CHARTER_UNIT_ACTION_PUBLIC_SOURCE, "observedAction", "mapAtlasMorphismActionObject action == identityAtlasMorphismObject", "mapAtlasMorphismActionObject action /= identityAtlasMorphismObject"),
+    "unit action assembly retains its component callback": public_observation_guard(
+        CHARTER_UNIT_ACTION_PUBLIC_SOURCE, "observedAction", "mapAtlasMorphismActionComponent action == chartUnitComponents", "mapAtlasMorphismActionComponent action /= chartUnitComponents"),
+}
+
+
+TRANSPOSAL_RELABEL_PUBLIC_SOURCE = r"""
+{-# LANGUAGE CPP #-}
+{-# LANGUAGE GADTs #-}
+{-# LANGUAGE ScopedTypeVariables #-}
+{-# LANGUAGE TypeApplications #-}
+{-# LANGUAGE TypeFamilies #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--ple" @-}
+{-@ LIQUID "--higherorder" @-}
+module AtlasTransposalElementReindexPublicGuard where
+
+import Atlas
+  ( Atlas, atlasPagination, normalizeAtlasElement, normalizeSomeAtlasElement
+  , normalizeSomeAtlasElementRetains, atlasNormalizationAgrees, atlasCoherenceIdempotent )
+import AtlasTransposal.Element (transposalElementSource, transposalElementValid, transposalElementsEqual)
+import AtlasTransposal.Element (TransposalElementData)
+
+import AtlasTransposal.Element.Reindex
+
+{-@ observedRelabel :: sourceOwner:Atlas sa s sd o f
+      -> targetOwner:{Atlas ta s td o f | atlasPagination targetOwner == atlasPagination sourceOwner}
+      -> source:TransposalElementData sa s sd
+      -> {target:TransposalElementData ta s td |
+           transposalElementSource target == normalizeSomeAtlasElement targetOwner (transposalElementSource source)
+           && (transposalElementValid sourceOwner source =>
+                (transposalElementValid targetOwner target
+                 && transposalElementSource target == transposalElementSource source))} @-}
+observedRelabel :: Atlas sa s sd o f -> Atlas ta s td o f
+  -> TransposalElementData sa s sd -> TransposalElementData ta s td
+observedRelabel = relabelTransposalElement
+
+{-@ observedRoundTrip :: sourceOwner:Atlas sa s sd o f
+      -> targetOwner:{Atlas ta s td o f | atlasPagination targetOwner == atlasPagination sourceOwner}
+      -> source:{TransposalElementData sa s sd | transposalElementValid sourceOwner source}
+      -> {relabelTransposalElement targetOwner sourceOwner
+            (relabelTransposalElement sourceOwner targetOwner source) == source} @-}
+observedRoundTrip :: Atlas sa s sd o f -> Atlas ta s td o f
+  -> TransposalElementData sa s sd -> ()
+observedRoundTrip = relabelTransposalRoundTrip
+
+"""
+
+TRANSPOSAL_RELABEL_PUBLIC_GUARDS = {
+    "relabel retains the exact normalized raw occurrence": public_observation_guard(
+        TRANSPOSAL_RELABEL_PUBLIC_SOURCE, "observedRelabel", "== normalizeSomeAtlasElement", "/= normalizeSomeAtlasElement"),
+    "relabel requires equal paginations": public_observation_guard(
+        TRANSPOSAL_RELABEL_PUBLIC_SOURCE, "observedRelabel", "atlasPagination targetOwner == atlasPagination sourceOwner", "True"),
+    "relabel preserves valid membership": public_observation_guard(
+        TRANSPOSAL_RELABEL_PUBLIC_SOURCE, "observedRelabel", "transposalElementValid targetOwner target\n", "not (transposalElementValid targetOwner target)\n"),
+    "relabel preserves the complete owning source": public_observation_guard(
+        TRANSPOSAL_RELABEL_PUBLIC_SOURCE, "observedRelabel", "transposalElementSource target == transposalElementSource source", "transposalElementSource target /= transposalElementSource source"),
+    "relabel membership requires a valid source": public_observation_guard(
+        TRANSPOSAL_RELABEL_PUBLIC_SOURCE, "observedRelabel", "transposalElementValid sourceOwner source =>", "True =>"),
+    "relabel round trip retains the whole element": public_observation_guard(
+        TRANSPOSAL_RELABEL_PUBLIC_SOURCE, "observedRoundTrip", ") == source}", ") /= source}"),
+    "relabel round trip requires a valid source": public_observation_guard(
+        TRANSPOSAL_RELABEL_PUBLIC_SOURCE, "observedRoundTrip", "transposalElementValid sourceOwner source", "True"),
+    "relabel round trip requires equal paginations": public_observation_guard(
+        TRANSPOSAL_RELABEL_PUBLIC_SOURCE, "observedRoundTrip", "atlasPagination targetOwner == atlasPagination sourceOwner", "True"),
+}
+
+
+CHARTER_UNIT_ORDERED_PUBLIC_SOURCE = r"""
+{-# LANGUAGE CPP #-}
+{-# LANGUAGE GADTs #-}
+{-# LANGUAGE ScopedTypeVariables #-}
+{-# LANGUAGE TypeApplications #-}
+{-# LANGUAGE TypeFamilies #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--ple" @-}
+{-@ LIQUID "--higherorder" @-}
+module CharterUnitOrderedPublicGuard where
+
+import Atlas
+  ( Atlas, AtlasObject, atlasOwner, atlasWitness, atlasWitnessOwner
+  , normalizeAtlasElement, normalizeSomeAtlasElement, atlasNormalizationAgrees, atlasCoherenceIdempotent )
+import Atlas.Construction (ConstructedAtlasScope)
+import Atlas.Morphism
+  ( IdentityAtlasObjectMap, identityAtlasMorphismAction, identityAtlasMorphismObject
+  , identityAtlasMorphismElements, mapAtlasMorphismActionElement )
+import Atlas.Morphism.Data (mapAtlasMorphismActionData)
+import Atlas.Morphism.Index (atlasObjectEquality, atlasMorphismActionFor)
+import Atlas.Witness
+  ( AtlasWitness, AtlasObjectAtlasScope, AtlasObjectPaginationScope, AtlasObjectCellData, atlasWitnessElementValid )
+import AtlasMap (AtlasMap, atlasMapAtlas)
+import AtlasTransposal
+  ( atlasTransposalElementLT, atlasTransposalOrderAgrees, atlasTransposalSourceOwner, atlasTransposalTargetOwner )
+import AtlasTransposal.Action (mapTransposalMorphismElement)
+import AtlasTransposal.Element
+  ( TransposalElementData, transposalElementSource, transposalElementValid, transposalElementsEqual )
+import AtlasTransposal.Element.Reindex (relabelTransposalElement, relabelTransposalRoundTrip)
+import Charter.Allocation (chartAtlas)
+import Charter.Data (ChartedDatum)
+import Charter.Unit.Action (chartUnitAction)
+import OrderedAtlasTransposal (OrderedAtlasTransposal, orderedAtlasTransposalTransposal, mapOrderedAtlasTransposalData)
+import OrderedAtlasTransposal.Action
+  ( OrderedMorphismAction, orderedMorphismAction, orderedMorphism, orderedObjectPreimage
+  , orderedMorphismActionFor, orderedAtlasTransposalFromAction, orderedAtlasTransposalActionDataAgrees )
+import PageElements.Structure (PageElement, SomePageElement (..))
+
+import Charter.Unit.Ordered
+
+{-@ observedElements :: value:AtlasMap (AtlasObject a s d)
+      -> owner:{Atlas a s d o f | atlasOwner owner == atlasWitnessOwner (atlasMapAtlas value)}
+      -> source:SomePageElement s
+      -> {mapAtlasMorphismActionElement (chartUnitAction value owner) source
+           == normalizeSomeAtlasElement (chartAtlas owner) source} @-}
+observedElements :: AtlasMap (AtlasObject a s d) -> Atlas a s d o f -> SomePageElement s -> ()
+observedElements = chartUnitElements
+
+{-@ observedMap :: value:AtlasMap (AtlasObject a s d)
+      -> owner:{Atlas a s d o f | atlasOwner owner == atlasWitnessOwner (atlasMapAtlas value)}
+      -> source:TransposalElementData a s d
+      -> {mapTransposalMorphismElement (chartUnitAction value owner) source
+           == relabelTransposalElement owner (chartAtlas owner) source} @-}
+observedMap :: AtlasMap (AtlasObject a s d) -> Atlas a s d o f
+  -> TransposalElementData a s d -> ()
+observedMap = chartUnitObjectMap
+
+{-@ observedPreimage :: owner:Atlas a s d o f
+      -> target:TransposalElementData (ConstructedAtlasScope ChartedDatum a s d) s (ChartedDatum a s d)
+      -> {result:Maybe ({source:TransposalElementData a s d |
+           transposalElementValid (chartAtlas owner) target =>
+             (transposalElementValid owner source && transposalElementSource source == transposalElementSource target)}) |
+           result == Just (relabelTransposalElement (chartAtlas owner) owner target)} @-}
+observedPreimage :: Atlas a s d o f
+  -> TransposalElementData (ConstructedAtlasScope ChartedDatum a s d) s (ChartedDatum a s d)
+  -> Maybe (TransposalElementData a s d)
+observedPreimage = chartUnitObjectPreimage
+
+{-@ observedLeftInverse :: value:AtlasMap (AtlasObject a s d)
+      -> owner:{Atlas a s d o f | atlasOwner owner == atlasWitnessOwner (atlasMapAtlas value)}
+      -> source:{TransposalElementData a s d | transposalElementValid owner source}
+      -> {chartUnitObjectPreimage owner
+            (mapTransposalMorphismElement (chartUnitAction value owner) source) == Just source} @-}
+observedLeftInverse :: AtlasMap (AtlasObject a s d) -> Atlas a s d o f
+  -> TransposalElementData a s d -> ()
+observedLeftInverse = chartUnitObjectLeftInverse
+
+{-@ observedOrder :: value:AtlasMap (AtlasObject a s d)
+      -> owner:{Atlas a s d o f | atlasOwner owner == atlasWitnessOwner (atlasMapAtlas value)}
+      -> left:{TransposalElementData a s d | transposalElementValid owner left}
+      -> right:{TransposalElementData a s d | transposalElementValid owner right}
+      -> {atlasTransposalElementLT left right == atlasTransposalElementLT
+           (mapTransposalMorphismElement (chartUnitAction value owner) left)
+           (mapTransposalMorphismElement (chartUnitAction value owner) right)} @-}
+observedOrder :: AtlasMap (AtlasObject a s d) -> Atlas a s d o f
+  -> TransposalElementData a s d -> TransposalElementData a s d -> ()
+observedOrder = chartUnitPreservesOrder
+
+{-@ observedAction :: value:AtlasMap (AtlasObject a s d)
+      -> owner:{Atlas a s d o f | atlasOwner owner == atlasWitnessOwner (atlasMapAtlas value)}
+      -> {result:OrderedMorphismAction IdentityAtlasObjectMap
+           a (ConstructedAtlasScope ChartedDatum a s d) s s d (ChartedDatum a s d) o f o f |
+           orderedMorphism result == chartUnitAction value owner
+           && orderedObjectPreimage result == chartUnitObjectPreimage owner} @-}
+observedAction :: AtlasMap (AtlasObject a s d) -> Atlas a s d o f
+  -> OrderedMorphismAction IdentityAtlasObjectMap
+       a (ConstructedAtlasScope ChartedDatum a s d) s s d (ChartedDatum a s d) o f o f
+observedAction = chartUnitOrderedAction
+
+{-@ observedAssembly :: value:AtlasMap (AtlasObject a s d)
+      -> owner:{Atlas a s d o f | atlasOwner owner == atlasWitnessOwner (atlasMapAtlas value)}
+      -> {result:OrderedAtlasTransposal (AtlasObject a s d)
+           (AtlasObject (ConstructedAtlasScope ChartedDatum a s d) s (ChartedDatum a s d)) |
+           result == orderedAtlasTransposalFromAction (atlasWitness owner) (atlasWitness (chartAtlas owner))
+             (orderedMorphismActionFor atlasObjectEquality atlasObjectEquality (chartUnitOrderedAction value owner))
+           && TransposalCompatible (orderedAtlasTransposalTransposal result)
+           && atlasTransposalSourceOwner (orderedAtlasTransposalTransposal result) == Just (atlasOwner owner)
+           && atlasTransposalTargetOwner (orderedAtlasTransposalTransposal result) == Just (atlasOwner (chartAtlas owner))} @-}
+observedAssembly :: AtlasMap (AtlasObject a s d) -> Atlas a s d o f
+  -> OrderedAtlasTransposal (AtlasObject a s d)
+       (AtlasObject (ConstructedAtlasScope ChartedDatum a s d) s (ChartedDatum a s d))
+observedAssembly = chartUnitOrdered
+
+{-@ observedData :: value:AtlasMap (AtlasObject a s d)
+      -> owner:{Atlas a s d o f | atlasOwner owner == atlasWitnessOwner (atlasMapAtlas value)}
+      -> witness:{AtlasWitness (AtlasObject a s d) | atlasWitnessOwner witness == atlasOwner owner}
+      -> source:{PageElement (AtlasObjectPaginationScope (AtlasObject a s d)) object |
+           atlasWitnessElementValid witness source}
+      -> {mapOrderedAtlasTransposalData witness (chartUnitOrdered value owner) source
+           == mapAtlasMorphismActionData (atlasMorphismActionFor atlasObjectEquality atlasObjectEquality
+                (chartUnitAction value owner)) source} @-}
+observedData :: forall a s d o f object. AtlasMap (AtlasObject a s d) -> Atlas a s d o f
+  -> AtlasWitness (AtlasObject a s d) -> PageElement (AtlasObjectPaginationScope (AtlasObject a s d)) object -> ()
+observedData = chartUnitOrderedDataFor
+
+"""
+
+CHARTER_UNIT_ORDERED_PUBLIC_GUARDS = {
+    "unit ordered raw elements retain normalization": public_observation_guard(
+        CHARTER_UNIT_ORDERED_PUBLIC_SOURCE, "observedElements", "== normalizeSomeAtlasElement", "/= normalizeSomeAtlasElement"),
+    "unit ordered raw elements require the Atlas map owner": public_observation_guard(
+        CHARTER_UNIT_ORDERED_PUBLIC_SOURCE, "observedElements", "atlasOwner owner == atlasWitnessOwner (atlasMapAtlas value)", "True"),
+    "unit ordered object map retains exact relabeling": public_observation_guard(
+        CHARTER_UNIT_ORDERED_PUBLIC_SOURCE, "observedMap", "== relabelTransposalElement", "/= relabelTransposalElement"),
+    "unit ordered object map requires the Atlas map owner": public_observation_guard(
+        CHARTER_UNIT_ORDERED_PUBLIC_SOURCE, "observedMap", "atlasOwner owner == atlasWitnessOwner (atlasMapAtlas value)", "True"),
+    "unit ordered raw preimage always retains the relabeled result": public_observation_guard(
+        CHARTER_UNIT_ORDERED_PUBLIC_SOURCE, "observedPreimage", "result == Just", "result /= Just"),
+    "unit ordered preimage membership requires a valid target": public_observation_guard(
+        CHARTER_UNIT_ORDERED_PUBLIC_SOURCE, "observedPreimage", "transposalElementValid (chartAtlas owner) target =>", "True =>"),
+    "unit ordered preimage retains complete source identity": public_observation_guard(
+        CHARTER_UNIT_ORDERED_PUBLIC_SOURCE, "observedPreimage", "transposalElementSource source == transposalElementSource target", "transposalElementSource source /= transposalElementSource target"),
+    "unit ordered left inverse recovers the whole source": public_observation_guard(
+        CHARTER_UNIT_ORDERED_PUBLIC_SOURCE, "observedLeftInverse", ") == Just source}", ") /= Just source}"),
+    "unit ordered left inverse requires a valid source": public_observation_guard(
+        CHARTER_UNIT_ORDERED_PUBLIC_SOURCE, "observedLeftInverse", "transposalElementValid owner source", "True"),
+    "unit ordered left inverse requires the Atlas map owner": public_observation_guard(
+        CHARTER_UNIT_ORDERED_PUBLIC_SOURCE, "observedLeftInverse", "atlasOwner owner == atlasWitnessOwner (atlasMapAtlas value)", "True"),
+    "unit ordered action retains the complete order relation": public_observation_guard(
+        CHARTER_UNIT_ORDERED_PUBLIC_SOURCE, "observedOrder", "atlasTransposalElementLT left right ==", "atlasTransposalElementLT left right /="),
+    "unit ordered order requires a valid left source": public_observation_guard(
+        CHARTER_UNIT_ORDERED_PUBLIC_SOURCE, "observedOrder", "transposalElementValid owner left", "True"),
+    "unit ordered order requires a valid right source": public_observation_guard(
+        CHARTER_UNIT_ORDERED_PUBLIC_SOURCE, "observedOrder", "transposalElementValid owner right", "True"),
+    "unit ordered packet retains its morphism": public_observation_guard(
+        CHARTER_UNIT_ORDERED_PUBLIC_SOURCE, "observedAction", "orderedMorphism result ==", "orderedMorphism result /="),
+    "unit ordered packet retains its inverse": public_observation_guard(
+        CHARTER_UNIT_ORDERED_PUBLIC_SOURCE, "observedAction", "orderedObjectPreimage result ==", "orderedObjectPreimage result /="),
+    "unit ordered packet requires the Atlas map owner": public_observation_guard(
+        CHARTER_UNIT_ORDERED_PUBLIC_SOURCE, "observedAction", "atlasOwner owner == atlasWitnessOwner (atlasMapAtlas value)", "True"),
+    "unit ordered assembly retains the native constructor": public_observation_guard(
+        CHARTER_UNIT_ORDERED_PUBLIC_SOURCE, "observedAssembly", "result == orderedAtlasTransposalFromAction", "result /= orderedAtlasTransposalFromAction"),
+    "unit ordered assembly retains compatibility": public_observation_guard(
+        CHARTER_UNIT_ORDERED_PUBLIC_SOURCE, "observedAssembly", "&& TransposalCompatible (orderedAtlasTransposalTransposal result)", "&& not (TransposalCompatible (orderedAtlasTransposalTransposal result))"),
+    "unit ordered assembly retains its source owner": public_observation_guard(
+        CHARTER_UNIT_ORDERED_PUBLIC_SOURCE, "observedAssembly", "atlasTransposalSourceOwner (orderedAtlasTransposalTransposal result) ==", "atlasTransposalSourceOwner (orderedAtlasTransposalTransposal result) /="),
+    "unit ordered assembly retains its target owner": public_observation_guard(
+        CHARTER_UNIT_ORDERED_PUBLIC_SOURCE, "observedAssembly", "atlasTransposalTargetOwner (orderedAtlasTransposalTransposal result) ==", "atlasTransposalTargetOwner (orderedAtlasTransposalTransposal result) /="),
+    "unit ordered assembly requires the Atlas map owner": public_observation_guard(
+        CHARTER_UNIT_ORDERED_PUBLIC_SOURCE, "observedAssembly", "atlasOwner owner == atlasWitnessOwner (atlasMapAtlas value)", "True"),
+    "unit ordered data retains the native indexed image": public_observation_guard(
+        CHARTER_UNIT_ORDERED_PUBLIC_SOURCE, "observedData", "== mapAtlasMorphismActionData", "/= mapAtlasMorphismActionData"),
+    "unit ordered data requires the witness owner": public_observation_guard(
+        CHARTER_UNIT_ORDERED_PUBLIC_SOURCE, "observedData", "atlasWitnessOwner witness == atlasOwner owner", "True"),
+    "unit ordered data requires a valid source": public_observation_guard(
+        CHARTER_UNIT_ORDERED_PUBLIC_SOURCE, "observedData", "atlasWitnessElementValid witness source", "True"),
+    "unit ordered data requires the Atlas map owner": public_observation_guard(
+        CHARTER_UNIT_ORDERED_PUBLIC_SOURCE, "observedData", "atlasOwner owner == atlasWitnessOwner (atlasMapAtlas value)", "True"),
+}
+
+
+ACCEPTED_INSERTION_PUBLIC_SOURCE = r"""
+{-# LANGUAGE CPP #-}
+{-# LANGUAGE ScopedTypeVariables #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--ple" @-}
+{-@ LIQUID "--higherorder" @-}
+module AcceptedInsertionPublicGuard where
+import DomanialInsertion.Core (DomanialInsertion, composeInsertions, applyInsertion)
+import DomanialInsertion.Accepted
+
+{-@ observedComposition :: source:(a -> Bool) -> middle:(b -> Bool) -> target:(c -> Bool)
+      -> second:DomanialInsertion ({x:b | middle x}) ({x:c | target x})
+      -> first:DomanialInsertion ({x:a | source x}) ({x:b | middle x})
+      -> {result:DomanialInsertion ({x:a | source x}) ({x:c | target x}) |
+           result == composeInsertions second first} @-}
+observedComposition :: forall b c a. (a -> Bool) -> (b -> Bool) -> (c -> Bool)
+  -> DomanialInsertion b c -> DomanialInsertion a b -> DomanialInsertion a c
+observedComposition = composeAcceptedInsertions
+
+{-@ observedCompositionApply :: source:(a -> Bool) -> middle:(b -> Bool) -> target:(c -> Bool)
+      -> second:DomanialInsertion ({x:b | middle x}) ({x:c | target x})
+      -> first:DomanialInsertion ({x:a | source x}) ({x:b | middle x})
+      -> datum:{a | source datum}
+      -> {applyInsertion (composeInsertions second first) datum
+           == applyInsertion second (applyInsertion first datum)} @-}
+observedCompositionApply :: forall b c a. (a -> Bool) -> (b -> Bool) -> (c -> Bool)
+  -> DomanialInsertion b c -> DomanialInsertion a b -> a -> ()
+observedCompositionApply = composeAcceptedInsertionsApply
+
+{-@ observedApply :: source:(a -> Bool) -> target:(b -> Bool)
+      -> mapping:DomanialInsertion ({x:a | source x}) ({x:b | target x})
+      -> datum:{a | source datum}
+      -> {result:b | target result && result == applyInsertion mapping datum} @-}
+observedApply :: (a -> Bool) -> (b -> Bool) -> DomanialInsertion a b -> a -> b
+observedApply = applyAcceptedInsertion
+
+"""
+
+ACCEPTED_INSERTION_PUBLIC_GUARDS = {
+    "accepted insertion composition retains the complete insertion": public_observation_guard(
+        ACCEPTED_INSERTION_PUBLIC_SOURCE, "observedComposition", "result == composeInsertions", "result /= composeInsertions"),
+    "accepted insertion composition requires target acceptance": public_observation_guard(
+        ACCEPTED_INSERTION_PUBLIC_SOURCE, "observedComposition", "second:DomanialInsertion ({x:b | middle x}) ({x:c | target x})", "second:DomanialInsertion ({x:b | middle x}) c"),
+    "accepted insertion composition requires the intermediate carrier": public_observation_guard(
+        ACCEPTED_INSERTION_PUBLIC_SOURCE, "observedComposition", "first:DomanialInsertion ({x:a | source x}) ({x:b | middle x})", "first:DomanialInsertion ({x:a | source x}) b"),
+    "accepted insertion composition application retains the computed value": public_observation_guard(
+        ACCEPTED_INSERTION_PUBLIC_SOURCE, "observedCompositionApply", "== applyInsertion second", "/= applyInsertion second"),
+    "accepted insertion composition application requires an accepted datum": public_observation_guard(
+        ACCEPTED_INSERTION_PUBLIC_SOURCE, "observedCompositionApply", "datum:{a | source datum}", "datum:a"),
+    "accepted insertion application retains target acceptance": public_observation_guard(
+        ACCEPTED_INSERTION_PUBLIC_SOURCE, "observedApply", "target result &&", "not (target result) &&"),
+    "accepted insertion application retains the computed value": public_observation_guard(
+        ACCEPTED_INSERTION_PUBLIC_SOURCE, "observedApply", "result == applyInsertion", "result /= applyInsertion"),
+    "accepted insertion application requires an accepted datum": public_observation_guard(
+        ACCEPTED_INSERTION_PUBLIC_SOURCE, "observedApply", "datum:{a | source datum}", "datum:a"),
+    "accepted insertion application requires target acceptance": public_observation_guard(
+        ACCEPTED_INSERTION_PUBLIC_SOURCE, "observedApply", "mapping:DomanialInsertion ({x:a | source x}) ({x:b | target x})", "mapping:DomanialInsertion ({x:a | source x}) b"),
+}
+
+
+IDENTITY_PAYLOAD_PUBLIC_SOURCE = r"""
+{-# LANGUAGE CPP #-}
+{-# LANGUAGE RankNTypes #-}
+{-# LANGUAGE ScopedTypeVariables #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--ple" @-}
+{-@ LIQUID "--higherorder" @-}
+{-# LANGUAGE GADTs #-}
+module IdentityPayloadPublicGuard where
+import Atlas (Atlas, atlasAcceptsDatum)
+import Atlas.Morphism (identityAtlasMorphismObject, identityAtlasMorphismComponent)
+import AtlasTransversal.Image (TransversalImage (..))
+import AtlasTransversal.Image.Application (identityTransversalPayload)
+import DomanialInsertion.Core (applyInsertion)
+import PageElements.Structure (PageElement)
+
+{-@ observedPayload :: owner:Atlas a s d o f -> source:PageElement s object
+      -> datum:{d object | atlasAcceptsDatum owner source datum}
+      -> observe:(forall cell. occurrence:PageElement s cell -> value:d cell
+           -> {image:TransversalImage s d | image == TransversalImage occurrence value})
+      -> {TransversalImage (identityAtlasMorphismObject owner source)
+            (applyInsertion (identityAtlasMorphismComponent owner source) datum)
+           == TransversalImage source datum} @-}
+observedPayload :: forall a s d o f object. Atlas a s d o f -> PageElement s object -> d object
+  -> (forall cell. PageElement s cell -> d cell -> TransversalImage s d) -> ()
+observedPayload = identityTransversalPayload
+"""
+
+IDENTITY_PAYLOAD_PUBLIC_GUARDS = {
+    "identity payload retains the complete dependent pair": public_observation_guard(
+        IDENTITY_PAYLOAD_PUBLIC_SOURCE, "observedPayload", "== TransversalImage source datum", "/= TransversalImage source datum"),
+    "identity payload requires an accepted datum": public_observation_guard(
+        IDENTITY_PAYLOAD_PUBLIC_SOURCE, "observedPayload", "datum:{d object | atlasAcceptsDatum owner source datum}", "datum:d object"),
+    "identity payload requires the exact dependent observer": public_observation_guard(
+        IDENTITY_PAYLOAD_PUBLIC_SOURCE, "observedPayload", "image == TransversalImage occurrence value", "True"),
+}
+
+
+ATLAS_MAP_INDEX_PUBLIC_SOURCE = r"""
+{-# LANGUAGE CPP #-}
+{-# LANGUAGE GADTs #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--ple" @-}
+{-@ LIQUID "--higherorder" @-}
+module AtlasMapIndexPublicGuard where
+import Atlas (AtlasObject, AtlasObjectEquality, atlasWitnessOwner)
+import AtlasMap (AtlasMap, atlasMapAtlas)
+import AtlasMap.Index (atlasMapFor)
+
+{-@ observedMap :: AtlasObjectEquality object a s d -> value:AtlasMap object
+      -> {indexed:AtlasMap (AtlasObject a s d) |
+           atlasWitnessOwner (atlasMapAtlas indexed) == atlasWitnessOwner (atlasMapAtlas value)} @-}
+observedMap :: AtlasObjectEquality object a s d -> AtlasMap object -> AtlasMap (AtlasObject a s d)
+observedMap = atlasMapFor
+"""
+
+ATLAS_MAP_INDEX_PUBLIC_GUARDS = {
+    "Atlas map index transport retains the complete owner": public_observation_guard(
+        ATLAS_MAP_INDEX_PUBLIC_SOURCE, "observedMap",
+        "atlasWitnessOwner (atlasMapAtlas indexed) ==", "atlasWitnessOwner (atlasMapAtlas indexed) /="),
+}
+
+
+CHARTER_UNIT_IMAGE_PUBLIC_SOURCE = r"""
+{-# LANGUAGE CPP #-}
+{-# LANGUAGE GADTs #-}
+{-# LANGUAGE RankNTypes #-}
+{-# LANGUAGE ScopedTypeVariables #-}
+{-# LANGUAGE TypeApplications #-}
+{-# LANGUAGE TypeFamilies #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--ple" @-}
+{-@ LIQUID "--higherorder" @-}
+{-@ LIQUID "--fast" @-}
+module CharterUnitImagePublicGuard where
+
+import Atlas
+  ( Atlas, AtlasObject, atlasOwner, atlasWitnessOwner, atlasAcceptsDatum, atlasAcceptsDatumNormalized
+  , normalizeAtlasElement, normalizeAtlasElementTraceValid, atlasNormalizationAgrees, atlasCoherenceIdempotent )
+import Atlas.Construction (ConstructedAtlasScope)
+import Atlas.Morphism
+  ( AtlasMappedObject, IdentityAtlasObjectMap, identityAtlasMorphismObject, identityAtlasMorphismComponent
+  , identityAtlasMorphismObserve, ownedAtlasInsertion, applyOwnedInsertion
+  , normalizeAtlasMorphismAction, normalizeAtlasMorphismActionRetains, normalizedActionObject
+  , mapAtlasMorphismActionComponent )
+import Atlas.Morphism.Data (mapAtlasMorphismActionData)
+import AtlasCoveredPageElement (CoverageWitness)
+import AtlasExtent (cellTraceValid)
+import AtlasMap (AtlasMap, atlasMapAtlas)
+import AtlasTransversal.Image
+  ( TransversalImage (..), acceptedTransversalPayload, acceptedTransversalImage
+  , normalizeTransversalImage, transversalImageWitnessCovers )
+import Charter.Allocation (chartAtlas)
+import Charter.Coverage (chartCoverageWitness)
+import Charter.Data (ChartedDatum)
+import Charter.Unit.Component (chartUnitValue, chartUnitComponent)
+import Charter.Unit.Action (chartUnitValueNormalized, chartUnitComponents, chartUnitAction)
+import DomanialInsertion.Core (applyInsertion, composeInsertionsApply)
+import PageElements.Structure (PageElement)
+
+import Charter.Unit.Image
+
+{-@ observedComponent :: value:AtlasMap (AtlasObject a s d)
+      -> owner:{Atlas a s d o f | atlasOwner owner == atlasWitnessOwner (atlasMapAtlas value)}
+      -> source:{PageElement s object | cellTraceValid owner source}
+      -> datum:{d object | atlasAcceptsDatum owner source datum}
+      -> {image:TransversalImage s (ChartedDatum a s d) |
+           image == TransversalImage source (chartUnitValue value owner source datum)
+           && image == acceptedTransversalPayload owner source datum
+                (ownedAtlasInsertion owner (chartAtlas owner) source
+                  (identityAtlasMorphismObject (chartAtlas owner) source)
+                  (chartUnitComponents value owner source))} @-}
+observedComponent :: forall a s d o f object. AtlasMap (AtlasObject a s d) -> Atlas a s d o f
+  -> PageElement s object -> d object -> TransversalImage s (ChartedDatum a s d)
+observedComponent = chartUnitComponentImage
+
+{-@ observedImage :: value:AtlasMap (AtlasObject a s d)
+      -> owner:{Atlas a s d o f | atlasOwner owner == atlasWitnessOwner (atlasMapAtlas value)}
+      -> source:{PageElement s object | cellTraceValid owner source}
+      -> datum:{d object | atlasAcceptsDatum owner source datum}
+      -> {image:TransversalImage s (ChartedDatum a s d) |
+           image == TransversalImage (normalizeAtlasElement owner source) (chartUnitValue value owner source datum)
+           && image == acceptedTransversalImage owner source datum
+                (mapAtlasMorphismActionData (chartUnitAction value owner) source)} @-}
+observedImage :: forall a s d o f object. AtlasMap (AtlasObject a s d) -> Atlas a s d o f
+  -> PageElement s object -> d object -> TransversalImage s (ChartedDatum a s d)
+observedImage = chartUnitImage
+
+{-@ observedCoverage :: value:AtlasMap (AtlasObject a s d)
+      -> owner:{Atlas a s d o f | atlasOwner owner == atlasWitnessOwner (atlasMapAtlas value)}
+      -> source:{PageElement s object | cellTraceValid owner source}
+      -> datum:{d object | atlasAcceptsDatum owner source datum}
+      -> {witness:CoverageWitness (ConstructedAtlasScope ChartedDatum a s d) s (ChartedDatum a s d) |
+           witness == chartCoverageWitness owner (normalizeAtlasElement owner source) (chartUnitValue value owner source datum)
+           && transversalImageWitnessCovers (chartAtlas owner)
+                (acceptedTransversalImage owner source datum
+                  (mapAtlasMorphismActionData (chartUnitAction value owner) source)) witness} @-}
+observedCoverage :: AtlasMap (AtlasObject a s d) -> Atlas a s d o f
+  -> PageElement s object -> d object
+  -> CoverageWitness (ConstructedAtlasScope ChartedDatum a s d) s (ChartedDatum a s d)
+observedCoverage = chartUnitImageCoverage
+
+"""
+
+CHARTER_UNIT_IMAGE_PUBLIC_GUARDS = {
+    "unit component image requires its Atlas map owner": public_observation_guard(
+        CHARTER_UNIT_IMAGE_PUBLIC_SOURCE, "observedComponent", "atlasOwner owner == atlasWitnessOwner (atlasMapAtlas value)", "True"),
+    "unit component image requires a valid occurrence": public_observation_guard(
+        CHARTER_UNIT_IMAGE_PUBLIC_SOURCE, "observedComponent", "cellTraceValid owner source", "True"),
+    "unit component image requires an accepted datum": public_observation_guard(
+        CHARTER_UNIT_IMAGE_PUBLIC_SOURCE, "observedComponent", "atlasAcceptsDatum owner source datum", "True"),
+    "unit component image retains the complete cached payload": public_observation_guard(
+        CHARTER_UNIT_IMAGE_PUBLIC_SOURCE, "observedComponent", "image == TransversalImage", "image /= TransversalImage"),
+    "unit component image matches the actual data evaluator": public_observation_guard(
+        CHARTER_UNIT_IMAGE_PUBLIC_SOURCE, "observedComponent", "image == acceptedTransversalPayload", "image /= acceptedTransversalPayload"),
+    "unit normalized image requires its Atlas map owner": public_observation_guard(
+        CHARTER_UNIT_IMAGE_PUBLIC_SOURCE, "observedImage", "atlasOwner owner == atlasWitnessOwner (atlasMapAtlas value)", "True"),
+    "unit normalized image requires a valid occurrence": public_observation_guard(
+        CHARTER_UNIT_IMAGE_PUBLIC_SOURCE, "observedImage", "cellTraceValid owner source", "True"),
+    "unit normalized image requires an accepted datum": public_observation_guard(
+        CHARTER_UNIT_IMAGE_PUBLIC_SOURCE, "observedImage", "atlasAcceptsDatum owner source datum", "True"),
+    "unit normalized image retains the complete cached payload": public_observation_guard(
+        CHARTER_UNIT_IMAGE_PUBLIC_SOURCE, "observedImage", "image == TransversalImage", "image /= TransversalImage"),
+    "unit normalized image matches the actual data evaluator": public_observation_guard(
+        CHARTER_UNIT_IMAGE_PUBLIC_SOURCE, "observedImage", "image == acceptedTransversalImage", "image /= acceptedTransversalImage"),
+    "unit image coverage requires its Atlas map owner": public_observation_guard(
+        CHARTER_UNIT_IMAGE_PUBLIC_SOURCE, "observedCoverage", "atlasOwner owner == atlasWitnessOwner (atlasMapAtlas value)", "True"),
+    "unit image coverage requires a valid occurrence": public_observation_guard(
+        CHARTER_UNIT_IMAGE_PUBLIC_SOURCE, "observedCoverage", "cellTraceValid owner source", "True"),
+    "unit image coverage requires an accepted datum": public_observation_guard(
+        CHARTER_UNIT_IMAGE_PUBLIC_SOURCE, "observedCoverage", "atlasAcceptsDatum owner source datum", "True"),
+    "unit image coverage retains the allocated witness": public_observation_guard(
+        CHARTER_UNIT_IMAGE_PUBLIC_SOURCE, "observedCoverage", "witness == chartCoverageWitness", "witness /= chartCoverageWitness"),
+    "unit image coverage covers the actual data evaluator": public_observation_guard(
+        CHARTER_UNIT_IMAGE_PUBLIC_SOURCE, "observedCoverage", "&& transversalImageWitnessCovers (chartAtlas owner)\n                (acceptedTransversalImage owner source datum\n                  (mapAtlasMorphismActionData (chartUnitAction value owner) source)) witness} ", "&& not (transversalImageWitnessCovers (chartAtlas owner)\n                (acceptedTransversalImage owner source datum\n                  (mapAtlasMorphismActionData (chartUnitAction value owner) source)) witness)} "),
+}
+
+
+CHARTER_UNIT_COVERED_PUBLIC_SOURCE = r"""
+{-# LANGUAGE CPP #-}
+{-# LANGUAGE GADTs #-}
+{-# LANGUAGE RankNTypes #-}
+{-# LANGUAGE ScopedTypeVariables #-}
+{-# LANGUAGE TypeApplications #-}
+{-# LANGUAGE TypeFamilies #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--ple" @-}
+{-@ LIQUID "--higherorder" @-}
+{-@ LIQUID "--fast" @-}
+module CharterUnitCoveragePublicGuard where
+
+import Atlas (Atlas, atlasOwner, atlasWitnessOwner, atlasAcceptsDatum)
+import Atlas.Construction (ConstructedAtlasScope)
+import Atlas.Morphism (IdentityAtlasObjectMap)
+import Atlas.Morphism.Index (atlasObjectEquality)
+import Atlas.Witness
+  ( AtlasObject, AtlasObjectAtlasScope, AtlasObjectPaginationScope, AtlasObjectCellData, atlasWitnessOwnerAgrees )
+import AtlasCoveredPageElement
+  ( CoveredPageElement, CoverageWitness, coveredPageElementValid, coverageWitnessCovers
+  , atlasCoveredByWitness, withAtlasCoveredPageElementOf, coveredObservationAt )
+import AtlasExtent (cellTraceValid)
+import AtlasMap (AtlasMap, atlasMapAtlas)
+import AtlasTransversal.Image.Application
+  ( coveredMorphismApplication, applicationImage, applicationImageAt
+  , transportCoveredMorphismApplication, orderedApplicationImageAgrees )
+import AtlasTransversal.Image
+  ( transportCoverageOwner, transportCoverageInput, coverageSourceWitness
+  , transversalImage, transversalImageFor
+  , transversalImageIdentityAgrees, transversalImageWitnessCovers, transversalImageCovered )
+import Charter.Allocation (chartAtlas)
+import Charter.Data (ChartedDatum)
+import Charter.Unit.Action (chartUnitAction)
+import Charter.Unit.Ordered (chartUnitOrdered, chartUnitOrderedDataFor)
+import Charter.Unit.Image (chartUnitImageCoverage)
+import PageElements.Structure (PageElement)
+
+import Charter.Unit.Coverage
+
+{-@ observedImage :: value:AtlasMap (AtlasObject a s d)
+      -> owner:{Atlas a s d o f | atlasOwner owner == atlasWitnessOwner (atlasMapAtlas value)}
+      -> input:{CoveredPageElement a s d | coveredPageElementValid owner input}
+      -> {transversalImageFor atlasObjectEquality atlasObjectEquality owner
+            (chartUnitOrdered value owner) input
+           == applicationImage (coveredMorphismApplication (chartUnitAction value owner) input)} @-}
+observedImage :: forall a s d o f. AtlasMap (AtlasObject a s d) -> Atlas a s d o f
+  -> CoveredPageElement a s d -> ()
+observedImage = chartUnitCoveredImageAgrees
+
+{-@ observedCoverage :: value:AtlasMap (AtlasObject a s d)
+      -> owner:{Atlas a s d o f | atlasOwner owner == atlasWitnessOwner (atlasMapAtlas value)}
+      -> input:{CoveredPageElement a s d | coveredPageElementValid owner input}
+      -> {witness:CoverageWitness (ConstructedAtlasScope ChartedDatum a s d) s (ChartedDatum a s d) |
+           witness == chartUnitCoveredWitness value owner input
+           && transversalImageCovered owner (chartAtlas owner) (chartUnitOrdered value owner) input witness} @-}
+observedCoverage :: AtlasMap (AtlasObject a s d) -> Atlas a s d o f -> CoveredPageElement a s d
+  -> CoverageWitness (ConstructedAtlasScope ChartedDatum a s d) s (ChartedDatum a s d)
+observedCoverage = chartUnitCoveredCoverage
+
+"""
+
+CHARTER_UNIT_COVERED_PUBLIC_GUARDS = {
+    "unit covered image requires its Atlas map owner": public_observation_guard(
+        CHARTER_UNIT_COVERED_PUBLIC_SOURCE, "observedImage", "atlasOwner owner == atlasWitnessOwner (atlasMapAtlas value)", "True"),
+    "unit covered image requires a valid covered input": public_observation_guard(
+        CHARTER_UNIT_COVERED_PUBLIC_SOURCE, "observedImage", "coveredPageElementValid owner input", "True"),
+    "unit covered coverage requires its Atlas map owner": public_observation_guard(
+        CHARTER_UNIT_COVERED_PUBLIC_SOURCE, "observedCoverage", "atlasOwner owner == atlasWitnessOwner (atlasMapAtlas value)", "True"),
+    "unit covered coverage requires a valid covered input": public_observation_guard(
+        CHARTER_UNIT_COVERED_PUBLIC_SOURCE, "observedCoverage", "coveredPageElementValid owner input", "True"),
+    "unit covered image retains the whole dependent result": public_observation_guard(
+        CHARTER_UNIT_COVERED_PUBLIC_SOURCE, "observedImage", "== applicationImage", "/= applicationImage"),
+    "unit covered coverage retains the exact witness": public_observation_guard(
+        CHARTER_UNIT_COVERED_PUBLIC_SOURCE, "observedCoverage", "witness == chartUnitCoveredWitness", "witness /= chartUnitCoveredWitness"),
+    "unit covered coverage certifies the actual ordered output": public_observation_guard(
+        CHARTER_UNIT_COVERED_PUBLIC_SOURCE, "observedCoverage", "&& transversalImageCovered owner (chartAtlas owner) (chartUnitOrdered value owner) input witness", "&& not (transversalImageCovered owner (chartAtlas owner) (chartUnitOrdered value owner) input witness)"),
+}
+
+
+CHARTER_UNIT_ASSEMBLY_PUBLIC_SOURCE = r"""
+{-# LANGUAGE CPP #-}
+{-# LANGUAGE GADTs #-}
+{-# LANGUAGE RankNTypes #-}
+{-# LANGUAGE ScopedTypeVariables #-}
+{-# LANGUAGE TypeApplications #-}
+{-# LANGUAGE TypeFamilies #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--ple" @-}
+{-@ LIQUID "--higherorder" @-}
+{-@ LIQUID "--fast" @-}
+module CharterUnitTransversalPublicGuard where
+
+import Atlas
+  ( Atlas, AtlasObject, AtlasObjectEquality (..), atlasOwner, atlasWitnessOwner, withAtlasWitness
+  , AtlasObjectAtlasScope, AtlasObjectPaginationScope, AtlasObjectCellData )
+import Atlas.Construction (ConstructedAtlasScope)
+import AtlasMap (AtlasMap, atlasMapAtlas)
+import AtlasTransposal (atlasTransposalSourceOwner, atlasTransposalTargetOwner)
+import AtlasTransversal
+  ( AtlasTransversal, atlasTransversal, atlasTransversalOrderedTransposal, atlasTransversalTransposal
+  , atlasTransversalCoverageSourceOwner, atlasTransversalCoverageTargetOwner )
+import Charter.Allocation (chartAtlas)
+import Charter.Data (ChartedDatum, ChartedCellData)
+import Charter.Unit.Ordered (chartUnitOrdered)
+import Charter.Unit.Coverage (chartUnitCoveredCoverage)
+
+import Charter.Unit.Transversal
+
+{-@ observedAssembly :: value:AtlasMap (AtlasObject a s d)
+      -> owner:{Atlas a s d o f | atlasOwner owner == atlasWitnessOwner (atlasMapAtlas value)}
+      -> {result:AtlasTransversal (AtlasObject a s d)
+           (AtlasObject (ConstructedAtlasScope ChartedDatum a s d) s (ChartedDatum a s d)) |
+           result == atlasTransversal owner (chartAtlas owner) (chartUnitOrdered value owner) (chartUnitCoveredCoverage value owner)
+           && atlasTransversalOrderedTransposal result == chartUnitOrdered value owner
+           && atlasTransversalCoverageSourceOwner result == Just (atlasOwner owner)
+           && atlasTransversalCoverageTargetOwner result == Just (atlasOwner (chartAtlas owner))
+           && atlasTransversalCoverageCompatible result
+           && TransposalCompatible (atlasTransversalTransposal result)
+           && atlasTransposalSourceOwner (atlasTransversalTransposal result) == Just (atlasOwner owner)
+           && atlasTransposalTargetOwner (atlasTransversalTransposal result) == Just (atlasOwner (chartAtlas owner))} @-}
+observedAssembly :: AtlasMap (AtlasObject a s d) -> Atlas a s d o f
+  -> AtlasTransversal (AtlasObject a s d)
+       (AtlasObject (ConstructedAtlasScope ChartedDatum a s d) s (ChartedDatum a s d))
+observedAssembly = chartUnitFor
+
+{-@ observedUnit :: value:AtlasMap source
+      -> {result:AtlasTransversal source (ChartedAtlasObject source) |
+           atlasTransversalCoverageSourceOwner result == Just (atlasWitnessOwner (atlasMapAtlas value))
+           && atlasTransversalCoverageCompatible result
+           && TransposalCompatible (atlasTransversalTransposal result)
+           && atlasTransposalSourceOwner (atlasTransversalTransposal result) == Just (atlasWitnessOwner (atlasMapAtlas value))
+           && atlasTransversalCoverageTargetOwner result == atlasTransposalTargetOwner (atlasTransversalTransposal result)
+           && atlasTransversalCoverageTargetOwner result /= Nothing} @-}
+observedUnit :: AtlasMap source -> AtlasTransversal source (ChartedAtlasObject source)
+observedUnit = chartUnit
+
+"""
+
+CHARTER_UNIT_ASSEMBLY_PUBLIC_GUARDS = {
+    "unit assembly retains the complete coverage constructor": public_observation_guard(
+        CHARTER_UNIT_ASSEMBLY_PUBLIC_SOURCE, "observedAssembly", "result == atlasTransversal", "result /= atlasTransversal"),
+    "unit assembly requires its Atlas map owner": public_observation_guard(
+        CHARTER_UNIT_ASSEMBLY_PUBLIC_SOURCE, "observedAssembly", "atlasOwner owner == atlasWitnessOwner (atlasMapAtlas value)", "True"),
+    "unit assembly retains the complete ordered action": public_observation_guard(
+        CHARTER_UNIT_ASSEMBLY_PUBLIC_SOURCE, "observedAssembly", "atlasTransversalOrderedTransposal result ==", "atlasTransversalOrderedTransposal result /="),
+    "unit assembly retains its coverage source owner": public_observation_guard(
+        CHARTER_UNIT_ASSEMBLY_PUBLIC_SOURCE, "observedAssembly", "atlasTransversalCoverageSourceOwner result ==", "atlasTransversalCoverageSourceOwner result /="),
+    "unit assembly retains its coverage target owner": public_observation_guard(
+        CHARTER_UNIT_ASSEMBLY_PUBLIC_SOURCE, "observedAssembly", "atlasTransversalCoverageTargetOwner result ==", "atlasTransversalCoverageTargetOwner result /="),
+    "unit assembly retains its native source owner": public_observation_guard(
+        CHARTER_UNIT_ASSEMBLY_PUBLIC_SOURCE, "observedAssembly", "atlasTransposalSourceOwner (atlasTransversalTransposal result) ==", "atlasTransposalSourceOwner (atlasTransversalTransposal result) /="),
+    "unit assembly retains its native target owner": public_observation_guard(
+        CHARTER_UNIT_ASSEMBLY_PUBLIC_SOURCE, "observedAssembly", "atlasTransposalTargetOwner (atlasTransversalTransposal result) ==", "atlasTransposalTargetOwner (atlasTransversalTransposal result) /="),
+    "unit assembly retains coverage compatibility": public_observation_guard(
+        CHARTER_UNIT_ASSEMBLY_PUBLIC_SOURCE, "observedAssembly", "&& atlasTransversalCoverageCompatible result", "&& not (atlasTransversalCoverageCompatible result)"),
+    "unit assembly retains native compatibility": public_observation_guard(
+        CHARTER_UNIT_ASSEMBLY_PUBLIC_SOURCE, "observedAssembly", "&& TransposalCompatible (atlasTransversalTransposal result)", "&& not (TransposalCompatible (atlasTransversalTransposal result))"),
+    "unit owner elimination retains coverage compatibility": public_observation_guard(
+        CHARTER_UNIT_ASSEMBLY_PUBLIC_SOURCE, "observedUnit", "&& atlasTransversalCoverageCompatible result", "&& not (atlasTransversalCoverageCompatible result)"),
+    "unit owner elimination retains native compatibility": public_observation_guard(
+        CHARTER_UNIT_ASSEMBLY_PUBLIC_SOURCE, "observedUnit", "&& TransposalCompatible (atlasTransversalTransposal result)", "&& not (TransposalCompatible (atlasTransversalTransposal result))"),
+    "unit owner elimination retains its coverage source owner": public_observation_guard(
+        CHARTER_UNIT_ASSEMBLY_PUBLIC_SOURCE, "observedUnit", "atlasTransversalCoverageSourceOwner result ==", "atlasTransversalCoverageSourceOwner result /="),
+    "unit owner elimination retains its native source owner": public_observation_guard(
+        CHARTER_UNIT_ASSEMBLY_PUBLIC_SOURCE, "observedUnit", "atlasTransposalSourceOwner (atlasTransversalTransposal result) ==", "atlasTransposalSourceOwner (atlasTransversalTransposal result) /="),
+    "unit owner elimination keeps the same target for data and coverage": public_observation_guard(
+        CHARTER_UNIT_ASSEMBLY_PUBLIC_SOURCE, "observedUnit", "atlasTransversalCoverageTargetOwner result ==", "atlasTransversalCoverageTargetOwner result /="),
+    "unit owner elimination retains an allocated target": public_observation_guard(
+        CHARTER_UNIT_ASSEMBLY_PUBLIC_SOURCE, "observedUnit", "atlasTransversalCoverageTargetOwner result /= Nothing", "atlasTransversalCoverageTargetOwner result == Nothing"),
+}
+
+
 CHARTER_COUNIT_IMAGE_PUBLIC_SOURCE = r"""
 {-# LANGUAGE CPP #-}
 {-# LANGUAGE RankNTypes #-}
@@ -8128,6 +9102,7 @@ CHARTER_COUNIT_IMAGE_PUBLIC_SOURCE = r"""
 {-@ LIQUID "--higherorder" @-}
 module CharterCounitImagePublicGuard where
 import Atlas (Atlas, atlasAcceptsDatum)
+import AtlasExtent (cellTraceValid)
 import Atlas.Morphism (ownedAtlasInsertion, identityAtlasMorphismObject)
 import AtlasTransversal.Image (TransversalImage (..), acceptedTransversalPayload)
 import Charter.Allocation (chartAtlas)
@@ -8142,7 +9117,7 @@ import PageElements.Structure (PageElement)
       -> leftInverse:(forall object. source:PageElement s object
            -> datum:{ChartedDatum a s d object | atlasAcceptsDatum (chartAtlas owner) source datum}
            -> {backward source (chartedCellDataValue datum) == Just datum})
-      -> occurrence:PageElement s object
+      -> occurrence:{PageElement s object | cellTraceValid owner occurrence}
       -> datum:{ChartedDatum a s d object | atlasAcceptsDatum (chartAtlas owner) occurrence datum}
       -> {image:TransversalImage s d | image == TransversalImage occurrence (chartedCellDataValue datum)
            && image == acceptedTransversalPayload (chartAtlas owner) occurrence datum
@@ -8241,12 +9216,14 @@ COVERED_MORPHISM_APPLICATION_PUBLIC_SOURCE = r"""
 {-@ LIQUID "--higherorder" @-}
 module CoveredMorphismApplicationPublicGuard where
 import Atlas (AtlasObjectEquality, AtlasObjectAtlasScope, AtlasObjectPaginationScope, AtlasObjectCellData,
-  AtlasWitness, atlasOwner, atlasWitnessOwner)
+  AtlasWitness, atlasOwner, atlasWitnessOwner, atlasAcceptsDatum)
 import Atlas.Morphism (AtlasMorphismAction, atlasMorphismSource)
-import Atlas.Morphism.Index (atlasMorphismActionIdentity)
+import Atlas.Morphism.Index (atlasMorphismActionIdentity, atlasMorphismActionFor)
 import Atlas.Morphism.Data (mapAtlasMorphismActionData)
-import AtlasCoveredPageElement (CoveredPageElement, coveredPageElementValid, coveredPageElementIdentity)
+import AtlasCoveredPageElement (CoveredPageElement, CoverageWitness, coveredPageElementValid, coveredPageElementIdentity, coverageWitnessCovers, atlasCoveredByWitness)
+import AtlasExtent (cellTraceValid)
 import AtlasTransversal.Image
+import AtlasTransversal.Image.Application
 import OrderedAtlasTransposal (OrderedAtlasTransposal, orderedAtlasTransposalTransposal, mapOrderedAtlasTransposalData)
 import PageElements.Structure (PageElement)
 
@@ -8258,7 +9235,7 @@ observedApplication :: AtlasMorphismAction m sa ta ss ts sd td so sf to tf
   -> CoveredPageElement sa ss sd -> CoveredMorphismApplication m sa ta ss ts sd td so sf to tf
 observedApplication = coveredMorphismApplication
 
-{-@ observedTransport :: AtlasObjectEquality source sa ss sd -> AtlasObjectEquality target ta ts td
+{-@ observedTransport :: sourceEquality:AtlasObjectEquality source sa ss sd -> targetEquality:AtlasObjectEquality target ta ts td
       -> application:CoveredMorphismApplication m sa ta ss ts sd td so sf to tf
       -> {native:CoveredMorphismApplication m
            (AtlasObjectAtlasScope source) (AtlasObjectAtlasScope target)
@@ -8267,7 +9244,12 @@ observedApplication = coveredMorphismApplication
            coveredMorphismApplicationIdentity native == coveredMorphismApplicationIdentity application
            && atlasMorphismActionIdentity (applicationAction native) == atlasMorphismActionIdentity (applicationAction application)
            && coveredPageElementIdentity (applicationInput native) == coveredPageElementIdentity (applicationInput application)
-           && transversalImageIdentity (applicationImage native) == transversalImageIdentity (applicationImage application)} @-}
+           && transversalImageIdentity (applicationImage native) == transversalImageIdentity (applicationImage application)
+           && applicationAction native == atlasMorphismActionFor sourceEquality targetEquality (applicationAction application)
+           && atlasMorphismSource (applicationAction native) == transportCoverageOwner sourceEquality
+                (atlasMorphismSource (applicationAction application))
+           && applicationInput native == transportCoverageInput sourceEquality
+                (atlasMorphismSource (applicationAction application)) (applicationInput application)} @-}
 observedTransport :: AtlasObjectEquality source sa ss sd -> AtlasObjectEquality target ta ts td
   -> CoveredMorphismApplication m sa ta ss ts sd td so sf to tf
   -> CoveredMorphismApplication m
@@ -8289,7 +9271,8 @@ observedEvaluation = applicationImage
            (AtlasObjectCellData source) (AtlasObjectCellData target) so sf to tf |
            atlasOwner (atlasMorphismSource (applicationAction application)) == atlasWitnessOwner witness}
       -> ordered:{OrderedAtlasTransposal source target | TransposalOwnedBy witness (orderedAtlasTransposalTransposal ordered)}
-      -> (forall object. occurrence:PageElement (AtlasObjectPaginationScope source) object
+      -> (forall object. occurrence:{PageElement (AtlasObjectPaginationScope source) object |
+           cellTraceValid (atlasMorphismSource (applicationAction application)) occurrence}
            -> {mapOrderedAtlasTransposalData witness ordered occurrence
                 == mapAtlasMorphismActionData (applicationAction application) occurrence})
       -> {transversalImage witness (atlasMorphismSource (applicationAction application)) ordered (applicationInput application)
@@ -8302,9 +9285,41 @@ observedOrdered :: AtlasWitness source
   -> OrderedAtlasTransposal source target
   -> (forall object. PageElement (AtlasObjectPaginationScope source) object -> ()) -> ()
 observedOrdered = orderedApplicationImageAgrees
+
+{-@ observedAt :: application:CoveredMorphismApplication m sa ta ss ts sd td so sf to tf
+      -> source:{PageElement ss object | cellTraceValid (atlasMorphismSource (applicationAction application)) source}
+      -> datum:{sd object | atlasAcceptsDatum (atlasMorphismSource (applicationAction application)) source datum}
+      -> witness:{CoverageWitness sa ss sd |
+           coverageWitnessCovers (atlasMorphismSource (applicationAction application)) source datum witness
+           && atlasCoveredByWitness (atlasMorphismSource (applicationAction application)) source datum witness
+                == applicationInput application}
+      -> {applicationImage application == acceptedTransversalImage
+           (atlasMorphismSource (applicationAction application)) source datum
+           (mapAtlasMorphismActionData (applicationAction application) source)} @-}
+observedAt :: CoveredMorphismApplication m sa ta ss ts sd td so sf to tf
+  -> PageElement ss object -> sd object -> CoverageWitness sa ss sd -> ()
+observedAt = applicationImageAt
 """
 
 COVERED_MORPHISM_APPLICATION_PUBLIC_GUARDS = {
+    "covered application transport retains the indexed action": public_observation_guard(
+        COVERED_MORPHISM_APPLICATION_PUBLIC_SOURCE, "observedTransport",
+        "applicationAction native == atlasMorphismActionFor", "applicationAction native /= atlasMorphismActionFor"),
+    "covered application transport retains the complete source": public_observation_guard(
+        COVERED_MORPHISM_APPLICATION_PUBLIC_SOURCE, "observedTransport",
+        "atlasMorphismSource (applicationAction native) == transportCoverageOwner", "atlasMorphismSource (applicationAction native) /= transportCoverageOwner"),
+    "covered application transport retains the indexed input": public_observation_guard(
+        COVERED_MORPHISM_APPLICATION_PUBLIC_SOURCE, "observedTransport",
+        "applicationInput native == transportCoverageInput", "applicationInput native /= transportCoverageInput"),
+    "covered application observation retains the exact primitive image": public_observation_guard(
+        COVERED_MORPHISM_APPLICATION_PUBLIC_SOURCE, "observedAt",
+        "applicationImage application == acceptedTransversalImage", "applicationImage application /= acceptedTransversalImage"),
+    "covered application observation requires the original input": public_observation_guard(
+        COVERED_MORPHISM_APPLICATION_PUBLIC_SOURCE, "observedAt",
+        "atlasCoveredByWitness (atlasMorphismSource (applicationAction application)) source datum witness\n                == applicationInput application", "True"),
+    "covered application observation requires source coverage": public_observation_guard(
+        COVERED_MORPHISM_APPLICATION_PUBLIC_SOURCE, "observedAt",
+        "coverageWitnessCovers (atlasMorphismSource (applicationAction application)) source datum witness", "True"),
     "covered application requires a valid owned input": public_observation_guard(
         COVERED_MORPHISM_APPLICATION_PUBLIC_SOURCE, "observedApplication",
         "coveredPageElementValid (atlasMorphismSource action) input", "True"),
@@ -8375,6 +9390,261 @@ TRANSVERSAL_IMAGE_NORMALIZATION_PUBLIC_GUARDS = {
     "image witness observation retains coverage truth": public_observation_guard(
         TRANSVERSAL_IMAGE_NORMALIZATION_PUBLIC_SOURCE, "observedWitness",
         "result == coverageWitnessCovers", "result /= coverageWitnessCovers"),
+}
+
+CHARTER_COUNIT_ASSEMBLY_PUBLIC_SOURCE = r"""
+{-# LANGUAGE CPP #-}
+{-# LANGUAGE RankNTypes #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--ple" @-}
+{-@ LIQUID "--higherorder" @-}
+module CharterCounitAssemblyPublicGuard where
+import Atlas (Atlas, AtlasObject, AtlasObjectEquality (..), atlasOwner, atlasAcceptsDatum)
+import Atlas.Construction (ConstructedAtlasScope)
+import Atlas.Morphism.Index (atlasObjectEquality)
+import AtlasCoveredPageElement (CoveredPageElement, CoverageWitness, coveredPageElementValid)
+import AtlasTransposal (atlasTransposalSourceOwner, atlasTransposalTargetOwner)
+import AtlasTransversal (AtlasTransversal, atlasTransversalOrderedTransposal, atlasTransversalTransposal,
+  atlasTransversalCoverageSourceOwner, atlasTransversalCoverageTargetOwner)
+import AtlasTransversal.Image (transversalImageFor, transversalImageCovered)
+import AtlasTransversal.Image.Application (applicationImage, coveredMorphismApplication)
+import Charter.Allocation (chartAtlas)
+import Charter.Counit (chartCounitAction, chartCounitOrdered)
+import Charter.Counit.Coverage
+import Charter.Counit.Transversal
+import Charter.Data (ChartedDatum, chartedCellDataValue)
+import PageElements.Structure (PageElement)
+
+{-@ observedImage :: owner:Atlas a s d o f
+      -> backward:CounitBackward a s d owner
+      -> leftInverse:CounitLeftInverse a s d owner backward
+      -> input:{CoveredPageElement (ConstructedAtlasScope ChartedDatum a s d) s (ChartedDatum a s d) |
+           coveredPageElementValid (chartAtlas owner) input}
+      -> {transversalImageFor atlasObjectEquality atlasObjectEquality (chartAtlas owner)
+            (chartCounitOrdered owner backward leftInverse) input
+           == applicationImage (coveredMorphismApplication (chartCounitAction owner backward leftInverse) input)} @-}
+observedImage :: Atlas a s d o f
+  -> (forall object. PageElement s object -> d object -> Maybe (ChartedDatum a s d object))
+  -> (forall object. PageElement s object -> ChartedDatum a s d object -> ())
+  -> CoveredPageElement (ConstructedAtlasScope ChartedDatum a s d) s (ChartedDatum a s d) -> ()
+observedImage = chartCounitCoveredImageAgrees
+
+{-@ observedCoverage :: owner:Atlas a s d o f
+      -> backward:CounitBackward a s d owner
+      -> leftInverse:CounitLeftInverse a s d owner backward
+      -> input:{CoveredPageElement (ConstructedAtlasScope ChartedDatum a s d) s (ChartedDatum a s d) |
+           coveredPageElementValid (chartAtlas owner) input}
+      -> {witness:CoverageWitness a s d | witness == chartCounitCachedWitness owner input
+           && transversalImageCovered (chartAtlas owner) owner
+                (chartCounitOrdered owner backward leftInverse) input witness} @-}
+observedCoverage :: Atlas a s d o f
+  -> (forall object. PageElement s object -> d object -> Maybe (ChartedDatum a s d object))
+  -> (forall object. PageElement s object -> ChartedDatum a s d object -> ())
+  -> CoveredPageElement (ConstructedAtlasScope ChartedDatum a s d) s (ChartedDatum a s d)
+  -> CoverageWitness a s d
+observedCoverage = chartCounitCoveredCoverage
+
+{-@ observedCounit :: owner:Atlas a s d o f
+      -> backward:CounitBackward a s d owner
+      -> leftInverse:CounitLeftInverse a s d owner backward
+      -> {result:AtlasTransversal
+           (AtlasObject (ConstructedAtlasScope ChartedDatum a s d) s (ChartedDatum a s d)) (AtlasObject a s d) |
+           atlasTransversalOrderedTransposal result == chartCounitOrdered owner backward leftInverse
+           && atlasTransversalCoverageSourceOwner result == Just (atlasOwner (chartAtlas owner))
+           && atlasTransversalCoverageTargetOwner result == Just (atlasOwner owner)
+           && atlasTransversalCoverageCompatible result
+           && TransposalCompatible (atlasTransversalTransposal result)
+           && atlasTransposalSourceOwner (atlasTransversalTransposal result) == Just (atlasOwner (chartAtlas owner))
+           && atlasTransposalTargetOwner (atlasTransversalTransposal result) == Just (atlasOwner owner)} @-}
+observedCounit :: Atlas a s d o f
+  -> (forall object. PageElement s object -> d object -> Maybe (ChartedDatum a s d object))
+  -> (forall object. PageElement s object -> ChartedDatum a s d object -> ())
+  -> AtlasTransversal
+       (AtlasObject (ConstructedAtlasScope ChartedDatum a s d) s (ChartedDatum a s d)) (AtlasObject a s d)
+observedCounit = chartCounit
+
+"""
+
+CHARTER_COUNIT_ASSEMBLY_PUBLIC_GUARDS = {
+    "counit assembly image retains the complete dependent output": public_observation_guard(
+        CHARTER_COUNIT_ASSEMBLY_PUBLIC_SOURCE, 'observedImage',
+        '== applicationImage', '/= applicationImage'),
+    "counit assembly image requires owned covered input": public_observation_guard(
+        CHARTER_COUNIT_ASSEMBLY_PUBLIC_SOURCE, 'observedImage',
+        'coveredPageElementValid (chartAtlas owner) input', 'True'),
+    "counit assembly coverage retains the cached witness": public_observation_guard(
+        CHARTER_COUNIT_ASSEMBLY_PUBLIC_SOURCE, 'observedCoverage',
+        'witness == chartCounitCachedWitness owner input', 'witness /= chartCounitCachedWitness owner input'),
+    "counit assembly coverage proves its exact image": public_observation_guard(
+        CHARTER_COUNIT_ASSEMBLY_PUBLIC_SOURCE, 'observedCoverage',
+        '&& transversalImageCovered (chartAtlas owner) owner\n                (chartCounitOrdered owner backward leftInverse) input witness', '&& not (transversalImageCovered (chartAtlas owner) owner\n                (chartCounitOrdered owner backward leftInverse) input witness)'),
+    "counit assembly coverage requires owned covered input": public_observation_guard(
+        CHARTER_COUNIT_ASSEMBLY_PUBLIC_SOURCE, 'observedCoverage',
+        'coveredPageElementValid (chartAtlas owner) input', 'True'),
+    "counit assembly constructor retains the ordered arrow": public_observation_guard(
+        CHARTER_COUNIT_ASSEMBLY_PUBLIC_SOURCE, 'observedCounit',
+        'atlasTransversalOrderedTransposal result ==', 'atlasTransversalOrderedTransposal result /='),
+    "counit assembly constructor retains the allocated source": public_observation_guard(
+        CHARTER_COUNIT_ASSEMBLY_PUBLIC_SOURCE, 'observedCounit',
+        'atlasTransversalCoverageSourceOwner result ==', 'atlasTransversalCoverageSourceOwner result /='),
+    "counit assembly constructor retains the original target": public_observation_guard(
+        CHARTER_COUNIT_ASSEMBLY_PUBLIC_SOURCE, 'observedCounit',
+        'atlasTransversalCoverageTargetOwner result ==', 'atlasTransversalCoverageTargetOwner result /='),
+    "counit assembly constructor certifies coverage compatibility": public_observation_guard(
+        CHARTER_COUNIT_ASSEMBLY_PUBLIC_SOURCE, 'observedCounit',
+        '&& atlasTransversalCoverageCompatible result', '&& not (atlasTransversalCoverageCompatible result)'),
+    "counit assembly constructor certifies native compatibility": public_observation_guard(
+        CHARTER_COUNIT_ASSEMBLY_PUBLIC_SOURCE, 'observedCounit',
+        '&& TransposalCompatible (atlasTransversalTransposal result)', '&& not (TransposalCompatible (atlasTransversalTransposal result))'),
+    "counit assembly constructor retains the native allocated source": public_observation_guard(
+        CHARTER_COUNIT_ASSEMBLY_PUBLIC_SOURCE, 'observedCounit',
+        'atlasTransposalSourceOwner (atlasTransversalTransposal result) ==', 'atlasTransposalSourceOwner (atlasTransversalTransposal result) /='),
+    "counit assembly constructor retains the native original target": public_observation_guard(
+        CHARTER_COUNIT_ASSEMBLY_PUBLIC_SOURCE, 'observedCounit',
+        'atlasTransposalTargetOwner (atlasTransversalTransposal result) ==', 'atlasTransposalTargetOwner (atlasTransversalTransposal result) /='),
+    "counit assembly constructor requires the inverse law": public_observation_guard(
+        CHARTER_COUNIT_ASSEMBLY_PUBLIC_SOURCE, 'observedCounit',
+        'leftInverse:CounitLeftInverse a s d owner backward', 'leftInverse:(forall object. PageElement s object -> ChartedDatum a s d object -> ())'),
+}
+
+CHARTER_LOWER_PUBLIC_SOURCE = r"""
+{-# LANGUAGE CPP #-}
+{-# LANGUAGE RankNTypes #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--ple" @-}
+{-@ LIQUID "--higherorder" @-}
+module CharterLowerPublicGuard where
+import Atlas (Atlas, AtlasObject, atlasOwner)
+import Atlas.Construction (ConstructedAtlasScope)
+import AtlasTransposal (atlasTransposalSourceOwner, atlasTransposalTargetOwner)
+import AtlasTransversal (AtlasTransversal, composeAtlasTransversals, atlasTransversalTransposal,
+  atlasTransversalCoverageSourceOwner, atlasTransversalCoverageTargetOwner)
+import AtlasTransversalMap (AtlasTransversalMap, atlasTransversalMapTransversal)
+import Charter.Allocation (chartAtlas)
+import Charter.Counit.Transversal (chartCounit)
+import Charter.Data (ChartedDatum, chartedCellDataValue)
+import Charter.Lower (chartLower, chartHomEquivFrom)
+import PageElements.Structure (PageElement)
+
+{-@ observedLower :: owner:Atlas a s d o f
+      -> backward:CounitBackward a s d owner
+      -> leftInverse:CounitLeftInverse a s d owner backward
+      -> arrow:{AtlasTransversalMap source
+          (AtlasObject (ConstructedAtlasScope ChartedDatum a s d) s (ChartedDatum a s d)) |
+        atlasTransversalCoverageCompatible (atlasTransversalMapTransversal arrow)
+        && (atlasTransversalCoverageTargetOwner (atlasTransversalMapTransversal arrow) == Nothing
+          || atlasTransversalCoverageTargetOwner (atlasTransversalMapTransversal arrow) == Just (atlasOwner (chartAtlas owner)))
+        && TransposalCompatible (atlasTransversalTransposal (atlasTransversalMapTransversal arrow))
+        && (atlasTransposalTargetOwner (atlasTransversalTransposal (atlasTransversalMapTransversal arrow)) == Nothing
+          || atlasTransposalTargetOwner (atlasTransversalTransposal (atlasTransversalMapTransversal arrow)) == Just (atlasOwner (chartAtlas owner)))}
+      -> {result:AtlasTransversal source (AtlasObject a s d) |
+        result == composeAtlasTransversals (chartCounit owner backward leftInverse) (atlasTransversalMapTransversal arrow)
+        && atlasTransversalCoverageCompatible result
+        && atlasTransversalCoverageTargetOwner result == Just (atlasOwner owner)
+        && atlasTransversalCoverageSourceOwner result ==
+          (if atlasTransversalCoverageSourceOwner (atlasTransversalMapTransversal arrow) == Nothing
+           then Just (atlasOwner (chartAtlas owner))
+           else atlasTransversalCoverageSourceOwner (atlasTransversalMapTransversal arrow))
+        && TransposalCompatible (atlasTransversalTransposal result)
+        && atlasTransposalTargetOwner (atlasTransversalTransposal result) == Just (atlasOwner owner)
+        && atlasTransposalSourceOwner (atlasTransversalTransposal result) ==
+          (if atlasTransposalSourceOwner (atlasTransversalTransposal (atlasTransversalMapTransversal arrow)) == Nothing
+           then Just (atlasOwner (chartAtlas owner))
+           else atlasTransposalSourceOwner (atlasTransversalTransposal (atlasTransversalMapTransversal arrow)))} @-}
+observedLower :: Atlas a s d o f
+  -> (forall object. PageElement s object -> d object -> Maybe (ChartedDatum a s d object))
+  -> (forall object. PageElement s object -> ChartedDatum a s d object -> ())
+  -> AtlasTransversalMap source
+       (AtlasObject (ConstructedAtlasScope ChartedDatum a s d) s (ChartedDatum a s d))
+  -> AtlasTransversal source (AtlasObject a s d)
+observedLower = chartLower
+
+{-@ observedFrom :: owner:Atlas a s d o f
+      -> backward:CounitBackward a s d owner
+      -> leftInverse:CounitLeftInverse a s d owner backward
+      -> arrow:{AtlasTransversalMap source
+          (AtlasObject (ConstructedAtlasScope ChartedDatum a s d) s (ChartedDatum a s d)) |
+        atlasTransversalCoverageCompatible (atlasTransversalMapTransversal arrow)
+        && (atlasTransversalCoverageTargetOwner (atlasTransversalMapTransversal arrow) == Nothing
+          || atlasTransversalCoverageTargetOwner (atlasTransversalMapTransversal arrow) == Just (atlasOwner (chartAtlas owner)))
+        && TransposalCompatible (atlasTransversalTransposal (atlasTransversalMapTransversal arrow))
+        && (atlasTransposalTargetOwner (atlasTransversalTransposal (atlasTransversalMapTransversal arrow)) == Nothing
+          || atlasTransposalTargetOwner (atlasTransversalTransposal (atlasTransversalMapTransversal arrow)) == Just (atlasOwner (chartAtlas owner)))}
+      -> {result:AtlasTransversal source (AtlasObject a s d) |
+        result == composeAtlasTransversals (chartCounit owner backward leftInverse) (atlasTransversalMapTransversal arrow)
+        && atlasTransversalCoverageCompatible result
+        && atlasTransversalCoverageTargetOwner result == Just (atlasOwner owner)
+        && atlasTransversalCoverageSourceOwner result ==
+          (if atlasTransversalCoverageSourceOwner (atlasTransversalMapTransversal arrow) == Nothing
+           then Just (atlasOwner (chartAtlas owner))
+           else atlasTransversalCoverageSourceOwner (atlasTransversalMapTransversal arrow))
+        && TransposalCompatible (atlasTransversalTransposal result)
+        && atlasTransposalTargetOwner (atlasTransversalTransposal result) == Just (atlasOwner owner)
+        && atlasTransposalSourceOwner (atlasTransversalTransposal result) ==
+          (if atlasTransposalSourceOwner (atlasTransversalTransposal (atlasTransversalMapTransversal arrow)) == Nothing
+           then Just (atlasOwner (chartAtlas owner))
+           else atlasTransposalSourceOwner (atlasTransversalTransposal (atlasTransversalMapTransversal arrow)))} @-}
+observedFrom :: Atlas a s d o f
+  -> (forall object. PageElement s object -> d object -> Maybe (ChartedDatum a s d object))
+  -> (forall object. PageElement s object -> ChartedDatum a s d object -> ())
+  -> AtlasTransversalMap source
+       (AtlasObject (ConstructedAtlasScope ChartedDatum a s d) s (ChartedDatum a s d))
+  -> AtlasTransversal source (AtlasObject a s d)
+observedFrom = chartHomEquivFrom
+
+"""
+
+CHARTER_LOWER_PUBLIC_GUARDS = {
+    'charter lower retains the entire executable composite': public_observation_guard(
+        CHARTER_LOWER_PUBLIC_SOURCE, "observedLower",
+        'result == composeAtlasTransversals', 'result /= composeAtlasTransversals'),
+    'charter lower retains coverage compatibility': public_observation_guard(
+        CHARTER_LOWER_PUBLIC_SOURCE, "observedLower",
+        '&& atlasTransversalCoverageCompatible result', '&& not (atlasTransversalCoverageCompatible result)'),
+    'charter lower retains the coverage target': public_observation_guard(
+        CHARTER_LOWER_PUBLIC_SOURCE, "observedLower",
+        '&& atlasTransversalCoverageTargetOwner result ==', '&& atlasTransversalCoverageTargetOwner result /='),
+    'charter lower retains the coverage source including identity fallback': public_observation_guard(
+        CHARTER_LOWER_PUBLIC_SOURCE, "observedLower",
+        '&& atlasTransversalCoverageSourceOwner result ==', '&& atlasTransversalCoverageSourceOwner result /='),
+    'charter lower retains native compatibility': public_observation_guard(
+        CHARTER_LOWER_PUBLIC_SOURCE, "observedLower",
+        '&& TransposalCompatible (atlasTransversalTransposal result)', '&& not (TransposalCompatible (atlasTransversalTransposal result))'),
+    'charter lower retains the native target': public_observation_guard(
+        CHARTER_LOWER_PUBLIC_SOURCE, "observedLower",
+        '&& atlasTransposalTargetOwner (atlasTransversalTransposal result) ==', '&& atlasTransposalTargetOwner (atlasTransversalTransposal result) /='),
+    'charter lower retains the native source including identity fallback': public_observation_guard(
+        CHARTER_LOWER_PUBLIC_SOURCE, "observedLower",
+        '&& atlasTransposalSourceOwner (atlasTransversalTransposal result) ==', '&& atlasTransposalSourceOwner (atlasTransversalTransposal result) /='),
+    'charter lower requires input coverage compatibility': public_observation_guard(
+        CHARTER_LOWER_PUBLIC_SOURCE, "observedLower",
+        'atlasTransversalCoverageCompatible (atlasTransversalMapTransversal arrow)', 'True'),
+    'charter lower requires input native compatibility': public_observation_guard(
+        CHARTER_LOWER_PUBLIC_SOURCE, "observedLower",
+        'TransposalCompatible (atlasTransversalTransposal (atlasTransversalMapTransversal arrow))', 'True'),
+    'charter lower requires the allocated coverage target': public_observation_guard(
+        CHARTER_LOWER_PUBLIC_SOURCE, "observedLower",
+        '(atlasTransversalCoverageTargetOwner (atlasTransversalMapTransversal arrow) == Nothing\n          || atlasTransversalCoverageTargetOwner (atlasTransversalMapTransversal arrow) == Just (atlasOwner (chartAtlas owner)))', 'True'),
+    'charter lower requires the allocated native target': public_observation_guard(
+        CHARTER_LOWER_PUBLIC_SOURCE, "observedLower",
+        '(atlasTransposalTargetOwner (atlasTransversalTransposal (atlasTransversalMapTransversal arrow)) == Nothing\n          || atlasTransposalTargetOwner (atlasTransversalTransposal (atlasTransversalMapTransversal arrow)) == Just (atlasOwner (chartAtlas owner)))', 'True'),
+    'charter lower requires inverse evidence': public_observation_guard(
+        CHARTER_LOWER_PUBLIC_SOURCE, "observedLower",
+        'leftInverse:CounitLeftInverse a s d owner backward', 'leftInverse:(forall object. PageElement s object -> ChartedDatum a s d object -> ())'),
+    'charter hom inverse retains the entire executable composite': public_observation_guard(
+        CHARTER_LOWER_PUBLIC_SOURCE, "observedFrom",
+        'result == composeAtlasTransversals', 'result /= composeAtlasTransversals'),
+    'charter hom inverse requires the allocated coverage target': public_observation_guard(
+        CHARTER_LOWER_PUBLIC_SOURCE, "observedFrom",
+        '(atlasTransversalCoverageTargetOwner (atlasTransversalMapTransversal arrow) == Nothing\n          || atlasTransversalCoverageTargetOwner (atlasTransversalMapTransversal arrow) == Just (atlasOwner (chartAtlas owner)))', 'True'),
+    'charter hom inverse requires the allocated native target': public_observation_guard(
+        CHARTER_LOWER_PUBLIC_SOURCE, "observedFrom",
+        '(atlasTransposalTargetOwner (atlasTransversalTransposal (atlasTransversalMapTransversal arrow)) == Nothing\n          || atlasTransposalTargetOwner (atlasTransversalTransposal (atlasTransversalMapTransversal arrow)) == Just (atlasOwner (chartAtlas owner)))', 'True'),
+    'charter hom inverse requires inverse evidence': public_observation_guard(
+        CHARTER_LOWER_PUBLIC_SOURCE, "observedFrom",
+        'leftInverse:CounitLeftInverse a s d owner backward', 'leftInverse:(forall object. PageElement s object -> ChartedDatum a s d object -> ())'),
 }
 
 CHARTER_COUNIT_NORMALIZED_PUBLIC_SOURCE = r"""
@@ -8477,15 +9747,16 @@ CHARTER_COUNIT_ORDERED_DATA_PUBLIC_SOURCE = r"""
 {-@ LIQUID "--ple" @-}
 {-@ LIQUID "--higherorder" @-}
 module CharterCounitOrderedDataPublicGuard where
-import Atlas (Atlas, AtlasObject, atlasAcceptsDatum, atlasWitness)
-import Atlas.Witness (AtlasObjectPaginationScope)
+import Atlas (Atlas, AtlasWitness, atlasOwner, atlasWitnessOwner, AtlasObject, atlasAcceptsDatum, atlasWitness)
+import Atlas.Witness (AtlasObjectPaginationScope, atlasWitnessElementValid)
+import AtlasExtent (cellTraceValid)
 import Atlas.Construction (ConstructedAtlasScope)
 import Atlas.Morphism.Data (mapAtlasMorphismActionData)
 import Atlas.Morphism.Index (atlasObjectEquality, atlasMorphismActionFor)
 import OrderedAtlasTransposal (mapOrderedAtlasTransposalData)
 import Charter.Allocation (chartAtlas)
 import Charter.Data (ChartedDatum, chartedCellDataValue)
-import Charter.Counit (chartCounitAction, chartCounitOrdered, chartCounitOrderedDataAgrees)
+import Charter.Counit (chartCounitAction, chartCounitOrdered, chartCounitOrderedDataAgrees, chartCounitOrderedDataFor)
 import PageElements.Structure (PageElement)
 
 {-@ observedOrderedData :: owner:Atlas a s d o f
@@ -8495,8 +9766,8 @@ import PageElements.Structure (PageElement)
       -> leftInverse:(forall object. source:PageElement s object
            -> datum:{ChartedDatum a s d object | atlasAcceptsDatum (chartAtlas owner) source datum}
            -> {backward source (chartedCellDataValue datum) == Just datum})
-      -> occurrence:PageElement (AtlasObjectPaginationScope
-           (AtlasObject (ConstructedAtlasScope ChartedDatum a s d) s (ChartedDatum a s d))) object
+      -> occurrence:{PageElement (AtlasObjectPaginationScope
+           (AtlasObject (ConstructedAtlasScope ChartedDatum a s d) s (ChartedDatum a s d))) object | atlasWitnessElementValid (atlasWitness (chartAtlas owner)) occurrence}
       -> {mapOrderedAtlasTransposalData (atlasWitness (chartAtlas owner))
             (chartCounitOrdered owner backward leftInverse) occurrence
            == mapAtlasMorphismActionData
@@ -8508,9 +9779,34 @@ observedOrderedData :: Atlas a s d o f
   -> PageElement (AtlasObjectPaginationScope
        (AtlasObject (ConstructedAtlasScope ChartedDatum a s d) s (ChartedDatum a s d))) object -> ()
 observedOrderedData = chartCounitOrderedDataAgrees
+
+{-@ observedOwnedData :: owner:Atlas a s d o f
+      -> backward:CounitBackward a s d owner
+      -> leftInverse:CounitLeftInverse a s d owner backward
+      -> witness:{AtlasWitness (AtlasObject (ConstructedAtlasScope ChartedDatum a s d) s (ChartedDatum a s d)) |
+           atlasWitnessOwner witness == atlasOwner (chartAtlas owner)}
+      -> source:{PageElement (AtlasObjectPaginationScope
+           (AtlasObject (ConstructedAtlasScope ChartedDatum a s d) s (ChartedDatum a s d))) object | atlasWitnessElementValid witness source}
+      -> {mapOrderedAtlasTransposalData witness (chartCounitOrdered owner backward leftInverse) source
+           == mapAtlasMorphismActionData
+                (atlasMorphismActionFor atlasObjectEquality atlasObjectEquality
+                  (chartCounitAction owner backward leftInverse)) source} @-}
+observedOwnedData :: Atlas a s d o f
+  -> (forall object. PageElement s object -> d object -> Maybe (ChartedDatum a s d object))
+  -> (forall object. PageElement s object -> ChartedDatum a s d object -> ())
+  -> AtlasWitness (AtlasObject (ConstructedAtlasScope ChartedDatum a s d) s (ChartedDatum a s d))
+  -> PageElement (AtlasObjectPaginationScope
+       (AtlasObject (ConstructedAtlasScope ChartedDatum a s d) s (ChartedDatum a s d))) object -> ()
+observedOwnedData = chartCounitOrderedDataFor
 """
 
 CHARTER_COUNIT_ORDERED_DATA_PUBLIC_GUARDS = {
+    "counit ordered data requires the complete witness owner": public_observation_guard(
+        CHARTER_COUNIT_ORDERED_DATA_PUBLIC_SOURCE, "observedOwnedData",
+        "atlasWitnessOwner witness == atlasOwner (chartAtlas owner)", "True"),
+    "counit ordered data retains its image with an owning witness": public_observation_guard(
+        CHARTER_COUNIT_ORDERED_DATA_PUBLIC_SOURCE, "observedOwnedData",
+        "== mapAtlasMorphismActionData", "/= mapAtlasMorphismActionData"),
     "counit ordered data retains its actual indexed primitive": public_observation_guard(
         CHARTER_COUNIT_ORDERED_DATA_PUBLIC_SOURCE, "observedOrderedData",
         "== mapAtlasMorphismActionData", "/= mapAtlasMorphismActionData"),
@@ -10050,6 +11346,7 @@ PRIMITIVE_MORPHISM_PUBLIC_SOURCE = r"""
 {-@ LIQUID "--higherorder" @-}
 module PrimitiveMorphismPublicGuard where
 import Atlas
+import Atlas.Morphism (normalizedActionObject)
 import qualified PageElements as Elements (pageElementTraceValid)
 import DomanialInsertion.Core (DomanialInsertion, applyInsertion, preimage)
 import PageElements.Structure
@@ -10123,12 +11420,12 @@ observedNormalizedAction = normalizeAtlasMorphismAction
 observedNormalizedObject :: AtlasMorphismAction m sa ta ss ts sd td so sf to tf
   -> PageElement ss object -> PageElement ts (AtlasMappedObject m object)
 observedNormalizedObject action source =
-  normalizeAtlasMorphismActionRetains action source `seq`
+  normalizedActionObject action source `seq`
     mapAtlasMorphismActionObject (normalizeAtlasMorphismAction action) source
 
 {-@ opaque-reflect observedNormalizedComponent @-}
 {-@ observedNormalizedComponent :: action:AtlasMorphismAction m sa ta ss ts sd td so sf to tf
-      -> source:PageElement ss object
+      -> source:{PageElement ss object | MorphismCellValid (atlasMorphismSource action) source}
       -> {insertion:DomanialInsertion
            ({datum:sd object | atlasAcceptsDatum (atlasMorphismSource action) source datum})
            ({datum:td (AtlasMappedObject m object) |
@@ -10144,7 +11441,7 @@ observedNormalizedComponent action source =
 
 
 {-@ observedAcceptedForward :: action:AtlasMorphismAction m sa ta ss ts sd td so sf to tf
-      -> source:PageElement ss object
+      -> source:{PageElement ss object | MorphismCellValid (atlasMorphismSource action) source}
       -> datum:{sd object | atlasAcceptsDatum (atlasMorphismSource action) source datum}
       -> {result:td (AtlasMappedObject m object) |
            atlasAcceptsDatum (atlasMorphismTarget action) (mapAtlasMorphismActionObject action source) result} @-}
@@ -10154,7 +11451,7 @@ observedAcceptedForward action source datum =
   applyInsertion (mapAtlasMorphismActionComponent action source) datum
 
 {-@ observedAcceptedInverse :: action:AtlasMorphismAction m sa ta ss ts sd td so sf to tf
-      -> source:PageElement ss object
+      -> source:{PageElement ss object | MorphismCellValid (atlasMorphismSource action) source}
       -> datum:{td (AtlasMappedObject m object) |
            atlasAcceptsDatum (atlasMorphismTarget action) (mapAtlasMorphismActionObject action source) datum}
       -> Maybe ({result:sd object | atlasAcceptsDatum (atlasMorphismSource action) source result}) @-}
@@ -10297,7 +11594,7 @@ proofGuard action source = mapAtlasMorphismActionObject (rebuildAction action) s
 """,
     'primitive morphism assembly retains its forward component': r"""
 {-@ proofGuard :: action:AtlasMorphismAction m sa ta ss ts sd td so sf to tf
-      -> source:PageElement ss object
+      -> source:{PageElement ss object | MorphismCellValid (atlasMorphismSource action) source}
       -> {applyInsertion (mapAtlasMorphismActionComponent (rebuildAction action) source) /= applyInsertion (mapAtlasMorphismActionComponent action source)} @-}
 proofGuard :: AtlasMorphismAction m sa ta ss ts sd td so sf to tf
   -> PageElement ss object -> ()
@@ -10305,7 +11602,7 @@ proofGuard action source = mapAtlasMorphismActionComponent (rebuildAction action
 """,
     'primitive morphism assembly retains its entire partial inverse': r"""
 {-@ proofGuard :: action:AtlasMorphismAction m sa ta ss ts sd td so sf to tf
-      -> source:PageElement ss object
+      -> source:{PageElement ss object | MorphismCellValid (atlasMorphismSource action) source}
       -> {preimage (mapAtlasMorphismActionComponent (rebuildAction action) source) /= preimage (mapAtlasMorphismActionComponent action source)} @-}
 proofGuard :: AtlasMorphismAction m sa ta ss ts sd td so sf to tf
   -> PageElement ss object -> ()
@@ -10338,7 +11635,7 @@ proofGuard = observedNormalizedObject
 """,
     'primitive morphism normalization retains its forward component': r"""
 {-@ proofGuard :: action:AtlasMorphismAction m sa ta ss ts sd td so sf to tf
-      -> source:PageElement ss object
+      -> source:{PageElement ss object | MorphismCellValid (atlasMorphismSource action) source}
       -> {applyInsertion (observedNormalizedComponent action source) /= applyInsertion (mapAtlasMorphismActionComponent action (normalizeAtlasElement (atlasMorphismSource action) source))} @-}
 proofGuard :: AtlasMorphismAction m sa ta ss ts sd td so sf to tf
   -> PageElement ss object -> ()
@@ -10346,7 +11643,7 @@ proofGuard action source = observedNormalizedComponent action source `seq` ()
 """,
     'primitive morphism normalization retains its entire partial inverse': r"""
 {-@ proofGuard :: action:AtlasMorphismAction m sa ta ss ts sd td so sf to tf
-      -> source:PageElement ss object
+      -> source:{PageElement ss object | MorphismCellValid (atlasMorphismSource action) source}
       -> {preimage (observedNormalizedComponent action source) /= preimage (mapAtlasMorphismActionComponent action (normalizeAtlasElement (atlasMorphismSource action) source))} @-}
 proofGuard :: AtlasMorphismAction m sa ta ss ts sd td so sf to tf
   -> PageElement ss object -> ()
@@ -10405,7 +11702,7 @@ proofGuard action _ source = observedValidObject action source
 
     'primitive morphism components reject unaccepted source data': r"""
 {-@ proofGuard :: action:AtlasMorphismAction m sa ta ss ts sd td so sf to tf
-      -> source:PageElement ss object -> datum:sd object
+      -> source:{PageElement ss object | MorphismCellValid (atlasMorphismSource action) source} -> datum:sd object
       -> {result:td (AtlasMappedObject m object) |
            atlasAcceptsDatum (atlasMorphismTarget action) (mapAtlasMorphismActionObject action source) result} @-}
 proofGuard :: AtlasMorphismAction m sa ta ss ts sd td so sf to tf
@@ -10414,7 +11711,7 @@ proofGuard = observedAcceptedForward
 """,
     'primitive morphism components retain target membership': r"""
 {-@ proofGuard :: action:AtlasMorphismAction m sa ta ss ts sd td so sf to tf
-      -> source:PageElement ss object
+      -> source:{PageElement ss object | MorphismCellValid (atlasMorphismSource action) source}
       -> datum:{sd object | atlasAcceptsDatum (atlasMorphismSource action) source datum}
       -> {result:td (AtlasMappedObject m object) |
            not (atlasAcceptsDatum (atlasMorphismTarget action) (mapAtlasMorphismActionObject action source) result)} @-}
@@ -10424,7 +11721,7 @@ proofGuard = observedAcceptedForward
 """,
     'primitive morphism inverse requires target membership': r"""
 {-@ proofGuard :: action:AtlasMorphismAction m sa ta ss ts sd td so sf to tf
-      -> source:PageElement ss object -> datum:td (AtlasMappedObject m object)
+      -> source:{PageElement ss object | MorphismCellValid (atlasMorphismSource action) source} -> datum:td (AtlasMappedObject m object)
       -> Maybe ({result:sd object | atlasAcceptsDatum (atlasMorphismSource action) source result}) @-}
 proofGuard :: AtlasMorphismAction m sa ta ss ts sd td so sf to tf
   -> PageElement ss object -> td (AtlasMappedObject m object) -> Maybe (sd object)
@@ -10432,7 +11729,7 @@ proofGuard = observedAcceptedInverse
 """,
     'primitive morphism inverse retains source membership': r"""
 {-@ proofGuard :: action:AtlasMorphismAction m sa ta ss ts sd td so sf to tf
-      -> source:PageElement ss object
+      -> source:{PageElement ss object | MorphismCellValid (atlasMorphismSource action) source}
       -> datum:{td (AtlasMappedObject m object) |
            atlasAcceptsDatum (atlasMorphismTarget action) (mapAtlasMorphismActionObject action source) datum}
       -> {result:Bool | result} @-}
@@ -10444,7 +11741,7 @@ proofGuard action source datum = case observedAcceptedInverse action source datu
 """,
     'primitive morphism components cannot use an unrelated target owner': r"""
 {-@ proofGuard :: action:AtlasMorphismAction m sa ta ss ts sd td so sf to tf
-      -> other:Atlas ta ts td to tf -> source:PageElement ss object
+      -> other:Atlas ta ts td to tf -> source:{PageElement ss object | MorphismCellValid (atlasMorphismSource action) source}
       -> datum:{sd object | atlasAcceptsDatum (atlasMorphismSource action) source datum}
       -> {result:td (AtlasMappedObject m object) |
            atlasAcceptsDatum other (mapAtlasMorphismActionObject action source) result} @-}
@@ -10454,6 +11751,18 @@ proofGuard action _ = observedAcceptedForward action
 """,
 
 }
+PRIMITIVE_MORPHISM_PUBLIC_GUARDS.update({
+    "primitive morphism components require a valid source occurrence": public_observation_guard(
+        PRIMITIVE_MORPHISM_PUBLIC_SOURCE, "observedAcceptedForward",
+        "MorphismCellValid (atlasMorphismSource action) source", "True"),
+    "primitive morphism inverse requires a valid source occurrence": public_observation_guard(
+        PRIMITIVE_MORPHISM_PUBLIC_SOURCE, "observedAcceptedInverse",
+        "MorphismCellValid (atlasMorphismSource action) source", "True"),
+    "primitive morphism normalization requires a valid component occurrence": public_observation_guard(
+        PRIMITIVE_MORPHISM_PUBLIC_SOURCE, "observedNormalizedComponent",
+        "MorphismCellValid (atlasMorphismSource action) source", "True"),
+})
+
 def primitive_naturality_domain_guard(drop_validity=False):
     """Keep the naturality conclusion; remove exactly one owning-domain premise."""
     source = PRIMITIVE_MORPHISM_PUBLIC_SOURCE
@@ -12334,7 +13643,7 @@ proofGuard = observedPagination
 """,
 }
 
-def run(pattern=None, interface_dir=None, batch_size=1):
+def run(pattern=None, interface_dir=None, batch_size=8, dry_run=False):
     if batch_size < 1:
         raise SystemExit("Batch size must be positive")
     if interface_dir is not None and not Path(interface_dir).is_dir():
@@ -12347,11 +13656,12 @@ def run(pattern=None, interface_dir=None, batch_size=1):
         raise SystemExit("Build the library with -fliquid before checking proof guards")
     project = os.environ.get("CABAL_PROJECT", "cabal.project")
     checked = 0
+    compiler_calls = 0
     with tempfile.TemporaryDirectory(prefix="datra-proof-guards-") as directory:
         temporary = Path(directory)
         target = temporary / "LiquidInternal.hs"
         command = ["cabal", f"--project-file={project}", "exec", "-fliquid", "--", "ghc",
-                   "-v0", "-c", "-fforce-recomp", "-DDATRA_LIQUID",
+                   "-v0", "-c", "-fno-code", "-fforce-recomp", "-DDATRA_LIQUID",
                    "-hide-all-packages",
                    "-this-unit-id", library["id"],
                    "-i" + str(Path(library["dist-dir"]) / "build")]
@@ -12361,28 +13671,37 @@ def run(pattern=None, interface_dir=None, batch_size=1):
         for dependency in library["depends"]:
             command.extend(["-package-id", dependency])
         def check_group(source, guards):
-            nonlocal checked
+            nonlocal checked, compiler_calls
             source = re.sub(r'#include "[^"]*LiquidPlugin.h"',
                             f'#include "{HASKELL / "src/DatraCore/LiquidPlugin.h"}"',
                             source)
             selected = [(description, guard) for description, guard in guards.items()
                         if not pattern or re.search(pattern, description)]
-            # Public fixtures use only the checked facade. Keep production-module
-            # mutations and tests with extra declarations isolated as before.
-            can_batch = (batch_size > 1 and len(selected) > 1
-                         and re.search(r"^module\s+\w*Public\w*Guard\s+where", source, re.M)
-                         and all(independent_guard(guard) for _, guard in selected)
-                         and not re.search(r"\bproofGuard\b", source))
-            if can_batch:
+            batches = guard_batches(source, selected, batch_size)
+            baseline_required = any(batched for batched, _ in batches)
+            compiler_calls += len(batches) + baseline_required
+            if dry_run:
+                if selected:
+                    module = re.search(r"^module\s+([\w.]+)", source, re.M)
+                    print(f"Would check {module[1] if module else 'fixture'}: {len(selected)} cases, "
+                          f"{len(batches) + baseline_required} compiler calls "
+                          f"({int(baseline_required)} separate positive baseline)")
+                    checked += len(selected)
+                return
+            # Production mutations and cases with extra declarations stay
+            # isolated. Every batched group first checks the unmodified fixture.
+            if baseline_required:
                 target.write_text(source)
+                start = time.monotonic()
                 baseline = subprocess.run(command + [str(target)], cwd=HASKELL,
                                           text=True, capture_output=True)
                 output = baseline.stdout + baseline.stderr
                 if baseline.returncode != 0 or "LIQUID: SAFE" not in output:
                     raise SystemExit(f"Public proof-guard baseline failed:\n{output}")
-                print("Passed public proof-guard baseline", flush=True)
-                for offset in range(0, len(selected), batch_size):
-                    cases = selected[offset:offset + batch_size]
+                print(f"Passed public proof-guard baseline in {time.monotonic() - start:.1f}s", flush=True)
+            for batched, cases in batches:
+                start = time.monotonic()
+                if batched:
                     text, spans = guard_batch(source, cases)
                     target.write_text(text)
                     result = subprocess.run(command + [str(target)], cwd=HASKELL,
@@ -12394,17 +13713,17 @@ def run(pattern=None, interface_dir=None, batch_size=1):
                     for description, _ in cases:
                         print(f"Rejected false law: {description}", flush=True)
                         checked += 1
-                return
-            for description, guard in selected:
+                    print(f"Batch completed in {time.monotonic() - start:.1f}s", flush=True)
+                    continue
+                description, guard = cases[0]
                 target.write_text(source + "\n" + guard)
                 result = subprocess.run(command + [str(target)], cwd=HASKELL,
                                         text=True, capture_output=True)
                 output = result.stdout + result.stderr
-                error_lines = re.findall(re.escape(str(target)) + r":(\d+):\d+: error:", output)
                 guard_start_line = source.count("\n") + 2
-                if (result.returncode == 0 or "Liquid Type Mismatch" not in output
-                        or not error_lines
-                        or any(int(line) < guard_start_line for line in error_lines)):
+                guard_end_line = guard_start_line + guard.count("\n")
+                if not batch_rejected(result.returncode, output, target,
+                                      [(description, guard_start_line, guard_end_line)]):
                     raise SystemExit(f"Proof guard did not produce the required rejection: {description}\n{output}")
                 print(f"Rejected false law: {description}")
                 checked += 1
@@ -12493,10 +13812,23 @@ def run(pattern=None, interface_dir=None, batch_size=1):
         check_group(PRIMITIVE_DATA_IMAGE_PUBLIC_SOURCE, PRIMITIVE_DATA_IMAGE_PUBLIC_GUARDS)
         check_group(INDEXED_ORDERED_PUBLIC_SOURCE, INDEXED_ORDERED_PUBLIC_GUARDS)
         check_group(IDENTITY_OBSERVATION_PUBLIC_SOURCE, IDENTITY_OBSERVATION_PUBLIC_GUARDS)
+        check_group(ATLAS_MAP_OWNER_AGREEMENT_PUBLIC_SOURCE, ATLAS_MAP_OWNER_AGREEMENT_PUBLIC_GUARDS)
+        check_group(CHARTER_UNIT_COMPONENT_PUBLIC_SOURCE, CHARTER_UNIT_COMPONENT_PUBLIC_GUARDS)
+        check_group(CHARTER_UNIT_ACTION_PUBLIC_SOURCE, CHARTER_UNIT_ACTION_PUBLIC_GUARDS)
+        check_group(TRANSPOSAL_RELABEL_PUBLIC_SOURCE, TRANSPOSAL_RELABEL_PUBLIC_GUARDS)
+        check_group(CHARTER_UNIT_ORDERED_PUBLIC_SOURCE, CHARTER_UNIT_ORDERED_PUBLIC_GUARDS)
+        check_group(ACCEPTED_INSERTION_PUBLIC_SOURCE, ACCEPTED_INSERTION_PUBLIC_GUARDS)
+        check_group(IDENTITY_PAYLOAD_PUBLIC_SOURCE, IDENTITY_PAYLOAD_PUBLIC_GUARDS)
+        check_group(ATLAS_MAP_INDEX_PUBLIC_SOURCE, ATLAS_MAP_INDEX_PUBLIC_GUARDS)
+        check_group(CHARTER_UNIT_IMAGE_PUBLIC_SOURCE, CHARTER_UNIT_IMAGE_PUBLIC_GUARDS)
+        check_group(CHARTER_UNIT_COVERED_PUBLIC_SOURCE, CHARTER_UNIT_COVERED_PUBLIC_GUARDS)
+        check_group(CHARTER_UNIT_ASSEMBLY_PUBLIC_SOURCE, CHARTER_UNIT_ASSEMBLY_PUBLIC_GUARDS)
         check_group(CHARTER_COUNIT_IMAGE_PUBLIC_SOURCE, CHARTER_COUNIT_IMAGE_PUBLIC_GUARDS)
         check_group(COVERED_OBSERVATION_PUBLIC_SOURCE, COVERED_OBSERVATION_PUBLIC_GUARDS)
         check_group(COVERED_MORPHISM_APPLICATION_PUBLIC_SOURCE, COVERED_MORPHISM_APPLICATION_PUBLIC_GUARDS)
         check_group(TRANSVERSAL_IMAGE_NORMALIZATION_PUBLIC_SOURCE, TRANSVERSAL_IMAGE_NORMALIZATION_PUBLIC_GUARDS)
+        check_group(CHARTER_COUNIT_ASSEMBLY_PUBLIC_SOURCE, CHARTER_COUNIT_ASSEMBLY_PUBLIC_GUARDS)
+        check_group(CHARTER_LOWER_PUBLIC_SOURCE, CHARTER_LOWER_PUBLIC_GUARDS)
         check_group(CHARTER_COUNIT_NORMALIZED_PUBLIC_SOURCE, CHARTER_COUNIT_NORMALIZED_PUBLIC_GUARDS)
         check_group(CHARTER_COUNIT_ORDERED_DATA_PUBLIC_SOURCE, CHARTER_COUNIT_ORDERED_DATA_PUBLIC_GUARDS)
         check_group(CHARTER_COUNIT_COVERAGE_PUBLIC_SOURCE, CHARTER_COUNIT_COVERAGE_PUBLIC_GUARDS)
@@ -12677,6 +14009,11 @@ def run(pattern=None, interface_dir=None, batch_size=1):
         for source_path, description, guard, diagnostics in typing_guards:
             if pattern and not re.search(pattern, description):
                 continue
+            compiler_calls += 1
+            if dry_run:
+                print(f"Would check isolated type guard: {description}")
+                checked += 1
+                continue
             source = re.sub(r'#include "[^"]*LiquidPlugin.h"',
                             f'#include "{HASKELL / "src/DatraCore/LiquidPlugin.h"}"',
                             source_path.read_text() if isinstance(source_path, Path) else source_path)
@@ -12693,7 +14030,7 @@ def run(pattern=None, interface_dir=None, batch_size=1):
             checked += 1
     if checked == 0:
         raise SystemExit(f"No proof guards matched filter: {pattern!r}")
-    print(f"Checked {checked} proof guards")
+    print(f"{'Planned' if dry_run else 'Checked'} {checked} proof guards in {compiler_calls} compiler calls")
 
 
 if __name__ == "__main__":
@@ -12701,7 +14038,8 @@ if __name__ == "__main__":
     parser.add_argument("--filter", help="Run only guard descriptions matching this regular expression")
     parser.add_argument("--interface-dir", type=Path,
                         help="Prefer interfaces from a focused LiquidHaskell check")
-    parser.add_argument("--batch-size", type=int, default=1,
-                        help="Batch independent public guards, requiring a mismatch for every case (default: 1)")
+    parser.add_argument("--batch-size", type=int, default=8,
+                        help="Batch independent public guards, requiring a mismatch for every case (default: 8; 1 isolates all cases)")
+    parser.add_argument("--dry-run", action="store_true", help="Report selected cases and compiler calls without running checks")
     arguments = parser.parse_args()
-    run(arguments.filter, arguments.interface_dir, arguments.batch_size)
+    run(arguments.filter, arguments.interface_dir, arguments.batch_size, arguments.dry_run)

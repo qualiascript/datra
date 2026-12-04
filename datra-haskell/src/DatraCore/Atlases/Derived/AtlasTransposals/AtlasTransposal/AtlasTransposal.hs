@@ -315,7 +315,7 @@ atlasTransposalOwnersAssociativity third second first = Syntax.atlasTransposalOw
 {-@ opaque-reflect mapAtlasTransposalData @-}
 {-@ mapAtlasTransposalData :: witness:AtlasWitness source
       -> arrow:{AtlasTransposal source target | TransposalOwnedBy witness arrow}
-      -> occurrence:PageElement (AtlasObjectPaginationScope source) object
+      -> occurrence:{PageElement (AtlasObjectPaginationScope source) object | atlasWitnessElementValid witness occurrence}
       -> {image:AtlasMorphismImage (AtlasObjectAtlasScope source) (AtlasObjectAtlasScope target)
            (AtlasObjectPaginationScope source) (AtlasObjectPaginationScope target)
            (AtlasObjectCellData source) (AtlasObjectCellData target) object |

@@ -66,8 +66,9 @@ import AtlasCoveredPageElement
 import AtlasTransversal.Image
   ( TransversalImage (..), transversalImageFor, withTransversalImage
   , transversalImageCovered, transversalImageCoveredFor )
+import Atlas.Morphism.Index (atlasObjectEquality)
 import Atlas.Materialization (homTargetOwner)
-import Atlas.Witness (AtlasOwner)
+import Atlas.Witness (AtlasOwner, atlasWitnessElementValid)
 import AtlasTransposal
   (AtlasTransposal, AtlasTransposalElement, atlasTransposalSourceOwner, atlasTransposalTargetOwner, atlasTransposalTargetWitness,
    mapAtlasHomObject, composeAtlasTransposals, atlasTransposalCompositionOwners,
@@ -222,7 +223,7 @@ atlasTransversal
        (AtlasObject sourceAtlasScope sourceScope sourceCellData)
        (AtlasObject targetAtlasScope targetScope targetCellData)
 atlasTransversal sourceAtlas targetAtlas ordered preservesCoverage =
-  PrimitiveAtlasTransversal (TransversalAction AtlasObjectEquality AtlasObjectEquality sourceAtlas targetAtlas ordered preservesCoverage)
+  PrimitiveAtlasTransversal (TransversalAction atlasObjectEquality atlasObjectEquality sourceAtlas targetAtlas ordered preservesCoverage)
 
 -- | Forget the coverage condition while retaining injectivity and order.
 {-@ reflect atlasTransversalOrderedTransposal @-}
@@ -950,7 +951,7 @@ mapAtlasTransversalArrow sourceWitness transversal =
 -- | Apply the included arrow to a cell and its dependent datum.
 {-@ mapAtlasTransversalData :: witness:AtlasWitness source
       -> arrow:{AtlasTransversal source target | TransposalOwnedBy witness (atlasTransversalTransposal arrow)}
-      -> occurrence:PageElement (AtlasObjectPaginationScope source) object
+      -> occurrence:{PageElement (AtlasObjectPaginationScope source) object | atlasWitnessElementValid witness occurrence}
       -> {image:AtlasMorphismImage (AtlasObjectAtlasScope source) (AtlasObjectAtlasScope target)
            (AtlasObjectPaginationScope source) (AtlasObjectPaginationScope target)
            (AtlasObjectCellData source) (AtlasObjectCellData target) object |

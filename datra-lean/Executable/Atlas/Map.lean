@@ -11,6 +11,35 @@ structure AtlasMap (X : Atlas) where
   coversExtent : (datum : X.cellData extent.val.cell) →
     {w : X.CoverageWitness // w.Valid ∧ X.coverageWitnessCovers extent datum w = true}
 
+/-- The executable wrapper retains the raw membership action as well as its
+coverage law on the accepted carrier. -/
+structure RawAtlasMap where
+  owner : RawAtlasOwner
+  value : AtlasMap owner.toAtlas
+
+/-- Revealing a phantom object index leaves the entire stored owner and
+coverage payload unchanged. -/
+-- ALIGN: ATLAS-MAP-INDEX.
+def RawAtlasMap.forIndices (value : RawAtlasMap) : RawAtlasMap := value
+
+theorem RawAtlasMap.forIndices_retains (value : RawAtlasMap) :
+    value.forIndices = value ∧ value.forIndices.owner = value.owner := ⟨rfl, rfl⟩
+
+-- ALIGN: ATLAS-MAP-OWNER-AGREEMENT.
+theorem RawAtlasMap.owner_agrees (value : RawAtlasMap) (owner : RawAtlasOwner)
+    (sameOwner : value.owner = owner) (source : PageElement value.owner.pagination.pages) :
+    value.owner.pagination.pages.traceValid source = owner.pagination.pages.traceValid source ∧
+      HEq (value.owner.accepts source) (owner.accepts (sameOwner ▸ source)) := by
+  subst owner
+  exact ⟨rfl, HEq.rfl⟩
+
+-- ALIGN: ATLAS-MAP-COVERAGE-OWNER-AGREEMENT.
+theorem RawAtlasMap.coverage_agrees (value : RawAtlasMap) (owner : RawAtlasOwner)
+    (sameOwner : value.owner = owner) :
+    HEq value.owner.toAtlas.coverageWitnessCovers owner.toAtlas.coverageWitnessCovers := by
+  subst owner
+  rfl
+
 namespace AtlasMap
 variable {X : Atlas}
 

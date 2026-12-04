@@ -47,6 +47,7 @@ import Atlas
   , materializedImageSource, materializedImageSourceOwner, materializedImageTargetOwner
   )
 import AtlasCoveredPageElement (AtlasCoveredPageElement)
+import Atlas.Witness (atlasWitnessElementValid)
 import AtlasMap
   ( AtlasMap
   , AtlasMapHom
@@ -266,7 +267,8 @@ mapAtlasTransversalMapArrow sourceMap transversalMap =
 {-@ mapAtlasTransversalMapData :: sourceMap:AtlasMap source
       -> arrow:{AtlasTransversalMap source target |
            TransposalOwnedBy (atlasMapAtlas sourceMap) (atlasTransversalTransposal (atlasTransversalMapTransversal arrow))}
-      -> occurrence:PageElement (AtlasObjectPaginationScope source) object
+      -> occurrence:{PageElement (AtlasObjectPaginationScope source) object |
+           atlasWitnessElementValid (atlasMapAtlas sourceMap) occurrence}
       -> {image:AtlasMorphismImage (AtlasObjectAtlasScope source) (AtlasObjectAtlasScope target)
            (AtlasObjectPaginationScope source) (AtlasObjectPaginationScope target)
            (AtlasObjectCellData source) (AtlasObjectCellData target) object |

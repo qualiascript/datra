@@ -6,10 +6,56 @@ with the relevant Haskell boundaries and Lean definitions. It separates the kind
 of work needed from the manifest's conservative completion status. It does not
 resume implementation or certify the modules by a fresh compiler run.
 
-The inventory contains **42 aligned, 79 partial and 14 pending modules**, and
-**1,243 theorem correspondences**. This audit covers all **93 unfinished entries**.
+The inventory contains **49 aligned, 80 partial and 14 pending modules**, and
+**1,271 theorem correspondences**. This audit covers all **94 unfinished entries**.
 Counts are module counts, not percentages of effort or proof completion. Several
 entries are layers of the same abstraction and share one outstanding bridge.
+
+`Charter.Counit.Coverage`, `Charter.Counit.Transversal` and `Charter.Lower` are
+aligned after a declaration review and full LiquidHaskell checks (98, 27 and 39
+constraints). The cached-witness accessor and its private callback match
+`cachedCounitCachedWitness` and `cachedCounitCoverage_spec`; the pointwise
+application helper uses `applicationImageAt` and `cachedCounitMorphism_coverage`.
+The remaining exported image and coverage laws match their named Lean
+counterparts. `cachedCounit` models the final constructor, and
+`cachedCounit_interpretation` identifies it with the written counit.
+`cachedLower` models the complete lowering composite;
+`cachedCartographyHomEquiv_from` identifies it with the inverse of the written
+hom equivalence transported to the actual cached Atlas. The targeted Lean build,
+two public baselines, 29 counit/lowering rejection cases and six Charter runtime
+cases pass. The surrounding Charter assembly remains partial.
+
+`Charter.Unit.Component` is aligned after its complete 46-constraint check,
+11 public rejection cases, and declaration review of its value constructor,
+projection, insertion and reverse cache round trip. Lean proves both insertion
+directions after reindexing and models the full cached unit with its written
+interpretation. The runtime lift uses the checked value and reverse-round-trip
+helpers; all 28 selected Atlas, transposal and Charter core cases pass. The outer
+Haskell unit and morphism-map assemblies remain incomplete. Shared source-domain
+changes also require refreshing their downstream proof interfaces; an aligned
+module classification does not replace dependency-sensitive verification.
+
+`Charter.Unit.Action` is aligned after its full 161-constraint check, public
+baseline and 15 rejection cases. Its four exports match the cached unit's
+normalization, transport naturality, complete identity-indexed insertion and
+primitive morphism assembly. The shared `DomanialInsertion.Accepted` helpers preserve explicit accepted
+carrier predicates while reusing checked insertion operations; the page and
+naturality proofs supply the actual morphism constructor. Lean retains the full
+insertion composition and both inverse directions under its interpretation.
+All 66 selected downstream rejection cases and all six Charter core-runtime
+cases pass against the refreshed interfaces and library.
+
+`AtlasTransposal.Element.Reindex` and `Charter.Unit.Ordered` are aligned after
+complete eight- and 59-constraint checks, the targeted Lean build, two public
+baselines, 33 rejection cases and six Charter core-runtime cases. Relabeling
+preserves the complete normalized raw occurrence and transfers owning validity
+between equal paginations. The unit's raw inverse retains results on off-domain
+targets, while proving validity and the complete left inverse on owning inputs.
+Its checked ordered packet retains the exact action, inverse, native owners,
+compatibility and indexed data evaluation. Lean retains that same raw native
+construction and connects its object behavior to the certified unit. Runtime
+regressions check complete occurrence recovery and off-domain inverse behavior.
+The unit's outer coverage callback and final transversal assembly remain open.
 
 ## Classification
 
@@ -38,9 +84,9 @@ entries are layers of the same abstraction and share one outstanding bridge.
 
 | Manifest status | P | C | R | Total | Also M |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| partial | 64 | 15 | 0 | 79 | 0 |
+| partial | 65 | 15 | 0 | 80 | 0 |
 | pending | 3 | 6 | 5 | 14 | 14 |
-| **Total** | **67** | **21** | **5** | **93** | **14** |
+| **Total** | **68** | **21** | **5** | **94** | **14** |
 
 The P classification is deliberately provisional. A `partial` status does not
 identify a missing theorem, and an ALIGN marker is not evidence that every
@@ -177,7 +223,7 @@ gate, not a claim that every listed observation is currently absent.
 | [DomanialInclusion.Internal](../src/DatraCore/Atlases/Derived/Coalitions/DomanialInclusion/Internal.hs) | C | coaToDomInc and higher functor/hom-equivalence assembly are unannotated. Connect canonical-origin elimination to the checked primitive, then inverse/order/coverage/stable certificates and both hom maps. |
 | [DomanialInclusion.LiquidInternal](../src/DatraCore/Atlases/Derived/Coalitions/DomanialInclusion/LiquidInternal.hs) | P | The constant-origin and coalition insertion/equivalence helpers have checked contracts. Close their complete retained-owner/forward/inverse correspondence; the outer hom construction belongs to DomanialInclusion.Internal. |
 | [DataTransformation.Internal](../src/DatraCore/DataTransformations/DataTransformations/DataTransformation/Internal.hs) | C | The generic presheaf core and primitive natural constructor are checked. Finish symbolic Hom naturality/category and Yoneda-map wrapper contracts, retaining their actual presheaf actions through identity/composition. |
-| [Charter.Internal](../src/DatraCore/Atlases/Derived/Cartography/Charter/Internal.hs) | C | chartCounit still needs its outer exact-image coverage contract; chartMorphism/chartHom, unit, lift/lower and hom-equivalence assembly need their own contracts. Instantiate existing image/owner lemmas instead of assuming checked lower helpers certify these callers. |
+| [Charter.Internal](../src/DatraCore/Atlases/Derived/Cartography/Charter/Internal.hs) | C | The counit delegates to the aligned Charter.Counit.Transversal constructor; lowering and the inverse hom-map delegate to aligned Charter.Lower. chartMorphism/chartHom, unit, lift and remaining hom-equivalence assembly need their own contracts. Primitive component and data-image evaluation require valid owning occurrences; propagate that domain through all remaining assembly callbacks. The unit uses checked owner/coverage agreement, components, primitive morphism, raw inverse and native ordered assembly; its coverage callback and final transversal assembly still need contracts. Datum membership alone does not imply trace validity. |
 | [AtlasMerge.Resolution](../src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasMerge/Resolution.hs) | P | Native component resolution has checked trace/tag/page-position observations. Close all resolver correspondence and owning-input coverage needed by inclusion assembly. |
 | [AtlasSequence.Resolution](../src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/Resolution.hs) | P | Native sequence cell resolution has checked callbacks. Close full tag/member/trace observation and interpretation coverage before using it in member inclusions. |
 | [PageElements.TraceChain](../src/DatraCore/Atlases/Core/PageElements/TraceChain.hs) | P | Trace-chain construction, membership and transport helpers are checked. Close the complete scalar-trace/lookup interpretation; this is not certification of an arbitrary existential cell payload. |
@@ -193,7 +239,7 @@ gate, not a claim that every listed observation is currently absent.
 | [AtlasCoveredPageElement](../src/DatraCore/Atlases/Derived/AtlasDerived/AtlasCoveredPageElement/AtlasCoveredPageElement.hs) | P | The public covered-element interface preserves owning coverage and dependent input observations. Close its complete construction/elimination and normalization correspondence. |
 | [NaturalEncoding](../src/DatraCore/Atlases/Core/NaturalEncoding.hs) | P | Pair/unpair and list encode/decode laws are checked. Close the encoding inventory and ordinal integration; no change to the pairing algorithm identified. |
 | [Charter.Allocation](../src/DatraCore/Atlases/Derived/Cartography/Charter/Allocation.hs) | P | Generative allocation retains its presentation, owner and supplied data action. Close all allocation/observation correspondence used by the higher Charter assembly. |
-| [Charter.LiquidInternal](../src/DatraCore/Atlases/Derived/Cartography/Charter/LiquidInternal.hs) | P | chartCoverageWitness and chartAtlasMap have checked construction contracts. Close the exact owner, witness and public observation coverage; chartCounit is a different boundary. |
+| [Charter.Coverage](../src/DatraCore/Atlases/Derived/Cartography/Charter/Coverage.hs) | P | chartCoverageWitness and chartAtlasMap have checked construction contracts. Close the exact owner, witness and public observation coverage; chartCounit is a different boundary. |
 | [Atlas.Construction](../src/DatraCore/Atlases/Core/Atlas/Construction.hs) | P | Fixed recipes have a checked class-method construction contract. Close correspondence for the retained recipe/presentation and its consumers. |
 | [PageElements.Construction](../src/DatraCore/Atlases/Core/PageElements/Construction.hs) | P | The class method has a checked fixed-folio contract. Close the public allocation/retained-folio correspondence. |
 | [DomanialInclusion.Data](../src/DatraCore/Atlases/Derived/Coalitions/DomanialInclusion/Data.hs) | P | Constant carrier rank, raw decoder and identity insertion are checked. Close all forward/inverse observation coverage without silently filtering the original decoder. |
@@ -217,10 +263,11 @@ gate, not a claim that every listed observation is currently absent.
 | [Atlas.Materialization](../src/DatraCore/Atlases/Core/Atlas/Materialization.hs) | P | The public materializer retains structural source/target observations. Close complete facade correspondence under compatibility and source-owner agreement. |
 | [Atlas.Morphism.Data](../src/DatraCore/Atlases/Core/Atlas/Morphism/Data.hs) | P | Dependent images and accepted forward/inverse observations are checked. Close complete packet-retention and interpretation coverage; callers still need their accepted-input premises. |
 | [Atlas.Morphism](../src/DatraCore/Atlases/Core/Atlas/Morphism.hs) | P | The exposed primitive-action interface retains owners, callbacks and laws. Close facade observation coverage rather than bypassing it through LiquidInternal. |
-| [Charter.Counit](../src/DatraCore/Atlases/Derived/Cartography/Charter/Counit.hs) | P | The ordered counit, complete dependent image and cached coverage helpers are checked. Finish their application/owner transport proof as needed by chartCounit; this module's helpers do not certify the outer transversal constructor. |
+| [Charter.Counit](../src/DatraCore/Atlases/Derived/Cartography/Charter/Counit.hs) | P | The ordered counit, complete dependent image, cached coverage helpers and data evaluation with an owning witness are checked. Close the full observation/interpretation inventory; the application proof and outer constructor now have separate modules. |
 | [Atlas.Morphism.Index](../src/DatraCore/Atlases/Core/Atlas/Morphism/Index.hs) | P | Identity/type-equality transport retains complete values at matching carriers. Close all index-transport observations needed by dependent image assembly. |
 | [OrderedAtlasTransposal.Action](../src/DatraCore/Atlases/Derived/AtlasTransposals/OrderedAtlasTransposal/Action.hs) | P | The ordered-action wrapper has normalization and execution equations. Close complete forward/inverse/path and primitive-image observation coverage. |
-| [AtlasTransversal.Image](../src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransversal/Image.hs) | P | Covered application/index transport and exact image retention are checked. Finish source-owner observation across the transported counit input and connect the cached witness to that exact image in Charter.Internal. |
+| [AtlasTransversal.Image](../src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransversal/Image.hs) | P | Runtime image operations and exact payload retention are checked. Application/index observations have moved to AtlasTransversal.Image.Application so their edits do not invalidate the runtime transversal implementation. Close the remaining observation/interpretation inventory. |
+| [AtlasTransversal.Image.Application](../src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransversal/Image/Application.hs) | P | The separately checked application packet retains its indexed action, source, input and complete image. Close the declaration/interpretation review of its public observation equations. |
 
 ## Pending modules
 
@@ -247,8 +294,9 @@ was identified, not that the Lean implementation already exists.
 
 ## Dependency order and closure rules
 
-1. Close the current Charter exact-image/source-owner proof and the outer
-   counit contract, then Charter's remaining maps, unit and hom equivalence.
+1. Close Charter's remaining maps, unit and hom equivalence using the checked
+   counit and lowering contracts. Establish valid owning occurrences at the
+   component boundary before assembling the unit.
    Complete Dominion-inclusion assembly and its chained/ranked callers using
    the existing checked lower components.
 2. Resolve the core owning-payload gate and remaining pagination/morphism

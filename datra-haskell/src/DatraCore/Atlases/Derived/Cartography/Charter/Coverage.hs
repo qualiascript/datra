@@ -6,7 +6,7 @@
 {-@ LIQUID "--higherorder" @-}
 
 -- | Assemble cached coverage through the exposed allocation and data interfaces.
-module Charter.LiquidInternal (chartCoverageWitness, chartAtlasMap) where
+module Charter.Coverage (chartCoverageWitness, chartAtlasMap) where
 
 import Atlas
   ( Atlas, AtlasObject, atlasOwner, atlasWitnessOwner, normalizeAtlasElement

@@ -64,7 +64,7 @@ import Atlas
   , atlasPageElements
   , atlasWitness
   )
-import Atlas.Witness (AtlasObjectEquality (..), AtlasOwner, AtlasObjectAtlasScope, atlasOwner, atlasWitnessOwner)
+import Atlas.Witness (AtlasObjectEquality (..), AtlasOwner, AtlasObjectAtlasScope, atlasOwner, atlasWitnessOwner, atlasWitnessElementValid)
 import AtlasTransposal.Element (TransposalElementData, transposalElementSource, transposalWitnessElementValid)
 import Atlas.Materialization (homTargetOwner)
 import AtlasTransposal
@@ -949,7 +949,7 @@ mapStableAtlasTransversalArrow sourceWitness stable =
 
 {-@ mapStableAtlasTransversalData :: witness:AtlasWitness source
       -> arrow:{StableAtlasTransversal source target | TransposalOwnedBy witness (stableAtlasTransversalTransposal arrow)}
-      -> occurrence:PageElement (AtlasObjectPaginationScope source) object
+      -> occurrence:{PageElement (AtlasObjectPaginationScope source) object | atlasWitnessElementValid witness occurrence}
       -> {image:AtlasMorphismImage (AtlasObjectAtlasScope source) (AtlasObjectAtlasScope target)
            (AtlasObjectPaginationScope source) (AtlasObjectPaginationScope target)
            (AtlasObjectCellData source) (AtlasObjectCellData target) object |

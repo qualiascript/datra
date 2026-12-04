@@ -64,6 +64,7 @@ library
         Consolidation.Reindex
         Consolidation.Endpoints
         DomanialInsertion.Core
+        DomanialInsertion.Accepted
         Folio.Presentation
         Folio.Assembly
         PageElements.Structure
@@ -73,7 +74,18 @@ library
         DataTransformation.Core
         Charter.Data
         Charter.Allocation
+        Charter.Coverage
+        Charter.Unit.Image
+        Charter.Unit.Coverage
+        Charter.Unit.Transversal
         Charter.Counit
+        Charter.Counit.Coverage
+        Charter.Counit.Transversal
+        Charter.Lower
+        Charter.Unit.Component
+        Charter.Unit.Action
+        Charter.Unit.Ordered
+        AtlasTransposal.Element.Reindex
         AtlasMerge.Data
         AtlasMerge.Assembly
         AtlasSequence.Data
@@ -176,6 +188,7 @@ library
         AtlasHorizontalSum
         AtlasCoveredPageElement
         AtlasMap
+        AtlasMap.Index
         AtlasTransposal
         AtlasTransposal.Element
         AtlasTransposal.Action
@@ -202,6 +215,7 @@ library
         RankedDominionAtlas.Coalition
         AtlasTransversal
         AtlasTransversal.Image
+        AtlasTransversal.Image.Application
         AtlasTransversalMap
         Charter
         Coalition
@@ -260,7 +274,6 @@ library
         AtlasTransversal.Internal
         AtlasTransversalMap.Internal
         Charter.Internal
-        Charter.LiquidInternal
         Coalition.Internal
         Coalition.Element.Internal
         Coalition.Element.Data

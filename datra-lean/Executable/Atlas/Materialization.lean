@@ -69,6 +69,19 @@ theorem Morphism.sourceWitness_owner {X Y : Atlas} (morphism : Morphism X Y) :
   | identity => rfl
   | composite _ first _ ihFirst => exact ihFirst
 
+/-- A witness of the same complete owner has exactly the materialized source domain. -/
+-- ALIGN: ATLAS-MATERIALIZED-SOURCE-VALIDITY.
+theorem Morphism.sourceWitness_valid {X Y : Atlas} (morphism : Morphism X Y)
+    (witness : AtlasWitness) (sameOwner : atlasWitnessOwner witness = morphism.sourceOwner)
+    (source : PageElement witness.owner.pages) :
+    let owners : witness.owner = (Morphism.sourceWitness morphism).owner :=
+      congrArg AtlasOwner.value (sameOwner.trans morphism.sourceWitness_owner.symm)
+    witness.elementValid source = (Morphism.sourceWitness morphism).elementValid (owners ▸ source) := by
+  have sameWitness : witness = Morphism.sourceWitness morphism :=
+    AtlasWitness.owner_injective _ _ (sameOwner.trans morphism.sourceWitness_owner.symm)
+  subst witness
+  rfl
+
 def Hom.sourceWitness {X Y : Atlas} (source : AtlasWitness) : Hom X Y → AtlasWitness
   | .primitive operation => Morphism.sourceWitness operation
   | .identity => source

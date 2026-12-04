@@ -9,3 +9,5 @@ import Executable.Atlas.Charter
 import Executable.Atlas.Empty
 import Executable.Atlas.Merge.InclusionInterpretation
 import Executable.Atlas.Sequence.InclusionInterpretation
+
+import Executable.DomanialInsertionAccepted

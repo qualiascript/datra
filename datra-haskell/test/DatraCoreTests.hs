@@ -30,6 +30,8 @@ import qualified ChainedDominionAtlas.Coverage as ChainedCoverage
 import qualified ChainedDominionAtlas.Coalition as ChainedCoalition
 import qualified ChainedDominionAtlas.Data as ChainedData
 import Charter
+import qualified Charter.Unit.Ordered as CharterUnit
+import qualified Charter.Unit.Transversal as CharterUnitTransversal
 import Coalition
 import qualified Coalition.Element as CoalitionElement
 import qualified Consolidation.Ordered as Ordered
@@ -2992,6 +2994,24 @@ testCharter =
               case atlasTransposalPreimage rawCounit outside of
                 Nothing -> pure ()
                 Just _ -> fail "the counit object inverse accepted an invalid target"
+              let rawUnit = orderedAtlasTransposalTransposal (CharterUnit.chartUnitOrdered valueMap valueAtlas)
+                  unitSource = atlasTransposalElement witness extent
+                  unitTarget = mapAtlasTransposalObject rawUnit unitSource
+                  outsideTarget = mapAtlasTransposalObject rawUnit outside
+                  checkUnitInverse label target expected =
+                    case atlasTransposalPreimage rawUnit target of
+                      Nothing -> fail (label ++ ": missing raw inverse")
+                      Just recovered -> withAtlasTransposalElement recovered $ \actual ->
+                        withAtlasTransposalElement expected $ \original ->
+                          assert label
+                            (pageElementPage actual == pageElementPage original
+                              && pageElementPosition actual == pageElementPosition original
+                              && RawPageElement.pageElementTrace actual == RawPageElement.pageElementTrace original
+                              && RawPageElement.pageElementCell actual == RawPageElement.pageElementCell original)
+              checkUnitInverse "the unit object inverse recovers the complete valid occurrence" unitTarget unitSource
+              assert "the unit raw inverse regression uses an invalid target"
+                (not (atlasTransposalElementValid (atlasWitness (chartAtlas valueAtlas)) outsideTarget))
+              checkUnitInverse "the unit raw inverse retains off-domain normalization" outsideTarget outside
               case unrank chartedDom (rank chartedDom charted) of
                 Nothing -> fail "charted Dominion rank did not round-trip"
                 Just roundTripped ->
@@ -3003,6 +3023,33 @@ testCharter =
                 let TestCellData coveredValue = chartedCellDataValue datum
                 in assert "charted objects are Atlas maps"
                     (pageElementPage coveredElement == 0 && coveredValue == 7)
+              let counitCovered = mapAtlasTransversalCoveredPageElement counit (covers charted)
+              assert "the assembled counit certifies its complete covered output"
+                (coveredPageElementValid valueAtlas counitCovered)
+              let identityLower = chartHomEquivFrom valueAtlas (onePageChartInverse valueAtlas)
+                    (\_ _ -> ()) identityAtlasTransversalMap
+                  identityCovered = mapAtlasTransversalCoveredPageElement identityLower (covers charted)
+              assert "lowering identity stores coverage owners and covers the original Atlas"
+                (isJust (atlasTransversalCoverageSourceOwner identityLower)
+                  && isJust (atlasTransversalCoverageTargetOwner identityLower)
+                  && coveredPageElementValid valueAtlas identityCovered)
+              withAtlasCoveredPageElement identityCovered $ \target datum ->
+                assert "lowering identity preserves the complete counit output"
+                  (datum == TestCellData 7
+                    && pageElementPage target == pageElementPage extent
+                    && pageElementPosition target == pageElementPosition extent
+                    && RawPageElement.pageElementTrace target == RawPageElement.pageElementTrace extent
+                    && RawPageElement.pageElementCell target == RawPageElement.pageElementCell extent
+                    && coverageWitnessCovers valueAtlas target datum (atlasCoveredPageElementWitness identityCovered))
+              withAtlasCoveredPageElement counitCovered $ \target datum ->
+                let TestCellData result = datum
+                in assert "the assembled counit retains the projected datum and normalized occurrence"
+                    (result == 7
+                      && pageElementPage target == pageElementPage extent
+                      && pageElementPosition target == pageElementPosition extent
+                      && RawPageElement.pageElementTrace target == RawPageElement.pageElementTrace extent
+                      && RawPageElement.pageElementCell target == RawPageElement.pageElementCell extent
+                      && coverageWitnessCovers valueAtlas target datum (atlasCoveredPageElementWitness counitCovered))
               withAtlasMorphismImage
                 (mapAtlasTransversalData
                   (atlasWitness (chartAtlas valueAtlas))
@@ -3044,6 +3091,37 @@ testCharter =
                           applyInsertion component (TestCellData 7)
                     in assert "chartLower is inverse to chartLift on data"
                         (loweredValue == 7)
+              let originalCovered = atlasCoveredByWitness valueAtlas extent (TestCellData 7)
+                    (atlasMapCoversDatum valueMap extent (TestCellData 7))
+                  unit = CharterUnitTransversal.chartUnit valueMap
+                  unitCovered = mapAtlasTransversalCoveredPageElement unit originalCovered
+                  loweredCovered = mapAtlasTransversalCoveredPageElement lowered originalCovered
+              assert "the assembled unit retains its coverage owners and accepts its complete output"
+                (isJust (atlasTransversalCoverageSourceOwner unit)
+                  && isJust (atlasTransversalCoverageTargetOwner unit)
+                  && coveredPageElementValid (chartAtlas valueAtlas) unitCovered)
+              withAtlasCoveredPageElement unitCovered $ \target datum ->
+                let normalized = normalizeAtlasElement valueAtlas extent
+                in assert "the assembled unit covers the actual normalized occurrence and cached datum"
+                    (chartedCellDataValue datum == TestCellData 7
+                      && pageElementPage target == pageElementPage normalized
+                      && pageElementPosition target == pageElementPosition normalized
+                      && RawPageElement.pageElementTrace target == RawPageElement.pageElementTrace normalized
+                      && RawPageElement.pageElementCell target == RawPageElement.pageElementCell normalized
+                      && coverageWitnessCovers (chartAtlas valueAtlas) target datum
+                           (atlasCoveredPageElementWitness unitCovered))
+              assert "lowering a composed lifted arrow retains stored coverage owners"
+                (isJust (atlasTransversalCoverageSourceOwner lowered)
+                  && isJust (atlasTransversalCoverageTargetOwner lowered)
+                  && coveredPageElementValid valueAtlas loweredCovered)
+              withAtlasCoveredPageElement loweredCovered $ \target datum ->
+                assert "lowering a lifted arrow preserves covered data and its witness"
+                  (datum == TestCellData 7
+                    && pageElementPage target == pageElementPage extent
+                    && pageElementPosition target == pageElementPosition extent
+                    && RawPageElement.pageElementTrace target == RawPageElement.pageElementTrace extent
+                    && RawPageElement.pageElementCell target == RawPageElement.pageElementCell extent
+                    && coverageWitnessCovers valueAtlas target datum (atlasCoveredPageElementWitness loweredCovered))
 -- The intermediate even cell contains 2, but its final region contains only
 -- multiples of 4. The other branch contains odd numbers. This inverse obeys
 -- its left-inverse law while returning an arbitrary value outside its image.

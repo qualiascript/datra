@@ -20,7 +20,7 @@ import Atlas.Morphism.Data (mapAtlasHomData, mapAtlasMorphismActionData, primiti
 import Atlas.Materialization (materializeAtlasHom)
 import Atlas.Witness
   ( AtlasObjectEquality (..), AtlasObjectAtlasScope, AtlasObjectPaginationScope, AtlasObjectCellData
-  , AtlasWitness, atlasOwner, atlasWitnessOwner )
+  , AtlasWitness, atlasOwner, atlasWitnessOwner, atlasWitnessOwnerAgrees, atlasWitnessElementValid )
 import AtlasTransposal
   ( atlasTransposalFromAction, atlasTransposalElementLT, atlasTransposalSourceOwner, atlasTransposalTargetOwner
   , atlasTransposalSourceValid, atlasTransposalPathValid, atlasTransposalHom
@@ -149,7 +149,7 @@ orderedAtlasTransposalFromAction sourceWitness targetWitness action =
            TransposalOwnedBy witness (orderedAtlasTransposalTransposal arrow)
            && symbolicHomPrimitiveMorphism (atlasTransposalHom (orderedAtlasTransposalTransposal arrow))
                 == Just (atlasMorphism action)}
-      -> occurrence:PageElement (AtlasObjectPaginationScope source) object
+      -> occurrence:{PageElement (AtlasObjectPaginationScope source) object | atlasWitnessElementValid witness occurrence}
       -> {mapOrderedAtlasTransposalData witness arrow occurrence == mapAtlasMorphismActionData action occurrence} @-}
 orderedAtlasTransposalActionDataAgrees :: AtlasWitness source
   -> AtlasMorphismAction m (AtlasObjectAtlasScope source) (AtlasObjectAtlasScope target)
@@ -162,6 +162,8 @@ orderedAtlasTransposalActionDataAgrees witness action arrow occurrence =
       hom = atlasTransposalHom native
   in atlasTransposalHomOwned witness native `seq`
      materializeAtlasHom witness hom `seq`
+     atlasMorphism action `seq`
+     atlasWitnessOwnerAgrees witness (atlasMorphismSource action) occurrence `seq`
      primitiveMorphismDataAgrees action occurrence `seq`
      mapAtlasHomData witness hom occurrence `seq`
      mapAtlasTransposalData witness native occurrence `seq`

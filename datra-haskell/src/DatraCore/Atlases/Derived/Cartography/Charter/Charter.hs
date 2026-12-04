@@ -42,4 +42,4 @@ module Charter
 import Charter.Internal
 import Charter.Allocation
   ( chartAtlas, chartAtlasMembership, chartAtlasDataRank, chartAtlasDataMap, chartAtlasOriginRank )
-import Charter.LiquidInternal (chartCoverageWitness, chartAtlasMap)
+import Charter.Coverage (chartCoverageWitness, chartAtlasMap)

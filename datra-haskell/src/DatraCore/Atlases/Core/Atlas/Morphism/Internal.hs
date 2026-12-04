@@ -367,11 +367,12 @@ withIdentityAtlasMorphismAction owner useAction = useAction (identityAtlasMorphi
 
 -- | Recover the actual source independently of complete-action evaluation.
 -- ALIGN: ATLAS-MORPHISM-SOURCE-WITNESS.
+{-@ opaque-reflect atlasMorphismSourceWitness @-}
 {-@ atlasMorphismSourceWitness :: morphism:AtlasMorphism sa ta ss ts sd td
-      -> {witness:AtlasWitness (AtlasObject sa ss sd) |
+      -> {witness:AtlasWitnessData (AtlasObject sa ss sd) sa ss sd |
            atlasWitnessOwner witness == morphismSourceOwner morphism} @-}
 atlasMorphismSourceWitness :: forall sa ta ss ts sd td. AtlasMorphism sa ta ss ts sd td
-  -> AtlasWitness (AtlasObject sa ss sd)
+  -> AtlasWitnessData (AtlasObject sa ss sd) sa ss sd
 atlasMorphismSourceWitness morphism =
   (atlasMorphismSourceWitnessFor AtlasObjectEquality morphism :: AtlasWitnessData (AtlasObject sa ss sd) sa ss sd)
 

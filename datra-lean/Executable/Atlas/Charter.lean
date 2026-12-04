@@ -664,6 +664,68 @@ def cachedAtlasMap (X : Atlas) : AtlasMap (cachedAtlas X) :=
   AtlasMap.atlasMap (cachedAtlas X)
     (cachedCoverageWitness X (FolioData.ValidElement.originElement X.pages))
 
+-- ALIGN: CHARTER-UNIT-ALLOCATED-VALUE.
+def cachedUnitValue {X : Atlas} (value : AtlasMap X) (source : X.Element)
+    (datum : X.cellData source.val.cell) : IndexedCachedCellData X source.val.cell :=
+  (indexedCachedCellEquiv X source).symm
+    (chartCellData source datum
+      ⟨value.coversDatum source datum, (value.coversDatum_spec source datum).1⟩
+      (value.coversDatum_spec source datum).2)
+
+-- ALIGN: CHARTER-UNIT-PROJECTION.
+def cachedUnitPreimage {X : Atlas} (source : X.Element)
+    (datum : IndexedCachedCellData X source.val.cell) : Option (X.cellData source.val.cell) :=
+  some datum.val.value
+
+-- ALIGN: CHARTER-UNIT-ALLOCATED-COMPONENT.
+def cachedUnitComponent {X : Atlas} (value : AtlasMap X) (source : X.Element) :
+    DomanialInsertion (X.cellData source.val.cell) (IndexedCachedCellData X source.val.cell) where
+  map := cachedUnitValue value source
+  preimage := cachedUnitPreimage source
+  leftInverse _ := rfl
+
+/-- The identity-indexed assembly retains the complete component, including
+its partial inverse. The executable identity object map reduces to this index. -/
+-- ALIGN: CHARTER-UNIT-INDEXED-COMPONENT.
+def cachedUnitComponents {X : Atlas} (value : AtlasMap X) (source : X.Element) :
+    DomanialInsertion (X.cellData source.val.cell) (IndexedCachedCellData X source.val.cell) :=
+  (cachedUnitComponent value source).comp (DomanialInsertion.identity _)
+
+theorem cachedUnitComponents_eq {X : Atlas} (value : AtlasMap X) (source : X.Element) :
+    cachedUnitComponents value source = cachedUnitComponent value source :=
+  DomanialInsertion.comp_identity _
+
+-- ALIGN: CHARTER-UNIT-CACHE-ROUNDTRIP.
+theorem cachedUnitRoundTrip {X : Atlas} (value : AtlasMap X) (source : X.Element)
+    (datum : IndexedCachedCellData X source.val.cell) :
+    cachedUnitValue value source datum.val.value = datum := by
+  apply Subtype.ext
+  apply CachedCellData.ext
+  · exact (indexedCachedCellEquiv X source (cachedUnitValue value source datum.val.value)).property
+  · exact (indexedCachedCellEquiv X source datum).property
+  · rfl
+
+-- ALIGN: CHARTER-UNIT-CACHE-NORMALIZATION.
+theorem cachedUnitValue_normalize {X : Atlas} (value : AtlasMap X) (source : X.Element)
+    (datum : X.cellData source.val.cell) :
+    cachedUnitValue value source.normalize datum = cachedUnitValue value source datum := by
+  apply Subtype.ext
+  apply CachedCellData.ext (source := source)
+  · exact (indexedCachedCellEquiv X source (cachedUnitValue value source.normalize datum)).property
+  · exact (indexedCachedCellEquiv X source (cachedUnitValue value source datum)).property
+  · rfl
+
+-- ALIGN: CHARTER-UNIT-CACHE-NATURALITY.
+theorem cachedUnitValue_naturality {X : Atlas} (value : AtlasMap X)
+    {source target : X.Element} (arrow : source ⟶ target) (datum : X.cellData source.val.cell) :
+    (cachedUnitValue value target ((X.data.action.normalizedMap arrow).map datum)).val =
+      (cachedDataMap arrow (indexedCachedCellEquiv X source (cachedUnitValue value source datum))).val := by
+  apply CachedCellData.ext (source := target)
+  · exact (indexedCachedCellEquiv X target
+      (cachedUnitValue value target ((X.data.action.normalizedMap arrow).map datum))).property
+  · exact (cachedDataMap arrow (indexedCachedCellEquiv X source (cachedUnitValue value source datum))).property
+  · rfl
+
 /-- The canonical cached-data family fixes Charter's object construction. -/
 def dataConstruction : AtlasDataConstruction where
   object := cachedAtlas
@@ -1037,6 +1099,77 @@ theorem cachedCounitOrdered_data (X : Atlas)
       Atlas.Morphism.image (.primitive (cachedCounitMorphism X backward leftInverse).normalized) source := by
   exact (Atlas.Morphism.normalized_action_image (cachedCounitMorphism X backward leftInverse) source).symm
 
+/-- Witnesses retain the complete owner. Changing a witness with that owner
+does not change the ordered primitive's data evaluator. -/
+-- ALIGN: CHARTER-COUNIT-ORDERED-DATA-OWNER.
+theorem cachedCounitOrdered_data_owner (X : Atlas)
+    (backward : (source : X.Element) → X.cellData source.val.cell →
+      Option (IndexedCachedCellData X source.val.cell))
+    (leftInverse : ∀ source datum, backward source datum.val.value = some datum)
+    (witness : AtlasWitness)
+    (owns : atlasWitnessOwner witness = atlasOwner (cachedAtlas X)) (source : X.Element)
+    (observe : AtlasWitness → Atlas.Morphism.Image (cachedAtlas X) X source)
+    (canonical : observe (atlasWitness (cachedAtlas X)) =
+      (cachedCounitOrdered X backward leftInverse).underlying.hom.materialize.image source) :
+    observe witness =
+      Atlas.Morphism.image (.primitive (cachedCounitMorphism X backward leftInverse).normalized) source := by
+  rw [AtlasWitness.owner_injective witness (atlasWitness (cachedAtlas X)) owns]
+  exact canonical.trans (cachedCounitOrdered_data X backward leftInverse source)
+
+/-- The ordered evaluator and the primitive application retain the whole
+dependent image, including the produced datum. Proof recipe: apply the public
+application equation to the retained primitive, then identify both indices. -/
+-- ALIGN: CHARTER-COUNIT-COVERED-IMAGE.
+theorem cachedCounitCoveredImageAgrees (X : Atlas)
+    (backward : (source : X.Element) → X.cellData source.val.cell →
+      Option (IndexedCachedCellData X source.val.cell))
+    (leftInverse : ∀ source datum, backward source datum.val.value = some datum)
+    (input : (cachedAtlas X).CertifiedCoveredElement) :
+    Atlas.transversalImage (cachedCounitOrdered X backward leftInverse) input =
+      Atlas.applicationImage (Atlas.coveredMorphismApplication
+        (cachedCounitMorphism X backward leftInverse) input) := by
+  exact Atlas.orderedApplicationImageAgrees
+    (Atlas.coveredMorphismApplication (cachedCounitMorphism X backward leftInverse) input)
+    (cachedCounitOrdered X backward leftInverse) (fun _ => rfl)
+
+-- ALIGN: CHARTER-COUNIT-CACHED-WITNESS.
+def cachedCounitCachedWitness (X : Atlas) (input : (cachedAtlas X).CertifiedCoveredElement) :
+    X.CoverageWitness := cachedCounitCoverage X input.data.1 input.data.2
+
+/-- Reuse the cached source witness for the exact ordered image. -/
+-- ALIGN: CHARTER-COUNIT-COVERED-COVERAGE.
+def cachedCounitCoveredCoverage (X : Atlas)
+    (backward : (source : X.Element) → X.cellData source.val.cell →
+      Option (IndexedCachedCellData X source.val.cell))
+    (leftInverse : ∀ source datum, backward source datum.val.value = some datum)
+    (input : (cachedAtlas X).CertifiedCoveredElement) :
+    {w : X.CoverageWitness // w.Valid ∧
+      Atlas.transversalImageCovered (cachedCounitOrdered X backward leftInverse) input w = true} := by
+  refine ⟨cachedCounitCachedWitness X input, ?_, ?_⟩
+  · exact Atlas.coverageWitnessCovers_valid (cachedCounitCoverage_spec X input.data.1 input.data.2).2.1
+  · unfold Atlas.transversalImageCovered
+    rw [cachedCounitCoveredImageAgrees]
+    exact cachedCounitMorphism_coverage X backward leftInverse input.data.1 input.data.2
+
+-- ALIGN: CHARTER-COUNIT-CACHED-TRANSVERSAL.
+def cachedCounit (X : Atlas)
+    (backward : (source : X.Element) → X.cellData source.val.cell →
+      Option (IndexedCachedCellData X source.val.cell))
+    (leftInverse : ∀ source datum, backward source datum.val.value = some datum) :
+    Atlas.Transversal (cachedAtlas X) X :=
+  Atlas.atlasTransversal (cachedCounitOrdered X backward leftInverse)
+    (cachedCounitCoveredCoverage X backward leftInverse)
+
+/-- Lower through the actual cached counit, preserving the whole composite
+syntax and therefore its stored partial inverses and coverage action. -/
+-- ALIGN: CHARTER-LOWER-ASSEMBLY.
+def cachedLower {X Y : Atlas}
+    (backward : (source : Y.Element) → Y.cellData source.val.cell →
+      Option (IndexedCachedCellData Y source.val.cell))
+    (leftInverse : ∀ source datum, backward source datum.val.value = some datum)
+    (arrow : AtlasTransversalMap X (cachedAtlas Y)) : Atlas.Transversal X Y :=
+  Atlas.Transversal.comp (cachedCounit Y backward leftInverse) arrow.transversal
+
 -- ALIGN: CHARTER-COUNIT-ORDERED-INTERPRETATION.
 theorem cachedCounitOrderedAction_interpretation (X : Atlas)
     (backward : (source : X.Element) → X.cellData source.val.cell →
@@ -1234,6 +1367,21 @@ theorem forgetData_injective (X : Atlas) : Function.Injective (@forgetData X) :=
   subst other
   rfl
 
+def forgetCachedData {X : Atlas} (datum : (cachedAtlas X).DataElement) : X.DataElement :=
+  ⟨datum.1, datum.2.val.value⟩
+
+theorem forgetCachedData_injective (X : Atlas) : Function.Injective (@forgetCachedData X) := by
+  rintro ⟨source, datum⟩ ⟨target, other⟩ same
+  have cells := congrArg Sigma.fst same
+  change source = target at cells
+  subst target
+  have values := eq_of_heq (Sigma.mk.inj same).2
+  have dataEqual : datum = other := Subtype.ext (CachedCellData.ext
+    (indexedCachedCellEquiv X source datum).property
+    (indexedCachedCellEquiv X source other).property values)
+  subst other
+  rfl
+
 theorem chartHom_mapData {X Y : Atlas} (f : Atlas.Transversal X Y)
     (backward : (source : X.Element) → X.cellData source.val.cell → Option (IndexedCellData X source.val.cell))
     (leftInverse : ∀ source datum, backward source datum.val.value = some datum)
@@ -1330,6 +1478,224 @@ def unitMorphism {X : Atlas} (value : AtlasMap X) : PrimitiveAtlasMorphism X (ch
         (FolioData.ValidElement.normalizeArrow (FolioData.ValidElement.normalizeArrow arrow)))).map datum
     simp only [AtlasAction.normalizedMap_normalizeArrow]
 
+/-- Erasing the canonical cache identifies both directions of the actual
+allocated unit component with the covered-carrier unit. -/
+theorem cachedUnitComponent_reindex {X : Atlas} (value : AtlasMap X) (source : X.Element) :
+    (cachedUnitComponent value source).reindex (Equiv.refl _) (cachedIndexedCellEquiv X source) =
+      (unitMorphism value).component source := by
+  apply DomanialInsertion.ext
+  · funext datum
+    apply Subtype.ext
+    apply CellData.ext
+    rfl
+  · rfl
+
+-- ALIGN: CHARTER-UNIT-ALLOCATED-ACTION.
+def cachedUnitMorphism {X : Atlas} (value : AtlasMap X) :
+    PrimitiveAtlasMorphism X (cachedAtlas X) where
+  object := id
+  component := cachedUnitComponents value
+  arrow := fun arrow => FolioData.ValidElement.normalizeArrow (FolioData.ValidElement.normalizeArrow arrow)
+  naturality := by
+    intro source target arrow datum
+    apply Subtype.ext
+    apply CachedCellData.ext (source := target.normalize)
+    · exact (indexedCachedCellEquiv X target.normalize
+        ((cachedUnitComponent value target.normalize).map
+          ((X.data.action.normalizedMap arrow).map datum))).property
+    · exact (indexedCachedCellEquiv X target.normalize
+        (((cachedAtlas X).data.action.normalizedMap
+          (FolioData.ValidElement.normalizeArrow (FolioData.ValidElement.normalizeArrow arrow))).map
+            ((cachedUnitComponent value source.normalize).map datum))).property
+    · change (X.data.action.normalizedMap arrow).map datum =
+        (X.data.action.normalizedMap (FolioData.ValidElement.normalizeArrow
+          (FolioData.ValidElement.normalizeArrow (FolioData.ValidElement.normalizeArrow arrow)))).map datum
+      simp only [AtlasAction.normalizedMap_normalizeArrow]
+
+def cachedUnitComponentImage {X : Atlas} (value : AtlasMap X) (source : X.Element)
+    (datum : X.cellData source.val.cell) : (cachedAtlas X).DataElement :=
+  ⟨source, (cachedUnitComponents value source).map datum⟩
+
+-- ALIGN: CHARTER-UNIT-COMPONENT-IMAGE.
+theorem cachedUnitComponentImage_value {X : Atlas} (value : AtlasMap X) (source : X.Element)
+    (datum : X.cellData source.val.cell) :
+    cachedUnitComponentImage value source datum = ⟨source, cachedUnitValue value source datum⟩ := rfl
+
+-- ALIGN: CHARTER-UNIT-NORMALIZED-IMAGE.
+theorem cachedUnitMorphism_data {X : Atlas} (value : AtlasMap X) (source : X.Element)
+    (datum : X.cellData source.val.cell) :
+    Atlas.Morphism.mapData (.primitive (cachedUnitMorphism value)) ⟨source, datum⟩ =
+      ⟨source.normalize, cachedUnitValue value source datum⟩ := by
+  change (⟨source.normalize.normalize, cachedUnitValue value source.normalize datum⟩ :
+    (cachedAtlas X).DataElement) = _
+  apply Sigma.ext
+  · exact source.normalize_idempotent
+  · exact heq_of_eq (cachedUnitValue_normalize value source datum)
+
+-- ALIGN: CHARTER-UNIT-NORMALIZED-COVERAGE.
+def cachedUnitImageCoverage {X : Atlas} (value : AtlasMap X) (source : X.Element)
+    (datum : X.cellData source.val.cell) :
+    {w : (cachedAtlas X).CoverageWitness // w.Valid ∧
+      Atlas.transversalImageWitnessCovers (cachedAtlas X)
+        (Atlas.Morphism.mapData (.primitive (cachedUnitMorphism value)) ⟨source, datum⟩) w = true} := by
+  let witness := cachedCoverageWitness X source.normalize (cachedUnitValue value source datum)
+  refine ⟨witness.val, witness.property.1, ?_⟩
+  rw [cachedUnitMorphism_data]
+  exact witness.property.2
+
+-- ALIGN: CHARTER-UNIT-ALLOCATED-ELEMENTS.
+theorem cachedUnitElements (X : Atlas) (source : PageElement X.pages) :
+    (Atlas.mapTransposalMorphismElement (X := X) (Y := cachedAtlas X) id ⟨source⟩).source =
+      Atlas.normalizeElement (cachedAtlas X) source :=
+  PageElement.normalize_idempotent _ _ source
+
+-- ALIGN: CHARTER-UNIT-OBJECT-MAP.
+theorem cachedUnitObjectMap (X : Atlas) (source : Atlas.TransposalElementData X) :
+    Atlas.mapTransposalMorphismElement (X := X) (Y := cachedAtlas X) id source =
+      Atlas.TransposalElementData.relabel (X := X) (Y := cachedAtlas X) rfl source := by
+  apply Atlas.TransposalElementData.source_injective
+  exact cachedUnitElements X source.source
+
+-- ALIGN: CHARTER-UNIT-OBJECT-PREIMAGE.
+def cachedUnitObjectPreimage (X : Atlas) (target : Atlas.TransposalElementData (cachedAtlas X)) :
+    Option (Atlas.TransposalElementData X) :=
+  some (Atlas.TransposalElementData.relabel (X := cachedAtlas X) (Y := X) rfl target)
+
+theorem cachedUnitObjectPreimage_valid (X : Atlas)
+    (target : Atlas.TransposalElementData (cachedAtlas X)) (source : Atlas.TransposalElementData X)
+    (accepted : Atlas.TransposalElementData.valid (cachedAtlas X) target)
+    (found : cachedUnitObjectPreimage X target = some source) :
+    Atlas.TransposalElementData.valid X source ∧ source.source = target.source := by
+  cases Option.some.inj found
+  exact Atlas.TransposalElementData.relabel_valid (X := cachedAtlas X) (Y := X) rfl target accepted
+
+/-- On certified elements the raw inverse is exactly the identity insertion's
+lookup, while the raw definition also retains off-domain normalization. -/
+theorem cachedUnitObjectPreimage_ofElement (X : Atlas) (target : (cachedAtlas X).TransposalElement) :
+    cachedUnitObjectPreimage X (Atlas.TransposalElementData.ofElement target) =
+      some (Atlas.TransposalElementData.ofElement (X := X) target) := by
+  apply congrArg some
+  apply Atlas.TransposalElementData.source_injective
+  exact congrArg Subtype.val target.property
+
+-- ALIGN: CHARTER-UNIT-OBJECT-LEFT-INVERSE.
+theorem cachedUnitObjectLeftInverse (X : Atlas) (source : Atlas.TransposalElementData X)
+    (accepted : Atlas.TransposalElementData.valid X source) :
+    cachedUnitObjectPreimage X
+      (Atlas.mapTransposalMorphismElement (X := X) (Y := cachedAtlas X) id source) = some source := by
+  rw [cachedUnitObjectMap]
+  apply congrArg some
+  exact Atlas.TransposalElementData.relabel_roundTrip (X := X) (Y := cachedAtlas X) rfl source accepted
+
+-- ALIGN: CHARTER-UNIT-OBJECT-ORDER.
+theorem cachedUnitPreservesOrder (X : Atlas) (left right : Atlas.TransposalElementData X)
+    (leftValid : Atlas.TransposalElementData.valid X left)
+    (rightValid : Atlas.TransposalElementData.valid X right) :
+    PageElement.elementLT left.source right.source =
+      PageElement.elementLT
+        (Atlas.mapTransposalMorphismElement (X := X) (Y := cachedAtlas X) id left).source
+        (Atlas.mapTransposalMorphismElement (X := X) (Y := cachedAtlas X) id right).source := by
+  rw [cachedUnitObjectMap, cachedUnitObjectMap]
+  rw [(Atlas.TransposalElementData.relabel_valid (X := X) (Y := cachedAtlas X) rfl left leftValid).2,
+      (Atlas.TransposalElementData.relabel_valid (X := X) (Y := cachedAtlas X) rfl right rightValid).2]
+  rfl
+
+-- ALIGN: CHARTER-UNIT-ORDERED-ACTION.
+def cachedUnitOrderedAction {X : Atlas} (value : AtlasMap X) : Atlas.OrderedMorphismAction X (cachedAtlas X) where
+  morphism := cachedUnitMorphism value
+  object := id
+  objectMatches _ := rfl
+  preservesTrace _ accepted := accepted
+  backward := cachedUnitObjectPreimage X
+  backwardValid target source accepted found := (cachedUnitObjectPreimage_valid X target source accepted found).1
+  leftInverse := cachedUnitObjectLeftInverse X
+  preservesOrder left right leftValid rightValid ordered :=
+    (cachedUnitPreservesOrder X left right leftValid rightValid).symm.trans ordered
+
+def cachedUnitHom {X : Atlas} (value : AtlasMap X) : Atlas.Hom X (cachedAtlas X) :=
+  .primitive (.primitive (cachedUnitMorphism value))
+
+def cachedUnitTransposal {X : Atlas} (value : AtlasMap X) : Atlas.Transposal X (cachedAtlas X) where
+  hom := cachedUnitHom value
+  objectInsertion := DomanialInsertion.identity _
+  object_eq source := Subtype.ext ((source.val.normalize_idempotent.trans source.property).symm)
+
+def cachedUnitOrdered {X : Atlas} (value : AtlasMap X) : Atlas.OrderedTransposal X (cachedAtlas X) :=
+  .primitive (cachedUnitTransposal value) (fun _ _ h => h)
+
+-- ALIGN: CHARTER-UNIT-ORDERED-ASSEMBLY.
+def cachedUnitNative {X : Atlas} (value : AtlasMap X) :
+    Atlas.OwnedTransposalSyntax.Syntax X (cachedAtlas X) :=
+  (cachedUnitOrderedAction value).native
+
+theorem cachedUnitNative_retains {X : Atlas} (value : AtlasMap X) :
+    Atlas.OwnedTransposalSyntax.sourceOwner (cachedUnitNative value) = some (atlasOwner X) ∧
+      Atlas.OwnedTransposalSyntax.targetOwner (cachedUnitNative value) = some (atlasOwner (cachedAtlas X)) ∧
+      Atlas.OwnedTransposalSyntax.mapObject (cachedUnitNative value) =
+        Atlas.mapTransposalMorphismElement (X := X) (Y := cachedAtlas X) id ∧
+      TransposalPath.preimage (fun raw => raw.preimage) (cachedUnitNative value) =
+        cachedUnitObjectPreimage X :=
+  (cachedUnitOrderedAction value).native_retains
+
+theorem cachedUnitOrderedAction_agrees {X : Atlas} (value : AtlasMap X) :
+    (cachedUnitOrderedAction value).raw.Agrees (cachedUnitOrdered value).underlying.hom :=
+  (cachedUnitOrderedAction value).raw_agrees
+
+theorem cachedUnitOrdered_data {X : Atlas} (value : AtlasMap X) (source : X.Element) :
+    (cachedUnitOrdered value).underlying.hom.materialize.image source =
+      Atlas.Morphism.image (.primitive (cachedUnitMorphism value).normalized) source :=
+  (Atlas.Morphism.normalized_action_image (cachedUnitMorphism value) source).symm
+
+-- ALIGN: CHARTER-UNIT-ORDERED-DATA-OWNER.
+theorem cachedUnitOrdered_data_owner {X : Atlas} (value : AtlasMap X) (witness : AtlasWitness)
+    (owns : atlasWitnessOwner witness = atlasOwner X) (source : X.Element)
+    (observe : AtlasWitness → Atlas.Morphism.Image X (cachedAtlas X) source)
+    (canonical : observe (atlasWitness X) = (cachedUnitOrdered value).underlying.hom.materialize.image source) :
+    observe witness = Atlas.Morphism.image (.primitive (cachedUnitMorphism value).normalized) source := by
+  rw [AtlasWitness.owner_injective witness (atlasWitness X) owns]
+  exact canonical.trans (cachedUnitOrdered_data value source)
+
+-- ALIGN: CHARTER-UNIT-COVERED-IMAGE.
+theorem cachedUnitCoveredImageAgrees {X : Atlas} (value : AtlasMap X)
+    (input : X.CertifiedCoveredElement) :
+    Atlas.transversalImage (cachedUnitOrdered value) input =
+      Atlas.applicationImage (Atlas.coveredMorphismApplication (cachedUnitMorphism value) input) :=
+  Atlas.orderedApplicationImageAgrees
+    (Atlas.coveredMorphismApplication (cachedUnitMorphism value) input)
+    (cachedUnitOrdered value) (fun _ => rfl)
+
+-- ALIGN: CHARTER-UNIT-COVERED-WITNESS.
+def cachedUnitCoveredWitness {X : Atlas} (value : AtlasMap X) (input : X.CertifiedCoveredElement) :
+    (cachedAtlas X).CoverageWitness :=
+  (cachedUnitImageCoverage value input.data.1 input.data.2).val
+
+-- ALIGN: CHARTER-UNIT-COVERED-COVERAGE.
+def cachedUnitCoveredCoverage {X : Atlas} (value : AtlasMap X) (input : X.CertifiedCoveredElement) :
+    {w : (cachedAtlas X).CoverageWitness // w.Valid ∧
+      Atlas.transversalImageCovered (cachedUnitOrdered value) input w = true} := by
+  refine ⟨cachedUnitCoveredWitness value input, ?_, ?_⟩
+  · exact (cachedUnitImageCoverage value input.data.1 input.data.2).property.1
+  · unfold Atlas.transversalImageCovered
+    rw [cachedUnitCoveredImageAgrees]
+    exact (cachedUnitImageCoverage value input.data.1 input.data.2).property.2
+
+-- ALIGN: CHARTER-UNIT-CACHED-TRANSVERSAL.
+def cachedUnit {X : Atlas} (value : AtlasMap X) : Atlas.Transversal X (cachedAtlas X) :=
+  Atlas.atlasTransversal (cachedUnitOrdered value) (cachedUnitCoveredCoverage value)
+
+theorem cachedUnit_owners {X : Atlas} (value : AtlasMap X) :
+    (cachedUnit value).coverageSourceOwner = some (atlasOwner X) ∧
+      (cachedUnit value).coverageTargetOwner = some (atlasOwner (cachedAtlas X)) := ⟨rfl, rfl⟩
+
+-- ALIGN: CHARTER-UNIT-OWNER-ELIMINATION.
+def cachedUnitAt (value : RawAtlasMap) (owner : RawAtlasOwner) (same : value.owner = owner) :
+    Atlas.Transversal owner.toAtlas (cachedAtlas owner.toAtlas) := by
+  cases same
+  exact cachedUnit value.value
+
+theorem cachedUnitAt_retains (value : RawAtlasMap) :
+    cachedUnitAt value value.owner rfl = cachedUnit value.value := rfl
+
 def unitHom {X : Atlas} (value : AtlasMap X) : Atlas.Hom X (chartAtlas X) :=
   .primitive (.primitive (unitMorphism value))
 
@@ -1375,6 +1741,14 @@ theorem unitHom_page {X : Atlas} (value : AtlasMap X) (source : X.toSemantics.El
     (Atlas.TransposalElement.fromSemantics X source)
   change (Atlas.TransposalElement.fromSemantics (chartAtlas X) source).toSemantics =
     (unitHom value).finiteSemantics.Pa.obj (Atlas.TransposalElement.fromSemantics X source).toSemantics at page
+  simpa only [Atlas.TransposalElement.toSemantics_fromSemantics] using page.symm
+
+theorem cachedUnitHom_page {X : Atlas} (value : AtlasMap X) (source : X.toSemantics.El) :
+    (cachedUnitHom value).finiteSemantics.Pa.obj source = source := by
+  have page := (cachedUnitTransposal value).mapObject_interpretation
+    (Atlas.TransposalElement.fromSemantics X source)
+  change (Atlas.TransposalElement.fromSemantics (cachedAtlas X) source).toSemantics =
+    (cachedUnitHom value).finiteSemantics.Pa.obj (Atlas.TransposalElement.fromSemantics X source).toSemantics at page
   simpa only [Atlas.TransposalElement.toSemantics_fromSemantics] using page.symm
 
 theorem counitInsertion_value {X : Atlas} {source : X.Element}
@@ -1543,6 +1917,74 @@ theorem cachedCounitMorphism_interpretation (X : Atlas)
         (FolioData.ValidElement.normalize_fromFinite X.pages source.1)
     · rfl
 
+-- ALIGN: CHARTER-COUNIT-ARROW.
+theorem cachedCounit_interpretation (X : Atlas)
+    (backward : (source : X.Element) → X.cellData source.val.cell →
+      Option (IndexedCachedCellData X source.val.cell))
+    (leftInverse : ∀ source datum, backward source datum.val.value = some datum) :
+    (cachedCounit X backward leftInverse).toSemantics.val =
+      (cachedInterpretationIso X).hom ≫ Datra.Semantics.chartCounit X.toSemantics := by
+  change (cachedCounitOrdered X backward leftInverse).underlying.hom.finiteSemantics = _
+  rw [Atlas.Hom.finiteSemantics_materialize]
+  exact cachedCounitMorphism_interpretation X backward leftInverse
+
+-- ALIGN: CHARTER-LOWER-INTERPRETATION.
+theorem cachedLower_interpretation {X Y : Atlas}
+    (backward : (source : Y.Element) → Y.cellData source.val.cell →
+      Option (IndexedCachedCellData Y source.val.cell))
+    (leftInverse : ∀ source datum, backward source datum.val.value = some datum)
+    (arrow : AtlasTransversalMap X (cachedAtlas Y)) :
+    (cachedLower backward leftInverse arrow).toSemantics.val =
+      arrow.transversal.toSemantics.val ≫ (cachedInterpretationIso Y).hom ≫
+        Datra.Semantics.chartCounit Y.toSemantics := by
+  rw [cachedLower, Atlas.Transversal.toSemantics_comp]
+  change arrow.transversal.toSemantics.val ≫ (cachedCounit Y backward leftInverse).toSemantics.val = _
+  rw [cachedCounit_interpretation]
+
+/-- Carry the cached allocation identification into the transversal category. -/
+noncomputable def cachedInterpretationTransversalIso (X : Atlas) :
+    (WideSubcategory.mk (cachedAtlas X).toSemantics : Datra.Semantics.AtlTrav) ≅
+      WideSubcategory.mk (Datra.Semantics.chartAtlas X.toSemantics) where
+  hom := ⟨(cachedInterpretationIso X).hom, ⟨⟨Function.injective_id, fun _ _ h => h⟩,
+    fun _ => Datra.Semantics.chart_all_covered X.toSemantics _ _⟩⟩
+  inv := ⟨(cachedInterpretationIso X).inv, ⟨⟨Function.injective_id, fun _ _ h => h⟩,
+    fun _ => Datra.Semantics.atlasMap_all_covered (cachedAtlasMap X).isAtlasMap _ _⟩⟩
+  hom_inv_id := Subtype.ext (cachedInterpretationIso X).hom_inv_id
+  inv_hom_id := Subtype.ext (cachedInterpretationIso X).inv_hom_id
+
+/-- The written hom equivalence transported to the actual allocated cached
+object, rather than only its uncached covered-subtype model. -/
+noncomputable def cachedCartographyHomEquiv {X : Atlas} (value : AtlasMap X) (Y : Atlas) :
+    ((WideSubcategory.mk X.toSemantics : Datra.Semantics.AtlTrav) ⟶ WideSubcategory.mk Y.toSemantics) ≃
+      ((WideSubcategory.mk X.toSemantics : Datra.Semantics.AtlTrav) ⟶ WideSubcategory.mk (cachedAtlas Y).toSemantics) :=
+  let original := Datra.Semantics.chartHomEquiv value.toTransversalSemantics (WideSubcategory.mk Y.toSemantics)
+  original.trans ((Iso.refl _).homCongr (cachedInterpretationTransversalIso Y).symm)
+
+-- ALIGN: CHARTER-HOM-EQUIV-FROM.
+theorem cachedCartographyHomEquiv_from {X Y : Atlas} (value : AtlasMap X)
+    (backward : (source : Y.Element) → Y.cellData source.val.cell →
+      Option (IndexedCachedCellData Y source.val.cell))
+    (leftInverse : ∀ source datum, backward source datum.val.value = some datum)
+    (arrow : AtlasTransversalMap X (cachedAtlas Y)) :
+    (cachedCartographyHomEquiv value Y).symm arrow.transversal.toSemantics =
+      (cachedLower backward leftInverse arrow).toSemantics := by
+  apply Subtype.ext
+  rw [cachedLower_interpretation]
+  change (𝟙 _ ≫ arrow.transversal.toSemantics.val ≫ (cachedInterpretationIso Y).hom) ≫
+    Datra.Semantics.chartCounit Y.toSemantics = _
+  simp only [Category.id_comp, Category.assoc]
+
+-- ALIGN: CHARTER-LOWER-FULL-SUBCATEGORY.
+theorem cachedLower_subcategory {X Y : Atlas} (value : AtlasMap X)
+    (backward : (source : Y.Element) → Y.cellData source.val.cell →
+      Option (IndexedCachedCellData Y source.val.cell))
+    (leftInverse : ∀ source datum, backward source datum.val.value = some datum)
+    (arrow : AtlasTransversalMap X (cachedAtlas Y)) :
+    (cachedLower backward leftInverse arrow).toSemantics =
+      (cachedCartographyHomEquiv value Y).symm
+        (Datra.Semantics.AtlTravMapInc.map (arrow.toSemantics value (cachedAtlasMap Y))) :=
+  (cachedCartographyHomEquiv_from value backward leftInverse arrow).symm
+
 noncomputable def interpretationTransversalIso (X : Atlas) :
     (WideSubcategory.mk (chartAtlas X).toSemantics : Datra.Semantics.AtlTrav) ≅
       WideSubcategory.mk (Datra.Semantics.chartAtlas X.toSemantics) where
@@ -1573,7 +2015,6 @@ theorem chartMap_interpretation {X Y : Atlas} (f : Atlas.Transversal X Y)
         (Atlas.mapSemanticData f.underlying.underlying.hom.finiteSemantics ⟨source.1, source.2.val.value⟩)
     exact (f.underlying.underlying.hom.mapData_interpretation _).symm
 
--- ALIGN: CHARTER-COUNIT-ARROW.
 theorem chartCounit_interpretation (X : Atlas)
     (backward : (source : X.Element) → X.cellData source.val.cell → Option (IndexedCellData X source.val.cell))
     (leftInverse : ∀ source datum, backward source datum.val.value = some datum) :
@@ -1594,7 +2035,6 @@ theorem chartCounit_interpretation (X : Atlas)
         (FolioData.ValidElement.normalize_fromFinite X.pages source.1)
     · rfl
 
--- ALIGN: CHARTER-UNIT-INTERPRETATION.
 theorem chartUnit_interpretation {X : Atlas} (value : AtlasMap X) :
     (chartUnit value).toSemantics.val =
       (Datra.Semantics.chartLift (A := value.toTransversalSemantics) (𝟙 _)).val ≫ interpretationInv X := by
@@ -1605,6 +2045,26 @@ theorem chartUnit_interpretation {X : Atlas} (value : AtlasMap X) :
     apply forgetData_injective X
     change forgetData (Atlas.fromSemanticData (chartAtlas X)
       (Atlas.mapSemanticData (unitHom value).finiteSemantics source)) = _
+    rw [Atlas.Hom.mapData_interpretation]
+    change (⟨((FolioData.ValidElement.fromFinite X.pages).obj source.1).normalize.normalize,
+      source.2⟩ : X.DataElement) = ⟨(FolioData.ValidElement.fromFinite X.pages).obj source.1, source.2⟩
+    apply Sigma.ext
+    · exact ((FolioData.ValidElement.fromFinite X.pages).obj source.1).normalize_idempotent.trans
+        (FolioData.ValidElement.normalize_fromFinite X.pages source.1)
+    · rfl
+
+-- ALIGN: CHARTER-UNIT-INTERPRETATION.
+theorem cachedUnit_interpretation {X : Atlas} (value : AtlasMap X) :
+    (cachedUnit value).toSemantics.val =
+      (Datra.Semantics.chartLift (A := value.toTransversalSemantics) (𝟙 _)).val ≫
+        (cachedInterpretationIso X).inv := by
+  apply Atlas.semanticHom_ext
+  · exact CategoryTheory.Functor.ext (cachedUnitHom_page value)
+  · intro source
+    apply Atlas.fromSemanticData_injective (cachedAtlas X)
+    apply forgetCachedData_injective X
+    change forgetCachedData (Atlas.fromSemanticData (cachedAtlas X)
+      (Atlas.mapSemanticData (cachedUnitHom value).finiteSemantics source)) = _
     rw [Atlas.Hom.mapData_interpretation]
     change (⟨((FolioData.ValidElement.fromFinite X.pages).obj source.1).normalize.normalize,
       source.2⟩ : X.DataElement) = ⟨(FolioData.ValidElement.fromFinite X.pages).obj source.1, source.2⟩
@@ -1632,7 +2092,6 @@ theorem chartLift_interpretation {X Y : Atlas} (value : AtlasMap X) (f : Atlas.T
   rw [← Category.assoc (interpretationInv X) (interpretationHom X), cancel, Category.id_comp]
   rw [← Category.assoc, semanticLift_factor]
 
--- ALIGN: CHARTER-LOWER-INTERPRETATION.
 theorem chartLower_interpretation {X Y : Atlas}
     (backward : (source : Y.Element) → Y.cellData source.val.cell → Option (IndexedCellData Y source.val.cell))
     (leftInverse : ∀ source datum, backward source datum.val.value = some datum)
@@ -1779,7 +2238,6 @@ theorem cartographyHomEquiv_to {X Y : Atlas} (value : AtlasMap X) (f : Atlas.Tra
         f.toSemantics) ≫ (interpretationTransversalIso Y).inv = _
   rw [Category.id_comp]
 
--- ALIGN: CHARTER-HOM-EQUIV-FROM.
 theorem cartographyHomEquiv_from {X Y : Atlas} (value : AtlasMap X)
     (backward : (source : Y.Element) → Y.cellData source.val.cell → Option (IndexedCellData Y source.val.cell))
     (leftInverse : ∀ source datum, backward source datum.val.value = some datum)
@@ -1810,7 +2268,6 @@ theorem chartLift_subcategory {X Y : Atlas} (value : AtlasMap X) (f : Atlas.Tran
       cartographyHomEquiv value Y f.toSemantics :=
   (cartographyHomEquiv_to value f).symm
 
--- ALIGN: CHARTER-LOWER-FULL-SUBCATEGORY.
 theorem chartLower_subcategory {X Y : Atlas} (value : AtlasMap X)
     (backward : (source : Y.Element) → Y.cellData source.val.cell → Option (IndexedCellData Y source.val.cell))
     (leftInverse : ∀ source datum, backward source datum.val.value = some datum)

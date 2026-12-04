@@ -41,7 +41,7 @@ import Atlas
   )
 import AtlasTransposal.Element (TransposalElementData, transposalWitnessElementValid)
 import Atlas.Materialization (homTargetOwner)
-import Atlas.Witness (atlasWitnessOwner)
+import Atlas.Witness (atlasWitnessOwner, atlasWitnessElementValid)
 import AtlasTransposal
   ( AtlasTransposal
   , AtlasTransposalElement
@@ -531,7 +531,7 @@ mapOrderedAtlasTransposalArrow sourceWitness ordered =
 {-@ opaque-reflect mapOrderedAtlasTransposalData @-}
 {-@ mapOrderedAtlasTransposalData :: witness:AtlasWitness source
       -> arrow:{OrderedAtlasTransposal source target | TransposalOwnedBy witness (orderedAtlasTransposalTransposal arrow)}
-      -> occurrence:PageElement (AtlasObjectPaginationScope source) object
+      -> occurrence:{PageElement (AtlasObjectPaginationScope source) object | atlasWitnessElementValid witness occurrence}
       -> {image:AtlasMorphismImage (AtlasObjectAtlasScope source) (AtlasObjectAtlasScope target)
            (AtlasObjectPaginationScope source) (AtlasObjectPaginationScope target)
            (AtlasObjectCellData source) (AtlasObjectCellData target) object |
