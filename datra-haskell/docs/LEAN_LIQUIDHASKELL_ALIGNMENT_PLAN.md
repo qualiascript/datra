@@ -29,15 +29,15 @@ and regression oracle; LiquidHaskell remains the checker for the Haskell code.
 ## Remaining-module audit
 
 The [remaining-module audit](LEAN_LIQUIDHASKELL_ALIGNMENT_AUDIT.md) classifies
-all 80 partial and 14 pending manifest entries by their actual completion gate.
-The manifest also contains 49 aligned modules and 1,271 theorem correspondences.
+all 79 partial and 14 pending manifest entries by their actual completion gate.
+The manifest also contains 55 aligned modules and 1,284 theorem correspondences.
 
 | Remaining work | Partial | Pending | Total |
 | --- | ---: | ---: | ---: |
-| Proof/coverage closure candidates | 65 | 3 | 68 |
+| Proof/coverage closure candidates | 64 | 3 | 67 |
 | Checked-contract or assembly work | 15 | 6 | 21 |
 | Identified representation/API repairs | 0 | 5 | 5 |
-| **Total** | **80** | **14** | **94** |
+| **Total** | **79** | **14** | **93** |
 
 All 14 pending entries additionally need dedicated executable Lean models;
 related abstract mathematics does not replace that work. These are static
@@ -85,7 +85,7 @@ cannot stand in for agreement of the cached dependent cell. Prove preservation
 through the exposed constructors or strengthen their boundary where needed;
 the audit does not establish that proof additions alone suffice everywhere.
 
-The detailed audit gives all 94 entries exactly once, with source links,
+The detailed audit gives all 93 entries exactly once, with source links,
 completion gates and dependencies. Keep manifest statuses unchanged until their
 complete obligations are checked. An ALIGN marker or absence of trust directives
 does not establish semantic alignment.
@@ -1854,9 +1854,15 @@ rejection checks protect the normalized laws, retained pagination and action,
 instance method contracts, and scope identity.
 Lean proves that cached ranking, finite unranking, and both directions of data
 insertion agree with the covered-carrier model.
-The outer map, unit, lift and remaining hom-equivalence assemblies still need
-their own checked contracts; the surrounding Charter modules remain partially
-aligned. The runtime Atlas membership checks
+The unit's image, covered-input callback and complete transversal constructor
+have checked contracts in `Charter.Unit.Image`, `Charter.Unit.Coverage` and
+`Charter.Unit.Transversal`. They retain the full normalized dependent image,
+its actual coverage witness, the native ordered action and both owning Atlases.
+`AtlasMap.Index` preserves the actual owner when eliminating nominal object
+indices. Lean models these same operations through the cached unit and proves
+its interpretation as the written unit. The outer map, lift and remaining
+hom-equivalence assemblies still need their own checked contracts; the
+surrounding Charter modules remain partially aligned. The runtime Atlas membership checks
 accepted data and canonical codes. Counit and mapping insertion contracts restrict
 both their carriers and inverse callbacks to that membership; projecting arbitrary
 datum/code pairs would not be injective. The Dominion constructor uses that same
@@ -2706,11 +2712,37 @@ assumptions and checking Yoneda do not replace the remaining obligations.
    the raw inverse result on off-domain targets. Declaration review closes
    both new modules as aligned. The runtime unit delegates its ordered assembly
    to the checked helper; the Charter morphism map uses the shared relabel
-   operation. The outer Haskell unit still needs its coverage callback and
-   final transversal assembly contracts.
-   Continue through the morphism map, unit, and hom-equivalence assembly. These higher-level
+   operation. The image and coverage proofs retain the exact cached datum and
+   normalized target, identify the primitive and native ordered images, and
+   certify the selected witness against that complete image. The final unit
+   constructor retains its exact ordered action, coverage callback, native and
+   coverage owners, and both compatibility guarantees. Its full check verifies
+   32 constraints and exports in 88 seconds. `AtlasMap.Index` checks the owner
+   equation through nominal index elimination without changing the stored map.
+   The shared accepted-carrier insertion and raw identity-payload helpers serve
+   both unit and counit proofs; the counit refresh verifies 437 constraints and
+   exports in 127 seconds. The targeted Lean build and all 32 tooling tests pass.
+   All 59 selected public rejection cases pass in 15 compiler calls, including
+   the seven independent positive baselines. All six Charter core-runtime cases
+   pass, with the assembled unit regression checking the normalized page,
+   position, trace, dependent cell, cached datum and its actual coverage witness.
+   The declaration review closes `Charter.Coverage` (101 constraints),
+   `DomanialInsertion.Accepted` (16), `AtlasMap.Index` (one),
+   `Charter.Unit.Image` (91), `Charter.Unit.Coverage` (67) and
+   `Charter.Unit.Transversal` (32). The private covered-input eliminators and
+   owner-elimination helper are included in that review. These modules are
+   aligned; the outer Charter morphism map and hom-equivalence remain partial.
+   The complete cached-map insertion reindexing theorem also compiles: both the
+   forward function and every partial-inverse lookup agree after changing to
+   the covered carrier, including failures and values outside the image.
+   Continue through the morphism map, lift, and hom-equivalence assembly. These higher-level
    runtime definitions still need their own contracts; compiling their unannotated
-   implementation does not establish LiquidHaskell verification.
+   implementation does not establish LiquidHaskell verification. Tie the
+   materialized morphism to the transversal's actual owners and complete
+   dependent image before reusing its coverage witness. Retain the full forward
+   and partial-inverse callbacks of the cached mapping insertion. Keep map-only
+   proof helpers outside the widely imported cached-data module, and remove
+   superseded definitions when moving that boundary.
 3. Finish the remaining core representation bridges and derived constructions
    in Phase 7's dependency order. Keep the manifest's partial and pending
    statuses until their complete obligations are checked.
@@ -2852,7 +2884,7 @@ Public rejection cases now batch eight independent functions by default.
 Mixed fixtures batch their independent runs while keeping extra declarations,
 production mutations and type failures isolated. Every batch requires a checked
 positive fixture and a refinement mismatch in each negative function. The
-current 1,275-case inventory plans 639 compiler calls instead of 1,275; the thirteen
+current 1,273-case inventory plans 639 compiler calls instead of 1,273; the thirteen
 counit assembly cases plan three instead of thirteen. This measures startup count,
 not a wall-clock speedup. Use `GUARD_BATCH_SIZE=1` for isolated diagnostics.
 `verify-proof-guards-plan` reports selections and compiler calls without running

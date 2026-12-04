@@ -1253,6 +1253,29 @@ theorem cachedMapInsertion_preimage_interpretation {X Y : Atlas} {source : X.Ele
   simp only [cachedMapInsertion, chartMapInsertion, Option.map_bind]
   rfl
 
+/-- Changing to the covered carrier preserves the entire mapping insertion,
+including failed and off-image lookups through the supplied partial inverse. -/
+theorem cachedMapInsertion_reindex {X Y : Atlas} {source : X.Element} {target : Y.Element}
+    (original : DomanialInsertion (X.cellData source.val.cell) (Y.cellData target.val.cell))
+    (forward : CertifiedCachedCellData X source → CertifiedCachedCellData Y target)
+    (forwardValue : ∀ datum, (forward datum).val.value = original.map datum.val.value)
+    (preserves : ∀ datum, X.Covered source datum → Y.Covered target (original.map datum))
+    (backward : X.cellData source.val.cell → Option (CertifiedCachedCellData X source))
+    (leftInverse : ∀ datum, backward datum.val.value = some datum) :
+    (cachedMapInsertion original forward forwardValue backward leftInverse).reindex
+        (cachedCellEquiv X source) (cachedCellEquiv Y target) =
+      chartMapInsertion original preserves (forgetCachedInverse backward)
+        (forgetCachedInverse_leftInverse backward leftInverse) := by
+  apply DomanialInsertion.ext
+  · funext datum
+    simpa only [DomanialInsertion.reindex, Equiv.apply_symm_apply] using
+      cachedMapInsertion_map_interpretation original forward forwardValue preserves backward leftInverse
+        ((cachedCellEquiv X source).symm datum)
+  · funext datum
+    simpa only [DomanialInsertion.reindex, Equiv.apply_symm_apply] using
+      cachedMapInsertion_preimage_interpretation original forward forwardValue preserves backward leftInverse
+        ((cachedCellEquiv Y target).symm datum)
+
 def completeAction {X Y : Atlas} (f : Atlas.Transversal X Y) : PrimitiveAtlasMorphism X Y :=
   f.underlying.underlying.hom.materialize.action.normalized
 
