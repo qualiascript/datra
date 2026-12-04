@@ -89,7 +89,7 @@ data ValueSemantics
   | FunctionSemantics
       ValueSemantics ValueSemantics (Maybe FunctionSource)
   | FunctionBodySemantics FunctionSource
-  | ExpressionBlockSemantics ExpressionBlock
+  | ExpressionBlockSemantics ExpressionBlock [(String, ValueSemantics)]
   | ExpressionBlockTypeSemantics
   | NativeDependentDeclarationBranchSemantics
       NativeDeclarationHook
@@ -146,7 +146,7 @@ data CanonicalResult
   | CanonicalFunction
       CanonicalResult CanonicalResult (Maybe FunctionSource)
   | CanonicalFunctionBody FunctionSource
-  | CanonicalExpressionBlock ExpressionBlock
+  | CanonicalExpressionBlock ExpressionBlock [(String, CanonicalResult)]
   | CanonicalExpressionBlockType
   | CanonicalNativeDependentDeclarationBranch
       NativeDeclarationHook
@@ -206,7 +206,8 @@ canonicalResult semantics =
       CanonicalFunction
         (recur input) (recur output) body
     FunctionBodySemantics source -> CanonicalFunctionBody source
-    ExpressionBlockSemantics block -> CanonicalExpressionBlock block
+    ExpressionBlockSemantics block inputs ->
+      CanonicalExpressionBlock block [(name, recur value) | (name, value) <- inputs]
     ExpressionBlockTypeSemantics -> CanonicalExpressionBlockType
     NativeDependentDeclarationBranchSemantics hook template captures ->
       CanonicalNativeDependentDeclarationBranch hook template

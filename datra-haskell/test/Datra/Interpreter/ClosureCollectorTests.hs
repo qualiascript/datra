@@ -2,14 +2,16 @@ module Datra.Interpreter.ClosureCollectorTests (closureCollectorTests) where
 
 import DatraLanguage.AST
 import DatraLanguage.ContextualDeclaration
-  ( ContextualRole (ContextualThis)
+  ( ContextualRole (ContextualThis, ContextualIt)
   , contextualAccess
   , contextualAccessAt
+  , contextualSurfaceDeclaration
   )
 import DatraTypes
   ( ClosedExpression
   , EvaluatedFunction (..)
   , ExpressionBlock
+  , EvaluatedExpressionBlock (..)
   , ReductionContext (UnrestrictedReduction)
   , childEvaluationIdentity
   , rootEvaluationIdentity
@@ -70,6 +72,8 @@ closureCollectorTests = testGroup "structural closure collection"
       testEqualFunctionImplementations
   , testCase "outer contextual depth is captured structurally"
       testContextualDepth
+  , testCase "contextual surface and private names share one local owner"
+      testContextualNamePairs
   , testCase "contextual selectors remain structural"
       testContextualSelector
   ]
@@ -217,7 +221,8 @@ testRecursiveSelf = do
 testBlockLocal :: Assertion
 testBlockLocal = do
   let local = declaration "local" (EllipsisNatural 1)
-      block = closeExpressionBlock emptyResolver [local] (ref "local")
+      block = evaluatedExpressionBlockSource
+        (closeExpressionBlock emptyResolver [local] (ref "local"))
   assertEqual "no local capture" []
     (expressionBlockCapturedDeclarations block)
   assertEqual "body declaration is unchanged" [local]
@@ -232,7 +237,8 @@ testSourceOrderedCapture = do
       first = declaration "first" (ref "x")
       resolver = resolverFor
         [(ambient ["x"], dependencyIn rootScope 0 ambientValue emptyResolver)]
-      closeWith entry = closeExpressionBlock resolver [first, entry] (ref "first")
+      closeWith entry = evaluatedExpressionBlockSource
+        (closeExpressionBlock resolver [first, entry] (ref "first"))
       laterLet = later { dependentDeclarationModifierApplications = [DeclarationLet] }
   assertEqual "a later ordinary declaration does not bind an earlier use"
     [ambientValue] (expressionBlockCapturedDeclarations (closeWith later))
@@ -246,7 +252,8 @@ testShadowedRecursiveTail = do
         (MapConcatenation (AtlasMap [EllipsisNatural 1]) (ref "items"))
       block = makeExpressionBlock [outer] [inner]
         (MapAccess (ref "items") (EllipsisNatural 2))
-  case executeExpressionBlock UnrestrictedReduction rootScope [] block of
+  case executeExpressionBlock UnrestrictedReduction rootScope []
+      (EvaluatedExpressionBlock block []) of
     Left failure -> assertFailure (show failure)
     Right result -> assertEqual "the tail comes from the outer lexical slot"
       (Just 20) (interpretedInteger (blockExecutionValue result))
@@ -323,13 +330,31 @@ testContextualDepth = do
   assertEqual "outer contextual declaration is captured" [outer]
     (closedExpressionCapturedDeclarations closed)
 
+testContextualNamePairs :: Assertion
+testContextualNamePairs = do
+  let resolver = resolverFor
+        [ (ambient ["this"], dependencyIn rootScope 0
+            (contextualSurfaceDeclaration ContextualThis) emptyResolver)
+        , (ambient ["it"], dependencyIn rootScope 1
+            (contextualSurfaceDeclaration ContextualIt) emptyResolver)
+        ]
+      source = functionExpression (AtlasMap
+        [ ref "this", contextualAccess ContextualThis
+        , ref "it", contextualAccess ContextualIt
+        ])
+      closed = closeExpression resolver Nothing False source
+  assertEqual "local contextual names never capture an outer surface alias" []
+    (closedExpressionCapturedDeclarations closed)
+  assertEqual "both surface aliases and private accessors stay local" source
+    (closedExpressionBody closed)
+
 evaluatedFunctionSource
   :: ExpressionBlock
   -> IO ClosedExpression
 evaluatedFunctionSource block = do
   let scope = rootScope
   value <- either (assertFailure . show) (pure . blockExecutionValue)
-    (executeExpressionBlock UnrestrictedReduction scope [] block)
+    (executeExpressionBlock UnrestrictedReduction scope [] (EvaluatedExpressionBlock block []))
   function <- maybe (assertFailure "yielded value is not a function") pure
     (interpretedFunction value)
   source <- maybe (assertFailure "function has no retained source") pure
@@ -370,6 +395,7 @@ resolverFor dependencies = emptyResolver
 emptyResolver :: Resolver
 emptyResolver = Resolver
   { resolveDependency = const Nothing
+  , resolveProviderInput = const Nothing
   , resolveContextualDepth = \_ _ -> Nothing
   , resolveDefinitionReference = const False
   }

@@ -5,6 +5,7 @@ module Evaluation.Scope
   , ScopedDependentDeclarationBranch
   , scopedDependentDeclarationBranchValue
   , scopedDependentDeclarationBranchDeclaration
+  , scopedDependentDeclarationBranchProvider
   , scopeDependentDeclarationBranches
   , resolveDeclarationBranchReference
   , scopedIdentifierBranches
@@ -23,6 +24,7 @@ module Evaluation.Scope
   , evaluatedDependentDeclarationBinding
   , extendDependentDeclarations
   , extendImportedDependentDeclarations
+  , extendOpenedDependentDeclarations
   , replaceDependentDeclarationLayer
   , dependentDeclarationByName
   , rootScope
@@ -38,6 +40,7 @@ module Evaluation.Scope
 import DatraLanguage.AST
 import DatraLanguage.DependentDeclaration
   ( DependentDeclarationBranch
+  , dependentDeclarationBranchHead
   , dependentDeclarationBranchOrdinal
   , dependentDeclarationHeadBranches
   , identifierExpressionBranches
@@ -59,27 +62,38 @@ import Numeric.Natural (Natural)
 data ScopedDependentDeclarationBranch = ScopedDependentDeclarationBranch
   ScopedDependentDeclaration
   DependentDeclarationBranch
+  (Maybe Expression)
 
 scopedDependentDeclarationBranchValue
   :: ScopedDependentDeclarationBranch
   -> DependentDeclarationBranch
 scopedDependentDeclarationBranchValue
-    (ScopedDependentDeclarationBranch _ branch) = branch
+    (ScopedDependentDeclarationBranch _ branch _) = branch
 
 scopedDependentDeclarationBranchDeclaration
   :: ScopedDependentDeclarationBranch
   -> ScopedDependentDeclaration
 scopedDependentDeclarationBranchDeclaration
-    (ScopedDependentDeclarationBranch scoped _) = scoped
+    (ScopedDependentDeclarationBranch scoped _ _) = scoped
+
+scopedDependentDeclarationBranchProvider
+  :: ScopedDependentDeclarationBranch
+  -> Maybe Expression
+scopedDependentDeclarationBranchProvider
+    (ScopedDependentDeclarationBranch _ _ provider) = provider
 
 scopeDependentDeclarationBranches
   :: Scope
   -> [ScopedDependentDeclarationBranch]
-scopeDependentDeclarationBranches = concatMap branchesOf
-  . concatMap dependentDeclarationLayerMembers . scopeDependentDeclarationLayers
+scopeDependentDeclarationBranches = concatMap branchesInLayer
+  . scopeDependentDeclarationLayers
 
-branchesOf :: ScopedDependentDeclaration -> [ScopedDependentDeclarationBranch]
-branchesOf scoped = map (ScopedDependentDeclarationBranch scoped)
+branchesInLayer :: DependentDeclarationLayer -> [ScopedDependentDeclarationBranch]
+branchesInLayer layer = concatMap (branchesOf (dependentDeclarationLayerProvider layer))
+  (dependentDeclarationLayerMembers layer)
+
+branchesOf :: Maybe Expression -> ScopedDependentDeclaration -> [ScopedDependentDeclarationBranch]
+branchesOf provider scoped = map (\branch -> ScopedDependentDeclarationBranch scoped branch provider)
   (dependentDeclarationHeadBranches
     (dependentDeclarationBindingHead (scopedDeclarationBinding scoped)))
 
@@ -87,16 +101,20 @@ resolveDeclarationBranchReference
   :: DeclarationBranchReference Expression
   -> Scope
   -> Maybe ScopedDependentDeclarationBranch
-resolveDeclarationBranchReference reference scope = do
-  scoped <- find ((== wantedHead) . normalizedHead)
-    (concatMap dependentDeclarationLayerMembers (scopeDependentDeclarationLayers scope))
-  find ((== declarationReferenceBranch reference) . branchNumber) (branchesOf scoped)
+resolveDeclarationBranchReference reference scope = find matches
+  (concatMap branchesInLayer selectedLayers)
   where
+    selectedLayers = case declarationReferenceProvider reference of
+      Nothing -> scopeDependentDeclarationLayers scope
+      Just provider -> filter ((== Just (normalizeExpression provider))
+        . fmap normalizeExpression . dependentDeclarationLayerProvider)
+        (scopeDependentDeclarationLayers scope)
     normalizeHead = mapIdentifierExpression normalizeExpression
     wantedHead = normalizeHead (declarationReferenceHead reference)
-    normalizedHead = normalizeHead . dependentDeclarationBindingHead . scopedDeclarationBinding
-    branchNumber = fromIntegral . dependentDeclarationBranchOrdinal
-      . scopedDependentDeclarationBranchValue
+    matches selected =
+      let branch = scopedDependentDeclarationBranchValue selected
+      in normalizeHead (dependentDeclarationBranchHead branch) == wantedHead
+        && fromIntegral (dependentDeclarationBranchOrdinal branch) == declarationReferenceBranch reference
 
 scopedDependentDeclarationScope :: ScopedDependentDeclaration -> Scope
 scopedDependentDeclarationScope = scopedDeclarationCapturedScope
@@ -171,7 +189,7 @@ dependentDeclarationLayer
   :: [ScopedDependentDeclaration]
   -> DependentDeclarationLayer
 dependentDeclarationLayer =
-  DependentDeclarationLayer LocalDeclarationLayer Nothing
+  DependentDeclarationLayer LocalDeclarationLayer Nothing Nothing
 
 reserveDeclarationOccurrences :: Int -> Scope -> (Scope, Int -> DeclarationOccurrence)
 reserveDeclarationOccurrences count scope =
@@ -261,13 +279,19 @@ extendImportedDependentDeclarations
   -> Scope
 extendImportedDependentDeclarations = extendDependentDeclarationsWithPolicy
 
+extendOpenedDependentDeclarations
+  :: Expression -> [DependentDeclarationBinding] -> Scope -> Scope
+extendOpenedDependentDeclarations _ [] scope = scope
+extendOpenedDependentDeclarations source declarations scope =
+  installDependentDeclarationLayer PreferentialImport Nothing (Just source) declarations scope
+
 replaceDependentDeclarationLayer
   :: DeclarationLayerIdentity
   -> [DependentDeclarationBinding]
   -> Scope
   -> Scope
 replaceDependentDeclarationLayer identity =
-  installDependentDeclarationLayer LocalDeclarationLayer (Just identity)
+  installDependentDeclarationLayer LocalDeclarationLayer (Just identity) Nothing
 
 extendDependentDeclarationsWithPolicy
   :: DeclarationLayerImportPolicy
@@ -276,20 +300,21 @@ extendDependentDeclarationsWithPolicy
   -> Scope
 extendDependentDeclarationsWithPolicy _ [] scope = scope
 extendDependentDeclarationsWithPolicy policy declarations scope =
-  installDependentDeclarationLayer policy Nothing declarations scope
+  installDependentDeclarationLayer policy Nothing Nothing declarations scope
 
 installDependentDeclarationLayer
   :: DeclarationLayerImportPolicy
   -> Maybe DeclarationLayerIdentity
+  -> Maybe Expression
   -> [DependentDeclarationBinding]
   -> Scope
   -> Scope
-installDependentDeclarationLayer policy identity declarations parent = scope
+installDependentDeclarationLayer policy identity provider declarations parent = scope
   where
     (allocated, occurrenceAt) = reserveDeclarationOccurrences (length declarations) parent
     scope = allocated
       { scopeDependentDeclarationLayers = layer : remainingLayers }
-    layer = DependentDeclarationLayer policy identity members
+    layer = DependentDeclarationLayer policy identity provider members
     members = zipWith
       (\position -> ScopedDependentDeclaration (occurrenceAt position) scope scope)
       [0 ..] declarations

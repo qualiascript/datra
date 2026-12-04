@@ -41,7 +41,7 @@ import Evaluation.Scope
 import Evaluation.Scope.Contextual (extendConstantContextualScope, extendContextualScope)
 import Evaluation.Scope.DependentDeclarations
   ( dependentDeclarationFamilyValue
-  , dependentDeclarationsForValue
+  , openDeclarationProvider
   )
 import DatraLanguage.Identifier
   ( isIdentifierValue
@@ -269,7 +269,7 @@ executeExpressionBlock
   :: ReductionContext
   -> Scope
   -> ResolutionStack
-  -> ExpressionBlock
+  -> EvaluatedExpressionBlock
   -> Either InterpretingError BlockExecutionResult
 executeExpressionBlock = executeExpressionBlockAt rootEvaluationIdentity
 
@@ -278,7 +278,7 @@ executeExpressionBlockAt
   -> ReductionContext
   -> Scope
   -> ResolutionStack
-  -> ExpressionBlock
+  -> EvaluatedExpressionBlock
   -> Either InterpretingError BlockExecutionResult
 executeExpressionBlockAt = Block.executeExpressionBlockAt
   evalInScopeWith
@@ -472,13 +472,13 @@ evalWithDeclarationSelf declarationSelf identity reduction scope resolving expre
           Left (FunctionEvaluationFailed NoApplicableFunctionAlternative)
         _ -> interpret argument >>= applyDeclarationValue (childEvaluationIdentity 2 identity)
           reduction scope callable
-    DeclarationBranchApplication reference captures -> do
-      callable <- evaluateReferencedDeclarationBranch reduction scope resolving reference
-      invokeDeclarationBranch (childEvaluationIdentity 2 identity)
-        reduction scope interpret callable (map SourceCapture captures)
+    DeclarationBranchApplication reference captures ->
+      withReferencedDeclarationBranch reduction scope resolving reference $ \callable ->
+        invokeDeclarationBranch (childEvaluationIdentity 2 identity)
+          reduction scope interpret callable (map SourceCapture captures)
     DeclarationExpression _ -> Left OperationHasNoEffect
     DeclarationBranchExpression reference ->
-      evaluateReferencedDeclarationBranch reduction scope resolving reference
+      withReferencedDeclarationBranch reduction scope resolving reference Right
     LineBreak -> Left OperationHasNoEffect
     UnresolvedSyntaxLiteral _ -> Left OperationHasNoEffect
     IdentifierReference (SimpleIdentifierString name) ->
@@ -520,7 +520,7 @@ evalWithDeclarationSelf declarationSelf identity reduction scope resolving expre
         case actuals of
           [actual] -> enterOpenedScope
             (childEvaluationIdentity 1 identity)
-            [(operand, actual)] body
+            operand actual body
           _ -> Right neverValue
     MapAccess mapOperand insertionOperand ->
       case lazyRecursivePrefix scope mapOperand of
@@ -614,14 +614,9 @@ evalWithDeclarationSelf declarationSelf identity reduction scope resolving expre
       leftValue <- interpret left
       rightValue <- interpret right
       checkedProtectedBinary protection operation leftValue rightValue
-    enterOpenedScope openedIdentity contributions selectedBody = do
-      prepared <- traverse
-        (dependentDeclarationsForValue . snd) contributions
+    enterOpenedScope openedIdentity operand actual selectedBody = do
       let activated = enterScope openedIdentity genericContinuationHandoff scope
-          child = foldl
-            (flip (extendImportedDependentDeclarations PreferentialImport))
-            activated
-            prepared
+      child <- openDeclarationProvider operand actual activated
       value <- evalInScopeWith (childEvaluationIdentity 0 openedIdentity)
         reduction child resolving selectedBody
       pure (handoffScopeValue child value)
@@ -1744,16 +1739,30 @@ dependentDeclarationProjection reduction resolving scoped =
 
 -- | Resolve the structural reference and prepare only its selected branch.
 -- The declaration implementation is forced by the callable's consumer.
-evaluateReferencedDeclarationBranch
+withReferencedDeclarationBranch
   :: ReductionContext
   -> Scope
   -> ResolutionStack
   -> DeclarationBranchReference Expression
+  -> (InterpretedValue -> Either InterpretingError InterpretedValue)
   -> Either InterpretingError InterpretedValue
-evaluateReferencedDeclarationBranch reduction scope resolving reference = do
-  selected <- maybe (Left (FunctionEvaluationFailed NoApplicableFunctionAlternative))
-    Right (resolveDeclarationBranchReference reference scope)
-  evaluateSelectedDeclarationBranch reduction resolving reference selected []
+withReferencedDeclarationBranch reduction scope resolving reference consume =
+  case resolveDeclarationBranchReference reference scope of
+    Just branch -> invoke branch
+    Nothing | Just provider <- declarationReferenceProvider reference -> do
+      let providerIdentity = scopeChildEvaluationIdentity 0 scope
+      value <- evalInScopeWith providerIdentity reduction scope resolving provider
+      runProtectedOperation (scopeActivation scope) [value] $ \actuals -> case actuals of
+        [actual] -> do
+          opened <- openDeclarationProvider provider actual
+            (enterScope providerIdentity genericContinuationHandoff scope)
+          maybe unavailable invoke (resolveDeclarationBranchReference reference opened)
+        _ -> Right neverValue
+    Nothing -> unavailable
+  where
+    invoke selected =
+      evaluateSelectedDeclarationBranch reduction resolving reference selected [] >>= consume
+    unavailable = Left (FunctionEvaluationFailed NoApplicableFunctionAlternative)
 
 evaluateSelectedDeclarationBranch
   :: ReductionContext

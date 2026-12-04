@@ -112,7 +112,7 @@ invokeDeclarationBranch identity reduction caller interpret callable captures =
         [result] -> Right ([], result)
         [block, result] -> (, result) <$> capturedBlockDeclarations block
         _ -> noAlternative
-      pure (makeExpressionBlockValue
+      pure (makeEvaluatedExpressionBlockValue
         (closeExpressionBlock (closureResolver caller) declarations yielded))
     capturedBlockDeclarations block = case block of
       SyntaxBoundary inner -> capturedBlockDeclarations inner

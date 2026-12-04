@@ -145,7 +145,10 @@ astBranchReference = do
   headExpression <- astExpression
   declarationHead <- maybe empty pure (identifierExpressionFromExpression headExpression)
   branch <- astLexeme Lexer.decimal
-  pure (DeclarationBranchReference declarationHead branch)
+  provider <- optional (try (astDelimiter OpenParenthesis *>
+    astCanonicalForm DeclarationProviderForm) *> astExpression <*
+      astDelimiter CloseParenthesis)
+  pure (DeclarationBranchReference declarationHead branch provider)
 
 astGenericIntroduction :: Parser Expression
 astGenericIntroduction = do

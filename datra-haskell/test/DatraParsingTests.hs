@@ -99,11 +99,14 @@ import DatraTypes.FunctionType
   )
 import DatraTypes
   ( EvaluatedDependentDeclarationImplementation (..)
+  , EvaluatedExpressionBlock (..)
   , InterpretedValue
   , InterpretingError (..)
+  , ReductionContext (UnrestrictedReduction)
   , asciiStringValue
   , anyTypeValue
   , canonicalValueText
+  , interpretedExpressionBlock
   , namedAccessValue
   , naturalTypeValue
   , naturalValue
@@ -117,11 +120,16 @@ import DatraTypes.Scope
 import Evaluation.Expression
   ( dependentDeclarationFamilyValueForBindings
   , evaluateExpressionInScope
+  , executeExpressionBlock
   , executeExpressionInScope
   , syntaxExpressionType
   , syntaxEvaluator
   )
+import DatraTypes.Evaluation (BlockExecutionResult (..))
+import DatraTypes.Module (ModuleImportMode (..), PreparedModules (..))
+import DatraTypes.Module.Source (ModuleSource (..))
 import Evaluation.Declaration (DeclarationCapture (..))
+import Evaluation.Module (installPreparedModules, prepareModule)
 import Evaluation.Scope
   ( dependentDeclarationByName
   , evaluatedDependentDeclaration
@@ -131,7 +139,8 @@ import Evaluation.Scope
   , sourceDependentDeclarationBinding
   )
 import Evaluation.Scope.DependentDeclarations
-  ( predeclareDependentDeclarationLets
+  ( dependentDeclarationsForValue
+  , predeclareDependentDeclarationLets
   , publishDependentDeclaration
   )
 import SyntaxRewriting (SyntaxEvaluator (..), rewriteStandaloneSyntax)
@@ -265,6 +274,12 @@ testTree =
             testHostSyntaxCapturesRemainStructural
         , testCase "host block capture keeps all declarations in one slot"
             testHostBlockCaptureSlots
+        , testCase "nested host blocks retain the opened declaration provider"
+            testNestedHostBlockProvider
+        , testCase "an explicit provider selects the callee through a same-head open"
+            testQualifiedBranchWithSameHeadOpen
+        , testCase "module preparation keeps the opened provider of the Std block"
+            testHostModuleBlockProvider
         ]
     , testGroup "template parsing"
         [ testCase "quoted string templates" testStringTemplateParsing
@@ -335,8 +350,8 @@ testDependentDeclarationBranchOperations = do
                 (TargetCapture (DependentSlot Nothing expressionCapture))
             ]))
         (declarationBranchMatcherPlan leftBranch)
-      let reference = DeclarationBranchReference (dependentDeclarationHead declaration) 0
-          application = declarationBranchApplication leftBranch [ref "captured"]
+      let reference = DeclarationBranchReference (dependentDeclarationHead declaration) 0 Nothing
+          application = declarationBranchApplication Nothing leftBranch [ref "captured"]
       assertEqual "dependent syntax applies its selected branch"
         (DeclarationBranchApplication reference [ref "captured"]) application
       assertAstRoundTrip "selected declaration branch" (renderExpression application)
@@ -358,7 +373,7 @@ testDependentDeclarationBranchOperations = do
         (declarationBranchMatcherPlan simpleBranch)
       assertEqual "simple names apply their ordinary identifier"
         (FunctionApplication (ref "apply") (ref "argument"))
-        (declarationBranchApplication simpleBranch [ref "argument"])
+        (declarationBranchApplication Nothing simpleBranch [ref "argument"])
     actual -> assertFailure
       ("simple declaration produced unexpected branches: " <> show actual)
 
@@ -378,7 +393,7 @@ testDeclarationOwnedRewriting = do
       source = UnresolvedApplication [ref "left", ref "captured"]
       evaluate _ _ = Right anyTypeValue
       expected = DeclarationBranchApplication
-        (DeclarationBranchReference (dependentDeclarationHead declaration) 0)
+        (DeclarationBranchReference (dependentDeclarationHead declaration) 0 Nothing)
         [ref "captured"]
   case publishDependentDeclaration
       (DeclarationExpression declaration)
@@ -397,9 +412,9 @@ testStructuralNormalization = do
       second = AsciiStringLiteral "second"
       third = AsciiStringLiteral "third"
       reference = DeclarationBranchReference
-        (IdentifierExpressionBody (SyntaxBoundary (EitherType (EitherType first second) third))) 1
+        (IdentifierExpressionBody (SyntaxBoundary (EitherType (EitherType first second) third))) 1 Nothing
       normalizedReference = DeclarationBranchReference
-        (IdentifierExpressionBody (EitherType first (EitherType second third))) 1
+        (IdentifierExpressionBody (EitherType first (EitherType second third))) 1 Nothing
       capture = Coalization (SyntaxBoundary (MapSequence [ref "value"]))
       selected = DeclarationBranchApplication reference [AtlasMap [], capture]
       normalized = DeclarationBranchApplication normalizedReference
@@ -538,7 +553,7 @@ testRewriteCompleteFunctionDeclaration = do
             declaredSyntaxCall helper (natural 1) }
       rewrittenResult = case reverse
           (dependentDeclarationBranches declaration) of
-        branch : _ -> declarationBranchApplication branch [natural 2]
+        branch : _ -> declarationBranchApplication Nothing branch [natural 2]
         [] -> error "multi-rule declaration has no branch"
   assertRewritten
     "a declaration head and implementation finalize as one function-body child"
@@ -578,7 +593,7 @@ testRewriteFinalizedScopedSource = do
     Right actual -> assertEqual
       "the finalized source opens declarations only for its scoped body"
       (AtlasMap
-        [ ScopedExpression namespace (declaredSyntaxCall rule (natural 1))
+        [ ScopedExpression namespace (openedSyntaxCall namespace rule (natural 1))
         , ordinaryCall "inside" (natural 1)
         ])
       actual
@@ -595,7 +610,7 @@ testRewriteScopedSourceWithResidual = do
       rawSource = UnresolvedApplication [ref "open", natural 1, ref "end", ref "tail"]
       fullSource = FunctionApplication (declaredSyntaxCall opener (natural 1)) (ref "tail")
       source = ScopedExpression rawSource (rawSyntaxCall "inside" (natural 1))
-      expected = ScopedExpression fullSource (declaredSyntaxCall bodyRule (natural 1))
+      expected = ScopedExpression fullSource (openedSyntaxCall fullSource bodyRule (natural 1))
   family <- either (fail . show) pure
     (dependentDeclarationFamilyValueForBindings [evaluatedSyntaxRule bodyRule])
   let evaluate selected expressionValue
@@ -630,7 +645,7 @@ testRewriteHeldScopedSource = do
         ]
       expected = AtlasMap
         [ ScopedExpression finalizedSource
-            (declaredSyntaxCall bodyRule (natural 1))
+            (openedSyntaxCall finalizedSource bodyRule (natural 1))
         , DeclarationExpression sourceRule
         , DeclarationExpression unlockRule
         ]
@@ -1162,7 +1177,7 @@ testAbsentOptionalCaptureContinuation = do
       probe = ref "probe"
       source = UnresolvedApplication [ref name, ref "yield", probe]
       expected = case reverse (dependentDeclarationBranches outerRule) of
-        absent : _ -> declarationBranchApplication absent [probe]
+        absent : _ -> declarationBranchApplication Nothing absent [probe]
         [] -> error "optional continuation rule has no absent branch"
       evaluate selected expressionValue
         | expressionValue == probe = case
@@ -1277,6 +1292,112 @@ testHostBlockCaptureSlots = do
       assertEqual "the block exports y" (Right "\"b\"")
         (namedAccessValue value "y" >>= canonicalValueText)
     expectRight outcome = either (fail . show) pure outcome
+
+testNestedHostBlockProvider :: IO ()
+testNestedHostBlockProvider = do
+  host <- expectRight datraDeclaration
+  shadow <- expectRight (asciiStringValue "caller shadow")
+  let scope = extendDependentDeclarations [host] rootScope
+      caller = extendDependentDeclarations
+        [evaluatedDependentDeclaration "datra" shadow] rootScope
+  mapM_ (assertFixture scope caller) ["(begin", "datra.(begin"]
+  where
+    assertFixture scope caller opener = do
+      let fixture = unlines
+            [ "datra.("
+            , "    begin"
+            , "        x := \"outer value\""
+            , "    yield " <> opener
+            , "        y := \"unused\""
+            , "    yield x)"
+            , ")"
+            ]
+      raw <- expectRight (parseDatraRawLocatedWithSourceName "nested-host" fixture)
+      rewritten <- expectRight (rewriteStandaloneSyntax syntaxEvaluator scope (locatedValue raw))
+      decoded <- expectRight (parseDatraAstLocatedWithSourceName
+        "nested-host.ast" (renderExpression rewritten))
+      mapM_ (assertNested scope caller) [rewritten, locatedValue decoded]
+    assertNested scope caller expressionValue = do
+      constructed <- expectRight (evaluateExpressionInScope scope expressionValue)
+      outer <- expectBlock constructed
+      assertEqual "only the explicit provider is retained as an evaluated input"
+        [SimpleIdentifierString "datra"] (map fst (evaluatedExpressionBlockInputs outer))
+      completed <- expectRight (executeExpressionBlock UnrestrictedReduction caller [] outer)
+      inner <- expectBlock (blockExecutionValue completed)
+      result <- expectRight (executeExpressionBlock UnrestrictedReduction caller [] inner)
+      assertEqual "the inner block runs only at its own execution boundary"
+        (Right "\"outer value\"") (canonicalValueText (blockExecutionValue result))
+    expectBlock value = maybe (fail "expected an expression block") pure
+      (interpretedExpressionBlock value)
+    expectRight outcome = either (fail . show) pure outcome
+
+testQualifiedBranchWithSameHeadOpen :: IO ()
+testQualifiedBranchWithSameHeadOpen = do
+  host <- expectRight datraDeclaration
+  provider <- case dependentDeclarationBindingImplementation host of
+    EvaluatedDependentDeclarationImplementation (InterpretedDependentDeclarationValue value) ->
+      pure value
+    _ -> fail "expected the evaluated Datra host input"
+  members <- expectRight (dependentDeclarationsForValue provider)
+  sameHead <- expectRight (dependentDeclarationFamilyValueForBindings (map replaceNative members))
+  let scope = extendDependentDeclarations
+        [host, evaluatedDependentDeclaration "other" sameHead] rootScope
+  raw <- expectRight (parseDatraRawLocatedWithSourceName
+    "same-head-provider" "datra.(begin yield \"selected\")")
+  rewritten <- expectRight (rewriteStandaloneSyntax syntaxEvaluator scope (locatedValue raw))
+  selected <- case rewritten of
+    ScopedExpression _ application@DeclarationBranchApplication {} -> pure application
+    _ -> fail ("expected a selected branch application, got " <> show rewritten)
+  decoded <- expectRight (parseDatraAstLocatedWithSourceName "same-head-provider.ast"
+    (renderExpression (ScopedExpression (ref "other") selected)))
+  result <- expectRight (executeExpressionInScope scope (locatedValue decoded))
+  assertEqual "the explicitly selected callee survives another open with the same head"
+    (Right "\"selected\"") (canonicalValueText result)
+  where
+    replaceNative binding = case dependentDeclarationBindingImplementation binding of
+      EvaluatedDependentDeclarationImplementation NativeDependentDeclarationHook {} ->
+        binding { dependentDeclarationBindingImplementation =
+          EvaluatedDependentDeclarationImplementation
+            (InterpretedDependentDeclarationValue (naturalValue 99)) }
+      _ -> binding
+    expectRight outcome = either (fail . show) pure outcome
+
+testHostModuleBlockProvider :: IO ()
+testHostModuleBlockProvider = do
+  host <- expectRight "load host" datraDeclaration
+  let scope = extendDependentDeclarations [host] rootScope
+      fixture = unlines
+        [ "datra.("
+        , "    begin"
+        , "        Std := (begin"
+        , "            member := \"exported\""
+        , "        yield this)"
+        , "    yield this"
+        , ")"
+        ]
+  raw <- expectRight "parse module" (parseDatraRawLocatedWithSourceName "provider.std" fixture)
+  rewritten <- expectRight "rewrite module" (rewriteStandaloneSyntax syntaxEvaluator scope (locatedValue raw))
+  outer <- expectRight "execute outer block"
+    (executeExpressionInScope scope rewritten)
+  nested <- expectRight "select Std" (namedAccessValue outer "Std")
+  case interpretedExpressionBlock nested of
+    Nothing -> assertFailure "Std did not retain its inner block"
+    Just inner -> do
+      innerResult <- expectRight "execute Std" (executeExpressionBlock UnrestrictedReduction scope [] inner)
+      assertEqual "Std exposes its local declaration" (Right "\"exported\"")
+        (namedAccessValue (blockExecutionValue innerResult) "member" >>= canonicalValueText)
+  let source = ModuleSource "provider.std" rewritten
+  unqualified <- expectRight "prepare unqualified module" (prepareModule UnqualifiedModuleImport scope source)
+  qualified <- expectRight "prepare qualified module" (prepareModule QualifiedModuleImport scope source)
+  let exported prepared expressionValue =
+        evaluateExpressionInScope (installPreparedModules (PreparedModules [prepared]) rootScope)
+          expressionValue >>= canonicalValueText
+  assertEqual "unqualified import executes the retained Std block"
+    (Right "\"exported\"") (exported unqualified (ref "member"))
+  assertEqual "qualified import preserves the outer declaration"
+    (Right "\"exported\"") (exported qualified (ScopedExpression (ref "Std") (ref "member")))
+  where
+    expectRight stage outcome = either (fail . ((stage <> " failed with ") <>) . show) pure outcome
 
 assertRewritten :: String -> Expression -> Expression -> IO ()
 assertRewritten description source expected =
@@ -1424,14 +1545,21 @@ declaredSyntaxCall
 declaredSyntaxCall declaration argument =
   declaredSyntaxCallWithCaptures declaration [argument]
 
+openedSyntaxCall
+  :: Expression
+  -> DependentDeclaration Expression Expression
+  -> Expression
+  -> Expression
+openedSyntaxCall provider declaration argument = DeclarationBranchApplication
+  (DeclarationBranchReference (dependentDeclarationHead declaration) 0 (Just provider))
+  [argument]
+
 declaredSyntaxCallWithCaptures
   :: DependentDeclaration Expression Expression
   -> [Expression]
   -> Expression
-declaredSyntaxCallWithCaptures declaration captures = case
-    dependentDeclarationBranches declaration of
-  branch : _ -> declarationBranchApplication branch captures
-  [] -> error "syntax rule produced no declaration branch"
+declaredSyntaxCallWithCaptures declaration = DeclarationBranchApplication
+  (DeclarationBranchReference (dependentDeclarationHead declaration) 0 Nothing)
 
 testStringTemplateParsing :: IO ()
 testStringTemplateParsing = do

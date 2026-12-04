@@ -27,16 +27,16 @@ import DatraTypes
   , decideValueSubfederation
   )
 import DatraTypes.Scope
-  ( DeclarationLayerImportPolicy (..), Scope )
+  ( Scope )
 import Evaluation.Declaration (DeclarationCapture (..), SyntaxEvaluator (..))
 import Evaluation.Scope
-  ( extendImportedDependentDeclarations
-  , ScopedDependentDeclarationBranch
+  ( ScopedDependentDeclarationBranch
   , scopeDependentDeclarationBranches
   , scopedDependentDeclarationBranchValue
+  , scopedDependentDeclarationBranchProvider
   )
 import Evaluation.Scope.DependentDeclarations
-  ( dependentDeclarationsForValue
+  ( openDeclarationProvider
   )
 import StringInterpolation
   ( DependentSlot (..)
@@ -76,6 +76,7 @@ import SyntaxRewriting.Stack
 
 candidateApplication :: StructuralCandidate -> [RewriteResult] -> Expression
 candidateApplication candidate = declarationBranchApplication
+  (scopedDependentDeclarationBranchProvider branch)
   (scopedDependentDeclarationBranchValue branch) . map rewriteResultExpression
   where
     branch = structuralCandidateDeclarationBranch candidate
@@ -302,11 +303,8 @@ openFinalizedScopedSource
   -> RewriteResult
   -> Either SyntaxRewriteFailure Scope
 openFinalizedScopedSource evaluate environment result =
-  case observed >>= dependentDeclarationsForValue of
-    Left failure -> Left (ScopedSourceOpenFailed source failure)
-    Right declarations -> Right
-      (extendImportedDependentDeclarations
-        PreferentialImport declarations environment)
+  Bifunctor.first (ScopedSourceOpenFailed source)
+    (observed >>= \value -> openDeclarationProvider source value environment)
   where
     source = rewriteResultExpression result
     observed = case rewriteResultObservation result of

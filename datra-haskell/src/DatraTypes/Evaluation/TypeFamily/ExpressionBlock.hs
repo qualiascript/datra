@@ -42,5 +42,11 @@ expressionBlockIncludes source target =
     (ExpressionBlockTypeForm, ExpressionBlockTypeForm) -> True
     (ExpressionBlockForm _, ExpressionBlockTypeForm) -> True
     (ExpressionBlockForm sourceBlock, ExpressionBlockForm targetBlock) ->
-      sourceBlock == targetBlock
+      evaluatedExpressionBlockSource sourceBlock == evaluatedExpressionBlockSource targetBlock
+        && inputSemantics sourceBlock == inputSemantics targetBlock
     _ -> False
+  where
+    inputSemantics block =
+      [ (name, interpretedSemanticResult value)
+      | (name, value) <- evaluatedExpressionBlockInputs block
+      ]

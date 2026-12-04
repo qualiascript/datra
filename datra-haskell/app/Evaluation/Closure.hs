@@ -16,7 +16,9 @@ import DatraTypes.Scope
 import Evaluation.Scope
 import DatraTypes
   ( ClosedExpression
-  , ExpressionBlock
+  , EvaluatedDependentDeclarationImplementation (..)
+  , EvaluatedExpressionBlock (..)
+  , InterpretedValue
   , makeClosedExpression
   , makeExpressionBlock
   )
@@ -45,7 +47,10 @@ type Collected =
 data ClosureState = ClosureState
   { closureSelfReferenced :: Bool
   , closureCollected :: Collected
+  , closureProviderInputs :: [(DeclarationOccurrence, (SimpleIdentifierString, InterpretedValue))]
   }
+
+data ClosureRegion = BodySyntax | ProviderSource
 
 data BoundName
   = LexicalBound String
@@ -70,16 +75,12 @@ closeExpression resolver self explicitSelf original =
           )
         ]) self
     initiallyBound
-      | explicitSelf =
-          [ FixedThisBound
-          , ContextualBound ContextualThis
-          , LexicalBound (contextualPrivateName ContextualThis)
-          ]
+      | explicitSelf = [FixedThisBound, ContextualBound ContextualThis]
       | otherwise = []
-    (rewritten, ClosureState recursive collected) =
+    (rewritten, ClosureState recursive collected _) =
       runState
         (rewrite active resolver initiallyBound expression)
-        (ClosureState False [])
+        (ClosureState False [] [])
     definitions = dependencyDefinitions collected
     selfBound = explicitSelf || recursive
     closedBody
@@ -90,21 +91,27 @@ closeExpressionBlock
   :: Resolver
   -> [DependentDeclaration Expression Expression]
   -> Expression
-  -> ExpressionBlock
+  -> EvaluatedExpressionBlock
 closeExpressionBlock resolver declarations yielded =
-  makeExpressionBlock
-    (dependencyDefinitions (closureCollected finalState))
-    closedDeclarations
-    closedYielded
+  EvaluatedExpressionBlock
+    (makeExpressionBlock
+      (dependencyDefinitions (closureCollected finalState))
+      closedDeclarations
+      closedYielded)
+    (map snd (closureProviderInputs finalState))
   where
     ((closedDeclarations, closedYielded), finalState) = runState
       (rewriteBlockParts [] resolver []
         declarations yielded)
-      (ClosureState False [])
+      (ClosureState False [] [])
 
 rewrite :: References -> Resolver -> [BoundName]
   -> Expression -> State ClosureState Expression
-rewrite active resolver bound expression
+rewrite = rewriteInRegion BodySyntax
+
+rewriteInRegion :: ClosureRegion -> References -> Resolver -> [BoundName]
+  -> Expression -> State ClosureState Expression
+rewriteInRegion _ active resolver bound expression
   | FunctionApplication
       (IdentifierReference identifier)
       (EllipsisNatural requestedDepth) <- expression
@@ -118,25 +125,34 @@ rewrite active resolver bound expression
             replacement <- collectDependency active dependency
             pure (maybe expression id replacement)
           Nothing -> pure expression
-rewrite _ _ bound expression
+rewriteInRegion _ _ _ bound expression
   | Just path <- referencePath expression
   , Just lexicalName <- dependencyPathLexicalName path
-  , LexicalBound lexicalName `elem` bound = pure expression
-rewrite active resolver bound expression
+  , lexicalNameBound lexicalName bound = pure expression
+rewriteInRegion _ active resolver bound expression
   | Just path <- referencePath expression
   , Just lexicalName <- dependencyPathLexicalName path
-  , LexicalBound lexicalName `notElem` bound
+  , not (lexicalNameBound lexicalName bound)
   , Just dependency <- resolveDependency resolver path = do
       replacement <- collectDependency active dependency
       pure (maybe expression id replacement)
-rewrite _ _ _ expression
+rewriteInRegion ProviderSource _ resolver _ expression
+  | Just path <- referencePath expression
+  , Just (occurrence, name, value) <- resolveProviderInput resolver path = do
+      modify' (\state -> state
+        { closureProviderInputs = case lookup occurrence (closureProviderInputs state) of
+            Just _ -> closureProviderInputs state
+            Nothing -> closureProviderInputs state <> [(occurrence, (name, value))]
+        })
+      pure expression
+rewriteInRegion _ _ _ _ expression
   | Just path <- referencePath expression
   , referencePathIsInternalContext path = pure expression
-rewrite _ resolver _ expression
+rewriteInRegion _ _ resolver _ expression
   | Just path <- referencePath expression
   , resolveDefinitionReference resolver path = pure expression
 
-rewrite active resolver bound expression =
+rewriteInRegion region active resolver bound expression =
   case expression of
     FunctionApplication
         (FunctionTypeExpression domain codomain)
@@ -149,9 +165,7 @@ rewrite active resolver bound expression =
       closedCodomain <- rewrite active resolver
         (map LexicalBound parameters <> bound) codomain
       body <- rewrite active resolver
-        ( ContextualBound ContextualIt
-        : LexicalBound (contextualPrivateName ContextualIt)
-        : map LexicalBound parameters <> bound)
+        (ContextualBound ContextualIt : map LexicalBound parameters <> bound)
         (FunctionBody entries result)
       pure (FunctionApplication
         (FunctionTypeExpression closedDomain closedCodomain)
@@ -160,9 +174,19 @@ rewrite active resolver bound expression =
       (closedEntries, closedResult) <- rewriteBlockParts
         active resolver bound entries result
       pure (FunctionBody closedEntries closedResult)
+    ScopedExpression source body ->
+      ScopedExpression <$> provider source <*> recur body
+    DeclarationBranchExpression reference ->
+      DeclarationBranchExpression <$> closeProvider reference
+    DeclarationBranchApplication reference captures ->
+      DeclarationBranchApplication <$> closeProvider reference <*> traverse recur captures
     _ -> traverseExpressionChildren recur expression
   where
-    recur = rewrite active resolver bound
+    recur = rewriteInRegion region active resolver bound
+    provider = rewriteInRegion ProviderSource active resolver bound
+    closeProvider reference =
+      (\source -> reference { declarationReferenceProvider = source })
+        <$> traverse provider (declarationReferenceProvider reference)
 
 rewriteBlockParts
   :: References
@@ -180,10 +204,7 @@ rewriteBlockParts active resolver bound entries result = do
     blockScope = localNames (filter dependentDeclarationIsLet entries) <> contextualBound
     contextualBound
       | FixedThisBound `elem` bound = bound
-      | otherwise =
-          ContextualBound ContextualThis
-          : LexicalBound (contextualPrivateName ContextualThis)
-          : bound
+      | otherwise = ContextualBound ContextualThis : bound
     localNames = map LexicalBound . concatMap declarationBindingNames
 
     closeEntries atPosition [] = pure ([], atPosition)
@@ -258,6 +279,17 @@ contextualBoundDepth :: ContextualRole -> [BoundName] -> Natural
 contextualBoundDepth role =
   fromIntegral . length . filter (== ContextualBound role)
 
+-- A contextual level installs its surface declaration and private accessor
+-- together. Closure collection gives both spellings the same lexical owner.
+lexicalNameBound :: String -> [BoundName] -> Bool
+lexicalNameBound name = any matches
+  where
+    matches bound = case bound of
+      LexicalBound local -> name == local
+      ContextualBound role ->
+        name == contextualSurfaceName role || name == contextualPrivateName role
+      FixedThisBound -> False
+
 referencePath :: Expression -> Maybe DependencyPath
 referencePath
     (ScopedExpression thisValue body)
@@ -311,7 +343,7 @@ declarationBindingNames declaration =
 closureResolver :: Scope -> Resolver
 closureResolver scope = resolver
   where
-    resolver = Resolver resolve contextualDepth definitionReference
+    resolver = Resolver resolve evaluatedInput contextualDepth definitionReference
     definitionReference path
       | dependencyPathRoot path == ContextualRoot ContextualThis = True
       | otherwise = case dependencyPathSegments path of
@@ -345,3 +377,10 @@ closureResolver scope = resolver
             , dependencyResolver = closureResolver lexical
             }
     resolveAmbient _ = Nothing
+    evaluatedInput path
+      | DependencyPath AmbientRoot (name : _) <- path
+      , Just scoped <- dependentDeclarationByName name scope
+      , Just (InterpretedDependentDeclarationValue value) <-
+          scopedDependentDeclarationEvaluatedImplementation scoped =
+          Just (scopedDeclarationOccurrence scoped, SimpleIdentifierString name, value)
+      | otherwise = Nothing

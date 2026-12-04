@@ -208,6 +208,7 @@ dependentDeclarationIsValid declaration = applications == canonical
 data DeclarationBranchReference expression = DeclarationBranchReference
   { declarationReferenceHead :: IdentifierExpression expression
   , declarationReferenceBranch :: Natural
+  , declarationReferenceProvider :: Maybe expression
   }
   deriving (Eq, Ord, Show)
 
@@ -223,9 +224,10 @@ traverseDeclarationBranchReference
   => (left -> f right)
   -> DeclarationBranchReference left
   -> f (DeclarationBranchReference right)
-traverseDeclarationBranchReference visit reference =
-  (\headExpression -> reference { declarationReferenceHead = headExpression })
-    <$> traverseIdentifierExpression visit (declarationReferenceHead reference)
+traverseDeclarationBranchReference visit reference = DeclarationBranchReference
+  <$> traverseIdentifierExpression visit (declarationReferenceHead reference)
+  <*> pure (declarationReferenceBranch reference)
+  <*> traverse visit (declarationReferenceProvider reference)
 
 -- | Unevaluated Datra syntax. Capabilities and silent coercions are resolved
 -- later by the type checker and interpreter, not while constructing the AST.
@@ -875,7 +877,10 @@ traverseExpressionWith selection visit expression = case expression of
       _ -> traverseIdentifierExpressionInterpolations visit
     branchReference reference = case selection of
       AllSyntaxChildren -> traverseDeclarationBranchReference visit reference
-      _ -> pure reference
+      ExecutableChildren ->
+        (\provider -> reference { declarationReferenceProvider = provider })
+          <$> traverse visit (declarationReferenceProvider reference)
+      RewriteChildren -> pure reference
     bodyDeclaration declaration = case selection of
       RewriteChildren -> retainDeclaration declaration
         <$> visit (DeclarationExpression declaration)

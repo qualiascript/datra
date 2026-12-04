@@ -3,6 +3,7 @@ module Evaluation.Scope.DependentDeclarations
   , publishDependentDeclaration
   , predeclareDependentDeclarationLets
   , dependentDeclarationsForValue
+  , openDeclarationProvider
   , dependentDeclarationFamilyValue
   ) where
 
@@ -118,6 +119,11 @@ dependentDeclarationsForValue value = do
     (interpretedDependentDeclarationFamily value)
   declarations <- dependentDeclarationFamilyDeclarations family ()
   pure (map evaluatedDependentDeclarationBinding declarations)
+
+openDeclarationProvider :: Expression -> InterpretedValue -> Scope -> Either InterpretingError Scope
+openDeclarationProvider source value scope = do
+  declarations <- dependentDeclarationsForValue value
+  pure (extendOpenedDependentDeclarations source declarations scope)
 
 -- | Construct the ordinary Datra value carried by a complete declaration
 -- family. The family remains the authority and the named projection stays

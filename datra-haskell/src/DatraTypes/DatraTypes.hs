@@ -34,6 +34,8 @@ module DatraTypes
   , expressionBlockBodyDeclarations
   , expressionBlockYieldedExpression
   , makeExpressionBlockValue
+  , makeEvaluatedExpressionBlockValue
+  , EvaluatedExpressionBlock (..)
   , expressionBlockTypeValue
   , interpretedExpressionBlock
   , WithExpression
@@ -578,6 +580,8 @@ import Evaluation.Value
   , makeFunctionBodyValue
   , interpretedFunctionBody
   , makeExpressionBlockValue
+  , makeEvaluatedExpressionBlockValue
+  , EvaluatedExpressionBlock (..)
   , expressionBlockTypeValue
   , interpretedExpressionBlock
   , makeDependentSumValue

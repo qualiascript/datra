@@ -92,10 +92,11 @@ declarationBranchMatcherPlan branch =
 -- Captures remain AST here; their schemas constrain candidate selection but
 -- do not change their transport representation.
 declarationBranchApplication
-  :: DependentDeclarationBranch
+  :: Maybe Expression
+  -> DependentDeclarationBranch
   -> [Expression]
   -> Expression
-declarationBranchApplication branch captures = case
+declarationBranchApplication provider branch captures = case
     (dependentDeclarationBranchSimpleIdentifier branch, captures) of
   (Just name, []) -> IdentifierReference name
   (Just name, [capture]) -> FunctionApplication (IdentifierReference name) capture
@@ -103,7 +104,7 @@ declarationBranchApplication branch captures = case
   _ -> DeclarationBranchApplication reference captures
   where
     reference = DeclarationBranchReference (dependentDeclarationBranchHead branch)
-      (fromIntegral (dependentDeclarationBranchOrdinal branch))
+      (fromIntegral (dependentDeclarationBranchOrdinal branch)) provider
 
 literalExpressionPattern
   :: [StringTemplateInterpolation Expression]

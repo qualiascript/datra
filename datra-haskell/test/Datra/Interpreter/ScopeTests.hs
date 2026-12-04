@@ -28,6 +28,7 @@ import DatraTypes
   , interpretedInteger
   , makeAtlasMap
   , makeClosedExpression
+  , EvaluatedExpressionBlock (..)
   , makeExpressionBlock
   , makeExpressionBlockValue
   , makeFunctionValue
@@ -400,7 +401,8 @@ withExpressionTests = testGroup "structural with strict imports"
             [declaration "marker" marker] (ref "this")
           execute parent marker = either (assertFailure . show)
             (pure . blockExecutionCompletedScope)
-            (executeExpressionBlock UnrestrictedReduction parent [] (block marker))
+            (executeExpressionBlock UnrestrictedReduction parent []
+              (EvaluatedExpressionBlock (block marker) []))
           inspect depth = ScopedExpression
             (contextualAccessAt ContextualThis depth) (ref "marker")
           callClosed depth = FunctionApplication
@@ -770,10 +772,10 @@ executeScopeLayers layers expression = go rootScope layers
     go scope [] = evaluateExpressionInScope scope expression
     go scope [declarations] = blockExecutionValue <$>
       executeExpressionBlock UnrestrictedReduction scope []
-        (makeExpressionBlock [] declarations expression)
+        (EvaluatedExpressionBlock (makeExpressionBlock [] declarations expression) [])
     go scope (declarations : remaining) = do
       result <- executeExpressionBlock UnrestrictedReduction scope []
-        (makeExpressionBlock [] declarations (EllipsisNatural 0))
+        (EvaluatedExpressionBlock (makeExpressionBlock [] declarations (EllipsisNatural 0)) [])
       go (blockExecutionCompletedScope result) remaining
 
 scopeProtectionTests :: TestTree

@@ -5,13 +5,15 @@ module Evaluation.Expression.Block
   ) where
 
 import Data.Maybe (isJust)
-import DatraLanguage.AST (DependentDeclaration, Expression)
+import DatraLanguage.AST (DependentDeclaration, Expression, simpleIdentifierStringText)
 import DatraTypes
 import DatraTypes.Evaluation
   ( BlockExecutionResult (..), ResolutionStack, ScopedInterpreter )
 import DatraTypes.Scope
 import Evaluation.Scope
   ( enterScope
+  , evaluatedDependentDeclaration
+  , extendDependentDeclarations
   , extendImportedDependentDeclarations
   , handoffScopeValue
   )
@@ -34,13 +36,13 @@ executeExpressionBlockAt
   -> ReductionContext
   -> Scope
   -> ResolutionStack
-  -> ExpressionBlock
+  -> EvaluatedExpressionBlock
   -> Either InterpretingError BlockExecutionResult
 executeExpressionBlockAt interpret installCaptured installBody
-    identity reduction scope resolving block = do
+    identity reduction scope resolving closure = do
   capturedScope <- installCaptured
     (childEvaluationIdentity 0 identity)
-    isolated resolving (expressionBlockCapturedDeclarations block)
+    closedInputs resolving (expressionBlockCapturedDeclarations block)
   completed <- installBody
     (childEvaluationIdentity 1 identity) capturedScope resolving
     (expressionBlockBodyDeclarations block)
@@ -52,6 +54,11 @@ executeExpressionBlockAt interpret installCaptured installBody
     , blockExecutionCompletedScope = completed
     }
   where
+    block = evaluatedExpressionBlockSource closure
+    closedInputs = extendDependentDeclarations
+      [ evaluatedDependentDeclaration (simpleIdentifierStringText name) value
+      | (name, value) <- evaluatedExpressionBlockInputs closure
+      ] isolated
     isolated = scope
       { scopeDependentDeclarationLayers = filter
           (isJust . dependentDeclarationLayerIdentity)
@@ -61,7 +68,7 @@ executeExpressionBlockAt interpret installCaptured installBody
 evaluateWithExpressionAt
   :: ScopedInterpreter
   -> (EvaluationIdentity -> ReductionContext -> Scope -> ResolutionStack
-        -> ExpressionBlock -> Either InterpretingError BlockExecutionResult)
+        -> EvaluatedExpressionBlock -> Either InterpretingError BlockExecutionResult)
   -> EvaluationIdentity
   -> ReductionContext
   -> Scope

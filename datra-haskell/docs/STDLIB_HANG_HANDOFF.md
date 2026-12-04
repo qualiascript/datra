@@ -45,10 +45,10 @@ before evaluating the user expression. The expected first failure in a
 terminating run is `UnknownIdentifier "let_body"` at an actual use of the
 `let` implementation. Record the declaration and boundary that demanded the
 actual first failure and verify the terminal outcome after scheduler retries
-settle. The reduced `Std` fixture covers the complete successful
-path through the ordinary `datra` input, declared `begin`, outer block
-execution, `Std` selection, and one inner execution. Implementing new stdlib
-hooks and restoring `public` are outside this refactor.
+settle. The module gate uses the reduced `Std` fixture through the ordinary
+`datra` input, declared `begin`, outer block execution, `Std` selection, and
+one inner execution. Implementing new stdlib hooks and restoring `public`
+are outside this refactor.
 
 Run from `datra-haskell` after building the executable:
 
@@ -62,19 +62,17 @@ The stdlib command exits 124 and the no-stdlib command prints `"ok"`.
 Reduced probes using the ordinary `datra` declaration establish distinct
 outcomes.
 
-- A scalar `yield` rewrites, constructs an `ExpressionBlock`, and evaluates
-  to the string on explicit execution. A grouped nested `begin` also rewrites,
-  and `expressionBlockYieldedExpression` contains the selected inner branch
-  application. Explicit outer execution fails with
-  `NoApplicableFunctionAlternative`. The saved yield constructs the inner
-  block when evaluated in the scope obtained by opening `datra`. Executing
-  that block yields the expected string. An explicitly qualified inner
-  `datra.(...)` fails with `UnknownIdentifier "datra"` inside the closed block.
+- A scalar `yield` constructs an `ExpressionBlock` and returns the string on
+  explicit execution. Both grouped and explicitly qualified nested `begin`
+  forms construct an outer block whose first execution returns the inner
+  block. The inner execution resolves an outer local through its closure.
+  These cases also run after a canonical AST round trip and with a different
+  `datra` binding supplied by the execution caller.
 - The `Std := (begin … yield this)` skeleton constructs the outer block and
-  executes it to `this`. Both named access to `Std` and complete-family
-  enumeration fail when they demand its inner `begin`. This reproduces the
-  declaration-closure problem on the module path, independently of `_b`,
-  `def`, `let_body`, or the full library.
+  exports one `Std` declaration holding the inner block. Inner execution
+  resolves `this` to its own declarations. The module fixture verifies that
+  unqualified import exposes the inner members and qualified import retains
+  the outer `Std` declaration.
 - A flat `begin` with two literal declarations rewrites to a
   `DeclarationBranchApplication` with one block slot and one yield slot.
   The focused regression verifies that evaluating the rewritten program and
@@ -84,9 +82,9 @@ outcomes.
   sees `_b` as a raw declaration-list entry and rejects it. Ordinary fallback
   can lower the phrase into nested applications of the identifier `begin`.
   The full-library trace also saw an unresolved `def` entry in the outer
-  block and observations suspended on `let_body`. The reduced closure failure
-  and the speculative delegate rejection both have fixtures. The full
-  library's first causal blocker still needs to be established.
+  block and observations suspended on `let_body`. The speculative delegate
+  rejection has a reduced fixture. The full library's first causal blocker
+  still needs to be established.
 
 Separate structural `ExpressionBlock` fixtures also verify that constructing
 `this` and selecting a literal sibling succeed with an unused failing body
@@ -101,10 +99,10 @@ Supply the ordinary `datra` declaration in these probes because
 
 | Focused gate | Current result |
 | --- | --- |
-| Declaration branch operations, generic syntax, normalization, and rewrite-stack transitions | 40/40, including all 33 stack cases. Covers structural capture extents, rejected operand grouping, residual arguments and logical lines, lexical branch and capture-schema selection, one return observation on publication, and the present and omitted `begin` block forms. |
+| Declaration branch operations, generic syntax, normalization, and rewrite-stack transitions | 43/43, including all 36 stack cases. Covers structural capture extents, rejected operand grouping, residual arguments and logical lines, lexical branch and capture-schema selection, one return observation on publication, nested `begin`, same-head providers, and the host-backed `Std` module. |
 | Nested generic construction, domain ownership, scope protection, strict imports, and module preparation | 39/39. Includes named row absence versus failure, aliases targeting one slot, protected `^` results, and contextual depth through `with`. |
 | Shared diagnostic and identifier-name decisions | 2/2. |
-| Structural closure collection | 16/16. Includes distinct scopes and slots, contextual recursion, and source-order capture. |
+| Structural closure collection | 17/17. Includes distinct scopes and slots, contextual recursion, paired surface and private contextual names, and source-order capture. |
 | Bounded CLI | No-stdlib smoke passed. Stdlib initialization timed out. |
 
 ## Established invariants
@@ -156,6 +154,9 @@ show where those boundaries still leak.
   The direct body sees the caller's `_this` and `_it` levels. Executing an
   operand block can introduce its own levels for that execution. A function
   call in the resulting lexical scope introduces its usual body levels.
+  Each level owns both spellings of its role. Closure collection treats
+  `this` and `_this`, and `it` and `_it`, as paired bindings. Explicit depth
+  access still accounts for the levels introduced by the enclosing syntax.
 - **Rewrite effects have an owner and a time.** Block-wide `let` predeclaration,
   source-order publication, nearest declaration-frame wake-up, and
   candidate-local capture continuations remain distinct. A finalized child may
@@ -217,21 +218,22 @@ show where those boundaries still leak.
   capture consumer. Use ordinary coalization when constructing Atlas values
   that require that operation. Ordinary function arguments and sequence
   flattening use their existing semantic paths.
-- `candidateApplication` reduces a `ScopedDependentDeclarationBranch` to
-  a `DeclarationBranchReference` containing only the head and alternative
-  ordinal. `resolveDeclarationBranchReference` then searches current scope
-  layers by normalized head. `closureResolver` captures source declarations
-  reached by lexical name, and `executeExpressionBlockAt` rebuilds from those
-  declarations and contextual layers. Carry the lexical provider of a
-  selected branch through all three operations. Capture source providers by
-  `DeclarationOccurrence` and rebuild them from structural declarations.
-  For a declaration brought in by an explicit open, keep the structural
-  reference to the provider and rebind it through the ordinary declaration
-  input. Preserve the branch ordinal relative to that provider. Qualified
-  callee resolution must keep arguments in the caller's capture scope. Keep
-  live scopes, callbacks, and runtime occurrence numbers out of canonical
-  artifacts. Limit the fix to dependencies captured by the closure and keep
-  ordinary lexical isolation at block execution.
+- `DeclarationBranchReference` carries the structural provider of a branch
+  selected through an explicit open. Qualified callee resolution prefers
+  that open and keeps the capture slots in the caller's scope. An
+  `EvaluatedExpressionBlock` retains the evaluated bindings reached by its
+  provider expressions. Block execution installs those bindings and its
+  structural source captures in the isolated scope. Canonical AST encodes
+  the provider expression separately from the capture slots. Settle the
+  standalone canonical string representation for closed providers. A form
+  such as `datra.begin ... yield ...` should qualify the callee unambiguously
+  and leave the capture slots in the call-site scope.
+- Finish occurrence-based selection for source providers and for computed
+  opens whose source expressions are equal in different lexical scopes.
+  Preserve the provider obtained by the open across closure construction
+  without repeating its computation. Keep the branch ordinal relative to
+  that provider, and keep live scopes, callbacks, and runtime occurrence
+  numbers out of canonical artifacts.
 - `ObserveSelectedBranch` invokes the `ScopedDependentDeclarationBranch`
   chosen by the matcher. Canonical evaluation resolves its structural
   reference before entering the same preparation and invocation path through

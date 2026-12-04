@@ -363,7 +363,7 @@ testExpressionBlockValue = do
   assertBool "the closed block value itself is total"
     (Types.interpretedTypeIsTotal value)
   assertEqual "the canonical identity retains the normalized block"
-    (Types.CanonicalExpressionBlock canonical)
+    (Types.CanonicalExpressionBlock canonical [])
     (Types.interpretedSemanticResult value)
   case Types.specifyValues value (Types.makeExpressionBlockValue canonical) of
     Right specified -> assertEqual

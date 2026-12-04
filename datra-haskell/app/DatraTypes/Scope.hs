@@ -86,5 +86,6 @@ data DeclarationLayerIdentity
 data DependentDeclarationLayer = DependentDeclarationLayer
   { dependentDeclarationLayerImportPolicy :: DeclarationLayerImportPolicy
   , dependentDeclarationLayerIdentity :: Maybe DeclarationLayerIdentity
+  , dependentDeclarationLayerProvider :: Maybe Expression
   , dependentDeclarationLayerMembers :: [ScopedDependentDeclaration]
   }

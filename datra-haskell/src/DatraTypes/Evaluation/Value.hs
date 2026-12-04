@@ -31,6 +31,8 @@ module Evaluation.Value
   , makeFunctionBodyValue
   , interpretedFunctionBody
   , makeExpressionBlockValue
+  , makeEvaluatedExpressionBlockValue
+  , EvaluatedExpressionBlock (..)
   , expressionBlockTypeValue
   , interpretedExpressionBlock
   , syntaxCategoryTypeValue
@@ -214,7 +216,7 @@ import DatraLanguage.StringTemplate (StringTemplateInterpolation (..))
 import DatraLanguage.AST
   ( DependentDeclaration
   , Expression
-  , SimpleIdentifierString
+  , SimpleIdentifierString (..)
   , simpleIdentifierStringText
   )
 import DatraTypes.FunctionSource
@@ -548,7 +550,18 @@ interpretedFunctionBody value = case interpretedForm value of
   _ -> Nothing
 
 makeExpressionBlockValue :: ExpressionBlock -> InterpretedValue
-makeExpressionBlockValue block = makeInterpretedValue
+makeExpressionBlockValue block = makeEvaluatedExpressionBlockValue
+  (EvaluatedExpressionBlock block [])
+
+-- | The structural block can be rendered independently of the ordinary
+-- evaluated declarations retained by a live closure.
+data EvaluatedExpressionBlock = EvaluatedExpressionBlock
+  { evaluatedExpressionBlockSource :: ExpressionBlock
+  , evaluatedExpressionBlockInputs :: [(SimpleIdentifierString, InterpretedValue)]
+  }
+
+makeEvaluatedExpressionBlockValue :: EvaluatedExpressionBlock -> InterpretedValue
+makeEvaluatedExpressionBlockValue block = makeInterpretedValue
   expressionBlockDatraType
   (ExpressionBlockForm block)
   NoInsertion
@@ -556,7 +569,10 @@ makeExpressionBlockValue block = makeInterpretedValue
   (SingletonAtlasMapFederation emptyInterpretedMap)
   TotalInterpretedMap
   DefinedInterpretedMapLength
-  (ExpressionBlockSemantics block)
+  (ExpressionBlockSemantics
+    (evaluatedExpressionBlockSource block)
+    [ (simpleIdentifierStringText name, interpretedStoredSemantics value)
+    | (name, value) <- evaluatedExpressionBlockInputs block ])
 
 -- | The Datra value denoting the family of all closed expression blocks.
 -- Source spelling is supplied only when the ordinary @_ExpressionBlock@
@@ -572,7 +588,7 @@ expressionBlockTypeValue = makeInterpretedValue
   DefinedInterpretedMapLength
   ExpressionBlockTypeSemantics
 
-interpretedExpressionBlock :: InterpretedValue -> Maybe ExpressionBlock
+interpretedExpressionBlock :: InterpretedValue -> Maybe EvaluatedExpressionBlock
 interpretedExpressionBlock value = case interpretedForm value of
   ExpressionBlockForm block -> Just block
   DependentArgumentTypeForm identifier ->
@@ -690,7 +706,7 @@ data ValueForm
   = NeverForm
   | PrimitiveTypeForm PrimitiveType
   | FunctionForm EvaluatedFunction
-  | ExpressionBlockForm ExpressionBlock
+  | ExpressionBlockForm EvaluatedExpressionBlock
   | ExpressionBlockTypeForm
   | ExplicitForm EvaluatedExplicit
   | IntegerForm Integer
