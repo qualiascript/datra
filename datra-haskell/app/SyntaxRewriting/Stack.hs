@@ -103,7 +103,7 @@ data RewriteStackOperations failure = RewriteStackOperations
       -> Either failure RewriteResult
   , stackOpenScopedSource
       :: Scope
-      -> Expression
+      -> RewriteResult
       -> Either failure Scope
   , stackPrepareCandidate
       :: Scope
@@ -120,7 +120,7 @@ data RewriteStackOperations failure = RewriteStackOperations
 
 data OrdinaryEffect
   = AddSemanticBindings [(String, InterpretedValue)]
-  | OpenFinalizedScopedSource Expression
+  | OpenFinalizedScopedSource RewriteResult
   | PublishFinalizedDeclaration Expression
 
 newtype CandidateAttemptId = CandidateAttemptId RewriteNodeId
@@ -599,14 +599,15 @@ runRewriteStack operations initialEnvironment source =
                         }
                   let result = case ordinaryTraversalSelection traversal of
                         Nothing -> ordinaryResult
-                        Just selected -> ordinaryResult
-                          { rewriteResultObservation =
-                              selectedReturnObservation selected
-                          , rewriteResultNamedBindings =
-                              namedBindingsForObservation
-                                (selectedReturnObservation selected)
-                          , rewriteResultSelection = Just selected
-                          }
+                        Just selected
+                          | null (structuralCandidateRemaining (selectedStructuralCandidate selected)) ->
+                              ordinaryResult
+                                { rewriteResultObservation = selectedReturnObservation selected
+                                , rewriteResultNamedBindings = namedBindingsForObservation
+                                    (selectedReturnObservation selected)
+                                , rewriteResultSelection = Just selected
+                                }
+                          | otherwise -> ordinaryResult { rewriteResultSelection = Just selected }
                       finalized = updateNode nodeId (\current -> current
                         { rewriteNodeState = NodeFinalized result }) machine
                   case rewriteNodeParent node of
@@ -708,9 +709,8 @@ runRewriteStack operations initialEnvironment source =
           _ -> []
         scopedSource = case parent of
           ScopedExpression {}
-            | cursor == 0 -> Just entry
+            | cursor == 0 -> Just result
           _ -> Nothing
-        entry = rewriteResultExpression result
 
     applyOrdinaryEffects selectedOperations environment =
       apply environment False

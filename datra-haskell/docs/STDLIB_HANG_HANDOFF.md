@@ -98,7 +98,7 @@ Supply the ordinary `datra` declaration in these probes because
 
 | Focused gate | Current result |
 | --- | --- |
-| Declaration branch operations, generic syntax, normalization, and rewrite-stack transitions | 30/30. Includes grouped sequence operands, selector-preserving normalization, capture preservation on wake-up, and two declarations in a single slot through canonical AST. |
+| Declaration branch operations, generic syntax, normalization, and rewrite-stack transitions | 33/33. Includes structural capture extents, grouped delimiters, capture preservation on wake-up, scoped sources with residual syntax, and the present and omitted `begin` block forms. |
 | Nested generic construction, domain ownership, scope protection, strict imports, and module preparation | 39/39. Includes named row absence versus failure, aliases targeting one slot, protected `^` results, and contextual depth through `with`. |
 | Shared diagnostic and identifier-name decisions | 2/2. |
 | Structural closure collection | 16/16. Includes distinct scopes and slots, contextual recursion, and source-order capture. |
@@ -551,17 +551,15 @@ argument and result contract.
 
 ### 4. Replace parser rematerialization with a structural matcher
 
-- `StringInterpolation.Matching` still chooses between
-  `IdentifierApplicationMatcher` and `LiteralExpressionMatcher`.
-  Multi-part literal matching calls `renderLogicalSourceExpression`, splits
-  text, and reparses captures with `ExpressionParser` and `decodeCapture`.
-  Keep exact textual matching for runtime string inversion. Build one
-  source-order projection for parsed syntax with node and region ownership,
-  logical breaks, and grouping. Verify it can project across an
-  operator-child/sibling boundary and reassemble the selected region and its
-  remainder with original boundaries. Use the same structural segment
-  matching for constant heads and computed head patterns. Use finalized
-  typed head information where a pattern needs it.
+- `SyntaxRegion` owns the source-order projection of parsed syntax,
+  including cursor movement, literal spelling and whitespace, and extraction
+  of original operands or structurally clipped subtrees. It uses source
+  pretty-printer spellings for operators and whole atoms. The declarative
+  matcher carries each `MatchedCapture` with the actual extent of its
+  region. Whole captures finish at that boundary, and proper captures can
+  enter the rewrite stack. Keep exact textual matching for runtime string
+  inversion. Use the same structural segment matching for constant heads
+  and computed head patterns as their typed contracts converge.
   [Matching.hs](../src/DatraTypes/StringInterpolation/Matching.hs) ·
   [Application.hs](../src/DatraLanguage/Application.hs)
 - Use a shared notion of a whole AST region wherever a parent can splice its
@@ -590,15 +588,16 @@ argument and result contract.
   [Parsing.hs](../app/Parsing.hs) ·
   [Source.hs](../src/DatraLanguage/AST/Source.hs) ·
   [Coalization.hs](../src/DatraTypes/Evaluation/Coalization.hs)
-- Cut callers over before deleting `ExpressionParser`, `decodeCapture`, the
-  second matcher mode, and extent rules that depend only on which matcher was
-  used. Preserve capture arity, candidate order, precedence, implicit resource
-  block segmentation, whitespace and grouping, and exact ownership of
-  `SyntaxBoundary` through completed resource rewriting. Cover literal-only,
-  whole captures, multipart/infix and optional patterns, nested blocks,
-  function bodies, whitespace-bearing literals, and partially selected
-  phrases. Scope transitions and candidate scheduling can stay under their
-  existing tests while the projection changes.
+- `IdentifierApplicationMatcher` requires an actual identifier head and
+  stays within one logical line. Reuse the structural region operations as
+  the two matcher modes converge. Ordinary application fallback asks for
+  an operand extent proposal from a matcher with a concrete syntax anchor.
+  Carry the proposed match and its captures to the scheduler so acceptance
+  commits the operand extent and refutation returns to the original source
+  operands. Preserve candidate order, precedence, whitespace and grouping,
+  and the ownership of `SyntaxBoundary` through resource rewriting. Cover a
+  proposed operand whose captured type is refuted and an accepted operand
+  with a residual suffix. Retain the existing scope and scheduler tests.
 - Audit grammar boundaries that the textual matcher can cross or split.
   Compare a literal adjoining an interpolation, an infix operator with a
   grouped operand, and a logical line break followed by an unconsumed
@@ -645,11 +644,12 @@ argument and result contract.
   forward finalized declarations and a function body consumes its local
   publications. `ordinaryTraversalPublications` is the live accumulation
   path. Replace it only when owned publication effects cover those callers.
-  Today `finalizeOrdinary` derives named bindings from semantic evaluation,
-  and `openFinalizedScopedSource` receives an expression and evaluates it
-  again. Pass the finalized result or the suspended request to the consumer.
-  Request the observation where its effect is needed. Test one evaluation
-  of a scoped-source opening, zero observations of an unused finalized body,
+  `openFinalizedScopedSource` consumes the finalized source observation.
+  When a selected prefix leaves residual syntax, the completed expression
+  supplies its own observation before opening. `finalizeOrdinary` derives
+  named bindings from semantic evaluation. Request observations where their
+  effects are needed. Test one evaluation of a scoped-source opening,
+  zero observations of an unused finalized body,
   and one return observation per relevant publication transition. Cover
   plain `this`, finalized named values, and finalization inside a capture.
   Keep the ordinary publication mechanism independent of particular spellings.

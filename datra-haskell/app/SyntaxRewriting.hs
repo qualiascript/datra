@@ -4,7 +4,6 @@
 module SyntaxRewriting
   ( SyntaxRewriteFailure (..)
   , rewriteStandaloneSyntax
-  , rewriteResourceSyntax
   , rewriteResourceSyntaxLocated
   ) where
 import Data.Bifunctor qualified as Bifunctor
@@ -31,22 +30,19 @@ import DatraTypes.Scope
   ( DeclarationLayerImportPolicy (..), Scope )
 import Evaluation.Scope
   ( extendImportedDependentDeclarations
+  , ScopedDependentDeclarationBranch
   , scopeDependentDeclarationBranches
   , scopedDependentDeclarationBranchValue
   )
 import Evaluation.Scope.DependentDeclarations
   ( dependentDeclarationsForValue
   )
-import StringExpression (TemplateSelection (..))
 import StringInterpolation
   ( DependentSlot (..)
   , DeclarativeCapture (..)
-  , DeclarativeMatcherPlan (..)
-  , LiteralExpressionPattern (..)
-  , LiteralExpressionPatternPart (..)
   , declarationBranchApplication
-  , declarationBranchMatcherPlan
   )
+import StringInterpolation.Matching (MatchedCapture (..))
 import SyntaxRewriting.Types
   ( CandidateRejection
   , CandidateBlocker (..)
@@ -66,6 +62,7 @@ import SyntaxRewriting.Types
   )
 import SyntaxRewriting.Candidates
   ( enumerateDeclarationStructuralCandidates
+  , enumerateOperandStructuralCandidates
   )
 import SyntaxRewriting.Capture
   ( prepareCapture )
@@ -120,14 +117,6 @@ rewriteStandaloneSyntax
 rewriteStandaloneSyntax evaluate scope =
   runRewriteExpression evaluate Nothing scope
 
-rewriteResourceSyntax
-  :: SyntaxEvaluator
-  -> Scope
-  -> Expression
-  -> Either SyntaxRewriteFailure Expression
-rewriteResourceSyntax evaluate scope raw =
-  runRewriteExpression evaluate Nothing scope raw
-
 rewriteResourceSyntaxLocated
   :: SyntaxEvaluator
   -> Scope
@@ -166,9 +155,9 @@ runStructuralCandidates evaluate sourceSpan environment source =
   where
     operations = RewriteStackOperations
       { stackExhausted = RewriteStackExhausted
-      , stackEnumerateCandidates = structuralCandidatesFor evaluate
+      , stackEnumerateCandidates = candidatesFor enumerateDeclarationStructuralCandidates
       , stackPostRewrite = \selectedEnvironment ->
-          terminalFallback (declaredExtent evaluate selectedEnvironment)
+          terminalFallback (operandExtentProposal selectedEnvironment)
       , stackPrepareCapture = prepareCapture
       , stackExpectedHole = expectedHole
       , stackCandidateReturn = candidateReturn
@@ -204,7 +193,7 @@ runStructuralCandidates evaluate sourceSpan environment source =
       where
         classified = case drop index
             (structuralCandidateCaptures candidate) of
-          (kind, _, _) : _ -> classifyCapture kind
+          capture : _ -> classifyCapture (matchedCaptureDescriptor capture)
           [] -> SemanticNotRequested
         classifyCapture kind = case kind of
           TargetCapture (DependentSlot _ target) ->
@@ -231,7 +220,7 @@ runStructuralCandidates evaluate sourceSpan environment source =
         captures = selectedCaptures selected
         checks =
           [ checkCapture index captureSource result
-          | (index, ((_, captureSource, _), result)) <- zip [0 ..]
+          | (index, (MatchedCapture _ captureSource _, result)) <- zip [0 ..]
               (zip (structuralCandidateCaptures candidate) captures)
           ]
         checkCapture index captureSource result =
@@ -262,7 +251,7 @@ runStructuralCandidates evaluate sourceSpan environment source =
         proved _ = False
         blockers = concat
           [ missingCaptureBlockers index kind result
-          | (index, (kind, _, _), result) <- zip3 [0 ..]
+          | (index, MatchedCapture kind _ _, result) <- zip3 [0 ..]
               (structuralCandidateCaptures candidate) captures
           ] <> returnBlockers
         missingCaptureBlockers index kind result =
@@ -302,7 +291,7 @@ runStructuralCandidates evaluate sourceSpan environment source =
           SemanticProved observed -> Just observed
           _ -> Nothing
         fallback = rejectionDetails 0
-          (templateSelectionWhole (structuralCandidateSelection candidate))
+          (structuralCandidateSource candidate)
           Nothing Nothing TypedHoleMismatch
         rejectionDetails index captureSource expected actual reason =
           CandidateRejectionDetails
@@ -329,7 +318,7 @@ runStructuralCandidates evaluate sourceSpan environment source =
           (preparedExpansionFinalizedCaptures prepared)))
       where
         (expanded, anchor) = postRewriteExpansion
-          (declaredExtent evaluate selectedEnvironment)
+          (operandExtentProposal selectedEnvironment)
           (preparedExpansionExpression prepared)
           (preparedExpansionRemaining prepared)
 
@@ -346,58 +335,38 @@ runStructuralCandidates evaluate sourceSpan environment source =
 openFinalizedScopedSource
   :: SyntaxEvaluator
   -> Scope
-  -> Expression
+  -> RewriteResult
   -> Either SyntaxRewriteFailure Scope
-openFinalizedScopedSource evaluate environment source =
-  case evaluate environment source >>= dependentDeclarationsForValue of
+openFinalizedScopedSource evaluate environment result =
+  case observed >>= dependentDeclarationsForValue of
     Left failure -> Left (ScopedSourceOpenFailed source failure)
     Right declarations -> Right
       (extendImportedDependentDeclarations
         PreferentialImport declarations environment)
+  where
+    source = rewriteResultExpression result
+    observed = case rewriteResultObservation result of
+      SemanticProved value -> Right value
+      SemanticRefuted failure -> Left failure
+      SemanticPublicationBlocked (MissingDeclaration name) -> Left (UnknownIdentifier name)
+      SemanticNotRequested -> evaluate environment source
 
-structuralCandidatesFor
-  :: SyntaxEvaluator
-  -> Scope
-  -> Expression
-  -> [StructuralCandidate]
-structuralCandidatesFor = declaredCandidatesFor
-
-declaredExtent
-  :: SyntaxEvaluator
-  -> Scope
+operandExtentProposal
+  :: Scope
   -> Expression
   -> Maybe (Expression, [Expression])
-declaredExtent evaluate environment value =
-  case declaredCandidatesFor evaluate environment value of
-  candidates -> case filter
-      candidateClaimsSyntax candidates of
+operandExtentProposal environment value =
+  case candidatesFor enumerateOperandStructuralCandidates environment value of
     candidate : _ -> Just
-      ( templateSelectionWhole (structuralCandidateSelection candidate)
+      ( structuralCandidateSource candidate
       , structuralCandidateRemaining candidate
       )
     [] -> Nothing
 
-candidateClaimsSyntax :: StructuralCandidate -> Bool
-candidateClaimsSyntax candidate = case declarationBranchMatcherPlan branch of
-  IdentifierApplicationMatcher {} -> True
-  LiteralExpressionMatcher (LiteralExpressionPattern parts) ->
-    any expressionLiteral parts
-  where
-    expressionLiteral (LiteralExpressionPatternLiteral literal) =
-      not (null literal)
-    expressionLiteral LiteralExpressionPatternCapture {} = False
-    branch = scopedDependentDeclarationBranchValue
-      (structuralCandidateDeclarationBranch candidate)
-
-declaredCandidatesFor
-  :: SyntaxEvaluator
-  -> Scope
-  -> Expression
-  -> [StructuralCandidate]
-declaredCandidatesFor _ environment value =
-    enumerate environment value
-  where
-    enumerate selectedEnvironment selectedValue = concat
-      [ enumerateDeclarationStructuralCandidates branch selectedValue
-      | branch <- scopeDependentDeclarationBranches selectedEnvironment
-      ]
+candidatesFor
+  :: (ScopedDependentDeclarationBranch -> Expression -> [StructuralCandidate])
+  -> Scope -> Expression -> [StructuralCandidate]
+candidatesFor enumerate environment value = concat
+  [ enumerate branch value
+  | branch <- scopeDependentDeclarationBranches environment
+  ]

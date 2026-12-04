@@ -1,6 +1,5 @@
 module SyntaxRewriting.Types
-  ( CaptureExtent (..)
-  , CapturePreparation (..)
+  ( CapturePreparation (..)
   , RewriteNodeId (..)
   , StructuralCandidate (..)
   , SelectedCandidate (..)
@@ -48,8 +47,6 @@ import DatraLanguage.AST (Expression)
 import DatraLanguage.Diagnostics (DatraError)
 import DatraLanguage.Diagnostics.Application
   ( CandidateRejectionReason (..) )
-import StringExpression
-  ( TemplateSelection )
 import DatraTypes
   ( InterpretedValue
   , InterpretingError
@@ -64,11 +61,7 @@ import Evaluation.Scope.DependentDeclarations
   ( publishDependentDeclaration )
 import StringInterpolation
   ( DeclarativeCapture )
-
-data CaptureExtent
-  = WholeCaptureExtent
-  | ProperCaptureExtent
-  deriving (Eq, Show)
+import StringInterpolation.Matching (MatchedCapture)
 
 data CapturePreparation
   = CapturePrepared Expression
@@ -87,10 +80,8 @@ newtype RewriteNodeId = RewriteNodeId Int
 data StructuralCandidate = StructuralCandidate
   { structuralCandidateDeclarationBranch
       :: ScopedDependentDeclarationBranch
-  , structuralCandidateSelection
-      :: TemplateSelection Expression Expression
-  , structuralCandidateCaptures
-      :: [(DeclarativeCapture, Expression, CaptureExtent)]
+  , structuralCandidateSource :: Expression
+  , structuralCandidateCaptures :: [MatchedCapture DeclarativeCapture]
   , structuralCandidateRemaining :: [Expression]
   }
 

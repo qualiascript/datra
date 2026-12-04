@@ -1,7 +1,6 @@
 -- | Source rendering for retained, unevaluated block specifications.
 module DatraLanguage.AST.Source
   ( renderSourceExpression
-  , renderLogicalSourceExpression
   , sourceOperatorSpelling
   ) where
 
@@ -27,23 +26,15 @@ import DatraLanguage.Pretty
   )
 
 renderSourceExpression :: Expression -> String
-renderSourceExpression =
-  sourceWithLineBreak sourceLineFeed 0 . toOperatorExpression
-
--- | Render a matcher-visible logical line break as ordinary source spacing.
--- This changes only the transient 'LineBreak' AST node; newline characters
--- owned by literals and templates retain their source spelling.
-renderLogicalSourceExpression :: Expression -> String
-renderLogicalSourceExpression =
-  sourceWithLineBreak sourceSpace 0 . toOperatorExpression
+renderSourceExpression = sourceExpression 0 . toOperatorExpression
 
 sourceOperatorSpelling :: AST.Operator -> String
 sourceOperatorSpelling = AST.operatorPreferredSymbol
 
 -- Parenthesize nested operations conservatively, while leaving each block
 -- entry and the yield expression readable at their own expression boundary.
-sourceWithLineBreak :: String -> Int -> OperatorExpression -> String
-sourceWithLineBreak lineBreak context expression =
+sourceExpression :: Int -> OperatorExpression -> String
+sourceExpression context expression =
   case expression of
     FunValue operand -> wrapped 0
       (canonicalFormName FunctionForm <> sourceSpace <> source 0 operand)
@@ -53,7 +44,7 @@ sourceWithLineBreak lineBreak context expression =
     FunctionTypeValue input output -> wrapped 11
       (source 12 input <> spaced AST.FunctionTypeOperator <> functionTypeOutput output)
     FunctionApplicationValue function LineBreakValue ->
-      wrapped 11 (source 11 function <> lineBreak)
+      wrapped 11 (source 11 function <> sourceLineFeed)
     FunctionApplicationValue function (UnresolvedSyntaxValue literal) ->
       wrapped 11 (source 11 function <> literal)
     FunctionApplicationValue function input -> wrapped 11
@@ -68,7 +59,7 @@ sourceWithLineBreak lineBreak context expression =
     FunctionBodyValue bindings result -> wrapped 0
       (block Reserved.DoWord bindings result)
     IdentifierReferenceValue (SimpleIdentifierString name) -> name
-    LineBreakValue -> lineBreak
+    LineBreakValue -> sourceLineFeed
     UnresolvedSyntaxValue literal -> literal
     LookupValue operand -> unary (op AST.LookupOperator) operand
     DependentArgumentValue name (Just annotation) ->
@@ -169,7 +160,7 @@ sourceWithLineBreak lineBreak context expression =
     BooleanValue _ -> atom
     BooleanTypeValue -> atom
   where
-    source = sourceWithLineBreak lineBreak
+    source = sourceExpression
     atom = renderOperatorExpression expression
     stringLiteral (AsciiStringValue value) = Just value
     stringLiteral _ = Nothing

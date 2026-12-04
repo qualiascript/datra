@@ -54,10 +54,7 @@ import DatraLanguage.AST.Syntax
   )
 import DatraLanguage.AST.Syntax qualified as AST
 import DatraLanguage.AST.Reserved qualified as Reserved
-import DatraLanguage.AST.Source
-  ( renderLogicalSourceExpression
-  , renderSourceExpression
-  )
+import DatraLanguage.AST.Source (renderSourceExpression)
 import DatraLanguage.ConcreteSyntax (sourceSpace)
 import DatraLanguage.Diagnostics
   ( Located (Located, locatedValue)
@@ -143,7 +140,9 @@ import StringInterpolation
   , declarationBranchMatcherPlan
   )
 import StringInterpolation.Matching
-  ( DeclarativeMatch (..)
+  ( CaptureExtent (..)
+  , DeclarativeMatch (..)
+  , MatchedCapture (..)
   , enumerateDeclarativeMatcherSelections
   )
 import Numeric (showHex)
@@ -212,6 +211,8 @@ testTree =
             testRewriteMaybeBodyIsolation
         , testCase "scoped sources open only after finalization"
             testRewriteFinalizedScopedSource
+        , testCase "a scoped source with residual syntax observes the full expression"
+            testRewriteScopedSourceWithResidual
         , testCase "held scoped sources wait for finalization"
             testRewriteHeldScopedSource
         , testCase "deferred captures do not advance"
@@ -559,6 +560,31 @@ testRewriteFinalizedScopedSource = do
         , ordinaryCall "inside" (natural 1)
         ])
       actual
+
+testRewriteScopedSourceWithResidual :: IO ()
+testRewriteScopedSourceWithResidual = do
+  let opener = (syntaxRule [] "open")
+        { dependentDeclarationHead = IdentifierExpressionBody (testStringTemplate
+            [ templateLiteral "open "
+            , StringTemplateInterpolation (natural 1)
+            , templateLiteral " end"
+            ]) }
+      bodyRule = syntaxRule [] "inside"
+      rawSource = UnresolvedApplication [ref "open", natural 1, ref "end", ref "tail"]
+      fullSource = FunctionApplication (declaredSyntaxCall opener (natural 1)) (ref "tail")
+      source = ScopedExpression rawSource (rawSyntaxCall "inside" (natural 1))
+      expected = ScopedExpression fullSource (declaredSyntaxCall bodyRule (natural 1))
+  family <- either (fail . show) pure
+    (dependentDeclarationFamilyValueForBindings [evaluatedSyntaxRule bodyRule])
+  let evaluate selected expressionValue
+        | expressionValue == fullSource = Right family
+        | otherwise = stackTestType selected expressionValue
+  case publishDependentDeclaration (DeclarationExpression opener) rootScope of
+    Nothing -> assertFailure "the opener was not published"
+    Just scope -> case rewriteStandaloneSyntax evaluate scope source of
+      Left failure -> assertFailure ("opening the complete source failed: " <> show failure)
+      Right actual -> assertEqual "the matched prefix leaves its suffix in the opened source"
+        expected actual
 
 testRewriteHeldScopedSource :: IO ()
 testRewriteHeldScopedSource = do
@@ -943,13 +969,8 @@ testAbsentOptionalCaptureContinuation = do
 
 testMultilineCandidateWhitespace :: IO ()
 testMultilineCandidateWhitespace = do
-  let literalWithNewline = AsciiStringLiteral "first\nsecond"
-  assertEqual
-    "logical rendering does not rewrite literal-owned newlines"
-    (renderSourceExpression literalWithNewline)
-    (renderLogicalSourceExpression literalWithNewline)
   let outerRule = captureContinuationRule "multiline_continuation" "_Expr"
-      first = natural 1
+      first = AsciiStringLiteral "first\nsecond"
       yielded = natural 2
       source = UnresolvedApplication
         [ ref "multiline_continuation"
@@ -958,7 +979,7 @@ testMultilineCandidateWhitespace = do
         , ref "yield"
         , yielded
         ]
-      expected = declaredSyntaxCallWithCaptures outerRule [natural 1, natural 2]
+      expected = declaredSyntaxCallWithCaptures outerRule [first, yielded]
   case publishDependentDeclaration
       (DeclarationExpression outerRule)
       rootScope of
@@ -967,7 +988,7 @@ testMultilineCandidateWhitespace = do
       Left failure -> assertFailure
         ("multiline continuation failed: " <> show failure)
       Right actual -> assertEqual
-        "a logical line break satisfies literal template whitespace"
+        "logical layout matches a template gap while the captured string keeps its newline"
         expected actual
 
 testHostSyntaxCapturesRemainStructural :: IO ()
@@ -1474,10 +1495,16 @@ testStructuralTemplateCaptures = do
         [LiteralExpressionPatternLiteral "take ", LiteralExpressionPatternCapture (),
           LiteralExpressionPatternLiteral " end"])
   assertEqual "a delimiter inside a group cannot terminate an outer capture"
-    [ ([((), expectedGroup)], [ref "tail"]) ]
+    [( [MatchedCapture () expectedGroup ProperCaptureExtent], [ref "tail"] )]
     [ (declarativeMatchCaptures result, declarativeMatchRemaining result)
     | result <- enumerateDeclarativeMatcherSelections takeRegion grouped
     ]
+  let groupedPattern = LiteralExpressionMatcher (LiteralExpressionPattern
+        [LiteralExpressionPatternLiteral "take (", LiteralExpressionPatternCapture (),
+          LiteralExpressionPatternLiteral ") end"])
+  assertEqual "explicit template delimiters own the group around their capture"
+    [[MatchedCapture () (UnresolvedApplication [ref "inside", ref "end", ref "other"]) ProperCaptureExtent]]
+    (map declarativeMatchCaptures (enumerateDeclarativeMatcherSelections groupedPattern grouped))
   oneLine <- parseRegion "begin x := \"ok\" yield this"
   let beginRegion = LiteralExpressionMatcher (LiteralExpressionPattern
         [LiteralExpressionPatternLiteral "begin ", LiteralExpressionPatternCapture (),
@@ -1485,15 +1512,20 @@ testStructuralTemplateCaptures = do
       declaration = MapSpecification (AsciiStringLiteral "ok")
         (DependentArgument (literalIdentifierExpression (SimpleIdentifierString "x")) Nothing)
   assertEqual "a delimiter in an assignment's application spine partitions the declaration and yield"
-    [[((), declaration), ((), ref "this")]]
+    [[MatchedCapture () declaration ProperCaptureExtent, MatchedCapture () (ref "this") ProperCaptureExtent]]
     (map declarativeMatchCaptures (enumerateDeclarativeMatcherSelections beginRegion oneLine))
   withoutBlock <- parseRegion "begin yield this"
   let optionalRegion = LiteralExpressionMatcher (LiteralExpressionPattern
         [LiteralExpressionPatternLiteral "begin ", LiteralExpressionPatternLiteral " yield ",
           LiteralExpressionPatternCapture ()])
   assertEqual "adjacent literal segments share the gap of an omitted capture"
-    [[((), ref "this")]]
+    [[MatchedCapture () (ref "this") ProperCaptureExtent]]
     (map declarativeMatchCaptures (enumerateDeclarativeMatcherSelections optionalRegion withoutBlock))
+  let wholeRegion = LiteralExpressionMatcher (LiteralExpressionPattern
+        [LiteralExpressionPatternLiteral "", LiteralExpressionPatternCapture ()])
+  assertEqual "an empty literal does not make a whole capture proper"
+    [[MatchedCapture () (ref "this") WholeCaptureExtent]]
+    (map declarativeMatchCaptures (enumerateDeclarativeMatcherSelections wholeRegion (ref "this")))
   where
     parseRegion source = locatedValue <$> either (fail . show) pure
       (parseDatraRawLocatedWithSourceName "structural captures" source)

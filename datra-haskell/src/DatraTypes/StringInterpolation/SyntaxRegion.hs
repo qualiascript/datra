@@ -3,18 +3,25 @@
 -- becoming synthetic expressions inside it.
 module StringInterpolation.SyntaxRegion
   ( SyntaxRegion
-  , SourceCharacter (..)
+  , SyntaxCursor
+  , CaptureExtent (..)
   , syntaxRegion
-  , sourceCharacters
+  , regionStart
+  , regionEnd
+  , cursorFinished
+  , laterCursors
+  , consumeLiteral
+  , joinLiteralSegments
   , captureRegion
   ) where
 
-import Data.List (dropWhileEnd)
+import Data.List (dropWhileEnd, tails)
 import DatraLanguage.Application (rawApplicationPhrase, unresolvedApplicationFrom)
 import DatraLanguage.AST
 import DatraLanguage.AST.Operator
 import DatraLanguage.AST.Source (renderSourceExpression, sourceOperatorSpelling)
-import DatraLanguage.ConcreteSyntax (StructuralDelimiter (..), delimiterText)
+import DatraLanguage.ConcreteSyntax
+  ( StructuralDelimiter (..), delimiterText, sourceLineFeedCharacter, sourceSpace, sourceSpaceCharacter )
 import DatraLanguage.Pretty (renderIdentifierString)
 
 data SourceCharacter = Written Char | Space | Break
@@ -22,9 +29,18 @@ data SourceCharacter = Written Char | Space | Break
 
 data SyntaxRegion = SyntaxRegion Expression Int [Piece] Composition [SourceCharacter]
 
+data SyntaxCursor = SyntaxCursor Int [SourceCharacter]
+
+data CaptureExtent = WholeCaptureExtent | ProperCaptureExtent
+  deriving (Eq, Show)
+
 data Piece = Lexeme String | Layout SourceCharacter | Operand SyntaxRegion
 
-data Composition = Whole | Sequence ([Expression] -> Expression) | Pair (Expression -> Expression -> Expression)
+data Composition
+  = Whole
+  | Sequence ([Expression] -> Expression)
+  | Group ([Expression] -> Expression)
+  | Pair (Expression -> Expression -> Expression)
 
 syntaxRegion :: Expression -> SyntaxRegion
 syntaxRegion expression = case expression of
@@ -35,16 +51,18 @@ syntaxRegion expression = case expression of
   AsciiStringLiteral {} -> spelledAtom
   IdentifierExpression (AsciiStringLiteral {}) -> spelledAtom
   LineBreak -> region [Layout Break] Whole
-  SyntaxBoundary (AtlasMap members) -> sequenceRegion members
-  SyntaxBoundary (MapSequence members) -> sequenceRegion members
-  SyntaxBoundary child -> enclosed OpenParenthesis CloseParenthesis [operand child]
+  SyntaxBoundary (AtlasMap members) -> sequenceRegion AtlasMap members
+  SyntaxBoundary (MapSequence members) -> sequenceRegion MapSequence members
+  SyntaxBoundary child -> enclosed OpenParenthesis CloseParenthesis
+    unresolvedApplicationFrom [operand child]
   UnresolvedApplication members -> phrase unresolvedApplicationFrom members
   FunctionApplication {} -> phrase applicationFrom (rawApplicationPhrase expression)
   AtlasMap [] -> spelledAtom
-  AtlasMap members -> sequenceRegion members
+  AtlasMap members -> sequenceRegion AtlasMap members
   MapSequence [] -> spelledAtom
-  MapSequence members -> sequenceRegion members
-  ArgumentativeMap members -> enclosed OpenBrace CloseBrace (separated semicolon members)
+  MapSequence members -> sequenceRegion MapSequence members
+  ArgumentativeMap members -> enclosed OpenBrace CloseBrace
+    ArgumentativeMap (separated semicolon members)
   MapSpecification given (DependentArgument name annotation) ->
     binary AssignmentOperator (flip MapSpecification) (DependentArgument name annotation) given
   DependentArgument (IdentifierExpressionBody (AsciiStringLiteral name)) Nothing ->
@@ -91,8 +109,10 @@ syntaxRegion expression = case expression of
       (Pair construct)
     prefix operator child = region [symbol operator, operand child] Whole
     phrase construct members = region (phrasePieces members) (Sequence construct)
-    sequenceRegion members = enclosed OpenParenthesis CloseParenthesis (separated semicolon members)
-    enclosed opening closing pieces = region ([delimiter opening] <> pieces <> [delimiter closing]) Whole
+    sequenceRegion construct members = enclosed OpenParenthesis CloseParenthesis
+      construct (separated semicolon members)
+    enclosed opening closing construct pieces =
+      region ([delimiter opening] <> pieces <> [delimiter closing]) (Group construct)
     operand = Operand . syntaxRegion
     delimiter = Lexeme . delimiterText
     semicolon = spaced SequentialOperator
@@ -134,10 +154,51 @@ pieceCharacters (Lexeme value) = map Written value
 pieceCharacters (Layout value) = [value]
 pieceCharacters (Operand child) = sourceCharacters child
 
-captureRegion :: SyntaxRegion -> Int -> Int -> Maybe Expression
-captureRegion region start end = project region (start + leftSpace) (end - rightSpace)
+regionStart :: SyntaxRegion -> SyntaxCursor
+regionStart = SyntaxCursor 0 . sourceCharacters
+
+regionEnd :: SyntaxRegion -> SyntaxCursor
+regionEnd (SyntaxRegion _ width _ _ _) = SyntaxCursor width []
+
+cursorFinished :: SyntaxCursor -> Bool
+cursorFinished (SyntaxCursor _ remaining) = null remaining
+
+laterCursors :: SyntaxCursor -> [SyntaxCursor]
+laterCursors (SyntaxCursor offset remaining) =
+  zipWith SyntaxCursor [offset + 1 ..] (drop 1 (tails remaining))
+
+consumeLiteral :: String -> SyntaxCursor -> Maybe SyntaxCursor
+consumeLiteral literal (SyntaxCursor offset characters) =
+  SyntaxCursor (offset + length literal) <$> consume literal characters
   where
-    selected = take (end - start) (drop start (sourceCharacters region))
+    consume [] remaining = Just remaining
+    consume (expected : rest) (actual : remaining)
+      | matches expected actual = consume rest remaining
+    consume _ _ = Nothing
+    matches character (Written value) = character == value
+    matches character Space = character == sourceSpaceCharacter
+    matches character Break = character == sourceSpaceCharacter || character == sourceLineFeedCharacter
+
+joinLiteralSegments :: String -> String -> String
+joinLiteralSegments left right = case (reverse left, right) of
+  (end : _, start : _)
+    | space end && space start ->
+        dropWhileEnd space left <> sourceSpace <> dropWhile space right
+  _ -> left <> right
+  where
+    space = (== sourceSpaceCharacter)
+
+captureRegion :: SyntaxRegion -> SyntaxCursor -> SyntaxCursor -> Maybe (Expression, CaptureExtent)
+captureRegion region@(SyntaxRegion _ width _ _ _) (SyntaxCursor start characters) (SyntaxCursor end _) = do
+  expression <- project region first lastPosition
+  let extent
+        | first == 0 && lastPosition == width = WholeCaptureExtent
+        | otherwise = ProperCaptureExtent
+  pure (expression, extent)
+  where
+    first = start + leftSpace
+    lastPosition = end - rightSpace
+    selected = take (end - start) characters
     leftSpace = length (takeWhile spacing selected)
     rightSpace = length selected - length (dropWhileEnd spacing selected)
     spacing character = character == Space || character == Break
@@ -148,6 +209,7 @@ project (SyntaxRegion expression width pieces composition _) start end
   | start == 0 && end == width = Just expression
   | otherwise = case composition of
       Whole -> Nothing
+      Group _ | start == 0 || end == width -> Nothing
       _ -> gather 0 pieces >>= compose composition
   where
     gather _ [] = Just []
@@ -173,6 +235,7 @@ compose composition selected = case dropWhile isGap (dropWhileEnd isGap selected
     | not (endsWithSymbol rest) -> case (composition, [value | Selected value <- rest]) of
         (_, []) -> Just first
         (Sequence construct, remaining) -> Just (construct (first : remaining))
+        (Group construct, remaining) -> Just (construct (first : remaining))
         (Pair construct, [right]) -> Just (construct first right)
         _ -> Nothing
   _ -> Nothing
