@@ -9,10 +9,6 @@ import Evaluation.Identifier (identifierNameFederationFor)
 import Evaluation.Map (makeAtlasMapPreservingSingleton)
 import Evaluation.Specification (specifyValues)
 import Evaluation.Value
-import StringExpression
-  ( TemplateSelection (..)
-  , templateSelectionProjection
-  )
 
 -- | Present retained matching evidence as an ordinary finite map. String
 -- templates expose the complete source string followed by their interpolation
@@ -46,8 +42,7 @@ projectionFor source target member =
         underlying <- specifyValues
           supplied
           (evaluatedIdentifierUnderlying targetIdentifier)
-        pure (Just (selectionProjection
-          (TemplateSelection sourceName [underlying])))
+        pure (Just (selectionProjection sourceName [underlying]))
     ( DependentArgumentTypeForm sourceIdentifier
       , DependentArgumentTypeForm targetIdentifier
       , EvaluatedDependentArgumentTypeMember
@@ -70,14 +65,12 @@ projectionFor source target member =
       pure $ do
         holes <- maybeHoles
         sourceString <- concreteString source
-        pure (selectionProjection (TemplateSelection sourceString holes))
+        pure (selectionProjection sourceString holes)
     _ -> pure Nothing
 
-selectionProjection
-  :: TemplateSelection InterpretedValue InterpretedValue
-  -> InterpretedValue
-selectionProjection =
-  makeAtlasMapPreservingSingleton 2 . templateSelectionProjection
+selectionProjection :: InterpretedValue -> [InterpretedValue] -> InterpretedValue
+selectionProjection source captures =
+  makeAtlasMapPreservingSingleton 2 (source : captures)
 
 concreteString
   :: InterpretedValue

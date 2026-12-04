@@ -103,7 +103,6 @@ library
         DatraTypes
         DatraTypes.DependentTypes
         DatraTypes.Lookup
-        StringExpression
         StringInterpolation
         StringInterpolation.Exact
         StringInterpolation.Matching

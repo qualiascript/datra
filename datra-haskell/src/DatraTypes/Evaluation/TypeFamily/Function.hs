@@ -5,7 +5,6 @@ module Evaluation.TypeFamily.Function
   , decideFunctionSubfederation
   ) where
 
-import StringExpression (FunctionSyntax)
 import Evaluation.Error
   ( FunctionFailure (..)
   , InterpretingError (FunctionEvaluationFailed)
@@ -105,8 +104,8 @@ decideFunctionSubfederation decideSubfederation source target
   | otherwise = DecisionRefuted
 
 patternCompatible
-  :: Maybe (FunctionSyntax InterpretedValue)
-  -> Maybe (FunctionSyntax InterpretedValue)
+  :: Maybe EvaluatedStringTemplate
+  -> Maybe EvaluatedStringTemplate
   -> Bool
 patternCompatible _ Nothing = True
 patternCompatible (Just source) (Just target) =

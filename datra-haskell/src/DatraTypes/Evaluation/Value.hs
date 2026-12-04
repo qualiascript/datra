@@ -208,11 +208,6 @@ import AtlasMapFederationExpression
 import Data.Char (chr)
 import Data.List.NonEmpty (NonEmpty)
 import Data.List.NonEmpty qualified as NonEmpty
-import StringExpression
-  ( FunctionSyntax (..)
-  , StringExpression (..)
-  )
-import DatraLanguage.StringTemplate (StringTemplateInterpolation (..))
 import DatraLanguage.AST
   ( DependentDeclaration
   , Expression
@@ -426,7 +421,7 @@ data EvaluatedFunctionBody
 data EvaluatedFunction = EvaluatedFunction
   { functionDomain :: InterpretedValue
   , functionCodomain :: InterpretedValue
-  , functionSyntax :: Maybe (FunctionSyntax InterpretedValue)
+  , functionSyntax :: Maybe EvaluatedStringTemplate
   , functionSource :: Maybe FunctionSource
   , functionBody :: Maybe EvaluatedFunctionBody
   , functionSignatureSource :: FunctionSource
@@ -450,31 +445,26 @@ data ReductionContext
   deriving (Eq, Show)
 
 functionSyntaxEquivalent
-  :: FunctionSyntax InterpretedValue
-  -> FunctionSyntax InterpretedValue
+  :: EvaluatedStringTemplate
+  -> EvaluatedStringTemplate
   -> Bool
 functionSyntaxEquivalent left right =
-  let leftTemplates = functionStringInterpolationTemplates left
-      rightTemplates = functionStringInterpolationTemplates right
-  in length leftTemplates == length rightTemplates
-    && and (zipWith templateEquivalent leftTemplates rightTemplates)
+  length leftSegments == length rightSegments
+    && and (zipWith equivalentSegment leftSegments rightSegments)
   where
-    templateEquivalent leftPieces rightPieces =
-      length leftPieces == length rightPieces
-        && and (zipWith pieceEquivalent leftPieces rightPieces)
-    pieceEquivalent
-        (StringTemplateInterpolation leftHole)
-        (StringTemplateInterpolation rightHole) =
-      holeEquivalent leftHole rightHole
-    holeEquivalent
-        (LiteralString leftLiteral)
-        (LiteralString rightLiteral) =
+    leftSegments = evaluatedStringTemplateSegments left
+    rightSegments = evaluatedStringTemplateSegments right
+    equivalentSegment
+        (EvaluatedStringTemplateLiteral leftLiteral)
+        (EvaluatedStringTemplateLiteral rightLiteral) =
       leftLiteral == rightLiteral
-    holeEquivalent
-        (TypedString leftTarget leftValue)
-        (TypedString rightTarget rightValue) =
-      equivalent leftTarget rightTarget && equivalent leftValue rightValue
-    holeEquivalent _ _ = False
+    equivalentSegment
+        (EvaluatedStringTemplateCapture leftIndex leftSchema leftBound)
+        (EvaluatedStringTemplateCapture rightIndex rightSchema rightBound) =
+      leftIndex == rightIndex
+        && equivalent leftSchema rightSchema
+        && equivalent leftBound rightBound
+    equivalentSegment _ _ = False
     equivalent leftValue rightValue =
       interpretedSemanticResult leftValue
         == interpretedSemanticResult rightValue
@@ -498,7 +488,7 @@ makeFunctionValue function = maybe id
 -- Reconstructing through 'makeFunctionValue' would discard auxiliary runtime
 -- capabilities such as dependent-sum, map, and specification evidence views.
 withFunctionSyntax
-  :: FunctionSyntax InterpretedValue
+  :: EvaluatedStringTemplate
   -> InterpretedValue
   -> InterpretedValue
 withFunctionSyntax evaluated value =

@@ -22,7 +22,8 @@ import Datra.TestSupport
   )
 import DatraHost (datraDeclaration)
 import DatraLanguage.AST
-  ( DeclarationModifier (DeclarationVal)
+  ( DeclarationBranchReference (..)
+  , DeclarationModifier (DeclarationVal)
   , DependentDeclaration (..)
   , Expression (..)
   , IdentifierExpression (..)
@@ -140,6 +141,8 @@ testTree =
         , testCase "string templates" testStringTemplates
         , testCase "computed identifiers require a canonical string"
             testComputedIdentifierRequiresString
+        , testCase "callable branch syntax retains structural capture schemas"
+            testCallableBranchSyntax
         , testCase "dependent declarations" testDependentDeclarations
         , testCase "lookup follows transfinite foliage traversal"
             testLookupFoliageTraversal
@@ -1719,6 +1722,58 @@ testComputedIdentifierRequiresString = do
     (Types.interpretedSemanticResult <$> evaluateClosedWithDeclarations
       [evaluatedDependentDeclaration "name" value]
       (IdentifierExpression (IdentifierReference (SimpleIdentifierString "name"))))
+
+testCallableBranchSyntax :: IO ()
+testCallableBranchSyntax = do
+  let captureSchema = Types.syntaxCategoryTypeValue Types.ExpressionAST
+      callable select prefix argument =
+        let headExpression = IdentifierExpressionBody (testStringTemplate
+              [templateLiteral prefix, StringTemplateInterpolation
+                (identifierReference "capture_schema")])
+            declaration = sourceDependentDeclarationBinding DependentDeclaration
+              { dependentDeclarationHead = headExpression
+              , dependentDeclarationModifierApplications = []
+              , dependentDeclarationImplementation = FunctionType
+                  (natural argument) AnyType
+              }
+            branch = DeclarationBranchReference headExpression 0 Nothing
+        in evaluateClosedWithDeclarations
+            [evaluatedDependentDeclaration "capture_schema" captureSchema, declaration]
+            (select branch)
+      invoke branch = DeclarationBranchApplication branch [natural 7]
+      inspect value = Types.interpretedFunction value >>= Types.functionSyntax
+  first <- either (fail . show) pure (callable invoke "form " 0)
+  same <- either (fail . show) pure (callable invoke "form " 0)
+  sharedDomain <- either (fail . show) pure (callable invoke "other " 0)
+  separateDomain <- either (fail . show) pure (callable invoke "other " 1)
+  family <- either (fail . show) pure
+    (callable DeclarationBranchExpression "form " 0)
+  assertBool "the family and its returned callable retain the same template"
+    (case (inspect family, inspect first) of
+      (Just familySyntax, Just memberSyntax) ->
+        Types.functionSyntaxEquivalent familySyntax memberSyntax
+      _ -> False)
+  case inspect first of
+    Just syntax -> case Types.evaluatedStringTemplateSegments syntax of
+      [Types.EvaluatedStringTemplateLiteral "form ",
+        Types.EvaluatedStringTemplateCapture 0 schema _] ->
+          assertEqual "the capture retains its actual schema"
+            (Types.interpretedSemanticResult captureSchema)
+            (Types.interpretedSemanticResult schema)
+      _ -> assertFailure "the callable lost its template segments"
+    Nothing -> assertFailure "the selected branch lost its function syntax"
+  assertEqual "equivalent structural templates allow function subfederation"
+    (Right "true") (renderInterpretedValue <$> Types.subfederationValues first same)
+  assertEqual "a different template refutes function subfederation"
+    (Right "false") (renderInterpretedValue <$> Types.subfederationValues first sharedDomain)
+  assertBool "overload alternatives require distinct ordinary domains"
+    (case Types.eitherValue first sharedDomain of
+      Left EitherAlternativesNotDistinct -> True
+      _ -> False)
+  assertBool "distinct ordinary domains still admit the callable alternatives"
+    (case Types.eitherValue first separateDomain of
+      Right _ -> True
+      _ -> False)
 
 testFiniteTemplateLookup :: IO ()
 testFiniteTemplateLookup = do

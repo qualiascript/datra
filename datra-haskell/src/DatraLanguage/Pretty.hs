@@ -257,7 +257,10 @@ prettyDeclaration declaration =
         | otherwise = id
 
 prettyBranchReference :: DeclarationBranchReference OperatorExpression -> [Doc annotation]
--- TODO: Settle the canonical string representation for a closed provider.
+-- TODO: Replace the current map access spelling @, which duplicates [].
+-- Reuse @ for provider-qualified syntax such as datra@(begin ... yield ...).
+-- Read the inner body with datra as its declaration provider while preserving
+-- the caller's lexical scope and contextual depth.
 -- This AST encoding records the callee separately from its capture slots.
 prettyBranchReference reference =
   [ prettyOperator (identifierHeadValue (declarationReferenceHead reference))

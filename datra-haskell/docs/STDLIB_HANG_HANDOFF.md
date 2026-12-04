@@ -222,8 +222,14 @@ show where those boundaries still leak.
   `EvaluatedExpressionBlock` retains the evaluated bindings reached by its
   provider expressions. Block execution installs those bindings and its
   structural source captures in the isolated scope. Canonical AST encodes
-  the provider expression separately from the capture slots. Settle the
-  standalone canonical string representation for closed providers.
+  the provider expression separately from the capture slots. Replace the
+  current `@` map access spelling, which duplicates `[]`, and reuse it
+  for the standalone canonical string form for provider-qualified syntax.
+  In `datra@(begin ... yield ...)`, read the inner body using `datra` as
+  its declaration provider. Keep the caller's lexical scope and contextual
+  depth. Test an inner reference to a caller-local binding and verify that
+  qualification preserves `_this 1` and `_it 1`.
+  [Pretty.hs](../src/DatraLanguage/Pretty.hs)
 - Finish occurrence-based selection for source providers and for computed
   opens whose source expressions are equal in different lexical scopes.
   Preserve the provider obtained by the open across closure construction
@@ -391,11 +397,12 @@ the actual insertion proof counts as a `val` blocker.
   declaration ordinal projection each build a product and independently
   render a schema when reporting unsupported indexing. Share the family
   construction and carry the capture index and typed cause to the diagnostic.
-  `attachDeclarationSyntax` also converts the schema through `toStringValue`.
-  Check that its consumer can take the existing typed segments before
-  deleting that conversion. Expose normalized template segments as `NonEmpty`
-  or through folds, converting to a list only at consumers which genuinely
-  accept an empty sequence.
+  `withFunctionSyntax` carries the original `EvaluatedStringTemplate` to
+  the function subfederation and overload decisions. Type checks over its
+  structural capture schemas do not demand a textual name insertion.
+  Expose normalized template segments as `NonEmpty` or through folds,
+  converting to a list only at consumers which genuinely accept an empty
+  sequence.
   [Expression.hs](../app/Evaluation/Expression.hs#L1787) ·
   [Expression.hs](../app/Evaluation/Expression.hs#L2250) ·
   [Expression.hs](../app/Evaluation/Expression.hs#L2741) ·
@@ -550,7 +557,7 @@ declaration should check missing evidence at branch preparation.
 | Named access and family projection | The source name path calls `evaluateDeclarationDefinitionActive` for a descriptor. The collection path can build a lazy `declarationFamilyFunction` for the same prepared branch. Compare direct lookup and family lookup with a body that needs capture-local `it`. Both routes should share selected-branch materialization. |
 | Member invocation | `evaluateDependentDeclarationMemberActive` packs selected values into `makeArgumentativeMap`, then overload preparation extracts and aligns them. `evaluateDependentDeclarationPayload` packs the values again before checking whether its result is a callable. Retain ordered slots, named bindings, and the established argument projection for each consumer. Build an argumentative-map value at the boundary that needs its union of orderings. |
 | Multi-branch ordinal projection | `preparedBranchesView` now selects on the original ordinal carrier and evaluates the selected member once. Add coverage for a transfinite position, an ordinal demand whose payload fails, and disjoint alternatives whose formatted descriptions are similar. |
-| Function syntax attachment | `attachDeclarationSyntax` reconstructs a string federation from capture schemas. `FunctionSyntax` still has live consumers in `Either` and structural function comparison. Migrate those consumers to the retained typed pattern and insertion evidence before removing the attachment. Test overload separation and function subfederation independently of presentation. |
+| Function syntax attachment | `withFunctionSyntax` retains the same typed template prepared for the declaration. Check overload separation and function subfederation without rendering a name image. Use the proved insertion separately when a caller needs textual matching. |
 | Generic map projection | Checked row access distinguishes an absent row from a failed row. The named route's contains callback still reaches `mapMemberByName` and can evaluate a body to see whether it yields an empty map. Characterize when a mapped branch can be known empty without invoking it. |
 | Generic name evidence | `prepareGenericBinders` admits exact closed string images and routes their aliases to one witness slot. Extend preparation to consume the shared federation evidence for name images that need a structural membership decision. Preserve the same argument routing, lexical scope, and overlap diagnostic. |
 | Declaration-family opening | `dependentDeclarationFamilyForScope` calls projection while listing complete declarations. `evaluatedDeclarationForBranch` can force a capture-free body and emit one evaluated declaration per branch with the whole original head. `dependentDeclarationsForValue` then turns the results back into bindings. Retain one complete declaration per lexical occurrence, including its provider and alternatives. Keep body and schema demand with the operations that require them. Test multi-branch imports and private lexical dependencies in step 7. |

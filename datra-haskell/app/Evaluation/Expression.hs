@@ -64,10 +64,6 @@ import DatraLanguage.AST
   , mapExpressionChildren
   )
 import DatraLanguage.ContextualDeclaration
-import StringExpression
-  ( FunctionSyntax (FunctionSyntax)
-  , StringExpression (..)
-  )
 import DatraTypes
 import DatraTypes.FunctionType
   ( GenericBinder (..)
@@ -1893,7 +1889,7 @@ makeDeclarationFamilyFunction scoped resolving implementation source branch synt
         (EvaluatedFunction
           domain
           anyTypeValue
-          Nothing
+          (Just template)
           Nothing
           Nothing
           (makeFunctionSource (makeClosedExpression [] source))
@@ -2061,9 +2057,8 @@ dynamicDependentDeclarationProjection reduction scoped resolving
       let template = preparedDeclarationTemplate branch
       name <- canonicalDeclarationDescriptorText template
       payload <- declarationFamilyValue name branch
-      attached <- attachDeclarationSyntax template payload
       pure (dependentDeclarationWithImplementation
-        (InterpretedDependentDeclarationValue attached)
+        (InterpretedDependentDeclarationValue payload)
         declaration)
 
     descriptorMember branch = do
@@ -2185,11 +2180,10 @@ dependentDeclarationMemberByName reduction resolving scoped name = do
             reduction scoped (scopedDependentDeclarationScope scoped) active
             (dependentDeclarationImplementation declaration)
           let template = preparedDeclarationTemplate branch
-          attached <- attachDeclarationSyntax template payload
           pure (selectedDeclarationMember
             (canonicalValueDeclarationName declaration)
             name branch
-            (InterpretedDependentDeclarationValue attached))
+            (InterpretedDependentDeclarationValue (withFunctionSyntax template payload)))
         PreparedDeclarationConcrete branch decoded ->
           evaluateDependentDeclarationMemberActive
             reduction scoped active declaration
@@ -2400,7 +2394,7 @@ evaluateDependentDeclarationPayload reduction scoped resolving implementation
       reduction
       implementationValue
       supplied
-  attachDeclarationSyntax template unapplied
+  pure (withFunctionSyntax template unapplied)
   where
     contextualCaptures [] [] = Right []
     contextualCaptures (capture : remainingCaptures)
@@ -2416,30 +2410,6 @@ evaluateDependentDeclarationPayload reduction scoped resolving implementation
       where
         captureName = preparedDependentSlotName capture
         schema = preparedDependentSlotTarget capture
-
-attachDeclarationSyntax
-  :: EvaluatedStringTemplate
-  -> InterpretedValue
-  -> Either InterpretingError InterpretedValue
-attachDeclarationSyntax template payload =
-  case interpretedFunction payload of
-    Nothing -> Right payload
-    Just _ -> do
-      pieces <- traverse evaluatedPiece
-        (evaluatedStringTemplateSegments template)
-      let evaluatedTemplate = concat pieces
-      pure (withFunctionSyntax
-        (FunctionSyntax [evaluatedTemplate])
-        payload)
-  where
-    evaluatedPiece segment = case segment of
-      EvaluatedStringTemplateLiteral literal ->
-        Right [StringTemplateInterpolation (LiteralString literal)]
-      EvaluatedStringTemplateCapture _ schema _ -> do
-        stringFederation <- templateValue <$>
-          toStringValue schema
-        pure [StringTemplateInterpolation
-          (TypedString schema stringFederation)]
 
 selectedDeclarationMember
   :: Maybe SimpleIdentifierString

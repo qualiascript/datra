@@ -8,9 +8,7 @@ module StringInterpolation
   , LiteralExpressionPatternPart (..)
   , DependentSlot (..)
   , DeclarativeCapture (..)
-  , StringInterpolationTemplate, StringTemplateInterpolation (..)
-  , StringExpression (..)
-  , TemplateSelection (..)
+  , StringTemplateInterpolation (..)
   , identifierExpressionMatchingBranches
   , declarationBranchMatcherPlan
   , declarationBranchApplication
@@ -31,11 +29,6 @@ import DatraLanguage.DependentDeclaration
 import Data.List (nub)
 import Data.List.NonEmpty qualified as NonEmpty
 import DatraLanguage.AST
-import StringExpression
-  ( StringExpression (..)
-  , StringInterpolationTemplate
-  , TemplateSelection (..)
-  )
 import StringInterpolation.Exact (matchesExactSkeleton)
 
 data DeclarativeMatcherPlan capture
