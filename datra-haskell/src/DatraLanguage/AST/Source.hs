@@ -46,7 +46,7 @@ sourceWithLineBreak lineBreak context expression =
     GenericIntroductionValue introduction -> wrapped 0
       (genericPolarity introduction
         <> renderGenericArgument introduction)
-    FunctionTypeValue _ input output -> wrapped 11
+    FunctionTypeValue input output -> wrapped 11
       (source 12 input <> spaced AST.FunctionTypeOperator <> functionTypeOutput output)
     FunctionApplicationValue function LineBreakValue ->
       wrapped 11 (source 11 function <> lineBreak)
@@ -213,10 +213,14 @@ sourceWithLineBreak lineBreak context expression =
       renderIdentifierString name <>
         if optional then op AST.OptionalOperator else ""
     renderGenericArgument argument =
-      binderName
-        (simpleIdentifierStringText (genericArgumentName argument))
-        (genericArgumentOptional argument)
-        <> renderGenericBound (genericArgumentBound argument)
+      case genericArgumentName argument of
+        IdentifierExpressionBody (AsciiStringValue name) ->
+          binderName name (genericArgumentOptional argument) <> bound
+        structured -> source 13 (identifierHeadValue structured)
+          <> (if genericArgumentOptional argument then op AST.OptionalOperator else "")
+          <> bound
+      where
+        bound = renderGenericBound (genericArgumentBound argument)
     genericPolarity introduction =
       case genericArgumentPolarity introduction of
         GenericProduct -> op AST.GenericProductOperator

@@ -688,17 +688,6 @@ testDiagnostics = do
           "introducerea generică necesită un tip de funcție exterior"
           ["operator generic: ^"]
     )
-  assert "duplicate generic identifiers have an explicit bilingual diagnostic"
-    ( localizeDiagnostic English (Types.DuplicateGenericIdentifier "T")
-      == LocalizedMessage
-          "generic identifier is introduced more than once in one function domain"
-          ["identifier: T"]
-      && localizeDiagnostic Romanian
-          (Types.DuplicateGenericIdentifier "T")
-      == LocalizedMessage
-          "identificatorul generic este introdus de mai multe ori în același domeniu de funcție"
-          ["identificator: T"]
-    )
   assert "forward generic bounds have an explicit bilingual diagnostic"
     ( localizeDiagnostic English
         (Types.ForwardGenericBoundReference "T" "U")
@@ -715,26 +704,16 @@ testDiagnostics = do
           , "identificator indisponibil: U"
           ]
     )
-  assert "generic identifier collisions have explicit bilingual diagnostics"
-    ( localizeDiagnostic English (Types.GenericIdentifierOverlap "T")
-      == LocalizedMessage
-          "generic identifier overlaps another identifier in its function type"
-          ["identifier: T"]
-      && localizeDiagnostic Romanian (Types.GenericIdentifierOverlap "T")
-      == LocalizedMessage
-          "identificatorul generic se suprapune cu alt identificator din tipul funcției sale"
-          ["identificator: T"]
-      && localizeDiagnostic English
-          (Types.GenericIdentifierDisjointnessUndecidable "T")
-      == LocalizedMessage
-          "generic identifier cannot be proven disjoint from a dependent argument"
-          ["identifier: T"]
-      && localizeDiagnostic Romanian
-          (Types.GenericIdentifierDisjointnessUndecidable "T")
-      == LocalizedMessage
-          "nu se poate demonstra că identificatorul generic este disjunct de un argument dependent"
-          ["identificator: T"]
+  assert "generic name conflicts use the bilingual name-overlap diagnostic"
+    ( localizeDiagnostic English (Types.OverlappingNames
+        (Types.NameOverlap (Just "T") Nothing))
+        == LocalizedMessage "names overlap" ["shared name: T"]
+      && localizeDiagnostic Romanian (Types.OverlappingNames
+          (Types.NameOverlap Nothing Nothing))
+        == LocalizedMessage "numele se suprapun"
+          ["nu s-a putut demonstra că numele sunt disjuncte"]
     )
+
   assert "parser failures have exact bilingual localization"
     ( localizeDiagnostic English (DatraSourceParseFailure "bad token")
         == LocalizedMessage "source could not be parsed" ["bad token"]

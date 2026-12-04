@@ -106,10 +106,8 @@ import StringParsing
   ( InterpolationParsers (..)
   , LiteralTemplateParsers (..)
   , literalTemplateToken
-  , standardStringToken
   , stringTemplateToken
   )
-import DatraTypes.FunctionType (resolveGenericFunctionTypes)
 import Text.Megaparsec
   ( Parsec
   , ErrorFancy (ErrorCustom)
@@ -153,7 +151,7 @@ type Parser = Parsec SourceParserError Text
 -- | Parse exactly one declaration-independent source phrase.
 parseSourceExpression :: String -> Either ParseFailure Expression
 parseSourceExpression source =
-  resolveGenericFunctionTypes <$> Bifunctor.first
+  Bifunctor.first
     sourceParseFailure
     (runParser
       (fullSpaceConsumer *> expression <* fullSpaceConsumer <* eof)
@@ -168,11 +166,9 @@ parseDatraRawLocatedWithSourceName
   :: FilePath
   -> String
   -> Either ParseFailure (Located Expression)
-parseDatraRawLocatedWithSourceName resourceName source = do
-  Located sourceSpan expressionValue <-
-    Bifunctor.first sourceParseFailure (runParser
-      locatedRawResource resourceName (Text.pack source))
-  pure (Located sourceSpan (resolveGenericFunctionTypes expressionValue))
+parseDatraRawLocatedWithSourceName resourceName source =
+  Bifunctor.first sourceParseFailure (runParser
+    locatedRawResource resourceName (Text.pack source))
 
 sourceParseFailure
   :: ParseErrorBundle Text SourceParserError
@@ -633,10 +629,11 @@ genericIntroduction = do
     [ GenericProduct <$ operatorToken AST.GenericProductOperator
     , GenericSum <$ operatorToken AST.ExponentiationOperator
     ]
-  name <- identifierName
+  name <- try dependentArgumentName <|>
+    (IdentifierExpressionBody <$> sourceStringTemplateToken)
   optionalName <- maybe False (const True)
     <$> optional (operatorToken AST.OptionalOperator)
-  guard (not (optionalName && isPrivateIdentifier name))
+  guard (not (optionalName && privateDependentName name))
   bound <- maybe
     AnyType
     id
@@ -647,7 +644,7 @@ genericIntroduction = do
   pure (GenericIntroductionExpression
     GenericArgument
       { genericArgumentPolarity = polarity
-      , genericArgumentName = SimpleIdentifierString name
+      , genericArgumentName = name
       , genericArgumentOptional = optionalName
       , genericArgumentBound = bound
       })
@@ -826,8 +823,8 @@ delimitedSequenceExpression expressions =
   where
     prependDomain prefix expressionValue =
       case expressionValue of
-        FunctionTypeExpression generics domain codomain ->
-          Just (FunctionTypeExpression generics
+        FunctionTypeExpression domain codomain ->
+          Just (FunctionTypeExpression
             (sequenceExpression (prefix <> [domain])) codomain)
         MapSpecification implementation signature ->
           MapSpecification implementation <$> prependDomain prefix signature
@@ -911,22 +908,11 @@ expressionEnd =
 bareIdentifier :: Parser String
 bareIdentifier = bareIdentifierToken
 
-identifierName :: Parser String
-identifierName = standardString <|> bareIdentifier
-
 bareIdentifierToken :: Parser String
 bareIdentifierToken = do
   first <- satisfy isIdentifierCharacter
   rest <- many (satisfy isIdentifierCharacter)
   pure (first : rest)
-
--- | The standard quoted spelling. It is multiline by default and retains all
--- non-comment contents exactly. A hash begins a line comment, while newline,
--- quote, backslash, and a literal hash have named escaped spellings. Any byte
--- can also be written using one or two hexadecimal digits.
-standardString :: Parser String
-standardString = standardStringToken
-
 
 -- | Every quoted source expression is parsed as a template. The common case
 -- with no interpolation is collapsed back to the existing string literal AST.

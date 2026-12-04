@@ -9,6 +9,7 @@ import Data.Map.Strict qualified as Map
 import Data.Set qualified as Set
 import DatraLanguage.AST
   ( Expression (..), expressionChildren, traverseExpressionChildren )
+import DatraLanguage.DependentDeclaration (dependentDeclarationCandidate)
 import StringInterpolation (DeclarativeCapture)
 import DatraTypes
   ( InterpretedValue
@@ -305,8 +306,7 @@ runRewriteStack operations initialEnvironment source =
                   rawTerminalResult <- stackFinalizeOrdinary operations
                     progressedEnvironment
                     (finalizeOrdinaryShape terminalSource)
-                  let terminalResult = addOwnPublication progressedEnvironment
-                        rawTerminalResult
+                  let terminalResult = addOwnPublication rawTerminalResult
                   let consumed = progressed
                         { candidateFrameObservedCapture = Just
                             (CandidateCaptureObservation terminalResult [])
@@ -586,8 +586,7 @@ runRewriteStack operations initialEnvironment source =
               | otherwise -> do
                   rawOrdinaryResult <- stackFinalizeOrdinary operations environment
                     (finalizeOrdinaryShape (rewriteNodeExpression node))
-                  let ownOrdinaryResult = addOwnPublication environment
-                        rawOrdinaryResult
+                  let ownOrdinaryResult = addOwnPublication rawOrdinaryResult
                       ordinaryResult = ownOrdinaryResult
                         { rewriteResultPublications =
                             ordinaryTraversalPublications traversal <>
@@ -662,9 +661,7 @@ runRewriteStack operations initialEnvironment source =
                 removeFinalizedCapturesAt cursor traversal
             , ordinaryTraversalPublications =
                 ordinaryTraversalPublications traversal <>
-                  [ published
-                  | PublishFinalizedDeclaration published <- effects
-                  ]
+                  outwardPublications installed effects
             }
           (transitioned, woken)
             | publishes =
@@ -679,6 +676,10 @@ runRewriteStack operations initialEnvironment source =
             , rewriteNodeState = NodeReady
                 (TraverseChildren withoutPending) }) transitioned
       run (woken <> (nodeId : stack)) ready
+
+    outwardPublications FunctionBody {} _ = []
+    outwardPublications _ effects =
+      [published | PublishFinalizedDeclaration published <- effects]
 
     stackFinalizeChild parent cursor result =
       [ AddSemanticBindings namedBindings
@@ -723,13 +724,11 @@ runRewriteStack operations initialEnvironment source =
                 Nothing -> apply current changed remaining
                 Just next -> apply next True remaining
 
-    addOwnPublication environment result = result
+    addOwnPublication result = result
       { rewriteResultPublications = own <> rewriteResultPublications result }
       where
         expressionValue = rewriteResultExpression result
-        own = case publishDependentDeclaration expressionValue environment of
-          Nothing -> []
-          Just _ -> [expressionValue]
+        own = [expressionValue | dependentDeclarationCandidate expressionValue]
 
     installChild cursor childResult = installOrdinaryChild cursor
       (rewriteResultExpression childResult)

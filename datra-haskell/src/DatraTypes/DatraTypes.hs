@@ -158,6 +158,7 @@ module DatraTypes
   , toStringValue
   , templateValue
   , concreteStringValue
+  , finiteStringFederationMembers
   , stripOuterIdentifierValue
   , stripOuterIdentifierType
   , evalValues
@@ -264,10 +265,11 @@ module DatraTypes
   , matchArguments
   , selectFunctionCandidate
   , GenericArgumentBinder
-  , genericArgumentBinderId
+  , genericArgumentBinderPosition
   , genericArgumentBinderPolarity
   , genericArgumentBinderNameExpression
   , genericArgumentBinderName
+  , genericArgumentBinderNames
   , genericArgumentBinderOptional
   , overloadArgumentSchemaComplete
   , overloadArgumentSchemaCompleteWithGenerics
@@ -388,6 +390,7 @@ import Evaluation.Optional
   , optionalPresentType
   , optionalUnderlying
   )
+import Evaluation.Specification.String (finiteStringFederationMembers)
 import Evaluation.ToString
   ( concreteStringValue
   , stringConversionIsIdentity
@@ -444,10 +447,11 @@ import Evaluation.Map
 import Evaluation.Overload
   ( ArgumentSchema
   , GenericArgumentBinder
-  , genericArgumentBinderId
+  , genericArgumentBinderPosition
   , genericArgumentBinderPolarity
   , genericArgumentBinderNameExpression
   , genericArgumentBinderName
+  , genericArgumentBinderNames
   , genericArgumentBinderOptional
   , argumentSchemaFromValue
   , argumentSchemaBindings

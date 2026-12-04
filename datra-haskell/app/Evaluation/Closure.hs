@@ -25,6 +25,7 @@ import DatraLanguage.DependentDeclaration
   )
 import DatraLanguage.AST
 import DatraLanguage.ContextualDeclaration
+import DatraTypes.FunctionType (genericBinders, genericLiteralNames)
 import Control.Monad.Trans.State.Strict (State, get, modify', put, runState)
 import Numeric.Natural (Natural)
 
@@ -137,20 +138,11 @@ rewrite _ resolver _ expression
 rewrite active resolver bound expression =
   case expression of
     FunctionApplication
-        (FunctionTypeExpression generics domain codomain)
+        (FunctionTypeExpression domain codomain)
         (FunctionBody entries result) -> do
-      let parameters = parameterNames domain
-      closedGenerics <- traverse
-        (\binder -> do
-          closedBound <- rewrite active resolver bound
-            (genericArgumentBound (genericBinderArgument binder))
-          pure binder
-            { genericBinderArgument =
-                (genericBinderArgument binder)
-                  { genericArgumentBound = closedBound
-                  }
-            })
-        generics
+      let parameters = parameterNames domain <>
+            map simpleIdentifierStringText
+              (concatMap genericLiteralNames (genericBinders domain))
       closedDomain <- rewrite active resolver
         (map LexicalBound parameters <> bound) domain
       closedCodomain <- rewrite active resolver
@@ -161,7 +153,7 @@ rewrite active resolver bound expression =
         : map LexicalBound parameters <> bound)
         (FunctionBody entries result)
       pure (FunctionApplication
-        (FunctionTypeExpression closedGenerics closedDomain closedCodomain)
+        (FunctionTypeExpression closedDomain closedCodomain)
         body)
     FunctionBody entries result -> do
       (closedEntries, closedResult) <- rewriteBlockParts

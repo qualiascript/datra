@@ -36,7 +36,6 @@ import DatraLanguage.AST.Reserved qualified as Reserved
 import DatraLanguage.Identifier (isIdentifierCharacter, isIdentifierValue)
 import Data.List.NonEmpty qualified as NonEmpty
 import Numeric (showHex)
-import Numeric.Natural (Natural)
 import Prettyprinter
   ( Doc
   , hsep
@@ -171,14 +170,8 @@ prettyOperator (GenericIntroductionValue introduction) =
     (pretty (genericPolaritySymbol
       (genericArgumentPolarity introduction))
       : prettyGenericArgument introduction)
-prettyOperator (FunctionTypeValue generics input output) =
-  prettyFormFor FunctionTypeOperator
-    (genericPrefix <> [prettyOperator input, prettyOperator output])
-  where
-    genericPrefix
-      | null generics = []
-      | otherwise =
-          [prettyCanonicalForm GenericPrefixForm (map prettyGenericBinder generics)]
+prettyOperator (FunctionTypeValue input output) =
+  prettyBinary FunctionTypeOperator input output
 prettyOperator (FunctionBodyValue bindings result) =
   prettyWordForm Reserved.DoWord
   [ prettyCanonicalForm BindingsForm (map prettyDeclaration bindings)
@@ -298,17 +291,6 @@ prettyForm :: String -> [Doc annotation] -> Doc annotation
 prettyForm headName operands =
   parens (hsep (pretty headName : operands))
 
-prettyGenericBinder
-  :: GenericBinder OperatorExpression
-  -> Doc annotation
-prettyGenericBinder binder =
-  prettyCanonicalForm GenericBinderForm
-    ( [ pretty (genericBinderIdNatural (genericBinderId binder))
-      , pretty (genericPolaritySymbol
-          (genericArgumentPolarity (genericBinderArgument binder)))
-      ] <> prettyGenericArgument (genericBinderArgument binder)
-    )
-
 prettyGenericArgument
   :: GenericArgument OperatorExpression
   -> [Doc annotation]
@@ -317,13 +299,13 @@ prettyGenericArgument argument =
   , prettyOperator (genericArgumentBound argument)
   ]
   where
-    reference = IdentifierReferenceValue (genericArgumentName argument)
+    reference = case genericArgumentName argument of
+      IdentifierExpressionBody (AsciiStringValue literalName) ->
+        IdentifierReferenceValue (SimpleIdentifierString literalName)
+      IdentifierExpressionBody body -> IdentifierExpressionValue body
     name
       | genericArgumentOptional argument = OptionalValue reference
       | otherwise = reference
-
-genericBinderIdNatural :: GenericBinderId -> Natural
-genericBinderIdNatural (GenericBinderId value) = value
 
 genericPolaritySymbol :: GenericPolarity -> String
 genericPolaritySymbol GenericProduct =

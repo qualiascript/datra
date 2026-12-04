@@ -2,22 +2,23 @@
 
 -- | Function-type and generic normalization independent of concrete parsing.
 module DatraTypes.FunctionType
-  ( FunctionTypeIdentifier (..)
+  ( GenericBinder (..)
+  , genericBinders
+  , genericLiteralNames
+  , FunctionTypeIdentifier (..)
   , PreparedFunctionDomainKind (..)
   , PreparedFunctionDomainMember (..)
   , PreparedFunctionDomain (..)
   , functionTypeIdentifiers
   , prepareFunctionDomain
   , prepareFunctionDomainExpression
-  , prepareGenericExpression
   , forwardGenericBoundReference
   , inferredFunction
-  , resolveGenericFunctionTypes
   ) where
 
-import Control.Monad.Trans.State.Strict (State, evalState, get, put)
+import Data.List.NonEmpty (NonEmpty)
+import Data.List.NonEmpty qualified as NonEmpty
 import DatraLanguage.AST
-import Numeric.Natural (Natural)
 
 data FunctionTypeIdentifier
   = SimpleFunctionTypeIdentifier SimpleIdentifierString
@@ -44,126 +45,40 @@ data PreparedFunctionDomain = PreparedFunctionDomain
   }
   deriving (Eq, Show)
 
-type GenericResolution = State Natural
+-- | An entry in one prepared function domain. Its position associates
+-- argument evidence with this telescope during preparation and invocation.
+data GenericBinder expression = GenericBinder
+  { genericBinderPosition :: Int
+  , genericBinderArgument :: GenericArgument expression
+  , genericBinderNames :: NonEmpty SimpleIdentifierString
+  }
+  deriving (Eq, Ord, Show)
 
--- Generic declarations are collected after the source parser has
--- established arrow ownership. This gives every binder a globally unique AST
--- identity while keeping nested function domains independent.
-resolveGenericFunctionTypes :: Expression -> Expression
-resolveGenericFunctionTypes expressionValue =
-  evalState
-    (resolveGenericExpression expressionValue)
-    (nextGenericBinderId expressionValue)
-
--- Resolution also runs after declarative rewriting, when arrow-less function
--- bodies have acquired function types. Continue above any identities already
--- allocated by the source parse so the second pass cannot alias binders.
-nextGenericBinderId :: Expression -> Natural
-nextGenericBinderId expressionValue = case genericBinderIds expressionValue of
-  [] -> 0
-  identities -> maximum identities + 1
+-- | The written domain is the sole source of generic introductions.
+-- Nested functions establish a new owner for their domains.
+genericBinders :: Expression -> [GenericArgument Expression]
+genericBinders = introductions
   where
-    genericBinderIds value = current <> concatMap genericBinderIds
-      (expressionChildren value)
-      where
-        current = case value of
-          FunctionTypeExpression binders _ _ ->
-            [ identity
-            | GenericBinderId identity <- map genericBinderId binders
-            ]
-          _ -> []
+    introductions expressionValue = case expressionValue of
+      FunctionTypeExpression {} -> []
+      FunctionBody {} -> []
+      DeclarationExpression {} -> []
+      GenericIntroductionExpression introduction -> [introduction]
+      _ -> concatMap introductions (expressionChildren expressionValue)
 
-resolveGenericExpression
-  :: Expression
-  -> GenericResolution Expression
-resolveGenericExpression expressionValue =
-  case expressionValue of
-    FunctionTypeExpression [] domain codomain ->
-      resolveNewGenericFunctionType domain codomain
-    FunctionTypeExpression generics domain codomain -> do
-      resolvedGenerics <- traverse
-        (\binder -> do
-          bound <- resolveGenericExpression
-            (genericArgumentBound (genericBinderArgument binder))
-          pure binder
-            { genericBinderArgument =
-                (genericBinderArgument binder) { genericArgumentBound = bound }
-            })
-        generics
-      resolvedDomain <- resolveGenericExpression domain
-      resolvedCodomain <- resolveGenericExpression codomain
-      pure (FunctionTypeExpression
-        resolvedGenerics resolvedDomain resolvedCodomain)
-    GenericIntroductionExpression introduction -> do
-      bound <- resolveGenericExpression (genericArgumentBound introduction)
-      pure (GenericIntroductionExpression
-        introduction { genericArgumentBound = bound })
-    _ -> traverseExpressionChildren
-      resolveGenericExpression
-      expressionValue
-
-resolveNewGenericFunctionType
-  :: Expression
-  -> Expression
-  -> GenericResolution Expression
-resolveNewGenericFunctionType domain codomain = do
-  -- BROKEN: introductions do not retain the 'GenericBinderId' assigned here.
-  -- Later phases can therefore reconnect them only by structural/name lookup.
-  let introductions = collectOwnedGenericIntroductions domain
-  identities <- traverse (const freshGenericBinderId) introductions
-  let declarations = zip introductions identities
-  binders <- resolveGenericBinders declarations
-  resolvedDomain <- resolveOwnedGenericDomain declarations domain
-  resolvedCodomain <- resolveGenericExpression codomain
-  pure (FunctionTypeExpression binders resolvedDomain resolvedCodomain)
-
-resolveGenericBinders
-  :: [(GenericArgument Expression, GenericBinderId)]
-  -> GenericResolution [GenericBinder Expression]
-resolveGenericBinders [] = pure []
-resolveGenericBinders ((introduction, identity) : remaining) = do
-  bound <- resolveGenericExpression (genericArgumentBound introduction)
-  let binder = GenericBinder
-        { genericBinderId = identity
-        , genericBinderArgument = introduction { genericArgumentBound = bound }
-        }
-  later <- resolveGenericBinders remaining
-  pure (binder : later)
-
-resolveOwnedGenericDomain
-  :: [(GenericArgument Expression, GenericBinderId)]
-  -> Expression
-  -> GenericResolution Expression
-resolveOwnedGenericDomain declarations expressionValue =
-  case expressionValue of
-    FunctionTypeExpression {} ->
-      resolveGenericExpression expressionValue
-    GenericIntroductionExpression introduction ->
-      case lookup introduction declarations of
-        Nothing -> resolveGenericExpression expressionValue
-        Just _ -> do
-          bound <- resolveGenericExpression (genericArgumentBound introduction)
-          pure (GenericIntroductionExpression
-            introduction { genericArgumentBound = bound })
-    _ -> traverseExpressionChildren
-      (resolveOwnedGenericDomain declarations)
-      expressionValue
-
-collectOwnedGenericIntroductions
-  :: Expression
-  -> [GenericArgument Expression]
-collectOwnedGenericIntroductions expressionValue =
-  case expressionValue of
-    FunctionTypeExpression {} -> []
-    GenericIntroductionExpression introduction -> [introduction]
-    _ -> concatMap collectOwnedGenericIntroductions
-      (expressionChildren expressionValue)
-
-freshGenericBinderId :: GenericResolution GenericBinderId
-freshGenericBinderId = do
-  next <- get
-  put (next + 1)
-  pure (GenericBinderId next)
+-- | The subset of names known directly from syntax, used by lexical
+-- traversal before a function's name federations have been evaluated.
+genericLiteralNames :: GenericArgument Expression -> [SimpleIdentifierString]
+genericLiteralNames = identifiers . genericArgumentName
+  where
+    identifiers identifier@(IdentifierExpressionBody expressionValue) =
+      case expressionValue of
+        EitherType left right ->
+          identifiers (IdentifierExpressionBody left)
+            <> identifiers (IdentifierExpressionBody right)
+        IdentifierExpression nested -> identifiers (IdentifierExpressionBody nested)
+        SyntaxBoundary nested -> identifiers (IdentifierExpressionBody nested)
+        _ -> maybe [] pure (literalIdentifierName identifier)
 
 -- Identifier declarations buried in a domain combinator still contribute to
 -- that function type's completed scope. An identifier declaration owns its
@@ -234,6 +149,7 @@ prepareFunctionDomainExpression
   :: [GenericBinder Expression]
   -> Expression
   -> Expression
+prepareFunctionDomainExpression [] domain = domain
 prepareFunctionDomainExpression generics domain =
   case prepareFunctionDomain generics domain of
     PreparedFunctionDomain kind members ->
@@ -245,36 +161,25 @@ prepareFunctionDomainExpression generics domain =
     lowerMember member =
       case member of
         PreparedGenericFunctionDomainMember binder ->
-          prepareGenericExpression generics
-            (genericArgumentExpression (genericBinderArgument binder))
+          let argument = genericBinderArgument binder
+          in genericArgumentExpression argument
+            { genericArgumentName = literalIdentifierExpression
+                (NonEmpty.head (genericBinderNames binder)) }
         PreparedOrdinaryFunctionDomainMember expressionValue ->
-          prepareGenericExpression generics expressionValue
+          lowerIntroduction expressionValue
 
--- | Lower declaration markers owned by the supplied telescope to the same
--- ordinary identifier references used everywhere else. Nested function types
--- own their own introductions and are left for their evaluator.
-prepareGenericExpression
-  :: [GenericBinder Expression]
-  -> Expression
-  -> Expression
-prepareGenericExpression generics = lower
-  where
-    lower expressionValue =
-      case expressionValue of
-        FunctionTypeExpression {} -> expressionValue
-        GenericIntroductionExpression introduction ->
-          -- BROKEN: this must select by binder identity once resolved generic
-          -- introductions carry their owning 'GenericBinderId'. Name lookup
-          -- conflates shadowed or repeated introductions.
-          case binderName (genericArgumentName introduction) generics of
-            Just name -> IdentifierReference name
-            Nothing -> expressionValue
-        _ -> mapExpressionChildren lower expressionValue
-    binderName _ [] = Nothing
-    binderName identifier (binder : remaining)
-      | genericArgumentName (genericBinderArgument binder) == identifier =
-          Just identifier
-      | otherwise = binderName identifier remaining
+    lowerIntroduction expressionValue = case expressionValue of
+      FunctionTypeExpression {} -> expressionValue
+      FunctionBody {} -> expressionValue
+      DeclarationExpression {} -> expressionValue
+      GenericIntroductionExpression introduction ->
+        case [ name
+             | binder <- generics
+             , genericBinderArgument binder == introduction
+             , let name = NonEmpty.head (genericBinderNames binder) ] of
+          name : _ -> IdentifierReference name
+          [] -> expressionValue
+      _ -> mapExpressionChildren lowerIntroduction expressionValue
 
 -- | Find the first self or forward reference in an ordered generic telescope.
 -- Earlier binders are available lexically; an occurrence of the current or a
@@ -292,15 +197,17 @@ forwardGenericBoundReference = go
         Nothing -> go later
       where
         argument = genericBinderArgument binder
-        owner = genericArgumentName argument
+        owner = NonEmpty.head (genericBinderNames binder)
         bound = genericArgumentBound argument
-        unavailable = map
-          (genericArgumentName . genericBinderArgument)
-          remaining
+        unavailable = concatMap (NonEmpty.toList . genericBinderNames) remaining
     firstMatchingReference unavailable expressionValue =
       case expressionValue of
         IdentifierReference name
           | name `elem` unavailable -> Just name
+        FunctionTypeExpression domain codomain ->
+          let nested = concatMap genericLiteralNames (genericBinders domain)
+              visible = filter (`notElem` nested) unavailable
+          in firstFrom (map (firstMatchingReference visible) [domain, codomain])
         _ -> firstFrom
           (map (firstMatchingReference unavailable)
             (expressionChildren expressionValue))
@@ -335,8 +242,8 @@ inferredFunctionSignature signature =
     appliedFunctionType _ = Nothing
 
     applyCodomainArgument
-        (FunctionTypeExpression generics domain codomain) argument =
-      FunctionTypeExpression generics domain
+        (FunctionTypeExpression domain codomain) argument =
+      FunctionTypeExpression domain
         (FunctionApplication codomain argument)
     applyCodomainArgument (SyntaxBoundary inner) argument =
       SyntaxBoundary (applyCodomainArgument inner argument)

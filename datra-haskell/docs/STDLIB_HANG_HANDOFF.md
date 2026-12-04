@@ -92,6 +92,11 @@ show where those boundaries still leak.
 - **Each declaration has one proved name inverse.** The proof covers the
   whole declaration, including all alternatives. A string in its image
   recovers exactly one alternative and one valid capture tuple.
+- **Declaration and branch operations are uniform across order types.** Use
+  the same admission, selection, capture, and application machinery for
+  finite and transfinite families. Let the federation proof and ordinal
+  carrier supply the evidence appropriate to their data. Keep any finite
+  enumeration inside proof construction.
 - **A function domain owns its generic bindings.** An ordinary map or
   argumentative map can contain `&` and `^` introductions. They bind only
   when the map contributes to a function's domain. An introduction outside
@@ -366,20 +371,28 @@ declaration should check missing evidence at branch preparation.
   the traversal that collects matches and the multiple-alternative error arm.
   Its replacement consumes the combined inverse and takes the selected
   alternative and captures from the result.
-- In `selectTemplateLookupKeys`, replace the finite enumeration and separate
-  transfinite path with one path once preparation supplies ranked witnesses. Remove
-  `collectFiniteMatch`, its duplicate-key comparison, and `verifyPosition`'s
-  render-back comparison. Invert the key, use its proved source position,
-  and sort by `foliageMapRankOf`. Keep any exhaustive finite check at proof
-  construction. Name injectivity alone does not prove that a generic ordinal
-  view gives a witness a unique position. Establish that property in the
-  prepared lookup capability before removing position validation.
+- Retire `selectTemplateLookupKeys` once the prepared inverse and ordinal
+  evidence can supply ranked witnesses. The finite path currently enumerates
+  capture tuples and renders their keys. The transfinite path starts from
+  a key, tries to recover its captures, and renders them back for validation.
+  Replace both with the same operation in `evaluateTemplateLookup`: for
+  each key exposed by the scope, apply the proved name inverse, recover its
+  source position through the ordinal-family evidence, and order matching
+  rows by `foliageMapRankOf`. The lookup consumer owns row selection and
+  ordering. The prepared proof owns membership, capture recovery, and any
+  exhaustive finite check. Name injectivity and a witness's unique ordinal
+  position require distinct evidence.
+- The lookup cutover needs the name-side insertion also used by dependent
+  `val`. The independent implementation-side insertion recovers captures
+  from a produced semantic value and belongs to dependent `val` work.
+  A particular name codec may depend on existing `val` evidence, so record
+  that dependency at that codec's proof boundary.
 - In `selectPreparedDeclaration`, delete the rendered-descriptor-first
   lookup through `canonicalDeclarationDescriptorText` and the
   `PreparedDeclarationDescriptor` selection arm once structural branch
-  references own descriptor application. In `preparedBranchesView`, remove
-  `selectedAt`'s second lookup via `namedMemberName` and carry the ordinal
-  selection into payload evaluation. Dispatch on
+  references own descriptor application. Keep `preparedBranchesView` on the
+  original ordinal carrier and carry the selected branch into payload
+  evaluation. Dispatch on
   `dependentDeclarationBindingImplementation` directly at the projection
   boundary so the paired `Maybe` queries cannot fall through to an impossible
   third implementation case.
@@ -404,7 +417,8 @@ declaration should check missing evidence at branch preparation.
 | Named access and family projection | The source name path calls `evaluateDeclarationDefinitionActive` for a descriptor. The collection path can build a lazy `declarationFamilyFunction` for the same prepared branch. Compare direct lookup and family lookup with a body that needs capture-local `it`. Both routes should share selected-branch materialization. |
 | Multi-branch ordinal projection | `selectedAt` obtains a `NamedMember` at a position and reselects it using `namedMemberName`. The first projection can already have evaluated the member. Carry the selected branch and position witness into one demand for the payload. Check overlapping rendered names and a failure or expensive computation behind the ordinal. |
 | Function syntax attachment | `attachDeclarationSyntax` reconstructs a string federation from capture schemas. `FunctionSyntax` still has live consumers in `Either` and structural function comparison. Migrate those consumers to the retained typed pattern and insertion evidence before removing the attachment. Test overload separation and function subfederation independently of presentation. |
-| Generic map projection | The unnamed ordinal route converts `Left` from `build` into an absent member. The named route's contains callback also reaches `mapMemberByName` and can evaluate a body to see whether it yields an empty map. Preserve checked access, then characterize when a mapped branch can be known empty without invoking it. |
+| Generic map projection | Checked row access distinguishes an absent row from a failed row. The named route's contains callback still reaches `mapMemberByName` and can evaluate a body to see whether it yields an empty map. Characterize when a mapped branch can be known empty without invoking it. |
+| Generic name evidence | `prepareGenericBinders` admits exact closed string images and routes their aliases to one witness slot. Extend preparation to consume the shared federation evidence for name images that need a structural membership decision. Preserve the same argument routing, lexical scope, and overlap diagnostic. |
 | Declaration-family opening | A source occurrence can become one evaluated declaration per prepared branch, each retaining the whole original head. Opening then rebuilds scopes from those bindings. Test multi-branch imports for branch duplication and retained-source declarations that depend on private lexical bindings before changing ownership. |
 | Diagnostic construction | `identifierValueMismatch` and `reportCandidateRejections` require canonical rendering to construct structured diagnostic results. Rendering failure can replace the specification or syntax rejection that triggered it. Test a mismatch whose values lack presentations and keep the original typed cause available to the locale renderer. |
 
@@ -578,13 +592,11 @@ declaration should check missing evidence at branch preparation.
 
 ### 8. Repair nested generic construction and projection
 
-Use the function shape exercised by `public`. The outer call supplies the
+Use a stdlib-independent function in which the outer call supplies the
 collection that bounds an inner generic, and the inner body can yield the
-selected member or an empty result. The generic regression fixture can
-use an ordinary named map and small values. The first failing operation
-still needs a stdlib-independent reproduction. The export integration tests
-should describe the retained declaration behavior independently of the shape
-of `_DeclarationEntry`.
+selected member or an empty result. Use an ordinary named map and small
+values. Cover declaration export behavior in a separate fixture through
+the existing family capability.
 
 1. Build a fixture through the ordinary evaluator with a small collection of
    named declaration entries. Construct the outer function, invoke it to
@@ -608,14 +620,13 @@ of `_DeclarationEntry`.
    A filtered row can contribute no member, so test absence and failed
    evaluation separately. Remove each duplicate invocation or fallback once
    the remaining projection can supply its required evidence.
-4. Revisit the source definition of `public` once the declaration-entry
-   representation settles. Keep the isolated generic regression independent
-   of that definition. For module exports, filter through the existing
-   declaration family and retain the selected bindings and captures. Verify
-   that an exported declaration can use a private helper while an importer
-   cannot select the helper directly. For ordinary map filtering, cover
-   optional names, specification in both directions, and subfederation.
-   Record an earlier typed bootstrap dependency if it blocks the stdlib run.
+4. Exercise declaration selection with an ordinary host-backed fixture that
+   exports a subset of a declaration family. Verify that an exported
+   declaration can use a private helper while an importer cannot select the
+   helper directly. For ordinary map filtering, cover optional names,
+   specification in both directions, and subfederation. Keep the regressions
+   independent of the removed `public` source definition and
+   `_DeclarationEntry` layout.
    [Expression.hs](../app/Evaluation/Expression.hs) ·
    [StandardLibraryTests.hs](../test/Datra/Interpreter/StandardLibraryTests.hs#L211)
 

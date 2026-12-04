@@ -3,10 +3,8 @@
 module DatraLanguage.AST
   ( SimpleIdentifierString (..)
   , GenericPolarity (..)
-  , GenericBinderId (..)
   , GenericArgument (..)
   , genericArgumentExpression
-  , GenericBinder (..)
   , StringTemplateInterpolation (..)
   , SymbolLiteral (..)
   , IdentifierExpression (..)
@@ -58,18 +56,11 @@ data GenericPolarity
   | GenericSum
   deriving (Eq, Ord, Show)
 
--- | Identity allocated by function-type scope resolution. Identifier text is
--- presentation; this identity distinguishes shadowed binders.
-newtype GenericBinderId = GenericBinderId Natural
-  deriving (Eq, Ord, Show)
-
--- | The complete syntax of one generic argument. Its name is structurally a
--- simple identifier, so generic resolution and evaluation never have to
--- recover a name from an arbitrary expression. The parser supplies @Any@ as
--- the bound when the @::@ clause is omitted.
+-- | A generic introduction has the same name-expression representation as
+-- a dependent argument. The parser supplies @Any@ for an omitted bound.
 data GenericArgument expression = GenericArgument
   { genericArgumentPolarity :: GenericPolarity
-  , genericArgumentName :: SimpleIdentifierString
+  , genericArgumentName :: IdentifierExpression expression
   , genericArgumentOptional :: Bool
   , genericArgumentBound :: expression
   }
@@ -81,7 +72,7 @@ mapGenericArgument
   -> GenericArgument right
 mapGenericArgument visit argument = GenericArgument
   { genericArgumentPolarity = genericArgumentPolarity argument
-  , genericArgumentName = genericArgumentName argument
+  , genericArgumentName = mapIdentifierExpression visit (genericArgumentName argument)
   , genericArgumentOptional = genericArgumentOptional argument
   , genericArgumentBound = visit (genericArgumentBound argument)
   }
@@ -89,17 +80,10 @@ mapGenericArgument visit argument = GenericArgument
 genericArgumentExpression :: GenericArgument Expression -> Expression
 genericArgumentExpression argument =
   constructDependentArgument
-    (literalIdentifierExpression (genericArgumentName argument))
+    (genericArgumentName argument)
     (genericArgumentOptional argument)
     (Just (genericArgumentBound argument))
     Nothing
-
--- | One entry in a resolved function type's ordered generic telescope.
-data GenericBinder expression = GenericBinder
-  { genericBinderId :: GenericBinderId
-  , genericBinderArgument :: GenericArgument expression
-  }
-  deriving (Eq, Ord, Show)
 
 -- | A declaration is semantic block structure, not an expression which must
 -- later be recognized by inspecting modifier and assignment nodes.
@@ -289,7 +273,7 @@ data Expression
   | Coalization Expression
   | Fun Expression
   | GenericIntroductionExpression (GenericArgument Expression)
-  | FunctionTypeExpression [GenericBinder Expression] Expression Expression
+  | FunctionTypeExpression Expression Expression
   | FunctionBody [DependentDeclaration Expression Expression] Expression
   | FunctionApplication Expression Expression
   | DeclarationExpression (DependentDeclaration Expression Expression)
@@ -326,11 +310,8 @@ data Expression
       }
   deriving (Eq, Ord, Show)
 
--- | Convenience pattern for a function type without a generic prefix.
--- Generic-aware code matches 'FunctionTypeExpression' directly so a
--- transformation cannot silently discard a non-empty telescope.
 pattern FunctionType :: Expression -> Expression -> Expression
-pattern FunctionType domain codomain = FunctionTypeExpression [] domain codomain
+pattern FunctionType domain codomain = FunctionTypeExpression domain codomain
 
 -- | The implementation attached by a function specification expression.
 -- This is structural syntax information; inspecting it does not evaluate the
@@ -577,10 +558,7 @@ data OperatorExpression
   | FunValue OperatorExpression
   | GenericIntroductionValue
       (GenericArgument OperatorExpression)
-  | FunctionTypeValue
-      [GenericBinder OperatorExpression]
-      OperatorExpression
-      OperatorExpression
+  | FunctionTypeValue OperatorExpression OperatorExpression
   | FunctionBodyValue
       [DependentDeclaration OperatorExpression OperatorExpression]
       OperatorExpression
@@ -698,14 +676,8 @@ normalizeExpression (Fun operand) = Fun (normalizeExpression operand)
 normalizeExpression (GenericIntroductionExpression introduction) =
   GenericIntroductionExpression
     (mapGenericArgument normalizeExpression introduction)
-normalizeExpression (FunctionTypeExpression generics input output) =
+normalizeExpression (FunctionTypeExpression input output) =
   FunctionTypeExpression
-      [ binder
-        { genericBinderArgument =
-            mapGenericArgument normalizeExpression (genericBinderArgument binder)
-        }
-    | binder <- generics
-    ]
     (normalizeExpression input)
     (normalizeExpression output)
 normalizeExpression (FunctionBody bindings result) =
@@ -861,16 +833,8 @@ lower (Coalization operand) = CoalizationValue (lower operand)
 lower (Fun operand) = FunValue (lower operand)
 lower (GenericIntroductionExpression introduction) =
   GenericIntroductionValue (mapGenericArgument lower introduction)
-lower (FunctionTypeExpression generics input output) =
-  FunctionTypeValue
-    [ binder
-        { genericBinderArgument =
-            mapGenericArgument lower (genericBinderArgument binder)
-        }
-    | binder <- generics
-    ]
-    (lower input)
-    (lower output)
+lower (FunctionTypeExpression input output) =
+  FunctionTypeValue (lower input) (lower output)
 lower (FunctionBody bindings result) = FunctionBodyValue
   (map (mapDependentDeclaration lower) bindings) (lower result)
 lower (FunctionApplication function input) = FunctionApplicationValue (lower function) (lower input)
@@ -968,14 +932,13 @@ traverseExpressionChildren visit expression = case expression of
   GreaterThanOrEqual a b -> GreaterThanOrEqual <$> visit a <*> visit b
   Fun x -> Fun <$> visit x
   GenericIntroductionExpression introduction ->
-    (\bound -> GenericIntroductionExpression
-      introduction { genericArgumentBound = bound })
-      <$> visit (genericArgumentBound introduction)
-  FunctionTypeExpression generics domain codomain ->
-    FunctionTypeExpression
-      <$> traverse visitBinder generics
-      <*> visit domain
-      <*> visit codomain
+    (\name bound -> GenericIntroductionExpression introduction
+      { genericArgumentName = name, genericArgumentBound = bound })
+      <$> traverseIdentifierExpressionInterpolations visit
+        (genericArgumentName introduction)
+      <*> visit (genericArgumentBound introduction)
+  FunctionTypeExpression domain codomain ->
+    FunctionTypeExpression <$> visit domain <*> visit codomain
   FunctionApplication a b -> FunctionApplication <$> visit a <*> visit b
   DeclarationExpression declaration ->
     DeclarationExpression <$>
@@ -1010,12 +973,6 @@ traverseExpressionChildren visit expression = case expression of
         (IdentifierExpressionBody operand)
   _ -> pure expression
   where
-    visitBinder binder =
-      (\bound -> binder
-        { genericBinderArgument =
-            (genericBinderArgument binder) { genericArgumentBound = bound }
-        })
-        <$> visit (genericArgumentBound (genericBinderArgument binder))
     part (StringTemplateInterpolation value) =
       case value of
         AsciiStringLiteral {} -> pure (StringTemplateInterpolation value)

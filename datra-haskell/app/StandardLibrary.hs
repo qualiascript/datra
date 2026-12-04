@@ -15,7 +15,6 @@ import DatraLanguage.Diagnostics.Localization
   , renderDatraError
   )
 import DatraTypes
-import DatraTypes.FunctionType (resolveGenericFunctionTypes)
 import DatraTypes.Module
 import DatraTypes.Module.Source (ModuleSource (ModuleSource))
 import DatraTypes.Scope
@@ -72,9 +71,8 @@ prepareStandardLibrary mode = do
       (parseFailure . SyntaxRewriteParseFailure)
       Right
       (rewriteResourceSyntaxLocated syntaxExpressionType base locatedRaw)
-    let resolved = resolveGenericFunctionTypes (locatedValue rewritten)
     prepareModule mode base
-      (ModuleSource standardLibraryFileName resolved)
+      (ModuleSource standardLibraryFileName (locatedValue rewritten))
   where
     parseFailure failure = Left (ModuleEvaluationFailed
       (StandardLibraryParseFailure standardLibraryFileName

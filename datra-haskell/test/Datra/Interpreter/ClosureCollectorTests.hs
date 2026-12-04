@@ -260,7 +260,7 @@ evaluatedFunctionSource block = do
 
 functionExpression :: Expression -> Expression
 functionExpression body = FunctionApplication
-  (FunctionTypeExpression [] AnyType AnyType)
+  (FunctionTypeExpression AnyType AnyType)
   (FunctionBody [] body)
 
 containsExpression :: Expression -> Expression -> Bool

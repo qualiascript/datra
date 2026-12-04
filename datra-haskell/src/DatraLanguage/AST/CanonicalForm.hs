@@ -10,12 +10,10 @@ data CanonicalForm
   = ArgumentativeMapForm
   | FunctionForm
   | GenericIntroductionForm
-  | GenericPrefixForm
   | BindingsForm
   | IdentifierReferenceForm
   | LineBreakForm
   | UnresolvedSyntaxForm
-  | GenericBinderForm
   | DeclarationBranchForm
   deriving (Bounded, Enum, Eq, Show)
 
@@ -23,10 +21,8 @@ canonicalFormName :: CanonicalForm -> String
 canonicalFormName ArgumentativeMapForm = "argumentative-map"
 canonicalFormName FunctionForm = "fun"
 canonicalFormName GenericIntroductionForm = "generic-introduction"
-canonicalFormName GenericPrefixForm = "generic-prefix"
 canonicalFormName BindingsForm = "bindings"
 canonicalFormName IdentifierReferenceForm = "ref"
 canonicalFormName LineBreakForm = "line-break"
 canonicalFormName UnresolvedSyntaxForm = "unresolved-syntax"
-canonicalFormName GenericBinderForm = "generic-binder"
 canonicalFormName DeclarationBranchForm = "declaration-branch"

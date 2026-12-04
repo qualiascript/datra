@@ -219,16 +219,16 @@ localizeInterpretingError reason =
       LocalizedMessage "bindings overlap in the same scope" ["binding: " <> name]
     OverlappingNames overlap ->
       LocalizedMessage "names overlap"
-        ( let declarations =
-                case nameOverlapDeclarations overlap of
+        ( let providers =
+                case nameOverlapProviders overlap of
                   Just (earlier, later) ->
-                    [ "earlier declaration: " <> renderSourceExpression earlier
-                    , "later declaration: " <> renderSourceExpression later
+                    [ "first name provider: " <> renderSourceExpression earlier
+                    , "second name provider: " <> renderSourceExpression later
                     ]
                   Nothing -> []
           in case nameOverlapWitness overlap of
-            Just name -> ("shared name: " <> name) : declarations
-            Nothing -> "could not establish that the names are disjoint" : declarations
+            Just name -> ("shared name: " <> name) : providers
+            Nothing -> "could not establish that the names are disjoint" : providers
         )
     AmbiguousStrictImport name ->
       LocalizedMessage
@@ -248,24 +248,12 @@ localizeInterpretingError reason =
       LocalizedMessage
         "generic introduction requires an enclosing function type"
         ["generic operator: " <> binder]
-    DuplicateGenericIdentifier name ->
-      LocalizedMessage
-        "generic identifier is introduced more than once in one function domain"
-        ["identifier: " <> name]
     ForwardGenericBoundReference owner referenced ->
       LocalizedMessage
         "generic bound refers to a binder that is not yet available"
         [ "generic identifier: " <> owner
         , "unavailable identifier: " <> referenced
         ]
-    GenericIdentifierOverlap name ->
-      LocalizedMessage
-        "generic identifier overlaps another identifier in its function type"
-        ["identifier: " <> name]
-    GenericIdentifierDisjointnessUndecidable name ->
-      LocalizedMessage
-        "generic identifier cannot be proven disjoint from a dependent argument"
-        ["identifier: " <> name]
     ExpectedNaturalExponent actual ->
       LocalizedMessage
         "exponent must be a natural value"

@@ -600,7 +600,7 @@ partBStandaloneTests = testGroup "unified declaration scopes"
       "a user declaration cannot replace public it"
       (FunctionApplication
         (FunctionApplication
-          (FunctionTypeExpression [] AnyType AnyType)
+          (FunctionTypeExpression AnyType AnyType)
           (FunctionBody
             [binding [] "it" (EllipsisNatural 99)]
             (identifier "it")))
@@ -610,7 +610,7 @@ partBStandaloneTests = testGroup "unified declaration scopes"
       "a user declaration cannot replace private _it"
       (FunctionApplication
         (FunctionApplication
-          (FunctionTypeExpression [] AnyType AnyType)
+          (FunctionTypeExpression AnyType AnyType)
           (FunctionBody
             [binding [] "_it" (EllipsisNatural 99)]
             (contextualAccessAt ContextualIt 0)))
@@ -823,7 +823,7 @@ scopeProtectionTests =
                 (naturalValue 0) (naturalValue 1)
                 Nothing Nothing Nothing
                 (makeFunctionSource (makeClosedExpression []
-                  (FunctionTypeExpression [] AnyType AnyType)))
+                  (FunctionTypeExpression AnyType AnyType)))
                 Nothing Nothing False)
         assertEqual "function contract"
           DecisionRefuted

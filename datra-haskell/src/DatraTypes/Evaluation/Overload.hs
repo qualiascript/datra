@@ -5,10 +5,11 @@ module Evaluation.Overload
   ( ArgumentSchema
   , GenericArgumentBinder
   , genericArgumentBinder
-  , genericArgumentBinderId
+  , genericArgumentBinderPosition
   , genericArgumentBinderPolarity
   , genericArgumentBinderNameExpression
   , genericArgumentBinderName
+  , genericArgumentBinderNames
   , genericArgumentBinderOptional
   , genericArgumentBinderIsInferred
   , argumentSchemaFromValue
@@ -48,17 +49,16 @@ module Evaluation.Overload
 
 import Control.Applicative ((<|>))
 import Control.Monad (foldM)
+import Data.List.NonEmpty qualified as NonEmpty
 import Data.Foldable (traverse_)
 import Data.List (nub, nubBy, permutations, sortOn)
 import DatraLanguage.AST
   ( Expression (IdentifierReference, OptionalType)
   , GenericArgument (..)
-  , GenericBinder (..)
-  , GenericBinderId
   , GenericPolarity
   , SimpleIdentifierString (..)
   )
-import DatraLanguage.AST qualified as AST
+import DatraTypes.FunctionType (GenericBinder (..))
 import DatraOrdinal
   ( finiteOrdinal
   , naturalAtOrdinal
@@ -109,8 +109,9 @@ import FoliageMap (foliageMap, foliageMapPositionAt)
 import Numeric.Natural (Natural)
 
 data GenericArgumentBinder = GenericArgumentBinder
-  { genericArgumentBinderId :: GenericBinderId
+  { genericArgumentBinderPosition :: Int
   , validatedGenericArgument :: GenericArgument Expression
+  , genericArgumentBinderNames :: NonEmpty.NonEmpty String
   }
   deriving (Eq, Show)
 
@@ -119,8 +120,9 @@ genericArgumentBinder
   -> Bool
   -> GenericArgumentBinder
 genericArgumentBinder binder optional = GenericArgumentBinder
-  (genericBinderId binder)
+  (genericBinderPosition binder)
   ((genericBinderArgument binder) { genericArgumentOptional = optional })
+  (fmap simpleIdentifierStringText (genericBinderNames binder))
 
 genericArgumentBinderPolarity :: GenericArgumentBinder -> GenericPolarity
 genericArgumentBinderPolarity = genericArgumentPolarity
@@ -133,12 +135,10 @@ genericArgumentBinderNameExpression binder =
     else reference
   where
     reference = IdentifierReference
-      (AST.genericArgumentName (validatedGenericArgument binder))
+      (SimpleIdentifierString (genericArgumentBinderName binder))
 
 genericArgumentBinderName :: GenericArgumentBinder -> String
-genericArgumentBinderName = simpleIdentifierStringText
-  . AST.genericArgumentName
-  . validatedGenericArgument
+genericArgumentBinderName = NonEmpty.head . genericArgumentBinderNames
 
 genericArgumentBinderOptional :: GenericArgumentBinder -> Bool
 genericArgumentBinderOptional = genericArgumentOptional
@@ -146,7 +146,7 @@ genericArgumentBinderOptional = genericArgumentOptional
 
 genericArgumentBinderIsInferred :: GenericArgumentBinder -> Bool
 genericArgumentBinderIsInferred binder =
-  isPrivateIdentifier (genericArgumentBinderName binder)
+  all isPrivateIdentifier (genericArgumentBinderNames binder)
     && not (genericArgumentBinderOptional binder)
 
 data ArgumentSchema
@@ -159,7 +159,7 @@ data ArgumentSchema
       (Maybe InterpretedValue)
   | GenericArgumentSlotSchema
       Int GenericArgumentBinder InterpretedValue
-  | GenericEvidenceArgumentSchema [GenericBinderId] ArgumentSchema
+  | GenericEvidenceArgumentSchema [Int] ArgumentSchema
   | OrderedArgumentSchema Natural [ArgumentSchema]
   | UnorderedArgumentSchema [ArgumentSchema]
   | ConcatenatedArgumentSchema ArgumentSchema ArgumentSchema
@@ -172,7 +172,7 @@ data Slot = Slot
   , slotOptionalName :: Bool
   , slotDependentBinder :: Bool
   , slotGenericBinder :: Maybe GenericArgumentBinder
-  , slotEvidenceBinders :: [GenericBinderId]
+  , slotEvidenceBinders :: [Int]
   , slotAnnotation :: InterpretedValue
   , slotDefault :: Maybe InterpretedValue
   }
@@ -360,8 +360,7 @@ matchInputs slots inputs =
           matchNamed remaining laterInputs (input : positional) named
         Just name ->
           case removeNamedSlot name remaining of
-            Nothing ->
-              matchNamed remaining laterInputs (input : positional) named
+            Nothing -> Nothing
             Just (slot, laterSlots) -> do
               value <- input >>= matchSlot targetNames slot
               matchNamed laterSlots laterInputs positional
@@ -375,7 +374,7 @@ matchInputs slots inputs =
 
     removeNamedSlot _ [] = Nothing
     removeNamedSlot name (slot : remaining)
-      | slotName slot == Just name = Just (slot, remaining)
+      | slotAcceptsName name slot = Just (slot, remaining)
       | otherwise = do
           (selected, later) <- removeNamedSlot name remaining
           pure (selected, slot : later)
@@ -434,10 +433,18 @@ slotNames = foldr add []
   where
     add slot names =
       case slotRouting slot of
-        RequiredNamedSlot name -> name : names
-        OptionalNamedSlot name -> name : names
+        RequiredNamedSlot name -> aliases slot name <> names
+        OptionalNamedSlot name -> aliases slot name <> names
         UnnamedSlot -> names
         PrivatePositionalSlot -> names
+    aliases slot name = maybe [name] (NonEmpty.toList . genericArgumentBinderNames)
+      (slotGenericBinder slot)
+
+slotAcceptsName :: String -> Slot -> Bool
+slotAcceptsName name slot =
+  case slotGenericBinder slot of
+    Just binder -> name `elem` genericArgumentBinderNames binder
+    Nothing -> slotName slot == Just name
 
 matchSlot :: [String] -> Slot -> InterpretedValue -> Maybe InterpretedValue
 matchSlot targetNames slot input = do
@@ -457,8 +464,8 @@ matchSlot targetNames slot input = do
         Just name | name `notElem` targetNames -> Nothing
         _ -> suppliedName
   case (slotName slot, inputName) of
-    (Just expected, Just actual)
-      | expected == actual
+    (Just _, Just actual)
+      | slotAcceptsName actual slot
       , not (slotDependentBinder slot) || suppliedAsNamedIdentifier input -> pure ()
       | otherwise -> Nothing
     (Just _, Nothing)
@@ -553,7 +560,7 @@ genericSlot index binder annotation =
     annotation
     (if genericArgumentBinderIsInferred binder then Just annotation else Nothing)
 
-withEvidenceBinders :: [GenericBinderId] -> Slot -> Slot
+withEvidenceBinders :: [Int] -> Slot -> Slot
 withEvidenceBinders binderIds slot =
   slot
     { slotEvidenceBinders = nub (binderIds <> slotEvidenceBinders slot) }
@@ -786,7 +793,7 @@ genericArgumentSlotSchema binder annotation =
   GenericArgumentSlotSchema 0 binder annotation
 
 genericEvidenceArgumentSchema
-  :: [GenericBinderId]
+  :: [Int]
   -> ArgumentSchema
   -> ArgumentSchema
 genericEvidenceArgumentSchema [] schema = schema
@@ -1206,7 +1213,7 @@ overloadArgumentSchemaCompleteWithTrustedGenerics
        -> [InterpretedValue]
        -> [(GenericArgumentBinder, InterpretedValue)]
        -> Either InterpretingError InterpretedValue)
-  -> [(GenericBinderId, InterpretedValue)]
+  -> [(Int, InterpretedValue)]
   -> ArgumentSchema
   -> InterpretedValue
   -> Either InterpretingError (InterpretedValue, [(String, InterpretedValue)])
@@ -1260,20 +1267,20 @@ overloadArgumentSchemaCompleteWithTrustedGenerics
     trustedBindingValue slot fallback =
       case slotGenericBinder slot of
         Just binder -> maybe fallback id
-          (lookup (genericArgumentBinderId binder) trusted)
+          (lookup (genericArgumentBinderPosition binder) trusted)
         Nothing -> fallback
     trustedValue slot =
       case slotGenericBinder slot of
         Just binder -> maybe (slotAnnotation slot) id
-          (lookup (genericArgumentBinderId binder) trusted)
+          (lookup (genericArgumentBinderPosition binder) trusted)
         Nothing -> slotAnnotation slot
     completeTrustedSlot replacements slot =
       case slotGenericBinder slot >>= \binder ->
-          lookup (genericArgumentBinderId binder) trusted of
+          lookup (genericArgumentBinderPosition binder) trusted of
         Just value -> Right (slotName slot, value)
         Nothing -> completeSlot replacements slot
     trustedInfer binder annotation evidence prior =
-      case lookup (genericArgumentBinderId binder) trusted of
+      case lookup (genericArgumentBinderPosition binder) trusted of
         Just value -> Right value
         Nothing -> infer binder annotation evidence prior
 
@@ -1283,7 +1290,7 @@ overloadArgumentSchemaCompleteWithTrustedGenerics
 -- body page. Public/explicit prefix slots still use ordinary routing.
 projectedGenericInferenceParts
   :: ArgumentSchema
-  -> Maybe ([Slot], [GenericBinderId], ArgumentSchema)
+  -> Maybe ([Slot], [Int], ArgumentSchema)
 projectedGenericInferenceParts schema = do
   (genericSlots, projections) <- collect [] schema
   case projections of
@@ -1344,7 +1351,7 @@ completeGenericSlots
        -> [InterpretedValue]
        -> [(GenericArgumentBinder, InterpretedValue)]
        -> Either InterpretingError InterpretedValue)
-  -> [(GenericBinderId, [InterpretedValue])]
+  -> [(Int, [InterpretedValue])]
   -> [Slot]
   -> [(Maybe String, InterpretedValue)]
   -> Either InterpretingError [(Maybe String, InterpretedValue)]
@@ -1355,7 +1362,7 @@ completeGenericSlots infer evidence = go []
       case slotGenericBinder slot of
         Just binder | genericArgumentBinderIsInferred binder -> do
           witness <- infer binder (slotAnnotation slot)
-            (maybe [] id (lookup (genericArgumentBinderId binder) evidence))
+            (maybe [] id (lookup (genericArgumentBinderPosition binder) evidence))
             (reverse generics)
           remaining <- go ((binder, witness) : generics)
             remainingSlots remainingCompleted
@@ -1370,7 +1377,7 @@ completeGenericSlots infer evidence = go []
 genericEvidence
   :: [Slot]
   -> [(Maybe String, InterpretedValue)]
-  -> Either InterpretingError [(GenericBinderId, [InterpretedValue])]
+  -> Either InterpretingError [(Int, [InterpretedValue])]
 genericEvidence = collect
   where
     collect [] [] = Right []

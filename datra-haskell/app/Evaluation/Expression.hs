@@ -16,7 +16,8 @@ module Evaluation.Expression
   , syntaxExpressionType
   ) where
 
-import Control.Monad (foldM)
+import Control.Monad (foldM, unless, zipWithM)
+import Data.List (find, nub)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
 import DatraLanguage.DependentDeclaration
@@ -49,8 +50,6 @@ import DatraLanguage.AST.Operator qualified as AST
 import DatraLanguage.AST
   ( Expression (..)
   , pattern FunctionType
-  , GenericBinder (..)
-  , GenericBinderId
   , GenericArgument (..)
   , GenericPolarity (..)
   , IdentifierExpression (..)
@@ -62,7 +61,6 @@ import DatraLanguage.AST
   , literalIdentifierName
   , optionalIdentifierExpression
   , mapExpressionChildren
-  , mapDependentDeclaration
   )
 import DatraLanguage.ContextualDeclaration
 import StringExpression
@@ -71,11 +69,13 @@ import StringExpression
   )
 import DatraTypes
 import DatraTypes.FunctionType
-  ( FunctionTypeIdentifier (..)
+  ( GenericBinder (..)
+  , genericBinders
+  , genericLiteralNames
+  , FunctionTypeIdentifier (..)
   , forwardGenericBoundReference
   , functionTypeIdentifiers
   , prepareFunctionDomainExpression
-  , prepareGenericExpression
   )
 import Evaluation.Scope.GenericProtection
 import Evaluation.Scope.Protection
@@ -88,9 +88,7 @@ import DatraLanguage.Application (applicationFrom)
 import DatraOrdinal
   ( finiteOrdinal
   , naturalAtOrdinal
-  , omega
   )
-import FoliageMap (foliageMap, foliageMapPositionAt)
 
 shadowingConsistencyFuel :: Int
 shadowingConsistencyFuel = 64
@@ -492,14 +490,11 @@ evalInScopeWith identity reduction scope resolving expressionValue =
             AST.operatorPreferredSymbol AST.GenericProductOperator
           GenericSum ->
             AST.operatorPreferredSymbol AST.ExponentiationOperator))
-    FunctionTypeExpression [] domain codomain ->
-      evaluateFunctionType [] expressionValue domain codomain
-    FunctionTypeExpression generics domain codomain -> do
+    FunctionTypeExpression domain codomain -> do
+      generics <- prepareGenericBinders interpret domain
       validateGenericFunctionType interpret generics domain codomain
-      let preparedDomain = prepareFunctionDomainExpression generics domain
-          preparedCodomain = prepareGenericExpression generics codomain
       evaluateFunctionType generics expressionValue
-        preparedDomain preparedCodomain
+        (prepareFunctionDomainExpression generics domain) codomain
     FunctionBody bindings result -> do
       implementation <- createFunctionWithEvaluatedTypes identity
         (Just (anyTypeValue, anyTypeValue))
@@ -512,19 +507,13 @@ evalInScopeWith identity reduction scope resolving expressionValue =
             function))
         Nothing -> Left (FunctionEvaluationFailed ExpectedFunctionType)
     FunctionApplication
-        signature@(FunctionTypeExpression [] domain codomain)
-        (FunctionBody bindings result) ->
-      createFunction identity reduction scope resolving signature
-        domain codomain bindings result
-    FunctionApplication
-        signature@(FunctionTypeExpression generics domain codomain)
+        signature@(FunctionTypeExpression domain codomain)
         (FunctionBody bindings result) -> do
+      generics <- prepareGenericBinders interpret domain
       validateGenericFunctionType interpret generics domain codomain
-      let preparedDomain = prepareFunctionDomainExpression generics domain
-          preparedCodomain = prepareGenericExpression generics codomain
-      createFunctionWithGenerics identity reduction scope resolving
-        signature preparedDomain preparedCodomain bindings result
-        generics
+      createFunctionWithEvaluatedTypes identity Nothing reduction scope resolving
+        signature (prepareFunctionDomainExpression generics domain) codomain
+        bindings result generics
     FunctionApplication function argument -> do
       let applyEvaluated callable supplied =
             runProtectedOperationWithContract
@@ -799,28 +788,58 @@ evalInScopeWith identity reduction scope resolving expressionValue =
 
 
 
+prepareGenericBinders :: Interpreter -> Expression
+  -> Either InterpretingError [GenericBinder Expression]
+prepareGenericBinders evaluate = zipWithM prepare [0 ..] . genericBinders
+  where
+    prepare position argument = do
+      let IdentifierExpressionBody name = genericArgumentName argument
+      names <- evaluateNames name
+      accepted <- maybe (Left InjectiveValueConstructionNotImplemented) Right
+        (NonEmpty.nonEmpty (nub names))
+      pure (GenericBinder position argument (fmap SimpleIdentifierString accepted))
+
+    evaluateNames expressionValue = case expressionValue of
+      IdentifierExpression body -> evaluateNames body
+      SyntaxBoundary body -> evaluateNames body
+      EitherType left right -> (<>) <$> evaluateNames left <*> evaluateNames right
+      _ -> do
+        value <- evaluate expressionValue
+        maybe (Left InjectiveValueConstructionNotImplemented) Right
+          (finiteStringFederationMembers value)
+
+genericNamesOf :: GenericBinder Expression -> [String]
+genericNamesOf = map simpleIdentifierStringText . NonEmpty.toList . genericBinderNames
+
+genericWitnessDeclarations
+  :: GenericBinder Expression
+  -> InterpretedValue
+  -> [DependentDeclarationBinding]
+genericWitnessDeclarations binder witness =
+  [evaluatedDependentDeclaration name witness | name <- genericNamesOf binder]
+
 genericBinderParts
   :: GenericBinder Expression
   -> (String, Bool, Expression)
 genericBinderParts binder =
-  ( simpleIdentifierStringText (genericArgumentName argument)
+  ( simpleIdentifierStringText (NonEmpty.head (genericBinderNames binder))
   , genericArgumentOptional argument
   , genericArgumentBound argument
   )
   where
     argument = genericBinderArgument binder
 
-duplicateGenericIdentifier
-  :: [GenericBinder Expression]
-  -> Maybe String
-duplicateGenericIdentifier = go []
-  where
-    go _ [] = Nothing
-    go seen (binder : remaining)
-      | name `elem` seen = Just name
-      | otherwise = go (name : seen) remaining
-      where
-        (name, _, _) = genericBinderParts binder
+evaluateGenericBound
+  :: EvaluationIdentity
+  -> ReductionContext
+  -> Scope
+  -> ResolutionStack
+  -> [DependentDeclarationBinding]
+  -> GenericBinder Expression
+  -> Either InterpretingError InterpretedValue
+evaluateGenericBound identity reduction scope resolving prior binder =
+  evalInScopeWith identity reduction (extendDependentDeclarations prior scope)
+    resolving (genericArgumentBound (genericBinderArgument binder))
 
 validateGenericFunctionType
   :: (Expression -> Either InterpretingError InterpretedValue)
@@ -829,34 +848,49 @@ validateGenericFunctionType
   -> Expression
   -> Either InterpretingError ()
 validateGenericFunctionType evaluate generics domain codomain = do
-  case duplicateGenericIdentifier generics of
-    Just name -> Left (DuplicateGenericIdentifier name)
-    Nothing -> pure ()
+  checkGenericPairs generics
   case forwardGenericBoundReference generics of
     Just (SimpleIdentifierString owner, SimpleIdentifierString referenced) ->
       Left (ForwardGenericBoundReference owner referenced)
     Nothing -> pure ()
   let introduced =
         functionTypeIdentifiers domain <> functionTypeIdentifiers codomain
-  mapM_ (validateBinder introduced) generics
+  mapM_ (\binder -> mapM_ (validateIdentifier binder) introduced) generics
   where
-    validateBinder introduced binder =
-      mapM_ (validateIdentifier name) introduced
-      where
-        (name, _, _) = genericBinderParts binder
-    validateIdentifier genericName introduced =
+    checkGenericPairs [] = Right ()
+    checkGenericPairs (binder : remaining) = do
+      mapM_ (validatePeer binder) remaining
+      checkGenericPairs remaining
+
+    validatePeer binder peer =
+      mapM_ (validateLiteral binder (binderSource peer)) (genericNamesOf peer)
+
+    validateIdentifier binder introduced =
       case introduced of
-        SimpleFunctionTypeIdentifier (SimpleIdentifierString name)
-          | name == genericName -> Left (GenericIdentifierOverlap genericName)
-          | otherwise -> pure ()
+        SimpleFunctionTypeIdentifier name ->
+          validateLiteral binder (IdentifierReference name)
+            (simpleIdentifierStringText name)
         DependentFunctionTypeIdentifier expressionValue -> do
           identifier <- evaluate expressionValue
-          case identifierNameDisjointness genericName identifier of
-            IdentifierNameDisjoint -> pure ()
-            IdentifierNameOverlap ->
-              Left (GenericIdentifierOverlap genericName)
-            IdentifierNameDisjointnessUndecidable ->
-              Left (GenericIdentifierDisjointnessUndecidable genericName)
+          let decisions =
+                [ (name, identifierNameDisjointness name identifier)
+                | name <- genericNamesOf binder ]
+          case find ((== IdentifierNameOverlap) . snd) decisions of
+            Just (witness, _) -> collision binder expressionValue (Just witness)
+            Nothing
+              | any ((== IdentifierNameDisjointnessUndecidable) . snd) decisions ->
+                  collision binder expressionValue Nothing
+              | otherwise -> pure ()
+
+    validateLiteral binder provider name
+      | name `elem` genericNamesOf binder = collision binder provider (Just name)
+      | otherwise = pure ()
+
+    binderSource = GenericIntroductionExpression . genericBinderArgument
+    collision binder provider witness =
+      Left (OverlappingNames
+        (NameOverlap witness (Just (binderSource binder, provider))))
+
 staticGenericDomain
   :: [GenericBinder Expression]
   -> Expression
@@ -867,16 +901,23 @@ staticGenericDomain generics expressionValue =
     substitutions = go [] generics
     go prepared [] = reverse prepared
     go prepared (binder : remaining) =
-      let (name, _, writtenBound) = genericBinderParts binder
-          bound = prepareGenericExpression generics writtenBound
+      let (_, _, bound) = genericBinderParts binder
           staticBound = substituteDependent prepared bound
-      in go ((name, staticBound) : prepared) remaining
+      in go ([(name, staticBound) | name <- genericNamesOf binder] <> prepared)
+        remaining
 
 substituteDependent :: [(String, Expression)] -> Expression -> Expression
 substituteDependent substitutions expressionValue =
   case expressionValue of
     IdentifierReference (SimpleIdentifierString name) ->
       maybe expressionValue id (lookup name substitutions)
+    FunctionTypeExpression domain codomain ->
+      let names = map simpleIdentifierStringText
+            (concatMap genericLiteralNames (genericBinders domain))
+          visible = filter ((`notElem` names) . fst) substitutions
+      in FunctionTypeExpression
+        (substituteDependent visible domain)
+        (substituteDependent visible codomain)
     _ -> mapExpressionChildren
       (substituteDependent substitutions)
       expressionValue
@@ -905,25 +946,20 @@ validateGenericArgumentsExcept
     trusted captured resolving generics domain supplied =
   validateGenerics [] generics
   where
-    genericNames =
-      [ name | binder <- generics
-      , let (name, _, _) = genericBinderParts binder ]
+    genericNames = concatMap genericNamesOf generics
     validateGenerics genericScope [] =
       validateEntries genericScope (domainEntries domain)
     validateGenerics genericScope (binder : remaining) = do
-      let (name, _, writtenBound) = genericBinderParts binder
-          bound = prepareGenericExpression generics writtenBound
+      let (name, _, _) = genericBinderParts binder
       witness <- maybe (Left (UnknownIdentifier name)) Right
         (lookup name supplied)
-      target <- evalInScopeWith
-        (scopeChildEvaluationIdentity (fromIntegral (length genericScope)) captured)
-        UnrestrictedReduction
-        (extendDependentDeclarations genericScope captured) resolving bound
-      _ <- if name `elem` trusted
-        then Right witness
-        else specifyValues witness target
+      unless (name `elem` trusted) $ do
+        target <- evaluateGenericBound
+          (scopeChildEvaluationIdentity (fromIntegral (genericBinderPosition binder)) captured)
+          UnrestrictedReduction captured resolving genericScope binder
+        () <$ specifyValues witness target
       validateGenerics
-        (evaluatedDependentDeclaration name witness : genericScope)
+        (genericWitnessDeclarations binder witness <> genericScope)
         remaining
     validateEntries genericScope [] = Right genericScope
     validateEntries genericScope (entry : remaining) = do
@@ -969,34 +1005,22 @@ inferGenericArgument
   -> [(GenericArgumentBinder, InterpretedValue)]
   -> Either InterpretingError InterpretedValue
 inferGenericArgument captured resolving generics binder _ evidence prior = do
-  boundExpression <- maybe
-    (Left (UnknownIdentifier name))
-    (Right . prepareGenericExpression generics)
-    (findBinder (genericArgumentBinderId binder) generics >>= genericBound)
+  selected <- maybe (Left (UnknownIdentifier name)) Right
+    (find ((== genericArgumentBinderPosition binder) . genericBinderPosition) generics)
   let currentBindings =
-        [ evaluatedDependentDeclaration
-            (genericArgumentBinderName priorBinder) value
+        [ evaluatedDependentDeclaration alias value
         | (priorBinder, value) <- prior
+        , alias <- NonEmpty.toList (genericArgumentBinderNames priorBinder)
         ]
-  bound <- evalInScopeWith
+  bound <- evaluateGenericBound
     (scopeChildEvaluationIdentity (fromIntegral (length prior)) captured)
-    UnrestrictedReduction
-    (extendDependentDeclarations currentBindings captured) resolving boundExpression
+    UnrestrictedReduction captured resolving currentBindings selected
   admissible <- keepSuccessful (`specifyValues` bound) evidence
   case admissible of
     [] -> Left (OverloadError OverloadNoMatch)
     first : remaining -> foldM combineInferenceEvidence first remaining
   where
     name = genericArgumentBinderName binder
-    genericBound selected =
-      let (_, _, bound) = genericBinderParts selected
-      in Just bound
-
-    findBinder _ [] = Nothing
-    findBinder binderId (candidate : remaining)
-      | genericBinderId candidate == binderId = Just candidate
-      | otherwise = findBinder binderId remaining
-
     keepSuccessful operation = go
       where
         go [] = Right []
@@ -1021,33 +1045,6 @@ inferGenericArgument captured resolving generics binder _ evidence prior = do
           else eitherValue left right
 
 
-createFunction :: EvaluationIdentity -> ReductionContext -> Scope -> ResolutionStack
-  -> Expression -> Expression -> Expression
-  -> [DependentDeclaration Expression Expression] -> Expression
-  -> Either InterpretingError InterpretedValue
-createFunction identity reduction captured resolving
-    signature writtenDomainExpression writtenOutput bindings result =
-  createFunctionWithGenerics identity reduction captured resolving
-    signature writtenDomainExpression writtenOutput bindings result []
-
-createFunctionWithGenerics
-  :: EvaluationIdentity
-  -> ReductionContext
-  -> Scope
-  -> ResolutionStack
-  -> Expression
-  -> Expression
-  -> Expression
-  -> [DependentDeclaration Expression Expression]
-  -> Expression
-  -> [GenericBinder Expression]
-  -> Either InterpretingError InterpretedValue
-createFunctionWithGenerics identity reduction captured resolving
-    signature writtenDomainExpression writtenOutput bindings result
-    generics = createFunctionWithEvaluatedTypes identity Nothing
-      reduction captured resolving signature writtenDomainExpression
-      writtenOutput bindings result generics
-
 createFunctionWithEvaluatedTypes
   :: EvaluationIdentity
   -> Maybe (InterpretedValue, InterpretedValue)
@@ -1067,9 +1064,6 @@ createFunctionWithEvaluatedTypes identity evaluatedTypes reduction captured reso
   let (domainExpression, substitutions) =
         staticGenericDomain generics writtenDomainExpression
       specifiedOutput = substituteDependent substitutions writtenOutput
-      preparedBindings = map
-        (mapDependentDeclaration (prepareGenericExpression generics)) bindings
-      preparedResult = prepareGenericExpression generics result
   schema <- case evaluatedTypes of
     Just (input, _) -> pure (argumentSchemaFromValue input)
     Nothing -> compileParametersWithGenerics generics evaluate
@@ -1097,7 +1091,7 @@ createFunctionWithEvaluatedTypes identity evaluatedTypes reduction captured reso
         let trustedNames =
               [ name
               | binder <- generics
-              , Just _ <- [lookup (genericBinderId binder) trusted]
+              , Just _ <- [lookup (genericBinderPosition binder) trusted]
               , let (name, _, _) = genericBinderParts binder
               ]
         _ <- validateGenericArgumentsExcept
@@ -1120,9 +1114,7 @@ createFunctionWithEvaluatedTypes identity evaluatedTypes reduction captured reso
             bodySeed = enterScopeWithReceiver
               bodyIdentity callerActivation
               genericFunctionReturnHandoff callCaptured
-        let genericNames =
-              [ name | binder <- generics
-              , let (name, _, _) = genericBinderParts binder ]
+        let genericNames = concatMap genericNamesOf generics
         dependentScope <- validateGenericArgumentsExcept
           genericNames callCaptured resolving generics
           writtenDomainExpression selectedBindings
@@ -1138,17 +1130,17 @@ createFunctionWithEvaluatedTypes identity evaluatedTypes reduction captured reso
                   `notElem` map Just genericNames
               ]
             codomainScope = ordinaryDependentScope <>
-              [ evaluatedDependentDeclaration name value
+              concat
+              [ genericWitnessDeclarations binder value
               | binder <- generics
-              , genericArgumentPolarity (genericBinderArgument binder)
-                  == GenericProduct
+              , genericArgumentPolarity (genericBinderArgument binder) == GenericProduct
               , let (name, _, _) = genericBinderParts binder
               , Just value <- [lookup name protectedDomain]
-              , not (valueIsScopeProtected value)
-              ]
-            bodyImported =
-              [ (name, maybe value id (lookup name protectedDomain))
+              , not (valueIsScopeProtected value) ]
+            bodyImported = protectedDomain <>
+              [ (name, value)
               | (name, value) <- selectedBindings
+              , name `notElem` map fst protectedDomain
               ]
             bodyArgument = protectWithPoliciesOf
               (scopeActivation bodySeed)
@@ -1163,7 +1155,7 @@ createFunctionWithEvaluatedTypes identity evaluatedTypes reduction captured reso
                 ContextualIt bodyArgument bodySeed)
         bodyScope <- evaluateDeclarationScopeWithin
           (childEvaluationIdentity 0 bodyIdentity)
-          bodyBase [] preparedBindings
+          bodyBase [] bindings
         value <- evalInScopeWith (childEvaluationIdentity 1 bodyIdentity)
           invocationReduction bodyScope [] bodyResult
         let escaped = value
@@ -1171,7 +1163,7 @@ createFunctionWithEvaluatedTypes identity evaluatedTypes reduction captured reso
             codomainEvaluationScope = enterScopeWithDeclarations codomainIdentity
               codomainScope genericContinuationHandoff callCaptured
         pure (bodyScope, escaped, codomainEvaluationScope)
-      evaluatePreparedBody = evaluatePreparedBodyWith preparedResult
+      evaluatePreparedBody = evaluatePreparedBodyWith result
       invoke invocationIdentity callerActivation invocationReduction preparedCall = do
         (bodyScope, escaped, codomainEvaluationScope) <-
           evaluatePreparedBody invocationIdentity
@@ -1247,7 +1239,7 @@ createFunctionWithEvaluatedTypes identity evaluatedTypes reduction captured reso
         | otherwise = Nothing
       existentialFunction = maybe functionValue
         (`withDependentSumView` functionValue) existentialView
-  reservationTarget <- case genericFamilyEnvelope generics preparedResult of
+  reservationTarget <- case genericFamilyEnvelope generics result of
     Nothing -> Right Nothing
     Just envelopeResult ->
       case genericUpperBoundWitnesses captured resolving reduction generics of
@@ -1293,9 +1285,11 @@ splitExistentialRow binders = select [] binders
   where
     select selected [] remaining = Just (reverse selected, remaining)
     select selected (binder : later) remaining = do
-      let (name, optionalName, _) = genericBinderParts binder
+      let (_, optionalName, _) = genericBinderParts binder
       (witness, rest) <-
-        removeFirst ((== Just name) . fst . suppliedArgumentValue) remaining
+        removeFirst
+          (maybe False (`elem` genericNamesOf binder) . fst . suppliedArgumentValue)
+          remaining
           <|> if optionalName
             then removeFirst
               ((== Nothing) . fst . suppliedArgumentValue)
@@ -1321,7 +1315,7 @@ genericFunctionCoalizedMapView
   -> ResolutionStack
   -> ReductionContext
   -> [GenericBinder Expression]
-  -> ( [(GenericBinderId, InterpretedValue)]
+  -> ( [(Int, InterpretedValue)]
        -> InterpretedValue
        -> Either InterpretingError PreparedFunctionArgument)
   -> ( EvaluationIdentity
@@ -1343,19 +1337,14 @@ genericFunctionCoalizedMapView
         (scopeActivation captured) reduction prepared
       pure (Just (functionInvocationValue invocation))
     build selected (binder : remaining) = do
-      let (_, _, writtenBound) = genericBinderParts binder
-          boundExpression = prepareGenericExpression generics writtenBound
-          selectedScope =
-            [ evaluatedDependentDeclaration name witness
+      let selectedScope = concat
+            [ genericWitnessDeclarations selectedBinder witness
             | selectedBinder <- generics
-            , let binderIdentity = genericBinderId selectedBinder
-            , Just witness <- [lookup binderIdentity selected]
-            , let (name, _, _) = genericBinderParts selectedBinder
+            , Just witness <- [lookup (genericBinderPosition selectedBinder) selected]
             ]
-      bound <- evalInScopeWith
+      bound <- evaluateGenericBound
         (childEvaluationIdentity (fromIntegral (length selected)) identity)
-        reduction
-        (extendDependentDeclarations selectedScope captured) resolving boundExpression
+        reduction captured resolving selectedScope binder
       case namedMapViewForValue bound of
         Just sourceView -> do
           let mappedView =
@@ -1373,7 +1362,7 @@ genericFunctionCoalizedMapView
             (\position -> case ordinalIndexedFamilyValueAt family position of
               Nothing -> Right Nothing
               Just witness -> build
-                ((genericBinderId binder, witness) : selected)
+                ((genericBinderPosition binder, witness) : selected)
                 remaining)))
 
     mapNamedView selected binder remaining bound sourceView =
@@ -1410,7 +1399,7 @@ genericFunctionCoalizedMapView
           (namedMemberValue member) elementType
         Nothing -> Right (namedMemberValue member)
       mapped <- build
-          ( (genericBinderId binder, witness)
+          ( (genericBinderPosition binder, witness)
           : selected
           )
           remaining
@@ -1435,24 +1424,21 @@ genericUpperBoundWitnesses
   -> ResolutionStack
   -> ReductionContext
   -> [GenericBinder Expression]
-  -> Either InterpretingError [(GenericBinderId, InterpretedValue)]
+  -> Either InterpretingError [(Int, InterpretedValue)]
 genericUpperBoundWitnesses captured resolving reduction generics =
   go [] generics
   where
     go selected [] = Right
       [(identity, value) | (identity, _, value) <- reverse selected]
     go selected (binder : remaining) = do
-      let (name, _, writtenBound) = genericBinderParts binder
-          boundExpression = prepareGenericExpression generics writtenBound
-          selectedScope =
-            [ evaluatedDependentDeclaration selectedName value
-            | (_, selectedName, value) <- selected
+      let selectedScope = concat
+            [ genericWitnessDeclarations selectedBinder value
+            | (_, selectedBinder, value) <- selected
             ]
-      bound <- evalInScopeWith
+      bound <- evaluateGenericBound
         (scopeChildEvaluationIdentity (fromIntegral (length selected)) captured)
-        reduction
-        (extendDependentDeclarations selectedScope captured) resolving boundExpression
-      go ((genericBinderId binder, name, bound) : selected) remaining
+        reduction captured resolving selectedScope binder
+      go ((genericBinderPosition binder, binder, bound) : selected) remaining
 
 -- | Replace a prefix ending at a generic-sum witness with its open-prefix
 -- envelope.  The resulting value contains every identifier name admitted by
@@ -1463,20 +1449,24 @@ genericFamilyEnvelope
   -> Expression
   -> Maybe Expression
 genericFamilyEnvelope generics expressionValue =
-  let transformed = go expressionValue
-  in if null sumNames then Nothing else Just transformed
+  if null sumNames
+    then Nothing
+    else
+      let transformed = go expressionValue
+      in if transformed == expressionValue then Nothing else Just transformed
   where
     sumNames =
       [ name
       | binder <- generics
       , genericArgumentPolarity (genericBinderArgument binder) == GenericSum
-      , let (name, _, _) = genericBinderParts binder
+      , name <- genericNamesOf binder
       ]
     go current =
       case current of
         SuperEllipsisRange lower
             (IdentifierReference (SimpleIdentifierString name))
           | name `elem` sumNames -> SuperEllipsisRangePlus (go lower)
+        FunctionTypeExpression {} -> current
         _ -> mapExpressionChildren go current
 
 prepareProtectedDomain
@@ -1506,25 +1496,22 @@ prepareProtectedDomain
 
     go prepared [] = Right (reverse prepared)
     go prepared (binder : remaining) = do
-      let (name, _, writtenBound) = genericBinderParts binder
-          boundExpression = prepareGenericExpression generics writtenBound
+      let (name, _, _) = genericBinderParts binder
           dependentScope =
             [ evaluatedDependentDeclaration preparedName value
             | (preparedName, value) <- prepared
             ]
       witness <- maybe (Left (UnknownIdentifier name)) Right
         (lookup name supplied)
-      target <- evalInScopeWith
-        (scopeChildEvaluationIdentity (fromIntegral (length prepared)) domainScope)
-        UnrestrictedReduction
-        (extendDependentDeclarations dependentScope domainScope) resolving boundExpression
-      let protectedWitness =
-            case genericArgumentPolarity (genericBinderArgument binder) of
-              GenericSum ->
-                protectGenericExistential domainLabel witness
-              GenericProduct -> protectWithPoliciesOf
-                domainActivation [target] witness
-      go ((name, protectedWitness) : prepared) remaining
+      protectedWitness <- case genericArgumentPolarity (genericBinderArgument binder) of
+        GenericSum -> pure (protectGenericExistential domainLabel witness)
+        GenericProduct -> do
+          target <- evaluateGenericBound
+            (scopeChildEvaluationIdentity (fromIntegral (genericBinderPosition binder)) domainScope)
+            UnrestrictedReduction domainScope resolving dependentScope binder
+          pure (protectWithPoliciesOf domainActivation [target] witness)
+      go ([(alias, protectedWitness) | alias <- genericNamesOf binder] <> prepared)
+        remaining
 
     -- An ordinary parameter inherits every protection policy carried by its
     -- evaluated annotation.  For example, after protecting the existential
@@ -1575,11 +1562,7 @@ prepareProtectedDomain
       | (name, value) <- prepared
       ]
 
-    genericNames =
-      [ name
-      | binder <- generics
-      , let (name, _, _) = genericBinderParts binder
-      ]
+    genericNames = concatMap genericNamesOf generics
 
 anyMRight
   :: (value -> Either error Bool)
@@ -2056,20 +2039,8 @@ dynamicDependentDeclarationProjection reduction familyCaptured captured resolvin
               selectedMember name = do
                 selected <- selectPreparedDeclaration decode name prepared
                 traverse (evaluateSelection name) selected
-              selectedAt position = do
-                ordinal <- namedProjectionOrdinal projection
-                member <- namedOrdinalProjectionMemberAt ordinal position
-                case member of
-                  Nothing -> Right Nothing
-                  Just candidate -> selectedMember (namedMemberName candidate)
-              selectedOrdinal =
-                (\ordinalProjection -> ordinalProjection
-                  { namedOrdinalProjectionMemberAt = selectedAt
-                  }) <$> namedProjectionOrdinal projection
           pure (NamedMapView projection
-            { namedProjectionCollection = namedProjectionCollection projection
-            , namedProjectionOrdinal = selectedOrdinal
-            , namedProjectionMemberByName = selectedMember
+            { namedProjectionMemberByName = selectedMember
             , namedProjectionContainsName =
                 fmap (maybe False (const True))
                   . flip (selectPreparedDeclaration decode) prepared
@@ -2080,11 +2051,9 @@ dynamicDependentDeclarationProjection reduction familyCaptured captured resolvin
       let evaluatedCaptures = preparedDeclarationCaptures branch
           template = preparedDeclarationTemplate branch
       family <- compileCaptureOrdinalFamily (templateCaptures template)
-      let sourceOrder = ordinalIndexedProductOrderType family
-          traversal = foliageMap sourceOrder
-          localOrder = maybe omega finiteOrdinal (naturalAtOrdinal sourceOrder)
-          ordinalProjection = NamedMapOrdinalProjection localOrder
-            (memberAt evaluatedCaptures template family traversal)
+      let ordinalProjection = NamedMapOrdinalProjection
+            (ordinalIndexedProductOrderType family)
+            (memberAt evaluatedCaptures template family)
       let
           collection
             | dependentDeclarationIsCanonicalValue declaration =
@@ -2109,14 +2078,12 @@ dynamicDependentDeclarationProjection reduction familyCaptured captured resolvin
         (fmap (maybe False (const True))
           . flip (selectPreparedDeclaration decode) [branch])))
 
-    memberAt evaluatedCaptures template family traversal position = case do
-        rank <- naturalAtOrdinal position
-        sourcePosition <- foliageMapPositionAt traversal rank
-        ordinalIndexedProductValuesAt family sourcePosition of
-      Nothing -> Right Nothing
-      Just values -> do
-        name <- canonicalTemplateText template values
-        Just <$> evaluateMember evaluatedCaptures template name values
+    memberAt evaluatedCaptures template family position =
+      case ordinalIndexedProductValuesAt family position of
+        Nothing -> Right Nothing
+        Just values -> do
+          name <- canonicalTemplateText template values
+          Just <$> evaluateMember evaluatedCaptures template name values
 
     -- A declaration descriptor represents the callable family, not one
     -- concrete member of that family. Its implementation is therefore

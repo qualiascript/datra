@@ -108,7 +108,7 @@ data NamedAccessFailure
 
 data NameOverlap = NameOverlap
   { nameOverlapWitness :: Maybe String
-  , nameOverlapDeclarations :: Maybe (Expression, Expression)
+  , nameOverlapProviders :: Maybe (Expression, Expression)
   }
   deriving (Eq, Show)
 
@@ -136,10 +136,7 @@ data InterpretingError
   | UnknownIdentifier String
   | PrivateParameterCannotBeOptional String
   | GenericIntroductionOutsideFunctionType String
-  | DuplicateGenericIdentifier String
   | ForwardGenericBoundReference String String
-  | GenericIdentifierOverlap String
-  | GenericIdentifierDisjointnessUndecidable String
   | ExpectedNaturalExponent InterpretedValueKind
   | IndeterminateInfinityOperation
       { indeterminateLeftOperand :: String

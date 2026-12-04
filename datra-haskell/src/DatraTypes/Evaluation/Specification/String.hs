@@ -3,6 +3,7 @@ module Evaluation.Specification.String
   ( federationProducesStrings
   , valueProducesStrings
   , selectStringFederationMember
+  , finiteStringFederationMembers
   ) where
 
 import AtlasMapFederationExpression
@@ -49,6 +50,23 @@ federationProducesStrings federation =
       federationProducesStrings left && federationProducesStrings right
     SequentialAtlasMapFederation _ -> False
     ExpansionAtlasMapFederation _ _ -> False
+
+-- | Enumerate a closed string image from its federation constructors.
+-- Absence of a finite proof never implies that the image is empty.
+finiteStringFederationMembers :: InterpretedValue -> Maybe [String]
+finiteStringFederationMembers value = case interpretedForm value of
+  NeverForm -> Just []
+  EitherForm alternatives -> (<>)
+    <$> finiteStringFederationMembers (evaluatedEitherLeft alternatives)
+    <*> finiteStringFederationMembers (evaluatedEitherRight alternatives)
+  ConcatenatedMapForm left right -> do
+    prefixes <- finiteStringFederationMembers left
+    suffixes <- finiteStringFederationMembers right
+    pure [prefix <> suffix | prefix <- prefixes, suffix <- suffixes]
+  TemplateForm underlying -> finiteStringFederationMembers underlying
+  _ -> case interpretedSemanticResult value of
+    CanonicalAsciiString text -> Just [text]
+    _ -> Nothing
 
 -- | Select a concrete string by traversing the retained string-federation
 -- expression. Concatenations are split only at the finitely many character

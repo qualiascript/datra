@@ -1,5 +1,6 @@
 {-# LANGUAGE PostfixOperators #-}
 {-# LANGUAGE PatternSynonyms #-}
+{-# LANGUAGE ViewPatterns #-}
 
 module DatraParsingTests (main) where
 
@@ -11,8 +12,6 @@ import DatraLanguage.AST
   ( Expression (..)
   , DependentDeclaration (..)
   , IdentifierExpression (..)
-  , GenericBinder (..)
-  , GenericBinderId (..)
   , GenericArgument (..)
   , GenericPolarity (..)
   , DeclarationBranchReference (..)
@@ -89,7 +88,10 @@ import Parsing
   )
 import CanonicalParsing (parseDatraAstLocatedWithSourceName)
 import DatraTypes.FunctionType
-  ( FunctionTypeIdentifier (..)
+  ( GenericBinder (..)
+  , genericBinders
+  , genericLiteralNames
+  , FunctionTypeIdentifier (..)
   , PreparedFunctionDomain (..)
   , PreparedFunctionDomainKind (..)
   , PreparedFunctionDomainMember (..)
@@ -187,6 +189,8 @@ testTree =
             testRewritePublicationOrder
         , testCase "map sequences publish declarations left to right"
             testRewriteMapSequencePublication
+        , testCase "finalized map publications stop at a nested function"
+            testRewritePublicationAcrossContainers
         , testCase "let declarations are visible block-wide"
             testRewriteBlockWideLet
         , testCase "block-wide let predeclaration has a productive layer"
@@ -380,6 +384,27 @@ testRewriteMapSequencePublication = do
     (MapSequence
       [ DeclarationExpression rule
       , declaredSyntaxCall rule (ref "1")
+      ])
+
+testRewritePublicationAcrossContainers :: IO ()
+testRewritePublicationAcrossContainers = do
+  let shared = syntaxRule [] "shared"
+      local = syntaxRule [] "local"
+      value = natural 1
+  assertRewritten
+    "the parent consumes map publications while a function retains its own"
+    (AtlasMap
+      [ MapSequence [DeclarationExpression shared, natural 9]
+      , FunctionBody [local] (rawSyntaxCall "local" value)
+      , rawSyntaxCall "shared" value
+      , rawSyntaxCall "local" value
+      ])
+    (AtlasMap
+      [ DeclarationExpression shared
+      , natural 9
+      , FunctionBody [local] (declaredSyntaxCall local (ref "1"))
+      , declaredSyntaxCall shared (ref "1")
+      , ordinaryCall "local" value
       ])
 
 testRewriteBlockWideLet :: IO ()
@@ -1360,16 +1385,15 @@ testUnresolvedPostfixSyntax = do
 
 testGenericAstRepresentation :: IO ()
 testGenericAstRepresentation = do
-  let binderIdentity = GenericBinderId 0
-      binder = GenericBinder
-        { genericBinderId = binderIdentity
+  let binder = GenericBinder
+        { genericBinderPosition = 0
         , genericBinderArgument =
             genericArgument GenericProduct "_T" False (ref "IntLimit")
+        , genericBinderNames = SimpleIdentifierString "_T" :| []
         }
       declaration = genericIntroduction binder
       reference = ref "_T"
       signature = FunctionTypeExpression
-        [binder]
         (FunctionApplication (ref "Args") declaration)
         reference
       rawIntroduction = GenericIntroductionExpression
@@ -1380,12 +1404,10 @@ testGenericAstRepresentation = do
     (renderSourceExpression rawIntroduction == "^T?")
   assert "resolved function types reconstruct the declaration anchor"
     (renderSourceExpression signature == "(Args (&_T :: IntLimit)) -> _T")
-  assert "function types own binder bounds as immediate AST children"
+  assert "the bound appears only at its written introduction"
     (expressionChildren signature
-      == [ ref "IntLimit"
-         , FunctionApplication (ref "Args") declaration
-         , reference
-         ])
+      == [FunctionApplication (ref "Args") declaration, reference]
+      && expressionChildren declaration == [ref "IntLimit"])
   assert "normalization preserves the ordered generic prefix"
     (normalizeExpression signature == signature)
   assertEqual
@@ -1404,8 +1426,8 @@ testGenericAstRepresentation = do
       ))
     (optionalIdentifierExpression loweredOptionalArgument)
   assertEqual
-    "canonical function AST accepts an optional generic prefix"
-    "(-> (generic-prefix (generic-binder 0 & (ref $_T) (ref $IntLimit))) (apply-func (ref $Args) (generic-introduction & (ref $_T) (ref $IntLimit))) (ref $_T))"
+    "canonical function AST stores its introductions in the domain"
+    "(-> (apply-func (ref $Args) (generic-introduction & (ref $_T) (ref $IntLimit))) (ref $_T))"
     (renderExpression signature)
   assertAstRoundTrip "generic function AST" (renderExpression signature)
 
@@ -1434,7 +1456,7 @@ testGenericSourceParsing = do
   parsed <- parseGenericSource
     "{value? : &T? :: Any} -> T"
   case parsed of
-    FunctionTypeExpression [binder]
+    FunctionWithBinders [binder]
         (ArgumentativeMap
           [DependentArgument
             (IdentifierExpressionBody
@@ -1456,7 +1478,7 @@ testGenericSourceParsing = do
   privateParsed <- parseGenericSource
     "{Args (&_T :: IntLimit),} -> _T"
   case privateParsed of
-    FunctionTypeExpression [binder] domain reference -> do
+    FunctionWithBinders [binder] domain reference -> do
       assert "private generic identifiers retain ordinary privacy spelling"
         (genericBinderArgument binder
           == genericArgument GenericProduct "_T" False (ref "IntLimit"))
@@ -1475,7 +1497,7 @@ testGenericSourceParsing = do
   ordered <- parseGenericSource
     "(a : _T; b : &_T) -> _T"
   case ordered of
-    FunctionTypeExpression [binder] domain _ ->
+    FunctionWithBinders [binder] domain _ ->
       case prepareFunctionDomain [binder] domain of
         PreparedFunctionDomain PreparedOrderedFunctionDomain
             [ PreparedGenericFunctionDomainMember preparedBinder
@@ -1490,7 +1512,7 @@ testGenericSourceParsing = do
   forwardDomainUse <- parseGenericSource
     "(x : T; y : ^T) -> Any"
   case forwardDomainUse of
-    FunctionTypeExpression [binder]
+    FunctionWithBinders [binder]
         domain@(SyntaxBoundary
           (AtlasMap
             [ DependentArgument
@@ -1536,7 +1558,7 @@ testGenericSourceParsing = do
   sumParsed <- parseGenericSource
     "{value? : ^T? :: Any} -> Any"
   case sumParsed of
-    FunctionTypeExpression [binder] _ _ ->
+    FunctionWithBinders [binder] _ _ ->
       assert "sum generics use the same optional-name representation"
         (genericBinderArgument binder
           == genericArgument GenericSum "T" True (ref "Any"))
@@ -1545,7 +1567,7 @@ testGenericSourceParsing = do
   mixed <- parseGenericSource
     "{a? : ^S; b? : &T; c? : ^U} -> Any"
   case mixed of
-    FunctionTypeExpression binders domain _ -> do
+    FunctionWithBinders binders domain _ -> do
       assert "mixed generic prefixes retain source polarity order"
         (map (genericArgumentPolarity . genericBinderArgument) binders
           == [GenericSum, GenericProduct, GenericSum])
@@ -1579,28 +1601,33 @@ testGenericSourceParsing = do
   quoted <- parseGenericSource
     "{value? : &\"T-name\"?} -> Any"
   case quoted of
-    FunctionTypeExpression [binder] _ _ ->
+    FunctionWithBinders [binder] _ _ ->
       assert "quoted simple identifiers remain valid generic names"
         (genericBinderArgument binder
           == genericArgument GenericProduct "T-name" True AnyType)
     other -> fail ("unexpected quoted generic AST: " <> show other)
 
-  assertGenericRejected "parenthesized generic identifier is rejected"
-    "{value? : &(T?)} -> T"
-  assertGenericRejected "dependent generic identifier is rejected"
+  structured <- parseGenericSource
     "{value? : &\"Type%(it)\"?} -> Any"
+  case structured of
+    FunctionTypeExpression domain _
+      | [argument] <- genericBinders domain
+      , IdentifierExpressionBody (StringTemplate _) <- genericArgumentName argument ->
+          assertAstRoundTrip "generic identifier expressions round trip"
+            (renderExpression structured)
+    other -> fail ("unexpected structured generic AST: " <> show other)
   assertGenericRejected "private optional generic name is rejected"
     "{value? : &_T?} -> Any"
   duplicate <- parseGenericSource
     "{a? : &T; b? : ^T?} -> T"
   case duplicate of
-    FunctionTypeExpression [first, second] _ _ ->
+    FunctionWithBinders [first, second] _ _ ->
       assert "duplicate generic declarations remain available to compilation"
         ( genericBinderArgument first
             == genericArgument GenericProduct "T" False AnyType
           && genericBinderArgument second
             == genericArgument GenericSum "T" True AnyType
-          && genericBinderId first /= genericBinderId second
+          && genericBinderPosition first /= genericBinderPosition second
         )
     other -> fail ("duplicate generic declarations were not retained: "
       <> show other)
@@ -1608,7 +1635,7 @@ testGenericSourceParsing = do
   collision <- parseGenericSource
     "{T? : Any; marker? : &T} -> (T : Any)"
   case collision of
-    FunctionTypeExpression [_]
+    FunctionWithBinders [_]
         domain@(ArgumentativeMap
           [ DependentArgument
               (IdentifierExpressionBody
@@ -1637,13 +1664,16 @@ testGenericSourceParsing = do
   nested <- parseGenericSource
     "{outer? : &T; inner? : ({value? : &T} -> T)} -> T"
   case nested of
-    FunctionTypeExpression [outerBinder] domain _ ->
+    FunctionWithBinders [outerBinder] domain _ ->
       case
           [ innerBinder
-          | FunctionTypeExpression [innerBinder] _ _ <- descendants domain
+          | FunctionWithBinders [innerBinder] _ _ <- descendants domain
           ] of
-        [innerBinder] -> assert "nested function domains may shadow a generic"
-          (genericBinderId outerBinder /= genericBinderId innerBinder)
+        [innerBinder] -> assert "nested functions each own their first generic slot"
+          ( genericBinderArgument outerBinder == genericBinderArgument innerBinder
+            && genericBinderPosition outerBinder == 0
+            && genericBinderPosition innerBinder == 0
+          )
         _ -> fail ("nested generic function was not preserved: " <> show domain)
     other -> fail ("unexpected nested generic AST: " <> show other)
   where
@@ -1657,6 +1687,17 @@ testGenericSourceParsing = do
     isOrdinary PreparedOrdinaryFunctionDomainMember {} = True
     isOrdinary _ = False
 
+pattern FunctionWithBinders :: [GenericBinder Expression] -> Expression -> Expression -> Expression
+pattern FunctionWithBinders binders domain codomain <-
+  FunctionTypeExpression domain@(testBinders -> binders) codomain
+
+testBinders :: Expression -> [GenericBinder Expression]
+testBinders domain =
+  [ GenericBinder position argument names
+  | (position, argument) <- zip [0 ..] (genericBinders domain)
+  , Just names <- [NonEmpty.nonEmpty (genericLiteralNames argument)]
+  ]
+
 genericArgument
   :: GenericPolarity
   -> String
@@ -1665,7 +1706,7 @@ genericArgument
   -> GenericArgument Expression
 genericArgument polarity name optionalName bound = GenericArgument
   { genericArgumentPolarity = polarity
-  , genericArgumentName = SimpleIdentifierString name
+  , genericArgumentName = literalIdentifierExpression (SimpleIdentifierString name)
   , genericArgumentOptional = optionalName
   , genericArgumentBound = bound
   }
@@ -1897,7 +1938,7 @@ regressionTests = do
   variadic <- parseGenericSource
     "{Args (&_T :: IntLimit),} -> _T?"
   case variadic of
-    FunctionTypeExpression [binder]
+    FunctionWithBinders [binder]
         (ArgumentativeMap [MapConcatenation
           (FunctionApplication (IdentifierReference (SimpleIdentifierString "Args"))
             declaration)

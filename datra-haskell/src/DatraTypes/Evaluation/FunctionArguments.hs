@@ -14,6 +14,7 @@ module Evaluation.FunctionArguments
 
 import DatraLanguage.AST
 import DatraLanguage.Identifier (isPrivateIdentifier)
+import DatraTypes.FunctionType (GenericBinder (..), genericBinders, genericLiteralNames)
 import Data.Foldable (traverse_)
 import Evaluation.Error
   ( FunctionFailure (..)
@@ -99,7 +100,7 @@ compileParametersWithGenerics generics evaluate written static =
       where
         findGeneric [] = Nothing
         findGeneric (binder : remaining)
-          | simpleIdentifierStringText (genericArgumentName argument) == target =
+          | SimpleIdentifierString target `elem` genericBinderNames binder =
               Just (binder, genericArgumentOptional argument)
           | otherwise = findGeneric remaining
           where
@@ -108,10 +109,16 @@ compileParametersWithGenerics generics evaluate written static =
       (optional || not inferenceBoundary)
     genericReferences expressionValue = nubBinderIds (go expressionValue)
       where
-        go current = case current of
-          IdentifierReference (SimpleIdentifierString name) ->
-            maybe [] (pure . genericBinderId . fst) (genericByName name)
-          _ -> concatMap go (expressionChildren current)
+        go = visit []
+        visit shadowed current = case current of
+          IdentifierReference name
+            | name `notElem` shadowed -> maybe [] (pure . genericBinderPosition . fst)
+                (genericByName (simpleIdentifierStringText name))
+          FunctionTypeExpression domain codomain ->
+            let nested = concatMap genericLiteralNames (genericBinders domain)
+                local = nested <> shadowed
+            in visit local domain <> visit local codomain
+          _ -> concatMap (visit shadowed) (expressionChildren current)
         nubBinderIds [] = []
         nubBinderIds (binderId : remaining) =
           binderId : nubBinderIds (filter (/= binderId) remaining)

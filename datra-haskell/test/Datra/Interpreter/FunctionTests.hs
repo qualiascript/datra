@@ -1,18 +1,36 @@
 module Datra.Interpreter.FunctionTests (functionTests) where
 
+import Data.List (find)
+import DatraLanguage.AST qualified as AST
 import Datra.TestSupport
 import DatraTypes
   ( AtlasMapFederationRefutation
       (AtlasMapFederationSpecificationHasNoMatchingMember)
   , FunctionFailure (..)
   , InterpretingError (..)
+  , NameOverlap (..)
+  , NamedMember (..)
+  , interpretedExplicitOrdinal
+  , interpretedFunction
+  , makeCheckedLazyMapValue
+  , namedMapMemberByName
+  , namedMapView
+  , namedMapViewForValue
+  , naturalValue
+  , withNamedMapView
   )
+import DatraOrdinal (finiteOrdinal, naturalAtOrdinal)
+import Evaluation.Scope (evaluatedDependentDeclaration)
 import Test.Tasty (TestTree, testGroup)
+import Test.Tasty.HUnit (assertBool, assertEqual, assertFailure)
+import Test.Tasty.HUnit qualified as HUnit
 
 functionTests :: TestTree
 functionTests =
   testGroup "functions"
     [ argumentSchemaMatrixTests
+    , nestedGenericConstructionTests
+    , genericDomainOwnershipTests
     , testGroup "application"
         [ programCase "it observes the complete given map"
             (unlines
@@ -42,12 +60,12 @@ functionTests =
         , programCase "standalone function body remains callable"
             "f := (do yield 3)\nyield f ()"
             "3"
-        , programFailureCase "generic identifiers cannot repeat in one domain"
+        , genericOverlapCase "generic identifiers cannot repeat in one domain"
             (unlines
               [ "f := ({a? : &T; b? : ^T?} -> T do yield a)"
               , "yield f"
               ])
-            (SourceEvaluationFailure (DuplicateGenericIdentifier "T"))
+            "T"
         , programFailureCase "generic bounds cannot refer to later binders"
             (unlines
               [ "f := ({a? : &T :: U; b? : &U} -> Any do yield a)"
@@ -84,31 +102,31 @@ functionTests =
                 <> "((T : Any; x : Any; y : Any) -> Any)"
             )
             "true"
-        , programFailureCase "generic names cannot overlap domain names"
+        , genericOverlapCase "generic names cannot overlap domain names"
             (unlines
               [ "f := ({T? : Any; marker? : &T} -> Any do yield marker)"
               , "yield f"
               ])
-            (SourceEvaluationFailure (GenericIdentifierOverlap "T"))
-        , programFailureCase "optional generic names overlap required codomain names"
+            "T"
+        , genericOverlapCase "optional generic names overlap required codomain names"
             (unlines
               [ "f := ({marker? : &T?} -> (T : Any) do yield marker)"
               , "yield f"
               ])
-            (SourceEvaluationFailure (GenericIdentifierOverlap "T"))
-        , programFailureCase "generic collisions inspect specification targets"
+            "T"
+        , genericOverlapCase "generic collisions inspect specification targets"
             (unlines
               [ "f := ({marker? : &T; ((value : Nat := 1) ~> (T : Nat))} -> Any do yield marker)"
               , "yield f"
               ])
-            (SourceEvaluationFailure (GenericIdentifierOverlap "T"))
-        , programFailureCase
+            "T"
+        , genericOverlapCase
             "generic collisions inspect reverse specification targets"
             (unlines
               [ "f := ({marker? : &T; ((T : Nat) <~ (value : Nat := 1))} -> Any do yield marker)"
               , "yield f"
               ])
-            (SourceEvaluationFailure (GenericIdentifierOverlap "T"))
+            "T"
         , programCase
             "subfederation operands do not introduce function-scope names"
             (unlines
@@ -116,12 +134,12 @@ functionTests =
               , "yield ()"
               ])
             "()"
-        , programFailureCase "generic names test every dependent-name fibre"
+        , genericOverlapCase "generic names test every dependent-name fibre"
             (unlines
               [ "f := ({marker? : &n5; $\"n%(it)\"? : Nat} -> Any do yield marker)"
               , "yield f"
               ])
-            (SourceEvaluationFailure (GenericIdentifierOverlap "n5"))
+            "n5"
         , programCase
             "nested function names are outside an outer generic collision scope"
             (unlines
@@ -706,6 +724,181 @@ functionTests =
         ]
     , recursionTests
     ]
+
+genericOverlapCase :: String -> String -> String -> TestTree
+genericOverlapCase description source witness = HUnit.testCase description $ do
+  result <- runProgram source
+  case result of
+    Left (SourceEvaluationFailure (OverlappingNames overlap)) ->
+      assertEqual "shared name" (Just witness) (nameOverlapWitness overlap)
+    Left failure -> assertFailure (show failure)
+    Right value -> assertFailure (renderInterpretedValue value)
+
+nestedGenericConstructionTests :: TestTree
+nestedGenericConstructionTests =
+  testGroup "nested generic construction without stdlib"
+    [ HUnit.testCase "outer invocation supplies the bound for a projected row" $
+        case evaluateClosedExpression
+          (AST.MapAccess (instantiate reference) (AST.EllipsisNatural 1)) of
+          Left failure -> assertFailure (show failure)
+          Right value -> assertEqual "the row retains the ordinal witness"
+            (Just (finiteOrdinal 2)) (snd <$> interpretedExplicitOrdinal value)
+    , HUnit.testCase "ordinary invocation supplies a witness to the same body" $
+        assertValue "2"
+          (AST.FunctionApplication (instantiate reference) (AST.EllipsisNatural 2))
+    , HUnit.testCase "constructing a projection leaves an unused row body unevaluated" $
+        case evaluateClosedExpression (instantiate missing) of
+          Left failure -> assertFailure (show failure)
+          Right value -> assertBool "the result is still callable"
+            (maybe False (const True) (interpretedFunction value))
+    , HUnit.testCase "a failing projected row reports its evaluation failure" $
+        case evaluateClosedExpression
+          (AST.MapAccess (instantiate missing) (AST.EllipsisNatural 1)) of
+          Left failure -> assertEqual "the row failure is visible"
+            (UnknownIdentifier "missingRow") failure
+          Right value -> assertFailure (renderInterpretedValue value)
+    , HUnit.testCase "named projection distinguishes empty and failing rows" $
+        case evaluateClosedExpression (AST.ValuedNaturalRange 1 3) of
+          Left failure -> assertFailure (show failure)
+          Right bound -> do
+            let members =
+                  [ NamedMember "skip" (naturalValue 1)
+                  , NamedMember "keep" (naturalValue 2)
+                  , NamedMember "fail" (naturalValue 3)
+                  ]
+                memberAt pos = Right
+                  (naturalAtOrdinal pos >>= (\index -> lookup index (zip [0 ..] members)))
+                named key = Right (find ((== key) . namedMemberName) members)
+                source = withNamedMapView (namedMapView (finiteOrdinal 3)
+                  memberAt named (fmap (maybe False (const True)) . named)) bound
+                filtered = AST.Conditional
+                  (AST.Equality reference (AST.EllipsisNatural 1))
+                  (AST.AtlasMap [])
+                  (AST.Conditional
+                    (AST.Equality reference (AST.EllipsisNatural 2))
+                    (AST.EllipsisNatural 20) missing)
+            case evaluateClosedWithDeclarations
+              [evaluatedDependentDeclaration "rows" source]
+              (instantiateWith (identifier "rows") filtered) of
+              Left failure -> assertFailure (show failure)
+              Right value -> case namedMapViewForValue value of
+                Nothing -> assertFailure "the generic projection lost its names"
+                Just projected -> do
+                  case namedMapMemberByName projected "skip" of
+                    Right Nothing -> pure ()
+                    _ -> assertFailure "a filtered member should be absent"
+                  case namedMapMemberByName projected "keep" of
+                    Right (Just member) -> assertEqual "selected member" "20"
+                      (renderInterpretedValue (namedMemberValue member))
+                    _ -> assertFailure "the retained member should be available"
+                  case namedMapMemberByName projected "fail" of
+                    Left failure -> assertEqual "checked row failure"
+                      (UnknownIdentifier "missingRow") failure
+                    _ -> assertFailure "a failing member should report its cause"
+    ]
+  where
+    identifier = AST.IdentifierReference . AST.SimpleIdentifierString
+    reference = identifier "entry"
+    missing = identifier "missingRow"
+    instantiate = instantiateWith (AST.ValuedNaturalRange 1 3)
+    instantiateWith input body = AST.FunctionApplication outer input
+      where
+        outer = AST.FunctionApplication
+          (AST.FunctionTypeExpression domain AST.AnyType)
+          (AST.FunctionBody [] inner)
+        domain = AST.ArgumentativeMap
+          [ AST.constructDependentArgument
+              (AST.literalIdentifierExpression (AST.SimpleIdentifierString "entries"))
+              True (Just AST.AnyType) Nothing
+          ]
+        inner = AST.FunctionApplication
+          (AST.FunctionTypeExpression
+            (AST.GenericIntroductionExpression binder) AST.AnyType)
+          (AST.FunctionBody [] body)
+        binder = AST.GenericArgument
+          { AST.genericArgumentPolarity = AST.GenericProduct
+          , AST.genericArgumentName =
+              AST.literalIdentifierExpression (AST.SimpleIdentifierString "entry")
+          , AST.genericArgumentOptional = True
+          , AST.genericArgumentBound = identifier "entries"
+          }
+    assertValue expected expression =
+      case evaluateClosedExpression expression of
+        Left failure -> assertFailure (show failure)
+        Right value -> assertEqual "selected result" expected (renderInterpretedValue value)
+
+genericDomainOwnershipTests :: TestTree
+genericDomainOwnershipTests =
+  testGroup "generic domain ownership without stdlib"
+    [ HUnit.testCase "either name supplies the same generic witness" $ do
+        assertWitness "7" (apply (named "first" 7))
+        assertWitness "8" (apply (named "second" 8))
+    , HUnit.testCase "two aliases cannot supply one generic slot twice" $
+        case evaluateClosedExpression
+          (apply (AST.ArgumentativeMap [named "first" 7, named "second" 8])) of
+          Left (FunctionEvaluationFailed NoApplicableFunctionAlternative) -> pure ()
+          Left failure -> assertFailure (show failure)
+          Right value -> assertFailure (renderInterpretedValue value)
+    , HUnit.testCase "an overlap at a secondary name uses the shared diagnostic" $
+        case evaluateClosedExpression
+          (AST.FunctionTypeExpression
+            (AST.ArgumentativeMap [introduction AST.GenericProduct, named "second" 8])
+            AST.AnyType) of
+          Left (OverlappingNames overlap) -> do
+            assertEqual "the common name" (Just "second") (nameOverlapWitness overlap)
+            assertBool "retain both structural providers"
+              (maybe False (const True) (nameOverlapProviders overlap))
+          Left failure -> assertFailure (show failure)
+          Right value -> assertFailure (renderInterpretedValue value)
+    , HUnit.testCase "a standalone map cannot own an introduction" $ do
+        assertUnowned "&" (AST.MapSequence [introduction AST.GenericProduct, AST.AnyType])
+        assertUnowned "^" (AST.ArgumentativeMap [introduction AST.GenericSum])
+    , HUnit.testCase "an existential alias permits a public observation" $
+        assertWitness "true" (AST.FunctionApplication
+          (bind AST.GenericSum (AST.Equality witness witness)) (named "second" 8))
+    , HUnit.testCase "constructing a sum without a range envelope leaves its body untouched" $
+        case evaluateClosedWithDeclarations
+          [evaluatedDependentDeclaration "unusedRows"
+            (makeCheckedLazyMapValue (finiteOrdinal 1)
+              (\_ -> error "forced an uncalled sum body"))]
+          (bind AST.GenericSum
+            (AST.MapAccess
+              (AST.IdentifierReference (AST.SimpleIdentifierString "unusedRows"))
+              (AST.EllipsisNatural 0))) of
+          Left failure -> assertFailure (show failure)
+          Right value -> assertBool "the result remains callable"
+            (maybe False (const True) (interpretedFunction value))
+    , HUnit.testCase "an existential alias cannot escape through Any" $
+        case evaluateClosedExpression
+          (AST.FunctionApplication (bind AST.GenericSum witness) (named "second" 8)) of
+          Left (FunctionEvaluationFailed NoApplicableFunctionAlternative) -> pure ()
+          Left failure -> assertFailure (show failure)
+          Right value -> assertFailure (renderInterpretedValue value)
+    ]
+  where
+    introduction polarity = AST.GenericIntroductionExpression AST.GenericArgument
+      { AST.genericArgumentPolarity = polarity
+      , AST.genericArgumentName = AST.IdentifierExpressionBody
+          (AST.EitherType (AST.AsciiStringLiteral "first") (AST.AsciiStringLiteral "second"))
+      , AST.genericArgumentOptional = False
+      , AST.genericArgumentBound = AST.AnyType
+      }
+    witness = AST.IdentifierReference (AST.SimpleIdentifierString "second")
+    apply = AST.FunctionApplication (bind AST.GenericProduct witness)
+    bind polarity result = AST.FunctionApplication
+      (AST.FunctionTypeExpression (AST.ArgumentativeMap
+        [introduction polarity]) AST.AnyType)
+      (AST.FunctionBody [] result)
+    named name value = AST.DependentArgument
+      (AST.literalIdentifierExpression (AST.SimpleIdentifierString name))
+      (Just (AST.EllipsisNatural value))
+    assertWitness expected expressionValue = case evaluateClosedExpression expressionValue of
+      Left failure -> assertFailure (show failure)
+      Right value -> assertEqual "the bound witness" expected (renderInterpretedValue value)
+    assertUnowned operator expressionValue = case evaluateClosedExpression expressionValue of
+      Left failure -> assertEqual "the existing diagnostic"
+        (GenericIntroductionOutsideFunctionType operator) failure
+      Right value -> assertFailure (renderInterpretedValue value)
 
 data ArgumentSchemaCase = ArgumentSchemaCase
   { argumentCaseName :: String

@@ -218,16 +218,16 @@ localizeInterpretingError reason =
         ["legare: " <> name]
     OverlappingNames overlap ->
       LocalizedMessage "numele se suprapun"
-        ( let declarations =
-                case nameOverlapDeclarations overlap of
+        ( let providers =
+                case nameOverlapProviders overlap of
                   Just (earlier, later) ->
-                    [ "declarația anterioară: " <> renderSourceExpression earlier
-                    , "declarația ulterioară: " <> renderSourceExpression later
+                    [ "prima sursă de nume: " <> renderSourceExpression earlier
+                    , "a doua sursă de nume: " <> renderSourceExpression later
                     ]
                   Nothing -> []
           in case nameOverlapWitness overlap of
-            Just name -> ("nume comun: " <> name) : declarations
-            Nothing -> "nu s-a putut demonstra că numele sunt disjuncte" : declarations
+            Just name -> ("nume comun: " <> name) : providers
+            Nothing -> "nu s-a putut demonstra că numele sunt disjuncte" : providers
         )
     AmbiguousStrictImport name ->
       LocalizedMessage
@@ -247,24 +247,12 @@ localizeInterpretingError reason =
       LocalizedMessage
         "introducerea generică necesită un tip de funcție exterior"
         ["operator generic: " <> binder]
-    DuplicateGenericIdentifier name ->
-      LocalizedMessage
-        "identificatorul generic este introdus de mai multe ori în același domeniu de funcție"
-        ["identificator: " <> name]
     ForwardGenericBoundReference owner referenced ->
       LocalizedMessage
         "limita generică se referă la o legătură care nu este încă disponibilă"
         [ "identificator generic: " <> owner
         , "identificator indisponibil: " <> referenced
         ]
-    GenericIdentifierOverlap name ->
-      LocalizedMessage
-        "identificatorul generic se suprapune cu alt identificator din tipul funcției sale"
-        ["identificator: " <> name]
-    GenericIdentifierDisjointnessUndecidable name ->
-      LocalizedMessage
-        "nu se poate demonstra că identificatorul generic este disjunct de un argument dependent"
-        ["identificator: " <> name]
     ExpectedNaturalExponent actual ->
       LocalizedMessage
         "exponentul trebuie să fie o valoare naturală"
