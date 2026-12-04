@@ -35,7 +35,7 @@ import Evaluation.Expression.Protected
 import Evaluation.Expression.Recursion
 import Evaluation.Expression.StringTemplate
 import Evaluation.Expression.Template
-import Evaluation.Function (applyFunction)
+import Evaluation.Function (applyFunction, evaluateFunctionType, staticFunctionTypeExpressions)
 import Evaluation.Identifier
 import Evaluation.Scope
 import Evaluation.Scope.Contextual (extendConstantContextualScope, extendContextualScope)
@@ -69,7 +69,6 @@ import DatraTypes
 import DatraTypes.FunctionType
   ( GenericBinder (..)
   , genericBinders
-  , genericLiteralNames
   , FunctionTypeIdentifier (..)
   , forwardGenericBoundReference
   , functionTypeIdentifiers
@@ -427,19 +426,13 @@ evalWithDeclarationSelf declarationSelf identity reduction scope resolving expre
     FunctionTypeExpression domain codomain -> do
       generics <- prepareGenericBinders interpret domain
       validateGenericFunctionType interpret generics domain codomain
-      evaluateFunctionType generics expressionValue
+      evaluateFunctionType protection interpret generics expressionValue
         (prepareFunctionDomainExpression generics domain) codomain
-    FunctionBody bindings result -> do
-      implementation <- createFunctionWithEvaluatedTypes declarationSelf identity
+    FunctionBody bindings result ->
+      createFunctionWithEvaluatedTypes declarationSelf identity
         (Just (anyTypeValue, anyTypeValue))
         reduction scope resolving expressionValue
         (AtlasMap []) (AtlasMap []) bindings result []
-      case interpretedFunction implementation of
-        Just function -> pure (makeFunctionBodyValue
-          (EvaluatedRuntimeFunctionBody
-            (makeFunctionSource (makeClosedExpression [] expressionValue))
-            function))
-        Nothing -> Left (FunctionEvaluationFailed ExpectedFunctionType)
     FunctionApplication
         signature@(FunctionTypeExpression domain codomain)
         (FunctionBody bindings result) -> do
@@ -641,28 +634,6 @@ evalWithDeclarationSelf declarationSelf identity reduction scope resolving expre
           let pair = makeAtlasMap 2
                 (map (coalizeMapMemberAt 2) [headValue, tailValue])
           optionalValue pair >>= contextuallySpecify pair
-    evaluateFunctionType generics written preparedDomain preparedCodomain = do
-      let (staticDomain, substitutions) =
-            staticGenericDomain generics preparedDomain
-          staticCodomain = substituteDependent substitutions preparedCodomain
-      schema <- compileParametersWithGenerics generics interpret
-        preparedDomain staticDomain
-      input <- parameterDomain schema
-      output <- interpret staticCodomain
-      let signatureSource = makeFunctionSource
-            (makeClosedExpression [] written)
-          prepare argument = do
-            (prepared, bindings) <- overloadArgumentSchemaComplete schema argument
-            pure (PreparedFunctionArgument argument prepared bindings Nothing)
-      runProtectedOperation protection [input, output] $ \actuals ->
-        case actuals of
-          [actualInput, actualOutput] -> pure (makeFunctionValue
-            (EvaluatedFunction actualInput actualOutput Nothing Nothing Nothing
-              signatureSource (Just prepare) Nothing True))
-          _ -> Right neverValue
-
-
-
 prepareGenericBinders :: Interpreter -> Expression
   -> Either InterpretingError [GenericBinder Expression]
 prepareGenericBinders evaluate = zipWithM prepare [0 ..] . genericBinders
@@ -765,37 +736,6 @@ validateGenericFunctionType evaluate generics domain codomain = do
     collision binder provider witness =
       Left (OverlappingNames
         (NameOverlap witness (Just (binderSource binder, provider))))
-
-staticGenericDomain
-  :: [GenericBinder Expression]
-  -> Expression
-  -> (Expression, [(String, Expression)])
-staticGenericDomain generics expressionValue =
-  (substituteDependent substitutions expressionValue, substitutions)
-  where
-    substitutions = go [] generics
-    go prepared [] = reverse prepared
-    go prepared (binder : remaining) =
-      let (_, _, bound) = genericBinderParts binder
-          staticBound = substituteDependent prepared bound
-      in go ([(name, staticBound) | name <- genericNamesOf binder] <> prepared)
-        remaining
-
-substituteDependent :: [(String, Expression)] -> Expression -> Expression
-substituteDependent substitutions expressionValue =
-  case expressionValue of
-    IdentifierReference (SimpleIdentifierString name) ->
-      maybe expressionValue id (lookup name substitutions)
-    FunctionTypeExpression domain codomain ->
-      let names = map simpleIdentifierStringText
-            (concatMap genericLiteralNames (genericBinders domain))
-          visible = filter ((`notElem` names) . fst) substitutions
-      in FunctionTypeExpression
-        (substituteDependent visible domain)
-        (substituteDependent visible codomain)
-    _ -> mapExpressionChildren
-      (substituteDependent substitutions)
-      expressionValue
 
 domainEntries :: Expression -> [Expression]
 domainEntries expressionValue =
@@ -937,9 +877,8 @@ createFunctionWithEvaluatedTypes
 createFunctionWithEvaluatedTypes declarationSelf identity evaluatedTypes reduction captured resolving
     signature writtenDomainExpression writtenOutput bindings result
     generics = do
-  let (domainExpression, substitutions) =
-        staticGenericDomain generics writtenDomainExpression
-      specifiedOutput = substituteDependent substitutions writtenOutput
+  let (domainExpression, specifiedOutput) =
+        staticFunctionTypeExpressions generics writtenDomainExpression writtenOutput
   schema <- case evaluatedTypes of
     Just (input, _) -> pure (argumentSchemaFromValue input)
     Nothing -> compileParametersWithGenerics generics evaluate
@@ -1065,11 +1004,12 @@ createFunctionWithEvaluatedTypes declarationSelf identity evaluatedTypes reducti
         declarationSelf
         explicitSelf
         definition
-  let functionValue = makeFunctionValue
-        (EvaluatedFunction input output Nothing
-          (Just (makeFunctionSource closed))
-          Nothing signatureSource
-          (Just prepare) (Just invoke) False)
+      implementation = EvaluatedFunction input output Nothing
+        (Just (makeFunctionSource closed)) signatureSource
+        (Just prepare) (Just invoke) False
+      functionValue = case evaluatedTypes of
+        Just _ -> makeFunctionBodyValue implementation
+        Nothing -> makeFunctionValue implementation
       validateExistentialPackage source = do
         rows <- argumentRows source
         tryPackageRows source Nothing rows
@@ -1547,7 +1487,7 @@ evaluateDeferredDeclarationWith reduction scoped resolving name expressionValue
         (scopeChildEvaluationIdentity 0 captured)
         reduction captured resolving implementation
       seedResult (case interpretedFunctionBody seed of
-        Just (EvaluatedRuntimeFunctionBody _ function) ->
+        Just function ->
           makeFunctionValue function
         _ -> seed)
   | otherwise = evaluate (resolutionKey : resolving)
@@ -1868,7 +1808,6 @@ makeDeclarationFamilyFunction scoped resolving implementation source branch synt
           domain
           anyTypeValue
           (Just template)
-          Nothing
           Nothing
           (makeFunctionSource (makeClosedExpression [] source))
           (Just prepare)

@@ -21,8 +21,6 @@ module Evaluation.Value
   , applyFunctionSource
   , specifyFunctionSource
   , functionSourcePresentation
-  , EvaluatedFunctionBody (..)
-  , functionBodySource
   , EvaluatedFunction (..)
   , ReductionContext (..)
   , functionSyntaxEquivalent
@@ -415,15 +413,11 @@ data EvaluatedFunctionInvocation = EvaluatedFunctionInvocation
   , functionInvocationContract :: Maybe InterpretedValue
   }
 
-data EvaluatedFunctionBody
-  = EvaluatedRuntimeFunctionBody FunctionSource EvaluatedFunction
-
 data EvaluatedFunction = EvaluatedFunction
   { functionDomain :: InterpretedValue
   , functionCodomain :: InterpretedValue
   , functionSyntax :: Maybe EvaluatedStringTemplate
   , functionSource :: Maybe FunctionSource
-  , functionBody :: Maybe EvaluatedFunctionBody
   , functionSignatureSource :: FunctionSource
   , functionPrepare :: Maybe
       (InterpretedValue -> Either InterpretingError PreparedFunctionArgument)
@@ -481,8 +475,11 @@ makeFunctionValue function = maybe id
       (interpretedSemantics (functionCodomain function))
       (Just canonicalSource)))
   where
-    signature = functionSignatureSource function
-    canonicalSource = maybe signature id (functionSource function)
+    canonicalSource = retainedFunctionSource function
+
+retainedFunctionSource :: EvaluatedFunction -> FunctionSource
+retainedFunctionSource function =
+  maybe (functionSignatureSource function) id (functionSource function)
 
 -- | Add a declaration's callable syntax without rebuilding the function.
 -- Reconstructing through 'makeFunctionValue' would discard auxiliary runtime
@@ -499,38 +496,29 @@ withFunctionSyntax evaluated value =
       }
     _ -> value
 
-makeFunctionBodyValue :: EvaluatedFunctionBody -> InterpretedValue
-makeFunctionBodyValue body@(EvaluatedRuntimeFunctionBody _ implementation) =
-    bodyValue (FunctionForm implementation)
+makeFunctionBodyValue :: EvaluatedFunction -> InterpretedValue
+makeFunctionBodyValue implementation = maybe id
+  (withValuePresentation . ASTPresentation)
+  (functionSourcePresentation source)
+  (makeInterpretedValue
+    (primitiveDatraType (SyntaxPrimitive FunctionBodyAST))
+    (FunctionForm implementation)
+    NoInsertion
+    emptyInterpretedMap
+    (SingletonAtlasMapFederation emptyInterpretedMap)
+    TotalInterpretedMap
+    IndeterminateInterpretedMapLength
+    (FunctionBodySemantics source))
   where
-    bodyValue form = maybe id
-      (withValuePresentation . ASTPresentation)
-      (functionSourcePresentation source)
-      (makeInterpretedValue
-        (primitiveDatraType (SyntaxPrimitive FunctionBodyAST))
-        form
-        NoInsertion
-        emptyInterpretedMap
-        (SingletonAtlasMapFederation emptyInterpretedMap)
-        TotalInterpretedMap
-        IndeterminateInterpretedMapLength
-        (FunctionBodySemantics source))
-    source = functionBodySource body
+    source = retainedFunctionSource implementation
 
-functionBodySource :: EvaluatedFunctionBody -> FunctionSource
-functionBodySource (EvaluatedRuntimeFunctionBody source _) = source
-
-interpretedFunctionBody :: InterpretedValue -> Maybe EvaluatedFunctionBody
+interpretedFunctionBody :: InterpretedValue -> Maybe EvaluatedFunction
 interpretedFunctionBody value = case interpretedForm value of
   FunctionForm function -> case datraTypeFamily
       (interpretedDatraType value) of
     PrimitiveTypeFamily (SyntaxPrimitive FunctionBodyAST) ->
-      Just (EvaluatedRuntimeFunctionBody source function)
+      Just function
     _ -> Nothing
-    where
-      source = case functionSource function of
-        Just implementationSource -> implementationSource
-        Nothing -> functionSignatureSource function
   DependentArgumentTypeForm identifier ->
     interpretedFunctionBody (evaluatedIdentifierUnderlying identifier)
   AssignmentForm specification ->

@@ -877,7 +877,7 @@ scopeProtectionTests =
         let function = makeFunctionValue
               (EvaluatedFunction
                 (naturalValue 0) (naturalValue 1)
-                Nothing Nothing Nothing
+                Nothing Nothing
                 (makeFunctionSource (makeClosedExpression []
                   (FunctionTypeExpression AnyType AnyType)))
                 Nothing Nothing False)

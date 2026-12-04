@@ -1,5 +1,6 @@
 module Datra.Interpreter.ClosureCollectorTests (closureCollectorTests) where
 
+import CanonicalParsing (parseDatraAstLocatedWithSourceName)
 import DatraLanguage.AST
 import DatraLanguage.ContextualDeclaration
   ( ContextualRole (ContextualThis, ContextualIt)
@@ -7,12 +8,17 @@ import DatraLanguage.ContextualDeclaration
   , contextualAccessAt
   , contextualSurfaceDeclaration
   )
+import DatraLanguage.Diagnostics (locatedValue)
+import DatraLanguage.Pretty (renderExpression)
 import DatraTypes
   ( ClosedExpression
+  , CanonicalResult (CanonicalFunctionBody)
   , EvaluatedFunction (..)
   , ExpressionBlock
   , EvaluatedExpressionBlock (..)
   , ReductionContext (UnrestrictedReduction)
+  , InterpretingError (TemporaryCanonicalPresentationUnavailable)
+  , canonicalValueText
   , childEvaluationIdentity
   , rootEvaluationIdentity
   , closedExpressionBody
@@ -21,14 +27,16 @@ import DatraTypes
   , expressionBlockCapturedDeclarations
   , expressionBlockYieldedExpression
   , functionSourceClosedExpression
+  , functionSourcePresentation
   , interpretedFunction
   , interpretedInteger
+  , interpretedSemanticResult
   , makeExpressionBlock
   )
 import DatraTypes.Evaluation (BlockExecutionResult (blockExecutionValue))
 import DatraTypes.Scope (Scope (scopeDependentDeclarationLayers), ScopedDependentDeclaration (..), DependentDeclarationLayer (..))
 import Evaluation.Closure
-import Evaluation.Expression (executeExpressionBlock)
+import Evaluation.Expression (evaluateExpressionInScope, executeExpressionBlock)
 import Evaluation.Scope
   ( enterScope
   , extendDependentDeclarations
@@ -76,7 +84,59 @@ closureCollectorTests = testGroup "structural closure collection"
       testContextualNamePairs
   , testCase "contextual selectors remain structural"
       testContextualSelector
+  , testCase "bare bodies use the callable's retained closure source"
+      testBareBodyRetainsClosedSource
+  , testCase "capture-free bodies round trip through canonical AST"
+      testCaptureFreeBodyCanonical
   ]
+
+testBareBodyRetainsClosedSource :: Assertion
+testBareBodyRetainsClosedSource = do
+  let helper = declaration "_helper" (ref "_private")
+      private = declaration "_private" (EllipsisNatural 11)
+      scope = extendDependentDeclarations
+        (map sourceDependentDeclarationBinding [private, helper]) rootScope
+      body = FunctionBody [] (ref "_helper")
+      signature = FunctionTypeExpression AnyType AnyType
+      attached = FunctionApplication signature body
+      refined = MapSpecification attached signature
+      evaluate expression = either (fail . show) pure
+        (evaluateExpressionInScope scope expression)
+  value <- evaluate body
+  case (interpretedSemanticResult value, interpretedFunction value >>= functionSource) of
+    (CanonicalFunctionBody bodySource, Just callableSource) -> do
+      assertEqual "body semantics and the callable share one source"
+        callableSource bodySource
+      closed <- maybe (fail "the body source is not closed") pure
+        (functionSourceClosedExpression bodySource)
+      assertEqual "the private transitive dependency survives"
+        [dependentDeclarationHead helper, dependentDeclarationHead private]
+        (map dependentDeclarationHead (closedExpressionCapturedDeclarations closed))
+    _ -> assertFailure "the bare function body did not retain its callable source"
+  mapM_ (\expression -> do
+    callable <- evaluate expression
+    assertBool "an unrepresentable capture does not produce an open presentation"
+      (case canonicalValueText callable of
+        Left TemporaryCanonicalPresentationUnavailable {} -> True
+        _ -> False)
+    result <- evaluate (FunctionApplication expression (AtlasMap []))
+    assertEqual "ordinary application still uses the live lexical capture"
+      (Just 11) (interpretedInteger result))
+    [body, attached, refined]
+
+testCaptureFreeBodyCanonical :: Assertion
+testCaptureFreeBodyCanonical = do
+  let body = FunctionBody [] (EllipsisNatural 12)
+      evaluate expression = either (fail . show) pure
+        (evaluateExpressionInScope rootScope expression)
+  value <- evaluate body
+  presented <- maybe (fail "a capture-free body has no presentation") pure
+    (interpretedFunction value >>= functionSource >>= functionSourcePresentation)
+  decoded <- either (fail . show) (pure . locatedValue)
+    (parseDatraAstLocatedWithSourceName "bare-body.ast" (renderExpression presented))
+  result <- evaluate (FunctionApplication decoded (AtlasMap []))
+  assertEqual "the re-executed canonical body returns the original result"
+    (Just 12) (interpretedInteger result)
 
 testCaptureFree :: Assertion
 testCaptureFree = do

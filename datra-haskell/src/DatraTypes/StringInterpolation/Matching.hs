@@ -23,7 +23,7 @@ import StringInterpolation
   , LiteralExpressionPatternPart (..)
   )
 import StringInterpolation.SyntaxRegion
-  ( CaptureExtent (..), captureRegion, consumeLiteral, cursorFinished, joinLiteralSegments
+  ( CaptureExtent (..), SyntaxRegion, captureRegion, consumeLiteral, cursorFinished, joinLiteralSegments
   , laterCursors, regionEnd, regionStart, syntaxRegion
   )
 
@@ -42,42 +42,50 @@ data MatchedCapture capture = MatchedCapture
   }
   deriving (Eq, Show)
 
+-- | Test owners in their declaration order. All owners inspect the same
+-- longest-first prefixes and their lazily projected syntax regions.
 enumerateDeclarativeMatcherSelections
-  :: DeclarativeMatcherPlan capture
+  :: [(owner, DeclarativeMatcherPlan capture)]
   -> Expression
-  -> [DeclarativeMatch capture]
-enumerateDeclarativeMatcherSelections matcher expressionValue =
-  [ DeclarativeMatch selected captures remaining
-  | (selected, remaining) <- applicationSelections expressionValue
+  -> [(owner, DeclarativeMatch capture)]
+enumerateDeclarativeMatcherSelections matchers expressionValue =
+  [ (owner, DeclarativeMatch selected captures remaining)
+  | (owner, matcher) <- matchers
+  , (selected, remaining, phrase, region) <- prefixes
   , captures <- case matcher of
-      IdentifierApplicationMatcher patternValue -> identifierCaptures patternValue selected
-      LiteralExpressionMatcher patternValue -> literalExpressionCaptures patternValue selected
+      IdentifierApplicationMatcher patternValue -> identifierCaptures patternValue phrase
+      LiteralExpressionMatcher patternValue -> literalExpressionCaptures patternValue selected region
   ]
+  where
+    prefixes =
+      [ (selected, remaining, rawApplicationPhrase selected, syntaxRegion selected)
+      | (selected, remaining) <- applicationSelections expressionValue
+      ]
 
 identifierCaptures
   :: IdentifierApplicationPattern capture
-  -> Expression
+  -> [Expression]
   -> [[MatchedCapture capture]]
-identifierCaptures patternValue selected =
+identifierCaptures patternValue phrase =
   [ [MatchedCapture (identifierApplicationOperand patternValue)
       (unresolvedApplicationFrom operands) ProperCaptureExtent]
-  | actualHead : operands <- [rawApplicationPhrase selected]
+  | actualHead : operands <- [phrase]
+  , actualHead == identifierApplicationHead patternValue
   , not (null operands)
   , LineBreak `notElem` operands
-  , actualHead == identifierApplicationHead patternValue
   ]
 
 literalExpressionCaptures
   :: LiteralExpressionPattern capture
   -> Expression
+  -> SyntaxRegion
   -> [[MatchedCapture capture]]
 literalExpressionCaptures
-    (LiteralExpressionPattern [LiteralExpressionPatternCapture kind]) source =
+    (LiteralExpressionPattern [LiteralExpressionPatternCapture kind]) source _ =
   [[MatchedCapture kind source WholeCaptureExtent]]
-literalExpressionCaptures (LiteralExpressionPattern parts) source =
+literalExpressionCaptures (LiteralExpressionPattern parts) _ region =
   match Nothing (foldr mergeLiterals [] parts) (regionStart region)
   where
-    region = syntaxRegion source
     match _ [] cursor = [[] | cursorFinished cursor]
     match _ (LiteralExpressionPatternLiteral literal : rest) cursor =
       [ captures

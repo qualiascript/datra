@@ -2681,8 +2681,8 @@ testDatraHost = do
         ]
   assertEqual "datra contains exactly the seven named type declarations"
     [ "_Expr"
-    , "_DependentArgument"
-    , "_DependentDeclaration"
+    , "_Argument"
+    , "_Declaration"
     , "_Block"
     , "_FunctionBody"
     , "_IdentifierExpr"
@@ -2700,17 +2700,27 @@ testDatraHost = do
   mapM_ (assertNamedType host) names
   assertEqual "complete family retains the unnamed descriptor" 8
     (length complete)
-  opened <- case evaluateClosedWithDeclarations [declaration]
-      (ScopedExpression
-        (IdentifierReference (SimpleIdentifierString "datra"))
-        (IdentifierReference (SimpleIdentifierString "_ExpressionBlock"))) of
-    Left failure -> assertFailure
-      ("ordinary datra scope opening failed: " <> show failure)
-      >> fail "unreachable"
-    Right value -> pure value
+  let openHost name = either (fail . show) pure $
+        evaluateClosedWithDeclarations [declaration]
+          (ScopedExpression (identifierReference "datra") (identifierReference name))
+      argument = AST.dependentArgumentType "x" AnyType
+      declarationExpression = DeclarationExpression DependentDeclaration
+        { dependentDeclarationHead = literalIdentifierExpression (SimpleIdentifierString "x")
+        , dependentDeclarationModifierApplications = []
+        , dependentDeclarationImplementation = natural 1
+        }
+  opened <- openHost "_ExpressionBlock"
   assertEqual "datra opens through the ordinary declaration-family boundary"
     (Right "_ExpressionBlock")
     (Types.canonicalValueText opened)
+  argumentCategory <- openHost "_Argument"
+  declarationCategory <- openHost "_Declaration"
+  assertEqual "_Argument retains the argument AST contract"
+    [Types.SyntaxCaptureAccepted argument, Types.SyntaxCaptureRejected]
+    (map (Types.prepareSyntaxCapture argumentCategory) [argument, declarationExpression])
+  assertEqual "_Declaration retains the declaration AST contract"
+    [Types.SyntaxCaptureRejected, Types.SyntaxCaptureAccepted declarationExpression]
+    (map (Types.prepareSyntaxCapture declarationCategory) [argument, declarationExpression])
   where
     assertNamedType host name =
       case Types.namedAccessValue host name of

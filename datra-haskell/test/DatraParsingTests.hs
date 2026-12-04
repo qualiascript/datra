@@ -1960,7 +1960,7 @@ testUnresolvedPostfixSyntax = do
     )
   where
     matches rule = not . null
-      . enumerateDeclarativeMatcherSelections rule
+      . matchesFor rule
     assertRaw label source expected =
       case parseDatraRawLocatedWithSourceName testSourceName source of
         Right (Located _ parsed) ->
@@ -1978,14 +1978,22 @@ testStructuralTemplateCaptures = do
   assertEqual "a delimiter inside a group cannot terminate an outer capture"
     [( [MatchedCapture () expectedGroup ProperCaptureExtent], [ref "tail"] )]
     [ (declarativeMatchCaptures result, declarativeMatchRemaining result)
-    | result <- enumerateDeclarativeMatcherSelections takeRegion grouped
+    | result <- matchesFor takeRegion grouped
+    ]
+  let fallback = LiteralExpressionMatcher (LiteralExpressionPattern
+        [LiteralExpressionPatternLiteral "take ", LiteralExpressionPatternCapture ()])
+  assertEqual "the earlier declaration keeps priority over a longer later match"
+    [("delimited", [ref "tail"]), ("fallback", [])]
+    [ (owner, declarativeMatchRemaining result)
+    | (owner, result) <- take 2 (enumerateDeclarativeMatcherSelections
+        [("delimited" :: String, takeRegion), ("fallback", fallback)] grouped)
     ]
   let groupedPattern = LiteralExpressionMatcher (LiteralExpressionPattern
         [LiteralExpressionPatternLiteral "take (", LiteralExpressionPatternCapture (),
           LiteralExpressionPatternLiteral ") end"])
   assertEqual "explicit template delimiters own the group around their capture"
     [[MatchedCapture () (UnresolvedApplication [ref "inside", ref "end", ref "other"]) ProperCaptureExtent]]
-    (map declarativeMatchCaptures (enumerateDeclarativeMatcherSelections groupedPattern grouped))
+    (map declarativeMatchCaptures (matchesFor groupedPattern grouped))
   oneLine <- parseRegion "begin x := \"ok\" yield this"
   let beginRegion = LiteralExpressionMatcher (LiteralExpressionPattern
         [LiteralExpressionPatternLiteral "begin ", LiteralExpressionPatternCapture (),
@@ -1994,7 +2002,7 @@ testStructuralTemplateCaptures = do
         (DependentArgument (literalIdentifierExpression (SimpleIdentifierString "x")) Nothing)
   assertEqual "a delimiter in an assignment's application spine partitions the declaration and yield"
     [[MatchedCapture () declaration ProperCaptureExtent, MatchedCapture () (ref "this") ProperCaptureExtent]]
-    (map declarativeMatchCaptures (enumerateDeclarativeMatcherSelections beginRegion oneLine))
+    (map declarativeMatchCaptures (matchesFor beginRegion oneLine))
   onOwnLine <- parseRegion "begin\n    x := begin _b yield _e\nyield this"
   let nestedDeclaration = MapSpecification
         (UnresolvedApplication [ref "begin", ref "_b", ref "yield", ref "_e"])
@@ -2003,7 +2011,7 @@ testStructuralTemplateCaptures = do
         [MatchedCapture () block _, MatchedCapture () yielded _] ->
           block == nestedDeclaration && yielded == ref "this"
         _ -> False
-      onOwnLineMatches = enumerateDeclarativeMatcherSelections beginRegion onOwnLine
+      onOwnLineMatches = matchesFor beginRegion onOwnLine
   assertBool "a declaration on its own line owns the delimiter in its implementation"
     (not (null onOwnLineMatches) && all wholeDeclarationBeforeYield onOwnLineMatches)
   withoutBlock <- parseRegion "begin yield this"
@@ -2012,15 +2020,18 @@ testStructuralTemplateCaptures = do
           LiteralExpressionPatternCapture ()])
   assertEqual "adjacent literal segments share the gap of an omitted capture"
     [[MatchedCapture () (ref "this") ProperCaptureExtent]]
-    (map declarativeMatchCaptures (enumerateDeclarativeMatcherSelections optionalRegion withoutBlock))
+    (map declarativeMatchCaptures (matchesFor optionalRegion withoutBlock))
   let wholeRegion = LiteralExpressionMatcher (LiteralExpressionPattern
         [LiteralExpressionPatternLiteral "", LiteralExpressionPatternCapture ()])
   assertEqual "an empty literal does not make a whole capture proper"
     [[MatchedCapture () (ref "this") WholeCaptureExtent]]
-    (map declarativeMatchCaptures (enumerateDeclarativeMatcherSelections wholeRegion (ref "this")))
+    (map declarativeMatchCaptures (matchesFor wholeRegion (ref "this")))
   where
     parseRegion source = locatedValue <$> either (fail . show) pure
       (parseDatraRawLocatedWithSourceName "structural captures" source)
+
+matchesFor :: DeclarativeMatcherPlan capture -> Expression -> [DeclarativeMatch capture]
+matchesFor matcher = map snd . enumerateDeclarativeMatcherSelections [((), matcher)]
 
 testGenericAstRepresentation :: IO ()
 testGenericAstRepresentation = do
@@ -2719,9 +2730,9 @@ regressionTests = do
       _ -> False
     _ -> False
   dependentCapture <- parseSource (unlines
-    [ "(_DependentArgument := datra.DependentArgument"
+    [ "(_Argument := datra._Argument"
     , "_Expr := datra.Expr"
-    , "`gate %_DependentArgument bound %_Expr body %Int` :="
+    , "`gate %_Argument bound %_Expr body %Int` :="
         <> " ((Any; Any; Int) -> Int) datra.test.gate"
     , "gate x bound Int body x)"
     ])
@@ -2737,8 +2748,8 @@ regressionTests = do
             (ref "it")
         ]
   contextualCapture <- parseSource (unlines
-    [ "(_DependentArgument := datra.DependentArgument"
-    , "`capture %_DependentArgument` := (Any -> Any) datra.fun_body"
+    [ "(_Argument := datra._Argument"
+    , "`capture %_Argument` := (Any -> Any) datra.fun_body"
     , "capture \"abc%(it)\")"
     ])
   assert "a dependent argument capture does not introduce contextual it" $ case
@@ -2747,8 +2758,8 @@ regressionTests = do
       captured == dependentArgumentTemplate
     _ -> False
   optionalContextualCapture <- parseSource (unlines
-    [ "(_DependentArgument := datra.DependentArgument"
-    , "`capture %_DependentArgument` := (Any -> Any) datra.fun_body"
+    [ "(_Argument := datra._Argument"
+    , "`capture %_Argument` := (Any -> Any) datra.fun_body"
     , "capture \"abc%(it)\"?)"
     ])
   assert "an optional dependent argument capture does not introduce contextual it" $
@@ -2757,10 +2768,10 @@ regressionTests = do
         captured == OptionalType dependentArgumentTemplate
       _ -> False
   dependentForms <- parseSource (unlines
-      [ "(_DependentArgument := datra.DependentArgument"
-      , "_DependentDeclaration := datra.DependentDeclaration"
-      , "`captureId %_DependentArgument` := (Any -> Any) datra.fun_body"
-      , "`captureDeclaration %_DependentDeclaration` := (Any -> Any) datra.fun_body"
+      [ "(_Argument := datra._Argument"
+      , "_Declaration := datra._Declaration"
+      , "`captureId %_Argument` := (Any -> Any) datra.fun_body"
+      , "`captureDeclaration %_Declaration` := (Any -> Any) datra.fun_body"
       , "captureId x"
       , "captureId (x : Int)"
       , "captureDeclaration x := 1"

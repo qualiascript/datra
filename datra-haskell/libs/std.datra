@@ -1,9 +1,9 @@
 datra.(
     begin
         Std := (begin
-            let := (_DependentDeclaration -> _DependentDeclaration) let_body
-            def := (_DependentDeclaration -> _DependentDeclaration) def_body
-            val := (_DependentDeclaration -> _DependentDeclaration) val_body
+            let := (_Declaration -> _Declaration) let_body
+            def := (_Declaration -> _Declaration) def_body
+            val := (_Declaration -> _Declaration) val_body
 
             def val datra := datra
 

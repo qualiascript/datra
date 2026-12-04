@@ -18,8 +18,6 @@ module DatraTypes
   , specifyFunctionSource
   , functionSourcePresentation
   , functionSourceClosedExpression
-  , EvaluatedFunctionBody (..)
-  , functionBodySource
   , EvaluatedFunction (..)
   , NativeDeclarationHook (..)
   , ReductionContext (..)
@@ -570,8 +568,6 @@ import Evaluation.Value
   , DatraType
   , PreparedFunctionArgument (..)
   , EvaluatedFunction (..)
-  , EvaluatedFunctionBody (..)
-  , functionBodySource
   , EvaluatedFunctionInvocation (..)
   , ReductionContext (..)
   , DependentSumStructure (..)

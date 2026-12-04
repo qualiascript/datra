@@ -294,9 +294,7 @@ openFinalizedScopedSource evaluate environment result =
       SemanticRequiresInvocation -> evaluate environment source
 
 candidatesFor
-  :: (ScopedDependentDeclarationBranch -> Expression -> [StructuralCandidate])
+  :: ([ScopedDependentDeclarationBranch] -> Expression -> [StructuralCandidate])
   -> Scope -> Expression -> [StructuralCandidate]
-candidatesFor enumerate environment value = concat
-  [ enumerate branch value
-  | branch <- scopeDependentDeclarationBranches environment
-  ]
+candidatesFor enumerate environment = enumerate
+  (scopeDependentDeclarationBranches environment)

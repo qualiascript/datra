@@ -177,7 +177,7 @@ advanceCandidateFrameWith prepareCapture expectedHole candidate =
       _ -> Nothing
 
 enumerateDeclarationStructuralCandidates
-  :: ScopedDependentDeclarationBranch
+  :: [ScopedDependentDeclarationBranch]
   -> Expression
   -> [StructuralCandidate]
 enumerateDeclarationStructuralCandidates = enumerateCandidates (const True)
@@ -185,7 +185,7 @@ enumerateDeclarationStructuralCandidates = enumerateCandidates (const True)
 -- | Ordinary application can propose an operand extent from concrete syntax.
 -- Capture-only declarations are checked once the operand has its own extent.
 enumerateOperandStructuralCandidates
-  :: ScopedDependentDeclarationBranch -> Expression -> [StructuralCandidate]
+  :: [ScopedDependentDeclarationBranch] -> Expression -> [StructuralCandidate]
 enumerateOperandStructuralCandidates = enumerateCandidates proposesExtent
   where
     proposesExtent IdentifierApplicationMatcher {} = True
@@ -196,10 +196,10 @@ enumerateOperandStructuralCandidates = enumerateCandidates proposesExtent
 
 enumerateCandidates
   :: (DeclarativeMatcherPlan DeclarativeCapture -> Bool)
-  -> ScopedDependentDeclarationBranch
+  -> [ScopedDependentDeclarationBranch]
   -> Expression
   -> [StructuralCandidate]
-enumerateCandidates acceptsMatcher scopedBranch expressionValue =
+enumerateCandidates acceptsMatcher branches expressionValue =
   [ StructuralCandidate
       { structuralCandidateDeclarationBranch = scopedBranch
       , structuralCandidateSource = declarativeMatchSource matched
@@ -207,9 +207,14 @@ enumerateCandidates acceptsMatcher scopedBranch expressionValue =
       , structuralCandidateRemaining =
           declarativeMatchRemaining matched
       }
-  | acceptsMatcher matcher
-  , matched <- enumerateDeclarativeMatcherSelections matcher expressionValue
+  | (scopedBranch, matched) <-
+      enumerateDeclarativeMatcherSelections matchers expressionValue
   ]
   where
-    branch = scopedDependentDeclarationBranchValue scopedBranch
-    matcher = declarationBranchMatcherPlan branch
+    matchers =
+      [ (scopedBranch, matcher)
+      | scopedBranch <- branches
+      , let matcher = declarationBranchMatcherPlan
+              (scopedDependentDeclarationBranchValue scopedBranch)
+      , acceptsMatcher matcher
+      ]

@@ -106,7 +106,7 @@ Supply the ordinary `datra` declaration in these probes because
 
 | Focused gate | Current result |
 | --- | --- |
-| Declaration branch operations, generic syntax, normalization, and rewrite-stack transitions | 43/43, including all 39 stack cases. Covers structural capture extents, rejected operand grouping, residual arguments and logical lines, lexical branch and capture-schema selection, observation reuse on publication, nested `begin`, supplied and omitted forwarded captures, same-head providers, and the host-backed `Std` module. |
+| Declaration branch operations, generic syntax, normalization, and rewrite-stack transitions | 44/44, including all 39 stack cases. Covers shared matcher regions and declaration priority, structural capture extents, rejected operand grouping, residual arguments and logical lines, lexical branch and capture-schema selection, observation reuse on publication, nested `begin`, supplied and omitted forwarded captures, same-head providers, and the host-backed `Std` module. |
 | Nested generic construction, domain ownership, scope protection, strict imports, and module preparation | 39/39. Includes named row absence versus failure, aliases targeting one slot, protected `^` results, and contextual depth through `with`. |
 | Shared diagnostic and identifier-name decisions | 2/2. |
 | Structural closure collection | 17/17. Includes distinct scopes and slots, contextual recursion, paired surface and private contextual names, and source-order capture. |
@@ -594,7 +594,9 @@ argument and result contract.
   pretty-printer spellings for operators and whole atoms. The declarative
   matcher carries each `MatchedCapture` with the actual extent of its
   region. Whole captures finish at that boundary, and proper captures can
-  enter the rewrite stack. Keep exact textual matching for runtime string
+  enter the rewrite stack. `enumerateDeclarativeMatcherSelections` shares
+  the prefix and region projections across candidate owners while preserving
+  declaration order. Keep exact textual matching for runtime string
   inversion. Use the same structural segment matching for constant heads
   and computed head patterns as their typed contracts converge.
   [Matching.hs](../src/DatraTypes/StringInterpolation/Matching.hs) ·
@@ -825,15 +827,11 @@ argument and result contract.
 
   [Module.hs](../app/Evaluation/Module.hs) ·
   [ScopeTests.hs](../test/Datra/Interpreter/ScopeTests.hs#L449)
-- Rename the source-visible host types `_DependentDeclaration` to
-  `_Declaration` and `_DependentArgument` to `_Argument`. Update the
-  `DatraHost` declarations, the `let`/`def`/`val` signatures in
-  `libs/std.datra`, and source fixtures and expectations together. Preserve
-  the `DeclarationAST` and `DependentArgumentAST` capture contracts. Verify
-  that the new names resolve through ordinary `datra` opening, that the
-  host exposes one name for each category, and that both categories still
-  accept and reject the same AST shapes. Keep the rename reviewable as a
-  source-facing change.
+- The source-visible host types are `_Declaration` and `_Argument`. The
+  `let`/`def`/`val` signatures refer to `_Declaration`. The host
+  regression opens both names through the ordinary `datra` declaration
+  family and checks that each accepts its own AST shape and rejects the
+  other's.
   [DatraHost.hs](../app/DatraHost.hs) ·
   [std.datra](../libs/std.datra) ·
   [DatraParsingTests.hs](../test/DatraParsingTests.hs)
@@ -858,21 +856,15 @@ argument and result contract.
 
 ### 8. Finish generic projection and retained exports
 
-- Unify the retained source of runtime `FunctionBody` values with the closed
-  source produced by `createFunctionWithEvaluatedTypes`. The `FunctionBody`
-  dispatch currently builds `EvaluatedRuntimeFunctionBody` with
-  `makeClosedExpression [] expressionValue`; `makeFunctionBodyValue` uses
-  that source for semantics and presentation. A body that returns a captured
-  declaration works live, yet its presented AST contains only the unbound
-  reference. Executing that AST in an empty scope fails with
-  `UnknownIdentifier`. Use the already-closed source as the authority and
-  expose presentation only if it can preserve the captures. Exercise bare
-  bodies, typed attachment, signature refinement, and a private helper
-  reached through a closure. The regression compares live invocation with
-  canonical re-execution where supported and checks the existing unavailable
-  presentation result for an unrepresentable closure.
-  [Expression.hs](../app/Evaluation/Expression.hs#L412) ·
-  [Value.hs](../src/DatraTypes/Evaluation/Value.hs#L510) ·
+- A runtime `FunctionBody` takes its semantics and presentation from the
+  same retained source as its callable. `createFunctionWithEvaluatedTypes`
+  constructs the body value directly and applies scope protection to that
+  value. Live bare, typed, and refined calls retain transitive private
+  captures. A capture-free body can be re-executed through its canonical AST.
+  Closures whose presentation cannot carry the captures report the existing
+  unavailable presentation result.
+  [Expression.hs](../app/Evaluation/Expression.hs) ·
+  [Value.hs](../src/DatraTypes/Evaluation/Value.hs) ·
   [FunctionSource.hs](../src/DatraTypes/FunctionSource.hs#L30)
 - `specifyFunction` rebuilds a function from the target signature with
   `makeFunctionValue`, copying the invocation and source fields. An
@@ -970,7 +962,7 @@ dispatch module above its dependencies so the split introduces no import cycle.
 | Lexical lookup | Put the live lexical policy of `resolveIdentifierAccess` in `Evaluation.Scope.Lookup`. Share the selection behind `scopeNameExists`, closure roots, and recursive tail recognition. Separate precedence and strict-peer checks from the operation that demands a selected value or compares protected `def` values. Retire the skeleton-only `dependentDeclarationByName` callers as they move to proved selection. `Evaluation.Expression.Lookup` continues to own query ordering and checked lazy rows. |
 | Scope installation and family projection | Put `buildDeclarationScope`, rewrite publication, and shared declaration admission in `Evaluation.Scope.DependentDeclarations`. Put `dependentDeclarationFamilyForScope` and named/ordinal views in `Evaluation.Declaration.Projection` once they consume prepared branch evidence. Open retained declarations as a separate operation on the existing family capability. Route `ScopedExpression`, `with`, and module imports through it with their existing import policies and activation boundaries. |
 | Block execution and contextual scope | `Evaluation.Expression.Block` owns `ExpressionBlock` and `WithExpression` execution. `Evaluation.Scope.Contextual` owns contextual declaration setup and level access. Pass the block executor and scope installer through the existing scoped-evaluation boundary. |
-| Function construction and application | Move `evaluateFunctionType` and `createFunctionWithEvaluatedTypes` into `Evaluation.Function` with ordinary application and the shared signature preparation. Extract `prepareGenericBinders`, witness inference, `prepareProtectedDomain`, and generic map/existential projection into `Evaluation.Function.Generics` as their inputs converge. Have ordinary and projected invocation use the same prepared call and retained source. Verify the split with the function-body closure regression and the existing isolated nested-generic fixture. |
+| Function construction and application | `Evaluation.Function` owns signature evaluation, static domain and codomain substitution, and ordinary application. Move `createFunctionWithEvaluatedTypes` into this module with the shared preparation. Extract `prepareGenericBinders`, witness inference, `prepareProtectedDomain`, and generic map and existential projection into `Evaluation.Function.Generics` as their inputs converge. Have ordinary and projected invocation use the same prepared call and retained source. Verify the split with the function-body closure regression and the existing isolated nested-generic fixture. |
 | Structural closure and recursive identity | `Evaluation.Closure` owns closure collection and consumes lexical selection evidence. `Evaluation.Expression.Recursion` uses the same selected occurrence for productive tails. Verify that runtime import and capture paths preserve their lexical owners. |
 | Specification diagnostics | Keep protected execution and operand interpretation at the expression boundary. Move typed mismatch recognition next to specification and subfederation decisions. Render diagnostic operands in the diagnostic layer. |
 

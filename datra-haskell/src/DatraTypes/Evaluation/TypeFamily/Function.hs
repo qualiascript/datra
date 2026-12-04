@@ -50,7 +50,6 @@ specifyFunction decideSubfederation specify source target =
                 (functionDomain signature)
               pure preparedCall)
           , functionInvoke = functionInvoke original
-          , functionBody = functionBody original
           })
         DecisionRefuted -> Left (FunctionEvaluationFailed
           FunctionSignatureVarianceViolation)

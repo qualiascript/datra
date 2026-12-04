@@ -35,9 +35,9 @@ hostValue = dependentDeclarationFamilyValueForBindings
 hostDeclarations :: [EvaluatedDependentDeclaration]
 hostDeclarations =
   [ valType "_Expr" (syntaxCategoryTypeValue ExpressionAST)
-  , valType "_DependentArgument"
+  , valType "_Argument"
       (syntaxCategoryTypeValue DependentArgumentAST)
-  , valType "_DependentDeclaration"
+  , valType "_Declaration"
       (syntaxCategoryTypeValue DeclarationAST)
   , valType "_Block" (syntaxCategoryTypeValue BlockAST)
   , valType "_FunctionBody" (syntaxCategoryTypeValue FunctionBodyAST)

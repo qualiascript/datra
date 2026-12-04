@@ -1,10 +1,75 @@
 -- | Prepare and invoke a selected function with its result contract.
 module Evaluation.Function
   ( applyFunction
+  , evaluateFunctionType
+  , staticFunctionTypeExpressions
   ) where
 
+import Data.List.NonEmpty qualified as NonEmpty
+import DatraLanguage.AST
+  ( Expression (..), GenericArgument (genericArgumentBound)
+  , SimpleIdentifierString (..), simpleIdentifierStringText
+  , mapExpressionChildren
+  )
 import DatraTypes
+import DatraTypes.Evaluation (Interpreter)
+import DatraTypes.FunctionType (GenericBinder (..), genericBinders, genericLiteralNames)
 import Evaluation.Expression.Protected (contextuallySpecify)
+import Evaluation.Scope.Protection (runProtectedOperation)
+
+evaluateFunctionType
+  :: ScopeActivation
+  -> Interpreter
+  -> [GenericBinder Expression]
+  -> Expression
+  -> Expression
+  -> Expression
+  -> Either InterpretingError InterpretedValue
+evaluateFunctionType protection interpret generics written domain codomain = do
+  let (staticDomain, staticCodomain) = staticFunctionTypeExpressions generics domain codomain
+  schema <- compileParametersWithGenerics generics interpret domain staticDomain
+  input <- parameterDomain schema
+  output <- interpret staticCodomain
+  let signatureSource = makeFunctionSource (makeClosedExpression [] written)
+      prepare argument = do
+        (prepared, bindings) <- overloadArgumentSchemaComplete schema argument
+        pure (PreparedFunctionArgument argument prepared bindings Nothing)
+  runProtectedOperation protection [input, output] $ \actuals ->
+    case actuals of
+      [actualInput, actualOutput] -> pure (makeFunctionValue
+        (EvaluatedFunction actualInput actualOutput Nothing Nothing
+          signatureSource (Just prepare) Nothing True))
+      _ -> Right neverValue
+
+staticFunctionTypeExpressions
+  :: [GenericBinder Expression]
+  -> Expression
+  -> Expression
+  -> (Expression, Expression)
+staticFunctionTypeExpressions generics domain codomain =
+  (substituteDependent substitutions domain, substituteDependent substitutions codomain)
+  where
+    substitutions = go [] generics
+    go prepared [] = reverse prepared
+    go prepared (binder : remaining) =
+      let bound = genericArgumentBound (genericBinderArgument binder)
+          staticBound = substituteDependent prepared bound
+          names = map simpleIdentifierStringText (NonEmpty.toList (genericBinderNames binder))
+      in go ([(name, staticBound) | name <- names] <> prepared) remaining
+
+substituteDependent :: [(String, Expression)] -> Expression -> Expression
+substituteDependent substitutions expressionValue =
+  case expressionValue of
+    IdentifierReference (SimpleIdentifierString name) ->
+      maybe expressionValue id (lookup name substitutions)
+    FunctionTypeExpression domain codomain ->
+      let names = map simpleIdentifierStringText
+            (concatMap genericLiteralNames (genericBinders domain))
+          visible = filter ((`notElem` names) . fst) substitutions
+      in FunctionTypeExpression
+        (substituteDependent visible domain)
+        (substituteDependent visible codomain)
+    _ -> mapExpressionChildren (substituteDependent substitutions) expressionValue
 
 applyFunction
   :: EvaluationIdentity
@@ -17,11 +82,11 @@ applyFunction
 applyFunction identity activation reduction callable input =
   case selectFunctionCandidate preparations of
     Right (function, preparedCall)
-      | Just invoke <- attachedFunctionInvocation function -> do
+      | Just invoke <- functionInvoke function -> do
         nextReduction <- consumeReduction reduction
         invocation <- invoke identity activation nextReduction preparedCall
         let value = functionInvocationValue invocation
-        (result, contract) <- if attachedFunctionValidatesResult function
+        (result, contract) <- if functionValidatesResult function
           then do
             checked <- contextuallySpecify value (functionCodomain function)
             pure (checked, Just (functionCodomain function))
@@ -44,29 +109,6 @@ applyFunction identity activation reduction callable input =
           Just operation -> operation argument
           Nothing -> PreparedFunctionArgument argument argument [] Nothing
             <$ validateFunctionInput argument (functionDomain function)
-
-attachedFunctionInvocation
-  :: EvaluatedFunction
-  -> Maybe
-      (EvaluationIdentity
-        -> ScopeActivation
-        -> ReductionContext
-        -> PreparedFunctionArgument
-        -> Either InterpretingError EvaluatedFunctionInvocation)
-attachedFunctionInvocation function =
-  case functionInvoke function of
-    Just invoke -> Just invoke
-    Nothing -> case functionBody function of
-      Just (EvaluatedRuntimeFunctionBody _ implementation) ->
-        functionInvoke implementation
-      _ -> Nothing
-
-attachedFunctionValidatesResult :: EvaluatedFunction -> Bool
-attachedFunctionValidatesResult function =
-  case functionBody function of
-    Just (EvaluatedRuntimeFunctionBody _ implementation) ->
-      functionValidatesResult implementation
-    _ -> functionValidatesResult function
 
 consumeReduction
   :: ReductionContext

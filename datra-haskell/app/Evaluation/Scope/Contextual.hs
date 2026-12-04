@@ -60,7 +60,6 @@ contextualFunction retainedLevels =
     anyTypeValue
     Nothing
     Nothing
-    Nothing
     signatureSource
     (Just (prepare schema))
     (Just invoke)
