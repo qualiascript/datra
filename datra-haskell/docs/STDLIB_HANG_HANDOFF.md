@@ -20,6 +20,9 @@
 - Remove the render-and-reparse path from declarative syntax matching.
   Match source-order AST regions directly and preserve grouping, logical
   breaks, capture ownership, and the unconsumed suffix.
+- Keep application continuation in `SyntaxRewriting.Stack` and source-line
+  splitting in `DatraLanguage.Application`. Remove `SyntaxRewriting.PostRewrite`
+  so one scheduler owns candidate acceptance and operand composition.
 - Fix both structural closure regressions. Keep distinct declaration
   occurrences distinct during capture and deduplication, and preserve the
   contextual self reference on the actual mutual-recursion back edge.
@@ -98,7 +101,7 @@ Supply the ordinary `datra` declaration in these probes because
 
 | Focused gate | Current result |
 | --- | --- |
-| Declaration branch operations, generic syntax, normalization, and rewrite-stack transitions | 33/33. Includes structural capture extents, grouped delimiters, capture preservation on wake-up, scoped sources with residual syntax, and the present and omitted `begin` block forms. |
+| Declaration branch operations, generic syntax, normalization, and rewrite-stack transitions | 37/37, including all 30 stack cases. Covers structural capture extents, rejected operand grouping, residual arguments and logical lines, named bindings on publication retry, scoped sources with residual syntax, and the present and omitted `begin` block forms. |
 | Nested generic construction, domain ownership, scope protection, strict imports, and module preparation | 39/39. Includes named row absence versus failure, aliases targeting one slot, protected `^` results, and contextual depth through `with`. |
 | Shared diagnostic and identifier-name decisions | 2/2. |
 | Structural closure collection | 16/16. Includes distinct scopes and slots, contextual recursion, and source-order capture. |
@@ -599,14 +602,16 @@ argument and result contract.
   [Coalization.hs](../src/DatraTypes/Evaluation/Coalization.hs)
 - `IdentifierApplicationMatcher` requires an actual identifier head and
   stays within one logical line. Reuse the structural region operations as
-  the two matcher modes converge. Ordinary application fallback asks for
-  an operand extent proposal from a matcher with a concrete syntax anchor.
-  Carry the proposed match and its captures to the scheduler so acceptance
-  commits the operand extent and refutation returns to the original source
-  operands. Preserve candidate order, precedence, whitespace and grouping,
-  and the ownership of `SyntaxBoundary` through resource rewriting. Cover a
-  proposed operand whose captured type is refuted and an accepted operand
-  with a residual suffix. Retain the existing scope and scheduler tests.
+  the two matcher modes converge. `SyntaxRewriting.Stack` runs anchored
+  operand candidates through the same capture and acceptance machinery as
+  whole-phrase candidates. Only acceptance commits the matched extent.
+  Exhausting the operand candidates returns to the original first operand.
+  `splitApplicationLine` separates the next logical line so application
+  completes before sequence traversal continues. Preserve candidate order,
+  precedence, whitespace, and grouping through resource rewriting. Cover
+  typed refutation, an accepted operand with a residual argument, a logical
+  line continuation, and an operand that wakes after publication while
+  retaining the function's named bindings.
 - Audit grammar boundaries that the textual matcher can cross or split.
   Compare a literal adjoining an interpolation, an infix operator with a
   grouped operand, and a logical line break followed by an unconsumed
@@ -626,15 +631,12 @@ argument and result contract.
 
 ### 5. Give rewrite observations and captures one owner
 
-- `PreparedExpansion`, `ExpandedCandidate`, `OrdinaryTraversal`, and
-  `RewriteNode` transfer finalized captures through whole maps and path
-  remapping. Trace which transfers change ownership and which only change
-  paths when accepted syntax expands. Make the active attempt own finalized
-  capture results and let the expanded tree reference the occurrence it
-  consumes. Preserve nested subcapture ownership. Reuse a completed capture
-  once through acceptance, retries, and traversal, and discard it on
+- The active candidate attempt owns finalized capture results. Its selected
+  AST is composed from those results, and acceptance hands the completed
+  prefix and return observation to the application or sequence continuation.
+  Preserve nested subcapture ownership and discard attempt-local evidence on
   rejection. Put counters in focused tests for repeated-looking captures,
-  expansion with residual syntax, and rejected alternatives.
+  accepted syntax with residual operands, and rejected alternatives.
   [Types.hs](../app/SyntaxRewriting/Types.hs#L105) ·
   [Stack.hs](../app/SyntaxRewriting/Stack.hs#L735)
 - Keep the private scheduler node IDs. The current dependency key types

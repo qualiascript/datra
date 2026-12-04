@@ -7,7 +7,6 @@ module SyntaxRewriting
   , rewriteResourceSyntaxLocated
   ) where
 import Data.Bifunctor qualified as Bifunctor
-import Data.Map.Strict qualified as Map
 import DatraLanguage.AST
 import DatraLanguage.Diagnostics.Application
   ( CandidateRejectionReason (..)
@@ -51,9 +50,6 @@ import SyntaxRewriting.Types
   , CandidateRejectionDetails (..)
   , candidateTypingExpectedAt
   , candidateTypingCaptureIsStructural
-  , PreparedExpansion (..)
-  , ExpandedCandidate (..)
-  , ExpressionPath (..)
   , RewriteResult (..)
   , SemanticObservation (..)
   , MissingDeclaration (..)
@@ -70,37 +66,14 @@ import SyntaxRewriting.Diagnostics
   ( candidateRejectionAt
   , reportCandidateRejections
   )
-import SyntaxRewriting.PostRewrite
-  ( terminalFallback
-  , postRewriteExpansion
-  )
 import SyntaxRewriting.Stack
   ( RewriteStackOperations (..)
   , runRewriteStack
   )
 
-prepareSelectedDeclarationApplication
-  :: SelectedCandidate
-  -> PreparedExpansion
-prepareSelectedDeclarationApplication selected = PreparedExpansion
-  { preparedExpansionExpression = application
-  , preparedExpansionRemaining = structuralCandidateRemaining candidate
-  , preparedExpansionFinalizedCaptures = Map.fromList
-      (zip capturePaths (selectedCaptures selected))
-  }
-  where
-    candidate = selectedStructuralCandidate selected
-    captures = map rewriteResultExpression (selectedCaptures selected)
-    application = candidateApplication candidate captures
-    capturePaths = case application of
-      DeclarationBranchApplication _ slots ->
-        [ExpressionPath [index] | (index, _) <- zip [0 ..] slots]
-      FunctionApplication {} -> [ExpressionPath [1]]
-      _ -> []
-
-candidateApplication :: StructuralCandidate -> [Expression] -> Expression
+candidateApplication :: StructuralCandidate -> [RewriteResult] -> Expression
 candidateApplication candidate = declarationBranchApplication
-  (scopedDependentDeclarationBranchValue branch)
+  (scopedDependentDeclarationBranchValue branch) . map rewriteResultExpression
   where
     branch = structuralCandidateDeclarationBranch candidate
 
@@ -156,22 +129,21 @@ runStructuralCandidates evaluate sourceSpan environment source =
     operations = RewriteStackOperations
       { stackExhausted = RewriteStackExhausted
       , stackEnumerateCandidates = candidatesFor enumerateDeclarationStructuralCandidates
-      , stackPostRewrite = \selectedEnvironment ->
-          terminalFallback (operandExtentProposal selectedEnvironment)
+      , stackEnumerateOperandCandidates = candidatesFor enumerateOperandStructuralCandidates
       , stackPrepareCapture = prepareCapture
       , stackExpectedHole = expectedHole
-      , stackCandidateReturn = candidateReturn
+      , stackCandidateApplication = candidateApplication
+      , stackCandidateReturn = \selectedEnvironment selected ->
+          observeSemantic selectedEnvironment (selectedExpression selected)
       , stackDecideCandidate = decideCandidate
       , stackBlockerResolved = blockerResolved
       , stackFinalizeOrdinary = finalizeOrdinary
       , stackOpenScopedSource = openFinalizedScopedSource evaluate
-      , stackPrepareCandidate = prepareCandidate
-      , stackExpandCandidate = expandCandidate
       , stackCandidateRejection = \_ details ->
           candidateRejectionAt
             sourceSpan details
       }
-    finalizeOrdinary selectedContext rawExpression = case expressionValue of
+    finalizeOrdinary selectedContext expressionValue observation = case expressionValue of
       FunctionApplication _ Skip -> Left AmbiguousBareSkipApplication
       _ -> Right RewriteResult
         { rewriteResultExpression = expressionValue
@@ -184,8 +156,8 @@ runStructuralCandidates evaluate sourceSpan environment source =
         , rewriteResultSelection = Nothing
         }
       where
-        expressionValue = rawExpression
-        evaluated = observeSemantic selectedContext expressionValue
+        evaluated = maybe (observeSemantic selectedContext expressionValue)
+          id observation
 
     expectedHole selectedEnvironment candidate context index =
       maybe classified SemanticProved
@@ -199,10 +171,6 @@ runStructuralCandidates evaluate sourceSpan environment source =
           TargetCapture (DependentSlot _ target) ->
             observeSemantic selectedEnvironment target
           _ -> SemanticNotRequested
-    candidateReturn selectedEnvironment candidate captureResults _ =
-      observeSemantic selectedEnvironment
-        (candidateApplication candidate
-          (map rewriteResultExpression captureResults))
     decideCandidate selectedEnvironment selected =
       case firstRefuted checks of
         Just rejectedDetails -> CandidateRefuted rejectedDetails
@@ -278,10 +246,8 @@ runStructuralCandidates evaluate sourceSpan environment source =
                 either (const Nothing) Just (asciiStringValue name)
               _ -> Nothing
         returnObservation = selectedReturnObservation selected
-        returnExpression = candidateApplication candidate
-          (map rewriteResultExpression captures)
         returnBlockers = observationBlocker CandidateReturnObservation
-          returnExpression returnObservation
+          (selectedExpression selected) returnObservation
         observationBlocker role expressionValue observation =
           case observation of
             SemanticPublicationBlocked missing ->
@@ -310,21 +276,6 @@ runStructuralCandidates evaluate sourceSpan environment source =
         SemanticPublicationBlocked missing ->
           missing /= candidateBlockerMissingDeclaration blocker
         _ -> True
-    prepareCandidate _ selected =
-      prepareSelectedDeclarationApplication selected
-    expandCandidate selectedEnvironment prepared =
-      pure (ExpandedCandidate expanded
-        (Map.mapKeys (prefixPath anchor)
-          (preparedExpansionFinalizedCaptures prepared)))
-      where
-        (expanded, anchor) = postRewriteExpansion
-          (operandExtentProposal selectedEnvironment)
-          (preparedExpansionExpression prepared)
-          (preparedExpansionRemaining prepared)
-
-    prefixPath prefix (ExpressionPath path) =
-      ExpressionPath (prefix <> path)
-
     observeSemantic selectedEnvironment expressionValue =
       case evaluate selectedEnvironment expressionValue of
         Right observed -> SemanticProved observed
@@ -350,18 +301,6 @@ openFinalizedScopedSource evaluate environment result =
       SemanticRefuted failure -> Left failure
       SemanticPublicationBlocked (MissingDeclaration name) -> Left (UnknownIdentifier name)
       SemanticNotRequested -> evaluate environment source
-
-operandExtentProposal
-  :: Scope
-  -> Expression
-  -> Maybe (Expression, [Expression])
-operandExtentProposal environment value =
-  case candidatesFor enumerateOperandStructuralCandidates environment value of
-    candidate : _ -> Just
-      ( structuralCandidateSource candidate
-      , structuralCandidateRemaining candidate
-      )
-    [] -> Nothing
 
 candidatesFor
   :: (ScopedDependentDeclarationBranch -> Expression -> [StructuralCandidate])

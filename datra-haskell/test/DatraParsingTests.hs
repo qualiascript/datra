@@ -231,6 +231,14 @@ testTree =
             testNamedArgumentCaptureContinuation
         , testCase "evaluated named arguments reach downstream children"
             testNamedArgumentOrdinaryContinuation
+        , testCase "a refuted operand match leaves the source operands separate"
+            testRefutedOperandMatch
+        , testCase "an accepted operand match leaves its residual argument"
+            testAcceptedOperandMatch
+        , testCase "an operand match wakes with the function's named bindings"
+            testHeldOperandMatch
+        , testCase "an accepted prefix resumes application before the next line"
+            testAcceptedApplicationBeforeLineBreak
         , testCase "a final child has no unobserved named-argument effect"
             testFinalChildDoesNotDemandNamedArguments
         , testCase "rejected candidates discard local continuations"
@@ -877,6 +885,119 @@ testNamedArgumentOrdinaryContinuation = do
       Right actual -> assertEqual
         "a finalized named-argument view extends downstream structural children"
         expected actual
+
+testRefutedOperandMatch :: IO ()
+testRefutedOperandMatch = do
+  let operand = AsciiStringLiteral "wrong type"
+      source = [ref "outer", ref "use", operand, ref "end", ref "tail"]
+      evaluate _ (AsciiStringLiteral literal) = asciiStringValue literal
+      evaluate _ _ = naturalTypeValue
+  actual <- rewriteApplicationOperand evaluate (UnresolvedApplication source)
+  assertEqual "the failed match does not group the raw operands"
+    (foldl FunctionApplication (ref "outer") (drop 1 source)) actual
+
+testAcceptedOperandMatch :: IO ()
+testAcceptedOperandMatch = do
+  let operand = natural 2
+      outer = ref "outer"
+      trailing = ref "tail"
+      source = [outer, ref "use", operand, ref "end", trailing]
+      evaluate selected expressionValue
+        | expressionValue == outer =
+            simpleIdentifierTypeValue "operand_type" <$> naturalTypeValue
+        | expressionValue == ref "operand_type" =
+            case dependentDeclarationByName "operand_type" selected of
+              Just _ -> naturalTypeValue
+              Nothing -> Left (UnknownIdentifier "operand_type")
+        | expressionValue == operand = Right (naturalValue 2)
+        | otherwise = naturalTypeValue
+  actual <- rewriteApplicationOperand evaluate (UnresolvedApplication source)
+  assertEqual "the matcher consumes through end and keeps the original capture"
+    (FunctionApplication
+      (FunctionApplication outer (declaredSyntaxCall applicationOperandRule operand))
+      trailing)
+    actual
+
+testHeldOperandMatch :: IO ()
+testHeldOperandMatch = do
+  let outer = ref "outer"
+      operand = natural 2
+      residual = deferredCaptureRule "tail" ["unlock"]
+      unlock = DeclarationExpression (valueRule "unlock")
+      source = AtlasMap
+        [ UnresolvedApplication [outer, ref "use", operand, ref "end", ref "tail", natural 3]
+        , unlock
+        ]
+      evaluate selected expressionValue
+        | expressionValue == outer =
+            simpleIdentifierTypeValue "operand_type" <$> naturalTypeValue
+        | expressionValue == ref "operand_type" = do
+            requireName selected "operand_type"
+            requireName selected "unlock"
+            naturalTypeValue
+        | expressionValue == ref "unlock" =
+            requireName selected "unlock" >> naturalTypeValue
+        | otherwise = case expressionValue of
+            EllipsisNatural value -> Right (naturalValue value)
+            _ -> naturalTypeValue
+      requireName selected name = case dependentDeclarationByName name selected of
+        Just _ -> Right ()
+        Nothing -> Left (UnknownIdentifier name)
+  scope <- maybe (fail "residual rule was not published") pure
+    (publishDependentDeclaration (DeclarationExpression residual) rootScope)
+  actual <- rewriteApplicationOperandIn evaluate scope source
+  assertEqual "both the held match and the residual argument use the updated scope"
+    (AtlasMap
+      [ FunctionApplication
+          (FunctionApplication outer (declaredSyntaxCall applicationOperandRule operand))
+          (declaredSyntaxCall residual (natural 3))
+      , unlock
+      ])
+    actual
+
+testAcceptedApplicationBeforeLineBreak :: IO ()
+testAcceptedApplicationBeforeLineBreak = do
+  let trailing = ref "tail"
+      source = UnresolvedApplication
+        [ref "use", natural 2, ref "end", trailing, LineBreak, ref "after", natural 3]
+      evaluate _ (EllipsisNatural value) = Right (naturalValue value)
+      evaluate _ _ = naturalTypeValue
+  actual <- rewriteApplicationOperand evaluate source
+  assertEqual "the continuation applies the trailing argument on the first line only"
+    (MapSequence
+      [ FunctionApplication (declaredSyntaxCall applicationOperandRule (natural 2)) trailing
+      , ordinaryCall "after" (natural 3)
+      ])
+    actual
+
+applicationOperandRule :: DependentDeclaration Expression Expression
+applicationOperandRule = DependentDeclaration
+  { dependentDeclarationHead = IdentifierExpressionBody
+      (testStringTemplate
+        [ templateLiteral "use "
+        , StringTemplateInterpolation (ref "operand_type")
+        , templateLiteral " end"
+        ])
+  , dependentDeclarationModifierApplications = []
+  , dependentDeclarationImplementation = natural 0
+  }
+
+rewriteApplicationOperand
+  :: (Scope -> Expression -> Either InterpretingError InterpretedValue)
+  -> Expression
+  -> IO Expression
+rewriteApplicationOperand evaluate = rewriteApplicationOperandIn evaluate rootScope
+
+rewriteApplicationOperandIn
+  :: (Scope -> Expression -> Either InterpretingError InterpretedValue)
+  -> Scope
+  -> Expression
+  -> IO Expression
+rewriteApplicationOperandIn evaluate base source = do
+  scope <- maybe (fail "operand rule was not published") pure
+    (publishDependentDeclaration (DeclarationExpression applicationOperandRule) base)
+  either (fail . show) pure
+    (rewriteStandaloneSyntax evaluate scope source)
 
 testFinalChildDoesNotDemandNamedArguments :: IO ()
 testFinalChildDoesNotDemandNamedArguments = do

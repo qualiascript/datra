@@ -3,9 +3,6 @@ module SyntaxRewriting.Types
   , RewriteNodeId (..)
   , StructuralCandidate (..)
   , SelectedCandidate (..)
-  , PreparedExpansion (..)
-  , ExpandedCandidate (..)
-  , ExpressionPath (..)
   , CandidateDecision (..)
   , CandidateBlocker (..)
   , CandidateObservationRole (..)
@@ -34,8 +31,10 @@ module SyntaxRewriting.Types
   , CandidateRejectionDetails (..)
   , CandidateRejection (..)
   , RewriteResult (..)
+  , CandidateSearchPurpose (..)
   , CandidateSearchPhase (..)
   , CandidateSearch (..)
+  , ApplicationStep (..)
   , OrdinaryTraversal (..)
   , RewriteWork (..)
   , RewriteNodeState (..)
@@ -88,24 +87,11 @@ data StructuralCandidate = StructuralCandidate
 data SelectedCandidate = SelectedCandidate
   { selectedStructuralCandidate :: StructuralCandidate
   , selectedCaptures :: [RewriteResult]
+  , selectedExpression :: Expression
   , selectedReturnObservation :: SemanticObservation
   , selectedTypingContext :: CandidateTypingContext
   , selectedContinuation :: CandidateContinuation
   }
-
-data PreparedExpansion = PreparedExpansion
-  { preparedExpansionExpression :: Expression
-  , preparedExpansionRemaining :: [Expression]
-  , preparedExpansionFinalizedCaptures :: Map ExpressionPath RewriteResult
-  }
-
-data ExpandedCandidate = ExpandedCandidate
-  { expandedCandidateExpression :: Expression
-  , expandedCandidateFinalizedCaptures :: Map ExpressionPath RewriteResult
-  }
-
-newtype ExpressionPath = ExpressionPath [Int]
-  deriving (Eq, Ord, Show)
 
 data CandidateDecision
   = CandidateAccepted InterpretedValue
@@ -308,8 +294,11 @@ data RewriteResult = RewriteResult
   , rewriteResultSelection :: Maybe SelectedCandidate
   }
 
+data CandidateSearchPurpose = RewritePhrase | SelectOperand
+
 data CandidateSearch = CandidateSearch
-  { candidateSearchRemaining :: [StructuralCandidate]
+  { candidateSearchPurpose :: CandidateSearchPurpose
+  , candidateSearchRemaining :: [StructuralCandidate]
   , candidateSearchRejections :: [CandidateRejection]
   , candidateSearchPhase :: CandidateSearchPhase
   }
@@ -318,13 +307,17 @@ data CandidateSearchPhase
   = CandidateCapturing (Maybe CandidateFrame)
   | CandidatePrepared
       SelectedCandidate
-      PreparedExpansion
       [CandidateRejection]
+
+data ApplicationStep = ApplicationStep
+  { applicationStepFunction :: RewriteResult
+  , applicationStepArgument :: Expression
+  , applicationStepRemaining :: [Expression]
+  }
 
 data OrdinaryTraversal = OrdinaryTraversal
   { ordinaryTraversalCursor :: Int
   , ordinaryTraversalSelection :: Maybe SelectedCandidate
-  , ordinaryTraversalFinalizedCaptures :: Map ExpressionPath RewriteResult
   , ordinaryTraversalPublications :: [Expression]
   , ordinaryTraversalPending :: Map Int RewriteNodeId
   }
@@ -332,12 +325,16 @@ data OrdinaryTraversal = OrdinaryTraversal
 data RewriteWork
   = SearchCandidates CandidateSearch
   | TraverseChildren OrdinaryTraversal
+  | ApplyTo [Expression]
+  | TryApplicationArgument ApplicationStep
+  | ApplyArgument ApplicationStep
 
 data RewriteNodeState
   = NodePending
   | NodeReady RewriteWork
   | NodeWaiting RewriteWork RewriteNodeId
   | NodeHeld HeldCandidate
+  | NodeOperandRefuted
   | NodeFinalized RewriteResult
 
 data RewriteNode = RewriteNode
@@ -345,6 +342,5 @@ data RewriteNode = RewriteNode
   , rewriteNodeEnvironment :: Scope
   , rewriteNodeParent :: Maybe RewriteNodeId
   , rewriteNodeRejections :: [CandidateRejection]
-  , rewriteNodeFinalizedCaptures :: Map ExpressionPath RewriteResult
   , rewriteNodeState :: RewriteNodeState
   }

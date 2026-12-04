@@ -4,6 +4,7 @@ module DatraLanguage.Application
   , applicationSpine
   , rawApplicationPhrase
   , unresolvedApplicationFrom
+  , splitApplicationLine
   , applicationFrom
   ) where
 
@@ -52,3 +53,11 @@ unresolvedApplicationFrom :: [Expression] -> Expression
 unresolvedApplicationFrom [] = AtlasMap []
 unresolvedApplicationFrom [expressionValue] = expressionValue
 unresolvedApplicationFrom expressions = UnresolvedApplication expressions
+
+-- | Split at the first logical break and retain the rest as source syntax.
+-- The prefix can be empty when the caller already holds a finalized operand.
+splitApplicationLine :: [Expression] -> Maybe ([Expression], Expression)
+splitApplicationLine phrase = case break (== LineBreak) phrase of
+  (before, LineBreak : after@(_ : _)) ->
+    Just (before, unresolvedApplicationFrom after)
+  _ -> Nothing

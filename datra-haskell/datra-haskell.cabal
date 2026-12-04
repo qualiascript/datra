@@ -424,7 +424,6 @@ executable datra-haskell
         SyntaxRewriting.Capture
         SyntaxRewriting.Types
         SyntaxRewriting.Candidates
-        SyntaxRewriting.PostRewrite
         SyntaxRewriting.Diagnostics
         SyntaxRewriting.Stack
         Evaluation.Scope.Protection
@@ -517,7 +516,6 @@ test-suite datra-parsing-test
         SyntaxRewriting.Capture
         SyntaxRewriting.Types
         SyntaxRewriting.Candidates
-        SyntaxRewriting.PostRewrite
         SyntaxRewriting.Diagnostics
         SyntaxRewriting.Stack
         Paths_datra_haskell
@@ -588,7 +586,6 @@ test-suite datra-interpreting-test
         SyntaxRewriting.Capture
         SyntaxRewriting.Types
         SyntaxRewriting.Candidates
-        SyntaxRewriting.PostRewrite
         SyntaxRewriting.Diagnostics
         SyntaxRewriting.Stack
         Evaluation.Scope.Protection
