@@ -42,6 +42,7 @@ import Evaluation.Scope.Contextual (extendConstantContextualScope, extendContext
 import Evaluation.Scope.DependentDeclarations
   ( dependentDeclarationFamilyValue
   , openDeclarationProvider
+  , selectDeclarationMemberInLayer
   )
 import DatraLanguage.Identifier
   ( isIdentifierValue
@@ -207,18 +208,9 @@ dependentDeclarationFamilyForScope reduction resolving entries =
         first : remaining -> Right (foldl appendNamedMapViews first remaining)
 
     layer = dependentDeclarationLayer entries
-    memberByName name = select Nothing
-      (dependentDeclarationCandidates name layer)
-      where
-        select selected [] = Right selected
-        select selected (declaration : remaining) = do
-          member <- dependentDeclarationMemberByName
-            reduction resolving declaration name
-          case (selected, member) of
-            (_, Nothing) -> select selected remaining
-            (Nothing, Just found) -> select (Just found) remaining
-            (Just _, Just _) ->
-              Left (OverlappingNames (NameOverlap (Just name) Nothing))
+    memberByName name = selectDeclarationMemberInLayer
+      (\declaration -> dependentDeclarationMemberByName
+        reduction resolving declaration name) name layer
     containsName name = anyMRight
       (\declaration -> dependentDeclarationContainsName
         reduction resolving declaration name)
@@ -311,18 +303,12 @@ evalWithDeclarationSelf declarationSelf identity reduction scope resolving expre
     StringTemplate parts ->
       evaluateStringTemplate protection interpret parts
     IdentifierExpression body -> interpretIdentifierExpression interpret body
-    AtlasMap expressions -> interpretContainer
-      (interpretProtectedAtlasMap makeAtlasMap expressions)
-      (AtlasMap expressions)
-      expressions
-    ArgumentativeMap expressions -> interpretContainer
-      (interpretProtectedValues expressions makeArgumentativeMapPreservingSingleton)
-      (ArgumentativeMap expressions)
-      expressions
-    MapSequence expressions -> interpretContainer
-      (interpretProtectedAtlasMap makeAtlasMap expressions)
-      (MapSequence expressions)
-      expressions
+    AtlasMap expressions ->
+      interpretProtectedAtlasMap makeAtlasMap expressions
+    ArgumentativeMap expressions ->
+      interpretProtectedValues expressions makeArgumentativeMapPreservingSingleton
+    MapSequence expressions ->
+      interpretProtectedAtlasMap makeAtlasMap expressions
     SyntaxBoundary inner ->
       evalWithDeclarationSelf declarationSelf identity reduction scope resolving inner
     UnresolvedApplication expressions ->
@@ -345,7 +331,9 @@ evalWithDeclarationSelf declarationSelf identity reduction scope resolving expre
       checkedUnary openMinusRangeValue upper
     NaturalRange origin target -> naturalRangeValue origin target
     NaturalRangeUpwards origin -> naturalRangeUpwardsValue origin
-    ValuedNaturalRange origin target -> valuedNaturalRangeValue origin target
+    ValuedNaturalRange origin target ->
+      withValuePresentation (ASTPresentation expressionValue)
+        <$> valuedNaturalRangeValue origin target
     ValuedNaturalRangeUpwards origin -> valuedNaturalRangeUpwardsValue origin
     AnyType -> Right anyTypeValue
     NaturalType -> naturalTypeValue
@@ -653,7 +641,6 @@ evalWithDeclarationSelf declarationSelf identity reduction scope resolving expre
           let pair = makeAtlasMap 2
                 (map (coalizeMapMemberAt 2) [headValue, tailValue])
           optionalValue pair >>= contextuallySpecify pair
-    interpretContainer ordinary _ _ = ordinary
     evaluateFunctionType generics written preparedDomain preparedCodomain = do
       let (staticDomain, substitutions) =
             staticGenericDomain generics preparedDomain
@@ -1513,18 +1500,9 @@ resolveIdentifierAccess reduction scope resolving name =
             Just selected -> Right (Just selected)
         LocalDeclarationLayer -> firstStrictMember activeReduction outer
         PreferentialImport -> firstStrictMember activeReduction outer
-    memberInLayer activeReduction layer = select Nothing
-      (dependentDeclarationCandidates name layer)
-      where
-        select selected [] = Right selected
-        select selected (declaration : remaining) = do
-          member <- dependentDeclarationMemberByName
-            activeReduction resolving declaration name
-          case (selected, member) of
-            (_, Nothing) -> select selected remaining
-            (Nothing, Just found) -> select (Just found) remaining
-            (Just _, Just _) ->
-              Left (OverlappingNames (NameOverlap (Just name) Nothing))
+    memberInLayer activeReduction = selectDeclarationMemberInLayer
+      (\declaration -> dependentDeclarationMemberByName
+        activeReduction resolving declaration name) name
     protectedCandidates layers =
       [ declaration
       | layer <- layers
@@ -1987,22 +1965,21 @@ dynamicDependentDeclarationProjection reduction scoped resolving
         reduction familyCaptured resolving name declaration
       preparedBranchesView prepared
 
-    preparedBranchesView prepared = do
-      views <- traverse branchView prepared
-      case views of
+    preparedBranchesView prepared =
+      case map branchView prepared of
         [] -> Right (namedMapView
           (finiteOrdinal 0)
           (const (Right Nothing))
           (const (Right Nothing))
           (const (Right False)))
         [single] -> Right single
-        first : remaining -> do
+        first : remaining ->
           let combined = foldl appendNamedMapViews first remaining
               projection = namedMapProjection combined
               selectedMember name = do
                 selected <- selectPreparedDeclaration decode name prepared
                 traverse (evaluateSelection name) selected
-          pure (NamedMapView projection
+          in Right (NamedMapView projection
             { namedProjectionMemberByName = selectedMember
             , namedProjectionContainsName =
                 fmap (maybe False (const True))
@@ -2010,36 +1987,31 @@ dynamicDependentDeclarationProjection reduction scoped resolving
             })
 
     decode = matchEvaluatedTemplate
-    branchView branch = do
-      let evaluatedCaptures = preparedDeclarationCaptures branch
-          template = preparedDeclarationTemplate branch
-      family <- compileCaptureOrdinalFamily (templateCaptures template)
-      let ordinalProjection = NamedMapOrdinalProjection
-            (ordinalIndexedProductOrderType family)
-            (memberAt evaluatedCaptures template family)
-      let
-          collection
-            | dependentDeclarationIsCanonicalValue declaration =
-                Right ordinalProjection
-            | otherwise = Right (NamedMapOrdinalProjection
-                (finiteOrdinal 1)
-                (\position ->
-                  if position == finiteOrdinal 0
-                    then do
-                      members <- declaredMembers branch
-                      pure (case members of
-                        member : _ -> Just member
-                        [] -> Nothing)
-                    else Right Nothing))
-      let selectedMember name = do
-            selected <- selectPreparedDeclaration decode name [branch]
-            traverse (evaluateSelection name) selected
-      pure (NamedMapView (NamedMapProjection
+    branchView branch = NamedMapView (NamedMapProjection
         collection
-        (Right ordinalProjection)
+        ordinalProjection
         selectedMember
         (fmap (maybe False (const True))
-          . flip (selectPreparedDeclaration decode) [branch])))
+          . flip (selectPreparedDeclaration decode) [branch]))
+      where
+        evaluatedCaptures = preparedDeclarationCaptures branch
+        template = preparedDeclarationTemplate branch
+        ordinalProjection = do
+          family <- compileCaptureOrdinalFamily (templateCaptures template)
+          pure (NamedMapOrdinalProjection
+            (ordinalIndexedProductOrderType family)
+            (memberAt evaluatedCaptures template family))
+        collection
+          | dependentDeclarationIsCanonicalValue declaration = ordinalProjection
+          | otherwise = Right (NamedMapOrdinalProjection
+              (finiteOrdinal 1)
+              (\position ->
+                if position == finiteOrdinal 0
+                  then Just <$> descriptorMember branch
+                  else Right Nothing))
+        selectedMember name = do
+          selected <- selectPreparedDeclaration decode name [branch]
+          traverse (evaluateSelection name) selected
 
     memberAt evaluatedCaptures template family position =
       case ordinalIndexedProductValuesAt family position of
@@ -2087,8 +2059,6 @@ dynamicDependentDeclarationProjection reduction scoped resolving
         (dependentDeclarationImplementation declaration)
         (IdentifierReference (SimpleIdentifierString name))
         branch []
-
-    declaredMembers branch = pure <$> descriptorMember branch
 
     evaluateSelection name selected =
       case selected of
@@ -2369,7 +2339,6 @@ evaluateDependentDeclarationPayload
   -> Either InterpretingError InterpretedValue
 evaluateDependentDeclarationPayload reduction scoped resolving implementation
     evaluatedCaptures values bindings syntaxBindings template = do
-  supplied <- makeArgumentativeMap values
   let captured = scopedDependentDeclarationScope scoped
       contextualArgument = do
         members <- contextualCaptures evaluatedCaptures values
@@ -2388,12 +2357,14 @@ evaluateDependentDeclarationPayload reduction scoped resolving implementation
     implementationScope resolving implementation
   unapplied <- if null evaluatedCaptures || not (isFunctionFamily implementationValue)
     then Right implementationValue
-    else fst <$> applyFunction
-      (scopeChildEvaluationIdentity 0 implementationScope)
-      (scopeActivation implementationScope)
-      reduction
-      implementationValue
-      supplied
+    else do
+      supplied <- makeArgumentativeMap values
+      fst <$> applyFunction
+        (scopeChildEvaluationIdentity 0 implementationScope)
+        (scopeActivation implementationScope)
+        reduction
+        implementationValue
+        supplied
   pure (withFunctionSyntax template unapplied)
   where
     contextualCaptures [] [] = Right []
@@ -2466,9 +2437,8 @@ interpretSpecificationWith protection interpret sourceExpression targetExpressio
   case operation of
     Left
         (AtlasMapFederationOperationRefuted
-          AtlasMapFederationSpecificationHasNoMatchingMember) -> do
-      mismatch <- identifierAnnotationMismatch source target
-      case mismatch of
+          AtlasMapFederationSpecificationHasNoMatchingMember) ->
+      case identifierValueMismatch identifierGivenValue source target of
         Just (expected, given) -> Left
           (GivenValueOutsideTypeAnnotation
             { expectedTypeAnnotation = expected
@@ -2477,9 +2447,8 @@ interpretSpecificationWith protection interpret sourceExpression targetExpressio
         Nothing -> operation
     Left
         (AtlasMapFederationOperationRefuted
-          AtlasMapFederationSubfederationHasMissingMember) -> do
-      mismatch <- identifierIntermediateAnnotationMismatch source target
-      case mismatch of
+          AtlasMapFederationSubfederationHasMissingMember) ->
+      case identifierValueMismatch identifierIntermediateValue source target of
         Just (expected, given) -> Left
           (IntermediateTypeAnnotationOutsideTarget
             { expectedTargetTypeAnnotation = expected
@@ -2488,33 +2457,19 @@ interpretSpecificationWith protection interpret sourceExpression targetExpressio
         Nothing -> operation
     result -> result
 
-identifierAnnotationMismatch
-  :: InterpretedValue
-  -> InterpretedValue
-  -> Either InterpretingError (Maybe (String, String))
-identifierAnnotationMismatch =
-  identifierValueMismatch identifierGivenValue
-
-identifierIntermediateAnnotationMismatch
-  :: InterpretedValue
-  -> InterpretedValue
-  -> Either InterpretingError (Maybe (String, String))
-identifierIntermediateAnnotationMismatch =
-  identifierValueMismatch identifierIntermediateValue
-
 identifierValueMismatch
   :: (InterpretedValue -> Maybe (String, InterpretedValue))
   -> InterpretedValue
   -> InterpretedValue
-  -> Either InterpretingError (Maybe (String, String))
+  -> Maybe (String, String)
 identifierValueMismatch givenValueFor source target =
   case (givenValueFor source, identifierExpectedValue target) of
     (Just (givenString, givenValue), Just (expectedString, expectedValue))
-      | givenString == expectedString -> do
-          expected <- canonicalValueText expectedValue
-          given <- canonicalValueText givenValue
-          pure (Just (expected, given))
-    _ -> Right Nothing
+      | givenString == expectedString ->
+          case (canonicalValueText expectedValue, canonicalValueText givenValue) of
+            (Right expected, Right given) -> Just (expected, given)
+            _ -> Nothing
+    _ -> Nothing
 
 identifierGivenValue
   :: InterpretedValue

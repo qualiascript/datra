@@ -3,6 +3,7 @@ module Evaluation.Scope.DependentDeclarations
   , publishDependentDeclaration
   , predeclareDependentDeclarationLets
   , dependentDeclarationsForValue
+  , selectDeclarationMemberInLayer
   , openDeclarationProvider
   , dependentDeclarationFamilyValue
   ) where
@@ -23,6 +24,24 @@ enterDependentDeclarationFrame :: Scope -> Scope
 enterDependentDeclarationFrame scope = scope
   { scopeDependentDeclarationLayers =
       dependentDeclarationLayer [] : scopeDependentDeclarationLayers scope }
+
+-- | Resolve one named member within a layer. The supplied projection owns
+-- branch selection and evaluation. The layer owns conflicts between providers.
+selectDeclarationMemberInLayer
+  :: (ScopedDependentDeclaration -> Either InterpretingError (Maybe NamedMember))
+  -> String
+  -> DependentDeclarationLayer
+  -> Either InterpretingError (Maybe NamedMember)
+selectDeclarationMemberInLayer project name layer =
+  select Nothing (dependentDeclarationCandidates name layer)
+  where
+    select selected [] = Right selected
+    select selected (declaration : remaining) = do
+      member <- project declaration
+      case (selected, member) of
+        (_, Nothing) -> select selected remaining
+        (Nothing, Just found) -> select (Just found) remaining
+        (Just _, Just _) -> Left (OverlappingNames (NameOverlap (Just name) Nothing))
 
 publishDependentDeclaration :: Expression -> Scope -> Maybe Scope
 publishDependentDeclaration expressionValue scope = do

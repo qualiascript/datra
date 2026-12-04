@@ -78,6 +78,7 @@ import DatraTypes.Scope
   ( DependentDeclarationBinding (..)
   , DependentDeclarationImplementation (..)
   )
+import Evaluation.Expression (dependentDeclarationFamilyValueForBindings)
 import Evaluation.Scope
   ( evaluatedDependentDeclaration
   , rootScope
@@ -1726,7 +1727,7 @@ testComputedIdentifierRequiresString = do
 testCallableBranchSyntax :: IO ()
 testCallableBranchSyntax = do
   let captureSchema = Types.syntaxCategoryTypeValue Types.ExpressionAST
-      callable select prefix argument =
+      fixture prefix argument =
         let headExpression = IdentifierExpressionBody (testStringTemplate
               [templateLiteral prefix, StringTemplateInterpolation
                 (identifierReference "capture_schema")])
@@ -1737,9 +1738,10 @@ testCallableBranchSyntax = do
                   (natural argument) AnyType
               }
             branch = DeclarationBranchReference headExpression 0 Nothing
-        in evaluateClosedWithDeclarations
-            [evaluatedDependentDeclaration "capture_schema" captureSchema, declaration]
-            (select branch)
+        in ([evaluatedDependentDeclaration "capture_schema" captureSchema, declaration], branch)
+      callable select prefix argument =
+        let (bindings, branch) = fixture prefix argument
+        in evaluateClosedWithDeclarations bindings (select branch)
       invoke branch = DeclarationBranchApplication branch [natural 7]
       inspect value = Types.interpretedFunction value >>= Types.functionSyntax
   first <- either (fail . show) pure (callable invoke "form " 0)
@@ -1774,6 +1776,13 @@ testCallableBranchSyntax = do
     (case Types.eitherValue first separateDomain of
       Right _ -> True
       _ -> False)
+  familyValue <- either (fail . show) pure
+    (dependentDeclarationFamilyValueForBindings (fst (fixture "form " 0)))
+  projection <- maybe (fail "the declaration family has no named view")
+    (pure . Types.namedMapProjection) (Types.namedMapViewForValue familyValue)
+  assertEqual "collecting declarations needs no capture ordinal family"
+    (Right (finiteOrdinal 2))
+    (Types.namedOrdinalProjectionOrderType <$> Types.namedProjectionCollection projection)
 
 testFiniteTemplateLookup :: IO ()
 testFiniteTemplateLookup = do
@@ -2788,6 +2797,15 @@ testIdentifierMismatchDiagnostics = do
           (AST.dependentArgumentType "x" (ValuedNaturalRange 1 10))) of
       Left (IntermediateTypeAnnotationOutsideTarget expected given) ->
         expected == "from 1 to 10" && given == "from 5 to 20"
+      _ -> False)
+  range <- either (fail . show) pure (Types.valuedNaturalRangeValue 1 10)
+  let mismatch = (AST.dependentArgumentType "x" (natural 12)) ~>
+        (AST.dependentArgumentType "x" (identifierReference "range"))
+  assert "an unavailable presentation keeps the original specification failure"
+    (case evaluateClosedWithDeclarations [evaluatedDependentDeclaration "range" range]
+        mismatch of
+      Left (AtlasMapFederationOperationRefuted
+          AtlasMapFederationSpecificationHasNoMatchingMember) -> True
       _ -> False)
 
 testRendering :: IO ()

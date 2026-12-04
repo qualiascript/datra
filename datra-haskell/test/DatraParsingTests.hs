@@ -262,6 +262,10 @@ testTree =
             testRewriteLexicalCaptureSchema
         , testCase "a selected return is observed once on publication"
             testSelectedReturnObservationReuse
+        , testCase "a capture target is observed once on publication"
+            testCaptureTargetObservationReuse
+        , testCase "a deferred capture value reaches the selected branch"
+            testCaptureValueObservationReuse
         , testCase "a final child has no unobserved named-argument effect"
             testFinalChildDoesNotDemandNamedArguments
         , testCase "rejected candidates discard local continuations"
@@ -1070,6 +1074,59 @@ testSelectedReturnObservationReuse = do
   assertEqual "the return observation lets the waiting branch finish" expected actual
   readIORef observedAfterPublication >>= assertEqual
     "publication checks and subsequent acceptance share the observation" 1
+
+testCaptureTargetObservationReuse :: IO ()
+testCaptureTargetObservationReuse = do
+  observedAfterPublication <- newIORef 0
+  let rule = deferredCaptureRule "deferred_target" ["unlock"]
+      argument = natural 0
+      publication = DeclarationExpression (valueRule "unlock")
+      source = AtlasMap
+        [deferredCaptureCall "deferred_target" [argument], publication]
+      evaluator = SyntaxEvaluator
+        { observeSyntaxExpression = stackTestType
+        , observeSyntaxTarget = \scope _ _ _ ->
+            observeAfterUnlock observedAfterPublication scope
+        , invokeSyntaxBranch = \_ _ _ _ -> Right anyTypeValue
+        }
+  scope <- maybe (fail "the capture rule was not published") pure
+    (publishDependentDeclaration (DeclarationExpression rule) rootScope)
+  actual <- either (fail . show) pure
+    (rewriteStandaloneSyntax evaluator scope source)
+  assertEqual "the stored observation lets the waiting capture finish"
+    (AtlasMap [declaredSyntaxCallWithCaptures rule [argument], publication])
+    actual
+  readIORef observedAfterPublication >>= assertEqual
+    "wake-up and capture acceptance share the same target observation" 1
+
+testCaptureValueObservationReuse :: IO ()
+testCaptureValueObservationReuse = do
+  observedAfterPublication <- newIORef 0
+  let rule = deferredCaptureRule "deferred_value" ["expected"]
+      argument = ref "unlock"
+      publication = DeclarationExpression (valueRule "unlock")
+      source = AtlasMap
+        [deferredCaptureCall "deferred_value" [argument], publication]
+      evaluator = SyntaxEvaluator
+        { observeSyntaxExpression = \scope expressionValue ->
+            if expressionValue == argument
+              then observeAfterUnlock observedAfterPublication scope
+              else stackTestType scope expressionValue
+        , observeSyntaxTarget = \_ _ _ _ -> Right anyTypeValue
+        , invokeSyntaxBranch = \_ _ _ captures -> case captures of
+            [(_, ValueCapture sourceValue _)] | sourceValue == argument ->
+              Right anyTypeValue
+            _ -> Left (UnknownIdentifier "unlock")
+        }
+  scope <- maybe (fail "the capture rule was not published") pure
+    (publishDependentDeclaration (DeclarationExpression rule) rootScope)
+  actual <- either (fail . show) pure
+    (rewriteStandaloneSyntax evaluator scope source)
+  assertEqual "the branch receives the resolved value of the identifier"
+    (AtlasMap [declaredSyntaxCallWithCaptures rule [argument], publication])
+    actual
+  readIORef observedAfterPublication >>= assertEqual
+    "the actual capture's value is observed once and reused at invocation" 1
 
 -- The observer has a pure interface. Count calls in this fixture without
 -- changing the production evaluator or relying on trace output.

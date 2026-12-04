@@ -178,10 +178,10 @@ captureEvidenceAt index values
       value : _ -> Just value
       [] -> Nothing
 
--- | A stable lexical base plus candidate-local effects which can be replayed
--- after publication changes the surrounding declaration frame.
+-- | The effective scope and the candidate-local effects needed to rebase it
+-- when publication changes the surrounding declaration frame.
 data CandidateContinuation = CandidateContinuation
-  { candidateContinuationBase :: Scope
+  { candidateContinuationScope :: Scope
   , candidateContinuationEffects :: [CandidateContinuationEffect]
   }
 
@@ -192,10 +192,8 @@ data CandidateContinuationEffect
 initialCandidateContinuation :: Scope -> CandidateContinuation
 initialCandidateContinuation environment = CandidateContinuation environment []
 
-candidateContinuationScope :: CandidateContinuation -> Scope
-candidateContinuationScope continuation = foldl applyEffect
-  (candidateContinuationBase continuation)
-  (candidateContinuationEffects continuation)
+applyCandidateContinuationEffects :: Scope -> [CandidateContinuationEffect] -> Scope
+applyCandidateContinuationEffects = foldl applyEffect
   where
     applyEffect environment effect = case effect of
       CandidateDeclarationPublication expressionValue ->
@@ -212,19 +210,22 @@ completeCandidateContinuation
   -> CandidateContinuation
   -> CandidateContinuation
 completeCandidateContinuation publications bindings continuation =
-  continuation
-    { candidateContinuationEffects =
-        candidateContinuationEffects continuation <>
-          map CandidateDeclarationPublication publications <>
-          [ CandidateNamedBindings bindings | not (null bindings) ]
+  CandidateContinuation
+    { candidateContinuationScope =
+        applyCandidateContinuationEffects (candidateContinuationScope continuation) effects
+    , candidateContinuationEffects = candidateContinuationEffects continuation <> effects
     }
+  where
+    effects = map CandidateDeclarationPublication publications <>
+      [ CandidateNamedBindings bindings | not (null bindings) ]
 
 rebaseCandidateContinuation
   :: Scope
   -> CandidateContinuation
   -> CandidateContinuation
 rebaseCandidateContinuation environment continuation = continuation
-  { candidateContinuationBase = environment }
+  { candidateContinuationScope = applyCandidateContinuationEffects
+      environment (candidateContinuationEffects continuation) }
 
 data CandidateFrame = CandidateFrame
   { candidateFrameContinuation :: CandidateContinuation
@@ -241,6 +242,7 @@ data CompletedCandidateCapture = CompletedCandidateCapture
 data CandidateCaptureObservation = CandidateCaptureObservation
   { candidateCaptureObservationResult :: RewriteResult
   , candidateCaptureObservationRejections :: [CandidateRejection]
+  , candidateCaptureObservationTarget :: Maybe SemanticObservation
   }
 
 candidateFrameNextIndex :: CandidateFrame -> Int

@@ -109,9 +109,9 @@ advanceCandidateFrameWith prepareCapture expectedHole candidate =
         prepared = case prepareCapture kind expected
             (rewriteResultExpression result) of
           CapturePrepared preparedExpression ->
-            acceptPreparedCapture True frame observation preparedExpression
+            acceptPreparedCapture True expected frame observation preparedExpression
           CaptureRequiresSemantic ->
-            acceptPreparedCapture False frame observation
+            acceptPreparedCapture False expected frame observation
               (rewriteResultExpression result)
           CaptureRejected -> CandidateFrameRejected
             (candidateFrameRejections frame)
@@ -122,14 +122,16 @@ advanceCandidateFrameWith prepareCapture expectedHole candidate =
         result = candidateCaptureObservationResult observation
         index = candidateFrameNextIndex frame
         context = candidateFrameTypingContext frame
-        expectedObservation = expectedHole context index
+        expectedObservation =
+          maybe (expectedHole context index) id
+            (candidateCaptureObservationTarget observation)
         expected = observedValue expectedObservation
         actual = observedValue (rewriteResultObservation result)
         captureExpectedSource capture = case capture of
           TargetCapture (DependentSlot _ target) -> target
           AnyExpressionCapture -> rewriteResultExpression result
 
-    acceptPreparedCapture structural frame observation preparedExpression =
+    acceptPreparedCapture structural expected frame observation preparedExpression =
       advance frame
           { candidateFrameContinuation = nextContinuation
           , candidateFrameCompletedCaptures =
@@ -147,9 +149,6 @@ advanceCandidateFrameWith prepareCapture expectedHole candidate =
           }
       where
         result = candidateCaptureObservationResult observation
-        index = candidateFrameNextIndex frame
-        context = candidateFrameTypingContext frame
-        expected = observedValue (expectedHole context index)
         nextContinuation = completeCandidateContinuation
           (rewriteResultPublications result)
           (if structural then [] else rewriteResultNamedBindings result)

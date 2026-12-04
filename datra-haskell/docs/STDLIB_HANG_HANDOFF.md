@@ -59,6 +59,15 @@ env datra_haskell_datadir="$PWD" timeout 3s "$runner" eval --no-std --source '"o
 ```
 
 The stdlib command exits 124 and the no-stdlib command prints `"ok"`.
+The production run reaches `rewriteResourceSyntaxLocated` and times out
+before `prepareModule`. Keeping the stdlib through `InhabitedList` reaches
+module preparation. Adding the next declaration, `let val Just`, exceeds
+the short rewrite budget. The bounded observation trace shows repeated
+capture and return observations and can reach `UnknownIdentifier "begin"`
+when this prefix finishes. An intermediate observation of `let_body` as
+blocked is not a terminal stdlib outcome. Reduce the repeated candidate
+work and verify which original declaration still needs the correct syntax
+path after retries settle.
 Reduced probes using the ordinary `datra` declaration establish distinct
 outcomes.
 
@@ -97,7 +106,7 @@ Supply the ordinary `datra` declaration in these probes because
 
 | Focused gate | Current result |
 | --- | --- |
-| Declaration branch operations, generic syntax, normalization, and rewrite-stack transitions | 44/44, including all 37 stack cases. Covers structural capture extents, rejected operand grouping, residual arguments and logical lines, lexical branch and capture-schema selection, one return observation on publication, nested `begin`, supplied and omitted forwarded captures, same-head providers, and the host-backed `Std` module. |
+| Declaration branch operations, generic syntax, normalization, and rewrite-stack transitions | 43/43, including all 39 stack cases. Covers structural capture extents, rejected operand grouping, residual arguments and logical lines, lexical branch and capture-schema selection, observation reuse on publication, nested `begin`, supplied and omitted forwarded captures, same-head providers, and the host-backed `Std` module. |
 | Nested generic construction, domain ownership, scope protection, strict imports, and module preparation | 39/39. Includes named row absence versus failure, aliases targeting one slot, protected `^` results, and contextual depth through `with`. |
 | Shared diagnostic and identifier-name decisions | 2/2. |
 | Structural closure collection | 17/17. Includes distinct scopes and slots, contextual recursion, paired surface and private contextual names, and source-order capture. |
@@ -555,13 +564,13 @@ declaration should check missing evidence at branch preparation.
 | Path | Finding and verification |
 | --- | --- |
 | Named access and family projection | The source name path calls `evaluateDeclarationDefinitionActive` for a descriptor. The collection path can build a lazy `declarationFamilyFunction` for the same prepared branch. Compare direct lookup and family lookup with a body that needs capture-local `it`. Both routes should share selected-branch materialization. |
-| Member invocation | `evaluateDependentDeclarationMemberActive` packs selected values into `makeArgumentativeMap`, then overload preparation extracts and aligns them. `evaluateDependentDeclarationPayload` packs the values again before checking whether its result is a callable. Retain ordered slots, named bindings, and the established argument projection for each consumer. Build an argumentative-map value at the boundary that needs its union of orderings. |
-| Multi-branch ordinal projection | `preparedBranchesView` now selects on the original ordinal carrier and evaluates the selected member once. Add coverage for a transfinite position, an ordinal demand whose payload fails, and disjoint alternatives whose formatted descriptions are similar. |
+| Member invocation | `evaluateDependentDeclarationMemberActive` packs selected values into `makeArgumentativeMap`, then overload preparation extracts and aligns them. Prepare ordered witnesses directly once the name inverse supplies admitted slots. `evaluateDependentDeclarationPayload` builds an argumentative map when applying a callable and keeps the contextual argument deferred until `it` is used. Check whether `contextualCaptures` can reuse the prepared annotations and named bindings without specifying them again. |
+| Multi-branch ordinal projection | `preparedBranchesView` keeps the capture ordinal family behind `namedProjectionOrdinal`. Collection and direct name operations can proceed with structural schemas that supply no ordinal family. Add coverage for a transfinite position, an ordinal demand whose payload fails, and disjoint alternatives whose formatted descriptions are similar. |
 | Function syntax attachment | `withFunctionSyntax` retains the same typed template prepared for the declaration. Check overload separation and function subfederation without rendering a name image. Use the proved insertion separately when a caller needs textual matching. |
 | Generic map projection | Checked row access distinguishes an absent row from a failed row. The named route's contains callback still reaches `mapMemberByName` and can evaluate a body to see whether it yields an empty map. Characterize when a mapped branch can be known empty without invoking it. |
 | Generic name evidence | `prepareGenericBinders` admits exact closed string images and routes their aliases to one witness slot. Extend preparation to consume the shared federation evidence for name images that need a structural membership decision. Preserve the same argument routing, lexical scope, and overlap diagnostic. |
 | Declaration-family opening | `dependentDeclarationFamilyForScope` calls projection while listing complete declarations. `evaluatedDeclarationForBranch` can force a capture-free body and emit one evaluated declaration per branch with the whole original head. `dependentDeclarationsForValue` then turns the results back into bindings. Retain one complete declaration per lexical occurrence, including its provider and alternatives. Keep body and schema demand with the operations that require them. Test multi-branch imports and private lexical dependencies in step 7. |
-| Diagnostic construction | `identifierValueMismatch` and `reportCandidateRejections` require canonical rendering to construct structured diagnostic results. Rendering failure can replace the specification or syntax rejection that triggered it. Test a mismatch whose values lack presentations and keep the original typed cause available to the locale renderer. |
+| Diagnostic construction | `identifierValueMismatch` provides the more specific diagnostic when its two presentations are available and preserves the original specification failure otherwise. `reportCandidateRejections` can still replace a syntax rejection with a presentation failure. Keep that typed rejection available to the locale renderer. |
 
 [Expression.hs](../app/Evaluation/Expression.hs) ·
 [TypeFamily/Function.hs](../src/DatraTypes/Evaluation/TypeFamily/Function.hs) ·
@@ -650,6 +659,9 @@ argument and result contract.
 - The active candidate attempt owns finalized capture results. Its selected
   AST is composed from those results, and acceptance hands the completed
   prefix and return observation to the application or sequence continuation.
+  `CandidateContinuation` retains its effective scope so completing a slot
+  applies only the new effects. Replay the retained effects when the outer
+  declaration frame changes.
   Preserve nested subcapture ownership and discard attempt-local evidence on
   rejection. Put counters in focused tests for repeated-looking captures,
   accepted syntax with residual operands, and rejected alternatives.
@@ -658,10 +670,11 @@ argument and result contract.
 - Keep the private scheduler node IDs and index a suspended request by its
   attempt, role, occurrence, and missing declaration. `CandidateBlocker`
   retains its `SyntaxObservationRequest`, including the selected branch for
-  return observation. Return wake-up checks and consumes one observation in
-  the rebased candidate scope. Extend that same ownership to capture-target
-  and captured-value observations so the consumer receives the result of the
-  wake-up check. Trace retry progress when the missing name changes, terminal
+  return observation. `wakeResolved` retains the capture target, captured
+  value, and return observations for the resumed attempt. Rebase the target
+  check with the capture continuation's effects. An observed capture value
+  reaches the branch invocation and diagnostics through the same stored
+  result. Trace retry progress when the missing name changes, terminal
   failure, and isolation across nested frames and rejected candidates.
   [SyntaxRewriting.hs](../app/SyntaxRewriting.hs#L223) ·
   [Stack.hs](../app/SyntaxRewriting/Stack.hs#L750)
@@ -678,10 +691,10 @@ argument and result contract.
   and one return observation per relevant publication transition. Cover
   plain `this`, finalized named values, and finalization inside a capture.
   Keep the ordinary publication mechanism independent of particular spellings.
-  Also audit `captureActual`, which can reinterpret an unproved identifier
-  expression as an ASCII string. Request lexical spelling only for capture
-  contracts that admit it, and keep unresolved semantic references eligible
-  for the correct typed rejection or publication retry.
+  `decideCandidate` consumes the captured expression's semantic observation.
+  A bare unresolved identifier remains eligible for a publication retry.
+  Contracts that accept an identifier's syntax use structural capture
+  preparation.
   [SyntaxRewriting.hs](../app/SyntaxRewriting.hs#L195)
 - Keep one set of neutral-element and singleton rules in `sequenceFrom`
   and `expansionFrom`.
@@ -968,14 +981,10 @@ without importing the evaluator that builds it. Keep the recursive evaluation
 knot in `Evaluation.Expression`. Then move function construction and its
 generic projection with their focused regressions.
 
-Remove `interpretContainer` during the dispatch cleanup. It returns its
-first argument and ignores both the container expression and its entries.
-Apply the existing protected map operations directly in the three AST arms.
-`rewriteResourceSyntax` has no callers and duplicates the unlocated wrapper.
-Use the existing `extendImportedDeclarationLayer` only if it can carry the
-retained declaration owners in the scope-opening refactor. Otherwise remove
-  it and `withDeclarationLayerImportPolicy` once the surviving import path is
-  in place.
+The container AST arms call the protected map operations directly. Use
+`extendImportedDeclarationLayer` if it can carry retained declaration owners
+in the scope-opening refactor. Otherwise remove it and
+`withDeclarationLayerImportPolicy` once the surviving import path is in place.
 
 ## Reusable design principles
 

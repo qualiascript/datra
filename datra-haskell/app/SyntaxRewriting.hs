@@ -23,7 +23,6 @@ import DatraTypes
   , InterpretingError (..)
   , argumentSchemaBindings
   , argumentSchemaFromValue
-  , asciiStringValue
   , decideValueSubfederation
   )
 import DatraTypes.Scope
@@ -172,7 +171,7 @@ runStructuralCandidates evaluate sourceSpan environment source =
             observeSemantic selectedEnvironment (ObserveCaptureTarget
               (structuralCandidateDeclarationBranch candidate) index target)
           _ -> SemanticNotRequested
-    decideCandidate selectedEnvironment selected =
+    decideCandidate _ selected =
       case firstRefuted checks of
         Just rejectedDetails -> CandidateRefuted rejectedDetails
         Nothing -> case returnObservation of
@@ -196,22 +195,19 @@ runStructuralCandidates evaluate sourceSpan environment source =
           if candidateTypingCaptureIsStructural index context
             then Right True
             else case (actual, expected) of
-              (SemanticProved actualValue, SemanticProved expectedValue) ->
+              (SemanticProved actualValue, Just expectedValue) ->
                 case decideValueSubfederation actualValue expectedValue of
                   DecisionProved () -> Right True
                   DecisionRefuted -> Left (rejectionDetails index captureSource
                     (Just expectedValue) (Just actualValue) TypedHoleMismatch)
                   DecisionUndecidable -> Right False
               (SemanticRefuted _, _) -> Left (rejectionDetails index
-                captureSource (observedValue expected)
-                (observedValue actual) TypedHoleMismatch)
-              (_, SemanticRefuted _) -> Left (rejectionDetails index
-                captureSource (observedValue expected)
+                captureSource expected
                 (observedValue actual) TypedHoleMismatch)
               _ -> Right False
           where
-            expected = expectedHole selectedEnvironment candidate context index
-            actual = captureActual result
+            expected = candidateTypingExpectedAt index context
+            actual = rewriteResultObservation result
         firstRefuted [] = Nothing
         firstRefuted (Left detailsValue : _) = Just detailsValue
         firstRefuted (_ : remaining) = firstRefuted remaining
@@ -219,33 +215,12 @@ runStructuralCandidates evaluate sourceSpan environment source =
         proved (Right True) = True
         proved _ = False
         blockers = concat
-          [ missingCaptureBlockers index kind result
-          | (index, MatchedCapture kind _ _, result) <- zip3 [0 ..]
-              (structuralCandidateCaptures candidate) captures
-          ] <> returnBlockers
-        missingCaptureBlockers index kind result =
-          if candidateTypingCaptureIsStructural index context
-            then []
-            else expectedBlockers <> actualBlockers
-          where
-            expectedBlockers = case kind of
-              TargetCapture (DependentSlot _ target) -> observationBlocker
-                (CaptureExpectedObservation index)
-                (ObserveCaptureTarget (structuralCandidateDeclarationBranch candidate) index target)
-                (expectedHole selectedEnvironment candidate context index)
-              _ -> []
-            actualBlockers = observationBlocker
-              (CaptureActualObservation index)
+          [ observationBlocker (CaptureActualObservation index)
               (ObserveExpression (rewriteResultExpression result))
-              (captureActual result)
-        captureActual result = case rewriteResultObservation result of
-          SemanticProved value -> SemanticProved value
-          original -> maybe original SemanticProved lexicalValue
-          where
-            lexicalValue = case rewriteResultExpression result of
-              IdentifierReference (SimpleIdentifierString name) ->
-                either (const Nothing) Just (asciiStringValue name)
-              _ -> Nothing
+              (rewriteResultObservation result)
+          | (index, result) <- zip [0 ..] captures
+          , not (candidateTypingCaptureIsStructural index context)
+          ] <> returnBlockers
         returnObservation = selectedReturnObservation selected
         returnBlockers = observationBlocker CandidateReturnObservation
           (ObserveSelectedBranch selected) returnObservation
