@@ -403,6 +403,7 @@ executable datra-haskell
         DatraHost
         ModuleInputs
         Evaluation.Closure
+        Evaluation.Declaration
         Evaluation.Expression
         Evaluation.Expression.Block
         Evaluation.Expression.Lookup
@@ -491,6 +492,7 @@ test-suite datra-parsing-test
         Interpreting.Source
         DatraHost
         Evaluation.Closure
+        Evaluation.Declaration
         Evaluation.Expression
         Evaluation.Expression.Block
         Evaluation.Expression.Lookup
@@ -565,6 +567,7 @@ test-suite datra-interpreting-test
         DatraHost
         ModuleInputs
         Evaluation.Closure
+        Evaluation.Declaration
         Evaluation.Expression
         Evaluation.Expression.Block
         Evaluation.Expression.Lookup

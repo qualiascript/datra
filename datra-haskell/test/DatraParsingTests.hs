@@ -6,6 +6,7 @@ module DatraParsingTests (main) where
 
 import Data.Char (chr, toUpper)
 import Data.Either (isLeft)
+import Data.IORef (IORef, atomicModifyIORef', newIORef, readIORef)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
 import DatraLanguage.AST
@@ -115,19 +116,25 @@ import DatraTypes.Scope
   )
 import Evaluation.Expression
   ( dependentDeclarationFamilyValueForBindings
+  , evaluateExpressionInScope
   , executeExpressionInScope
   , syntaxExpressionType
+  , syntaxEvaluator
   )
+import Evaluation.Declaration (DeclarationCapture (..))
 import Evaluation.Scope
   ( dependentDeclarationByName
+  , evaluatedDependentDeclaration
   , extendDependentDeclarations
   , rootScope
+  , scopeDependentDeclarationBranches
+  , sourceDependentDeclarationBinding
   )
 import Evaluation.Scope.DependentDeclarations
   ( predeclareDependentDeclarationLets
   , publishDependentDeclaration
   )
-import SyntaxRewriting (rewriteStandaloneSyntax)
+import SyntaxRewriting (SyntaxEvaluator (..), rewriteStandaloneSyntax)
 import StringInterpolation
   ( DependentSlot (..)
   , DeclarativeCapture (..)
@@ -146,6 +153,7 @@ import StringInterpolation.Matching
   , enumerateDeclarativeMatcherSelections
   )
 import Numeric (showHex)
+import System.IO.Unsafe (unsafePerformIO)
 import Hedgehog qualified as H
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
@@ -239,6 +247,12 @@ testTree =
             testHeldOperandMatch
         , testCase "an accepted prefix resumes application before the next line"
             testAcceptedApplicationBeforeLineBreak
+        , testCase "branch observations retain the selected lexical provider"
+            testSelectedBranchObservation
+        , testCase "rewriting checks capture schemas in the declaration's scope"
+            testRewriteLexicalCaptureSchema
+        , testCase "a selected return is observed once on publication"
+            testSelectedReturnObservationReuse
         , testCase "a final child has no unobserved named-argument effect"
             testFinalChildDoesNotDemandNamedArguments
         , testCase "rejected candidates discard local continuations"
@@ -370,7 +384,7 @@ testDeclarationOwnedRewriting = do
       (DeclarationExpression declaration)
       rootScope of
     Nothing -> assertFailure "declaration was not published"
-    Just scope -> case rewriteStandaloneSyntax evaluate scope source of
+    Just scope -> case rewriteTestSyntax evaluate scope source of
       Left failure -> assertFailure
         ("declaration-owned rewrite failed: " <> show failure)
       Right actual -> assertEqual
@@ -557,7 +571,7 @@ testRewriteFinalizedScopedSource = do
       scoped = ScopedExpression namespace
         (rawSyntaxCall "inside" (natural 1))
       outside = rawSyntaxCall "inside" (natural 1)
-  case rewriteStandaloneSyntax evaluate rootScope
+  case rewriteTestSyntax evaluate rootScope
       (AtlasMap [scoped, outside]) of
     Left failure -> assertFailure
       ("scoped-source rewrite failed: " <> show failure)
@@ -589,7 +603,7 @@ testRewriteScopedSourceWithResidual = do
         | otherwise = stackTestType selected expressionValue
   case publishDependentDeclaration (DeclarationExpression opener) rootScope of
     Nothing -> assertFailure "the opener was not published"
-    Just scope -> case rewriteStandaloneSyntax evaluate scope source of
+    Just scope -> case rewriteTestSyntax evaluate scope source of
       Left failure -> assertFailure ("opening the complete source failed: " <> show failure)
       Right actual -> assertEqual "the matched prefix leaves its suffix in the opened source"
         expected actual
@@ -620,7 +634,7 @@ testRewriteHeldScopedSource = do
         , DeclarationExpression sourceRule
         , DeclarationExpression unlockRule
         ]
-  case rewriteStandaloneSyntax evaluate rootScope source of
+  case rewriteTestSyntax evaluate rootScope source of
     Left failure -> assertFailure
       ("held scoped-source rewrite failed: " <> show failure)
     Right actual -> assertEqual
@@ -653,7 +667,7 @@ testDeferredCaptureDoesNotAdvance = do
   case publishDependentDeclaration
       (DeclarationExpression rule) rootScope of
     Nothing -> assertFailure "deferred capture rule was not published"
-    Just scope -> case rewriteStandaloneSyntax evaluate scope source of
+    Just scope -> case rewriteTestSyntax evaluate scope source of
       Left failure -> assertFailure
         ("deferred capture rewrite failed: " <> show failure)
       Right (AtlasMap [rewritten, DeclarationExpression _]) ->
@@ -685,7 +699,7 @@ testCaptureWakePreservesCompletedPrefix = do
   case publishDependentDeclaration
       (DeclarationExpression rule) rootScope of
     Nothing -> assertFailure "prefix capture rule was not published"
-    Just scope -> case rewriteStandaloneSyntax evaluate scope source of
+    Just scope -> case rewriteTestSyntax evaluate scope source of
       Left failure -> assertFailure
         ("capture-prefix rewrite failed: " <> show failure)
       Right (AtlasMap [rewritten, DeclarationExpression _]) ->
@@ -718,7 +732,7 @@ testRewriteNestedPublicationIsolation = do
         , DeclarationExpression sourceRule
         , DeclarationExpression unlockRule
         ]
-  case rewriteStandaloneSyntax evaluate rootScope source of
+  case rewriteTestSyntax evaluate rootScope source of
     Left (ScopedSourceOpenFailed _ _) -> pure ()
     Left failure -> assertFailure
       ("nested publication isolation reported the wrong failure: "
@@ -732,7 +746,7 @@ testRewriteInvalidScopedSource = do
   let source = natural 0
       scoped = ScopedExpression source
         (rawSyntaxCall "inside" (natural 1))
-  case rewriteStandaloneSyntax stackTestType rootScope scoped of
+  case rewriteTestSyntax stackTestType rootScope scoped of
     Left (ScopedSourceOpenFailed actual _) ->
       assertEqual "the finalized source is retained in the diagnostic"
         source actual
@@ -766,7 +780,7 @@ testActualCaptureChildEffects = mapM_ assertTarget
           (DeclarationExpression outerRule)
           rootScope of
         Nothing -> assertFailure "capture continuation rule was not published"
-        Just scope -> case rewriteStandaloneSyntax evaluate scope source of
+        Just scope -> case rewriteTestSyntax evaluate scope source of
           Left failure -> assertFailure
             ("actual capture effect failed for " <> target <> ": "
               <> show failure)
@@ -811,7 +825,7 @@ testTemplateCaptureNameIsNotLexical = do
       (DeclarationExpression outerRule)
       rootScope of
     Nothing -> assertFailure "template-local capture rule was not published"
-    Just scope -> case rewriteStandaloneSyntax evaluate scope source of
+    Just scope -> case rewriteTestSyntax evaluate scope source of
       Left failure -> assertFailure
         ("template-local capture rewrite failed: " <> show failure)
       Right actual -> case (expectedApplication, actual) of
@@ -848,7 +862,7 @@ testNamedArgumentCaptureContinuation = do
       (DeclarationExpression outerRule)
       rootScope of
     Nothing -> assertFailure "named continuation rule was not published"
-    Just scope -> case rewriteStandaloneSyntax evaluate scope source of
+    Just scope -> case rewriteTestSyntax evaluate scope source of
       Left failure -> assertFailure
         ("named argument continuation failed: " <> show failure)
       Right (DeclarationBranchApplication actualDescriptor [_, actualYielded]) -> do
@@ -879,7 +893,7 @@ testNamedArgumentOrdinaryContinuation = do
       (DeclarationExpression rule)
       rootScope of
     Nothing -> assertFailure "downstream named-argument rule was not published"
-    Just scope -> case rewriteStandaloneSyntax evaluate scope source of
+    Just scope -> case rewriteTestSyntax evaluate scope source of
       Left failure -> assertFailure
         ("ordinary named-argument continuation failed: " <> show failure)
       Right actual -> assertEqual
@@ -970,6 +984,87 @@ testAcceptedApplicationBeforeLineBreak = do
       ])
     actual
 
+testSelectedBranchObservation :: IO ()
+testSelectedBranchObservation = do
+  target <- either (fail . show) pure naturalTypeValue
+  let lexical = extendDependentDeclarations
+        [evaluatedDependentDeclaration "operand_type" target] rootScope
+      provider = extendDependentDeclarations
+        [sourceDependentDeclarationBinding applicationOperandRule] lexical
+      replacement = applicationOperandRule
+        { dependentDeclarationImplementation = natural 1 }
+      caller = extendDependentDeclarations
+        [sourceDependentDeclarationBinding replacement] provider
+      unavailableSource = ref "synthetic_caller_operand"
+      application = declaredSyntaxCall applicationOperandRule unavailableSource
+  chosen <- case scopeDependentDeclarationBranches provider of
+    branch : _ -> pure branch
+    [] -> fail "provider has no selected branch"
+  observed <- either (fail . show) pure
+    (invokeSyntaxBranch syntaxEvaluator caller chosen application
+      [(Just target, ValueCapture unavailableSource (naturalValue 2))])
+  assertEqual "the selected provider receives the observed argument"
+    (Right "0") (canonicalValueText observed)
+
+testRewriteLexicalCaptureSchema :: IO ()
+testRewriteLexicalCaptureSchema = do
+  target <- either (fail . show) pure naturalTypeValue
+  shadow <- either (fail . show) pure (asciiStringValue "shadowing schema")
+  let lexical = extendDependentDeclarations
+        [evaluatedDependentDeclaration "operand_type" target] rootScope
+      provider = extendDependentDeclarations
+        [sourceDependentDeclarationBinding applicationOperandRule] lexical
+      caller = extendDependentDeclarations
+        [evaluatedDependentDeclaration "operand_type" shadow] provider
+      raw = UnresolvedApplication [ref "use", natural 2, ref "end"]
+      expected = declaredSyntaxCall applicationOperandRule (natural 2)
+  actual <- either (fail . show) pure
+    (rewriteStandaloneSyntax syntaxEvaluator caller raw)
+  assertEqual "the caller's same-name binding leaves the declared schema intact"
+    expected actual
+  decoded <- either (fail . show) (pure . locatedValue)
+    (parseDatraAstLocatedWithSourceName "lexical-capture.ast" (renderExpression actual))
+  result <- either (fail . show) pure (evaluateExpressionInScope caller decoded)
+  assertEqual "canonical branch invocation uses the same lexical schema"
+    (Right "0") (canonicalValueText result)
+
+testSelectedReturnObservationReuse :: IO ()
+testSelectedReturnObservationReuse = do
+  observedAfterPublication <- newIORef 0
+  let rule = syntaxRule [DeclarationLet] "deferred_return"
+      source = AtlasMap
+        [ rawSyntaxCall "deferred_return" (natural 1)
+        , DeclarationExpression (valueRule "unlock")
+        , DeclarationExpression rule
+        ]
+      evaluator = SyntaxEvaluator
+        { observeSyntaxExpression = stackTestType
+        , observeSyntaxTarget = \_ _ _ _ -> Right anyTypeValue
+        , invokeSyntaxBranch = \scope _ _ _ ->
+            observeAfterUnlock observedAfterPublication scope
+        }
+      expected = AtlasMap
+        [ declaredSyntaxCall rule (natural 1)
+        , DeclarationExpression (valueRule "unlock")
+        , DeclarationExpression rule
+        ]
+  actual <- either (fail . show) pure
+    (rewriteStandaloneSyntax evaluator rootScope source)
+  assertEqual "the return observation lets the waiting branch finish" expected actual
+  readIORef observedAfterPublication >>= assertEqual
+    "publication checks and subsequent acceptance share the observation" 1
+
+-- The observer has a pure interface. Count calls in this fixture without
+-- changing the production evaluator or relying on trace output.
+{-# NOINLINE observeAfterUnlock #-}
+observeAfterUnlock :: IORef Int -> Scope -> Either InterpretingError InterpretedValue
+observeAfterUnlock counter scope = unsafePerformIO $
+  case dependentDeclarationByName "unlock" scope of
+    Nothing -> pure (Left (UnknownIdentifier "unlock"))
+    Just _ -> do
+      atomicModifyIORef' counter (\count -> (count + 1, ()))
+      pure (Right anyTypeValue)
+
 applicationOperandRule :: DependentDeclaration Expression Expression
 applicationOperandRule = DependentDeclaration
   { dependentDeclarationHead = IdentifierExpressionBody
@@ -997,7 +1092,7 @@ rewriteApplicationOperandIn evaluate base source = do
   scope <- maybe (fail "operand rule was not published") pure
     (publishDependentDeclaration (DeclarationExpression applicationOperandRule) base)
   either (fail . show) pure
-    (rewriteStandaloneSyntax evaluate scope source)
+    (rewriteTestSyntax evaluate scope source)
 
 testFinalChildDoesNotDemandNamedArguments :: IO ()
 testFinalChildDoesNotDemandNamedArguments = do
@@ -1007,7 +1102,7 @@ testFinalChildDoesNotDemandNamedArguments = do
         | expressionValue == finalChild =
             error "the final child type was evaluated for an unobserved effect"
         | otherwise = Right anyTypeValue
-  case rewriteStandaloneSyntax evaluate rootScope source of
+  case rewriteTestSyntax evaluate rootScope source of
     Left failure -> assertFailure
       ("final-child rewrite failed: " <> show failure)
     Right actual -> assertEqual
@@ -1034,7 +1129,7 @@ testRejectedCandidateContinuationRollback = do
       (DeclarationExpression outerRule)
       rootScope of
     Nothing -> assertFailure "rejecting continuation rule was not published"
-    Just scope -> case rewriteStandaloneSyntax evaluate scope source of
+    Just scope -> case rewriteTestSyntax evaluate scope source of
       Left failure -> assertFailure
         ("rejecting candidate prevented ordinary fallback: " <> show failure)
       Right (AtlasMap [_attemptedFallback, actualOutside]) ->
@@ -1081,7 +1176,7 @@ testAbsentOptionalCaptureContinuation = do
       (DeclarationExpression outerRule)
       rootScope of
     Nothing -> assertFailure "optional continuation rule was not published"
-    Just scope -> case rewriteStandaloneSyntax evaluate scope source of
+    Just scope -> case rewriteTestSyntax evaluate scope source of
       Left failure -> assertFailure
         ("absent optional continuation failed: " <> show failure)
       Right actual ->
@@ -1105,7 +1200,7 @@ testMultilineCandidateWhitespace = do
       (DeclarationExpression outerRule)
       rootScope of
     Nothing -> assertFailure "multiline continuation rule was not published"
-    Just scope -> case rewriteStandaloneSyntax stackTestType scope source of
+    Just scope -> case rewriteTestSyntax stackTestType scope source of
       Left failure -> assertFailure
         ("multiline continuation failed: " <> show failure)
       Right actual -> assertEqual
@@ -1128,7 +1223,7 @@ testHostSyntaxCapturesRemainStructural = do
         | directBlockCapture expressionValue =
             error "the _Block capture was semantically evaluated"
         | otherwise = syntaxExpressionType selected expressionValue
-  case rewriteStandaloneSyntax evaluate scope raw of
+  case rewriteTestSyntax evaluate scope raw of
     Left failure -> assertFailure
       ("host structural rewrite failed: " <> show failure)
     Right rewritten -> assertBool
@@ -1174,7 +1269,7 @@ testHostBlockCaptureSlots = do
       ]
     rewriteFixture scope fixture = do
       raw <- expectRight (parseDatraRawLocatedWithSourceName "capture-slots" fixture)
-      expectRight (rewriteStandaloneSyntax syntaxExpressionType scope (locatedValue raw))
+      expectRight (rewriteStandaloneSyntax syntaxEvaluator scope (locatedValue raw))
     assertMembers scope expressionValue = do
       value <- expectRight (executeExpressionInScope scope expressionValue)
       assertEqual "the block exports x" (Right "\"a\"")
@@ -1185,10 +1280,21 @@ testHostBlockCaptureSlots = do
 
 assertRewritten :: String -> Expression -> Expression -> IO ()
 assertRewritten description source expected =
-  case rewriteStandaloneSyntax stackTestType rootScope source of
+  case rewriteTestSyntax stackTestType rootScope source of
     Left failure -> assertFailure
       (description <> " failed: " <> show failure)
     Right actual -> assertEqual description expected actual
+
+rewriteTestSyntax
+  :: (Scope -> Expression -> Either InterpretingError InterpretedValue)
+  -> Scope
+  -> Expression
+  -> Either SyntaxRewriteFailure Expression
+rewriteTestSyntax evaluate = rewriteStandaloneSyntax SyntaxEvaluator
+  { observeSyntaxExpression = evaluate
+  , observeSyntaxTarget = \scope _ _ -> evaluate scope
+  , invokeSyntaxBranch = \scope _ expressionValue _ -> evaluate scope expressionValue
+  }
 
 stackTestType
   :: Scope

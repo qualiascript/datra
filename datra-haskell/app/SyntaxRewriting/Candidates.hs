@@ -31,6 +31,7 @@ import SyntaxRewriting.Types
   , CandidateFrameProgress (..)
   , CandidateBlocker (..)
   , CandidateObservationRole (..)
+  , SyntaxObservationRequest (..)
   , CandidateRejectionDetails (..)
   , CandidateRejectionReason (..)
   , CandidateTypingContext (..)
@@ -95,7 +96,8 @@ advanceCandidateFrameWith prepareCapture expectedHole candidate =
           [CandidateBlocker
             (CaptureExpectedObservation index)
             missing
-            (captureExpectedSource kind)]
+            (ObserveCaptureTarget (structuralCandidateDeclarationBranch candidate)
+              index (captureExpectedSource kind))]
           (rejectionDetails TypedHoleMismatch Nothing actual frame)
         SemanticRefuted _ -> rejected
         SemanticNotRequested

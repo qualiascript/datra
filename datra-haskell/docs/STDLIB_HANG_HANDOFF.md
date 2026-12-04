@@ -101,7 +101,7 @@ Supply the ordinary `datra` declaration in these probes because
 
 | Focused gate | Current result |
 | --- | --- |
-| Declaration branch operations, generic syntax, normalization, and rewrite-stack transitions | 37/37, including all 30 stack cases. Covers structural capture extents, rejected operand grouping, residual arguments and logical lines, named bindings on publication retry, scoped sources with residual syntax, and the present and omitted `begin` block forms. |
+| Declaration branch operations, generic syntax, normalization, and rewrite-stack transitions | 40/40, including all 33 stack cases. Covers structural capture extents, rejected operand grouping, residual arguments and logical lines, lexical branch and capture-schema selection, one return observation on publication, and the present and omitted `begin` block forms. |
 | Nested generic construction, domain ownership, scope protection, strict imports, and module preparation | 39/39. Includes named row absence versus failure, aliases targeting one slot, protected `^` results, and contextual depth through `with`. |
 | Shared diagnostic and identifier-name decisions | 2/2. |
 | Structural closure collection | 16/16. Includes distinct scopes and slots, contextual recursion, and source-order capture. |
@@ -232,14 +232,16 @@ show where those boundaries still leak.
   live scopes, callbacks, and runtime occurrence numbers out of canonical
   artifacts. Limit the fix to dependencies captured by the closure and keep
   ordinary lexical isolation at block execution.
-- Split branch preparation and invocation out of
-  `evaluateReferencedDeclarationBranch` so `candidateReturn` can invoke the
-  selected `ScopedDependentDeclarationBranch` directly. Let canonical
-  execution resolve a reference to that same invocation path. Feed finalized
-  captures and their typing evidence to the invocation. Check the duplicate
-  `prepareCapture` and `prepareNativeCapture` work and retain preparation
-  where a raw application enters the evaluator. Keep semantic value captures
-  and structural AST captures distinct in their common result.
+- `ObserveSelectedBranch` invokes the `ScopedDependentDeclarationBranch`
+  chosen by the matcher. Canonical evaluation resolves its structural
+  reference before entering the same preparation and invocation path through
+  `Evaluation.Declaration`. Capture targets use the declaration's family
+  scope, and captures use the caller's scope. `DeclarationCapture` carries
+  checked structural slots or observed semantic values. Raw canonical slots
+  prepare at invocation, and a type-only observation of a comparison leaves
+  its concrete value to the argument consumer. Ordinary identifier
+  applications still use lexical access and its strict-import and protected
+  shadowing checks.
 - Trace `begin _b yield _e` from source implementation selection through
   `makeDeclarationFamilyFunction` and `evaluateDependentDeclarationPayload`.
   The latter installs actual named argument bindings at invocation. Establish
@@ -639,16 +641,14 @@ argument and result contract.
   accepted syntax with residual operands, and rejected alternatives.
   [Types.hs](../app/SyntaxRewriting/Types.hs#L105) ·
   [Stack.hs](../app/SyntaxRewriting/Stack.hs#L735)
-- Keep the private scheduler node IDs. The current dependency key types
-  represent a role and missing declaration, while a `CandidateBlocker` holds
-  an expression and probes `observeSemantic` again on publication. Store the
-  suspended request with its role, occurrence, and scope/rebase requirements
-  on the attempt. A dependency index should point to that request. Resume
-  the requested observation once per relevant state transition and keep its
-  outcome for the consumer. Trace retry progress when the missing name
-  changes, terminal failure, and isolation across nested frames and rejected
-  candidates. A capture schema, a captured value, and a candidate return can
-  require different scopes even if their ASTs are equal.
+- Keep the private scheduler node IDs and index a suspended request by its
+  attempt, role, occurrence, and missing declaration. `CandidateBlocker`
+  retains its `SyntaxObservationRequest`, including the selected branch for
+  return observation. Return wake-up checks and consumes one observation in
+  the rebased candidate scope. Extend that same ownership to capture-target
+  and captured-value observations so the consumer receives the result of the
+  wake-up check. Trace retry progress when the missing name changes, terminal
+  failure, and isolation across nested frames and rejected candidates.
   [SyntaxRewriting.hs](../app/SyntaxRewriting.hs#L223) ·
   [Stack.hs](../app/SyntaxRewriting/Stack.hs#L750)
 - Keep outward publication confined to the owning container. Maps can

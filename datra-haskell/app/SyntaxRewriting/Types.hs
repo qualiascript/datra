@@ -6,6 +6,7 @@ module SyntaxRewriting.Types
   , CandidateDecision (..)
   , CandidateBlocker (..)
   , CandidateObservationRole (..)
+  , SyntaxObservationRequest (..)
   , MissingDeclaration (..)
   , SemanticObservation (..)
   , HeldCandidate (..)
@@ -110,8 +111,13 @@ data CandidateObservationRole
 data CandidateBlocker = CandidateBlocker
   { candidateBlockerRole :: CandidateObservationRole
   , candidateBlockerMissingDeclaration :: MissingDeclaration
-  , candidateBlockerExpression :: Expression
+  , candidateBlockerRequest :: SyntaxObservationRequest
   }
+
+data SyntaxObservationRequest
+  = ObserveExpression Expression
+  | ObserveCaptureTarget ScopedDependentDeclarationBranch Int Expression
+  | ObserveSelectedBranch SelectedCandidate
 
 -- | Semantic evaluation is an observation requested by a specific consumer.
 -- Absence is never overloaded to mean failure, deferral, or irrelevance.

@@ -61,6 +61,7 @@ import SyntaxRewriting.Types
   , RewriteResult (..)
   , RewriteWork (..)
   , SemanticObservation (..)
+  , SyntaxObservationRequest (..)
   , MissingDeclaration
   , SelectedCandidate (..)
   , StructuralCandidate (..)
@@ -85,14 +86,12 @@ data RewriteStackOperations failure = RewriteStackOperations
       -> SemanticObservation
   , stackCandidateApplication
       :: StructuralCandidate -> [RewriteResult] -> Expression
-  , stackCandidateReturn
-      :: Scope -> SelectedCandidate -> SemanticObservation
+  , stackObserve
+      :: Scope -> SyntaxObservationRequest -> SemanticObservation
   , stackDecideCandidate
       :: Scope
       -> SelectedCandidate
       -> CandidateDecision
-  , stackBlockerResolved
-      :: Scope -> CandidateBlocker -> Bool
   , stackFinalizeOrdinary
       :: Scope
       -> Expression
@@ -273,7 +272,7 @@ runRewriteStack operations initialEnvironment source =
         CandidatePrepared selected captureRejections ->
           decidePreparedCandidate nodeId
             (search { candidateSearchPhase = CandidateCapturing Nothing })
-            (observeCandidateReturn selected) captureRejections
+            selected captureRejections
             stack machine
         CandidateCapturing frame -> captureCandidate nodeId search frame
           stack machine
@@ -369,9 +368,9 @@ runRewriteStack operations initialEnvironment source =
                     captureRejections stack machine
 
     observeCandidateReturn selected = selected
-      { selectedReturnObservation = stackCandidateReturn operations
+      { selectedReturnObservation = stackObserve operations
           (candidateContinuationScope (selectedContinuation selected))
-          selected
+          (ObserveSelectedBranch selected)
       }
 
     decidePreparedCandidate nodeId search selected
@@ -791,17 +790,39 @@ runRewriteStack operations initialEnvironment source =
       where
         nodeIds = Map.keys ready
         ready = Map.fromList
-          [ (nodeId, (candidateEnvironment, waitingApplications))
+          [ (nodeId, (candidateEnvironment, waitingApplications, observedReturn))
+          | (nodeId, blockers) <- Map.toList frameBlockers
+          , let (candidateEnvironment, waitingApplications) =
+                  applicationScopesAfterPublication nodeId environment machine
+                observations =
+                  [ (blocker, observeBlockedRequest candidateEnvironment blocker)
+                  | blocker <- blockers
+                  ]
+                observedReturn = case
+                    [ result
+                    | (blocker, result) <- observations
+                    , CandidateReturnObservation <- [candidateBlockerRole blocker]
+                    ] of
+                  result : _ -> Just result
+                  [] -> Nothing
+          , any blockerAdvanced observations
+          ]
+        frameBlockers = Map.fromListWith (<>)
+          [ (nodeId, [registeredDependencyBlocker registered])
           | registered <- Map.elems (machineBlocked machine)
           , let nodeId = registeredDependencyNode registered
           , nearestDeclarationFrame nodeId machine == owner
-          , let (candidateEnvironment, waitingApplications) =
-                  applicationScopesAfterPublication nodeId environment machine
-          , stackBlockerResolved operations candidateEnvironment
-              (registeredDependencyBlocker registered)
           ]
+        blockerAdvanced (blocker, result) = case result of
+          SemanticPublicationBlocked missing ->
+            missing /= candidateBlockerMissingDeclaration blocker
+          _ -> True
+        observeBlockedRequest base blocker = case candidateBlockerRequest blocker of
+          ObserveSelectedBranch selected -> selectedReturnObservation
+            (observeCandidateReturn (rebaseSelection base selected))
+          request -> stackObserve operations base request
         cleared = foldr unregisterNode machine nodeIds
-        wake nodeId (candidateEnvironment, waitingApplications) current =
+        wake nodeId (candidateEnvironment, waitingApplications, observedReturn) current =
           updateNode nodeId rebaseCandidate (foldr rebaseApplication current waitingApplications)
           where
             rebaseApplication (applicationId, applicationEnvironment) =
@@ -821,19 +842,21 @@ runRewriteStack operations initialEnvironment source =
                                 })
                               frame)
                           CandidatePrepared selected rejections ->
-                            CandidatePrepared
-                              selected
-                                { selectedContinuation =
-                                    rebaseCandidateContinuation candidateEnvironment
-                                      (selectedContinuation selected)
-                                }
-                              rejections
+                            let rebased = rebaseSelection candidateEnvironment selected
+                                observed = case observedReturn of
+                                  Nothing -> observeCandidateReturn rebased
+                                  Just result -> rebased { selectedReturnObservation = result }
+                            in CandidatePrepared observed rejections
                       }
                 in node
                 { rewriteNodeEnvironment = candidateEnvironment
                 , rewriteNodeState = NodeReady (SearchCandidates rebasedSearch)
                 }
               _ -> node
+
+    rebaseSelection environment selected = selected
+      { selectedContinuation = rebaseCandidateContinuation environment
+          (selectedContinuation selected) }
 
     -- An operand runs with the function's named bindings. Wake it in that
     -- same view of the newly published scope, and let the waiting application

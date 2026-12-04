@@ -19,7 +19,7 @@ import DatraTypes.Module
 import DatraTypes.Module.Source (ModuleSource (ModuleSource))
 import DatraTypes.Scope
   ( Scope )
-import Evaluation.Expression (syntaxExpressionType)
+import Evaluation.Expression (syntaxEvaluator)
 import Evaluation.Module
   ( installPreparedModules
   , prepareModule
@@ -70,7 +70,7 @@ prepareStandardLibrary mode = do
     rewritten <- either
       (parseFailure . SyntaxRewriteParseFailure)
       Right
-      (rewriteResourceSyntaxLocated syntaxExpressionType base locatedRaw)
+      (rewriteResourceSyntaxLocated syntaxEvaluator base locatedRaw)
     prepareModule mode base
       (ModuleSource standardLibraryFileName (locatedValue rewritten))
   where

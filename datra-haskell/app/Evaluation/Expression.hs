@@ -14,6 +14,7 @@ module Evaluation.Expression
   -- Stateless evaluation capabilities used while source rewriting derives
   -- syntax visibility directly from Scope.
   , syntaxExpressionType
+  , syntaxEvaluator
   ) where
 
 import Control.Monad (foldM, unless, zipWithM)
@@ -26,6 +27,7 @@ import DatraTypes.Declaration
 import DatraTypes.Evaluation
 import DatraTypes.Scope
 import Evaluation.Closure
+import Evaluation.Declaration
 import Evaluation.Expression.Block qualified as Block
 import Evaluation.Expression.Lookup (evaluateLookup)
 import Evaluation.Expression.Map
@@ -78,10 +80,7 @@ import DatraTypes.FunctionType
 import Evaluation.Scope.GenericProtection
 import Evaluation.Scope.Protection
 import StringInterpolation
-  ( DependentSlot (..)
-  , captureDescriptor
-  , identifierExpressionMatchingBranches
-  )
+  ( identifierExpressionMatchingBranches )
 import DatraLanguage.Application (applicationFrom)
 import DatraOrdinal
   ( finiteOrdinal
@@ -117,17 +116,55 @@ syntaxExpressionType
   -> Expression
   -> Either InterpretingError InterpretedValue
 syntaxExpressionType scope expressionValue =
-  evalInScopeWith rootEvaluationIdentity
-    UnrestrictedReduction scope [] typeExpression
+  evaluateExpressionInScope scope
+    (maybe expressionValue id (comparisonType expressionValue))
+
+comparisonType :: Expression -> Maybe Expression
+comparisonType expressionValue = case expressionValue of
+  Equality {} -> Just BooleanType
+  Inequality {} -> Just BooleanType
+  LessThan {} -> Just BooleanType
+  LessThanOrEqual {} -> Just BooleanType
+  GreaterThan {} -> Just BooleanType
+  GreaterThanOrEqual {} -> Just BooleanType
+  _ -> Nothing
+
+syntaxEvaluator :: SyntaxEvaluator
+syntaxEvaluator = SyntaxEvaluator
+  { observeSyntaxExpression = syntaxExpressionType
+  , observeSyntaxTarget = \_ selected index ->
+      let captured = scopedDependentDeclarationFamilyScope
+            (scopedDependentDeclarationBranchDeclaration selected)
+      in evalInScopeWith (scopeChildEvaluationIdentity (fromIntegral index) captured)
+        UnrestrictedReduction captured []
+  , invokeSyntaxBranch = invokeSelectedSyntax
+  }
+
+invokeSelectedSyntax
+  :: Scope
+  -> ScopedDependentDeclarationBranch
+  -> Expression
+  -> [(Maybe InterpretedValue, DeclarationCapture)]
+  -> Either InterpretingError InterpretedValue
+invokeSelectedSyntax caller selected expressionValue captures =
+  case expressionValue of
+    DeclarationBranchExpression reference -> invoke reference
+    DeclarationBranchApplication reference _ -> invoke reference
+    -- Identifier application still uses ordinary lexical access, with its
+    -- strict-import and protected-shadowing checks.
+    _ -> syntaxExpressionType caller expressionValue
   where
-    typeExpression = case expressionValue of
-      Equality {} -> BooleanType
-      Inequality {} -> BooleanType
-      LessThan {} -> BooleanType
-      LessThanOrEqual {} -> BooleanType
-      GreaterThan {} -> BooleanType
-      GreaterThanOrEqual {} -> BooleanType
-      _ -> expressionValue
+    invoke reference = do
+      callable <- evaluateSelectedDeclarationBranch UnrestrictedReduction []
+        reference selected (map fst captures)
+      invokeDeclarationBranch (childEvaluationIdentity 2 rootEvaluationIdentity)
+        UnrestrictedReduction caller (evaluateExpressionInScope caller) callable
+        (map (invocationCapture . snd) captures)
+    -- A comparison's rewrite observation supplies its type. A declaration
+    -- implementation that takes its result still needs the concrete value.
+    invocationCapture (ValueCapture source _)
+      | Just _ <- comparisonType source = SourceCapture source
+    invocationCapture capture = capture
 
 extendDeclarationContextualScope
   :: ContextualRole
@@ -433,20 +470,12 @@ evalWithDeclarationSelf declarationSelf identity reduction scope resolving expre
       case dependentDeclarationBranchApplication callable of
         Just (InvokeNativeDeclarationBranch _ _) ->
           Left (FunctionEvaluationFailed NoApplicableFunctionAlternative)
-        _ -> interpret argument >>= applyDeclarationValue callable
+        _ -> interpret argument >>= applyDeclarationValue (childEvaluationIdentity 2 identity)
+          reduction scope callable
     DeclarationBranchApplication reference captures -> do
       callable <- evaluateReferencedDeclarationBranch reduction scope resolving reference
-      case dependentDeclarationBranchApplication callable of
-        Just (InvokeNativeDeclarationBranch slots hook)
-          | length slots == length captures -> do
-              prepared <- traverse prepareNativeCapture (zip slots captures)
-              invokeNativeDependentDeclarationHook hook prepared
-          | otherwise -> Left (FunctionEvaluationFailed NoApplicableFunctionAlternative)
-        _ -> case captures of
-          [] -> Right callable
-          [capture] -> interpret capture >>= applyDeclarationValue callable
-          _ -> interpretProtectedAtlasMap makeAtlasMap captures
-            >>= applyDeclarationValue callable
+      invokeDeclarationBranch (childEvaluationIdentity 2 identity)
+        reduction scope interpret callable (map SourceCapture captures)
     DeclarationExpression _ -> Left OperationHasNoEffect
     DeclarationBranchExpression reference ->
       evaluateReferencedDeclarationBranch reduction scope resolving reference
@@ -526,45 +555,6 @@ evalWithDeclarationSelf declarationSelf identity reduction scope resolving expre
     interpretAt occurrence = evalInScopeWith
       (childEvaluationIdentity occurrence identity)
       reduction scope resolving
-    applyDeclarationValue callable supplied =
-      runProtectedOperationWithContract
-        protection genericOperationResultDecision contextuallySpecify
-        [implementation, supplied] $ \actuals -> case actuals of
-          [actualCallable, actualSupplied] -> do
-            input <- functionArgumentValue actualSupplied
-            applyFunction
-              (childEvaluationIdentity 2 identity)
-              (scopeActivation scope) reduction actualCallable input
-          _ -> Right (neverValue, Nothing)
-      where
-        implementation = case dependentDeclarationBranchApplication callable of
-          Just (ApplyInterpretedDeclarationBranch value) -> value
-          _ -> callable
-    stripSyntaxBoundary (SyntaxBoundary inner) = stripSyntaxBoundary inner
-    stripSyntaxBoundary value = value
-    prepareNativeCapture (slot, capture) =
-      case prepareSyntaxCapture (preparedDependentSlotTarget slot) capture of
-        SyntaxCaptureAccepted prepared -> Right prepared
-        _ -> Left (FunctionEvaluationFailed NoApplicableFunctionAlternative)
-    invokeNativeDependentDeclarationHook hook captures = case hook of
-      ExpressionBlockDeclarationHook -> do
-        (declarations, yielded) <- case captures of
-          [result] -> Right ([], result)
-          [block, result] -> (, result) <$> capturedBlockDeclarations block
-          _ -> Left (FunctionEvaluationFailed NoApplicableFunctionAlternative)
-        pure (makeExpressionBlockValue
-          (closeExpressionBlock
-            (closureResolver scope)
-            declarations
-            yielded))
-    capturedBlockDeclarations block = case stripSyntaxBoundary block of
-      AtlasMap entries -> traverse capturedDeclaration entries
-      MapSequence entries -> traverse capturedDeclaration entries
-      entry -> pure <$> capturedDeclaration entry
-    capturedDeclaration entry = maybe
-      (Left (FunctionEvaluationFailed NoApplicableFunctionAlternative))
-      Right
-      (dependentDeclaration entry)
     interpretDependentArgumentName nameExpression typeAnnotation =
       case literalIdentifierName nameExpression of
         Just (SimpleIdentifierString identifierString) ->
@@ -1763,11 +1753,25 @@ evaluateReferencedDeclarationBranch
 evaluateReferencedDeclarationBranch reduction scope resolving reference = do
   selected <- maybe (Left (FunctionEvaluationFailed NoApplicableFunctionAlternative))
     Right (resolveDeclarationBranchReference reference scope)
+  evaluateSelectedDeclarationBranch reduction resolving reference selected []
+
+evaluateSelectedDeclarationBranch
+  :: ReductionContext
+  -> ResolutionStack
+  -> DeclarationBranchReference Expression
+  -> ScopedDependentDeclarationBranch
+  -> [Maybe InterpretedValue]
+  -> Either InterpretingError InterpretedValue
+evaluateSelectedDeclarationBranch reduction resolving reference selected targets = do
   let scoped = scopedDependentDeclarationBranchDeclaration selected
       branch = scopedDependentDeclarationBranchValue selected
       familyCaptured = scopedDependentDeclarationFamilyScope scoped
       source = DeclarationBranchExpression reference
-      prepare = prepareDependentDeclarationBranch reduction familyCaptured resolving
+      prepare = prepareDependentDeclarationBranchWith
+        (\index expression -> case drop (fromIntegral index) targets of
+          Just target : _ -> Right target
+          _ -> evalInScopeWith (scopeChildEvaluationIdentity index familyCaptured)
+            reduction familyCaptured resolving expression)
         (dependentDeclarationBranchTemplate branch)
   case scopedDependentDeclarationValue scoped of
     Just declaration -> do
@@ -2199,42 +2203,10 @@ prepareDependentDeclarationBranch
   -> ResolutionStack
   -> NonEmpty (StringTemplateInterpolation Expression)
   -> Either InterpretingError PreparedDependentDeclaration
-prepareDependentDeclarationBranch reduction captured resolving parts = do
-  (evaluatedCaptures, segments) <- prepareParts 0 parts
-  pure (PreparedDependentDeclaration evaluatedCaptures
-    (makeEvaluatedStringTemplate segments))
-  where
-  prepareParts index
-      (StringTemplateInterpolation value :| remaining) = do
-    (capture, nextIndex, segment) <- preparePart index value
-    (captures, segments) <- prepareRemaining nextIndex remaining
-    pure (capture <> captures, segment :| segments)
-  prepareRemaining _ [] = Right ([], [])
-  prepareRemaining index
-      (StringTemplateInterpolation value : remaining) = do
-    (capture, nextIndex, segment) <- preparePart index value
-    (captures, segments) <- prepareRemaining nextIndex remaining
-    pure (capture <> captures, segment : segments)
-  preparePart index value =
-    case value of
-      AsciiStringLiteral literal ->
-        Right ([], index, EvaluatedStringTemplateLiteral literal)
-      _ -> do
-        capture <- evaluateCapture index (captureDescriptor value)
-        pure
-          ( [capture]
-          , index + 1
-          , EvaluatedStringTemplateCapture
-              index
-              (preparedDependentSlotTarget capture)
-              (preparedDependentSlotPositionalDomain capture)
-          )
-  evaluateCapture index (DependentSlot name expressionValue) = do
-    schema <- evalInScopeWith (scopeChildEvaluationIdentity index captured)
-      reduction captured resolving expressionValue
-    pure (prepareDependentSlot
-      (simpleIdentifierStringText <$> name)
-      schema)
+prepareDependentDeclarationBranch reduction captured resolving =
+  prepareDependentDeclarationBranchWith (\index ->
+    evalInScopeWith (scopeChildEvaluationIdentity index captured)
+      reduction captured resolving)
 
 selectPreparedDeclaration
   :: (EvaluatedStringTemplate

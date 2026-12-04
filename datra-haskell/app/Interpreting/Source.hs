@@ -13,7 +13,7 @@ import DatraLanguage.AST (Expression)
 import DatraTypes.Module
 import DatraTypes.Module.Source
 import DatraTypes.Scope (Scope)
-import Evaluation.Expression (syntaxExpressionType)
+import Evaluation.Expression (syntaxEvaluator)
 import Evaluation.Module (installPreparedModules)
 import Parsing (parseDatraRawLocatedWithSourceName)
 import StandardLibrary (standardLibraryScope)
@@ -43,6 +43,6 @@ rewriteDatraSourceInScope
   -> Either ParseFailure (Located Expression)
 rewriteDatraSourceInScope scope raw = do
   rewritten <- Bifunctor.first SyntaxRewriteParseFailure
-    (rewriteResourceSyntaxLocated syntaxExpressionType scope raw)
+    (rewriteResourceSyntaxLocated syntaxEvaluator scope raw)
   pure rewritten
 
