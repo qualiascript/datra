@@ -20,6 +20,7 @@ import Evaluation.Error
   , InterpretingError (AtlasMapFederationOperationUndecidable)
   )
 import Evaluation.Federation (requireFederationDecision)
+import Evaluation.Specification.Composition (decideStringNameOverlap)
 import Evaluation.Specification.Decision
 import Evaluation.TypeFamily
   ( TypeFamilyOperations (decideTypeFamilySubfederation)
@@ -61,7 +62,7 @@ identifierNameDisjointness candidate value =
         dependency@DependentArgumentDependency {} ->
           case evaluatedIdentifierNameFederation identifier of
             Just names -> fromDecision
-              (decideValueSubfederation (makeAsciiString candidate) names)
+              (decideStringNameOverlap (makeAsciiString candidate) names)
             Nothing
               | interpretedValueHasTotalMap underlying ->
                   if identifierDependencyStringFor dependency
@@ -73,7 +74,7 @@ identifierNameDisjointness candidate value =
             underlying = evaluatedIdentifierUnderlying identifier
     fromDecision decision =
       case decision of
-        DecisionProved () -> IdentifierNameOverlap
+        DecisionProved _ -> IdentifierNameOverlap
         DecisionRefuted -> IdentifierNameDisjoint
         DecisionUndecidable -> IdentifierNameDisjointnessUndecidable
 

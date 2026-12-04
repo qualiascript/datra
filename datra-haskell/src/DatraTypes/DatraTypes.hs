@@ -161,6 +161,8 @@ module DatraTypes
   , templateValue
   , concreteStringValue
   , finiteStringFederationMembers
+  , StringFederationOverlap (..)
+  , decideStringNameOverlap
   , stripOuterIdentifierValue
   , stripOuterIdentifierType
   , evalValues
@@ -392,7 +394,8 @@ import Evaluation.Optional
   , optionalPresentType
   , optionalUnderlying
   )
-import Evaluation.Specification.String (finiteStringFederationMembers)
+import Evaluation.Specification.Composition (decideStringNameOverlap)
+import Evaluation.Specification.String (StringFederationOverlap (..), finiteStringFederationMembers)
 import Evaluation.ToString
   ( concreteStringValue
   , stringConversionIsIdentity

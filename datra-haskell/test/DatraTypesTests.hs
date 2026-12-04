@@ -142,7 +142,7 @@ import Hedgehog.Range qualified as Range
 import qualified NumericalOperators as Numeric
 import Test.Tasty (TestTree, defaultMain, testGroup)
 import Test.Tasty.Hedgehog (testProperty)
-import Test.Tasty.HUnit (assertBool, assertEqual, testCase)
+import Test.Tasty.HUnit (assertBool, assertEqual, assertFailure, testCase)
 
 main :: IO ()
 main = defaultMain testTree
@@ -158,6 +158,8 @@ testTree =
         , testCase "diagnostics" testDiagnostics
         , testCase "generic identifier disjointness"
             testGenericIdentifierDisjointness
+        , testCase "string name intersection retains typed evidence"
+            testStringNameOverlap
         , testCase "collection length disjointness"
             testCollectionLengthDisjointness
         , testCase "evaluation boundary" testEvaluationBoundary
@@ -750,6 +752,35 @@ testGenericIdentifierDisjointness = do
   assert "an open family without an all-fibre name proof stays undecidable"
     (Types.identifierNameDisjointness "T" opaque
       == Types.IdentifierNameDisjointnessUndecidable)
+
+testStringNameOverlap :: IO ()
+testStringNameOverlap = do
+  first <- expectRight "construct first name" (Types.asciiStringValue "item 1")
+  shared <- expectRight "construct the shared name" (Types.asciiStringValue "item 2")
+  other <- expectRight "construct a separate name" (Types.asciiStringValue "other 2")
+  finite <- expectRight "construct the finite name federation" (Types.eitherValue first shared)
+  case Types.decideStringNameOverlap finite shared of
+    Types.DecisionProved overlap ->
+      assertEqual "the intersection carries a shared string" "item 2"
+        (Types.overlappingString overlap)
+    _ -> assertFailure "expected concrete membership evidence on both sides"
+  case Types.decideStringNameOverlap other finite of
+    Types.DecisionRefuted -> pure ()
+    _ -> assertFailure "expected disjoint finite images"
+  prefix <- expectRight "construct prefix" (Types.asciiStringValue "item ")
+  otherPrefix <- expectRight "construct incompatible prefix" (Types.asciiStringValue "idea ")
+  character <- expectRight "construct the character type" Types.charTypeValue
+  let characters = Types.coalizeValue (Types.listTypeValue character)
+  open <- expectRight "construct first open image" (Types.concatenateValues prefix characters)
+  openOther <- expectRight "construct second open image" (Types.concatenateValues otherPrefix characters)
+  assert "the prefixed character image has no finite enumeration"
+    (Types.finiteStringFederationMembers open == Nothing)
+  case Types.decideStringNameOverlap open openOther of
+    Types.DecisionRefuted -> pure ()
+    _ -> assertFailure "incompatible prefixes should separate these open images"
+  case Types.decideStringNameOverlap Types.anyTypeValue Types.anyTypeValue of
+    Types.DecisionUndecidable -> pure ()
+    _ -> assertFailure "missing image evidence should leave the decision open"
 
 testCollectionLengthDisjointness :: IO ()
 testCollectionLengthDisjointness = do

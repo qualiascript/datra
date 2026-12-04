@@ -5,6 +5,7 @@
 -- and expansions.
 module Evaluation.Specification.Composition
   ( selectFederationMember
+  , decideStringNameOverlap
   ) where
 
 import AtlasMapFederationExpression
@@ -33,11 +34,18 @@ import Evaluation.Specification.Federation
   ( selectAtomicFederationMember
   )
 import Evaluation.Specification.String
-  ( selectStringFederationMember
+  ( StringFederationOverlap
+  , decideStringFederationOverlap
+  , selectStringFederationMember
   , valueProducesStrings
   )
 import Evaluation.TypeFamily.Primitive qualified as Primitive
 import Evaluation.Value
+
+-- | Name images use the same concrete membership evidence as specification.
+decideStringNameOverlap
+  :: InterpretedValue -> InterpretedValue -> Decision StringFederationOverlap
+decideStringNameOverlap = decideStringFederationOverlap selectFederationMember
 
 -- | Select a total source map from any target federation. Atomic targets are
 -- delegated to the leaf rule table; this module only supplies structural

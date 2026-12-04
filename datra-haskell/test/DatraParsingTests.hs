@@ -1446,10 +1446,11 @@ testDelegatedBlockCapture = do
     yielded <- executeBlock scope value
     assertEqual "the forwarded declarations bind inside the forwarded yield"
       (Right "\"forwarded\"") (canonicalValueText yielded)
-  run (fixture ["    yield (delegate yield \"omitted\")"]) $ \value -> do
+  mapM_ (\invocation -> run (fixture ["    yield (" <> invocation <> ")"]) $ \value -> do
     yielded <- executeBlock scope value
-    assertEqual "an omitted block forwards an empty map in the same named slot"
-      (Right "\"omitted\"") (canonicalValueText yielded)
+    assertEqual "an omitted or written empty block forwards through the same named slot"
+      (Right "\"empty\"") (canonicalValueText yielded))
+    ["delegate yield \"empty\"", "delegate () yield \"empty\""]
   run (delegate "(begin yield x)") $ \value -> do
     yieldedBlock <- executeBlock scope value
     yielded <- executeBlock scope yieldedBlock

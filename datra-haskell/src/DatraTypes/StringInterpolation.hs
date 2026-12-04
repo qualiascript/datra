@@ -118,6 +118,9 @@ literalExpressionPattern = LiteralExpressionPattern . foldMap part
       case expressionValue of
         AsciiStringLiteral literal ->
           [LiteralExpressionPatternLiteral literal]
+        -- TODO: Audit the special handling of `?` in string templates.
+        -- Check whether the evaluated schema can own omission while
+        -- preserving the difference between an absent part and an empty slot.
         _ -> case captureDescriptor expressionValue of
           slot@(DependentSlot _ (OptionalType _)) ->
             [LiteralExpressionPatternOptionalCapture (TargetCapture slot)]

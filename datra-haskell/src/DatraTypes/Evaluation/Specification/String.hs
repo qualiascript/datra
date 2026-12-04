@@ -4,11 +4,15 @@ module Evaluation.Specification.String
   , valueProducesStrings
   , selectStringFederationMember
   , finiteStringFederationMembers
+  , StringFederationOverlap (..)
+  , decideStringFederationOverlap
   ) where
 
 import AtlasMapFederationExpression
   ( AtlasMapFederationExpression (..)
   )
+import Data.List (isPrefixOf, isSuffixOf)
+import Evaluation.Construction (makeAsciiString)
 import Evaluation.Specification.Decision (Decision (..), decideAny)
 import Evaluation.Value
 
@@ -64,9 +68,62 @@ finiteStringFederationMembers value = case interpretedForm value of
     suffixes <- finiteStringFederationMembers right
     pure [prefix <> suffix | prefix <- prefixes, suffix <- suffixes]
   TemplateForm underlying -> finiteStringFederationMembers underlying
-  _ -> case interpretedSemanticResult value of
-    CanonicalAsciiString text -> Just [text]
-    _ -> Nothing
+  _ -> pure <$> literalString value
+
+data StringFederationOverlap = StringFederationOverlap
+  { overlappingString :: String
+  , leftStringMember :: EvaluatedAtlasMapFederationMember
+  , rightStringMember :: EvaluatedAtlasMapFederationMember
+  }
+
+-- | Decide whether the intersection has a member. Exhausting a proved finite
+-- side establishes disjointness. Open images can also be separated by
+-- incompatible required prefixes or suffixes.
+decideStringFederationOverlap
+  :: SelectMember
+  -> InterpretedValue
+  -> InterpretedValue
+  -> Decision StringFederationOverlap
+decideStringFederationOverlap selectMember left right
+  | incompatible isPrefixOf requiredPrefix || incompatible isSuffixOf requiredSuffix =
+      DecisionRefuted
+  | Just keys <- finiteStringFederationMembers left = decideAny (map proveShared keys)
+  | Just keys <- finiteStringFederationMembers right = decideAny (map proveShared keys)
+  | otherwise = DecisionUndecidable
+  where
+    incompatible extends affix =
+      let leftAffix = affix left
+          rightAffix = affix right
+      in not (extends leftAffix rightAffix || extends rightAffix leftAffix)
+    proveShared key =
+      let concrete = makeAsciiString key
+      in case (selectMember concrete left, selectMember concrete right) of
+        (DecisionProved leftMember, DecisionProved rightMember) ->
+          DecisionProved (StringFederationOverlap key leftMember rightMember)
+        (DecisionRefuted, _) -> DecisionRefuted
+        (_, DecisionRefuted) -> DecisionRefuted
+        _ -> DecisionUndecidable
+
+requiredPrefix :: InterpretedValue -> String
+requiredPrefix value = case interpretedForm value of
+  ConcatenatedMapForm left right -> case literalString left of
+    Just literal -> literal <> requiredPrefix right
+    Nothing -> requiredPrefix left
+  TemplateForm underlying -> requiredPrefix underlying
+  _ -> maybe [] id (literalString value)
+
+requiredSuffix :: InterpretedValue -> String
+requiredSuffix value = case interpretedForm value of
+  ConcatenatedMapForm left right -> case literalString right of
+    Just literal -> requiredSuffix left <> literal
+    Nothing -> requiredSuffix right
+  TemplateForm underlying -> requiredSuffix underlying
+  _ -> maybe [] id (literalString value)
+
+literalString :: InterpretedValue -> Maybe String
+literalString value = case interpretedSemanticResult value of
+  CanonicalAsciiString literal -> Just literal
+  _ -> Nothing
 
 -- | Select a concrete string by traversing the retained string-federation
 -- expression. Concatenations are split only at the finitely many character

@@ -77,14 +77,12 @@ outcomes.
   `DeclarationBranchApplication` with one block slot and one yield slot.
   The focused regression verifies that evaluating the rewritten program and
   its canonical AST both export the two declarations through `this`.
-- In a separate delegated rule, merely writing `begin _b yield _e` in an
-  unused definition reaches candidate return observation. The native hook
-  sees `_b` as a raw declaration-list entry and rejects it. Ordinary fallback
-  can lower the phrase into nested applications of the identifier `begin`.
-  The full-library trace also saw an unresolved `def` entry in the outer
-  block and observations suspended on `let_body`. The speculative delegate
-  rejection has a reduced fixture. The full library's first causal blocker
-  still needs to be established.
+- A source rule forwards `_b` and `_e` through a selected native `begin`
+  in both rewritten source and canonical AST execution. An unused forwarding
+  definition leaves the invocation deferred. The named `_Block?` slot carries
+  `()` when omitted, while a block-producing `_e` remains an expression
+  until execution. The full library's first causal blocker still needs to be
+  established.
 
 Separate structural `ExpressionBlock` fixtures also verify that constructing
 `this` and selecting a literal sibling succeed with an unused failing body
@@ -99,7 +97,7 @@ Supply the ordinary `datra` declaration in these probes because
 
 | Focused gate | Current result |
 | --- | --- |
-| Declaration branch operations, generic syntax, normalization, and rewrite-stack transitions | 43/43, including all 36 stack cases. Covers structural capture extents, rejected operand grouping, residual arguments and logical lines, lexical branch and capture-schema selection, one return observation on publication, nested `begin`, same-head providers, and the host-backed `Std` module. |
+| Declaration branch operations, generic syntax, normalization, and rewrite-stack transitions | 44/44, including all 37 stack cases. Covers structural capture extents, rejected operand grouping, residual arguments and logical lines, lexical branch and capture-schema selection, one return observation on publication, nested `begin`, supplied and omitted forwarded captures, same-head providers, and the host-backed `Std` module. |
 | Nested generic construction, domain ownership, scope protection, strict imports, and module preparation | 39/39. Includes named row absence versus failure, aliases targeting one slot, protected `^` results, and contextual depth through `with`. |
 | Shared diagnostic and identifier-name decisions | 2/2. |
 | Structural closure collection | 17/17. Includes distinct scopes and slots, contextual recursion, paired surface and private contextual names, and source-order capture. |
@@ -242,17 +240,14 @@ show where those boundaries still leak.
   its concrete value to the argument consumer. Ordinary identifier
   applications still use lexical access and its strict-import and protected
   shadowing checks.
-- Trace `begin _b yield _e` from source implementation selection through
-  `makeDeclarationFamilyFunction` and `evaluateDependentDeclarationPayload`.
-  The latter installs actual named argument bindings at invocation. Establish
-  how the implementation forwards structural captures and where deferred
-  checking belongs. `prepareSyntaxCapture` currently wraps a bare `_b` as
-  `AtlasMap [IdentifierReference "_b"]`, which
-  `capturedBlockDeclarations` expects to contain actual declarations.
-  Preserve template-local names during sibling capture matching. Test a
-  declared forwarding rule with a supplied block, an omitted optional block,
-  a scalar `_e`, and a block-producing `_e`. Include an unused forwarding
-  definition to expose an eager demand at rewrite or family discovery.
+- Source `begin _b yield _e` binds the template names only in its
+  implementation. Rewrite selection can retain the host branch before the
+  named captures are supplied. Invocation uses the prepared slot schemas and
+  retains structural bindings with their caller scopes. Native `begin` and
+  the stdlib rule both declare `%(_b : _Block?)`. The existing structural
+  matcher retains one slot and supplies `()` for an omitted block. Test an
+  unused delegate, a supplied block, omission, and scalar and block-producing
+  yields through source and canonical AST execution.
 - Re-run the bounded production command after each boundary fix. Distinguish
   a raw or unfinished `def` entry from an actual need for `let_body`. Use
   reduced fixtures to audit `val`, `do`, generic declarations, and recursive
