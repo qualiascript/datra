@@ -58,6 +58,11 @@ show where those boundaries still leak.
   `NamedMapView` is a value projection. Constructing `this` attaches capabilities
   productively, without walking a manifest, evaluating unrelated schemas, or
   running implementations. Shadowing consistency compares semantic results.
+- **Names are disjoint within a declaration block.** Admission compares the
+  accepted string federations of distinct declarations in the same block.
+  Two declarations overlap if they accept the same concrete string. An
+  overlap or an undecided disjointness check is rejected through the same
+  overlap diagnostic. Ordinary lexical precedence still applies across blocks.
 - **Evaluation and execution have separate entry points.** Ordinary lookup,
   application, closure collection, and rendering preserve block values.
   Explicit resource execution, module preparation, and each direct
@@ -127,16 +132,15 @@ a regression can be attributed to one boundary.
   conflating exhaustion with ambiguity.
   [Expression.hs](../app/Evaluation/Expression.hs#L1690)
 - Prepare a finite ordered selection carrying a key, the validated capture
-  witness, and its source position wherever order requires it. For a finite
-  family an exhaustive pass can establish membership, order, and collision
-  evidence once. For a transfinite family, invert each finite key through
-  supported capture operations, recover its position structurally, and order
-  the selected keys using the existing `foliageMapRankOf`. Extend the existing
-  ordinal family behind the necessary position-recovery operation. Preserve
-  witness distinctions and reuse its sum and product structure. A family
-  without the required inverse reports a typed unsupported capability. A
-  disproved key is a non-match. Multiple valid matches follow the existing
-  ambiguity contract after characterization tests pin it down.
+  witness, and its source position wherever order requires it. Use the proved
+  name insertion's inverse for each candidate string in both finite and
+  transfinite families. The inverse returns no witness or exactly one valid
+  capture tuple. Recover its position structurally and order the finite
+  selection with `foliageMapRankOf`. Reuse the ordinal family's sum and product
+  structure. Exhaustive finite decisions may build inverse tables during
+  proof construction. A family supplies its inverse before lookup can use it.
+  A missing witness is a non-match. Collisions between providers use the
+  shared overlap diagnostic described in step 3.
   [OrdinalIndexedFamily.hs](../src/DatraTypes/Evaluation/OrdinalIndexedFamily.hs) ·
   [FoliageMap.hs](../src/DatraTypes/FoliageMap.hs)
 - Derive row count and indexing from the same selection. Keep declaration
@@ -147,7 +151,7 @@ a regression can be attributed to one boundary.
   concrete string query to reach a dependent name.
 - Test zero matches, a finite product and out-of-range requests, sparse
   transfinite keys in existing Cantor-diagonal order, a key with no valid
-  witness in an infinite family, genuine ambiguity, and a well-formed row
+  witness in an infinite family, overlapping providers, and a well-formed row
   whose payload fails only on access. Exercise the checked access path
   through the normal evaluator. The existing foliage-order test uses
   `runProgram`, so add a stdlib-free equivalent with evaluated capture domains.
@@ -183,14 +187,16 @@ counts as a `val` blocker.
 - `canonicalCaptureCandidates` calls `evalValues`, which renders a non-string
   target through `toStringValue`, specifies the input against the resulting
   template, and renders the prepared value again for equality. It also
-  maps most failures to an empty list. Give evaluated capture domains a
-  typed text inverse built from existing structural specification and
-  federation operations. Keep match, refutation, ambiguity, unavailable
-  capability, and execution failure distinguishable until selection has
-  enough evidence to decide. Let the existing concrete-string projection
-  handle actual strings. Preserve `evalValues` behavior at its own callers
-  during the cutover and migrate its remaining render-backed decoding only
-  after equivalent structural behavior is covered.
+  maps most failures to an empty list. Cut `matchEvaluatedTemplate` over to
+  the proved inverse of the complete branch name insertion, using structural
+  specification and federation operations to construct that proof. Move any
+  necessary segmentation evidence into construction. Once the insertion is
+  proved, recovering two distinct capture tuples for one string is excluded
+  by the proof. A collision found during construction refutes the proposed
+  insertion. Keep unproved capabilities and execution failures distinct from
+  a proved inverse returning no witness. Remove `canonicalCaptureCandidates`
+  after its callers move to that inverse. Preserve `evalValues` behavior at
+  its other callers until equivalent structural decoding is covered.
   [Eval.hs](../src/DatraTypes/Evaluation/Eval.hs) ·
   [Template.hs](../app/Evaluation/Expression/Template.hs)
 - Make branch preparation the authority for capture schema, positional
@@ -209,16 +215,12 @@ counts as a `val` blocker.
   [Value.hs](../src/DatraTypes/Evaluation/Value.hs#L1030)
 - `canonicalDeclarationDescriptorText` renders capture schemas into lookup
   keys. Keep descriptor selection structural, keyed by the prepared
-  declaration and branch. Characterize text lookup of descriptors, including
-  precedence over concrete matches and collisions between branches, then map
-  any supported textual spelling at the lookup boundary. A renderer becoming
-  unavailable or changing spelling must never alter branch identity or stop
-  an unrelated branch from resolving. Reuse one selector for contains,
-  named access, and ordinal access where their contracts agree. Build a
-  selected callable or native branch on demand. The current source projection
-  builds per-branch evaluated descriptors and can demand capture-free
-  implementations during family enumeration. Keep complete declaration
-  enumeration and value projection distinct through the existing family.
+  declaration and branch. Build a selected callable or native branch on
+  demand. Reuse one selector for contains, named access, and ordinal access
+  where their contracts agree. The current source projection builds per-branch
+  evaluated descriptors and can demand capture-free implementations during
+  family enumeration. Keep complete declaration enumeration and value
+  projection distinct through the existing family.
   [Expression.hs](../app/Evaluation/Expression.hs#L2182) ·
   [Expression.hs](../app/Evaluation/Expression.hs#L2320) ·
   [Expression.hs](../app/Evaluation/Expression.hs#L2600)
@@ -229,6 +231,91 @@ counts as a `val` blocker.
   exist. Cover ordinary capture-free `val` and presentation-independent
   shadowing during this refactor.
   [Dependent declaration injectivity](DEPENDENT_DECLARATION_INJECTIVITY.md)
+
+#### Block admission and the shared overlap diagnostic
+
+1. Give `prepareDependentDeclarationBranches` access to the proved name
+   insertion for each branch and use its image as the accepted string
+   federation. Combine the branch images into the declaration's accepted
+   federation. Use this evidence in `matchEvaluatedTemplate`,
+   `selectPreparedBranch`, and ordered lookup in `selectTemplateLookupKeys`.
+   Keep AST capture preparation in `prepareCapture` for already parsed syntax.
+   Remove the rendered keys from `canonicalDeclarationDescriptorText` from
+   semantic selection. `identifierExpressionMatchingBranches` can filter
+   impossible candidates where that is sound, but its skeleton match cannot
+   establish semantic membership or disjointness.
+   [Expression.hs](../app/Evaluation/Expression.hs#L2322) ·
+   [Template.hs](../app/Evaluation/Expression/Template.hs#L42) ·
+   [Lookup.hs](../app/Evaluation/Expression/Lookup.hs#L72) ·
+   [Capture.hs](../app/SyntaxRewriting/Capture.hs#L19)
+2. Implement a shared string-federation disjointness decision alongside
+   `selectStringFederationMember`. Return proof of disjointness, a shared
+   string with evidence of membership on each side, or an undecided result.
+   A literal against a family uses concrete membership. A finite side can
+   be checked exhaustively. Transfinite comparisons need terminating
+   structural rules over the actual string federations. Keep all three
+   results until the admission decision. The Boolean result used by
+   `makeEitherValue` and the template priority in
+   `decideSyntaxFunctionAlternatives` cannot establish this invariant.
+   [Specification/String.hs](../src/DatraTypes/Evaluation/Specification/String.hs#L53) ·
+   [Either.hs](../src/DatraTypes/Evaluation/Either.hs#L32)
+3. Check each declaration against earlier declarations in the same lexical
+   block through `Evaluation.Scope.DependentDeclarations`. Share admission
+   between rewrite and runtime. Resolve each head in its lexical environment
+   with the existing source-order and block-wide `let` visibility. Treat
+   predeclaration and publication of one declaration as the same occurrence.
+   Report conflicts between distinct declarations even when their ASTs or
+   implementations are equal or the shared name is never requested.
+   `publishDependentDeclaration`, `predeclareDependentDeclarationLets`, and
+   `buildDeclarationScope` must cooperate so publication cannot overwrite a
+   duplicate and direct canonical-AST execution cannot bypass the check.
+   Demand the name federations and leave the implementations lazy.
+   [Scope/DependentDeclarations.hs](../app/Evaluation/Scope/DependentDeclarations.hs#L26) ·
+   [Expression.hs](../app/Evaluation/Expression.hs#L1840)
+4. Replace `OverlappingDependentDeclarations` and `NamedFieldAmbiguous`
+   with one shared typed overlap error and one diagnostic. Both a proved
+   overlap and an undecided comparison reject admission through that error.
+   Include the conflicting providers and a concrete string when one is
+   proved. For an undecided comparison, say that disjointness could not be
+   established. Carry the same typed cause through syntax and interpretation
+   wrappers. Route `resolveIdentifierAccess`, `dependentDeclarationMemberByName`,
+   `namedAccessValue`, and `appendNamedMapProjections` through the same
+   conflict handling. Determine distinct matching members by name before
+   demanding the unique member's payload. Ordinary maps can still expose
+   the conflict during named access. Preserve existing `AmbiguousStrictImport`
+   timing and local precedence.
+   [Application.hs](../src/DatraLanguage/Diagnostics/Application.hs#L54) ·
+   [Error.hs](../src/DatraTypes/Evaluation/Error.hs#L101) ·
+   [Expression.hs](../app/Evaluation/Expression.hs#L1653) ·
+   [Access.hs](../src/DatraTypes/Evaluation/Access.hs#L542) ·
+   [Value.hs](../src/DatraTypes/Evaluation/Value.hs#L935)
+5. During rewriting, `candidateReturn` should pass the selected
+   `ScopedDependentDeclarationBranch` and prepared captures directly to
+   evaluation. For canonical output, retain the structural head and its
+   branch discriminator in `DeclarationBranchReference`. Remove
+   `declarationReferenceOccurrence` and the same-head counting in
+   `scopeDependentDeclarationBranches`. `resolveDeclarationBranchReference`
+   should resolve the declaration through ordinary lexical precedence, then
+   select its recorded branch. Update `declarationBranchApplication`, the
+   canonical printer and reader, and their round-trip tests together. Carry
+   captured roots through the existing closure and import machinery. The
+   serialized reference still requires ordinary admission and preparation
+   of the selected declaration.
+   [SyntaxRewriting.hs](../app/SyntaxRewriting.hs#L223) ·
+   [Scope.hs](../app/Evaluation/Scope.hs#L80) ·
+   [AST.hs](../src/DatraLanguage/AST.hs#L223) ·
+   [StringInterpolation.hs](../src/DatraTypes/StringInterpolation.hs#L92) ·
+   [CanonicalParsing.hs](../app/CanonicalParsing.hs) ·
+   [Pretty.hs](../src/DatraLanguage/Pretty.hs)
+
+Test different heads sharing a concrete string, same-shaped templates with
+disjoint images, an undecided pair, and an unused overlap whose implementations
+would fail if forced. Test two map members matching one key, an admitted branch
+returning no match or its unique capture tuple, and source/canonical parity
+for shadowing, qualified imports, and closure capture. A test with one
+unprojectable declaration should check missing evidence at branch preparation.
+[DatraInterpretingTests.hs](../test/DatraInterpretingTests.hs#L1803) ·
+[ScopeTests.hs](../test/Datra/Interpreter/ScopeTests.hs#L367)
 
 #### Remaining evaluator audit
 
