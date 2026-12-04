@@ -217,12 +217,10 @@ dependentDeclarationIsValid declaration = applications == canonical
     canonical = filter (`elem` applications)
       [DeclarationVal, DeclarationDef, DeclarationLet]
 
--- | An occurrence of a declaration with this head in lexical lookup order,
--- followed by the ordinal of the selected alternative in that declaration.
+-- | A lexical declaration head and the ordinal of its selected alternative.
 -- The head is reference metadata, not an expression to evaluate.
 data DeclarationBranchReference expression = DeclarationBranchReference
   { declarationReferenceHead :: IdentifierExpression expression
-  , declarationReferenceOccurrence :: Natural
   , declarationReferenceBranch :: Natural
   }
   deriving (Eq, Ord, Show)

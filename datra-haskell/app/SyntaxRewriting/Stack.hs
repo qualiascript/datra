@@ -270,9 +270,9 @@ runRewriteStack operations initialEnvironment source =
       case candidateSearchPhase search of
         CandidatePrepared selected prepared captureRejections ->
           decidePreparedCandidate nodeId
-          (search { candidateSearchPhase = CandidateCapturing Nothing })
-          selected prepared captureRejections
-          stack machine
+            (search { candidateSearchPhase = CandidateCapturing Nothing })
+            (observeCandidateReturn selected) prepared captureRejections
+            stack machine
         CandidateCapturing frame -> captureCandidate nodeId search frame
           stack machine
 
@@ -366,17 +366,18 @@ runRewriteStack operations initialEnvironment source =
                   decidePreparedCandidate nodeId search selected prepared
                     captureRejections stack machine
 
-    decidePreparedCandidate nodeId search previousSelected prepared
+    observeCandidateReturn selected = selected
+      { selectedReturnObservation = stackCandidateReturn operations
+          (candidateContinuationScope (selectedContinuation selected))
+          (selectedStructuralCandidate selected)
+          (selectedCaptures selected)
+          (selectedTypingContext selected)
+      }
+
+    decidePreparedCandidate nodeId search selected prepared
         captureRejections stack machine =
           let candidateEnvironment = candidateContinuationScope
-                (selectedContinuation previousSelected)
-              candidate = selectedStructuralCandidate previousSelected
-              selected = previousSelected
-                { selectedReturnObservation = stackCandidateReturn operations
-                    candidateEnvironment candidate
-                    (selectedCaptures previousSelected)
-                    (selectedTypingContext previousSelected)
-                }
+                (selectedContinuation selected)
               preparedSearch = search
                 { candidateSearchPhase = CandidatePrepared selected prepared
                     captureRejections

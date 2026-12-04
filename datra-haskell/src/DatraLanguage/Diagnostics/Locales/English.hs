@@ -34,6 +34,7 @@ import Evaluation.Error
   , InterpretingError (..)
   , FunctionFailure (..)
   , ModuleEvaluationFailure (..)
+  , NameOverlap (..)
   , NamedAccessFailure (..)
   , MapLengthFailure (..)
   , OverloadFailure (..)
@@ -131,11 +132,7 @@ localizeSyntaxRewriteFailure failure = case failure of
     LocalizedMessage "bare skip application is ambiguous" []
   RewriteStackExhausted ->
     LocalizedMessage "syntax rewrite stack exhausted before completion" []
-  OverlappingDependentDeclarations earlier later ->
-    LocalizedMessage "dependent declarations overlap"
-      [ "earlier declaration: " <> earlier
-      , "later declaration: " <> later
-      ]
+  DeclarationAdmissionFailure reason -> localizeInterpretingError reason
   InvalidDependentDeclarationModifiers written correct ->
     LocalizedMessage "declaration modifiers are invalid"
       [ "written modifiers: " <> unwords written
@@ -220,6 +217,19 @@ localizeInterpretingError reason =
       LocalizedMessage "operation has no effect" []
     OverlappingBindings name ->
       LocalizedMessage "bindings overlap in the same scope" ["binding: " <> name]
+    OverlappingNames overlap ->
+      LocalizedMessage "names overlap"
+        ( let declarations =
+                case nameOverlapDeclarations overlap of
+                  Just (earlier, later) ->
+                    [ "earlier declaration: " <> renderSourceExpression earlier
+                    , "later declaration: " <> renderSourceExpression later
+                    ]
+                  Nothing -> []
+          in case nameOverlapWitness overlap of
+            Just name -> ("shared name: " <> name) : declarations
+            Nothing -> "could not establish that the names are disjoint" : declarations
+        )
     AmbiguousStrictImport name ->
       LocalizedMessage
         "strictly imported declarations are ambiguous"
@@ -400,8 +410,6 @@ localizeNamedAccessFailure failure =
   case failure of
     NamedFieldNotFound name ->
       LocalizedMessage "named field does not exist" ["field: " <> name]
-    NamedFieldAmbiguous name ->
-      LocalizedMessage "named field is ambiguous" ["field: " <> name]
     NamedFieldMapNotInspectable ->
       LocalizedMessage "field map cannot be inspected" []
     NamedAccessRequiresFiniteMap ->

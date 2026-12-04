@@ -239,7 +239,7 @@ import FoliageMap (FoliageMap, foliageMap, foliageMapPositionAt)
 import Evaluation.Error
   ( InterpretedValueKind (..)
   , InterpretingError (..)
-  , NamedAccessFailure (..)
+  , NameOverlap (..)
   )
 import Evaluation.DatraType
 import Evaluation.Value.Semantics
@@ -969,7 +969,7 @@ appendNamedMapProjections left right = NamedMapProjection
         (Nothing, member) -> Right member
         (member, Nothing) -> Right member
         (Just _, Just _) ->
-          Left (NamedAccessFailed (NamedFieldAmbiguous name))
+          Left (OverlappingNames (NameOverlap (Just name) Nothing))
 
 -- | Materialize the collection projection of a named namespace as an
 -- ordinary Atlas-map shell. This projection is the finite declaration

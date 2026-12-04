@@ -21,6 +21,8 @@ module StringInterpolation
 import DatraLanguage.DependentDeclaration
   ( DependentDeclarationBranch
   , dependentDeclaration
+  , dependentDeclarationBranchHead
+  , dependentDeclarationBranchOrdinal
   , dependentDeclarationBranchSimpleIdentifier
   , dependentDeclarationBranchTemplate
   , identifierExpressionBranches
@@ -91,17 +93,18 @@ declarationBranchMatcherPlan branch =
 -- do not change their transport representation.
 declarationBranchApplication
   :: DependentDeclarationBranch
-  -> DeclarationBranchReference Expression
   -> [Expression]
   -> Expression
-declarationBranchApplication branch reference captures = case captures of
+declarationBranchApplication branch captures = case captures of
   [] -> descriptor
   [capture] -> FunctionApplication descriptor capture
   _ -> FunctionApplication descriptor (AtlasMap captures)
   where
     descriptor = case dependentDeclarationBranchSimpleIdentifier branch of
       Just name -> IdentifierReference name
-      Nothing -> DeclarationBranchExpression reference
+      Nothing -> DeclarationBranchExpression
+        (DeclarationBranchReference (dependentDeclarationBranchHead branch)
+          (fromIntegral (dependentDeclarationBranchOrdinal branch)))
 
 literalExpressionPattern
   :: [StringTemplateInterpolation Expression]

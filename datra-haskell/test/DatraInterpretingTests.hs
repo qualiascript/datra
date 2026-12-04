@@ -4572,6 +4572,8 @@ testNamedAccess = do
   mapM_ (\(source, expected) ->
       expectSourceRejection source source (== NamedAccessFailed expected))
     [ ("{a:2;b:3}.missing", Types.NamedFieldNotFound "missing")
-    , ("{a:2;a:3}.a", Types.NamedFieldAmbiguous "a")
     , ("{}.a", Types.NamedFieldNotFound "a")
     ]
+  expectSourceRejection "overlapping named fields" "{a:2;a:3}.a" $ \case
+    Types.OverlappingNames overlap -> Types.nameOverlapWitness overlap == Just "a"
+    _ -> False

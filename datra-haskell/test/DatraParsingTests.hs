@@ -15,6 +15,7 @@ import DatraLanguage.AST
   , GenericBinderId (..)
   , GenericArgument (..)
   , GenericPolarity (..)
+  , DeclarationBranchReference (..)
   , SimpleIdentifierString (SimpleIdentifierString)
   , StringTemplateInterpolation (..)
   , pattern FunctionType
@@ -294,14 +295,12 @@ testDependentDeclarationBranchOperations = do
                 (TargetCapture (DependentSlot Nothing expressionCapture))
             ]))
         (declarationBranchMatcherPlan leftBranch)
-      let descriptor = MapAccess
-            (MapAccess
-              (Lookup (testStringTemplate leftTemplate))
-              (EllipsisNatural 0))
-            (EllipsisNatural 1)
-      assertEqual "dependent syntax applies its ordinary descriptor"
-        (FunctionApplication descriptor (ref "captured"))
-        (declarationBranchApplication leftBranch [ref "captured"])
+      let reference = DeclarationBranchExpression
+            (DeclarationBranchReference (dependentDeclarationHead declaration) 0)
+          application = declarationBranchApplication leftBranch [ref "captured"]
+      assertEqual "dependent syntax applies its selected branch"
+        (FunctionApplication reference (ref "captured")) application
+      assertAstRoundTrip "selected declaration branch" (renderExpression application)
     [] -> assertFailure "dependent declaration produced no branches"
 
   let simpleDeclaration = DependentDeclaration
@@ -339,11 +338,8 @@ testDeclarationOwnedRewriting = do
         }
       source = UnresolvedApplication [ref "left", ref "captured"]
       evaluate _ _ = Right anyTypeValue
-      expectedDescriptor = MapAccess
-        (MapAccess
-          (Lookup (testStringTemplate template))
-          (EllipsisNatural 0))
-        (EllipsisNatural 1)
+      expectedDescriptor = DeclarationBranchExpression
+        (DeclarationBranchReference (dependentDeclarationHead declaration) 0)
       expected = FunctionApplication expectedDescriptor (ref "captured")
   case publishDependentDeclaration
       (DeclarationExpression declaration)
@@ -353,7 +349,7 @@ testDeclarationOwnedRewriting = do
       Left failure -> assertFailure
         ("declaration-owned rewrite failed: " <> show failure)
       Right actual -> assertEqual
-        "rewriting applies the selected declaration descriptor"
+        "rewriting applies the selected declaration branch"
         expected actual
 
 testRewritePublicationOrder :: IO ()
@@ -676,7 +672,7 @@ testActualCaptureChildEffects = mapM_ assertTarget
                   expectedDescriptor actualDescriptor
                 case actualYielded of
                   FunctionApplication
-                      (MapAccess (MapAccess (Lookup _) _) _)
+                      (DeclarationBranchExpression _)
                       (IdentifierReference
                         (SimpleIdentifierString "1")) -> pure ()
                   _ -> assertFailure

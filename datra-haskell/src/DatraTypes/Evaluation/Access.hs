@@ -15,6 +15,7 @@ import Data.Bifunctor qualified as Bifunctor
 import Control.Monad (foldM)
 import Evaluation.Error
   ( InterpretingError (..)
+  , NameOverlap (..)
   , NamedAccessFailure (..)
   )
 import Evaluation.Access.Composition
@@ -545,7 +546,7 @@ namedAccessValue source name = do
   case selected of
     [] -> Left (NamedAccessFailed (NamedFieldNotFound name))
     [value] -> Right value
-    _ -> Left (NamedAccessFailed (NamedFieldAmbiguous name))
+    _ -> Left (OverlappingNames (NameOverlap (Just name) Nothing))
   where
     candidates value
       | SpecificationForm specification <- interpretedForm value =
@@ -590,7 +591,7 @@ namedAccessValue source name = do
           case targetFields of
             [] -> pure [originalField]
             [targetField] -> (:[]) <$> specifyValues originalField targetField
-            _ -> Left (NamedAccessFailed (NamedFieldAmbiguous name))
+            _ -> Left (OverlappingNames (NameOverlap (Just name) Nothing))
         _ -> Right projected
     positionalSpecificationCandidates specification =
       case naturalAtOrdinal (interpretedMapFinalOrderType targetMap) of

@@ -190,7 +190,6 @@ prettyOperator (DeclarationValue declaration) =
 prettyOperator (DeclarationBranchValue reference) =
   prettyCanonicalForm DeclarationBranchForm
     [ prettyOperator (identifierHeadValue (declarationReferenceHead reference))
-    , pretty (declarationReferenceOccurrence reference)
     , pretty (declarationReferenceBranch reference)
     ]
 prettyOperator (IdentifierReferenceValue (SimpleIdentifierString name)) =

@@ -5,7 +5,6 @@ module Evaluation.Scope
   , ScopedDependentDeclarationBranch
   , scopedDependentDeclarationBranchValue
   , scopedDependentDeclarationBranchDeclaration
-  , scopedDependentDeclarationBranchReference
   , scopeDependentDeclarationBranches
   , resolveDeclarationBranchReference
   , scopedIdentifierBranches
@@ -40,14 +39,12 @@ module Evaluation.Scope
 import DatraLanguage.AST
 import DatraLanguage.DependentDeclaration
   ( DependentDeclarationBranch
-  , dependentDeclarationBranchHead
   , dependentDeclarationBranchOrdinal
   , dependentDeclarationHeadBranches
   , identifierExpressionBranches
   )
 import DatraLanguage.IdentifierExpression (mapIdentifierExpression)
 import Data.List (find)
-import Data.Map.Strict qualified as Map
 import DatraTypes
 import DatraTypes.Contextual (emptyScopeContextualLevels)
 import DatraTypes.Scope
@@ -63,56 +60,44 @@ import Numeric.Natural (Natural)
 data ScopedDependentDeclarationBranch = ScopedDependentDeclarationBranch
   ScopedDependentDeclaration
   DependentDeclarationBranch
-  Natural
 
 scopedDependentDeclarationBranchValue
   :: ScopedDependentDeclarationBranch
   -> DependentDeclarationBranch
 scopedDependentDeclarationBranchValue
-    (ScopedDependentDeclarationBranch _ branch _) = branch
+    (ScopedDependentDeclarationBranch _ branch) = branch
 
 scopedDependentDeclarationBranchDeclaration
   :: ScopedDependentDeclarationBranch
   -> ScopedDependentDeclaration
 scopedDependentDeclarationBranchDeclaration
-    (ScopedDependentDeclarationBranch scoped _ _) = scoped
-
-scopedDependentDeclarationBranchReference
-  :: ScopedDependentDeclarationBranch
-  -> DeclarationBranchReference Expression
-scopedDependentDeclarationBranchReference
-    (ScopedDependentDeclarationBranch _ branch occurrence) =
-  DeclarationBranchReference
-    (mapIdentifierExpression normalizeExpression (dependentDeclarationBranchHead branch))
-    occurrence
-    (fromIntegral (dependentDeclarationBranchOrdinal branch))
+    (ScopedDependentDeclarationBranch scoped _) = scoped
 
 scopeDependentDeclarationBranches
   :: Scope
   -> [ScopedDependentDeclarationBranch]
-scopeDependentDeclarationBranches = branches Map.empty
+scopeDependentDeclarationBranches = concatMap branchesOf
   . concatMap dependentDeclarationLayerMembers . scopeDependentDeclarationLayers
-  where
-    branches _ [] = []
-    branches occurrences (scoped : remaining) =
-      map (\branch -> ScopedDependentDeclarationBranch scoped branch occurrence)
-        (dependentDeclarationHeadBranches headExpression)
-      <> branches (Map.insert normalizedHead (occurrence + 1) occurrences) remaining
-      where
-        headExpression = dependentDeclarationBindingHead (scopedDeclarationBinding scoped)
-        normalizedHead = mapIdentifierExpression normalizeExpression headExpression
-        occurrence = Map.findWithDefault 0 normalizedHead occurrences
+
+branchesOf :: ScopedDependentDeclaration -> [ScopedDependentDeclarationBranch]
+branchesOf scoped = map (ScopedDependentDeclarationBranch scoped)
+  (dependentDeclarationHeadBranches
+    (dependentDeclarationBindingHead (scopedDeclarationBinding scoped)))
 
 resolveDeclarationBranchReference
   :: DeclarationBranchReference Expression
   -> Scope
   -> Maybe ScopedDependentDeclarationBranch
-resolveDeclarationBranchReference reference =
-  find ((== normalized) . scopedDependentDeclarationBranchReference)
-    . scopeDependentDeclarationBranches
+resolveDeclarationBranchReference reference scope = do
+  scoped <- find ((== wantedHead) . normalizedHead)
+    (concatMap dependentDeclarationLayerMembers (scopeDependentDeclarationLayers scope))
+  find ((== declarationReferenceBranch reference) . branchNumber) (branchesOf scoped)
   where
-    normalized = reference { declarationReferenceHead =
-      mapIdentifierExpression normalizeExpression (declarationReferenceHead reference) }
+    normalizeHead = mapIdentifierExpression normalizeExpression
+    wantedHead = normalizeHead (declarationReferenceHead reference)
+    normalizedHead = normalizeHead . dependentDeclarationBindingHead . scopedDeclarationBinding
+    branchNumber = fromIntegral . dependentDeclarationBranchOrdinal
+      . scopedDependentDeclarationBranchValue
 
 scopedDependentDeclarationScope :: ScopedDependentDeclaration -> Scope
 scopedDependentDeclarationScope = scopedDeclarationCapturedScope

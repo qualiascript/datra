@@ -54,7 +54,7 @@ data CandidateRejectionReport = CandidateRejectionReport
 data SyntaxRewriteFailure
   = AmbiguousBareSkipApplication
   | RewriteStackExhausted
-  | OverlappingDependentDeclarations String String
+  | DeclarationAdmissionFailure InterpretingError
   | InvalidDependentDeclarationModifiers [String] [String]
   | ScopedSourceOpenFailed Expression InterpretingError
   | SyntaxPresentationFailed InterpretingError

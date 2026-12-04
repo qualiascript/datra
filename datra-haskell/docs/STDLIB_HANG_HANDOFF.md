@@ -1,5 +1,27 @@
 # Standard library hang and semantic-boundary refactoring plan
 
+## Refactoring goals
+
+- Fix the immediate preparation failure through the ordinary rewrite,
+  evaluation, and module boundaries. Trace the first diverging demand and
+  cover the repaired boundary with a fixture independent of the standard
+  library.
+- Delete stale paths as their replacements become usable. Audit each caller
+  of a duplicated selector, compatibility projection, or render-and-recover
+  path. Move the caller to the operation that owns the required structure or
+  evidence, then remove the superseded path in the same change. Preserve
+  independent behaviors and migrate their tests to the surviving path.
+- Break up `Evaluation.Expression` so it owns expression dispatch and
+  recursive evaluation. Give declaration preparation and projection, block
+  execution, function construction, and lexical resolution focused owners.
+  Move each responsibility with its surviving callers and keep the evaluator
+  import graph acyclic.
+- Prioritize the name inverse and declaration admission required by ordinary
+  lookup, matching, and capture recovery. Defer the implementation-image
+  inverse and canonical presentation for dependent `val` to separate work.
+  Keep its existing typed unsupported outcome where an operation actually
+  requires that proof.
+
 ## Baseline and intended outcome
 
 The December 4, 2026 audit covers commit `1e0b458`. The production CLI still
@@ -27,6 +49,10 @@ no CLI output. The same executable returned `"ok"` for
 filesystem reads after startup. `ast --no-std -i libs/std.datra` lacks the
 private host input installed by `prepareStandardLibrary` and fails at
 `datra`, so use an isolation harness that supplies the ordinary declaration.
+A bounded trace with structural declaration branch references reached
+`rewriteResourceSyntaxLocated` and timed out before generic resolution or
+`prepareModule`. Trace the rewrite demand before attributing this timeout
+to the dependent `val` gate in declaration-scope construction.
 [StandardLibrary.hs](../app/StandardLibrary.hs)
 
 | Focused gate | December 4 result |
@@ -66,6 +92,13 @@ show where those boundaries still leak.
 - **Each declaration has one proved name inverse.** The proof covers the
   whole declaration, including all alternatives. A string in its image
   recovers exactly one alternative and one valid capture tuple.
+- **A function domain owns its generic bindings.** An ordinary map or
+  argumentative map can contain `&` and `^` introductions. They bind only
+  when the map contributes to a function's domain. An introduction outside
+  an owning domain reaches `GenericIntroductionOutsideFunctionType`. Compare
+  generic and ordinary slot names in the same function scope by their accepted
+  string federations. Reuse the shared name-overlap diagnostic for proved
+  overlap and undecidable disjointness.
 - **Evaluation and execution have separate entry points.** Ordinary lookup,
   application, closure collection, and rendering preserve block values.
   Explicit resource execution, module preparation, and each direct
@@ -169,20 +202,14 @@ its insertion. In both cases the matcher and capturer must receive the inverse
 and its witness as evidence. A decimal parser or a successful renderer is
 insufficient evidence. A key outside a proved image is a non-match.
 
-The production trace completed raw parsing and host setup. During rewriting,
-the selected `begin` candidate was evaluated through a generated
-`FunctionApplication` over `MapAccess (MapAccess (Lookup (StringTemplate ...)) ...)`.
-That observation returned `InjectiveValueConstructionNotImplemented`, and
-rejection led back into repeated matching of the large application. An isolated
-probe with only the ordinary `datra` host installed reproduced the same error
-by evaluating the generated `begin` string template over `_Block?` and `_Expr`.
-It occurs during pointwise string conversion before named lookup. Invoke the
-selected branch using its prepared capture evidence. A branch reference that
-survives into the canonical AST must carry structural selection information
-and resolve through the ordinary lexical declaration system. That preserves
-canonical-AST execution without requiring a proof for a synthetic string image.
-Only an error caused by an operation that needs the actual insertion proof
-counts as a `val` blocker.
+Invoke a selected syntax branch using its prepared capture evidence. For
+example, `begin` consumes an optional structural `_Block` capture and an
+`_Expr` capture. Looking up the branch through a synthetic string template
+over those domains would demand a pointwise string insertion before ever
+reading the captures. A branch reference that survives into the canonical AST
+must carry structural selection information and resolve through the ordinary
+lexical declaration system. Only an error caused by an operation that needs
+the actual insertion proof counts as a `val` blocker.
 [StringInterpolation.hs](../src/DatraTypes/StringInterpolation.hs#L92) ·
 [SyntaxRewriting.hs](../app/SyntaxRewriting.hs#L223) ·
 [ToString.hs](../src/DatraTypes/Evaluation/ToString.hs)
@@ -227,12 +254,13 @@ counts as a `val` blocker.
   [Expression.hs](../app/Evaluation/Expression.hs#L2182) ·
   [Expression.hs](../app/Evaluation/Expression.hs#L2320) ·
   [Expression.hs](../app/Evaluation/Expression.hs#L2600)
-- Keep dependent `val` proof work in its own review. A supported capture codec
-  is evidence for recovering that capture. Admitting a dependent `val` also
-  requires independent name and implementation insertions with retained
-  witnesses. Preserve the documented unsupported outcome until both proofs
-  exist. Cover ordinary capture-free `val` and presentation-independent
-  shadowing during this refactor.
+- Build the ordinary declaration name inverse and defer the independent
+  implementation insertion and canonical presentation for dependent `val`.
+  A supported capture codec is evidence for recovering that capture. Admitting
+  a dependent `val` also requires both insertions with retained witnesses.
+  Preserve the documented unsupported outcome until both proofs exist. Cover
+  ordinary capture-free `val` and presentation-independent shadowing during
+  this refactor.
   [Dependent declaration injectivity](DEPENDENT_DECLARATION_INJECTIVITY.md)
 
 #### Block admission and the shared overlap diagnostic
@@ -540,13 +568,129 @@ declaration should check missing evidence at branch preparation.
   Test the difference between no row, failing row, and empty map.
   [Value.hs](../src/DatraTypes/Evaluation/Value.hs#L1025) ·
   [Value.hs](../src/DatraTypes/Evaluation/Value.hs#L1567)
-- Normalize indentation in `*.std` files to four spaces per nesting level,
-  with no tabs. This checkout has no tracked `*.std` files. Apply the same
-  rule to the current `libs/std.datra`, which has continuation lines at 14
-  spaces. Preserve line breaks and whitespace inside literals and templates.
+- Require four-space indentation per nesting level and spaces-only indentation
+  in `*.std` files and in the bundled `libs/std.datra`. This checkout has no
+  tracked `*.std` files, and `libs/std.datra` passes the indentation check.
+  Preserve line breaks and whitespace inside literals and templates.
   Check that formatting is idempotent and preserves the parsed structure,
   disregarding source locations. Keep the formatting diff separate from
   semantic changes. [std.datra](../libs/std.datra#L28)
+
+### 8. Repair nested generic construction and projection
+
+Use the function shape exercised by `public`. The outer call supplies the
+collection that bounds an inner generic, and the inner body can yield the
+selected member or an empty result. The generic regression fixture can
+use an ordinary named map and small values. The first failing operation
+still needs a stdlib-independent reproduction. The export integration tests
+should describe the retained declaration behavior independently of the shape
+of `_DeclarationEntry`.
+
+1. Build a fixture through the ordinary evaluator with a small collection of
+   named declaration entries. Construct the outer function, invoke it to
+   construct the inner generic, then demand a named or ordinal member of
+   the generic projection. Observe a result or typed failure at each step.
+   Include a body that fails if forced before member access, an inner bound
+   that refers to the outer argument, and a filtered entry that contributes
+   no member. Check the ordinary call as well as projection.
+2. Audit `createFunctionWithGenerics`, `createFunctionWithEvaluatedTypes`,
+   and `genericFunctionCoalizedMapView` together. The constructor currently
+   calls `genericFunctionCoalizedMapView` before returning the callable.
+   Establish what the callable needs for its domain and codomain, what
+   requires actual invocation witnesses, and what belongs to an explicit map
+   operation. Confirm that telescope evaluation uses the selected witness and
+   its lexical scope, and that `prepareProtectedDomain` and the codomain
+   handoff preserve existing generic protection rules.
+3. Use the existing prepared invocation for projected calls. Preserve the
+   source position and name separately from the selected entry value.
+   Audit the fallback from `coalizeNamedOrdinalMapView` to
+   `coalizeNamedMapView`, and the use of `mapMemberByName` for presence.
+   A filtered row can contribute no member, so test absence and failed
+   evaluation separately. Remove each duplicate invocation or fallback once
+   the remaining projection can supply its required evidence.
+4. Revisit the source definition of `public` once the declaration-entry
+   representation settles. Keep the isolated generic regression independent
+   of that definition. For module exports, filter through the existing
+   declaration family and retain the selected bindings and captures. Verify
+   that an exported declaration can use a private helper while an importer
+   cannot select the helper directly. For ordinary map filtering, cover
+   optional names, specification in both directions, and subfederation.
+   Record an earlier typed bootstrap dependency if it blocks the stdlib run.
+   [Expression.hs](../app/Evaluation/Expression.hs) ·
+   [StandardLibraryTests.hs](../test/Datra/Interpreter/StandardLibraryTests.hs#L211)
+
+### 9. Give generic binding one AST and evaluation path
+
+1. Make the function domain the single source of generic introductions.
+   Keep `&` and `^` structurally at the written locations in the domain and
+   derive one ordered telescope during domain preparation. Share the
+   identifier and annotation representation with ordinary dependent slots
+   where the contracts agree. Preserve `GenericIntroductionOutsideFunctionType`
+   for introductions in standalone maps, bodies, and codomains with no
+   owning domain. A nested function owns its own domain. Preserve supported
+   domain forms such as `Args (&_T :: IntLimit)` and the distinction between
+   ordered and argumentative maps. Ordinary domain annotations may refer to a
+   generic before its written introduction, while generic bounds see only
+   earlier generic bindings and ambient lexical scope.
+2. Retire `GenericBinderId` and the duplicate generic prefix in
+   `FunctionTypeExpression`. At present `resolveNewGenericFunctionType`
+   allocates global IDs, `resolveOwnedGenericDomain` discards them at written
+   introductions, and `prepareGenericExpression` rediscovers binders by name.
+   Resolve against the owning lexical telescope and carry the selected entry
+   through schema compilation, inference, invocation, and projection.
+   A position local to one prepared telescope can associate evidence with its
+   entry where the caller already carries that telescope. Use normal lexical
+   scope for references and shadowing. Replace the ID-based canonical prefix
+   with the structural domain and update both parsers, the printer, AST
+   traversal, and the round-trip tests together. Audit readers of the current
+   format for compatibility requirements before dropping the old encoding.
+3. Replace the simple-name restriction in `GenericArgument` and
+   `GenericArgumentBinder` with the ordinary structured identifier
+   representation and name evidence. Compare generic name federations against
+   one another and against the ordinary names that participate in function-type
+   scope. Reuse the declaration-admission disjointness procedure and report
+   both overlap and undecided disjointness through `OverlappingNames`.
+   Route `DuplicateGenericIdentifier`, `GenericIdentifierOverlap`, and
+   `GenericIdentifierDisjointnessUndecidable` through that shared diagnostic
+   and remove the superseded constructors, localization branches, and call
+   sites. Generalize `NameOverlap`'s declaration-specific context to carry two
+   structural name providers, including generic introductions and ordinary
+   slots, with a shared string when one is proved. Render their context in the
+   English and Romanian diagnostic formatters. Keep
+   `ForwardGenericBoundReference` for invalid bound dependencies. Check that
+   specification targets participate in name admission and that
+   subfederation operands introduce no names.
+4. Share telescope preparation, argument routing, and witness selection across
+   `&` and `^`. Preserve the existing optional-name and private-inference
+   roles. Resolve witness cardinality for family-valued names. The proposed
+   design treats two accepted names of one generic binder as ways to supply
+   the same witness slot. A call supplying both distinguishes that contract
+   from introducing one witness per admitted name. `prepareProtectedDomain`
+   introduces existential protection for `^`, while `&` inherits protection
+   from its bound. Keep protection on dependent parameters and preserve
+   `genericFunctionReturnHandoff` and closed-public-result checking.
+5. Remove the superseded routes as the callers move. Replace the ID
+   allocation and collection in `resolveGenericFunctionTypes`, the repeated
+   name lookup in `prepareGenericExpression` and
+   `compileParametersWithGenerics`, and `staticGenericDomain`'s
+   name-based rewriting with one prepared domain and scoped bound evaluation.
+   Consolidate the repeated bound walks across `validateGenericArgumentsExcept`,
+   `inferGenericArgument`, `prepareProtectedDomain`, and
+   `genericFunctionCoalizedMapView` wherever they have the same demand.
+   Use the same selected entry and prepared invocation for an ordinary call
+   and its projected rows.
+6. Test the same map syntax inside and outside a function domain, for both
+   map kinds and both polarities. Cover nested shadowing, earlier-bound
+   visibility, self and forward bound rejection, and source/canonical parity.
+   Cover distinct name families with a shared string, disjoint families,
+   and undecided disjointness through the shared diagnostic. Exercise a
+   protected witness, an argument or closure that could carry it out, a
+   permitted public result, and a mixed telescope where an `&` bound
+   inherits protection from an earlier `^`.
+   [FunctionType.hs](../src/DatraTypes/FunctionType.hs) ·
+   [FunctionArguments.hs](../src/DatraTypes/Evaluation/FunctionArguments.hs) ·
+   [Overload.hs](../src/DatraTypes/Evaluation/Overload.hs) ·
+   [GenericProtection.hs](../app/Evaluation/Scope/GenericProtection.hs)
 
 ## Expression evaluator module boundaries
 
@@ -562,7 +706,7 @@ dispatch module above its dependencies so the split introduces no import cycle.
 | Text lookup and row ordering | `Evaluation.Expression.Lookup` owns template selection and checked lazy rows. The expression dispatcher supplies name presence and resolution. The template module owns preparation shared by lookup and declaration branches. |
 | Declaration selection and lexical visibility | Extend `Evaluation.Scope.DependentDeclarations` with prepared-branch selection and complete-family opening. Give the name resolver a single selected-branch operation for `contains`, named selection, and ordinal selection where their demands agree. Delete the competing descriptor routes and lookup reconstruction as part of the move. Iterate on scope/frame construction in the existing scope modules. |
 | Block execution and contextual scope | Put execution of `ExpressionBlock` in its own evaluator and keep exactly one executor. Move the contextual declaration setup and lexical level access under `Evaluation.Scope`; leave `WithExpression` strict-peer composition at the scope boundary. The module loader calls the block executor and declaration-family opening directly. Keep an explicit scoped-evaluation operation available to the executor for evaluating the yield. |
-| Function evaluation and generics | `Evaluation.Function` owns ordinary application, including argument preparation, overload selection, invocation, and result checking. Move function creation into that boundary next, then extract telescope validation and witness inference once their common inputs are explicit. Share the selected invocation through ordinary application, native declaration application, and projected generic calls. Move the generic map projection with the witness selection that defines it. Keep its checked row access. |
+| Function evaluation and generics | `Evaluation.Function` owns ordinary application, including argument preparation, overload selection, invocation, and result checking. Move function creation into that boundary next, then extract telescope validation and witness inference once their common inputs are explicit. Share the selected invocation through ordinary application, native declaration application, and projected generic calls. Move the generic map projection with the witness selection that defines it. Verify the construction and projection split with the isolated nested-generic fixture. |
 | Structural closure and recursive identity | Keep collection in `Evaluation.Closure` and move its lexical resolver out of the expression dispatcher when actual declaration occurrence identity is available. Move the recursion detection with that resolver. Audit the name-plus-AST resolution key and the equality scan for function self before moving either. |
 | Specification diagnostics | Keep protected execution and operand interpretation at the expression boundary. Move typed mismatch recognition next to specification and subfederation decisions. Render diagnostic operands in the diagnostic layer. |
 

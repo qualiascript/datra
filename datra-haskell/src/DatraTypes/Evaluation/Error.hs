@@ -6,6 +6,7 @@ module Evaluation.Error
   , FunctionFailure (..)
   , ModuleEvaluationFailure (..)
   , NamedAccessFailure (..)
+  , NameOverlap (..)
   , MapLengthFailure (..)
   , OverloadFailure (..)
   , overloadFailureIsAmbiguous
@@ -14,6 +15,7 @@ module Evaluation.Error
   , AtlasMapFederationUncertainty (..)
   ) where
 
+import DatraLanguage.AST (Expression)
 import DatraOrdinal (Ordinal)
 import MapOperators.AccessOperator (AccessError)
 import Numeric.Natural (Natural)
@@ -100,9 +102,14 @@ data ModuleEvaluationFailure
 
 data NamedAccessFailure
   = NamedFieldNotFound String
-  | NamedFieldAmbiguous String
   | NamedFieldMapNotInspectable
   | NamedAccessRequiresFiniteMap
+  deriving (Eq, Show)
+
+data NameOverlap = NameOverlap
+  { nameOverlapWitness :: Maybe String
+  , nameOverlapDeclarations :: Maybe (Expression, Expression)
+  }
   deriving (Eq, Show)
 
 data MapLengthFailure
@@ -122,6 +129,7 @@ data InterpretingError
   | TemporaryCanonicalPresentationUnavailable InterpretedValueKind
   | OverloadError OverloadFailure
   | OperationHasNoEffect
+  | OverlappingNames NameOverlap
   | OverlappingBindings String
   | AmbiguousStrictImport String
   | InconsistentShadowing String

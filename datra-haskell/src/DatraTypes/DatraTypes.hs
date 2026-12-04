@@ -131,6 +131,7 @@ module DatraTypes
   , FunctionFailure (..)
   , ModuleEvaluationFailure (..)
   , NamedAccessFailure (..)
+  , NameOverlap (..)
   , MapLengthFailure (..)
   , OverloadFailure (..)
   , overloadFailureIsAmbiguous
@@ -329,6 +330,7 @@ import Evaluation.Error
   , MapLengthFailure (..)
   , ModuleEvaluationFailure (..)
   , NamedAccessFailure (..)
+  , NameOverlap (..)
   , OverloadFailure (..)
   , overloadFailureIsAmbiguous
   )

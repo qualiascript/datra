@@ -32,7 +32,6 @@ import DatraTypes.Scope
 import Evaluation.Scope
   ( extendImportedDependentDeclarations
   , scopeDependentDeclarationBranches
-  , scopedDependentDeclarationBranchReference
   , scopedDependentDeclarationBranchValue
   )
 import Evaluation.Scope.DependentDeclarations
@@ -104,7 +103,6 @@ prepareSelectedDeclarationApplication selected = PreparedExpansion
 candidateApplication :: StructuralCandidate -> [Expression] -> Expression
 candidateApplication candidate = declarationBranchApplication
   (scopedDependentDeclarationBranchValue branch)
-  (scopedDependentDeclarationBranchReference branch)
   where
     branch = structuralCandidateDeclarationBranch candidate
 
@@ -127,7 +125,7 @@ rewriteResourceSyntax
   -> Expression
   -> Either SyntaxRewriteFailure Expression
 rewriteResourceSyntax evaluate scope raw =
-  rewriteResourceSyntaxWithSpan evaluate Nothing scope raw
+  runRewriteExpression evaluate Nothing scope raw
 
 rewriteResourceSyntaxLocated
   :: SyntaxEvaluator
@@ -136,17 +134,8 @@ rewriteResourceSyntaxLocated
   -> Either SyntaxRewriteFailure (Located Expression)
 rewriteResourceSyntaxLocated evaluate scope
     (Located sourceSpan raw) =
-  Located sourceSpan <$> rewriteResourceSyntaxWithSpan
+  Located sourceSpan <$> runRewriteExpression
     evaluate (Just sourceSpan) scope raw
-
-rewriteResourceSyntaxWithSpan
-  :: SyntaxEvaluator
-  -> Maybe SourceSpan
-  -> Scope
-  -> Expression
-  -> Either SyntaxRewriteFailure Expression
-rewriteResourceSyntaxWithSpan evaluate sourceSpan scope raw =
-  runRewriteExpression evaluate sourceSpan scope raw
 
 runRewriteExpression
   :: SyntaxEvaluator

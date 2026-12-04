@@ -19,7 +19,6 @@ module Evaluation.Expression
 import Control.Monad (foldM)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
-import Data.Maybe (isJust)
 import DatraLanguage.DependentDeclaration
 import DatraTypes.Closure
 import DatraTypes.Contextual
@@ -28,6 +27,7 @@ import DatraTypes.Evaluation
 import DatraTypes.Resolution
 import DatraTypes.Scope
 import Evaluation.Closure
+import Evaluation.Expression.Block qualified as Block
 import Evaluation.Expression.Lookup (evaluateLookup)
 import Evaluation.Expression.Map
 import Evaluation.Expression.Protected
@@ -278,7 +278,7 @@ dependentDeclarationFamilyForScope reduction resolving entries =
             (_, Nothing) -> select selected remaining
             (Nothing, Just found) -> select (Just found) remaining
             (Just _, Just _) ->
-              Left (NamedAccessFailed (NamedFieldAmbiguous name))
+              Left (OverlappingNames (NameOverlap (Just name) Nothing))
     containsName name = anyMRight
       (\declaration -> dependentDeclarationContainsName
         reduction resolving declaration name)
@@ -301,12 +301,7 @@ dependentDeclarationFamilyValueForBindings bindings = do
       layer : _ -> dependentDeclarationLayerMembers layer
       [] -> []
 
-evalInScopeWith
-  :: EvaluationIdentity
-  -> ReductionContext
-  -> Scope
-  -> ResolutionStack
-  -> Interpreter
+evalInScopeWith :: ScopedInterpreter
 evalInContextualContinuationScopeWith
   :: EvaluationIdentity
   -> ReductionContext
@@ -340,26 +335,10 @@ executeExpressionBlockAt
   -> ResolutionStack
   -> ExpressionBlock
   -> Either InterpretingError BlockExecutionResult
-executeExpressionBlockAt identity reduction scope resolving block = do
-  capturedScope <- evaluateDeclarationScopeWithoutContextualThis
-    (childEvaluationIdentity 0 identity)
-    isolated resolving (expressionBlockCapturedDeclarations block)
-  completed <- evaluateDeclarationScope
-    (childEvaluationIdentity 1 identity) capturedScope resolving
-    (expressionBlockBodyDeclarations block)
-  yielded <- evalInScopeWith (childEvaluationIdentity 2 identity)
-    reduction completed resolving
-    (expressionBlockYieldedExpression block)
-  pure BlockExecutionResult
-    { blockExecutionValue = handoffScopeValue completed yielded
-    , blockExecutionCompletedScope = completed
-    }
-  where
-    isolated = scope
-      { scopeDependentDeclarationLayers = filter
-          (isJust . dependentDeclarationLayerIdentity)
-          (scopeDependentDeclarationLayers scope)
-      }
+executeExpressionBlockAt = Block.executeExpressionBlockAt
+  evalInScopeWith
+  evaluateDeclarationScopeWithoutContextualThis
+  evaluateDeclarationScope
 
 evaluateWithExpression
   :: ReductionContext
@@ -376,30 +355,8 @@ evaluateWithExpressionAt
   -> ResolutionStack
   -> WithExpression
   -> Either InterpretingError InterpretedValue
-evaluateWithExpressionAt identity reduction scope resolving withExpression = do
-  let operands = withExpressionOperands withExpression
-      evaluate (occurrence, operand) = do
-        let operandIdentity = childEvaluationIdentity occurrence identity
-        value <- evalInScopeWith operandIdentity reduction scope resolving operand
-        case interpretedExpressionBlock value of
-          Nothing -> Right value
-          Just block -> blockExecutionValue <$>
-            executeExpressionBlockAt operandIdentity
-              reduction scope resolving block
-  sources <- traverse evaluate (zip [0 ..] operands)
-  runProtectedOperation (scopeActivation scope) sources $ \actuals -> do
-    declarations <- traverse dependentDeclarationsForValue actuals
-    let bodyIdentity = childEvaluationIdentity
-          (fromIntegral (length operands)) identity
-        activated = enterScope bodyIdentity genericContinuationHandoff scope
-        child = foldl
-          (flip (extendImportedDependentDeclarations StrictImport))
-          activated
-          declarations
-    value <- evalInScopeWith (childEvaluationIdentity 0 bodyIdentity)
-      reduction child resolving
-      (withExpressionBody withExpression)
-    pure (handoffScopeValue child value)
+evaluateWithExpressionAt = Block.evaluateWithExpressionAt
+  evalInScopeWith executeExpressionBlockAt
 
 evalInScopeWith identity reduction scope resolving expressionValue =
   case expressionValue of
@@ -1705,7 +1662,7 @@ resolveIdentifierAccess reduction scope resolving name =
             (_, Nothing) -> select selected remaining
             (Nothing, Just found) -> select (Just found) remaining
             (Just _, Just _) ->
-              Left (NamedAccessFailed (NamedFieldAmbiguous name))
+              Left (OverlappingNames (NameOverlap (Just name) Nothing))
     protectedCandidates layers =
       [ declaration
       | layer <- layers
@@ -1916,6 +1873,86 @@ dependentDeclarationProjection reduction resolving scoped =
     dynamicProjection = dynamicDependentDeclarationProjection
       reduction familyCaptured captured resolving
 
+
+-- | Resolve the structural reference and prepare only its selected branch.
+-- The declaration implementation is forced by the callable's consumer.
+evaluateReferencedDeclarationBranch
+  :: ReductionContext
+  -> Scope
+  -> ResolutionStack
+  -> DeclarationBranchReference Expression
+  -> Either InterpretingError InterpretedValue
+evaluateReferencedDeclarationBranch reduction scope resolving reference = do
+  selected <- maybe (Left (FunctionEvaluationFailed NoApplicableFunctionAlternative))
+    Right (resolveDeclarationBranchReference reference scope)
+  let scoped = scopedDependentDeclarationBranchDeclaration selected
+      branch = scopedDependentDeclarationBranchValue selected
+      captured = scopedDependentDeclarationScope scoped
+      familyCaptured = scopedDependentDeclarationFamilyScope scoped
+      source = DeclarationBranchExpression reference
+      prepare = prepareDependentDeclarationBranch reduction familyCaptured resolving
+        (dependentDeclarationBranchTemplate branch)
+  case scopedDependentDeclarationValue scoped of
+    Just declaration -> do
+      requireImplementedDeclaration declaration
+      prepared <- prepare
+      let implementation = dependentDeclarationImplementation declaration
+          template = preparedDeclarationTemplate prepared
+      if null (preparedDeclarationCaptures prepared)
+        then evaluateDependentDeclarationPayload reduction captured resolving
+          implementation [] [] [] template
+        else makeDeclarationFamilyFunction captured resolving implementation source prepared
+    Nothing -> do
+      implementation <- maybe (Left (FunctionEvaluationFailed NoApplicableFunctionAlternative))
+        Right (scopedDependentDeclarationEvaluatedImplementation scoped)
+      canonicalName <- evaluatedCanonicalValueName scoped implementation
+      prepared <- prepare
+      pure (preparedDeclarationValue canonicalName prepared implementation)
+
+makeDeclarationFamilyFunction
+  :: Scope
+  -> ResolutionStack
+  -> Expression
+  -> Expression
+  -> PreparedDependentDeclaration
+  -> Either InterpretingError InterpretedValue
+makeDeclarationFamilyFunction captured resolving implementation source branch = do
+  let captures = preparedDeclarationCaptures branch
+      schema = preparedDependentSlotsArgumentSchema captures
+      template = preparedDeclarationTemplate branch
+      prepare argument = do
+        prepared <- prepareDependentSlotApplication captures argument
+        pure (PreparedFunctionArgument
+          argument
+          (preparedDependentSlotAggregate prepared)
+          (preparedDependentSlotBindings prepared)
+          (Just (preparedDependentSlotValues prepared)))
+      evaluatePrepared activeReduction prepared = do
+        values <- maybe
+          (Left (OverloadError OverloadNoMatch))
+          Right
+          (functionPreparedSlotValues prepared)
+        evaluateDependentDeclarationPayload
+          activeReduction captured resolving
+          implementation
+          captures values (functionPreparedBindings prepared) template
+      invoke _ _ activeReduction prepared = do
+        payload <- evaluatePrepared activeReduction prepared
+        pure (EvaluatedFunctionInvocation payload Nothing)
+  domain <- argumentSchemaDomain schema
+  pure (makeFunctionValue
+        (EvaluatedFunction
+          domain
+          anyTypeValue
+          Nothing
+          Nothing
+          Nothing
+          (makeFunctionSource (makeClosedExpression [] source))
+          (Just prepare)
+          (Just invoke)
+          False))
+
+
 evaluatedDependentDeclarationNamedView
   :: ReductionContext
   -> ResolutionStack
@@ -1949,7 +1986,7 @@ evaluatedDependentDeclarationNamedView reduction resolving scoped
           memberByName name = case filter ((== name) . namedMemberName) members of
             [] -> Right Nothing
             [member] -> Right (Just member)
-            _ -> Left (NamedAccessFailed (NamedFieldAmbiguous name))
+            _ -> Left (OverlappingNames (NameOverlap (Just name) Nothing))
           containsName name = maybe False (const True) <$> memberByName name
           base = namedMapView orderType memberAt memberByName containsName
       pure base
@@ -2116,43 +2153,10 @@ dynamicDependentDeclarationProjection reduction familyCaptured captured resolvin
             [] [] [] (preparedDeclarationTemplate branch)
       | otherwise = declarationFamilyFunction name branch
 
-    declarationFamilyFunction name branch = do
-      let captures = preparedDeclarationCaptures branch
-          schema = preparedDependentSlotsArgumentSchema captures
-          template = preparedDeclarationTemplate branch
-          implementation = dependentDeclarationImplementation declaration
-          prepare argument = do
-            prepared <- prepareDependentSlotApplication captures argument
-            pure (PreparedFunctionArgument
-              argument
-              (preparedDependentSlotAggregate prepared)
-              (preparedDependentSlotBindings prepared)
-              (Just (preparedDependentSlotValues prepared)))
-          evaluatePrepared activeReduction prepared = do
-            values <- maybe
-              (Left (OverloadError OverloadNoMatch))
-              Right
-              (functionPreparedSlotValues prepared)
-            evaluateDependentDeclarationPayload
-              activeReduction captured resolving
-              implementation
-              captures values (functionPreparedBindings prepared) template
-          invoke _ _ activeReduction prepared = do
-            payload <- evaluatePrepared activeReduction prepared
-            pure (EvaluatedFunctionInvocation payload Nothing)
-      domain <- argumentSchemaDomain schema
-      pure (makeFunctionValue
-            (EvaluatedFunction
-              domain
-              anyTypeValue
-              Nothing
-              Nothing
-              Nothing
-              (makeFunctionSource (makeClosedExpression []
-                (IdentifierReference (SimpleIdentifierString name))))
-              (Just prepare)
-              (Just invoke)
-              False))
+    declarationFamilyFunction name =
+      makeDeclarationFamilyFunction captured resolving
+        (dependentDeclarationImplementation declaration)
+        (IdentifierReference (SimpleIdentifierString name))
 
     declaredMembers branch = pure <$> descriptorMember branch
 
@@ -2327,44 +2331,50 @@ prepareDependentDeclarationBranches
   -> Either InterpretingError
       [PreparedDependentDeclaration]
 prepareDependentDeclarationBranches reduction captured resolving =
-  traverse prepareBranch
+  traverse (prepareDependentDeclarationBranch reduction captured resolving)
+
+prepareDependentDeclarationBranch
+  :: ReductionContext
+  -> Scope
+  -> ResolutionStack
+  -> NonEmpty (StringTemplateInterpolation Expression)
+  -> Either InterpretingError PreparedDependentDeclaration
+prepareDependentDeclarationBranch reduction captured resolving parts = do
+  (evaluatedCaptures, segments) <- prepareParts 0 parts
+  pure (PreparedDependentDeclaration evaluatedCaptures
+    (makeEvaluatedStringTemplate segments))
   where
-    prepareBranch parts = do
-      (evaluatedCaptures, segments) <- prepareParts 0 parts
-      pure (PreparedDependentDeclaration
-        evaluatedCaptures
-        (makeEvaluatedStringTemplate segments))
-    prepareParts index
-        (StringTemplateInterpolation value :| remaining) = do
-      (capture, nextIndex, segment) <- preparePart index value
-      (captures, segments) <- prepareRemaining nextIndex remaining
-      pure (capture <> captures, segment :| segments)
-    prepareRemaining _ [] = Right ([], [])
-    prepareRemaining index
-        (StringTemplateInterpolation value : remaining) = do
-      (capture, nextIndex, segment) <- preparePart index value
-      (captures, segments) <- prepareRemaining nextIndex remaining
-      pure (capture <> captures, segment : segments)
-    preparePart index value =
-      case value of
-        AsciiStringLiteral literal ->
-          Right ([], index, EvaluatedStringTemplateLiteral literal)
-        _ -> do
-          capture <- evaluateCapture index (captureDescriptor value)
-          pure
-            ( [capture]
-            , index + 1
-            , EvaluatedStringTemplateCapture
-                index
-                (preparedDependentSlotTarget capture)
-                (preparedDependentSlotPositionalDomain capture)
-            )
-    evaluateCapture index (DependentSlot name expressionValue) = do
-      schema <- evalInScopeWith (scopeChildEvaluationIdentity index captured)
-        reduction captured resolving expressionValue
-      pure (prepareDependentSlot
-        (simpleIdentifierStringText <$> name)
-        schema)
+  prepareParts index
+      (StringTemplateInterpolation value :| remaining) = do
+    (capture, nextIndex, segment) <- preparePart index value
+    (captures, segments) <- prepareRemaining nextIndex remaining
+    pure (capture <> captures, segment :| segments)
+  prepareRemaining _ [] = Right ([], [])
+  prepareRemaining index
+      (StringTemplateInterpolation value : remaining) = do
+    (capture, nextIndex, segment) <- preparePart index value
+    (captures, segments) <- prepareRemaining nextIndex remaining
+    pure (capture <> captures, segment : segments)
+  preparePart index value =
+    case value of
+      AsciiStringLiteral literal ->
+        Right ([], index, EvaluatedStringTemplateLiteral literal)
+      _ -> do
+        capture <- evaluateCapture index (captureDescriptor value)
+        pure
+          ( [capture]
+          , index + 1
+          , EvaluatedStringTemplateCapture
+              index
+              (preparedDependentSlotTarget capture)
+              (preparedDependentSlotPositionalDomain capture)
+          )
+  evaluateCapture index (DependentSlot name expressionValue) = do
+    schema <- evalInScopeWith (scopeChildEvaluationIdentity index captured)
+      reduction captured resolving expressionValue
+    pure (prepareDependentSlot
+      (simpleIdentifierStringText <$> name)
+      schema)
 
 selectPreparedDeclaration
   :: (EvaluatedStringTemplate
@@ -2538,7 +2548,14 @@ selectedDeclarationMember
   -> EvaluatedDependentDeclarationImplementation
   -> NamedMember
 selectedDeclarationMember canonicalName name branch implementation =
-  NamedMember name value
+  NamedMember name (preparedDeclarationValue canonicalName branch implementation)
+
+preparedDeclarationValue
+  :: Maybe SimpleIdentifierString
+  -> PreparedDependentDeclaration
+  -> EvaluatedDependentDeclarationImplementation
+  -> InterpretedValue
+preparedDeclarationValue canonicalName branch implementation = value
   where
     captures = preparedDeclarationCaptures branch
     selected = case (captures, implementation) of

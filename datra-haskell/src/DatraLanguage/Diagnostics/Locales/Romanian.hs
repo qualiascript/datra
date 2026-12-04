@@ -31,6 +31,7 @@ import Evaluation.Error
   , InterpretingError (..)
   , FunctionFailure (..)
   , ModuleEvaluationFailure (..)
+  , NameOverlap (..)
   , NamedAccessFailure (..)
   , MapLengthFailure (..)
   , OverloadFailure (..)
@@ -127,11 +128,7 @@ localizeSyntaxRewriteFailure failure = case failure of
     LocalizedMessage "aplicarea simplă de omitere este ambiguă" []
   RewriteStackExhausted ->
     LocalizedMessage "stiva de rescriere sintactică s-a epuizat înainte de finalizare" []
-  OverlappingDependentDeclarations earlier later ->
-    LocalizedMessage "declarațiile dependente se suprapun"
-      [ "declarația anterioară: " <> earlier
-      , "declarația ulterioară: " <> later
-      ]
+  DeclarationAdmissionFailure reason -> localizeInterpretingError reason
   InvalidDependentDeclarationModifiers written correct ->
     LocalizedMessage "modificatorii declarației sunt nevalizi"
       [ "modificatori scriși: " <> unwords written
@@ -219,6 +216,19 @@ localizeInterpretingError reason =
     OverlappingBindings name ->
       LocalizedMessage "legările se suprapun în același domeniu"
         ["legare: " <> name]
+    OverlappingNames overlap ->
+      LocalizedMessage "numele se suprapun"
+        ( let declarations =
+                case nameOverlapDeclarations overlap of
+                  Just (earlier, later) ->
+                    [ "declarația anterioară: " <> renderSourceExpression earlier
+                    , "declarația ulterioară: " <> renderSourceExpression later
+                    ]
+                  Nothing -> []
+          in case nameOverlapWitness overlap of
+            Just name -> ("nume comun: " <> name) : declarations
+            Nothing -> "nu s-a putut demonstra că numele sunt disjuncte" : declarations
+        )
     AmbiguousStrictImport name ->
       LocalizedMessage
         "declarațiile importate strict sunt ambigue"
@@ -401,8 +411,6 @@ localizeNamedAccessFailure failure =
   case failure of
     NamedFieldNotFound name ->
       LocalizedMessage "câmpul denumit nu există" ["câmp: " <> name]
-    NamedFieldAmbiguous name ->
-      LocalizedMessage "câmpul denumit este ambiguu" ["câmp: " <> name]
     NamedFieldMapNotInspectable ->
       LocalizedMessage "harta de câmpuri nu poate fi inspectată" []
     NamedAccessRequiresFiniteMap ->

@@ -139,10 +139,9 @@ astDeclarationBranchReference = do
   _ <- astCanonicalForm DeclarationBranchForm
   headExpression <- astExpression
   declarationHead <- maybe empty pure (identifierExpressionFromExpression headExpression)
-  occurrence <- astLexeme Lexer.decimal
   branch <- astLexeme Lexer.decimal
   pure (DeclarationBranchExpression
-    (DeclarationBranchReference declarationHead occurrence branch))
+    (DeclarationBranchReference declarationHead branch))
 
 astGenericIntroduction :: Parser Expression
 astGenericIntroduction = do
