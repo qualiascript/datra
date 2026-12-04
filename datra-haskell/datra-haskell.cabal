@@ -396,7 +396,6 @@ executable datra-haskell
         DatraTypes.LookupCapture
         DatraTypes.Module
         DatraTypes.Module.Source
-        DatraTypes.Resolution
         DatraTypes.Scope
         DatraTypes.Scope.Protection
         Interpreting.Source
@@ -415,6 +414,7 @@ executable datra-haskell
         Evaluation.Module
         Evaluation.Identifier
         Evaluation.Scope
+        Evaluation.Scope.Contextual
         Evaluation.Scope.GenericProtection
         Evaluation.Scope.DependentDeclarations
         LibraryFiles
@@ -486,7 +486,6 @@ test-suite datra-parsing-test
         DatraTypes.LookupCapture
         DatraTypes.Module
         DatraTypes.Module.Source
-        DatraTypes.Resolution
         DatraTypes.Scope
         DatraTypes.Scope.Protection
         Interpreting.Source
@@ -504,6 +503,7 @@ test-suite datra-parsing-test
         Evaluation.Module
         Evaluation.Identifier
         Evaluation.Scope
+        Evaluation.Scope.Contextual
         Evaluation.Scope.GenericProtection
         Evaluation.Scope.DependentDeclarations
         Evaluation.Scope.Protection
@@ -552,7 +552,6 @@ test-suite datra-interpreting-test
         DatraTypes.LookupCapture
         DatraTypes.Module
         DatraTypes.Module.Source
-        DatraTypes.Resolution
         DatraTypes.Scope
         DatraTypes.Scope.Protection
         Datra.Interpreter.ClosureCollectorTests
@@ -579,6 +578,7 @@ test-suite datra-interpreting-test
         Evaluation.Module
         Evaluation.Identifier
         Evaluation.Scope
+        Evaluation.Scope.Contextual
         Evaluation.Scope.GenericProtection
         Evaluation.Scope.DependentDeclarations
         LibraryFiles

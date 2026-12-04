@@ -11,6 +11,8 @@ import DatraTypes
   , EvaluatedFunction (..)
   , ExpressionBlock
   , ReductionContext (UnrestrictedReduction)
+  , childEvaluationIdentity
+  , rootEvaluationIdentity
   , closedExpressionBody
   , closedExpressionCapturedDeclarations
   , expressionBlockBodyDeclarations
@@ -18,13 +20,21 @@ import DatraTypes
   , expressionBlockYieldedExpression
   , functionSourceClosedExpression
   , interpretedFunction
+  , interpretedInteger
   , makeExpressionBlock
   )
 import DatraTypes.Evaluation (BlockExecutionResult (blockExecutionValue))
-import DatraTypes.Scope (Scope (scopeActivation))
+import DatraTypes.Scope (Scope (scopeDependentDeclarationLayers), ScopedDependentDeclaration (..), DependentDeclarationLayer (..))
 import Evaluation.Closure
 import Evaluation.Expression (executeExpressionBlock)
-import Evaluation.Scope (rootScope)
+import Evaluation.Scope
+  ( enterScope
+  , extendDependentDeclarations
+  , reserveDeclarationOccurrences
+  , rootScope
+  , sourceDependentDeclarationBinding
+  )
+import DatraTypes.Scope.Protection (ScopeHandoffDecision (PreserveScopeProtection))
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit
 
@@ -40,16 +50,24 @@ closureCollectorTests = testGroup "structural closure collection"
       testSharedRoot
   , testCase "identical declarations in distinct scopes retain distinct identity"
       testDistinctScopes
+  , testCase "identical declarations in one activation keep their installed slots"
+      testDistinctSlots
   , testCase "captured implementations close transitively"
       testTransitiveCapture
   , testCase "the actual recursive self edge becomes contextual this"
       testRecursiveSelf
   , testCase "block locals remain local instead of becoming captures"
       testBlockLocal
+  , testCase "an earlier local captures an ambient name before a later ordinary declaration"
+      testSourceOrderedCapture
+  , testCase "an outer declaration with the same name is not a recursive tail"
+      testShadowedRecursiveTail
   , testCase "the evaluator captures a later block-wide let by its root"
       testEvaluatedBlockWideLet
   , testCase "mutual recursion retains one peer and rewrites the back edge"
       testEvaluatedMutualRecursion
+  , testCase "an equal function implementation cannot impersonate the selected declaration"
+      testEqualFunctionImplementations
   , testCase "outer contextual depth is captured structurally"
       testContextualDepth
   , testCase "contextual selectors remain structural"
@@ -60,7 +78,7 @@ testCaptureFree :: Assertion
 testCaptureFree = do
   let scope = rootScope
       unused = declaration "unused" (EllipsisNatural 9)
-      dependency = dependencyIn scope "unused" unused emptyResolver
+      dependency = dependencyIn scope 0 unused emptyResolver
       body = AtlasMap [EllipsisNatural 1, EllipsisNatural 2]
       closed = closeExpression
         (resolverFor [(ambient ["unused"], dependency)])
@@ -74,7 +92,7 @@ testContextualSelector :: Assertion
 testContextualSelector = do
   let scope = rootScope
       selector = declaration "selector" (EllipsisNatural 1)
-      dependency = dependencyIn scope "selector" selector emptyResolver
+      dependency = dependencyIn scope 0 selector emptyResolver
       body = MapAccess (contextualAccess ContextualThis) (ref "selector")
       closed = closeExpression
         (resolverFor [(ambient ["selector"], dependency)])
@@ -89,8 +107,8 @@ testCaptureOrder = do
   let scope = rootScope
       first = declaration "first" (EllipsisNatural 1)
       second = declaration "second" (EllipsisNatural 2)
-      firstDependency = dependencyIn scope "first" first emptyResolver
-      secondDependency = dependencyIn scope "second" second emptyResolver
+      firstDependency = dependencyIn scope 0 first emptyResolver
+      secondDependency = dependencyIn scope 1 second emptyResolver
       resolver = resolverFor
         [ (ambient ["first"], firstDependency)
         , (ambient ["second"], secondDependency)
@@ -104,7 +122,7 @@ testQualifiedRoot :: Assertion
 testQualifiedRoot = do
   let scope = rootScope
       root = declaration "Std" (ref "family")
-      dependency = dependencyIn scope "Std" root emptyResolver
+      dependency = dependencyIn scope 0 root emptyResolver
       body = qualified "Std" "Int"
       closed = closeExpression
         (resolverFor [(ambient ["Std", "Int"], dependency)])
@@ -117,7 +135,7 @@ testSharedRoot :: Assertion
 testSharedRoot = do
   let scope = rootScope
       root = declaration "Std" (ref "family")
-      dependency = dependencyIn scope "Std" root emptyResolver
+      dependency = dependencyIn scope 0 root emptyResolver
       resolver = resolverFor
         [ (ambient ["Std", "Int"], dependency)
         , (ambient ["Std", "Bool"], dependency)
@@ -130,11 +148,13 @@ testSharedRoot = do
 
 testDistinctScopes :: Assertion
 testDistinctScopes = do
-  let leftScope = rootScope
-      rightScope = rootScope
+  let leftScope = enterScope (childEvaluationIdentity 0 rootEvaluationIdentity)
+        (const PreserveScopeProtection) rootScope
+      rightScope = enterScope (childEvaluationIdentity 1 rootEvaluationIdentity)
+        (const PreserveScopeProtection) rootScope
       same = declaration "same" (EllipsisNatural 1)
-      left = dependencyIn leftScope "same" same emptyResolver
-      right = dependencyIn rightScope "same" same emptyResolver
+      left = dependencyIn leftScope 0 same emptyResolver
+      right = dependencyIn rightScope 0 same emptyResolver
       closed = closeExpression
         (resolverFor
           [ (ambient ["left"], left)
@@ -144,14 +164,34 @@ testDistinctScopes = do
   assertEqual "scope identity prevents accidental deduplication"
     [same, same] (closedExpressionCapturedDeclarations closed)
 
+testDistinctSlots :: Assertion
+testDistinctSlots = do
+  let same = declaration "same" (EllipsisNatural 1)
+      binding = sourceDependentDeclarationBinding same
+      scope = extendDependentDeclarations [binding, binding] rootScope
+  case scopeDependentDeclarationLayers scope of
+    layer : _
+      | [left, right] <- dependentDeclarationLayerMembers layer -> do
+          let dependency scoped = Dependency
+                (scopedDeclarationOccurrence scoped) same emptyResolver
+              resolver = resolverFor
+                [ (ambient ["left"], dependency left)
+                , (ambient ["right"], dependency right)
+                ]
+              closed = closeExpression resolver Nothing False
+                (AtlasMap [ref "left", ref "right"])
+          assertEqual "both source slots are captured" [same, same]
+            (closedExpressionCapturedDeclarations closed)
+    _ -> assertFailure "expected two installed declarations"
+
 testTransitiveCapture :: Assertion
 testTransitiveCapture = do
   let scope = rootScope
       inner = declaration "inner" (EllipsisNatural 2)
-      innerDependency = dependencyIn scope "inner" inner emptyResolver
+      innerDependency = dependencyIn scope 0 inner emptyResolver
       innerResolver = resolverFor [(ambient ["inner"], innerDependency)]
       outer = declaration "outer" (ref "inner")
-      outerDependency = dependencyIn scope "outer" outer innerResolver
+      outerDependency = dependencyIn scope 1 outer innerResolver
       closed = closeExpression
         (resolverFor [(ambient ["outer"], outerDependency)])
         Nothing False (ref "outer")
@@ -162,13 +202,8 @@ testRecursiveSelf :: Assertion
 testRecursiveSelf = do
   let scope = rootScope
       definition = FunctionApplication (ref "self") (EllipsisNatural 1)
-      self = scopedDependencyIdentity
-        (scopeActivation scope) "self" definition
-      dependency = Dependency
-        { dependencyKey = self
-        , dependencyDeclaration = declaration "self" definition
-        , dependencyResolver = emptyResolver
-        }
+      dependency = dependencyIn scope 0 (declaration "self" definition) emptyResolver
+      self = dependencyKey dependency
       closed = closeExpression
         (resolverFor [(ambient ["self"], dependency)])
         (Just self) False definition
@@ -189,6 +224,32 @@ testBlockLocal = do
     (expressionBlockBodyDeclarations block)
   assertEqual "yield remains local" (ref "local")
     (expressionBlockYieldedExpression block)
+
+testSourceOrderedCapture :: Assertion
+testSourceOrderedCapture = do
+  let ambientValue = declaration "x" (EllipsisNatural 1)
+      later = declaration "x" (EllipsisNatural 2)
+      first = declaration "first" (ref "x")
+      resolver = resolverFor
+        [(ambient ["x"], dependencyIn rootScope 0 ambientValue emptyResolver)]
+      closeWith entry = closeExpressionBlock resolver [first, entry] (ref "first")
+      laterLet = later { dependentDeclarationModifierApplications = [DeclarationLet] }
+  assertEqual "a later ordinary declaration does not bind an earlier use"
+    [ambientValue] (expressionBlockCapturedDeclarations (closeWith later))
+  assertEqual "a later let binds the same earlier use"
+    [] (expressionBlockCapturedDeclarations (closeWith laterLet))
+
+testShadowedRecursiveTail :: Assertion
+testShadowedRecursiveTail = do
+  let outer = declaration "items" (AtlasMap [EllipsisNatural 10, EllipsisNatural 20])
+      inner = declaration "items"
+        (MapConcatenation (AtlasMap [EllipsisNatural 1]) (ref "items"))
+      block = makeExpressionBlock [outer] [inner]
+        (MapAccess (ref "items") (EllipsisNatural 2))
+  case executeExpressionBlock UnrestrictedReduction rootScope [] block of
+    Left failure -> assertFailure (show failure)
+    Right result -> assertEqual "the tail comes from the outer lexical slot"
+      (Just 20) (interpretedInteger (blockExecutionValue result))
 
 testEvaluatedBlockWideLet :: Assertion
 testEvaluatedBlockWideLet = do
@@ -222,19 +283,37 @@ testEvaluatedMutualRecursion = do
         ]
         (ref "even")
   closed <- evaluatedFunctionSource block
-  assertBool "the peer declaration is retained"
-    (any ((== literalIdentifierExpression (SimpleIdentifierString "odd"))
-      . dependentDeclarationHead)
-      (closedExpressionCapturedDeclarations closed))
-  assertBool "the recursive back edge uses contextual this"
-    (containsExpression (contextualAccess ContextualThis)
-      (closedExpressionBody closed))
+  case closedExpressionCapturedDeclarations closed of
+    [peer] -> do
+      assertEqual "the peer declaration is retained"
+        (literalIdentifierExpression (SimpleIdentifierString "odd"))
+        (dependentDeclarationHead peer)
+      assertBool "the peer's recursive back edge uses contextual this"
+        (containsExpression (contextualAccess ContextualThis)
+          (dependentDeclarationImplementation peer))
+      assertBool "the call to the peer keeps its lexical name"
+        (containsExpression (ref "odd") (closedExpressionBody closed))
+    _ -> assertFailure "expected a single captured peer"
+
+testEqualFunctionImplementations :: Assertion
+testEqualFunctionImplementations = do
+  let implementation = functionExpression (ref "first")
+      first = (declaration "first" implementation)
+        { dependentDeclarationModifierApplications = [DeclarationLet] }
+      block = makeExpressionBlock [] [first, declaration "selected" implementation]
+        (ref "selected")
+  closed <- evaluatedFunctionSource block
+  assertEqual "the selected function captures the actual referenced slot"
+    [literalIdentifierExpression (SimpleIdentifierString "first")]
+    (map dependentDeclarationHead (closedExpressionCapturedDeclarations closed))
+  assertBool "the reference stays lexical in the selected function"
+    (containsExpression (ref "first") (closedExpressionBody closed))
 
 testContextualDepth :: Assertion
 testContextualDepth = do
   let scope = rootScope
       outer = declaration "outer" (EllipsisNatural 7)
-      dependency = dependencyIn scope "outer" outer emptyResolver
+      dependency = dependencyIn scope 1 outer emptyResolver
       resolver = emptyResolver
         { resolveContextualDepth = \_ depth ->
             if depth == 1 then Just dependency else Nothing
@@ -272,17 +351,17 @@ expressionUniverse expressionValue = expressionValue
 
 dependencyIn
   :: Scope
-  -> String
+  -> Int
   -> DependentDeclaration Expression Expression
   -> Resolver
   -> Dependency
-dependencyIn scope name selected nested = Dependency
-  { dependencyKey = scopedDependencyIdentity
-      (scopeActivation scope) name
-      (dependentDeclarationImplementation selected)
+dependencyIn scope position selected nested = Dependency
+  { dependencyKey = occurrenceAt position
   , dependencyDeclaration = selected
   , dependencyResolver = nested
   }
+  where
+    (_, occurrenceAt) = reserveDeclarationOccurrences (position + 1) scope
 
 resolverFor :: [(DependencyPath, Dependency)] -> Resolver
 resolverFor dependencies = emptyResolver

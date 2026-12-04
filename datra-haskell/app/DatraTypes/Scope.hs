@@ -3,6 +3,7 @@ module DatraTypes.Scope
   , ScopeHandoff (..)
   , DependentDeclarationImplementation (..)
   , DependentDeclarationBinding (..)
+  , DeclarationOccurrence (..)
   , ScopedDependentDeclaration (..)
   , DeclarationLayerImportPolicy (..)
   , DeclarationLayerIdentity (..)
@@ -18,6 +19,7 @@ import DatraLanguage.ContextualDeclaration (ContextualRole)
 import DatraTypes
 import DatraTypes.Contextual (ScopeContextualLevels)
 import DatraTypes.Scope.Protection (ScopeHandoffDecision)
+import Numeric.Natural (Natural)
 
 -- | A scope owns the declaration layers and runtime authority active at one
 -- lexical point.  Syntax visibility will be indexed by these same declaration
@@ -26,6 +28,7 @@ data Scope = Scope
   { scopeDependentDeclarationLayers :: [DependentDeclarationLayer]
   , scopeContextualLevels :: ScopeContextualLevels
   , scopeActivation :: ScopeActivation
+  , scopeNextDeclarationSlot :: Natural
   , scopeHandoff :: Maybe ScopeHandoff
   }
 
@@ -53,11 +56,16 @@ data DependentDeclarationBinding = DependentDeclarationBinding
       :: DependentDeclarationImplementation
   }
 
+-- | A slot allocated in the owner's lexical activation.
+data DeclarationOccurrence = DeclarationOccurrence DynamicScopeLabel Natural
+  deriving (Eq)
+
 -- | A declaration occurrence closes one binding over the ordinary and family
 -- scopes at its lexical position. There are no runtime-singleton or projected
 -- namespace constructors.
 data ScopedDependentDeclaration = ScopedDependentDeclaration
-  { scopedDeclarationCapturedScope :: Scope
+  { scopedDeclarationOccurrence :: DeclarationOccurrence
+  , scopedDeclarationCapturedScope :: Scope
   , scopedDeclarationFamilyCapturedScope :: Scope
   , scopedDeclarationBinding :: DependentDeclarationBinding
   }

@@ -21,11 +21,9 @@ import Data.List (find, nub)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
 import DatraLanguage.DependentDeclaration
-import DatraTypes.Closure
-import DatraTypes.Contextual
+import DatraTypes.Contextual (RecursiveCollection (..), contextualLevelsFor)
 import DatraTypes.Declaration
 import DatraTypes.Evaluation
-import DatraTypes.Resolution
 import DatraTypes.Scope
 import Evaluation.Closure
 import Evaluation.Expression.Block qualified as Block
@@ -38,6 +36,7 @@ import Evaluation.Expression.Template
 import Evaluation.Function (applyFunction)
 import Evaluation.Identifier
 import Evaluation.Scope
+import Evaluation.Scope.Contextual (extendConstantContextualScope, extendContextualScope)
 import Evaluation.Scope.DependentDeclarations
   ( dependentDeclarationFamilyValue
   , dependentDeclarationsForValue
@@ -49,7 +48,6 @@ import Control.Applicative ((<|>))
 import DatraLanguage.AST.Operator qualified as AST
 import DatraLanguage.AST
   ( Expression (..)
-  , pattern FunctionType
   , GenericArgument (..)
   , GenericPolarity (..)
   , IdentifierExpression (..)
@@ -130,94 +128,6 @@ syntaxExpressionType scope expressionValue =
       GreaterThan {} -> BooleanType
       GreaterThanOrEqual {} -> BooleanType
       _ -> expressionValue
-
-extendContextualScope
-  :: ContextualRole
-  -> (ReductionContext -> Either InterpretingError InterpretedValue)
-  -> Scope
-  -> Scope
-extendContextualScope role value parent =
-  let level = ContextualLevel value
-      levels = level :| contextualLevelsFor role
-        (scopeContextualLevels parent)
-      private = (evaluatedDependentDeclaration
-        (contextualPrivateName role)
-        (contextualFunction levels))
-        { dependentDeclarationBindingModifiers = [DeclarationDef] }
-      surface = sourceDependentDeclarationBinding
-        (contextualSurfaceDeclaration role)
-      withLevel = parent
-        { scopeContextualLevels = prependContextualLevel role level
-            (scopeContextualLevels parent) }
-  in replaceDependentDeclarationLayer
-      (ContextualDeclarationLayer role)
-      [private, surface]
-      withLevel
-
-extendConstantContextualScope
-  :: ContextualRole
-  -> InterpretedValue
-  -> Scope
-  -> Scope
-extendConstantContextualScope role value =
-  extendContextualScope role (const (Right value))
-
--- | A contextual function has the exact valued-natural domain of its
--- available same-kind lexical levels. @_this n@ and @_it n@ lower inside the
--- native closure to @_inner_this @ n@ and @_inner_it @ n@ respectively.
-contextualFunction
-  :: NonEmpty ContextualLevel
-  -> InterpretedValue
-contextualFunction retainedLevels =
-  makeFunctionValue (EvaluatedFunction
-    domain
-    anyTypeValue
-    Nothing
-    Nothing
-    Nothing
-    signatureSource
-    (Just (prepare schema))
-    (Just invoke)
-    False)
-  where
-    levels = NonEmpty.toList retainedLevels
-    domain = either (const anyTypeValue) id
-      (valuedNaturalRangeValue 0 maximumDepth)
-    schema = argumentSlotSchema Nothing False domain (Just (naturalValue 0))
-    maximumDepth = fromIntegral (length levels - 1)
-    domainExpression = ValuedNaturalRange 0 maximumDepth
-    signatureSource = makeFunctionSource (makeClosedExpression []
-      (FunctionType domainExpression AnyType))
-
-    -- The surface spelling has no holes and therefore supplies the empty map.
-    -- Contextual depth zero is the function's ordinary default; explicit
-    -- @_this n@ and @_it n@ calls overload that default with @n@.
-    prepare selectedSchema supplied = do
-      (depth, bindings) <- overloadArgumentSchemaComplete selectedSchema supplied
-      pure (PreparedFunctionArgument supplied depth bindings Nothing)
-
-    invoke _ _ reduction prepared = do
-      depth <- requireFiniteInteger
-        (functionPreparedArgument prepared)
-      value <- accessContextualLevels reduction depth levels
-      pure (EvaluatedFunctionInvocation value Nothing)
-
--- | Access the closure-local @_inner_this@ or @_inner_it@ map without forcing
--- unrelated recursive levels.
-accessContextualLevels
-  :: ReductionContext
-  -> Integer
-  -> [ContextualLevel]
-  -> Either InterpretingError InterpretedValue
-accessContextualLevels reduction depth levels
-  | depth < 0 = unavailable
-  | otherwise = select depth levels
-  where
-    select _ [] = unavailable
-    select 0 (ContextualLevel value : _) = value reduction
-    select remaining (_ : outer) = select (remaining - 1) outer
-    unavailable = Left
-      (FunctionEvaluationFailed NoApplicableFunctionAlternative)
 
 extendDeclarationContextualScope
   :: ContextualRole
@@ -356,7 +266,10 @@ evaluateWithExpressionAt
 evaluateWithExpressionAt = Block.evaluateWithExpressionAt
   evalInScopeWith executeExpressionBlockAt
 
-evalInScopeWith identity reduction scope resolving expressionValue =
+evalInScopeWith = evalWithDeclarationSelf Nothing
+
+evalWithDeclarationSelf :: Maybe DeclarationOccurrence -> ScopedInterpreter
+evalWithDeclarationSelf declarationSelf identity reduction scope resolving expressionValue =
   case expressionValue of
     EllipsisNatural value -> Right (naturalValue value)
     EllipsisLiteral -> Right (formulationValue 1)
@@ -378,7 +291,8 @@ evalInScopeWith identity reduction scope resolving expressionValue =
       (interpretProtectedAtlasMap makeAtlasMap expressions)
       (MapSequence expressions)
       expressions
-    SyntaxBoundary inner -> interpret inner
+    SyntaxBoundary inner ->
+      evalWithDeclarationSelf declarationSelf identity reduction scope resolving inner
     UnresolvedApplication expressions ->
       interpret (applicationFrom expressions)
     ReverseMapSpecification target source ->
@@ -496,7 +410,7 @@ evalInScopeWith identity reduction scope resolving expressionValue =
       evaluateFunctionType generics expressionValue
         (prepareFunctionDomainExpression generics domain) codomain
     FunctionBody bindings result -> do
-      implementation <- createFunctionWithEvaluatedTypes identity
+      implementation <- createFunctionWithEvaluatedTypes declarationSelf identity
         (Just (anyTypeValue, anyTypeValue))
         reduction scope resolving expressionValue
         (AtlasMap []) (AtlasMap []) bindings result []
@@ -511,7 +425,7 @@ evalInScopeWith identity reduction scope resolving expressionValue =
         (FunctionBody bindings result) -> do
       generics <- prepareGenericBinders interpret domain
       validateGenericFunctionType interpret generics domain codomain
-      createFunctionWithEvaluatedTypes identity Nothing reduction scope resolving
+      createFunctionWithEvaluatedTypes declarationSelf identity Nothing reduction scope resolving
         signature (prepareFunctionDomainExpression generics domain) codomain
         bindings result generics
     FunctionApplication function argument -> do
@@ -1046,7 +960,8 @@ inferGenericArgument captured resolving generics binder _ evidence prior = do
 
 
 createFunctionWithEvaluatedTypes
-  :: EvaluationIdentity
+  :: Maybe DeclarationOccurrence
+  -> EvaluationIdentity
   -> Maybe (InterpretedValue, InterpretedValue)
   -> ReductionContext
   -> Scope
@@ -1058,7 +973,7 @@ createFunctionWithEvaluatedTypes
   -> Expression
   -> [GenericBinder Expression]
   -> Either InterpretingError InterpretedValue
-createFunctionWithEvaluatedTypes identity evaluatedTypes reduction captured resolving
+createFunctionWithEvaluatedTypes declarationSelf identity evaluatedTypes reduction captured resolving
     signature writtenDomainExpression writtenOutput bindings result
     generics = do
   let (domainExpression, substitutions) =
@@ -1184,19 +1099,9 @@ createFunctionWithEvaluatedTypes identity evaluatedTypes reduction captured reso
           (FunctionBody bindings result)
       signatureSource = makeFunctionSource
         (makeClosedExpression [] definition)
-      self = case [scopedDependencyIdentity
-                      (scopeActivation lexical) name expressionValue
-                  | layer <- scopeDependentDeclarationLayers captured
-                  , scoped <- dependentDeclarationLayerMembers layer
-                  , Just name <- [dependentDeclarationSingletonName scoped]
-                  , Just (lexical, _, expressionValue) <-
-                      [scopedDeclarationDefinition scoped]
-                  , expressionValue == definition] of
-        key : _ -> Just key
-        [] -> Nothing
       closed = closeExpression
         (closureResolver captured)
-        self
+        declarationSelf
         explicitSelf
         definition
   let functionValue = makeFunctionValue
@@ -1675,18 +1580,19 @@ resolvedNamedMemberValue member =
 
 evaluateDeferredDeclarationWith
   :: ReductionContext
-  -> Scope
+  -> ScopedDependentDeclaration
   -> ResolutionStack
   -> String
   -> Expression
   -> (InterpretedValue -> Either InterpretingError result)
   -> (ResolutionStack -> Either InterpretingError result)
   -> Either InterpretingError result
-evaluateDeferredDeclarationWith reduction captured resolving name expressionValue
+evaluateDeferredDeclarationWith reduction scoped resolving name expressionValue
     seedResult evaluate
   | resolutionKey `elem` resolving
   , Just implementation <- recursiveFunctionImplementation expressionValue = do
-      seed <- evalInScopeWith (scopeChildEvaluationIdentity 0 captured)
+      seed <- evalWithDeclarationSelf (declarationFunctionSelf scoped)
+        (scopeChildEvaluationIdentity 0 captured)
         reduction captured resolving implementation
       seedResult (case interpretedFunctionBody seed of
         Just (EvaluatedRuntimeFunctionBody _ function) ->
@@ -1694,36 +1600,32 @@ evaluateDeferredDeclarationWith reduction captured resolving name expressionValu
         _ -> seed)
   | otherwise = evaluate (resolutionKey : resolving)
   where
-    resolutionKey = ResolutionKey name expressionValue
+    captured = scopedDependentDeclarationScope scoped
+    resolutionKey = ResolutionKey (scopedDeclarationOccurrence scoped) name
+
+declarationFunctionSelf :: ScopedDependentDeclaration -> Maybe DeclarationOccurrence
+declarationFunctionSelf scoped =
+  scopedDeclarationOccurrence scoped <$ dependentDeclarationSingletonName scoped
 
 evaluateDeclarationDefinitionActive
   :: ReductionContext
+  -> ScopedDependentDeclaration
   -> Scope
   -> ResolutionStack
-  -> Maybe Expression
   -> Expression
   -> Either InterpretingError InterpretedValue
-evaluateDeclarationDefinitionActive reduction captured activeResolving
-    annotation expressionValue = do
-  case annotation of
-    Nothing -> pure ()
-    Just typeExpression ->
-      () <$ evalInScopeWith (scopeChildEvaluationIdentity 0 captured)
-        reduction captured activeResolving typeExpression
-  resolveInferredEitherAlias annotation <$>
-    evalInScopeWith (scopeChildEvaluationIdentity 1 captured)
-      reduction captured activeResolving expressionValue
+evaluateDeclarationDefinitionActive reduction scoped captured resolving expressionValue =
+  resolveInferredEitherAlias <$>
+    evalWithDeclarationSelf (declarationFunctionSelf scoped)
+      (scopeChildEvaluationIdentity 1 captured)
+      reduction captured resolving expressionValue
 
-resolveInferredEitherAlias
-  :: Maybe Expression
-  -> InterpretedValue
-  -> InterpretedValue
-resolveInferredEitherAlias Nothing value =
+resolveInferredEitherAlias :: InterpretedValue -> InterpretedValue
+resolveInferredEitherAlias value =
   case stripOuterIdentifierType value of
     Right underlying
       | interpretedValueKind underlying == EitherValueKind -> underlying
     _ -> value
-resolveInferredEitherAlias (Just _) value = value
 
 -- A recursive let-bound function can be used while its public signature is
 -- being assembled. The unrefined implementation is the fixed-point seed;
@@ -1793,8 +1695,9 @@ buildDeclarationScope activate introducesThis identity enclosing
   let activated
         | activate = enterScope identity genericContinuationHandoff enclosing
         | otherwise = enclosing
-      scopedEnclosing = activated
       finalPosition = length entries
+      (scopedEnclosing, occurrenceAt) =
+        reserveDeclarationOccurrences finalPosition activated
       scopedMembersLayer = dependentDeclarationLayer scopedMembers
       scopedEntries = buildScopedEntries 0 entries
       scopedMembers =
@@ -1804,6 +1707,7 @@ buildDeclarationScope activate introducesThis identity enclosing
         ( position
         , declaration
         , ScopedDependentDeclaration
+            (occurrenceAt position)
             (scopeAt position)
             (scopeAt position)
             (sourceDependentDeclarationBinding declaration)
@@ -1851,10 +1755,8 @@ dependentDeclarationProjection reduction resolving scoped =
       Just declaration -> dynamicProjection declaration
       Nothing -> Left AmbiguousStringTemplate
   where
-    captured = scopedDependentDeclarationScope scoped
-    familyCaptured = scopedDependentDeclarationFamilyScope scoped
     dynamicProjection = dynamicDependentDeclarationProjection
-      reduction familyCaptured captured resolving
+      reduction scoped resolving
 
 
 -- | Resolve the structural reference and prepare only its selected branch.
@@ -1870,7 +1772,6 @@ evaluateReferencedDeclarationBranch reduction scope resolving reference = do
     Right (resolveDeclarationBranchReference reference scope)
   let scoped = scopedDependentDeclarationBranchDeclaration selected
       branch = scopedDependentDeclarationBranchValue selected
-      captured = scopedDependentDeclarationScope scoped
       familyCaptured = scopedDependentDeclarationFamilyScope scoped
       source = DeclarationBranchExpression reference
       prepare = prepareDependentDeclarationBranch reduction familyCaptured resolving
@@ -1882,9 +1783,9 @@ evaluateReferencedDeclarationBranch reduction scope resolving reference = do
       let implementation = dependentDeclarationImplementation declaration
           template = preparedDeclarationTemplate prepared
       if null (preparedDeclarationCaptures prepared)
-        then evaluateDependentDeclarationPayload reduction captured resolving
+        then evaluateDependentDeclarationPayload reduction scoped resolving
           implementation [] [] [] template
-        else makeDeclarationFamilyFunction captured resolving implementation source prepared
+        else makeDeclarationFamilyFunction scoped resolving implementation source prepared
     Nothing -> do
       implementation <- maybe (Left (FunctionEvaluationFailed NoApplicableFunctionAlternative))
         Right (scopedDependentDeclarationEvaluatedImplementation scoped)
@@ -1893,13 +1794,13 @@ evaluateReferencedDeclarationBranch reduction scope resolving reference = do
       pure (preparedDeclarationValue canonicalName prepared implementation)
 
 makeDeclarationFamilyFunction
-  :: Scope
+  :: ScopedDependentDeclaration
   -> ResolutionStack
   -> Expression
   -> Expression
   -> PreparedDependentDeclaration
   -> Either InterpretingError InterpretedValue
-makeDeclarationFamilyFunction captured resolving implementation source branch = do
+makeDeclarationFamilyFunction scoped resolving implementation source branch = do
   let captures = preparedDeclarationCaptures branch
       schema = preparedDependentSlotsArgumentSchema captures
       template = preparedDeclarationTemplate branch
@@ -1916,7 +1817,7 @@ makeDeclarationFamilyFunction captured resolving implementation source branch = 
           Right
           (functionPreparedSlotValues prepared)
         evaluateDependentDeclarationPayload
-          activeReduction captured resolving
+          activeReduction scoped resolving
           implementation
           captures values (functionPreparedBindings prepared) template
       invoke _ _ activeReduction prepared = do
@@ -1982,20 +1883,21 @@ evaluatedDependentDeclarationNamedView reduction resolving scoped
 
 dynamicDependentDeclarationProjection
   :: ReductionContext
-  -> Scope
-  -> Scope
+  -> ScopedDependentDeclaration
   -> ResolutionStack
   -> DependentDeclaration Expression Expression
   -> Either InterpretingError
       ( NamedMapView
       , () -> Either InterpretingError [EvaluatedDependentDeclaration]
       )
-dynamicDependentDeclarationProjection reduction familyCaptured captured resolving
+dynamicDependentDeclarationProjection reduction scoped resolving
     declaration = Right
       ( NamedMapView delayedProjection
       , const familyDeclarations
       )
   where
+    familyCaptured = scopedDependentDeclarationFamilyScope scoped
+
     -- Preparing a declaration evaluates its capture schemas. Recursive module
     -- scopes must therefore delay preparation until a concrete named, ordinal,
     -- or manifest operation is requested; merely constructing @this@ is not
@@ -2115,13 +2017,13 @@ dynamicDependentDeclarationProjection reduction familyCaptured captured resolvin
     declarationFamilyValue name branch
       | null (preparedDeclarationCaptures branch) =
           evaluateDependentDeclarationPayload
-            reduction captured resolving
+            reduction scoped resolving
             (dependentDeclarationImplementation declaration)
             [] [] [] (preparedDeclarationTemplate branch)
       | otherwise = declarationFamilyFunction name branch
 
     declarationFamilyFunction name =
-      makeDeclarationFamilyFunction captured resolving
+      makeDeclarationFamilyFunction scoped resolving
         (dependentDeclarationImplementation declaration)
         (IdentifierReference (SimpleIdentifierString name))
 
@@ -2143,7 +2045,7 @@ dynamicDependentDeclarationProjection reduction familyCaptured captured resolvin
 
     evaluateMember evaluatedCaptures template name values =
       evaluateDependentDeclarationMember
-        reduction captured resolving declaration
+        reduction scoped resolving declaration
         evaluatedCaptures template name values
 
 dependentDeclarationContainsName
@@ -2164,14 +2066,13 @@ dependentDeclarationContainsName reduction resolving scoped name = do
         Nothing -> Right False
         Just declaration -> sourceContains declaration
   where
-    captured = scopedDependentDeclarationScope scoped
     familyCaptured = scopedDependentDeclarationFamilyScope scoped
     sourceContains declaration
       = evaluateSource declaration $ \active ->
           prepareDependentDeclarationForName
             reduction familyCaptured active name declaration
     evaluateSource declaration prepare = evaluateDeferredDeclarationWith
-          reduction captured resolving name
+          reduction scoped resolving name
           (dependentDeclarationImplementation declaration)
           (const (Right True)) $ \active -> do
             prepared <- prepare active
@@ -2195,14 +2096,13 @@ dependentDeclarationMemberByName reduction resolving scoped name = do
       Nothing -> Right Nothing
       Just declaration -> sourceMember declaration
   where
-    captured = scopedDependentDeclarationScope scoped
     familyCaptured = scopedDependentDeclarationFamilyScope scoped
     sourceMember declaration
       = evaluateSource declaration $ \active ->
           prepareDependentDeclarationForName
             reduction familyCaptured active name declaration
     evaluateSource declaration prepare = evaluateDeferredDeclarationWith
-          reduction captured resolving name
+          reduction scoped resolving name
           (dependentDeclarationImplementation declaration)
           (seedMember declaration) $ \active -> do
             prepared <- prepare active
@@ -2216,7 +2116,7 @@ dependentDeclarationMemberByName reduction resolving scoped name = do
       case selected of
         PreparedDeclarationDescriptor branch -> do
           payload <- evaluateDeclarationDefinitionActive
-            reduction captured active Nothing
+            reduction scoped (scopedDependentDeclarationScope scoped) active
             (dependentDeclarationImplementation declaration)
           let template = preparedDeclarationTemplate branch
           attached <- attachDeclarationSyntax template payload
@@ -2226,7 +2126,7 @@ dependentDeclarationMemberByName reduction resolving scoped name = do
             (InterpretedDependentDeclarationValue attached))
         PreparedDeclarationConcrete branch decoded ->
           evaluateDependentDeclarationMemberActive
-            reduction captured active declaration
+            reduction scoped active declaration
             (preparedDeclarationCaptures branch)
             (preparedDeclarationTemplate branch)
             name
@@ -2385,7 +2285,7 @@ selectPreparedBranch decode name prepared = do
 
 evaluateDependentDeclarationMember
   :: ReductionContext
-  -> Scope
+  -> ScopedDependentDeclaration
   -> ResolutionStack
   -> DependentDeclaration Expression Expression
   -> [PreparedDependentSlot]
@@ -2393,12 +2293,12 @@ evaluateDependentDeclarationMember
   -> String
   -> [InterpretedValue]
   -> Either InterpretingError NamedMember
-evaluateDependentDeclarationMember reduction captured resolving declaration
+evaluateDependentDeclarationMember reduction scoped resolving declaration
     evaluatedCaptures template name values =
   evaluateDeferredDeclarationWith
-    reduction captured resolving name implementation seedMember $ \active ->
+    reduction scoped resolving name implementation seedMember $ \active ->
       evaluateDependentDeclarationMemberActive
-        reduction captured active declaration
+        reduction scoped active declaration
         evaluatedCaptures template name values
   where
     implementation = dependentDeclarationImplementation declaration
@@ -2407,7 +2307,7 @@ evaluateDependentDeclarationMember reduction captured resolving declaration
 
 evaluateDependentDeclarationMemberActive
   :: ReductionContext
-  -> Scope
+  -> ScopedDependentDeclaration
   -> ResolutionStack
   -> DependentDeclaration Expression Expression
   -> [PreparedDependentSlot]
@@ -2415,12 +2315,12 @@ evaluateDependentDeclarationMemberActive
   -> String
   -> [InterpretedValue]
   -> Either InterpretingError NamedMember
-evaluateDependentDeclarationMemberActive reduction captured resolving declaration
+evaluateDependentDeclarationMemberActive reduction scoped resolving declaration
     evaluatedCaptures template name values = do
   supplied <- makeArgumentativeMap values
   prepared <- prepareDependentSlotApplication evaluatedCaptures supplied
   payload <- evaluateDependentDeclarationPayload
-    reduction captured resolving implementation evaluatedCaptures
+    reduction scoped resolving implementation evaluatedCaptures
       (preparedDependentSlotValues prepared)
       (preparedDependentSlotBindings prepared) template
   pure (NamedMember name
@@ -2430,7 +2330,7 @@ evaluateDependentDeclarationMemberActive reduction captured resolving declaratio
 
 evaluateDependentDeclarationPayload
   :: ReductionContext
-  -> Scope
+  -> ScopedDependentDeclaration
   -> ResolutionStack
   -> Expression
   -> [PreparedDependentSlot]
@@ -2438,10 +2338,11 @@ evaluateDependentDeclarationPayload
   -> [(String, InterpretedValue)]
   -> EvaluatedStringTemplate
   -> Either InterpretingError InterpretedValue
-evaluateDependentDeclarationPayload reduction captured resolving implementation
+evaluateDependentDeclarationPayload reduction scoped resolving implementation
     evaluatedCaptures values bindings template = do
   supplied <- makeArgumentativeMap values
-  let contextualArgument = do
+  let captured = scopedDependentDeclarationScope scoped
+      contextualArgument = do
         members <- contextualCaptures evaluatedCaptures values
         makeArgumentativeMapPreservingSingleton members
       implementationDeclarations =
@@ -2454,11 +2355,8 @@ evaluateDependentDeclarationPayload reduction captured resolving implementation
             ContextualIt (const contextualArgument) captured
       implementationScope =
         extendDependentDeclarations implementationDeclarations contextualScope
-  implementationValue <- evaluateDeclarationDefinitionActive reduction
-      implementationScope
-      resolving
-      Nothing
-      implementation
+  implementationValue <- evaluateDeclarationDefinitionActive reduction scoped
+    implementationScope resolving implementation
   unapplied <- if null evaluatedCaptures || not (isFunctionFamily implementationValue)
     then Right implementationValue
     else fst <$> applyFunction
@@ -2646,46 +2544,3 @@ identifierIntermediateValue value =
     Nothing -> case interpretedSpecificationValues value of
       Just (_, intermediate) -> identifierExpectedValue intermediate
       Nothing -> Nothing
-
--- Generic bounds form one ordered telescope. Static function signatures use
--- each binder's upper bound, while invocation repeats the checks with the
--- actual witnesses.
-
-closureResolver :: Scope -> Resolver
-closureResolver scope = resolver
-  where
-    resolver = Resolver resolve contextualDepth definitionReference
-    definitionReference path
-      | dependencyPathRoot path == ContextualRoot ContextualThis = True
-      | otherwise = case dependencyPathSegments path of
-          [] -> False
-          name : _ -> definitionName name
-    definitionName name =
-      any scopedDependentDeclarationIsDefinition
-          [ scoped
-          | layer <- scopeDependentDeclarationLayers scope
-          , scoped <- dependentDeclarationCandidates name layer
-          ]
-    -- Evaluated contextual values are not reconstructed as source syntax.
-    contextualDepth _ _ = Nothing
-    resolve path
-      | dependencyPathRoot path == ContextualRoot ContextualThis =
-          case dependencyPathSegments path of
-            [name] -> resolveAmbient [name]
-            _ -> Nothing
-      | otherwise = resolveAmbient (dependencyPathSegments path)
-    resolveAmbient [] = Nothing
-    resolveAmbient [context, name]
-      | context == contextualPrivateName ContextualThis =
-          resolveAmbient [name]
-    resolveAmbient (name : _)
-      | Just scoped <- dependentDeclarationByName name scope
-      , Just declaration <- scopedDependentDeclarationValue scoped
-      , Just (lexical, _, expressionValue) <- scopedDeclarationDefinition scoped =
-          Just Dependency
-            { dependencyKey = scopedDependencyIdentity
-                (scopeActivation lexical) name expressionValue
-            , dependencyDeclaration = declaration
-            , dependencyResolver = closureResolver lexical
-            }
-    resolveAmbient _ = Nothing

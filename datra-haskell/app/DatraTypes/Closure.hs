@@ -1,7 +1,5 @@
 module DatraTypes.Closure
-  ( DependencyKey
-  , scopedDependencyIdentity
-  , DependencyPath (..)
+  ( DependencyPath (..)
   , DependencyRoot (..)
   , Dependency (..)
   , Resolver (..)
@@ -9,31 +7,11 @@ module DatraTypes.Closure
 
 import DatraLanguage.AST
 import DatraLanguage.ContextualDeclaration (ContextualRole)
-import DatraTypes (DynamicScopeLabel, ScopeActivation (..))
+import DatraTypes.Scope (DeclarationOccurrence)
 import Numeric.Natural (Natural)
 
--- | Collector-private identity for one declaration in one active lexical
--- chain. The activation supply distinguishes independent evaluations, while
--- its label distinguishes lexical scopes within that evaluation. The retained
--- name and definition distinguish declaration slots in the same scope without
--- turning either one into identity on its own.
-data DependencyKey
-  = ScopedDependencyIdentity
-      DynamicScopeLabel
-      String
-      Expression
-  deriving (Eq)
-
-scopedDependencyIdentity
-  :: ScopeActivation
-  -> String
-  -> Expression
-  -> DependencyKey
-scopedDependencyIdentity activation = ScopedDependencyIdentity
-  (scopeActivationLabel activation)
-
 data Dependency = Dependency
-  { dependencyKey :: DependencyKey
+  { dependencyKey :: DeclarationOccurrence
   , dependencyDeclaration :: DependentDeclaration Expression Expression
   , dependencyResolver :: Resolver
   }

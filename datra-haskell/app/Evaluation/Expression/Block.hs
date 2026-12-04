@@ -7,8 +7,8 @@ module Evaluation.Expression.Block
 import Data.Maybe (isJust)
 import DatraLanguage.AST (DependentDeclaration, Expression)
 import DatraTypes
-import DatraTypes.Evaluation (BlockExecutionResult (..), ScopedInterpreter)
-import DatraTypes.Resolution (ResolutionStack)
+import DatraTypes.Evaluation
+  ( BlockExecutionResult (..), ResolutionStack, ScopedInterpreter )
 import DatraTypes.Scope
 import Evaluation.Scope
   ( enterScope

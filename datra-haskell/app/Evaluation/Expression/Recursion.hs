@@ -9,7 +9,8 @@ module Evaluation.Expression.Recursion
   ) where
 
 import DatraLanguage.AST
-  ( Expression (..)
+  ( DependentDeclaration (dependentDeclarationImplementation)
+  , Expression (..)
   , SimpleIdentifierString (..)
   )
 import DatraLanguage.ContextualDeclaration
@@ -24,9 +25,12 @@ import DatraOrdinal
 import DatraTypes
 import DatraTypes.Contextual
 import DatraTypes.Evaluation (Interpreter)
-import DatraTypes.Scope (Scope)
+import DatraTypes.Scope (Scope, scopedDeclarationOccurrence)
 import Evaluation.Scope
-  ( declarationDefinitionByName )
+  ( dependentDeclarationByName
+  , scopedDependentDeclarationScope
+  , scopedDependentDeclarationValue
+  )
 import Numeric.Natural (Natural)
 
 -- | A finite access into a productive recursive map only needs finitely many
@@ -37,9 +41,14 @@ lazyRecursivePrefix scope expression = case expression of
   Fun value -> (scope,) <$> recursivePrefixFor
     (isContextualDeclarationReference ContextualThis scope) value
   IdentifierReference (SimpleIdentifierString name) -> do
-    (captured, _, definition) <- declarationDefinitionByName scope name
-    let isSelf value = value == IdentifierReference (SimpleIdentifierString name)
-    prefix <- case definition of
+    scoped <- dependentDeclarationByName name scope
+    declaration <- scopedDependentDeclarationValue scoped
+    let captured = scopedDependentDeclarationScope scoped
+        isSelf (IdentifierReference (SimpleIdentifierString reference)) =
+          (scopedDeclarationOccurrence <$> dependentDeclarationByName reference captured)
+            == Just (scopedDeclarationOccurrence scoped)
+        isSelf _ = False
+    prefix <- case dependentDeclarationImplementation declaration of
       Fun value -> recursivePrefixFor
         (isContextualAccessOf ContextualThis) value
       value -> recursivePrefixFor isSelf value
@@ -54,14 +63,17 @@ isContextualDeclarationReference
   -> Scope
   -> Expression
   -> Bool
-isContextualDeclarationReference role scope = go []
+isContextualDeclarationReference role = go []
   where
-    go visited expressionValue
+    go visited scope expressionValue
       | isContextualAccessOf role expressionValue = True
       | IdentifierReference (SimpleIdentifierString name) <- expressionValue
-      , name `notElem` visited
-      , Just (_, _, implementation) <- declarationDefinitionByName scope name =
-          go (name : visited) implementation
+      , Just scoped <- dependentDeclarationByName name scope
+      , let occurrence = scopedDeclarationOccurrence scoped
+      , occurrence `notElem` visited
+      , Just declaration <- scopedDependentDeclarationValue scoped =
+          go (occurrence : visited) (scopedDependentDeclarationScope scoped)
+            (dependentDeclarationImplementation declaration)
       | otherwise = False
 
 recursivePrefixFor :: (Expression -> Bool) -> Expression -> Maybe RecursivePrefix

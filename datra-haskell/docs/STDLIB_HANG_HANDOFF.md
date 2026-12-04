@@ -65,9 +65,9 @@ fixture because running `ast --no-std` on the library file omits it.
 | Focused gate | Current result |
 | --- | --- |
 | Parser, canonical branch operations, generic syntax, and rewrite-stack transitions | 27/27. Includes function-local publication isolation. |
-| Nested generic construction, domain ownership, scope protection, strict imports, and module preparation | 37/37. Includes named row absence versus failure, aliases targeting one slot, and protected `^` results. |
+| Nested generic construction, domain ownership, scope protection, strict imports, and module preparation | 39/39. Includes named row absence versus failure, aliases targeting one slot, protected `^` results, and contextual depth through `with`. |
 | Shared diagnostic and identifier-name decisions | 2/2. |
-| Structural closure collection | 10/12. Distinct-scope deduplication and the mutual-recursion back edge still fail. |
+| Structural closure collection | 16/16. Includes distinct scopes and slots, contextual recursion, and source-order capture. |
 | Bounded CLI | No-stdlib smoke passed. Stdlib initialization timed out. |
 
 ## Established invariants
@@ -115,6 +115,10 @@ show where those boundaries still leak.
   boundaries. A block exports its yielded value. Its completed scope is for
   lexical execution and handoff. Parentheses group expressions. The deleted
   core `Begin` and `WithScopes` forms stay retired.
+- **`with` extends lexical visibility and preserves contextual depth.**
+  The direct body sees the caller's `_this` and `_it` levels. Executing an
+  operand block can introduce its own levels for that execution. A function
+  call in the resulting lexical scope introduces its usual body levels.
 - **Rewrite effects have an owner and a time.** Block-wide `let` predeclaration,
   source-order publication, nearest declaration-frame wake-up, and
   candidate-local capture continuations remain distinct. A finalized child may
@@ -142,9 +146,9 @@ show where those boundaries still leak.
    inverse. Use that evidence for block admission and lookup, then remove
    descriptor selection and the separate finite/transfinite lookup paths.
    See steps 3 and 2.
-3. Fix closure occurrence identity and the recursive back edge. Those
-   regressions can be reduced independently of stdlib. Use the verified
-   capture and family behavior to finish module opening and exports.
+3. Use the verified closure occurrence, recursive back-edge, and contextual
+   depth behavior to finish module opening and exports. Check closure
+   portability through the structural module path.
    See steps 6 and 7.
 4. Finish generic name and projection evidence and extract the remaining
    evaluator responsibilities after their surviving interfaces are clear.
@@ -401,10 +405,12 @@ declaration should check missing evidence at branch preparation.
   `dependentDeclarationBindingImplementation` directly at the projection
   boundary so the paired `Maybe` queries cannot fall through to an impossible
   third implementation case.
-- Remove the literal-name overwrite and duplicate suppression in
-  `publishDependentDeclaration` and
-  `predeclareDependentDeclarationLets` once shared admission rejects overlap
-  between distinct declarations. Lookup in an admitted block can stop at its
+- Delete `replaceDeclaration`, the literal-name overwrite used by
+  `publishDependentDeclaration`, once shared admission rejects overlap
+  between distinct occurrences. Remove the parallel duplicate suppression in
+  `predeclareDependentDeclarationLets` and preserve one occurrence across
+  predeclaration and publication of the same `let`. Lookup in an admitted
+  block can stop at its
   first proved match. Keep the shared conflict check for named projections
   without a disjointness proof and the existing strict-import checks.
 - Keep `CandidateHeld` and `CandidateRefuted` in the rewrite scheduler. A
@@ -523,31 +529,21 @@ declaration should check missing evidence at branch preparation.
   [Identifier.hs](../src/DatraTypes/Evaluation/Identifier.hs#L61) ·
   [Semantics.hs](../src/DatraTypes/Evaluation/Value/Semantics.hs#L34) ·
   [Expression.hs](../app/Evaluation/Expression.hs#L713)
-- Characterize the two failing closure tests first. The distinct-scope test
-  currently uses `rootScope` for both sides, so give it two real activations
-  and check two distinct declaration slots in one activation as well.
-  Function self-detection currently searches for an equal source expression,
-  while `DependencyKey` combines an activation label, a name, and an AST and
-  `ResolutionKey` uses only a name and an AST. Thread the actual scoped
-  declaration occurrence from installation and resolution into self detection,
-  cycle detection, and capture deduplication. Compare their identity
-  lifetimes before sharing a representation. Verify that identical syntax
-  in separate slots does not alias, that the actual mutual-recursion back
-  edge uses contextual self, and that `Std.Int` and `Std.Bool` retain one
-  ordinary `Std` root and both written paths.
-  [ClosureCollectorTests.hs](../test/Datra/Interpreter/ClosureCollectorTests.hs#L130) ·
-  [Closure.hs](../app/DatraTypes/Closure.hs) ·
-  [Resolution.hs](../app/DatraTypes/Resolution.hs) ·
-  [Expression.hs](../app/Evaluation/Expression.hs#L1223)
-- Audit `rewriteBlockParts` against the position-aware runtime scope builder.
-  The collector binds every literal name across the entire block, while
-  runtime scope admits earlier declarations plus later `let` declarations.
-  Test an ambient root referenced before a same-named ordinary local and the
-  corresponding `let` case. Trace contextual depth and private transitive
-  dependencies in the same audit. Keep structural equality independent of
-  runtime scope and evaluation.
-  [Evaluation/Closure.hs](../app/Evaluation/Closure.hs#L157) ·
-  [Expression.hs](../app/Evaluation/Expression.hs#L2040)
+- Keep installed `DeclarationOccurrence` as the authority for function
+  self, recursive tails, and closure capture. `ResolutionKey` also retains
+  the selected member name for recursion within one declaration family.
+  Test occurrence preservation through scope opening and retained module
+  exports. Cover a private transitive dependency and qualified roots
+  through source/canonical execution. Keep structural equality independent
+  of runtime occurrence keys.
+- `rewriteBlockParts` uses source order for ordinary names and block-wide
+  visibility for `let`. Retain the passing checks for identical declarations
+  across scopes and slots, lexical roots, contextual mutual recursion,
+  and an ambient name referenced before a later ordinary local. Keep
+  the direct `with` and called-closure checks for `_this 1` and `_it 1`.
+  [ClosureCollectorTests.hs](../test/Datra/Interpreter/ClosureCollectorTests.hs) ·
+  [Closure.hs](../app/Evaluation/Closure.hs) ·
+  [Evaluation.hs](../app/DatraTypes/Evaluation.hs)
 
 ### 7. Complete module and map boundaries and clean up layout
 
@@ -671,9 +667,9 @@ dispatch module above its dependencies so the split introduces no import cycle.
 | --- | --- |
 | Text lookup and row ordering | `Evaluation.Expression.Lookup` owns template selection and checked lazy rows. The expression dispatcher supplies name presence and resolution. The template module owns preparation shared by lookup and declaration branches. |
 | Declaration selection and lexical visibility | Extend `Evaluation.Scope.DependentDeclarations` with prepared-branch selection and complete-family opening. Give the name resolver a single selected-branch operation for `contains`, named selection, and ordinal selection where their demands agree. Delete the competing descriptor routes and lookup reconstruction as part of the move. Iterate on scope/frame construction in the existing scope modules. |
-| Block execution and contextual scope | `Evaluation.Expression.Block` owns `ExpressionBlock` and `WithExpression` execution. Move contextual declaration setup and lexical level access under `Evaluation.Scope`. Let the module loader reach the existing executor and declaration-family opening through the final explicit scoped-evaluation boundary. |
+| Block execution and contextual scope | `Evaluation.Expression.Block` owns `ExpressionBlock` and `WithExpression` execution. `Evaluation.Scope.Contextual` owns contextual declaration setup and level access. Let the module loader reach the existing executor and declaration-family opening through the final explicit scoped-evaluation boundary. |
 | Function evaluation and generics | `Evaluation.Function` owns ordinary application, including argument preparation, overload selection, invocation, and result checking. Move function creation into that boundary next, then extract telescope validation and witness inference once their common inputs are explicit. Share the selected invocation through ordinary application, native declaration application, and projected generic calls. Move the generic map projection with the witness selection that defines it. Verify the construction and projection split with the isolated nested-generic fixture. |
-| Structural closure and recursive identity | Keep collection in `Evaluation.Closure` and move its lexical resolver out of the expression dispatcher when actual declaration occurrence identity is available. Move the recursion detection with that resolver. Audit the name-plus-AST resolution key and the equality scan for function self before moving either. |
+| Structural closure and recursive identity | `Evaluation.Closure` owns closure collection and lexical root resolution. `Evaluation.Expression.Recursion` uses the same installed occurrence for productive tails. Verify that runtime import and capture paths preserve their lexical owners. |
 | Specification diagnostics | Keep protected execution and operand interpretation at the expression boundary. Move typed mismatch recognition next to specification and subfederation decisions. Render diagnostic operands in the diagnostic layer. |
 
 Lookup is a small extraction because its application logic needs only two
@@ -712,9 +708,8 @@ capture its rationale in the design notes when it applies beyond that case.
 
 ## Acceptance
 
-- Run the focused gates above for each affected boundary. Bring the two
-  closure failures to green and check the previously passing counts against
-  the new regressions. Include parser and closure scope laws, identifier
+- Run the focused gates above for each affected boundary. Keep the closure
+  occurrence and mutual-recursion regressions green. Include parser and closure scope laws, identifier
   specification and subfederation, block execution count, and typed lookup
   rejection with stdlib-independent fixtures.
 - Add an ordinary host-backed integration case that parses declared `begin`,

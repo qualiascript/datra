@@ -26,10 +26,11 @@ enterDependentDeclarationFrame scope = scope
 publishDependentDeclaration :: Expression -> Scope -> Maybe Scope
 publishDependentDeclaration expressionValue scope = do
   declaration <- dependentDeclaration expressionValue
-  let publish layer = layer
+  let (allocated, occurrenceAt) = reserveDeclarationOccurrences 1 scope
+      publish layer = layer
         { dependentDeclarationLayerMembers = replaceDeclaration
-            scope declaration (dependentDeclarationLayerMembers layer) }
-  pure scope
+            (occurrenceAt 0) scope declaration (dependentDeclarationLayerMembers layer) }
+  pure allocated
     { scopeDependentDeclarationLayers =
         case scopeDependentDeclarationLayers scope of
           layer : outer
@@ -49,7 +50,9 @@ predeclareDependentDeclarationLets entries parent =
       , Just declaration <- [dependentDeclaration entry]
       , dependentDeclarationIsLet declaration
       ]
-    scope = parent
+    (allocated, occurrenceAt) =
+      reserveDeclarationOccurrences (length selectedDeclarations) parent
+    scope = allocated
       { scopeDependentDeclarationLayers = case
           scopeDependentDeclarationLayers parent of
             layer : outer
@@ -64,9 +67,9 @@ predeclareDependentDeclarationLets entries parent =
       }
     members existing =
       filter (not . declarationMatchesAny declaredNames) existing <>
-        [ ScopedDependentDeclaration scope scope
+        [ ScopedDependentDeclaration (occurrenceAt position) scope scope
             (sourceDependentDeclarationBinding declaration)
-        | declaration <- selectedDeclarations
+        | (position, declaration) <- zip [0 ..] selectedDeclarations
         ]
     (selectedDeclarations, declaredNames) = foldl' select
       ([], Set.empty) (reverse declarations)
@@ -83,15 +86,16 @@ predeclareDependentDeclarationLets entries parent =
           (bindingNames (DeclarationExpression existing))
 
 replaceDeclaration
-  :: Scope
+  :: DeclarationOccurrence
+  -> Scope
   -> DependentDeclaration Expression Expression
   -> [ScopedDependentDeclaration]
   -> [ScopedDependentDeclaration]
-replaceDeclaration captured declaration members =
+replaceDeclaration occurrence captured declaration members =
   filter (not . declarationMatchesAny names) members <> [scoped]
   where
     names = bindingNames (DeclarationExpression declaration)
-    scoped = ScopedDependentDeclaration captured captured
+    scoped = ScopedDependentDeclaration occurrence captured captured
       (sourceDependentDeclarationBinding declaration)
     declarationMatchesAny selected scopedDeclaration =
       case scopedDependentDeclarationValue scopedDeclaration of

@@ -82,6 +82,7 @@ import DatraTypes.Scope
   , DependentDeclarationBinding (..)
   , DependentDeclarationImplementation (..)
   )
+import Evaluation.Scope.Contextual (extendConstantContextualScope)
 import Evaluation.Scope.GenericProtection
 import Evaluation.Scope.Protection
 import Numeric.Natural (Natural)
@@ -394,6 +395,59 @@ withExpressionTests = testGroup "structural with strict imports"
         Left failure -> assertFailure (show failure)
         Right value -> assertEqual "with block result"
           "2" (renderInterpretedValue value)
+  , testCase "WithExpression preserves contextual this depth in a closure" $ do
+      let block marker = makeExpressionBlock []
+            [declaration "marker" marker] (ref "this")
+          execute parent marker = either (assertFailure . show)
+            (pure . blockExecutionCompletedScope)
+            (executeExpressionBlock UnrestrictedReduction parent [] (block marker))
+          inspect depth = ScopedExpression
+            (contextualAccessAt ContextualThis depth) (ref "marker")
+          callClosed depth = FunctionApplication
+            (FunctionApplication
+              (FunctionTypeExpression (AtlasMap []) AnyType)
+              (FunctionBody [] (inspect depth)))
+            (AtlasMap [])
+          inspectValue result = either (assertFailure . show)
+            (pure . renderInterpretedValue) result
+      outer <- execute rootScope 11
+      inner <- execute outer 22
+      let caller = extendDependentDeclarations
+            [evaluatedDependentDeclaration "operand" (makeExpressionBlockValue (block 33))]
+            inner
+          compareDepth expected expression = do
+            before <- inspectValue (evaluateExpressionInScope caller expression)
+            opened <- inspectValue
+              (evaluateWithExpression UnrestrictedReduction caller []
+                (makeWithExpression [ref "operand"] expression))
+            assertEqual "the caller's contextual level" expected before
+            assertEqual "the operand's contextual this stays in the operand" before opened
+      compareDepth "11" (inspect 1)
+      compareDepth "22" (callClosed 1)
+      compareDepth "11" (callClosed 2)
+  , testCase "WithExpression preserves contextual it depth in a closure" $ do
+      let contextual = extendConstantContextualScope ContextualIt (naturalValue 22)
+            (extendConstantContextualScope ContextualIt (naturalValue 11) rootScope)
+          caller = extendDependentDeclarations
+            [evaluatedDependentDeclaration "block_source" blockValue] contextual
+          inspect = contextualAccessAt ContextualIt
+          callClosed depth = FunctionApplication
+            (FunctionApplication
+              (FunctionTypeExpression (AtlasMap []) AnyType)
+              (FunctionBody [] (inspect depth)))
+            (AtlasMap [])
+          inspectValue result = either (assertFailure . show)
+            (pure . renderInterpretedValue) result
+          compareDepth expected expression = do
+            before <- inspectValue (evaluateExpressionInScope caller expression)
+            opened <- inspectValue
+              (evaluateWithExpression UnrestrictedReduction caller []
+                (makeWithExpression [ref "block_source"] expression))
+            assertEqual "the caller's argument level" expected before
+            assertEqual "the imported scope leaves argument depth unchanged" before opened
+      compareDepth "11" (inspect 1)
+      compareDepth "22" (callClosed 1)
+      compareDepth "11" (callClosed 2)
   , testCase "repeated operands retain written multiplicity" $ do
       case evaluate
           (makeWithExpression [ref "first", ref "first"] (ref "only_first")) of

@@ -14,6 +14,7 @@ module Evaluation.Scope
   , scopedDependentDeclarationIsDefinition
   , dependentDeclarationSingletonName
   , dependentDeclarationLayer
+  , reserveDeclarationOccurrences
   , withDeclarationLayerImportPolicy
   , extendImportedDeclarationLayer
   , dependentDeclarationCandidates
@@ -24,8 +25,6 @@ module Evaluation.Scope
   , extendImportedDependentDeclarations
   , replaceDependentDeclarationLayer
   , dependentDeclarationByName
-  , declarationDefinitionByName
-  , scopedDeclarationDefinition
   , rootScope
   , scopeEvaluationIdentity
   , scopeChildEvaluationIdentity
@@ -174,6 +173,14 @@ dependentDeclarationLayer
 dependentDeclarationLayer =
   DependentDeclarationLayer LocalDeclarationLayer Nothing
 
+reserveDeclarationOccurrences :: Int -> Scope -> (Scope, Int -> DeclarationOccurrence)
+reserveDeclarationOccurrences count scope =
+  (scope { scopeNextDeclarationSlot = first + fromIntegral count },
+    \offset -> DeclarationOccurrence owner (first + fromIntegral offset))
+  where
+    owner = scopeActivationLabel (scopeActivation scope)
+    first = scopeNextDeclarationSlot scope
+
 withDeclarationLayerImportPolicy
   :: DeclarationLayerImportPolicy
   -> DependentDeclarationLayer
@@ -259,18 +266,8 @@ replaceDependentDeclarationLayer
   -> [DependentDeclarationBinding]
   -> Scope
   -> Scope
-replaceDependentDeclarationLayer identity declarations parent = scope
-  where
-    scope = parent
-      { scopeDependentDeclarationLayers = ownedLayer
-          : filter ((/= Just identity) . dependentDeclarationLayerIdentity)
-              (scopeDependentDeclarationLayers parent)
-      }
-    ownedLayer = (dependentDeclarationLayer
-      [ ScopedDependentDeclaration scope scope declaration
-      | declaration <- declarations
-      ])
-      { dependentDeclarationLayerIdentity = Just identity }
+replaceDependentDeclarationLayer identity =
+  installDependentDeclarationLayer LocalDeclarationLayer (Just identity)
 
 extendDependentDeclarationsWithPolicy
   :: DeclarationLayerImportPolicy
@@ -278,17 +275,28 @@ extendDependentDeclarationsWithPolicy
   -> Scope
   -> Scope
 extendDependentDeclarationsWithPolicy _ [] scope = scope
-extendDependentDeclarationsWithPolicy policy declarations parent = scope
+extendDependentDeclarationsWithPolicy policy declarations scope =
+  installDependentDeclarationLayer policy Nothing declarations scope
+
+installDependentDeclarationLayer
+  :: DeclarationLayerImportPolicy
+  -> Maybe DeclarationLayerIdentity
+  -> [DependentDeclarationBinding]
+  -> Scope
+  -> Scope
+installDependentDeclarationLayer policy identity declarations parent = scope
   where
-    scope = parent
-      { scopeDependentDeclarationLayers =
-          withDeclarationLayerImportPolicy policy
-            (dependentDeclarationLayer
-              [ ScopedDependentDeclaration scope scope declaration
-              | declaration <- declarations
-              ])
-            : scopeDependentDeclarationLayers parent
-      }
+    (allocated, occurrenceAt) = reserveDeclarationOccurrences (length declarations) parent
+    scope = allocated
+      { scopeDependentDeclarationLayers = layer : remainingLayers }
+    layer = DependentDeclarationLayer policy identity members
+    members = zipWith
+      (\position -> ScopedDependentDeclaration (occurrenceAt position) scope scope)
+      [0 ..] declarations
+    remainingLayers = case identity of
+      Nothing -> scopeDependentDeclarationLayers parent
+      Just owned -> filter ((/= Just owned) . dependentDeclarationLayerIdentity)
+        (scopeDependentDeclarationLayers parent)
 
 dependentDeclarationByName
   :: String
@@ -303,36 +311,12 @@ dependentDeclarationByName name scope = firstLayer
         scoped : _ -> Just scoped
         [] -> firstLayer remaining
 
-declarationDefinitionByName
-  :: Scope
-  -> String
-  -> Maybe (Scope, Maybe Expression, Expression)
-declarationDefinitionByName scope name = firstLayer
-  (scopeDependentDeclarationLayers scope)
-  where
-    firstLayer [] = Nothing
-    firstLayer (layer : remaining) =
-      case dependentDeclarationCandidates name layer of
-        scoped : _ -> scopedDeclarationDefinition scoped
-        [] -> firstLayer remaining
-
-scopedDeclarationDefinition
-  :: ScopedDependentDeclaration
-  -> Maybe (Scope, Maybe Expression, Expression)
-scopedDeclarationDefinition scoped =
-  do
-    declaration <- scopedDependentDeclarationValue scoped
-    pure
-      ( scopedDependentDeclarationScope scoped
-      , Nothing
-      , dependentDeclarationImplementation declaration
-      )
-
 rootScope :: Scope
 rootScope = Scope
   { scopeDependentDeclarationLayers = []
   , scopeContextualLevels = emptyScopeContextualLevels
   , scopeActivation = initialScopeActivation
+  , scopeNextDeclarationSlot = 0
   , scopeHandoff = Nothing
   }
 
@@ -354,6 +338,7 @@ enterScope identity decide parent = Scope
   { scopeDependentDeclarationLayers = scopeDependentDeclarationLayers parent
   , scopeContextualLevels = scopeContextualLevels parent
   , scopeActivation = enterScopeActivation identity (scopeActivation parent)
+  , scopeNextDeclarationSlot = 0
   , scopeHandoff = Just (ScopeHandoff (scopeActivation parent) decide)
   }
 

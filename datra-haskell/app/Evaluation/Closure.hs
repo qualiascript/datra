@@ -2,17 +2,18 @@
 -- declarations they reference. Captures are executable Datra declarations,
 -- not snapshots of an ambient scope.
 module Evaluation.Closure
-  ( DependencyKey
-  , scopedDependencyIdentity
-  , DependencyPath (..)
+  ( DependencyPath (..)
   , DependencyRoot (..)
   , Dependency (..)
   , Resolver (..)
   , closeExpressionBlock
   , closeExpression
+  , closureResolver
   ) where
 
 import DatraTypes.Closure
+import DatraTypes.Scope
+import Evaluation.Scope
 import DatraTypes
   ( ClosedExpression
   , ExpressionBlock
@@ -34,9 +35,9 @@ data ActiveReference = ActiveReference
   , activeReferenceIsClosureSelf :: Bool
   }
 
-type References = [(DependencyKey, ActiveReference)]
+type References = [(DeclarationOccurrence, ActiveReference)]
 type Collected =
-  [ ( DependencyKey
+  [ ( DeclarationOccurrence
     , DependentDeclaration Expression Expression
     )
   ]
@@ -54,7 +55,7 @@ data BoundName
 
 closeExpression
   :: Resolver
-  -> Maybe DependencyKey
+  -> Maybe DeclarationOccurrence
   -> Bool
   -> Expression
   -> ClosedExpression
@@ -172,21 +173,28 @@ rewriteBlockParts
   -> State ClosureState
       ([DependentDeclaration Expression Expression], Expression)
 rewriteBlockParts active resolver bound entries result = do
-  closedEntries <- traverse (traverseDependentDeclaration inside) entries
-  closedResult <- inside result
+  (closedEntries, resultScope) <- closeEntries blockScope entries
+  closedResult <- rewrite active resolver resultScope result
   pure (closedEntries, closedResult)
   where
-    names = concatMap declarationBindingNames entries
-    -- A block binds its own declaration names and contextual @this@. These
-    -- names are structural inputs to closing, so the result type guarantees
-    -- that block traversal cannot change the outer AST form.
+    blockScope = localNames (filter dependentDeclarationIsLet entries) <> contextualBound
     contextualBound
-      | FixedThisBound `elem` bound = map LexicalBound names <> bound
+      | FixedThisBound `elem` bound = bound
       | otherwise =
           ContextualBound ContextualThis
           : LexicalBound (contextualPrivateName ContextualThis)
-          : map LexicalBound names <> bound
-    inside = rewrite active resolver contextualBound
+          : bound
+    localNames = map LexicalBound . concatMap declarationBindingNames
+
+    closeEntries atPosition [] = pure ([], atPosition)
+    closeEntries atPosition (entry : rest) = do
+      closedEntry <- traverseDependentDeclaration
+        (rewrite active resolver atPosition) entry
+      let nextScope
+            | dependentDeclarationIsLet entry = atPosition
+            | otherwise = localNames [entry] <> atPosition
+      (closedRest, resultScope) <- closeEntries nextScope rest
+      pure (closedEntry : closedRest, resultScope)
 
 collectDependency
   :: References
@@ -299,3 +307,41 @@ declarationBindingNames :: DependentDeclaration Expression Expression -> [String
 declarationBindingNames declaration =
   maybe [] (pure . simpleIdentifierStringText)
     (literalIdentifierName (dependentDeclarationHead declaration))
+
+closureResolver :: Scope -> Resolver
+closureResolver scope = resolver
+  where
+    resolver = Resolver resolve contextualDepth definitionReference
+    definitionReference path
+      | dependencyPathRoot path == ContextualRoot ContextualThis = True
+      | otherwise = case dependencyPathSegments path of
+          [] -> False
+          name : _ -> definitionName name
+    definitionName name =
+      any scopedDependentDeclarationIsDefinition
+          [ scoped
+          | layer <- scopeDependentDeclarationLayers scope
+          , scoped <- dependentDeclarationCandidates name layer
+          ]
+    -- Evaluated contextual values are not reconstructed as source syntax.
+    contextualDepth _ _ = Nothing
+    resolve path
+      | dependencyPathRoot path == ContextualRoot ContextualThis =
+          case dependencyPathSegments path of
+            [name] -> resolveAmbient [name]
+            _ -> Nothing
+      | otherwise = resolveAmbient (dependencyPathSegments path)
+    resolveAmbient [] = Nothing
+    resolveAmbient [context, name]
+      | context == contextualPrivateName ContextualThis =
+          resolveAmbient [name]
+    resolveAmbient (name : _)
+      | Just scoped <- dependentDeclarationByName name scope
+      , Just declaration <- scopedDependentDeclarationValue scoped
+      , let lexical = scopedDependentDeclarationScope scoped =
+          Just Dependency
+            { dependencyKey = scopedDeclarationOccurrence scoped
+            , dependencyDeclaration = declaration
+            , dependencyResolver = closureResolver lexical
+            }
+    resolveAmbient _ = Nothing
