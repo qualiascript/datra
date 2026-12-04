@@ -67,11 +67,12 @@ evaluated name modifiers implementation = DependentDeclaration
 beginHead :: IdentifierExpression Expression
 beginHead = IdentifierExpressionBody (StringTemplate
   ( literal "begin " :|
-    [ capture (OptionalType (reference "_Block"))
+    [ capture "_b" (OptionalType (reference "_Block"))
     , literal " yield "
-    , capture (reference "_Expr")
+    , capture "_e" (reference "_Expr")
     ]))
   where
     literal = StringTemplateInterpolation . AsciiStringLiteral
-    capture = StringTemplateInterpolation
+    capture name target = StringTemplateInterpolation
+      (DependentArgument (literalIdentifierExpression (SimpleIdentifierString name)) (Just target))
     reference = IdentifierReference . SimpleIdentifierString

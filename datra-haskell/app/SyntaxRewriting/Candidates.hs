@@ -85,6 +85,8 @@ advanceCandidateFrameWith prepareCapture expectedHole candidate =
               CandidateFrameNeedsTerminal frame source
             ProperCaptureExtent ->
               CandidateFrameNeedsChild frame source
+            OmittedCaptureExtent ->
+              CandidateFrameNeedsTerminal frame source
           Just observation -> checkResult kind frame observation
       where
         captures = structuralCandidateCaptures candidate
@@ -191,6 +193,7 @@ enumerateOperandStructuralCandidates = enumerateCandidates proposesExtent
     proposesExtent (LiteralExpressionMatcher (LiteralExpressionPattern parts)) = any hasLiteral parts
     hasLiteral (LiteralExpressionPatternLiteral literal) = not (null literal)
     hasLiteral LiteralExpressionPatternCapture {} = False
+    hasLiteral LiteralExpressionPatternOptionalCapture {} = False
 
 enumerateCandidates
   :: (DeclarativeMatcherPlan DeclarativeCapture -> Bool)

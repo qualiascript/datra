@@ -58,6 +58,7 @@ newtype LiteralExpressionPattern capture = LiteralExpressionPattern
 data LiteralExpressionPatternPart capture
   = LiteralExpressionPatternLiteral String
   | LiteralExpressionPatternCapture capture
+  | LiteralExpressionPatternOptionalCapture capture
   deriving (Eq, Show)
 
 -- | The common dependency-bearing part of a declaration interpolation.
@@ -117,9 +118,10 @@ literalExpressionPattern = LiteralExpressionPattern . foldMap part
       case expressionValue of
         AsciiStringLiteral literal ->
           [LiteralExpressionPatternLiteral literal]
-        _ ->
-          [LiteralExpressionPatternCapture
-            (TargetCapture (captureDescriptor expressionValue))]
+        _ -> case captureDescriptor expressionValue of
+          slot@(DependentSlot _ (OptionalType _)) ->
+            [LiteralExpressionPatternOptionalCapture (TargetCapture slot)]
+          slot -> [LiteralExpressionPatternCapture (TargetCapture slot)]
 
 -- | Retain exactly the alternatives whose literal components can consume the
 -- requested identifier. Interpolations remain unevaluated wildcards here;

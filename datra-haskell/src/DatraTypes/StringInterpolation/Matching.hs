@@ -15,6 +15,7 @@ import DatraLanguage.Application
   )
 import DatraLanguage.AST
   ( Expression (..) )
+import DatraLanguage.ConcreteSyntax (sourceSpaceCharacter)
 import StringInterpolation
   ( DeclarativeMatcherPlan (..)
   , IdentifierApplicationPattern (..)
@@ -74,21 +75,34 @@ literalExpressionCaptures
     (LiteralExpressionPattern [LiteralExpressionPatternCapture kind]) source =
   [[MatchedCapture kind source WholeCaptureExtent]]
 literalExpressionCaptures (LiteralExpressionPattern parts) source =
-  match (foldr mergeLiterals [] parts) (regionStart region)
+  match Nothing (foldr mergeLiterals [] parts) (regionStart region)
   where
     region = syntaxRegion source
-    match [] cursor = [[] | cursorFinished cursor]
-    match (LiteralExpressionPatternLiteral literal : rest) cursor =
+    match _ [] cursor = [[] | cursorFinished cursor]
+    match _ (LiteralExpressionPatternLiteral literal : rest) cursor =
       [ captures
       | Just suffix <- [consumeLiteral literal cursor]
-      , captures <- match rest suffix
+      , captures <- match (Just literal) rest suffix
       ]
-    match (LiteralExpressionPatternCapture kind : rest) cursor =
+    match _ (LiteralExpressionPatternCapture kind : rest) cursor =
+      capture kind rest cursor
+    match preceding (LiteralExpressionPatternOptionalCapture kind : rest) cursor =
+      capture kind rest cursor <>
+        [ MatchedCapture kind (AtlasMap []) OmittedCaptureExtent : captures
+        | captures <- match preceding (shareGap preceding rest) cursor
+        ]
+    capture kind rest cursor =
       [ MatchedCapture kind captured extent : captures
       | end <- ends rest cursor
       , Just (captured, extent) <- [captureRegion region cursor end]
-      , captures <- match rest end
+      , captures <- match Nothing rest end
       ]
+    -- Preserve the shared literal gap while the omitted slot contributes an
+    -- empty operand to the ordinary capture schema.
+    shareGap (Just left) (LiteralExpressionPatternLiteral right : rest)
+      | joinLiteralSegments left right /= left <> right =
+          LiteralExpressionPatternLiteral (dropWhile (== sourceSpaceCharacter) right) : rest
+    shareGap _ rest = rest
     ends [] _ = [regionEnd region]
     ends (LiteralExpressionPatternLiteral literal : _) cursor =
       filter (isJust . consumeLiteral literal) (laterCursors cursor)

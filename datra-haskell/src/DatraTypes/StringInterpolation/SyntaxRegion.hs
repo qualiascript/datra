@@ -32,7 +32,7 @@ data SyntaxRegion = SyntaxRegion Expression Int [Piece] Composition [SourceChara
 
 data SyntaxCursor = SyntaxCursor Int [SourceCharacter]
 
-data CaptureExtent = WholeCaptureExtent | ProperCaptureExtent
+data CaptureExtent = WholeCaptureExtent | ProperCaptureExtent | OmittedCaptureExtent
   deriving (Eq, Show)
 
 data Piece = Lexeme String | Layout SourceCharacter | Operand SyntaxRegion

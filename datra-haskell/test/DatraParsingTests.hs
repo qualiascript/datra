@@ -1272,6 +1272,14 @@ testHostBlockCaptureSlots = do
   assertEqual "the block keeps the declaration before an inline yield"
     (Right "\"ok\"") (namedAccessValue oneLineValue "x" >>= canonicalValueText)
   omittedBlock <- rewriteFixture scope "datra.(begin yield \"scalar\")"
+  case (rewritten, omittedBlock) of
+    ( ScopedExpression _ (DeclarationBranchApplication supplied _)
+      , ScopedExpression _ (DeclarationBranchApplication omitted [AtlasMap [], result])
+      ) -> do
+        assertEqual "omitting the native block retains the same branch" supplied omitted
+        assertEqual "the omitted slot contains an empty map before the yield"
+          (AsciiStringLiteral "scalar") result
+    _ -> assertFailure ("expected the same native branch with an empty block: " <> show omittedBlock)
   omittedValue <- expectRight (executeExpressionInScope scope omittedBlock)
   assertEqual "the absent block alternative yields its one capture"
     (Right "\"scalar\"") (canonicalValueText omittedValue)
@@ -1408,7 +1416,7 @@ testDelegatedBlockCapture = do
       fixture body = unlines
         ([ "datra.("
          , "    begin"
-         , "        `delegate %(_b : _Block)? yield %(_e : _Expr)` := begin _b yield _e"
+         , "        `delegate %(_b : _Block?) yield %(_e : _Expr)` := begin _b yield _e"
          ] <> body <> [")"])
       delegate yielded = fixture
         [ "    yield (delegate"
@@ -1421,7 +1429,7 @@ testDelegatedBlockCapture = do
           (rewriteStandaloneSyntax syntaxEvaluator scope (locatedValue raw))
         case rewritten of
           ScopedExpression _ (DeclarationBranchApplication _ [entry, _])
-            | Just declaration <- dependentDeclaration entry
+            | Just declaration <- singleDeclaration entry
             , DeclarationBranchApplication _ [block, yieldValue] <-
                 dependentDeclarationImplementation declaration ->
                   assertEqual "rewrite preserves the selected host call in the implementation"
@@ -1438,12 +1446,20 @@ testDelegatedBlockCapture = do
     yielded <- executeBlock scope value
     assertEqual "the forwarded declarations bind inside the forwarded yield"
       (Right "\"forwarded\"") (canonicalValueText yielded)
+  run (fixture ["    yield (delegate yield \"omitted\")"]) $ \value -> do
+    yielded <- executeBlock scope value
+    assertEqual "an omitted block forwards an empty map in the same named slot"
+      (Right "\"omitted\"") (canonicalValueText yielded)
   run (delegate "(begin yield x)") $ \value -> do
     yieldedBlock <- executeBlock scope value
     yielded <- executeBlock scope yieldedBlock
     assertEqual "a block-producing expression remains a block until executed"
       (Right "\"forwarded\"") (canonicalValueText yielded)
   where
+    singleDeclaration (AtlasMap [entry]) = singleDeclaration entry
+    singleDeclaration (MapSequence [entry]) = singleDeclaration entry
+    singleDeclaration (SyntaxBoundary entry) = singleDeclaration entry
+    singleDeclaration entry = dependentDeclaration entry
     executeBlock scope value = do
       inner <- maybe (fail "delegate did not produce an expression block") pure
         (interpretedExpressionBlock value)
