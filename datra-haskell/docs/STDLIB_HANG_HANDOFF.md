@@ -63,6 +63,9 @@ show where those boundaries still leak.
   Two declarations overlap if they accept the same concrete string. An
   overlap or an undecided disjointness check is rejected through the same
   overlap diagnostic. Ordinary lexical precedence still applies across blocks.
+- **Each declaration has one proved name inverse.** The proof covers the
+  whole declaration, including all alternatives. A string in its image
+  recovers exactly one alternative and one valid capture tuple.
 - **Evaluation and execution have separate entry points.** Ordinary lookup,
   application, closure collection, and rendering preserve block values.
   Explicit resource execution, module preparation, and each direct
@@ -188,11 +191,11 @@ counts as a `val` blocker.
   target through `toStringValue`, specifies the input against the resulting
   template, and renders the prepared value again for equality. It also
   maps most failures to an empty list. Cut `matchEvaluatedTemplate` over to
-  the proved inverse of the complete branch name insertion, using structural
-  specification and federation operations to construct that proof. Move any
-  necessary segmentation evidence into construction. Once the insertion is
-  proved, recovering two distinct capture tuples for one string is excluded
-  by the proof. A collision found during construction refutes the proposed
+  the proved name inverse, using structural specification and federation
+  operations to construct the proof. Move segmentation evidence into that
+  construction. A branch proof recovers at most one capture tuple. The
+  whole-declaration proof also recovers which alternative supplied it. A
+  collision between tuples within one alternative refutes that alternative's
   insertion. Keep unproved capabilities and execution failures distinct from
   a proved inverse returning no witness. Remove `canonicalCaptureCandidates`
   after its callers move to that inverse. Preserve `evalValues` behavior at
@@ -234,12 +237,17 @@ counts as a `val` blocker.
 
 #### Block admission and the shared overlap diagnostic
 
-1. Give `prepareDependentDeclarationBranches` access to the proved name
-   insertion for each branch and use its image as the accepted string
-   federation. Combine the branch images into the declaration's accepted
-   federation. Use this evidence in `matchEvaluatedTemplate`,
-   `selectPreparedBranch`, and ordered lookup in `selectTemplateLookupKeys`.
-   Keep AST capture preparation in `prepareCapture` for already parsed syntax.
+1. Start from each alternative's proved name insertion in
+   `prepareDependentDeclarationBranches`. Compose the insertions into one
+   insertion from the tagged sum of alternatives and their valid capture
+   tuples to strings. The tags identify the alternatives in the source.
+   Prove that the string images are pairwise disjoint before constructing
+   the combined inverse. Internal overlap and undecided disjointness use
+   the same overlap error as conflicts between declarations in a block.
+   Keep the combined image and inverse with the prepared declaration.
+   `matchEvaluatedTemplate` and `selectTemplateLookupKeys` consume the proved
+   evidence. The whole-declaration inverse replaces the match collection in
+   `selectPreparedBranch`. Keep AST capture preparation in `prepareCapture`.
    Remove the rendered keys from `canonicalDeclarationDescriptorText` from
    semantic selection. `identifierExpressionMatchingBranches` can filter
    impossible candidates where that is sound, but its skeleton match cannot
@@ -310,12 +318,56 @@ counts as a `val` blocker.
 
 Test different heads sharing a concrete string, same-shaped templates with
 disjoint images, an undecided pair, and an unused overlap whose implementations
-would fail if forced. Test two map members matching one key, an admitted branch
-returning no match or its unique capture tuple, and source/canonical parity
-for shadowing, qualified imports, and closure capture. A test with one
-unprojectable declaration should check missing evidence at branch preparation.
+would fail if forced. Test a declaration with a literal alternative `item 1`
+and a template alternative `item %Nat`. Each can have its own inverse, but
+their shared string prevents constructing a whole-declaration inverse and
+must trigger the shared overlap error. Also cover undecided disjointness
+between alternatives and a successful inverse that returns the selected
+alternative with its unique capture tuple. Test two map members matching one
+key, a string outside a proved image, and source/canonical parity for
+shadowing, qualified imports, and closure capture. A test with one unprojectable
+declaration should check missing evidence at branch preparation.
 [DatraInterpretingTests.hs](../test/DatraInterpretingTests.hs#L1803) ·
 [ScopeTests.hs](../test/Datra/Interpreter/ScopeTests.hs#L367)
+
+#### Branches to remove after the proofs are in place
+
+- In `matchEvaluatedTemplate`, remove `matchExactSegments` as a lookup
+  enumerator, `nubBy samePrepared`, and the multiple-match arm. The prepared
+  inverse owns membership and recovery. In `selectPreparedBranch`, remove
+  the traversal that collects matches and the multiple-alternative error arm.
+  Its replacement consumes the combined inverse and takes the selected
+  alternative and captures from the result.
+- In `selectTemplateLookupKeys`, replace the finite enumeration and separate
+  transfinite path with one path once preparation supplies ranked witnesses. Remove
+  `collectFiniteMatch`, its duplicate-key comparison, and `verifyPosition`'s
+  render-back comparison. Invert the key, use its proved source position,
+  and sort by `foliageMapRankOf`. Keep any exhaustive finite check at proof
+  construction. Name injectivity alone does not prove that a generic ordinal
+  view gives a witness a unique position. Establish that property in the
+  prepared lookup capability before removing position validation.
+- In `selectPreparedDeclaration`, delete the rendered-descriptor-first
+  lookup through `canonicalDeclarationDescriptorText` and the
+  `PreparedDeclarationDescriptor` selection arm once structural branch
+  references own descriptor application. In `preparedBranchesView`, remove
+  `selectedAt`'s second lookup via `namedMemberName` and carry the ordinal
+  selection into payload evaluation. Dispatch on
+  `dependentDeclarationBindingImplementation` directly at the projection
+  boundary so the paired `Maybe` queries cannot fall through to an impossible
+  third implementation case.
+- Remove the same-head counting from `scopeDependentDeclarationBranches`
+  and the occurrence field from `DeclarationBranchReference` and its
+  canonical encoding. Keep the discriminator for an alternative within the
+  selected declaration. Remove the literal-name overwrite and duplicate
+  suppression in `publishDependentDeclaration` and
+  `predeclareDependentDeclarationLets` once shared admission rejects overlap
+  between distinct declarations. Lookup in an admitted block can stop at its
+  first proved match. Keep the shared conflict check for named projections
+  without a disjointness proof and the existing strict-import checks.
+- Keep `CandidateHeld` and `CandidateRefuted` in the rewrite scheduler. A
+  captured AST can still fail its schema, competing candidates can consume
+  different extents of the phrase, and a schema can still await publication.
+  These cases remain relevant with a proved string inverse.
 
 #### Remaining evaluator audit
 
