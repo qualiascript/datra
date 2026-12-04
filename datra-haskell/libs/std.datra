@@ -8,7 +8,7 @@ datra.(
             def val datra := datra
 
             val Any := Any
-            val Never := never
+            val Never := Never
             val Ordinal := Ordinal
             val Char := Char
 
