@@ -29,15 +29,15 @@ and regression oracle; LiquidHaskell remains the checker for the Haskell code.
 ## Remaining-module audit
 
 The [remaining-module audit](LEAN_LIQUIDHASKELL_ALIGNMENT_AUDIT.md) classifies
-all 79 partial and 14 pending manifest entries by their actual completion gate.
-The manifest also contains 55 aligned modules and 1,284 theorem correspondences.
+all 78 partial and 14 pending manifest entries by their actual completion gate.
+The manifest also contains 63 aligned modules and 1,300 theorem correspondences.
 
 | Remaining work | Partial | Pending | Total |
 | --- | ---: | ---: | ---: |
-| Proof/coverage closure candidates | 64 | 3 | 67 |
+| Proof/coverage closure candidates | 63 | 3 | 66 |
 | Checked-contract or assembly work | 15 | 6 | 21 |
 | Identified representation/API repairs | 0 | 5 | 5 |
-| **Total** | **79** | **14** | **93** |
+| **Total** | **78** | **14** | **92** |
 
 All 14 pending entries additionally need dedicated executable Lean models;
 related abstract mathematics does not replace that work. These are static
@@ -85,7 +85,7 @@ cannot stand in for agreement of the cached dependent cell. Prove preservation
 through the exposed constructors or strengthen their boundary where needed;
 the audit does not establish that proof additions alone suffice everywhere.
 
-The detailed audit gives all 93 entries exactly once, with source links,
+The detailed audit gives all 92 entries exactly once, with source links,
 completion gates and dependencies. Keep manifest statuses unchanged until their
 complete obligations are checked. An ALIGN marker or absence of trust directives
 does not establish semantic alignment.
@@ -1862,7 +1862,24 @@ its actual coverage witness, the native ordered action and both owning Atlases.
 indices. Lean models these same operations through the cached unit and proves
 its interpretation as the written unit. The outer map, lift and remaining
 hom-equivalence assemblies still need their own checked contracts; the
-surrounding Charter modules remain partially aligned. The runtime Atlas membership checks
+surrounding Charter modules remain partially aligned. `Charter.Map.Insertion`
+contains the mapping-specific insertion and inverse operations. Its public
+contract retains the complete forward callback and the original decoder
+followed by the supplied source-cache decoder, including failure at either
+stage. Lean proves equality of the complete insertion after changing to the
+covered carrier. `Charter.Map.Component` lifts that insertion to the actual
+primitive action's dependent object index and proves naturality of the entire
+canonical cache, including its code. Its forward, inverse and left-inverse
+premises refer to the actual owning occurrences. `Charter.Insertion` transfers
+the canonical insertion to the allocated Atlas membership predicates, retaining
+the exact forward value, every inverse outcome and both constructor callbacks.
+Lean models these transfers through the canonical-to-allocated carrier
+equivalence. `Charter.Map.Action` assembles the complete allocated primitive
+action, retaining both owners, the object-map witness, object callback and
+entire component callback. Its page and naturality certificates transfer the
+original action's laws through allocation. The runtime map uses this checked
+assembler; its transversal-image and coverage agreement remain separate gates.
+The runtime Atlas membership checks
 accepted data and canonical codes. Counit and mapping insertion contracts restrict
 both their carriers and inverse callbacks to that membership; projecting arbitrary
 datum/code pairs would not be injective. The Dominion constructor uses that same
@@ -2735,14 +2752,67 @@ assumptions and checking Yoneda do not replace the remaining obligations.
    The complete cached-map insertion reindexing theorem also compiles: both the
    forward function and every partial-inverse lookup agree after changing to
    the covered carrier, including failures and values outside the image.
+   `Charter.Map.Insertion` is aligned after a complete 50-constraint check,
+   successful interface export, the targeted Lean build, one public baseline
+   and 14 rejection cases in two compiler calls. The constructor's forward and
+   inverse observations, the explicit preimage operation and the private
+   left-inverse proof are included in its declaration review. All six Charter
+   runtime cases pass with original-decoder failure, successful source recovery
+   and source-cache-decoder failure regressions. All 33 tooling tests pass,
+   including the mapping insertion's dependency separation.
+   `Charter.Map.Component` and `Charter.Insertion` are aligned after complete
+   71- and 56-constraint checks with successful interface export, the targeted
+   Lean build, two public baselines and 28 rejection cases in four compiler
+   calls. The declaration review covers the component and full-cache naturality
+   exports, all three callback aliases, and all three allocated-carrier
+   operations. Lean retains the forward and inverse callbacks and proves
+   that changing carrier evidence preserves the complete stored values and
+   every inverse result. All six Charter core-runtime cases and all 33 tooling
+   tests pass. The dependency regressions keep the canonical mapping proof
+   separate from allocation and both helpers separate from runtime transversal
+   assembly.
+   `Charter.Map.Action` is aligned after its full 171-constraint check and
+   successful interface export in 214 seconds, reusing 50 of 51 dependencies
+   and targets. Its declaration review covers both public constructors and the
+   private application, page-law and naturality proofs. The targeted Lean build
+   retains the object callback and complete component, including every inverse
+   result. A public baseline and all 20 rejection cases pass in three compiler
+   calls, including naturality through the assembled action's public observer.
+   All six Charter core-runtime cases and all 33 tooling tests pass. The runtime
+   delegates its whole primitive action to the checked assembler.
+   `Atlas.Morphism.ActionData`, `Atlas.Morphism.Complete`,
+   `Atlas.Morphism.Data` and `Atlas.Morphism.NormalizedData` are aligned after
+   complete 14-, 54-, 66- and eight-constraint checks and declaration review.
+   The retained complete-action package is shared by data evaluation and
+   elimination, which supplies equality of the entire dependent target and
+   insertion. Lean's complete-image interpretation preserves the original
+   morphism's full accepted image, including inverse lookups; the normalized
+   action has that same image. The private primitive packet and object helpers
+   are covered by the model's primitive constructor and optional-packet law.
+   The public Atlas refresh verifies 184 constraints. Four public baselines
+   and 50 rejection cases pass in ten compiler calls; all 26 selected Atlas
+   and Charter runtime cases and all 34 tooling tests pass. The runtime
+   regression checks a nontrivial composite's forward result, successful
+   inverse and failure in either inverse stage through both evaluation paths.
+   The targeted Lean build passes. These shared-core changes require refreshing
+   downstream proof interfaces when their next construction boundary is checked.
    Continue through the morphism map, lift, and hom-equivalence assembly. These higher-level
    runtime definitions still need their own contracts; compiling their unannotated
    implementation does not establish LiquidHaskell verification. Tie the
    materialized morphism to the transversal's actual owners and complete
-   dependent image before reusing its coverage witness. Retain the full forward
-   and partial-inverse callbacks of the cached mapping insertion. Keep map-only
-   proof helpers outside the widely imported cached-data module, and remove
-   superseded definitions when moving that boundary.
+   dependent image before reusing its coverage witness. The checked
+   `Charter.Map.Component` reuses `Charter.Map.Insertion` for the complete
+   forward and partial-inverse callbacks, and `Charter.Insertion` transfers
+   them to the actual allocated carriers. `Charter.Map.Action` assembles the
+   allocated action from those helpers. The cached-data module owns only its
+   carrier operations. Close the actual transversal coverage and materialization
+   agreements required by `chartMapValue` at the caller. The full-data
+   eliminator now supplies complete-image agreement; propagate it through
+   `normalizedMorphismDataAgrees` and the actual transversal owners. The owned
+   covered-action eliminator guarantees target validity but still needs exact
+   agreement with the native dependent image through composition. Use that
+   agreement to certify the witness for the selected cached output. Preserve
+   the insertion's inverse as well as its forward value at every boundary.
 3. Finish the remaining core representation bridges and derived constructions
    in Phase 7's dependency order. Keep the manifest's partial and pending
    statuses until their complete obligations are checked.
@@ -2792,7 +2862,7 @@ make verify-proof-guards GUARD_FILTER='^transversal image (index|identity)' GUAR
 The local cache audit found that broad dependency invalidation dominates the
 wait: previous successful checks took approximately 607 seconds for
 `StableAtlasTransversal.Internal`, 466 seconds for `Charter.Coverage`,
-141 seconds for `Charter.Data`, 135 seconds for
+155 seconds for `Charter.Data`, 135 seconds for
 `AtlasCoveredPageElement.Internal`, and 92 seconds for `Charter.Counit`.
 These are local cache measurements, not promised runtimes. Do not put those
 modules on the edit/check loop for an independent leaf proof.
@@ -2814,6 +2884,37 @@ shared identity-payload law stays in `AtlasTransversal.Image.Application`,
 which is outside the runtime transversal dependency closure. Unit image and
 coverage proofs reuse `Charter.Coverage` through its public interface;
 `Charter.Unit.Transversal` alone adds the outer transversal constructor.
+`Charter.Map.Insertion` depends on the cached-data carrier without importing
+allocation, coverage or the runtime transversal implementation. Mapping
+insertion edits therefore do not invalidate `Charter.Data` or the unit and
+counit proof closures. Its complete 50-constraint check exports in 25 seconds;
+the initial shared-data refresh verifies 413 constraints in 155 seconds, with
+44 other dependencies reused. Source extraction invalidates downstream proof
+interfaces conservatively; refresh those interfaces when checking their next
+construction boundary instead of rebuilding every client during leaf work.
+`Charter.Map.Component` adds the canonical component and cached naturality
+contracts without importing allocation, coverage or the runtime transversal.
+Its full 71-constraint check exports in 238 seconds and reuses 46 of 47
+dependencies and targets. `Charter.Insertion` separately changes canonical
+insertion carriers to the allocated owners; its closure adds allocation but
+does not depend on mapping or transversal assembly. This keeps revisions to
+the canonical mapping proof independent of allocated-carrier adaptation.
+The combined runtime wiring passes the source-closure typecheck in 1.7 seconds.
+`Charter.Map.Action` depends on both leaves but still excludes coverage and
+runtime transversal assembly. Its full 171-constraint check exports in 214
+seconds with 50 dependencies reused; public observations of the assembled action
+batch 20 rejection cases into three compiler calls with a separate baseline.
+Primitive image evaluation lives in `Atlas.Morphism.ActionData`, and the
+complete-action package in `Atlas.Morphism.Complete` depends on that leaf
+without importing the public data evaluator or Atlas facade. The data facade
+uses this package for both evaluation and elimination. Their full checks export
+in 14, 15 and 18 seconds, reusing 34 other dependencies; refreshing the public
+Atlas facade takes another 18 seconds. Normalization observation stays in
+`Atlas.Morphism.NormalizedData`, outside those evaluation closures, and its
+eight-constraint check exports in 18 seconds with 39 dependencies reused.
+Public complete-image rejection fixtures use exported contracts directly;
+unnecessary proof unfolding at existential type boundaries can cause solver
+elaboration errors, which must never count as rejected false contracts.
 Dependency-boundary regression tests protect these separations. Follow the same dependency direction when
 adding later construction proofs, rather than putting unused proof helpers in a
 widely imported runtime module.
@@ -2884,7 +2985,7 @@ Public rejection cases now batch eight independent functions by default.
 Mixed fixtures batch their independent runs while keeping extra declarations,
 production mutations and type failures isolated. Every batch requires a checked
 positive fixture and a refinement mismatch in each negative function. The
-current 1,273-case inventory plans 639 compiler calls instead of 1,273; the thirteen
+current 1,358-case inventory plans 657 compiler calls instead of 1,358; the thirteen
 counit assembly cases plan three instead of thirteen. This measures startup count,
 not a wall-clock speedup. Use `GUARD_BATCH_SIZE=1` for isolated diagnostics.
 `verify-proof-guards-plan` reports selections and compiler calls without running

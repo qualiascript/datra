@@ -37,6 +37,8 @@ import Atlas
   , Atlas
   , AtlasHom
   , AtlasMorphism
+  , AtlasMorphismAction
+  , AtlasMappedObject
   , AtlasObject
   , AtlasObjectCellData
   , AtlasObjectAtlasScope
@@ -44,14 +46,9 @@ import Atlas
   , AtlasWitness
   , atlasHomFor
   , atlasMorphism
-  , atlasMorphismAction
   , atlasWitness
   , withAtlasWitness
-  , atlasMorphismActionNaturality
-  , atlasMorphismObjectMapWitness
-  , withAtlasMorphismAction
   , normalizeAtlasMorphismAction
-  , atlasMorphismActionPreservesArrow
   , atlasMorphismSource
   , atlasMorphismTarget
   , mapAtlasMorphismActionComponent
@@ -59,6 +56,7 @@ import Atlas
   , materializeAtlasHom
   )
 import Atlas.Construction (ConstructedAtlasScope)
+import Atlas.Morphism.Data (withAtlasMorphismDataAction)
 import AtlasCoveredPageElement
   ( atlasCoveredByWitness, atlasCoveredPageElementWitness )
 import AtlasMap (AtlasMap, atlasMapAtlas)
@@ -85,11 +83,11 @@ import Charter.Lower (chartLower, chartHomEquivFrom)
 import Charter.Unit.Component (chartUnitValue, chartUnitRoundTrip)
 import Charter.Unit.Transversal (ChartedAtlasObject, chartUnit)
 import Charter.Coverage (chartAtlasMap, chartCoverageWitness)
+import Charter.Map.Action (chartMapAction)
 import Charter.Data
   ( ChartedCellData
   , ChartedDatum
   , chartCellData
-  , chartMapInsertion
   , chartHomLeftInverseValue
   , chartHomNaturalityLeftValue
   , chartHomNaturalityRightValue
@@ -125,33 +123,29 @@ chartMorphism
        (ChartedCellData (AtlasObject sourceAtlasScope sourceScope sourceCellData))
        (ChartedCellData (AtlasObject targetAtlasScope targetScope targetCellData))
 chartMorphism morphism transversal backward leftInverse =
-  withAtlasMorphismAction morphism $ \completeAction _ ->
+  withAtlasMorphismDataAction morphism $ \completeAction _ _ ->
     let action = normalizeAtlasMorphismAction completeAction
-    in atlasMorphism
-      (atlasMorphismAction
-        (atlasMorphismObjectMapWitness action)
-        (chartAtlas (atlasMorphismSource action))
-        (chartAtlas (atlasMorphismTarget action))
-        (mapAtlasMorphismActionObject action)
-        (\occurrence -> chartMapInsertion
-          (atlasMorphismSource action) occurrence
-          (atlasMorphismTarget action) (mapAtlasMorphismActionObject action occurrence)
-          (mapAtlasMorphismActionComponent action occurrence)
-          (\charted ->
-            let sourceAtlas = atlasMorphismSource action
-                targetAtlas = atlasMorphismTarget action
-                sourceDatum = chartedCellDataValue charted
-                sourceCoverage = chartedCellCoverage sourceAtlas occurrence charted
-                covered = atlasCoveredByWitness sourceAtlas occurrence sourceDatum sourceCoverage
-                mapped = mapAtlasTransversalCoveredPageElement transversal covered
-                targetOccurrence = mapAtlasMorphismActionObject action occurrence
-                targetDatum = applyInsertion (mapAtlasMorphismActionComponent action occurrence) sourceDatum
-            in chartCellData targetAtlas targetOccurrence targetDatum
-                 (atlasCoveredPageElementWitness mapped) ())
-          (backward occurrence) (leftInverse occurrence))
-        (atlasMorphismActionPreservesArrow action)
-        (\pageArrow covered ->
-          atlasMorphismActionNaturality action pageArrow (chartedCellDataValue covered)))
+    in atlasMorphism (chartMapAction action (chartMapValue action transversal) backward leftInverse)
+
+
+-- The caller must identify the supplied action with the transversal's complete
+-- dependent image before its coverage witness certifies this target value.
+chartMapValue
+  :: AtlasMorphismAction m sa ta ss ts sd td so sf to tf
+  -> AtlasTransversal (AtlasObject sa ss sd) (AtlasObject ta ts td)
+  -> PageElement ss object -> ChartedDatum sa ss sd object
+  -> ChartedDatum ta ts td (AtlasMappedObject m object)
+chartMapValue action transversal occurrence charted =
+  let sourceAtlas = atlasMorphismSource action
+      targetAtlas = atlasMorphismTarget action
+      sourceDatum = chartedCellDataValue charted
+      sourceCoverage = chartedCellCoverage sourceAtlas occurrence charted
+      covered = atlasCoveredByWitness sourceAtlas occurrence sourceDatum sourceCoverage
+      mapped = mapAtlasTransversalCoveredPageElement transversal covered
+      targetOccurrence = mapAtlasMorphismActionObject action occurrence
+      targetDatum = applyInsertion (mapAtlasMorphismActionComponent action occurrence) sourceDatum
+  in chartCellData targetAtlas targetOccurrence targetDatum
+       (atlasCoveredPageElementWitness mapped) ()
 
 chartHom
   :: AtlasWitness source

@@ -1192,6 +1192,17 @@ def cachedMapInsertion {X Y : Atlas} {source : X.Element} {target : Y.Element}
   preimage datum := (original.preimage datum.val.value).bind backward
   leftInverse datum := by rw [forwardValue, original.leftInverse, Option.bind_some, leftInverse]
 
+-- ALIGN: CHARTER-MAP-INSERTION-FUNCTIONS.
+theorem cachedMapInsertion_functions {X Y : Atlas} {source : X.Element} {target : Y.Element}
+    (original : DomanialInsertion (X.cellData source.val.cell) (Y.cellData target.val.cell))
+    (forward : CertifiedCachedCellData X source → CertifiedCachedCellData Y target)
+    (forwardValue : ∀ datum, (forward datum).val.value = original.map datum.val.value)
+    (backward : X.cellData source.val.cell → Option (CertifiedCachedCellData X source))
+    (leftInverse : ∀ datum, backward datum.val.value = some datum) :
+    (cachedMapInsertion original forward forwardValue backward leftInverse).map = forward ∧
+      (cachedMapInsertion original forward forwardValue backward leftInverse).preimage =
+        (fun datum => (original.preimage datum.val.value).bind backward) := ⟨rfl, rfl⟩
+
 -- ALIGN: CHARTER-MAP-INVERSE.
 theorem cachedMapInsertion_preimage {X Y : Atlas} {source : X.Element} {target : Y.Element}
     (original : DomanialInsertion (X.cellData source.val.cell) (Y.cellData target.val.cell))
@@ -1255,6 +1266,7 @@ theorem cachedMapInsertion_preimage_interpretation {X Y : Atlas} {source : X.Ele
 
 /-- Changing to the covered carrier preserves the entire mapping insertion,
 including failed and off-image lookups through the supplied partial inverse. -/
+-- ALIGN: CHARTER-MAP-INSERTION-REINDEX.
 theorem cachedMapInsertion_reindex {X Y : Atlas} {source : X.Element} {target : Y.Element}
     (original : DomanialInsertion (X.cellData source.val.cell) (Y.cellData target.val.cell))
     (forward : CertifiedCachedCellData X source → CertifiedCachedCellData Y target)

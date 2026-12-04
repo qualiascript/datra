@@ -11,3 +11,5 @@ import Executable.Atlas.Merge.InclusionInterpretation
 import Executable.Atlas.Sequence.InclusionInterpretation
 
 import Executable.DomanialInsertionAccepted
+import Executable.Atlas.CharterMap
+import Executable.Atlas.CompleteAction

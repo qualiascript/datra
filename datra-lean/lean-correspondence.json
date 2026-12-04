@@ -1235,15 +1235,15 @@
     },
     {
       "id": "CHARTER-MAP-INSERTION",
-      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/Cartography/Charter/Data.hs",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/Cartography/Charter/Map/Insertion.hs",
       "haskell_declaration": "chartMapInsertion",
       "lean_namespace": "Datra.Executable.Charter",
       "lean_declaration": "cachedMapInsertion"
     },
     {
       "id": "CHARTER-MAP-INVERSE",
-      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/Cartography/Charter/Data.hs",
-      "haskell_declaration": "chartMapInsertion",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/Cartography/Charter/Map/Insertion.hs",
+      "haskell_declaration": "chartMapPreimage",
       "lean_namespace": "Datra.Executable.Charter",
       "lean_declaration": "cachedMapInsertion_preimage"
     },
@@ -8487,7 +8487,7 @@
     },
     {
       "id": "ATLAS-PRIMITIVE-DATA-IMAGE",
-      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Atlas/Morphism/Data.hs",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Atlas/Morphism/ActionData.hs",
       "haskell_declaration": "mapAtlasMorphismActionData",
       "lean_namespace": "Datra.Executable.Atlas.Morphism",
       "lean_declaration": "actionAcceptedImage"
@@ -8988,6 +8988,118 @@
       "haskell_declaration": "atlasMapFor",
       "lean_namespace": "Datra.Executable.RawAtlasMap",
       "lean_declaration": "forIndices"
+    },
+    {
+      "id": "CHARTER-MAP-INSERTION-FUNCTIONS",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/Cartography/Charter/Map/Insertion.hs",
+      "haskell_declaration": "chartMapInsertion",
+      "lean_namespace": "Datra.Executable.Charter",
+      "lean_declaration": "cachedMapInsertion_functions"
+    },
+    {
+      "id": "CHARTER-MAP-INSERTION-REINDEX",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/Cartography/Charter/Map/Insertion.hs",
+      "haskell_declaration": "chartMapInsertion",
+      "lean_namespace": "Datra.Executable.Charter",
+      "lean_declaration": "cachedMapInsertion_reindex"
+    },
+    {
+      "id": "CHARTER-MAP-INDEXED-COMPONENT",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/Cartography/Charter/Map/Component.hs",
+      "haskell_declaration": "chartMapComponents",
+      "lean_namespace": "Datra.Executable.Charter",
+      "lean_declaration": "cachedMapComponents"
+    },
+    {
+      "id": "CHARTER-MAP-CACHE-NATURALITY",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/Cartography/Charter/Map/Component.hs",
+      "haskell_declaration": "chartMapNaturality",
+      "lean_namespace": "Datra.Executable.Charter",
+      "lean_declaration": "cachedMapNaturality"
+    },
+    {
+      "id": "CHARTER-INSERTION-ALLOCATED-FORWARD",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/Cartography/Charter/Insertion.hs",
+      "haskell_declaration": "allocateChartedForward",
+      "lean_namespace": "Datra.Executable.Charter",
+      "lean_declaration": "allocateCachedForward"
+    },
+    {
+      "id": "CHARTER-INSERTION-ALLOCATED-PREIMAGE",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/Cartography/Charter/Insertion.hs",
+      "haskell_declaration": "allocateChartedPreimage",
+      "lean_namespace": "Datra.Executable.Charter",
+      "lean_declaration": "allocateCachedPreimage"
+    },
+    {
+      "id": "CHARTER-INSERTION-ALLOCATED-CONSTRUCTION",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/Cartography/Charter/Insertion.hs",
+      "haskell_declaration": "allocateChartedInsertion",
+      "lean_namespace": "Datra.Executable.Charter",
+      "lean_declaration": "allocateCachedInsertion"
+    },
+    {
+      "id": "CHARTER-MAP-ALLOCATED-COMPONENT",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/Cartography/Charter/Map/Action.hs",
+      "haskell_declaration": "chartMapAllocatedComponents",
+      "lean_namespace": "Datra.Executable.Charter",
+      "lean_declaration": "cachedMapComponents"
+    },
+    {
+      "id": "CHARTER-MAP-ALLOCATED-ACTION",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/Cartography/Charter/Map/Action.hs",
+      "haskell_declaration": "chartMapAction",
+      "lean_namespace": "Datra.Executable.Charter",
+      "lean_declaration": "cachedMapAction"
+    },
+    {
+      "id": "ATLAS-COMPLETE-ACTION-PACKET",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Atlas/Morphism/Complete.hs",
+      "haskell_declaration": "completeAtlasMorphismAction",
+      "lean_namespace": "Datra.Executable.Atlas.Morphism",
+      "lean_declaration": "completeAction"
+    },
+    {
+      "id": "ATLAS-COMPLETE-ACTION-PACKET-IMAGE",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Atlas/Morphism/Complete.hs",
+      "haskell_declaration": "mapCompleteAtlasMorphismData",
+      "lean_namespace": "Datra.Executable.Atlas.Morphism",
+      "lean_declaration": "completeActionImage"
+    },
+    {
+      "id": "ATLAS-COMPLETE-ACTION-PACKET-ELIMINATION",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Atlas/Morphism/Complete.hs",
+      "haskell_declaration": "withCompleteAtlasMorphismAction",
+      "lean_namespace": "Datra.Executable.Atlas.Morphism",
+      "lean_declaration": "withCompleteAction"
+    },
+    {
+      "id": "ATLAS-COMPLETE-PRIMITIVE-IMAGE",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Atlas/Morphism/Complete.hs",
+      "haskell_declaration": "completePrimitiveMorphismDataAgrees",
+      "lean_namespace": "Datra.Executable.Atlas.Morphism",
+      "lean_declaration": "completePrimitiveImage"
+    },
+    {
+      "id": "ATLAS-MATERIALIZED-COMPLETE-PACKET",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Atlas/Morphism/Data.hs",
+      "haskell_declaration": "mapAtlasMorphismData",
+      "lean_namespace": "Datra.Executable.Atlas.Morphism",
+      "lean_declaration": "completeActionImage_interpretation"
+    },
+    {
+      "id": "ATLAS-COMPLETE-DATA-ACTION-ELIMINATION",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Atlas/Morphism/Data.hs",
+      "haskell_declaration": "withAtlasMorphismDataAction",
+      "lean_namespace": "Datra.Executable.Atlas.Morphism",
+      "lean_declaration": "withDataAction"
+    },
+    {
+      "id": "ATLAS-NORMALIZED-DATA-IMAGE",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Atlas/Morphism/NormalizedData.hs",
+      "haskell_declaration": "normalizedMorphismDataAgrees",
+      "lean_namespace": "Datra.Executable.Atlas.Morphism",
+      "lean_declaration": "normalizedDataImage"
     }
   ],
   "modules": [
@@ -10650,7 +10762,6 @@
         "chartedDatumValid",
         "chartedUnrank",
         "chartedAcceptedValue",
-        "chartMapPreimage",
         "chartedDataPreimage",
         "composeValues",
         "identityValue",
@@ -10669,9 +10780,6 @@
         "chartedDominion",
         "chartedAcceptedValue",
         "chartCounitInsertion",
-        "chartMapInsertion",
-        "chartMapPreimage",
-        "chartMapRoundTrip",
         "chartedDataMap",
         "chartedDataMapNormalized",
         "chartedDataPreimage",
@@ -13505,14 +13613,12 @@
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Atlas/Morphism/Data.hs",
       "module": "Atlas.Morphism.Data",
       "lean_target": "Datra.Executable.Atlas.Morphism",
-      "coverage": "partial",
+      "coverage": "aligned",
       "reflected": [
         "primitiveMorphismDataImage"
       ],
       "opaque_reflected": [
-        "ownedAtlasInsertion",
         "mapAtlasMorphismData",
-        "mapAtlasMorphismActionData",
         "mapAtlasHomData"
       ],
       "types": [],
@@ -13528,8 +13634,7 @@
         "mapAtlasMorphismData",
         "primitiveMorphismDataImage",
         "primitiveMorphismDataAgrees",
-        "materializedActionImage",
-        "mapAtlasMorphismActionData",
+        "withAtlasMorphismDataAction",
         "mapAtlasHomData"
       ],
       "variances": [],
@@ -14027,6 +14132,166 @@
       "embeddings": [],
       "refinements": [
         "atlasMapFor"
+      ]
+    },
+    {
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/Cartography/Charter/Map/Insertion.hs",
+      "module": "Charter.Map.Insertion",
+      "lean_target": "Datra.Executable.Charter",
+      "coverage": "aligned",
+      "types": [],
+      "aliases": [],
+      "reflected": [
+        "chartMapPreimage"
+      ],
+      "opaque_reflected": [],
+      "measures": [],
+      "predicates": [],
+      "refinement_aliases": [],
+      "embeddings": [],
+      "refinements": [
+        "chartMapInsertion",
+        "chartMapPreimage",
+        "chartMapRoundTrip"
+      ]
+    },
+    {
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/Cartography/Charter/Map/Component.hs",
+      "module": "Charter.Map.Component",
+      "lean_target": "Datra.Executable.Charter",
+      "coverage": "aligned",
+      "types": [],
+      "aliases": [],
+      "reflected": [],
+      "opaque_reflected": [
+        "chartMapComponents"
+      ],
+      "measures": [],
+      "predicates": [],
+      "refinement_aliases": [
+        "ChartMapForward",
+        "ChartMapBackward",
+        "ChartMapLeftInverse"
+      ],
+      "embeddings": [],
+      "refinements": [
+        "chartMapComponents",
+        "chartMapNaturality"
+      ]
+    },
+    {
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/Cartography/Charter/Insertion.hs",
+      "module": "Charter.Insertion",
+      "lean_target": "Datra.Executable.Charter",
+      "coverage": "aligned",
+      "types": [],
+      "aliases": [],
+      "reflected": [],
+      "opaque_reflected": [
+        "allocateChartedForward",
+        "allocateChartedPreimage",
+        "allocateChartedInsertion"
+      ],
+      "measures": [],
+      "predicates": [],
+      "refinement_aliases": [],
+      "embeddings": [],
+      "refinements": [
+        "allocateChartedForward",
+        "allocateChartedPreimage",
+        "allocateChartedInsertion"
+      ]
+    },
+    {
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/Cartography/Charter/Map/Action.hs",
+      "module": "Charter.Map.Action",
+      "lean_target": "Datra.Executable.Charter",
+      "coverage": "aligned",
+      "types": [],
+      "aliases": [],
+      "reflected": [],
+      "opaque_reflected": [
+        "chartMapAllocatedComponents",
+        "chartMapAction"
+      ],
+      "measures": [],
+      "predicates": [],
+      "refinement_aliases": [],
+      "embeddings": [],
+      "refinements": [
+        "chartMapAllocatedComponents",
+        "chartMapAllocatedApply",
+        "chartMapPageLaw",
+        "chartMapAllocatedNaturality",
+        "chartMapAction"
+      ]
+    },
+    {
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Atlas/Morphism/ActionData.hs",
+      "module": "Atlas.Morphism.ActionData",
+      "lean_target": "Datra.Executable.Atlas.Morphism",
+      "coverage": "aligned",
+      "types": [],
+      "aliases": [],
+      "reflected": [],
+      "opaque_reflected": [
+        "ownedAtlasInsertion",
+        "mapAtlasMorphismActionData"
+      ],
+      "measures": [],
+      "predicates": [],
+      "refinement_aliases": [],
+      "embeddings": [],
+      "refinements": [
+        "mapAtlasMorphismActionData"
+      ]
+    },
+    {
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Atlas/Morphism/Complete.hs",
+      "module": "Atlas.Morphism.Complete",
+      "lean_target": "Datra.Executable.Atlas.Morphism",
+      "coverage": "aligned",
+      "types": [
+        "CompleteAtlasMorphismAction"
+      ],
+      "aliases": [],
+      "reflected": [
+        "completeMorphismSyntax",
+        "primitiveCompleteAction",
+        "primitiveCompletePacket",
+        "mapCompleteAtlasMorphismData"
+      ],
+      "opaque_reflected": [
+        "completeAtlasMorphismAction"
+      ],
+      "measures": [],
+      "predicates": [],
+      "refinement_aliases": [],
+      "embeddings": [],
+      "refinements": [
+        "completeMorphismSyntax",
+        "primitiveCompleteObjects",
+        "completeAtlasMorphismAction",
+        "mapCompleteAtlasMorphismData",
+        "withCompleteAtlasMorphismAction",
+        "completePrimitiveMorphismDataAgrees"
+      ]
+    },
+    {
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Atlas/Morphism/NormalizedData.hs",
+      "module": "Atlas.Morphism.NormalizedData",
+      "lean_target": "Datra.Executable.Atlas.Morphism",
+      "coverage": "aligned",
+      "types": [],
+      "aliases": [],
+      "reflected": [],
+      "opaque_reflected": [],
+      "measures": [],
+      "predicates": [],
+      "refinement_aliases": [],
+      "embeddings": [],
+      "refinements": [
+        "normalizedMorphismDataAgrees"
       ]
     }
   ],

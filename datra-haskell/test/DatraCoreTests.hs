@@ -9,6 +9,7 @@ module Main (main) where
 import Atlas.Witness (AtlasObjectEquality (..))
 import Atlas.Witness (atlasWitnessData, withAtlasWitnessData)
 import Atlas
+import qualified Atlas.Morphism.Data as MorphismData
 import AtlasExtent
 import AtlasConfederation
 import AtlasFederation
@@ -30,6 +31,7 @@ import qualified ChainedDominionAtlas.Coverage as ChainedCoverage
 import qualified ChainedDominionAtlas.Coalition as ChainedCoalition
 import qualified ChainedDominionAtlas.Data as ChainedData
 import Charter
+import qualified Charter.Map.Insertion as CharterMapInsertion
 import qualified Charter.Unit.Ordered as CharterUnit
 import qualified Charter.Unit.Transversal as CharterUnitTransversal
 import Coalition
@@ -1614,6 +1616,42 @@ testAtlas =
                               ( pageElementPage (arrowSource mappedArrow) == 0
                                 && pageElementPage (arrowTarget mappedArrow) == 0
                               )
+                      let doubling = atlasMorphism
+                            (atlasMorphismAction identityAtlasObjectMap valueAtlas targetAtlas id
+                              (const (domanialInsertion
+                                (\(TestCellData input) -> TestCellData (2 * input))
+                                (\(TestCellData output) ->
+                                  if even output then Just (TestCellData (output `div` 2)) else Nothing)
+                                (const ())))
+                              (\_ _ -> ()) (\_ _ -> ()))
+                          shifting = atlasMorphism
+                            (atlasMorphismAction identityAtlasObjectMap targetAtlas targetAtlas id
+                              (const (domanialInsertion
+                                (\(TestCellData input) -> TestCellData (input + 1))
+                                (\(TestCellData output) ->
+                                  if output > 0 then Just (TestCellData (output - 1)) else Nothing)
+                                (const ())))
+                              (\_ _ -> ()) (\_ _ -> ()))
+                          composite = composeAtlasMorphisms shifting doubling
+                          checkCompleteImage image = withAtlasMorphismImage image $ \stored ->
+                            assert "complete action retains both stages of the dependent insertion"
+                              ( ownedInsertionSource stored == padded
+                                && pageElementPage (ownedInsertionTarget stored) == 0
+                                && applyInsertion (ownedInsertionMapping stored) (TestCellData 17) == TestCellData 35
+                                && preimage (ownedInsertionMapping stored) (TestCellData 35) == Just (TestCellData 17)
+                                && isNothing (preimage (ownedInsertionMapping stored) (TestCellData 34))
+                                && isNothing (preimage (ownedInsertionMapping stored) (TestCellData 0))
+                              )
+                      checkCompleteImage (mapAtlasMorphismData composite padded)
+                      MorphismData.withAtlasMorphismDataAction composite $ \action _ _ ->
+                        checkCompleteImage (MorphismData.mapAtlasMorphismActionData action padded)
+                      MorphismData.withAtlasMorphismDataAction (identityAtlasMorphism valueAtlas) $ \action _ _ ->
+                        withAtlasMorphismImage (MorphismData.mapAtlasMorphismActionData action padded) $ \stored ->
+                          assert "complete identity action retains its normalized insertion"
+                            ( pageElementPage (ownedInsertionTarget stored) == 0
+                              && applyInsertion (ownedInsertionMapping stored) (TestCellData 17) == TestCellData 17
+                              && preimage (ownedInsertionMapping stored) (TestCellData 17) == Just (TestCellData 17)
+                            )
                       withPageElement
                         (mapAtlasHomElement
                           (atlasWitness valueAtlas)
@@ -2973,6 +3011,23 @@ testCharter =
             charted : _ -> do
               let TestCellData value = chartedCellDataValue charted
               assert "Charter retains covered cell data" (value == 7)
+              let doubled = domanialInsertion
+                    (\(TestCellData input) -> TestCellData (2 * input))
+                    (\(TestCellData output) ->
+                      if even output then Just (TestCellData (output `div` 2)) else Nothing)
+                    (const ())
+                  recover = onePageChartInverse valueAtlas extent
+                  mapPreimage = CharterMapInsertion.chartMapPreimage
+                    valueAtlas extent valueAtlas extent doubled
+              assert "charted map preimage preserves original decoder failure"
+                (isNothing (mapPreimage recover charted))
+              case recover (TestCellData 8) of
+                Nothing -> fail "missing covered mapping target"
+                Just target -> do
+                  assert "charted map preimage retains the recovered source datum"
+                    (fmap chartedCellDataValue (mapPreimage recover target) == Just (TestCellData 4))
+                  assert "charted map preimage preserves source decoder failure"
+                    (isNothing (mapPreimage (const Nothing) target))
               let counit = chartCounit valueAtlas (onePageChartInverse valueAtlas) (\_ _ -> ())
                   rawCounit = orderedAtlasTransposalTransposal (atlasTransversalOrderedTransposal counit)
                   sourceElement = atlasTransposalElement (atlasWitness (chartAtlas valueAtlas)) extent

@@ -13,18 +13,19 @@ module Atlas.Morphism.Data
   ( AtlasMorphism, AtlasHom, AtlasMorphismImage
   , mapAtlasMorphismData, mapAtlasHomData, ownedMorphismImage, withAtlasMorphismImage
   , mapAtlasMorphismActionData, primitiveMorphismDataImage, primitiveMorphismDataAgrees
-  , morphismSourceWitnessAgrees
+  , morphismSourceWitnessAgrees, withAtlasMorphismDataAction
   , materializedImageSource, materializedImageObject
   , materializedImageSourceOwner, materializedImageTargetOwner
   ) where
 
 import Atlas.Morphism
-  ( AtlasMorphismAction, atlasMorphismSource, atlasMorphismTarget, normalizedActionObject
-  , mapAtlasMorphismActionElement
-  , normalizeAtlasMorphismAction, mapAtlasMorphismActionComponent
-  , ownedAtlasInsertion )
+  ( AtlasMorphismAction, atlasMorphismSource, atlasMorphismTarget, mapAtlasMorphismActionElement )
+import Atlas.Morphism.ActionData (mapAtlasMorphismActionData)
+import Atlas.Morphism.Complete
+  ( completeAtlasMorphismAction, completeMorphismSyntax, mapCompleteAtlasMorphismData
+  , withCompleteAtlasMorphismAction, completePrimitiveMorphismDataAgrees )
 import Atlas.Morphism.Internal
-  ( AtlasMorphism (..), AtlasHom, AtlasMorphismImage, ownedMorphismImage, withAtlasMorphismAction, withAtlasMorphismImage
+  ( AtlasMorphism (..), AtlasHom, AtlasMorphismImage, ownedMorphismImage, withAtlasMorphismImage
   , mapAtlasMorphismObject, morphismSourceOwner, morphismTargetOwner
   , materializedImageSource, materializedImageObject
   , materializedImageSourceOwner, materializedImageTargetOwner )
@@ -35,8 +36,6 @@ import Atlas.Witness
   ( AtlasWitness, AtlasWitnessData, AtlasObjectAtlasScope, AtlasObjectPaginationScope, AtlasObjectCellData
   , atlasWitnessOwner, atlasOwner, atlasWitnessElementValid, atlasWitnessOwnerAgrees, withAtlasWitnessData )
 import PageElements.Structure (PageElement, SomePageElement (..))
-
-{-@ opaque-reflect ownedAtlasInsertion @-}
 
 {-@ predicate MorphismSourceValid M X = atlasWitnessElementValid (atlasMorphismSourceWitness M) X @-}
 
@@ -55,6 +54,7 @@ morphismSourceWitnessAgrees morphism witness source =
 
 
 -- ALIGN: ATLAS-MATERIALIZED-DATA-INTERPRETATION.
+-- ALIGN: ATLAS-MATERIALIZED-COMPLETE-PACKET.
 {-@ opaque-reflect mapAtlasMorphismData @-}
 {-@ mapAtlasMorphismData :: morphism:{AtlasMorphism sa ta ss ts sd td | morphismOwnersCompatible morphism}
       -> source:{PageElement ss object | MorphismSourceValid morphism source}
@@ -63,17 +63,19 @@ morphismSourceWitnessAgrees morphism witness source =
            && materializedImageSourceOwner image == morphismSourceOwner morphism
            && materializedImageTargetOwner image == morphismTargetOwner morphism
            && materializedImageObject image == mapAtlasMorphismObject morphism (SomePageElement source)
+           && image == mapCompleteAtlasMorphismData (completeAtlasMorphismAction morphism) source
            && (primitiveMorphismDataImage morphism source /= Nothing
                 => primitiveMorphismDataImage morphism source == Just image)} @-}
 mapAtlasMorphismData :: AtlasMorphism sa ta ss ts sd td -> PageElement ss object
   -> AtlasMorphismImage sa ta ss ts sd td object
 mapAtlasMorphismData morphism@(PrimitiveAtlasMorphism action) source =
   atlasWitnessOwnerAgrees (atlasMorphismSourceWitness morphism) (atlasMorphismSource action) source `seq`
-  mapAtlasMorphismActionData action source
+  completePrimitiveMorphismDataAgrees action source `seq`
+  mapCompleteAtlasMorphismData (completeAtlasMorphismAction morphism) source
 mapAtlasMorphismData morphism@(IdentityAtlasMorphism _) source =
-  withAtlasMorphismAction morphism (materializedActionImage morphism source)
+  mapCompleteAtlasMorphismData (completeAtlasMorphismAction morphism) source
 mapAtlasMorphismData morphism@(CompositeAtlasMorphism _ _) source =
-  withAtlasMorphismAction morphism (materializedActionImage morphism source)
+  mapCompleteAtlasMorphismData (completeAtlasMorphismAction morphism) source
 
 -- | The exact dependent image of a primitive node, including its insertion.
 -- ALIGN: ATLAS-PRIMITIVE-DATA-IMAGE-OBSERVATION.
@@ -100,48 +102,27 @@ primitiveMorphismDataAgrees action source =
   atlasWitnessOwnerAgrees (atlasMorphismSourceWitness (atlasMorphism action)) (atlasMorphismSource action) source `seq`
   mapAtlasMorphismData (atlasMorphism action) source `seq` ()
 
-{-@ materializedActionImage :: morphism:AtlasMorphism sa ta ss ts sd td
-      -> source:{PageElement ss object | MorphismSourceValid morphism source}
-      -> action:{AtlasMorphismAction m sa ta ss ts sd td so sf to tf |
-           atlasOwner (atlasMorphismSource action) == morphismSourceOwner morphism
-           && atlasOwner (atlasMorphismTarget action) == morphismTargetOwner morphism}
-      -> (occurrence:SomePageElement ss ->
-           {mapAtlasMorphismActionElement action occurrence == mapAtlasMorphismObject morphism occurrence})
-      -> {image:AtlasMorphismImage sa ta ss ts sd td object |
-           materializedImageSource image == source
-           && materializedImageSourceOwner image == morphismSourceOwner morphism
-           && materializedImageTargetOwner image == morphismTargetOwner morphism
-           && materializedImageObject image == mapAtlasMorphismObject morphism (SomePageElement source)} @-}
-materializedActionImage :: AtlasMorphism sa ta ss ts sd td -> PageElement ss object
-  -> AtlasMorphismAction m sa ta ss ts sd td so sf to tf -> (SomePageElement ss -> ())
-  -> AtlasMorphismImage sa ta ss ts sd td object
-materializedActionImage morphism source action agrees =
-  atlasWitnessOwnerAgrees (atlasMorphismSourceWitness morphism) (atlasMorphismSource action) source `seq`
-  agrees (SomePageElement source) `seq`
-  mapAtlasMorphismActionData action source
-
--- ALIGN: ATLAS-PRIMITIVE-DATA-IMAGE.
-{-@ opaque-reflect mapAtlasMorphismActionData @-}
-{-@ mapAtlasMorphismActionData :: action:AtlasMorphismAction m sa ta ss ts sd td so sf to tf
-      -> source:{PageElement ss object | MorphismCellValid (atlasMorphismSource action) source}
-      -> {image:AtlasMorphismImage sa ta ss ts sd td object |
-           materializedImageSource image == source
-           && materializedImageSourceOwner image == atlasOwner (atlasMorphismSource action)
-           && materializedImageTargetOwner image == atlasOwner (atlasMorphismTarget action)
-           && materializedImageObject image == mapAtlasMorphismActionElement action (SomePageElement source)
-           && image == ownedMorphismImage
-                (ownedAtlasInsertion (atlasMorphismSource action) (atlasMorphismTarget action)
-                  source (normalizedActionObject action source)
-                  (mapAtlasMorphismActionComponent (normalizeAtlasMorphismAction action) source))} @-}
-mapAtlasMorphismActionData :: AtlasMorphismAction m sa ta ss ts sd td so sf to tf
-  -> PageElement ss object -> AtlasMorphismImage sa ta ss ts sd td object
-mapAtlasMorphismActionData action source =
-  let normalized = normalizeAtlasMorphismAction action
-      target = normalizedActionObject action source
-      insertion = mapAtlasMorphismActionComponent normalized source
-  in ownedMorphismImage
-       (ownedAtlasInsertion (atlasMorphismSource action) (atlasMorphismTarget action)
-         source target insertion)
+-- | Observe the same complete action used by dependent evaluation, including
+-- the entire target/insertion packet rather than only its object projection.
+-- ALIGN: ATLAS-COMPLETE-DATA-ACTION-ELIMINATION.
+{-@ withAtlasMorphismDataAction :: morphism:{AtlasMorphism sa ta ss ts sd td | morphismOwnersCompatible morphism}
+      -> (forall m so sf to tf.
+           action:{AtlasMorphismAction m sa ta ss ts sd td so sf to tf |
+             atlasOwner (atlasMorphismSource action) == morphismSourceOwner morphism
+             && atlasOwner (atlasMorphismTarget action) == morphismTargetOwner morphism}
+           -> (source:SomePageElement ss ->
+                {mapAtlasMorphismActionElement action source == mapAtlasMorphismObject morphism source})
+           -> (forall object. source:{PageElement ss object | MorphismSourceValid morphism source}
+                -> {mapAtlasMorphismActionData action source == mapAtlasMorphismData morphism source})
+           -> result)
+      -> result @-}
+withAtlasMorphismDataAction :: AtlasMorphism sa ta ss ts sd td
+  -> (forall m so sf to tf. AtlasMorphismAction m sa ta ss ts sd td so sf to tf
+        -> (SomePageElement ss -> ()) -> (forall object. PageElement ss object -> ()) -> result)
+  -> result
+withAtlasMorphismDataAction morphism useAction =
+  withCompleteAtlasMorphismAction (completeAtlasMorphismAction morphism) $ \action objects images ->
+    useAction action objects (\source -> images source `seq` mapAtlasMorphismData morphism source `seq` ())
 
 -- ALIGN: ATLASHOM-DATA-INTERPRETATION.
 -- ALIGN: ATLASHOM-DATA-IMAGE-EXACT.

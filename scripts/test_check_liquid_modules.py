@@ -265,6 +265,45 @@ class FocusedChecks(unittest.TestCase):
 
 
 class DependencyBoundaries(unittest.TestCase):
+    def test_complete_action_image_stays_outside_public_evaluation(self):
+        modules = driver.source_modules()
+        action = driver.dependency_order(modules, ["Atlas.Morphism.ActionData"])
+        self.assertNotIn("Atlas.Morphism.Data", action)
+        self.assertNotIn("Atlas.Morphism.Complete", action)
+        complete = driver.dependency_order(modules, ["Atlas.Morphism.Complete"])
+        self.assertIn("Atlas.Morphism.ActionData", complete)
+        self.assertNotIn("Atlas.Morphism.Data", complete)
+        for heavy in ("Atlas", "AtlasTransversal.Internal", "Charter.Internal"):
+            self.assertNotIn(heavy, complete)
+
+    def test_charted_mapping_insertion_stays_outside_data_and_unit_closures(self):
+        modules = driver.source_modules()
+        insertion = driver.dependency_order(modules, ["Charter.Map.Insertion"])
+        self.assertIn("Charter.Data", insertion)
+        for heavy in ("Charter.Allocation", "Charter.Coverage", "Charter.Internal",
+                      "AtlasTransversal.Internal", "StableAtlasTransversal.Internal"):
+            self.assertNotIn(heavy, insertion)
+        for target in ("Charter.Data", "Charter.Unit.Transversal", "Charter.Counit.Transversal"):
+            self.assertNotIn("Charter.Map.Insertion", driver.dependency_order(modules, [target]))
+        component = driver.dependency_order(modules, ["Charter.Map.Component"])
+        self.assertIn("Charter.Map.Insertion", component)
+        self.assertIn("Atlas.Morphism", component)
+        for heavy in ("Charter.Allocation", "Charter.Coverage", "Charter.Internal",
+                      "AtlasTransversal.Internal", "StableAtlasTransversal.Internal"):
+            self.assertNotIn(heavy, component)
+        allocated = driver.dependency_order(modules, ["Charter.Insertion"])
+        self.assertIn("Charter.Allocation", allocated)
+        for unrelated in ("Charter.Map.Component", "Charter.Map.Insertion", "Charter.Coverage",
+                          "Charter.Internal", "AtlasTransversal.Internal",
+                          "StableAtlasTransversal.Internal"):
+            self.assertNotIn(unrelated, allocated)
+        action = driver.dependency_order(modules, ["Charter.Map.Action"])
+        self.assertIn("Charter.Map.Component", action)
+        self.assertIn("Charter.Insertion", action)
+        for heavy in ("Charter.Coverage", "Charter.Internal", "AtlasTransversal.Internal",
+                      "StableAtlasTransversal.Internal"):
+            self.assertNotIn(heavy, action)
+
     def test_unit_checks_keep_coverage_and_assembly_separate(self):
         modules = driver.source_modules()
         unit = driver.dependency_order(modules, ["Charter.Unit.Ordered"])

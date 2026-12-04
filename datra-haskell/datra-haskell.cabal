@@ -73,7 +73,11 @@ library
         Atlas.Construction
         DataTransformation.Core
         Charter.Data
+        Charter.Map.Insertion
+        Charter.Map.Component
+        Charter.Map.Action
         Charter.Allocation
+        Charter.Insertion
         Charter.Coverage
         Charter.Unit.Image
         Charter.Unit.Coverage
@@ -178,6 +182,9 @@ library
         Atlas
         Atlas.Morphism
         Atlas.Morphism.Data
+        Atlas.Morphism.ActionData
+        Atlas.Morphism.Complete
+        Atlas.Morphism.NormalizedData
         Atlas.Morphism.Index
         Atlas.Materialization
         Atlas.Witness
