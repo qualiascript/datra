@@ -77,7 +77,11 @@ import DatraTypes.Scope
   ( DependentDeclarationBinding (..)
   , DependentDeclarationImplementation (..)
   )
-import Evaluation.Scope (rootScope, sourceDependentDeclarationBinding)
+import Evaluation.Scope
+  ( evaluatedDependentDeclaration
+  , rootScope
+  , sourceDependentDeclarationBinding
+  )
 import Evaluation.Scope.DependentDeclarations
   ( dependentDeclarationsForValue )
 import DatraOrdinal
@@ -134,9 +138,15 @@ testTree =
         , testCase "generic product ordinal indexing"
             testGenericProductOrdinalIndexing
         , testCase "string templates" testStringTemplates
+        , testCase "computed identifiers require a canonical string"
+            testComputedIdentifierRequiresString
         , testCase "dependent declarations" testDependentDeclarations
         , testCase "lookup follows transfinite foliage traversal"
             testLookupFoliageTraversal
+        , testCase "finite template lookup ranks proved keys and defers rows"
+            testFiniteTemplateLookup
+        , testCase "finite template lookup checks names absent from scope"
+            testFiniteTemplateLookupOverlap
         , testCase "transfinite position recovery preserves the proof gate"
             testTransfinitePositionRecovery
         , testCase "named field access" testNamedAccess
@@ -1696,6 +1706,100 @@ testLookupFoliageTraversal = do
       "omega-squared captures use Cantor-diagonal foliage order"
       "(\"cell0.0\"; \"cell0.1\"; \"cell1.0\"; \"cell0.2\"; \"cell1.1\"; \"cell2.0\")"
       (renderInterpretedValue value)
+
+testComputedIdentifierRequiresString :: IO ()
+testComputedIdentifierRequiresString = do
+  assertBool "a natural value is not a string even if it could serve as a character"
+    (case evaluateClosedExpression (IdentifierExpression (natural 65)) of
+      Left (LookupRequiresString _) -> True
+      _ -> False)
+  value <- either (fail . show) pure (Types.asciiStringValue "A")
+  assertEqual "a computed string is a valid identifier name"
+    (Right (Types.CanonicalIdentifierExpression "A"))
+    (Types.interpretedSemanticResult <$> evaluateClosedWithDeclarations
+      [evaluatedDependentDeclaration "name" value]
+      (IdentifierExpression (IdentifierReference (SimpleIdentifierString "name"))))
+
+testFiniteTemplateLookup :: IO ()
+testFiniteTemplateLookup = do
+  let template = finiteLookupTemplate "." (map Types.naturalValue [2, 4])
+        (map Types.naturalValue [8, 9])
+      reference = IdentifierReference . SimpleIdentifierString
+      failure = sourceDependentDeclarationBinding DependentDeclaration
+        { dependentDeclarationHead = literalIdentifierExpression
+            (SimpleIdentifierString "cell4.9")
+        , dependentDeclarationModifierApplications = []
+        , dependentDeclarationImplementation = reference "missing_payload"
+        }
+      provider name = evaluatedDependentDeclaration name (Types.naturalValue 0)
+      bindings = [failure, provider "cell2.9", provider "cell4.8", provider "cell5.9"]
+      run declarations expression = evaluateClosedWithDeclarations
+        (evaluatedDependentDeclaration "query" template : declarations) expression
+      query = Lookup (reference "query")
+  case run bindings query of
+    Left failureValue -> assertFailure ("finite lookup failed: " <> show failureValue)
+    Right rows -> do
+      let rowMap = interpretedMap rows
+      assertEqual "only names with witnesses contribute to row count"
+        (finiteOrdinal 3) (interpretedMapFinalOrderType rowMap)
+      assertBool "past the end is absent"
+        (case Types.interpretedMapValueAtChecked rowMap (finiteOrdinal 3) of
+          Right Nothing -> True
+          _ -> False)
+      assertBool "the payload error is deferred to access to its row"
+        (case Types.interpretedMapValueAtChecked rowMap (finiteOrdinal 2) of
+          Left (UnknownIdentifier "missing_payload") -> True
+          _ -> False)
+      let keyAt index =
+            Types.interpretedMapValueAtChecked rowMap (finiteOrdinal index)
+              >>= traverse (\row -> do
+                key <- Types.namedAccessValue row "key"
+                Types.canonicalValueText
+                  (maybe key id (Types.identifierUnderlyingValue key)))
+      assertEqual "scope order does not affect product order"
+        (Right (Just "\"cell2.9\"")) (keyAt 0)
+      assertEqual "a second matching row follows the first"
+        (Right (Just "\"cell4.8\"")) (keyAt 1)
+  assertEqual "no matching names produce an empty lookup"
+    (Right (finiteOrdinal 0))
+    (interpretedMapFinalOrderType . interpretedMap <$> run [] query)
+
+testFiniteTemplateLookupOverlap :: IO ()
+testFiniteTemplateLookupOverlap = do
+  first <- either (fail . show) pure (traverse Types.asciiStringValue ["1", "12"])
+  second <- either (fail . show) pure (traverse Types.asciiStringValue ["3", "23"])
+  let template = finiteLookupTemplate "" first second
+      query = Lookup (IdentifierReference (SimpleIdentifierString "query"))
+  case evaluateClosedWithDeclarations
+      [evaluatedDependentDeclaration "query" template] query of
+    Left (OverlappingNames overlap) ->
+      assertEqual "different tuples share one name" (Just "cell123")
+        (Types.nameOverlapWitness overlap)
+    Left failure -> assertFailure ("unexpected lookup error: " <> show failure)
+    Right _ -> assertFailure "the inverse admitted a name with two capture tuples"
+
+finiteLookupTemplate
+  :: String
+  -> [InterpretedValue]
+  -> [InterpretedValue]
+  -> InterpretedValue
+finiteLookupTemplate separator first second =
+  Types.withStringTemplatePlan (Types.makeEvaluatedStringTemplate segments)
+    Types.neverValue
+  where
+    segments = Types.EvaluatedStringTemplateLiteral "cell" NonEmpty.:|
+      [ capture 0 first
+      , Types.EvaluatedStringTemplateLiteral separator
+      , capture 1 second
+      ]
+    capture index values =
+      let size = fromIntegral (length values)
+          domain = Types.makeLazyMapValue (finiteOrdinal size) $ \position -> do
+            offset <- naturalAtOrdinal position
+            case drop (fromIntegral offset) values of
+              value : _ -> Just value
+              [] -> Nothing
+      in Types.EvaluatedStringTemplateCapture index domain domain
 
 testTransfinitePositionRecovery :: IO ()
 testTransfinitePositionRecovery = do

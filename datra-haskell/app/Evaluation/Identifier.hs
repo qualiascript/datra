@@ -16,11 +16,11 @@ interpretIdentifierExpression interpret body = case body of
   AsciiStringLiteral name ->
     Right (makeIdentifierExpression (SimpleIdentifierString name))
   _ -> do
-    rendered <- interpret body
-    case concreteStringValue rendered of
-      Just name -> Right
+    value <- interpret body
+    case interpretedSemanticResult value of
+      CanonicalAsciiString name -> Right
         (makeIdentifierExpression (SimpleIdentifierString name))
-      Nothing -> Left (LookupRequiresString (interpretedValueKind rendered))
+      _ -> Left (LookupRequiresString (interpretedValueKind value))
 
 interpretSimpleDependentArgument
   :: ScopeActivation

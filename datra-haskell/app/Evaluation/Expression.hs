@@ -571,8 +571,8 @@ evalWithDeclarationSelf declarationSelf identity reduction scope resolving expre
                   ContextualIt (const (Right supplied))
                   scope resolving body
           identifier <- nameFamily typeAnnotation
-          case concreteStringValue identifier of
-            Just identifierString
+          case interpretedSemanticResult identifier of
+            CanonicalAsciiString identifierString
               | isIdentifierValue identifierString ->
               interpretSimpleDependentArgument protection
                 identifierString typeAnnotation

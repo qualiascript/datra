@@ -159,7 +159,6 @@ module DatraTypes
   , stringConversionIsIdentity
   , toStringValue
   , templateValue
-  , concreteStringValue
   , finiteStringFederationMembers
   , StringFederationOverlap (..)
   , decideStringNameOverlap
@@ -397,8 +396,7 @@ import Evaluation.Optional
 import Evaluation.Specification.Composition (decideStringNameOverlap)
 import Evaluation.Specification.String (StringFederationOverlap (..), finiteStringFederationMembers)
 import Evaluation.ToString
-  ( concreteStringValue
-  , stringConversionIsIdentity
+  ( stringConversionIsIdentity
   , templateValue
   , toStringValue
   )

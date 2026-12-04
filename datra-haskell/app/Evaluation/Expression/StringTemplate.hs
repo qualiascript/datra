@@ -58,9 +58,9 @@ evaluateStringTemplate protection interpret parts = do
       converted <- checkedProtectedUnary protection
         toStringValue value
       pure
-        (case concreteStringValue converted of
-          Just literal -> EvaluatedTemplateLiteral converted literal
-          Nothing -> EvaluatedTemplateCapture
+        (case interpretedSemanticResult converted of
+          CanonicalAsciiString literal -> EvaluatedTemplateLiteral converted literal
+          _ -> EvaluatedTemplateCapture
             converted (captureSchema expressionValue value))
 
     captureSchema expressionValue value =

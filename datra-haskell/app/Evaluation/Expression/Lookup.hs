@@ -4,13 +4,11 @@ module Evaluation.Expression.Lookup
   ( evaluateLookup
   ) where
 
-import Control.Monad (foldM)
 import Data.List (sortOn)
-import Data.Map.Strict qualified as Map
 import Data.Maybe (catMaybes)
 import Data.Set qualified as Set
 import DatraLanguage.AST (simpleIdentifierStringText)
-import DatraOrdinal (finiteOrdinal, naturalAtOrdinal, naturalsBelow)
+import DatraOrdinal (finiteOrdinal, naturalAtOrdinal)
 import DatraTypes
 import DatraTypes.Lookup (lookupKeyFieldName, lookupValueFieldName)
 import DatraTypes.Scope
@@ -21,6 +19,7 @@ import Evaluation.Expression.Template
   ( canonicalTemplateText
   , compileCaptureOrdinalFamily
   , matchEvaluatedTemplate
+  , prepareFiniteTemplateNameInverse
   , templateCaptures
   )
 import Evaluation.Scope (dependentDeclarationSingletonName)
@@ -74,34 +73,25 @@ selectTemplateLookupKeys
   -> OrdinalIndexedProductFamily
   -> [String]
   -> Either InterpretingError [String]
-selectTemplateLookupKeys _ _ [] = Right []
-selectTemplateLookupKeys template family keys = case naturalAtOrdinal order of
-  Just size -> do
-    matches <- foldM collectFiniteMatch Map.empty (naturalsBelow size)
-    pure (map fst (sortOn (fst . snd) (Map.toList matches)))
-  Nothing -> do
-    inverse <- maybe (Left InjectiveValueConstructionNotImplemented) Right
-      (ordinalIndexedProductPositionsOf family)
-    matches <- catMaybes <$> traverse (selectInfiniteMatch inverse) keys
-    pure (map snd (sortOn fst matches))
+selectTemplateLookupKeys template family keys = do
+  prepared <- prepareFiniteTemplateNameInverse template family
+  matches <- case prepared of
+    Just preimage -> pure
+      [ (rank, key)
+      | key <- keys
+      , Just (position, _) <- [preimage key]
+      , Just rank <- [foliageMapRankOf traversal position]
+      ]
+    Nothing
+      | null keys -> pure []
+      | otherwise -> do
+          inverse <- maybe (Left InjectiveValueConstructionNotImplemented) Right
+            (ordinalIndexedProductPositionsOf family)
+          catMaybes <$> traverse (selectInfiniteMatch inverse) keys
+  pure (map snd (sortOn fst matches))
   where
     order = ordinalIndexedProductOrderType family
     traversal = foliageMap order
-    requestedKeys = Set.fromList keys
-
-    collectFiniteMatch matches rank = case
-        ordinalIndexedProductValuesAt family (finiteOrdinal rank) of
-      Nothing -> Right matches
-      Just values -> do
-        key <- canonicalTemplateText template values
-        let identity = map interpretedSemanticResult values
-        if Set.notMember key requestedKeys
-          then Right matches
-          else case Map.lookup key matches of
-            Nothing -> Right (Map.insert key (rank, identity) matches)
-            Just (_, existing)
-              | existing == identity -> Right matches
-              | otherwise -> Left AmbiguousStringTemplate
 
     selectInfiniteMatch inverse key = do
       witness <- matchEvaluatedTemplate template key

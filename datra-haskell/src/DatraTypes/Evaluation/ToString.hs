@@ -3,7 +3,6 @@
 module Evaluation.ToString
   ( toStringValue
   , templateValue
-  , concreteStringValue
   , stringConversionIsIdentity
   ) where
 
@@ -49,18 +48,6 @@ templateValue value =
           else NonTotalInterpretedMap)
         IndeterminateInterpretedMapLength
         (TemplateSemantics (interpretedSemantics value))
-
--- | Recover the one concrete string denoted by a total string value. Keep
--- this decision with string conversion so evaluator clients do not duplicate
--- semantic-form and map-shape tests.
-concreteStringValue :: InterpretedValue -> Maybe String
-concreteStringValue value =
-  case interpretedSemanticResult value of
-    CanonicalAsciiString text -> Just text
-    _
-      | interpretedValueHasTotalMap value ->
-          asciiStringFromInterpretedMap (interpretedMap value)
-      | otherwise -> Nothing
 
 stringConversionIsIdentity :: InterpretedValue -> Bool
 stringConversionIsIdentity = valueProducesStrings

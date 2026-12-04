@@ -14,8 +14,7 @@ import Evaluation.Overload
 import Evaluation.Presentation (canonicalValueText)
 import Evaluation.Specification (specifyValues)
 import Evaluation.ToString
-  ( concreteStringValue
-  , stringConversionIsIdentity
+  ( stringConversionIsIdentity
   , templateValue
   , toStringValue
   )
@@ -53,8 +52,7 @@ canonicalCaptureCandidates schema captured = do
           (argumentSchemaFromValue schema) selected of
         Left _ -> pure []
         Right prepared -> do
-          rendered <- maybe
-            (canonicalValueText prepared)
-            Right
-            (concreteStringValue prepared)
+          rendered <- case interpretedSemanticResult prepared of
+            CanonicalAsciiString literal -> Right literal
+            _ -> canonicalValueText prepared
           pure [prepared | rendered == captured]

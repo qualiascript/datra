@@ -304,10 +304,13 @@ flattening in a separate assertion.
 
 - `evaluateTemplateLookup` already selects keys before constructing checked
   lazy rows. `scopeLookupKeys` supplies deduplicated singleton names, and
-  row access resolves the selected declaration on demand. The split that
-  remains inside `selectTemplateLookupKeys`. The finite path renders
-  captures forward. The transfinite path seeks captures by key and checks
-  them by rendering forward.
+  row access resolves the selected declaration on demand.
+  `prepareFiniteTemplateNameInverse` checks the whole finite source for
+  collisions and records the typed tuple and its source position. For a
+  transfinite source, `selectTemplateLookupKeys` still recovers candidates
+  through the matcher and checks them by rendering forward. Supply a
+  structural name insertion for these sources before removing that path.
+  [Template.hs](../app/Evaluation/Expression/Template.hs) ·
   [Lookup.hs](../app/Evaluation/Expression/Lookup.hs)
 - Prepare a finite ordered selection carrying a key, the validated capture
   witness, and its source position wherever order requires it. Use the proved
@@ -327,11 +330,12 @@ flattening in a separate assertion.
   need to execute a declaration to prove that its name is present. Preserve
   current singleton-key discovery for template queries and the ability of a
   concrete string query to reach a dependent name.
-- Test zero matches, a finite product and out-of-range requests, sparse
+- The stdlib-free finite lookup regressions exercise zero matches, product
+  order, out-of-range access, collisions outside the visible scope, and
+  deferred payload failures through the normal evaluator. Test sparse
   transfinite keys in existing Cantor-diagonal order, a key with no valid
-  witness in an infinite family, overlapping providers, and a well-formed row
-  whose payload fails only on access. Exercise the checked access path
-  through the normal evaluator. The existing foliage-order test uses
+  witness in an infinite family, and overlapping providers. The existing
+  foliage-order test uses
   `runProgram`, so add a stdlib-free equivalent with evaluated capture domains.
   [DatraInterpretingTests.hs](../test/DatraInterpretingTests.hs#L1677)
 
@@ -343,6 +347,17 @@ insertions. Constructing a non-total pointwise string image also requires
 its insertion. In both cases the matcher and capturer must receive the inverse
 and its witness as evidence. A decimal parser or a successful renderer is
 insufficient evidence. A key outside a proved image is a non-match.
+
+Computed names and interpolation consume `CanonicalAsciiString`. Character
+map decoding belongs at operations that already have a string, such as
+slicing and concatenation. A singleton natural may be a valid character
+code, but its numeric identity gives name matching no string evidence.
+When the prepared inverse takes over, carry the selected capture from its
+evidence through argument preparation. This removes the rendered equality
+check in `canonicalCaptureCandidates` and avoids erasing unavailable proof
+or evaluation failure into a missing match.
+[Eval.hs](../src/DatraTypes/Evaluation/Eval.hs) ·
+[ToString.hs](../src/DatraTypes/Evaluation/ToString.hs)
 
 Invoke a selected syntax branch using its prepared capture evidence. For
 example, `begin` consumes an optional structural `_Block` capture and an
@@ -426,15 +441,14 @@ the actual insertion proof counts as a `val` blocker.
    [Template.hs](../app/Evaluation/Expression/Template.hs#L42) ·
    [Lookup.hs](../app/Evaluation/Expression/Lookup.hs#L72) ·
    [Capture.hs](../app/SyntaxRewriting/Capture.hs#L19)
-2. Implement a shared string-federation disjointness decision alongside
-   `selectStringFederationMember`. Return proof of disjointness, a shared
-   string with evidence of membership on each side, or an undecided result.
-   A literal against a family uses concrete membership. A finite side can
-   be checked exhaustively. Transfinite comparisons need terminating
-   structural rules over the actual string federations. Keep all three
-   results until the admission decision. The Boolean result used by
-   `makeEitherValue` and the template priority in
-   `decideSyntaxFunctionAlternatives` cannot establish this invariant.
+2. `decideStringNameOverlap` keeps one decision for disjointness, a shared
+   string with membership evidence on each side, or an undecided result.
+   It uses `selectFederationMember` for concrete witnesses, exhausts a proved
+   finite side, and rejects incompatible required prefixes or suffixes in
+   open images. Retain this decision through declaration admission and
+   extend the terminating structural rules as prepared name images require
+   them. `identifierNameDisjointness` already consumes the shared decision
+   for evaluated generic name federations.
    [Specification/String.hs](../src/DatraTypes/Evaluation/Specification/String.hs#L53) ·
    [Either.hs](../src/DatraTypes/Evaluation/Either.hs#L32)
 3. Check each declaration against earlier declarations in the same lexical
@@ -494,10 +508,8 @@ declaration should check missing evidence at branch preparation.
   Its replacement consumes the combined inverse and takes the selected
   alternative and captures from the result.
 - Retire `selectTemplateLookupKeys` once the prepared inverse and ordinal
-  evidence can supply ranked witnesses. The finite path currently enumerates
-  capture tuples and renders their keys. The transfinite path starts from
-  a key, tries to recover its captures, and renders them back for validation.
-  Replace both with the same operation in `evaluateTemplateLookup`: for
+  evidence can supply ranked witnesses for every supported source. Replace
+  the remaining split with one operation in `evaluateTemplateLookup`: for
   each key exposed by the scope, apply the proved name inverse, recover its
   source position through the ordinal-family evidence, and order matching
   rows by `foliageMapRankOf`. The lookup consumer owns row selection and

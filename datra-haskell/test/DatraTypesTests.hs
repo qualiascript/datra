@@ -759,7 +759,8 @@ testStringNameOverlap = do
   shared <- expectRight "construct the shared name" (Types.asciiStringValue "item 2")
   other <- expectRight "construct a separate name" (Types.asciiStringValue "other 2")
   finite <- expectRight "construct the finite name federation" (Types.eitherValue first shared)
-  case Types.decideStringNameOverlap finite shared of
+  otherFinite <- expectRight "construct another finite name federation" (Types.eitherValue other shared)
+  case Types.decideStringNameOverlap finite otherFinite of
     Types.DecisionProved overlap ->
       assertEqual "the intersection carries a shared string" "item 2"
         (Types.overlappingString overlap)

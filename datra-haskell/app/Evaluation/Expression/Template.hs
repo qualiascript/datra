@@ -5,11 +5,15 @@ module Evaluation.Expression.Template
   ( compileCaptureOrdinalFamily
   , templateCaptures
   , canonicalTemplateText
+  , prepareFiniteTemplateNameInverse
   , canonicalDeclarationDescriptorText
   , matchEvaluatedTemplate
   ) where
 
+import Control.Monad (foldM)
 import Data.List (nubBy)
+import Data.Map.Strict qualified as Map
+import DatraOrdinal (Ordinal, finiteOrdinal, naturalAtOrdinal, naturalsBelow)
 import DatraTypes
 import DatraTypes.LookupCapture
 import Numeric.Natural (Natural)
@@ -37,7 +41,36 @@ canonicalTemplateText template values =
         (Left AmbiguousStringTemplate)
         Right
         (naturalListAt index selectedValues)
-      canonicalCaptureText selected
+      case interpretedSemanticResult selected of
+        CanonicalAsciiString literal -> Right literal
+        _ -> canonicalValueText selected
+
+-- | Decide injectivity on the entire finite source. Retain the typed witness
+-- and its first source position for each name. No scope or requested key
+-- participates in this decision.
+prepareFiniteTemplateNameInverse
+  :: EvaluatedStringTemplate
+  -> OrdinalIndexedProductFamily
+  -> Either InterpretingError
+      (Maybe (String -> Maybe (Ordinal, [InterpretedValue])))
+prepareFiniteTemplateNameInverse template family =
+  traverse prepare (naturalAtOrdinal (ordinalIndexedProductOrderType family))
+  where
+    prepare size = do
+      inverse <- foldM insertWitness Map.empty (naturalsBelow size)
+      pure (`Map.lookup` inverse)
+
+    insertWitness inverse index = do
+      let position = finiteOrdinal index
+      values <- maybe (Left InjectiveValueConstructionNotImplemented) Right
+        (ordinalIndexedProductValuesAt family position)
+      name <- canonicalTemplateText template values
+      case Map.lookup name inverse of
+        Nothing -> Right (Map.insert name (position, values) inverse)
+        Just (_, previous)
+          | map interpretedSemanticResult previous
+              == map interpretedSemanticResult values -> Right inverse
+          | otherwise -> Left (OverlappingNames (NameOverlap (Just name) Nothing))
 
 canonicalDeclarationDescriptorText
   :: EvaluatedStringTemplate
@@ -67,12 +100,6 @@ matchEvaluatedTemplate template input = do
     view segment = case segment of
       EvaluatedStringTemplateLiteral literal -> Right literal
       EvaluatedStringTemplateCapture _ schema _ -> Left schema
-
-canonicalCaptureText
-  :: InterpretedValue
-  -> Either InterpretingError String
-canonicalCaptureText value =
-  maybe (canonicalValueText value) Right (concreteStringValue value)
 
 naturalListAt :: Natural -> [value] -> Maybe value
 naturalListAt 0 (value : _) = Just value
