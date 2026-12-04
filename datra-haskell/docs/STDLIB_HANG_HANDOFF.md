@@ -3,12 +3,15 @@
 ## Refactoring goals
 
 - Fix the immediate preparation failure through the ordinary rewrite,
-  evaluation, and module boundaries. Trace the first diverging demand and
-  cover the repaired boundary with a fixture independent of the standard
-  library.
-- Diagnose and fix why the delegated `begin` path fails to accept the block
-  carried by `_e`. Preserve its structural `_Expr` capture and the explicit
-  execution boundary for a yielded block.
+  evaluation, and module boundaries until full stdlib preparation terminates
+  with the existing `UnknownIdentifier "let_body"` error at its first real
+  demand. Cover the repaired boundaries with fixtures independent of the
+  standard library.
+- Preserve the lexical provider of selected declaration branches through
+  syntax expansion, closure construction, canonical execution, and module
+  opening. Keep `_e` as a structural `_Expr` capture and execute a yielded
+  block only at the applicable boundary. Verify capture forwarding in the
+  delegated `begin _b yield _e` implementation separately.
 - Delete stale paths as their replacements become usable. Audit each caller
   of a duplicated selector, compatibility projection, or render-and-recover
   path. Move the caller to the operation that owns the required structure or
@@ -35,12 +38,14 @@
 ## Current state and verification
 
 The production CLI still times out during standard-library preparation,
-before evaluating the user expression. The target is a terminating load
-through the ordinary `datra` input, declared `begin`, outer block execution,
-`Std` selection, and one inner execution. If a missing library capability
-stops that path, record the first typed cause and the boundary that demanded
-it. Fix regressions at existing boundaries. Implementing new stdlib hooks
-and restoring `public` are outside this refactor.
+before evaluating the user expression. The target for the full library is a
+bounded run that reaches the actual use of the `let` implementation and
+returns `UnknownIdentifier "let_body"`. Record the declaration and boundary
+that demanded it and verify the terminal outcome after scheduler retries
+settle. The reduced `Std` fixture verifies the complete successful
+path through the ordinary `datra` input, declared `begin`, outer block
+execution, `Std` selection, and one inner execution. Implementing new stdlib
+hooks and restoring `public` are outside this refactor.
 
 Run from `datra-haskell` after building the executable:
 
@@ -50,15 +55,46 @@ env datra_haskell_datadir="$PWD" timeout 4s "$runner" eval --source '0' -o -
 env datra_haskell_datadir="$PWD" timeout 3s "$runner" eval --no-std --source '"ok"' -o -
 ```
 
-The stdlib command exited 124 and the no-stdlib command printed `"ok"`.
-The bounded trace reached `rewriteResourceSyntaxLocated` and the native
-`begin` hook. The hook received `_b` as a block entry in a delegated
-`begin` and an unresolved `def` entry in the outer block. Both observations
-returned `NoApplicableFunctionAlternative` and rewriting revisited the
-phrase. Separate observations blocked on `let_body`. The trace identifies
-the rewrite demand to isolate. The first causal bootstrap outcome still
-needs a reduced fixture. Supply the ordinary `datra` declaration in that
-fixture because running `ast --no-std` on the library file omits it.
+The stdlib command exits 124 and the no-stdlib command prints `"ok"`.
+Reduced probes using the ordinary `datra` declaration establish distinct
+outcomes.
+
+- A scalar `yield` rewrites, constructs an `ExpressionBlock`, and evaluates
+  to the string on explicit execution. A grouped nested `begin` also rewrites,
+  and `expressionBlockYieldedExpression` contains the selected inner branch
+  application. Explicit outer execution fails with
+  `NoApplicableFunctionAlternative`. The saved yield constructs the inner
+  block when evaluated in the scope obtained by opening `datra`. Executing
+  that block yields the expected string. An explicitly qualified inner
+  `datra.(...)` fails with `UnknownIdentifier "datra"` inside the closed block.
+- The `Std := (begin … yield this)` skeleton constructs the outer block and
+  executes it to `this`. Both named access to `Std` and complete-family
+  enumeration fail when they demand its inner `begin`. This reproduces the
+  declaration-closure problem on the module path, independently of `_b`,
+  `def`, `let_body`, or the full library.
+- A flat `begin` with two literal declarations reaches a successful
+  `candidateReturn`. The rewritten application treats the two declarations
+  and `this` as three separate arguments. Evaluating it fails with
+  `NoApplicableFunctionAlternative`. The corresponding one-declaration
+  form constructs the block. This reproduces capture-slot loss before
+  block execution or stdlib modifiers enter the picture.
+- In a separate delegated rule, merely writing `begin _b yield _e` in an
+  unused definition reaches candidate return observation. The native hook
+  sees `_b` as a raw declaration-list entry and rejects it. Ordinary fallback
+  can lower the phrase into nested applications of the identifier `begin`.
+  The full-library trace also saw an unresolved `def` entry in the outer
+  block and observations suspended on `let_body`. The reduced closure failure
+  and the speculative delegate rejection both have fixtures. The full
+  library's first causal blocker still needs to be established.
+
+Separate structural `ExpressionBlock` fixtures also verify that constructing
+`this` and selecting a literal sibling succeed with an unused failing body
+or a failing template schema. Complete-family enumeration currently forces
+each failure. An exact request for the affected declaration reports its
+typed cause. This isolates family enumeration from the source capture issue.
+
+Supply the ordinary `datra` declaration in these probes because
+`ast --no-std` on the library file omits it.
 [StandardLibrary.hs](../app/StandardLibrary.hs) ·
 [SyntaxRewriting.hs](../app/SyntaxRewriting.hs)
 
@@ -139,52 +175,122 @@ show where those boundaries still leak.
 
 ## Work sequence
 
-1. Isolate the current `begin` failure and remove render-and-reparse from
-   source matching. Keep candidate ownership and rewrite retry changes
-   reviewable independently. See steps 1, 4, and 5.
+1. Fix capture-slot preservation and lexical branch provenance. Use the
+   reduced fixtures in step 1 to drive the closure and module work in steps
+   6 and 7. Take the delegate, selected invocation, structural matcher,
+   and retry ownership in separate changes. See steps 1, 4, and 5.
 2. Build the string-federation disjointness decision and a whole-declaration
    inverse. Use that evidence for block admission and lookup, then remove
    descriptor selection and the separate finite/transfinite lookup paths.
    See steps 3 and 2.
-3. Use the verified closure occurrence, recursive back-edge, and contextual
-   depth behavior to finish module opening and exports. Check closure
-   portability through the structural module path.
-   See steps 6 and 7.
-4. Finish generic name and projection evidence and extract the remaining
-   evaluator responsibilities after their surviving interfaces are clear.
-   See steps 8 and 9 and the module-boundaries section.
+3. Finish complete-family ownership and module exports on top of the branch
+   provenance work. Use the verified occurrence, recursive back-edge, and
+   contextual depth behavior to check source and canonical portability.
+   Move lexical selection and declaration projection out of
+   `Evaluation.Expression` as their consumers converge. See steps 6 and 7.
+4. Move function construction out of `Evaluation.Expression` with the
+   function-body closure regression. Finish generic name and projection
+   evidence in the function modules. See steps 8 and 9 and the
+   module-boundaries section.
 
-### 1. Isolate the rewrite failure
+### 1. Preserve selected branches through closure and delegation
 
-- Reproduce the delegated `begin _b yield _e` and the outer block separately
-  with the ordinary `datra` input. Observe the selected declaration branch,
-  finalized capture shape, and the first consumer that demands the block
-  entries. In the outer block, distinguish a still-unresolved modifier
-  from a declaration whose implementation genuinely needs `let_body`.
-- Follow `_e` from `prepareCapture` through `candidateReturn`,
-  `ExpressionBlockDeclarationHook`, and explicit block execution. Check
-  where a block carried by that expression loses its structure or is
-  rejected. The observed rejection of `_b` in the declaration-list slot
-  leaves the `_e` path unverified. Use paired fixtures where `_e` supplies
-  a block-producing expression and a scalar expression. Verify that the
-  block remains a value until the appropriate execution boundary and that
-  the scalar case still yields its value.
-- Make `candidateReturn` invoke the selected
-  `ScopedDependentDeclarationBranch` with its prepared captures. Keep
-  `DeclarationBranchReference` for canonical serialization. Trace acceptance,
-  suspension, and rejection of the reduced candidates and check that a retry
-  sees new relevant state. Track structural syntax rejections separately from
-  operations that require name or implementation-image proofs.
-- Add a stdlib-independent host-backed fixture that rewrites and executes
-  declared `begin` and yields `this`. Include an unused declaration with a
-  failing implementation and a separate failing schema. Check which demand
-  first forces either failure. Run the bounded production command again.
-  If rewriting completes, trace outer execution, family opening, `Std`
-  selection, and inner execution to the first typed outcome. Remove any
-  temporary tracing after verifying the boundary.
+- Give syntax-selected applications explicit ordered capture slots.
+  `declarationBranchApplication` uses an ordinary `AtlasMap` for multiple
+  captures. `finalizeOrdinaryShape` correctly flattens nested sequence
+  members for ordinary map syntax, but this also flattens a block capture
+  inside that transport wrapper. `declarationApplicationCaptures` then
+  unpacks the flattened map by length. Use one structural application
+  representation carrying the selected reference and the ordered captures
+  through traversal and canonical encoding. Normalize each capture within
+  its slot and retire the synthetic outer map and its arity inference for
+  syntax-selected calls. Keep ordinary function arguments and map
+  concatenation on their existing semantic paths.
+- `candidateApplication` reduces a `ScopedDependentDeclarationBranch` to
+  a `DeclarationBranchReference` containing only the head and alternative
+  ordinal. `resolveDeclarationBranchReference` then searches current scope
+  layers by normalized head. `closureResolver` captures source declarations
+  reached by lexical name, and `executeExpressionBlockAt` rebuilds from those
+  declarations and contextual layers. Carry the lexical provider of a
+  selected branch through all three operations. Capture source providers by
+  `DeclarationOccurrence` and rebuild them from structural declarations.
+  For a declaration brought in by an explicit open, keep the structural
+  reference to the provider and rebind it through the ordinary declaration
+  input. Preserve the branch ordinal relative to that provider. Qualified
+  callee resolution must keep arguments in the caller's capture scope. Keep
+  live scopes, callbacks, and runtime occurrence numbers out of canonical
+  artifacts. Limit the fix to dependencies captured by the closure and keep
+  ordinary lexical isolation at block execution.
+- Split branch preparation and invocation out of
+  `evaluateReferencedDeclarationBranch` so `candidateReturn` can invoke the
+  selected `ScopedDependentDeclarationBranch` directly. Let canonical
+  execution resolve a reference to that same invocation path. Feed finalized
+  captures and their typing evidence to the invocation. Check the duplicate
+  `prepareCapture` and `prepareNativeCapture` work and retain preparation
+  where a raw application enters the evaluator. Keep semantic value captures
+  and structural AST captures distinct in their common result.
+- Trace `begin _b yield _e` from source implementation selection through
+  `makeDeclarationFamilyFunction` and `evaluateDependentDeclarationPayload`.
+  The latter installs actual named argument bindings at invocation. Establish
+  how the implementation forwards structural captures and where deferred
+  checking belongs. `prepareSyntaxCapture` currently wraps a bare `_b` as
+  `AtlasMap [IdentifierReference "_b"]`, which
+  `capturedBlockDeclarations` expects to contain actual declarations.
+  Preserve template-local names during sibling capture matching. Test a
+  declared forwarding rule with a supplied block, an omitted optional block,
+  a scalar `_e`, and a block-producing `_e`. Include an unused forwarding
+  definition to expose an eager demand at rewrite or family discovery.
+- Re-run the bounded production command after each boundary fix. Distinguish
+  a raw or unfinished `def` entry from an actual need for `let_body`. Use
+  reduced fixtures to audit `val`, `do`, generic declarations, and recursive
+  declarations that the missing hook prevents the production run from
+  reaching. Keep unsupported `val` evidence separate from stale paths and
+  remove temporary tracing after verification.
   [SyntaxRewriting.hs](../app/SyntaxRewriting.hs) ·
+  [Closure.hs](../app/Evaluation/Closure.hs) ·
+  [Block.hs](../app/Evaluation/Expression/Block.hs) ·
   [Expression.hs](../app/Evaluation/Expression.hs) ·
   [Module.hs](../app/Evaluation/Module.hs)
+
+Use the following explicit-host fixture for the nested interpreter regression.
+
+```text
+datra.(
+    begin
+        x := "unused"
+    yield (begin
+        y := "also unused"
+    yield "inner")
+)
+```
+
+Run it through `parseDatraRawLocatedWithSourceName`,
+`rewriteResourceSyntaxLocated`, and `evaluateExpressionInScope`. Assert that
+construction produces the outer block, one explicit execution returns a
+block, and the second returns `"inner"`. Replace the whole yielded expression
+with `"scalar"` for the control. Add a qualified inner open and a case with
+same-head declarations in different lexical scopes to test provider
+selection, and repeat the nested case after canonical AST encoding and
+decoding under the same explicit inputs. Drive `prepareModule` with the
+`Std` skeleton in step 7.
+
+The capture-slot regression uses a flat, two-declaration fixture.
+
+```text
+datra.(
+    begin
+        x := "a"
+        y := "b"
+    yield this
+)
+```
+
+At rewrite completion assert two slots, one block with both declarations
+and one yielded expression. After canonical encode and decode, construct
+and execute the block once, then select `x` and `y` through its ordinary
+declaration family. Repeat with zero and one body entry and with a non-`begin`
+syntax declaration whose first capture is a map. Preserve ordinary map
+flattening in a separate assertion.
 
 ### 2. Make textual lookup finite by construction
 
@@ -347,13 +453,12 @@ the actual insertion proof counts as a `val` blocker.
    [Error.hs](../src/DatraTypes/Evaluation/Error.hs) ·
    [Access.hs](../src/DatraTypes/Evaluation/Access.hs) ·
    [Value.hs](../src/DatraTypes/Evaluation/Value.hs)
-5. Keep canonical `DeclarationBranchReference` as a structural head plus
-   alternative discriminator. `resolveDeclarationBranchReference` uses the
-   nearest lexical declaration with that head. Verify the selected branch
-   through source/canonical round trips, captured roots, and imports, and
-   enforce ordinary admission on the canonical execution path. Use the
-   already selected scoped branch directly during rewriting as described
-   in step 1.
+5. Keep canonical `DeclarationBranchReference` structural. Resolve the head
+   and alternative discriminator within its lexical provider as described in
+   step 1. Verify the selected branch through source/canonical round trips,
+   captured roots, and imports, and enforce ordinary admission on the
+   canonical execution path. Use the already selected scoped branch directly
+   during rewriting.
    [Scope.hs](../app/Evaluation/Scope.hs) ·
    [AST.hs](../src/DatraLanguage/AST.hs) ·
    [CanonicalParsing.hs](../app/CanonicalParsing.hs)
@@ -423,11 +528,12 @@ declaration should check missing evidence at branch preparation.
 | Path | Finding and verification |
 | --- | --- |
 | Named access and family projection | The source name path calls `evaluateDeclarationDefinitionActive` for a descriptor. The collection path can build a lazy `declarationFamilyFunction` for the same prepared branch. Compare direct lookup and family lookup with a body that needs capture-local `it`. Both routes should share selected-branch materialization. |
+| Member invocation | `evaluateDependentDeclarationMemberActive` packs selected values into `makeArgumentativeMap`, then overload preparation extracts and aligns them. `evaluateDependentDeclarationPayload` packs the values again before checking whether its result is a callable. Retain ordered slots, named bindings, and the established argument projection for each consumer. Build an argumentative-map value at the boundary that needs its union of orderings. |
 | Multi-branch ordinal projection | `preparedBranchesView` now selects on the original ordinal carrier and evaluates the selected member once. Add coverage for a transfinite position, an ordinal demand whose payload fails, and disjoint alternatives whose formatted descriptions are similar. |
 | Function syntax attachment | `attachDeclarationSyntax` reconstructs a string federation from capture schemas. `FunctionSyntax` still has live consumers in `Either` and structural function comparison. Migrate those consumers to the retained typed pattern and insertion evidence before removing the attachment. Test overload separation and function subfederation independently of presentation. |
 | Generic map projection | Checked row access distinguishes an absent row from a failed row. The named route's contains callback still reaches `mapMemberByName` and can evaluate a body to see whether it yields an empty map. Characterize when a mapped branch can be known empty without invoking it. |
 | Generic name evidence | `prepareGenericBinders` admits exact closed string images and routes their aliases to one witness slot. Extend preparation to consume the shared federation evidence for name images that need a structural membership decision. Preserve the same argument routing, lexical scope, and overlap diagnostic. |
-| Declaration-family opening | A source occurrence can become one evaluated declaration per prepared branch, each retaining the whole original head. Opening then rebuilds scopes from those bindings. Test multi-branch imports for branch duplication and retained-source declarations that depend on private lexical bindings before changing ownership. |
+| Declaration-family opening | `dependentDeclarationFamilyForScope` calls projection while listing complete declarations. `evaluatedDeclarationForBranch` can force a capture-free body and emit one evaluated declaration per branch with the whole original head. `dependentDeclarationsForValue` then turns the results back into bindings. Retain one complete declaration per lexical occurrence, including its provider and alternatives. Keep body and schema demand with the operations that require them. Test multi-branch imports and private lexical dependencies in step 7. |
 | Diagnostic construction | `identifierValueMismatch` and `reportCandidateRejections` require canonical rendering to construct structured diagnostic results. Rendering failure can replace the specification or syntax rejection that triggered it. Test a mismatch whose values lack presentations and keep the original typed cause available to the locale renderer. |
 
 [Expression.hs](../app/Evaluation/Expression.hs) ·
@@ -435,6 +541,14 @@ declaration should check missing evidence at branch preparation.
 [Either.hs](../src/DatraTypes/Evaluation/Either.hs) ·
 [Scope/DependentDeclarations.hs](../app/Evaluation/Scope/DependentDeclarations.hs) ·
 [SyntaxRewriting/Diagnostics.hs](../app/SyntaxRewriting/Diagnostics.hs)
+
+Cover the member-invocation change with the same multi-capture declaration
+accessed by name, by ordinal, and through an ordinary callable. Include named
+and unnamed captures, an optional slot, contextual `it`, and an
+implementation returning a callable. Check that a plain payload reaches its
+result without forcing an argumentative-map union. Each caller should use the
+same prepared bindings for the same accepted tuple while retaining its own
+argument and result contract.
 
 ### 4. Replace parser rematerialization with a structural matcher
 
@@ -460,6 +574,12 @@ declaration should check missing evidence at branch preparation.
   function bodies, whitespace-bearing literals, and partially selected
   phrases. Scope transitions and candidate scheduling can stay under their
   existing tests while the projection changes.
+- Audit grammar boundaries that the textual matcher can cross or split.
+  Compare a literal adjoining an interpolation, an infix operator with a
+  grouped operand, and a logical line break followed by an unconsumed
+  declaration. Use original token spans where the template contract admits
+  lexical matching. Specify which region owns a split before allowing an
+  AST capture to cross a token or grouping boundary.
 - Address the documented comment-delimiter issue in a separate parser edit.
   `sourceComment` currently stops at an enclosing delimiter or at end of
   line. The TODO and a test that expects `(123 #this is a comment)` to
@@ -498,11 +618,14 @@ declaration should check missing evidence at branch preparation.
   [Stack.hs](../app/SyntaxRewriting/Stack.hs#L750)
 - Keep outward publication confined to the owning container. Maps can
   forward finalized declarations and a function body consumes its local
-  publications. The regression exercises both in one traversal. Audit which
-  consumers actually request a semantic observation. Today `finalizeOrdinary` derives
-  named bindings from semantic evaluation, and scoped-source opening can
-  evaluate a finalized expression again. Retain evidence at the consumer
-  boundary and demand it only where it supplies the authorized effect. Test
+  publications. `ordinaryTraversalPublications` is the live accumulation
+  path. Replace it only when owned publication effects cover those callers.
+  Today `finalizeOrdinary` derives named bindings from semantic evaluation,
+  and `openFinalizedScopedSource` receives an expression and evaluates it
+  again. Pass the finalized result or the suspended request to the consumer.
+  Request the observation where its effect is needed. Test one evaluation
+  of a scoped-source opening, zero observations of an unused finalized body,
+  and one return observation per relevant publication transition. Cover
   plain `this`, finalized named values, and finalization inside a capture.
   Keep the ordinary publication mechanism independent of particular spellings.
   Also audit `captureActual`, which can reinterpret an unproved identifier
@@ -510,9 +633,51 @@ declaration should check missing evidence at branch preparation.
   contracts that admit it, and keep unresolved semantic references eligible
   for the correct typed rejection or publication retry.
   [SyntaxRewriting.hs](../app/SyntaxRewriting.hs#L195)
+- `finalizeOrdinaryShape` still joins ordinary sequence members, removes
+  empty members, collapses singletons, and unwraps completed grouping.
+  Preserve those contracts after removing syntax-call payloads from its
+  input. It shares neutral-element and singleton rules with
+  `normalizeExpression` but also splices sequence children. Test nested
+  Atlas maps, map sequences, argumentative maps, and an explicit grouped
+  child through source traversal and canonical execution. Share the rules
+  whose results agree, with a distinct step for source-sequence splicing if
+  those tests show that the phase boundary matters.
+  [Stack.hs](../app/SyntaxRewriting/Stack.hs#L900) ·
+  [AST.hs](../src/DatraLanguage/AST.hs#L730)
 
 ### 6. Make identifier and closure identity explicit
 
+- Split lexical selection from payload evaluation. `scopeNameExists` performs
+  a presence traversal, `resolveIdentifierAccess` combines search with payload
+  materialization, and `dependentDeclarationByName` returns the first
+  structural candidate. The last operation drives `closureResolver` and
+  `lazyRecursivePrefix`. A reduced block with a leading `item` template whose
+  capture accepts only `a`, followed by a literal `itemx`, evaluates `itemx`
+  to the literal directly. Closing `yield itemx` captures the template and
+  later fails with `UnknownIdentifier "itemx"`. Resolve the same proved
+  lexical member before collecting a dependency, recognizing a recursive
+  tail, or demanding a payload. Keep the winning occurrence, branch, and
+  witness together. Let skeleton matching narrow candidates without deciding
+  ownership. Reject strict-peer conflicts from selection evidence and keep
+  protected `def` semantic equality at its value-checking boundary. Add
+  closure, productive recursion, named access, and checked lookup regressions
+  with a refuted inner candidate and a valid literal sibling or outer name.
+  Two literal strict-import peers currently produce `AmbiguousStrictImport`
+  when both bodies succeed. A failing near or far body masks the ambiguity.
+  Exercise both orderings and verify strict selection before payload demand.
+  [Scope.hs](../app/Evaluation/Scope.hs#L301) ·
+  [Closure.hs](../app/Evaluation/Closure.hs#L311) ·
+  [Recursion.hs](../app/Evaluation/Expression/Recursion.hs#L41) ·
+  [Expression.hs](../app/Evaluation/Expression.hs#L1481)
+- `evaluateDeferredDeclarationWith` uses `recursiveFunctionImplementation`
+  to scan raw attachment and `EitherType` shapes for a fixed-point seed. The
+  scan takes its first eligible implementation and the presence path can
+  substitute a successful result from that seed. Audit both consumers when
+  retaining the selected declaration branch. Keep the seed attached to the
+  callable whose signature is being checked. Test recursive signature
+  construction and an overload whose selected alternative differs from the
+  first syntactic arm. Keep membership independent of seed evaluation.
+  [Expression.hs](../app/Evaluation/Expression.hs#L1581)
 - Replace the dependent-name field protocol with a closed capability covering
   literal names, fixed evaluated string federations, structurally identified
   host computations, and source families that can be evaluated at the
@@ -557,18 +722,46 @@ declaration should check missing evidence at branch preparation.
   [ModuleInputs.hs](../app/ModuleInputs.hs#L115) ·
   [Interpreting/Source.hs](../app/Interpreting/Source.hs) ·
   [Runtime.hs](../app/Runtime.hs) · [StandardLibrary.hs](../app/StandardLibrary.hs)
-- Verify the representation reaching `prepareImportedDeclaration`. It consumes
-  blocks only from evaluated implementations, so the contract for
-  retained-source family members must be tested through ordinary family
-  opening. Unqualified opening selects exactly one complete literal-name
-  declaration. Qualified imports preserve complete outer bindings, including
-  multi-rule ones. Direct `WithExpression` keeps strict peer ambiguity on
-  use and higher local precedence. Add boundary coverage for one execution,
-  nested block results, unused private declarations, capture provenance,
-  ordered imports, and atomic failure. Use the existing block executor and
-  declaration-family operation at those boundaries.
+- Make `prepareModule` select the required complete declaration before
+  demanding its implementation. `prepareImportedDeclaration` currently
+  consumes a block only after projection has provided an evaluated binding.
+  Let the explicit module operation demand a retained-source member when
+  its mode requires execution. Unqualified opening selects exactly one
+  complete literal-name declaration. Qualified imports preserve complete
+  outer bindings, including multi-rule ones. Direct `WithExpression` keeps
+  strict peer ambiguity on use and higher local precedence. Use the existing
+  block executor and declaration-family operation at those boundaries.
+  Add regressions for these demands.
+
+  - In the host-backed `Std := (begin … yield this)` fixture, assert that
+    the outer block exports one `Std` declaration. Verify its inner block
+    executes once at the module boundary and that the unqualified and
+    qualified modes expose their respective declaration families.
+  - A complete-family open retains a private, failing implementation and a
+    disjoint template whose schema fails. Selecting a separate literal
+    sibling succeeds. Requesting the failing body or the schema at a boundary
+    that needs it produces its existing typed error. Include a separate
+    admission case that really needs schema evidence to decide overlap.
+  - Open a multi-alternative declaration through a module and `with`.
+    Verify one complete declaration, each alternative callable once, and a
+    transitive lexical dependency surviving a same-head caller shadow.
+    Include ordered imports, failure without partial installation, and one
+    nested block value left for a later explicit execution.
+
   [Module.hs](../app/Evaluation/Module.hs) ·
   [ScopeTests.hs](../test/Datra/Interpreter/ScopeTests.hs#L449)
+- Rename the source-visible host types `_DependentDeclaration` to
+  `_Declaration` and `_DependentArgument` to `_Argument`. Update the
+  `DatraHost` declarations, the `let`/`def`/`val` signatures in
+  `libs/std.datra`, and source fixtures and expectations together. Preserve
+  the `DeclarationAST` and `DependentArgumentAST` capture contracts. Verify
+  that the new names resolve through ordinary `datra` opening, that the
+  host exposes one name for each category, and that both categories still
+  accept and reject the same AST shapes. Keep the rename reviewable as a
+  source-facing change.
+  [DatraHost.hs](../app/DatraHost.hs) ·
+  [std.datra](../libs/std.datra) ·
+  [DatraParsingTests.hs](../test/DatraParsingTests.hs)
 - Replace the `interpretedMapCardinality` compatibility alias after auditing
   each call site for its intended query. Some callers explicitly need the
   number of Atlas pages. Others ask about emptiness or a finite or
@@ -590,6 +783,33 @@ declaration should check missing evidence at branch preparation.
 
 ### 8. Finish generic projection and retained exports
 
+- Unify the retained source of runtime `FunctionBody` values with the closed
+  source produced by `createFunctionWithEvaluatedTypes`. The `FunctionBody`
+  dispatch currently builds `EvaluatedRuntimeFunctionBody` with
+  `makeClosedExpression [] expressionValue`; `makeFunctionBodyValue` uses
+  that source for semantics and presentation. A body that returns a captured
+  declaration works live, yet its presented AST contains only the unbound
+  reference. Executing that AST in an empty scope fails with
+  `UnknownIdentifier`. Use the already-closed source as the authority and
+  expose presentation only if it can preserve the captures. Exercise bare
+  bodies, typed attachment, signature refinement, and a private helper
+  reached through a closure. The regression compares live invocation with
+  canonical re-execution where supported and checks the existing unavailable
+  presentation result for an unrepresentable closure.
+  [Expression.hs](../app/Evaluation/Expression.hs#L412) ·
+  [Value.hs](../src/DatraTypes/Evaluation/Value.hs#L510) ·
+  [FunctionSource.hs](../src/DatraTypes/FunctionSource.hs#L30)
+- `specifyFunction` rebuilds a function from the target signature with
+  `makeFunctionValue`, copying the invocation and source fields. An
+  equivalent-signature probe preserves the function type and drops a
+  `CoalizedMapView` attached to the original value. Refine the payload and
+  its argument/result contract while retaining the capabilities supported by
+  the refined signature. Test the same generic callable before and after
+  equivalent refinement, checking ordinary invocation, named and ordinal
+  projection, and dependent-sum access. Add a separate narrowed-signature
+  test so a retained view cannot bypass the new contract or `^` protection.
+  [TypeFamily/Function.hs](../src/DatraTypes/Evaluation/TypeFamily/Function.hs) ·
+  [Value.hs](../src/DatraTypes/Evaluation/Value.hs#L1478)
 - The stdlib-independent nested-generic fixture exercises an outer supplied
   bound, ordinary invocation, ordinal and named projection, lazy row bodies,
   and the difference between empty and failing rows. Keep these checks
@@ -641,7 +861,13 @@ the return handoff.
    binder from a lowered name and preserve earlier-bound visibility,
    nested shadowing, private inference, and optional-name routing. Ordinary
    domain annotations can still refer to an introduction appearing later
-   in the written domain.
+   in the written domain. `evaluateFunctionType` and
+   `createFunctionWithEvaluatedTypes` separately derive this static signature
+   and compile the parameter schema. Share that preparation for signature
+   values and definitions. Keep per-invocation codomain evaluation, supplied
+   argument validation, and protected witness handoff at their own demands.
+   Compare a dependent signature evaluated alone, directly attached to a
+   body, and applied to the same argument after refinement.
 3. Extend stdlib-independent tests to non-literal name images, disjoint and
    undecided comparisons, nested shadowing in actual evaluation, and
    source/canonical behavior through the same function. Include a mixed
@@ -665,18 +891,29 @@ dispatch module above its dependencies so the split introduces no import cycle.
 
 | Responsibility | Destination and extraction order |
 | --- | --- |
-| Text lookup and row ordering | `Evaluation.Expression.Lookup` owns template selection and checked lazy rows. The expression dispatcher supplies name presence and resolution. The template module owns preparation shared by lookup and declaration branches. |
-| Declaration selection and lexical visibility | Extend `Evaluation.Scope.DependentDeclarations` with prepared-branch selection and complete-family opening. Give the name resolver a single selected-branch operation for `contains`, named selection, and ordinal selection where their demands agree. Delete the competing descriptor routes and lookup reconstruction as part of the move. Iterate on scope/frame construction in the existing scope modules. |
-| Block execution and contextual scope | `Evaluation.Expression.Block` owns `ExpressionBlock` and `WithExpression` execution. `Evaluation.Scope.Contextual` owns contextual declaration setup and level access. Let the module loader reach the existing executor and declaration-family opening through the final explicit scoped-evaluation boundary. |
-| Function evaluation and generics | `Evaluation.Function` owns ordinary application, including argument preparation, overload selection, invocation, and result checking. Move function creation into that boundary next, then extract telescope validation and witness inference once their common inputs are explicit. Share the selected invocation through ordinary application, native declaration application, and projected generic calls. Move the generic map projection with the witness selection that defines it. Verify the construction and projection split with the isolated nested-generic fixture. |
-| Structural closure and recursive identity | `Evaluation.Closure` owns closure collection and lexical root resolution. `Evaluation.Expression.Recursion` uses the same installed occurrence for productive tails. Verify that runtime import and capture paths preserve their lexical owners. |
+| Declaration preparation and application | Extract the surviving `prepareDependentDeclarationBranch`, selected invocation, and `evaluateDependentDeclarationPayload` logic to `Evaluation.Declaration`. Keep template evidence construction shared with string lookup through `Evaluation.Expression.Template`. Accept the evaluator as a `ScopedInterpreter` where capture schemas or bodies require recursive evaluation. Leave block construction with the block boundary. |
+| Lexical lookup | Put the live lexical policy of `resolveIdentifierAccess` in `Evaluation.Scope.Lookup`. Share the selection behind `scopeNameExists`, closure roots, and recursive tail recognition. Separate precedence and strict-peer checks from the operation that demands a selected value or compares protected `def` values. Retire the skeleton-only `dependentDeclarationByName` callers as they move to proved selection. `Evaluation.Expression.Lookup` continues to own query ordering and checked lazy rows. |
+| Scope installation and family projection | Put `buildDeclarationScope`, rewrite publication, and shared declaration admission in `Evaluation.Scope.DependentDeclarations`. Put `dependentDeclarationFamilyForScope` and named/ordinal views in `Evaluation.Declaration.Projection` once they consume prepared branch evidence. Open retained declarations as a separate operation on the existing family capability. Route `ScopedExpression`, `with`, and module imports through it with their existing import policies and activation boundaries. |
+| Block execution and contextual scope | `Evaluation.Expression.Block` owns `ExpressionBlock` and `WithExpression` execution. `Evaluation.Scope.Contextual` owns contextual declaration setup and level access. Pass the block executor and scope installer through the existing scoped-evaluation boundary. |
+| Function construction and application | Move `evaluateFunctionType` and `createFunctionWithEvaluatedTypes` into `Evaluation.Function` with ordinary application and the shared signature preparation. Extract `prepareGenericBinders`, witness inference, `prepareProtectedDomain`, and generic map/existential projection into `Evaluation.Function.Generics` as their inputs converge. Have ordinary and projected invocation use the same prepared call and retained source. Verify the split with the function-body closure regression and the existing isolated nested-generic fixture. |
+| Structural closure and recursive identity | `Evaluation.Closure` owns closure collection and consumes lexical selection evidence. `Evaluation.Expression.Recursion` uses the same selected occurrence for productive tails. Verify that runtime import and capture paths preserve their lexical owners. |
 | Specification diagnostics | Keep protected execution and operand interpretation at the expression boundary. Move typed mismatch recognition next to specification and subfederation decisions. Render diagnostic operands in the diagnostic layer. |
 
-Lookup is a small extraction because its application logic needs only two
-lexical operations. Declaration and function extraction should follow the
-structural selection and identity changes. Moving the existing textual
-descriptor pipeline or the parallel source and evaluated selection routines
-wholesale would preserve the responsibilities that are currently intertwined.
+Land declaration preparation, lexical lookup, and projection with the
+selection and identity changes. Keep the lexical selector below closure and
+payload invocation in the import graph so closure can select a dependency
+without importing the evaluator that builds it. Keep the recursive evaluation
+knot in `Evaluation.Expression`. Then move function construction and its
+generic projection with their focused regressions.
+
+Remove `interpretContainer` during the dispatch cleanup. It returns its
+first argument and ignores both the container expression and its entries.
+Apply the existing protected map operations directly in the three AST arms.
+`rewriteResourceSyntax` has no callers and duplicates the unlocated wrapper.
+Use the existing `extendImportedDeclarationLayer` only if it can carry the
+retained declaration owners in the scope-opening refactor. Otherwise remove
+  it and `withDeclarationLayerImportPolicy` once the surviving import path is
+  in place.
 
 ## Reusable design principles
 
@@ -712,18 +949,18 @@ capture its rationale in the design notes when it applies beyond that case.
   occurrence and mutual-recursion regressions green. Include parser and closure scope laws, identifier
   specification and subfederation, block execution count, and typed lookup
   rejection with stdlib-independent fixtures.
-- Add an ordinary host-backed integration case that parses declared `begin`,
-  rewrites it, executes its closed block, opens the yielded declaration family,
-  and exercises both module modes with a qualified captured root. Verify that
-  a block carried by `_e` survives delegation and executes only at the
-  applicable boundary. Check source and canonical-AST parity and the
-  existing eval/build grouping contract at the CLI.
-- Re-run the bounded production command through the explicit host input,
-  raw parse and rewrite, outer block, singleton `Std` selection, and one
-  inner execution. Capture the causal typed result and
-  distinguish a known missing library hook from an earlier boundary
-  regression. Run the broader parser, interpreter, and CLI suites with
-  per-suite bounds and record any remaining stdlib-dependent failures.
+- Run the explicit-host capture-slot, closure, and delegated `begin`
+  regressions in step 1, plus the module and declaration-demand regressions
+  in step 7. Check source and canonical-AST parity and the existing eval/build
+  grouping contract at the CLI.
+- Re-run the bounded production command through the explicit host input
+  until the first causal `UnknownIdentifier "let_body"` from the library's
+  `let` definition. Pin the typed result and confirm that the CLI terminates
+  with that diagnostic within the time bound. Use the reduced `Std` fixture
+  to verify successful outer execution, singleton `Std` selection, and one
+  inner execution.
+  Run the broader parser, interpreter, and CLI suites with per-suite bounds
+  and record any remaining stdlib-dependent failures.
 - Remove transient tracing and superseded callers as each replacement lands.
   The resulting paths should have one structural syntax matcher, no unbounded
   row search over a filtered lookup, no presentation-based capture recovery,
