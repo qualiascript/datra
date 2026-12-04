@@ -216,7 +216,8 @@ spanned parser = do
 rawResource :: Parser Expression
 rawResource = do
   fullSpaceConsumer
-  resource <- parenthesizedExpression
+  resource <- delimitedSequenceExpression <$>
+    elementsUntil (void (lookAhead eof))
   fullSpaceConsumer
   eof
   pure resource
@@ -282,6 +283,9 @@ skipLeadingComments boundary = do
 
 -- Comments are lexical layout. Their contents are consumed to the enclosing
 -- line or expression boundary and never enter the syntax AST.
+-- TODO: A line comment must ignore enclosing expression delimiters until the
+-- physical line ends. Using @boundary@ here currently makes a @)@ inside the
+-- comment terminate it early, leaving the rest of the commented source active.
 sourceComment :: Parser () -> Parser ()
 sourceComment boundary = do
   _ <- char commentCharacter
@@ -773,7 +777,7 @@ parenthesizedExpression =
   between
     (sourceDelimiter OpenParenthesis <* lineSpaceConsumer)
     (lineSpaceConsumer *> sourceDelimiter CloseParenthesis)
-    (SyntaxBoundary . parenthesizedSequenceExpression <$>
+    (SyntaxBoundary . delimitedSequenceExpression <$>
       elementsUntil (void (lookAhead (sourceDelimiter CloseParenthesis))))
 
 literalTemplateExpression :: Parser Expression
@@ -812,8 +816,8 @@ isAtlasIdentifierOperand expressionValue = case expressionValue of
 -- An ungrouped arrow in the final member owns the complete semicolon domain.
 -- Explicit parentheses around that final function retain it as a sequence
 -- member because they introduce a 'SyntaxBoundary'.
-parenthesizedSequenceExpression :: [Expression] -> Expression
-parenthesizedSequenceExpression expressions =
+delimitedSequenceExpression :: [Expression] -> Expression
+delimitedSequenceExpression expressions =
   case reverse expressions of
     final : reversedPrefix
       | not (null reversedPrefix)
@@ -934,7 +938,7 @@ sourceStringTemplateToken =
   stringTemplateToken sourceInterpolationExpression sourceSimpleInterpolation
 
 sourceInterpolationExpression :: Parser Expression
-sourceInterpolationExpression = parenthesizedSequenceExpression <$>
+sourceInterpolationExpression = delimitedSequenceExpression <$>
   elementsUntil (void (lookAhead (sourceDelimiter CloseParenthesis)))
 
 sourceSimpleInterpolation :: Parser Expression

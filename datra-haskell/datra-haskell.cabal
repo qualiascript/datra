@@ -103,6 +103,11 @@ library
         DatraLanguage.AST.Syntax
         DatraLanguage.DependentDeclaration
         DatraTypes.FunctionType
+        DatraTypes.ExpressionBlock
+        DatraTypes.WithExpression
+      DatraTypes.ClosedExpression
+      DatraTypes.FunctionSource
+        DatraTypes.NativeDeclarationHook
         DatraLanguage.ContextualRole
         DatraLanguage.ContextualDeclaration
         DatraLanguage.Identifier
@@ -158,7 +163,6 @@ library
         SpecificationOperator
         DatraLanguage.Diagnostics
         DatraLanguage.Diagnostics.Application
-        DatraLanguage.Diagnostics.Interpreter
         DatraLanguage.Diagnostics.Locales.English
         DatraLanguage.Diagnostics.Locales.Romanian
         DatraLanguage.Diagnostics.Localization
@@ -332,9 +336,9 @@ library
         Evaluation.Ordinal
         Evaluation.Optional
         Evaluation.Overload
+        Evaluation.Presentation
         Evaluation.DatraType
         Evaluation.Range
-        Evaluation.RangeInsertion
         Evaluation.ResultContract
         Evaluation.Specification
         Evaluation.Specification.ArgumentativeMap
@@ -345,14 +349,13 @@ library
         Evaluation.SyntaxCapture
         Evaluation.Specification.Subfederation
         Evaluation.ToString
-        Evaluation.ToString.Injectivity
         Evaluation.TypeFamily.Primitive
         Evaluation.TypeFamily
         Evaluation.TypeFamily.Function
         Evaluation.TypeFamily.Structural
         Evaluation.TypeFamily.Structural.Specification
         Evaluation.TypeFamily.Structural.Subfederation
-        Evaluation.TypeFamily.TotalBlock
+        Evaluation.TypeFamily.ExpressionBlock
         Evaluation.Specification.Projection
         Evaluation.Value
         Evaluation.Value.Semantics
@@ -448,10 +451,16 @@ executable datra-haskell
         ModuleInputs
         Evaluation.Closure
         Evaluation.Expression
+        Evaluation.Expression.Map
+        Evaluation.Expression.Protected
+        Evaluation.Expression.Recursion
+        Evaluation.Expression.StringTemplate
+        Evaluation.Expression.Template
+        Evaluation.Module
         Evaluation.Identifier
         Evaluation.Scope
         Evaluation.Scope.GenericProtection
-        Evaluation.Scope.Syntax
+        Evaluation.Scope.DependentDeclarations
         LibraryFiles
         Parsing
         SyntaxRewriting
@@ -461,9 +470,10 @@ executable datra-haskell
         SyntaxRewriting.PostRewrite
         SyntaxRewriting.Diagnostics
         SyntaxRewriting.Stack
-        Rendering
         Evaluation.Scope.Protection
         StringParsing
+        StandardLibrary
+        Runtime
         Paths_datra_haskell
     autogen-modules:
         Paths_datra_haskell
@@ -527,13 +537,20 @@ test-suite datra-parsing-test
         DatraHost
         Evaluation.Closure
         Evaluation.Expression
+        Evaluation.Expression.Map
+        Evaluation.Expression.Protected
+        Evaluation.Expression.Recursion
+        Evaluation.Expression.StringTemplate
+        Evaluation.Expression.Template
+        Evaluation.Module
         Evaluation.Identifier
         Evaluation.Scope
         Evaluation.Scope.GenericProtection
-        Evaluation.Scope.Syntax
-        Rendering
+        Evaluation.Scope.DependentDeclarations
         Evaluation.Scope.Protection
         StringParsing
+        StandardLibrary
+        Runtime
         LibraryFiles
         Parsing
         SyntaxRewriting
@@ -579,8 +596,8 @@ test-suite datra-interpreting-test
         DatraTypes.Resolution
         DatraTypes.Scope
         DatraTypes.Scope.Protection
+        Datra.Interpreter.ClosureCollectorTests
         Datra.Interpreter.DatraTypeLawTests
-        Datra.Interpreter.FunctionClosureTests
         Datra.Interpreter.FunctionTests
         Datra.Interpreter.IntegrationTests
         Datra.Interpreter.OverloadTests
@@ -592,10 +609,16 @@ test-suite datra-interpreting-test
         ModuleInputs
         Evaluation.Closure
         Evaluation.Expression
+        Evaluation.Expression.Map
+        Evaluation.Expression.Protected
+        Evaluation.Expression.Recursion
+        Evaluation.Expression.StringTemplate
+        Evaluation.Expression.Template
+        Evaluation.Module
         Evaluation.Identifier
         Evaluation.Scope
         Evaluation.Scope.GenericProtection
-        Evaluation.Scope.Syntax
+        Evaluation.Scope.DependentDeclarations
         LibraryFiles
         Parsing
         SyntaxRewriting
@@ -605,9 +628,10 @@ test-suite datra-interpreting-test
         SyntaxRewriting.PostRewrite
         SyntaxRewriting.Diagnostics
         SyntaxRewriting.Stack
-        Rendering
         Evaluation.Scope.Protection
         StringParsing
+        StandardLibrary
+        Runtime
         Paths_datra_haskell
     autogen-modules:
         Paths_datra_haskell

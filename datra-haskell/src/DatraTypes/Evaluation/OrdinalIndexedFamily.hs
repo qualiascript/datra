@@ -5,6 +5,7 @@
 -- is the outermost coordinate and its last member varies fastest.
 module Evaluation.OrdinalIndexedFamily
   ( OrdinalIndexedFamily (..)
+  , OrdinalIndexedProductFamily (..)
   , ordinalIndexedProductFamily
   , ordinalIndexedValueFamily
   ) where
@@ -32,6 +33,12 @@ import Numeric.Natural (Natural)
 data OrdinalIndexedFamily = OrdinalIndexedFamily
   { ordinalIndexedFamilyOrderType :: Ordinal
   , ordinalIndexedFamilyValueAt :: Ordinal -> Maybe InterpretedValue
+  }
+
+data OrdinalIndexedProductFamily = OrdinalIndexedProductFamily
+  { ordinalIndexedProductOrderType :: Ordinal
+  , ordinalIndexedProductValuesAt
+      :: Ordinal -> Maybe [InterpretedValue]
   }
 
 -- | Recognize values with a canonical ordinal order. Limit endpoints such as
@@ -71,9 +78,14 @@ ordinalIndexedValueFamily value =
 -- each expose their own ordinal-indexed capability directly.
 ordinalIndexedProductFamily
   :: [InterpretedValue]
-  -> Maybe OrdinalIndexedFamily
-ordinalIndexedProductFamily values =
-  productFamily <$> traverse ordinalIndexedValueFamily values
+  -> Maybe OrdinalIndexedProductFamily
+ordinalIndexedProductFamily values = do
+  members <- traverse ordinalIndexedValueFamily values
+  let components = componentFamily members
+  pure OrdinalIndexedProductFamily
+    { ordinalIndexedProductOrderType = componentFamilyOrderType components
+    , ordinalIndexedProductValuesAt = componentFamilyValueAt components
+    }
 
 atomicFamily :: InterpretedValue -> Maybe OrdinalIndexedFamily
 atomicFamily value = do

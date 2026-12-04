@@ -11,7 +11,7 @@ module Evaluation.Boolean
   ) where
 
 import BooleanType (DatraBoolean (..), booleanNatural)
-import DatraOrdinal (naturalAtOrdinal)
+import DatraLanguage.AST (Expression (BooleanLiteral, BooleanType))
 import Evaluation.Construction (makeNatural)
 import Evaluation.Either (makeEitherValue)
 import Evaluation.Error
@@ -23,33 +23,26 @@ import Evaluation.Specification.Decision (Decision (DecisionProved))
 import Evaluation.Specification.Subfederation (decideValueSubfederation)
 import Evaluation.Value
 
--- | A Boolean is a named, total one-value Atlas. Its canonical form is the
--- corresponding assignment, @False := 0@ or @True := 1@.
+-- | The runtime Boolean carrier mirrors the two one-value branches defined by
+-- std.datra, but deliberately owns no source name or canonical presentation.
 makeBoolean :: DatraBoolean -> InterpretedValue
 makeBoolean flag = value
   where
     underlying = makeNatural (booleanNatural flag)
-    semantics =
-      DependentArgumentTypeSemantics
-        (SimpleIdentifierDependency
-          (case flag of
-            DatraFalse -> "False"
-            DatraTrue -> "True"))
-        (interpretedSemantics underlying)
-        True
-        True
-    value =
-      makeSingletonInterpretedValue
+    semantics = BooleanSemantics flag
+    value = withValuePresentation
+      (ASTPresentation (BooleanLiteral (flag == DatraTrue)))
+      (makeSingletonInterpretedValue
         structuralDatraType
         (BooleanForm flag)
         NoInsertion
         (interpretedMap underlying)
         TotalInterpretedMap
-        semantics
+        semantics)
 
 -- | @Bool@ is definitionally @False := 0 | True := 1@.
 makeBooleanType :: Either InterpretingError InterpretedValue
-makeBooleanType =
+makeBooleanType = withValuePresentation (ASTPresentation BooleanType) <$>
   makeEitherValue (makeBoolean DatraFalse) (makeBoolean DatraTrue)
 
 -- | Boolean existence of the canonical inclusion morphism.
@@ -135,7 +128,7 @@ booleanCondition
   :: InterpretedValue
   -> Either InterpretingError Bool
 booleanCondition value =
-  case booleanFromSemantics (interpretedSemanticSemantics value) of
+  case booleanFromSemantics (interpretedSemantics value) of
     Just DatraFalse -> Right False
     Just DatraTrue -> Right True
     Nothing -> Left
@@ -145,30 +138,14 @@ requireBoolean
   :: InterpretedValue
   -> Either InterpretingError DatraBoolean
 requireBoolean value =
-  case booleanFromSemantics (interpretedSemanticSemantics value) of
+  case booleanFromSemantics (interpretedSemantics value) of
     Just flag -> Right flag
     Nothing -> Left
       (FunctionEvaluationFailed NoApplicableFunctionAlternative)
 
 booleanFromSemantics :: ValueSemantics -> Maybe DatraBoolean
-booleanFromSemantics (PresentedSemantics _ _ semantics) =
-  booleanFromSemantics semantics
 booleanFromSemantics semantics =
   case semantics of
-    DependentArgumentTypeSemantics
-        (SimpleIdentifierDependency identifierString)
-        underlying
-        True
-        _ ->
-      case underlying of
-        ExplicitSemantics 1 ordinalValue
-          | identifierString == falseIdentifier
-          , naturalAtOrdinal ordinalValue == Just 0 -> Just DatraFalse
-          | identifierString == trueIdentifier
-          , naturalAtOrdinal ordinalValue == Just 1 -> Just DatraTrue
-        _ -> Nothing
+    BooleanSemantics flag -> Just flag
     SpecificationSemantics source _ -> booleanFromSemantics source
     _ -> Nothing
-  where
-    falseIdentifier = "False"
-    trueIdentifier = "True"

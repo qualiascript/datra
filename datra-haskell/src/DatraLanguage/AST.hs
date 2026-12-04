@@ -20,9 +20,6 @@ module DatraLanguage.AST
   , traverseDependentDeclaration
   , mapDependentDeclaration
   , Expression (..)
-  , FunctionSource (..)
-  , applyFunctionSource
-  , specifyFunctionSource
   , pattern FunctionType
   , attachedFunctionImplementation
   , OperatorExpression (..)
@@ -30,7 +27,6 @@ module DatraLanguage.AST
   , traverseExpressionChildren
   , mapExpressionChildren
   , expressionChildren
-  , namedBeginBlock
   , dependentArgumentExpression
   , constructDependentArgument
   , unaryExpressionOperators
@@ -121,23 +117,25 @@ declarationModifierOperator modifier = case modifier of
   DeclarationDef -> DefOperator
   DeclarationVal -> ValOperator
 
-data DependentDeclaration expression = DependentDeclaration
-  { dependentDeclarationHead :: IdentifierExpression expression
+data DependentDeclaration head implementation = DependentDeclaration
+  { dependentDeclarationHead :: IdentifierExpression head
   , dependentDeclarationModifierApplications :: [DeclarationModifier]
-  , dependentDeclarationImplementation :: expression
+  , dependentDeclarationImplementation :: implementation
   }
   deriving (Eq, Ord, Show)
 
-dependentDeclarationIsLet :: DependentDeclaration expression -> Bool
+dependentDeclarationIsLet :: DependentDeclaration head implementation -> Bool
 dependentDeclarationIsLet =
   elem DeclarationLet . dependentDeclarationModifierApplications
 
-dependentDeclarationIsDefinition :: DependentDeclaration expression -> Bool
+dependentDeclarationIsDefinition
+  :: DependentDeclaration head implementation
+  -> Bool
 dependentDeclarationIsDefinition =
   elem DeclarationDef . dependentDeclarationModifierApplications
 
 dependentDeclarationIsCanonicalValue
-  :: DependentDeclaration expression
+  :: DependentDeclaration head implementation
   -> Bool
 dependentDeclarationIsCanonicalValue =
   elem DeclarationVal . dependentDeclarationModifierApplications
@@ -145,8 +143,8 @@ dependentDeclarationIsCanonicalValue =
 traverseDependentDeclaration
   :: Applicative f
   => (left -> f right)
-  -> DependentDeclaration left
-  -> f (DependentDeclaration right)
+  -> DependentDeclaration left left
+  -> f (DependentDeclaration right right)
 traverseDependentDeclaration visit declaration = DependentDeclaration
   <$> traverseIdentifierExpression visit (dependentDeclarationHead declaration)
   <*> pure (dependentDeclarationModifierApplications declaration)
@@ -154,8 +152,8 @@ traverseDependentDeclaration visit declaration = DependentDeclaration
 
 mapDependentDeclaration
   :: (left -> right)
-  -> DependentDeclaration left
-  -> DependentDeclaration right
+  -> DependentDeclaration left left
+  -> DependentDeclaration right right
 mapDependentDeclaration transform =
   runIdentity . traverseDependentDeclaration (pure . transform)
 
@@ -200,8 +198,8 @@ traverseIdentifierExpressionInterpolations visit
 traverseExpressionDependentDeclaration
   :: Applicative f
   => (Expression -> f Expression)
-  -> DependentDeclaration Expression
-  -> f (DependentDeclaration Expression)
+  -> DependentDeclaration Expression Expression
+  -> f (DependentDeclaration Expression Expression)
 traverseExpressionDependentDeclaration visit declaration =
   DependentDeclaration
     <$> traverseIdentifierExpressionInterpolations visit
@@ -209,7 +207,9 @@ traverseExpressionDependentDeclaration visit declaration =
     <*> pure (dependentDeclarationModifierApplications declaration)
     <*> visit (dependentDeclarationImplementation declaration)
 
-dependentDeclarationIsValid :: DependentDeclaration expression -> Bool
+dependentDeclarationIsValid
+  :: DependentDeclaration head implementation
+  -> Bool
 dependentDeclarationIsValid declaration = applications == canonical
   where
     applications = dependentDeclarationModifierApplications declaration
@@ -224,7 +224,7 @@ data Expression
   | Skip
   | AsciiStringLiteral String
   | NothingLiteral
-  | StringTemplate [StringTemplateInterpolation Expression]
+  | StringTemplate (NonEmpty (StringTemplateInterpolation Expression))
   | IdentifierExpression Expression
   | AtlasMap [Expression]
   | ArgumentativeMap [Expression]
@@ -271,12 +271,10 @@ data Expression
   | Coalization Expression
   | Fun Expression
   | GenericIntroductionExpression (GenericArgument Expression)
-  | InModule String Expression
   | FunctionTypeExpression [GenericBinder Expression] Expression Expression
-  | FunctionBody [DependentDeclaration Expression] Expression
+  | FunctionBody [DependentDeclaration Expression Expression] Expression
   | FunctionApplication Expression Expression
-  | DeclarationExpression (DependentDeclaration Expression)
-  | Begin [DependentDeclaration Expression] Expression
+  | DeclarationExpression (DependentDeclaration Expression Expression)
   | IdentifierReference SimpleIdentifierString
   -- | A transient logical source newline. Declarative matching sees its
   -- source spelling before ordinary syntax rewriting lowers it to a sequence.
@@ -294,7 +292,6 @@ data Expression
   -- | Open several explicitly selected namespaces for a @with@ body. This is
   -- distinct from opening an ordinary argumentative-map value: overlaps are
   -- retained and diagnosed only if the body selects an ambiguous name.
-  | WithScopes [Expression] Expression
   | MapAccess Expression Expression
   | MapSpecification Expression Expression
   | Overload Expression Expression
@@ -309,21 +306,6 @@ data Expression
       , dependentArgumentTypeAnnotation :: Maybe Expression
       }
   deriving (Eq, Ord, Show)
-
--- | A function's retained source remains an AST until the application layer
--- chooses how to render it.
-newtype FunctionSource = FunctionSource
-  { functionSourceExpression :: Expression
-  }
-  deriving (Eq, Ord, Show)
-
-applyFunctionSource :: FunctionSource -> FunctionSource -> FunctionSource
-applyFunctionSource (FunctionSource function) (FunctionSource argument) =
-  FunctionSource (FunctionApplication function argument)
-
-specifyFunctionSource :: FunctionSource -> FunctionSource -> FunctionSource
-specifyFunctionSource (FunctionSource source) (FunctionSource target) =
-  FunctionSource (MapSpecification source target)
 
 -- | Convenience pattern for a function type without a generic prefix.
 -- Generic-aware code matches 'FunctionTypeExpression' directly so a
@@ -346,40 +328,6 @@ attachedFunctionImplementation expression = case expression of
     functionTypeSignature (SyntaxBoundary inner) =
       functionTypeSignature inner
     functionTypeSignature _ = False
-
--- | A module resource yields exactly one simple identifier type. Its
--- annotation or assigned implementation is the value installed under that
--- identifier.
-yieldedIdentifier
-  :: Expression
-  -> Maybe (SimpleIdentifierString, Expression, Maybe Expression)
-yieldedIdentifier (Begin _ result) = yieldedIdentifier result
-yieldedIdentifier (ScopedExpression _ body) = yieldedIdentifier body
-yieldedIdentifier (WithScopes _ body) = yieldedIdentifier body
-yieldedIdentifier
-    (DependentArgument nameExpression (Just annotation))
-      | Just name <- literalIdentifierName nameExpression =
-  Just (name, annotation, Nothing)
-yieldedIdentifier
-    (MapSpecification given
-      (DependentArgument nameExpression annotation))
-      | Just name <- literalIdentifierName nameExpression =
-  Just (name, maybe given id annotation, Just given)
-yieldedIdentifier _ = Nothing
-
--- | Some named module values are begin blocks. Their declarations remain
--- available for syntax discovery and lexical evaluation, but begin is not a
--- requirement of the general module contract.
-namedBeginBlock
-  :: Expression
-  -> Maybe
-      (SimpleIdentifierString, [DependentDeclaration Expression], Expression)
-namedBeginBlock expressionValue = do
-  (name, annotation, given) <- yieldedIdentifier expressionValue
-  let value = maybe annotation id given
-  case value of
-    Begin bindings result -> Just (name, bindings, result)
-    _ -> Nothing
 
 -- | View both a bare dependent argument and its specification-sugar form.
 -- Assignment does not add another dependent-argument AST case: @name := value@
@@ -514,7 +462,7 @@ literalIdentifierName expressionValue = case expressionValue of
   IdentifierExpressionBody (AsciiStringLiteral name) ->
     Just (SimpleIdentifierString name)
   IdentifierExpressionBody (StringTemplate
-      [StringTemplateInterpolation (AsciiStringLiteral name)]) ->
+      (StringTemplateInterpolation (AsciiStringLiteral name) :| [])) ->
     Just (SimpleIdentifierString name)
   _ -> Nothing
 
@@ -564,7 +512,8 @@ data OperatorExpression
   | SkipValue
   | AsciiStringValue String
   | NothingValue
-  | StringTemplateValue [StringTemplateInterpolation OperatorExpression]
+  | StringTemplateValue
+      (NonEmpty (StringTemplateInterpolation OperatorExpression))
   | IdentifierExpressionValue OperatorExpression
   | EmptyMap
   | Sequential (NonEmpty OperatorExpression)
@@ -609,19 +558,15 @@ data OperatorExpression
   | FunValue OperatorExpression
   | GenericIntroductionValue
       (GenericArgument OperatorExpression)
-  | InModuleValue String OperatorExpression
   | FunctionTypeValue
       [GenericBinder OperatorExpression]
       OperatorExpression
       OperatorExpression
   | FunctionBodyValue
-      [DependentDeclaration OperatorExpression]
+      [DependentDeclaration OperatorExpression OperatorExpression]
       OperatorExpression
   | FunctionApplicationValue OperatorExpression OperatorExpression
-  | DeclarationValue (DependentDeclaration OperatorExpression)
-  | BeginValue
-      [DependentDeclaration OperatorExpression]
-      OperatorExpression
+  | DeclarationValue (DependentDeclaration OperatorExpression OperatorExpression)
   | IdentifierReferenceValue SimpleIdentifierString
   | LineBreakValue
   | UnresolvedSyntaxValue String
@@ -630,7 +575,6 @@ data OperatorExpression
   | Power OperatorExpression OperatorExpression
   | Concatenate OperatorExpression OperatorExpression
   | ScopedExpressionValue OperatorExpression OperatorExpression
-  | WithScopesValue [OperatorExpression] OperatorExpression
   | Access OperatorExpression OperatorExpression
   | Specify OperatorExpression OperatorExpression
   | OverloadValue OperatorExpression OperatorExpression
@@ -650,7 +594,7 @@ normalizeExpression Skip = Skip
 normalizeExpression (AsciiStringLiteral value) = AsciiStringLiteral value
 normalizeExpression NothingLiteral = NothingLiteral
 normalizeExpression (StringTemplate parts) =
-  StringTemplate (map normalizeStringTemplateInterpolation parts)
+  StringTemplate (fmap normalizeStringTemplateInterpolation parts)
 normalizeExpression (IdentifierExpression operand) =
   IdentifierExpression (normalizeExpression operand)
 normalizeExpression (AtlasMap expressions) =
@@ -734,7 +678,6 @@ normalizeExpression (Fun operand) = Fun (normalizeExpression operand)
 normalizeExpression (GenericIntroductionExpression introduction) =
   GenericIntroductionExpression
     (mapGenericArgument normalizeExpression introduction)
-normalizeExpression (InModule path value) = InModule path (normalizeExpression value)
 normalizeExpression (FunctionTypeExpression generics input output) =
   FunctionTypeExpression
       [ binder
@@ -752,10 +695,6 @@ normalizeExpression (FunctionBody bindings result) =
 normalizeExpression (FunctionApplication function input) = FunctionApplication (normalizeExpression function) (normalizeExpression input)
 normalizeExpression (DeclarationExpression declaration) =
   DeclarationExpression (mapDependentDeclaration normalizeExpression declaration)
-normalizeExpression (Begin bindings result) =
-  Begin
-    (map (mapDependentDeclaration normalizeExpression) bindings)
-    (normalizeExpression result)
 normalizeExpression (IdentifierReference name) = IdentifierReference name
 normalizeExpression LineBreak = LineBreak
 normalizeExpression literal@UnresolvedSyntaxLiteral {} = literal
@@ -768,8 +707,6 @@ normalizeExpression (MapConcatenation left right) =
   MapConcatenation (normalizeExpression left) (normalizeExpression right)
 normalizeExpression (ScopedExpression source body) =
   ScopedExpression (normalizeExpression source) (normalizeExpression body)
-normalizeExpression (WithScopes sources body) =
-  WithScopes (map normalizeExpression sources) (normalizeExpression body)
 normalizeExpression (MapAccess left right) =
   MapAccess (normalizeExpression left) (normalizeExpression right)
 normalizeExpression (MapSpecification left right) =
@@ -842,7 +779,7 @@ lower Skip = SkipValue
 lower (AsciiStringLiteral value) = AsciiStringValue value
 lower NothingLiteral = NothingValue
 lower (StringTemplate parts) =
-  StringTemplateValue (map lowerStringTemplateInterpolation parts)
+  StringTemplateValue (fmap lowerStringTemplateInterpolation parts)
 lower (IdentifierExpression operand) = IdentifierExpressionValue (lower operand)
 lower (AtlasMap []) = EmptyMap
 lower (AtlasMap expressions) =
@@ -902,7 +839,6 @@ lower (Coalization operand) = CoalizationValue (lower operand)
 lower (Fun operand) = FunValue (lower operand)
 lower (GenericIntroductionExpression introduction) =
   GenericIntroductionValue (mapGenericArgument lower introduction)
-lower (InModule path value) = InModuleValue path (lower value)
 lower (FunctionTypeExpression generics input output) =
   FunctionTypeValue
     [ binder
@@ -918,8 +854,6 @@ lower (FunctionBody bindings result) = FunctionBodyValue
 lower (FunctionApplication function input) = FunctionApplicationValue (lower function) (lower input)
 lower (DeclarationExpression declaration) =
   DeclarationValue (mapDependentDeclaration lower declaration)
-lower (Begin bindings result) = BeginValue
-  (map (mapDependentDeclaration lower) bindings) (lower result)
 lower (IdentifierReference name) = IdentifierReferenceValue name
 lower LineBreak = LineBreakValue
 lower (UnresolvedSyntaxLiteral literal) = UnresolvedSyntaxValue literal
@@ -930,8 +864,6 @@ lower (MapConcatenation left right) =
   Concatenate (lower left) (lower right)
 lower (ScopedExpression source body) =
   ScopedExpressionValue (lower source) (lower body)
-lower (WithScopes sources body) =
-  WithScopesValue (map lower sources) (lower body)
 lower (MapAccess left right) = Access (lower left) (lower right)
 lower (MapSpecification left right) = Specify (lower left) (lower right)
 lower (Overload left right) = OverloadValue (lower left) (lower right)
@@ -1037,18 +969,12 @@ traverseExpressionChildren visit expression = case expression of
     ReverseMapSpecification <$> visit a <*> visit b
   ReverseOverload a b -> ReverseOverload <$> visit a <*> visit b
   ReverseSafeOverload a b -> ReverseSafeOverload <$> visit a <*> visit b
-  Begin xs y ->
-    Begin <$> traverse (traverseExpressionDependentDeclaration visit) xs
-      <*> visit y
   FunctionBody xs y -> FunctionBody
     <$> traverse (traverseExpressionDependentDeclaration visit) xs
     <*> visit y
   Conditional a b c -> Conditional <$> visit a <*> visit b <*> visit c
-  InModule path value -> InModule path <$> visit value
   ScopedExpression source body ->
     ScopedExpression <$> visit source <*> visit body
-  WithScopes sources body ->
-    WithScopes <$> traverse visit sources <*> visit body
   DependentArgument name annotation ->
     DependentArgument
       <$> traverseIdentifierExpressionInterpolations visit name

@@ -107,6 +107,8 @@ resolveNewGenericFunctionType
   -> Expression
   -> GenericResolution Expression
 resolveNewGenericFunctionType domain codomain = do
+  -- BROKEN: introductions do not retain the 'GenericBinderId' assigned here.
+  -- Later phases can therefore reconnect them only by structural/name lookup.
   let introductions = collectOwnedGenericIntroductions domain
   identities <- traverse (const freshGenericBinderId) introductions
   let declarations = zip introductions identities
@@ -261,6 +263,9 @@ prepareGenericExpression generics = lower
       case expressionValue of
         FunctionTypeExpression {} -> expressionValue
         GenericIntroductionExpression introduction ->
+          -- BROKEN: this must select by binder identity once resolved generic
+          -- introductions carry their owning 'GenericBinderId'. Name lookup
+          -- conflates shadowed or repeated introductions.
           case binderName (genericArgumentName introduction) generics of
             Just name -> IdentifierReference name
             Nothing -> expressionValue

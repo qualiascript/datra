@@ -7,12 +7,14 @@ module Evaluation.LimitRange
 
 import Evaluation.Either (makeEitherValue)
 import Evaluation.Coalization (coalizeValue)
-import Evaluation.Error (InterpretingError (..))
+import Evaluation.Error
+  ( InterpretingError (..) )
 import Evaluation.Numerical
   ( makeIntegerLimit
   , requireIntegerLimit
   )
 import Evaluation.Map (concatenateValues)
+import Evaluation.Presentation (canonicalValueText)
 import Evaluation.Range
 import Evaluation.Value
 
@@ -21,11 +23,6 @@ data IntegerRangeKind
   | ValuedIntegerRangeKind
   deriving (Eq, Show)
 
-data IntegerRangeEndpoint
-  = FiniteEndpoint IntegerLimit
-  | UpwardsEndpoint
-  | DownwardsEndpoint
-
 integerLimitRangeValue
   :: IntegerRangeKind
   -> InterpretedValue
@@ -33,22 +30,27 @@ integerLimitRangeValue
   -> Either InterpretingError InterpretedValue
 integerLimitRangeValue kind startValue endpointValue = do
   start <- requireIntegerLimit startValue
-  endpoint <- requireIntegerRangeEndpoint endpointValue
+  endpoint <- requireIntegerLimit endpointValue
   result <- case start of
     FiniteInteger finiteStart -> finiteStartRange kind finiteStart endpoint
     PositiveInfinity -> infiniteStartRange kind PositiveInfinity endpoint
     NegativeInfinity -> infiniteStartRange kind NegativeInfinity endpoint
   pure (case (kind, endpoint) of
-    (IntegerRangeKind, FiniteEndpoint target) ->
+    (IntegerRangeKind, target) ->
       withInterpretedSemantics
         (IntegerLimitRangeSemantics start target)
         result
     _ -> result)
   where
     infiniteStartRange ValuedIntegerRangeKind _ _ =
-      Left (IndeterminateInfinityOperation "from")
+      indeterminateRange
     infiniteStartRange IntegerRangeKind infinity target =
-      unvaluedInfiniteStartRange infinity target
+      unvaluedInfiniteStartRange indeterminateRange infinity target
+    indeterminateRange = do
+      startPresentation <- canonicalValueText startValue
+      endpointPresentation <- canonicalValueText endpointValue
+      Left (IndeterminateInfinityOperation
+        startPresentation endpointPresentation)
 
 integerLimitRangeIsSubfederationOf
   :: InterpretedValue
@@ -63,7 +65,7 @@ integerLimitRangeIsSubfederationOf source target = do
 integerLimitRangeEndpoints
   :: InterpretedValue
   -> Maybe (IntegerLimit, IntegerLimit)
-integerLimitRangeEndpoints = fromSemantics . interpretedSemanticSemantics
+integerLimitRangeEndpoints = fromSemantics . interpretedSemantics
   where
     fromSemantics semantics = case semantics of
       IntegerLimitRangeSemantics origin target -> Just (origin, target)
@@ -88,23 +90,20 @@ directedSubrangeFits outerOrigin outerTarget innerOrigin innerTarget
         && innerOrigin <= outerOrigin
 
 unvaluedInfiniteStartRange
-  :: IntegerLimit
-  -> IntegerRangeEndpoint
+  :: Either InterpretingError InterpretedValue
+  -> IntegerLimit
+  -> IntegerLimit
   -> Either InterpretingError InterpretedValue
-unvaluedInfiniteStartRange infinity endpoint =
+unvaluedInfiniteStartRange indeterminateRange infinity endpoint =
   case (infinity, endpoint) of
-    (PositiveInfinity, UpwardsEndpoint) -> singleton PositiveInfinity
-    (PositiveInfinity, DownwardsEndpoint) -> allLimits
-    (NegativeInfinity, DownwardsEndpoint) -> singleton NegativeInfinity
-    (NegativeInfinity, UpwardsEndpoint) -> allLimits
-    (_, FiniteEndpoint same) | same == infinity -> singleton infinity
-    (PositiveInfinity, FiniteEndpoint (FiniteInteger target)) ->
+    (_, same) | same == infinity -> singleton infinity
+    (PositiveInfinity, FiniteInteger target) ->
       integerRangeUpwardsValue target >>= include PositiveInfinity
-    (NegativeInfinity, FiniteEndpoint (FiniteInteger target)) ->
+    (NegativeInfinity, FiniteInteger target) ->
       integerRangeDownwardsValue target >>= include NegativeInfinity
-    (PositiveInfinity, FiniteEndpoint NegativeInfinity) -> allLimits
-    (NegativeInfinity, FiniteEndpoint PositiveInfinity) -> allLimits
-    _ -> Left (IndeterminateInfinityOperation "range")
+    (PositiveInfinity, NegativeInfinity) -> allLimits
+    (NegativeInfinity, PositiveInfinity) -> allLimits
+    _ -> indeterminateRange
   where
     singleton = Right . makeIntegerLimit
     include limit finite = makeEitherValue finite (makeIntegerLimit limit)
@@ -115,39 +114,18 @@ unvaluedInfiniteStartRange infinity endpoint =
       withNegative <- makeEitherValue (makeIntegerLimit NegativeInfinity) finite
       makeEitherValue withNegative (makeIntegerLimit PositiveInfinity)
 
-requireIntegerRangeEndpoint
-  :: InterpretedValue
-  -> Either InterpretingError IntegerRangeEndpoint
-requireIntegerRangeEndpoint value =
-  case rangeDirection (interpretedSemanticSemantics value) of
-    Just True -> Right UpwardsEndpoint
-    Just False -> Right DownwardsEndpoint
-    Nothing -> FiniteEndpoint <$> requireIntegerLimit value
-
-rangeDirection :: ValueSemantics -> Maybe Bool
-rangeDirection (PresentedSemantics _ _ semantics) = rangeDirection semantics
-rangeDirection semantics =
-  case semantics of
-    AsciiStringSemantics "up" -> Just True
-    AsciiStringSemantics "down" -> Just False
-    AssignmentSemantics _ _ given -> rangeDirection given
-    SpecificationSemantics source _ -> rangeDirection source
-    _ -> Nothing
-
 finiteStartRange
   :: IntegerRangeKind
   -> Integer
-  -> IntegerRangeEndpoint
+  -> IntegerLimit
   -> Either InterpretingError InterpretedValue
 finiteStartRange kind start endpoint =
   case endpoint of
-    UpwardsEndpoint -> upwards start
-    DownwardsEndpoint -> downwards start
-    FiniteEndpoint (FiniteInteger target) -> bounded start target
-    FiniteEndpoint PositiveInfinity -> do
+    FiniteInteger target -> bounded start target
+    PositiveInfinity -> do
       finite <- upwards start
       includeEndpoint finite PositiveInfinity
-    FiniteEndpoint NegativeInfinity -> do
+    NegativeInfinity -> do
       finite <- downwards start
       includeEndpoint finite NegativeInfinity
   where

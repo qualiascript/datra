@@ -11,39 +11,24 @@ module Evaluation.Scope.Protection
   , handoffProtectedValue
   ) where
 
-import Data.IORef (atomicModifyIORef', newIORef)
 import Data.List (nub, sort)
 import Data.List.NonEmpty (NonEmpty (..))
-import System.IO.Unsafe (unsafePerformIO)
 
 import DatraTypes
 import DatraTypes.Scope.Protection
 
--- Labels are evaluator-internal and never affect canonical identity.  Each
--- top-level pure evaluation owns one private monotonic supply.  Activated
--- lexical scopes carry the resulting ancestry; the local reference only
--- allocates fresh labels without imposing an evaluator-wide state monad.
-initialScopeActivation :: salt -> ScopeActivation
-initialScopeActivation salt = unsafePerformIO $ do
-  salt `seq` pure ()
-  supply <- newIORef 1
-  pure (ScopeActivation supply (DynamicScopeLabel 0) Nothing)
-{-# NOINLINE initialScopeActivation #-}
+initialScopeActivation :: ScopeActivation
+initialScopeActivation = ScopeActivation
+  (DynamicScopeLabel rootEvaluationIdentity)
+  Nothing
 
 enterScopeActivation
-  :: salt
+  :: EvaluationIdentity
   -> ScopeActivation
   -> ScopeActivation
-enterScopeActivation salt activation = unsafePerformIO $ do
-  salt `seq` pure ()
-  next <- atomicModifyIORef' (scopeActivationLabelSupply activation)
-    (\label -> (label + 1, label))
-  let label = DynamicScopeLabel next
-  pure (ScopeActivation
-    (scopeActivationLabelSupply activation)
-    label
-    (Just activation))
-{-# NOINLINE enterScopeActivation #-}
+enterScopeActivation identity activation = ScopeActivation
+  (DynamicScopeLabel identity)
+  (Just activation)
 
 currentScopeLabel
   :: ScopeActivation

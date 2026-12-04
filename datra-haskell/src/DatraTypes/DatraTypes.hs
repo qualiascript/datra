@@ -8,20 +8,38 @@ module DatraTypes
   , DatraType
   , PreparedFunctionArgument (..)
   , EvaluatedFunctionInvocation (..)
-  , RuntimeFunctionInsertion (..)
-  , FunctionSource (..)
+  , ClosedExpression
+  , makeClosedExpression
+  , closedExpressionCapturedDeclarations
+  , closedExpressionBody
+  , FunctionSource
+  , makeFunctionSource
   , applyFunctionSource
   , specifyFunctionSource
+  , functionSourcePresentation
+  , functionSourceClosedExpression
   , EvaluatedFunctionBody (..)
   , functionBodySource
   , EvaluatedFunction (..)
+  , NativeDeclarationHook (..)
   , ReductionContext (..)
   , functionSyntaxEquivalent
   , makeFunctionValue
   , withFunctionSyntax
   , makeFunctionBodyValue
   , interpretedFunctionBody
-  , interpretedRuntimeFunctionInsertion
+  , ExpressionBlock
+  , makeExpressionBlock
+  , expressionBlockCapturedDeclarations
+  , expressionBlockBodyDeclarations
+  , expressionBlockYieldedExpression
+  , makeExpressionBlockValue
+  , expressionBlockTypeValue
+  , interpretedExpressionBlock
+  , WithExpression
+  , makeWithExpression
+  , withExpressionOperands
+  , withExpressionBody
   , makeDependentSumValue
   , dependentSumView
   , dependentSumElementType
@@ -33,6 +51,7 @@ module DatraTypes
   , withCoalizedMapView
   , interpretedCoalizedMapView
   , OrdinalIndexedFamily (..)
+  , OrdinalIndexedProductFamily (..)
   , ordinalIndexedValueFamily
   , ordinalIndexedProductFamily
   , withDependentSumAccess
@@ -43,8 +62,9 @@ module DatraTypes
   , coalizeValue
   , coalizeMapMemberAt
   , syntaxCategoryTypeValue
+  , SyntaxCaptureDecision (..)
+  , prepareSyntaxCapture
   , captureSyntaxExpression
-  , specializeStringExpression
   , functionAlternatives
   , isFunctionFamily
   , anyTypeValue
@@ -57,9 +77,18 @@ module DatraTypes
   , callableFunction
   , interpretedFunction
   , InterpretedValue
-  , EvaluatedStringTemplate (..)
+  , ValuePresentation (..)
+  , canonicalValueText
+  , selectValuePresentation
+  , renderValuePresentation
+  , EvaluatedStringTemplate
+  , evaluatedStringTemplateSegments
+  , makeEvaluatedStringTemplate
   , EvaluatedStringTemplateSegment (..)
   , EvaluatedIdentifierExpression (..)
+  , EvaluationIdentity
+  , rootEvaluationIdentity
+  , childEvaluationIdentity
   , DynamicScopeLabel (..)
   , ScopeActivation (..)
   , ScopeProtectionPolicy (..)
@@ -74,6 +103,15 @@ module DatraTypes
   , InterpretedValueKind (..)
   , InterpretedMap
   , NamedMember (..)
+  , PreparedDependentSlot (..)
+  , EvaluatedDependentDeclarationImplementation (..)
+  , EvaluatedDependentDeclaration
+  , EvaluatedDependentDeclarationBranch (..)
+  , DependentDeclarationBranchApplication (..)
+  , DependentDeclarationFamily (..)
+  , makeDependentDeclarationBranchValue
+  , dependentDeclarationBranchApplication
+  , withDependentDeclarationFamily
   , NamedMapOrdinalProjection (..)
   , NamedMapProjection (..)
   , NamedMapView (..)
@@ -84,7 +122,6 @@ module DatraTypes
   , namedMapOrdinalMemberAt
   , namedMapMemberByName
   , namedMapContainsName
-  , namedMapDeclaredMembers
   , namedMapViewForValue
   , appendNamedMapViews
   , coalizeNamedMapView
@@ -110,19 +147,20 @@ module DatraTypes
   , justUnderlying
   , optionalUnderlying
   , nothingValue
+  , isNothingValue
   , asciiStringValue
   , makeIdentifierExpression
   , charTypeValue
   , listTypeValue
   , streamTypeValue
-  , CanonicalStringCodec (..)
-  , stringFederationValue
   , stringConversionIsIdentity
   , toStringValue
   , templateValue
+  , concreteStringValue
   , stripOuterIdentifierValue
   , stripOuterIdentifierType
   , evalValues
+  , canonicalCaptureCandidates
   , requireFiniteInteger
   , IntegerLimit (..)
   , integerLimitProjection
@@ -169,8 +207,6 @@ module DatraTypes
   , IntegerRangeKind (..)
   , integerLimitRangeValue
   , integerLimitRangeIsSubfederationOf
-  , valuedIntegerRangeInsertion
-  , boundedIntegerRangeInsertion
   , integerTypeValue
   , dependentArgumentTypeValue
   , dependentArgumentTemplateTypeValue
@@ -179,10 +215,6 @@ module DatraTypes
   , identifierUnderlyingValue
   , simpleIdentifierTypeValue
   , inferredIdentifierAssignmentValue
-  , canonicalValueMarker
-  , definitionMarker
-  , withTrailingIdentifierMarker
-  , hasTrailingIdentifierMarker
   , assignIdentifierValues
   , makeAtlasMap
   , makeAtlasMapPreservingSingleton
@@ -201,7 +233,11 @@ module DatraTypes
   , ArgumentSchema
   , argumentSchemaFromValue
   , argumentSlotSchema
-  , dependentArgumentSlotSchema
+  , prepareDependentSlot
+  , preparedDependentSlotArgumentSchema
+  , preparedDependentSlotsArgumentSchema
+  , PreparedDependentSlotApplication (..)
+  , prepareDependentSlotApplication
   , orderedArgumentSchema
   , unorderedArgumentSchema
   , concatenatedArgumentSchema
@@ -250,27 +286,24 @@ module DatraTypes
   , IdentifierNameDisjointness (..)
   , identifierNameDisjointness
   , interpretedValueKind
+  , interpretedValuePresentation
+  , withValuePresentation
   , interpretedStringTemplate
   , interpretedIdentifierExpression
   , interpretedNamedMapView
+  , interpretedDependentDeclarationFamily
   , withStringTemplatePlan
   , withIdentifierExpressionPlan
   , interpretedDatraType
   , interpretedValueHasTotalMap
   , interpretedTypeIsTotal
-  , PresentationOwner (..)
   , interpretedCanonicalResult
   , interpretedSemanticResult
-  , interpretedCanonicalPresentation
-  , withCanonicalReference
-  , withCanonicalNamedAccess
-  , withCanonicalApplication
-  , withoutCanonicalPresentation
-  , withoutCanonicalOwners
-  , interpretedEvaluationSource
-  , withEvaluationSource
+  , withCanonicalValueName
   , interpretedExplicitOrdinal
   , interpretedSpecificationSourceValue
+  , interpretedSpecificationValues
+  , interpretedAssignmentValues
   , interpretedFederationSpecificationBranches
   , interpretedFederationSpecificationSourceValue
   , interpretedInteger
@@ -310,7 +343,10 @@ import Evaluation.Construction
   )
 import Evaluation.Coalization (coalizeMapMemberAt, coalizeValue)
 import Evaluation.SyntaxCapture
-  ( captureSyntaxExpression, specializeStringExpression )
+  ( SyntaxCaptureDecision (..)
+  , prepareSyntaxCapture
+  , captureSyntaxExpression
+  )
 import Evaluation.Boolean
   ( booleanAndValues
   , booleanCondition
@@ -344,23 +380,56 @@ import Evaluation.Arguments
   )
 import Evaluation.Optional
   ( justUnderlying
+  , isNothingValue
   , makeNothing
   , makeOptionalValue
   , optionalPresentType
   , optionalUnderlying
   )
 import Evaluation.ToString
-  ( CanonicalStringCodec (..)
+  ( concreteStringValue
   , stringConversionIsIdentity
-  , stringFederationValue
   , templateValue
   , toStringValue
+  )
+import Evaluation.Presentation
+  ( canonicalValueText
+  , selectValuePresentation
+  , renderValuePresentation
   )
 import Evaluation.IdentifierErasure
   ( stripOuterIdentifierValue
   , stripOuterIdentifierType
   )
-import Evaluation.Eval (evalValues)
+import Evaluation.Eval (evalValues, canonicalCaptureCandidates)
+import DatraTypes.NativeDeclarationHook (NativeDeclarationHook (..))
+import DatraTypes.ClosedExpression
+  ( ClosedExpression
+  , makeClosedExpression
+  , closedExpressionCapturedDeclarations
+  , closedExpressionBody
+  )
+import DatraTypes.FunctionSource
+  ( FunctionSource
+  , makeFunctionSource
+  , applyFunctionSource
+  , specifyFunctionSource
+  , functionSourcePresentation
+  , functionSourceClosedExpression
+  )
+import DatraTypes.ExpressionBlock
+  ( ExpressionBlock
+  , expressionBlockBodyDeclarations
+  , expressionBlockCapturedDeclarations
+  , expressionBlockYieldedExpression
+  , makeExpressionBlock
+  )
+import DatraTypes.WithExpression
+  ( WithExpression
+  , makeWithExpression
+  , withExpressionOperands
+  , withExpressionBody
+  )
 import BooleanType qualified
 import Evaluation.Map
   ( concatenateValues
@@ -391,7 +460,11 @@ import Evaluation.Overload
   , suppliedArgumentValue
   , foliageArgumentValuesComplete
   , argumentSlotSchema
-  , dependentArgumentSlotSchema
+  , prepareDependentSlot
+  , preparedDependentSlotArgumentSchema
+  , preparedDependentSlotsArgumentSchema
+  , PreparedDependentSlotApplication (..)
+  , prepareDependentSlotApplication
   , concatenatedArgumentSchema
   , projectedArgumentSchema
   , orderedArgumentSchema
@@ -452,26 +525,19 @@ import Evaluation.LimitRange
   , integerLimitRangeValue
   , integerLimitRangeIsSubfederationOf
   )
-import Evaluation.RangeInsertion
-  ( valuedIntegerRangeInsertion
-  , boundedIntegerRangeInsertion
-  )
 import Evaluation.Length (mapLengthValue)
 import Evaluation.Identifier
   ( dependentArgumentTypeValue
   , dependentArgumentTemplateTypeValue
   , identifierTemplateTypeValue
-  , canonicalValueMarker
-  , definitionMarker
-  , hasTrailingIdentifierMarker
   , simpleIdentifierName
   , identifierUnderlyingValue
   , simpleIdentifierTypeValue
   , inferredIdentifierAssignmentValue
-  , withTrailingIdentifierMarker
   )
 import Evaluation.OrdinalIndexedFamily
   ( OrdinalIndexedFamily (..)
+  , OrdinalIndexedProductFamily (..)
   , ordinalIndexedValueFamily
   , ordinalIndexedProductFamily
   )
@@ -496,10 +562,6 @@ import Evaluation.Value
   , PreparedFunctionArgument (..)
   , EvaluatedFunction (..)
   , EvaluatedFunctionBody (..)
-  , RuntimeFunctionInsertion (..)
-  , FunctionSource (..)
-  , applyFunctionSource
-  , specifyFunctionSource
   , functionBodySource
   , EvaluatedFunctionInvocation (..)
   , ReductionContext (..)
@@ -509,7 +571,9 @@ import Evaluation.Value
   , withFunctionSyntax
   , makeFunctionBodyValue
   , interpretedFunctionBody
-  , interpretedRuntimeFunctionInsertion
+  , makeExpressionBlockValue
+  , expressionBlockTypeValue
+  , interpretedExpressionBlock
   , makeDependentSumValue
   , dependentSumView
   , dependentSumElementType
@@ -538,11 +602,20 @@ import Evaluation.Value
   , functionSignature
   , callableFunction
   , interpretedFunction
-  , PresentationOwner (..)
   , CanonicalResult (..)
   , InterpretedMap
   , InterpretedValue
+  , ValuePresentation (..)
   , NamedMember (..)
+  , PreparedDependentSlot (..)
+  , EvaluatedDependentDeclarationImplementation (..)
+  , EvaluatedDependentDeclaration
+  , EvaluatedDependentDeclarationBranch (..)
+  , DependentDeclarationBranchApplication (..)
+  , DependentDeclarationFamily (..)
+  , makeDependentDeclarationBranchValue
+  , dependentDeclarationBranchApplication
+  , withDependentDeclarationFamily
   , NamedMapOrdinalProjection (..)
   , NamedMapProjection (..)
   , NamedMapView (..)
@@ -553,15 +626,19 @@ import Evaluation.Value
   , namedMapOrdinalMemberAt
   , namedMapMemberByName
   , namedMapContainsName
-  , namedMapDeclaredMembers
   , namedMapViewForValue
   , appendNamedMapViews
   , coalizeNamedMapView
   , coalizeNamedOrdinalMapView
   , withNamedMapView
-  , EvaluatedStringTemplate (..)
+  , EvaluatedStringTemplate
+  , evaluatedStringTemplateSegments
+  , makeEvaluatedStringTemplate
   , EvaluatedStringTemplateSegment (..)
   , EvaluatedIdentifierExpression (..)
+  , EvaluationIdentity
+  , rootEvaluationIdentity
+  , childEvaluationIdentity
   , DynamicScopeLabel (..)
   , ScopeActivation (..)
   , ScopeProtectionPolicy (..)
@@ -572,19 +649,17 @@ import Evaluation.Value
   , withoutScopeProtection
   , interpretedCanonicalResult
   , interpretedSemanticResult
-  , interpretedCanonicalPresentation
+  , interpretedValuePresentation
+  , withValuePresentation
+  , withCanonicalValueName
   , interpretedNamedMapView
+  , interpretedDependentDeclarationFamily
   , withSpecificationTargetEvidence
-  , withCanonicalReference
-  , withCanonicalNamedAccess
-  , withCanonicalApplication
-  , withoutCanonicalPresentation
-  , withoutCanonicalOwners
   , interpretedDatraType
-  , interpretedEvaluationSource
-  , withEvaluationSource
   , interpretedExplicitOrdinal
   , interpretedSpecificationSourceValue
+  , interpretedSpecificationValues
+  , interpretedAssignmentValues
   , interpretedFederationSpecificationBranches
   , interpretedFederationSpecificationSourceValue
   , interpretedInteger
@@ -663,19 +738,19 @@ charTypeValue = do
   characters <- valuedNaturalRangeValue 0 255
   pure
     (withDependentSumStructure CharacterDependentSum
-      (makeDependentSumValue "Char" characters $ \source -> do
+      (makeDependentSumValue characters $ \source -> do
         _ <- specifyValues source characters
         pure source))
 
 -- | A semantic recursive-list fixed point. The language layer supplies the
 -- canonical source of the evaluated @fun@ expression; this semantic helper
 -- has no knowledge of surface binders or standard-library names.
-listTypeValue :: String -> InterpretedValue -> InterpretedValue
-listTypeValue presentationSource elementType =
+listTypeValue :: InterpretedValue -> InterpretedValue
+listTypeValue elementType =
   withDependentSumStructure (ListDependentSum elementType) value
   where
     value = withDependentSumAccess project
-      (makeDependentSumValue presentationSource staticTarget validate)
+      (makeDependentSumValue staticTarget validate)
     staticTarget = makeLazyMapValue omega (const (Just elementType))
     project insertion =
       case interpretedValueKind insertion of
@@ -713,12 +788,12 @@ listTypeValue presentationSource elementType =
 -- a stream has exactly the natural positions and validates each element only
 -- when that position is demanded. This preserves type checking without
 -- attempting to traverse an infinite source during specification.
-streamTypeValue :: String -> InterpretedValue -> InterpretedValue
-streamTypeValue presentationSource elementType =
+streamTypeValue :: InterpretedValue -> InterpretedValue
+streamTypeValue elementType =
   withDependentSumStructure (StreamDependentSum elementType) value
   where
     value = withDependentSumAccess project
-      (makeDependentSumValue presentationSource staticTarget validate)
+      (makeDependentSumValue staticTarget validate)
     staticTarget = makeLazyMapValue omega (const (Just elementType))
     project insertion =
       case interpretedValueKind insertion of

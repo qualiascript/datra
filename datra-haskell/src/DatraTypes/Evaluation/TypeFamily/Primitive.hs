@@ -108,8 +108,6 @@ decidePrimitiveSubfederation source target =
         _ -> False
 
 isTransfiniteOrdinal :: ValueSemantics -> Bool
-isTransfiniteOrdinal (PresentedSemantics _ _ semantics) =
-  isTransfiniteOrdinal semantics
 isTransfiniteOrdinal semantics = case semantics of
   ExplicitSemantics level _ -> level > 1
   FormulationSemantics level -> level > 0

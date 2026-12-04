@@ -93,7 +93,6 @@ selectAtomicFederationMember source target =
         (IdentifierStringProjectionAtlasMapFederation _) ->
       Nothing
     PrimitiveAtlasMapFederation (EitherAtlasMapFederation _) -> Nothing
-    PrimitiveAtlasMapFederation (ToStringAtlasMapFederation _ _) -> Nothing
     SequentialAtlasMapFederation _ -> Nothing
     ConcatenatedAtlasMapFederation _ _ -> Nothing
     ExpansionAtlasMapFederation _ _ -> Nothing
@@ -201,7 +200,7 @@ mapSubrange
   :: InterpretedValue
   -> Maybe NaturalRange.NaturalSubrangeDescription
 mapSubrange value =
-  case interpretedSemanticSemantics value of
+  case interpretedSemantics value of
     MapSemantics _ [RangeSemantics description] ->
       describedRangeSubrange 1 description
     MapSemantics _ [ExplicitSemantics level ordinalValue] -> do

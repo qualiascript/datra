@@ -24,6 +24,7 @@ import SuperEllipsisRange
 
 data InterpretedValueKind
   = FunctionValueKind
+  | ExpressionBlockValueKind
   | NaturalValueKind
   | IntegerValueKind
   | BooleanValueKind
@@ -77,8 +78,7 @@ overloadFailureIsAmbiguous failure =
     _ -> False
 
 data FunctionFailure
-  = HostSyntaxHookRequiresAstCaptures
-  | MissingNativeArgument String
+  = MissingNativeArgument String
   | AmbiguousFunctionSumApplication
   | AmbiguousFunctionArgumentBindings
   | NoApplicableFunctionAlternative
@@ -94,13 +94,8 @@ data FunctionFailure
 
 data ModuleEvaluationFailure
   = StandardLibraryParseFailure FilePath String
-  | StandardLibraryRequiresDeclarationBlock FilePath
-  | ModuleRequiresBlock
   | ModuleRequiresIdentifierBinderFederation
-  | ModuleScopeRequiresTotalMapOfSimpleIdentifierTypes
   | ModuleRequiresNamedExports
-  | ModuleExportRequiresIdentifier
-  | ModuleNotLoaded String
   deriving (Eq, Show)
 
 data NamedAccessFailure
@@ -121,12 +116,15 @@ data InterpretingError
   | FunctionEvaluationFailed FunctionFailure
   | ModuleEvaluationFailed ModuleEvaluationFailure
   | ExpectedPrimitiveType
+  | ExpectedExpressionBlock InterpretedValueKind
+  -- Temporary migration boundary. Remove once every value producer owns a
+  -- ValPresentation or ASTPresentation.
+  | TemporaryCanonicalPresentationUnavailable InterpretedValueKind
   | OverloadError OverloadFailure
   | OperationHasNoEffect
   | OverlappingBindings String
   | AmbiguousStrictImport String
   | InconsistentShadowing String
-  | LetBindingCannotShadowConsistentIdentifier String
   | UnknownIdentifier String
   | PrivateParameterCannotBeOptional String
   | GenericIntroductionOutsideFunctionType String
@@ -135,7 +133,10 @@ data InterpretingError
   | GenericIdentifierOverlap String
   | GenericIdentifierDisjointnessUndecidable String
   | ExpectedNaturalExponent InterpretedValueKind
-  | IndeterminateInfinityOperation String
+  | IndeterminateInfinityOperation
+      { indeterminateLeftOperand :: String
+      , indeterminateRightOperand :: String
+      }
   | ExpectedInsertionOperand InterpretedValueKind
   | ExpectedTotalAtlasMap InterpretedValueKind
   | RangeConstructionRejected SuperEllipsisRangeError
@@ -157,8 +158,9 @@ data InterpretingError
       }
   | AtlasMapFederationOperationRefuted AtlasMapFederationRefutation
   | AtlasMapFederationOperationUndecidable AtlasMapFederationUncertainty
-  | NonInjectiveStringInterpolation
-  | NoCanonicalStringConversion
+  -- TODO: replace this boundary with the structural insertion decision
+  -- described in docs/DEPENDENT_DECLARATION_INJECTIVITY.md.
+  | InjectiveValueConstructionNotImplemented
   | EitherAlternativesNotDistinct
   | AmbiguousStringTemplate
   | LookupRequiresString InterpretedValueKind

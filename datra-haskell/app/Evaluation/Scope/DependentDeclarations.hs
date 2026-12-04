@@ -1,0 +1,132 @@
+module Evaluation.Scope.DependentDeclarations
+  ( enterDependentDeclarationScope
+  , publishDependentDeclaration
+  , predeclareDependentDeclarationLets
+  , dependentDeclarationsForValue
+  , dependentDeclarationFamilyValue
+  ) where
+
+import DatraLanguage.AST
+import DatraLanguage.DependentDeclaration
+import DatraTypes
+import DatraTypes.Scope
+import Evaluation.Scope
+import Evaluation.Scope.GenericProtection (genericContinuationHandoff)
+import Data.Set qualified as Set
+
+enterDependentDeclarationScope :: EvaluationIdentity -> Scope -> Scope
+enterDependentDeclarationScope identity = enterDependentDeclarationFrame
+  . enterScope identity genericContinuationHandoff
+
+enterDependentDeclarationFrame :: Scope -> Scope
+enterDependentDeclarationFrame scope = scope
+  { scopeDependentDeclarationLayers =
+      dependentDeclarationLayer [] : scopeDependentDeclarationLayers scope }
+
+publishDependentDeclaration :: Expression -> Scope -> Maybe Scope
+publishDependentDeclaration expressionValue scope = do
+  declaration <- dependentDeclaration expressionValue
+  let publish layer = layer
+        { dependentDeclarationLayerMembers = replaceDeclaration
+            scope declaration (dependentDeclarationLayerMembers layer) }
+  pure scope
+    { scopeDependentDeclarationLayers =
+        case scopeDependentDeclarationLayers scope of
+          layer : outer
+            | dependentDeclarationLayerImportPolicy layer ==
+                LocalDeclarationLayer -> publish layer : outer
+          layers -> publish (dependentDeclarationLayer []) : layers
+    }
+predeclareDependentDeclarationLets :: [Expression] -> Scope -> Scope
+predeclareDependentDeclarationLets entries parent =
+  case declarations of
+    [] -> parent
+    _ -> scope
+  where
+    declarations =
+      [ declaration
+      | entry <- entries
+      , Just declaration <- [dependentDeclaration entry]
+      , dependentDeclarationIsLet declaration
+      ]
+    scope = parent
+      { scopeDependentDeclarationLayers = case
+          scopeDependentDeclarationLayers parent of
+            layer : outer
+              | dependentDeclarationLayerImportPolicy layer ==
+                  LocalDeclarationLayer ->
+                    layer
+                      { dependentDeclarationLayerMembers = members
+                          (dependentDeclarationLayerMembers layer)
+                      }
+                      : outer
+            layers -> dependentDeclarationLayer (members []) : layers
+      }
+    members existing =
+      filter (not . declarationMatchesAny declaredNames) existing <>
+        [ ScopedDependentDeclaration scope scope
+            (sourceDependentDeclarationBinding declaration)
+        | declaration <- selectedDeclarations
+        ]
+    (selectedDeclarations, declaredNames) = foldl' select
+      ([], Set.empty) (reverse declarations)
+    select (selected, names) declaration
+      | any (`Set.member` names) declarationNames = (selected, names)
+      | otherwise =
+          (declaration : selected, foldr Set.insert names declarationNames)
+      where
+        declarationNames = bindingNames (DeclarationExpression declaration)
+    declarationMatchesAny selected scopedDeclaration =
+      case scopedDependentDeclarationValue scopedDeclaration of
+        Nothing -> False
+        Just existing -> any (`Set.member` selected)
+          (bindingNames (DeclarationExpression existing))
+
+replaceDeclaration
+  :: Scope
+  -> DependentDeclaration Expression Expression
+  -> [ScopedDependentDeclaration]
+  -> [ScopedDependentDeclaration]
+replaceDeclaration captured declaration members =
+  filter (not . declarationMatchesAny names) members <> [scoped]
+  where
+    names = bindingNames (DeclarationExpression declaration)
+    scoped = ScopedDependentDeclaration captured captured
+      (sourceDependentDeclarationBinding declaration)
+    declarationMatchesAny selected scopedDeclaration =
+      case scopedDependentDeclarationValue scopedDeclaration of
+        Nothing -> False
+        Just existing -> not (null
+          (filter (`elem` selected)
+            (bindingNames (DeclarationExpression existing))))
+
+-- | The one value-level scope-opening boundary. A value is openable exactly
+-- when it carries the declaration-family capability produced by @this@ (or a
+-- value-preserving projection of it). Each member already contains its full
+-- evaluated declaration; names are never used to reconstruct declarations.
+dependentDeclarationsForValue
+  :: InterpretedValue
+  -> Either InterpretingError [DependentDeclarationBinding]
+dependentDeclarationsForValue value = do
+  family <- maybe
+    (Left (NamedAccessFailed NamedFieldMapNotInspectable))
+    Right
+    (interpretedDependentDeclarationFamily value)
+  declarations <- dependentDeclarationFamilyDeclarations family ()
+  pure (map evaluatedDependentDeclarationBinding declarations)
+
+-- | Construct the ordinary Datra value carried by a complete declaration
+-- family. The family remains the authority and the named projection stays
+-- lazy; constructing contextual @this@ must not enumerate declarations or
+-- evaluate their capture schemas. Consumers that explicitly need a manifest
+-- can coalize the attached named view at that boundary.
+dependentDeclarationFamilyValue
+  :: DependentDeclarationFamily
+  -> Either InterpretingError InterpretedValue
+dependentDeclarationFamilyValue family =
+  case dependentDeclarationFamilyNamedView family of
+    Nothing -> Right (attach (makeAtlasMap 0 []))
+    Just view -> Right
+      (attach (withNamedMapView view (makeAtlasMap 0 [])))
+  where
+    attach = withDependentDeclarationFamily family

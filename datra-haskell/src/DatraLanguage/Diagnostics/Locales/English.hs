@@ -16,7 +16,7 @@ module DatraLanguage.Diagnostics.Locales.English
   ) where
 
 import DatraLanguage.Diagnostics
-  ( LocalizedMessage (LocalizedMessage)
+  ( LocalizedMessage (..)
   , renderDatraErrorWith
   )
 import DatraLanguage.Diagnostics.Application
@@ -127,9 +127,6 @@ localizeSyntaxRewriteFailure :: SyntaxRewriteFailure -> LocalizedMessage
 localizeSyntaxRewriteFailure failure = case failure of
   AmbiguousBareSkipApplication ->
     LocalizedMessage "bare skip application is ambiguous" []
-  AmbiguousStrictSyntaxImport expressionValue ->
-    LocalizedMessage "strictly imported declarations are ambiguous"
-      ["expression: " <> renderSourceExpression expressionValue]
   RewriteStackExhausted ->
     LocalizedMessage "syntax rewrite stack exhausted before completion" []
   OverlappingDependentDeclarations earlier later ->
@@ -137,17 +134,22 @@ localizeSyntaxRewriteFailure failure = case failure of
       [ "earlier declaration: " <> earlier
       , "later declaration: " <> later
       ]
-  NonInjectiveDependentDeclaration declaration ->
-    LocalizedMessage "dependent declaration is not injective"
-      ["declaration: " <> declaration]
   InvalidDependentDeclarationModifiers written correct ->
     LocalizedMessage "declaration modifiers are invalid"
       [ "written modifiers: " <> unwords written
       , "correct modifiers: " <> unwords correct
       ]
-  ExpectedDependentDeclaration expressionValue ->
-    LocalizedMessage "operation has no effect inside block"
-      ["expression: " <> renderSourceExpression expressionValue]
+  ScopedSourceOpenFailed expressionValue sourceFailure ->
+    let nested = localizeInterpretingError sourceFailure
+    in LocalizedMessage "scoped source could not be opened"
+      ( [ "source: " <> renderSourceExpression expressionValue
+        , "reason: " <> localizedSummary nested
+        ] <> localizedDetails nested
+      )
+  SyntaxPresentationFailed sourceFailure ->
+    let nested = localizeInterpretingError sourceFailure
+    in LocalizedMessage "syntax diagnostic presentation failed"
+      (localizedSummary nested : localizedDetails nested)
   RejectedSyntaxCandidates attempts ->
     LocalizedMessage "syntax candidates were rejected by typing"
       (map (renderDatraErrorWith localizeCandidateRejectionReport) attempts)
@@ -203,6 +205,13 @@ localizeInterpretingError reason =
     ModuleEvaluationFailed failure -> localizeModuleFailure failure
     ExpectedPrimitiveType ->
       LocalizedMessage "value does not belong to the required primitive type" []
+    ExpectedExpressionBlock actual ->
+      LocalizedMessage "execution requires an expression block"
+        ["actual value kind: " <> valueKind actual]
+    TemporaryCanonicalPresentationUnavailable actual ->
+      LocalizedMessage
+        "canonical presentation is temporarily unavailable during migration"
+        ["actual value kind: " <> valueKind actual]
     OverloadError failure ->
       LocalizedMessage "overloading failed" [overloadFailure failure]
     OperationHasNoEffect ->
@@ -216,10 +225,6 @@ localizeInterpretingError reason =
     InconsistentShadowing name ->
       LocalizedMessage
         "identifier shadowing is inconsistent with its existing binding"
-        ["identifier: " <> name]
-    LetBindingCannotShadowConsistentIdentifier name ->
-      LocalizedMessage
-        "let binding cannot shadow a shadowing-consistent identifier"
         ["identifier: " <> name]
     UnknownIdentifier name ->
       LocalizedMessage "identifier is not available in this scope" ["identifier: " <> name]
@@ -253,10 +258,12 @@ localizeInterpretingError reason =
       LocalizedMessage
         "exponent must be a natural value"
         ["actual value kind: " <> valueKind actual]
-    IndeterminateInfinityOperation operator ->
+    IndeterminateInfinityOperation left right ->
       LocalizedMessage
         "operation is indeterminate for these infinity operands"
-        ["operator: " <> operator]
+        [ "left operand: " <> left
+        , "right operand: " <> right
+        ]
     ExpectedInsertionOperand actual ->
       LocalizedMessage
         "right operand of map access must define a super-ellipsis insertion"
@@ -325,14 +332,10 @@ localizeInterpretingError reason =
       LocalizedMessage
         "the compiler cannot decide this Atlas-map federation operation"
         ["operation: " <> federationOperation operation]
-    NonInjectiveStringInterpolation ->
+    InjectiveValueConstructionNotImplemented ->
       LocalizedMessage
-        "non-injective string interpolation"
-        ["distinct values in the interpolation can have the same string form"]
-    NoCanonicalStringConversion ->
-      LocalizedMessage
-        "value does not have a canonical string conversion"
-        ["only injective, round-trippable string conversions are accepted"]
+        "injective value construction is not implemented"
+        ["dependent val declarations and pointwise string images await structural insertion evidence"]
     EitherAlternativesNotDistinct ->
       LocalizedMessage
         "Either alternatives are not distinguishable Atlas maps"
@@ -359,8 +362,6 @@ localizeInterpretingError reason =
 localizeFunctionFailure :: FunctionFailure -> LocalizedMessage
 localizeFunctionFailure failure =
   case failure of
-    HostSyntaxHookRequiresAstCaptures ->
-      LocalizedMessage "host syntax hook requires unevaluated AST captures" []
     MissingNativeArgument name ->
       LocalizedMessage "native function did not receive a required argument"
         ["argument: " <> name]
@@ -420,24 +421,12 @@ localizeModuleFailure failure =
     StandardLibraryParseFailure path message ->
       LocalizedMessage "standard library failed to parse"
         ["path: " <> path, message]
-    StandardLibraryRequiresDeclarationBlock path ->
-      LocalizedMessage "standard library must contain a declaration block"
-        ["path: " <> path]
-    ModuleRequiresBlock ->
-      LocalizedMessage "module must reduce to a block" []
     ModuleRequiresIdentifierBinderFederation ->
       LocalizedMessage "module must yield an identifier-binder federation"
         ["use yield Name : value or a federation of identifier binders"]
-    ModuleScopeRequiresTotalMapOfSimpleIdentifierTypes ->
-      LocalizedMessage
-        "module scope requires a total map of simple identifier types" []
     ModuleRequiresNamedExports ->
       LocalizedMessage "module must yield a scope or named map"
         ["use yield this to export its scope"]
-    ModuleExportRequiresIdentifier ->
-      LocalizedMessage "module export must have an identifier" []
-    ModuleNotLoaded path ->
-      LocalizedMessage "module was not loaded" ["module: " <> path]
 
 overloadFailure :: OverloadFailure -> String
 overloadFailure failure =
@@ -465,6 +454,7 @@ federationOperation AtlasMapFederationSubfederation = "subfederation"
 
 valueKind :: InterpretedValueKind -> String
 valueKind FunctionValueKind = "function"
+valueKind ExpressionBlockValueKind = "expression block"
 valueKind NaturalValueKind = "natural"
 valueKind IntegerValueKind = "integer"
 valueKind BooleanValueKind = "Boolean"

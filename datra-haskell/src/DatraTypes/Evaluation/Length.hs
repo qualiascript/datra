@@ -13,10 +13,8 @@ import Evaluation.Numerical
   )
 import Evaluation.Value
   ( InterpretedValue
-  , ValueForm (..)
-  , interpretedForm
-  , interpretedMap
-  , interpretedMapFinalOrderType
+  , interpretedLengthable
+  , lengthableOrderType
   )
 
 -- | Return the exact ordered length of an object's final Atlas page whenever
@@ -25,26 +23,12 @@ import Evaluation.Value
 mapLengthValue
   :: InterpretedValue
   -> Either InterpretingError InterpretedValue
-mapLengthValue value
-  | not (hasDeterminateMapLength (interpretedForm value)) =
-      Left (MapLengthFailed IndeterminateMapLength)
-  | Just finite <- naturalAtOrdinal orderType = Right (makeNatural finite)
-  | orderType == omega = Right (makeIntegerLimit PositiveInfinity)
-  | otherwise =
+mapLengthValue value = case interpretedLengthable value of
+  Nothing -> Left (MapLengthFailed IndeterminateMapLength)
+  Just lengthable
+    | Just finite <- naturalAtOrdinal orderType -> Right (makeNatural finite)
+    | orderType == omega -> Right (makeIntegerLimit PositiveInfinity)
+    | otherwise ->
       Left (MapLengthFailed (MapLengthExceedsNaturalLimit orderType))
-  where
-    orderType = interpretedMapFinalOrderType (interpretedMap value)
-
--- Forms whose map field is an implementation placeholder do not denote an
--- Atlas object with an observable final-page length. The remaining forms are
--- constructed with an exact finite or ordinal-indexed final-page extent.
-hasDeterminateMapLength :: ValueForm -> Bool
-hasDeterminateMapLength form =
-  case form of
-    PrimitiveTypeForm {} -> False
-    FunctionForm {} -> False
-    ToStringForm -> False
-    TemplateForm {} -> False
-    DependentSumForm {} -> False
-    IdentifierStringProjectionForm {} -> False
-    _ -> True
+    where
+      orderType = lengthableOrderType lengthable

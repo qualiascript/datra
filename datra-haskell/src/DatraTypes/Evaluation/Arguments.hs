@@ -54,6 +54,7 @@ makeArgumentativeMapPreservingSingleton originalMembers = do
       (interpretedAtlasMapFederation union)
       (if interpretedValueHasTotalMap union
         then TotalInterpretedMap else NonTotalInterpretedMap)
+      DefinedInterpretedMapLength
       (ArgumentativeMapSemantics
         (all totalPage members) (map interpretedSemantics members)))
   where

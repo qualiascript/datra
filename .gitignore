@@ -29,3 +29,4 @@ output.datra
 output.datra.error
 output.datra.ast
 /datra-haskell/profiles/
+/datra-haskell/dist-runtime/

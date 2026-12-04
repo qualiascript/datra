@@ -3,40 +3,103 @@ module Datra.Interpreter.ScopeTests (scopeTests) where
 import Datra.TestSupport
 import Data.List.NonEmpty (NonEmpty (..))
 import DatraTypes
-  ( DynamicScopeLabel (..)
+  ( ScopeActivation
+  , DynamicScopeLabel (..)
   , Decision (..)
+  , EvaluatedDependentDeclarationImplementation (..)
   , EvaluatedFunction (..)
-  , FunctionSource (FunctionSource)
   , FunctionFailure (NoApplicableFunctionAlternative)
+  , ModuleEvaluationFailure (ModuleRequiresIdentifierBinderFederation)
   , ScopeProtection (..)
   , ScopeProtectionPolicy (..)
+  , InterpretedValue
   , InterpretingError
       ( AmbiguousStrictImport
       , InconsistentShadowing
       , FunctionEvaluationFailed
-      , LetBindingCannotShadowConsistentIdentifier
+      , ModuleEvaluationFailed
       , OperationHasNoEffect
       , UnknownIdentifier
       )
   , anyTypeValue
   , decideClosedPublicResultContract
+  , interpretedSemanticResult
   , interpretedScopeProtection
+  , interpretedInteger
   , makeAtlasMap
+  , makeClosedExpression
+  , makeExpressionBlock
+  , makeExpressionBlockValue
   , makeFunctionValue
+  , makeFunctionSource
+  , makeWithExpression
+  , interpretedExpressionBlock
   , naturalValue
   , neverValue
+  , rootEvaluationIdentity
+  , childEvaluationIdentity
+  , ReductionContext (UnrestrictedReduction)
   )
-import Rendering (renderInterpretedValue)
-import DatraLanguage.AST (Expression (AnyType, FunctionTypeExpression))
+import DatraTypes.Evaluation
+  ( BlockExecutionResult (..)
+  )
+import DatraTypes.Module
+  ( ModuleImportMode (..)
+  , PreparedModule (..)
+  )
+import DatraTypes.Module.Source (ModuleSource (..))
+import DatraLanguage.AST
+  ( DeclarationModifier (..)
+  , DependentDeclaration (..)
+  , Expression (..)
+  , IdentifierExpression (..)
+  , SimpleIdentifierString (..)
+  , literalIdentifierExpression
+  , literalIdentifierName
+  )
+import DatraLanguage.ContextualDeclaration
+  ( ContextualRole (ContextualIt, ContextualThis)
+  , contextualAccessAt
+  , contextualSurfaceDeclaration
+  )
+import Evaluation.Expression
+  ( evaluateExpressionInScope
+  , evaluateWithExpression
+  , executeExpressionBlock
+  , dependentDeclarationFamilyValueForBindings
+  )
+import Evaluation.Module (prepareModule)
+import Evaluation.Scope.DependentDeclarations
+  ( dependentDeclarationsForValue )
+import Evaluation.Scope
+  ( evaluatedDependentDeclaration
+  , extendDependentDeclarations
+  , replaceDependentDeclarationLayer
+  , rootScope
+  )
+import DatraTypes.Scope
+  ( DeclarationLayerIdentity (ContextualDeclarationLayer)
+  , DependentDeclarationBinding (..)
+  , DependentDeclarationImplementation (..)
+  )
 import Evaluation.Scope.GenericProtection
 import Evaluation.Scope.Protection
+import Numeric.Natural (Natural)
 import Test.Tasty (TestTree, testGroup)
-import Test.Tasty.HUnit (assertBool, assertEqual, testCase)
+import Test.Tasty.HUnit
+  ( assertBool
+  , assertEqual
+  , assertFailure
+  , testCase
+  )
 
 scopeTests :: TestTree
 scopeTests =
   testGroup "lexical scope"
     [ scopeProtectionTests
+    , partBStandaloneTests
+    , withExpressionTests
+    , modulePreparationTests
     , testGroup "contextual depth"
         [ programCase "this selects explicit declaration scopes"
             ( "yield begin middle := 20; "
@@ -83,7 +146,14 @@ scopeTests =
               (FunctionEvaluationFailed NoApplicableFunctionAlternative))
         ]
     , testGroup "ordinary block declarations"
-        [ programCase "quoted identifier can name a block entry"
+        [ testCase "constructing this does not enumerate its family" $ do
+            let firstBinding = evaluatedDependentDeclaration "first" anyTypeValue
+                bindings = firstBinding : error "contextual family tail was forced"
+            case dependentDeclarationFamilyValueForBindings bindings of
+              Left failure -> assertFailure
+                ("family construction failed: " <> show failure)
+              Right _ -> pure ()
+        , programCase "quoted identifier can name a block entry"
             "value := begin\n $\"~~~\" := 2\nyield this.$\"~~~\"\nyield value"
             "2"
         , programCase "computed this projection demands only its selected declaration"
@@ -144,11 +214,10 @@ scopeTests =
         , programCase "an equal value is a consistent fixed point"
             "def locked := 1\nyield begin locked := 1; yield locked"
             "1"
-        , programFailureCase
-            "let cannot shadow a consistent binding even with an equal value"
+        , programCase
+            "let uses the ordinary consistency rule"
             "def locked := 1\nyield begin let locked := 1; yield locked"
-            (SourceEvaluationFailure
-              (LetBindingCannotShadowConsistentIdentifier "locked"))
+            "1"
         , programCase
             "a new def let does not shadow itself"
             "yield begin let def locked := 1; yield locked"
@@ -214,37 +283,6 @@ scopeTests =
         , programCase "an identical member may be opened over a def"
             "def locked := 1\nsource := (locked:1)\nyield source.locked"
             "1"
-        ]
-    , testGroup "with strict imports"
-        [ expressionCase "unused overlap is accepted"
-            ( "begin\n"
-                <> " first := (x:1; only_first:2)\n"
-                <> " second := (x:3; only_second:4)\n"
-                <> "yield with first; second do yield 0"
-            )
-            "0 <~ begin first := (x : 1; only_first : 2); second := (x : 3; only_second : 4); yield 0"
-        , expressionCase "disjoint members remain available beside overlap"
-            ( "begin\n"
-                <> " first := (x:1; only_first:2)\n"
-                <> " second := (x:3; only_second:4)\n"
-                <> "yield with first; second do "
-                <> "yield only_first + only_second"
-            )
-            "6 <~ begin first := (x : 1; only_first : 2); second := (x : 3; only_second : 4); yield 6"
-        , expressionFailureCase "using overlap reports strict-import ambiguity"
-            ( "begin\n"
-                <> " first := (x:1; only_first:2)\n"
-                <> " second := (x:3; only_second:4)\n"
-                <> "yield with first; second do yield x"
-            )
-            (SourceEvaluationFailure (AmbiguousStrictImport "x"))
-        , expressionCase "a higher local declaration wins over overlap"
-            ( "begin\n"
-                <> " first := (x:1)\n"
-                <> " second := (x:3)\n"
-                <> "yield with first; second do x := 9; yield x"
-            )
-            "9 <~ begin first := (x : 1); second := (x : 3); yield 9"
         ]
     , testGroup "let block declarations"
         [ expressionCase "let is visible before its declaration"
@@ -325,19 +363,381 @@ scopeTests =
         ]
     ]
 
+withExpressionTests :: TestTree
+withExpressionTests = testGroup "structural with strict imports"
+  [ testCase "unused overlap is accepted" $ do
+      assertWithValue "0" (withExpression (natural 0))
+  , testCase "disjoint members remain available beside overlap" $ do
+      assertWithValue "6" (withExpression
+        (Addition (ref "only_first") (ref "only_second")))
+  , testCase "using overlap reports strict-import ambiguity" $ do
+      case evaluate (withExpression (ref "x")) of
+        Left failure -> assertEqual "strict overlap"
+          (AmbiguousStrictImport "x") failure
+        Right value -> assertFailure
+          ("expected strict overlap, received " <> renderInterpretedValue value)
+  , testCase "a higher local declaration wins over overlap" $ do
+      assertWithValue "9" (withExpression
+        (ScopedExpression
+          (ref "local")
+          (ref "x")))
+  , testCase "ordinary declaration lookup preserves a block value" $ do
+      case evaluateExpressionInScope blockScope (ref "block_source") of
+        Left failure -> assertFailure (show failure)
+        Right value -> assertBool "block was not executed"
+          (case interpretedExpressionBlock value of
+            Just _ -> True
+            Nothing -> False)
+  , testCase "an explicit block operand is executed by WithExpression" $ do
+      case evaluateWithExpression UnrestrictedReduction blockScope []
+          (makeWithExpression [ref "block_source"] (ref "only_first")) of
+        Left failure -> assertFailure (show failure)
+        Right value -> assertEqual "with block result"
+          "2" (renderInterpretedValue value)
+  , testCase "repeated operands retain written multiplicity" $ do
+      case evaluate
+          (makeWithExpression [ref "first", ref "first"] (ref "only_first")) of
+        Left failure -> assertEqual "repeated strict import"
+          (AmbiguousStrictImport "only_first") failure
+        Right value -> assertFailure
+          ("repeated operand was collapsed: " <> renderInterpretedValue value)
+  ]
+  where
+    withExpression body = makeWithExpression
+      [ ref "first"
+      , ref "second"
+      ]
+      body
+    scope = extendDependentDeclarations
+      [ evaluatedDependentDeclaration "first"
+          (family [("x", 1), ("only_first", 2)])
+      , evaluatedDependentDeclaration "second"
+          (family [("x", 3), ("only_second", 4)])
+      , evaluatedDependentDeclaration "local" (family [("x", 9)])
+      ]
+      rootScope
+    blockValue = makeExpressionBlockValue
+      (makeExpressionBlock []
+        [ declaration "x" 1
+        , declaration "only_first" 2
+        ]
+        (ref "this"))
+    blockScope = replaceDependentDeclarationLayer
+      (ContextualDeclarationLayer ContextualIt)
+      [evaluatedDependentDeclaration "block_source" blockValue]
+      rootScope
+    declaration name value = DependentDeclaration
+      (literalIdentifierExpression (SimpleIdentifierString name))
+      []
+      (natural value)
+    family members = either (error . show) id
+      (dependentDeclarationFamilyValueForBindings
+        [ evaluatedDependentDeclaration name (naturalValue value)
+        | (name, value) <- members
+        ])
+    natural = EllipsisNatural
+    ref = IdentifierReference . SimpleIdentifierString
+    evaluate = evaluateWithExpression
+      UnrestrictedReduction scope []
+    assertWithValue expected expression =
+      case evaluate expression of
+        Left failure -> assertFailure (show failure)
+        Right value -> assertEqual "with result"
+          expected (renderInterpretedValue value)
+
+modulePreparationTests :: TestTree
+modulePreparationTests = testGroup "module preparation"
+  [ testCase "unqualified import opens one singleton declaration" $ do
+      prepared <- requirePrepared UnqualifiedModuleImport
+        (family [evaluatedDependentDeclaration "Std" innerBlock])
+      assertEqual "opened inner declarations"
+        [Just "a", Just "b"]
+        (map bindingName (preparedModuleDeclarations prepared))
+  , testCase "qualified import evaluates and retains outer declarations" $ do
+      prepared <- requirePrepared QualifiedModuleImport
+        (family [evaluatedDependentDeclaration "Std" innerBlock])
+      case preparedModuleDeclarations prepared of
+        [preparedDeclaration] -> do
+          assertEqual "retained outer name" (Just "Std")
+            (bindingName preparedDeclaration)
+          value <- requireBindingValue preparedDeclaration
+          opened <- either
+            (\failure -> assertFailure (show failure) >> fail "unreachable")
+            pure
+            (dependentDeclarationsForValue value)
+          assertEqual "qualified declaration value was evaluated"
+            [Just "a", Just "b"] (map bindingName opened)
+        declarations -> assertFailure
+          ("expected one qualified declaration, received "
+            <> show (length declarations))
+  , testCase "unqualified import rejects several declarations" $ do
+      assertPreparationFailure UnqualifiedModuleImport
+        (family
+          [ evaluatedDependentDeclaration "Std1" innerBlock
+          , evaluatedDependentDeclaration "Std2" innerBlock
+          ])
+        (ModuleEvaluationFailed ModuleRequiresIdentifierBinderFederation)
+  , testCase "qualified import keeps several declarations" $ do
+      prepared <- requirePrepared QualifiedModuleImport
+        (family
+          [ evaluatedDependentDeclaration "Std1" innerBlock
+          , evaluatedDependentDeclaration "Std2" innerBlock
+          ])
+      assertEqual "qualified outer declarations"
+        [Just "Std1", Just "Std2"]
+        (map bindingName (preparedModuleDeclarations prepared))
+  , testCase "unqualified import rejects one multi-rule declaration" $ do
+      assertPreparationFailure UnqualifiedModuleImport
+        (family [multiRuleDeclaration])
+        (ModuleEvaluationFailed ModuleRequiresIdentifierBinderFederation)
+  , testCase "qualified import preserves one multi-rule declaration" $ do
+      prepared <- requirePrepared QualifiedModuleImport
+        (family [multiRuleDeclaration])
+      case preparedModuleDeclarations prepared of
+        [preparedDeclaration] -> assertEqual "multi-rule head"
+          (dependentDeclarationBindingHead multiRuleDeclaration)
+          (dependentDeclarationBindingHead preparedDeclaration)
+        declarations -> assertFailure
+          ("expected one multi-rule declaration, received "
+            <> show (length declarations))
+  ]
+  where
+    ref = IdentifierReference . SimpleIdentifierString
+    natural = EllipsisNatural
+    sourceDeclaration name value = DependentDeclaration
+      (literalIdentifierExpression (SimpleIdentifierString name))
+      []
+      (natural value)
+    innerBlock = makeExpressionBlockValue
+      (makeExpressionBlock []
+        [ sourceDeclaration "a" 1
+        , sourceDeclaration "b" 2
+        ]
+        (ref "this"))
+    multiRuleDeclaration = DependentDeclarationBinding
+      { dependentDeclarationBindingHead = IdentifierExpressionBody
+          (EitherType
+            (AsciiStringLiteral "first syntax")
+            (AsciiStringLiteral "second syntax"))
+      , dependentDeclarationBindingModifiers = []
+      , dependentDeclarationBindingImplementation =
+          EvaluatedDependentDeclarationImplementation
+            (InterpretedDependentDeclarationValue innerBlock)
+      }
+    family declarations = either (error . show) id
+      (dependentDeclarationFamilyValueForBindings declarations)
+    moduleScope exports = replaceDependentDeclarationLayer
+      (ContextualDeclarationLayer ContextualIt)
+      [ evaluatedDependentDeclaration "module_block" outerBlock
+      , evaluatedDependentDeclaration "module_exports" exports
+      ]
+      rootScope
+    outerBlock = makeExpressionBlockValue
+      (makeExpressionBlock [] [] (ref "module_exports"))
+    prepare mode exports = prepareModule mode (moduleScope exports)
+      (ModuleSource "scope-test.datra" (ref "module_block"))
+    requirePrepared mode exports = case prepare mode exports of
+      Left failure -> assertFailure (show failure) >> fail "unreachable"
+      Right prepared -> pure prepared
+    assertPreparationFailure mode exports expected =
+      case prepare mode exports of
+        Left failure -> assertEqual "module preparation failure"
+          expected failure
+        Right _ -> assertFailure "module preparation unexpectedly succeeded"
+    bindingName importedBinding = simpleIdentifierStringText <$>
+      literalIdentifierName
+        (dependentDeclarationBindingHead importedBinding)
+    requireBindingValue importedBinding =
+      case dependentDeclarationBindingImplementation importedBinding of
+        EvaluatedDependentDeclarationImplementation
+            (InterpretedDependentDeclarationValue value) -> pure value
+        _ -> assertFailure "expected an evaluated declaration value"
+          >> fail "unreachable"
+
+partBStandaloneTests :: TestTree
+partBStandaloneTests = testGroup "unified declaration scopes"
+  [ closedScopeIntegerCase
+      "scope construction does not evaluate an unused let implementation"
+      [[binding [DeclarationLet] "unused" (identifier "missing")]]
+      (EllipsisNatural 1)
+      1
+  , closedScopeFailureCase
+      "a let implementation is evaluated when its member is selected"
+      [[binding [DeclarationLet] "selected" (identifier "missing")]]
+      (identifier "selected")
+      (UnknownIdentifier "missing")
+  , closedScopeIntegerCase
+      "public this is an ordinary depth-zero declaration"
+      [[binding [] "inner" (EllipsisNatural 30)]]
+      (ScopedExpression
+        (identifier "this")
+        (identifier "inner"))
+      30
+  , testCase "the public contextual declaration is def-marked" $
+      case contextualSurfaceDeclaration ContextualThis of
+        DependentDeclaration _ modifiers _ ->
+          assertBool "this must remain protected"
+            (DeclarationDef `elem` modifiers)
+  , closedScopeFailureCase
+      "a user declaration cannot replace public this"
+      [[ binding [] "this" (EllipsisNatural 99)
+        , binding [] "inner" (EllipsisNatural 30)
+        ]]
+      (ScopedExpression
+        (identifier "this")
+        (identifier "inner"))
+      (InconsistentShadowing "this")
+  , closedScopeFailureCase
+      "a user declaration cannot replace private _this"
+      [[ binding [] "_this" (EllipsisNatural 99)
+        , binding [] "inner" (EllipsisNatural 30)
+        ]]
+      (ScopedExpression
+        (contextualAccessAt ContextualThis 0)
+        (identifier "inner"))
+      (InconsistentShadowing "_this")
+  , closedFailureCase
+      "a user declaration cannot replace public it"
+      (FunctionApplication
+        (FunctionApplication
+          (FunctionTypeExpression [] AnyType AnyType)
+          (FunctionBody
+            [binding [] "it" (EllipsisNatural 99)]
+            (identifier "it")))
+        (EllipsisNatural 7))
+      (InconsistentShadowing "it")
+  , closedFailureCase
+      "a user declaration cannot replace private _it"
+      (FunctionApplication
+        (FunctionApplication
+          (FunctionTypeExpression [] AnyType AnyType)
+          (FunctionBody
+            [binding [] "_it" (EllipsisNatural 99)]
+            (contextualAccessAt ContextualIt 0)))
+        (EllipsisNatural 7))
+      (InconsistentShadowing "_it")
+  , closedScopeIntegerCase
+      "private this selects an inherited contextual scope"
+      [ [binding [] "middle" (EllipsisNatural 20)]
+      , [binding [] "inner" (EllipsisNatural 30)]
+      ]
+      (ScopedExpression
+        (contextualAccessAt ContextualThis 1)
+        (identifier "middle"))
+      20
+  , closedScopeFailureCase
+      "private this rejects the first unavailable depth"
+      [[]]
+      (contextualAccessAt ContextualThis 1)
+      (FunctionEvaluationFailed NoApplicableFunctionAlternative)
+  , closedIntegerCase
+      "opening a named map installs an ordinary declaration"
+      (ScopedExpression
+        (AtlasMap
+          [DependentArgument
+            (literalIdentifierExpression (SimpleIdentifierString "opened"))
+            (Just (EllipsisNatural 5))])
+        (identifier "opened"))
+      5
+  , closedScopeIntegerCase
+      "an equal replacement is shadowing-consistent"
+      [ [binding [DeclarationDef] "locked" (EllipsisNatural 1)]
+      , [binding [] "locked" (EllipsisNatural 1)]
+      ]
+      (identifier "locked")
+      1
+  , closedScopeFailureCase
+      "shadowing checks every protected outer declaration layer"
+      [ [binding [DeclarationDef] "locked" (EllipsisNatural 1)]
+      , [binding [DeclarationDef] "locked" (EllipsisNatural 2)]
+      , [binding [] "locked" (EllipsisNatural 2)]
+      ]
+      (identifier "locked")
+      (InconsistentShadowing "locked")
+  ]
+
+identifier :: String -> Expression
+identifier = IdentifierReference . SimpleIdentifierString
+
+binding
+  :: [DeclarationModifier]
+  -> String
+  -> Expression
+  -> DependentDeclaration Expression Expression
+binding modifiers name implementation = DependentDeclaration
+  (literalIdentifierExpression (SimpleIdentifierString name))
+  modifiers
+  implementation
+
+closedIntegerCase :: String -> Expression -> Integer -> TestTree
+closedIntegerCase name expression expected = testCase name $
+  case evaluateClosedExpression expression of
+    Left failure -> assertFailure ("unexpected failure: " <> show failure)
+    Right value -> assertEqual "integer value"
+      (Just expected) (interpretedInteger value)
+
+closedFailureCase :: String -> Expression -> InterpretingError -> TestTree
+closedFailureCase name expression expected = testCase name $
+  case evaluateClosedExpression expression of
+    Left failure -> assertEqual name expected failure
+    Right value -> assertFailure
+      ("unexpected value: " <> renderInterpretedValue value)
+
+closedScopeIntegerCase
+  :: String
+  -> [[DependentDeclaration Expression Expression]]
+  -> Expression
+  -> Integer
+  -> TestTree
+closedScopeIntegerCase name layers expression expected = testCase name $
+  case executeScopeLayers layers expression of
+    Left failure -> assertFailure ("unexpected failure: " <> show failure)
+    Right value -> assertEqual "integer value"
+      (Just expected) (interpretedInteger value)
+
+closedScopeFailureCase
+  :: String
+  -> [[DependentDeclaration Expression Expression]]
+  -> Expression
+  -> InterpretingError
+  -> TestTree
+closedScopeFailureCase name layers expression expected = testCase name $
+  case executeScopeLayers layers expression of
+    Left failure -> assertEqual name expected failure
+    Right value -> assertFailure
+      ("unexpected value: " <> renderInterpretedValue value)
+
+executeScopeLayers
+  :: [[DependentDeclaration Expression Expression]]
+  -> Expression
+  -> Either InterpretingError InterpretedValue
+executeScopeLayers layers expression = go rootScope layers
+  where
+    go scope [] = evaluateExpressionInScope scope expression
+    go scope [declarations] = blockExecutionValue <$>
+      executeExpressionBlock UnrestrictedReduction scope []
+        (makeExpressionBlock [] declarations expression)
+    go scope (declarations : remaining) = do
+      result <- executeExpressionBlock UnrestrictedReduction scope []
+        (makeExpressionBlock [] declarations (EllipsisNatural 0))
+      go (blockExecutionCompletedScope result) remaining
+
 scopeProtectionTests :: TestTree
 scopeProtectionTests =
   testGroup "scope-protection substrate"
-    [ testCase "fresh nested scopes receive distinct monotonic labels" $ do
-        let root = initialScopeActivation (0 :: Int)
-            child = enterScopeActivation (1 :: Int) root
-            grandchild = enterScopeActivation (2 :: Int) child
+    [ testCase "nested scopes retain deterministic occurrence identities" $ do
+        let root = initialScopeActivation
+            child = testChildActivation 0 root
+            grandchild = testChildActivation 0 child
             DynamicScopeLabel first = currentScopeLabel child
             DynamicScopeLabel second = currentScopeLabel grandchild
-        assertBool "the second label follows the first" (second > first)
+        assertEqual "child occurrence identity"
+          (childEvaluationIdentity 0 rootEvaluationIdentity) first
+        assertEqual "grandchild occurrence identity"
+          (childEvaluationIdentity 0 first) second
     , testCase "an active ancestor label authorizes observation" $ do
-        let root = initialScopeActivation (0 :: Int)
-            child = enterScopeActivation (1 :: Int) root
+        let root = initialScopeActivation
+            child = testChildActivation 0 root
             label = currentScopeLabel child
             protected = protectGenericExistential label (naturalValue 3)
         case authorizeProtectedValue child protected of
@@ -348,8 +748,8 @@ scopeProtectionTests =
             assertEqual "authorized value did not unwrap temporarily"
               "3" (renderInterpretedValue actual)
     , testCase "an expired label produces Never without running the operation" $ do
-        let root = initialScopeActivation (0 :: Int)
-            child = enterScopeActivation (1 :: Int) root
+        let root = initialScopeActivation
+            child = testChildActivation 0 root
             label = currentScopeLabel child
             protected = protectGenericExistential label (naturalValue 3)
             result = runProtectedOperation root [protected]
@@ -357,11 +757,11 @@ scopeProtectionTests =
         case result of
           Left failure -> assertBool (show failure) False
           Right value -> assertEqual "inaccessible observation"
-            (renderInterpretedValue neverValue)
-            (renderInterpretedValue value)
+            (interpretedSemanticResult neverValue)
+            (interpretedSemanticResult value)
     , testCase "derived results retain normalized policy metadata" $ do
-        let root = initialScopeActivation (0 :: Int)
-            child = enterScopeActivation (1 :: Int) root
+        let root = initialScopeActivation
+            child = testChildActivation 0 root
             label = currentScopeLabel child
             protected = protectGenericExistential label (naturalValue 3)
             result = runProtectedOperation child [protected]
@@ -379,8 +779,8 @@ scopeProtectionTests =
                   (case scopeProtectionPolicies protection of
                     first :| remaining -> first : remaining)
     , testCase "eligible result contracts remove protection after validation" $ do
-        let root = initialScopeActivation (0 :: Int)
-            child = enterScopeActivation (1 :: Int) root
+        let root = initialScopeActivation
+            child = testChildActivation 0 root
             protected = protectGenericExistential
               (currentScopeLabel child) (naturalValue 3)
             result = runProtectedOperationWithContract child
@@ -395,8 +795,8 @@ scopeProtectionTests =
             assertEqual "removed protection" Nothing
               (interpretedScopeProtection value)
     , testCase "undecidable result contracts conservatively retain protection" $ do
-        let root = initialScopeActivation (0 :: Int)
-            child = enterScopeActivation (1 :: Int) root
+        let root = initialScopeActivation
+            child = testChildActivation 0 root
             protected = protectGenericExistential
               (currentScopeLabel child) (naturalValue 3)
             result = runProtectedOperationWithContract child
@@ -422,9 +822,9 @@ scopeProtectionTests =
               (EvaluatedFunction
                 (naturalValue 0) (naturalValue 1)
                 Nothing Nothing Nothing
-                (FunctionSource
-                  (FunctionTypeExpression [] AnyType AnyType))
-                Nothing Nothing False Nothing)
+                (makeFunctionSource (makeClosedExpression []
+                  (FunctionTypeExpression [] AnyType AnyType)))
+                Nothing Nothing False)
         assertEqual "function contract"
           DecisionRefuted
           (decideClosedPublicResultContract function)
@@ -437,8 +837,8 @@ scopeProtectionTests =
           DecisionUndecidable
           (decideClosedPublicResultContract deeplyNested)
     , testCase "handoff preserves an ancestor-protected wrapper" $ do
-        let root = initialScopeActivation (0 :: Int)
-            child = enterScopeActivation (1 :: Int) root
+        let root = initialScopeActivation
+            child = testChildActivation 0 root
             protected = protectGenericExistential
               (currentScopeLabel root) (naturalValue 3)
             handed = handoffProtectedValue child root
@@ -447,8 +847,8 @@ scopeProtectionTests =
           (interpretedScopeProtection protected)
           (interpretedScopeProtection handed)
     , testCase "handoff transfers protection to the receiver" $ do
-        let root = initialScopeActivation (0 :: Int)
-            child = enterScopeActivation (1 :: Int) root
+        let root = initialScopeActivation
+            child = testChildActivation 0 root
             protected = protectGenericExistential
               (currentScopeLabel child) (naturalValue 3)
             handed = handoffProtectedValue child root
@@ -459,13 +859,20 @@ scopeProtectionTests =
             (currentScopeLabel root)
             (scopeProtectionLabel protection)
     , testCase "handoff rejection produces Never" $ do
-        let root = initialScopeActivation (0 :: Int)
-            child = enterScopeActivation (1 :: Int) root
+        let root = initialScopeActivation
+            child = testChildActivation 0 root
             protected = protectGenericExistential
               (currentScopeLabel child) (naturalValue 3)
             handed = handoffProtectedValue child root
               (const RejectScopeProtection) protected
         assertEqual "rejected handoff"
-          (renderInterpretedValue neverValue)
-          (renderInterpretedValue handed)
+          (interpretedSemanticResult neverValue)
+          (interpretedSemanticResult handed)
     ]
+
+testChildActivation :: Natural -> ScopeActivation -> ScopeActivation
+testChildActivation occurrence parent =
+  case currentScopeLabel parent of
+    DynamicScopeLabel identity -> enterScopeActivation
+      (childEvaluationIdentity occurrence identity)
+      parent

@@ -23,6 +23,8 @@ decideClosedPublicResultContract = go 256
     go fuel value
       | fuel <= 0 = DecisionUndecidable
       | interpretedScopeProtection value /= Nothing = DecisionRefuted
+      | Just _ <- dependentDeclarationBranchApplication value =
+          DecisionRefuted
       | valueProducesStrings value = DecisionProved ()
       | otherwise =
           case interpretedForm value of
@@ -34,8 +36,11 @@ decideClosedPublicResultContract = go 256
             PrimitiveTypeForm IntValRangePrimitive -> eligible
             PrimitiveTypeForm _ -> ineligible
             FunctionForm _ -> ineligible
+            ExpressionBlockForm _ -> ineligible
+            ExpressionBlockTypeForm -> ineligible
             ExplicitForm _ -> eligible
             IntegerForm _ -> eligible
+            IntegerLimitForm _ -> eligible
             BooleanForm _ -> eligible
             NothingForm -> eligible
             FormulationForm _ -> ineligible

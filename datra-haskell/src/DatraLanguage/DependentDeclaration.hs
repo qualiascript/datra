@@ -2,28 +2,137 @@
 -- evaluation, and AST-category capture.
 module DatraLanguage.DependentDeclaration
   ( DependentDeclaration (..)
+  , DependentDeclarationBranch
   , DeclarationModifier (..)
   , dependentDeclarationIsLet
   , dependentDeclarationIsDefinition
   , dependentDeclarationIsCanonicalValue
   , dependentDeclaration
+  , dependentDeclarationBranches
+  , dependentDeclarationHeadBranches
+  , dependentDeclarationBranchHead
+  , dependentDeclarationBranchOrdinal
+  , dependentDeclarationBranchTemplate
+  , dependentDeclarationBranchSimpleIdentifier
+  , identifierExpressionBranches
   , dependentDeclarationCandidate
   , applyDeclarationModifier
   , invalidDependentDeclarationModifiers
   , dependentDeclarationNameExpression
   , dependentDeclarationNameFamilyExpression
-  , prependDependentDeclarationName
   , dependentDeclarationWithImplementation
   , bindingNames
   ) where
 
 import DatraLanguage.AST
 import DatraLanguage.AST.Operator (operatorCanonicalSymbol)
+import DatraLanguage.ConcreteSyntax (sourceSpace)
+import Data.List.NonEmpty (NonEmpty (..))
+import Data.List.NonEmpty qualified as NonEmpty
+import Data.Maybe (mapMaybe)
+
+-- | One alternative of a dependent declaration head. The constructor remains
+-- private so the owner, ordinal, and total branch template can only be created
+-- together by 'dependentDeclarationBranches'.
+data DependentDeclarationBranch = DependentDeclarationBranch
+  (IdentifierExpression Expression)
+  Int
+  (NonEmpty (StringTemplateInterpolation Expression))
+  deriving (Eq, Show)
+
+dependentDeclarationBranches
+  :: DependentDeclaration Expression Expression
+  -> [DependentDeclarationBranch]
+dependentDeclarationBranches = dependentDeclarationHeadBranches
+  . dependentDeclarationHead
+
+dependentDeclarationHeadBranches
+  :: IdentifierExpression Expression
+  -> [DependentDeclarationBranch]
+dependentDeclarationHeadBranches headExpression = zipWith
+  (DependentDeclarationBranch headExpression)
+  [0 ..]
+  (identifierExpressionBranches headExpression)
+
+dependentDeclarationBranchHead
+  :: DependentDeclarationBranch
+  -> IdentifierExpression Expression
+dependentDeclarationBranchHead
+    (DependentDeclarationBranch headExpression _ _) =
+  headExpression
+
+dependentDeclarationBranchOrdinal :: DependentDeclarationBranch -> Int
+dependentDeclarationBranchOrdinal
+    (DependentDeclarationBranch _ ordinal _) =
+  ordinal
+
+dependentDeclarationBranchTemplate
+  :: DependentDeclarationBranch
+  -> NonEmpty (StringTemplateInterpolation Expression)
+dependentDeclarationBranchTemplate
+    (DependentDeclarationBranch _ _ template) = template
+
+dependentDeclarationBranchSimpleIdentifier
+  :: DependentDeclarationBranch
+  -> Maybe SimpleIdentifierString
+dependentDeclarationBranchSimpleIdentifier branch =
+  literalIdentifierName
+    (dependentDeclarationBranchHead branch)
+
+identifierExpressionBranches
+  :: IdentifierExpression Expression
+  -> [NonEmpty (StringTemplateInterpolation Expression)]
+identifierExpressionBranches identifier = case identifier of
+  IdentifierExpressionBody body ->
+    mapMaybe NonEmpty.nonEmpty (identifierBranches body)
+  where
+    identifierBranches (AsciiStringLiteral name) =
+      [[stringLiteral name]]
+    identifierBranches (AtlasMap members) = identifierSequence members
+    identifierBranches (MapSequence members) = identifierSequence members
+    identifierBranches (EitherType left right) =
+      identifierBranches left <> identifierBranches right
+    identifierBranches (OptionalType present) =
+      identifierBranches present <> [[]]
+    identifierBranches (StringTemplate parts) =
+      foldl appendTemplate [[]]
+        (map interpolationBranches (NonEmpty.toList parts))
+    identifierBranches identifierValue@(IdentifierExpression expressionValue) =
+      case expressionValue of
+        AsciiStringLiteral literal -> [[stringLiteral literal]]
+        _ -> [[StringTemplateInterpolation identifierValue]]
+    identifierBranches expressionValue =
+      [[StringTemplateInterpolation expressionValue]]
+
+    interpolationBranches interpolation = case interpolation of
+      StringTemplateInterpolation (OptionalType present) ->
+        [ [StringTemplateInterpolation present]
+        , []
+        ]
+      _ -> [[interpolation]]
+
+    appendTemplate prefixes suffixes =
+      [ prefix <> suffix
+      | prefix <- prefixes
+      , suffix <- suffixes
+      ]
+
+    identifierSequence = foldl combine [[]] . map identifierBranches
+    combine prefixes suffixes =
+      [ join prefix suffix
+      | prefix <- prefixes
+      , suffix <- suffixes
+      ]
+    join [] suffix = suffix
+    join prefix [] = prefix
+    join prefix suffix =
+      prefix <> [stringLiteral sourceSpace] <> suffix
+    stringLiteral = StringTemplateInterpolation . AsciiStringLiteral
 
 -- A declaration is an inferred assignment in block position. Identifier
 -- annotations and dependent arguments remain expressions until an explicit
 -- assignment gives them a value.
-dependentDeclaration :: Expression -> Maybe (DependentDeclaration Expression)
+dependentDeclaration :: Expression -> Maybe (DependentDeclaration Expression Expression)
 dependentDeclaration = declaration
   where
     declaration (DeclarationExpression semantic) = Just semantic
@@ -53,7 +162,7 @@ applyDeclarationModifier modifier expressionValue = do
     (withModifierApplications applications declaration))
 
 invalidDependentDeclarationModifiers
-  :: DependentDeclaration expression
+  :: DependentDeclaration head implementation
   -> Maybe ([String], [String])
 invalidDependentDeclarationModifiers declaration
   | dependentDeclarationIsValid declaration = Nothing
@@ -66,8 +175,8 @@ invalidDependentDeclarationModifiers declaration
 
 withModifierApplications
   :: [DeclarationModifier]
-  -> DependentDeclaration expression
-  -> DependentDeclaration expression
+  -> DependentDeclaration head implementation
+  -> DependentDeclaration head implementation
 withModifierApplications applications declaration = declaration
   { dependentDeclarationModifierApplications = applications }
 
@@ -85,13 +194,13 @@ dependentDeclarationCandidate = maybe False (const True) . dependentDeclaration
 
 
 dependentDeclarationNameExpression
-  :: DependentDeclaration Expression
+  :: DependentDeclaration Expression implementation
   -> Expression
 dependentDeclarationNameExpression declaration =
   identifierExpressionExpression (dependentDeclarationHead declaration)
 
 dependentDeclarationNameFamilyExpression
-  :: DependentDeclaration Expression
+  :: DependentDeclaration Expression implementation
   -> Expression
 dependentDeclarationNameFamilyExpression =
   identifierHeadExpression . dependentDeclarationHead
@@ -99,30 +208,10 @@ dependentDeclarationNameFamilyExpression =
 identifierHeadExpression :: IdentifierExpression Expression -> Expression
 identifierHeadExpression = identifierExpressionExpression
 
--- | Translate a declaration's complete name family by one literal prefix.
--- This is one operation for every dependent declaration: the cases below
--- only preserve the most precise AST encoding available for the translated
--- family.  In particular, prefixing is injective regardless of whether the
--- original family was a singleton identifier or a dependent template.
-prependDependentDeclarationName
-  :: String
-  -> DependentDeclaration Expression
-  -> DependentDeclaration Expression
-prependDependentDeclarationName prefix declaration = declaration
-  { dependentDeclarationHead = prependHead (dependentDeclarationHead declaration)
-  }
-  where
-    prependHead
-        (IdentifierExpressionBody
-          (AsciiStringLiteral name)) =
-      IdentifierExpressionBody (AsciiStringLiteral (prefix <> name))
-    prependHead (IdentifierExpressionBody operand) = IdentifierExpressionBody
-      (MapConcatenation (AsciiStringLiteral prefix) operand)
-
 dependentDeclarationWithImplementation
-  :: Expression
-  -> DependentDeclaration Expression
-  -> DependentDeclaration Expression
+  :: replacement
+  -> DependentDeclaration head implementation
+  -> DependentDeclaration head replacement
 dependentDeclarationWithImplementation implementation declaration = declaration
   { dependentDeclarationImplementation = implementation }
 

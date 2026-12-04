@@ -34,9 +34,14 @@ main = defaultMain $ testGroup "Datra CLI"
   [ testCase "ast matches its golden file" testAstGolden
   , testCase "interpret consumes the golden AST" testInterpretGolden
   , testCase "build writes the same AST and interpreted value" testBuildGolden
+  , testCase "eval ignores grouping parentheses" testEvalGrouping
+  , testCase "build requires a block with or without grouping"
+      testBuildRequiresBlock
+  , testCase "build executes one declared block" testBuildExecutesBlock
+  , testCase "source and canonical AST execution agree"
+      testSourceAndCanonicalExecutionAgree
   , testCase "build reports a forward-reference error" testBuildFailure
   , testCase "invalid locale uses a structured diagnostic" testInvalidLocale
-  , testCase "qualified-std runs a self-contained program" testQualifiedStandardLibrary
   , testCase "qualified-std does not expose bare names" testQualifiedStandardLibraryNames
   , testCase "qualified-std exposes Std" testQualifiedStandardLibraryModule
   , testCase "qualified-std round trips qualified syntax through AST" testQualifiedStandardLibraryAst
@@ -48,7 +53,6 @@ main = defaultMain $ testGroup "Datra CLI"
   , testCase "module namespace is independent of filename" testDeclaredModuleNamespace
   , testCase "multiple and repeated modules are deterministic" testMultipleModules
   , testCase "module-owned syntax remains qualified" testQualifiedModuleSyntax
-  , testCase "with opens explicit modules" testWithModules
   , testCase "module private closure state is retained" testModuleClosure
   , testCase "module AST requires the same interpret input" testModuleAstRoundTrip
   , testCase "bundled modules are explicit inputs" testBundledModules
@@ -130,18 +134,54 @@ testInvalidLocale = do
         ("diagnostic locale is not supported" `isInfixOf` errors
           && "given locale: klingon" `isInfixOf` errors)
 
-testQualifiedStandardLibrary :: Assertion
-testQualifiedStandardLibrary = do
-  (status, output, errors) <- runDatra
-    [ "build"
-    , "--qualified-std"
-    , "--source", "(7)"
-    , "--ast-output", "-"
+testEvalGrouping :: Assertion
+testEvalGrouping = do
+  ungrouped <- runDatra ["eval", "--source", "7", "--output", "-"]
+  grouped <- runDatra ["eval", "--source", "(7)", "--output", "-"]
+  assertEqual "ungrouped eval" (ExitSuccess, "7\n", "") ungrouped
+  assertEqual "grouped eval agrees" ungrouped grouped
+
+testBuildRequiresBlock :: Assertion
+testBuildRequiresBlock = do
+  ungrouped <- runDatra
+    [ "build", "--source", "7", "--ast-output", "/dev/null"
     , "--output", "-"
     ]
+  grouped <- runDatra
+    [ "build", "--source", "(7)", "--ast-output", "/dev/null"
+    , "--output", "-"
+    ]
+  mapM_ assertBlockRequired
+    [("ungrouped", ungrouped), ("grouped", grouped)]
+  where
+    assertBlockRequired (label, (status, _, errors)) = do
+      assertBool (label <> " unexpectedly succeeded") (status /= ExitSuccess)
+      assertBool (label <> " reported the wrong failure: " <> errors)
+        ("execution requires an expression block" `isInfixOf` errors)
+
+testBuildExecutesBlock :: Assertion
+testBuildExecutesBlock = do
+  (status, output, errors) <- runDatra
+    [ "build", "--source", "begin yield 7"
+    , "--ast-output", "/dev/null", "--output", "-"
+    ]
   assertEqual "exit status" ExitSuccess status
-  assertEqual "canonical AST and interpreted value are emitted" "7\n7\n" output
+  assertEqual "one yielded result" "7\n" output
   assertEqual "stderr" "" errors
+
+testSourceAndCanonicalExecutionAgree :: Assertion
+testSourceAndCanonicalExecutionAgree = do
+  (astStatus, ast, astErrors) <- runDatra
+    [ "ast", "--source", "begin yield 7", "--output", "-" ]
+  assertEqual "AST generation status" ExitSuccess astStatus
+  assertEqual "AST generation stderr" "" astErrors
+  sourceResult <- runDatra
+    [ "build", "--source", "begin yield 7"
+    , "--ast-output", "/dev/null", "--output", "-"
+    ]
+  canonicalResult <- runDatra
+    [ "interpret", "--ast", ast, "--output", "-" ]
+  assertEqual "source and canonical execution" sourceResult canonicalResult
 
 testQualifiedStandardLibraryNames :: Assertion
 testQualifiedStandardLibraryNames = do
@@ -285,17 +325,6 @@ testQualifiedModuleSyntax = do
     ]
   assertEqual ("exit status; stderr: " <> errors) ExitSuccess status
   assertEqual "qualified syntax result" "11\n" output
-
-testWithModules :: Assertion
-testWithModules = do
-  (status, output, errors) <- runDatra
-    [ "build", "--qualified-std"
-    , "--module", moduleFixture "multiple_exports"
-    , "--source", "(Std.(with First; Second do yield x + shift second 3))"
-    , "--ast-output", "/dev/null", "--output", "-"
-    ]
-  assertEqual ("exit status; stderr: " <> errors) ExitSuccess status
-  assertEqual "opened module result" "10\n" output
 
 testModuleClosure :: Assertion
 testModuleClosure = do

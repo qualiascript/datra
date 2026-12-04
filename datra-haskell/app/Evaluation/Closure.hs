@@ -1,31 +1,32 @@
--- | Close a function over exactly the identifier definitions it references.
--- Dependency blocks are executable Datra, not snapshots of an ambient scope.
+-- | Close expressions and expression blocks over exactly the root
+-- declarations they reference. Captures are executable Datra declarations,
+-- not snapshots of an ambient scope.
 module Evaluation.Closure
-  ( DependencyKey (..)
-  , DependencyAddress (..)
+  ( DependencyKey
+  , scopedDependencyIdentity
   , DependencyPath (..)
   , DependencyRoot (..)
   , Dependency (..)
   , Resolver (..)
-  , closeFunction
-  , inlineDependencies
+  , closeExpressionBlock
+  , closeExpression
   ) where
 
 import DatraTypes.Closure
+import DatraTypes
+  ( ClosedExpression
+  , ExpressionBlock
+  , makeClosedExpression
+  , makeExpressionBlock
+  )
 import DatraLanguage.DependentDeclaration
   ( bindingNames
   , dependentDeclarationWithImplementation
-  , prependDependentDeclarationName
   )
-import Data.List (nub)
 import DatraLanguage.AST
 import DatraLanguage.ContextualDeclaration
-import DatraLanguage.Identifier
-  ( isIdentifierValue, privateIdentifierPrefixCharacter )
 import Control.Monad.Trans.State.Strict (State, get, modify', put, runState)
 import Numeric.Natural (Natural)
-
-data DependencyMode = BindDependencies | InlineDependencies deriving (Eq)
 
 data ActiveReference = ActiveReference
   { activeReferenceExpression :: Expression
@@ -35,14 +36,12 @@ data ActiveReference = ActiveReference
 type References = [(DependencyKey, ActiveReference)]
 type Collected =
   [ ( DependencyKey
-    , DependencyAddress
-    , DependentDeclaration Expression
+    , DependentDeclaration Expression Expression
     )
   ]
 
 data ClosureState = ClosureState
   { closureSelfReferenced :: Bool
-  , closureSelfReferencedInDefinition :: Bool
   , closureCollected :: Collected
   }
 
@@ -52,42 +51,14 @@ data BoundName
   | FixedThisBound
   deriving (Eq)
 
-closeFunction
+closeExpression
   :: Resolver
   -> Maybe DependencyKey
   -> Bool
-  -> Bool
   -> Expression
-  -> Expression
-closeFunction resolver self explicitSelf selfIncludesDependencies expression =
-  close BindDependencies resolver self
-    explicitSelf selfIncludesDependencies expression
-
--- Reuse the same scope-aware dependency graph when reconstructing values from
--- a source library.  Keeping dependencies as recursive local bindings avoids
--- repeatedly expanding shared branches, while an active back-edge can refer
--- directly to the binding whose definition is being collected.
-inlineDependencies :: Resolver -> Expression -> Expression
-inlineDependencies resolver expression =
-  close InlineDependencies resolver Nothing False False expression
-
-close :: DependencyMode -> Resolver
-  -> Maybe DependencyKey -> Bool -> Bool -> Expression -> Expression
-close mode resolver self
-    explicitSelf selfIncludesDependencies original =
-  case mode of
-    InlineDependencies
-      | null definitions -> selfRewritten
-      | otherwise -> transparentDependencyBlock definitions selfRewritten
-    BindDependencies ->
-      case (null definitions, recursiveInDefinitions, selfBound) of
-        (True, _, False) -> selfRewritten
-        (True, _, True) -> Fun selfRewritten
-        (False, True, _) -> Fun (Begin selfDefinitions selfRewritten)
-        (False, False, True) | selfIncludesDependencies ->
-          Fun (Begin definitions selfRewritten)
-        (False, False, True) -> Begin definitions (Fun selfRewritten)
-        (False, False, False) -> Begin definitions selfRewritten
+  -> ClosedExpression
+closeExpression resolver self explicitSelf original =
+  makeClosedExpression definitions closedBody
   where
     expression = original
     active = maybe []
@@ -103,31 +74,35 @@ close mode resolver self
           , LexicalBound (contextualPrivateName ContextualThis)
           ]
       | otherwise = []
-    (rewritten, ClosureState recursive recursiveInDefinitions collected) =
+    (rewritten, ClosureState recursive collected) =
       runState
-        (rewrite mode False active resolver initiallyBound expression)
-        (ClosureState False False [])
+        (rewrite active resolver initiallyBound expression)
+        (ClosureState False [])
     definitions = dependencyDefinitions collected
     selfBound = explicitSelf || recursive
-    selfRewritten = rewritten
-    selfDefinitions = definitions
+    closedBody
+      | selfBound = Fun rewritten
+      | otherwise = rewritten
 
-rewrite :: DependencyMode -> Bool -> References -> Resolver -> [BoundName]
+closeExpressionBlock
+  :: Resolver
+  -> [DependentDeclaration Expression Expression]
+  -> Expression
+  -> ExpressionBlock
+closeExpressionBlock resolver declarations yielded =
+  makeExpressionBlock
+    (dependencyDefinitions (closureCollected finalState))
+    closedDeclarations
+    closedYielded
+  where
+    ((closedDeclarations, closedYielded), finalState) = runState
+      (rewriteBlockParts [] resolver []
+        declarations yielded)
+      (ClosureState False [])
+
+rewrite :: References -> Resolver -> [BoundName]
   -> Expression -> State ClosureState Expression
-rewrite mode inDefinition active resolver bound
-    (MapAccess thisValue index)
-  | isContextualAccessOf ContextualThis thisValue
-  , Just name <- resolveScopeIndex resolver index = do
-      -- Pure captured selectors have a fixed result. Retain the calculation's
-      -- dependencies as well as the selected declaration, without rebuilding
-      -- unrelated entries of the original scope map.
-      _ <- rewrite mode inDefinition active resolver bound index
-      value <- rewrite mode inDefinition active resolver bound
-        (IdentifierReference (SimpleIdentifierString name))
-      pure (DependentArgument
-        (literalIdentifierExpression (SimpleIdentifierString name))
-        (Just value))
-rewrite mode inDefinition active resolver bound expression
+rewrite active resolver bound expression
   | FunctionApplication
       (IdentifierReference identifier)
       (EllipsisNatural requestedDepth) <- expression
@@ -137,27 +112,29 @@ rewrite mode inDefinition active resolver bound expression
         then pure expression
         else case resolveContextualDepth resolver role
             (requestedDepth - localDepth) of
-          Just dependency -> collectDependency
-            mode inDefinition active dependency
+          Just dependency -> do
+            replacement <- collectDependency active dependency
+            pure (maybe expression id replacement)
           Nothing -> pure expression
-rewrite _ _ _ _ bound expression
+rewrite _ _ bound expression
   | Just path <- referencePath expression
   , Just lexicalName <- dependencyPathLexicalName path
   , LexicalBound lexicalName `elem` bound = pure expression
-rewrite mode inDefinition active resolver bound expression
+rewrite active resolver bound expression
   | Just path <- referencePath expression
   , Just lexicalName <- dependencyPathLexicalName path
   , LexicalBound lexicalName `notElem` bound
   , Just dependency <- resolveDependency resolver path = do
-      collectDependency mode inDefinition active dependency
-rewrite _ _ _ _ _ expression
+      replacement <- collectDependency active dependency
+      pure (maybe expression id replacement)
+rewrite _ _ _ expression
   | Just path <- referencePath expression
   , referencePathIsInternalContext path = pure expression
-rewrite _ _ _ resolver _ expression
+rewrite _ resolver _ expression
   | Just path <- referencePath expression
   , resolveDefinitionReference resolver path = pure expression
 
-rewrite mode inDefinition active resolver bound expression =
+rewrite active resolver bound expression =
   case expression of
     FunctionApplication
         (FunctionTypeExpression generics domain codomain)
@@ -165,7 +142,7 @@ rewrite mode inDefinition active resolver bound expression =
       let parameters = parameterNames domain
       closedGenerics <- traverse
         (\binder -> do
-          closedBound <- rewrite mode inDefinition active resolver bound
+          closedBound <- rewrite active resolver bound
             (genericArgumentBound (genericBinderArgument binder))
           pure binder
             { genericBinderArgument =
@@ -174,11 +151,11 @@ rewrite mode inDefinition active resolver bound expression =
                   }
             })
         generics
-      closedDomain <- rewrite mode inDefinition active resolver
+      closedDomain <- rewrite active resolver
         (map LexicalBound parameters <> bound) domain
-      closedCodomain <- rewrite mode inDefinition active resolver
+      closedCodomain <- rewrite active resolver
         (map LexicalBound parameters <> bound) codomain
-      body <- rewrite mode inDefinition active resolver
+      body <- rewrite active resolver
         ( ContextualBound ContextualIt
         : LexicalBound (contextualPrivateName ContextualIt)
         : map LexicalBound parameters <> bound)
@@ -186,73 +163,66 @@ rewrite mode inDefinition active resolver bound expression =
       pure (FunctionApplication
         (FunctionTypeExpression closedGenerics closedDomain closedCodomain)
         body)
-    FunctionBody entries result -> block FunctionBody entries result
-    Begin entries result -> block Begin entries result
-    OptionalType operand
-      | Nothing <- optionalIdentifierExpression expression ->
-          recur
-            (FunctionApplication
-              (IdentifierReference (SimpleIdentifierString "Maybe"))
-              operand)
+    FunctionBody entries result -> do
+      (closedEntries, closedResult) <- rewriteBlockParts
+        active resolver bound entries result
+      pure (FunctionBody closedEntries closedResult)
     _ -> traverseExpressionChildren recur expression
   where
-    recur = rewrite mode inDefinition active resolver bound
-    block constructor entries result = do
-      let names = concatMap declarationBindingNames entries
-          -- Source validity and declaration ordering have already been checked
-          -- by the evaluator. Every block also binds its declaration map as
-          -- @_this@ unless an explicit fixed point already occupies that name;
-          -- either way it is local to the reconstructed expression and must
-          -- never become a captured dependency.
-          contextualBound
-            | FixedThisBound `elem` bound = map LexicalBound names <> bound
-            | otherwise =
-                ContextualBound ContextualThis
-                : LexicalBound (contextualPrivateName ContextualThis)
-                : map LexicalBound names <> bound
-          inside = rewrite mode inDefinition active
-            resolver { resolveScopeIndex = const Nothing }
-            contextualBound
-      constructor
-        <$> traverse (traverseDependentDeclaration inside) entries
-        <*> inside result
+    recur = rewrite active resolver bound
+
+rewriteBlockParts
+  :: References
+  -> Resolver
+  -> [BoundName]
+  -> [DependentDeclaration Expression Expression]
+  -> Expression
+  -> State ClosureState
+      ([DependentDeclaration Expression Expression], Expression)
+rewriteBlockParts active resolver bound entries result = do
+  closedEntries <- traverse (traverseDependentDeclaration inside) entries
+  closedResult <- inside result
+  pure (closedEntries, closedResult)
+  where
+    names = concatMap declarationBindingNames entries
+    -- A block binds its own declaration names and contextual @this@. These
+    -- names are structural inputs to closing, so the result type guarantees
+    -- that block traversal cannot change the outer AST form.
+    contextualBound
+      | FixedThisBound `elem` bound = map LexicalBound names <> bound
+      | otherwise =
+          ContextualBound ContextualThis
+          : LexicalBound (contextualPrivateName ContextualThis)
+          : map LexicalBound names <> bound
+    inside = rewrite active resolver contextualBound
 
 collectDependency
-  :: DependencyMode
-  -> Bool
-  -> References
+  :: References
   -> Dependency
-  -> State ClosureState Expression
-collectDependency mode inDefinition active dependency =
+  -> State ClosureState (Maybe Expression)
+collectDependency active dependency =
   case lookup (dependencyKey dependency) active of
     Just reference -> do
       if activeReferenceIsClosureSelf reference
         then modify' (\state -> state
-          { closureSelfReferenced = True
-          , closureSelfReferencedInDefinition =
-              closureSelfReferencedInDefinition state || inDefinition
-          })
+          { closureSelfReferenced = True })
         else pure ()
-      pure (activeReferenceExpression reference)
+      pure (Just (activeReferenceExpression reference))
     Nothing -> do
       collected <- closureCollected <$> get
       case [ ()
-           | (key, _, _) <- collected
+           | (key, _) <- collected
            , key == dependencyKey dependency
            ] of
-        _ : _ -> pure (dependencyReference (dependencyAddress dependency))
+        _ : _ -> pure Nothing
         [] -> do
-          let address = dependencyAddress dependency
-              key = dependencyKey dependency
-              reference = dependencyReference address
-              pending =
-                ( key
-                , address
-                , dependencyDeclaration dependency
-                )
+          let key = dependencyKey dependency
+              declaration = dependencyDeclaration dependency
+              pending = (key, declaration)
+              reference = declarationReference declaration
           modify' (\state -> state
             { closureCollected = collected <> [pending] })
-          value <- rewrite mode True
+          value <- rewrite
             ((key, ActiveReference reference False) : active)
             (dependencyResolver dependency)
             []
@@ -265,106 +235,28 @@ collectDependency mode inDefinition active dependency =
                 [ if existingKey == key
                     then
                       ( existingKey
-                      , existingAddress
                       , dependentDeclarationWithImplementation value declaration
                       )
                     else entry
-                | entry@(existingKey, existingAddress, declaration) <- transitive
+                | entry@(existingKey, _) <- transitive
                 ]
             }
-          pure reference
+          pure Nothing
 
-dependencyReference :: DependencyAddress -> Expression
-dependencyReference (DependencyAddress []) =
-  IdentifierReference
-    (SimpleIdentifierString [privateIdentifierPrefixCharacter])
-dependencyReference (DependencyAddress (root : fields)) =
-  foldl namedScopeAccess rootReference fields
-  where
-    privateRoot@(SimpleIdentifierString name) = prependIdentifier root
-    rootReference
-      | isIdentifierValue name = IdentifierReference privateRoot
-      | otherwise = namedScopeAccess
-          (contextualAccess ContextualThis)
-          privateRoot
+declarationReference
+  :: DependentDeclaration Expression Expression
+  -> Expression
+declarationReference declaration = case bindingNames
+    (DeclarationExpression declaration) of
+  name : _ -> IdentifierReference (SimpleIdentifierString name)
+  [] -> contextualAccess ContextualThis
 
-namedScopeAccess :: Expression -> SimpleIdentifierString -> Expression
-namedScopeAccess source name =
-  ScopedExpression source (IdentifierReference name)
-
-prependIdentifier :: SimpleIdentifierString -> SimpleIdentifierString
-prependIdentifier (SimpleIdentifierString name) = SimpleIdentifierString
-  (privateIdentifierPrefixCharacter : name)
-
--- Captured declarations are grouped by their structural origin. Only the
--- declaration entering the closure gets translated by the injective @_@
--- prefix; members retain their names inside a recreated scope.
-dependencyDefinitions :: Collected -> [DependentDeclaration Expression]
-dependencyDefinitions = scopeDefinitions True
-
-scopeDefinitions :: Bool -> Collected -> [DependentDeclaration Expression]
-scopeDefinitions prefixHere collected =
-  directDefinitions <> map childDefinition childNames
-  where
-    directDefinitions =
-      [ capturedDeclaration prefixHere name declaration
-      | (_, DependencyAddress [name], declaration) <- collected
-      ]
-    childNames = nub
-      [ name
-      | (_, DependencyAddress (name : _ : _), _) <- collected
-      ]
-    childDefinition name = DependentDeclaration
-      (literalIdentifierExpression renderedName)
-      [DeclarationLet] childScope
-      where
-        renderedName = if prefixHere then prependIdentifier name else name
-        childScope = Begin
-          (scopeDefinitions False
-            [ (key, DependencyAddress remaining, declaration)
-            | (key, DependencyAddress (first : remaining), declaration)
-                <- collected
-            , first == name
-            ])
-          (contextualAccess ContextualThis)
-
-capturedDeclaration
-  :: Bool
-  -> SimpleIdentifierString
-  -> DependentDeclaration Expression
-  -> DependentDeclaration Expression
-capturedDeclaration prefixHere _ declaration =
-  translated
-  where
-    eager = declaration
-      { dependentDeclarationModifierApplications =
-          ensureModifier DeclarationLet
-            (dependentDeclarationModifierApplications declaration)
-      }
-    translated
-      | prefixHere = prependDependentDeclarationName "_" eager
-      | otherwise = eager
-    ensureModifier modifier applications
-      | modifier `elem` applications = applications
-      | otherwise = applications <> [modifier]
+dependencyDefinitions :: Collected -> [DependentDeclaration Expression Expression]
+dependencyDefinitions = map snd
 
 contextualBoundDepth :: ContextualRole -> [BoundName] -> Natural
 contextualBoundDepth role =
   fromIntegral . length . filter (== ContextualBound role)
-
--- A retained begin block is itself a singleton type.  Selecting the result
--- from an ordered pair outside that block recovers the yielded value's own
--- type family while keeping the recursive lexical scope executable.  The
--- leading value keeps the sequence explicit through source normalization;
--- semicolon sequencing preserves a map-valued result as one member.
-transparentDependencyBlock
-  :: [DependentDeclaration Expression]
-  -> Expression
-  -> Expression
-transparentDependencyBlock definitions result =
-  MapAccess
-    (Begin definitions (MapSequence [EllipsisNatural 0, result]))
-    (EllipsisNatural 1)
 
 referencePath :: Expression -> Maybe DependencyPath
 referencePath
@@ -411,7 +303,7 @@ parameterNames value
       optionalIdentifierExpression value = bindingNames named
 parameterNames value = concatMap parameterNames (expressionChildren value)
 
-declarationBindingNames :: DependentDeclaration Expression -> [String]
+declarationBindingNames :: DependentDeclaration Expression Expression -> [String]
 declarationBindingNames declaration =
   maybe [] (pure . simpleIdentifierStringText)
     (literalIdentifierName (dependentDeclarationHead declaration))

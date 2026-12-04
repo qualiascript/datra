@@ -85,14 +85,10 @@ data TemplateComposition value
   | TemplateOptional (TemplateComposition value)
 
 newtype ParsedLiteralTemplate = ParsedLiteralTemplate
-  { parsedLiteralTemplateBody
-      :: TemplateComposition ParsedTemplateSequence
-  }
+  (TemplateComposition ParsedTemplateSequence)
 
 newtype ParsedTemplateSequence = ParsedTemplateSequence
-  { parsedTemplateParts
-      :: NonEmpty (TemplateComposition ParsedTemplateAtom)
-  }
+  (NonEmpty (TemplateComposition ParsedTemplateAtom))
 
 data ParsedTemplateAtom
   = ParsedTemplateLiteral String
@@ -131,7 +127,7 @@ literalTemplateFederation template = do
       [] -> Nothing
       [StringTemplateInterpolation literal@(AsciiStringLiteral _)] ->
         Just literal
-      compact -> Just (StringTemplate compact)
+      first : remaining -> Just (StringTemplate (first :| remaining))
 
     coalesceLiterals = foldr prepend []
     prepend
@@ -185,6 +181,11 @@ data ParsedStringTemplatePart
   = ParsedStringTemplateCharacter Char
   | ParsedStringTemplateInterpolation
       (StringTemplateInterpolation Expression)
+
+data CollectedStringTemplate
+  = CollectedStringLiteral [StringTemplateInterpolation Expression]
+  | CollectedInterpolatedTemplate
+      (NonEmpty (StringTemplateInterpolation Expression))
 
 standardStringToken :: Ord error => Parser error String
 standardStringToken = parsedLiteralText <$> quotedStringParts Nothing
@@ -411,28 +412,43 @@ quotedStringParts interpolation =
 
 buildStringTemplate :: [ParsedStringTemplatePart] -> Expression
 buildStringTemplate parsedParts =
-  case foldr collect ([], False) parsedParts of
-    (parts, False) -> AsciiStringLiteral
+  case foldr collect (CollectedStringLiteral []) parsedParts of
+    CollectedStringLiteral parts -> AsciiStringLiteral
       (concat
         [ value
         | StringTemplateInterpolation (AsciiStringLiteral value) <- parts
         ])
-    (parts, True) -> StringTemplate parts
+    CollectedInterpolatedTemplate parts -> StringTemplate parts
   where
-    collect (ParsedStringTemplateCharacter character) (parts, hasHole) =
+    collect (ParsedStringTemplateCharacter character)
+        (CollectedStringLiteral parts) =
+      CollectedStringLiteral (prependCharacter character parts)
+    collect (ParsedStringTemplateCharacter character)
+        (CollectedInterpolatedTemplate (first :| remaining)) =
+      CollectedInterpolatedTemplate
+        (case first of
+          StringTemplateInterpolation (AsciiStringLiteral value) ->
+            StringTemplateInterpolation
+              (AsciiStringLiteral (character : value)) :| remaining
+          _ ->
+            StringTemplateInterpolation
+              (AsciiStringLiteral [character]) :| (first : remaining))
+    collect (ParsedStringTemplateInterpolation interpolation)
+        (CollectedStringLiteral parts) =
+      CollectedInterpolatedTemplate (interpolation :| parts)
+    collect (ParsedStringTemplateInterpolation interpolation)
+        (CollectedInterpolatedTemplate (first :| remaining)) =
+      CollectedInterpolatedTemplate
+        (interpolation :| (first : remaining))
+
+    prependCharacter character parts =
       case parts of
         StringTemplateInterpolation (AsciiStringLiteral value) : remaining ->
-          ( StringTemplateInterpolation
-              (AsciiStringLiteral (character : value)) : remaining
-          , hasHole
-          )
+          StringTemplateInterpolation
+            (AsciiStringLiteral (character : value)) : remaining
         _ ->
-          ( StringTemplateInterpolation
-              (AsciiStringLiteral [character]) : parts
-          , hasHole
-          )
-    collect (ParsedStringTemplateInterpolation interpolation) (parts, _) =
-      (interpolation : parts, True)
+          StringTemplateInterpolation
+            (AsciiStringLiteral [character]) : parts
 
 parsedLiteralText :: [ParsedStringTemplatePart] -> String
 parsedLiteralText parts =

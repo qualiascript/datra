@@ -34,6 +34,7 @@ import DatraLanguage.ConcreteSyntax
   )
 import DatraLanguage.AST.Reserved qualified as Reserved
 import DatraLanguage.Identifier (isIdentifierCharacter, isIdentifierValue)
+import Data.List.NonEmpty qualified as NonEmpty
 import Numeric (showHex)
 import Numeric.Natural (Natural)
 import Prettyprinter
@@ -64,7 +65,7 @@ prettyOperator (AsciiStringValue value) =
 prettyOperator NothingValue =
   pretty (Reserved.reservedSymbolIdentifierString Reserved.NothingSymbol)
 prettyOperator (StringTemplateValue parts) =
-  pretty (renderOperatorStringTemplate parts)
+  pretty (renderOperatorStringTemplate (NonEmpty.toList parts))
 prettyOperator (IdentifierExpressionValue operand) =
   prettyFormFor IdentifierExpressionOperator [prettyOperator operand]
 prettyOperator EmptyMap = pretty
@@ -170,8 +171,6 @@ prettyOperator (GenericIntroductionValue introduction) =
     (pretty (genericPolaritySymbol
       (genericArgumentPolarity introduction))
       : prettyGenericArgument introduction)
-prettyOperator (InModuleValue path value) = prettyCanonicalForm InModuleForm
-  [pretty (renderAsciiStringLiteral path), prettyOperator value]
 prettyOperator (FunctionTypeValue generics input output) =
   prettyFormFor FunctionTypeOperator
     (genericPrefix <> [prettyOperator input, prettyOperator output])
@@ -188,11 +187,6 @@ prettyOperator (FunctionBodyValue bindings result) =
 prettyOperator (FunctionApplicationValue function input) = prettyBinary ApplicationOperator function input
 prettyOperator (DeclarationValue declaration) =
   prettyDeclaration declaration
-prettyOperator (BeginValue bindings result) =
-  prettyWordForm Reserved.BeginWord
-    [ prettyCanonicalForm BindingsForm (map prettyDeclaration bindings)
-    , prettyOperator result
-    ]
 prettyOperator (IdentifierReferenceValue (SimpleIdentifierString name)) =
   prettyCanonicalForm IdentifierReferenceForm
     [pretty (renderAsciiStringLiteral name)]
@@ -211,11 +205,6 @@ prettyOperator (Concatenate left right) =
 prettyOperator (ScopedExpressionValue source body) =
   prettyForm (operatorCanonicalSymbol ScopeAccessOperator)
     [prettyOperator source, prettyOperator body]
-prettyOperator (WithScopesValue sources body) =
-  prettyCanonicalForm WithScopesForm
-    [ prettyCanonicalForm ArgumentativeMapForm (map prettyOperator sources)
-    , prettyOperator body
-    ]
 prettyOperator (Access left right) =
   prettyBinary AccessOperator left right
 prettyOperator
@@ -244,7 +233,7 @@ prettyDependentArgumentName
 prettyDependentArgumentName = prettyOperator . identifierHeadValue
 
 prettyDeclaration
-  :: DependentDeclaration OperatorExpression
+  :: DependentDeclaration OperatorExpression OperatorExpression
   -> Doc annotation
 prettyDeclaration declaration =
   applyLet (applyDefinition (applyCanonical base))

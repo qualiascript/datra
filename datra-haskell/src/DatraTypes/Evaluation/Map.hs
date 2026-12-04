@@ -115,6 +115,7 @@ makeProductMap productForm preserveSingleton cardinality values productFederatio
               && atlasMapFederationExpressionIsSingleton federation
           then TotalInterpretedMap
           else NonTotalInterpretedMap)
+        DefinedInterpretedMapLength
         semantics)
 
 concatenateValues
@@ -254,6 +255,7 @@ concatenateProjectedValues left right = do
                 && atlasMapFederationExpressionIsSingleton federation
             then TotalInterpretedMap
             else NonTotalInterpretedMap)
+          DefinedInterpretedMapLength
           valueSemantics
       ordinaryResult =
         makeResult resultMap (resultFederation resultMap) finalSemantics
@@ -357,8 +359,6 @@ preservesConcatenationBoundary value =
     _ -> False
 
 semanticsContainsRange :: ValueSemantics -> Bool
-semanticsContainsRange (PresentedSemantics _ _ semantics) =
-  semanticsContainsRange semantics
 semanticsContainsRange (NaturalRangeSemantics _ _) = True
 semanticsContainsRange (ValuedNaturalRangeSemantics _ _) = True
 semanticsContainsRange (IntegerRangeSemantics _ _) = True

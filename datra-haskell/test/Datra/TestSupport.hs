@@ -6,21 +6,40 @@ module Datra.TestSupport
   , programFailureCase
   , runExpression
   , runProgram
+  , evaluateClosedExpression
+  , evaluateClosedLocatedExpression
+  , evaluateClosedWithDeclarations
+  , evaluateWithModules
+  , executeWithModules
+  , renderInterpretedValue
   ) where
 
-import DatraLanguage.Diagnostics (Located (locatedValue))
-import DatraLanguage.Diagnostics.Application (ParseFailure)
-import DatraTypes (InterpretedValue, InterpretingError)
-import Evaluation.Expression
-  ( interpretExpressionReason
-  , interpretWithModules
+import DatraLanguage.AST (Expression)
+import Data.Bifunctor qualified as Bifunctor
+import DatraLanguage.Diagnostics
+  ( DatraError
+  , Located (..)
+  , atSourceSpan
   )
+import DatraLanguage.Diagnostics.Application (ParseFailure)
+import DatraTypes
+  ( InterpretedValue
+  , InterpretingError
+  , canonicalValueText
+  )
+import DatraTypes.Module (PreparedModules (..))
+import DatraTypes.Scope (DependentDeclarationBinding)
+import Evaluation.Expression
+  ( evaluateExpressionInScope
+  , executeExpressionInScope
+  )
+import Evaluation.Module (installPreparedModules)
+import Evaluation.Scope (extendDependentDeclarations, rootScope)
 import Interpreting.Source
   ( StandardLibraryVisibility (AllStandardLibrary)
   , emptyPreparedModules
   , parseDatraSourceLocatedWithModulesAndStandardLibraryVisibility
   )
-import Rendering (renderInterpretedValue)
 import Test.Tasty (TestName, TestTree)
 import Test.Tasty.HUnit
   ( Assertion
@@ -34,30 +53,80 @@ data SourceFailure
   | SourceEvaluationFailure InterpretingError
   deriving (Eq, Show)
 
-runExpression :: String -> Either SourceFailure InterpretedValue
+runExpression :: String -> IO (Either SourceFailure InterpretedValue)
 runExpression source = do
-  expression <- first SourceParseFailure
-    (locatedValue <$> parseDatraSourceLocatedWithModulesAndStandardLibraryVisibility
-      AllStandardLibrary emptyPreparedModules
-      "test/Datra/TestSupport.hs" ("(" <> source <> "\n)"))
-  first SourceEvaluationFailure (interpretExpressionReason expression)
+  parsed <- parseDatraSourceLocatedWithModulesAndStandardLibraryVisibility
+    AllStandardLibrary emptyPreparedModules
+    "test/Datra/TestSupport.hs" ("(" <> source <> "\n)")
+  pure $ do
+    expression <- first SourceParseFailure (locatedValue <$> parsed)
+    first SourceEvaluationFailure (evaluateClosedExpression expression)
 
-runProgram :: String -> Either SourceFailure InterpretedValue
+runProgram :: String -> IO (Either SourceFailure InterpretedValue)
 runProgram source = do
-  expression <- first SourceParseFailure
-    (locatedValue <$> parseDatraSourceLocatedWithModulesAndStandardLibraryVisibility
-      AllStandardLibrary emptyPreparedModules
-      "test/Datra/TestSupport.hs" ("(begin\n" <> source <> "\n)"))
-  first SourceEvaluationFailure
-    (interpretWithModules emptyPreparedModules expression)
+  parsed <- parseDatraSourceLocatedWithModulesAndStandardLibraryVisibility
+    AllStandardLibrary emptyPreparedModules
+    "test/Datra/TestSupport.hs" ("(begin\n" <> source <> "\n)")
+  pure $ do
+    expression <- first SourceParseFailure (locatedValue <$> parsed)
+    first SourceEvaluationFailure
+      (executeWithModules emptyPreparedModules expression)
+
+evaluateClosedExpression
+  :: Expression
+  -> Either InterpretingError InterpretedValue
+evaluateClosedExpression expression =
+  evaluateExpressionInScope rootScope expression
+
+evaluateClosedLocatedExpression
+  :: Located Expression
+  -> Either (DatraError InterpretingError) InterpretedValue
+evaluateClosedLocatedExpression (Located sourceSpan expressionValue) =
+  Bifunctor.first (atSourceSpan sourceSpan)
+    (evaluateExpressionInScope
+      rootScope
+      expressionValue)
+
+evaluateClosedWithDeclarations
+  :: [DependentDeclarationBinding]
+  -> Expression
+  -> Either InterpretingError InterpretedValue
+evaluateClosedWithDeclarations declarations expression =
+  evaluateExpressionInScope
+    (extendDependentDeclarations declarations rootScope)
+    expression
+
+evaluateWithModules
+  :: PreparedModules
+  -> Expression
+  -> Either InterpretingError InterpretedValue
+evaluateWithModules modules expression = do
+  evaluateExpressionInScope
+    (installPreparedModules modules rootScope) expression
+
+executeWithModules
+  :: PreparedModules
+  -> Expression
+  -> Either InterpretingError InterpretedValue
+executeWithModules modules expression = do
+  executeExpressionInScope
+    (installPreparedModules modules rootScope) expression
+
+-- Test assertions are intentionally strict: requesting presentation for an
+-- unmigrated value fails the test immediately instead of inventing text.
+renderInterpretedValue :: InterpretedValue -> String
+renderInterpretedValue value = case canonicalValueText value of
+  Right rendered -> rendered
+  Left failure -> error
+    ("test requested unavailable canonical presentation: " <> show failure)
 
 expressionCase :: TestName -> String -> String -> TestTree
 expressionCase name source expected =
-  testCase name (assertRendered expected (runExpression source))
+  testCase name (runExpression source >>= assertRendered expected)
 
 programCase :: TestName -> String -> String -> TestTree
 programCase name source expected =
-  testCase name (assertRendered expected (runProgram source))
+  testCase name (runProgram source >>= assertRendered expected)
 
 expressionFailureCase
   :: TestName
@@ -65,7 +134,8 @@ expressionFailureCase
   -> SourceFailure
   -> TestTree
 expressionFailureCase name source expected =
-  testCase name (assertFailureResult name expected (runExpression source))
+  testCase name
+    (runExpression source >>= assertFailureResult name expected)
 
 programFailureCase
   :: TestName
@@ -73,7 +143,8 @@ programFailureCase
   -> SourceFailure
   -> TestTree
 programFailureCase name source expected =
-  testCase name (assertFailureResult name expected (runProgram source))
+  testCase name
+    (runProgram source >>= assertFailureResult name expected)
 
 assertRendered
   :: Show failure

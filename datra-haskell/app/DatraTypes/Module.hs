@@ -4,17 +4,14 @@ module DatraTypes.Module
   , emptyPreparedModules
   , preparedModuleContains
   , StandardLibraryVisibility (..)
-  , ModuleMemberPresentation (..)
-  , ModuleExport (..)
-  , moduleExportName
+  , ModuleImportMode (..)
   ) where
 
-import DatraTypes (InterpretedValue)
-import DatraTypes.Scope (DependentDeclarationLayer)
+import DatraTypes.Scope (DependentDeclarationBinding)
 
 data PreparedModule = PreparedModule
   { preparedModuleIdentity :: FilePath
-  , preparedModuleNamespaces :: DependentDeclarationLayer
+  , preparedModuleDeclarations :: [DependentDeclarationBinding]
   }
 
 newtype PreparedModules = PreparedModules [PreparedModule]
@@ -33,12 +30,7 @@ data StandardLibraryVisibility
   | AllStandardLibrary
   deriving (Eq, Show)
 
-data ModuleMemberPresentation
-  = TransparentModuleMemberPresentation
-  | CanonicalModuleMemberPresentation
-
-data ModuleExport = ModuleExport
-  String ModuleMemberPresentation Bool InterpretedValue
-
-moduleExportName :: ModuleExport -> String
-moduleExportName (ModuleExport name _ _ _) = name
+data ModuleImportMode
+  = UnqualifiedModuleImport
+  | QualifiedModuleImport
+  deriving (Eq, Show)

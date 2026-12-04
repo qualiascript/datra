@@ -65,7 +65,7 @@ identifierNameDisjointness candidate value =
             Nothing
               | interpretedValueHasTotalMap underlying ->
                   if identifierDependencyStringFor dependency
-                      (interpretedSemanticResult underlying) == candidate
+                      (interpretedSemanticResult underlying) == Just candidate
                     then IdentifierNameOverlap
                     else IdentifierNameDisjoint
               | otherwise -> IdentifierNameDisjointnessUndecidable

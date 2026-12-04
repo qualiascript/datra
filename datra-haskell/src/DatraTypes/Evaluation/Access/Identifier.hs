@@ -12,10 +12,9 @@ import DatraOrdinal
   , omegaPower
   )
 import Evaluation.Access.Federation (requireInsertion)
-import Evaluation.Construction (makeAsciiString)
 import Evaluation.Error (InterpretingError (AccessRejected))
 import Evaluation.Identifier
-  ( identifierStringProjectionValue
+  ( identifierNameFederationFor
   )
 import Evaluation.Map (makeAtlasMap)
 import Evaluation.Value
@@ -34,6 +33,7 @@ accessDependentArgumentType
   -> Either InterpretingError InterpretedValue
 accessDependentArgumentType original identifier insertionValue = do
   insertion <- requireInsertion insertionValue
+  identifierStringValue <- identifierNameFederationFor identifier underlying
   let insertionOrderType = someSuperEllipsisInsertionOrderType insertion
   Bifunctor.first AccessRejected
     (validateAccessSelection
@@ -47,26 +47,15 @@ accessDependentArgumentType original identifier insertionValue = do
       pure (makeAtlasMap 0 [])
     Just cardinality -> do
       positions <- traverse (selectedPosition insertion) (finitePositions cardinality)
-      accessPositions positions
+      accessPositions identifierStringValue positions
   where
     underlying = evaluatedIdentifierUnderlying identifier
-    dependency = evaluatedIdentifierDependency identifier
-    identifierStringValue =
-      case dependency of
-        SimpleIdentifierDependency identifierString ->
-          makeAsciiString identifierString
-        DependentArgumentDependency _ _ ->
-          maybe
-            (identifierStringProjectionValue identifier)
-            id
-            (evaluatedIdentifierNameFederation identifier)
-
-    accessPositions [] = Right (makeAtlasMap 0 [])
-    accessPositions [position] = maybe
+    accessPositions _ [] = Right (makeAtlasMap 0 [])
+    accessPositions identifierStringValue [position] = maybe
       (Right (makeAtlasMap 0 []))
       Right
-      (valueAt position)
-    accessPositions positions
+      (valueAt identifierStringValue position)
+    accessPositions identifierStringValue positions
       | positions == map finiteOrdinal (finitePositions sourceCardinality) =
           Right original
       | otherwise =
@@ -75,10 +64,10 @@ accessDependentArgumentType original identifier insertionValue = do
               2
               [ value
               | position <- positions
-              , Just value <- [valueAt position]
+              , Just value <- [valueAt identifierStringValue position]
               ])
 
-    valueAt position
+    valueAt identifierStringValue position
       | position == finiteOrdinal 0 = Just identifierStringValue
       | position == finiteOrdinal 1 = Just underlying
       | otherwise = interpretedMapValueAt sourceMap position

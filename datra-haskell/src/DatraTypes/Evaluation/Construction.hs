@@ -13,7 +13,10 @@ module Evaluation.Construction
   ) where
 
 import Data.Char (ord)
-import DatraLanguage.AST (SimpleIdentifierString (..))
+import DatraLanguage.AST
+  ( Expression (..)
+  , SimpleIdentifierString (..)
+  )
 import DatraOrdinal (Ordinal, finiteOrdinal)
 import Evaluation.Value
 import IntegerRange.Encoding (integerSingletonInsertion)
@@ -31,7 +34,9 @@ import SuperEllipsisInsertion
   )
 
 makeNatural :: Natural -> InterpretedValue
-makeNatural = makeExplicit NaturalOrigin . finiteOrdinal
+makeNatural value =
+  withValuePresentation (ASTPresentation (EllipsisNatural value))
+    (makeExplicit NaturalOrigin (finiteOrdinal value))
 
 -- | Canonical finite signed value. Nonnegative results retain their existing
 -- natural representation; negative results use the complemented @Nat x 2@
@@ -50,12 +55,13 @@ makeInteger integer
                 (singletonMap semantics value)
                 TotalInterpretedMap
                 semantics
-        in value
+        in withValuePresentation
+          (ASTPresentation (Minus (EllipsisNatural (fromInteger (negate integer)))))
+          value
 
 -- | Construct the semantic two-page presentation of a nonempty ASCII string,
 -- or the canonical empty presentation for an empty string.
 makeAsciiString :: String -> InterpretedValue
-makeAsciiString "Nothing" = makeNothing
 makeAsciiString characters = value
   where
     characterValues =
@@ -72,26 +78,30 @@ makeAsciiString characters = value
         finalValues
         (Right . ordinalOrderedValueAt finalValues)
         [semantics]
-    value =
-      makeSingletonInterpretedValue
+    value = withValuePresentation
+      (ASTPresentation (AsciiStringLiteral characters))
+      (makeSingletonInterpretedValue
         structuralDatraType
         (AsciiStringForm characters)
         NoInsertion
         valueMap
         TotalInterpretedMap
-        semantics
+        semantics)
 
 makeIdentifierExpression :: SimpleIdentifierString -> InterpretedValue
 makeIdentifierExpression identifier@(SimpleIdentifierString name) = value
   where
     semantics = IdentifierExpressionSemantics name
-    value = makeSingletonInterpretedValue
-      structuralDatraType
-      (IdentifierExpressionForm identifier)
-      NoInsertion
-      (singletonMap semantics value)
-      TotalInterpretedMap
-      semantics
+    value = withValuePresentation
+      (ASTPresentation
+        (IdentifierExpression (IdentifierReference identifier)))
+      (makeSingletonInterpretedValue
+        structuralDatraType
+        (IdentifierExpressionForm identifier)
+        NoInsertion
+        (singletonMap semantics value)
+        TotalInterpretedMap
+        semantics)
 
 makeExplicit :: ExplicitOrigin -> Ordinal -> InterpretedValue
 makeExplicit origin = explicitInterpretedValue . makeExplicitValue origin
@@ -147,8 +157,8 @@ makeFormulation level = value
 -- retaining a distinct tag. Typing can therefore require @*@ to match only
 -- @*@, while overload resolution can interpret it as an omitted slot.
 makeSkip :: InterpretedValue
-makeSkip =
-  makeInterpretedValue
+makeSkip = withValuePresentation (ASTPresentation Skip)
+  (makeInterpretedValue
     (interpretedDatraType payload)
     (SkipForm payload)
     (interpretedInsertionCapability payload)
@@ -157,7 +167,8 @@ makeSkip =
       })
     (interpretedAtlasMapFederation payload)
     TotalInterpretedMap
-    semantics
+    IndeterminateInterpretedMapLength
+    semantics)
   where
     payload = makeFormulation 0
     semantics = SkipSemantics (interpretedSemantics payload)
@@ -185,18 +196,12 @@ mapFromInsertion insertion components =
 makeNothing :: InterpretedValue
 makeNothing = value
   where
-    unitSemantics = MapSemantics 0 []
-    semantics =
-      DependentArgumentTypeSemantics
-        (SimpleIdentifierDependency "Nothing")
-        unitSemantics
-        True
-        True
-    value =
-      makeSingletonInterpretedValue
+    semantics = OptionalAbsentSemantics
+    value = withValuePresentation (ASTPresentation NothingLiteral)
+      (makeSingletonInterpretedValue
         structuralDatraType
         NothingForm
         NoInsertion
         emptyInterpretedMap
         TotalInterpretedMap
-        semantics
+        semantics)

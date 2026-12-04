@@ -13,7 +13,7 @@ module DatraLanguage.Diagnostics.Locales.Romanian
   ) where
 
 import DatraLanguage.Diagnostics
-  ( LocalizedMessage (LocalizedMessage)
+  ( LocalizedMessage (..)
   , renderDatraErrorWith
   )
 import DatraLanguage.Diagnostics.Application
@@ -123,9 +123,6 @@ localizeSyntaxRewriteFailure :: SyntaxRewriteFailure -> LocalizedMessage
 localizeSyntaxRewriteFailure failure = case failure of
   AmbiguousBareSkipApplication ->
     LocalizedMessage "aplicarea simplă de omitere este ambiguă" []
-  AmbiguousStrictSyntaxImport expressionValue ->
-    LocalizedMessage "declarațiile importate strict sunt ambigue"
-      ["expresie: " <> renderSourceExpression expressionValue]
   RewriteStackExhausted ->
     LocalizedMessage "stiva de rescriere sintactică s-a epuizat înainte de finalizare" []
   OverlappingDependentDeclarations earlier later ->
@@ -133,17 +130,22 @@ localizeSyntaxRewriteFailure failure = case failure of
       [ "declarația anterioară: " <> earlier
       , "declarația ulterioară: " <> later
       ]
-  NonInjectiveDependentDeclaration declaration ->
-    LocalizedMessage "declarația dependentă nu este injectivă"
-      ["declarație: " <> declaration]
   InvalidDependentDeclarationModifiers written correct ->
     LocalizedMessage "modificatorii declarației sunt nevalizi"
       [ "modificatori scriși: " <> unwords written
       , "modificatori corecți: " <> unwords correct
       ]
-  ExpectedDependentDeclaration expressionValue ->
-    LocalizedMessage "operația nu are efect în interiorul blocului"
-      ["expresie: " <> renderSourceExpression expressionValue]
+  ScopedSourceOpenFailed expressionValue sourceFailure ->
+    let nested = localizeInterpretingError sourceFailure
+    in LocalizedMessage "sursa domeniului nu a putut fi deschisă"
+      ( [ "sursă: " <> renderSourceExpression expressionValue
+        , "motiv: " <> localizedSummary nested
+        ] <> localizedDetails nested
+      )
+  SyntaxPresentationFailed sourceFailure ->
+    let nested = localizeInterpretingError sourceFailure
+    in LocalizedMessage "prezentarea diagnosticului sintactic a eșuat"
+      (localizedSummary nested : localizedDetails nested)
   RejectedSyntaxCandidates attempts ->
     LocalizedMessage "candidații sintactici au fost respinși de tipizare"
       (map (renderDatraErrorWith localizeCandidateRejectionReport) attempts)
@@ -201,6 +203,13 @@ localizeInterpretingError reason =
     ModuleEvaluationFailed failure -> localizeModuleFailure failure
     ExpectedPrimitiveType ->
       LocalizedMessage "valoarea nu aparține tipului primitiv necesar" []
+    ExpectedExpressionBlock actual ->
+      LocalizedMessage "execuția necesită un bloc de expresii"
+        ["tipul efectiv al valorii: " <> valueKind actual]
+    TemporaryCanonicalPresentationUnavailable actual ->
+      LocalizedMessage
+        "prezentarea canonică este indisponibilă temporar în timpul migrării"
+        ["tipul efectiv al valorii: " <> valueKind actual]
     OverloadError failure ->
       LocalizedMessage "supraîncărcarea a eșuat" [overloadFailure failure]
     OperationHasNoEffect ->
@@ -215,10 +224,6 @@ localizeInterpretingError reason =
     InconsistentShadowing name ->
       LocalizedMessage
         "ascunderea identificatorului nu este consecventă cu legarea existentă"
-        ["identificator: " <> name]
-    LetBindingCannotShadowConsistentIdentifier name ->
-      LocalizedMessage
-        "o legare let nu poate ascunde un identificator cu ascundere consecventă"
         ["identificator: " <> name]
     UnknownIdentifier name ->
       LocalizedMessage "identificatorul nu este disponibil în acest domeniu" ["identificator: " <> name]
@@ -252,10 +257,12 @@ localizeInterpretingError reason =
       LocalizedMessage
         "exponentul trebuie să fie o valoare naturală"
         ["tipul efectiv al valorii: " <> valueKind actual]
-    IndeterminateInfinityOperation operator ->
+    IndeterminateInfinityOperation left right ->
       LocalizedMessage
         "operația este nedeterminată pentru acești operanzi infiniți"
-        ["operator: " <> operator]
+        [ "operand stâng: " <> left
+        , "operand drept: " <> right
+        ]
     ExpectedInsertionOperand actual ->
       LocalizedMessage
         ( "operandul drept al accesării hărții trebuie să definească "
@@ -326,14 +333,10 @@ localizeInterpretingError reason =
       LocalizedMessage
         "compilatorul nu poate decide această operație pe federații"
         ["operația: " <> federationOperation operation]
-    NonInjectiveStringInterpolation ->
+    InjectiveValueConstructionNotImplemented ->
       LocalizedMessage
-        "interpolare de șir neinjectivă"
-        ["valori distincte din interpolare pot avea aceeași formă de șir"]
-    NoCanonicalStringConversion ->
-      LocalizedMessage
-        "valoarea nu are o conversie canonică în șir"
-        ["sunt acceptate doar conversii în șir injective și reversibile"]
+        "construcția valorilor injective nu este implementată"
+        ["declarațiile val dependente și imaginile punctuale de șir așteaptă dovezi structurale de inserție"]
     EitherAlternativesNotDistinct ->
       LocalizedMessage
         "alternativele Either nu sunt hărți Atlas diferențiabile"
@@ -360,8 +363,6 @@ localizeInterpretingError reason =
 localizeFunctionFailure :: FunctionFailure -> LocalizedMessage
 localizeFunctionFailure failure =
   case failure of
-    HostSyntaxHookRequiresAstCaptures ->
-      LocalizedMessage "cârligul de sintaxă gazdă necesită capturi AST neevaluate" []
     MissingNativeArgument name ->
       LocalizedMessage "funcția nativă nu a primit un argument obligatoriu"
         ["argument: " <> name]
@@ -423,25 +424,13 @@ localizeModuleFailure failure =
     StandardLibraryParseFailure path message ->
       LocalizedMessage "biblioteca standard nu a putut fi analizată"
         ["cale: " <> path, message]
-    StandardLibraryRequiresDeclarationBlock path ->
-      LocalizedMessage "biblioteca standard trebuie să conțină un bloc de declarații"
-        ["cale: " <> path]
-    ModuleRequiresBlock ->
-      LocalizedMessage "modulul trebuie să se reducă la un bloc" []
     ModuleRequiresIdentifierBinderFederation ->
       LocalizedMessage
         "modulul trebuie să producă o federație de identificatori"
         ["folosiți yield Nume : valoare sau o federație de identificatori"]
-    ModuleScopeRequiresTotalMapOfSimpleIdentifierTypes ->
-      LocalizedMessage
-        "domeniul modulului necesită o hartă totală de tipuri de identificator simplu" []
     ModuleRequiresNamedExports ->
       LocalizedMessage "modulul trebuie să producă un domeniu sau o hartă denumită"
         ["folosiți yield this pentru a exporta domeniul"]
-    ModuleExportRequiresIdentifier ->
-      LocalizedMessage "exportul modulului trebuie să aibă un identificator" []
-    ModuleNotLoaded path ->
-      LocalizedMessage "modulul nu a fost încărcat" ["modul: " <> path]
 
 overloadFailure :: OverloadFailure -> String
 overloadFailure failure =
@@ -469,6 +458,7 @@ federationOperation AtlasMapFederationSubfederation = "subfederație"
 
 valueKind :: InterpretedValueKind -> String
 valueKind FunctionValueKind = "function"
+valueKind ExpressionBlockValueKind = "bloc de expresii"
 valueKind NaturalValueKind = "număr natural"
 valueKind IntegerValueKind = "număr întreg"
 valueKind BooleanValueKind = "boolean"

@@ -110,19 +110,16 @@ astForm :: Parser Expression
 astForm =
   between (astDelimiter OpenParenthesis) (astDelimiter CloseParenthesis)
     (choice
-      [ InModule <$> (astCanonicalForm InModuleForm *> astString) <*> astExpression
-      , astUnaryForm FunctionForm Fun
+      [ astUnaryForm FunctionForm Fun
       , astGenericIntroduction
       , astFunctionType
       , astBlock Reserved.DoWord FunctionBody
       , astSequence
       , ArgumentativeMap <$>
           (astCanonicalForm ArgumentativeMapForm *> many astExpression)
-      , astWithScopes
       , astNaturalRangeExpression
       , astDependentArgument AST.AssignmentOperator (Just ())
       , astDependentArgument AST.DependentArgumentTypeOperator Nothing
-      , astBlock Reserved.BeginWord Begin
       , astDeclarationModifier AST.LetOperator DeclarationLet
       , astDeclarationModifier AST.DefOperator DeclarationDef
       , astDeclarationModifier AST.ValOperator DeclarationVal
@@ -135,15 +132,6 @@ astForm =
       , try astRegisteredBinary
       , astRegisteredUnary
       ])
-
-astWithScopes :: Parser Expression
-astWithScopes = do
-  _ <- astCanonicalForm WithScopesForm
-  sources <- between
-    (astDelimiter OpenParenthesis)
-    (astDelimiter CloseParenthesis)
-    (astCanonicalForm ArgumentativeMapForm *> many astExpression)
-  WithScopes sources <$> astExpression
 
 astGenericIntroduction :: Parser Expression
 astGenericIntroduction = do
@@ -236,7 +224,7 @@ astConditional = do
 
 astBlock
   :: Reserved.ReservedWord
-  -> ([DependentDeclaration Expression] -> Expression -> Expression)
+  -> ([DependentDeclaration Expression Expression] -> Expression -> Expression)
   -> Parser Expression
 astBlock blockWord construct = do
   _ <- astReservedWord blockWord

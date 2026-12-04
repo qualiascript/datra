@@ -53,12 +53,11 @@ data CandidateRejectionReport = CandidateRejectionReport
 
 data SyntaxRewriteFailure
   = AmbiguousBareSkipApplication
-  | AmbiguousStrictSyntaxImport Expression
   | RewriteStackExhausted
   | OverlappingDependentDeclarations String String
-  | NonInjectiveDependentDeclaration String
   | InvalidDependentDeclarationModifiers [String] [String]
-  | ExpectedDependentDeclaration Expression
+  | ScopedSourceOpenFailed Expression InterpretingError
+  | SyntaxPresentationFailed InterpretingError
   | RejectedSyntaxCandidates [DatraError CandidateRejectionReport]
   deriving (Eq, Show)
 

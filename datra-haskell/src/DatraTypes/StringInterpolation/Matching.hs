@@ -3,10 +3,8 @@
 -- shared after a match has been produced.
 module StringInterpolation.Matching
   ( ExpressionParser (..)
-  , SyntaxMatch (..)
   , DeclarativeMatch (..)
-  , enumerateSyntaxRulesSelections
-  , enumerateSyntaxRuleSelections
+  , enumerateDeclarativeMatcherSelections
   ) where
 
 import Data.Functor.Identity (runIdentity)
@@ -17,15 +15,12 @@ import DatraLanguage.Application
   )
 import DatraLanguage.AST
   ( Expression (..) )
-import DatraLanguage.AST.Source (renderSourceExpression)
+import DatraLanguage.AST.Source (renderLogicalSourceExpression)
 import StringInterpolation
   ( DeclarativeMatcherPlan (..)
-  , DeclarativeCapture (..)
   , IdentifierApplicationPattern (..)
   , LiteralExpressionPattern (..)
   , LiteralExpressionPatternPart (..)
-  , StringExpression (..)
-  , SyntaxRule (..)
   , TemplateSelection (..)
   )
 import StringInterpolation.Exact (matchExactSegments)
@@ -34,58 +29,36 @@ newtype ExpressionParser = ExpressionParser
   { parseExpressionText :: String -> Maybe Expression
   }
 
-data SyntaxMatch = SyntaxMatch
-  { syntaxMatchRule :: SyntaxRule
-  , syntaxMatchSelection :: TemplateSelection Expression Expression
-  , syntaxMatchRemaining :: [Expression]
-  }
-
 -- | The common result produced only after one concrete matcher mode succeeds.
 -- Capture membership and generic inference have not yet run.
-data DeclarativeMatch = DeclarativeMatch
-  { declarativeMatchRule :: SyntaxRule
-  , declarativeMatchSelection
+data DeclarativeMatch capture = DeclarativeMatch
+  { declarativeMatchSelection
       :: TemplateSelection Expression Expression
   , declarativeMatchCaptures
-      :: [(DeclarativeCapture, Expression)]
+      :: [(capture, Expression)]
   , declarativeMatchRemaining :: [Expression]
   }
 
-enumerateSyntaxRuleSelections
+enumerateDeclarativeMatcherSelections
   :: ExpressionParser
-  -> SyntaxRule
+  -> DeclarativeMatcherPlan capture
   -> Expression
-  -> [DeclarativeMatch]
-enumerateSyntaxRuleSelections parser rule =
-  enumerateSyntaxRulesSelections parser [rule]
-
-enumerateSyntaxRulesSelections
-  :: ExpressionParser
-  -> [SyntaxRule]
-  -> Expression
-  -> [DeclarativeMatch]
-enumerateSyntaxRulesSelections parser rules expressionValue =
-  concatMap matchesRule rules
-  where
-    matchesRule rule = case declarativeMatcherPlan rule of
-      IdentifierApplicationMatcher patternValue ->
-        matchIdentifierApplication rule patternValue expressionValue
-      LiteralExpressionMatcher patternValue ->
-        matchLiteralExpression parser rule patternValue expressionValue
+  -> [DeclarativeMatch capture]
+enumerateDeclarativeMatcherSelections parser matcher expressionValue =
+  case matcher of
+    IdentifierApplicationMatcher patternValue ->
+      matchIdentifierApplication patternValue expressionValue
+    LiteralExpressionMatcher patternValue ->
+      matchLiteralExpression parser patternValue expressionValue
 
 matchIdentifierApplication
-  :: SyntaxRule
-  -> IdentifierApplicationPattern
+  :: IdentifierApplicationPattern capture
   -> Expression
-  -> [DeclarativeMatch]
-matchIdentifierApplication rule patternValue expressionValue =
-  [ DeclarativeMatch rule
+  -> [DeclarativeMatch capture]
+matchIdentifierApplication patternValue expressionValue =
+  [ DeclarativeMatch
       (TemplateSelection selected [captured])
-      [ ( StringExpressionCapture
-            (identifierApplicationOperand patternValue)
-        , captured
-        )
-      ]
+      [(identifierApplicationOperand patternValue, captured)]
       remaining
   | (selected, remaining) <- applicationSelections expressionValue
   , actualHead : operands <- [rawApplicationPhrase selected]
@@ -97,37 +70,36 @@ matchIdentifierApplication rule patternValue expressionValue =
 
 matchLiteralExpression
   :: ExpressionParser
-  -> SyntaxRule
-  -> LiteralExpressionPattern (StringExpression Expression)
+  -> LiteralExpressionPattern capture
   -> Expression
-  -> [DeclarativeMatch]
-matchLiteralExpression parser rule patternValue expressionValue =
-  [ declarativeMatch rule selected captures remaining
+  -> [DeclarativeMatch capture]
+matchLiteralExpression parser patternValue expressionValue =
+  [ declarativeMatch selected captures remaining
   | (selected, remaining) <- applicationSelections expressionValue
   , captures <- literalExpressionCaptures parser patternValue selected
   ]
 
 declarativeMatch
-  :: SyntaxRule
-  -> Expression
-  -> [(DeclarativeCapture, Expression)]
+  :: Expression
+  -> [(capture, Expression)]
   -> [Expression]
-  -> DeclarativeMatch
-declarativeMatch rule selected captures remaining = DeclarativeMatch rule
+  -> DeclarativeMatch capture
+declarativeMatch selected captures remaining = DeclarativeMatch
   (TemplateSelection selected (map snd captures)) captures remaining
 
 literalExpressionCaptures
   :: ExpressionParser
-  -> LiteralExpressionPattern (StringExpression Expression)
+  -> LiteralExpressionPattern capture
   -> Expression
-  -> [[(DeclarativeCapture, Expression)]]
+  -> [[(capture, Expression)]]
 literalExpressionCaptures _
     (LiteralExpressionPattern [LiteralExpressionPatternCapture kind]) source =
-  [[(StringExpressionCapture kind, source)]]
+  [[(kind, source)]]
 literalExpressionCaptures parser (LiteralExpressionPattern parts) source =
-  [ zip (map StringExpressionCapture captureKinds) selected
+  [ zip captureKinds selected
   | selected <- runIdentity
-      (matchExactSegments view decode parts (renderSourceExpression source))
+      (matchExactSegments view decode parts
+        (renderLogicalSourceExpression source))
   ]
   where
     captureKinds =
@@ -135,27 +107,20 @@ literalExpressionCaptures parser (LiteralExpressionPattern parts) source =
       | LiteralExpressionPatternCapture kind <- parts
       ]
     view partValue = case partValue of
-      LiteralExpressionPatternLiteral literal -> Right literal
+      LiteralExpressionPatternLiteral literal ->
+        Right literal
       LiteralExpressionPatternCapture capture -> Left capture
     decode = decodeCapture parser
 
 decodeCapture
   :: Applicative f
   => ExpressionParser
-  -> StringExpression Expression
+  -> capture
   -> String
   -> f [Expression]
-decodeCapture parser kind captured = pure (captureExpressions kind captured)
+decodeCapture parser _ captured = pure (captureExpressions captured)
   where
-    captureExpressions selectedKind sourceText = case selectedKind of
-      LiteralString {} -> []
-      ExpressionString {} -> parsed
-      BlockString {} -> parsed
-      FunctionBodyString {} -> parsed
-      DeclarationString {} -> parsed
-      DependentArgumentString {} -> parsed
-      IdentifierExpressionString {} -> parsed
-      ValueString {} -> parsed
+    captureExpressions sourceText = parsed
       where
         parsed = case parseExpressionText parser sourceText of
           Just expressionValue -> [expressionValue]
