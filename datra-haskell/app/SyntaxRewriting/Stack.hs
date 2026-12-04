@@ -16,7 +16,7 @@ import DatraLanguage.AST
 import DatraLanguage.AST.Syntax ((<:>))
 import DatraLanguage.Application
   ( rawApplicationPhrase, splitApplicationLine, unresolvedApplicationFrom )
-import DatraLanguage.DependentDeclaration (dependentDeclarationCandidate)
+import DatraLanguage.DependentDeclaration (dependentDeclaration, dependentDeclarationCandidate)
 import StringInterpolation (DeclarativeCapture)
 import DatraTypes
   ( InterpretedValue )
@@ -33,6 +33,7 @@ import Evaluation.Scope.DependentDeclarations
   )
 import SyntaxRewriting.Candidates
   ( advanceCandidateFrameWith, initialCandidateFrame )
+import SyntaxRewriting.Capture (bindDeclarationCaptureParameters)
 import SyntaxRewriting.Types
   ( ApplicationStep (..)
   , CapturePreparation (..)
@@ -74,7 +75,8 @@ data RewriteStackOperations failure = RewriteStackOperations
   , stackEnumerateOperandCandidates
       :: Scope -> Expression -> [StructuralCandidate]
   , stackPrepareCapture
-      :: DeclarativeCapture
+      :: Scope
+      -> DeclarativeCapture
       -> Maybe InterpretedValue
       -> Expression
       -> CapturePreparation
@@ -293,7 +295,7 @@ runRewriteStack operations initialEnvironment source =
               continuation = candidateContinuationScope
                 (candidateFrameContinuation frame)
               progress = advanceCandidateFrameWith
-                (stackPrepareCapture operations)
+                (stackPrepareCapture operations continuation)
                 (stackExpectedHole operations continuation candidate)
                 candidate frame
           in case progress of
@@ -385,9 +387,8 @@ runRewriteStack operations initialEnvironment source =
                 selectedFallback
           in case stackDecideCandidate operations candidateEnvironment
               selected of
-            CandidateAccepted returnType ->
-              commitAcceptedCandidate nodeId search selected
-                returnType stack machine
+            CandidateAccepted ->
+              commitAcceptedCandidate nodeId search selected stack machine
             CandidateHeld nextBlockers nextFallback
               | null nextBlockers -> rejectHeldCandidate nodeId
                   (held nextFallback []) stack machine
@@ -399,12 +400,9 @@ runRewriteStack operations initialEnvironment source =
             CandidateRefuted details -> rejectHeldCandidate nodeId
               (held details []) stack machine
 
-    commitAcceptedCandidate nodeId search selected returnType stack
-        machine = do
+    commitAcceptedCandidate nodeId search selected stack machine = do
       let environment = candidateContinuationScope
             (selectedContinuation selected)
-          accepted = selected
-            { selectedReturnObservation = SemanticProved returnType }
           withAcceptedEnvironment = updateNode nodeId
             (\node -> node
               { rewriteNodeEnvironment = environment
@@ -412,8 +410,8 @@ runRewriteStack operations initialEnvironment source =
               })
             (unregisterNode nodeId machine)
       result <- stackFinalizeOrdinary operations environment
-        (selectedExpression accepted) (Just (selectedReturnObservation accepted))
-      let prefix = result { rewriteResultSelection = Just accepted }
+        (selectedExpression selected) (Just (selectedReturnObservation selected))
+      let prefix = result { rewriteResultSelection = Just selected }
       case candidateSearchPurpose search of
         SelectOperand -> finishNode nodeId prefix stack withAcceptedEnvironment
         RewritePhrase -> continueAcceptedPhrase nodeId prefix
@@ -564,6 +562,11 @@ runRewriteStack operations initialEnvironment source =
       in (childId, waiting)
 
     ordinaryChildEnvironment environment parent cursor = case parent of
+      DeclarationExpression declaration
+        | cursor + 1 == length (rewriteChildren parent) ->
+            bindDeclarationCaptureParameters declaration environment
+      MapSpecification {} | cursor == 0, Just declaration <- dependentDeclaration parent ->
+        bindDeclarationCaptureParameters declaration environment
       MaybeThen _ _
         | cursor == 1 -> enterDependentDeclarationScope
             (scopeChildEvaluationIdentity (fromIntegral cursor) environment)

@@ -27,6 +27,8 @@ module Evaluation.Scope
   , extendOpenedDependentDeclarations
   , replaceDependentDeclarationLayer
   , dependentDeclarationByName
+  , isDeclarationCaptureParameter
+  , boundDeclarationSyntax
   , rootScope
   , scopeEvaluationIdentity
   , scopeChildEvaluationIdentity
@@ -93,9 +95,12 @@ branchesInLayer layer = concatMap (branchesOf (dependentDeclarationLayerProvider
   (dependentDeclarationLayerMembers layer)
 
 branchesOf :: Maybe Expression -> ScopedDependentDeclaration -> [ScopedDependentDeclarationBranch]
-branchesOf provider scoped = map (\branch -> ScopedDependentDeclarationBranch scoped branch provider)
-  (dependentDeclarationHeadBranches
-    (dependentDeclarationBindingHead (scopedDeclarationBinding scoped)))
+branchesOf provider scoped = case scopedDependentDeclarationImplementation scoped of
+  DeclarationCaptureParameter -> []
+  BoundDeclarationSyntax {} -> []
+  _ -> map (\branch -> ScopedDependentDeclarationBranch scoped branch provider)
+    (dependentDeclarationHeadBranches
+      (dependentDeclarationBindingHead (scopedDeclarationBinding scoped)))
 
 resolveDeclarationBranchReference
   :: DeclarationBranchReference Expression
@@ -117,7 +122,9 @@ resolveDeclarationBranchReference reference scope = find matches
         && fromIntegral (dependentDeclarationBranchOrdinal branch) == declarationReferenceBranch reference
 
 scopedDependentDeclarationScope :: ScopedDependentDeclaration -> Scope
-scopedDependentDeclarationScope = scopedDeclarationCapturedScope
+scopedDependentDeclarationScope scoped = case scopedDependentDeclarationImplementation scoped of
+  BoundDeclarationSyntax captured _ -> captured
+  _ -> scopedDeclarationCapturedScope scoped
 
 scopedDependentDeclarationFamilyScope :: ScopedDependentDeclaration -> Scope
 scopedDependentDeclarationFamilyScope = scopedDeclarationFamilyCapturedScope
@@ -128,13 +135,15 @@ scopedDependentDeclarationValue
 scopedDependentDeclarationValue scoped = case
     scopedDependentDeclarationImplementation scoped of
   SourceDependentDeclarationImplementation implementation ->
-    Just (DependentDeclaration
-      (dependentDeclarationBindingHead binding)
-      (dependentDeclarationBindingModifiers binding)
-      implementation)
+    Just (declaration implementation)
+  BoundDeclarationSyntax _ implementation -> Just (declaration implementation)
   EvaluatedDependentDeclarationImplementation _ -> Nothing
+  DeclarationCaptureParameter -> Nothing
   where
     binding = scopedDeclarationBinding scoped
+    declaration = DependentDeclaration
+      (dependentDeclarationBindingHead binding)
+      (dependentDeclarationBindingModifiers binding)
 
 scopedIdentifierBranches
   :: ScopedDependentDeclaration
@@ -168,6 +177,8 @@ scopedDependentDeclarationEvaluatedImplementation scoped = case
     scopedDependentDeclarationImplementation scoped of
   EvaluatedDependentDeclarationImplementation evaluated -> Just evaluated
   SourceDependentDeclarationImplementation _ -> Nothing
+  DeclarationCaptureParameter -> Nothing
+  BoundDeclarationSyntax {} -> Nothing
 
 scopedDependentDeclarationIsDefinition
   :: ScopedDependentDeclaration
@@ -335,6 +346,23 @@ dependentDeclarationByName name scope = firstLayer
       case dependentDeclarationCandidates name layer of
         scoped : _ -> Just scoped
         [] -> firstLayer remaining
+
+isDeclarationCaptureParameter :: Scope -> Expression -> Bool
+isDeclarationCaptureParameter scope expressionValue = case expressionValue of
+  IdentifierReference (SimpleIdentifierString name)
+    | Just scoped <- dependentDeclarationByName name scope
+    , DeclarationCaptureParameter <- scopedDependentDeclarationImplementation scoped -> True
+  SyntaxBoundary inner -> isDeclarationCaptureParameter scope inner
+  _ -> False
+
+boundDeclarationSyntax :: Scope -> Expression -> Maybe (Scope, Expression)
+boundDeclarationSyntax scope expressionValue = case expressionValue of
+  IdentifierReference (SimpleIdentifierString name)
+    | Just scoped <- dependentDeclarationByName name scope
+    , BoundDeclarationSyntax captured expression <- scopedDependentDeclarationImplementation scoped ->
+        Just (captured, expression)
+  SyntaxBoundary inner -> boundDeclarationSyntax scope inner
+  _ -> Nothing
 
 rootScope :: Scope
 rootScope = Scope

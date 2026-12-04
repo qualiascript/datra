@@ -3,6 +3,7 @@ module Evaluation.Declaration
   ( SyntaxEvaluator (..)
   , DeclarationCapture (..)
   , prepareDependentDeclarationBranchWith
+  , prepareStructuralDeclarationCapture
   , applyDeclarationValue
   , invokeDeclarationBranch
   ) where
@@ -16,11 +17,11 @@ import DatraTypes
 import DatraTypes.Declaration (PreparedDependentDeclaration (..))
 import DatraTypes.Evaluation (Interpreter)
 import DatraTypes.Scope (Scope, scopeActivation)
-import Evaluation.Closure (closeExpressionBlock, closureResolver)
+import Evaluation.Closure (closeExpressionBlockWith, closureResolver)
 import Evaluation.Expression.Map (buildAtlasMapFromValues)
 import Evaluation.Expression.Protected (contextuallySpecify)
 import Evaluation.Function (applyFunction)
-import Evaluation.Scope (ScopedDependentDeclarationBranch)
+import Evaluation.Scope (ScopedDependentDeclarationBranch, boundDeclarationSyntax)
 import Evaluation.Scope.GenericProtection (genericOperationResultDecision)
 import Evaluation.Scope.Protection
   ( runProtectedOperation, runProtectedOperationWithContract )
@@ -101,19 +102,19 @@ invokeDeclarationBranch identity reduction caller interpret callable captures =
     apply = applyDeclarationValue identity reduction caller callable
     semanticCapture (ValueCapture _ value) = Right value
     semanticCapture capture = interpret (declarationCaptureExpression capture)
-    nativeCapture _ (StructuralCapture expression) = Right expression
-    nativeCapture _ (ValueCapture _ _) = noAlternative
-    nativeCapture slot (SourceCapture expression) =
-      case prepareSyntaxCapture (preparedDependentSlotTarget slot) expression of
-        SyntaxCaptureAccepted prepared -> Right prepared
-        _ -> noAlternative
+    nativeCapture slot capture = do
+      prepared <- prepareStructuralDeclarationCapture caller slot capture
+      maybe noAlternative Right prepared
     invokeNative ExpressionBlockDeclarationHook prepared = do
-      (declarations, yielded) <- case prepared of
-        [result] -> Right ([], result)
-        [block, result] -> (, result) <$> capturedBlockDeclarations block
+      (declarationScope, declarations, resultScope, yielded) <- case prepared of
+        [(resultScope, result)] -> Right (resultScope, [], resultScope, result)
+        [(blockScope, block), (resultScope, result)] -> do
+          declarations <- capturedBlockDeclarations block
+          Right (blockScope, declarations, resultScope, result)
         _ -> noAlternative
       pure (makeEvaluatedExpressionBlockValue
-        (closeExpressionBlock (closureResolver caller) declarations yielded))
+        (closeExpressionBlockWith (closureResolver declarationScope)
+          (closureResolver resultScope) declarations yielded))
     capturedBlockDeclarations block = case block of
       SyntaxBoundary inner -> capturedBlockDeclarations inner
       AtlasMap entries -> traverse capturedDeclaration entries
@@ -121,6 +122,23 @@ invokeDeclarationBranch identity reduction caller interpret callable captures =
       entry -> pure <$> capturedDeclaration entry
     capturedDeclaration = maybe noAlternative Right . dependentDeclaration
     noAlternative = Left (FunctionEvaluationFailed NoApplicableFunctionAlternative)
+
+prepareStructuralDeclarationCapture
+  :: Scope -> PreparedDependentSlot -> DeclarationCapture
+  -> Either InterpretingError (Maybe (Scope, Expression))
+prepareStructuralDeclarationCapture caller slot capture =
+  case boundDeclarationSyntax caller expression of
+    Just (origin, forwarded) -> prepare origin forwarded
+    Nothing -> case capture of
+      StructuralCapture _ -> Right (Just (caller, expression))
+      SourceCapture _ -> prepare caller expression
+      ValueCapture {} -> Right Nothing
+  where
+    expression = declarationCaptureExpression capture
+    prepare origin source = case prepareSyntaxCapture (preparedDependentSlotTarget slot) source of
+      SyntaxCaptureAccepted prepared -> Right (Just (origin, prepared))
+      SyntaxCaptureRejected -> Left (FunctionEvaluationFailed NoApplicableFunctionAlternative)
+      NotSyntaxCapture -> Right Nothing
 
 prepareDependentDeclarationBranchWith
   :: (Natural -> Interpreter)

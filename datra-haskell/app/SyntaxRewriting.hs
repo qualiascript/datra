@@ -31,6 +31,7 @@ import DatraTypes.Scope
 import Evaluation.Declaration (DeclarationCapture (..), SyntaxEvaluator (..))
 import Evaluation.Scope
   ( ScopedDependentDeclarationBranch
+  , isDeclarationCaptureParameter
   , scopeDependentDeclarationBranches
   , scopedDependentDeclarationBranchValue
   , scopedDependentDeclarationBranchProvider
@@ -179,8 +180,8 @@ runStructuralCandidates evaluate sourceSpan environment source =
           _ -> case blockers of
             _ : _ -> CandidateHeld blockers fallback
             [] -> case returnObservation of
-              SemanticProved selectedReturn
-                | allProved checks -> CandidateAccepted selectedReturn
+              SemanticProved _ | allProved checks -> CandidateAccepted
+              SemanticRequiresInvocation | allProved checks -> CandidateAccepted
               _ -> CandidateRefuted fallback
       where
         candidate = selectedStructuralCandidate selected
@@ -270,6 +271,9 @@ runStructuralCandidates evaluate sourceSpan environment source =
           , candidateRejectionContext = context
           , candidateRejectionReason = reason
           }
+    observeSemantic selectedEnvironment (ObserveSelectedBranch selected)
+      | any (isDeclarationCaptureParameter selectedEnvironment . rewriteResultExpression)
+          (selectedCaptures selected) = SemanticRequiresInvocation
     observeSemantic selectedEnvironment request = case outcome of
       Right observed -> SemanticProved observed
       Left (UnknownIdentifier name) ->
@@ -312,6 +316,7 @@ openFinalizedScopedSource evaluate environment result =
       SemanticRefuted failure -> Left failure
       SemanticPublicationBlocked (MissingDeclaration name) -> Left (UnknownIdentifier name)
       SemanticNotRequested -> evaluate environment source
+      SemanticRequiresInvocation -> evaluate environment source
 
 candidatesFor
   :: (ScopedDependentDeclarationBranch -> Expression -> [StructuralCandidate])

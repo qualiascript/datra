@@ -7,6 +7,7 @@ module Evaluation.Closure
   , Dependency (..)
   , Resolver (..)
   , closeExpressionBlock
+  , closeExpressionBlockWith
   , closeExpression
   , closureResolver
   ) where
@@ -23,12 +24,12 @@ import DatraTypes
   , makeExpressionBlock
   )
 import DatraLanguage.DependentDeclaration
-  ( bindingNames
-  , dependentDeclarationWithImplementation
-  )
+  ( bindingNames )
 import DatraLanguage.AST
 import DatraLanguage.ContextualDeclaration
+import DatraLanguage.IdentifierExpression (traverseIdentifierExpression)
 import DatraTypes.FunctionType (genericBinders, genericLiteralNames)
+import StringInterpolation (declarationCaptureNames)
 import Control.Monad.Trans.State.Strict (State, get, modify', put, runState)
 import Numeric.Natural (Natural)
 
@@ -50,7 +51,7 @@ data ClosureState = ClosureState
   , closureProviderInputs :: [(DeclarationOccurrence, (SimpleIdentifierString, InterpretedValue))]
   }
 
-data ClosureRegion = BodySyntax | ProviderSource
+data ClosureRegion = BodySyntax | ClosureInputSyntax
 
 data BoundName
   = LexicalBound String
@@ -92,7 +93,15 @@ closeExpressionBlock
   -> [DependentDeclaration Expression Expression]
   -> Expression
   -> EvaluatedExpressionBlock
-closeExpressionBlock resolver declarations yielded =
+closeExpressionBlock resolver = closeExpressionBlockWith resolver resolver
+
+closeExpressionBlockWith
+  :: Resolver
+  -> Resolver
+  -> [DependentDeclaration Expression Expression]
+  -> Expression
+  -> EvaluatedExpressionBlock
+closeExpressionBlockWith declarationsResolver resultResolver declarations yielded =
   EvaluatedExpressionBlock
     (makeExpressionBlock
       (dependencyDefinitions (closureCollected finalState))
@@ -101,7 +110,7 @@ closeExpressionBlock resolver declarations yielded =
     (map snd (closureProviderInputs finalState))
   where
     ((closedDeclarations, closedYielded), finalState) = runState
-      (rewriteBlockParts [] resolver []
+      (rewriteBlockParts [] declarationsResolver resultResolver []
         declarations yielded)
       (ClosureState False [] [])
 
@@ -136,7 +145,7 @@ rewriteInRegion _ active resolver bound expression
   , Just dependency <- resolveDependency resolver path = do
       replacement <- collectDependency active dependency
       pure (maybe expression id replacement)
-rewriteInRegion ProviderSource _ resolver _ expression
+rewriteInRegion ClosureInputSyntax _ resolver _ expression
   | Just path <- referencePath expression
   , Just (occurrence, name, value) <- resolveProviderInput resolver path = do
       modify' (\state -> state
@@ -172,7 +181,7 @@ rewriteInRegion region active resolver bound expression =
         body)
     FunctionBody entries result -> do
       (closedEntries, closedResult) <- rewriteBlockParts
-        active resolver bound entries result
+        active resolver resolver bound entries result
       pure (FunctionBody closedEntries closedResult)
     ScopedExpression source body ->
       ScopedExpression <$> provider source <*> recur body
@@ -183,7 +192,7 @@ rewriteInRegion region active resolver bound expression =
     _ -> traverseExpressionChildren recur expression
   where
     recur = rewriteInRegion region active resolver bound
-    provider = rewriteInRegion ProviderSource active resolver bound
+    provider = rewriteInRegion ClosureInputSyntax active resolver bound
     closeProvider reference =
       (\source -> reference { declarationReferenceProvider = source })
         <$> traverse provider (declarationReferenceProvider reference)
@@ -191,14 +200,15 @@ rewriteInRegion region active resolver bound expression =
 rewriteBlockParts
   :: References
   -> Resolver
+  -> Resolver
   -> [BoundName]
   -> [DependentDeclaration Expression Expression]
   -> Expression
   -> State ClosureState
       ([DependentDeclaration Expression Expression], Expression)
-rewriteBlockParts active resolver bound entries result = do
+rewriteBlockParts active declarationsResolver resultResolver bound entries result = do
   (closedEntries, resultScope) <- closeEntries blockScope entries
-  closedResult <- rewrite active resolver resultScope result
+  closedResult <- rewrite active resultResolver resultScope result
   pure (closedEntries, closedResult)
   where
     blockScope = localNames (filter dependentDeclarationIsLet entries) <> contextualBound
@@ -209,13 +219,29 @@ rewriteBlockParts active resolver bound entries result = do
 
     closeEntries atPosition [] = pure ([], atPosition)
     closeEntries atPosition (entry : rest) = do
-      closedEntry <- traverseDependentDeclaration
-        (rewrite active resolver atPosition) entry
+      closedEntry <- closeDeclaration active declarationsResolver atPosition entry
       let nextScope
             | dependentDeclarationIsLet entry = atPosition
             | otherwise = localNames [entry] <> atPosition
       (closedRest, resultScope) <- closeEntries nextScope rest
       pure (closedEntry : closedRest, resultScope)
+
+closeDeclaration
+  :: References -> Resolver -> [BoundName]
+  -> DependentDeclaration Expression Expression
+  -> State ClosureState (DependentDeclaration Expression Expression)
+closeDeclaration active resolver bound declaration = do
+  let declarationHead = dependentDeclarationHead declaration
+      parameters = map (LexicalBound . simpleIdentifierStringText)
+        (declarationCaptureNames declarationHead)
+  headExpression <- traverseIdentifierExpression
+    (rewriteInRegion ClosureInputSyntax active resolver bound) declarationHead
+  implementation <- rewrite active resolver (parameters <> bound)
+    (dependentDeclarationImplementation declaration)
+  pure declaration
+    { dependentDeclarationHead = headExpression
+    , dependentDeclarationImplementation = implementation
+    }
 
 collectDependency
   :: References
@@ -243,12 +269,11 @@ collectDependency active dependency =
               reference = declarationReference declaration
           modify' (\state -> state
             { closureCollected = collected <> [pending] })
-          value <- rewrite
+          closedDeclaration <- closeDeclaration
             ((key, ActiveReference reference False) : active)
             (dependencyResolver dependency)
             []
-            (dependentDeclarationImplementation
-              (dependencyDeclaration dependency))
+            declaration
           state <- get
           let transitive = closureCollected state
           put state
@@ -256,7 +281,7 @@ collectDependency active dependency =
                 [ if existingKey == key
                     then
                       ( existingKey
-                      , dependentDeclarationWithImplementation value declaration
+                      , closedDeclaration
                       )
                     else entry
                 | entry@(existingKey, _) <- transitive

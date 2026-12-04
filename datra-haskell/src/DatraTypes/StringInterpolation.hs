@@ -16,6 +16,7 @@ module StringInterpolation
   , declarationBranchApplication
   , literalExpressionPattern
   , captureDescriptor
+  , declarationCaptureNames
   , declarationLiterals
   ) where
 import DatraLanguage.DependentDeclaration
@@ -27,6 +28,7 @@ import DatraLanguage.DependentDeclaration
   , dependentDeclarationBranchTemplate
   , identifierExpressionBranches
   )
+import Data.List (nub)
 import Data.List.NonEmpty qualified as NonEmpty
 import DatraLanguage.AST
 import StringExpression
@@ -145,6 +147,14 @@ captureDescriptor (DependentArgument nameExpression (Just annotation))
   | Just name <- literalIdentifierName nameExpression =
       DependentSlot (Just name) annotation
 captureDescriptor value = DependentSlot Nothing value
+
+declarationCaptureNames :: IdentifierExpression Expression -> [SimpleIdentifierString]
+declarationCaptureNames headExpression = nub
+  [ identifier
+  | template <- identifierExpressionBranches headExpression
+  , StringTemplateInterpolation value <- NonEmpty.toList template
+  , Just identifier <- [dependentSlotName (captureDescriptor value)]
+  ]
 
 -- Literal alternatives of a named type can be spelled as keywords in an AST
 -- pattern, while ordinary application keeps their $identifier value spelling.

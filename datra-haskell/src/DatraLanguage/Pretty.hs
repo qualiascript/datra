@@ -259,9 +259,6 @@ prettyDeclaration declaration =
 prettyBranchReference :: DeclarationBranchReference OperatorExpression -> [Doc annotation]
 -- TODO: Settle the canonical string representation for a closed provider.
 -- This AST encoding records the callee separately from its capture slots.
--- Aim for a form such as `datra.begin ... yield ...`, where `datra.`
--- unambiguously selects the declaration's provider and the capture slots
--- retain their call-site scope.
 prettyBranchReference reference =
   [ prettyOperator (identifierHeadValue (declarationReferenceHead reference))
   , pretty (declarationReferenceBranch reference)

@@ -58,6 +58,7 @@ import DatraLanguage.AST
   , DeclarationBranchReference (..)
   , attachedFunctionImplementation
   , dependentArgumentExpression
+  , literalIdentifierExpression
   , literalIdentifierName
   , optionalIdentifierExpression
   , mapExpressionChildren
@@ -154,11 +155,9 @@ invokeSelectedSyntax caller selected expressionValue captures =
     -- strict-import and protected-shadowing checks.
     _ -> syntaxExpressionType caller expressionValue
   where
-    invoke reference = do
-      callable <- evaluateSelectedDeclarationBranch UnrestrictedReduction []
-        reference selected (map fst captures)
-      invokeDeclarationBranch (childEvaluationIdentity 2 rootEvaluationIdentity)
-        UnrestrictedReduction caller (evaluateExpressionInScope caller) callable
+    invoke reference = invokeSelectedDeclarationApplication
+        (childEvaluationIdentity 2 rootEvaluationIdentity) UnrestrictedReduction []
+        caller (evaluateExpressionInScope caller) reference selected (map fst captures)
         (map (invocationCapture . snd) captures)
     -- A comparison's rewrite observation supplies its type. A declaration
     -- implementation that takes its result still needs the concrete value.
@@ -473,12 +472,13 @@ evalWithDeclarationSelf declarationSelf identity reduction scope resolving expre
         _ -> interpret argument >>= applyDeclarationValue (childEvaluationIdentity 2 identity)
           reduction scope callable
     DeclarationBranchApplication reference captures ->
-      withReferencedDeclarationBranch reduction scope resolving reference $ \callable ->
-        invokeDeclarationBranch (childEvaluationIdentity 2 identity)
-          reduction scope interpret callable (map SourceCapture captures)
+      withReferencedDeclarationBranch reduction scope resolving reference $ \selected ->
+        invokeSelectedDeclarationApplication (childEvaluationIdentity 2 identity)
+          reduction resolving scope interpret reference selected [] (map SourceCapture captures)
     DeclarationExpression _ -> Left OperationHasNoEffect
     DeclarationBranchExpression reference ->
-      withReferencedDeclarationBranch reduction scope resolving reference Right
+      withReferencedDeclarationBranch reduction scope resolving reference $ \selected ->
+        evaluateSelectedDeclarationBranch reduction resolving reference selected []
     LineBreak -> Left OperationHasNoEffect
     UnresolvedSyntaxLiteral _ -> Left OperationHasNoEffect
     IdentifierReference (SimpleIdentifierString name) ->
@@ -1744,11 +1744,11 @@ withReferencedDeclarationBranch
   -> Scope
   -> ResolutionStack
   -> DeclarationBranchReference Expression
-  -> (InterpretedValue -> Either InterpretingError InterpretedValue)
+  -> (ScopedDependentDeclarationBranch -> Either InterpretingError InterpretedValue)
   -> Either InterpretingError InterpretedValue
 withReferencedDeclarationBranch reduction scope resolving reference consume =
   case resolveDeclarationBranchReference reference scope of
-    Just branch -> invoke branch
+    Just branch -> consume branch
     Nothing | Just provider <- declarationReferenceProvider reference -> do
       let providerIdentity = scopeChildEvaluationIdentity 0 scope
       value <- evalInScopeWith providerIdentity reduction scope resolving provider
@@ -1756,13 +1756,52 @@ withReferencedDeclarationBranch reduction scope resolving reference consume =
         [actual] -> do
           opened <- openDeclarationProvider provider actual
             (enterScope providerIdentity genericContinuationHandoff scope)
-          maybe unavailable invoke (resolveDeclarationBranchReference reference opened)
+          maybe unavailable consume (resolveDeclarationBranchReference reference opened)
         _ -> Right neverValue
     Nothing -> unavailable
   where
-    invoke selected =
-      evaluateSelectedDeclarationBranch reduction resolving reference selected [] >>= consume
     unavailable = Left (FunctionEvaluationFailed NoApplicableFunctionAlternative)
+
+invokeSelectedDeclarationApplication
+  :: EvaluationIdentity
+  -> ReductionContext
+  -> ResolutionStack
+  -> Scope
+  -> Interpreter
+  -> DeclarationBranchReference Expression
+  -> ScopedDependentDeclarationBranch
+  -> [Maybe InterpretedValue]
+  -> [DeclarationCapture]
+  -> Either InterpretingError InterpretedValue
+invokeSelectedDeclarationApplication identity reduction resolving caller interpret
+    reference selected targets captures = do
+  prepared <- prepareSelectedDeclarationBranch reduction resolving selected targets
+  let scoped = scopedDependentDeclarationBranchDeclaration selected
+      slots = preparedDeclarationCaptures prepared
+      apply branch bindings arguments = do
+        callable <- selectedDeclarationBranchValue reduction resolving reference scoped branch bindings
+        invokeDeclarationBranch identity reduction caller interpret callable arguments
+  case scopedDependentDeclarationValue scoped of
+    Just _ | length slots == length captures -> do
+      let capturedSlots = zip slots captures
+      structural <- traverse (uncurry (prepareStructuralDeclarationCapture caller)) capturedSlots
+      case [ (slot, origin, expressionValue)
+           | ((slot, _), Just (origin, expressionValue)) <- zip capturedSlots structural
+           ] of
+        [] -> apply prepared [] captures
+        structuralArguments -> do
+          let semanticArguments =
+                [ (slot, capture)
+                | ((slot, capture), Nothing) <- zip capturedSlots structural ]
+              branch = prepared { preparedDeclarationCaptures = map fst semanticArguments }
+              syntaxBindings =
+                [ DependentDeclarationBinding (literalIdentifierExpression (SimpleIdentifierString name))
+                    [] (BoundDeclarationSyntax origin expressionValue)
+                | (slot, origin, expressionValue) <- structuralArguments
+                , Just name <- [preparedDependentSlotName slot]
+                ]
+          apply branch syntaxBindings (map snd semanticArguments)
+    _ -> apply prepared [] captures
 
 evaluateSelectedDeclarationBranch
   :: ReductionContext
@@ -1772,31 +1811,50 @@ evaluateSelectedDeclarationBranch
   -> [Maybe InterpretedValue]
   -> Either InterpretingError InterpretedValue
 evaluateSelectedDeclarationBranch reduction resolving reference selected targets = do
-  let scoped = scopedDependentDeclarationBranchDeclaration selected
-      branch = scopedDependentDeclarationBranchValue selected
-      familyCaptured = scopedDependentDeclarationFamilyScope scoped
-      source = DeclarationBranchExpression reference
-      prepare = prepareDependentDeclarationBranchWith
-        (\index expression -> case drop (fromIntegral index) targets of
-          Just target : _ -> Right target
-          _ -> evalInScopeWith (scopeChildEvaluationIdentity index familyCaptured)
-            reduction familyCaptured resolving expression)
-        (dependentDeclarationBranchTemplate branch)
+  prepared <- prepareSelectedDeclarationBranch reduction resolving selected targets
+  selectedDeclarationBranchValue reduction resolving reference
+    (scopedDependentDeclarationBranchDeclaration selected) prepared []
+
+prepareSelectedDeclarationBranch
+  :: ReductionContext
+  -> ResolutionStack
+  -> ScopedDependentDeclarationBranch
+  -> [Maybe InterpretedValue]
+  -> Either InterpretingError PreparedDependentDeclaration
+prepareSelectedDeclarationBranch reduction resolving selected targets =
+  prepareDependentDeclarationBranchWith
+    (\index expression -> case drop (fromIntegral index) targets of
+      Just target : _ -> Right target
+      _ -> evalInScopeWith (scopeChildEvaluationIdentity index familyCaptured)
+        reduction familyCaptured resolving expression)
+    (dependentDeclarationBranchTemplate (scopedDependentDeclarationBranchValue selected))
+  where
+    familyCaptured = scopedDependentDeclarationFamilyScope
+      (scopedDependentDeclarationBranchDeclaration selected)
+
+selectedDeclarationBranchValue
+  :: ReductionContext
+  -> ResolutionStack
+  -> DeclarationBranchReference Expression
+  -> ScopedDependentDeclaration
+  -> PreparedDependentDeclaration
+  -> [DependentDeclarationBinding]
+  -> Either InterpretingError InterpretedValue
+selectedDeclarationBranchValue reduction resolving reference scoped prepared syntaxBindings = do
   case scopedDependentDeclarationValue scoped of
     Just declaration -> do
       requireImplementedDeclaration declaration
-      prepared <- prepare
       let implementation = dependentDeclarationImplementation declaration
           template = preparedDeclarationTemplate prepared
       if null (preparedDeclarationCaptures prepared)
         then evaluateDependentDeclarationPayload reduction scoped resolving
-          implementation [] [] [] template
-        else makeDeclarationFamilyFunction scoped resolving implementation source prepared
+          implementation [] [] [] syntaxBindings template
+        else makeDeclarationFamilyFunction scoped resolving implementation
+          (DeclarationBranchExpression reference) prepared syntaxBindings
     Nothing -> do
       implementation <- maybe (Left (FunctionEvaluationFailed NoApplicableFunctionAlternative))
         Right (scopedDependentDeclarationEvaluatedImplementation scoped)
       canonicalName <- evaluatedCanonicalValueName scoped implementation
-      prepared <- prepare
       pure (preparedDeclarationValue canonicalName prepared implementation)
 
 makeDeclarationFamilyFunction
@@ -1805,8 +1863,9 @@ makeDeclarationFamilyFunction
   -> Expression
   -> Expression
   -> PreparedDependentDeclaration
+  -> [DependentDeclarationBinding]
   -> Either InterpretingError InterpretedValue
-makeDeclarationFamilyFunction scoped resolving implementation source branch = do
+makeDeclarationFamilyFunction scoped resolving implementation source branch syntaxBindings = do
   let captures = preparedDeclarationCaptures branch
       schema = preparedDependentSlotsArgumentSchema captures
       template = preparedDeclarationTemplate branch
@@ -1825,7 +1884,7 @@ makeDeclarationFamilyFunction scoped resolving implementation source branch = do
         evaluateDependentDeclarationPayload
           activeReduction scoped resolving
           implementation
-          captures values (functionPreparedBindings prepared) template
+          captures values (functionPreparedBindings prepared) syntaxBindings template
       invoke _ _ activeReduction prepared = do
         payload <- evaluatePrepared activeReduction prepared
         pure (EvaluatedFunctionInvocation payload Nothing)
@@ -2025,13 +2084,14 @@ dynamicDependentDeclarationProjection reduction scoped resolving
           evaluateDependentDeclarationPayload
             reduction scoped resolving
             (dependentDeclarationImplementation declaration)
-            [] [] [] (preparedDeclarationTemplate branch)
+            [] [] [] [] (preparedDeclarationTemplate branch)
       | otherwise = declarationFamilyFunction name branch
 
-    declarationFamilyFunction name =
+    declarationFamilyFunction name branch =
       makeDeclarationFamilyFunction scoped resolving
         (dependentDeclarationImplementation declaration)
         (IdentifierReference (SimpleIdentifierString name))
+        branch []
 
     declaredMembers branch = pure <$> descriptorMember branch
 
@@ -2296,7 +2356,7 @@ evaluateDependentDeclarationMemberActive reduction scoped resolving declaration
   payload <- evaluateDependentDeclarationPayload
     reduction scoped resolving implementation evaluatedCaptures
       (preparedDependentSlotValues prepared)
-      (preparedDependentSlotBindings prepared) template
+      (preparedDependentSlotBindings prepared) [] template
   pure (NamedMember name
     (applyCanonicalValueDeclaration declaration evaluatedCaptures payload))
   where
@@ -2310,10 +2370,11 @@ evaluateDependentDeclarationPayload
   -> [PreparedDependentSlot]
   -> [InterpretedValue]
   -> [(String, InterpretedValue)]
+  -> [DependentDeclarationBinding]
   -> EvaluatedStringTemplate
   -> Either InterpretingError InterpretedValue
 evaluateDependentDeclarationPayload reduction scoped resolving implementation
-    evaluatedCaptures values bindings template = do
+    evaluatedCaptures values bindings syntaxBindings template = do
   supplied <- makeArgumentativeMap values
   let captured = scopedDependentDeclarationScope scoped
       contextualArgument = do
@@ -2328,7 +2389,7 @@ evaluateDependentDeclarationPayload reduction scoped resolving implementation
         | otherwise = extendContextualScope
             ContextualIt (const contextualArgument) captured
       implementationScope =
-        extendDependentDeclarations implementationDeclarations contextualScope
+        extendDependentDeclarations (implementationDeclarations <> syntaxBindings) contextualScope
   implementationValue <- evaluateDeclarationDefinitionActive reduction scoped
     implementationScope resolving implementation
   unapplied <- if null evaluatedCaptures || not (isFunctionFamily implementationValue)

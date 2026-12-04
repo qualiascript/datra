@@ -95,7 +95,7 @@ data SelectedCandidate = SelectedCandidate
   }
 
 data CandidateDecision
-  = CandidateAccepted InterpretedValue
+  = CandidateAccepted
   | CandidateHeld [CandidateBlocker] CandidateRejectionDetails
   | CandidateRefuted CandidateRejectionDetails
 
@@ -123,6 +123,7 @@ data SyntaxObservationRequest
 -- Absence is never overloaded to mean failure, deferral, or irrelevance.
 data SemanticObservation
   = SemanticNotRequested
+  | SemanticRequiresInvocation
   | SemanticProved InterpretedValue
   | SemanticPublicationBlocked MissingDeclaration
   | SemanticRefuted InterpretingError

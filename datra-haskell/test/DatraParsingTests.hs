@@ -280,6 +280,8 @@ testTree =
             testQualifiedBranchWithSameHeadOpen
         , testCase "module preparation keeps the opened provider of the Std block"
             testHostModuleBlockProvider
+        , testCase "source declarations forward structural block and yield captures"
+            testDelegatedBlockCapture
         ]
     , testGroup "template parsing"
         [ testCase "quoted string templates" testStringTemplateParsing
@@ -1399,6 +1401,56 @@ testHostModuleBlockProvider = do
   where
     expectRight stage outcome = either (fail . ((stage <> " failed with ") <>) . show) pure outcome
 
+testDelegatedBlockCapture :: IO ()
+testDelegatedBlockCapture = do
+  host <- expectRight "load host" datraDeclaration
+  let scope = extendDependentDeclarations [host] rootScope
+      fixture body = unlines
+        ([ "datra.("
+         , "    begin"
+         , "        `delegate %(_b : _Block)? yield %(_e : _Expr)` := begin _b yield _e"
+         ] <> body <> [")"])
+      delegate yielded = fixture
+        [ "    yield (delegate"
+        , "        x := \"forwarded\""
+        , "    yield " <> yielded <> ")"
+        ]
+      run source check = do
+        raw <- expectRight "parse delegate" (parseDatraRawLocatedWithSourceName "delegate" source)
+        rewritten <- expectRight "rewrite delegate"
+          (rewriteStandaloneSyntax syntaxEvaluator scope (locatedValue raw))
+        case rewritten of
+          ScopedExpression _ (DeclarationBranchApplication _ [entry, _])
+            | Just declaration <- dependentDeclaration entry
+            , DeclarationBranchApplication _ [block, yieldValue] <-
+                dependentDeclarationImplementation declaration ->
+                  assertEqual "rewrite preserves the selected host call in the implementation"
+                    [ref "_b", ref "_e"] [block, yieldValue]
+          _ -> assertFailure ("expected a structurally rewritten delegate, got " <> renderExpression rewritten)
+        decoded <- expectRight "decode delegate AST" (parseDatraAstLocatedWithSourceName
+          "delegate.ast" (renderExpression rewritten))
+        mapM_ (\expression -> expectRight "execute outer block"
+          (executeExpressionInScope scope expression) >>= check) [rewritten, locatedValue decoded]
+  run (fixture ["    yield \"unused\""]) $ \value ->
+    assertEqual "an unused delegate does not run its implementation"
+      (Right "\"unused\"") (canonicalValueText value)
+  run (delegate "x") $ \value -> do
+    yielded <- executeBlock scope value
+    assertEqual "the forwarded declarations bind inside the forwarded yield"
+      (Right "\"forwarded\"") (canonicalValueText yielded)
+  run (delegate "(begin yield x)") $ \value -> do
+    yieldedBlock <- executeBlock scope value
+    yielded <- executeBlock scope yieldedBlock
+    assertEqual "a block-producing expression remains a block until executed"
+      (Right "\"forwarded\"") (canonicalValueText yielded)
+  where
+    executeBlock scope value = do
+      inner <- maybe (fail "delegate did not produce an expression block") pure
+        (interpretedExpressionBlock value)
+      blockExecutionValue <$> expectRight "execute delegated block"
+        (executeExpressionBlock UnrestrictedReduction scope [] inner)
+    expectRight stage = either (\failure -> fail (stage <> " failed with " <> show failure)) pure
+
 assertRewritten :: String -> Expression -> Expression -> IO ()
 assertRewritten description source expected =
   case rewriteTestSyntax stackTestType rootScope source of
@@ -1869,6 +1921,17 @@ testStructuralTemplateCaptures = do
   assertEqual "a delimiter in an assignment's application spine partitions the declaration and yield"
     [[MatchedCapture () declaration ProperCaptureExtent, MatchedCapture () (ref "this") ProperCaptureExtent]]
     (map declarativeMatchCaptures (enumerateDeclarativeMatcherSelections beginRegion oneLine))
+  onOwnLine <- parseRegion "begin\n    x := begin _b yield _e\nyield this"
+  let nestedDeclaration = MapSpecification
+        (UnresolvedApplication [ref "begin", ref "_b", ref "yield", ref "_e"])
+        (DependentArgument (literalIdentifierExpression (SimpleIdentifierString "x")) Nothing)
+      wholeDeclarationBeforeYield match = case declarativeMatchCaptures match of
+        [MatchedCapture () block _, MatchedCapture () yielded _] ->
+          block == nestedDeclaration && yielded == ref "this"
+        _ -> False
+      onOwnLineMatches = enumerateDeclarativeMatcherSelections beginRegion onOwnLine
+  assertBool "a declaration on its own line owns the delimiter in its implementation"
+    (not (null onOwnLineMatches) && all wholeDeclarationBeforeYield onOwnLineMatches)
   withoutBlock <- parseRegion "begin yield this"
   let optionalRegion = LiteralExpressionMatcher (LiteralExpressionPattern
         [LiteralExpressionPatternLiteral "begin ", LiteralExpressionPatternLiteral " yield ",

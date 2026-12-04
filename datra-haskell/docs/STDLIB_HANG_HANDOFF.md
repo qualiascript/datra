@@ -225,9 +225,7 @@ show where those boundaries still leak.
   provider expressions. Block execution installs those bindings and its
   structural source captures in the isolated scope. Canonical AST encodes
   the provider expression separately from the capture slots. Settle the
-  standalone canonical string representation for closed providers. A form
-  such as `datra.begin ... yield ...` should qualify the callee unambiguously
-  and leave the capture slots in the call-site scope.
+  standalone canonical string representation for closed providers.
 - Finish occurrence-based selection for source providers and for computed
   opens whose source expressions are equal in different lexical scopes.
   Preserve the provider obtained by the open across closure construction

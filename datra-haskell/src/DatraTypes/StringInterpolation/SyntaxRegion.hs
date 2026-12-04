@@ -22,6 +22,7 @@ import DatraLanguage.AST.Operator
 import DatraLanguage.AST.Source (renderSourceExpression, sourceOperatorSpelling)
 import DatraLanguage.ConcreteSyntax
   ( StructuralDelimiter (..), delimiterText, sourceLineFeedCharacter, sourceSpace, sourceSpaceCharacter )
+import DatraLanguage.DependentDeclaration (dependentDeclarationCandidate)
 import DatraLanguage.Pretty (renderIdentifierString)
 
 data SourceCharacter = Written Char | Space | Break
@@ -130,12 +131,17 @@ separated separator (first : remaining) =
 
 phrasePieces :: [Expression] -> [Piece]
 phrasePieces [] = []
-phrasePieces (first : remaining) = piece first : go first remaining
+phrasePieces (first : remaining) = piece True first : go first remaining
   where
-    piece LineBreak = Layout Break
-    piece member = Operand (syntaxRegion member)
+    piece _ LineBreak = Layout Break
+    piece startsLine member = Operand $ case syntaxRegion member of
+      SyntaxRegion expression width pieces _ characters
+        | startsLine && dependentDeclarationCandidate member ->
+            SyntaxRegion expression width pieces Whole characters
+      child -> child
     go _ [] = []
-    go previous (member : rest) = separator previous member <> [piece member] <> go member rest
+    go previous (member : rest) =
+      separator previous member <> [piece (previous == LineBreak) member] <> go member rest
     separator LineBreak _ = []
     separator _ LineBreak = []
     separator _ UnresolvedSyntaxLiteral {} = []

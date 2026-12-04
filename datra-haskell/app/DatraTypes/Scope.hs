@@ -45,6 +45,8 @@ data DependentDeclarationImplementation
   = SourceDependentDeclarationImplementation Expression
   | EvaluatedDependentDeclarationImplementation
       EvaluatedDependentDeclarationImplementation
+  | DeclarationCaptureParameter
+  | BoundDeclarationSyntax Scope Expression
 
 -- | The complete declaration identity independent of one lexical occurrence.
 -- Definition and module provenance are retained here so aliases and opened

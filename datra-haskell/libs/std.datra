@@ -25,7 +25,7 @@ datra.(
             val NatValRange := NatValRange
             val IntValRange := IntValRange
 
-            `begin %(_b : _Block)? yield %(_e : _Expr)` := begin _b yield _e
+            `begin %(_b : _Block?) yield %(_e : _Expr)` := begin _b yield _e
             `fun %_Expr` := (_Expr -> _Expr) fun_body
             `if %Bool then %_Expr (else %_Expr)?` :=
                 (Bool; _Expr; _Expr? -> _Expr) if_body
