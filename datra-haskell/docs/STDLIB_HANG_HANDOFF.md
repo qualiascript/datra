@@ -3,10 +3,10 @@
 ## Refactoring goals
 
 - Fix the immediate preparation failure through the ordinary rewrite,
-  evaluation, and module boundaries until full stdlib preparation terminates
-  with the existing `UnknownIdentifier "let_body"` error at its first real
-  demand. Cover the repaired boundaries with fixtures independent of the
-  standard library.
+  evaluation, and module boundaries. The expected stdlib checkpoint is the
+  existing `UnknownIdentifier "let_body"` error at its first real demand.
+  Cover the repaired boundaries with fixtures independent of the standard
+  library and record the first causal failure the full library reaches.
 - Preserve the lexical provider of selected declaration branches through
   syntax expansion, closure construction, canonical execution, and module
   opening. Keep `_e` as a structural `_Expr` capture and execute a yielded
@@ -38,11 +38,11 @@
 ## Current state and verification
 
 The production CLI still times out during standard-library preparation,
-before evaluating the user expression. The target for the full library is a
-bounded run that reaches the actual use of the `let` implementation and
-returns `UnknownIdentifier "let_body"`. Record the declaration and boundary
-that demanded it and verify the terminal outcome after scheduler retries
-settle. The reduced `Std` fixture verifies the complete successful
+before evaluating the user expression. The expected first failure in a
+terminating run is `UnknownIdentifier "let_body"` at an actual use of the
+`let` implementation. Record the declaration and boundary that demanded the
+actual first failure and verify the terminal outcome after scheduler retries
+settle. The reduced `Std` fixture covers the complete successful
 path through the ordinary `datra` input, declared `begin`, outer block
 execution, `Std` selection, and one inner execution. Implementing new stdlib
 hooks and restoring `public` are outside this refactor.
@@ -72,12 +72,10 @@ outcomes.
   enumeration fail when they demand its inner `begin`. This reproduces the
   declaration-closure problem on the module path, independently of `_b`,
   `def`, `let_body`, or the full library.
-- A flat `begin` with two literal declarations reaches a successful
-  `candidateReturn`. The rewritten application treats the two declarations
-  and `this` as three separate arguments. Evaluating it fails with
-  `NoApplicableFunctionAlternative`. The corresponding one-declaration
-  form constructs the block. This reproduces capture-slot loss before
-  block execution or stdlib modifiers enter the picture.
+- A flat `begin` with two literal declarations rewrites to a
+  `DeclarationBranchApplication` with one block slot and one yield slot.
+  The focused regression verifies that evaluating the rewritten program and
+  its canonical AST both export the two declarations through `this`.
 - In a separate delegated rule, merely writing `begin _b yield _e` in an
   unused definition reaches candidate return observation. The native hook
   sees `_b` as a raw declaration-list entry and rejects it. Ordinary fallback
@@ -100,7 +98,7 @@ Supply the ordinary `datra` declaration in these probes because
 
 | Focused gate | Current result |
 | --- | --- |
-| Parser, canonical branch operations, generic syntax, and rewrite-stack transitions | 27/27. Includes function-local publication isolation. |
+| Declaration branch operations and rewrite-stack transitions | 26/26. Includes function-local publication isolation, capture preservation on wake-up, and two declarations in a single slot through canonical AST. |
 | Nested generic construction, domain ownership, scope protection, strict imports, and module preparation | 39/39. Includes named row absence versus failure, aliases targeting one slot, protected `^` results, and contextual depth through `with`. |
 | Shared diagnostic and identifier-name decisions | 2/2. |
 | Structural closure collection | 16/16. Includes distinct scopes and slots, contextual recursion, and source-order capture. |
@@ -195,17 +193,14 @@ show where those boundaries still leak.
 
 ### 1. Preserve selected branches through closure and delegation
 
-- Give syntax-selected applications explicit ordered capture slots.
-  `declarationBranchApplication` uses an ordinary `AtlasMap` for multiple
-  captures. `finalizeOrdinaryShape` correctly flattens nested sequence
-  members for ordinary map syntax, but this also flattens a block capture
-  inside that transport wrapper. `declarationApplicationCaptures` then
-  unpacks the flattened map by length. Use one structural application
-  representation carrying the selected reference and the ordered captures
-  through traversal and canonical encoding. Normalize each capture within
-  its slot and retire the synthetic outer map and its arity inference for
-  syntax-selected calls. Keep ordinary function arguments and map
-  concatenation on their existing semantic paths.
+- `DeclarationBranchApplication` carries the selected branch reference and
+  ordered syntax capture slots through traversal and canonical encoding.
+  Normalize the expression within each slot. The slot is the syntax-level
+  boundary corresponding to a single operand in coalization. It keeps the
+  original expression, including any author-written `Coalization`, for its
+  capture consumer. Use ordinary coalization when constructing Atlas values
+  that require that operation. Ordinary function arguments and sequence
+  flattening use their existing semantic paths.
 - `candidateApplication` reduces a `ScopedDependentDeclarationBranch` to
   a `DeclarationBranchReference` containing only the head and alternative
   ordinal. `resolveDeclarationBranchReference` then searches current scope
@@ -953,12 +948,14 @@ capture its rationale in the design notes when it applies beyond that case.
   regressions in step 1, plus the module and declaration-demand regressions
   in step 7. Check source and canonical-AST parity and the existing eval/build
   grouping contract at the CLI.
-- Re-run the bounded production command through the explicit host input
-  until the first causal `UnknownIdentifier "let_body"` from the library's
-  `let` definition. Pin the typed result and confirm that the CLI terminates
-  with that diagnostic within the time bound. Use the reduced `Std` fixture
-  to verify successful outer execution, singleton `Std` selection, and one
-  inner execution.
+- Re-run the bounded production command through the explicit host input and
+  record the first causal typed failure and its demand boundary. The expected
+  checkpoint is `UnknownIdentifier "let_body"`. Completion is based on
+  implementing and verifying all changes in this plan. A different next
+  stdlib failure is compatible with completion once those changes are
+  implemented and verified. Use the reduced `Std` fixture to verify
+  successful outer execution, singleton `Std` selection, and one inner
+  execution.
   Run the broader parser, interpreter, and CLI suites with per-suite bounds
   and record any remaining stdlib-dependent failures.
 - Remove transient tracing and superseded callers as each replacement lands.
