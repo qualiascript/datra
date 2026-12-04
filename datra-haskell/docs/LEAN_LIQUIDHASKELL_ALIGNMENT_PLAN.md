@@ -90,6 +90,82 @@ completion gates and dependencies. Keep manifest statuses unchanged until their
 complete obligations are checked. An ALIGN marker or absence of trust directives
 does not establish semantic alignment.
 
+## Mathematical priorities and work after Charter
+
+Prioritize the remaining obligations by their mathematical dependencies and
+completion milestones. The 92 unfinished module entries have different scopes;
+closing more entries does not necessarily settle the most central problems.
+
+| Priority | Remaining gap | Mathematical significance |
+| --- | --- | --- |
+| 1 | Owning payloads and the Atlas interpretation | Connect each executable cell's actual datum to the dependent cell in the semantic Atlas. Matching page, position and trace alone is insufficient. This bridge supports the interpretation of downstream constructions. |
+| 2 | Confederations and federation evidence | Tie component arrows to their selected endpoints, require the merge presentation to assemble the stated family, and prove separation about the actual components. These establish the category underlying later presheaf constructions. |
+| 3 | Kan extension and Day convolution | Enforce the identifications between representatives, respectful operations and elimination, and the defining universal properties. Presheaf laws on free representatives alone do not identify the intended Kan extension or Day tensor. |
+| 4 | Dominion inclusion and coalition | Complete executable alignment with `DomInc ⊣ Coa`, including the natural hom equivalence and inverse laws. This is the next major adjunction to close using Charter and the existing coalition components. |
+| 5 | Presheaf, navigation and monad interfaces | Check functoriality, naturality, the interpretation of navigation into monomorphisms, and monad/Fubini laws and coherence against the stored operations. These give the higher-level APIs their categorical meaning. |
+
+The confederation family/presentation gap also occurs in
+`Semantics.StableAtlasFamily`. Agreement between Haskell and Lean alone would
+therefore leave that specification obligation open. Repair both models against
+the unchanged written definition, including the countable-family versus
+finite-presentation boundary.
+
+After Charter's complete morphism map, lift and hom-equivalence contracts are
+checked, use the following execution order. Dominion inclusion is the immediate
+follow-through because it reuses that work; the main sustained focus then moves
+through the core bridge, confederations, and Kan extension/Day convolution.
+
+1. **Complete Dominion inclusion and coalition.** Finish `coaToDomInc`, both
+   hom maps, their inverse and naturality laws, and the chained/ranked callers
+   using the checked lower components. Retain the actual owners, canonical
+   coalition carrier and explicit component inverses. The completion milestone
+   is a checked executable interpretation of `DomInc ⊣ Coa` together with its
+   construction callers. If a shared payload obligation blocks this assembly,
+   resolve that dependency before continuing.
+2. **Close the core representation bridge.** Audit exposed cell construction
+   and elimination, then finish the Atlas, pagination and morphism boundaries.
+   Prove preservation of exact payload and owner agreement, strengthening a
+   boundary where its current premises are insufficient. Retain the observable
+   forward and partial-inverse behavior. The completion milestone is the full
+   dependent-carrier interpretation and checked action/coherence contracts at
+   these boundaries, rather than scalar validity alone.
+3. **Establish the confederation foundation.** Finish merge/sequence inclusions,
+   repair component endpoints and the family/presentation relationship, then
+   certify federation separation and base Atlas horizontal-sum coherence.
+   Settle the countable-family representation obligation before building
+   dependent confederal abstractions. The completion milestone is a faithful
+   executable category of confederations, checked federation evidence, and
+   horizontal-sum associator, braider and unitors with their required laws.
+4. **Complete the presheaf packages, then Kan extension and Day convolution.**
+   Give data-transversal and stable-confederal actions and Hom packages checked
+   laws and dedicated executable Lean models. Make the representation relations
+   and allowed eliminators explicit. Prove the Kan extension's universal
+   property, then the Day tensor interpretation and monoidal coherence. Reuse
+   relation/elimination machinery where the mathematics supports it; hiding
+   constructors alone does not discharge either universal property. The
+   completion milestone includes the actual stored presheaf actions and
+   quotient-respecting public operations.
+5. **Finish the dependent higher-level constructions.** Navigation, expedition
+   and Data Transformation Maps can proceed against the checked presheaf core,
+   retaining actual representing owners and actions. Prove the executable
+   navigation's interpretation into a semantic monomorphism without assuming
+   every semantic mono has a computable partial inverse. Complete forgetting
+   and federation maps after their federation/Kan dependencies. Check monad
+   laws, unit/join naturality and Fubini coherence/commutativity before closing
+   Kleisli category and evaluation laws. Close remaining declaration inventories
+   in the corresponding dependency groups.
+
+Each milestone requires a named executable Lean interpretation, checked Haskell
+public contracts, and focused positive/rejection checks where misuse must be
+excluded. Keep manifest statuses unchanged until the full obligations are met.
+Use small cohesive proof modules, dependency-cache previews and focused binder
+checks during development. Run the full selected public-module checks at a
+completed boundary and refresh only its required stale dependencies. Keep at
+most one compiler process active; continue independent source, model or
+documentation work while it runs. Do not let waiting for tests serialize work
+that does not depend on their result. Reserve broad validation and the preprint
+build for completion, and keep runtime tests within the core-library scope.
+
 ## Current state
 
 ### Lean
@@ -2813,9 +2889,12 @@ assumptions and checking Yoneda do not replace the remaining obligations.
    agreement with the native dependent image through composition. Use that
    agreement to certify the witness for the selected cached output. Preserve
    the insertion's inverse as well as its forward value at every boundary.
-3. Finish the remaining core representation bridges and derived constructions
-   in Phase 7's dependency order. Keep the manifest's partial and pending
-   statuses until their complete obligations are checked.
+3. Follow the [post-Charter milestones](#mathematical-priorities-and-work-after-charter):
+   complete Dominion inclusion and coalition, then the core representation
+   bridge, confederation foundation, checked presheaves and Kan/Day constructions,
+   and their dependent higher-level interfaces. Respect Phase 7's construction
+   dependencies and keep manifest statuses unchanged until the complete
+   obligations are checked.
 4. Remove superseded code and perform the final validation and preprint audit
    required by the definition of done.
 

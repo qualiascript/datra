@@ -383,6 +383,10 @@ was identified, not that the Lean implementation already exists.
 
 ## Dependency order and closure rules
 
+The plan's [mathematical priorities and post-Charter milestones](LEAN_LIQUIDHASKELL_ALIGNMENT_PLAN.md#mathematical-priorities-and-work-after-charter)
+give the rationale and completion criteria for this order. Module counts do not
+determine mathematical priority.
+
 1. Close Charter's remaining maps, unit and hom equivalence using the checked
    counit and lowering contracts. Establish valid owning occurrences at the
    component boundary before assembling the unit.
@@ -392,14 +396,16 @@ was identified, not that the Lean implementation already exists.
    boundary coverage. Reuse public contracts; do not repeat already completed
    native/ordered/stable ownership work or reopen the explicit inverse design.
 3. Finish merge/sequence inclusion assembly. Repair confederation component
-   endpoints and settle its presentation relation before dependent horizontal
-   and confederal constructions.
+   endpoints and settle its presentation relation, then certify federation
+   separation and base horizontal-sum coherence before dependent confederal
+   constructions.
 4. Build checked data-transversal/confederal law packages and their executable
    Lean models. Navigation/expedition/map work can proceed against the checked
    presheaf core, retaining actual owner/action relationships.
-5. Repair federation evidence, Kan extension and Day convolution, then the
-   monad interface. Prove the dependent forgetting, federation-map and Kleisli
-   results against those repaired interfaces.
+5. Repair Kan extension and Day convolution, proving their universal properties
+   and required coherence, then the monad interface. Prove the dependent
+   forgetting, federation-map and Kleisli results against those repaired
+   interfaces.
 6. Close P entries in coherent dependency groups. Review every exposed
    declaration and its premises before changing manifest status. Do not add a
    duplicate proof solely to give a private carrier or facade another marker.
