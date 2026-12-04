@@ -371,6 +371,7 @@ a regression can be attributed to one boundary.
 
 | Principle | Review question |
 | --- | --- |
+| Preserve intended semantics | Which established invariant or explicit design decision justifies the observable behavior of this change? What small example confirms it? |
 | Preserve structure across phases | If the input already has an AST, a witness, or an identity, which operation consumes it directly? What information would a render/parse round trip lose? |
 | Give each capability one authority | Which type owns the data and proves the operation? Can other consumers hold a projection or reference while keeping their own selection semantics? |
 | Carry evidence with the decision | Can callers distinguish absence, mismatch, ambiguity, unavailable evidence, deferred work, and evaluation failure? Are only decisions relevant to this operation represented? |
@@ -378,6 +379,21 @@ a regression can be attributed to one boundary.
 | Make demand and progress explicit | Which consumer may force evaluation or execute a block? What proves each advertised row exists and each retry has made progress? Can a transfinite operation select directly using a witness? |
 | Express invariants at construction | Does the public type preserve non-emptiness, valid capability combinations, and finite versus transfinite order? Can a constructor admit incomplete evidence? |
 | Test through the smallest real boundary | Can a test supply ordinary declarations without stdlib, observe the exact effect or typed result, and also exercise optional names, specification (`~>` and `<~`), and subfederation (`of`) when extending a construct? Optional names (`a? : T`) and optional values (`T?`) require distinct cases. |
+
+During a refactor, use established invariants and explicit design decisions to
+fill gaps in the written design. Check them against existing tests and callers.
+When a test or implementation disagrees with the intended contract, pin down
+the discrepancy with a minimal example and check which behavior the contract
+requires. Keep behavior-preserving changes reviewable on their own. Verify the
+observable result at the smallest real boundary, then through the production
+path for the affected feature.
+
+Proceed when the evidence settles the behavior. If genuinely plausible
+interpretations still lead to different observable results, show the smallest
+input that distinguishes them and the result under each interpretation. Ask for
+a decision before implementing that behavior, and continue work that can be
+verified independently. Record the chosen behavior in a regression test and
+capture its rationale in the design notes when it applies beyond that case.
 
 ## Acceptance
 
