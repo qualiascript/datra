@@ -2,6 +2,7 @@
 module DatraLanguage.AST.Source
   ( renderSourceExpression
   , renderLogicalSourceExpression
+  , sourceOperatorSpelling
   ) where
 
 import Data.List (intercalate)
@@ -35,6 +36,9 @@ renderSourceExpression =
 renderLogicalSourceExpression :: Expression -> String
 renderLogicalSourceExpression =
   sourceWithLineBreak sourceSpace 0 . toOperatorExpression
+
+sourceOperatorSpelling :: AST.Operator -> String
+sourceOperatorSpelling = AST.operatorPreferredSymbol
 
 -- Parenthesize nested operations conservatively, while leaving each block
 -- entry and the yield expression readable at their own expression boundary.
@@ -261,7 +265,7 @@ sourceWithLineBreak lineBreak context expression =
       if present then op operator <> sourceSpace else ""
     argumentMembers = intercalate (spaced AST.SequentialOperator) . map (source 0)
 
-    op = AST.operatorPreferredSymbol
+    op = sourceOperatorSpelling
     spaced operator = sourceSpace <> op operator <> sourceSpace
     delimit opening closing body =
       delimiterText opening <> body <> delimiterText closing

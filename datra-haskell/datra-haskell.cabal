@@ -201,6 +201,7 @@ library
         Expedition
         DataTransformationMap
     other-modules:
+        StringInterpolation.SyntaxRegion
         PageElements.Internal
         Pagination.Internal
         Pagination.LiquidInternal

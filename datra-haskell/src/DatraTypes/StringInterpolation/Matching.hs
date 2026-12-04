@@ -2,12 +2,11 @@
 -- matcher owns its candidate projection; only typed capture validation is
 -- shared after a match has been produced.
 module StringInterpolation.Matching
-  ( ExpressionParser (..)
-  , DeclarativeMatch (..)
+  ( DeclarativeMatch (..)
   , enumerateDeclarativeMatcherSelections
   ) where
 
-import Data.Functor.Identity (runIdentity)
+import Data.List (dropWhileEnd, tails)
 import DatraLanguage.Application
   ( applicationSelections
   , rawApplicationPhrase
@@ -15,7 +14,7 @@ import DatraLanguage.Application
   )
 import DatraLanguage.AST
   ( Expression (..) )
-import DatraLanguage.AST.Source (renderLogicalSourceExpression)
+import DatraLanguage.ConcreteSyntax (sourceLineFeedCharacter, sourceSpace, sourceSpaceCharacter)
 import StringInterpolation
   ( DeclarativeMatcherPlan (..)
   , IdentifierApplicationPattern (..)
@@ -23,11 +22,8 @@ import StringInterpolation
   , LiteralExpressionPatternPart (..)
   , TemplateSelection (..)
   )
-import StringInterpolation.Exact (matchExactSegments)
-
-newtype ExpressionParser = ExpressionParser
-  { parseExpressionText :: String -> Maybe Expression
-  }
+import StringInterpolation.SyntaxRegion
+  ( SourceCharacter (..), captureRegion, sourceCharacters, syntaxRegion )
 
 -- | The common result produced only after one concrete matcher mode succeeds.
 -- Capture membership and generic inference have not yet run.
@@ -40,16 +36,15 @@ data DeclarativeMatch capture = DeclarativeMatch
   }
 
 enumerateDeclarativeMatcherSelections
-  :: ExpressionParser
-  -> DeclarativeMatcherPlan capture
+  :: DeclarativeMatcherPlan capture
   -> Expression
   -> [DeclarativeMatch capture]
-enumerateDeclarativeMatcherSelections parser matcher expressionValue =
+enumerateDeclarativeMatcherSelections matcher expressionValue =
   case matcher of
     IdentifierApplicationMatcher patternValue ->
       matchIdentifierApplication patternValue expressionValue
     LiteralExpressionMatcher patternValue ->
-      matchLiteralExpression parser patternValue expressionValue
+      matchLiteralExpression patternValue expressionValue
 
 matchIdentifierApplication
   :: IdentifierApplicationPattern capture
@@ -69,14 +64,13 @@ matchIdentifierApplication patternValue expressionValue =
   ]
 
 matchLiteralExpression
-  :: ExpressionParser
-  -> LiteralExpressionPattern capture
+  :: LiteralExpressionPattern capture
   -> Expression
   -> [DeclarativeMatch capture]
-matchLiteralExpression parser patternValue expressionValue =
+matchLiteralExpression patternValue expressionValue =
   [ declarativeMatch selected captures remaining
   | (selected, remaining) <- applicationSelections expressionValue
-  , captures <- literalExpressionCaptures parser patternValue selected
+  , captures <- literalExpressionCaptures patternValue selected
   ]
 
 declarativeMatch
@@ -88,40 +82,62 @@ declarativeMatch selected captures remaining = DeclarativeMatch
   (TemplateSelection selected (map snd captures)) captures remaining
 
 literalExpressionCaptures
-  :: ExpressionParser
-  -> LiteralExpressionPattern capture
+  :: LiteralExpressionPattern capture
   -> Expression
   -> [[(capture, Expression)]]
-literalExpressionCaptures _
+literalExpressionCaptures
     (LiteralExpressionPattern [LiteralExpressionPatternCapture kind]) source =
   [[(kind, source)]]
-literalExpressionCaptures parser (LiteralExpressionPattern parts) source =
-  [ zip captureKinds selected
-  | selected <- runIdentity
-      (matchExactSegments view decode parts
-        (renderLogicalSourceExpression source))
-  ]
+literalExpressionCaptures (LiteralExpressionPattern parts) source =
+  match (foldr mergeLiterals [] parts) 0 (sourceCharacters region)
   where
-    captureKinds =
-      [ kind
-      | LiteralExpressionPatternCapture kind <- parts
+    region = syntaxRegion source
+    match [] _ remaining = [[] | null remaining]
+    match (LiteralExpressionPatternLiteral literal : rest) offset remaining =
+      [ captures
+      | Just suffix <- [consumeLiteral literal remaining]
+      , captures <- match rest (offset + length literal) suffix
       ]
-    view partValue = case partValue of
-      LiteralExpressionPatternLiteral literal ->
-        Right literal
-      LiteralExpressionPatternCapture capture -> Left capture
-    decode = decodeCapture parser
+    match (LiteralExpressionPatternCapture kind : rest) offset remaining =
+      [ (kind, captured) : captures
+      | (end, suffix) <- ends rest offset remaining
+      , Just captured <- [captureRegion region offset end]
+      , captures <- match rest end suffix
+      ]
+    ends [] offset remaining = [(offset + length remaining, [])]
+    ends rest offset remaining =
+      [ (end, suffix)
+      | (end, suffix) <- zip [offset + 1 ..] (drop 1 (tails remaining))
+      , case rest of
+          LiteralExpressionPatternLiteral literal : _ ->
+            case consumeLiteral literal suffix of
+              Just _ -> True
+              Nothing -> False
+          _ -> True
+      ]
 
-decodeCapture
-  :: Applicative f
-  => ExpressionParser
-  -> capture
-  -> String
-  -> f [Expression]
-decodeCapture parser _ captured = pure (captureExpressions captured)
+mergeLiterals
+  :: LiteralExpressionPatternPart capture
+  -> [LiteralExpressionPatternPart capture]
+  -> [LiteralExpressionPatternPart capture]
+mergeLiterals (LiteralExpressionPatternLiteral left)
+    (LiteralExpressionPatternLiteral right : rest) =
+  LiteralExpressionPatternLiteral joined : rest
   where
-    captureExpressions sourceText = parsed
-      where
-        parsed = case parseExpressionText parser sourceText of
-          Just expressionValue -> [expressionValue]
-          Nothing -> []
+    space = (== sourceSpaceCharacter)
+    joined = case (reverse left, right) of
+      (end : _, start : _)
+        | space end && space start ->
+            dropWhileEnd space left <> sourceSpace <> dropWhile space right
+      _ -> left <> right
+mergeLiterals part rest = part : rest
+
+consumeLiteral :: String -> [SourceCharacter] -> Maybe [SourceCharacter]
+consumeLiteral [] remaining = Just remaining
+consumeLiteral (expected : rest) (actual : remaining)
+  | matches expected actual = consumeLiteral rest remaining
+  where
+    matches character (Written value) = character == value
+    matches character Space = character == sourceSpaceCharacter
+    matches character Break = character == sourceSpaceCharacter || character == sourceLineFeedCharacter
+consumeLiteral _ _ = Nothing

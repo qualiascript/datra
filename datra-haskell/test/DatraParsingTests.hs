@@ -85,7 +85,6 @@ import Interpreting.Source
 import Parsing
   ( parseDatraRawLocatedWithSourceName
   , parseSourceExpression
-  , expressionParser
   )
 import CanonicalParsing (parseDatraAstLocatedWithSourceName)
 import DatraTypes.FunctionType
@@ -144,7 +143,8 @@ import StringInterpolation
   , declarationBranchMatcherPlan
   )
 import StringInterpolation.Matching
-  ( enumerateDeclarativeMatcherSelections
+  ( DeclarativeMatch (..)
+  , enumerateDeclarativeMatcherSelections
   )
 import Numeric (showHex)
 import Hedgehog qualified as H
@@ -256,6 +256,8 @@ testTree =
     , testCase "dependent comment syntax" testDependentCommentSyntax
     , testCase "syntax separator elision" testSyntaxSeparatorElision
     , testCase "unresolved postfix syntax" testUnresolvedPostfixSyntax
+    , testCase "template captures keep grouped ASTs and split at their own delimiters"
+        testStructuralTemplateCaptures
     , testCase "syntax regressions" regressionTests
     , testGroup "properties"
         [ testProperty "rendered ASTs parse canonically" propAstRoundTrip
@@ -404,7 +406,7 @@ testRewritePublicationOrder = do
     (AtlasMap
       [ ordinaryCall "apply" (natural 1)
       , DeclarationExpression rule
-      , declaredSyntaxCall rule (ref "1")
+      , declaredSyntaxCall rule (natural 1)
       ])
 
 testRewriteMapSequencePublication :: IO ()
@@ -418,7 +420,7 @@ testRewriteMapSequencePublication = do
       ])
     (MapSequence
       [ DeclarationExpression rule
-      , declaredSyntaxCall rule (ref "1")
+      , declaredSyntaxCall rule (natural 1)
       ])
 
 testRewriteGroupedOperands :: IO ()
@@ -452,8 +454,8 @@ testRewritePublicationAcrossContainers = do
     (AtlasMap
       [ DeclarationExpression shared
       , natural 9
-      , FunctionBody [local] (declaredSyntaxCall local (ref "1"))
-      , declaredSyntaxCall shared (ref "1")
+      , FunctionBody [local] (declaredSyntaxCall local (natural 1))
+      , declaredSyntaxCall shared (natural 1)
       , ordinaryCall "local" value
       ])
 
@@ -467,7 +469,7 @@ testRewriteBlockWideLet = do
       , DeclarationExpression rule
       ])
     (AtlasMap
-      [ declaredSyntaxCall rule (ref "1")
+      [ declaredSyntaxCall rule (natural 1)
       , DeclarationExpression rule
       ])
 
@@ -492,7 +494,7 @@ testRewriteFunctionBodyScope = do
   assertRewritten
     "function declarations remain visible to the result"
     (FunctionBody [rule] (rawSyntaxCall "apply" (natural 1)))
-    (FunctionBody [rule] (declaredSyntaxCall rule (ref "1")))
+    (FunctionBody [rule] (declaredSyntaxCall rule (natural 1)))
 
 testRewriteCompleteFunctionDeclaration :: IO ()
 testRewriteCompleteFunctionDeclaration = do
@@ -510,10 +512,10 @@ testRewriteCompleteFunctionDeclaration = do
         }
       rewrittenDeclaration = declaration
         { dependentDeclarationImplementation =
-            declaredSyntaxCall helper (ref "1") }
+            declaredSyntaxCall helper (natural 1) }
       rewrittenResult = case reverse
           (dependentDeclarationBranches declaration) of
-        branch : _ -> declarationBranchApplication branch [ref "2"]
+        branch : _ -> declarationBranchApplication branch [natural 2]
         [] -> error "multi-rule declaration has no branch"
   assertRewritten
     "a declaration head and implementation finalize as one function-body child"
@@ -553,7 +555,7 @@ testRewriteFinalizedScopedSource = do
     Right actual -> assertEqual
       "the finalized source opens declarations only for its scoped body"
       (AtlasMap
-        [ ScopedExpression namespace (declaredSyntaxCall rule (ref "1"))
+        [ ScopedExpression namespace (declaredSyntaxCall rule (natural 1))
         , ordinaryCall "inside" (natural 1)
         ])
       actual
@@ -564,7 +566,7 @@ testRewriteHeldScopedSource = do
       bodyRule = syntaxRule [] "inside"
       unlockRule = valueRule "unlock"
       rawSource = rawSyntaxCall "open" (natural 1)
-      finalizedSource = declaredSyntaxCall sourceRule (ref "1")
+      finalizedSource = declaredSyntaxCall sourceRule (natural 1)
       family = either (error . show) id
         (dependentDeclarationFamilyValueForBindings
           [evaluatedSyntaxRule bodyRule])
@@ -580,7 +582,7 @@ testRewriteHeldScopedSource = do
         ]
       expected = AtlasMap
         [ ScopedExpression finalizedSource
-            (declaredSyntaxCall bodyRule (ref "1"))
+            (declaredSyntaxCall bodyRule (natural 1))
         , DeclarationExpression sourceRule
         , DeclarationExpression unlockRule
         ]
@@ -665,7 +667,7 @@ testRewriteNestedPublicationIsolation = do
       bodyRule = syntaxRule [] "inside"
       unlockRule = valueRule "unlock"
       rawSource = rawSyntaxCall "open" (natural 1)
-      finalizedSource = declaredSyntaxCall sourceRule (ref "1")
+      finalizedSource = declaredSyntaxCall sourceRule (natural 1)
       family = either (error . show) id
         (dependentDeclarationFamilyValueForBindings
           [evaluatedSyntaxRule bodyRule])
@@ -743,7 +745,7 @@ testActualCaptureChildEffects = mapM_ assertTarget
                   expectedDescriptor actualDescriptor
                 case actualYielded of
                   DeclarationBranchApplication _
-                      [IdentifierReference (SimpleIdentifierString "1")] -> pure ()
+                      [EllipsisNatural 1] -> pure ()
                   _ -> assertFailure
                     ("the actual captured child, not " <> target
                       <> ", failed to select its local declaration: "
@@ -956,7 +958,7 @@ testMultilineCandidateWhitespace = do
         , ref "yield"
         , yielded
         ]
-      expected = declaredSyntaxCallWithCaptures outerRule [ref "1", ref "2"]
+      expected = declaredSyntaxCallWithCaptures outerRule [natural 1, natural 2]
   case publishDependentDeclaration
       (DeclarationExpression outerRule)
       rootScope of
@@ -999,11 +1001,9 @@ testHostSyntaxCapturesRemainStructural = do
 
 testHostBlockCaptureSlots :: IO ()
 testHostBlockCaptureSlots = do
-  raw <- expectRight (parseDatraRawLocatedWithSourceName "capture-slots" source)
   host <- expectRight datraDeclaration
   let scope = extendDependentDeclarations [host] rootScope
-  rewritten <- expectRight
-    (rewriteStandaloneSyntax syntaxExpressionType scope (locatedValue raw))
+  rewritten <- rewriteFixture scope source
   case rewritten of
     ScopedExpression _ (DeclarationBranchApplication _ [block, yielded]) -> do
       assertEqual "the block slot contains both declarations"
@@ -1013,6 +1013,14 @@ testHostBlockCaptureSlots = do
   decoded <- expectRight (parseDatraAstLocatedWithSourceName
     "capture-slots.ast" (renderExpression rewritten))
   mapM_ (assertMembers scope) [rewritten, locatedValue decoded]
+  oneLine <- rewriteFixture scope "datra.(begin x := \"ok\" yield this)"
+  oneLineValue <- expectRight (executeExpressionInScope scope oneLine)
+  assertEqual "the block keeps the declaration before an inline yield"
+    (Right "\"ok\"") (namedAccessValue oneLineValue "x" >>= canonicalValueText)
+  omittedBlock <- rewriteFixture scope "datra.(begin yield \"scalar\")"
+  omittedValue <- expectRight (executeExpressionInScope scope omittedBlock)
+  assertEqual "the absent block alternative yields its one capture"
+    (Right "\"scalar\"") (canonicalValueText omittedValue)
   where
     source = unlines
       [ "datra.("
@@ -1022,6 +1030,9 @@ testHostBlockCaptureSlots = do
       , "    yield this"
       , ")"
       ]
+    rewriteFixture scope fixture = do
+      raw <- expectRight (parseDatraRawLocatedWithSourceName "capture-slots" fixture)
+      expectRight (rewriteStandaloneSyntax syntaxExpressionType scope (locatedValue raw))
     assertMembers scope expressionValue = do
       value <- expectRight (executeExpressionInScope scope expressionValue)
       assertEqual "the block exports x" (Right "\"a\"")
@@ -1447,12 +1458,45 @@ testUnresolvedPostfixSyntax = do
     )
   where
     matches rule = not . null
-      . enumerateDeclarativeMatcherSelections expressionParser rule
+      . enumerateDeclarativeMatcherSelections rule
     assertRaw label source expected =
       case parseDatraRawLocatedWithSourceName testSourceName source of
         Right (Located _ parsed) ->
           assertEqual label (SyntaxBoundary expected) parsed
         Left failure -> assertFailure (renderParseFailure failure)
+
+testStructuralTemplateCaptures :: IO ()
+testStructuralTemplateCaptures = do
+  grouped <- parseRegion "take (inside end other) end tail"
+  let expectedGroup = SyntaxBoundary
+        (UnresolvedApplication [ref "inside", ref "end", ref "other"])
+      takeRegion = LiteralExpressionMatcher (LiteralExpressionPattern
+        [LiteralExpressionPatternLiteral "take ", LiteralExpressionPatternCapture (),
+          LiteralExpressionPatternLiteral " end"])
+  assertEqual "a delimiter inside a group cannot terminate an outer capture"
+    [ ([((), expectedGroup)], [ref "tail"]) ]
+    [ (declarativeMatchCaptures result, declarativeMatchRemaining result)
+    | result <- enumerateDeclarativeMatcherSelections takeRegion grouped
+    ]
+  oneLine <- parseRegion "begin x := \"ok\" yield this"
+  let beginRegion = LiteralExpressionMatcher (LiteralExpressionPattern
+        [LiteralExpressionPatternLiteral "begin ", LiteralExpressionPatternCapture (),
+          LiteralExpressionPatternLiteral " yield ", LiteralExpressionPatternCapture ()])
+      declaration = MapSpecification (AsciiStringLiteral "ok")
+        (DependentArgument (literalIdentifierExpression (SimpleIdentifierString "x")) Nothing)
+  assertEqual "a delimiter in an assignment's application spine partitions the declaration and yield"
+    [[((), declaration), ((), ref "this")]]
+    (map declarativeMatchCaptures (enumerateDeclarativeMatcherSelections beginRegion oneLine))
+  withoutBlock <- parseRegion "begin yield this"
+  let optionalRegion = LiteralExpressionMatcher (LiteralExpressionPattern
+        [LiteralExpressionPatternLiteral "begin ", LiteralExpressionPatternLiteral " yield ",
+          LiteralExpressionPatternCapture ()])
+  assertEqual "adjacent literal segments share the gap of an omitted capture"
+    [[((), ref "this")]]
+    (map declarativeMatchCaptures (enumerateDeclarativeMatcherSelections optionalRegion withoutBlock))
+  where
+    parseRegion source = locatedValue <$> either (fail . show) pure
+      (parseDatraRawLocatedWithSourceName "structural captures" source)
 
 testGenericAstRepresentation :: IO ()
 testGenericAstRepresentation = do

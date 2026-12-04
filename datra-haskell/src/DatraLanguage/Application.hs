@@ -4,9 +4,10 @@ module DatraLanguage.Application
   , applicationSpine
   , rawApplicationPhrase
   , unresolvedApplicationFrom
+  , applicationFrom
   ) where
 
-import DatraLanguage.AST (Expression (..))
+import DatraLanguage.AST (Expression (..), applicationFrom)
 
 -- | Enumerate raw application prefixes longest-first.
 applicationSelections :: Expression -> [(Expression, [Expression])]

@@ -54,7 +54,6 @@ import DatraLanguage.AST
   , SimpleIdentifierString (..)
   , StringTemplateInterpolation (..)
   , DeclarationBranchReference (..)
-  , applicationFrom
   , attachedFunctionImplementation
   , dependentArgumentExpression
   , literalIdentifierName
@@ -83,6 +82,7 @@ import StringInterpolation
   , captureDescriptor
   , identifierExpressionMatchingBranches
   )
+import DatraLanguage.Application (applicationFrom)
 import DatraOrdinal
   ( finiteOrdinal
   , naturalAtOrdinal

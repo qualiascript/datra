@@ -3,7 +3,6 @@
 
 module Parsing
   ( parseSourceExpression
-  , expressionParser
   , parseDatraRawLocatedWithSourceName
   ) where
 
@@ -101,7 +100,6 @@ import DatraLanguage.Diagnostics.Application
   ( LiteralTemplateParseFailure
   , ParseFailure (DatraLiteralTemplateParseFailure, DatraSourceParseFailure)
   )
-import StringInterpolation.Matching (ExpressionParser (..))
 import StringParsing
   ( InterpolationParsers (..)
   , LiteralTemplateParsers (..)
@@ -157,10 +155,6 @@ parseSourceExpression source =
       (fullSpaceConsumer *> expression <* fullSpaceConsumer <* eof)
       mempty
       (Text.pack source))
-
-expressionParser :: ExpressionParser
-expressionParser = ExpressionParser
-  (either (const Nothing) Just . parseSourceExpression)
 
 parseDatraRawLocatedWithSourceName
   :: FilePath

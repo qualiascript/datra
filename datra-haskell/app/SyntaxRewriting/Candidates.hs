@@ -46,7 +46,6 @@ import StringInterpolation.Matching
   ( DeclarativeMatch (..)
   , enumerateDeclarativeMatcherSelections
   )
-import Parsing (expressionParser)
 
 initialCandidateFrame
   :: Scope
@@ -190,8 +189,7 @@ enumerateDeclarationStructuralCandidates scopedBranch expressionValue =
       , structuralCandidateRemaining =
           declarativeMatchRemaining matched
       }
-  | matched <- enumerateDeclarativeMatcherSelections
-      expressionParser matcher expressionValue
+  | matched <- enumerateDeclarativeMatcherSelections matcher expressionValue
   ]
   where
     branch = scopedDependentDeclarationBranchValue scopedBranch
