@@ -194,6 +194,15 @@ show where those boundaries still leak.
    function-body closure regression. Finish generic name and projection
    evidence in the function modules. See steps 8 and 9 and the
    module-boundaries section.
+5. Audit the codebase for stale paths left by these refactors and remove
+   them. Follow callers across parsing, syntax rewriting, scheduling,
+   evaluation, closure and module opening, and canonical AST execution.
+   Look for duplicate selectors or representations, compatibility paths,
+   eager evaluation or serialization, render-and-recover loops, and
+   declaration logic split by cardinality. Move live callers and regressions
+   to the operation that owns the structure or proof, then delete the
+   superseded path in the same change. Verify each surviving behavior at
+   its owning boundary and exercise the affected production entry points.
 
 ### 1. Preserve selected branches through closure and delegation
 
