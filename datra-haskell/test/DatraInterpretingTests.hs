@@ -59,7 +59,7 @@ import DatraTypes
   , interpretedFormulationLevel
   , interpretedInteger
   , interpretedMap
-  , interpretedMapCardinality
+  , interpretedMapPageCardinality
   , interpretedMapFinalOrderType
   , interpretedMapValueAt
   , interpretedRangeDescription
@@ -77,6 +77,7 @@ import DatraTypes.Module
 import DatraTypes.Scope
   ( DependentDeclarationBinding (..)
   , DependentDeclarationImplementation (..)
+  , scopedDeclarationBinding
   )
 import Evaluation.Expression (dependentDeclarationFamilyValueForBindings)
 import Evaluation.Scope
@@ -601,7 +602,7 @@ testClosedInfiniteValuedRange = do
     (Types.interpretedSemanticResult negativeInfinity
       == Types.CanonicalIntegerLimit Types.NegativeInfinity)
   assert "negative infinity retains the IntLimit complement structure"
-    (interpretedMapCardinality (interpretedMap negativeInfinity) == 2)
+    (interpretedMapPageCardinality (interpretedMap negativeInfinity) == 2)
   case do
       Types.integerLimitRangeValue
         Types.ValuedIntegerRangeKind
@@ -654,7 +655,7 @@ testLiteralsAndArithmetic = do
             [0 .. 3]
     assert "ASCII strings retain their map shape and character order"
       ( interpretedValueKind value == AsciiStringValueKind
-        && interpretedMapCardinality valueMap == 2
+        && interpretedMapPageCardinality valueMap == 2
         && interpretedMapFinalOrderType valueMap == finiteOrdinal 3
         && characterCodes == map Just [97, 255, 97] <> [Nothing]
         && renderInterpretedValue value == "\"a\\FFa\""
@@ -662,7 +663,7 @@ testLiteralsAndArithmetic = do
   expectValue "empty ASCII string" (AsciiStringLiteral "") $ \value ->
     assert "the empty ASCII string retains its literal while using an empty map"
       ( interpretedValueKind value == AsciiStringValueKind
-        && interpretedMapCardinality (interpretedMap value) == 0
+        && interpretedMapPageCardinality (interpretedMap value) == 0
         && renderInterpretedValue value == "\"\""
       )
   expectValue "Str type" AST.stringType $ \value ->
@@ -1777,7 +1778,8 @@ testCallableBranchSyntax = do
       Right _ -> True
       _ -> False)
   familyValue <- either (fail . show) pure
-    (dependentDeclarationFamilyValueForBindings (fst (fixture "form " 0)))
+    (dependentDeclarationFamilyValueForBindings Types.rootEvaluationIdentity
+      (fst (fixture "form " 0)))
   projection <- maybe (fail "the declaration family has no named view")
     (pure . Types.namedMapProjection) (Types.namedMapViewForValue familyValue)
   assertEqual "collecting declarations needs no capture ordinal family"
@@ -2661,7 +2663,7 @@ testDatraHost = do
         (Types.InterpretedDependentDeclarationValue value) -> pure value
     _ -> assertFailure "datra is not an ordinary evaluated declaration"
       >> fail "unreachable"
-  complete <- case dependentDeclarationsForValue host of
+  complete <- case fmap (map scopedDeclarationBinding) (dependentDeclarationsForValue host) of
     Left failure -> assertFailure
       ("datra family enumeration failed: " <> show failure) >> fail "unreachable"
     Right declarations -> pure declarations
@@ -2894,8 +2896,8 @@ testRendering = do
                       "rendered map nesting uniquely determines cardinality"
                       ( Types.interpretedCanonicalResult original
                           == Types.interpretedCanonicalResult roundTripped
-                        && interpretedMapCardinality (interpretedMap original)
-                          == interpretedMapCardinality
+                        && interpretedMapPageCardinality (interpretedMap original)
+                          == interpretedMapPageCardinality
                             (interpretedMap roundTripped)
                       )
 
@@ -2957,7 +2959,7 @@ testMaps = do
       (AtlasMap [AtlasMap [natural 1]]) $ \value ->
     assert "repeated unary wrapping adds no genuine page"
       ( interpretedValueKind value == NaturalValueKind
-        && interpretedMapCardinality (interpretedMap value) == 1
+        && interpretedMapPageCardinality (interpretedMap value) == 1
         && renderInterpretedValue value == "1"
       )
   expectValue
@@ -2967,7 +2969,7 @@ testMaps = do
         , AtlasMap [natural 2]
         ]) $ \value ->
     assert "a sequence of unary operands has one new genuine page"
-      ( interpretedMapCardinality (interpretedMap value) == 2
+      ( interpretedMapPageCardinality (interpretedMap value) == 2
         && renderInterpretedValue value == "(1; 2)"
       )
   expectValue
@@ -2986,7 +2988,7 @@ testMaps = do
       ((<.>) (AsciiStringLiteral "ab") (AsciiStringLiteral "_1")) $ \value ->
     assert "ordinary concatenation remembers its ASCII-string result"
       ( interpretedValueKind value == AsciiStringValueKind
-        && interpretedMapCardinality (interpretedMap value) == 2
+        && interpretedMapPageCardinality (interpretedMap value) == 2
         && interpretedMapFinalOrderType (interpretedMap value)
           == finiteOrdinal 4
         && renderInterpretedValue value == "$ab_1"
@@ -2996,14 +2998,14 @@ testMaps = do
       ((<.>) (AsciiStringLiteral "") (AsciiStringLiteral "")) $ \value ->
     assert "concatenating empty strings remains an empty ASCII string"
       ( interpretedValueKind value == AsciiStringValueKind
-        && interpretedMapCardinality (interpretedMap value) == 0
+        && interpretedMapPageCardinality (interpretedMap value) == 0
         && renderInterpretedValue value == "\"\""
       )
   expectValue
       "operator sequence"
       (natural 1 <:> natural 2) $ \value ->
     assert "sequential AST syntax constructs a two-position map"
-      ( interpretedMapCardinality (interpretedMap value) == 2
+      ( interpretedMapPageCardinality (interpretedMap value) == 2
         && interpretedMapFinalOrderType (interpretedMap value)
           == finiteOrdinal 2
       )
@@ -3035,7 +3037,7 @@ testMaps = do
       "operator expansion"
       ((natural 1 <:> natural 2) <+> (natural 3 <:> natural 4)) $ \value ->
     assert "expansion AST syntax introduces one additional map level"
-      (interpretedMapCardinality (interpretedMap value) == 3)
+      (interpretedMapPageCardinality (interpretedMap value) == 3)
   let nested =
         AtlasMap
           [ AtlasMap [natural 1, natural 2]
@@ -3050,7 +3052,7 @@ testMaps = do
                 <$> interpretedMapValueAt valueMap (finiteOrdinal position))
             [0 .. 2]
     assert "nested map has the requested three-page cardinality"
-      (interpretedMapCardinality valueMap == 3)
+      (interpretedMapPageCardinality valueMap == 3)
     assert "nested sequence operands remain distinct final-page values"
       (values == [Just "(1; 2)", Just "(3; 4)", Nothing])
     assert "nested maps retain their sequence boundaries when rendered"
@@ -3068,8 +3070,8 @@ testMaps = do
   expectValue "left-nested map" leftNested $ \leftValue ->
     expectValue "right-nested map" rightNested $ \rightValue ->
       assert "binary map nesting remains non-associative"
-        ( interpretedMapCardinality (interpretedMap leftValue) == 3
-          && interpretedMapCardinality (interpretedMap rightValue) == 3
+        ( interpretedMapPageCardinality (interpretedMap leftValue) == 3
+          && interpretedMapPageCardinality (interpretedMap rightValue) == 3
           && renderInterpretedValue leftValue == "((1; 2); 3)"
           && renderInterpretedValue rightValue == "(1; (2; 3))"
         )
@@ -3577,7 +3579,7 @@ testAccess = do
         ((<..>) (natural 1) (natural 1))) $ \value ->
     assert "empty access remains an empty ASCII string"
       ( interpretedValueKind value == AsciiStringValueKind
-        && interpretedMapCardinality (interpretedMap value) == 0
+        && interpretedMapPageCardinality (interpretedMap value) == 0
         && renderInterpretedValue value == "\"\""
       )
   let source = AtlasMap (map natural [0 .. 9])
@@ -3625,7 +3627,7 @@ testAccess = do
         (AtlasMap [])
         ((<..>) (natural 3) (natural 3))) $ \value ->
     assert "empty maps and ranges are accepted by access"
-      ( interpretedMapCardinality (interpretedMap value) == 0
+      ( interpretedMapPageCardinality (interpretedMap value) == 0
         && interpretedMapFinalOrderType (interpretedMap value)
           == finiteOrdinal 0
       )
@@ -4287,7 +4289,7 @@ testIdentifiers = do
   expectValue "simple identifier type" xNatural $ \value ->
     assert "identifier types retain their two-position map view"
       ( interpretedValueKind value == DependentArgumentTypeValueKind
-        && interpretedMapCardinality (interpretedMap value) == 2
+        && interpretedMapPageCardinality (interpretedMap value) == 2
         && interpretedMapFinalOrderType (interpretedMap value)
           == finiteOrdinal 2
         && renderInterpretedValue value == "x : from 0 up"

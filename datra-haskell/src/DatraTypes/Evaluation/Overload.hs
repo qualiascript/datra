@@ -424,7 +424,7 @@ positionalContents targetNames value =
     SequentialMapForm -> do
       members <- finiteMembers value
       makeAtlasMap
-        (interpretedMapCardinality (interpretedMap value))
+        (interpretedMapPageCardinality (interpretedMap value))
         <$> traverse (positionalInput targetNames) members
     _ -> Just value
 
@@ -645,7 +645,7 @@ argumentSchemaFromValue value = fst (fromValue 0 value)
         Just members ->
           let (children, afterChildren) = schemasFromSlots next members
           in ( OrderedArgumentSchema
-                 (interpretedMapCardinality (interpretedMap current))
+                 (interpretedMapPageCardinality (interpretedMap current))
                  children
              , afterChildren
              )

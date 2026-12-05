@@ -126,18 +126,15 @@ replaceDeclaration occurrence captured declaration members =
 
 -- | The one value-level scope-opening boundary. A value is openable exactly
 -- when it carries the declaration-family capability produced by @this@ (or a
--- value-preserving projection of it). Each member already contains its full
--- evaluated declaration; names are never used to reconstruct declarations.
+-- value-preserving projection of it). Its entries already retain their scopes.
 dependentDeclarationsForValue
   :: InterpretedValue
-  -> Either InterpretingError [DependentDeclarationBinding]
-dependentDeclarationsForValue value = do
-  family <- maybe
+  -> Either InterpretingError [ScopedDependentDeclaration]
+dependentDeclarationsForValue value =
+  maybe
     (Left (NamedAccessFailed NamedFieldMapNotInspectable))
-    Right
+    (Right . dependentDeclarationFamilyDeclarations)
     (interpretedDependentDeclarationFamily value)
-  declarations <- dependentDeclarationFamilyDeclarations family ()
-  pure (map evaluatedDependentDeclarationBinding declarations)
 
 openDeclarationProvider :: Expression -> InterpretedValue -> Scope -> Either InterpretingError Scope
 openDeclarationProvider source value scope = do

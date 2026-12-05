@@ -97,7 +97,6 @@ data FunctionFailure
 data ModuleEvaluationFailure
   = StandardLibraryParseFailure FilePath String
   | ModuleRequiresIdentifierBinderFederation
-  | ModuleRequiresNamedExports
   deriving (Eq, Show)
 
 data NamedAccessFailure

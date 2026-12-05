@@ -6,8 +6,6 @@ module Evaluation.Module
   , installPreparedModules
   ) where
 
-import DatraLanguage.AST
-  ( literalIdentifierName )
 import DatraTypes
 import DatraTypes.Evaluation
   ( BlockExecutionResult (blockExecutionValue) )
@@ -15,11 +13,14 @@ import DatraTypes.Module
 import DatraTypes.Module.Source (ModuleSource (ModuleSource))
 import DatraTypes.Scope
 import Evaluation.Expression
-  ( executeExpressionBlock
-  , executeExpressionInScope
+  ( executeExpressionBlockAt
+  , executeExpressionInScopeAt
+  , evaluateScopedDeclarationValue
   )
 import Evaluation.Scope
-  ( extendImportedDependentDeclarations )
+  ( dependentDeclarationSingletonName
+  , extendImportedDependentDeclarations
+  )
 import Evaluation.Scope.DependentDeclarations
   ( dependentDeclarationsForValue )
 
@@ -41,50 +42,39 @@ prepareModule
   -> ModuleSource
   -> Either InterpretingError PreparedModule
 prepareModule mode base (ModuleSource path expression) = do
-  yielded <- executeExpressionInScope base expression
+  let identity = moduleEvaluationIdentity path
+  yielded <- executeExpressionInScopeAt
+    (childEvaluationIdentity 0 identity) base expression
   declarations <- dependentDeclarationsForValue yielded
-  selected <- case mode of
-    QualifiedModuleImport -> traverse
-      (prepareImportedDeclaration base)
-      declarations
-    UnqualifiedModuleImport -> case declarations of
-      [declaration]
-        | Just _ <- literalIdentifierName
-            (dependentDeclarationBindingHead declaration) -> do
-            prepared <- prepareImportedDeclaration base declaration
-            value <- importedDeclarationValue prepared
-            dependentDeclarationsForValue value
-      _ -> Left (ModuleEvaluationFailed
-        ModuleRequiresIdentifierBinderFederation)
+  selected <- case declarations of
+    [declaration] | Just name <- dependentDeclarationSingletonName declaration -> do
+      value <- evaluateScopedDeclarationValue declaration name
+      prepared <- case interpretedExpressionBlock value of
+        Nothing -> Right value
+        Just block -> blockExecutionValue <$>
+          executeExpressionBlockAt (childEvaluationIdentity 1 identity)
+            UnrestrictedReduction base [] block
+      case mode of
+        UnqualifiedModuleImport -> dependentDeclarationsForValue prepared
+        QualifiedModuleImport -> pure [retainPreparedWrapper declaration prepared]
+    _ -> case mode of
+      QualifiedModuleImport -> Right declarations
+      UnqualifiedModuleImport -> Left
+        (ModuleEvaluationFailed ModuleRequiresIdentifierBinderFederation)
   pure PreparedModule
     { preparedModuleIdentity = path
     , preparedModuleDeclarations = selected
     }
 
-prepareImportedDeclaration
-  :: Scope
-  -> DependentDeclarationBinding
-  -> Either InterpretingError DependentDeclarationBinding
-prepareImportedDeclaration scope declaration =
-  case dependentDeclarationBindingImplementation declaration of
-    EvaluatedDependentDeclarationImplementation
-        (InterpretedDependentDeclarationValue value) -> do
-      prepared <- case interpretedExpressionBlock value of
-        Nothing -> Right value
-        Just block -> blockExecutionValue <$>
-          executeExpressionBlock UnrestrictedReduction scope [] block
-      pure declaration
+retainPreparedWrapper
+  :: ScopedDependentDeclaration
+  -> InterpretedValue
+  -> ScopedDependentDeclaration
+retainPreparedWrapper declaration value =
+  declaration
+    { scopedDeclarationBinding = (scopedDeclarationBinding declaration)
         { dependentDeclarationBindingImplementation =
             EvaluatedDependentDeclarationImplementation
-              (InterpretedDependentDeclarationValue prepared)
+              (InterpretedDependentDeclarationValue value)
         }
-    _ -> Right declaration
-
-importedDeclarationValue
-  :: DependentDeclarationBinding
-  -> Either InterpretingError InterpretedValue
-importedDeclarationValue declaration =
-  case dependentDeclarationBindingImplementation declaration of
-    EvaluatedDependentDeclarationImplementation
-        (InterpretedDependentDeclarationValue value) -> Right value
-    _ -> Left (ModuleEvaluationFailed ModuleRequiresNamedExports)
+    }

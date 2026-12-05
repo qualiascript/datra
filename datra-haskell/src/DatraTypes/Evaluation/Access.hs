@@ -99,7 +99,7 @@ accessUncoerced mapValue insertionValue =
         selectedRight <- accessValues mapValue right
         pure
           (makeAtlasExpansion
-            (interpretedMapCardinality (interpretedMap insertionValue))
+            (interpretedMapPageCardinality (interpretedMap insertionValue))
             [selectedLeft, selectedRight])
       ConcatenatedMapForm left right -> do
         selectedLeft <- accessValues mapValue left
@@ -149,7 +149,7 @@ accessMappedMembers build mapValue selectors =
   case finiteMapMembers selectors of
     Nothing -> accessSingleValue mapValue selectors
     Just members -> do
-      let cardinality = interpretedMapCardinality (interpretedMap selectors)
+      let cardinality = interpretedMapPageCardinality (interpretedMap selectors)
       selected <- traverse (accessValues mapValue) members
       pure
         (build cardinality

@@ -103,6 +103,8 @@ library
         DatraTypes
         DatraTypes.DependentTypes
         DatraTypes.Lookup
+        DatraTypes.Scope
+        DatraTypes.Scope.Protection
         StringInterpolation
         StringInterpolation.Exact
         StringInterpolation.Matching
@@ -396,8 +398,6 @@ executable datra-haskell
         DatraTypes.LookupCapture
         DatraTypes.Module
         DatraTypes.Module.Source
-        DatraTypes.Scope
-        DatraTypes.Scope.Protection
         Interpreting.Source
         DatraHost
         ModuleInputs
@@ -486,8 +486,6 @@ test-suite datra-parsing-test
         DatraTypes.LookupCapture
         DatraTypes.Module
         DatraTypes.Module.Source
-        DatraTypes.Scope
-        DatraTypes.Scope.Protection
         Interpreting.Source
         DatraHost
         Evaluation.Closure
@@ -552,8 +550,6 @@ test-suite datra-interpreting-test
         DatraTypes.LookupCapture
         DatraTypes.Module
         DatraTypes.Module.Source
-        DatraTypes.Scope
-        DatraTypes.Scope.Protection
         Datra.Interpreter.ClosureCollectorTests
         Datra.Interpreter.DatraTypeLawTests
         Datra.Interpreter.FunctionTests

@@ -422,9 +422,6 @@ localizeModuleFailure failure =
     ModuleRequiresIdentifierBinderFederation ->
       LocalizedMessage "module must yield an identifier-binder federation"
         ["use yield Name : value or a federation of identifier binders"]
-    ModuleRequiresNamedExports ->
-      LocalizedMessage "module must yield a scope or named map"
-        ["use yield this to export its scope"]
 
 overloadFailure :: OverloadFailure -> String
 overloadFailure failure =

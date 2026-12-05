@@ -95,9 +95,9 @@ outcomes.
 
 Separate structural `ExpressionBlock` fixtures also verify that constructing
 `this` and selecting a literal sibling succeed with an unused failing body
-or a failing template schema. Complete-family enumeration currently forces
-each failure. An exact request for the affected declaration reports its
-typed cause. This isolates family enumeration from the source capture issue.
+or a failing template schema. Scope opening and import consume the retained
+`ScopedDependentDeclaration` entries. Their named view stays lazy and reports
+the existing typed cause when an operation demands the failing member.
 
 Supply the ordinary `datra` declaration in these probes because
 `ast --no-std` on the library file omits it.
@@ -420,10 +420,9 @@ the actual insertion proof counts as a `val` blocker.
   keys. Keep descriptor selection structural, keyed by the prepared
   declaration and branch. Build a selected callable or native branch on
   demand. Reuse one selector for contains, named access, and ordinal access
-  where their contracts agree. The current source projection builds per-branch
-  evaluated descriptors and can demand capture-free implementations during
-  family enumeration. Keep complete declaration enumeration and value
-  projection distinct through the existing family.
+  where their contracts agree. Complete declaration enumeration stays on
+  the family's retained entries. Named projection still constructs
+  descriptors when an operation requests collection or named access.
   [Expression.hs](../app/Evaluation/Expression.hs#L2182) ·
   [Expression.hs](../app/Evaluation/Expression.hs#L2320) ·
   [Expression.hs](../app/Evaluation/Expression.hs#L2600)
@@ -569,7 +568,7 @@ declaration should check missing evidence at branch preparation.
 | Function syntax attachment | `withFunctionSyntax` retains the same typed template prepared for the declaration. Check overload separation and function subfederation without rendering a name image. Use the proved insertion separately when a caller needs textual matching. |
 | Generic map projection | Checked row access distinguishes an absent row from a failed row. The named route's contains callback still reaches `mapMemberByName` and can evaluate a body to see whether it yields an empty map. Characterize when a mapped branch can be known empty without invoking it. |
 | Generic name evidence | `prepareGenericBinders` admits exact closed string images and routes their aliases to one witness slot. Extend preparation to consume the shared federation evidence for name images that need a structural membership decision. Preserve the same argument routing, lexical scope, and overlap diagnostic. |
-| Declaration-family opening | `dependentDeclarationFamilyForScope` calls projection while listing complete declarations. `evaluatedDeclarationForBranch` can force a capture-free body and emit one evaluated declaration per branch with the whole original head. `dependentDeclarationsForValue` then turns the results back into bindings. Retain one complete declaration per lexical occurrence, including its provider and alternatives. Keep body and schema demand with the operations that require them. Test multi-branch imports and private lexical dependencies in step 7. |
+| Declaration-family opening | `dependentDeclarationsForValue` returns one complete retained entry per lexical occurrence. Complete admission and canonical provider selection on those entries. Keep body and schema demand with the operations that require them. |
 | Diagnostic construction | `identifierValueMismatch` provides the more specific diagnostic when its two presentations are available and preserves the original specification failure otherwise. `reportCandidateRejections` can still replace a syntax rejection with a presentation failure. Keep that typed rejection available to the locale renderer. |
 
 [Expression.hs](../app/Evaluation/Expression.hs) ·
@@ -799,31 +798,35 @@ argument and result contract.
   [ModuleInputs.hs](../app/ModuleInputs.hs#L115) ·
   [Interpreting/Source.hs](../app/Interpreting/Source.hs) ·
   [Runtime.hs](../app/Runtime.hs) · [StandardLibrary.hs](../app/StandardLibrary.hs)
-- Make `prepareModule` select the required complete declaration before
-  demanding its implementation. `prepareImportedDeclaration` currently
-  consumes a block only after projection has provided an evaluated binding.
-  Let the explicit module operation demand a retained-source member when
-  its mode requires execution. Unqualified opening selects exactly one
-  complete literal-name declaration. Qualified imports preserve complete
-  outer bindings, including multi-rule ones. Direct `WithExpression` keeps
-  strict peer ambiguity on use and higher local precedence. Use the existing
-  block executor and declaration-family operation at those boundaries.
-  Add regressions for these demands.
+- `DependentDeclarationFamily` carries complete `ScopedDependentDeclaration`
+  entries with their original implementation and schema scopes.
+  `dependentDeclarationsForValue` supplies those entries to scope opening,
+  `WithExpression`, and module preparation. The named view handles member
+  demand independently of opening the family. `WithExpression` keeps strict
+  peer ambiguity on use and higher local precedence.
+
+  `prepareModule` selects a single literal outer declaration as the module
+  wrapper. It demands that member in its lexical scope and executes a yielded
+  block at the explicit module boundary. Unqualified import exposes that
+  result's family. Qualified import preserves the wrapper or the complete
+  outer family, including multi-rule declarations. Runtime occurrence keys
+  carry separate origins for the host family, each loaded module, and
+  standalone evaluation. Opening an existing declaration preserves its key.
 
   - In the host-backed `Std := (begin … yield this)` fixture, assert that
     the outer block exports one `Std` declaration. Verify its inner block
     executes once at the module boundary and that the unqualified and
     qualified modes expose their respective declaration families.
-  - A complete-family open retains a private, failing implementation and a
-    disjoint template whose schema fails. Selecting a separate literal
-    sibling succeeds. Requesting the failing body or the schema at a boundary
-    that needs it produces its existing typed error. Include a separate
-    admission case that really needs schema evidence to decide overlap.
-  - Open a multi-alternative declaration through a module and `with`.
-    Verify one complete declaration, each alternative callable once, and a
-    transitive lexical dependency surviving a same-head caller shadow.
-    Include ordered imports, failure without partial installation, and one
-    nested block value left for a later explicit execution.
+  - The module regression opens a family with an unused failing body and
+    template schema. Selecting a separate literal sibling succeeds.
+    Exact access reports each existing typed error. Include a separate
+    admission case that needs schema evidence to decide overlap.
+  - A module and a `with` operand expose one multi-alternative declaration.
+    Both alternatives use the original private dependency under a caller
+    shadow, and opening the family leaves the helper private. Exercise
+    separate module identities, ordered inputs, and a nested block left for
+    later explicit execution. Add a loader failure case after one successful
+    input to verify the request never installs a partial result.
 
   [Module.hs](../app/Evaluation/Module.hs) ·
   [ScopeTests.hs](../test/Datra/Interpreter/ScopeTests.hs#L449)
@@ -835,16 +838,15 @@ argument and result contract.
   [DatraHost.hs](../app/DatraHost.hs) ·
   [std.datra](../libs/std.datra) ·
   [DatraParsingTests.hs](../test/DatraParsingTests.hs)
-- Replace the `interpretedMapCardinality` compatibility alias after auditing
-  each call site for its intended query. Some callers explicitly need the
-  number of Atlas pages. Others ask about emptiness or a finite or
-  transfinite final-page order. Follow up on `makeCheckedLazyMapValue`, which
-  exposes a checked accessor and an ordinary view that turns failure into
-  absence. Trace which ordinary consumers have independent structural
-  evidence and route operations that demand a member through checked access.
-  Test the difference between no row, failing row, and empty map.
-  [Value.hs](../src/DatraTypes/Evaluation/Value.hs#L1025) ·
-  [Value.hs](../src/DatraTypes/Evaluation/Value.hs#L1567)
+- Use `interpretedMapPageCardinality` for Atlas page counts and
+  `interpretedMapFinalOrderType` for the final page's ordinal order.
+  `isEmptyMap` checks the exact sequence identity. Follow up on
+  `makeCheckedLazyMapValue`, which exposes a checked accessor and an ordinary
+  view that turns failure into absence. Trace which ordinary consumers have
+  independent structural evidence and route operations that demand a member
+  through checked access. Test the difference between no row, failing row,
+  and empty map.
+  [Value.hs](../src/DatraTypes/Evaluation/Value.hs)
 - Require four-space indentation per nesting level and spaces-only indentation
   in `*.std` files and in the bundled `libs/std.datra`. This checkout has no
   tracked `*.std` files, and `libs/std.datra` passes the indentation check.
@@ -972,10 +974,10 @@ without importing the evaluator that builds it. Keep the recursive evaluation
 knot in `Evaluation.Expression`. Then move function construction and its
 generic projection with their focused regressions.
 
-The container AST arms call the protected map operations directly. Use
-`extendImportedDeclarationLayer` if it can carry retained declaration owners
-in the scope-opening refactor. Otherwise remove it and
-`withDeclarationLayerImportPolicy` once the surviving import path is in place.
+The container AST arms call the protected map operations directly.
+`extendImportedDeclarationLayer` installs retained owners for qualified
+scope opening, modules, and strict imports. `installLocalDeclarationLayer`
+allocates occurrences for new local bindings and contextual layers.
 
 ## Reusable design principles
 
@@ -1025,6 +1027,10 @@ capture its rationale in the design notes when it applies beyond that case.
   execution.
   Run the broader parser, interpreter, and CLI suites with per-suite bounds
   and record any remaining stdlib-dependent failures.
+- Once the plan has been implemented and verified, remove this handoff if
+  the next failure is `UnknownIdentifier "let_body"`. If the next failure
+  is different, audit the codebase for related issues and record the
+  findings and next steps in a separate follow-up document.
 - Remove transient tracing and superseded callers as each replacement lands.
   The resulting paths should have one structural syntax matcher, no unbounded
   row search over a filtered lookup, no presentation-based capture recovery,

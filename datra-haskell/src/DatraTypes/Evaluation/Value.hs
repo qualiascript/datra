@@ -76,7 +76,6 @@ module Evaluation.Value
   , InsertionCapability (..)
   , OrdinalOrderedValues (..)
   , InterpretedMap (..)
-  , interpretedMapCardinality
   , NamedMember (..)
   , PreparedDependentSlot (..)
   , EvaluatedDependentDeclarationImplementation (..)
@@ -108,9 +107,22 @@ module Evaluation.Value
   , ValueSemantics (..)
   , EvaluationIdentity
   , rootEvaluationIdentity
+  , hostEvaluationIdentity
+  , moduleEvaluationIdentity
   , childEvaluationIdentity
   , DynamicScopeLabel (..)
   , ScopeActivation (..)
+  , Scope (..)
+  , ScopeHandoff (..)
+  , ContextualLevel (..)
+  , ScopeContextualLevels (..)
+  , DependentDeclarationImplementation (..)
+  , DependentDeclarationBinding (..)
+  , DeclarationOccurrence (..)
+  , ScopedDependentDeclaration (..)
+  , DeclarationLayerImportPolicy (..)
+  , DeclarationLayerIdentity (..)
+  , DependentDeclarationLayer (..)
   , ScopeProtectionPolicy (..)
   , ScopeProtection (..)
   , CanonicalResult (..)
@@ -208,8 +220,10 @@ import Data.Char (chr)
 import Data.List.NonEmpty (NonEmpty)
 import Data.List.NonEmpty qualified as NonEmpty
 import DatraLanguage.AST
-  ( DependentDeclaration
+  ( DeclarationModifier
+  , DependentDeclaration
   , Expression
+  , IdentifierExpression
   , SimpleIdentifierString (..)
   , simpleIdentifierStringText
   )
@@ -221,6 +235,8 @@ import DatraTypes.FunctionSource
   )
 import DatraTypes.ExpressionBlock (ExpressionBlock)
 import DatraTypes.NativeDeclarationHook (NativeDeclarationHook)
+import DatraLanguage.ContextualRole (ContextualRole)
+import DatraTypes.Scope.Protection (ScopeHandoffDecision)
 import DatraOrdinal
   ( Ordinal
   , addOrdinals
@@ -815,13 +831,89 @@ data DependentDeclarationBranchApplication
       [PreparedDependentSlot]
       NativeDeclarationHook
 
--- | The complete declarations exported by a value. The delayed projection
--- keeps declaration implementations lazy while retaining heads which cannot
--- be represented by concrete named-map members, including syntax templates.
--- Scope layers and import policy remain application-layer concerns.
+-- | A scope owns the declaration layers and runtime authority active at one
+-- lexical point. Syntax visibility uses the same layers.
+data Scope = Scope
+  { scopeDependentDeclarationLayers :: [DependentDeclarationLayer]
+  , scopeContextualLevels :: ScopeContextualLevels
+  , scopeActivation :: ScopeActivation
+  , scopeNextDeclarationSlot :: Natural
+  , scopeHandoff :: Maybe ScopeHandoff
+  }
+
+data ScopeHandoff = ScopeHandoff
+  { scopeHandoffReceiver :: ScopeActivation
+  , scopeHandoffPolicyDecision
+      :: ScopeProtectionPolicy -> ScopeHandoffDecision
+  }
+
+newtype ContextualLevel = ContextualLevel
+  { contextualLevelValue
+      :: ReductionContext -> Either InterpretingError InterpretedValue
+  }
+
+data ScopeContextualLevels = ScopeContextualLevels
+  [ContextualLevel]
+  [ContextualLevel]
+
+-- | Source and evaluator-created declarations differ only in how their
+-- selected implementation is materialized. A source declaration permanently
+-- retains its expression; evaluation never overwrites it with a cached value.
+data DependentDeclarationImplementation
+  = SourceDependentDeclarationImplementation Expression
+  | EvaluatedDependentDeclarationImplementation
+      EvaluatedDependentDeclarationImplementation
+  | DeclarationCaptureParameter
+  | BoundDeclarationSyntax Scope Expression
+
+-- | The head, modifiers, and implementation carried by a declaration.
+data DependentDeclarationBinding = DependentDeclarationBinding
+  { dependentDeclarationBindingHead :: IdentifierExpression Expression
+  , dependentDeclarationBindingModifiers :: [DeclarationModifier]
+  , dependentDeclarationBindingImplementation
+      :: DependentDeclarationImplementation
+  }
+
+-- | A slot allocated in the owner's lexical activation.
+data DeclarationOccurrence = DeclarationOccurrence DynamicScopeLabel Natural
+  deriving (Eq)
+
+-- | A declaration occurrence closes one binding over the ordinary and family
+-- scopes at its lexical position. There are no runtime-singleton or projected
+-- namespace constructors.
+data ScopedDependentDeclaration = ScopedDependentDeclaration
+  { scopedDeclarationOccurrence :: DeclarationOccurrence
+  , scopedDeclarationCapturedScope :: Scope
+  , scopedDeclarationFamilyCapturedScope :: Scope
+  , scopedDeclarationBinding :: DependentDeclarationBinding
+  }
+
+data DeclarationLayerImportPolicy
+  = LocalDeclarationLayer
+  | PreferentialImport
+  | StrictImport
+  deriving (Eq)
+
+-- | Identity for a scope-owned declaration slot. Reinstalling the same slot
+-- replaces its previous layer before ordinary lookup; user-authored layers
+-- have no identity and remain subject to normal shadowing validation.
+data DeclarationLayerIdentity
+  = ContextualDeclarationLayer ContextualRole
+  deriving (Eq)
+
+data DependentDeclarationLayer = DependentDeclarationLayer
+  { dependentDeclarationLayerImportPolicy :: DeclarationLayerImportPolicy
+  , dependentDeclarationLayerIdentity :: Maybe DeclarationLayerIdentity
+  , dependentDeclarationLayerProvider :: Maybe Expression
+  , dependentDeclarationLayerMembers :: [ScopedDependentDeclaration]
+  }
+
+-- | The complete declarations exported by a value. Each entry retains its
+-- lexical owner and written head. The optional named view handles explicit
+-- value projection independently of opening the family.
 data DependentDeclarationFamily = DependentDeclarationFamily
   { dependentDeclarationFamilyDeclarations
-      :: () -> Either InterpretingError [EvaluatedDependentDeclaration]
+      :: [ScopedDependentDeclaration]
   , dependentDeclarationFamilyNamedView :: Maybe NamedMapView
   }
 
@@ -1047,11 +1139,6 @@ foliageOrdinalProjection source =
           namedOrdinalProjectionMemberAt source sourcePosition
         Nothing -> Right Nothing
 
--- | Compatibility name for the number of Atlas pages represented by a map.
--- This is distinct from the final page's possibly-transfinite order type.
-interpretedMapCardinality :: InterpretedMap -> Natural
-interpretedMapCardinality = interpretedMapPageCardinality
-
 -- | The evaluated, non-total holes retained by a string template. Total
 -- interpolations are folded into adjacent literal chunks before this plan is
 -- attached, so every capture here participates in lookup enumeration.
@@ -1136,15 +1223,27 @@ data InterpretedValue = InterpretedValue
       :: Maybe DependentDeclarationBranchApplication
   }
 
-newtype EvaluationIdentity = EvaluationIdentity [Natural]
+data EvaluationOrigin
+  = StandaloneEvaluation
+  | HostEvaluation
+  | ModuleEvaluation FilePath
+  deriving (Eq, Ord, Show)
+
+data EvaluationIdentity = EvaluationIdentity EvaluationOrigin [Natural]
   deriving (Eq, Ord, Show)
 
 rootEvaluationIdentity :: EvaluationIdentity
-rootEvaluationIdentity = EvaluationIdentity []
+rootEvaluationIdentity = EvaluationIdentity StandaloneEvaluation []
+
+hostEvaluationIdentity :: EvaluationIdentity
+hostEvaluationIdentity = EvaluationIdentity HostEvaluation []
+
+moduleEvaluationIdentity :: FilePath -> EvaluationIdentity
+moduleEvaluationIdentity path = EvaluationIdentity (ModuleEvaluation path) []
 
 childEvaluationIdentity :: Natural -> EvaluationIdentity -> EvaluationIdentity
-childEvaluationIdentity child (EvaluationIdentity ancestry) =
-  EvaluationIdentity (ancestry <> [child])
+childEvaluationIdentity child (EvaluationIdentity owner ancestry) =
+  EvaluationIdentity owner (ancestry <> [child])
 
 newtype DynamicScopeLabel = DynamicScopeLabel EvaluationIdentity
   deriving (Eq, Ord, Show)
@@ -1659,7 +1758,7 @@ coalizedMapResult value = do
   coalized <- interpretedCoalizedMapView value
   let valueMap = interpretedMap (coalizedMapOrdinalValue coalized)
   pure (CanonicalMap
-    (interpretedMapCardinality valueMap)
+    (interpretedMapPageCardinality valueMap)
     (componentsAt coalized valueMap 0))
 
 componentsAt

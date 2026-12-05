@@ -16,8 +16,6 @@ module Evaluation.Scope
   , dependentDeclarationSingletonName
   , dependentDeclarationLayer
   , reserveDeclarationOccurrences
-  , withDeclarationLayerImportPolicy
-  , extendImportedDeclarationLayer
   , dependentDeclarationCandidates
   , sourceDependentDeclarationBinding
   , evaluatedDependentDeclaration
@@ -210,26 +208,16 @@ reserveDeclarationOccurrences count scope =
     owner = scopeActivationLabel (scopeActivation scope)
     first = scopeNextDeclarationSlot scope
 
-withDeclarationLayerImportPolicy
-  :: DeclarationLayerImportPolicy
-  -> DependentDeclarationLayer
-  -> DependentDeclarationLayer
-withDeclarationLayerImportPolicy policy layer = layer
-  { dependentDeclarationLayerImportPolicy = policy
-  , dependentDeclarationLayerIdentity = case policy of
-      LocalDeclarationLayer -> dependentDeclarationLayerIdentity layer
-      PreferentialImport -> Nothing
-      StrictImport -> Nothing
-  }
-
 extendImportedDeclarationLayer
   :: DeclarationLayerImportPolicy
-  -> DependentDeclarationLayer
+  -> Maybe Expression
+  -> [ScopedDependentDeclaration]
   -> Scope
   -> Scope
-extendImportedDeclarationLayer policy layer scope = scope
+extendImportedDeclarationLayer _ _ [] scope = scope
+extendImportedDeclarationLayer policy provider declarations scope = scope
   { scopeDependentDeclarationLayers =
-      withDeclarationLayerImportPolicy policy layer
+      DependentDeclarationLayer policy Nothing provider declarations
         : scopeDependentDeclarationLayers scope }
 
 dependentDeclarationCandidates
@@ -280,21 +268,22 @@ evaluatedDependentDeclarationBinding declaration = DependentDeclarationBinding
   }
 
 extendDependentDeclarations :: [DependentDeclarationBinding] -> Scope -> Scope
-extendDependentDeclarations = extendDependentDeclarationsWithPolicy
-  LocalDeclarationLayer
+extendDependentDeclarations [] scope = scope
+extendDependentDeclarations declarations scope =
+  installLocalDeclarationLayer Nothing declarations scope
 
 extendImportedDependentDeclarations
   :: DeclarationLayerImportPolicy
-  -> [DependentDeclarationBinding]
+  -> [ScopedDependentDeclaration]
   -> Scope
   -> Scope
-extendImportedDependentDeclarations = extendDependentDeclarationsWithPolicy
+extendImportedDependentDeclarations policy =
+  extendImportedDeclarationLayer policy Nothing
 
 extendOpenedDependentDeclarations
-  :: Expression -> [DependentDeclarationBinding] -> Scope -> Scope
-extendOpenedDependentDeclarations _ [] scope = scope
-extendOpenedDependentDeclarations source declarations scope =
-  installDependentDeclarationLayer PreferentialImport Nothing (Just source) declarations scope
+  :: Expression -> [ScopedDependentDeclaration] -> Scope -> Scope
+extendOpenedDependentDeclarations source declarations =
+  extendImportedDeclarationLayer PreferentialImport (Just source) declarations
 
 replaceDependentDeclarationLayer
   :: DeclarationLayerIdentity
@@ -302,30 +291,19 @@ replaceDependentDeclarationLayer
   -> Scope
   -> Scope
 replaceDependentDeclarationLayer identity =
-  installDependentDeclarationLayer LocalDeclarationLayer (Just identity) Nothing
+  installLocalDeclarationLayer (Just identity)
 
-extendDependentDeclarationsWithPolicy
-  :: DeclarationLayerImportPolicy
+installLocalDeclarationLayer
+  :: Maybe DeclarationLayerIdentity
   -> [DependentDeclarationBinding]
   -> Scope
   -> Scope
-extendDependentDeclarationsWithPolicy _ [] scope = scope
-extendDependentDeclarationsWithPolicy policy declarations scope =
-  installDependentDeclarationLayer policy Nothing Nothing declarations scope
-
-installDependentDeclarationLayer
-  :: DeclarationLayerImportPolicy
-  -> Maybe DeclarationLayerIdentity
-  -> Maybe Expression
-  -> [DependentDeclarationBinding]
-  -> Scope
-  -> Scope
-installDependentDeclarationLayer policy identity provider declarations parent = scope
+installLocalDeclarationLayer identity declarations parent = scope
   where
     (allocated, occurrenceAt) = reserveDeclarationOccurrences (length declarations) parent
     scope = allocated
       { scopeDependentDeclarationLayers = layer : remainingLayers }
-    layer = DependentDeclarationLayer policy identity provider members
+    layer = DependentDeclarationLayer LocalDeclarationLayer identity Nothing members
     members = zipWith
       (\position -> ScopedDependentDeclaration (occurrenceAt position) scope scope)
       [0 ..] declarations

@@ -2,10 +2,12 @@ module Datra.Interpreter.ScopeTests (scopeTests) where
 
 import Datra.TestSupport
 import Data.List.NonEmpty (NonEmpty (..))
+import DatraHost (datraDeclaration)
 import DatraTypes
   ( ScopeActivation
   , DynamicScopeLabel (..)
   , Decision (..)
+  , DependentDeclarationFamily (..)
   , EvaluatedDependentDeclarationImplementation (..)
   , EvaluatedFunction (..)
   , FunctionFailure (NoApplicableFunctionAlternative)
@@ -38,7 +40,9 @@ import DatraTypes
   , naturalValue
   , neverValue
   , rootEvaluationIdentity
+  , moduleEvaluationIdentity
   , childEvaluationIdentity
+  , withDependentDeclarationFamily
   , ReductionContext (UnrestrictedReduction)
   )
 import DatraTypes.Evaluation
@@ -47,6 +51,7 @@ import DatraTypes.Evaluation
 import DatraTypes.Module
   ( ModuleImportMode (..)
   , PreparedModule (..)
+  , PreparedModules (..)
   )
 import DatraTypes.Module.Source (ModuleSource (..))
 import DatraLanguage.AST
@@ -55,6 +60,7 @@ import DatraLanguage.AST
   , Expression (..)
   , IdentifierExpression (..)
   , SimpleIdentifierString (..)
+  , StringTemplateInterpolation (..)
   , literalIdentifierExpression
   , literalIdentifierName
   )
@@ -63,13 +69,18 @@ import DatraLanguage.ContextualDeclaration
   , contextualAccessAt
   , contextualSurfaceDeclaration
   )
+import DatraLanguage.Diagnostics.Application (ModuleInputFailure (ModuleReadFailed))
 import Evaluation.Expression
   ( evaluateExpressionInScope
   , evaluateWithExpression
   , executeExpressionBlock
   , dependentDeclarationFamilyValueForBindings
   )
-import Evaluation.Module (prepareModule)
+import Evaluation.Module (installPreparedModules, prepareModule)
+import Interpreting.Source (rewriteDatraSourceInScope)
+import ModuleInputs (loadRequestedModules)
+import Parsing (parseDatraRawLocatedWithSourceName)
+import Runtime (evaluateLocatedInScope)
 import Evaluation.Scope.DependentDeclarations
   ( dependentDeclarationsForValue )
 import Evaluation.Scope
@@ -82,6 +93,8 @@ import DatraTypes.Scope
   ( DeclarationLayerIdentity (ContextualDeclarationLayer)
   , DependentDeclarationBinding (..)
   , DependentDeclarationImplementation (..)
+  , scopedDeclarationBinding
+  , scopedDeclarationOccurrence
   )
 import Evaluation.Scope.Contextual (extendConstantContextualScope)
 import Evaluation.Scope.GenericProtection
@@ -151,7 +164,7 @@ scopeTests =
         [ testCase "constructing this does not enumerate its family" $ do
             let firstBinding = evaluatedDependentDeclaration "first" anyTypeValue
                 bindings = firstBinding : error "contextual family tail was forced"
-            case dependentDeclarationFamilyValueForBindings bindings of
+            case dependentDeclarationFamilyValueForBindings rootEvaluationIdentity bindings of
               Left failure -> assertFailure
                 ("family construction failed: " <> show failure)
               Right _ -> pure ()
@@ -487,7 +500,7 @@ withExpressionTests = testGroup "structural with strict imports"
       []
       (natural value)
     family members = either (error . show) id
-      (dependentDeclarationFamilyValueForBindings
+      (dependentDeclarationFamilyValueForBindings (moduleEvaluationIdentity "retained-family")
         [ evaluatedDependentDeclaration name (naturalValue value)
         | (name, value) <- members
         ])
@@ -516,7 +529,7 @@ modulePreparationTests = testGroup "module preparation"
         [preparedDeclaration] -> do
           assertEqual "retained outer name" (Just "Std")
             (bindingName preparedDeclaration)
-          value <- requireBindingValue preparedDeclaration
+          value <- requireBindingValue (scopedDeclarationBinding preparedDeclaration)
           opened <- either
             (\failure -> assertFailure (show failure) >> fail "unreachable")
             pure
@@ -552,10 +565,97 @@ modulePreparationTests = testGroup "module preparation"
       case preparedModuleDeclarations prepared of
         [preparedDeclaration] -> assertEqual "multi-rule head"
           (dependentDeclarationBindingHead multiRuleDeclaration)
-          (dependentDeclarationBindingHead preparedDeclaration)
+          (dependentDeclarationBindingHead (scopedDeclarationBinding preparedDeclaration))
         declarations -> assertFailure
           ("expected one multi-rule declaration, received "
             <> show (length declarations))
+  , testCase "module opening leaves unselected bodies and schemas deferred" $ do
+      let unavailable = (sourceDeclaration "broken_value" 0)
+            { dependentDeclarationImplementation = ref "missing_body" }
+          unavailableSchema = DependentDeclaration
+            (IdentifierExpressionBody (StringTemplate
+              (StringTemplateInterpolation (AsciiStringLiteral "broken ") :|
+                [StringTemplateInterpolation (ref "missing_schema")])))
+            [] (natural 0)
+          block = makeExpressionBlockValue (makeExpressionBlock []
+            [sourceDeclaration "available" 7, unavailable, unavailableSchema]
+            (ref "this"))
+      prepared <- requirePrepared UnqualifiedModuleImport
+        (family [evaluatedDependentDeclaration "Std" block])
+      let opened = installPreparedModules (PreparedModules [prepared]) rootScope
+      assertScopeValue 7 (evaluateExpressionInScope opened (ref "available"))
+      assertScopeFailure (UnknownIdentifier "missing_body")
+        (evaluateExpressionInScope opened (ref "broken_value"))
+      assertScopeFailure (UnknownIdentifier "missing_schema")
+        (evaluateExpressionInScope opened (ref "broken witness"))
+  , testCase "a multi-rule export keeps its private dependency and lexical owner" $ do
+      let rule = DependentDeclaration
+            (dependentDeclarationBindingHead multiRuleDeclaration) [] (ref "_helper")
+          block = makeExpressionBlock []
+            [sourceDeclaration "_helper" 17, rule] (ref "this")
+      origin <- either (fail . show) pure
+        (executeExpressionBlock UnrestrictedReduction rootScope []
+          (EvaluatedExpressionBlock block []))
+      declarations <- either (fail . show) pure
+        (dependentDeclarationsForValue (blockExecutionValue origin))
+      let exported = filter ((/= Just "_helper") . bindingName) declarations
+          exports = withDependentDeclarationFamily
+            (DependentDeclarationFamily exported Nothing) (makeAtlasMap 0 [])
+      assertEqual "the complete declaration has one retained occurrence" 1 (length exported)
+      prepared <- requirePrepared QualifiedModuleImport exports
+      assertBool "module preparation preserves the owner's occurrence"
+        (map scopedDeclarationOccurrence exported
+          == map scopedDeclarationOccurrence (preparedModuleDeclarations prepared))
+      let imported = installPreparedModules (PreparedModules [prepared]) rootScope
+          shadowed = extendDependentDeclarations
+            [evaluatedDependentDeclaration "_helper" (naturalValue 99)] imported
+          withCaller = extendDependentDeclarations
+            [ evaluatedDependentDeclaration "_helper" (naturalValue 99)
+            , evaluatedDependentDeclaration "exports" exports
+            ] rootScope
+      assertScopeFailure (UnknownIdentifier "_helper")
+        (evaluateExpressionInScope imported (ref "_helper"))
+      mapM_ (\name -> do
+        assertScopeValue 17 (evaluateExpressionInScope shadowed (ref name))
+        assertScopeValue 17
+          (evaluateWithExpression UnrestrictedReduction withCaller []
+            (makeWithExpression [ref "exports"] (ref name))))
+        ["first syntax", "second syntax"]
+  , testCase "separate modules retain distinct occurrences for the same slots" $ do
+      let exports = family [evaluatedDependentDeclaration "Std" innerBlock]
+      first <- either (fail . show) pure (prepareAt "first.datra" UnqualifiedModuleImport exports)
+      second <- either (fail . show) pure (prepareAt "second.datra" UnqualifiedModuleImport exports)
+      assertBool "declaration occurrences include the module owner"
+        (map scopedDeclarationOccurrence (preparedModuleDeclarations first)
+          /= map scopedDeclarationOccurrence (preparedModuleDeclarations second))
+  , testCase "ordered module inputs retain their imported provider" $ do
+      host <- either (fail . show) pure datraDeclaration
+      let base = extendDependentDeclarations [host] rootScope
+          origin = "test/fixtures/modules/main.datra"
+      modules <- loadRequestedModules base origin
+        ["retained_first", "retained_second"] >>= either (fail . show) pure
+      let imported = installPreparedModules modules base
+          shadowed = extendDependentDeclarations
+            [evaluatedDependentDeclaration "First" (naturalValue 99)] imported
+      expression <- either (fail . show) pure
+        (parseDatraRawLocatedWithSourceName origin "Second.member"
+          >>= rewriteDatraSourceInScope shadowed)
+      assertEqual "the later module sees the earlier provider"
+        (Right "\"retained\"") (renderInterpretedValue <$>
+          evaluateLocatedInScope shadowed expression)
+  , testCase "a failing module input rejects the whole request" $ do
+      host <- either (fail . show) pure datraDeclaration
+      let base = extendDependentDeclarations [host] rootScope
+          origin = "test/fixtures/modules/main.datra"
+          missing = "missing_retained_module_fixture"
+      result <- loadRequestedModules base origin ["retained_first", missing]
+      case result of
+        Left (ModuleReadFailed requested _ _) ->
+          assertEqual "the failure identifies the second requested input" missing requested
+        Left failure -> assertFailure (show failure)
+        Right _ -> assertFailure "expected a failed request without partial modules"
+      assertScopeFailure (UnknownIdentifier "First")
+        (evaluateExpressionInScope base (ref "First"))
   ]
   where
     ref = IdentifierReference . SimpleIdentifierString
@@ -581,7 +681,8 @@ modulePreparationTests = testGroup "module preparation"
             (InterpretedDependentDeclarationValue innerBlock)
       }
     family declarations = either (error . show) id
-      (dependentDeclarationFamilyValueForBindings declarations)
+      (dependentDeclarationFamilyValueForBindings
+        (moduleEvaluationIdentity "module-fixture") declarations)
     moduleScope exports = replaceDependentDeclarationLayer
       (ContextualDeclarationLayer ContextualIt)
       [ evaluatedDependentDeclaration "module_block" outerBlock
@@ -590,8 +691,15 @@ modulePreparationTests = testGroup "module preparation"
       rootScope
     outerBlock = makeExpressionBlockValue
       (makeExpressionBlock [] [] (ref "module_exports"))
-    prepare mode exports = prepareModule mode (moduleScope exports)
-      (ModuleSource "scope-test.datra" (ref "module_block"))
+    prepare = prepareAt "scope-test.datra"
+    prepareAt path mode exports = prepareModule mode (moduleScope exports)
+      (ModuleSource path (ref "module_block"))
+    assertScopeValue expected result = do
+      value <- either (fail . show) pure result
+      assertEqual "selected module result" (Just expected) (interpretedInteger value)
+    assertScopeFailure expected result = case result of
+      Left failure -> assertEqual "selected declaration failure" expected failure
+      Right value -> assertFailure ("expected a failure but selected " <> renderInterpretedValue value)
     requirePrepared mode exports = case prepare mode exports of
       Left failure -> assertFailure (show failure) >> fail "unreachable"
       Right prepared -> pure prepared
@@ -600,9 +708,9 @@ modulePreparationTests = testGroup "module preparation"
         Left failure -> assertEqual "module preparation failure"
           expected failure
         Right _ -> assertFailure "module preparation unexpectedly succeeded"
-    bindingName importedBinding = simpleIdentifierStringText <$>
+    bindingName importedDeclaration = simpleIdentifierStringText <$>
       literalIdentifierName
-        (dependentDeclarationBindingHead importedBinding)
+        (dependentDeclarationBindingHead (scopedDeclarationBinding importedDeclaration))
     requireBindingValue importedBinding =
       case dependentDeclarationBindingImplementation importedBinding of
         EvaluatedDependentDeclarationImplementation

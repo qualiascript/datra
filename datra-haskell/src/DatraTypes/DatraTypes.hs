@@ -88,6 +88,8 @@ module DatraTypes
   , EvaluatedIdentifierExpression (..)
   , EvaluationIdentity
   , rootEvaluationIdentity
+  , hostEvaluationIdentity
+  , moduleEvaluationIdentity
   , childEvaluationIdentity
   , DynamicScopeLabel (..)
   , ScopeActivation (..)
@@ -315,7 +317,6 @@ module DatraTypes
   , interpretedRangeDescription
   , interpretedMap
   , asciiStringFromInterpretedMap
-  , interpretedMapCardinality
   , interpretedMapPageCardinality
   , interpretedMapFinalOrderType
   , interpretedMapValueAt
@@ -645,6 +646,8 @@ import Evaluation.Value
   , EvaluatedIdentifierExpression (..)
   , EvaluationIdentity
   , rootEvaluationIdentity
+  , hostEvaluationIdentity
+  , moduleEvaluationIdentity
   , childEvaluationIdentity
   , DynamicScopeLabel (..)
   , ScopeActivation (..)
@@ -673,7 +676,6 @@ import Evaluation.Value
   , interpretedFormulationLevel
   , interpretedMap
   , asciiStringFromInterpretedMap
-  , interpretedMapCardinality
   , interpretedMapPageCardinality
   , interpretedMapFinalOrderType
   , interpretedMapValueAt

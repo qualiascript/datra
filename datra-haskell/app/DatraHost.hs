@@ -29,7 +29,7 @@ datraDeclaration = evaluatedDependentDeclarationBinding
   <$> hostValue
 
 hostValue :: Either InterpretingError InterpretedValue
-hostValue = dependentDeclarationFamilyValueForBindings
+hostValue = dependentDeclarationFamilyValueForBindings hostEvaluationIdentity
   (map evaluatedDependentDeclarationBinding hostDeclarations)
 
 hostDeclarations :: [EvaluatedDependentDeclaration]

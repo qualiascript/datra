@@ -107,6 +107,7 @@ import DatraTypes
   , anyTypeValue
   , canonicalValueText
   , interpretedExpressionBlock
+  , moduleEvaluationIdentity
   , namedAccessValue
   , naturalTypeValue
   , naturalValue
@@ -116,6 +117,7 @@ import DatraTypes.Scope
   ( Scope
   , DependentDeclarationBinding (..)
   , DependentDeclarationImplementation (..)
+  , scopedDeclarationBinding
   )
 import Evaluation.Expression
   ( dependentDeclarationFamilyValueForBindings
@@ -584,7 +586,7 @@ testRewriteFinalizedScopedSource = do
   let namespace = ref "namespace"
       rule = syntaxRule [] "inside"
       family = either (error . show) id
-        (dependentDeclarationFamilyValueForBindings
+        (dependentDeclarationFamilyValueForBindings (moduleEvaluationIdentity "finalized-scoped-source")
           [evaluatedSyntaxRule rule])
       evaluate selected expressionValue
         | expressionValue == namespace = Right family
@@ -618,7 +620,8 @@ testRewriteScopedSourceWithResidual = do
       source = ScopedExpression rawSource (rawSyntaxCall "inside" (natural 1))
       expected = ScopedExpression fullSource (openedSyntaxCall fullSource bodyRule (natural 1))
   family <- either (fail . show) pure
-    (dependentDeclarationFamilyValueForBindings [evaluatedSyntaxRule bodyRule])
+    (dependentDeclarationFamilyValueForBindings (moduleEvaluationIdentity "scoped-body")
+      [evaluatedSyntaxRule bodyRule])
   let evaluate selected expressionValue
         | expressionValue == fullSource = Right family
         | otherwise = stackTestType selected expressionValue
@@ -637,7 +640,7 @@ testRewriteHeldScopedSource = do
       rawSource = rawSyntaxCall "open" (natural 1)
       finalizedSource = declaredSyntaxCall sourceRule (natural 1)
       family = either (error . show) id
-        (dependentDeclarationFamilyValueForBindings
+        (dependentDeclarationFamilyValueForBindings (moduleEvaluationIdentity "deferred-scoped-source")
           [evaluatedSyntaxRule bodyRule])
       evaluate selected expressionValue
         | expressionValue == finalizedSource =
@@ -738,7 +741,7 @@ testRewriteNestedPublicationIsolation = do
       rawSource = rawSyntaxCall "open" (natural 1)
       finalizedSource = declaredSyntaxCall sourceRule (natural 1)
       family = either (error . show) id
-        (dependentDeclarationFamilyValueForBindings
+        (dependentDeclarationFamilyValueForBindings (moduleEvaluationIdentity "published-scoped-source")
           [evaluatedSyntaxRule bodyRule])
       evaluate selected expressionValue
         | expressionValue == finalizedSource =
@@ -1406,7 +1409,8 @@ testQualifiedBranchWithSameHeadOpen = do
       pure value
     _ -> fail "expected the evaluated Datra host input"
   members <- expectRight (dependentDeclarationsForValue provider)
-  sameHead <- expectRight (dependentDeclarationFamilyValueForBindings (map replaceNative members))
+  sameHead <- expectRight (dependentDeclarationFamilyValueForBindings (moduleEvaluationIdentity "other")
+    (map (replaceNative . scopedDeclarationBinding) members))
   let scope = extendDependentDeclarations
         [host, evaluatedDependentDeclaration "other" sameHead] rootScope
   raw <- expectRight (parseDatraRawLocatedWithSourceName
@@ -1438,6 +1442,7 @@ testHostModuleBlockProvider = do
         , "    begin"
         , "        Std := (begin"
         , "            member := \"exported\""
+        , "            later := (begin yield \"nested result\")"
         , "        yield this)"
         , "    yield this"
         , ")"
@@ -1456,13 +1461,24 @@ testHostModuleBlockProvider = do
   let source = ModuleSource "provider.std" rewritten
   unqualified <- expectRight "prepare unqualified module" (prepareModule UnqualifiedModuleImport scope source)
   qualified <- expectRight "prepare qualified module" (prepareModule QualifiedModuleImport scope source)
-  let exported prepared expressionValue =
+  let evaluateExport prepared =
         evaluateExpressionInScope (installPreparedModules (PreparedModules [prepared]) rootScope)
-          expressionValue >>= canonicalValueText
+      exported prepared expressionValue =
+        evaluateExport prepared expressionValue >>= canonicalValueText
+      qualifiedMember = ScopedExpression (ref "Std") . ref
   assertEqual "unqualified import executes the retained Std block"
     (Right "\"exported\"") (exported unqualified (ref "member"))
   assertEqual "qualified import preserves the outer declaration"
-    (Right "\"exported\"") (exported qualified (ScopedExpression (ref "Std") (ref "member")))
+    (Right "\"exported\"") (exported qualified (qualifiedMember "member"))
+  mapM_ (\(prepared, member) -> do
+    pending <- expectRight "select nested block" (evaluateExport prepared member)
+    block <- maybe (fail "module preparation executed the nested block") pure
+      (interpretedExpressionBlock pending)
+    completed <- expectRight "explicitly execute nested block"
+      (executeExpressionBlock UnrestrictedReduction rootScope [] block)
+    assertEqual "nested block yields only on explicit execution"
+      (Right "\"nested result\"") (canonicalValueText (blockExecutionValue completed)))
+    [(unqualified, ref "later"), (qualified, qualifiedMember "later")]
   where
     expectRight stage outcome = either (fail . ((stage <> " failed with ") <>) . show) pure outcome
 
@@ -1494,8 +1510,9 @@ testDelegatedBlockCapture = do
           _ -> assertFailure ("expected a structurally rewritten delegate, got " <> renderExpression rewritten)
         decoded <- expectRight "decode delegate AST" (parseDatraAstLocatedWithSourceName
           "delegate.ast" (renderExpression rewritten))
-        mapM_ (\expression -> expectRight "execute outer block"
-          (executeExpressionInScope scope expression) >>= check) [rewritten, locatedValue decoded]
+        mapM_ (\(origin, expression) -> expectRight ("execute " <> origin <> " outer block")
+          (executeExpressionInScope scope expression) >>= check)
+          [("rewritten", rewritten), ("canonical", locatedValue decoded)]
   run (fixture ["    yield \"unused\""]) $ \value ->
     assertEqual "an unused delegate does not run its implementation"
       (Right "\"unused\"") (canonicalValueText value)

@@ -426,9 +426,6 @@ localizeModuleFailure failure =
       LocalizedMessage
         "modulul trebuie să producă o federație de identificatori"
         ["folosiți yield Nume : valoare sau o federație de identificatori"]
-    ModuleRequiresNamedExports ->
-      LocalizedMessage "modulul trebuie să producă un domeniu sau o hartă denumită"
-        ["folosiți yield this pentru a exporta domeniul"]
 
 overloadFailure :: OverloadFailure -> String
 overloadFailure failure =

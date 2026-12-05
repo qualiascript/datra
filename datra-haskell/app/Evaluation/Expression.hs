@@ -8,9 +8,12 @@
 module Evaluation.Expression
   ( evaluateExpressionInScope
   , executeExpressionInScope
+  , executeExpressionInScopeAt
   , evaluateWithExpression
   , dependentDeclarationFamilyValueForBindings
+  , evaluateScopedDeclarationValue
   , executeExpressionBlock
+  , executeExpressionBlockAt
   -- Stateless evaluation capabilities used while source rewriting derives
   -- syntax visibility directly from Scope.
   , syntaxExpressionType
@@ -98,14 +101,21 @@ executeExpressionInScope
   :: Scope
   -> Expression
   -> Either InterpretingError InterpretedValue
-executeExpressionInScope scope expressionValue = do
-  value <- evaluateExpressionInScope scope expressionValue
+executeExpressionInScope = executeExpressionInScopeAt rootEvaluationIdentity
+
+executeExpressionInScopeAt
+  :: EvaluationIdentity
+  -> Scope
+  -> Expression
+  -> Either InterpretingError InterpretedValue
+executeExpressionInScopeAt identity scope expressionValue = do
+  value <- evalInScopeWith identity UnrestrictedReduction scope [] expressionValue
   block <- maybe
     (Left (ExpectedExpressionBlock (interpretedValueKind value)))
     Right
     (interpretedExpressionBlock value)
   blockExecutionValue <$>
-    executeExpressionBlockAt rootEvaluationIdentity
+    executeExpressionBlockAt identity
       UnrestrictedReduction scope [] block
 
 syntaxExpressionType
@@ -169,22 +179,17 @@ extendDeclarationContextualScope
   -> Scope
 extendDeclarationContextualScope role declarations resolving =
   extendContextualScope role
-    (\reduction -> dependentDeclarationFamilyForScope
-      reduction resolving declarations >>= dependentDeclarationFamilyValue)
+    (\reduction -> dependentDeclarationFamilyValue
+      (dependentDeclarationFamilyForScope reduction resolving declarations))
 
 dependentDeclarationFamilyForScope
   :: ReductionContext
   -> ResolutionStack
   -> [ScopedDependentDeclaration]
-  -> Either InterpretingError DependentDeclarationFamily
+  -> DependentDeclarationFamily
 dependentDeclarationFamilyForScope reduction resolving entries =
-  Right (DependentDeclarationFamily declarations namedView)
+  DependentDeclarationFamily entries namedView
   where
-    declarations () = do
-      projections <- traverse
-        (dependentDeclarationProjection reduction resolving) entries
-      concat <$> traverse (\(_, family) -> family ()) projections
-
     namedView = case entries of
       [] -> Nothing
       _ : _ -> Just indexedView
@@ -200,8 +205,7 @@ dependentDeclarationFamilyForScope reduction resolving entries =
 
     combinedProjection = namedMapProjection <$> combinedView
     combinedView = do
-      views <- traverse
-        (fmap fst . dependentDeclarationProjection reduction resolving) entries
+      views <- traverse (dependentDeclarationProjection reduction resolving) entries
       case views of
         [] -> Left (NamedAccessFailed NamedFieldMapNotInspectable)
         first : remaining -> Right (foldl appendNamedMapViews first remaining)
@@ -220,14 +224,15 @@ dependentDeclarationFamilyForScope reduction resolving entries =
 -- they do not construct a parallel named namespace or reproduce declaration
 -- selection semantics.
 dependentDeclarationFamilyValueForBindings
-  :: [DependentDeclarationBinding]
+  :: EvaluationIdentity
+  -> [DependentDeclarationBinding]
   -> Either InterpretingError InterpretedValue
-dependentDeclarationFamilyValueForBindings bindings = do
-  family <- dependentDeclarationFamilyForScope
-    UnrestrictedReduction [] scoped
-  dependentDeclarationFamilyValue family
+dependentDeclarationFamilyValueForBindings identity bindings =
+  dependentDeclarationFamilyValue
+    (dependentDeclarationFamilyForScope UnrestrictedReduction [] scoped)
   where
-    scope = extendDependentDeclarations bindings rootScope
+    scope = enterScopeWithDeclarations identity bindings
+      genericContinuationHandoff rootScope
     scoped = case scopeDependentDeclarationLayers scope of
       layer : _ -> dependentDeclarationLayerMembers layer
       [] -> []
@@ -1628,21 +1633,11 @@ dependentDeclarationProjection
   :: ReductionContext
   -> ResolutionStack
   -> ScopedDependentDeclaration
-  -> Either InterpretingError
-      ( NamedMapView
-      , () -> Either InterpretingError [EvaluatedDependentDeclaration]
-      )
+  -> Either InterpretingError NamedMapView
 dependentDeclarationProjection reduction resolving scoped =
   case scopedDependentDeclarationEvaluatedImplementation scoped of
-    Just implementation -> do
-      view <- evaluatedDependentDeclarationNamedView
-        reduction resolving scoped implementation
-      let binding = scopedDeclarationBinding scoped
-          declaration = DependentDeclaration
-            (dependentDeclarationBindingHead binding)
-            (dependentDeclarationBindingModifiers binding)
-            implementation
-      pure (view, const (Right [declaration]))
+    Just implementation -> evaluatedDependentDeclarationNamedView
+      reduction resolving scoped implementation
     Nothing -> case scopedDependentDeclarationValue scoped of
       Just declaration -> dynamicProjection declaration
       Nothing -> Left AmbiguousStringTemplate
@@ -1864,22 +1859,16 @@ dynamicDependentDeclarationProjection
   -> ScopedDependentDeclaration
   -> ResolutionStack
   -> DependentDeclaration Expression Expression
-  -> Either InterpretingError
-      ( NamedMapView
-      , () -> Either InterpretingError [EvaluatedDependentDeclaration]
-      )
+  -> Either InterpretingError NamedMapView
 dynamicDependentDeclarationProjection reduction scoped resolving
-    declaration = Right
-      ( NamedMapView delayedProjection
-      , const familyDeclarations
-      )
+    declaration = Right (NamedMapView delayedProjection)
   where
     familyCaptured = scopedDependentDeclarationFamilyScope scoped
 
     -- Preparing a declaration evaluates its capture schemas. Recursive module
     -- scopes must therefore delay preparation until a concrete named, ordinal,
-    -- or manifest operation is requested; merely constructing @this@ is not
-    -- such an operation.
+    -- or collection operation is requested. Opening @this@ consumes its
+    -- retained declarations independently.
     delayedProjection = NamedMapProjection
       collectionProjection
       (preparedView >>= namedProjectionOrdinal . namedMapProjection)
@@ -1893,11 +1882,6 @@ dynamicDependentDeclarationProjection reduction scoped resolving
       prepared <- prepareDependentDeclaration
         reduction familyCaptured resolving declaration
       preparedBranchesView prepared
-
-    familyDeclarations = do
-      prepared <- prepareDependentDeclaration
-        reduction familyCaptured resolving declaration
-      traverse evaluatedDeclarationForBranch prepared
 
     preparedViewFor name = do
       prepared <- prepareDependentDeclarationForName
@@ -1964,22 +1948,14 @@ dynamicDependentDeclarationProjection reduction scoped resolving
     -- evaluated only when concrete capture values invoke the descriptor; in
     -- particular, an @it@ implementation has no contextual argument while
     -- the descriptor manifest itself is being discovered.
-    evaluatedDeclarationForBranch branch = do
-      let template = preparedDeclarationTemplate branch
-      name <- canonicalDeclarationDescriptorText template
-      payload <- declarationFamilyValue name branch
-      pure (dependentDeclarationWithImplementation
-        (InterpretedDependentDeclarationValue payload)
-        declaration)
-
     descriptorMember branch = do
-      evaluated <- evaluatedDeclarationForBranch branch
       name <- canonicalDeclarationDescriptorText
         (preparedDeclarationTemplate branch)
+      payload <- declarationFamilyValue name branch
       pure (selectedDeclarationMember
         (canonicalValueDeclarationName declaration)
         name branch
-        (dependentDeclarationImplementation evaluated))
+        (InterpretedDependentDeclarationValue payload))
 
     -- A declaration family with no name captures is the declaration value
     -- itself. Introducing a synthetic unit-domain callable here would replace
@@ -2049,6 +2025,16 @@ dependentDeclarationContainsName reduction resolving scoped name = do
             maybe False (const True) <$>
               selectPreparedDeclaration decode name prepared
     decode = matchEvaluatedTemplate
+
+-- | Demand one already selected declaration at an explicit runtime boundary.
+-- Its original lexical scope still owns schema and implementation evaluation.
+evaluateScopedDeclarationValue
+  :: ScopedDependentDeclaration
+  -> String
+  -> Either InterpretingError InterpretedValue
+evaluateScopedDeclarationValue scoped name = do
+  member <- dependentDeclarationMemberByName UnrestrictedReduction [] scoped name
+  maybe (Left (UnknownIdentifier name)) (Right . namedMemberValue) member
 
 dependentDeclarationMemberByName
   :: ReductionContext
