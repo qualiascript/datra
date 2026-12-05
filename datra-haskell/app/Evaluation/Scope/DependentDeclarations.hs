@@ -15,19 +15,15 @@ module Evaluation.Scope.DependentDeclarations
   ) where
 
 import Data.List (find)
-import Data.List.NonEmpty qualified as NonEmpty
 import DatraLanguage.AST
 import DatraTypes
-import DatraTypes.Declaration (preparedDeclarationNameEvidence)
 import DatraTypes.Evaluation (Interpreter)
 import DatraTypes.Scope
 import Evaluation.Declaration
-  ( prepareDependentDeclarationBranchWith, requireDisjointDeclarationNames )
+  ( admitDeclarationNameAlternatives, declarationNameAlternatives )
 import Evaluation.Scope
 import Evaluation.Scope.GenericProtection (genericContinuationHandoff)
 import Numeric.Natural (Natural)
-import StringInterpolation (declarationNameSegment)
-import StringInterpolation.Exact (matchesExactSkeleton)
 
 -- | Install declarations in source order with block-wide visibility for
 -- @let@. The caller supplies the contextual view for each lexical position.
@@ -64,75 +60,15 @@ buildDeclarationScope contextualize admit enclosing entries = do
           ]
         contextual = contextualize visible allocated
 
-data DeclarationNameCandidate = DeclarationNameCandidate
-  { writtenAdmissionHead :: Expression
-  , admissionSkeleton :: StringImage ()
-  , admissionNameImage :: Either InterpretingError (StringImage [InterpretedValue])
-  }
-
--- | Compare the names of a single lexical frame. Each branch carries a lazy
--- name image in its original schema scope. The literal skeleton can exclude a
--- collision before either schema is demanded.
+-- | Admit an ordered lexical frame using the shared name-image evidence.
 admitDeclarationNames
   :: (ScopedDependentDeclaration -> Natural -> Interpreter)
   -> [ScopedDependentDeclaration]
   -> Either InterpretingError ()
-admitDeclarationNames evaluate = checkPairs . concatMap candidates
+admitDeclarationNames evaluate = admitDeclarationNameAlternatives . map alternatives
   where
-    candidates declaration =
-      [ DeclarationNameCandidate
-          (StringTemplate parts)
-          (skeletonImage (NonEmpty.toList parts))
-          (preparedDeclarationNameEvidence =<< prepareDependentDeclarationBranchWith
-            (evaluate declaration) parts)
-      | parts <- scopedIdentifierBranches declaration
-      ]
-
-    checkPairs [] = Right ()
-    checkPairs (first : remaining) =
-      mapM_ (checkPair first) remaining >> checkPairs remaining
-
-    checkPair left right =
-      case decideStringImageOverlap (admissionSkeleton left) (admissionSkeleton right) of
-        DecisionUndecidable -> refine
-        decision -> requireDisjointDeclarationNames providers decision
-      where
-        providers = (writtenAdmissionHead left, writtenAdmissionHead right)
-        refine = case admissionNameImage left of
-          Right leftImage
-            | DecisionRefuted <- decideStringImageOverlap leftImage (admissionSkeleton right) ->
-                Right ()
-            | otherwise -> case admissionNameImage right of
-                Right rightImage -> requireDisjointDeclarationNames providers
-                  (decideStringImageOverlap leftImage rightImage)
-                Left failure -> unavailable failure
-          Left leftFailure -> case admissionNameImage right of
-            Right rightImage
-              | DecisionRefuted <- decideStringImageOverlap (admissionSkeleton left) rightImage ->
-                  Right ()
-            Left rightFailure
-              | InjectiveValueConstructionNotImplemented <- leftFailure -> unavailable rightFailure
-            _ -> unavailable leftFailure
-
-        unavailable InjectiveValueConstructionNotImplemented =
-          requireDisjointDeclarationNames providers DecisionUndecidable
-        unavailable failure = Left failure
-
-skeletonImage :: [StringTemplateInterpolation Expression] -> StringImage ()
-skeletonImage parts = StringImage
-  (pure <$> exactName)
-  (concat (leadingLiterals segments))
-  (concat (reverse (leadingLiterals (reverse segments))))
-  select
-  where
-    segments = map declarationNameSegment parts
-    exactName = either (const Nothing) (Just . concat) (sequence segments)
-    leadingLiterals (Right literal : rest) = literal : leadingLiterals rest
-    leadingLiterals _ = []
-    select key = case exactName of
-      Just name | key == name -> DecisionProved ()
-      Nothing | matchesExactSkeleton declarationNameSegment parts key -> DecisionUndecidable
-      _ -> DecisionRefuted
+    alternatives declaration = declarationNameAlternatives
+      (evaluate declaration) (scopedIdentifierBranches declaration)
 
 requireImplementedDeclaration
   :: DependentDeclaration Expression Expression

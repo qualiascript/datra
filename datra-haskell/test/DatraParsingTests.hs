@@ -2481,7 +2481,7 @@ testGenericSourceParsing = do
           == genericArgument GenericProduct "_T" False (ref "IntLimit"))
       assert "private generic codomain references stay ordinary"
         (reference == ref "_T")
-      case prepareFunctionDomain [binder] domain of
+      case prepareFunctionDomain NonEmpty.head [binder] domain of
         PreparedFunctionDomain PreparedArgumentFunctionDomain
             [ PreparedGenericFunctionDomainMember preparedBinder
             , PreparedOrdinaryFunctionDomainMember _
@@ -2495,7 +2495,7 @@ testGenericSourceParsing = do
     "(a : _T; b : &_T) -> _T"
   case ordered of
     FunctionWithBinders [binder] domain _ ->
-      case prepareFunctionDomain [binder] domain of
+      case prepareFunctionDomain NonEmpty.head [binder] domain of
         PreparedFunctionDomain PreparedOrderedFunctionDomain
             [ PreparedGenericFunctionDomainMember preparedBinder
             , PreparedOrdinaryFunctionDomainMember _
@@ -2525,7 +2525,7 @@ testGenericSourceParsing = do
         ( firstUse == ref "T"
           && declaration == genericIntroduction binder
         )
-      case prepareFunctionDomain [binder] domain of
+      case prepareFunctionDomain NonEmpty.head [binder] domain of
         PreparedFunctionDomain PreparedOrderedFunctionDomain
             [ PreparedGenericFunctionDomainMember preparedBinder
             , PreparedOrdinaryFunctionDomainMember (DependentArgument
@@ -2559,7 +2559,7 @@ testGenericSourceParsing = do
       assert "mixed generic prefixes retain source polarity order"
         (map (genericArgumentPolarity . genericBinderArgument) binders
           == [GenericSum, GenericProduct, GenericSum])
-      case prepareFunctionDomain binders domain of
+      case prepareFunctionDomain NonEmpty.head binders domain of
         PreparedFunctionDomain PreparedArgumentFunctionDomain members ->
           assert "mixed generic binders precede every ordinary domain member"
             ( map preparedPolarity (take 3 members)
@@ -2658,11 +2658,11 @@ testGenericSourceParsing = do
     isOrdinary PreparedOrdinaryFunctionDomainMember {} = True
     isOrdinary _ = False
 
-pattern FunctionWithBinders :: [GenericBinder Expression] -> Expression -> Expression -> Expression
+pattern FunctionWithBinders :: [GenericBinder (NonEmpty SimpleIdentifierString)] -> Expression -> Expression -> Expression
 pattern FunctionWithBinders binders domain codomain <-
   FunctionTypeExpression domain@(testBinders -> binders) codomain
 
-testBinders :: Expression -> [GenericBinder Expression]
+testBinders :: Expression -> [GenericBinder (NonEmpty SimpleIdentifierString)]
 testBinders domain =
   [ GenericBinder position argument names
   | (position, argument) <- zip [0 ..] (genericBinders domain)
@@ -2682,7 +2682,7 @@ genericArgument polarity name optionalName bound = GenericArgument
   , genericArgumentBound = bound
   }
 
-genericIntroduction :: GenericBinder Expression -> Expression
+genericIntroduction :: GenericBinder (NonEmpty SimpleIdentifierString) -> Expression
 genericIntroduction binder =
   GenericIntroductionExpression (genericBinderArgument binder)
 

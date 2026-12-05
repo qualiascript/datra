@@ -104,7 +104,7 @@ Supply the ordinary `datra` declaration in these probes because
 | Focused gate | Current result |
 | --- | --- |
 | Declaration branches, template parsing, structural captures, bracket syntax, generic domain AST, and rewrite-stack transitions | 57/57. Covers the full rewrite stack, nested `begin`, supplied and omitted capture slots, qualified wake-up, occurrence-preserving replay, proved and undecided name conflicts, and typed causes across ungrouped sequence continuations. |
-| Closure collection, module preparation, strict imports, focused generics, textual lookup, and runtime admission | 89/89. Covers lexical occurrence and name selection for blocks and recursion, protected outer layers, deferred member failures, sparse transfinite name recovery, declaration alternatives, ordered witness invocation, and standalone, attached and refined dependent signatures. The six source-based argument-schema matrix cases require stdlib. |
+| Closure collection, module preparation, strict imports, focused generics, textual lookup, and runtime admission | 104/104. Covers lexical occurrence and name selection for blocks, functions and recursion, protected outer layers, deferred capture schemas and member failures, sparse transfinite name recovery, whole-declaration alternative admission, named map overlap, collection projection without an ordinal carrier, open generic names, and dependent identifier identity and selection. The six source-based argument-schema matrix cases require stdlib. |
 | Argument schemas | The isolated types test passes, including default completion, named routing, and the typed private-optional boundary. |
 | String image and generic name decisions | 4/4 focused checks. Includes finite intersection witnesses and incompatible open prefixes. |
 | Atlas-map federation presentation | The `atlas-map federations` example fails with `TemporaryCanonicalPresentationUnavailable MapValueKind`. |
@@ -321,12 +321,11 @@ flattening in a separate assertion.
 - `evaluateTemplateLookup` selects keys with the prepared name inverse
   before constructing checked lazy rows. `scopeLookupKeys` supplies
   deduplicated singleton names, and row access resolves the selected
-  declaration on demand. `prepareTemplateNameInverse` checks a finite
-  source exhaustively. For ordered valued natural and integer ranges, it
-  composes canonical decimal recovery with the product's positional inverse.
-  The evaluated literal segments determine the cuts between captures.
-  Extend proof construction to other supported capture families and connect
-  proved images to pointwise string template evaluation.
+  declaration on demand. `prepareTemplateNameInverse` consumes the shared
+  name evidence from `prepareTemplateNames` and requires a source position
+  for each selected witness. Exhaustive proofs retain positions from
+  enumeration. Structural proofs compose capture recovery with the
+  product's positional inverse when available.
   [Template.hs](../app/Evaluation/Expression/Template.hs) ·
   [Lookup.hs](../app/Evaluation/Expression/Lookup.hs)
 - Both lookup paths consume the same inverse result, which carries the
@@ -382,12 +381,16 @@ the actual insertion proof counts as a `val` blocker.
 [SyntaxRewriting.hs](../app/SyntaxRewriting.hs#L223) ·
 [ToString.hs](../src/DatraTypes/Evaluation/ToString.hs)
 
-- `prepareTemplateNameImage` proves finite images by enumeration and composes
-  structural codecs for fixed values, valued decimal carriers, and open
-  strings. It keeps capture recovery separate from ordinal enumeration.
+- `prepareTemplateNames` constructs the evidence used by `prepareTemplateNameImage`
+  and `prepareTemplateNameInverse`. It proves finite images by enumeration and
+  composes structural codecs for fixed values, valued decimal carriers, and open
+  strings. The evaluated literal segments determine the cuts between captures.
+  Name-only callers can use a structural image without a positional inverse.
   `prepareDeclarationNameImage` combines the prepared alternatives after
   proving disjointness. Its selector returns the branch and capture tuple
-  together. Preserve the separate `evalValues` surface operation.
+  together. Extend proof construction to other supported capture families and
+  connect proved images to pointwise string template evaluation. Preserve the
+  separate `evalValues` surface operation.
   [Eval.hs](../src/DatraTypes/Evaluation/Eval.hs) ·
   [Template.hs](../app/Evaluation/Expression/Template.hs)
 - Branch preparation carries the capture schemas, positional domains, and a
@@ -422,14 +425,16 @@ the actual insertion proof counts as a `val` blocker.
 
 #### Block admission and the shared overlap diagnostic
 
-1. `prepareDeclarationNameImage` composes the alternative images into a
-   single inverse that retains the written branch and its typed capture tuple.
+1. `DeclarationNameAlternatives` carries the written branches and their
+   deferred schema evidence. `admitDeclarationNameAlternatives` checks the
+   same images within a declaration and across declarations in a block.
    It rejects proved overlap and undecided disjointness with `OverlappingNames`.
-   Name demand prepares only alternatives retained by the literal skeleton
-   filter. Carry the whole image into block admission across declarations.
-   Keep AST capture preparation in `prepareCapture`. The skeleton filter
-   eliminates impossible candidates and establishes no semantic membership.
-   [Expression.hs](../app/Evaluation/Expression.hs#L2322) ·
+   `prepareDeclarationNameImage` requires disjointness for the whole
+   declaration before exposing the inverse. An exact query then uses the
+   skeleton filter to exclude irrelevant alternatives and recovers the
+   selected branch and its typed capture tuple. Keep AST capture preparation
+   in `prepareCapture`.
+   [Declaration.hs](../app/Evaluation/Declaration.hs) ·
    [Template.hs](../app/Evaluation/Expression/Template.hs#L42) ·
    [Lookup.hs](../app/Evaluation/Expression/Lookup.hs#L72) ·
    [Capture.hs](../app/SyntaxRewriting/Capture.hs#L19)
@@ -463,8 +468,10 @@ the actual insertion proof counts as a `val` blocker.
    through syntax and interpretation wrappers. Declaration layers select
    a name and retain its payload computation until conflicts are ruled out.
    Strict imports check their peers at name demand and preserve local
-   precedence. Extend the staged selection to `namedAccessValue` and
-   `appendNamedMapProjections` for ordinary map collisions.
+   precedence. `namedAccessValue` and `appendNamedMapProjections` also
+   retain selected payload computations until the name is unique. An
+   unindexed map uses checked row access where it has to inspect values
+   to discover names.
    [Error.hs](../src/DatraTypes/Evaluation/Error.hs) ·
    [Access.hs](../src/DatraTypes/Evaluation/Access.hs) ·
    [Value.hs](../src/DatraTypes/Evaluation/Value.hs)
@@ -526,7 +533,7 @@ declaration should check missing evidence at branch preparation.
 | Multi-branch ordinal projection | `sourceDeclarationProjections` retains each original capture ordinal family behind `namedProjectionOrdinal` and uses `appendNamedMapOrdinals` to compose branches. The descriptor collection and name selection can proceed with structural schemas that supply no ordinal family. Add coverage for a transfinite position, an ordinal demand whose payload fails, and disjoint alternatives whose formatted descriptions are similar. |
 | Function syntax attachment | `withFunctionSyntax` retains the same typed template prepared for the declaration. Check overload separation and function subfederation without rendering a name image. Use the proved insertion separately when a caller needs textual matching. |
 | Generic map projection | Checked named and ordinal access distinguishes an absent row from a failed row. Audit the collection fallback and characterize when a mapped branch can be known empty from structure. |
-| Generic name evidence | `prepareGenericBinders` admits exact closed string images and routes their aliases to one witness slot. Extend preparation to consume the shared federation evidence for name images that need a structural membership decision. Preserve the same argument routing, lexical scope, and overlap diagnostic. |
+| Generic name evidence | `prepareGenericBinders` retains a `GenericNameFamily` for each witness slot. Exact closed images and supported open string families use the same membership for argument routing, lexical access, and overlap. Exact name access can select an open alias without enumerating the family. |
 | Declaration-family opening | `dependentDeclarationsForValue` returns one complete retained entry per lexical occurrence. Complete admission and canonical provider selection on those entries. Keep body and schema demand with the operations that require them. |
 | Diagnostic construction | `identifierValueMismatch` provides the more specific diagnostic when its two presentations are available and preserves the original specification failure otherwise. `reportCandidateRejections` retains the capture AST, typed observation failures, and per-value presentation results. The locale renders the original rejection with available evidence and any presentation failure. |
 
@@ -702,10 +709,12 @@ argument and result contract.
   `itema`. Closing over an ambiguous name retains the existing typed overlap
   error. Resolving a root selects its source or evaluated provider binding
   once, and transitive captures preserve the written path on ordinary back
-  edges. The retained source of an evaluated function still uses structural
-  `dependentDeclarationByName`. Give that source the same proved selection
-  with a deferred presentation failure, retaining live invocation. Keep the
-  winning occurrence, branch, and witness together and preserve protected
+  edges. A function's retained source uses the same lexical selection at
+  source demand. `makeFunctionValue` and `makeFunctionBodyValue` attach the
+  presentation lazily. If selection fails while recovering a source, its
+  presentation is unavailable and live invocation still resolves references
+  at their ordinary demand. Keep the winning occurrence, branch, and witness
+  together and preserve protected
   value checks after capture. Add named access and checked lookup coverage
   with a refuted inner candidate and a valid literal sibling or outer name.
   [Scope.hs](../app/Evaluation/Scope.hs#L301) ·
@@ -720,19 +729,16 @@ argument and result contract.
   signature construction and an overload whose selected alternative differs
   from the first syntactic arm.
   [Expression.hs](../app/Evaluation/Expression.hs#L1581)
-- Replace the dependent-name field protocol with a closed capability covering
-  literal names, fixed evaluated string federations, structurally identified
-  host computations, and source families that can be evaluated at the
-  supplied witness. Build semantic identity and the runtime rule together.
-  The current `DependentArgumentIdentity` can equate different functions
-  with the same sample, and `identifierNameFederationFor` uses
-  `OperationHasNoEffect` for a missing operation. A source family reducing to
-  one concrete name at its initial witness needs explicit evidence before
-  it can be treated as constant at other witnesses. Give arbitrary callbacks
-  an unsupported structural-comparison path wherever sufficient evidence is
-  unavailable. Test same-sample/different-rule names, the same rule under
-  narrower specifications, optional names, selection, name projection,
-  specification in both directions, and subfederation.
+- `IdentifierNameRule` carries a literal name, a fixed evaluated federation,
+  a host callback, or a source evaluator. Fixed federations and source rules
+  proved closed over the supplied witness can establish structural identity.
+  Arbitrary callbacks and source rules with external dependencies have
+  opaque identity. `valuesProveEqual` protects whole-family comparisons
+  through composite values. A concrete match runs the target rule at the
+  source witness and retains the selected name for projection. The
+  stdlib-independent regressions exercise same-sample/different-rule names,
+  narrower and wider specifications, optional names, and selected-name
+  access.
   [Identifier.hs](../src/DatraTypes/Evaluation/Identifier.hs#L61) ·
   [Semantics.hs](../src/DatraTypes/Evaluation/Value/Semantics.hs#L34) ·
   [Expression.hs](../app/Evaluation/Expression.hs#L713)
@@ -854,9 +860,10 @@ argument and result contract.
   `genericFunctionCoalizedMapView`. `genericFamilyEnvelope` evaluates a body
   for reservation only when a range envelope exists. Check whether named
   projection discovery can defer the ordinal capability to its consumer.
-  Audit the fallback between `coalizeNamedOrdinalMapView` and
-  `coalizeNamedMapView` against the two projection contracts, and retain
-  source position separately from the named member's value.
+  `coalizePreferredNamedMapView` chooses between the ordinal and collection
+  projections using `NamedMapOrdinalAvailability`. The ordinal diagnostic
+  stays lazy until a consumer explicitly demands that projection.
+  Retain source position separately from the named member's value.
 - Named projection uses `namedMapMemberByName` to recover one checked row.
   It distinguishes an absent source member, an empty mapped row, and a body
   failure. Use lexical name evidence for operations that only need to
@@ -882,14 +889,14 @@ to that preparation. `&` and `^` share argument routing and
 slot. The protection boundary remains in `prepareProtectedDomain` and
 the return handoff.
 
-1. Generalize `prepareGenericBinders` beyond its current exact closed
-   string images. Retain a proved name-federation capability and allow
-   argument routing, inference, and lexical resolution to consume it.
-   Reuse the disjointness operation from step 3 for generic peers and
-   ordinary identifiers in function scope, with structural providers and
-   the same `OverlappingNames` error for overlap or an undecided comparison.
-   Preserve `GenericIntroductionOutsideFunctionType` and
-   `ForwardGenericBoundReference` for their existing triggers.
+1. `prepareGenericBinders` uses the string federation's membership procedure
+   for closed images and supported open images. A representative labels the
+   completed slot. Routing and lexical access accept any proved member
+   of the image and use the same witness. The shared disjointness operation
+   compares generic peers and ordinary identifiers. Both proved overlap and
+   undecided disjointness use `OverlappingNames` with the structural providers.
+   `GenericIntroductionOutsideFunctionType` and `ForwardGenericBoundReference`
+   retain their existing triggers.
 2. `prepareFunctionSignature` constructs the shared schema for standalone
    signatures and callable definitions. It evaluates bounds in telescope
    order and uses the resulting lexical scope for ordinary annotations and
@@ -902,13 +909,13 @@ the return handoff.
    The stdlib-independent regression compares a dependent signature
    evaluated alone, directly attached to a body, and applied to the same
    argument after refinement.
-3. Extend stdlib-independent tests to non-literal name images, disjoint and
-   undecided comparisons, nested shadowing in actual evaluation, and
-   source/canonical behavior through the same function. Include a mixed
-   telescope where an `&` bound inherits protection from an earlier `^`,
-   a protected closure or dependent argument that tries to escape, and a
-   closed public result that can leave the body. Test ordinary and projected
-   invocation under that policy.
+3. The stdlib-independent generic tests cover non-literal name images,
+   disjoint, proved and undecided comparisons, nested shadowing, a forward
+   reference through an open alias, and source/canonical AST parity.
+   Ordinary invocation covers a mixed telescope where an `&` bound inherits
+   protection from an earlier `^`. A closed observation can leave the body,
+   and the protected witness cannot. Extend the mixed fixture to protected
+   closures and dependent arguments and exercise projected invocation.
    [FunctionType.hs](../src/DatraTypes/FunctionType.hs) ·
    [FunctionArguments.hs](../src/DatraTypes/Evaluation/FunctionArguments.hs) ·
    [Overload.hs](../src/DatraTypes/Evaluation/Overload.hs) ·

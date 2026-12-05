@@ -129,7 +129,7 @@ finitePositions values size witness =
   | index <- naturalsBelow size
   , let position = finiteOrdinal index
   , member <- maybeToList (ordinalOrderedValueAt values position)
-  , interpretedSemanticResult member == interpretedSemanticResult witness
+  , valuesProveEqual member witness
   ]
 
 transfinitePositions :: InterpretedValue -> Maybe (InterpretedValue -> [Ordinal])

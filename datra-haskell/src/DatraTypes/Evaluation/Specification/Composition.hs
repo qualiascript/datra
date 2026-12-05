@@ -6,6 +6,7 @@
 module Evaluation.Specification.Composition
   ( selectFederationMember
   , decideStringNameOverlap
+  , evaluatedStringNameImage
   ) where
 
 import AtlasMapFederationExpression
@@ -37,6 +38,7 @@ import Evaluation.Specification.String
   ( StringFederationOverlap
   , decideStringFederationOverlap
   , selectStringFederationMember
+  , stringFederationImage
   , valueProducesStrings
   )
 import Evaluation.TypeFamily.Primitive qualified as Primitive
@@ -46,6 +48,9 @@ import Evaluation.Value
 decideStringNameOverlap
   :: InterpretedValue -> InterpretedValue -> Decision StringFederationOverlap
 decideStringNameOverlap = decideStringFederationOverlap selectFederationMember
+
+evaluatedStringNameImage :: InterpretedValue -> StringImage EvaluatedAtlasMapFederationMember
+evaluatedStringNameImage = stringFederationImage selectFederationMember
 
 -- | Select a total source map from any target federation. Atomic targets are
 -- delegated to the leaf rule table; this module only supplies structural
@@ -191,43 +196,25 @@ selectMatchingIdentifierMember
   -> EvaluatedDependentArgumentType
   -> Decision EvaluatedAtlasMapFederationMember
 selectMatchingIdentifierMember sourceIdentifier targetIdentifier =
-  case ( evaluatedIdentifierNameFamily sourceIdentifier
-       , evaluatedIdentifierNameFamily targetIdentifier
-       ) of
-    (Nothing, Nothing) ->
-      if sourceString /= targetString
-        then DecisionRefuted
-        else
-          mapDecision
-            (EvaluatedDependentArgumentTypeMember Nothing)
-            (selectFederationMember sourceUnderlying targetUnderlying)
-    _ ->
-      case selectFederationMember sourceUnderlying targetUnderlying of
-        DecisionProved underlyingMember ->
-          case ( identifierNameFederationFor sourceIdentifier sourceUnderlying
-               , identifierNameFederationFor targetIdentifier sourceUnderlying
-               ) of
-            (Right sourceName, Right targetName) ->
-              mapDecision
-                (\nameMember ->
-                  EvaluatedDependentArgumentTypeMember
-                    (Just nameMember) underlyingMember)
-                (selectFederationMember sourceName targetName)
+  case selectFederationMember sourceUnderlying targetUnderlying of
+    DecisionProved underlyingMember ->
+      case (evaluatedIdentifierNameRule sourceIdentifier, evaluatedIdentifierNameRule targetIdentifier) of
+        (LiteralIdentifierName sourceName, LiteralIdentifierName targetName)
+          | sourceName == targetName -> DecisionProved
+              (EvaluatedDependentArgumentTypeMember Nothing underlyingMember)
+          | otherwise -> DecisionRefuted
+        _ ->
+          case identifierNameFederationFor targetIdentifier sourceUnderlying of
+            Right targetName ->
+              mapDecision (\nameMember -> EvaluatedDependentArgumentTypeMember
+                (Just nameMember) underlyingMember)
+                (selectFederationMember (evaluatedIdentifierName sourceIdentifier) targetName)
             _ -> DecisionUndecidable
-        DecisionRefuted -> DecisionRefuted
-        DecisionUndecidable -> DecisionUndecidable
+    DecisionRefuted -> DecisionRefuted
+    DecisionUndecidable -> DecisionUndecidable
   where
     sourceUnderlying = evaluatedIdentifierUnderlying sourceIdentifier
     targetUnderlying = evaluatedIdentifierUnderlying targetIdentifier
-    selectedCanonical = interpretedSemanticResult sourceUnderlying
-    sourceString =
-      identifierDependencyStringFor
-        (evaluatedIdentifierDependency sourceIdentifier)
-        selectedCanonical
-    targetString =
-      identifierDependencyStringFor
-        (evaluatedIdentifierDependency targetIdentifier)
-        selectedCanonical
 
 selectSequentialMember
   :: InterpretedValue

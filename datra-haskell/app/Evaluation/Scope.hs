@@ -97,6 +97,7 @@ branchesOf :: Maybe Expression -> ScopedDependentDeclaration -> [ScopedDependent
 branchesOf provider scoped = case scopedDependentDeclarationImplementation scoped of
   DeclarationCaptureParameter -> []
   BoundDeclarationSyntax {} -> []
+  BoundGenericWitness {} -> []
   _ -> map (\branch -> ScopedDependentDeclarationBranch scoped branch provider)
     (dependentDeclarationHeadBranches
       (dependentDeclarationBindingHead (scopedDeclarationBinding scoped)))
@@ -137,6 +138,7 @@ scopedDependentDeclarationValue scoped = case
     Just (declaration implementation)
   BoundDeclarationSyntax _ implementation -> Just (declaration implementation)
   EvaluatedDependentDeclarationImplementation _ -> Nothing
+  BoundGenericWitness {} -> Nothing
   DeclarationCaptureParameter -> Nothing
   where
     declaration = sourceDeclarationFromBinding (scopedDeclarationBinding scoped)
@@ -177,6 +179,7 @@ scopedDependentDeclarationEvaluatedImplementation
 scopedDependentDeclarationEvaluatedImplementation scoped = case
     scopedDependentDeclarationImplementation scoped of
   EvaluatedDependentDeclarationImplementation evaluated -> Just evaluated
+  BoundGenericWitness _ witness -> Just (InterpretedDependentDeclarationValue witness)
   SourceDependentDeclarationImplementation _ -> Nothing
   DeclarationCaptureParameter -> Nothing
   BoundDeclarationSyntax {} -> Nothing
@@ -228,9 +231,11 @@ dependentDeclarationCandidates
   -> DependentDeclarationLayer
   -> [ScopedDependentDeclaration]
 dependentDeclarationCandidates name layer =
-  filter
-    (not . null . scopedIdentifierMatchingBranches name)
-    (dependentDeclarationLayerMembers layer)
+  filter accepts (dependentDeclarationLayerMembers layer)
+  where
+    accepts scoped = case scopedDependentDeclarationImplementation scoped of
+      BoundGenericWitness names _ -> genericNameMember name names
+      _ -> not (null (scopedIdentifierMatchingBranches name scoped))
 
 sourceDependentDeclarationBinding
   :: DependentDeclaration Expression Expression

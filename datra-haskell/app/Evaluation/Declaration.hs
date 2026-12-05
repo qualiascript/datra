@@ -3,8 +3,9 @@ module Evaluation.Declaration
   ( SyntaxEvaluator (..)
   , DeclarationCapture (..)
   , prepareDependentDeclarationBranchWith
+  , declarationNameAlternatives
+  , admitDeclarationNameAlternatives
   , prepareDeclarationNameImage
-  , requireDisjointDeclarationNames
   , prepareStructuralDeclarationCapture
   , evaluateDeclarationPayload
   , applyDeclarationValue
@@ -13,6 +14,7 @@ module Evaluation.Declaration
 
 import Control.Monad (zipWithM)
 import Data.List.NonEmpty (NonEmpty (..))
+import Data.List.NonEmpty qualified as NonEmpty
 import DatraLanguage.AST
   ( Expression (..), SimpleIdentifierString (..), StringTemplateInterpolation (..) )
 import DatraLanguage.DependentDeclaration (dependentDeclaration)
@@ -24,7 +26,7 @@ import DatraTypes.Scope (DependentDeclarationBinding, Scope, scopeActivation)
 import Evaluation.Closure (Resolver, closeExpressionBlockWith)
 import Evaluation.Expression.Map (buildAtlasMapFromValues)
 import Evaluation.Expression.Protected (contextuallySpecify)
-import Evaluation.Expression.Template (prepareTemplateNameImage)
+import Evaluation.Expression.Template (prepareTemplateNameImage, requireNameWitness)
 import Evaluation.Function (applyFunction)
 import Evaluation.Scope
   ( ScopedDependentDeclarationBranch
@@ -38,7 +40,8 @@ import Evaluation.Scope.GenericProtection (genericOperationResultDecision)
 import Evaluation.Scope.Protection
   ( runProtectedOperation, runProtectedOperationWithContract )
 import Numeric.Natural (Natural)
-import StringInterpolation (DependentSlot (..), captureDescriptor)
+import StringInterpolation (DependentSlot (..), captureDescriptor, declarationNameSegment)
+import StringInterpolation.Exact (matchesExactSkeleton)
 
 data SyntaxEvaluator = SyntaxEvaluator
   { observeSyntaxExpression :: Scope -> Interpreter
@@ -206,8 +209,7 @@ prepareDependentDeclarationBranchWith
 prepareDependentDeclarationBranchWith evaluateTarget parts = do
   (evaluatedCaptures, segments) <- prepareParts 0 parts
   let template = makeEvaluatedStringTemplate segments
-  pure (PreparedDependentDeclaration evaluatedCaptures template
-    (StringTemplate parts) (prepareTemplateNameImage template))
+  pure (PreparedDependentDeclaration evaluatedCaptures template)
   where
   prepareParts index
       (StringTemplateInterpolation value :| remaining) = do
@@ -240,32 +242,108 @@ prepareDependentDeclarationBranchWith evaluateTarget parts = do
       (simpleIdentifierStringText <$> name)
       schema)
 
--- | A declaration's inverse retains the selected alternative and its capture
--- tuple. Membership is only available after the alternatives' images have
--- been proved disjoint.
-prepareDeclarationNameImage
-  :: [PreparedDependentDeclaration]
-  -> Either InterpretingError
-      (StringImage (PreparedDependentDeclaration, [InterpretedValue]))
-prepareDeclarationNameImage declarations = do
-  alternatives <- traverse prepare declarations
-  checkDisjoint alternatives
-  pure (StringImage
-    (concat <$> traverse (finiteStringImageKeys . snd) alternatives)
-    (commonPrefix (map (stringImagePrefix . snd) alternatives))
-    (reverse (commonPrefix (map (reverse . stringImageSuffix . snd) alternatives)))
-    (\key -> recover key alternatives))
+-- | Written alternatives and the evidence available when their lexical
+-- schemas are demanded. The skeleton can exclude a match without evaluating
+-- either the schema or the declaration implementation.
+newtype DeclarationNameAlternatives = DeclarationNameAlternatives [DeclarationNameAlternative]
+
+data DeclarationNameAlternative = DeclarationNameAlternative
+  { writtenNameAlternative :: Expression
+  , nameAlternativeSkeleton :: StringImage ()
+  , preparedNameAlternative
+      :: Either InterpretingError (PreparedDependentDeclaration, StringImage [InterpretedValue])
+  }
+
+declarationNameAlternatives
+  :: (Natural -> Interpreter)
+  -> [NonEmpty (StringTemplateInterpolation Expression)]
+  -> DeclarationNameAlternatives
+declarationNameAlternatives evaluate = DeclarationNameAlternatives . map alternative
   where
-    prepare branch = (branch,) <$> preparedDeclarationNameEvidence branch
+    alternative parts = DeclarationNameAlternative
+      (StringTemplate parts)
+      (skeletonImage (NonEmpty.toList parts))
+      (do
+          branch <- prepareDependentDeclarationBranchWith evaluate parts
+          (branch,) <$> prepareTemplateNameImage (preparedDeclarationTemplate branch))
 
-    checkDisjoint [] = Right ()
-    checkDisjoint (first : remaining) =
-      mapM_ (checkPair first) remaining >> checkDisjoint remaining
-    checkPair (leftBranch, left) (rightBranch, right) =
-      requireDisjointDeclarationNames
-        (preparedDeclarationWrittenHead leftBranch, preparedDeclarationWrittenHead rightBranch)
-        (decideStringImageOverlap left right)
+-- | Compare the written alternatives within and across the declarations of
+-- one frame. Preserve their lexical evaluators and source order.
+admitDeclarationNameAlternatives :: [DeclarationNameAlternatives] -> Either InterpretingError ()
+admitDeclarationNameAlternatives declarations =
+  checkPairs
+    [ alternative
+    | DeclarationNameAlternatives alternatives <- declarations
+    , alternative <- alternatives
+    ]
+  where
+    checkPairs [] = Right ()
+    checkPairs (first : remaining) = do
+      mapM_ (checkNameAlternatives first) remaining
+      checkPairs remaining
 
+checkNameAlternatives :: DeclarationNameAlternative -> DeclarationNameAlternative -> Either InterpretingError ()
+checkNameAlternatives left right =
+  case decideStringImageOverlap (nameAlternativeSkeleton left) (nameAlternativeSkeleton right) of
+    DecisionUndecidable -> refine
+    decision -> requireDisjointDeclarationNames providers decision
+  where
+    providers = (writtenNameAlternative left, writtenNameAlternative right)
+    refine = case preparedNameAlternative left of
+      Right (_, leftImage)
+        | DecisionRefuted <- decideStringImageOverlap leftImage (nameAlternativeSkeleton right) ->
+            Right ()
+        | otherwise -> case preparedNameAlternative right of
+            Right (_, rightImage) -> requireDisjointDeclarationNames providers
+              (decideStringImageOverlap leftImage rightImage)
+            Left failure -> unavailable failure
+      Left leftFailure -> case preparedNameAlternative right of
+        Right (_, rightImage)
+          | DecisionRefuted <- decideStringImageOverlap (nameAlternativeSkeleton left) rightImage ->
+              Right ()
+        Left rightFailure
+          | InjectiveValueConstructionNotImplemented <- leftFailure -> unavailable rightFailure
+        _ -> unavailable leftFailure
+
+    unavailable InjectiveValueConstructionNotImplemented =
+      requireDisjointDeclarationNames providers DecisionUndecidable
+    unavailable failure = Left failure
+
+skeletonImage :: [StringTemplateInterpolation Expression] -> StringImage ()
+skeletonImage parts = StringImage
+  (pure <$> exactName)
+  (concat (leadingLiterals segments))
+  (concat (reverse (leadingLiterals (reverse segments))))
+  select
+  where
+    segments = map declarationNameSegment parts
+    exactName = either (const Nothing) (Just . concat) (sequence segments)
+    leadingLiterals (Right literal : rest) = literal : leadingLiterals rest
+    leadingLiterals _ = []
+    select key = case exactName of
+      Just name | key == name -> DecisionProved ()
+      Nothing | matchesExactSkeleton declarationNameSegment parts key -> DecisionUndecidable
+      _ -> DecisionRefuted
+
+-- | Require the same disjointness evidence as block admission, then expose
+-- the inverse of the whole declaration. An exact query prepares only the
+-- alternatives whose skeleton can accept that name.
+prepareDeclarationNameImage
+  :: DeclarationNameAlternatives
+  -> Either InterpretingError
+      (String -> Either InterpretingError (Maybe (PreparedDependentDeclaration, [InterpretedValue])))
+prepareDeclarationNameImage declaration@(DeclarationNameAlternatives branches) = do
+  admitDeclarationNameAlternatives [declaration]
+  pure $ \key -> do
+    alternatives <- traverse preparedNameAlternative
+      [ branch
+      | branch <- branches
+      , case selectStringImageMember (nameAlternativeSkeleton branch) key of
+          DecisionRefuted -> False
+          _ -> True
+      ]
+    requireNameWitness (recover key alternatives)
+  where
     recover _ [] = DecisionRefuted
     recover key ((branch, image) : remaining) =
       case selectStringImageMember image key of
@@ -274,10 +352,6 @@ prepareDeclarationNameImage declarations = do
         DecisionUndecidable -> case recover key remaining of
           DecisionRefuted -> DecisionUndecidable
           decision -> decision
-
-    commonPrefix [] = []
-    commonPrefix (first : remaining) = foldl' shared first remaining
-    shared left right = map fst (takeWhile (uncurry (==)) (zip left right))
 
 requireDisjointDeclarationNames
   :: (Expression, Expression)

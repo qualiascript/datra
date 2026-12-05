@@ -9,14 +9,12 @@ module Evaluation.Function
 
 import Control.Monad.Trans.State.Strict (StateT (..), runStateT)
 import Data.Foldable (toList)
-import Data.Functor.Identity (runIdentity)
 import DatraLanguage.AST
   ( DependentDeclaration
   , Expression (..)
   , GenericArgument (genericArgumentPolarity)
   , GenericPolarity (..)
-  , literalIdentifierName
-  , simpleIdentifierStringText
+  , SimpleIdentifierString (..)
   )
 import DatraLanguage.ContextualDeclaration (ContextualRole (..))
 import DatraTypes
@@ -29,16 +27,14 @@ import DatraTypes.FunctionType
   , PreparedFunctionDomainMember (..)
   , prepareFunctionDomain
   )
-import DatraTypes.Scope
-  ( DeclarationOccurrence, DependentDeclarationBinding (..), Scope (..) )
+import DatraTypes.FunctionSource (unresolvedFunctionSource)
+import DatraTypes.Scope (DeclarationOccurrence, Scope (..), ScopedDependentDeclaration)
 import Evaluation.Closure (closeExpression, closureResolver)
 import Evaluation.Expression.Protected (contextuallySpecify)
 import Evaluation.Function.Generics
 import Evaluation.Scope
-  ( dependentDeclarationByName
-  , enterScopeWithDeclarations
+  ( enterScopeWithDeclarations
   , enterScopeWithReceiver
-  , evaluatedDependentDeclaration
   , extendDependentDeclarations
   , handoffScopeValue
   , scopeChildEvaluationIdentity
@@ -53,7 +49,7 @@ import Evaluation.Scope.Protection
 
 data PreparedFunctionSignature = PreparedFunctionSignature
   { signatureParameterSchema :: ArgumentSchema
-  , signatureGenericBinders :: [GenericBinder Expression]
+  , signatureGenericBinders :: [GenericBinder GenericNameFamily]
   , signatureOrdinaryDomain :: [Expression]
   , signatureUpperBounds :: [(Int, InterpretedValue)]
   , signatureStaticCodomain :: Either InterpretingError InterpretedValue
@@ -72,7 +68,8 @@ prepareFunctionSignature evaluate identity reduction captured resolving domain c
   generics <- prepareGenericBinders (interpret captured) domain
   validateGenericFunctionType (interpret captured) generics domain codomain
   (prepared, boundedScope) <- runStateT
-    (traverse bindUpperBound (prepareFunctionDomain generics domain)) captured
+    (traverse bindUpperBound (prepareFunctionDomain
+      (SimpleIdentifierString . genericNameRepresentative) generics domain)) captured
   schema <- compileParametersWithGenerics (interpret boundedScope) prepared
   pure PreparedFunctionSignature
     { signatureParameterSchema = schema
@@ -128,6 +125,7 @@ evaluateFunctionType protection written signature = do
 createFunctionWithEvaluatedTypes
   :: ScopedInterpreter
   -> (Scope -> [DependentDeclaration Expression Expression] -> Either InterpretingError Scope)
+  -> (Scope -> String -> Either InterpretingError (Maybe ScopedDependentDeclaration))
   -> Maybe DeclarationOccurrence
   -> EvaluationIdentity
   -> ReductionContext
@@ -138,7 +136,7 @@ createFunctionWithEvaluatedTypes
   -> [DependentDeclaration Expression Expression]
   -> Expression
   -> Either InterpretingError InterpretedValue
-createFunctionWithEvaluatedTypes evaluate installBody declarationSelf identity reduction captured resolving
+createFunctionWithEvaluatedTypes evaluate installBody selectCapture declarationSelf identity reduction captured resolving
     annotatedSignature signature bindings result = do
   let schema = signatureParameterSchema signature
       domain = signatureOrdinaryDomain signature
@@ -187,23 +185,14 @@ createFunctionWithEvaluatedTypes evaluate installBody declarationSelf identity r
             bodySeed = enterScopeWithReceiver
               bodyIdentity callerActivation
               genericFunctionReturnHandoff callCaptured
-        let genericNames = concatMap genericNamesOf generics
-        dependentScope <- validateGenericArgumentsExcept evaluate
-          genericNames callCaptured resolving generics
+        validateGenericArgumentsExcept evaluate
+          (map (genericNameRepresentative . genericBinderNames) generics)
+          callCaptured resolving generics
           domain selectedBindings
         protectedDomain <- prepareProtectedDomain evaluate
           bodySeed callCaptured resolving generics
           domain selectedBindings
-        let ordinaryDependentScope =
-              [ declaration
-              | declaration <- dependentScope
-              , (simpleIdentifierStringText <$>
-                  literalIdentifierName
-                    (dependentDeclarationBindingHead declaration))
-                  `notElem` map Just genericNames
-              ]
-            codomainScope = ordinaryDependentScope <>
-              concat
+        let codomainScope = concat
               [ genericWitnessDeclarations binder value
               | binder <- generics
               , genericArgumentPolarity (genericBinderArgument binder) == GenericProduct
@@ -219,10 +208,7 @@ createFunctionWithEvaluatedTypes evaluate installBody declarationSelf identity r
               (scopeActivation bodySeed)
               (map snd bodyImported)
               argument
-        let localDeclarations =
-              [ evaluatedDependentDeclaration name value
-              | (name, value) <- bodyImported
-              ]
+        let localDeclarations = genericDomainBindings generics bodyImported
             bodyBase = extendDependentDeclarations localDeclarations
               (extendConstantContextualScope
                 ContextualIt bodyArgument bodySeed)
@@ -255,13 +241,13 @@ createFunctionWithEvaluatedTypes evaluate installBody declarationSelf identity r
           (FunctionBody bindings result)
       signatureSource = makeFunctionSource
         (makeClosedExpression [] definition)
-      closed = runIdentity $ closeExpression
-        (closureResolver (\scope name -> pure (dependentDeclarationByName name scope)) captured)
-        declarationSelf
-        explicitSelf
-        definition
+      retainedSource = case closeExpression
+          (closureResolver selectCapture captured) declarationSelf explicitSelf
+          (map genericBinderNames generics) definition of
+        Right closed -> makeFunctionSource closed
+        Left _ -> unresolvedFunctionSource definition
       implementation = EvaluatedFunction input output Nothing
-        (Just (makeFunctionSource closed)) signatureSource
+        (Just retainedSource) signatureSource
         (Just prepare) (Just invoke) False
       functionValue = case annotatedSignature of
         Nothing -> makeFunctionBodyValue implementation

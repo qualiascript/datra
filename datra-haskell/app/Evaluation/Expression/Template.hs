@@ -64,24 +64,61 @@ data PreparedTemplateNameInverse = PreparedTemplateNameInverse
   , recoverTemplateName :: String -> Decision (Ordinal, [InterpretedValue])
   }
 
--- | Prepare name recovery and source order before inspecting any requested
--- keys. A finite source can prove the insertion by exhaustive enumeration.
--- Open numeric coordinates use canonical decimal recovery and the product's
--- positional inverse.
+data PreparedTemplateNames = PreparedTemplateNames
+  { preparedTemplateNameImage :: StringImage [InterpretedValue]
+  , preparedTemplateNamePositions
+      :: Maybe (String -> Decision (Ordinal, [InterpretedValue]))
+  }
+
+-- | Lookup additionally requires positions in the template's source order.
 prepareTemplateNameInverse
   :: EvaluatedStringTemplate
   -> Either InterpretingError PreparedTemplateNameInverse
 prepareTemplateNameInverse template = do
   family <- compileCaptureOrdinalFamily (templateCaptures template)
-  let order = ordinalIndexedProductOrderType family
-  recover <- case naturalAtOrdinal order of
-    Just size -> selectStringImageMember <$> finiteTemplateImage template family size
-    Nothing -> do
+  names <- prepareTemplateNames template (Just family)
+  recover <- maybe (Left InjectiveValueConstructionNotImplemented) Right
+    (preparedTemplateNamePositions names)
+  pure (PreparedTemplateNameInverse (ordinalIndexedProductOrderType family) recover)
+
+-- | Name membership is available independently of ordinal enumeration.
+prepareTemplateNameImage
+  :: EvaluatedStringTemplate
+  -> Either InterpretingError (StringImage [InterpretedValue])
+prepareTemplateNameImage template =
+  preparedTemplateNameImage <$> prepareTemplateNames template family
+  where
+    family = ordinalIndexedProductFamily (map captureBound (templateCaptures template))
+
+-- | Build the same name evidence for declaration admission and lookup. A
+-- finite proof records positions as it enumerates the image; a structural
+-- proof uses the source's positional inverse when available.
+prepareTemplateNames
+  :: EvaluatedStringTemplate
+  -> Maybe OrdinalIndexedProductFamily
+  -> Either InterpretingError PreparedTemplateNames
+prepareTemplateNames template source =
+  case source of
+    Just family
+      | Just size <- naturalAtOrdinal (ordinalIndexedProductOrderType family) -> do
+          image <- finiteTemplateImage template family size
+          let selectName key = case selectStringImageMember image key of
+                DecisionProved (_, values) -> DecisionProved values
+                DecisionRefuted -> DecisionRefuted
+                DecisionUndecidable -> DecisionUndecidable
+          pure PreparedTemplateNames
+            { preparedTemplateNameImage = image {selectStringImageMember = selectName}
+            , preparedTemplateNamePositions = Just (selectStringImageMember image)
+            }
+    _ -> do
       image <- prepareStructuralTemplateNameImage template
-      positions <- maybe (Left InjectiveValueConstructionNotImplemented) Right
-        (ordinalIndexedProductPositionsOf family)
-      pure (recoverPosition family (selectStringImageMember image) positions)
-  pure (PreparedTemplateNameInverse order recover)
+      pure PreparedTemplateNames
+        { preparedTemplateNameImage = image
+        , preparedTemplateNamePositions = do
+            family <- source
+            positions <- ordinalIndexedProductPositionsOf family
+            pure (recoverPosition family (selectStringImageMember image) positions)
+        }
   where
     recoverPosition family decode positions key = case decode key of
       DecisionRefuted -> DecisionRefuted
@@ -91,26 +128,8 @@ prepareTemplateNameInverse template = do
           [ (position, values)
           | position <- positions witness
           , Just values <- [ordinalIndexedProductValuesAt family position]
-          , map interpretedSemanticResult values == map interpretedSemanticResult witness
+          , sameCaptureTuple values witness
           ])
-
--- | Name membership is available independently of ordinal enumeration.
-prepareTemplateNameImage
-  :: EvaluatedStringTemplate
-  -> Either InterpretingError (StringImage [InterpretedValue])
-prepareTemplateNameImage template =
-  case ordinalIndexedProductFamily (map captureBound (templateCaptures template)) of
-    Just family
-      | Just size <- naturalAtOrdinal (ordinalIndexedProductOrderType family) -> do
-          image <- finiteTemplateImage template family size
-          pure image
-            { selectStringImageMember = \key ->
-                case selectStringImageMember image key of
-                  DecisionProved (_, values) -> DecisionProved values
-                  DecisionRefuted -> DecisionRefuted
-                  DecisionUndecidable -> DecisionUndecidable
-            }
-    _ -> prepareStructuralTemplateNameImage template
 
 finiteTemplateImage
   :: EvaluatedStringTemplate
@@ -130,9 +149,12 @@ finiteTemplateImage template family size = do
       case Map.lookup name inverse of
         Nothing -> Right (Map.insert name (position, values) inverse)
         Just (_, previous)
-          | map interpretedSemanticResult previous
-              == map interpretedSemanticResult values -> Right inverse
+          | sameCaptureTuple previous values -> Right inverse
           | otherwise -> Left (OverlappingNames (NameOverlap (Just name) Nothing))
+
+sameCaptureTuple :: [InterpretedValue] -> [InterpretedValue] -> Bool
+sameCaptureTuple left right =
+  length left == length right && and (zipWith valuesProveEqual left right)
 
 templateStringImage
   :: EvaluatedStringTemplate
@@ -261,6 +283,6 @@ compileCaptureOrdinalFamily captures = case ordinalIndexedProductFamily bounds o
     [] -> report 0 (makeAtlasMap 2 bounds)
   where
     bounds = map captureBound captures
-    report index schema = do
-      rendered <- canonicalValueText schema
-      Left (LookupCaptureHasNoGenericMapView index rendered)
+    report index schema = Left (case canonicalValueText schema of
+      Left failure -> failure
+      Right rendered -> LookupCaptureHasNoGenericMapView index rendered)

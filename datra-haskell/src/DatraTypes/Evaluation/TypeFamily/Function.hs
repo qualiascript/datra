@@ -77,8 +77,7 @@ decideFunctionSubfederation decideSubfederation source target
             (functionSyntax sourceFunction)
             (functionSyntax targetFunction))
         then DecisionRefuted
-      else if interpretedSemanticResult source
-          == interpretedSemanticResult target
+      else if valuesProveEqual source target
         then DecisionProved ()
       else case functionSource targetFunction of
         Just _ -> DecisionUndecidable
@@ -90,7 +89,7 @@ decideFunctionSubfederation decideSubfederation source target
               (functionCodomain sourceFunction)
               (functionCodomain targetFunction)
           ])
-  | interpretedSemanticResult source == interpretedSemanticResult target = DecisionProved ()
+  | valuesProveEqual source target = DecisionProved ()
   | PrimitiveTypeForm _ <- interpretedForm source = DecisionRefuted
   | otherwise = DecisionRefuted
 

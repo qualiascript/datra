@@ -74,8 +74,6 @@ argumentSourceHasConcreteMembers value =
       all hasConcreteSource members
     DependentArgumentTypeForm identifier ->
       hasConcreteSource (evaluatedIdentifierUnderlying identifier)
-    IdentifierStringProjectionForm identifier ->
-      hasConcreteSource (evaluatedIdentifierUnderlying identifier)
     CoalizationForm operand -> argumentSourceHasConcreteMembers operand
     _ -> hasConcreteSource value
 
@@ -109,7 +107,7 @@ makeDistinctUnion values =
     first : rest -> foldM makeEitherValue first rest
   where
     sameValue left right =
-      interpretedSemanticResult left == interpretedSemanticResult right
+      valuesProveEqual left right
 
 argumentAlternatives :: InterpretedValue -> [InterpretedValue]
 argumentAlternatives value =
@@ -132,7 +130,7 @@ concreteOptionalArgument value = do
       missing = evaluatedEitherRight alternatives
   case interpretedSemanticResult present of
     CanonicalAssignment _ annotation _
-      | annotation == interpretedSemanticResult missing -> Just present
+      | canonicalResultsProveEqual annotation (interpretedSemanticResult missing) -> Just present
     _ -> Nothing
 
 argumentInputAlternatives :: InterpretedValue -> [InterpretedValue]

@@ -16,8 +16,6 @@ module DatraTypes.FunctionType
   , inferredFunction
   ) where
 
-import Data.List.NonEmpty (NonEmpty)
-import Data.List.NonEmpty qualified as NonEmpty
 import DatraLanguage.AST
 
 data FunctionTypeIdentifier
@@ -47,10 +45,10 @@ data PreparedFunctionDomain generic = PreparedFunctionDomain
 
 -- | An entry in one prepared function domain. Its position associates
 -- argument evidence with this telescope during preparation and invocation.
-data GenericBinder expression = GenericBinder
+data GenericBinder names = GenericBinder
   { genericBinderPosition :: Int
-  , genericBinderArgument :: GenericArgument expression
-  , genericBinderNames :: NonEmpty SimpleIdentifierString
+  , genericBinderArgument :: GenericArgument Expression
+  , genericBinderNames :: names
   }
   deriving (Eq, Ord, Show)
 
@@ -118,10 +116,11 @@ functionTypeIdentifiers expressionValue =
 -- | Keep the telescope in leading slots. A marker within an ordinary
 -- annotation denotes that binder's lexical witness.
 prepareFunctionDomain
-  :: [GenericBinder Expression]
+  :: (names -> SimpleIdentifierString)
+  -> [GenericBinder names]
   -> Expression
-  -> PreparedFunctionDomain (GenericBinder Expression)
-prepareFunctionDomain generics domain =
+  -> PreparedFunctionDomain (GenericBinder names)
+prepareFunctionDomain representative generics domain =
   PreparedFunctionDomain kind
     (map PreparedGenericFunctionDomainMember generics
       <> map (PreparedOrdinaryFunctionDomainMember . lowerIntroduction) suffix)
@@ -146,7 +145,7 @@ prepareFunctionDomain generics domain =
         case [ name
              | binder <- generics
              , genericBinderArgument binder == introduction
-             , let name = NonEmpty.head (genericBinderNames binder) ] of
+             , let name = representative (genericBinderNames binder) ] of
           name : _ -> IdentifierReference name
           [] -> expressionValue
       _ -> mapExpressionChildren lowerIntroduction expressionValue
@@ -156,9 +155,11 @@ prepareFunctionDomain generics domain =
 -- later local name is an invalid forward dependency rather than an ambient
 -- lookup.
 forwardGenericBoundReference
-  :: [GenericBinder Expression]
+  :: (names -> SimpleIdentifierString)
+  -> (names -> SimpleIdentifierString -> Bool)
+  -> [GenericBinder names]
   -> Maybe (SimpleIdentifierString, SimpleIdentifierString)
-forwardGenericBoundReference = go
+forwardGenericBoundReference representative accepts = go
   where
     go [] = Nothing
     go remaining@(binder : later) =
@@ -167,16 +168,16 @@ forwardGenericBoundReference = go
         Nothing -> go later
       where
         argument = genericBinderArgument binder
-        owner = NonEmpty.head (genericBinderNames binder)
+        owner = representative (genericBinderNames binder)
         bound = genericArgumentBound argument
-        unavailable = concatMap (NonEmpty.toList . genericBinderNames) remaining
+        unavailable name = any (\entry -> accepts (genericBinderNames entry) name) remaining
     firstMatchingReference unavailable expressionValue =
       case expressionValue of
         IdentifierReference name
-          | name `elem` unavailable -> Just name
+          | unavailable name -> Just name
         FunctionTypeExpression domain codomain ->
           let nested = concatMap genericLiteralNames (genericBinders domain)
-              visible = filter (`notElem` nested) unavailable
+              visible name = name `notElem` nested && unavailable name
           in firstFrom (map (firstMatchingReference visible) [domain, codomain])
         _ -> firstFrom
           (map (firstMatchingReference unavailable)

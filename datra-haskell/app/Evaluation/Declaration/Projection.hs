@@ -7,7 +7,8 @@ module Evaluation.Declaration.Projection
   , declarationDescriptorProjection
   ) where
 
-import Data.List (foldl', genericDrop)
+import Data.Foldable qualified as Foldable
+import Data.List (genericDrop)
 import Data.List.NonEmpty qualified as NonEmpty
 import DatraOrdinal (finiteOrdinal, naturalAtOrdinal)
 import DatraTypes
@@ -24,7 +25,7 @@ import Evaluation.Scope.Lookup (selectDeclarationMemberInLayer)
 
 data DeclarationProjections = DeclarationProjections
   { declarationCollectionProjection :: Either InterpretingError NamedMapOrdinalProjection
-  , declarationOrdinalProjection :: Either InterpretingError NamedMapOrdinalProjection
+  , declarationOrdinalProjection :: Either InterpretingError NamedMapOrdinalAvailability
   }
 
 declarationFamily
@@ -36,11 +37,12 @@ declarationFamily select project entries = DependentDeclarationFamily entries
   (view <$ NonEmpty.nonEmpty entries)
   where
     projections = map project entries
-    combined getProjection = appendProjections <$> traverse getProjection projections
     view = NamedMapView NamedMapProjection
-      { namedProjectionCollection = combined declarationCollectionProjection
-      , namedProjectionOrdinal = combined declarationOrdinalProjection
-      , namedProjectionMemberByName = \name -> selectMember name >>= traverse snd
+      { namedProjectionCollection =
+          appendProjections <$> traverse declarationCollectionProjection projections
+      , namedProjectionOrdinalAvailability =
+          appendOrdinalProjections (map declarationOrdinalProjection projections)
+      , namedProjectionSelectMember = fmap (fmap snd) . selectMember
       }
     layer = dependentDeclarationLayer entries
     selectMember name = selectDeclarationMemberInLayer (`select` name) name layer
@@ -55,16 +57,18 @@ sourceDeclarationProjections
   -> DeclarationProjections
 sourceDeclarationProjections canonical prepared describe evaluateMember = DeclarationProjections
   { declarationCollectionProjection = if canonical
-      then ordinal else (`declarationDescriptorProjection` describe) <$> prepared
+      then ordinal >>= requireNamedOrdinalProjection
+      else (`declarationDescriptorProjection` describe) <$> prepared
   , declarationOrdinalProjection = ordinal
   }
   where
-    ordinal = appendProjections <$> (prepared >>= traverse branchProjection)
-    branchProjection branch = do
-      let template = preparedDeclarationTemplate branch
-      family <- compileCaptureOrdinalFamily (templateCaptures template)
-      pure (NamedMapOrdinalProjection (ordinalIndexedProductOrderType family)
-        (memberAt branch family))
+    ordinal = appendOrdinalProjections . map (Right . branchProjection) =<< prepared
+    branchProjection branch =
+      case compileCaptureOrdinalFamily (templateCaptures (preparedDeclarationTemplate branch)) of
+        Left failure -> NamedMapOrdinalUnavailable failure
+        Right family -> NamedMapOrdinalAvailable
+          (NamedMapOrdinalProjection (ordinalIndexedProductOrderType family)
+            (memberAt branch family))
     memberAt branch family position =
       traverse (evaluateAt branch) (ordinalIndexedProductValuesAt family position)
     evaluateAt branch values = do
@@ -86,5 +90,14 @@ declarationDescriptorProjection branches describe = NamedMapOrdinalProjection
 
 appendProjections :: [NamedMapOrdinalProjection] -> NamedMapOrdinalProjection
 appendProjections projections = case projections of
-  [] -> NamedMapOrdinalProjection (finiteOrdinal 0) (const (Right Nothing))
-  first : rest -> foldl' appendNamedMapOrdinals first rest
+  [] -> emptyProjection
+  first : rest -> Foldable.foldl' appendNamedMapOrdinals first rest
+
+appendOrdinalProjections
+  :: [Either InterpretingError NamedMapOrdinalAvailability]
+  -> Either InterpretingError NamedMapOrdinalAvailability
+appendOrdinalProjections = foldr appendNamedMapOrdinalAvailability
+  (Right (NamedMapOrdinalAvailable emptyProjection))
+
+emptyProjection :: NamedMapOrdinalProjection
+emptyProjection = NamedMapOrdinalProjection (finiteOrdinal 0) (const (Right Nothing))

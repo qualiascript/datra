@@ -54,8 +54,7 @@ identicalLoweredSyntaxFunction left right =
            ) of
         (Just leftSyntax, Just rightSyntax) ->
           functionSyntaxEquivalent leftSyntax rightSyntax
-            && interpretedSemanticResult left
-              == interpretedSemanticResult right
+            && valuesProveEqual left right
         _ -> False
     _ -> False
 
@@ -79,7 +78,7 @@ alternativesAreDistinct left right
         DecisionProved () -> True
         DecisionRefuted -> False
         DecisionUndecidable -> False
-  | interpretedSemanticResult left == interpretedSemanticResult right = False
+  | valuesProveEqual left right = False
   | Just a <- interpretedFunction left, Just b <- interpretedFunction right =
       alternativesAreDistinct (functionDomain a) (functionDomain b)
   | AssignmentForm leftAssignment <- interpretedForm left =
@@ -219,8 +218,7 @@ decideSyntaxFunctionAlternatives
       leftLiteral /= rightLiteral
     literalsConflict _ _ = False
     ordinaryRoutesIdentical =
-      interpretedSemanticResult (functionDomain leftFunction)
-        == interpretedSemanticResult (functionDomain rightFunction)
+      valuesProveEqual (functionDomain leftFunction) (functionDomain rightFunction)
     ordinaryRoutesNotProvedDistinct = not (alternativesAreDistinct
       (functionDomain leftFunction)
       (functionDomain rightFunction))

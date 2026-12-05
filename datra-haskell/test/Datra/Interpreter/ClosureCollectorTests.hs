@@ -11,6 +11,7 @@ import DatraLanguage.ContextualDeclaration
 import DatraLanguage.Diagnostics (locatedValue)
 import DatraLanguage.Pretty (renderExpression)
 import Data.Functor.Identity (Identity, runIdentity)
+import Data.List.NonEmpty (NonEmpty (..))
 import DatraTypes
   ( ClosedExpression
   , CanonicalResult (CanonicalFunctionBody)
@@ -18,7 +19,7 @@ import DatraTypes
   , ExpressionBlock
   , EvaluatedExpressionBlock (..)
   , ReductionContext (UnrestrictedReduction)
-  , InterpretingError (TemporaryCanonicalPresentationUnavailable)
+  , InterpretingError (TemporaryCanonicalPresentationUnavailable, UnknownIdentifier)
   , canonicalValueText
   , childEvaluationIdentity
   , rootEvaluationIdentity
@@ -93,6 +94,10 @@ closureCollectorTests = testGroup "structural closure collection"
       testContextualSelector
   , testCase "bare bodies use the callable's retained closure source"
       testBareBodyRetainsClosedSource
+  , testCase "function source captures the proved declaration through layers"
+      testFunctionCaptureUsesNameEvidence
+  , testCase "function construction leaves a body's capture schema deferred"
+      testFunctionCaptureSchemaIsDeferred
   , testCase "capture-free bodies round trip through canonical AST"
       testCaptureFreeBodyCanonical
   ]
@@ -144,6 +149,56 @@ testCaptureFreeBodyCanonical = do
   result <- evaluate (FunctionApplication decoded (AtlasMap []))
   assertEqual "the re-executed canonical body returns the original result"
     (Just 12) (interpretedInteger result)
+
+testFunctionCaptureUsesNameEvidence :: Assertion
+testFunctionCaptureUsesNameEvidence = do
+  let name = "item 9"
+      visible = declaration name (EllipsisNatural 9)
+      excludes = captureTemplate (ValuedNaturalRange 1 3)
+      scope = addDeclaration excludes (addDeclaration visible rootScope)
+      body = FunctionBody [] (ref name)
+      evaluate = evaluateExpressionInScope scope
+  value <- either (fail . show) pure (evaluate body)
+  closed <- maybe (fail "the body source did not retain the selected declaration") pure
+    (interpretedFunction value >>= functionSource >>= functionSourceClosedExpression)
+  assertEqual "the retained source owns the concrete name"
+    [dependentDeclarationHead visible]
+    (map dependentDeclarationHead (closedExpressionCapturedDeclarations closed))
+  result <- either (fail . show) pure
+    (evaluate (FunctionApplication body (AtlasMap [])))
+  assertEqual "ordinary invocation selects the same declaration" (Just 9) (interpretedInteger result)
+
+testFunctionCaptureSchemaIsDeferred :: Assertion
+testFunctionCaptureSchemaIsDeferred = do
+  let missing = "missing_capture_schema"
+      scope = addDeclaration (captureTemplate (ref missing)) rootScope
+      evaluate = evaluateExpressionInScope scope
+      reference = ref "item 9"
+      body = FunctionBody [] (Conditional (BooleanLiteral False) reference (EllipsisNatural 12))
+  value <- either (fail . show) pure (evaluate body)
+  assertBool "the live body remains callable" (maybe False (const True) (interpretedFunction value))
+  result <- either (fail . show) pure
+    (evaluate (FunctionApplication body (AtlasMap [])))
+  assertEqual "an unused reference leaves its schema deferred" (Just 12) (interpretedInteger result)
+  case canonicalValueText value of
+    Left TemporaryCanonicalPresentationUnavailable {} -> pure ()
+    _ -> assertFailure "presentation succeeded without the capture evidence"
+  case evaluate (FunctionApplication (FunctionBody [] reference) (AtlasMap [])) of
+    Left failure -> assertEqual "the live reference reports the schema error"
+      (UnknownIdentifier missing) failure
+    _ -> assertFailure "the selected body did not demand the capture schema"
+
+captureTemplate :: Expression -> DependentDeclaration Expression Expression
+captureTemplate domain = DependentDeclaration
+  { dependentDeclarationHead = IdentifierExpressionBody (StringTemplate
+      (StringTemplateInterpolation (AsciiStringLiteral "item ") :|
+        [StringTemplateInterpolation domain]))
+  , dependentDeclarationModifierApplications = []
+  , dependentDeclarationImplementation = EllipsisNatural 1
+  }
+
+addDeclaration :: DependentDeclaration Expression Expression -> Scope -> Scope
+addDeclaration entry = extendDependentDeclarations [sourceDependentDeclarationBinding entry]
 
 testCaptureFree :: Assertion
 testCaptureFree = do
@@ -468,7 +523,7 @@ emptyResolver = Resolver
 closeExpression
   :: Resolver Identity -> Maybe DeclarationOccurrence -> Bool -> Expression -> ClosedExpression
 closeExpression resolver self explicitSelf expression =
-  runIdentity (Closure.closeExpression resolver self explicitSelf expression)
+  runIdentity (Closure.closeExpression resolver self explicitSelf [] expression)
 
 closeExpressionBlock
   :: Resolver Identity -> [DependentDeclaration Expression Expression]

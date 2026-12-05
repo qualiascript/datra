@@ -4,6 +4,8 @@ module Evaluation.Specification.String
   , valueProducesStrings
   , selectStringFederationMember
   , finiteStringFederationMembers
+  , stringFederationImage
+  , stringFederationRepresentative
   , StringFederationOverlap (..)
   , StringImage (..)
   , decideStringImageOverlap
@@ -13,9 +15,10 @@ module Evaluation.Specification.String
 import AtlasMapFederationExpression
   ( AtlasMapFederationExpression (..)
   )
-import Data.List (isPrefixOf, isSuffixOf)
+import Data.List (genericReplicate, isPrefixOf, isSuffixOf)
+import Data.Maybe (listToMaybe)
 import Evaluation.Construction (makeAsciiString)
-import Evaluation.Specification.Decision (Decision (..), decideAny, mapDecision)
+import Evaluation.Specification.Decision (Decision (..), StringImage (..), decideAny, mapDecision)
 import Evaluation.Value
 
 -- | Whether a value denotes only strings.  Most cases are visible directly
@@ -33,6 +36,9 @@ valueProducesStrings value =
       AssignmentForm specification ->
         valueProducesStrings (evaluatedSpecificationTarget specification)
       TemplateForm underlying -> valueProducesStrings underlying
+      EitherForm alternatives ->
+        valueProducesStrings (evaluatedEitherLeft alternatives)
+          && valueProducesStrings (evaluatedEitherRight alternatives)
       ConcatenatedMapForm left right ->
         valueProducesStrings left && valueProducesStrings right
       _ -> False
@@ -78,14 +84,6 @@ data StringFederationOverlap = StringFederationOverlap
   , rightStringMember :: EvaluatedAtlasMapFederationMember
   }
 
--- | An image's decision procedure retains its own membership witness.
-data StringImage witness = StringImage
-  { finiteStringImageKeys :: Maybe [String]
-  , stringImagePrefix :: String
-  , stringImageSuffix :: String
-  , selectStringImageMember :: String -> Decision witness
-  }
-
 -- | Decide whether the intersection has a member. Exhausting a proved finite
 -- side establishes disjointness. Open images can also be separated by
 -- incompatible required prefixes or suffixes.
@@ -119,13 +117,35 @@ decideStringFederationOverlap
 decideStringFederationOverlap selectMember left right =
   mapDecision (\(key, leftMember, rightMember) ->
     StringFederationOverlap key leftMember rightMember)
-    (decideStringImageOverlap (image left) (image right))
-  where
-    image target = StringImage
-      (finiteStringFederationMembers target)
-      (requiredPrefix target)
-      (requiredSuffix target)
-      (\key -> selectMember (makeAsciiString key) target)
+    (decideStringImageOverlap
+      (stringFederationImage selectMember left)
+      (stringFederationImage selectMember right))
+
+stringFederationImage
+  :: SelectMember -> InterpretedValue -> StringImage EvaluatedAtlasMapFederationMember
+stringFederationImage selectMember target = StringImage
+  (finiteStringFederationMembers target)
+  (requiredPrefix target)
+  (requiredSuffix target)
+  (\key -> selectMember (makeAsciiString key) target)
+
+-- | Produce a member only for string shapes whose membership is determined
+-- by the string selection procedure. No enumeration of open families is
+-- required.
+stringFederationRepresentative :: InterpretedValue -> Maybe String
+stringFederationRepresentative value = case finiteStringFederationMembers value of
+  Just members -> listToMaybe members
+  Nothing -> case interpretedForm value of
+    ConcatenatedMapForm left right ->
+      (<>) <$> stringFederationRepresentative left <*> stringFederationRepresentative right
+    TemplateForm underlying -> stringFederationRepresentative underlying
+    EitherForm alternatives ->
+      stringFederationRepresentative (evaluatedEitherLeft alternatives)
+        <* stringFederationRepresentative (evaluatedEitherRight alternatives)
+    CoalizationForm operand
+      | Just (minimumLength, elementType) <- finiteDependentSumView operand
+      , isCharacterType elementType -> Just (genericReplicate minimumLength 'a')
+    _ -> Nothing
 
 requiredPrefix :: InterpretedValue -> String
 requiredPrefix value = case interpretedForm value of
@@ -133,6 +153,10 @@ requiredPrefix value = case interpretedForm value of
     Just literal -> literal <> requiredPrefix right
     Nothing -> requiredPrefix left
   TemplateForm underlying -> requiredPrefix underlying
+  EitherForm alternatives ->
+    sharedPrefix
+      (requiredPrefix (evaluatedEitherLeft alternatives))
+      (requiredPrefix (evaluatedEitherRight alternatives))
   _ -> maybe [] id (literalString value)
 
 requiredSuffix :: InterpretedValue -> String
@@ -141,7 +165,14 @@ requiredSuffix value = case interpretedForm value of
     Just literal -> requiredSuffix left <> literal
     Nothing -> requiredSuffix right
   TemplateForm underlying -> requiredSuffix underlying
+  EitherForm alternatives ->
+    reverse (sharedPrefix
+      (reverse (requiredSuffix (evaluatedEitherLeft alternatives)))
+      (reverse (requiredSuffix (evaluatedEitherRight alternatives))))
   _ -> maybe [] id (literalString value)
+
+sharedPrefix :: String -> String -> String
+sharedPrefix left right = map fst (takeWhile (uncurry (==)) (zip left right))
 
 literalString :: InterpretedValue -> Maybe String
 literalString value = case interpretedSemanticResult value of
@@ -169,8 +200,16 @@ selectStringFederationMember selectMember source target = do
               (EvaluatedSingletonAtlasMapMember
                 (interpretedSemanticResult source))
             else DecisionRefuted)
-    _ -> selectCharacters
-      selectMember characters (interpretedAtlasMapFederation target)
+    _ -> case interpretedForm target of
+      ConcatenatedMapForm left right
+        | valueProducesStrings left && valueProducesStrings right ->
+            Just (decideAny
+              [ combineConcatenatedDecisions
+                  (selectMember (makeAsciiString prefix) left)
+                  (selectMember (makeAsciiString suffix) right)
+              | (prefix, suffix) <- characterSplits characters
+              ])
+      _ -> selectCharacters selectMember characters (interpretedAtlasMapFederation target)
 
 isCharacterType :: InterpretedValue -> Bool
 isCharacterType elementType =

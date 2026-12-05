@@ -4,13 +4,13 @@ module Evaluation.Specification.Subfederation
   , requireValueSubfederation
   , IdentifierNameDisjointness (..)
   , identifierNameDisjointness
+  , identifierNameImage
   ) where
 
 import AtlasMapFederationExpression
   ( AtlasMapFederationDecision (..)
   , AtlasMapFederationExpression (..)
   )
-import Evaluation.Construction (makeAsciiString)
 import Evaluation.Error
   ( AtlasMapFederationOperation (AtlasMapFederationSubfederation)
   , AtlasMapFederationRefutation
@@ -20,7 +20,8 @@ import Evaluation.Error
   , InterpretingError (AtlasMapFederationOperationUndecidable)
   )
 import Evaluation.Federation (requireFederationDecision)
-import Evaluation.Specification.Composition (decideStringNameOverlap)
+import Evaluation.Identifier (evaluatedIdentifierType, identifierObservedNames)
+import Evaluation.Specification.Composition (evaluatedStringNameImage)
 import Evaluation.Specification.Decision
 import Evaluation.TypeFamily
   ( TypeFamilyOperations (decideTypeFamilySubfederation)
@@ -43,40 +44,17 @@ identifierNameDisjointness
   -> InterpretedValue
   -> IdentifierNameDisjointness
 identifierNameDisjointness candidate value =
-  case interpretedForm value of
-    DependentArgumentTypeForm identifier -> againstIdentifier identifier
-    IdentifierStringProjectionForm identifier -> againstIdentifier identifier
-    SpecificationForm specification ->
-      identifierNameDisjointness candidate
-        (evaluatedSpecificationTarget specification)
-    AssignmentForm specification ->
-      identifierNameDisjointness candidate
-        (evaluatedSpecificationTarget specification)
-    _ -> IdentifierNameDisjointnessUndecidable
-  where
-    againstIdentifier identifier =
-      case evaluatedIdentifierDependency identifier of
-        SimpleIdentifierDependency name
-          | name == candidate -> IdentifierNameOverlap
-          | otherwise -> IdentifierNameDisjoint
-        dependency@DependentArgumentDependency {} ->
-          case evaluatedIdentifierNameFederation identifier of
-            Just names -> fromDecision
-              (decideStringNameOverlap (makeAsciiString candidate) names)
-            Nothing
-              | interpretedValueHasTotalMap underlying ->
-                  if identifierDependencyStringFor dependency
-                      (interpretedSemanticResult underlying) == Just candidate
-                    then IdentifierNameOverlap
-                    else IdentifierNameDisjoint
-              | otherwise -> IdentifierNameDisjointnessUndecidable
-          where
-            underlying = evaluatedIdentifierUnderlying identifier
-    fromDecision decision =
-      case decision of
-        DecisionProved _ -> IdentifierNameOverlap
-        DecisionRefuted -> IdentifierNameDisjoint
-        DecisionUndecidable -> IdentifierNameDisjointnessUndecidable
+  case selectStringImageMember (identifierNameImage value) candidate of
+    DecisionProved () -> IdentifierNameOverlap
+    DecisionRefuted -> IdentifierNameDisjoint
+    DecisionUndecidable -> IdentifierNameDisjointnessUndecidable
+
+identifierNameImage :: InterpretedValue -> StringImage ()
+identifierNameImage value =
+  case evaluatedIdentifierType value >>= identifierObservedNames of
+    Just names -> let image = evaluatedStringNameImage names
+      in image { selectStringImageMember = mapDecision (const ()) . selectStringImageMember image }
+    Nothing -> StringImage Nothing "" "" (const DecisionUndecidable)
 
 decideValueSubfederation
   :: InterpretedValue
@@ -95,7 +73,7 @@ decideValueSubfederation source target
         source
         target
 
-  | interpretedSemanticResult source == interpretedSemanticResult target =
+  | valuesProveEqual source target =
       DecisionProved ()
   | Just sourceDependent <- dependentSumView source
   , Just targetDependent <- dependentSumView target

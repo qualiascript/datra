@@ -2,6 +2,7 @@
 module DatraTypes.FunctionSource
   ( FunctionSource
   , makeFunctionSource
+  , unresolvedFunctionSource
   , applyFunctionSource
   , specifyFunctionSource
   , functionSourcePresentation
@@ -14,12 +15,18 @@ import DatraTypes.ClosedExpression
 
 data FunctionSource
   = ClosedFunctionSource ClosedExpression
+  | UnresolvedFunctionSource Expression
   | AppliedFunctionSource FunctionSource FunctionSource
   | SpecifiedFunctionSource FunctionSource FunctionSource
   deriving (Eq, Ord, Show)
 
 makeFunctionSource :: ClosedExpression -> FunctionSource
 makeFunctionSource = ClosedFunctionSource
+
+-- | The callable retains its live lexical scope when selection has no
+-- closed source that can be replayed in another scope.
+unresolvedFunctionSource :: Expression -> FunctionSource
+unresolvedFunctionSource = UnresolvedFunctionSource
 
 applyFunctionSource :: FunctionSource -> FunctionSource -> FunctionSource
 applyFunctionSource = AppliedFunctionSource
@@ -33,6 +40,7 @@ functionSourcePresentation source = case source of
     | null (closedExpressionCapturedDeclarations closed) ->
         Just (closedExpressionBody closed)
     | otherwise -> Nothing
+  UnresolvedFunctionSource _ -> Nothing
   AppliedFunctionSource function argument -> FunctionApplication
     <$> functionSourcePresentation function
     <*> functionSourcePresentation argument

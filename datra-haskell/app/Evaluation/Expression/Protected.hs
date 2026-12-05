@@ -33,8 +33,7 @@ contextualSpecificationValue value =
           pure
             (case interpretedFederationSpecificationSourceValue value of
               Just source
-                | interpretedSemanticResult source
-                    == interpretedSemanticResult materialized -> source
+                | valuesProveEqual source materialized -> source
               _ -> materialized)
         [] -> Right value
     Nothing -> maybe (Right value) contextualSpecificationValue

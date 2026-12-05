@@ -29,6 +29,7 @@ import DatraLanguage.AST
   , IdentifierExpression (..)
   , SimpleIdentifierString (SimpleIdentifierString)
   , StringTemplateInterpolation (..)
+  , constructDependentArgument
   , literalIdentifierExpression
   , literalIdentifierName
   , pattern FunctionType
@@ -149,6 +150,10 @@ testTree =
             testDeclarationDescriptorIsNotAName
         , testCase "declaration alternatives share a proved name inverse"
             testDeclarationNameImage
+        , testCase "dependent identifier rule identity survives narrowing"
+            testDependentIdentifierRuleIdentity
+        , testCase "dependent identifier access retains the selected name"
+            testDependentIdentifierFibres
         , testCase "declaration projections preserve ordered capture witnesses"
             testDeclarationWitnessOrder
         , testCase "dependent declarations" testDependentDeclarations
@@ -163,6 +168,8 @@ testTree =
         , testCase "transfinite template lookup ranks sparse canonical witnesses"
             testTransfiniteTemplateLookup
         , testCase "named field access" testNamedAccess
+        , testCase "named map collisions precede declaration payload demand"
+            testNamedMapCollisionBeforePayload
         , testCase "argumentative maps" testArgumentativeMaps
         , testCase "argumentative maps in concatenation" testArgumentativeMapConcatenation
         , testCase "argumentative maps in string templates" testArgumentativeMapTemplates
@@ -1676,7 +1683,7 @@ testStringTemplates = do
   case Types.naturalTypeValue of
     Right naturals -> do
       let dependentArgument =
-            Types.dependentArgumentTypeValue naturals (const "same") naturals
+            Types.dependentArgumentTypeValue (const "same") naturals
       assert "dependent argument type carries an injective toString proof"
         (case Types.toStringValue dependentArgument of
           Right _ -> True
@@ -1877,9 +1884,18 @@ testDeclarationNameImage = do
       resolve finiteLeft finiteRight (identifierReference "_member") (name 6))
   expectOverlap (Just (name 2))
     (resolve finiteLeft (branch (ValuedNaturalRange 2 5)) missingBody (name 0))
+  expectOverlap (Just (name 2))
+    (resolve (EitherType finiteLeft (branch (ValuedNaturalRange 2 5)))
+      (AsciiStringLiteral "separate") missingBody "separate")
   expectOverlap (Just (name 12))
     (resolve (AsciiStringLiteral (name 12)) (openFrom 10) missingBody (name 12))
   expectOverlap Nothing (resolve (openFrom 0) (openFrom 10) missingBody (name 12))
+  assertEqual "an incompatible skeleton leaves its schema undemanded"
+    (Right (Types.interpretedSemanticResult (Types.naturalValue 14)))
+    (Types.interpretedSemanticResult <$> resolve
+      (testStringTemplate
+        [templateLiteral "other ", StringTemplateInterpolation (identifierReference "missing_schema")])
+      (AsciiStringLiteral "separate") (EllipsisNatural 14) "separate")
   character <- either (fail . show) pure Types.charTypeValue
   let textDomain = Types.coalizeValue (Types.listTypeValue character)
       text = "a value with a space"
@@ -4687,6 +4703,9 @@ testIdentifiers = do
       Left (GivenValueOutsideTypeAnnotation expected given) ->
         expected == "from 0 up" && given == "1..3"
       _ -> False)
+
+testDependentIdentifierFibres :: IO ()
+testDependentIdentifierFibres = do
   case ( evaluateClosedExpression (natural 5)
        , evaluateClosedExpression NaturalType
        ) of
@@ -4699,18 +4718,18 @@ testIdentifiers = do
               _ -> "natural"
           source =
             Types.dependentArgumentTypeValue
-              naturals dependentArgumentString five
+              dependentArgumentString five
           target =
             Types.dependentArgumentTypeValue
-              naturals dependentArgumentString naturals
+              dependentArgumentString naturals
       case Types.accessValues source (Types.naturalValue 0) of
         Left rejection ->
           fail
             ("dependent argument string access was rejected: "
               <> show rejection)
         Right value ->
-          assert "dependent string access evaluates the selected identifier string"
-            (renderInterpretedValue value == "$n5")
+          assertEqual "direct access returns the name at the supplied witness"
+            (Types.CanonicalAsciiString "n5") (Types.interpretedSemanticResult value)
       case Types.specifyValues source target of
         Left rejection ->
           fail
@@ -4724,11 +4743,9 @@ testIdentifiers = do
               fail
                 ("dependent argument specification access was rejected: "
                   <> show rejection)
-            Right identifierStringFiber ->
-              assert "dependent argument-string fibers remain specifications"
-                ( interpretedValueKind identifierStringFiber
-                    == SpecificationValueKind
-                )
+            Right projectedName ->
+              assertEqual "specification projects the matched name at that witness"
+                (Types.CanonicalAsciiString "n5") (Types.interpretedSemanticResult projectedName)
     _ -> fail "dependent argument setup failed"
 
 testTypedRejections :: IO ()
@@ -4983,3 +5000,77 @@ testNamedAccess = do
   expectSourceRejection "overlapping named fields" "{a:2;a:3}.a" $ \case
     Types.OverlappingNames overlap -> Types.nameOverlapWitness overlap == Just "a"
     _ -> False
+
+testDependentIdentifierRuleIdentity :: IO ()
+testDependentIdentifierRuleIdentity = do
+  let namingRule atZero = IdentifierExpressionBody
+        (Conditional (Equality (identifierReference "it") (natural 0))
+          (AsciiStringLiteral atZero) (AsciiStringLiteral "shared"))
+      family atZero = DependentArgument (namingRule atZero) . Just
+      widerBound = ValuedNaturalRange 0 4
+      narrowerBound = ValuedNaturalRange 0 2
+      evaluate = either (fail . show) pure . evaluateClosedExpression
+  wider <- evaluate (family "zero" widerBound)
+  narrower <- evaluate (family "zero" narrowerBound)
+  other <- evaluate (family "different" widerBound)
+  zero <- evaluate (family "zero" (natural 0))
+  mapM_ (\value -> do
+      sample <- either (fail . show) pure (Types.accessValues value (Types.naturalValue 0))
+      assertEqual "the wide sample is the same for both rules"
+        (Types.CanonicalAsciiString "shared") (Types.interpretedSemanticResult sample))
+    [wider, other]
+  assertEqual "the same closed rule proves inclusion under bound restriction"
+    (Types.DecisionProved ()) (Types.decideValueSubfederation narrower wider)
+  assertEqual "the inverse widening direction has a missing witness"
+    Types.DecisionRefuted (Types.decideValueSubfederation wider narrower)
+  assertEqual "identical samples do not make different rules equivalent"
+    Types.DecisionUndecidable (Types.decideValueSubfederation wider other)
+  _ <- either (fail . show) pure (Types.specifyValues narrower wider)
+  case Types.specifyValues wider narrower of
+    Left (Types.AtlasMapFederationOperationRefuted _) -> pure ()
+    Left failure -> assertFailure (show failure)
+    Right _ -> assertFailure "a larger identifier family specified as a strict subset"
+  optional <- evaluate (constructDependentArgument (namingRule "zero") True (Just widerBound) Nothing)
+  _ <- either (fail . show) pure (Types.specifyValues zero optional)
+  zeroName <- either (fail . show) pure (Types.accessValues zero (Types.naturalValue 0))
+  assertEqual "the selected name is evaluated at the witness"
+    (Types.CanonicalAsciiString "zero") (Types.interpretedSemanticResult zeroName)
+
+testNamedMapCollisionBeforePayload :: IO ()
+testNamedMapCollisionBeforePayload = do
+  let binding name body = sourceDependentDeclarationBinding DependentDeclaration
+        { dependentDeclarationHead = literalIdentifierExpression (SimpleIdentifierString name)
+        , dependentDeclarationModifierApplications = []
+        , dependentDeclarationImplementation = body
+        }
+      shared = "shared"
+      missing = "missing_payload"
+      project entries = do
+        family <- either (fail . show) pure
+          (dependentDeclarationFamilyValueForBindings Types.rootEvaluationIdentity entries)
+        view <- maybe (fail "expected a named declaration view") pure (Types.namedMapViewForValue family)
+        either (fail . show) pure (Types.coalizeNamedMapView view)
+  left <- project [binding shared (identifierReference missing), binding "broken" (identifierReference missing)]
+  right <- project [binding shared (natural 7), binding "available" (natural 11)]
+  concatenated <- either (fail . show) pure (Types.concatenateValues left right)
+  let ordered = Types.makeAtlasMap 2 [left, right]
+  mapM_ (\source -> do
+      case Types.namedAccessValue source shared of
+        Left (OverlappingNames overlap) ->
+          assertEqual "the colliding name is known before either body runs"
+            (Just shared) (Types.nameOverlapWitness overlap)
+        Left failure -> assertFailure (show failure)
+        Right value -> assertFailure (renderInterpretedValue value)
+      case Types.namedAccessValue source "broken" of
+        Left failure -> assertEqual "the selected body retains its failure" (UnknownIdentifier missing) failure
+        Right value -> assertFailure (renderInterpretedValue value)
+      available <- either (fail . show) pure (Types.namedAccessValue source "available")
+      assertEqual "an unrelated failing body stays deferred"
+        (Types.interpretedSemanticResult (Types.naturalValue 11))
+        (Types.interpretedSemanticResult available))
+    [concatenated, ordered]
+  let rowFailure = UnknownIdentifier "missing_checked_row"
+      checked = Types.makeCheckedLazyMapValue (finiteOrdinal 1) (const (Left rowFailure))
+  case Types.namedAccessValue checked "unindexed" of
+    Left failure -> assertEqual "uncatalogued rows preserve their checked failure" rowFailure failure
+    Right value -> assertFailure (renderInterpretedValue value)

@@ -158,6 +158,8 @@ testTree =
         , testCase "diagnostics" testDiagnostics
         , testCase "generic identifier disjointness"
             testGenericIdentifierDisjointness
+        , testCase "opaque identifier rules require evidence beyond a sampled name"
+            testOpaqueIdentifierRules
         , testCase "string name intersection retains typed evidence"
             testStringNameOverlap
         , testCase "collection length disjointness"
@@ -733,8 +735,7 @@ testGenericIdentifierDisjointness = do
   naturalType <- expectRight "construct dependent argument bound"
     Types.naturalTypeValue
   let family = Types.identifierTemplateTypeValue names naturalType
-      opaque = Types.dependentArgumentTypeValue
-        naturalType (const "T") naturalType
+      opaque = Types.dependentArgumentTypeValue (const "T") naturalType
       namedAny = Types.simpleIdentifierTypeValue "T" Types.anyTypeValue
   assert "a named Any remains a dependent argument type"
     (Types.interpretedValueKind namedAny
@@ -752,6 +753,29 @@ testGenericIdentifierDisjointness = do
   assert "an open family without an all-fibre name proof stays undecidable"
     (Types.identifierNameDisjointness "T" opaque
       == Types.IdentifierNameDisjointnessUndecidable)
+
+testOpaqueIdentifierRules :: IO ()
+testOpaqueIdentifierRules = do
+  domain <- expectRight "construct the naming-rule domain" Types.naturalTypeValue
+  let nameFor suffix canonical = case canonical of
+        Types.CanonicalExplicit _ witness | witness == finiteOrdinal 1 -> suffix
+        _ -> "shared"
+      left = Types.dependentArgumentTypeValue (nameFor "left") domain
+      right = Types.dependentArgumentTypeValue (nameFor "right") domain
+      atOne suffix = Types.dependentArgumentTypeValue (nameFor suffix) (Types.naturalValue 1)
+  assert "an opaque sample does not establish semantic identity"
+    (not (Types.valuesProveEqual left right))
+  assert "whole-family inclusion requires more than one sampled name"
+    (Types.decideValueSubfederation left right == Types.DecisionUndecidable)
+  assert "whole-family specification preserves the typed undecided result"
+    (case Types.specifyValues left right of
+      Left Types.AtlasMapFederationOperationUndecidable {} -> True
+      _ -> False)
+  _ <- expectRight "an actual matching witness can be selected" (Types.specifyValues (atOne "left") left)
+  assert "a witness whose name diverges is excluded from the other family"
+    (case Types.specifyValues (atOne "left") right of
+      Left Types.AtlasMapFederationOperationRefuted {} -> True
+      _ -> False)
 
 testStringNameOverlap :: IO ()
 testStringNameOverlap = do

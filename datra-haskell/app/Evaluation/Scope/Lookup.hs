@@ -15,7 +15,7 @@ import DatraTypes
   , NamedMember (..)
   , ReductionContext (..)
   , identifierUnderlyingValue
-  , interpretedSemanticResult
+  , valuesProveEqual
   )
 import DatraTypes.Scope
   ( DeclarationLayerImportPolicy (..)
@@ -60,8 +60,7 @@ resolveIdentifierAccess select reduction scope name = do
       case protected of
         Nothing -> Right ()
         Just original
-          | interpretedSemanticResult (resolveNamedMember original)
-              == interpretedSemanticResult selected -> Right ()
+          | valuesProveEqual (resolveNamedMember original) selected -> Right ()
           | otherwise -> Left (InconsistentShadowing name)
 
 -- | Select the declaration that owns a free reference without demanding its value.

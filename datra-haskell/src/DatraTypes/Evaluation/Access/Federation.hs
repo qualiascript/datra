@@ -106,9 +106,6 @@ atomicFederationAccess value =
     PrimitiveAtlasMapFederation (EitherAtlasMapFederation _) -> Nothing
     PrimitiveAtlasMapFederation (DependentArgumentTypeAtlasMapFederation _) ->
       Nothing
-    PrimitiveAtlasMapFederation
-        (IdentifierStringProjectionAtlasMapFederation _) ->
-      Nothing
     SequentialAtlasMapFederation _ -> Nothing
     ExpansionAtlasMapFederation _ _ -> Nothing
     ConcatenatedAtlasMapFederation _ _ -> Nothing

@@ -6,10 +6,7 @@ module Evaluation.Overload
   , GenericArgumentBinder
   , genericArgumentBinder
   , genericArgumentBinderPosition
-  , genericArgumentBinderPolarity
-  , genericArgumentBinderNameExpression
   , genericArgumentBinderName
-  , genericArgumentBinderNames
   , genericArgumentBinderOptional
   , genericArgumentBinderIsInferred
   , argumentSchemaFromValue
@@ -50,15 +47,8 @@ module Evaluation.Overload
 
 import Control.Applicative ((<|>))
 import Control.Monad (foldM)
-import Data.List.NonEmpty qualified as NonEmpty
 import Data.Foldable (traverse_)
 import Data.List (nub, nubBy, permutations, sortOn)
-import DatraLanguage.AST
-  ( Expression (IdentifierReference, OptionalType)
-  , GenericArgument (..)
-  , GenericPolarity
-  , SimpleIdentifierString (..)
-  )
 import DatraTypes.FunctionType (GenericBinder (..))
 import DatraOrdinal
   ( finiteOrdinal
@@ -89,7 +79,7 @@ import Evaluation.Error
   , InterpretingError (..)
   , OverloadFailure (..)
   )
-import Evaluation.Identifier (simpleIdentifierTypeValue)
+import Evaluation.Identifier (identifierTemplateTypeValue, simpleIdentifierTypeValue)
 import Evaluation.Map
   ( concatenateValues
   , isEmptyMap
@@ -103,7 +93,7 @@ import Evaluation.Specification
   )
 import Evaluation.Specification.ArgumentativeMap qualified as ArgumentativeMap
 import Evaluation.Specification.Composition (selectFederationMember)
-import Evaluation.Specification.Decision (Decision (..))
+import Evaluation.Specification.Decision (Decision (..), finiteStringImageKeys)
 import Evaluation.Specification.Subfederation (decideValueSubfederation)
 import Evaluation.Value
 import FoliageMap (foliageMap, foliageMapPositionAt)
@@ -111,43 +101,32 @@ import Numeric.Natural (Natural)
 
 data GenericArgumentBinder = GenericArgumentBinder
   { genericArgumentBinderPosition :: Int
-  , validatedGenericArgument :: GenericArgument Expression
-  , genericArgumentBinderNames :: NonEmpty.NonEmpty String
+  , genericArgumentBinderOptional :: Bool
+  , genericArgumentBinderNames :: GenericNameFamily
   }
-  deriving (Eq, Show)
 
 genericArgumentBinder
-  :: GenericBinder Expression
+  :: GenericBinder GenericNameFamily
   -> Bool
   -> GenericArgumentBinder
 genericArgumentBinder binder optional = GenericArgumentBinder
   (genericBinderPosition binder)
-  ((genericBinderArgument binder) { genericArgumentOptional = optional })
-  (fmap simpleIdentifierStringText (genericBinderNames binder))
-
-genericArgumentBinderPolarity :: GenericArgumentBinder -> GenericPolarity
-genericArgumentBinderPolarity = genericArgumentPolarity
-  . validatedGenericArgument
-
-genericArgumentBinderNameExpression :: GenericArgumentBinder -> Expression
-genericArgumentBinderNameExpression binder =
-  if genericArgumentBinderOptional binder
-    then OptionalType reference
-    else reference
-  where
-    reference = IdentifierReference
-      (SimpleIdentifierString (genericArgumentBinderName binder))
+  optional
+  (genericBinderNames binder)
 
 genericArgumentBinderName :: GenericArgumentBinder -> String
-genericArgumentBinderName = NonEmpty.head . genericArgumentBinderNames
+genericArgumentBinderName = genericNameRepresentative . genericArgumentBinderNames
 
-genericArgumentBinderOptional :: GenericArgumentBinder -> Bool
-genericArgumentBinderOptional = genericArgumentOptional
-  . validatedGenericArgument
+genericIdentifierType :: GenericArgumentBinder -> InterpretedValue -> InterpretedValue
+genericIdentifierType binder = case finiteStringImageKeys (genericNameImage names) of
+  Just [_] -> simpleIdentifierTypeValue (genericNameRepresentative names)
+  _ -> identifierTemplateTypeValue (genericNameFederation names)
+  where
+    names = genericArgumentBinderNames binder
 
 genericArgumentBinderIsInferred :: GenericArgumentBinder -> Bool
 genericArgumentBinderIsInferred binder =
-  all isPrivateIdentifier (genericArgumentBinderNames binder)
+  genericNameIsPrivate (genericArgumentBinderNames binder)
     && not (genericArgumentBinderOptional binder)
 
 data ArgumentSchema
@@ -249,8 +228,7 @@ preserveDefault slots (index, replacement) =
       case slotDefault =<< findSlot index slots of
         Nothing -> Right ()
         Just defaultValue
-          | interpretedSemanticResult replacementValue
-              == interpretedSemanticResult defaultValue -> Right ()
+          | valuesProveEqual replacementValue defaultValue -> Right ()
           | otherwise -> Left (OverloadError OverloadChangedDefault)
   where
     findSlot _ [] = Nothing
@@ -276,14 +254,14 @@ resolveReplacements
 resolveReplacements template supplied
   | [slot] <- suppliedSlots
   , not (isSkip supplied)
-  , Just value <- matchSlot (slotNames [slot]) slot supplied =
+  , Just value <- matchSlot (slotsAcceptName [slot]) slot supplied =
       Right [(slotIndex slot, Just value)]
   | otherwise = do
-      let targetNames = slotNames suppliedSlots
+      let acceptsName = slotsAcceptName suppliedSlots
           rowSource = case suppliedValue supplied of
             (Just name, underlying)
               | not (any slotIsPrivatePositional suppliedSlots)
-              , name `notElem` targetNames -> underlying
+              , not (acceptsName name) -> underlying
             _ -> supplied
       rows <- overloadArgumentRows rowSource
       writtenRows <-
@@ -333,10 +311,14 @@ resolveReplacements template supplied
     isSkip value = case interpretedForm value of
       SkipForm _ -> True
       _ -> False
-    sameReplacements left right = canonical left == canonical right
-    canonical = sortOn fst . map
-      (\(index, value) ->
-        (index, interpretedSemanticResult <$> value))
+    sameReplacements left right = sameSlots (sortOn fst left) (sortOn fst right)
+    sameSlots [] [] = True
+    sameSlots ((leftIndex, left) : leftRest) ((rightIndex, right) : rightRest) =
+      leftIndex == rightIndex && sameValue left right && sameSlots leftRest rightRest
+    sameSlots _ _ = False
+    sameValue Nothing Nothing = True
+    sameValue (Just left) (Just right) = valuesProveEqual left right
+    sameValue _ _ = False
     suppliedInputIsNamed Nothing = False
     suppliedInputIsNamed (Just value) =
       case suppliedValue value of
@@ -351,7 +333,7 @@ matchInputs slots inputs =
       map (reverse named <>)
         (matchPositional remainingSlots (reverse positionalInputs))
   where
-    targetNames = slotNames slots
+    acceptsName = slotsAcceptName slots
 
     matchNamed remaining [] positional named =
       Just (remaining, positional, named)
@@ -363,14 +345,14 @@ matchInputs slots inputs =
           case removeNamedSlot name remaining of
             Nothing -> Nothing
             Just (slot, laterSlots) -> do
-              value <- input >>= matchSlot targetNames slot
+              value <- input >>= matchSlot acceptsName slot
               matchNamed laterSlots laterInputs positional
                 ((slotIndex slot, Just value) : named)
 
     admittedInputName Nothing = Nothing
     admittedInputName (Just value) =
       case suppliedValue value of
-        (Just name, _) | name `elem` targetNames -> Just name
+        (Just name, _) | acceptsName name -> Just name
         _ -> Nothing
 
     removeNamedSlot _ [] = Nothing
@@ -385,10 +367,10 @@ matchInputs slots inputs =
     matchPositional [slot] positional
       | length positional > 1
       , Just values <- traverse
-          (>>= positionalInput targetNames)
+          (>>= positionalInput acceptsName)
           positional
       , Just grouped <- matchSlot
-          targetNames slot (makeAtlasMap 2 values) =
+          acceptsName slot (makeAtlasMap 2 values) =
           [[(slotIndex slot, Just grouped)]]
     matchPositional (slot : remainingSlots)
         (Nothing : remainingInputs) =
@@ -397,7 +379,7 @@ matchInputs slots inputs =
       ]
     matchPositional (slot : remainingSlots)
         positional@(Just input : remainingInputs) =
-      case matchSlot targetNames slot input of
+      case matchSlot acceptsName slot input of
         Just value ->
           [ (slotIndex slot, Just value) : later
           | later <- matchPositional remainingSlots remainingInputs
@@ -408,53 +390,49 @@ matchInputs slots inputs =
 -- positional pass.  Erase it before collecting several remaining inputs into
 -- one variadic slot; otherwise the grouped value still carries labels and
 -- cannot inhabit an ordinary sequence such as @List T@.
-positionalInput :: [String] -> InterpretedValue -> Maybe InterpretedValue
-positionalInput targetNames input =
+positionalInput :: (String -> Bool) -> InterpretedValue -> Maybe InterpretedValue
+positionalInput acceptsName input =
   case suppliedValue input of
-    (Nothing, value) -> positionalContents targetNames value
+    (Nothing, value) -> positionalContents acceptsName value
     (Just name, value)
-      | name `notElem` targetNames -> positionalContents targetNames value
+      | not (acceptsName name) -> positionalContents acceptsName value
       | otherwise -> Nothing
 
-positionalContents :: [String] -> InterpretedValue -> Maybe InterpretedValue
-positionalContents targetNames value =
+positionalContents :: (String -> Bool) -> InterpretedValue -> Maybe InterpretedValue
+positionalContents acceptsName value =
   case interpretedForm value of
-    CoalizationForm operand -> positionalContents targetNames operand
+    CoalizationForm operand -> positionalContents acceptsName operand
     ArgumentativeMapForm members _ ->
-      makeAtlasMap 2 <$> traverse (positionalInput targetNames) members
+      makeAtlasMap 2 <$> traverse (positionalInput acceptsName) members
     SequentialMapForm -> do
       members <- finiteMembers value
       makeAtlasMap
         (interpretedMapPageCardinality (interpretedMap value))
-        <$> traverse (positionalInput targetNames) members
+        <$> traverse (positionalInput acceptsName) members
     _ -> Just value
 
-slotNames :: [Slot] -> [String]
-slotNames = foldr add []
+slotsAcceptName :: [Slot] -> String -> Bool
+slotsAcceptName slots name = any accepts slots
   where
-    add slot names =
-      case slotRouting slot of
-        RequiredNamedSlot name -> aliases slot name <> names
-        OptionalNamedSlot name -> aliases slot name <> names
-        UnnamedSlot -> names
-        PrivatePositionalSlot -> names
-    aliases slot name = maybe [name] (NonEmpty.toList . genericArgumentBinderNames)
-      (slotGenericBinder slot)
+    accepts slot = case slotRouting slot of
+      RequiredNamedSlot _ -> slotAcceptsName name slot
+      OptionalNamedSlot _ -> slotAcceptsName name slot
+      _ -> False
 
 slotAcceptsName :: String -> Slot -> Bool
 slotAcceptsName name slot =
   case slotGenericBinder slot of
-    Just binder -> name `elem` genericArgumentBinderNames binder
+    Just binder -> genericNameMember name (genericArgumentBinderNames binder)
     Nothing -> slotName slot == Just name
 
-matchSlot :: [String] -> Slot -> InterpretedValue -> Maybe InterpretedValue
-matchSlot targetNames slot input = do
+matchSlot :: (String -> Bool) -> Slot -> InterpretedValue -> Maybe InterpretedValue
+matchSlot acceptsName slot input = do
   case slotRouting slot of
     PrivatePositionalSlot ->
       case suppliedValue input of
         (Nothing, _) -> pure ()
         (Just name, _)
-          | name `notElem` targetNames -> pure ()
+          | not (acceptsName name) -> pure ()
           | otherwise -> Nothing
     _ -> pure ()
   let (suppliedName, suppliedInput) =
@@ -462,7 +440,7 @@ matchSlot targetNames slot input = do
           Nothing -> (Nothing, input)
           Just _ -> suppliedValue input
       inputName = case suppliedName of
-        Just name | name `notElem` targetNames -> Nothing
+        Just name | not (acceptsName name) -> Nothing
         _ -> suppliedName
   case (slotName slot, inputName) of
     (Just _, Just actual)
@@ -484,7 +462,7 @@ matchSlot targetNames slot input = do
     [] -> Nothing
   where
     positionalFallback Nothing =
-      maybe [] (:[]) (positionalInput targetNames input)
+      maybe [] (:[]) (positionalInput acceptsName input)
     positionalFallback (Just _) = []
 
 matchSlotValue :: Slot -> InterpretedValue -> Maybe InterpretedValue
@@ -882,8 +860,7 @@ argumentSchemaDomain schema =
     genericSlotDomain slot =
       case slotGenericBinder slot of
         Just binder -> do
-          let named = simpleIdentifierTypeValue
-                (genericArgumentBinderName binder) (slotAnnotation slot)
+          let named = genericIdentifierType binder (slotAnnotation slot)
           if genericArgumentBinderOptional binder
             then makeEitherValue named (slotAnnotation slot)
             else pure named
@@ -895,8 +872,7 @@ argumentSchemaDomain schema =
           let named = simpleIdentifierTypeValue name annotation
           if optional then makeEitherValue named annotation else pure named
         GenericArgumentSlotSchema _ binder annotation -> do
-          let named = simpleIdentifierTypeValue
-                (genericArgumentBinderName binder) annotation
+          let named = genericIdentifierType binder annotation
           if genericArgumentBinderOptional binder
             then makeEitherValue named annotation
             else pure named
@@ -922,7 +898,7 @@ argumentSchemaDomain schema =
         ProjectedArgumentSchema target -> pure target
         EmptyArgumentSchema -> pure (makeAtlasMap 0 [])
     sameValue left right =
-      interpretedSemanticResult left == interpretedSemanticResult right
+      valuesProveEqual left right
     schemaPages current =
       case current of
         GenericEvidenceArgumentSchema _ child -> schemaPages child
@@ -1360,7 +1336,7 @@ uniqueValues :: [InterpretedValue] -> [InterpretedValue]
 uniqueValues = nubBy sameValue
   where
     sameValue left right =
-      interpretedSemanticResult left == interpretedSemanticResult right
+      valuesProveEqual left right
 
 completeGenericSlots
   :: ( GenericArgumentBinder
@@ -1414,7 +1390,7 @@ genericEvidence = collect
               (binderId, value : values)
                 : filter ((/= binderId) . fst) evidence
     sameValue left right =
-      interpretedSemanticResult left == interpretedSemanticResult right
+      valuesProveEqual left right
 
 argumentSchemaHasInferredGenerics :: ArgumentSchema -> Bool
 argumentSchemaHasInferredGenerics = any slotIsInferred . templateSlots
@@ -1468,8 +1444,7 @@ optionalNamedParts value = do
       _ -> Nothing
   parts@(_, annotation, _) <-
     namedParts (evaluatedEitherLeft alternatives)
-  if interpretedSemanticResult annotation
-      == interpretedSemanticResult (evaluatedEitherRight alternatives)
+  if valuesProveEqual annotation (evaluatedEitherRight alternatives)
     then Just parts
     else Nothing
 

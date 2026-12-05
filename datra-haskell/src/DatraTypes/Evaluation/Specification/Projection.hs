@@ -5,7 +5,6 @@ module Evaluation.Specification.Projection
 
 import BooleanType (DatraBoolean (..))
 import Evaluation.Error (InterpretingError)
-import Evaluation.Identifier (identifierNameFederationFor)
 import Evaluation.Map (makeAtlasMapPreservingSingleton)
 import Evaluation.Specification (specifyValues)
 import Evaluation.Value
@@ -38,11 +37,10 @@ projectionFor source target member =
           _
       ) -> do
         let supplied = evaluatedIdentifierUnderlying sourceIdentifier
-        sourceName <- identifierNameFederationFor sourceIdentifier supplied
         underlying <- specifyValues
           supplied
           (evaluatedIdentifierUnderlying targetIdentifier)
-        pure (Just (selectionProjection sourceName [underlying]))
+        pure (Just (selectionProjection (evaluatedIdentifierName sourceIdentifier) [underlying]))
     ( DependentArgumentTypeForm sourceIdentifier
       , DependentArgumentTypeForm targetIdentifier
       , EvaluatedDependentArgumentTypeMember

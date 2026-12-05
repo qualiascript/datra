@@ -13,13 +13,12 @@ module Evaluation.Specification.ArgumentativeMap
 import BooleanType (DatraBoolean (..))
 import Data.List (permutations, sortOn)
 import Evaluation.Coalization (coalizeValue)
-import Evaluation.Construction (makeAsciiString)
 import Evaluation.Federation.Structure
   ( concatenationOperands
   , sequenceOperands
   )
 import Evaluation.Map (isEmptyMap, makeAtlasMap)
-import Evaluation.Identifier (evaluatedIdentifierType)
+import Evaluation.Identifier (evaluatedIdentifierType, identifierFixedNames, identifierNameFederationFor)
 import Evaluation.Specification.Decision
 import Evaluation.Value
 
@@ -310,8 +309,6 @@ sourceIdentifierParts value =
   case interpretedForm value of
     DependentArgumentTypeForm identifier ->
       Just (identifier, evaluatedIdentifierUnderlying identifier)
-    IdentifierStringProjectionForm identifier ->
-      Just (identifier, evaluatedIdentifierUnderlying identifier)
     CoalizationForm operand -> do
       (identifier, payload) <- sourceIdentifierParts operand
       pure (identifier, coalizeValue payload)
@@ -330,8 +327,6 @@ sourceIdentifierParts value =
     stripSourceIdentifier source =
       case interpretedForm source of
         DependentArgumentTypeForm identifier ->
-          evaluatedIdentifierUnderlying identifier
-        IdentifierStringProjectionForm identifier ->
           evaluatedIdentifierUnderlying identifier
         AssignmentForm specification ->
           stripSourceIdentifier (evaluatedSpecificationSourceValue specification)
@@ -402,13 +397,20 @@ identifierAdmitsSource select source target
   | identifierDependenciesCompatible
       (evaluatedIdentifierDependency source)
       (evaluatedIdentifierDependency target) = DecisionProved ()
-  | SimpleIdentifierDependency sourceName <-
-      evaluatedIdentifierDependency source
-  , Just nameFederation <- evaluatedIdentifierNameFederation target =
-      mapDecision
-        (const ())
-        (select (makeAsciiString sourceName) nameFederation)
-  | otherwise = DecisionRefuted
+  | Just sourceNames <- identifierFixedNames source
+  , Just targetNames <- identifierFixedNames target =
+      selectNames sourceNames targetNames
+  | interpretedValueHasTotalMap supplied =
+      case identifierNameFederationFor target supplied of
+        Right targetNames -> selectNames (evaluatedIdentifierName source) targetNames
+        _ -> DecisionUndecidable
+  | otherwise = DecisionUndecidable
+  where
+    supplied = evaluatedIdentifierUnderlying source
+    selectNames sourceNames targetNames
+      | interpretedValueHasTotalMap sourceNames =
+          mapDecision (const ()) (select sourceNames targetNames)
+      | otherwise = DecisionUndecidable
 
 -- Simple identifiers reduce this relation to string equality.  Dependent
 -- identifiers use their stable family dependency, which is the identifier
@@ -427,7 +429,6 @@ identifierCandidates value
   | otherwise =
     case interpretedForm value of
     DependentArgumentTypeForm identifier -> [identifier]
-    IdentifierStringProjectionForm identifier -> [identifier]
     AssignmentForm specification ->
       identifierCandidates (evaluatedSpecificationTarget specification)
     SpecificationForm specification ->

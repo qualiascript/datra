@@ -8,20 +8,23 @@ module Evaluation.Value.Semantics
   ( IntegerLimit (..)
   , DependentArgumentIdentity (..)
   , IdentifierDependency (..)
-  , identifierDependencyStringFor
   , identifierDependenciesCompatible
   , FunctionSource
   , ValueSemantics (..)
   , CanonicalResult (..)
   , canonicalResult
+  , canonicalResultsProveEqual
+  , decideCanonicalEquality
   ) where
 
 import DatraTypes.FunctionSource (FunctionSource)
 import DatraTypes.ExpressionBlock (ExpressionBlock)
 import DatraTypes.NativeDeclarationHook (NativeDeclarationHook)
+import DatraLanguage.AST (Expression)
 import BooleanType (DatraBoolean)
 import DatraOrdinal (Ordinal)
 import Evaluation.DatraType (PrimitiveType)
+import Evaluation.Specification.Decision (Decision (..))
 import IntegerRange qualified
 import NaturalRange qualified
 import Numeric.Natural (Natural)
@@ -33,31 +36,19 @@ data IntegerLimit
   | PositiveInfinity
   deriving (Eq, Ord, Show)
 
--- | Semantic identity of a dependent name family. It is derived from an
--- evaluated Datra witness, never from rendered source or an identifier tag.
-newtype DependentArgumentIdentity = DependentArgumentIdentity CanonicalResult
+-- | A naming rule has structural identity when its complete federation is
+-- fixed or its expression is closed over the supplied witness.
+data DependentArgumentIdentity
+  = FixedIdentifierNameIdentity CanonicalResult
+  | SourceIdentifierNameIdentity Expression
+  | OpaqueIdentifierNameIdentity
   deriving (Eq, Show)
 
--- | Runtime name capability for an identifier type. Source-defined families
--- retain their evaluator separately and therefore have no host string rule.
 data IdentifierDependency
   = SimpleIdentifierDependency
       { simpleIdentifierString :: String
       }
-  | DependentArgumentDependency
-      { dependentArgumentIdentity :: DependentArgumentIdentity
-      , dependentArgumentStringFor :: Maybe (CanonicalResult -> String)
-      }
-
-identifierDependencyStringFor
-  :: IdentifierDependency
-  -> CanonicalResult
-  -> Maybe String
-identifierDependencyStringFor dependency value =
-  case dependency of
-    SimpleIdentifierDependency identifierString -> Just identifierString
-    DependentArgumentDependency _ identifierStringFor ->
-      ($ value) <$> identifierStringFor
+  | DependentArgumentDependency DependentArgumentIdentity
 
 -- | Constant dependencies agree by identifier string. Dependent dependencies
 -- are comparable when their typed family witnesses agree.
@@ -70,10 +61,16 @@ identifierDependenciesCompatible left right =
     (SimpleIdentifierDependency leftString,
       SimpleIdentifierDependency rightString) ->
         leftString == rightString
-    (DependentArgumentDependency leftIdentity _,
-      DependentArgumentDependency rightIdentity _) ->
-        leftIdentity == rightIdentity
+    (DependentArgumentDependency leftIdentity,
+      DependentArgumentDependency rightIdentity) ->
+        nameIdentityComparable leftIdentity && leftIdentity == rightIdentity
     _ -> False
+
+nameIdentityComparable :: DependentArgumentIdentity -> Bool
+nameIdentityComparable identity = case identity of
+  FixedIdentifierNameIdentity names -> canonicalResultComparable names
+  SourceIdentifierNameIdentity _ -> True
+  OpaqueIdentifierNameIdentity -> False
 
 -- | Semantic provenance retained after existential Atlas witnesses have been
 -- erased. Evaluation modules inspect this structure and derive its canonical
@@ -120,10 +117,6 @@ data ValueSemantics
       IdentifierDependency
       ValueSemantics
       Bool
-      Bool
-  | IdentifierStringProjectionSemantics
-      IdentifierDependency
-      ValueSemantics
       Bool
   | AssignmentSemantics
       { assignmentIdentifierString :: String
@@ -179,8 +172,6 @@ data CanonicalResult
       }
   | CanonicalDependentArgumentType
       DependentArgumentIdentity CanonicalResult
-  | CanonicalIdentifierStringProjection
-      DependentArgumentIdentity CanonicalResult
   | CanonicalAssignment
       { canonicalAssignmentIdentifierString :: String
       , canonicalAssignmentTypeAnnotation :: CanonicalResult
@@ -191,6 +182,41 @@ data CanonicalResult
   | CanonicalArgumentativeMap Bool [CanonicalResult]
   | CanonicalSpecification CanonicalResult CanonicalResult
   deriving (Eq, Show)
+
+-- | Equality used as evidence must hold through composite values as well.
+-- A canonical descriptor for an opaque rule carries no equality proof.
+canonicalResultsProveEqual :: CanonicalResult -> CanonicalResult -> Bool
+canonicalResultsProveEqual left right = canonicalResultComparable left && left == right
+
+decideCanonicalEquality :: CanonicalResult -> CanonicalResult -> Decision ()
+decideCanonicalEquality left right
+  | not (canonicalResultComparable left && canonicalResultComparable right) = DecisionUndecidable
+  | left == right = DecisionProved ()
+  | otherwise = DecisionRefuted
+
+canonicalResultComparable :: CanonicalResult -> Bool
+canonicalResultComparable value = case value of
+  CanonicalOptionalPresent present -> comparable present
+  CanonicalFunction domain codomain _ -> comparable domain && comparable codomain
+  CanonicalExpressionBlock _ inputs -> all (comparable . snd) inputs
+  CanonicalNativeDependentDeclarationBranch _ _ captures ->
+    all (\(_, schema, bound) -> comparable schema && comparable bound) captures
+  CanonicalEither left right -> comparable left && comparable right
+  CanonicalSkip payload -> comparable payload
+  CanonicalConcatenation members -> all comparable members
+  CanonicalToString source -> comparable source
+  CanonicalTemplate source -> comparable source
+  CanonicalSimpleIdentifierType _ annotation -> comparable annotation
+  CanonicalDependentArgumentType identity underlying ->
+    nameIdentityComparable identity && comparable underlying
+  CanonicalAssignment _ annotation given -> comparable annotation && comparable given
+  CanonicalCoalization operand -> comparable operand
+  CanonicalMap _ members -> all comparable members
+  CanonicalArgumentativeMap _ members -> all comparable members
+  CanonicalSpecification source target -> comparable source && comparable target
+  _ -> True
+  where
+    comparable = canonicalResultComparable
 
 canonicalResult :: ValueSemantics -> CanonicalResult
 canonicalResult semantics =
@@ -252,22 +278,8 @@ canonicalResult semantics =
                 identifierString underlyingResult underlyingResult
           | otherwise ->
               CanonicalSimpleIdentifierType identifierString underlyingResult
-        DependentArgumentDependency identity _ ->
+        DependentArgumentDependency identity ->
           CanonicalDependentArgumentType identity underlyingResult
-    IdentifierStringProjectionSemantics dependency underlying isTotal ->
-      let underlyingResult = recur underlying
-      in case dependency of
-        SimpleIdentifierDependency identifierString
-          | isTotal -> CanonicalAsciiString identifierString
-          | otherwise -> CanonicalIdentifierStringProjection
-              (DependentArgumentIdentity
-                (CanonicalAsciiString identifierString))
-              underlyingResult
-        DependentArgumentDependency identity identifierStringFor ->
-          case identifierStringFor <*> pure underlyingResult of
-            Just identifierString | isTotal ->
-              CanonicalAsciiString identifierString
-            _ -> CanonicalIdentifierStringProjection identity underlyingResult
     AssignmentSemantics identifierString typeAnnotation givenValue ->
       CanonicalAssignment
         identifierString
@@ -318,7 +330,7 @@ optionalAssignment
 optionalAssignment source (CanonicalEither present missing) =
   case present of
     CanonicalSimpleIdentifierType identifierString typeAnnotation
-      | typeAnnotation == missing ->
+      | canonicalResultsProveEqual typeAnnotation missing ->
           Just (CanonicalEither
             (CanonicalAssignment
               identifierString
@@ -327,7 +339,7 @@ optionalAssignment source (CanonicalEither present missing) =
                 identifierString typeAnnotation source))
             missing)
     CanonicalAssignment identifierString typeAnnotation _
-      | typeAnnotation == missing ->
+      | canonicalResultsProveEqual typeAnnotation missing ->
           Just (CanonicalEither
             (CanonicalAssignment
               identifierString

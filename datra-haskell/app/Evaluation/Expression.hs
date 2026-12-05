@@ -35,7 +35,6 @@ import Evaluation.Expression.Map
 import Evaluation.Expression.Protected
 import Evaluation.Expression.Recursion
 import Evaluation.Expression.StringTemplate
-import Evaluation.Expression.Template (requireNameWitness)
 import Evaluation.Function
   ( PreparedFunctionSignature (..)
   , createFunctionWithEvaluatedTypes
@@ -80,8 +79,7 @@ import DatraLanguage.ContextualDeclaration
 import DatraTypes
 import Evaluation.Scope.GenericProtection
 import Evaluation.Scope.Protection
-import StringInterpolation
-  ( identifierExpressionMatchingBranches )
+import Numeric.Natural (Natural)
 import DatraLanguage.Application (applicationFrom)
 import DatraOrdinal
   ( finiteOrdinal
@@ -498,6 +496,7 @@ evalWithDeclarationSelf declarationSelf identity reduction scope resolving expre
     interpret = interpretAt 0
     constructFunction = createFunctionWithEvaluatedTypes evalInScopeWith
       (\body -> evaluateDeclarationScopeWithin body [])
+      (selectClosureDeclaration selectLexicalMember reduction)
       declarationSelf identity reduction scope resolving
     interpretAt occurrence = evalInScopeWith
       (childEvaluationIdentity occurrence identity)
@@ -518,14 +517,16 @@ evalWithDeclarationSelf declarationSelf identity reduction scope resolving expre
                   ContextualIt (const (Right supplied))
                   scope resolving body
           identifier <- nameFamily typeAnnotation
-          case interpretedSemanticResult identifier of
-            CanonicalAsciiString identifierString
+          case (identifierNameRuleEvidence body, interpretedSemanticResult identifier) of
+            (Just (_, False), CanonicalAsciiString identifierString)
               | isIdentifierValue identifierString ->
               interpretSimpleDependentArgument protection
                 identifierString typeAnnotation
-            _ ->
+            (Just (_, False), _) ->
+              Right (identifierTemplateTypeValue identifier typeAnnotation)
+            (evidence, _) ->
               Right (dependentArgumentTemplateTypeValue
-                identifier nameFamily typeAnnotation)
+                (fst <$> evidence) identifier nameFamily typeAnnotation)
     unary operation operand = do
       value <- interpret operand
       runProtectedOperation protection [value] $ \actuals ->
@@ -726,10 +727,11 @@ dependentDeclarationProjections reduction resolving scoped =
               (scopedIdentifierBranches scoped)
             pure (declarationDescriptorProjection branches (\name branch ->
               Right (selectedDeclarationMember canonicalName name branch implementation)))
-      in DeclarationProjections descriptors descriptors
+      in DeclarationProjections descriptors (NamedMapOrdinalAvailable <$> descriptors)
     SourceDependentDeclarationImplementation implementation -> sourceProjections implementation
     BoundDeclarationSyntax _ implementation -> sourceProjections implementation
     DeclarationCaptureParameter -> DeclarationProjections unavailable unavailable
+    BoundGenericWitness {} -> DeclarationProjections unavailable unavailable
   where
     familyCaptured = scopedDependentDeclarationFamilyScope scoped
     unavailable = Left AmbiguousStringTemplate
@@ -925,11 +927,10 @@ selectEvaluatedDeclarationMember
   -> EvaluatedDependentDeclarationImplementation
   -> String
   -> Either InterpretingError (Maybe (Either InterpretingError NamedMember))
-selectEvaluatedDeclarationMember reduction resolving scoped implementation name = do
-  prepared <- prepareDependentDeclarationBranches reduction
-    (scopedDependentDeclarationFamilyScope scoped) resolving
-    (scopedIdentifierMatchingBranches name scoped)
-  fmap concreteMember <$> selectPreparedBranch name prepared
+selectEvaluatedDeclarationMember reduction resolving scoped implementation name =
+  fmap concreteMember <$> selectDeclarationName
+    reduction (scopedDependentDeclarationFamilyScope scoped) resolving
+    name (scopedIdentifierBranches scoped)
   where
     concreteMember (branch, values) = do
       canonicalName <- evaluatedCanonicalValueName scoped implementation
@@ -964,19 +965,22 @@ selectDependentDeclarationMember
   -> String
   -> Either InterpretingError (Maybe (Either InterpretingError NamedMember))
 selectDependentDeclarationMember reduction resolving scoped name =
-  case scopedDependentDeclarationEvaluatedImplementation scoped of
-    Just implementation ->
-      selectEvaluatedDeclarationMember reduction resolving scoped implementation name
-    Nothing -> case scopedDependentDeclarationValue scoped of
-      Nothing -> Right Nothing
-      Just declaration -> sourceMember declaration
+  case scopedDependentDeclarationImplementation scoped of
+    BoundGenericWitness names witness ->
+      Right (if genericNameMember name names then Just (Right (NamedMember name witness)) else Nothing)
+    _ -> case scopedDependentDeclarationEvaluatedImplementation scoped of
+      Just implementation ->
+        selectEvaluatedDeclarationMember reduction resolving scoped implementation name
+      Nothing -> case scopedDependentDeclarationValue scoped of
+        Nothing -> Right Nothing
+        Just declaration -> sourceMember declaration
   where
     familyCaptured = scopedDependentDeclarationFamilyScope scoped
     sourceMember declaration = do
+      requireImplementedDeclaration declaration
       let active = ResolutionKey (scopedDeclarationOccurrence scoped) name : resolving
-      prepared <- prepareDependentDeclarationForName
-        reduction familyCaptured active name declaration
-      selected <- selectPreparedBranch name prepared
+      selected <- selectDeclarationName reduction familyCaptured active name
+        (scopedIdentifierBranches scoped)
       pure (uncurry (evaluateSelection declaration) <$> selected)
     evaluateSelection declaration branch =
       evaluateDependentDeclarationMember
@@ -996,20 +1000,6 @@ prepareDependentDeclaration reduction captured resolving declaration =
   requireImplementedDeclaration declaration >>
     prepareDependentDeclarationBranches reduction captured resolving
       (identifierExpressionBranches (dependentDeclarationHead declaration))
-
-prepareDependentDeclarationForName
-  :: ReductionContext
-  -> Scope
-  -> ResolutionStack
-  -> String
-  -> DependentDeclaration Expression Expression
-  -> Either InterpretingError [PreparedDependentDeclaration]
-prepareDependentDeclarationForName reduction captured resolving requested
-    declaration = do
-  requireImplementedDeclaration declaration
-  prepareDependentDeclarationBranches reduction captured resolving
-    (identifierExpressionMatchingBranches
-      (dependentDeclarationHead declaration) requested)
 
 evaluatedCanonicalValueName
   :: ScopedDependentDeclaration
@@ -1043,18 +1033,24 @@ prepareDependentDeclarationBranch
   -> NonEmpty (StringTemplateInterpolation Expression)
   -> Either InterpretingError PreparedDependentDeclaration
 prepareDependentDeclarationBranch reduction captured resolving =
-  prepareDependentDeclarationBranchWith (\index ->
-    evalInScopeWith (scopeChildEvaluationIdentity index captured)
-      reduction captured resolving)
+  prepareDependentDeclarationBranchWith (evaluateDeclarationSchema reduction captured resolving)
 
-selectPreparedBranch
-  :: String
-  -> [PreparedDependentDeclaration]
+evaluateDeclarationSchema :: ReductionContext -> Scope -> ResolutionStack -> Natural -> Interpreter
+evaluateDeclarationSchema reduction captured resolving index =
+  evalInScopeWith (scopeChildEvaluationIdentity index captured) reduction captured resolving
+
+selectDeclarationName
+  :: ReductionContext
+  -> Scope
+  -> ResolutionStack
+  -> String
+  -> [NonEmpty (StringTemplateInterpolation Expression)]
   -> Either InterpretingError
       (Maybe (PreparedDependentDeclaration, [InterpretedValue]))
-selectPreparedBranch name prepared = do
-  image <- prepareDeclarationNameImage prepared
-  requireNameWitness (selectStringImageMember image name)
+selectDeclarationName reduction captured resolving name branches = do
+  recover <- prepareDeclarationNameImage (declarationNameAlternatives
+    (evaluateDeclarationSchema reduction captured resolving) branches)
+  recover name
 
 evaluateDependentDeclarationMember
   :: ReductionContext

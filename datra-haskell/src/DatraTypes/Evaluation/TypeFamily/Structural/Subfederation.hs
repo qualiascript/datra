@@ -18,6 +18,7 @@ import Evaluation.Map (makeAtlasMap)
 import Evaluation.LimitRange (integerLimitRangeIsSubfederationOf)
 import Evaluation.Identifier
   ( evaluatedIdentifierType
+  , identifierFixedNames
   , identifierNameFederationFor
   , privateIdentifierUnderlying
   )
@@ -128,13 +129,6 @@ decideNonEitherSubfederation decideSubfederation source target =
           ) ->
             decideIdentifierSubfederation
               decideSubfederation sourceIdentifier targetIdentifier
-        ( PrimitiveAtlasMapFederation
-            (IdentifierStringProjectionAtlasMapFederation sourceIdentifier)
-          , PrimitiveAtlasMapFederation
-            (IdentifierStringProjectionAtlasMapFederation targetIdentifier)
-          ) ->
-            decideIdentifierSubfederation
-              decideSubfederation sourceIdentifier targetIdentifier
         ( PrimitiveAtlasMapFederation sourcePrimitive
           , PrimitiveAtlasMapFederation targetPrimitive
           ) ->
@@ -212,28 +206,24 @@ decideIdentifierSubfederation decideSubfederation source target
           (evaluatedIdentifierUnderlying source)
           (evaluatedIdentifierUnderlying target)
   | SimpleIdentifierDependency {} <- evaluatedIdentifierDependency source
-  , Just _ <- evaluatedIdentifierNameFamily target =
-      case decideSubfederation sourceUnderlying targetUnderlying of
-        DecisionProved () ->
-          case ( identifierNameFederationFor source sourceUnderlying
-               , identifierNameFederationFor target sourceUnderlying
-               ) of
-            (Right sourceName, Right targetName) ->
-              mapDecision
-                (const ())
-                (selectFederationMember sourceName targetName)
-            _ -> DecisionUndecidable
-        DecisionRefuted -> DecisionRefuted
-        DecisionUndecidable -> DecisionUndecidable
-  | SimpleIdentifierDependency {} <- evaluatedIdentifierDependency source
   , SimpleIdentifierDependency {} <- evaluatedIdentifierDependency target =
       DecisionRefuted
-  | SimpleIdentifierDependency {} <- evaluatedIdentifierDependency source =
-      DecisionRefuted
-  | otherwise = DecisionUndecidable
+  | otherwise = case decideSubfederation sourceUnderlying targetUnderlying of
+      DecisionProved () -> decideNames
+      DecisionRefuted -> DecisionRefuted
+      DecisionUndecidable -> DecisionUndecidable
   where
     sourceUnderlying = evaluatedIdentifierUnderlying source
     targetUnderlying = evaluatedIdentifierUnderlying target
+    decideNames
+      | Just sourceNames <- identifierFixedNames source
+      , Just targetNames <- identifierFixedNames target =
+          decideSubfederation sourceNames targetNames
+      | interpretedValueHasTotalMap sourceUnderlying =
+          case identifierNameFederationFor target sourceUnderlying of
+            Right targetNames -> decideSubfederation (evaluatedIdentifierName source) targetNames
+            _ -> DecisionUndecidable
+      | otherwise = DecisionUndecidable
 
 decideExpansionSubfederation
   :: SubfederationDecider

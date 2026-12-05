@@ -19,7 +19,9 @@ import DatraTypes
   ( ClosedExpression
   , EvaluatedDependentDeclarationImplementation (..)
   , EvaluatedExpressionBlock (..)
+  , GenericNameFamily
   , InterpretedValue
+  , genericNameMember
   , makeClosedExpression
   , makeExpressionBlock
   )
@@ -54,20 +56,21 @@ data ClosureRegion = BodySyntax | ClosureInputSyntax
 
 data BoundName
   = LexicalBound String
+  | GenericNameBound GenericNameFamily
   | ContextualBound ContextualRole
   | FixedThisBound
-  deriving (Eq)
 
 closeExpression
   :: Monad effect
   => Resolver effect
   -> Maybe DeclarationOccurrence
   -> Bool
+  -> [GenericNameFamily]
   -> Expression
   -> effect ClosedExpression
-closeExpression resolver self explicitSelf original = do
+closeExpression resolver self explicitSelf genericNames original = do
   (rewritten, ClosureState recursive collected _) <- runStateT
-    (rewrite active resolver initiallyBound original) (ClosureState False [] [])
+    closeSource (ClosureState False [] [])
   let closedBody
         | explicitSelf || recursive = Fun rewritten
         | otherwise = rewritten
@@ -77,6 +80,10 @@ closeExpression resolver self explicitSelf original = do
     initiallyBound
       | explicitSelf = [FixedThisBound, ContextualBound ContextualThis]
       | otherwise = []
+    closeSource = case original of
+      FunctionApplication (FunctionTypeExpression domain codomain) (FunctionBody entries result) ->
+        rewriteTypedFunction active resolver initiallyBound genericNames domain codomain entries result
+      _ -> rewrite active resolver initiallyBound original
 
 closeExpressionBlockWith
   :: Monad effect
@@ -143,20 +150,8 @@ rewriteInRegion region active resolver bound expression = case referencePath exp
     rewriteRest = case expression of
       FunctionApplication
           (FunctionTypeExpression domain codomain)
-          (FunctionBody entries result) -> do
-        let parameters = parameterNames domain <>
-              map simpleIdentifierStringText
-                (concatMap genericLiteralNames (genericBinders domain))
-        closedDomain <- rewrite active resolver
-          (map LexicalBound parameters <> bound) domain
-        closedCodomain <- rewrite active resolver
-          (map LexicalBound parameters <> bound) codomain
-        body <- rewrite active resolver
-          (ContextualBound ContextualIt : map LexicalBound parameters <> bound)
-          (FunctionBody entries result)
-        pure (FunctionApplication
-          (FunctionTypeExpression closedDomain closedCodomain)
-          body)
+          (FunctionBody entries result) ->
+        rewriteTypedFunction active resolver bound [] domain codomain entries result
       FunctionBody entries result -> do
         (closedEntries, closedResult) <- rewriteBlockParts
           active resolver resolver bound entries result
@@ -173,6 +168,22 @@ rewriteInRegion region active resolver bound expression = case referencePath exp
     closeProvider reference =
       (\source -> reference { declarationReferenceProvider = source })
         <$> traverse provider (declarationReferenceProvider reference)
+
+rewriteTypedFunction
+  :: Monad effect
+  => References -> Resolver effect -> [BoundName] -> [GenericNameFamily]
+  -> Expression -> Expression -> [DependentDeclaration Expression Expression] -> Expression
+  -> StateT ClosureState effect Expression
+rewriteTypedFunction active resolver bound genericNames domain codomain entries result = do
+  let writtenNames = parameterNames domain
+        <> map simpleIdentifierStringText (concatMap genericLiteralNames (genericBinders domain))
+      writtenScope = map LexicalBound writtenNames <> bound
+      completedScope = map GenericNameBound genericNames <> writtenScope
+  closedDomain <- rewrite active resolver writtenScope domain
+  closedCodomain <- rewrite active resolver completedScope codomain
+  body <- rewrite active resolver (ContextualBound ContextualIt : completedScope)
+    (FunctionBody entries result)
+  pure (FunctionApplication (FunctionTypeExpression closedDomain closedCodomain) body)
 
 rewriteBlockParts
   :: Monad effect
@@ -191,8 +202,10 @@ rewriteBlockParts active declarationsResolver resultResolver bound entries resul
   where
     blockScope = localNames (filter dependentDeclarationIsLet entries) <> contextualBound
     contextualBound
-      | FixedThisBound `elem` bound = bound
+      | any isFixedThis bound = bound
       | otherwise = ContextualBound ContextualThis : bound
+    isFixedThis FixedThisBound = True
+    isFixedThis _ = False
     localNames = map LexicalBound . concatMap declarationBindingNames
 
     closeEntries atPosition [] = pure ([], atPosition)
@@ -267,7 +280,10 @@ collectDependency active dependency =
 
 contextualBoundDepth :: ContextualRole -> [BoundName] -> Natural
 contextualBoundDepth role =
-  fromIntegral . length . filter (== ContextualBound role)
+  fromIntegral . length . filter matches
+  where
+    matches (ContextualBound boundRole) = role == boundRole
+    matches _ = False
 
 -- A contextual level installs its surface declaration and private accessor
 -- together. Closure collection gives both spellings the same lexical owner.
@@ -276,6 +292,7 @@ lexicalNameBound name = any matches
   where
     matches bound = case bound of
       LexicalBound local -> name == local
+      GenericNameBound names -> genericNameMember name names
       ContextualBound role ->
         name == contextualSurfaceName role || name == contextualPrivateName role
       FixedThisBound -> False

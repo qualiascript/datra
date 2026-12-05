@@ -108,6 +108,9 @@ module DatraTypes
   , NamedMember (..)
   , PreparedDependentSlot (..)
   , EvaluatedDependentDeclarationImplementation (..)
+  , GenericNameFamily (..)
+  , genericNameMember
+  , genericNameIsPrivate
   , EvaluatedDependentDeclaration
   , EvaluatedDependentDeclarationBranch (..)
   , DependentDeclarationBranchApplication (..)
@@ -116,6 +119,7 @@ module DatraTypes
   , dependentDeclarationBranchApplication
   , withDependentDeclarationFamily
   , NamedMapOrdinalProjection (..)
+  , NamedMapOrdinalAvailability (..)
   , NamedMapProjection (..)
   , NamedMapView (..)
   , namedMapView
@@ -123,12 +127,15 @@ module DatraTypes
   , namedMapMemberAt
   , namedMapOrdinalOrderType
   , namedMapOrdinalMemberAt
+  , namedProjectionOrdinal
+  , requireNamedOrdinalProjection
   , namedMapMemberByName
   , namedMapViewForValue
   , appendNamedMapViews
   , appendNamedMapOrdinals
+  , appendNamedMapOrdinalAvailability
   , coalizeNamedMapView
-  , coalizeNamedOrdinalMapView
+  , coalizePreferredNamedMapView
   , withNamedMapView
   , InterpretingError (..)
   , FunctionFailure (..)
@@ -161,6 +168,8 @@ module DatraTypes
   , toStringValue
   , templateValue
   , finiteStringFederationMembers
+  , evaluatedStringNameImage
+  , stringFederationRepresentative
   , StringFederationOverlap (..)
   , StringImage (..)
   , decideStringImageOverlap
@@ -273,10 +282,7 @@ module DatraTypes
   , selectFunctionCandidate
   , GenericArgumentBinder
   , genericArgumentBinderPosition
-  , genericArgumentBinderPolarity
-  , genericArgumentBinderNameExpression
   , genericArgumentBinderName
-  , genericArgumentBinderNames
   , genericArgumentBinderOptional
   , overloadArgumentSchemaComplete
   , overloadArgumentSchemaCompleteWithGenerics
@@ -295,6 +301,7 @@ module DatraTypes
   , contextuallySpecifyValues
   , IdentifierNameDisjointness (..)
   , identifierNameDisjointness
+  , identifierNameImage
   , interpretedValueKind
   , interpretedValuePresentation
   , withValuePresentation
@@ -309,6 +316,7 @@ module DatraTypes
   , interpretedTypeIsTotal
   , interpretedCanonicalResult
   , interpretedSemanticResult
+  , valuesProveEqual
   , withCanonicalValueName
   , interpretedExplicitOrdinal
   , interpretedSpecificationSourceValue
@@ -396,12 +404,13 @@ import Evaluation.Optional
   , optionalPresentType
   , optionalUnderlying
   )
-import Evaluation.Specification.Composition (decideStringNameOverlap)
+import Evaluation.Specification.Composition (decideStringNameOverlap, evaluatedStringNameImage)
 import Evaluation.Specification.String
   ( StringFederationOverlap (..)
   , StringImage (..)
   , decideStringImageOverlap
   , finiteStringFederationMembers
+  , stringFederationRepresentative
   )
 import Evaluation.ToString
   ( stringConversionIsIdentity
@@ -459,10 +468,7 @@ import Evaluation.Overload
   ( ArgumentSchema
   , GenericArgumentBinder
   , genericArgumentBinderPosition
-  , genericArgumentBinderPolarity
-  , genericArgumentBinderNameExpression
   , genericArgumentBinderName
-  , genericArgumentBinderNames
   , genericArgumentBinderOptional
   , argumentSchemaFromValue
   , argumentSchemaBindings
@@ -570,6 +576,7 @@ import Evaluation.Specification.Subfederation
   ( decideValueSubfederation
   , IdentifierNameDisjointness (..)
   , identifierNameDisjointness
+  , identifierNameImage
   , requireValueSubfederation
   )
 import Evaluation.Specification.Decision (Decision (..))
@@ -628,6 +635,9 @@ import Evaluation.Value
   , NamedMember (..)
   , PreparedDependentSlot (..)
   , EvaluatedDependentDeclarationImplementation (..)
+  , GenericNameFamily (..)
+  , genericNameMember
+  , genericNameIsPrivate
   , EvaluatedDependentDeclaration
   , EvaluatedDependentDeclarationBranch (..)
   , DependentDeclarationBranchApplication (..)
@@ -636,6 +646,7 @@ import Evaluation.Value
   , dependentDeclarationBranchApplication
   , withDependentDeclarationFamily
   , NamedMapOrdinalProjection (..)
+  , NamedMapOrdinalAvailability (..)
   , NamedMapProjection (..)
   , NamedMapView (..)
   , namedMapView
@@ -643,12 +654,15 @@ import Evaluation.Value
   , namedMapMemberAt
   , namedMapOrdinalOrderType
   , namedMapOrdinalMemberAt
+  , namedProjectionOrdinal
+  , requireNamedOrdinalProjection
   , namedMapMemberByName
   , namedMapViewForValue
   , appendNamedMapViews
   , appendNamedMapOrdinals
+  , appendNamedMapOrdinalAvailability
   , coalizeNamedMapView
-  , coalizeNamedOrdinalMapView
+  , coalizePreferredNamedMapView
   , withNamedMapView
   , EvaluatedStringTemplate
   , evaluatedStringTemplateSegments
@@ -671,6 +685,7 @@ import Evaluation.Value
   , withoutScopeProtection
   , interpretedCanonicalResult
   , interpretedSemanticResult
+  , valuesProveEqual
   , interpretedValuePresentation
   , withValuePresentation
   , withCanonicalValueName
@@ -872,24 +887,25 @@ specifyDependentSumElement source target =
         then Nothing
         else Just (viewFor nameValues (interpretedMap value))
 
-    viewFor names values = namedMapView orderType memberAt memberByName
+    viewFor names values = NamedMapView (NamedMapProjection
+      (Right ordinalProjection) (Right (NamedMapOrdinalAvailable ordinalProjection)) selectMember)
       where
         orderType = ordinalOrderedValuesOrderType names
+        ordinalProjection = NamedMapOrdinalProjection orderType memberAt
         memberAt position = case ordinalOrderedValueAt names position of
           Nothing -> Right Nothing
           Just name -> fmap
             (fmap (NamedMember name . simpleIdentifierTypeValue name))
             (interpretedMapValueAtChecked values position)
-        memberByName name = seek (finiteOrdinal 0)
+        selectMember name = seek (finiteOrdinal 0)
           where
             seek position
               | not (position `ordinalLT` orderType) = Right Nothing
-              | otherwise = do
-                  member <- memberAt position
-                  case member of
-                    Just selected | namedMemberName selected == name ->
-                      Right (Just selected)
-                    _ -> seek (addOrdinals position (finiteOrdinal 1))
+              | not (position `ordinalLT` interpretedMapFinalOrderType values) = Right Nothing
+              | Just name == ordinalOrderedValueAt names position =
+                  Right (Just (memberAt position >>=
+                    maybe (Left (NamedAccessFailed (NamedFieldNotFound name))) Right))
+              | otherwise = seek (addOrdinals position (finiteOrdinal 1))
 
     structuralMapView value = do
       count <- maybe

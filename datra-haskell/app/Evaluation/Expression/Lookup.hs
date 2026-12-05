@@ -14,6 +14,7 @@ import DatraTypes.Lookup (lookupKeyFieldName, lookupValueFieldName)
 import DatraTypes.Scope
   ( Scope (scopeDependentDeclarationLayers)
   , DependentDeclarationLayer (dependentDeclarationLayerMembers)
+  , DependentDeclarationImplementation (BoundGenericWitness)
   )
 import Evaluation.Expression.Template
   ( prepareTemplateNameInverse
@@ -22,7 +23,7 @@ import Evaluation.Expression.Template
   , templateCaptures
   , templateNameSourceOrder
   )
-import Evaluation.Scope (dependentDeclarationSingletonName)
+import Evaluation.Scope (dependentDeclarationSingletonName, scopedDependentDeclarationImplementation)
 import FoliageMap (foliageMap, foliageMapRankOf)
 
 evaluateLookup
@@ -96,7 +97,9 @@ scopeLookupKeys scope = stableUnique
   [ name
   | layer <- scopeDependentDeclarationLayers scope
   , scoped <- dependentDeclarationLayerMembers layer
-  , Just name <- [dependentDeclarationSingletonName scoped]
+  , name <- case scopedDependentDeclarationImplementation scoped of
+      BoundGenericWitness names _ -> maybe [] id (finiteStringImageKeys (genericNameImage names))
+      _ -> maybe [] pure (dependentDeclarationSingletonName scoped)
   ]
   where
     stableUnique = go Set.empty
