@@ -11,6 +11,7 @@
 -- | Package and observe an exact dependent image with its coverage witness.
 module AtlasTransversal.Image.Payload
   ( TransversalImage (..), TransversalImageIdentity, normalizeTransversalImage
+  , transversalImageValid
   , transversalImageIdentity, transversalImageIdentityAgrees, transversalImageWitnessCovers
   , coveredTransversalImage
   , coverTransversalImage
@@ -35,6 +36,13 @@ type role TransversalImage nominal nominal
 data TransversalImage scope cellData where
   TransversalImage :: forall scope cellData object.
     PageElement scope object -> cellData object -> TransversalImage scope cellData
+
+-- | Admit both fields of the dependent image at the same actual owner.
+-- ALIGN: ATLAS-TRANSVERSAL-IMAGE-VALIDITY.
+{-@ reflect transversalImageValid @-}
+transversalImageValid :: Atlas a s d o f -> TransversalImage s d -> Bool
+transversalImageValid owner (TransversalImage occurrence datum) =
+  cellTraceValid owner occurrence && atlasAcceptsDatum owner occurrence datum
 
 -- | Normalize the occurrence while retaining the complete dependent datum.
 -- ALIGN: ATLAS-TRANSVERSAL-IMAGE-NORMALIZATION.

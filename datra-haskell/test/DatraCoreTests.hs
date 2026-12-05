@@ -9,6 +9,7 @@ module Main (main) where
 import Atlas.Witness (AtlasObjectEquality (..))
 import Atlas.Witness (atlasWitnessData, withAtlasWitnessData)
 import Atlas
+import Atlas.Morphism (composeAtlasMorphismActions, identityAtlasMorphismAction)
 import qualified Atlas.Morphism.Data as MorphismData
 import AtlasExtent
 import AtlasConfederation
@@ -25,6 +26,8 @@ import qualified AtlasTransposal.Element as TransposalElement
 import AtlasTransversal
 import qualified AtlasTransversal.Image as TransversalImage
 import qualified AtlasTransversal.Image.Payload as TransversalPayload
+import qualified AtlasTransversal.Image.Materialized as MaterializedImage
+import qualified AtlasTransversal.Image.Symbolic as SymbolicImage
 import AtlasTransversalMap
 import AtlasTerritory
 import Chain
@@ -1399,6 +1402,47 @@ testAtlasDisjointLaw
   -> ()
 testAtlasDisjointLaw _ _ _ _ _ _ _ = ()
 
+-- Compare the complete dependent image on a padded occurrence while also
+-- exercising the production symbolic data evaluator and its partial inverse.
+checkSymbolicImageComposition
+  :: Atlas sa ss TestCellData so sf -> Atlas ma ms TestCellData mo mf
+  -> Atlas ta ts TestCellData to tf
+  -> AtlasHom (AtlasObject sa ss TestCellData) (AtlasObject ma ms TestCellData)
+  -> AtlasHom (AtlasObject ma ms TestCellData) (AtlasObject ta ts TestCellData)
+  -> PageElement ss cell -> Natural -> IO ()
+checkSymbolicImageComposition owner middle target first second source expected = do
+  let witness = atlasWitness owner
+      input = TransversalPayload.TransversalImage source (TestCellData 17)
+      combined = composeAtlasHoms second first
+      actual = MaterializedImage.mapMaterializedTransversalImage owner target
+        (materializeAtlasHom witness combined) input
+      intermediate = MaterializedImage.mapMaterializedTransversalImage owner middle
+        (materializeAtlasHom witness first) input
+      sequential = MaterializedImage.mapMaterializedTransversalImage middle target
+        (materializeAtlasHom (atlasWitness middle) second) intermediate
+  SymbolicImage.symbolicCompositeTransversalImage first second witness owner middle target input `seq` pure ()
+  assert "symbolic composition retains valid intermediate and final images"
+    ( TransversalPayload.transversalImageValid middle intermediate
+      && TransversalPayload.transversalImageValid target actual
+      && TransversalPayload.transversalImageValid target sequential
+    )
+  case (actual, sequential) of
+    (TransversalPayload.TransversalImage actualCell (TestCellData actualDatum),
+      TransversalPayload.TransversalImage sequentialCell (TestCellData sequentialDatum)) ->
+        assert "symbolic normalization preserves the complete occurrence and datum"
+          ( pageElementPage actualCell == 0
+            && pageElementPage sequentialCell == 0
+            && pageElementPosition actualCell == pageElementPosition sequentialCell
+            && RawPageElement.pageElementTrace actualCell == RawPageElement.pageElementTrace sequentialCell
+            && actualDatum == expected && sequentialDatum == expected
+          )
+  withAtlasMorphismImage (mapAtlasHomData witness combined source) $ \stored ->
+    assert "symbolic production evaluation retains the data action and inverse"
+      ( pageElementPage (ownedInsertionTarget stored) == 0
+        && applyInsertion (ownedInsertionMapping stored) (TestCellData 17) == TestCellData expected
+        && preimage (ownedInsertionMapping stored) (TestCellData expected) == Just (TestCellData 17)
+      )
+
 testAtlas :: IO ()
 testAtlas =
   pagination (singletonFolio unitChain) $ \valuePagination ->
@@ -1644,9 +1688,44 @@ testAtlas =
                                 && isNothing (preimage (ownedInsertionMapping stored) (TestCellData 34))
                                 && isNothing (preimage (ownedInsertionMapping stored) (TestCellData 0))
                               )
+                      let doublingHom = atlasHomFor AtlasObjectEquality AtlasObjectEquality doubling
+                          shiftingHom = atlasHomFor AtlasObjectEquality AtlasObjectEquality shifting
+                      checkSymbolicImageComposition valueAtlas valueAtlas targetAtlas
+                        identityAtlasHom doublingHom padded 34
+                      checkSymbolicImageComposition valueAtlas targetAtlas targetAtlas
+                        doublingHom identityAtlasHom padded 34
+                      checkSymbolicImageComposition valueAtlas valueAtlas valueAtlas
+                        identityAtlasHom identityAtlasHom padded 17
+                      checkSymbolicImageComposition valueAtlas targetAtlas targetAtlas
+                        (composeAtlasHoms shiftingHom doublingHom) shiftingHom padded 36
                       checkCompleteImage (mapAtlasMorphismData composite padded)
                       MorphismData.withAtlasMorphismDataAction composite $ \action _ _ ->
                         checkCompleteImage (MorphismData.mapAtlasMorphismActionData action padded)
+                      MorphismData.withCompositeAtlasMorphismDataActions shifting doubling $ \second first _ _ _ ->
+                        checkCompleteImage
+                          (MorphismData.mapAtlasMorphismActionData (composeAtlasMorphismActions second first) padded)
+                      let inputImage = TransversalPayload.TransversalImage padded (TestCellData 17)
+                          firstImage = MaterializedImage.mapMaterializedTransversalImage
+                            valueAtlas targetAtlas doubling inputImage
+                          sequentialImage = MaterializedImage.mapMaterializedTransversalImage
+                            targetAtlas targetAtlas shifting firstImage
+                          compositeImage = MaterializedImage.mapMaterializedTransversalImage
+                            valueAtlas targetAtlas composite inputImage
+                      assert "materialized composition retains valid intermediate and final images"
+                        ( TransversalPayload.transversalImageValid targetAtlas firstImage
+                          && TransversalPayload.transversalImageValid targetAtlas sequentialImage
+                          && TransversalPayload.transversalImageValid targetAtlas compositeImage
+                        )
+                      case (compositeImage, sequentialImage) of
+                        (TransversalPayload.TransversalImage compositeCell (TestCellData compositeDatum),
+                          TransversalPayload.TransversalImage sequentialCell (TestCellData sequentialDatum)) ->
+                            assert "materialized composite and sequential evaluation retain the same occurrence and datum"
+                              ( pageElementPage compositeCell == 0
+                                && pageElementPage sequentialCell == 0
+                                && pageElementPosition compositeCell == pageElementPosition sequentialCell
+                                && RawPageElement.pageElementTrace compositeCell == RawPageElement.pageElementTrace sequentialCell
+                                && compositeDatum == 35 && sequentialDatum == 35
+                              )
                       MorphismData.withAtlasMorphismDataAction (identityAtlasMorphism valueAtlas) $ \action _ _ ->
                         withAtlasMorphismImage (MorphismData.mapAtlasMorphismActionData action padded) $ \stored ->
                           assert "complete identity action retains its normalized insertion"
@@ -1654,6 +1733,30 @@ testAtlas =
                               && applyInsertion (ownedInsertionMapping stored) (TestCellData 17) == TestCellData 17
                               && preimage (ownedInsertionMapping stored) (TestCellData 17) == Just (TestCellData 17)
                             )
+                      MorphismData.withIdentityAtlasMorphismDataAction coherentIdentity $ \storedOwner _ ->
+                        withAtlasMorphismImage
+                          (MorphismData.mapAtlasMorphismActionData (identityAtlasMorphismAction storedOwner) padded) $ \stored ->
+                            assert "identity elimination retains the owning source and complete insertion"
+                              ( ownedInsertionSource stored == padded
+                                && pageElementPage (ownedInsertionTarget stored) == 0
+                                && applyInsertion (ownedInsertionMapping stored) (TestCellData 17) == TestCellData 17
+                                && preimage (ownedInsertionMapping stored) (TestCellData 17) == Just (TestCellData 17)
+                              )
+                      let identityImage = MaterializedImage.mapMaterializedTransversalImage
+                            valueAtlas valueAtlas coherentIdentity inputImage
+                          normalizedImage = TransversalPayload.normalizeTransversalImage valueAtlas inputImage
+                      assert "materialized identity retains a valid dependent image"
+                        (TransversalPayload.transversalImageValid valueAtlas identityImage)
+                      case (identityImage, normalizedImage) of
+                        (TransversalPayload.TransversalImage identityCell (TestCellData identityDatum),
+                          TransversalPayload.TransversalImage normalizedCell (TestCellData normalizedDatum)) ->
+                            assert "materialized identity normalizes the padded occurrence and preserves its datum"
+                              ( pageElementPage identityCell == 0
+                                && pageElementPage normalizedCell == 0
+                                && pageElementPosition identityCell == pageElementPosition normalizedCell
+                                && RawPageElement.pageElementTrace identityCell == RawPageElement.pageElementTrace normalizedCell
+                                && identityDatum == 17 && normalizedDatum == 17
+                              )
                       withPageElement
                         (mapAtlasHomElement
                           (atlasWitness valueAtlas)
@@ -3685,8 +3788,13 @@ testAtlasTransversal =
                         case (output, native) of
                           (TransversalPayload.TransversalImage outputCell (TestCellData outputDatum),
                             TransversalPayload.TransversalImage nativeCell (TestCellData nativeDatum)) ->
-                              assert "normalized padded covered output agrees with the complete native image"
-                                (RawPageElement.SomePageElement outputCell == RawPageElement.SomePageElement nativeCell
+                              assert "padded native and covered outputs retain occurrence observations and datum"
+                                (pageElementPage outputCell == pageElementPage nativeCell
+                                  && pageElementPage nativeCell == 2
+                                  && pageElementPosition outputCell == pageElementPosition nativeCell
+                                  && RawPageElement.pageElementTrace outputCell == RawPageElement.pageElementTrace nativeCell
+                                  && RawPageElement.pageElementCellPosition (RawPageElement.pageElementCell outputCell)
+                                    == RawPageElement.pageElementCellPosition (RawPageElement.pageElementCell nativeCell)
                                   && outputDatum == nativeDatum && nativeDatum == 7)
                         assert "the mapper's own witness covers the native image on padded input"
                           (TransversalPayload.transversalImageWitnessCovers owner native outputWitness))

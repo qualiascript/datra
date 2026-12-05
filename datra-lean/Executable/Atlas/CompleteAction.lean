@@ -17,25 +17,21 @@ variable {X : AtlasAllocation SourceOwner} {Y : AtlasAllocation TargetOwner}
 def completeAction (morphism : Morphism X.toAtlas Y.toAtlas) : CompleteAction X Y :=
   ⟨morphism, morphism.action, morphism.action_object⟩
 
-private def primitiveAction {A B : Atlas} : Morphism A B → Option (PrimitiveAtlasMorphism A B)
-  | .primitive action => some action
-  | .identity => none
-  | .composite _ _ => none
+-- ALIGN: ATLAS-COMPLETE-PACKET-COMPOSITION.
+def composeCompleteActions {MiddleOwner : Type} {M : AtlasAllocation MiddleOwner}
+    (second : CompleteAction M Y) (first : CompleteAction X M) : CompleteAction X Y where
+  morphism := .composite second.morphism first.morphism
+  action := PrimitiveAtlasMorphism.comp second.action first.action
+  objects source := by
+    change normalizedObject (PrimitiveAtlasMorphism.comp second.action first.action).object source =
+      second.morphism.mapObject (first.morphism.mapObject source)
+    rw [PrimitiveAtlasMorphism.comp_elements, first.objects, second.objects]
 
-private theorem primitiveAction_agrees {A B : Atlas} (morphism : Morphism A B)
-    (action : PrimitiveAtlasMorphism A B) (found : primitiveAction morphism = some action) :
-    morphism = .primitive action := by
-  cases morphism <;> simp_all [primitiveAction]
-
-def primitiveCompletePacket (morphism : Morphism X.toAtlas Y.toAtlas) : Option (CompleteAction X Y) :=
-  (primitiveAction morphism).map fun action => completeAction (.primitive action)
-
-theorem primitiveCompletePacket_agrees (morphism : Morphism X.toAtlas Y.toAtlas)
-    (packet : CompleteAction X Y) (found : primitiveCompletePacket morphism = some packet) :
-    packet = completeAction morphism := by
-  obtain ⟨action, chosen, same⟩ := Option.map_eq_some_iff.mp found
-  rw [primitiveAction_agrees morphism action chosen]
-  exact same.symm
+-- ALIGN: ATLAS-COMPLETE-COMPOSITE-ACTIONS.
+theorem completeCompositeActions {MiddleOwner : Type} {M : AtlasAllocation MiddleOwner}
+    (second : Morphism M.toAtlas Y.toAtlas) (first : Morphism X.toAtlas M.toAtlas) :
+    completeAction (.composite second first) =
+      composeCompleteActions (completeAction second) (completeAction first) := rfl
 
 -- ALIGN: ATLAS-COMPLETE-ACTION-PACKET-IMAGE.
 def completeActionImage (packet : CompleteAction X Y) (source : X.toAtlas.Element) :
@@ -47,6 +43,17 @@ def withCompleteAction {Result : Sort*} (packet : CompleteAction X Y)
       (∀ source, normalizedObject action.object source = packet.morphism.mapObject source) →
       (∀ source, actionAcceptedImage action source = completeActionImage packet source) → Result) : Result :=
   useAction packet.action packet.objects (fun _ => rfl)
+
+-- ALIGN: ATLAS-COMPLETE-COMPOSITE-ELIMINATION.
+def withCompleteCompositeActions {MiddleOwner : Type} {M : AtlasAllocation MiddleOwner}
+    {Result : Sort*} (second : CompleteAction M Y) (first : CompleteAction X M)
+    (useActions : (secondAction : PrimitiveAtlasMorphism M.toAtlas Y.toAtlas) →
+      (firstAction : PrimitiveAtlasMorphism X.toAtlas M.toAtlas) →
+      (∀ source, actionAcceptedImage secondAction source = completeActionImage second source) →
+      (∀ source, actionAcceptedImage firstAction source = completeActionImage first source) →
+      (∀ source, actionAcceptedImage (PrimitiveAtlasMorphism.comp secondAction firstAction) source =
+        completeActionImage (composeCompleteActions second first) source) → Result) : Result :=
+  useActions second.action first.action (fun _ => rfl) (fun _ => rfl) (fun _ => rfl)
 
 -- ALIGN: ATLAS-COMPLETE-PRIMITIVE-IMAGE.
 theorem completePrimitiveImage (action : PrimitiveAtlasMorphism X.toAtlas Y.toAtlas)
@@ -74,6 +81,40 @@ def withDataAction {Result : Sort*} (morphism : Morphism X.toAtlas Y.toAtlas)
       (∀ source, actionAcceptedImage action source = morphism.acceptedImage source) → Result) : Result :=
   withCompleteAction (completeAction morphism) fun action objects images =>
     useAction action objects fun source => (images source).trans (completeActionImage_interpretation morphism source)
+
+-- ALIGN: ATLAS-COMPOSITE-DATA-ACTION-ELIMINATION.
+def withCompositeDataActions {MiddleOwner : Type} {M : AtlasAllocation MiddleOwner}
+    {Result : Sort*} (second : Morphism M.toAtlas Y.toAtlas) (first : Morphism X.toAtlas M.toAtlas)
+    (useActions : (secondAction : PrimitiveAtlasMorphism M.toAtlas Y.toAtlas) →
+      (firstAction : PrimitiveAtlasMorphism X.toAtlas M.toAtlas) →
+      (∀ source, actionAcceptedImage secondAction source = second.acceptedImage source) →
+      (∀ source, actionAcceptedImage firstAction source = first.acceptedImage source) →
+      (∀ source, actionAcceptedImage (PrimitiveAtlasMorphism.comp secondAction firstAction) source =
+        acceptedImage (.composite second first) source) → Result) : Result :=
+  withCompleteCompositeActions (completeAction second) (completeAction first)
+    fun secondAction firstAction secondImages firstImages compositeImages =>
+      useActions secondAction firstAction
+        (fun source => (secondImages source).trans (completeActionImage_interpretation second source))
+        (fun source => (firstImages source).trans (completeActionImage_interpretation first source))
+        (fun source => (compositeImages source).trans (by
+          rw [← completeCompositeActions]
+          exact completeActionImage_interpretation (.composite second first) source))
+
+/-- The identity node retains the same allocated owner and entire insertion,
+including its inverse, as that owner's identity action. -/
+theorem identityDataImage (morphism : Morphism X.toAtlas X.toAtlas)
+    (identity : morphism.isIdentity = true) (source : X.toAtlas.Element) :
+    morphism.acceptedImage source = actionAcceptedImage (PrimitiveAtlasMorphism.identity X.toAtlas) source := by
+  cases morphism <;> simp_all [Morphism.isIdentity]
+  exact (accepted_normalized_action_image (.identity : Morphism X.toAtlas X.toAtlas) source).symm
+
+-- ALIGN: ATLAS-IDENTITY-DATA-ACTION-ELIMINATION.
+def withIdentityDataAction {Result : Sort*} (morphism : Morphism X.toAtlas X.toAtlas)
+    (identity : morphism.isIdentity = true)
+    (useOwner : (owner : AtlasAllocation SourceOwner) → owner = X →
+      (∀ source, morphism.acceptedImage source =
+        actionAcceptedImage (PrimitiveAtlasMorphism.identity X.toAtlas) source) → Result) : Result :=
+  useOwner X rfl (identityDataImage morphism identity)
 
 theorem withDataAction_retains {Result : Sort*} (morphism : Morphism X.toAtlas Y.toAtlas)
     (useAction : (action : PrimitiveAtlasMorphism X.toAtlas Y.toAtlas) →

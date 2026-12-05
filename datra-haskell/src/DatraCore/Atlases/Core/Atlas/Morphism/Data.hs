@@ -1,6 +1,7 @@
 {-# LANGUAGE CPP #-}
 {-# LANGUAGE GADTs #-}
 {-# LANGUAGE RankNTypes #-}
+{-# LANGUAGE ScopedTypeVariables #-}
 {-# LANGUAGE TypeFamilies #-}
 #include "../../../../LiquidPlugin.h"
 {-@ LIQUID "--reflection" @-}
@@ -13,19 +14,21 @@ module Atlas.Morphism.Data
   ( AtlasMorphism, AtlasHom, AtlasMorphismImage
   , mapAtlasMorphismData, mapAtlasHomData, ownedMorphismImage, withAtlasMorphismImage
   , mapAtlasMorphismActionData, primitiveMorphismDataImage, primitiveMorphismDataAgrees
-  , morphismSourceWitnessAgrees, withAtlasMorphismDataAction
+  , morphismSourceWitnessAgrees, withAtlasMorphismDataAction, withCompositeAtlasMorphismDataActions, withIdentityAtlasMorphismDataAction
   , materializedImageSource, materializedImageObject
   , materializedImageSourceOwner, materializedImageTargetOwner
   ) where
 
 import Atlas.Morphism
-  ( AtlasMorphismAction, atlasMorphismSource, atlasMorphismTarget, mapAtlasMorphismActionElement )
+  ( AtlasMorphismAction, atlasMorphismSource, atlasMorphismTarget, mapAtlasMorphismActionElement, composeAtlasMorphismActions, identityAtlasMorphismAction )
+import Atlas.Internal (Atlas)
 import Atlas.Morphism.ActionData (mapAtlasMorphismActionData)
 import Atlas.Morphism.Complete
   ( completeAtlasMorphismAction, completeMorphismSyntax, mapCompleteAtlasMorphismData
-  , withCompleteAtlasMorphismAction, completePrimitiveMorphismDataAgrees )
+  , withCompleteAtlasMorphismAction, completePrimitiveMorphismDataAgrees
+  , completeCompositeMorphismActions, withCompleteCompositeActions )
 import Atlas.Morphism.Internal
-  ( AtlasMorphism (..), AtlasHom, AtlasMorphismImage, ownedMorphismImage, withAtlasMorphismImage
+  ( AtlasMorphism (..), AtlasHom, AtlasMorphismImage, identityAtlasMorphism, composeAtlasMorphisms, ownedMorphismImage, withAtlasMorphismImage
   , mapAtlasMorphismObject, morphismSourceOwner, morphismTargetOwner
   , materializedImageSource, materializedImageObject
   , materializedImageSourceOwner, materializedImageTargetOwner )
@@ -124,6 +127,88 @@ withAtlasMorphismDataAction :: AtlasMorphism sa ta ss ts sd td
 withAtlasMorphismDataAction morphism useAction =
   withCompleteAtlasMorphismAction (completeAtlasMorphismAction morphism) $ \action objects images ->
     useAction action objects (\source -> images source `seq` mapAtlasMorphismData morphism source `seq` ())
+
+-- | Recover the actual owner of an identity node with its complete data image.
+-- ALIGN: ATLAS-IDENTITY-DATA-ACTION-ELIMINATION.
+{-@ withIdentityAtlasMorphismDataAction :: forall <p :: result -> Bool>.
+      morphism:{AtlasMorphism a a s s d d | morphismIsIdentity morphism}
+      -> (forall o f. owner:{Atlas a s d o f |
+             atlasOwner owner == morphismSourceOwner morphism && atlasOwner owner == morphismTargetOwner morphism}
+           -> (forall object. source:{PageElement s object | MorphismSourceValid morphism source}
+                -> {mapAtlasMorphismData morphism source == mapAtlasMorphismActionData (identityAtlasMorphismAction owner) source})
+           -> result<p>)
+      -> result<p> @-}
+withIdentityAtlasMorphismDataAction :: AtlasMorphism a a s s d d
+  -> (forall o f. Atlas a s d o f -> (forall object. PageElement s object -> ()) -> result)
+  -> result
+withIdentityAtlasMorphismDataAction (IdentityAtlasMorphism owner) useOwner =
+  identityAtlasMorphism owner `seq`
+  useOwner owner (identityMorphismDataAgrees owner)
+withIdentityAtlasMorphismDataAction (PrimitiveAtlasMorphism action) useOwner =
+  useOwner (atlasMorphismSource action) (\_ -> ())
+withIdentityAtlasMorphismDataAction morphism@(CompositeAtlasMorphism _ _) useOwner =
+  withAtlasMorphismDataAction morphism (\action _ _ -> useOwner (atlasMorphismSource action) (\_ -> ()))
+
+{-@ identityMorphismDataAgrees :: owner:Atlas a s d o f
+      -> source:{PageElement s object | MorphismSourceValid (identityAtlasMorphism owner) source}
+      -> {mapAtlasMorphismData (identityAtlasMorphism owner) source
+           == mapAtlasMorphismActionData (identityAtlasMorphismAction owner) source} @-}
+identityMorphismDataAgrees :: forall a s d o f object. Atlas a s d o f -> PageElement s object -> ()
+identityMorphismDataAgrees owner source =
+  let morphism :: AtlasMorphism a a s s d d
+      morphism = identityAtlasMorphism owner
+  in atlasWitnessOwnerAgrees (atlasMorphismSourceWitness morphism) owner source `seq`
+     mapAtlasMorphismData morphism source `seq` ()
+
+-- | The composite and its factors use the retained actions supplied here.
+-- ALIGN: ATLAS-COMPOSITE-DATA-ACTION-ELIMINATION.
+{-@ withCompositeAtlasMorphismDataActions :: forall <p :: result -> Bool>.
+      second:{AtlasMorphism ma ta ms ts md td | morphismOwnersCompatible second}
+      -> first:{AtlasMorphism sa ma ss ms sd md | morphismOwnersCompatible first
+           && morphismTargetOwner first == morphismSourceOwner second}
+      -> (forall n m mo mf to tf so sf mo2 mf2.
+           secondAction:{AtlasMorphismAction n ma ta ms ts md td mo mf to tf |
+             atlasOwner (atlasMorphismSource secondAction) == morphismSourceOwner second
+             && atlasOwner (atlasMorphismTarget secondAction) == morphismTargetOwner second}
+           -> firstAction:{AtlasMorphismAction m sa ma ss ms sd md so sf mo2 mf2 |
+             atlasOwner (atlasMorphismSource firstAction) == morphismSourceOwner first
+             && atlasOwner (atlasMorphismTarget firstAction) == morphismTargetOwner first}
+           -> (forall object. source:{PageElement ms object |
+                atlasWitnessElementValid (atlasMorphismSourceWitness second) source}
+                -> {mapAtlasMorphismActionData secondAction source == mapAtlasMorphismData second source})
+           -> (forall object. source:{PageElement ss object |
+                atlasWitnessElementValid (atlasMorphismSourceWitness first) source}
+                -> {mapAtlasMorphismActionData firstAction source == mapAtlasMorphismData first source})
+           -> (forall object. source:{PageElement ss object |
+                atlasWitnessElementValid (atlasMorphismSourceWitness first) source}
+                -> {mapAtlasMorphismActionData (composeAtlasMorphismActions secondAction firstAction) source
+                     == mapAtlasMorphismData (composeAtlasMorphisms second first) source})
+           -> result<p>)
+      -> result<p> @-}
+withCompositeAtlasMorphismDataActions :: forall ma ta ms ts md td sa ss sd result.
+     AtlasMorphism ma ta ms ts md td
+  -> AtlasMorphism sa ma ss ms sd md
+  -> (forall n m mo mf to tf so sf mo2 mf2.
+        AtlasMorphismAction n ma ta ms ts md td mo mf to tf
+        -> AtlasMorphismAction m sa ma ss ms sd md so sf mo2 mf2
+        -> (forall object. PageElement ms object -> ())
+        -> (forall object. PageElement ss object -> ())
+        -> (forall object. PageElement ss object -> ()) -> result)
+  -> result
+withCompositeAtlasMorphismDataActions second first useActions =
+  completeCompositeMorphismActions second first `seq`
+  withCompleteCompositeActions (completeAtlasMorphismAction second) (completeAtlasMorphismAction first)
+    (\secondAction firstAction secondImages firstImages compositeImages ->
+      useActions secondAction firstAction
+        (\source -> secondImages source `seq` mapAtlasMorphismData second source `seq` ())
+        (\source -> firstImages source `seq` mapAtlasMorphismData first source `seq` ())
+        (\source ->
+          let composite :: AtlasMorphism sa ta ss ts sd td
+              composite = composeAtlasMorphisms second first
+              firstOwner = atlasMorphismSource firstAction
+          in atlasWitnessOwnerAgrees (atlasMorphismSourceWitness first) firstOwner source `seq`
+             atlasWitnessOwnerAgrees (atlasMorphismSourceWitness composite) firstOwner source `seq`
+             compositeImages source `seq` mapAtlasMorphismData composite source `seq` ()))
 
 -- ALIGN: ATLASHOM-DATA-INTERPRETATION.
 -- ALIGN: ATLASHOM-DATA-IMAGE-EXACT.

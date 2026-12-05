@@ -188,6 +188,7 @@ library
         Atlas.Morphism.NormalizedData
         Atlas.Morphism.Index
         Atlas.Materialization
+        Atlas.Materialization.Composition
         Atlas.Witness
         Atlas.Presheaf
         AtlasExtent
@@ -231,6 +232,7 @@ library
         AtlasTransversal.Image.Application
         AtlasTransversal.Image.Evaluation
         AtlasTransversal.Image.Materialized
+        AtlasTransversal.Image.Symbolic
         AtlasTransversal.Image.Normalization
         AtlasTransversal.Image.Payload
         AtlasTransversalMap

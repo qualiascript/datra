@@ -9061,7 +9061,7 @@
     },
     {
       "id": "ATLAS-COMPLETE-ACTION-PACKET",
-      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Atlas/Morphism/Complete.hs",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Atlas/Morphism/Internal.hs",
       "haskell_declaration": "completeAtlasMorphismAction",
       "lean_namespace": "Datra.Executable.Atlas.Morphism",
       "lean_declaration": "completeAction"
@@ -9198,6 +9198,160 @@
       "haskell_declaration": "materializedTransversalImageNormalizedOutput",
       "lean_namespace": "Datra.Executable.Atlas",
       "lean_declaration": "materializedTransversalImage_normalizedOutput"
+    },
+    {
+      "id": "ATLAS-COMPLETE-PACKET-COMPOSITION",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Atlas/Morphism/Internal.hs",
+      "haskell_declaration": "composeCompleteAtlasMorphismActions",
+      "lean_namespace": "Datra.Executable.Atlas.Morphism",
+      "lean_declaration": "composeCompleteActions"
+    },
+    {
+      "id": "ATLAS-COMPLETE-COMPOSITE-ACTIONS",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Atlas/Morphism/Complete.hs",
+      "haskell_declaration": "completeCompositeMorphismActions",
+      "lean_namespace": "Datra.Executable.Atlas.Morphism",
+      "lean_declaration": "completeCompositeActions"
+    },
+    {
+      "id": "ATLAS-COMPLETE-COMPOSITE-ELIMINATION",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Atlas/Morphism/Complete.hs",
+      "haskell_declaration": "withCompleteCompositeActions",
+      "lean_namespace": "Datra.Executable.Atlas.Morphism",
+      "lean_declaration": "withCompleteCompositeActions"
+    },
+    {
+      "id": "ATLAS-COMPOSITE-DATA-ACTION-ELIMINATION",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Atlas/Morphism/Data.hs",
+      "haskell_declaration": "withCompositeAtlasMorphismDataActions",
+      "lean_namespace": "Datra.Executable.Atlas.Morphism",
+      "lean_declaration": "withCompositeDataActions"
+    },
+    {
+      "id": "ATLAS-TRANSVERSAL-IMAGE-VALIDITY",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransversal/Image/Payload.hs",
+      "haskell_declaration": "transversalImageValid",
+      "lean_namespace": "Datra.Executable.Atlas",
+      "lean_declaration": "rawTransversalImageValid"
+    },
+    {
+      "id": "ATLAS-MATERIALIZED-TRANSVERSAL-IMAGE-VALIDITY",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransversal/Image/Materialized.hs",
+      "haskell_declaration": "materializedTransversalImageValid",
+      "lean_namespace": "Datra.Executable.Atlas",
+      "lean_declaration": "materializedTransversalImage_valid"
+    },
+    {
+      "id": "ATLAS-MATERIALIZED-TRANSVERSAL-IMAGE-MAP",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransversal/Image/Materialized.hs",
+      "haskell_declaration": "mapMaterializedTransversalImage",
+      "lean_namespace": "Datra.Executable.Atlas",
+      "lean_declaration": "mapMaterializedTransversalImage"
+    },
+    {
+      "id": "ATLAS-MATERIALIZED-COMPOSITE-TRANSVERSAL-IMAGE",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransversal/Image/Materialized.hs",
+      "haskell_declaration": "materializedCompositeTransversalImage",
+      "lean_namespace": "Datra.Executable.Atlas",
+      "lean_declaration": "materializedCompositeTransversalImage"
+    },
+    {
+      "id": "ATLASHOM-SYNTAX-SIZE",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Atlas/Morphism/Internal.hs",
+      "haskell_declaration": "atlasHomSize",
+      "lean_namespace": "Datra.Executable.AtlasHom",
+      "lean_declaration": "syntaxSize"
+    },
+    {
+      "id": "ATLASHOM-SYNTAX-ELIMINATION",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Atlas/Morphism/Internal.hs",
+      "haskell_declaration": "withAtlasHomSyntax",
+      "lean_namespace": "Datra.Executable.AtlasHom",
+      "lean_declaration": "withSyntax"
+    },
+    {
+      "id": "ATLAS-IDENTITY-DATA-ACTION-ELIMINATION",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Atlas/Morphism/Data.hs",
+      "haskell_declaration": "withIdentityAtlasMorphismDataAction",
+      "lean_namespace": "Datra.Executable.Atlas.Morphism",
+      "lean_declaration": "withIdentityDataAction"
+    },
+    {
+      "id": "ATLAS-MATERIALIZED-IDENTITY-TRANSVERSAL-IMAGE",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransversal/Image/Materialized.hs",
+      "haskell_declaration": "materializedIdentityTransversalImage",
+      "lean_namespace": "Datra.Executable.Atlas",
+      "lean_declaration": "materializedIdentityTransversalImage"
+    },
+    {
+      "id": "ATLASHOM-RAW-COMPOSITE-MATERIALIZATION",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Atlas/Materialization/Composition.hs",
+      "haskell_declaration": "materializedHomComposition",
+      "lean_namespace": "Datra.Executable.AtlasHom",
+      "lean_declaration": "materialize_composite"
+    },
+    {
+      "id": "ATLASHOM-COMPOSITION-ELIMINATION",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Atlas/Materialization/Composition.hs",
+      "haskell_declaration": "withAtlasHomComposition",
+      "lean_namespace": "Datra.Executable.AtlasHom",
+      "lean_declaration": "withComposition"
+    },
+    {
+      "id": "ATLASHOM-IDENTITY-LEFT-SYNTAX",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Atlas/Materialization/Composition.hs",
+      "haskell_declaration": "symbolicIdentityLeft",
+      "lean_namespace": "Datra.Executable.AtlasHom",
+      "lean_declaration": "composeAtlasHoms_left_identity"
+    },
+    {
+      "id": "ATLASHOM-IDENTITY-RIGHT-SYNTAX",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Atlas/Materialization/Composition.hs",
+      "haskell_declaration": "symbolicIdentityRight",
+      "lean_namespace": "Datra.Executable.AtlasHom",
+      "lean_declaration": "composeAtlasHoms_right_nonidentity"
+    },
+    {
+      "id": "ATLASHOM-IDENTITY-TARGET-WITNESS",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Atlas/Materialization/Composition.hs",
+      "haskell_declaration": "symbolicIdentityTarget",
+      "lean_namespace": "Datra.Executable.AtlasHom",
+      "lean_declaration": "targetEvidence_identity"
+    },
+    {
+      "id": "ATLASHOM-COMPOSITE-TARGET-WITNESS",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Atlas/Materialization/Composition.hs",
+      "haskell_declaration": "symbolicCompositeTarget",
+      "lean_namespace": "Datra.Executable.AtlasHom",
+      "lean_declaration": "targetEvidence_composite"
+    },
+    {
+      "id": "ATLASHOM-IDENTITY-WITH-EQUALITY",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Atlas/Materialization/Composition.hs",
+      "haskell_declaration": "identityHomWithEquality",
+      "lean_namespace": "Datra.Executable.AtlasHom",
+      "lean_declaration": "identityWithEquality"
+    },
+    {
+      "id": "ATLASHOM-IDENTITY-NODE",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Atlas/Materialization/Composition.hs",
+      "haskell_declaration": "homIdentityNode",
+      "lean_namespace": "Datra.Executable.AtlasHom",
+      "lean_declaration": "identityNode"
+    },
+    {
+      "id": "ATLAS-MATERIALIZED-TRANSVERSAL-IMAGE-OWNERS",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransversal/Image/Materialized.hs",
+      "haskell_declaration": "materializedTransversalImageOwners",
+      "lean_namespace": "Datra.Executable.Atlas",
+      "lean_declaration": "materializedTransversalImageOwners"
+    },
+    {
+      "id": "ATLASHOM-COMPOSITE-TRANSVERSAL-IMAGE",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransversal/Image/Symbolic.hs",
+      "haskell_declaration": "symbolicCompositeTransversalImage",
+      "lean_namespace": "Datra.Executable.Atlas.Transversal",
+      "lean_declaration": "symbolicCompositeTransversalImage"
     }
   ],
   "modules": [
@@ -9321,6 +9475,7 @@
         "AtlasMorphismImage",
         "AtlasMorphism",
         "AtlasHom",
+        "CompleteAtlasMorphismAction",
         "IdentityFirstProof",
         "IdentitySecondProof"
       ],
@@ -9338,6 +9493,10 @@
         "homSourceOwner",
         "homTargetOwner",
         "mapAtlasMorphismObject",
+        "completeMorphismSyntax",
+        "identityCompleteAction",
+        "composeCompleteAtlasMorphismActions",
+        "completeAtlasMorphismAction",
         "symbolicHomSourceOwner",
         "symbolicHomTargetOwner",
         "mapSymbolicHomElement",
@@ -9348,14 +9507,19 @@
       ],
       "refinements": [
         "withAtlasMorphismImage",
+        "atlasHomSize",
+        "withAtlasHomSyntax",
         "identityAtlasHom",
         "composeAtlasHoms",
         "atlasHomFor",
         "atlasMorphismTargetWitness",
         "atlasMorphismTargetWitnessFor",
         "targetAtlasWitness",
+        "completeMorphismSyntax",
+        "identityCompleteAction",
+        "composeCompleteAtlasMorphismActions",
+        "completeAtlasMorphismAction",
         "withAtlasMorphismAction",
-        "withIdentityAtlasMorphismAction",
         "atlasMorphismSourceWitness",
         "atlasMorphismSourceWitnessFor",
         "sourceAtlasWitness",
@@ -9412,6 +9576,7 @@
         "identityHomMorphism"
       ],
       "measures": [
+        "atlasHomSize",
         "morphismOwnersCompatible",
         "symbolicHomCompatible",
         "morphismIsIdentity",
@@ -13738,6 +13903,9 @@
         "primitiveMorphismDataImage",
         "primitiveMorphismDataAgrees",
         "withAtlasMorphismDataAction",
+        "withIdentityAtlasMorphismDataAction",
+        "identityMorphismDataAgrees",
+        "withCompositeAtlasMorphismDataActions",
         "mapAtlasHomData"
       ],
       "variances": [],
@@ -14342,30 +14510,23 @@
       "module": "Atlas.Morphism.Complete",
       "lean_target": "Datra.Executable.Atlas.Morphism",
       "coverage": "aligned",
-      "types": [
-        "CompleteAtlasMorphismAction"
-      ],
+      "types": [],
       "aliases": [],
       "reflected": [
-        "completeMorphismSyntax",
-        "primitiveCompleteAction",
-        "primitiveCompletePacket",
         "mapCompleteAtlasMorphismData"
       ],
-      "opaque_reflected": [
-        "completeAtlasMorphismAction"
-      ],
+      "opaque_reflected": [],
       "measures": [],
       "predicates": [],
       "refinement_aliases": [],
       "embeddings": [],
       "refinements": [
-        "completeMorphismSyntax",
-        "primitiveCompleteObjects",
-        "completeAtlasMorphismAction",
         "mapCompleteAtlasMorphismData",
         "withCompleteAtlasMorphismAction",
-        "completePrimitiveMorphismDataAgrees"
+        "completePrimitiveMorphismDataAgrees",
+        "completeCompositeMorphismActions",
+        "withCompleteCompositeActions",
+        "composedCompleteImageAgrees"
       ]
     },
     {
@@ -14396,6 +14557,7 @@
       ],
       "aliases": [],
       "reflected": [
+        "transversalImageValid",
         "normalizeTransversalImage",
         "transversalImageIdentity",
         "transversalImageWitnessCovers",
@@ -14483,7 +14645,9 @@
       "module": "AtlasTransversal.Image.Materialized",
       "lean_target": "Datra.Executable.Atlas",
       "coverage": "partial",
-      "reflected": [],
+      "reflected": [
+        "mapMaterializedTransversalImage"
+      ],
       "opaque_reflected": [],
       "types": [],
       "aliases": [],
@@ -14497,7 +14661,77 @@
         "materializedTransversalImageNormalizedInput",
         "normalizedInputWithAction",
         "materializedTransversalImageNormalizedOutput",
-        "normalizedImagePayload"
+        "normalizedImagePayload",
+        "materializedTransversalImageValid",
+        "validImageWithAction",
+        "mapMaterializedTransversalImage",
+        "materializedTransversalImageOwners",
+        "materializedIdentityTransversalImage",
+        "identityImageWithOwner",
+        "materializedCompositeTransversalImage",
+        "compositeImageWithActions"
+      ]
+    },
+    {
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Atlas/Materialization/Composition.hs",
+      "module": "Atlas.Materialization.Composition",
+      "coverage": "aligned",
+      "types": [],
+      "reflected": [
+        "identityHomWithEquality"
+      ],
+      "aliases": [],
+      "predicates": [
+        "RawHomComposition"
+      ],
+      "refinement_aliases": [],
+      "embeddings": [
+        "AtlasEquality * as TypeEquality"
+      ],
+      "refinements": [
+        "materializedHomComposition",
+        "identityHomWithEquality",
+        "withAtlasHomComposition",
+        "symbolicHomReassociate",
+        "symbolicIdentityLeft",
+        "symbolicIdentityRight",
+        "symbolicIdentityTarget",
+        "symbolicCompositeTarget"
+      ],
+      "lean_target": "Datra.Executable.AtlasHom",
+      "opaque_reflected": [],
+      "measures": [
+        "homIdentityNode"
+      ]
+    },
+    {
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransversal/Image/Symbolic.hs",
+      "module": "AtlasTransversal.Image.Symbolic",
+      "lean_target": "Datra.Executable.Atlas.Transversal",
+      "coverage": "partial",
+      "reflected": [],
+      "opaque_reflected": [],
+      "types": [
+        "IdentityFirstImageProof",
+        "IdentitySecondImageProof"
+      ],
+      "aliases": [],
+      "measures": [],
+      "predicates": [],
+      "refinement_aliases": [
+        "IdentityFirstImageLaw",
+        "IdentitySecondImageLaw"
+      ],
+      "embeddings": [],
+      "refinements": [
+        "symbolicCompositeTransversalImage",
+        "reassociatedImage",
+        "identityFirstImage",
+        "rawIdentityFirstImage",
+        "identitySecondImage",
+        "rawIdentitySecondImage",
+        "boxedNormalizedInput",
+        "boxedNormalizedOutput"
       ]
     }
   ],

@@ -3252,6 +3252,196 @@ IMAGE_DATA_PUBLIC_GUARDS = {
 }
 
 
+COMPOSITION_CASES_PUBLIC_SOURCE = r"""
+{-# LANGUAGE CPP #-}
+{-# LANGUAGE RankNTypes #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--higherorder" @-}
+module CompositionCasesPublicGuard where
+import Atlas (AtlasHom, composeAtlasHoms)
+import Atlas.Materialization (AtlasEquality, atlasHomSize)
+import Atlas.Materialization.Composition
+
+{-@ observedCompositionCases :: claim:Bool ->
+      first:AtlasHom source middle -> second:AtlasHom middle target
+      -> (equality:{AtlasEquality source middle | first == identityHomWithEquality equality
+           && not (homIdentityNode second)} -> {claim})
+      -> (equality:{AtlasEquality middle target | second == identityHomWithEquality equality} -> {claim})
+      -> (equation:{RawHomComposition (composeAtlasHoms second first) second first} -> {claim})
+      -> (forall inner.
+           step:{AtlasHom inner middle | atlasHomSize step < atlasHomSize first}
+           -> start:{AtlasHom source inner | atlasHomSize start < atlasHomSize first
+                && RawHomComposition first step start
+                && RawHomComposition (composeAtlasHoms second first) (composeAtlasHoms second step) start}
+           -> {claim})
+      -> {claim} @-}
+observedCompositionCases :: Bool -> AtlasHom source middle -> AtlasHom middle target
+  -> (AtlasEquality source middle -> ()) -> (AtlasEquality middle target -> ())
+  -> (() -> ())
+  -> (forall inner. AtlasHom inner middle -> AtlasHom source inner -> ()) -> ()
+observedCompositionCases _ = withAtlasHomComposition
+"""
+
+COMPOSITION_CASES_PUBLIC_GUARDS = {
+    "symbolic composition cases retains the first identity equation": public_observation_guard(
+        COMPOSITION_CASES_PUBLIC_SOURCE, "observedCompositionCases", 'first == identityHomWithEquality equality', 'first /= identityHomWithEquality equality'),
+    "symbolic composition cases retains the second identity equation": public_observation_guard(
+        COMPOSITION_CASES_PUBLIC_SOURCE, "observedCompositionCases", 'second == identityHomWithEquality equality', 'second /= identityHomWithEquality equality'),
+    "symbolic composition cases uses the actual identity branch priority": public_observation_guard(
+        COMPOSITION_CASES_PUBLIC_SOURCE, "observedCompositionCases", 'not (homIdentityNode second)', 'homIdentityNode second'),
+    "symbolic composition cases retains the plain composite equation": public_observation_guard(
+        COMPOSITION_CASES_PUBLIC_SOURCE, "observedCompositionCases", 'RawHomComposition (composeAtlasHoms second first) second first', 'not (RawHomComposition (composeAtlasHoms second first) second first)'),
+    "symbolic composition cases retains the original composite equation": public_observation_guard(
+        COMPOSITION_CASES_PUBLIC_SOURCE, "observedCompositionCases", 'RawHomComposition first step start', 'not (RawHomComposition first step start)'),
+    "symbolic composition cases retains the reassociation equation": public_observation_guard(
+        COMPOSITION_CASES_PUBLIC_SOURCE, "observedCompositionCases", 'RawHomComposition (composeAtlasHoms second first) (composeAtlasHoms second step) start', 'not (RawHomComposition (composeAtlasHoms second first) (composeAtlasHoms second step) start)'),
+    "symbolic composition cases retains strict step descent": public_observation_guard(
+        COMPOSITION_CASES_PUBLIC_SOURCE, "observedCompositionCases", 'atlasHomSize step < atlasHomSize first', 'atlasHomSize step > atlasHomSize first'),
+    "symbolic composition cases retains strict start descent": public_observation_guard(
+        COMPOSITION_CASES_PUBLIC_SOURCE, "observedCompositionCases", 'atlasHomSize start < atlasHomSize first', 'atlasHomSize start > atlasHomSize first'),
+    "symbolic composition cases requires proved callbacks": public_observation_guard(
+        COMPOSITION_CASES_PUBLIC_SOURCE, "observedCompositionCases", '-> {claim})', '-> {True})'),
+    "symbolic composition cases retains the callback result": public_observation_guard(
+        COMPOSITION_CASES_PUBLIC_SOURCE, "observedCompositionCases", '-> {claim} @-}', '-> {not claim} @-}'),
+}
+
+
+SYNTAX_IDENTITY_PUBLIC_SOURCE = r"""
+{-# LANGUAGE CPP #-}
+{-# LANGUAGE RankNTypes #-}
+{-# LANGUAGE TypeFamilies #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--higherorder" @-}
+module SyntaxIdentityPublicGuard where
+import Atlas (Atlas)
+import Atlas.Morphism (identityAtlasMorphismAction)
+import Atlas.Morphism.Data
+import Atlas.Materialization
+import Atlas.Materialization.Composition
+import Atlas.Witness
+import PageElements.Structure (PageElement)
+
+{-@ observedIdentityImage :: morphism:{AtlasMorphism a a s s d d | morphismIsIdentity morphism}
+      -> source:{PageElement s object | MorphismSourceValid morphism source}
+      -> {image:AtlasMorphismImage a a s s d d object | image == mapAtlasMorphismData morphism source} @-}
+observedIdentityImage :: AtlasMorphism a a s s d d -> PageElement s object -> AtlasMorphismImage a a s s d d object
+observedIdentityImage morphism source = withIdentityAtlasMorphismDataAction morphism
+  (\owner images -> atlasWitnessOwnerAgrees (atlasMorphismSourceWitness morphism) owner source `seq`
+    images source `seq` mapAtlasMorphismActionData (identityAtlasMorphismAction owner) source)
+
+{-@ observedIdentityOwner :: morphism:{AtlasMorphism a a s s d d | morphismIsIdentity morphism}
+      -> {owner:AtlasOwner | owner == morphismSourceOwner morphism && owner == morphismTargetOwner morphism} @-}
+observedIdentityOwner :: AtlasMorphism a a s s d d -> AtlasOwner
+observedIdentityOwner morphism = withIdentityAtlasMorphismDataAction morphism (\owner _ -> atlasOwner owner)
+
+{-@ observedIdentityResult :: claim:Bool -> morphism:{AtlasMorphism a a s s d d | morphismIsIdentity morphism}
+      -> (forall o f. owner:Atlas a s d o f -> {claim}) -> {claim} @-}
+observedIdentityResult :: Bool -> AtlasMorphism a a s s d d -> (forall o f. Atlas a s d o f -> ()) -> ()
+observedIdentityResult _ morphism prove = withIdentityAtlasMorphismDataAction morphism (\owner _ -> prove owner)
+
+{-@ observedSyntaxSize :: AtlasHom source target -> {size:Integer | size > 0} @-}
+observedSyntaxSize :: AtlasHom source target -> Integer
+observedSyntaxSize = atlasHomSize
+
+{-@ observedSyntaxDescent :: hom:AtlasHom source target -> {smaller:Bool | smaller} @-}
+observedSyntaxDescent :: AtlasHom source target -> Bool
+observedSyntaxDescent hom = withAtlasHomSyntax hom (\_ -> True) (\_ -> True)
+  (\second first -> atlasHomSize second < atlasHomSize hom && atlasHomSize first < atlasHomSize hom)
+
+{-@ observedSyntaxResult :: claim:Bool -> hom:AtlasHom source target
+      -> (AtlasEquality source target -> {claim})
+      -> (AtlasMorphism (AtlasObjectAtlasScope source) (AtlasObjectAtlasScope target)
+             (AtlasObjectPaginationScope source) (AtlasObjectPaginationScope target)
+             (AtlasObjectCellData source) (AtlasObjectCellData target) -> {claim})
+      -> (forall middle. AtlasHom middle target -> AtlasHom source middle -> {claim})
+      -> {claim} @-}
+observedSyntaxResult :: Bool -> AtlasHom source target -> (AtlasEquality source target -> ())
+  -> (AtlasMorphism (AtlasObjectAtlasScope source) (AtlasObjectAtlasScope target)
+        (AtlasObjectPaginationScope source) (AtlasObjectPaginationScope target)
+        (AtlasObjectCellData source) (AtlasObjectCellData target) -> ())
+  -> (forall middle. AtlasHom middle target -> AtlasHom source middle -> ()) -> ()
+observedSyntaxResult _ = withAtlasHomSyntax
+
+
+{-@ observedSyntaxMaterialization :: claim:Bool -> witness:AtlasWitness source -> hom:AtlasHom source target
+      -> (AtlasEquality source target -> {claim})
+      -> (morphism:AtlasMorphism (AtlasObjectAtlasScope source) (AtlasObjectAtlasScope target)
+           (AtlasObjectPaginationScope source) (AtlasObjectPaginationScope target)
+           (AtlasObjectCellData source) (AtlasObjectCellData target)
+           -> agrees:{materializeAtlasHom witness hom == morphism} -> {claim})
+      -> (forall middle. second:AtlasHom middle target -> first:AtlasHom source middle
+           -> agrees:{materializeAtlasHom witness hom == composeAtlasMorphisms
+                (materializeAtlasHom (targetAtlasWitness witness first) second) (materializeAtlasHom witness first)}
+           -> {claim})
+      -> {claim} @-}
+observedSyntaxMaterialization :: Bool -> AtlasWitness source -> AtlasHom source target
+  -> (AtlasEquality source target -> ())
+  -> (AtlasMorphism (AtlasObjectAtlasScope source) (AtlasObjectAtlasScope target)
+        (AtlasObjectPaginationScope source) (AtlasObjectPaginationScope target)
+        (AtlasObjectCellData source) (AtlasObjectCellData target) -> () -> ())
+  -> (forall middle. AtlasHom middle target -> AtlasHom source middle -> () -> ()) -> ()
+observedSyntaxMaterialization _ witness hom useIdentity usePrimitive useComposite =
+  withAtlasHomSyntax hom useIdentity
+    (\morphism -> materializeAtlasHom witness hom `seq` usePrimitive morphism ())
+    (\second first -> materializedHomComposition witness second first `seq` useComposite second first ())
+
+{-@ observedSyntaxReconstruction :: witness:AtlasWitness source -> hom:AtlasHom source target
+      -> {morphism:AtlasMorphism (AtlasObjectAtlasScope source) (AtlasObjectAtlasScope target)
+           (AtlasObjectPaginationScope source) (AtlasObjectPaginationScope target)
+           (AtlasObjectCellData source) (AtlasObjectCellData target) |
+           morphism == materializeAtlasHom witness hom} @-}
+observedSyntaxReconstruction :: AtlasWitness source -> AtlasHom source target
+  -> AtlasMorphism (AtlasObjectAtlasScope source) (AtlasObjectAtlasScope target)
+       (AtlasObjectPaginationScope source) (AtlasObjectPaginationScope target)
+       (AtlasObjectCellData source) (AtlasObjectCellData target)
+observedSyntaxReconstruction witness hom = withAtlasHomSyntax hom
+  (\_ -> materializeAtlasHom witness hom)
+  (\morphism -> materializeAtlasHom witness hom `seq` morphism)
+  (\second first -> materializedHomComposition witness second first `seq`
+    composeAtlasMorphisms (materializeAtlasHom (targetAtlasWitness witness first) second)
+      (materializeAtlasHom witness first))
+
+"""
+
+SYNTAX_IDENTITY_PUBLIC_GUARDS = {
+    'symbolic syntax reconstruction retains the whole morphism': public_observation_guard(
+        SYNTAX_IDENTITY_PUBLIC_SOURCE, 'observedSyntaxReconstruction',
+        'morphism == materializeAtlasHom witness hom', 'morphism /= materializeAtlasHom witness hom'),
+    'symbolic syntax elimination retains primitive materialization': public_observation_guard(
+        SYNTAX_IDENTITY_PUBLIC_SOURCE, 'observedSyntaxMaterialization',
+        'materializeAtlasHom witness hom == morphism', 'materializeAtlasHom witness hom /= morphism'),
+    'symbolic syntax elimination retains composite materialization': public_observation_guard(
+        SYNTAX_IDENTITY_PUBLIC_SOURCE, 'observedSyntaxMaterialization',
+        'materializeAtlasHom witness hom == composeAtlasMorphisms', 'materializeAtlasHom witness hom /= composeAtlasMorphisms'),
+    'identity data elimination requires an identity node': public_observation_guard(
+        SYNTAX_IDENTITY_PUBLIC_SOURCE, 'observedIdentityImage', 'morphismIsIdentity morphism', 'True'),
+    'identity data elimination requires an owning source': public_observation_guard(
+        SYNTAX_IDENTITY_PUBLIC_SOURCE, 'observedIdentityImage', 'MorphismSourceValid morphism source', 'True'),
+    'identity data elimination retains the whole image': public_observation_guard(
+        SYNTAX_IDENTITY_PUBLIC_SOURCE, 'observedIdentityImage', 'image == mapAtlasMorphismData', 'image /= mapAtlasMorphismData'),
+    'identity data elimination retains its source owner': public_observation_guard(
+        SYNTAX_IDENTITY_PUBLIC_SOURCE, 'observedIdentityOwner', 'owner == morphismSourceOwner', 'owner /= morphismSourceOwner'),
+    'identity data elimination retains its target owner': public_observation_guard(
+        SYNTAX_IDENTITY_PUBLIC_SOURCE, 'observedIdentityOwner', 'owner == morphismTargetOwner', 'owner /= morphismTargetOwner'),
+    'identity data elimination requires a proved callback': public_observation_guard(
+        SYNTAX_IDENTITY_PUBLIC_SOURCE, 'observedIdentityResult', '-> {claim})', '-> {True})'),
+    'identity data elimination retains the callback result': public_observation_guard(
+        SYNTAX_IDENTITY_PUBLIC_SOURCE, 'observedIdentityResult', '-> {claim} @-}', '-> {not claim} @-}'),
+    'symbolic syntax size is positive': public_observation_guard(
+        SYNTAX_IDENTITY_PUBLIC_SOURCE, 'observedSyntaxSize', 'size > 0', 'size < 0'),
+    'symbolic syntax descent retains the second child bound': public_observation_guard(
+        SYNTAX_IDENTITY_PUBLIC_SOURCE, 'observedSyntaxDescent', 'atlasHomSize second < atlasHomSize hom', 'atlasHomSize second > atlasHomSize hom'),
+    'symbolic syntax descent retains the first child bound': public_observation_guard(
+        SYNTAX_IDENTITY_PUBLIC_SOURCE, 'observedSyntaxDescent', 'atlasHomSize first < atlasHomSize hom', 'atlasHomSize first > atlasHomSize hom'),
+    'symbolic syntax elimination requires proved callbacks': public_observation_guard(
+        SYNTAX_IDENTITY_PUBLIC_SOURCE, 'observedSyntaxResult', '-> {claim})', '-> {True})'),
+    'symbolic syntax elimination retains the callback result': public_observation_guard(
+        SYNTAX_IDENTITY_PUBLIC_SOURCE, 'observedSyntaxResult', '-> {claim} @-}', '-> {not claim} @-}'),
+}
+
+
 COMPLETE_IMAGE_PUBLIC_SOURCE = r"""
 {-# LANGUAGE CPP #-}
 {-# LANGUAGE RankNTypes #-}
@@ -3260,7 +3450,7 @@ COMPLETE_IMAGE_PUBLIC_SOURCE = r"""
 {-@ LIQUID "--reflection" @-}
 {-@ LIQUID "--higherorder" @-}
 module CompleteImagePublicGuard where
-import Atlas (mapAtlasMorphismObject)
+import Atlas (mapAtlasMorphismObject, composeAtlasMorphisms)
 import Atlas.Morphism
 import Atlas.Morphism.Complete
 import Atlas.Morphism.Data
@@ -3374,9 +3564,96 @@ observedMorphismResult :: AtlasMorphism sa ta ss ts sd td -> Bool
   -> (forall m so sf to tf. AtlasMorphismAction m sa ta ss ts sd td so sf to tf -> ()) -> ()
 observedMorphismResult morphism _ callback =
   withAtlasMorphismDataAction morphism (\action _ _ -> callback action)
+
+{-@ observedCompositePacket :: second:{AtlasMorphism ma ta ms ts md td | morphismOwnersCompatible second}
+      -> first:{AtlasMorphism sa ma ss ms sd md | morphismOwnersCompatible first
+           && morphismTargetOwner first == morphismSourceOwner second}
+      -> {packet:CompleteAtlasMorphismAction sa ta ss ts sd td |
+           packet == composeCompleteAtlasMorphismActions (completeAtlasMorphismAction second) (completeAtlasMorphismAction first)} @-}
+observedCompositePacket :: AtlasMorphism ma ta ms ts md td -> AtlasMorphism sa ma ss ms sd md
+  -> CompleteAtlasMorphismAction sa ta ss ts sd td
+observedCompositePacket second first =
+  completeCompositeMorphismActions second first `seq`
+  completeAtlasMorphismAction (composeAtlasMorphisms second first)
+
+{-@ observedCompositeImage :: second:{AtlasMorphism ma ta ms ts md td | morphismOwnersCompatible second}
+      -> first:{AtlasMorphism sa ma ss ms sd md | morphismOwnersCompatible first
+           && morphismTargetOwner first == morphismSourceOwner second}
+      -> source:{PageElement ss object | MorphismSourceValid first source}
+      -> {image:AtlasMorphismImage sa ta ss ts sd td object |
+           image == mapAtlasMorphismData (composeAtlasMorphisms second first) source} @-}
+observedCompositeImage :: AtlasMorphism ma ta ms ts md td -> AtlasMorphism sa ma ss ms sd md
+  -> PageElement ss object -> AtlasMorphismImage sa ta ss ts sd td object
+observedCompositeImage second first source =
+  withCompositeAtlasMorphismDataActions second first $ \secondAction firstAction _ _ compositeImages ->
+    atlasWitnessOwnerAgrees (atlasMorphismSourceWitness first) (atlasMorphismSource firstAction) source `seq`
+    compositeImages source `seq`
+    mapAtlasMorphismActionData (composeAtlasMorphismActions secondAction firstAction) source
+
+{-@ observedCompositeFirstImage :: second:{AtlasMorphism ma ta ms ts md td | morphismOwnersCompatible second}
+      -> first:{AtlasMorphism sa ma ss ms sd md | morphismOwnersCompatible first
+           && morphismTargetOwner first == morphismSourceOwner second}
+      -> source:{PageElement ss object | MorphismSourceValid first source}
+      -> {image:AtlasMorphismImage sa ma ss ms sd md object | image == mapAtlasMorphismData first source} @-}
+observedCompositeFirstImage :: AtlasMorphism ma ta ms ts md td -> AtlasMorphism sa ma ss ms sd md
+  -> PageElement ss object -> AtlasMorphismImage sa ma ss ms sd md object
+observedCompositeFirstImage second first source =
+  withCompositeAtlasMorphismDataActions second first $ \_ firstAction _ firstImages _ ->
+    atlasWitnessOwnerAgrees (atlasMorphismSourceWitness first) (atlasMorphismSource firstAction) source `seq`
+    firstImages source `seq` mapAtlasMorphismActionData firstAction source
+
+{-@ observedCompositeSecondImage :: second:{AtlasMorphism ma ta ms ts md td | morphismOwnersCompatible second}
+      -> first:{AtlasMorphism sa ma ss ms sd md | morphismOwnersCompatible first
+           && morphismTargetOwner first == morphismSourceOwner second}
+      -> source:{PageElement ms object | MorphismSourceValid second source}
+      -> {image:AtlasMorphismImage ma ta ms ts md td object | image == mapAtlasMorphismData second source} @-}
+observedCompositeSecondImage :: AtlasMorphism ma ta ms ts md td -> AtlasMorphism sa ma ss ms sd md
+  -> PageElement ms object -> AtlasMorphismImage ma ta ms ts md td object
+observedCompositeSecondImage second first source =
+  withCompositeAtlasMorphismDataActions second first $ \secondAction _ secondImages _ _ ->
+    atlasWitnessOwnerAgrees (atlasMorphismSourceWitness second) (atlasMorphismSource secondAction) source `seq`
+    secondImages source `seq` mapAtlasMorphismActionData secondAction source
+
+{-@ observedCompositeResult :: second:{AtlasMorphism ma ta ms ts md td | morphismOwnersCompatible second}
+      -> first:{AtlasMorphism sa ma ss ms sd md | morphismOwnersCompatible first
+           && morphismTargetOwner first == morphismSourceOwner second}
+      -> claim:Bool
+      -> (forall n m mo mf to tf so sf mo2 mf2.
+           AtlasMorphismAction n ma ta ms ts md td mo mf to tf
+           -> AtlasMorphismAction m sa ma ss ms sd md so sf mo2 mf2 -> {claim})
+      -> {claim} @-}
+observedCompositeResult :: AtlasMorphism ma ta ms ts md td -> AtlasMorphism sa ma ss ms sd md -> Bool
+  -> (forall n m mo mf to tf so sf mo2 mf2.
+        AtlasMorphismAction n ma ta ms ts md td mo mf to tf
+        -> AtlasMorphismAction m sa ma ss ms sd md so sf mo2 mf2 -> ()) -> ()
+observedCompositeResult second first _ callback =
+  withCompositeAtlasMorphismDataActions second first (\secondAction firstAction _ _ _ -> callback secondAction firstAction)
+
 """
 
 COMPLETE_IMAGE_PUBLIC_GUARDS = {
+    'complete image composite retains its exact packet': public_observation_guard(
+        COMPLETE_IMAGE_PUBLIC_SOURCE, 'observedCompositePacket', 'packet == composeCompleteAtlasMorphismActions', 'packet /= composeCompleteAtlasMorphismActions'),
+    'complete image composite packet requires matching owners': public_observation_guard(
+        COMPLETE_IMAGE_PUBLIC_SOURCE, 'observedCompositePacket', 'morphismTargetOwner first == morphismSourceOwner second', 'True'),
+    'complete image composite packet requires compatible first syntax': public_observation_guard(
+        COMPLETE_IMAGE_PUBLIC_SOURCE, 'observedCompositePacket', 'morphismOwnersCompatible first', 'True'),
+    'complete image composite packet requires compatible second syntax': public_observation_guard(
+        COMPLETE_IMAGE_PUBLIC_SOURCE, 'observedCompositePacket', 'morphismOwnersCompatible second', 'True'),
+    'complete image composite elimination retains its exact image': public_observation_guard(
+        COMPLETE_IMAGE_PUBLIC_SOURCE, 'observedCompositeImage', 'image == mapAtlasMorphismData', 'image /= mapAtlasMorphismData'),
+    'complete image composite elimination requires matching owners': public_observation_guard(
+        COMPLETE_IMAGE_PUBLIC_SOURCE, 'observedCompositeImage', 'morphismTargetOwner first == morphismSourceOwner second', 'True'),
+    'complete image composite elimination requires an owning source': public_observation_guard(
+        COMPLETE_IMAGE_PUBLIC_SOURCE, 'observedCompositeImage', 'MorphismSourceValid first source', 'True'),
+    'complete image composite elimination retains first image': public_observation_guard(
+        COMPLETE_IMAGE_PUBLIC_SOURCE, 'observedCompositeFirstImage', 'image == mapAtlasMorphismData first', 'image /= mapAtlasMorphismData first'),
+    'complete image composite elimination retains second image': public_observation_guard(
+        COMPLETE_IMAGE_PUBLIC_SOURCE, 'observedCompositeSecondImage', 'image == mapAtlasMorphismData second', 'image /= mapAtlasMorphismData second'),
+    'complete image composite callback must prove its result': public_observation_guard(
+        COMPLETE_IMAGE_PUBLIC_SOURCE, 'observedCompositeResult', '-> {claim})', '-> {True})'),
+    'complete image composite callback retains its result': public_observation_guard(
+        COMPLETE_IMAGE_PUBLIC_SOURCE, 'observedCompositeResult', '-> {claim} @-}', '-> {not claim} @-}'),
     'complete image packet callback must prove its result': public_observation_guard(
         COMPLETE_IMAGE_PUBLIC_SOURCE, 'observedPacketResult', '-> {claim})', '-> {True})'),
     'complete image packet callback retains its result': public_observation_guard(
@@ -9308,6 +9585,91 @@ ACTION_IMAGE_PUBLIC_GUARDS = {
 }
 
 
+TRANSVERSAL_IMAGE_VALIDITY_PUBLIC_SOURCE = r"""
+{-# LANGUAGE CPP #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--ple" @-}
+module TransversalImageValidityPublicGuard where
+import Atlas (Atlas, atlasAcceptsDatum)
+import AtlasExtent (cellTraceValid)
+import AtlasTransversal.Image.Payload (TransversalImage (..), transversalImageValid)
+import PageElements.Structure (PageElement)
+
+{-@ observedPredicate :: owner:Atlas a s d o f -> source:PageElement s object -> datum:d object
+      -> {valid:Bool | valid == (cellTraceValid owner source && atlasAcceptsDatum owner source datum)} @-}
+observedPredicate :: Atlas a s d o f -> PageElement s object -> d object -> Bool
+observedPredicate owner source datum = transversalImageValid owner (TransversalImage source datum)
+
+{-@ observedValidPair :: owner:Atlas a s d o f
+      -> source:{PageElement s object | cellTraceValid owner source}
+      -> datum:{d object | atlasAcceptsDatum owner source datum}
+      -> {valid:Bool | valid} @-}
+observedValidPair :: Atlas a s d o f -> PageElement s object -> d object -> Bool
+observedValidPair owner source datum = transversalImageValid owner (TransversalImage source datum)
+"""
+
+TRANSVERSAL_IMAGE_VALIDITY_PUBLIC_GUARDS = {
+    "transversal image validity requires owning trace": public_observation_guard(
+        TRANSVERSAL_IMAGE_VALIDITY_PUBLIC_SOURCE, "observedValidPair", "cellTraceValid owner source", "True"),
+    "transversal image validity requires accepted datum": public_observation_guard(
+        TRANSVERSAL_IMAGE_VALIDITY_PUBLIC_SOURCE, "observedValidPair", "atlasAcceptsDatum owner source datum", "True"),
+    "transversal image validity retains both predicates": public_observation_guard(
+        TRANSVERSAL_IMAGE_VALIDITY_PUBLIC_SOURCE, "observedPredicate", "valid ==", "valid /="),
+}
+
+
+SYMBOLIC_IMAGE_PUBLIC_SOURCE = r"""
+{-# LANGUAGE CPP #-}
+{-# LANGUAGE TypeFamilies #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--higherorder" @-}
+module SymbolicImagePublicGuard where
+import Atlas (Atlas, AtlasHom, atlasOwner, composeAtlasHoms)
+import Atlas.Materialization (materializeAtlasHom, targetAtlasWitness, homTargetOwner)
+import Atlas.Witness
+  ( AtlasWitness, AtlasObjectAtlasScope, AtlasObjectPaginationScope, AtlasObjectCellData, atlasWitnessOwner )
+import AtlasTransversal.Image.Materialized (mapMaterializedTransversalImage)
+import AtlasTransversal.Image.Payload (TransversalImage, transversalImageValid)
+import AtlasTransversal.Image.Symbolic (symbolicCompositeTransversalImage)
+
+{-@ observedSymbolicComposite :: first:AtlasHom source middle -> second:AtlasHom middle target
+      -> witness:{AtlasWitness source | SymbolicHomOwned witness first
+           && SymbolicHomOwned (targetAtlasWitness witness first) second}
+      -> owner:{Atlas (AtlasObjectAtlasScope source) (AtlasObjectPaginationScope source) (AtlasObjectCellData source) so sf | atlasOwner owner == atlasWitnessOwner witness}
+      -> middleOwner:{Atlas (AtlasObjectAtlasScope middle) (AtlasObjectPaginationScope middle) (AtlasObjectCellData middle) mo mf | atlasOwner middleOwner == homTargetOwner witness first}
+      -> target:{Atlas (AtlasObjectAtlasScope target) (AtlasObjectPaginationScope target) (AtlasObjectCellData target) to tf | atlasOwner target == homTargetOwner (targetAtlasWitness witness first) second}
+      -> image:{TransversalImage (AtlasObjectPaginationScope source) (AtlasObjectCellData source) | transversalImageValid owner image}
+      -> {mapMaterializedTransversalImage owner target (materializeAtlasHom witness (composeAtlasHoms second first)) image
+           == mapMaterializedTransversalImage middleOwner target (materializeAtlasHom (targetAtlasWitness witness first) second)
+                (mapMaterializedTransversalImage owner middleOwner (materializeAtlasHom witness first) image)} @-}
+observedSymbolicComposite :: AtlasHom source middle -> AtlasHom middle target -> AtlasWitness source
+  -> Atlas (AtlasObjectAtlasScope source) (AtlasObjectPaginationScope source) (AtlasObjectCellData source) so sf
+  -> Atlas (AtlasObjectAtlasScope middle) (AtlasObjectPaginationScope middle) (AtlasObjectCellData middle) mo mf
+  -> Atlas (AtlasObjectAtlasScope target) (AtlasObjectPaginationScope target) (AtlasObjectCellData target) to tf
+  -> TransversalImage (AtlasObjectPaginationScope source) (AtlasObjectCellData source) -> ()
+observedSymbolicComposite = symbolicCompositeTransversalImage
+"""
+
+SYMBOLIC_IMAGE_PUBLIC_GUARDS = {
+    "symbolic composite image requires first ownership": public_observation_guard(
+        SYMBOLIC_IMAGE_PUBLIC_SOURCE, "observedSymbolicComposite", 'SymbolicHomOwned witness first', 'True'),
+    "symbolic composite image requires recovered middle ownership": public_observation_guard(
+        SYMBOLIC_IMAGE_PUBLIC_SOURCE, "observedSymbolicComposite", 'SymbolicHomOwned (targetAtlasWitness witness first) second', 'True'),
+    "symbolic composite image requires the actual source owner": public_observation_guard(
+        SYMBOLIC_IMAGE_PUBLIC_SOURCE, "observedSymbolicComposite", 'atlasOwner owner == atlasWitnessOwner witness', 'True'),
+    "symbolic composite image requires the actual middle owner": public_observation_guard(
+        SYMBOLIC_IMAGE_PUBLIC_SOURCE, "observedSymbolicComposite", 'atlasOwner middleOwner == homTargetOwner witness first', 'True'),
+    "symbolic composite image requires the actual target owner": public_observation_guard(
+        SYMBOLIC_IMAGE_PUBLIC_SOURCE, "observedSymbolicComposite", 'atlasOwner target == homTargetOwner (targetAtlasWitness witness first) second', 'True'),
+    "symbolic composite image requires a valid dependent input": public_observation_guard(
+        SYMBOLIC_IMAGE_PUBLIC_SOURCE, "observedSymbolicComposite", 'transversalImageValid owner image', 'True'),
+    "symbolic composite image retains the complete sequential image": public_observation_guard(
+        SYMBOLIC_IMAGE_PUBLIC_SOURCE, "observedSymbolicComposite", '== mapMaterializedTransversalImage middleOwner target', '/= mapMaterializedTransversalImage middleOwner target'),
+}
+
+
 MATERIALIZED_IMAGE_PUBLIC_SOURCE = r"""
 {-# LANGUAGE CPP #-}
 #include "LiquidPlugin.h"
@@ -9315,12 +9677,14 @@ MATERIALIZED_IMAGE_PUBLIC_SOURCE = r"""
 {-@ LIQUID "--higherorder" @-}
 module MaterializedImagePublicGuard where
 import Atlas (Atlas, atlasOwner, atlasAcceptsDatum, normalizeAtlasElement)
-import Atlas.Materialization (morphismSourceOwner, morphismTargetOwner)
+import Atlas.Materialization (morphismSourceOwner, morphismTargetOwner, composeAtlasMorphisms)
 import Atlas.Morphism.Data (AtlasMorphism, mapAtlasMorphismData)
 import AtlasTransversal.Image.Evaluation (acceptedTransversalImage)
 import AtlasTransversal.Image.Materialized
-  (materializedTransversalImageNormalizedInput, materializedTransversalImageNormalizedOutput)
-import AtlasTransversal.Image.Payload (normalizeTransversalImage)
+  (materializedTransversalImageNormalizedInput, materializedTransversalImageNormalizedOutput
+  , materializedTransversalImageValid, mapMaterializedTransversalImage, materializedCompositeTransversalImage
+  , materializedIdentityTransversalImage, materializedTransversalImageOwners)
+import AtlasTransversal.Image.Payload (TransversalImage, normalizeTransversalImage, transversalImageValid)
 import PageElements.Structure (PageElement)
 
 {-@ observedMaterializedImage :: owner:Atlas sa ss sd so sf
@@ -9346,9 +9710,151 @@ observedMaterializedImage = materializedTransversalImageNormalizedInput
 observedMaterializedOutput :: Atlas sa ss sd so sf -> Atlas ta ts td to tf
   -> AtlasMorphism sa ta ss ts sd td -> PageElement ss object -> sd object -> ()
 observedMaterializedOutput = materializedTransversalImageNormalizedOutput
+
+{-@ observedMaterializedValidity :: owner:Atlas sa ss sd so sf -> target:Atlas ta ts td to tf
+      -> morphism:{AtlasMorphism sa ta ss ts sd td | morphismOwnersCompatible morphism
+           && morphismSourceOwner morphism == atlasOwner owner && morphismTargetOwner morphism == atlasOwner target}
+      -> source:{PageElement ss object | MorphismSourceValid morphism source}
+      -> datum:{sd object | atlasAcceptsDatum owner source datum}
+      -> {transversalImageValid target (acceptedTransversalImage owner source datum (mapAtlasMorphismData morphism source))} @-}
+observedMaterializedValidity :: Atlas sa ss sd so sf -> Atlas ta ts td to tf
+  -> AtlasMorphism sa ta ss ts sd td -> PageElement ss object -> sd object -> ()
+observedMaterializedValidity = materializedTransversalImageValid
+
+
+{-@ observedMaterializedMap :: owner:Atlas sa ss sd so sf -> target:Atlas ta ts td to tf
+      -> morphism:{AtlasMorphism sa ta ss ts sd td | morphismOwnersCompatible morphism
+           && morphismSourceOwner morphism == atlasOwner owner && morphismTargetOwner morphism == atlasOwner target}
+      -> image:{TransversalImage ss sd | transversalImageValid owner image}
+      -> {result:TransversalImage ts td | transversalImageValid target result} @-}
+observedMaterializedMap :: Atlas sa ss sd so sf -> Atlas ta ts td to tf
+  -> AtlasMorphism sa ta ss ts sd td -> TransversalImage ss sd -> TransversalImage ts td
+observedMaterializedMap = mapMaterializedTransversalImage
+
+
+{-@ observedMaterializedComposite :: owner:Atlas sa ss sd so sf
+      -> middle:Atlas ma ms md mo mf -> target:Atlas ta ts td to tf
+      -> second:{AtlasMorphism ma ta ms ts md td | morphismOwnersCompatible second
+           && morphismSourceOwner second == atlasOwner middle && morphismTargetOwner second == atlasOwner target}
+      -> first:{AtlasMorphism sa ma ss ms sd md | morphismOwnersCompatible first
+           && morphismSourceOwner first == atlasOwner owner && morphismTargetOwner first == atlasOwner middle}
+      -> image:{TransversalImage ss sd | transversalImageValid owner image}
+      -> {mapMaterializedTransversalImage owner target (composeAtlasMorphisms second first) image
+           == mapMaterializedTransversalImage middle target second (mapMaterializedTransversalImage owner middle first image)} @-}
+observedMaterializedComposite :: Atlas sa ss sd so sf -> Atlas ma ms md mo mf -> Atlas ta ts td to tf
+  -> AtlasMorphism ma ta ms ts md td -> AtlasMorphism sa ma ss ms sd md -> TransversalImage ss sd -> ()
+observedMaterializedComposite = materializedCompositeTransversalImage
+
+
+{-@ observedMaterializedIdentity :: owner:Atlas a s d o f
+      -> morphism:{AtlasMorphism a a s s d d | morphismIsIdentity morphism && morphismOwnersCompatible morphism
+           && morphismSourceOwner morphism == atlasOwner owner && morphismTargetOwner morphism == atlasOwner owner}
+      -> image:{TransversalImage s d | transversalImageValid owner image}
+      -> {mapMaterializedTransversalImage owner owner morphism image == normalizeTransversalImage owner image} @-}
+observedMaterializedIdentity :: Atlas a s d o f -> AtlasMorphism a a s s d d -> TransversalImage s d -> ()
+observedMaterializedIdentity = materializedIdentityTransversalImage
+
+{-@ observedMaterializedOwners :: owner:Atlas sa ss sd so sf
+      -> other:{Atlas sa ss sd so2 sf2 | atlasOwner other == atlasOwner owner}
+      -> target:Atlas ta ts td to tf
+      -> otherTarget:{Atlas ta ts td to2 tf2 | atlasOwner otherTarget == atlasOwner target}
+      -> morphism:{AtlasMorphism sa ta ss ts sd td | morphismOwnersCompatible morphism
+           && morphismSourceOwner morphism == atlasOwner owner && morphismTargetOwner morphism == atlasOwner target}
+      -> image:{TransversalImage ss sd | transversalImageValid owner image}
+      -> {transversalImageValid other image
+           && mapMaterializedTransversalImage owner target morphism image
+                == mapMaterializedTransversalImage other otherTarget morphism image} @-}
+observedMaterializedOwners :: Atlas sa ss sd so sf -> Atlas sa ss sd so2 sf2
+  -> Atlas ta ts td to tf -> Atlas ta ts td to2 tf2
+  -> AtlasMorphism sa ta ss ts sd td -> TransversalImage ss sd -> ()
+observedMaterializedOwners = materializedTransversalImageOwners
+
+
 """
 
 MATERIALIZED_IMAGE_PUBLIC_GUARDS = {
+    "materialized image owner transport requires the same source owner": public_observation_guard(
+        MATERIALIZED_IMAGE_PUBLIC_SOURCE, "observedMaterializedOwners", 'atlasOwner other == atlasOwner owner', 'True'),
+    "materialized image owner transport requires the same target owner": public_observation_guard(
+        MATERIALIZED_IMAGE_PUBLIC_SOURCE, "observedMaterializedOwners", 'atlasOwner otherTarget == atlasOwner target', 'True'),
+    "materialized image owner transport requires compatible syntax": public_observation_guard(
+        MATERIALIZED_IMAGE_PUBLIC_SOURCE, "observedMaterializedOwners", 'morphismOwnersCompatible morphism', 'True'),
+    "materialized image owner transport requires the actual source owner": public_observation_guard(
+        MATERIALIZED_IMAGE_PUBLIC_SOURCE, "observedMaterializedOwners", 'morphismSourceOwner morphism == atlasOwner owner', 'True'),
+    "materialized image owner transport requires the actual target owner": public_observation_guard(
+        MATERIALIZED_IMAGE_PUBLIC_SOURCE, "observedMaterializedOwners", 'morphismTargetOwner morphism == atlasOwner target', 'True'),
+    "materialized image owner transport requires a valid dependent image": public_observation_guard(
+        MATERIALIZED_IMAGE_PUBLIC_SOURCE, "observedMaterializedOwners", 'transversalImageValid owner image', 'True'),
+    "materialized image owner transport retains the whole dependent image": public_observation_guard(
+        MATERIALIZED_IMAGE_PUBLIC_SOURCE, "observedMaterializedOwners", '== mapMaterializedTransversalImage other otherTarget', '/= mapMaterializedTransversalImage other otherTarget'),
+
+    'materialized identity image requires an identity node': public_observation_guard(
+        MATERIALIZED_IMAGE_PUBLIC_SOURCE, 'observedMaterializedIdentity', 'morphismIsIdentity morphism', 'True'),
+    'materialized identity image requires the actual owner': public_observation_guard(
+        MATERIALIZED_IMAGE_PUBLIC_SOURCE, 'observedMaterializedIdentity', 'morphismSourceOwner morphism == atlasOwner owner && morphismTargetOwner morphism == atlasOwner owner', 'True'),
+    'materialized identity image requires a valid input image': public_observation_guard(
+        MATERIALIZED_IMAGE_PUBLIC_SOURCE, 'observedMaterializedIdentity', 'transversalImageValid owner image', 'True'),
+    'materialized identity image retains the normalized whole image': public_observation_guard(
+        MATERIALIZED_IMAGE_PUBLIC_SOURCE, 'observedMaterializedIdentity', '== normalizeTransversalImage owner image', '/= normalizeTransversalImage owner image'),
+    'materialized identity image normalizes padded occurrences': public_observation_guard(
+        MATERIALIZED_IMAGE_PUBLIC_SOURCE, 'observedMaterializedIdentity', '== normalizeTransversalImage owner image', '== image'),
+    'materialized image validity requires compatible syntax': public_observation_guard(
+        MATERIALIZED_IMAGE_PUBLIC_SOURCE, 'observedMaterializedValidity',
+        'morphismOwnersCompatible morphism', 'True'),
+    'materialized image validity requires actual source owner': public_observation_guard(
+        MATERIALIZED_IMAGE_PUBLIC_SOURCE, 'observedMaterializedValidity',
+        'morphismSourceOwner morphism == atlasOwner owner', 'True'),
+    'materialized image validity requires actual target owner': public_observation_guard(
+        MATERIALIZED_IMAGE_PUBLIC_SOURCE, 'observedMaterializedValidity',
+        'morphismTargetOwner morphism == atlasOwner target', 'True'),
+    'materialized image map requires compatible syntax': public_observation_guard(
+        MATERIALIZED_IMAGE_PUBLIC_SOURCE, 'observedMaterializedMap',
+        'morphismOwnersCompatible morphism', 'True'),
+    'materialized image map requires actual source owner': public_observation_guard(
+        MATERIALIZED_IMAGE_PUBLIC_SOURCE, 'observedMaterializedMap',
+        'morphismSourceOwner morphism == atlasOwner owner', 'True'),
+    'materialized image map requires actual target owner': public_observation_guard(
+        MATERIALIZED_IMAGE_PUBLIC_SOURCE, 'observedMaterializedMap',
+        'morphismTargetOwner morphism == atlasOwner target', 'True'),
+    'materialized image validity requires owning trace': public_observation_guard(
+        MATERIALIZED_IMAGE_PUBLIC_SOURCE, 'observedMaterializedValidity',
+        'MorphismSourceValid morphism source', 'True'),
+    'materialized image validity requires accepted datum': public_observation_guard(
+        MATERIALIZED_IMAGE_PUBLIC_SOURCE, 'observedMaterializedValidity',
+        'atlasAcceptsDatum owner source datum', 'True'),
+    'materialized image map requires a valid input': public_observation_guard(
+        MATERIALIZED_IMAGE_PUBLIC_SOURCE, 'observedMaterializedMap',
+        'transversalImageValid owner image', 'True'),
+    'materialized image map retains valid output': public_observation_guard(
+        MATERIALIZED_IMAGE_PUBLIC_SOURCE, 'observedMaterializedMap',
+        'transversalImageValid target result', 'not (transversalImageValid target result)'),
+    'materialized image validity retains both output fields': public_observation_guard(
+        MATERIALIZED_IMAGE_PUBLIC_SOURCE, 'observedMaterializedValidity',
+        '-> {transversalImageValid target (acceptedTransversalImage owner source datum (mapAtlasMorphismData morphism source))}', '-> {not (transversalImageValid target (acceptedTransversalImage owner source datum (mapAtlasMorphismData morphism source)))}'),
+    'materialized image composition requires first compatibility': public_observation_guard(
+        MATERIALIZED_IMAGE_PUBLIC_SOURCE, 'observedMaterializedComposite',
+        'morphismOwnersCompatible first', 'True'),
+    'materialized image composition requires second compatibility': public_observation_guard(
+        MATERIALIZED_IMAGE_PUBLIC_SOURCE, 'observedMaterializedComposite',
+        'morphismOwnersCompatible second', 'True'),
+    'materialized image composition requires source owner': public_observation_guard(
+        MATERIALIZED_IMAGE_PUBLIC_SOURCE, 'observedMaterializedComposite',
+        'morphismSourceOwner first == atlasOwner owner', 'True'),
+    'materialized image composition requires first middle owner': public_observation_guard(
+        MATERIALIZED_IMAGE_PUBLIC_SOURCE, 'observedMaterializedComposite',
+        'morphismTargetOwner first == atlasOwner middle', 'True'),
+    'materialized image composition requires second middle owner': public_observation_guard(
+        MATERIALIZED_IMAGE_PUBLIC_SOURCE, 'observedMaterializedComposite',
+        'morphismSourceOwner second == atlasOwner middle', 'True'),
+    'materialized image composition requires target owner': public_observation_guard(
+        MATERIALIZED_IMAGE_PUBLIC_SOURCE, 'observedMaterializedComposite',
+        'morphismTargetOwner second == atlasOwner target', 'True'),
+    'materialized image composition requires valid input': public_observation_guard(
+        MATERIALIZED_IMAGE_PUBLIC_SOURCE, 'observedMaterializedComposite',
+        'transversalImageValid owner image', 'True'),
+    'materialized image composition retains the entire sequential image': public_observation_guard(
+        MATERIALIZED_IMAGE_PUBLIC_SOURCE, 'observedMaterializedComposite',
+        '== mapMaterializedTransversalImage middle', '/= mapMaterializedTransversalImage middle'),
     "materialized image normalization requires compatible owners": public_observation_guard(
         MATERIALIZED_IMAGE_PUBLIC_SOURCE, "observedMaterializedImage",
         "morphismOwnersCompatible morphism", "True"),
@@ -15080,7 +15586,9 @@ def run(pattern=None, interface_dir=None, batch_size=8, dry_run=False):
         check_group(COMPOSITE_PAYLOAD_PUBLIC_SOURCE, COMPOSITE_PAYLOAD_PUBLIC_GUARDS)
         check_group(NORMALIZED_PAYLOAD_PUBLIC_SOURCE, NORMALIZED_PAYLOAD_PUBLIC_GUARDS)
         check_group(ACTION_IMAGE_PUBLIC_SOURCE, ACTION_IMAGE_PUBLIC_GUARDS)
+        check_group(TRANSVERSAL_IMAGE_VALIDITY_PUBLIC_SOURCE, TRANSVERSAL_IMAGE_VALIDITY_PUBLIC_GUARDS)
         check_group(MATERIALIZED_IMAGE_PUBLIC_SOURCE, MATERIALIZED_IMAGE_PUBLIC_GUARDS)
+        check_group(SYMBOLIC_IMAGE_PUBLIC_SOURCE, SYMBOLIC_IMAGE_PUBLIC_GUARDS)
         check_group(ATLAS_MAP_INDEX_PUBLIC_SOURCE, ATLAS_MAP_INDEX_PUBLIC_GUARDS)
         check_group(CHARTER_UNIT_IMAGE_PUBLIC_SOURCE, CHARTER_UNIT_IMAGE_PUBLIC_GUARDS)
         check_group(CHARTER_UNIT_COVERED_PUBLIC_SOURCE, CHARTER_UNIT_COVERED_PUBLIC_GUARDS)
@@ -15127,6 +15635,8 @@ def run(pattern=None, interface_dir=None, batch_size=8, dry_run=False):
         check_group(COMPLETE_ACTION_PUBLIC_SOURCE, COMPLETE_ACTION_PUBLIC_GUARDS)
         check_group(IMAGE_OBJECT_PUBLIC_SOURCE, IMAGE_OBJECT_PUBLIC_GUARDS)
         check_group(IMAGE_DATA_PUBLIC_SOURCE, IMAGE_DATA_PUBLIC_GUARDS)
+        check_group(SYNTAX_IDENTITY_PUBLIC_SOURCE, SYNTAX_IDENTITY_PUBLIC_GUARDS)
+        check_group(COMPOSITION_CASES_PUBLIC_SOURCE, COMPOSITION_CASES_PUBLIC_GUARDS)
         check_group(COMPLETE_IMAGE_PUBLIC_SOURCE, COMPLETE_IMAGE_PUBLIC_GUARDS)
         check_group(NORMALIZED_DATA_PUBLIC_SOURCE, NORMALIZED_DATA_PUBLIC_GUARDS)
         check_group(COVERED_OWNER_PUBLIC_SOURCE, COVERED_OWNER_PUBLIC_GUARDS)

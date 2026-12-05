@@ -49,6 +49,12 @@ def materialize {X Y : Object} : AtlasHom (AtlasMorphism Primitive) X Y → Atla
   | .identity => .identity
   | .composite second first => .composite second.materialize first.materialize
 
+-- ALIGN: ATLASHOM-RAW-COMPOSITE-MATERIALIZATION.
+theorem materialize_composite {X M Y : Object}
+    (second : AtlasHom (AtlasMorphism Primitive) M Y)
+    (first : AtlasHom (AtlasMorphism Primitive) X M) :
+    materialize (.composite second first) = .composite second.materialize first.materialize := rfl
+
 -- ALIGN: ATLASHOM-MATERIALIZE.
 theorem evaluate_materialize (object : Object → NormalizedAtlas)
     (primitive : ∀ {X Y}, Primitive X Y → (object X ⟶ object Y))

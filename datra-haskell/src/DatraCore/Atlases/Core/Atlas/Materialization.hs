@@ -8,7 +8,8 @@
 -- | Endpoint observations of the actual symbolic materialization. These retain
 -- complete owners even when nominal object indices alone do not identify them.
 module Atlas.Materialization
-  ( atlasMorphism, identityAtlasMorphism, composeAtlasMorphisms, mapSymbolicHomElement, morphismSourceOwner, morphismTargetOwner, homSourceOwner, homTargetOwner
+  ( AtlasEquality (..), atlasHomSize, withAtlasHomSyntax
+  , atlasMorphism, identityAtlasMorphism, composeAtlasMorphisms, mapSymbolicHomElement, morphismSourceOwner, morphismTargetOwner, homSourceOwner, homTargetOwner
   , atlasMorphismTargetWitness, targetAtlasWitness, materializeAtlasHom, materializeAtlasHomObjects
   , atlasMorphismSourceWitness, sourceAtlasWitness
   , symbolicHomSourceOwner, symbolicHomTargetOwner
@@ -19,7 +20,7 @@ module Atlas.Materialization
 import Atlas.Morphism (AtlasMorphismAction, atlasMorphismSource, atlasMorphismTarget, mapAtlasMorphismActionElement)
 import Atlas.Witness (atlasOwner)
 import Atlas.Morphism.Internal
-  ( AtlasMorphism (..), mapAtlasMorphismObject, mapSymbolicHomElement, morphismSourceOwner, morphismTargetOwner, homSourceOwner, homTargetOwner
+  ( AtlasMorphism (..), AtlasEquality (..), atlasHomSize, withAtlasHomSyntax, mapAtlasMorphismObject, mapSymbolicHomElement, morphismSourceOwner, morphismTargetOwner, homSourceOwner, homTargetOwner
   , atlasMorphismTargetWitness, targetAtlasWitness, identityAtlasMorphism, composeAtlasMorphisms, materializeAtlasHom, materializeAtlasHomObjects
   , atlasMorphismSourceWitness, sourceAtlasWitness
   , symbolicHomSourceOwner, symbolicHomTargetOwner

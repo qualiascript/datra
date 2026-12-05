@@ -6,8 +6,8 @@ with the relevant Haskell boundaries and Lean definitions. It separates the kind
 of work needed from the manifest's conservative completion status and records
 validation evidence separately below.
 
-The inventory contains **63 aligned, 83 partial and 14 pending modules**, and
-**1,314 theorem correspondences**. This audit covers all **97 unfinished entries**.
+The inventory contains **64 aligned, 84 partial and 14 pending modules**, and
+**1,336 theorem correspondences**. This audit covers all **98 unfinished entries**.
 Counts are module counts, not percentages of effort or proof completion. Several
 entries are layers of the same abstraction and share one outstanding bridge.
 
@@ -131,8 +131,8 @@ The complete dependent-image boundary is aligned across four modules:
 | Module | Constraints | Declaration coverage |
 | --- | ---: | --- |
 | `Atlas.Morphism.ActionData` | 14 | The normalized primitive evaluator retains the entire owned insertion, matching `actionAcceptedImage`, including both callbacks. |
-| `Atlas.Morphism.Complete` | 54 | The existential package, syntax observer, constructor and eliminator use one retained complete action. Lean's `CompleteAction`, `completeAction`, `completeActionImage` and `withCompleteAction` model these operations. The private primitive constructor, object proof and optional packet observer are covered by the primitive action case and `primitiveCompletePacket_agrees`. |
-| `Atlas.Morphism.Data` | 66 | Source-witness validity, materialized and symbolic evaluation, primitive-image observation/agreement and the full-data eliminator match their named models. `completeActionImage_interpretation` identifies the complete accepted image with the original morphism's image; the existing finite interpretation and accepted-carrier equations retain forward and inverse behavior. The source-domain alias is the actual owning witness's validity predicate. |
+| `Atlas.Morphism.Complete` | 71 | The canonical packet and structural interpreter live in `Atlas.Morphism.Internal`. Image evaluation and elimination consume that same packet. Composite construction retains both factor actions; the composite eliminator exposes their exact images and the complete composed insertion. Lean's `CompleteAction`, `composeCompleteActions`, `completeCompositeActions`, `completeActionImage` and both packet eliminators model these operations. The private image helper follows the composite constructor equation. |
+| `Atlas.Morphism.Data` | 92 | Source-witness validity, materialized and symbolic evaluation, primitive-image observation/agreement and the full-data and composite eliminators match their named models. `completeActionImage_interpretation` identifies the complete accepted image with the original morphism's image; the existing finite interpretation and accepted-carrier equations retain forward and inverse behavior. The source-domain alias is the actual owning witness's validity predicate. |
 | `Atlas.Morphism.NormalizedData` | 8 | Normalizing the retained action again preserves its entire dependent image, matching `normalizedDataImage`. |
 
 All full checks exit successfully and export interfaces. The public Atlas
@@ -185,16 +185,70 @@ source normalization, and prove sequential composite evaluation. Their targeted
 Lean build and 11 public rejection cases pass in three compiler calls, and all
 37 tooling tests pass. `Image.Materialized` extends source normalization to the
 retained action of a complete morphism and proves that its actual output is
-normalized without changing its datum. Its complete 73-constraint check exports
-in 29 seconds. The complete-action eliminators preserve arbitrary callback
-result refinements; `Complete` and `Data` verify 55 and 67 constraints. Their
-shared contract change requires refreshing downstream Charter/native interfaces
-at the next construction boundary. It does not change runtime evaluation.
+normalized without changing its datum. `transversalImageValid` requires both an
+owning trace and an accepted datum. The materialized-image evaluator retains
+those properties, and its composition theorem identifies the actual composite
+with sequential evaluation of both complete dependent pairs under the same
+source, middle and target owners. Its complete 261-constraint check exports in
+46 seconds, reusing 51 of 52 dependencies and targets. The raw Lean predicate
+keeps trace validity and acceptance explicit; the certified evaluator agrees
+with the existing dependent data action. The targeted Transversal Lean build,
+two public baselines and all 33 image-validity/materialized-image rejection
+cases pass in seven compiler calls. All 26 selected Atlas/Charter runtime cases
+and 37 tooling tests pass. The padded nontrivial composite fixture checks the
+intermediate/final validity and matching sequential/composite occurrence and
+datum observations. The full selected closure reuses 52 of 52 interfaces. The reverse owning-payload bridge remains
+open. The complete-action eliminators preserve arbitrary callback
+result refinements. The canonical interpreter checks 400 constraints, and
+`Complete` and `Data` verify 71 and 126 constraints. The composite packet law and
+eliminators identify the complete images of both factors and their composite,
+requiring compatible syntax and equal actual middle owners. The direct
+`Executable.Atlas.CompleteAction` build, one public baseline and all 38 complete
+image rejection cases pass; the cases use six compiler calls. All 26 selected
+Atlas/Charter core-runtime cases and 37 tooling tests pass. The composite fixture
+checks the new eliminator's forward result, successful inverse and failure in
+either inverse stage. The read-only syntax eliminator retains strict child
+sizes and exact node equations; `Atlas.Materialization.Composition` separately
+certifies the raw composite fold, exact normalization cases, strict descent,
+identity simplification and recovered target-witness equations. Its full
+65-constraint check exports successfully. Public clients reconstruct the entire materialized
+morphism using these facts. `withIdentityAtlasMorphismDataAction` retains the
+identity node's actual owner and complete insertion image. The materialized
+identity law then identifies its evaluated occurrence/datum pair with source
+normalization. The syntax, complete-action and transversal Lean models build;
+two public baselines and all 20 new rejection cases pass in five compiler calls.
+All 26 selected Atlas/Charter core-runtime cases and 37 tooling tests pass,
+including identity-image validity, padded occurrence normalization, retained
+payload and the identity action's inverse. Parsing/interpreting tests are excluded.
+The raw-fold proof leaf excludes data evaluation and coverage, and the combined
+selected closure reuses 53 interfaces. `AtlasTransversal.Image.Symbolic` proves
+that symbolic composition preserves the whole sequential dependent image,
+including identity removal and reassociation. It transports identity laws before
+opening their dependent arguments and recurses on a strict syntax child.
+`materializedTransversalImageOwners` supplies equality of images under the same
+complete owners. The full symbolic check exports 297 constraints in 35 seconds
+with all 53 dependencies reused; the syntax and transversal Lean targets build.
+Three public baselines and all 24 composition-case, owner-transport and
+symbolic-image rejection cases pass in seven compiler calls. All 26 selected
+Atlas/Charter core-runtime cases and 37 tooling tests pass. Padded inputs exercise
+both identity simplifications, two identities and nontrivial reassociation;
+the regression checks complete occurrence/datum agreement and the production
+insertion's forward value and inverse. The complete selected closure reuses
+54 interfaces. The symbolic proof's dependency regression excludes native
+evaluation and Charter. The reverse raw-to-certified interpretation remains open. Carry the equation
+into the covered-operation contract and refresh required downstream Charter/native
+interfaces at that construction boundary.
 The targeted Lean build passes, including exact native-image coverage by the
 covered mapper's chosen witness on padded inputs. Two public baselines and all
 16 materialized-image/callback-result rejection cases pass in five compiler
 calls. The cases require compatible owners, the exact source and target owners,
 valid occurrences, accepted data, and a callback that proves its returned claim.
+All eight selected transversal/Charter core-runtime cases pass. Padded-input
+checks compare occurrence observations and the datum for structural identity,
+primitive and composite paths, and check the returned witness against the native
+image. They supplement the complete-image proofs without closing the separate
+owning-payload interpretation. The 38 selected unit/counit/application caller
+rejection cases await the downstream dependency refresh.
 The native image relation still needs to reach the
 Haskell covered-operation contract; these proof leaves remain partial pending
 their complete interpretation review. Four public baselines and 28 selected
@@ -233,9 +287,9 @@ a successful scalar trace test does not discharge it.
 
 | Manifest status | P | C | R | Total | Also M |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| partial | 68 | 15 | 0 | 83 | 0 |
+| partial | 69 | 15 | 0 | 84 | 0 |
 | pending | 3 | 6 | 5 | 14 | 14 |
-| **Total** | **71** | **21** | **5** | **97** | **14** |
+| **Total** | **72** | **21** | **5** | **98** | **14** |
 
 The P classification is deliberately provisional. A `partial` status does not
 identify a missing theorem, and an ALIGN marker is not evidence that every
@@ -339,7 +393,7 @@ gate, not a claim that every listed observation is currently absent.
 | --- | :---: | --- |
 | [Atlas.Internal](../src/DatraCore/Atlases/Core/Atlas/Internal.hs) | C | Accepted-carrier and presentation contracts exist. Finish the complete dependent-payload interpretation and propagate owning-cell premises through remaining action/coherence assembly; scalar trace validity alone is insufficient. |
 | [Atlas.LiquidInternal](../src/DatraCore/Atlases/Core/Atlas/LiquidInternal.hs) | C | The membership/action package exists. Close its full dependent action and law boundary against the retained owner and accepted carriers; keep this separate from scalar normalization lemmas. |
-| [Atlas.Morphism.Internal](../src/DatraCore/Atlases/Core/Atlas/Morphism/Internal.hs) | C | Symbolic ownership, materialization and complete-image evaluation are checked. Close the remaining carrier/payload interpretation and generic construction boundary; require actual intermediate-owner compatibility, not just matching nominal indices. |
+| [Atlas.Morphism.Internal](../src/DatraCore/Atlases/Core/Atlas/Morphism/Internal.hs) | C | Symbolic ownership, materialization and the canonical retained-action interpreter are checked. Its composite packet retains the exact composed action, exposed by the public composite data eliminators with actual intermediate-owner compatibility. Close the remaining carrier/payload interpretation and generic construction boundary. |
 | [Atlas.Morphism.Evaluation.Internal](../src/DatraCore/Atlases/Core/Atlas/Morphism/Evaluation/Internal.hs) | C | The raw element, pagination and arrow evaluators are unannotated wrappers. Give their results the same ownership, compatibility and action-agreement contracts as the checked materializer/data evaluator. |
 | [Atlas.Morphism.LiquidInternal](../src/DatraCore/Atlases/Core/Atlas/Morphism/LiquidInternal.hs) | C | Primitive law records, normalization and accepted components are checked. Finish the dependent-payload bridge and any remaining identity/composition assembly contracts over the actual owners. |
 | [Chain.Internal](../src/DatraCore/Atlases/Core/Chain/Internal.hs) | P | Checked chain construction, reindexing and index lookup already exist. Close declaration coverage for order/lookup observations and their Chain interpretation; no replacement of the chain representation identified. |
@@ -418,7 +472,8 @@ gate, not a claim that every listed observation is currently absent.
 | [AtlasTransversal.Image.Evaluation](../src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransversal/Image/Evaluation.hs) | P | Evaluate the actual owned insertion and retain its complete dependent image. Its full nine-constraint check exports. Close the raw-to-certified payload interpretation and declaration review; native and covered-application callers share this evaluator. |
 | [AtlasTransversal.Image.Action](../src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransversal/Image/Action.hs) | P | Identity and composite dependent-payload laws are isolated from native evaluation. The full 47-constraint proof also identifies the actual evaluated image with its normalized action payload. Close the raw-to-certified interpretation review; normalized covered-action agreement remains in AtlasTransversal.Internal. |
 | [AtlasTransversal.Image.Normalization](../src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransversal/Image/Normalization.hs) | P | The full 59-constraint proof preserves the complete dependent payload through action normalization and normalized composition, including the actual evaluator. Close its interpretation review and carry the equations through native evaluation into the covered-action contract. |
-| [AtlasTransversal.Image.Materialized](../src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransversal/Image/Materialized.hs) | P | Its full 73-constraint check carries source-normalization invariance through the retained complete morphism action and proves the output is already normalized, preserving the actual datum. Close the raw-to-certified interpretation review; native composition and the covered-operation relation remain downstream obligations. |
+| [AtlasTransversal.Image.Materialized](../src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransversal/Image/Materialized.hs) | P | Its full 261-constraint check preserves source-normalization invariance, normalized output and validity of both image fields. Materialized identity equals occurrence normalization with its datum retained; composition equals sequential evaluation of the complete dependent pairs under the actual owners. Close the raw-to-certified interpretation review; the covered-operation relation remains a downstream obligation. |
+| [AtlasTransversal.Image.Symbolic](../src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransversal/Image/Symbolic.hs) | P | Its full 297-constraint check proves the whole dependent-image composition equation through symbolic identity removal and reassociation under the actual source, middle and target owners. The named executable Lean theorem builds. Close the reverse owning-payload interpretation and declaration review; propagate the equation into native/covered evaluation without treating this proof as completion of those callers. |
 | [AtlasTransversal.Image.Application](../src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransversal/Image/Application.hs) | P | The separately checked application packet retains its indexed action, source, input and complete image. Close the declaration/interpretation review of its public observation equations. |
 
 ## Pending modules

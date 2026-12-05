@@ -17,7 +17,7 @@ module Atlas.Morphism.Internal
   ( AtlasMorphism (..), AtlasMorphismImage (..), AtlasHom (..), AtlasEquality (..)
   , ownedMorphismImage, withAtlasMorphismImage, materializedImageObject, materializedImageSource
   , materializedImageSourceOwner, materializedImageTargetOwner
-  , identityAtlasHom, composeAtlasHoms, atlasHomFor, atlasHomTargetObjectEquality
+  , identityAtlasHom, composeAtlasHoms, atlasHomSize, withAtlasHomSyntax, atlasHomFor, atlasHomTargetObjectEquality
   , identityAtlasMorphism, composeAtlasMorphisms, materializeAtlasHom, materializeAtlasHomObjects
   , atlasMorphismTargetWitness, targetAtlasWitness
   , atlasMorphismSourceWitness, sourceAtlasWitness
@@ -25,6 +25,8 @@ module Atlas.Morphism.Internal
   , symbolicHomSourceOwner, symbolicHomTargetOwner
   , symbolicHomSourceMatches, symbolicHomTargetMatches
   , symbolicHomComposeOwned, symbolicHomComposeTarget, symbolicHomComposeObjects, materializedHomComposeObjects, symbolicHomOwners
+  , CompleteAtlasMorphismAction (..), completeMorphismSyntax, completeAtlasMorphismAction
+  , composeCompleteAtlasMorphismActions
   , withAtlasMorphismAction, mapAtlasMorphismObject, identityMorphismObjects, mapSymbolicHomElement, morphismObjectsNormalized, symbolicHomObjectsNormalized
   ) where
 import Atlas.Internal (Atlas, normalizeSomeAtlasElement, normalizeAtlasElement, atlasCoherenceIdempotent)
@@ -117,7 +119,7 @@ data AtlasMorphism
     :: Atlas a s d o f
     -> AtlasMorphism a a s s d d
   CompositeAtlasMorphism
-    :: AtlasMorphism
+    :: forall sa ta ss ts sd td ma ms md. AtlasMorphism
          ma ta
          ms ts md td
     -> AtlasMorphism
@@ -149,6 +151,41 @@ data AtlasHom source target
     CompositeAtlasHom
       (AtlasHom middle target)
       (AtlasHom source middle)
+
+-- | A public induction measure retains structural descent through hidden nodes.
+-- ALIGN: ATLASHOM-SYNTAX-SIZE.
+{-@ measure atlasHomSize @-}
+{-@ atlasHomSize :: AtlasHom source target -> {size:Integer | size > 0} @-}
+atlasHomSize :: AtlasHom source target -> Integer
+atlasHomSize (IdentityAtlasHom _) = 1
+atlasHomSize (PrimitiveAtlasHom _ _ _) = 1
+atlasHomSize (CompositeAtlasHom second first) = 1 + atlasHomSize second + atlasHomSize first
+
+-- | Inspect a node without exposing constructors for assembling raw syntax.
+-- ALIGN: ATLASHOM-SYNTAX-ELIMINATION.
+{-@ withAtlasHomSyntax :: forall <p :: result -> Bool>.
+      hom:AtlasHom source target
+      -> (equality:{AtlasEquality source target | hom == IdentityAtlasHom equality} -> result<p>)
+      -> (morphism:{AtlasMorphism (AtlasObjectAtlasScope source) (AtlasObjectAtlasScope target)
+             (AtlasObjectPaginationScope source) (AtlasObjectPaginationScope target)
+             (AtlasObjectCellData source) (AtlasObjectCellData target) |
+             symbolicHomPrimitiveMorphism hom == Just morphism} -> result<p>)
+      -> (forall middle.
+           second:{AtlasHom middle target | atlasHomSize second < atlasHomSize hom}
+           -> first:{AtlasHom source middle | atlasHomSize first < atlasHomSize hom
+                && hom == CompositeAtlasHom second first}
+           -> result<p>)
+      -> result<p> @-}
+withAtlasHomSyntax :: AtlasHom source target
+  -> (AtlasEquality source target -> result)
+  -> (AtlasMorphism (AtlasObjectAtlasScope source) (AtlasObjectAtlasScope target)
+        (AtlasObjectPaginationScope source) (AtlasObjectPaginationScope target)
+        (AtlasObjectCellData source) (AtlasObjectCellData target) -> result)
+  -> (forall middle. AtlasHom middle target -> AtlasHom source middle -> result)
+  -> result
+withAtlasHomSyntax (IdentityAtlasHom equality) useIdentity _ _ = useIdentity equality
+withAtlasHomSyntax (PrimitiveAtlasHom _ _ morphism) _ usePrimitive _ = usePrimitive morphism
+withAtlasHomSyntax (CompositeAtlasHom second first) _ _ useComposite = useComposite second first
 
 -- | The symbolic identity used by the ordinary Atlas category.
 {-@ identityAtlasHom :: {hom:AtlasHom object object | symbolicHomCompatible hom && symbolicHomSourceOwner hom == Nothing && symbolicHomTargetOwner hom == Nothing && symbolicHomMaterializesIdentity hom} @-}
@@ -317,19 +354,79 @@ mapAtlasMorphismObject (IdentityAtlasMorphism owner) source = normalizeSomeAtlas
 mapAtlasMorphismObject (CompositeAtlasMorphism second first) source =
   mapAtlasMorphismObject second (mapAtlasMorphismObject first source)
 
+-- | The canonical retained interpreter serves both object and data elimination.
+type role CompleteAtlasMorphismAction nominal nominal nominal nominal nominal nominal
+{-@ data CompleteAtlasMorphismAction sa ta ss ts sd td where
+      CompleteAtlasMorphismAction :: forall sa ta ss ts sd td m so sf to tf.
+        syntax:{AtlasMorphism sa ta ss ts sd td | morphismOwnersCompatible syntax}
+        -> action:{AtlasMorphismAction m sa ta ss ts sd td so sf to tf |
+             atlasOwner (atlasMorphismSource action) == morphismSourceOwner syntax
+             && atlasOwner (atlasMorphismTarget action) == morphismTargetOwner syntax}
+        -> (source:SomePageElement ss ->
+             {mapAtlasMorphismActionElement action source == mapAtlasMorphismObject syntax source})
+        -> CompleteAtlasMorphismAction sa ta ss ts sd td @-}
+data CompleteAtlasMorphismAction sa ta ss ts sd td where
+  CompleteAtlasMorphismAction :: AtlasMorphism sa ta ss ts sd td
+    -> AtlasMorphismAction m sa ta ss ts sd td so sf to tf
+    -> (SomePageElement ss -> ()) -> CompleteAtlasMorphismAction sa ta ss ts sd td
+
+{-@ reflect completeMorphismSyntax @-}
+{-@ completeMorphismSyntax :: CompleteAtlasMorphismAction sa ta ss ts sd td
+      -> {syntax:AtlasMorphism sa ta ss ts sd td | morphismOwnersCompatible syntax} @-}
+completeMorphismSyntax :: CompleteAtlasMorphismAction sa ta ss ts sd td -> AtlasMorphism sa ta ss ts sd td
+completeMorphismSyntax (CompleteAtlasMorphismAction syntax _ _) = syntax
+
+{-@ reflect identityCompleteAction @-}
+{-@ identityCompleteAction :: owner:Atlas a s d o f
+      -> {packet:CompleteAtlasMorphismAction a a s s d d |
+           completeMorphismSyntax packet == identityAtlasMorphism owner} @-}
+identityCompleteAction :: Atlas a s d o f -> CompleteAtlasMorphismAction a a s s d d
+identityCompleteAction owner =
+  CompleteAtlasMorphismAction (IdentityAtlasMorphism owner)
+    (identityAtlasMorphismAction owner) (identityAtlasMorphismElements owner)
+
+-- ALIGN: ATLAS-COMPLETE-PACKET-COMPOSITION.
+{-@ reflect composeCompleteAtlasMorphismActions @-}
+{-@ composeCompleteAtlasMorphismActions :: second:CompleteAtlasMorphismAction ma ta ms ts md td
+      -> first:{CompleteAtlasMorphismAction sa ma ss ms sd md |
+           morphismTargetOwner (completeMorphismSyntax first) == morphismSourceOwner (completeMorphismSyntax second)}
+      -> {packet:CompleteAtlasMorphismAction sa ta ss ts sd td |
+           completeMorphismSyntax packet == composeAtlasMorphisms (completeMorphismSyntax second) (completeMorphismSyntax first)} @-}
+composeCompleteAtlasMorphismActions :: CompleteAtlasMorphismAction ma ta ms ts md td
+  -> CompleteAtlasMorphismAction sa ma ss ms sd md -> CompleteAtlasMorphismAction sa ta ss ts sd td
+composeCompleteAtlasMorphismActions
+    (CompleteAtlasMorphismAction second secondAction secondMap)
+    (CompleteAtlasMorphismAction first firstAction firstMap) =
+  let combined = composeAtlasMorphismActions secondAction firstAction
+  in CompleteAtlasMorphismAction (CompositeAtlasMorphism second first) combined
+    (compositeMorphismObjectAgrees (mapAtlasMorphismObject second) (mapAtlasMorphismObject first)
+      secondAction firstAction combined firstMap secondMap)
+
+-- ALIGN: ATLAS-COMPLETE-ACTION-PACKET.
+{-@ reflect completeAtlasMorphismAction @-}
+{-@ completeAtlasMorphismAction :: syntax:{AtlasMorphism sa ta ss ts sd td | morphismOwnersCompatible syntax}
+      -> {packet:CompleteAtlasMorphismAction sa ta ss ts sd td | completeMorphismSyntax packet == syntax} @-}
+completeAtlasMorphismAction :: AtlasMorphism sa ta ss ts sd td -> CompleteAtlasMorphismAction sa ta ss ts sd td
+completeAtlasMorphismAction (PrimitiveAtlasMorphism action) =
+  CompleteAtlasMorphismAction (PrimitiveAtlasMorphism action) action (primitiveMorphismObjectAgrees action)
+completeAtlasMorphismAction (IdentityAtlasMorphism owner) = identityCompleteAction owner
+completeAtlasMorphismAction (CompositeAtlasMorphism second first) =
+  composeCompleteAtlasMorphismActions (completeAtlasMorphismAction second) (completeAtlasMorphismAction first)
+
 -- | Expose one action for the complete morphism, preserving its normalized
 -- object map and composed data insertion. Restrictions such as Charter must
 -- be applied here: intermediate factors need not preserve the restricted data.
 -- ALIGN: ATLAS-COMPLETE-ACTION.
 -- ALIGN: ATLAS-COMPLETE-ACTION-OWNERS. ALIGN: ATLAS-COMPLETE-ACTION-OBJECT.
-{-@ withAtlasMorphismAction :: morphism:{AtlasMorphism sa ta ss ts sd td | morphismOwnersCompatible morphism}
+{-@ withAtlasMorphismAction :: forall <p :: result -> Bool>.
+      morphism:{AtlasMorphism sa ta ss ts sd td | morphismOwnersCompatible morphism}
       -> (forall m so sf to tf.
            action:{AtlasMorphismAction m sa ta ss ts sd td so sf to tf |
              atlasOwner (atlasMorphismSource action) == morphismSourceOwner morphism
              && atlasOwner (atlasMorphismTarget action) == morphismTargetOwner morphism}
            -> (source:SomePageElement ss -> {mapAtlasMorphismActionElement action source == mapAtlasMorphismObject morphism source})
-           -> result)
-      -> result @-}
+           -> result<p>)
+      -> result<p> @-}
 withAtlasMorphismAction
   :: AtlasMorphism sourceAtlasScope targetAtlasScope sourceScope targetScope sourceCellData targetCellData
   -> (forall objectMap sourceOrigin sourceFinal targetOrigin targetFinal.
@@ -338,32 +435,9 @@ withAtlasMorphismAction
         -> (SomePageElement sourceScope -> ())
         -> result)
   -> result
-withAtlasMorphismAction (PrimitiveAtlasMorphism action) useAction = useAction action (primitiveMorphismObjectAgrees action)
-withAtlasMorphismAction (IdentityAtlasMorphism valueAtlas) useAction =
-  withIdentityAtlasMorphismAction valueAtlas useAction
-withAtlasMorphismAction (CompositeAtlasMorphism second first) useAction =
-  withAtlasMorphismAction first $ \firstAction firstMap ->
-    withAtlasMorphismAction second $ \secondAction secondMap ->
-      let combined = composeAtlasMorphismActions secondAction firstAction
-      in useAction combined
-        (compositeMorphismObjectAgrees (mapAtlasMorphismObject second) (mapAtlasMorphismObject first)
-          secondAction firstAction combined firstMap secondMap)
-
--- | Instantiate identity before eliminating the syntax node's endpoint equalities.
-{-@ withIdentityAtlasMorphismAction :: owner:Atlas a s d o f
-      -> (forall m so sf to tf.
-           action:{AtlasMorphismAction m a a s s d d so sf to tf |
-             atlasOwner (atlasMorphismSource action) == atlasOwner owner
-             && atlasOwner (atlasMorphismTarget action) == atlasOwner owner}
-           -> (source:SomePageElement s -> {mapAtlasMorphismActionElement action source
-                == normalizeSomeAtlasElement owner source})
-           -> result)
-      -> result @-}
-withIdentityAtlasMorphismAction :: Atlas a s d o f
-  -> (forall m so sf to tf. AtlasMorphismAction m a a s s d d so sf to tf
-        -> (SomePageElement s -> ()) -> result)
-  -> result
-withIdentityAtlasMorphismAction owner useAction = useAction (identityAtlasMorphismAction owner) (identityAtlasMorphismElements owner)
+withAtlasMorphismAction morphism useAction =
+  case completeAtlasMorphismAction morphism of
+    CompleteAtlasMorphismAction _ action objects -> useAction action objects
 
 -- | Recover the actual source independently of complete-action evaluation.
 -- ALIGN: ATLAS-MORPHISM-SOURCE-WITNESS.

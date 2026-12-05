@@ -67,8 +67,36 @@ def presheafIdentity : AtlasHom Primitive X X := .identity
 /-- Eliminate the explicit Haskell equality wrapper into Lean's indexed
 identity constructor. Equality-proof irrelevance makes this independent of
 which witness was supplied. -/
+-- ALIGN: ATLASHOM-IDENTITY-WITH-EQUALITY.
 def identityWithEquality (equality : AtlasEquality X Y) : AtlasHom Primitive X Y :=
   equality.witness ▸ (.identity : AtlasHom Primitive X X)
+
+-- ALIGN: ATLASHOM-SYNTAX-SIZE.
+def syntaxSize {X Y : Object} : AtlasHom Primitive X Y → Nat
+  | .identity => 1
+  | .primitive _ => 1
+  | .composite second first => 1 + second.syntaxSize + first.syntaxSize
+
+theorem syntaxSize_positive (hom : AtlasHom Primitive X Y) : 0 < hom.syntaxSize := by
+  cases hom <;> simp [syntaxSize]
+
+/-- Expose the actual node and strictly smaller children without constructing
+an unchecked arrow. The result may itself be a proposition about this node. -/
+-- ALIGN: ATLASHOM-SYNTAX-ELIMINATION.
+def withSyntax {Result : Sort*} (hom : AtlasHom Primitive X Y)
+    (useIdentity : (equality : AtlasEquality X Y) → hom = identityWithEquality equality → Result)
+    (usePrimitive : (operation : Primitive X Y) → hom = .primitive operation → Result)
+    (useComposite : ∀ {M}, (second : AtlasHom Primitive M Y) → (first : AtlasHom Primitive X M) →
+      second.syntaxSize < hom.syntaxSize → first.syntaxSize < hom.syntaxSize →
+      hom = .composite second first → Result) : Result := by
+  cases hom with
+  | identity => exact useIdentity ⟨rfl⟩ rfl
+  | primitive operation => exact usePrimitive operation rfl
+  | composite second first =>
+      apply useComposite second first
+      · simp only [syntaxSize]; omega
+      · simp only [syntaxSize]; omega
+      · rfl
 
 /-- The equations of DataTransformation.LiquidInternal.presheafCompose.
 In particular a primitive right operand always produces a composite node. -/
@@ -111,11 +139,81 @@ def composeAtlasHoms {X Y Z : Object} : AtlasHom Primitive Y Z → AtlasHom Prim
   | second, .composite middle first => .composite (composeAtlasHoms second middle) first
   | second, .primitive first => .composite second (.primitive first)
 
+-- ALIGN: ATLASHOM-IDENTITY-LEFT-SYNTAX.
 @[simp] theorem composeAtlasHoms_left_identity (arrow : AtlasHom Primitive X Y) :
     composeAtlasHoms .identity arrow = arrow := by cases arrow <;> rfl
 
 @[simp] theorem composeAtlasHoms_right_identity (arrow : AtlasHom Primitive X Y) :
     composeAtlasHoms arrow .identity = arrow := by cases arrow <;> rfl
+
+-- ALIGN: ATLASHOM-IDENTITY-NODE.
+def identityNode : AtlasHom Primitive X Y → Bool
+  | .identity => true
+  | .primitive _ => false
+  | .composite _ _ => false
+
+theorem composeAtlasHoms_reassociate {I : Object} (second : AtlasHom Primitive Y Z)
+    (step : AtlasHom Primitive I Y) (start : AtlasHom Primitive X I)
+    (notIdentity : second.identityNode = false) :
+    composeAtlasHoms second (.composite step start) = .composite (composeAtlasHoms second step) start := by
+  cases second <;> simp_all [identityNode, composeAtlasHoms]
+
+-- ALIGN: ATLASHOM-IDENTITY-RIGHT-SYNTAX.
+theorem composeAtlasHoms_right_nonidentity (equality : AtlasEquality X X)
+    (second : AtlasHom Primitive X Y) (_ : second.identityNode = false) :
+    composeAtlasHoms second (identityWithEquality equality) = second := by
+  cases equality with
+  | mk same => cases same; exact composeAtlasHoms_right_identity second
+
+/-- The exposed cases follow the actual identity-removing, reassociating
+normalizer, and retain the strict descent used by the image proof. -/
+-- ALIGN: ATLASHOM-COMPOSITION-ELIMINATION.
+def withComposition {Result : Sort*} (first : AtlasHom Primitive X Y) (second : AtlasHom Primitive Y Z)
+    (useFirst : (equality : AtlasEquality X Y) → first = identityWithEquality equality →
+      second.identityNode = false → Result)
+    (useSecond : (equality : AtlasEquality Y Z) → second = identityWithEquality equality → Result)
+    (usePlain : composeAtlasHoms second first = .composite second first → Result)
+    (useComposite : ∀ {I}, (step : AtlasHom Primitive I Y) → (start : AtlasHom Primitive X I) →
+      step.syntaxSize < first.syntaxSize → start.syntaxSize < first.syntaxSize →
+      first = .composite step start →
+      composeAtlasHoms second first = .composite (composeAtlasHoms second step) start → Result) : Result := by
+  cases second with
+  | identity => exact useSecond ⟨rfl⟩ rfl
+  | primitive operation =>
+      cases first with
+      | identity => exact useFirst ⟨rfl⟩ rfl rfl
+      | primitive _ => exact usePlain rfl
+      | composite step start =>
+          apply useComposite step start
+          · simp only [syntaxSize]; omega
+          · simp only [syntaxSize]; omega
+          · rfl
+          · rfl
+  | composite later earlier =>
+      cases first with
+      | identity => exact useFirst ⟨rfl⟩ rfl rfl
+      | primitive _ => exact usePlain rfl
+      | composite step start =>
+          apply useComposite step start
+          · simp only [syntaxSize]; omega
+          · simp only [syntaxSize]; omega
+          · rfl
+          · rfl
+
+-- ALIGN: ATLASHOM-IDENTITY-TARGET-WITNESS.
+theorem targetEvidence_identity {Evidence : Object → Type*}
+    (primitiveEvidence : ∀ {A B}, Primitive A B → Evidence B)
+    (source : Evidence X) (equality : AtlasEquality X X) :
+    targetEvidence @primitiveEvidence source (identityWithEquality equality) = source := by
+  cases equality with
+  | mk same => cases same; rfl
+
+-- ALIGN: ATLASHOM-COMPOSITE-TARGET-WITNESS.
+theorem targetEvidence_composite {Evidence : Object → Type*}
+    (primitiveEvidence : ∀ {A B}, Primitive A B → Evidence B)
+    (source : Evidence X) (step : AtlasHom Primitive Y Z) (start : AtlasHom Primitive X Y) :
+    targetEvidence @primitiveEvidence source (.composite step start) =
+      targetEvidence @primitiveEvidence (targetEvidence @primitiveEvidence source start) step := rfl
 
 theorem composeAtlasHoms_assoc (third : AtlasHom Primitive Y Z)
     (second : AtlasHom Primitive X Y) (first : AtlasHom Primitive W X) :
