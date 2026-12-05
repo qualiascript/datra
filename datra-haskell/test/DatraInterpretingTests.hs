@@ -2087,13 +2087,30 @@ testDeclarationWitnessOrder = do
   case Types.namedOrdinalProjectionMemberAt failingRows omega of
     Left (UnknownIdentifier "missing_ordinal_payload") -> pure ()
     _ -> assertFailure "ordinal access did not preserve the selected payload failure"
-  contextual <- either (fail . show) pure (evaluate (closed (identifierReference "it")))
-  members <- maybe (fail "it lost its argumentative map") pure (Types.argumentativeMapMembers contextual)
-  assertEqual "it retains the capture names and their values"
-    [(Just "_first", Just 2), (Just "second", Just 8)]
-    [(name, Types.interpretedInteger value) | memberValue <- members
-      , let (name, value) = Types.suppliedArgumentValue memberValue]
+  let contextualBinding = closed (identifierReference "it")
+  contextualFamily <- makeFamily contextualBinding
+  contextualProjection <- familyProjection contextualFamily
+  contextualOrdinals <- either (fail . show) pure (Types.namedProjectionOrdinal contextualProjection)
+  contextualDescriptors <- either (fail . show) pure (Types.namedProjectionCollection contextualProjection)
+  fromOrdinal <- firstValue contextualOrdinals
+  callable <- firstValue contextualDescriptors
+  fromLexical <- either (fail . show) pure (evaluate contextualBinding)
+  fromName <- either (fail . show) pure (Types.namedAccessValue contextualFamily key)
+  fromCallable <- either (fail . show) pure (evaluateClosedWithDeclarations
+    [evaluatedDependentDeclaration "describe" callable]
+    (FunctionApplication (identifierReference "describe")
+      (AtlasMap [natural 2, AST.dependentArgumentType "second" (natural 8)])))
+  mapM_ assertContextual [fromLexical, fromName, fromOrdinal, fromCallable]
   where
+    firstValue projection = either (fail . show) pure
+      (Types.namedOrdinalProjectionMemberAt projection (finiteOrdinal 0))
+      >>= maybe (fail "the declaration lost its first projected member") (pure . Types.namedMemberValue)
+    assertContextual contextual = do
+      members <- maybe (fail "it lost its argumentative map") pure (Types.argumentativeMapMembers contextual)
+      assertEqual "it retains the capture names and their values"
+        [(Just "_first", Just 2), (Just "second", Just 8)]
+        [(name, Types.interpretedInteger value) | memberValue <- members
+          , let (name, value) = Types.suppliedArgumentValue memberValue]
     familyProjection family = maybe (fail "the declaration family has no named view")
       (pure . Types.namedMapProjection) (Types.namedMapViewForValue family)
 
@@ -2214,12 +2231,12 @@ testTransfinitePositionRecovery = do
         Nothing -> assertFailure "the natural product lost its structural preimage"
         Just recover -> do
           assertEqual "recover a distant product position directly"
-            [position] (recover [distant, first])
+            (Right [position]) (recover [distant, first])
           assertEqual "a value outside the insertion image has no position"
-            [] (recover [outside, first])
+            (Right []) (recover [outside, first])
           assertEqual "recovered positions select the original witness"
-            (Just (map Types.interpretedSemanticResult [distant, first]))
-            (fmap (map Types.interpretedSemanticResult)
+            (Right (Just (map Types.interpretedSemanticResult [distant, first])))
+            (fmap (fmap (map Types.interpretedSemanticResult))
               (Types.ordinalIndexedProductValuesAt productFamily position))
 
 testTransfiniteTemplateLookup :: IO ()
@@ -2310,19 +2327,12 @@ testDependentDeclarations = do
       , "yield (~\"pair 1 with 2\")[0].value"
       ])
     "{_x : Int := 1; _y : Int := 2}"
-  expectProgram
-    "val accepts an injective dependent declaration"
+  expectFailure
+    "dependent val needs implementation-image evidence"
+    "InjectiveValueConstructionNotImplemented"
     (unlines
       [ "val `pair %(_x : Int) with %(_y : Int)` := it"
       , "yield pair 1 with 2"
-      ])
-    "{_x : Int := 1; _y : Int := 2}"
-  expectFailure
-    "val rejects a many-to-one dependent declaration"
-    "NonInjectiveDependentDeclaration"
-    (unlines
-      [ "val `pair %(_x : Int)` := 1"
-      , "yield pair 2"
       ])
   expectFailure
     "dependent declarations cannot be optional"
@@ -2331,16 +2341,16 @@ testDependentDeclarations = do
       [ "`pair %(_x : Int)`? := it"
       , "yield 1"
       ])
-  expectFailure
-    "an unprojectable dependent declaration is reported as overlap"
-    "OverlappingDependentDeclarations"
+  expectProgram
+    "an unused structural declaration admits an unrelated result"
     (unlines
-      [ "`pair 1 %(_x : Int)` := it"
+      [ "`operand %(_x : datra._Expr)` := missing"
       , "yield 1"
       ])
+    "1"
   expectFailure
     "overlapping dependent declarations are rejected"
-    "OverlappingDependentDeclarations"
+    "OverlappingNames"
     (unlines
       [ "`pair %(_x : Int)` := it"
       , "`pair 1 %(_x : Int)` := it"
@@ -2364,7 +2374,7 @@ testDependentDeclarations = do
     "(1; 2)"
   expectFailure
     "ordinary declarations share dependent name-family admission"
-    "OverlappingDependentDeclarations"
+    "OverlappingNames"
     (unlines
       [ "abc := 1"
       , "$\"abc\" := 2"

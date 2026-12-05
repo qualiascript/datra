@@ -2,11 +2,13 @@
 module Evaluation.Federation.Structure
   ( sequenceOperands
   , finiteMapValues
+  , finiteMapValuesChecked
   , expansionOperands
   , concatenationOperands
   ) where
 
 import DatraOrdinal (finiteOrdinal, naturalAtOrdinal, naturalsBelow)
+import Evaluation.Error (InterpretingError)
 import Evaluation.Value
 
 sequenceOperands :: InterpretedValue -> Maybe [InterpretedValue]
@@ -46,10 +48,12 @@ concatenationOperands value =
     _ -> [value]
 
 finiteMapValues :: InterpretedValue -> Maybe [InterpretedValue]
-finiteMapValues value = do
-  cardinality <-
-    naturalAtOrdinal
-      (interpretedMapFinalOrderType (interpretedMap value))
-  traverse
-    (interpretedMapValueAt (interpretedMap value) . finiteOrdinal)
+finiteMapValues = either (const Nothing) id . finiteMapValuesChecked
+
+finiteMapValuesChecked :: InterpretedValue -> Either InterpretingError (Maybe [InterpretedValue])
+finiteMapValuesChecked value = case naturalAtOrdinal (interpretedMapFinalOrderType valueMap) of
+  Nothing -> Right Nothing
+  Just cardinality -> sequence <$> traverse (interpretedMapValueAtChecked valueMap . finiteOrdinal)
     (naturalsBelow cardinality)
+  where
+    valueMap = interpretedMap value

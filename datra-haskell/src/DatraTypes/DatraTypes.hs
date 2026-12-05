@@ -86,7 +86,7 @@ module DatraTypes
   , makeEvaluatedStringTemplate
   , EvaluatedStringTemplateSegment (..)
   , canonicalTemplateText
-  , captureOrdinalFamily
+  , templateOrdinalFamily
   , prepareTemplateNameImage
   , prepareTemplateNames
   , preparedTemplateNamePositions
@@ -343,6 +343,7 @@ module DatraTypes
   , interpretedMapFinalOrderType
   , interpretedMapValueAt
   , interpretedMapValueAtChecked
+  , finiteMapValuesChecked
   , decideClosedPublicResultContract
   ) where
 
@@ -405,7 +406,9 @@ import Evaluation.Arguments
   , makeArgumentativeMap
   , makeArgumentativeMapPreservingSingleton
   , overloadArgumentRows
+  , requireArgumentPage
   )
+import Evaluation.Federation.Structure (finiteMapValuesChecked)
 import Evaluation.Optional
   ( justUnderlying
   , isNothingValue
@@ -431,7 +434,7 @@ import Evaluation.ToString
   )
 import Evaluation.TemplateNames
   ( canonicalTemplateText
-  , captureOrdinalFamily
+  , templateOrdinalFamily
   , prepareTemplateNameImage
   , prepareTemplateNames
   )
@@ -834,12 +837,7 @@ listTypeValue elementType =
           (interpretedMapFinalOrderType (interpretedMap source)))
       mapM_ (validateAt source) (naturalsBelow count)
     validateAt source position = do
-      member <- maybe
-        (Left (FunctionEvaluationFailed
-          (FunctionArgumentPageUnavailable position)))
-        Right
-        (interpretedMapValueAt
-          (interpretedMap source) (finiteOrdinal position))
+      member <- requireArgumentPage (interpretedMap source) position
       () <$ specifyDependentSumElement member elementType
 
 -- | A semantic nonempty stream fixed point. Unlike a finite recursive list,
@@ -939,12 +937,7 @@ specifyDependentSumElement source target =
       where
         sourceMap = interpretedMap value
         orderType = interpretedMapFinalOrderType sourceMap
-        memberAt position = maybe
-          (Left (FunctionEvaluationFailed
-            (FunctionArgumentPageUnavailable position)))
-          Right
-          =<< interpretedMapValueAtChecked sourceMap
-            (finiteOrdinal position)
+        memberAt = requireArgumentPage sourceMap
 
 formulationValue :: Natural -> InterpretedValue
 formulationValue = makeFormulation

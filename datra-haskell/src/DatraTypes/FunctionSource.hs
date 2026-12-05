@@ -7,6 +7,7 @@ module DatraTypes.FunctionSource
   , specifyFunctionSource
   , functionSourcePresentation
   , functionSourceClosedExpression
+  , functionSourceHasEqualityEvidence
   ) where
 
 import DatraLanguage.AST
@@ -52,3 +53,12 @@ functionSourceClosedExpression :: FunctionSource -> Maybe ClosedExpression
 functionSourceClosedExpression source = case source of
   ClosedFunctionSource closed -> Just closed
   _ -> Nothing
+
+functionSourceHasEqualityEvidence :: FunctionSource -> Bool
+functionSourceHasEqualityEvidence source = case source of
+  ClosedFunctionSource _ -> True
+  UnresolvedFunctionSource _ -> False
+  AppliedFunctionSource function argument ->
+    functionSourceHasEqualityEvidence function && functionSourceHasEqualityEvidence argument
+  SpecifiedFunctionSource function target ->
+    functionSourceHasEqualityEvidence function && functionSourceHasEqualityEvidence target

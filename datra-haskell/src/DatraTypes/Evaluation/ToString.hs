@@ -58,11 +58,12 @@ provedStringTemplateValue template = do
     (carrier >>= orderedAtlasMapView))
   where
     segments = evaluatedStringTemplateSegments template
-    source = templateOrdinalFamily template
+    source = either (const Nothing) Just (templateOrdinalFamily template)
     forwardMap family = makeCheckedLazyMapValue
-      (ordinalIndexedProductOrderType family) $ \position ->
+      (ordinalIndexedProductOrderType family) $ \position -> do
+        selected <- ordinalIndexedProductValuesAt family position
         traverse (fmap makeAsciiString . canonicalTemplateText template)
-          (ordinalIndexedProductValuesAt family position)
+          selected
     supportedSegment (EvaluatedStringTemplateLiteral _) = True
     supportedSegment (EvaluatedStringTemplateCapture _ _ bound) = supportedCapture bound
     supportedCapture bound

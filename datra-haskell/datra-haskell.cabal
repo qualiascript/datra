@@ -395,7 +395,6 @@ executable datra-haskell
         DatraTypes.Closure
         DatraTypes.Contextual
         DatraTypes.Evaluation
-        DatraTypes.LookupCapture
         DatraTypes.Module
         DatraTypes.Module.Source
         Interpreting.Source
@@ -485,7 +484,6 @@ test-suite datra-parsing-test
         DatraTypes.Closure
         DatraTypes.Contextual
         DatraTypes.Evaluation
-        DatraTypes.LookupCapture
         DatraTypes.Module
         DatraTypes.Module.Source
         Interpreting.Source
@@ -551,7 +549,6 @@ test-suite datra-interpreting-test
         DatraTypes.Closure
         DatraTypes.Contextual
         DatraTypes.Evaluation
-        DatraTypes.LookupCapture
         DatraTypes.Module
         DatraTypes.Module.Source
         Datra.Interpreter.ClosureCollectorTests

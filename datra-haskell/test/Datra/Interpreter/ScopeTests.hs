@@ -40,11 +40,13 @@ import DatraTypes
   , EvaluatedExpressionBlock (..)
   , makeExpressionBlock
   , makeExpressionBlockValue
+  , makeEvaluatedExpressionBlockValue
   , makeFunctionValue
   , makeFunctionSource
   , makeWithExpression
   , interpretedExpressionBlock
   , namedAccessValue
+  , valuesProveEqual
   , naturalValue
   , neverValue
   , rootEvaluationIdentity
@@ -61,7 +63,9 @@ import DatraTypes.Module
   )
 import DatraTypes.Module.Source (ModuleSource (..))
 import DatraLanguage.AST
-  ( DeclarationModifier (..)
+  ( DeclarationBranchProvider (EnclosingProvider)
+  , DeclarationBranchReference (..)
+  , DeclarationModifier (..)
   , DependentDeclaration (..)
   , Expression (..)
   , IdentifierExpression (..)
@@ -106,6 +110,7 @@ import Evaluation.Scope
 import DatraTypes.Scope
   ( DeclarationLayerIdentity (ContextualDeclarationLayer)
   , DeclarationGroup (..)
+  , OpenedDeclarationProvider (..)
   , declarationGroupMembers
   , DependentDeclarationBinding (..)
   , DependentDeclarationImplementation (..)
@@ -1002,6 +1007,25 @@ partBStandaloneTests = testGroup "unified declaration scopes"
             [evaluatedDependentDeclaration "locked" (naturalValue 1)] outer
       assertEqual "finite reduction depth does not change equality"
         (Right (Just 1)) (interpretedInteger <$> evaluateExpressionInScope inner (identifier "locked"))
+  , testCase "matching closure syntax does not prove equality of retained providers" $ do
+      let headValue = literalIdentifierExpression (SimpleIdentifierString "selected")
+          reference = DeclarationBranchReference headValue 0 (Just (EnclosingProvider 0))
+          source = makeExpressionBlock [] [] (DeclarationBranchExpression reference)
+          block name number = do
+            let identity = moduleEvaluationIdentity name
+            family <- either (fail . show) pure (dependentDeclarationFamilyValueForBindings
+              identity [evaluatedDependentDeclaration "selected" (naturalValue number)])
+            group <- either (fail . show) pure (dependentDeclarationsForValue family)
+            pure (EvaluatedExpressionBlock source [] [OpenedDeclarationProvider identity group])
+      first <- block "first-provider" 1
+      second <- block "second-provider" 2
+      assertBool "the written provider slot supplies no equality evidence"
+        (not (valuesProveEqual (makeEvaluatedExpressionBlockValue first)
+          (makeEvaluatedExpressionBlockValue second)))
+      let execute blockValue = interpretedInteger . blockExecutionValue
+            <$> executeExpressionBlock rootScope [] blockValue
+      assertEqual "each block executes its own provider"
+        (Right [Just 1, Just 2]) (traverse execute [first, second])
   , testCase "shadowing checks every protected outer declaration layer" $
       case lockedValue [([DeclarationDef], 1), ([DeclarationDef], 2), ([], 2)] of
         Left failure -> assertEqual "outer declaration conflict"

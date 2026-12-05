@@ -17,7 +17,7 @@ module Evaluation.Value.Semantics
   , decideCanonicalEquality
   ) where
 
-import DatraTypes.FunctionSource (FunctionSource)
+import DatraTypes.FunctionSource (FunctionSource, functionSourceHasEqualityEvidence)
 import DatraTypes.ExpressionBlock (ExpressionBlock)
 import DatraTypes.NativeDeclarationHook (NativeDeclarationHook)
 import DatraLanguage.AST (Expression)
@@ -86,7 +86,7 @@ data ValueSemantics
   | FunctionSemantics
       ValueSemantics ValueSemantics (Maybe FunctionSource)
   | FunctionBodySemantics FunctionSource
-  | ExpressionBlockSemantics ExpressionBlock [(String, ValueSemantics)]
+  | ExpressionBlockSemantics ExpressionBlock (Maybe [(String, ValueSemantics)])
   | ExpressionBlockTypeSemantics
   | NativeDependentDeclarationBranchSemantics
       NativeDeclarationHook
@@ -139,7 +139,7 @@ data CanonicalResult
   | CanonicalFunction
       CanonicalResult CanonicalResult (Maybe FunctionSource)
   | CanonicalFunctionBody FunctionSource
-  | CanonicalExpressionBlock ExpressionBlock [(String, CanonicalResult)]
+  | CanonicalExpressionBlock ExpressionBlock (Maybe [(String, CanonicalResult)])
   | CanonicalExpressionBlockType
   | CanonicalNativeDependentDeclarationBranch
       NativeDeclarationHook
@@ -197,8 +197,10 @@ decideCanonicalEquality left right
 canonicalResultComparable :: CanonicalResult -> Bool
 canonicalResultComparable value = case value of
   CanonicalOptionalPresent present -> comparable present
-  CanonicalFunction domain codomain _ -> comparable domain && comparable codomain
-  CanonicalExpressionBlock _ inputs -> all (comparable . snd) inputs
+  CanonicalFunction domain codomain source ->
+    comparable domain && comparable codomain && maybe True functionSourceHasEqualityEvidence source
+  CanonicalFunctionBody source -> functionSourceHasEqualityEvidence source
+  CanonicalExpressionBlock _ inputs -> maybe False (all (comparable . snd)) inputs
   CanonicalNativeDependentDeclarationBranch _ _ captures ->
     all (\(_, schema, bound) -> comparable schema && comparable bound) captures
   CanonicalEither left right -> comparable left && comparable right
@@ -233,7 +235,7 @@ canonicalResult semantics =
         (recur input) (recur output) body
     FunctionBodySemantics source -> CanonicalFunctionBody source
     ExpressionBlockSemantics block inputs ->
-      CanonicalExpressionBlock block [(name, recur value) | (name, value) <- inputs]
+      CanonicalExpressionBlock block (map (fmap recur) <$> inputs)
     ExpressionBlockTypeSemantics -> CanonicalExpressionBlockType
     NativeDependentDeclarationBranchSemantics hook template captures ->
       CanonicalNativeDependentDeclarationBranch hook template

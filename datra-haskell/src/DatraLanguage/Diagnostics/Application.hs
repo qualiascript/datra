@@ -19,6 +19,7 @@ data ParseFailure
   | DatraLiteralTemplateParseFailure LiteralTemplateParseFailure
   | SyntaxEnvironmentParseFailure InterpretingError
   | SyntaxRewriteParseFailure SyntaxRewriteFailure
+  | StandardLibraryParseFailure FilePath ParseFailure
   deriving (Eq, Show)
 
 data LiteralTemplateParseFailure

@@ -1,7 +1,6 @@
 -- | Forward projection and inverse evidence for evaluated string templates.
 module Evaluation.TemplateNames
   ( canonicalTemplateText
-  , captureOrdinalFamily
   , prepareTemplateNameEvidence
   , prepareTemplateNameImage
   , prepareTemplateNames
@@ -11,7 +10,6 @@ module Evaluation.TemplateNames
 import Control.Monad (foldM)
 import Data.List (isSuffixOf, sortOn, stripPrefix)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (listToMaybe)
 import DatraLanguage.AST.Operator (SourceCharacterOperator (MinusCharacterOperator), sourceOperatorCharacter)
 import DatraLanguage.Identifier
   ( canonicalIntegerValue
@@ -31,13 +29,15 @@ import Evaluation.Specification.Subfederation (decideValueSubfederation)
 import Evaluation.Value
 import Numeric.Natural (Natural)
 
-templateOrdinalFamily :: EvaluatedStringTemplate -> Maybe OrdinalIndexedProductFamily
+templateOrdinalFamily
+  :: EvaluatedStringTemplate
+  -> Either (Natural, InterpretedValue) OrdinalIndexedProductFamily
 templateOrdinalFamily template =
-  ordinalIndexedProductOfFamilies <$> traverse captureOrdinalFamily (templateCaptureDomains template)
-
-templateCaptureDomains :: EvaluatedStringTemplate -> [InterpretedValue]
-templateCaptureDomains template =
-  [bound | EvaluatedStringTemplateCapture _ _ bound <- evaluatedStringTemplateSegments template]
+  ordinalIndexedProductOfFamilies <$> traverse requireFamily captures
+  where
+    captures = [(index, schema, bound)
+      | EvaluatedStringTemplateCapture index schema bound <- evaluatedStringTemplateSegments template]
+    requireFamily (index, schema, bound) = maybe (Left (index, schema)) Right (captureOrdinalFamily bound)
 
 makeAsciiStringChecked :: String -> Maybe InterpretedValue
 makeAsciiStringChecked input
@@ -79,7 +79,7 @@ prepareTemplateNameEvidence
   :: EvaluatedStringTemplate -> Either InterpretingError PreparedTemplateNames
 prepareTemplateNameEvidence template = prepareTemplateNames template family
   where
-    family = templateOrdinalFamily template
+    family = either (const Nothing) Just (templateOrdinalFamily template)
 
 -- | Build the same name evidence for declaration admission and lookup. A
 -- finite proof records positions as it enumerates the image; a structural
@@ -99,7 +99,7 @@ prepareTemplateNames template source
             DecisionUndecidable -> DecisionUndecidable
       pure PreparedTemplateNames
         { preparedTemplateNameImage = image {selectStringImageMember = selectName}
-        , preparedTemplateNamePositions = Just (selectStringImageMember image)
+        , preparedTemplateNamePositions = Just (Right . selectStringImageMember image)
         }
   | otherwise = do
       image <- prepareStructuralTemplateNameImage template
@@ -112,15 +112,16 @@ prepareTemplateNames template source
         }
   where
     recoverPosition family decode positions key = case decode key of
-      DecisionRefuted -> DecisionRefuted
-      DecisionUndecidable -> DecisionUndecidable
-      DecisionProved witness ->
-        maybe DecisionRefuted DecisionProved (listToMaybe
-          [ (position, values)
-          | position <- positions witness
-          , Just values <- [ordinalIndexedProductValuesAt family position]
-          , sameCaptureTuple values witness
-          ])
+      DecisionRefuted -> Right DecisionRefuted
+      DecisionUndecidable -> Right DecisionUndecidable
+      DecisionProved witness -> positions witness >>= findWitness witness
+      where
+        findWitness _ [] = Right DecisionRefuted
+        findWitness witness (position : remaining) = do
+          selected <- ordinalIndexedProductValuesAt family position
+          case selected of
+            Just values | sameCaptureTuple values witness -> Right (DecisionProved (position, values))
+            _ -> findWitness witness remaining
 
 finiteTemplateImage
   :: EvaluatedStringTemplate
@@ -136,7 +137,7 @@ finiteTemplateImage template family size = do
     insertWitness inverse index = do
       let position = finiteOrdinal index
       values <- maybe (Left InjectiveValueConstructionNotImplemented) Right
-        (ordinalIndexedProductValuesAt family position)
+        =<< ordinalIndexedProductValuesAt family position
       name <- canonicalTemplateText template values
       case Map.lookup name inverse of
         Nothing -> Right (Map.insert name (position, values) inverse)
@@ -272,8 +273,8 @@ captureOrdinalFamily :: InterpretedValue -> Maybe OrdinalIndexedFamily
 captureOrdinalFamily bound = case finiteStringFederationMembers bound of
   Just keys -> Just OrdinalIndexedFamily
     { ordinalIndexedFamilyOrderType = finiteOrdinal (fromIntegral (length keys))
-    , ordinalIndexedFamilyValueAt = valueAt keys
-    , ordinalIndexedFamilyPositionsOf = Just (positionsOf keys)
+    , ordinalIndexedFamilyValueAt = Right . valueAt keys
+    , ordinalIndexedFamilyPositionsOf = Just (Right . positionsOf keys)
     }
   Nothing
     | valueProducesStrings bound -> Nothing
@@ -286,8 +287,8 @@ captureOrdinalFamily bound = case finiteStringFederationMembers bound of
     zero = finiteOrdinal 0
     singleton = OrdinalIndexedFamily
       { ordinalIndexedFamilyOrderType = finiteOrdinal 1
-      , ordinalIndexedFamilyValueAt = \position -> if position == zero then Just bound else Nothing
-      , ordinalIndexedFamilyPositionsOf = Just (\witness -> [zero | valuesProveEqual witness bound])
+      , ordinalIndexedFamilyValueAt = \position -> Right (if position == zero then Just bound else Nothing)
+      , ordinalIndexedFamilyPositionsOf = Just (\witness -> Right [zero | valuesProveEqual witness bound])
       }
     valueAt keys position = do
       index <- naturalAtOrdinal position

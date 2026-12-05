@@ -70,6 +70,7 @@ import Evaluation.Access (accessValues)
 import Evaluation.Coalization (coalizeValue)
 import Evaluation.Construction (makeNatural)
 import Evaluation.Either (makeEitherValue)
+import Evaluation.Federation.Structure (finiteMapValues)
 import Evaluation.Error
   ( AtlasMapFederationOperation (AtlasMapFederationSpecification)
   , AtlasMapFederationRefutation
@@ -405,7 +406,7 @@ positionalContents acceptsName value =
     ArgumentativeMapForm members _ ->
       makeAtlasMap 2 <$> traverse (positionalInput acceptsName) members
     SequentialMapForm -> do
-      members <- finiteMembers value
+      members <- finiteMapValues value
       makeAtlasMap
         (interpretedMapPageCardinality (interpretedMap value))
         <$> traverse (positionalInput acceptsName) members
@@ -616,7 +617,7 @@ argumentSchemaFromValue value = fst (fromValue 0 value)
         MapForm -> fromFiniteMap next current
         _ -> slot current next
     fromFiniteMap next current =
-      case finiteMembers current of
+      case finiteMapValues current of
         Just [] -> (EmptyArgumentSchema, next)
         Just members ->
           let (children, afterChildren) = schemasFromSlots next members
@@ -1120,7 +1121,8 @@ foliageArgumentValuesCompleteWith complete family supplied = do
       case foliageMapPositionAt traversal rank
           >>= ordinalOrderedValueAt ordered of
         Nothing -> undecidable
-        Just candidate -> do
+        Just (Left failure) -> Left failure
+        Just (Right candidate) -> do
           candidateOrder <- argumentOrder candidate
           let monotonic = monotonicFamily && maybe True
                 (candidateOrder `ordinalGT`) previousOrder
@@ -1425,14 +1427,6 @@ argumentSchemaValidationArgument schema prepared =
             ]
       pure (makeAtlasMapPreservingSingleton 2 (prefix <> suffix))
     _ -> Right prepared
-
-finiteMembers :: InterpretedValue -> Maybe [InterpretedValue]
-finiteMembers value = do
-  count <- naturalAtOrdinal
-    (interpretedMapFinalOrderType (interpretedMap value))
-  traverse
-    (interpretedMapValueAt (interpretedMap value) . finiteOrdinal)
-    (naturalsBelow count)
 
 optionalNamedParts
   :: InterpretedValue

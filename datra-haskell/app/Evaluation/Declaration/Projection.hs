@@ -21,8 +21,7 @@ import DatraTypes.Scope
 import Evaluation.Declaration
 import Evaluation.Expression.Template
   ( canonicalDeclarationDescriptorText
-  , compileCaptureOrdinalFamily
-  , templateCaptures
+  , requireTemplateOrdinalFamily
   )
 import Evaluation.Scope
   ( scopedDependentDeclarationFamilyScope
@@ -72,13 +71,13 @@ sourceDeclarationProjections canonical prepared describe evaluateMember = Declar
   where
     ordinal = appendOrdinalProjections . map (Right . branchProjection) =<< prepared
     branchProjection branch =
-      case compileCaptureOrdinalFamily (templateCaptures (preparedDeclarationTemplate branch)) of
+      case requireTemplateOrdinalFamily (preparedDeclarationTemplate branch) of
         Left failure -> NamedMapOrdinalUnavailable failure
         Right family -> NamedMapOrdinalAvailable
           (NamedMapOrdinalProjection (ordinalIndexedProductOrderType family)
             (memberAt branch family))
     memberAt branch family position =
-      traverse (evaluateAt branch) (ordinalIndexedProductValuesAt family position)
+      ordinalIndexedProductValuesAt family position >>= traverse (evaluateAt branch)
     evaluateAt branch values = do
       name <- canonicalTemplateText (preparedDeclarationTemplate branch) values
       evaluateMember name branch values

@@ -19,10 +19,7 @@ import DatraLanguage.ContextualDeclaration
   , isContextualAccessOf
   )
 import DatraOrdinal
-  ( finiteOrdinal
-  , naturalAtOrdinal
-  , naturalsBelow
-  )
+  ( naturalAtOrdinal )
 import DatraTypes
 import DatraTypes.Contextual
 import DatraTypes.Evaluation (Interpreter)
@@ -105,7 +102,8 @@ accessRepeatedPrefix
   -> Either InterpretingError InterpretedValue
 accessRepeatedPrefix interpret recursivePrefix insertion = do
   prefix <- interpret (prefixExpression recursivePrefix)
-  case ( selectionMaximum insertion
+  maximumSelected <- selectionMaximum insertion
+  case ( maximumSelected
        , naturalAtOrdinal
           (interpretedMapFinalOrderType (interpretedMap prefix))
        ) of
@@ -139,16 +137,12 @@ accessRepeatedPrefix interpret recursivePrefix insertion = do
           | remaining <= 0 = []
           | otherwise = values <> go (remaining - 1)
 
-selectionMaximum :: InterpretedValue -> Maybe Natural
+selectionMaximum :: InterpretedValue -> Either InterpretingError (Maybe Natural)
 selectionMaximum insertion = do
-  count <- naturalAtOrdinal
-    (interpretedMapFinalOrderType (interpretedMap insertion))
-  positions <- traverse selected (naturalsBelow count)
-  pure (if null positions then 0 else maximum positions)
+  members <- finiteMapValuesChecked insertion
+  pure (maximum . (0 :) <$> (members >>= traverse selected))
   where
-    selected position = do
-      value <- interpretedMapValueAt
-        (interpretedMap insertion) (finiteOrdinal position)
+    selected value = do
       (_, ordinal) <- interpretedExplicitOrdinal value
       naturalAtOrdinal ordinal
 

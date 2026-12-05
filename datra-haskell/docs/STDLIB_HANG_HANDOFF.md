@@ -105,7 +105,7 @@ Supply the ordinary `datra` declaration in these probes because
 | Focused gate | Current result |
 | --- | --- |
 | Declaration branches, template parsing, structural captures, bracket syntax, generic domain AST, and rewrite-stack transitions | 59/59. Covers the full rewrite stack, nested `begin`, supplied and omitted capture slots, lexical selection of forwarded captures, qualified wake-up, occurrence-preserving replay, proved and undecided name conflicts, typed causes across ungrouped sequence continuations, and line-sensitive comment boundaries. |
-| Closure collection, module preparation, strict imports, focused generics, textual lookup, and runtime admission | 110/110. Covers lexical occurrence and name selection for blocks, functions and recursion, protected shadowing after deep finite evaluation, private dependencies and admitted name inverses of retained module exports, shared branch preparation for descriptors and ordinals, deferred capture schemas and member failures, sparse transfinite name recovery, whole-declaration alternative admission, pointwise string and numerical template witnesses and collisions, named map overlap, collection projection without an ordinal carrier, open generic names, mixed generic protection in ordinary and projected calls, optional-name specification after generic filtering, and dependent identifier identity and selection. The six source-based argument-schema matrix cases require stdlib. |
+| Closure collection, module preparation, strict imports, focused generics, textual lookup, and runtime admission | 113/113. Covers lexical occurrence and name selection for blocks, functions and recursion, protected shadowing after deep finite evaluation, opaque provider-dependent closure identity, private dependencies and admitted name inverses of retained module exports, shared branch preparation for descriptors and ordinals, deferred capture schemas and member failures, sparse transfinite name recovery, whole-declaration alternative admission, pointwise string and numerical template witnesses and collisions, named map overlap, collection projection without an ordinal carrier, open generic names, mixed generic protection in ordinary and projected calls, optional-name specification after generic filtering, and dependent identifier identity and selection. The six source-based argument-schema matrix cases require stdlib. |
 | Argument schemas | The isolated types test passes, including default completion, named routing, and the typed private-optional boundary. |
 | String image and generic name decisions | 4/4 focused checks. Includes finite intersection witnesses and incompatible open prefixes. |
 | Atlas-map federation presentation | The `atlas-map federations` example fails with `TemporaryCanonicalPresentationUnavailable MapValueKind`. |
@@ -252,7 +252,8 @@ show where those boundaries still leak.
   Closure construction retains a computed open by its runtime occurrence and
   readdresses captured references to the corresponding slot. A live function
   requiring a retained provider can execute from its lexical scope. Its
-  standalone canonical value form remains unavailable.
+  standalone canonical value form remains unavailable. A relative slot makes
+  the syntax reusable but supplies no equality evidence for runtime providers.
 - `ObserveSelectedBranch` invokes the `ScopedDependentDeclarationBranch`
   chosen by the matcher. Canonical evaluation resolves its structural
   reference before entering the same preparation and invocation path through
@@ -419,7 +420,7 @@ the actual insertion proof counts as a `val` blocker.
   [TemplateNames.hs](../src/DatraTypes/Evaluation/TemplateNames.hs)
 - Branch preparation carries the capture schemas, positional domains, and a
   lazy name image. The lookup and declaration ordinal projections share
-  `compileCaptureOrdinalFamily`. Keep the capture index and typed cause
+  `templateOrdinalFamily`. Keep the capture index and typed cause
   available when a caller demands unsupported indexing.
   `withFunctionSyntax` carries the original `EvaluatedStringTemplate` to
   the function subfederation and overload decisions. Type checks over its
@@ -557,11 +558,11 @@ declaration should check missing evidence at branch preparation.
 
 | Path | Finding and verification |
 | --- | --- |
-| Named access and family projection | Direct lookup and the named view select the branch through its prepared evidence. The collection path can build a lazy `declarationFamilyFunction`. Protected shadowing compares evaluated results through ordinary lexical access, including protected declarations whose bodies require deep finite computation. Compare the concrete name and collection paths with a body that needs capture-local `it`. |
+| Named access and family projection | Direct lookup and the named view select the branch through its prepared evidence. The collection path can build a lazy `declarationFamilyFunction`. The witness-order regression compares the capture-local `it` through lexical lookup, the named view, ordinal access, and an ordinary call to the descriptor's function. Protected shadowing compares evaluated results through ordinary lexical access, including deep finite computation. |
 | Member invocation | `prepareDependentSlotWitnesses` prepares the selected name or ordinal witness in slot order with the shared specification operation. `evaluateDeclarationPayload` attaches the declared annotation to each underlying capture when `it` is demanded. A callable returned by the body receives an ordinary argument map at its own call boundary. |
 | Multi-branch ordinal projection | `DeclarationNameEvidence` shares prepared branches between the inverse and projections. `sourceDeclarationProjections` preserves each capture ordinal family and composes them with `appendNamedMapOrdinals`. Regressions cover a transfinite position in the second alternative, a deferred payload failure, and descriptor collection for structural schemas without ordinal families. |
 | Function syntax attachment | `withFunctionSyntax` retains the same typed template prepared for the declaration. Check overload separation and function subfederation without rendering a name image. Use the proved insertion separately when a caller needs textual matching. |
-| Generic map projection | Checked named and ordinal access distinguishes an absent row from a failed row. Audit the collection fallback and characterize when a mapped branch can be known empty from structure. |
+| Generic map projection | The checked ordered carrier distinguishes an absent row from a failed row through named and unnamed generic projection. A successful invocation filters a row when its result is the exact empty map. A callable result remains a row. Check the collection fallback separately where a source lacks ordinal evidence. |
 | Generic name evidence | `prepareGenericBinders` retains a `GenericNameFamily` for each witness slot. Exact closed images and supported open string families use the same membership for argument routing, lexical access, and overlap. Exact name access can select an open alias without enumerating the family. |
 | Declaration-family opening | `dependentDeclarationsForValue` returns one complete retained entry per lexical occurrence. Complete admission and canonical provider selection on those entries. Keep body and schema demand with the operations that require them. |
 | Diagnostic construction | `identifierValueMismatch` provides the more specific diagnostic when its two presentations are available and preserves the original specification failure otherwise. `reportCandidateRejections` retains the capture AST, typed observation failures, and per-value presentation results. The locale renders the original rejection with available evidence and any presentation failure. |
@@ -793,8 +794,9 @@ argument and result contract.
   resource that both rewrites and executes. `ModuleInputs.prepareModuleInput`
   already uses the same scope for rewrite and preparation, and
   `Interpreting.Source` retains the typed syntax-environment failure.
-  Keep filesystem identity at the loader boundary. Pass the structured
-  parse/rewrite cause out of `StandardLibrary` to the locale renderer.
+  Keep filesystem identity at the loader boundary. `StandardLibrary`
+  preserves the typed `ParseFailure` inside `StandardLibraryParseFailure`
+  so the locale renderer translates the nested cause with its enclosing path.
   [ModuleInputs.hs](../app/ModuleInputs.hs#L115) ·
   [Interpreting/Source.hs](../app/Interpreting/Source.hs) ·
   [Runtime.hs](../app/Runtime.hs) · [StandardLibrary.hs](../app/StandardLibrary.hs)
@@ -840,12 +842,13 @@ argument and result contract.
   [DatraParsingTests.hs](../test/DatraParsingTests.hs)
 - Use `interpretedMapPageCardinality` for Atlas page counts and
   `interpretedMapFinalOrderType` for the final page's ordinal order.
-  `isEmptyMap` checks the exact sequence identity. Follow up on
-  `makeCheckedLazyMapValue`, which exposes a checked accessor and an ordinary
-  view that turns failure into absence. Trace which ordinary consumers have
-  independent structural evidence and route operations that demand a member
-  through checked access. Test the difference between no row, failing row,
-  and empty map.
+  `isEmptyMap` checks the exact sequence identity. The checked semantic
+  carrier in `orderedAtlasMapView` retains failures in both ordinal
+  selection and positional inversion. Argument preparation, list validation,
+  map-valued selectors, generic projection, and template witnesses use the
+  checked row. Proof-only consumers use a structural approximation where
+  their decisions require only positive evidence. Regressions distinguish an
+  absent row, a failing row, the empty map, and a returned callable.
   [Value.hs](../src/DatraTypes/Evaluation/Value.hs)
 - Require four-space indentation per nesting level and spaces-only indentation
   in `*.std` files and in the bundled `libs/std.datra`. This checkout has no
@@ -962,7 +965,7 @@ the return handoff.
 ## Expression evaluator module boundaries
 
 `Evaluation.Expression` should dispatch on AST forms, direct evaluation of
-child expressions, and pass the current scope, reduction context, and
+child expressions, and pass the current scope and
 evaluation identity to the operation that owns each form. Remove any forwarding
 export as its caller moves to the owning module. Reuse the existing interpreter
 operation for recursive evaluation at an explicit lexical scope. Keep the

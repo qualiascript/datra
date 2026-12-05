@@ -81,6 +81,9 @@ localizeParseFailure failure = case failure of
       (localizedSummary nested : localizedDetails nested)
   SyntaxRewriteParseFailure reason ->
     localizeSyntaxRewriteFailure reason
+  StandardLibraryParseFailure path cause ->
+    let LocalizedMessage summary details = localizeParseFailure cause
+    in LocalizedMessage "biblioteca standard nu a putut fi analizată" (("cale: " <> path) : summary : details)
 
 localizeModuleInputFailure :: ModuleInputFailure -> LocalizedMessage
 localizeModuleInputFailure failure =
@@ -419,9 +422,6 @@ localizeMapLengthFailure failure =
 localizeModuleFailure :: ModuleEvaluationFailure -> LocalizedMessage
 localizeModuleFailure failure =
   case failure of
-    StandardLibraryParseFailure path message ->
-      LocalizedMessage "biblioteca standard nu a putut fi analizată"
-        ["cale: " <> path, message]
     ModuleRequiresIdentifierBinderFederation ->
       LocalizedMessage
         "modulul trebuie să producă o federație de identificatori"

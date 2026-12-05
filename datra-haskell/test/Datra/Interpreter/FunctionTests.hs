@@ -26,6 +26,7 @@ import DatraTypes
   , interpretedFunction
   , interpretedMap
   , interpretedMapFinalOrderType
+  , interpretedMapValueAtChecked
   , interpretedSemanticResult
   , listTypeValue
   , makeCheckedLazyMapValue
@@ -925,6 +926,42 @@ nestedGenericConstructionTests =
                     Left failure -> assertEqual "checked row failure"
                       (UnknownIdentifier "missingRow") failure
                     _ -> assertFailure "a failing member should report its cause"
+    , HUnit.testCase "unnamed generic rows preserve checked witness failures" $ do
+        let rowFailure = UnknownIdentifier "unavailable_witness"
+            witnessAt position = case naturalAtOrdinal position of
+              Just 0 -> Right (Just (naturalValue 1))
+              Just 1 -> Left rowFailure
+              _ -> Right Nothing
+            source = makeCheckedLazyMapValue (finiteOrdinal 3) witnessAt
+            filtered = AST.Conditional (AST.Equality reference (AST.EllipsisNatural 1))
+              (AST.AtlasMap []) reference
+            callable = AST.FunctionApplication
+              (innerSignature AST.GenericProduct (identifier "entries"))
+              (AST.FunctionBody [] filtered)
+        projected <- either (fail . show) pure (evaluateClosedWithDeclarations
+          [evaluatedDependentDeclaration "entries" source] callable)
+        let row = interpretedMapValueAtChecked (interpretedMap projected) . finiteOrdinal
+        case (row 0, row 1, row 2) of
+          (Right Nothing, Left failure, Right Nothing) ->
+            assertEqual "the second source ordinal retains its error" rowFailure failure
+          _ -> assertFailure "ordinal projection did not distinguish filtered, failing, and absent rows"
+    , HUnit.testCase "a named generic row can retain a callable" $ do
+        bound <- evaluate (AST.ValuedNaturalRange 1 1)
+        let member = NamedMember "callback" (naturalValue 1)
+            at position = Right (if position == finiteOrdinal 0 then Just member else Nothing)
+            named key = Right (if key == "callback" then Just member else Nothing)
+            source = withNamedMapView (namedMapView (finiteOrdinal 1) at named) bound
+            callable = instantiateWith (identifier "rows") (AST.FunctionBody [] reference)
+        projected <- either (fail . show) pure (evaluateClosedWithDeclarations
+          [evaluatedDependentDeclaration "rows" source] callable)
+        view <- maybe (fail "expected a named map view") pure (namedMapViewForValue projected)
+        callback <- either (fail . show) pure (namedMapMemberByName view "callback")
+          >>= maybe (fail "the callable was dropped") (pure . namedMemberValue)
+        result <- either (fail . show) pure (evaluateClosedWithDeclarations
+          [evaluatedDependentDeclaration "callback" callback]
+          (AST.FunctionApplication (identifier "callback") (AST.EllipsisNatural 0)))
+        assertEqual "the projected callable retains the selected witness"
+          (interpretedSemanticResult (naturalValue 1)) (interpretedSemanticResult result)
     , HUnit.testCase "generic map filtering preserves optional-name specification" $ do
         let members =
               [ NamedMember "_hidden" (naturalValue 1)

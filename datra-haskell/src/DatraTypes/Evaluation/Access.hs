@@ -18,6 +18,7 @@ import Evaluation.Error
   , NameOverlap (..)
   , NamedAccessFailure (..)
   )
+import Evaluation.Federation.Structure (finiteMapValuesChecked)
 import Evaluation.Access.Composition
   ( FederationAccess (..)
   , accessMapFor
@@ -145,8 +146,9 @@ accessMappedMembers
   -> InterpretedValue
   -> InterpretedValue
   -> Either InterpretingError InterpretedValue
-accessMappedMembers build mapValue selectors =
-  case finiteMapMembers selectors of
+accessMappedMembers build mapValue selectors = do
+  finite <- finiteMapValuesChecked selectors
+  case finite of
     Nothing -> accessSingleValue mapValue selectors
     Just members -> do
       let cardinality = interpretedMapPageCardinality (interpretedMap selectors)
@@ -164,14 +166,6 @@ preserveSelectorBoundary outerCardinality selector selected =
   case clippableSelectionRange selector of
     Just _ -> coalizeValue selected
     Nothing -> coalizeMapMemberAt outerCardinality selected
-
-finiteMapMembers :: InterpretedValue -> Maybe [InterpretedValue]
-finiteMapMembers value = do
-  count <- naturalAtOrdinal
-    (interpretedMapFinalOrderType (interpretedMap value))
-  traverse
-    (interpretedMapValueAt (interpretedMap value) . finiteOrdinal)
-    (naturalsBelow count)
 
 accessSingleValue
   :: InterpretedValue

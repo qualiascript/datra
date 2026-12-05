@@ -5,7 +5,7 @@ module Datra.Interpreter.StandardLibraryTests
 import Datra.TestSupport
 import DatraLanguage.Diagnostics.Application
   ( ParseFailure (DatraSourceParseFailure, SyntaxRewriteParseFailure)
-  , SyntaxRewriteFailure (InvalidDependentDeclarationModifiers)
+  , SyntaxRewriteFailure (DeclarationAdmissionFailure, InvalidDependentDeclarationModifiers)
   )
 import DatraTypes
   ( AtlasMapFederationRefutation
@@ -15,6 +15,7 @@ import DatraTypes
   , MapLengthFailure (..)
   )
 import Test.Tasty (TestTree, testGroup)
+import Test.Tasty.HUnit (assertFailure, testCase)
 
 standardLibraryTests :: TestTree
 standardLibraryTests =
@@ -421,10 +422,8 @@ standardLibraryTests =
             "Alias := (Nat | Str)\nyield Alias = (Nat | Str)" "true"
         ]
     , testGroup "scope rejections"
-        [ programFailureCase "duplicate scope member"
+        [ programOverlapCase "duplicate scope member"
             "a:=5\na:=8\nyield this"
-            (SourceParseFailure (DatraSourceParseFailure
-              "OverlappingDependentDeclarations \"a\" \"a\""))
         , programFailureCase "specified function validates narrowed input"
             ("f := ({x?:Int} -> Int do yield x+1)\n"
               <> "g := (f ~> ({x?:Nat} -> Int))\nyield g (-1)")
@@ -856,11 +855,18 @@ declaredPatternTests =
         )
         (SourceEvaluationFailure
           (FunctionEvaluationFailed NoApplicableFunctionAlternative))
-    , programFailureCase "duplicate syntax declaration"
+    , programOverlapCase "duplicate syntax declaration"
         (declaration <> declaration <> "yield this")
-        (SourceParseFailure (DatraSourceParseFailure
-          "OverlappingDependentDeclarations \"step %Nat next\" \"step %Nat next\""))
     ]
   where
     declaration =
       "`step %Nat next` := ({value?:Nat} -> Int) do yield value+1\n"
+
+programOverlapCase :: String -> String -> TestTree
+programOverlapCase label source = testCase label $ do
+  result <- runProgram source
+  case result of
+    Left (SourceParseFailure (SyntaxRewriteParseFailure (DeclarationAdmissionFailure OverlappingNames {}))) ->
+      pure ()
+    Left failure -> assertFailure ("unexpected failure: " <> show failure)
+    Right value -> assertFailure ("unexpected result: " <> renderInterpretedValue value)

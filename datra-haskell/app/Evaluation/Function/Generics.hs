@@ -29,7 +29,6 @@ import DatraLanguage.AST
   , optionalIdentifierExpression
   , simpleIdentifierStringText
   )
-import DatraOrdinal (finiteOrdinal)
 import DatraTypes
 import DatraTypes.Evaluation (Interpreter, ResolutionStack, ScopedInterpreter)
 import DatraTypes.FunctionType
@@ -333,7 +332,8 @@ genericFunctionCoalizedMapView
       invocation <- invoke
         (childEvaluationIdentity (fromIntegral (length selected)) identity)
         (scopeActivation captured) prepared
-      pure (Just (functionInvocationValue invocation))
+      let mapped = functionInvocationValue invocation
+      pure (if isEmptyMap mapped then Nothing else Just mapped)
     build selected (binder : remaining) = do
       let selectedScope = concat
             [ genericWitnessDeclarations selectedBinder witness
@@ -350,11 +350,8 @@ genericFunctionCoalizedMapView
           Nothing -> pure Nothing
           Just family -> pure (Just (makeCheckedLazyMapValue
             (ordinalIndexedFamilyOrderType family)
-            (\position -> case ordinalIndexedFamilyValueAt family position of
-              Nothing -> Right Nothing
-              Just witness -> build
-                ((genericBinderPosition binder, witness) : selected)
-                remaining)))
+            (\position -> ordinalIndexedFamilyValueAt family position >>= maybe (Right Nothing)
+              (\witness -> build ((genericBinderPosition binder, witness) : selected) remaining))))
 
     mapNamedView selected binder remaining bound sourceView =
       NamedMapView (NamedMapProjection
@@ -395,17 +392,9 @@ genericFunctionCoalizedMapView
           : selected
           )
           remaining
-      let name = namedMemberName member
-      pure (mapped >>= mappedMember name)
-
-    -- The source member's name indexes the mapped family; it is not also the
-    -- witness's structural field namespace. Preserve that outer index here
-    -- instead of overwriting @_key@ and @_value@ on a specified declaration
-    -- entry. An empty body contributes no member to the induced map.
-    mappedMember name mapped
-      | interpretedMapFinalOrderType (interpretedMap mapped)
-          == finiteOrdinal 0 = Nothing
-      | otherwise = Just (NamedMember name mapped)
+      -- The source member's name indexes the mapped family independently of
+      -- any names carried by the mapped value itself.
+      pure (NamedMember (namedMemberName member) <$> mapped)
 
 -- | Replace a prefix ending at a generic-sum witness with its open-prefix
 -- envelope.  The resulting value contains every identifier name admitted by

@@ -34,7 +34,7 @@ parseDatraSourceLocatedWithModulesAndStandardLibraryVisibility
     Right raw -> do
       baseResult <- standardLibraryScope standardLibraryVisibility
       pure $ do
-        base <- Bifunctor.first SyntaxEnvironmentParseFailure baseResult
+        base <- baseResult
         rewriteDatraSourceInScope (installPreparedModules prepared base) raw
 
 rewriteDatraSourceInScope

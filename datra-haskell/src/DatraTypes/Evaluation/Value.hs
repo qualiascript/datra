@@ -629,8 +629,13 @@ makeEvaluatedExpressionBlockValue block = makeInterpretedValue
   DefinedInterpretedMapLength
   (ExpressionBlockSemantics
     (evaluatedExpressionBlockSource block)
-    [ (simpleIdentifierStringText name, interpretedStoredSemantics value)
-    | (name, value) <- evaluatedExpressionBlockInputs block ])
+    equalityInputs)
+  where
+    equalityInputs
+      | null (evaluatedExpressionBlockProviders block) = Just
+          [ (simpleIdentifierStringText name, interpretedStoredSemantics value)
+          | (name, value) <- evaluatedExpressionBlockInputs block ]
+      | otherwise = Nothing
 
 -- | The Datra value denoting the family of all closed expression blocks.
 -- Source spelling is supplied only when the ordinary @_ExpressionBlock@
@@ -1254,7 +1259,7 @@ data EvaluatedStringTemplate = EvaluatedStringTemplate
 data PreparedTemplateNames = PreparedTemplateNames
   { preparedTemplateNameImage :: StringImage [InterpretedValue]
   , preparedTemplateNamePositions
-      :: Maybe (String -> Decision (Ordinal, [InterpretedValue]))
+      :: Maybe (String -> Either InterpretingError (Decision (Ordinal, [InterpretedValue])))
   }
 
 evaluatedStringTemplateSegments
@@ -1331,7 +1336,7 @@ data InterpretedValue = InterpretedValue
   , interpretedDependentSumView :: Maybe EvaluatedDependentSum
   , interpretedSpecificationTargetEvidence :: Maybe InterpretedValue
   , interpretedOrderedAtlasMapView
-      :: Maybe (OrdinalOrderedValues InterpretedValue)
+      :: Maybe (OrdinalOrderedValues (Either InterpretingError InterpretedValue))
   , interpretedCoalizedMapView :: Maybe CoalizedMapView
   , interpretedStringTemplate :: Maybe EvaluatedStringTemplate
   , interpretedIdentifierExpression :: Maybe EvaluatedIdentifierExpression
@@ -1529,7 +1534,7 @@ makeSingletonInterpretedValue
   -> ValueSemantics
   -> InterpretedValue
 makeSingletonInterpretedValue datraType form capability valueMap totality =
-  withOrderedAtlasMapValues (interpretedMapFinalValues valueMap)
+  withOrderedAtlasMapView
     . makeInterpretedValue
       datraType
       form
@@ -1689,7 +1694,7 @@ withDependentSumView view value =
 -- positions may be used as generic witnesses.
 orderedAtlasMapView
   :: InterpretedValue
-  -> Maybe (OrdinalOrderedValues InterpretedValue)
+  -> Maybe (OrdinalOrderedValues (Either InterpretingError InterpretedValue))
 orderedAtlasMapView = interpretedOrderedAtlasMapView
 
 -- | Expose the value's own final-page ordering as a semantic ordered-map
@@ -1697,14 +1702,17 @@ orderedAtlasMapView = interpretedOrderedAtlasMapView
 withOrderedAtlasMapView :: InterpretedValue -> InterpretedValue
 withOrderedAtlasMapView value =
   withOrderedAtlasMapValues
-    (interpretedMapFinalValues (interpretedMap value))
+    (OrdinalOrderedValues (interpretedMapFinalOrderType valueMap)
+      (sequence . interpretedMapValueAtChecked valueMap))
     value
+  where
+    valueMap = interpretedMap value
 
 -- | Attach an explicitly constructed semantic ordering. Range adapters use
 -- this when their erased insertion coordinates differ from their Datra
 -- witness values, as for descending integer ranges.
 withOrderedAtlasMapValues
-  :: OrdinalOrderedValues InterpretedValue
+  :: OrdinalOrderedValues (Either InterpretingError InterpretedValue)
   -> InterpretedValue
   -> InterpretedValue
 withOrderedAtlasMapValues values value =
@@ -1825,8 +1833,8 @@ makeCheckedLazyMapValue
   :: Ordinal
   -> (Ordinal -> Either InterpretingError (Maybe InterpretedValue))
   -> InterpretedValue
-makeCheckedLazyMapValue orderType valueAt =
-  withOrderedAtlasMapValues values
+makeCheckedLazyMapValue orderType produce =
+  withOrderedAtlasMapView
     (makeInterpretedValue
       structuralDatraType
       MapForm
@@ -1839,6 +1847,9 @@ makeCheckedLazyMapValue orderType valueAt =
   where
     values = OrdinalOrderedValues orderType
       (either (const Nothing) id . valueAt)
+    valueAt position
+      | position `ordinalLT` orderType = produce position
+      | otherwise = Right Nothing
     valueMap = InterpretedMap
         1
         values

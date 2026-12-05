@@ -84,7 +84,9 @@ import DatraLanguage.Diagnostics
   , atSourceSpan
   )
 import DatraLanguage.Diagnostics.Application
-  ( ParseFailure (DatraSourceParseFailure) )
+  ( ParseFailure (DatraSourceParseFailure, StandardLibraryParseFailure, SyntaxRewriteParseFailure)
+  , SyntaxRewriteFailure (DeclarationAdmissionFailure)
+  )
 import DatraLanguage.Diagnostics.Localization
   ( Locale (English, Romanian)
   , LocalizedDiagnostic (localizeDiagnostic)
@@ -272,8 +274,8 @@ testOrdinalIndexedFamilyCapability = do
       assert "the family preserves the ordered map's cardinality"
         (Types.ordinalIndexedFamilyOrderType family == orderType)
       assert "the family delegates to the ordered map's ordinal accessor"
-        ((Types.ordinalIndexedFamilyValueAt family (finiteOrdinal 2)
-            >>= Types.interpretedInteger) == Just 2)
+        ((fmap (>>= Types.interpretedInteger)
+            (Types.ordinalIndexedFamilyValueAt family (finiteOrdinal 2))) == Right (Just 2))
   let aboveOmega = Types.makeLazyMapValue
         (addOrdinals omega (finiteOrdinal 1))
         (const Nothing)
@@ -282,6 +284,40 @@ testOrdinalIndexedFamilyCapability = do
       Nothing -> False
       Just family -> Types.ordinalIndexedFamilyOrderType family
         == addOrdinals omega (finiteOrdinal 1))
+  let rowFailure = Types.UnknownIdentifier "unavailable_ordinal_witness"
+      checked = Types.makeCheckedLazyMapValue orderType $ \position ->
+        case naturalAtOrdinal position of
+          Just 0 -> Right (Just (Types.naturalValue 7))
+          Just 2 -> Right Nothing
+          _ -> Left rowFailure
+      checkedMap = Types.interpretedMap checked
+  assert "a sparse carrier still has an ordinal extent" (not (Types.isEmptyMap checked))
+  assert "positions outside the extent never call the row producer"
+    (case Types.interpretedMapValueAtChecked checkedMap (finiteOrdinal 3) of
+      Right Nothing -> True
+      _ -> False)
+  case Types.ordinalIndexedProductFamily [checked, ordered] of
+    Nothing -> assert "the product retains the checked carrier" False
+    Just productFamily -> do
+      assert "a product propagates the selected coordinate's failure"
+        (case Types.ordinalIndexedProductValuesAt productFamily (finiteOrdinal 3) of
+          Left failure -> failure == rowFailure
+          _ -> False)
+      assert "a product distinguishes an absent coordinate"
+        (case Types.ordinalIndexedProductValuesAt productFamily (finiteOrdinal 6) of
+          Right Nothing -> True
+          _ -> False)
+      assert "an inverse cannot skip a failing coordinate while proving its preimage"
+        (case Types.ordinalIndexedProductPositionsOf productFamily of
+          Just recover -> recover [Types.naturalValue 7, Types.naturalValue 0] == Left rowFailure
+          Nothing -> False)
+  let assertRowFailure label result = assert label (case result of
+        Left failure -> failure == rowFailure
+        _ -> False)
+  assertRowFailure "argument row preparation propagates the source failure" (Types.argumentRows checked)
+  assertRowFailure "a checked selector map propagates its failure" (Types.accessValues ordered checked)
+  assertRowFailure "a list specification preserves a failing member"
+    (Types.naturalTypeValue >>= Types.specifyValues checked . Types.listTypeValue)
 
 testEvaluationBoundary :: IO ()
 testEvaluationBoundary = do
@@ -367,7 +403,7 @@ testExpressionBlockValue = do
   assertBool "the closed block value itself is total"
     (Types.interpretedTypeIsTotal value)
   assertEqual "the canonical identity retains the normalized block"
-    (Types.CanonicalExpressionBlock canonical [])
+    (Types.CanonicalExpressionBlock canonical (Just []))
     (Types.interpretedSemanticResult value)
   case Types.specifyValues value (Types.makeExpressionBlockValue canonical) of
     Right specified -> assertEqual
@@ -564,6 +600,15 @@ testDependentTypes = do
 
 testDiagnostics :: IO ()
 testDiagnostics = do
+  let cause = SyntaxRewriteParseFailure (DeclarationAdmissionFailure (Types.UnknownIdentifier "fixture"))
+      failure = StandardLibraryParseFailure "fixture.datra" cause
+      retainsLocalizedCause locale =
+        case (localizeDiagnostic locale failure, localizeDiagnostic locale cause) of
+          (LocalizedMessage _ (_ : details), LocalizedMessage summary nested) ->
+            details == summary : nested
+          _ -> False
+  assert "standard library parsing retains the localized rewrite cause"
+    (all retainsLocalizedCause [English, Romanian])
   let sourceSpan =
         SourceSpan
           "test/DatraTypesTests.hs"

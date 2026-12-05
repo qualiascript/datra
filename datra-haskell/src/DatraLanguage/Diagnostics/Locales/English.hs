@@ -85,6 +85,9 @@ localizeParseFailure failure = case failure of
       (localizedSummary nested : localizedDetails nested)
   SyntaxRewriteParseFailure reason ->
     localizeSyntaxRewriteFailure reason
+  StandardLibraryParseFailure path cause ->
+    let LocalizedMessage summary details = localizeParseFailure cause
+    in LocalizedMessage "standard library failed to parse" (("path: " <> path) : summary : details)
 
 localizeModuleInputFailure :: ModuleInputFailure -> LocalizedMessage
 localizeModuleInputFailure failure =
@@ -416,9 +419,6 @@ localizeMapLengthFailure failure =
 localizeModuleFailure :: ModuleEvaluationFailure -> LocalizedMessage
 localizeModuleFailure failure =
   case failure of
-    StandardLibraryParseFailure path message ->
-      LocalizedMessage "standard library failed to parse"
-        ["path: " <> path, message]
     ModuleRequiresIdentifierBinderFederation ->
       LocalizedMessage "module must yield an identifier-binder federation"
         ["use yield Name : value or a federation of identifier binders"]

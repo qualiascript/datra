@@ -20,7 +20,6 @@ import Evaluation.Expression.Template
   ( prepareTemplateNameInverse
   , recoverTemplateName
   , requireNameWitness
-  , templateCaptures
   , templateNameSourceOrder
   )
 import Evaluation.Scope (dependentDeclarationSingletonName, scopedDependentDeclarationImplementation)
@@ -48,18 +47,21 @@ evaluateTemplateLookup
   -> EvaluatedStringTemplate
   -> Either InterpretingError InterpretedValue
 evaluateTemplateLookup resolve scope template = do
-  inverse <- case templateCaptures template of
-    [] -> Left AmbiguousStringTemplate
-    _ -> prepareTemplateNameInverse template
+  inverse <- if any isCapture (evaluatedStringTemplateSegments template)
+    then prepareTemplateNameInverse template
+    else Left AmbiguousStringTemplate
   let traversal = foliageMap (templateNameSourceOrder inverse)
       ranked key = do
-        witness <- requireNameWitness (recoverTemplateName inverse key)
+        witness <- recoverTemplateName inverse key >>= requireNameWitness
         pure $ do
           (position, _) <- witness
           rank <- foliageMapRankOf traversal position
           pure (rank, key)
   matches <- catMaybes <$> traverse ranked (scopeLookupKeys scope)
   pure (lookupResult resolve (map snd (sortOn fst matches)))
+  where
+    isCapture EvaluatedStringTemplateCapture {} = True
+    isCapture EvaluatedStringTemplateLiteral {} = False
 
 lookupResult
   :: (String -> Either InterpretingError InterpretedValue)
