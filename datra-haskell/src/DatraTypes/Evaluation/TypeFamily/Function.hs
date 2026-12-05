@@ -28,15 +28,8 @@ specifyFunction decideSubfederation specify source target =
   case (interpretedFunction source, interpretedFunction target) of
     (Just original, Just signature) ->
       case decideSubfederation source target of
-        DecisionProved () -> Right (makeFunctionValue signature
-          { functionSource = case functionSource original of
-              Nothing -> Nothing
-              Just implementationSource
-                | interpretedSemanticResult (functionDomain original) == interpretedSemanticResult (functionDomain signature)
-                , interpretedSemanticResult (functionCodomain original) == interpretedSemanticResult (functionCodomain signature) -> Just implementationSource
-              Just implementationSource -> Just (specifyFunctionSource
-                implementationSource (functionSignatureSource signature))
-          , functionPrepare = Just (\argument -> do
+        DecisionProved () -> Right (makeRefinedFunctionValue source original signature
+          { functionPrepare = Just (\argument -> do
               preparedCall <- case functionPrepare original of
                 Just prepare -> prepare argument
                 Nothing -> do
@@ -49,7 +42,6 @@ specifyFunction decideSubfederation specify source target =
                 (functionSuppliedArgument preparedCall)
                 (functionDomain signature)
               pure preparedCall)
-          , functionInvoke = functionInvoke original
           })
         DecisionRefuted -> Left (FunctionEvaluationFailed
           FunctionSignatureVarianceViolation)

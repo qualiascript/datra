@@ -12,6 +12,9 @@ import DatraTypes
   , NamedMember (..)
   , interpretedExplicitOrdinal
   , interpretedFunction
+  , interpretedMap
+  , interpretedMapFinalOrderType
+  , interpretedSemanticResult
   , makeCheckedLazyMapValue
   , namedMapMemberByName
   , namedMapView
@@ -757,6 +760,65 @@ nestedGenericConstructionTests =
           Left failure -> assertEqual "the row failure is visible"
             (UnknownIdentifier "missingRow") failure
           Right value -> assertFailure (renderInterpretedValue value)
+    , HUnit.testCase "equivalent function refinement keeps named and ordinal rows" $ do
+        bound <- evaluate (AST.ValuedNaturalRange 1 3)
+        let members = zipWith NamedMember ["first", "second", "third"]
+              (map naturalValue [1, 2, 3])
+            memberAt position = Right
+              (naturalAtOrdinal position >>= (\index -> lookup index (zip [0 ..] members)))
+            memberNamed name = Right (find ((== name) . namedMemberName) members)
+            rows = withNamedMapView (namedMapView (finiteOrdinal 3)
+              memberAt memberNamed (fmap (maybe False (const True)) . memberNamed)) bound
+            evaluateWithRows expression = either (fail . show) pure $
+              evaluateClosedWithDeclarations [evaluatedDependentDeclaration "rows" rows] expression
+            original = instantiateWith (identifier "rows") reference
+            refined = AST.MapSpecification original
+              (innerSignature AST.GenericProduct (identifier "rows"))
+        mapM_ (\callable -> do
+          outcome <- evaluateWithRows (AST.FunctionApplication callable (AST.EllipsisNatural 2))
+          assertEqual "ordinary application" "2" (renderInterpretedValue outcome)
+          ordinal <- evaluateWithRows (AST.MapAccess callable (AST.EllipsisNatural 1))
+          assertEqual "ordinal projection" "2" (renderInterpretedValue ordinal)
+          value <- evaluateWithRows callable
+          view <- maybe (fail "the callable has no named projection") pure (namedMapViewForValue value)
+          named <- either (fail . show) pure (namedMapMemberByName view "third")
+          assertEqual "named projection" (Just "3")
+            (renderInterpretedValue . namedMemberValue <$> named))
+          [original, refined]
+    , HUnit.testCase "equivalent function refinement keeps existential packages" $ do
+        let bound = AST.ValuedNaturalRange 1 3
+            original = instantiateGeneric AST.GenericSum bound (AST.EllipsisNatural 20)
+            refined = AST.MapSpecification original (innerSignature AST.GenericSum bound)
+            package = AST.AtlasMap [AST.EllipsisNatural 2, AST.EllipsisNatural 20]
+        expected <- interpretedSemanticResult <$> evaluate package
+        mapM_ (\callable -> do
+          result <- evaluate (AST.MapSpecification package callable)
+          assertEqual "the dependent sum accepts its witness and fibre"
+            expected (interpretedSemanticResult result))
+          [original, refined]
+    , HUnit.testCase "narrowed function refinement cannot use the old projection" $ do
+        let refined = AST.MapSpecification (instantiate reference)
+              (innerSignature AST.GenericProduct (AST.ValuedNaturalRange 2 3))
+        assertValue "2" (AST.FunctionApplication refined (AST.EllipsisNatural 2))
+        assertBool "the refined signature rejects a formerly valid input"
+          (case evaluateClosedExpression (AST.FunctionApplication refined (AST.EllipsisNatural 1)) of
+            Left (FunctionEvaluationFailed NoApplicableFunctionAlternative) -> True
+            _ -> False)
+        row <- evaluate (AST.MapAccess refined (AST.EllipsisNatural 0))
+        assertEqual "ordinal access cannot recover the excluded witness"
+          (finiteOrdinal 0) (interpretedMapFinalOrderType (interpretedMap row))
+    , HUnit.testCase "narrowing a sum preserves existential protection" $ do
+        let original = instantiateGeneric AST.GenericSum (AST.ValuedNaturalRange 1 3) reference
+            refined = AST.MapSpecification original
+              (innerSignature AST.GenericSum (AST.ValuedNaturalRange 2 3))
+        _ <- evaluate refined
+        assertBool "a valid call still cannot return the protected witness through Any"
+          (case evaluateClosedExpression (AST.FunctionApplication refined (AST.EllipsisNatural 2)) of
+            Left (FunctionEvaluationFailed NoApplicableFunctionAlternative) -> True
+            _ -> False)
+        row <- evaluate (AST.MapAccess refined (AST.EllipsisNatural 0))
+        assertEqual "the old ordinal callback is unavailable for the narrowed sum"
+          (finiteOrdinal 0) (interpretedMapFinalOrderType (interpretedMap row))
     , HUnit.testCase "named projection distinguishes empty and failing rows" $
         case evaluateClosedExpression (AST.ValuedNaturalRange 1 3) of
           Left failure -> assertFailure (show failure)
@@ -801,7 +863,8 @@ nestedGenericConstructionTests =
     reference = identifier "entry"
     missing = identifier "missingRow"
     instantiate = instantiateWith (AST.ValuedNaturalRange 1 3)
-    instantiateWith input body = AST.FunctionApplication outer input
+    instantiateWith = instantiateGeneric AST.GenericProduct
+    instantiateGeneric polarity input body = AST.FunctionApplication outer input
       where
         outer = AST.FunctionApplication
           (AST.FunctionTypeExpression domain AST.AnyType)
@@ -811,17 +874,17 @@ nestedGenericConstructionTests =
               (AST.literalIdentifierExpression (AST.SimpleIdentifierString "entries"))
               True (Just AST.AnyType) Nothing
           ]
-        inner = AST.FunctionApplication
-          (AST.FunctionTypeExpression
-            (AST.GenericIntroductionExpression binder) AST.AnyType)
+        inner = AST.FunctionApplication (innerSignature polarity (identifier "entries"))
           (AST.FunctionBody [] body)
-        binder = AST.GenericArgument
-          { AST.genericArgumentPolarity = AST.GenericProduct
+    innerSignature polarity bound = AST.FunctionTypeExpression
+      (AST.GenericIntroductionExpression AST.GenericArgument
+          { AST.genericArgumentPolarity = polarity
           , AST.genericArgumentName =
               AST.literalIdentifierExpression (AST.SimpleIdentifierString "entry")
           , AST.genericArgumentOptional = True
-          , AST.genericArgumentBound = identifier "entries"
-          }
+          , AST.genericArgumentBound = bound
+          }) AST.AnyType
+    evaluate = either (fail . show) pure . evaluateClosedExpression
     assertValue expected expression =
       case evaluateClosedExpression expression of
         Left failure -> assertFailure (show failure)

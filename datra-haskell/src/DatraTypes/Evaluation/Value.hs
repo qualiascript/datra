@@ -25,6 +25,7 @@ module Evaluation.Value
   , ReductionContext (..)
   , functionSyntaxEquivalent
   , makeFunctionValue
+  , makeRefinedFunctionValue
   , withFunctionSyntax
   , makeFunctionBodyValue
   , interpretedFunctionBody
@@ -476,6 +477,36 @@ makeFunctionValue function = maybe id
       (Just canonicalSource)))
   where
     canonicalSource = retainedFunctionSource function
+
+-- | A projection closes over the argument and result contracts used to build
+-- it. Preserve that evidence when those contracts are equivalent. A changed
+-- contract needs its own projections before it can expose those rows.
+makeRefinedFunctionValue
+  :: InterpretedValue
+  -> EvaluatedFunction
+  -> EvaluatedFunction
+  -> InterpretedValue
+makeRefinedFunctionValue source original signature
+  | equivalent = withDependentSumView source (preserveNamedView projected)
+  | otherwise = refined
+  where
+    equivalent =
+      same (functionDomain original) (functionDomain signature)
+        && same (functionCodomain original) (functionCodomain signature)
+    same left right = interpretedSemanticResult left == interpretedSemanticResult right
+    implementationSource sourceDefinition
+      | equivalent = sourceDefinition
+      | otherwise = specifyFunctionSource
+          sourceDefinition (functionSignatureSource signature)
+    refined = (makeFunctionValue signature
+      { functionSource = implementationSource <$> functionSource original
+      , functionInvoke = functionInvoke original
+      }) { interpretedScopeProtection = interpretedScopeProtection source }
+    projected = case interpretedCoalizedMapView source of
+      Just view -> attachCoalizedMapView view refined
+      Nothing -> refined
+    preserveNamedView value =
+      value { interpretedNamedMapView = interpretedNamedMapView source }
 
 retainedFunctionSource :: EvaluatedFunction -> FunctionSource
 retainedFunctionSource function =
@@ -1470,17 +1501,23 @@ data CoalizedMapView = CoalizedMapView
 -- coalized view: direct access keeps the source ordinal indexing, while
 -- consumers that enumerate use the attached foliage traversal.
 withCoalizedMapView :: InterpretedValue -> InterpretedValue -> InterpretedValue
-withCoalizedMapView view value = value
+withCoalizedMapView view =
+  attachCoalizedMapView (CoalizedMapView
+    view
+    (foliageMap (interpretedMapFinalOrderType (interpretedMap view))))
+
+attachCoalizedMapView :: CoalizedMapView -> InterpretedValue -> InterpretedValue
+attachCoalizedMapView projection value = value
   { interpretedInsertionCapability = interpretedInsertionCapability view
   , interpretedMap = interpretedMap view
   , interpretedAtlasMapFederation = interpretedAtlasMapFederation view
   , interpretedTotalAtlasMap = interpretedTotalAtlasMap view
   , interpretedOrderedAtlasMapView = orderedAtlasMapView view
   , interpretedNamedMapView = interpretedNamedMapView view
-  , interpretedCoalizedMapView = Just (CoalizedMapView
-      view
-      (foliageMap (interpretedMapFinalOrderType (interpretedMap view))))
+  , interpretedCoalizedMapView = Just projection
   }
+  where
+    view = coalizedMapOrdinalValue projection
 
 -- | Attach source-independent structure to a dependent sum.  Constructors
 -- such as recursive lists use this instead of making later consumers infer a

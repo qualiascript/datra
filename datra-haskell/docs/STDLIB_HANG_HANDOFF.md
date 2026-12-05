@@ -866,15 +866,14 @@ argument and result contract.
   [Expression.hs](../app/Evaluation/Expression.hs) ·
   [Value.hs](../src/DatraTypes/Evaluation/Value.hs) ·
   [FunctionSource.hs](../src/DatraTypes/FunctionSource.hs#L30)
-- `specifyFunction` rebuilds a function from the target signature with
-  `makeFunctionValue`, copying the invocation and source fields. An
-  equivalent-signature probe preserves the function type and drops a
-  `CoalizedMapView` attached to the original value. Refine the payload and
-  its argument/result contract while retaining the capabilities supported by
-  the refined signature. Test the same generic callable before and after
-  equivalent refinement, checking ordinary invocation, named and ordinal
-  projection, and dependent-sum access. Add a separate narrowed-signature
-  test so a retained view cannot bypass the new contract or `^` protection.
+- `specifyFunction` checks subfederation and validates calls against the
+  requested signature. `makeRefinedFunctionValue` retains the original
+  scope protection. Equivalent domain and codomain contracts retain the
+  original named, ordinal, and dependent-sum projections. A changed
+  contract requires fresh projection evidence because the original
+  callbacks close over its witness domain and result contract. Regressions
+  exercise equivalent and narrowed signatures, including a protected
+  `^` witness and separate ordinary, named, ordinal, and package access.
   [TypeFamily/Function.hs](../src/DatraTypes/Evaluation/TypeFamily/Function.hs) ·
   [Value.hs](../src/DatraTypes/Evaluation/Value.hs#L1478)
 - The stdlib-independent nested-generic fixture exercises an outer supplied
