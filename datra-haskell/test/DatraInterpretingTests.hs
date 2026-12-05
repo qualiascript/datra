@@ -2065,6 +2065,28 @@ testDeclarationWitnessOrder = do
   assertEqual "the next branch begins after the first branch's witness family"
     ("pair 5 with 8", Just 58)
     (Types.namedMemberName laterRow, Types.interpretedInteger (Types.namedMemberValue laterRow))
+  let transfiniteHead = EitherType
+        (headFor (ValuedNaturalRangeUpwards 2) (ValuedNaturalRange 8 8))
+        (headFor (ValuedNaturalRange 5 6) (ValuedNaturalRange 9 9))
+      transfiniteBinding body = sourceDependentDeclarationBinding
+        (DependentDeclaration (IdentifierExpressionBody transfiniteHead) [] body)
+  transfinite <- makeFamily (transfiniteBinding positionalResult) >>= familyProjection
+  transfiniteRows <- either (fail . show) pure (Types.namedProjectionOrdinal transfinite)
+  laterInfinite <- either (fail . show) pure
+    (Types.namedOrdinalProjectionMemberAt transfiniteRows omega)
+  assertEqual "a transfinite first branch preserves the later branch's witness"
+    (Just ("pair 5 with 9", Just 59))
+    ((\entry -> (Types.namedMemberName entry, Types.interpretedInteger (Types.namedMemberValue entry)))
+      <$> laterInfinite)
+  failing <- makeFamily (transfiniteBinding (identifierReference "missing_ordinal_payload"))
+    >>= familyProjection
+  failingDescriptors <- either (fail . show) pure (Types.namedProjectionCollection failing)
+  assertEqual "both descriptors are available without evaluating their payload"
+    (finiteOrdinal 2) (Types.namedOrdinalProjectionOrderType failingDescriptors)
+  failingRows <- either (fail . show) pure (Types.namedProjectionOrdinal failing)
+  case Types.namedOrdinalProjectionMemberAt failingRows omega of
+    Left (UnknownIdentifier "missing_ordinal_payload") -> pure ()
+    _ -> assertFailure "ordinal access did not preserve the selected payload failure"
   contextual <- either (fail . show) pure (evaluate (closed (identifierReference "it")))
   members <- maybe (fail "it lost its argumentative map") pure (Types.argumentativeMapMembers contextual)
   assertEqual "it retains the capture names and their values"

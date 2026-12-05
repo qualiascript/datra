@@ -13,6 +13,7 @@ module DatraTypes.Scope
   , dependentDeclarationLayerMembers
   , DeclarationGroup (..)
   , declarationGroupMembers
+  , declarationGroupEntries
   ) where
 
 import Evaluation.Value
@@ -30,4 +31,5 @@ import Evaluation.Value
   , dependentDeclarationLayerMembers
   , DeclarationGroup (..)
   , declarationGroupMembers
+  , declarationGroupEntries
   )

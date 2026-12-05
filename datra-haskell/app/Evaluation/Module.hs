@@ -72,7 +72,7 @@ retainPreparedWrapper
   -> InterpretedValue
   -> DeclarationGroup
 retainPreparedWrapper group declaration value = case group of
-  AdmittedDeclarations [(_, select)] -> AdmittedDeclarations [(wrapper, select)]
+  AdmittedDeclarations [(_, evidence)] -> AdmittedDeclarations [(wrapper, evidence)]
   _ -> UncheckedDeclarations [wrapper]
   where
     wrapper = declaration

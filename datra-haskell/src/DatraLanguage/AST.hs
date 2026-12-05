@@ -17,6 +17,7 @@ module DatraLanguage.AST
   , traverseDependentDeclaration
   , mapDependentDeclaration
   , DeclarationBranchReference (..)
+  , DeclarationBranchProvider (..)
   , Expression (..)
   , applicationFrom
   , pattern FunctionType
@@ -200,9 +201,16 @@ dependentDeclarationIsValid declaration = applications == canonical
 data DeclarationBranchReference expression = DeclarationBranchReference
   { declarationReferenceHead :: IdentifierExpression expression
   , declarationReferenceBranch :: Natural
-  , declarationReferenceProvider :: Maybe expression
+  , declarationReferenceProvider :: Maybe (DeclarationBranchProvider expression)
   }
   deriving (Eq, Ord, Show)
+
+-- | An explicit operand is evaluated in the caller. A branch rewritten in
+-- the body of a scope open refers to that lexical open by relative depth.
+data DeclarationBranchProvider expression
+  = CallerProvider expression
+  | EnclosingProvider Natural
+  deriving (Eq, Ord, Show, Functor, Foldable, Traversable)
 
 mapDeclarationBranchReference
   :: (left -> right)
@@ -219,7 +227,7 @@ traverseDeclarationBranchReference
 traverseDeclarationBranchReference visit reference = DeclarationBranchReference
   <$> traverseIdentifierExpression visit (declarationReferenceHead reference)
   <*> pure (declarationReferenceBranch reference)
-  <*> traverse visit (declarationReferenceProvider reference)
+  <*> traverse (traverse visit) (declarationReferenceProvider reference)
 
 -- | Unevaluated Datra syntax. Capabilities and silent coercions are resolved
 -- later by the type checker and interpreter, not while constructing the AST.
@@ -457,19 +465,26 @@ applyBinaryExpressionOperator operator left right = case operator of
   MultiplicationOperator -> Just (Multiplication left right)
   ExponentiationOperator -> Just (Exponentiation left right)
   ScopeAccessOperator -> Just (ScopedExpression left right)
-  DeclarationProviderOperator -> Just $ case right of
-    DeclarationBranchExpression reference
-      | Nothing <- declarationReferenceProvider reference ->
-          DeclarationBranchExpression reference { declarationReferenceProvider = Just left }
-    DeclarationBranchApplication reference captures
-      | Nothing <- declarationReferenceProvider reference ->
-          DeclarationBranchApplication
-            reference { declarationReferenceProvider = Just left } captures
-    _ -> ProviderQualifiedExpression left right
+  DeclarationProviderOperator -> Just $
+    case qualifyDeclarationBranch (CallerProvider left) right of
+      Just selected -> selected
+      Nothing | EllipsisNatural depth <- right
+        , Just selected <- qualifyDeclarationBranch (EnclosingProvider depth) left -> selected
+      Nothing -> ProviderQualifiedExpression left right
   AccessOperator -> Just (MapAccess left right)
   SpecificationOperator -> Just (MapSpecification left right)
   SafeOverloadOperator -> Just (SafeOverload left right)
   OverloadOperator -> Just (Overload left right)
+  _ -> Nothing
+
+qualifyDeclarationBranch :: DeclarationBranchProvider Expression -> Expression -> Maybe Expression
+qualifyDeclarationBranch provider expression = case expression of
+  DeclarationBranchExpression reference
+    | Nothing <- declarationReferenceProvider reference ->
+        Just (DeclarationBranchExpression reference { declarationReferenceProvider = Just provider })
+  DeclarationBranchApplication reference captures
+    | Nothing <- declarationReferenceProvider reference ->
+        Just (DeclarationBranchApplication reference { declarationReferenceProvider = Just provider } captures)
   _ -> Nothing
 
 literalIdentifierExpression
@@ -895,7 +910,7 @@ traverseExpressionWith selection visit expression = case expression of
       AllSyntaxChildren -> traverseDeclarationBranchReference visit reference
       ExecutableChildren ->
         (\provider -> reference { declarationReferenceProvider = provider })
-          <$> traverse visit (declarationReferenceProvider reference)
+          <$> traverse (traverse visit) (declarationReferenceProvider reference)
       RewriteChildren -> pure reference
     bodyDeclaration declaration = case selection of
       RewriteChildren -> retainDeclaration declaration

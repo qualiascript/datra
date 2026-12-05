@@ -1763,7 +1763,28 @@ testQualifiedBranchWithSameHeadOpen = do
   result <- expectRight (executeExpressionInScope scope (locatedValue decoded))
   assertEqual "the explicitly selected callee survives another open with the same head"
     (Right "\"selected\"") (canonicalValueText result)
+  current <- router "inner-router" provider
+  outer <- expectRight (dependentDeclarationFamilyValueForBindings
+    (moduleEvaluationIdentity "outer-open")
+    (evaluatedDependentDeclaration "routing" current
+      : map (replaceNative . scopedDeclarationBinding) members))
+  routing <- router "outer-router" outer
+  let routingScope = extendDependentDeclarations
+        [evaluatedDependentDeclaration "routing" routing] rootScope
+  shadowed <- expectRight (parseDatraRawLocatedWithSourceName
+    "same-source-provider"
+    "(routing.current).((routing.current)@(begin yield \"computed\"))")
+  selected <- expectRight (rewriteStandaloneSyntax syntaxEvaluator routingScope (locatedValue shadowed))
+  canonical <- expectRight (parseDatraAstLocatedWithSourceName "same-source-provider.ast"
+    (renderExpression selected))
+  mapM_ (assertComputedProvider routingScope) [selected, locatedValue canonical]
   where
+    router identity value = expectRight (dependentDeclarationFamilyValueForBindings
+      (moduleEvaluationIdentity identity) [evaluatedDependentDeclaration "current" value])
+    assertComputedProvider scope expressionValue = do
+      result <- expectRight (executeExpressionInScope scope expressionValue)
+      assertEqual "the qualified computation resolves its caller's routing declaration"
+        (Right "\"computed\"") (canonicalValueText result)
     replaceNative binding = case dependentDeclarationBindingImplementation binding of
       EvaluatedDependentDeclarationImplementation NativeDependentDeclarationHook {} ->
         binding { dependentDeclarationBindingImplementation =

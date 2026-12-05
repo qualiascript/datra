@@ -272,8 +272,10 @@ qualifyBranch
 qualifyBranch reference branch =
   case declarationReferenceProvider reference of
     Nothing -> branch
-    Just provider -> prettyFormFor DeclarationProviderOperator
+    Just (CallerProvider provider) -> prettyFormFor DeclarationProviderOperator
       [prettyOperator provider, branch]
+    Just (EnclosingProvider depth) -> prettyFormFor DeclarationProviderOperator
+      [branch, pretty depth]
 
 identifierHeadValue :: IdentifierExpression OperatorExpression -> OperatorExpression
 identifierHeadValue headValue = case headValue of

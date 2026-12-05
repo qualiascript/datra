@@ -5,14 +5,12 @@ module Evaluation.Declaration
   , prepareDependentDeclarationBranchWith
   , declarationNameAlternatives
   , admitDeclarationNameAlternatives
-  , prepareDeclarationNameImage
   , applyDeclarationValue
   , DeclarationInterpreter
   , invokeSelectedDeclarationApplication
   , evaluateSelectedDeclarationBranch
   , evaluateScopedDeclarationValue
   , selectDependentDeclarationMember
-  , prepareDependentDeclaration
   , prepareDependentDeclarationBranches
   , evaluateDependentDeclarationMember
   , evaluateDependentDeclarationPayload
@@ -33,7 +31,7 @@ import DatraLanguage.AST
   )
 import DatraLanguage.DependentDeclaration
   ( dependentDeclaration, dependentDeclarationBranchTemplate
-  , dependentDeclarationIsCanonicalValue, identifierExpressionBranches )
+  , dependentDeclarationIsCanonicalValue )
 import DatraLanguage.ContextualDeclaration (ContextualRole (ContextualIt))
 import DatraTypes
 import DatraTypes.Evaluation (Interpreter, ResolutionKey (..), ResolutionStack, ScopedInterpreter)
@@ -280,8 +278,8 @@ newtype DeclarationNameAlternatives = DeclarationNameAlternatives [DeclarationNa
 data DeclarationNameAlternative = DeclarationNameAlternative
   { writtenNameAlternative :: Expression
   , nameAlternativeSkeleton :: StringImage ()
-  , preparedNameAlternative
-      :: Either InterpretingError (PreparedDependentDeclaration, StringImage [InterpretedValue])
+  , preparedNameBranch :: Either InterpretingError PreparedDependentDeclaration
+  , preparedNameImage :: Either InterpretingError (StringImage [InterpretedValue])
   }
 
 declarationNameAlternatives
@@ -290,20 +288,26 @@ declarationNameAlternatives
   -> DeclarationNameAlternatives
 declarationNameAlternatives evaluate = DeclarationNameAlternatives . map alternative
   where
-    alternative parts = DeclarationNameAlternative
-      (StringTemplate parts)
-      (skeletonImage (NonEmpty.toList parts))
-      (do
-          branch <- prepareDependentDeclarationBranchWith evaluate parts
-          (branch,) <$> prepareTemplateNameImage (preparedDeclarationTemplate branch))
+    alternative parts =
+      let prepared = prepareDependentDeclarationBranchWith evaluate parts
+      in DeclarationNameAlternative
+        (StringTemplate parts)
+        (skeletonImage (NonEmpty.toList parts))
+        prepared
+        (prepared >>= prepareTemplateNameImage . preparedDeclarationTemplate)
 
 -- | Compare the written alternatives within and across the declarations of
 -- one frame. Preserve their lexical evaluators and source order.
 admitDeclarationNameAlternatives
-  :: [DeclarationNameAlternatives] -> Either InterpretingError [DeclarationNameSelector]
+  :: [DeclarationNameAlternatives] -> Either InterpretingError [DeclarationNameEvidence]
 admitDeclarationNameAlternatives declarations = do
   requireDisjointAlternatives declarations
-  pure (map selectAdmittedDeclarationName declarations)
+  pure (map admittedDeclarationNameEvidence declarations)
+
+admittedDeclarationNameEvidence :: DeclarationNameAlternatives -> DeclarationNameEvidence
+admittedDeclarationNameEvidence declaration@(DeclarationNameAlternatives branches) =
+  DeclarationNameEvidence (selectAdmittedDeclarationName declaration)
+    (traverse preparedNameBranch branches)
 
 requireDisjointAlternatives :: [DeclarationNameAlternatives] -> Either InterpretingError ()
 requireDisjointAlternatives declarations =
@@ -325,16 +329,16 @@ checkNameAlternatives left right =
     decision -> requireDisjointDeclarationNames providers decision
   where
     providers = (writtenNameAlternative left, writtenNameAlternative right)
-    refine = case preparedNameAlternative left of
-      Right (_, leftImage)
+    refine = case preparedNameImage left of
+      Right leftImage
         | DecisionRefuted <- decideStringImageOverlap leftImage (nameAlternativeSkeleton right) ->
             Right ()
-        | otherwise -> case preparedNameAlternative right of
-            Right (_, rightImage) -> requireDisjointDeclarationNames providers
+        | otherwise -> case preparedNameImage right of
+            Right rightImage -> requireDisjointDeclarationNames providers
               (decideStringImageOverlap leftImage rightImage)
             Left failure -> unavailable failure
-      Left leftFailure -> case preparedNameAlternative right of
-        Right (_, rightImage)
+      Left leftFailure -> case preparedNameImage right of
+        Right rightImage
           | DecisionRefuted <- decideStringImageOverlap (nameAlternativeSkeleton left) rightImage ->
               Right ()
         Left rightFailure
@@ -380,9 +384,9 @@ selectAdmittedDeclarationName (DeclarationNameAlternatives branches) key =
       | DecisionRefuted <- selectStringImageMember (nameAlternativeSkeleton alternative) key =
           recover fallback remaining
       | otherwise = do
-          (branch, image) <- preparedNameAlternative alternative
+          image <- preparedNameImage alternative
           case selectStringImageMember image key of
-            DecisionProved values -> Right (Just (branch, values))
+            DecisionProved values -> Just . (, values) <$> preparedNameBranch alternative
             DecisionRefuted -> recover fallback remaining
             DecisionUndecidable -> recover DecisionUndecidable remaining
 
@@ -712,19 +716,6 @@ selectDependentDeclarationMember evaluate reduction resolving scoped admitted na
         (preparedDeclarationCaptures branch)
         (preparedDeclarationTemplate branch)
         name
-
-prepareDependentDeclaration
-  :: DeclarationInterpreter
-  -> ReductionContext
-  -> Scope
-  -> ResolutionStack
-  -> DependentDeclaration Expression Expression
-  -> Either InterpretingError
-      [PreparedDependentDeclaration]
-prepareDependentDeclaration evaluate reduction captured resolving declaration =
-  requireImplementedDeclaration declaration >>
-    prepareDependentDeclarationBranches evaluate reduction captured resolving
-      (identifierExpressionBranches (dependentDeclarationHead declaration))
 
 evaluatedCanonicalValueName
   :: ScopedDependentDeclaration

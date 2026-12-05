@@ -87,6 +87,7 @@ module Evaluation.Value
   , PreparedDependentSlot (..)
   , PreparedDependentDeclaration (..)
   , DeclarationNameSelector
+  , DeclarationNameEvidence (..)
   , EvaluatedDependentDeclarationImplementation (..)
   , GenericNameFamily (..)
   , genericNameMember
@@ -144,6 +145,7 @@ module Evaluation.Value
   , dependentDeclarationLayerMembers
   , DeclarationGroup (..)
   , declarationGroupMembers
+  , declarationGroupEntries
   , ScopeProtectionPolicy (..)
   , ScopeProtection (..)
   , CanonicalResult (..)
@@ -852,6 +854,13 @@ data PreparedDependentDeclaration = PreparedDependentDeclaration
 type DeclarationNameSelector = String
   -> Either InterpretingError (Maybe (PreparedDependentDeclaration, [InterpretedValue]))
 
+-- | Projections and the name inverse share the prepared branches. A
+-- descriptor can demand the branches without demanding their name images.
+data DeclarationNameEvidence = DeclarationNameEvidence
+  { declarationNameSelector :: DeclarationNameSelector
+  , declarationPreparedBranches :: Either InterpretingError [PreparedDependentDeclaration]
+  }
+
 data EvaluatedDependentDeclarationImplementation
   = InterpretedDependentDeclarationValue InterpretedValue
   | NativeDependentDeclarationHook NativeDeclarationHook
@@ -979,12 +988,18 @@ data DependentDeclarationLayer = DependentDeclarationLayer
 -- inverse. Published or assembled groups remain unchecked until admitted.
 data DeclarationGroup
   = UncheckedDeclarations [ScopedDependentDeclaration]
-  | AdmittedDeclarations [(ScopedDependentDeclaration, DeclarationNameSelector)]
+  | AdmittedDeclarations [(ScopedDependentDeclaration, DeclarationNameEvidence)]
 
 declarationGroupMembers :: DeclarationGroup -> [ScopedDependentDeclaration]
 declarationGroupMembers group = case group of
   UncheckedDeclarations declarations -> declarations
   AdmittedDeclarations declarations -> map fst declarations
+
+declarationGroupEntries
+  :: DeclarationGroup -> [(ScopedDependentDeclaration, Maybe DeclarationNameEvidence)]
+declarationGroupEntries group = case group of
+  UncheckedDeclarations declarations -> map (, Nothing) declarations
+  AdmittedDeclarations declarations -> map (fmap Just) declarations
 
 dependentDeclarationLayerMembers :: DependentDeclarationLayer -> [ScopedDependentDeclaration]
 dependentDeclarationLayerMembers = declarationGroupMembers . dependentDeclarationLayerGroup

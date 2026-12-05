@@ -90,7 +90,7 @@ declarationBranchMatcherPlan branch =
 -- Captures remain AST here; their schemas constrain candidate selection but
 -- do not change their transport representation.
 declarationBranchApplication
-  :: Maybe Expression
+  :: Maybe (DeclarationBranchProvider Expression)
   -> DependentDeclarationBranch
   -> [Expression]
   -> Expression
@@ -101,7 +101,7 @@ declarationBranchApplication provider branch captures = case
   _ -> selectedDeclarationBranchApplication provider branch captures
 
 selectedDeclarationBranchApplication
-  :: Maybe Expression
+  :: Maybe (DeclarationBranchProvider Expression)
   -> DependentDeclarationBranch
   -> [Expression]
   -> Expression

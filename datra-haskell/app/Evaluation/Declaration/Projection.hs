@@ -16,7 +16,7 @@ import DatraOrdinal (finiteOrdinal, naturalAtOrdinal)
 import DatraTypes
 import DatraTypes.Evaluation (ResolutionStack)
 import DatraTypes.Scope
-  ( DeclarationGroup, declarationGroupMembers
+  ( DeclarationGroup, declarationGroupEntries
   , DependentDeclarationImplementation (..), ScopedDependentDeclaration (scopedDeclarationBinding) )
 import Evaluation.Declaration
 import Evaluation.Expression.Template
@@ -37,14 +37,14 @@ data DeclarationProjections = DeclarationProjections
 declarationFamily
   :: (ScopedDependentDeclaration -> Maybe DeclarationNameSelector -> String
        -> Either InterpretingError (Maybe (Either InterpretingError NamedMember)))
-  -> (ScopedDependentDeclaration -> DeclarationProjections)
+  -> (ScopedDependentDeclaration -> Maybe DeclarationNameEvidence -> DeclarationProjections)
   -> DeclarationGroup
   -> DependentDeclarationFamily
 declarationFamily select project group = DependentDeclarationFamily group
   (view <$ NonEmpty.nonEmpty entries)
   where
-    entries = declarationGroupMembers group
-    projections = map project entries
+    entries = declarationGroupEntries group
+    projections = map (uncurry project) entries
     view = NamedMapView NamedMapProjection
       { namedProjectionCollection =
           appendProjections <$> traverse declarationCollectionProjection projections
@@ -115,15 +115,15 @@ dependentDeclarationProjections
   -> ReductionContext
   -> ResolutionStack
   -> ScopedDependentDeclaration
+  -> Maybe DeclarationNameEvidence
   -> DeclarationProjections
-dependentDeclarationProjections evaluate reduction resolving scoped =
+dependentDeclarationProjections evaluate reduction resolving scoped admitted =
   case scopedDependentDeclarationImplementation scoped of
     EvaluatedDependentDeclarationImplementation implementation ->
       let descriptors = do
             canonicalName <- evaluatedCanonicalValueName scoped implementation
-            branches <- prepareDependentDeclarationBranches evaluate reduction familyCaptured resolving
-              (scopedIdentifierBranches scoped)
-            pure (declarationDescriptorProjection branches (\name branch ->
+            prepared <- branches
+            pure (declarationDescriptorProjection prepared (\name branch ->
               Right (selectedDeclarationMember canonicalName name branch implementation)))
       in DeclarationProjections descriptors (NamedMapOrdinalAvailable <$> descriptors)
     SourceDependentDeclarationImplementation implementation -> sourceProjections implementation
@@ -133,10 +133,14 @@ dependentDeclarationProjections evaluate reduction resolving scoped =
   where
     familyCaptured = scopedDependentDeclarationFamilyScope scoped
     unavailable = Left AmbiguousStringTemplate
+    branches = case (reduction, admitted) of
+      (UnrestrictedReduction, Just evidence) -> declarationPreparedBranches evidence
+      _ -> prepareDependentDeclarationBranches evaluate reduction familyCaptured resolving
+        (scopedIdentifierBranches scoped)
 
     sourceProjections implementation = sourceDeclarationProjections
       (dependentDeclarationIsCanonicalValue declaration)
-      (prepareDependentDeclaration evaluate reduction familyCaptured resolving declaration)
+      (requireImplementedDeclaration declaration >> branches)
       describe evaluateMember
       where
         declaration = sourceDeclarationFromBinding (scopedDeclarationBinding scoped) implementation

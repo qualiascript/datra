@@ -27,7 +27,7 @@ import Numeric.Natural (Natural)
 -- @let@. The caller supplies the contextual view for each lexical position.
 buildDeclarationScope
   :: (DeclarationGroup -> Scope -> Scope)
-  -> Maybe ([ScopedDependentDeclaration] -> Either InterpretingError [DeclarationNameSelector])
+  -> Maybe ([ScopedDependentDeclaration] -> Either InterpretingError [DeclarationNameEvidence])
   -> Scope
   -> [DependentDeclaration Expression Expression]
   -> Either InterpretingError Scope
@@ -38,8 +38,8 @@ buildDeclarationScope contextualize admit enclosing entries = do
     Just prove -> do
       selectors <- prove provisional
       let completed = zipWith3 complete [0 ..] provisional selectors
-          complete position scoped select = (scoped
-            { scopedDeclarationCapturedScope = scopeAt position }, select)
+          complete position scoped evidence = (scoped
+            { scopedDeclarationCapturedScope = scopeAt position }, evidence)
           scopeAt position = install (AdmittedDeclarations (visibleAt position completed))
       pure (scopeAt count)
   where
@@ -71,7 +71,7 @@ buildDeclarationScope contextualize admit enclosing entries = do
 admitDeclarationNames
   :: (ScopedDependentDeclaration -> Natural -> Interpreter)
   -> [ScopedDependentDeclaration]
-  -> Either InterpretingError [DeclarationNameSelector]
+  -> Either InterpretingError [DeclarationNameEvidence]
 admitDeclarationNames evaluate = admitDeclarationNameAlternatives . map alternatives
   where
     alternatives declaration = declarationNameAlternatives

@@ -115,6 +115,7 @@ module DatraTypes
   , PreparedDependentSlot (..)
   , PreparedDependentDeclaration (..)
   , DeclarationNameSelector
+  , DeclarationNameEvidence (..)
   , EvaluatedDependentDeclarationImplementation (..)
   , GenericNameFamily (..)
   , genericNameMember
@@ -655,6 +656,7 @@ import Evaluation.Value
   , PreparedDependentSlot (..)
   , PreparedDependentDeclaration (..)
   , DeclarationNameSelector
+  , DeclarationNameEvidence (..)
   , EvaluatedDependentDeclarationImplementation (..)
   , GenericNameFamily (..)
   , genericNameMember

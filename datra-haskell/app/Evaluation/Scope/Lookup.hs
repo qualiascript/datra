@@ -11,6 +11,7 @@ module Evaluation.Scope.Lookup
 import DatraLanguage.AST (Expression (..), IdentifierExpression (..), SimpleIdentifierString (..))
 import DatraTypes
   ( DeclarationNameSelector
+  , declarationNameSelector
   , InterpretedValue
   , InterpretingError (..)
   , NameOverlap (..)
@@ -21,7 +22,8 @@ import DatraTypes
   )
 import DatraTypes.Scope
   ( DeclarationLayerImportPolicy (..)
-  , DeclarationGroup (..)
+  , DeclarationGroup
+  , declarationGroupEntries
   , DependentDeclarationBinding (dependentDeclarationBindingHead)
   , DependentDeclarationImplementation (BoundDeclarationSyntax)
   , DependentDeclarationLayer (dependentDeclarationLayerImportPolicy, dependentDeclarationLayerGroup)
@@ -195,9 +197,5 @@ selectDeclarationMemberInGroup prepare name group =
       IdentifierExpressionBody expression -> expression
 
 nameCandidates :: String -> DeclarationGroup -> [DeclarationCandidate]
-nameCandidates name = filter (declarationAcceptsName name . fst) . candidates
-  where
-    candidates (AdmittedDeclarations declarations) =
-      [(scoped, Just select) | (scoped, select) <- declarations]
-    candidates (UncheckedDeclarations declarations) =
-      [(scoped, Nothing) | scoped <- declarations]
+nameCandidates name = map (fmap (fmap declarationNameSelector))
+  . filter (declarationAcceptsName name . fst) . declarationGroupEntries

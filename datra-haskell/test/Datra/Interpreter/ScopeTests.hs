@@ -4,6 +4,7 @@ import Datra.TestSupport
 import CanonicalParsing (parseDatraAstLocatedWithSourceName)
 import Data.List.NonEmpty (NonEmpty (..))
 import DatraHost (datraDeclaration)
+import DatraOrdinal (finiteOrdinal)
 import DatraTypes
   ( ScopeActivation
   , DynamicScopeLabel (..)
@@ -13,6 +14,8 @@ import DatraTypes
   , FunctionFailure (NoApplicableFunctionAlternative)
   , ModuleEvaluationFailure (ModuleRequiresIdentifierBinderFederation)
   , NamedAccessFailure (NamedFieldMapNotInspectable)
+  , NamedMapOrdinalAvailability (..)
+  , namedOrdinalProjectionOrderType
   , NameOverlap (..)
   , ScopeProtection (..)
   , ScopeProtectionPolicy (..)
@@ -76,6 +79,7 @@ import DatraLanguage.ContextualDeclaration
 import DatraLanguage.Diagnostics (locatedValue)
 import DatraLanguage.Diagnostics.Application (ModuleInputFailure (ModuleReadFailed))
 import DatraLanguage.Pretty (renderExpression)
+import Evaluation.Declaration.Projection (DeclarationProjections (..), dependentDeclarationProjections)
 import Evaluation.Expression
   ( evaluateExpressionInScope
   , evaluateWithExpression
@@ -786,6 +790,28 @@ declarationAdmissionTests = testGroup "block name admission"
             Left failure -> assertEqual "an unchecked group carries no inverse"
               (UnknownIdentifier "unexpected_membership_probe") failure
             Right _ -> assertFailure "an unchecked group had admission evidence"
+        _ -> assertFailure "the completed block did not retain its admitted declarations"
+  , testCase "declaration projections share the admitted branch preparation" $ do
+      let first = template (ValuedNaturalRange 0 4)
+          second = template (ValuedNaturalRange 8 12)
+          rejectPreparation _ _ _ _ _ _ = Left (UnknownIdentifier "recompiled_capture_schema")
+          project = dependentDeclarationProjections rejectPreparation UnrestrictedReduction []
+      group <- either (fail . show) pure
+        (executeScopeLayers [[first, second]] (identifier "this") >>= dependentDeclarationsForValue)
+      case group of
+        AdmittedDeclarations [(owner, evidence), _] -> do
+          let admitted = project owner (Just evidence)
+          collection <- either (fail . show) pure (declarationCollectionProjection admitted)
+          assertEqual "the descriptor path retains the prepared branch" (finiteOrdinal 1)
+            (namedOrdinalProjectionOrderType collection)
+          case declarationOrdinalProjection admitted of
+            Right (NamedMapOrdinalAvailable rows) ->
+              assertEqual "the ordinal path has the original capture family" (finiteOrdinal 5)
+                (namedOrdinalProjectionOrderType rows)
+            _ -> assertFailure "the ordinal path discarded the admitted branch"
+          case declarationCollectionProjection (project owner Nothing) of
+            Left (UnknownIdentifier "recompiled_capture_schema") -> pure ()
+            _ -> assertFailure "an unchecked declaration did not use its lexical evaluator"
         _ -> assertFailure "the completed block did not retain its admitted declarations"
   , closedScopeIntegerCase
       "literal disjointness leaves an unrelated head unevaluated"
