@@ -19,6 +19,7 @@ import DatraTypes
   , NamedMapView (..)
   , NameOverlap (..)
   , NamedMember (..)
+  , booleanValue
   , charTypeValue
   , coalizeValue
   , interpretedExplicitOrdinal
@@ -33,6 +34,8 @@ import DatraTypes
   , namedMapViewForValue
   , namedMapOrdinalOrderType
   , naturalValue
+  , neverValue
+  , subfederationValues
   , withNamedMapView
   )
 import DatraOrdinal (finiteOrdinal, naturalAtOrdinal)
@@ -922,6 +925,47 @@ nestedGenericConstructionTests =
                     Left failure -> assertEqual "checked row failure"
                       (UnknownIdentifier "missingRow") failure
                     _ -> assertFailure "a failing member should report its cause"
+    , HUnit.testCase "generic map filtering preserves optional-name specification" $ do
+        let members =
+              [ NamedMember "_hidden" (naturalValue 1)
+              , NamedMember "visible" (naturalValue 2)
+              ]
+            memberAt position = Right
+              (naturalAtOrdinal position >>= \index -> lookup index (zip [0 ..] members))
+            memberNamed name = Right (find ((== name) . namedMemberName) members)
+            visible = AST.literalIdentifierExpression (AST.SimpleIdentifierString "visible")
+            target = AST.constructDependentArgument visible True (Just AST.NaturalType) Nothing
+            plain = AST.DependentArgument visible (Just (AST.EllipsisNatural 2))
+            filterBody = AST.Conditional
+              (AST.Equality reference (AST.EllipsisNatural 1))
+              (AST.AtlasMap []) (AST.DependentArgument visible (Just reference))
+            callable = instantiateWith (identifier "rows") filterBody
+            selected = AST.MapAccess callable (AST.EllipsisNatural 1)
+        bound <- evaluate (AST.ValuedNaturalRange 1 2)
+        let source = withNamedMapView (namedMapView (finiteOrdinal 2) memberAt memberNamed) bound
+            evaluateWithRows = either (fail . show) pure . evaluateClosedWithDeclarations
+              [evaluatedDependentDeclaration "rows" source]
+        filtered <- evaluateWithRows callable
+        view <- maybe (fail "expected the filtered named projection") pure (namedMapViewForValue filtered)
+        hidden <- either (fail . show) pure (namedMapMemberByName view "_hidden")
+        assertBool "the filtered row is absent" (maybe True (const False) hidden)
+        visibleMember <- either (fail . show) pure (namedMapMemberByName view "visible")
+          >>= maybe (fail "expected the retained visible row") pure
+        ordinal <- evaluateWithRows selected
+        assertEqual "named and ordinal selection retain the same ordinary value"
+          (interpretedSemanticResult ordinal)
+          (interpretedSemanticResult (namedMemberValue visibleMember))
+        expected <- evaluate (AST.MapSpecification plain target)
+        specified <- traverse evaluateWithRows
+          [ AST.MapSpecification selected target
+          , AST.ReverseMapSpecification target selected
+          ]
+        mapM_ (assertEqual "specification preserves the optional name"
+          (interpretedSemanticResult expected) . interpretedSemanticResult) specified
+        optionalTarget <- evaluate target
+        included <- either (fail . show) pure (subfederationValues ordinal optionalTarget)
+        assertEqual "the retained value inhabits the optional-name family"
+          (interpretedSemanticResult (booleanValue True)) (interpretedSemanticResult included)
     ]
   where
     identifier = AST.IdentifierReference . AST.SimpleIdentifierString
@@ -1053,8 +1097,7 @@ genericDomainOwnershipTests =
             witnessValue = reference "derived body"
             applyBody body = AST.FunctionApplication
               (AST.FunctionApplication signature (AST.FunctionBody [] body))
-              (AST.AtlasMap [named "secret input" 7, named "derived input" 7,
-                AST.EllipsisNatural 7, AST.EllipsisNatural 7])
+              (AST.AtlasMap [named "secret input" 7, named "derived input" 7])
         closed <- evaluateOpen (applyBody (AST.Equality witnessValue witnessValue))
           >>= either (fail . show) pure
         assertEqual "a public observation may escape" "true" (renderInterpretedValue closed)
@@ -1064,45 +1107,50 @@ genericDomainOwnershipTests =
           Left failure -> assertFailure (show failure)
           Right value -> assertFailure (renderInterpretedValue value)
     , HUnit.testCase "mixed generic projection preserves dependent witness protection" $ do
-        ranges <- traverse (either (fail . show) pure . evaluateClosedExpression)
-          [AST.ValuedNaturalRange 1 3, AST.ValuedNaturalRange 4 6]
-        let members = zipWith NamedMember ["first", "second"] ranges
-            order = finiteOrdinal 2
-            memberAt position = naturalAtOrdinal position >>= (`lookup` zip [0 ..] members)
-            source = withNamedMapView
-              (namedMapView order (Right . memberAt)
-                (Right . (`lookup` zip (map namedMemberName members) members)))
-              (makeCheckedLazyMapValue order (Right . fmap namedMemberValue . memberAt))
-            evaluate bindings = either (fail . show) pure . evaluateClosedWithDeclarations
-              (evaluatedDependentDeclaration "ranges" source : bindings)
+        bounds <- either (fail . show) pure (evaluateClosedExpression (AST.ValuedNaturalRange 1 3))
+        let members = zipWith NamedMember ["first", "second", "third"] (map naturalValue [1, 2, 3])
+            order = finiteOrdinal 3
+            memberAt position = naturalAtOrdinal position >>= \index -> lookup index (zip [0 ..] members)
+            memberNamed name = find ((== name) . namedMemberName) members
+            source = withNamedMapView (namedMapView order (Right . memberAt) (Right . memberNamed)) bounds
+            evaluate label bindings expression =
+              either (fail . ((label <> ": ") <>) . show) pure (evaluateClosedWithDeclarations
+                ([ evaluatedDependentDeclaration "witnesses" source
+                 , evaluatedDependentDeclaration "Never" neverValue
+                 ] <> bindings) expression)
             signature output = AST.FunctionTypeExpression
               (AST.ArgumentativeMap
-                [ introductionWith AST.GenericSum (AST.AsciiStringLiteral "secret") (reference "ranges")
+                [ introductionWith AST.GenericSum (AST.AsciiStringLiteral "secret") (reference "witnesses")
                 , introductionWith AST.GenericProduct (AST.AsciiStringLiteral "derived") (reference "secret")
                 ]) output
             derived = reference "derived"
             callable output body = AST.FunctionApplication (signature output) (AST.FunctionBody [] body)
             ordinary function = AST.FunctionApplication function (AST.AtlasMap
-              [ AST.DependentArgument (AST.literalIdentifierExpression (AST.SimpleIdentifierString "secret"))
-                  (Just (AST.ValuedNaturalRange 1 3))
-              , named "derived" 2
-              ])
+              [named "secret" 2, named "derived" 2])
             access base index = AST.MapAccess base (AST.EllipsisNatural index)
             comparePaths label expected function = do
-              direct <- evaluate [] (ordinary function)
-              ordinal <- evaluate [] (access (access function 0) 1)
-              value <- evaluate [] function
+              let check path = assertEqual (label <> " " <> path)
+                    (interpretedSemanticResult expected) . interpretedSemanticResult
+              direct <- evaluate (label <> " ordinary") [] (ordinary function)
+              check "ordinary" direct
+              ordinal <- evaluate (label <> " ordinal") [] (access (access function 1) 0)
+              check "ordinal" ordinal
+              value <- evaluate (label <> " callable") [] function
               view <- maybe (fail "expected the named projection") pure (namedMapViewForValue value)
-              selected <- either (fail . show) pure (namedMapMemberByName view "first")
-                >>= maybe (fail "expected the first range") pure
-              namedRow <- evaluate [evaluatedDependentDeclaration "row" (namedMemberValue selected)]
-                (access (reference "row") 1)
-              mapM_ (assertEqual label expected . renderInterpretedValue) [direct, ordinal, namedRow]
-        comparePaths "closed observation" "true"
-          (callable AST.AnyType (AST.Equality derived derived))
-        comparePaths "protected witness" "Never" (callable AST.NeverType derived)
-        comparePaths "protected closure" "Never"
-          (callable AST.NeverType (AST.FunctionBody [] derived))
+              selected <- either (fail . show) pure (namedMapMemberByName view "second")
+                >>= maybe (fail "expected the second witness") pure
+              namedRow <- evaluate (label <> " named")
+                [evaluatedDependentDeclaration "row" (namedMemberValue selected)]
+                (access (reference "row") 0)
+              check "named" namedRow
+        comparePaths "closed observation" (booleanValue True)
+          (callable AST.AnyType (AST.Equality derived (AST.EllipsisNatural 2)))
+        comparePaths "protected witness" neverValue (callable (reference "Never") derived)
+        comparePaths "protected closure" neverValue
+          (callable (reference "Never") (AST.FunctionBody [] derived))
+        comparePaths "protected dependent argument" neverValue
+          (callable (reference "Never") (AST.DependentArgument
+            (AST.literalIdentifierExpression (AST.SimpleIdentifierString "value")) (Just derived)))
     , HUnit.testCase "incompatible open prefixes prove generic disjointness" $ do
         value <- evaluateOpen (twoOpenNames (prefixed "first ") (prefixed "second "))
           >>= either (fail . show) pure

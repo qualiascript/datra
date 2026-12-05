@@ -212,13 +212,6 @@ standardLibraryTests =
         [ programCase source source expected
         | (source, expected) <-
             [ ("begin a:=5; b:=8; yield this.a", "5")
-            , ("begin _private:=3; a:=5; yield public this", "a : 5")
-            , ( "yield public (_private:3;a:5) of (a?:Nat)"
-              , "true"
-              )
-            , ( "yield public (_private:3;a:5) ~> (a?:Nat)"
-              , "a? : Nat := 5"
-              )
             , ("begin _private:=3; a:=5; yield this._private", "3")
             , ("begin a:=5; yield this.a of (a?:Nat)", "true")
             , ("begin a:=5; yield this.a ~> (a?:Nat)", "a? : Nat := 5")

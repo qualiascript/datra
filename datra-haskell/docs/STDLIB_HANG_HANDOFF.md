@@ -104,7 +104,7 @@ Supply the ordinary `datra` declaration in these probes because
 | Focused gate | Current result |
 | --- | --- |
 | Declaration branches, template parsing, structural captures, bracket syntax, generic domain AST, and rewrite-stack transitions | 57/57. Covers the full rewrite stack, nested `begin`, supplied and omitted capture slots, qualified wake-up, occurrence-preserving replay, proved and undecided name conflicts, and typed causes across ungrouped sequence continuations. |
-| Closure collection, module preparation, strict imports, focused generics, textual lookup, and runtime admission | 104/104. Covers lexical occurrence and name selection for blocks, functions and recursion, protected outer layers, deferred capture schemas and member failures, sparse transfinite name recovery, whole-declaration alternative admission, named map overlap, collection projection without an ordinal carrier, open generic names, and dependent identifier identity and selection. The six source-based argument-schema matrix cases require stdlib. |
+| Closure collection, module preparation, strict imports, focused generics, textual lookup, and runtime admission | 105/105. Covers lexical occurrence and name selection for blocks, functions and recursion, private dependencies of retained module exports, deferred capture schemas and member failures, sparse transfinite name recovery, whole-declaration alternative admission, named map overlap, collection projection without an ordinal carrier, open generic names, mixed generic protection in ordinary and projected calls, optional-name specification after generic filtering, and dependent identifier identity and selection. The six source-based argument-schema matrix cases require stdlib. |
 | Argument schemas | The isolated types test passes, including default completion, named routing, and the typed private-optional boundary. |
 | String image and generic name decisions | 4/4 focused checks. Includes finite intersection witnesses and incompatible open prefixes. |
 | Atlas-map federation presentation | The `atlas-map federations` example fails with `TemporaryCanonicalPresentationUnavailable MapValueKind`. |
@@ -869,12 +869,18 @@ argument and result contract.
   failure. Use lexical name evidence for operations that only need to
   identify a declaration. Keep named row lookup and ordinary calls on the
   same prepared invocation.
-- Add a separate declaration-family export fixture through ordinary module
-  opening. Export a subset while retaining a visible declaration's closure
-  over a private helper. The importer can use the exported declaration and
-  has no direct selection of the private helper. Exercise optional names,
-  specification in both directions, and subfederation on any ordinary map
-  filtering operation involved.
+- The module export fixture builds the exported family as `this` of a nested
+  lexical scope. `prepareModule` exposes the multi-rule declaration with the
+  same occurrence in qualified and unqualified imports. Either alternative
+  still reads the private helper under caller shadowing. The helper is absent
+  from the exported family. `ScopedExpression` and `with` open that same
+  retained family.
+- The generic map filtering fixture suppresses a row and keeps the other
+  through named and ordinal access. The retained ordinary value participates
+  in forward and reverse specification and subfederation against an optional
+  name. Declaration export operates on complete lexical occurrences. The
+  generic map regression operates on value projections.
+  [ScopeTests.hs](../test/Datra/Interpreter/ScopeTests.hs) ·
   [FunctionTests.hs](../test/Datra/Interpreter/FunctionTests.hs) ·
   [Function.hs](../app/Evaluation/Function.hs) ·
   [Generics.hs](../app/Evaluation/Function/Generics.hs)
@@ -901,10 +907,13 @@ the return handoff.
    signatures and callable definitions. It evaluates bounds in telescope
    order and uses the resulting lexical scope for ordinary annotations and
    the static codomain. `compileParametersWithGenerics` consumes the
-   prepared binder entries directly. An ordinary annotation can refer to a
-   binder whose introduction appears later in the written domain. Preserve
-   nested shadowing, private inference and optional-name routing as name
-   evidence broadens. Keep per-invocation codomain evaluation, supplied
+   prepared binder entries directly. `prepareFunctionDomain` contributes a
+   bare introduction to the telescope once. An introduction inside an
+   ordinary parameter annotation also leaves that ordinary parameter in the
+   schema with the witness as its annotation. An ordinary annotation can
+   refer to a binder whose introduction appears later in the written domain.
+   Preserve nested shadowing, private inference and optional-name routing as
+   name evidence broadens. Keep per-invocation codomain evaluation, supplied
    argument validation and protected witness handoff at their own demands.
    The stdlib-independent regression compares a dependent signature
    evaluated alone, directly attached to a body, and applied to the same
@@ -912,10 +921,11 @@ the return handoff.
 3. The stdlib-independent generic tests cover non-literal name images,
    disjoint, proved and undecided comparisons, nested shadowing, a forward
    reference through an open alias, and source/canonical AST parity.
-   Ordinary invocation covers a mixed telescope where an `&` bound inherits
-   protection from an earlier `^`. A closed observation can leave the body,
-   and the protected witness cannot. Extend the mixed fixture to protected
-   closures and dependent arguments and exercise projected invocation.
+   A mixed telescope where an `&` bound inherits protection from an earlier
+   `^` runs through ordinary application, ordinal access, and named access.
+   All three permit a closed observation of the selected witness. A returned
+   witness, a closure that captures it, and a dependent argument with that
+   witness as its annotation become `Never` at the return boundary.
    [FunctionType.hs](../src/DatraTypes/FunctionType.hs) ·
    [FunctionArguments.hs](../src/DatraTypes/Evaluation/FunctionArguments.hs) ·
    [Overload.hs](../src/DatraTypes/Evaluation/Overload.hs) ·

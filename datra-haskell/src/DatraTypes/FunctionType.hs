@@ -113,8 +113,9 @@ functionTypeIdentifiers expressionValue =
     both left right =
       functionTypeIdentifiers left <> functionTypeIdentifiers right
 
--- | Keep the telescope in leading slots. A marker within an ordinary
--- annotation denotes that binder's lexical witness.
+-- | Keep bare introductions in the telescope. A marker within an ordinary
+-- annotation also introduces a binder, and the enclosing ordinary slot uses
+-- that binder's lexical witness as its annotation.
 prepareFunctionDomain
   :: (names -> SimpleIdentifierString)
   -> [GenericBinder names]
@@ -129,13 +130,16 @@ prepareFunctionDomain representative generics domain =
     layout expressionValue =
       case expressionValue of
         SyntaxBoundary value | not (null generics) -> layout value
-        AtlasMap entries -> (PreparedOrderedFunctionDomain, entries)
-        MapSequence entries -> (PreparedOrderedFunctionDomain, entries)
-        ArgumentativeMap entries -> (PreparedArgumentFunctionDomain, entries)
-        GenericIntroductionExpression introduction
-          | any ((== introduction) . genericBinderArgument) generics ->
-              (PreparedScalarFunctionDomain, [])
-        _ -> (PreparedScalarFunctionDomain, [expressionValue])
+        AtlasMap entries -> (PreparedOrderedFunctionDomain, ordinaryEntries entries)
+        MapSequence entries -> (PreparedOrderedFunctionDomain, ordinaryEntries entries)
+        ArgumentativeMap entries -> (PreparedArgumentFunctionDomain, ordinaryEntries entries)
+        _ -> (PreparedScalarFunctionDomain, ordinaryEntries [expressionValue])
+    ordinaryEntries = filter (not . bareIntroduction)
+    bareIntroduction expressionValue = case expressionValue of
+      SyntaxBoundary value -> bareIntroduction value
+      GenericIntroductionExpression introduction ->
+        any ((== introduction) . genericBinderArgument) generics
+      _ -> False
     lowerIntroduction expressionValue | null generics = expressionValue
     lowerIntroduction expressionValue = case expressionValue of
       FunctionTypeExpression {} -> expressionValue

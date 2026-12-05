@@ -8,7 +8,6 @@ import DatraTypes
   ( ScopeActivation
   , DynamicScopeLabel (..)
   , Decision (..)
-  , DependentDeclarationFamily (..)
   , EvaluatedDependentDeclarationImplementation (..)
   , EvaluatedFunction (..)
   , FunctionFailure (NoApplicableFunctionAlternative)
@@ -48,7 +47,6 @@ import DatraTypes
   , rootEvaluationIdentity
   , moduleEvaluationIdentity
   , childEvaluationIdentity
-  , withDependentDeclarationFamily
   , ReductionContext (UnrestrictedReduction)
   )
 import DatraTypes.Evaluation
@@ -604,35 +602,41 @@ modulePreparationTests = testGroup "module preparation"
   , testCase "a multi-rule export keeps its private dependency and lexical owner" $ do
       let rule = DependentDeclaration
             (dependentDeclarationBindingHead multiRuleDeclaration) [] (ref "_helper")
-          block = makeExpressionBlock []
-            [sourceDeclaration "_helper" 17, rule] (ref "this")
-      origin <- either (fail . show) pure
-        (executeExpressionBlock UnrestrictedReduction rootScope []
-          (EvaluatedExpressionBlock block []))
-      declarations <- either (fail . show) pure
-        (dependentDeclarationsForValue (blockExecutionValue origin))
-      let exported = filter ((/= Just "_helper") . bindingName) declarations
-          exports = withDependentDeclarationFamily
-            (DependentDeclarationFamily exported Nothing) (makeAtlasMap 0 [])
-      assertEqual "the complete declaration has one retained occurrence" 1 (length exported)
-      prepared <- requirePrepared QualifiedModuleImport exports
-      assertBool "module preparation preserves the owner's occurrence"
-        (map scopedDeclarationOccurrence exported
-          == map scopedDeclarationOccurrence (preparedModuleDeclarations prepared))
-      let imported = installPreparedModules (PreparedModules [prepared]) rootScope
-          shadowed = extendDependentDeclarations
-            [evaluatedDependentDeclaration "_helper" (naturalValue 99)] imported
-          withCaller = extendDependentDeclarations
-            [ evaluatedDependentDeclaration "_helper" (naturalValue 99)
-            , evaluatedDependentDeclaration "exports" exports
-            ] rootScope
+          runBody declarations result =
+            FunctionApplication (FunctionBody declarations result) (AtlasMap [])
+          exportScope = runBody [sourceDeclaration "_helper" 17]
+            (runBody [rule] (ref "this"))
+          wrapper = (sourceDeclaration "Std" 0)
+            { dependentDeclarationImplementation = exportScope }
+          moduleBlock = makeExpressionBlockValue (makeExpressionBlock [] [wrapper] (ref "this"))
+          base = extendDependentDeclarations
+            [evaluatedDependentDeclaration "module_block" moduleBlock] rootScope
+          resource = ModuleSource "private-export.datra" (ref "module_block")
+          load mode = either (fail . show) pure (prepareModule mode base resource)
+          install prepared = installPreparedModules (PreparedModules [prepared]) rootScope
+      unqualified <- load UnqualifiedModuleImport
+      qualified <- load QualifiedModuleImport
+      let imported = install unqualified
+          qualifiedScope = install qualified
+          shadow = extendDependentDeclarations [evaluatedDependentDeclaration "_helper" (naturalValue 99)]
+      qualifiedFamily <- either (fail . show) pure
+        (evaluateExpressionInScope qualifiedScope (ref "Std"))
+      retained <- either (fail . show) pure (dependentDeclarationsForValue qualifiedFamily)
+      assertEqual "the complete declaration has one retained occurrence" 1 (length retained)
+      assertBool "unqualified opening preserves the same lexical occurrence"
+        (map scopedDeclarationOccurrence retained
+          == map scopedDeclarationOccurrence (preparedModuleDeclarations unqualified))
       assertScopeFailure (UnknownIdentifier "_helper")
         (evaluateExpressionInScope imported (ref "_helper"))
+      assertScopeFailure (UnknownIdentifier "_helper")
+        (evaluateExpressionInScope qualifiedScope (ScopedExpression (ref "Std") (ref "_helper")))
       mapM_ (\name -> do
-        assertScopeValue 17 (evaluateExpressionInScope shadowed (ref name))
+        assertScopeValue 17 (evaluateExpressionInScope (shadow imported) (ref name))
         assertScopeValue 17
-          (evaluateWithExpression UnrestrictedReduction withCaller []
-            (makeWithExpression [ref "exports"] (ref name))))
+          (evaluateExpressionInScope (shadow qualifiedScope) (ScopedExpression (ref "Std") (ref name)))
+        assertScopeValue 17
+          (evaluateWithExpression UnrestrictedReduction (shadow qualifiedScope) []
+            (makeWithExpression [ref "Std"] (ref name))))
         ["first syntax", "second syntax"]
   , testCase "separate modules retain distinct occurrences for the same slots" $ do
       let exports = family [evaluatedDependentDeclaration "Std" innerBlock]
