@@ -1,5 +1,8 @@
 module Evaluation.Scope.DependentDeclarations
-  ( enterDependentDeclarationScope
+  ( buildDeclarationScope
+  , canonicalValueDeclarationName
+  , requireImplementedDeclaration
+  , enterDependentDeclarationScope
   , publishDependentDeclaration
   , predeclareDependentDeclarationLets
   , dependentDeclarationsForValue
@@ -15,6 +18,56 @@ import DatraTypes.Scope
 import Evaluation.Scope
 import Evaluation.Scope.GenericProtection (genericContinuationHandoff)
 import Data.Set qualified as Set
+
+-- | Install declarations in source order with block-wide visibility for
+-- @let@. The caller supplies the contextual view for each lexical position.
+buildDeclarationScope
+  :: ([ScopedDependentDeclaration] -> Scope -> Scope)
+  -> Scope
+  -> [DependentDeclaration Expression Expression]
+  -> Either InterpretingError Scope
+buildDeclarationScope contextualize enclosing entries = do
+  mapM_ requireImplementedDeclaration entries
+  pure (scopeAt count)
+  where
+    count = length entries
+    (allocated, occurrenceAt) = reserveDeclarationOccurrences count enclosing
+    scopedEntries =
+      [ (position, declaration, scoped)
+      | (position, declaration) <- zip [0 ..] entries
+      , let captured = scopeAt position
+            scoped = ScopedDependentDeclaration (occurrenceAt position)
+              captured captured (sourceDependentDeclarationBinding declaration)
+      ]
+    scopeAt position = contextual
+      { scopeDependentDeclarationLayers =
+          [dependentDeclarationLayer visible | not (null visible)]
+            <> scopeDependentDeclarationLayers contextual
+      }
+      where
+        visible =
+          [ scoped
+          | (declaredAt, declaration, scoped) <- scopedEntries
+          , declaredAt < position || dependentDeclarationIsLet declaration
+          ]
+        contextual = contextualize visible allocated
+
+requireImplementedDeclaration
+  :: DependentDeclaration Expression Expression
+  -> Either InterpretingError ()
+requireImplementedDeclaration declaration
+  | dependentDeclarationIsCanonicalValue declaration
+  , Nothing <- canonicalValueDeclarationName declaration =
+      Left InjectiveValueConstructionNotImplemented
+  | otherwise = Right ()
+
+canonicalValueDeclarationName
+  :: DependentDeclaration Expression Expression
+  -> Maybe SimpleIdentifierString
+canonicalValueDeclarationName declaration
+  | dependentDeclarationIsCanonicalValue declaration =
+      literalIdentifierName (dependentDeclarationHead declaration)
+  | otherwise = Nothing
 
 enterDependentDeclarationScope :: EvaluationIdentity -> Scope -> Scope
 enterDependentDeclarationScope identity = enterDependentDeclarationFrame

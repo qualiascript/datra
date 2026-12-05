@@ -24,6 +24,7 @@ import DatraTypes.Scope (Scope)
 import Evaluation.Scope
   ( evaluatedDependentDeclaration
   , extendDependentDeclarations
+  , rootScope
   , scopeChildEvaluationIdentity
   )
 import Evaluation.Scope.DependentDeclarations
@@ -89,7 +90,7 @@ data RewriteStackOperations failure = RewriteStackOperations
       -> Int
       -> SemanticObservation
   , stackCandidateApplication
-      :: StructuralCandidate -> [RewriteResult] -> Expression
+      :: CandidateSearchPurpose -> StructuralCandidate -> [RewriteResult] -> Expression
   , stackObserve
       :: Scope -> SyntaxObservationRequest -> SemanticObservation
   , stackDecideCandidate
@@ -103,8 +104,11 @@ data RewriteStackOperations failure = RewriteStackOperations
       -> Either failure RewriteResult
   , stackOpenScopedSource
       :: Scope
+      -> Scope
       -> RewriteResult
       -> Either failure Scope
+  , stackRejectQualifiedSource
+      :: Expression -> [CandidateRejection] -> failure
   , stackCandidateRejection
       :: Scope
       -> CandidateRejectionDetails
@@ -237,14 +241,19 @@ runRewriteStack operations initialEnvironment source =
         rejectHeldCandidate nodeId held [] (unregisterNode nodeId machine)
 
     enterNode nodeId stack machine =
-      let node = nodeAt nodeId machine
-          environment = rewriteNodeEnvironment node
-          candidates = stackEnumerateCandidates operations environment
-            (rewriteNodeExpression node)
-      in case candidates of
-        [] -> continueAfterCandidates nodeId
-          (rewriteNodeRejections node) stack machine
-        _ -> startCandidateSearch nodeId RewritePhrase candidates stack machine
+      case rewriteNodeExpression node of
+        ProviderQualifiedExpression provider body ->
+          allocateChildFrom environment nodeId
+            (ResolveDeclarationProvider (qualifiedBody body)) provider stack machine
+        expressionValue -> case stackEnumerateCandidates operations environment expressionValue of
+          [] -> continueAfterCandidates nodeId
+            (rewriteNodeRejections node) stack machine
+          candidates -> startCandidateSearch nodeId RewritePhrase candidates stack machine
+      where
+        node = nodeAt nodeId machine
+        environment = rewriteNodeEnvironment node
+        qualifiedBody (SyntaxBoundary body) = body
+        qualifiedBody body = body
 
     startCandidateSearch nodeId purpose candidates stack machine =
       let ready = SearchCandidates CandidateSearch
@@ -289,6 +298,8 @@ runRewriteStack operations initialEnvironment source =
           SelectOperand -> resumeParent nodeId stack
             (updateNode nodeId (\node -> node { rewriteNodeState = NodeOperandRefuted })
               machine)
+          RewriteQualifiedPhrase provider -> Left
+            (stackRejectQualifiedSource operations provider (candidateSearchRejections search))
         candidate : _ ->
           let node = nodeAt nodeId machine
               environment = rewriteNodeEnvironment node
@@ -363,7 +374,7 @@ runRewriteStack operations initialEnvironment source =
                         { selectedStructuralCandidate = candidate
                         , selectedCaptures = captureResults
                         , selectedExpression = stackCandidateApplication operations
-                            candidate captureResults
+                            (candidateSearchPurpose search) candidate captureResults
                         , selectedReturnObservation = SemanticNotRequested
                         , selectedTypingContext = typingContext
                         , selectedContinuation = completedContinuation
@@ -416,7 +427,7 @@ runRewriteStack operations initialEnvironment source =
       let prefix = result { rewriteResultSelection = Just selected }
       case candidateSearchPurpose search of
         SelectOperand -> finishNode nodeId prefix stack withAcceptedEnvironment
-        RewritePhrase -> continueAcceptedPhrase nodeId prefix
+        _ -> continueAcceptedPhrase nodeId prefix
           (structuralCandidateRemaining (selectedStructuralCandidate selected))
           stack withAcceptedEnvironment
 
@@ -610,6 +621,15 @@ runRewriteStack operations initialEnvironment source =
           TraverseChildren traversal -> installFinalizedChild
             nodeId traversal (ordinaryTraversalCursor traversal)
             childId childResult stack machine
+          ResolveDeclarationProvider body -> do
+            let caller = rewriteNodeEnvironment (nodeAt nodeId machine)
+                provider = rewriteResultExpression childResult
+            providerScope <- stackOpenScopedSource operations caller rootScope childResult
+            let candidates = stackEnumerateCandidates operations providerScope body
+                withBody = updateNode nodeId (\node -> node
+                  { rewriteNodeExpression = body }) machine
+            startCandidateSearch nodeId (RewriteQualifiedPhrase provider)
+              candidates stack withBody
           ApplyTo remaining -> continueApplication nodeId
             (childResult { rewriteResultSelection = Nothing }) remaining stack machine
           TryApplicationArgument step -> case rewriteResultSelection childResult of
@@ -758,7 +778,7 @@ runRewriteStack operations initialEnvironment source =
               apply (applyNamedBindings current bindings) changed remaining
             OpenFinalizedScopedSource finalizedSource -> do
               opened <- stackOpenScopedSource selectedOperations
-                current finalizedSource
+                current current finalizedSource
               apply opened changed remaining
             PublishFinalizedDeclaration entry ->
               case publishDependentDeclaration entry current of
@@ -796,10 +816,10 @@ runRewriteStack operations initialEnvironment source =
       where
         nodeIds = Map.keys ready
         ready = Map.fromList
-          [ (nodeId, (candidateEnvironment, waitingApplications, observations))
+          [ (nodeId, (candidateEnvironment, waitingContinuations, observations))
           | (nodeId, blockers) <- Map.toList frameBlockers
-          , let (candidateEnvironment, waitingApplications) =
-                  applicationScopesAfterPublication nodeId environment machine
+          , let (candidateEnvironment, waitingContinuations) =
+                  waitingScopesAfterPublication nodeId environment machine
                 observations =
                   [ (blocker, observeBlockedRequest
                       nodeId candidateEnvironment observations blocker)
@@ -830,14 +850,15 @@ runRewriteStack operations initialEnvironment source =
                     (candidateFrameContinuation capturing))) request
           request -> stackObserve operations base request
         cleared = foldr unregisterNode machine nodeIds
-        wake nodeId (candidateEnvironment, waitingApplications, observations) current =
-          updateNode nodeId rebaseCandidate (foldr rebaseApplication current waitingApplications)
+        wake nodeId (candidateEnvironment, waitingContinuations, observations) current =
+          updateNode nodeId rebaseCandidate
+            (foldr rebaseContinuation current waitingContinuations)
           where
             observationFor role = lookup role
               [(candidateBlockerRole blocker, result) | (blocker, result) <- observations]
-            rebaseApplication (applicationId, applicationEnvironment) =
-              updateNode applicationId (\node -> node
-                { rewriteNodeEnvironment = applicationEnvironment })
+            rebaseContinuation (waitingId, waitingEnvironment) =
+              updateNode waitingId (\node -> node
+                { rewriteNodeEnvironment = waitingEnvironment })
             rebaseCandidate node = case rewriteNodeState node of
               NodeHeld held ->
                 let search = heldCandidateSearch held
@@ -893,14 +914,14 @@ runRewriteStack operations initialEnvironment source =
           Just (SemanticProved value) -> capture { candidateCaptureActual = Just value }
           _ -> capture
 
-    -- An operand runs with the function's named bindings. Wake it in that
-    -- same view of the newly published scope, and let the waiting application
-    -- use the updated base when it resumes the remaining source operands.
-    applicationScopesAfterPublication nodeId environment machine =
+    -- Keep a waiting application or provider qualification on the updated
+    -- caller scope. Only arguments receive the function's named bindings.
+    waitingScopesAfterPublication nodeId environment machine =
       case rewriteNodeParent (nodeAt nodeId machine) of
         Just parentId -> case rewriteNodeState (nodeAt parentId machine) of
           NodeWaiting work childId | childId == nodeId -> case work of
             ApplyTo _ -> inherit parentId id
+            ResolveDeclarationProvider _ -> inherit parentId id
             TryApplicationArgument step -> inheritArgument parentId step
             ApplyArgument step -> inheritArgument parentId step
             _ -> unchanged
@@ -910,7 +931,7 @@ runRewriteStack operations initialEnvironment source =
         unchanged = (environment, [])
         inherit parentId childScope =
           let (parentScope, ancestors) =
-                applicationScopesAfterPublication parentId environment machine
+                waitingScopesAfterPublication parentId environment machine
           in (childScope parentScope, (parentId, parentScope) : ancestors)
         inheritArgument parentId step = inherit parentId
           (\parentScope -> applicationArgumentEnvironment parentScope

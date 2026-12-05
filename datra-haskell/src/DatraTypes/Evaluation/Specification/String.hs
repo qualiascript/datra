@@ -5,6 +5,8 @@ module Evaluation.Specification.String
   , selectStringFederationMember
   , finiteStringFederationMembers
   , StringFederationOverlap (..)
+  , StringImage (..)
+  , decideStringImageOverlap
   , decideStringFederationOverlap
   ) where
 
@@ -13,7 +15,7 @@ import AtlasMapFederationExpression
   )
 import Data.List (isPrefixOf, isSuffixOf)
 import Evaluation.Construction (makeAsciiString)
-import Evaluation.Specification.Decision (Decision (..), decideAny)
+import Evaluation.Specification.Decision (Decision (..), decideAny, mapDecision)
 import Evaluation.Value
 
 -- | Whether a value denotes only strings.  Most cases are visible directly
@@ -76,33 +78,54 @@ data StringFederationOverlap = StringFederationOverlap
   , rightStringMember :: EvaluatedAtlasMapFederationMember
   }
 
+-- | An image's decision procedure retains its own membership witness.
+data StringImage witness = StringImage
+  { finiteStringImageKeys :: Maybe [String]
+  , stringImagePrefix :: String
+  , stringImageSuffix :: String
+  , selectStringImageMember :: String -> Decision witness
+  }
+
 -- | Decide whether the intersection has a member. Exhausting a proved finite
 -- side establishes disjointness. Open images can also be separated by
 -- incompatible required prefixes or suffixes.
+decideStringImageOverlap
+  :: StringImage left
+  -> StringImage right
+  -> Decision (String, left, right)
+decideStringImageOverlap left right
+  | incompatible isPrefixOf (stringImagePrefix left) (stringImagePrefix right)
+      || incompatible isSuffixOf (stringImageSuffix left) (stringImageSuffix right) =
+          DecisionRefuted
+  | Just keys <- finiteStringImageKeys left = decideAny (map proveShared keys)
+  | Just keys <- finiteStringImageKeys right = decideAny (map proveShared keys)
+  | otherwise = DecisionUndecidable
+  where
+    incompatible extends leftAffix rightAffix =
+      not (extends leftAffix rightAffix || extends rightAffix leftAffix)
+    proveShared key =
+      case (selectStringImageMember left key, selectStringImageMember right key) of
+        (DecisionProved leftMember, DecisionProved rightMember) ->
+          DecisionProved (key, leftMember, rightMember)
+        (DecisionRefuted, _) -> DecisionRefuted
+        (_, DecisionRefuted) -> DecisionRefuted
+        _ -> DecisionUndecidable
+
 decideStringFederationOverlap
   :: SelectMember
   -> InterpretedValue
   -> InterpretedValue
   -> Decision StringFederationOverlap
-decideStringFederationOverlap selectMember left right
-  | incompatible isPrefixOf requiredPrefix || incompatible isSuffixOf requiredSuffix =
-      DecisionRefuted
-  | Just keys <- finiteStringFederationMembers left = decideAny (map proveShared keys)
-  | Just keys <- finiteStringFederationMembers right = decideAny (map proveShared keys)
-  | otherwise = DecisionUndecidable
+decideStringFederationOverlap selectMember left right =
+  mapDecision (\(key, leftMember, rightMember) ->
+    StringFederationOverlap key leftMember rightMember)
+    (decideStringImageOverlap (image left) (image right))
   where
-    incompatible extends affix =
-      let leftAffix = affix left
-          rightAffix = affix right
-      in not (extends leftAffix rightAffix || extends rightAffix leftAffix)
-    proveShared key =
-      let concrete = makeAsciiString key
-      in case (selectMember concrete left, selectMember concrete right) of
-        (DecisionProved leftMember, DecisionProved rightMember) ->
-          DecisionProved (StringFederationOverlap key leftMember rightMember)
-        (DecisionRefuted, _) -> DecisionRefuted
-        (_, DecisionRefuted) -> DecisionRefuted
-        _ -> DecisionUndecidable
+    image target = StringImage
+      (finiteStringFederationMembers target)
+      (requiredPrefix target)
+      (requiredSuffix target)
+      (\key -> selectMember (makeAsciiString key) target)
 
 requiredPrefix :: InterpretedValue -> String
 requiredPrefix value = case interpretedForm value of

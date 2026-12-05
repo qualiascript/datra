@@ -115,6 +115,9 @@ sourceExpression context expression =
     ScopedExpressionValue operand body ->
       wrapped 12
         (source 12 operand <> op AST.ScopeAccessOperator <> scopeBody source body)
+    ProviderQualifiedValue operand body ->
+      wrapped 12
+        (source 12 operand <> op AST.DeclarationProviderOperator <> scopeBody source body)
     -- Access associates to the left, so a second page selection can continue
     -- directly as @value[first][second]@.  Operands with genuinely looser
     -- precedence are still parenthesized by their own renderer.

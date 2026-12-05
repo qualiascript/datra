@@ -161,11 +161,12 @@ module DatraTypes
   , templateValue
   , finiteStringFederationMembers
   , StringFederationOverlap (..)
+  , StringImage (..)
+  , decideStringImageOverlap
   , decideStringNameOverlap
   , stripOuterIdentifierValue
   , stripOuterIdentifierType
   , evalValues
-  , canonicalCaptureCandidates
   , requireFiniteInteger
   , IntegerLimit (..)
   , integerLimitProjection
@@ -393,7 +394,12 @@ import Evaluation.Optional
   , optionalUnderlying
   )
 import Evaluation.Specification.Composition (decideStringNameOverlap)
-import Evaluation.Specification.String (StringFederationOverlap (..), finiteStringFederationMembers)
+import Evaluation.Specification.String
+  ( StringFederationOverlap (..)
+  , StringImage (..)
+  , decideStringImageOverlap
+  , finiteStringFederationMembers
+  )
 import Evaluation.ToString
   ( stringConversionIsIdentity
   , templateValue
@@ -408,7 +414,7 @@ import Evaluation.IdentifierErasure
   ( stripOuterIdentifierValue
   , stripOuterIdentifierType
   )
-import Evaluation.Eval (evalValues, canonicalCaptureCandidates)
+import Evaluation.Eval (evalValues)
 import DatraTypes.NativeDeclarationHook (NativeDeclarationHook (..))
 import DatraTypes.ClosedExpression
   ( ClosedExpression

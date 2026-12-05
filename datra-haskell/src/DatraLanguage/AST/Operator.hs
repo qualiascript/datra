@@ -15,6 +15,7 @@ data Operator
   | ApplicationOperator
   | SequentialOperator
   | ScopeAccessOperator
+  | DeclarationProviderOperator
   | GenericBoundOperator
   | GenericProductOperator
   | ExpansionOperator
@@ -73,7 +74,7 @@ data SourceCharacterOperator
   | MultiplicationCharacterOperator
   | ExponentiationCharacterOperator
   | ConcatenationCharacterOperator
-  | AccessCharacterOperator
+  | DeclarationProviderCharacterOperator
   | DependentArgumentTypeCharacterOperator
   deriving (Bounded, Enum, Eq, Show)
 
@@ -95,7 +96,7 @@ sourceOperatorCharacter characterOperator = case characterOperator of
   MultiplicationCharacterOperator -> '*'
   ExponentiationCharacterOperator -> '^'
   ConcatenationCharacterOperator -> ','
-  AccessCharacterOperator -> '@'
+  DeclarationProviderCharacterOperator -> '@'
   DependentArgumentTypeCharacterOperator -> ':'
 
 -- | Canonical notation used when rendering an AST.
@@ -104,6 +105,8 @@ operatorCanonicalSymbol FunctionTypeOperator = "->"
 operatorCanonicalSymbol ApplicationOperator = "apply-func"
 operatorCanonicalSymbol SequentialOperator = "<:>"
 operatorCanonicalSymbol ScopeAccessOperator = "."
+operatorCanonicalSymbol DeclarationProviderOperator =
+  [sourceOperatorCharacter DeclarationProviderCharacterOperator]
 operatorCanonicalSymbol GenericBoundOperator = "::"
 operatorCanonicalSymbol GenericProductOperator = "&"
 operatorCanonicalSymbol ExpansionOperator = "<+>"
@@ -148,6 +151,8 @@ operatorSourceSymbol FunctionTypeOperator = canonicalSource FunctionTypeOperator
 operatorSourceSymbol ApplicationOperator = Nothing
 operatorSourceSymbol SequentialOperator = characterSource SequentialCharacterOperator
 operatorSourceSymbol ScopeAccessOperator = characterSource ScopeAccessCharacterOperator
+operatorSourceSymbol DeclarationProviderOperator =
+  characterSource DeclarationProviderCharacterOperator
 operatorSourceSymbol GenericBoundOperator = canonicalSource GenericBoundOperator
 operatorSourceSymbol GenericProductOperator =
   characterSource GenericProductCharacterOperator
@@ -181,7 +186,7 @@ operatorSourceSymbol ExponentiationOperator =
   characterSource ExponentiationCharacterOperator
 operatorSourceSymbol ConcatenationOperator =
   characterSource ConcatenationCharacterOperator
-operatorSourceSymbol AccessOperator = characterSource AccessCharacterOperator
+operatorSourceSymbol AccessOperator = Nothing
 operatorSourceSymbol SpecificationOperator = canonicalSource SpecificationOperator
 operatorSourceSymbol ReverseSpecificationOperator =
   canonicalSource ReverseSpecificationOperator

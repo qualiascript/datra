@@ -5,19 +5,29 @@ module Evaluation.Expression.Template
   ( compileCaptureOrdinalFamily
   , templateCaptures
   , canonicalTemplateText
-  , prepareFiniteTemplateNameInverse
+  , PreparedTemplateNameInverse
+  , prepareTemplateNameInverse
+  , prepareTemplateNameImage
+  , templateNameSourceOrder
+  , recoverTemplateName
+  , requireNameWitness
   , canonicalDeclarationDescriptorText
-  , matchEvaluatedTemplate
   ) where
 
 import Control.Monad (foldM)
-import Data.List (nubBy)
+import Data.List (isSuffixOf, stripPrefix)
 import Data.Map.Strict qualified as Map
+import Data.Maybe (listToMaybe)
+import DatraLanguage.Identifier
+  ( canonicalIntegerValue
+  , canonicalNaturalValue
+  , isAsciiDigit
+  , splitDecimalIntegerPrefix
+  )
 import DatraOrdinal (Ordinal, finiteOrdinal, naturalAtOrdinal, naturalsBelow)
 import DatraTypes
 import DatraTypes.LookupCapture
 import Numeric.Natural (Natural)
-import StringInterpolation.Exact (matchExactSegments)
 
 templateCaptures :: EvaluatedStringTemplate -> [LookupCapture]
 templateCaptures template =
@@ -41,25 +51,76 @@ canonicalTemplateText template values =
         (Left AmbiguousStringTemplate)
         Right
         (naturalListAt index selectedValues)
-      case interpretedSemanticResult selected of
-        CanonicalAsciiString literal -> Right literal
-        _ -> canonicalValueText selected
+      captureNameText selected
 
--- | Decide injectivity on the entire finite source. Retain the typed witness
--- and its first source position for each name. No scope or requested key
--- participates in this decision.
-prepareFiniteTemplateNameInverse
+captureNameText :: InterpretedValue -> Either InterpretingError String
+captureNameText value = case interpretedSemanticResult value of
+  CanonicalAsciiString literal -> Right literal
+  _ -> canonicalValueText value
+
+data PreparedTemplateNameInverse = PreparedTemplateNameInverse
+  { templateNameSourceOrder :: Ordinal
+  , recoverTemplateName :: String -> Decision (Ordinal, [InterpretedValue])
+  }
+
+-- | Prepare name recovery and source order before inspecting any requested
+-- keys. A finite source can prove the insertion by exhaustive enumeration.
+-- Open numeric coordinates use canonical decimal recovery and the product's
+-- positional inverse.
+prepareTemplateNameInverse
+  :: EvaluatedStringTemplate
+  -> Either InterpretingError PreparedTemplateNameInverse
+prepareTemplateNameInverse template = do
+  family <- compileCaptureOrdinalFamily (templateCaptures template)
+  let order = ordinalIndexedProductOrderType family
+  recover <- case naturalAtOrdinal order of
+    Just size -> selectStringImageMember <$> finiteTemplateImage template family size
+    Nothing -> do
+      image <- prepareStructuralTemplateNameImage template
+      positions <- maybe (Left InjectiveValueConstructionNotImplemented) Right
+        (ordinalIndexedProductPositionsOf family)
+      pure (recoverPosition family (selectStringImageMember image) positions)
+  pure (PreparedTemplateNameInverse order recover)
+  where
+    recoverPosition family decode positions key = case decode key of
+      DecisionRefuted -> DecisionRefuted
+      DecisionUndecidable -> DecisionUndecidable
+      DecisionProved witness ->
+        maybe DecisionRefuted DecisionProved (listToMaybe
+          [ (position, values)
+          | position <- positions witness
+          , Just values <- [ordinalIndexedProductValuesAt family position]
+          , map interpretedSemanticResult values == map interpretedSemanticResult witness
+          ])
+
+-- | Name membership is available independently of ordinal enumeration.
+prepareTemplateNameImage
+  :: EvaluatedStringTemplate
+  -> Either InterpretingError (StringImage [InterpretedValue])
+prepareTemplateNameImage template =
+  case ordinalIndexedProductFamily (map captureBound (templateCaptures template)) of
+    Just family
+      | Just size <- naturalAtOrdinal (ordinalIndexedProductOrderType family) -> do
+          image <- finiteTemplateImage template family size
+          pure image
+            { selectStringImageMember = \key ->
+                case selectStringImageMember image key of
+                  DecisionProved (_, values) -> DecisionProved values
+                  DecisionRefuted -> DecisionRefuted
+                  DecisionUndecidable -> DecisionUndecidable
+            }
+    _ -> prepareStructuralTemplateNameImage template
+
+finiteTemplateImage
   :: EvaluatedStringTemplate
   -> OrdinalIndexedProductFamily
-  -> Either InterpretingError
-      (Maybe (String -> Maybe (Ordinal, [InterpretedValue])))
-prepareFiniteTemplateNameInverse template family =
-  traverse prepare (naturalAtOrdinal (ordinalIndexedProductOrderType family))
+  -> Natural
+  -> Either InterpretingError (StringImage (Ordinal, [InterpretedValue]))
+finiteTemplateImage template family size = do
+  inverse <- foldM insertWitness Map.empty (naturalsBelow size)
+  pure (templateStringImage template (Just (Map.keys inverse))
+    (maybe DecisionRefuted DecisionProved . (`Map.lookup` inverse)))
   where
-    prepare size = do
-      inverse <- foldM insertWitness Map.empty (naturalsBelow size)
-      pure (`Map.lookup` inverse)
-
     insertWitness inverse index = do
       let position = finiteOrdinal index
       values <- maybe (Left InjectiveValueConstructionNotImplemented) Right
@@ -72,6 +133,110 @@ prepareFiniteTemplateNameInverse template family =
               == map interpretedSemanticResult values -> Right inverse
           | otherwise -> Left (OverlappingNames (NameOverlap (Just name) Nothing))
 
+templateStringImage
+  :: EvaluatedStringTemplate
+  -> Maybe [String]
+  -> (String -> Decision witness)
+  -> StringImage witness
+templateStringImage template keys =
+  StringImage keys (affix segments) (affix (reverse segments))
+  where
+    segments = evaluatedStringTemplateSegments template
+    affix (EvaluatedStringTemplateLiteral literal : _) = literal
+    affix _ = []
+
+data CaptureNameCodec
+  = FixedCaptureName String InterpretedValue
+  | DecimalCaptureName (String -> Maybe InterpretedValue)
+  | StringCaptureName
+
+-- | Retain a single structural cut for each capture. A fixed value accepts
+-- its exact prefix, a following non-digit can delimit a decimal, and the
+-- final literal is anchored at the end. An open string can use that last
+-- cut because its conversion is the identity.
+prepareStructuralTemplateNameImage
+  :: EvaluatedStringTemplate
+  -> Either InterpretingError (StringImage [InterpretedValue])
+prepareStructuralTemplateNameImage template =
+  templateStringImage template Nothing <$> prepare 0
+    (evaluatedStringTemplateSegments template)
+  where
+    prepare _ [] = Right (\input -> if null input then DecisionProved [] else DecisionRefuted)
+    prepare index (EvaluatedStringTemplateLiteral literal : rest) = do
+      remaining <- prepare index rest
+      pure (maybe DecisionRefuted remaining . stripPrefix literal)
+    prepare index (EvaluatedStringTemplateCapture captureIndex _ bound : rest)
+      | captureIndex == index = do
+          decode <- prepareCapture bound rest
+          remaining <- prepare (index + 1) rest
+          pure $ \input -> case decode input of
+            Nothing -> DecisionRefuted
+            Just (value, suffix) -> prepend (admit bound value) (remaining suffix)
+      | otherwise = Left InjectiveValueConstructionNotImplemented
+
+    prepareCapture bound rest = do
+      codec <- captureNameCodec bound
+      case codec of
+        FixedCaptureName spelling value ->
+          Right (fmap (value,) . stripPrefix spelling)
+        DecimalCaptureName decode ->
+          prepareSplit True rest decode
+        StringCaptureName ->
+          prepareSplit False rest (either (const Nothing) Just . asciiStringValue)
+
+    prepareSplit decimal rest decode = do
+      split <- splitCapture decimal rest
+      pure $ \input -> do
+        (captured, suffix) <- split input
+        value <- decode captured
+        pure (value, suffix)
+
+    splitCapture _ [] = Right (\input -> Just (input, []))
+    splitCapture _ [EvaluatedStringTemplateLiteral literal] =
+      Right $ \input ->
+        if literal `isSuffixOf` input
+          then Just (splitAt (length input - length literal) input)
+          else Nothing
+    splitCapture True (EvaluatedStringTemplateLiteral (first : _) : _)
+      | not (isAsciiDigit first) =
+          Right (Just . splitDecimalIntegerPrefix)
+    splitCapture _ _ = Left InjectiveValueConstructionNotImplemented
+
+    admit bound value = case decideValueSubfederation value bound of
+      DecisionProved () -> DecisionProved value
+      DecisionRefuted -> DecisionRefuted
+      DecisionUndecidable -> DecisionUndecidable
+
+    prepend (DecisionProved value) (DecisionProved rest) = DecisionProved (value : rest)
+    prepend DecisionRefuted _ = DecisionRefuted
+    prepend _ DecisionRefuted = DecisionRefuted
+    prepend _ _ = DecisionUndecidable
+
+captureNameCodec :: InterpretedValue -> Either InterpretingError CaptureNameCodec
+captureNameCodec bound
+  | interpretedValueHasTotalMap bound =
+      (`FixedCaptureName` bound) <$> captureNameText bound
+  | stringConversionIsIdentity bound || hasClosedStringImage =
+      Right StringCaptureName
+  | otherwise = case interpretedSemanticResult bound of
+      CanonicalNaturalType -> Right (DecimalCaptureName decodeNatural)
+      CanonicalValuedNaturalRange {} -> Right (DecimalCaptureName decodeNatural)
+      CanonicalIntegerType -> Right (DecimalCaptureName decodeInteger)
+      CanonicalValuedIntegerRange {} -> Right (DecimalCaptureName decodeInteger)
+      _ -> Left InjectiveValueConstructionNotImplemented
+  where
+    hasClosedStringImage = case finiteStringFederationMembers bound of
+      Just _ -> True
+      Nothing -> False
+    decodeNatural = fmap naturalValue . canonicalNaturalValue
+    decodeInteger = fmap integerValue . canonicalIntegerValue
+
+requireNameWitness :: Decision witness -> Either InterpretingError (Maybe witness)
+requireNameWitness decision = case decision of
+  DecisionProved witness -> Right (Just witness)
+  DecisionRefuted -> Right Nothing
+  DecisionUndecidable -> Left InjectiveValueConstructionNotImplemented
+
 canonicalDeclarationDescriptorText
   :: EvaluatedStringTemplate
   -> Either InterpretingError String
@@ -82,24 +247,6 @@ canonicalDeclarationDescriptorText template =
     projectSegment (EvaluatedStringTemplateLiteral literal) = Right literal
     projectSegment (EvaluatedStringTemplateCapture _ schema _) =
       canonicalValueText schema
-
-matchEvaluatedTemplate
-  :: EvaluatedStringTemplate
-  -> String
-  -> Either InterpretingError (Maybe [InterpretedValue])
-matchEvaluatedTemplate template input = do
-  matches <- matchExactSegments view canonicalCaptureCandidates
-    (evaluatedStringTemplateSegments template) input
-  case nubBy samePrepared matches of
-    [] -> Right Nothing
-    [matched] -> Right (Just matched)
-    _ -> Left AmbiguousStringTemplate
-  where
-    samePrepared left right =
-      map interpretedSemanticResult left == map interpretedSemanticResult right
-    view segment = case segment of
-      EvaluatedStringTemplateLiteral literal -> Right literal
-      EvaluatedStringTemplateCapture _ schema _ -> Left schema
 
 naturalListAt :: Natural -> [value] -> Maybe value
 naturalListAt 0 (value : _) = Just value

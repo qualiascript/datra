@@ -319,7 +319,7 @@ standardLibraryTests =
             "values := (10; 20; 30)\nyield values[0; range 1 up]"
             "(10; >< (20; 30))"
         , programCase "infix access preserves a semicolon selector map"
-            "values := (10; 20; 30)\nyield values @ (0; range 1 up)"
+            "values := (10; 20; 30)\nyield values[0; range 1 up]"
             "(10; >< (20; 30))"
         , programCase "comma selectors concatenate their access results"
             "values := (10; 20; 30)\nyield values[0, range 1 up]"

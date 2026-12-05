@@ -7,6 +7,7 @@ module DatraParsingTests (main) where
 import Data.Char (chr, toUpper)
 import Data.Either (isLeft)
 import Data.IORef (IORef, atomicModifyIORef', newIORef, readIORef)
+import Data.List (isPrefixOf)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
 import DatraLanguage.AST
@@ -56,6 +57,8 @@ import DatraLanguage.AST.Syntax
 import DatraLanguage.AST.Syntax qualified as AST
 import DatraLanguage.AST.Reserved qualified as Reserved
 import DatraLanguage.AST.Source (renderSourceExpression)
+import DatraLanguage.ContextualDeclaration
+  ( ContextualRole (ContextualIt, ContextualThis), contextualAccessAt )
 import DatraLanguage.ConcreteSyntax (sourceSpace)
 import DatraLanguage.Diagnostics
   ( Located (Located, locatedValue)
@@ -102,6 +105,7 @@ import DatraTypes
   , EvaluatedExpressionBlock (..)
   , InterpretedValue
   , InterpretingError (..)
+  , FunctionFailure (NoApplicableFunctionAlternative)
   , ReductionContext (UnrestrictedReduction)
   , asciiStringValue
   , anyTypeValue
@@ -127,6 +131,7 @@ import Evaluation.Expression
   , syntaxExpressionType
   , syntaxEvaluator
   )
+import Evaluation.Scope.Contextual (extendConstantContextualScope)
 import DatraTypes.Evaluation (BlockExecutionResult (..))
 import DatraTypes.Module (ModuleImportMode (..), PreparedModules (..))
 import DatraTypes.Module.Source (ModuleSource (..))
@@ -234,6 +239,8 @@ testTree =
             testRewriteScopedSourceWithResidual
         , testCase "held scoped sources wait for finalization"
             testRewriteHeldScopedSource
+        , testCase "a held qualified provider resumes with the published caller scope"
+            testHeldQualifiedProvider
         , testCase "deferred captures do not advance"
             testDeferredCaptureDoesNotAdvance
         , testCase "capture wake-up preserves the completed prefix"
@@ -282,6 +289,10 @@ testTree =
             testHostBlockCaptureSlots
         , testCase "nested host blocks retain the opened declaration provider"
             testNestedHostBlockProvider
+        , testCase "provider qualification keeps captures in the caller's scope"
+            testProviderQualifiedBlock
+        , testCase "provider qualification leaves contextual depths unchanged"
+            testProviderQualifiedContextualDepth
         , testCase "an explicit provider selects the callee through a same-head open"
             testQualifiedBranchWithSameHeadOpen
         , testCase "module preparation keeps the opened provider of the Std block"
@@ -664,6 +675,35 @@ testRewriteHeldScopedSource = do
     Right actual -> assertEqual
       "the body waits for its source to finalize and open"
       expected actual
+
+testHeldQualifiedProvider :: IO ()
+testHeldQualifiedProvider = do
+  let sourceRule = syntaxRule [DeclarationLet] "open"
+      bodyRule = syntaxRule [] "inside"
+      unlockRule = valueRule "unlock"
+      unlocked = ref "unlock"
+      rawSource = rawSyntaxCall "open" (natural 1)
+      finalizedSource = declaredSyntaxCall sourceRule (natural 1)
+  family <- either (fail . show) pure
+    (dependentDeclarationFamilyValueForBindings (moduleEvaluationIdentity "held-provider")
+      [evaluatedSyntaxRule bodyRule])
+  let evaluate selected expressionValue
+        | expressionValue == finalizedSource =
+            syntaxExpressionType selected unlocked >> Right family
+        | expressionValue == unlocked = syntaxExpressionType selected unlocked
+        | otherwise = stackTestType selected expressionValue
+      source = AtlasMap
+        [ ProviderQualifiedExpression rawSource (rawSyntaxCall "inside" unlocked)
+        , DeclarationExpression sourceRule
+        , DeclarationExpression unlockRule
+        ]
+      expected = AtlasMap
+        [ openedSyntaxCall finalizedSource bodyRule unlocked
+        , DeclarationExpression sourceRule
+        , DeclarationExpression unlockRule
+        ]
+  actual <- either (fail . show) pure (rewriteTestSyntax evaluate rootScope source)
+  assertEqual "captures see the caller publication that woke the provider" expected actual
 
 testDeferredCaptureDoesNotAdvance :: IO ()
 testDeferredCaptureDoesNotAdvance = do
@@ -1401,6 +1441,73 @@ testNestedHostBlockProvider = do
       (interpretedExpressionBlock value)
     expectRight outcome = either (fail . show) pure outcome
 
+testProviderQualifiedBlock :: IO ()
+testProviderQualifiedBlock = do
+  host <- expectRight datraDeclaration
+  emptyProvider <- expectRight
+    (dependentDeclarationFamilyValueForBindings (moduleEvaluationIdentity "empty-provider") [])
+  let scope = extendDependentDeclarations
+        [host, evaluatedDependentDeclaration "empty" emptyProvider] rootScope
+      caller = extendDependentDeclarations
+        [evaluatedDependentDeclaration "datra" (naturalValue 99)] rootScope
+      source = unlines
+        [ "datra@(begin"
+        , "    _Expr := \"caller binding\""
+        , "yield datra@(begin yield _Expr))"
+        ]
+  raw <- expectRight (parseDatraRawLocatedWithSourceName "provider-qualification" source)
+  rewritten <- expectRight (rewriteStandaloneSyntax syntaxEvaluator scope (locatedValue raw))
+  case rewritten of
+    DeclarationBranchApplication reference _ ->
+      assertEqual "the branch retains its explicit provider"
+        (Just (ref "datra")) (declarationReferenceProvider reference)
+    _ -> assertFailure ("expected a qualified branch application, got " <> show rewritten)
+  let canonical = renderExpression rewritten
+  assertBool "the AST uses the @ operator for provider identity" ("(@" `isPrefixOf` canonical)
+  decoded <- expectRight (parseDatraAstLocatedWithSourceName "provider-qualification.ast" canonical)
+  mapM_ (\expression -> do
+    outer <- expectRight (evaluateExpressionInScope scope expression) >>= expectBlock
+    assertEqual "the nested provider is retained once"
+      [SimpleIdentifierString "datra"] (map fst (evaluatedExpressionBlockInputs outer))
+    inner <- expectRight (executeExpressionBlock UnrestrictedReduction caller [] outer)
+      >>= expectBlock . blockExecutionValue
+    completed <- expectRight (executeExpressionBlock UnrestrictedReduction caller [] inner)
+    assertEqual "the capture sees the caller's binding despite a host member with the same name"
+      (Right "\"caller binding\"") (canonicalValueText (blockExecutionValue completed)))
+    [rewritten, locatedValue decoded]
+  unmatched <- expectRight (parseDatraRawLocatedWithSourceName "provider-qualification"
+    "datra.(empty@(begin yield \"ambient form\"))")
+  case rewriteStandaloneSyntax syntaxEvaluator scope (locatedValue unmatched) of
+    Left (ScopedSourceOpenFailed (IdentifierReference (SimpleIdentifierString "empty"))
+        (FunctionEvaluationFailed NoApplicableFunctionAlternative)) -> pure ()
+    _ -> assertFailure "a missing provider branch must not select the ambient begin rule"
+  where
+    expectBlock value = maybe (fail "expected an expression block") pure
+      (interpretedExpressionBlock value)
+    expectRight result = either (fail . show) pure result
+
+testProviderQualifiedContextualDepth :: IO ()
+testProviderQualifiedContextualDepth = do
+  host <- expectRight datraDeclaration
+  let contextual = extendConstantContextualScope ContextualIt (naturalValue 33)
+        (extendConstantContextualScope ContextualIt (naturalValue 22)
+          (extendConstantContextualScope ContextualThis (naturalValue 11) rootScope))
+      scope = extendDependentDeclarations [host] contextual
+      testDepth role expected = do
+        let source = ProviderQualifiedExpression (ref "datra") (SyntaxBoundary
+              (UnresolvedApplication [ref "begin", ref "yield", contextualAccessAt role 1]))
+        rewritten <- expectRight (rewriteStandaloneSyntax syntaxEvaluator scope source)
+        decoded <- expectRight (parseDatraAstLocatedWithSourceName "provider-depth.ast"
+          (renderExpression rewritten))
+        mapM_ (\expression -> do
+          value <- expectRight (executeExpressionInScope scope expression)
+          assertEqual "qualification preserves the caller's contextual depth"
+            (Right expected) (canonicalValueText value)) [rewritten, locatedValue decoded]
+  testDepth ContextualThis "11"
+  testDepth ContextualIt "22"
+  where
+    expectRight result = either (fail . show) pure result
+
 testQualifiedBranchWithSameHeadOpen :: IO ()
 testQualifiedBranchWithSameHeadOpen = do
   host <- expectRight datraDeclaration
@@ -1414,13 +1521,10 @@ testQualifiedBranchWithSameHeadOpen = do
   let scope = extendDependentDeclarations
         [host, evaluatedDependentDeclaration "other" sameHead] rootScope
   raw <- expectRight (parseDatraRawLocatedWithSourceName
-    "same-head-provider" "datra.(begin yield \"selected\")")
+    "same-head-provider" "other.(datra@(begin yield \"selected\"))")
   rewritten <- expectRight (rewriteStandaloneSyntax syntaxEvaluator scope (locatedValue raw))
-  selected <- case rewritten of
-    ScopedExpression _ application@DeclarationBranchApplication {} -> pure application
-    _ -> fail ("expected a selected branch application, got " <> show rewritten)
   decoded <- expectRight (parseDatraAstLocatedWithSourceName "same-head-provider.ast"
-    (renderExpression (ScopedExpression (ref "other") selected)))
+    (renderExpression rewritten))
   result <- expectRight (executeExpressionInScope scope (locatedValue decoded))
   assertEqual "the explicitly selected callee survives another open with the same head"
     (Right "\"selected\"") (canonicalValueText result)
@@ -1939,6 +2043,17 @@ testUnresolvedPostfixSyntax = do
     "(Nat ++)" spaced
   assertRaw "exact syntax is not restricted to a pure identifier"
     "(hello!!!!)" punctuated
+  assertBool "insertion uses brackets instead of an infix at sign"
+    (isLeft (parseSourceExpression "values @ index"))
+  assertRaw "brackets keep a nested insertion together"
+    "(values[indices[first]])"
+    (MapAccess (ref "values") (MapAccess (ref "indices") (ref "first")))
+  assertRaw "the at sign builds the provider-qualification AST"
+    "(owner@(phrase))"
+    (ProviderQualifiedExpression (ref "owner") (SyntaxBoundary (ref "phrase")))
+  assertEqual "source rendering preserves provider qualification"
+    "owner@(phrase)"
+    (renderSourceExpression (ProviderQualifiedExpression (ref "owner") (ref "phrase")))
   assertRaw "postfix optional stops before a compact sequence separator"
     "(_Block?; _Expr -> _FunctionBody)"
     (FunctionType
@@ -3088,16 +3203,9 @@ regressionTests = do
   assertParsed "unprefixed direction is an ordinary reference" "2 up"
     (FunctionApplication (natural 2) (IdentifierReference (SimpleIdentifierString "up")))
   assertAstOutput
-    "specification binds after access and concatenation"
-    "1, 2 @ range 0 up ~> range 0 to 10"
+    "specification can consume access on a concatenated source"
+    "(1, 2)[range 0 up] ~> range 0 to 10"
     (((natural 1 <.> natural 2) <@> rangeUpwards 0) ~> rangeTo 0 10)
-  assertAstOutput
-    "access after a specification projects its fibers"
-    "(2; 3) ~> (Nat; Nat) @ 0"
-    ( ((natural 2 <:> natural 3)
-        ~> (ref "Nat" <:> ref "Nat"))
-        <@> natural 0
-    )
   assertAstOutput
     "specification chains associate through the intermediate federation"
     "2..3 ~> range 2 to 5 ~> range 2 to 8"
@@ -3123,8 +3231,8 @@ regressionTests = do
     "range 2 to 8 <~ range 2 to 5 <~ 2..3"
     ((natural 2 <..> natural 3) ~> rangeTo 2 5 ~> rangeTo 2 8)
   assertAstOutput
-    "reverse specification binds after access and concatenation"
-    "range 0 to 10 <~ 1, 2 @ range 0 up"
+    "reverse specification can consume access on a concatenated source"
+    "range 0 to 10 <~ (1, 2)[range 0 up]"
     (((natural 1 <.> natural 2) <@> rangeUpwards 0) ~> rangeTo 0 10)
   assertAstOutput
     "a postfix range can precede reverse specification"
@@ -3202,16 +3310,12 @@ regressionTests = do
     (AST.assignment "x" (natural 5) (natural 5))
   assertAstOutput
     "access binds inside the assignment value"
-    "x : Nat := (1; 2) @ 0"
+    "x : Nat := (1; 2)[0]"
     ( AST.assignment
         "x"
         (ref "Nat")
         ((natural 1 <:> natural 2) <@> natural 0)
     )
-  assertAstOutput
-    "accessing a dependent argument requires grouping"
-    "(x : Nat) @ 0"
-    (AST.dependentArgumentType "x" (ref "Nat") <@> natural 0)
   assertAstOutput
     "bracket access uses the identifier map view"
     "(x : Nat)[0]"
@@ -3222,7 +3326,7 @@ regressionTests = do
     (AST.assignment "x" (ref "Nat") (natural 5) <@> natural 1)
   assertAstOutput
     "unparenthesized access belongs to the identifier type operand"
-    "x : Nat @ 0"
+    "x : Nat[0]"
     (AST.dependentArgumentType "x" (ref "Nat" <@> natural 0))
   assertAstOutput
     "identifier arithmetic operands compose without grouping"
@@ -3546,7 +3650,7 @@ regressionTests = do
     (AST.asciiString "ab" <.> AST.asciiString "cd")
   assertAstOutput
     "strings use the ordinary access operator"
-    "$abcd @ 1..3"
+    "$abcd[1..3]"
     (AST.asciiString "abcd" <@> (natural 1 <..> natural 3))
   assertAstOutput
     "bounded super-ellipsis range"
@@ -3570,7 +3674,7 @@ regressionTests = do
     (rangeUpwards 2)
   assertAstOutput
     "natural range access"
-    "1, 2, 3 @ range 1 up"
+    "(1, 2, 3)[range 1 up]"
     ((natural 1 <.> natural 2 <.> natural 3) <@> rangeUpwards 1)
   assertAstOutput
     "bracket access binds before arithmetic"
@@ -3658,12 +3762,8 @@ regressionTests = do
       (scopeAccess (ref "this") "___Std.Int")
       == "this.$\"___Std.Int\"")
   assertAstOutput
-    "ordinary access sees a tightly bound insertion"
-    "$a @ $b[$c]"
-    (AST.asciiString "a" <@> (AST.asciiString "b" <@> AST.asciiString "c"))
-  assertAstOutput
-    "bracket insertion accepts ordinary access"
-    "$a[$b @ $c]"
+    "bracket insertion accepts another bracket access"
+    "$a[$b[$c]]"
     (AST.asciiString "a" <@> (AST.asciiString "b" <@> AST.asciiString "c"))
   assertAstOutput
     "bracket insertion accepts a postfix range"
@@ -3685,8 +3785,8 @@ regressionTests = do
     "$a[0; range 1 up]"
     headTailAccess
   assertAstOutput
-    "infix access accepts the same selector map"
-    "$a @ (0; range 1 up)"
+    "bracket insertion accepts the grouped selector map"
+    "$a[(0; range 1 up)]"
     headTailAccess
   assertAstOutput
     "bracket access accepts an explicitly constructed map on the left"
@@ -3712,8 +3812,8 @@ regressionTests = do
     "(2..\n)"
     (natural 2 ..+)
   assertAstOutput
-    "a postfix range ends before lower-precedence access"
-    "(...) .. @ 5"
+    "bracket access can select from a grouped postfix range"
+    "((...) ..)[5]"
     (((...) ..+) <@> natural 5)
   assertAstOutput
     "a postfix range ends before lower-precedence concatenation"
@@ -3779,11 +3879,11 @@ regressionTests = do
     ((natural 1 <.> AST.emptyMap) <:> natural 2)
   assertAstOutput
     "access consumes a concatenated range insertion"
-    "(... @ 1..3, 5..7)"
+    "...[1..3, 5..7]"
     ((...) <@> ((natural 1 <..> natural 3) <.> (natural 5 <..> natural 7)))
   assertAstOutput
     "parentheses can concatenate an access result"
-    "((... @ 1), 2)"
+    "(...[1], 2)"
     (((...) <@> natural 1) <.> natural 2)
   assertAstOutput
     "map expressions are concatenation operands"
@@ -3875,13 +3975,13 @@ regressionTests = do
       (natural 3))
   assertParsed
     "access associates left"
-    "(... @ 1 @ 2)"
+    "...[1][2]"
     ((<@>)
       ((<@>) (...) (natural 1))
       (natural 2))
   assertParsed
     "map is itself an expression"
-    "(((1; 2), (3; 4)) @ 0)"
+    "((1; 2), (3; 4))[0]"
     ((<@>)
       ((<.>)
         (AtlasMap [natural 1, natural 2])

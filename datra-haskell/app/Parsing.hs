@@ -33,6 +33,7 @@ import DatraLanguage.AST
       , EllipsisLiteral
       , Exponentiation
       , ScopedExpression
+      , ProviderQualifiedExpression
       , MapAccess
       , MapConcatenation
       , MapExpansion
@@ -485,23 +486,17 @@ dependentArgumentSuffix = choice
 -- identifier's own value.
 identifierValueExpression :: Parser Expression
 identifierValueExpression = do
-  signature <- do
-    rawInput <- makeExprParser rangeExpression identifierValueOperatorTable
-    let input = rawInput
-    output <- optional
-      (continuedOperator AST.FunctionTypeOperator *> tightArrowExpressionWith
-        (makeExprParser rangeExpression identifierValueOperatorTable))
-    pure (maybe input (FunctionType input) output)
-  pure signature
+  input <- rangeExpression
+  output <- optional
+    (continuedOperator AST.FunctionTypeOperator *> tightArrowExpressionWith rangeExpression)
+  pure (maybe input (FunctionType input) output)
 
 -- The value following @:=@ additionally admits an unparenthesized federation.
 -- Type annotations keep the narrower grammar so @name : T | U@ continues to
 -- mean a federation whose first member is a named type.
 assignedValueExpression :: Parser Expression
 assignedValueExpression =
-  assignmentEitherExpressionWith
-    (tightArrowExpressionWith
-      (makeExprParser rangeExpression identifierValueOperatorTable))
+  assignmentEitherExpressionWith (tightArrowExpressionWith rangeExpression)
 
 -- Assignment has lower precedence than federation, except that a following
 -- identifier declaration starts the next federation member. Thus
@@ -707,6 +702,10 @@ accessedTerm atom = do
     , do
         _ <- operatorToken AST.ScopeAccessOperator
         scopeAccessSuffix
+    , do
+        _ <- operatorToken AST.DeclarationProviderOperator
+        body <- parenthesizedExpression
+        pure (\provider -> ProviderQualifiedExpression provider body)
     , OptionalType <$ optionalTypeSuffix
     ])
   pure (foldl (\value select -> select value) source selections)
@@ -844,29 +843,21 @@ arithmeticPrefixOperators =
   , (AST.CoalizationOperator, Coalization)
   ]
 
--- Concatenation binds after ranges. Access and forward specification share a
--- left-associative level so their written order determines composition:
--- @source ~> target @ insertion@ accesses the resulting specification, while
--- @source @ insertion ~> target@ specifies the accessed value. Reverse
--- specification is parsed by the outer 'expression' layer so identifier
--- operations can occur on either side of a reversed chain.
+-- Concatenation binds after ranges. Bracket access is postfix, so accessing
+-- the result of a specification or concatenation requires grouping its source.
+-- Reverse specification is parsed by the outer 'expression' layer.
 mapOperatorTable :: [[Operator Parser Expression]]
 mapOperatorTable =
   arithmeticOperatorTable
     <> [ [InfixR (MapConcatenation <$ infixComma)]
        , [Postfix
           ((\value -> MapConcatenation value (AtlasMap [])) <$ trailingComma)]
-       , mapAccessAndSpecificationOperators
+       , specificationOperators
        ]
 
-identifierValueOperatorTable :: [[Operator Parser Expression]]
-identifierValueOperatorTable =
-  [[InfixL (MapAccess <$ continuedOperator AST.AccessOperator)]]
-
-mapAccessAndSpecificationOperators :: [Operator Parser Expression]
-mapAccessAndSpecificationOperators =
-  [ InfixL (MapAccess <$ continuedOperator AST.AccessOperator)
-  , InfixL (SafeOverload <$ continuedOperator AST.SafeOverloadOperator)
+specificationOperators :: [Operator Parser Expression]
+specificationOperators =
+  [ InfixL (SafeOverload <$ continuedOperator AST.SafeOverloadOperator)
   , InfixL
       (ReverseSafeOverload
         <$ continuedOperator AST.ReverseSafeOverloadOperator)

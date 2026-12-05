@@ -16,11 +16,11 @@ import DatraTypes.Scope
   , DependentDeclarationLayer (dependentDeclarationLayerMembers)
   )
 import Evaluation.Expression.Template
-  ( canonicalTemplateText
-  , compileCaptureOrdinalFamily
-  , matchEvaluatedTemplate
-  , prepareFiniteTemplateNameInverse
+  ( prepareTemplateNameInverse
+  , recoverTemplateName
+  , requireNameWitness
   , templateCaptures
+  , templateNameSourceOrder
   )
 import Evaluation.Scope (dependentDeclarationSingletonName)
 import FoliageMap (foliageMap, foliageMapRankOf)
@@ -36,7 +36,7 @@ evaluateLookup contains resolve scope query =
     CanonicalAsciiString key ->
       do
         exists <- contains key
-        lookupResult resolve [key | exists]
+        pure (lookupResult resolve [key | exists])
     _ -> case interpretedStringTemplate query of
       Just template -> evaluateTemplateLookup resolve scope template
       Nothing -> Left (LookupRequiresString (interpretedValueKind query))
@@ -47,70 +47,36 @@ evaluateTemplateLookup
   -> EvaluatedStringTemplate
   -> Either InterpretingError InterpretedValue
 evaluateTemplateLookup resolve scope template = do
-  family <- compileLookupCaptureFamily template
-  keys <- selectTemplateLookupKeys template family (scopeLookupKeys scope)
-  lookupResult resolve keys
+  inverse <- case templateCaptures template of
+    [] -> Left AmbiguousStringTemplate
+    _ -> prepareTemplateNameInverse template
+  let traversal = foliageMap (templateNameSourceOrder inverse)
+      ranked key = do
+        witness <- requireNameWitness (recoverTemplateName inverse key)
+        pure $ do
+          (position, _) <- witness
+          rank <- foliageMapRankOf traversal position
+          pure (rank, key)
+  matches <- catMaybes <$> traverse ranked (scopeLookupKeys scope)
+  pure (lookupResult resolve (map snd (sortOn fst matches)))
 
 lookupResult
   :: (String -> Either InterpretingError InterpretedValue)
   -> [String]
-  -> Either InterpretingError InterpretedValue
+  -> InterpretedValue
+lookupResult _ [] = makeAtlasMap 0 []
 lookupResult resolve keys =
-  Right (makeCheckedLazyMapValue
+  makeCheckedLazyMapValue
     (finiteOrdinal (fromIntegral (length keys)))
     (\position -> case naturalAtOrdinal position of
       Just index -> case valueAt index keys of
         Just key -> Just <$> (resolve key >>= lookupRowValue key)
         Nothing -> Right Nothing
-      Nothing -> Right Nothing))
+      Nothing -> Right Nothing)
   where
     valueAt 0 (value : _) = Just value
     valueAt index (_ : remaining) = valueAt (index - 1) remaining
     valueAt _ [] = Nothing
-
-selectTemplateLookupKeys
-  :: EvaluatedStringTemplate
-  -> OrdinalIndexedProductFamily
-  -> [String]
-  -> Either InterpretingError [String]
-selectTemplateLookupKeys template family keys = do
-  prepared <- prepareFiniteTemplateNameInverse template family
-  matches <- case prepared of
-    Just preimage -> pure
-      [ (rank, key)
-      | key <- keys
-      , Just (position, _) <- [preimage key]
-      , Just rank <- [foliageMapRankOf traversal position]
-      ]
-    Nothing
-      | null keys -> pure []
-      | otherwise -> do
-          inverse <- maybe (Left InjectiveValueConstructionNotImplemented) Right
-            (ordinalIndexedProductPositionsOf family)
-          catMaybes <$> traverse (selectInfiniteMatch inverse) keys
-  pure (map snd (sortOn fst matches))
-  where
-    order = ordinalIndexedProductOrderType family
-    traversal = foliageMap order
-
-    selectInfiniteMatch inverse key = do
-      witness <- matchEvaluatedTemplate template key
-      case witness of
-        Nothing -> Right Nothing
-        Just values -> do
-          ranks <- catMaybes <$> traverse (verifyPosition key) (inverse values)
-          pure (case ranks of
-            [] -> Nothing
-            first : rest -> Just (minimum (first : rest), key))
-
-    verifyPosition key position = case do
-        values <- ordinalIndexedProductValuesAt family position
-        rank <- foliageMapRankOf traversal position
-        pure (values, rank) of
-      Nothing -> Right Nothing
-      Just (values, rank) -> do
-        projected <- canonicalTemplateText template values
-        pure (if projected == key then Just rank else Nothing)
 
 lookupRowValue
   :: String
@@ -124,13 +90,6 @@ lookupRowValue key resolved = do
     , simpleIdentifierTypeValue
         (simpleIdentifierStringText lookupValueFieldName) resolved
     ])
-
-compileLookupCaptureFamily
-  :: EvaluatedStringTemplate
-  -> Either InterpretingError OrdinalIndexedProductFamily
-compileLookupCaptureFamily template = case templateCaptures template of
-  [] -> Left AmbiguousStringTemplate
-  captures -> compileCaptureOrdinalFamily captures
 
 scopeLookupKeys :: Scope -> [String]
 scopeLookupKeys scope = stableUnique

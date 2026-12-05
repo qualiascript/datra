@@ -1,18 +1,13 @@
 module DatraTypes.Declaration
   ( PreparedDependentDeclaration (..)
   , PreparedDependentSlot (..)
-  , PreparedDependentDeclarationSelection (..)
   ) where
 
+import DatraLanguage.AST (Expression)
 import DatraTypes
 
 data PreparedDependentDeclaration = PreparedDependentDeclaration
   { preparedDeclarationCaptures :: [PreparedDependentSlot]
   , preparedDeclarationTemplate :: EvaluatedStringTemplate
+  , preparedDeclarationWrittenHead :: Expression
   }
-
-data PreparedDependentDeclarationSelection
-  = PreparedDeclarationDescriptor PreparedDependentDeclaration
-  | PreparedDeclarationConcrete
-      PreparedDependentDeclaration
-      [InterpretedValue]

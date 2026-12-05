@@ -145,6 +145,8 @@ testTree =
             testComputedIdentifierRequiresString
         , testCase "callable branch syntax retains structural capture schemas"
             testCallableBranchSyntax
+        , testCase "rendered declaration descriptors are presentation only"
+            testDeclarationDescriptorIsNotAName
         , testCase "dependent declarations" testDependentDeclarations
         , testCase "lookup follows transfinite foliage traversal"
             testLookupFoliageTraversal
@@ -154,6 +156,8 @@ testTree =
             testFiniteTemplateLookupOverlap
         , testCase "transfinite position recovery preserves the proof gate"
             testTransfinitePositionRecovery
+        , testCase "transfinite template lookup ranks sparse canonical witnesses"
+            testTransfiniteTemplateLookup
         , testCase "named field access" testNamedAccess
         , testCase "argumentative maps" testArgumentativeMaps
         , testCase "argumentative maps in concatenation" testArgumentativeMapConcatenation
@@ -1786,6 +1790,40 @@ testCallableBranchSyntax = do
     (Right (finiteOrdinal 2))
     (Types.namedOrdinalProjectionOrderType <$> Types.namedProjectionCollection projection)
 
+testDeclarationDescriptorIsNotAName :: IO ()
+testDeclarationDescriptorIsNotAName = do
+  let prefix = "item "
+      domainName = SimpleIdentifierString "CaptureDomain"
+      domainReference = IdentifierReference domainName
+      domainDeclaration = sourceDependentDeclarationBinding DependentDeclaration
+        { dependentDeclarationHead = literalIdentifierExpression domainName
+        , dependentDeclarationModifierApplications = [DeclarationVal]
+        , dependentDeclarationImplementation = ValuedNaturalRangeUpwards 0
+        }
+      declaration = sourceDependentDeclarationBinding DependentDeclaration
+        { dependentDeclarationHead = IdentifierExpressionBody (testStringTemplate
+            [templateLiteral prefix, StringTemplateInterpolation domainReference])
+        , dependentDeclarationModifierApplications = []
+        , dependentDeclarationImplementation = identifierReference "missing_payload"
+        }
+      bindings = [domainDeclaration, declaration]
+  schema <- either (fail . show) pure
+    (evaluateClosedWithDeclarations [domainDeclaration] domainReference)
+  descriptor <- (prefix <>) <$> either (fail . show) pure (Types.canonicalValueText schema)
+  case evaluateClosedWithDeclarations bindings (identifierReference descriptor) of
+    Left (UnknownIdentifier name) ->
+      assertEqual "scope lookup reports the requested name" descriptor name
+    Left failure -> assertFailure ("scope lookup demanded the descriptor: " <> show failure)
+    Right _ -> assertFailure "scope lookup treated the descriptor as a concrete name"
+  family <- either (fail . show) pure
+    (dependentDeclarationFamilyValueForBindings Types.rootEvaluationIdentity bindings)
+  view <- maybe (fail "the declaration family has no named view") pure
+    (Types.namedMapViewForValue family)
+  assertEqual "the family has a descriptor for each declaration" (Right (finiteOrdinal 2))
+    (Types.namedMapOrderType view)
+  assertEqual "the named view excludes the rendered descriptor" (Right False)
+    (Types.namedMapContainsName view descriptor)
+
 testFiniteTemplateLookup :: IO ()
 testFiniteTemplateLookup = do
   let template = finiteLookupTemplate "." (map Types.naturalValue [2, 4])
@@ -1827,8 +1865,10 @@ testFiniteTemplateLookup = do
       assertEqual "a second matching row follows the first"
         (Right (Just "\"cell4.8\"")) (keyAt 1)
   assertEqual "no matching names produce an empty lookup"
-    (Right (finiteOrdinal 0))
-    (interpretedMapFinalOrderType . interpretedMap <$> run [] query)
+    (Right True) (Types.isEmptyMap <$> run [] query)
+  assertEqual "an absent literal lookup has the same empty map"
+    (Right True) (Types.isEmptyMap <$>
+      run [] (Lookup (AsciiStringLiteral "absent")))
 
 testFiniteTemplateLookupOverlap :: IO ()
 testFiniteTemplateLookupOverlap = do
@@ -1850,22 +1890,29 @@ finiteLookupTemplate
   -> [InterpretedValue]
   -> InterpretedValue
 finiteLookupTemplate separator first second =
+  lookupTemplateWithDomains separator (finiteDomain first) (finiteDomain second)
+  where
+    finiteDomain values =
+      Types.makeLazyMapValue (finiteOrdinal (fromIntegral (length values))) $ \position -> do
+        offset <- naturalAtOrdinal position
+        case drop (fromIntegral offset) values of
+          value : _ -> Just value
+          [] -> Nothing
+
+lookupTemplateWithDomains
+  :: String
+  -> InterpretedValue
+  -> InterpretedValue
+  -> InterpretedValue
+lookupTemplateWithDomains separator first second =
   Types.withStringTemplatePlan (Types.makeEvaluatedStringTemplate segments)
     Types.neverValue
   where
     segments = Types.EvaluatedStringTemplateLiteral "cell" NonEmpty.:|
-      [ capture 0 first
+      [ Types.EvaluatedStringTemplateCapture 0 first first
       , Types.EvaluatedStringTemplateLiteral separator
-      , capture 1 second
+      , Types.EvaluatedStringTemplateCapture 1 second second
       ]
-    capture index values =
-      let size = fromIntegral (length values)
-          domain = Types.makeLazyMapValue (finiteOrdinal size) $ \position -> do
-            offset <- naturalAtOrdinal position
-            case drop (fromIntegral offset) values of
-              value : _ -> Just value
-              [] -> Nothing
-      in Types.EvaluatedStringTemplateCapture index domain domain
 
 testTransfinitePositionRecovery :: IO ()
 testTransfinitePositionRecovery = do
@@ -1901,6 +1948,44 @@ testTransfinitePositionRecovery = do
             (Just (map Types.interpretedSemanticResult [distant, first]))
             (fmap (map Types.interpretedSemanticResult)
               (Types.ordinalIndexedProductValuesAt productFamily position))
+
+testTransfiniteTemplateLookup :: IO ()
+testTransfiniteTemplateLookup = do
+  naturals <- either (fail . show) pure (Types.valuedNaturalRangeUpwardsValue 10)
+  integers <- either (fail . show) pure (Types.valuedIntegerRangeUpwardsValue (-3))
+  let template = lookupTemplateWithDomains "." naturals integers
+      orderedKeys =
+        [ "cell10.-3", "cell10.-2", "cell11.-3", "cell10.-1"
+        , "cell11.-2", "cell12.-3", "cell1000010.-3"
+        ]
+      outsideImage =
+        [ "cell9.-3", "cell10.-4", "cell010.-3", "cell10.-03"
+        , "cell10.-0", "cell10.+1", "cell10.-3suffix"
+        ]
+      provider name = evaluatedDependentDeclaration name (Types.naturalValue 0)
+      run keys query =
+        evaluateClosedWithDeclarations
+          (evaluatedDependentDeclaration "query" query : map provider keys)
+          (Lookup (identifierReference "query"))
+      keyAt rowMap position = Types.interpretedMapValueAtChecked rowMap (finiteOrdinal position)
+        >>= traverse (\row -> do
+          key <- Types.namedAccessValue row "key"
+          Types.canonicalValueText (maybe key id (Types.identifierUnderlyingValue key)))
+  rows <- either (fail . show) pure (run (outsideImage <> reverse orderedKeys) template)
+  let rowMap = interpretedMap rows
+  assertEqual "invalid spellings and out-of-range coordinates add no rows"
+    (finiteOrdinal 7) (interpretedMapFinalOrderType rowMap)
+  assertEqual "lexical order is replaced by Cantor-diagonal witness order"
+    (Right (map (Just . show) orderedKeys)) (traverse (keyAt rowMap) [0 .. 6])
+  let signedKey = "cell-3--2"
+  signed <- either (fail . show) pure
+    (run [signedKey] (lookupTemplateWithDomains "-" integers integers))
+  assertEqual "a separator equal to the sign still gives a unique cut after the digits"
+    (Right (Just (show signedKey))) (keyAt (interpretedMap signed) 0)
+  case run [] (lookupTemplateWithDomains "" naturals integers) of
+    Left InjectiveValueConstructionNotImplemented -> pure ()
+    Left failure -> assertFailure ("unexpected adjacent capture failure: " <> show failure)
+    Right _ -> assertFailure "adjacent open captures require unique segmentation evidence"
 
 testDependentDeclarations :: IO ()
 testDependentDeclarations = do

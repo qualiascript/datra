@@ -1,17 +1,10 @@
--- | Typed decoding shared by surface eval and template-backed syntax.
+-- | Typed decoding for surface eval.
 module Evaluation.Eval
-  ( evalValues
-  , canonicalCaptureCandidates
-  ) where
+  ( evalValues ) where
 
 import Evaluation.Access (accessValues)
-import Evaluation.Construction (makeAsciiString, makeNatural)
-import Evaluation.Error (InterpretingError (..))
-import Evaluation.Overload
-  ( argumentSchemaFromValue
-  , argumentSchemaValuesComplete
-  )
-import Evaluation.Presentation (canonicalValueText)
+import Evaluation.Construction (makeNatural)
+import Evaluation.Error (InterpretingError)
 import Evaluation.Specification (specifyValues)
 import Evaluation.ToString
   ( stringConversionIsIdentity
@@ -33,26 +26,3 @@ evalValues source target
       renderedTarget <- toStringValue target
       matched <- specifyValues source (templateValue renderedTarget)
       accessValues matched (makeNatural 1)
-
--- | Invert one canonical textual capture through its evaluated target type.
--- The source text is admitted by ordinary Datra specification, while the
--- resulting prepared value must project back through its owned canonical
--- presentation. No evaluator-local parser or presentation callback exists.
-canonicalCaptureCandidates
-  :: InterpretedValue
-  -> String
-  -> Either InterpretingError [InterpretedValue]
-canonicalCaptureCandidates schema captured = do
-  source <- pure (makeAsciiString captured)
-  case evalValues source schema of
-    Left failure@TemporaryCanonicalPresentationUnavailable {} -> Left failure
-    Left _ -> pure []
-    Right selected ->
-      case argumentSchemaValuesComplete
-          (argumentSchemaFromValue schema) selected of
-        Left _ -> pure []
-        Right prepared -> do
-          rendered <- case interpretedSemanticResult prepared of
-            CanonicalAsciiString literal -> Right literal
-            _ -> canonicalValueText prepared
-          pure [prepared | rendered == captured]

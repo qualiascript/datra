@@ -303,7 +303,10 @@ data RewriteResult = RewriteResult
   , rewriteResultSelection :: Maybe SelectedCandidate
   }
 
-data CandidateSearchPurpose = RewritePhrase | SelectOperand
+data CandidateSearchPurpose
+  = RewritePhrase
+  | SelectOperand
+  | RewriteQualifiedPhrase Expression
 
 data CandidateSearch = CandidateSearch
   { candidateSearchPurpose :: CandidateSearchPurpose
@@ -334,6 +337,7 @@ data OrdinaryTraversal = OrdinaryTraversal
 data RewriteWork
   = SearchCandidates CandidateSearch
   | TraverseChildren OrdinaryTraversal
+  | ResolveDeclarationProvider Expression
   | ApplyTo [Expression]
   | TryApplicationArgument ApplicationStep
   | ApplyArgument ApplicationStep

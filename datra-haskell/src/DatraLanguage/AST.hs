@@ -304,6 +304,9 @@ data Expression
   -- | Evaluate an expression with the left operand opened as its lexical
   -- scope. Named access is the ordinary identifier-body case.
   | ScopedExpression Expression Expression
+  -- | Select a syntax branch from the provider on the left. Matching keeps
+  -- the capture expressions in the caller's lexical scope.
+  | ProviderQualifiedExpression Expression Expression
   -- | Open several explicitly selected namespaces for a @with@ body. This is
   -- distinct from opening an ordinary argumentative-map value: overlaps are
   -- retained and diagnosed only if the body selects an ambiguous name.
@@ -426,6 +429,7 @@ binaryExpressionOperators =
   , MultiplicationOperator
   , ExponentiationOperator
   , ScopeAccessOperator
+  , DeclarationProviderOperator
   , AccessOperator
   , SpecificationOperator
   , SafeOverloadOperator
@@ -455,6 +459,15 @@ applyBinaryExpressionOperator operator left right = case operator of
   MultiplicationOperator -> Just (Multiplication left right)
   ExponentiationOperator -> Just (Exponentiation left right)
   ScopeAccessOperator -> Just (ScopedExpression left right)
+  DeclarationProviderOperator -> Just $ case right of
+    DeclarationBranchExpression reference
+      | Nothing <- declarationReferenceProvider reference ->
+          DeclarationBranchExpression reference { declarationReferenceProvider = Just left }
+    DeclarationBranchApplication reference captures
+      | Nothing <- declarationReferenceProvider reference ->
+          DeclarationBranchApplication
+            reference { declarationReferenceProvider = Just left } captures
+    _ -> ProviderQualifiedExpression left right
   AccessOperator -> Just (MapAccess left right)
   SpecificationOperator -> Just (MapSpecification left right)
   SafeOverloadOperator -> Just (SafeOverload left right)
@@ -587,6 +600,7 @@ data OperatorExpression
   | Power OperatorExpression OperatorExpression
   | Concatenate OperatorExpression OperatorExpression
   | ScopedExpressionValue OperatorExpression OperatorExpression
+  | ProviderQualifiedValue OperatorExpression OperatorExpression
   | Access OperatorExpression OperatorExpression
   | Specify OperatorExpression OperatorExpression
   | OverloadValue OperatorExpression OperatorExpression
@@ -739,6 +753,8 @@ lower (MapConcatenation left right) =
   Concatenate (lower left) (lower right)
 lower (ScopedExpression source body) =
   ScopedExpressionValue (lower source) (lower body)
+lower (ProviderQualifiedExpression source body) =
+  ProviderQualifiedValue (lower source) (lower body)
 lower (MapAccess left right) = Access (lower left) (lower right)
 lower (MapSpecification left right) = Specify (lower left) (lower right)
 lower (Overload left right) = OverloadValue (lower left) (lower right)
@@ -863,6 +879,8 @@ traverseExpressionWith selection visit expression = case expression of
   Conditional a b c -> Conditional <$> visit a <*> visit b <*> visit c
   ScopedExpression source body ->
     ScopedExpression <$> visit source <*> visit body
+  ProviderQualifiedExpression source body ->
+    ProviderQualifiedExpression <$> visit source <*> visit body
   DependentArgument name annotation ->
     DependentArgument
       <$> identifier name

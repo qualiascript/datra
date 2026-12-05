@@ -99,6 +99,8 @@ syntaxRegion expression = case expression of
   Coalization child -> prefix CoalizationOperator child
   MapAccess left right -> region
     [operand left, delimiter OpenBracket, operand right, delimiter CloseBracket] Whole
+  ProviderQualifiedExpression provider body -> region
+    ([operand provider, symbol DeclarationProviderOperator] <> qualifiedBody body) Whole
   _ -> spelledAtom
   where
     region pieces composition = SyntaxRegion expression (sum (map pieceWidth pieces))
@@ -117,6 +119,8 @@ syntaxRegion expression = case expression of
     operand = Operand . syntaxRegion
     delimiter = Lexeme . delimiterText
     semicolon = spaced SequentialOperator
+    qualifiedBody body@SyntaxBoundary {} = [operand body]
+    qualifiedBody body = [delimiter OpenParenthesis, operand body, delimiter CloseParenthesis]
 
 symbol :: Operator -> Piece
 symbol = Lexeme . sourceOperatorSpelling

@@ -181,10 +181,11 @@ prettyOperator (FunctionApplicationValue function input) = prettyBinary Applicat
 prettyOperator (DeclarationValue declaration) =
   prettyDeclaration declaration
 prettyOperator (DeclarationBranchValue reference) =
-  prettyCanonicalForm DeclarationBranchForm (prettyBranchReference reference)
+  qualifyBranch reference
+    (prettyCanonicalForm DeclarationBranchForm (prettyBranchReference reference))
 prettyOperator (DeclarationBranchApplicationValue reference captures) =
-  prettyCanonicalForm DeclarationBranchApplicationForm
-    (prettyBranchReference reference <> map prettyOperator captures)
+  qualifyBranch reference (prettyCanonicalForm DeclarationBranchApplicationForm
+    (prettyBranchReference reference <> map prettyOperator captures))
 prettyOperator (IdentifierReferenceValue (SimpleIdentifierString name)) =
   prettyCanonicalForm IdentifierReferenceForm
     [pretty (renderAsciiStringLiteral name)]
@@ -203,6 +204,8 @@ prettyOperator (Concatenate left right) =
 prettyOperator (ScopedExpressionValue source body) =
   prettyForm (operatorCanonicalSymbol ScopeAccessOperator)
     [prettyOperator source, prettyOperator body]
+prettyOperator (ProviderQualifiedValue source body) =
+  prettyBinary DeclarationProviderOperator source body
 prettyOperator (Access left right) =
   prettyBinary AccessOperator left right
 prettyOperator
@@ -257,16 +260,20 @@ prettyDeclaration declaration =
         | otherwise = id
 
 prettyBranchReference :: DeclarationBranchReference OperatorExpression -> [Doc annotation]
--- TODO: Replace the current map access spelling @, which duplicates [].
--- Reuse @ for provider-qualified syntax such as datra@(begin ... yield ...).
--- Read the inner body with datra as its declaration provider while preserving
--- the caller's lexical scope and contextual depth.
--- This AST encoding records the callee separately from its capture slots.
 prettyBranchReference reference =
   [ prettyOperator (identifierHeadValue (declarationReferenceHead reference))
   , pretty (declarationReferenceBranch reference)
-  ] <> [ prettyCanonicalForm DeclarationProviderForm [prettyOperator provider]
-       | Just provider <- [declarationReferenceProvider reference] ]
+  ]
+
+qualifyBranch
+  :: DeclarationBranchReference OperatorExpression
+  -> Doc annotation
+  -> Doc annotation
+qualifyBranch reference branch =
+  case declarationReferenceProvider reference of
+    Nothing -> branch
+    Just provider -> prettyFormFor DeclarationProviderOperator
+      [prettyOperator provider, branch]
 
 identifierHeadValue :: IdentifierExpression OperatorExpression -> OperatorExpression
 identifierHeadValue headValue = case headValue of

@@ -19,6 +19,7 @@ import DatraLanguage.Diagnostics
   )
 import DatraTypes
   ( Decision (..)
+  , FunctionFailure (NoApplicableFunctionAlternative)
   , InterpretedValue
   , InterpretingError (..)
   , argumentSchemaBindings
@@ -42,6 +43,7 @@ import StringInterpolation
   ( DependentSlot (..)
   , DeclarativeCapture (..)
   , declarationBranchApplication
+  , selectedDeclarationBranchApplication
   )
 import StringInterpolation.Matching (MatchedCapture (..))
 import SyntaxRewriting.Types
@@ -49,6 +51,7 @@ import SyntaxRewriting.Types
   , CandidateBlocker (..)
   , CandidateDecision (..)
   , CandidateObservationRole (..)
+  , CandidateSearchPurpose (..)
   , CandidateRejectionDetails (..)
   , candidateTypingExpectedAt
   , candidateTypingCaptureIsStructural
@@ -74,12 +77,15 @@ import SyntaxRewriting.Stack
   , runRewriteStack
   )
 
-candidateApplication :: StructuralCandidate -> [RewriteResult] -> Expression
-candidateApplication candidate = declarationBranchApplication
+candidateApplication :: CandidateSearchPurpose -> StructuralCandidate -> [RewriteResult] -> Expression
+candidateApplication purpose candidate = apply
   (scopedDependentDeclarationBranchProvider branch)
   (scopedDependentDeclarationBranchValue branch) . map rewriteResultExpression
   where
     branch = structuralCandidateDeclarationBranch candidate
+    apply = case purpose of
+      RewriteQualifiedPhrase _ -> selectedDeclarationBranchApplication
+      _ -> declarationBranchApplication
 
 -- | Rewrite one already-delimited expression with the supplied declaration
 -- environment.
@@ -111,10 +117,7 @@ runRewriteExpression evaluate sourceSpan environment value = do
   (result, rejections) <- runStructuralCandidates
     evaluate sourceSpan environment value
   case (rewriteResultSelection result, rejections) of
-    (Nothing, _ : _) -> do
-      reports <- Bifunctor.first SyntaxPresentationFailed
-        (reportCandidateRejections rejections)
-      Left (RejectedSyntaxCandidates reports)
+    (Nothing, _ : _) -> Left (syntaxRejectionFailure rejections)
     _ -> Right (rewriteResultExpression result)
 
 runStructuralCandidates
@@ -138,6 +141,10 @@ runStructuralCandidates evaluate sourceSpan environment source =
       , stackDecideCandidate = decideCandidate
       , stackFinalizeOrdinary = finalizeOrdinary
       , stackOpenScopedSource = openFinalizedScopedSource (observeSyntaxExpression evaluate)
+      , stackRejectQualifiedSource = \provider rejections -> case rejections of
+          [] -> ScopedSourceOpenFailed provider
+            (FunctionEvaluationFailed NoApplicableFunctionAlternative)
+          _ -> syntaxRejectionFailure rejections
       , stackCandidateRejection = \_ details ->
           candidateRejectionAt
             sourceSpan details
@@ -279,11 +286,12 @@ runStructuralCandidates evaluate sourceSpan environment source =
 openFinalizedScopedSource
   :: (Scope -> Expression -> Either InterpretingError InterpretedValue)
   -> Scope
+  -> Scope
   -> RewriteResult
   -> Either SyntaxRewriteFailure Scope
-openFinalizedScopedSource evaluate environment result =
+openFinalizedScopedSource evaluate environment destination result =
   Bifunctor.first (ScopedSourceOpenFailed source)
-    (observed >>= \value -> openDeclarationProvider source value environment)
+    (observed >>= \value -> openDeclarationProvider source value destination)
   where
     source = rewriteResultExpression result
     observed = case rewriteResultObservation result of
@@ -292,6 +300,10 @@ openFinalizedScopedSource evaluate environment result =
       SemanticPublicationBlocked (MissingDeclaration name) -> Left (UnknownIdentifier name)
       SemanticNotRequested -> evaluate environment source
       SemanticRequiresInvocation -> evaluate environment source
+
+syntaxRejectionFailure :: [CandidateRejection] -> SyntaxRewriteFailure
+syntaxRejectionFailure =
+  either SyntaxPresentationFailed RejectedSyntaxCandidates . reportCandidateRejections
 
 candidatesFor
   :: ([ScopedDependentDeclarationBranch] -> Expression -> [StructuralCandidate])

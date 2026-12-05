@@ -106,11 +106,10 @@ Supply the ordinary `datra` declaration in these probes because
 
 | Focused gate | Current result |
 | --- | --- |
-| Declaration branch operations, generic syntax, normalization, and rewrite-stack transitions | 44/44, including all 39 stack cases. Covers shared matcher regions and declaration priority, structural capture extents, rejected operand grouping, residual arguments and logical lines, lexical branch and capture-schema selection, observation reuse on publication, nested `begin`, supplied and omitted forwarded captures, same-head providers, and the host-backed `Std` module. |
-| Nested generic construction, domain ownership, scope protection, strict imports, and module preparation | 39/39. Includes named row absence versus failure, aliases targeting one slot, protected `^` results, and contextual depth through `with`. |
-| Shared diagnostic and identifier-name decisions | 2/2. |
-| Structural closure collection | 17/17. Includes distinct scopes and slots, contextual recursion, paired surface and private contextual names, and source-order capture. |
-| Bounded CLI | No-stdlib smoke passed. Stdlib initialization timed out. |
+| Declaration branches, structural captures, bracket syntax, and rewrite-stack transitions | 45/45. Covers the full rewrite stack, nested `begin`, supplied and omitted captures, same-head providers, and a qualified provider that wakes after publication. |
+| Closure collection, module preparation, strict imports, focused generics, and textual lookup | 55/55. Covers lexical occurrence identity, deferred member failures, ordered and failed module inputs, protected `^` results, contextual depth, and sparse transfinite name recovery. |
+| Atlas-map federation presentation | The `atlas-map federations` example fails with `TemporaryCanonicalPresentationUnavailable MapValueKind`. |
+| Bounded CLI | No-stdlib string evaluation and bracket AST generation pass. A literal `()` and an empty lookup both report `TemporaryCanonicalPresentationUnavailable MapValueKind` at the CLI output boundary. The stdlib checkpoint still requires a terminating run. |
 
 ## Established invariants
 
@@ -230,14 +229,14 @@ show where those boundaries still leak.
   that open and keeps the capture slots in the caller's scope. An
   `EvaluatedExpressionBlock` retains the evaluated bindings reached by its
   provider expressions. Block execution installs those bindings and its
-  structural source captures in the isolated scope. Canonical AST encodes
-  the provider expression separately from the capture slots. Replace the
-  current `@` map access spelling, which duplicates `[]`, and reuse it
-  for the standalone canonical string form for provider-qualified syntax.
-  In `datra@(begin ... yield ...)`, read the inner body using `datra` as
-  its declaration provider. Keep the caller's lexical scope and contextual
-  depth. Test an inner reference to a caller-local binding and verify that
-  qualification preserves `_this 1` and `_it 1`.
+  structural source captures in the isolated scope. In
+  `datra@(begin ... yield ...)`, `@` selects the branch from `datra`
+  and prepares the captures in the caller's lexical scope. Canonical AST
+  uses `@` to carry the provider separately from the capture slots. Source
+  map insertion uses `[]`. The regressions check an inner caller-local
+  binding, a shadowed provider, and the contextual depths `_this 1` and
+  `_it 1` through source and canonical execution. A pending provider keeps
+  the caller scope it receives when a publication wakes it.
   [Pretty.hs](../src/DatraLanguage/Pretty.hs)
 - Finish occurrence-based selection for source providers and for computed
   opens whose source expressions are equal in different lexical scopes.
@@ -317,26 +316,21 @@ flattening in a separate assertion.
 
 ### 2. Make textual lookup finite by construction
 
-- `evaluateTemplateLookup` already selects keys before constructing checked
-  lazy rows. `scopeLookupKeys` supplies deduplicated singleton names, and
-  row access resolves the selected declaration on demand.
-  `prepareFiniteTemplateNameInverse` checks the whole finite source for
-  collisions and records the typed tuple and its source position. For a
-  transfinite source, `selectTemplateLookupKeys` still recovers candidates
-  through the matcher and checks them by rendering forward. Supply a
-  structural name insertion for these sources before removing that path.
+- `evaluateTemplateLookup` selects keys with the prepared name inverse
+  before constructing checked lazy rows. `scopeLookupKeys` supplies
+  deduplicated singleton names, and row access resolves the selected
+  declaration on demand. `prepareTemplateNameInverse` checks a finite
+  source exhaustively. For ordered valued natural and integer ranges, it
+  composes canonical decimal recovery with the product's positional inverse.
+  The evaluated literal segments determine the cuts between captures.
+  Extend proof construction to other supported capture families and connect
+  proved images to pointwise string template evaluation.
   [Template.hs](../app/Evaluation/Expression/Template.hs) ·
   [Lookup.hs](../app/Evaluation/Expression/Lookup.hs)
-- Prepare a finite ordered selection carrying a key, the validated capture
-  witness, and its source position wherever order requires it. Use the proved
-  name insertion's inverse for each candidate string in both finite and
-  transfinite families. The inverse returns no witness or exactly one valid
-  capture tuple. Recover its position structurally and order the finite
-  selection with `foliageMapRankOf`. Reuse the ordinal family's sum and product
-  structure. Exhaustive finite decisions may build inverse tables during
-  proof construction. A family supplies its inverse before lookup can use it.
-  A missing witness is a non-match. Collisions between providers use the
-  shared overlap diagnostic described in step 3.
+- Both lookup paths consume the same inverse result, which carries the
+  validated capture tuple and source position. `foliageMapRankOf` orders
+  the finite set of matching keys. A missing witness is a non-match. Extend
+  the shared overlap diagnostic in step 3 to collisions between providers.
   [OrdinalIndexedFamily.hs](../src/DatraTypes/Evaluation/OrdinalIndexedFamily.hs) ·
   [FoliageMap.hs](../src/DatraTypes/FoliageMap.hs)
 - Derive row count and indexing from the same selection. Keep declaration
@@ -344,14 +338,15 @@ flattening in a separate assertion.
   and typed implementation failure still apply. Key selection should never
   need to execute a declaration to prove that its name is present. Preserve
   current singleton-key discovery for template queries and the ability of a
-  concrete string query to reach a dependent name.
+  concrete string query to reach a dependent name. Zero matches produce the
+  ordinary empty Atlas map. Nonempty selections retain checked row access.
 - The stdlib-free finite lookup regressions exercise zero matches, product
   order, out-of-range access, collisions outside the visible scope, and
-  deferred payload failures through the normal evaluator. Test sparse
-  transfinite keys in existing Cantor-diagonal order, a key with no valid
-  witness in an infinite family, and overlapping providers. The existing
-  foliage-order test uses
-  `runProgram`, so add a stdlib-free equivalent with evaluated capture domains.
+  deferred payload failures through the normal evaluator. The stdlib-free
+  transfinite regression uses evaluated capture domains to verify sparse
+  Cantor-diagonal order, noncanonical numeric names, and names outside the
+  numeric domains. Add overlapping-provider coverage as admission moves to
+  the shared declaration evidence.
   [DatraInterpretingTests.hs](../test/DatraInterpretingTests.hs#L1677)
 
 ### 3. Consolidate template evidence and declaration selection
@@ -416,13 +411,12 @@ the actual insertion proof counts as a `val` blocker.
   [Expression.hs](../app/Evaluation/Expression.hs#L2250) ·
   [Expression.hs](../app/Evaluation/Expression.hs#L2741) ·
   [Value.hs](../src/DatraTypes/Evaluation/Value.hs#L1030)
-- `canonicalDeclarationDescriptorText` renders capture schemas into lookup
-  keys. Keep descriptor selection structural, keyed by the prepared
-  declaration and branch. Build a selected callable or native branch on
-  demand. Reuse one selector for contains, named access, and ordinal access
-  where their contracts agree. Complete declaration enumeration stays on
-  the family's retained entries. Named projection still constructs
-  descriptors when an operation requests collection or named access.
+- Source-declaration name access and presence now go directly through
+  `selectPreparedBranch`. `canonicalDeclarationDescriptorText` supplies
+  collection labels. The evaluated-binding view still indexes those labels
+  for named access. Move that view onto the prepared name evidence and
+  retain structural selection for a callable or native branch. Keep complete
+  declaration enumeration on the family's retained entries.
   [Expression.hs](../app/Evaluation/Expression.hs#L2182) ·
   [Expression.hs](../app/Evaluation/Expression.hs#L2320) ·
   [Expression.hs](../app/Evaluation/Expression.hs#L2600)
@@ -522,26 +516,20 @@ declaration should check missing evidence at branch preparation.
   the traversal that collects matches and the multiple-alternative error arm.
   Its replacement consumes the combined inverse and takes the selected
   alternative and captures from the result.
-- Retire `selectTemplateLookupKeys` once the prepared inverse and ordinal
-  evidence can supply ranked witnesses for every supported source. Replace
-  the remaining split with one operation in `evaluateTemplateLookup`: for
-  each key exposed by the scope, apply the proved name inverse, recover its
-  source position through the ordinal-family evidence, and order matching
-  rows by `foliageMapRankOf`. The lookup consumer owns row selection and
-  ordering. The prepared proof owns membership, capture recovery, and any
-  exhaustive finite check. Name injectivity and a witness's unique ordinal
-  position require distinct evidence.
+- `evaluateTemplateLookup` owns row selection and ordering.
+  `prepareTemplateNameInverse` owns membership, capture recovery, and any
+  exhaustive finite check. Keep the proof of name injectivity distinct from
+  the ordinal evidence that recovers a witness position. Use the same name
+  evidence in declaration selection when the remaining codecs are in place.
 - The lookup cutover needs the name-side insertion also used by dependent
   `val`. The independent implementation-side insertion recovers captures
   from a produced semantic value and belongs to dependent `val` work.
   A particular name codec may depend on existing `val` evidence, so record
   that dependency at that codec's proof boundary.
-- In `selectPreparedDeclaration`, delete the rendered-descriptor-first
-  lookup through `canonicalDeclarationDescriptorText` and the
-  `PreparedDeclarationDescriptor` selection arm once structural branch
-  references own descriptor application. Keep `preparedBranchesView` on the
-  original ordinal carrier and carry the selected branch into payload
-  evaluation. Dispatch on
+- Keep `preparedBranchesView` on the original ordinal carrier and carry the
+  selected branch into payload evaluation. Complete the cutover from
+  rendered collection labels in `evaluatedDependentDeclarationNamedView`.
+  Dispatch on
   `dependentDeclarationBindingImplementation` directly at the projection
   boundary so the paired `Maybe` queries cannot fall through to an impossible
   third implementation case.
@@ -825,8 +813,8 @@ argument and result contract.
     Both alternatives use the original private dependency under a caller
     shadow, and opening the family leaves the helper private. Exercise
     separate module identities, ordered inputs, and a nested block left for
-    later explicit execution. Add a loader failure case after one successful
-    input to verify the request never installs a partial result.
+    later explicit execution. A loader failure after the first input returns
+    the typed error for the second input and yields no partial module set.
 
   [Module.hs](../app/Evaluation/Module.hs) ·
   [ScopeTests.hs](../test/Datra/Interpreter/ScopeTests.hs#L449)
@@ -961,7 +949,7 @@ dispatch module above its dependencies so the split introduces no import cycle.
 | --- | --- |
 | Declaration preparation and application | Extract the surviving `prepareDependentDeclarationBranch`, selected invocation, and `evaluateDependentDeclarationPayload` logic to `Evaluation.Declaration`. Keep template evidence construction shared with string lookup through `Evaluation.Expression.Template`. Accept the evaluator as a `ScopedInterpreter` where capture schemas or bodies require recursive evaluation. Leave block construction with the block boundary. |
 | Lexical lookup | Put the live lexical policy of `resolveIdentifierAccess` in `Evaluation.Scope.Lookup`. Share the selection behind `scopeNameExists`, closure roots, and recursive tail recognition. Separate precedence and strict-peer checks from the operation that demands a selected value or compares protected `def` values. Retire the skeleton-only `dependentDeclarationByName` callers as they move to proved selection. `Evaluation.Expression.Lookup` continues to own query ordering and checked lazy rows. |
-| Scope installation and family projection | Put `buildDeclarationScope`, rewrite publication, and shared declaration admission in `Evaluation.Scope.DependentDeclarations`. Put `dependentDeclarationFamilyForScope` and named/ordinal views in `Evaluation.Declaration.Projection` once they consume prepared branch evidence. Open retained declarations as a separate operation on the existing family capability. Route `ScopedExpression`, `with`, and module imports through it with their existing import policies and activation boundaries. |
+| Scope installation and family projection | `Evaluation.Scope.DependentDeclarations` owns `buildDeclarationScope`, rewrite publication, and opening retained declarations. The evaluator supplies the contextual `this` view to the block installer. Add shared admission here. Put `dependentDeclarationFamilyForScope` and named and ordinal views in `Evaluation.Declaration.Projection` once they consume prepared branch evidence. Preserve the import and activation policies of `ScopedExpression`, `with`, and module imports. |
 | Block execution and contextual scope | `Evaluation.Expression.Block` owns `ExpressionBlock` and `WithExpression` execution. `Evaluation.Scope.Contextual` owns contextual declaration setup and level access. Pass the block executor and scope installer through the existing scoped-evaluation boundary. |
 | Function construction and application | `Evaluation.Function` owns signature evaluation, static domain and codomain substitution, and ordinary application. Move `createFunctionWithEvaluatedTypes` into this module with the shared preparation. Extract `prepareGenericBinders`, witness inference, `prepareProtectedDomain`, and generic map and existential projection into `Evaluation.Function.Generics` as their inputs converge. Have ordinary and projected invocation use the same prepared call and retained source. Verify the split with the function-body closure regression and the existing isolated nested-generic fixture. |
 | Structural closure and recursive identity | `Evaluation.Closure` owns closure collection and consumes lexical selection evidence. `Evaluation.Expression.Recursion` uses the same selected occurrence for productive tails. Verify that runtime import and capture paths preserve their lexical owners. |

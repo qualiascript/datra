@@ -12,6 +12,7 @@ module StringInterpolation
   , identifierExpressionMatchingBranches
   , declarationBranchMatcherPlan
   , declarationBranchApplication
+  , selectedDeclarationBranchApplication
   , literalExpressionPattern
   , captureDescriptor
   , declarationCaptureNames
@@ -96,8 +97,17 @@ declarationBranchApplication provider branch captures = case
     (dependentDeclarationBranchSimpleIdentifier branch, captures) of
   (Just name, []) -> IdentifierReference name
   (Just name, [capture]) -> FunctionApplication (IdentifierReference name) capture
-  (_, []) -> DeclarationBranchExpression reference
-  _ -> DeclarationBranchApplication reference captures
+  _ -> selectedDeclarationBranchApplication provider branch captures
+
+selectedDeclarationBranchApplication
+  :: Maybe Expression
+  -> DependentDeclarationBranch
+  -> [Expression]
+  -> Expression
+selectedDeclarationBranchApplication provider branch captures =
+  case captures of
+    [] -> DeclarationBranchExpression reference
+    _ -> DeclarationBranchApplication reference captures
   where
     reference = DeclarationBranchReference (dependentDeclarationBranchHead branch)
       (fromIntegral (dependentDeclarationBranchOrdinal branch)) provider
