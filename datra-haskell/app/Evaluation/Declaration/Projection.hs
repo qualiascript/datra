@@ -41,7 +41,6 @@ declarationFamily select project entries = DependentDeclarationFamily entries
       { namedProjectionCollection = combined declarationCollectionProjection
       , namedProjectionOrdinal = combined declarationOrdinalProjection
       , namedProjectionMemberByName = \name -> selectMember name >>= traverse snd
-      , namedProjectionContainsName = fmap (maybe False (const True)) . selectMember
       }
     layer = dependentDeclarationLayer entries
     selectMember name = selectDeclarationMemberInLayer (`select` name) name layer

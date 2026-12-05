@@ -413,6 +413,7 @@ executable datra-haskell
         Evaluation.Expression.StringTemplate
         Evaluation.Expression.Template
         Evaluation.Function
+        Evaluation.Function.Generics
         Evaluation.Module
         Evaluation.Identifier
         Evaluation.Scope
@@ -502,6 +503,7 @@ test-suite datra-parsing-test
         Evaluation.Expression.StringTemplate
         Evaluation.Expression.Template
         Evaluation.Function
+        Evaluation.Function.Generics
         Evaluation.Module
         Evaluation.Identifier
         Evaluation.Scope
@@ -577,6 +579,7 @@ test-suite datra-interpreting-test
         Evaluation.Expression.StringTemplate
         Evaluation.Expression.Template
         Evaluation.Function
+        Evaluation.Function.Generics
         Evaluation.Module
         Evaluation.Identifier
         Evaluation.Scope

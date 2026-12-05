@@ -4,7 +4,7 @@
 
 - Fix the immediate preparation failure through the ordinary rewrite,
   evaluation, and module boundaries. The expected stdlib checkpoint is the
-  existing `UnknownIdentifier "let_body"` error at its first real demand.
+  existing `UnknownIdentifier "val_body"` error at its first real demand.
   Cover the repaired boundaries with fixtures independent of the standard
   library and record the first causal failure the full library reaches.
 - Preserve the lexical provider of selected declaration branches through
@@ -40,10 +40,9 @@
 
 ## Current state and verification
 
-The production CLI exits during syntax rewriting with `UnknownIdentifier
-"Bool"` while admission evaluates a declaration's name schema. The stdlib
-checkpoint remains `UnknownIdentifier "let_body"` at an actual use of the
-`let` implementation.
+The production CLI reaches the stdlib checkpoint during syntax rewriting
+with `UnknownIdentifier "val_body"` at an actual use of the `val`
+implementation.
 The module gate uses the reduced `Std` fixture through the ordinary
 `datra` input, declared `begin`, outer block execution, `Std` selection, and
 one inner execution. Implementing new stdlib hooks and restoring `public`
@@ -58,17 +57,14 @@ env datra_haskell_datadir="$PWD" timeout 3s "$runner" eval --no-std --source '"o
 ```
 
 The stdlib command exits 1 in `rewriteResourceSyntaxLocated` and the
-no-stdlib command prints `"ok"`. The reduced fixture with `val Bool :=
-"kind"` and a name schema that refers to `Bool` reproduces the missing name.
-The same fixture with the plain declaration publishes `Bool` and completes
-module preparation. `invokeSyntaxBranch` observes `UnknownIdentifier
-"val_body"` on the selected `val Bool` application. With no publication to
-wake that attempt, the fallback is an ordinary application that supplies
-no declaration to admission. Admission therefore reports the missing
-`Bool`. The same trace observes missing `let_body` on other attempts.
-Carry the modifier's causal failure through declaration-frame settlement
-and verify fallbacks in a stdlib-independent fixture. This occurs before
-`prepareModule` or a dependent `val` implementation-image proof is needed.
+no-stdlib command prints `"ok"`. `invokeSyntaxBranch` cannot resolve
+`val_body` when rewriting `val Bool := false | true`. The attempt settles
+without publishing a declaration. When a later name schema demands `Bool`,
+`admitRewrittenDeclarations` reports the unique corroborated failure of a
+preceding transform with a declaration-to-declaration signature and a
+matching literal input name. The input name provides diagnostic context.
+Only finalized output supplies a binding. This demand occurs before
+`prepareModule` and before any dependent `val` implementation-image proof.
 [std.datra](../libs/std.datra#L17)
 Reduced probes using the ordinary `datra` declaration establish distinct
 outcomes.
@@ -107,11 +103,12 @@ Supply the ordinary `datra` declaration in these probes because
 
 | Focused gate | Current result |
 | --- | --- |
-| Declaration branches, template parsing, structural captures, bracket syntax, and rewrite-stack transitions | 53/53. Covers the full rewrite stack, nested `begin`, supplied and omitted capture slots, qualified wake-up, occurrence-preserving replay, and proved and undecided name conflicts. |
-| Closure collection, module preparation, strict imports, focused generics, textual lookup, and runtime admission | 81/81. Covers lexical occurrence and name selection for blocks and recursion, protected outer layers, deferred member failures, sparse transfinite name recovery, declaration alternatives, and ordered witness invocation. The six source-based argument-schema matrix cases require stdlib and stop during its preparation at `Bool`. |
+| Declaration branches, template parsing, structural captures, bracket syntax, generic domain AST, and rewrite-stack transitions | 57/57. Covers the full rewrite stack, nested `begin`, supplied and omitted capture slots, qualified wake-up, occurrence-preserving replay, proved and undecided name conflicts, and typed causes across ungrouped sequence continuations. |
+| Closure collection, module preparation, strict imports, focused generics, textual lookup, and runtime admission | 89/89. Covers lexical occurrence and name selection for blocks and recursion, protected outer layers, deferred member failures, sparse transfinite name recovery, declaration alternatives, ordered witness invocation, and standalone, attached and refined dependent signatures. The six source-based argument-schema matrix cases require stdlib. |
+| Argument schemas | The isolated types test passes, including default completion, named routing, and the typed private-optional boundary. |
 | String image and generic name decisions | 4/4 focused checks. Includes finite intersection witnesses and incompatible open prefixes. |
 | Atlas-map federation presentation | The `atlas-map federations` example fails with `TemporaryCanonicalPresentationUnavailable MapValueKind`. |
-| Bounded CLI | No-stdlib string evaluation and bracket AST generation pass. A literal `()` and an empty lookup both report `TemporaryCanonicalPresentationUnavailable MapValueKind` at the CLI output boundary. The stdlib checkpoint still requires a terminating run. |
+| Bounded CLI | Stdlib rewriting terminates at `UnknownIdentifier "val_body"`. No-stdlib string evaluation and bracket AST generation pass. A literal `()` and an empty lookup both report `TemporaryCanonicalPresentationUnavailable MapValueKind` at the CLI output boundary. |
 
 ## Established invariants
 
@@ -267,9 +264,9 @@ show where those boundaries still leak.
   alternatives. The reduced `do` delegate exercises a supplied block, a
   written empty block, omission, and scalar and block-producing yields
   through source and canonical AST execution.
-- Re-run the bounded production command after each boundary fix. Distinguish
-  a raw or unfinished `def` entry from an actual need for `let_body`. Use
-  reduced fixtures to audit `val`, `do`, generic declarations, and recursive
+- Re-run the bounded production command after each boundary fix. Verify that
+  the `val_body` failure comes from a selected `val` transform. Use reduced
+  fixtures to audit `val`, `do`, generic declarations, and recursive
   declarations that the missing hook prevents the production run from
   reaching. Keep unsupported `val` evidence separate from stale paths and
   remove temporary tracing after verification.
@@ -528,10 +525,10 @@ declaration should check missing evidence at branch preparation.
 | Member invocation | `prepareDependentSlotWitnesses` prepares the selected name or ordinal witness in slot order with the shared specification operation. `evaluateDeclarationPayload` attaches the declared annotation to each underlying capture when `it` is demanded. A callable returned by the body receives an ordinary argument map at its own call boundary. |
 | Multi-branch ordinal projection | `sourceDeclarationProjections` retains each original capture ordinal family behind `namedProjectionOrdinal` and uses `appendNamedMapOrdinals` to compose branches. The descriptor collection and name selection can proceed with structural schemas that supply no ordinal family. Add coverage for a transfinite position, an ordinal demand whose payload fails, and disjoint alternatives whose formatted descriptions are similar. |
 | Function syntax attachment | `withFunctionSyntax` retains the same typed template prepared for the declaration. Check overload separation and function subfederation without rendering a name image. Use the proved insertion separately when a caller needs textual matching. |
-| Generic map projection | Checked row access distinguishes an absent row from a failed row. The named route's contains callback still reaches `mapMemberByName` and can evaluate a body to see whether it yields an empty map. Characterize when a mapped branch can be known empty without invoking it. |
+| Generic map projection | Checked named and ordinal access distinguishes an absent row from a failed row. Audit the collection fallback and characterize when a mapped branch can be known empty from structure. |
 | Generic name evidence | `prepareGenericBinders` admits exact closed string images and routes their aliases to one witness slot. Extend preparation to consume the shared federation evidence for name images that need a structural membership decision. Preserve the same argument routing, lexical scope, and overlap diagnostic. |
 | Declaration-family opening | `dependentDeclarationsForValue` returns one complete retained entry per lexical occurrence. Complete admission and canonical provider selection on those entries. Keep body and schema demand with the operations that require them. |
-| Diagnostic construction | `identifierValueMismatch` provides the more specific diagnostic when its two presentations are available and preserves the original specification failure otherwise. `reportCandidateRejections` can still replace a syntax rejection with a presentation failure. Keep that typed rejection available to the locale renderer. |
+| Diagnostic construction | `identifierValueMismatch` provides the more specific diagnostic when its two presentations are available and preserves the original specification failure otherwise. `reportCandidateRejections` retains the capture AST, typed observation failures, and per-value presentation results. The locale renders the original rejection with available evidence and any presentation failure. |
 
 [Expression.hs](../app/Evaluation/Expression.hs) ·
 [TypeFamily/Function.hs](../src/DatraTypes/Evaluation/TypeFamily/Function.hs) ·
@@ -639,12 +636,19 @@ argument and result contract.
   reaches the branch invocation and diagnostics through the same stored
   result. Trace retry progress when the missing name changes, terminal
   failure, and isolation across nested frames and rejected candidates.
-  [SyntaxRewriting.hs](../app/SyntaxRewriting.hs#L223) ·
-  [Stack.hs](../app/SyntaxRewriting/Stack.hs#L750)
+  `rejectHeldCandidate` records terminal blockers as typed causes.
+  An ordinary application fallback retains a rejected attempt for
+  diagnostics when its own final observation reports the same cause.
+  `ordinaryTraversalDeclarationEffects` feeds source-ordered publications
+  and corroborated failures to the owning frame. Ungrouped sequence
+  continuations share one admission pass after their slots settle. Explicit
+  grouping retains its own admission. A failed attempt only contributes
+  diagnostic evidence and leaves lexical bindings untouched.
+  [SyntaxRewriting.hs](../app/SyntaxRewriting.hs#L319) ·
+  [Stack.hs](../app/SyntaxRewriting/Stack.hs#L775)
 - Keep outward publication confined to the owning container. Maps can
   forward finalized declarations and a function body consumes its local
-  publications. `ordinaryTraversalPublications` is the live accumulation
-  path. Replace it only when owned publication effects cover those callers.
+  publications.
   `openFinalizedScopedSource` consumes the finalized source observation.
   When a selected prefix leaves residual syntax, the completed expression
   supplies its own observation before opening. `finalizeOrdinary` derives
@@ -827,7 +831,7 @@ argument and result contract.
   captures. A capture-free body can be re-executed through its canonical AST.
   Closures whose presentation cannot carry the captures report the existing
   unavailable presentation result.
-  [Expression.hs](../app/Evaluation/Expression.hs) ·
+  [Function.hs](../app/Evaluation/Function.hs) ·
   [Value.hs](../src/DatraTypes/Evaluation/Value.hs) ·
   [FunctionSource.hs](../src/DatraTypes/FunctionSource.hs#L30)
 - `specifyFunction` checks subfederation and validates calls against the
@@ -853,11 +857,11 @@ argument and result contract.
   Audit the fallback between `coalizeNamedOrdinalMapView` and
   `coalizeNamedMapView` against the two projection contracts, and retain
   source position separately from the named member's value.
-- The named presence check currently reaches `mapMemberByName` and may
-  invoke the mapped body to establish whether a row was filtered out. Reuse
-  its result when a consumer goes on to demand that row. Skip body evaluation
-  only when structural evidence decides membership or absence. Keep typed
-  failures on checked rows and share the prepared invocation.
+- Named projection uses `namedMapMemberByName` to recover one checked row.
+  It distinguishes an absent source member, an empty mapped row, and a body
+  failure. Use lexical name evidence for operations that only need to
+  identify a declaration. Keep named row lookup and ordinary calls on the
+  same prepared invocation.
 - Add a separate declaration-family export fixture through ordinary module
   opening. Export a subset while retaining a visible declaration's closure
   over a private helper. The importer can use the exported declaration and
@@ -865,7 +869,8 @@ argument and result contract.
   specification in both directions, and subfederation on any ordinary map
   filtering operation involved.
   [FunctionTests.hs](../test/Datra/Interpreter/FunctionTests.hs) ·
-  [Expression.hs](../app/Evaluation/Expression.hs)
+  [Function.hs](../app/Evaluation/Function.hs) ·
+  [Generics.hs](../app/Evaluation/Function/Generics.hs)
 
 ### 9. Finish generic name and telescope evidence
 
@@ -885,19 +890,18 @@ the return handoff.
    the same `OverlappingNames` error for overlap or an undecided comparison.
    Preserve `GenericIntroductionOutsideFunctionType` and
    `ForwardGenericBoundReference` for their existing triggers.
-2. Replace `staticGenericDomain`'s name-based substitution with scoped
-   preparation that preserves the actual telescope entry. Inspect
-   `compileParametersWithGenerics` for any remaining rediscovery of the
-   binder from a lowered name and preserve earlier-bound visibility,
-   nested shadowing, private inference, and optional-name routing. Ordinary
-   domain annotations can still refer to an introduction appearing later
-   in the written domain. `evaluateFunctionType` and
-   `createFunctionWithEvaluatedTypes` separately derive this static signature
-   and compile the parameter schema. Share that preparation for signature
-   values and definitions. Keep per-invocation codomain evaluation, supplied
-   argument validation, and protected witness handoff at their own demands.
-   Compare a dependent signature evaluated alone, directly attached to a
-   body, and applied to the same argument after refinement.
+2. `prepareFunctionSignature` constructs the shared schema for standalone
+   signatures and callable definitions. It evaluates bounds in telescope
+   order and uses the resulting lexical scope for ordinary annotations and
+   the static codomain. `compileParametersWithGenerics` consumes the
+   prepared binder entries directly. An ordinary annotation can refer to a
+   binder whose introduction appears later in the written domain. Preserve
+   nested shadowing, private inference and optional-name routing as name
+   evidence broadens. Keep per-invocation codomain evaluation, supplied
+   argument validation and protected witness handoff at their own demands.
+   The stdlib-independent regression compares a dependent signature
+   evaluated alone, directly attached to a body, and applied to the same
+   argument after refinement.
 3. Extend stdlib-independent tests to non-literal name images, disjoint and
    undecided comparisons, nested shadowing in actual evaluation, and
    source/canonical behavior through the same function. Include a mixed
@@ -925,7 +929,7 @@ dispatch module above its dependencies so the split introduces no import cycle.
 | Lexical lookup | `Evaluation.Scope.Lookup` owns the lexical layer search for `scopeNameExists`, `resolveIdentifierAccess`, productive recursion recognition, and block closure collection. Carry the selected occurrence and name witness into retained function source. Retire skeleton-only `dependentDeclarationByName` callers as they move to proved selection. `Evaluation.Expression.Lookup` owns query ordering and checked lazy rows. |
 | Scope installation and family projection | `Evaluation.Scope.DependentDeclarations` owns `buildDeclarationScope`, rewrite publication, shared name admission, and opening retained declarations. `Evaluation.Declaration.Projection` composes the family collection and ordinal views from prepared branches and uses the shared member selector for name queries. The evaluator supplies the contextual `this` view to the block installer. Preserve the import and activation policies of `ScopedExpression`, `with`, and module imports. |
 | Block execution and contextual scope | `Evaluation.Expression.Block` owns `ExpressionBlock` and `WithExpression` execution. `Evaluation.Scope.Contextual` owns contextual declaration setup and level access. Pass the block executor and scope installer through the existing scoped-evaluation boundary. |
-| Function construction and application | `Evaluation.Function` owns signature evaluation, static domain and codomain substitution, and ordinary application. Move `createFunctionWithEvaluatedTypes` into this module with the shared preparation. Extract `prepareGenericBinders`, witness inference, `prepareProtectedDomain`, and generic map and existential projection into `Evaluation.Function.Generics` as their inputs converge. Have ordinary and projected invocation use the same prepared call and retained source. Verify the split with the function-body closure regression and the existing isolated nested-generic fixture. |
+| Function construction and application | `Evaluation.Function` owns scoped signature preparation, `createFunctionWithEvaluatedTypes`, and ordinary application. `Evaluation.Function.Generics` owns generic binder preparation, witness inference, `prepareProtectedDomain`, and generic map and existential projection. The evaluator supplies recursive expression evaluation and body-scope installation. Ordinary and projected invocation use the same prepared call and retained source. |
 | Structural closure and recursive identity | `Evaluation.Closure` owns closure collection and consumes lexical selection evidence. `Evaluation.Expression.Recursion` uses the same selected occurrence for productive tails. Verify that runtime import and capture paths preserve their lexical owners. |
 | Specification diagnostics | Keep protected execution and operand interpretation at the expression boundary. Move typed mismatch recognition next to specification and subfederation decisions. Render diagnostic operands in the diagnostic layer. |
 
@@ -933,8 +937,7 @@ Land declaration preparation, lexical lookup, and projection with the
 selection and identity changes. Keep the lexical selector below closure and
 payload invocation in the import graph so closure can select a dependency
 without importing the evaluator that builds it. Keep the recursive evaluation
-knot in `Evaluation.Expression`. Then move function construction and its
-generic projection with their focused regressions.
+knot in `Evaluation.Expression`.
 
 The container AST arms call the protected map operations directly.
 `extendImportedDeclarationLayer` installs retained owners for qualified
@@ -981,18 +984,15 @@ capture its rationale in the design notes when it applies beyond that case.
   grouping contract at the CLI.
 - Re-run the bounded production command through the explicit host input and
   record the first causal typed failure and its demand boundary. The expected
-  checkpoint is `UnknownIdentifier "let_body"`. Completion is based on
-  implementing and verifying all changes in this plan. A different next
-  stdlib failure is compatible with completion once those changes are
-  implemented and verified. Use the reduced `Std` fixture to verify
+  checkpoint is `UnknownIdentifier "val_body"`. Use it to catch regressions
+  in stdlib preparation. If the final run reaches a different failure,
+  record its cause and demand boundary. Completion depends on implementing
+  and verifying all changes in this plan. Use the reduced `Std` fixture to verify
   successful outer execution, singleton `Std` selection, and one inner
   execution.
   Run the broader parser, interpreter, and CLI suites with per-suite bounds
   and record any remaining stdlib-dependent failures.
-- Once the plan has been implemented and verified, remove this handoff if
-  the next failure is `UnknownIdentifier "let_body"`. If the next failure
-  is different, audit the codebase for related issues and record the
-  findings and next steps in a separate follow-up document.
+- Remove this handoff once the plan has been implemented and verified.
 - Remove transient tracing and superseded callers as each replacement lands.
   The resulting paths should have one structural syntax matcher, no unbounded
   row search over a filtered lookup, no presentation-based capture recovery,

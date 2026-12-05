@@ -95,7 +95,6 @@ module Evaluation.Value
   , namedMapOrdinalOrderType
   , namedMapOrdinalMemberAt
   , namedMapMemberByName
-  , namedMapContainsName
   , namedMapViewForValue
   , appendNamedMapViews
   , appendNamedMapOrdinals
@@ -939,8 +938,6 @@ data NamedMapProjection = NamedMapProjection
       :: Either InterpretingError NamedMapOrdinalProjection
   , namedProjectionMemberByName
       :: String -> Either InterpretingError (Maybe NamedMember)
-  , namedProjectionContainsName
-      :: String -> Either InterpretingError Bool
   }
 
 newtype NamedMapView = NamedMapView
@@ -975,14 +972,12 @@ namedMapView
   :: Ordinal
   -> (Ordinal -> Either InterpretingError (Maybe NamedMember))
   -> (String -> Either InterpretingError (Maybe NamedMember))
-  -> (String -> Either InterpretingError Bool)
   -> NamedMapView
-namedMapView orderType memberAt memberByName containsName =
+namedMapView orderType memberAt memberByName =
   NamedMapView (NamedMapProjection
     (Right ordinalProjection)
-    (Right (NamedMapOrdinalProjection orderType memberAt))
-    memberByName
-    containsName)
+    (Right ordinalProjection)
+    memberByName)
   where
     ordinalProjection = NamedMapOrdinalProjection orderType memberAt
 
@@ -1018,32 +1013,18 @@ namedMapMemberByName
   -> Either InterpretingError (Maybe NamedMember)
 namedMapMemberByName = namedProjectionMemberByName . namedMapProjection
 
-namedMapContainsName
-  :: NamedMapView
-  -> String
-  -> Either InterpretingError Bool
-namedMapContainsName = namedProjectionContainsName . namedMapProjection
-
 namedMapViewForValue :: InterpretedValue -> Maybe NamedMapView
 namedMapViewForValue value =
   case interpretedNamedMapView value of
     Just view -> Just view
     Nothing -> case interpretedSimpleIdentifierName value of
-      Just name -> Just (NamedMapView (NamedMapProjection
-        (Right singletonProjection)
-        (Right (NamedMapOrdinalProjection
-          (finiteOrdinal 1)
-          (\position -> Right
-            (if position == finiteOrdinal 0 then Just member else Nothing))))
-        (\candidate -> Right
-          (if candidate == name then Just member else Nothing))
-        (\candidate -> Right (candidate == name))))
+      Just name -> Just (namedMapView (finiteOrdinal 1) memberAt memberByName)
         where
           member = NamedMember name value
-          singletonProjection = NamedMapOrdinalProjection
-            (finiteOrdinal 1)
-            (\position -> Right
-              (if position == finiteOrdinal 0 then Just member else Nothing))
+          memberAt position =
+            Right (if position == finiteOrdinal 0 then Just member else Nothing)
+          memberByName candidate =
+            Right (if candidate == name then Just member else Nothing)
       Nothing -> Nothing
 
 appendNamedMapViews :: NamedMapView -> NamedMapView -> NamedMapView
@@ -1063,9 +1044,6 @@ appendNamedMapProjections left right = NamedMapProjection
     <$> namedProjectionOrdinal left
     <*> namedProjectionOrdinal right)
   memberByName
-  (\name -> (||)
-    <$> namedProjectionContainsName left name
-    <*> namedProjectionContainsName right name)
   where
     memberByName name = do
       leftMember <- namedProjectionMemberByName left name

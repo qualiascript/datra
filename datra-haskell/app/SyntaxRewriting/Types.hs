@@ -31,6 +31,8 @@ module SyntaxRewriting.Types
   , CandidateRejectionReason (..)
   , CandidateRejectionDetails (..)
   , CandidateRejection (..)
+  , RewriteDeclarationEffect (..)
+  , BlockedDeclarationPublication (..)
   , RewriteResult (..)
   , CandidateSearchPurpose (..)
   , CandidateSearchPhase (..)
@@ -43,7 +45,7 @@ module SyntaxRewriting.Types
   ) where
 
 import Data.Map.Strict (Map)
-import DatraLanguage.AST (Expression)
+import DatraLanguage.AST (Expression, SimpleIdentifierString)
 import DatraLanguage.Diagnostics (DatraError)
 import DatraLanguage.Diagnostics.Application
   ( CandidateRejectionReason (..) )
@@ -287,6 +289,7 @@ data CandidateRejectionDetails = CandidateRejectionDetails
   , candidateRejectionContext :: CandidateTypingContext
   , candidateRejectionReason :: CandidateRejectionReason
   , candidateRejectionCauses :: [InterpretingError]
+  , candidateRejectionBlockedPublication :: Maybe BlockedDeclarationPublication
   }
 
 data CandidateRejection = CandidateRejection
@@ -295,11 +298,21 @@ data CandidateRejection = CandidateRejection
   , candidateRejectionChildren :: [CandidateRejection]
   }
 
+data BlockedDeclarationPublication = BlockedDeclarationPublication
+  { blockedPublicationBranch :: ScopedDependentDeclarationBranch
+  , blockedPublicationInputName :: SimpleIdentifierString
+  , blockedPublicationCause :: InterpretingError
+  }
+
+data RewriteDeclarationEffect
+  = DeclarationPublished DeclarationPublication
+  | DeclarationPublicationBlocked BlockedDeclarationPublication
+
 data RewriteResult = RewriteResult
   { rewriteResultExpression :: Expression
   , rewriteResultObservation :: SemanticObservation
   , rewriteResultNamedBindings :: [(String, InterpretedValue)]
-  , rewriteResultPublications :: [DeclarationPublication]
+  , rewriteResultDeclarationEffects :: [RewriteDeclarationEffect]
   , rewriteResultSelection :: Maybe SelectedCandidate
   }
 
@@ -330,7 +343,7 @@ data ApplicationStep = ApplicationStep
 data OrdinaryTraversal = OrdinaryTraversal
   { ordinaryTraversalCursor :: Int
   , ordinaryTraversalSelection :: Maybe SelectedCandidate
-  , ordinaryTraversalPublications :: Map Int [DeclarationPublication]
+  , ordinaryTraversalDeclarationEffects :: Map Int [RewriteDeclarationEffect]
   , ordinaryTraversalPending :: Map Int RewriteNodeId
   }
 

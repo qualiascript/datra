@@ -24,11 +24,9 @@ import DatraLanguage.AST
   , dependentDeclarationIsDefinition
   , dependentDeclarationIsLet
   , expressionChildren
-  , genericArgumentExpression
   , literalIdentifierExpression
   , literalIdentifierName
   , normalizeExpression
-  , optionalIdentifierExpression
   , rewriteChildren
   , toOperatorExpression
   )
@@ -100,7 +98,6 @@ import DatraTypes.FunctionType
   , PreparedFunctionDomainMember (..)
   , functionTypeIdentifiers
   , prepareFunctionDomain
-  , prepareFunctionDomainExpression
   )
 import DatraTypes
   ( EvaluatedDependentDeclarationImplementation (..)
@@ -110,7 +107,7 @@ import DatraTypes
   , NameOverlap (..)
   , FunctionFailure (NoApplicableFunctionAlternative)
   , ReductionContext (UnrestrictedReduction)
-  , SyntaxCategory (BlockAST)
+  , SyntaxCategory (BlockAST, DeclarationAST)
   , asciiStringValue
   , anyTypeValue
   , canonicalValueText
@@ -251,6 +248,8 @@ testTree =
             testRewriteRebasedLetPublication
         , testCase "rewrite admission uses evaluated declaration name images"
             testRewriteAdmissionNameImages
+        , testCase "admission retains the cause of a preceding declaration-producing attempt"
+            testRewriteAdmissionBlockedPublication
         , testCase "function bodies publish declarations before their result"
             testRewriteFunctionBodyScope
         , testCase "function bodies publish only complete declarations"
@@ -636,6 +635,43 @@ testRewriteAdmissionNameImages = do
     (map DeclarationExpression [template (ref "domain"), literal, later]))
   assertRewriteOverlap Nothing (AtlasMap (map DeclarationExpression
     [template (ValuedNaturalRangeUpwards 0), template (ValuedNaturalRangeUpwards 10)]))
+
+testRewriteAdmissionBlockedPublication :: IO ()
+testRewriteAdmissionBlockedPublication = do
+  let declarationType = ref "declaration_type"
+      missing = "missing_transform"
+      requested = "item_domain"
+      transform = "transform"
+      scope = extendDependentDeclarations
+        [evaluatedDependentDeclaration "declaration_type" (syntaxCategoryTypeValue DeclarationAST)]
+        rootScope
+      rule resultType = DeclarationExpression ((valueRule transform)
+        { dependentDeclarationImplementation = FunctionApplication
+            (FunctionTypeExpression declarationType resultType) (ref missing) })
+      attempt name = rawSyntaxCall transform
+        (DeclarationExpression ((valueRule name)
+          { dependentDeclarationImplementation = ValuedNaturalRange 0 4 }))
+      template = DeclarationExpression ((valueRule "template")
+        { dependentDeclarationHead = IdentifierExpressionBody (testStringTemplate
+            [templateLiteral "item ", StringTemplateInterpolation (ref requested)]) })
+      literal = DeclarationExpression (valueRule "item 8")
+      expect description name entries = case rewriteStandaloneSyntax syntaxEvaluator scope (AtlasMap entries) of
+        Left (DeclarationAdmissionFailure failure) ->
+          assertEqual description (UnknownIdentifier name) failure
+        Left failure -> assertFailure (description <> ": " <> show failure)
+        Right actual -> assertFailure (description <> " unexpectedly rewrote " <> show actual)
+  expect "an earlier declaration transform contributes its actual cause" missing
+    [rule declarationType, attempt requested, template, literal]
+  expect "an ungrouped sequence tail sees the preceding failure before its own admission" missing
+    [rule declarationType, attempt requested, MapSequence [template, literal]]
+  expect "explicit grouping separates the earlier failure from admission" requested
+    [rule declarationType, attempt requested, SyntaxBoundary (MapSequence [template, literal])]
+  expect "an ordinary consumer cannot supply declaration provenance" requested
+    [rule AnyType, attempt requested, template, literal]
+  expect "a failed attempt for another name stays independent" requested
+    [rule declarationType, attempt "other_domain", template, literal]
+  expect "a later ordinary attempt stays outside the schema's lexical position" requested
+    [rule declarationType, template, attempt requested, literal]
 
 assertRewriteOverlap :: Maybe String -> Expression -> IO ()
 assertRewriteOverlap witness source =
@@ -1254,6 +1290,19 @@ testTerminalRewriteRejectionEvidence = do
     Right actual -> assertFailure ("a qualified call unexpectedly succeeded: " <> show actual)
   assertEqual "an unqualified ordinary fallback can still succeed"
     (Right ordinary) (rewriteStandaloneSyntax evaluator environment phrase)
+  let failedFallback = evaluator
+        { observeSyntaxExpression = \caller expression ->
+            if expression == ordinary
+              then Left (UnknownIdentifier missingName)
+              else observeSyntaxExpression evaluator caller expression
+        }
+  case rewriteStandaloneSyntax failedFallback environment phrase of
+    Left (RejectedSyntaxCandidates attempts) ->
+      assertBool "failure of the whole fallback retains the candidate's cause"
+        (any (elem (UnknownIdentifier missingName) . rejectedCandidateCauses . datraErrorReason)
+          attempts)
+    Left failure -> assertFailure ("unexpected ordinary rewrite failure: " <> show failure)
+    Right actual -> assertFailure ("the failed fallback hid the candidate failure: " <> show actual)
   where
     unavailable (_, Left (TemporaryCanonicalPresentationUnavailable _)) = True
     unavailable _ = False
@@ -2363,8 +2412,6 @@ testGenericAstRepresentation = do
         reference
       rawIntroduction = GenericIntroductionExpression
         (genericArgument GenericSum "T" True AnyType)
-      optionalArgument = genericArgument GenericProduct "T" True AnyType
-      loweredOptionalArgument = genericArgumentExpression optionalArgument
   assert "raw generic introductions retain polarity and optional public names"
     (renderSourceExpression rawIntroduction == "^T?")
   assert "resolved function types reconstruct the declaration anchor"
@@ -2375,21 +2422,6 @@ testGenericAstRepresentation = do
       && expressionChildren declaration == [ref "IntLimit"])
   assert "normalization preserves the ordered generic prefix"
     (normalizeExpression signature == signature)
-  assertEqual
-    "optional generic arguments lower through the identifier-expression form"
-    (DependentArgument
-      (IdentifierExpressionBody (OptionalType (AsciiStringLiteral "T")))
-      (Just AnyType))
-    loweredOptionalArgument
-  assertEqual
-    "lowered optional generic arguments retain their present and missing cases"
-    (Just
-      ( DependentArgument
-          (IdentifierExpressionBody (AsciiStringLiteral "T"))
-          (Just AnyType)
-      , AnyType
-      ))
-    (optionalIdentifierExpression loweredOptionalArgument)
   assertEqual
     "canonical function AST stores its introductions in the domain"
     "(-> (apply-func (ref $Args) (generic-introduction & (ref $_T) (ref $IntLimit))) (ref $_T))"
@@ -2495,29 +2527,20 @@ testGenericSourceParsing = do
         )
       case prepareFunctionDomain [binder] domain of
         PreparedFunctionDomain PreparedOrderedFunctionDomain
-            [ PreparedGenericFunctionDomainMember _
-            , PreparedOrdinaryFunctionDomainMember _
-            , PreparedOrdinaryFunctionDomainMember _
-            ] -> pure ()
-        prepared -> fail
-          ("unexpected prepared forward-use domain: " <> show prepared)
-      case prepareFunctionDomainExpression [binder] domain of
-        AtlasMap
-            [ DependentArgument
-                (IdentifierExpressionBody
-                  (AsciiStringLiteral "T"))
-                (Just _)
-            , DependentArgument
+            [ PreparedGenericFunctionDomainMember preparedBinder
+            , PreparedOrdinaryFunctionDomainMember (DependentArgument
                 (IdentifierExpressionBody
                   (AsciiStringLiteral "x"))
-                (Just (IdentifierReference (SimpleIdentifierString "T")))
-            , DependentArgument
+                (Just xType))
+            , PreparedOrdinaryFunctionDomainMember (DependentArgument
                 (IdentifierExpressionBody
                   (AsciiStringLiteral "y"))
-                (Just (IdentifierReference (SimpleIdentifierString "T")))
-            ] -> pure ()
+                (Just yType))
+            ] -> do
+              assertEqual "the prefix retains the actual binder" binder preparedBinder
+              assertEqual "both annotations use the same lexical witness" [ref "T", ref "T"] [xType, yType]
         prepared -> fail
-          ("unexpected lowered forward-use domain: " <> show prepared)
+          ("unexpected prepared forward-use domain: " <> show prepared)
     other -> fail ("unexpected forward generic use AST: " <> show other)
 
   sumParsed <- parseGenericSource
@@ -2544,23 +2567,6 @@ testGenericSourceParsing = do
               && all isOrdinary (drop 3 members)
             )
         prepared -> fail ("unexpected prepared mixed domain: " <> show prepared)
-      case prepareFunctionDomainExpression binders domain of
-        ArgumentativeMap
-            ( DependentArgument
-                (IdentifierExpressionBody
-                  (AsciiStringLiteral "S"))
-                (Just _)
-            : DependentArgument
-                (IdentifierExpressionBody
-                  (AsciiStringLiteral "T"))
-                (Just _)
-            : DependentArgument
-                (IdentifierExpressionBody
-                  (AsciiStringLiteral "U"))
-                (Just _)
-            : _
-            ) -> pure ()
-        prepared -> fail ("unexpected lowered mixed domain: " <> show prepared)
     other -> fail ("unexpected mixed generic AST: " <> show other)
 
   quoted <- parseGenericSource

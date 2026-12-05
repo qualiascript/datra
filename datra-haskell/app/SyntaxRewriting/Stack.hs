@@ -8,7 +8,9 @@ import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import DatraLanguage.AST
   ( Expression (..)
+  , DependentDeclaration (dependentDeclarationHead)
   , expansionFrom
+  , literalIdentifierName
   , rewriteChildren
   , sequenceFrom
   , traverseRewriteChildren
@@ -17,6 +19,7 @@ import DatraLanguage.AST.Syntax ((<:>))
 import DatraLanguage.Application
   ( rawApplicationPhrase, splitApplicationLine, unresolvedApplicationFrom )
 import DatraLanguage.DependentDeclaration (dependentDeclaration)
+import DatraLanguage.Diagnostics (datraErrorReason)
 import StringInterpolation (DeclarativeCapture)
 import DatraTypes
   ( DynamicScopeLabel (..)
@@ -25,7 +28,7 @@ import DatraTypes
   , childEvaluationIdentity
   , rewriteEvaluationIdentity
   )
-import DatraTypes.Scope (DeclarationOccurrence (..), Scope, ScopedDependentDeclaration)
+import DatraTypes.Scope (DeclarationOccurrence (..), Scope)
 import Evaluation.Scope
   ( evaluatedDependentDeclaration
   , extendDependentDeclarations
@@ -39,13 +42,13 @@ import Evaluation.Scope.DependentDeclarations
   , enterDependentDeclarationScope
   , predeclareDependentDeclarationLets
   , publishDeclaration
-  , publishedDeclarations
   )
 import SyntaxRewriting.Candidates
   ( advanceCandidateFrameWith, initialCandidateFrame )
 import SyntaxRewriting.Capture (bindDeclarationCaptureParameters)
 import SyntaxRewriting.Types
   ( ApplicationStep (..)
+  , BlockedDeclarationPublication (..)
   , CapturePreparation (..)
   , CandidateCaptureEvidence (..)
   , CandidateCaptureObservation (..)
@@ -58,7 +61,7 @@ import SyntaxRewriting.Types
   , candidateFrameRejections
   , candidateFrameResults
   , candidateFrameTypingContext
-  , CandidateRejection
+  , CandidateRejection (..)
   , CandidateRejectionDetails (..)
   , CandidateSearch (..)
   , CandidateSearchPhase (..)
@@ -71,6 +74,7 @@ import SyntaxRewriting.Types
   , RewriteNode (..)
   , RewriteNodeId (..)
   , RewriteNodeState (..)
+  , RewriteDeclarationEffect (..)
   , RewriteResult (..)
   , RewriteWork (..)
   , SemanticObservation (..)
@@ -116,7 +120,7 @@ data RewriteStackOperations failure = RewriteStackOperations
       -> Scope
       -> RewriteResult
       -> Either failure Scope
-  , stackAdmitDeclarations :: [ScopedDependentDeclaration] -> Either failure ()
+  , stackAdmitDeclarations :: Scope -> [RewriteDeclarationEffect] -> Either failure ()
   , stackRejectQualifiedSource
       :: Expression -> [CandidateRejection] -> failure
   , stackCandidateRejection
@@ -282,7 +286,7 @@ runRewriteStack operations initialEnvironment source =
     ordinary selection = OrdinaryTraversal
       { ordinaryTraversalCursor = 0
       , ordinaryTraversalSelection = selection
-      , ordinaryTraversalPublications = Map.empty
+      , ordinaryTraversalDeclarationEffects = Map.empty
       , ordinaryTraversalPending = Map.empty
       }
 
@@ -509,12 +513,45 @@ runRewriteStack operations initialEnvironment source =
             -- A singleton sequence can finalize to its child declaration.
             -- The frame already carries that child's publication.
             Just _ -> result
-            Nothing -> addOwnPublication occurrence result
+            Nothing -> case dependentDeclaration (rewriteResultExpression result) of
+              Just _ -> addOwnPublication occurrence result
+              Nothing -> result
+                { rewriteResultDeclarationEffects = rewriteResultDeclarationEffects result <>
+                    blockedPublications result rejections }
+          rejections = terminalRejections node result
           finalized = updateNode nodeId (\current -> current
-            { rewriteNodeState = NodeFinalized reported }) machine
+            { rewriteNodeState = NodeFinalized reported
+            , rewriteNodeRejections = rejections
+            }) machine
       in case rewriteNodeParent (nodeAt nodeId machine) of
         Nothing -> run (nodeId : stack) finalized
         Just parent -> run (parent : stack) finalized
+
+    blockedPublications result rejections =
+      [ DeclarationPublicationBlocked publication
+      | Nothing <- [rewriteResultSelection result]
+      , rejection <- rejections
+      , Just publication <- [candidateRejectionBlockedPublication
+          (datraErrorReason (candidateRejectionDiagnostic rejection))]
+      , SemanticPublicationBlocked (MissingDeclaration name) <- [rewriteResultObservation result]
+      , blockedPublicationCause publication == UnknownIdentifier name
+      ]
+
+    terminalRejections node result
+      | not (null (rewriteNodeRejections node))
+      , UnresolvedApplication (_ : _ : _) <- rewriteNodeExpression node
+      , Nothing <- rewriteResultSelection result =
+          case rewriteResultObservation result of
+            SemanticPublicationBlocked (MissingDeclaration name) -> causedBy (UnknownIdentifier name)
+            SemanticRefuted failure -> causedBy failure
+            _ -> []
+      | otherwise = rewriteNodeRejections node
+      where
+        causedBy failure = filter (matches failure) (rewriteNodeRejections node)
+        matches failure rejection =
+          failure `elem` candidateRejectionCauses
+            (datraErrorReason (candidateRejectionDiagnostic rejection))
+            || any (matches failure) (candidateRejectionChildren rejection)
 
     rejectHeldCandidate nodeId held stack machine =
       let environment = rewriteNodeEnvironment (nodeAt nodeId machine)
@@ -525,7 +562,9 @@ runRewriteStack operations initialEnvironment source =
               [ UnknownIdentifier name
               | blocker <- heldCandidateBlockers held
               , MissingDeclaration name <- [candidateBlockerMissingDeclaration blocker]
-              ] }) childRejections
+              ]
+              , candidateRejectionBlockedPublication = blockedPublication held
+              }) childRejections
           search = heldCandidateSearch held
           advancedSearch = search
             { candidateSearchRemaining = drop 1
@@ -539,6 +578,19 @@ runRewriteStack operations initialEnvironment source =
                 (SearchCandidates advancedSearch) })
             (unregisterNode nodeId machine)
       in run (nodeId : stack) advanced
+
+    blockedPublication held
+      | CandidatePrepared selected _ <- candidateSearchPhase (heldCandidateSearch held)
+      , SemanticPublicationBlocked (MissingDeclaration name) <- selectedReturnObservation selected
+      , any ((== CandidateReturnObservation) . candidateBlockerRole) (heldCandidateBlockers held)
+      , let candidate = selectedStructuralCandidate selected
+      , null (structuralCandidateRemaining candidate)
+      , [capture] <- selectedCaptures selected
+      , Just declaration <- dependentDeclaration (rewriteResultExpression capture)
+      , Just inputName <- literalIdentifierName (dependentDeclarationHead declaration) =
+          Just (BlockedDeclarationPublication (structuralCandidateDeclarationBranch candidate)
+            inputName (UnknownIdentifier name))
+      | otherwise = Nothing
 
     heldCandidateRejections held = case candidateSearchPhase
         (heldCandidateSearch held) of
@@ -561,7 +613,8 @@ runRewriteStack operations initialEnvironment source =
         _ -> case currentExpression of
           UnresolvedApplication (function : remaining@(_ : _)) ->
             allocateChildFrom environment nodeId (ApplyTo remaining) function
-              stack machine
+              stack (updateNode nodeId (\current -> current
+                { rewriteNodeRejections = rejections }) machine)
           _ -> traverseAfter rejections currentExpression
 
     withTraversal nodeId traversal expressionValue =
@@ -723,19 +776,31 @@ runRewriteStack operations initialEnvironment source =
                   run stack machine
               | otherwise -> do
                   let expressionValue = rewriteNodeExpression node
-                      publications = concat (Map.elems (ordinaryTraversalPublications traversal))
-                  stackAdmitDeclarations operations (publishedDeclarations publications environment)
+                      declarations = concat (Map.elems (ordinaryTraversalDeclarationEffects traversal))
+                  if sharesSequenceAdmission node machine
+                    then pure ()
+                    else stackAdmitDeclarations operations environment declarations
                   rawOrdinaryResult <- stackFinalizeOrdinary operations environment
                     (finalizeOrdinaryShape expressionValue) Nothing
                   let result = rawOrdinaryResult
-                        { rewriteResultPublications =
-                            outwardPublications expressionValue publications <>
-                              rewriteResultPublications rawOrdinaryResult
+                        { rewriteResultDeclarationEffects =
+                            outwardDeclarationEffects expressionValue declarations <>
+                              rewriteResultDeclarationEffects rawOrdinaryResult
                         , rewriteResultSelection = ordinaryTraversalSelection traversal
                         }
                   finishNode nodeId result stack machine
             childSource : _ -> allocateChild nodeId (TraverseChildren traversal)
               childSource cursor stack machine
+
+    -- The parent merges an ungrouped sequence into its own declaration
+    -- frame. Admit the combined entries once its preceding slots settle.
+    sharesSequenceAdmission node machine
+      | Just _ <- rewriteNodeDeclarationOccurrence node
+      , Just _ <- ungroupedSequenceEntries (rewriteNodeExpression node)
+      , Just parentId <- rewriteNodeParent node
+      , Just _ <- ungroupedSequenceEntries (rewriteNodeExpression (nodeAt parentId machine)) =
+          True
+      | otherwise = False
 
     finalizedPending traversal machine = case
         [ (cursor, childId, result)
@@ -760,19 +825,19 @@ runRewriteStack operations initialEnvironment source =
             | otherwise = parentEnvironment
           installed = installChild cursor childResult
             (rewriteNodeExpression node)
-      let effects = stackFinalizeChild installed cursor childResult
-      (nextEnvironment, publishes) <- applyOrdinaryEffects
-        operations environment effects
+      let declarations
+            | isDeclarationSlot installed cursor = rewriteResultDeclarationEffects childResult
+            | otherwise = []
+          effects = stackFinalizeChild installed cursor childResult declarations
+      (nextEnvironment, publishes) <- applyOrdinaryEffects operations environment effects
       let withoutPending = traversal
             { ordinaryTraversalCursor = max (ordinaryTraversalCursor traversal)
                 (cursor + 1)
             , ordinaryTraversalPending = Map.delete cursor
                 (ordinaryTraversalPending traversal)
-            , ordinaryTraversalPublications =
-                case [publication | PublishFinalizedDeclaration publication <- effects] of
-                  [] -> ordinaryTraversalPublications traversal
-                  publications -> Map.insert cursor publications
-                    (ordinaryTraversalPublications traversal)
+            , ordinaryTraversalDeclarationEffects = case declarations of
+                [] -> ordinaryTraversalDeclarationEffects traversal
+                _ -> Map.insert cursor declarations (ordinaryTraversalDeclarationEffects traversal)
             }
           (transitioned, woken)
             | publishes =
@@ -788,24 +853,21 @@ runRewriteStack operations initialEnvironment source =
                 (TraverseChildren withoutPending) }) transitioned
       run (woken <> (nodeId : stack)) ready
 
-    outwardPublications FunctionBody {} _ = []
-    outwardPublications _ publications = publications
+    outwardDeclarationEffects FunctionBody {} _ = []
+    outwardDeclarationEffects _ declarations = declarations
 
-    stackFinalizeChild parent cursor result =
+    stackFinalizeChild parent cursor result declarations =
       [ AddSemanticBindings namedBindings
       | not (null namedBindings)
       ] <>
       [ OpenFinalizedScopedSource finalizedSource
       | Just finalizedSource <- [scopedSource]
       ] <>
-      map PublishFinalizedDeclaration publications
+      [PublishFinalizedDeclaration publication | DeclarationPublished publication <- declarations]
       where
         namedBindings
           | cursor + 1 < length (rewriteChildren parent) =
               rewriteResultNamedBindings result
-          | otherwise = []
-        publications
-          | isDeclarationSlot parent cursor = rewriteResultPublications result
           | otherwise = []
         scopedSource = case parent of
           ScopedExpression {}
@@ -828,10 +890,10 @@ runRewriteStack operations initialEnvironment source =
               apply (publishDeclaration publication current) True remaining
 
     addOwnPublication occurrence result = result
-      { rewriteResultPublications = own <> rewriteResultPublications result }
+      { rewriteResultDeclarationEffects = own <> rewriteResultDeclarationEffects result }
       where
         own =
-          [ DeclarationPublication occurrence declaration
+          [ DeclarationPublished (DeclarationPublication occurrence declaration)
           | Just declaration <- [dependentDeclaration (rewriteResultExpression result)]
           ]
 
@@ -1008,11 +1070,9 @@ runRewriteStack operations initialEnvironment source =
           | otherwise = rewriteNodeParent (nodeAt ancestorId machine)
               >>= ascend
 
-    declarationEntries expressionValue = case expressionValue of
-      AtlasMap entries -> Just entries
-      MapSequence entries -> Just entries
-      FunctionBody declarations _ -> Just (map DeclarationExpression declarations)
-      _ -> Nothing
+    declarationEntries (FunctionBody declarations _) =
+      Just (map DeclarationExpression declarations)
+    declarationEntries expressionValue = ungroupedSequenceEntries expressionValue
 
     isDeclarationSlot parent cursor = case declarationEntries parent of
       Just entries -> cursor < length entries
@@ -1051,6 +1111,11 @@ finalizedChildRequired parent cursor = case parent of
   ScopedExpression {} -> cursor == 0
   _ -> False
 
+ungroupedSequenceEntries :: Expression -> Maybe [Expression]
+ungroupedSequenceEntries (AtlasMap entries) = Just entries
+ungroupedSequenceEntries (MapSequence entries) = Just entries
+ungroupedSequenceEntries _ = Nothing
+
 -- | Child traversal has already finalized every member, so the scheduler can
 -- construct the few container shapes whose identity depends on those final
 -- children. This is deliberately local to node finalization: callers do not
@@ -1064,8 +1129,5 @@ finalizeOrdinaryShape expressionValue = case expressionValue of
   MapExpansion left right -> expansionFrom left right
   _ -> expressionValue
   where
-    sequenceMembers member = case member of
-      SyntaxBoundary child -> [child]
-      AtlasMap children -> children
-      MapSequence children -> children
-      _ -> [member]
+    sequenceMembers (SyntaxBoundary child) = [child]
+    sequenceMembers member = maybe [member] id (ungroupedSequenceEntries member)

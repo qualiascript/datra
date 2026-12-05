@@ -1826,7 +1826,7 @@ testDeclarationDescriptorIsNotAName = do
   assertEqual "the family has a descriptor for each declaration" (Right (finiteOrdinal 2))
     (Types.namedMapOrderType view)
   assertEqual "the named view excludes the rendered descriptor" (Right False)
-    (Types.namedMapContainsName view descriptor)
+    (maybe False (const True) <$> Types.namedMapMemberByName view descriptor)
   let evaluated = declaration
         { dependentDeclarationBindingImplementation =
             EvaluatedDependentDeclarationImplementation

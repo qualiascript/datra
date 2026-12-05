@@ -14,8 +14,17 @@ module Evaluation.FunctionArguments
 
 import DatraLanguage.AST
 import DatraLanguage.Identifier (isPrivateIdentifier)
-import DatraTypes.FunctionType (GenericBinder (..), genericBinders, genericLiteralNames)
-import Data.Foldable (traverse_)
+import DatraTypes.FunctionType
+  ( GenericBinder (..)
+  , PreparedFunctionDomain (..)
+  , PreparedFunctionDomainKind (..)
+  , PreparedFunctionDomainMember (..)
+  , genericBinders
+  , genericLiteralNames
+  )
+import Data.Foldable (toList, traverse_)
+import Data.List (find)
+import Data.List.NonEmpty qualified as NonEmpty
 import Evaluation.Error
   ( FunctionFailure (..)
   , InterpretingError (..)
@@ -30,94 +39,66 @@ compileParameters
   -> Expression
   -> Either InterpretingError ArgumentSchema
 compileParameters evaluate expressionValue =
-  compileParametersWithGenerics [] evaluate expressionValue expressionValue
+  compileParametersWithGenerics evaluate
+    (PreparedFunctionDomain PreparedScalarFunctionDomain
+      [PreparedOrdinaryFunctionDomainMember expressionValue])
 
 compileParametersWithGenerics
-  :: [GenericBinder Expression]
-  -> (Expression -> Either InterpretingError InterpretedValue)
-  -> Expression
-  -> Expression
+  :: (Expression -> Either InterpretingError InterpretedValue)
+  -> PreparedFunctionDomain (GenericBinder Expression, InterpretedValue)
   -> Either InterpretingError ArgumentSchema
-compileParametersWithGenerics generics evaluate written static =
-  compileWith False written static
+compileParametersWithGenerics evaluate domain =
+  case preparedFunctionDomainKind domain of
+    PreparedArgumentFunctionDomain -> do
+      traverse_ validateArgumentativeMember members
+      unorderedArgumentSchema <$> traverse (compileMember False) members
+    PreparedScalarFunctionDomain
+      | [PreparedOrdinaryFunctionDomainMember expressionValue] <- members ->
+          compileWith False expressionValue
+    _ -> orderedArgumentSchema 2 <$> traverse (compileMember True) members
   where
-    inferenceBoundary = case written of
-      ArgumentativeMap _ -> True
-      _ -> False
-    compileWith allowPrivateOptional writtenValue staticValue =
-      case staticValue of
+    members = preparedFunctionDomainMembers domain
+    generics = map fst (toList domain)
+    inferenceBoundary = preparedFunctionDomainKind domain == PreparedArgumentFunctionDomain
+
+    compileMember allowPrivateOptional member = case member of
+      PreparedGenericFunctionDomainMember (binder, bound) ->
+        pure (genericArgumentSlotSchema (genericArgumentBinder binder
+          (genericArgumentOptional (genericBinderArgument binder) || not inferenceBoundary)) bound)
+      PreparedOrdinaryFunctionDomainMember expressionValue ->
+        compileWith allowPrivateOptional expressionValue
+
+    compileWith allowPrivateOptional writtenValue =
+      case writtenValue of
         parameter
           | Just (name, annotation, given) <- namedParameter parameter ->
-          case genericByName name of
-            Just (binder, optional) -> do
-              annotationValue <- evaluate annotation
-              pure (genericArgumentSlotSchema
-                (genericDescriptor binder name optional) annotationValue)
-            Nothing ->
-              genericEvidenceArgumentSchema (genericReferences writtenValue)
-                <$> parameterSlot (Just name) False annotation given
+              withEvidence <$> parameterSlot (Just name) False annotation given
         optional
           | Just (operation, _) <- optionalIdentifierExpression optional
           , Just (name, annotation, given) <- namedParameter operation -> do
               validateOptionalName allowPrivateOptional name True
-              case genericByName name of
-                Just (binder, genericOptional) -> do
-                  annotationValue <- evaluate annotation
-                  pure (genericArgumentSlotSchema
-                    (genericDescriptor binder name genericOptional)
-                    annotationValue)
-                Nothing ->
-                  genericEvidenceArgumentSchema (genericReferences writtenValue)
-                    <$> parameterSlot (Just name) True annotation given
-        AtlasMap staticMembers
-          | AtlasMap writtenMembers <- writtenValue -> do
-              paired <- alignMembers writtenMembers staticMembers
-              orderedArgumentSchema 2
-                <$> traverse (uncurry (compileWith True)) paired
-        MapSequence staticMembers
-          | MapSequence writtenMembers <- writtenValue -> do
-              paired <- alignMembers writtenMembers staticMembers
-              orderedArgumentSchema 2
-                <$> traverse (uncurry (compileWith True)) paired
-        ArgumentativeMap staticMembers
-          | ArgumentativeMap writtenMembers <- writtenValue -> do
-              paired <- alignMembers writtenMembers staticMembers
-              traverse_ validateArgumentativeMapName writtenMembers
-              unorderedArgumentSchema
-                <$> traverse (uncurry (compileWith False)) paired
+              withEvidence <$> parameterSlot (Just name) True annotation given
+        AtlasMap entries -> orderedArgumentSchema 2 <$> traverse (compileWith True) entries
+        MapSequence entries -> orderedArgumentSchema 2 <$> traverse (compileWith True) entries
+        ArgumentativeMap entries -> do
+          traverse_ validateArgumentativeMapName entries
+          unorderedArgumentSchema <$> traverse (compileWith False) entries
         _ -> do
-          annotation <- evaluate staticValue
-          pure (genericEvidenceArgumentSchema (genericReferences writtenValue)
-            (argumentSchemaFromValue annotation))
-    alignMembers [] [] = Right []
-    alignMembers
-        (writtenMember : remainingWritten)
-        (staticMember : remainingStatic) =
-      ((writtenMember, staticMember) :) <$>
-        alignMembers remainingWritten remainingStatic
-    alignMembers _ _ = Left (OverloadError OverloadNoMatch)
-    genericByName target = findGeneric generics
+          annotation <- evaluate writtenValue
+          pure (withEvidence (argumentSchemaFromValue annotation))
       where
-        findGeneric [] = Nothing
-        findGeneric (binder : remaining)
-          | SimpleIdentifierString target `elem` genericBinderNames binder =
-              Just (binder, genericArgumentOptional argument)
-          | otherwise = findGeneric remaining
-          where
-            argument = genericBinderArgument binder
-    genericDescriptor binder _ optional = genericArgumentBinder binder
-      (optional || not inferenceBoundary)
+        withEvidence = genericEvidenceArgumentSchema (genericReferences writtenValue)
     genericReferences expressionValue = nubBinderIds (go expressionValue)
       where
         go = visit []
         visit shadowed current = case current of
           IdentifierReference name
-            | name `notElem` shadowed -> maybe [] (pure . genericBinderPosition . fst)
-                (genericByName (simpleIdentifierStringText name))
-          FunctionTypeExpression domain codomain ->
-            let nested = concatMap genericLiteralNames (genericBinders domain)
+            | name `notElem` shadowed -> maybe [] (pure . genericBinderPosition)
+                (find (elem name . genericBinderNames) generics)
+          FunctionTypeExpression nestedDomain nestedCodomain ->
+            let nested = concatMap genericLiteralNames (genericBinders nestedDomain)
                 local = nested <> shadowed
-            in visit local domain <> visit local codomain
+            in visit local nestedDomain <> visit local nestedCodomain
           _ -> concatMap (visit shadowed) (expressionChildren current)
         nubBinderIds [] = []
         nubBinderIds (binderId : remaining) =
@@ -126,6 +107,13 @@ compileParametersWithGenerics generics evaluate written static =
       | optional && not allowPrivate && isPrivateIdentifier name =
           Left (PrivateParameterCannotBeOptional name)
       | otherwise = Right ()
+    validateArgumentativeMember member = case member of
+      PreparedGenericFunctionDomainMember (binder, _) ->
+        validateOptionalName False
+          (simpleIdentifierStringText (NonEmpty.head (genericBinderNames binder)))
+          (genericArgumentOptional (genericBinderArgument binder))
+      PreparedOrdinaryFunctionDomainMember expressionValue ->
+        validateArgumentativeMapName expressionValue
     validateArgumentativeMapName member =
       case member of
         optional

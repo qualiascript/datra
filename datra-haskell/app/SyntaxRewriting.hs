@@ -8,6 +8,7 @@ module SyntaxRewriting
   , rewriteResourceSyntaxLocated
   ) where
 import Data.Bifunctor qualified as Bifunctor
+import Data.List (nub)
 import DatraLanguage.AST
 import DatraLanguage.Diagnostics.Application
   ( CandidateRejectionReason (..)
@@ -22,12 +23,15 @@ import DatraTypes
   , FunctionFailure (NoApplicableFunctionAlternative)
   , InterpretedValue
   , InterpretingError (..)
+  , SyntaxCategory (DeclarationAST)
   , argumentSchemaBindings
   , argumentSchemaFromValue
   , decideValueSubfederation
+  , interpretedDatraType
+  , syntaxCategoryTypeValue
   )
 import DatraTypes.Scope
-  ( Scope )
+  ( Scope, scopedDeclarationOccurrence )
 import Evaluation.Declaration (DeclarationCapture (..), SyntaxEvaluator (..))
 import Evaluation.Scope
   ( ScopedDependentDeclarationBranch
@@ -37,10 +41,13 @@ import Evaluation.Scope
   , scopedDependentDeclarationBranchValue
   , scopedDependentDeclarationBranchProvider
   , scopedDependentDeclarationFamilyScope
+  , scopedDependentDeclarationValue
   )
 import Evaluation.Scope.DependentDeclarations
-  ( admitDeclarationNames
+  ( DeclarationPublication (publicationOccurrence)
+  , admitDeclarationNames
   , openDeclarationProvider
+  , publishedDeclarations
   )
 import StringInterpolation
   ( DependentSlot (..)
@@ -50,7 +57,8 @@ import StringInterpolation
   )
 import StringInterpolation.Matching (MatchedCapture (..))
 import SyntaxRewriting.Types
-  ( CandidateRejection
+  ( BlockedDeclarationPublication (..)
+  , CandidateRejection
   , CandidateBlocker (..)
   , CandidateDecision (..)
   , CandidateObservationRole (..)
@@ -59,6 +67,7 @@ import SyntaxRewriting.Types
   , candidateTypingExpectedAt
   , candidateTypingCaptureIsStructural
   , RewriteResult (..)
+  , RewriteDeclarationEffect (..)
   , SemanticObservation (..)
   , SyntaxObservationRequest (..)
   , MissingDeclaration (..)
@@ -144,8 +153,7 @@ runStructuralCandidates evaluate sourceSpan environment source =
       , stackDecideCandidate = decideCandidate
       , stackFinalizeOrdinary = finalizeOrdinary
       , stackOpenScopedSource = openFinalizedScopedSource (observeSyntaxExpression evaluate)
-      , stackAdmitDeclarations = Bifunctor.first DeclarationAdmissionFailure
-          . admitDeclarationNames (\scope -> observeSyntaxTarget evaluate scope scope)
+      , stackAdmitDeclarations = admitRewrittenDeclarations evaluate
       , stackRejectQualifiedSource = \provider rejections -> case rejections of
           [] -> ScopedSourceOpenFailed provider
             (FunctionEvaluationFailed NoApplicableFunctionAlternative)
@@ -163,7 +171,7 @@ runStructuralCandidates evaluate sourceSpan environment source =
             SemanticProved observed -> argumentSchemaBindings
               (argumentSchemaFromValue observed)
             _ -> []
-        , rewriteResultPublications = []
+        , rewriteResultDeclarationEffects = []
         , rewriteResultSelection = Nothing
         }
       where
@@ -256,6 +264,7 @@ runStructuralCandidates evaluate sourceSpan environment source =
           , candidateRejectionContext = context
           , candidateRejectionReason = reason
           , candidateRejectionCauses = []
+          , candidateRejectionBlockedPublication = Nothing
           }
     observeSemantic selectedEnvironment (ObserveSelectedBranch selected)
       | any (isDeclarationCaptureParameter selectedEnvironment . rewriteResultExpression)
@@ -306,6 +315,47 @@ openFinalizedScopedSource evaluate environment destination result =
       SemanticPublicationBlocked (MissingDeclaration name) -> Left (UnknownIdentifier name)
       SemanticNotRequested -> evaluate environment source
       SemanticRequiresInvocation -> evaluate environment source
+
+admitRewrittenDeclarations
+  :: SyntaxEvaluator -> Scope -> [RewriteDeclarationEffect] -> Either SyntaxRewriteFailure ()
+admitRewrittenDeclarations evaluate environment effects =
+  Bifunctor.first DeclarationAdmissionFailure
+    (admitDeclarationNames evaluateTarget (publishedDeclarations publications environment))
+  where
+    publications = [publication | DeclarationPublished publication <- effects]
+
+    evaluateTarget declaration index expression =
+      let captured = scopedDependentDeclarationFamilyScope declaration
+          result = observeSyntaxTarget evaluate captured captured index expression
+      in case result of
+          Left (UnknownIdentifier name) ->
+            case nub (precedingCauses (scopedDeclarationOccurrence declaration) name) of
+              [cause] -> Left cause
+              _ -> result
+          _ -> result
+
+    precedingCauses occurrence name =
+      [ blockedPublicationCause blocked
+      | DeclarationPublicationBlocked blocked <- takeWhile (precedes occurrence) effects
+      , blockedPublicationInputName blocked == SimpleIdentifierString name
+      , expectsDeclarationResult (blockedPublicationBranch blocked)
+      ]
+    precedes occurrence (DeclarationPublished publication) = publicationOccurrence publication /= occurrence
+    precedes _ (DeclarationPublicationBlocked _) = True
+
+    -- A declaration operand can also be passed to an ordinary consumer.
+    -- Attribute a publication failure only when the selected source branch
+    -- declares a declaration-to-declaration contract in its lexical scope.
+    expectsDeclarationResult branch = case
+        scopedDependentDeclarationValue owner >>= attachedFunctionSignature . dependentDeclarationImplementation of
+      Just (domain, codomain) -> isDeclarationType 0 domain && isDeclarationType 1 codomain
+      Nothing -> False
+      where
+        owner = scopedDependentDeclarationBranchDeclaration branch
+        captured = scopedDependentDeclarationFamilyScope owner
+        isDeclarationType index expression = case observeSyntaxTarget evaluate captured captured index expression of
+          Right value -> interpretedDatraType value == interpretedDatraType (syntaxCategoryTypeValue DeclarationAST)
+          Left _ -> False
 
 syntaxRejectionFailure :: [CandidateRejection] -> SyntaxRewriteFailure
 syntaxRejectionFailure =

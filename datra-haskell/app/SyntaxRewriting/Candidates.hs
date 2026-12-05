@@ -39,6 +39,7 @@ import SyntaxRewriting.Types
   , initialCandidateContinuation
   , completeCandidateContinuation
   , RewriteResult (..)
+  , RewriteDeclarationEffect (DeclarationPublished)
   , SemanticObservation (..)
   , StructuralCandidate (..)
   )
@@ -151,7 +152,7 @@ advanceCandidateFrameWith prepareCapture expectedHole candidate =
       where
         result = candidateCaptureObservationResult observation
         nextContinuation = completeCandidateContinuation
-          (rewriteResultPublications result)
+          [publication | DeclarationPublished publication <- rewriteResultDeclarationEffects result]
           (if structural then [] else rewriteResultNamedBindings result)
           (candidateFrameContinuation frame)
 
@@ -166,6 +167,7 @@ advanceCandidateFrameWith prepareCapture expectedHole candidate =
         , candidateRejectionContext = candidateFrameTypingContext frame
         , candidateRejectionReason = reason
         , candidateRejectionCauses = []
+        , candidateRejectionBlockedPublication = Nothing
         }
       where
         captures = structuralCandidateCaptures candidate

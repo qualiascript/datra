@@ -124,7 +124,6 @@ module DatraTypes
   , namedMapOrdinalOrderType
   , namedMapOrdinalMemberAt
   , namedMapMemberByName
-  , namedMapContainsName
   , namedMapViewForValue
   , appendNamedMapViews
   , appendNamedMapOrdinals
@@ -645,7 +644,6 @@ import Evaluation.Value
   , namedMapOrdinalOrderType
   , namedMapOrdinalMemberAt
   , namedMapMemberByName
-  , namedMapContainsName
   , namedMapViewForValue
   , appendNamedMapViews
   , appendNamedMapOrdinals
@@ -875,7 +873,6 @@ specifyDependentSumElement source target =
         else Just (viewFor nameValues (interpretedMap value))
 
     viewFor names values = namedMapView orderType memberAt memberByName
-      (fmap (maybe False (const True)) . memberByName)
       where
         orderType = ordinalOrderedValuesOrderType names
         memberAt position = case ordinalOrderedValueAt names position of

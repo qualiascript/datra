@@ -1,3 +1,4 @@
+{-# LANGUAGE DeriveTraversable #-}
 {-# LANGUAGE PatternSynonyms #-}
 
 -- | Function-type and generic normalization independent of concrete parsing.
@@ -11,7 +12,6 @@ module DatraTypes.FunctionType
   , PreparedFunctionDomain (..)
   , functionTypeIdentifiers
   , prepareFunctionDomain
-  , prepareFunctionDomainExpression
   , forwardGenericBoundReference
   , inferredFunction
   ) where
@@ -34,16 +34,16 @@ data PreparedFunctionDomainKind
   | PreparedScalarFunctionDomain
   deriving (Eq, Show)
 
-data PreparedFunctionDomainMember
-  = PreparedGenericFunctionDomainMember (GenericBinder Expression)
+data PreparedFunctionDomainMember generic
+  = PreparedGenericFunctionDomainMember generic
   | PreparedOrdinaryFunctionDomainMember Expression
-  deriving (Eq, Show)
+  deriving (Eq, Show, Functor, Foldable, Traversable)
 
-data PreparedFunctionDomain = PreparedFunctionDomain
+data PreparedFunctionDomain generic = PreparedFunctionDomain
   { preparedFunctionDomainKind :: PreparedFunctionDomainKind
-  , preparedFunctionDomainMembers :: [PreparedFunctionDomainMember]
+  , preparedFunctionDomainMembers :: [PreparedFunctionDomainMember generic]
   }
-  deriving (Eq, Show)
+  deriving (Eq, Show, Functor, Foldable, Traversable)
 
 -- | An entry in one prepared function domain. Its position associates
 -- argument evidence with this telescope during preparation and invocation.
@@ -115,59 +115,29 @@ functionTypeIdentifiers expressionValue =
     both left right =
       functionTypeIdentifiers left <> functionTypeIdentifiers right
 
--- | Materialize the domain order consumed by generic-aware matching. The
--- generic introduction remains at its written location while the telescope
--- entries themselves occupy the leading positions.
+-- | Keep the telescope in leading slots. A marker within an ordinary
+-- annotation denotes that binder's lexical witness.
 prepareFunctionDomain
   :: [GenericBinder Expression]
   -> Expression
-  -> PreparedFunctionDomain
+  -> PreparedFunctionDomain (GenericBinder Expression)
 prepareFunctionDomain generics domain =
   PreparedFunctionDomain kind
     (map PreparedGenericFunctionDomainMember generics
-      <> map PreparedOrdinaryFunctionDomainMember suffix)
+      <> map (PreparedOrdinaryFunctionDomainMember . lowerIntroduction) suffix)
   where
     (kind, suffix) = layout domain
     layout expressionValue =
       case expressionValue of
-        SyntaxBoundary value -> layout value
+        SyntaxBoundary value | not (null generics) -> layout value
         AtlasMap entries -> (PreparedOrderedFunctionDomain, entries)
         MapSequence entries -> (PreparedOrderedFunctionDomain, entries)
         ArgumentativeMap entries -> (PreparedArgumentFunctionDomain, entries)
         GenericIntroductionExpression introduction
-          | any (sameGenericName introduction) generics ->
+          | any ((== introduction) . genericBinderArgument) generics ->
               (PreparedScalarFunctionDomain, [])
         _ -> (PreparedScalarFunctionDomain, [expressionValue])
-    sameGenericName introduction binder =
-      genericArgumentName introduction
-        == genericArgumentName (genericBinderArgument binder)
-
--- | Materialize the identity-based generic telescope as ordinary named prefix
--- slots. The owning telescope retains polarity and identity; the prepared
--- domain needs only the existing identifier-slot representation.
-prepareFunctionDomainExpression
-  :: [GenericBinder Expression]
-  -> Expression
-  -> Expression
-prepareFunctionDomainExpression [] domain = domain
-prepareFunctionDomainExpression generics domain =
-  case prepareFunctionDomain generics domain of
-    PreparedFunctionDomain kind members ->
-      container kind (map lowerMember members)
-  where
-    container PreparedArgumentFunctionDomain = ArgumentativeMap
-    container PreparedOrderedFunctionDomain = AtlasMap
-    container PreparedScalarFunctionDomain = AtlasMap
-    lowerMember member =
-      case member of
-        PreparedGenericFunctionDomainMember binder ->
-          let argument = genericBinderArgument binder
-          in genericArgumentExpression argument
-            { genericArgumentName = literalIdentifierExpression
-                (NonEmpty.head (genericBinderNames binder)) }
-        PreparedOrdinaryFunctionDomainMember expressionValue ->
-          lowerIntroduction expressionValue
-
+    lowerIntroduction expressionValue | null generics = expressionValue
     lowerIntroduction expressionValue = case expressionValue of
       FunctionTypeExpression {} -> expressionValue
       FunctionBody {} -> expressionValue

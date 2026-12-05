@@ -6,6 +6,7 @@ import Datra.TestSupport
 import DatraTypes
   ( AtlasMapFederationRefutation
       (AtlasMapFederationSpecificationHasNoMatchingMember)
+  , EvaluatedFunction (functionDomain, functionCodomain)
   , FunctionFailure (..)
   , InterpretingError (..)
   , NameOverlap (..)
@@ -740,7 +741,37 @@ genericOverlapCase description source witness = HUnit.testCase description $ do
 nestedGenericConstructionTests :: TestTree
 nestedGenericConstructionTests =
   testGroup "nested generic construction without stdlib"
-    [ HUnit.testCase "outer invocation supplies the bound for a projected row" $
+    [ HUnit.testCase "a dependent signature has the same bounds alone and on its body" $ do
+        let dependentSignature = AST.FunctionTypeExpression
+              (AST.ArgumentativeMap
+                [ parameter "value" (identifier "Result")
+                , parameter "upper" (binder "Upper" AST.NaturalType)
+                , parameter "result" (binder "Result" (identifier "Upper"))
+                ])
+              (identifier "Result")
+            attached = AST.FunctionApplication dependentSignature
+              (AST.FunctionBody [] (identifier "value"))
+            refined = AST.MapSpecification attached dependentSignature
+            supplied = AST.ArgumentativeMap
+              [ parameter "Upper" (AST.EllipsisNatural 2)
+              , parameter "Result" (AST.EllipsisNatural 2)
+              , parameter "upper" (AST.EllipsisNatural 2)
+              , parameter "result" (AST.EllipsisNatural 2)
+              , parameter "value" (AST.EllipsisNatural 2)
+              ]
+            contract expression = do
+              value <- evaluate expression
+              function <- maybe (fail "expected a function signature") pure
+                (interpretedFunction value)
+              pure (interpretedSemanticResult (functionDomain function),
+                interpretedSemanticResult (functionCodomain function))
+        expected <- contract dependentSignature
+        mapM_ (\callable -> do
+          actual <- contract callable
+          assertEqual "the callable retains the standalone contract" expected actual
+          assertValue "2" (AST.FunctionApplication callable supplied))
+          [attached, refined]
+    , HUnit.testCase "outer invocation supplies the bound for a projected row" $
         case evaluateClosedExpression
           (AST.MapAccess (instantiate reference) (AST.EllipsisNatural 1)) of
           Left failure -> assertFailure (show failure)
@@ -767,8 +798,7 @@ nestedGenericConstructionTests =
             memberAt position = Right
               (naturalAtOrdinal position >>= (\index -> lookup index (zip [0 ..] members)))
             memberNamed name = Right (find ((== name) . namedMemberName) members)
-            rows = withNamedMapView (namedMapView (finiteOrdinal 3)
-              memberAt memberNamed (fmap (maybe False (const True)) . memberNamed)) bound
+            rows = withNamedMapView (namedMapView (finiteOrdinal 3) memberAt memberNamed) bound
             evaluateWithRows expression = either (fail . show) pure $
               evaluateClosedWithDeclarations [evaluatedDependentDeclaration "rows" rows] expression
             original = instantiateWith (identifier "rows") reference
@@ -831,8 +861,7 @@ nestedGenericConstructionTests =
                 memberAt pos = Right
                   (naturalAtOrdinal pos >>= (\index -> lookup index (zip [0 ..] members)))
                 named key = Right (find ((== key) . namedMemberName) members)
-                source = withNamedMapView (namedMapView (finiteOrdinal 3)
-                  memberAt named (fmap (maybe False (const True)) . named)) bound
+                source = withNamedMapView (namedMapView (finiteOrdinal 3) memberAt named) bound
                 filtered = AST.Conditional
                   (AST.Equality reference (AST.EllipsisNatural 1))
                   (AST.AtlasMap [])
@@ -860,6 +889,14 @@ nestedGenericConstructionTests =
     ]
   where
     identifier = AST.IdentifierReference . AST.SimpleIdentifierString
+    parameter name = AST.DependentArgument
+      (AST.literalIdentifierExpression (AST.SimpleIdentifierString name)) . Just
+    binder name bound = AST.GenericIntroductionExpression AST.GenericArgument
+      { AST.genericArgumentPolarity = AST.GenericProduct
+      , AST.genericArgumentName = AST.literalIdentifierExpression (AST.SimpleIdentifierString name)
+      , AST.genericArgumentOptional = False
+      , AST.genericArgumentBound = bound
+      }
     reference = identifier "entry"
     missing = identifier "missingRow"
     instantiate = instantiateWith (AST.ValuedNaturalRange 1 3)

@@ -74,7 +74,7 @@ data DeclarationNameCandidate = DeclarationNameCandidate
 -- name image in its original schema scope. The literal skeleton can exclude a
 -- collision before either schema is demanded.
 admitDeclarationNames
-  :: (Scope -> Natural -> Interpreter)
+  :: (ScopedDependentDeclaration -> Natural -> Interpreter)
   -> [ScopedDependentDeclaration]
   -> Either InterpretingError ()
 admitDeclarationNames evaluate = checkPairs . concatMap candidates
@@ -84,7 +84,7 @@ admitDeclarationNames evaluate = checkPairs . concatMap candidates
           (StringTemplate parts)
           (skeletonImage (NonEmpty.toList parts))
           (preparedDeclarationNameEvidence =<< prepareDependentDeclarationBranchWith
-            (evaluate (scopedDependentDeclarationFamilyScope declaration)) parts)
+            (evaluate declaration) parts)
       | parts <- scopedIdentifierBranches declaration
       ]
 

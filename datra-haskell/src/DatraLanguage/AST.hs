@@ -4,7 +4,6 @@ module DatraLanguage.AST
   ( SimpleIdentifierString (..)
   , GenericPolarity (..)
   , GenericArgument (..)
-  , genericArgumentExpression
   , StringTemplateInterpolation (..)
   , SymbolLiteral (..)
   , IdentifierExpression (..)
@@ -22,6 +21,7 @@ module DatraLanguage.AST
   , applicationFrom
   , pattern FunctionType
   , attachedFunctionImplementation
+  , attachedFunctionSignature
   , OperatorExpression (..)
   , toOperatorExpression
   , traverseExpressionChildren
@@ -81,14 +81,6 @@ mapGenericArgument visit argument = GenericArgument
   , genericArgumentOptional = genericArgumentOptional argument
   , genericArgumentBound = visit (genericArgumentBound argument)
   }
-
-genericArgumentExpression :: GenericArgument Expression -> Expression
-genericArgumentExpression argument =
-  constructDependentArgument
-    (genericArgumentName argument)
-    (genericArgumentOptional argument)
-    (Just (genericArgumentBound argument))
-    Nothing
 
 -- | A declaration is semantic block structure, not an expression which must
 -- later be recognized by inspecting modifier and assignment nodes.
@@ -332,17 +324,23 @@ pattern FunctionType domain codomain = FunctionTypeExpression domain codomain
 -- This is structural syntax information; inspecting it does not evaluate the
 -- function's domain or codomain.
 attachedFunctionImplementation :: Expression -> Maybe Expression
-attachedFunctionImplementation expression = case expression of
-  FunctionApplication signature implementation
-    | functionTypeSignature signature -> Just implementation
-  MapSpecification implementation signature
-    | functionTypeSignature signature -> Just implementation
+attachedFunctionImplementation = fmap snd . attachedFunction
+
+attachedFunctionSignature :: Expression -> Maybe (Expression, Expression)
+attachedFunctionSignature = fmap fst . attachedFunction
+
+attachedFunction :: Expression -> Maybe ((Expression, Expression), Expression)
+attachedFunction expression = case expression of
+  FunctionApplication signature implementation ->
+    (, implementation) <$> functionTypeSignature signature
+  MapSpecification implementation signature ->
+    (, implementation) <$> functionTypeSignature signature
   _ -> Nothing
   where
-    functionTypeSignature FunctionTypeExpression {} = True
+    functionTypeSignature (FunctionTypeExpression domain codomain) = Just (domain, codomain)
     functionTypeSignature (SyntaxBoundary inner) =
       functionTypeSignature inner
-    functionTypeSignature _ = False
+    functionTypeSignature _ = Nothing
 
 -- | View both a bare dependent argument and its specification-sugar form.
 -- Assignment does not add another dependent-argument AST case: @name := value@
