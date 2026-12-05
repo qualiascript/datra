@@ -2248,6 +2248,42 @@ testDependentCommentSyntax = do
       (ref "value")
       actual
     Left failure -> assertFailure (renderParseFailure failure)
+  assertSameRaw "an earlier opening parenthesis leaves the close inside the comment"
+    "(left\nright # ) ignored\nkept)" "(left\nright\nkept)"
+  assertSameRaw "each nested group uses the line of its own opener"
+    "(outer\n(inner # close the inner group) # ) inside the outer comment\nkept)"
+    "(outer\n(inner)\nkept)"
+  assertSameRaw "physical newlines in operator continuations still move the comment to another line"
+    "(2 +\n3 # ) ignored\n)" "(2 +\n3\n)"
+  assertSameRaw "an operator awaiting its operand ignores a later-line closing parenthesis in a comment"
+    "(\n2 + # ) ignored\n3\n)" "(\n2 +\n3\n)"
+  case parseRaw "(2 + # there is no right operand)\n3" of
+    Left _ -> pure ()
+    Right actual -> assertFailure ("an operator continued past its own group: " <> show actual)
+  assertSameRaw "an opener on the same line leaves its closer for the following operator"
+    "(left # stop here) + right" "(left) + right"
+  assertSameRaw "braces and brackets stay inside line comments"
+    "{item # } ignored\n}; entries[1 # ] ignored\n]" "{item\n}; entries[1\n]"
+  assertSameRaw "CRLF moves the comment to a new physical line"
+    "(left\r\nright # ) ignored\r\n)" "(left\r\nright\r\n)"
+  assertSameRaw "a root comment consumes a closing parenthesis at EOF"
+    "left # ) ignored" "left"
+  case parseRaw "(left\nright # ) ignored at EOF" of
+    Left _ -> pure ()
+    Right actual -> assertFailure ("a commented close ended the group: " <> show actual)
+  assertSameRaw "a multiline compound interpolation keeps a later-line closer in the comment"
+    "\"a%(\n2 # ) ignored\n)b\""
+    "\"a%(\n2\n)b\""
+  assertSameRaw "same-line interpolation resumes string text after its close"
+    "\"a%(2 # ignored)b\"" "\"a%(2)b\""
+  assertSameRaw "a quoted text comment stays in string mode to the closing quote"
+    "\"a# ) ignored\"" "\"a\""
+  where
+    parseRaw = fmap locatedValue . parseDatraRawLocatedWithSourceName testSourceName
+    assertSameRaw label commented uncommented = do
+      expected <- either (fail . renderParseFailure) pure (parseRaw uncommented)
+      actual <- either (fail . renderParseFailure) pure (parseRaw commented)
+      assertEqual label expected actual
 
 testSyntaxSeparatorElision :: IO ()
 testSyntaxSeparatorElision = do

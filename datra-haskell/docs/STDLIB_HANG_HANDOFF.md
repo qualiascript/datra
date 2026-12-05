@@ -636,16 +636,15 @@ argument and result contract.
   declaration. Use original token spans where the template contract admits
   lexical matching. Specify which region owns a split before allowing an
   AST capture to cross a token or grouping boundary.
-- Address the documented comment-delimiter issue in a separate parser edit.
-  `sourceComment` currently stops at an enclosing delimiter or at end of
-  line. The TODO and a test that expects `(123 #this is a comment)` to
-  close the expression disagree about ownership of the delimiter. Resolve that
-  contract explicitly before changing behavior. Include cases at newline and
-  EOF, after a continued operator, and in existing string and interpolation
-  modes. Comment contents must never be interpreted as active source by
-  accident.
-  [Parsing.hs](../app/Parsing.hs#L274) ·
-  [DatraParsingTests.hs](../test/DatraParsingTests.hs#L1208)
+- `sourceComment` consumes the rest of its line or stops at the closing
+  parenthesis of the group opened on that same line. The parser records the
+  immediate group's opening line, including compound interpolations, so
+  newlines consumed by `continuedOperator` count even when no AST `LineBreak`
+  survives. Braces and brackets use the line boundary. Quoted text retains
+  its own comment rule. Regressions cover nested groups, continued operands,
+  CRLF, EOF, and both string modes.
+  [Parsing.hs](../app/Parsing.hs) ·
+  [DatraParsingTests.hs](../test/DatraParsingTests.hs)
 
 ### 5. Give rewrite observations and captures one owner
 

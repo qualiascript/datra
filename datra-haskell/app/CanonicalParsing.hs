@@ -96,7 +96,7 @@ astString = astLexeme
     bareIdentifierToken <|> standardStringToken)
 
 astStringTemplateToken :: Parser Expression
-astStringTemplateToken = stringTemplateToken astExpression astAtom
+astStringTemplateToken = stringTemplateToken (const astExpression) astAtom
 
 astAtomicExpressionToken :: Parser Expression
 astAtomicExpressionToken =
