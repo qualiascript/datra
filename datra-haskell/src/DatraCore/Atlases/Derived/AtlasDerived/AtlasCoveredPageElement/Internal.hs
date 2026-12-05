@@ -487,15 +487,17 @@ withAtlasCoveredPageElement
 
 -- | Eliminate a validated payload while keeping its owner-specific evidence.
 -- ALIGN: ATLAS-COVERED-CERTIFIED-ELIM.
-{-@ withAtlasCoveredPageElementOf :: owner:Atlas a s d o f
+{-@ reflect withAtlasCoveredPageElementOf @-}
+{-@ withAtlasCoveredPageElementOf :: forall <p :: result -> Bool>. owner:Atlas a s d o f
       -> element:{CoveredPageElement a s d | coveredPageElementValid owner element}
       -> (forall object. source:{PageElement s object | cellTraceValid owner source
                 && SomePageElement source == coveredPageElementSource element}
            -> datum:{d object | atlasAcceptsDatum owner source datum}
            -> witness:{CoverageWitness a s d | coverageWitnessCovers owner source datum witness
-                && witness == atlasCoveredPageElementWitness element}
-           -> result)
-      -> result @-}
+                && witness == atlasCoveredPageElementWitness element
+                && AtlasCoveredPageElement source datum witness == element}
+           -> result<p>)
+      -> result<p> @-}
 withAtlasCoveredPageElementOf :: Atlas a s d o f -> CoveredPageElement a s d
   -> (forall object. PageElement s object -> d object -> CoverageWitness a s d -> result) -> result
 withAtlasCoveredPageElementOf _ (AtlasCoveredPageElement source datum witness) useCovered =

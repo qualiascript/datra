@@ -1,9 +1,12 @@
 {-# LANGUAGE CPP #-}
 {-# LANGUAGE GADTs #-}
+{-# LANGUAGE RankNTypes #-}
 {-# LANGUAGE RoleAnnotations #-}
 {-# LANGUAGE TypeFamilies #-}
 #include "../../../../LiquidPlugin.h"
 {-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--ple" @-}
+{-@ LIQUID "--higherorder" @-}
 
 -- | Hidden implementation of the category of Atlas transposals.
 --
@@ -14,15 +17,29 @@ module AtlasTransposal.Internal
   ( AtlasTransposal
   , AtlasTransposalElement
   , atlasTransposalElement
+  , atlasTransposalElementValid
   , withAtlasTransposalElement
   , atlasTransposalElementLT
+  , atlasTransposalOrderAgrees
   , atlasTransposal
-  , atlasTransposalHom
+  , atlasTransposalHom, atlasTransposalHomOwned, atlasTransposalHomObjects, identityAtlasTransposalHomObject
+  , atlasTransposalSourceValid
+  , atlasTransposalPathValid, atlasTransposalPathSource
+  , atlasTransposalSourceOwner, atlasTransposalTargetOwner
+  , atlasHomSourceOwner, atlasHomTargetOwner
+  , atlasHomSourceAgrees, atlasHomTargetAgrees, atlasHomMiddleValid, atlasHomNextSourceValid
+  , atlasHomTargetWitness
+  , atlasTransposalTargetWitness, atlasTransposalMapValid
+  , atlasTransposalOwnedPath, atlasTransposalComposeOwned
+  , atlasHomSourceValid, atlasHomTargetValid, mapAtlasHomObject
   , mapAtlasTransposalObject
   , atlasTransposalPreimage
   , atlasTransposalLeftInverse
   , identityAtlasTransposal
+  , identityAtlasTransposalRetains
   , composeAtlasTransposals
+  , atlasTransposalLeftIdentity, atlasTransposalRightIdentity, atlasTransposalAssociativity
+  , composeAtlasTransposalsRetains
   , atlasTransposalPagination
   , mapAtlasTransposalElement
   , mapAtlasTransposalArrow
@@ -32,78 +49,92 @@ module AtlasTransposal.Internal
 import Atlas
   ( AtlasHom
   , AtlasMorphismImage
+  , materializedImageSource, materializedImageSourceOwner, materializedImageTargetOwner
+  , AtlasObjectAtlasScope
   , AtlasObjectCellData
   , AtlasObjectPaginationScope
   , AtlasWitness
   , atlasHomPagination
-  , identityAtlasHom
   , mapAtlasHomArrow
   , mapAtlasHomData
   , mapAtlasHomElement
   )
-import Control.Category (Category (..))
-import DomanialInsertion
-  ( DomanialInsertion
-  , applyInsertion
-  , composeInsertions
-  , domanialInsertion
-  , identityInsertion
-  , insertionLeftInverse
-  , preimage
-  )
+import AtlasTransposal.Primitive.Internal (primitiveAtlasTransposal)
+import AtlasTransposal.Syntax.Internal
+  ( AtlasTransposal
+  , atlasTransposalSourceOwner, atlasTransposalTargetOwner
+  , atlasTransposalTargetWitness, atlasTransposalComposeOwned
+  , atlasTransposalSourceValid, atlasTransposalPathValid, atlasTransposalPathSource
+  , mapAtlasTransposalObject, atlasTransposalPreimage
+  , atlasTransposalLeftInverse, identityAtlasTransposal, identityAtlasTransposalRetains
+  , composeAtlasTransposals, composeAtlasTransposalsRetains
+  , atlasTransposalLeftIdentity, atlasTransposalRightIdentity, atlasTransposalAssociativity
+  , atlasTransposalHom, atlasTransposalHomOwned, atlasTransposalHomObjects, identityAtlasTransposalHomObject )
+import qualified AtlasTransposal.Syntax.Internal as Syntax (atlasTransposalMapValid, atlasTransposalOwnedPath)
+import AtlasTransposal.Element.Internal
+  (AtlasTransposalElement, TransposalElementData (..))
+import AtlasTransposal.Element (transposalElementSource, transposalWitnessElementValid, transposalWitnessDomainsAgree)
+import Atlas.Materialization (sourceAtlasWitness, targetAtlasWitness, materializeAtlasHom, symbolicHomOwners)
+import Atlas.Witness (atlasWitnessOwner,
+  atlasWitnessElementValid, normalizeAtlasWitnessElement, atlasWitnessNormalizeValid)
+import AtlasTransposal.Action (transposalAction)
+import AtlasTransposal.Objects
+  ( transposalObjectsMap, withTransposalObjects, atlasHomWitnessObjectsAgree
+  , atlasHomTargetWitness, homTransposalObjects, homTransposalObjectsRetains
+  , atlasHomSourceOwner, atlasHomTargetOwner, atlasHomSourceValid, atlasHomTargetValid, mapAtlasHomObject )
 import DatraOrdinal (ordinalLT)
 import PageElements
   ( PageElement
   , PageElementArrow
-  , SomePageElement
   , pageElementPage
-  , pageElementPosition
-  , withPageElement
   )
 import Pagination (PaginationMorphism, SomePageElementArrow)
-import PageElements.Structure (positionAtPage)
-import Prelude hiding ((.), id)
+import PageElements.Structure (positionAtPage, SomePageElement (..))
 
--- | One object of the finite page-element category belonging to an Atlas.
---
--- The constructor is hidden. 'atlasTransposalElement' first applies the
--- Atlas's coherence map, so padded occurrences denote their genuine stored
--- representative. This is the carrier on which Lean's @F.Pa.obj@ is required
--- to be injective; it deliberately does not use the non-injective action on
--- the auxiliary padded spine.
-type role AtlasTransposalElement nominal
-data AtlasTransposalElement atlasObject where
-  AtlasTransposalElement
-    :: PageElement (AtlasObjectPaginationScope atlasObject) object
-    -> AtlasTransposalElement atlasObject
-
-instance Eq (AtlasTransposalElement atlasObject) where
-  AtlasTransposalElement left == AtlasTransposalElement right =
-    pageElementPage left == pageElementPage right
-      && pageElementPosition left == pageElementPosition right
-
-instance Show (AtlasTransposalElement atlasObject) where
-  showsPrec _ (AtlasTransposalElement element) =
-    showString "AtlasTransposalElement "
-      . shows (pageElementPage element, pageElementPosition element)
-
--- | Turn an occurrence on the padded spine into the corresponding genuine
--- Atlas element.
+-- | Normalize a raw occurrence against the actual witnessed Atlas. The raw
+-- result is retained even when the source lies outside that owner's domain.
 -- ALIGN: ATLAS-TRANSPOSE-ELEMENT-EQUIVALENCE.
+-- ALIGN: ATLAS-TRANSPOSAL-WITNESSED-ELEMENT.
+{-@ atlasTransposalElement :: witness:AtlasWitness atlasObject
+      -> source:PageElement (AtlasObjectPaginationScope atlasObject) object
+      -> {result:AtlasTransposalElement atlasObject |
+           transposalElementSource result == SomePageElement (normalizeAtlasWitnessElement witness source)
+           && (atlasWitnessElementValid witness source => atlasTransposalElementValid witness result)} @-}
 atlasTransposalElement
   :: AtlasWitness atlasObject
   -> PageElement (AtlasObjectPaginationScope atlasObject) object
   -> AtlasTransposalElement atlasObject
-atlasTransposalElement witness element =
-  withPageElement
-    (mapAtlasHomElement witness identityAtlasHom element)
-    AtlasTransposalElement
+atlasTransposalElement witness source =
+  atlasWitnessNormalizeValid witness source `seq`
+    AtlasTransposalElement (normalizeAtlasWitnessElement witness source)
+
+{-@ reflect atlasTransposalElementValid @-}
+atlasTransposalElementValid :: AtlasWitness atlasObject -> AtlasTransposalElement atlasObject -> Bool
+atlasTransposalElementValid witness element = transposalWitnessElementValid witness element
+
+-- | Preserve owning membership through an accepted native syntax tree.
+{-@ atlasTransposalMapValid :: witness:AtlasWitness source -> arrow:AtlasTransposal source target
+      -> element:{AtlasTransposalElement source |
+           atlasTransposalElementValid witness element && atlasTransposalPathValid arrow element}
+      -> {atlasTransposalElementValid (atlasTransposalTargetWitness witness arrow)
+           (mapAtlasTransposalObject arrow element)} @-}
+atlasTransposalMapValid :: AtlasWitness source -> AtlasTransposal source target -> AtlasTransposalElement source -> ()
+atlasTransposalMapValid witness arrow source = Syntax.atlasTransposalMapValid witness arrow source
+
+{-@ atlasTransposalOwnedPath :: witness:AtlasWitness source
+      -> arrow:{AtlasTransposal source target | atlasTransposalOwnersCompatible arrow
+           && (atlasTransposalSourceOwner arrow == Nothing
+                || atlasTransposalSourceOwner arrow == Just (atlasWitnessOwner witness))}
+      -> source:{AtlasTransposalElement source | atlasTransposalElementValid witness source}
+      -> {atlasTransposalPathValid arrow source} @-}
+atlasTransposalOwnedPath :: AtlasWitness source -> AtlasTransposal source target -> AtlasTransposalElement source -> ()
+atlasTransposalOwnedPath witness arrow source = Syntax.atlasTransposalOwnedPath witness arrow source
 
 -- | Eliminate the existential cell identity of an Atlas element.
 withAtlasTransposalElement
-  :: AtlasTransposalElement atlasObject
+  :: TransposalElementData a s d
   -> (forall object.
-        PageElement (AtlasObjectPaginationScope atlasObject) object
+        PageElement s object
         -> result)
   -> result
 withAtlasTransposalElement (AtlasTransposalElement element) useElement =
@@ -115,8 +146,8 @@ withAtlasTransposalElement (AtlasTransposalElement element) useElement =
 {-@ reflect atlasTransposalElementLT @-}
 -- ALIGN: ATLAS-ORDER-INTERPRETATION.
 atlasTransposalElementLT
-  :: AtlasTransposalElement atlasObject
-  -> AtlasTransposalElement atlasObject
+  :: TransposalElementData a s d
+  -> TransposalElementData a s d
   -> Bool
 atlasTransposalElementLT
     (AtlasTransposalElement left)
@@ -130,35 +161,76 @@ atlasTransposalElementLT
           ordinalLT leftPosition rightPosition
         _ -> False
 
--- | An arrow in the wide subcategory of Atlas transposals.
---
--- Besides the included Atlas arrow, an arrow stores a partial inverse to its
--- object action and a certificate that this inverse succeeds on every image.
--- The certificate is the constructive form of @Function.Injective F.Pa.obj@.
--- Keeping the constructor private ensures identities and composites cannot
--- enter the subcategory without their derived certificates.
-type role AtlasTransposal nominal nominal
-data AtlasTransposal source target = AtlasTransposal
-  (AtlasHom source target)
-  (DomanialInsertion
-    (AtlasTransposalElement source)
-    (AtlasTransposalElement target))
+-- | Changing the Atlas or datum carrier cannot change the order of the same
+-- complete page occurrences.
+-- ALIGN: ATLAS-TRANSPOSAL-ORDER-OCCURRENCES.
+{-@ atlasTransposalOrderAgrees :: left:TransposalElementData a s d
+      -> right:TransposalElementData a s d
+      -> mappedLeft:{TransposalElementData b s e |
+           transposalElementSource mappedLeft == transposalElementSource left}
+      -> mappedRight:{TransposalElementData b s e |
+           transposalElementSource mappedRight == transposalElementSource right}
+      -> {atlasTransposalElementLT left right == atlasTransposalElementLT mappedLeft mappedRight} @-}
+atlasTransposalOrderAgrees :: TransposalElementData a s d -> TransposalElementData a s d
+  -> TransposalElementData b s e -> TransposalElementData b s e -> ()
+atlasTransposalOrderAgrees (AtlasTransposalElement _) (AtlasTransposalElement _)
+    (AtlasTransposalElement _) (AtlasTransposalElement _) = ()
 
-{-@ reflect mapAtlasHomObject @-}
-mapAtlasHomObject
-  :: AtlasWitness source
-  -> AtlasHom source target
-  -> AtlasTransposalElement source
-  -> AtlasTransposalElement target
-mapAtlasHomObject sourceWitness hom
-    (AtlasTransposalElement sourceElement) =
-  withPageElement
-    (mapAtlasHomElement sourceWitness hom sourceElement)
-    AtlasTransposalElement
+-- | Transfer owning membership only after identifying the complete owners.
+-- ALIGN: ATLAS-TRANSPOSAL-WITNESSED-SOURCE.
+{-@ atlasHomSourceAgrees :: witness:AtlasWitness source
+      -> hom:{AtlasHom source target | atlasHomSourceOwner witness hom == atlasWitnessOwner witness}
+      -> element:AtlasTransposalElement source
+      -> {atlasTransposalElementValid witness element <=> atlasHomSourceValid witness hom element} @-}
+atlasHomSourceAgrees :: AtlasWitness source -> AtlasHom source target -> AtlasTransposalElement source -> ()
+atlasHomSourceAgrees witness hom _ =
+  transposalWitnessDomainsAgree witness (sourceAtlasWitness witness hom)
+
+-- | The materialized target domain is the witnessed middle domain.
+{-@ atlasHomTargetAgrees :: sourceWitness:AtlasWitness source -> hom:AtlasHom source target
+      -> targetWitness:{AtlasWitness target | atlasWitnessOwner targetWitness == atlasHomTargetOwner sourceWitness hom}
+      -> element:AtlasTransposalElement target
+      -> {atlasTransposalElementValid targetWitness element <=> atlasHomTargetValid sourceWitness hom element} @-}
+atlasHomTargetAgrees :: AtlasWitness source -> AtlasHom source target -> AtlasWitness target
+  -> AtlasTransposalElement target -> ()
+atlasHomTargetAgrees sourceWitness hom targetWitness _ =
+  transposalWitnessDomainsAgree targetWitness (targetAtlasWitness sourceWitness hom)
+
+-- | Propagate source membership across the actual middle allocation.
+-- ALIGN: ATLAS-TRANSPOSAL-MIDDLE-DOMAIN.
+{-@ atlasHomMiddleValid :: sourceWitness:AtlasWitness source
+      -> first:{AtlasHom source middle | HomCompatible sourceWitness first
+           && atlasHomSourceOwner sourceWitness first == atlasWitnessOwner sourceWitness}
+      -> middleWitness:{AtlasWitness middle | atlasWitnessOwner middleWitness == atlasHomTargetOwner sourceWitness first}
+      -> second:{AtlasHom middle target | atlasHomSourceOwner middleWitness second == atlasWitnessOwner middleWitness}
+      -> sourceElement:{AtlasTransposalElement source | atlasTransposalElementValid sourceWitness sourceElement}
+      -> {atlasHomSourceValid middleWitness second (mapAtlasHomObject sourceWitness first sourceElement)} @-}
+atlasHomMiddleValid :: AtlasWitness source -> AtlasHom source middle -> AtlasWitness middle -> AtlasHom middle target
+  -> AtlasTransposalElement source -> ()
+atlasHomMiddleValid sourceWitness first middleWitness second source =
+  atlasHomSourceAgrees sourceWitness first source `seq`
+  let middle = mapAtlasHomObject sourceWitness first source
+  in atlasHomTargetAgrees sourceWitness first middleWitness middle `seq`
+    atlasHomSourceAgrees middleWitness second middle
+
+-- | Obtain the middle witness from the first materialization itself.
+-- ALIGN: ATLAS-TRANSPOSAL-DERIVED-MIDDLE-DOMAIN.
+{-@ atlasHomNextSourceValid :: sourceWitness:AtlasWitness source
+      -> first:{AtlasHom source middle | HomCompatible sourceWitness first
+           && atlasHomSourceOwner sourceWitness first == atlasWitnessOwner sourceWitness}
+      -> second:{AtlasHom middle target |
+           atlasHomSourceOwner (atlasHomTargetWitness sourceWitness first) second == atlasHomTargetOwner sourceWitness first}
+      -> sourceElement:{AtlasTransposalElement source | atlasTransposalElementValid sourceWitness sourceElement}
+      -> {atlasHomSourceValid (atlasHomTargetWitness sourceWitness first) second
+           (mapAtlasHomObject sourceWitness first sourceElement)} @-}
+atlasHomNextSourceValid :: AtlasWitness source -> AtlasHom source middle -> AtlasHom middle target
+  -> AtlasTransposalElement source -> ()
+atlasHomNextSourceValid sourceWitness first second source =
+  atlasHomMiddleValid sourceWitness first (atlasHomTargetWitness sourceWitness first) second source
 
 -- | Restrict an Atlas arrow to a transposal.
 --
--- The final argument must certify, for every @sourceElement@, that
+-- The final argument certifies, for every accepted @sourceElement@, that
 --
 -- @
 -- preimage (mapAtlasTransposalObject result sourceElement)
@@ -170,91 +242,39 @@ mapAtlasHomObject sourceWitness hom
 {-@
 atlasTransposal
   :: sourceWitness:AtlasWitness source
-  -> hom:AtlasHom source target
-  -> objectPreimage:(AtlasTransposalElement target
-       -> Maybe (AtlasTransposalElement source))
-  -> (sourceElement:AtlasTransposalElement source
-       -> { proof:() |
-            objectPreimage
-              (mapAtlasHomObject sourceWitness hom sourceElement)
-              == Just sourceElement })
-  -> AtlasTransposal source target
+  -> hom:{AtlasHom source target | HomCompatible sourceWitness hom
+       && atlasHomSourceOwner sourceWitness hom == atlasWitnessOwner sourceWitness}
+  -> objectPreimage:(targetElement:AtlasTransposalElement target
+       -> Maybe ({sourceElement:AtlasTransposalElement source |
+            atlasHomTargetValid sourceWitness hom targetElement => atlasHomSourceValid sourceWitness hom sourceElement}))
+  -> (sourceElement:{AtlasTransposalElement source | atlasHomSourceValid sourceWitness hom sourceElement}
+       -> {objectPreimage (mapAtlasHomObject sourceWitness hom sourceElement) == Just sourceElement})
+  -> {result:AtlasTransposal source target |
+       atlasTransposalOwnersCompatible result
+       && atlasTransposalHom result == hom
+       && atlasTransposalSourceOwner result == Just (atlasWitnessOwner sourceWitness)
+       && atlasTransposalTargetOwner result == Just (atlasHomTargetOwner sourceWitness hom)
+       && atlasTransposalSourceValid result == atlasHomSourceValid sourceWitness hom
+       && atlasTransposalPathValid result == atlasHomSourceValid sourceWitness hom
+       && mapAtlasTransposalObject result == mapAtlasHomObject sourceWitness hom
+       && atlasTransposalPreimage result == objectPreimage}
 @-}
 -- ALIGN: ATLAS-TRANSPOSAL-INJECTIVITY.
+-- ALIGN: ATLAS-TRANSPOSAL-NATIVE-OWNERS.
 atlasTransposal
   :: AtlasWitness source
   -> AtlasHom source target
-  -> (AtlasTransposalElement target
-       -> Maybe (AtlasTransposalElement source))
+  -> (AtlasTransposalElement target -> Maybe (AtlasTransposalElement source))
   -> (AtlasTransposalElement source -> ())
   -> AtlasTransposal source target
 atlasTransposal sourceWitness hom objectPreimage leftInverse =
-  AtlasTransposal hom
-    (domanialInsertion
-      (mapAtlasHomObject sourceWitness hom)
-      objectPreimage
-      leftInverse)
-
--- | Forget the injectivity evidence. This is the inclusion
--- @AtlTrap ⟶ Atl@ from the Lean definition.
-atlasTransposalHom
-  :: AtlasTransposal source target
-  -> AtlasHom source target
-atlasTransposalHom (AtlasTransposal hom _) = hom
-
--- | Apply the injective object map on genuine Atlas elements.
-{-@ reflect mapAtlasTransposalObject @-}
-mapAtlasTransposalObject
-  :: AtlasTransposal source target
-  -> AtlasTransposalElement source
-  -> AtlasTransposalElement target
-mapAtlasTransposalObject (AtlasTransposal _ objectInsertion) =
-  applyInsertion objectInsertion
-
--- | Try to recover the source of an element under a transposal's object map.
-atlasTransposalPreimage
-  :: AtlasTransposal source target
-  -> AtlasTransposalElement target
-  -> Maybe (AtlasTransposalElement source)
-atlasTransposalPreimage (AtlasTransposal _ objectInsertion) =
-  preimage objectInsertion
-
--- | Invoke the stored or mechanically derived left-inverse certificate.
--- ALIGN: ATLAS-TRANSPOSAL-LEFT-INVERSE.
-atlasTransposalLeftInverse
-  :: AtlasTransposal source target
-  -> AtlasTransposalElement source
-  -> ()
-atlasTransposalLeftInverse (AtlasTransposal _ objectInsertion) =
-  insertionLeftInverse objectInsertion
-
--- | The identity Atlas arrow with its identity object preimage.
--- ALIGN: ATLAS-TRANSPOSAL-IDENTITY.
-identityAtlasTransposal :: AtlasTransposal object object
-identityAtlasTransposal =
-  AtlasTransposal identityAtlasHom identityInsertion
-
--- | Compose transposals in categorical order. Their partial preimages compose
--- in the reverse order, and the two left-inverse certificates establish the
--- certificate of the composite.
--- ALIGN: ATLAS-TRANSPOSAL-COMPOSITION.
-composeAtlasTransposals
-  :: AtlasTransposal middle target
-  -> AtlasTransposal source middle
-  -> AtlasTransposal source target
-composeAtlasTransposals second first =
-  AtlasTransposal
-    (atlasTransposalHom second . atlasTransposalHom first)
-    (composeInsertions secondInsertion firstInsertion)
-  where
-    AtlasTransposal _ secondInsertion = second
-    AtlasTransposal _ firstInsertion = first
-
--- | Atlas transposals form a category with all Atlas objects and only the
--- point-injective Atlas arrows.
-instance Category AtlasTransposal where
-  id = identityAtlasTransposal
-  (.) = composeAtlasTransposals
+  materializeAtlasHom sourceWitness hom `seq` symbolicHomOwners sourceWitness hom `seq`
+  let objects = homTransposalObjects sourceWitness hom
+  in homTransposalObjectsRetains sourceWitness hom `seq` withTransposalObjects objects $ \sourceOwner targetOwner _ ->
+    primitiveAtlasTransposal hom
+      (transposalAction sourceOwner targetOwner
+        (transposalObjectsMap objects) objectPreimage leftInverse)
+      (\witness source -> atlasHomWitnessObjectsAgree sourceWitness witness hom source)
 
 -- | Recover the underlying pagination morphism through the inclusion.
 atlasTransposalPagination
@@ -286,14 +306,34 @@ mapAtlasTransposalArrow sourceWitness transposal =
   mapAtlasHomArrow sourceWitness (atlasTransposalHom transposal)
 
 -- | Apply the included Atlas arrow to a cell and its dependent datum.
+-- ALIGN: ATLAS-TRANSPOSAL-DATA-IMAGE.
+-- ALIGN: ATLAS-TRANSPOSAL-DATA-IMAGE-EXACT.
+{-@ opaque-reflect mapAtlasTransposalData @-}
+{-@ mapAtlasTransposalData :: witness:AtlasWitness source
+      -> arrow:{AtlasTransposal source target | atlasTransposalOwnersCompatible arrow
+           && (atlasTransposalSourceOwner arrow == Nothing
+                || atlasTransposalSourceOwner arrow == Just (atlasWitnessOwner witness))}
+      -> occurrence:{PageElement (AtlasObjectPaginationScope source) object | atlasWitnessElementValid witness occurrence}
+      -> {image:AtlasMorphismImage (AtlasObjectAtlasScope source) (AtlasObjectAtlasScope target)
+           (AtlasObjectPaginationScope source) (AtlasObjectPaginationScope target)
+           (AtlasObjectCellData source) (AtlasObjectCellData target) object |
+           materializedImageSource image == occurrence
+           && materializedImageSourceOwner image == atlasWitnessOwner witness
+           && materializedImageTargetOwner image
+                == atlasWitnessOwner (atlasTransposalTargetWitness witness arrow)
+           && image == mapAtlasHomData witness (atlasTransposalHom arrow) occurrence} @-}
 mapAtlasTransposalData
   :: AtlasWitness source
   -> AtlasTransposal source target
   -> PageElement (AtlasObjectPaginationScope source) sourceObject
   -> AtlasMorphismImage
+       (AtlasObjectAtlasScope source)
+       (AtlasObjectAtlasScope target)
+       (AtlasObjectPaginationScope source)
        (AtlasObjectPaginationScope target)
        (AtlasObjectCellData source)
        (AtlasObjectCellData target)
        sourceObject
-mapAtlasTransposalData sourceWitness transposal =
-  mapAtlasHomData sourceWitness (atlasTransposalHom transposal)
+mapAtlasTransposalData sourceWitness transposal source =
+  atlasTransposalHomOwned sourceWitness transposal `seq`
+  mapAtlasHomData sourceWitness (atlasTransposalHom transposal) source

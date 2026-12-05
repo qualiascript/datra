@@ -16,13 +16,14 @@ module AtlasMerge.Internal
   , atlasMergeRightOrderedTransposal
   ) where
 
+import Atlas.Witness (AtlasObjectEquality (..))
 import Atlas
   ( Atlas
   , AtlasMappedObject
   , AtlasObject
   , AtlasObjectMap
   , atlasFolio
-  , atlasHom
+  , atlasHomFor
   , atlasMorphism
   , atlasMorphismAction
   , atlasObjectMap
@@ -262,7 +263,7 @@ atlasMergeLeftOrderedTransposal leftAtlas _ mergedAtlas =
   orderedAtlasTransposal transposal (\_ _ -> ())
   where
     hom =
-      atlasHom
+      atlasHomFor AtlasObjectEquality AtlasObjectEquality
         (atlasMorphism
           (atlasMorphismAction
             (atlasObjectMap :: AtlasObjectMap LeftAtlasMergeObjectMap)
@@ -306,7 +307,7 @@ atlasMergeRightOrderedTransposal leftAtlas rightAtlas mergedAtlas =
   orderedAtlasTransposal transposal (\_ _ -> ())
   where
     hom =
-      atlasHom
+      atlasHomFor AtlasObjectEquality AtlasObjectEquality
         (atlasMorphism
           (atlasMorphismAction
             (atlasObjectMap :: AtlasObjectMap RightAtlasMergeObjectMap)

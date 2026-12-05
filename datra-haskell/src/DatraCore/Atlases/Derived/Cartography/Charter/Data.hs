@@ -19,7 +19,6 @@ module Charter.Data
   , ChartedDatum
   , chartCellData
   , chartCounitInsertion
-  , chartMapInsertion
   , chartedCellDataValue
   , chartedDatumValid
   , chartedDatumValidNormalized
@@ -33,6 +32,7 @@ module Charter.Data
   , chartedDominion
   , chartedInsertion
   , chartedAction
+  , chartedNormalizedInsertionMap
   , chartedNormalizedIdentityLaw
   , chartedNormalizedCompositionLaw
   , chartedNormalizedCoherenceLaw
@@ -59,7 +59,7 @@ import AtlasCoveredPageElement
   , coverageRankCanonical, coverageRankCanonicalUnique, coverageRankWitness, coverageRankAlongArrow, coverageRankNormalized
   , atlasCoverageAt, coverageResultCovers, atlasCoveredPageElementAt, coverageRankCandidateExact )
 import Numeric.Natural (Natural)
-import Dominion (Dominion, dominion, rank, dominionCoherence)
+import Dominion (Dominion, dominion, rank, unrank, dominionCoherence)
 import DomanialInsertion.Core
   ( DomanialInsertion (..), domanialInsertion, insertionOn )
 import PageElements.Structure (PageElement, PageElementArrow, arrowSource, arrowTarget
@@ -187,20 +187,24 @@ chartedRankRoundTrip owner occurrence value =
     Just (datum, witness) ->
       chartedCellDataEqual owner occurrence value (chartCellData owner occurrence datum witness ())
 
+{-@ opaque-reflect unrank @-}
 {-@ dominionOn :: accepts:(a -> Bool)
       -> valueRank:({value:a | accepts value} -> Natural)
       -> valueAt:(Natural -> Maybe ({value:a | accepts value}))
       -> (value:{a | accepts value} -> {valueAt (valueRank value) == Just value})
-      -> Dominion ({value:a | accepts value}) @-}
+      -> {result:Dominion ({value:a | accepts value}) |
+           rank result == valueRank && unrank result == valueAt} @-}
 dominionOn :: (a -> Bool) -> (a -> Natural) -> (Natural -> Maybe a) -> (a -> ()) -> Dominion a
 dominionOn _ = dominion
 
 -- | The cached code is a rank on exactly the canonical covered carrier.
 -- ALIGN: CHARTER-DOMINION-ROUNDTRIP.
+-- ALIGN: CHARTER-DOMINION-FUNCTIONS.
 {-@ opaque-reflect chartedDominion @-}
 {-@ chartedDominion :: owner:Atlas a s d o f
       -> occurrence:{PageElement s object | cellTraceValid owner occurrence}
-      -> Dominion ({value:ChartedDatum a s d object | chartedDatumValid owner occurrence value}) @-}
+      -> {result:Dominion ({value:ChartedDatum a s d object | chartedDatumValid owner occurrence value}) |
+           rank result == chartedCellDataRank && unrank result == chartedUnrank owner occurrence} @-}
 chartedDominion :: Atlas a s d o f -> PageElement s object -> Dominion (ChartedDatum a s d object)
 chartedDominion owner occurrence =
   dominionOn (chartedDatumValid owner occurrence) chartedCellDataRank
@@ -236,93 +240,6 @@ chartCounitInsertion owner occurrence backward leftInverse =
   insertionOn (chartedDatumValid owner occurrence) (atlasAcceptsDatum owner occurrence)
     (chartedAcceptedValue owner occurrence) backward
     (\value -> chartedAcceptedValue owner occurrence value `seq` leftInverse value)
-
--- | Restrict a complete component to the canonical covered carriers.
--- ALIGN: CHARTER-MAP-INSERTION.
--- ALIGN: CHARTER-MAP-INVERSE.
-{-@ chartMapInsertion
-      :: sourceAtlas:Atlas sa ss sd so sf
-      -> source:{PageElement ss sourceObject | cellTraceValid sourceAtlas source}
-      -> targetAtlas:Atlas ta ts td to tf
-      -> target:{PageElement ts targetObject | cellTraceValid targetAtlas target}
-      -> original:DomanialInsertion
-           ({datum:sd sourceObject | atlasAcceptsDatum sourceAtlas source datum})
-           ({datum:td targetObject | atlasAcceptsDatum targetAtlas target datum})
-      -> forward:(value:{ChartedDatum sa ss sd sourceObject | chartedDatumValid sourceAtlas source value} ->
-           {result:ChartedDatum ta ts td targetObject | chartedDatumValid targetAtlas target result
-             && chartedCellDataValue result == applyInsertion original (chartedCellDataValue value)})
-      -> backward:({datum:sd sourceObject | atlasAcceptsDatum sourceAtlas source datum}
-           -> Maybe ({value:ChartedDatum sa ss sd sourceObject | chartedDatumValid sourceAtlas source value}))
-      -> (value:{ChartedDatum sa ss sd sourceObject | chartedDatumValid sourceAtlas source value}
-           -> {backward (chartedCellDataValue value) == Just value})
-      -> DomanialInsertion
-           ({value:ChartedDatum sa ss sd sourceObject | chartedDatumValid sourceAtlas source value})
-           ({value:ChartedDatum ta ts td targetObject | chartedDatumValid targetAtlas target value}) @-}
-chartMapInsertion
-  :: Atlas sa ss sd so sf -> PageElement ss sourceObject
-  -> Atlas ta ts td to tf -> PageElement ts targetObject
-  -> DomanialInsertion (sd sourceObject) (td targetObject)
-  -> (ChartedDatum sa ss sd sourceObject -> ChartedDatum ta ts td targetObject)
-  -> (sd sourceObject -> Maybe (ChartedDatum sa ss sd sourceObject))
-  -> (ChartedDatum sa ss sd sourceObject -> ())
-  -> DomanialInsertion (ChartedDatum sa ss sd sourceObject) (ChartedDatum ta ts td targetObject)
-chartMapInsertion sourceAtlas source targetAtlas target original forward backward leftInverse =
-  insertionOn (chartedDatumValid sourceAtlas source) (chartedDatumValid targetAtlas target) forward
-    (chartMapPreimage sourceAtlas source targetAtlas target original backward)
-    (chartMapRoundTrip sourceAtlas source targetAtlas target original forward backward leftInverse)
-
-{-@ reflect chartMapPreimage @-}
-{-@ chartMapPreimage
-      :: sourceAtlas:Atlas sa ss sd so sf
-      -> source:{PageElement ss sourceObject | cellTraceValid sourceAtlas source}
-      -> targetAtlas:Atlas ta ts td to tf
-      -> target:{PageElement ts targetObject | cellTraceValid targetAtlas target}
-      -> original:DomanialInsertion
-           ({datum:sd sourceObject | atlasAcceptsDatum sourceAtlas source datum})
-           ({datum:td targetObject | atlasAcceptsDatum targetAtlas target datum})
-      -> backward:({datum:sd sourceObject | atlasAcceptsDatum sourceAtlas source datum}
-           -> Maybe ({value:ChartedDatum sa ss sd sourceObject | chartedDatumValid sourceAtlas source value}))
-      -> value:{ChartedDatum ta ts td targetObject | chartedDatumValid targetAtlas target value}
-      -> Maybe ({result:ChartedDatum sa ss sd sourceObject | chartedDatumValid sourceAtlas source result}) @-}
-chartMapPreimage
-  :: Atlas sa ss sd so sf -> PageElement ss sourceObject
-  -> Atlas ta ts td to tf -> PageElement ts targetObject
-  -> DomanialInsertion (sd sourceObject) (td targetObject)
-  -> (sd sourceObject -> Maybe (ChartedDatum sa ss sd sourceObject))
-  -> ChartedDatum ta ts td targetObject -> Maybe (ChartedDatum sa ss sd sourceObject)
-chartMapPreimage _ _ _ _ original backward value =
-  case preimage original (chartedCellDataValue value) of
-    Nothing -> Nothing
-    Just candidate -> backward candidate
-
-{-@ chartMapRoundTrip
-      :: sourceAtlas:Atlas sa ss sd so sf
-      -> source:{PageElement ss sourceObject | cellTraceValid sourceAtlas source}
-      -> targetAtlas:Atlas ta ts td to tf
-      -> target:{PageElement ts targetObject | cellTraceValid targetAtlas target}
-      -> original:DomanialInsertion
-           ({datum:sd sourceObject | atlasAcceptsDatum sourceAtlas source datum})
-           ({datum:td targetObject | atlasAcceptsDatum targetAtlas target datum})
-      -> forward:(value:{ChartedDatum sa ss sd sourceObject | chartedDatumValid sourceAtlas source value} ->
-           {result:ChartedDatum ta ts td targetObject | chartedDatumValid targetAtlas target result
-             && chartedCellDataValue result == applyInsertion original (chartedCellDataValue value)})
-      -> backward:({datum:sd sourceObject | atlasAcceptsDatum sourceAtlas source datum}
-           -> Maybe ({value:ChartedDatum sa ss sd sourceObject | chartedDatumValid sourceAtlas source value}))
-      -> (value:{ChartedDatum sa ss sd sourceObject | chartedDatumValid sourceAtlas source value}
-           -> {backward (chartedCellDataValue value) == Just value})
-      -> value:{ChartedDatum sa ss sd sourceObject | chartedDatumValid sourceAtlas source value}
-      -> {chartMapPreimage sourceAtlas source targetAtlas target original backward (forward value) == Just value} @-}
-chartMapRoundTrip
-  :: Atlas sa ss sd so sf -> PageElement ss sourceObject
-  -> Atlas ta ts td to tf -> PageElement ts targetObject
-  -> DomanialInsertion (sd sourceObject) (td targetObject)
-  -> (ChartedDatum sa ss sd sourceObject -> ChartedDatum ta ts td targetObject)
-  -> (sd sourceObject -> Maybe (ChartedDatum sa ss sd sourceObject))
-  -> (ChartedDatum sa ss sd sourceObject -> ())
-  -> ChartedDatum sa ss sd sourceObject -> ()
-chartMapRoundTrip _ _ _ _ original forward _ leftInverse value =
-  forward value `seq`
-    insertionLeftInverse original (chartedCellDataValue value) `seq` leftInverse value
 
 -- | Transport an accepted charted datum and its certified code together.
 -- ALIGN: CHARTER-CELL-CACHE-TRANSPORT.

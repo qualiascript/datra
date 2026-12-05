@@ -1,3 +1,7 @@
+{-# LANGUAGE CPP #-}
+#include "../../../../LiquidPlugin.h"
+{-@ LIQUID "--reflection" @-}
+
 -- | Atlas transversal maps and their canonical inclusion into Atlas
 -- transversals.
 --

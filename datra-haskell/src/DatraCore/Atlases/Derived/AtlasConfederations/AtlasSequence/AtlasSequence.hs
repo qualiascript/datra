@@ -16,6 +16,7 @@ module AtlasSequence
   , atlasSequenceMemberOrderedTransposal
   ) where
 
+import Atlas.Witness (AtlasObjectEquality (..))
 import Atlas
   ( Atlas
   , AtlasMappedObject
@@ -25,7 +26,7 @@ import Atlas
   , atlasRestrictedDataAction
   , atlasMembership
   , atlasFolio
-  , atlasHom
+  , atlasHomFor
   , atlasMorphism
   , atlasMorphismAction
   , atlasObjectMap
@@ -319,7 +320,7 @@ atlasSequenceMemberOrderedTransposal
     memberList = toList members
 
     hom =
-      atlasHom
+      atlasHomFor AtlasObjectEquality AtlasObjectEquality
         (atlasMorphism
           (atlasMorphismAction
             (atlasObjectMap :: AtlasObjectMap AtlasSequenceObjectMap)
