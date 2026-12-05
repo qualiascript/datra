@@ -67,6 +67,7 @@ import DatraLanguage.AST
   , SimpleIdentifierString (..)
   , DeclarationBranchReference (..)
   , DeclarationBranchProvider (..)
+  , attachedFunctionSignature
   , literalIdentifierName
   , optionalIdentifierExpression
   )
@@ -148,7 +149,7 @@ invokeSelectedSyntax caller selected expressionValue captures =
     -- strict-import and protected-shadowing checks.
     _ -> syntaxExpressionType caller expressionValue
   where
-    invoke reference = invokeSelectedDeclarationApplication evalWithDeclarationSelf
+    invoke reference = invokeSelectedDeclarationApplication evalWithDeclarationOwner
         (childEvaluationIdentity 2 rootEvaluationIdentity) []
         caller (evaluateExpressionInScope caller) reference selected (map fst captures)
         (map (invocationCapture . snd) captures)
@@ -163,8 +164,8 @@ dependentDeclarationFamilyForScope
   -> DeclarationGroup
   -> DependentDeclarationFamily
 dependentDeclarationFamilyForScope resolving =
-  declarationFamily (selectDependentDeclarationMember evalWithDeclarationSelf resolving)
-    (dependentDeclarationProjections evalWithDeclarationSelf resolving)
+  declarationFamily (selectDependentDeclarationMember evalWithDeclarationOwner resolving)
+    (dependentDeclarationProjections evalWithDeclarationOwner resolving)
 
 -- | Project ordinary declaration bindings through the same complete-family
 -- machinery used by contextual @this@. Bootstrap hosts use this boundary so
@@ -236,10 +237,10 @@ evaluateWithExpressionAt = Block.evaluateWithExpressionAt
   evalInScopeWith executeExpressionBlockAt
 
 evalInScopeWith :: ScopedInterpreter
-evalInScopeWith = evalWithDeclarationSelf Nothing
+evalInScopeWith = evalWithDeclarationOwner Nothing
 
-evalWithDeclarationSelf :: Maybe DeclarationOccurrence -> ScopedInterpreter
-evalWithDeclarationSelf declarationSelf identity scope resolving expressionValue =
+evalWithDeclarationOwner :: DeclarationInterpreter
+evalWithDeclarationOwner owner identity scope resolving expressionValue =
   case expressionValue of
     EllipsisNatural value -> Right (naturalValue value)
     EllipsisLiteral -> Right (formulationValue 1)
@@ -256,11 +257,11 @@ evalWithDeclarationSelf declarationSelf identity scope resolving expressionValue
     MapSequence expressions ->
       interpretProtectedAtlasMap makeAtlasMap expressions
     SyntaxBoundary inner ->
-      evalWithDeclarationSelf declarationSelf identity scope resolving inner
+      evalWithDeclarationOwner owner identity scope resolving inner
     UnresolvedApplication expressions ->
-      interpret (applicationFrom expressions)
+      interpretOwnedAt 0 (applicationFrom expressions)
     ReverseMapSpecification target source ->
-      interpret (MapSpecification source target)
+      interpretOwnedAt 0 (MapSpecification source target)
     ReverseOverload supplied defaults ->
       interpret (Overload defaults supplied)
     ReverseSafeOverload supplied defaults ->
@@ -292,8 +293,8 @@ evalWithDeclarationSelf declarationSelf identity scope resolving expressionValue
     IntegerType -> integerTypeValue
     BooleanLiteral value -> Right (booleanValue value)
     BooleanType -> booleanTypeValue
-    EitherType left right -> binary eitherValue left right
-    OptionalType operand -> interpret operand >>= optionalValue
+    EitherType left right -> binaryWith interpretOwnedAt eitherValue left right
+    OptionalType operand -> interpretOwnedAt 0 operand >>= optionalValue
     MaybeThen optional branch -> do
       optionalResult <- interpret optional >>= unconsList
       runProtectedOperation protection [optionalResult] $ \actuals ->
@@ -392,20 +393,21 @@ evalWithDeclarationSelf declarationSelf identity scope resolving expressionValue
       constructFunction (Just (signature, codomain)) prepared
         bindings result
     FunctionApplication function argument -> do
-      callable <- interpret function
+      let supplied = interpretAt 1 argument
+      callable <- interpretSignatureWith 0 supplied function
       case dependentDeclarationBranchApplication callable of
         Just (InvokeNativeDeclarationBranch _ _) ->
           Left (FunctionEvaluationFailed NoApplicableFunctionAlternative)
-        _ -> interpret argument >>= applyDeclarationValue (childEvaluationIdentity 2 identity)
+        _ -> supplied >>= applyDeclarationValue (childEvaluationIdentity 2 identity)
           scope callable
     DeclarationBranchApplication reference captures ->
       withReferencedDeclarationBranch scope resolving reference $ \selected ->
-        invokeSelectedDeclarationApplication evalWithDeclarationSelf (childEvaluationIdentity 2 identity)
+        invokeSelectedDeclarationApplication evalWithDeclarationOwner (childEvaluationIdentity 2 identity)
           resolving scope interpret reference selected [] (map SourceCapture captures)
     DeclarationExpression _ -> Left OperationHasNoEffect
     DeclarationBranchExpression reference ->
       withReferencedDeclarationBranch scope resolving reference $ \selected ->
-        evaluateSelectedDeclarationBranch evalWithDeclarationSelf resolving reference selected []
+        evaluateSelectedDeclarationBranch evalWithDeclarationOwner resolving reference selected []
     LineBreak -> Left OperationHasNoEffect
     UnresolvedSyntaxLiteral _ -> Left OperationHasNoEffect
     ProviderQualifiedExpression _ _ -> Left OperationHasNoEffect
@@ -469,15 +471,17 @@ evalWithDeclarationSelf declarationSelf identity scope resolving expressionValue
             target <- interpretDependentArgumentName name actualSource
             specifyValues actualSource target
           _ -> Right neverValue
-    MapSpecification sourceOperand targetOperand ->
-      interpretSpecificationWith protection interpret sourceOperand targetOperand
+    MapSpecification sourceOperand targetOperand -> do
+      source <- interpretAt 0 sourceOperand
+      target <- interpretSignatureWith 1 (Right source) targetOperand
+      interpretSpecificationWith protection source target
     DependentArgument _ Nothing -> Left OperationHasNoEffect
     DependentArgument nameExpression (Just typeAnnotationExpression) -> do
       typeAnnotation <- interpret typeAnnotationExpression
       interpretDependentArgumentName nameExpression typeAnnotation
 
   where
-    selectLexicalMember = selectDependentDeclarationMember evalWithDeclarationSelf resolving
+    selectLexicalMember = selectDependentDeclarationMember evalWithDeclarationOwner resolving
     recursiveDeclaration = selectRecursiveDeclaration selectLexicalMember
     protection = scopeActivation scope
     interpret = interpretAt 0
@@ -485,9 +489,20 @@ evalWithDeclarationSelf declarationSelf identity scope resolving expressionValue
       (\body -> evaluateDeclarationScopeWithin body [])
       (selectClosureDeclaration selectLexicalMember)
       declarationSelf identity scope resolving
+    declarationSelf = do
+      declaration <- owner
+      scopedDeclarationOccurrence declaration <$ dependentDeclarationSingletonName declaration
     interpretAt occurrence = evalInScopeWith
       (childEvaluationIdentity occurrence identity)
       scope resolving
+    interpretOwnedAt occurrence = evalWithDeclarationOwner owner
+      (childEvaluationIdentity occurrence identity)
+      scope resolving
+    interpretSignatureWith occurrence seed signature
+      | Just _ <- attachedFunctionSignature expressionValue
+      , Just declaration <- owner = evalInScopeWith (childEvaluationIdentity occurrence identity)
+          scope (withDeclarationSeed (scopedDeclarationOccurrence declaration) seed resolving) signature
+      | otherwise = interpretAt occurrence signature
     interpretDependentArgumentName nameExpression typeAnnotation =
       case literalIdentifierName nameExpression of
         Just (SimpleIdentifierString identifierString) ->
@@ -520,9 +535,10 @@ evalWithDeclarationSelf declarationSelf identity scope resolving expressionValue
         case actuals of
           [actual] -> operation actual
           _ -> Right neverValue
-    binary operation left right = do
-      leftValue <- interpretAt 0 left
-      rightValue <- interpretAt 1 right
+    binary = binaryWith interpretAt
+    binaryWith evaluate operation left right = do
+      leftValue <- evaluate 0 left
+      rightValue <- evaluate 1 right
       runProtectedOperation protection [leftValue, rightValue] $ \actuals ->
         case actuals of
           [actualLeft, actualRight] -> operation actualLeft actualRight
@@ -654,18 +670,10 @@ withReferencedDeclarationBranch scope resolving reference consume =
 
 interpretSpecificationWith
   :: ScopeActivation
-  -> Interpreter
-  -> Expression
-  -> Expression
+  -> InterpretedValue
+  -> InterpretedValue
   -> Either InterpretingError InterpretedValue
-interpretSpecificationWith protection interpret sourceExpression targetExpression = do
-  source <- interpret sourceExpression
-  target <- interpret targetExpression
-  let operation = runProtectedOperation protection [source, target] $ \actuals ->
-        case actuals of
-          [actualSource, actualTarget] ->
-            specifyValues actualSource actualTarget
-          _ -> Right neverValue
+interpretSpecificationWith protection source target =
   case operation of
     Left
         (AtlasMapFederationOperationRefuted
@@ -688,6 +696,11 @@ interpretSpecificationWith protection interpret sourceExpression targetExpressio
             })
         Nothing -> operation
     result -> result
+  where
+    operation = runProtectedOperation protection [source, target] $ \actuals ->
+      case actuals of
+        [actualSource, actualTarget] -> specifyValues actualSource actualTarget
+        _ -> Right neverValue
 
 identifierValueMismatch
   :: (InterpretedValue -> Maybe (String, InterpretedValue))
@@ -739,4 +752,4 @@ identifierIntermediateValue value =
 
 -- | Demand a retained declaration through the recursive evaluator.
 evaluateScopedDeclarationValue :: ScopedDependentDeclaration -> String -> Either InterpretingError InterpretedValue
-evaluateScopedDeclarationValue = Declaration.evaluateScopedDeclarationValue evalWithDeclarationSelf
+evaluateScopedDeclarationValue = Declaration.evaluateScopedDeclarationValue evalWithDeclarationOwner

@@ -751,13 +751,13 @@ argument and result contract.
   [Closure.hs](../app/Evaluation/Closure.hs#L311) ·
   [Recursion.hs](../app/Evaluation/Expression/Recursion.hs#L41)
 - `selectDependentDeclarationMember` proves name membership first and
-  defers `evaluateDependentDeclarationMember`. The latter can use
-  `recursiveFunctionImplementation` for a fixed-point seed. Its raw attachment
-  and `EitherType` scan takes the first eligible implementation. Keep the seed
-  attached to the callable whose signature is being checked. Test recursive
-  signature construction and an overload whose selected alternative differs
-  from the first syntactic arm.
-  [Expression.hs](../app/Evaluation/Expression.hs#L1581)
+  defers `evaluateDependentDeclarationMember`. A recursive signature resolves
+  the implementation attached to its active `ResolutionKey` while that arm
+  is being prepared. Each overload arm checks its own codomain. The regression
+  invokes both arms through the evaluator and after canonical round trips.
+  [Evaluation.hs](../app/DatraTypes/Evaluation.hs) ·
+  [Expression.hs](../app/Evaluation/Expression.hs) ·
+  [ScopeTests.hs](../test/Datra/Interpreter/ScopeTests.hs)
 - `IdentifierNameRule` carries a literal name, a fixed evaluated federation,
   a host callback, or a source evaluator. Fixed federations and source rules
   proved closed over the supplied witness can establish structural identity.

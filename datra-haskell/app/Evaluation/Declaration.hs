@@ -27,16 +27,18 @@ import Data.List.NonEmpty qualified as NonEmpty
 import DatraLanguage.AST
   ( DeclarationBranchReference, DeclarationModifier (DeclarationVal), DependentDeclaration (..)
   , Expression (..), SimpleIdentifierString (..), StringTemplateInterpolation (..)
-  , attachedFunctionImplementation, literalIdentifierExpression, literalIdentifierName
+  , literalIdentifierExpression, literalIdentifierName
   )
 import DatraLanguage.DependentDeclaration
   ( dependentDeclaration, dependentDeclarationBranchTemplate
   , dependentDeclarationIsCanonicalValue )
 import DatraLanguage.ContextualDeclaration (ContextualRole (ContextualIt))
 import DatraTypes
-import DatraTypes.Evaluation (Interpreter, ResolutionKey (..), ResolutionStack, ScopedInterpreter)
+import DatraTypes.Evaluation
+  ( Interpreter, ResolutionKey (..), ResolutionStack, ScopedInterpreter
+  , beginDeclarationResolution, declarationSeed )
 import DatraTypes.Scope
-  ( DeclarationOccurrence, DependentDeclarationBinding (..)
+  ( DependentDeclarationBinding (..)
   , DependentDeclarationImplementation (..), Scope, ScopedDependentDeclaration (..), scopeActivation )
 import Evaluation.Closure (Resolver, closeExpressionBlockWith, closureResolver)
 import Evaluation.Expression.Map (buildAtlasMapFromValues)
@@ -48,7 +50,6 @@ import Evaluation.Scope
   , evaluatedDependentDeclaration
   , extendDependentDeclarations
   , scopeChildEvaluationIdentity
-  , dependentDeclarationSingletonName
   , scopedDependentDeclarationBranchDeclaration
   , scopedDependentDeclarationBranchValue
   , scopedDependentDeclarationEvaluatedImplementation
@@ -400,7 +401,7 @@ requireDisjointDeclarationNames providers decision =
     conflict witness = Left (OverlappingNames (NameOverlap witness (Just providers)))
 
 -- | Recursive evaluation with the lexical declaration self, when present.
-type DeclarationInterpreter = Maybe DeclarationOccurrence -> ScopedInterpreter
+type DeclarationInterpreter = Maybe ScopedDependentDeclaration -> ScopedInterpreter
 
 requireImplementedDeclaration
   :: DependentDeclaration Expression Expression
@@ -419,34 +420,6 @@ canonicalValueDeclarationName declaration
       literalIdentifierName (dependentDeclarationHead declaration)
   | otherwise = Nothing
 
-evaluateDeferredDeclarationWith
-  :: DeclarationInterpreter
-  -> ScopedDependentDeclaration
-  -> ResolutionStack
-  -> String
-  -> Expression
-  -> (Either InterpretingError InterpretedValue -> Either InterpretingError result)
-  -> (ResolutionStack -> Either InterpretingError result)
-  -> Either InterpretingError result
-evaluateDeferredDeclarationWith evaluate scoped resolving name expressionValue
-    seedResult continue
-  | resolutionKey `elem` resolving
-  , Just implementation <- recursiveFunctionImplementation expressionValue =
-      seedResult (selectSeed <$> evaluate (declarationFunctionSelf scoped)
-        (scopeChildEvaluationIdentity 0 captured)
-        captured resolving implementation)
-  | otherwise = continue (resolutionKey : resolving)
-  where
-    captured = scopedDependentDeclarationScope scoped
-    resolutionKey = ResolutionKey (scopedDeclarationOccurrence scoped) name
-    selectSeed seed = case interpretedFunctionBody seed of
-      Just function -> makeFunctionValue function
-      _ -> seed
-
-declarationFunctionSelf :: ScopedDependentDeclaration -> Maybe DeclarationOccurrence
-declarationFunctionSelf scoped =
-  scopedDeclarationOccurrence scoped <$ dependentDeclarationSingletonName scoped
-
 evaluateDeclarationDefinitionActive
   :: DeclarationInterpreter
   -> ScopedDependentDeclaration
@@ -456,7 +429,7 @@ evaluateDeclarationDefinitionActive
   -> Either InterpretingError InterpretedValue
 evaluateDeclarationDefinitionActive evaluate scoped captured resolving expressionValue =
   resolveInferredEitherAlias <$>
-    evaluate (declarationFunctionSelf scoped)
+    evaluate (Just scoped)
       (scopeChildEvaluationIdentity 1 captured)
       captured resolving expressionValue
 
@@ -466,29 +439,6 @@ resolveInferredEitherAlias value =
     Right underlying
       | interpretedValueKind underlying == EitherValueKind -> underlying
     _ -> value
-
--- A recursive let-bound function can be used while its public signature is
--- being assembled. The unrefined implementation is the fixed-point seed;
--- once the surrounding definition finishes, normal signature validation
--- replaces it with the fully typed function value.
-recursiveFunctionImplementation :: Expression -> Maybe Expression
-recursiveFunctionImplementation expressionValue =
-  case attachedFunctionImplementation expressionValue of
-    Just implementation
-      | not (sourceFunctionBody implementation) ->
-      Just implementation
-    _ -> case expressionValue of
-      DeclarationExpression declaration -> recursiveFunctionImplementation
-        (dependentDeclarationImplementation declaration)
-      EitherType left right ->
-        case recursiveFunctionImplementation left of
-          Just implementation -> Just implementation
-          Nothing -> recursiveFunctionImplementation right
-      OptionalType operand -> recursiveFunctionImplementation operand
-      _ -> Nothing
-  where
-    sourceFunctionBody FunctionBody {} = True
-    sourceFunctionBody _ = False
 
 invokeSelectedDeclarationApplication
   :: DeclarationInterpreter
@@ -694,7 +644,8 @@ selectDependentDeclarationMember evaluate resolving scoped admitted name =
     familyCaptured = scopedDependentDeclarationFamilyScope scoped
     sourceMember declaration = do
       requireImplementedDeclaration declaration
-      let active = ResolutionKey (scopedDeclarationOccurrence scoped) name : resolving
+      let key = ResolutionKey (scopedDeclarationOccurrence scoped) name
+          active = beginDeclarationResolution key resolving
       selected <- selectDeclarationName evaluate familyCaptured active admitted name
         (scopedIdentifierBranches scoped)
       pure (uncurry (evaluateSelection declaration) <$> selected)
@@ -770,19 +721,20 @@ evaluateDependentDeclarationMember
   -> [InterpretedValue]
   -> Either InterpretingError NamedMember
 evaluateDependentDeclarationMember evaluate scoped resolving declaration
-    evaluatedCaptures template name values =
-  evaluateDeferredDeclarationWith evaluate scoped resolving name implementation seedMember $ \active -> do
+    evaluatedCaptures template name values = case declarationSeed key resolving of
+  Just seed -> member . selectSeed <$> seed
+  Nothing -> do
     prepared <- prepareDependentSlotWitnesses evaluatedCaptures values
     payload <- evaluateDependentDeclarationPayload evaluate
-      scoped active implementation evaluatedCaptures
+      scoped (beginDeclarationResolution key resolving) implementation evaluatedCaptures
       (preparedDependentSlotValues prepared)
       (preparedDependentSlotBindings prepared) [] template
-    pure (NamedMember name
-      (applyCanonicalValueDeclaration declaration evaluatedCaptures payload))
+    pure (member payload)
   where
+    key = ResolutionKey (scopedDeclarationOccurrence scoped) name
     implementation = dependentDeclarationImplementation declaration
-    seedMember seed =
-      NamedMember name . applyCanonicalValueDeclaration declaration evaluatedCaptures <$> seed
+    member = NamedMember name . applyCanonicalValueDeclaration declaration evaluatedCaptures
+    selectSeed seed = maybe seed makeFunctionValue (interpretedFunctionBody seed)
 
 evaluateDependentDeclarationPayload
   :: DeclarationInterpreter

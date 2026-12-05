@@ -21,7 +21,6 @@ module DatraLanguage.AST
   , Expression (..)
   , applicationFrom
   , pattern FunctionType
-  , attachedFunctionImplementation
   , attachedFunctionSignature
   , OperatorExpression (..)
   , toOperatorExpression
@@ -328,21 +327,11 @@ data Expression
 pattern FunctionType :: Expression -> Expression -> Expression
 pattern FunctionType domain codomain = FunctionTypeExpression domain codomain
 
--- | The implementation attached by a function specification expression.
--- This is structural syntax information; inspecting it does not evaluate the
--- function's domain or codomain.
-attachedFunctionImplementation :: Expression -> Maybe Expression
-attachedFunctionImplementation = fmap snd . attachedFunction
-
+-- | The written domain and codomain of a function attachment.
 attachedFunctionSignature :: Expression -> Maybe (Expression, Expression)
-attachedFunctionSignature = fmap fst . attachedFunction
-
-attachedFunction :: Expression -> Maybe ((Expression, Expression), Expression)
-attachedFunction expression = case expression of
-  FunctionApplication signature implementation ->
-    (, implementation) <$> functionTypeSignature signature
-  MapSpecification implementation signature ->
-    (, implementation) <$> functionTypeSignature signature
+attachedFunctionSignature expression = case expression of
+  FunctionApplication signature _ -> functionTypeSignature signature
+  MapSpecification _ signature -> functionTypeSignature signature
   _ -> Nothing
   where
     functionTypeSignature (FunctionTypeExpression domain codomain) = Just (domain, codomain)

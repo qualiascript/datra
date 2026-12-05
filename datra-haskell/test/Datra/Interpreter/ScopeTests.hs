@@ -32,6 +32,7 @@ import DatraTypes
       )
   , anyTypeValue
   , decideClosedPublicResultContract
+  , identifierUnderlyingValue
   , interpretedSemanticResult
   , interpretedScopeProtection
   , interpretedInteger
@@ -56,6 +57,7 @@ import DatraTypes
 import DatraTypes.Evaluation
   ( BlockExecutionResult (..)
   )
+import DatraTypes.Lookup (lookupValueFieldName)
 import DatraTypes.Module
   ( ModuleImportMode (..)
   , PreparedModule (..)
@@ -73,6 +75,7 @@ import DatraLanguage.AST
   , StringTemplateInterpolation (..)
   , literalIdentifierExpression
   , literalIdentifierName
+  , simpleIdentifierStringText
   )
 import DatraLanguage.ContextualDeclaration
   ( ContextualRole (ContextualIt, ContextualThis)
@@ -837,9 +840,9 @@ declarationAdmissionTests = testGroup "block name admission"
       4
   , testCase "block closure captures the proved declaration behind a refuted template" $ do
       host <- either (fail . show) pure datraDeclaration
-      let scope = extendDependentDeclarations [host] (extendDependentDeclarations
-            (map sourceDependentDeclarationBinding
-              [fixedSuffix, refutedTemplate missingBody, binding [] "itemx" (EllipsisNatural 7)]) rootScope)
+      let declarations = map sourceDependentDeclarationBinding
+            [fixedSuffix, refutedTemplate missingBody, binding [] "itemx" (EllipsisNatural 7)]
+          scope = extendDependentDeclarations [host] (extendDependentDeclarations declarations rootScope)
           sourceName = "closure-name-proof"
       raw <- either (fail . show) pure (parseDatraRawLocatedWithSourceName sourceName
         "datra@(begin yield itemx)")
@@ -851,6 +854,15 @@ declarationAdmissionTests = testGroup "block name admission"
         Left failure -> assertFailure ("could not execute retained block: " <> show failure)
         Right value -> assertEqual "only the accepting declaration supplies the name"
           (Just 7) (interpretedInteger value)) [rewritten, locatedValue decoded]
+      family <- either (fail . show) pure
+        (dependentDeclarationFamilyValueForBindings rootEvaluationIdentity declarations)
+      assertEqual "the named view uses the accepting declaration"
+        (Right (Just 7)) (interpretedInteger <$> namedAccessValue family "itemx")
+      row <- either (fail . show) pure (evaluateExpressionInScope scope
+        (MapAccess (Lookup (AsciiStringLiteral "itemx")) (EllipsisNatural 0)))
+      let lookupPayload value = identifierUnderlyingValue value >>= interpretedInteger
+      assertEqual "checked lookup demands the same accepted payload" (Right (Just 7))
+        (lookupPayload <$> namedAccessValue row (simpleIdentifierStringText lookupValueFieldName))
       let duplicate = sourceDependentDeclarationBinding (binding [] "itemx" missingBody)
           conflictingScope = extendDependentDeclarations [host]
             (extendDependentDeclarations [duplicate, duplicate] rootScope)
@@ -921,6 +933,30 @@ partBStandaloneTests = testGroup "unified declaration scopes"
       [[binding [DeclarationLet] "selected" (identifier "missing")]]
       (identifier "selected")
       (UnknownIdentifier "missing")
+  , testCase "a recursive signature uses the implementation of its own overload arm" $ do
+      let call argument = FunctionApplication (identifier "choose") (EllipsisNatural argument)
+          alternative callable argument codomain = MapSpecification
+            (identifier callable) (FunctionTypeExpression (EllipsisNatural argument) codomain)
+          left = alternative "leftBody" 0 AnyType
+          right = alternative "rightBody" 1 (call 1)
+          family = binding [DeclarationLet] "choose" (EitherType left right)
+          implementation value = FunctionApplication (FunctionTypeExpression AnyType (EllipsisNatural value))
+            (FunctionBody [] (EllipsisNatural value))
+          declarations =
+            [ binding [] "leftBody" (implementation 10)
+            , binding [] "rightBody" (implementation 20)
+            , family
+            ]
+          invoke argument = FunctionApplication
+            (FunctionBody declarations (call argument)) (AtlasMap [])
+          check (argument, expected) = do
+            let expression = invoke argument
+            roundTrip <- either (fail . show) (pure . locatedValue)
+              (parseDatraAstLocatedWithSourceName "recursive-overload.ast" (renderExpression expression))
+            mapM_ (\entry -> assertEqual "the arm determines its own codomain"
+              (Right (Just expected)) (interpretedInteger <$> evaluateClosedExpression entry))
+              [expression, roundTrip]
+      mapM_ check [(0, 10), (1, 20)]
   , closedScopeIntegerCase
       "public this is an ordinary depth-zero declaration"
       [[binding [] "inner" (EllipsisNatural 30)]]
