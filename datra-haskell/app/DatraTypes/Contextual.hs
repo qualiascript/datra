@@ -10,16 +10,7 @@ module DatraTypes.Contextual
 
 import DatraLanguage.AST (Expression)
 import DatraLanguage.ContextualDeclaration (ContextualRole (..))
-import DatraTypes
-
-newtype ContextualLevel = ContextualLevel
-  { contextualLevelValue
-      :: ReductionContext -> Either InterpretingError InterpretedValue
-  }
-
-data ScopeContextualLevels = ScopeContextualLevels
-  [ContextualLevel]
-  [ContextualLevel]
+import DatraTypes.Scope (ContextualLevel (..), ScopeContextualLevels (..))
 
 emptyScopeContextualLevels :: ScopeContextualLevels
 emptyScopeContextualLevels = ScopeContextualLevels [] []

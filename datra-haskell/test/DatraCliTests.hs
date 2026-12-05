@@ -1,19 +1,22 @@
 module Main (main) where
 
-import Control.Exception (bracket)
+import Control.Exception (bracket, bracket_)
 import Control.Monad (when)
 import Data.List (isInfixOf)
 import System.Directory
-  ( doesFileExist
+  ( createDirectory
+  , doesFileExist
   , findExecutable
   , getPermissions
   , getTemporaryDirectory
   , removeFile
+  , removeDirectoryRecursive
   , setOwnerReadable
   , setPermissions
   )
 import System.Environment (getEnvironment)
 import System.Exit (ExitCode (ExitFailure, ExitSuccess))
+import System.FilePath ((</>))
 import System.IO (hClose, openTempFile)
 import System.Process
   ( CreateProcess (env)
@@ -34,6 +37,7 @@ main = defaultMain $ testGroup "Datra CLI"
   [ testCase "ast matches its golden file" testAstGolden
   , testCase "interpret consumes the golden AST" testInterpretGolden
   , testCase "build writes the same AST and interpreted value" testBuildGolden
+  , testCase "build executes the functions and types program" testBuildFunctionsAndTypes
   , testCase "eval ignores grouping parentheses" testEvalGrouping
   , testCase "build requires a block with or without grouping"
       testBuildRequiresBlock
@@ -67,41 +71,50 @@ main = defaultMain $ testGroup "Datra CLI"
   ]
 
 fixtureBase :: FilePath
-fixtureBase = "test/fixtures/cli/functions_and_types"
+fixtureBase = "test/fixtures/cli/retained_provider"
 
 testAstGolden :: Assertion
-testAstGolden = do
+testAstGolden = withReducedStandardLibrary $ \run -> do
   expected <- readFile (fixtureBase <> ".ast")
-  (_, output, errors) <- runDatra
-    ["ast", "--input", fixtureBase <> ".datra", "--output", "-"]
+  (_, output, errors) <- run
+    ["ast", "--source", retainedProviderSource, "--output", "-"]
   assertEqual "stderr" "" errors
   assertEqual "canonical AST" expected output
 
 testInterpretGolden :: Assertion
-testInterpretGolden = do
+testInterpretGolden = withReducedStandardLibrary $ \run -> do
   expected <- readFile (fixtureBase <> ".out")
-  (_, output, errors) <- runDatra
+  (_, output, errors) <- run
     ["interpret", "--input", fixtureBase <> ".ast", "--output", "-"]
   assertEqual "stderr" "" errors
   assertEqual "interpreted value" expected output
 
 testBuildGolden :: Assertion
-testBuildGolden = withTemporaryPath "datra-cli.ast" $ \astPath ->
-  withTemporaryPath "datra-cli.out" $ \outputPath -> do
-    expectedAst <- readFile (fixtureBase <> ".ast")
-    expectedOutput <- readFile (fixtureBase <> ".out")
-    (_, stdoutText, errors) <- runDatra
-      [ "build"
-      , "--input", fixtureBase <> ".datra"
-      , "--ast-output", astPath
-      , "--output", outputPath
-      ]
-    actualAst <- readFile astPath
-    actualOutput <- readFile outputPath
-    assertEqual "stdout" "" stdoutText
-    assertEqual "stderr" "" errors
-    assertEqual "written canonical AST" expectedAst actualAst
-    assertEqual "written interpreted value" expectedOutput actualOutput
+testBuildGolden = withReducedStandardLibrary $ \run ->
+  withTemporaryPath "datra-cli.ast" $ \astPath ->
+    withTemporaryPath "datra-cli.out" $ \outputPath -> do
+      expectedAst <- readFile (fixtureBase <> ".ast")
+      expectedOutput <- readFile (fixtureBase <> ".out")
+      (_, stdoutText, errors) <- run
+        [ "build"
+        , "--source", retainedProviderSource
+        , "--ast-output", astPath
+        , "--output", outputPath
+        ]
+      actualAst <- readFile astPath
+      actualOutput <- readFile outputPath
+      assertEqual "stdout" "" stdoutText
+      assertEqual "stderr" "" errors
+      assertEqual "written canonical AST" expectedAst actualAst
+      assertEqual "written interpreted value" expectedOutput actualOutput
+
+testBuildFunctionsAndTypes :: Assertion
+testBuildFunctionsAndTypes = do
+  let source = "test/fixtures/cli/functions_and_types"
+  expected <- readFile (source <> ".out")
+  result <- runDatra
+    [ "build", "--input", source <> ".datra", "--ast-output", "/dev/null", "--output", "-" ]
+  assertEqual "the full stdlib supports the functions and types example" (ExitSuccess, expected, "") result
 
 testBuildFailure :: Assertion
 testBuildFailure = do
@@ -136,19 +149,19 @@ testInvalidLocale = do
 
 testEvalGrouping :: Assertion
 testEvalGrouping = do
-  ungrouped <- runDatra ["eval", "--source", "7", "--output", "-"]
-  grouped <- runDatra ["eval", "--source", "(7)", "--output", "-"]
-  assertEqual "ungrouped eval" (ExitSuccess, "7\n", "") ungrouped
+  ungrouped <- runDatra ["eval", "--no-std", "--source", "\"value\"", "--output", "-"]
+  grouped <- runDatra ["eval", "--no-std", "--source", "(\"value\")", "--output", "-"]
+  assertEqual "ungrouped eval" (ExitSuccess, "\"value\"\n", "") ungrouped
   assertEqual "grouped eval agrees" ungrouped grouped
 
 testBuildRequiresBlock :: Assertion
 testBuildRequiresBlock = do
   ungrouped <- runDatra
-    [ "build", "--source", "7", "--ast-output", "/dev/null"
+    [ "build", "--no-std", "--source", "\"value\"", "--ast-output", "/dev/null"
     , "--output", "-"
     ]
   grouped <- runDatra
-    [ "build", "--source", "(7)", "--ast-output", "/dev/null"
+    [ "build", "--no-std", "--source", "(\"value\")", "--ast-output", "/dev/null"
     , "--output", "-"
     ]
   mapM_ assertBlockRequired
@@ -160,28 +173,46 @@ testBuildRequiresBlock = do
         ("execution requires an expression block" `isInfixOf` errors)
 
 testBuildExecutesBlock :: Assertion
-testBuildExecutesBlock = do
-  (status, output, errors) <- runDatra
-    [ "build", "--source", "begin yield 7"
+testBuildExecutesBlock = withReducedStandardLibrary $ \run -> do
+  (status, output, errors) <- run
+    [ "build", "--source", retainedProviderSource
     , "--ast-output", "/dev/null", "--output", "-"
     ]
   assertEqual "exit status" ExitSuccess status
-  assertEqual "one yielded result" "7\n" output
+  assertEqual "one yielded result" "\"retained\"\n" output
   assertEqual "stderr" "" errors
 
 testSourceAndCanonicalExecutionAgree :: Assertion
-testSourceAndCanonicalExecutionAgree = do
-  (astStatus, ast, astErrors) <- runDatra
-    [ "ast", "--source", "begin yield 7", "--output", "-" ]
+testSourceAndCanonicalExecutionAgree = withReducedStandardLibrary $ \run -> do
+  (astStatus, ast, astErrors) <- run
+    [ "ast", "--source", retainedProviderSource, "--output", "-" ]
   assertEqual "AST generation status" ExitSuccess astStatus
   assertEqual "AST generation stderr" "" astErrors
-  sourceResult <- runDatra
-    [ "build", "--source", "begin yield 7"
+  sourceResult <- run
+    [ "build", "--source", retainedProviderSource
     , "--ast-output", "/dev/null", "--output", "-"
     ]
-  canonicalResult <- runDatra
+  canonicalResult <- run
     [ "interpret", "--ast", ast, "--output", "-" ]
+  assertEqual "the imported provider executes its retained block" (ExitSuccess, "\"retained\"\n", "") sourceResult
   assertEqual "source and canonical execution" sourceResult canonicalResult
+
+retainedProviderSource :: String
+retainedProviderSource = "host@(begin value := \"retained\" yield value)"
+
+withReducedStandardLibrary :: (([String] -> IO (ExitCode, String, String)) -> IO result) -> IO result
+withReducedStandardLibrary test = withUnusedTemporaryPath "datra-reduced-library" $ \directory ->
+  bracket_ (createDirectory directory) (removeDirectoryRecursive directory) $ do
+    let libraries = directory </> "libs"
+    createDirectory libraries
+    writeFile (libraries </> "std.datra") (unlines
+      [ "datra@(begin"
+      , "    Std := datra@(begin"
+      , "        host := datra"
+      , "    yield this)"
+      , "yield this)"
+      ])
+    test (runDatraWithEnvironment [("datra_haskell_datadir", directory)])
 
 testQualifiedStandardLibraryNames :: Assertion
 testQualifiedStandardLibraryNames = do
@@ -461,15 +492,17 @@ testLexicalImportRemoved = do
       ("identifier: import" `isInfixOf` errors)
 
 runDatra :: [String] -> IO (ExitCode, String, String)
-runDatra arguments = do
+runDatra = runDatraWithEnvironment []
+
+runDatraWithEnvironment :: [(String, String)] -> [String] -> IO (ExitCode, String, String)
+runDatraWithEnvironment overrides arguments = do
   executable <- findExecutable "datra-haskell"
   case executable of
     Nothing -> assertFailure "Cabal did not expose the datra-haskell executable" >> undefined
     Just path -> withUnusedTemporaryPath "datra-executable.tix" $ \tixPath -> do
       environment <- getEnvironment
-      let isolatedEnvironment =
-            ("HPCTIXFILE", tixPath)
-              : filter ((/= "HPCTIXFILE") . fst) environment
+      let additions = ("HPCTIXFILE", tixPath) : overrides
+          isolatedEnvironment = additions <> filter ((`notElem` map fst additions) . fst) environment
       readCreateProcessWithExitCode
         ((proc path arguments) {env = Just isolatedEnvironment}) ""
 

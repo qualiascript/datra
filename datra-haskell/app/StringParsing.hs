@@ -48,16 +48,19 @@ import DatraLanguage.Identifier
   ( isAsciiCharacter, isIdentifierCharacter )
 import Text.Megaparsec
   ( Parsec
+  , Pos
   , anySingle
   , between
   , choice
   , eof
+  , getSourcePos
   , lookAhead
   , many
   , manyTill
   , match
   , satisfy
   , some
+  , sourceLine
   , try
   )
 import Text.Megaparsec.Char (char, space1)
@@ -66,7 +69,7 @@ import Text.Megaparsec.Char.Lexer qualified as Lexer
 type Parser error = Parsec error Text
 
 data InterpolationParsers error expression = InterpolationParsers
-  { compoundInterpolationParser :: Parser error expression
+  { compoundInterpolationParser :: Pos -> Parser error expression
   , simpleInterpolationParser :: Parser error expression
   , interpolationLayoutParser :: Parser error ()
   }
@@ -192,7 +195,7 @@ standardStringToken = parsedLiteralText <$> quotedStringParts Nothing
 
 stringTemplateToken
   :: Ord error
-  => Parser error Expression
+  => (Pos -> Parser error Expression)
   -> Parser error Expression
   -> Parser error Expression
 stringTemplateToken compoundInterpolation simpleInterpolation =
@@ -218,12 +221,12 @@ interpolationToken parsers = do
   _ <- char interpolationCharacter
   parenthesizedInterpolation <|> simpleInterpolationParser parsers
   where
-    parenthesizedInterpolation = between
-      (char (delimiterCharacter OpenParenthesis)
-        <* interpolationLayoutParser parsers)
-      (interpolationLayoutParser parsers
-        *> char (delimiterCharacter CloseParenthesis))
-      (compoundInterpolationParser parsers)
+    parenthesizedInterpolation = do
+      openingLine <- char (delimiterCharacter OpenParenthesis) *> (sourceLine <$> getSourcePos)
+      interpolationLayoutParser parsers
+      expression <- compoundInterpolationParser parsers openingLine
+      _ <- interpolationLayoutParser parsers *> char (delimiterCharacter CloseParenthesis)
+      pure expression
 
 literalTemplateToken
   :: Ord error

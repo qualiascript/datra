@@ -25,8 +25,6 @@ makeClosedExpression
   -> Expression
   -> ClosedExpression
 makeClosedExpression captured body = ClosedExpression
-  { closedExpressionCapturedDeclarations = map normalizeDeclaration captured
+  { closedExpressionCapturedDeclarations = map (mapDependentDeclaration normalizeExpression) captured
   , closedExpressionBody = normalizeExpression body
   }
-  where
-    normalizeDeclaration = mapDependentDeclaration normalizeExpression

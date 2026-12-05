@@ -84,7 +84,9 @@ import DatraLanguage.Diagnostics
   , atSourceSpan
   )
 import DatraLanguage.Diagnostics.Application
-  ( ParseFailure (DatraSourceParseFailure) )
+  ( ParseFailure (DatraSourceParseFailure, StandardLibraryParseFailure, SyntaxRewriteParseFailure)
+  , SyntaxRewriteFailure (DeclarationAdmissionFailure)
+  )
 import DatraLanguage.Diagnostics.Localization
   ( Locale (English, Romanian)
   , LocalizedDiagnostic (localizeDiagnostic)
@@ -142,7 +144,7 @@ import Hedgehog.Range qualified as Range
 import qualified NumericalOperators as Numeric
 import Test.Tasty (TestTree, defaultMain, testGroup)
 import Test.Tasty.Hedgehog (testProperty)
-import Test.Tasty.HUnit (assertBool, assertEqual, testCase)
+import Test.Tasty.HUnit (assertBool, assertEqual, assertFailure, testCase)
 
 main :: IO ()
 main = defaultMain testTree
@@ -158,6 +160,10 @@ testTree =
         , testCase "diagnostics" testDiagnostics
         , testCase "generic identifier disjointness"
             testGenericIdentifierDisjointness
+        , testCase "opaque identifier rules require evidence beyond a sampled name"
+            testOpaqueIdentifierRules
+        , testCase "string name intersection retains typed evidence"
+            testStringNameOverlap
         , testCase "collection length disjointness"
             testCollectionLengthDisjointness
         , testCase "evaluation boundary" testEvaluationBoundary
@@ -268,8 +274,8 @@ testOrdinalIndexedFamilyCapability = do
       assert "the family preserves the ordered map's cardinality"
         (Types.ordinalIndexedFamilyOrderType family == orderType)
       assert "the family delegates to the ordered map's ordinal accessor"
-        ((Types.ordinalIndexedFamilyValueAt family (finiteOrdinal 2)
-            >>= Types.interpretedInteger) == Just 2)
+        ((fmap (>>= Types.interpretedInteger)
+            (Types.ordinalIndexedFamilyValueAt family (finiteOrdinal 2))) == Right (Just 2))
   let aboveOmega = Types.makeLazyMapValue
         (addOrdinals omega (finiteOrdinal 1))
         (const Nothing)
@@ -278,6 +284,40 @@ testOrdinalIndexedFamilyCapability = do
       Nothing -> False
       Just family -> Types.ordinalIndexedFamilyOrderType family
         == addOrdinals omega (finiteOrdinal 1))
+  let rowFailure = Types.UnknownIdentifier "unavailable_ordinal_witness"
+      checked = Types.makeCheckedLazyMapValue orderType $ \position ->
+        case naturalAtOrdinal position of
+          Just 0 -> Right (Just (Types.naturalValue 7))
+          Just 2 -> Right Nothing
+          _ -> Left rowFailure
+      checkedMap = Types.interpretedMap checked
+  assert "a sparse carrier still has an ordinal extent" (not (Types.isEmptyMap checked))
+  assert "positions outside the extent never call the row producer"
+    (case Types.interpretedMapValueAtChecked checkedMap (finiteOrdinal 3) of
+      Right Nothing -> True
+      _ -> False)
+  case Types.ordinalIndexedProductFamily [checked, ordered] of
+    Nothing -> assert "the product retains the checked carrier" False
+    Just productFamily -> do
+      assert "a product propagates the selected coordinate's failure"
+        (case Types.ordinalIndexedProductValuesAt productFamily (finiteOrdinal 3) of
+          Left failure -> failure == rowFailure
+          _ -> False)
+      assert "a product distinguishes an absent coordinate"
+        (case Types.ordinalIndexedProductValuesAt productFamily (finiteOrdinal 6) of
+          Right Nothing -> True
+          _ -> False)
+      assert "an inverse cannot skip a failing coordinate while proving its preimage"
+        (case Types.ordinalIndexedProductPositionsOf productFamily of
+          Just recover -> recover [Types.naturalValue 7, Types.naturalValue 0] == Left rowFailure
+          Nothing -> False)
+  let assertRowFailure label result = assert label (case result of
+        Left failure -> failure == rowFailure
+        _ -> False)
+  assertRowFailure "argument row preparation propagates the source failure" (Types.argumentRows checked)
+  assertRowFailure "a checked selector map propagates its failure" (Types.accessValues ordered checked)
+  assertRowFailure "a list specification preserves a failing member"
+    (Types.naturalTypeValue >>= Types.specifyValues checked . Types.listTypeValue)
 
 testEvaluationBoundary :: IO ()
 testEvaluationBoundary = do
@@ -363,7 +403,7 @@ testExpressionBlockValue = do
   assertBool "the closed block value itself is total"
     (Types.interpretedTypeIsTotal value)
   assertEqual "the canonical identity retains the normalized block"
-    (Types.CanonicalExpressionBlock canonical)
+    (Types.CanonicalExpressionBlock canonical (Just []))
     (Types.interpretedSemanticResult value)
   case Types.specifyValues value (Types.makeExpressionBlockValue canonical) of
     Right specified -> assertEqual
@@ -471,7 +511,7 @@ testStringConversionInvariant = do
     (Types.toStringValue stringResult)
   assert "total values become concrete strings"
     (Types.stringConversionIsIdentity totalResult)
-  assert "non-total conversion awaits injective val support"
+  assert "an unconstrained domain has no proved string conversion"
     (case Types.toStringValue Types.anyTypeValue of
       Left Types.InjectiveValueConstructionNotImplemented -> True
       _ -> False)
@@ -560,6 +600,15 @@ testDependentTypes = do
 
 testDiagnostics :: IO ()
 testDiagnostics = do
+  let cause = SyntaxRewriteParseFailure (DeclarationAdmissionFailure (Types.UnknownIdentifier "fixture"))
+      failure = StandardLibraryParseFailure "fixture.datra" cause
+      retainsLocalizedCause locale =
+        case (localizeDiagnostic locale failure, localizeDiagnostic locale cause) of
+          (LocalizedMessage _ (_ : details), LocalizedMessage summary nested) ->
+            details == summary : nested
+          _ -> False
+  assert "standard library parsing retains the localized rewrite cause"
+    (all retainsLocalizedCause [English, Romanian])
   let sourceSpan =
         SourceSpan
           "test/DatraTypesTests.hs"
@@ -688,17 +737,6 @@ testDiagnostics = do
           "introducerea generică necesită un tip de funcție exterior"
           ["operator generic: ^"]
     )
-  assert "duplicate generic identifiers have an explicit bilingual diagnostic"
-    ( localizeDiagnostic English (Types.DuplicateGenericIdentifier "T")
-      == LocalizedMessage
-          "generic identifier is introduced more than once in one function domain"
-          ["identifier: T"]
-      && localizeDiagnostic Romanian
-          (Types.DuplicateGenericIdentifier "T")
-      == LocalizedMessage
-          "identificatorul generic este introdus de mai multe ori în același domeniu de funcție"
-          ["identificator: T"]
-    )
   assert "forward generic bounds have an explicit bilingual diagnostic"
     ( localizeDiagnostic English
         (Types.ForwardGenericBoundReference "T" "U")
@@ -715,26 +753,16 @@ testDiagnostics = do
           , "identificator indisponibil: U"
           ]
     )
-  assert "generic identifier collisions have explicit bilingual diagnostics"
-    ( localizeDiagnostic English (Types.GenericIdentifierOverlap "T")
-      == LocalizedMessage
-          "generic identifier overlaps another identifier in its function type"
-          ["identifier: T"]
-      && localizeDiagnostic Romanian (Types.GenericIdentifierOverlap "T")
-      == LocalizedMessage
-          "identificatorul generic se suprapune cu alt identificator din tipul funcției sale"
-          ["identificator: T"]
-      && localizeDiagnostic English
-          (Types.GenericIdentifierDisjointnessUndecidable "T")
-      == LocalizedMessage
-          "generic identifier cannot be proven disjoint from a dependent argument"
-          ["identifier: T"]
-      && localizeDiagnostic Romanian
-          (Types.GenericIdentifierDisjointnessUndecidable "T")
-      == LocalizedMessage
-          "nu se poate demonstra că identificatorul generic este disjunct de un argument dependent"
-          ["identificator: T"]
+  assert "generic name conflicts use the bilingual name-overlap diagnostic"
+    ( localizeDiagnostic English (Types.OverlappingNames
+        (Types.NameOverlap (Just "T") Nothing))
+        == LocalizedMessage "names overlap" ["shared name: T"]
+      && localizeDiagnostic Romanian (Types.OverlappingNames
+          (Types.NameOverlap Nothing Nothing))
+        == LocalizedMessage "numele se suprapun"
+          ["nu s-a putut demonstra că numele sunt disjuncte"]
     )
+
   assert "parser failures have exact bilingual localization"
     ( localizeDiagnostic English (DatraSourceParseFailure "bad token")
         == LocalizedMessage "source could not be parsed" ["bad token"]
@@ -752,8 +780,7 @@ testGenericIdentifierDisjointness = do
   naturalType <- expectRight "construct dependent argument bound"
     Types.naturalTypeValue
   let family = Types.identifierTemplateTypeValue names naturalType
-      opaque = Types.dependentArgumentTypeValue
-        naturalType (const "T") naturalType
+      opaque = Types.dependentArgumentTypeValue (const "T") naturalType
       namedAny = Types.simpleIdentifierTypeValue "T" Types.anyTypeValue
   assert "a named Any remains a dependent argument type"
     (Types.interpretedValueKind namedAny
@@ -771,6 +798,59 @@ testGenericIdentifierDisjointness = do
   assert "an open family without an all-fibre name proof stays undecidable"
     (Types.identifierNameDisjointness "T" opaque
       == Types.IdentifierNameDisjointnessUndecidable)
+
+testOpaqueIdentifierRules :: IO ()
+testOpaqueIdentifierRules = do
+  domain <- expectRight "construct the naming-rule domain" Types.naturalTypeValue
+  let nameFor suffix canonical = case canonical of
+        Types.CanonicalExplicit _ witness | witness == finiteOrdinal 1 -> suffix
+        _ -> "shared"
+      left = Types.dependentArgumentTypeValue (nameFor "left") domain
+      right = Types.dependentArgumentTypeValue (nameFor "right") domain
+      atOne suffix = Types.dependentArgumentTypeValue (nameFor suffix) (Types.naturalValue 1)
+  assert "an opaque sample does not establish semantic identity"
+    (not (Types.valuesProveEqual left right))
+  assert "whole-family inclusion requires more than one sampled name"
+    (Types.decideValueSubfederation left right == Types.DecisionUndecidable)
+  assert "whole-family specification preserves the typed undecided result"
+    (case Types.specifyValues left right of
+      Left Types.AtlasMapFederationOperationUndecidable {} -> True
+      _ -> False)
+  _ <- expectRight "an actual matching witness can be selected" (Types.specifyValues (atOne "left") left)
+  assert "a witness whose name diverges is excluded from the other family"
+    (case Types.specifyValues (atOne "left") right of
+      Left Types.AtlasMapFederationOperationRefuted {} -> True
+      _ -> False)
+
+testStringNameOverlap :: IO ()
+testStringNameOverlap = do
+  first <- expectRight "construct first name" (Types.asciiStringValue "item 1")
+  shared <- expectRight "construct the shared name" (Types.asciiStringValue "item 2")
+  other <- expectRight "construct a separate name" (Types.asciiStringValue "other 2")
+  finite <- expectRight "construct the finite name federation" (Types.eitherValue first shared)
+  otherFinite <- expectRight "construct another finite name federation" (Types.eitherValue other shared)
+  case Types.decideStringNameOverlap finite otherFinite of
+    Types.DecisionProved overlap ->
+      assertEqual "the intersection carries a shared string" "item 2"
+        (Types.overlappingString overlap)
+    _ -> assertFailure "expected concrete membership evidence on both sides"
+  case Types.decideStringNameOverlap other finite of
+    Types.DecisionRefuted -> pure ()
+    _ -> assertFailure "expected disjoint finite images"
+  prefix <- expectRight "construct prefix" (Types.asciiStringValue "item ")
+  otherPrefix <- expectRight "construct incompatible prefix" (Types.asciiStringValue "idea ")
+  character <- expectRight "construct the character type" Types.charTypeValue
+  let characters = Types.coalizeValue (Types.listTypeValue character)
+  open <- expectRight "construct first open image" (Types.concatenateValues prefix characters)
+  openOther <- expectRight "construct second open image" (Types.concatenateValues otherPrefix characters)
+  assert "the prefixed character image has no finite enumeration"
+    (Types.finiteStringFederationMembers open == Nothing)
+  case Types.decideStringNameOverlap open openOther of
+    Types.DecisionRefuted -> pure ()
+    _ -> assertFailure "incompatible prefixes should separate these open images"
+  case Types.decideStringNameOverlap Types.anyTypeValue Types.anyTypeValue of
+    Types.DecisionUndecidable -> pure ()
+    _ -> assertFailure "missing image evidence should leave the decision open"
 
 testCollectionLengthDisjointness :: IO ()
 testCollectionLengthDisjointness = do

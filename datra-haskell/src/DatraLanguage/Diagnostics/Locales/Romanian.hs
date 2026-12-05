@@ -31,6 +31,7 @@ import Evaluation.Error
   , InterpretingError (..)
   , FunctionFailure (..)
   , ModuleEvaluationFailure (..)
+  , NameOverlap (..)
   , NamedAccessFailure (..)
   , MapLengthFailure (..)
   , OverloadFailure (..)
@@ -74,10 +75,15 @@ localizeParseFailure failure = case failure of
       NullableLiteralTemplate ->
         LocalizedMessage "șablonul literal poate corespunde unui identificator gol"
           ["faceți cel puțin o componentă obligatorie în fiecare alternativă"]
-  SyntaxEnvironmentParseFailure message ->
-    LocalizedMessage "mediul sintactic nu a putut fi construit" [message]
+  SyntaxEnvironmentParseFailure cause ->
+    let nested = localizeInterpretingError cause
+    in LocalizedMessage "mediul sintactic nu a putut fi construit"
+      (localizedSummary nested : localizedDetails nested)
   SyntaxRewriteParseFailure reason ->
     localizeSyntaxRewriteFailure reason
+  StandardLibraryParseFailure path cause ->
+    let LocalizedMessage summary details = localizeParseFailure cause
+    in LocalizedMessage "biblioteca standard nu a putut fi analizată" (("cale: " <> path) : summary : details)
 
 localizeModuleInputFailure :: ModuleInputFailure -> LocalizedMessage
 localizeModuleInputFailure failure =
@@ -125,11 +131,7 @@ localizeSyntaxRewriteFailure failure = case failure of
     LocalizedMessage "aplicarea simplă de omitere este ambiguă" []
   RewriteStackExhausted ->
     LocalizedMessage "stiva de rescriere sintactică s-a epuizat înainte de finalizare" []
-  OverlappingDependentDeclarations earlier later ->
-    LocalizedMessage "declarațiile dependente se suprapun"
-      [ "declarația anterioară: " <> earlier
-      , "declarația ulterioară: " <> later
-      ]
+  DeclarationAdmissionFailure reason -> localizeInterpretingError reason
   InvalidDependentDeclarationModifiers written correct ->
     LocalizedMessage "modificatorii declarației sunt nevalizi"
       [ "modificatori scriși: " <> unwords written
@@ -142,10 +144,6 @@ localizeSyntaxRewriteFailure failure = case failure of
         , "motiv: " <> localizedSummary nested
         ] <> localizedDetails nested
       )
-  SyntaxPresentationFailed sourceFailure ->
-    let nested = localizeInterpretingError sourceFailure
-    in LocalizedMessage "prezentarea diagnosticului sintactic a eșuat"
-      (localizedSummary nested : localizedDetails nested)
   RejectedSyntaxCandidates attempts ->
     LocalizedMessage "candidații sintactici au fost respinși de tipizare"
       (map (renderDatraErrorWith localizeCandidateRejectionReport) attempts)
@@ -157,18 +155,22 @@ localizeCandidateRejectionReport report = LocalizedMessage
   "candidatul sintactic nu îndeplinește cerințele de tipizare"
   ( [ "ramură de șablon: " <> show (rejectedCandidateBranch report)
     , "indexul capturii: " <> show (rejectedCandidateCapture report)
-    , "captură: " <> rejectedCandidateSource report
+    , "captură: " <> renderSourceExpression (rejectedCandidateSource report)
     , "motiv: " <> candidateRejectionReasonText
         (rejectedCandidateReason report)
     ]
-    <> maybe [] (pure . ("așteptat: " <>))
+    <> maybe [] (evidence "așteptat: ")
       (rejectedCandidateExpected report)
-    <> maybe [] (pure . ("efectiv: " <>))
+    <> maybe [] (evidence "efectiv: ")
       (rejectedCandidateActual report)
-    <> [ "intrare dedusă " <> show index <> ": " <> value
-       | (index, value) <- rejectedCandidateInputs report
-       ]
+    <> concat [evidence ("intrare dedusă " <> show index <> ": ") value
+      | (index, value) <- rejectedCandidateInputs report]
+    <> concatMap (failureDetails "cauză: ") (rejectedCandidateCauses report)
   )
+  where
+    evidence prefix = either (failureDetails prefix) (pure . (prefix <>))
+    failureDetails prefix failure = case localizeInterpretingError failure of
+      LocalizedMessage summary details -> (prefix <> summary) : details
 
 candidateRejectionReasonText :: CandidateRejectionReason -> String
 candidateRejectionReasonText reason = case reason of
@@ -217,6 +219,19 @@ localizeInterpretingError reason =
     OverlappingBindings name ->
       LocalizedMessage "legările se suprapun în același domeniu"
         ["legare: " <> name]
+    OverlappingNames overlap ->
+      LocalizedMessage "numele se suprapun"
+        ( let providers =
+                case nameOverlapProviders overlap of
+                  Just (earlier, later) ->
+                    [ "prima sursă de nume: " <> renderSourceExpression earlier
+                    , "a doua sursă de nume: " <> renderSourceExpression later
+                    ]
+                  Nothing -> []
+          in case nameOverlapWitness overlap of
+            Just name -> ("nume comun: " <> name) : providers
+            Nothing -> "nu s-a putut demonstra că numele sunt disjuncte" : providers
+        )
     AmbiguousStrictImport name ->
       LocalizedMessage
         "declarațiile importate strict sunt ambigue"
@@ -235,24 +250,12 @@ localizeInterpretingError reason =
       LocalizedMessage
         "introducerea generică necesită un tip de funcție exterior"
         ["operator generic: " <> binder]
-    DuplicateGenericIdentifier name ->
-      LocalizedMessage
-        "identificatorul generic este introdus de mai multe ori în același domeniu de funcție"
-        ["identificator: " <> name]
     ForwardGenericBoundReference owner referenced ->
       LocalizedMessage
         "limita generică se referă la o legătură care nu este încă disponibilă"
         [ "identificator generic: " <> owner
         , "identificator indisponibil: " <> referenced
         ]
-    GenericIdentifierOverlap name ->
-      LocalizedMessage
-        "identificatorul generic se suprapune cu alt identificator din tipul funcției sale"
-        ["identificator: " <> name]
-    GenericIdentifierDisjointnessUndecidable name ->
-      LocalizedMessage
-        "nu se poate demonstra că identificatorul generic este disjunct de un argument dependent"
-        ["identificator: " <> name]
     ExpectedNaturalExponent actual ->
       LocalizedMessage
         "exponentul trebuie să fie o valoare naturală"
@@ -350,11 +353,10 @@ localizeInterpretingError reason =
         "operatorul de căutare necesită o expresie șir"
         ["tipul operandului: " <> show kind]
     LookupCaptureHasNoGenericMapView index capture ->
-      LocalizedMessage
-        "captura de căutare nu are o vedere de hartă generică"
-        [ "indexul capturii: " <> show index
-        , "captura: " <> capture
-        ]
+      let LocalizedMessage summary details =
+            either localizeInterpretingError (\description -> LocalizedMessage description []) capture
+      in LocalizedMessage "captura de căutare nu are o vedere de hartă generică"
+        (("indexul capturii: " <> show index) : ("captura: " <> summary) : details)
     InvalidAsciiStringCharacter character ->
       LocalizedMessage
         "șirul conține un caracter din afara hărții ASCII"
@@ -399,8 +401,6 @@ localizeNamedAccessFailure failure =
   case failure of
     NamedFieldNotFound name ->
       LocalizedMessage "câmpul denumit nu există" ["câmp: " <> name]
-    NamedFieldAmbiguous name ->
-      LocalizedMessage "câmpul denumit este ambiguu" ["câmp: " <> name]
     NamedFieldMapNotInspectable ->
       LocalizedMessage "harta de câmpuri nu poate fi inspectată" []
     NamedAccessRequiresFiniteMap ->
@@ -421,16 +421,10 @@ localizeMapLengthFailure failure =
 localizeModuleFailure :: ModuleEvaluationFailure -> LocalizedMessage
 localizeModuleFailure failure =
   case failure of
-    StandardLibraryParseFailure path message ->
-      LocalizedMessage "biblioteca standard nu a putut fi analizată"
-        ["cale: " <> path, message]
     ModuleRequiresIdentifierBinderFederation ->
       LocalizedMessage
         "modulul trebuie să producă o federație de identificatori"
         ["folosiți yield Nume : valoare sau o federație de identificatori"]
-    ModuleRequiresNamedExports ->
-      LocalizedMessage "modulul trebuie să producă un domeniu sau o hartă denumită"
-        ["folosiți yield this pentru a exporta domeniul"]
 
 overloadFailure :: OverloadFailure -> String
 overloadFailure failure =

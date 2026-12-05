@@ -11,10 +11,9 @@ import DatraLanguage.Diagnostics
   , atSourceSpan
   , withoutSourceSpan
   )
-import DatraLanguage.AST.Source (renderSourceExpression)
 import DatraLanguage.Diagnostics.Application
   ( CandidateRejectionReport (..) )
-import DatraTypes (InterpretingError, canonicalValueText)
+import DatraTypes (canonicalValueText)
 import DatraLanguage.DependentDeclaration
   ( dependentDeclarationBranchOrdinal )
 import Evaluation.Scope
@@ -40,33 +39,25 @@ candidateRejectionAt sourceSpan details children = CandidateRejection
 
 reportCandidateRejections
   :: [CandidateRejection]
-  -> Either InterpretingError [DatraError CandidateRejectionReport]
-reportCandidateRejections = traverse report . flattenCandidateRejections
+  -> [DatraError CandidateRejectionReport]
+reportCandidateRejections = map report . flattenCandidateRejections
   where
-    report rejection = traverse summarize
-      (candidateRejectionDiagnostic rejection)
-    summarize details = do
-      expected <- traverse canonicalValueText
-        (candidateRejectionExpected details)
-      actual <- traverse canonicalValueText
-        (candidateRejectionActual details)
-      inputs <- traverse
-        (\(index, value) ->
-          (,) index <$> canonicalValueText value)
-        (candidateTypingInputValues
-          (candidateRejectionContext details))
-      pure CandidateRejectionReport
-        { rejectedCandidateBranch = dependentDeclarationBranchOrdinal
-          (scopedDependentDeclarationBranchValue
-            (candidateRejectionDeclarationBranch details))
-        , rejectedCandidateCapture = candidateRejectionCaptureIndex details
-        , rejectedCandidateSource = renderSourceExpression
-          (candidateRejectionSource details)
-        , rejectedCandidateExpected = expected
-        , rejectedCandidateActual = actual
-        , rejectedCandidateInputs = inputs
-        , rejectedCandidateReason = candidateRejectionReason details
-        }
+    report = fmap summarize . candidateRejectionDiagnostic
+    summarize details = CandidateRejectionReport
+      { rejectedCandidateBranch = dependentDeclarationBranchOrdinal
+        (scopedDependentDeclarationBranchValue
+          (candidateRejectionDeclarationBranch details))
+      , rejectedCandidateCapture = candidateRejectionCaptureIndex details
+      , rejectedCandidateSource = candidateRejectionSource details
+      , rejectedCandidateExpected = canonicalValueText <$> candidateRejectionExpected details
+      , rejectedCandidateActual = canonicalValueText <$> candidateRejectionActual details
+      , rejectedCandidateInputs =
+          [ (index, canonicalValueText value)
+          | (index, value) <- candidateTypingInputValues (candidateRejectionContext details)
+          ]
+      , rejectedCandidateReason = candidateRejectionReason details
+      , rejectedCandidateCauses = candidateRejectionCauses details
+      }
 
 -- | Preserve semantic attempt order while exposing nested causal paths to a
 -- diagnostic renderer.  Children immediately follow the parent candidate

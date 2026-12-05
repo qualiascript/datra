@@ -43,7 +43,7 @@ specifyStructural
 specifyStructural specify decideSubfederation source target
   | Just _ <- interpretedFunction source =
       Left (FunctionEvaluationFailed ExpectedFunctionType)
-  | interpretedSemanticResult source == interpretedSemanticResult target =
+  | valuesProveEqual source target =
       Right source
   | otherwise =
       specifyValuesWithoutIdentity
@@ -85,6 +85,15 @@ specifyValuesWithoutIdentity specify decideSubfederation source target =
           widenSpecification decideSubfederation source specification target
         AssignmentForm specification ->
           widenSpecification decideSubfederation source specification target
+        DependentArgumentTypeForm _
+          | DependentArgumentTypeForm _ <- interpretedForm target
+          , not (interpretedValueHasTotalMap source) ->
+              case decideSubfederation source target of
+                DecisionProved () -> Right (withSpecificationTargetEvidence target source)
+                DecisionRefuted -> Left (AtlasMapFederationOperationRefuted
+                  AtlasMapFederationSubfederationHasMissingMember)
+                DecisionUndecidable -> Left (AtlasMapFederationOperationUndecidable
+                  (NoAtlasMapFederationDecisionProcedure AtlasMapFederationSubfederation))
         ConcatenatedMapForm _ _ -> do
           presentations <- concatenatedSourcePresentations source
           case presentations of
@@ -260,7 +269,7 @@ concreteOptionalAssignmentSource source = do
       _ -> Nothing
   case interpretedSemanticResult present of
     CanonicalAssignment _ typeAnnotation _
-      | typeAnnotation == interpretedSemanticResult missing ->
+      | canonicalResultsProveEqual typeAnnotation (interpretedSemanticResult missing) ->
           Just
             ( evaluatedSpecificationSourceValue assignment
             , evaluatedSpecificationSource assignment
@@ -274,9 +283,7 @@ widenSpecification
   -> InterpretedValue
   -> Either InterpretingError InterpretedValue
 widenSpecification decideSubfederation source specification target =
-  if interpretedSemanticResult
-      (evaluatedSpecificationTarget specification)
-      == interpretedSemanticResult target
+  if valuesProveEqual (evaluatedSpecificationTarget specification) target
     then Right source
     else
       case decideSubfederation

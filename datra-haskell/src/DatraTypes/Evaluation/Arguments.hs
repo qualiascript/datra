@@ -3,6 +3,7 @@
 -- identified instead of being assigned artificial distinguishing tags.
 module Evaluation.Arguments
   ( argumentRows
+  , requireArgumentPage
   , overloadArgumentRows
   , functionArgumentValue
   , argumentPresentations
@@ -25,6 +26,7 @@ import DatraOrdinal (finiteOrdinal, naturalAtOrdinal, naturalsBelow)
 import Evaluation.Map (makeAtlasMap, hasConcreteSource, concatenateValues)
 import Evaluation.Coalization (valueIsCoalition)
 import Evaluation.Value
+import Numeric.Natural (Natural)
 
 makeArgumentativeMap :: [InterpretedValue] -> Either InterpretingError InterpretedValue
 makeArgumentativeMap [] = Right (makeAtlasMap 0 [])
@@ -74,8 +76,6 @@ argumentSourceHasConcreteMembers value =
       all hasConcreteSource members
     DependentArgumentTypeForm identifier ->
       hasConcreteSource (evaluatedIdentifierUnderlying identifier)
-    IdentifierStringProjectionForm identifier ->
-      hasConcreteSource (evaluatedIdentifierUnderlying identifier)
     CoalizationForm operand -> argumentSourceHasConcreteMembers operand
     _ -> hasConcreteSource value
 
@@ -109,7 +109,7 @@ makeDistinctUnion values =
     first : rest -> foldM makeEitherValue first rest
   where
     sameValue left right =
-      interpretedSemanticResult left == interpretedSemanticResult right
+      valuesProveEqual left right
 
 argumentAlternatives :: InterpretedValue -> [InterpretedValue]
 argumentAlternatives value =
@@ -132,7 +132,7 @@ concreteOptionalArgument value = do
       missing = evaluatedEitherRight alternatives
   case interpretedSemanticResult present of
     CanonicalAssignment _ annotation _
-      | annotation == interpretedSemanticResult missing -> Just present
+      | canonicalResultsProveEqual annotation (interpretedSemanticResult missing) -> Just present
     _ -> Nothing
 
 argumentInputAlternatives :: InterpretedValue -> [InterpretedValue]
@@ -178,12 +178,13 @@ argumentRows value = case interpretedForm value of
       -- positional arguments. It remains one ordinary supplied value; the
       -- selected function domain decides whether that value is admissible.
       Nothing -> Right [value]
-      Just count -> traverse (\position -> maybe
-          (Left (FunctionEvaluationFailed
-            (FunctionArgumentPageUnavailable position)))
-          Right
-          (interpretedMapValueAt (interpretedMap value) (finiteOrdinal position)))
+      Just count -> traverse (requireArgumentPage (interpretedMap value))
         (naturalsBelow count)
+
+requireArgumentPage :: InterpretedMap -> Natural -> Either InterpretingError InterpretedValue
+requireArgumentPage valueMap position = do
+  selected <- interpretedMapValueAtChecked valueMap (finiteOrdinal position)
+  maybe (Left (FunctionEvaluationFailed (FunctionArgumentPageUnavailable position))) Right selected
 
 concatenationOperandRows
   :: InterpretedValue

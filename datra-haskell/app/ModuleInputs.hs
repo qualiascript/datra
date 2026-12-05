@@ -17,16 +17,15 @@ import DatraTypes.Module
   ( ModuleImportMode (QualifiedModuleImport)
   , PreparedModules (PreparedModules)
   )
+import DatraTypes.Scope (Scope)
 import Interpreting.Source
   ( ModuleSource (..)
-  , StandardLibraryVisibility
   , emptyPreparedModules
-  , parseDatraSourceSyntax
   , preparedModuleContains
-  , rewriteParsedDatraSourceWithModules
+  , rewriteDatraSourceInScope
   )
-import StandardLibrary (standardLibraryScope)
 import LibraryFiles (bundledLibrary)
+import Parsing (parseDatraRawLocatedWithSourceName)
 import System.Directory (canonicalizePath)
 import System.FilePath
   ( (</>)
@@ -41,34 +40,33 @@ data ModuleInput = ModuleInput
   }
 
 loadRequestedModules
-  :: StandardLibraryVisibility
+  :: Scope
   -> FilePath
   -> [FilePath]
   -> IO (Either ModuleInputFailure PreparedModules)
-loadRequestedModules visibility origin requested = do
-  foldRequested (Right emptyPreparedModules) requested
+loadRequestedModules base origin requested = foldRequested emptyPreparedModules requested
   where
-    foldRequested state [] = pure state
-    foldRequested state (next : remaining) = do
-      advanced <- case state of
+    foldRequested prepared [] = pure (Right prepared)
+    foldRequested prepared (next : remaining) = do
+      advanced <- loadRequestedModule base origin prepared next
+      case advanced of
         Left failure -> pure (Left failure)
-        Right prepared -> loadRequestedModule visibility origin prepared next
-      foldRequested advanced remaining
+        Right modules -> foldRequested modules remaining
 
 loadRequestedModule
-  :: StandardLibraryVisibility
+  :: Scope
   -> FilePath
   -> PreparedModules
   -> FilePath
   -> IO (Either ModuleInputFailure PreparedModules)
-loadRequestedModule visibility origin prepared requested = do
+loadRequestedModule base origin prepared requested = do
   resolved <- resolveModuleInput origin requested
   case resolved of
     Left failure -> pure (Left failure)
     Right input
       | preparedModuleContains (moduleInputIdentity input) prepared ->
           pure (Right prepared)
-      | otherwise -> prepareModuleInput visibility prepared input
+      | otherwise -> pure (prepareModuleInput base prepared input)
 
 resolveModuleInput
   :: FilePath
@@ -113,35 +111,19 @@ resolveFileModule origin requested = do
     forceText text = length text `seq` pure text
 
 prepareModuleInput
-  :: StandardLibraryVisibility
+  :: Scope
   -> PreparedModules
   -> ModuleInput
-  -> IO (Either ModuleInputFailure PreparedModules)
-prepareModuleInput visibility prepared input = do
-  parsedResult <- parseDatraSourceSyntax
-    visibility
-    (moduleInputIdentity input)
-    (moduleInputSource input)
-  case Bifunctor.first
-      (ModuleParseFailed (moduleInputIdentity input)) parsedResult of
-    Left failure -> pure (Left failure)
-    Right parsed ->
-      case Bifunctor.first
-          (ModuleParseFailed (moduleInputIdentity input))
-          (rewriteParsedDatraSourceWithModules prepared parsed) of
-        Left failure -> pure (Left failure)
-        Right located -> do
-          let source = ModuleSource
-                (moduleInputIdentity input)
-                (locatedValue located)
-          standardLibraryResult <- standardLibraryScope visibility
-          pure $ do
-            standardLibrary <- Bifunctor.first
-              (ModulePreparationFailed (moduleInputIdentity input))
-              standardLibraryResult
-            let base = installPreparedModules prepared standardLibrary
-            loaded <- Bifunctor.first
-              (ModulePreparationFailed (moduleInputIdentity input))
-              (prepareModule QualifiedModuleImport base source)
-            let PreparedModules modules = prepared
-            pure (PreparedModules (modules <> [loaded]))
+  -> Either ModuleInputFailure PreparedModules
+prepareModuleInput base prepared input = do
+  located <- Bifunctor.first (ModuleParseFailed identity) $ do
+    raw <- parseDatraRawLocatedWithSourceName identity (moduleInputSource input)
+    rewriteDatraSourceInScope scope raw
+  loaded <- Bifunctor.first (ModulePreparationFailed identity)
+    (prepareModule QualifiedModuleImport scope
+      (ModuleSource identity (locatedValue located)))
+  let PreparedModules modules = prepared
+  pure (PreparedModules (modules <> [loaded]))
+  where
+    identity = moduleInputIdentity input
+    scope = installPreparedModules prepared base

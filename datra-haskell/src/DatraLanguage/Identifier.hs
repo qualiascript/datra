@@ -1,4 +1,4 @@
--- | Shared lexical facts about Datra identifier names.
+-- | Shared lexical facts about Datra identifier names and decimal spellings.
 module DatraLanguage.Identifier
   ( privateIdentifierPrefixCharacter
   , identifierPrimeCharacter
@@ -6,11 +6,16 @@ module DatraLanguage.Identifier
   , isIdentifierValue
   , identifierNaturalValue
   , canonicalNaturalValue
+  , canonicalIntegerValue
+  , splitDecimalIntegerPrefix
   , isIdentifierCharacter
   , isAsciiCharacter
+  , isAsciiDigit
   ) where
 
 import Data.Char (ord)
+import DatraLanguage.AST.Operator
+  ( SourceCharacterOperator (MinusCharacterOperator), sourceOperatorCharacter )
 import Numeric.Natural (Natural)
 
 -- | Leading underscores make a binding private to its defining scope or turn
@@ -53,9 +58,28 @@ identifierNaturalValue value = go 0 value
 -- may contain leading zeroes, while an inverse string codec must accept only
 -- the presentation produced by its renderer.
 canonicalNaturalValue :: String -> Maybe Natural
-canonicalNaturalValue value = do
-  natural <- identifierNaturalValue value
-  if show natural == value then Just natural else Nothing
+canonicalNaturalValue ('0' : _ : _) = Nothing
+canonicalNaturalValue value = identifierNaturalValue value
+
+-- | Decode the sign and magnitude of a canonical finite integer.
+canonicalIntegerValue :: String -> Maybe Integer
+canonicalIntegerValue (sign : digits)
+  | sign == minusCharacter = do
+      magnitude <- canonicalNaturalValue digits
+      if magnitude == 0 then Nothing else Just (negate (toInteger magnitude))
+canonicalIntegerValue value = toInteger <$> canonicalNaturalValue value
+
+-- | Delimit the decimal token of a signed value at the start of a string.
+-- The inverse still checks the resulting token for canonical spelling.
+splitDecimalIntegerPrefix :: String -> (String, String)
+splitDecimalIntegerPrefix (sign : digits)
+  | sign == minusCharacter =
+      let (prefix, suffix) = span isAsciiDigit digits
+      in (sign : prefix, suffix)
+splitDecimalIntegerPrefix value = span isAsciiDigit value
+
+minusCharacter :: Char
+minusCharacter = sourceOperatorCharacter MinusCharacterOperator
 
 isIdentifierCharacter :: Char -> Bool
 isIdentifierCharacter character =

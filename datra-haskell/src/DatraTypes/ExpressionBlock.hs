@@ -36,9 +36,7 @@ makeExpressionBlock
   -> Expression
   -> ExpressionBlock
 makeExpressionBlock captured body yielded = ExpressionBlock
-  { expressionBlockCapturedDeclarations = map normalizeDeclaration captured
-  , expressionBlockBodyDeclarations = map normalizeDeclaration body
+  { expressionBlockCapturedDeclarations = map (mapDependentDeclaration normalizeExpression) captured
+  , expressionBlockBodyDeclarations = map (mapDependentDeclaration normalizeExpression) body
   , expressionBlockYieldedExpression = normalizeExpression yielded
   }
-  where
-    normalizeDeclaration = mapDependentDeclaration normalizeExpression

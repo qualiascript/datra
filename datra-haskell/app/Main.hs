@@ -3,6 +3,7 @@ module Main (main) where
 import Data.Char (toLower)
 import Data.Bifunctor qualified as Bifunctor
 import DatraLanguage.Pretty (renderExpression)
+import DatraLanguage.AST (Expression)
 import DatraLanguage.ConcreteSyntax (sourceLineFeed)
 import DatraLanguage.Diagnostics
   ( Located (locatedValue)
@@ -16,16 +17,19 @@ import DatraLanguage.Diagnostics.Localization
   , renderDatraError
   )
 import Runtime
-  ( evaluateLocatedWithModulesAndStandardLibraryVisibility
-  , executeLocatedWithModulesAndStandardLibraryVisibility
+  ( evaluateLocatedInScope
+  , executeLocatedInScope
   )
 import Interpreting.Source
   ( StandardLibraryVisibility (..)
-  , parseDatraSourceSyntax
-  , rewriteParsedDatraSourceWithModules
+  , rewriteDatraSourceInScope
   )
+import DatraTypes.Scope (Scope)
+import Evaluation.Module (installPreparedModules)
 import ModuleInputs (loadRequestedModules)
 import Options.Applicative
+import Parsing (parseDatraRawLocatedWithSourceName)
+import StandardLibrary (standardLibraryScope)
 import CanonicalParsing
   ( parseDatraAstLocatedWithSourceName )
 import DatraTypes (canonicalValueText)
@@ -261,54 +265,29 @@ runCommand commandValue =
     Build input modulePaths astPath outputPath locale
         standardLibraryVisibility -> do
       let errorPath = errorPathFor input [outputPath, astPath]
-      (sourceName, source) <- readInput input
-      modules <- loadRequestedModules
-        standardLibraryVisibility sourceName modulePaths
-        >>= diagnosticOrFail locale errorPath
-      parsed <- parseDatraSourceSyntax
-        standardLibraryVisibility sourceName source
-        >>= diagnosticOrFail locale errorPath
-      locatedExpression <-
-        diagnosticOrFail locale errorPath
-          (rewriteParsedDatraSourceWithModules modules parsed)
+      (scope, locatedExpression) <- prepareSource
+        locale errorPath standardLibraryVisibility modulePaths input
       writeOutput astPath
         (renderExpression (locatedValue locatedExpression))
-      interpreted <- executeLocatedWithModulesAndStandardLibraryVisibility
-        standardLibraryVisibility modules locatedExpression
-        >>= either (failWithOutput errorPath . renderDatraError locale) pure
+      interpreted <- either (failWithOutput errorPath . renderDatraError locale) pure
+        (executeLocatedInScope scope locatedExpression)
       rendered <- either (failWithOutput errorPath . show) pure
         (canonicalValueText interpreted)
       writeOutput outputPath rendered
     Evaluate input modulePaths outputPath locale
         standardLibraryVisibility -> do
       let errorPath = errorPathFor input [outputPath]
-      (sourceName, source) <- readInput input
-      modules <- loadRequestedModules
-        standardLibraryVisibility sourceName modulePaths
-        >>= diagnosticOrFail locale errorPath
-      parsed <- parseDatraSourceSyntax
-        standardLibraryVisibility sourceName source
-        >>= diagnosticOrFail locale errorPath
-      locatedExpression <- diagnosticOrFail locale errorPath
-        (rewriteParsedDatraSourceWithModules modules parsed)
-      evaluated <- evaluateLocatedWithModulesAndStandardLibraryVisibility
-        standardLibraryVisibility modules locatedExpression
-        >>= either (failWithOutput errorPath . renderDatraError locale) pure
+      (scope, locatedExpression) <- prepareSource
+        locale errorPath standardLibraryVisibility modulePaths input
+      evaluated <- either (failWithOutput errorPath . renderDatraError locale) pure
+        (evaluateLocatedInScope scope locatedExpression)
       rendered <- either (failWithOutput errorPath . show) pure
         (canonicalValueText evaluated)
       writeOutput outputPath rendered
     GenerateAst input modulePaths outputPath standardLibraryVisibility -> do
       let errorPath = errorPathFor input [outputPath]
-      (sourceName, source) <- readInput input
-      modules <- loadRequestedModules
-        standardLibraryVisibility sourceName modulePaths
-        >>= diagnosticOrFail English errorPath
-      parsed <- parseDatraSourceSyntax
-        standardLibraryVisibility sourceName source
-        >>= diagnosticOrFail English errorPath
-      locatedExpression <-
-        diagnosticOrFail English errorPath
-          (rewriteParsedDatraSourceWithModules modules parsed)
+      (_, locatedExpression) <- prepareSource
+        English errorPath standardLibraryVisibility modulePaths input
       writeOutput outputPath
         (renderExpression (locatedValue locatedExpression))
     InterpretAst input modulePaths outputPath locale
@@ -318,15 +297,47 @@ runCommand commandValue =
       locatedExpression <-
         diagnosticOrFail locale errorPath
           (parseDatraAstLocatedWithSourceName sourceName source)
-      modules <- loadRequestedModules
-        standardLibraryVisibility sourceName modulePaths
-        >>= diagnosticOrFail locale errorPath
-      interpreted <- executeLocatedWithModulesAndStandardLibraryVisibility
-        standardLibraryVisibility modules locatedExpression
-        >>= either (failWithOutput errorPath . renderDatraError locale) pure
+      scope <- prepareScope locale errorPath standardLibraryVisibility
+        sourceName modulePaths
+      interpreted <- either (failWithOutput errorPath . renderDatraError locale) pure
+        (executeLocatedInScope scope locatedExpression)
       rendered <- either (failWithOutput errorPath . show) pure
         (canonicalValueText interpreted)
       writeOutput outputPath rendered
+
+prepareSource
+  :: Locale
+  -> FilePath
+  -> StandardLibraryVisibility
+  -> [FilePath]
+  -> Input
+  -> IO (Scope, Located Expression)
+prepareSource locale errorPath visibility modulePaths input = do
+  (sourceName, source) <- readInput input
+  let parse = diagnosticOrFail locale errorPath
+        (parseDatraRawLocatedWithSourceName sourceName source)
+      prepare = prepareScope locale errorPath visibility sourceName modulePaths
+  (scope, raw) <- case modulePaths of
+    [] -> do
+      raw <- parse
+      scope <- prepare
+      pure (scope, raw)
+    _ -> (,) <$> prepare <*> parse
+  rewritten <- diagnosticOrFail locale errorPath (rewriteDatraSourceInScope scope raw)
+  pure (scope, rewritten)
+
+prepareScope
+  :: Locale
+  -> FilePath
+  -> StandardLibraryVisibility
+  -> FilePath
+  -> [FilePath]
+  -> IO Scope
+prepareScope locale errorPath visibility sourceName modulePaths = do
+  base <- standardLibraryScope visibility >>= diagnosticOrFail locale errorPath
+  modules <- loadRequestedModules base sourceName modulePaths
+    >>= diagnosticOrFail locale errorPath
+  pure (installPreparedModules modules base)
 
 errorPathFor :: Input -> [FilePath] -> FilePath
 errorPathFor input outputPaths =

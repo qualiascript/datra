@@ -7,6 +7,8 @@ module Evaluation.OrdinalIndexedFamily
   ( OrdinalIndexedFamily (..)
   , OrdinalIndexedProductFamily (..)
   , ordinalIndexedProductFamily
+  , ordinalIndexedProductOfFamilies
+  , ordinalIndexedSumFamily
   , ordinalIndexedValueFamily
   ) where
 
@@ -15,30 +17,41 @@ import DatraOrdinal
   , addOrdinals
   , finiteOrdinal
   , multiplyOrdinals
+  , naturalAtOrdinal
+  , naturalsBelow
   , ordinal
   , ordinalCoefficients
   , ordinalLT
   , subtractOrdinal
   )
-import Evaluation.Federation.Structure (sequenceOperands)
+import Evaluation.Error (InterpretingError)
+import Evaluation.Federation.Structure (finiteMapValuesChecked, sequenceOperands)
 import Evaluation.Coalization (coalizeValue)
 import Evaluation.Identifier
   ( identifierUnderlyingValue
   , identifierValueAtUnderlying
   )
 import Evaluation.Map (makeAtlasMap)
+import Evaluation.Numerical (requireFiniteInteger)
+import Evaluation.Ordinal (requireRangeUpperBoundary)
 import Evaluation.Value
+import IntegerRange.Interval (integerOffset)
 import Numeric.Natural (Natural)
+import SuperEllipsisInsertion (someSuperEllipsisInsertionPositionsOf)
+import ValuedIntegerRange qualified
 
 data OrdinalIndexedFamily = OrdinalIndexedFamily
   { ordinalIndexedFamilyOrderType :: Ordinal
-  , ordinalIndexedFamilyValueAt :: Ordinal -> Maybe InterpretedValue
+  , ordinalIndexedFamilyValueAt :: Ordinal -> Either InterpretingError (Maybe InterpretedValue)
+  , ordinalIndexedFamilyPositionsOf :: Maybe (InterpretedValue -> Either InterpretingError [Ordinal])
   }
 
 data OrdinalIndexedProductFamily = OrdinalIndexedProductFamily
   { ordinalIndexedProductOrderType :: Ordinal
   , ordinalIndexedProductValuesAt
-      :: Ordinal -> Maybe [InterpretedValue]
+      :: Ordinal -> Either InterpretingError (Maybe [InterpretedValue])
+  , ordinalIndexedProductPositionsOf
+      :: Maybe ([InterpretedValue] -> Either InterpretingError [Ordinal])
   }
 
 -- | Recognize values with a canonical ordinal order. Limit endpoints such as
@@ -52,16 +65,23 @@ ordinalIndexedValueFamily value =
     Just underlying -> do
       family <- ordinalIndexedValueFamily underlying
       pure family
-        { ordinalIndexedFamilyValueAt = \position -> do
-            selected <- ordinalIndexedFamilyValueAt family position
-            identifierValueAtUnderlying value selected
+        { ordinalIndexedFamilyValueAt = fmap (>>= identifierValueAtUnderlying value)
+            . ordinalIndexedFamilyValueAt family
+        , ordinalIndexedFamilyPositionsOf =
+            (\positions selected ->
+              maybe (Right []) positions (identifierUnderlyingValue selected))
+              <$> ordinalIndexedFamilyPositionsOf family
         }
     Nothing -> case interpretedForm value of
       CoalizationForm operand -> do
         family <- ordinalIndexedValueFamily operand
         pure family
           { ordinalIndexedFamilyValueAt =
-              fmap coalizeValue . ordinalIndexedFamilyValueAt family
+              fmap (fmap coalizeValue) . ordinalIndexedFamilyValueAt family
+          , ordinalIndexedFamilyPositionsOf =
+              (\positions selected -> case interpretedForm selected of
+                CoalizationForm source -> positions source
+                _ -> Right []) <$> ordinalIndexedFamilyPositionsOf family
           }
       SequentialMapForm -> do
         members <- sequenceOperands value
@@ -69,7 +89,7 @@ ordinalIndexedValueFamily value =
       EitherForm alternatives -> do
         left <- ordinalIndexedValueFamily (evaluatedEitherLeft alternatives)
         right <- ordinalIndexedValueFamily (evaluatedEitherRight alternatives)
-        pure (sumFamily left right)
+        pure (ordinalIndexedSumFamily left right)
       _ -> atomicFamily value
 
 -- | Form the lexicographic product without first erasing its components into
@@ -79,12 +99,15 @@ ordinalIndexedValueFamily value =
 ordinalIndexedProductFamily
   :: [InterpretedValue]
   -> Maybe OrdinalIndexedProductFamily
-ordinalIndexedProductFamily values = do
-  members <- traverse ordinalIndexedValueFamily values
+ordinalIndexedProductFamily = fmap ordinalIndexedProductOfFamilies . traverse ordinalIndexedValueFamily
+
+ordinalIndexedProductOfFamilies :: [OrdinalIndexedFamily] -> OrdinalIndexedProductFamily
+ordinalIndexedProductOfFamilies members =
   let components = componentFamily members
-  pure OrdinalIndexedProductFamily
+  in OrdinalIndexedProductFamily
     { ordinalIndexedProductOrderType = componentFamilyOrderType components
     , ordinalIndexedProductValuesAt = componentFamilyValueAt components
+    , ordinalIndexedProductPositionsOf = componentFamilyPositionsOf components
     }
 
 atomicFamily :: InterpretedValue -> Maybe OrdinalIndexedFamily
@@ -93,33 +116,71 @@ atomicFamily value = do
   let orderType = ordinalOrderedValuesOrderType values
   pure OrdinalIndexedFamily
     { ordinalIndexedFamilyOrderType = orderType
-    , ordinalIndexedFamilyValueAt = ordinalOrderedValueAt values
+    , ordinalIndexedFamilyValueAt = sequence . ordinalOrderedValueAt values
+    , ordinalIndexedFamilyPositionsOf = case naturalAtOrdinal orderType of
+        Just size -> Just (finitePositions values size)
+        Nothing -> fmap (Right .) (transfinitePositions value)
     }
+
+finitePositions
+  :: OrdinalOrderedValues (Either InterpretingError InterpretedValue)
+  -> Natural
+  -> InterpretedValue
+  -> Either InterpretingError [Ordinal]
+finitePositions values size witness = concat <$> traverse findPosition (naturalsBelow size)
+  where
+    findPosition index = do
+      let position = finiteOrdinal index
+      member <- sequence (ordinalOrderedValueAt values position)
+      pure [position | maybe False (`valuesProveEqual` witness) member]
+
+transfinitePositions :: InterpretedValue -> Maybe (InterpretedValue -> [Ordinal])
+transfinitePositions family = case interpretedForm family of
+  ValuedIntegerRangeForm (EvaluatedValuedIntegerRange range) ->
+    Just $ \member -> case requireFiniteInteger member of
+      Right number
+        | ValuedIntegerRange.valuedIntegerRangeContains range number
+        , let start = ValuedIntegerRange.valuedIntegerRangeStart range
+        , let direction = ValuedIntegerRange.valuedIntegerRangeDirection range
+        -> [finiteOrdinal (integerOffset direction start number)]
+      _ -> []
+  _ -> case interpretedInsertionCapability family of
+    ValidInsertion insertion -> Just $ \member -> case requireRangeUpperBoundary member of
+      Right (_, position) -> someSuperEllipsisInsertionPositionsOf insertion position
+      Left _ -> []
+    _ -> Nothing
 
 productFamily :: [OrdinalIndexedFamily] -> OrdinalIndexedFamily
 productFamily members = OrdinalIndexedFamily
   { ordinalIndexedFamilyOrderType = componentFamilyOrderType components
   , ordinalIndexedFamilyValueAt = \position ->
-      makeProductWitness <$> componentFamilyValueAt components position
+      fmap makeProductWitness <$> componentFamilyValueAt components position
+  , ordinalIndexedFamilyPositionsOf =
+      (\positions member -> finiteMapValuesChecked member >>= maybe (Right []) positions)
+        <$> componentFamilyPositionsOf components
   }
   where
     components = componentFamily members
     makeProductWitness [] = makeAtlasMap 0 []
     makeProductWitness values = makeAtlasMap 2 values
 
-sumFamily
+ordinalIndexedSumFamily
   :: OrdinalIndexedFamily
   -> OrdinalIndexedFamily
   -> OrdinalIndexedFamily
-sumFamily left right = OrdinalIndexedFamily
+ordinalIndexedSumFamily left right = OrdinalIndexedFamily
   { ordinalIndexedFamilyOrderType =
       addOrdinals leftOrder rightOrder
   , ordinalIndexedFamilyValueAt = \position ->
       if ordinalLT position leftOrder
         then ordinalIndexedFamilyValueAt left position
-        else do
-          rightPosition <- subtractOrdinal leftOrder position
-          ordinalIndexedFamilyValueAt right rightPosition
+        else maybe (Right Nothing) (ordinalIndexedFamilyValueAt right)
+          (subtractOrdinal leftOrder position)
+  , ordinalIndexedFamilyPositionsOf = do
+      leftPositions <- ordinalIndexedFamilyPositionsOf left
+      rightPositions <- ordinalIndexedFamilyPositionsOf right
+      pure $ \member -> (<>) <$> leftPositions member
+        <*> (map (addOrdinals leftOrder) <$> rightPositions member)
   }
   where
     leftOrder = ordinalIndexedFamilyOrderType left
@@ -127,7 +188,8 @@ sumFamily left right = OrdinalIndexedFamily
 
 data ComponentFamily = ComponentFamily
   { componentFamilyOrderType :: Ordinal
-  , componentFamilyValueAt :: Ordinal -> Maybe [InterpretedValue]
+  , componentFamilyValueAt :: Ordinal -> Either InterpretingError (Maybe [InterpretedValue])
+  , componentFamilyPositionsOf :: Maybe ([InterpretedValue] -> Either InterpretingError [Ordinal])
   }
 
 -- The lexicographic product A x B has B as its contiguous block, hence order
@@ -137,17 +199,32 @@ componentFamily :: [OrdinalIndexedFamily] -> ComponentFamily
 componentFamily [] = ComponentFamily
   { componentFamilyOrderType = finiteOrdinal 1
   , componentFamilyValueAt = \position ->
-      if position == finiteOrdinal 0 then Just [] else Nothing
+      Right (if position == finiteOrdinal 0 then Just [] else Nothing)
+  , componentFamilyPositionsOf = Just $ \values ->
+      Right [finiteOrdinal 0 | null values]
   }
 componentFamily (outer : remaining) = ComponentFamily
   { componentFamilyOrderType =
       multiplyOrdinals tailOrder outerOrder
-  , componentFamilyValueAt = \position -> do
-      (outerPosition, tailPosition) <-
-        splitOrdinalBlock tailOrder position
-      outerValue <- ordinalIndexedFamilyValueAt outer outerPosition
-      tailValues <- componentFamilyValueAt tailFamily tailPosition
-      pure (outerValue : tailValues)
+  , componentFamilyValueAt = \position ->
+      case splitOrdinalBlock tailOrder position of
+        Nothing -> Right Nothing
+        Just (outerPosition, tailPosition) -> do
+          outerValue <- ordinalIndexedFamilyValueAt outer outerPosition
+          case outerValue of
+            Nothing -> Right Nothing
+            Just value -> fmap (value :) <$> componentFamilyValueAt tailFamily tailPosition
+  , componentFamilyPositionsOf = do
+      outerPositions <- ordinalIndexedFamilyPositionsOf outer
+      tailPositions <- componentFamilyPositionsOf tailFamily
+      pure $ \values -> case values of
+        first : rest -> do
+          heads <- outerPositions first
+          if null heads then Right [] else do
+            tails <- tailPositions rest
+            pure [addOrdinals (multiplyOrdinals tailOrder headPosition) tailPosition
+              | headPosition <- heads, tailPosition <- tails]
+        [] -> Right []
   }
   where
     tailFamily = componentFamily remaining

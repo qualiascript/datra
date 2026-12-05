@@ -33,7 +33,7 @@ expressionNestingDepth expressionValue value =
     _ -> 0
   where
     mapNestingDepth =
-      let cardinality = interpretedMapCardinality (interpretedMap value)
+      let cardinality = interpretedMapPageCardinality (interpretedMap value)
       in if cardinality == 0 then 0 else cardinality - 1
 
 ensureMapLevel :: Expression -> Expression

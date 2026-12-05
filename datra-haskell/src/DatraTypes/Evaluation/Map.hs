@@ -328,7 +328,7 @@ isEmptyMap :: InterpretedValue -> Bool
 isEmptyMap value =
   case interpretedForm value of
     SequentialMapForm ->
-      interpretedMapCardinality (interpretedMap value) == 0
+      interpretedMapPageCardinality (interpretedMap value) == 0
         && interpretedSemanticResult value == CanonicalMap 0 []
     _ -> False
 

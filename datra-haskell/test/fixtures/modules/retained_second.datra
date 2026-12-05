@@ -1,0 +1,7 @@
+datra.(
+    begin
+        Second := (begin
+            member := First.member
+        yield this)
+    yield this
+)

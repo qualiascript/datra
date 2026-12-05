@@ -323,11 +323,11 @@ interpretedValuedIntegerRangeValue semantics valueRange =
       (interpretedMapFinalOrderType valueMap)
       (\position -> do
         offset <- naturalAtOrdinal position
-        pure (makeInteger
+        pure (Right (makeInteger
           (integerAtOffset
             (ValuedIntegerRange.valuedIntegerRangeDirection valueRange)
             (ValuedIntegerRange.valuedIntegerRangeStart valueRange)
-            offset)))
+            offset))))
 
 interpretedNaturalRangeFallback
   :: Natural

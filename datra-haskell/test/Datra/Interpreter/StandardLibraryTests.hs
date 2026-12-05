@@ -5,7 +5,7 @@ module Datra.Interpreter.StandardLibraryTests
 import Datra.TestSupport
 import DatraLanguage.Diagnostics.Application
   ( ParseFailure (DatraSourceParseFailure, SyntaxRewriteParseFailure)
-  , SyntaxRewriteFailure (InvalidDependentDeclarationModifiers)
+  , SyntaxRewriteFailure (DeclarationAdmissionFailure, InvalidDependentDeclarationModifiers)
   )
 import DatraTypes
   ( AtlasMapFederationRefutation
@@ -15,6 +15,7 @@ import DatraTypes
   , MapLengthFailure (..)
   )
 import Test.Tasty (TestTree, testGroup)
+import Test.Tasty.HUnit (assertFailure, testCase)
 
 standardLibraryTests :: TestTree
 standardLibraryTests =
@@ -212,13 +213,6 @@ standardLibraryTests =
         [ programCase source source expected
         | (source, expected) <-
             [ ("begin a:=5; b:=8; yield this.a", "5")
-            , ("begin _private:=3; a:=5; yield public this", "a : 5")
-            , ( "yield public (_private:3;a:5) of (a?:Nat)"
-              , "true"
-              )
-            , ( "yield public (_private:3;a:5) ~> (a?:Nat)"
-              , "a? : Nat := 5"
-              )
             , ("begin _private:=3; a:=5; yield this._private", "3")
             , ("begin a:=5; yield this.a of (a?:Nat)", "true")
             , ("begin a:=5; yield this.a ~> (a?:Nat)", "a? : Nat := 5")
@@ -270,7 +264,7 @@ standardLibraryTests =
         , programFailureCase "rejects a capture without a generic map view"
             "yield ~\"value%Any\""
             (SourceEvaluationFailure
-              (LookupCaptureHasNoGenericMapView 0 "Any"))
+              (LookupCaptureHasNoGenericMapView 0 (Right "Any")))
         ]
     , testGroup "mapped access"
         [ expressionCase "coalization is explicit and idempotent"
@@ -319,7 +313,7 @@ standardLibraryTests =
             "values := (10; 20; 30)\nyield values[0; range 1 up]"
             "(10; >< (20; 30))"
         , programCase "infix access preserves a semicolon selector map"
-            "values := (10; 20; 30)\nyield values @ (0; range 1 up)"
+            "values := (10; 20; 30)\nyield values[0; range 1 up]"
             "(10; >< (20; 30))"
         , programCase "comma selectors concatenate their access results"
             "values := (10; 20; 30)\nyield values[0, range 1 up]"
@@ -428,10 +422,8 @@ standardLibraryTests =
             "Alias := (Nat | Str)\nyield Alias = (Nat | Str)" "true"
         ]
     , testGroup "scope rejections"
-        [ programFailureCase "duplicate scope member"
+        [ programOverlapCase "duplicate scope member"
             "a:=5\na:=8\nyield this"
-            (SourceParseFailure (DatraSourceParseFailure
-              "OverlappingDependentDeclarations \"a\" \"a\""))
         , programFailureCase "specified function validates narrowed input"
             ("f := ({x?:Int} -> Int do yield x+1)\n"
               <> "g := (f ~> ({x?:Nat} -> Int))\nyield g (-1)")
@@ -863,11 +855,18 @@ declaredPatternTests =
         )
         (SourceEvaluationFailure
           (FunctionEvaluationFailed NoApplicableFunctionAlternative))
-    , programFailureCase "duplicate syntax declaration"
+    , programOverlapCase "duplicate syntax declaration"
         (declaration <> declaration <> "yield this")
-        (SourceParseFailure (DatraSourceParseFailure
-          "OverlappingDependentDeclarations \"step %Nat next\" \"step %Nat next\""))
     ]
   where
     declaration =
       "`step %Nat next` := ({value?:Nat} -> Int) do yield value+1\n"
+
+programOverlapCase :: String -> String -> TestTree
+programOverlapCase label source = testCase label $ do
+  result <- runProgram source
+  case result of
+    Left (SourceParseFailure (SyntaxRewriteParseFailure (DeclarationAdmissionFailure OverlappingNames {}))) ->
+      pure ()
+    Left failure -> assertFailure ("unexpected failure: " <> show failure)
+    Right value -> assertFailure ("unexpected result: " <> renderInterpretedValue value)

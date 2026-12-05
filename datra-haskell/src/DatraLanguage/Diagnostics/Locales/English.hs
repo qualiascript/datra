@@ -34,6 +34,7 @@ import Evaluation.Error
   , InterpretingError (..)
   , FunctionFailure (..)
   , ModuleEvaluationFailure (..)
+  , NameOverlap (..)
   , NamedAccessFailure (..)
   , MapLengthFailure (..)
   , OverloadFailure (..)
@@ -78,10 +79,15 @@ localizeParseFailure failure = case failure of
       NullableLiteralTemplate ->
         LocalizedMessage "literal template can match an empty identifier"
           ["make at least one component required in every alternative"]
-  SyntaxEnvironmentParseFailure message ->
-    LocalizedMessage "syntax environment could not be constructed" [message]
+  SyntaxEnvironmentParseFailure cause ->
+    let nested = localizeInterpretingError cause
+    in LocalizedMessage "syntax environment could not be constructed"
+      (localizedSummary nested : localizedDetails nested)
   SyntaxRewriteParseFailure reason ->
     localizeSyntaxRewriteFailure reason
+  StandardLibraryParseFailure path cause ->
+    let LocalizedMessage summary details = localizeParseFailure cause
+    in LocalizedMessage "standard library failed to parse" (("path: " <> path) : summary : details)
 
 localizeModuleInputFailure :: ModuleInputFailure -> LocalizedMessage
 localizeModuleInputFailure failure =
@@ -129,11 +135,7 @@ localizeSyntaxRewriteFailure failure = case failure of
     LocalizedMessage "bare skip application is ambiguous" []
   RewriteStackExhausted ->
     LocalizedMessage "syntax rewrite stack exhausted before completion" []
-  OverlappingDependentDeclarations earlier later ->
-    LocalizedMessage "dependent declarations overlap"
-      [ "earlier declaration: " <> earlier
-      , "later declaration: " <> later
-      ]
+  DeclarationAdmissionFailure reason -> localizeInterpretingError reason
   InvalidDependentDeclarationModifiers written correct ->
     LocalizedMessage "declaration modifiers are invalid"
       [ "written modifiers: " <> unwords written
@@ -146,10 +148,6 @@ localizeSyntaxRewriteFailure failure = case failure of
         , "reason: " <> localizedSummary nested
         ] <> localizedDetails nested
       )
-  SyntaxPresentationFailed sourceFailure ->
-    let nested = localizeInterpretingError sourceFailure
-    in LocalizedMessage "syntax diagnostic presentation failed"
-      (localizedSummary nested : localizedDetails nested)
   RejectedSyntaxCandidates attempts ->
     LocalizedMessage "syntax candidates were rejected by typing"
       (map (renderDatraErrorWith localizeCandidateRejectionReport) attempts)
@@ -161,18 +159,22 @@ localizeCandidateRejectionReport report = LocalizedMessage
   "syntax candidate does not satisfy its typing requirements"
   ( [ "template branch: " <> show (rejectedCandidateBranch report)
     , "capture index: " <> show (rejectedCandidateCapture report)
-    , "capture: " <> rejectedCandidateSource report
+    , "capture: " <> renderSourceExpression (rejectedCandidateSource report)
     , "reason: " <> candidateRejectionReasonText
         (rejectedCandidateReason report)
     ]
-    <> maybe [] (pure . ("expected: " <>))
+    <> maybe [] (evidence "expected: ")
       (rejectedCandidateExpected report)
-    <> maybe [] (pure . ("actual: " <>))
+    <> maybe [] (evidence "actual: ")
       (rejectedCandidateActual report)
-    <> [ "inferred input " <> show index <> ": " <> value
-       | (index, value) <- rejectedCandidateInputs report
-       ]
+    <> concat [evidence ("inferred input " <> show index <> ": ") value
+      | (index, value) <- rejectedCandidateInputs report]
+    <> concatMap (failureDetails "cause: ") (rejectedCandidateCauses report)
   )
+  where
+    evidence prefix = either (failureDetails prefix) (pure . (prefix <>))
+    failureDetails prefix failure = case localizeInterpretingError failure of
+      LocalizedMessage summary details -> (prefix <> summary) : details
 
 candidateRejectionReasonText :: CandidateRejectionReason -> String
 candidateRejectionReasonText reason = case reason of
@@ -218,6 +220,19 @@ localizeInterpretingError reason =
       LocalizedMessage "operation has no effect" []
     OverlappingBindings name ->
       LocalizedMessage "bindings overlap in the same scope" ["binding: " <> name]
+    OverlappingNames overlap ->
+      LocalizedMessage "names overlap"
+        ( let providers =
+                case nameOverlapProviders overlap of
+                  Just (earlier, later) ->
+                    [ "first name provider: " <> renderSourceExpression earlier
+                    , "second name provider: " <> renderSourceExpression later
+                    ]
+                  Nothing -> []
+          in case nameOverlapWitness overlap of
+            Just name -> ("shared name: " <> name) : providers
+            Nothing -> "could not establish that the names are disjoint" : providers
+        )
     AmbiguousStrictImport name ->
       LocalizedMessage
         "strictly imported declarations are ambiguous"
@@ -236,24 +251,12 @@ localizeInterpretingError reason =
       LocalizedMessage
         "generic introduction requires an enclosing function type"
         ["generic operator: " <> binder]
-    DuplicateGenericIdentifier name ->
-      LocalizedMessage
-        "generic identifier is introduced more than once in one function domain"
-        ["identifier: " <> name]
     ForwardGenericBoundReference owner referenced ->
       LocalizedMessage
         "generic bound refers to a binder that is not yet available"
         [ "generic identifier: " <> owner
         , "unavailable identifier: " <> referenced
         ]
-    GenericIdentifierOverlap name ->
-      LocalizedMessage
-        "generic identifier overlaps another identifier in its function type"
-        ["identifier: " <> name]
-    GenericIdentifierDisjointnessUndecidable name ->
-      LocalizedMessage
-        "generic identifier cannot be proven disjoint from a dependent argument"
-        ["identifier: " <> name]
     ExpectedNaturalExponent actual ->
       LocalizedMessage
         "exponent must be a natural value"
@@ -349,11 +352,10 @@ localizeInterpretingError reason =
         "lookup operator expects a string expression"
         ["operand kind: " <> show kind]
     LookupCaptureHasNoGenericMapView index capture ->
-      LocalizedMessage
-        "lookup capture has no generic map view"
-        [ "capture index: " <> show index
-        , "capture: " <> capture
-        ]
+      let LocalizedMessage summary details =
+            either localizeInterpretingError (\description -> LocalizedMessage description []) capture
+      in LocalizedMessage "lookup capture has no generic map view"
+        (("capture index: " <> show index) : ("capture: " <> summary) : details)
     InvalidAsciiStringCharacter character ->
       LocalizedMessage
         "string contains a character outside the ASCII map"
@@ -398,8 +400,6 @@ localizeNamedAccessFailure failure =
   case failure of
     NamedFieldNotFound name ->
       LocalizedMessage "named field does not exist" ["field: " <> name]
-    NamedFieldAmbiguous name ->
-      LocalizedMessage "named field is ambiguous" ["field: " <> name]
     NamedFieldMapNotInspectable ->
       LocalizedMessage "field map cannot be inspected" []
     NamedAccessRequiresFiniteMap ->
@@ -418,15 +418,9 @@ localizeMapLengthFailure failure =
 localizeModuleFailure :: ModuleEvaluationFailure -> LocalizedMessage
 localizeModuleFailure failure =
   case failure of
-    StandardLibraryParseFailure path message ->
-      LocalizedMessage "standard library failed to parse"
-        ["path: " <> path, message]
     ModuleRequiresIdentifierBinderFederation ->
       LocalizedMessage "module must yield an identifier-binder federation"
         ["use yield Name : value or a federation of identifier binders"]
-    ModuleRequiresNamedExports ->
-      LocalizedMessage "module must yield a scope or named map"
-        ["use yield this to export its scope"]
 
 overloadFailure :: OverloadFailure -> String
 overloadFailure failure =

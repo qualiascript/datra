@@ -12,6 +12,7 @@ module SuperEllipsisInsertion
   , someSuperEllipsisInsertionRank
   , someSuperEllipsisInsertionOrderType
   , someSuperEllipsisInsertionPositionAt
+  , someSuperEllipsisInsertionPositionsOf
   , SuperEllipsisInsertionElement
   , HasSuperEllipsisInsertion
       ( InsertionTarget
@@ -42,14 +43,17 @@ import Chain
   , chainIndex
   , chainObjectAt
   , chainOrderType
+  , chainPosition
   , sumChains
   )
 import ChainedDominionAtlas (chainedDominionInsertionTraversal)
 import DatraOrdinal
   ( Ordinal
+  , addOrdinals
   , finiteOrdinal
   )
 import Data.Kind (Type)
+import Data.Maybe (maybeToList)
 import DomanialInclusion (DominionAtlas, DominionAtlasObject)
 import DomanialInsertion
   ( DomanialInsertion
@@ -80,6 +84,7 @@ import SuperEllipsis
   , superEllipsisAtlasOwner
   , superEllipsisDominion
   , superEllipsisRankLevel
+  , superEllipsisTerminal
   , superEllipsisTerminalPosition
   , superEllipsisTargetRank
   , withSuperEllipsisRank
@@ -106,6 +111,7 @@ data SomeSuperEllipsisInsertion = SomeSuperEllipsisInsertion
   { someSuperEllipsisInsertionRank :: Natural
   , someSuperEllipsisInsertionOrderType :: Ordinal
   , someSuperEllipsisInsertionPositionAt :: Ordinal -> Maybe Ordinal
+  , someSuperEllipsisInsertionPositionsOf :: Ordinal -> [Ordinal]
   }
 
 eraseSuperEllipsisInsertion
@@ -121,6 +127,11 @@ eraseSuperEllipsisInsertion insertion =
         (superEllipsisInsertionPosition
           insertion
           (chainObjectAt sourceIndex)))
+    (\position -> do
+      terminal <- maybeToList
+        (superEllipsisTerminal (superEllipsisInsertionRank insertion) position)
+      source <- maybeToList (superEllipsisInsertionPreimage insertion terminal)
+      pure (chainPosition insertionChain source))
   where
     insertionChain = superEllipsisInsertionChain insertion
 
@@ -143,6 +154,9 @@ appendSomeSuperEllipsisInsertion left right =
       (someSuperEllipsisInsertionRank right))
     (ordinalSequenceOrderType combined)
     (ordinalSequenceValueAt combined)
+    (\position -> someSuperEllipsisInsertionPositionsOf left position <>
+      map (addOrdinals (someSuperEllipsisInsertionOrderType left))
+        (someSuperEllipsisInsertionPositionsOf right position))
   where
     combined =
       appendOrdinalSequence
