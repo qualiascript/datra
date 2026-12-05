@@ -23,6 +23,8 @@ import AtlasTransposal
 import qualified AtlasTransposal.Action as TransposalAction
 import qualified AtlasTransposal.Element as TransposalElement
 import AtlasTransversal
+import qualified AtlasTransversal.Image as TransversalImage
+import qualified AtlasTransversal.Image.Payload as TransversalPayload
 import AtlasTransversalMap
 import AtlasTerritory
 import Chain
@@ -3648,6 +3650,47 @@ testAtlasTransversal =
                   (not (atlasTransposalElementValid witness outside))
                 assert "primitive transversal rejects an inverse outside its image"
                   (atlasTransversalPreimage transversal outside == Nothing)
+                case pageElement <$> pageElementIndex elements 8 (finiteOrdinal 5) of
+                  Nothing -> fail "test setup failed: expected a padded final-region occurrence"
+                  Just paddedElement -> withPageElement paddedElement $ \padded -> do
+                    let image = TransversalPayload.TransversalImage padded (TestCellData 7)
+                        evidence = atlasCoveredPageElementWitness covered
+                        packaged = TransversalPayload.coverTransversalImage valueAtlas image evidence
+                        observed = TransversalPayload.coveredTransversalImage packaged
+                        normalized = TransversalPayload.normalizeTransversalImage valueAtlas observed
+                    assert "covered image accepts the original witness at a padded occurrence"
+                      (TransversalPayload.transversalImageWitnessCovers valueAtlas image evidence)
+                    case observed of
+                      TransversalPayload.TransversalImage occurrence datum ->
+                        assert "covered image packaging preserves the padded occurrence and datum"
+                          (pageElementPage occurrence == 8
+                            && rank (atlasDataAt valueAtlas occurrence) datum == 9)
+                    case normalized of
+                      TransversalPayload.TransversalImage occurrence datum ->
+                        assert "covered image normalization preserves the dependent datum"
+                          (pageElementPage occurrence == 2
+                            && rank (atlasDataAt valueAtlas occurrence) datum == 9)
+                    TransversalPayload.coveredTransversalImageWitness valueAtlas packaged `seq` pure ()
+                    assert "the retained witness covers both exact and normalized images"
+                      (coveredPageElementValid valueAtlas packaged
+                        && TransversalPayload.transversalImageWitnessCovers valueAtlas observed evidence
+                        && TransversalPayload.transversalImageWitnessCovers valueAtlas normalized evidence)
+                    mapM_ (\arrow ->
+                      withAtlasTransversalCoveredImage valueAtlas arrow packaged $ \owner result -> do
+                        let output = TransversalPayload.normalizeTransversalImage owner
+                              (TransversalPayload.coveredTransversalImage result)
+                            native = TransversalImage.transversalImage witness valueAtlas
+                              (atlasTransversalOrderedTransposal arrow) packaged
+                            outputWitness = atlasCoveredPageElementWitness result
+                        case (output, native) of
+                          (TransversalPayload.TransversalImage outputCell (TestCellData outputDatum),
+                            TransversalPayload.TransversalImage nativeCell (TestCellData nativeDatum)) ->
+                              assert "normalized padded covered output agrees with the complete native image"
+                                (RawPageElement.SomePageElement outputCell == RawPageElement.SomePageElement nativeCell
+                                  && outputDatum == nativeDatum && nativeDatum == 7)
+                        assert "the mapper's own witness covers the native image on padded input"
+                          (TransversalPayload.transversalImageWitnessCovers owner native outputWitness))
+                      [identityAtlasTransversal, transversal, composed]
                 mapM_ (\(label, second, first) -> do
                   let candidate = composeAtlasTransversals second first
                   mapM_ (\input -> do

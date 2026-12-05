@@ -93,7 +93,8 @@ mapCompleteAtlasMorphismData (CompleteAtlasMorphismAction syntax action agrees) 
   mapAtlasMorphismActionData action source
 
 -- ALIGN: ATLAS-COMPLETE-ACTION-PACKET-ELIMINATION.
-{-@ withCompleteAtlasMorphismAction :: packet:CompleteAtlasMorphismAction sa ta ss ts sd td
+{-@ withCompleteAtlasMorphismAction :: forall <p :: result -> Bool>.
+      packet:CompleteAtlasMorphismAction sa ta ss ts sd td
       -> (forall m so sf to tf.
            action:{AtlasMorphismAction m sa ta ss ts sd td so sf to tf |
              atlasOwner (atlasMorphismSource action) == morphismSourceOwner (completeMorphismSyntax packet)
@@ -103,8 +104,8 @@ mapCompleteAtlasMorphismData (CompleteAtlasMorphismAction syntax action agrees) 
            -> (forall object. source:{PageElement ss object |
                 atlasWitnessElementValid (atlasMorphismSourceWitness (completeMorphismSyntax packet)) source}
                 -> {mapAtlasMorphismActionData action source == mapCompleteAtlasMorphismData packet source})
-           -> result)
-      -> result @-}
+           -> result<p>)
+      -> result<p> @-}
 withCompleteAtlasMorphismAction :: CompleteAtlasMorphismAction sa ta ss ts sd td
   -> (forall m so sf to tf. AtlasMorphismAction m sa ta ss ts sd td so sf to tf
         -> (SomePageElement ss -> ()) -> (forall object. PageElement ss object -> ()) -> result)

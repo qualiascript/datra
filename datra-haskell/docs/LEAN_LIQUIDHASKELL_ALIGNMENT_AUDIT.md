@@ -3,11 +3,11 @@
 This is a static audit of every `partial` and `pending` entry in
 [`lean-correspondence.json`](../../datra-lean/lean-correspondence.json), together
 with the relevant Haskell boundaries and Lean definitions. It separates the kind
-of work needed from the manifest's conservative completion status. It does not
-resume implementation or certify the modules by a fresh compiler run.
+of work needed from the manifest's conservative completion status and records
+validation evidence separately below.
 
-The inventory contains **63 aligned, 78 partial and 14 pending modules**, and
-**1,300 theorem correspondences**. This audit covers all **92 unfinished entries**.
+The inventory contains **63 aligned, 83 partial and 14 pending modules**, and
+**1,314 theorem correspondences**. This audit covers all **97 unfinished entries**.
 Counts are module counts, not percentages of effort or proof completion. Several
 entries are layers of the same abstraction and share one outstanding bridge.
 
@@ -66,7 +66,7 @@ the targeted Lean build and declaration-by-declaration review:
 | `Charter.Coverage` | 101 | `chartCoverageWitness` and `chartAtlasMap` match the cached witness decoder, final-region construction and allocated Atlas-map owner. |
 | `DomanialInsertion.Accepted` | 16 | All three helpers preserve explicit accepted carriers, the complete composed insertion and its exact application. Lean uses accepted subtypes and the existing insertion composition. |
 | `AtlasMap.Index` | 1 | `atlasMapFor` reveals nominal indices while preserving the complete owner; Lean's `RawAtlasMap.forIndices` retains the whole stored map. |
-| `Charter.Unit.Image` | 91 | The component, normalized image and image-coverage exports retain the complete dependent pair, actual primitive evaluation and selected cached witness. |
+| `Charter.Unit.Image` | 76 | The component, normalized image and image-coverage exports retain the complete dependent pair, actual primitive evaluation and selected cached witness. Its normalized image reuses the shared action laws without importing native evaluation. |
 | `Charter.Unit.Coverage` | 67 | The three exports identify the native ordered image, retain its exact witness and certify that witness for the actual output. The two private elimination helpers match pointwise application and covered-input observation in Lean. |
 | `Charter.Unit.Transversal` | 32 | The allocated-object alias, complete constructor, public unit and private owner-elimination helper match `cachedUnit`, `cachedUnitAt` and the written-unit interpretation, including native and coverage owners. |
 
@@ -148,6 +148,64 @@ still needs to connect its image certificate to the transversal's actual
 coverage witness. Downstream proof caches invalidated by this shared-core
 change must refresh at their next construction boundary.
 
+`AtlasTransversal.Image.Payload` separates the exact image pair and witnessed
+packaging from native evaluation. Its complete check verifies 23 constraints
+and exports in 31 seconds with 46 dependencies reused. `mapTransversalAction`
+uses `coverTransversalImage`; its result retains both the complete native image
+and the chosen coverage witness. The refreshed `AtlasTransversal.Image` and
+`AtlasTransversal.Internal` verify 42 and 432 constraints, and the public facade
+exports successfully. The payload remains partial pending its complete
+raw-to-certified interpretation review. Lean's `Transversal.mapCovered_nativeImage`
+proves the normalized covered-output/native-image equation for primitives,
+structural identity and all composites, and the targeted model builds. The
+Haskell covered-operation contract, composition and owned eliminators still
+need that equation before Charter can certify its selected output datum.
+Three public baselines and 26 selected rejection cases pass in ten compiler
+calls. They cover exact payload/witness retention, normalization, index transport,
+owner substitution and invalid source premises. Private constructor/caller checks
+select their guard binder against the fully checked module; every rejection
+must be a refinement mismatch at that binder. All 35 tooling tests and eight
+selected transversal/Charter runtime cases pass. The padded-occurrence regression
+checks that packaging retains page 8 while normalization selects page 2, with
+the same datum and valid witness at both occurrences.
+
+`compositeAtlasMorphismObserve` retains the complete dependent observation across
+the nominal composite index. Its proof packet is constructed before transport
+along the genuine type equality. `composeAtlasMorphismComponentsApply` exposes
+sequential application at the checked intermediate accepted carrier. The full
+primitive module verifies 512 constraints and its public facade verifies four,
+both with successful interface export. `AtlasTransversal.Image.Action` places
+the identity and sequential-composition payload laws outside native evaluation;
+its full check verifies 47 constraints and exports successfully. Charter's
+identity callers import it directly. `AtlasTransversal.Image.Normalization`
+verifies 59 constraints and exports in 26 seconds. `Image.Evaluation` exports its
+nine-constraint check and owns the shared accepted-image evaluator. The action
+and normalization laws identify its complete payload, preserve its image under
+source normalization, and prove sequential composite evaluation. Their targeted
+Lean build and 11 public rejection cases pass in three compiler calls, and all
+37 tooling tests pass. `Image.Materialized` extends source normalization to the
+retained action of a complete morphism and proves that its actual output is
+normalized without changing its datum. Its complete 73-constraint check exports
+in 29 seconds. The complete-action eliminators preserve arbitrary callback
+result refinements; `Complete` and `Data` verify 55 and 67 constraints. Their
+shared contract change requires refreshing downstream Charter/native interfaces
+at the next construction boundary. It does not change runtime evaluation.
+The targeted Lean build passes, including exact native-image coverage by the
+covered mapper's chosen witness on padded inputs. Two public baselines and all
+16 materialized-image/callback-result rejection cases pass in five compiler
+calls. The cases require compatible owners, the exact source and target owners,
+valid occurrences, accepted data, and a callback that proves its returned claim.
+The native image relation still needs to reach the
+Haskell covered-operation contract; these proof leaves remain partial pending
+their complete interpretation review. Four public baselines and 28 selected
+rejection cases pass in eight compiler calls, including invalid ownership,
+unaccepted data, changed dependent images and dropped normalization. The
+targeted Lean build, all 36 tooling tests and all eight selected transversal/Charter
+runtime cases pass. Their Lean
+counterparts use fully owning `ValidElement` inputs. The shared proof that an
+executable accepted occurrence retains that dependent payload remains required;
+a successful scalar trace test does not discharge it.
+
 ## Classification
 
 - **P — proof/coverage closure candidate:** an existing computation and its
@@ -175,9 +233,9 @@ change must refresh at their next construction boundary.
 
 | Manifest status | P | C | R | Total | Also M |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| partial | 63 | 15 | 0 | 78 | 0 |
+| partial | 68 | 15 | 0 | 83 | 0 |
 | pending | 3 | 6 | 5 | 14 | 14 |
-| **Total** | **66** | **21** | **5** | **92** | **14** |
+| **Total** | **71** | **21** | **5** | **97** | **14** |
 
 The P classification is deliberately provisional. A `partial` status does not
 identify a missing theorem, and an ALIGN marker is not evidence that every
@@ -300,7 +358,7 @@ gate, not a claim that every listed observation is currently absent.
 | [AtlasSequence](../src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/AtlasSequence.hs) | C | The top-level Atlas and member-inclusion assemblers still use unannotated callbacks. Connect checked folio/data helpers to exact membership, arrow, inverse, order and Atlas-law obligations. |
 | [AtlasExtent.Internal](../src/DatraCore/Atlases/Derived/AtlasDerived/AtlasExtent/Internal.hs) | P | Cell Dominions, origin-rank insertion and trace evidence are checked. Close full cell/extent interpretation and observation coverage through the public owner-preserving eliminators. |
 | [AtlasTransposal.Internal](../src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransposal/Internal.hs) | P | The native syntax, ownership, inverse and image interfaces are checked. Close remaining pagination/arrow observations and complete representation coverage; caller assembly and the shared payload bridge remain separate dependencies. |
-| [AtlasTransversal.Internal](../src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransversal/Internal.hs) | P | Constructor, coverage, composition and covered-image validity contracts are checked. Retain agreement of the covered mapper's complete output with the native dependent image through owned elimination and composition; target validity alone does not identify that image. Close remaining wrapper/interpretation coverage against the exact retained actions. |
+| [AtlasTransversal.Internal](../src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransversal/Internal.hs) | P | Constructor, coverage, composition and covered-image validity contracts are checked. Primitive mapping retains its exact image pair and chosen witness. Carry agreement of the normalized covered output with the native dependent image through owned elimination and composition; structural identity retains a raw occurrence, and target validity alone does not identify the datum. Close remaining wrapper/interpretation coverage against the exact retained actions. |
 | [OrderedAtlasTransposal.Internal](../src/DatraCore/Atlases/Derived/AtlasTransposals/OrderedAtlasTransposal/Internal.hs) | P | Order, owning-domain composition and execution-normalization are checked. Close remaining order/pagination/inverse observations and full interpretation coverage. |
 | [StableAtlasTransversal.Internal](../src/DatraCore/Atlases/Derived/AtlasTransposals/StableAtlasTransversal/Internal.hs) | P | Explicit coalition-inverse evidence, ownership and normalization are checked. Close remaining stable observations and full interpretation coverage; this audit found no reason to replace the repaired inverse design. |
 | [AtlasMap.Internal](../src/DatraCore/Atlases/Derived/Cartography/AtlasMap/Internal.hs) | P | Owner retention, coverage, Hom wrappers and data images are checked. Close complete public observation/full-subcategory correspondence; derived Atlas-map factories are separate assembly obligations. |
@@ -356,6 +414,11 @@ gate, not a claim that every listed observation is currently absent.
 | [Atlas.Morphism.Index](../src/DatraCore/Atlases/Core/Atlas/Morphism/Index.hs) | P | Identity/type-equality transport retains complete values at matching carriers. Close all index-transport observations needed by dependent image assembly. |
 | [OrderedAtlasTransposal.Action](../src/DatraCore/Atlases/Derived/AtlasTransposals/OrderedAtlasTransposal/Action.hs) | P | The ordered-action wrapper has normalization and execution equations. Close complete forward/inverse/path and primitive-image observation coverage. |
 | [AtlasTransversal.Image](../src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransversal/Image.hs) | P | Runtime image operations and exact payload retention are checked. Application/index observations have moved to AtlasTransversal.Image.Application so their edits do not invalidate the runtime transversal implementation. Close the remaining observation/interpretation inventory. |
+| [AtlasTransversal.Image.Payload](../src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransversal/Image/Payload.hs) | P | Exact image pairs, normalization, whole-image identity and witness packaging live outside native evaluation. The packaging contract retains the complete pair and selected witness; elimination certifies that witness for both raw and normalized occurrences. Close the raw-to-certified dependent-payload interpretation and declaration review. Generic covered-action/native-image agreement through composition remains in AtlasTransversal.Internal. |
+| [AtlasTransversal.Image.Evaluation](../src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransversal/Image/Evaluation.hs) | P | Evaluate the actual owned insertion and retain its complete dependent image. Its full nine-constraint check exports. Close the raw-to-certified payload interpretation and declaration review; native and covered-application callers share this evaluator. |
+| [AtlasTransversal.Image.Action](../src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransversal/Image/Action.hs) | P | Identity and composite dependent-payload laws are isolated from native evaluation. The full 47-constraint proof also identifies the actual evaluated image with its normalized action payload. Close the raw-to-certified interpretation review; normalized covered-action agreement remains in AtlasTransversal.Internal. |
+| [AtlasTransversal.Image.Normalization](../src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransversal/Image/Normalization.hs) | P | The full 59-constraint proof preserves the complete dependent payload through action normalization and normalized composition, including the actual evaluator. Close its interpretation review and carry the equations through native evaluation into the covered-action contract. |
+| [AtlasTransversal.Image.Materialized](../src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransversal/Image/Materialized.hs) | P | Its full 73-constraint check carries source-normalization invariance through the retained complete morphism action and proves the output is already normalized, preserving the actual datum. Close the raw-to-certified interpretation review; native composition and the covered-operation relation remain downstream obligations. |
 | [AtlasTransversal.Image.Application](../src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransversal/Image/Application.hs) | P | The separately checked application packet retains its indexed action, source, input and complete image. Close the declaration/interpretation review of its public observation equations. |
 
 ## Pending modules

@@ -227,7 +227,12 @@ library
         RankedDominionAtlas.Coalition
         AtlasTransversal
         AtlasTransversal.Image
+        AtlasTransversal.Image.Action
         AtlasTransversal.Image.Application
+        AtlasTransversal.Image.Evaluation
+        AtlasTransversal.Image.Materialized
+        AtlasTransversal.Image.Normalization
+        AtlasTransversal.Image.Payload
         AtlasTransversalMap
         Charter
         Coalition

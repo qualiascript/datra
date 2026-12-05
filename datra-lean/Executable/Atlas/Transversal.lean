@@ -149,6 +149,27 @@ def acceptedTransversalImage {SourceOwner TargetOwner : Type}
     (image : Morphism.AcceptedImage X Y source) : TransversalImage Y.toAtlas :=
   ⟨image.target, (Y.acceptedCarrierEquiv image.target).symm (image.insertion.map datum)⟩
 
+-- ALIGN: ATLAS-ACTION-TRANSVERSAL-IMAGE.
+def actionTransversalImage {SourceOwner TargetOwner : Type}
+    {X : AtlasAllocation SourceOwner} {Y : AtlasAllocation TargetOwner}
+    (action : PrimitiveAtlasMorphism X.toAtlas Y.toAtlas) (source : X.toAtlas.Element)
+    (datum : X.AcceptedDatum source.val) : TransversalImage Y.toAtlas :=
+  acceptedTransversalImage datum (Morphism.actionAcceptedImage action source)
+
+-- ALIGN: ATLAS-ACTION-TRANSVERSAL-IMAGE-AGREES.
+theorem actionTransversalImage_agrees {SourceOwner TargetOwner : Type}
+    {X : AtlasAllocation SourceOwner} {Y : AtlasAllocation TargetOwner}
+    (action : PrimitiveAtlasMorphism X.toAtlas Y.toAtlas) (source : X.toAtlas.Element)
+    (datum : X.AcceptedDatum source.val) :
+    actionTransversalImage action source datum =
+      ⟨action.normalized.object source,
+        (action.normalized.component source).map ((X.acceptedCarrierEquiv source).symm datum)⟩ := by
+  unfold actionTransversalImage
+  rw [← Morphism.primitive_acceptedImage]
+  simp [acceptedTransversalImage, Morphism.acceptedImage, Morphism.acceptImage,
+    Morphism.ownedImage, Morphism.image, DomanialInsertion.reindex,
+    Morphism.mapObject, Morphism.component, PrimitiveAtlasMorphism.normalized, normalizedObject]
+
 /-- The raw identity packet retains its occurrence even outside the owning
 trace domain; only the supplied datum must belong to its accepted carrier. -/
 def identityRawPayload (owner : RawAtlasOwner) (source : PageElement owner.pagination.pages)
@@ -166,6 +187,81 @@ theorem identityCertifiedPayload (X : Atlas) (source : X.Element)
     (⟨(PrimitiveAtlasMorphism.identity X).object source,
       ((PrimitiveAtlasMorphism.identity X).component source).map datum⟩ : X.DataElement) =
       ⟨source, datum⟩ := rfl
+
+-- ALIGN: ATLAS-COMPOSITE-TRANSVERSAL-PAYLOAD.
+theorem compositeTransversalPayload {X Y Z : Atlas} (second : PrimitiveAtlasMorphism Y Z)
+    (first : PrimitiveAtlasMorphism X Y) (source : X.Element)
+    (datum : X.cellData source.val.cell) :
+    (⟨(PrimitiveAtlasMorphism.comp second first).object source,
+      ((PrimitiveAtlasMorphism.comp second first).component source).map datum⟩ : Z.DataElement) =
+      ⟨second.object (first.object source).normalize.normalize,
+        (second.component (first.object source).normalize.normalize).map
+          ((first.component source).map datum)⟩ := rfl
+
+-- ALIGN: ATLAS-NORMALIZED-ACTION-PAYLOAD.
+theorem normalizedActionPayload {X Y : Atlas} (action : PrimitiveAtlasMorphism X Y)
+    (source : X.Element) (datum : X.cellData source.val.cell) :
+    (⟨action.normalized.object source, (action.normalized.component source).map datum⟩ : Y.DataElement) =
+      normalizeTransversalImage Y
+        ⟨action.object source.normalize, (action.component source.normalize).map datum⟩ := rfl
+
+-- ALIGN: ATLAS-NORMALIZED-COMPOSITE-PAYLOAD.
+theorem normalizedCompositePayload {X Y Z : Atlas} (second : PrimitiveAtlasMorphism Y Z)
+    (first : PrimitiveAtlasMorphism X Y) (source : X.Element)
+    (datum : X.cellData source.val.cell) :
+    (⟨(PrimitiveAtlasMorphism.comp second first).normalized.object source,
+      ((PrimitiveAtlasMorphism.comp second first).normalized.component source).map datum⟩ : Z.DataElement) =
+      ⟨second.normalized.object (first.normalized.object source),
+        (second.normalized.component (first.normalized.object source)).map
+          ((first.normalized.component source).map datum)⟩ := rfl
+
+-- ALIGN: ATLAS-ACTION-TRANSVERSAL-IMAGE-NORMALIZATION.
+theorem actionTransversalImage_normalizedInput {SourceOwner TargetOwner : Type}
+    {X : AtlasAllocation SourceOwner} {Y : AtlasAllocation TargetOwner}
+    (action : PrimitiveAtlasMorphism X.toAtlas Y.toAtlas) (source : X.toAtlas.Element)
+    (datum : X.toAtlas.cellData source.val.cell) :
+    actionTransversalImage action source.normalize (X.acceptedCarrierEquiv source.normalize datum) =
+      actionTransversalImage action source (X.acceptedCarrierEquiv source datum) := by
+  simp only [actionTransversalImage_agrees, Equiv.symm_apply_apply]
+  exact Morphism.mapData_normalize (.primitive action) ⟨source, datum⟩
+
+-- ALIGN: ATLAS-COMPOSITE-ACTION-TRANSVERSAL-IMAGE.
+theorem compositeActionTransversalImage {SourceOwner MiddleOwner TargetOwner : Type}
+    {X : AtlasAllocation SourceOwner} {Y : AtlasAllocation MiddleOwner}
+    {Z : AtlasAllocation TargetOwner}
+    (second : PrimitiveAtlasMorphism Y.toAtlas Z.toAtlas)
+    (first : PrimitiveAtlasMorphism X.toAtlas Y.toAtlas) (source : X.toAtlas.Element)
+    (datum : X.AcceptedDatum source.val) :
+    actionTransversalImage (PrimitiveAtlasMorphism.comp second first) source datum =
+      actionTransversalImage second (first.normalized.object source)
+        (Y.acceptedCarrierEquiv (first.normalized.object source)
+          ((first.normalized.component source).map ((X.acceptedCarrierEquiv source).symm datum))) := by
+  simp only [actionTransversalImage_agrees, Equiv.symm_apply_apply]
+  exact normalizedCompositePayload second first source ((X.acceptedCarrierEquiv source).symm datum)
+
+-- ALIGN: ATLAS-MATERIALIZED-TRANSVERSAL-IMAGE-NORMALIZATION.
+theorem materializedTransversalImage_normalizedInput {SourceOwner TargetOwner : Type}
+    {X : AtlasAllocation SourceOwner} {Y : AtlasAllocation TargetOwner}
+    (morphism : Morphism X.toAtlas Y.toAtlas) (source : X.toAtlas.Element)
+    (datum : X.toAtlas.cellData source.val.cell) :
+    acceptedTransversalImage (X.acceptedCarrierEquiv source.normalize datum)
+        (morphism.acceptedImage source.normalize) =
+      acceptedTransversalImage (X.acceptedCarrierEquiv source datum) (morphism.acceptedImage source) := by
+  change morphism.mapData ⟨source.normalize, datum⟩ = morphism.mapData ⟨source, datum⟩
+  exact morphism.mapData_normalize ⟨source, datum⟩
+
+-- ALIGN: ATLAS-MATERIALIZED-TRANSVERSAL-IMAGE-NORMALIZED-OUTPUT.
+theorem materializedTransversalImage_normalizedOutput {SourceOwner TargetOwner : Type}
+    {X : AtlasAllocation SourceOwner} {Y : AtlasAllocation TargetOwner}
+    (morphism : Morphism X.toAtlas Y.toAtlas) (source : X.toAtlas.Element)
+    (datum : X.toAtlas.cellData source.val.cell) :
+    normalizeTransversalImage Y.toAtlas
+        (acceptedTransversalImage (X.acceptedCarrierEquiv source datum) (morphism.acceptedImage source)) =
+      acceptedTransversalImage (X.acceptedCarrierEquiv source datum) (morphism.acceptedImage source) := by
+  change normalizeTransversalImage _ (morphism.mapData ⟨source, datum⟩) = morphism.mapData ⟨source, datum⟩
+  apply Sigma.ext
+  · exact (morphism.mapObject_normalized source).2
+  · rfl
 
 def transversalImage {X Y : Atlas} (ordered : OrderedTransposal X Y)
     (covered : X.CertifiedCoveredElement) : TransversalImage Y :=
@@ -213,6 +309,37 @@ def transversalImageWitnessCovers (Y : Atlas) (image : TransversalImage Y)
     (witness : Y.CoverageWitness) : Bool :=
   Y.coverageWitnessCovers image.1 image.2 witness
 
+-- ALIGN: ATLAS-COVERED-TRANSVERSAL-IMAGE.
+def coveredTransversalImage {Y : Atlas} (covered : Y.CoveredPageElement) : TransversalImage Y :=
+  ⟨covered.source, covered.datum⟩
+
+-- ALIGN: ATLAS-COVER-TRANSVERSAL-IMAGE.
+def coverTransversalImage (Y : Atlas) (image : TransversalImage Y)
+    (witness : Y.CoverageWitness)
+    (covers : transversalImageWitnessCovers Y image witness = true) : Y.CertifiedCoveredElement :=
+  Y.atlasCoveredByWitness image.1 image.2 witness covers
+
+theorem coverTransversalImage_image (Y : Atlas) (image : TransversalImage Y)
+    (witness : Y.CoverageWitness)
+    (covers : transversalImageWitnessCovers Y image witness = true) :
+    coveredTransversalImage (coverTransversalImage Y image witness covers).val = image := rfl
+
+theorem coverTransversalImage_witness (Y : Atlas) (image : TransversalImage Y)
+    (witness : Y.CoverageWitness)
+    (covers : transversalImageWitnessCovers Y image witness = true) :
+    (coverTransversalImage Y image witness covers).val.witness = witness := rfl
+
+-- ALIGN: ATLAS-COVERED-TRANSVERSAL-IMAGE-WITNESS.
+theorem coveredTransversalImageWitness (Y : Atlas) (covered : Y.CertifiedCoveredElement) :
+    transversalImageWitnessCovers Y (coveredTransversalImage covered.val)
+      covered.val.witness = true ∧
+    transversalImageWitnessCovers Y
+      (normalizeTransversalImage Y (coveredTransversalImage covered.val))
+      covered.val.witness = true :=
+  ⟨covered.property.2,
+    (Y.coverageWitnessNormalized covered.val.source covered.val.datum covered.val.witness).symm.trans
+      covered.property.2⟩
+
 -- ALIGN: ATLAS-TRANSVERSAL-IMAGE-COVERAGE.
 def transversalImageCovered {X Y : Atlas} (ordered : OrderedTransposal X Y)
     (covered : X.CertifiedCoveredElement) (witness : Y.CoverageWitness) : Bool :=
@@ -229,7 +356,12 @@ def mapTransversalAction {X Y : Atlas} (action : TransversalAction X Y)
     (covered : X.CertifiedCoveredElement) : Y.CertifiedCoveredElement :=
   let witness := action.preserves covered
   let image := transversalImage action.ordered covered
-  Y.atlasCoveredByWitness image.1 image.2 witness.val witness.property.2
+  coverTransversalImage Y image witness.val witness.property.2
+
+theorem mapTransversalAction_image {X Y : Atlas} (action : TransversalAction X Y)
+    (covered : X.CertifiedCoveredElement) :
+    coveredTransversalImage (mapTransversalAction action covered).val =
+      transversalImage action.ordered covered := rfl
 
 theorem mapTransversalAction_valid {X Y : Atlas} (action : TransversalAction X Y)
     (covered : X.CertifiedCoveredElement) :
@@ -414,6 +546,72 @@ theorem underlying_composite {X Y Z : Atlas} (second : Transversal Y Z) (first :
     (composite second first).underlying.underlying.hom.finiteSemantics =
       first.underlying.underlying.hom.finiteSemantics ≫ second.underlying.underlying.hom.finiteSemantics :=
   congrArg Subtype.val (OrderedTransposal.toSemantics_comp second.underlying first.underlying)
+
+private theorem normalizeImage_fromSemanticData (X : Atlas) (source : X.SemanticDataElement) :
+    normalizeTransversalImage X (fromSemanticData X source) = fromSemanticData X source := by
+  apply Sigma.ext
+  · exact FolioData.ValidElement.normalize_fromFinite X.pages source.1
+  · rfl
+
+private theorem mapData_finite {X Y : Atlas} (f : Morphism X Y) (source : X.DataElement) :
+    f.mapData source = fromSemanticData Y
+      (mapSemanticData f.finiteSemantics (toSemanticData X source)) := by
+  rw [Morphism.mapData_interpretation, fromSemanticData_toSemanticData]
+  exact (f.mapData_normalize source).symm
+
+private theorem mapData_finite_congr {X Y : Atlas} (f g : Morphism X Y)
+    (same : f.finiteSemantics = g.finiteSemantics) (source : X.DataElement) :
+    f.mapData source = g.mapData source := by
+  rw [mapData_finite f, mapData_finite g, same]
+
+private theorem nativeImage_composite {X Y Z : Atlas}
+    (second : Transversal Y Z) (first : Transversal X Y) (source : X.DataElement) :
+    (composite second first).underlying.underlying.hom.mapData source =
+      second.underlying.underlying.hom.mapData (first.underlying.underlying.hom.mapData source) := by
+  apply mapData_finite_congr (composite second first).underlying.underlying.hom.materialize
+    (.composite second.underlying.underlying.hom.materialize first.underlying.underlying.hom.materialize)
+  change (composite second first).underlying.underlying.hom.materialize.finiteSemantics =
+    first.underlying.underlying.hom.materialize.finiteSemantics ≫
+      second.underlying.underlying.hom.materialize.finiteSemantics
+  rw [← Hom.finiteSemantics_materialize, ← Hom.finiteSemantics_materialize,
+    ← Hom.finiteSemantics_materialize]
+  exact underlying_composite second first
+
+/-- Structural identity retains a possibly padded occurrence in the covered
+record. Normalizing that occurrence, without changing its datum, gives the
+native image for every primitive, identity and composite. -/
+theorem mapCovered_nativeImage {X Y : Atlas} (f : Transversal X Y)
+    (covered : X.CertifiedCoveredElement) :
+    normalizeTransversalImage Y (coveredTransversalImage (f.mapCovered covered).val) =
+      transversalImage f.underlying covered := by
+  induction f with
+  | primitive action =>
+      change normalizeTransversalImage _ (action.ordered.underlying.hom.materialize.mapData covered.data) =
+        action.ordered.underlying.hom.materialize.mapData covered.data
+      rw [mapData_finite]
+      exact normalizeImage_fromSemanticData _ _
+  | identity => rfl
+  | composite second first ih₂ ih₁ =>
+      rw [mapCovered_composite]
+      change normalizeTransversalImage _
+          (coveredTransversalImage (second.mapCovered (first.mapCovered covered)).val) =
+        (composite second first).underlying.underlying.hom.mapData covered.data
+      rw [ih₂, nativeImage_composite]
+      change second.underlying.underlying.hom.materialize.mapData (first.mapCovered covered).data =
+        second.underlying.underlying.hom.materialize.mapData
+          (first.underlying.underlying.hom.mapData covered.data)
+      rw [← second.underlying.underlying.hom.materialize.mapData_normalize
+        (first.mapCovered covered).data]
+      exact congrArg second.underlying.underlying.hom.mapData (ih₁ covered)
+
+/-- The runtime mapper's chosen witness covers the exact native image, including
+when its covered output retains an unnormalized identity occurrence. -/
+theorem mapCovered_nativeImageWitness {X Y : Atlas} (f : Transversal X Y)
+    (covered : X.CertifiedCoveredElement) :
+    transversalImageWitnessCovers Y (transversalImage f.underlying covered)
+      (f.mapCovered covered).val.witness = true := by
+  rw [← mapCovered_nativeImage]
+  exact (coveredTransversalImageWitness Y (f.mapCovered covered)).2
 
 /-- The operational mapper produces precisely the semantic image, including
 the dependent datum rather than only its page element. -/

@@ -265,6 +265,53 @@ class FocusedChecks(unittest.TestCase):
 
 
 class DependencyBoundaries(unittest.TestCase):
+    def test_accepted_image_evaluation_excludes_native_and_proof_layers(self):
+        modules = driver.source_modules()
+        evaluation = driver.dependency_order(modules, ["AtlasTransversal.Image.Evaluation"])
+        self.assertIn("Atlas.Morphism.Data", evaluation)
+        self.assertIn("AtlasTransversal.Image.Payload", evaluation)
+        for heavy in ("AtlasTransversal.Image", "AtlasTransversal.Image.Action",
+                      "AtlasTransversal.Image.Normalization", "AtlasTransversal.Image.Application",
+                      "AtlasTransposal.Internal", "OrderedAtlasTransposal.Internal",
+                      "AtlasTransversal.Internal", "Charter.Internal"):
+            self.assertNotIn(heavy, evaluation)
+        native = driver.dependency_order(modules, ["AtlasTransversal.Image"])
+        self.assertIn("AtlasTransversal.Image.Evaluation", native)
+        for proof in ("AtlasTransversal.Image.Action", "AtlasTransversal.Image.Normalization"):
+            self.assertNotIn(proof, native)
+
+    def test_transversal_payload_laws_exclude_native_evaluation(self):
+        modules = driver.source_modules()
+        for module in ("AtlasTransversal.Image.Action", "AtlasTransversal.Image.Normalization",
+                       "AtlasTransversal.Image.Materialized"):
+            action = driver.dependency_order(modules, [module])
+            self.assertIn("Atlas.Morphism", action)
+            self.assertIn("AtlasTransversal.Image.Payload", action)
+            self.assertIn("AtlasTransversal.Image.Evaluation", action)
+            for heavy in ("AtlasTransversal.Image", "AtlasTransversal.Image.Application",
+                          "AtlasTransposal.Internal", "OrderedAtlasTransposal.Internal",
+                          "AtlasTransversal.Internal", "Charter.Internal"):
+                self.assertNotIn(heavy, action)
+        for caller in ("Charter.Unit.Image", "Charter.Counit"):
+            closure = driver.dependency_order(modules, [caller])
+            self.assertIn("AtlasTransversal.Image.Action", closure)
+            self.assertNotIn("AtlasTransversal.Image.Application", closure)
+        unit = driver.dependency_order(modules, ["Charter.Unit.Image"])
+        self.assertIn("AtlasTransversal.Image.Normalization", unit)
+        self.assertNotIn("AtlasTransversal.Image", unit)
+        self.assertNotIn("AtlasTransposal.Internal", unit)
+
+    def test_transversal_payload_stays_outside_native_evaluation(self):
+        modules = driver.source_modules()
+        payload = driver.dependency_order(modules, ["AtlasTransversal.Image.Payload"])
+        self.assertIn("AtlasCoveredPageElement", payload)
+        for heavy in ("AtlasTransversal.Image", "AtlasTransposal.Internal",
+                      "OrderedAtlasTransposal.Internal", "AtlasTransversal.Internal",
+                      "Charter.Internal"):
+            self.assertNotIn(heavy, payload)
+        image = driver.dependency_order(modules, ["AtlasTransversal.Image"])
+        self.assertIn("AtlasTransversal.Image.Payload", image)
+
     def test_complete_action_image_stays_outside_public_evaluation(self):
         modules = driver.source_modules()
         action = driver.dependency_order(modules, ["Atlas.Morphism.ActionData"])

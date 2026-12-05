@@ -8536,7 +8536,7 @@
     },
     {
       "id": "ATLAS-TRANSVERSAL-ACCEPTED-PAYLOAD",
-      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransversal/Image.hs",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransversal/Image/Evaluation.hs",
       "haskell_declaration": "acceptedTransversalImage",
       "lean_namespace": "Datra.Executable.Atlas",
       "lean_declaration": "acceptedTransversalImage"
@@ -8571,14 +8571,14 @@
     },
     {
       "id": "ATLAS-TRANSVERSAL-IMAGE-IDENTITY",
-      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransversal/Image.hs",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransversal/Image/Payload.hs",
       "haskell_declaration": "transversalImageIdentity",
       "lean_namespace": "Datra.Executable.Atlas",
       "lean_declaration": "transversalImageIdentity"
     },
     {
       "id": "ATLAS-TRANSVERSAL-IMAGE-IDENTITY-AGREES",
-      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransversal/Image.hs",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransversal/Image/Payload.hs",
       "haskell_declaration": "transversalImageIdentityAgrees",
       "lean_namespace": "Datra.Executable.Atlas",
       "lean_declaration": "transversalImageIdentity_agrees"
@@ -8619,8 +8619,15 @@
       "lean_declaration": "identity_observe"
     },
     {
+      "id": "ATLAS-COMPOSITE-ACTION-OBSERVATION",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Atlas/Morphism/LiquidInternal.hs",
+      "haskell_declaration": "compositeAtlasMorphismObserve",
+      "lean_namespace": "Datra.Executable.PrimitiveAtlasMorphism",
+      "lean_declaration": "comp_observe"
+    },
+    {
       "id": "ATLAS-TRANSVERSAL-IMAGE-NORMALIZATION",
-      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransversal/Image.hs",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransversal/Image/Payload.hs",
       "haskell_declaration": "normalizeTransversalImage",
       "lean_namespace": "Datra.Executable.Atlas",
       "lean_declaration": "normalizeTransversalImage"
@@ -8634,7 +8641,7 @@
     },
     {
       "id": "ATLAS-TRANSVERSAL-IMAGE-WITNESS",
-      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransversal/Image.hs",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransversal/Image/Payload.hs",
       "haskell_declaration": "transversalImageWitnessCovers",
       "lean_namespace": "Datra.Executable.Atlas",
       "lean_declaration": "transversalImageWitnessCovers"
@@ -8977,7 +8984,7 @@
     },
     {
       "id": "ATLAS-IDENTITY-TRANSVERSAL-PAYLOAD",
-      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransversal/Image/Application.hs",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransversal/Image/Action.hs",
       "haskell_declaration": "identityTransversalPayload",
       "lean_namespace": "Datra.Executable.Atlas",
       "lean_declaration": "identityTransversalPayload"
@@ -9100,6 +9107,97 @@
       "haskell_declaration": "normalizedMorphismDataAgrees",
       "lean_namespace": "Datra.Executable.Atlas.Morphism",
       "lean_declaration": "normalizedDataImage"
+    },
+    {
+      "id": "ATLAS-COVERED-TRANSVERSAL-IMAGE",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransversal/Image/Payload.hs",
+      "haskell_declaration": "coveredTransversalImage",
+      "lean_namespace": "Datra.Executable.Atlas",
+      "lean_declaration": "coveredTransversalImage"
+    },
+    {
+      "id": "ATLAS-COVER-TRANSVERSAL-IMAGE",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransversal/Image/Payload.hs",
+      "haskell_declaration": "coverTransversalImage",
+      "lean_namespace": "Datra.Executable.Atlas",
+      "lean_declaration": "coverTransversalImage"
+    },
+    {
+      "id": "ATLAS-COVERED-TRANSVERSAL-IMAGE-WITNESS",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransversal/Image/Payload.hs",
+      "haskell_declaration": "coveredTransversalImageWitness",
+      "lean_namespace": "Datra.Executable.Atlas",
+      "lean_declaration": "coveredTransversalImageWitness"
+    },
+    {
+      "id": "ATLAS-COMPOSITE-TRANSVERSAL-PAYLOAD",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransversal/Image/Action.hs",
+      "haskell_declaration": "compositeTransversalPayload",
+      "lean_namespace": "Datra.Executable.Atlas",
+      "lean_declaration": "compositeTransversalPayload"
+    },
+    {
+      "id": "ATLAS-COMPOSITE-COMPONENT-APPLY",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Atlas/Morphism/LiquidInternal.hs",
+      "haskell_declaration": "composeAtlasMorphismComponentsApply",
+      "lean_namespace": "Datra.Executable.PrimitiveAtlasMorphism",
+      "lean_declaration": "comp_component_apply"
+    },
+    {
+      "id": "ATLAS-NORMALIZED-ACTION-PAYLOAD",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransversal/Image/Normalization.hs",
+      "haskell_declaration": "normalizedActionPayload",
+      "lean_namespace": "Datra.Executable.Atlas",
+      "lean_declaration": "normalizedActionPayload"
+    },
+    {
+      "id": "ATLAS-NORMALIZED-COMPOSITE-PAYLOAD",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransversal/Image/Normalization.hs",
+      "haskell_declaration": "normalizedCompositePayload",
+      "lean_namespace": "Datra.Executable.Atlas",
+      "lean_declaration": "normalizedCompositePayload"
+    },
+    {
+      "id": "ATLAS-ACTION-TRANSVERSAL-IMAGE",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransversal/Image/Evaluation.hs",
+      "haskell_declaration": "actionTransversalImage",
+      "lean_namespace": "Datra.Executable.Atlas",
+      "lean_declaration": "actionTransversalImage"
+    },
+    {
+      "id": "ATLAS-ACTION-TRANSVERSAL-IMAGE-AGREES",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransversal/Image/Action.hs",
+      "haskell_declaration": "actionTransversalImageAgrees",
+      "lean_namespace": "Datra.Executable.Atlas",
+      "lean_declaration": "actionTransversalImage_agrees"
+    },
+    {
+      "id": "ATLAS-ACTION-TRANSVERSAL-IMAGE-NORMALIZATION",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransversal/Image/Normalization.hs",
+      "haskell_declaration": "actionTransversalImageNormalizedInput",
+      "lean_namespace": "Datra.Executable.Atlas",
+      "lean_declaration": "actionTransversalImage_normalizedInput"
+    },
+    {
+      "id": "ATLAS-COMPOSITE-ACTION-TRANSVERSAL-IMAGE",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransversal/Image/Normalization.hs",
+      "haskell_declaration": "compositeActionTransversalImage",
+      "lean_namespace": "Datra.Executable.Atlas",
+      "lean_declaration": "compositeActionTransversalImage"
+    },
+    {
+      "id": "ATLAS-MATERIALIZED-TRANSVERSAL-IMAGE-NORMALIZATION",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransversal/Image/Materialized.hs",
+      "haskell_declaration": "materializedTransversalImageNormalizedInput",
+      "lean_namespace": "Datra.Executable.Atlas",
+      "lean_declaration": "materializedTransversalImage_normalizedInput"
+    },
+    {
+      "id": "ATLAS-MATERIALIZED-TRANSVERSAL-IMAGE-NORMALIZED-OUTPUT",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransversal/Image/Materialized.hs",
+      "haskell_declaration": "materializedTransversalImageNormalizedOutput",
+      "lean_namespace": "Datra.Executable.Atlas",
+      "lean_declaration": "materializedTransversalImage_normalizedOutput"
     }
   ],
   "modules": [
@@ -9370,6 +9468,7 @@
         "CoherenceNaturality",
         "OwnedAtlasInsertion",
         "CompositeAtlasObjectMap",
+        "CompositeObservation",
         "CompositeNaturality"
       ],
       "reflected": [
@@ -9422,6 +9521,7 @@
         "coherencePacket",
         "coherencePacketSelf",
         "composeAtlasMorphismComponents",
+        "composeAtlasMorphismComponentsApply",
         "composeAtlasMorphismNaturality",
         "composedActionObject",
         "rawCompositionPacket",
@@ -9431,6 +9531,8 @@
         "compositeComponentAt",
         "compositeActionPreservesArrow",
         "rawCompositeComponentAgrees",
+        "compositeAtlasMorphismObserve",
+        "rawCompositeObservation",
         "compositeNaturalityAt",
         "rawCompositeNaturalityAt",
         "compositeActionNaturality",
@@ -9451,6 +9553,7 @@
       "refinement_aliases": [
         "CoherenceObservationLaw",
         "CoherenceLaw",
+        "CompositeObservationLaw",
         "CompositeLaw"
       ],
       "opaque_reflected": [
@@ -13781,21 +13884,13 @@
       "module": "AtlasTransversal.Image",
       "lean_target": "Datra.Executable.Atlas",
       "coverage": "partial",
-      "types": [
-        "TransversalImage",
-        "TransversalImageIdentity"
-      ],
+      "types": [],
       "aliases": [],
       "reflected": [
-        "normalizeTransversalImage",
-        "transversalImageIdentity",
         "transversalImage",
         "transversalDatumImage",
-        "acceptedTransversalImage",
-        "acceptedTransversalPayload",
         "transportCoverageOwner",
         "withTransversalImage",
-        "transversalImageWitnessCovers",
         "transversalImageCovered",
         "transversalImageCoveredFor"
       ],
@@ -13811,11 +13906,8 @@
       "refinement_aliases": [],
       "embeddings": [],
       "refinements": [
-        "transversalImageIdentityAgrees",
         "transversalImage",
         "transversalDatumImage",
-        "acceptedTransversalImage",
-        "acceptedTransversalPayload",
         "transportCoverageOwner",
         "transportCoverageInput",
         "coverageSourceWitness",
@@ -13880,8 +13972,7 @@
         "applicationImageAt",
         "orderedApplicationImageAgrees",
         "orderedApplicationImageAt",
-        "transportCoveredMorphismApplication",
-        "identityTransversalPayload"
+        "transportCoveredMorphismApplication"
       ]
     },
     {
@@ -14292,6 +14383,121 @@
       "embeddings": [],
       "refinements": [
         "normalizedMorphismDataAgrees"
+      ]
+    },
+    {
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransversal/Image/Payload.hs",
+      "module": "AtlasTransversal.Image.Payload",
+      "lean_target": "Datra.Executable.Atlas",
+      "coverage": "partial",
+      "types": [
+        "TransversalImage",
+        "TransversalImageIdentity"
+      ],
+      "aliases": [],
+      "reflected": [
+        "normalizeTransversalImage",
+        "transversalImageIdentity",
+        "transversalImageWitnessCovers",
+        "coveredTransversalImage",
+        "coveredDatumImage"
+      ],
+      "opaque_reflected": [],
+      "measures": [],
+      "predicates": [],
+      "refinement_aliases": [],
+      "embeddings": [],
+      "refinements": [
+        "transversalImageIdentityAgrees",
+        "coverTransversalImage",
+        "coveredTransversalImageWitness",
+        "coveredWitnessAt"
+      ]
+    },
+    {
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransversal/Image/Action.hs",
+      "module": "AtlasTransversal.Image.Action",
+      "lean_target": "Datra.Executable.Atlas",
+      "coverage": "partial",
+      "reflected": [],
+      "opaque_reflected": [
+        "ownedAtlasInsertion"
+      ],
+      "types": [],
+      "aliases": [],
+      "measures": [],
+      "predicates": [],
+      "refinement_aliases": [],
+      "embeddings": [],
+      "refinements": [
+        "actionTransversalImageAgrees",
+        "identityTransversalPayload",
+        "compositeTransversalPayload"
+      ]
+    },
+    {
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransversal/Image/Normalization.hs",
+      "module": "AtlasTransversal.Image.Normalization",
+      "lean_target": "Datra.Executable.Atlas",
+      "coverage": "partial",
+      "types": [],
+      "aliases": [],
+      "reflected": [],
+      "opaque_reflected": [],
+      "measures": [],
+      "predicates": [],
+      "refinement_aliases": [],
+      "embeddings": [],
+      "refinements": [
+        "normalizedActionPayload",
+        "normalizedCompositePayload",
+        "actionTransversalImageNormalizedInput",
+        "compositeActionTransversalImage"
+      ]
+    },
+    {
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransversal/Image/Evaluation.hs",
+      "module": "AtlasTransversal.Image.Evaluation",
+      "lean_target": "Datra.Executable.Atlas",
+      "coverage": "partial",
+      "reflected": [
+        "acceptedTransversalImage",
+        "acceptedTransversalPayload",
+        "actionTransversalImage"
+      ],
+      "opaque_reflected": [],
+      "types": [],
+      "aliases": [],
+      "measures": [],
+      "predicates": [],
+      "refinement_aliases": [],
+      "embeddings": [],
+      "refinements": [
+        "acceptedTransversalImage",
+        "acceptedTransversalPayload",
+        "actionTransversalImage"
+      ]
+    },
+    {
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransversal/Image/Materialized.hs",
+      "module": "AtlasTransversal.Image.Materialized",
+      "lean_target": "Datra.Executable.Atlas",
+      "coverage": "partial",
+      "reflected": [],
+      "opaque_reflected": [],
+      "types": [],
+      "aliases": [],
+      "measures": [],
+      "predicates": [],
+      "refinement_aliases": [],
+      "embeddings": [],
+      "refinements": [
+        "acceptedImageOwnersAgree",
+        "acceptedPayloadOwnersAgree",
+        "materializedTransversalImageNormalizedInput",
+        "normalizedInputWithAction",
+        "materializedTransversalImageNormalizedOutput",
+        "normalizedImagePayload"
       ]
     }
   ],

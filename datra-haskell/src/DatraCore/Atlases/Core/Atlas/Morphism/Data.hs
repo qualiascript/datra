@@ -105,7 +105,8 @@ primitiveMorphismDataAgrees action source =
 -- | Observe the same complete action used by dependent evaluation, including
 -- the entire target/insertion packet rather than only its object projection.
 -- ALIGN: ATLAS-COMPLETE-DATA-ACTION-ELIMINATION.
-{-@ withAtlasMorphismDataAction :: morphism:{AtlasMorphism sa ta ss ts sd td | morphismOwnersCompatible morphism}
+{-@ withAtlasMorphismDataAction :: forall <p :: result -> Bool>.
+      morphism:{AtlasMorphism sa ta ss ts sd td | morphismOwnersCompatible morphism}
       -> (forall m so sf to tf.
            action:{AtlasMorphismAction m sa ta ss ts sd td so sf to tf |
              atlasOwner (atlasMorphismSource action) == morphismSourceOwner morphism
@@ -114,8 +115,8 @@ primitiveMorphismDataAgrees action source =
                 {mapAtlasMorphismActionElement action source == mapAtlasMorphismObject morphism source})
            -> (forall object. source:{PageElement ss object | MorphismSourceValid morphism source}
                 -> {mapAtlasMorphismActionData action source == mapAtlasMorphismData morphism source})
-           -> result)
-      -> result @-}
+           -> result<p>)
+      -> result<p> @-}
 withAtlasMorphismDataAction :: AtlasMorphism sa ta ss ts sd td
   -> (forall m so sf to tf. AtlasMorphismAction m sa ta ss ts sd td so sf to tf
         -> (SomePageElement ss -> ()) -> (forall object. PageElement ss object -> ()) -> result)

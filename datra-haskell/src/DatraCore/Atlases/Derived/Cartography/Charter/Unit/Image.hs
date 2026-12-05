@@ -18,15 +18,14 @@ import Atlas
 import Atlas.Construction (ConstructedAtlasScope)
 import Atlas.Morphism
   ( AtlasMappedObject, IdentityAtlasObjectMap, identityAtlasMorphismObject, identityAtlasMorphismComponent
-  , identityAtlasMorphismObserve, ownedAtlasInsertion, applyOwnedInsertion
-  , normalizeAtlasMorphismAction, normalizeAtlasMorphismActionRetains, normalizedActionObject
-  , mapAtlasMorphismActionComponent )
+  , ownedAtlasInsertion, applyOwnedInsertion )
 import Atlas.Morphism.Data (mapAtlasMorphismActionData)
 import AtlasCoveredPageElement (CoverageWitness)
 import AtlasExtent (cellTraceValid)
 import AtlasMap (AtlasMap, atlasMapAtlas)
-import AtlasTransversal.Image
-  ( TransversalImage (..), acceptedTransversalPayload, acceptedTransversalImage
+import AtlasTransversal.Image.Evaluation (acceptedTransversalImage, acceptedTransversalPayload, actionTransversalImage)
+import AtlasTransversal.Image.Payload
+  ( TransversalImage (..)
   , normalizeTransversalImage, transversalImageWitnessCovers )
 import Charter.Allocation (chartAtlas)
 import Charter.Coverage (chartCoverageWitness)
@@ -35,7 +34,8 @@ import Charter.Unit.Component (chartUnitValue, chartUnitComponent)
 import Charter.Unit.Action (chartUnitValueNormalized, chartUnitComponents, chartUnitAction)
 import DomanialInsertion.Core (applyInsertion)
 import DomanialInsertion.Accepted (composeAcceptedInsertionsApply)
-import AtlasTransversal.Image.Application (identityTransversalPayload)
+import AtlasTransversal.Image.Action (identityTransversalPayload, actionTransversalImageAgrees)
+import AtlasTransversal.Image.Normalization (normalizedActionPayload)
 import PageElements.Structure (PageElement)
 
 -- ALIGN: CHARTER-UNIT-COMPONENT-IMAGE.
@@ -49,7 +49,9 @@ import PageElements.Structure (PageElement)
            && image == acceptedTransversalPayload owner source datum
                 (ownedAtlasInsertion owner (chartAtlas owner) source
                   (identityAtlasMorphismObject (chartAtlas owner) source)
-                  (chartUnitComponents value owner source))} @-}
+                  (chartUnitComponents value owner source))
+           && image == TransversalImage (identityAtlasMorphismObject (chartAtlas owner) source)
+                (applyInsertion (chartUnitComponents value owner source) datum)} @-}
 chartUnitComponentImage :: forall a s d o f object. AtlasMap (AtlasObject a s d) -> Atlas a s d o f
   -> PageElement s object -> d object -> TransversalImage s (ChartedDatum a s d)
 chartUnitComponentImage value owner source datum =
@@ -91,7 +93,6 @@ chartUnitImage :: forall a s d o f object. AtlasMap (AtlasObject a s d) -> Atlas
 chartUnitImage value owner source datum =
   let charted = chartAtlas owner
       action = chartUnitAction value owner
-      normalized = normalizeAtlasMorphismAction action
       normalizedSource = normalizeAtlasElement owner source
   in normalizeAtlasElementTraceValid owner source `seq`
      atlasAcceptsDatumNormalized owner source datum `seq`
@@ -99,30 +100,11 @@ chartUnitImage value owner source datum =
      atlasNormalizationAgrees charted source `seq`
      atlasCoherenceIdempotent charted source `seq`
      chartUnitValueNormalized value owner source datum `seq`
-     normalizeAtlasMorphismActionRetains action source `seq`
+     normalizedActionPayload action source datum `seq`
+     actionTransversalImageAgrees action source datum `seq`
      let componentImage = chartUnitComponentImage value owner normalizedSource datum
-         rawPacket = ownedAtlasInsertion @a @s @d @o @f
-           @(ConstructedAtlasScope ChartedDatum a s d) @s @(ChartedDatum a s d) @o @f
-           @object @(AtlasMappedObject IdentityAtlasObjectMap object)
-           owner charted normalizedSource (identityAtlasMorphismObject charted normalizedSource)
-           (chartUnitComponents value owner normalizedSource)
-         packet = ownedAtlasInsertion @a @s @d @o @f
-           @(ConstructedAtlasScope ChartedDatum a s d) @s @(ChartedDatum a s d) @o @f
-           @object @(AtlasMappedObject IdentityAtlasObjectMap object)
-           owner charted source (normalizedActionObject action source)
-           (mapAtlasMorphismActionComponent normalized source)
      in normalizeTransversalImage charted componentImage `seq`
-        applyOwnedInsertion @a @s @d @o @f
-          @(ConstructedAtlasScope ChartedDatum a s d) @s @(ChartedDatum a s d) @o @f
-          @object @(AtlasMappedObject IdentityAtlasObjectMap object) rawPacket datum `seq`
-        normalizeTransversalImage charted
-          (acceptedTransversalPayload @a @s @d @o @f @object @o @f
-            @(ConstructedAtlasScope ChartedDatum a s d) @s @(ChartedDatum a s d) @o @f
-            @(AtlasMappedObject IdentityAtlasObjectMap object) owner normalizedSource datum rawPacket) `seq`
-        applyOwnedInsertion @a @s @d @o @f
-          @(ConstructedAtlasScope ChartedDatum a s d) @s @(ChartedDatum a s d) @o @f
-          @object @(AtlasMappedObject IdentityAtlasObjectMap object) packet datum `seq`
-        acceptedTransversalImage owner source datum (mapAtlasMorphismActionData action source)
+        actionTransversalImage action source datum
 
 -- ALIGN: CHARTER-UNIT-NORMALIZED-COVERAGE.
 {-@ opaque-reflect chartCoverageWitness @-}

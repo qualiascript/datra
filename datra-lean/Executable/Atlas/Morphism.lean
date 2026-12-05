@@ -377,6 +377,27 @@ theorem comp_component {Z : Atlas} (second : PrimitiveAtlasMorphism Y Z)
     (comp second first).component source = (first.component source).comp
       (second.component (first.object source).normalize.normalize) := rfl
 
+-- ALIGN: ATLAS-COMPOSITE-COMPONENT-APPLY.
+theorem comp_component_apply {Z : Atlas} (second : PrimitiveAtlasMorphism Y Z)
+    (first : PrimitiveAtlasMorphism X Y) (source : X.Element)
+    (datum : X.cellData source.val.cell) :
+    ((first.component source).comp
+      (second.component (first.object source).normalize.normalize)).map datum =
+      (second.component (first.object source).normalize.normalize).map
+        ((first.component source).map datum) := rfl
+
+/-- Every dependent observation retains both the composed occurrence and datum. -/
+-- ALIGN: ATLAS-COMPOSITE-ACTION-OBSERVATION.
+theorem comp_observe {Z : Atlas} (second : PrimitiveAtlasMorphism Y Z)
+    (first : PrimitiveAtlasMorphism X Y) (source : X.Element)
+    (datum : X.cellData source.val.cell) {Result : Type*}
+    (observe : (cell : Z.Element) → Z.cellData cell.val.cell → Result) :
+    observe ((comp second first).object source)
+        (((comp second first).component source).map datum) =
+      observe (second.object (first.object source).normalize.normalize)
+        (((first.component source).comp
+          (second.component (first.object source).normalize.normalize)).map datum) := rfl
+
 noncomputable def finitePageFunctor (f : PrimitiveAtlasMorphism X Y) :
     X.toSemantics.El ⥤ Y.toSemantics.El :=
   FolioData.ValidElement.fromFinite X.pages ⋙ f.pageFunctor ⋙

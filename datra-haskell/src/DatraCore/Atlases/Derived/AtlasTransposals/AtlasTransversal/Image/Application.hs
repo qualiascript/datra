@@ -3,7 +3,6 @@
 {-# LANGUAGE RankNTypes #-}
 {-# LANGUAGE TypeFamilies #-}
 {-# LANGUAGE ScopedTypeVariables #-}
-{-# LANGUAGE TypeApplications #-}
 #include "../../../../../LiquidPlugin.h"
 {-@ LIQUID "--reflection" @-}
 {-@ LIQUID "--ple" @-}
@@ -17,27 +16,25 @@ module AtlasTransversal.Image.Application
   , applicationAction, applicationInput, applicationImage, applicationImageAt
   , CoveredMorphismApplicationIdentity, coveredMorphismApplicationIdentity
   , applicationIdentityImage, transportCoveredMorphismApplication
-  , orderedApplicationImageAgrees, identityTransversalPayload ) where
+  , orderedApplicationImageAgrees ) where
 
 import Atlas
   ( Atlas, AtlasObjectEquality (..), AtlasObjectAtlasScope, AtlasObjectPaginationScope, AtlasObjectCellData
   , AtlasWitness, atlasOwner, atlasWitnessOwner, atlasAcceptsDatum )
 import Atlas.Morphism
-  ( AtlasMorphismAction, atlasMorphismSource, AtlasMappedObject, IdentityAtlasObjectMap
-  , identityAtlasMorphismObserve, identityAtlasMorphismObject, identityAtlasMorphismComponent )
+  ( AtlasMorphismAction, atlasMorphismSource )
 import Atlas.Morphism.Data (mapAtlasMorphismActionData)
 import Atlas.Morphism.Index (atlasMorphismActionIdentity, atlasMorphismActionFor)
 import AtlasCoveredPageElement
   ( CoveredPageElement, CoverageWitness, coveredPageElementValid, coverageWitnessCovers
   , coveredPageElementIdentity, withAtlasCoveredPageElementOf, atlasCoveredByWitness, coveredObservationAt )
 import AtlasExtent (cellTraceValid)
+import AtlasTransversal.Image.Evaluation (acceptedTransversalImage, actionTransversalImage)
 import AtlasTransversal.Image
-  ( TransversalImage (..), TransversalImageIdentity, transversalImageIdentity, acceptedTransversalImage
+  ( TransversalImage (..), TransversalImageIdentity, transversalImageIdentity
   , transportCoverageOwner, transportCoverageInput, transversalImage, transversalDatumImage )
 import OrderedAtlasTransposal
   ( OrderedAtlasTransposal, orderedAtlasTransposalTransposal, mapOrderedAtlasTransposalData )
-import DomanialInsertion.Core (applyInsertion)
-import DomanialInsertion.Accepted (applyAcceptedInsertion)
 import PageElements.Structure (PageElement)
 
 -- | Keep the action and its accepted covered input together while changing
@@ -76,8 +73,7 @@ applicationImage (CoveredMorphismApplication action input) =
       -> CoverageWitness sa ss sd -> TransversalImage ts td @-}
 applicationDatumImage :: AtlasMorphismAction m sa ta ss ts sd td so sf to tf
   -> PageElement ss object -> sd object -> CoverageWitness sa ss sd -> TransversalImage ts td
-applicationDatumImage action source datum _ =
-  acceptedTransversalImage (atlasMorphismSource action) source datum (mapAtlasMorphismActionData action source)
+applicationDatumImage action source datum _ = actionTransversalImage action source datum
 
 -- | Evaluate a complete application at the certified dependent input that
 -- reconstructs it. The cell index is kept local to the observation.
@@ -214,27 +210,3 @@ transportCoveredMorphismApplication sourceEquality@AtlasObjectEquality targetEqu
   transportCoverageInput sourceEquality (atlasMorphismSource (applicationAction application)) (applicationInput application) `seq`
   applicationIdentityImage (coveredMorphismApplicationIdentity application) `seq`
     (application :: CoveredMorphismApplication m sa ta ss ts sd td so sf to tf)
-
-
--- | Instantiate the identity observation with a checked dependent-pair observer.
--- ALIGN: ATLAS-IDENTITY-TRANSVERSAL-PAYLOAD.
-{-@ identityTransversalPayload :: owner:Atlas a s d o f -> source:PageElement s object
-      -> datum:{d object | atlasAcceptsDatum owner source datum}
-      -> observe:(forall cell. occurrence:PageElement s cell -> value:d cell
-           -> {image:TransversalImage s d | image == TransversalImage occurrence value})
-      -> {TransversalImage (identityAtlasMorphismObject owner source)
-            (applyInsertion (identityAtlasMorphismComponent owner source) datum)
-           == TransversalImage source datum} @-}
-identityTransversalPayload :: forall a s d o f object. Atlas a s d o f -> PageElement s object -> d object
-  -> (forall cell. PageElement s cell -> d cell -> TransversalImage s d) -> ()
-identityTransversalPayload owner source datum observe =
-  identityAtlasMorphismObserve owner source datum observe `seq`
-  observe @object source datum `seq`
-  observe @(AtlasMappedObject IdentityAtlasObjectMap object)
-    (identityAtlasMorphismObject owner source)
-    (applyAcceptedInsertion @(d object) @(d (AtlasMappedObject IdentityAtlasObjectMap object))
-      (atlasAcceptsDatum owner source)
-      (atlasAcceptsDatum @a @s @d @o @f @(AtlasMappedObject IdentityAtlasObjectMap object)
-        owner (identityAtlasMorphismObject owner source))
-      (identityAtlasMorphismComponent owner source) datum) `seq` ()
-

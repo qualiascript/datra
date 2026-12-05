@@ -24,7 +24,9 @@ module Atlas.Morphism
   , identityAtlasMorphismObserve
   , identityAtlasMorphismElements
   , composeAtlasMorphismComponents
+  , composeAtlasMorphismComponentsApply
   , composeAtlasMorphismNaturality
+  , compositeAtlasMorphismObserve
   , CompositeAtlasObjectMap
   , composeAtlasMorphismActions, composeAtlasMorphismElements
   , compositeActionObject
@@ -62,7 +64,9 @@ import Atlas.Morphism.LiquidInternal
   , identityAtlasMorphismObserve
   , identityAtlasMorphismElements
   , composeAtlasMorphismComponents
+  , composeAtlasMorphismComponentsApply
   , composeAtlasMorphismNaturality
+  , compositeAtlasMorphismObserve
   , CompositeAtlasObjectMap
   , composeAtlasMorphismActions, composeAtlasMorphismElements
   , compositeActionObject

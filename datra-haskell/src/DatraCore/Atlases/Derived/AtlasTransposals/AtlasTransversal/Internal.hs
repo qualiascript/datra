@@ -59,13 +59,13 @@ import AtlasCoveredPageElement
   ( CoverageWitness
   , CoveredPageElement
   , AtlasCoveredPageElement
-  , atlasCoveredByWitness
   , coveredPageElementValid, coveredPageElementOwnersAgree
   , atlasCoveredPageElementWitness
   )
 import AtlasTransversal.Image
-  ( TransversalImage (..), transversalImageFor, withTransversalImage
+  ( transversalImageFor, withTransversalImage
   , transversalImageCovered, transversalImageCoveredFor )
+import AtlasTransversal.Image.Payload (coveredTransversalImage, coverTransversalImage)
 import Atlas.Morphism.Index (atlasObjectEquality)
 import Atlas.Materialization (homTargetOwner)
 import Atlas.Witness (AtlasOwner, atlasWitnessElementValid)
@@ -283,16 +283,18 @@ atlasTransversalHomObjects witness arrow source =
       -> covered:{CoveredPageElement sa ss sd | coveredPageElementValid (transversalSource action) covered}
       -> {result:CoveredPageElement ta ts td |
            coveredPageElementValid (transversalTarget action) result
+           && coveredTransversalImage result == transversalImageFor
+                (transversalSourceEquality action) (transversalTargetEquality action)
+                (transversalSource action) (transversalOrdered action) covered
            && atlasCoveredPageElementWitness result == transversalCoverage action covered} @-}
 mapTransversalAction
   :: TransversalAction source target sa ss sd so sf ta ts td to tf
   -> CoveredPageElement sa ss sd -> CoveredPageElement ta ts td
 mapTransversalAction action covered =
-  let witness = transversalCoverage action covered
-  in case transversalImageFor (transversalSourceEquality action) (transversalTargetEquality action)
-       (transversalSource action) (transversalOrdered action) covered of
-    TransversalImage targetOccurrence targetDatum ->
-      atlasCoveredByWitness (transversalTarget action) targetOccurrence targetDatum witness
+  coverTransversalImage (transversalTarget action)
+    (transversalImageFor (transversalSourceEquality action) (transversalTargetEquality action)
+      (transversalSource action) (transversalOrdered action) covered)
+    (transversalCoverage action covered)
 
 -- | A mapped operation retains both complete owners and maps only covered
 -- data certified for its stored source. Structural identity needs no owner.
