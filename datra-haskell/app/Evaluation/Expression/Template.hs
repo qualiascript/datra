@@ -20,7 +20,6 @@ import Data.Map.Strict qualified as Map
 import Data.Maybe (listToMaybe)
 import DatraLanguage.Identifier
   ( canonicalIntegerValue
-  , canonicalNaturalValue
   , isAsciiDigit
   , splitDecimalIntegerPrefix
   )
@@ -46,12 +45,14 @@ canonicalTemplateText template values =
   where
     projectSegment _ (EvaluatedStringTemplateLiteral literal) = Right literal
     projectSegment selectedValues
-        (EvaluatedStringTemplateCapture index _ _) = do
+        (EvaluatedStringTemplateCapture index _ bound) = do
       selected <- maybe
         (Left AmbiguousStringTemplate)
         Right
         (naturalListAt index selectedValues)
-      captureNameText selected
+      if hasDecimalNameImage bound
+        then show <$> requireFiniteInteger selected
+        else captureNameText selected
 
 captureNameText :: InterpretedValue -> Either InterpretingError String
 captureNameText value = case interpretedSemanticResult value of
@@ -218,18 +219,13 @@ captureNameCodec bound
       (`FixedCaptureName` bound) <$> captureNameText bound
   | stringConversionIsIdentity bound || hasClosedStringImage =
       Right StringCaptureName
-  | otherwise = case interpretedSemanticResult bound of
-      CanonicalNaturalType -> Right (DecimalCaptureName decodeNatural)
-      CanonicalValuedNaturalRange {} -> Right (DecimalCaptureName decodeNatural)
-      CanonicalIntegerType -> Right (DecimalCaptureName decodeInteger)
-      CanonicalValuedIntegerRange {} -> Right (DecimalCaptureName decodeInteger)
-      _ -> Left InjectiveValueConstructionNotImplemented
+  | hasDecimalNameImage bound =
+      Right (DecimalCaptureName (fmap integerValue . canonicalIntegerValue))
+  | otherwise = Left InjectiveValueConstructionNotImplemented
   where
     hasClosedStringImage = case finiteStringFederationMembers bound of
       Just _ -> True
       Nothing -> False
-    decodeNatural = fmap naturalValue . canonicalNaturalValue
-    decodeInteger = fmap integerValue . canonicalIntegerValue
 
 requireNameWitness :: Decision witness -> Either InterpretingError (Maybe witness)
 requireNameWitness decision = case decision of

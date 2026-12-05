@@ -109,6 +109,7 @@ module Evaluation.Value
   , rootEvaluationIdentity
   , hostEvaluationIdentity
   , moduleEvaluationIdentity
+  , rewriteEvaluationIdentity
   , childEvaluationIdentity
   , DynamicScopeLabel (..)
   , ScopeActivation (..)
@@ -1227,6 +1228,7 @@ data EvaluationOrigin
   = StandaloneEvaluation
   | HostEvaluation
   | ModuleEvaluation FilePath
+  | RewriteEvaluation EvaluationIdentity
   deriving (Eq, Ord, Show)
 
 data EvaluationIdentity = EvaluationIdentity EvaluationOrigin [Natural]
@@ -1240,6 +1242,9 @@ hostEvaluationIdentity = EvaluationIdentity HostEvaluation []
 
 moduleEvaluationIdentity :: FilePath -> EvaluationIdentity
 moduleEvaluationIdentity path = EvaluationIdentity (ModuleEvaluation path) []
+
+rewriteEvaluationIdentity :: EvaluationIdentity -> EvaluationIdentity
+rewriteEvaluationIdentity identity = EvaluationIdentity (RewriteEvaluation identity) []
 
 childEvaluationIdentity :: Natural -> EvaluationIdentity -> EvaluationIdentity
 childEvaluationIdentity child (EvaluationIdentity owner ancestry) =

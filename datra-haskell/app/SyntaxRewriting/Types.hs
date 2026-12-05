@@ -51,14 +51,14 @@ import DatraTypes
   ( InterpretedValue
   , InterpretingError
   )
-import DatraTypes.Scope (Scope)
+import DatraTypes.Scope (DeclarationOccurrence, Scope)
 import Evaluation.Scope
   ( ScopedDependentDeclarationBranch
   , evaluatedDependentDeclaration
   , extendDependentDeclarations
   )
 import Evaluation.Scope.DependentDeclarations
-  ( publishDependentDeclaration )
+  ( DeclarationPublication, publishDeclaration )
 import StringInterpolation
   ( DeclarativeCapture )
 import StringInterpolation.Matching (MatchedCapture)
@@ -186,7 +186,7 @@ data CandidateContinuation = CandidateContinuation
   }
 
 data CandidateContinuationEffect
-  = CandidateDeclarationPublication Expression
+  = CandidateDeclarationPublication DeclarationPublication
   | CandidateNamedBindings [(String, InterpretedValue)]
 
 initialCandidateContinuation :: Scope -> CandidateContinuation
@@ -196,16 +196,15 @@ applyCandidateContinuationEffects :: Scope -> [CandidateContinuationEffect] -> S
 applyCandidateContinuationEffects = foldl applyEffect
   where
     applyEffect environment effect = case effect of
-      CandidateDeclarationPublication expressionValue ->
-        maybe environment id
-          (publishDependentDeclaration expressionValue environment)
+      CandidateDeclarationPublication publication ->
+        publishDeclaration publication environment
       CandidateNamedBindings bindings -> extendDependentDeclarations
         [ evaluatedDependentDeclaration name value
         | (name, value) <- bindings
         ] environment
 
 completeCandidateContinuation
-  :: [Expression]
+  :: [DeclarationPublication]
   -> [(String, InterpretedValue)]
   -> CandidateContinuation
   -> CandidateContinuation
@@ -299,7 +298,7 @@ data RewriteResult = RewriteResult
   { rewriteResultExpression :: Expression
   , rewriteResultObservation :: SemanticObservation
   , rewriteResultNamedBindings :: [(String, InterpretedValue)]
-  , rewriteResultPublications :: [Expression]
+  , rewriteResultPublications :: [DeclarationPublication]
   , rewriteResultSelection :: Maybe SelectedCandidate
   }
 
@@ -330,7 +329,7 @@ data ApplicationStep = ApplicationStep
 data OrdinaryTraversal = OrdinaryTraversal
   { ordinaryTraversalCursor :: Int
   , ordinaryTraversalSelection :: Maybe SelectedCandidate
-  , ordinaryTraversalPublications :: [Expression]
+  , ordinaryTraversalPublications :: Map Int [DeclarationPublication]
   , ordinaryTraversalPending :: Map Int RewriteNodeId
   }
 
@@ -353,6 +352,7 @@ data RewriteNodeState
 data RewriteNode = RewriteNode
   { rewriteNodeExpression :: Expression
   , rewriteNodeEnvironment :: Scope
+  , rewriteNodeDeclarationOccurrence :: Maybe DeclarationOccurrence
   , rewriteNodeParent :: Maybe RewriteNodeId
   , rewriteNodeRejections :: [CandidateRejection]
   , rewriteNodeState :: RewriteNodeState

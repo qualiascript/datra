@@ -21,7 +21,7 @@ module Evaluation.Expression
   ) where
 
 import Control.Monad (foldM, unless, zipWithM)
-import Data.List (find, nub)
+import Data.List (find, genericDrop, nub)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
 import DatraLanguage.DependentDeclaration
@@ -43,13 +43,15 @@ import Evaluation.Identifier
 import Evaluation.Scope
 import Evaluation.Scope.Contextual (extendConstantContextualScope, extendContextualScope)
 import Evaluation.Scope.DependentDeclarations
-  ( buildDeclarationScope
+  ( admitDeclarationNames
+  , buildDeclarationScope
   , canonicalValueDeclarationName
   , dependentDeclarationFamilyValue
   , openDeclarationProvider
   , requireImplementedDeclaration
-  , selectDeclarationMemberInLayer
   )
+import Evaluation.Scope.Lookup
+  ( resolveIdentifierAccess, scopeNameExists, selectDeclarationMemberInLayer )
 import DatraLanguage.Identifier
   ( isIdentifierValue
   )
@@ -89,9 +91,6 @@ import DatraOrdinal
   ( finiteOrdinal
   , naturalAtOrdinal
   )
-
-shadowingConsistencyFuel :: Int
-shadowingConsistencyFuel = 64
 
 evaluateExpressionInScope
   :: Scope
@@ -142,10 +141,8 @@ comparisonType expressionValue = case expressionValue of
 syntaxEvaluator :: SyntaxEvaluator
 syntaxEvaluator = SyntaxEvaluator
   { observeSyntaxExpression = syntaxExpressionType
-  , observeSyntaxTarget = \_ selected index ->
-      let captured = scopedDependentDeclarationFamilyScope
-            (scopedDependentDeclarationBranchDeclaration selected)
-      in evalInScopeWith (scopeChildEvaluationIdentity (fromIntegral index) captured)
+  , observeSyntaxTarget = \_ captured index ->
+      evalInScopeWith (scopeChildEvaluationIdentity index captured)
         UnrestrictedReduction captured []
   , invokeSyntaxBranch = invokeSelectedSyntax
   }
@@ -204,12 +201,11 @@ dependentDeclarationFamilyForScope reduction resolving entries =
 
     layer = dependentDeclarationLayer entries
     memberByName name = selectDeclarationMemberInLayer
-      (\declaration -> dependentDeclarationMemberByName
+      (\declaration -> selectDependentDeclarationMember
+        reduction resolving declaration name) name layer >>= sequence
+    containsName name = fmap (maybe False (const True)) $ selectDeclarationMemberInLayer
+      (\declaration -> selectDependentDeclarationMember
         reduction resolving declaration name) name layer
-    containsName name = anyMRight
-      (\declaration -> dependentDeclarationContainsName
-        reduction resolving declaration name)
-      (dependentDeclarationCandidates name layer)
 
 -- | Project ordinary declaration bindings through the same complete-family
 -- machinery used by contextual @this@. Bootstrap hosts use this boundary so
@@ -457,12 +453,12 @@ evalWithDeclarationSelf declarationSelf identity reduction scope resolving expre
     UnresolvedSyntaxLiteral _ -> Left OperationHasNoEffect
     ProviderQualifiedExpression _ _ -> Left OperationHasNoEffect
     IdentifierReference (SimpleIdentifierString name) ->
-      resolveIdentifierAccess reduction scope resolving name
+      resolveIdentifierAccess selectLexicalMember reduction scope name
     Lookup operand -> do
       query <- interpret operand
       evaluateLookup
-        (scopeNameExists reduction scope resolving)
-        (resolveIdentifierAccess reduction scope resolving)
+        (scopeNameExists selectLexicalMember reduction scope)
+        (resolveIdentifierAccess selectLexicalMember reduction scope)
         scope
         query
     MapConcatenation left right
@@ -525,6 +521,7 @@ evalWithDeclarationSelf declarationSelf identity reduction scope resolving expre
       interpretDependentArgumentName nameExpression typeAnnotation
 
   where
+    selectLexicalMember active = selectDependentDeclarationMember active resolving
     protection = scopeActivation scope
     interpret = interpretAt 0
     interpretAt occurrence = evalInScopeWith
@@ -1366,130 +1363,29 @@ prepareProtectedDomain
 
     genericNames = concatMap genericNamesOf generics
 
-anyMRight
-  :: (value -> Either error Bool)
-  -> [value]
-  -> Either error Bool
-anyMRight _ [] = Right False
-anyMRight predicate (value : remaining) = do
-  accepted <- predicate value
-  if accepted then Right True else anyMRight predicate remaining
-
-scopeNameExists
-  :: ReductionContext
-  -> Scope
-  -> ResolutionStack
-  -> String
-  -> Either InterpretingError Bool
-scopeNameExists reduction scope resolving name
-  = declarationLayerContains (scopeDependentDeclarationLayers scope)
-  where
-    declarationLayerContains [] = Right False
-    declarationLayerContains (layer : outer) = do
-      found <- anyMRight
-        (\declaration -> dependentDeclarationContainsName
-          reduction resolving declaration name)
-        (dependentDeclarationCandidates name layer)
-      if found then Right True else declarationLayerContains outer
-
-resolveIdentifierAccess
-  :: ReductionContext
-  -> Scope
-  -> ResolutionStack
-  -> String
-  -> Either InterpretingError InterpretedValue
-resolveIdentifierAccess reduction scope resolving name =
-  do
-    member <- firstDeclarationLayer
-      (scopeDependentDeclarationLayers scope)
-    case member of
-      Just selected -> Right (resolvedNamedMemberValue selected)
-      Nothing -> Left (UnknownIdentifier name)
-  where
-    firstDeclarationLayer [] = Right Nothing
-    firstDeclarationLayer (layer : outer) = do
-      member <- memberInLayer reduction layer
-      case member of
-        Nothing -> firstDeclarationLayer outer
-        Just selected -> do
-          let protected = protectedCandidates outer
-              activeReduction = case (reduction, protected) of
-                (UnrestrictedReduction, _ : _) ->
-                  ShadowingConsistencyReduction name shadowingConsistencyFuel
-                _ -> reduction
-          mapM_ (validateProtected activeReduction selected) protected
-          case dependentDeclarationLayerImportPolicy layer of
-            LocalDeclarationLayer -> Right (Just selected)
-            PreferentialImport -> Right (Just selected)
-            StrictImport -> do
-              peer <- firstStrictMember activeReduction outer
-              case peer of
-                Nothing -> Right (Just selected)
-                Just _ -> Left (AmbiguousStrictImport name)
-    firstStrictMember _ [] = Right Nothing
-    firstStrictMember activeReduction (layer : outer) =
-      case dependentDeclarationLayerImportPolicy layer of
-        StrictImport -> do
-          member <- memberInLayer activeReduction layer
-          case member of
-            Nothing -> firstStrictMember activeReduction outer
-            Just selected -> Right (Just selected)
-        LocalDeclarationLayer -> firstStrictMember activeReduction outer
-        PreferentialImport -> firstStrictMember activeReduction outer
-    memberInLayer activeReduction = selectDeclarationMemberInLayer
-      (\declaration -> dependentDeclarationMemberByName
-        activeReduction resolving declaration name) name
-    protectedCandidates layers =
-      [ declaration
-      | layer <- layers
-      , declaration <- dependentDeclarationCandidates name layer
-      , scopedDependentDeclarationIsDefinition declaration
-      ]
-    validateProtected activeReduction selected declaration = do
-      protected <- dependentDeclarationMemberByName
-        activeReduction resolving declaration name
-      case protected of
-        Nothing -> Right ()
-        Just original
-          | shadowingConsistent
-              (resolvedNamedMemberValue original)
-              (resolvedNamedMemberValue selected) -> Right ()
-          | otherwise -> Left (InconsistentShadowing name)
-    shadowingConsistent original replacement =
-      interpretedSemanticResult original == interpretedSemanticResult replacement
-
-resolvedNamedMemberValue :: NamedMember -> InterpretedValue
-resolvedNamedMemberValue member =
-  case identifierUnderlyingValue selected of
-    Just underlying -> underlying
-    Nothing -> selected
-  where
-    selected = namedMemberValue member
-
 evaluateDeferredDeclarationWith
   :: ReductionContext
   -> ScopedDependentDeclaration
   -> ResolutionStack
   -> String
   -> Expression
-  -> (InterpretedValue -> Either InterpretingError result)
+  -> (Either InterpretingError InterpretedValue -> Either InterpretingError result)
   -> (ResolutionStack -> Either InterpretingError result)
   -> Either InterpretingError result
 evaluateDeferredDeclarationWith reduction scoped resolving name expressionValue
     seedResult evaluate
   | resolutionKey `elem` resolving
-  , Just implementation <- recursiveFunctionImplementation expressionValue = do
-      seed <- evalWithDeclarationSelf (declarationFunctionSelf scoped)
+  , Just implementation <- recursiveFunctionImplementation expressionValue =
+      seedResult (selectSeed <$> evalWithDeclarationSelf (declarationFunctionSelf scoped)
         (scopeChildEvaluationIdentity 0 captured)
-        reduction captured resolving implementation
-      seedResult (case interpretedFunctionBody seed of
-        Just function ->
-          makeFunctionValue function
-        _ -> seed)
+        reduction captured resolving implementation)
   | otherwise = evaluate (resolutionKey : resolving)
   where
     captured = scopedDependentDeclarationScope scoped
     resolutionKey = ResolutionKey (scopedDeclarationOccurrence scoped) name
+    selectSeed seed = case interpretedFunctionBody seed of
+      Just function -> makeFunctionValue function
+      _ -> seed
 
 declarationFunctionSelf :: ScopedDependentDeclaration -> Maybe DeclarationOccurrence
 declarationFunctionSelf scoped =
@@ -1555,7 +1451,7 @@ evaluateDeclarationScopeWithoutContextualThis
   -> [DependentDeclaration Expression Expression]
   -> Either InterpretingError Scope
 evaluateDeclarationScopeWithoutContextualThis identity enclosing _ =
-  buildDeclarationScope (const id)
+  buildDeclarationScope (const id) (const (Right ()))
     (enterScope identity genericContinuationHandoff enclosing)
 
 evaluateDeclarationScopeWithin
@@ -1564,7 +1460,11 @@ evaluateDeclarationScopeWithin
   -> [DependentDeclaration Expression Expression]
   -> Either InterpretingError Scope
 evaluateDeclarationScopeWithin enclosing resolving =
-  buildDeclarationScope withThis enclosing
+  buildDeclarationScope withThis
+    (admitDeclarationNames (\captured index ->
+      evalInScopeWith (scopeChildEvaluationIdentity index captured)
+        UnrestrictedReduction captured resolving))
+    enclosing
   where
     withThis declarations = extendContextualScope ContextualThis
       (\reduction -> dependentDeclarationFamilyValue
@@ -1762,38 +1662,59 @@ evaluatedDependentDeclarationNamedView reduction resolving scoped
   where
     familyCaptured = scopedDependentDeclarationFamilyScope scoped
     delayedProjection = NamedMapProjection
-      (preparedProjection >>= namedProjectionCollection)
-      (preparedProjection >>= namedProjectionOrdinal)
-      (\name -> preparedView >>= (`namedMapMemberByName` name))
-      (\name -> preparedView >>= (`namedMapContainsName` name))
-    preparedProjection = namedMapProjection <$> preparedView
-    preparedView = do
-      canonicalName <- evaluatedCanonicalValueName scoped implementation
-      prepared <- prepareDependentDeclarationBranches
-        reduction familyCaptured resolving
-        (scopedIdentifierBranches scoped)
-      members <- traverse
-        (evaluatedDeclarationDescriptorMember canonicalName)
-        prepared
-      let orderType = finiteOrdinal (fromIntegral (length members))
-          memberAt position = case naturalAtOrdinal position of
-            Just index
-              | index < fromIntegral (length members) ->
-                  Right (Just (members !! fromIntegral index))
-            _ -> Right Nothing
-          memberByName name = case filter ((== name) . namedMemberName) members of
-            [] -> Right Nothing
-            [member] -> Right (Just member)
-            _ -> Left (OverlappingNames (NameOverlap (Just name) Nothing))
-          containsName name = maybe False (const True) <$> memberByName name
-          base = namedMapView orderType memberAt memberByName containsName
-      pure base
+      collection
+      collection
+      (\name -> selectName name >>= sequence)
+      (fmap (maybe False (const True)) . selectName)
 
-    evaluatedDeclarationDescriptorMember canonicalName branch = do
+    prepareBranches = prepareDependentDeclarationBranches reduction familyCaptured resolving
+
+    selectName = selectEvaluatedDeclarationMember reduction resolving scoped implementation
+
+    collection = do
+      canonicalName <- evaluatedCanonicalValueName scoped implementation
+      prepared <- prepareBranches (scopedIdentifierBranches scoped)
+      pure (NamedMapOrdinalProjection (finiteOrdinal (fromIntegral (length prepared)))
+        (memberAt canonicalName prepared))
+
+    memberAt canonicalName prepared position =
+      case naturalAtOrdinal position of
+        Just index | branch : _ <- genericDrop index prepared ->
+          Just <$> descriptorMember canonicalName branch
+        _ -> Right Nothing
+
+    descriptorMember canonicalName branch = do
       name <- canonicalDeclarationDescriptorText
         (preparedDeclarationTemplate branch)
       Right (selectedDeclarationMember
         canonicalName name branch implementation)
+
+selectEvaluatedDeclarationMember
+  :: ReductionContext
+  -> ResolutionStack
+  -> ScopedDependentDeclaration
+  -> EvaluatedDependentDeclarationImplementation
+  -> String
+  -> Either InterpretingError (Maybe (Either InterpretingError NamedMember))
+selectEvaluatedDeclarationMember reduction resolving scoped implementation name = do
+  prepared <- prepareDependentDeclarationBranches reduction
+    (scopedDependentDeclarationFamilyScope scoped) resolving
+    (scopedIdentifierMatchingBranches name scoped)
+  fmap concreteMember <$> selectPreparedBranch name prepared
+  where
+    concreteMember (branch, values) = do
+      canonicalName <- evaluatedCanonicalValueName scoped implementation
+      case (implementation, values) of
+        (_, []) -> pure (selectedDeclarationMember canonicalName name branch implementation)
+        (InterpretedDependentDeclarationValue payload, _)
+          | isFunctionFamily payload -> do
+              let captured = scopedDependentDeclarationScope scoped
+              supplied <- makeArgumentativeMap values
+              result <- applyDeclarationValue (scopeChildEvaluationIdentity 0 captured)
+                reduction captured payload supplied
+              pure (NamedMember name result)
+          | otherwise -> pure (NamedMember name payload)
+        _ -> Left (FunctionEvaluationFailed NoApplicableFunctionAlternative)
 
 dynamicDependentDeclarationProjection
   :: ReductionContext
@@ -1927,37 +1848,6 @@ dynamicDependentDeclarationProjection reduction scoped resolving
         reduction scoped resolving declaration
         evaluatedCaptures template name values
 
-dependentDeclarationContainsName
-  :: ReductionContext
-  -> ResolutionStack
-  -> ScopedDependentDeclaration
-  -> String
-  -> Either InterpretingError Bool
-dependentDeclarationContainsName reduction resolving scoped name = do
-  case dependentDeclarationSingletonName scoped of
-    Just singleton -> Right (singleton == name)
-    Nothing -> case scopedDependentDeclarationEvaluatedImplementation scoped of
-      Just implementation -> do
-        view <- evaluatedDependentDeclarationNamedView
-          reduction resolving scoped implementation
-        namedMapContainsName view name
-      Nothing -> case scopedDependentDeclarationValue scoped of
-        Nothing -> Right False
-        Just declaration -> sourceContains declaration
-  where
-    familyCaptured = scopedDependentDeclarationFamilyScope scoped
-    sourceContains declaration
-      = evaluateSource declaration $ \active ->
-          prepareDependentDeclarationForName
-            reduction familyCaptured active name declaration
-    evaluateSource declaration prepare = evaluateDeferredDeclarationWith
-          reduction scoped resolving name
-          (dependentDeclarationImplementation declaration)
-          (const (Right True)) $ \active -> do
-            prepared <- prepare active
-            maybe False (const True) <$>
-              selectPreparedBranch name prepared
-
 -- | Demand one already selected declaration at an explicit runtime boundary.
 -- Its original lexical scope still owns schema and implementation evaluation.
 evaluateScopedDeclarationValue
@@ -1965,21 +1855,21 @@ evaluateScopedDeclarationValue
   -> String
   -> Either InterpretingError InterpretedValue
 evaluateScopedDeclarationValue scoped name = do
-  member <- dependentDeclarationMemberByName UnrestrictedReduction [] scoped name
-  maybe (Left (UnknownIdentifier name)) (Right . namedMemberValue) member
+  selection <- selectDependentDeclarationMember UnrestrictedReduction [] scoped name
+  maybe (Left (UnknownIdentifier name)) (fmap namedMemberValue) selection
 
-dependentDeclarationMemberByName
+-- | Prepare a name match and retain its payload computation until the caller
+-- has resolved competing declarations.
+selectDependentDeclarationMember
   :: ReductionContext
   -> ResolutionStack
   -> ScopedDependentDeclaration
   -> String
-  -> Either InterpretingError (Maybe NamedMember)
-dependentDeclarationMemberByName reduction resolving scoped name = do
+  -> Either InterpretingError (Maybe (Either InterpretingError NamedMember))
+selectDependentDeclarationMember reduction resolving scoped name =
   case scopedDependentDeclarationEvaluatedImplementation scoped of
-    Just implementation -> do
-      view <- evaluatedDependentDeclarationNamedView
-        reduction resolving scoped implementation
-      namedMapMemberByName view name
+    Just implementation ->
+      selectEvaluatedDeclarationMember reduction resolving scoped implementation name
     Nothing -> case scopedDependentDeclarationValue scoped of
       Nothing -> Right Nothing
       Just declaration -> sourceMember declaration
@@ -1995,10 +1885,9 @@ dependentDeclarationMemberByName reduction resolving scoped name = do
           (seedMember declaration) $ \active -> do
             prepared <- prepare active
             selected <- selectPreparedBranch name prepared
-            traverse (uncurry (evaluateSelection declaration active)) selected
-    seedMember declaration payload =
-      Right (Just (NamedMember name
-        (applyCanonicalValueDeclaration declaration [] payload)))
+            pure (uncurry (evaluateSelection declaration active) <$> selected)
+    seedMember declaration seed = Right (Just
+      (NamedMember name . applyCanonicalValueDeclaration declaration [] <$> seed))
     evaluateSelection declaration active branch decoded =
       evaluateDependentDeclarationMemberActive
         reduction scoped active declaration
@@ -2075,15 +1964,8 @@ selectPreparedBranch
   -> Either InterpretingError
       (Maybe (PreparedDependentDeclaration, [InterpretedValue]))
 selectPreparedBranch name prepared = do
-  matches <- fmap concat (traverse match prepared)
-  case matches of
-    [] -> Right Nothing
-    [selected] -> Right (Just selected)
-    _ -> Left (OverlappingNames (NameOverlap (Just name) Nothing))
-  where
-    match branch = do
-      decoded <- matchEvaluatedTemplate (preparedDeclarationTemplate branch) name
-      pure (maybe [] (\values -> [(branch, values)]) decoded)
+  image <- prepareDeclarationNameImage prepared
+  requireNameWitness (selectStringImageMember image name)
 
 evaluateDependentDeclarationMember
   :: ReductionContext
@@ -2104,8 +1986,8 @@ evaluateDependentDeclarationMember reduction scoped resolving declaration
         evaluatedCaptures template name values
   where
     implementation = dependentDeclarationImplementation declaration
-    seedMember payload = Right (NamedMember name
-      (applyCanonicalValueDeclaration declaration evaluatedCaptures payload))
+    seedMember seed =
+      NamedMember name . applyCanonicalValueDeclaration declaration evaluatedCaptures <$> seed
 
 evaluateDependentDeclarationMemberActive
   :: ReductionContext

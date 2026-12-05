@@ -147,6 +147,8 @@ testTree =
             testCallableBranchSyntax
         , testCase "rendered declaration descriptors are presentation only"
             testDeclarationDescriptorIsNotAName
+        , testCase "declaration alternatives share a proved name inverse"
+            testDeclarationNameImage
         , testCase "dependent declarations" testDependentDeclarations
         , testCase "lookup follows transfinite foliage traversal"
             testLookupFoliageTraversal
@@ -1823,6 +1825,75 @@ testDeclarationDescriptorIsNotAName = do
     (Types.namedMapOrderType view)
   assertEqual "the named view excludes the rendered descriptor" (Right False)
     (Types.namedMapContainsName view descriptor)
+  let evaluated = declaration
+        { dependentDeclarationBindingImplementation =
+            EvaluatedDependentDeclarationImplementation
+              (Types.InterpretedDependentDeclarationValue (Types.naturalValue 7)) }
+  assertEqual "evaluated bindings also exclude the descriptor" (Left (UnknownIdentifier descriptor))
+    (Types.interpretedSemanticResult <$>
+      evaluateClosedWithDeclarations [domainDeclaration, evaluated] (identifierReference descriptor))
+  assertEqual "evaluated bindings resolve the concrete name"
+    (Right (Types.interpretedSemanticResult (Types.naturalValue 7)))
+    (Types.interpretedSemanticResult <$>
+      evaluateClosedWithDeclarations [domainDeclaration, evaluated]
+        (identifierReference (prefix <> show (2 :: Integer))))
+
+testDeclarationNameImage :: IO ()
+testDeclarationNameImage = do
+  let prefix = "item "
+      name number = prefix <> show (number :: Integer)
+      branch domain = testStringTemplate
+        [ templateLiteral prefix
+        , StringTemplateInterpolation (AST.dependentArgumentType "_member" domain)
+        ]
+      resolve = resolveWith []
+      resolveWith outer left right body key =
+        evaluateClosedWithDeclarations
+          (outer <> [sourceDependentDeclarationBinding DependentDeclaration
+            { dependentDeclarationHead = IdentifierExpressionBody (EitherType left right)
+            , dependentDeclarationModifierApplications = []
+            , dependentDeclarationImplementation = body
+            }])
+          (identifierReference key)
+      finiteLeft = branch (ValuedNaturalRange 0 3)
+      finiteRight = branch (ValuedNaturalRange 5 8)
+      openFrom = branch . ValuedNaturalRangeUpwards
+      missingBody = identifierReference "missing_payload"
+      expectOverlap expected result = case result of
+        Left (OverlappingNames overlap) -> do
+          assertEqual "overlap retains a concrete witness when available" expected
+            (Types.nameOverlapWitness overlap)
+          assertBool "the alternatives are carried as structural providers"
+            (case Types.nameOverlapProviders overlap of
+              Just _ -> True
+              Nothing -> False)
+        Left failure -> assertFailure ("unexpected name decision: " <> show failure)
+        Right _ -> assertFailure "the alternatives were admitted without disjointness"
+  assertEqual "selection recovers a capture from the second alternative"
+    (Right (Types.interpretedSemanticResult (Types.naturalValue 6)))
+    (Types.interpretedSemanticResult <$>
+      resolve finiteLeft finiteRight (identifierReference "_member") (name 6))
+  expectOverlap (Just (name 2))
+    (resolve finiteLeft (branch (ValuedNaturalRange 2 5)) missingBody (name 0))
+  expectOverlap (Just (name 12))
+    (resolve (AsciiStringLiteral (name 12)) (openFrom 10) missingBody (name 12))
+  expectOverlap Nothing (resolve (openFrom 0) (openFrom 10) missingBody (name 12))
+  character <- either (fail . show) pure Types.charTypeValue
+  let textDomain = Types.coalizeValue (Types.listTypeValue character)
+      text = "a value with a space"
+      suffix = " end"
+      stringBranch = testStringTemplate
+        [ templateLiteral prefix
+        , StringTemplateInterpolation (AST.dependentArgumentType "_member"
+            (identifierReference "TextDomain"))
+        , templateLiteral suffix
+        ]
+  assertEqual "an open string uses the anchored suffix and retains its witness"
+    (Right (Types.CanonicalAsciiString text))
+    (Types.interpretedSemanticResult <$>
+      resolveWith [evaluatedDependentDeclaration "TextDomain" textDomain]
+        stringBranch (AsciiStringLiteral "fallback") (identifierReference "_member")
+        (prefix <> text <> suffix))
 
 testFiniteTemplateLookup :: IO ()
 testFiniteTemplateLookup = do

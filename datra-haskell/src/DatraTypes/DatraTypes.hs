@@ -90,6 +90,7 @@ module DatraTypes
   , rootEvaluationIdentity
   , hostEvaluationIdentity
   , moduleEvaluationIdentity
+  , rewriteEvaluationIdentity
   , childEvaluationIdentity
   , DynamicScopeLabel (..)
   , ScopeActivation (..)
@@ -168,6 +169,7 @@ module DatraTypes
   , stripOuterIdentifierType
   , evalValues
   , requireFiniteInteger
+  , hasDecimalNameImage
   , IntegerLimit (..)
   , integerLimitProjection
   , requireIntegerLimit
@@ -496,6 +498,7 @@ import Evaluation.Overload
 import Evaluation.Numerical
   ( addValues
   , compareIntegerLimitValues
+  , hasDecimalNameImage
   , IntegerLimit (..)
   , integerLimitProjection
   , makeIntegerLimit
@@ -654,6 +657,7 @@ import Evaluation.Value
   , rootEvaluationIdentity
   , hostEvaluationIdentity
   , moduleEvaluationIdentity
+  , rewriteEvaluationIdentity
   , childEvaluationIdentity
   , DynamicScopeLabel (..)
   , ScopeActivation (..)

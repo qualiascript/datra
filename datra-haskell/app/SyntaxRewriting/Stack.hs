@@ -16,21 +16,29 @@ import DatraLanguage.AST
 import DatraLanguage.AST.Syntax ((<:>))
 import DatraLanguage.Application
   ( rawApplicationPhrase, splitApplicationLine, unresolvedApplicationFrom )
-import DatraLanguage.DependentDeclaration (dependentDeclaration, dependentDeclarationCandidate)
+import DatraLanguage.DependentDeclaration (dependentDeclaration)
 import StringInterpolation (DeclarativeCapture)
 import DatraTypes
-  ( InterpretedValue )
-import DatraTypes.Scope (Scope)
+  ( DynamicScopeLabel (..)
+  , InterpretedValue
+  , childEvaluationIdentity
+  , rewriteEvaluationIdentity
+  )
+import DatraTypes.Scope (DeclarationOccurrence (..), Scope, ScopedDependentDeclaration)
 import Evaluation.Scope
   ( evaluatedDependentDeclaration
   , extendDependentDeclarations
   , rootScope
   , scopeChildEvaluationIdentity
+  , scopeEvaluationIdentity
   )
 import Evaluation.Scope.DependentDeclarations
-  ( enterDependentDeclarationScope
+  ( DeclarationPublication (..)
+  , enterDependentDeclarationFrame
+  , enterDependentDeclarationScope
   , predeclareDependentDeclarationLets
-  , publishDependentDeclaration
+  , publishDeclaration
+  , publishedDeclarations
   )
 import SyntaxRewriting.Candidates
   ( advanceCandidateFrameWith, initialCandidateFrame )
@@ -107,6 +115,7 @@ data RewriteStackOperations failure = RewriteStackOperations
       -> Scope
       -> RewriteResult
       -> Either failure Scope
+  , stackAdmitDeclarations :: [ScopedDependentDeclaration] -> Either failure ()
   , stackRejectQualifiedSource
       :: Expression -> [CandidateRejection] -> failure
   , stackCandidateRejection
@@ -119,7 +128,7 @@ data RewriteStackOperations failure = RewriteStackOperations
 data OrdinaryEffect
   = AddSemanticBindings [(String, InterpretedValue)]
   | OpenFinalizedScopedSource RewriteResult
-  | PublishFinalizedDeclaration Expression
+  | PublishFinalizedDeclaration DeclarationPublication
 
 newtype CandidateAttemptId = CandidateAttemptId RewriteNodeId
   deriving (Eq, Ord, Show)
@@ -161,6 +170,7 @@ initialMachine environment source = (rootId,
     root = RewriteNode
       { rewriteNodeExpression = source
       , rewriteNodeEnvironment = environment
+      , rewriteNodeDeclarationOccurrence = Nothing
       , rewriteNodeParent = Nothing
       , rewriteNodeRejections = []
       , rewriteNodeState = NodePending
@@ -194,6 +204,7 @@ allocateNode source environment parent machine =
     node = RewriteNode
       { rewriteNodeExpression = source
       , rewriteNodeEnvironment = environment
+      , rewriteNodeDeclarationOccurrence = Nothing
       , rewriteNodeParent = parent
       , rewriteNodeRejections = []
       , rewriteNodeState = NodePending
@@ -270,7 +281,7 @@ runRewriteStack operations initialEnvironment source =
     ordinary selection = OrdinaryTraversal
       { ordinaryTraversalCursor = 0
       , ordinaryTraversalSelection = selection
-      , ordinaryTraversalPublications = []
+      , ordinaryTraversalPublications = Map.empty
       , ordinaryTraversalPending = Map.empty
       }
 
@@ -326,7 +337,11 @@ runRewriteStack operations initialEnvironment source =
                     progressedEnvironment
                     (finalizeOrdinaryShape terminalSource)
                     Nothing
-                  let terminalResult = addOwnPublication rawTerminalResult
+                  let terminalOccurrence = DeclarationOccurrence
+                        (DynamicScopeLabel (childEvaluationIdentity
+                          (fromIntegral (candidateFrameNextIndex progressed))
+                          (publicationOwnerIdentity nodeId))) 0
+                      terminalResult = addOwnPublication terminalOccurrence rawTerminalResult
                   let consumed = progressed
                         { candidateFrameObservedCapture = Just
                             (CandidateCaptureObservation terminalResult [] Nothing)
@@ -485,8 +500,17 @@ runRewriteStack operations initialEnvironment source =
         remaining stack machine
 
     finishNode nodeId result stack machine =
-      let finalized = updateNode nodeId (\node -> node
-            { rewriteNodeState = NodeFinalized result }) machine
+      let node = nodeAt nodeId machine
+          occurrence = maybe
+            (DeclarationOccurrence (DynamicScopeLabel (publicationOwnerIdentity nodeId)) 0)
+            id (rewriteNodeDeclarationOccurrence node)
+          reported = case declarationEntries (rewriteNodeExpression node) of
+            -- A singleton sequence can finalize to its child declaration.
+            -- The frame already carries that child's publication.
+            Just _ -> result
+            Nothing -> addOwnPublication occurrence result
+          finalized = updateNode nodeId (\current -> current
+            { rewriteNodeState = NodeFinalized reported }) machine
       in case rewriteNodeParent (nodeAt nodeId machine) of
         Nothing -> run (nodeId : stack) finalized
         Just parent -> run (parent : stack) finalized
@@ -542,25 +566,31 @@ runRewriteStack operations initialEnvironment source =
         , rewriteNodeState = NodeReady (TraverseChildren traversal)
         })
 
-    traversalEnvironment nodeId environment expressionValue = case expressionValue of
-      AtlasMap entries ->
-        predeclareDependentDeclarationLets entries environment
-      MapSequence entries ->
-        predeclareDependentDeclarationLets entries environment
-      FunctionBody declarations result ->
-        predeclareDependentDeclarationLets
-          (map DeclarationExpression declarations <> [result])
-          (enterDependentDeclarationScope
-            (nodeIdentity nodeId environment) environment)
-      _ -> environment
+    traversalEnvironment nodeId environment expressionValue = case declarationEntries expressionValue of
+      Nothing -> environment
+      Just entries -> predeclareDependentDeclarationLets
+        [ DeclarationPublication (childPublicationOccurrence nodeId cursor) declaration
+        | (cursor, entry) <- zip [0 ..] entries
+        , Just declaration <- [dependentDeclaration entry]
+        ] frame
+      where
+        frame = case expressionValue of
+          FunctionBody {} -> enterDependentDeclarationScope (nodeIdentity nodeId environment) environment
+          _ -> enterDependentDeclarationFrame environment
 
     allocateChild parentId work childSource cursor
         stack machine =
       let parent = nodeAt parentId machine
+          parentExpression = rewriteNodeExpression parent
           parentEnvironment = rewriteNodeEnvironment parent
-          childEnvironment = ordinaryChildEnvironment parentEnvironment
-            (rewriteNodeExpression parent) cursor
-      in allocateChildFrom childEnvironment parentId work childSource stack machine
+          childEnvironment = ordinaryChildEnvironment parentEnvironment parentExpression cursor
+          (childId, waiting) = newChild childEnvironment parentId work childSource machine
+          reserved
+            | isDeclarationSlot parentExpression cursor = updateNode childId (\child -> child
+                { rewriteNodeDeclarationOccurrence = Just
+                    (childPublicationOccurrence parentId cursor) }) waiting
+            | otherwise = waiting
+      in run (childId : stack) reserved
 
     allocateChildFrom environment parentId work childSource stack machine =
       let (childId, waiting) = newChild environment parentId work childSource machine
@@ -592,6 +622,15 @@ runRewriteStack operations initialEnvironment source =
 
     nodeIdentity (RewriteNodeId occurrence) =
       scopeChildEvaluationIdentity (fromIntegral occurrence)
+
+    publicationOwnerIdentity (RewriteNodeId node) =
+      childEvaluationIdentity (fromIntegral node)
+        (rewriteEvaluationIdentity (scopeEvaluationIdentity initialEnvironment))
+
+    childPublicationOccurrence :: RewriteNodeId -> Int -> DeclarationOccurrence
+    childPublicationOccurrence nodeId cursor =
+      DeclarationOccurrence (DynamicScopeLabel (publicationOwnerIdentity nodeId))
+        (fromIntegral cursor + 1)
 
     resumeNode nodeId work childId stack machine =
       if suspendedNode childId machine
@@ -677,13 +716,15 @@ runRewriteStack operations initialEnvironment source =
               | not (Map.null (ordinaryTraversalPending traversal)) ->
                   run stack machine
               | otherwise -> do
+                  let expressionValue = rewriteNodeExpression node
+                      publications = concat (Map.elems (ordinaryTraversalPublications traversal))
+                  stackAdmitDeclarations operations (publishedDeclarations publications environment)
                   rawOrdinaryResult <- stackFinalizeOrdinary operations environment
-                    (finalizeOrdinaryShape (rewriteNodeExpression node)) Nothing
-                  let ownOrdinaryResult = addOwnPublication rawOrdinaryResult
-                      result = ownOrdinaryResult
+                    (finalizeOrdinaryShape expressionValue) Nothing
+                  let result = rawOrdinaryResult
                         { rewriteResultPublications =
-                            ordinaryTraversalPublications traversal <>
-                              rewriteResultPublications ownOrdinaryResult
+                            outwardPublications expressionValue publications <>
+                              rewriteResultPublications rawOrdinaryResult
                         , rewriteResultSelection = ordinaryTraversalSelection traversal
                         }
                   finishNode nodeId result stack machine
@@ -722,8 +763,10 @@ runRewriteStack operations initialEnvironment source =
             , ordinaryTraversalPending = Map.delete cursor
                 (ordinaryTraversalPending traversal)
             , ordinaryTraversalPublications =
-                ordinaryTraversalPublications traversal <>
-                  outwardPublications installed effects
+                case [publication | PublishFinalizedDeclaration publication <- effects] of
+                  [] -> ordinaryTraversalPublications traversal
+                  publications -> Map.insert cursor publications
+                    (ordinaryTraversalPublications traversal)
             }
           (transitioned, woken)
             | publishes =
@@ -740,8 +783,7 @@ runRewriteStack operations initialEnvironment source =
       run (woken <> (nodeId : stack)) ready
 
     outwardPublications FunctionBody {} _ = []
-    outwardPublications _ effects =
-      [published | PublishFinalizedDeclaration published <- effects]
+    outwardPublications _ publications = publications
 
     stackFinalizeChild parent cursor result =
       [ AddSemanticBindings namedBindings
@@ -756,13 +798,9 @@ runRewriteStack operations initialEnvironment source =
           | cursor + 1 < length (rewriteChildren parent) =
               rewriteResultNamedBindings result
           | otherwise = []
-        publications = case parent of
-          AtlasMap {} -> rewriteResultPublications result
-          MapSequence {} -> rewriteResultPublications result
-          FunctionBody declarations _
-            | cursor < length declarations ->
-                rewriteResultPublications result
-          _ -> []
+        publications
+          | isDeclarationSlot parent cursor = rewriteResultPublications result
+          | otherwise = []
         scopedSource = case parent of
           ScopedExpression {}
             | cursor == 0 -> Just result
@@ -780,16 +818,16 @@ runRewriteStack operations initialEnvironment source =
               opened <- stackOpenScopedSource selectedOperations
                 current current finalizedSource
               apply opened changed remaining
-            PublishFinalizedDeclaration entry ->
-              case publishDependentDeclaration entry current of
-                Nothing -> apply current changed remaining
-                Just next -> apply next True remaining
+            PublishFinalizedDeclaration publication ->
+              apply (publishDeclaration publication current) True remaining
 
-    addOwnPublication result = result
+    addOwnPublication occurrence result = result
       { rewriteResultPublications = own <> rewriteResultPublications result }
       where
-        expressionValue = rewriteResultExpression result
-        own = [expressionValue | dependentDeclarationCandidate expressionValue]
+        own =
+          [ DeclarationPublication occurrence declaration
+          | Just declaration <- [dependentDeclaration (rewriteResultExpression result)]
+          ]
 
     installChild cursor childResult = installOrdinaryChild cursor
       (rewriteResultExpression childResult)
@@ -958,17 +996,21 @@ runRewriteStack operations initialEnvironment source =
       rewriteNodeParent (nodeAt nodeId machine) >>= ascend
       where
         ascend ancestorId
-          | declarationFrame
+          | Just _ <- declarationEntries
               (rewriteNodeExpression (nodeAt ancestorId machine)) =
               Just ancestorId
           | otherwise = rewriteNodeParent (nodeAt ancestorId machine)
               >>= ascend
 
-        declarationFrame expressionValue = case expressionValue of
-          AtlasMap {} -> True
-          MapSequence {} -> True
-          FunctionBody {} -> True
-          _ -> False
+    declarationEntries expressionValue = case expressionValue of
+      AtlasMap entries -> Just entries
+      MapSequence entries -> Just entries
+      FunctionBody declarations _ -> Just (map DeclarationExpression declarations)
+      _ -> Nothing
+
+    isDeclarationSlot parent cursor = case declarationEntries parent of
+      Just entries -> cursor < length entries
+      Nothing -> False
 
     suspendedNode nodeId machine = case
         rewriteNodeState (nodeAt nodeId machine) of

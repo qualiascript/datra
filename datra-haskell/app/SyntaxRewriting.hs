@@ -33,11 +33,14 @@ import Evaluation.Scope
   ( ScopedDependentDeclarationBranch
   , isDeclarationCaptureParameter
   , scopeDependentDeclarationBranches
+  , scopedDependentDeclarationBranchDeclaration
   , scopedDependentDeclarationBranchValue
   , scopedDependentDeclarationBranchProvider
+  , scopedDependentDeclarationFamilyScope
   )
 import Evaluation.Scope.DependentDeclarations
-  ( openDeclarationProvider
+  ( admitDeclarationNames
+  , openDeclarationProvider
   )
 import StringInterpolation
   ( DependentSlot (..)
@@ -141,6 +144,8 @@ runStructuralCandidates evaluate sourceSpan environment source =
       , stackDecideCandidate = decideCandidate
       , stackFinalizeOrdinary = finalizeOrdinary
       , stackOpenScopedSource = openFinalizedScopedSource (observeSyntaxExpression evaluate)
+      , stackAdmitDeclarations = Bifunctor.first DeclarationAdmissionFailure
+          . admitDeclarationNames (\scope -> observeSyntaxTarget evaluate scope scope)
       , stackRejectQualifiedSource = \provider rejections -> case rejections of
           [] -> ScopedSourceOpenFailed provider
             (FunctionEvaluationFailed NoApplicableFunctionAlternative)
@@ -266,7 +271,9 @@ runStructuralCandidates evaluate sourceSpan environment source =
           ObserveExpression expressionValue ->
             observeSyntaxExpression evaluate selectedEnvironment expressionValue
           ObserveCaptureTarget branch index target ->
-            observeSyntaxTarget evaluate selectedEnvironment branch index target
+            observeSyntaxTarget evaluate selectedEnvironment
+              (scopedDependentDeclarationFamilyScope (scopedDependentDeclarationBranchDeclaration branch))
+              (fromIntegral index) target
           ObserveSelectedBranch selected ->
             invokeSyntaxBranch evaluate selectedEnvironment
               (structuralCandidateDeclarationBranch (selectedStructuralCandidate selected))

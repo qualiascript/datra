@@ -1,6 +1,7 @@
 module Datra.Interpreter.ScopeTests (scopeTests) where
 
 import Datra.TestSupport
+import CanonicalParsing (parseDatraAstLocatedWithSourceName)
 import Data.List.NonEmpty (NonEmpty (..))
 import DatraHost (datraDeclaration)
 import DatraTypes
@@ -12,6 +13,8 @@ import DatraTypes
   , EvaluatedFunction (..)
   , FunctionFailure (NoApplicableFunctionAlternative)
   , ModuleEvaluationFailure (ModuleRequiresIdentifierBinderFederation)
+  , NamedAccessFailure (NamedFieldMapNotInspectable)
+  , NameOverlap (..)
   , ScopeProtection (..)
   , ScopeProtectionPolicy (..)
   , InterpretedValue
@@ -20,7 +23,9 @@ import DatraTypes
       , InconsistentShadowing
       , FunctionEvaluationFailed
       , ModuleEvaluationFailed
+      , NamedAccessFailed
       , OperationHasNoEffect
+      , OverlappingNames
       , UnknownIdentifier
       )
   , anyTypeValue
@@ -37,6 +42,7 @@ import DatraTypes
   , makeFunctionSource
   , makeWithExpression
   , interpretedExpressionBlock
+  , namedAccessValue
   , naturalValue
   , neverValue
   , rootEvaluationIdentity
@@ -69,11 +75,15 @@ import DatraLanguage.ContextualDeclaration
   , contextualAccessAt
   , contextualSurfaceDeclaration
   )
+import DatraLanguage.Diagnostics (locatedValue)
 import DatraLanguage.Diagnostics.Application (ModuleInputFailure (ModuleReadFailed))
+import DatraLanguage.Pretty (renderExpression)
 import Evaluation.Expression
   ( evaluateExpressionInScope
   , evaluateWithExpression
   , executeExpressionBlock
+  , executeExpressionInScope
+  , syntaxEvaluator
   , dependentDeclarationFamilyValueForBindings
   )
 import Evaluation.Module (installPreparedModules, prepareModule)
@@ -81,6 +91,7 @@ import Interpreting.Source (rewriteDatraSourceInScope)
 import ModuleInputs (loadRequestedModules)
 import Parsing (parseDatraRawLocatedWithSourceName)
 import Runtime (evaluateLocatedInScope)
+import SyntaxRewriting (rewriteStandaloneSyntax)
 import Evaluation.Scope.DependentDeclarations
   ( dependentDeclarationsForValue )
 import Evaluation.Scope
@@ -88,6 +99,7 @@ import Evaluation.Scope
   , extendDependentDeclarations
   , replaceDependentDeclarationLayer
   , rootScope
+  , sourceDependentDeclarationBinding
   )
 import DatraTypes.Scope
   ( DeclarationLayerIdentity (ContextualDeclarationLayer)
@@ -115,6 +127,7 @@ scopeTests =
     , partBStandaloneTests
     , withExpressionTests
     , modulePreparationTests
+    , declarationAdmissionTests
     , testGroup "contextual depth"
         [ programCase "this selects explicit declaration scopes"
             ( "yield begin middle := 20; "
@@ -718,6 +731,88 @@ modulePreparationTests = testGroup "module preparation"
         _ -> assertFailure "expected an evaluated declaration value"
           >> fail "unreachable"
 
+declarationAdmissionTests :: TestTree
+declarationAdmissionTests = testGroup "block name admission"
+  [ testCase "identical unused declarations are distinct occurrences" $
+      expectOverlap (Just "item 2") [literal, literal]
+  , testCase "an earlier template uses a block-wide let to prove overlap" $
+      expectOverlap (Just "item 2")
+        [ template (identifier "domain")
+        , literal
+        , binding [DeclarationLet] "domain" (ValuedNaturalRange 0 4)
+        ]
+  , testCase "declaration alternatives are admitted even when never selected" $
+      expectOverlap (Just "item 2")
+        [(template (ValuedNaturalRangeUpwards 0))
+          { dependentDeclarationHead = IdentifierExpressionBody
+              (EitherType (AsciiStringLiteral "item 2") (headBody (ValuedNaturalRangeUpwards 0)))
+          }]
+  , testCase "undecided disjointness uses the shared overlap failure" $
+      expectOverlap Nothing
+        [template (ValuedNaturalRangeUpwards 0), template (ValuedNaturalRangeUpwards 10)]
+  , closedScopeIntegerCase
+      "same-shaped heads with disjoint finite images are admitted"
+      [[template (ValuedNaturalRange 0 4), template (ValuedNaturalRange 8 12)]]
+      (EllipsisNatural 3)
+      3
+  , closedScopeIntegerCase
+      "literal disjointness leaves an unrelated head unevaluated"
+      [[template (identifier "missing_schema"), binding [] "other" missingBody]]
+      (EllipsisNatural 3)
+      3
+  , closedScopeIntegerCase
+      "an inner block can still shadow the same name"
+      [[literal], [binding [] "item 2" (EllipsisNatural 3)]]
+      (identifier "item 2")
+      3
+  , testCase "an unadmitted layer detects two names before demanding either body" $ do
+      let declarations = map sourceDependentDeclarationBinding [literal, literal]
+          scope = extendDependentDeclarations declarations rootScope
+      assertOverlap (Just "item 2")
+        (evaluateExpressionInScope scope (identifier "item 2"))
+      assertOverlap (Just "item 2")
+        (evaluateExpressionInScope scope (Lookup (AsciiStringLiteral "item 2")))
+      family <- either (fail . show) pure
+        (dependentDeclarationFamilyValueForBindings rootEvaluationIdentity declarations)
+      assertOverlap (Just "item 2") (namedAccessValue family "item 2")
+  , testCase "canonical block execution enforces admission before evaluation" $ do
+      host <- either (fail . show) pure datraDeclaration
+      let scope = extendDependentDeclarations [host] rootScope
+          resource = "duplicate-head"
+      raw <- either (fail . show) pure
+        (parseDatraRawLocatedWithSourceName resource "datra@(begin yield \"unused\")")
+      rewritten <- either (fail . show) pure
+        (rewriteStandaloneSyntax syntaxEvaluator scope (locatedValue raw))
+      case rewritten of
+        DeclarationBranchApplication reference [_, yielded] -> do
+          let duplicateBlock = DeclarationBranchApplication reference
+                [AtlasMap (map DeclarationExpression [literal, literal]), yielded]
+          decoded <- either (fail . show) pure
+            (parseDatraAstLocatedWithSourceName resource (renderExpression duplicateBlock))
+          assertOverlap (Just "item 2")
+            (executeExpressionInScope scope (locatedValue decoded))
+        _ -> assertFailure "the block fixture did not produce a structural declaration application"
+  ]
+  where
+    literal = binding [] "item 2" missingBody
+    missingBody = identifier "missing_body"
+    headBody domain = StringTemplate (StringTemplateInterpolation (AsciiStringLiteral "item ") :|
+      [StringTemplateInterpolation domain])
+    template domain = DependentDeclaration (IdentifierExpressionBody (headBody domain)) [] missingBody
+    expectOverlap witness declarations = assertOverlap witness
+      (executeScopeLayers [declarations] (EllipsisNatural 3))
+    assertOverlap witness result =
+      case result of
+        Left (OverlappingNames overlap) -> do
+          assertEqual "the conflict carries the shared name when proved" witness
+            (nameOverlapWitness overlap)
+          assertBool "both written heads survive in the diagnostic"
+            (case nameOverlapProviders overlap of
+              Just _ -> True
+              Nothing -> False)
+        Left failure -> assertFailure ("unexpected admission failure: " <> show failure)
+        Right _ -> assertFailure "the block was admitted"
+
 partBStandaloneTests :: TestTree
 partBStandaloneTests = testGroup "unified declaration scopes"
   [ closedScopeIntegerCase
@@ -794,31 +889,30 @@ partBStandaloneTests = testGroup "unified declaration scopes"
       [[]]
       (contextualAccessAt ContextualThis 1)
       (FunctionEvaluationFailed NoApplicableFunctionAlternative)
-  , closedIntegerCase
-      "opening a named map installs an ordinary declaration"
+  , closedFailureCase
+      "opening a plain named map requires a declaration family"
       (ScopedExpression
         (AtlasMap
           [DependentArgument
             (literalIdentifierExpression (SimpleIdentifierString "opened"))
             (Just (EllipsisNatural 5))])
         (identifier "opened"))
-      5
-  , closedScopeIntegerCase
-      "an equal replacement is shadowing-consistent"
-      [ [binding [DeclarationDef] "locked" (EllipsisNatural 1)]
-      , [binding [] "locked" (EllipsisNatural 1)]
-      ]
-      (identifier "locked")
-      1
-  , closedScopeFailureCase
-      "shadowing checks every protected outer declaration layer"
-      [ [binding [DeclarationDef] "locked" (EllipsisNatural 1)]
-      , [binding [DeclarationDef] "locked" (EllipsisNatural 2)]
-      , [binding [] "locked" (EllipsisNatural 2)]
-      ]
-      (identifier "locked")
-      (InconsistentShadowing "locked")
+      (NamedAccessFailed NamedFieldMapNotInspectable)
+  , testCase "an equal replacement is shadowing-consistent" $
+      case lockedValue [([DeclarationDef], 1), ([], 1)] of
+        Right value -> assertEqual "integer value" (Just 1) (interpretedInteger value)
+        Left failure -> assertFailure ("unexpected shadowing failure: " <> show failure)
+  , testCase "shadowing checks every protected outer declaration layer" $
+      case lockedValue [([DeclarationDef], 1), ([DeclarationDef], 2), ([], 2)] of
+        Left failure -> assertEqual "outer declaration conflict"
+          (InconsistentShadowing "locked") failure
+        Right value -> assertFailure ("unexpected value: " <> renderInterpretedValue value)
   ]
+  where
+    lockedValue entries = evaluateExpressionInScope
+      (foldl install rootScope entries) (identifier "locked")
+    install scope (modifiers, value) = extendDependentDeclarations
+      [sourceDependentDeclarationBinding (binding modifiers "locked" (EllipsisNatural value))] scope
 
 identifier :: String -> Expression
 identifier = IdentifierReference . SimpleIdentifierString
@@ -832,13 +926,6 @@ binding modifiers name implementation = DependentDeclaration
   (literalIdentifierExpression (SimpleIdentifierString name))
   modifiers
   implementation
-
-closedIntegerCase :: String -> Expression -> Integer -> TestTree
-closedIntegerCase name expression expected = testCase name $
-  case evaluateClosedExpression expression of
-    Left failure -> assertFailure ("unexpected failure: " <> show failure)
-    Right value -> assertEqual "integer value"
-      (Just expected) (interpretedInteger value)
 
 closedFailureCase :: String -> Expression -> InterpretingError -> TestTree
 closedFailureCase name expression expected = testCase name $

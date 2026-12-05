@@ -39,7 +39,7 @@ datra.(
             `%_Expr of %_Expr` := (_Expr; _Expr -> _Expr) of_body
             `not %Bool` := (Bool -> Bool) not_body
 
-            `do %_Block? yield %_Expr` :=
+            `do %(_b : _Block?) yield %(_e : _Expr)` :=
                 (_Block?; _Expr -> _FunctionBody) do_body
             let val `from %Int (to %IntLimit | %_Direction)` :=
                 ({origin : Int; ((target? : IntLimit) | (direction? : _Direction))} -> IntValRange) from_body

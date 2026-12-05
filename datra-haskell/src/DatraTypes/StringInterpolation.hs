@@ -10,6 +10,7 @@ module StringInterpolation
   , DeclarativeCapture (..)
   , StringTemplateInterpolation (..)
   , identifierExpressionMatchingBranches
+  , declarationNameSegment
   , declarationBranchMatcherPlan
   , declarationBranchApplication
   , selectedDeclarationBranchApplication
@@ -121,9 +122,7 @@ literalExpressionPattern = LiteralExpressionPattern . foldMap part
       case expressionValue of
         AsciiStringLiteral literal ->
           [LiteralExpressionPatternLiteral literal]
-        -- TODO: Audit the special handling of `?` in string templates.
-        -- Check whether the evaluated schema can own omission while
-        -- preserving the difference between an absent part and an empty slot.
+        -- Preserve the slot when its schema admits an omitted capture.
         _ -> case captureDescriptor expressionValue of
           slot@(DependentSlot _ (OptionalType _)) ->
             [LiteralExpressionPatternOptionalCapture (TargetCapture slot)]
@@ -138,14 +137,16 @@ identifierExpressionMatchingBranches
   -> [NonEmpty.NonEmpty (StringTemplateInterpolation Expression)]
 identifierExpressionMatchingBranches identifier requested =
   filter
-    (\branch -> matchesExactSkeleton view
+    (\branch -> matchesExactSkeleton declarationNameSegment
       (NonEmpty.toList branch) requested)
     (identifierExpressionBranches identifier)
-  where
-    view (StringTemplateInterpolation expressionValue) =
-      case expressionValue of
-        AsciiStringLiteral literal -> Right literal
-        capture -> Left capture
+
+declarationNameSegment
+  :: StringTemplateInterpolation Expression -> Either Expression String
+declarationNameSegment (StringTemplateInterpolation expressionValue) =
+  case expressionValue of
+    AsciiStringLiteral literal -> Right literal
+    capture -> Left capture
 
 captureDescriptor
   :: Expression

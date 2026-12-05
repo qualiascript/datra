@@ -105,6 +105,7 @@ import DatraTypes
   , EvaluatedExpressionBlock (..)
   , InterpretedValue
   , InterpretingError (..)
+  , NameOverlap (..)
   , FunctionFailure (NoApplicableFunctionAlternative)
   , ReductionContext (UnrestrictedReduction)
   , asciiStringValue
@@ -122,6 +123,7 @@ import DatraTypes.Scope
   , DependentDeclarationBinding (..)
   , DependentDeclarationImplementation (..)
   , scopedDeclarationBinding
+  , scopedDeclarationOccurrence
   )
 import Evaluation.Expression
   ( dependentDeclarationFamilyValueForBindings
@@ -141,16 +143,25 @@ import Evaluation.Scope
   ( dependentDeclarationByName
   , evaluatedDependentDeclaration
   , extendDependentDeclarations
+  , reserveDeclarationOccurrences
   , rootScope
   , scopeDependentDeclarationBranches
+  , scopedDependentDeclarationBranchDeclaration
   , sourceDependentDeclarationBinding
   )
 import Evaluation.Scope.DependentDeclarations
-  ( dependentDeclarationsForValue
+  ( DeclarationPublication (..)
+  , dependentDeclarationsForValue
   , predeclareDependentDeclarationLets
-  , publishDependentDeclaration
+  , publishDeclaration
   )
 import SyntaxRewriting (SyntaxEvaluator (..), rewriteStandaloneSyntax)
+import SyntaxRewriting.Types
+  ( candidateContinuationScope
+  , completeCandidateContinuation
+  , initialCandidateContinuation
+  , rebaseCandidateContinuation
+  )
 import StringInterpolation
   ( DependentSlot (..)
   , DeclarativeCapture (..)
@@ -227,6 +238,14 @@ testTree =
             testRewriteBlockWideLet
         , testCase "block-wide let predeclaration has a productive layer"
             testRewriteBlockWideLetProductivity
+        , testCase "publication retains distinct same-name declarations for admission"
+            testRewritePublicationOverlap
+        , testCase "a collapsed singleton sequence publishes its child once"
+            testRewriteSingletonSequencePublication
+        , testCase "replaying a finalized let preserves its reserved occurrence"
+            testRewriteRebasedLetPublication
+        , testCase "rewrite admission uses evaluated declaration name images"
+            testRewriteAdmissionNameImages
         , testCase "function bodies publish declarations before their result"
             testRewriteFunctionBodyScope
         , testCase "function bodies publish only complete declarations"
@@ -299,6 +318,8 @@ testTree =
             testHostModuleBlockProvider
         , testCase "source declarations forward structural block and yield captures"
             testDelegatedBlockCapture
+        , testCase "a parenthesized optional schema keeps an unnamed capture slot"
+            testUnnamedOptionalBlockCapture
         ]
     , testGroup "template parsing"
         [ testCase "quoted string templates" testStringTemplateParsing
@@ -533,17 +554,89 @@ testRewriteBlockWideLet = do
 testRewriteBlockWideLetProductivity :: IO ()
 testRewriteBlockWideLetProductivity = do
   let declarations =
-        [ DeclarationExpression
-            ((valueRule ("rule" <> show index))
-              { dependentDeclarationModifierApplications = [DeclarationLet] })
+        [ (valueRule ("rule" <> show index))
+            { dependentDeclarationModifierApplications = [DeclarationLet] }
         | index <- [0 :: Int .. 499]
         ]
-      scope = predeclareDependentDeclarationLets declarations
-        rootScope
+      (allocated, occurrenceAt) = reserveDeclarationOccurrences (length declarations) rootScope
+      scope = predeclareDependentDeclarationLets
+        (zipWith (DeclarationPublication . occurrenceAt) [0 ..] declarations) allocated
   assertBool "the final predeclared let is reachable without a scope thunk"
     (case dependentDeclarationByName "rule499" scope of
       Just _ -> True
       Nothing -> False)
+
+testRewritePublicationOverlap :: IO ()
+testRewritePublicationOverlap = do
+  let first = (valueRule "item")
+        { dependentDeclarationModifierApplications = [DeclarationLet]
+        , dependentDeclarationImplementation = ref "missingFirstBody"
+        }
+      second = first { dependentDeclarationImplementation = ref "missingSecondBody" }
+      entries = map DeclarationExpression [first, second]
+  assertRewriteOverlap (Just "item") (AtlasMap entries)
+  assertRewriteOverlap (Just "item") (FunctionBody [first, second] (natural 0))
+  assertRewriteOverlap (Just "item") (AtlasMap (map (AtlasMap . pure) entries))
+
+testRewriteSingletonSequencePublication :: IO ()
+testRewriteSingletonSequencePublication = do
+  let declaration = DeclarationExpression (valueRule "item")
+  assertRewritten "flattened declaration publishes its existing occurrence"
+    (AtlasMap [MapSequence [AtlasMap [declaration]], natural 1])
+    (AtlasMap [declaration, natural 1])
+
+testRewriteRebasedLetPublication :: IO ()
+testRewriteRebasedLetPublication = do
+  let provisional = (valueRule "item")
+        { dependentDeclarationModifierApplications = [DeclarationLet] }
+      finalized = provisional { dependentDeclarationImplementation = natural 2 }
+      (allocated, occurrenceAt) = reserveDeclarationOccurrences 1 rootScope
+      occurrence = occurrenceAt 0
+      reserved = predeclareDependentDeclarationLets
+        [DeclarationPublication occurrence provisional] allocated
+      withNamedBinding = extendDependentDeclarations
+        [evaluatedDependentDeclaration "unrelated" (naturalValue 1)] reserved
+      continuation = completeCandidateContinuation
+        [DeclarationPublication occurrence finalized] []
+        (initialCandidateContinuation reserved)
+      rebased = candidateContinuationScope
+        (rebaseCandidateContinuation withNamedBinding continuation)
+      replayed = candidateContinuationScope
+        (rebaseCandidateContinuation rebased continuation)
+      occurrences = map (scopedDeclarationOccurrence . scopedDependentDeclarationBranchDeclaration)
+        (scopeDependentDeclarationBranches replayed)
+  assertEqual "the reserved occurrence survives exactly once" 1
+    (length (filter (== occurrence) occurrences))
+  case evaluateExpressionInScope replayed (ref "item") of
+    Right value -> assertEqual "the finalized implementation is selected"
+      (canonicalValueText (naturalValue 2)) (canonicalValueText value)
+    Left failure -> assertFailure ("could not evaluate the finalized let: " <> show failure)
+
+testRewriteAdmissionNameImages :: IO ()
+testRewriteAdmissionNameImages = do
+  let template domain = (valueRule "unused")
+        { dependentDeclarationHead = IdentifierExpressionBody (testStringTemplate
+            [templateLiteral "item ", StringTemplateInterpolation domain])
+        , dependentDeclarationImplementation = ref "missingTemplateBody"
+        }
+      literal = (valueRule "item 2")
+        { dependentDeclarationImplementation = ref "missingLiteralBody" }
+      later = (valueRule "domain")
+        { dependentDeclarationModifierApplications = [DeclarationLet]
+        , dependentDeclarationImplementation = ValuedNaturalRange 0 4
+        }
+  assertRewriteOverlap (Just "item 2") (AtlasMap
+    (map DeclarationExpression [template (ref "domain"), literal, later]))
+  assertRewriteOverlap Nothing (AtlasMap (map DeclarationExpression
+    [template (ValuedNaturalRangeUpwards 0), template (ValuedNaturalRangeUpwards 10)]))
+
+assertRewriteOverlap :: Maybe String -> Expression -> IO ()
+assertRewriteOverlap witness source =
+  case rewriteStandaloneSyntax syntaxEvaluator rootScope source of
+    Left (DeclarationAdmissionFailure (OverlappingNames overlap)) ->
+      assertEqual "admission conflict witness" witness (nameOverlapWitness overlap)
+    Left failure -> assertFailure ("unexpected rewrite failure: " <> show failure)
+    Right _ -> assertFailure "rewriting admitted overlapping declarations"
 
 testRewriteFunctionBodyScope :: IO ()
 testRewriteFunctionBodyScope = do
@@ -1593,10 +1686,10 @@ testDelegatedBlockCapture = do
       fixture body = unlines
         ([ "datra.("
          , "    begin"
-         , "        `delegate %(_b : _Block?) yield %(_e : _Expr)` := begin _b yield _e"
+         , "        `do %(_b : _Block?) yield %(_e : _Expr)` := begin _b yield _e"
          ] <> body <> [")"])
       delegate yielded = fixture
-        [ "    yield (delegate"
+        [ "    yield (do"
         , "        x := \"forwarded\""
         , "    yield " <> yielded <> ")"
         ]
@@ -1628,7 +1721,7 @@ testDelegatedBlockCapture = do
     yielded <- executeBlock scope value
     assertEqual "an omitted or written empty block forwards through the same named slot"
       (Right "\"empty\"") (canonicalValueText yielded))
-    ["delegate yield \"empty\"", "delegate () yield \"empty\""]
+    ["do yield \"empty\"", "do () yield \"empty\""]
   run (delegate "(begin yield x)") $ \value -> do
     yieldedBlock <- executeBlock scope value
     yielded <- executeBlock scope yieldedBlock
@@ -1645,6 +1738,46 @@ testDelegatedBlockCapture = do
       blockExecutionValue <$> expectRight "execute delegated block"
         (executeExpressionBlock UnrestrictedReduction scope [] inner)
     expectRight stage = either (\failure -> fail (stage <> " failed with " <> show failure)) pure
+
+testUnnamedOptionalBlockCapture :: IO ()
+testUnnamedOptionalBlockCapture = do
+  host <- expectRight datraDeclaration
+  let scope = extendDependentDeclarations [host] rootScope
+      fixture call = unlines
+        ([ "datra.("
+         , "    begin"
+         , "        `fixture %(_Block?) yield %_Expr` := \"accepted\""
+         ] <> call <> [")"])
+      run call = do
+        raw <- expectRight (parseDatraRawLocatedWithSourceName "optional-slot" (fixture call))
+        rewritten <- expectRight (rewriteStandaloneSyntax syntaxEvaluator scope (locatedValue raw))
+        decoded <- expectRight (parseDatraAstLocatedWithSourceName "optional-slot.ast"
+          (renderExpression rewritten))
+        sourceBlock <- verify scope rewritten
+        canonicalBlock <- verify scope (locatedValue decoded)
+        assertEqual "canonical execution preserves the block slot" sourceBlock canonicalBlock
+        pure sourceBlock
+  absent <- run ["    yield (fixture yield \"argument\")"]
+  explicitEmpty <- run ["    yield (fixture () yield \"argument\")"]
+  supplied <- run
+    [ "    yield (fixture"
+    , "        member := \"present\""
+    , "    yield \"argument\")"
+    ]
+  assertEqual "an omitted block is an empty map" (AtlasMap []) absent
+  assertEqual "written emptiness uses the same slot" absent explicitEmpty
+  assertBool "a supplied declaration stays in the block slot" (supplied /= absent)
+  where
+    verify scope expression = case expression of
+      ScopedExpression _ (DeclarationBranchApplication _
+          [_, DeclarationBranchApplication reference [block, AsciiStringLiteral "argument"]]) -> do
+        assertEqual "the same branch consumes both slots" 0 (declarationReferenceBranch reference)
+        value <- expectRight (executeExpressionInScope scope expression)
+        assertEqual "the declaration implementation is selected"
+          (Right "\"accepted\"") (canonicalValueText value)
+        pure block
+      _ -> fail ("expected the block and result captures, got " <> renderExpression expression)
+    expectRight outcome = either (fail . show) pure outcome
 
 assertRewritten :: String -> Expression -> Expression -> IO ()
 assertRewritten description source expected =
@@ -1669,6 +1802,12 @@ stackTestType
   -> Expression
   -> Either InterpretingError InterpretedValue
 stackTestType _ _ = Right anyTypeValue
+
+publishDependentDeclaration :: Expression -> Scope -> Maybe Scope
+publishDependentDeclaration expressionValue scope = do
+  declaration <- dependentDeclaration expressionValue
+  let (allocated, occurrenceAt) = reserveDeclarationOccurrences 1 scope
+  pure (publishDeclaration (DeclarationPublication (occurrenceAt 0) declaration) allocated)
 
 syntaxRule
   :: [DeclarationModifier]

@@ -3,6 +3,8 @@ module Evaluation.Declaration
   ( SyntaxEvaluator (..)
   , DeclarationCapture (..)
   , prepareDependentDeclarationBranchWith
+  , prepareDeclarationNameImage
+  , requireDisjointDeclarationNames
   , prepareStructuralDeclarationCapture
   , applyDeclarationValue
   , invokeDeclarationBranch
@@ -20,6 +22,7 @@ import DatraTypes.Scope (Scope, scopeActivation)
 import Evaluation.Closure (closeExpressionBlockWith, closureResolver)
 import Evaluation.Expression.Map (buildAtlasMapFromValues)
 import Evaluation.Expression.Protected (contextuallySpecify)
+import Evaluation.Expression.Template (prepareTemplateNameImage)
 import Evaluation.Function (applyFunction)
 import Evaluation.Scope (ScopedDependentDeclarationBranch, boundDeclarationSyntax)
 import Evaluation.Scope.GenericProtection (genericOperationResultDecision)
@@ -30,8 +33,9 @@ import StringInterpolation (DependentSlot (..), captureDescriptor)
 
 data SyntaxEvaluator = SyntaxEvaluator
   { observeSyntaxExpression :: Scope -> Interpreter
+  -- The current continuation and the declaration's lexical schema scope.
   , observeSyntaxTarget
-      :: Scope -> ScopedDependentDeclarationBranch -> Int -> Interpreter
+      :: Scope -> Scope -> Natural -> Interpreter
   , invokeSyntaxBranch
       :: Scope
       -> ScopedDependentDeclarationBranch
@@ -146,8 +150,9 @@ prepareDependentDeclarationBranchWith
   -> Either InterpretingError PreparedDependentDeclaration
 prepareDependentDeclarationBranchWith evaluateTarget parts = do
   (evaluatedCaptures, segments) <- prepareParts 0 parts
-  pure (PreparedDependentDeclaration evaluatedCaptures
-    (makeEvaluatedStringTemplate segments))
+  let template = makeEvaluatedStringTemplate segments
+  pure (PreparedDependentDeclaration evaluatedCaptures template
+    (StringTemplate parts) (prepareTemplateNameImage template))
   where
   prepareParts index
       (StringTemplateInterpolation value :| remaining) = do
@@ -179,3 +184,54 @@ prepareDependentDeclarationBranchWith evaluateTarget parts = do
     pure (prepareDependentSlot
       (simpleIdentifierStringText <$> name)
       schema)
+
+-- | A declaration's inverse retains the selected alternative and its capture
+-- tuple. Membership is only available after the alternatives' images have
+-- been proved disjoint.
+prepareDeclarationNameImage
+  :: [PreparedDependentDeclaration]
+  -> Either InterpretingError
+      (StringImage (PreparedDependentDeclaration, [InterpretedValue]))
+prepareDeclarationNameImage declarations = do
+  alternatives <- traverse prepare declarations
+  checkDisjoint alternatives
+  pure (StringImage
+    (concat <$> traverse (finiteStringImageKeys . snd) alternatives)
+    (commonPrefix (map (stringImagePrefix . snd) alternatives))
+    (reverse (commonPrefix (map (reverse . stringImageSuffix . snd) alternatives)))
+    (\key -> recover key alternatives))
+  where
+    prepare branch = (branch,) <$> preparedDeclarationNameEvidence branch
+
+    checkDisjoint [] = Right ()
+    checkDisjoint (first : remaining) =
+      mapM_ (checkPair first) remaining >> checkDisjoint remaining
+    checkPair (leftBranch, left) (rightBranch, right) =
+      requireDisjointDeclarationNames
+        (preparedDeclarationWrittenHead leftBranch, preparedDeclarationWrittenHead rightBranch)
+        (decideStringImageOverlap left right)
+
+    recover _ [] = DecisionRefuted
+    recover key ((branch, image) : remaining) =
+      case selectStringImageMember image key of
+        DecisionProved values -> DecisionProved (branch, values)
+        DecisionRefuted -> recover key remaining
+        DecisionUndecidable -> case recover key remaining of
+          DecisionRefuted -> DecisionUndecidable
+          decision -> decision
+
+    commonPrefix [] = []
+    commonPrefix (first : remaining) = foldl' shared first remaining
+    shared left right = map fst (takeWhile (uncurry (==)) (zip left right))
+
+requireDisjointDeclarationNames
+  :: (Expression, Expression)
+  -> Decision (String, left, right)
+  -> Either InterpretingError ()
+requireDisjointDeclarationNames providers decision =
+  case decision of
+    DecisionRefuted -> Right ()
+    DecisionProved (key, _, _) -> conflict (Just key)
+    DecisionUndecidable -> conflict Nothing
+  where
+    conflict witness = Left (OverlappingNames (NameOverlap witness (Just providers)))
