@@ -1,10 +1,11 @@
 module SyntaxRewriting.Capture
   ( prepareCapture
   , bindDeclarationCaptureParameters
+  , isDeclarationCaptureParameter
   ) where
 
 import DatraLanguage.AST
-  ( DependentDeclaration (..), Expression
+  ( DependentDeclaration (..), Expression (..), SimpleIdentifierString (..)
   , literalIdentifierExpression )
 import DatraTypes
   ( InterpretedValue
@@ -14,8 +15,11 @@ import DatraTypes
 import StringInterpolation
   ( DeclarativeCapture (..), declarationCaptureNames
   )
-import DatraTypes.Scope (DependentDeclarationBinding (..), DependentDeclarationImplementation (..), Scope)
-import Evaluation.Scope (extendDependentDeclarations, isDeclarationCaptureParameter)
+import DatraTypes.Scope
+  ( DependentDeclarationBinding (..), DependentDeclarationImplementation (..)
+  , Scope (scopeDependentDeclarationLayers) )
+import Evaluation.Scope
+  ( dependentDeclarationCandidates, extendDependentDeclarations, scopedDependentDeclarationImplementation )
 import SyntaxRewriting.Types (CapturePreparation (..))
 
 -- | Validate and normalize capture categories whose contracts are purely
@@ -46,3 +50,15 @@ bindDeclarationCaptureParameters declaration = extendDependentDeclarations
   [ DependentDeclarationBinding (literalIdentifierExpression name) [] DeclarationCaptureParameter
   | name <- declarationCaptureNames (dependentDeclarationHead declaration)
   ]
+
+-- | Detect a capture placeholder in the rewrite environment. A nearer
+-- candidate shadows it for this structural observation.
+isDeclarationCaptureParameter :: Scope -> Expression -> Bool
+isDeclarationCaptureParameter scope expression = case expression of
+  SyntaxBoundary inner -> isDeclarationCaptureParameter scope inner
+  IdentifierReference (SimpleIdentifierString name) ->
+    case concatMap (dependentDeclarationCandidates name) (scopeDependentDeclarationLayers scope) of
+      candidate : _
+        | DeclarationCaptureParameter <- scopedDependentDeclarationImplementation candidate -> True
+      _ -> False
+  _ -> False

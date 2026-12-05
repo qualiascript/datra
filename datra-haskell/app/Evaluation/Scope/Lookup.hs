@@ -3,13 +3,15 @@ module Evaluation.Scope.Lookup
   ( scopeNameExists
   , resolveIdentifierAccess
   , selectClosureDeclaration
+  , selectForwardedDeclarationSyntax
   , selectRecursiveDeclaration
-  , selectDeclarationMemberInLayer
+  , selectDeclarationMemberInGroup
   ) where
 
-import DatraLanguage.AST (IdentifierExpression (..))
+import DatraLanguage.AST (Expression (..), IdentifierExpression (..), SimpleIdentifierString (..))
 import DatraTypes
-  ( InterpretedValue
+  ( DeclarationNameSelector
+  , InterpretedValue
   , InterpretingError (..)
   , NameOverlap (..)
   , NamedMember (..)
@@ -19,22 +21,29 @@ import DatraTypes
   )
 import DatraTypes.Scope
   ( DeclarationLayerImportPolicy (..)
+  , DeclarationGroup (..)
   , DependentDeclarationBinding (dependentDeclarationBindingHead)
-  , DependentDeclarationLayer (dependentDeclarationLayerImportPolicy)
+  , DependentDeclarationImplementation (BoundDeclarationSyntax)
+  , DependentDeclarationLayer (dependentDeclarationLayerImportPolicy, dependentDeclarationLayerGroup)
+  , dependentDeclarationLayerMembers
   , Scope (scopeDependentDeclarationLayers)
   , ScopedDependentDeclaration (scopedDeclarationBinding)
   )
 import Evaluation.Scope
-  ( dependentDeclarationCandidates, scopedDependentDeclarationIsDefinition )
+  ( declarationAcceptsName, dependentDeclarationSingletonName
+  , scopedDependentDeclarationImplementation, scopedDependentDeclarationIsDefinition
+  )
 
-type SelectMember = ReductionContext -> ScopedDependentDeclaration -> String
+type SelectMember = ReductionContext -> ScopedDependentDeclaration -> Maybe DeclarationNameSelector -> String
   -> Either InterpretingError (Maybe (Either InterpretingError NamedMember))
+
+type DeclarationCandidate = (ScopedDependentDeclaration, Maybe DeclarationNameSelector)
 
 data LexicalMember = LexicalMember
   { lexicalDeclaration :: ScopedDependentDeclaration
   , lexicalDemand :: Either InterpretingError NamedMember
   , lexicalProtectedReduction :: ReductionContext
-  , lexicalProtectedDeclarations :: [ScopedDependentDeclaration]
+  , lexicalProtectedDeclarations :: [DeclarationCandidate]
   }
 
 scopeNameExists
@@ -55,8 +64,8 @@ resolveIdentifierAccess select reduction scope name = do
         (lexicalProtectedDeclarations member)
       pure selected
   where
-    validateProtected activeReduction selected declaration = do
-      protected <- select activeReduction declaration name >>= sequence
+    validateProtected activeReduction selected (declaration, admitted) = do
+      protected <- select activeReduction declaration admitted name >>= sequence
       case protected of
         Nothing -> Right ()
         Just original
@@ -69,6 +78,30 @@ selectClosureDeclaration
   -> Either InterpretingError (Maybe ScopedDependentDeclaration)
 selectClosureDeclaration select reduction scope name =
   fmap lexicalDeclaration <$> selectLexicalMember select reduction scope name
+
+-- | Only an installed structural capture can be forwarded. Once a candidate
+-- exists, ordinary lexical selection determines whether it owns the name.
+selectForwardedDeclarationSyntax
+  :: SelectMember -> ReductionContext -> Scope -> Expression
+  -> Either InterpretingError (Maybe (Scope, Expression))
+selectForwardedDeclarationSyntax select reduction scope = forward
+  where
+    forward (SyntaxBoundary inner) = forward inner
+    forward (IdentifierReference (SimpleIdentifierString name))
+      | any (isForwardedBinding name) members = do
+          selected <- selectClosureDeclaration select reduction scope name
+          pure (selected >>= forwardedImplementation)
+    forward _ = Right Nothing
+
+    members = concatMap dependentDeclarationLayerMembers (scopeDependentDeclarationLayers scope)
+    isForwardedBinding name candidate =
+      dependentDeclarationSingletonName candidate == Just name &&
+        case scopedDependentDeclarationImplementation candidate of
+          BoundDeclarationSyntax {} -> True
+          _ -> False
+    forwardedImplementation candidate = case scopedDependentDeclarationImplementation candidate of
+      BoundDeclarationSyntax scopeAtCapture expression -> Just (scopeAtCapture, expression)
+      _ -> Nothing
 
 -- | An optimized unfolding can use the lexical owner when access needs no
 -- value-level protection checks. Otherwise ordinary access owns the result.
@@ -92,8 +125,8 @@ selectLexicalMember select reduction scope name = do
       let protected =
             [ guarded
             | outerLayer <- outer
-            , guarded <- dependentDeclarationCandidates name outerLayer
-            , scopedDependentDeclarationIsDefinition guarded
+            , guarded <- nameCandidates name (dependentDeclarationLayerGroup outerLayer)
+            , scopedDependentDeclarationIsDefinition (fst guarded)
             ]
           activeReduction = case (reduction, protected) of
             (UnrestrictedReduction, _ : _) ->
@@ -122,8 +155,9 @@ resolveNamedMember member = maybe value id (identifierUnderlyingValue value)
 selectMember
   :: ReductionContext -> String -> SelectMember -> DependentDeclarationLayer
   -> Either InterpretingError (Maybe (ScopedDependentDeclaration, Either InterpretingError NamedMember))
-selectMember reduction name select = selectDeclarationMemberInLayer
-  (\declaration -> select reduction declaration name) name
+selectMember reduction name select = selectDeclarationMemberInGroup
+  (\declaration admitted -> select reduction declaration admitted name) name
+  . dependentDeclarationLayerGroup
 
 selectFirstLayer
   :: (DependentDeclarationLayer -> Either InterpretingError (Maybe member))
@@ -138,23 +172,32 @@ selectFirstLayer select = go
         Nothing -> go outer
         Just found -> Right (Just (layer, outer, found))
 
--- | Resolve one declaration within a layer from its name evidence. The
+-- | Resolve one declaration within a group from its name evidence. The
 -- selected result can carry a deferred payload.
-selectDeclarationMemberInLayer
-  :: (ScopedDependentDeclaration -> Either InterpretingError (Maybe result))
+selectDeclarationMemberInGroup
+  :: (ScopedDependentDeclaration -> Maybe DeclarationNameSelector -> Either InterpretingError (Maybe result))
   -> String
-  -> DependentDeclarationLayer
+  -> DeclarationGroup
   -> Either InterpretingError (Maybe (ScopedDependentDeclaration, result))
-selectDeclarationMemberInLayer prepare name layer =
-  select Nothing (dependentDeclarationCandidates name layer)
+selectDeclarationMemberInGroup prepare name group =
+  select Nothing (nameCandidates name group)
   where
     select selected [] = Right selected
-    select selected (declaration : remaining) = do
-      member <- prepare declaration
+    select selected ((declaration, admitted) : remaining) = do
+      member <- prepare declaration admitted
       case (selected, member) of
         (_, Nothing) -> select selected remaining
+        (Nothing, Just found) | Just _ <- admitted -> Right (Just (declaration, found))
         (Nothing, Just found) -> select (Just (declaration, found)) remaining
         (Just (first, _), Just _) -> Left (OverlappingNames (NameOverlap (Just name)
           (Just (writtenHead first, writtenHead declaration))))
     writtenHead scoped = case dependentDeclarationBindingHead (scopedDeclarationBinding scoped) of
       IdentifierExpressionBody expression -> expression
+
+nameCandidates :: String -> DeclarationGroup -> [DeclarationCandidate]
+nameCandidates name = filter (declarationAcceptsName name . fst) . candidates
+  where
+    candidates (AdmittedDeclarations declarations) =
+      [(scoped, Just select) | (scoped, select) <- declarations]
+    candidates (UncheckedDeclarations declarations) =
+      [(scoped, Nothing) | scoped <- declarations]

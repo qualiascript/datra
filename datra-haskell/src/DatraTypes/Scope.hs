@@ -10,6 +10,9 @@ module DatraTypes.Scope
   , DeclarationLayerImportPolicy (..)
   , DeclarationLayerIdentity (..)
   , DependentDeclarationLayer (..)
+  , dependentDeclarationLayerMembers
+  , DeclarationGroup (..)
+  , declarationGroupMembers
   ) where
 
 import Evaluation.Value
@@ -24,4 +27,7 @@ import Evaluation.Value
   , DeclarationLayerImportPolicy (..)
   , DeclarationLayerIdentity (..)
   , DependentDeclarationLayer (..)
+  , dependentDeclarationLayerMembers
+  , DeclarationGroup (..)
+  , declarationGroupMembers
   )

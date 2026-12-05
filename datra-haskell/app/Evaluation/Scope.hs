@@ -18,6 +18,7 @@ module Evaluation.Scope
   , dependentDeclarationLayer
   , reserveDeclarationOccurrences
   , dependentDeclarationCandidates
+  , declarationAcceptsName
   , sourceDependentDeclarationBinding
   , evaluatedDependentDeclaration
   , evaluatedDependentDeclarationBinding
@@ -25,9 +26,6 @@ module Evaluation.Scope
   , extendImportedDependentDeclarations
   , extendOpenedDependentDeclarations
   , replaceDependentDeclarationLayer
-  , dependentDeclarationByName
-  , isDeclarationCaptureParameter
-  , boundDeclarationSyntax
   , rootScope
   , scopeEvaluationIdentity
   , scopeChildEvaluationIdentity
@@ -201,7 +199,7 @@ dependentDeclarationSingletonName scoped =
     _ -> Nothing
 
 dependentDeclarationLayer
-  :: [ScopedDependentDeclaration]
+  :: DeclarationGroup
   -> DependentDeclarationLayer
 dependentDeclarationLayer =
   DependentDeclarationLayer LocalDeclarationLayer Nothing Nothing
@@ -217,10 +215,11 @@ reserveDeclarationOccurrences count scope =
 extendImportedDeclarationLayer
   :: DeclarationLayerImportPolicy
   -> Maybe Expression
-  -> [ScopedDependentDeclaration]
+  -> DeclarationGroup
   -> Scope
   -> Scope
-extendImportedDeclarationLayer _ _ [] scope = scope
+extendImportedDeclarationLayer _ _ declarations scope
+  | null (declarationGroupMembers declarations) = scope
 extendImportedDeclarationLayer policy provider declarations scope = scope
   { scopeDependentDeclarationLayers =
       DependentDeclarationLayer policy Nothing provider declarations
@@ -231,11 +230,12 @@ dependentDeclarationCandidates
   -> DependentDeclarationLayer
   -> [ScopedDependentDeclaration]
 dependentDeclarationCandidates name layer =
-  filter accepts (dependentDeclarationLayerMembers layer)
-  where
-    accepts scoped = case scopedDependentDeclarationImplementation scoped of
-      BoundGenericWitness names _ -> genericNameMember name names
-      _ -> not (null (scopedIdentifierMatchingBranches name scoped))
+  filter (declarationAcceptsName name) (dependentDeclarationLayerMembers layer)
+
+declarationAcceptsName :: String -> ScopedDependentDeclaration -> Bool
+declarationAcceptsName name scoped = case scopedDependentDeclarationImplementation scoped of
+  BoundGenericWitness names _ -> genericNameMember name names
+  _ -> not (null (scopedIdentifierMatchingBranches name scoped))
 
 sourceDependentDeclarationBinding
   :: DependentDeclaration Expression Expression
@@ -282,14 +282,14 @@ extendDependentDeclarations declarations scope =
 
 extendImportedDependentDeclarations
   :: DeclarationLayerImportPolicy
-  -> [ScopedDependentDeclaration]
+  -> DeclarationGroup
   -> Scope
   -> Scope
 extendImportedDependentDeclarations policy =
   extendImportedDeclarationLayer policy Nothing
 
 extendOpenedDependentDeclarations
-  :: Expression -> [ScopedDependentDeclaration] -> Scope -> Scope
+  :: Expression -> DeclarationGroup -> Scope -> Scope
 extendOpenedDependentDeclarations source declarations =
   extendImportedDeclarationLayer PreferentialImport (Just source) declarations
 
@@ -311,7 +311,7 @@ installLocalDeclarationLayer identity declarations parent = scope
     (allocated, occurrenceAt) = reserveDeclarationOccurrences (length declarations) parent
     scope = allocated
       { scopeDependentDeclarationLayers = layer : remainingLayers }
-    layer = DependentDeclarationLayer LocalDeclarationLayer identity Nothing members
+    layer = DependentDeclarationLayer LocalDeclarationLayer identity Nothing (UncheckedDeclarations members)
     members = zipWith
       (\position -> ScopedDependentDeclaration (occurrenceAt position) scope scope)
       [0 ..] declarations
@@ -319,36 +319,6 @@ installLocalDeclarationLayer identity declarations parent = scope
       Nothing -> scopeDependentDeclarationLayers parent
       Just owned -> filter ((/= Just owned) . dependentDeclarationLayerIdentity)
         (scopeDependentDeclarationLayers parent)
-
-dependentDeclarationByName
-  :: String
-  -> Scope
-  -> Maybe ScopedDependentDeclaration
-dependentDeclarationByName name scope = firstLayer
-  (scopeDependentDeclarationLayers scope)
-  where
-    firstLayer [] = Nothing
-    firstLayer (layer : remaining) =
-      case dependentDeclarationCandidates name layer of
-        scoped : _ -> Just scoped
-        [] -> firstLayer remaining
-
-isDeclarationCaptureParameter :: Scope -> Expression -> Bool
-isDeclarationCaptureParameter scope expressionValue = case expressionValue of
-  IdentifierReference (SimpleIdentifierString name)
-    | Just scoped <- dependentDeclarationByName name scope
-    , DeclarationCaptureParameter <- scopedDependentDeclarationImplementation scoped -> True
-  SyntaxBoundary inner -> isDeclarationCaptureParameter scope inner
-  _ -> False
-
-boundDeclarationSyntax :: Scope -> Expression -> Maybe (Scope, Expression)
-boundDeclarationSyntax scope expressionValue = case expressionValue of
-  IdentifierReference (SimpleIdentifierString name)
-    | Just scoped <- dependentDeclarationByName name scope
-    , BoundDeclarationSyntax captured expression <- scopedDependentDeclarationImplementation scoped ->
-        Just (captured, expression)
-  SyntaxBoundary inner -> boundDeclarationSyntax scope inner
-  _ -> Nothing
 
 rootScope :: Scope
 rootScope = Scope

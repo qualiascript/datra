@@ -7,7 +7,7 @@ module DatraParsingTests (main) where
 import Data.Char (chr, toUpper)
 import Data.Either (isLeft)
 import Data.IORef (IORef, atomicModifyIORef', newIORef, readIORef)
-import Data.List (isInfixOf, isPrefixOf)
+import Data.List (find, isInfixOf, isPrefixOf)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
 import DatraLanguage.AST
@@ -121,7 +121,10 @@ import DatraTypes
   , syntaxCategoryTypeValue
   )
 import DatraTypes.Scope
-  ( Scope
+  ( Scope (scopeDependentDeclarationLayers)
+  , declarationGroupMembers
+  , dependentDeclarationLayerMembers
+  , ScopedDependentDeclaration
   , DependentDeclarationBinding (..)
   , DependentDeclarationImplementation (..)
   , scopedDeclarationBinding
@@ -142,7 +145,7 @@ import DatraTypes.Module.Source (ModuleSource (..))
 import Evaluation.Declaration (DeclarationCapture (..))
 import Evaluation.Module (installPreparedModules, prepareModule)
 import Evaluation.Scope
-  ( dependentDeclarationByName
+  ( dependentDeclarationSingletonName
   , evaluatedDependentDeclaration
   , extendDependentDeclarations
   , reserveDeclarationOccurrences
@@ -189,6 +192,12 @@ import Hedgehog.Range qualified as Range
 import Test.Tasty (TestTree, defaultMain, testGroup)
 import Test.Tasty.Hedgehog (testProperty)
 import Test.Tasty.HUnit (assertBool, assertEqual, assertFailure, testCase)
+
+-- | Observe publication of an exact fixture declaration without evaluating it.
+publishedLiteralDeclaration :: String -> Scope -> Maybe ScopedDependentDeclaration
+publishedLiteralDeclaration name =
+  find ((== Just name) . dependentDeclarationSingletonName)
+    . concatMap dependentDeclarationLayerMembers . scopeDependentDeclarationLayers
 
 main :: IO ()
 main = defaultMain testTree
@@ -324,6 +333,8 @@ testTree =
             testHostModuleBlockProvider
         , testCase "source declarations forward structural block and yield captures"
             testDelegatedBlockCapture
+        , testCase "forwarded capture uses the declaration that proves the name"
+            testForwardedCaptureLexicalSelection
         , testCase "a parenthesized optional schema keeps an unnamed capture slot"
             testUnnamedOptionalBlockCapture
         ]
@@ -568,7 +579,7 @@ testRewriteBlockWideLetProductivity = do
       scope = predeclareDependentDeclarationLets
         (zipWith (DeclarationPublication . occurrenceAt) [0 ..] declarations) allocated
   assertBool "the final predeclared let is reachable without a scope thunk"
-    (case dependentDeclarationByName "rule499" scope of
+    (case publishedLiteralDeclaration "rule499" scope of
       Just _ -> True
       Nothing -> False)
 
@@ -857,7 +868,7 @@ testDeferredCaptureDoesNotAdvance = do
         | expressionValue == first = Right anyTypeValue
         | expressionValue == waiting = Right (naturalValue 0)
         | expressionValue == final =
-            case dependentDeclarationByName "unlock" selected of
+            case publishedLiteralDeclaration "unlock" selected of
               Just _ -> Right anyTypeValue
               Nothing -> error
                 "a deferred capture advanced before its target was published"
@@ -888,7 +899,7 @@ testCaptureWakePreservesCompletedPrefix = do
         ]
       evaluate selected expressionValue
         | expressionValue == completed =
-            case dependentDeclarationByName "unlock" selected of
+            case publishedLiteralDeclaration "unlock" selected of
               Nothing -> Right anyTypeValue
               Just _ -> error
                 "wake-up replayed an already completed capture"
@@ -972,7 +983,7 @@ testActualCaptureChildEffects = mapM_ assertTarget
             [ref "captured", ref "yielded"]
           evaluate selected expressionValue
             | isInsideCall expressionValue = case
-                dependentDeclarationByName "inside" selected of
+                publishedLiteralDeclaration "inside" selected of
               Just _ -> Right anyTypeValue
               Nothing -> Left (UnknownIdentifier "inside")
             | otherwise = stackTestType selected expressionValue
@@ -1017,7 +1028,7 @@ testTemplateCaptureNameIsNotLexical = do
         [ref "captured", ref "yielded"]
       evaluate selected expressionValue
         | expressionValue == probe = case
-            dependentDeclarationByName "_b" selected of
+            publishedLiteralDeclaration "_b" selected of
           Nothing -> Right anyTypeValue
           Just _ -> Left (UnknownIdentifier "_b")
         | otherwise = stackTestType selected expressionValue
@@ -1054,7 +1065,7 @@ testNamedArgumentCaptureContinuation = do
       evaluate selected expressionValue
         | expressionValue == captured = Right namedType
         | expressionValue == probe = case
-            dependentDeclarationByName "next" selected of
+            publishedLiteralDeclaration "next" selected of
           Just _ -> Right anyTypeValue
           Nothing -> Left (UnknownIdentifier "next")
         | otherwise = stackTestType selected expressionValue
@@ -1085,7 +1096,7 @@ testNamedArgumentOrdinaryContinuation = do
       evaluate selected expressionValue
         | expressionValue == named = Right namedType
         | expressionValue == probe = case
-            dependentDeclarationByName "next" selected of
+            publishedLiteralDeclaration "next" selected of
           Just _ -> Right anyTypeValue
           Nothing -> Left (UnknownIdentifier "next")
         | otherwise = stackTestType selected expressionValue
@@ -1120,7 +1131,7 @@ testAcceptedOperandMatch = do
         | expressionValue == outer =
             simpleIdentifierTypeValue "operand_type" <$> naturalTypeValue
         | expressionValue == ref "operand_type" =
-            case dependentDeclarationByName "operand_type" selected of
+            case publishedLiteralDeclaration "operand_type" selected of
               Just _ -> naturalTypeValue
               Nothing -> Left (UnknownIdentifier "operand_type")
         | expressionValue == operand = Right (naturalValue 2)
@@ -1154,7 +1165,7 @@ testHeldOperandMatch = do
         | otherwise = case expressionValue of
             EllipsisNatural value -> Right (naturalValue value)
             _ -> naturalTypeValue
-      requireName selected name = case dependentDeclarationByName name selected of
+      requireName selected name = case publishedLiteralDeclaration name selected of
         Just _ -> Right ()
         Nothing -> Left (UnknownIdentifier name)
   scope <- maybe (fail "residual rule was not published") pure
@@ -1365,7 +1376,7 @@ testCaptureValueObservationReuse = do
 {-# NOINLINE observeAfterUnlock #-}
 observeAfterUnlock :: IORef Int -> Scope -> Either InterpretingError InterpretedValue
 observeAfterUnlock counter scope = unsafePerformIO $
-  case dependentDeclarationByName "unlock" scope of
+  case publishedLiteralDeclaration "unlock" scope of
     Nothing -> pure (Left (UnknownIdentifier "unlock"))
     Just _ -> do
       atomicModifyIORef' counter (\count -> (count + 1, ()))
@@ -1468,8 +1479,8 @@ testAbsentOptionalCaptureContinuation = do
         | expressionValue == OptionalType (ref "_Block") =
             optionalValue (syntaxCategoryTypeValue BlockAST)
         | expressionValue == probe = case
-            ( dependentDeclarationByName "_b" selected
-            , dependentDeclarationByName "inside" selected
+            ( publishedLiteralDeclaration "_b" selected
+            , publishedLiteralDeclaration "inside" selected
             ) of
           (Nothing, Nothing) -> Right anyTypeValue
           _ -> Left (UnknownIdentifier "optional capture leaked")
@@ -1588,6 +1599,45 @@ testHostBlockCaptureSlots = do
         (namedAccessValue value "y" >>= canonicalValueText)
     expectRight outcome = either (fail . show) pure outcome
 
+testForwardedCaptureLexicalSelection :: IO ()
+testForwardedCaptureLexicalSelection = do
+  host <- expectRight datraDeclaration
+  let provider = extendDependentDeclarations [host] rootScope
+      carried = DeclarationExpression ((valueRule "forwarded")
+        { dependentDeclarationImplementation = AsciiStringLiteral "retained" })
+      capture = DependentDeclarationBinding
+        (literalIdentifierExpression (SimpleIdentifierString "input")) []
+        (BoundDeclarationSyntax provider carried)
+      captureScope = extendDependentDeclarations [capture] provider
+      possibleShadow = (valueRule "unused")
+        { dependentDeclarationHead = IdentifierExpressionBody (StringTemplate
+            (StringTemplateInterpolation (AsciiStringLiteral "in") :|
+              [StringTemplateInterpolation (ValuedNaturalRange 2 3)])) }
+      nonmatching = extendDependentDeclarations
+        [sourceDependentDeclarationBinding possibleShadow] captureScope
+      matching = extendDependentDeclarations
+        [evaluatedDependentDeclaration "input" (naturalValue 99)] captureScope
+  raw <- expectRight (parseDatraRawLocatedWithSourceName "forwarding"
+    "datra@(begin yield this)")
+  rewritten <- expectRight (rewriteStandaloneSyntax syntaxEvaluator provider (locatedValue raw))
+  invocation <- case rewritten of
+    DeclarationBranchApplication reference [AtlasMap [], yielded] ->
+      pure (DeclarationBranchApplication reference [ref "input", yielded])
+    _ -> fail ("expected the native begin branch, got " <> renderExpression rewritten)
+  decoded <- expectRight (parseDatraAstLocatedWithSourceName "forwarding.ast"
+    (renderExpression invocation))
+  mapM_ (\expression -> do
+    result <- expectRight (executeExpressionInScope nonmatching expression)
+    assertEqual "a refuted nearer template leaves the original capture visible"
+      (Right "\"retained\"") (namedAccessValue result "forwarded" >>= canonicalValueText)
+    case executeExpressionInScope matching expression of
+      Left failure -> assertEqual "a proved nearer binding shadows the capture"
+        (FunctionEvaluationFailed NoApplicableFunctionAlternative) failure
+      Right _ -> assertFailure "a shadowed capture reached the native branch")
+    [invocation, locatedValue decoded]
+  where
+    expectRight result = either (fail . show) pure result
+
 testNestedHostBlockProvider :: IO ()
 testNestedHostBlockProvider = do
   host <- expectRight datraDeclaration
@@ -1700,7 +1750,7 @@ testQualifiedBranchWithSameHeadOpen = do
     EvaluatedDependentDeclarationImplementation (InterpretedDependentDeclarationValue value) ->
       pure value
     _ -> fail "expected the evaluated Datra host input"
-  members <- expectRight (dependentDeclarationsForValue provider)
+  members <- declarationGroupMembers <$> expectRight (dependentDeclarationsForValue provider)
   sameHead <- expectRight (dependentDeclarationFamilyValueForBindings (moduleEvaluationIdentity "other")
     (map (replaceNative . scopedDeclarationBinding) members))
   let scope = extendDependentDeclarations

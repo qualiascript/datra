@@ -40,7 +40,7 @@ import DatraTypes.Scope
   ( DeclarationOccurrence
   , Scope (scopeDependentDeclarationLayers)
   , ScopedDependentDeclaration (..)
-  , DependentDeclarationLayer (..)
+  , dependentDeclarationLayerMembers
   )
 import Evaluation.Closure hiding (closeExpression)
 import Evaluation.Closure qualified as Closure

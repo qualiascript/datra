@@ -85,6 +85,8 @@ module Evaluation.Value
   , InterpretedMap (..)
   , NamedMember (..)
   , PreparedDependentSlot (..)
+  , PreparedDependentDeclaration (..)
+  , DeclarationNameSelector
   , EvaluatedDependentDeclarationImplementation (..)
   , GenericNameFamily (..)
   , genericNameMember
@@ -139,6 +141,9 @@ module Evaluation.Value
   , DeclarationLayerImportPolicy (..)
   , DeclarationLayerIdentity (..)
   , DependentDeclarationLayer (..)
+  , dependentDeclarationLayerMembers
+  , DeclarationGroup (..)
+  , declarationGroupMembers
   , ScopeProtectionPolicy (..)
   , ScopeProtection (..)
   , CanonicalResult (..)
@@ -839,6 +844,14 @@ data PreparedDependentSlot = PreparedDependentSlot
   , preparedDependentSlotPositionalDomain :: InterpretedValue
   }
 
+data PreparedDependentDeclaration = PreparedDependentDeclaration
+  { preparedDeclarationCaptures :: [PreparedDependentSlot]
+  , preparedDeclarationTemplate :: EvaluatedStringTemplate
+  }
+
+type DeclarationNameSelector = String
+  -> Either InterpretingError (Maybe (PreparedDependentDeclaration, [InterpretedValue]))
+
 data EvaluatedDependentDeclarationImplementation
   = InterpretedDependentDeclarationValue InterpretedValue
   | NativeDependentDeclarationHook NativeDeclarationHook
@@ -959,15 +972,29 @@ data DependentDeclarationLayer = DependentDeclarationLayer
   { dependentDeclarationLayerImportPolicy :: DeclarationLayerImportPolicy
   , dependentDeclarationLayerIdentity :: Maybe DeclarationLayerIdentity
   , dependentDeclarationLayerProvider :: Maybe Expression
-  , dependentDeclarationLayerMembers :: [ScopedDependentDeclaration]
+  , dependentDeclarationLayerGroup :: DeclarationGroup
   }
+
+-- | Admission proves disjointness for this group and retains each member's
+-- inverse. Published or assembled groups remain unchecked until admitted.
+data DeclarationGroup
+  = UncheckedDeclarations [ScopedDependentDeclaration]
+  | AdmittedDeclarations [(ScopedDependentDeclaration, DeclarationNameSelector)]
+
+declarationGroupMembers :: DeclarationGroup -> [ScopedDependentDeclaration]
+declarationGroupMembers group = case group of
+  UncheckedDeclarations declarations -> declarations
+  AdmittedDeclarations declarations -> map fst declarations
+
+dependentDeclarationLayerMembers :: DependentDeclarationLayer -> [ScopedDependentDeclaration]
+dependentDeclarationLayerMembers = declarationGroupMembers . dependentDeclarationLayerGroup
 
 -- | The complete declarations exported by a value. Each entry retains its
 -- lexical owner and written head. The optional named view handles explicit
 -- value projection independently of opening the family.
 data DependentDeclarationFamily = DependentDeclarationFamily
   { dependentDeclarationFamilyDeclarations
-      :: [ScopedDependentDeclaration]
+      :: DeclarationGroup
   , dependentDeclarationFamilyNamedView :: Maybe NamedMapView
   }
 

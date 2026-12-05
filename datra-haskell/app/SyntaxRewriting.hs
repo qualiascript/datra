@@ -35,7 +35,6 @@ import DatraTypes.Scope
 import Evaluation.Declaration (DeclarationCapture (..), SyntaxEvaluator (..))
 import Evaluation.Scope
   ( ScopedDependentDeclarationBranch
-  , isDeclarationCaptureParameter
   , scopeDependentDeclarationBranches
   , scopedDependentDeclarationBranchDeclaration
   , scopedDependentDeclarationBranchValue
@@ -79,7 +78,7 @@ import SyntaxRewriting.Candidates
   , enumerateOperandStructuralCandidates
   )
 import SyntaxRewriting.Capture
-  ( prepareCapture )
+  ( isDeclarationCaptureParameter, prepareCapture )
 import SyntaxRewriting.Diagnostics
   ( candidateRejectionAt
   , reportCandidateRejections
@@ -320,7 +319,7 @@ admitRewrittenDeclarations
   :: SyntaxEvaluator -> Scope -> [RewriteDeclarationEffect] -> Either SyntaxRewriteFailure ()
 admitRewrittenDeclarations evaluate environment effects =
   Bifunctor.first DeclarationAdmissionFailure
-    (admitDeclarationNames evaluateTarget (publishedDeclarations publications environment))
+    (() <$ admitDeclarationNames evaluateTarget (publishedDeclarations publications environment))
   where
     publications = [publication | DeclarationPublished publication <- effects]
 

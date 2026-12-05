@@ -78,6 +78,7 @@ import DatraTypes.Module
 import DatraTypes.Scope
   ( DependentDeclarationBinding (..)
   , DependentDeclarationImplementation (..)
+  , declarationGroupMembers
   , scopedDeclarationBinding
   )
 import Evaluation.Expression (dependentDeclarationFamilyValueForBindings)
@@ -3001,7 +3002,7 @@ testDatraHost = do
         (Types.InterpretedDependentDeclarationValue value) -> pure value
     _ -> assertFailure "datra is not an ordinary evaluated declaration"
       >> fail "unreachable"
-  complete <- case fmap (map scopedDeclarationBinding) (dependentDeclarationsForValue host) of
+  complete <- case fmap (map scopedDeclarationBinding . declarationGroupMembers) (dependentDeclarationsForValue host) of
     Left failure -> assertFailure
       ("datra family enumeration failed: " <> show failure) >> fail "unreachable"
     Right declarations -> pure declarations

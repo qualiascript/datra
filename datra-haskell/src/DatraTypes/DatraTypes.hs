@@ -113,6 +113,8 @@ module DatraTypes
   , InterpretedMap
   , NamedMember (..)
   , PreparedDependentSlot (..)
+  , PreparedDependentDeclaration (..)
+  , DeclarationNameSelector
   , EvaluatedDependentDeclarationImplementation (..)
   , GenericNameFamily (..)
   , genericNameMember
@@ -651,6 +653,8 @@ import Evaluation.Value
   , ValuePresentation (..)
   , NamedMember (..)
   , PreparedDependentSlot (..)
+  , PreparedDependentDeclaration (..)
+  , DeclarationNameSelector
   , EvaluatedDependentDeclarationImplementation (..)
   , GenericNameFamily (..)
   , genericNameMember

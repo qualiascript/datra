@@ -92,6 +92,7 @@ import Runtime (evaluateLocatedInScope)
 import SyntaxRewriting (rewriteStandaloneSyntax)
 import Evaluation.Scope.DependentDeclarations
   ( dependentDeclarationsForValue )
+import Evaluation.Scope.Lookup (selectDeclarationMemberInGroup)
 import Evaluation.Scope
   ( evaluatedDependentDeclaration
   , extendDependentDeclarations
@@ -101,6 +102,8 @@ import Evaluation.Scope
   )
 import DatraTypes.Scope
   ( DeclarationLayerIdentity (ContextualDeclarationLayer)
+  , DeclarationGroup (..)
+  , declarationGroupMembers
   , DependentDeclarationBinding (..)
   , DependentDeclarationImplementation (..)
   , scopedDeclarationBinding
@@ -532,11 +535,11 @@ modulePreparationTests = testGroup "module preparation"
         (family [evaluatedDependentDeclaration "Std" innerBlock])
       assertEqual "opened inner declarations"
         [Just "a", Just "b"]
-        (map bindingName (preparedModuleDeclarations prepared))
+        (map bindingName (declarationGroupMembers (preparedModuleDeclarations prepared)))
   , testCase "qualified import evaluates and retains outer declarations" $ do
       prepared <- requirePrepared QualifiedModuleImport
         (family [evaluatedDependentDeclaration "Std" innerBlock])
-      case preparedModuleDeclarations prepared of
+      case declarationGroupMembers (preparedModuleDeclarations prepared) of
         [preparedDeclaration] -> do
           assertEqual "retained outer name" (Just "Std")
             (bindingName preparedDeclaration)
@@ -544,7 +547,7 @@ modulePreparationTests = testGroup "module preparation"
           opened <- either
             (\failure -> assertFailure (show failure) >> fail "unreachable")
             pure
-            (dependentDeclarationsForValue value)
+            (declarationGroupMembers <$> dependentDeclarationsForValue value)
           assertEqual "qualified declaration value was evaluated"
             [Just "a", Just "b"] (map bindingName opened)
         declarations -> assertFailure
@@ -565,7 +568,7 @@ modulePreparationTests = testGroup "module preparation"
           ])
       assertEqual "qualified outer declarations"
         [Just "Std1", Just "Std2"]
-        (map bindingName (preparedModuleDeclarations prepared))
+        (map bindingName (declarationGroupMembers (preparedModuleDeclarations prepared)))
   , testCase "unqualified import rejects one multi-rule declaration" $ do
       assertPreparationFailure UnqualifiedModuleImport
         (family [multiRuleDeclaration])
@@ -573,7 +576,7 @@ modulePreparationTests = testGroup "module preparation"
   , testCase "qualified import preserves one multi-rule declaration" $ do
       prepared <- requirePrepared QualifiedModuleImport
         (family [multiRuleDeclaration])
-      case preparedModuleDeclarations prepared of
+      case declarationGroupMembers (preparedModuleDeclarations prepared) of
         [preparedDeclaration] -> assertEqual "multi-rule head"
           (dependentDeclarationBindingHead multiRuleDeclaration)
           (dependentDeclarationBindingHead (scopedDeclarationBinding preparedDeclaration))
@@ -621,11 +624,15 @@ modulePreparationTests = testGroup "module preparation"
           shadow = extendDependentDeclarations [evaluatedDependentDeclaration "_helper" (naturalValue 99)]
       qualifiedFamily <- either (fail . show) pure
         (evaluateExpressionInScope qualifiedScope (ref "Std"))
-      retained <- either (fail . show) pure (dependentDeclarationsForValue qualifiedFamily)
+      group <- either (fail . show) pure (dependentDeclarationsForValue qualifiedFamily)
+      let retained = declarationGroupMembers group
+      case (group, preparedModuleDeclarations unqualified, preparedModuleDeclarations qualified) of
+        (AdmittedDeclarations [_], AdmittedDeclarations [_], AdmittedDeclarations [_]) -> pure ()
+        _ -> assertFailure "module preparation lost the declaration name evidence"
       assertEqual "the complete declaration has one retained occurrence" 1 (length retained)
       assertBool "unqualified opening preserves the same lexical occurrence"
         (map scopedDeclarationOccurrence retained
-          == map scopedDeclarationOccurrence (preparedModuleDeclarations unqualified))
+          == map scopedDeclarationOccurrence (declarationGroupMembers (preparedModuleDeclarations unqualified)))
       assertScopeFailure (UnknownIdentifier "_helper")
         (evaluateExpressionInScope imported (ref "_helper"))
       assertScopeFailure (UnknownIdentifier "_helper")
@@ -643,8 +650,8 @@ modulePreparationTests = testGroup "module preparation"
       first <- either (fail . show) pure (prepareAt "first.datra" UnqualifiedModuleImport exports)
       second <- either (fail . show) pure (prepareAt "second.datra" UnqualifiedModuleImport exports)
       assertBool "declaration occurrences include the module owner"
-        (map scopedDeclarationOccurrence (preparedModuleDeclarations first)
-          /= map scopedDeclarationOccurrence (preparedModuleDeclarations second))
+        (map scopedDeclarationOccurrence (declarationGroupMembers (preparedModuleDeclarations first))
+          /= map scopedDeclarationOccurrence (declarationGroupMembers (preparedModuleDeclarations second)))
   , testCase "ordered module inputs retain their imported provider" $ do
       host <- either (fail . show) pure datraDeclaration
       let base = extendDependentDeclarations [host] rootScope
@@ -759,6 +766,27 @@ declarationAdmissionTests = testGroup "block name admission"
       [[template (ValuedNaturalRange 0 4), template (ValuedNaturalRange 8 12)]]
       (EllipsisNatural 3)
       3
+  , testCase "an admitted family stops after a retained inverse proves the name" $ do
+      let first = template (ValuedNaturalRange 0 4)
+          second = template (ValuedNaturalRange 8 12)
+          key = "item 2"
+      group <- either (fail . show) pure
+        (executeScopeLayers [[first, second]] (identifier "this") >>= dependentDeclarationsForValue)
+      case group of
+        AdmittedDeclarations [(owner, _), _] -> do
+          let observe scoped admitted
+                | scopedDeclarationOccurrence scoped == scopedDeclarationOccurrence owner
+                , Just recover <- admitted = recover key
+                | otherwise = Left (UnknownIdentifier "unexpected_membership_probe")
+          selected <- either (fail . show) pure (selectDeclarationMemberInGroup observe key group)
+          assertEqual "the retained inverse recovers the ordered witness"
+            (Just [Just 2]) (fmap (map interpretedInteger . snd . snd) selected)
+          case selectDeclarationMemberInGroup observe key
+              (UncheckedDeclarations (declarationGroupMembers group)) of
+            Left failure -> assertEqual "an unchecked group carries no inverse"
+              (UnknownIdentifier "unexpected_membership_probe") failure
+            Right _ -> assertFailure "an unchecked group had admission evidence"
+        _ -> assertFailure "the completed block did not retain its admitted declarations"
   , closedScopeIntegerCase
       "literal disjointness leaves an unrelated head unevaluated"
       [[template (identifier "missing_schema"), binding [] "other" missingBody]]

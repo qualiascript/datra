@@ -1,8 +1,6 @@
 module Evaluation.Scope.DependentDeclarations
   ( buildDeclarationScope
   , admitDeclarationNames
-  , canonicalValueDeclarationName
-  , requireImplementedDeclaration
   , enterDependentDeclarationScope
   , enterDependentDeclarationFrame
   , DeclarationPublication (..)
@@ -20,7 +18,7 @@ import DatraTypes
 import DatraTypes.Evaluation (Interpreter)
 import DatraTypes.Scope
 import Evaluation.Declaration
-  ( admitDeclarationNameAlternatives, declarationNameAlternatives )
+  ( admitDeclarationNameAlternatives, declarationNameAlternatives, requireImplementedDeclaration )
 import Evaluation.Scope
 import Evaluation.Scope.GenericProtection (genericContinuationHandoff)
 import Numeric.Natural (Natural)
@@ -28,64 +26,56 @@ import Numeric.Natural (Natural)
 -- | Install declarations in source order with block-wide visibility for
 -- @let@. The caller supplies the contextual view for each lexical position.
 buildDeclarationScope
-  :: ([ScopedDependentDeclaration] -> Scope -> Scope)
-  -> ([ScopedDependentDeclaration] -> Either InterpretingError ())
+  :: (DeclarationGroup -> Scope -> Scope)
+  -> Maybe ([ScopedDependentDeclaration] -> Either InterpretingError [DeclarationNameSelector])
   -> Scope
   -> [DependentDeclaration Expression Expression]
   -> Either InterpretingError Scope
 buildDeclarationScope contextualize admit enclosing entries = do
   mapM_ requireImplementedDeclaration entries
-  admit [scoped | (_, _, scoped) <- scopedEntries]
-  pure (scopeAt count)
+  case admit of
+    Nothing -> pure (schemaScopeAt count)
+    Just prove -> do
+      selectors <- prove provisional
+      let completed = zipWith3 complete [0 ..] provisional selectors
+          complete position scoped select = (scoped
+            { scopedDeclarationCapturedScope = scopeAt position }, select)
+          scopeAt position = install (AdmittedDeclarations (visibleAt position completed))
+      pure (scopeAt count)
   where
     count = length entries
     (allocated, occurrenceAt) = reserveDeclarationOccurrences count enclosing
-    scopedEntries =
-      [ (position, declaration, scoped)
+    -- Schemas use the same lexical bindings while the name proof is being
+    -- constructed. The completed scopes attach that proof for runtime lookup.
+    provisional =
+      [ ScopedDependentDeclaration (occurrenceAt position) captured captured
+          (sourceDependentDeclarationBinding declaration)
       | (position, declaration) <- zip [0 ..] entries
-      , let captured = scopeAt position
-            scoped = ScopedDependentDeclaration (occurrenceAt position)
-              captured captured (sourceDependentDeclarationBinding declaration)
+      , let captured = schemaScopeAt position
       ]
-    scopeAt position = contextual
+    schemaScopeAt position = install (UncheckedDeclarations (visibleAt position provisional))
+    visibleAt position declarations =
+      [ scoped
+      | (declaredAt, declaration, scoped) <- zip3 [0 ..] entries declarations
+      , declaredAt < position || dependentDeclarationIsLet declaration
+      ]
+    install group = contextual
       { scopeDependentDeclarationLayers =
-          [dependentDeclarationLayer visible | not (null visible)]
+          [dependentDeclarationLayer group | not (null (declarationGroupMembers group))]
             <> scopeDependentDeclarationLayers contextual
       }
       where
-        visible =
-          [ scoped
-          | (declaredAt, declaration, scoped) <- scopedEntries
-          , declaredAt < position || dependentDeclarationIsLet declaration
-          ]
-        contextual = contextualize visible allocated
+        contextual = contextualize group allocated
 
 -- | Admit an ordered lexical frame using the shared name-image evidence.
 admitDeclarationNames
   :: (ScopedDependentDeclaration -> Natural -> Interpreter)
   -> [ScopedDependentDeclaration]
-  -> Either InterpretingError ()
+  -> Either InterpretingError [DeclarationNameSelector]
 admitDeclarationNames evaluate = admitDeclarationNameAlternatives . map alternatives
   where
     alternatives declaration = declarationNameAlternatives
       (evaluate declaration) (scopedIdentifierBranches declaration)
-
-requireImplementedDeclaration
-  :: DependentDeclaration Expression Expression
-  -> Either InterpretingError ()
-requireImplementedDeclaration declaration
-  | dependentDeclarationIsCanonicalValue declaration
-  , Nothing <- canonicalValueDeclarationName declaration =
-      Left InjectiveValueConstructionNotImplemented
-  | otherwise = Right ()
-
-canonicalValueDeclarationName
-  :: DependentDeclaration Expression Expression
-  -> Maybe SimpleIdentifierString
-canonicalValueDeclarationName declaration
-  | dependentDeclarationIsCanonicalValue declaration =
-      literalIdentifierName (dependentDeclarationHead declaration)
-  | otherwise = Nothing
 
 enterDependentDeclarationScope :: EvaluationIdentity -> Scope -> Scope
 enterDependentDeclarationScope identity = enterDependentDeclarationFrame
@@ -94,7 +84,7 @@ enterDependentDeclarationScope identity = enterDependentDeclarationFrame
 enterDependentDeclarationFrame :: Scope -> Scope
 enterDependentDeclarationFrame scope = scope
   { scopeDependentDeclarationLayers =
-      dependentDeclarationLayer [] : scopeDependentDeclarationLayers scope }
+      dependentDeclarationLayer (UncheckedDeclarations []) : scopeDependentDeclarationLayers scope }
 
 -- | A source slot and its binding, retained across scheduler retries and
 -- through the finalization of a predeclared @let@.
@@ -120,7 +110,7 @@ publishDeclaration publication parent = scope
       , let (before, matching) = break (publicationMatches publication)
               (dependentDeclarationLayerMembers layer)
       , _ : after <- matching = Just
-          (layer { dependentDeclarationLayerMembers = before <> (scoped : after) }
+          (layer { dependentDeclarationLayerGroup = UncheckedDeclarations (before <> (scoped : after)) }
             : outer)
       | otherwise = (layer :) <$> updateLayers outer
 
@@ -162,9 +152,9 @@ appendLocalDeclarations added scope = scope
       layer : outer
         | dependentDeclarationLayerImportPolicy layer == LocalDeclarationLayer ->
             layer
-              { dependentDeclarationLayerMembers =
-                  dependentDeclarationLayerMembers layer <> added } : outer
-      layers -> dependentDeclarationLayer added : layers
+              { dependentDeclarationLayerGroup =
+                  UncheckedDeclarations (dependentDeclarationLayerMembers layer <> added) } : outer
+      layers -> dependentDeclarationLayer (UncheckedDeclarations added) : layers
   }
 
 -- | The one value-level scope-opening boundary. A value is openable exactly
@@ -172,7 +162,7 @@ appendLocalDeclarations added scope = scope
 -- value-preserving projection of it). Its entries already retain their scopes.
 dependentDeclarationsForValue
   :: InterpretedValue
-  -> Either InterpretingError [ScopedDependentDeclaration]
+  -> Either InterpretingError DeclarationGroup
 dependentDeclarationsForValue value =
   maybe
     (Left (NamedAccessFailed NamedFieldMapNotInspectable))

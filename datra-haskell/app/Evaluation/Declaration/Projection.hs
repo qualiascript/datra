@@ -4,23 +4,30 @@ module Evaluation.Declaration.Projection
   ( DeclarationProjections (..)
   , declarationFamily
   , sourceDeclarationProjections
-  , declarationDescriptorProjection
+  , dependentDeclarationProjections
   ) where
 
 import Data.Foldable qualified as Foldable
 import Data.List (genericDrop)
 import Data.List.NonEmpty qualified as NonEmpty
+import DatraLanguage.AST (Expression (IdentifierReference), SimpleIdentifierString (..))
+import DatraLanguage.DependentDeclaration (dependentDeclarationIsCanonicalValue)
 import DatraOrdinal (finiteOrdinal, naturalAtOrdinal)
 import DatraTypes
-import DatraTypes.Declaration (PreparedDependentDeclaration (..))
-import DatraTypes.Scope (ScopedDependentDeclaration)
+import DatraTypes.Evaluation (ResolutionStack)
+import DatraTypes.Scope
+  ( DeclarationGroup, declarationGroupMembers
+  , DependentDeclarationImplementation (..), ScopedDependentDeclaration (scopedDeclarationBinding) )
+import Evaluation.Declaration
 import Evaluation.Expression.Template
   ( canonicalDeclarationDescriptorText
   , compileCaptureOrdinalFamily
   , templateCaptures
   )
-import Evaluation.Scope (dependentDeclarationLayer)
-import Evaluation.Scope.Lookup (selectDeclarationMemberInLayer)
+import Evaluation.Scope
+  ( scopedDependentDeclarationFamilyScope
+  , scopedDependentDeclarationImplementation, scopedIdentifierBranches, sourceDeclarationFromBinding )
+import Evaluation.Scope.Lookup (selectDeclarationMemberInGroup)
 
 data DeclarationProjections = DeclarationProjections
   { declarationCollectionProjection :: Either InterpretingError NamedMapOrdinalProjection
@@ -28,13 +35,15 @@ data DeclarationProjections = DeclarationProjections
   }
 
 declarationFamily
-  :: (ScopedDependentDeclaration -> String -> Either InterpretingError (Maybe (Either InterpretingError NamedMember)))
+  :: (ScopedDependentDeclaration -> Maybe DeclarationNameSelector -> String
+       -> Either InterpretingError (Maybe (Either InterpretingError NamedMember)))
   -> (ScopedDependentDeclaration -> DeclarationProjections)
-  -> [ScopedDependentDeclaration]
+  -> DeclarationGroup
   -> DependentDeclarationFamily
-declarationFamily select project entries = DependentDeclarationFamily entries
+declarationFamily select project group = DependentDeclarationFamily group
   (view <$ NonEmpty.nonEmpty entries)
   where
+    entries = declarationGroupMembers group
     projections = map project entries
     view = NamedMapView NamedMapProjection
       { namedProjectionCollection =
@@ -43,8 +52,8 @@ declarationFamily select project entries = DependentDeclarationFamily entries
           appendOrdinalProjections (map declarationOrdinalProjection projections)
       , namedProjectionSelectMember = fmap (fmap snd) . selectMember
       }
-    layer = dependentDeclarationLayer entries
-    selectMember name = selectDeclarationMemberInLayer (`select` name) name layer
+    selectMember name = selectDeclarationMemberInGroup (\declaration admitted ->
+      select declaration admitted name) name group
 
 -- | Build a finite descriptor collection and an independent ordinal view.
 -- Their shared branch preparation is demanded only by the view in use.
@@ -100,3 +109,45 @@ appendOrdinalProjections = foldr appendNamedMapOrdinalAvailability
 
 emptyProjection :: NamedMapOrdinalProjection
 emptyProjection = NamedMapOrdinalProjection (finiteOrdinal 0) (const (Right Nothing))
+
+dependentDeclarationProjections
+  :: DeclarationInterpreter
+  -> ReductionContext
+  -> ResolutionStack
+  -> ScopedDependentDeclaration
+  -> DeclarationProjections
+dependentDeclarationProjections evaluate reduction resolving scoped =
+  case scopedDependentDeclarationImplementation scoped of
+    EvaluatedDependentDeclarationImplementation implementation ->
+      let descriptors = do
+            canonicalName <- evaluatedCanonicalValueName scoped implementation
+            branches <- prepareDependentDeclarationBranches evaluate reduction familyCaptured resolving
+              (scopedIdentifierBranches scoped)
+            pure (declarationDescriptorProjection branches (\name branch ->
+              Right (selectedDeclarationMember canonicalName name branch implementation)))
+      in DeclarationProjections descriptors (NamedMapOrdinalAvailable <$> descriptors)
+    SourceDependentDeclarationImplementation implementation -> sourceProjections implementation
+    BoundDeclarationSyntax _ implementation -> sourceProjections implementation
+    DeclarationCaptureParameter -> DeclarationProjections unavailable unavailable
+    BoundGenericWitness {} -> DeclarationProjections unavailable unavailable
+  where
+    familyCaptured = scopedDependentDeclarationFamilyScope scoped
+    unavailable = Left AmbiguousStringTemplate
+
+    sourceProjections implementation = sourceDeclarationProjections
+      (dependentDeclarationIsCanonicalValue declaration)
+      (prepareDependentDeclaration evaluate reduction familyCaptured resolving declaration)
+      describe evaluateMember
+      where
+        declaration = sourceDeclarationFromBinding (scopedDeclarationBinding scoped) implementation
+        describe name branch = do
+          payload <- case preparedDeclarationCaptures branch of
+            [] -> evaluateDependentDeclarationPayload evaluate reduction scoped resolving
+              implementation [] [] [] [] (preparedDeclarationTemplate branch)
+            _ -> makeDeclarationFamilyFunction evaluate scoped resolving implementation
+              (IdentifierReference (SimpleIdentifierString name)) branch []
+          pure (selectedDeclarationMember (canonicalValueDeclarationName declaration)
+            name branch (InterpretedDependentDeclarationValue payload))
+        evaluateMember name branch = evaluateDependentDeclarationMember evaluate
+          reduction scoped resolving declaration
+          (preparedDeclarationCaptures branch) (preparedDeclarationTemplate branch) name

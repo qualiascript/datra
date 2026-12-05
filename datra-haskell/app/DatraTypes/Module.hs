@@ -7,11 +7,11 @@ module DatraTypes.Module
   , ModuleImportMode (..)
   ) where
 
-import DatraTypes.Scope (ScopedDependentDeclaration)
+import DatraTypes.Scope (DeclarationGroup)
 
 data PreparedModule = PreparedModule
   { preparedModuleIdentity :: FilePath
-  , preparedModuleDeclarations :: [ScopedDependentDeclaration]
+  , preparedModuleDeclarations :: DeclarationGroup
   }
 
 newtype PreparedModules = PreparedModules [PreparedModule]

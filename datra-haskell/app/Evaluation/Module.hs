@@ -46,7 +46,7 @@ prepareModule mode base (ModuleSource path expression) = do
   yielded <- executeExpressionInScopeAt
     (childEvaluationIdentity 0 identity) base expression
   declarations <- dependentDeclarationsForValue yielded
-  selected <- case declarations of
+  selected <- case declarationGroupMembers declarations of
     [declaration] | Just name <- dependentDeclarationSingletonName declaration -> do
       value <- evaluateScopedDeclarationValue declaration name
       prepared <- case interpretedExpressionBlock value of
@@ -56,7 +56,7 @@ prepareModule mode base (ModuleSource path expression) = do
             UnrestrictedReduction base [] block
       case mode of
         UnqualifiedModuleImport -> dependentDeclarationsForValue prepared
-        QualifiedModuleImport -> pure [retainPreparedWrapper declaration prepared]
+        QualifiedModuleImport -> pure (retainPreparedWrapper declarations declaration prepared)
     _ -> case mode of
       QualifiedModuleImport -> Right declarations
       UnqualifiedModuleImport -> Left
@@ -67,14 +67,18 @@ prepareModule mode base (ModuleSource path expression) = do
     }
 
 retainPreparedWrapper
-  :: ScopedDependentDeclaration
-  -> InterpretedValue
+  :: DeclarationGroup
   -> ScopedDependentDeclaration
-retainPreparedWrapper declaration value =
-  declaration
-    { scopedDeclarationBinding = (scopedDeclarationBinding declaration)
-        { dependentDeclarationBindingImplementation =
-            EvaluatedDependentDeclarationImplementation
-              (InterpretedDependentDeclarationValue value)
-        }
-    }
+  -> InterpretedValue
+  -> DeclarationGroup
+retainPreparedWrapper group declaration value = case group of
+  AdmittedDeclarations [(_, select)] -> AdmittedDeclarations [(wrapper, select)]
+  _ -> UncheckedDeclarations [wrapper]
+  where
+    wrapper = declaration
+      { scopedDeclarationBinding = (scopedDeclarationBinding declaration)
+          { dependentDeclarationBindingImplementation =
+              EvaluatedDependentDeclarationImplementation
+                (InterpretedDependentDeclarationValue value)
+          }
+      }

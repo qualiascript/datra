@@ -13,7 +13,7 @@ import DatraTypes
 import DatraTypes.Lookup (lookupKeyFieldName, lookupValueFieldName)
 import DatraTypes.Scope
   ( Scope (scopeDependentDeclarationLayers)
-  , DependentDeclarationLayer (dependentDeclarationLayerMembers)
+  , dependentDeclarationLayerMembers
   , DependentDeclarationImplementation (BoundGenericWitness)
   )
 import Evaluation.Expression.Template

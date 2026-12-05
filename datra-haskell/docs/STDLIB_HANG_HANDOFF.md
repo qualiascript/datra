@@ -104,8 +104,8 @@ Supply the ordinary `datra` declaration in these probes because
 
 | Focused gate | Current result |
 | --- | --- |
-| Declaration branches, template parsing, structural captures, bracket syntax, generic domain AST, and rewrite-stack transitions | 57/57. Covers the full rewrite stack, nested `begin`, supplied and omitted capture slots, qualified wake-up, occurrence-preserving replay, proved and undecided name conflicts, and typed causes across ungrouped sequence continuations. |
-| Closure collection, module preparation, strict imports, focused generics, textual lookup, and runtime admission | 107/107. Covers lexical occurrence and name selection for blocks, functions and recursion, private dependencies of retained module exports, deferred capture schemas and member failures, sparse transfinite name recovery, whole-declaration alternative admission, pointwise string and numerical template witnesses and collisions, named map overlap, collection projection without an ordinal carrier, open generic names, mixed generic protection in ordinary and projected calls, optional-name specification after generic filtering, and dependent identifier identity and selection. The six source-based argument-schema matrix cases require stdlib. |
+| Declaration branches, template parsing, structural captures, bracket syntax, generic domain AST, and rewrite-stack transitions | 58/58. Covers the full rewrite stack, nested `begin`, supplied and omitted capture slots, lexical selection of forwarded captures, qualified wake-up, occurrence-preserving replay, proved and undecided name conflicts, and typed causes across ungrouped sequence continuations. |
+| Closure collection, module preparation, strict imports, focused generics, textual lookup, and runtime admission | 108/108. Covers lexical occurrence and name selection for blocks, functions and recursion, private dependencies and admitted name inverses of retained module exports, deferred capture schemas and member failures, sparse transfinite name recovery, whole-declaration alternative admission, pointwise string and numerical template witnesses and collisions, named map overlap, collection projection without an ordinal carrier, open generic names, mixed generic protection in ordinary and projected calls, optional-name specification after generic filtering, and dependent identifier identity and selection. The six source-based argument-schema matrix cases require stdlib. |
 | Argument schemas | The isolated types test passes, including default completion, named routing, and the typed private-optional boundary. |
 | String image and generic name decisions | 4/4 focused checks. Includes finite intersection witnesses and incompatible open prefixes. |
 | Atlas-map federation presentation | The `atlas-map federations` example fails with `TemporaryCanonicalPresentationUnavailable MapValueKind`. |
@@ -259,7 +259,10 @@ show where those boundaries still leak.
   prepare at invocation, and a type-only observation of a comparison leaves
   its concrete value to the argument consumer. Ordinary identifier
   applications still use lexical access and its strict-import and protected
-  shadowing checks.
+  shadowing checks. `selectForwardedDeclarationSyntax` uses the same lexical
+  selector to identify a forwarded capture before preparing its syntax in
+  the original caller scope. A nearer declaration shadows that capture when
+  its name image accepts the concrete reference.
 - Source `begin _b yield _e` binds the template names only in its
   implementation. Rewrite selection can retain the host branch before the
   named captures are supplied. Invocation uses the prepared slot schemas and
@@ -468,7 +471,11 @@ the actual insertion proof counts as a `val` blocker.
    [Specification/String.hs](../src/DatraTypes/Evaluation/Specification/String.hs#L53) ·
    [Either.hs](../src/DatraTypes/Evaluation/Either.hs#L32)
 3. `buildDeclarationScope` calls `admitDeclarationNames` before executing a
-   written block body. The rewrite stack calls the same check on the retained
+   written block body. Admission returns each occurrence's prepared selector
+   in its source order. The completed lexical prefixes use `AdmittedDeclarations`.
+   Name schemas evaluate through a provisional scope with the same lexical
+   bindings so proof construction cannot depend on the completed group's proof.
+   The rewrite stack calls the same check on the retained
    publications of each settled declaration frame, in source order. A
    `DeclarationPublication` retains one `DeclarationOccurrence` through
    `predeclareDependentDeclarationLets`, `publishDeclaration`, and candidate
@@ -534,9 +541,10 @@ declaration should check missing evidence at branch preparation.
   original witness. The family owns concrete name selection. Projection
   dispatch uses `scopedDependentDeclarationImplementation` directly so it
   can account for rewrite-only capture parameters at that boundary.
-- Let lookup stop at its first proved match when the layer retains shared
-  admission evidence. Keep the conflict check for layers and named projections
-  without a disjointness proof and for strict import peers.
+- `selectDeclarationMemberInGroup` uses the retained inverse and stops at the
+  first proved match in an admitted group. Unchecked groups check competing
+  members before returning a payload. Strict imports still check peer groups.
+  `this`, scope opening, and prepared modules carry the group and its evidence.
 - Keep `CandidateHeld` and `CandidateRefuted` in the rewrite scheduler. A
   captured AST can still fail its schema, competing candidates can consume
   different extents of the phrase, and a schema can still await publication.
@@ -960,8 +968,8 @@ dispatch module above its dependencies so the split introduces no import cycle.
 
 | Responsibility | Destination and extraction order |
 | --- | --- |
-| Declaration preparation and application | `Evaluation.Declaration` owns `evaluateDeclarationPayload` and accepts the scoped definition evaluator. Move the surviving `prepareDependentDeclarationBranch` adapter and selected invocation there as the scope and evaluation inputs converge. Keep template evidence construction shared with string lookup through `Evaluation.Expression.Template`. Leave block construction with the block boundary. |
-| Lexical lookup | `Evaluation.Scope.Lookup` owns the lexical layer search for `scopeNameExists`, `resolveIdentifierAccess`, productive recursion recognition, and block closure collection. Carry the selected occurrence and name witness into retained function source. Retire skeleton-only `dependentDeclarationByName` callers as they move to proved selection. `Evaluation.Expression.Lookup` owns query ordering and checked lazy rows. |
+| Declaration preparation and application | `Evaluation.Declaration` owns selected invocation, branch preparation, and payload evaluation. It receives recursive evaluation through `DeclarationInterpreter`. `Evaluation.TemplateNames` constructs shared template evidence for declaration preparation, pointwise conversion, and lookup. |
+| Lexical lookup | `Evaluation.Scope.Lookup` owns the lexical layer search for `scopeNameExists`, `resolveIdentifierAccess`, forwarded capture selection, productive recursion recognition, and closure collection. `SyntaxRewriting.Capture` identifies rewrite placeholders structurally. `Evaluation.Expression.Lookup` owns query ordering and checked lazy rows. |
 | Scope installation and family projection | `Evaluation.Scope.DependentDeclarations` owns `buildDeclarationScope`, rewrite publication, shared name admission, and opening retained declarations. `Evaluation.Declaration.Projection` composes the family collection and ordinal views from prepared branches and uses the shared member selector for name queries. The evaluator supplies the contextual `this` view to the block installer. Preserve the import and activation policies of `ScopedExpression`, `with`, and module imports. |
 | Block execution and contextual scope | `Evaluation.Expression.Block` owns `ExpressionBlock` and `WithExpression` execution. `Evaluation.Scope.Contextual` owns contextual declaration setup and level access. Pass the block executor and scope installer through the existing scoped-evaluation boundary. |
 | Function construction and application | `Evaluation.Function` owns scoped signature preparation, `createFunctionWithEvaluatedTypes`, and ordinary application. `Evaluation.Function.Generics` owns generic binder preparation, witness inference, `prepareProtectedDomain`, and generic map and existential projection. The evaluator supplies recursive expression evaluation and body-scope installation. Ordinary and projected invocation use the same prepared call and retained source. |
