@@ -103,7 +103,8 @@ library
         DatraTypes
         DatraTypes.DependentTypes
         DatraTypes.Lookup
-        StringExpression
+        DatraTypes.Scope
+        DatraTypes.Scope.Protection
         StringInterpolation
         StringInterpolation.Exact
         StringInterpolation.Matching
@@ -201,6 +202,7 @@ library
         Expedition
         DataTransformationMap
     other-modules:
+        StringInterpolation.SyntaxRegion
         PageElements.Internal
         Pagination.Internal
         Pagination.LiquidInternal
@@ -301,6 +303,7 @@ library
         Evaluation.Specification.String
         Evaluation.SyntaxCapture
         Evaluation.Specification.Subfederation
+        Evaluation.TemplateNames
         Evaluation.ToString
         Evaluation.TypeFamily.Primitive
         Evaluation.TypeFamily
@@ -391,36 +394,38 @@ executable datra-haskell
         CanonicalParsing
         DatraTypes.Closure
         DatraTypes.Contextual
-        DatraTypes.Declaration
         DatraTypes.Evaluation
-        DatraTypes.LookupCapture
         DatraTypes.Module
         DatraTypes.Module.Source
-        DatraTypes.Resolution
-        DatraTypes.Scope
-        DatraTypes.Scope.Protection
         Interpreting.Source
         DatraHost
         ModuleInputs
         Evaluation.Closure
+        Evaluation.Declaration
+        Evaluation.Declaration.Projection
         Evaluation.Expression
+        Evaluation.Expression.Block
+        Evaluation.Expression.Lookup
         Evaluation.Expression.Map
         Evaluation.Expression.Protected
         Evaluation.Expression.Recursion
         Evaluation.Expression.StringTemplate
         Evaluation.Expression.Template
+        Evaluation.Function
+        Evaluation.Function.Generics
         Evaluation.Module
         Evaluation.Identifier
         Evaluation.Scope
+        Evaluation.Scope.Contextual
         Evaluation.Scope.GenericProtection
         Evaluation.Scope.DependentDeclarations
+        Evaluation.Scope.Lookup
         LibraryFiles
         Parsing
         SyntaxRewriting
         SyntaxRewriting.Capture
         SyntaxRewriting.Types
         SyntaxRewriting.Candidates
-        SyntaxRewriting.PostRewrite
         SyntaxRewriting.Diagnostics
         SyntaxRewriting.Stack
         Evaluation.Scope.Protection
@@ -478,28 +483,31 @@ test-suite datra-parsing-test
         CanonicalParsing
         DatraTypes.Closure
         DatraTypes.Contextual
-        DatraTypes.Declaration
         DatraTypes.Evaluation
-        DatraTypes.LookupCapture
         DatraTypes.Module
         DatraTypes.Module.Source
-        DatraTypes.Resolution
-        DatraTypes.Scope
-        DatraTypes.Scope.Protection
         Interpreting.Source
         DatraHost
         Evaluation.Closure
+        Evaluation.Declaration
+        Evaluation.Declaration.Projection
         Evaluation.Expression
+        Evaluation.Expression.Block
+        Evaluation.Expression.Lookup
         Evaluation.Expression.Map
         Evaluation.Expression.Protected
         Evaluation.Expression.Recursion
         Evaluation.Expression.StringTemplate
         Evaluation.Expression.Template
+        Evaluation.Function
+        Evaluation.Function.Generics
         Evaluation.Module
         Evaluation.Identifier
         Evaluation.Scope
+        Evaluation.Scope.Contextual
         Evaluation.Scope.GenericProtection
         Evaluation.Scope.DependentDeclarations
+        Evaluation.Scope.Lookup
         Evaluation.Scope.Protection
         StringParsing
         StandardLibrary
@@ -510,7 +518,6 @@ test-suite datra-parsing-test
         SyntaxRewriting.Capture
         SyntaxRewriting.Types
         SyntaxRewriting.Candidates
-        SyntaxRewriting.PostRewrite
         SyntaxRewriting.Diagnostics
         SyntaxRewriting.Stack
         Paths_datra_haskell
@@ -541,14 +548,9 @@ test-suite datra-interpreting-test
         CanonicalParsing
         DatraTypes.Closure
         DatraTypes.Contextual
-        DatraTypes.Declaration
         DatraTypes.Evaluation
-        DatraTypes.LookupCapture
         DatraTypes.Module
         DatraTypes.Module.Source
-        DatraTypes.Resolution
-        DatraTypes.Scope
-        DatraTypes.Scope.Protection
         Datra.Interpreter.ClosureCollectorTests
         Datra.Interpreter.DatraTypeLawTests
         Datra.Interpreter.FunctionTests
@@ -561,24 +563,31 @@ test-suite datra-interpreting-test
         DatraHost
         ModuleInputs
         Evaluation.Closure
+        Evaluation.Declaration
+        Evaluation.Declaration.Projection
         Evaluation.Expression
+        Evaluation.Expression.Block
+        Evaluation.Expression.Lookup
         Evaluation.Expression.Map
         Evaluation.Expression.Protected
         Evaluation.Expression.Recursion
         Evaluation.Expression.StringTemplate
         Evaluation.Expression.Template
+        Evaluation.Function
+        Evaluation.Function.Generics
         Evaluation.Module
         Evaluation.Identifier
         Evaluation.Scope
+        Evaluation.Scope.Contextual
         Evaluation.Scope.GenericProtection
         Evaluation.Scope.DependentDeclarations
+        Evaluation.Scope.Lookup
         LibraryFiles
         Parsing
         SyntaxRewriting
         SyntaxRewriting.Capture
         SyntaxRewriting.Types
         SyntaxRewriting.Candidates
-        SyntaxRewriting.PostRewrite
         SyntaxRewriting.Diagnostics
         SyntaxRewriting.Stack
         Evaluation.Scope.Protection
@@ -613,6 +622,7 @@ test-suite datra-cli-test
         base >= 4.14 && < 5,
         datra-haskell,
         directory >= 1.3 && < 1.4,
+        filepath >= 1.4 && < 1.6,
         process >= 1.6 && < 1.7,
         tasty >= 1.5 && < 1.6,
         tasty-hunit >= 0.10 && < 0.11

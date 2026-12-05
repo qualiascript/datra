@@ -43,12 +43,9 @@ selectAtomicFederationMember source target =
       Just
         (if interpretedValueHasTotalMap source
               && interpretedValueHasTotalMap target
-              && interpretedSemanticResult source
-                == interpretedSemanticResult target
           then
-            DecisionProved
-              (EvaluatedSingletonAtlasMapMember
-                (interpretedSemanticResult source))
+            mapDecision (const (EvaluatedSingletonAtlasMapMember (interpretedSemanticResult source)))
+              (decideCanonicalEquality (interpretedSemanticResult source) (interpretedSemanticResult target))
           else DecisionRefuted)
     CoalizedAtlasMapFederation _ -> Nothing
     PrimitiveAtlasMapFederation
@@ -89,10 +86,8 @@ selectAtomicFederationMember source target =
             >>= selectValuedIntegerRangeMember targetRange))
     PrimitiveAtlasMapFederation (DependentArgumentTypeAtlasMapFederation _) ->
       Nothing
-    PrimitiveAtlasMapFederation
-        (IdentifierStringProjectionAtlasMapFederation _) ->
-      Nothing
     PrimitiveAtlasMapFederation (EitherAtlasMapFederation _) -> Nothing
+    PrimitiveAtlasMapFederation StringTemplateAtlasMapFederation -> Nothing
     SequentialAtlasMapFederation _ -> Nothing
     ConcatenatedAtlasMapFederation _ _ -> Nothing
     ExpansionAtlasMapFederation _ _ -> Nothing

@@ -96,7 +96,7 @@ astString = astLexeme
     bareIdentifierToken <|> standardStringToken)
 
 astStringTemplateToken :: Parser Expression
-astStringTemplateToken = stringTemplateToken astExpression astAtom
+astStringTemplateToken = stringTemplateToken (const astExpression) astAtom
 
 astAtomicExpressionToken :: Parser Expression
 astAtomicExpressionToken =
@@ -123,6 +123,9 @@ astForm =
       , astDeclarationModifier AST.LetOperator DeclarationLet
       , astDeclarationModifier AST.DefOperator DeclarationDef
       , astDeclarationModifier AST.ValOperator DeclarationVal
+      , astDeclarationBranchReference
+      , astCanonicalForm DeclarationBranchApplicationForm *>
+          (DeclarationBranchApplication <$> astBranchReference <*> many astExpression)
       , IdentifierReference . SimpleIdentifierString <$>
           (astCanonicalForm IdentifierReferenceForm *> astString)
       , LineBreak <$ astCanonicalForm LineBreakForm
@@ -132,6 +135,17 @@ astForm =
       , try astRegisteredBinary
       , astRegisteredUnary
       ])
+
+astDeclarationBranchReference :: Parser Expression
+astDeclarationBranchReference =
+  DeclarationBranchExpression <$> (astCanonicalForm DeclarationBranchForm *> astBranchReference)
+
+astBranchReference :: Parser (DeclarationBranchReference Expression)
+astBranchReference = do
+  headExpression <- astExpression
+  declarationHead <- maybe empty pure (identifierExpressionFromExpression headExpression)
+  branch <- astLexeme Lexer.decimal
+  pure (DeclarationBranchReference declarationHead branch Nothing)
 
 astGenericIntroduction :: Parser Expression
 astGenericIntroduction = do
@@ -146,27 +160,7 @@ astFunctionType :: Parser Expression
 astFunctionType = do
   _ <- astSymbol
     (Text.pack (AST.operatorCanonicalSymbol AST.FunctionTypeOperator))
-  generics <- maybe [] id <$> optional
-    (try (between (astDelimiter OpenParenthesis) (astDelimiter CloseParenthesis) $ do
-      _ <- astCanonicalForm GenericPrefixForm
-      some astGenericBinder))
-  FunctionTypeExpression generics
-    <$> astExpression
-    <*> astExpression
-
-astGenericBinder :: Parser (GenericBinder Expression)
-astGenericBinder = between
-  (astDelimiter OpenParenthesis) (astDelimiter CloseParenthesis) $ do
-  _ <- astCanonicalForm GenericBinderForm
-  identity <- GenericBinderId <$> astLexeme Lexer.decimal
-  polarity <- astGenericPolarity
-  identifier <- astExpression
-  bound <- astExpression
-  argument <- astGenericArgument polarity identifier bound
-  pure GenericBinder
-    { genericBinderId = identity
-    , genericBinderArgument = argument
-    }
+  FunctionTypeExpression <$> astExpression <*> astExpression
 
 astGenericPolarity :: Parser GenericPolarity
 astGenericPolarity = choice
@@ -181,17 +175,22 @@ astGenericArgument
   -> Parser (GenericArgument Expression)
 astGenericArgument polarity expressionValue bound = do
   (name, optionalName) <- case expressionValue of
-    IdentifierReference name -> pure (name, False)
-    OptionalType (IdentifierReference name) -> pure (name, True)
-    _ -> empty
-  guard (not
-    (optionalName && isPrivateIdentifier (simpleIdentifierStringText name)))
+    OptionalType inner -> (, True) <$> nameExpression inner
+    target -> (, False) <$> nameExpression target
+  guard (not (optionalName && maybe False
+    (isPrivateIdentifier . simpleIdentifierStringText) (literalIdentifierName name)))
   pure GenericArgument
     { genericArgumentPolarity = polarity
     , genericArgumentName = name
     , genericArgumentOptional = optionalName
     , genericArgumentBound = bound
     }
+
+  where
+    nameExpression target = case target of
+      IdentifierReference name -> pure (literalIdentifierExpression name)
+      IdentifierExpression body -> pure (IdentifierExpressionBody body)
+      _ -> empty
 
 astDependentArgument
   :: AST.Operator

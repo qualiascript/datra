@@ -7,11 +7,11 @@ module DatraTypes.Module
   , ModuleImportMode (..)
   ) where
 
-import DatraTypes.Scope (DependentDeclarationBinding)
+import DatraTypes.Scope (DeclarationGroup)
 
 data PreparedModule = PreparedModule
   { preparedModuleIdentity :: FilePath
-  , preparedModuleDeclarations :: [DependentDeclarationBinding]
+  , preparedModuleDeclarations :: DeclarationGroup
   }
 
 newtype PreparedModules = PreparedModules [PreparedModule]

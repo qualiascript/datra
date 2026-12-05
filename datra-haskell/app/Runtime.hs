@@ -1,7 +1,7 @@
 -- | Application entry points over one explicitly prepared lexical scope.
 module Runtime
-  ( evaluateLocatedWithModulesAndStandardLibraryVisibility
-  , executeLocatedWithModulesAndStandardLibraryVisibility
+  ( evaluateLocatedInScope
+  , executeLocatedInScope
   ) where
 
 import Data.Bifunctor qualified as Bifunctor
@@ -12,34 +12,23 @@ import DatraLanguage.Diagnostics
   , atSourceSpan
   )
 import DatraTypes
-import DatraTypes.Module (PreparedModules, StandardLibraryVisibility)
+import DatraTypes.Scope (Scope)
 import Evaluation.Expression
   ( evaluateExpressionInScope
   , executeExpressionInScope
   )
-import Evaluation.Module (installPreparedModules)
-import StandardLibrary (standardLibraryScope)
-
-evaluateLocatedWithModulesAndStandardLibraryVisibility
-  :: StandardLibraryVisibility
-  -> PreparedModules
+evaluateLocatedInScope
+  :: Scope
   -> Located Expression
-  -> IO (Either (DatraError InterpretingError) InterpretedValue)
-evaluateLocatedWithModulesAndStandardLibraryVisibility
-    visibility modules (Located sourceSpan expression) = do
-  baseResult <- standardLibraryScope visibility
-  pure (Bifunctor.first (atSourceSpan sourceSpan) $ do
-    base <- baseResult
-    evaluateExpressionInScope (installPreparedModules modules base) expression)
+  -> Either (DatraError InterpretingError) InterpretedValue
+evaluateLocatedInScope scope (Located sourceSpan expression) =
+  Bifunctor.first (atSourceSpan sourceSpan)
+    (evaluateExpressionInScope scope expression)
 
-executeLocatedWithModulesAndStandardLibraryVisibility
-  :: StandardLibraryVisibility
-  -> PreparedModules
+executeLocatedInScope
+  :: Scope
   -> Located Expression
-  -> IO (Either (DatraError InterpretingError) InterpretedValue)
-executeLocatedWithModulesAndStandardLibraryVisibility
-    visibility modules (Located sourceSpan expression) = do
-  baseResult <- standardLibraryScope visibility
-  pure (Bifunctor.first (atSourceSpan sourceSpan) $ do
-    base <- baseResult
-    executeExpressionInScope (installPreparedModules modules base) expression)
+  -> Either (DatraError InterpretingError) InterpretedValue
+executeLocatedInScope scope (Located sourceSpan expression) =
+  Bifunctor.first (atSourceSpan sourceSpan)
+    (executeExpressionInScope scope expression)

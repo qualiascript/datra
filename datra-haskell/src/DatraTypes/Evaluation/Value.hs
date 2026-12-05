@@ -21,16 +21,16 @@ module Evaluation.Value
   , applyFunctionSource
   , specifyFunctionSource
   , functionSourcePresentation
-  , EvaluatedFunctionBody (..)
-  , functionBodySource
   , EvaluatedFunction (..)
-  , ReductionContext (..)
   , functionSyntaxEquivalent
   , makeFunctionValue
+  , makeRefinedFunctionValue
   , withFunctionSyntax
   , makeFunctionBodyValue
   , interpretedFunctionBody
   , makeExpressionBlockValue
+  , makeEvaluatedExpressionBlockValue
+  , EvaluatedExpressionBlock (..)
   , expressionBlockTypeValue
   , interpretedExpressionBlock
   , syntaxCategoryTypeValue
@@ -56,9 +56,14 @@ module Evaluation.Value
   , EvaluatedEither (..)
   , DependentArgumentIdentity (..)
   , IdentifierDependency (..)
-  , identifierDependencyStringFor
   , identifierDependenciesCompatible
+  , IdentifierNameRule (..)
   , EvaluatedDependentArgumentType (..)
+  , evaluatedIdentifierDependency
+  , valuesProveEqual
+  , decideOperationalValueEquality
+  , canonicalResultsProveEqual
+  , decideCanonicalEquality
   , DependentSumStructure (..)
   , EvaluatedDependentSum (..)
   , InterpretedTotalAtlasMap (..)
@@ -66,6 +71,9 @@ module Evaluation.Value
   , evaluatedStringTemplateSegments
   , makeEvaluatedStringTemplate
   , EvaluatedStringTemplateSegment (..)
+  , PreparedTemplateNames (..)
+  , evaluatedTemplateNames
+  , withPreparedTemplateNames
   , EvaluatedIdentifierExpression (..)
   , EvaluatedAtlasMapFederationMember (..)
   , EvaluatedSpecification (..)
@@ -75,10 +83,15 @@ module Evaluation.Value
   , InsertionCapability (..)
   , OrdinalOrderedValues (..)
   , InterpretedMap (..)
-  , interpretedMapCardinality
   , NamedMember (..)
   , PreparedDependentSlot (..)
+  , PreparedDependentDeclaration (..)
+  , DeclarationNameSelector
+  , DeclarationNameEvidence (..)
   , EvaluatedDependentDeclarationImplementation (..)
+  , GenericNameFamily (..)
+  , genericNameMember
+  , genericNameIsPrivate
   , EvaluatedDependentDeclaration
   , EvaluatedDependentDeclarationBranch (..)
   , DependentDeclarationBranchApplication (..)
@@ -87,6 +100,7 @@ module Evaluation.Value
   , dependentDeclarationBranchApplication
   , withDependentDeclarationFamily
   , NamedMapOrdinalProjection (..)
+  , NamedMapOrdinalAvailability (..)
   , NamedMapProjection (..)
   , NamedMapView (..)
   , namedMapView
@@ -94,12 +108,16 @@ module Evaluation.Value
   , namedMapMemberAt
   , namedMapOrdinalOrderType
   , namedMapOrdinalMemberAt
+  , namedProjectionOrdinal
+  , requireNamedOrdinalProjection
   , namedMapMemberByName
-  , namedMapContainsName
+  , selectNamedMapMember
   , namedMapViewForValue
   , appendNamedMapViews
+  , appendNamedMapOrdinals
+  , appendNamedMapOrdinalAvailability
   , coalizeNamedMapView
-  , coalizeNamedOrdinalMapView
+  , coalizePreferredNamedMapView
   , interpretedSimpleIdentifierName
   , InterpretedAtlasMapFederationPrimitive (..)
   , InterpretedAtlasMapFederation
@@ -107,9 +125,28 @@ module Evaluation.Value
   , ValueSemantics (..)
   , EvaluationIdentity
   , rootEvaluationIdentity
+  , hostEvaluationIdentity
+  , moduleEvaluationIdentity
+  , rewriteEvaluationIdentity
   , childEvaluationIdentity
   , DynamicScopeLabel (..)
   , ScopeActivation (..)
+  , Scope (..)
+  , ScopeHandoff (..)
+  , ContextualLevel (..)
+  , ScopeContextualLevels (..)
+  , DependentDeclarationImplementation (..)
+  , DependentDeclarationBinding (..)
+  , DeclarationOccurrence (..)
+  , ScopedDependentDeclaration (..)
+  , DeclarationLayerImportPolicy (..)
+  , DeclarationLayerIdentity (..)
+  , OpenedDeclarationProvider (..)
+  , DependentDeclarationLayer (..)
+  , dependentDeclarationLayerMembers
+  , DeclarationGroup (..)
+  , declarationGroupMembers
+  , declarationGroupEntries
   , ScopeProtectionPolicy (..)
   , ScopeProtection (..)
   , CanonicalResult (..)
@@ -206,15 +243,13 @@ import AtlasMapFederationExpression
 import Data.Char (chr)
 import Data.List.NonEmpty (NonEmpty)
 import Data.List.NonEmpty qualified as NonEmpty
-import StringExpression
-  ( FunctionSyntax (..)
-  , StringExpression (..)
-  )
-import DatraLanguage.StringTemplate (StringTemplateInterpolation (..))
 import DatraLanguage.AST
-  ( DependentDeclaration
+  ( DeclarationModifier
+  , DependentDeclaration
   , Expression
-  , SimpleIdentifierString
+  , IdentifierExpression
+  , SimpleIdentifierString (..)
+  , literalIdentifierName
   , simpleIdentifierStringText
   )
 import DatraTypes.FunctionSource
@@ -225,6 +260,10 @@ import DatraTypes.FunctionSource
   )
 import DatraTypes.ExpressionBlock (ExpressionBlock)
 import DatraTypes.NativeDeclarationHook (NativeDeclarationHook)
+import DatraLanguage.ContextualRole (ContextualRole)
+import DatraLanguage.Identifier (isPrivateIdentifier)
+import Evaluation.Specification.Decision (Decision (..), StringImage (..))
+import DatraTypes.Scope.Protection (ScopeHandoffDecision)
 import DatraOrdinal
   ( Ordinal
   , addOrdinals
@@ -239,7 +278,7 @@ import FoliageMap (FoliageMap, foliageMap, foliageMapPositionAt)
 import Evaluation.Error
   ( InterpretedValueKind (..)
   , InterpretingError (..)
-  , NamedAccessFailure (..)
+  , NameOverlap (..)
   )
 import Evaluation.DatraType
 import Evaluation.Value.Semantics
@@ -323,13 +362,37 @@ data EvaluatedEither = EvaluatedEither
   , evaluatedEitherRight :: InterpretedValue
   }
 
-data EvaluatedDependentArgumentType = EvaluatedDependentArgumentType
-  { evaluatedIdentifierDependency :: IdentifierDependency
-  , evaluatedIdentifierUnderlying :: InterpretedValue
-  , evaluatedIdentifierNameFederation :: Maybe InterpretedValue
-  , evaluatedIdentifierNameFamily :: Maybe
+data IdentifierNameRule
+  = LiteralIdentifierName String
+  | FixedIdentifierNames InterpretedValue
+  | HostIdentifierNames (CanonicalResult -> String)
+  | SourceIdentifierNames (Maybe Expression)
       (InterpretedValue -> Either InterpretingError InterpretedValue)
+
+data EvaluatedDependentArgumentType = EvaluatedDependentArgumentType
+  { evaluatedIdentifierNameRule :: IdentifierNameRule
+  , evaluatedIdentifierName :: InterpretedValue
+  , evaluatedIdentifierUnderlying :: InterpretedValue
   }
+
+evaluatedIdentifierDependency :: EvaluatedDependentArgumentType -> IdentifierDependency
+evaluatedIdentifierDependency identifier = case evaluatedIdentifierNameRule identifier of
+  LiteralIdentifierName name -> SimpleIdentifierDependency name
+  FixedIdentifierNames names ->
+    DependentArgumentDependency (FixedIdentifierNameIdentity (interpretedSemanticResult names))
+  HostIdentifierNames _ -> DependentArgumentDependency OpaqueIdentifierNameIdentity
+  SourceIdentifierNames identity _ ->
+    DependentArgumentDependency (maybe OpaqueIdentifierNameIdentity SourceIdentifierNameIdentity identity)
+
+valuesProveEqual :: InterpretedValue -> InterpretedValue -> Bool
+valuesProveEqual left right =
+  canonicalResultsProveEqual (interpretedSemanticResult left) (interpretedSemanticResult right)
+
+-- | Compare the evaluated operands without their preferred names.
+decideOperationalValueEquality :: InterpretedValue -> InterpretedValue -> Decision ()
+decideOperationalValueEquality left right =
+  decideCanonicalEquality (operationalResult (interpretedStoredSemantics left))
+    (operationalResult (interpretedStoredSemantics right))
 
 -- | Structural provenance that remains meaningful after a source-level
 -- declaration has been evaluated.  This records constructors recognized by
@@ -374,6 +437,7 @@ data EvaluatedAtlasMapFederationMember
   | EvaluatedIntegerRangeMember IntegerRange.IntegerSubrangeDescription
   | EvaluatedValuedIntegerRangeMember Integer
   | EvaluatedAsciiStringMember String
+  | EvaluatedStringTemplateMember [InterpretedValue]
   | EvaluatedEitherMember
       DatraBoolean
       EvaluatedAtlasMapFederationMember
@@ -418,69 +482,48 @@ data EvaluatedFunctionInvocation = EvaluatedFunctionInvocation
   , functionInvocationContract :: Maybe InterpretedValue
   }
 
-data EvaluatedFunctionBody
-  = EvaluatedRuntimeFunctionBody FunctionSource EvaluatedFunction
-
 data EvaluatedFunction = EvaluatedFunction
   { functionDomain :: InterpretedValue
   , functionCodomain :: InterpretedValue
-  , functionSyntax :: Maybe (FunctionSyntax InterpretedValue)
+  , functionSyntax :: Maybe EvaluatedStringTemplate
   , functionSource :: Maybe FunctionSource
-  , functionBody :: Maybe EvaluatedFunctionBody
   , functionSignatureSource :: FunctionSource
   , functionPrepare :: Maybe
       (InterpretedValue -> Either InterpretingError PreparedFunctionArgument)
   , functionInvoke :: Maybe
       (EvaluationIdentity
         -> ScopeActivation
-        -> ReductionContext
         -> PreparedFunctionArgument
         -> Either InterpretingError EvaluatedFunctionInvocation)
   , functionValidatesResult :: Bool
   }
 
--- | Ordinary evaluation is unrestricted. Shadowing consistency is established
--- with finite reduction fuel so a divergent proposed binding is rejected
--- instead of preventing the surrounding scope from being evaluated.
-data ReductionContext
-  = UnrestrictedReduction
-  | ShadowingConsistencyReduction String Int
-  deriving (Eq, Show)
-
 functionSyntaxEquivalent
-  :: FunctionSyntax InterpretedValue
-  -> FunctionSyntax InterpretedValue
+  :: EvaluatedStringTemplate
+  -> EvaluatedStringTemplate
   -> Bool
 functionSyntaxEquivalent left right =
-  let leftTemplates = functionStringInterpolationTemplates left
-      rightTemplates = functionStringInterpolationTemplates right
-  in length leftTemplates == length rightTemplates
-    && and (zipWith templateEquivalent leftTemplates rightTemplates)
+  length leftSegments == length rightSegments
+    && and (NonEmpty.zipWith equivalentSegment leftSegments rightSegments)
   where
-    templateEquivalent leftPieces rightPieces =
-      length leftPieces == length rightPieces
-        && and (zipWith pieceEquivalent leftPieces rightPieces)
-    pieceEquivalent
-        (StringTemplateInterpolation leftHole)
-        (StringTemplateInterpolation rightHole) =
-      holeEquivalent leftHole rightHole
-    holeEquivalent
-        (LiteralString leftLiteral)
-        (LiteralString rightLiteral) =
+    leftSegments = evaluatedStringTemplateSegments left
+    rightSegments = evaluatedStringTemplateSegments right
+    equivalentSegment
+        (EvaluatedStringTemplateLiteral leftLiteral)
+        (EvaluatedStringTemplateLiteral rightLiteral) =
       leftLiteral == rightLiteral
-    holeEquivalent
-        (TypedString leftTarget leftValue)
-        (TypedString rightTarget rightValue) =
-      equivalent leftTarget rightTarget && equivalent leftValue rightValue
-    holeEquivalent _ _ = False
+    equivalentSegment
+        (EvaluatedStringTemplateCapture leftIndex leftSchema leftBound)
+        (EvaluatedStringTemplateCapture rightIndex rightSchema rightBound) =
+      leftIndex == rightIndex
+        && equivalent leftSchema rightSchema
+        && equivalent leftBound rightBound
+    equivalentSegment _ _ = False
     equivalent leftValue rightValue =
-      interpretedSemanticResult leftValue
-        == interpretedSemanticResult rightValue
+      valuesProveEqual leftValue rightValue
 
 makeFunctionValue :: EvaluatedFunction -> InterpretedValue
-makeFunctionValue function = maybe id
-  (withValuePresentation . ASTPresentation)
-  (functionSourcePresentation canonicalSource)
+makeFunctionValue function =
   (makeInterpretedValue functionDatraType
     (FunctionForm function) NoInsertion emptyInterpretedMap
     (SingletonAtlasMapFederation emptyInterpretedMap) NonTotalInterpretedMap
@@ -488,15 +531,49 @@ makeFunctionValue function = maybe id
     (FunctionSemantics (interpretedSemantics (functionDomain function))
       (interpretedSemantics (functionCodomain function))
       (Just canonicalSource)))
+    { interpretedValuePresentation = ASTPresentation <$> functionSourcePresentation canonicalSource }
   where
-    signature = functionSignatureSource function
-    canonicalSource = maybe signature id (functionSource function)
+    canonicalSource = retainedFunctionSource function
+
+-- | A projection closes over the argument and result contracts used to build
+-- it. Preserve that evidence when those contracts are equivalent. A changed
+-- contract needs its own projections before it can expose those rows.
+makeRefinedFunctionValue
+  :: InterpretedValue
+  -> EvaluatedFunction
+  -> EvaluatedFunction
+  -> InterpretedValue
+makeRefinedFunctionValue source original signature
+  | equivalent = withDependentSumView source (preserveNamedView projected)
+  | otherwise = refined
+  where
+    equivalent =
+      same (functionDomain original) (functionDomain signature)
+        && same (functionCodomain original) (functionCodomain signature)
+    same left right = valuesProveEqual left right
+    implementationSource sourceDefinition
+      | equivalent = sourceDefinition
+      | otherwise = specifyFunctionSource
+          sourceDefinition (functionSignatureSource signature)
+    refined = (makeFunctionValue signature
+      { functionSource = implementationSource <$> functionSource original
+      , functionInvoke = functionInvoke original
+      }) { interpretedScopeProtection = interpretedScopeProtection source }
+    projected = case interpretedCoalizedMapView source of
+      Just view -> attachCoalizedMapView view refined
+      Nothing -> refined
+    preserveNamedView value =
+      value { interpretedNamedMapView = interpretedNamedMapView source }
+
+retainedFunctionSource :: EvaluatedFunction -> FunctionSource
+retainedFunctionSource function =
+  maybe (functionSignatureSource function) id (functionSource function)
 
 -- | Add a declaration's callable syntax without rebuilding the function.
 -- Reconstructing through 'makeFunctionValue' would discard auxiliary runtime
 -- capabilities such as dependent-sum, map, and specification evidence views.
 withFunctionSyntax
-  :: FunctionSyntax InterpretedValue
+  :: EvaluatedStringTemplate
   -> InterpretedValue
   -> InterpretedValue
 withFunctionSyntax evaluated value =
@@ -507,38 +584,28 @@ withFunctionSyntax evaluated value =
       }
     _ -> value
 
-makeFunctionBodyValue :: EvaluatedFunctionBody -> InterpretedValue
-makeFunctionBodyValue body@(EvaluatedRuntimeFunctionBody _ implementation) =
-    bodyValue (FunctionForm implementation)
+makeFunctionBodyValue :: EvaluatedFunction -> InterpretedValue
+makeFunctionBodyValue implementation =
+  (makeInterpretedValue
+    (primitiveDatraType (SyntaxPrimitive FunctionBodyAST))
+    (FunctionForm implementation)
+    NoInsertion
+    emptyInterpretedMap
+    (SingletonAtlasMapFederation emptyInterpretedMap)
+    TotalInterpretedMap
+    IndeterminateInterpretedMapLength
+    (FunctionBodySemantics source))
+    { interpretedValuePresentation = ASTPresentation <$> functionSourcePresentation source }
   where
-    bodyValue form = maybe id
-      (withValuePresentation . ASTPresentation)
-      (functionSourcePresentation source)
-      (makeInterpretedValue
-        (primitiveDatraType (SyntaxPrimitive FunctionBodyAST))
-        form
-        NoInsertion
-        emptyInterpretedMap
-        (SingletonAtlasMapFederation emptyInterpretedMap)
-        TotalInterpretedMap
-        IndeterminateInterpretedMapLength
-        (FunctionBodySemantics source))
-    source = functionBodySource body
+    source = retainedFunctionSource implementation
 
-functionBodySource :: EvaluatedFunctionBody -> FunctionSource
-functionBodySource (EvaluatedRuntimeFunctionBody source _) = source
-
-interpretedFunctionBody :: InterpretedValue -> Maybe EvaluatedFunctionBody
+interpretedFunctionBody :: InterpretedValue -> Maybe EvaluatedFunction
 interpretedFunctionBody value = case interpretedForm value of
   FunctionForm function -> case datraTypeFamily
       (interpretedDatraType value) of
     PrimitiveTypeFamily (SyntaxPrimitive FunctionBodyAST) ->
-      Just (EvaluatedRuntimeFunctionBody source function)
+      Just function
     _ -> Nothing
-    where
-      source = case functionSource function of
-        Just implementationSource -> implementationSource
-        Nothing -> functionSignatureSource function
   DependentArgumentTypeForm identifier ->
     interpretedFunctionBody (evaluatedIdentifierUnderlying identifier)
   AssignmentForm specification ->
@@ -548,7 +615,19 @@ interpretedFunctionBody value = case interpretedForm value of
   _ -> Nothing
 
 makeExpressionBlockValue :: ExpressionBlock -> InterpretedValue
-makeExpressionBlockValue block = makeInterpretedValue
+makeExpressionBlockValue block = makeEvaluatedExpressionBlockValue
+  (EvaluatedExpressionBlock block [] [])
+
+-- | The structural block can be rendered independently of the ordinary
+-- evaluated declarations retained by a live closure.
+data EvaluatedExpressionBlock = EvaluatedExpressionBlock
+  { evaluatedExpressionBlockSource :: ExpressionBlock
+  , evaluatedExpressionBlockInputs :: [ScopedDependentDeclaration]
+  , evaluatedExpressionBlockProviders :: [OpenedDeclarationProvider]
+  }
+
+makeEvaluatedExpressionBlockValue :: EvaluatedExpressionBlock -> InterpretedValue
+makeEvaluatedExpressionBlockValue block = makeInterpretedValue
   expressionBlockDatraType
   (ExpressionBlockForm block)
   NoInsertion
@@ -556,7 +635,21 @@ makeExpressionBlockValue block = makeInterpretedValue
   (SingletonAtlasMapFederation emptyInterpretedMap)
   TotalInterpretedMap
   DefinedInterpretedMapLength
-  (ExpressionBlockSemantics block)
+  (ExpressionBlockSemantics
+    (evaluatedExpressionBlockSource block)
+    equalityInputs)
+  where
+    equalityInputs
+      | null (evaluatedExpressionBlockProviders block) =
+          traverse inputSemantics (evaluatedExpressionBlockInputs block)
+      | otherwise = Nothing
+    inputSemantics scoped = do
+      let binding = scopedDeclarationBinding scoped
+      name <- literalIdentifierName (dependentDeclarationBindingHead binding)
+      case dependentDeclarationBindingImplementation binding of
+        EvaluatedDependentDeclarationImplementation (InterpretedDependentDeclarationValue value) ->
+          Just (name, dependentDeclarationBindingModifiers binding, interpretedStoredSemantics value)
+        _ -> Nothing
 
 -- | The Datra value denoting the family of all closed expression blocks.
 -- Source spelling is supplied only when the ordinary @_ExpressionBlock@
@@ -572,7 +665,7 @@ expressionBlockTypeValue = makeInterpretedValue
   DefinedInterpretedMapLength
   ExpressionBlockTypeSemantics
 
-interpretedExpressionBlock :: InterpretedValue -> Maybe ExpressionBlock
+interpretedExpressionBlock :: InterpretedValue -> Maybe EvaluatedExpressionBlock
 interpretedExpressionBlock value = case interpretedForm value of
   ExpressionBlockForm block -> Just block
   DependentArgumentTypeForm identifier ->
@@ -611,7 +704,7 @@ nativeDependentDeclarationBranchSemantics
 nativeDependentDeclarationBranchSemantics hook branch =
   NativeDependentDeclarationBranchSemantics hook template captures
   where
-    template = map segment
+    template = foldr ((:) . segment) []
       (evaluatedStringTemplateSegments
         (evaluatedDependentDeclarationBranchTemplate branch))
     segment value = case value of
@@ -690,7 +783,7 @@ data ValueForm
   = NeverForm
   | PrimitiveTypeForm PrimitiveType
   | FunctionForm EvaluatedFunction
-  | ExpressionBlockForm ExpressionBlock
+  | ExpressionBlockForm EvaluatedExpressionBlock
   | ExpressionBlockTypeForm
   | ExplicitForm EvaluatedExplicit
   | IntegerForm Integer
@@ -718,7 +811,6 @@ data ValueForm
   | SpecificationForm EvaluatedSpecification
   | AssignmentForm EvaluatedSpecification
   | DependentArgumentTypeForm EvaluatedDependentArgumentType
-  | IdentifierStringProjectionForm EvaluatedDependentArgumentType
   | DependentSumForm EvaluatedDependentSum
   | CoalizationForm InterpretedValue
   | SequentialMapForm
@@ -765,9 +857,44 @@ data PreparedDependentSlot = PreparedDependentSlot
   , preparedDependentSlotPositionalDomain :: InterpretedValue
   }
 
+data PreparedDependentDeclaration = PreparedDependentDeclaration
+  { preparedDeclarationCaptures :: [PreparedDependentSlot]
+  , preparedDeclarationTemplate :: EvaluatedStringTemplate
+  }
+
+type DeclarationNameSelector = String
+  -> Either InterpretingError (Maybe (PreparedDependentDeclaration, [InterpretedValue]))
+
+-- | Projections and the name inverse share the prepared branches. A
+-- descriptor can demand the branches without demanding their name images.
+data DeclarationNameEvidence = DeclarationNameEvidence
+  { declarationNameSelector :: DeclarationNameSelector
+  , declarationPreparedBranches :: Either InterpretingError [PreparedDependentDeclaration]
+  }
+
 data EvaluatedDependentDeclarationImplementation
   = InterpretedDependentDeclarationValue InterpretedValue
   | NativeDependentDeclarationHook NativeDeclarationHook
+
+-- | All accepted spellings address the same generic witness. The
+-- representative labels the completed slot and belongs to the image.
+data GenericNameFamily = GenericNameFamily
+  { genericNameRepresentative :: String
+  , genericNameFederation :: InterpretedValue
+  , genericNameImage :: StringImage ()
+  }
+
+genericNameMember :: String -> GenericNameFamily -> Bool
+genericNameMember name family = case selectStringImageMember (genericNameImage family) name of
+  DecisionProved () -> True
+  _ -> False
+
+genericNameIsPrivate :: GenericNameFamily -> Bool
+genericNameIsPrivate family = case finiteStringImageKeys image of
+  Just members -> all isPrivateIdentifier members
+  Nothing -> isPrivateIdentifier (stringImagePrefix image)
+  where
+    image = genericNameImage family
 
 type EvaluatedDependentDeclaration =
   DependentDeclaration Expression EvaluatedDependentDeclarationImplementation
@@ -790,13 +917,116 @@ data DependentDeclarationBranchApplication
       [PreparedDependentSlot]
       NativeDeclarationHook
 
--- | The complete declarations exported by a value. The delayed projection
--- keeps declaration implementations lazy while retaining heads which cannot
--- be represented by concrete named-map members, including syntax templates.
--- Scope layers and import policy remain application-layer concerns.
+-- | A scope owns the declaration layers and runtime authority active at one
+-- lexical point. Syntax visibility uses the same layers.
+data Scope = Scope
+  { scopeDependentDeclarationLayers :: [DependentDeclarationLayer]
+  , scopeRetainedDeclarationProviders :: [OpenedDeclarationProvider]
+  , scopeContextualLevels :: ScopeContextualLevels
+  , scopeActivation :: ScopeActivation
+  , scopeNextDeclarationSlot :: Natural
+  , scopeHandoff :: Maybe ScopeHandoff
+  }
+
+data ScopeHandoff = ScopeHandoff
+  { scopeHandoffReceiver :: ScopeActivation
+  , scopeHandoffPolicyDecision
+      :: ScopeProtectionPolicy -> ScopeHandoffDecision
+  }
+
+newtype ContextualLevel = ContextualLevel
+  { contextualLevelValue
+      :: Either InterpretingError InterpretedValue
+  }
+
+data ScopeContextualLevels = ScopeContextualLevels
+  [ContextualLevel]
+  [ContextualLevel]
+
+-- | Source and evaluator-created declarations differ only in how their
+-- selected implementation is materialized. A source declaration permanently
+-- retains its expression; evaluation never overwrites it with a cached value.
+data DependentDeclarationImplementation
+  = SourceDependentDeclarationImplementation Expression
+  | EvaluatedDependentDeclarationImplementation
+      EvaluatedDependentDeclarationImplementation
+  | DeclarationCaptureParameter
+  | BoundDeclarationSyntax Scope Expression
+  | BoundGenericWitness GenericNameFamily InterpretedValue
+
+-- | The head, modifiers, and implementation carried by a declaration.
+data DependentDeclarationBinding = DependentDeclarationBinding
+  { dependentDeclarationBindingHead :: IdentifierExpression Expression
+  , dependentDeclarationBindingModifiers :: [DeclarationModifier]
+  , dependentDeclarationBindingImplementation
+      :: DependentDeclarationImplementation
+  }
+
+-- | A slot allocated in the owner's lexical activation.
+data DeclarationOccurrence = DeclarationOccurrence DynamicScopeLabel Natural
+  deriving (Eq)
+
+-- | A declaration occurrence closes one binding over the ordinary and family
+-- scopes at its lexical position. There are no runtime-singleton or projected
+-- namespace constructors.
+data ScopedDependentDeclaration = ScopedDependentDeclaration
+  { scopedDeclarationOccurrence :: DeclarationOccurrence
+  , scopedDeclarationCapturedScope :: Scope
+  , scopedDeclarationFamilyCapturedScope :: Scope
+  , scopedDeclarationBinding :: DependentDeclarationBinding
+  }
+
+data DeclarationLayerImportPolicy
+  = LocalDeclarationLayer
+  | PreferentialImport
+  | StrictImport
+  deriving (Eq)
+
+-- | Identity for a scope-owned declaration slot. Reinstalling the same slot
+-- replaces its previous layer before ordinary lookup; user-authored layers
+-- have no identity and remain subject to normal shadowing validation.
+data DeclarationLayerIdentity
+  = ContextualDeclarationLayer ContextualRole
+  deriving (Eq)
+
+data DependentDeclarationLayer = DependentDeclarationLayer
+  { dependentDeclarationLayerImportPolicy :: DeclarationLayerImportPolicy
+  , dependentDeclarationLayerIdentity :: Maybe DeclarationLayerIdentity
+  , dependentDeclarationLayerProvider :: Maybe EvaluationIdentity
+  , dependentDeclarationLayerGroup :: DeclarationGroup
+  }
+
+data OpenedDeclarationProvider = OpenedDeclarationProvider
+  { openedDeclarationProviderIdentity :: EvaluationIdentity
+  , openedDeclarationProviderGroup :: DeclarationGroup
+  }
+
+-- | Admission proves disjointness for this group and retains each member's
+-- inverse. Published or assembled groups remain unchecked until admitted.
+data DeclarationGroup
+  = UncheckedDeclarations [ScopedDependentDeclaration]
+  | AdmittedDeclarations [(ScopedDependentDeclaration, DeclarationNameEvidence)]
+
+declarationGroupMembers :: DeclarationGroup -> [ScopedDependentDeclaration]
+declarationGroupMembers group = case group of
+  UncheckedDeclarations declarations -> declarations
+  AdmittedDeclarations declarations -> map fst declarations
+
+declarationGroupEntries
+  :: DeclarationGroup -> [(ScopedDependentDeclaration, Maybe DeclarationNameEvidence)]
+declarationGroupEntries group = case group of
+  UncheckedDeclarations declarations -> map (, Nothing) declarations
+  AdmittedDeclarations declarations -> map (fmap Just) declarations
+
+dependentDeclarationLayerMembers :: DependentDeclarationLayer -> [ScopedDependentDeclaration]
+dependentDeclarationLayerMembers = declarationGroupMembers . dependentDeclarationLayerGroup
+
+-- | The complete declarations exported by a value. Each entry retains its
+-- lexical owner and written head. The optional named view handles explicit
+-- value projection independently of opening the family.
 data DependentDeclarationFamily = DependentDeclarationFamily
   { dependentDeclarationFamilyDeclarations
-      :: () -> Either InterpretingError [EvaluatedDependentDeclaration]
+      :: DeclarationGroup
   , dependentDeclarationFamilyNamedView :: Maybe NamedMapView
   }
 
@@ -810,18 +1040,25 @@ data NamedMapOrdinalProjection = NamedMapOrdinalProjection
       :: Ordinal -> Either InterpretingError (Maybe NamedMember)
   }
 
+-- | A declaration may have a collection of descriptors even when it has no
+-- concrete ordinal namespace. Keep the explanation lazy until ordinal
+-- access asks for it.
+data NamedMapOrdinalAvailability
+  = NamedMapOrdinalAvailable NamedMapOrdinalProjection
+  | NamedMapOrdinalUnavailable InterpretingError
+
 -- | Direct name projection is available independently of ordinal traversal.
 -- Some namespaces, notably syntax-category declaration families, can decode a
 -- concrete name without possessing a canonical enumeration of every name.
 data NamedMapProjection = NamedMapProjection
   { namedProjectionCollection
       :: Either InterpretingError NamedMapOrdinalProjection
-  , namedProjectionOrdinal
-      :: Either InterpretingError NamedMapOrdinalProjection
-  , namedProjectionMemberByName
-      :: String -> Either InterpretingError (Maybe NamedMember)
-  , namedProjectionContainsName
-      :: String -> Either InterpretingError Bool
+  , namedProjectionOrdinalAvailability
+      :: Either InterpretingError NamedMapOrdinalAvailability
+  -- The outer result establishes membership. Resolve the selected member's
+  -- value only after conflicting providers have been ruled out.
+  , namedProjectionSelectMember
+      :: String -> Either InterpretingError (Maybe (Either InterpretingError NamedMember))
   }
 
 newtype NamedMapView = NamedMapView
@@ -835,7 +1072,6 @@ interpretedSimpleIdentifierName :: InterpretedValue -> Maybe String
 interpretedSimpleIdentifierName value =
   case interpretedForm value of
     DependentArgumentTypeForm identifier -> dependencyName identifier
-    IdentifierStringProjectionForm identifier -> dependencyName identifier
     AssignmentForm specification ->
       interpretedSimpleIdentifierName (evaluatedSpecificationTarget specification)
     SpecificationForm specification ->
@@ -856,14 +1092,12 @@ namedMapView
   :: Ordinal
   -> (Ordinal -> Either InterpretingError (Maybe NamedMember))
   -> (String -> Either InterpretingError (Maybe NamedMember))
-  -> (String -> Either InterpretingError Bool)
   -> NamedMapView
-namedMapView orderType memberAt memberByName containsName =
+namedMapView orderType memberAt memberByName =
   NamedMapView (NamedMapProjection
     (Right ordinalProjection)
-    (Right (NamedMapOrdinalProjection orderType memberAt))
-    memberByName
-    containsName)
+    (Right (NamedMapOrdinalAvailable ordinalProjection))
+    (fmap (fmap Right) . memberByName))
   where
     ordinalProjection = NamedMapOrdinalProjection orderType memberAt
 
@@ -893,38 +1127,40 @@ namedMapOrdinalMemberAt view position = do
   ordinalProjection <- namedProjectionOrdinal (namedMapProjection view)
   namedOrdinalProjectionMemberAt ordinalProjection position
 
+namedProjectionOrdinal
+  :: NamedMapProjection -> Either InterpretingError NamedMapOrdinalProjection
+namedProjectionOrdinal view = namedProjectionOrdinalAvailability view >>= requireNamedOrdinalProjection
+
+requireNamedOrdinalProjection
+  :: NamedMapOrdinalAvailability -> Either InterpretingError NamedMapOrdinalProjection
+requireNamedOrdinalProjection availability = case availability of
+  NamedMapOrdinalAvailable projection -> Right projection
+  NamedMapOrdinalUnavailable failure -> Left failure
+
 namedMapMemberByName
   :: NamedMapView
   -> String
   -> Either InterpretingError (Maybe NamedMember)
-namedMapMemberByName = namedProjectionMemberByName . namedMapProjection
+namedMapMemberByName view name = selectNamedMapMember view name >>= sequence
 
-namedMapContainsName
+selectNamedMapMember
   :: NamedMapView
   -> String
-  -> Either InterpretingError Bool
-namedMapContainsName = namedProjectionContainsName . namedMapProjection
+  -> Either InterpretingError (Maybe (Either InterpretingError NamedMember))
+selectNamedMapMember = namedProjectionSelectMember . namedMapProjection
 
 namedMapViewForValue :: InterpretedValue -> Maybe NamedMapView
 namedMapViewForValue value =
   case interpretedNamedMapView value of
     Just view -> Just view
     Nothing -> case interpretedSimpleIdentifierName value of
-      Just name -> Just (NamedMapView (NamedMapProjection
-        (Right singletonProjection)
-        (Right (NamedMapOrdinalProjection
-          (finiteOrdinal 1)
-          (\position -> Right
-            (if position == finiteOrdinal 0 then Just member else Nothing))))
-        (\candidate -> Right
-          (if candidate == name then Just member else Nothing))
-        (\candidate -> Right (candidate == name))))
+      Just name -> Just (namedMapView (finiteOrdinal 1) memberAt memberByName)
         where
           member = NamedMember name value
-          singletonProjection = NamedMapOrdinalProjection
-            (finiteOrdinal 1)
-            (\position -> Right
-              (if position == finiteOrdinal 0 then Just member else Nothing))
+          memberAt position =
+            Right (if position == finiteOrdinal 0 then Just member else Nothing)
+          memberByName candidate =
+            Right (if candidate == name then Just member else Nothing)
       Nothing -> Nothing
 
 appendNamedMapViews :: NamedMapView -> NamedMapView -> NamedMapView
@@ -937,69 +1173,74 @@ appendNamedMapProjections
   -> NamedMapProjection
   -> NamedMapProjection
 appendNamedMapProjections left right = NamedMapProjection
-  (appendOrdinalProjections
+  (appendNamedMapOrdinals
     <$> namedProjectionCollection left
     <*> namedProjectionCollection right)
-  (appendOrdinalProjections
-    <$> namedProjectionOrdinal left
-    <*> namedProjectionOrdinal right)
-  memberByName
-  (\name -> (||)
-    <$> namedProjectionContainsName left name
-    <*> namedProjectionContainsName right name)
+  (appendNamedMapOrdinalAvailability
+    (namedProjectionOrdinalAvailability left)
+    (namedProjectionOrdinalAvailability right))
+  selectMember
   where
-    appendOrdinalProjections leftOrdinal rightOrdinal =
-      NamedMapOrdinalProjection
-        (addOrdinals leftOrder
-          (namedOrdinalProjectionOrderType rightOrdinal))
-        memberAt
-      where
-        leftOrder = namedOrdinalProjectionOrderType leftOrdinal
-        memberAt position
-          | position `ordinalLT` leftOrder =
-              namedOrdinalProjectionMemberAt leftOrdinal position
-          | otherwise = case subtractOrdinal leftOrder position of
-              Just relative ->
-                namedOrdinalProjectionMemberAt rightOrdinal relative
-              Nothing -> Right Nothing
-    memberByName name = do
-      leftMember <- namedProjectionMemberByName left name
-      rightMember <- namedProjectionMemberByName right name
+    selectMember name = do
+      leftMember <- namedProjectionSelectMember left name
+      rightMember <- namedProjectionSelectMember right name
       case (leftMember, rightMember) of
         (Nothing, member) -> Right member
         (member, Nothing) -> Right member
         (Just _, Just _) ->
-          Left (NamedAccessFailed (NamedFieldAmbiguous name))
+          Left (OverlappingNames (NameOverlap (Just name) Nothing))
+
+appendNamedMapOrdinals :: NamedMapOrdinalProjection -> NamedMapOrdinalProjection -> NamedMapOrdinalProjection
+appendNamedMapOrdinals left right = NamedMapOrdinalProjection
+  (addOrdinals leftOrder (namedOrdinalProjectionOrderType right)) memberAt
+  where
+    leftOrder = namedOrdinalProjectionOrderType left
+    memberAt position
+      | position `ordinalLT` leftOrder = namedOrdinalProjectionMemberAt left position
+      | otherwise = case subtractOrdinal leftOrder position of
+          Just relative -> namedOrdinalProjectionMemberAt right relative
+          Nothing -> Right Nothing
+
+appendNamedMapOrdinalAvailability
+  :: Either InterpretingError NamedMapOrdinalAvailability
+  -> Either InterpretingError NamedMapOrdinalAvailability
+  -> Either InterpretingError NamedMapOrdinalAvailability
+appendNamedMapOrdinalAvailability left right = do
+  available <- left
+  case available of
+    NamedMapOrdinalUnavailable _ -> pure available
+    NamedMapOrdinalAvailable leftProjection -> do
+      next <- right
+      case next of
+        NamedMapOrdinalUnavailable _ -> pure next
+        NamedMapOrdinalAvailable rightProjection ->
+          pure (NamedMapOrdinalAvailable (appendNamedMapOrdinals leftProjection rightProjection))
 
 -- | Materialize the collection projection of a named namespace as an
 -- ordinary Atlas-map shell. This projection is the finite declaration
 -- manifest when the concrete namespace itself cannot be enumerated.
 coalizeNamedMapView :: NamedMapView -> Either InterpretingError InterpretedValue
-coalizeNamedMapView = coalizeNamedProjection namedProjectionCollection
+coalizeNamedMapView view =
+  coalizeOrdinalProjection view <$> namedProjectionCollection (namedMapProjection view)
 
--- | Materialize the concrete ordinal namespace. Generic map views use this
--- projection whenever the declaration family has an ordinal carrier; the
--- collection manifest remains independently attached for syntax and module
--- discovery.
-coalizeNamedOrdinalMapView
-  :: NamedMapView
-  -> Either InterpretingError InterpretedValue
-coalizeNamedOrdinalMapView = coalizeNamedProjection namedProjectionOrdinal
+-- | Generic maps use the ordinal namespace when it exists. The attached
+-- collection remains independently available for syntax and module discovery.
+coalizePreferredNamedMapView :: NamedMapView -> Either InterpretingError InterpretedValue
+coalizePreferredNamedMapView view = do
+  ordinal <- namedProjectionOrdinalAvailability (namedMapProjection view)
+  case ordinal of
+    NamedMapOrdinalAvailable projection -> pure (coalizeOrdinalProjection view projection)
+    NamedMapOrdinalUnavailable _ -> coalizeNamedMapView view
 
-coalizeNamedProjection
-  :: (NamedMapProjection
-      -> Either InterpretingError NamedMapOrdinalProjection)
-  -> NamedMapView
-  -> Either InterpretingError InterpretedValue
-coalizeNamedProjection selectProjection view = do
-  source <- selectProjection (namedMapProjection view)
+coalizeOrdinalProjection :: NamedMapView -> NamedMapOrdinalProjection -> InterpretedValue
+coalizeOrdinalProjection view source =
   let normalized = foliageOrdinalProjection source
       shellOrderType = namedOrdinalProjectionOrderType normalized
-  pure (withNamedMapView view
+  in withNamedMapView view
     (makeCheckedLazyMapValue
       shellOrderType
       (fmap (fmap namedMemberValue)
-        . namedOrdinalProjectionMemberAt normalized)))
+        . namedOrdinalProjectionMemberAt normalized))
 
 -- | Collections use natural positions even when their source namespace is a
 -- transfinite ordinal sum. The ordinal projection remains available for
@@ -1022,22 +1263,31 @@ foliageOrdinalProjection source =
           namedOrdinalProjectionMemberAt source sourcePosition
         Nothing -> Right Nothing
 
--- | Compatibility name for the number of Atlas pages represented by a map.
--- This is distinct from the final page's possibly-transfinite order type.
-interpretedMapCardinality :: InterpretedMap -> Natural
-interpretedMapCardinality = interpretedMapPageCardinality
-
 -- | The evaluated, non-total holes retained by a string template. Total
 -- interpolations are folded into adjacent literal chunks before this plan is
 -- attached, so every capture here participates in lookup enumeration.
-newtype EvaluatedStringTemplate = EvaluatedStringTemplate
+data EvaluatedStringTemplate = EvaluatedStringTemplate
   (NonEmpty EvaluatedStringTemplateSegment)
+  (Maybe PreparedTemplateNames)
+
+data PreparedTemplateNames = PreparedTemplateNames
+  { preparedTemplateNameImage :: StringImage [InterpretedValue]
+  , preparedTemplateNamePositions
+      :: Maybe (String -> Either InterpretingError (Decision (Ordinal, [InterpretedValue])))
+  }
 
 evaluatedStringTemplateSegments
   :: EvaluatedStringTemplate
-  -> [EvaluatedStringTemplateSegment]
-evaluatedStringTemplateSegments (EvaluatedStringTemplate segments) =
-  NonEmpty.toList segments
+  -> NonEmpty EvaluatedStringTemplateSegment
+evaluatedStringTemplateSegments (EvaluatedStringTemplate segments _) =
+  segments
+
+evaluatedTemplateNames :: EvaluatedStringTemplate -> Maybe PreparedTemplateNames
+evaluatedTemplateNames (EvaluatedStringTemplate _ names) = names
+
+withPreparedTemplateNames :: PreparedTemplateNames -> EvaluatedStringTemplate -> EvaluatedStringTemplate
+withPreparedTemplateNames names (EvaluatedStringTemplate segments _) =
+  EvaluatedStringTemplate segments (Just names)
 
 data EvaluatedStringTemplateSegment
   = EvaluatedStringTemplateLiteral String
@@ -1054,7 +1304,7 @@ makeEvaluatedStringTemplate
   -> EvaluatedStringTemplate
 makeEvaluatedStringTemplate (first NonEmpty.:| remaining) =
   EvaluatedStringTemplate
-    (foldl appendOne (first NonEmpty.:| []) remaining)
+    (foldl appendOne (first NonEmpty.:| []) remaining) Nothing
   where
     appendOne segments (EvaluatedStringTemplateLiteral literal) =
       case NonEmpty.reverse segments of
@@ -1077,9 +1327,9 @@ data InterpretedAtlasMapFederationPrimitive
   | ValuedNaturalRangeAtlasMapFederation EvaluatedValuedNaturalRange
   | IntegerRangeAtlasMapFederation EvaluatedIntegerRange
   | ValuedIntegerRangeAtlasMapFederation EvaluatedValuedIntegerRange
+  | StringTemplateAtlasMapFederation
   | EitherAtlasMapFederation EvaluatedEither
   | DependentArgumentTypeAtlasMapFederation EvaluatedDependentArgumentType
-  | IdentifierStringProjectionAtlasMapFederation EvaluatedDependentArgumentType
 
 type InterpretedAtlasMapFederation =
   AtlasMapFederationExpression
@@ -1100,7 +1350,7 @@ data InterpretedValue = InterpretedValue
   , interpretedDependentSumView :: Maybe EvaluatedDependentSum
   , interpretedSpecificationTargetEvidence :: Maybe InterpretedValue
   , interpretedOrderedAtlasMapView
-      :: Maybe (OrdinalOrderedValues InterpretedValue)
+      :: Maybe (OrdinalOrderedValues (Either InterpretingError InterpretedValue))
   , interpretedCoalizedMapView :: Maybe CoalizedMapView
   , interpretedStringTemplate :: Maybe EvaluatedStringTemplate
   , interpretedIdentifierExpression :: Maybe EvaluatedIdentifierExpression
@@ -1111,15 +1361,31 @@ data InterpretedValue = InterpretedValue
       :: Maybe DependentDeclarationBranchApplication
   }
 
-newtype EvaluationIdentity = EvaluationIdentity [Natural]
+data EvaluationOrigin
+  = StandaloneEvaluation
+  | HostEvaluation
+  | ModuleEvaluation FilePath
+  | RewriteEvaluation EvaluationIdentity
+  deriving (Eq, Ord, Show)
+
+data EvaluationIdentity = EvaluationIdentity EvaluationOrigin [Natural]
   deriving (Eq, Ord, Show)
 
 rootEvaluationIdentity :: EvaluationIdentity
-rootEvaluationIdentity = EvaluationIdentity []
+rootEvaluationIdentity = EvaluationIdentity StandaloneEvaluation []
+
+hostEvaluationIdentity :: EvaluationIdentity
+hostEvaluationIdentity = EvaluationIdentity HostEvaluation []
+
+moduleEvaluationIdentity :: FilePath -> EvaluationIdentity
+moduleEvaluationIdentity path = EvaluationIdentity (ModuleEvaluation path) []
+
+rewriteEvaluationIdentity :: EvaluationIdentity -> EvaluationIdentity
+rewriteEvaluationIdentity identity = EvaluationIdentity (RewriteEvaluation identity) []
 
 childEvaluationIdentity :: Natural -> EvaluationIdentity -> EvaluationIdentity
-childEvaluationIdentity child (EvaluationIdentity ancestry) =
-  EvaluationIdentity (ancestry <> [child])
+childEvaluationIdentity child (EvaluationIdentity owner ancestry) =
+  EvaluationIdentity owner (ancestry <> [child])
 
 newtype DynamicScopeLabel = DynamicScopeLabel EvaluationIdentity
   deriving (Eq, Ord, Show)
@@ -1282,7 +1548,7 @@ makeSingletonInterpretedValue
   -> ValueSemantics
   -> InterpretedValue
 makeSingletonInterpretedValue datraType form capability valueMap totality =
-  withOrderedAtlasMapValues (interpretedMapFinalValues valueMap)
+  withOrderedAtlasMapView
     . makeInterpretedValue
       datraType
       form
@@ -1345,7 +1611,7 @@ dependentSumElementType value =
           _ -> Nothing
   where
     commonElementType (Just left) (Just right)
-      | interpretedSemanticResult left == interpretedSemanticResult right =
+      | valuesProveEqual left right =
           Just left
     commonElementType _ _ = Nothing
     commonElementTypes [] = Nothing
@@ -1417,7 +1683,7 @@ finiteDependentSumView value =
     splitLast [] = Nothing
     splitLast members = Just (init members, last members)
     sameElementType left right =
-      interpretedSemanticResult left == interpretedSemanticResult right
+      valuesProveEqual left right
 
 -- | Retain the target established by successful specification without
 -- replacing the source's runtime representation. Evaluation paths that need
@@ -1442,7 +1708,7 @@ withDependentSumView view value =
 -- positions may be used as generic witnesses.
 orderedAtlasMapView
   :: InterpretedValue
-  -> Maybe (OrdinalOrderedValues InterpretedValue)
+  -> Maybe (OrdinalOrderedValues (Either InterpretingError InterpretedValue))
 orderedAtlasMapView = interpretedOrderedAtlasMapView
 
 -- | Expose the value's own final-page ordering as a semantic ordered-map
@@ -1450,14 +1716,17 @@ orderedAtlasMapView = interpretedOrderedAtlasMapView
 withOrderedAtlasMapView :: InterpretedValue -> InterpretedValue
 withOrderedAtlasMapView value =
   withOrderedAtlasMapValues
-    (interpretedMapFinalValues (interpretedMap value))
+    (OrdinalOrderedValues (interpretedMapFinalOrderType valueMap)
+      (sequence . interpretedMapValueAtChecked valueMap))
     value
+  where
+    valueMap = interpretedMap value
 
 -- | Attach an explicitly constructed semantic ordering. Range adapters use
 -- this when their erased insertion coordinates differ from their Datra
 -- witness values, as for descending integer ranges.
 withOrderedAtlasMapValues
-  :: OrdinalOrderedValues InterpretedValue
+  :: OrdinalOrderedValues (Either InterpretingError InterpretedValue)
   -> InterpretedValue
   -> InterpretedValue
 withOrderedAtlasMapValues values value =
@@ -1476,17 +1745,23 @@ data CoalizedMapView = CoalizedMapView
 -- coalized view: direct access keeps the source ordinal indexing, while
 -- consumers that enumerate use the attached foliage traversal.
 withCoalizedMapView :: InterpretedValue -> InterpretedValue -> InterpretedValue
-withCoalizedMapView view value = value
+withCoalizedMapView view =
+  attachCoalizedMapView (CoalizedMapView
+    view
+    (foliageMap (interpretedMapFinalOrderType (interpretedMap view))))
+
+attachCoalizedMapView :: CoalizedMapView -> InterpretedValue -> InterpretedValue
+attachCoalizedMapView projection value = value
   { interpretedInsertionCapability = interpretedInsertionCapability view
   , interpretedMap = interpretedMap view
   , interpretedAtlasMapFederation = interpretedAtlasMapFederation view
   , interpretedTotalAtlasMap = interpretedTotalAtlasMap view
   , interpretedOrderedAtlasMapView = orderedAtlasMapView view
   , interpretedNamedMapView = interpretedNamedMapView view
-  , interpretedCoalizedMapView = Just (CoalizedMapView
-      view
-      (foliageMap (interpretedMapFinalOrderType (interpretedMap view))))
+  , interpretedCoalizedMapView = Just projection
   }
+  where
+    view = coalizedMapOrdinalValue projection
 
 -- | Attach source-independent structure to a dependent sum.  Constructors
 -- such as recursive lists use this instead of making later consumers infer a
@@ -1572,8 +1847,8 @@ makeCheckedLazyMapValue
   :: Ordinal
   -> (Ordinal -> Either InterpretingError (Maybe InterpretedValue))
   -> InterpretedValue
-makeCheckedLazyMapValue orderType valueAt =
-  withOrderedAtlasMapValues values
+makeCheckedLazyMapValue orderType produce =
+  withOrderedAtlasMapView
     (makeInterpretedValue
       structuralDatraType
       MapForm
@@ -1586,6 +1861,9 @@ makeCheckedLazyMapValue orderType valueAt =
   where
     values = OrdinalOrderedValues orderType
       (either (const Nothing) id . valueAt)
+    valueAt position
+      | position `ordinalLT` orderType = produce position
+      | otherwise = Right Nothing
     valueMap = InterpretedMap
         1
         values
@@ -1628,7 +1906,7 @@ coalizedMapResult value = do
   coalized <- interpretedCoalizedMapView value
   let valueMap = interpretedMap (coalizedMapOrdinalValue coalized)
   pure (CanonicalMap
-    (interpretedMapCardinality valueMap)
+    (interpretedMapPageCardinality valueMap)
     (componentsAt coalized valueMap 0))
 
 componentsAt
@@ -1729,7 +2007,6 @@ interpretedValueKind value
     SpecificationForm _ -> SpecificationValueKind
     AssignmentForm _ -> SpecificationValueKind
     DependentArgumentTypeForm _ -> DependentArgumentTypeValueKind
-    IdentifierStringProjectionForm _ -> DependentArgumentTypeValueKind
     DependentSumForm _ -> MapValueKind
     CoalizationForm _ -> MapValueKind
     SequentialMapForm -> MapValueKind

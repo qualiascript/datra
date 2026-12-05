@@ -3,12 +3,13 @@
 
 module Parsing
   ( parseSourceExpression
-  , expressionParser
   , parseDatraRawLocatedWithSourceName
   ) where
 
 import Control.Applicative (empty, optional, some, (<|>))
 import Control.Monad (guard, void)
+import Control.Monad.Trans.Class (lift)
+import Control.Monad.Trans.Reader (ReaderT, ask, local, runReaderT)
 import Control.Monad.Combinators.Expr
   ( Operator (InfixL, InfixR, Postfix, Prefix)
   , makeExprParser
@@ -34,6 +35,7 @@ import DatraLanguage.AST
       , EllipsisLiteral
       , Exponentiation
       , ScopedExpression
+      , ProviderQualifiedExpression
       , MapAccess
       , MapConcatenation
       , MapExpansion
@@ -101,20 +103,18 @@ import DatraLanguage.Diagnostics.Application
   ( LiteralTemplateParseFailure
   , ParseFailure (DatraLiteralTemplateParseFailure, DatraSourceParseFailure)
   )
-import StringInterpolation.Matching (ExpressionParser (..))
 import StringParsing
   ( InterpolationParsers (..)
   , LiteralTemplateParsers (..)
   , literalTemplateToken
-  , standardStringToken
   , stringTemplateToken
   )
-import DatraTypes.FunctionType (resolveGenericFunctionTypes)
 import Text.Megaparsec
   ( Parsec
   , ErrorFancy (ErrorCustom)
   , ParseError (FancyError)
   , ParseErrorBundle (ParseErrorBundle)
+  , Pos
   , ShowErrorComponent (showErrorComponent)
   , anySingle
   , between
@@ -148,31 +148,26 @@ newtype SourceParserError = SourceLiteralTemplateFailure
 instance ShowErrorComponent SourceParserError where
   showErrorComponent = show
 
-type Parser = Parsec SourceParserError Text
+type TokenParser = Parsec SourceParserError Text
+type Parser = ReaderT (Maybe Pos) TokenParser
 
 -- | Parse exactly one declaration-independent source phrase.
 parseSourceExpression :: String -> Either ParseFailure Expression
 parseSourceExpression source =
-  resolveGenericFunctionTypes <$> Bifunctor.first
+  Bifunctor.first
     sourceParseFailure
     (runParser
-      (fullSpaceConsumer *> expression <* fullSpaceConsumer <* eof)
+      (runReaderT (fullSpaceConsumer *> expression <* fullSpaceConsumer <* eof) Nothing)
       mempty
       (Text.pack source))
-
-expressionParser :: ExpressionParser
-expressionParser = ExpressionParser
-  (either (const Nothing) Just . parseSourceExpression)
 
 parseDatraRawLocatedWithSourceName
   :: FilePath
   -> String
   -> Either ParseFailure (Located Expression)
-parseDatraRawLocatedWithSourceName resourceName source = do
-  Located sourceSpan expressionValue <-
-    Bifunctor.first sourceParseFailure (runParser
-      locatedRawResource resourceName (Text.pack source))
-  pure (Located sourceSpan (resolveGenericFunctionTypes expressionValue))
+parseDatraRawLocatedWithSourceName resourceName source =
+  Bifunctor.first sourceParseFailure (runParser
+    (runReaderT locatedRawResource Nothing) resourceName (Text.pack source))
 
 sourceParseFailure
   :: ParseErrorBundle Text SourceParserError
@@ -216,8 +211,7 @@ spanned parser = do
 rawResource :: Parser Expression
 rawResource = do
   fullSpaceConsumer
-  resource <- delimitedSequenceExpression <$>
-    elementsUntil (void (lookAhead eof))
+  resource <- delimitedSequenceExpression <$> elementsUntil
   fullSpaceConsumer
   eof
   pure resource
@@ -233,9 +227,9 @@ sourceAtomicExpressionToken = choice
   , sourceStringTemplateToken
   ]
 
-elementsUntil :: Parser () -> Parser [Expression]
-elementsUntil boundary = do
-  skipLeadingComments boundary
+elementsUntil :: Parser [Expression]
+elementsUntil = do
+  skipLeadingComments
   first <- optional expression
   case first of
     Nothing -> pure []
@@ -249,17 +243,17 @@ elementsUntil boundary = do
 
     semicolon entry = do
       _ <- operatorToken AST.SequentialOperator <* lineSpaceConsumer
-      (entry :) <$> elementsUntil boundary
+      (entry :) <$> elementsUntil
 
     comment entry = do
       _ <- try
         (horizontalSpaceConsumer <* lookAhead (char commentCharacter))
-      sourceComment boundary
+      sourceComment
       continue entry
 
     line entry = do
       logicalLineBreak
-      skipLeadingComments boundary
+      skipLeadingComments
       next <- optional expression
       case next of
         Nothing -> pure [entry]
@@ -271,27 +265,29 @@ elementsUntil boundary = do
           <> rawApplicationPhrase right
       )
 
-skipLeadingComments :: Parser () -> Parser ()
-skipLeadingComments boundary = do
+skipLeadingComments :: Parser ()
+skipLeadingComments = do
   next <- optional (try
-    (horizontalSpaceConsumer *> sourceComment boundary))
+    (horizontalSpaceConsumer *> sourceComment))
   case next of
     Nothing -> pure ()
     Just () -> do
       _ <- optional logicalLineBreak
-      skipLeadingComments boundary
+      skipLeadingComments
 
--- Comments are lexical layout. Their contents are consumed to the enclosing
--- line or expression boundary and never enter the syntax AST.
--- TODO: A line comment must ignore enclosing expression delimiters until the
--- physical line ends. Using @boundary@ here currently makes a @)@ inside the
--- comment terminate it early, leaving the rest of the commented source active.
-sourceComment :: Parser () -> Parser ()
-sourceComment boundary = do
+-- | A comment owns the rest of its line. A closing parenthesis is available
+-- to the enclosing parser when that same group opened on this line. Track
+-- the opener here because continued operators can consume physical newlines
+-- before an AST 'LineBreak' is produced.
+sourceComment :: Parser ()
+sourceComment = do
   _ <- char commentCharacter
-  _ <- manyTill anySingle
-    (lookAhead (void eol <|> boundary <|> eof))
-  pure ()
+  openingLine <- ask
+  line <- sourceLine <$> getSourcePos
+  let sameLineClose
+        | openingLine == Just line = void (sourceDelimiter CloseParenthesis)
+        | otherwise = empty
+  void (manyTill anySingle (lookAhead (void eol <|> sameLineClose <|> eof)))
 
 -- A newline is retained only while parsing map elements. Newlines after an
 -- infix operator are consumed by 'continuedOperator' before this parser sees
@@ -495,23 +491,17 @@ dependentArgumentSuffix = choice
 -- identifier's own value.
 identifierValueExpression :: Parser Expression
 identifierValueExpression = do
-  signature <- do
-    rawInput <- makeExprParser rangeExpression identifierValueOperatorTable
-    let input = rawInput
-    output <- optional
-      (continuedOperator AST.FunctionTypeOperator *> tightArrowExpressionWith
-        (makeExprParser rangeExpression identifierValueOperatorTable))
-    pure (maybe input (FunctionType input) output)
-  pure signature
+  input <- rangeExpression
+  output <- optional
+    (continuedOperator AST.FunctionTypeOperator *> tightArrowExpressionWith rangeExpression)
+  pure (maybe input (FunctionType input) output)
 
 -- The value following @:=@ additionally admits an unparenthesized federation.
 -- Type annotations keep the narrower grammar so @name : T | U@ continues to
 -- mean a federation whose first member is a named type.
 assignedValueExpression :: Parser Expression
 assignedValueExpression =
-  assignmentEitherExpressionWith
-    (tightArrowExpressionWith
-      (makeExprParser rangeExpression identifierValueOperatorTable))
+  assignmentEitherExpressionWith (tightArrowExpressionWith rangeExpression)
 
 -- Assignment has lower precedence than federation, except that a following
 -- identifier declaration starts the next federation member. Thus
@@ -590,7 +580,7 @@ term = do
       , trailingApplicationSkip
       , prefixedApplicationArgument
       , sourceAtomicExpressionToken
-      , try (notFollowedBy (char commentCharacter) *> symbolicSyntaxLiteral)
+      , symbolicSyntaxLiteral
       , identifierReference
       ])
 
@@ -633,10 +623,11 @@ genericIntroduction = do
     [ GenericProduct <$ operatorToken AST.GenericProductOperator
     , GenericSum <$ operatorToken AST.ExponentiationOperator
     ]
-  name <- identifierName
+  name <- try dependentArgumentName <|>
+    (IdentifierExpressionBody <$> sourceStringTemplateToken)
   optionalName <- maybe False (const True)
     <$> optional (operatorToken AST.OptionalOperator)
-  guard (not (optionalName && isPrivateIdentifier name))
+  guard (not (optionalName && privateDependentName name))
   bound <- maybe
     AnyType
     id
@@ -647,7 +638,7 @@ genericIntroduction = do
   pure (GenericIntroductionExpression
     GenericArgument
       { genericArgumentPolarity = polarity
-      , genericArgumentName = SimpleIdentifierString name
+      , genericArgumentName = name
       , genericArgumentOptional = optionalName
       , genericArgumentBound = bound
       })
@@ -666,6 +657,7 @@ genericIntroduction = do
 -- need to reserve compact core expressions explicitly.
 symbolicSyntaxLiteral :: Parser Expression
 symbolicSyntaxLiteral = try $ do
+  notFollowedBy (char commentCharacter)
   literal <- some (satisfy isSymbolicSourceCharacter)
   guard (all
     ((/= Just literal) . AST.operatorSourceSymbol)
@@ -690,7 +682,7 @@ argumentativeMap :: Parser Expression
 argumentativeMap = do
   members <- between (sourceDelimiter OpenBrace <* lineSpaceConsumer)
     (lineSpaceConsumer *> sourceDelimiter CloseBrace)
-    (elementsUntil (void (lookAhead (sourceDelimiter CloseBrace))))
+    (local (const Nothing) elementsUntil)
   pure (ArgumentativeMap members)
 
 rangeEndpointTerm :: Parser Expression
@@ -716,6 +708,10 @@ accessedTerm atom = do
     , do
         _ <- operatorToken AST.ScopeAccessOperator
         scopeAccessSuffix
+    , do
+        _ <- operatorToken AST.DeclarationProviderOperator
+        body <- parenthesizedExpression
+        pure (\provider -> ProviderQualifiedExpression provider body)
     , OptionalType <$ optionalTypeSuffix
     ])
   pure (foldl (\value select -> select value) source selections)
@@ -767,29 +763,30 @@ bracketedInsertion =
     (sourceDelimiter OpenBracket <* lineSpaceConsumer)
     (lineSpaceConsumer *> sourceDelimiter CloseBracket)
     (do
-      selections <- elementsUntil
-        (void (lookAhead (sourceDelimiter CloseBracket)))
+      selections <- local (const Nothing) elementsUntil
       guard (not (null selections))
       pure (sequenceExpression selections))
 
 parenthesizedExpression :: Parser Expression
-parenthesizedExpression =
-  between
-    (sourceDelimiter OpenParenthesis <* lineSpaceConsumer)
-    (lineSpaceConsumer *> sourceDelimiter CloseParenthesis)
-    (SyntaxBoundary . delimitedSequenceExpression <$>
-      elementsUntil (void (lookAhead (sourceDelimiter CloseParenthesis))))
+parenthesizedExpression = do
+  openingLine <- sourceDelimiter OpenParenthesis *> (sourceLine <$> getSourcePos)
+  lineSpaceConsumer
+  members <- local (const (Just openingLine)) elementsUntil
+  _ <- lineSpaceConsumer *> sourceDelimiter CloseParenthesis
+  pure (SyntaxBoundary (delimitedSequenceExpression members))
 
 literalTemplateExpression :: Parser Expression
-literalTemplateExpression = literalTemplateToken LiteralTemplateParsers
-  { literalTemplateInterpolation = InterpolationParsers
-      { compoundInterpolationParser = sourceInterpolationExpression
-      , simpleInterpolationParser = sourceSimpleInterpolation
-      , interpolationLayoutParser = pure ()
-      }
-  , rejectLiteralTemplate =
-      customFailure . SourceLiteralTemplateFailure
-  }
+literalTemplateExpression = do
+  openingLine <- ask
+  lift (literalTemplateToken LiteralTemplateParsers
+    { literalTemplateInterpolation = InterpolationParsers
+        { compoundInterpolationParser = sourceInterpolationExpression
+        , simpleInterpolationParser = runReaderT sourceSimpleInterpolation openingLine
+        , interpolationLayoutParser = pure ()
+        }
+    , rejectLiteralTemplate =
+        customFailure . SourceLiteralTemplateFailure
+    })
 
 -- Scalar identifier conversion accepts literal names and parenthesized string
 -- expressions.
@@ -826,8 +823,8 @@ delimitedSequenceExpression expressions =
   where
     prependDomain prefix expressionValue =
       case expressionValue of
-        FunctionTypeExpression generics domain codomain ->
-          Just (FunctionTypeExpression generics
+        FunctionTypeExpression domain codomain ->
+          Just (FunctionTypeExpression
             (sequenceExpression (prefix <> [domain])) codomain)
         MapSpecification implementation signature ->
           MapSpecification implementation <$> prependDomain prefix signature
@@ -853,29 +850,21 @@ arithmeticPrefixOperators =
   , (AST.CoalizationOperator, Coalization)
   ]
 
--- Concatenation binds after ranges. Access and forward specification share a
--- left-associative level so their written order determines composition:
--- @source ~> target @ insertion@ accesses the resulting specification, while
--- @source @ insertion ~> target@ specifies the accessed value. Reverse
--- specification is parsed by the outer 'expression' layer so identifier
--- operations can occur on either side of a reversed chain.
+-- Concatenation binds after ranges. Bracket access is postfix, so accessing
+-- the result of a specification or concatenation requires grouping its source.
+-- Reverse specification is parsed by the outer 'expression' layer.
 mapOperatorTable :: [[Operator Parser Expression]]
 mapOperatorTable =
   arithmeticOperatorTable
     <> [ [InfixR (MapConcatenation <$ infixComma)]
        , [Postfix
           ((\value -> MapConcatenation value (AtlasMap [])) <$ trailingComma)]
-       , mapAccessAndSpecificationOperators
+       , specificationOperators
        ]
 
-identifierValueOperatorTable :: [[Operator Parser Expression]]
-identifierValueOperatorTable =
-  [[InfixL (MapAccess <$ continuedOperator AST.AccessOperator)]]
-
-mapAccessAndSpecificationOperators :: [Operator Parser Expression]
-mapAccessAndSpecificationOperators =
-  [ InfixL (MapAccess <$ continuedOperator AST.AccessOperator)
-  , InfixL (SafeOverload <$ continuedOperator AST.SafeOverloadOperator)
+specificationOperators :: [Operator Parser Expression]
+specificationOperators =
+  [ InfixL (SafeOverload <$ continuedOperator AST.SafeOverloadOperator)
   , InfixL
       (ReverseSafeOverload
         <$ continuedOperator AST.ReverseSafeOverloadOperator)
@@ -911,22 +900,11 @@ expressionEnd =
 bareIdentifier :: Parser String
 bareIdentifier = bareIdentifierToken
 
-identifierName :: Parser String
-identifierName = standardString <|> bareIdentifier
-
 bareIdentifierToken :: Parser String
 bareIdentifierToken = do
   first <- satisfy isIdentifierCharacter
   rest <- many (satisfy isIdentifierCharacter)
   pure (first : rest)
-
--- | The standard quoted spelling. It is multiline by default and retains all
--- non-comment contents exactly. A hash begins a line comment, while newline,
--- quote, backslash, and a literal hash have named escaped spellings. Any byte
--- can also be written using one or two hexadecimal digits.
-standardString :: Parser String
-standardString = standardStringToken
-
 
 -- | Every quoted source expression is parsed as a template. The common case
 -- with no interpolation is collapsed back to the existing string literal AST.
@@ -934,12 +912,14 @@ stringExpression :: Parser Expression
 stringExpression = sourceStringTemplateToken
 
 sourceStringTemplateToken :: Parser Expression
-sourceStringTemplateToken =
-  stringTemplateToken sourceInterpolationExpression sourceSimpleInterpolation
+sourceStringTemplateToken = do
+  openingLine <- ask
+  lift (stringTemplateToken sourceInterpolationExpression
+    (runReaderT sourceSimpleInterpolation openingLine))
 
-sourceInterpolationExpression :: Parser Expression
-sourceInterpolationExpression = delimitedSequenceExpression <$>
-  elementsUntil (void (lookAhead (sourceDelimiter CloseParenthesis)))
+sourceInterpolationExpression :: Pos -> TokenParser Expression
+sourceInterpolationExpression openingLine = runReaderT
+  (delimitedSequenceExpression <$> elementsUntil) (Just openingLine)
 
 sourceSimpleInterpolation :: Parser Expression
 sourceSimpleInterpolation =
@@ -982,4 +962,5 @@ sourceDelimiter = char . delimiterCharacter
 
 continuedOperator :: AST.Operator -> Parser Text
 continuedOperator operator = try
-  (lineSpaceConsumer *> sourceOperatorToken operator <* lineSpaceConsumer)
+  (lineSpaceConsumer *> sourceOperatorToken operator
+    <* lineSpaceConsumer <* skipLeadingComments)

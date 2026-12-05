@@ -1,13 +1,13 @@
--- | Mode-specific declarative matching over an already parsed AST. Each
--- matcher owns its candidate projection; only typed capture validation is
--- shared after a match has been produced.
+-- | Select a declaration span and its ordered capture expressions. Source
+-- spelling and slicing belong to 'SyntaxRegion'.
 module StringInterpolation.Matching
-  ( ExpressionParser (..)
-  , DeclarativeMatch (..)
+  ( DeclarativeMatch (..)
+  , MatchedCapture (..)
+  , CaptureExtent (..)
   , enumerateDeclarativeMatcherSelections
   ) where
 
-import Data.Functor.Identity (runIdentity)
+import Data.Maybe (isJust)
 import DatraLanguage.Application
   ( applicationSelections
   , rawApplicationPhrase
@@ -15,113 +15,112 @@ import DatraLanguage.Application
   )
 import DatraLanguage.AST
   ( Expression (..) )
-import DatraLanguage.AST.Source (renderLogicalSourceExpression)
+import DatraLanguage.ConcreteSyntax (sourceSpaceCharacter)
 import StringInterpolation
   ( DeclarativeMatcherPlan (..)
   , IdentifierApplicationPattern (..)
   , LiteralExpressionPattern (..)
   , LiteralExpressionPatternPart (..)
-  , TemplateSelection (..)
   )
-import StringInterpolation.Exact (matchExactSegments)
-
-newtype ExpressionParser = ExpressionParser
-  { parseExpressionText :: String -> Maybe Expression
-  }
+import StringInterpolation.SyntaxRegion
+  ( CaptureExtent (..), SyntaxRegion, captureRegion, consumeLiteral, cursorFinished, joinLiteralSegments
+  , laterCursors, regionEnd, regionStart, syntaxRegion
+  )
 
 -- | The common result produced only after one concrete matcher mode succeeds.
 -- Capture membership and generic inference have not yet run.
 data DeclarativeMatch capture = DeclarativeMatch
-  { declarativeMatchSelection
-      :: TemplateSelection Expression Expression
-  , declarativeMatchCaptures
-      :: [(capture, Expression)]
+  { declarativeMatchSource :: Expression
+  , declarativeMatchCaptures :: [MatchedCapture capture]
   , declarativeMatchRemaining :: [Expression]
   }
 
-enumerateDeclarativeMatcherSelections
-  :: ExpressionParser
-  -> DeclarativeMatcherPlan capture
-  -> Expression
-  -> [DeclarativeMatch capture]
-enumerateDeclarativeMatcherSelections parser matcher expressionValue =
-  case matcher of
-    IdentifierApplicationMatcher patternValue ->
-      matchIdentifierApplication patternValue expressionValue
-    LiteralExpressionMatcher patternValue ->
-      matchLiteralExpression parser patternValue expressionValue
+data MatchedCapture capture = MatchedCapture
+  { matchedCaptureDescriptor :: capture
+  , matchedCaptureExpression :: Expression
+  , matchedCaptureExtent :: CaptureExtent
+  }
+  deriving (Eq, Show)
 
-matchIdentifierApplication
-  :: IdentifierApplicationPattern capture
+-- | Test owners in their declaration order. All owners inspect the same
+-- longest-first prefixes and their lazily projected syntax regions.
+enumerateDeclarativeMatcherSelections
+  :: [(owner, DeclarativeMatcherPlan capture)]
   -> Expression
-  -> [DeclarativeMatch capture]
-matchIdentifierApplication patternValue expressionValue =
-  [ DeclarativeMatch
-      (TemplateSelection selected [captured])
-      [(identifierApplicationOperand patternValue, captured)]
-      remaining
-  | (selected, remaining) <- applicationSelections expressionValue
-  , actualHead : operands <- [rawApplicationPhrase selected]
+  -> [(owner, DeclarativeMatch capture)]
+enumerateDeclarativeMatcherSelections matchers expressionValue =
+  [ (owner, DeclarativeMatch selected captures remaining)
+  | (owner, matcher) <- matchers
+  , (selected, remaining, phrase, region) <- prefixes
+  , captures <- case matcher of
+      IdentifierApplicationMatcher patternValue -> identifierCaptures patternValue phrase
+      LiteralExpressionMatcher patternValue -> literalExpressionCaptures patternValue selected region
+  ]
+  where
+    prefixes =
+      [ (selected, remaining, rawApplicationPhrase selected, syntaxRegion selected)
+      | (selected, remaining) <- applicationSelections expressionValue
+      ]
+
+identifierCaptures
+  :: IdentifierApplicationPattern capture
+  -> [Expression]
+  -> [[MatchedCapture capture]]
+identifierCaptures patternValue phrase =
+  [ [MatchedCapture (identifierApplicationOperand patternValue)
+      (unresolvedApplicationFrom operands) ProperCaptureExtent]
+  | actualHead : operands <- [phrase]
+  , actualHead == identifierApplicationHead patternValue
   , not (null operands)
   , LineBreak `notElem` operands
-  , actualHead == identifierApplicationHead patternValue
-  , let captured = unresolvedApplicationFrom operands
   ]
-
-matchLiteralExpression
-  :: ExpressionParser
-  -> LiteralExpressionPattern capture
-  -> Expression
-  -> [DeclarativeMatch capture]
-matchLiteralExpression parser patternValue expressionValue =
-  [ declarativeMatch selected captures remaining
-  | (selected, remaining) <- applicationSelections expressionValue
-  , captures <- literalExpressionCaptures parser patternValue selected
-  ]
-
-declarativeMatch
-  :: Expression
-  -> [(capture, Expression)]
-  -> [Expression]
-  -> DeclarativeMatch capture
-declarativeMatch selected captures remaining = DeclarativeMatch
-  (TemplateSelection selected (map snd captures)) captures remaining
 
 literalExpressionCaptures
-  :: ExpressionParser
-  -> LiteralExpressionPattern capture
+  :: LiteralExpressionPattern capture
   -> Expression
-  -> [[(capture, Expression)]]
-literalExpressionCaptures _
-    (LiteralExpressionPattern [LiteralExpressionPatternCapture kind]) source =
-  [[(kind, source)]]
-literalExpressionCaptures parser (LiteralExpressionPattern parts) source =
-  [ zip captureKinds selected
-  | selected <- runIdentity
-      (matchExactSegments view decode parts
-        (renderLogicalSourceExpression source))
-  ]
+  -> SyntaxRegion
+  -> [[MatchedCapture capture]]
+literalExpressionCaptures
+    (LiteralExpressionPattern [LiteralExpressionPatternCapture kind]) source _ =
+  [[MatchedCapture kind source WholeCaptureExtent]]
+literalExpressionCaptures (LiteralExpressionPattern parts) _ region =
+  match Nothing (foldr mergeLiterals [] parts) (regionStart region)
   where
-    captureKinds =
-      [ kind
-      | LiteralExpressionPatternCapture kind <- parts
+    match _ [] cursor = [[] | cursorFinished cursor]
+    match _ (LiteralExpressionPatternLiteral literal : rest) cursor =
+      [ captures
+      | Just suffix <- [consumeLiteral literal cursor]
+      , captures <- match (Just literal) rest suffix
       ]
-    view partValue = case partValue of
-      LiteralExpressionPatternLiteral literal ->
-        Right literal
-      LiteralExpressionPatternCapture capture -> Left capture
-    decode = decodeCapture parser
+    match _ (LiteralExpressionPatternCapture kind : rest) cursor =
+      capture kind rest cursor
+    match preceding (LiteralExpressionPatternOptionalCapture kind : rest) cursor =
+      capture kind rest cursor <>
+        [ MatchedCapture kind (AtlasMap []) OmittedCaptureExtent : captures
+        | captures <- match preceding (shareGap preceding rest) cursor
+        ]
+    capture kind rest cursor =
+      [ MatchedCapture kind captured extent : captures
+      | end <- ends rest cursor
+      , Just (captured, extent) <- [captureRegion region cursor end]
+      , captures <- match Nothing rest end
+      ]
+    -- Preserve the shared literal gap while the omitted slot contributes an
+    -- empty operand to the ordinary capture schema.
+    shareGap (Just left) (LiteralExpressionPatternLiteral right : rest)
+      | joinLiteralSegments left right /= left <> right =
+          LiteralExpressionPatternLiteral (dropWhile (== sourceSpaceCharacter) right) : rest
+    shareGap _ rest = rest
+    ends [] _ = [regionEnd region]
+    ends (LiteralExpressionPatternLiteral literal : _) cursor =
+      filter (isJust . consumeLiteral literal) (laterCursors cursor)
+    ends _ cursor = laterCursors cursor
 
-decodeCapture
-  :: Applicative f
-  => ExpressionParser
-  -> capture
-  -> String
-  -> f [Expression]
-decodeCapture parser _ captured = pure (captureExpressions captured)
-  where
-    captureExpressions sourceText = parsed
-      where
-        parsed = case parseExpressionText parser sourceText of
-          Just expressionValue -> [expressionValue]
-          Nothing -> []
+mergeLiterals
+  :: LiteralExpressionPatternPart capture
+  -> [LiteralExpressionPatternPart capture]
+  -> [LiteralExpressionPatternPart capture]
+mergeLiterals (LiteralExpressionPatternLiteral left)
+    (LiteralExpressionPatternLiteral right : rest) =
+  LiteralExpressionPatternLiteral (joinLiteralSegments left right) : rest
+mergeLiterals part rest = part : rest

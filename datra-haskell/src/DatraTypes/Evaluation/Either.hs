@@ -8,12 +8,6 @@ import AtlasMapFederationExpression
 import Data.List (nubBy)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
-import StringExpression
-  ( FunctionSyntax (..)
-  , StringExpression (LiteralString)
-  , StringInterpolationTemplate
-  )
-import DatraLanguage.StringTemplate (StringTemplateInterpolation (..))
 import DatraOrdinal (Ordinal, finiteOrdinal, naturalAtOrdinal, omega)
 import Evaluation.Coalization (valueIsCoalition)
 import Evaluation.Error
@@ -60,8 +54,7 @@ identicalLoweredSyntaxFunction left right =
            ) of
         (Just leftSyntax, Just rightSyntax) ->
           functionSyntaxEquivalent leftSyntax rightSyntax
-            && interpretedSemanticResult left
-              == interpretedSemanticResult right
+            && valuesProveEqual left right
         _ -> False
     _ -> False
 
@@ -85,7 +78,7 @@ alternativesAreDistinct left right
         DecisionProved () -> True
         DecisionRefuted -> False
         DecisionUndecidable -> False
-  | interpretedSemanticResult left == interpretedSemanticResult right = False
+  | valuesProveEqual left right = False
   | Just a <- interpretedFunction left, Just b <- interpretedFunction right =
       alternativesAreDistinct (functionDomain a) (functionDomain b)
   | AssignmentForm leftAssignment <- interpretedForm left =
@@ -197,9 +190,9 @@ mapLengthDomainsAreDisjoint left right =
 -- domains must independently be disjoint as well.
 decideSyntaxFunctionAlternatives
   :: EvaluatedFunction
-  -> FunctionSyntax InterpretedValue
+  -> EvaluatedStringTemplate
   -> EvaluatedFunction
-  -> FunctionSyntax InterpretedValue
+  -> EvaluatedStringTemplate
   -> Decision ()
 decideSyntaxFunctionAlternatives
     leftFunction leftSyntax rightFunction rightSyntax
@@ -211,38 +204,24 @@ decideSyntaxFunctionAlternatives
   | ordinaryRoutesNotProvedDistinct = DecisionUndecidable
   | otherwise = DecisionProved ()
   where
-    syntaxRoutesDistinct = and
-      [ templatePriority leftTemplate /= templatePriority rightTemplate
-          || alignedLiteralsConflict leftTemplate rightTemplate
-          || alternativesAreDistinct
-            (functionDomain leftFunction)
-            (functionDomain rightFunction)
-      | leftTemplate <- functionStringInterpolationTemplates leftSyntax
-      , rightTemplate <- functionStringInterpolationTemplates rightSyntax
-      ]
+    leftSegments = evaluatedStringTemplateSegments leftSyntax
+    rightSegments = evaluatedStringTemplateSegments rightSyntax
+    syntaxRoutesDistinct =
+      length leftSegments /= length rightSegments
+        || or (NonEmpty.zipWith literalsConflict leftSegments rightSegments)
+        || alternativesAreDistinct
+          (functionDomain leftFunction)
+          (functionDomain rightFunction)
+    literalsConflict
+        (EvaluatedStringTemplateLiteral leftLiteral)
+        (EvaluatedStringTemplateLiteral rightLiteral) =
+      leftLiteral /= rightLiteral
+    literalsConflict _ _ = False
     ordinaryRoutesIdentical =
-      interpretedSemanticResult (functionDomain leftFunction)
-        == interpretedSemanticResult (functionDomain rightFunction)
+      valuesProveEqual (functionDomain leftFunction) (functionDomain rightFunction)
     ordinaryRoutesNotProvedDistinct = not (alternativesAreDistinct
       (functionDomain leftFunction)
       (functionDomain rightFunction))
-
-templatePriority :: StringInterpolationTemplate value -> Int
-templatePriority = length
-
-alignedLiteralsConflict
-  :: StringInterpolationTemplate left
-  -> StringInterpolationTemplate right
-  -> Bool
-alignedLiteralsConflict leftPieces rightPieces =
-  length leftPieces == length rightPieces
-    && or (zipWith conflicts leftPieces rightPieces)
-  where
-    conflicts
-        (StringTemplateInterpolation (LiteralString leftLiteral))
-        (StringTemplateInterpolation (LiteralString rightLiteral)) =
-      leftLiteral /= rightLiteral
-    conflicts _ _ = False
 
 -- Literal unit components are neutral in a sequence. An atomic total value
 -- still supplies one structural component, so it cannot overlap a sequence

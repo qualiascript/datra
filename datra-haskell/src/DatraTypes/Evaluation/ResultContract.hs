@@ -25,6 +25,7 @@ decideClosedPublicResultContract = go 256
       | interpretedScopeProtection value /= Nothing = DecisionRefuted
       | Just _ <- dependentDeclarationBranchApplication value =
           DecisionRefuted
+      | Just _ <- interpretedStringTemplate value = DecisionRefuted
       | valueProducesStrings value = DecisionProved ()
       | otherwise =
           case interpretedForm value of
@@ -69,14 +70,8 @@ decideClosedPublicResultContract = go 256
             DependentArgumentTypeForm identifier ->
               case evaluatedIdentifierDependency identifier of
                 SimpleIdentifierDependency _ ->
-                  case ( evaluatedIdentifierNameFederation identifier
-                       , evaluatedIdentifierNameFamily identifier
-                       ) of
-                    (Nothing, Nothing) ->
-                      descend (evaluatedIdentifierUnderlying identifier)
-                    _ -> ineligible
+                  descend (evaluatedIdentifierUnderlying identifier)
                 DependentArgumentDependency {} -> ineligible
-            IdentifierStringProjectionForm _ -> ineligible
             DependentSumForm _ -> ineligible
             CoalizationForm operand -> descend operand
             SequentialMapForm -> finiteMapMembers value

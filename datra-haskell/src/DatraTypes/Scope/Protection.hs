@@ -3,8 +3,7 @@ module DatraTypes.Scope.Protection
   ) where
 
 -- | The disposition of a protected value crossing a lexical-scope boundary.
--- The operations implementing the decision belong to evaluation, not to this
--- representation module.
+-- Scope handoff evaluation consumes this disposition.
 data ScopeHandoffDecision
   = PreserveScopeProtection
   | TransferScopeProtection

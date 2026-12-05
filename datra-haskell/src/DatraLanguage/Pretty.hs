@@ -36,7 +36,6 @@ import DatraLanguage.AST.Reserved qualified as Reserved
 import DatraLanguage.Identifier (isIdentifierCharacter, isIdentifierValue)
 import Data.List.NonEmpty qualified as NonEmpty
 import Numeric (showHex)
-import Numeric.Natural (Natural)
 import Prettyprinter
   ( Doc
   , hsep
@@ -171,14 +170,8 @@ prettyOperator (GenericIntroductionValue introduction) =
     (pretty (genericPolaritySymbol
       (genericArgumentPolarity introduction))
       : prettyGenericArgument introduction)
-prettyOperator (FunctionTypeValue generics input output) =
-  prettyFormFor FunctionTypeOperator
-    (genericPrefix <> [prettyOperator input, prettyOperator output])
-  where
-    genericPrefix
-      | null generics = []
-      | otherwise =
-          [prettyCanonicalForm GenericPrefixForm (map prettyGenericBinder generics)]
+prettyOperator (FunctionTypeValue input output) =
+  prettyBinary FunctionTypeOperator input output
 prettyOperator (FunctionBodyValue bindings result) =
   prettyWordForm Reserved.DoWord
   [ prettyCanonicalForm BindingsForm (map prettyDeclaration bindings)
@@ -187,6 +180,12 @@ prettyOperator (FunctionBodyValue bindings result) =
 prettyOperator (FunctionApplicationValue function input) = prettyBinary ApplicationOperator function input
 prettyOperator (DeclarationValue declaration) =
   prettyDeclaration declaration
+prettyOperator (DeclarationBranchValue reference) =
+  qualifyBranch reference
+    (prettyCanonicalForm DeclarationBranchForm (prettyBranchReference reference))
+prettyOperator (DeclarationBranchApplicationValue reference captures) =
+  qualifyBranch reference (prettyCanonicalForm DeclarationBranchApplicationForm
+    (prettyBranchReference reference <> map prettyOperator captures))
 prettyOperator (IdentifierReferenceValue (SimpleIdentifierString name)) =
   prettyCanonicalForm IdentifierReferenceForm
     [pretty (renderAsciiStringLiteral name)]
@@ -205,6 +204,8 @@ prettyOperator (Concatenate left right) =
 prettyOperator (ScopedExpressionValue source body) =
   prettyForm (operatorCanonicalSymbol ScopeAccessOperator)
     [prettyOperator source, prettyOperator body]
+prettyOperator (ProviderQualifiedValue source body) =
+  prettyBinary DeclarationProviderOperator source body
 prettyOperator (Access left right) =
   prettyBinary AccessOperator left right
 prettyOperator
@@ -258,6 +259,24 @@ prettyDeclaration declaration =
             prettyFormFor LetOperator . pure
         | otherwise = id
 
+prettyBranchReference :: DeclarationBranchReference OperatorExpression -> [Doc annotation]
+prettyBranchReference reference =
+  [ prettyOperator (identifierHeadValue (declarationReferenceHead reference))
+  , pretty (declarationReferenceBranch reference)
+  ]
+
+qualifyBranch
+  :: DeclarationBranchReference OperatorExpression
+  -> Doc annotation
+  -> Doc annotation
+qualifyBranch reference branch =
+  case declarationReferenceProvider reference of
+    Nothing -> branch
+    Just (CallerProvider provider) -> prettyFormFor DeclarationProviderOperator
+      [prettyOperator provider, branch]
+    Just (EnclosingProvider depth) -> prettyFormFor DeclarationProviderOperator
+      [branch, pretty depth]
+
 identifierHeadValue :: IdentifierExpression OperatorExpression -> OperatorExpression
 identifierHeadValue headValue = case headValue of
   IdentifierExpressionBody body -> IdentifierExpressionValue body
@@ -293,17 +312,6 @@ prettyForm :: String -> [Doc annotation] -> Doc annotation
 prettyForm headName operands =
   parens (hsep (pretty headName : operands))
 
-prettyGenericBinder
-  :: GenericBinder OperatorExpression
-  -> Doc annotation
-prettyGenericBinder binder =
-  prettyCanonicalForm GenericBinderForm
-    ( [ pretty (genericBinderIdNatural (genericBinderId binder))
-      , pretty (genericPolaritySymbol
-          (genericArgumentPolarity (genericBinderArgument binder)))
-      ] <> prettyGenericArgument (genericBinderArgument binder)
-    )
-
 prettyGenericArgument
   :: GenericArgument OperatorExpression
   -> [Doc annotation]
@@ -312,13 +320,13 @@ prettyGenericArgument argument =
   , prettyOperator (genericArgumentBound argument)
   ]
   where
-    reference = IdentifierReferenceValue (genericArgumentName argument)
+    reference = case genericArgumentName argument of
+      IdentifierExpressionBody (AsciiStringValue literalName) ->
+        IdentifierReferenceValue (SimpleIdentifierString literalName)
+      IdentifierExpressionBody body -> IdentifierExpressionValue body
     name
       | genericArgumentOptional argument = OptionalValue reference
       | otherwise = reference
-
-genericBinderIdNatural :: GenericBinderId -> Natural
-genericBinderIdNatural (GenericBinderId value) = value
 
 genericPolaritySymbol :: GenericPolarity -> String
 genericPolaritySymbol GenericProduct =

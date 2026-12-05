@@ -1,15 +1,12 @@
 module SyntaxRewriting.Types
-  ( CaptureExtent (..)
-  , CapturePreparation (..)
+  ( CapturePreparation (..)
   , RewriteNodeId (..)
   , StructuralCandidate (..)
   , SelectedCandidate (..)
-  , PreparedExpansion (..)
-  , ExpandedCandidate (..)
-  , ExpressionPath (..)
   , CandidateDecision (..)
   , CandidateBlocker (..)
   , CandidateObservationRole (..)
+  , SyntaxObservationRequest (..)
   , MissingDeclaration (..)
   , SemanticObservation (..)
   , HeldCandidate (..)
@@ -34,9 +31,13 @@ module SyntaxRewriting.Types
   , CandidateRejectionReason (..)
   , CandidateRejectionDetails (..)
   , CandidateRejection (..)
+  , RewriteDeclarationEffect (..)
+  , BlockedDeclarationPublication (..)
   , RewriteResult (..)
+  , CandidateSearchPurpose (..)
   , CandidateSearchPhase (..)
   , CandidateSearch (..)
+  , ApplicationStep (..)
   , OrdinaryTraversal (..)
   , RewriteWork (..)
   , RewriteNodeState (..)
@@ -44,31 +45,25 @@ module SyntaxRewriting.Types
   ) where
 
 import Data.Map.Strict (Map)
-import DatraLanguage.AST (Expression)
+import DatraLanguage.AST (Expression, SimpleIdentifierString)
 import DatraLanguage.Diagnostics (DatraError)
 import DatraLanguage.Diagnostics.Application
   ( CandidateRejectionReason (..) )
-import StringExpression
-  ( TemplateSelection )
 import DatraTypes
   ( InterpretedValue
   , InterpretingError
   )
-import DatraTypes.Scope (Scope)
+import DatraTypes.Scope (DeclarationOccurrence, Scope)
 import Evaluation.Scope
   ( ScopedDependentDeclarationBranch
   , evaluatedDependentDeclaration
   , extendDependentDeclarations
   )
 import Evaluation.Scope.DependentDeclarations
-  ( publishDependentDeclaration )
+  ( DeclarationPublication, publishDeclaration )
 import StringInterpolation
   ( DeclarativeCapture )
-
-data CaptureExtent
-  = WholeCaptureExtent
-  | ProperCaptureExtent
-  deriving (Eq, Show)
+import StringInterpolation.Matching (MatchedCapture)
 
 data CapturePreparation
   = CapturePrepared Expression
@@ -87,37 +82,22 @@ newtype RewriteNodeId = RewriteNodeId Int
 data StructuralCandidate = StructuralCandidate
   { structuralCandidateDeclarationBranch
       :: ScopedDependentDeclarationBranch
-  , structuralCandidateSelection
-      :: TemplateSelection Expression Expression
-  , structuralCandidateCaptures
-      :: [(DeclarativeCapture, Expression, CaptureExtent)]
+  , structuralCandidateSource :: Expression
+  , structuralCandidateCaptures :: [MatchedCapture DeclarativeCapture]
   , structuralCandidateRemaining :: [Expression]
   }
 
 data SelectedCandidate = SelectedCandidate
   { selectedStructuralCandidate :: StructuralCandidate
   , selectedCaptures :: [RewriteResult]
+  , selectedExpression :: Expression
   , selectedReturnObservation :: SemanticObservation
   , selectedTypingContext :: CandidateTypingContext
   , selectedContinuation :: CandidateContinuation
   }
 
-data PreparedExpansion = PreparedExpansion
-  { preparedExpansionExpression :: Expression
-  , preparedExpansionRemaining :: [Expression]
-  , preparedExpansionFinalizedCaptures :: Map ExpressionPath RewriteResult
-  }
-
-data ExpandedCandidate = ExpandedCandidate
-  { expandedCandidateExpression :: Expression
-  , expandedCandidateFinalizedCaptures :: Map ExpressionPath RewriteResult
-  }
-
-newtype ExpressionPath = ExpressionPath [Int]
-  deriving (Eq, Ord, Show)
-
 data CandidateDecision
-  = CandidateAccepted InterpretedValue
+  = CandidateAccepted
   | CandidateHeld [CandidateBlocker] CandidateRejectionDetails
   | CandidateRefuted CandidateRejectionDetails
 
@@ -133,13 +113,19 @@ data CandidateObservationRole
 data CandidateBlocker = CandidateBlocker
   { candidateBlockerRole :: CandidateObservationRole
   , candidateBlockerMissingDeclaration :: MissingDeclaration
-  , candidateBlockerExpression :: Expression
+  , candidateBlockerRequest :: SyntaxObservationRequest
   }
+
+data SyntaxObservationRequest
+  = ObserveExpression Expression
+  | ObserveCaptureTarget ScopedDependentDeclarationBranch Int Expression
+  | ObserveSelectedBranch SelectedCandidate
 
 -- | Semantic evaluation is an observation requested by a specific consumer.
 -- Absence is never overloaded to mean failure, deferral, or irrelevance.
 data SemanticObservation
   = SemanticNotRequested
+  | SemanticRequiresInvocation
   | SemanticProved InterpretedValue
   | SemanticPublicationBlocked MissingDeclaration
   | SemanticRefuted InterpretingError
@@ -194,53 +180,53 @@ captureEvidenceAt index values
       value : _ -> Just value
       [] -> Nothing
 
--- | A stable lexical base plus candidate-local effects which can be replayed
--- after publication changes the surrounding declaration frame.
+-- | The effective scope and the candidate-local effects needed to rebase it
+-- when publication changes the surrounding declaration frame.
 data CandidateContinuation = CandidateContinuation
-  { candidateContinuationBase :: Scope
+  { candidateContinuationScope :: Scope
   , candidateContinuationEffects :: [CandidateContinuationEffect]
   }
 
 data CandidateContinuationEffect
-  = CandidateDeclarationPublication Expression
+  = CandidateDeclarationPublication DeclarationPublication
   | CandidateNamedBindings [(String, InterpretedValue)]
 
 initialCandidateContinuation :: Scope -> CandidateContinuation
 initialCandidateContinuation environment = CandidateContinuation environment []
 
-candidateContinuationScope :: CandidateContinuation -> Scope
-candidateContinuationScope continuation = foldl applyEffect
-  (candidateContinuationBase continuation)
-  (candidateContinuationEffects continuation)
+applyCandidateContinuationEffects :: Scope -> [CandidateContinuationEffect] -> Scope
+applyCandidateContinuationEffects = foldl applyEffect
   where
     applyEffect environment effect = case effect of
-      CandidateDeclarationPublication expressionValue ->
-        maybe environment id
-          (publishDependentDeclaration expressionValue environment)
+      CandidateDeclarationPublication publication ->
+        publishDeclaration publication environment
       CandidateNamedBindings bindings -> extendDependentDeclarations
         [ evaluatedDependentDeclaration name value
         | (name, value) <- bindings
         ] environment
 
 completeCandidateContinuation
-  :: [Expression]
+  :: [DeclarationPublication]
   -> [(String, InterpretedValue)]
   -> CandidateContinuation
   -> CandidateContinuation
 completeCandidateContinuation publications bindings continuation =
-  continuation
-    { candidateContinuationEffects =
-        candidateContinuationEffects continuation <>
-          map CandidateDeclarationPublication publications <>
-          [ CandidateNamedBindings bindings | not (null bindings) ]
+  CandidateContinuation
+    { candidateContinuationScope =
+        applyCandidateContinuationEffects (candidateContinuationScope continuation) effects
+    , candidateContinuationEffects = candidateContinuationEffects continuation <> effects
     }
+  where
+    effects = map CandidateDeclarationPublication publications <>
+      [ CandidateNamedBindings bindings | not (null bindings) ]
 
 rebaseCandidateContinuation
   :: Scope
   -> CandidateContinuation
   -> CandidateContinuation
 rebaseCandidateContinuation environment continuation = continuation
-  { candidateContinuationBase = environment }
+  { candidateContinuationScope = applyCandidateContinuationEffects
+      environment (candidateContinuationEffects continuation) }
 
 data CandidateFrame = CandidateFrame
   { candidateFrameContinuation :: CandidateContinuation
@@ -257,6 +243,7 @@ data CompletedCandidateCapture = CompletedCandidateCapture
 data CandidateCaptureObservation = CandidateCaptureObservation
   { candidateCaptureObservationResult :: RewriteResult
   , candidateCaptureObservationRejections :: [CandidateRejection]
+  , candidateCaptureObservationTarget :: Maybe SemanticObservation
   }
 
 candidateFrameNextIndex :: CandidateFrame -> Int
@@ -301,6 +288,8 @@ data CandidateRejectionDetails = CandidateRejectionDetails
   , candidateRejectionActual :: Maybe InterpretedValue
   , candidateRejectionContext :: CandidateTypingContext
   , candidateRejectionReason :: CandidateRejectionReason
+  , candidateRejectionCauses :: [InterpretingError]
+  , candidateRejectionBlockedPublication :: Maybe BlockedDeclarationPublication
   }
 
 data CandidateRejection = CandidateRejection
@@ -309,16 +298,32 @@ data CandidateRejection = CandidateRejection
   , candidateRejectionChildren :: [CandidateRejection]
   }
 
+data BlockedDeclarationPublication = BlockedDeclarationPublication
+  { blockedPublicationBranch :: ScopedDependentDeclarationBranch
+  , blockedPublicationInputName :: SimpleIdentifierString
+  , blockedPublicationCause :: InterpretingError
+  }
+
+data RewriteDeclarationEffect
+  = DeclarationPublished DeclarationPublication
+  | DeclarationPublicationBlocked BlockedDeclarationPublication
+
 data RewriteResult = RewriteResult
   { rewriteResultExpression :: Expression
   , rewriteResultObservation :: SemanticObservation
   , rewriteResultNamedBindings :: [(String, InterpretedValue)]
-  , rewriteResultPublications :: [Expression]
+  , rewriteResultDeclarationEffects :: [RewriteDeclarationEffect]
   , rewriteResultSelection :: Maybe SelectedCandidate
   }
 
+data CandidateSearchPurpose
+  = RewritePhrase
+  | SelectOperand
+  | RewriteQualifiedPhrase Expression
+
 data CandidateSearch = CandidateSearch
-  { candidateSearchRemaining :: [StructuralCandidate]
+  { candidateSearchPurpose :: CandidateSearchPurpose
+  , candidateSearchRemaining :: [StructuralCandidate]
   , candidateSearchRejections :: [CandidateRejection]
   , candidateSearchPhase :: CandidateSearchPhase
   }
@@ -327,33 +332,42 @@ data CandidateSearchPhase
   = CandidateCapturing (Maybe CandidateFrame)
   | CandidatePrepared
       SelectedCandidate
-      PreparedExpansion
       [CandidateRejection]
+
+data ApplicationStep = ApplicationStep
+  { applicationStepFunction :: RewriteResult
+  , applicationStepArgument :: Expression
+  , applicationStepRemaining :: [Expression]
+  }
 
 data OrdinaryTraversal = OrdinaryTraversal
   { ordinaryTraversalCursor :: Int
   , ordinaryTraversalSelection :: Maybe SelectedCandidate
-  , ordinaryTraversalFinalizedCaptures :: Map ExpressionPath RewriteResult
-  , ordinaryTraversalPublications :: [Expression]
+  , ordinaryTraversalDeclarationEffects :: Map Int [RewriteDeclarationEffect]
   , ordinaryTraversalPending :: Map Int RewriteNodeId
   }
 
 data RewriteWork
   = SearchCandidates CandidateSearch
   | TraverseChildren OrdinaryTraversal
+  | ResolveDeclarationProvider Expression
+  | ApplyTo [Expression]
+  | TryApplicationArgument ApplicationStep
+  | ApplyArgument ApplicationStep
 
 data RewriteNodeState
   = NodePending
   | NodeReady RewriteWork
   | NodeWaiting RewriteWork RewriteNodeId
   | NodeHeld HeldCandidate
+  | NodeOperandRefuted
   | NodeFinalized RewriteResult
 
 data RewriteNode = RewriteNode
   { rewriteNodeExpression :: Expression
   , rewriteNodeEnvironment :: Scope
+  , rewriteNodeDeclarationOccurrence :: Maybe DeclarationOccurrence
   , rewriteNodeParent :: Maybe RewriteNodeId
   , rewriteNodeRejections :: [CandidateRejection]
-  , rewriteNodeFinalizedCaptures :: Map ExpressionPath RewriteResult
   , rewriteNodeState :: RewriteNodeState
   }

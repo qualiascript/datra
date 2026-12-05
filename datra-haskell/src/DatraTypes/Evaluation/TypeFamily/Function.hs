@@ -5,7 +5,6 @@ module Evaluation.TypeFamily.Function
   , decideFunctionSubfederation
   ) where
 
-import StringExpression (FunctionSyntax)
 import Evaluation.Error
   ( FunctionFailure (..)
   , InterpretingError (FunctionEvaluationFailed)
@@ -29,15 +28,8 @@ specifyFunction decideSubfederation specify source target =
   case (interpretedFunction source, interpretedFunction target) of
     (Just original, Just signature) ->
       case decideSubfederation source target of
-        DecisionProved () -> Right (makeFunctionValue signature
-          { functionSource = case functionSource original of
-              Nothing -> Nothing
-              Just implementationSource
-                | interpretedSemanticResult (functionDomain original) == interpretedSemanticResult (functionDomain signature)
-                , interpretedSemanticResult (functionCodomain original) == interpretedSemanticResult (functionCodomain signature) -> Just implementationSource
-              Just implementationSource -> Just (specifyFunctionSource
-                implementationSource (functionSignatureSource signature))
-          , functionPrepare = Just (\argument -> do
+        DecisionProved () -> Right (makeRefinedFunctionValue source original signature
+          { functionPrepare = Just (\argument -> do
               preparedCall <- case functionPrepare original of
                 Just prepare -> prepare argument
                 Nothing -> do
@@ -50,8 +42,6 @@ specifyFunction decideSubfederation specify source target =
                 (functionSuppliedArgument preparedCall)
                 (functionDomain signature)
               pure preparedCall)
-          , functionInvoke = functionInvoke original
-          , functionBody = functionBody original
           })
         DecisionRefuted -> Left (FunctionEvaluationFailed
           FunctionSignatureVarianceViolation)
@@ -87,8 +77,7 @@ decideFunctionSubfederation decideSubfederation source target
             (functionSyntax sourceFunction)
             (functionSyntax targetFunction))
         then DecisionRefuted
-      else if interpretedSemanticResult source
-          == interpretedSemanticResult target
+      else if valuesProveEqual source target
         then DecisionProved ()
       else case functionSource targetFunction of
         Just _ -> DecisionUndecidable
@@ -100,13 +89,13 @@ decideFunctionSubfederation decideSubfederation source target
               (functionCodomain sourceFunction)
               (functionCodomain targetFunction)
           ])
-  | interpretedSemanticResult source == interpretedSemanticResult target = DecisionProved ()
+  | valuesProveEqual source target = DecisionProved ()
   | PrimitiveTypeForm _ <- interpretedForm source = DecisionRefuted
   | otherwise = DecisionRefuted
 
 patternCompatible
-  :: Maybe (FunctionSyntax InterpretedValue)
-  -> Maybe (FunctionSyntax InterpretedValue)
+  :: Maybe EvaluatedStringTemplate
+  -> Maybe EvaluatedStringTemplate
   -> Bool
 patternCompatible _ Nothing = True
 patternCompatible (Just source) (Just target) =

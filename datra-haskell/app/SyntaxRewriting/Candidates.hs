@@ -1,11 +1,11 @@
 module SyntaxRewriting.Candidates
   ( enumerateDeclarationStructuralCandidates
+  , enumerateOperandStructuralCandidates
   , initialCandidateFrame
   , advanceCandidateFrameWith
   ) where
 
 import DatraLanguage.AST (Expression)
-import StringExpression (TemplateSelection (..))
 import StringInterpolation
   ( DependentSlot (..)
   , DeclarativeCapture (..)
@@ -21,8 +21,7 @@ import Evaluation.Scope
   , scopedDependentDeclarationBranchValue
   )
 import SyntaxRewriting.Types
-  ( CaptureExtent (..)
-  , CapturePreparation (..)
+  ( CapturePreparation (..)
   , CandidateFrame (..)
   , CandidateCaptureObservation (..)
   , CompletedCandidateCapture (..)
@@ -32,6 +31,7 @@ import SyntaxRewriting.Types
   , CandidateFrameProgress (..)
   , CandidateBlocker (..)
   , CandidateObservationRole (..)
+  , SyntaxObservationRequest (..)
   , CandidateRejectionDetails (..)
   , CandidateRejectionReason (..)
   , CandidateTypingContext (..)
@@ -39,14 +39,16 @@ import SyntaxRewriting.Types
   , initialCandidateContinuation
   , completeCandidateContinuation
   , RewriteResult (..)
+  , RewriteDeclarationEffect (DeclarationPublished)
   , SemanticObservation (..)
   , StructuralCandidate (..)
   )
 import StringInterpolation.Matching
-  ( DeclarativeMatch (..)
+  ( CaptureExtent (..)
+  , DeclarativeMatch (..)
+  , MatchedCapture (..)
   , enumerateDeclarativeMatcherSelections
   )
-import Parsing (expressionParser)
 
 initialCandidateFrame
   :: Scope
@@ -77,13 +79,15 @@ advanceCandidateFrameWith prepareCapture expectedHole candidate =
   where
     advance frame = case drop captureIndex captures of
       [] -> CandidateFrameComplete frame
-      (kind, source, extent) : _ ->
+      MatchedCapture kind source extent : _ ->
         case candidateFrameObservedCapture frame of
           Nothing -> case extent of
             WholeCaptureExtent ->
               CandidateFrameNeedsTerminal frame source
             ProperCaptureExtent ->
               CandidateFrameNeedsChild frame source
+            OmittedCaptureExtent ->
+              CandidateFrameNeedsTerminal frame source
           Just observation -> checkResult kind frame observation
       where
         captures = structuralCandidateCaptures candidate
@@ -95,37 +99,41 @@ advanceCandidateFrameWith prepareCapture expectedHole candidate =
           [CandidateBlocker
             (CaptureExpectedObservation index)
             missing
-            (captureExpectedSource kind)]
+            (ObserveCaptureTarget (structuralCandidateDeclarationBranch candidate)
+              index (captureExpectedSource kind))]
           (rejectionDetails TypedHoleMismatch Nothing actual frame)
-        SemanticRefuted _ -> rejected
+        SemanticRefuted failure -> rejected [failure]
         SemanticNotRequested
-          | TargetCapture {} <- kind -> rejected
+          | TargetCapture {} <- kind -> rejected []
         _ -> prepared
       where
         prepared = case prepareCapture kind expected
             (rewriteResultExpression result) of
           CapturePrepared preparedExpression ->
-            acceptPreparedCapture True frame observation preparedExpression
+            acceptPreparedCapture True expected frame observation preparedExpression
           CaptureRequiresSemantic ->
-            acceptPreparedCapture False frame observation
+            acceptPreparedCapture False expected frame observation
               (rewriteResultExpression result)
           CaptureRejected -> CandidateFrameRejected
             (candidateFrameRejections frame)
             (rejectionDetails RequiredChildExhausted expected Nothing frame)
-        rejected = CandidateFrameRejected
+        rejected causes = CandidateFrameRejected
           (candidateFrameRejections frame)
-          (rejectionDetails TypedHoleMismatch expected actual frame)
+          ((rejectionDetails TypedHoleMismatch expected actual frame)
+            { candidateRejectionCauses = causes })
         result = candidateCaptureObservationResult observation
         index = candidateFrameNextIndex frame
         context = candidateFrameTypingContext frame
-        expectedObservation = expectedHole context index
+        expectedObservation =
+          maybe (expectedHole context index) id
+            (candidateCaptureObservationTarget observation)
         expected = observedValue expectedObservation
         actual = observedValue (rewriteResultObservation result)
         captureExpectedSource capture = case capture of
           TargetCapture (DependentSlot _ target) -> target
           AnyExpressionCapture -> rewriteResultExpression result
 
-    acceptPreparedCapture structural frame observation preparedExpression =
+    acceptPreparedCapture structural expected frame observation preparedExpression =
       advance frame
           { candidateFrameContinuation = nextContinuation
           , candidateFrameCompletedCaptures =
@@ -143,11 +151,8 @@ advanceCandidateFrameWith prepareCapture expectedHole candidate =
           }
       where
         result = candidateCaptureObservationResult observation
-        index = candidateFrameNextIndex frame
-        context = candidateFrameTypingContext frame
-        expected = observedValue (expectedHole context index)
         nextContinuation = completeCandidateContinuation
-          (rewriteResultPublications result)
+          [publication | DeclarationPublished publication <- rewriteResultDeclarationEffects result]
           (if structural then [] else rewriteResultNamedBindings result)
           (candidateFrameContinuation frame)
 
@@ -161,47 +166,59 @@ advanceCandidateFrameWith prepareCapture expectedHole candidate =
         , candidateRejectionActual = actual
         , candidateRejectionContext = candidateFrameTypingContext frame
         , candidateRejectionReason = reason
+        , candidateRejectionCauses = []
+        , candidateRejectionBlockedPublication = Nothing
         }
       where
         captures = structuralCandidateCaptures candidate
         index = candidateFrameNextIndex frame
         source = case drop index captures of
-          (_, captured, _) : _ -> captured
-          [] -> templateSelectionWhole
-            (structuralCandidateSelection candidate)
+          captured : _ -> matchedCaptureExpression captured
+          [] -> structuralCandidateSource candidate
 
     observedValue observation = case observation of
       SemanticProved value -> Just value
       _ -> Nothing
 
 enumerateDeclarationStructuralCandidates
-  :: ScopedDependentDeclarationBranch
+  :: [ScopedDependentDeclarationBranch]
   -> Expression
   -> [StructuralCandidate]
-enumerateDeclarationStructuralCandidates scopedBranch expressionValue =
+enumerateDeclarationStructuralCandidates = enumerateCandidates (const True)
+
+-- | Ordinary application can propose an operand extent from concrete syntax.
+-- Capture-only declarations are checked once the operand has its own extent.
+enumerateOperandStructuralCandidates
+  :: [ScopedDependentDeclarationBranch] -> Expression -> [StructuralCandidate]
+enumerateOperandStructuralCandidates = enumerateCandidates proposesExtent
+  where
+    proposesExtent IdentifierApplicationMatcher {} = True
+    proposesExtent (LiteralExpressionMatcher (LiteralExpressionPattern parts)) = any hasLiteral parts
+    hasLiteral (LiteralExpressionPatternLiteral literal) = not (null literal)
+    hasLiteral LiteralExpressionPatternCapture {} = False
+    hasLiteral LiteralExpressionPatternOptionalCapture {} = False
+
+enumerateCandidates
+  :: (DeclarativeMatcherPlan DeclarativeCapture -> Bool)
+  -> [ScopedDependentDeclarationBranch]
+  -> Expression
+  -> [StructuralCandidate]
+enumerateCandidates acceptsMatcher branches expressionValue =
   [ StructuralCandidate
       { structuralCandidateDeclarationBranch = scopedBranch
-      , structuralCandidateSelection =
-          declarativeMatchSelection matched
-      , structuralCandidateCaptures =
-          [ (descriptor, captured, matcherCaptureExtent matcher)
-          | (descriptor, captured) <- declarativeMatchCaptures matched
-          ]
+      , structuralCandidateSource = declarativeMatchSource matched
+      , structuralCandidateCaptures = declarativeMatchCaptures matched
       , structuralCandidateRemaining =
           declarativeMatchRemaining matched
       }
-  | matched <- enumerateDeclarativeMatcherSelections
-      expressionParser matcher expressionValue
+  | (scopedBranch, matched) <-
+      enumerateDeclarativeMatcherSelections matchers expressionValue
   ]
   where
-    branch = scopedDependentDeclarationBranchValue scopedBranch
-    matcher = declarationBranchMatcherPlan branch
-
-matcherCaptureExtent
-  :: DeclarativeMatcherPlan capture
-  -> CaptureExtent
-matcherCaptureExtent matcher = case matcher of
-  IdentifierApplicationMatcher {} -> ProperCaptureExtent
-  LiteralExpressionMatcher (LiteralExpressionPattern parts) -> case parts of
-    [LiteralExpressionPatternCapture _] -> WholeCaptureExtent
-    _ -> ProperCaptureExtent
+    matchers =
+      [ (scopedBranch, matcher)
+      | scopedBranch <- branches
+      , let matcher = declarationBranchMatcherPlan
+              (scopedDependentDeclarationBranchValue scopedBranch)
+      , acceptsMatcher matcher
+      ]

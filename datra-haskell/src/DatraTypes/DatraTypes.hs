@@ -18,11 +18,8 @@ module DatraTypes
   , specifyFunctionSource
   , functionSourcePresentation
   , functionSourceClosedExpression
-  , EvaluatedFunctionBody (..)
-  , functionBodySource
   , EvaluatedFunction (..)
   , NativeDeclarationHook (..)
-  , ReductionContext (..)
   , functionSyntaxEquivalent
   , makeFunctionValue
   , withFunctionSyntax
@@ -34,6 +31,8 @@ module DatraTypes
   , expressionBlockBodyDeclarations
   , expressionBlockYieldedExpression
   , makeExpressionBlockValue
+  , makeEvaluatedExpressionBlockValue
+  , EvaluatedExpressionBlock (..)
   , expressionBlockTypeValue
   , interpretedExpressionBlock
   , WithExpression
@@ -54,6 +53,7 @@ module DatraTypes
   , OrdinalIndexedProductFamily (..)
   , ordinalIndexedValueFamily
   , ordinalIndexedProductFamily
+  , ordinalIndexedProductOfFamilies
   , withDependentSumAccess
   , withDependentSumFamily
   , withDependentSumReservationTarget
@@ -85,9 +85,17 @@ module DatraTypes
   , evaluatedStringTemplateSegments
   , makeEvaluatedStringTemplate
   , EvaluatedStringTemplateSegment (..)
+  , canonicalTemplateText
+  , templateOrdinalFamily
+  , prepareTemplateNameImage
+  , prepareTemplateNames
+  , preparedTemplateNamePositions
   , EvaluatedIdentifierExpression (..)
   , EvaluationIdentity
   , rootEvaluationIdentity
+  , hostEvaluationIdentity
+  , moduleEvaluationIdentity
+  , rewriteEvaluationIdentity
   , childEvaluationIdentity
   , DynamicScopeLabel (..)
   , ScopeActivation (..)
@@ -104,7 +112,13 @@ module DatraTypes
   , InterpretedMap
   , NamedMember (..)
   , PreparedDependentSlot (..)
+  , PreparedDependentDeclaration (..)
+  , DeclarationNameSelector
+  , DeclarationNameEvidence (..)
   , EvaluatedDependentDeclarationImplementation (..)
+  , GenericNameFamily (..)
+  , genericNameMember
+  , genericNameIsPrivate
   , EvaluatedDependentDeclaration
   , EvaluatedDependentDeclarationBranch (..)
   , DependentDeclarationBranchApplication (..)
@@ -113,6 +127,7 @@ module DatraTypes
   , dependentDeclarationBranchApplication
   , withDependentDeclarationFamily
   , NamedMapOrdinalProjection (..)
+  , NamedMapOrdinalAvailability (..)
   , NamedMapProjection (..)
   , NamedMapView (..)
   , namedMapView
@@ -120,17 +135,21 @@ module DatraTypes
   , namedMapMemberAt
   , namedMapOrdinalOrderType
   , namedMapOrdinalMemberAt
+  , namedProjectionOrdinal
+  , requireNamedOrdinalProjection
   , namedMapMemberByName
-  , namedMapContainsName
   , namedMapViewForValue
   , appendNamedMapViews
+  , appendNamedMapOrdinals
+  , appendNamedMapOrdinalAvailability
   , coalizeNamedMapView
-  , coalizeNamedOrdinalMapView
+  , coalizePreferredNamedMapView
   , withNamedMapView
   , InterpretingError (..)
   , FunctionFailure (..)
   , ModuleEvaluationFailure (..)
   , NamedAccessFailure (..)
+  , NameOverlap (..)
   , MapLengthFailure (..)
   , OverloadFailure (..)
   , overloadFailureIsAmbiguous
@@ -155,13 +174,21 @@ module DatraTypes
   , streamTypeValue
   , stringConversionIsIdentity
   , toStringValue
+  , constantStringText
+  , provedStringTemplateValue
   , templateValue
-  , concreteStringValue
+  , finiteStringFederationMembers
+  , evaluatedStringNameImage
+  , stringFederationRepresentative
+  , StringFederationOverlap (..)
+  , StringImage (..)
+  , decideStringImageOverlap
+  , decideStringNameOverlap
   , stripOuterIdentifierValue
   , stripOuterIdentifierType
   , evalValues
-  , canonicalCaptureCandidates
   , requireFiniteInteger
+  , hasDecimalNameImage
   , IntegerLimit (..)
   , integerLimitProjection
   , requireIntegerLimit
@@ -238,6 +265,7 @@ module DatraTypes
   , preparedDependentSlotsArgumentSchema
   , PreparedDependentSlotApplication (..)
   , prepareDependentSlotApplication
+  , prepareDependentSlotWitnesses
   , orderedArgumentSchema
   , unorderedArgumentSchema
   , concatenatedArgumentSchema
@@ -263,9 +291,7 @@ module DatraTypes
   , matchArguments
   , selectFunctionCandidate
   , GenericArgumentBinder
-  , genericArgumentBinderId
-  , genericArgumentBinderPolarity
-  , genericArgumentBinderNameExpression
+  , genericArgumentBinderPosition
   , genericArgumentBinderName
   , genericArgumentBinderOptional
   , overloadArgumentSchemaComplete
@@ -285,6 +311,7 @@ module DatraTypes
   , contextuallySpecifyValues
   , IdentifierNameDisjointness (..)
   , identifierNameDisjointness
+  , identifierNameImage
   , interpretedValueKind
   , interpretedValuePresentation
   , withValuePresentation
@@ -299,6 +326,8 @@ module DatraTypes
   , interpretedTypeIsTotal
   , interpretedCanonicalResult
   , interpretedSemanticResult
+  , valuesProveEqual
+  , decideOperationalValueEquality
   , withCanonicalValueName
   , interpretedExplicitOrdinal
   , interpretedSpecificationSourceValue
@@ -311,11 +340,11 @@ module DatraTypes
   , interpretedRangeDescription
   , interpretedMap
   , asciiStringFromInterpretedMap
-  , interpretedMapCardinality
   , interpretedMapPageCardinality
   , interpretedMapFinalOrderType
   , interpretedMapValueAt
   , interpretedMapValueAtChecked
+  , finiteMapValuesChecked
   , decideClosedPublicResultContract
   ) where
 
@@ -329,6 +358,7 @@ import Evaluation.Error
   , MapLengthFailure (..)
   , ModuleEvaluationFailure (..)
   , NamedAccessFailure (..)
+  , NameOverlap (..)
   , OverloadFailure (..)
   , overloadFailureIsAmbiguous
   )
@@ -377,7 +407,9 @@ import Evaluation.Arguments
   , makeArgumentativeMap
   , makeArgumentativeMapPreservingSingleton
   , overloadArgumentRows
+  , requireArgumentPage
   )
+import Evaluation.Federation.Structure (finiteMapValuesChecked)
 import Evaluation.Optional
   ( justUnderlying
   , isNothingValue
@@ -386,11 +418,26 @@ import Evaluation.Optional
   , optionalPresentType
   , optionalUnderlying
   )
+import Evaluation.Specification.Composition (decideStringNameOverlap, evaluatedStringNameImage)
+import Evaluation.Specification.String
+  ( StringFederationOverlap (..)
+  , StringImage (..)
+  , decideStringImageOverlap
+  , finiteStringFederationMembers
+  , stringFederationRepresentative
+  )
 import Evaluation.ToString
-  ( concreteStringValue
+  ( constantStringText
+  , provedStringTemplateValue
   , stringConversionIsIdentity
   , templateValue
   , toStringValue
+  )
+import Evaluation.TemplateNames
+  ( canonicalTemplateText
+  , templateOrdinalFamily
+  , prepareTemplateNameImage
+  , prepareTemplateNames
   )
 import Evaluation.Presentation
   ( canonicalValueText
@@ -401,7 +448,7 @@ import Evaluation.IdentifierErasure
   ( stripOuterIdentifierValue
   , stripOuterIdentifierType
   )
-import Evaluation.Eval (evalValues, canonicalCaptureCandidates)
+import Evaluation.Eval (evalValues)
 import DatraTypes.NativeDeclarationHook (NativeDeclarationHook (..))
 import DatraTypes.ClosedExpression
   ( ClosedExpression
@@ -442,9 +489,7 @@ import Evaluation.Map
 import Evaluation.Overload
   ( ArgumentSchema
   , GenericArgumentBinder
-  , genericArgumentBinderId
-  , genericArgumentBinderPolarity
-  , genericArgumentBinderNameExpression
+  , genericArgumentBinderPosition
   , genericArgumentBinderName
   , genericArgumentBinderOptional
   , argumentSchemaFromValue
@@ -465,6 +510,7 @@ import Evaluation.Overload
   , preparedDependentSlotsArgumentSchema
   , PreparedDependentSlotApplication (..)
   , prepareDependentSlotApplication
+  , prepareDependentSlotWitnesses
   , concatenatedArgumentSchema
   , projectedArgumentSchema
   , orderedArgumentSchema
@@ -482,6 +528,7 @@ import Evaluation.Overload
 import Evaluation.Numerical
   ( addValues
   , compareIntegerLimitValues
+  , hasDecimalNameImage
   , IntegerLimit (..)
   , integerLimitProjection
   , makeIntegerLimit
@@ -540,6 +587,7 @@ import Evaluation.OrdinalIndexedFamily
   , OrdinalIndexedProductFamily (..)
   , ordinalIndexedValueFamily
   , ordinalIndexedProductFamily
+  , ordinalIndexedProductOfFamilies
   )
 import Evaluation.Specification
   ( assignIdentifierValues
@@ -551,6 +599,7 @@ import Evaluation.Specification.Subfederation
   ( decideValueSubfederation
   , IdentifierNameDisjointness (..)
   , identifierNameDisjointness
+  , identifierNameImage
   , requireValueSubfederation
   )
 import Evaluation.Specification.Decision (Decision (..))
@@ -561,10 +610,7 @@ import Evaluation.Value
   , DatraType
   , PreparedFunctionArgument (..)
   , EvaluatedFunction (..)
-  , EvaluatedFunctionBody (..)
-  , functionBodySource
   , EvaluatedFunctionInvocation (..)
-  , ReductionContext (..)
   , DependentSumStructure (..)
   , functionSyntaxEquivalent
   , makeFunctionValue
@@ -572,6 +618,8 @@ import Evaluation.Value
   , makeFunctionBodyValue
   , interpretedFunctionBody
   , makeExpressionBlockValue
+  , makeEvaluatedExpressionBlockValue
+  , EvaluatedExpressionBlock (..)
   , expressionBlockTypeValue
   , interpretedExpressionBlock
   , makeDependentSumValue
@@ -608,7 +656,13 @@ import Evaluation.Value
   , ValuePresentation (..)
   , NamedMember (..)
   , PreparedDependentSlot (..)
+  , PreparedDependentDeclaration (..)
+  , DeclarationNameSelector
+  , DeclarationNameEvidence (..)
   , EvaluatedDependentDeclarationImplementation (..)
+  , GenericNameFamily (..)
+  , genericNameMember
+  , genericNameIsPrivate
   , EvaluatedDependentDeclaration
   , EvaluatedDependentDeclarationBranch (..)
   , DependentDeclarationBranchApplication (..)
@@ -617,6 +671,7 @@ import Evaluation.Value
   , dependentDeclarationBranchApplication
   , withDependentDeclarationFamily
   , NamedMapOrdinalProjection (..)
+  , NamedMapOrdinalAvailability (..)
   , NamedMapProjection (..)
   , NamedMapView (..)
   , namedMapView
@@ -624,20 +679,27 @@ import Evaluation.Value
   , namedMapMemberAt
   , namedMapOrdinalOrderType
   , namedMapOrdinalMemberAt
+  , namedProjectionOrdinal
+  , requireNamedOrdinalProjection
   , namedMapMemberByName
-  , namedMapContainsName
   , namedMapViewForValue
   , appendNamedMapViews
+  , appendNamedMapOrdinals
+  , appendNamedMapOrdinalAvailability
   , coalizeNamedMapView
-  , coalizeNamedOrdinalMapView
+  , coalizePreferredNamedMapView
   , withNamedMapView
   , EvaluatedStringTemplate
   , evaluatedStringTemplateSegments
   , makeEvaluatedStringTemplate
   , EvaluatedStringTemplateSegment (..)
+  , preparedTemplateNamePositions
   , EvaluatedIdentifierExpression (..)
   , EvaluationIdentity
   , rootEvaluationIdentity
+  , hostEvaluationIdentity
+  , moduleEvaluationIdentity
+  , rewriteEvaluationIdentity
   , childEvaluationIdentity
   , DynamicScopeLabel (..)
   , ScopeActivation (..)
@@ -649,6 +711,8 @@ import Evaluation.Value
   , withoutScopeProtection
   , interpretedCanonicalResult
   , interpretedSemanticResult
+  , valuesProveEqual
+  , decideOperationalValueEquality
   , interpretedValuePresentation
   , withValuePresentation
   , withCanonicalValueName
@@ -666,7 +730,6 @@ import Evaluation.Value
   , interpretedFormulationLevel
   , interpretedMap
   , asciiStringFromInterpretedMap
-  , interpretedMapCardinality
   , interpretedMapPageCardinality
   , interpretedMapFinalOrderType
   , interpretedMapValueAt
@@ -776,12 +839,7 @@ listTypeValue elementType =
           (interpretedMapFinalOrderType (interpretedMap source)))
       mapM_ (validateAt source) (naturalsBelow count)
     validateAt source position = do
-      member <- maybe
-        (Left (FunctionEvaluationFailed
-          (FunctionArgumentPageUnavailable position)))
-        Right
-        (interpretedMapValueAt
-          (interpretedMap source) (finiteOrdinal position))
+      member <- requireArgumentPage (interpretedMap source) position
       () <$ specifyDependentSumElement member elementType
 
 -- | A semantic nonempty stream fixed point. Unlike a finite recursive list,
@@ -851,25 +909,25 @@ specifyDependentSumElement source target =
         then Nothing
         else Just (viewFor nameValues (interpretedMap value))
 
-    viewFor names values = namedMapView orderType memberAt memberByName
-      (fmap (maybe False (const True)) . memberByName)
+    viewFor names values = NamedMapView (NamedMapProjection
+      (Right ordinalProjection) (Right (NamedMapOrdinalAvailable ordinalProjection)) selectMember)
       where
         orderType = ordinalOrderedValuesOrderType names
+        ordinalProjection = NamedMapOrdinalProjection orderType memberAt
         memberAt position = case ordinalOrderedValueAt names position of
           Nothing -> Right Nothing
           Just name -> fmap
             (fmap (NamedMember name . simpleIdentifierTypeValue name))
             (interpretedMapValueAtChecked values position)
-        memberByName name = seek (finiteOrdinal 0)
+        selectMember name = seek (finiteOrdinal 0)
           where
             seek position
               | not (position `ordinalLT` orderType) = Right Nothing
-              | otherwise = do
-                  member <- memberAt position
-                  case member of
-                    Just selected | namedMemberName selected == name ->
-                      Right (Just selected)
-                    _ -> seek (addOrdinals position (finiteOrdinal 1))
+              | not (position `ordinalLT` interpretedMapFinalOrderType values) = Right Nothing
+              | Just name == ordinalOrderedValueAt names position =
+                  Right (Just (memberAt position >>=
+                    maybe (Left (NamedAccessFailed (NamedFieldNotFound name))) Right))
+              | otherwise = seek (addOrdinals position (finiteOrdinal 1))
 
     structuralMapView value = do
       count <- maybe
@@ -881,12 +939,7 @@ specifyDependentSumElement source target =
       where
         sourceMap = interpretedMap value
         orderType = interpretedMapFinalOrderType sourceMap
-        memberAt position = maybe
-          (Left (FunctionEvaluationFailed
-            (FunctionArgumentPageUnavailable position)))
-          Right
-          =<< interpretedMapValueAtChecked sourceMap
-            (finiteOrdinal position)
+        memberAt = requireArgumentPage sourceMap
 
 formulationValue :: Natural -> InterpretedValue
 formulationValue = makeFormulation

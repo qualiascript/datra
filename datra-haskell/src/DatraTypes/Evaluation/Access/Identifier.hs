@@ -13,9 +13,6 @@ import DatraOrdinal
   )
 import Evaluation.Access.Federation (requireInsertion)
 import Evaluation.Error (InterpretingError (AccessRejected))
-import Evaluation.Identifier
-  ( identifierNameFederationFor
-  )
 import Evaluation.Map (makeAtlasMap)
 import Evaluation.Value
 import MapOperators.AccessOperator (validateAccessSelection)
@@ -33,7 +30,6 @@ accessDependentArgumentType
   -> Either InterpretingError InterpretedValue
 accessDependentArgumentType original identifier insertionValue = do
   insertion <- requireInsertion insertionValue
-  identifierStringValue <- identifierNameFederationFor identifier underlying
   let insertionOrderType = someSuperEllipsisInsertionOrderType insertion
   Bifunctor.first AccessRejected
     (validateAccessSelection
@@ -47,7 +43,7 @@ accessDependentArgumentType original identifier insertionValue = do
       pure (makeAtlasMap 0 [])
     Just cardinality -> do
       positions <- traverse (selectedPosition insertion) (finitePositions cardinality)
-      accessPositions identifierStringValue positions
+      accessPositions (evaluatedIdentifierName identifier) positions
   where
     underlying = evaluatedIdentifierUnderlying identifier
     accessPositions _ [] = Right (makeAtlasMap 0 [])

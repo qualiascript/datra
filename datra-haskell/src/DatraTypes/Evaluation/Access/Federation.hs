@@ -68,6 +68,8 @@ atomicFederationAccess value =
       Just (directRule (fixedLayout (interpretedMap value)))
     CoalizedAtlasMapFederation _ ->
       Just (directRule (fixedLayout (interpretedMap value)))
+    PrimitiveAtlasMapFederation StringTemplateAtlasMapFederation ->
+      directRule (fixedLayout (interpretedMap value)) <$ orderedAtlasMapView value
     PrimitiveAtlasMapFederation
         (ValuedNaturalRangeAtlasMapFederation _) ->
       let coalitionMap =
@@ -105,9 +107,6 @@ atomicFederationAccess value =
       Nothing
     PrimitiveAtlasMapFederation (EitherAtlasMapFederation _) -> Nothing
     PrimitiveAtlasMapFederation (DependentArgumentTypeAtlasMapFederation _) ->
-      Nothing
-    PrimitiveAtlasMapFederation
-        (IdentifierStringProjectionAtlasMapFederation _) ->
       Nothing
     SequentialAtlasMapFederation _ -> Nothing
     ExpansionAtlasMapFederation _ _ -> Nothing

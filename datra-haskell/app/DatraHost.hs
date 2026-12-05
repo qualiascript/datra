@@ -29,15 +29,15 @@ datraDeclaration = evaluatedDependentDeclarationBinding
   <$> hostValue
 
 hostValue :: Either InterpretingError InterpretedValue
-hostValue = dependentDeclarationFamilyValueForBindings
+hostValue = dependentDeclarationFamilyValueForBindings hostEvaluationIdentity
   (map evaluatedDependentDeclarationBinding hostDeclarations)
 
 hostDeclarations :: [EvaluatedDependentDeclaration]
 hostDeclarations =
   [ valType "_Expr" (syntaxCategoryTypeValue ExpressionAST)
-  , valType "_DependentArgument"
+  , valType "_Argument"
       (syntaxCategoryTypeValue DependentArgumentAST)
-  , valType "_DependentDeclaration"
+  , valType "_Declaration"
       (syntaxCategoryTypeValue DeclarationAST)
   , valType "_Block" (syntaxCategoryTypeValue BlockAST)
   , valType "_FunctionBody" (syntaxCategoryTypeValue FunctionBodyAST)
@@ -67,11 +67,12 @@ evaluated name modifiers implementation = DependentDeclaration
 beginHead :: IdentifierExpression Expression
 beginHead = IdentifierExpressionBody (StringTemplate
   ( literal "begin " :|
-    [ capture (OptionalType (reference "_Block"))
+    [ capture "_b" (OptionalType (reference "_Block"))
     , literal " yield "
-    , capture (reference "_Expr")
+    , capture "_e" (reference "_Expr")
     ]))
   where
     literal = StringTemplateInterpolation . AsciiStringLiteral
-    capture = StringTemplateInterpolation
+    capture name target = StringTemplateInterpolation
+      (DependentArgument (literalIdentifierExpression (SimpleIdentifierString name)) (Just target))
     reference = IdentifierReference . SimpleIdentifierString

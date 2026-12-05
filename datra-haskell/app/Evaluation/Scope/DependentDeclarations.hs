@@ -1,18 +1,81 @@
 module Evaluation.Scope.DependentDeclarations
-  ( enterDependentDeclarationScope
-  , publishDependentDeclaration
+  ( buildDeclarationScope
+  , admitDeclarationNames
+  , enterDependentDeclarationScope
+  , enterDependentDeclarationFrame
+  , DeclarationPublication (..)
+  , publishDeclaration
+  , publishedDeclarations
   , predeclareDependentDeclarationLets
   , dependentDeclarationsForValue
+  , openDeclarationProvider
   , dependentDeclarationFamilyValue
   ) where
 
+import Data.List (find)
 import DatraLanguage.AST
-import DatraLanguage.DependentDeclaration
 import DatraTypes
+import DatraTypes.Evaluation (Interpreter)
 import DatraTypes.Scope
+import Evaluation.Declaration
+  ( admitDeclarationNameAlternatives, declarationNameAlternatives, requireImplementedDeclaration )
 import Evaluation.Scope
 import Evaluation.Scope.GenericProtection (genericContinuationHandoff)
-import Data.Set qualified as Set
+import Numeric.Natural (Natural)
+
+-- | Install declarations in source order with block-wide visibility for
+-- @let@. The caller supplies the contextual view for each lexical position.
+buildDeclarationScope
+  :: (DeclarationGroup -> Scope -> Scope)
+  -> Maybe ([ScopedDependentDeclaration] -> Either InterpretingError [DeclarationNameEvidence])
+  -> Scope
+  -> [DependentDeclaration Expression Expression]
+  -> Either InterpretingError Scope
+buildDeclarationScope contextualize admit enclosing entries = do
+  mapM_ requireImplementedDeclaration entries
+  case admit of
+    Nothing -> pure (schemaScopeAt count)
+    Just prove -> do
+      selectors <- prove provisional
+      let completed = zipWith3 complete [0 ..] provisional selectors
+          complete position scoped evidence = (scoped
+            { scopedDeclarationCapturedScope = scopeAt position }, evidence)
+          scopeAt position = install (AdmittedDeclarations (visibleAt position completed))
+      pure (scopeAt count)
+  where
+    count = length entries
+    (allocated, occurrenceAt) = reserveDeclarationOccurrences count enclosing
+    -- Schemas use the same lexical bindings while the name proof is being
+    -- constructed. The completed scopes attach that proof for runtime lookup.
+    provisional =
+      [ ScopedDependentDeclaration (occurrenceAt position) captured captured
+          (sourceDependentDeclarationBinding declaration)
+      | (position, declaration) <- zip [0 ..] entries
+      , let captured = schemaScopeAt position
+      ]
+    schemaScopeAt position = install (UncheckedDeclarations (visibleAt position provisional))
+    visibleAt position declarations =
+      [ scoped
+      | (declaredAt, declaration, scoped) <- zip3 [0 ..] entries declarations
+      , declaredAt < position || dependentDeclarationIsLet declaration
+      ]
+    install group = contextual
+      { scopeDependentDeclarationLayers =
+          [dependentDeclarationLayer group | not (null (declarationGroupMembers group))]
+            <> scopeDependentDeclarationLayers contextual
+      }
+      where
+        contextual = contextualize group allocated
+
+-- | Admit an ordered lexical frame using the shared name-image evidence.
+admitDeclarationNames
+  :: (ScopedDependentDeclaration -> Natural -> Interpreter)
+  -> [ScopedDependentDeclaration]
+  -> Either InterpretingError [DeclarationNameEvidence]
+admitDeclarationNames evaluate = admitDeclarationNameAlternatives . map alternatives
+  where
+    alternatives declaration = declarationNameAlternatives
+      (evaluate declaration) (scopedIdentifierBranches declaration)
 
 enterDependentDeclarationScope :: EvaluationIdentity -> Scope -> Scope
 enterDependentDeclarationScope identity = enterDependentDeclarationFrame
@@ -21,99 +84,95 @@ enterDependentDeclarationScope identity = enterDependentDeclarationFrame
 enterDependentDeclarationFrame :: Scope -> Scope
 enterDependentDeclarationFrame scope = scope
   { scopeDependentDeclarationLayers =
-      dependentDeclarationLayer [] : scopeDependentDeclarationLayers scope }
+      dependentDeclarationLayer (UncheckedDeclarations []) : scopeDependentDeclarationLayers scope }
 
-publishDependentDeclaration :: Expression -> Scope -> Maybe Scope
-publishDependentDeclaration expressionValue scope = do
-  declaration <- dependentDeclaration expressionValue
-  let publish layer = layer
-        { dependentDeclarationLayerMembers = replaceDeclaration
-            scope declaration (dependentDeclarationLayerMembers layer) }
-  pure scope
-    { scopeDependentDeclarationLayers =
-        case scopeDependentDeclarationLayers scope of
-          layer : outer
-            | dependentDeclarationLayerImportPolicy layer ==
-                LocalDeclarationLayer -> publish layer : outer
-          layers -> publish (dependentDeclarationLayer []) : layers
-    }
-predeclareDependentDeclarationLets :: [Expression] -> Scope -> Scope
-predeclareDependentDeclarationLets entries parent =
-  case declarations of
-    [] -> parent
-    _ -> scope
+-- | A source slot and its binding, retained across scheduler retries and
+-- through the finalization of a predeclared @let@.
+data DeclarationPublication = DeclarationPublication
+  { publicationOccurrence :: DeclarationOccurrence
+  , publicationDeclaration :: DependentDeclaration Expression Expression
+  }
+
+publishDeclaration :: DeclarationPublication -> Scope -> Scope
+publishDeclaration publication parent = scope
   where
-    declarations =
-      [ declaration
-      | entry <- entries
-      , Just declaration <- [dependentDeclaration entry]
-      , dependentDeclarationIsLet declaration
+    scope = case updateLayers (scopeDependentDeclarationLayers parent) of
+      Just layers -> parent { scopeDependentDeclarationLayers = layers }
+      Nothing -> appendLocalDeclarations [scoped] parent
+    declaration = publicationDeclaration publication
+    captured | dependentDeclarationIsLet declaration = scope
+             | otherwise = parent
+    scoped = bindPublication captured publication
+
+    updateLayers [] = Nothing
+    updateLayers (layer : outer)
+      | dependentDeclarationLayerImportPolicy layer == LocalDeclarationLayer
+      , let (before, matching) = break (publicationMatches publication)
+              (dependentDeclarationLayerMembers layer)
+      , _ : after <- matching = Just
+          (layer { dependentDeclarationLayerGroup = UncheckedDeclarations (before <> (scoped : after)) }
+            : outer)
+      | otherwise = (layer :) <$> updateLayers outer
+
+publishedDeclarations :: [DeclarationPublication] -> Scope -> [ScopedDependentDeclaration]
+publishedDeclarations publications scope =
+  [ scoped
+  | publication <- publications
+  , Just scoped <- [find (publicationMatches publication) localMembers]
+  ]
+  where
+    localMembers = concat
+      [ dependentDeclarationLayerMembers layer
+      | layer <- scopeDependentDeclarationLayers scope
+      , dependentDeclarationLayerImportPolicy layer == LocalDeclarationLayer
       ]
-    scope = parent
-      { scopeDependentDeclarationLayers = case
-          scopeDependentDeclarationLayers parent of
-            layer : outer
-              | dependentDeclarationLayerImportPolicy layer ==
-                  LocalDeclarationLayer ->
-                    layer
-                      { dependentDeclarationLayerMembers = members
-                          (dependentDeclarationLayerMembers layer)
-                      }
-                      : outer
-            layers -> dependentDeclarationLayer (members []) : layers
-      }
-    members existing =
-      filter (not . declarationMatchesAny declaredNames) existing <>
-        [ ScopedDependentDeclaration scope scope
-            (sourceDependentDeclarationBinding declaration)
-        | declaration <- selectedDeclarations
-        ]
-    (selectedDeclarations, declaredNames) = foldl' select
-      ([], Set.empty) (reverse declarations)
-    select (selected, names) declaration
-      | any (`Set.member` names) declarationNames = (selected, names)
-      | otherwise =
-          (declaration : selected, foldr Set.insert names declarationNames)
-      where
-        declarationNames = bindingNames (DeclarationExpression declaration)
-    declarationMatchesAny selected scopedDeclaration =
-      case scopedDependentDeclarationValue scopedDeclaration of
-        Nothing -> False
-        Just existing -> any (`Set.member` selected)
-          (bindingNames (DeclarationExpression existing))
 
-replaceDeclaration
-  :: Scope
-  -> DependentDeclaration Expression Expression
-  -> [ScopedDependentDeclaration]
-  -> [ScopedDependentDeclaration]
-replaceDeclaration captured declaration members =
-  filter (not . declarationMatchesAny names) members <> [scoped]
+publicationMatches :: DeclarationPublication -> ScopedDependentDeclaration -> Bool
+publicationMatches publication scoped =
+  publicationOccurrence publication == scopedDeclarationOccurrence scoped
+
+predeclareDependentDeclarationLets :: [DeclarationPublication] -> Scope -> Scope
+predeclareDependentDeclarationLets publications parent = scope
   where
-    names = bindingNames (DeclarationExpression declaration)
-    scoped = ScopedDependentDeclaration captured captured
-      (sourceDependentDeclarationBinding declaration)
-    declarationMatchesAny selected scopedDeclaration =
-      case scopedDependentDeclarationValue scopedDeclaration of
-        Nothing -> False
-        Just existing -> not (null
-          (filter (`elem` selected)
-            (bindingNames (DeclarationExpression existing))))
+    scope = appendLocalDeclarations
+      [ bindPublication scope publication
+      | publication <- publications
+      , dependentDeclarationIsLet (publicationDeclaration publication)
+      ] parent
+
+bindPublication :: Scope -> DeclarationPublication -> ScopedDependentDeclaration
+bindPublication captured publication = ScopedDependentDeclaration
+  (publicationOccurrence publication) captured captured
+  (sourceDependentDeclarationBinding (publicationDeclaration publication))
+
+appendLocalDeclarations :: [ScopedDependentDeclaration] -> Scope -> Scope
+appendLocalDeclarations [] scope = scope
+appendLocalDeclarations added scope = scope
+  { scopeDependentDeclarationLayers = case scopeDependentDeclarationLayers scope of
+      layer : outer
+        | dependentDeclarationLayerImportPolicy layer == LocalDeclarationLayer ->
+            layer
+              { dependentDeclarationLayerGroup =
+                  UncheckedDeclarations (dependentDeclarationLayerMembers layer <> added) } : outer
+      layers -> dependentDeclarationLayer (UncheckedDeclarations added) : layers
+  }
 
 -- | The one value-level scope-opening boundary. A value is openable exactly
 -- when it carries the declaration-family capability produced by @this@ (or a
--- value-preserving projection of it). Each member already contains its full
--- evaluated declaration; names are never used to reconstruct declarations.
+-- value-preserving projection of it). Its entries already retain their scopes.
 dependentDeclarationsForValue
   :: InterpretedValue
-  -> Either InterpretingError [DependentDeclarationBinding]
-dependentDeclarationsForValue value = do
-  family <- maybe
+  -> Either InterpretingError DeclarationGroup
+dependentDeclarationsForValue value =
+  maybe
     (Left (NamedAccessFailed NamedFieldMapNotInspectable))
-    Right
+    (Right . dependentDeclarationFamilyDeclarations)
     (interpretedDependentDeclarationFamily value)
-  declarations <- dependentDeclarationFamilyDeclarations family ()
-  pure (map evaluatedDependentDeclarationBinding declarations)
+
+openDeclarationProvider :: InterpretedValue -> Scope -> Either InterpretingError Scope
+openDeclarationProvider value scope = do
+  declarations <- dependentDeclarationsForValue value
+  pure (extendOpenedDependentDeclarations declarations scope)
 
 -- | Construct the ordinary Datra value carried by a complete declaration
 -- family. The family remains the authority and the named projection stays

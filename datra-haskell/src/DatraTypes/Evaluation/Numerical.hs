@@ -11,6 +11,7 @@ module Evaluation.Numerical
   , integerLimitProjection
   , requireIntegerLimit
   , complementedIntegerTypeIncludesInfinity
+  , hasDecimalNameImage
   , nonnegativeFederationInComplementedInteger
   , makeIntegerLimit
   , requireFiniteInteger
@@ -261,6 +262,15 @@ requireFiniteInteger value =
   case numericalProjection value >>= finiteInteger of
     Just integer -> Right integer
     Nothing -> noApplicableAlternative
+
+-- | These evaluated carriers contain only finite integers with the decimal
+-- codec. Inspect the operational carrier so a canonical alias has the very
+-- same name evidence as its underlying range.
+hasDecimalNameImage :: InterpretedValue -> Bool
+hasDecimalNameImage value = case interpretedForm value of
+  ValuedNaturalRangeForm {} -> True
+  ValuedIntegerRangeForm {} -> True
+  _ -> complementedIntegerTypeIncludesInfinity (interpretedSemantics value) == Just False
 
 requireFiniteNumerical
   :: InterpretedValue

@@ -1,26 +1,17 @@
 -- | Prepare the bundled standard library from one explicit @datra@ input.
 module StandardLibrary
   ( standardLibraryScope
-  , preparedStandardLibrary
   ) where
 
+import Data.Bifunctor qualified as Bifunctor
 import DatraHost (datraDeclaration)
-import DatraLanguage.Diagnostics
-  ( Located (Located, locatedValue)
-  , withoutSourceSpan
-  )
+import DatraLanguage.Diagnostics (locatedValue)
 import DatraLanguage.Diagnostics.Application (ParseFailure (..))
-import DatraLanguage.Diagnostics.Localization
-  ( Locale (English)
-  , renderDatraError
-  )
-import DatraTypes
-import DatraTypes.FunctionType (resolveGenericFunctionTypes)
 import DatraTypes.Module
 import DatraTypes.Module.Source (ModuleSource (ModuleSource))
 import DatraTypes.Scope
   ( Scope )
-import Evaluation.Expression (syntaxExpressionType)
+import Evaluation.Expression (syntaxEvaluator)
 import Evaluation.Module
   ( installPreparedModules
   , prepareModule
@@ -38,44 +29,28 @@ import SyntaxRewriting (rewriteResourceSyntaxLocated)
 
 standardLibraryScope
   :: StandardLibraryVisibility
-  -> IO (Either InterpretingError Scope)
+  -> IO (Either ParseFailure Scope)
 standardLibraryScope visibility = case visibility of
   NoStandardLibrary -> pure (Right rootScope)
-  QualifiedStandardLibrary -> install preparedQualifiedStandardLibrary
-  AllStandardLibrary -> install preparedStandardLibrary
+  QualifiedStandardLibrary -> install QualifiedModuleImport
+  AllStandardLibrary -> install UnqualifiedModuleImport
   where
-    install preparedModule = do
-      preparedResult <- preparedModule
-      pure $ do
-        prepared <- preparedResult
-        pure (installPreparedModules
-          (PreparedModules [prepared]) rootScope)
-
-preparedStandardLibrary :: IO (Either InterpretingError PreparedModule)
-preparedStandardLibrary = prepareStandardLibrary UnqualifiedModuleImport
-
-preparedQualifiedStandardLibrary :: IO (Either InterpretingError PreparedModule)
-preparedQualifiedStandardLibrary = prepareStandardLibrary QualifiedModuleImport
+    install mode = fmap (\prepared -> installPreparedModules (PreparedModules [prepared]) rootScope)
+      <$> prepareStandardLibrary mode
 
 prepareStandardLibrary
   :: ModuleImportMode
-  -> IO (Either InterpretingError PreparedModule)
+  -> IO (Either ParseFailure PreparedModule)
 prepareStandardLibrary mode = do
   sourceText <- requiredBundledLibrarySource standardLibraryFileName
   pure $ do
-    Located sourceSpan raw <- either parseFailure Right
+    raw <- Bifunctor.first parseFailure
       (parseDatraRawLocatedWithSourceName standardLibraryFileName sourceText)
-    host <- datraDeclaration
+    host <- Bifunctor.first SyntaxEnvironmentParseFailure datraDeclaration
     let base = extendDependentDeclarations [host] rootScope
-        locatedRaw = Located sourceSpan raw
-    rewritten <- either
-      (parseFailure . SyntaxRewriteParseFailure)
-      Right
-      (rewriteResourceSyntaxLocated syntaxExpressionType base locatedRaw)
-    let resolved = resolveGenericFunctionTypes (locatedValue rewritten)
-    prepareModule mode base
-      (ModuleSource standardLibraryFileName resolved)
+    rewritten <- Bifunctor.first (parseFailure . SyntaxRewriteParseFailure)
+      (rewriteResourceSyntaxLocated syntaxEvaluator base raw)
+    Bifunctor.first SyntaxEnvironmentParseFailure
+      (prepareModule mode base (ModuleSource standardLibraryFileName (locatedValue rewritten)))
   where
-    parseFailure failure = Left (ModuleEvaluationFailed
-      (StandardLibraryParseFailure standardLibraryFileName
-        (renderDatraError English (withoutSourceSpan failure))))
+    parseFailure = StandardLibraryParseFailure standardLibraryFileName

@@ -24,6 +24,7 @@ import DatraLanguage.Application (applicationPhrase)
 import DatraLanguage.DependentDeclaration (dependentDeclarationCandidate)
 import DatraOrdinal (finiteOrdinal)
 import Evaluation.IdentifierErasure (stripOuterIdentifierType)
+import Evaluation.Optional (optionalUnderlying)
 import Evaluation.Value
   ( SyntaxCategory (..)
   , PrimitiveType (SyntaxPrimitive)
@@ -47,11 +48,15 @@ prepareSyntaxCapture
   -> Expression
   -> SyntaxCaptureDecision
 prepareSyntaxCapture target captured =
-  case syntaxListElement normalized of
-    Just element -> decision (captureSyntaxList element captured)
-    Nothing -> case syntaxCategory normalized of
-      Nothing -> NotSyntaxCapture
-      Just category -> decision (captureSyntaxCategory category captured)
+  case optionalUnderlying normalized of
+    Just present -> case prepareSyntaxCapture present captured of
+      SyntaxCaptureRejected | AtlasMap [] <- captured -> SyntaxCaptureAccepted captured
+      result -> result
+    Nothing -> case syntaxListElement normalized of
+      Just element -> decision (captureSyntaxList element captured)
+      Nothing -> case syntaxCategory normalized of
+        Nothing -> NotSyntaxCapture
+        Just category -> decision (captureSyntaxCategory category captured)
   where
     normalized = syntaxCategoryTarget target
     decision = maybe SyntaxCaptureRejected SyntaxCaptureAccepted

@@ -5,14 +5,9 @@ module Evaluation.Specification.Projection
 
 import BooleanType (DatraBoolean (..))
 import Evaluation.Error (InterpretingError)
-import Evaluation.Identifier (identifierNameFederationFor)
 import Evaluation.Map (makeAtlasMapPreservingSingleton)
 import Evaluation.Specification (specifyValues)
 import Evaluation.Value
-import StringExpression
-  ( TemplateSelection (..)
-  , templateSelectionProjection
-  )
 
 -- | Present retained matching evidence as an ordinary finite map. String
 -- templates expose the complete source string followed by their interpolation
@@ -42,12 +37,10 @@ projectionFor source target member =
           _
       ) -> do
         let supplied = evaluatedIdentifierUnderlying sourceIdentifier
-        sourceName <- identifierNameFederationFor sourceIdentifier supplied
         underlying <- specifyValues
           supplied
           (evaluatedIdentifierUnderlying targetIdentifier)
-        pure (Just (selectionProjection
-          (TemplateSelection sourceName [underlying])))
+        pure (Just (selectionProjection (evaluatedIdentifierName sourceIdentifier) [underlying]))
     ( DependentArgumentTypeForm sourceIdentifier
       , DependentArgumentTypeForm targetIdentifier
       , EvaluatedDependentArgumentTypeMember
@@ -65,19 +58,25 @@ projectionFor source target member =
           DatraFalse -> evaluatedEitherLeft alternatives
           DatraTrue -> evaluatedEitherRight alternatives)
         selected
+    (_, _, EvaluatedStringTemplateMember captures)
+      | Just plan <- interpretedStringTemplate target
+      , Just sourceString <- concreteString source -> do
+          let domains = foldr captureDomain [] (evaluatedStringTemplateSegments plan)
+              captureDomain (EvaluatedStringTemplateCapture _ _ bound) rest = bound : rest
+              captureDomain EvaluatedStringTemplateLiteral {} rest = rest
+          holes <- sequence (zipWith specifyValues captures domains)
+          pure (Just (selectionProjection sourceString holes))
     (_, TemplateForm underlying, _) -> do
       maybeHoles <- templateHoles underlying member
       pure $ do
         holes <- maybeHoles
         sourceString <- concreteString source
-        pure (selectionProjection (TemplateSelection sourceString holes))
+        pure (selectionProjection sourceString holes)
     _ -> pure Nothing
 
-selectionProjection
-  :: TemplateSelection InterpretedValue InterpretedValue
-  -> InterpretedValue
-selectionProjection =
-  makeAtlasMapPreservingSingleton 2 . templateSelectionProjection
+selectionProjection :: InterpretedValue -> [InterpretedValue] -> InterpretedValue
+selectionProjection source captures =
+  makeAtlasMapPreservingSingleton 2 (source : captures)
 
 concreteString
   :: InterpretedValue

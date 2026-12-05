@@ -2,13 +2,24 @@
 module Evaluation.Specification.String
   ( federationProducesStrings
   , valueProducesStrings
+  , acceptsAllAsciiStrings
   , selectStringFederationMember
+  , finiteStringFederationMembers
+  , stringFederationImage
+  , stringFederationRepresentative
+  , StringFederationOverlap (..)
+  , StringImage (..)
+  , decideStringImageOverlap
+  , decideStringFederationOverlap
   ) where
 
 import AtlasMapFederationExpression
   ( AtlasMapFederationExpression (..)
   )
-import Evaluation.Specification.Decision (Decision (..), decideAny)
+import Data.List (genericReplicate, isPrefixOf, isSuffixOf)
+import Data.Maybe (listToMaybe)
+import Evaluation.Construction (makeAsciiString)
+import Evaluation.Specification.Decision (Decision (..), StringImage (..), decideAny, mapDecision)
 import Evaluation.Value
 
 -- | Whether a value denotes only strings.  Most cases are visible directly
@@ -26,6 +37,9 @@ valueProducesStrings value =
       AssignmentForm specification ->
         valueProducesStrings (evaluatedSpecificationTarget specification)
       TemplateForm underlying -> valueProducesStrings underlying
+      EitherForm alternatives ->
+        valueProducesStrings (evaluatedEitherLeft alternatives)
+          && valueProducesStrings (evaluatedEitherRight alternatives)
       ConcatenatedMapForm left right ->
         valueProducesStrings left && valueProducesStrings right
       _ -> False
@@ -33,6 +47,12 @@ valueProducesStrings value =
     coalizedCharacterList operand =
       maybe False (isCharacterType . snd)
         (finiteDependentSumView operand)
+
+acceptsAllAsciiStrings :: InterpretedValue -> Bool
+acceptsAllAsciiStrings target = case interpretedForm target of
+  CoalizationForm operand
+    | Just (0, elementType) <- finiteDependentSumView operand -> isCharacterType elementType
+  _ -> False
 
 -- | Whether every member described by a federation is an ASCII string.
 federationProducesStrings :: InterpretedAtlasMapFederation -> Bool
@@ -42,6 +62,7 @@ federationProducesStrings federation =
       case interpretedMapComponents valueMap of
         [AsciiStringSemantics _] -> True
         _ -> False
+    PrimitiveAtlasMapFederation StringTemplateAtlasMapFederation -> True
     PrimitiveAtlasMapFederation _ -> False
     CoalizedAtlasMapFederation operand ->
       federationProducesStrings operand
@@ -49,6 +70,131 @@ federationProducesStrings federation =
       federationProducesStrings left && federationProducesStrings right
     SequentialAtlasMapFederation _ -> False
     ExpansionAtlasMapFederation _ _ -> False
+
+-- | Enumerate a closed string image from its federation constructors.
+-- Absence of a finite proof never implies that the image is empty.
+finiteStringFederationMembers :: InterpretedValue -> Maybe [String]
+finiteStringFederationMembers value
+  | Just image <- retainedTemplateImage value = finiteStringImageKeys image
+finiteStringFederationMembers value = case interpretedForm value of
+  NeverForm -> Just []
+  EitherForm alternatives -> (<>)
+    <$> finiteStringFederationMembers (evaluatedEitherLeft alternatives)
+    <*> finiteStringFederationMembers (evaluatedEitherRight alternatives)
+  ConcatenatedMapForm left right -> do
+    prefixes <- finiteStringFederationMembers left
+    suffixes <- finiteStringFederationMembers right
+    pure [prefix <> suffix | prefix <- prefixes, suffix <- suffixes]
+  TemplateForm underlying -> finiteStringFederationMembers underlying
+  _ -> pure <$> literalString value
+
+data StringFederationOverlap = StringFederationOverlap
+  { overlappingString :: String
+  , leftStringMember :: EvaluatedAtlasMapFederationMember
+  , rightStringMember :: EvaluatedAtlasMapFederationMember
+  }
+
+-- | Decide whether the intersection has a member. Exhausting a proved finite
+-- side establishes disjointness. Open images can also be separated by
+-- incompatible required prefixes or suffixes.
+decideStringImageOverlap
+  :: StringImage left
+  -> StringImage right
+  -> Decision (String, left, right)
+decideStringImageOverlap left right
+  | incompatible isPrefixOf (stringImagePrefix left) (stringImagePrefix right)
+      || incompatible isSuffixOf (stringImageSuffix left) (stringImageSuffix right) =
+          DecisionRefuted
+  | Just keys <- finiteStringImageKeys left = decideAny (map proveShared keys)
+  | Just keys <- finiteStringImageKeys right = decideAny (map proveShared keys)
+  | otherwise = DecisionUndecidable
+  where
+    incompatible extends leftAffix rightAffix =
+      not (extends leftAffix rightAffix || extends rightAffix leftAffix)
+    proveShared key =
+      case (selectStringImageMember left key, selectStringImageMember right key) of
+        (DecisionProved leftMember, DecisionProved rightMember) ->
+          DecisionProved (key, leftMember, rightMember)
+        (DecisionRefuted, _) -> DecisionRefuted
+        (_, DecisionRefuted) -> DecisionRefuted
+        _ -> DecisionUndecidable
+
+decideStringFederationOverlap
+  :: SelectMember
+  -> InterpretedValue
+  -> InterpretedValue
+  -> Decision StringFederationOverlap
+decideStringFederationOverlap selectMember left right =
+  mapDecision (\(key, leftMember, rightMember) ->
+    StringFederationOverlap key leftMember rightMember)
+    (decideStringImageOverlap
+      (stringFederationImage selectMember left)
+      (stringFederationImage selectMember right))
+
+stringFederationImage
+  :: SelectMember -> InterpretedValue -> StringImage EvaluatedAtlasMapFederationMember
+stringFederationImage _ target
+  | Just image <- retainedTemplateImage target = image
+      { selectStringImageMember = mapDecision EvaluatedStringTemplateMember . selectStringImageMember image }
+stringFederationImage selectMember target = StringImage
+  (finiteStringFederationMembers target)
+  (requiredPrefix target)
+  (requiredSuffix target)
+  (\key -> selectMember (makeAsciiString key) target)
+
+retainedTemplateImage :: InterpretedValue -> Maybe (StringImage [InterpretedValue])
+retainedTemplateImage value = preparedTemplateNameImage <$>
+  (interpretedStringTemplate value >>= evaluatedTemplateNames)
+
+-- | Produce a member only for string shapes whose membership is determined
+-- by the string selection procedure. No enumeration of open families is
+-- required.
+stringFederationRepresentative :: InterpretedValue -> Maybe String
+stringFederationRepresentative value = case finiteStringFederationMembers value of
+  Just members -> listToMaybe members
+  Nothing -> case interpretedForm value of
+    ConcatenatedMapForm left right ->
+      (<>) <$> stringFederationRepresentative left <*> stringFederationRepresentative right
+    TemplateForm underlying -> stringFederationRepresentative underlying
+    EitherForm alternatives ->
+      stringFederationRepresentative (evaluatedEitherLeft alternatives)
+        <* stringFederationRepresentative (evaluatedEitherRight alternatives)
+    CoalizationForm operand
+      | Just (minimumLength, elementType) <- finiteDependentSumView operand
+      , isCharacterType elementType -> Just (genericReplicate minimumLength 'a')
+    _ -> Nothing
+
+requiredPrefix :: InterpretedValue -> String
+requiredPrefix value = case interpretedForm value of
+  ConcatenatedMapForm left right -> case literalString left of
+    Just literal -> literal <> requiredPrefix right
+    Nothing -> requiredPrefix left
+  TemplateForm underlying -> requiredPrefix underlying
+  EitherForm alternatives ->
+    sharedPrefix
+      (requiredPrefix (evaluatedEitherLeft alternatives))
+      (requiredPrefix (evaluatedEitherRight alternatives))
+  _ -> maybe [] id (literalString value)
+
+requiredSuffix :: InterpretedValue -> String
+requiredSuffix value = case interpretedForm value of
+  ConcatenatedMapForm left right -> case literalString right of
+    Just literal -> requiredSuffix left <> literal
+    Nothing -> requiredSuffix right
+  TemplateForm underlying -> requiredSuffix underlying
+  EitherForm alternatives ->
+    reverse (sharedPrefix
+      (reverse (requiredSuffix (evaluatedEitherLeft alternatives)))
+      (reverse (requiredSuffix (evaluatedEitherRight alternatives))))
+  _ -> maybe [] id (literalString value)
+
+sharedPrefix :: String -> String -> String
+sharedPrefix left right = map fst (takeWhile (uncurry (==)) (zip left right))
+
+literalString :: InterpretedValue -> Maybe String
+literalString value = case interpretedSemanticResult value of
+  CanonicalAsciiString literal -> Just literal
+  _ -> Nothing
 
 -- | Select a concrete string by traversing the retained string-federation
 -- expression. Concatenations are split only at the finitely many character
@@ -71,8 +217,16 @@ selectStringFederationMember selectMember source target = do
               (EvaluatedSingletonAtlasMapMember
                 (interpretedSemanticResult source))
             else DecisionRefuted)
-    _ -> selectCharacters
-      selectMember characters (interpretedAtlasMapFederation target)
+    _ -> case interpretedForm target of
+      ConcatenatedMapForm left right
+        | valueProducesStrings left && valueProducesStrings right ->
+            Just (decideAny
+              [ combineConcatenatedDecisions
+                  (selectMember (makeAsciiString prefix) left)
+                  (selectMember (makeAsciiString suffix) right)
+              | (prefix, suffix) <- characterSplits characters
+              ])
+      _ -> selectCharacters selectMember characters (interpretedAtlasMapFederation target)
 
 isCharacterType :: InterpretedValue -> Bool
 isCharacterType elementType =

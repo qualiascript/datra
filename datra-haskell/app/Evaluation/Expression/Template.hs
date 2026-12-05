@@ -2,41 +2,39 @@
 -- Template structure and typed capture admission live here; expression
 -- orchestration consumes the resulting values without rebuilding them.
 module Evaluation.Expression.Template
-  ( templateCaptures
-  , canonicalTemplateText
+  ( requireTemplateOrdinalFamily
+  , PreparedTemplateNameInverse
+  , prepareTemplateNameInverse
+  , templateNameSourceOrder
+  , recoverTemplateName
+  , requireNameWitness
   , canonicalDeclarationDescriptorText
-  , matchEvaluatedTemplate
   ) where
 
-import Data.List (nubBy)
+import DatraOrdinal (Ordinal)
 import DatraTypes
-import DatraTypes.LookupCapture
-import Numeric.Natural (Natural)
-import StringInterpolation.Exact (matchExactSegments)
 
-templateCaptures :: EvaluatedStringTemplate -> [LookupCapture]
-templateCaptures template =
-  [ LookupCapture index schema bound
-  | EvaluatedStringTemplateCapture index schema bound <-
-      evaluatedStringTemplateSegments template
-  ]
+data PreparedTemplateNameInverse = PreparedTemplateNameInverse
+  { templateNameSourceOrder :: Ordinal
+  , recoverTemplateName :: String -> Either InterpretingError (Decision (Ordinal, [InterpretedValue]))
+  }
 
-canonicalTemplateText
+-- | Lookup additionally requires positions in the template's source order.
+prepareTemplateNameInverse
   :: EvaluatedStringTemplate
-  -> [InterpretedValue]
-  -> Either InterpretingError String
-canonicalTemplateText template values =
-  concat <$> traverse (projectSegment values)
-    (evaluatedStringTemplateSegments template)
-  where
-    projectSegment _ (EvaluatedStringTemplateLiteral literal) = Right literal
-    projectSegment selectedValues
-        (EvaluatedStringTemplateCapture index _ _) = do
-      selected <- maybe
-        (Left AmbiguousStringTemplate)
-        Right
-        (naturalListAt index selectedValues)
-      canonicalCaptureText selected
+  -> Either InterpretingError PreparedTemplateNameInverse
+prepareTemplateNameInverse template = do
+  family <- requireTemplateOrdinalFamily template
+  names <- prepareTemplateNames template (Just family)
+  recover <- maybe (Left InjectiveValueConstructionNotImplemented) Right
+    (preparedTemplateNamePositions names)
+  pure (PreparedTemplateNameInverse (ordinalIndexedProductOrderType family) recover)
+
+requireNameWitness :: Decision witness -> Either InterpretingError (Maybe witness)
+requireNameWitness decision = case decision of
+  DecisionProved witness -> Right (Just witness)
+  DecisionRefuted -> Right Nothing
+  DecisionUndecidable -> Left InjectiveValueConstructionNotImplemented
 
 canonicalDeclarationDescriptorText
   :: EvaluatedStringTemplate
@@ -49,31 +47,9 @@ canonicalDeclarationDescriptorText template =
     projectSegment (EvaluatedStringTemplateCapture _ schema _) =
       canonicalValueText schema
 
-matchEvaluatedTemplate
+requireTemplateOrdinalFamily
   :: EvaluatedStringTemplate
-  -> String
-  -> Either InterpretingError (Maybe [InterpretedValue])
-matchEvaluatedTemplate template input = do
-  matches <- matchExactSegments view canonicalCaptureCandidates
-    (evaluatedStringTemplateSegments template) input
-  case nubBy samePrepared matches of
-    [] -> Right Nothing
-    [matched] -> Right (Just matched)
-    _ -> Left AmbiguousStringTemplate
-  where
-    samePrepared left right =
-      map interpretedSemanticResult left == map interpretedSemanticResult right
-    view segment = case segment of
-      EvaluatedStringTemplateLiteral literal -> Right literal
-      EvaluatedStringTemplateCapture _ schema _ -> Left schema
-
-canonicalCaptureText
-  :: InterpretedValue
-  -> Either InterpretingError String
-canonicalCaptureText value =
-  maybe (canonicalValueText value) Right (concreteStringValue value)
-
-naturalListAt :: Natural -> [value] -> Maybe value
-naturalListAt 0 (value : _) = Just value
-naturalListAt index (_ : remaining) = naturalListAt (index - 1) remaining
-naturalListAt _ [] = Nothing
+  -> Either InterpretingError OrdinalIndexedProductFamily
+requireTemplateOrdinalFamily template = case templateOrdinalFamily template of
+  Right family -> Right family
+  Left (index, schema) -> Left (LookupCaptureHasNoGenericMapView index (canonicalValueText schema))

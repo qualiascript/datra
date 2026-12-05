@@ -1,28 +1,27 @@
--- | Evaluation of string-template values and their typed capture plans.
+-- | Evaluate string interpolations without rebuilding their capture domains.
 module Evaluation.Expression.StringTemplate
   ( evaluateStringTemplate ) where
 
-import Control.Monad (foldM)
-import Data.List.NonEmpty (NonEmpty (..))
+import Data.List.NonEmpty (NonEmpty)
+import Data.List.NonEmpty qualified as NonEmpty
+import Data.Traversable (mapAccumL)
 import DatraLanguage.AST
-  ( Expression (AsciiStringLiteral)
+  ( Expression
   , SimpleIdentifierString (..)
   , StringTemplateInterpolation (..)
   )
 import DatraTypes
 import DatraTypes.Evaluation (Interpreter)
-import Evaluation.Expression.Protected
-  ( checkedProtectedBinary
-  , checkedProtectedUnary
-  )
-import Evaluation.Scope.Protection (runProtectedOperation)
+import Evaluation.Expression.Protected (checkedResult, contextuallySpecify)
+import Evaluation.Scope.GenericProtection (genericOperationResultDecision)
+import Evaluation.Scope.Protection (runProtectedOperationWithContract)
 import StringInterpolation
   ( DependentSlot (..)
   , captureDescriptor
   )
 
 data EvaluatedTemplatePart
-  = EvaluatedTemplateLiteral InterpretedValue String
+  = EvaluatedTemplateLiteral String
   | EvaluatedTemplateCapture InterpretedValue InterpretedValue
 
 evaluateStringTemplate
@@ -31,73 +30,35 @@ evaluateStringTemplate
   -> NonEmpty (StringTemplateInterpolation Expression)
   -> Either InterpretingError InterpretedValue
 evaluateStringTemplate protection interpret parts = do
-  evaluated <- traverse interpretPart parts
-  let firstPart :| remainingParts = evaluated
-      firstValue = partValue firstPart
-      remaining = map partValue remainingParts
-  result <- foldM concatenateTemplateValues firstValue remaining
-  runProtectedOperation protection [result] $ \actuals ->
-    case actuals of
-      [actual] ->
-        let segments = templateSegments evaluated
-            templated = templateValue actual
-        in Right
-          (if any isCapture evaluated
-            then withStringTemplatePlan
-              (makeEvaluatedStringTemplate segments)
-              templated
-            else templated)
-      _ -> Right neverValue
+  let expressions = fmap (\(StringTemplateInterpolation expression) -> expression) parts
+  values <- traverse interpret expressions
+  runProtectedOperationWithContract protection
+    genericOperationResultDecision contextuallySpecify (NonEmpty.toList values) $ \actuals ->
+      case NonEmpty.nonEmpty (zip (NonEmpty.toList expressions) actuals) of
+        Nothing -> Right (neverValue, Nothing)
+        Just operands -> do
+          evaluated <- traverse (uncurry evaluatePart) operands
+          let (count, segments) = mapAccumL segmentAt 0 evaluated
+              plan = makeEvaluatedStringTemplate segments
+          if count == 0
+            then checkedResult (canonicalTemplateText plan [] >>= asciiStringValue)
+            else do
+              family <- provedStringTemplateValue plan
+              pure (family, Nothing)
   where
-    interpretPart
-        (StringTemplateInterpolation (AsciiStringLiteral literal)) = do
-      value <- asciiStringValue literal
-      pure (EvaluatedTemplateLiteral value literal)
-    interpretPart (StringTemplateInterpolation expressionValue) = do
-      value <- interpret expressionValue
-      converted <- checkedProtectedUnary protection
-        toStringValue value
-      pure
-        (case concreteStringValue converted of
-          Just literal -> EvaluatedTemplateLiteral converted literal
-          Nothing -> EvaluatedTemplateCapture
-            converted (captureSchema expressionValue value))
+    evaluatePart expression value = do
+      constant <- constantStringText value
+      pure (maybe (capturePart expression value) EvaluatedTemplateLiteral constant)
 
-    captureSchema expressionValue value =
-      case captureDescriptor expressionValue of
+    capturePart expression value =
+      case captureDescriptor expression of
         DependentSlot (Just (SimpleIdentifierString name)) _
           | Just underlying <- identifierUnderlyingValue value ->
-              simpleIdentifierTypeValue name underlying
-        _ -> value
+              EvaluatedTemplateCapture (simpleIdentifierTypeValue name underlying) underlying
+        _ -> EvaluatedTemplateCapture value value
 
-    partValue part =
-      case part of
-        EvaluatedTemplateLiteral value _ -> value
-        EvaluatedTemplateCapture value _ -> value
-
-    isCapture part =
-      case part of
-        EvaluatedTemplateCapture {} -> True
-        EvaluatedTemplateLiteral {} -> False
-
-    templateSegments (first :| remaining) =
-      let (nextIndex, firstSegment) = segmentAt 0 first
-      in snd (foldl appendPart
-        (nextIndex, firstSegment :| []) remaining)
-    appendPart (captureIndex, segments) part =
-      let (nextIndex, segment) = segmentAt captureIndex part
-      in (nextIndex, segments <> (segment :| []))
-    segmentAt captureIndex part = case part of
-      EvaluatedTemplateLiteral _ literal ->
-        (captureIndex, EvaluatedStringTemplateLiteral literal)
-      EvaluatedTemplateCapture _ schema ->
-        ( captureIndex + 1
-        , EvaluatedStringTemplateCapture
-            captureIndex
-            schema
-            (argumentSchemaPositionalDomain
-              (argumentSchemaFromValue schema))
-        )
-
-    concatenateTemplateValues left right =
-      checkedProtectedBinary protection concatenateValues left right
+    segmentAt index part = case part of
+      EvaluatedTemplateLiteral literal ->
+        (index, EvaluatedStringTemplateLiteral literal)
+      EvaluatedTemplateCapture schema bound ->
+        (index + 1, EvaluatedStringTemplateCapture index schema bound)

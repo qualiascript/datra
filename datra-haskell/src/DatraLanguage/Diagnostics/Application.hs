@@ -17,8 +17,9 @@ import Evaluation.Error (InterpretingError)
 data ParseFailure
   = DatraSourceParseFailure String
   | DatraLiteralTemplateParseFailure LiteralTemplateParseFailure
-  | SyntaxEnvironmentParseFailure String
+  | SyntaxEnvironmentParseFailure InterpretingError
   | SyntaxRewriteParseFailure SyntaxRewriteFailure
+  | StandardLibraryParseFailure FilePath ParseFailure
   deriving (Eq, Show)
 
 data LiteralTemplateParseFailure
@@ -43,21 +44,21 @@ data CandidateRejectionReason
 data CandidateRejectionReport = CandidateRejectionReport
   { rejectedCandidateBranch :: Int
   , rejectedCandidateCapture :: Int
-  , rejectedCandidateSource :: String
-  , rejectedCandidateExpected :: Maybe String
-  , rejectedCandidateActual :: Maybe String
-  , rejectedCandidateInputs :: [(Int, String)]
+  , rejectedCandidateSource :: Expression
+  , rejectedCandidateExpected :: Maybe (Either InterpretingError String)
+  , rejectedCandidateActual :: Maybe (Either InterpretingError String)
+  , rejectedCandidateInputs :: [(Int, Either InterpretingError String)]
   , rejectedCandidateReason :: CandidateRejectionReason
+  , rejectedCandidateCauses :: [InterpretingError]
   }
   deriving (Eq, Show)
 
 data SyntaxRewriteFailure
   = AmbiguousBareSkipApplication
   | RewriteStackExhausted
-  | OverlappingDependentDeclarations String String
+  | DeclarationAdmissionFailure InterpretingError
   | InvalidDependentDeclarationModifiers [String] [String]
   | ScopedSourceOpenFailed Expression InterpretingError
-  | SyntaxPresentationFailed InterpretingError
   | RejectedSyntaxCandidates [DatraError CandidateRejectionReport]
   deriving (Eq, Show)
 

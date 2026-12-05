@@ -115,7 +115,6 @@ accessSource value
     SpecificationForm _ -> ordinarySource []
     AssignmentForm _ -> ordinarySource []
     DependentArgumentTypeForm _ -> ordinarySource []
-    IdentifierStringProjectionForm _ -> ordinarySource []
     DependentSumForm _ -> ordinarySource []
     CoalizationForm _ ->
       let combined = semanticAccessSource (interpretedSemantics value)
@@ -217,7 +216,6 @@ semanticAccessSource semantics =
       combineAccessSources (map semanticAccessSource components)
     SpecificationSemantics _ _ -> ordinarySource []
     DependentArgumentTypeSemantics _ _ _ _ -> ordinarySource []
-    IdentifierStringProjectionSemantics _ _ _ -> ordinarySource []
     AssignmentSemantics _ _ _ -> ordinarySource []
     DependentSumSemantics -> ordinarySource []
     CoalizationSemantics operand -> semanticAccessSource operand

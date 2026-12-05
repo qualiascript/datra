@@ -1,0 +1,7 @@
+datra.(
+    begin
+        First := (begin
+            member := "retained"
+        yield this)
+    yield this
+)

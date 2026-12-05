@@ -2,31 +2,80 @@
 -- There is deliberately no surface-language name for this operation.
 module Evaluation.ToString
   ( toStringValue
+  , constantStringText
+  , provedStringTemplateValue
   , templateValue
-  , concreteStringValue
   , stringConversionIsIdentity
   ) where
 
+import AtlasMapFederationExpression (AtlasMapFederationExpression (..))
+import Control.Monad (unless)
+import Data.List.NonEmpty (NonEmpty (..))
 import Evaluation.Construction (makeAsciiString)
 import Evaluation.Error
   ( InterpretingError (InjectiveValueConstructionNotImplemented) )
 import Evaluation.Presentation (canonicalValueText)
+import Evaluation.Numerical (hasDecimalNameImage)
+import Evaluation.OrdinalIndexedFamily
 import Evaluation.Specification.String (valueProducesStrings)
+import Evaluation.TemplateNames (canonicalTemplateText, prepareTemplateNames, templateOrdinalFamily)
 import Evaluation.Value
 
--- | Conversion of a concrete value remains safe. Pointwise conversion of a
--- federation used to manufacture alleged injectivity evidence from rendered
--- strings; it is intentionally unavailable until the structural insertion
--- design is implemented.
 toStringValue
   :: InterpretedValue
   -> Either InterpretingError InterpretedValue
 toStringValue source
   | stringConversionIsIdentity source = Right source
-  | interpretedTypeIsTotal source = do
-      rendered <- canonicalValueText source
-      Right (makeAsciiString rendered)
-  | otherwise = Left InjectiveValueConstructionNotImplemented
+  | otherwise = do
+      constant <- constantStringText source
+      case constant of
+        Just text -> pure (makeAsciiString text)
+        Nothing -> provedStringTemplateValue
+          (makeEvaluatedStringTemplate (EvaluatedStringTemplateCapture 0 source source :| []))
+
+-- | A constant is converted once. A non-total hole needs an insertion for
+-- the whole template, even if its own forward map is the identity.
+constantStringText :: InterpretedValue -> Either InterpretingError (Maybe String)
+constantStringText source = case interpretedSemanticResult source of
+  CanonicalAsciiString text -> Right (Just text)
+  _ | interpretedTypeIsTotal source -> Just <$> canonicalValueText source
+    | otherwise -> Right Nothing
+
+provedStringTemplateValue
+  :: EvaluatedStringTemplate -> Either InterpretingError InterpretedValue
+provedStringTemplateValue template = do
+  unless (all supportedSegment segments) (Left InjectiveValueConstructionNotImplemented)
+  names <- prepareTemplateNames template source
+  let plan = withPreparedTemplateNames names template
+      carrier = fmap forwardMap source
+      result = withStringTemplatePlan plan (makeInterpretedValue
+        structuralDatraType ToStringForm NoInsertion
+        (maybe emptyInterpretedMap interpretedMap carrier)
+        (PrimitiveAtlasMapFederation StringTemplateAtlasMapFederation)
+        NonTotalInterpretedMap IndeterminateInterpretedMapLength
+        (TemplateSemantics (ConcatenationSemantics (foldr ((:) . segmentSemantics) [] segments))))
+  pure (maybe result (`withOrderedAtlasMapValues` result)
+    (carrier >>= orderedAtlasMapView))
+  where
+    segments = evaluatedStringTemplateSegments template
+    source = either (const Nothing) Just (templateOrdinalFamily template)
+    forwardMap family = makeCheckedLazyMapValue
+      (ordinalIndexedProductOrderType family) $ \position -> do
+        selected <- ordinalIndexedProductValuesAt family position
+        traverse (fmap makeAsciiString . canonicalTemplateText template)
+          selected
+    supportedSegment (EvaluatedStringTemplateLiteral _) = True
+    supportedSegment (EvaluatedStringTemplateCapture _ _ bound) = supportedCapture bound
+    supportedCapture bound
+      | stringConversionIsIdentity bound || hasDecimalNameImage bound = True
+      | CanonicalBoolean _ <- interpretedSemanticResult bound = True
+      | EitherForm alternatives <- interpretedForm bound =
+          supportedCapture (evaluatedEitherLeft alternatives)
+            && supportedCapture (evaluatedEitherRight alternatives)
+      | otherwise = False
+    segmentSemantics (EvaluatedStringTemplateLiteral text) = AsciiStringSemantics text
+    segmentSemantics (EvaluatedStringTemplateCapture _ _ bound) =
+      ToStringSemantics (interpretedSemantics bound)
 
 -- | Retain the ordinary concatenation result while recording that its members
 -- are the pointwise outputs of one string template. A concrete string is
@@ -34,6 +83,8 @@ toStringValue source
 -- the wrapper so its components render as interpolations rather than ordinary
 -- map concatenation.
 templateValue :: InterpretedValue -> InterpretedValue
+templateValue value
+  | Just _ <- interpretedStringTemplate value = value
 templateValue value =
   case interpretedForm value of
     AsciiStringForm _ -> value
@@ -49,18 +100,6 @@ templateValue value =
           else NonTotalInterpretedMap)
         IndeterminateInterpretedMapLength
         (TemplateSemantics (interpretedSemantics value))
-
--- | Recover the one concrete string denoted by a total string value. Keep
--- this decision with string conversion so evaluator clients do not duplicate
--- semantic-form and map-shape tests.
-concreteStringValue :: InterpretedValue -> Maybe String
-concreteStringValue value =
-  case interpretedSemanticResult value of
-    CanonicalAsciiString text -> Just text
-    _
-      | interpretedValueHasTotalMap value ->
-          asciiStringFromInterpretedMap (interpretedMap value)
-      | otherwise -> Nothing
 
 stringConversionIsIdentity :: InterpretedValue -> Bool
 stringConversionIsIdentity = valueProducesStrings
