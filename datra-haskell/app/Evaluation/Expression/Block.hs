@@ -5,15 +5,13 @@ module Evaluation.Expression.Block
   ) where
 
 import Data.Maybe (isJust)
-import DatraLanguage.AST (DependentDeclaration, Expression, simpleIdentifierStringText)
+import DatraLanguage.AST (DependentDeclaration, Expression)
 import DatraTypes
 import DatraTypes.Evaluation
   ( BlockExecutionResult (..), ResolutionStack, ScopedInterpreter )
 import DatraTypes.Scope
 import Evaluation.Scope
   ( enterScope
-  , evaluatedDependentDeclaration
-  , extendDependentDeclarations
   , extendImportedDependentDeclarations
   , handoffScopeValue
   )
@@ -54,10 +52,8 @@ executeExpressionBlockAt interpret installCaptured installBody
     }
   where
     block = evaluatedExpressionBlockSource closure
-    closedInputs = extendDependentDeclarations
-      [ evaluatedDependentDeclaration (simpleIdentifierStringText name) value
-      | (name, value) <- evaluatedExpressionBlockInputs closure
-      ] isolated
+    closedInputs = extendImportedDependentDeclarations PreferentialImport
+      (UncheckedDeclarations (evaluatedExpressionBlockInputs closure)) isolated
     isolated = scope
       { scopeDependentDeclarationLayers = filter
           (isJust . dependentDeclarationLayerIdentity)

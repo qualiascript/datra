@@ -32,6 +32,7 @@ import DatraTypes
       )
   , anyTypeValue
   , decideClosedPublicResultContract
+  , decideValueSubfederation
   , identifierUnderlyingValue
   , interpretedSemanticResult
   , interpretedScopeProtection
@@ -1034,6 +1035,13 @@ partBStandaloneTests = testGroup "unified declaration scopes"
       case lockedValue [([DeclarationDef], 1), ([], 1)] of
         Right value -> assertEqual "integer value" (Just 1) (interpretedInteger value)
         Left failure -> assertFailure ("unexpected shadowing failure: " <> show failure)
+  , testCase "protected shadowing compares the underlying values of val declarations" $ do
+      let protected = [DeclarationVal, DeclarationDef]
+      assertEqual "an equal unnamed replacement is consistent" (Right (Just 1))
+        (interpretedInteger <$> lockedValue [(protected, 1), ([], 1)])
+      assertEqual "equal preferred names cannot justify unequal replacements"
+        (Left (InconsistentShadowing "locked"))
+        (interpretedInteger <$> lockedValue [(protected, 1), ([DeclarationVal], 2)])
   , testCase "shadowing consistency accepts a fully reduced equal value" $ do
       let call result = FunctionApplication (FunctionBody [] result) (EllipsisNatural 0)
           protected = foldr ($) (EllipsisNatural 1) (replicate 96 call)
@@ -1055,9 +1063,12 @@ partBStandaloneTests = testGroup "unified declaration scopes"
             pure (EvaluatedExpressionBlock source [] [OpenedDeclarationProvider identity group])
       first <- block "first-provider" 1
       second <- block "second-provider" 2
+      let firstValue = makeEvaluatedExpressionBlockValue first
+          secondValue = makeEvaluatedExpressionBlockValue second
       assertBool "the written provider slot supplies no equality evidence"
-        (not (valuesProveEqual (makeEvaluatedExpressionBlockValue first)
-          (makeEvaluatedExpressionBlockValue second)))
+        (not (valuesProveEqual firstValue secondValue))
+      assertEqual "the block type cannot prove membership from provider slot syntax"
+        DecisionUndecidable (decideValueSubfederation firstValue secondValue)
       let execute blockValue = interpretedInteger . blockExecutionValue
             <$> executeExpressionBlock rootScope [] blockValue
       assertEqual "each block executes its own provider"

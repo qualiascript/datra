@@ -13,6 +13,7 @@ module Evaluation.Value.Semantics
   , ValueSemantics (..)
   , CanonicalResult (..)
   , canonicalResult
+  , operationalResult
   , canonicalResultsProveEqual
   , decideCanonicalEquality
   ) where
@@ -20,7 +21,7 @@ module Evaluation.Value.Semantics
 import DatraTypes.FunctionSource (FunctionSource, functionSourceHasEqualityEvidence)
 import DatraTypes.ExpressionBlock (ExpressionBlock)
 import DatraTypes.NativeDeclarationHook (NativeDeclarationHook)
-import DatraLanguage.AST (Expression)
+import DatraLanguage.AST (DeclarationModifier, Expression, SimpleIdentifierString)
 import BooleanType (DatraBoolean)
 import DatraOrdinal (Ordinal)
 import Evaluation.DatraType (PrimitiveType)
@@ -86,7 +87,7 @@ data ValueSemantics
   | FunctionSemantics
       ValueSemantics ValueSemantics (Maybe FunctionSource)
   | FunctionBodySemantics FunctionSource
-  | ExpressionBlockSemantics ExpressionBlock (Maybe [(String, ValueSemantics)])
+  | ExpressionBlockSemantics ExpressionBlock (Maybe [(SimpleIdentifierString, [DeclarationModifier], ValueSemantics)])
   | ExpressionBlockTypeSemantics
   | NativeDependentDeclarationBranchSemantics
       NativeDeclarationHook
@@ -139,7 +140,7 @@ data CanonicalResult
   | CanonicalFunction
       CanonicalResult CanonicalResult (Maybe FunctionSource)
   | CanonicalFunctionBody FunctionSource
-  | CanonicalExpressionBlock ExpressionBlock (Maybe [(String, CanonicalResult)])
+  | CanonicalExpressionBlock ExpressionBlock (Maybe [(SimpleIdentifierString, [DeclarationModifier], CanonicalResult)])
   | CanonicalExpressionBlockType
   | CanonicalNativeDependentDeclarationBranch
       NativeDeclarationHook
@@ -200,7 +201,7 @@ canonicalResultComparable value = case value of
   CanonicalFunction domain codomain source ->
     comparable domain && comparable codomain && maybe True functionSourceHasEqualityEvidence source
   CanonicalFunctionBody source -> functionSourceHasEqualityEvidence source
-  CanonicalExpressionBlock _ inputs -> maybe False (all (comparable . snd)) inputs
+  CanonicalExpressionBlock _ inputs -> maybe False (all (\(_, _, payload) -> comparable payload)) inputs
   CanonicalNativeDependentDeclarationBranch _ _ captures ->
     all (\(_, schema, bound) -> comparable schema && comparable bound) captures
   CanonicalEither left right -> comparable left && comparable right
@@ -221,21 +222,28 @@ canonicalResultComparable value = case value of
     comparable = canonicalResultComparable
 
 canonicalResult :: ValueSemantics -> CanonicalResult
-canonicalResult semantics =
+canonicalResult = projectResult (\name _ -> CanonicalNamedValue name)
+
+operationalResult :: ValueSemantics -> CanonicalResult
+operationalResult = projectResult (\_ value -> value)
+
+projectResult :: (String -> CanonicalResult -> CanonicalResult) -> ValueSemantics -> CanonicalResult
+projectResult named semantics =
   case semantics of
     NeverSemantics -> CanonicalNever
     OptionalAbsentSemantics -> CanonicalOptionalAbsent
     OptionalPresentSemantics underlying ->
       CanonicalOptionalPresent (recur underlying)
     BooleanSemantics flag -> CanonicalBoolean flag
-    CanonicalValueSemantics name _ -> CanonicalNamedValue name
+    CanonicalValueSemantics name value -> named name (recur value)
     PrimitiveTypeSemantics kind -> CanonicalPrimitiveType kind
     FunctionSemantics input output body ->
       CanonicalFunction
         (recur input) (recur output) body
     FunctionBodySemantics source -> CanonicalFunctionBody source
     ExpressionBlockSemantics block inputs ->
-      CanonicalExpressionBlock block (map (fmap recur) <$> inputs)
+      CanonicalExpressionBlock block
+        (map (\(name, modifiers, payload) -> (name, modifiers, recur payload)) <$> inputs)
     ExpressionBlockTypeSemantics -> CanonicalExpressionBlockType
     NativeDependentDeclarationBranchSemantics hook template captures ->
       CanonicalNativeDependentDeclarationBranch hook template
@@ -298,7 +306,7 @@ canonicalResult semantics =
         (recur source)
         (recur target)
   where
-    recur = canonicalResult
+    recur = projectResult named
 
 -- Specifications into optional identifier slots have an assignment result
 -- that carries the selected source values directly. This is semantic

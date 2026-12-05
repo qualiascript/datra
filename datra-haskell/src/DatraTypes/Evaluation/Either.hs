@@ -208,7 +208,7 @@ decideSyntaxFunctionAlternatives
     rightSegments = evaluatedStringTemplateSegments rightSyntax
     syntaxRoutesDistinct =
       length leftSegments /= length rightSegments
-        || or (zipWith literalsConflict leftSegments rightSegments)
+        || or (NonEmpty.zipWith literalsConflict leftSegments rightSegments)
         || alternativesAreDistinct
           (functionDomain leftFunction)
           (functionDomain rightFunction)

@@ -474,7 +474,7 @@ evalWithDeclarationOwner owner identity scope resolving expressionValue =
     MapSpecification sourceOperand targetOperand -> do
       source <- interpretAt 0 sourceOperand
       target <- interpretSignatureWith 1 (Right source) targetOperand
-      interpretSpecificationWith protection source target
+      specifyProtectedValues protection source target
     DependentArgument _ Nothing -> Left OperationHasNoEffect
     DependentArgument nameExpression (Just typeAnnotationExpression) -> do
       typeAnnotation <- interpret typeAnnotationExpression
@@ -668,87 +668,6 @@ withReferencedDeclarationBranch scope resolving reference consume =
   where
     demand = maybe (Left (FunctionEvaluationFailed NoApplicableFunctionAlternative)) consume
 
-interpretSpecificationWith
-  :: ScopeActivation
-  -> InterpretedValue
-  -> InterpretedValue
-  -> Either InterpretingError InterpretedValue
-interpretSpecificationWith protection source target =
-  case operation of
-    Left
-        (AtlasMapFederationOperationRefuted
-          AtlasMapFederationSpecificationHasNoMatchingMember) ->
-      case identifierValueMismatch identifierGivenValue source target of
-        Just (expected, given) -> Left
-          (GivenValueOutsideTypeAnnotation
-            { expectedTypeAnnotation = expected
-            , givenValue = given
-            })
-        Nothing -> operation
-    Left
-        (AtlasMapFederationOperationRefuted
-          AtlasMapFederationSubfederationHasMissingMember) ->
-      case identifierValueMismatch identifierIntermediateValue source target of
-        Just (expected, given) -> Left
-          (IntermediateTypeAnnotationOutsideTarget
-            { expectedTargetTypeAnnotation = expected
-            , givenIntermediateTypeAnnotation = given
-            })
-        Nothing -> operation
-    result -> result
-  where
-    operation = runProtectedOperation protection [source, target] $ \actuals ->
-      case actuals of
-        [actualSource, actualTarget] -> specifyValues actualSource actualTarget
-        _ -> Right neverValue
-
-identifierValueMismatch
-  :: (InterpretedValue -> Maybe (String, InterpretedValue))
-  -> InterpretedValue
-  -> InterpretedValue
-  -> Maybe (String, String)
-identifierValueMismatch givenValueFor source target =
-  case (givenValueFor source, identifierExpectedValue target) of
-    (Just (givenString, givenValue), Just (expectedString, expectedValue))
-      | givenString == expectedString ->
-          case (canonicalValueText expectedValue, canonicalValueText givenValue) of
-            (Right expected, Right given) -> Just (expected, given)
-            _ -> Nothing
-    _ -> Nothing
-
-identifierGivenValue
-  :: InterpretedValue
-  -> Maybe (String, InterpretedValue)
-identifierGivenValue value =
-  case interpretedAssignmentValues value of
-    Just (given, target) -> do
-      name <- simpleIdentifierName target
-      pure (name, given)
-    Nothing -> case interpretedSpecificationValues value of
-      Just (source, _) -> identifierGivenValue source
-      Nothing -> (,) <$> simpleIdentifierName value
-        <*> identifierUnderlyingValue value
-
-identifierExpectedValue
-  :: InterpretedValue
-  -> Maybe (String, InterpretedValue)
-identifierExpectedValue value =
-  case interpretedAssignmentValues value of
-    Just (_, target) -> identifierExpectedValue target
-    Nothing -> case interpretedSpecificationValues value of
-      Just (_, target) -> identifierExpectedValue target
-      Nothing -> (,) <$> simpleIdentifierName value
-        <*> identifierUnderlyingValue value
-
-identifierIntermediateValue
-  :: InterpretedValue
-  -> Maybe (String, InterpretedValue)
-identifierIntermediateValue value =
-  case interpretedAssignmentValues value of
-    Just (_, target) -> identifierExpectedValue target
-    Nothing -> case interpretedSpecificationValues value of
-      Just (_, intermediate) -> identifierExpectedValue intermediate
-      Nothing -> Nothing
 
 -- | Demand a retained declaration through the recursive evaluator.
 evaluateScopedDeclarationValue :: ScopedDependentDeclaration -> String -> Either InterpretingError InterpretedValue

@@ -5,10 +5,12 @@ module Evaluation.TypeFamily.ExpressionBlock
   ) where
 
 import Evaluation.Error
-  ( AtlasMapFederationRefutation
+  ( AtlasMapFederationOperation (AtlasMapFederationSpecification)
+  , AtlasMapFederationRefutation
       (AtlasMapFederationSpecificationHasNoMatchingMember)
+  , AtlasMapFederationUncertainty (NoAtlasMapFederationDecisionProcedure)
   , InterpretingError
-      (AtlasMapFederationOperationRefuted)
+      (AtlasMapFederationOperationRefuted, AtlasMapFederationOperationUndecidable)
   )
 import Evaluation.Specification.Decision (Decision (..))
 import Evaluation.Value
@@ -17,36 +19,25 @@ specifyExpressionBlock
   :: InterpretedValue
   -> InterpretedValue
   -> Either InterpretingError InterpretedValue
-specifyExpressionBlock source target
-  | expressionBlockIncludes source target =
-      Right target
-  | otherwise = Left
+specifyExpressionBlock source target = case decideExpressionBlockSubfederation source target of
+  DecisionProved () -> Right target
+  DecisionRefuted -> Left
       (AtlasMapFederationOperationRefuted
         AtlasMapFederationSpecificationHasNoMatchingMember)
+  DecisionUndecidable -> Left (AtlasMapFederationOperationUndecidable
+    (NoAtlasMapFederationDecisionProcedure AtlasMapFederationSpecification))
 
 decideExpressionBlockSubfederation
   :: InterpretedValue
   -> InterpretedValue
   -> Decision ()
-decideExpressionBlockSubfederation source target
-  | expressionBlockIncludes source target =
-      DecisionProved ()
-  | otherwise = DecisionRefuted
-
 -- | A concrete block is contained by itself and by the all-blocks value. The
--- all-blocks value is contained only by itself. The relation is decided from
--- operational forms so a @val@ name cannot change membership.
-expressionBlockIncludes :: InterpretedValue -> InterpretedValue -> Bool
-expressionBlockIncludes source target =
+-- all-blocks value is contained only by itself. The operational semantics
+-- ignore @val@ names and carry the available closure evidence.
+decideExpressionBlockSubfederation source target =
   case (interpretedForm source, interpretedForm target) of
-    (ExpressionBlockTypeForm, ExpressionBlockTypeForm) -> True
-    (ExpressionBlockForm _, ExpressionBlockTypeForm) -> True
-    (ExpressionBlockForm sourceBlock, ExpressionBlockForm targetBlock) ->
-      evaluatedExpressionBlockSource sourceBlock == evaluatedExpressionBlockSource targetBlock
-        && inputSemantics sourceBlock == inputSemantics targetBlock
-    _ -> False
-  where
-    inputSemantics block =
-      [ (name, interpretedSemanticResult value)
-      | (name, value) <- evaluatedExpressionBlockInputs block
-      ]
+    (ExpressionBlockTypeForm, ExpressionBlockTypeForm) -> DecisionProved ()
+    (ExpressionBlockForm _, ExpressionBlockTypeForm) -> DecisionProved ()
+    (ExpressionBlockForm _, ExpressionBlockForm _) ->
+      decideOperationalValueEquality source target
+    _ -> DecisionRefuted

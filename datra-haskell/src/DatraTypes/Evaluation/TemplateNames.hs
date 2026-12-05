@@ -9,6 +9,8 @@ module Evaluation.TemplateNames
 
 import Control.Monad (foldM)
 import Data.List (isSuffixOf, sortOn, stripPrefix)
+import Data.List.NonEmpty (NonEmpty (..))
+import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict qualified as Map
 import DatraLanguage.AST.Operator (SourceCharacterOperator (MinusCharacterOperator), sourceOperatorCharacter)
 import DatraLanguage.Identifier
@@ -36,7 +38,8 @@ templateOrdinalFamily template =
   ordinalIndexedProductOfFamilies <$> traverse requireFamily captures
   where
     captures = [(index, schema, bound)
-      | EvaluatedStringTemplateCapture index schema bound <- evaluatedStringTemplateSegments template]
+      | EvaluatedStringTemplateCapture index schema bound <-
+          NonEmpty.toList (evaluatedStringTemplateSegments template)]
     requireFamily (index, schema, bound) = maybe (Left (index, schema)) Right (captureOrdinalFamily bound)
 
 makeAsciiStringChecked :: String -> Maybe InterpretedValue
@@ -155,10 +158,10 @@ templateStringImage
   -> (String -> Decision witness)
   -> StringImage witness
 templateStringImage template keys =
-  StringImage keys (affix segments) (affix (reverse segments))
+  StringImage keys (affix segments) (affix (NonEmpty.reverse segments))
   where
     segments = evaluatedStringTemplateSegments template
-    affix (EvaluatedStringTemplateLiteral literal : _) = literal
+    affix (EvaluatedStringTemplateLiteral literal :| _) = literal
     affix _ = []
 
 data CaptureNameCodec
@@ -176,7 +179,7 @@ prepareStructuralTemplateNameImage template
   | indices /= take (length indices) [0 ..] = Left InjectiveValueConstructionNotImplemented
   | otherwise = templateStringImage template Nothing <$> inverse
   where
-    segments = evaluatedStringTemplateSegments template
+    segments = NonEmpty.toList (evaluatedStringTemplateSegments template)
     indices = [index | EvaluatedStringTemplateCapture index _ _ <- segments]
     inverse = case prepare FromStart segments of
       Left InjectiveValueConstructionNotImplemented -> do
@@ -267,22 +270,23 @@ naturalListAt 0 (value : _) = Just value
 naturalListAt index (_ : remaining) = naturalListAt (index - 1) remaining
 naturalListAt _ [] = Nothing
 
--- | String-valued coordinates enumerate complete federation members. The
--- ordered Atlas view of a string gives character positions instead.
+-- | Capture coordinates enumerate complete federation members. A string's
+-- Atlas rows are characters, and the absent value has no Atlas rows.
 captureOrdinalFamily :: InterpretedValue -> Maybe OrdinalIndexedFamily
-captureOrdinalFamily bound = case finiteStringFederationMembers bound of
-  Just keys -> Just OrdinalIndexedFamily
-    { ordinalIndexedFamilyOrderType = finiteOrdinal (fromIntegral (length keys))
-    , ordinalIndexedFamilyValueAt = Right . valueAt keys
-    , ordinalIndexedFamilyPositionsOf = Just (Right . positionsOf keys)
-    }
-  Nothing
-    | valueProducesStrings bound -> Nothing
-    | CanonicalBoolean _ <- interpretedSemanticResult bound -> Just singleton
-    | EitherForm alternatives <- interpretedForm bound -> ordinalIndexedSumFamily
-        <$> captureOrdinalFamily (evaluatedEitherLeft alternatives)
-        <*> captureOrdinalFamily (evaluatedEitherRight alternatives)
-    | otherwise -> ordinalIndexedValueFamily bound
+captureOrdinalFamily bound
+  | NothingForm <- interpretedForm bound = Just singleton
+  | AsciiStringForm _ <- interpretedForm bound = Just singleton
+  | CanonicalBoolean _ <- interpretedSemanticResult bound = Just singleton
+  | Just keys <- finiteStringFederationMembers bound = Just OrdinalIndexedFamily
+      { ordinalIndexedFamilyOrderType = finiteOrdinal (fromIntegral (length keys))
+      , ordinalIndexedFamilyValueAt = Right . valueAt keys
+      , ordinalIndexedFamilyPositionsOf = Just (Right . positionsOf keys)
+      }
+  | valueProducesStrings bound = Nothing
+  | EitherForm alternatives <- interpretedForm bound = ordinalIndexedSumFamily
+      <$> captureOrdinalFamily (evaluatedEitherLeft alternatives)
+      <*> captureOrdinalFamily (evaluatedEitherRight alternatives)
+  | otherwise = ordinalIndexedValueFamily bound
   where
     zero = finiteOrdinal 0
     singleton = OrdinalIndexedFamily

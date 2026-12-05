@@ -61,8 +61,9 @@ projectionFor source target member =
     (_, _, EvaluatedStringTemplateMember captures)
       | Just plan <- interpretedStringTemplate target
       , Just sourceString <- concreteString source -> do
-          let domains = [bound | EvaluatedStringTemplateCapture _ _ bound <-
-                evaluatedStringTemplateSegments plan]
+          let domains = foldr captureDomain [] (evaluatedStringTemplateSegments plan)
+              captureDomain (EvaluatedStringTemplateCapture _ _ bound) rest = bound : rest
+              captureDomain EvaluatedStringTemplateLiteral {} rest = rest
           holes <- sequence (zipWith specifyValues captures domains)
           pure (Just (selectionProjection sourceString holes))
     (_, TemplateForm underlying, _) -> do

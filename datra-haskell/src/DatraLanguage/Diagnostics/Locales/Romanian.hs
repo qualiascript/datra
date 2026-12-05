@@ -353,11 +353,10 @@ localizeInterpretingError reason =
         "operatorul de căutare necesită o expresie șir"
         ["tipul operandului: " <> show kind]
     LookupCaptureHasNoGenericMapView index capture ->
-      LocalizedMessage
-        "captura de căutare nu are o vedere de hartă generică"
-        [ "indexul capturii: " <> show index
-        , "captura: " <> capture
-        ]
+      let LocalizedMessage summary details =
+            either localizeInterpretingError (\description -> LocalizedMessage description []) capture
+      in LocalizedMessage "captura de căutare nu are o vedere de hartă generică"
+        (("indexul capturii: " <> show index) : ("captura: " <> summary) : details)
     InvalidAsciiStringCharacter character ->
       LocalizedMessage
         "șirul conține un caracter din afara hărții ASCII"

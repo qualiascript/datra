@@ -61,6 +61,7 @@ module Evaluation.Value
   , EvaluatedDependentArgumentType (..)
   , evaluatedIdentifierDependency
   , valuesProveEqual
+  , decideOperationalValueEquality
   , canonicalResultsProveEqual
   , decideCanonicalEquality
   , DependentSumStructure (..)
@@ -248,6 +249,7 @@ import DatraLanguage.AST
   , Expression
   , IdentifierExpression
   , SimpleIdentifierString (..)
+  , literalIdentifierName
   , simpleIdentifierStringText
   )
 import DatraTypes.FunctionSource
@@ -386,6 +388,12 @@ valuesProveEqual :: InterpretedValue -> InterpretedValue -> Bool
 valuesProveEqual left right =
   canonicalResultsProveEqual (interpretedSemanticResult left) (interpretedSemanticResult right)
 
+-- | Compare the evaluated operands without their preferred names.
+decideOperationalValueEquality :: InterpretedValue -> InterpretedValue -> Decision ()
+decideOperationalValueEquality left right =
+  decideCanonicalEquality (operationalResult (interpretedStoredSemantics left))
+    (operationalResult (interpretedStoredSemantics right))
+
 -- | Structural provenance that remains meaningful after a source-level
 -- declaration has been evaluated.  This records constructors recognized by
 -- their ordinary expression shape; it does not retain or inspect a binding
@@ -496,7 +504,7 @@ functionSyntaxEquivalent
   -> Bool
 functionSyntaxEquivalent left right =
   length leftSegments == length rightSegments
-    && and (zipWith equivalentSegment leftSegments rightSegments)
+    && and (NonEmpty.zipWith equivalentSegment leftSegments rightSegments)
   where
     leftSegments = evaluatedStringTemplateSegments left
     rightSegments = evaluatedStringTemplateSegments right
@@ -614,7 +622,7 @@ makeExpressionBlockValue block = makeEvaluatedExpressionBlockValue
 -- evaluated declarations retained by a live closure.
 data EvaluatedExpressionBlock = EvaluatedExpressionBlock
   { evaluatedExpressionBlockSource :: ExpressionBlock
-  , evaluatedExpressionBlockInputs :: [(SimpleIdentifierString, InterpretedValue)]
+  , evaluatedExpressionBlockInputs :: [ScopedDependentDeclaration]
   , evaluatedExpressionBlockProviders :: [OpenedDeclarationProvider]
   }
 
@@ -632,10 +640,16 @@ makeEvaluatedExpressionBlockValue block = makeInterpretedValue
     equalityInputs)
   where
     equalityInputs
-      | null (evaluatedExpressionBlockProviders block) = Just
-          [ (simpleIdentifierStringText name, interpretedStoredSemantics value)
-          | (name, value) <- evaluatedExpressionBlockInputs block ]
+      | null (evaluatedExpressionBlockProviders block) =
+          traverse inputSemantics (evaluatedExpressionBlockInputs block)
       | otherwise = Nothing
+    inputSemantics scoped = do
+      let binding = scopedDeclarationBinding scoped
+      name <- literalIdentifierName (dependentDeclarationBindingHead binding)
+      case dependentDeclarationBindingImplementation binding of
+        EvaluatedDependentDeclarationImplementation (InterpretedDependentDeclarationValue value) ->
+          Just (name, dependentDeclarationBindingModifiers binding, interpretedStoredSemantics value)
+        _ -> Nothing
 
 -- | The Datra value denoting the family of all closed expression blocks.
 -- Source spelling is supplied only when the ordinary @_ExpressionBlock@
@@ -690,7 +704,7 @@ nativeDependentDeclarationBranchSemantics
 nativeDependentDeclarationBranchSemantics hook branch =
   NativeDependentDeclarationBranchSemantics hook template captures
   where
-    template = map segment
+    template = foldr ((:) . segment) []
       (evaluatedStringTemplateSegments
         (evaluatedDependentDeclarationBranchTemplate branch))
     segment value = case value of
@@ -1264,9 +1278,9 @@ data PreparedTemplateNames = PreparedTemplateNames
 
 evaluatedStringTemplateSegments
   :: EvaluatedStringTemplate
-  -> [EvaluatedStringTemplateSegment]
+  -> NonEmpty EvaluatedStringTemplateSegment
 evaluatedStringTemplateSegments (EvaluatedStringTemplate segments _) =
-  NonEmpty.toList segments
+  segments
 
 evaluatedTemplateNames :: EvaluatedStringTemplate -> Maybe PreparedTemplateNames
 evaluatedTemplateNames (EvaluatedStringTemplate _ names) = names

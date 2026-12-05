@@ -167,6 +167,6 @@ data InterpretingError
   | EitherAlternativesNotDistinct
   | AmbiguousStringTemplate
   | LookupRequiresString InterpretedValueKind
-  | LookupCaptureHasNoGenericMapView Natural String
+  | LookupCaptureHasNoGenericMapView Natural (Either InterpretingError String)
   | InvalidAsciiStringCharacter Char
   deriving (Eq, Show)

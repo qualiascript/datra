@@ -352,11 +352,10 @@ localizeInterpretingError reason =
         "lookup operator expects a string expression"
         ["operand kind: " <> show kind]
     LookupCaptureHasNoGenericMapView index capture ->
-      LocalizedMessage
-        "lookup capture has no generic map view"
-        [ "capture index: " <> show index
-        , "capture: " <> capture
-        ]
+      let LocalizedMessage summary details =
+            either localizeInterpretingError (\description -> LocalizedMessage description []) capture
+      in LocalizedMessage "lookup capture has no generic map view"
+        (("capture index: " <> show index) : ("capture: " <> summary) : details)
     InvalidAsciiStringCharacter character ->
       LocalizedMessage
         "string contains a character outside the ASCII map"

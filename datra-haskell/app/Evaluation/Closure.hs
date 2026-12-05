@@ -20,7 +20,6 @@ import DatraTypes
   , EvaluatedDependentDeclarationImplementation (..)
   , EvaluatedExpressionBlock (..)
   , GenericNameFamily
-  , InterpretedValue
   , genericNameMember
   , makeClosedExpression
   , makeExpressionBlock
@@ -49,12 +48,9 @@ type Collected =
 data ClosureState = ClosureState
   { closureSelfReferenced :: Bool
   , closureCollected :: Collected
-  , closureProviderInputs :: [(DeclarationOccurrence, (SimpleIdentifierString, InterpretedValue))]
+  , closureEvaluatedInputs :: [ScopedDependentDeclaration]
   , closureOpenedProviders :: [OpenedDeclarationProvider]
   }
-
-data ClosureRegion = BodySyntax | ClosureInputSyntax
-  deriving (Eq)
 
 data BoundName
   = LexicalBound String
@@ -76,7 +72,7 @@ closeExpression resolver self explicitSelf genericNames original = do
   let closedBody
         | explicitSelf || closureSelfReferenced finalState = Fun rewritten
         | otherwise = rewritten
-  pure $ case (closureProviderInputs finalState, closureOpenedProviders finalState) of
+  pure $ case (closureEvaluatedInputs finalState, closureOpenedProviders finalState) of
     ([], []) -> Just (makeClosedExpression (map snd (closureCollected finalState)) closedBody)
     _ -> Nothing
   where
@@ -105,16 +101,12 @@ closeExpressionBlockWith declarationsResolver resultResolver declarations yielde
       (map snd (closureCollected finalState))
       closedDeclarations
       closedYielded)
-    (map snd (closureProviderInputs finalState))
+    (closureEvaluatedInputs finalState)
     (closureOpenedProviders finalState))
 
 rewrite :: Monad effect => References -> Resolver effect -> [BoundName]
   -> Expression -> StateT ClosureState effect Expression
-rewrite = rewriteInRegion BodySyntax
-
-rewriteInRegion :: Monad effect => ClosureRegion -> References -> Resolver effect -> [BoundName]
-  -> Expression -> StateT ClosureState effect Expression
-rewriteInRegion _ active resolver bound expression
+rewrite active resolver bound expression
   | FunctionApplication
       (IdentifierReference identifier)
       (EllipsisNatural requestedDepth) <- expression
@@ -128,7 +120,7 @@ rewriteInRegion _ active resolver bound expression
             replacement <- collectDependency active dependency
             pure (maybe expression id replacement)
           Nothing -> pure expression
-rewriteInRegion region active resolver bound expression = case referencePath expression of
+rewrite active resolver bound expression = case referencePath expression of
   Just path
     | Just name <- dependencyPathLexicalName path
     , lexicalNameBound name bound -> pure expression
@@ -138,15 +130,10 @@ rewriteInRegion region active resolver bound expression = case referencePath exp
           Just (SourceDependency dependency) -> do
             replacement <- collectDependency active dependency
             pure (maybe expression id replacement)
-          Just (EvaluatedDependency occurrence name value isDefinition)
-            | region == ClosureInputSyntax -> do
-                modify' (\state -> state
-                  { closureProviderInputs = case lookup occurrence (closureProviderInputs state) of
-                      Just _ -> closureProviderInputs state
-                      Nothing -> closureProviderInputs state <> [(occurrence, (name, value))]
-                  })
-                pure expression
-            | isDefinition -> pure expression
+          Just (EvaluatedDependency dependency) -> do
+            modify' (\state -> state
+              { closureEvaluatedInputs = retainEvaluatedInput dependency (closureEvaluatedInputs state) })
+            pure expression
           Just DefinitionReference -> pure expression
           _ | dependencyPathRoot path == ContextualRoot ContextualThis -> pure expression
             | otherwise -> rewriteRest
@@ -162,19 +149,18 @@ rewriteInRegion region active resolver bound expression = case referencePath exp
           active resolver resolver bound entries result
         pure (FunctionBody closedEntries closedResult)
       ScopedExpression source body ->
-        ScopedExpression <$> provider source
-          <*> rewriteInRegion region active resolver (DeclarationProviderBound : bound) body
+        ScopedExpression <$> recur source
+          <*> rewrite active resolver (DeclarationProviderBound : bound) body
       DeclarationBranchExpression reference ->
         DeclarationBranchExpression <$> closeProvider reference
       DeclarationBranchApplication reference captures ->
         DeclarationBranchApplication <$> closeProvider reference <*> traverse recur captures
       _ -> traverseExpressionChildren recur expression
-    recur = rewriteInRegion region active resolver bound
-    provider = rewriteInRegion ClosureInputSyntax active resolver bound
+    recur = rewrite active resolver bound
     closeProvider reference =
       (\source -> reference { declarationReferenceProvider = source })
         <$> traverse closeAddress (declarationReferenceProvider reference)
-    closeAddress (CallerProvider source) = CallerProvider <$> provider source
+    closeAddress (CallerProvider source) = CallerProvider <$> recur source
     closeAddress address@(EnclosingProvider depth)
       | depth >= localDepth
       , Just opened <- resolveOpenedDeclarationProvider resolver (depth - localDepth) = do
@@ -188,6 +174,11 @@ rewriteInRegion region active resolver bound expression = case referencePath exp
       where
         localDepth = fromIntegral (length [() | DeclarationProviderBound <- bound])
         sameOpen left right = openedDeclarationProviderIdentity left == openedDeclarationProviderIdentity right
+
+retainEvaluatedInput :: ScopedDependentDeclaration -> [ScopedDependentDeclaration] -> [ScopedDependentDeclaration]
+retainEvaluatedInput declaration captured
+  | any ((== scopedDeclarationOccurrence declaration) . scopedDeclarationOccurrence) captured = captured
+  | otherwise = captured <> [declaration]
 
 rewriteTypedFunction
   :: Monad effect
@@ -246,7 +237,7 @@ closeDeclaration active resolver bound declaration = do
       parameters = map (LexicalBound . simpleIdentifierStringText)
         (declarationCaptureNames declarationHead)
   headExpression <- traverseIdentifierExpression
-    (rewriteInRegion ClosureInputSyntax active resolver bound) declarationHead
+    (rewrite active resolver bound) declarationHead
   implementation <- rewrite active resolver (parameters <> bound)
     (dependentDeclarationImplementation declaration)
   pure declaration
@@ -392,9 +383,8 @@ closureResolver select scope = Resolver resolve (\_ _ -> Nothing) (`openedDeclar
             })
       | DependencyPath AmbientRoot (root : _) <- path
       , root == name
-      , Just (InterpretedDependentDeclarationValue value) <-
+      , Just (InterpretedDependentDeclarationValue _) <-
           scopedDependentDeclarationEvaluatedImplementation scoped =
-          Just (EvaluatedDependency (scopedDeclarationOccurrence scoped)
-            (SimpleIdentifierString name) value (scopedDependentDeclarationIsDefinition scoped))
+          Just (EvaluatedDependency scoped)
       | scopedDependentDeclarationIsDefinition scoped = Just DefinitionReference
       | otherwise = Nothing

@@ -52,6 +52,4 @@ requireTemplateOrdinalFamily
   -> Either InterpretingError OrdinalIndexedProductFamily
 requireTemplateOrdinalFamily template = case templateOrdinalFamily template of
   Right family -> Right family
-  Left (index, schema) -> do
-    rendered <- canonicalValueText schema
-    Left (LookupCaptureHasNoGenericMapView index rendered)
+  Left (index, schema) -> Left (LookupCaptureHasNoGenericMapView index (canonicalValueText schema))

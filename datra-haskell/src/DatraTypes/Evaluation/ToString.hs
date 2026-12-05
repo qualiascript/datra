@@ -53,7 +53,7 @@ provedStringTemplateValue template = do
         (maybe emptyInterpretedMap interpretedMap carrier)
         (PrimitiveAtlasMapFederation StringTemplateAtlasMapFederation)
         NonTotalInterpretedMap IndeterminateInterpretedMapLength
-        (TemplateSemantics (ConcatenationSemantics (map segmentSemantics segments))))
+        (TemplateSemantics (ConcatenationSemantics (foldr ((:) . segmentSemantics) [] segments))))
   pure (maybe result (`withOrderedAtlasMapValues` result)
     (carrier >>= orderedAtlasMapView))
   where

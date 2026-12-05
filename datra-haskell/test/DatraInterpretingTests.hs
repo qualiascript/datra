@@ -1221,12 +1221,14 @@ testEvalBackedKeywords = do
 
 testSlotOrdinalDistinctness :: IO ()
 testSlotOrdinalDistinctness = do
+  stringType <- Types.listTypeValue <$> either (fail . show) pure Types.charTypeValue
   let coalizedString = Coalization AST.stringType
       allKeywordDomain = AtlasMap
         [AsciiStringLiteral "all", coalizedString]
       unitFunction domain = FunctionType domain (AtlasMap [])
   assert "different exact slot ordinals distinguish function alternatives"
-    (case evaluateClosedExpression
+    (case evaluateClosedWithDeclarations
+        [evaluatedDependentDeclaration "Str" stringType]
         (EitherType
           (unitFunction allKeywordDomain)
           (unitFunction coalizedString)) of
@@ -1776,8 +1778,8 @@ testCallableBranchSyntax = do
       _ -> False)
   case inspect first of
     Just syntax -> case Types.evaluatedStringTemplateSegments syntax of
-      [Types.EvaluatedStringTemplateLiteral "form ",
-        Types.EvaluatedStringTemplateCapture 0 schema _] ->
+      Types.EvaluatedStringTemplateLiteral "form " NonEmpty.:|
+        [Types.EvaluatedStringTemplateCapture 0 schema _] ->
           assertEqual "the capture retains its actual schema"
             (Types.interpretedSemanticResult captureSchema)
             (Types.interpretedSemanticResult schema)
@@ -2101,6 +2103,40 @@ testDeclarationWitnessOrder = do
     (FunctionApplication (identifierReference "describe")
       (AtlasMap [natural 2, AST.dependentArgumentType "second" (natural 8)])))
   mapM_ assertContextual [fromLexical, fromName, fromOrdinal, fromCallable]
+  let mixedHead = testStringTemplate
+        [ templateLiteral "mixed "
+        , StringTemplateInterpolation (AST.dependentArgumentType "first" (ValuedNaturalRange 2 3))
+        , templateLiteral " with "
+        , StringTemplateInterpolation (OptionalType (AsciiStringLiteral "eight"))
+        ]
+      mixedBranch = DeclarationBranchReference (IdentifierExpressionBody mixedHead) 0 Nothing
+      mixedDeclaration body = sourceDependentDeclarationBinding
+        (DependentDeclaration (IdentifierExpressionBody mixedHead) [] body)
+      mixedBinding = mixedDeclaration (identifierReference "it")
+      mixedKey = "mixed 2 with nothing"
+      at label = either (fail . ((label <> ": ") <>) . show) pure
+  mixedFamily <- makeFamily mixedBinding
+  mixedProjection <- familyProjection mixedFamily
+  mixedOrdinal <- at "mixed ordinal" (Types.namedProjectionOrdinal mixedProjection)
+  mixedRow <- at "mixed ordinal member"
+    (Types.namedOrdinalProjectionMemberAt mixedOrdinal (finiteOrdinal 0))
+  mixedMember <- maybe (fail "the mixed declaration lost its first member")
+    (pure . Types.namedMemberValue) mixedRow
+  mixedLexical <- at "mixed lexical access"
+    (evaluateClosedWithDeclarations [mixedBinding] (identifierReference mixedKey))
+  mixedNamed <- at "mixed named access" (Types.namedAccessValue mixedFamily mixedKey)
+  mixedApplied <- at "mixed branch application" (evaluateClosedWithDeclarations
+    [mixedBinding]
+    (FunctionApplication (DeclarationBranchExpression mixedBranch)
+      (AtlasMap [AST.dependentArgumentType "first" (natural 2), NothingLiteral])))
+  mapM_ assertMixed [mixedLexical, mixedNamed, mixedMember, mixedApplied]
+  let returningCallable = mixedDeclaration
+        (FunctionBody [] (FunctionBody [] (identifierReference "first")))
+  callableResult <- at "call the mixed declaration's returned function"
+    (evaluateClosedWithDeclarations [returningCallable]
+      (FunctionApplication (identifierReference mixedKey) (natural 0)))
+  assertEqual "the returned callable reads the same named capture"
+    (Just 2) (Types.interpretedInteger callableResult)
   where
     firstValue projection = either (fail . show) pure
       (Types.namedOrdinalProjectionMemberAt projection (finiteOrdinal 0))
@@ -2111,6 +2147,16 @@ testDeclarationWitnessOrder = do
         [(Just "_first", Just 2), (Just "second", Just 8)]
         [(name, Types.interpretedInteger value) | memberValue <- members
           , let (name, value) = Types.suppliedArgumentValue memberValue]
+    assertMixed contextual = do
+      members <- maybe (fail "mixed captures lost their argumentative map") pure
+        (Types.argumentativeMapMembers contextual)
+      case map Types.suppliedArgumentValue members of
+        [(Just "first", first), (Nothing, absent)] -> do
+          assertEqual "the named capture comes first" (Just 2) (Types.interpretedInteger first)
+          assertEqual "the unnamed capture attaches its annotation to absence"
+            (Just Types.CanonicalOptionalAbsent)
+            (Types.interpretedSemanticResult <$> Types.interpretedSpecificationSourceValue absent)
+        _ -> assertFailure "mixed captures did not retain their slot boundaries"
     familyProjection family = maybe (fail "the declaration family has no named view")
       (pure . Types.namedMapProjection) (Types.namedMapViewForValue family)
 
@@ -2206,6 +2252,18 @@ lookupTemplateWithDomains separator first second =
 
 testTransfinitePositionRecovery :: IO ()
 testTransfinitePositionRecovery = do
+  let opaqueSchema = Types.makeExpressionBlockValue (Types.makeExpressionBlock [] [] (natural 0))
+      missingCarrier = Types.makeEvaluatedStringTemplate
+        (Types.EvaluatedStringTemplateLiteral "opaque " NonEmpty.:|
+          [Types.EvaluatedStringTemplateCapture 0 opaqueSchema Types.anyTypeValue])
+      missingView = evaluateClosedWithDeclarations
+        [evaluatedDependentDeclaration "query" (Types.withStringTemplatePlan missingCarrier Types.neverValue)]
+        (Lookup (identifierReference "query"))
+  case missingView of
+    Left (Types.LookupCaptureHasNoGenericMapView 0
+          (Left (TemporaryCanonicalPresentationUnavailable Types.ExpressionBlockValueKind))) -> pure ()
+    Left failure -> assertFailure ("unexpected missing carrier error: " <> show failure)
+    Right _ -> assertFailure "an opaque capture unexpectedly supplied an ordinal carrier"
   let captureDomain = ValuedNaturalRangeUpwards 10
       template = testStringTemplate
         [ templateLiteral "cell"
@@ -3154,8 +3212,11 @@ testPresentationBoundary = do
           && Types.interpretedExplicitOrdinal selected
             == Types.interpretedExplicitOrdinal (Types.naturalValue 7)
       Left _ -> False)
-  case evaluateClosedWithDeclarations
-      [sourceDependentDeclarationBinding unsupportedVal] (natural 0) of
+  let withUnsupportedVal = evaluateClosedWithDeclarations
+        [sourceDependentDeclarationBinding unsupportedVal]
+  assertEqual "the unsupported implementation-image proof remains deferred"
+    (Right (Just 0)) (Types.interpretedInteger <$> withUnsupportedVal (natural 0))
+  case withUnsupportedVal (identifierReference "A B") of
     Left Types.InjectiveValueConstructionNotImplemented -> pure ()
     Left failure -> assertFailure
       ("non-simple val produced the wrong failure: " <> show failure)

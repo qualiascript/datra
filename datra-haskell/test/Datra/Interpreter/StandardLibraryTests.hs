@@ -264,7 +264,7 @@ standardLibraryTests =
         , programFailureCase "rejects a capture without a generic map view"
             "yield ~\"value%Any\""
             (SourceEvaluationFailure
-              (LookupCaptureHasNoGenericMapView 0 "Any"))
+              (LookupCaptureHasNoGenericMapView 0 (Right "Any")))
         ]
     , testGroup "mapped access"
         [ expressionCase "coalization is explicit and idempotent"

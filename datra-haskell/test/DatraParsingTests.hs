@@ -1638,6 +1638,10 @@ testForwardedCaptureLexicalSelection = do
   where
     expectRight result = either (fail . show) pure result
 
+capturedInputNames :: EvaluatedExpressionBlock -> [Maybe SimpleIdentifierString]
+capturedInputNames = map (literalIdentifierName . dependentDeclarationBindingHead . scopedDeclarationBinding)
+  . evaluatedExpressionBlockInputs
+
 testNestedHostBlockProvider :: IO ()
 testNestedHostBlockProvider = do
   host <- expectRight datraDeclaration
@@ -1667,7 +1671,7 @@ testNestedHostBlockProvider = do
       constructed <- expectRight (evaluateExpressionInScope scope expressionValue)
       outer <- expectBlock constructed
       assertEqual "explicit lexical roots are retained as evaluated declarations"
-        names (map fst (evaluatedExpressionBlockInputs outer))
+        (map Just names) (capturedInputNames outer)
       assertEqual "an enclosing provider is retained as a complete group"
         providers (length (evaluatedExpressionBlockProviders outer))
       completed <- expectRight (executeExpressionBlock caller [] outer)
@@ -1706,7 +1710,7 @@ testProviderQualifiedBlock = do
   mapM_ (\expression -> do
     outer <- expectRight (evaluateExpressionInScope scope expression) >>= expectBlock
     assertEqual "the nested provider is retained once"
-      [SimpleIdentifierString "datra"] (map fst (evaluatedExpressionBlockInputs outer))
+      [Just (SimpleIdentifierString "datra")] (capturedInputNames outer)
     inner <- expectRight (executeExpressionBlock caller [] outer)
       >>= expectBlock . blockExecutionValue
     completed <- expectRight (executeExpressionBlock caller [] inner)
@@ -1952,7 +1956,7 @@ testUnnamedOptionalBlockCapture = do
       fixture call = unlines
         ([ "datra.("
          , "    begin"
-         , "        `fixture %(_Block?) yield %_Expr` := \"accepted\""
+         , "        `fixture %(_Block?) yield %(_value : _Expr)` := \"accepted\""
          ] <> call <> [")"])
       run call = do
         raw <- expectRight (parseDatraRawLocatedWithSourceName "optional-slot" (fixture call))
@@ -1969,11 +1973,12 @@ testUnnamedOptionalBlockCapture = do
   supplied <- run
     [ "    yield (fixture"
     , "        member := \"present\""
+    , "        other := \"also present\""
     , "    yield \"argument\")"
     ]
   assertEqual "an omitted block is an empty map" (AtlasMap []) absent
   assertEqual "written emptiness uses the same slot" absent explicitEmpty
-  assertBool "a supplied declaration stays in the block slot" (supplied /= absent)
+  assertEqual "both declarations stay inside the first slot" 2 (length (expressionChildren supplied))
   where
     verify scope expression = case expression of
       ScopedExpression _ (DeclarationBranchApplication _

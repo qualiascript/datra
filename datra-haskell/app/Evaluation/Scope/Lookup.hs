@@ -11,13 +11,14 @@ module Evaluation.Scope.Lookup
 import DatraLanguage.AST (Expression (..), IdentifierExpression (..), SimpleIdentifierString (..))
 import DatraTypes
   ( DeclarationNameSelector
+  , Decision (DecisionProved)
   , declarationNameSelector
   , InterpretedValue
   , InterpretingError (..)
   , NameOverlap (..)
   , NamedMember (..)
   , identifierUnderlyingValue
-  , valuesProveEqual
+  , decideOperationalValueEquality
   )
 import DatraTypes.Scope
   ( DeclarationLayerImportPolicy (..)
@@ -69,7 +70,8 @@ resolveIdentifierAccess select scope name = do
       case protected of
         Nothing -> Right ()
         Just original
-          | valuesProveEqual (resolveNamedMember original) selected -> Right ()
+          | DecisionProved () <- decideOperationalValueEquality (resolveNamedMember original) selected ->
+              Right ()
           | otherwise -> Left (InconsistentShadowing name)
 
 -- | Select the declaration that owns a free reference without demanding its value.

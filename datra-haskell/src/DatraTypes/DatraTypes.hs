@@ -327,6 +327,7 @@ module DatraTypes
   , interpretedCanonicalResult
   , interpretedSemanticResult
   , valuesProveEqual
+  , decideOperationalValueEquality
   , withCanonicalValueName
   , interpretedExplicitOrdinal
   , interpretedSpecificationSourceValue
@@ -711,6 +712,7 @@ import Evaluation.Value
   , interpretedCanonicalResult
   , interpretedSemanticResult
   , valuesProveEqual
+  , decideOperationalValueEquality
   , interpretedValuePresentation
   , withValuePresentation
   , withCanonicalValueName
