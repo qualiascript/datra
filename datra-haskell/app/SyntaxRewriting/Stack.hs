@@ -21,6 +21,7 @@ import StringInterpolation (DeclarativeCapture)
 import DatraTypes
   ( DynamicScopeLabel (..)
   , InterpretedValue
+  , InterpretingError (UnknownIdentifier)
   , childEvaluationIdentity
   , rewriteEvaluationIdentity
   )
@@ -74,7 +75,7 @@ import SyntaxRewriting.Types
   , RewriteWork (..)
   , SemanticObservation (..)
   , SyntaxObservationRequest (..)
-  , MissingDeclaration
+  , MissingDeclaration (..)
   , SelectedCandidate (..)
   , StructuralCandidate (..)
   )
@@ -518,8 +519,13 @@ runRewriteStack operations initialEnvironment source =
     rejectHeldCandidate nodeId held stack machine =
       let environment = rewriteNodeEnvironment (nodeAt nodeId machine)
           childRejections = heldCandidateRejections held
+          fallback = heldCandidateFallback held
           rejection = stackCandidateRejection operations environment
-            (heldCandidateFallback held) childRejections
+            (fallback { candidateRejectionCauses = candidateRejectionCauses fallback <>
+              [ UnknownIdentifier name
+              | blocker <- heldCandidateBlockers held
+              , MissingDeclaration name <- [candidateBlockerMissingDeclaration blocker]
+              ] }) childRejections
           search = heldCandidateSearch held
           advancedSearch = search
             { candidateSearchRemaining = drop 1

@@ -40,10 +40,10 @@
 
 ## Current state and verification
 
-The production CLI exits during syntax rewriting with `OverlappingNames`
-because name admission cannot prove disjointness between `do %_Block yield
-%_Expr` and `do yield %_Expr`. The stdlib checkpoint remains
-`UnknownIdentifier "let_body"` at an actual use of the `let` implementation.
+The production CLI exits during syntax rewriting with `UnknownIdentifier
+"Bool"` while admission evaluates a declaration's name schema. The stdlib
+checkpoint remains `UnknownIdentifier "let_body"` at an actual use of the
+`let` implementation.
 The module gate uses the reduced `Std` fixture through the ordinary
 `datra` input, declared `begin`, outer block execution, `Std` selection, and
 one inner execution. Implementing new stdlib hooks and restoring `public`
@@ -58,15 +58,18 @@ env datra_haskell_datadir="$PWD" timeout 3s "$runner" eval --no-std --source '"o
 ```
 
 The stdlib command exits 1 in `rewriteResourceSyntaxLocated` and the
-no-stdlib command prints `"ok"`. In `do %_Block? yield %_Expr`, the postfix
-`?` applies to a template part. `literalTemplateToken` lowers that part to
-two alternatives. The body signature takes two inputs, with `_Block?` in
-the first slot. Check `do` with the optional schema inside a retained slot,
-as in `begin`, using a reduced fixture for supplied and omitted blocks and
-canonical round trips. Keep an actually optional literal template part
-separate from an optional capture value. This failure occurs in name
-admission before `prepareModule` and before a `val` implementation-image
-proof is needed. [std.datra](../libs/std.datra#L42)
+no-stdlib command prints `"ok"`. The reduced fixture with `val Bool :=
+"kind"` and a name schema that refers to `Bool` reproduces the missing name.
+The same fixture with the plain declaration publishes `Bool` and completes
+module preparation. `invokeSyntaxBranch` observes `UnknownIdentifier
+"val_body"` on the selected `val Bool` application. With no publication to
+wake that attempt, the fallback is an ordinary application that supplies
+no declaration to admission. Admission therefore reports the missing
+`Bool`. The same trace observes missing `let_body` on other attempts.
+Carry the modifier's causal failure through declaration-frame settlement
+and verify fallbacks in a stdlib-independent fixture. This occurs before
+`prepareModule` or a dependent `val` implementation-image proof is needed.
+[std.datra](../libs/std.datra#L17)
 Reduced probes using the ordinary `datra` declaration establish distinct
 outcomes.
 
@@ -89,8 +92,7 @@ outcomes.
   in both rewritten source and canonical AST execution. An unused forwarding
   definition leaves the invocation deferred. The named `_Block?` slot carries
   `()` when omitted, while a block-producing `_e` remains an expression
-  until execution. The full library's first causal blocker still needs to be
-  established.
+  until execution.
 
 Separate structural `ExpressionBlock` fixtures also verify that constructing
 `this` and selecting a literal sibling succeed with an unused failing body
@@ -105,8 +107,8 @@ Supply the ordinary `datra` declaration in these probes because
 
 | Focused gate | Current result |
 | --- | --- |
-| Declaration branches, structural captures, bracket syntax, and rewrite-stack transitions | 49/49. Covers the full rewrite stack, nested `begin`, supplied and omitted captures, qualified wake-up, occurrence-preserving replay, and proved and undecided name conflicts. |
-| Closure collection, module preparation, strict imports, focused generics, textual lookup, and runtime admission | 78/78. Covers lexical occurrences, protected outer layers, deferred member failures, sparse transfinite name recovery, declaration alternatives, and duplicate block names after a canonical AST round trip. |
+| Declaration branches, template parsing, structural captures, bracket syntax, and rewrite-stack transitions | 53/53. Covers the full rewrite stack, nested `begin`, supplied and omitted capture slots, qualified wake-up, occurrence-preserving replay, and proved and undecided name conflicts. |
+| Closure collection, module preparation, strict imports, focused generics, textual lookup, and runtime admission | 81/81. Covers lexical occurrence and name selection for blocks and recursion, protected outer layers, deferred member failures, sparse transfinite name recovery, declaration alternatives, and ordered witness invocation. The six source-based argument-schema matrix cases require stdlib and stop during its preparation at `Bool`. |
 | String image and generic name decisions | 4/4 focused checks. Includes finite intersection witnesses and incompatible open prefixes. |
 | Atlas-map federation presentation | The `atlas-map federations` example fails with `TemporaryCanonicalPresentationUnavailable MapValueKind`. |
 | Bounded CLI | No-stdlib string evaluation and bracket AST generation pass. A literal `()` and an empty lookup both report `TemporaryCanonicalPresentationUnavailable MapValueKind` at the CLI output boundary. The stdlib checkpoint still requires a terminating run. |
@@ -258,10 +260,13 @@ show where those boundaries still leak.
   implementation. Rewrite selection can retain the host branch before the
   named captures are supplied. Invocation uses the prepared slot schemas and
   retains structural bindings with their caller scopes. Native `begin` and
-  the stdlib rule both declare `%(_b : _Block?)`. The existing structural
-  matcher retains one slot and supplies `()` for an omitted block. Test an
-  unused delegate, a supplied block, omission, and scalar and block-producing
-  yields through source and canonical AST execution.
+  the stdlib rules both declare `%(_b : _Block?)`. The existing structural
+  matcher retains one slot and supplies `()` for an omitted block. An
+  optional schema inside `%()` stays in that slot, including unnamed
+  `%(_Block?)`. `literalTemplateToken` owns optional template-part
+  alternatives. The reduced `do` delegate exercises a supplied block, a
+  written empty block, omission, and scalar and block-producing yields
+  through source and canonical AST execution.
 - Re-run the bounded production command after each boundary fix. Distinguish
   a raw or unfinished `def` entry from an actual need for `let_body`. Use
   reduced fixtures to audit `val`, `do`, generic declarations, and recursive
@@ -502,11 +507,11 @@ declaration should check missing evidence at branch preparation.
   from a produced semantic value and belongs to dependent `val` work.
   A particular name codec may depend on existing `val` evidence, so record
   that dependency at that codec's proof boundary.
-- Keep `preparedBranchesView` on the original ordinal carrier and carry the
-  selected branch into payload evaluation. Dispatch on
-  `dependentDeclarationBindingImplementation` directly at the projection
-  boundary so the paired `Maybe` queries cannot fall through to an impossible
-  third implementation case.
+- `Evaluation.Declaration.Projection` keeps the collection and ordinal views
+  independent and invokes each source row with the selected branch and its
+  original witness. The family owns concrete name selection. Projection
+  dispatch uses `scopedDependentDeclarationImplementation` directly so it
+  can account for rewrite-only capture parameters at that boundary.
 - Let lookup stop at its first proved match when the layer retains shared
   admission evidence. Keep the conflict check for layers and named projections
   without a disjointness proof and for strict import peers.
@@ -520,8 +525,8 @@ declaration should check missing evidence at branch preparation.
 | Path | Finding and verification |
 | --- | --- |
 | Named access and family projection | Direct lookup and the named view select the branch through its prepared evidence. The collection path can build a lazy `declarationFamilyFunction`. Compare the concrete name and collection paths with a body that needs capture-local `it`. |
-| Member invocation | `evaluateDependentDeclarationMemberActive` packs selected values into `makeArgumentativeMap`, then overload preparation extracts and aligns them. Prepare ordered witnesses directly once the name inverse supplies admitted slots. `evaluateDependentDeclarationPayload` builds an argumentative map when applying a callable and keeps the contextual argument deferred until `it` is used. Check whether `contextualCaptures` can reuse the prepared annotations and named bindings without specifying them again. |
-| Multi-branch ordinal projection | `preparedBranchesView` keeps the capture ordinal family behind `namedProjectionOrdinal`. Collection and direct name operations can proceed with structural schemas that supply no ordinal family. Add coverage for a transfinite position, an ordinal demand whose payload fails, and disjoint alternatives whose formatted descriptions are similar. |
+| Member invocation | `prepareDependentSlotWitnesses` prepares the selected name or ordinal witness in slot order with the shared specification operation. `evaluateDeclarationPayload` attaches the declared annotation to each underlying capture when `it` is demanded. A callable returned by the body receives an ordinary argument map at its own call boundary. |
+| Multi-branch ordinal projection | `sourceDeclarationProjections` retains each original capture ordinal family behind `namedProjectionOrdinal` and uses `appendNamedMapOrdinals` to compose branches. The descriptor collection and name selection can proceed with structural schemas that supply no ordinal family. Add coverage for a transfinite position, an ordinal demand whose payload fails, and disjoint alternatives whose formatted descriptions are similar. |
 | Function syntax attachment | `withFunctionSyntax` retains the same typed template prepared for the declaration. Check overload separation and function subfederation without rendering a name image. Use the proved insertion separately when a caller needs textual matching. |
 | Generic map projection | Checked row access distinguishes an absent row from a failed row. The named route's contains callback still reaches `mapMemberByName` and can evaluate a body to see whether it yields an empty map. Characterize when a mapped branch can be known empty without invoking it. |
 | Generic name evidence | `prepareGenericBinders` admits exact closed string images and routes their aliases to one witness slot. Extend preparation to consume the shared federation evidence for name images that need a structural membership decision. Preserve the same argument routing, lexical scope, and overlap diagnostic. |
@@ -683,31 +688,33 @@ argument and result contract.
 - `Evaluation.Scope.Lookup` gives `scopeNameExists` and
   `resolveIdentifierAccess` one lexical layer search. Access checks strict
   import peers before demanding its selected value, then compares protected
-  `def` values using semantic equality. `dependentDeclarationByName` still
-  supplies the first structural candidate to `closureResolver` and
-  `lazyRecursivePrefix`. A block with a leading `item` template whose
-  capture accepts only `a`, followed by a literal `itemx`, evaluates `itemx`
-  to the literal directly. Closing `yield itemx` captures the template and
-  later fails with `UnknownIdentifier "itemx"`. Resolve the same proved
-  lexical member before collecting a dependency, recognizing a recursive
-  tail, or demanding a payload. Keep the winning occurrence, branch, and
-  witness together. Let skeleton matching narrow candidates without deciding
-  ownership. Reject strict-peer conflicts from selection evidence and keep
-  protected `def` semantic equality at its value-checking boundary. Add
-  closure, productive recursion, named access, and checked lookup regressions
+  `def` values using semantic equality. `lazyRecursivePrefix` uses the same
+  selected occurrence. A finite unfolding can reuse a capture-free literal
+  declaration whose access requires no protected value comparison. The
+  ordinary evaluator owns invocation and protected value checks.
+  `closeExpressionBlockWith` uses `selectClosureDeclaration` for free roots
+  and retains the proved occurrence in its source dependency. Closing
+  `yield itemx` selects the literal after a preceding template accepts only
+  `itema`. Closing over an ambiguous name retains the existing typed overlap
+  error. Resolving a root selects its source or evaluated provider binding
+  once, and transitive captures preserve the written path on ordinary back
+  edges. The retained source of an evaluated function still uses structural
+  `dependentDeclarationByName`. Give that source the same proved selection
+  with a deferred presentation failure, retaining live invocation. Keep the
+  winning occurrence, branch, and witness together and preserve protected
+  value checks after capture. Add named access and checked lookup coverage
   with a refuted inner candidate and a valid literal sibling or outer name.
   [Scope.hs](../app/Evaluation/Scope.hs#L301) ·
   [Scope/Lookup.hs](../app/Evaluation/Scope/Lookup.hs) ·
   [Closure.hs](../app/Evaluation/Closure.hs#L311) ·
   [Recursion.hs](../app/Evaluation/Expression/Recursion.hs#L41)
-- `evaluateDeferredDeclarationWith` uses `recursiveFunctionImplementation`
-  to scan raw attachment and `EitherType` shapes for a fixed-point seed. The
-  scan takes its first eligible implementation and the presence path can
-  substitute a successful result from that seed. Audit both consumers when
-  retaining the selected declaration branch. Keep the seed attached to the
-  callable whose signature is being checked. Test recursive signature
-  construction and an overload whose selected alternative differs from the
-  first syntactic arm. Keep membership independent of seed evaluation.
+- `selectDependentDeclarationMember` proves name membership first and
+  defers `evaluateDependentDeclarationMember`. The latter can use
+  `recursiveFunctionImplementation` for a fixed-point seed. Its raw attachment
+  and `EitherType` scan takes the first eligible implementation. Keep the seed
+  attached to the callable whose signature is being checked. Test recursive
+  signature construction and an overload whose selected alternative differs
+  from the first syntactic arm.
   [Expression.hs](../app/Evaluation/Expression.hs#L1581)
 - Replace the dependent-name field protocol with a closed capability covering
   literal names, fixed evaluated string federations, structurally identified
@@ -914,9 +921,9 @@ dispatch module above its dependencies so the split introduces no import cycle.
 
 | Responsibility | Destination and extraction order |
 | --- | --- |
-| Declaration preparation and application | Extract the surviving `prepareDependentDeclarationBranch`, selected invocation, and `evaluateDependentDeclarationPayload` logic to `Evaluation.Declaration`. Keep template evidence construction shared with string lookup through `Evaluation.Expression.Template`. Accept the evaluator as a `ScopedInterpreter` where capture schemas or bodies require recursive evaluation. Leave block construction with the block boundary. |
-| Lexical lookup | `Evaluation.Scope.Lookup` owns the lexical layer and strict-peer search for `scopeNameExists` and `resolveIdentifierAccess`. Carry the selected occurrence and name witness to closure collection and recursive tail recognition. Retire the skeleton-only `dependentDeclarationByName` callers as they move to proved selection. `Evaluation.Expression.Lookup` owns query ordering and checked lazy rows. |
-| Scope installation and family projection | `Evaluation.Scope.DependentDeclarations` owns `buildDeclarationScope`, rewrite publication, shared name admission, and opening retained declarations. The evaluator supplies the contextual `this` view to the block installer. Put `dependentDeclarationFamilyForScope` and named and ordinal views in `Evaluation.Declaration.Projection` once they consume prepared branch evidence. Preserve the import and activation policies of `ScopedExpression`, `with`, and module imports. |
+| Declaration preparation and application | `Evaluation.Declaration` owns `evaluateDeclarationPayload` and accepts the scoped definition evaluator. Move the surviving `prepareDependentDeclarationBranch` adapter and selected invocation there as the scope and evaluation inputs converge. Keep template evidence construction shared with string lookup through `Evaluation.Expression.Template`. Leave block construction with the block boundary. |
+| Lexical lookup | `Evaluation.Scope.Lookup` owns the lexical layer search for `scopeNameExists`, `resolveIdentifierAccess`, productive recursion recognition, and block closure collection. Carry the selected occurrence and name witness into retained function source. Retire skeleton-only `dependentDeclarationByName` callers as they move to proved selection. `Evaluation.Expression.Lookup` owns query ordering and checked lazy rows. |
+| Scope installation and family projection | `Evaluation.Scope.DependentDeclarations` owns `buildDeclarationScope`, rewrite publication, shared name admission, and opening retained declarations. `Evaluation.Declaration.Projection` composes the family collection and ordinal views from prepared branches and uses the shared member selector for name queries. The evaluator supplies the contextual `this` view to the block installer. Preserve the import and activation policies of `ScopedExpression`, `with`, and module imports. |
 | Block execution and contextual scope | `Evaluation.Expression.Block` owns `ExpressionBlock` and `WithExpression` execution. `Evaluation.Scope.Contextual` owns contextual declaration setup and level access. Pass the block executor and scope installer through the existing scoped-evaluation boundary. |
 | Function construction and application | `Evaluation.Function` owns signature evaluation, static domain and codomain substitution, and ordinary application. Move `createFunctionWithEvaluatedTypes` into this module with the shared preparation. Extract `prepareGenericBinders`, witness inference, `prepareProtectedDomain`, and generic map and existential projection into `Evaluation.Function.Generics` as their inputs converge. Have ordinary and projected invocation use the same prepared call and retained source. Verify the split with the function-body closure regression and the existing isolated nested-generic fixture. |
 | Structural closure and recursive identity | `Evaluation.Closure` owns closure collection and consumes lexical selection evidence. `Evaluation.Expression.Recursion` uses the same selected occurrence for productive tails. Verify that runtime import and capture paths preserve their lexical owners. |

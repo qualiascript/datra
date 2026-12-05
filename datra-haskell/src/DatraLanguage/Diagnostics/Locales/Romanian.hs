@@ -141,10 +141,6 @@ localizeSyntaxRewriteFailure failure = case failure of
         , "motiv: " <> localizedSummary nested
         ] <> localizedDetails nested
       )
-  SyntaxPresentationFailed sourceFailure ->
-    let nested = localizeInterpretingError sourceFailure
-    in LocalizedMessage "prezentarea diagnosticului sintactic a eșuat"
-      (localizedSummary nested : localizedDetails nested)
   RejectedSyntaxCandidates attempts ->
     LocalizedMessage "candidații sintactici au fost respinși de tipizare"
       (map (renderDatraErrorWith localizeCandidateRejectionReport) attempts)
@@ -156,18 +152,22 @@ localizeCandidateRejectionReport report = LocalizedMessage
   "candidatul sintactic nu îndeplinește cerințele de tipizare"
   ( [ "ramură de șablon: " <> show (rejectedCandidateBranch report)
     , "indexul capturii: " <> show (rejectedCandidateCapture report)
-    , "captură: " <> rejectedCandidateSource report
+    , "captură: " <> renderSourceExpression (rejectedCandidateSource report)
     , "motiv: " <> candidateRejectionReasonText
         (rejectedCandidateReason report)
     ]
-    <> maybe [] (pure . ("așteptat: " <>))
+    <> maybe [] (evidence "așteptat: ")
       (rejectedCandidateExpected report)
-    <> maybe [] (pure . ("efectiv: " <>))
+    <> maybe [] (evidence "efectiv: ")
       (rejectedCandidateActual report)
-    <> [ "intrare dedusă " <> show index <> ": " <> value
-       | (index, value) <- rejectedCandidateInputs report
-       ]
+    <> concat [evidence ("intrare dedusă " <> show index <> ": ") value
+      | (index, value) <- rejectedCandidateInputs report]
+    <> concatMap (failureDetails "cauză: ") (rejectedCandidateCauses report)
   )
+  where
+    evidence prefix = either (failureDetails prefix) (pure . (prefix <>))
+    failureDetails prefix failure = case localizeInterpretingError failure of
+      LocalizedMessage summary details -> (prefix <> summary) : details
 
 candidateRejectionReasonText :: CandidateRejectionReason -> String
 candidateRejectionReasonText reason = case reason of

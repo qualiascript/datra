@@ -2,6 +2,7 @@ module Evaluation.Scope
   ( scopedDependentDeclarationScope
   , scopedDependentDeclarationFamilyScope
   , scopedDependentDeclarationValue
+  , sourceDeclarationFromBinding
   , ScopedDependentDeclarationBranch
   , scopedDependentDeclarationBranchValue
   , scopedDependentDeclarationBranchDeclaration
@@ -138,10 +139,12 @@ scopedDependentDeclarationValue scoped = case
   EvaluatedDependentDeclarationImplementation _ -> Nothing
   DeclarationCaptureParameter -> Nothing
   where
-    binding = scopedDeclarationBinding scoped
-    declaration = DependentDeclaration
-      (dependentDeclarationBindingHead binding)
-      (dependentDeclarationBindingModifiers binding)
+    declaration = sourceDeclarationFromBinding (scopedDeclarationBinding scoped)
+
+sourceDeclarationFromBinding
+  :: DependentDeclarationBinding -> Expression -> DependentDeclaration Expression Expression
+sourceDeclarationFromBinding binding = DependentDeclaration
+  (dependentDeclarationBindingHead binding) (dependentDeclarationBindingModifiers binding)
 
 scopedIdentifierBranches
   :: ScopedDependentDeclaration

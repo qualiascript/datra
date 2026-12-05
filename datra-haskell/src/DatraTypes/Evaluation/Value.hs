@@ -98,6 +98,7 @@ module Evaluation.Value
   , namedMapContainsName
   , namedMapViewForValue
   , appendNamedMapViews
+  , appendNamedMapOrdinals
   , coalizeNamedMapView
   , coalizeNamedOrdinalMapView
   , interpretedSimpleIdentifierName
@@ -1055,10 +1056,10 @@ appendNamedMapProjections
   -> NamedMapProjection
   -> NamedMapProjection
 appendNamedMapProjections left right = NamedMapProjection
-  (appendOrdinalProjections
+  (appendNamedMapOrdinals
     <$> namedProjectionCollection left
     <*> namedProjectionCollection right)
-  (appendOrdinalProjections
+  (appendNamedMapOrdinals
     <$> namedProjectionOrdinal left
     <*> namedProjectionOrdinal right)
   memberByName
@@ -1066,20 +1067,6 @@ appendNamedMapProjections left right = NamedMapProjection
     <$> namedProjectionContainsName left name
     <*> namedProjectionContainsName right name)
   where
-    appendOrdinalProjections leftOrdinal rightOrdinal =
-      NamedMapOrdinalProjection
-        (addOrdinals leftOrder
-          (namedOrdinalProjectionOrderType rightOrdinal))
-        memberAt
-      where
-        leftOrder = namedOrdinalProjectionOrderType leftOrdinal
-        memberAt position
-          | position `ordinalLT` leftOrder =
-              namedOrdinalProjectionMemberAt leftOrdinal position
-          | otherwise = case subtractOrdinal leftOrder position of
-              Just relative ->
-                namedOrdinalProjectionMemberAt rightOrdinal relative
-              Nothing -> Right Nothing
     memberByName name = do
       leftMember <- namedProjectionMemberByName left name
       rightMember <- namedProjectionMemberByName right name
@@ -1088,6 +1075,17 @@ appendNamedMapProjections left right = NamedMapProjection
         (member, Nothing) -> Right member
         (Just _, Just _) ->
           Left (OverlappingNames (NameOverlap (Just name) Nothing))
+
+appendNamedMapOrdinals :: NamedMapOrdinalProjection -> NamedMapOrdinalProjection -> NamedMapOrdinalProjection
+appendNamedMapOrdinals left right = NamedMapOrdinalProjection
+  (addOrdinals leftOrder (namedOrdinalProjectionOrderType right)) memberAt
+  where
+    leftOrder = namedOrdinalProjectionOrderType left
+    memberAt position
+      | position `ordinalLT` leftOrder = namedOrdinalProjectionMemberAt left position
+      | otherwise = case subtractOrdinal leftOrder position of
+          Just relative -> namedOrdinalProjectionMemberAt right relative
+          Nothing -> Right Nothing
 
 -- | Materialize the collection projection of a named namespace as an
 -- ordinary Atlas-map shell. This projection is the finite declaration

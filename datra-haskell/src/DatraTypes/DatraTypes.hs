@@ -127,6 +127,7 @@ module DatraTypes
   , namedMapContainsName
   , namedMapViewForValue
   , appendNamedMapViews
+  , appendNamedMapOrdinals
   , coalizeNamedMapView
   , coalizeNamedOrdinalMapView
   , withNamedMapView
@@ -246,6 +247,7 @@ module DatraTypes
   , preparedDependentSlotsArgumentSchema
   , PreparedDependentSlotApplication (..)
   , prepareDependentSlotApplication
+  , prepareDependentSlotWitnesses
   , orderedArgumentSchema
   , unorderedArgumentSchema
   , concatenatedArgumentSchema
@@ -481,6 +483,7 @@ import Evaluation.Overload
   , preparedDependentSlotsArgumentSchema
   , PreparedDependentSlotApplication (..)
   , prepareDependentSlotApplication
+  , prepareDependentSlotWitnesses
   , concatenatedArgumentSchema
   , projectedArgumentSchema
   , orderedArgumentSchema
@@ -645,6 +648,7 @@ import Evaluation.Value
   , namedMapContainsName
   , namedMapViewForValue
   , appendNamedMapViews
+  , appendNamedMapOrdinals
   , coalizeNamedMapView
   , coalizeNamedOrdinalMapView
   , withNamedMapView

@@ -101,9 +101,9 @@ advanceCandidateFrameWith prepareCapture expectedHole candidate =
             (ObserveCaptureTarget (structuralCandidateDeclarationBranch candidate)
               index (captureExpectedSource kind))]
           (rejectionDetails TypedHoleMismatch Nothing actual frame)
-        SemanticRefuted _ -> rejected
+        SemanticRefuted failure -> rejected [failure]
         SemanticNotRequested
-          | TargetCapture {} <- kind -> rejected
+          | TargetCapture {} <- kind -> rejected []
         _ -> prepared
       where
         prepared = case prepareCapture kind expected
@@ -116,9 +116,10 @@ advanceCandidateFrameWith prepareCapture expectedHole candidate =
           CaptureRejected -> CandidateFrameRejected
             (candidateFrameRejections frame)
             (rejectionDetails RequiredChildExhausted expected Nothing frame)
-        rejected = CandidateFrameRejected
+        rejected causes = CandidateFrameRejected
           (candidateFrameRejections frame)
-          (rejectionDetails TypedHoleMismatch expected actual frame)
+          ((rejectionDetails TypedHoleMismatch expected actual frame)
+            { candidateRejectionCauses = causes })
         result = candidateCaptureObservationResult observation
         index = candidateFrameNextIndex frame
         context = candidateFrameTypingContext frame
@@ -164,6 +165,7 @@ advanceCandidateFrameWith prepareCapture expectedHole candidate =
         , candidateRejectionActual = actual
         , candidateRejectionContext = candidateFrameTypingContext frame
         , candidateRejectionReason = reason
+        , candidateRejectionCauses = []
         }
       where
         captures = structuralCandidateCaptures candidate

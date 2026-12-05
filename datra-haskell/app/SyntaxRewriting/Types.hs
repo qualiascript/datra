@@ -286,6 +286,7 @@ data CandidateRejectionDetails = CandidateRejectionDetails
   , candidateRejectionActual :: Maybe InterpretedValue
   , candidateRejectionContext :: CandidateTypingContext
   , candidateRejectionReason :: CandidateRejectionReason
+  , candidateRejectionCauses :: [InterpretingError]
   }
 
 data CandidateRejection = CandidateRejection

@@ -43,11 +43,12 @@ data CandidateRejectionReason
 data CandidateRejectionReport = CandidateRejectionReport
   { rejectedCandidateBranch :: Int
   , rejectedCandidateCapture :: Int
-  , rejectedCandidateSource :: String
-  , rejectedCandidateExpected :: Maybe String
-  , rejectedCandidateActual :: Maybe String
-  , rejectedCandidateInputs :: [(Int, String)]
+  , rejectedCandidateSource :: Expression
+  , rejectedCandidateExpected :: Maybe (Either InterpretingError String)
+  , rejectedCandidateActual :: Maybe (Either InterpretingError String)
+  , rejectedCandidateInputs :: [(Int, Either InterpretingError String)]
   , rejectedCandidateReason :: CandidateRejectionReason
+  , rejectedCandidateCauses :: [InterpretingError]
   }
   deriving (Eq, Show)
 
@@ -57,7 +58,6 @@ data SyntaxRewriteFailure
   | DeclarationAdmissionFailure InterpretingError
   | InvalidDependentDeclarationModifiers [String] [String]
   | ScopedSourceOpenFailed Expression InterpretingError
-  | SyntaxPresentationFailed InterpretingError
   | RejectedSyntaxCandidates [DatraError CandidateRejectionReport]
   deriving (Eq, Show)
 

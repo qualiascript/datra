@@ -7,7 +7,7 @@ module DatraParsingTests (main) where
 import Data.Char (chr, toUpper)
 import Data.Either (isLeft)
 import Data.IORef (IORef, atomicModifyIORef', newIORef, readIORef)
-import Data.List (isPrefixOf)
+import Data.List (isInfixOf, isPrefixOf)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
 import DatraLanguage.AST
@@ -61,13 +61,15 @@ import DatraLanguage.ContextualDeclaration
   ( ContextualRole (ContextualIt, ContextualThis), contextualAccessAt )
 import DatraLanguage.ConcreteSyntax (sourceSpace)
 import DatraLanguage.Diagnostics
-  ( Located (Located, locatedValue)
+  ( DatraError (datraErrorReason)
+  , Located (Located, locatedValue)
   , SourcePosition (SourcePosition)
   , SourceSpan (SourceSpan)
   , withoutSourceSpan
   )
 import DatraLanguage.Diagnostics.Application
-  ( LiteralTemplateParseFailure (..)
+  ( CandidateRejectionReport (..)
+  , LiteralTemplateParseFailure (..)
   , ParseFailure (..)
   , SyntaxRewriteFailure (..)
   )
@@ -108,6 +110,7 @@ import DatraTypes
   , NameOverlap (..)
   , FunctionFailure (NoApplicableFunctionAlternative)
   , ReductionContext (UnrestrictedReduction)
+  , SyntaxCategory (BlockAST)
   , asciiStringValue
   , anyTypeValue
   , canonicalValueText
@@ -116,7 +119,9 @@ import DatraTypes
   , namedAccessValue
   , naturalTypeValue
   , naturalValue
+  , optionalValue
   , simpleIdentifierTypeValue
+  , syntaxCategoryTypeValue
   )
 import DatraTypes.Scope
   ( Scope
@@ -290,6 +295,8 @@ testTree =
             testRewriteLexicalCaptureSchema
         , testCase "a selected return is observed once on publication"
             testSelectedReturnObservationReuse
+        , testCase "terminal rewrite rejection preserves its cause and type evidence"
+            testTerminalRewriteRejectionEvidence
         , testCase "a capture target is observed once on publication"
             testCaptureTargetObservationReuse
         , testCase "a deferred capture value reaches the selected branch"
@@ -1211,6 +1218,46 @@ testSelectedReturnObservationReuse = do
   readIORef observedAfterPublication >>= assertEqual
     "publication checks and subsequent acceptance share the observation" 1
 
+testTerminalRewriteRejectionEvidence :: IO ()
+testTerminalRewriteRejectionEvidence = do
+  let ruleName = "blocked_rule"
+      providerName = "rules"
+      missingName = "missing_rule_result"
+      rule = syntaxRule [] ruleName
+      binding = sourceDependentDeclarationBinding rule
+      argument = SyntaxBoundary (AtlasMap [])
+      phrase = rawSyntaxCall ruleName argument
+      ordinary = FunctionApplication (ref ruleName) (AtlasMap [])
+      evaluator = syntaxEvaluator
+        { observeSyntaxTarget = \_ _ _ _ -> Right anyTypeValue
+        , observeSyntaxExpression = \environment expression ->
+            if expression == ordinary
+              then Right anyTypeValue
+              else observeSyntaxExpression syntaxEvaluator environment expression
+        , invokeSyntaxBranch = \_ _ _ _ -> Left (UnknownIdentifier missingName)
+        }
+  provider <- either (fail . show) pure
+    (dependentDeclarationFamilyValueForBindings (moduleEvaluationIdentity providerName) [binding])
+  let environment = extendDependentDeclarations
+        [binding, evaluatedDependentDeclaration providerName provider] rootScope
+      qualified = ProviderQualifiedExpression (ref providerName) (SyntaxBoundary phrase)
+  case rewriteStandaloneSyntax evaluator environment qualified of
+    Left failure@(RejectedSyntaxCandidates attempts) -> do
+      let reports = map datraErrorReason attempts
+      assertBool "the settled return keeps the missing identifier as a typed cause"
+        (any (elem (UnknownIdentifier missingName) . rejectedCandidateCauses) reports)
+      assertBool "an unavailable input presentation stays in the same report"
+        (any (any unavailable . rejectedCandidateInputs) reports)
+      assertBool "the localized diagnostic includes the rejected candidate's cause"
+        (missingName `isInfixOf` renderDatraError English (withoutSourceSpan failure))
+    Left failure -> assertFailure ("unexpected qualified rewrite failure: " <> show failure)
+    Right actual -> assertFailure ("a qualified call unexpectedly succeeded: " <> show actual)
+  assertEqual "an unqualified ordinary fallback can still succeed"
+    (Right ordinary) (rewriteStandaloneSyntax evaluator environment phrase)
+  where
+    unavailable (_, Left (TemporaryCanonicalPresentationUnavailable _)) = True
+    unavailable _ = False
+
 testCaptureTargetObservationReuse :: IO ()
 testCaptureTargetObservationReuse = do
   observedAfterPublication <- newIORef 0
@@ -1358,12 +1405,8 @@ testAbsentOptionalCaptureContinuation = do
             (testStringTemplate
               [ templateLiteral (name <> " ")
               , StringTemplateInterpolation
-                  (OptionalType
-                    (DependentArgument
-                      (literalIdentifierExpression
-                        (SimpleIdentifierString "_b"))
-                      (Just (ref "_Block"))))
-              , templateLiteral "yield "
+                  (AST.dependentArgumentType "_b" (OptionalType (ref "_Block")))
+              , templateLiteral " yield "
               , StringTemplateInterpolation (ref "_Expr")
               ])
         , dependentDeclarationModifierApplications = []
@@ -1371,10 +1414,10 @@ testAbsentOptionalCaptureContinuation = do
         }
       probe = ref "probe"
       source = UnresolvedApplication [ref name, ref "yield", probe]
-      expected = case reverse (dependentDeclarationBranches outerRule) of
-        absent : _ -> declarationBranchApplication Nothing absent [probe]
-        [] -> error "optional continuation rule has no absent branch"
+      expected = declaredSyntaxCallWithCaptures outerRule [AtlasMap [], probe]
       evaluate selected expressionValue
+        | expressionValue == OptionalType (ref "_Block") =
+            optionalValue (syntaxCategoryTypeValue BlockAST)
         | expressionValue == probe = case
             ( dependentDeclarationByName "_b" selected
             , dependentDeclarationByName "inside" selected
@@ -1390,7 +1433,7 @@ testAbsentOptionalCaptureContinuation = do
       Left failure -> assertFailure
         ("absent optional continuation failed: " <> show failure)
       Right actual ->
-        assertEqual "the absent optional branch remains selected"
+        assertEqual "the selected branch keeps the empty capture slot"
           expected actual
 
 testMultilineCandidateWhitespace :: IO ()
@@ -1755,7 +1798,8 @@ testUnnamedOptionalBlockCapture = do
           (renderExpression rewritten))
         sourceBlock <- verify scope rewritten
         canonicalBlock <- verify scope (locatedValue decoded)
-        assertEqual "canonical execution preserves the block slot" sourceBlock canonicalBlock
+        assertEqual "canonical execution preserves the block slot"
+          (normalizeExpression sourceBlock) (normalizeExpression canonicalBlock)
         pure sourceBlock
   absent <- run ["    yield (fixture yield \"argument\")"]
   explicitEmpty <- run ["    yield (fixture () yield \"argument\")"]

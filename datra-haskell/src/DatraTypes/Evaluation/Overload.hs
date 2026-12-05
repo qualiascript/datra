@@ -19,6 +19,7 @@ module Evaluation.Overload
   , preparedDependentSlotsArgumentSchema
   , PreparedDependentSlotApplication (..)
   , prepareDependentSlotApplication
+  , prepareDependentSlotWitnesses
   , genericArgumentSlotSchema
   , genericEvidenceArgumentSchema
   , orderedArgumentSchema
@@ -477,7 +478,7 @@ matchSlot targetNames slot input = do
   case
       [ matched
       | inputValue <- suppliedInput : positionalFallback inputName
-      , Just matched <- [matchInputValue inputValue]
+      , Just matched <- [matchSlotValue slot inputValue]
       ] of
     matched : _ -> Just matched
     [] -> Nothing
@@ -485,22 +486,19 @@ matchSlot targetNames slot input = do
     positionalFallback Nothing =
       maybe [] (:[]) (positionalInput targetNames input)
     positionalFallback (Just _) = []
-    matchInputValue inputValue =
-      case specifySlot inputValue of
-        Right prepared
-          | hasDependentArgumentFamily (slotAnnotation slot) ->
-              Just prepared
-          | DecisionProved () <-
-              decideValueSubfederation inputValue (slotAnnotation slot) ->
-              Just inputValue
-          | otherwise -> Just prepared
-        Left _ -> Nothing
-      where
-        specifySlot =
-          case slotRouting slot of
-            UnnamedSlot -> \value ->
-              contextuallySpecifyValues value (slotAnnotation slot)
-            _ -> \value -> specifyValues value (slotAnnotation slot)
+
+matchSlotValue :: Slot -> InterpretedValue -> Maybe InterpretedValue
+matchSlotValue slot input = case specifySlot input annotation of
+  Right prepared
+    | hasDependentArgumentFamily annotation -> Just prepared
+    | DecisionProved () <- decideValueSubfederation input annotation -> Just input
+    | otherwise -> Just prepared
+  Left _ -> Nothing
+  where
+    annotation = slotAnnotation slot
+    specifySlot = case slotRouting slot of
+      UnnamedSlot -> contextuallySpecifyValues
+      _ -> specifyValues
 
 suppliedValue :: InterpretedValue -> (Maybe String, InterpretedValue)
 suppliedValue value =
@@ -783,6 +781,25 @@ prepareDependentSlotApplication slots supplied = do
     align [] [] = Right []
     align (_ : remainingSlots) (value : remainingValues) =
       (value :) <$> align remainingSlots remainingValues
+    align _ _ = Left (OverloadError OverloadNoMatch)
+
+-- | An inverse or ordinal projection has already selected which value belongs
+-- to each slot. Prepare those values for the written targets in that order.
+prepareDependentSlotWitnesses
+  :: [PreparedDependentSlot]
+  -> [InterpretedValue]
+  -> Either InterpretingError PreparedDependentSlotApplication
+prepareDependentSlotWitnesses captures supplied = do
+  completed <- align (templateSlots schema) supplied
+  let members = map namedSlot completed
+  pure (PreparedDependentSlotApplication (bodyAggregate schema members) members
+    [(name, value) | (Just name, value) <- completed])
+  where
+    schema = preparedDependentSlotsArgumentSchema captures
+    align [] [] = Right []
+    align (slot : slots) (value : values) = do
+      prepared <- maybe (Left (OverloadError OverloadNoMatch)) Right (matchSlotValue slot value)
+      ((slotName slot, prepared) :) <$> align slots values
     align _ _ = Left (OverloadError OverloadNoMatch)
 
 genericArgumentSlotSchema

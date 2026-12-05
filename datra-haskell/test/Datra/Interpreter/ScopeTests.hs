@@ -765,6 +765,34 @@ declarationAdmissionTests = testGroup "block name admission"
       [[literal], [binding [] "item 2" (EllipsisNatural 3)]]
       (identifier "item 2")
       3
+  , closedScopeIntegerCase
+      "recursive access skips a template that refutes the requested name"
+      [[ fixedSuffix
+       , refutedTemplate (repeated 99)
+       , binding [DeclarationLet] "itemx" (repeated 4)
+       ]]
+      (MapAccess (identifier "itemx") (EllipsisNatural 7))
+      4
+  , testCase "block closure captures the proved declaration behind a refuted template" $ do
+      host <- either (fail . show) pure datraDeclaration
+      let scope = extendDependentDeclarations [host] (extendDependentDeclarations
+            (map sourceDependentDeclarationBinding
+              [fixedSuffix, refutedTemplate missingBody, binding [] "itemx" (EllipsisNatural 7)]) rootScope)
+          sourceName = "closure-name-proof"
+      raw <- either (fail . show) pure (parseDatraRawLocatedWithSourceName sourceName
+        "datra@(begin yield itemx)")
+      rewritten <- either (fail . show) pure
+        (rewriteStandaloneSyntax syntaxEvaluator scope (locatedValue raw))
+      decoded <- either (fail . show) pure
+        (parseDatraAstLocatedWithSourceName sourceName (renderExpression rewritten))
+      mapM_ (\expression -> case executeExpressionInScope scope expression of
+        Left failure -> assertFailure ("could not execute retained block: " <> show failure)
+        Right value -> assertEqual "only the accepting declaration supplies the name"
+          (Just 7) (interpretedInteger value)) [rewritten, locatedValue decoded]
+      let duplicate = sourceDependentDeclarationBinding (binding [] "itemx" missingBody)
+          conflictingScope = extendDependentDeclarations [host]
+            (extendDependentDeclarations [duplicate, duplicate] rootScope)
+      assertOverlap (Just "itemx") (evaluateExpressionInScope conflictingScope (locatedValue decoded))
   , testCase "an unadmitted layer detects two names before demanding either body" $ do
       let declarations = map sourceDependentDeclarationBinding [literal, literal]
           scope = extendDependentDeclarations declarations rootScope
@@ -795,6 +823,12 @@ declarationAdmissionTests = testGroup "block name admission"
   ]
   where
     literal = binding [] "item 2" missingBody
+    fixedSuffix = binding [] "suffix" (AsciiStringLiteral "a")
+    refutedTemplate = DependentDeclaration (IdentifierExpressionBody (StringTemplate
+      (StringTemplateInterpolation (AsciiStringLiteral "item") :|
+       [StringTemplateInterpolation (identifier "suffix")]))) []
+    repeated value = Fun (MapConcatenation
+      (EllipsisNatural value) (contextualAccessAt ContextualThis 0))
     missingBody = identifier "missing_body"
     headBody domain = StringTemplate (StringTemplateInterpolation (AsciiStringLiteral "item ") :|
       [StringTemplateInterpolation domain])

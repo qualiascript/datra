@@ -149,6 +149,8 @@ testTree =
             testDeclarationDescriptorIsNotAName
         , testCase "declaration alternatives share a proved name inverse"
             testDeclarationNameImage
+        , testCase "declaration projections preserve ordered capture witnesses"
+            testDeclarationWitnessOrder
         , testCase "dependent declarations" testDependentDeclarations
         , testCase "lookup follows transfinite foliage traversal"
             testLookupFoliageTraversal
@@ -1894,6 +1896,65 @@ testDeclarationNameImage = do
       resolveWith [evaluatedDependentDeclaration "TextDomain" textDomain]
         stringBranch (AsciiStringLiteral "fallback") (identifierReference "_member")
         (prefix <> text <> suffix))
+
+testDeclarationWitnessOrder :: IO ()
+testDeclarationWitnessOrder = do
+  let headFor first second = testStringTemplate
+        [ templateLiteral "pair "
+        , StringTemplateInterpolation (AST.dependentArgumentType "_first" first)
+        , templateLiteral " with "
+        , StringTemplateInterpolation (AST.dependentArgumentType "second" second)
+        ]
+      declaration first second body = sourceDependentDeclarationBinding
+        (DependentDeclaration (IdentifierExpressionBody (headFor first second)) [] body)
+      positionalResult = Addition
+        (Multiplication (natural 10) (identifierReference "_first"))
+        (identifierReference "second")
+      closed body = declaration (ValuedNaturalRange 2 3) (ValuedNaturalRange 8 9) body
+      key = "pair 2 with 8"
+      assertResult :: String -> Either InterpretingError InterpretedValue -> IO ()
+      assertResult label result = assertEqual label
+        (Right (Types.interpretedSemanticResult (Types.naturalValue 28)))
+        (Types.interpretedSemanticResult <$> result)
+      evaluate binding = evaluateClosedWithDeclarations [binding] (identifierReference key)
+      makeFamily binding = either (fail . show) pure
+        (dependentDeclarationFamilyValueForBindings Types.rootEvaluationIdentity [binding])
+  assertResult "lexical lookup uses the recovered slot order" (evaluate (closed positionalResult))
+  assertResult "open numeric images use the same invocation"
+    (evaluate (declaration (ValuedNaturalRangeUpwards 2)
+      (ValuedNaturalRangeUpwards 8) positionalResult))
+  family <- makeFamily (closed positionalResult)
+  assertResult "the named view uses the same witness" (Types.namedAccessValue family key)
+  projection <- familyProjection family
+  ordinalView <- either (fail . show) pure (Types.namedProjectionOrdinal projection)
+  member <- either (fail . show) pure (Types.namedOrdinalProjectionMemberAt ordinalView (finiteOrdinal 0))
+  row <- maybe (fail "the ordinal view lost the first witness") pure member
+  assertResult "ordinal projection applies the same slot order" (Right (Types.namedMemberValue row))
+  let alternativeHead = EitherType
+        (headFor (ValuedNaturalRange 2 3) (ValuedNaturalRange 8 9))
+        (headFor (ValuedNaturalRange 5 6) (ValuedNaturalRange 8 9))
+      alternativeBinding = sourceDependentDeclarationBinding
+        (DependentDeclaration (IdentifierExpressionBody alternativeHead) [] positionalResult)
+  combined <- makeFamily alternativeBinding >>= familyProjection
+  descriptors <- either (fail . show) pure (Types.namedProjectionCollection combined)
+  assertEqual "collection has one descriptor per branch" (finiteOrdinal 2)
+    (Types.namedOrdinalProjectionOrderType descriptors)
+  combinedOrdinal <- either (fail . show) pure (Types.namedProjectionOrdinal combined)
+  laterMember <- either (fail . show) pure
+    (Types.namedOrdinalProjectionMemberAt combinedOrdinal (Types.namedOrdinalProjectionOrderType ordinalView))
+  laterRow <- maybe (fail "the ordinal view lost the later branch") pure laterMember
+  assertEqual "the next branch begins after the first branch's witness family"
+    ("pair 5 with 8", Just 58)
+    (Types.namedMemberName laterRow, Types.interpretedInteger (Types.namedMemberValue laterRow))
+  contextual <- either (fail . show) pure (evaluate (closed (identifierReference "it")))
+  members <- maybe (fail "it lost its argumentative map") pure (Types.argumentativeMapMembers contextual)
+  assertEqual "it retains the capture names and their values"
+    [(Just "_first", Just 2), (Just "second", Just 8)]
+    [(name, Types.interpretedInteger value) | memberValue <- members
+      , let (name, value) = Types.suppliedArgumentValue memberValue]
+  where
+    familyProjection family = maybe (fail "the declaration family has no named view")
+      (pure . Types.namedMapProjection) (Types.namedMapViewForValue family)
 
 testFiniteTemplateLookup :: IO ()
 testFiniteTemplateLookup = do

@@ -187,7 +187,8 @@ runStructuralCandidates evaluate sourceSpan environment source =
       case firstRefuted checks of
         Just rejectedDetails -> CandidateRefuted rejectedDetails
         Nothing -> case returnObservation of
-          SemanticRefuted _ -> CandidateRefuted fallback
+          SemanticRefuted failure -> CandidateRefuted
+            (fallback { candidateRejectionCauses = [failure] })
           _ -> case blockers of
             _ : _ -> CandidateHeld blockers fallback
             [] -> case returnObservation of
@@ -213,9 +214,9 @@ runStructuralCandidates evaluate sourceSpan environment source =
                   DecisionRefuted -> Left (rejectionDetails index captureSource
                     (Just expectedValue) (Just actualValue) TypedHoleMismatch)
                   DecisionUndecidable -> Right False
-              (SemanticRefuted _, _) -> Left (rejectionDetails index
+              (SemanticRefuted failure, _) -> Left ((rejectionDetails index
                 captureSource expected
-                (observedValue actual) TypedHoleMismatch)
+                Nothing TypedHoleMismatch) { candidateRejectionCauses = [failure] })
               _ -> Right False
           where
             expected = candidateTypingExpectedAt index context
@@ -241,9 +242,6 @@ runStructuralCandidates evaluate sourceSpan environment source =
             SemanticPublicationBlocked missing ->
               [CandidateBlocker role missing request]
             _ -> []
-        observedValue observation = case observation of
-          SemanticProved observed -> Just observed
-          _ -> Nothing
         fallback = rejectionDetails 0
           (structuralCandidateSource candidate)
           Nothing Nothing TypedHoleMismatch
@@ -257,6 +255,7 @@ runStructuralCandidates evaluate sourceSpan environment source =
           , candidateRejectionActual = actual
           , candidateRejectionContext = context
           , candidateRejectionReason = reason
+          , candidateRejectionCauses = []
           }
     observeSemantic selectedEnvironment (ObserveSelectedBranch selected)
       | any (isDeclarationCaptureParameter selectedEnvironment . rewriteResultExpression)
@@ -310,7 +309,7 @@ openFinalizedScopedSource evaluate environment destination result =
 
 syntaxRejectionFailure :: [CandidateRejection] -> SyntaxRewriteFailure
 syntaxRejectionFailure =
-  either SyntaxPresentationFailed RejectedSyntaxCandidates . reportCandidateRejections
+  RejectedSyntaxCandidates . reportCandidateRejections
 
 candidatesFor
   :: ([ScopedDependentDeclarationBranch] -> Expression -> [StructuralCandidate])

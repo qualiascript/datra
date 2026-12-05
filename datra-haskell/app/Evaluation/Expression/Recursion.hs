@@ -8,6 +8,7 @@ module Evaluation.Expression.Recursion
   , recursiveCollectionElement
   ) where
 
+import Control.Monad (guard)
 import DatraLanguage.AST
   ( DependentDeclaration (dependentDeclarationImplementation)
   , Expression (..)
@@ -25,27 +26,32 @@ import DatraOrdinal
 import DatraTypes
 import DatraTypes.Contextual
 import DatraTypes.Evaluation (Interpreter)
-import DatraTypes.Scope (Scope, scopedDeclarationOccurrence)
+import DatraTypes.Scope (Scope, ScopedDependentDeclaration, scopedDeclarationOccurrence)
 import Evaluation.Scope
-  ( dependentDeclarationByName
+  ( dependentDeclarationSingletonName
   , scopedDependentDeclarationScope
   , scopedDependentDeclarationValue
   )
 import Numeric.Natural (Natural)
 
+type FindDeclaration = Scope -> String -> Maybe ScopedDependentDeclaration
+
 -- | A finite access into a productive recursive map only needs finitely many
 -- unfoldings. Both comma concatenation and semicolon sequencing delegate back
 -- to their ordinary evaluators after the recursive tail has been removed.
-lazyRecursivePrefix :: Scope -> Expression -> Maybe (Scope, RecursivePrefix)
-lazyRecursivePrefix scope expression = case expression of
+lazyRecursivePrefix :: FindDeclaration -> Scope -> Expression -> Maybe (Scope, RecursivePrefix)
+lazyRecursivePrefix findDeclaration scope expression = case expression of
   Fun value -> (scope,) <$> recursivePrefixFor
-    (isContextualDeclarationReference ContextualThis scope) value
+    (isContextualDeclarationReference findDeclaration ContextualThis scope) value
   IdentifierReference (SimpleIdentifierString name) -> do
-    scoped <- dependentDeclarationByName name scope
+    scoped <- findDeclaration scope name
+    -- A captured slot can affect the implementation and the tail it reaches.
+    -- The ordinary evaluator prepares those slots before evaluating the body.
+    guard (dependentDeclarationSingletonName scoped == Just name)
     declaration <- scopedDependentDeclarationValue scoped
     let captured = scopedDependentDeclarationScope scoped
         isSelf (IdentifierReference (SimpleIdentifierString reference)) =
-          (scopedDeclarationOccurrence <$> dependentDeclarationByName reference captured)
+          (scopedDeclarationOccurrence <$> findDeclaration captured reference)
             == Just (scopedDeclarationOccurrence scoped)
         isSelf _ = False
     prefix <- case dependentDeclarationImplementation declaration of
@@ -59,16 +65,18 @@ lazyRecursivePrefix scope expression = case expression of
 -- recursion follows their implementations through the declaration environment
 -- instead of recognizing a privileged source spelling.
 isContextualDeclarationReference
-  :: ContextualRole
+  :: FindDeclaration
+  -> ContextualRole
   -> Scope
   -> Expression
   -> Bool
-isContextualDeclarationReference role = go []
+isContextualDeclarationReference findDeclaration role = go []
   where
     go visited scope expressionValue
       | isContextualAccessOf role expressionValue = True
       | IdentifierReference (SimpleIdentifierString name) <- expressionValue
-      , Just scoped <- dependentDeclarationByName name scope
+      , Just scoped <- findDeclaration scope name
+      , Just name == dependentDeclarationSingletonName scoped
       , let occurrence = scopedDeclarationOccurrence scoped
       , occurrence `notElem` visited
       , Just declaration <- scopedDependentDeclarationValue scoped =
@@ -153,8 +161,8 @@ recursiveCollectionElement collection =
     RecursiveList element -> element
     RecursiveStream element -> element
 
-recursiveCollection :: Scope -> Expression -> Maybe RecursiveCollection
-recursiveCollection scope expressionValue =
+recursiveCollection :: FindDeclaration -> Scope -> Expression -> Maybe RecursiveCollection
+recursiveCollection findDeclaration scope expressionValue =
   case expressionValue of
     recursiveStep
       | Just (EitherType empty element, self) <-
@@ -172,7 +180,7 @@ recursiveCollection scope expressionValue =
           (requiredStreamElement headExpression))
     _ -> Nothing
   where
-    isSelf = isContextualDeclarationReference ContextualThis scope
+    isSelf = isContextualDeclarationReference findDeclaration ContextualThis scope
     requiredStreamElement headExpression =
       case headExpression of
         EitherType empty element

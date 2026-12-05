@@ -2,6 +2,7 @@ module DatraTypes.Closure
   ( DependencyPath (..)
   , DependencyRoot (..)
   , Dependency (..)
+  , ResolvedDependency (..)
   , Resolver (..)
   ) where
 
@@ -11,10 +12,10 @@ import DatraTypes (InterpretedValue)
 import DatraTypes.Scope (DeclarationOccurrence)
 import Numeric.Natural (Natural)
 
-data Dependency = Dependency
+data Dependency effect = Dependency
   { dependencyKey :: DeclarationOccurrence
   , dependencyDeclaration :: DependentDeclaration Expression Expression
-  , dependencyResolver :: Resolver
+  , dependencyResolver :: Resolver effect
   }
 
 data DependencyRoot
@@ -28,10 +29,12 @@ data DependencyPath = DependencyPath
   }
   deriving (Eq, Show)
 
-data Resolver = Resolver
-  { resolveDependency :: DependencyPath -> Maybe Dependency
-  , resolveProviderInput
-      :: DependencyPath -> Maybe (DeclarationOccurrence, SimpleIdentifierString, InterpretedValue)
-  , resolveContextualDepth :: ContextualRole -> Natural -> Maybe Dependency
-  , resolveDefinitionReference :: DependencyPath -> Bool
+data ResolvedDependency effect
+  = SourceDependency (Dependency effect)
+  | EvaluatedDependency DeclarationOccurrence SimpleIdentifierString InterpretedValue Bool
+  | DefinitionReference
+
+data Resolver effect = Resolver
+  { resolveDependency :: DependencyPath -> effect (Maybe (ResolvedDependency effect))
+  , resolveContextualDepth :: ContextualRole -> Natural -> Maybe (Dependency effect)
   }

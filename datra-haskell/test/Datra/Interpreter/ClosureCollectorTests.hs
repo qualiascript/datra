@@ -10,6 +10,7 @@ import DatraLanguage.ContextualDeclaration
   )
 import DatraLanguage.Diagnostics (locatedValue)
 import DatraLanguage.Pretty (renderExpression)
+import Data.Functor.Identity (Identity, runIdentity)
 import DatraTypes
   ( ClosedExpression
   , CanonicalResult (CanonicalFunctionBody)
@@ -34,8 +35,14 @@ import DatraTypes
   , makeExpressionBlock
   )
 import DatraTypes.Evaluation (BlockExecutionResult (blockExecutionValue))
-import DatraTypes.Scope (Scope (scopeDependentDeclarationLayers), ScopedDependentDeclaration (..), DependentDeclarationLayer (..))
-import Evaluation.Closure
+import DatraTypes.Scope
+  ( DeclarationOccurrence
+  , Scope (scopeDependentDeclarationLayers)
+  , ScopedDependentDeclaration (..)
+  , DependentDeclarationLayer (..)
+  )
+import Evaluation.Closure hiding (closeExpression)
+import Evaluation.Closure qualified as Closure
 import Evaluation.Expression (evaluateExpressionInScope, executeExpressionBlock)
 import Evaluation.Scope
   ( enterScope
@@ -438,8 +445,8 @@ dependencyIn
   :: Scope
   -> Int
   -> DependentDeclaration Expression Expression
-  -> Resolver
-  -> Dependency
+  -> Resolver Identity
+  -> Dependency Identity
 dependencyIn scope position selected nested = Dependency
   { dependencyKey = occurrenceAt position
   , dependencyDeclaration = selected
@@ -448,17 +455,26 @@ dependencyIn scope position selected nested = Dependency
   where
     (_, occurrenceAt) = reserveDeclarationOccurrences (position + 1) scope
 
-resolverFor :: [(DependencyPath, Dependency)] -> Resolver
+resolverFor :: [(DependencyPath, Dependency Identity)] -> Resolver Identity
 resolverFor dependencies = emptyResolver
-  { resolveDependency = (`lookup` dependencies) }
+  { resolveDependency = \path -> pure (SourceDependency <$> lookup path dependencies) }
 
-emptyResolver :: Resolver
+emptyResolver :: Resolver Identity
 emptyResolver = Resolver
-  { resolveDependency = const Nothing
-  , resolveProviderInput = const Nothing
+  { resolveDependency = const (pure Nothing)
   , resolveContextualDepth = \_ _ -> Nothing
-  , resolveDefinitionReference = const False
   }
+
+closeExpression
+  :: Resolver Identity -> Maybe DeclarationOccurrence -> Bool -> Expression -> ClosedExpression
+closeExpression resolver self explicitSelf expression =
+  runIdentity (Closure.closeExpression resolver self explicitSelf expression)
+
+closeExpressionBlock
+  :: Resolver Identity -> [DependentDeclaration Expression Expression]
+  -> Expression -> EvaluatedExpressionBlock
+closeExpressionBlock resolver declarations result =
+  runIdentity (closeExpressionBlockWith resolver resolver declarations result)
 
 ambient :: [String] -> DependencyPath
 ambient = DependencyPath AmbientRoot

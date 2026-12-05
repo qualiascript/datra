@@ -145,10 +145,6 @@ localizeSyntaxRewriteFailure failure = case failure of
         , "reason: " <> localizedSummary nested
         ] <> localizedDetails nested
       )
-  SyntaxPresentationFailed sourceFailure ->
-    let nested = localizeInterpretingError sourceFailure
-    in LocalizedMessage "syntax diagnostic presentation failed"
-      (localizedSummary nested : localizedDetails nested)
   RejectedSyntaxCandidates attempts ->
     LocalizedMessage "syntax candidates were rejected by typing"
       (map (renderDatraErrorWith localizeCandidateRejectionReport) attempts)
@@ -160,18 +156,22 @@ localizeCandidateRejectionReport report = LocalizedMessage
   "syntax candidate does not satisfy its typing requirements"
   ( [ "template branch: " <> show (rejectedCandidateBranch report)
     , "capture index: " <> show (rejectedCandidateCapture report)
-    , "capture: " <> rejectedCandidateSource report
+    , "capture: " <> renderSourceExpression (rejectedCandidateSource report)
     , "reason: " <> candidateRejectionReasonText
         (rejectedCandidateReason report)
     ]
-    <> maybe [] (pure . ("expected: " <>))
+    <> maybe [] (evidence "expected: ")
       (rejectedCandidateExpected report)
-    <> maybe [] (pure . ("actual: " <>))
+    <> maybe [] (evidence "actual: ")
       (rejectedCandidateActual report)
-    <> [ "inferred input " <> show index <> ": " <> value
-       | (index, value) <- rejectedCandidateInputs report
-       ]
+    <> concat [evidence ("inferred input " <> show index <> ": ") value
+      | (index, value) <- rejectedCandidateInputs report]
+    <> concatMap (failureDetails "cause: ") (rejectedCandidateCauses report)
   )
+  where
+    evidence prefix = either (failureDetails prefix) (pure . (prefix <>))
+    failureDetails prefix failure = case localizeInterpretingError failure of
+      LocalizedMessage summary details -> (prefix <> summary) : details
 
 candidateRejectionReasonText :: CandidateRejectionReason -> String
 candidateRejectionReasonText reason = case reason of

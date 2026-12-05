@@ -6,6 +6,7 @@ module Evaluation.Declaration
   , prepareDeclarationNameImage
   , requireDisjointDeclarationNames
   , prepareStructuralDeclarationCapture
+  , evaluateDeclarationPayload
   , applyDeclarationValue
   , invokeDeclarationBranch
   ) where
@@ -15,16 +16,24 @@ import Data.List.NonEmpty (NonEmpty (..))
 import DatraLanguage.AST
   ( Expression (..), SimpleIdentifierString (..), StringTemplateInterpolation (..) )
 import DatraLanguage.DependentDeclaration (dependentDeclaration)
+import DatraLanguage.ContextualDeclaration (ContextualRole (ContextualIt))
 import DatraTypes
 import DatraTypes.Declaration (PreparedDependentDeclaration (..))
 import DatraTypes.Evaluation (Interpreter)
-import DatraTypes.Scope (Scope, scopeActivation)
-import Evaluation.Closure (closeExpressionBlockWith, closureResolver)
+import DatraTypes.Scope (DependentDeclarationBinding, Scope, scopeActivation)
+import Evaluation.Closure (Resolver, closeExpressionBlockWith)
 import Evaluation.Expression.Map (buildAtlasMapFromValues)
 import Evaluation.Expression.Protected (contextuallySpecify)
 import Evaluation.Expression.Template (prepareTemplateNameImage)
 import Evaluation.Function (applyFunction)
-import Evaluation.Scope (ScopedDependentDeclarationBranch, boundDeclarationSyntax)
+import Evaluation.Scope
+  ( ScopedDependentDeclarationBranch
+  , boundDeclarationSyntax
+  , evaluatedDependentDeclaration
+  , extendDependentDeclarations
+  , scopeChildEvaluationIdentity
+  )
+import Evaluation.Scope.Contextual (extendContextualScope)
 import Evaluation.Scope.GenericProtection (genericOperationResultDecision)
 import Evaluation.Scope.Protection
   ( runProtectedOperation, runProtectedOperationWithContract )
@@ -57,6 +66,51 @@ declarationCaptureExpression capture = case capture of
   StructuralCapture expression -> expression
   ValueCapture expression _ -> expression
 
+-- | Evaluate a selected declaration with its prepared bindings. Its body and
+-- any callable it returns use the same lexical invocation scope.
+evaluateDeclarationPayload
+  :: (Scope -> Interpreter)
+  -> ReductionContext
+  -> Scope
+  -> Expression
+  -> [PreparedDependentSlot]
+  -> [InterpretedValue]
+  -> [(String, InterpretedValue)]
+  -> [DependentDeclarationBinding]
+  -> EvaluatedStringTemplate
+  -> Either InterpretingError InterpretedValue
+evaluateDeclarationPayload evaluateDefinition reduction captured implementation
+    captures values bindings syntaxBindings template = do
+  implementationValue <- evaluateDefinition implementationScope implementation
+  payload <- if null captures || not (isFunctionFamily implementationValue)
+    then Right implementationValue
+    else do
+      supplied <- makeArgumentativeMap values
+      fst <$> applyFunction
+        (scopeChildEvaluationIdentity 0 implementationScope)
+        (scopeActivation implementationScope)
+        reduction implementationValue supplied
+  pure (withFunctionSyntax template payload)
+  where
+    implementationScope = extendDependentDeclarations
+      ([evaluatedDependentDeclaration name value | (name, value) <- bindings] <> syntaxBindings)
+      contextualScope
+    contextualScope
+      | null captures = captured
+      | otherwise = extendContextualScope ContextualIt (const contextualArgument) captured
+    contextualArgument = align captures values >>= makeArgumentativeMapPreservingSingleton
+
+    align [] [] = Right []
+    align (capture : remainingCaptures) (value : remainingValues) =
+      (:) <$> contextualCapture capture value <*> align remainingCaptures remainingValues
+    align _ _ = Left (OverloadError OverloadNoMatch)
+
+    contextualCapture capture value = case preparedDependentSlotName capture of
+      Just name -> assignIdentifierValues name schema (snd (suppliedArgumentValue value))
+      Nothing -> specifyValues value schema
+      where
+        schema = preparedDependentSlotTarget capture
+
 applyDeclarationValue
   :: EvaluationIdentity
   -> ReductionContext
@@ -83,10 +137,11 @@ invokeDeclarationBranch
   -> ReductionContext
   -> Scope
   -> Interpreter
+  -> (Scope -> Resolver (Either InterpretingError))
   -> InterpretedValue
   -> [DeclarationCapture]
   -> Either InterpretingError InterpretedValue
-invokeDeclarationBranch identity reduction caller interpret callable captures =
+invokeDeclarationBranch identity reduction caller interpret resolve callable captures =
   case dependentDeclarationBranchApplication callable of
     Just (InvokeNativeDeclarationBranch slots hook)
       | length slots == length captures -> do
@@ -116,9 +171,9 @@ invokeDeclarationBranch identity reduction caller interpret callable captures =
           declarations <- capturedBlockDeclarations block
           Right (blockScope, declarations, resultScope, result)
         _ -> noAlternative
-      pure (makeEvaluatedExpressionBlockValue
-        (closeExpressionBlockWith (closureResolver declarationScope)
-          (closureResolver resultScope) declarations yielded))
+      makeEvaluatedExpressionBlockValue <$>
+        closeExpressionBlockWith (resolve declarationScope) (resolve resultScope)
+          declarations yielded
     capturedBlockDeclarations block = case block of
       SyntaxBoundary inner -> capturedBlockDeclarations inner
       AtlasMap entries -> traverse capturedDeclaration entries
