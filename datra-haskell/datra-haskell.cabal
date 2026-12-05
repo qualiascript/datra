@@ -303,6 +303,7 @@ library
         Evaluation.Specification.String
         Evaluation.SyntaxCapture
         Evaluation.Specification.Subfederation
+        Evaluation.TemplateNames
         Evaluation.ToString
         Evaluation.TypeFamily.Primitive
         Evaluation.TypeFamily

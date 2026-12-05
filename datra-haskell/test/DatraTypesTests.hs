@@ -475,7 +475,7 @@ testStringConversionInvariant = do
     (Types.toStringValue stringResult)
   assert "total values become concrete strings"
     (Types.stringConversionIsIdentity totalResult)
-  assert "non-total conversion awaits injective val support"
+  assert "an unconstrained domain has no proved string conversion"
     (case Types.toStringValue Types.anyTypeValue of
       Left Types.InjectiveValueConstructionNotImplemented -> True
       _ -> False)

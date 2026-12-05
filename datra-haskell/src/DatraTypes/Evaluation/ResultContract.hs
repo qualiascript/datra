@@ -25,6 +25,7 @@ decideClosedPublicResultContract = go 256
       | interpretedScopeProtection value /= Nothing = DecisionRefuted
       | Just _ <- dependentDeclarationBranchApplication value =
           DecisionRefuted
+      | Just _ <- interpretedStringTemplate value = DecisionRefuted
       | valueProducesStrings value = DecisionProved ()
       | otherwise =
           case interpretedForm value of

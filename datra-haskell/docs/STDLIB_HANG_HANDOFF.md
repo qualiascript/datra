@@ -32,10 +32,11 @@
   Move each responsibility with its surviving callers and keep the evaluator
   import graph acyclic.
 - Prioritize the name inverse and declaration admission required by ordinary
-  lookup, matching, and capture recovery. Defer the implementation-image
-  inverse and canonical presentation for dependent `val` to separate work.
-  Keep its existing typed unsupported outcome where an operation actually
-  requires that proof.
+  lookup, matching, and capture recovery. Refactor the dependent `val`
+  injectivity plan around the same declaration, witness, and demand
+  invariants. The implementation-image inverse and canonical presentation
+  for dependent `val` remain separate implementation work. Keep the existing
+  typed unsupported outcome at the operation that needs that proof.
 
 
 ## Current state and verification
@@ -104,7 +105,7 @@ Supply the ordinary `datra` declaration in these probes because
 | Focused gate | Current result |
 | --- | --- |
 | Declaration branches, template parsing, structural captures, bracket syntax, generic domain AST, and rewrite-stack transitions | 57/57. Covers the full rewrite stack, nested `begin`, supplied and omitted capture slots, qualified wake-up, occurrence-preserving replay, proved and undecided name conflicts, and typed causes across ungrouped sequence continuations. |
-| Closure collection, module preparation, strict imports, focused generics, textual lookup, and runtime admission | 105/105. Covers lexical occurrence and name selection for blocks, functions and recursion, private dependencies of retained module exports, deferred capture schemas and member failures, sparse transfinite name recovery, whole-declaration alternative admission, named map overlap, collection projection without an ordinal carrier, open generic names, mixed generic protection in ordinary and projected calls, optional-name specification after generic filtering, and dependent identifier identity and selection. The six source-based argument-schema matrix cases require stdlib. |
+| Closure collection, module preparation, strict imports, focused generics, textual lookup, and runtime admission | 107/107. Covers lexical occurrence and name selection for blocks, functions and recursion, private dependencies of retained module exports, deferred capture schemas and member failures, sparse transfinite name recovery, whole-declaration alternative admission, pointwise string and numerical template witnesses and collisions, named map overlap, collection projection without an ordinal carrier, open generic names, mixed generic protection in ordinary and projected calls, optional-name specification after generic filtering, and dependent identifier identity and selection. The six source-based argument-schema matrix cases require stdlib. |
 | Argument schemas | The isolated types test passes, including default completion, named routing, and the typed private-optional boundary. |
 | String image and generic name decisions | 4/4 focused checks. Includes finite intersection witnesses and incompatible open prefixes. |
 | Atlas-map federation presentation | The `atlas-map federations` example fails with `TemporaryCanonicalPresentationUnavailable MapValueKind`. |
@@ -212,6 +213,12 @@ show where those boundaries still leak.
    to the operation that owns the structure or proof, then delete the
    superseded path in the same change. Verify each surviving behavior at
    its owning boundary and exercise the affected production entry points.
+6. Update the [dependent `val` injectivity design](DEPENDENT_DECLARATION_INJECTIVITY.md).
+   Start from the whole declaration's selected branch and capture witness.
+   Specify the independent implementation-image inverse, when each proof is
+   demanded, and how the composed presentation survives opening, imports,
+   aliases, and canonical execution. Specify regressions independently of
+   `val_body` and `public`.
 
 ### 1. Preserve selected branches through closure and delegation
 
@@ -388,11 +395,22 @@ the actual insertion proof counts as a `val` blocker.
   Name-only callers can use a structural image without a positional inverse.
   `prepareDeclarationNameImage` combines the prepared alternatives after
   proving disjointness. Its selector returns the branch and capture tuple
-  together. Extend proof construction to other supported capture families and
-  connect proved images to pointwise string template evaluation. Preserve the
-  separate `evalValues` surface operation.
+  together. `evaluateStringTemplate` and `toStringValue` build and retain the
+  image of supported pointwise templates through `Evaluation.TemplateNames`.
+  Concrete specification, `eval`, and textual lookup use the retained inverse.
+  Ordinal access uses the forward map when the source has positional evidence.
+  The decimal codec handles valued natural and integer domains. It can fix a
+  boundary from either end of the template and checks canonical spelling and
+  membership. Finite Boolean captures are exhausted as Boolean members.
+  An interpolation retains its own federation as one capture. An explicit
+  capture name retains its annotation and the underlying witness domain.
+  Finite string coordinates enumerate whole members of the federation in
+  source order. String indexing still accesses characters. Unsupported
+  pointwise domains keep the existing typed outcome. `evalValues` preserves
+  its separate surface contract.
+  [StringTemplate.hs](../app/Evaluation/Expression/StringTemplate.hs) ·
   [Eval.hs](../src/DatraTypes/Evaluation/Eval.hs) ·
-  [Template.hs](../app/Evaluation/Expression/Template.hs)
+  [TemplateNames.hs](../src/DatraTypes/Evaluation/TemplateNames.hs)
 - Branch preparation carries the capture schemas, positional domains, and a
   lazy name image. The lookup and declaration ordinal projections share
   `compileCaptureOrdinalFamily`. Keep the capture index and typed cause
@@ -1009,6 +1027,10 @@ capture its rationale in the design notes when it applies beyond that case.
   execution.
   Run the broader parser, interpreter, and CLI suites with per-suite bounds
   and record any remaining stdlib-dependent failures.
+- Verify the standalone dependent `val` design uses the same evidence
+  boundaries as ordinary declarations and reflects the supported pointwise
+  conversions. Keep implementation proof work and the missing stdlib hook
+  outside this refactor.
 - Remove this handoff once the plan has been implemented and verified.
 - Remove transient tracing and superseded callers as each replacement lands.
   The resulting paths should have one structural syntax matcher, no unbounded

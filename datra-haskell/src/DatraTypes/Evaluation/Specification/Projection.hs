@@ -58,6 +58,13 @@ projectionFor source target member =
           DatraFalse -> evaluatedEitherLeft alternatives
           DatraTrue -> evaluatedEitherRight alternatives)
         selected
+    (_, _, EvaluatedStringTemplateMember captures)
+      | Just plan <- interpretedStringTemplate target
+      , Just sourceString <- concreteString source -> do
+          let domains = [bound | EvaluatedStringTemplateCapture _ _ bound <-
+                evaluatedStringTemplateSegments plan]
+          holes <- sequence (zipWith specifyValues captures domains)
+          pure (Just (selectionProjection sourceString holes))
     (_, TemplateForm underlying, _) -> do
       maybeHoles <- templateHoles underlying member
       pure $ do

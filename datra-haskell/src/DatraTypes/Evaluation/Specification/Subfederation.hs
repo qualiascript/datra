@@ -23,6 +23,7 @@ import Evaluation.Federation (requireFederationDecision)
 import Evaluation.Identifier (evaluatedIdentifierType, identifierObservedNames)
 import Evaluation.Specification.Composition (evaluatedStringNameImage)
 import Evaluation.Specification.Decision
+import Evaluation.Specification.String (acceptsAllAsciiStrings, valueProducesStrings)
 import Evaluation.TypeFamily
   ( TypeFamilyOperations (decideTypeFamilySubfederation)
   , typeFamilyOperations
@@ -75,6 +76,7 @@ decideValueSubfederation source target
 
   | valuesProveEqual source target =
       DecisionProved ()
+  | acceptsAllAsciiStrings target, valueProducesStrings source = DecisionProved ()
   | Just sourceDependent <- dependentSumView source
   , Just targetDependent <- dependentSumView target
   , ListDependentSum sourceElement <-

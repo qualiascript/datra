@@ -16,7 +16,6 @@ import DatraTypes.Declaration (PreparedDependentDeclaration (..))
 import DatraTypes.Scope (ScopedDependentDeclaration)
 import Evaluation.Expression.Template
   ( canonicalDeclarationDescriptorText
-  , canonicalTemplateText
   , compileCaptureOrdinalFamily
   , templateCaptures
   )

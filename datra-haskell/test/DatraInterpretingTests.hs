@@ -142,6 +142,8 @@ testTree =
         , testCase "generic product ordinal indexing"
             testGenericProductOrdinalIndexing
         , testCase "string templates" testStringTemplates
+        , testCase "pointwise string templates retain a proved capture tuple" testPointwiseTemplateNameEvidence
+        , testCase "pointwise numerical templates share their decimal inverse" testPointwiseNumericalTemplate
         , testCase "computed identifiers require a canonical string"
             testComputedIdentifierRequiresString
         , testCase "callable branch syntax retains structural capture schemas"
@@ -1847,6 +1849,106 @@ testDeclarationDescriptorIsNotAName = do
       evaluateClosedWithDeclarations [domainDeclaration, evaluated]
         (identifierReference (prefix <> show (2 :: Integer))))
 
+testPointwiseTemplateNameEvidence :: IO ()
+testPointwiseTemplateNameEvidence = do
+  let literals first second = EitherType (AsciiStringLiteral first) (AsciiStringLiteral second)
+      template left separator right = testStringTemplate
+        [ StringTemplateInterpolation left
+        , templateLiteral separator
+        , StringTemplateInterpolation right
+        ]
+      finite = template (literals "user" "item") ":" (literals "last" "first")
+      text = "user:last"
+      matched = AsciiStringLiteral text ~> finite
+      captureResult value = Types.interpretedSemanticResult
+        (maybe value id (Types.interpretedSpecificationSourceValue value))
+      recover expression position = captureResult <$>
+        evaluateClosedExpression (MapAccess expression (natural position))
+  assertEqual "the finite image contains complete string members"
+    (Right (Just ["user:last", "user:first", "item:last", "item:first"]))
+    (Types.finiteStringFederationMembers <$> evaluateClosedExpression finite)
+  assertEqual "the first projection is the original source string"
+    (Right (Types.CanonicalAsciiString text)) (recover matched 0)
+  assertEqual "the inverse retains the whole left capture"
+    (Right (Types.CanonicalAsciiString "user")) (recover matched 1)
+  assertEqual "the inverse retains the whole right capture"
+    (Right (Types.CanonicalAsciiString "last")) (recover matched 2)
+  let bindings =
+        [ evaluatedDependentDeclaration "item:first" (Types.naturalValue 8)
+        , evaluatedDependentDeclaration text (Types.naturalValue 7)
+        ]
+      firstLookupKey = do
+        row <- evaluateClosedWithDeclarations bindings (MapAccess (Lookup finite) (natural 0))
+        key <- Types.namedAccessValue row "key"
+        pure (Types.interpretedSemanticResult (maybe key id (Types.identifierUnderlyingValue key)))
+  assertEqual "textual lookup uses the same inverse and its source order"
+    (Right (Types.CanonicalAsciiString text)) firstLookupKey
+  case evaluateClosedExpression (template (literals "1" "12") "" (literals "3" "23")) of
+    Left (OverlappingNames overlap) -> assertEqual "the collision names both tuples"
+      (Just "123") (Types.nameOverlapWitness overlap)
+    Left failure -> assertFailure (show failure)
+    Right _ -> assertFailure "pointwise construction admitted a collision"
+  character <- either (fail . show) pure Types.charTypeValue
+  let domain = Types.coalizeValue (Types.listTypeValue character)
+      open = testStringTemplate
+        [ templateLiteral "["
+        , StringTemplateInterpolation
+            (MapConcatenation (AsciiStringLiteral "text:") (identifierReference "Text"))
+        , templateLiteral "]"
+        ]
+      evaluateOpen = evaluateClosedWithDeclarations [evaluatedDependentDeclaration "Text" domain]
+  assertEqual "an anchored open image retains the selected string"
+    (Right (Types.CanonicalAsciiString "text:long]text"))
+    (captureResult <$> evaluateOpen
+      (MapAccess (AsciiStringLiteral "[text:long]text]" ~> open) (natural 1)))
+  case evaluateOpen (AsciiStringLiteral "[missing prefix]" ~> open) of
+    Left (AtlasMapFederationOperationRefuted AtlasMapFederationSpecificationHasNoMatchingMember) -> pure ()
+    Left failure -> assertFailure (show failure)
+    Right _ -> assertFailure "a string outside the image was accepted"
+
+testPointwiseNumericalTemplate :: IO ()
+testPointwiseNumericalTemplate = do
+  let bound = ValuedNaturalRangeUpwards 5
+      wrapped = testStringTemplate
+        [templateLiteral "item:", StringTemplateInterpolation bound, templateLiteral "."]
+      captureValue value = Types.interpretedSemanticResult
+        (maybe value id (Types.interpretedSpecificationSourceValue value))
+      source = AsciiStringLiteral "item:14."
+      expected = Types.interpretedSemanticResult (Types.naturalValue 14)
+  mapM_ (\matched -> assertEqual "specification recovers the original numerical witness"
+      (Right expected) (captureValue <$> evaluateClosedExpression (MapAccess matched (natural 1))))
+    [source ~> wrapped, ReverseMapSpecification wrapped source]
+  numeric <- either (fail . show) pure (evaluateClosedExpression bound)
+  converted <- either (fail . show) pure (Types.toStringValue numeric)
+  assertEqual "the forward image uses the same source order"
+    (Right (Types.CanonicalAsciiString "8"))
+    (Types.interpretedSemanticResult <$> Types.accessValues converted (Types.naturalValue 3))
+  decoded <- either (fail . show) pure (Types.asciiStringValue "14" >>= (`Types.evalValues` numeric))
+  assertEqual "surface eval returns the typed source witness" expected (captureValue decoded)
+  mapM_ (\key -> case evaluateClosedExpression (AsciiStringLiteral key ~> wrapped) of
+      Left (AtlasMapFederationOperationRefuted AtlasMapFederationSpecificationHasNoMatchingMember) -> pure ()
+      Left failure -> assertFailure (show failure)
+      Right _ -> assertFailure ("accepted invalid decimal spelling " <> key))
+    ["item:4.", "item:014.", "item:+14."]
+  character <- either (fail . show) pure Types.charTypeValue
+  let stringDomain = Types.coalizeValue (Types.listTypeValue character)
+      reversed = testStringTemplate
+        [ StringTemplateInterpolation (identifierReference "Text")
+        , templateLiteral ":"
+        , StringTemplateInterpolation (ValuedIntegerRangeDownwards (-1))
+        ]
+      matched = AsciiStringLiteral "prefix:with:colons:-14" ~> reversed
+      recover index = captureValue <$> evaluateClosedWithDeclarations
+        [evaluatedDependentDeclaration "Text" stringDomain] (MapAccess matched (natural index))
+  assertEqual "the final decimal determines the cut even when the string contains delimiters"
+    (Right (Types.CanonicalAsciiString "prefix:with:colons")) (recover 1)
+  assertEqual "a reverse cut preserves the written order and the sign"
+    (Right (Types.interpretedSemanticResult (Types.integerValue (-14)))) (recover 2)
+  let flags = testStringTemplate (replicate 2 (StringTemplateInterpolation BooleanType))
+  assertEqual "finite Boolean siblings are proved exhaustively"
+    (Right (Just ["falsefalse", "falsetrue", "truefalse", "truetrue"]))
+    (Types.finiteStringFederationMembers <$> evaluateClosedExpression flags)
+
 testDeclarationNameImage :: IO ()
 testDeclarationNameImage = do
   let prefix = "item "
@@ -2067,7 +2169,7 @@ testTransfinitePositionRecovery = do
   let captureDomain = ValuedNaturalRangeUpwards 10
       template = testStringTemplate
         [ templateLiteral "cell"
-        , StringTemplateInterpolation captureDomain
+        , StringTemplateInterpolation AnyType
         ]
   case evaluateClosedExpression (Lookup template) of
     Left InjectiveValueConstructionNotImplemented -> pure ()
@@ -2099,9 +2201,14 @@ testTransfinitePositionRecovery = do
 
 testTransfiniteTemplateLookup :: IO ()
 testTransfiniteTemplateLookup = do
-  naturals <- either (fail . show) pure (Types.valuedNaturalRangeUpwardsValue 10)
-  integers <- either (fail . show) pure (Types.valuedIntegerRangeUpwardsValue (-3))
-  let template = lookupTemplateWithDomains "." naturals integers
+  let naturals = ValuedNaturalRangeUpwards 10
+      integers = ValuedIntegerRangeUpwards (-3)
+      template separator first second = testStringTemplate
+        [ templateLiteral "cell"
+        , StringTemplateInterpolation first
+        , templateLiteral separator
+        , StringTemplateInterpolation second
+        ]
       orderedKeys =
         [ "cell10.-3", "cell10.-2", "cell11.-3", "cell10.-1"
         , "cell11.-2", "cell12.-3", "cell1000010.-3"
@@ -2111,15 +2218,13 @@ testTransfiniteTemplateLookup = do
         , "cell10.-0", "cell10.+1", "cell10.-3suffix"
         ]
       provider name = evaluatedDependentDeclaration name (Types.naturalValue 0)
-      run keys query =
-        evaluateClosedWithDeclarations
-          (evaluatedDependentDeclaration "query" query : map provider keys)
-          (Lookup (identifierReference "query"))
+      run keys query = evaluateClosedWithDeclarations (map provider keys) (Lookup query)
       keyAt rowMap position = Types.interpretedMapValueAtChecked rowMap (finiteOrdinal position)
         >>= traverse (\row -> do
           key <- Types.namedAccessValue row "key"
           Types.canonicalValueText (maybe key id (Types.identifierUnderlyingValue key)))
-  rows <- either (fail . show) pure (run (outsideImage <> reverse orderedKeys) template)
+  rows <- either (fail . show) pure
+    (run (outsideImage <> reverse orderedKeys) (template "." naturals integers))
   let rowMap = interpretedMap rows
   assertEqual "invalid spellings and out-of-range coordinates add no rows"
     (finiteOrdinal 7) (interpretedMapFinalOrderType rowMap)
@@ -2127,10 +2232,10 @@ testTransfiniteTemplateLookup = do
     (Right (map (Just . show) orderedKeys)) (traverse (keyAt rowMap) [0 .. 6])
   let signedKey = "cell-3--2"
   signed <- either (fail . show) pure
-    (run [signedKey] (lookupTemplateWithDomains "-" integers integers))
+    (run [signedKey] (template "-" integers integers))
   assertEqual "a separator equal to the sign still gives a unique cut after the digits"
     (Right (Just (show signedKey))) (keyAt (interpretedMap signed) 0)
-  case run [] (lookupTemplateWithDomains "" naturals integers) of
+  case run [] (template "" naturals integers) of
     Left InjectiveValueConstructionNotImplemented -> pure ()
     Left failure -> assertFailure ("unexpected adjacent capture failure: " <> show failure)
     Right _ -> assertFailure "adjacent open captures require unique segmentation evidence"

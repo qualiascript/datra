@@ -54,6 +54,7 @@ module DatraTypes
   , OrdinalIndexedProductFamily (..)
   , ordinalIndexedValueFamily
   , ordinalIndexedProductFamily
+  , ordinalIndexedProductOfFamilies
   , withDependentSumAccess
   , withDependentSumFamily
   , withDependentSumReservationTarget
@@ -85,6 +86,11 @@ module DatraTypes
   , evaluatedStringTemplateSegments
   , makeEvaluatedStringTemplate
   , EvaluatedStringTemplateSegment (..)
+  , canonicalTemplateText
+  , captureOrdinalFamily
+  , prepareTemplateNameImage
+  , prepareTemplateNames
+  , preparedTemplateNamePositions
   , EvaluatedIdentifierExpression (..)
   , EvaluationIdentity
   , rootEvaluationIdentity
@@ -166,6 +172,8 @@ module DatraTypes
   , streamTypeValue
   , stringConversionIsIdentity
   , toStringValue
+  , constantStringText
+  , provedStringTemplateValue
   , templateValue
   , finiteStringFederationMembers
   , evaluatedStringNameImage
@@ -413,9 +421,17 @@ import Evaluation.Specification.String
   , stringFederationRepresentative
   )
 import Evaluation.ToString
-  ( stringConversionIsIdentity
+  ( constantStringText
+  , provedStringTemplateValue
+  , stringConversionIsIdentity
   , templateValue
   , toStringValue
+  )
+import Evaluation.TemplateNames
+  ( canonicalTemplateText
+  , captureOrdinalFamily
+  , prepareTemplateNameImage
+  , prepareTemplateNames
   )
 import Evaluation.Presentation
   ( canonicalValueText
@@ -565,6 +581,7 @@ import Evaluation.OrdinalIndexedFamily
   , OrdinalIndexedProductFamily (..)
   , ordinalIndexedValueFamily
   , ordinalIndexedProductFamily
+  , ordinalIndexedProductOfFamilies
   )
 import Evaluation.Specification
   ( assignIdentifierValues
@@ -668,6 +685,7 @@ import Evaluation.Value
   , evaluatedStringTemplateSegments
   , makeEvaluatedStringTemplate
   , EvaluatedStringTemplateSegment (..)
+  , preparedTemplateNamePositions
   , EvaluatedIdentifierExpression (..)
   , EvaluationIdentity
   , rootEvaluationIdentity

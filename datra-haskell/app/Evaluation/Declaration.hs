@@ -26,7 +26,7 @@ import DatraTypes.Scope (DependentDeclarationBinding, Scope, scopeActivation)
 import Evaluation.Closure (Resolver, closeExpressionBlockWith)
 import Evaluation.Expression.Map (buildAtlasMapFromValues)
 import Evaluation.Expression.Protected (contextuallySpecify)
-import Evaluation.Expression.Template (prepareTemplateNameImage, requireNameWitness)
+import Evaluation.Expression.Template (requireNameWitness)
 import Evaluation.Function (applyFunction)
 import Evaluation.Scope
   ( ScopedDependentDeclarationBranch

@@ -2,6 +2,7 @@
 module Evaluation.Specification.String
   ( federationProducesStrings
   , valueProducesStrings
+  , acceptsAllAsciiStrings
   , selectStringFederationMember
   , finiteStringFederationMembers
   , stringFederationImage
@@ -47,6 +48,12 @@ valueProducesStrings value =
       maybe False (isCharacterType . snd)
         (finiteDependentSumView operand)
 
+acceptsAllAsciiStrings :: InterpretedValue -> Bool
+acceptsAllAsciiStrings target = case interpretedForm target of
+  CoalizationForm operand
+    | Just (0, elementType) <- finiteDependentSumView operand -> isCharacterType elementType
+  _ -> False
+
 -- | Whether every member described by a federation is an ASCII string.
 federationProducesStrings :: InterpretedAtlasMapFederation -> Bool
 federationProducesStrings federation =
@@ -55,6 +62,7 @@ federationProducesStrings federation =
       case interpretedMapComponents valueMap of
         [AsciiStringSemantics _] -> True
         _ -> False
+    PrimitiveAtlasMapFederation StringTemplateAtlasMapFederation -> True
     PrimitiveAtlasMapFederation _ -> False
     CoalizedAtlasMapFederation operand ->
       federationProducesStrings operand
@@ -66,6 +74,8 @@ federationProducesStrings federation =
 -- | Enumerate a closed string image from its federation constructors.
 -- Absence of a finite proof never implies that the image is empty.
 finiteStringFederationMembers :: InterpretedValue -> Maybe [String]
+finiteStringFederationMembers value
+  | Just image <- retainedTemplateImage value = finiteStringImageKeys image
 finiteStringFederationMembers value = case interpretedForm value of
   NeverForm -> Just []
   EitherForm alternatives -> (<>)
@@ -123,11 +133,18 @@ decideStringFederationOverlap selectMember left right =
 
 stringFederationImage
   :: SelectMember -> InterpretedValue -> StringImage EvaluatedAtlasMapFederationMember
+stringFederationImage _ target
+  | Just image <- retainedTemplateImage target = image
+      { selectStringImageMember = mapDecision EvaluatedStringTemplateMember . selectStringImageMember image }
 stringFederationImage selectMember target = StringImage
   (finiteStringFederationMembers target)
   (requiredPrefix target)
   (requiredSuffix target)
   (\key -> selectMember (makeAsciiString key) target)
+
+retainedTemplateImage :: InterpretedValue -> Maybe (StringImage [InterpretedValue])
+retainedTemplateImage value = preparedTemplateNameImage <$>
+  (interpretedStringTemplate value >>= evaluatedTemplateNames)
 
 -- | Produce a member only for string shapes whose membership is determined
 -- by the string selection procedure. No enumeration of open families is

@@ -65,6 +65,11 @@ selectFederationMember source target
       selectFederationMember sourcePayload targetPayload
   | SkipForm _ <- interpretedForm source = DecisionRefuted
   | SkipForm _ <- interpretedForm target = DecisionRefuted
+  | Just plan <- interpretedStringTemplate target
+  , Just names <- evaluatedTemplateNames plan = case interpretedSemanticResult source of
+      CanonicalAsciiString key -> mapDecision EvaluatedStringTemplateMember
+        (selectStringImageMember (preparedTemplateNameImage names) key)
+      _ -> DecisionRefuted
   | TemplateForm underlying <- interpretedForm target =
       selectFederationMember source underlying
   | CoalizationForm sourceOperand <- interpretedForm source

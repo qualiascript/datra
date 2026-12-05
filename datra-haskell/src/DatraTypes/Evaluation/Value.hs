@@ -71,6 +71,9 @@ module Evaluation.Value
   , evaluatedStringTemplateSegments
   , makeEvaluatedStringTemplate
   , EvaluatedStringTemplateSegment (..)
+  , PreparedTemplateNames (..)
+  , evaluatedTemplateNames
+  , withPreparedTemplateNames
   , EvaluatedIdentifierExpression (..)
   , EvaluatedAtlasMapFederationMember (..)
   , EvaluatedSpecification (..)
@@ -419,6 +422,7 @@ data EvaluatedAtlasMapFederationMember
   | EvaluatedIntegerRangeMember IntegerRange.IntegerSubrangeDescription
   | EvaluatedValuedIntegerRangeMember Integer
   | EvaluatedAsciiStringMember String
+  | EvaluatedStringTemplateMember [InterpretedValue]
   | EvaluatedEitherMember
       DatraBoolean
       EvaluatedAtlasMapFederationMember
@@ -1203,14 +1207,28 @@ foliageOrdinalProjection source =
 -- | The evaluated, non-total holes retained by a string template. Total
 -- interpolations are folded into adjacent literal chunks before this plan is
 -- attached, so every capture here participates in lookup enumeration.
-newtype EvaluatedStringTemplate = EvaluatedStringTemplate
+data EvaluatedStringTemplate = EvaluatedStringTemplate
   (NonEmpty EvaluatedStringTemplateSegment)
+  (Maybe PreparedTemplateNames)
+
+data PreparedTemplateNames = PreparedTemplateNames
+  { preparedTemplateNameImage :: StringImage [InterpretedValue]
+  , preparedTemplateNamePositions
+      :: Maybe (String -> Decision (Ordinal, [InterpretedValue]))
+  }
 
 evaluatedStringTemplateSegments
   :: EvaluatedStringTemplate
   -> [EvaluatedStringTemplateSegment]
-evaluatedStringTemplateSegments (EvaluatedStringTemplate segments) =
+evaluatedStringTemplateSegments (EvaluatedStringTemplate segments _) =
   NonEmpty.toList segments
+
+evaluatedTemplateNames :: EvaluatedStringTemplate -> Maybe PreparedTemplateNames
+evaluatedTemplateNames (EvaluatedStringTemplate _ names) = names
+
+withPreparedTemplateNames :: PreparedTemplateNames -> EvaluatedStringTemplate -> EvaluatedStringTemplate
+withPreparedTemplateNames names (EvaluatedStringTemplate segments _) =
+  EvaluatedStringTemplate segments (Just names)
 
 data EvaluatedStringTemplateSegment
   = EvaluatedStringTemplateLiteral String
@@ -1227,7 +1245,7 @@ makeEvaluatedStringTemplate
   -> EvaluatedStringTemplate
 makeEvaluatedStringTemplate (first NonEmpty.:| remaining) =
   EvaluatedStringTemplate
-    (foldl appendOne (first NonEmpty.:| []) remaining)
+    (foldl appendOne (first NonEmpty.:| []) remaining) Nothing
   where
     appendOne segments (EvaluatedStringTemplateLiteral literal) =
       case NonEmpty.reverse segments of
@@ -1250,6 +1268,7 @@ data InterpretedAtlasMapFederationPrimitive
   | ValuedNaturalRangeAtlasMapFederation EvaluatedValuedNaturalRange
   | IntegerRangeAtlasMapFederation EvaluatedIntegerRange
   | ValuedIntegerRangeAtlasMapFederation EvaluatedValuedIntegerRange
+  | StringTemplateAtlasMapFederation
   | EitherAtlasMapFederation EvaluatedEither
   | DependentArgumentTypeAtlasMapFederation EvaluatedDependentArgumentType
 

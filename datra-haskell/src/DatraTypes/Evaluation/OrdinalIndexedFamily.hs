@@ -7,6 +7,8 @@ module Evaluation.OrdinalIndexedFamily
   ( OrdinalIndexedFamily (..)
   , OrdinalIndexedProductFamily (..)
   , ordinalIndexedProductFamily
+  , ordinalIndexedProductOfFamilies
+  , ordinalIndexedSumFamily
   , ordinalIndexedValueFamily
   ) where
 
@@ -88,7 +90,7 @@ ordinalIndexedValueFamily value =
       EitherForm alternatives -> do
         left <- ordinalIndexedValueFamily (evaluatedEitherLeft alternatives)
         right <- ordinalIndexedValueFamily (evaluatedEitherRight alternatives)
-        pure (sumFamily left right)
+        pure (ordinalIndexedSumFamily left right)
       _ -> atomicFamily value
 
 -- | Form the lexicographic product without first erasing its components into
@@ -98,10 +100,12 @@ ordinalIndexedValueFamily value =
 ordinalIndexedProductFamily
   :: [InterpretedValue]
   -> Maybe OrdinalIndexedProductFamily
-ordinalIndexedProductFamily values = do
-  members <- traverse ordinalIndexedValueFamily values
+ordinalIndexedProductFamily = fmap ordinalIndexedProductOfFamilies . traverse ordinalIndexedValueFamily
+
+ordinalIndexedProductOfFamilies :: [OrdinalIndexedFamily] -> OrdinalIndexedProductFamily
+ordinalIndexedProductOfFamilies members =
   let components = componentFamily members
-  pure OrdinalIndexedProductFamily
+  in OrdinalIndexedProductFamily
     { ordinalIndexedProductOrderType = componentFamilyOrderType components
     , ordinalIndexedProductValuesAt = componentFamilyValueAt components
     , ordinalIndexedProductPositionsOf = componentFamilyPositionsOf components
@@ -162,11 +166,11 @@ productFamily members = OrdinalIndexedFamily
     makeProductWitness [] = makeAtlasMap 0 []
     makeProductWitness values = makeAtlasMap 2 values
 
-sumFamily
+ordinalIndexedSumFamily
   :: OrdinalIndexedFamily
   -> OrdinalIndexedFamily
   -> OrdinalIndexedFamily
-sumFamily left right = OrdinalIndexedFamily
+ordinalIndexedSumFamily left right = OrdinalIndexedFamily
   { ordinalIndexedFamilyOrderType =
       addOrdinals leftOrder rightOrder
   , ordinalIndexedFamilyValueAt = \position ->
