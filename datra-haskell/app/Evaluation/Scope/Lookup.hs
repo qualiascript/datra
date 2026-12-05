@@ -16,7 +16,6 @@ import DatraTypes
   , InterpretingError (..)
   , NameOverlap (..)
   , NamedMember (..)
-  , ReductionContext (..)
   , identifierUnderlyingValue
   , valuesProveEqual
   )
@@ -36,7 +35,7 @@ import Evaluation.Scope
   , scopedDependentDeclarationImplementation, scopedDependentDeclarationIsDefinition
   )
 
-type SelectMember = ReductionContext -> ScopedDependentDeclaration -> Maybe DeclarationNameSelector -> String
+type SelectMember = ScopedDependentDeclaration -> Maybe DeclarationNameSelector -> String
   -> Either InterpretingError (Maybe (Either InterpretingError NamedMember))
 
 type DeclarationCandidate = (ScopedDependentDeclaration, Maybe DeclarationNameSelector)
@@ -44,30 +43,29 @@ type DeclarationCandidate = (ScopedDependentDeclaration, Maybe DeclarationNameSe
 data LexicalMember = LexicalMember
   { lexicalDeclaration :: ScopedDependentDeclaration
   , lexicalDemand :: Either InterpretingError NamedMember
-  , lexicalProtectedReduction :: ReductionContext
   , lexicalProtectedDeclarations :: [DeclarationCandidate]
   }
 
 scopeNameExists
-  :: SelectMember -> ReductionContext -> Scope -> String -> Either InterpretingError Bool
-scopeNameExists select reduction scope name =
+  :: SelectMember -> Scope -> String -> Either InterpretingError Bool
+scopeNameExists select scope name =
   maybe False (const True) <$> selectFirstLayer
-    (selectMember reduction name select) (scopeDependentDeclarationLayers scope)
+    (selectMember name select) (scopeDependentDeclarationLayers scope)
 
 resolveIdentifierAccess
-  :: SelectMember -> ReductionContext -> Scope -> String -> Either InterpretingError InterpretedValue
-resolveIdentifierAccess select reduction scope name = do
-  selection <- selectLexicalMember select reduction scope name
+  :: SelectMember -> Scope -> String -> Either InterpretingError InterpretedValue
+resolveIdentifierAccess select scope name = do
+  selection <- selectLexicalMember select scope name
   case selection of
     Nothing -> Left (UnknownIdentifier name)
     Just member -> do
       selected <- resolveNamedMember <$> lexicalDemand member
-      mapM_ (validateProtected (lexicalProtectedReduction member) selected)
+      mapM_ (validateProtected selected)
         (lexicalProtectedDeclarations member)
       pure selected
   where
-    validateProtected activeReduction selected (declaration, admitted) = do
-      protected <- select activeReduction declaration admitted name >>= sequence
+    validateProtected selected (declaration, admitted) = do
+      protected <- select declaration admitted name >>= sequence
       case protected of
         Nothing -> Right ()
         Just original
@@ -76,22 +74,22 @@ resolveIdentifierAccess select reduction scope name = do
 
 -- | Select the declaration that owns a free reference without demanding its value.
 selectClosureDeclaration
-  :: SelectMember -> ReductionContext -> Scope -> String
+  :: SelectMember -> Scope -> String
   -> Either InterpretingError (Maybe ScopedDependentDeclaration)
-selectClosureDeclaration select reduction scope name =
-  fmap lexicalDeclaration <$> selectLexicalMember select reduction scope name
+selectClosureDeclaration select scope name =
+  fmap lexicalDeclaration <$> selectLexicalMember select scope name
 
 -- | Only an installed structural capture can be forwarded. Once a candidate
 -- exists, ordinary lexical selection determines whether it owns the name.
 selectForwardedDeclarationSyntax
-  :: SelectMember -> ReductionContext -> Scope -> Expression
+  :: SelectMember -> Scope -> Expression
   -> Either InterpretingError (Maybe (Scope, Expression))
-selectForwardedDeclarationSyntax select reduction scope = forward
+selectForwardedDeclarationSyntax select scope = forward
   where
     forward (SyntaxBoundary inner) = forward inner
     forward (IdentifierReference (SimpleIdentifierString name))
       | any (isForwardedBinding name) members = do
-          selected <- selectClosureDeclaration select reduction scope name
+          selected <- selectClosureDeclaration select scope name
           pure (selected >>= forwardedImplementation)
     forward _ = Right Nothing
 
@@ -108,18 +106,18 @@ selectForwardedDeclarationSyntax select reduction scope = forward
 -- | An optimized unfolding can use the lexical owner when access needs no
 -- value-level protection checks. Otherwise ordinary access owns the result.
 selectRecursiveDeclaration
-  :: SelectMember -> ReductionContext -> Scope -> String -> Maybe ScopedDependentDeclaration
-selectRecursiveDeclaration select reduction scope name =
-  case selectLexicalMember select reduction scope name of
+  :: SelectMember -> Scope -> String -> Maybe ScopedDependentDeclaration
+selectRecursiveDeclaration select scope name =
+  case selectLexicalMember select scope name of
     Right (Just member) | null (lexicalProtectedDeclarations member) ->
       Just (lexicalDeclaration member)
     _ -> Nothing
 
 selectLexicalMember
-  :: SelectMember -> ReductionContext -> Scope -> String
+  :: SelectMember -> Scope -> String
   -> Either InterpretingError (Maybe LexicalMember)
-selectLexicalMember select reduction scope name = do
-  selection <- selectFirstLayer (selectMember reduction name select)
+selectLexicalMember select scope name = do
+  selection <- selectFirstLayer (selectMember name select)
     (scopeDependentDeclarationLayers scope)
   case selection of
     Nothing -> Right Nothing
@@ -130,24 +128,17 @@ selectLexicalMember select reduction scope name = do
             , guarded <- nameCandidates name (dependentDeclarationLayerGroup outerLayer)
             , scopedDependentDeclarationIsDefinition (fst guarded)
             ]
-          activeReduction = case (reduction, protected) of
-            (UnrestrictedReduction, _ : _) ->
-              ShadowingConsistencyReduction name shadowingConsistencyFuel
-            _ -> reduction
       if strictLayer layer
         then do
-          peer <- selectFirstLayer (selectMember activeReduction name select)
+          peer <- selectFirstLayer (selectMember name select)
             (filter strictLayer outer)
           case peer of
             Nothing -> Right ()
             Just _ -> Left (AmbiguousStrictImport name)
         else Right ()
-      pure (Just (LexicalMember declaration demand activeReduction protected))
+      pure (Just (LexicalMember declaration demand protected))
   where
     strictLayer layer = dependentDeclarationLayerImportPolicy layer == StrictImport
-
-shadowingConsistencyFuel :: Int
-shadowingConsistencyFuel = 64
 
 resolveNamedMember :: NamedMember -> InterpretedValue
 resolveNamedMember member = maybe value id (identifierUnderlyingValue value)
@@ -155,10 +146,10 @@ resolveNamedMember member = maybe value id (identifierUnderlyingValue value)
     value = namedMemberValue member
 
 selectMember
-  :: ReductionContext -> String -> SelectMember -> DependentDeclarationLayer
+  :: String -> SelectMember -> DependentDeclarationLayer
   -> Either InterpretingError (Maybe (ScopedDependentDeclaration, Either InterpretingError NamedMember))
-selectMember reduction name select = selectDeclarationMemberInGroup
-  (\declaration admitted -> select reduction declaration admitted name) name
+selectMember name select = selectDeclarationMemberInGroup
+  (\declaration admitted -> select declaration admitted name) name
   . dependentDeclarationLayerGroup
 
 selectFirstLayer

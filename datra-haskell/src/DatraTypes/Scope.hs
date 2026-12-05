@@ -10,6 +10,7 @@ module DatraTypes.Scope
   , DeclarationLayerImportPolicy (..)
   , DeclarationLayerIdentity (..)
   , DependentDeclarationLayer (..)
+  , OpenedDeclarationProvider (..)
   , dependentDeclarationLayerMembers
   , DeclarationGroup (..)
   , declarationGroupMembers
@@ -28,6 +29,7 @@ import Evaluation.Value
   , DeclarationLayerImportPolicy (..)
   , DeclarationLayerIdentity (..)
   , DependentDeclarationLayer (..)
+  , OpenedDeclarationProvider (..)
   , dependentDeclarationLayerMembers
   , DeclarationGroup (..)
   , declarationGroupMembers

@@ -8,13 +8,13 @@ module DatraTypes.Evaluation
 
 import DatraLanguage.AST (Expression)
 import DatraTypes
-  ( EvaluationIdentity, InterpretedValue, InterpretingError, ReductionContext )
+  ( EvaluationIdentity, InterpretedValue, InterpretingError )
 import DatraTypes.Scope (DeclarationOccurrence, Scope)
 
 type Interpreter = Expression -> Either InterpretingError InterpretedValue
 
 type ScopedInterpreter =
-  EvaluationIdentity -> ReductionContext -> Scope -> ResolutionStack -> Interpreter
+  EvaluationIdentity -> Scope -> ResolutionStack -> Interpreter
 
 -- | One active member of a scoped declaration.
 data ResolutionKey = ResolutionKey DeclarationOccurrence String

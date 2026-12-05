@@ -22,7 +22,6 @@ module Evaluation.Value
   , specifyFunctionSource
   , functionSourcePresentation
   , EvaluatedFunction (..)
-  , ReductionContext (..)
   , functionSyntaxEquivalent
   , makeFunctionValue
   , makeRefinedFunctionValue
@@ -141,6 +140,7 @@ module Evaluation.Value
   , ScopedDependentDeclaration (..)
   , DeclarationLayerImportPolicy (..)
   , DeclarationLayerIdentity (..)
+  , OpenedDeclarationProvider (..)
   , DependentDeclarationLayer (..)
   , dependentDeclarationLayerMembers
   , DeclarationGroup (..)
@@ -485,19 +485,10 @@ data EvaluatedFunction = EvaluatedFunction
   , functionInvoke :: Maybe
       (EvaluationIdentity
         -> ScopeActivation
-        -> ReductionContext
         -> PreparedFunctionArgument
         -> Either InterpretingError EvaluatedFunctionInvocation)
   , functionValidatesResult :: Bool
   }
-
--- | Ordinary evaluation is unrestricted. Shadowing consistency is established
--- with finite reduction fuel so a divergent proposed binding is rejected
--- instead of preventing the surrounding scope from being evaluated.
-data ReductionContext
-  = UnrestrictedReduction
-  | ShadowingConsistencyReduction String Int
-  deriving (Eq, Show)
 
 functionSyntaxEquivalent
   :: EvaluatedStringTemplate
@@ -617,13 +608,14 @@ interpretedFunctionBody value = case interpretedForm value of
 
 makeExpressionBlockValue :: ExpressionBlock -> InterpretedValue
 makeExpressionBlockValue block = makeEvaluatedExpressionBlockValue
-  (EvaluatedExpressionBlock block [])
+  (EvaluatedExpressionBlock block [] [])
 
 -- | The structural block can be rendered independently of the ordinary
 -- evaluated declarations retained by a live closure.
 data EvaluatedExpressionBlock = EvaluatedExpressionBlock
   { evaluatedExpressionBlockSource :: ExpressionBlock
   , evaluatedExpressionBlockInputs :: [(SimpleIdentifierString, InterpretedValue)]
+  , evaluatedExpressionBlockProviders :: [OpenedDeclarationProvider]
   }
 
 makeEvaluatedExpressionBlockValue :: EvaluatedExpressionBlock -> InterpretedValue
@@ -910,6 +902,7 @@ data DependentDeclarationBranchApplication
 -- lexical point. Syntax visibility uses the same layers.
 data Scope = Scope
   { scopeDependentDeclarationLayers :: [DependentDeclarationLayer]
+  , scopeRetainedDeclarationProviders :: [OpenedDeclarationProvider]
   , scopeContextualLevels :: ScopeContextualLevels
   , scopeActivation :: ScopeActivation
   , scopeNextDeclarationSlot :: Natural
@@ -924,7 +917,7 @@ data ScopeHandoff = ScopeHandoff
 
 newtype ContextualLevel = ContextualLevel
   { contextualLevelValue
-      :: ReductionContext -> Either InterpretingError InterpretedValue
+      :: Either InterpretingError InterpretedValue
   }
 
 data ScopeContextualLevels = ScopeContextualLevels
@@ -980,8 +973,13 @@ data DeclarationLayerIdentity
 data DependentDeclarationLayer = DependentDeclarationLayer
   { dependentDeclarationLayerImportPolicy :: DeclarationLayerImportPolicy
   , dependentDeclarationLayerIdentity :: Maybe DeclarationLayerIdentity
-  , dependentDeclarationLayerProvider :: Maybe Expression
+  , dependentDeclarationLayerProvider :: Maybe EvaluationIdentity
   , dependentDeclarationLayerGroup :: DeclarationGroup
+  }
+
+data OpenedDeclarationProvider = OpenedDeclarationProvider
+  { openedDeclarationProviderIdentity :: EvaluationIdentity
+  , openedDeclarationProviderGroup :: DeclarationGroup
   }
 
 -- | Admission proves disjointness for this group and retains each member's

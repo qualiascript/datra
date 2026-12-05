@@ -45,6 +45,7 @@ import Evaluation.Scope.DependentDeclarations
   ( admitDeclarationNames
   , buildDeclarationScope
   , dependentDeclarationFamilyValue
+  , dependentDeclarationsForValue
   , openDeclarationProvider
   )
 import Evaluation.Scope.Lookup
@@ -65,6 +66,7 @@ import DatraLanguage.AST
   , IdentifierExpression (..)
   , SimpleIdentifierString (..)
   , DeclarationBranchReference (..)
+  , DeclarationBranchProvider (..)
   , literalIdentifierName
   , optionalIdentifierExpression
   )
@@ -82,7 +84,7 @@ evaluateExpressionInScope
   -> Expression
   -> Either InterpretingError InterpretedValue
 evaluateExpressionInScope scope =
-  evalInScopeWith rootEvaluationIdentity UnrestrictedReduction scope []
+  evalInScopeWith rootEvaluationIdentity scope []
 
 executeExpressionInScope
   :: Scope
@@ -96,14 +98,14 @@ executeExpressionInScopeAt
   -> Expression
   -> Either InterpretingError InterpretedValue
 executeExpressionInScopeAt identity scope expressionValue = do
-  value <- evalInScopeWith identity UnrestrictedReduction scope [] expressionValue
+  value <- evalInScopeWith identity scope [] expressionValue
   block <- maybe
     (Left (ExpectedExpressionBlock (interpretedValueKind value)))
     Right
     (interpretedExpressionBlock value)
   blockExecutionValue <$>
     executeExpressionBlockAt identity
-      UnrestrictedReduction scope [] block
+      scope [] block
 
 syntaxExpressionType
   :: Scope
@@ -128,7 +130,7 @@ syntaxEvaluator = SyntaxEvaluator
   { observeSyntaxExpression = syntaxExpressionType
   , observeSyntaxTarget = \_ captured index ->
       evalInScopeWith (scopeChildEvaluationIdentity index captured)
-        UnrestrictedReduction captured []
+        captured []
   , invokeSyntaxBranch = invokeSelectedSyntax
   }
 
@@ -147,7 +149,7 @@ invokeSelectedSyntax caller selected expressionValue captures =
     _ -> syntaxExpressionType caller expressionValue
   where
     invoke reference = invokeSelectedDeclarationApplication evalWithDeclarationSelf
-        (childEvaluationIdentity 2 rootEvaluationIdentity) UnrestrictedReduction []
+        (childEvaluationIdentity 2 rootEvaluationIdentity) []
         caller (evaluateExpressionInScope caller) reference selected (map fst captures)
         (map (invocationCapture . snd) captures)
     -- A comparison's rewrite observation supplies its type. A declaration
@@ -157,13 +159,12 @@ invokeSelectedSyntax caller selected expressionValue captures =
     invocationCapture capture = capture
 
 dependentDeclarationFamilyForScope
-  :: ReductionContext
-  -> ResolutionStack
+  :: ResolutionStack
   -> DeclarationGroup
   -> DependentDeclarationFamily
-dependentDeclarationFamilyForScope reduction resolving =
-  declarationFamily (selectDependentDeclarationMember evalWithDeclarationSelf reduction resolving)
-    (dependentDeclarationProjections evalWithDeclarationSelf reduction resolving)
+dependentDeclarationFamilyForScope resolving =
+  declarationFamily (selectDependentDeclarationMember evalWithDeclarationSelf resolving)
+    (dependentDeclarationProjections evalWithDeclarationSelf resolving)
 
 -- | Project ordinary declaration bindings through the same complete-family
 -- machinery used by contextual @this@. Bootstrap hosts use this boundary so
@@ -175,7 +176,7 @@ dependentDeclarationFamilyValueForBindings
   -> Either InterpretingError InterpretedValue
 dependentDeclarationFamilyValueForBindings identity bindings =
   dependentDeclarationFamilyValue
-    (dependentDeclarationFamilyForScope UnrestrictedReduction [] scoped)
+    (dependentDeclarationFamilyForScope [] scoped)
   where
     scope = enterScopeWithDeclarations identity bindings
       genericContinuationHandoff rootScope
@@ -183,28 +184,25 @@ dependentDeclarationFamilyValueForBindings identity bindings =
       layer : _ -> dependentDeclarationLayerGroup layer
       [] -> UncheckedDeclarations []
 
-evalInScopeWith :: ScopedInterpreter
 evalInContextualContinuationScopeWith
   :: EvaluationIdentity
-  -> ReductionContext
   -> ContextualRole
-  -> (ReductionContext -> Either InterpretingError InterpretedValue)
+  -> Either InterpretingError InterpretedValue
   -> Scope
   -> ResolutionStack
   -> Interpreter
 evalInContextualContinuationScopeWith
-    identity reduction role contextualValue parent resolving
+    identity role contextualValue parent resolving
     expressionValue = do
   let child = extendContextualScope role contextualValue
         (enterScope identity genericContinuationHandoff parent)
   result <- evalInScopeWith
     (childEvaluationIdentity 0 identity)
-    reduction child resolving expressionValue
+    child resolving expressionValue
   pure (handoffScopeValue child result)
 
 executeExpressionBlock
-  :: ReductionContext
-  -> Scope
+  :: Scope
   -> ResolutionStack
   -> EvaluatedExpressionBlock
   -> Either InterpretingError BlockExecutionResult
@@ -212,7 +210,6 @@ executeExpressionBlock = executeExpressionBlockAt rootEvaluationIdentity
 
 executeExpressionBlockAt
   :: EvaluationIdentity
-  -> ReductionContext
   -> Scope
   -> ResolutionStack
   -> EvaluatedExpressionBlock
@@ -223,8 +220,7 @@ executeExpressionBlockAt = Block.executeExpressionBlockAt
   evaluateDeclarationScope
 
 evaluateWithExpression
-  :: ReductionContext
-  -> Scope
+  :: Scope
   -> ResolutionStack
   -> WithExpression
   -> Either InterpretingError InterpretedValue
@@ -232,7 +228,6 @@ evaluateWithExpression = evaluateWithExpressionAt rootEvaluationIdentity
 
 evaluateWithExpressionAt
   :: EvaluationIdentity
-  -> ReductionContext
   -> Scope
   -> ResolutionStack
   -> WithExpression
@@ -240,10 +235,11 @@ evaluateWithExpressionAt
 evaluateWithExpressionAt = Block.evaluateWithExpressionAt
   evalInScopeWith executeExpressionBlockAt
 
+evalInScopeWith :: ScopedInterpreter
 evalInScopeWith = evalWithDeclarationSelf Nothing
 
 evalWithDeclarationSelf :: Maybe DeclarationOccurrence -> ScopedInterpreter
-evalWithDeclarationSelf declarationSelf identity reduction scope resolving expressionValue =
+evalWithDeclarationSelf declarationSelf identity scope resolving expressionValue =
   case expressionValue of
     EllipsisNatural value -> Right (naturalValue value)
     EllipsisLiteral -> Right (formulationValue 1)
@@ -260,7 +256,7 @@ evalWithDeclarationSelf declarationSelf identity reduction scope resolving expre
     MapSequence expressions ->
       interpretProtectedAtlasMap makeAtlasMap expressions
     SyntaxBoundary inner ->
-      evalWithDeclarationSelf declarationSelf identity reduction scope resolving inner
+      evalWithDeclarationSelf declarationSelf identity scope resolving inner
     UnresolvedApplication expressions ->
       interpret (applicationFrom expressions)
     ReverseMapSpecification target source ->
@@ -306,8 +302,8 @@ evalWithDeclarationSelf declarationSelf identity reduction scope resolving expre
             case justUnderlying actualOptional of
               Just _ -> do
                 result <- evalInContextualContinuationScopeWith
-                  (childEvaluationIdentity 1 identity) reduction
-                  ContextualIt (const (Right actualOptional))
+                  (childEvaluationIdentity 1 identity)
+                  ContextualIt (Right actualOptional)
                   scope resolving branch
                 liftMaybeResult result
               Nothing ->
@@ -360,11 +356,11 @@ evalWithDeclarationSelf declarationSelf identity reduction scope resolving expre
                 RecursiveList _ -> listTypeValue actualElement
                 RecursiveStream _ -> streamTypeValue actualElement
               _ -> Right neverValue
-        Nothing -> recursive reduction
+        Nothing -> recursive
       where
-        recursive activeReduction = do
+        recursive = do
           evalInContextualContinuationScopeWith
-            (childEvaluationIdentity 0 identity) activeReduction
+            (childEvaluationIdentity 0 identity)
             ContextualThis
             recursive scope resolving operand
     GenericIntroductionExpression introduction ->
@@ -375,7 +371,7 @@ evalWithDeclarationSelf declarationSelf identity reduction scope resolving expre
           GenericSum ->
             AST.operatorPreferredSymbol AST.ExponentiationOperator))
     FunctionTypeExpression domain codomain -> do
-      prepared <- prepareFunctionSignature evalInScopeWith identity reduction scope resolving
+      prepared <- prepareFunctionSignature evalInScopeWith identity scope resolving
         domain codomain
       evaluateFunctionType protection expressionValue prepared
     FunctionBody bindings result ->
@@ -391,7 +387,7 @@ evalWithDeclarationSelf declarationSelf identity reduction scope resolving expre
     FunctionApplication
         signature@(FunctionTypeExpression domain codomain)
         (FunctionBody bindings result) -> do
-      prepared <- prepareFunctionSignature evalInScopeWith identity reduction scope resolving
+      prepared <- prepareFunctionSignature evalInScopeWith identity scope resolving
         domain codomain
       constructFunction (Just (signature, codomain)) prepared
         bindings result
@@ -401,25 +397,25 @@ evalWithDeclarationSelf declarationSelf identity reduction scope resolving expre
         Just (InvokeNativeDeclarationBranch _ _) ->
           Left (FunctionEvaluationFailed NoApplicableFunctionAlternative)
         _ -> interpret argument >>= applyDeclarationValue (childEvaluationIdentity 2 identity)
-          reduction scope callable
+          scope callable
     DeclarationBranchApplication reference captures ->
-      withReferencedDeclarationBranch reduction scope resolving reference $ \selected ->
+      withReferencedDeclarationBranch scope resolving reference $ \selected ->
         invokeSelectedDeclarationApplication evalWithDeclarationSelf (childEvaluationIdentity 2 identity)
-          reduction resolving scope interpret reference selected [] (map SourceCapture captures)
+          resolving scope interpret reference selected [] (map SourceCapture captures)
     DeclarationExpression _ -> Left OperationHasNoEffect
     DeclarationBranchExpression reference ->
-      withReferencedDeclarationBranch reduction scope resolving reference $ \selected ->
-        evaluateSelectedDeclarationBranch evalWithDeclarationSelf reduction resolving reference selected []
+      withReferencedDeclarationBranch scope resolving reference $ \selected ->
+        evaluateSelectedDeclarationBranch evalWithDeclarationSelf resolving reference selected []
     LineBreak -> Left OperationHasNoEffect
     UnresolvedSyntaxLiteral _ -> Left OperationHasNoEffect
     ProviderQualifiedExpression _ _ -> Left OperationHasNoEffect
     IdentifierReference (SimpleIdentifierString name) ->
-      resolveIdentifierAccess selectLexicalMember reduction scope name
+      resolveIdentifierAccess selectLexicalMember scope name
     Lookup operand -> do
       query <- interpret operand
       evaluateLookup
-        (scopeNameExists selectLexicalMember reduction scope)
-        (resolveIdentifierAccess selectLexicalMember reduction scope)
+        (scopeNameExists selectLexicalMember scope)
+        (resolveIdentifierAccess selectLexicalMember scope)
         scope
         query
     MapConcatenation left right
@@ -451,8 +447,7 @@ evalWithDeclarationSelf declarationSelf identity reduction scope resolving expre
       runProtectedOperation protection [source] $ \actuals ->
         case actuals of
           [actual] -> enterOpenedScope
-            (childEvaluationIdentity 1 identity)
-            operand actual body
+            (childEvaluationIdentity 1 identity) actual body
           _ -> Right neverValue
     MapAccess mapOperand insertionOperand ->
       case lazyRecursivePrefix recursiveDeclaration scope mapOperand of
@@ -460,7 +455,7 @@ evalWithDeclarationSelf declarationSelf identity reduction scope resolving expre
           insertion <- interpret insertionOperand
           accessRepeatedPrefix
             (evalInScopeWith (childEvaluationIdentity 0 identity)
-              UnrestrictedReduction captured resolving) prefix insertion
+              captured resolving) prefix insertion
         Nothing -> binary accessValues mapOperand insertionOperand
     optionalName
       | Just (present, missing) <-
@@ -482,17 +477,17 @@ evalWithDeclarationSelf declarationSelf identity reduction scope resolving expre
       interpretDependentArgumentName nameExpression typeAnnotation
 
   where
-    selectLexicalMember active = selectDependentDeclarationMember evalWithDeclarationSelf active resolving
-    recursiveDeclaration = selectRecursiveDeclaration selectLexicalMember reduction
+    selectLexicalMember = selectDependentDeclarationMember evalWithDeclarationSelf resolving
+    recursiveDeclaration = selectRecursiveDeclaration selectLexicalMember
     protection = scopeActivation scope
     interpret = interpretAt 0
     constructFunction = createFunctionWithEvaluatedTypes evalInScopeWith
       (\body -> evaluateDeclarationScopeWithin body [])
-      (selectClosureDeclaration selectLexicalMember reduction)
-      declarationSelf identity reduction scope resolving
+      (selectClosureDeclaration selectLexicalMember)
+      declarationSelf identity scope resolving
     interpretAt occurrence = evalInScopeWith
       (childEvaluationIdentity occurrence identity)
-      reduction scope resolving
+      scope resolving
     interpretDependentArgumentName nameExpression typeAnnotation =
       case literalIdentifierName nameExpression of
         Just (SimpleIdentifierString identifierString) ->
@@ -505,8 +500,8 @@ evalWithDeclarationSelf declarationSelf identity reduction scope resolving expre
         interpretDependentArgumentNameFamily body = do
           let nameFamily supplied = do
                 evalInContextualContinuationScopeWith
-                  (childEvaluationIdentity 0 identity) reduction
-                  ContextualIt (const (Right supplied))
+                  (childEvaluationIdentity 0 identity)
+                  ContextualIt (Right supplied)
                   scope resolving body
           identifier <- nameFamily typeAnnotation
           case (identifierNameRuleEvidence body, interpretedSemanticResult identifier) of
@@ -554,11 +549,11 @@ evalWithDeclarationSelf declarationSelf identity reduction scope resolving expre
       leftValue <- interpret left
       rightValue <- interpret right
       checkedProtectedBinary protection operation leftValue rightValue
-    enterOpenedScope openedIdentity operand actual selectedBody = do
+    enterOpenedScope openedIdentity actual selectedBody = do
       let activated = enterScope openedIdentity genericContinuationHandoff scope
-      child <- openDeclarationProvider operand actual activated
+      child <- openDeclarationProvider actual activated
       value <- evalInScopeWith (childEvaluationIdentity 0 openedIdentity)
-        reduction child resolving selectedBody
+        child resolving selectedBody
       pure (handoffScopeValue child value)
     interpretProtectedValues expressions operation = do
       values <- traverse interpret expressions
@@ -627,37 +622,35 @@ evaluateDeclarationScopeWithin enclosing resolving =
     (Just (admitDeclarationNames (\declaration index ->
       let captured = scopedDependentDeclarationFamilyScope declaration
       in evalInScopeWith (scopeChildEvaluationIdentity index captured)
-        UnrestrictedReduction captured resolving)))
+        captured resolving)))
     enclosing
   where
     withThis declarations = extendContextualScope ContextualThis
-      (\reduction -> dependentDeclarationFamilyValue
-        (dependentDeclarationFamilyForScope reduction resolving declarations))
+      (dependentDeclarationFamilyValue (dependentDeclarationFamilyForScope resolving declarations))
 
 -- | Resolve the structural reference and prepare only its selected branch.
 -- The declaration implementation is forced by the callable's consumer.
 withReferencedDeclarationBranch
-  :: ReductionContext
-  -> Scope
+  :: Scope
   -> ResolutionStack
   -> DeclarationBranchReference Expression
   -> (ScopedDependentDeclarationBranch -> Either InterpretingError InterpretedValue)
   -> Either InterpretingError InterpretedValue
-withReferencedDeclarationBranch reduction scope resolving reference consume =
-  case resolveDeclarationBranchReference reference scope of
-    Just branch -> consume branch
-    Nothing | Just provider <- declarationReferenceProvider reference -> do
+withReferencedDeclarationBranch scope resolving reference consume =
+  case declarationReferenceProvider reference of
+    Nothing -> demand (resolveDeclarationBranchReference reference scope)
+    Just (EnclosingProvider depth) -> demand $ do
+      opened <- openedDeclarationProviderAt depth scope
+      resolveDeclarationBranchInGroup reference (openedDeclarationProviderGroup opened)
+    Just (CallerProvider provider) -> do
       let providerIdentity = scopeChildEvaluationIdentity 0 scope
-      value <- evalInScopeWith providerIdentity reduction scope resolving provider
+      value <- evalInScopeWith providerIdentity scope resolving provider
       runProtectedOperation (scopeActivation scope) [value] $ \actuals -> case actuals of
-        [actual] -> do
-          opened <- openDeclarationProvider provider actual
-            (enterScope providerIdentity genericContinuationHandoff scope)
-          maybe unavailable consume (resolveDeclarationBranchReference reference opened)
+        [actual] -> dependentDeclarationsForValue actual
+          >>= demand . resolveDeclarationBranchInGroup reference
         _ -> Right neverValue
-    Nothing -> unavailable
   where
-    unavailable = Left (FunctionEvaluationFailed NoApplicableFunctionAlternative)
+    demand = maybe (Left (FunctionEvaluationFailed NoApplicableFunctionAlternative)) consume
 
 interpretSpecificationWith
   :: ScopeActivation

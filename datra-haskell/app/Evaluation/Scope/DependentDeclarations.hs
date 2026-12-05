@@ -169,10 +169,10 @@ dependentDeclarationsForValue value =
     (Right . dependentDeclarationFamilyDeclarations)
     (interpretedDependentDeclarationFamily value)
 
-openDeclarationProvider :: Expression -> InterpretedValue -> Scope -> Either InterpretingError Scope
-openDeclarationProvider source value scope = do
+openDeclarationProvider :: InterpretedValue -> Scope -> Either InterpretingError Scope
+openDeclarationProvider value scope = do
   declarations <- dependentDeclarationsForValue value
-  pure (extendOpenedDependentDeclarations source declarations scope)
+  pure (extendOpenedDependentDeclarations declarations scope)
 
 -- | Construct the ordinary Datra value carried by a complete declaration
 -- family. The family remains the authority and the named projection stays

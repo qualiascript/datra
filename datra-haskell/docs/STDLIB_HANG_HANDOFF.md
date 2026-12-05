@@ -105,7 +105,7 @@ Supply the ordinary `datra` declaration in these probes because
 | Focused gate | Current result |
 | --- | --- |
 | Declaration branches, template parsing, structural captures, bracket syntax, generic domain AST, and rewrite-stack transitions | 59/59. Covers the full rewrite stack, nested `begin`, supplied and omitted capture slots, lexical selection of forwarded captures, qualified wake-up, occurrence-preserving replay, proved and undecided name conflicts, typed causes across ungrouped sequence continuations, and line-sensitive comment boundaries. |
-| Closure collection, module preparation, strict imports, focused generics, textual lookup, and runtime admission | 108/108. Covers lexical occurrence and name selection for blocks, functions and recursion, private dependencies and admitted name inverses of retained module exports, deferred capture schemas and member failures, sparse transfinite name recovery, whole-declaration alternative admission, pointwise string and numerical template witnesses and collisions, named map overlap, collection projection without an ordinal carrier, open generic names, mixed generic protection in ordinary and projected calls, optional-name specification after generic filtering, and dependent identifier identity and selection. The six source-based argument-schema matrix cases require stdlib. |
+| Closure collection, module preparation, strict imports, focused generics, textual lookup, and runtime admission | 110/110. Covers lexical occurrence and name selection for blocks, functions and recursion, protected shadowing after deep finite evaluation, private dependencies and admitted name inverses of retained module exports, shared branch preparation for descriptors and ordinals, deferred capture schemas and member failures, sparse transfinite name recovery, whole-declaration alternative admission, pointwise string and numerical template witnesses and collisions, named map overlap, collection projection without an ordinal carrier, open generic names, mixed generic protection in ordinary and projected calls, optional-name specification after generic filtering, and dependent identifier identity and selection. The six source-based argument-schema matrix cases require stdlib. |
 | Argument schemas | The isolated types test passes, including default completion, named routing, and the typed private-optional boundary. |
 | String image and generic name decisions | 4/4 focused checks. Includes finite intersection witnesses and incompatible open prefixes. |
 | Atlas-map federation presentation | The `atlas-map federations` example fails with `TemporaryCanonicalPresentationUnavailable MapValueKind`. |
@@ -230,26 +230,29 @@ show where those boundaries still leak.
   capture consumer. Use ordinary coalization when constructing Atlas values
   that require that operation. Ordinary function arguments and sequence
   flattening use their existing semantic paths.
-- `DeclarationBranchReference` carries the structural provider of a branch
-  selected through an explicit open. Qualified callee resolution prefers
-  that open and keeps the capture slots in the caller's scope. An
-  `EvaluatedExpressionBlock` retains the evaluated bindings reached by its
-  provider expressions. Block execution installs those bindings and its
-  structural source captures in the isolated scope. In
+- `DeclarationBranchReference` distinguishes `CallerProvider` from
+  `EnclosingProvider`. An explicit `@` evaluates its operand in the caller
+  and selects only from the resulting group. Syntax selected in the body of
+  `.` addresses an enclosing open by lexical depth. An
+  `EvaluatedExpressionBlock` retains the groups for addressed opens and the
+  lexical bindings used by explicit provider expressions. Block execution
+  installs the retained provider slots alongside the structural and evaluated
+  captures. In
   `datra@(begin ... yield ...)`, `@` selects the branch from `datra`
   and prepares the captures in the caller's lexical scope. Canonical AST
   uses `@` to carry the provider separately from the capture slots. Source
   map insertion uses `[]`. The regressions check an inner caller-local
-  binding, a shadowed provider, and the contextual depths `_this 1` and
-  `_it 1` through source and canonical execution. A pending provider keeps
-  the caller scope it receives when a publication wakes it.
+  binding, shadowed providers with equal source expressions, and the
+  contextual depths `_this 1` and `_it 1` through source and canonical
+  execution. A pending provider keeps the caller scope it receives when a
+  publication wakes it.
   [Pretty.hs](../src/DatraLanguage/Pretty.hs)
-- Finish occurrence-based selection for source providers and for computed
-  opens whose source expressions are equal in different lexical scopes.
-  Preserve the provider obtained by the open across closure construction
-  without repeating its computation. Keep the branch ordinal relative to
-  that provider, and keep live scopes, callbacks, and runtime occurrence
-  numbers out of canonical artifacts.
+- The branch ordinal is relative to its declaration in the selected group.
+  Canonical `@` carries an operand expression or a relative lexical address.
+  Closure construction retains a computed open by its runtime occurrence and
+  readdresses captured references to the corresponding slot. A live function
+  requiring a retained provider can execute from its lexical scope. Its
+  standalone canonical value form remains unavailable.
 - `ObserveSelectedBranch` invokes the `ScopedDependentDeclarationBranch`
   chosen by the matcher. Canonical evaluation resolves its structural
   reference before entering the same preparation and invocation path through
@@ -554,9 +557,9 @@ declaration should check missing evidence at branch preparation.
 
 | Path | Finding and verification |
 | --- | --- |
-| Named access and family projection | Direct lookup and the named view select the branch through its prepared evidence. The collection path can build a lazy `declarationFamilyFunction`. Compare the concrete name and collection paths with a body that needs capture-local `it`. |
+| Named access and family projection | Direct lookup and the named view select the branch through its prepared evidence. The collection path can build a lazy `declarationFamilyFunction`. Protected shadowing compares evaluated results through ordinary lexical access, including protected declarations whose bodies require deep finite computation. Compare the concrete name and collection paths with a body that needs capture-local `it`. |
 | Member invocation | `prepareDependentSlotWitnesses` prepares the selected name or ordinal witness in slot order with the shared specification operation. `evaluateDeclarationPayload` attaches the declared annotation to each underlying capture when `it` is demanded. A callable returned by the body receives an ordinary argument map at its own call boundary. |
-| Multi-branch ordinal projection | `sourceDeclarationProjections` retains each original capture ordinal family behind `namedProjectionOrdinal` and uses `appendNamedMapOrdinals` to compose branches. The descriptor collection and name selection can proceed with structural schemas that supply no ordinal family. Add coverage for a transfinite position, an ordinal demand whose payload fails, and disjoint alternatives whose formatted descriptions are similar. |
+| Multi-branch ordinal projection | `DeclarationNameEvidence` shares prepared branches between the inverse and projections. `sourceDeclarationProjections` preserves each capture ordinal family and composes them with `appendNamedMapOrdinals`. Regressions cover a transfinite position in the second alternative, a deferred payload failure, and descriptor collection for structural schemas without ordinal families. |
 | Function syntax attachment | `withFunctionSyntax` retains the same typed template prepared for the declaration. Check overload separation and function subfederation without rendering a name image. Use the proved insertion separately when a caller needs textual matching. |
 | Generic map projection | Checked named and ordinal access distinguishes an absent row from a failed row. Audit the collection fallback and characterize when a mapped branch can be known empty from structure. |
 | Generic name evidence | `prepareGenericBinders` retains a `GenericNameFamily` for each witness slot. Exact closed images and supported open string families use the same membership for argument routing, lexical access, and overlap. Exact name access can select an open alias without enumerating the family. |

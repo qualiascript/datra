@@ -163,14 +163,13 @@ genericBinderParts binder =
 evaluateGenericBound
   :: ScopedInterpreter
   -> EvaluationIdentity
-  -> ReductionContext
   -> Scope
   -> ResolutionStack
   -> [DependentDeclarationBinding]
   -> GenericBinder GenericNameFamily
   -> Either InterpretingError InterpretedValue
-evaluateGenericBound evaluate identity reduction scope resolving prior binder =
-  evaluate identity reduction (extendDependentDeclarations prior scope)
+evaluateGenericBound evaluate identity scope resolving prior binder =
+  evaluate identity (extendDependentDeclarations prior scope)
     resolving (genericArgumentBound (genericBinderArgument binder))
 
 -- | Validate the generic telescope from left to right, then validate ordinary
@@ -199,7 +198,7 @@ validateGenericArgumentsExcept
       unless (name `elem` trusted) $ do
         target <- evaluateGenericBound evaluate
           (scopeChildEvaluationIdentity (fromIntegral (genericBinderPosition binder)) captured)
-          UnrestrictedReduction captured resolving genericScope binder
+          captured resolving genericScope binder
         () <$ specifyValues witness target
       validateGenerics
         (genericWitnessDeclarations binder witness <> genericScope)
@@ -218,7 +217,6 @@ validateGenericArgumentsExcept
           target <- evaluate
             (scopeChildEvaluationIdentity
               (fromIntegral (length genericScope)) captured)
-            UnrestrictedReduction
             (extendDependentDeclarations genericScope captured) resolving annotation
           () <$ specifyValues value target
 
@@ -243,7 +241,7 @@ inferGenericArgument evaluate captured resolving generics binder _ evidence prio
         ]
   bound <- evaluateGenericBound evaluate
     (scopeChildEvaluationIdentity (fromIntegral (length prior)) captured)
-    UnrestrictedReduction captured resolving currentBindings selected
+    captured resolving currentBindings selected
   admissible <- keepSuccessful (`specifyValues` bound) evidence
   case admissible of
     [] -> Left (OverloadError OverloadNoMatch)
@@ -315,19 +313,17 @@ genericFunctionCoalizedMapView
   -> EvaluationIdentity
   -> Scope
   -> ResolutionStack
-  -> ReductionContext
   -> [GenericBinder GenericNameFamily]
   -> ( [(Int, InterpretedValue)]
        -> InterpretedValue
        -> Either InterpretingError PreparedFunctionArgument)
   -> ( EvaluationIdentity
        -> ScopeActivation
-       -> ReductionContext
        -> PreparedFunctionArgument
        -> Either InterpretingError EvaluatedFunctionInvocation)
   -> Either InterpretingError (Maybe InterpretedValue)
 genericFunctionCoalizedMapView
-    evaluate identity captured resolving reduction generics prepare invoke =
+    evaluate identity captured resolving generics prepare invoke =
   case generics of
     [] -> Right Nothing
     _ -> build [] generics
@@ -336,7 +332,7 @@ genericFunctionCoalizedMapView
       prepared <- prepare (reverse selected) (makeAtlasMap 0 [])
       invocation <- invoke
         (childEvaluationIdentity (fromIntegral (length selected)) identity)
-        (scopeActivation captured) reduction prepared
+        (scopeActivation captured) prepared
       pure (Just (functionInvocationValue invocation))
     build selected (binder : remaining) = do
       let selectedScope = concat
@@ -346,7 +342,7 @@ genericFunctionCoalizedMapView
             ]
       bound <- evaluateGenericBound evaluate
         (childEvaluationIdentity (fromIntegral (length selected)) identity)
-        reduction captured resolving selectedScope binder
+        captured resolving selectedScope binder
       case namedMapViewForValue bound of
         Just sourceView -> Just <$> coalizePreferredNamedMapView
           (mapNamedView selected binder remaining bound sourceView)
@@ -473,7 +469,7 @@ prepareProtectedDomain
         GenericProduct -> do
           target <- evaluateGenericBound evaluate
             (scopeChildEvaluationIdentity (fromIntegral (genericBinderPosition binder)) domainScope)
-            UnrestrictedReduction domainScope resolving dependentScope binder
+            domainScope resolving dependentScope binder
           pure (protectWithPoliciesOf domainActivation [target] witness)
       go ((name, protectedWitness) : prepared) remaining
 
@@ -491,7 +487,6 @@ prepareProtectedDomain
               target <- evaluate
                 (scopeChildEvaluationIdentity
                   (fromIntegral (length prepared)) domainScope)
-                UnrestrictedReduction
                 (extendDependentDeclarations
                   (genericDomainBindings generics prepared) domainScope)
                 resolving

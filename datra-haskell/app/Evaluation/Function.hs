@@ -58,13 +58,12 @@ data PreparedFunctionSignature = PreparedFunctionSignature
 prepareFunctionSignature
   :: ScopedInterpreter
   -> EvaluationIdentity
-  -> ReductionContext
   -> Scope
   -> ResolutionStack
   -> Expression
   -> Expression
   -> Either InterpretingError PreparedFunctionSignature
-prepareFunctionSignature evaluate identity reduction captured resolving domain codomain = do
+prepareFunctionSignature evaluate identity captured resolving domain codomain = do
   generics <- prepareGenericBinders (interpret captured) domain
   validateGenericFunctionType (interpret captured) generics domain codomain
   (prepared, boundedScope) <- runStateT
@@ -80,11 +79,11 @@ prepareFunctionSignature evaluate identity reduction captured resolving domain c
     , signatureStaticCodomain = interpret boundedScope codomain
     }
   where
-    interpret scope = evaluate (childEvaluationIdentity 0 identity) reduction scope resolving
+    interpret scope = evaluate (childEvaluationIdentity 0 identity) scope resolving
     bindUpperBound binder = StateT $ \scope -> do
       bound <- evaluateGenericBound evaluate
         (scopeChildEvaluationIdentity (fromIntegral (genericBinderPosition binder)) scope)
-        reduction scope resolving [] binder
+        scope resolving [] binder
       pure ((binder, bound), extendDependentDeclarations
         (genericWitnessDeclarations binder bound) scope)
     ordinaryDomain prepared =
@@ -128,7 +127,6 @@ createFunctionWithEvaluatedTypes
   -> (Scope -> String -> Either InterpretingError (Maybe ScopedDependentDeclaration))
   -> Maybe DeclarationOccurrence
   -> EvaluationIdentity
-  -> ReductionContext
   -> Scope
   -> ResolutionStack
   -> Maybe (Expression, Expression)
@@ -136,7 +134,7 @@ createFunctionWithEvaluatedTypes
   -> [DependentDeclaration Expression Expression]
   -> Expression
   -> Either InterpretingError InterpretedValue
-createFunctionWithEvaluatedTypes evaluate installBody selectCapture declarationSelf identity reduction captured resolving
+createFunctionWithEvaluatedTypes evaluate installBody selectCapture declarationSelf identity captured resolving
     annotatedSignature signature bindings result = do
   let schema = signatureParameterSchema signature
       domain = signatureOrdinaryDomain signature
@@ -174,7 +172,7 @@ createFunctionWithEvaluatedTypes evaluate installBody selectCapture declarationS
         pure (PreparedFunctionArgument supplied prepared selectedBindings Nothing)
       prepare = prepareWith []
       evaluatePreparedBodyWith bodyResult invocationIdentity
-          callerActivation invocationReduction preparedCall = do
+          callerActivation preparedCall = do
         let argument = functionPreparedArgument preparedCall
             selectedBindings = functionPreparedBindings preparedCall
             callCaptured = captured
@@ -214,22 +212,22 @@ createFunctionWithEvaluatedTypes evaluate installBody selectCapture declarationS
                 ContextualIt bodyArgument bodySeed)
         bodyScope <- installBody bodyBase bindings
         value <- evaluate (childEvaluationIdentity 1 bodyIdentity)
-          invocationReduction bodyScope [] bodyResult
+          bodyScope [] bodyResult
         let escaped = value
             codomainIdentity = childEvaluationIdentity 1 invocationIdentity
             codomainEvaluationScope = enterScopeWithDeclarations codomainIdentity
               codomainScope genericContinuationHandoff callCaptured
         pure (bodyScope, escaped, codomainEvaluationScope)
       evaluatePreparedBody = evaluatePreparedBodyWith result
-      invoke invocationIdentity callerActivation invocationReduction preparedCall = do
+      invoke invocationIdentity callerActivation preparedCall = do
         (bodyScope, escaped, codomainEvaluationScope) <-
           evaluatePreparedBody invocationIdentity
-            callerActivation invocationReduction preparedCall
+            callerActivation preparedCall
         let handed = handoffScopeValue bodyScope escaped
         dynamicOutput <- case annotatedSignature of
           Nothing -> pure output
           Just (_, writtenOutput) -> evaluate
-            (childEvaluationIdentity 2 invocationIdentity) invocationReduction
+            (childEvaluationIdentity 2 invocationIdentity)
             codomainEvaluationScope resolving writtenOutput
         let handedOutput = handoffScopeValue
               codomainEvaluationScope dynamicOutput
@@ -244,8 +242,8 @@ createFunctionWithEvaluatedTypes evaluate installBody selectCapture declarationS
       retainedSource = case closeExpression
           (closureResolver selectCapture captured) declarationSelf explicitSelf
           (map genericBinderNames generics) definition of
-        Right closed -> makeFunctionSource closed
-        Left _ -> unresolvedFunctionSource definition
+        Right (Just closed) -> makeFunctionSource closed
+        _ -> unresolvedFunctionSource definition
       implementation = EvaluatedFunction input output Nothing
         (Just retainedSource) signatureSource
         (Just prepare) (Just invoke) False
@@ -269,7 +267,7 @@ createFunctionWithEvaluatedTypes evaluate installBody selectCapture declarationS
         preparedCall <- prepare (makeAtlasMap 2 prefix)
         (bodyScope, protectedFibre, _) <- evaluatePreparedBody
           (childEvaluationIdentity 3 identity)
-          (scopeActivation captured) reduction preparedCall
+          (scopeActivation captured) preparedCall
         fibre <- case authorizeProtectedValue
             (scopeActivation bodyScope) protectedFibre of
           Right actual -> Right actual
@@ -295,7 +293,7 @@ createFunctionWithEvaluatedTypes evaluate installBody selectCapture declarationS
         Right preparedCall ->
           case evaluatePreparedBodyWith envelopeResult
               (childEvaluationIdentity 4 identity)
-              (scopeActivation captured) reduction preparedCall of
+              (scopeActivation captured) preparedCall of
             Left _ -> Right Nothing
             Right (bodyScope, value, _) ->
               case authorizeProtectedValue
@@ -307,7 +305,7 @@ createFunctionWithEvaluatedTypes evaluate installBody selectCapture declarationS
         reservationTarget
   coalizedMapView <- genericFunctionCoalizedMapView evaluate
     (childEvaluationIdentity 5 identity)
-    captured resolving reduction generics prepareWith invoke
+    captured resolving generics prepareWith invoke
   let projectedFunction = maybe reservedFunction
         (`withCoalizedMapView` reservedFunction) coalizedMapView
   pure (protectWithPoliciesOf
@@ -318,17 +316,15 @@ createFunctionWithEvaluatedTypes evaluate installBody selectCapture declarationS
 applyFunction
   :: EvaluationIdentity
   -> ScopeActivation
-  -> ReductionContext
   -> InterpretedValue
   -> InterpretedValue
   -> Either InterpretingError
       (InterpretedValue, Maybe InterpretedValue)
-applyFunction identity activation reduction callable input =
+applyFunction identity activation callable input =
   case selectFunctionCandidate preparations of
     Right (function, preparedCall)
       | Just invoke <- functionInvoke function -> do
-        nextReduction <- consumeReduction reduction
-        invocation <- invoke identity activation nextReduction preparedCall
+        invocation <- invoke identity activation preparedCall
         let value = functionInvocationValue invocation
         (result, contract) <- if functionValidatesResult function
           then do
@@ -353,12 +349,3 @@ applyFunction identity activation reduction callable input =
           Just operation -> operation argument
           Nothing -> PreparedFunctionArgument argument argument [] Nothing
             <$ validateFunctionInput argument (functionDomain function)
-
-consumeReduction
-  :: ReductionContext
-  -> Either InterpretingError ReductionContext
-consumeReduction UnrestrictedReduction = Right UnrestrictedReduction
-consumeReduction (ShadowingConsistencyReduction name remaining)
-  | remaining > 0 =
-      Right (ShadowingConsistencyReduction name (remaining - 1))
-  | otherwise = Left (InconsistentShadowing name)

@@ -17,6 +17,7 @@ import DatraLanguage.AST
   , GenericArgument (..)
   , GenericPolarity (..)
   , DeclarationBranchReference (..)
+  , DeclarationBranchProvider (..)
   , SimpleIdentifierString (SimpleIdentifierString)
   , StringTemplateInterpolation (..)
   , pattern FunctionType
@@ -106,7 +107,6 @@ import DatraTypes
   , InterpretingError (..)
   , NameOverlap (..)
   , FunctionFailure (NoApplicableFunctionAlternative)
-  , ReductionContext (UnrestrictedReduction)
   , SyntaxCategory (BlockAST, DeclarationAST)
   , asciiStringValue
   , anyTypeValue
@@ -759,7 +759,7 @@ testRewriteFinalizedScopedSource = do
     Right actual -> assertEqual
       "the finalized source opens declarations only for its scoped body"
       (AtlasMap
-        [ ScopedExpression namespace (openedSyntaxCall namespace rule (natural 1))
+        [ ScopedExpression namespace (openedSyntaxCall (EnclosingProvider 0) rule (natural 1))
         , ordinaryCall "inside" (natural 1)
         ])
       actual
@@ -776,7 +776,7 @@ testRewriteScopedSourceWithResidual = do
       rawSource = UnresolvedApplication [ref "open", natural 1, ref "end", ref "tail"]
       fullSource = FunctionApplication (declaredSyntaxCall opener (natural 1)) (ref "tail")
       source = ScopedExpression rawSource (rawSyntaxCall "inside" (natural 1))
-      expected = ScopedExpression fullSource (openedSyntaxCall fullSource bodyRule (natural 1))
+      expected = ScopedExpression fullSource (openedSyntaxCall (EnclosingProvider 0) bodyRule (natural 1))
   family <- either (fail . show) pure
     (dependentDeclarationFamilyValueForBindings (moduleEvaluationIdentity "scoped-body")
       [evaluatedSyntaxRule bodyRule])
@@ -812,7 +812,7 @@ testRewriteHeldScopedSource = do
         ]
       expected = AtlasMap
         [ ScopedExpression finalizedSource
-            (openedSyntaxCall finalizedSource bodyRule (natural 1))
+            (openedSyntaxCall (EnclosingProvider 0) bodyRule (natural 1))
         , DeclarationExpression sourceRule
         , DeclarationExpression unlockRule
         ]
@@ -845,7 +845,7 @@ testHeldQualifiedProvider = do
         , DeclarationExpression unlockRule
         ]
       expected = AtlasMap
-        [ openedSyntaxCall finalizedSource bodyRule unlocked
+        [ openedSyntaxCall (CallerProvider finalizedSource) bodyRule unlocked
         , DeclarationExpression sourceRule
         , DeclarationExpression unlockRule
         ]
@@ -1645,9 +1645,10 @@ testNestedHostBlockProvider = do
   let scope = extendDependentDeclarations [host] rootScope
       caller = extendDependentDeclarations
         [evaluatedDependentDeclaration "datra" shadow] rootScope
-  mapM_ (assertFixture scope caller) ["(begin", "datra.(begin"]
+  assertFixture scope caller "(begin" [] 1
+  assertFixture scope caller "datra.(begin" [SimpleIdentifierString "datra"] 0
   where
-    assertFixture scope caller opener = do
+    assertFixture scope caller opener names providers = do
       let fixture = unlines
             [ "datra.("
             , "    begin"
@@ -1661,15 +1662,17 @@ testNestedHostBlockProvider = do
       rewritten <- expectRight (rewriteStandaloneSyntax syntaxEvaluator scope (locatedValue raw))
       decoded <- expectRight (parseDatraAstLocatedWithSourceName
         "nested-host.ast" (renderExpression rewritten))
-      mapM_ (assertNested scope caller) [rewritten, locatedValue decoded]
-    assertNested scope caller expressionValue = do
+      mapM_ (assertNested scope caller names providers) [rewritten, locatedValue decoded]
+    assertNested scope caller names providers expressionValue = do
       constructed <- expectRight (evaluateExpressionInScope scope expressionValue)
       outer <- expectBlock constructed
-      assertEqual "only the explicit provider is retained as an evaluated input"
-        [SimpleIdentifierString "datra"] (map fst (evaluatedExpressionBlockInputs outer))
-      completed <- expectRight (executeExpressionBlock UnrestrictedReduction caller [] outer)
+      assertEqual "explicit lexical roots are retained as evaluated declarations"
+        names (map fst (evaluatedExpressionBlockInputs outer))
+      assertEqual "an enclosing provider is retained as a complete group"
+        providers (length (evaluatedExpressionBlockProviders outer))
+      completed <- expectRight (executeExpressionBlock caller [] outer)
       inner <- expectBlock (blockExecutionValue completed)
-      result <- expectRight (executeExpressionBlock UnrestrictedReduction caller [] inner)
+      result <- expectRight (executeExpressionBlock caller [] inner)
       assertEqual "the inner block runs only at its own execution boundary"
         (Right "\"outer value\"") (canonicalValueText (blockExecutionValue result))
     expectBlock value = maybe (fail "expected an expression block") pure
@@ -1695,7 +1698,7 @@ testProviderQualifiedBlock = do
   case rewritten of
     DeclarationBranchApplication reference _ ->
       assertEqual "the branch retains its explicit provider"
-        (Just (ref "datra")) (declarationReferenceProvider reference)
+        (Just (CallerProvider (ref "datra"))) (declarationReferenceProvider reference)
     _ -> assertFailure ("expected a qualified branch application, got " <> show rewritten)
   let canonical = renderExpression rewritten
   assertBool "the AST uses the @ operator for provider identity" ("(@" `isPrefixOf` canonical)
@@ -1704,9 +1707,9 @@ testProviderQualifiedBlock = do
     outer <- expectRight (evaluateExpressionInScope scope expression) >>= expectBlock
     assertEqual "the nested provider is retained once"
       [SimpleIdentifierString "datra"] (map fst (evaluatedExpressionBlockInputs outer))
-    inner <- expectRight (executeExpressionBlock UnrestrictedReduction caller [] outer)
+    inner <- expectRight (executeExpressionBlock caller [] outer)
       >>= expectBlock . blockExecutionValue
-    completed <- expectRight (executeExpressionBlock UnrestrictedReduction caller [] inner)
+    completed <- expectRight (executeExpressionBlock caller [] inner)
     assertEqual "the capture sees the caller's binding despite a host member with the same name"
       (Right "\"caller binding\"") (canonicalValueText (blockExecutionValue completed)))
     [rewritten, locatedValue decoded]
@@ -1778,6 +1781,26 @@ testQualifiedBranchWithSameHeadOpen = do
   canonical <- expectRight (parseDatraAstLocatedWithSourceName "same-source-provider.ast"
     (renderExpression selected))
   mapM_ (assertComputedProvider routingScope) [selected, locatedValue canonical]
+  decoy <- router "decoy-router" sameHead
+  retainedHost <- expectRight (dependentDeclarationFamilyValueForBindings
+    (moduleEvaluationIdentity "retained-host")
+    (evaluatedDependentDeclaration "routing" decoy : map scopedDeclarationBinding members))
+  computed <- router "computed-router" retainedHost
+  let computedScope = extendDependentDeclarations
+        [evaluatedDependentDeclaration "routing" computed] rootScope
+      blockSource = "(routing.current).(begin yield (begin yield \"retained\"))"
+  delayed <- expectRight (parseDatraRawLocatedWithSourceName "retained-provider" blockSource)
+  prepared <- expectRight (rewriteStandaloneSyntax syntaxEvaluator computedScope (locatedValue delayed))
+  decodedBlock <- expectRight (parseDatraAstLocatedWithSourceName "retained-provider.ast"
+    (renderExpression prepared))
+  mapM_ (assertRetainedProvider computedScope) [prepared, locatedValue decodedBlock]
+  case prepared of
+    ScopedExpression source (DeclarationBranchApplication _ [_, yielded]) -> do
+      let function = ScopedExpression source (FunctionBody [] yielded)
+      portable <- expectRight (parseDatraAstLocatedWithSourceName "provider-function.ast"
+        (renderExpression function))
+      mapM_ (assertFunctionProvider computedScope) [function, locatedValue portable]
+    _ -> assertFailure "expected the computed open to contain the selected begin application"
   where
     router identity value = expectRight (dependentDeclarationFamilyValueForBindings
       (moduleEvaluationIdentity identity) [evaluatedDependentDeclaration "current" value])
@@ -1785,6 +1808,26 @@ testQualifiedBranchWithSameHeadOpen = do
       result <- expectRight (executeExpressionInScope scope expressionValue)
       assertEqual "the qualified computation resolves its caller's routing declaration"
         (Right "\"computed\"") (canonicalValueText result)
+    assertRetainedProvider scope expressionValue = do
+      outer <- expectRight (evaluateExpressionInScope scope expressionValue) >>= expectBlock
+      assertEqual "the closure keeps only the opened provider group"
+        (0, 1) (length (evaluatedExpressionBlockInputs outer),
+          length (evaluatedExpressionBlockProviders outer))
+      inner <- expectRight (executeExpressionBlock rootScope [] outer)
+        >>= expectBlock . blockExecutionValue
+      result <- expectRight (executeExpressionBlock rootScope [] inner)
+      assertEqual "the delayed branch uses the already opened provider"
+        (Right "\"retained\"") (canonicalValueText (blockExecutionValue result))
+    assertFunctionProvider scope expressionValue = do
+      function <- expectRight (evaluateExpressionInScope scope expressionValue)
+      case canonicalValueText function of
+        Left (TemporaryCanonicalPresentationUnavailable _) -> pure ()
+        _ -> assertFailure "a function with a runtime-only provider claimed a canonical value form"
+      result <- expectRight (executeExpressionInScope scope (FunctionApplication expressionValue (natural 0)))
+      assertEqual "the function retains its lexical provider when invoked"
+        (Right "\"retained\"") (canonicalValueText result)
+    expectBlock value = maybe (fail "expected an expression block") pure
+      (interpretedExpressionBlock value)
     replaceNative binding = case dependentDeclarationBindingImplementation binding of
       EvaluatedDependentDeclarationImplementation NativeDependentDeclarationHook {} ->
         binding { dependentDeclarationBindingImplementation =
@@ -1815,7 +1858,7 @@ testHostModuleBlockProvider = do
   case interpretedExpressionBlock nested of
     Nothing -> assertFailure "Std did not retain its inner block"
     Just inner -> do
-      innerResult <- expectRight "execute Std" (executeExpressionBlock UnrestrictedReduction scope [] inner)
+      innerResult <- expectRight "execute Std" (executeExpressionBlock scope [] inner)
       assertEqual "Std exposes its local declaration" (Right "\"exported\"")
         (namedAccessValue (blockExecutionValue innerResult) "member" >>= canonicalValueText)
   let source = ModuleSource "provider.std" rewritten
@@ -1835,7 +1878,7 @@ testHostModuleBlockProvider = do
     block <- maybe (fail "module preparation executed the nested block") pure
       (interpretedExpressionBlock pending)
     completed <- expectRight "explicitly execute nested block"
-      (executeExpressionBlock UnrestrictedReduction rootScope [] block)
+      (executeExpressionBlock rootScope [] block)
     assertEqual "nested block yields only on explicit execution"
       (Right "\"nested result\"") (canonicalValueText (blockExecutionValue completed)))
     [(unqualified, ref "later"), (qualified, qualifiedMember "later")]
@@ -1899,7 +1942,7 @@ testDelegatedBlockCapture = do
       inner <- maybe (fail "delegate did not produce an expression block") pure
         (interpretedExpressionBlock value)
       blockExecutionValue <$> expectRight "execute delegated block"
-        (executeExpressionBlock UnrestrictedReduction scope [] inner)
+        (executeExpressionBlock scope [] inner)
     expectRight stage = either (\failure -> fail (stage <> " failed with " <> show failure)) pure
 
 testUnnamedOptionalBlockCapture :: IO ()
@@ -2096,7 +2139,7 @@ declaredSyntaxCall declaration argument =
   declaredSyntaxCallWithCaptures declaration [argument]
 
 openedSyntaxCall
-  :: Expression
+  :: DeclarationBranchProvider Expression
   -> DependentDeclaration Expression Expression
   -> Expression
   -> Expression

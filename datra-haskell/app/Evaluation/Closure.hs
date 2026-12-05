@@ -34,6 +34,7 @@ import DatraTypes.FunctionType (genericBinders, genericLiteralNames)
 import StringInterpolation (declarationCaptureNames)
 import Control.Monad.Trans.Class (lift)
 import Control.Monad.Trans.State.Strict (StateT, get, modify', put, runStateT)
+import Data.List (findIndex)
 import Numeric.Natural (Natural)
 
 data ActiveReference = ClosureSelf | ClosingCapture
@@ -49,6 +50,7 @@ data ClosureState = ClosureState
   { closureSelfReferenced :: Bool
   , closureCollected :: Collected
   , closureProviderInputs :: [(DeclarationOccurrence, (SimpleIdentifierString, InterpretedValue))]
+  , closureOpenedProviders :: [OpenedDeclarationProvider]
   }
 
 data ClosureRegion = BodySyntax | ClosureInputSyntax
@@ -59,6 +61,7 @@ data BoundName
   | GenericNameBound GenericNameFamily
   | ContextualBound ContextualRole
   | FixedThisBound
+  | DeclarationProviderBound
 
 closeExpression
   :: Monad effect
@@ -67,14 +70,15 @@ closeExpression
   -> Bool
   -> [GenericNameFamily]
   -> Expression
-  -> effect ClosedExpression
+  -> effect (Maybe ClosedExpression)
 closeExpression resolver self explicitSelf genericNames original = do
-  (rewritten, ClosureState recursive collected _) <- runStateT
-    closeSource (ClosureState False [] [])
+  (rewritten, finalState) <- runStateT closeSource (ClosureState False [] [] [])
   let closedBody
-        | explicitSelf || recursive = Fun rewritten
+        | explicitSelf || closureSelfReferenced finalState = Fun rewritten
         | otherwise = rewritten
-  pure (makeClosedExpression (map snd collected) closedBody)
+  pure $ case (closureProviderInputs finalState, closureOpenedProviders finalState) of
+    ([], []) -> Just (makeClosedExpression (map snd (closureCollected finalState)) closedBody)
+    _ -> Nothing
   where
     active = [(key, ClosureSelf) | Just key <- [self]]
     initiallyBound
@@ -95,13 +99,14 @@ closeExpressionBlockWith
 closeExpressionBlockWith declarationsResolver resultResolver declarations yielded = do
   ((closedDeclarations, closedYielded), finalState) <- runStateT
     (rewriteBlockParts [] declarationsResolver resultResolver [] declarations yielded)
-    (ClosureState False [] [])
+    (ClosureState False [] [] [])
   pure (EvaluatedExpressionBlock
     (makeExpressionBlock
       (map snd (closureCollected finalState))
       closedDeclarations
       closedYielded)
-    (map snd (closureProviderInputs finalState)))
+    (map snd (closureProviderInputs finalState))
+    (closureOpenedProviders finalState))
 
 rewrite :: Monad effect => References -> Resolver effect -> [BoundName]
   -> Expression -> StateT ClosureState effect Expression
@@ -157,7 +162,8 @@ rewriteInRegion region active resolver bound expression = case referencePath exp
           active resolver resolver bound entries result
         pure (FunctionBody closedEntries closedResult)
       ScopedExpression source body ->
-        ScopedExpression <$> provider source <*> recur body
+        ScopedExpression <$> provider source
+          <*> rewriteInRegion region active resolver (DeclarationProviderBound : bound) body
       DeclarationBranchExpression reference ->
         DeclarationBranchExpression <$> closeProvider reference
       DeclarationBranchApplication reference captures ->
@@ -167,7 +173,21 @@ rewriteInRegion region active resolver bound expression = case referencePath exp
     provider = rewriteInRegion ClosureInputSyntax active resolver bound
     closeProvider reference =
       (\source -> reference { declarationReferenceProvider = source })
-        <$> traverse provider (declarationReferenceProvider reference)
+        <$> traverse closeAddress (declarationReferenceProvider reference)
+    closeAddress (CallerProvider source) = CallerProvider <$> provider source
+    closeAddress address@(EnclosingProvider depth)
+      | depth >= localDepth
+      , Just opened <- resolveOpenedDeclarationProvider resolver (depth - localDepth) = do
+          providers <- closureOpenedProviders <$> get
+          case findIndex (sameOpen opened) providers of
+            Just slot -> pure (EnclosingProvider (localDepth + fromIntegral slot))
+            Nothing -> do
+              modify' (\state -> state { closureOpenedProviders = providers <> [opened] })
+              pure (EnclosingProvider (localDepth + fromIntegral (length providers)))
+      | otherwise = pure address
+      where
+        localDepth = fromIntegral (length [() | DeclarationProviderBound <- bound])
+        sameOpen left right = openedDeclarationProviderIdentity left == openedDeclarationProviderIdentity right
 
 rewriteTypedFunction
   :: Monad effect
@@ -296,6 +316,7 @@ lexicalNameBound name = any matches
       ContextualBound role ->
         name == contextualSurfaceName role || name == contextualPrivateName role
       FixedThisBound -> False
+      DeclarationProviderBound -> False
 
 referencePath :: Expression -> Maybe DependencyPath
 referencePath
@@ -348,7 +369,7 @@ closureResolver
   => (Scope -> String -> effect (Maybe ScopedDependentDeclaration))
   -> Scope
   -> Resolver effect
-closureResolver select scope = Resolver resolve (\_ _ -> Nothing)
+closureResolver select scope = Resolver resolve (\_ _ -> Nothing) (`openedDeclarationProviderAt` scope)
   where
     resolve path = case rootName path of
       Nothing -> pure Nothing

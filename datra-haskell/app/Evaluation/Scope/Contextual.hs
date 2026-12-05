@@ -19,7 +19,7 @@ import Evaluation.Scope
 
 extendContextualScope
   :: ContextualRole
-  -> (ReductionContext -> Either InterpretingError InterpretedValue)
+  -> Either InterpretingError InterpretedValue
   -> Scope
   -> Scope
 extendContextualScope role value parent =
@@ -46,7 +46,7 @@ extendConstantContextualScope
   -> Scope
   -> Scope
 extendConstantContextualScope role value =
-  extendContextualScope role (const (Right value))
+  extendContextualScope role (Right value)
 
 -- | A contextual function has the exact valued-natural domain of its
 -- available same-kind lexical levels. @_this n@ and @_it n@ lower inside the
@@ -81,25 +81,24 @@ contextualFunction retainedLevels =
       (depth, bindings) <- overloadArgumentSchemaComplete selectedSchema supplied
       pure (PreparedFunctionArgument supplied depth bindings Nothing)
 
-    invoke _ _ reduction prepared = do
+    invoke _ _ prepared = do
       depth <- requireFiniteInteger
         (functionPreparedArgument prepared)
-      value <- accessContextualLevels reduction depth levels
+      value <- accessContextualLevels depth levels
       pure (EvaluatedFunctionInvocation value Nothing)
 
 -- | Access the closure-local @_inner_this@ or @_inner_it@ map without forcing
 -- unrelated recursive levels.
 accessContextualLevels
-  :: ReductionContext
-  -> Integer
+  :: Integer
   -> [ContextualLevel]
   -> Either InterpretingError InterpretedValue
-accessContextualLevels reduction depth levels
+accessContextualLevels depth levels
   | depth < 0 = unavailable
   | otherwise = select depth levels
   where
     select _ [] = unavailable
-    select 0 (ContextualLevel value : _) = value reduction
+    select 0 (ContextualLevel value : _) = value
     select remaining (_ : outer) = select (remaining - 1) outer
     unavailable = Left
       (FunctionEvaluationFailed NoApplicableFunctionAlternative)

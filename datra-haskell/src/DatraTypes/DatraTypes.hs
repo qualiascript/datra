@@ -20,7 +20,6 @@ module DatraTypes
   , functionSourceClosedExpression
   , EvaluatedFunction (..)
   , NativeDeclarationHook (..)
-  , ReductionContext (..)
   , functionSyntaxEquivalent
   , makeFunctionValue
   , withFunctionSyntax
@@ -608,7 +607,6 @@ import Evaluation.Value
   , PreparedFunctionArgument (..)
   , EvaluatedFunction (..)
   , EvaluatedFunctionInvocation (..)
-  , ReductionContext (..)
   , DependentSumStructure (..)
   , functionSyntaxEquivalent
   , makeFunctionValue

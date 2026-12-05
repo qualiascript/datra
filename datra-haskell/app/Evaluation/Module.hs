@@ -53,7 +53,7 @@ prepareModule mode base (ModuleSource path expression) = do
         Nothing -> Right value
         Just block -> blockExecutionValue <$>
           executeExpressionBlockAt (childEvaluationIdentity 1 identity)
-            UnrestrictedReduction base [] block
+            base [] block
       case mode of
         UnqualifiedModuleImport -> dependentDeclarationsForValue prepared
         QualifiedModuleImport -> pure (retainPreparedWrapper declarations declaration prepared)

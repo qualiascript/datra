@@ -9,6 +9,8 @@ module Evaluation.Scope
   , scopedDependentDeclarationBranchProvider
   , scopeDependentDeclarationBranches
   , resolveDeclarationBranchReference
+  , resolveDeclarationBranchInGroup
+  , openedDeclarationProviderAt
   , scopedIdentifierBranches
   , scopedIdentifierMatchingBranches
   , scopedDependentDeclarationImplementation
@@ -45,7 +47,8 @@ import DatraLanguage.DependentDeclaration
   , identifierExpressionBranches
   )
 import DatraLanguage.IdentifierExpression (mapIdentifierExpression)
-import Data.List (find)
+import Data.List (find, genericDrop)
+import Data.Maybe (isNothing)
 import DatraTypes
 import DatraTypes.Contextual (emptyScopeContextualLevels)
 import DatraTypes.Scope
@@ -61,7 +64,7 @@ import Numeric.Natural (Natural)
 data ScopedDependentDeclarationBranch = ScopedDependentDeclarationBranch
   ScopedDependentDeclaration
   DependentDeclarationBranch
-  (Maybe Expression)
+  (Maybe Natural)
 
 scopedDependentDeclarationBranchValue
   :: ScopedDependentDeclarationBranch
@@ -77,21 +80,25 @@ scopedDependentDeclarationBranchDeclaration
 
 scopedDependentDeclarationBranchProvider
   :: ScopedDependentDeclarationBranch
-  -> Maybe Expression
+  -> Maybe Natural
 scopedDependentDeclarationBranchProvider
     (ScopedDependentDeclarationBranch _ _ provider) = provider
 
 scopeDependentDeclarationBranches
   :: Scope
   -> [ScopedDependentDeclarationBranch]
-scopeDependentDeclarationBranches = concatMap branchesInLayer
-  . scopeDependentDeclarationLayers
+scopeDependentDeclarationBranches = go 0 . scopeDependentDeclarationLayers
+  where
+    go _ [] = []
+    go depth (layer : outer) = case dependentDeclarationLayerProvider layer of
+      Nothing -> branchesInLayer Nothing layer <> go depth outer
+      Just _ -> branchesInLayer (Just depth) layer <> go (depth + 1) outer
 
-branchesInLayer :: DependentDeclarationLayer -> [ScopedDependentDeclarationBranch]
-branchesInLayer layer = concatMap (branchesOf (dependentDeclarationLayerProvider layer))
+branchesInLayer :: Maybe Natural -> DependentDeclarationLayer -> [ScopedDependentDeclarationBranch]
+branchesInLayer depth layer = concatMap (branchesOf depth)
   (dependentDeclarationLayerMembers layer)
 
-branchesOf :: Maybe Expression -> ScopedDependentDeclaration -> [ScopedDependentDeclarationBranch]
+branchesOf :: Maybe Natural -> ScopedDependentDeclaration -> [ScopedDependentDeclarationBranch]
 branchesOf provider scoped = case scopedDependentDeclarationImplementation scoped of
   DeclarationCaptureParameter -> []
   BoundDeclarationSyntax {} -> []
@@ -104,20 +111,36 @@ resolveDeclarationBranchReference
   :: DeclarationBranchReference Expression
   -> Scope
   -> Maybe ScopedDependentDeclarationBranch
-resolveDeclarationBranchReference reference scope = find matches
-  (concatMap branchesInLayer selectedLayers)
+resolveDeclarationBranchReference reference =
+  find (matchesDeclarationBranch reference) . scopeDependentDeclarationBranches
+
+resolveDeclarationBranchInGroup
+  :: DeclarationBranchReference Expression
+  -> DeclarationGroup
+  -> Maybe ScopedDependentDeclarationBranch
+resolveDeclarationBranchInGroup reference =
+  find (matchesDeclarationBranch reference) . concatMap (branchesOf Nothing) . declarationGroupMembers
+
+matchesDeclarationBranch
+  :: DeclarationBranchReference Expression -> ScopedDependentDeclarationBranch -> Bool
+matchesDeclarationBranch reference selected =
+  normalizeHead (dependentDeclarationBranchHead branch) == wantedHead
+    && fromIntegral (dependentDeclarationBranchOrdinal branch) == declarationReferenceBranch reference
   where
-    selectedLayers = case declarationReferenceProvider reference of
-      Nothing -> scopeDependentDeclarationLayers scope
-      Just provider -> filter ((== Just (normalizeExpression provider))
-        . fmap normalizeExpression . dependentDeclarationLayerProvider)
-        (scopeDependentDeclarationLayers scope)
     normalizeHead = mapIdentifierExpression normalizeExpression
     wantedHead = normalizeHead (declarationReferenceHead reference)
-    matches selected =
-      let branch = scopedDependentDeclarationBranchValue selected
-      in normalizeHead (dependentDeclarationBranchHead branch) == wantedHead
-        && fromIntegral (dependentDeclarationBranchOrdinal branch) == declarationReferenceBranch reference
+    branch = scopedDependentDeclarationBranchValue selected
+
+openedDeclarationProviderAt :: Natural -> Scope -> Maybe OpenedDeclarationProvider
+openedDeclarationProviderAt depth scope = case genericDrop depth providers of
+  provider : _ -> Just provider
+  [] -> Nothing
+  where
+    providers =
+      [ OpenedDeclarationProvider identity (dependentDeclarationLayerGroup layer)
+      | layer <- scopeDependentDeclarationLayers scope
+      , Just identity <- [dependentDeclarationLayerProvider layer]
+      ] <> scopeRetainedDeclarationProviders scope
 
 scopedDependentDeclarationScope :: ScopedDependentDeclaration -> Scope
 scopedDependentDeclarationScope scoped = case scopedDependentDeclarationImplementation scoped of
@@ -214,12 +237,12 @@ reserveDeclarationOccurrences count scope =
 
 extendImportedDeclarationLayer
   :: DeclarationLayerImportPolicy
-  -> Maybe Expression
+  -> Maybe EvaluationIdentity
   -> DeclarationGroup
   -> Scope
   -> Scope
-extendImportedDeclarationLayer _ _ declarations scope
-  | null (declarationGroupMembers declarations) = scope
+extendImportedDeclarationLayer _ provider declarations scope
+  | isNothing provider, null (declarationGroupMembers declarations) = scope
 extendImportedDeclarationLayer policy provider declarations scope = scope
   { scopeDependentDeclarationLayers =
       DependentDeclarationLayer policy Nothing provider declarations
@@ -289,9 +312,10 @@ extendImportedDependentDeclarations policy =
   extendImportedDeclarationLayer policy Nothing
 
 extendOpenedDependentDeclarations
-  :: Expression -> DeclarationGroup -> Scope -> Scope
-extendOpenedDependentDeclarations source declarations =
-  extendImportedDeclarationLayer PreferentialImport (Just source) declarations
+  :: DeclarationGroup -> Scope -> Scope
+extendOpenedDependentDeclarations declarations scope =
+  extendImportedDeclarationLayer PreferentialImport
+    (Just (scopeEvaluationIdentity scope)) declarations scope
 
 replaceDependentDeclarationLayer
   :: DeclarationLayerIdentity
@@ -323,6 +347,7 @@ installLocalDeclarationLayer identity declarations parent = scope
 rootScope :: Scope
 rootScope = Scope
   { scopeDependentDeclarationLayers = []
+  , scopeRetainedDeclarationProviders = []
   , scopeContextualLevels = emptyScopeContextualLevels
   , scopeActivation = initialScopeActivation
   , scopeNextDeclarationSlot = 0
@@ -345,6 +370,7 @@ enterScope
   -> Scope
 enterScope identity decide parent = Scope
   { scopeDependentDeclarationLayers = scopeDependentDeclarationLayers parent
+  , scopeRetainedDeclarationProviders = scopeRetainedDeclarationProviders parent
   , scopeContextualLevels = scopeContextualLevels parent
   , scopeActivation = enterScopeActivation identity (scopeActivation parent)
   , scopeNextDeclarationSlot = 0

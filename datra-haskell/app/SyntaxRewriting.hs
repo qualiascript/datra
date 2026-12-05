@@ -90,13 +90,12 @@ import SyntaxRewriting.Stack
 
 candidateApplication :: CandidateSearchPurpose -> StructuralCandidate -> [RewriteResult] -> Expression
 candidateApplication purpose candidate = apply
-  (scopedDependentDeclarationBranchProvider branch)
   (scopedDependentDeclarationBranchValue branch) . map rewriteResultExpression
   where
     branch = structuralCandidateDeclarationBranch candidate
     apply = case purpose of
-      RewriteQualifiedPhrase _ -> selectedDeclarationBranchApplication
-      _ -> declarationBranchApplication
+      RewriteQualifiedPhrase provider -> selectedDeclarationBranchApplication (Just (CallerProvider provider))
+      _ -> declarationBranchApplication (EnclosingProvider <$> scopedDependentDeclarationBranchProvider branch)
 
 -- | Rewrite one already-delimited expression with the supplied declaration
 -- environment.
@@ -305,7 +304,7 @@ openFinalizedScopedSource
   -> Either SyntaxRewriteFailure Scope
 openFinalizedScopedSource evaluate environment destination result =
   Bifunctor.first (ScopedSourceOpenFailed source)
-    (observed >>= \value -> openDeclarationProvider source value destination)
+    (observed >>= \value -> openDeclarationProvider value destination)
   where
     source = rewriteResultExpression result
     observed = case rewriteResultObservation result of

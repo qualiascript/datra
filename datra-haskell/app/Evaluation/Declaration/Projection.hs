@@ -112,12 +112,11 @@ emptyProjection = NamedMapOrdinalProjection (finiteOrdinal 0) (const (Right Noth
 
 dependentDeclarationProjections
   :: DeclarationInterpreter
-  -> ReductionContext
   -> ResolutionStack
   -> ScopedDependentDeclaration
   -> Maybe DeclarationNameEvidence
   -> DeclarationProjections
-dependentDeclarationProjections evaluate reduction resolving scoped admitted =
+dependentDeclarationProjections evaluate resolving scoped admitted =
   case scopedDependentDeclarationImplementation scoped of
     EvaluatedDependentDeclarationImplementation implementation ->
       let descriptors = do
@@ -133,9 +132,9 @@ dependentDeclarationProjections evaluate reduction resolving scoped admitted =
   where
     familyCaptured = scopedDependentDeclarationFamilyScope scoped
     unavailable = Left AmbiguousStringTemplate
-    branches = case (reduction, admitted) of
-      (UnrestrictedReduction, Just evidence) -> declarationPreparedBranches evidence
-      _ -> prepareDependentDeclarationBranches evaluate reduction familyCaptured resolving
+    branches = case admitted of
+      Just evidence -> declarationPreparedBranches evidence
+      Nothing -> prepareDependentDeclarationBranches evaluate familyCaptured resolving
         (scopedIdentifierBranches scoped)
 
     sourceProjections implementation = sourceDeclarationProjections
@@ -146,12 +145,12 @@ dependentDeclarationProjections evaluate reduction resolving scoped admitted =
         declaration = sourceDeclarationFromBinding (scopedDeclarationBinding scoped) implementation
         describe name branch = do
           payload <- case preparedDeclarationCaptures branch of
-            [] -> evaluateDependentDeclarationPayload evaluate reduction scoped resolving
+            [] -> evaluateDependentDeclarationPayload evaluate scoped resolving
               implementation [] [] [] [] (preparedDeclarationTemplate branch)
             _ -> makeDeclarationFamilyFunction evaluate scoped resolving implementation
               (IdentifierReference (SimpleIdentifierString name)) branch []
           pure (selectedDeclarationMember (canonicalValueDeclarationName declaration)
             name branch (InterpretedDependentDeclarationValue payload))
         evaluateMember name branch = evaluateDependentDeclarationMember evaluate
-          reduction scoped resolving declaration
+          scoped resolving declaration
           (preparedDeclarationCaptures branch) (preparedDeclarationTemplate branch) name

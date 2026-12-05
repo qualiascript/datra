@@ -50,7 +50,6 @@ import DatraTypes
   , rootEvaluationIdentity
   , moduleEvaluationIdentity
   , childEvaluationIdentity
-  , ReductionContext (UnrestrictedReduction)
   )
 import DatraTypes.Evaluation
   ( BlockExecutionResult (..)
@@ -422,7 +421,7 @@ withExpressionTests = testGroup "structural with strict imports"
             Just _ -> True
             Nothing -> False)
   , testCase "an explicit block operand is executed by WithExpression" $ do
-      case evaluateWithExpression UnrestrictedReduction blockScope []
+      case evaluateWithExpression blockScope []
           (makeWithExpression [ref "block_source"] (ref "only_first")) of
         Left failure -> assertFailure (show failure)
         Right value -> assertEqual "with block result"
@@ -432,8 +431,8 @@ withExpressionTests = testGroup "structural with strict imports"
             [declaration "marker" marker] (ref "this")
           execute parent marker = either (assertFailure . show)
             (pure . blockExecutionCompletedScope)
-            (executeExpressionBlock UnrestrictedReduction parent []
-              (EvaluatedExpressionBlock (block marker) []))
+            (executeExpressionBlock parent []
+              (EvaluatedExpressionBlock (block marker) [] []))
           inspect depth = ScopedExpression
             (contextualAccessAt ContextualThis depth) (ref "marker")
           callClosed depth = FunctionApplication
@@ -451,7 +450,7 @@ withExpressionTests = testGroup "structural with strict imports"
           compareDepth expected expression = do
             before <- inspectValue (evaluateExpressionInScope caller expression)
             opened <- inspectValue
-              (evaluateWithExpression UnrestrictedReduction caller []
+              (evaluateWithExpression caller []
                 (makeWithExpression [ref "operand"] expression))
             assertEqual "the caller's contextual level" expected before
             assertEqual "the operand's contextual this stays in the operand" before opened
@@ -474,7 +473,7 @@ withExpressionTests = testGroup "structural with strict imports"
           compareDepth expected expression = do
             before <- inspectValue (evaluateExpressionInScope caller expression)
             opened <- inspectValue
-              (evaluateWithExpression UnrestrictedReduction caller []
+              (evaluateWithExpression caller []
                 (makeWithExpression [ref "block_source"] expression))
             assertEqual "the caller's argument level" expected before
             assertEqual "the imported scope leaves argument depth unchanged" before opened
@@ -525,7 +524,7 @@ withExpressionTests = testGroup "structural with strict imports"
     natural = EllipsisNatural
     ref = IdentifierReference . SimpleIdentifierString
     evaluate = evaluateWithExpression
-      UnrestrictedReduction scope []
+      scope []
     assertWithValue expected expression =
       case evaluate expression of
         Left failure -> assertFailure (show failure)
@@ -646,7 +645,7 @@ modulePreparationTests = testGroup "module preparation"
         assertScopeValue 17
           (evaluateExpressionInScope (shadow qualifiedScope) (ScopedExpression (ref "Std") (ref name)))
         assertScopeValue 17
-          (evaluateWithExpression UnrestrictedReduction (shadow qualifiedScope) []
+          (evaluateWithExpression (shadow qualifiedScope) []
             (makeWithExpression [ref "Std"] (ref name))))
         ["first syntax", "second syntax"]
   , testCase "separate modules retain distinct occurrences for the same slots" $ do
@@ -794,8 +793,8 @@ declarationAdmissionTests = testGroup "block name admission"
   , testCase "declaration projections share the admitted branch preparation" $ do
       let first = template (ValuedNaturalRange 0 4)
           second = template (ValuedNaturalRange 8 12)
-          rejectPreparation _ _ _ _ _ _ = Left (UnknownIdentifier "recompiled_capture_schema")
-          project = dependentDeclarationProjections rejectPreparation UnrestrictedReduction []
+          rejectPreparation _ _ _ _ _ = Left (UnknownIdentifier "recompiled_capture_schema")
+          project = dependentDeclarationProjections rejectPreparation []
       group <- either (fail . show) pure
         (executeScopeLayers [[first, second]] (identifier "this") >>= dependentDeclarationsForValue)
       case group of
@@ -994,6 +993,15 @@ partBStandaloneTests = testGroup "unified declaration scopes"
       case lockedValue [([DeclarationDef], 1), ([], 1)] of
         Right value -> assertEqual "integer value" (Just 1) (interpretedInteger value)
         Left failure -> assertFailure ("unexpected shadowing failure: " <> show failure)
+  , testCase "shadowing consistency accepts a fully reduced equal value" $ do
+      let call result = FunctionApplication (FunctionBody [] result) (EllipsisNatural 0)
+          protected = foldr ($) (EllipsisNatural 1) (replicate 96 call)
+          outer = extendDependentDeclarations
+            [sourceDependentDeclarationBinding (binding [DeclarationDef] "locked" protected)] rootScope
+          inner = extendDependentDeclarations
+            [evaluatedDependentDeclaration "locked" (naturalValue 1)] outer
+      assertEqual "finite reduction depth does not change equality"
+        (Right (Just 1)) (interpretedInteger <$> evaluateExpressionInScope inner (identifier "locked"))
   , testCase "shadowing checks every protected outer declaration layer" $
       case lockedValue [([DeclarationDef], 1), ([DeclarationDef], 2), ([], 2)] of
         Left failure -> assertEqual "outer declaration conflict"
@@ -1058,11 +1066,11 @@ executeScopeLayers layers expression = go rootScope layers
   where
     go scope [] = evaluateExpressionInScope scope expression
     go scope [declarations] = blockExecutionValue <$>
-      executeExpressionBlock UnrestrictedReduction scope []
-        (EvaluatedExpressionBlock (makeExpressionBlock [] declarations expression) [])
+      executeExpressionBlock scope []
+        (EvaluatedExpressionBlock (makeExpressionBlock [] declarations expression) [] [])
     go scope (declarations : remaining) = do
-      result <- executeExpressionBlock UnrestrictedReduction scope []
-        (EvaluatedExpressionBlock (makeExpressionBlock [] declarations (EllipsisNatural 0)) [])
+      result <- executeExpressionBlock scope []
+        (EvaluatedExpressionBlock (makeExpressionBlock [] declarations (EllipsisNatural 0)) [] [])
       go (blockExecutionCompletedScope result) remaining
 
 scopeProtectionTests :: TestTree

@@ -33,13 +33,12 @@ executeExpressionBlockAt
   -> DeclarationScopeInstaller
   -> DeclarationScopeInstaller
   -> EvaluationIdentity
-  -> ReductionContext
   -> Scope
   -> ResolutionStack
   -> EvaluatedExpressionBlock
   -> Either InterpretingError BlockExecutionResult
 executeExpressionBlockAt interpret installCaptured installBody
-    identity reduction scope resolving closure = do
+    identity scope resolving closure = do
   capturedScope <- installCaptured
     (childEvaluationIdentity 0 identity)
     closedInputs resolving (expressionBlockCapturedDeclarations block)
@@ -47,7 +46,7 @@ executeExpressionBlockAt interpret installCaptured installBody
     (childEvaluationIdentity 1 identity) capturedScope resolving
     (expressionBlockBodyDeclarations block)
   yielded <- interpret (childEvaluationIdentity 2 identity)
-    reduction completed resolving
+    completed resolving
     (expressionBlockYieldedExpression block)
   pure BlockExecutionResult
     { blockExecutionValue = handoffScopeValue completed yielded
@@ -63,29 +62,29 @@ executeExpressionBlockAt interpret installCaptured installBody
       { scopeDependentDeclarationLayers = filter
           (isJust . dependentDeclarationLayerIdentity)
           (scopeDependentDeclarationLayers scope)
+      , scopeRetainedDeclarationProviders = evaluatedExpressionBlockProviders closure
       }
 
 evaluateWithExpressionAt
   :: ScopedInterpreter
-  -> (EvaluationIdentity -> ReductionContext -> Scope -> ResolutionStack
+  -> (EvaluationIdentity -> Scope -> ResolutionStack
         -> EvaluatedExpressionBlock -> Either InterpretingError BlockExecutionResult)
   -> EvaluationIdentity
-  -> ReductionContext
   -> Scope
   -> ResolutionStack
   -> WithExpression
   -> Either InterpretingError InterpretedValue
 evaluateWithExpressionAt interpret executeBlock
-    identity reduction scope resolving withExpression = do
+    identity scope resolving withExpression = do
   let operands = withExpressionOperands withExpression
       evaluate (occurrence, operand) = do
         let operandIdentity = childEvaluationIdentity occurrence identity
-        value <- interpret operandIdentity reduction scope resolving operand
+        value <- interpret operandIdentity scope resolving operand
         case interpretedExpressionBlock value of
           Nothing -> Right value
           Just block -> blockExecutionValue <$>
             executeBlock operandIdentity
-              reduction scope resolving block
+              scope resolving block
   sources <- traverse evaluate (zip [0 ..] operands)
   runProtectedOperation (scopeActivation scope) sources $ \actuals -> do
     declarations <- traverse dependentDeclarationsForValue actuals
@@ -97,6 +96,6 @@ evaluateWithExpressionAt interpret executeBlock
           activated
           declarations
     value <- interpret (childEvaluationIdentity 0 bodyIdentity)
-      reduction child resolving
+      child resolving
       (withExpressionBody withExpression)
     pure (handoffScopeValue child value)

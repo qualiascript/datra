@@ -18,7 +18,6 @@ import DatraTypes
   , EvaluatedFunction (..)
   , ExpressionBlock
   , EvaluatedExpressionBlock (..)
-  , ReductionContext (UnrestrictedReduction)
   , InterpretingError (TemporaryCanonicalPresentationUnavailable, UnknownIdentifier)
   , canonicalValueText
   , childEvaluationIdentity
@@ -374,8 +373,8 @@ testShadowedRecursiveTail = do
         (MapConcatenation (AtlasMap [EllipsisNatural 1]) (ref "items"))
       block = makeExpressionBlock [outer] [inner]
         (MapAccess (ref "items") (EllipsisNatural 2))
-  case executeExpressionBlock UnrestrictedReduction rootScope []
-      (EvaluatedExpressionBlock block []) of
+  case executeExpressionBlock rootScope []
+      (EvaluatedExpressionBlock block [] []) of
     Left failure -> assertFailure (show failure)
     Right result -> assertEqual "the tail comes from the outer lexical slot"
       (Just 20) (interpretedInteger (blockExecutionValue result))
@@ -476,7 +475,7 @@ evaluatedFunctionSource
 evaluatedFunctionSource block = do
   let scope = rootScope
   value <- either (assertFailure . show) (pure . blockExecutionValue)
-    (executeExpressionBlock UnrestrictedReduction scope [] (EvaluatedExpressionBlock block []))
+    (executeExpressionBlock scope [] (EvaluatedExpressionBlock block [] []))
   function <- maybe (assertFailure "yielded value is not a function") pure
     (interpretedFunction value)
   source <- maybe (assertFailure "function has no retained source") pure
@@ -518,12 +517,15 @@ emptyResolver :: Resolver Identity
 emptyResolver = Resolver
   { resolveDependency = const (pure Nothing)
   , resolveContextualDepth = \_ _ -> Nothing
+  , resolveOpenedDeclarationProvider = const Nothing
   }
 
 closeExpression
   :: Resolver Identity -> Maybe DeclarationOccurrence -> Bool -> Expression -> ClosedExpression
 closeExpression resolver self explicitSelf expression =
-  runIdentity (Closure.closeExpression resolver self explicitSelf [] expression)
+  case runIdentity (Closure.closeExpression resolver self explicitSelf [] expression) of
+    Just closed -> closed
+    Nothing -> error "fixture requires a portable source closure"
 
 closeExpressionBlock
   :: Resolver Identity -> [DependentDeclaration Expression Expression]
