@@ -45,7 +45,7 @@ module AtlasTransversal.Internal
 
 import Atlas
   ( Atlas
-  , AtlasHom
+  , AtlasHom, identityAtlasHom, composeAtlasHoms, atlasWitness
   , AtlasMorphismImage
   , materializedImageSource, materializedImageSourceOwner, materializedImageTargetOwner
   , AtlasObject, AtlasObjectEquality (..)
@@ -63,11 +63,15 @@ import AtlasCoveredPageElement
   , atlasCoveredPageElementWitness
   )
 import AtlasTransversal.Image
-  ( transversalImageFor, withTransversalImage
+  ( transversalImageFor, withTransversalImage, coverageSourceWitness
   , transversalImageCovered, transversalImageCoveredFor )
-import AtlasTransversal.Image.Payload (coveredTransversalImage, coverTransversalImage)
+import AtlasTransversal.Image.Payload (coveredTransversalImage, coverTransversalImage, normalizeTransversalImage)
+import AtlasTransversal.CoveredAction
+  ( CoveredActionData (..), composeCoveredActionData )
+import AtlasTransversal.Image.Native (orderedMaterializedImageFor)
 import Atlas.Morphism.Index (atlasObjectEquality)
-import Atlas.Materialization (homTargetOwner)
+import Atlas.Materialization (homTargetOwner, materializeAtlasHom)
+import AtlasTransversal.Image.Materialized (mapMaterializedTransversalImage)
 import Atlas.Witness (AtlasOwner, atlasWitnessElementValid)
 import AtlasTransposal
   (AtlasTransposal, AtlasTransposalElement, atlasTransposalSourceOwner, atlasTransposalTargetOwner, atlasTransposalTargetWitness,
@@ -296,59 +300,59 @@ mapTransversalAction action covered =
       (transversalSource action) (transversalOrdered action) covered)
     (transversalCoverage action covered)
 
+-- | Transport the complete primitive record before opening its dependent fields.
+{-@ nativeTransversalAction :: action:TransversalAction source target sa ss sd so sf ta ts td to tf
+      -> {native:TransversalAction source target (AtlasObjectAtlasScope source) (AtlasObjectPaginationScope source) (AtlasObjectCellData source) so sf (AtlasObjectAtlasScope target) (AtlasObjectPaginationScope target) (AtlasObjectCellData target) to tf |
+           atlasOwner (transversalSource native) == atlasOwner (transversalSource action)
+           && atlasOwner (transversalTarget native) == atlasOwner (transversalTarget action)
+           && transversalOrdered native == transversalOrdered action} @-}
+nativeTransversalAction :: forall source target sa ss sd so sf ta ts td to tf.
+  TransversalAction source target sa ss sd so sf ta ts td to tf -> TransversalAction source target (AtlasObjectAtlasScope source) (AtlasObjectPaginationScope source) (AtlasObjectCellData source) so sf (AtlasObjectAtlasScope target) (AtlasObjectPaginationScope target) (AtlasObjectCellData target) to tf
+nativeTransversalAction action = case transversalSourceEquality action of
+  AtlasObjectEquality -> case transversalTargetEquality action of
+    AtlasObjectEquality -> (action :: TransversalAction source target sa ss sd so sf ta ts td to tf)
+
+{-@ primitiveCoveredAction :: action:TransversalAction source target sa ss sd so sf ta ts td to tf
+      -> {result:CoveredActionData source target so sf to tf |
+           atlasOwner (coveredActionSource result) == atlasOwner (transversalSource action)
+           && atlasOwner (coveredActionOwner result) == atlasOwner (transversalTarget action)
+           && coveredActionHom result == orderedAtlasTransposalHom (transversalOrdered action)} @-}
+primitiveCoveredAction :: TransversalAction source target sa ss sd so sf ta ts td to tf
+  -> CoveredActionData source target so sf to tf
+primitiveCoveredAction action =
+  let native = nativeTransversalAction action
+      owner = transversalSource native
+      ordered = transversalOrdered native
+      witness = coverageSourceWitness (transversalSourceEquality native) owner
+  in orderedAtlasTransposalHomOwned witness ordered `seq`
+     atlasTransposalTargetWitness witness (orderedAtlasTransposalTransposal ordered) `seq`
+     CoveredActionData owner (transversalTarget native) witness (orderedAtlasTransposalHom ordered)
+       (mapPrimitiveCoveredAction native witness)
+
+{-@ mapPrimitiveCoveredAction :: action:TransversalAction source target (AtlasObjectAtlasScope source) (AtlasObjectPaginationScope source) (AtlasObjectCellData source) so sf (AtlasObjectAtlasScope target) (AtlasObjectPaginationScope target) (AtlasObjectCellData target) to tf
+      -> witness:{AtlasWitness source | atlasWitnessOwner witness == atlasOwner (transversalSource action)}
+      -> source:{AtlasCoveredPageElement source | coveredPageElementValid (transversalSource action) source}
+      -> {target:AtlasCoveredPageElement target | coveredPageElementValid (transversalTarget action) target
+           && normalizeTransversalImage (transversalTarget action) (coveredTransversalImage target)
+                == mapMaterializedTransversalImage (transversalSource action) (transversalTarget action)
+                     (materializeAtlasHom witness (orderedAtlasTransposalHom (transversalOrdered action))) (coveredTransversalImage source)
+           && atlasCoveredPageElementWitness target == transversalCoverage action source} @-}
+mapPrimitiveCoveredAction :: TransversalAction source target (AtlasObjectAtlasScope source) (AtlasObjectPaginationScope source) (AtlasObjectCellData source) so sf (AtlasObjectAtlasScope target) (AtlasObjectPaginationScope target) (AtlasObjectCellData target) to tf
+  -> AtlasWitness source -> AtlasCoveredPageElement source -> AtlasCoveredPageElement target
+mapPrimitiveCoveredAction action witness source =
+  orderedAtlasTransposalHomOwned witness (transversalOrdered action) `seq`
+  atlasTransposalTargetWitness witness (orderedAtlasTransposalTransposal (transversalOrdered action)) `seq`
+  orderedMaterializedImageFor (transversalSourceEquality action) (transversalTargetEquality action)
+    witness (transversalSource action) (transversalOrdered action) (transversalTarget action) source `seq`
+  mapTransversalAction action source
+
 -- | A mapped operation retains both complete owners and maps only covered
 -- data certified for its stored source. Structural identity needs no owner.
 type role TransversalCoveredAction nominal nominal
 data TransversalCoveredAction source target where
   UnchangedTransversalCoveredAction :: TransversalCoveredAction object object
   MappedTransversalCoveredAction
-    :: forall sa ss sd so sf ta ts td to tf.
-       CoveredActionData sa ss sd so sf ta ts td to tf
-    -> TransversalCoveredAction (AtlasObject sa ss sd) (AtlasObject ta ts td)
-
-type role CoveredActionData nominal nominal nominal nominal nominal nominal nominal nominal nominal nominal
-{-@ data CoveredActionData sa ss sd so sf ta ts td to tf = CoveredActionData
-      { coveredActionSource :: Atlas sa ss sd so sf
-      , coveredActionOwner :: Atlas ta ts td to tf
-      , coveredActionMap :: {source:CoveredPageElement sa ss sd | coveredPageElementValid coveredActionSource source}
-          -> {target:CoveredPageElement ta ts td | coveredPageElementValid coveredActionOwner target}
-      } @-}
-data CoveredActionData sa ss sd so sf ta ts td to tf = CoveredActionData
-  { coveredActionSource :: Atlas sa ss sd so sf
-  , coveredActionOwner :: Atlas ta ts td to tf
-  , coveredActionMap :: CoveredPageElement sa ss sd -> CoveredPageElement ta ts td
-  }
-
--- | Reindex the operation while preserving its two complete owners.
-{-@ transportCoveredActionData
-      :: AtlasObjectEquality (AtlasObject sa ss sd) sa2 ss2 sd2
-      -> AtlasObjectEquality (AtlasObject ta ts td) ta2 ts2 td2
-      -> action:CoveredActionData sa ss sd so sf ta ts td to tf
-      -> {result:CoveredActionData sa2 ss2 sd2 so sf ta2 ts2 td2 to tf |
-           atlasOwner (coveredActionSource result) == atlasOwner (coveredActionSource action)
-           && atlasOwner (coveredActionOwner result) == atlasOwner (coveredActionOwner action)} @-}
-transportCoveredActionData
-  :: forall sa ss sd so sf ta ts td to tf sa2 ss2 sd2 ta2 ts2 td2.
-     AtlasObjectEquality (AtlasObject sa ss sd) sa2 ss2 sd2
-  -> AtlasObjectEquality (AtlasObject ta ts td) ta2 ts2 td2
-  -> CoveredActionData sa ss sd so sf ta ts td to tf
-  -> CoveredActionData sa2 ss2 sd2 so sf ta2 ts2 td2 to tf
-transportCoveredActionData AtlasObjectEquality AtlasObjectEquality action =
-  (action :: CoveredActionData sa ss sd so sf ta ts td to tf)
-
-{-@ composeCoveredActionData :: second:CoveredActionData ma ms md mo2 mf2 ta ts td to tf
-      -> first:{CoveredActionData sa ss sd so sf ma ms md mo mf |
-           atlasOwner (coveredActionOwner first) == atlasOwner (coveredActionSource second)}
-      -> {result:CoveredActionData sa ss sd so sf ta ts td to tf |
-           coveredActionSource result == coveredActionSource first
-           && coveredActionOwner result == coveredActionOwner second} @-}
-composeCoveredActionData :: CoveredActionData ma ms md mo2 mf2 ta ts td to tf
-  -> CoveredActionData sa ss sd so sf ma ms md mo mf
-  -> CoveredActionData sa ss sd so sf ta ts td to tf
-composeCoveredActionData second first =
-  coveredPageElementOwnersAgree (coveredActionOwner first) (coveredActionSource second) `seq`
-    CoveredActionData (coveredActionSource first) (coveredActionOwner second)
-      (\source -> coveredActionMap second (coveredActionMap first source))
+    :: CoveredActionData source target so sf to tf -> TransversalCoveredAction source target
 
 {-@ reflect coveredActionSourceOwner @-}
 coveredActionSourceOwner :: TransversalCoveredAction source target -> Maybe AtlasOwner
@@ -378,10 +382,7 @@ atlasTransversalSize (CompositeAtlasTransversal second first) =
 transversalCoveredAction :: AtlasTransversal source target -> TransversalCoveredAction source target
 transversalCoveredAction IdentityAtlasTransversal = UnchangedTransversalCoveredAction
 transversalCoveredAction (PrimitiveAtlasTransversal action) =
-  let mapped = CoveredActionData (transversalSource action) (transversalTarget action) (mapTransversalAction action)
-  in case transversalSourceEquality action of
-    AtlasObjectEquality -> case transversalTargetEquality action of
-      AtlasObjectEquality -> MappedTransversalCoveredAction mapped
+  MappedTransversalCoveredAction (primitiveCoveredAction action)
 transversalCoveredAction (CompositeAtlasTransversal second first) =
   composeTransversalCoveredActions (transversalCoveredAction second) (transversalCoveredAction first)
 
@@ -395,13 +396,11 @@ transversalCoveredAction (CompositeAtlasTransversal second first) =
 composeTransversalCoveredActions :: TransversalCoveredAction middle target
   -> TransversalCoveredAction source middle -> TransversalCoveredAction source target
 composeTransversalCoveredActions UnchangedTransversalCoveredAction first = first
-composeTransversalCoveredActions (MappedTransversalCoveredAction (second :: CoveredActionData ma ms md mo mf ta ts td to tf)) first =
+composeTransversalCoveredActions mapped@(MappedTransversalCoveredAction second) first =
   case first of
-    UnchangedTransversalCoveredAction -> MappedTransversalCoveredAction second
-    MappedTransversalCoveredAction (source :: CoveredActionData sa ss sd so sf ma2 ms2 md2 mo2 mf2) ->
-      MappedTransversalCoveredAction (composeCoveredActionData second
-        (transportCoveredActionData @sa @ss @sd @so @sf @ma2 @ms2 @md2 @mo2 @mf2
-          @sa @ss @sd @ma @ms @md AtlasObjectEquality AtlasObjectEquality source))
+    UnchangedTransversalCoveredAction -> mapped
+    MappedTransversalCoveredAction source ->
+      MappedTransversalCoveredAction (composeCoveredActionData second source)
 
 -- | Retain the source-domain contract while the syntax refines its indices.
 type role CoveredActionConsumer nominal nominal nominal nominal nominal nominal nominal nominal nominal
@@ -439,13 +438,27 @@ useIdentityCoveredAction :: CoveredActionConsumer a s d o f a s d result -> resu
 useIdentityCoveredAction consumer =
   coveredConsumerUse consumer (coveredConsumerSource consumer) (\source -> source)
 
-{-@ useMappedCoveredAction :: consumer:CoveredActionConsumer sa ss sd so sf ta ts td result
-      -> action:{CoveredActionData sa ss sd so2 sf2 ta ts td to tf |
+-- | Transport the whole callback package before exposing its dependent map.
+{-@ nativeCoveredConsumer :: AtlasObjectEquality source sa ss sd
+      -> AtlasObjectEquality target ta ts td
+      -> consumer:CoveredActionConsumer sa ss sd so sf ta ts td result
+      -> {native:CoveredActionConsumer (AtlasObjectAtlasScope source) (AtlasObjectPaginationScope source) (AtlasObjectCellData source) so sf (AtlasObjectAtlasScope target) (AtlasObjectPaginationScope target) (AtlasObjectCellData target) result |
+           atlasOwner (coveredConsumerSource native) == atlasOwner (coveredConsumerSource consumer)
+           && coveredConsumerTarget native == coveredConsumerTarget consumer} @-}
+nativeCoveredConsumer :: forall source target sa ss sd so sf ta ts td result.
+  AtlasObjectEquality source sa ss sd -> AtlasObjectEquality target ta ts td
+  -> CoveredActionConsumer sa ss sd so sf ta ts td result
+  -> CoveredActionConsumer (AtlasObjectAtlasScope source) (AtlasObjectPaginationScope source) (AtlasObjectCellData source) so sf (AtlasObjectAtlasScope target) (AtlasObjectPaginationScope target) (AtlasObjectCellData target) result
+nativeCoveredConsumer AtlasObjectEquality AtlasObjectEquality consumer =
+  (consumer :: CoveredActionConsumer sa ss sd so sf ta ts td result)
+
+{-@ useMappedCoveredAction :: consumer:CoveredActionConsumer (AtlasObjectAtlasScope source) (AtlasObjectPaginationScope source) (AtlasObjectCellData source) so sf (AtlasObjectAtlasScope target) (AtlasObjectPaginationScope target) (AtlasObjectCellData target) result
+      -> action:{CoveredActionData source target so2 sf2 to tf |
            atlasOwner (coveredActionSource action) == atlasOwner (coveredConsumerSource consumer)
            && atlasOwner (coveredActionOwner action) == coveredConsumerTarget consumer}
       -> result @-}
-useMappedCoveredAction :: CoveredActionConsumer sa ss sd so sf ta ts td result
-  -> CoveredActionData sa ss sd so2 sf2 ta ts td to tf -> result
+useMappedCoveredAction :: CoveredActionConsumer (AtlasObjectAtlasScope source) (AtlasObjectPaginationScope source) (AtlasObjectCellData source) so sf (AtlasObjectAtlasScope target) (AtlasObjectPaginationScope target) (AtlasObjectCellData target) result
+  -> CoveredActionData source target so2 sf2 to tf -> result
 useMappedCoveredAction consumer action =
   coveredPageElementOwnersAgree (coveredConsumerSource consumer) (coveredActionSource action) `seq`
   coveredConsumerUse consumer (coveredActionOwner action) (coveredActionMap action)
@@ -472,10 +485,9 @@ withAtlasTransversalCoveredAction sourceOwner transversal useAction =
   in case transversalCoveredAction transversal of
     UnchangedTransversalCoveredAction -> useIdentityCoveredAction
       (transportCoveredConsumer @sa @ss @sd @so @sf @ta @ts @td @result @sa @ss @sd AtlasObjectEquality consumer)
-    MappedTransversalCoveredAction (action :: CoveredActionData sa2 ss2 sd2 so2 sf2 ta2 ts2 td2 to tf) ->
-      useMappedCoveredAction consumer
-        (transportCoveredActionData @sa2 @ss2 @sd2 @so2 @sf2 @ta2 @ts2 @td2 @to @tf
-          @sa @ss @sd @ta @ts @td AtlasObjectEquality AtlasObjectEquality action)
+    MappedTransversalCoveredAction action -> useMappedCoveredAction
+      (nativeCoveredConsumer @(AtlasObject sa ss sd) @(AtlasObject ta ts td)
+        AtlasObjectEquality AtlasObjectEquality consumer) action
 
 -- | Inspect an image using the same retained operation and target owner.
 -- ALIGN: ATLAS-TRANSVERSAL-OWNED-ELIMINATION.

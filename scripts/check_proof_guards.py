@@ -7039,12 +7039,15 @@ TRANSVERSAL_SOURCE = HASKELL / "src/DatraCore/Atlases/Derived/AtlasTransposals/A
 TRANSVERSAL_GUARDS = {
     "stored transversal operations require coverage for their retained owner": """
 {-@ LIQUID "--check-var=proofGuard" @-}
-{-@ proofGuard :: sourceOwner:Atlas sa ss sd so sf -> targetOwner:Atlas ta ts td to tf
-      -> (CoveredPageElement sa ss sd -> CoveredPageElement ta ts td)
-      -> CoveredActionData sa ss sd so sf ta ts td to tf @-}
-proofGuard :: Atlas sa ss sd so sf -> Atlas ta ts td to tf
-  -> (CoveredPageElement sa ss sd -> CoveredPageElement ta ts td)
-  -> CoveredActionData sa ss sd so sf ta ts td to tf
+{-@ proofGuard :: sourceOwner:Atlas (AtlasObjectAtlasScope source) (AtlasObjectPaginationScope source) (AtlasObjectCellData source) so sf -> targetOwner:Atlas (AtlasObjectAtlasScope target) (AtlasObjectPaginationScope target) (AtlasObjectCellData target) to tf
+      -> witness:{AtlasWitness source | atlasWitnessOwner witness == atlasOwner sourceOwner}
+      -> hom:{AtlasHom source target | SymbolicHomOwned witness hom && homTargetOwner witness hom == atlasOwner targetOwner}
+      -> (AtlasCoveredPageElement source -> AtlasCoveredPageElement target)
+      -> CoveredActionData source target so sf to tf @-}
+proofGuard :: Atlas (AtlasObjectAtlasScope source) (AtlasObjectPaginationScope source) (AtlasObjectCellData source) so sf -> Atlas (AtlasObjectAtlasScope target) (AtlasObjectPaginationScope target) (AtlasObjectCellData target) to tf
+  -> AtlasWitness source -> AtlasHom source target
+  -> (AtlasCoveredPageElement source -> AtlasCoveredPageElement target)
+  -> CoveredActionData source target so sf to tf
 proofGuard = CoveredActionData
 """,
     "primitive transversal mapping cannot substitute its target owner": """
@@ -9619,6 +9622,170 @@ TRANSVERSAL_IMAGE_VALIDITY_PUBLIC_GUARDS = {
 }
 
 
+NATIVE_IMAGE_PUBLIC_SOURCE = r"""
+{-# LANGUAGE CPP #-}
+{-# LANGUAGE TypeFamilies #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--higherorder" @-}
+module NativeImagePublicGuard where
+import Atlas (Atlas, AtlasObjectEquality, AtlasObjectAtlasScope, AtlasObjectPaginationScope, AtlasObjectCellData, atlasOwner)
+import Atlas.Witness (AtlasWitness, atlasWitnessOwner)
+import Atlas.Materialization (homTargetOwner, materializeAtlasHom)
+import AtlasCoveredPageElement (AtlasCoveredPageElement, coveredPageElementValid)
+import OrderedAtlasTransposal (OrderedAtlasTransposal, orderedAtlasTransposalHom, orderedAtlasTransposalTransposal)
+import AtlasTransversal.Image (transversalImage, transversalImageFor)
+import AtlasTransversal.Image.Payload (coveredTransversalImage, normalizeTransversalImage, transversalImageValid)
+import AtlasTransversal.Image.Materialized (mapMaterializedTransversalImage)
+import AtlasTransversal.Image.Native
+
+{-@ observedNativeImage :: witness:AtlasWitness source
+      -> owner:{Atlas (AtlasObjectAtlasScope source) (AtlasObjectPaginationScope source) (AtlasObjectCellData source) so sf |
+           atlasOwner owner == atlasWitnessOwner witness}
+      -> ordered:{OrderedAtlasTransposal source target | TransposalOwnedBy witness (orderedAtlasTransposalTransposal ordered)}
+      -> target:{Atlas (AtlasObjectAtlasScope target) (AtlasObjectPaginationScope target) (AtlasObjectCellData target) to tf |
+           atlasOwner target == homTargetOwner witness (orderedAtlasTransposalHom ordered)}
+      -> covered:{AtlasCoveredPageElement source | coveredPageElementValid owner covered}
+      -> {transversalImage witness owner ordered covered
+            == mapMaterializedTransversalImage owner target (materializeAtlasHom witness (orderedAtlasTransposalHom ordered))
+                 (coveredTransversalImage covered)
+           && transversalImageValid target (transversalImage witness owner ordered covered)
+           && normalizeTransversalImage target (transversalImage witness owner ordered covered)
+                == transversalImage witness owner ordered covered} @-}
+observedNativeImage :: AtlasWitness source
+  -> Atlas (AtlasObjectAtlasScope source) (AtlasObjectPaginationScope source) (AtlasObjectCellData source) so sf
+  -> OrderedAtlasTransposal source target
+  -> Atlas (AtlasObjectAtlasScope target) (AtlasObjectPaginationScope target) (AtlasObjectCellData target) to tf
+  -> AtlasCoveredPageElement source -> ()
+
+observedNativeImage = orderedMaterializedImage
+
+{-@ observedNativeIndexedImage :: sourceEquality:AtlasObjectEquality source (AtlasObjectAtlasScope source) (AtlasObjectPaginationScope source) (AtlasObjectCellData source)
+      -> targetEquality:AtlasObjectEquality target (AtlasObjectAtlasScope target) (AtlasObjectPaginationScope target) (AtlasObjectCellData target)
+      -> witness:AtlasWitness source
+      -> owner:{Atlas (AtlasObjectAtlasScope source) (AtlasObjectPaginationScope source) (AtlasObjectCellData source) so sf |
+           atlasOwner owner == atlasWitnessOwner witness}
+      -> ordered:{OrderedAtlasTransposal source target | TransposalOwnedBy witness (orderedAtlasTransposalTransposal ordered)}
+      -> target:{Atlas (AtlasObjectAtlasScope target) (AtlasObjectPaginationScope target) (AtlasObjectCellData target) to tf |
+           atlasOwner target == homTargetOwner witness (orderedAtlasTransposalHom ordered)}
+      -> covered:{AtlasCoveredPageElement source | coveredPageElementValid owner covered}
+      -> {transversalImageFor sourceEquality targetEquality owner ordered covered
+            == mapMaterializedTransversalImage owner target (materializeAtlasHom witness (orderedAtlasTransposalHom ordered))
+                 (coveredTransversalImage covered)
+           && normalizeTransversalImage target (transversalImageFor sourceEquality targetEquality owner ordered covered)
+                == transversalImageFor sourceEquality targetEquality owner ordered covered} @-}
+observedNativeIndexedImage
+  :: AtlasObjectEquality source (AtlasObjectAtlasScope source) (AtlasObjectPaginationScope source) (AtlasObjectCellData source)
+  -> AtlasObjectEquality target (AtlasObjectAtlasScope target) (AtlasObjectPaginationScope target) (AtlasObjectCellData target)
+  -> AtlasWitness source
+  -> Atlas (AtlasObjectAtlasScope source) (AtlasObjectPaginationScope source) (AtlasObjectCellData source) so sf
+  -> OrderedAtlasTransposal source target
+  -> Atlas (AtlasObjectAtlasScope target) (AtlasObjectPaginationScope target) (AtlasObjectCellData target) to tf
+  -> AtlasCoveredPageElement source -> ()
+
+observedNativeIndexedImage = orderedMaterializedImageFor
+
+"""
+
+NATIVE_IMAGE_PUBLIC_GUARDS = {
+    "native covered image requires the actual source owner": public_observation_guard(
+        NATIVE_IMAGE_PUBLIC_SOURCE, 'observedNativeImage', 'atlasOwner owner == atlasWitnessOwner witness', 'True'),
+    "native covered image requires an owned ordered arrow": public_observation_guard(
+        NATIVE_IMAGE_PUBLIC_SOURCE, 'observedNativeImage', 'TransposalOwnedBy witness (orderedAtlasTransposalTransposal ordered)', 'True'),
+    "native covered image requires the actual target owner": public_observation_guard(
+        NATIVE_IMAGE_PUBLIC_SOURCE, 'observedNativeImage', 'atlasOwner target == homTargetOwner witness (orderedAtlasTransposalHom ordered)', 'True'),
+    "native covered image requires an accepted covered input": public_observation_guard(
+        NATIVE_IMAGE_PUBLIC_SOURCE, 'observedNativeImage', 'coveredPageElementValid owner covered', 'True'),
+    "native covered image retains the complete materialized image": public_observation_guard(
+        NATIVE_IMAGE_PUBLIC_SOURCE, 'observedNativeImage', '== mapMaterializedTransversalImage', '/= mapMaterializedTransversalImage'),
+    "native covered image retains actual output validity": public_observation_guard(
+        NATIVE_IMAGE_PUBLIC_SOURCE, 'observedNativeImage', 'transversalImageValid target (transversalImage witness owner ordered covered)', 'not (transversalImageValid target (transversalImage witness owner ordered covered))'),
+    "native covered image retains normalized output": public_observation_guard(
+        NATIVE_IMAGE_PUBLIC_SOURCE, 'observedNativeImage', '== transversalImage witness owner ordered covered} @-}', '/= transversalImage witness owner ordered covered} @-}'),
+    "native covered image retains the indexed complete image": public_observation_guard(
+        NATIVE_IMAGE_PUBLIC_SOURCE, 'observedNativeIndexedImage', '== mapMaterializedTransversalImage', '/= mapMaterializedTransversalImage'),
+    "native covered image retains indexed normalization": public_observation_guard(
+        NATIVE_IMAGE_PUBLIC_SOURCE, 'observedNativeIndexedImage', '== transversalImageFor sourceEquality targetEquality owner ordered covered} @-}', '/= transversalImageFor sourceEquality targetEquality owner ordered covered} @-}'),
+}
+
+
+COVERED_ACTION_PUBLIC_SOURCE = r"""
+{-# LANGUAGE CPP #-}
+{-# LANGUAGE TypeFamilies #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--higherorder" @-}
+module CoveredActionPublicGuard where
+import Atlas (Atlas, AtlasHom, AtlasObjectAtlasScope, AtlasObjectPaginationScope, AtlasObjectCellData, atlasOwner, composeAtlasHoms)
+import Atlas.Materialization (materializeAtlasHom, homTargetOwner)
+import Atlas.Witness (AtlasWitness, atlasWitnessOwner)
+import AtlasCoveredPageElement (AtlasCoveredPageElement, coveredPageElementValid)
+import AtlasTransversal.CoveredAction
+import AtlasTransversal.Image.Payload (coveredTransversalImage, normalizeTransversalImage)
+import AtlasTransversal.Image.Materialized (mapMaterializedTransversalImage)
+
+{-@ observedCoveredImage :: action:CoveredActionData source target so sf to tf
+      -> source:{AtlasCoveredPageElement source | coveredPageElementValid (coveredActionSource action) source}
+      -> {image:AtlasCoveredPageElement target | coveredPageElementValid (coveredActionOwner action) image
+           && normalizeTransversalImage (coveredActionOwner action) (coveredTransversalImage image)
+                == mapMaterializedTransversalImage (coveredActionSource action) (coveredActionOwner action)
+                     (materializeAtlasHom (coveredActionWitness action) (coveredActionHom action)) (coveredTransversalImage source)} @-}
+observedCoveredImage :: CoveredActionData source target so sf to tf
+  -> AtlasCoveredPageElement source -> AtlasCoveredPageElement target
+observedCoveredImage = coveredActionMap
+
+{-@ observedCoveredComposition :: second:CoveredActionData middle target mo2 mf2 to tf
+      -> first:{CoveredActionData source middle so sf mo mf |
+           atlasOwner (coveredActionOwner first) == atlasOwner (coveredActionSource second)}
+      -> {result:CoveredActionData source target so sf to tf |
+           coveredActionSource result == coveredActionSource first
+           && coveredActionOwner result == coveredActionOwner second
+           && coveredActionWitness result == coveredActionWitness first
+           && coveredActionHom result == composeAtlasHoms (coveredActionHom second) (coveredActionHom first)} @-}
+observedCoveredComposition :: CoveredActionData middle target mo2 mf2 to tf
+  -> CoveredActionData source middle so sf mo mf -> CoveredActionData source target so sf to tf
+observedCoveredComposition = composeCoveredActionData
+
+{-@ observedCoveredHom :: action:CoveredActionData source target so sf to tf
+      -> {hom:AtlasHom source target | SymbolicHomOwned (coveredActionWitness action) hom
+           && homTargetOwner (coveredActionWitness action) hom == atlasOwner (coveredActionOwner action)
+           && hom == coveredActionHom action} @-}
+observedCoveredHom :: CoveredActionData source target so sf to tf -> AtlasHom source target
+observedCoveredHom = coveredActionHom
+
+{-@ observedCoveredWitness :: action:CoveredActionData source target so sf to tf
+      -> {witness:AtlasWitness source | atlasWitnessOwner witness == atlasOwner (coveredActionSource action)
+           && witness == coveredActionWitness action} @-}
+observedCoveredWitness :: CoveredActionData source target so sf to tf -> AtlasWitness source
+observedCoveredWitness = coveredActionWitness
+"""
+
+COVERED_ACTION_PUBLIC_GUARDS = {
+    "covered action requires the actual input domain": public_observation_guard(
+        COVERED_ACTION_PUBLIC_SOURCE, 'observedCoveredImage', 'coveredPageElementValid (coveredActionSource action) source', 'True'),
+    "covered action retains output validity": public_observation_guard(
+        COVERED_ACTION_PUBLIC_SOURCE, 'observedCoveredImage', 'coveredPageElementValid (coveredActionOwner action) image', 'not (coveredPageElementValid (coveredActionOwner action) image)'),
+    "covered action retains the whole normalized image": public_observation_guard(
+        COVERED_ACTION_PUBLIC_SOURCE, 'observedCoveredImage', '== mapMaterializedTransversalImage', '/= mapMaterializedTransversalImage'),
+    "covered action requires equal intermediate owners": public_observation_guard(
+        COVERED_ACTION_PUBLIC_SOURCE, 'observedCoveredComposition', 'atlasOwner (coveredActionOwner first) == atlasOwner (coveredActionSource second)', 'True'),
+    "covered action retains its source owner": public_observation_guard(
+        COVERED_ACTION_PUBLIC_SOURCE, 'observedCoveredComposition', 'coveredActionSource result == coveredActionSource first', 'coveredActionSource result /= coveredActionSource first'),
+    "covered action retains its target owner": public_observation_guard(
+        COVERED_ACTION_PUBLIC_SOURCE, 'observedCoveredComposition', 'coveredActionOwner result == coveredActionOwner second', 'coveredActionOwner result /= coveredActionOwner second'),
+    "covered action retains its source witness": public_observation_guard(
+        COVERED_ACTION_PUBLIC_SOURCE, 'observedCoveredComposition', 'coveredActionWitness result == coveredActionWitness first', 'coveredActionWitness result /= coveredActionWitness first'),
+    "covered action retains its composed arrow": public_observation_guard(
+        COVERED_ACTION_PUBLIC_SOURCE, 'observedCoveredComposition', 'coveredActionHom result == composeAtlasHoms', 'coveredActionHom result /= composeAtlasHoms'),
+    "covered action retains the exact stored arrow": public_observation_guard(
+        COVERED_ACTION_PUBLIC_SOURCE, 'observedCoveredHom', 'hom == coveredActionHom action', 'hom /= coveredActionHom action'),
+    "covered action retains the actual arrow target": public_observation_guard(
+        COVERED_ACTION_PUBLIC_SOURCE, 'observedCoveredHom', 'homTargetOwner (coveredActionWitness action) hom == atlasOwner (coveredActionOwner action)', 'homTargetOwner (coveredActionWitness action) hom /= atlasOwner (coveredActionOwner action)'),
+    "covered action retains the actual source allocation": public_observation_guard(
+        COVERED_ACTION_PUBLIC_SOURCE, 'observedCoveredWitness', 'atlasWitnessOwner witness == atlasOwner (coveredActionSource action)', 'atlasWitnessOwner witness /= atlasOwner (coveredActionSource action)'),
+}
+
+
 SYMBOLIC_IMAGE_PUBLIC_SOURCE = r"""
 {-# LANGUAGE CPP #-}
 {-# LANGUAGE TypeFamilies #-}
@@ -9762,6 +9929,7 @@ observedMaterializedIdentity = materializedIdentityTransversalImage
            && morphismSourceOwner morphism == atlasOwner owner && morphismTargetOwner morphism == atlasOwner target}
       -> image:{TransversalImage ss sd | transversalImageValid owner image}
       -> {transversalImageValid other image
+           && normalizeTransversalImage owner image == normalizeTransversalImage other image
            && mapMaterializedTransversalImage owner target morphism image
                 == mapMaterializedTransversalImage other otherTarget morphism image} @-}
 observedMaterializedOwners :: Atlas sa ss sd so sf -> Atlas sa ss sd so2 sf2
@@ -9773,6 +9941,10 @@ observedMaterializedOwners = materializedTransversalImageOwners
 """
 
 MATERIALIZED_IMAGE_PUBLIC_GUARDS = {
+    "materialized image owner transport retains normalization": public_observation_guard(
+        MATERIALIZED_IMAGE_PUBLIC_SOURCE, "observedMaterializedOwners",
+        "normalizeTransversalImage owner image == normalizeTransversalImage other image",
+        "normalizeTransversalImage owner image /= normalizeTransversalImage other image"),
     "materialized image owner transport requires the same source owner": public_observation_guard(
         MATERIALIZED_IMAGE_PUBLIC_SOURCE, "observedMaterializedOwners", 'atlasOwner other == atlasOwner owner', 'True'),
     "materialized image owner transport requires the same target owner": public_observation_guard(
@@ -15589,6 +15761,8 @@ def run(pattern=None, interface_dir=None, batch_size=8, dry_run=False):
         check_group(TRANSVERSAL_IMAGE_VALIDITY_PUBLIC_SOURCE, TRANSVERSAL_IMAGE_VALIDITY_PUBLIC_GUARDS)
         check_group(MATERIALIZED_IMAGE_PUBLIC_SOURCE, MATERIALIZED_IMAGE_PUBLIC_GUARDS)
         check_group(SYMBOLIC_IMAGE_PUBLIC_SOURCE, SYMBOLIC_IMAGE_PUBLIC_GUARDS)
+        check_group(COVERED_ACTION_PUBLIC_SOURCE, COVERED_ACTION_PUBLIC_GUARDS)
+        check_group(NATIVE_IMAGE_PUBLIC_SOURCE, NATIVE_IMAGE_PUBLIC_GUARDS)
         check_group(ATLAS_MAP_INDEX_PUBLIC_SOURCE, ATLAS_MAP_INDEX_PUBLIC_GUARDS)
         check_group(CHARTER_UNIT_IMAGE_PUBLIC_SOURCE, CHARTER_UNIT_IMAGE_PUBLIC_GUARDS)
         check_group(CHARTER_UNIT_COVERED_PUBLIC_SOURCE, CHARTER_UNIT_COVERED_PUBLIC_GUARDS)

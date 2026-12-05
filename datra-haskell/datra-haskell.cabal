@@ -232,7 +232,9 @@ library
         AtlasTransversal.Image.Application
         AtlasTransversal.Image.Evaluation
         AtlasTransversal.Image.Materialized
+        AtlasTransversal.Image.Native
         AtlasTransversal.Image.Symbolic
+        AtlasTransversal.CoveredAction
         AtlasTransversal.Image.Normalization
         AtlasTransversal.Image.Payload
         AtlasTransversalMap

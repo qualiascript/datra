@@ -283,7 +283,8 @@ class DependencyBoundaries(unittest.TestCase):
     def test_transversal_payload_laws_exclude_native_evaluation(self):
         modules = driver.source_modules()
         for module in ("AtlasTransversal.Image.Action", "AtlasTransversal.Image.Normalization",
-                       "AtlasTransversal.Image.Materialized", "AtlasTransversal.Image.Symbolic"):
+                       "AtlasTransversal.Image.Materialized", "AtlasTransversal.Image.Symbolic",
+                       "AtlasTransversal.CoveredAction"):
             action = driver.dependency_order(modules, [module])
             self.assertIn("Atlas.Morphism", action)
             self.assertIn("AtlasTransversal.Image.Payload", action)

@@ -9352,6 +9352,48 @@
       "haskell_declaration": "symbolicCompositeTransversalImage",
       "lean_namespace": "Datra.Executable.Atlas.Transversal",
       "lean_declaration": "symbolicCompositeTransversalImage"
+    },
+    {
+      "id": "ATLAS-MATERIALIZED-IMAGE-NORMALIZED-INPUT",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransversal/Image/Materialized.hs",
+      "haskell_declaration": "mapMaterializedTransversalImageNormalizedInput",
+      "lean_namespace": "Datra.Executable.Atlas",
+      "lean_declaration": "mapMaterializedTransversalImageNormalizedInput"
+    },
+    {
+      "id": "ATLAS-MATERIALIZED-IMAGE-NORMALIZED-OUTPUT",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransversal/Image/Materialized.hs",
+      "haskell_declaration": "mapMaterializedTransversalImageNormalizedOutput",
+      "lean_namespace": "Datra.Executable.Atlas",
+      "lean_declaration": "mapMaterializedTransversalImageNormalizedOutput"
+    },
+    {
+      "id": "ATLAS-COVERED-IMAGE-VALIDITY",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransversal/CoveredAction.hs",
+      "haskell_declaration": "coveredTransversalImageValid",
+      "lean_namespace": "Datra.Executable.Atlas",
+      "lean_declaration": "coveredTransversalImageValid"
+    },
+    {
+      "id": "ATLAS-COVERED-ACTION-COMPOSITION",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransversal/CoveredAction.hs",
+      "haskell_declaration": "composeCoveredActionData",
+      "lean_namespace": "Datra.Executable.Atlas",
+      "lean_declaration": "composeCoveredActionData"
+    },
+    {
+      "id": "ATLAS-ORDERED-MATERIALIZED-IMAGE",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransversal/Image/Native.hs",
+      "haskell_declaration": "orderedMaterializedImage",
+      "lean_namespace": "Datra.Executable.Atlas",
+      "lean_declaration": "orderedMaterializedImage"
+    },
+    {
+      "id": "ATLAS-ORDERED-MATERIALIZED-INDEX-IMAGE",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransversal/Image/Native.hs",
+      "haskell_declaration": "orderedMaterializedImageFor",
+      "lean_namespace": "Datra.Executable.Atlas",
+      "lean_declaration": "orderedMaterializedImageFor"
     }
   ],
   "modules": [
@@ -10620,7 +10662,6 @@
         "AtlasTransversal",
         "TransversalAction",
         "TransversalCoveredAction",
-        "CoveredActionData",
         "CoveredActionConsumer",
         "TransversalIdentitySecondProof",
         "TransversalIdentityFirstProof"
@@ -10644,13 +10685,15 @@
         "atlasTransversalHomOwned",
         "atlasTransversalHomObjects",
         "mapTransversalAction",
-        "transportCoveredActionData",
-        "composeCoveredActionData",
+        "nativeTransversalAction",
+        "primitiveCoveredAction",
+        "mapPrimitiveCoveredAction",
         "atlasTransversalSize",
         "transversalCoveredAction",
         "composeTransversalCoveredActions",
         "transportCoveredConsumer",
         "useIdentityCoveredAction",
+        "nativeCoveredConsumer",
         "useMappedCoveredAction",
         "withAtlasTransversalCoveredAction",
         "withAtlasTransversalCoveredImage",
@@ -14669,7 +14712,9 @@
         "materializedIdentityTransversalImage",
         "identityImageWithOwner",
         "materializedCompositeTransversalImage",
-        "compositeImageWithActions"
+        "compositeImageWithActions",
+        "mapMaterializedTransversalImageNormalizedInput",
+        "mapMaterializedTransversalImageNormalizedOutput"
       ]
     },
     {
@@ -14729,9 +14774,47 @@
         "identityFirstImage",
         "rawIdentityFirstImage",
         "identitySecondImage",
-        "rawIdentitySecondImage",
-        "boxedNormalizedInput",
-        "boxedNormalizedOutput"
+        "rawIdentitySecondImage"
+      ]
+    },
+    {
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransversal/CoveredAction.hs",
+      "module": "AtlasTransversal.CoveredAction",
+      "lean_target": "Datra.Executable.Atlas.Transversal",
+      "coverage": "partial",
+      "reflected": [],
+      "opaque_reflected": [],
+      "types": [
+        "CoveredActionData"
+      ],
+      "aliases": [],
+      "measures": [],
+      "predicates": [],
+      "refinement_aliases": [],
+      "embeddings": [],
+      "refinements": [
+        "coveredTransversalImageValid",
+        "composeCoveredActionData",
+        "composeCoveredMap"
+      ]
+    },
+    {
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransversal/Image/Native.hs",
+      "module": "AtlasTransversal.Image.Native",
+      "lean_target": "Datra.Executable.Atlas.Transversal",
+      "coverage": "partial",
+      "reflected": [],
+      "opaque_reflected": [],
+      "types": [],
+      "aliases": [],
+      "measures": [],
+      "predicates": [],
+      "refinement_aliases": [],
+      "embeddings": [],
+      "refinements": [
+        "orderedMaterializedImage",
+        "orderedMaterializedImageAt",
+        "orderedMaterializedImageFor"
       ]
     }
   ],
