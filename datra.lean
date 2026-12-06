@@ -23,7 +23,13 @@ import Executable.Atlas.CharterMapForget
 import Executable.Atlas.CharterTransversal
 import Executable.Atlas.CharterLift
 import Executable.Atlas.CharterLiftOutput
+import Executable.Atlas.CharterLiftWitnessOutput
 import Executable.Atlas.CharterLowerOutput
+import Executable.Atlas.CharterHomLeftInverse
+import Executable.Atlas.CharterHomWitnessLeftInverse
+import Executable.Atlas.CharterHomRightInverse
+import Executable.Atlas.CharterHomNaturalityLeft
+import Executable.Atlas.CharterHomNaturalityRight
 import Executable.Atlas.CharterWitnessDomain
 import Executable.Atlas.TransversalIndex
 import Executable.Atlas.TransversalHom

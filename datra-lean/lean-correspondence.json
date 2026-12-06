@@ -10283,6 +10283,48 @@
       "haskell_declaration": "chartLowerForgets",
       "lean_namespace": "Datra.Executable.Charter",
       "lean_declaration": "cachedLower_forget"
+    },
+    {
+      "id": "CHARTER-LOWER-LIFT-RETURNED-IMAGE",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/Cartography/Charter/Hom/LeftInverse.hs",
+      "haskell_declaration": "chartLowerLiftForImage",
+      "lean_namespace": "Datra.Executable.Charter",
+      "lean_declaration": "cachedLiftFor_lower_data"
+    },
+    {
+      "id": "CHARTER-LIFT-LOWER-RETURNED-IMAGE",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/Cartography/Charter/Hom/RightInverse.hs",
+      "haskell_declaration": "chartLiftLowerForImage",
+      "lean_namespace": "Datra.Executable.Charter",
+      "lean_declaration": "cachedLiftFor_lower_image"
+    },
+    {
+      "id": "CHARTER-LIFT-NATURALITY-LEFT-RETURNED-IMAGE",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/Cartography/Charter/Hom/NaturalityLeft.hs",
+      "haskell_declaration": "chartLiftNaturalityLeftForImage",
+      "lean_namespace": "Datra.Executable.Charter",
+      "lean_declaration": "cachedLiftFor_naturality_left_data"
+    },
+    {
+      "id": "CHARTER-LIFT-NATURALITY-RIGHT-RETURNED-IMAGE",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/Cartography/Charter/Hom/NaturalityRight.hs",
+      "haskell_declaration": "chartLiftNaturalityRightForImage",
+      "lean_namespace": "Datra.Executable.Charter",
+      "lean_declaration": "cachedLiftFor_naturality_right_data"
+    },
+    {
+      "id": "CHARTER-HOM-TO-WITNESSED-FORGET-IMAGE",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/Cartography/Charter/Lift/WitnessOutput.hs",
+      "haskell_declaration": "chartHomEquivToForgets",
+      "lean_namespace": "Datra.Executable.Charter",
+      "lean_declaration": "cachedLiftForWitness_forget"
+    },
+    {
+      "id": "CHARTER-HOM-WITNESSED-LEFT-INVERSE-IMAGE",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/Cartography/Charter/Hom/WitnessLeftInverse.hs",
+      "haskell_declaration": "chartHomEquivLeftInverse",
+      "lean_namespace": "Datra.Executable.Charter",
+      "lean_declaration": "cachedLiftForWitness_lower_data"
     }
   ],
   "modules": [
@@ -15116,7 +15158,10 @@
       "types": [],
       "aliases": [],
       "reflected": [],
-      "opaque_reflected": [],
+      "opaque_reflected": [
+        "chartLower",
+        "chartHomEquivFrom"
+      ],
       "measures": [],
       "predicates": [],
       "refinement_aliases": [],
@@ -16194,7 +16239,7 @@
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/Cartography/Charter/Coverage/Image.hs",
       "module": "Charter.Coverage.Image",
       "lean_target": "Datra.Executable.Charter",
-      "coverage": "partial",
+      "coverage": "aligned",
       "types": [],
       "aliases": [],
       "reflected": [
@@ -16236,7 +16281,7 @@
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/Cartography/Charter/Coverage/Ordered.hs",
       "module": "Charter.Coverage.Ordered",
       "lean_target": "Datra.Executable.Charter",
-      "coverage": "partial",
+      "coverage": "aligned",
       "types": [],
       "aliases": [],
       "reflected": [],
@@ -16297,7 +16342,7 @@
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/Cartography/Charter/Map/Ownership.hs",
       "module": "Charter.Map.Ownership",
       "lean_target": "Datra.Executable.Charter",
-      "coverage": "partial",
+      "coverage": "aligned",
       "types": [],
       "aliases": [],
       "reflected": [],
@@ -16344,7 +16389,7 @@
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/Cartography/Charter/Owner/Witness.hs",
       "module": "Charter.Owner.Witness",
       "lean_target": "Datra.Executable.Charter",
-      "coverage": "partial",
+      "coverage": "aligned",
       "types": [],
       "aliases": [],
       "reflected": [
@@ -16370,7 +16415,8 @@
       "aliases": [],
       "reflected": [],
       "opaque_reflected": [
-        "chartLift"
+        "chartLift",
+        "chartHomEquivTo"
       ],
       "measures": [],
       "predicates": [
@@ -16421,7 +16467,7 @@
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/Cartography/Charter/Object.hs",
       "module": "Charter.Object",
       "lean_target": "Datra.Executable.Charter",
-      "coverage": "partial",
+      "coverage": "aligned",
       "types": [],
       "aliases": [
         "ChartedAtlasObjectAt",
@@ -17064,10 +17110,123 @@
       "module": "Charter.Lower.Output",
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/Cartography/Charter/Lower/Output.hs",
       "lean_target": "Datra.Executable.Charter",
-      "coverage": "partial",
+      "coverage": "aligned",
       "refinements": [
         "chartLowerForgets",
         "chartLowerResultForgets"
+      ]
+    },
+    {
+      "types": [],
+      "aliases": [],
+      "reflected": [],
+      "opaque_reflected": [],
+      "measures": [],
+      "predicates": [],
+      "refinement_aliases": [],
+      "embeddings": [],
+      "variances": [],
+      "module": "Charter.Hom.LeftInverse",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/Cartography/Charter/Hom/LeftInverse.hs",
+      "lean_target": "Datra.Executable.Charter",
+      "coverage": "aligned",
+      "refinements": [
+        "chartLowerLiftForImage"
+      ]
+    },
+    {
+      "types": [],
+      "aliases": [],
+      "reflected": [],
+      "opaque_reflected": [],
+      "measures": [],
+      "predicates": [],
+      "refinement_aliases": [],
+      "embeddings": [],
+      "variances": [],
+      "module": "Charter.Hom.RightInverse",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/Cartography/Charter/Hom/RightInverse.hs",
+      "lean_target": "Datra.Executable.Charter",
+      "coverage": "aligned",
+      "refinements": [
+        "chartLiftLowerForImage",
+        "chartLiftLowerResultImage"
+      ]
+    },
+    {
+      "types": [],
+      "aliases": [],
+      "reflected": [],
+      "opaque_reflected": [],
+      "measures": [],
+      "predicates": [],
+      "refinement_aliases": [],
+      "embeddings": [],
+      "variances": [],
+      "module": "Charter.Hom.NaturalityLeft",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/Cartography/Charter/Hom/NaturalityLeft.hs",
+      "lean_target": "Datra.Executable.Charter",
+      "coverage": "partial",
+      "refinements": [
+        "chartLiftNaturalityLeftForImage",
+        "chartLiftNaturalityLeftResults"
+      ]
+    },
+    {
+      "types": [],
+      "aliases": [],
+      "reflected": [],
+      "opaque_reflected": [],
+      "measures": [],
+      "predicates": [],
+      "refinement_aliases": [],
+      "embeddings": [],
+      "variances": [],
+      "module": "Charter.Hom.NaturalityRight",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/Cartography/Charter/Hom/NaturalityRight.hs",
+      "lean_target": "Datra.Executable.Charter",
+      "coverage": "partial",
+      "refinements": [
+        "chartLiftNaturalityRightForImage",
+        "chartLiftNaturalityRightResults"
+      ]
+    },
+    {
+      "types": [],
+      "aliases": [],
+      "reflected": [],
+      "opaque_reflected": [],
+      "measures": [],
+      "predicates": [],
+      "refinement_aliases": [],
+      "embeddings": [],
+      "variances": [],
+      "module": "Charter.Lift.WitnessOutput",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/Cartography/Charter/Lift/WitnessOutput.hs",
+      "lean_target": "Datra.Executable.Charter",
+      "coverage": "partial",
+      "refinements": [
+        "chartHomEquivToForgets",
+        "chartHomEquivToResultForgets"
+      ]
+    },
+    {
+      "types": [],
+      "aliases": [],
+      "reflected": [],
+      "opaque_reflected": [],
+      "measures": [],
+      "predicates": [],
+      "refinement_aliases": [],
+      "embeddings": [],
+      "variances": [],
+      "module": "Charter.Hom.WitnessLeftInverse",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/Cartography/Charter/Hom/WitnessLeftInverse.hs",
+      "lean_target": "Datra.Executable.Charter",
+      "coverage": "partial",
+      "refinements": [
+        "chartHomEquivLeftInverse",
+        "chartHomEquivLeftInverseResult"
       ]
     }
   ],

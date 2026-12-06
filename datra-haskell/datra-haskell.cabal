@@ -111,6 +111,7 @@ library
         Charter.Lift.Witness
         Charter.Lift.WitnessConstruction
         Charter.Lift.WitnessObservation
+        Charter.Lift.WitnessOutput
         Charter.Allocation
         Charter.Insertion
         Charter.Coverage
@@ -129,6 +130,11 @@ library
         Charter.Counit.Observation
         Charter.Lower
         Charter.Lower.Output
+        Charter.Hom.LeftInverse
+        Charter.Hom.RightInverse
+        Charter.Hom.WitnessLeftInverse
+        Charter.Hom.NaturalityLeft
+        Charter.Hom.NaturalityRight
         Charter.Unit.Component
         Charter.Unit.Action
         Charter.Unit.Ordered

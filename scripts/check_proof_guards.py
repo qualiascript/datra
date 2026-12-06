@@ -12727,6 +12727,86 @@ CHARTER_MAP_CONSTRUCTION_PUBLIC_GUARDS = {
         'leftInverse:ChartMapLeftInverse sa ss sd sourceAtlas backward', 'leftInverse:(forall cell. PageElement ss cell -> ChartedDatum sa ss sd cell -> ())'),
 }
 
+CHARTER_LIFT_WITNESS_OUTPUT_PUBLIC_SOURCE = r"""
+{-# LANGUAGE CPP #-}
+{-# LANGUAGE GADTs #-}
+{-# LANGUAGE TypeFamilies #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--ple" @-}
+{-@ LIQUID "--higherorder" @-}
+{-@ LIQUID "--fast" @-}
+module CharterLiftWitnessOutputPublicGuard where
+import Atlas
+  ( Atlas, AtlasObjectEquality (..), AtlasWitness, atlasOwner, atlasWitnessOwner
+  , AtlasObjectAtlasScope, AtlasObjectPaginationScope, AtlasObjectCellData
+  , atlasWitness, atlasAcceptsDatum )
+import Atlas.Materialization.Index (materializeAtlasObjectHom)
+import Atlas.Morphism.Index (atlasObjectEquality)
+import AtlasExtent (cellTraceValid)
+import AtlasMap (AtlasMap, atlasMapAtlas)
+import AtlasTransversal (AtlasTransversal, atlasTransversalHom)
+import AtlasTransversal.Index (atlasTransversalFor)
+import AtlasTransversalMap (AtlasTransversalMap, atlasTransversalMapTransversal)
+import AtlasTransversal.Image.Materialized (mapMaterializedTransversalImage)
+import AtlasTransversal.Image.Payload (TransversalImage (..), transversalImageValid)
+import Charter.Allocation (chartAtlas)
+import Charter.Image (forgetChartedImage)
+import Charter.Lift.Witness (chartHomEquivTo)
+import PageElements.Structure (PageElement)
+
+import Charter.Lift.WitnessOutput (chartHomEquivToForgets)
+
+{-@ observedHomToImage :: value:AtlasMap source -> targetWitness:AtlasWitness target
+      -> arrow:{AtlasTransversal source target | CharterWitnessOwned (atlasMapAtlas value) targetWitness arrow}
+      -> sourceEquality:AtlasObjectEquality source (AtlasObjectAtlasScope source)
+           (AtlasObjectPaginationScope source) (AtlasObjectCellData source)
+      -> sourceAtlas:{Atlas (AtlasObjectAtlasScope source) (AtlasObjectPaginationScope source)
+           (AtlasObjectCellData source) so sf | atlasOwner sourceAtlas == atlasWitnessOwner (atlasMapAtlas value)}
+      -> targetEquality:AtlasObjectEquality target (AtlasObjectAtlasScope target)
+           (AtlasObjectPaginationScope target) (AtlasObjectCellData target)
+      -> targetAtlas:{Atlas (AtlasObjectAtlasScope target) (AtlasObjectPaginationScope target)
+           (AtlasObjectCellData target) to tf | atlasOwner targetAtlas == atlasWitnessOwner targetWitness}
+      -> input:{TransversalImage (AtlasObjectPaginationScope source) (AtlasObjectCellData source) |
+           transversalImageValid sourceAtlas input}
+      -> {forgetChartedImage (mapMaterializedTransversalImage sourceAtlas (chartAtlas targetAtlas)
+            (materializeAtlasObjectHom (atlasWitness sourceAtlas)
+              (atlasTransversalHom (atlasTransversalFor sourceEquality atlasObjectEquality
+                (atlasTransversalMapTransversal (chartHomEquivTo value targetWitness arrow)))))
+            input)
+           == mapMaterializedTransversalImage sourceAtlas targetAtlas
+                (materializeAtlasObjectHom (atlasWitness sourceAtlas)
+                  (atlasTransversalHom (atlasTransversalFor sourceEquality targetEquality arrow)))
+                input} @-}
+observedHomToImage :: AtlasMap source -> AtlasWitness target -> AtlasTransversal source target
+  -> AtlasObjectEquality source (AtlasObjectAtlasScope source)
+       (AtlasObjectPaginationScope source) (AtlasObjectCellData source)
+  -> Atlas (AtlasObjectAtlasScope source) (AtlasObjectPaginationScope source) (AtlasObjectCellData source) so sf
+  -> AtlasObjectEquality target (AtlasObjectAtlasScope target)
+       (AtlasObjectPaginationScope target) (AtlasObjectCellData target)
+  -> Atlas (AtlasObjectAtlasScope target) (AtlasObjectPaginationScope target) (AtlasObjectCellData target) to tf
+  -> TransversalImage (AtlasObjectPaginationScope source) (AtlasObjectCellData source) -> ()
+observedHomToImage = chartHomEquivToForgets
+"""
+
+CHARTER_LIFT_WITNESS_OUTPUT_PUBLIC_GUARDS = {
+    'charter lift witness output retains the complete projected output': public_observation_guard(
+        CHARTER_LIFT_WITNESS_OUTPUT_PUBLIC_SOURCE, 'observedHomToImage',
+        '== mapMaterializedTransversalImage', '/= mapMaterializedTransversalImage'),
+    'charter lift witness output requires the actual source owner': public_observation_guard(
+        CHARTER_LIFT_WITNESS_OUTPUT_PUBLIC_SOURCE, 'observedHomToImage',
+        'atlasOwner sourceAtlas == atlasWitnessOwner (atlasMapAtlas value)', 'True'),
+    'charter lift witness output requires the actual target owner': public_observation_guard(
+        CHARTER_LIFT_WITNESS_OUTPUT_PUBLIC_SOURCE, 'observedHomToImage',
+        'atlasOwner targetAtlas == atlasWitnessOwner targetWitness', 'True'),
+    'charter lift witness output requires native and coverage ownership': public_observation_guard(
+        CHARTER_LIFT_WITNESS_OUTPUT_PUBLIC_SOURCE, 'observedHomToImage',
+        'CharterWitnessOwned (atlasMapAtlas value) targetWitness arrow', 'True'),
+    'charter lift witness output requires an owning admitted input': public_observation_guard(
+        CHARTER_LIFT_WITNESS_OUTPUT_PUBLIC_SOURCE, 'observedHomToImage',
+        'transversalImageValid sourceAtlas input', 'True'),
+}
+
 CHARTER_LIFT_WITNESS_OBSERVATION_PUBLIC_SOURCE = r"""
 {-# LANGUAGE CPP #-}
 {-# LANGUAGE TypeFamilies #-}
@@ -16047,6 +16127,400 @@ CHARTER_COUNIT_OBSERVATION_PUBLIC_GUARDS = {
     'charter counit observation requires the projected owning occurrence': public_observation_guard(
         CHARTER_COUNIT_OBSERVATION_PUBLIC_SOURCE, 'observedCounitForgets',
         'cellTraceValid owner source', 'True'),
+}
+
+CHARTER_HOM_NATURALITY_RIGHT_PUBLIC_SOURCE = r"""
+{-# LANGUAGE CPP #-}
+{-# LANGUAGE RankNTypes #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--ple-local" @-}
+{-@ LIQUID "--higherorder" @-}
+module CharterHomNaturalityRightPublicGuard where
+import Atlas (Atlas, AtlasObject, atlasOwner, atlasWitness, atlasWitnessOwner, atlasAcceptsDatum)
+import Atlas.Materialization.Index (materializeAtlasObjectHom)
+import AtlasExtent (cellTraceValid)
+import AtlasMap (AtlasMap, atlasMapAtlas)
+import AtlasTransversal (AtlasTransversal, atlasTransversalHom, composeAtlasTransversals)
+import AtlasTransversalMap (atlasTransversalMapTransversal)
+import AtlasTransversal.Image.Materialized (mapMaterializedTransversalImage)
+import AtlasTransversal.Image.Payload (TransversalImage (..))
+import Charter.Allocation (chartAtlas)
+import Charter.Data (ChartedDatum)
+import Charter.Lift (chartLiftFor)
+import Charter.Map.Construction (chartMapFor)
+import Charter.Hom.NaturalityRight (chartLiftNaturalityRightForImage)
+import PageElements.Structure (PageElement)
+
+{-@ observedNaturalityRightImage :: value:AtlasMap (AtlasObject sa ss sd)
+      -> sourceAtlas:{Atlas sa ss sd so sf |
+           atlasOwner sourceAtlas == atlasWitnessOwner (atlasMapAtlas value)}
+      -> middleAtlas:Atlas ma ms md mo mf -> targetAtlas:Atlas ta ts td to tf
+      -> first:{AtlasTransversal (AtlasObject sa ss sd) (AtlasObject ma ms md) |
+           CharterWitnessOwned (atlasWitness sourceAtlas) (atlasWitness middleAtlas) first}
+      -> second:{AtlasTransversal (AtlasObject ma ms md) (AtlasObject ta ts td) |
+           CharterWitnessOwned (atlasWitness middleAtlas) (atlasWitness targetAtlas) second}
+      -> backward:ChartMapBackward ma ms md middleAtlas
+      -> inverse:ChartMapLeftInverse ma ms md middleAtlas backward
+      -> source:{PageElement ss object | cellTraceValid sourceAtlas source}
+      -> datum:{sd object | atlasAcceptsDatum sourceAtlas source datum}
+      -> {mapMaterializedTransversalImage sourceAtlas (chartAtlas targetAtlas)
+            (materializeAtlasObjectHom (atlasWitness sourceAtlas)
+              (atlasTransversalHom (atlasTransversalMapTransversal (chartLiftFor value sourceAtlas targetAtlas
+                (composeAtlasTransversals second first))))) (TransversalImage source datum)
+           == mapMaterializedTransversalImage sourceAtlas (chartAtlas targetAtlas)
+                (materializeAtlasObjectHom (atlasWitness sourceAtlas)
+                  (atlasTransversalHom (composeAtlasTransversals
+                    (chartMapFor middleAtlas targetAtlas second backward inverse)
+                    (atlasTransversalMapTransversal (chartLiftFor value sourceAtlas middleAtlas first)))))
+                (TransversalImage source datum)} @-}
+observedNaturalityRightImage :: AtlasMap (AtlasObject sa ss sd)
+  -> Atlas sa ss sd so sf -> Atlas ma ms md mo mf -> Atlas ta ts td to tf
+  -> AtlasTransversal (AtlasObject sa ss sd) (AtlasObject ma ms md)
+  -> AtlasTransversal (AtlasObject ma ms md) (AtlasObject ta ts td)
+  -> (forall cell. PageElement ms cell -> md cell -> Maybe (ChartedDatum ma ms md cell))
+  -> (forall cell. PageElement ms cell -> ChartedDatum ma ms md cell -> ())
+  -> PageElement ss object -> sd object -> ()
+observedNaturalityRightImage = chartLiftNaturalityRightForImage
+"""
+
+CHARTER_HOM_NATURALITY_RIGHT_PUBLIC_GUARDS = {
+    'charter hom naturality right retains the complete composite output': public_observation_guard(
+        CHARTER_HOM_NATURALITY_RIGHT_PUBLIC_SOURCE, 'observedNaturalityRightImage',
+        '== mapMaterializedTransversalImage', '/= mapMaterializedTransversalImage'),
+    'charter hom naturality right requires the actual source map owner': public_observation_guard(
+        CHARTER_HOM_NATURALITY_RIGHT_PUBLIC_SOURCE, 'observedNaturalityRightImage',
+        'atlasOwner sourceAtlas == atlasWitnessOwner (atlasMapAtlas value)', 'True'),
+    'charter hom naturality right requires the first arrow owners': public_observation_guard(
+        CHARTER_HOM_NATURALITY_RIGHT_PUBLIC_SOURCE, 'observedNaturalityRightImage',
+        'CharterWitnessOwned (atlasWitness sourceAtlas) (atlasWitness middleAtlas) first', 'True'),
+    'charter hom naturality right requires the second arrow owners': public_observation_guard(
+        CHARTER_HOM_NATURALITY_RIGHT_PUBLIC_SOURCE, 'observedNaturalityRightImage',
+        'CharterWitnessOwned (atlasWitness middleAtlas) (atlasWitness targetAtlas) second', 'True'),
+    'charter hom naturality right requires an owning occurrence': public_observation_guard(
+        CHARTER_HOM_NATURALITY_RIGHT_PUBLIC_SOURCE, 'observedNaturalityRightImage',
+        'cellTraceValid sourceAtlas source', 'True'),
+    'charter hom naturality right requires admitted source data': public_observation_guard(
+        CHARTER_HOM_NATURALITY_RIGHT_PUBLIC_SOURCE, 'observedNaturalityRightImage',
+        'atlasAcceptsDatum sourceAtlas source datum', 'True'),
+    'charter hom naturality right requires valid map inverse results': public_observation_guard(
+        CHARTER_HOM_NATURALITY_RIGHT_PUBLIC_SOURCE, 'observedNaturalityRightImage',
+        'backward:ChartMapBackward ma ms md middleAtlas', 'backward:(forall cell. PageElement ms cell -> md cell -> Maybe (ChartedDatum ma ms md cell))'),
+    'charter hom naturality right requires the original map inverse law': public_observation_guard(
+        CHARTER_HOM_NATURALITY_RIGHT_PUBLIC_SOURCE, 'observedNaturalityRightImage',
+        'inverse:ChartMapLeftInverse ma ms md middleAtlas backward', 'inverse:(forall cell. PageElement ms cell -> ChartedDatum ma ms md cell -> ())'),
+}
+
+CHARTER_HOM_NATURALITY_LEFT_PUBLIC_SOURCE = r"""
+{-# LANGUAGE CPP #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--ple-local" @-}
+{-@ LIQUID "--higherorder" @-}
+module CharterHomNaturalityLeftPublicGuard where
+import Atlas (Atlas, AtlasObject, atlasOwner, atlasWitness, atlasWitnessOwner, atlasAcceptsDatum)
+import Atlas.Materialization.Index (materializeAtlasObjectHom)
+import AtlasExtent (cellTraceValid)
+import AtlasMap (AtlasMap, atlasMapAtlas)
+import AtlasTransversal (AtlasTransversal, atlasTransversalHom, composeAtlasTransversals)
+import AtlasTransversalMap (AtlasTransversalMap, atlasTransversalMapTransversal)
+import AtlasTransversal.Image.Materialized (mapMaterializedTransversalImage)
+import AtlasTransversal.Image.Payload (TransversalImage (..))
+import Charter.Allocation (chartAtlas)
+import Charter.Lift (chartLiftFor)
+import Charter.Hom.NaturalityLeft (chartLiftNaturalityLeftForImage)
+import PageElements.Structure (PageElement)
+
+{-@ observedNaturalityLeftImage :: sourceMap:AtlasMap (AtlasObject sa ss sd)
+      -> middleMap:AtlasMap (AtlasObject ma ms md)
+      -> sourceAtlas:{Atlas sa ss sd so sf |
+           atlasOwner sourceAtlas == atlasWitnessOwner (atlasMapAtlas sourceMap)}
+      -> middleAtlas:{Atlas ma ms md mo mf |
+           atlasOwner middleAtlas == atlasWitnessOwner (atlasMapAtlas middleMap)}
+      -> targetAtlas:Atlas ta ts td to tf
+      -> before:{AtlasTransversalMap (AtlasObject sa ss sd) (AtlasObject ma ms md) |
+           CharterWitnessOwned (atlasWitness sourceAtlas) (atlasWitness middleAtlas)
+             (atlasTransversalMapTransversal before)}
+      -> arrow:{AtlasTransversal (AtlasObject ma ms md) (AtlasObject ta ts td) |
+           CharterWitnessOwned (atlasWitness middleAtlas) (atlasWitness targetAtlas) arrow}
+      -> source:{PageElement ss object | cellTraceValid sourceAtlas source}
+      -> datum:{sd object | atlasAcceptsDatum sourceAtlas source datum}
+      -> {mapMaterializedTransversalImage sourceAtlas (chartAtlas targetAtlas)
+            (materializeAtlasObjectHom (atlasWitness sourceAtlas)
+              (atlasTransversalHom (atlasTransversalMapTransversal (chartLiftFor sourceMap sourceAtlas targetAtlas
+                (composeAtlasTransversals arrow (atlasTransversalMapTransversal before))))))
+            (TransversalImage source datum)
+           == mapMaterializedTransversalImage sourceAtlas (chartAtlas targetAtlas)
+                (materializeAtlasObjectHom (atlasWitness sourceAtlas)
+                  (atlasTransversalHom (composeAtlasTransversals
+                    (atlasTransversalMapTransversal (chartLiftFor middleMap middleAtlas targetAtlas arrow))
+                    (atlasTransversalMapTransversal before)))) (TransversalImage source datum)} @-}
+observedNaturalityLeftImage :: AtlasMap (AtlasObject sa ss sd) -> AtlasMap (AtlasObject ma ms md)
+  -> Atlas sa ss sd so sf -> Atlas ma ms md mo mf -> Atlas ta ts td to tf
+  -> AtlasTransversalMap (AtlasObject sa ss sd) (AtlasObject ma ms md)
+  -> AtlasTransversal (AtlasObject ma ms md) (AtlasObject ta ts td)
+  -> PageElement ss object -> sd object -> ()
+observedNaturalityLeftImage = chartLiftNaturalityLeftForImage
+"""
+
+CHARTER_HOM_NATURALITY_LEFT_PUBLIC_GUARDS = {
+    'charter hom naturality left retains the complete composite output': public_observation_guard(
+        CHARTER_HOM_NATURALITY_LEFT_PUBLIC_SOURCE, 'observedNaturalityLeftImage',
+        '== mapMaterializedTransversalImage', '/= mapMaterializedTransversalImage'),
+    'charter hom naturality left requires the actual source map owner': public_observation_guard(
+        CHARTER_HOM_NATURALITY_LEFT_PUBLIC_SOURCE, 'observedNaturalityLeftImage',
+        'atlasOwner sourceAtlas == atlasWitnessOwner (atlasMapAtlas sourceMap)', 'True'),
+    'charter hom naturality left requires the actual middle map owner': public_observation_guard(
+        CHARTER_HOM_NATURALITY_LEFT_PUBLIC_SOURCE, 'observedNaturalityLeftImage',
+        'atlasOwner middleAtlas == atlasWitnessOwner (atlasMapAtlas middleMap)', 'True'),
+    'charter hom naturality left requires the preceding map owners': public_observation_guard(
+        CHARTER_HOM_NATURALITY_LEFT_PUBLIC_SOURCE, 'observedNaturalityLeftImage',
+        'CharterWitnessOwned (atlasWitness sourceAtlas) (atlasWitness middleAtlas)\n             (atlasTransversalMapTransversal before)', 'True'),
+    'charter hom naturality left requires the lifted arrow owners': public_observation_guard(
+        CHARTER_HOM_NATURALITY_LEFT_PUBLIC_SOURCE, 'observedNaturalityLeftImage',
+        'CharterWitnessOwned (atlasWitness middleAtlas) (atlasWitness targetAtlas) arrow', 'True'),
+    'charter hom naturality left requires an owning occurrence': public_observation_guard(
+        CHARTER_HOM_NATURALITY_LEFT_PUBLIC_SOURCE, 'observedNaturalityLeftImage',
+        'cellTraceValid sourceAtlas source', 'True'),
+    'charter hom naturality left requires admitted source data': public_observation_guard(
+        CHARTER_HOM_NATURALITY_LEFT_PUBLIC_SOURCE, 'observedNaturalityLeftImage',
+        'atlasAcceptsDatum sourceAtlas source datum', 'True'),
+}
+
+CHARTER_HOM_RIGHT_INVERSE_PUBLIC_SOURCE = r"""
+{-# LANGUAGE CPP #-}
+{-# LANGUAGE RankNTypes #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--ple-local" @-}
+{-@ LIQUID "--higherorder" @-}
+module CharterHomRightInversePublicGuard where
+import Atlas (Atlas, AtlasObject, atlasOwner, atlasWitness, atlasWitnessOwner, atlasAcceptsDatum)
+import Atlas.Construction (ConstructedAtlasScope)
+import Atlas.Materialization.Index (materializeAtlasObjectHom)
+import AtlasExtent (cellTraceValid)
+import AtlasMap (AtlasMap, atlasMapAtlas)
+import AtlasTransversal (atlasTransversalHom)
+import AtlasTransversalMap (AtlasTransversalMap, atlasTransversalMapTransversal)
+import AtlasTransversal.Image.Materialized (mapMaterializedTransversalImage)
+import AtlasTransversal.Image.Payload (TransversalImage (..))
+import Charter.Allocation (chartAtlas)
+import Charter.Data (ChartedDatum)
+import Charter.Lift (chartLiftFor)
+import Charter.Lower (chartLower)
+import Charter.Hom.RightInverse (chartLiftLowerForImage)
+import PageElements.Structure (PageElement)
+
+{-@ observedLiftLowerImage :: value:AtlasMap (AtlasObject sa ss sd)
+      -> sourceAtlas:{Atlas sa ss sd so sf |
+           atlasOwner sourceAtlas == atlasWitnessOwner (atlasMapAtlas value)}
+      -> targetAtlas:Atlas ta ts td to tf
+      -> backward:CounitBackward ta ts td targetAtlas
+      -> inverse:CounitLeftInverse ta ts td targetAtlas backward
+      -> arrow:{AtlasTransversalMap (AtlasObject sa ss sd)
+           (AtlasObject (ConstructedAtlasScope ChartedDatum ta ts td) ts (ChartedDatum ta ts td)) |
+           CharterWitnessOwned (atlasWitness sourceAtlas) (atlasWitness (chartAtlas targetAtlas))
+             (atlasTransversalMapTransversal arrow)}
+      -> source:{PageElement ss object | cellTraceValid sourceAtlas source}
+      -> datum:{sd object | atlasAcceptsDatum sourceAtlas source datum}
+      -> {mapMaterializedTransversalImage sourceAtlas (chartAtlas targetAtlas)
+            (materializeAtlasObjectHom (atlasWitness sourceAtlas)
+              (atlasTransversalHom (atlasTransversalMapTransversal (chartLiftFor value sourceAtlas targetAtlas
+                (chartLower targetAtlas backward inverse arrow))))) (TransversalImage source datum)
+           == mapMaterializedTransversalImage sourceAtlas (chartAtlas targetAtlas)
+                (materializeAtlasObjectHom (atlasWitness sourceAtlas)
+                  (atlasTransversalHom (atlasTransversalMapTransversal arrow))) (TransversalImage source datum)} @-}
+observedLiftLowerImage :: AtlasMap (AtlasObject sa ss sd)
+  -> Atlas sa ss sd so sf -> Atlas ta ts td to tf
+  -> (forall cell. PageElement ts cell -> td cell -> Maybe (ChartedDatum ta ts td cell))
+  -> (forall cell. PageElement ts cell -> ChartedDatum ta ts td cell -> ())
+  -> AtlasTransversalMap (AtlasObject sa ss sd)
+       (AtlasObject (ConstructedAtlasScope ChartedDatum ta ts td) ts (ChartedDatum ta ts td))
+  -> PageElement ss object -> sd object -> ()
+observedLiftLowerImage = chartLiftLowerForImage
+"""
+
+CHARTER_HOM_RIGHT_INVERSE_PUBLIC_GUARDS = {
+    'charter hom right inverse retains the complete cached output': public_observation_guard(
+        CHARTER_HOM_RIGHT_INVERSE_PUBLIC_SOURCE, 'observedLiftLowerImage',
+        '== mapMaterializedTransversalImage', '/= mapMaterializedTransversalImage'),
+    'charter hom right inverse requires the actual source map owner': public_observation_guard(
+        CHARTER_HOM_RIGHT_INVERSE_PUBLIC_SOURCE, 'observedLiftLowerImage',
+        'atlasOwner sourceAtlas == atlasWitnessOwner (atlasMapAtlas value)', 'True'),
+    'charter hom right inverse requires native and coverage ownership': public_observation_guard(
+        CHARTER_HOM_RIGHT_INVERSE_PUBLIC_SOURCE, 'observedLiftLowerImage',
+        'CharterWitnessOwned (atlasWitness sourceAtlas) (atlasWitness (chartAtlas targetAtlas))\n             (atlasTransversalMapTransversal arrow)', 'True'),
+    'charter hom right inverse requires an owning occurrence': public_observation_guard(
+        CHARTER_HOM_RIGHT_INVERSE_PUBLIC_SOURCE, 'observedLiftLowerImage',
+        'cellTraceValid sourceAtlas source', 'True'),
+    'charter hom right inverse requires admitted source data': public_observation_guard(
+        CHARTER_HOM_RIGHT_INVERSE_PUBLIC_SOURCE, 'observedLiftLowerImage',
+        'atlasAcceptsDatum sourceAtlas source datum', 'True'),
+    'charter hom right inverse requires valid counit inverse results': public_observation_guard(
+        CHARTER_HOM_RIGHT_INVERSE_PUBLIC_SOURCE, 'observedLiftLowerImage',
+        'backward:CounitBackward ta ts td targetAtlas', 'backward:(forall cell. PageElement ts cell -> td cell -> Maybe (ChartedDatum ta ts td cell))'),
+    'charter hom right inverse requires the original counit inverse law': public_observation_guard(
+        CHARTER_HOM_RIGHT_INVERSE_PUBLIC_SOURCE, 'observedLiftLowerImage',
+        'inverse:CounitLeftInverse ta ts td targetAtlas backward', 'inverse:(forall cell. PageElement ts cell -> ChartedDatum ta ts td cell -> ())'),
+}
+
+CHARTER_HOM_WITNESS_LEFT_INVERSE_PUBLIC_SOURCE = r"""
+{-# LANGUAGE CPP #-}
+{-# LANGUAGE GADTs #-}
+{-# LANGUAGE RankNTypes #-}
+{-# LANGUAGE TypeFamilies #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--ple-local" @-}
+{-@ LIQUID "--higherorder" @-}
+module CharterHomWitnessLeftInversePublicGuard where
+import Atlas
+  ( Atlas, AtlasObject, AtlasObjectEquality, AtlasWitness, atlasOwner, atlasWitness, atlasWitnessOwner
+  , AtlasObjectAtlasScope, AtlasObjectPaginationScope, AtlasObjectCellData, atlasAcceptsDatum )
+import Atlas.Materialization.Index (materializeAtlasObjectHom)
+import Atlas.Morphism.Index (atlasObjectEquality)
+import AtlasExtent (cellTraceValid)
+import AtlasMap (AtlasMap, atlasMapAtlas)
+import AtlasTransversal (AtlasTransversal, atlasTransversalHom)
+import AtlasTransversal.Index (atlasTransversalFor)
+import AtlasTransversal.Image.Materialized (mapMaterializedTransversalImage)
+import AtlasTransversal.Image.Payload (TransversalImage (..), transversalImageValid)
+import Charter.Data (ChartedCellData)
+import Charter.Lift.Witness (chartHomEquivTo)
+import Charter.Lower (chartHomEquivFrom)
+import Charter.Hom.WitnessLeftInverse (chartHomEquivLeftInverse)
+import PageElements.Structure (PageElement)
+
+{-@ observedPublicLeftInverse :: value:AtlasMap source -> targetWitness:AtlasWitness target
+      -> arrow:{AtlasTransversal source target | CharterWitnessOwned (atlasMapAtlas value) targetWitness arrow}
+      -> sourceEquality:AtlasObjectEquality source (AtlasObjectAtlasScope source)
+           (AtlasObjectPaginationScope source) (AtlasObjectCellData source)
+      -> sourceAtlas:{Atlas (AtlasObjectAtlasScope source) (AtlasObjectPaginationScope source)
+           (AtlasObjectCellData source) so sf | atlasOwner sourceAtlas == atlasWitnessOwner (atlasMapAtlas value)}
+      -> targetEquality:AtlasObjectEquality target (AtlasObjectAtlasScope target)
+           (AtlasObjectPaginationScope target) (AtlasObjectCellData target)
+      -> targetAtlas:{Atlas (AtlasObjectAtlasScope target) (AtlasObjectPaginationScope target)
+           (AtlasObjectCellData target) to tf | atlasOwner targetAtlas == atlasWitnessOwner targetWitness}
+      -> backward:CounitBackward (AtlasObjectAtlasScope target) (AtlasObjectPaginationScope target)
+           (AtlasObjectCellData target) targetAtlas
+      -> inverse:CounitLeftInverse (AtlasObjectAtlasScope target) (AtlasObjectPaginationScope target)
+           (AtlasObjectCellData target) targetAtlas backward
+      -> input:{TransversalImage (AtlasObjectPaginationScope source) (AtlasObjectCellData source) |
+           transversalImageValid sourceAtlas input}
+      -> {mapMaterializedTransversalImage sourceAtlas targetAtlas
+            (materializeAtlasObjectHom (atlasWitness sourceAtlas)
+              (atlasTransversalHom (atlasTransversalFor sourceEquality atlasObjectEquality
+                (chartHomEquivFrom targetAtlas backward inverse (chartHomEquivTo value targetWitness arrow))))) input
+           == mapMaterializedTransversalImage sourceAtlas targetAtlas
+                (materializeAtlasObjectHom (atlasWitness sourceAtlas)
+                  (atlasTransversalHom (atlasTransversalFor sourceEquality targetEquality arrow))) input} @-}
+observedPublicLeftInverse :: AtlasMap source -> AtlasWitness target -> AtlasTransversal source target
+  -> AtlasObjectEquality source (AtlasObjectAtlasScope source)
+       (AtlasObjectPaginationScope source) (AtlasObjectCellData source)
+  -> Atlas (AtlasObjectAtlasScope source) (AtlasObjectPaginationScope source) (AtlasObjectCellData source) so sf
+  -> AtlasObjectEquality target (AtlasObjectAtlasScope target)
+       (AtlasObjectPaginationScope target) (AtlasObjectCellData target)
+  -> Atlas (AtlasObjectAtlasScope target) (AtlasObjectPaginationScope target) (AtlasObjectCellData target) to tf
+  -> (forall cell. PageElement (AtlasObjectPaginationScope target) cell
+        -> AtlasObjectCellData target cell -> Maybe (ChartedCellData target cell))
+  -> (forall cell. PageElement (AtlasObjectPaginationScope target) cell -> ChartedCellData target cell -> ())
+  -> TransversalImage (AtlasObjectPaginationScope source) (AtlasObjectCellData source) -> ()
+observedPublicLeftInverse = chartHomEquivLeftInverse
+"""
+
+CHARTER_HOM_WITNESS_LEFT_INVERSE_PUBLIC_GUARDS = {
+    'charter hom witnessed left inverse retains the complete original output': public_observation_guard(
+        CHARTER_HOM_WITNESS_LEFT_INVERSE_PUBLIC_SOURCE, 'observedPublicLeftInverse',
+        '== mapMaterializedTransversalImage', '/= mapMaterializedTransversalImage'),
+    'charter hom witnessed left inverse requires the actual source map owner': public_observation_guard(
+        CHARTER_HOM_WITNESS_LEFT_INVERSE_PUBLIC_SOURCE, 'observedPublicLeftInverse',
+        'atlasOwner sourceAtlas == atlasWitnessOwner (atlasMapAtlas value)', 'True'),
+    'charter hom witnessed left inverse requires the actual target owner': public_observation_guard(
+        CHARTER_HOM_WITNESS_LEFT_INVERSE_PUBLIC_SOURCE, 'observedPublicLeftInverse',
+        'atlasOwner targetAtlas == atlasWitnessOwner targetWitness', 'True'),
+    'charter hom witnessed left inverse requires native and coverage ownership': public_observation_guard(
+        CHARTER_HOM_WITNESS_LEFT_INVERSE_PUBLIC_SOURCE, 'observedPublicLeftInverse',
+        'CharterWitnessOwned (atlasMapAtlas value) targetWitness arrow', 'True'),
+    'charter hom witnessed left inverse requires an owning admitted input': public_observation_guard(
+        CHARTER_HOM_WITNESS_LEFT_INVERSE_PUBLIC_SOURCE, 'observedPublicLeftInverse',
+        'transversalImageValid sourceAtlas input', 'True'),
+    'charter hom witnessed left inverse requires valid counit inverse results': public_observation_guard(
+        CHARTER_HOM_WITNESS_LEFT_INVERSE_PUBLIC_SOURCE, 'observedPublicLeftInverse',
+        'backward:CounitBackward (AtlasObjectAtlasScope target) (AtlasObjectPaginationScope target)\n           (AtlasObjectCellData target) targetAtlas', 'backward:(forall cell. PageElement (AtlasObjectPaginationScope target) cell -> AtlasObjectCellData target cell -> Maybe (ChartedCellData target cell))'),
+    'charter hom witnessed left inverse requires the original counit inverse law': public_observation_guard(
+        CHARTER_HOM_WITNESS_LEFT_INVERSE_PUBLIC_SOURCE, 'observedPublicLeftInverse',
+        'inverse:CounitLeftInverse (AtlasObjectAtlasScope target) (AtlasObjectPaginationScope target)\n           (AtlasObjectCellData target) targetAtlas backward', 'inverse:(forall cell. PageElement (AtlasObjectPaginationScope target) cell -> ChartedCellData target cell -> ())'),
+}
+
+CHARTER_HOM_LEFT_INVERSE_PUBLIC_SOURCE = r"""
+{-# LANGUAGE CPP #-}
+{-# LANGUAGE RankNTypes #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--ple-local" @-}
+{-@ LIQUID "--higherorder" @-}
+module CharterHomLeftInversePublicGuard where
+import Atlas (Atlas, AtlasObject, atlasOwner, atlasWitness, atlasWitnessOwner, atlasAcceptsDatum)
+import Atlas.Materialization.Index (materializeAtlasObjectHom)
+import AtlasExtent (cellTraceValid)
+import AtlasMap (AtlasMap, atlasMapAtlas)
+import AtlasTransversal (AtlasTransversal, atlasTransversalHom)
+import AtlasTransversal.Image.Materialized (mapMaterializedTransversalImage)
+import AtlasTransversal.Image.Payload (TransversalImage (..))
+import Charter.Data (ChartedDatum)
+import Charter.Lift (chartLiftFor)
+import Charter.Lower (chartLower)
+import Charter.Hom.LeftInverse (chartLowerLiftForImage)
+import PageElements.Structure (PageElement)
+
+{-@ observedLowerLiftImage :: value:AtlasMap (AtlasObject sa ss sd)
+      -> sourceAtlas:{Atlas sa ss sd so sf |
+           atlasOwner sourceAtlas == atlasWitnessOwner (atlasMapAtlas value)}
+      -> targetAtlas:Atlas ta ts td to tf
+      -> arrow:{AtlasTransversal (AtlasObject sa ss sd) (AtlasObject ta ts td) |
+           CharterWitnessOwned (atlasWitness sourceAtlas) (atlasWitness targetAtlas) arrow}
+      -> backward:CounitBackward ta ts td targetAtlas
+      -> inverse:CounitLeftInverse ta ts td targetAtlas backward
+      -> source:{PageElement ss object | cellTraceValid sourceAtlas source}
+      -> datum:{sd object | atlasAcceptsDatum sourceAtlas source datum}
+      -> {mapMaterializedTransversalImage sourceAtlas targetAtlas
+            (materializeAtlasObjectHom (atlasWitness sourceAtlas)
+              (atlasTransversalHom (chartLower targetAtlas backward inverse
+                (chartLiftFor value sourceAtlas targetAtlas arrow)))) (TransversalImage source datum)
+           == mapMaterializedTransversalImage sourceAtlas targetAtlas
+                (materializeAtlasObjectHom (atlasWitness sourceAtlas) (atlasTransversalHom arrow))
+                (TransversalImage source datum)} @-}
+observedLowerLiftImage :: AtlasMap (AtlasObject sa ss sd)
+  -> Atlas sa ss sd so sf -> Atlas ta ts td to tf
+  -> AtlasTransversal (AtlasObject sa ss sd) (AtlasObject ta ts td)
+  -> (forall cell. PageElement ts cell -> td cell -> Maybe (ChartedDatum ta ts td cell))
+  -> (forall cell. PageElement ts cell -> ChartedDatum ta ts td cell -> ())
+  -> PageElement ss object -> sd object -> ()
+observedLowerLiftImage = chartLowerLiftForImage
+"""
+
+CHARTER_HOM_LEFT_INVERSE_PUBLIC_GUARDS = {
+    'charter hom left inverse retains the complete original output': public_observation_guard(
+        CHARTER_HOM_LEFT_INVERSE_PUBLIC_SOURCE, 'observedLowerLiftImage',
+        '== mapMaterializedTransversalImage', '/= mapMaterializedTransversalImage'),
+    'charter hom left inverse requires the actual source map owner': public_observation_guard(
+        CHARTER_HOM_LEFT_INVERSE_PUBLIC_SOURCE, 'observedLowerLiftImage',
+        'atlasOwner sourceAtlas == atlasWitnessOwner (atlasMapAtlas value)', 'True'),
+    'charter hom left inverse requires native and coverage ownership': public_observation_guard(
+        CHARTER_HOM_LEFT_INVERSE_PUBLIC_SOURCE, 'observedLowerLiftImage',
+        'CharterWitnessOwned (atlasWitness sourceAtlas) (atlasWitness targetAtlas) arrow', 'True'),
+    'charter hom left inverse requires an owning occurrence': public_observation_guard(
+        CHARTER_HOM_LEFT_INVERSE_PUBLIC_SOURCE, 'observedLowerLiftImage',
+        'cellTraceValid sourceAtlas source', 'True'),
+    'charter hom left inverse requires admitted source data': public_observation_guard(
+        CHARTER_HOM_LEFT_INVERSE_PUBLIC_SOURCE, 'observedLowerLiftImage',
+        'atlasAcceptsDatum sourceAtlas source datum', 'True'),
+    'charter hom left inverse requires valid counit inverse results': public_observation_guard(
+        CHARTER_HOM_LEFT_INVERSE_PUBLIC_SOURCE, 'observedLowerLiftImage',
+        'backward:CounitBackward ta ts td targetAtlas', 'backward:(forall cell. PageElement ts cell -> td cell -> Maybe (ChartedDatum ta ts td cell))'),
+    'charter hom left inverse requires the original counit inverse law': public_observation_guard(
+        CHARTER_HOM_LEFT_INVERSE_PUBLIC_SOURCE, 'observedLowerLiftImage',
+        'inverse:CounitLeftInverse ta ts td targetAtlas backward', 'inverse:(forall cell. PageElement ts cell -> ChartedDatum ta ts td cell -> ())'),
 }
 
 CHARTER_LOWER_OUTPUT_PUBLIC_SOURCE = r"""
@@ -20424,6 +20898,7 @@ def run(pattern=None, interface_dir=None, batch_size=8, dry_run=False, build_dir
         check_group(CHARTER_LIFT_INVERSE_PUBLIC_SOURCE, CHARTER_LIFT_INVERSE_PUBLIC_GUARDS)
         check_group(CHARTER_LIFT_WITNESS_PUBLIC_SOURCE, CHARTER_LIFT_WITNESS_PUBLIC_GUARDS)
         check_group(CHARTER_LIFT_WITNESS_OBSERVATION_PUBLIC_SOURCE, CHARTER_LIFT_WITNESS_OBSERVATION_PUBLIC_GUARDS)
+        check_group(CHARTER_LIFT_WITNESS_OUTPUT_PUBLIC_SOURCE, CHARTER_LIFT_WITNESS_OUTPUT_PUBLIC_GUARDS)
         check_group(CHARTER_LIFT_WITNESS_CONSTRUCTION_PUBLIC_SOURCE, CHARTER_LIFT_WITNESS_CONSTRUCTION_PUBLIC_GUARDS)
         check_group(CHARTER_IMAGE_COVERAGE_PUBLIC_SOURCE, CHARTER_IMAGE_COVERAGE_PUBLIC_GUARDS)
         check_group(CHARTER_ORDERED_COVERAGE_PUBLIC_SOURCE, CHARTER_ORDERED_COVERAGE_PUBLIC_GUARDS)
@@ -20481,6 +20956,11 @@ def run(pattern=None, interface_dir=None, batch_size=8, dry_run=False, build_dir
         check_group(TRANSVERSAL_IMAGE_NORMALIZATION_PUBLIC_SOURCE, TRANSVERSAL_IMAGE_NORMALIZATION_PUBLIC_GUARDS)
         check_group(CHARTER_COUNIT_ASSEMBLY_PUBLIC_SOURCE, CHARTER_COUNIT_ASSEMBLY_PUBLIC_GUARDS)
         check_group(CHARTER_COUNIT_OBSERVATION_PUBLIC_SOURCE, CHARTER_COUNIT_OBSERVATION_PUBLIC_GUARDS)
+        check_group(CHARTER_HOM_NATURALITY_RIGHT_PUBLIC_SOURCE, CHARTER_HOM_NATURALITY_RIGHT_PUBLIC_GUARDS)
+        check_group(CHARTER_HOM_NATURALITY_LEFT_PUBLIC_SOURCE, CHARTER_HOM_NATURALITY_LEFT_PUBLIC_GUARDS)
+        check_group(CHARTER_HOM_RIGHT_INVERSE_PUBLIC_SOURCE, CHARTER_HOM_RIGHT_INVERSE_PUBLIC_GUARDS)
+        check_group(CHARTER_HOM_LEFT_INVERSE_PUBLIC_SOURCE, CHARTER_HOM_LEFT_INVERSE_PUBLIC_GUARDS)
+        check_group(CHARTER_HOM_WITNESS_LEFT_INVERSE_PUBLIC_SOURCE, CHARTER_HOM_WITNESS_LEFT_INVERSE_PUBLIC_GUARDS)
         check_group(CHARTER_LOWER_OUTPUT_PUBLIC_SOURCE, CHARTER_LOWER_OUTPUT_PUBLIC_GUARDS)
         check_group(CHARTER_LOWER_PUBLIC_SOURCE, CHARTER_LOWER_PUBLIC_GUARDS)
         check_group(CHARTER_COUNIT_NORMALIZED_PUBLIC_SOURCE, CHARTER_COUNIT_NORMALIZED_PUBLIC_GUARDS)

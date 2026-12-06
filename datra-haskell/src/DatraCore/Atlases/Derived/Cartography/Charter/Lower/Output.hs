@@ -50,6 +50,8 @@ chartLowerForgets :: Atlas sa ss sd so sf -> Atlas ta ts td to tf
        (AtlasObject (ConstructedAtlasScope ChartedDatum ta ts td) ts (ChartedDatum ta ts td))
   -> TransversalImage ss sd -> ()
 chartLowerForgets sourceAtlas targetAtlas backward leftInverse arrow input =
+  chartAtlas targetAtlas `seq`
+  atlasWitness sourceAtlas `seq` atlasWitness (chartAtlas targetAtlas) `seq`
   chartLowerResultForgets sourceAtlas targetAtlas backward leftInverse
     (atlasTransversalMapTransversal arrow) (chartLower targetAtlas backward leftInverse arrow) input
 

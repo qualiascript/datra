@@ -27,6 +27,7 @@ import PageElements.Structure (PageElement)
 -- ALIGN: CHARTER-LOWER-ASSEMBLY.
 -- ALIGN: CHARTER-LOWER-INTERPRETATION.
 -- ALIGN: CHARTER-LOWER-FULL-SUBCATEGORY.
+{-@ opaque-reflect chartLower @-}
 {-@ chartLower :: owner:Atlas a s d o f
       -> backward:CounitBackward a s d owner
       -> leftInverse:CounitLeftInverse a s d owner backward
@@ -69,6 +70,7 @@ chartLower owner backward leftInverse arrow =
 -- | The inverse direction retains the entire executable composite, including
 -- its inverse callbacks and the independently stored coverage action.
 -- ALIGN: CHARTER-HOM-EQUIV-FROM.
+{-@ opaque-reflect chartHomEquivFrom @-}
 {-@ chartHomEquivFrom :: owner:Atlas a s d o f
       -> backward:CounitBackward a s d owner
       -> leftInverse:CounitLeftInverse a s d owner backward

@@ -707,6 +707,29 @@ class DependencyBoundaries(unittest.TestCase):
         for outer in ("Charter.Map.Construction", "Charter.Unit.Output", "Charter.Lift",
                       "Charter.Functor.Composition", "Charter.Internal"):
             self.assertNotIn(outer, lower_output)
+        left_inverse = driver.dependency_order(modules, ["Charter.Hom.LeftInverse"])
+        for boundary in ("Charter.Lift.Output", "Charter.Lower.Output"):
+            self.assertIn(boundary, left_inverse)
+        for outer in ("Charter.Lift.Witness", "Charter.Functor.Composition", "Charter.Internal"):
+            self.assertNotIn(outer, left_inverse)
+        right_inverse = driver.dependency_order(modules, ["Charter.Hom.RightInverse"])
+        for boundary in ("Charter.Lift.Output", "Charter.Lower.Output", "Charter.Image.Equality"):
+            self.assertIn(boundary, right_inverse)
+        for outer in ("Charter.Hom.LeftInverse", "Charter.Lift.Witness",
+                      "Charter.Functor.Composition", "Charter.Internal"):
+            self.assertNotIn(outer, right_inverse)
+        naturality_left = driver.dependency_order(modules, ["Charter.Hom.NaturalityLeft"])
+        for boundary in ("Charter.Lift.Output", "Charter.Image.Composition", "Charter.Image.Equality"):
+            self.assertIn(boundary, naturality_left)
+        for outer in ("Charter.Lower", "Charter.Hom.LeftInverse", "Charter.Hom.RightInverse",
+                      "Charter.Functor.Composition", "Charter.Internal"):
+            self.assertNotIn(outer, naturality_left)
+        naturality_right = driver.dependency_order(modules, ["Charter.Hom.NaturalityRight"])
+        for boundary in ("Charter.Lift.Output", "Charter.Map.Forget", "Charter.Image.Composition"):
+            self.assertIn(boundary, naturality_right)
+        for outer in ("Charter.Lower", "Charter.Hom.LeftInverse", "Charter.Hom.RightInverse",
+                      "Charter.Hom.NaturalityLeft", "Charter.Functor.Composition", "Charter.Internal"):
+            self.assertNotIn(outer, naturality_right)
         for boundary in ("Charter.Map.Observation", "Charter.Map.Morphism", "Charter.Map.Image.Forget"):
             self.assertIn(boundary, map_forget)
         for outer in ("Charter.Lift", "Charter.Lift.Witness", "Charter.Unit.Transversal",
@@ -818,6 +841,25 @@ class DependencyBoundaries(unittest.TestCase):
         for heavy in ("Charter.Coverage", "Charter.Internal", "AtlasTransversal.Internal",
                       "StableAtlasTransversal.Internal"):
             self.assertNotIn(heavy, action)
+
+    def test_public_hom_left_inverse_reuses_only_its_raw_law_and_witness_bridge(self):
+        modules = driver.source_modules()
+        closure = driver.dependency_order(modules, ["Charter.Hom.WitnessLeftInverse"])
+        for required in ("Charter.Hom.LeftInverse", "Charter.Lift.WitnessObservation", "Charter.Lower"):
+            self.assertIn(required, closure)
+        for unrelated in ("Charter.Hom.RightInverse", "Charter.Hom.NaturalityLeft",
+                          "Charter.Hom.NaturalityRight", "Charter.Lift.WitnessOutput", "Charter.Internal"):
+            self.assertNotIn(unrelated, closure)
+
+    def test_witnessed_lift_output_reuses_raw_proof_without_outer_hom_laws(self):
+        modules = driver.source_modules()
+        closure = driver.dependency_order(modules, ["Charter.Lift.WitnessOutput"])
+        for required in ("Charter.Lift.Output", "Charter.Lift.WitnessObservation", "AtlasTransversal.Index"):
+            self.assertIn(required, closure)
+        for unrelated in ("Charter.Lower", "Charter.Hom.LeftInverse", "Charter.Hom.RightInverse",
+                          "Charter.Hom.NaturalityLeft", "Charter.Hom.NaturalityRight",
+                          "Charter.Internal", "Charter.Functor.Composition"):
+            self.assertNotIn(unrelated, closure)
 
     def test_unit_checks_keep_coverage_and_assembly_separate(self):
         modules = driver.source_modules()

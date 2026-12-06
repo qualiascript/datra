@@ -69,6 +69,7 @@ chartLiftAt :: AtlasMap source -> AtlasWitness target
 chartLiftAt _ _ AtlasObjectEquality AtlasObjectEquality constructed = atlasTransversalMap constructed
 
 -- ALIGN: CHARTER-HOM-EQUIV-TO.
+{-@ opaque-reflect chartHomEquivTo @-}
 {-@ chartHomEquivTo :: value:AtlasMap source -> targetWitness:AtlasWitness target
       -> arrow:{AtlasTransversal source target |
            CharterWitnessOwned (atlasMapAtlas value) targetWitness arrow}
