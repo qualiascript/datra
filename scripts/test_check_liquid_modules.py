@@ -842,6 +842,66 @@ class DependencyBoundaries(unittest.TestCase):
                       "StableAtlasTransversal.Internal"):
             self.assertNotIn(heavy, action)
 
+    def test_target_index_restoration_keeps_composition_and_charter_out(self):
+        modules = driver.source_modules()
+        closure = driver.dependency_order(modules, ["AtlasTransversal.Index.Target"])
+        self.assertIn("AtlasTransversal.Index", closure)
+        for unrelated in ("AtlasTransversal.Index.Laws", "Charter.Lower", "Charter.Lift",
+                          "Charter.Internal"):
+            self.assertNotIn(unrelated, closure)
+
+    def test_public_lower_observation_does_not_pull_in_lift_or_hom_laws(self):
+        modules = driver.source_modules()
+        closure = driver.dependency_order(modules, ["Charter.Lower.WitnessObservation"])
+        for required in ("AtlasTransversal.Index.Target", "Charter.Lower", "Charter.Image.Composition"):
+            self.assertIn(required, closure)
+        for unrelated in ("Charter.Lift", "Charter.Hom.LeftInverse", "Charter.Hom.RightInverse",
+                          "Charter.Hom.NaturalityLeft", "Charter.Hom.NaturalityRight", "Charter.Internal"):
+            self.assertNotIn(unrelated, closure)
+
+    def test_public_hom_right_inverse_reuses_only_its_raw_law_and_witness_bridges(self):
+        modules = driver.source_modules()
+        closure = driver.dependency_order(modules, ["Charter.Hom.WitnessRightInverse"])
+        for required in ("Charter.Hom.RightInverse", "Charter.Lift.WitnessObservation",
+                         "Charter.Lower.WitnessObservation", "AtlasTransversal.Index.Target"):
+            self.assertIn(required, closure)
+        for unrelated in ("Charter.Hom.LeftInverse", "Charter.Hom.WitnessLeftInverse",
+                          "Charter.Hom.NaturalityLeft", "Charter.Hom.NaturalityRight",
+                          "Charter.Lift.WitnessOutput", "Charter.Internal"):
+            self.assertNotIn(unrelated, closure)
+
+    def test_public_source_naturality_keeps_inverse_and_target_laws_out(self):
+        modules = driver.source_modules()
+        closure = driver.dependency_order(modules, ["Charter.Hom.WitnessNaturalityLeft"])
+        for required in ("Charter.Hom.NaturalityLeft", "Charter.Lift.WitnessObservation",
+                         "AtlasTransversal.Index.Laws", "Charter.Image.Composition"):
+            self.assertIn(required, closure)
+        for unrelated in ("Charter.Lower", "Charter.Hom.LeftInverse", "Charter.Hom.RightInverse",
+                          "Charter.Hom.WitnessRightInverse", "Charter.Hom.NaturalityRight",
+                          "Charter.Internal"):
+            self.assertNotIn(unrelated, closure)
+
+    def test_public_target_naturality_keeps_source_and_inverse_laws_out(self):
+        modules = driver.source_modules()
+        closure = driver.dependency_order(modules, ["Charter.Hom.WitnessNaturalityRight"])
+        for required in ("Charter.Hom.NaturalityRight", "Charter.Lift.WitnessObservation",
+                         "Charter.Map.WitnessObservation", "Charter.Map.WitnessDomain",
+                         "AtlasTransversal.Index.Laws"):
+            self.assertIn(required, closure)
+        for unrelated in ("Charter.Lower", "Charter.Hom.LeftInverse", "Charter.Hom.RightInverse",
+                          "Charter.Hom.NaturalityLeft", "Charter.Hom.WitnessNaturalityLeft",
+                          "Charter.Internal"):
+            self.assertNotIn(unrelated, closure)
+
+    def test_charter_adjunction_assembles_public_laws_without_the_outer_facade(self):
+        modules = driver.source_modules()
+        closure = driver.dependency_order(modules, ["Charter.Adjunction"])
+        for required in ("Charter.Hom.WitnessLeftInverse", "Charter.Hom.WitnessRightInverse",
+                         "Charter.Hom.WitnessNaturalityLeft", "Charter.Hom.WitnessNaturalityRight"):
+            self.assertIn(required, closure)
+        for unrelated in ("Charter.Internal", "StableAtlasTransversal.Internal", "DominionInclusion.Internal"):
+            self.assertNotIn(unrelated, closure)
+
     def test_public_hom_left_inverse_reuses_only_its_raw_law_and_witness_bridge(self):
         modules = driver.source_modules()
         closure = driver.dependency_order(modules, ["Charter.Hom.WitnessLeftInverse"])

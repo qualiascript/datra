@@ -130,11 +130,16 @@ library
         Charter.Counit.Observation
         Charter.Lower
         Charter.Lower.Output
+        Charter.Lower.WitnessObservation
         Charter.Hom.LeftInverse
         Charter.Hom.RightInverse
         Charter.Hom.WitnessLeftInverse
+        Charter.Hom.WitnessRightInverse
         Charter.Hom.NaturalityLeft
+        Charter.Hom.WitnessNaturalityLeft
         Charter.Hom.NaturalityRight
+        Charter.Hom.WitnessNaturalityRight
+        Charter.Adjunction
         Charter.Unit.Component
         Charter.Unit.Action
         Charter.Unit.Ordered
@@ -285,6 +290,7 @@ library
         RankedDominionAtlas.Coalition
         AtlasTransversal
         AtlasTransversal.Index
+        AtlasTransversal.Index.Target
         AtlasTransversal.Index.Laws
         AtlasTransversal.Image
         AtlasTransversal.Image.Action

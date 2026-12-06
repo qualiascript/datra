@@ -35,6 +35,11 @@ module Charter
   , chartHomEquivRightInverse
   , chartHomEquivNaturalityLeft
   , chartHomEquivNaturalityRight
+  , CartographyAdjunction
+  , cartographyLeftInverseLaw
+  , cartographyRightInverseLaw
+  , cartographyNaturalityLeftLaw
+  , cartographyNaturalityRightLaw
   , cartographyAdjunction
   , cartographyLemma
   ) where

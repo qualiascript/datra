@@ -270,7 +270,6 @@ theorem cachedLiftFor_lower_hom {X Y : Atlas} (value : AtlasMap X)
 
 /-- Lowering the returned lift through the actual cached counit recovers the
 whole original semantic transversal, for any certified counit inverse. -/
--- ALIGN: CHARTER-HOM-LEFT-INVERSE-FULL.
 theorem cachedLiftForSemantics_lower {X Y : Atlas} (value : AtlasMap X)
     (arrow : Atlas.Transversal X Y) (native : Atlas.OwnedTransposalSyntax.Syntax X Y)
     (nativeAgrees) (nativeOrder) (forward) (forwardMatches)
@@ -287,7 +286,6 @@ theorem cachedLiftForSemantics_lower {X Y : Atlas} (value : AtlasMap X)
 
 /-- Lift after the actual checked lowering construction returns the original
 cached arrow under the full semantic interpretation. -/
--- ALIGN: CHARTER-HOM-RIGHT-INVERSE-FULL.
 theorem cachedLiftFor_lower {X Y : Atlas} (value : AtlasMap X)
     (backward : (source : Y.Element) → Y.cellData source.val.cell →
       Option (IndexedCachedCellData Y source.val.cell))
@@ -396,7 +394,6 @@ theorem cachedLiftFor_naturality_right {X Y Z : Atlas} (value : AtlasMap X)
 
 /-- Source-side naturality for the interpreted covered constructions. Each
 native action agrees with the Hom retained by its own returned lift. -/
--- ALIGN: CHARTER-HOM-NATURALITY-LEFT-FULL.
 theorem cachedLiftForSemantics_naturality_left {A X Y : Atlas}
     (sourceMap : AtlasMap A) (middleMap : AtlasMap X)
     (before : Atlas.Transversal A X) (arrow : Atlas.Transversal X Y)
@@ -414,7 +411,6 @@ theorem cachedLiftForSemantics_naturality_left {A X Y : Atlas}
 /-- Target-side naturality uses the full returned covered map. The native
 agreement premises identify each executable action with its retained Hom;
 the original partial-inverse callbacks remain governed by their retention laws. -/
--- ALIGN: CHARTER-HOM-NATURALITY-RIGHT-FULL.
 theorem cachedLiftForSemantics_naturality_right {X Y Z : Atlas} (value : AtlasMap X)
     (first : Atlas.Transversal X Y) (second : Atlas.Transversal Y Z)
     (native : Atlas.OwnedTransposalSyntax.Syntax X Y)

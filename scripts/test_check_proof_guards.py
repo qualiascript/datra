@@ -104,6 +104,15 @@ class BatchedGuardTests(unittest.TestCase):
             (guards.CHARTER_HOM_RIGHT_INVERSE_PUBLIC_SOURCE, guards.CHARTER_HOM_RIGHT_INVERSE_PUBLIC_GUARDS),
             (guards.CHARTER_HOM_NATURALITY_LEFT_PUBLIC_SOURCE, guards.CHARTER_HOM_NATURALITY_LEFT_PUBLIC_GUARDS),
             (guards.CHARTER_HOM_WITNESS_LEFT_INVERSE_PUBLIC_SOURCE, guards.CHARTER_HOM_WITNESS_LEFT_INVERSE_PUBLIC_GUARDS),
+            (guards.TRANSVERSAL_TARGET_INDEX_PUBLIC_SOURCE, guards.TRANSVERSAL_TARGET_INDEX_PUBLIC_GUARDS),
+            (guards.CHARTER_LOWER_WITNESS_OBSERVATION_PUBLIC_SOURCE, guards.CHARTER_LOWER_WITNESS_OBSERVATION_PUBLIC_GUARDS),
+            (guards.CHARTER_HOM_WITNESS_RIGHT_INVERSE_PUBLIC_SOURCE, guards.CHARTER_HOM_WITNESS_RIGHT_INVERSE_PUBLIC_GUARDS),
+            (guards.CHARTER_HOM_WITNESS_NATURALITY_LEFT_PUBLIC_SOURCE, guards.CHARTER_HOM_WITNESS_NATURALITY_LEFT_PUBLIC_GUARDS),
+            (guards.CHARTER_HOM_WITNESS_NATURALITY_RIGHT_PUBLIC_SOURCE, guards.CHARTER_HOM_WITNESS_NATURALITY_RIGHT_PUBLIC_GUARDS),
+            (guards.CHARTER_ADJUNCTION_LEFT_INVERSE_PUBLIC_SOURCE, guards.CHARTER_ADJUNCTION_LEFT_INVERSE_PUBLIC_GUARDS),
+            (guards.CHARTER_ADJUNCTION_RIGHT_INVERSE_PUBLIC_SOURCE, guards.CHARTER_ADJUNCTION_RIGHT_INVERSE_PUBLIC_GUARDS),
+            (guards.CHARTER_ADJUNCTION_NATURALITY_LEFT_PUBLIC_SOURCE, guards.CHARTER_ADJUNCTION_NATURALITY_LEFT_PUBLIC_GUARDS),
+            (guards.CHARTER_ADJUNCTION_NATURALITY_RIGHT_PUBLIC_SOURCE, guards.CHARTER_ADJUNCTION_NATURALITY_RIGHT_PUBLIC_GUARDS),
             (guards.CHARTER_LIFT_WITNESS_OUTPUT_PUBLIC_SOURCE, guards.CHARTER_LIFT_WITNESS_OUTPUT_PUBLIC_GUARDS),
             (guards.CHARTER_HOM_NATURALITY_RIGHT_PUBLIC_SOURCE, guards.CHARTER_HOM_NATURALITY_RIGHT_PUBLIC_GUARDS),
         ):
@@ -112,6 +121,36 @@ class BatchedGuardTests(unittest.TestCase):
                 self.assertEqual(len(batches), 1)
                 self.assertTrue(batches[0][0])
                 self.assertEqual(len(batches[0][1]), len(cases))
+
+    def test_adjunction_clients_use_the_exported_refined_methods(self):
+        for suffix, function, method in (
+            ("LEFT_INVERSE", "chartHomEquivLeftInverse", "cartographyLeftInverseLaw"),
+            ("RIGHT_INVERSE", "chartHomEquivRightInverse", "cartographyRightInverseLaw"),
+            ("NATURALITY_LEFT", "chartHomEquivNaturalityLeft", "cartographyNaturalityLeftLaw"),
+            ("NATURALITY_RIGHT", "chartHomEquivNaturalityRight", "cartographyNaturalityRightLaw"),
+        ):
+            with self.subTest(method=method):
+                source = getattr(guards, f"CHARTER_ADJUNCTION_{suffix}_PUBLIC_SOURCE")
+                cases = getattr(guards, f"CHARTER_ADJUNCTION_{suffix}_PUBLIC_GUARDS")
+                call = f"= {method} cartographyAdjunction"
+                self.assertIn(f"import Charter.Adjunction (cartographyAdjunction, {method})", source)
+                self.assertIn(call, source)
+                self.assertNotIn(f"= {function}", source)
+                for case in cases.values():
+                    self.assertIn(call, case)
+                    self.assertNotIn(f"= {function}", case)
+
+    def test_adjunction_shared_closure_keeps_all_four_positive_methods(self):
+        source = guards.CHARTER_ADJUNCTION_PUBLIC_SOURCE
+        self.assertEqual(source.count("module CharterAdjunctionPublicGuard where"), 1)
+        self.assertIn("import Charter (cartographyAdjunction,", source)
+        for method in ("observedPublicLeftInverse", "observedPublicRightInverse",
+                       "observedPublicNaturalityLeft", "observedPublicNaturalityRight"):
+            self.assertIn(f"{{-@ {method} ::", source)
+        cases = list(guards.CHARTER_ADJUNCTION_PUBLIC_GUARDS.items())
+        self.assertEqual(len(cases), 30)
+        batches = guard_batches(source, cases, 16)
+        self.assertEqual([(batch, len(items)) for batch, items in batches], [(True, 16), (True, 14)])
 
     def test_result_delegation_preserves_the_mutated_signature(self):
         source = """
