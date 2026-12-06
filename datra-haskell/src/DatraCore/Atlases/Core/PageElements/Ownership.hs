@@ -15,17 +15,21 @@ module PageElements.Ownership
   , withIndexedPageElement
   , withOriginPageElement
   , normalizeOwnedPageElement
+  , ownedPageElementSingleton
   ) where
 
 import DatraOrdinal (Ordinal)
+import Folio (folioLength)
 import Numeric.Natural (Natural)
 import PageElements
   ( PageElements, PageElementDomain, PageElementIndex, pageElementsFolio
   , pageElementDomain, pageElementDomainContains, pageElementDomainFinalPage
-  , pageElementDomainTraceLimit, pageElementIndex, pageElement, originPageElement
+  , pageElementDomainTraceLimit, pageElementDomainOrigin, pageElementIndex, pageElement, originPageElement
   , withPageElement, folioTraceLookup, traceLookupPresent )
 import PageElements.Internal (pageElementDomainNormalizeValid)
-import PageElements.Structure (PageElement, SomePageElement (..), normalizePageElementAt)
+import PageElements.Structure
+  (PageElement, SomePageElement (..), normalizePageElementAt, normalizeSomePageElementAt,
+   normalizePageElementIdempotentAt)
 
 {-@ embed Natural as int @-}
 {-@ opaque-reflect pageElementIndex @-}
@@ -38,7 +42,12 @@ type role OwnedPageElement nominal nominal
 {-@ data OwnedPageElement scope object = OwnedPageElement
       { storedOwnedDomain :: PageElementDomain scope
       , storedOwnedElement :: {source:PageElement scope object |
-           pageElementDomainContains storedOwnedDomain source}
+           pageElementDomainContains storedOwnedDomain source
+           && (pageElementDomainFinalPage storedOwnedDomain == 0 =>
+                SomePageElement (normalizePageElementAt
+                  (pageElementDomainFinalPage storedOwnedDomain)
+                  (pageElementDomainTraceLimit storedOwnedDomain) source)
+                    == pageElementDomainOrigin storedOwnedDomain)}
       } @-}
 data OwnedPageElement scope object = OwnedPageElement
   { storedOwnedDomain :: PageElementDomain scope
@@ -73,10 +82,12 @@ withIndexedPageElement :: PageElements scope origin final -> Natural -> Ordinal
   -> (forall object. PageElementIndex scope -> OwnedPageElement scope object -> result)
   -> Maybe result
 withIndexedPageElement category page position useElement =
+  folioLength (pageElementsFolio category) `seq`
   case pageElementIndex category page position of
     Nothing -> Nothing
     Just index ->
       withPageElement (pageElement index) $ \source ->
+        normalizeSomePageElementAt 0 1 (SomePageElement source) `seq`
         Just (useElement index (OwnedPageElement (pageElementDomain category) source))
 
 -- | Retain the actual owner's original origin cell without another lookup.
@@ -89,7 +100,9 @@ withIndexedPageElement category page position useElement =
 withOriginPageElement :: PageElements scope origin final
   -> (forall object. OwnedPageElement scope object -> result) -> result
 withOriginPageElement category useElement =
+  folioLength (pageElementsFolio category) `seq`
   withPageElement (originPageElement category) $ \source ->
+    normalizeSomePageElementAt 0 1 (SomePageElement source) `seq`
     useElement (OwnedPageElement (pageElementDomain category) source)
 
 -- | Normalize against the retained domain, preserving the datum and object
@@ -105,6 +118,20 @@ withOriginPageElement category useElement =
 normalizeOwnedPageElement :: OwnedPageElement scope object -> OwnedPageElement scope object
 normalizeOwnedPageElement (OwnedPageElement domain source) =
   pageElementDomainNormalizeValid domain source `seq`
+    normalizePageElementIdempotentAt (pageElementDomainFinalPage domain)
+      (pageElementDomainTraceLimit domain) source `seq`
     OwnedPageElement domain
       (normalizePageElementAt (pageElementDomainFinalPage domain)
         (pageElementDomainTraceLimit domain) source)
+
+-- | The original native source of a one-page owner has its complete origin
+-- after normalization, including its retained chain and value.
+-- ALIGN: PE-OWNED-SINGLETON-NORMALIZATION.
+{-@ ownedPageElementSingleton :: source:{OwnedPageElement scope object |
+           pageElementDomainFinalPage (ownedPageElementDomain source) == 0}
+      -> {SomePageElement (normalizePageElementAt
+           (pageElementDomainFinalPage (ownedPageElementDomain source))
+           (pageElementDomainTraceLimit (ownedPageElementDomain source)) (ownedPageElement source))
+           == pageElementDomainOrigin (ownedPageElementDomain source)} @-}
+ownedPageElementSingleton :: OwnedPageElement scope object -> ()
+ownedPageElementSingleton (OwnedPageElement _ _) = ()

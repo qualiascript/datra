@@ -1,4 +1,4 @@
-import Executable.Atlas.Elements
+import Executable.Atlas.OwnedTransposalElement
 
 namespace Datra.Executable.DomanialInclusion
 
@@ -25,6 +25,20 @@ theorem constantObjectPreimage_at {X Y : Atlas} (source : Atlas.TransposalElemen
     (image target : Atlas.TransposalElementData Y) (same : sameObjectPosition target image = true) :
     constantObjectPreimage source image target = some source := by
   simp [constantObjectPreimage, same]
+
+/-- The constructor-controlled source supplies complete one-page uniqueness.
+Every matching raw target is retained, including off-domain targets. -/
+-- ALIGN: DOMINC-OBJECT-PREIMAGE-OWNING-INVERSE.
+theorem constantObjectPreimage_owned_leftInverse {X Y : Atlas}
+    (source : Atlas.OwnedTransposalElement X) (onePage : source.source.domain.finalPage = 0)
+    (origin : Atlas.TransposalElementData X)
+    (originSource : origin.source = source.source.domain.originElement)
+    (image target : Atlas.TransposalElementData Y) (same : sameObjectPosition target image = true) :
+    constantObjectPreimage origin image target = some source.raw := by
+  have rawEqual : origin = source.raw := by
+    apply Atlas.TransposalElementData.source_injective
+    exact originSource.trans (source.singleton onePage).symm
+  exact (constantObjectPreimage_at origin image target same).trans (congrArg some rawEqual)
 
 theorem constantObjectPreimage_miss {X Y : Atlas} (source : Atlas.TransposalElementData X)
     (image target : Atlas.TransposalElementData Y) (different : sameObjectPosition target image = false) :

@@ -10,6 +10,11 @@ private def scopeElement {SourceScope : Type v} {sourceOwner : SourceScope}
     {Scope : Type u} (owner : Scope) (source : PageElement sourceOwner) : PageElement owner :=
   ⟨source.page, source.position, source.trace, source.cell⟩
 
+-- ALIGN: PE-ACTION-DOMAIN-ORIGIN.
+def PageElementDomain.originElement {Scope : Type u} {owner : Scope}
+    (domain : PageElementDomain owner) : PageElement owner :=
+  scopeElement owner (FolioData.ValidElement.originElement domain.folio.data).val
+
 /-- The abstraction invariant of the constructor-controlled Haskell package.
 Its runtime storage is the actual domain and original raw occurrence. -/
 structure OwnedPageElement {Scope : Type u} (owner : Scope) where
@@ -27,6 +32,23 @@ theorem contains (element : OwnedPageElement owner) :
   obtain ⟨occurrence, same⟩ := element.owns
   rw [← same]
   exact occurrence.traceValid element.domain.folio.valid
+
+/-- Matching the complete retained domain allows entry into that folio's
+owning carrier, keeping the original raw record rather than looking it up. -/
+def inFolio (pages : Folio origin final) (element : OwnedPageElement pages.data)
+    (belongs : element.domain = PageElementDomain.ofFolio pages.data pages) :
+    pages.data.ValidElement :=
+  ⟨element.source, by
+    have owns := element.owns
+    rw [belongs] at owns
+    obtain ⟨occurrence, same⟩ := owns
+    have raw : occurrence.val = element.source := same
+    obtain ⟨value, reconstructed⟩ := occurrence.property
+    exact ⟨value, reconstructed.trans raw⟩⟩
+
+@[simp] theorem inFolio_source (pages : Folio origin final) (element : OwnedPageElement pages.data)
+    (belongs : element.domain = PageElementDomain.ofFolio pages.data pages) :
+    (inFolio pages element belongs).val = element.source := rfl
 
 /-- The native index theorem discharges the owning-payload premise before
 the selected prefix's carrier is hidden by the public callback. -/
@@ -95,6 +117,23 @@ theorem normalize_retains (element : OwnedPageElement owner) :
 
 theorem normalize_cell (element : OwnedPageElement owner) :
     element.normalize.source.cell = element.source.cell := rfl
+
+-- ALIGN: PE-OWNED-SINGLETON-NORMALIZATION.
+theorem normalize_singleton (element : OwnedPageElement owner)
+    (onePage : element.domain.finalPage = 0) :
+    element.normalize.source = element.domain.originElement := by
+  obtain ⟨occurrence, same⟩ := element.owns
+  have depth : element.domain.folio.data.depth = 1 := by
+    have positive := element.domain.folio.data.depth_positive
+    dsimp only [PageElementDomain.finalPage] at onePage
+    omega
+  have unique := congrArg
+    (fun result : element.domain.folio.data.ValidElement => scopeElement owner result.val)
+    (FolioData.ValidElement.normalize_eq_origin_of_depth_one
+      element.domain.folio.data depth occurrence)
+  change element.source.normalize element.domain.finalPage element.domain.traceLimit = _
+  rw [← same]
+  exact unique
 
 end OwnedPageElement
 end Datra.Executable

@@ -10,8 +10,9 @@
 -- | Object insertions retain the actual owners of both accepted carriers.
 module AtlasTransposal.Action
   ( TransposalAction, transposalAction
-  , transposalActionSource, transposalActionTarget, transposalActionInsertion
+  , transposalActionSource, transposalActionTarget
   , mapTransposalAction, transposalActionPreimage, transposalActionLeftInverse
+  , mapOwnedTransposalAction, ownedTransposalActionPreimage
   , identityTransposalAction, composeTransposalActions
   , identityTransposalActionRetains, composeTransposalActionsMap, composeTransposalActionsPreimage
   , mapTransposalMorphismElement
@@ -23,8 +24,13 @@ import AtlasTransposal.Element
   (transposalElementValid, transposalOwnersAgree, transposalElementSource)
 import Atlas.Witness (atlasOwner)
 import AtlasTransposal.Element.Internal (TransposalElementData (..))
-import DomanialInsertion.Core
-  ( DomanialInsertion (..), insertionOn, composePartialInverses )
+import AtlasTransposal.Element.Ownership
+  ( OwnedTransposalElement, ownedTransposalElementOwner, ownedTransposalElementRaw
+  , ownedTransposalPreimageRaw )
+import DomanialInsertion.Core (composePartialInverses)
+
+{-@ type OwnedTransposalAt a s d Owner = {source:OwnedTransposalElement a s d |
+      ownedTransposalElementOwner source == atlasOwner Owner} @-}
 
 type role TransposalAction nominal nominal nominal nominal nominal nominal nominal nominal nominal nominal
 {-@ data TransposalAction sa ss sd so sf ta ts td to tf = TransposalAction
@@ -36,32 +42,25 @@ type role TransposalAction nominal nominal nominal nominal nominal nominal nomin
       , transposalActionPreimage :: target:TransposalElementData ta ts td
           -> Maybe ({source:TransposalElementData sa ss sd | transposalElementValid transposalActionTarget target
                => transposalElementValid transposalActionSource source})
-      , storedTransposalLeftInverse :: source:{TransposalElementData sa ss sd |
-           transposalElementValid transposalActionSource source}
-          -> {transposalActionPreimage (mapTransposalAction source) == Just source}
+      , mapOwnedTransposalAction :: source:OwnedTransposalAt sa ss sd transposalActionSource
+          -> {target:OwnedTransposalAt ta ts td transposalActionTarget |
+               ownedTransposalElementRaw target == mapTransposalAction (ownedTransposalElementRaw source)}
+      , ownedTransposalActionPreimage :: target:OwnedTransposalAt ta ts td transposalActionTarget
+          -> {result:Maybe (OwnedTransposalAt sa ss sd transposalActionSource) |
+               ownedTransposalPreimageRaw result == transposalActionPreimage (ownedTransposalElementRaw target)}
+      , storedTransposalLeftInverse :: source:OwnedTransposalAt sa ss sd transposalActionSource
+          -> {transposalActionPreimage (mapTransposalAction (ownedTransposalElementRaw source))
+               == Just (ownedTransposalElementRaw source)}
       } @-}
 data TransposalAction sa ss sd so sf ta ts td to tf = TransposalAction
   { transposalActionSource :: Atlas sa ss sd so sf
   , transposalActionTarget :: Atlas ta ts td to tf
   , mapTransposalAction :: TransposalElementData sa ss sd -> TransposalElementData ta ts td
   , transposalActionPreimage :: TransposalElementData ta ts td -> Maybe (TransposalElementData sa ss sd)
-  , storedTransposalLeftInverse :: TransposalElementData sa ss sd -> ()
+  , mapOwnedTransposalAction :: OwnedTransposalElement sa ss sd -> OwnedTransposalElement ta ts td
+  , ownedTransposalActionPreimage :: OwnedTransposalElement ta ts td -> Maybe (OwnedTransposalElement sa ss sd)
+  , storedTransposalLeftInverse :: OwnedTransposalElement sa ss sd -> ()
   }
-
--- ALIGN: ATLAS-TRANSPOSAL-OWNED-INSERTION.
-{-@ reflect transposalActionInsertion @-}
-{-@ transposalActionInsertion :: action:TransposalAction sa ss sd so sf ta ts td to tf
-      -> {insertion:DomanialInsertion
-           ({source:TransposalElementData sa ss sd | transposalElementValid (transposalActionSource action) source})
-           ({target:TransposalElementData ta ts td | transposalElementValid (transposalActionTarget action) target}) |
-           applyInsertion insertion == mapTransposalAction action
-           && preimage insertion == transposalActionPreimage action} @-}
-transposalActionInsertion :: TransposalAction sa ss sd so sf ta ts td to tf
-  -> DomanialInsertion (TransposalElementData sa ss sd) (TransposalElementData ta ts td)
-transposalActionInsertion action = insertionOn
-  (transposalElementValid (transposalActionSource action))
-  (transposalElementValid (transposalActionTarget action))
-  (mapTransposalAction action) (transposalActionPreimage action) (storedTransposalLeftInverse action)
 
 -- ALIGN: ATLAS-TRANSPOSAL-OWNED-ACTION.
 {-@ transposalAction :: sourceOwner:Atlas sa ss sd so sf -> targetOwner:Atlas ta ts td to tf
@@ -69,26 +68,37 @@ transposalActionInsertion action = insertionOn
            -> {target:TransposalElementData ta ts td | transposalElementValid sourceOwner source => transposalElementValid targetOwner target})
       -> backward:(target:TransposalElementData ta ts td
            -> Maybe ({source:TransposalElementData sa ss sd | transposalElementValid targetOwner target => transposalElementValid sourceOwner source}))
-      -> (source:{TransposalElementData sa ss sd | transposalElementValid sourceOwner source}
-           -> {backward (forward source) == Just source})
+      -> owningForward:(source:OwnedTransposalAt sa ss sd sourceOwner
+           -> {target:OwnedTransposalAt ta ts td targetOwner |
+                ownedTransposalElementRaw target == forward (ownedTransposalElementRaw source)})
+      -> owningBackward:(target:OwnedTransposalAt ta ts td targetOwner
+           -> {result:Maybe (OwnedTransposalAt sa ss sd sourceOwner) |
+                ownedTransposalPreimageRaw result == backward (ownedTransposalElementRaw target)})
+      -> (source:OwnedTransposalAt sa ss sd sourceOwner
+           -> {backward (forward (ownedTransposalElementRaw source)) == Just (ownedTransposalElementRaw source)})
       -> {action:TransposalAction sa ss sd so sf ta ts td to tf |
            transposalActionSource action == sourceOwner && transposalActionTarget action == targetOwner
            && mapTransposalAction action == forward
-           && transposalActionPreimage action == backward} @-}
+           && transposalActionPreimage action == backward
+           && mapOwnedTransposalAction action == owningForward
+           && ownedTransposalActionPreimage action == owningBackward} @-}
 transposalAction :: Atlas sa ss sd so sf -> Atlas ta ts td to tf
   -> (TransposalElementData sa ss sd -> TransposalElementData ta ts td)
   -> (TransposalElementData ta ts td -> Maybe (TransposalElementData sa ss sd))
-  -> (TransposalElementData sa ss sd -> ())
+  -> (OwnedTransposalElement sa ss sd -> OwnedTransposalElement ta ts td)
+  -> (OwnedTransposalElement ta ts td -> Maybe (OwnedTransposalElement sa ss sd))
+  -> (OwnedTransposalElement sa ss sd -> ())
   -> TransposalAction sa ss sd so sf ta ts td to tf
-transposalAction sourceOwner targetOwner forward backward leftInverse =
-  TransposalAction sourceOwner targetOwner forward backward leftInverse
+transposalAction sourceOwner targetOwner forward backward owningForward owningBackward leftInverse =
+  TransposalAction sourceOwner targetOwner forward backward owningForward owningBackward leftInverse
 
 -- ALIGN: ATLAS-TRANSPOSAL-OWNED-LEFT-INVERSE.
 {-@ transposalActionLeftInverse :: action:TransposalAction sa ss sd so sf ta ts td to tf
-      -> source:{TransposalElementData sa ss sd | transposalElementValid (transposalActionSource action) source}
-      -> {transposalActionPreimage action (mapTransposalAction action source) == Just source} @-}
+      -> source:OwnedTransposalAt sa ss sd (transposalActionSource action)
+      -> {transposalActionPreimage action (mapTransposalAction action (ownedTransposalElementRaw source))
+           == Just (ownedTransposalElementRaw source)} @-}
 transposalActionLeftInverse :: TransposalAction sa ss sd so sf ta ts td to tf
-  -> TransposalElementData sa ss sd -> ()
+  -> OwnedTransposalElement sa ss sd -> ()
 transposalActionLeftInverse action = storedTransposalLeftInverse action
 
 -- ALIGN: ATLAS-TRANSPOSAL-OWNED-IDENTITY.
@@ -98,7 +108,8 @@ transposalActionLeftInverse action = storedTransposalLeftInverse action
            transposalActionSource action == owner && transposalActionTarget action == owner
            && mapTransposalAction action == identityMap owner && transposalActionPreimage action == identityPreimage owner} @-}
 identityTransposalAction :: Atlas a s d o f -> TransposalAction a s d o f a s d o f
-identityTransposalAction owner = TransposalAction owner owner (identityMap owner) (identityPreimage owner) (identityRoundTrip owner)
+identityTransposalAction owner = TransposalAction owner owner (identityMap owner) (identityPreimage owner)
+  (identityOwnedMap owner) (identityOwnedPreimage owner) (identityRoundTrip owner)
 
 {-@ reflect identityMap @-}
 {-@ identityMap :: owner:Atlas a s d o f -> value:TransposalElementData a s d
@@ -114,9 +125,24 @@ identityMap _ value = value
 identityPreimage :: Atlas a s d o f -> TransposalElementData a s d -> Maybe (TransposalElementData a s d)
 identityPreimage _ value = Just value
 
-{-@ identityRoundTrip :: owner:Atlas a s d o f -> value:TransposalElementData a s d
-      -> {identityPreimage owner (identityMap owner value) == Just value} @-}
-identityRoundTrip :: Atlas a s d o f -> TransposalElementData a s d -> ()
+{-@ reflect identityOwnedMap @-}
+{-@ identityOwnedMap :: owner:Atlas a s d o f -> value:OwnedTransposalAt a s d owner
+      -> {result:OwnedTransposalAt a s d owner | result == value
+           && ownedTransposalElementRaw result == identityMap owner (ownedTransposalElementRaw value)} @-}
+identityOwnedMap :: Atlas a s d o f -> OwnedTransposalElement a s d -> OwnedTransposalElement a s d
+identityOwnedMap _ value = value
+
+{-@ reflect identityOwnedPreimage @-}
+{-@ identityOwnedPreimage :: owner:Atlas a s d o f -> value:OwnedTransposalAt a s d owner
+      -> {result:Maybe (OwnedTransposalAt a s d owner) | result == Just value
+           && ownedTransposalPreimageRaw result == identityPreimage owner (ownedTransposalElementRaw value)} @-}
+identityOwnedPreimage :: Atlas a s d o f -> OwnedTransposalElement a s d -> Maybe (OwnedTransposalElement a s d)
+identityOwnedPreimage _ value = Just value
+
+{-@ identityRoundTrip :: owner:Atlas a s d o f -> value:OwnedTransposalAt a s d owner
+      -> {identityPreimage owner (identityMap owner (ownedTransposalElementRaw value))
+           == Just (ownedTransposalElementRaw value)} @-}
+identityRoundTrip :: Atlas a s d o f -> OwnedTransposalElement a s d -> ()
 identityRoundTrip _ _ = ()
 
 -- ALIGN: ATLAS-TRANSPOSAL-OWNED-IDENTITY-CALLBACKS.
@@ -144,7 +170,8 @@ composeTransposalActions :: TransposalAction ma ms md mo mf ta ts td to tf
 composeTransposalActions second first =
   TransposalAction (transposalActionSource first) (transposalActionTarget second)
     (composedMap second first)
-    (composedPreimage second first) (composedRoundTrip second first)
+    (composedPreimage second first) (composedOwnedMap second first)
+    (composedOwnedPreimage second first) (composedRoundTrip second first)
 
 {-@ reflect composedMap @-}
 {-@ composedMap :: second:TransposalAction ma ms md mo mf ta ts td to tf
@@ -178,17 +205,42 @@ composedPreimage second first target = case transposalActionPreimage second targ
     transposalOwnersAgree (transposalActionSource second) (transposalActionTarget first) middle `seq`
       transposalActionPreimage first middle
 
+{-@ reflect composedOwnedMap @-}
+{-@ composedOwnedMap :: second:TransposalAction ma ms md mo mf ta ts td to tf
+      -> first:{TransposalAction sa ss sd so sf ma ms md mo1 mf1 |
+           atlasOwner (transposalActionTarget first) == atlasOwner (transposalActionSource second)}
+      -> source:OwnedTransposalAt sa ss sd (transposalActionSource first)
+      -> {target:OwnedTransposalAt ta ts td (transposalActionTarget second) |
+           ownedTransposalElementRaw target == composedMap second first (ownedTransposalElementRaw source)} @-}
+composedOwnedMap :: TransposalAction ma ms md mo mf ta ts td to tf
+  -> TransposalAction sa ss sd so sf ma ms md mo1 mf1
+  -> OwnedTransposalElement sa ss sd -> OwnedTransposalElement ta ts td
+composedOwnedMap second first source = mapOwnedTransposalAction second (mapOwnedTransposalAction first source)
+
+{-@ reflect composedOwnedPreimage @-}
+{-@ composedOwnedPreimage :: second:TransposalAction ma ms md mo mf ta ts td to tf
+      -> first:{TransposalAction sa ss sd so sf ma ms md mo1 mf1 |
+           atlasOwner (transposalActionTarget first) == atlasOwner (transposalActionSource second)}
+      -> target:OwnedTransposalAt ta ts td (transposalActionTarget second)
+      -> {result:Maybe (OwnedTransposalAt sa ss sd (transposalActionSource first)) |
+           ownedTransposalPreimageRaw result == composedPreimage second first (ownedTransposalElementRaw target)} @-}
+composedOwnedPreimage :: TransposalAction ma ms md mo mf ta ts td to tf
+  -> TransposalAction sa ss sd so sf ma ms md mo1 mf1
+  -> OwnedTransposalElement ta ts td -> Maybe (OwnedTransposalElement sa ss sd)
+composedOwnedPreimage second first target = case ownedTransposalActionPreimage second target of
+  Nothing -> Nothing
+  Just middle -> ownedTransposalActionPreimage first middle
+
 {-@ composedRoundTrip :: second:TransposalAction ma ms md mo mf ta ts td to tf
       -> first:{TransposalAction sa ss sd so sf ma ms md mo1 mf1 |
            atlasOwner (transposalActionTarget first) == atlasOwner (transposalActionSource second)}
-      -> source:{TransposalElementData sa ss sd | transposalElementValid (transposalActionSource first) source}
-      -> {composedPreimage second first (composedMap second first source) == Just source} @-}
+      -> source:OwnedTransposalAt sa ss sd (transposalActionSource first)
+      -> {composedPreimage second first (composedMap second first (ownedTransposalElementRaw source))
+           == Just (ownedTransposalElementRaw source)} @-}
 composedRoundTrip :: TransposalAction ma ms md mo mf ta ts td to tf
-  -> TransposalAction sa ss sd so sf ma ms md mo1 mf1 -> TransposalElementData sa ss sd -> ()
+  -> TransposalAction sa ss sd so sf ma ms md mo1 mf1 -> OwnedTransposalElement sa ss sd -> ()
 composedRoundTrip second first source =
-  transposalOwnersAgree (transposalActionTarget first) (transposalActionSource second)
-    (mapTransposalAction first source) `seq`
-  storedTransposalLeftInverse second (mapTransposalAction first source) `seq`
+  storedTransposalLeftInverse second (mapOwnedTransposalAction first source) `seq`
     storedTransposalLeftInverse first source
 
 -- ALIGN: ATLAS-TRANSPOSAL-OWNED-COMPOSITION-MAP.

@@ -433,6 +433,26 @@ theorem DominionAtlas.constantObjectPreimage_leftInverse {A : Type} (owner : Dom
   (constantObjectPreimage_at _ image target same).trans
     (congrArg some (owner.rawElement_unique source accepted payload).symm)
 
+/-- The scalar raw domain is too broad for the constant action's inverse law.
+A record can pass that domain test while carrying a different dependent cell;
+returning the retained origin cannot recover that original record. -/
+theorem DominionAtlas.constantObjectPreimage_not_rawLeftInverse {A : Type}
+    (owner : DominionAtlas A) {X : Atlas} (image : Atlas.TransposalElementData X) :
+    ∃ source : Atlas.TransposalElementData owner.atlas,
+      Atlas.TransposalElementData.valid owner.atlas source ∧
+      constantObjectPreimage (rawObject (Atlas.stableOrigin owner.atlas)) image image ≠
+        some source := by
+  obtain ⟨raw, trace, normalized, notOwned⟩ :=
+    owner.atlas.pages.traceValid_normalized_not_owning owner.atlas.pagination.folio.valid
+  refine ⟨⟨raw⟩, ⟨trace, normalized⟩, ?_⟩
+  intro found
+  have retained := constantObjectPreimage_retains _ image image ⟨raw⟩ found
+  have same : raw = (Atlas.stableOrigin owner.atlas).val.val :=
+    congrArg Atlas.TransposalElementData.source retained
+  apply notOwned
+  rw [same]
+  exact (Atlas.stableOrigin owner.atlas).val.property
+
 /-- Share the constructor certificates for a concrete constant presentation. -/
 def retainConstantAllocation {A : Type} (D : Dominion A) (allocation : AtlasAllocation Unit)
     (same : allocation.atlasDescription = dominionPresentation D) : DominionAtlas A := by

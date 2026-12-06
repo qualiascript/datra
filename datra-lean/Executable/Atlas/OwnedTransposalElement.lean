@@ -1,0 +1,70 @@
+import Executable.Atlas.OwnedElement
+import Executable.Atlas.ElementOwnership
+
+namespace Datra.Executable.Atlas
+
+/-- The constructor-controlled transposal input retains its original native
+owning source, actual owner and normalization invariant. -/
+structure OwnedTransposalElement (X : Atlas) where
+  source : OwnedPageElement X.pages
+  belongs : source.domain = PageElementDomain.ofFolio X.pages X.pagination.folio
+  normalized : normalizeElement X source.source = source.source
+
+namespace OwnedTransposalElement
+
+-- ALIGN: ATLAS-TRANSPOSAL-OWNING-RAW.
+def raw {X : Atlas} (element : OwnedTransposalElement X) : TransposalElementData X :=
+  ⟨element.source.source⟩
+
+theorem raw_valid {X : Atlas} (element : OwnedTransposalElement X) :
+    TransposalElementData.valid X element.raw :=
+  ⟨(element.source.inFolio X.pagination.folio element.belongs).traceValid X.pagination.folio.valid,
+    element.normalized⟩
+
+-- ALIGN: ATLAS-TRANSPOSAL-OWNING-CONSTRUCTION.
+def ofOwned (X : Atlas) (source : OwnedPageElement X.pages)
+    (belongs : source.domain = PageElementDomain.ofFolio X.pages X.pagination.folio) :
+    OwnedTransposalElement X where
+  source := normalizeOwnedElement X source belongs
+  belongs := (normalizeOwnedElement_retains X source belongs).1.trans belongs
+  normalized := by
+    rw [(normalizeOwnedElement_retains X source belongs).2]
+    exact PageElement.normalize_idempotent _ _ source.source
+
+theorem ofOwned_retains (X : Atlas) (source : OwnedPageElement X.pages)
+    (belongs : source.domain = PageElementDomain.ofFolio X.pages X.pagination.folio) :
+    (ofOwned X source belongs).source.domain = source.domain ∧
+      (ofOwned X source belongs).raw.source = normalizeElement X source.source ∧
+      TransposalElementData.valid X (ofOwned X source belongs).raw :=
+  ⟨(normalizeOwnedElement_retains X source belongs).1,
+    (normalizeOwnedElement_retains X source belongs).2, (ofOwned X source belongs).raw_valid⟩
+
+-- ALIGN: ATLAS-TRANSPOSAL-OWNING-ELIMINATION.
+def withOwned {X : Atlas} {Result : Sort*} (element : OwnedTransposalElement X)
+    (useSource : (owner : Atlas) → OwnedPageElement owner.pages → Result) : Result :=
+  useSource X element.source
+
+theorem withOwned_retains {X : Atlas} {Result : Sort*} (element : OwnedTransposalElement X)
+    (useSource : (owner : Atlas) → OwnedPageElement owner.pages → Result) :
+    withOwned element useSource = useSource X element.source := rfl
+
+/-- Interpret the original record as an owning normalized occurrence. -/
+def toElement {X : Atlas} (element : OwnedTransposalElement X) : X.TransposalElement :=
+  ⟨element.source.inFolio X.pagination.folio element.belongs, Subtype.ext element.normalized⟩
+
+theorem toElement_retains {X : Atlas} (element : OwnedTransposalElement X) :
+    TransposalElementData.ofElement element.toElement = element.raw := rfl
+
+theorem raw_payloadMatches {X : Atlas} (element : OwnedTransposalElement X) :
+    X.pages.payloadMatches element.raw.source :=
+  TransposalElementData.ofElement_payloadMatches element.toElement
+
+-- ALIGN: ATLAS-TRANSPOSAL-OWNING-SINGLETON.
+theorem singleton {X : Atlas} (element : OwnedTransposalElement X)
+    (onePage : element.source.domain.finalPage = 0) :
+    element.raw.source = element.source.domain.originElement := by
+  have normalized := (normalizeOwnedElement_retains X element.source element.belongs).2
+  exact (normalized.trans element.normalized).symm.trans (element.source.normalize_singleton onePage)
+
+end OwnedTransposalElement
+end Datra.Executable.Atlas

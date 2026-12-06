@@ -10318,6 +10318,97 @@
       "haskell_declaration": "normalizeOwnedPageElement",
       "lean_namespace": "Datra.Executable.OwnedPageElement",
       "lean_declaration": "normalize"
+    },
+    {
+      "id": "ATLAS-OWNED-ELEMENT-SOURCE",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Atlas/Ownership.hs",
+      "haskell_declaration": "atlasOwnedElement",
+      "lean_namespace": "Datra.Executable.Atlas",
+      "lean_declaration": "ownedElement"
+    },
+    {
+      "id": "ATLAS-OWNED-ELEMENT-NORMALIZATION",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Atlas/Ownership.hs",
+      "haskell_declaration": "normalizeAtlasOwnedElement",
+      "lean_namespace": "Datra.Executable.Atlas",
+      "lean_declaration": "normalizeOwnedElement"
+    },
+    {
+      "id": "PE-SINGLETON-PREFIX-CELL",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/PageElements/Singleton.hs",
+      "haskell_declaration": "singletonPrefixCell",
+      "lean_namespace": "Datra.Executable.FolioData",
+      "lean_declaration": "singletonPrefixCell"
+    },
+    {
+      "id": "PE-SINGLETON-PREFIX-NORMALIZATION",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/PageElements/Singleton.hs",
+      "haskell_declaration": "singletonPrefixNormalization",
+      "lean_namespace": "Datra.Executable.FolioData",
+      "lean_declaration": "singletonPrefixNormalization"
+    },
+    {
+      "id": "PE-ACTION-DOMAIN-ORIGIN",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/PageElements/Internal.hs",
+      "haskell_declaration": "pageElementDomainOrigin",
+      "lean_namespace": "Datra.Executable.PageElementDomain",
+      "lean_declaration": "originElement"
+    },
+    {
+      "id": "PE-INDEX-SINGLETON-NORMALIZATION",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/PageElements/Internal.hs",
+      "haskell_declaration": "pageElement",
+      "lean_namespace": "Datra.Executable.PageElementIndexData",
+      "lean_declaration": "toRaw_normalize_singleton"
+    },
+    {
+      "id": "PE-OWNED-SINGLETON-NORMALIZATION",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/PageElements/Ownership.hs",
+      "haskell_declaration": "ownedPageElementSingleton",
+      "lean_namespace": "Datra.Executable.OwnedPageElement",
+      "lean_declaration": "normalize_singleton"
+    },
+    {
+      "id": "PE-SINGLETON-PREFIX-POSITION",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/PageElements/Internal.hs",
+      "haskell_declaration": "singletonPrefixPosition",
+      "lean_namespace": "Datra.Executable.FolioData",
+      "lean_declaration": "singletonPrefixPosition"
+    },
+    {
+      "id": "ATLAS-TRANSPOSAL-OWNING-RAW",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransposal/Element/Ownership.hs",
+      "haskell_declaration": "ownedTransposalElementRaw",
+      "lean_namespace": "Datra.Executable.Atlas.OwnedTransposalElement",
+      "lean_declaration": "raw"
+    },
+    {
+      "id": "ATLAS-TRANSPOSAL-OWNING-CONSTRUCTION",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransposal/Element/Ownership.hs",
+      "haskell_declaration": "ownedTransposalElementAt",
+      "lean_namespace": "Datra.Executable.Atlas.OwnedTransposalElement",
+      "lean_declaration": "ofOwned_retains"
+    },
+    {
+      "id": "ATLAS-TRANSPOSAL-OWNING-ELIMINATION",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransposal/Element/Ownership.hs",
+      "haskell_declaration": "withOwnedTransposalElement",
+      "lean_namespace": "Datra.Executable.Atlas.OwnedTransposalElement",
+      "lean_declaration": "withOwned_retains"
+    },
+    {
+      "id": "ATLAS-TRANSPOSAL-OWNING-SINGLETON",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransposal/Element/Ownership.hs",
+      "haskell_declaration": "ownedTransposalElementSingleton",
+      "lean_namespace": "Datra.Executable.Atlas.OwnedTransposalElement",
+      "lean_declaration": "singleton"
+    },
+    {
+      "id": "DOMINC-OBJECT-PREIMAGE-OWNING-INVERSE",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/Coalitions/DomanialInclusion/Preimage.hs",
+      "haskell_declaration": "constantObjectPreimageOwnedLeftInverse",
+      "lean_namespace": "Datra.Executable.DomanialInclusion",
+      "lean_declaration": "constantObjectPreimage_owned_leftInverse"
     }
   ],
   "modules": [
@@ -11090,6 +11181,7 @@
         "pageElementDomainContains",
         "pageElementDomainFinalPage",
         "pageElementDomainTraceLimit",
+        "pageElementDomainOrigin",
         "pageElementsWithScope",
         "pageElementsFolio",
         "folioTraceLookup",
@@ -11101,6 +11193,7 @@
         "pageElementTraceValid",
         "somePageElementTraceValid",
         "pageElementIndexOrigin",
+        "pageElementIndexLength",
         "pageElementIndexPage",
         "pageElementIndexPosition",
         "pageElementIndexTrace",
@@ -11137,6 +11230,7 @@
         "pageElementTraceValidNormalize",
         "lookupPrefixIndex",
         "indexWithTrace",
+        "singletonPrefixPosition",
         "pageElement",
         "originPageElement",
         "folioOriginTraceLookup",
@@ -16531,7 +16625,8 @@
       "variances": [],
       "refinements": [
         "constantObjectPreimage",
-        "constantObjectPreimageAt"
+        "constantObjectPreimageAt",
+        "constantObjectPreimageOwnedLeftInverse"
       ],
       "lean_target": "Datra.Executable.DomanialInclusion"
     },
@@ -17347,7 +17442,7 @@
       "module": "PageElements.Ownership",
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/PageElements/Ownership.hs",
       "lean_target": "Datra.Executable.OwnedPageElement",
-      "coverage": "partial",
+      "coverage": "aligned",
       "types": [
         "OwnedPageElement"
       ],
@@ -17370,7 +17465,71 @@
         "ownedPageElement",
         "withIndexedPageElement",
         "withOriginPageElement",
-        "normalizeOwnedPageElement"
+        "normalizeOwnedPageElement",
+        "ownedPageElementSingleton"
+      ]
+    },
+    {
+      "module": "Atlas.Ownership",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Atlas/Ownership.hs",
+      "lean_target": "Datra.Executable.Atlas",
+      "coverage": "aligned",
+      "types": [],
+      "aliases": [],
+      "reflected": [],
+      "opaque_reflected": [],
+      "measures": [],
+      "predicates": [],
+      "refinement_aliases": [],
+      "embeddings": [],
+      "refinements": [
+        "atlasOwnedElement",
+        "normalizeAtlasOwnedElement"
+      ]
+    },
+    {
+      "module": "PageElements.Singleton",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/PageElements/Singleton.hs",
+      "lean_target": "Datra.Executable.FolioData",
+      "coverage": "aligned",
+      "types": [],
+      "aliases": [],
+      "reflected": [],
+      "opaque_reflected": [],
+      "measures": [],
+      "predicates": [],
+      "refinement_aliases": [],
+      "embeddings": [
+        "Natural as int"
+      ],
+      "refinements": [
+        "singletonPrefixCell",
+        "singletonPrefixNormalization"
+      ]
+    },
+    {
+      "module": "AtlasTransposal.Element.Ownership",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransposal/Element/Ownership.hs",
+      "lean_target": "Datra.Executable.Atlas.OwnedTransposalElement",
+      "coverage": "aligned",
+      "types": [
+        "OwnedTransposalElement"
+      ],
+      "aliases": [],
+      "reflected": [
+        "ownedTransposalElementOwner",
+        "ownedTransposalElementDomain",
+        "ownedTransposalElementRaw"
+      ],
+      "opaque_reflected": [],
+      "measures": [],
+      "predicates": [],
+      "refinement_aliases": [],
+      "embeddings": [],
+      "refinements": [
+        "ownedTransposalElementAt",
+        "withOwnedTransposalElement",
+        "ownedTransposalElementSingleton"
       ]
     }
   ],

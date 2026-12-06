@@ -39,12 +39,12 @@ Use the following sections to navigate the implementation and its evidence:
 
 The [remaining-module audit](#remaining-module-audit) in this document classifies
 all 95 partial and 14 pending manifest entries by their actual completion gate.
-The manifest also contains 124 aligned modules and 1,471 theorem correspondences.
+The manifest also contains 128 aligned modules and 1,487 theorem correspondences.
 
 | Remaining work | Partial | Pending | Total |
 | --- | ---: | ---: | ---: |
-| Proof/coverage closure candidates | 78 | 3 | 81 |
-| Checked-contract or assembly work | 17 | 6 | 23 |
+| Proof/coverage closure candidates | 75 | 3 | 78 |
+| Checked-contract or assembly work | 20 | 6 | 26 |
 | Identified representation/API repairs | 0 | 5 | 5 |
 | **Total** | **95** | **14** | **109** |
 
@@ -345,35 +345,31 @@ contracts are described below; the affected proof closure is being refreshed.
    closure before closing Charter. Functor and hom-equivalence correspondences
    refer to the actual witnessed laws and complete semantic arrows.
 
-The grouped cached-carrier cleanup passes the public `Charter` source check
-in 3.1 seconds. The focused `CharterAdjunction` and `CharterImageEquality` Lean
-build passes, including `Semantics`, the raw cached predicate and both witnessed
-map interpretation statements. The raw allocation/counit correspondence additions
-and their dependent Charter targets also build successfully. The affected Haskell
-proof plan reuses 108 of 163 modules and refreshes 55. Available previous timings
-total 6,074.1 seconds for those remaining checks.
-Treat that total as an estimate of compiler work, not a completion-time promise.
-Use bounded batches with remembered per-module
-resource limits, and continue independent review and implementation between
-checks. All 26 scoped Atlas/Charter runtime cases pass after the cleanup. The first
-bounded refresh completes `Charter.Data` (401 constraints, 133.8 seconds),
-`Charter.Allocation` (125 constraints, 49.1 seconds) and `Charter.Counit`
-(417 constraints, 135.7 seconds), including their full interface exports. These
-three declaration reviews are closed as aligned. The next bounded refresh also
-completes `Charter.Counit.Coverage` (98 constraints, 72.0 seconds),
-`Charter.Counit.Transversal` (27 constraints, 71.7 seconds) and `Charter.Lower`
-(43 constraints, 77.9 seconds), including their full interface exports. Two
-further bounded batches complete `Charter.Unit.Component` (46 constraints,
-36.3 seconds), `Charter.Lift.Inverse` (11 constraints, 34.1 seconds),
-`Charter.Coverage` (113 constraints, 184.7 seconds), `Charter.Coverage.Image`
-(8 constraints, 36.7 seconds), `Charter.Coverage.Ordered` (11 constraints,
-65.5 seconds) and `Charter.Map.Insertion` (50 constraints, 23.7 seconds), with
-full interface exports. The next uncached module is `Charter.Map.Component`.
-Of the 72 Charter inventory entries,
-69 are aligned; `Charter.Map.Witness`, `Charter.Adjunction` and
-`Charter.Internal` await their downstream proof refresh. Their implementation
-and declaration reviews are complete; close these entries only after the
-affected public `Charter` proof closure passes on the current source.
+Charter's implementation and declaration reviews are complete. Its source
+checks, focused Lean models, all 26 scoped Atlas/Charter runtime cases and all
+46 adjunction/naturality rejection cases pass for the assembled interface.
+The current-source Haskell proof closure also includes the strengthened native
+one-page ownership contract. Its current plan reuses 44 of 164 modules and
+refreshes 120; previous timings total 9,073.9 seconds of compiler work, excluding
+configuration and diagnostics. This is not a completion-time promise.
+
+Refresh the core dependencies needed for the next implementation step before
+resuming the broad Charter closure. Coalesce shared ownership and constructor
+changes before checking dependent Charter modules again. Use one compiler lane,
+bounded batches and remembered per-module resource limits, and continue
+independent implementation between checks. The singleton helper, native index,
+public page-elements interface and owning package have focused full proofs.
+The strengthened invariant is refreshed through the Atlas materialization,
+morphism data and public Atlas interfaces, `Atlas.Ownership`, and
+`AtlasTransposal.Element`. `Atlas.Construction` is the next uncached module
+in the Charter closure. Finish the accepted-source/action interface changes
+before repeating the expensive downstream Charter checks.
+
+Of the 72 Charter inventory entries, 69 are aligned. `Charter.Map.Witness`,
+`Charter.Adjunction` and `Charter.Internal` await their downstream proof refresh.
+Their implementation and declaration reviews are complete; close these entries
+only after the affected public `Charter` proof closure passes on the current
+source. The owning-payload interpretation remains a separate completion gate.
 
 For these outer laws, reuse the aligned `chartMapForForgets` equation and
 canonical complete-image injectivity. The unit and counit output observations
@@ -467,8 +463,33 @@ sustained focus after that bounded follow-through.
    target. `Atlas.ElementOwnership.toElement` carries that exact raw record
    into the normalized owning carrier; both conversion round trips and the
    `owning_iff_valid_payload` characterization are checked. Carry this payload
-   evidence through the Haskell construction/elimination boundary before using
-   it in `coaToDomInc`. Its full retained-allocation hom construction and
+   evidence through the transposal construction and elimination boundaries
+   before using it in `coaToDomInc`. The checked `Atlas.Ownership` interface
+   already retains the actual domain and original dependent cell through
+   Atlas normalization. `constantObjectPreimage_not_rawLeftInverse` proves that
+   the constant inverse fails for some scalar-valid raw source of the retained
+   Dominion allocation. The accepted-source and inverse-law interfaces must
+   carry owning evidence; wrapping an origin and then discarding its evidence
+   does not discharge the current universal raw-source contract.
+   `ownedPageElementSingleton` now exposes complete one-page normalization
+   to the retained domain's origin. The native index constructor establishes
+   this equality before hiding the selected carrier; the private package
+   retains it and normalization preserves it by idempotence. That checked
+   evidence is retained by `OwnedTransposalElement`, whose constructor
+   normalizes the actual native source and whose eliminator returns the same
+   owner, domain and complete source. Its one-page law equates that source with
+   the retained domain's origin. `constantObjectPreimageOwnedLeftInverse`
+   consumes this evidence and recovers the whole source for every matching raw
+   target, including off-domain targets.
+   Replace the scalar accepted-source premise in `TransposalAction` and
+   `atlasTransposalFromAction` with this owning evidence. Retain the raw forward
+   and preimage functions, and require ownership-preserving observations of
+   both functions on owning inputs. Composition must carry the first action's
+   actual owning result into the second inverse law. Propagate that contract
+   through native syntax, genuine index transports and the ordered/Charter
+   callers, then install the checked one-page inverse in `coaToDomInc`.
+   Scalar membership alone still cannot prove the source law.
+   Its full retained-allocation hom construction and
    interpretation remain open; the owning-carrier model alone does not prove
    a law about every raw cached source.
 2. **Close the core representation bridge.** Audit exposed cell construction
@@ -612,17 +633,26 @@ adding target-validity filtering. The coalition inverse separately retains every
 supplied lookup, including successful results outside the forward image as well
 as failures. Both focused Domanial Inclusion runtime cases pass, including
 regressions for these raw object and coalition inverse observations. These tests
-establish the behavior to preserve; the outer assembly proof remains open. The dedicated `DomanialInclusionPreimage` Lean
-model builds in 2.7 seconds and proves matches, misses and complete source
-retention without a target-validity premise. Its owning-element interpretation
-also identifies this raw lookup with the actual `coalitionTransposal` inverse;
-the dependent `DomanialInclusion` model builds in 4.5 seconds. Its 42-module Haskell closure
-excludes native/transversal assembly and Charter; the dependency regression
-and all 73 tooling tests pass. Its full four-constraint LiquidHaskell proof and
-interface export pass in 11.6 seconds at 24 GiB. The public positive baseline
-and all five rejection cases pass in two compiler calls, covering exact source
-retention, required page and position agreement, and both raw lookup branches.
-This leaf is aligned; the consuming outer constructor remains open.
+establish the behavior to preserve; the outer assembly proof remains open.
+`constantObjectPreimageOwnedLeftInverse` now consumes an actual
+`OwnedTransposalElement` from a one-page domain and the complete original
+origin equation. It derives full source recovery using
+`ownedTransposalElementSingleton` and `transposalElementsEqual`, retaining
+every matching raw target without requiring target validity.
+The dedicated `DomanialInclusionPreimage` Lean model builds in 2.9 seconds,
+and the dependent `DomanialInclusion` model builds in 5.0 seconds. Its owning
+interpretation preserves the original source and identifies the raw lookup
+with the actual `coalitionTransposal` inverse. The 46-module Haskell closure
+excludes native/transversal assembly and Charter. Its full eight-constraint
+proof/interface export passes in 17.2 seconds at 24 GiB, reusing all 45
+dependencies. The public baseline and nine rejection cases pass in three
+compiler calls, covering complete recovery, one-page ownership, the exact
+origin, matching target coordinates, and both raw lookup branches.
+The focused runtime run passes all three owning-transposal and Dominion-inclusion
+cases, including the new proof call on an actual owning source before the
+existing off-domain inverse lookup. The dependency-boundary regression passes.
+This leaf is aligned; `coaToDomInc` still needs the owning accepted-source
+interface before it can consume this inverse law.
 Atlas object names and witnesses live in the exposed `Atlas.Witness` interface.
 `AtlasWitnessData` retains the actual Atlas and explicit GHC type-equality
 evidence; `AtlasWitness` is its object-indexed alias. The checked `atlasWitness`
@@ -1749,6 +1779,64 @@ construction and elimination must retain owning evidence; successful scalar
 tests alone cannot introduce it. `normalize_eq_origin_of_depth_one` proves
 complete normalized uniqueness for every owning one-page folio, including
 folios retained by an allocation rather than a chosen canonical presentation.
+`PageElements.Ownership` exposes an abstract `OwnedPageElement` containing the
+actual domain and original raw element. Its private fields are observed through
+checked functions, preventing record-update bypasses. Native lookup retains
+the successful `pageElementIndex` equation and the exact `pageElement` result
+through its rank-two callback. Origin construction retains the actual origin;
+normalization retains the domain and complete cell. There is no public raw
+constructor. The `OwnedPageElement` Lean model proves the owning invariant for
+each constructor using the native lookup and normalization proofs above.
+The native index also retains whether its actual selected prefix is a single
+page. `PageElements.Singleton` proves complete cell and normalization equality
+before that prefix's carrier is hidden. `singletonPrefixPosition` transports the
+scalar position through the original native trace, and `pageElement` retains
+the complete origin equation. `OwnedPageElement` stores that equation as a
+conditional refinement of its original source. `ownedPageElementSingleton`
+exposes it for a one-page domain; normalization preserves it by idempotence.
+The domain's origin is observed through `pageElementDomainOrigin`.
+
+The current source closure typechecks. Full proof/interface exports pass for
+`PageElements.Singleton` (13 constraints, 3.6 seconds), `PageElements.Internal`
+(358 constraints, 14.8 seconds), `PageElements` (27 constraints, 5.3 seconds)
+and `PageElements.Ownership` (53 constraints, 7.8 seconds). The native-index,
+owned-element and dependent Atlas Lean targets build. The singleton helper's
+public baseline and six rejection cases pass in two compiler calls; the owning
+package's baseline and ten rejection cases pass in three. All four focused
+page-element/Atlas runtime cases pass, including native one-page lookup at
+pages 0, 1 and 100, exact chain/value observations, intermediate carriers,
+padded normalization and failed lookup. The abstract package remains closed to
+raw construction, record updates and scope/object coercions. Both ownership
+and singleton helper modules are aligned.
+`Atlas.Ownership` matches that package's complete domain with the Atlas's
+actual pagination before exposing the original raw source. Its normalization
+uses `atlasNormalizationAgrees` to identify the retained package's normalized
+source with the exact Atlas operation. The Lean `inFolio` elimination retains
+the original source while recovering its owning occurrence; the Atlas model
+proves trace validity, normalization and complete cell retention. Both Lean
+targets build in 2.7 and 2.6 seconds. The full six-constraint LiquidHaskell check
+and interface export pass in 12.1 seconds, reusing all 40 dependencies. The
+public baseline and all seven rejection cases pass in 9.9 and 8.2 seconds.
+The scoped runtime case observes the actual intermediate chain/value, padded
+final cell and singleton origin. This module is aligned. Propagate the evidence
+through the transposal action and inverse-law interfaces; their raw scalar
+predicates still do not certify an arbitrary dependent payload.
+`AtlasTransposal.Element.Ownership` provides the normalized owning input for
+that migration. Its hidden constructor retains the actual Atlas and original
+native owning source. `ownedTransposalElementAt` requires complete domain
+agreement and retains the exact normalization, owner and domain.
+`withOwnedTransposalElement` exposes those same values with the normalization
+fixed-point equation. `ownedTransposalElementSingleton` identifies the entire
+source with the actual one-page origin using `atlasNormalizationAgrees` and
+the native ownership law. The Lean interpretation retains the original raw
+record in the semantic owning carrier and proves its payload agreement.
+The focused Lean build passes in 2.9 seconds; the full 24-constraint Haskell
+proof/interface export passes in 16.8 seconds with all 44 dependencies reused.
+The public baseline and ten refinement rejections pass in three compiler calls;
+four isolated type checks reject raw construction and coercion of the Atlas,
+page or data carrier. The scoped runtime case checks intermediate and padded
+chain/value retention and one-page origins at pages 0, 1 and 100. This package
+is aligned; the existing action-law interfaces do not yet consume it.
 Lean proves that every genuine-page entry of the native cached trace is the
 prefix's interval transport and every padded entry retains the final position.
 The Atlas lookup wrapper requires both a matching origin and the owning-folio
@@ -4413,6 +4501,11 @@ when a dependency changes.
 
 | Checked boundary | Executable interpretation and retained behavior |
 | --- | --- |
+| [AtlasTransposal.Element.Ownership](../src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransposal/Element/Ownership.hs) | The declaration review covers the private normalized owning package, all three complete-value observers, actual-domain construction, rank-two elimination and whole-source one-page uniqueness. Lean retains the original record in the semantic owning carrier. The full 24-constraint proof/interface export, positive public baseline, ten refinement rejections, four constructor/coercion barriers and focused runtime case pass. The package is aligned; forward/inverse action preservation and the native consuming APIs remain open. |
+| [DomanialInclusion.Preimage](../src/DatraCore/Atlases/Derived/Coalitions/DomanialInclusion/Preimage.hs) | sameObjectPosition and constantObjectPreimage retain the exact coordinate test and every raw lookup. constantObjectPreimageOwnedLeftInverse recovers the whole constructor-controlled source from one-page ownership and its actual origin. The complete eight-constraint proof/interface export, both Lean targets, public baseline and all nine rejection cases pass. The inverse algorithm is unchanged; the outer construction must migrate its accepted-source contract before consuming the new law. |
+| [PageElements.Singleton](../src/DatraCore/Atlases/Core/PageElements/Singleton.hs) | The native singleton-cell and full-record normalization laws retain the actual chain/value, position and origin trace suffix. They are applied after the native origin branch reveals equal endpoint carriers. The Lean folio laws and native-index specialization build in 2.7 seconds. The full 13-constraint proof/interface export passes in 3.6 seconds with all 14 dependencies reused; the public baseline and six rejection cases pass in 3.0 and 2.8 seconds. The helper is aligned; its native-lookup and owning-package callers require their own checked evidence propagation. |
+| [PageElements.Ownership](../src/DatraCore/Atlases/Core/PageElements/Ownership.hs) | The private package retains the actual domain, original native source and complete one-page normalization to that domain's origin. ownedPageElementSingleton exposes the source equality, and normalization preserves the invariant by idempotence. The native index establishes it before carrier erasure. Current full proofs/export pass for PageElements.Internal (358 constraints, 14.8 seconds), PageElements (27 constraints, 5.3 seconds) and this module (53 constraints, 7.8 seconds). The Lean proof, positive public baseline, ten refinement rejections and all four focused runtime cases pass. Private fields and nominal roles retain the construction, update and coercion barriers. This module is aligned; transposal accepted-source and inverse-law interfaces must consume the evidence. |
+| [Atlas.Ownership](../src/DatraCore/Atlases/Core/Atlas/Ownership.hs) | The declaration review covers both public functions. atlasOwnedElement retains the entire source at its actual owning domain. normalizeAtlasOwnedElement uses atlasNormalizationAgrees and retains the actual domain and exact Atlas normalization of the original raw record. The owning Lean interpretation and retained-cell equations build; the full six-constraint proof/interface export passes in 12.1 seconds. The public baseline and seven rejection cases pass in two compiler calls, and the scoped runtime case checks intermediate, padded and origin carriers. This module is aligned; the transposal accepted-source and inverse-law interfaces still need the owning evidence. |
 | [Charter.Data](../src/DatraCore/Atlases/Derived/Cartography/Charter/Data.hs) | The declaration review covers ChartedDatum, raw membership, canonical construction and coverage, rank/decoder round trips, both insertion directions, cache-preserving maps and all normalized Atlas action laws. rawCachedDatumValid retains trace validity, raw datum admission, candidate-code and canonical-code tests; rawCachedDatumValid_checks exposes all four. The owning-carrier cachedDominion, cachedDataMap, cachedDataPreimage and cachedAction models preserve the stored code, original data action and target-rank rejection of inverse candidates. The raw image and owning-carrier models build. The grouped cleanup passes the public source check in 3.1 seconds. All 26 scoped runtime cases pass. The reverse owning-payload bridge remains separate. The fresh full check proves 401 constraints and exports the interface in 133.8 seconds at 24 GiB with a 1 GiB stack. This module is aligned. |
 | [Charter.Allocation](../src/DatraCore/Atlases/Derived/Cartography/Charter/Allocation.hs) | The declaration review covers chartedPresentation, its refined AtlasDataConstruction instance, retainChartedAtlas and all five allocation observations. The presentation retains the original pagination and exact chartedAction; cachedAtlas and dataConstruction model the owning construction and cachedInterpretationIso identifies its written meaning. rawCachedAllocation_normalizedMembership observes the actual generic allocation at arbitrary raw occurrences using the checked predicate-action membership contract; it neither requires an owning occurrence nor infers an owning payload from acceptance. The rank, data-map and origin-rank observations retain the complete cached carrier. The new raw equation and dependent Lean targets compile, and all 26 scoped runtime cases pass. The fresh full check proves 125 constraints and exports the interface in 49.1 seconds at 24 GiB with a 1 GiB stack. This module is aligned. |
 | [Charter.Counit](../src/DatraCore/Atlases/Derived/Cartography/Charter/Counit.hs) | The declaration review covers the raw value projection, complete component and original inverse callback, identity-indexed insertion, normalized complete image and cached witness, page and naturality laws, object inverse and its rejection branch, order, ordered assembly and both data observers. rawCachedCounitValue proves original raw admission from the normalized cached predicate; the allocation equation supplies exactly that premise. cachedCounitComponent and cachedCounitComponents retain the supplied inverse, and cachedCounitPreimage_retains models both valid and invalid object lookups. cachedCounitOrdered_data_owner transports the complete evaluator through equality of the retained owner; cachedCounitMorphism_interpretation connects the owning action to the written counit. Existing public assembly and returned-output observation checks pass. The new raw projection and dependent Lean targets compile, and all 26 scoped runtime cases pass. The fresh full check proves 417 constraints and exports the interface in 135.7 seconds at 48 GiB with a 1 GiB stack. This module is aligned. |
@@ -4646,7 +4739,7 @@ gate, not a claim that every listed observation is currently absent.
 | [Dominion.Internal](../src/DatraCore/Atlases/Core/Dominion/Internal.hs) | P | The checked constructor retains rank and decoder. Close constructor/observation correspondence, including off-image decoder behavior; no carrier redesign identified. |
 | [Folio.Internal](../src/DatraCore/Atlases/Core/Folio/Internal.hs) | P | The nonempty finite spine, padded lookup and public transport have existing models/contracts. Close all exposed lookup/transport observations against the exact stored spine. |
 | [Folio.Presentation](../src/DatraCore/Atlases/Core/Folio/Presentation.hs) | P | Origin/snoc presentation and transport laws are represented. Close constructor/eliminator and interval-transport coverage, including the chosen inverse operations. |
-| [PageElements.Internal](../src/DatraCore/Atlases/Core/PageElements/Internal.hs) | C | Allocation and lookup retain traces and owners. Lean's indexInFolio_elementAt now identifies the native lookup's complete optional result with the owning lookup, including the actual heterogeneous cell; indexInFolio_roundtrip preserves the exact source. owning_iff_trace_payload isolates the additional payload premise for arbitrary raw inputs, and a checked counterexample shows that trace validity plus normalization alone is insufficient. Finish carrying this evidence through Haskell public construction/elimination before closing the full owning-payload bridge. |
+| [PageElements.Internal](../src/DatraCore/Atlases/Core/PageElements/Internal.hs) | C | Allocation and lookup retain traces and owners. Lean's indexInFolio_elementAt identifies the native lookup's complete optional result with the owning lookup, including the actual heterogeneous cell; indexInFolio_roundtrip preserves the exact source. owning_iff_trace_payload isolates the additional payload premise for arbitrary raw inputs, and a checked counterexample shows that trace validity plus normalization alone is insufficient. The aligned PageElements.Ownership package now retains native lookup/origin evidence through its public observers and normalization. Propagate that evidence into existing Atlas/transposal construction and elimination, and finish the remaining raw-interface review before closing the full owning-payload bridge. |
 | [PageElements.Structure](../src/DatraCore/Atlases/Core/PageElements/Structure.hs) | P | Raw trace, arrow and normalization operations have proofs. Close their full scalar-operation coverage and payload-retention equations; this does not by itself solve the owning-payload gap in PageElements.Internal. |
 | [Pagination.Internal](../src/DatraCore/Atlases/Core/Pagination/Internal.hs) | C | The owning PageElements projection and morphism constructor are checked. Close the public map/coherence/identity/composition wrappers so their observable contracts retain the same owner and action. |
 | [Pagination.LiquidInternal](../src/DatraCore/Atlases/Core/Pagination/LiquidInternal.hs) | C | Arrow-preservation fields and identity/composition proof workers exist. Finish exact map/normalization/identity/composition result contracts and full correspondence; lack of a local ALIGN marker is not itself a missing algorithm. |
@@ -4703,13 +4796,13 @@ gate, not a claim that every listed observation is currently absent.
 | [ChainedDominionAtlas.Coverage](../src/DatraCore/Atlases/Derived/Cartography/ChainedDominionAtlas/Coverage.hs) | P | Region/extent coverage and Atlas-map construction are checked. Close complete coverage-witness and retained-owner correspondence. |
 | [ChainedDominionAtlas.Coalition](../src/DatraCore/Atlases/Derived/Cartography/ChainedDominionAtlas/Coalition.hs) | P | Canonical coalition construction, reconstruction and insertion have contracts. Close full carrier and inverse observations; the outer insertion traversal is a separate C entry. |
 | [AtlasTransposal.Element.Internal](../src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransposal/Element/Internal.hs) | P | This small private raw carrier has no separate executable algorithm. Close its representation correspondence through the checked Element interface; do not require duplicate law workers in the carrier module. |
-| [AtlasTransposal.Action](../src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransposal/Action.hs) | P | Owner-dependent forward/inverse actions and compatible composition have contracts. Close their full raw-versus-certified interpretation and observation coverage. |
+| [AtlasTransposal.Action](../src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransposal/Action.hs) | C | The current inverse law quantifies over every scalar-valid raw source. The checked Dominion counterexample shows that this domain cannot support the required constant inverse. Require actual owning source evidence and preservation by the original forward and inverse operations. Composition must pass the first owning image into the second inverse law, preserving complete raw lookup behavior. |
 | [AtlasTransposal.Objects](../src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransposal/Objects.hs) | P | Materialized object packages retain owners, domains and object-map agreement. Close their complete construction/elimination correspondence under the actual compatibility premises. |
 | [AtlasTransposal](../src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransposal/AtlasTransposal.hs) | P | The public native facade carries checked owning/image contracts. atlasTransposalOwnedPreimage preserves the entire raw lookup and certifies owning candidates for owning targets; atlasTransposalPreimageValid exposes the corresponding implication. Its full 94-constraint check exports in 26 seconds. Close full exported-observation coverage without duplicating the private implementation's proofs. |
 | [Atlas.Witness.Internal](../src/DatraCore/Atlases/Core/Atlas/Witness/Internal.hs) | P | Construction/elimination retain the complete owner and explicit index evidence. Close witness observation coverage, including the cross-carrier owner agreement laws already provided. |
 | [Atlas.Witness](../src/DatraCore/Atlases/Core/Atlas/Witness.hs) | P | The public witness interface exports the checked retained-owner laws. Close the facade inventory and source/target witness observations. |
-| [AtlasTransposal.Syntax.Internal](../src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransposal/Syntax/Internal.hs) | P | Native syntax normalization, ownership and execution equations are checked. The identity package retains inverse membership; the recursive inverse-validity proof follows actual compatible intermediate owners and preserves every raw lookup. The full 365-constraint check exports in 39 seconds and the matching Lean proofs build. Close the entire syntax/interpretation inventory over compatible trees. |
-| [AtlasTransposal.Primitive.Internal](../src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransposal/Primitive/Internal.hs) | P | The primitive-from-action constructor retains exact owners, Hom and inverse. Close its full interpretation under the supplied object-action and owner agreements; callers must establish those premises. |
+| [AtlasTransposal.Syntax.Internal](../src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransposal/Syntax/Internal.hs) | C | Raw syntax normalization, execution and scalar-domain equations are checked. Migrate atlasTransposalLeftInverse and recursive composition to actual owning inputs and intermediate images, preserving the complete raw map and every inverse lookup. Carry genuine owner compatibility through identity and composition before closing the semantic interpretation. |
+| [AtlasTransposal.Primitive.Internal](../src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransposal/Primitive/Internal.hs) | C | The primitive-from-action constructor retains exact owners, Hom and inverse. Its inverse-law argument still quantifies over scalar-valid raw sources. Require the owning source and forward/inverse ownership evidence consumed by TransposalAction, propagate it through atlasTransposalFromAction and its callers, and retain exact agreement with the original raw operations. |
 | [OrderedAtlasTransposal](../src/DatraCore/Atlases/Derived/AtlasTransposals/OrderedAtlasTransposal/OrderedAtlasTransposal.hs) | P | The facade preserves checked order and owning data-image behavior. Close public observations against the internal ordered-action model. |
 | [Atlas.Materialization](../src/DatraCore/Atlases/Core/Atlas/Materialization.hs) | P | The public materializer retains structural source/target observations. Close complete facade correspondence under compatibility and source-owner agreement. |
 | [Atlas.Materialization.Index](../src/DatraCore/Atlases/Core/Atlas/Materialization/Index.hs) | P | Genuine index equalities preserve the complete materialized morphism. atlasObjectHom retains symbolic compatibility, exact owners and whole-morphism identity; atlasObjectHomMaterializes proves exact raw-carrier materialization. The full 28-constraint check exports in 14 seconds and the matching Lean primitive/owner/materialization proofs build. The public baseline and all five ownership/identity/materialization rejection cases pass in two compiler calls. Finish the complete declaration/interpretation review. |

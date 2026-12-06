@@ -9,6 +9,7 @@ module Main (main) where
 import Atlas.Witness (AtlasObjectEquality (..))
 import Atlas.Witness (atlasWitnessData, withAtlasWitnessData)
 import Atlas
+import qualified Atlas.Ownership as AtlasOwnership
 import Atlas.Morphism (composeAtlasMorphismActions, identityAtlasMorphismAction)
 import qualified Atlas.Morphism.Data as MorphismData
 import AtlasExtent
@@ -23,6 +24,8 @@ import AtlasSequence
 import AtlasTransposal
 import qualified AtlasTransposal.Action as TransposalAction
 import qualified AtlasTransposal.Element as TransposalElement
+import qualified AtlasTransposal.Element.Ownership as OwnedTransposal
+import qualified DomanialInclusion.Preimage as DomanialPreimage
 import AtlasTransversal
 import qualified AtlasTransversal.Image as TransversalImage
 import qualified AtlasTransversal.Image.Payload as TransversalPayload
@@ -106,6 +109,8 @@ testTree =
         , testCase "native trace consolidation" testNativeTraceConsolidation
         , testCase "page elements" testPageElements
         , testCase "owned page elements" testOwnedPageElements
+        , testCase "atlas owned elements" testAtlasOwnedElements
+        , testCase "owning transposal elements" testOwnedTransposalElements
         , testCase "page lookup owning folio" testPageLookupOwner
         , testCase "pagination" testPagination
         , testCase "atlas" testAtlas
@@ -808,7 +813,7 @@ testPageElements =
       _ -> fail "test setup failed: expected cell occurrences"
 
 testOwnedPageElements :: IO ()
-testOwnedPageElements =
+testOwnedPageElements = do
   pageElements threePageFolio $ \category -> do
     let inspect owned =
           let source = OwnedPageElement.ownedPageElement owned
@@ -833,6 +838,89 @@ testOwnedPageElements =
     assert "owned origin is the actual singleton cell"
       (OwnedPageElement.withOriginPageElement category inspect ==
         (0, finiteOrdinal 0, (chainOrderType unitChain, finiteOrdinal 0), True))
+  pageElements (singletonFolio unitChain) $ \category -> do
+    let inspect source =
+          (pageElementPage source, pageElementPosition source,
+           withPageElementValue source (\pageChain value ->
+             (chainOrderType pageChain, chainPosition pageChain value)))
+        at page = OwnedPageElement.withIndexedPageElement category page (finiteOrdinal 0) $
+          \_ owned -> OwnedPageElement.ownedPageElementSingleton owned `seq`
+            let normalized = OwnedPageElement.ownedPageElement (OwnedPageElement.normalizeOwnedPageElement owned)
+            in (inspect normalized,
+                withPageElement (pageElementDomainOrigin (OwnedPageElement.ownedPageElementDomain owned)) inspect)
+        origin = (0, finiteOrdinal 0, (chainOrderType unitChain, finiteOrdinal 0))
+    mapM_ (\page -> assert "one-page native ownership retains the complete origin through padding"
+      (at page == Just (origin, origin))) [0, 1, 100]
+
+testAtlasOwnedElements :: IO ()
+testAtlasOwnedElements =
+  pagination threePageFolio $ \pages ->
+    atlas pages (atlasDataAction (paginationPageElements pages) testAtlasDataAt testAtlasMapData)
+      testAtlasIdentityLaw testAtlasCompositionLaw testAtlasCoherenceLaw testAtlasDisjointLaw $ \owner -> do
+        let inspect source =
+              (pageElementPage source, pageElementPosition source,
+               withPageElementValue source (\pageChain value ->
+                 (chainOrderType pageChain, chainPosition pageChain value)))
+            at page position =
+              OwnedPageElement.withIndexedPageElement (atlasPageElements owner) page (finiteOrdinal position) $
+                \_ owned ->
+                  let original = AtlasOwnership.atlasOwnedElement owner owned
+                      normalized = AtlasOwnership.normalizeAtlasOwnedElement owner owned
+                      result = AtlasOwnership.atlasOwnedElement owner normalized
+                  in (inspect original, inspect result,
+                      pageElementTraceValid (atlasPageElements owner) result,
+                      pageElementDomainContains (OwnedPageElement.ownedPageElementDomain normalized) result)
+        assert "Atlas ownership preserves the intermediate carrier and value"
+          (at 1 1 == Just
+            ((1, finiteOrdinal 1, (chainOrderType boolChain, finiteOrdinal 1)),
+             (1, finiteOrdinal 1, (chainOrderType boolChain, finiteOrdinal 1)), True, True))
+        assert "Atlas ownership normalizes padding while retaining the actual final cell"
+          (at 100 5 == Just
+            ((100, finiteOrdinal 5, (chainOrderType spine, finiteOrdinal 5)),
+             (2, finiteOrdinal 5, (chainOrderType spine, finiteOrdinal 5)), True, True))
+        assert "Atlas ownership retains the original singleton origin"
+          (OwnedPageElement.withOriginPageElement (atlasPageElements owner)
+            (\owned -> inspect (AtlasOwnership.atlasOwnedElement owner
+              (AtlasOwnership.normalizeAtlasOwnedElement owner owned))) ==
+            (0, finiteOrdinal 0, (chainOrderType unitChain, finiteOrdinal 0)))
+
+testOwnedTransposalElements :: IO ()
+testOwnedTransposalElements = do
+  let inspect source =
+        (pageElementPage source, pageElementPosition source,
+         withPageElementValue source (\pageChain value ->
+           (chainOrderType pageChain, chainPosition pageChain value)))
+      inspectInput element = OwnedTransposal.withOwnedTransposalElement element $ \owner source ->
+        let raw = OwnedTransposal.ownedTransposalElementRaw element
+        in (inspect (OwnedPageElement.ownedPageElement source),
+            TransposalElement.withTransposalElementOf owner raw inspect,
+            pageElementDomainContains (OwnedTransposal.ownedTransposalElementDomain element)
+              (OwnedPageElement.ownedPageElement source),
+            TransposalElement.transposalElementValid owner raw)
+  pagination threePageFolio $ \pages ->
+    atlas pages (atlasDataAction (paginationPageElements pages) testAtlasDataAt testAtlasMapData)
+      testAtlasIdentityLaw testAtlasCompositionLaw testAtlasCoherenceLaw testAtlasDisjointLaw $ \owner -> do
+        let at page position =
+              OwnedPageElement.withIndexedPageElement (atlasPageElements owner) page (finiteOrdinal position) $
+                \_ source -> inspectInput (OwnedTransposal.ownedTransposalElementAt owner source)
+            intermediate = (1, finiteOrdinal 1, (chainOrderType boolChain, finiteOrdinal 1))
+            final = (2, finiteOrdinal 5, (chainOrderType spine, finiteOrdinal 5))
+        assert "owning transposal retains the original intermediate chain and value"
+          (at 1 1 == Just (intermediate, intermediate, True, True))
+        assert "owning transposal normalizes padding and retains the actual final cell"
+          (at 100 5 == Just (final, final, True, True))
+  pagination (singletonFolio unitChain) $ \pages ->
+    atlas pages (atlasDataAction (paginationPageElements pages) testAtlasDataAt testAtlasMapData)
+      testAtlasIdentityLaw testAtlasCompositionLaw testAtlasCoherenceLaw testAtlasDisjointLaw $ \owner -> do
+        let at page = OwnedPageElement.withIndexedPageElement (atlasPageElements owner) page (finiteOrdinal 0) $
+              \_ source ->
+                let element = OwnedTransposal.ownedTransposalElementAt owner source
+                in OwnedTransposal.ownedTransposalElementSingleton element `seq`
+                  (inspectInput element,
+                   withPageElement (pageElementDomainOrigin (OwnedTransposal.ownedTransposalElementDomain element)) inspect)
+            origin = (0, finiteOrdinal 0, (chainOrderType unitChain, finiteOrdinal 0))
+        mapM_ (\page -> assert "owning transposal one-page source is the actual origin after padding"
+          (at page == Just ((origin, origin, True, True), origin))) [0, 1, 100]
 
 testPageLookupOwner :: IO ()
 testPageLookupOwner = do
@@ -4252,7 +4340,12 @@ testDomanialInclusion =
       assert "the inclusion inverse regression distinguishes the raw target cell"
         (RawPageElement.pageElementCellPosition (RawPageElement.pageElementCell rawTarget)
           /= RawPageElement.pageElementCellPosition (RawPageElement.pageElementCell origin))
-    case stableAtlasTransversalPreimage restoredArrow invalidTrace of
+    let recoveredSource = OwnedPageElement.withOriginPageElement (atlasPageElements included) $ \source ->
+          DomanialPreimage.constantObjectPreimageOwnedLeftInverse
+            (OwnedTransposal.ownedTransposalElementAt included source)
+            sourceOrigin sourceOrigin invalidTrace `seq`
+              stableAtlasTransversalPreimage restoredArrow invalidTrace
+    case recoveredSource of
       Nothing -> fail "the inclusion object inverse filtered a successful raw lookup"
       Just recovered -> withAtlasTransposalElement recovered $ \actual ->
         assert "the inclusion object inverse retains the complete canonical source"

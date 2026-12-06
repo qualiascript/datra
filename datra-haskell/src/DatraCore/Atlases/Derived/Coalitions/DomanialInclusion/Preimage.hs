@@ -5,9 +5,14 @@
 
 -- | The constant object action's raw inverse observes coordinates only.
 module DomanialInclusion.Preimage
-  ( sameObjectPosition, constantObjectPreimage, constantObjectPreimageAt ) where
+  ( sameObjectPosition, constantObjectPreimage, constantObjectPreimageAt
+  , constantObjectPreimageOwnedLeftInverse ) where
 
-import AtlasTransposal.Element (TransposalElementData, transposalElementSource)
+import AtlasTransposal.Element (TransposalElementData, transposalElementSource, transposalElementsEqual)
+import AtlasTransposal.Element.Ownership
+  ( OwnedTransposalElement, ownedTransposalElementDomain, ownedTransposalElementRaw
+  , ownedTransposalElementSingleton )
+import PageElements (pageElementDomainFinalPage, pageElementDomainOrigin)
 import PageElements.Structure (somePageElementPage, somePageElementPosition)
 
 -- ALIGN: DOMINC-OBJECT-POSITION.
@@ -42,3 +47,22 @@ constantObjectPreimage source image target
 constantObjectPreimageAt :: TransposalElementData sa ss sd
   -> TransposalElementData ta ts td -> TransposalElementData ta ts td -> ()
 constantObjectPreimageAt _ _ _ = ()
+
+-- | Recover the whole original owning source from its one-page origin.
+-- Matching raw targets need not belong to the target owner.
+-- ALIGN: DOMINC-OBJECT-PREIMAGE-OWNING-INVERSE.
+{-@ constantObjectPreimageOwnedLeftInverse
+      :: source:{OwnedTransposalElement sa ss sd |
+           pageElementDomainFinalPage (ownedTransposalElementDomain source) == 0}
+      -> origin:{TransposalElementData sa ss sd |
+           transposalElementSource origin == pageElementDomainOrigin (ownedTransposalElementDomain source)}
+      -> image:TransposalElementData ta ts td
+      -> target:{TransposalElementData ta ts td | sameObjectPosition target image}
+      -> {constantObjectPreimage origin image target == Just (ownedTransposalElementRaw source)} @-}
+constantObjectPreimageOwnedLeftInverse :: OwnedTransposalElement sa ss sd
+  -> TransposalElementData sa ss sd -> TransposalElementData ta ts td
+  -> TransposalElementData ta ts td -> ()
+constantObjectPreimageOwnedLeftInverse source origin image target =
+  ownedTransposalElementSingleton source `seq`
+  transposalElementsEqual origin (ownedTransposalElementRaw source) `seq`
+    constantObjectPreimageAt origin image target

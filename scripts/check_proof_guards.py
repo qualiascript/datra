@@ -2385,9 +2385,12 @@ DOMINC_OBJECT_PREIMAGE_PUBLIC_SOURCE = r"""
 {-@ LIQUID "--ple" @-}
 module DomIncObjectPreimagePublicGuard where
 import AtlasTransposal.Element (TransposalElementData, transposalElementSource)
+import AtlasTransposal.Element.Ownership
+  (OwnedTransposalElement, ownedTransposalElementDomain, ownedTransposalElementRaw)
+import PageElements (pageElementDomainFinalPage, pageElementDomainOrigin)
 import PageElements.Structure (somePageElementPage, somePageElementPosition)
 import DomanialInclusion.Preimage
-  (sameObjectPosition, constantObjectPreimage, constantObjectPreimageAt)
+  (sameObjectPosition, constantObjectPreimage, constantObjectPreimageAt, constantObjectPreimageOwnedLeftInverse)
 
 {-@ observedPreimage :: source:TransposalElementData sa ss sd
       -> image:TransposalElementData ta ts td -> target:TransposalElementData ta ts td
@@ -2418,9 +2421,34 @@ observedMiss :: TransposalElementData sa ss sd
   -> TransposalElementData ta ts td -> TransposalElementData ta ts td
   -> Maybe (TransposalElementData sa ss sd)
 observedMiss = constantObjectPreimage
+
+{-@ observedOwnedInverse :: source:{OwnedTransposalElement sa ss sd |
+           pageElementDomainFinalPage (ownedTransposalElementDomain source) == 0}
+      -> origin:{TransposalElementData sa ss sd |
+           transposalElementSource origin == pageElementDomainOrigin (ownedTransposalElementDomain source)}
+      -> image:TransposalElementData ta ts td
+      -> target:{TransposalElementData ta ts td | sameObjectPosition target image}
+      -> {result:Maybe (TransposalElementData sa ss sd) | result == Just (ownedTransposalElementRaw source)} @-}
+observedOwnedInverse :: OwnedTransposalElement sa ss sd -> TransposalElementData sa ss sd
+  -> TransposalElementData ta ts td -> TransposalElementData ta ts td -> Maybe (TransposalElementData sa ss sd)
+observedOwnedInverse source origin image target =
+  constantObjectPreimageOwnedLeftInverse source origin image target `seq`
+    constantObjectPreimage origin image target
 """
 
 DOMINC_OBJECT_PREIMAGE_PUBLIC_GUARDS = {
+    'dominion object inverse requires a one-page owning source': public_observation_guard(
+        DOMINC_OBJECT_PREIMAGE_PUBLIC_SOURCE, 'observedOwnedInverse',
+        'pageElementDomainFinalPage (ownedTransposalElementDomain source) == 0', 'True'),
+    'dominion object inverse requires the exact owning origin': public_observation_guard(
+        DOMINC_OBJECT_PREIMAGE_PUBLIC_SOURCE, 'observedOwnedInverse',
+        'transposalElementSource origin == pageElementDomainOrigin (ownedTransposalElementDomain source)', 'True'),
+    'dominion object inverse requires a matching raw target': public_observation_guard(
+        DOMINC_OBJECT_PREIMAGE_PUBLIC_SOURCE, 'observedOwnedInverse',
+        'sameObjectPosition target image', 'True'),
+    'dominion object inverse recovers the entire owning source': public_observation_guard(
+        DOMINC_OBJECT_PREIMAGE_PUBLIC_SOURCE, 'observedOwnedInverse',
+        'result == Just (ownedTransposalElementRaw source)', 'result /= Just (ownedTransposalElementRaw source)'),
     'dominion object inverse retains every raw lookup': public_observation_guard(
         DOMINC_OBJECT_PREIMAGE_PUBLIC_SOURCE, 'observedPreimage',
         'result == (if sameObjectPosition', 'result /= (if sameObjectPosition'),
@@ -5990,6 +6018,8 @@ import Atlas (Atlas)
 import Atlas.Witness (AtlasWitnessData, atlasOwner, withAtlasWitnessData)
 import AtlasTransposal.Element (TransposalElementData, transposalElementValid)
 import AtlasTransposal.Action
+import AtlasTransposal.Element.Ownership
+  (OwnedTransposalElement, ownedTransposalElementOwner, ownedTransposalElementRaw, ownedTransposalPreimageRaw)
 import DomanialInsertion.Core (DomanialInsertion (..), composePartialInverses)
 
 {-@ observedWitnessedComposition :: witness:AtlasWitnessData object a s d -> source:TransposalElementData a s d
@@ -6010,25 +6040,28 @@ observedWitnessedComposition witness source =
            -> {target:TransposalElementData ta ts td | transposalElementValid sourceOwner source => transposalElementValid targetOwner target})
       -> backward:(target:TransposalElementData ta ts td
            -> Maybe ({source:TransposalElementData sa ss sd | transposalElementValid targetOwner target => transposalElementValid sourceOwner source}))
-      -> (source:{TransposalElementData sa ss sd | transposalElementValid sourceOwner source}
-           -> {backward (forward source) == Just source})
+      -> owningForward:(source:OwnedTransposalAt sa ss sd sourceOwner
+           -> {target:OwnedTransposalAt ta ts td targetOwner |
+                ownedTransposalElementRaw target == forward (ownedTransposalElementRaw source)})
+      -> owningBackward:(target:OwnedTransposalAt ta ts td targetOwner
+           -> {result:Maybe (OwnedTransposalAt sa ss sd sourceOwner) |
+                ownedTransposalPreimageRaw result == backward (ownedTransposalElementRaw target)})
+      -> (source:OwnedTransposalAt sa ss sd sourceOwner
+           -> {backward (forward (ownedTransposalElementRaw source)) == Just (ownedTransposalElementRaw source)})
       -> {action:TransposalAction sa ss sd so sf ta ts td to tf |
            transposalActionSource action == sourceOwner && transposalActionTarget action == targetOwner
-           && mapTransposalAction action == forward && transposalActionPreimage action == backward} @-}
+           && mapTransposalAction action == forward
+           && transposalActionPreimage action == backward
+           && mapOwnedTransposalAction action == owningForward
+           && ownedTransposalActionPreimage action == owningBackward} @-}
 observedAction :: Atlas sa ss sd so sf -> Atlas ta ts td to tf
   -> (TransposalElementData sa ss sd -> TransposalElementData ta ts td)
   -> (TransposalElementData ta ts td -> Maybe (TransposalElementData sa ss sd))
-  -> (TransposalElementData sa ss sd -> ()) -> TransposalAction sa ss sd so sf ta ts td to tf
+  -> (OwnedTransposalElement sa ss sd -> OwnedTransposalElement ta ts td)
+  -> (OwnedTransposalElement ta ts td -> Maybe (OwnedTransposalElement sa ss sd))
+  -> (OwnedTransposalElement sa ss sd -> ())
+  -> TransposalAction sa ss sd so sf ta ts td to tf
 observedAction = transposalAction
-
-{-@ observedInsertion :: action:TransposalAction sa ss sd so sf ta ts td to tf
-      -> {insertion:DomanialInsertion
-           ({source:TransposalElementData sa ss sd | transposalElementValid (transposalActionSource action) source})
-           ({target:TransposalElementData ta ts td | transposalElementValid (transposalActionTarget action) target}) |
-           applyInsertion insertion == mapTransposalAction action && preimage insertion == transposalActionPreimage action} @-}
-observedInsertion :: TransposalAction sa ss sd so sf ta ts td to tf
-  -> DomanialInsertion (TransposalElementData sa ss sd) (TransposalElementData ta ts td)
-observedInsertion = transposalActionInsertion
 
 {-@ observedForward :: action:TransposalAction sa ss sd so sf ta ts td to tf
       -> source:{TransposalElementData sa ss sd | transposalElementValid (transposalActionSource action) source}
@@ -6087,12 +6120,20 @@ observedIdentity owner source = identityTransposalActionRetains owner source `se
 
 
 def transposal_action_guard(old, new):
-    contract = "{-@ observedAction" + TRANSPOSAL_ACTION_PUBLIC_SOURCE.split("{-@ observedAction", 1)[1].split("\n\n{-@ observedInsertion", 1)[0]
+    contract = "{-@ observedAction" + TRANSPOSAL_ACTION_PUBLIC_SOURCE.split("{-@ observedAction", 1)[1].split("\n\n{-@ observedForward", 1)[0]
     assert old in contract
     return contract.replace(old, new, 1).replace("observedAction", "proofGuard").replace("proofGuard = transposalAction", "proofGuard = observedAction")
 
 
 TRANSPOSAL_ACTION_PUBLIC_GUARDS = {
+    "owned transposal action requires the entire owning forward image": transposal_action_guard(
+        "ownedTransposalElementRaw target == forward (ownedTransposalElementRaw source)", "True"),
+    "owned transposal action requires every owning inverse result": transposal_action_guard(
+        "ownedTransposalPreimageRaw result == backward (ownedTransposalElementRaw target)", "True"),
+    "owned transposal action retains its owning forward operation": transposal_action_guard(
+        "mapOwnedTransposalAction action == owningForward", "mapOwnedTransposalAction action /= owningForward"),
+    "owned transposal action retains its owning inverse operation": transposal_action_guard(
+        "ownedTransposalActionPreimage action == owningBackward", "ownedTransposalActionPreimage action /= owningBackward"),
     "owned transposal action composes independently eliminated owners": r"""
 {-@ proofGuard :: witness:AtlasWitnessData object a s d -> source:TransposalElementData a s d
       -> {result:TransposalElementData a s d | result /= source} @-}
@@ -6104,7 +6145,7 @@ proofGuard = observedWitnessedComposition
     "owned transposal action requires inverse result validity": transposal_action_guard(
         "transposalElementValid targetOwner target => transposalElementValid sourceOwner source", "True"),
     "owned transposal action requires its left inverse": transposal_action_guard(
-        "{backward (forward source) == Just source}", "()"),
+        "{backward (forward (ownedTransposalElementRaw source)) == Just (ownedTransposalElementRaw source)}", "()"),
     "owned transposal action retains its source owner": transposal_action_guard(
         "transposalActionSource action == sourceOwner", "transposalActionSource action /= sourceOwner"),
     "owned transposal action retains its target owner": transposal_action_guard(
@@ -6119,14 +6160,14 @@ proofGuard :: TransposalAction ma ms md mo mf ta ts td to tf
 proofGuard = observedComposition
 """,
     "owned transposal action restricts the inverse law to its source domain": r"""
-proofGuard :: TransposalAction sa ss sd so sf ta ts td to tf -> TransposalElementData sa ss sd -> ()
+proofGuard :: TransposalAction sa ss sd so sf ta ts td to tf -> OwnedTransposalElement sa ss sd -> ()
 proofGuard = transposalActionLeftInverse
 """,
     "owned transposal action retains the inverse law": r"""
 {-@ proofGuard :: action:TransposalAction sa ss sd so sf ta ts td to tf
-      -> source:{TransposalElementData sa ss sd | transposalElementValid (transposalActionSource action) source}
-      -> {transposalActionPreimage action (mapTransposalAction action source) /= Just source} @-}
-proofGuard :: TransposalAction sa ss sd so sf ta ts td to tf -> TransposalElementData sa ss sd -> ()
+      -> source:OwnedTransposalAt sa ss sd (transposalActionSource action)
+      -> {transposalActionPreimage action (mapTransposalAction action (ownedTransposalElementRaw source)) /= Just (ownedTransposalElementRaw source)} @-}
+proofGuard :: TransposalAction sa ss sd so sf ta ts td to tf -> OwnedTransposalElement sa ss sd -> ()
 proofGuard = transposalActionLeftInverse
 """,
     "owned transposal action retains every composed raw lookup": r"""
@@ -21338,7 +21379,7 @@ import PageElements.Ownership
 import PageElements
   ( PageElements, PageElementDomain, PageElementIndex, pageElementsFolio
   , pageElementDomain, pageElementDomainContains, pageElementDomainFinalPage
-  , pageElementDomainTraceLimit, pageElementIndex, pageElement, originPageElement
+  , pageElementDomainTraceLimit, pageElementDomainOrigin, pageElementIndex, pageElement, originPageElement
   , folioTraceLookup, traceLookupPresent )
 import PageElements.Structure (PageElement (..), SomePageElement (..), PageElementCell,
   normalizePageElementAt)
@@ -21356,7 +21397,7 @@ import Numeric.Natural (Natural)
       -> {pageElementDomainContains (pageElementDomain category) (ownedPageElement owned)} @-}
 nativeObservation :: PageElements scope origin final -> Natural -> Ordinal
   -> PageElementIndex scope -> OwnedPageElement scope object -> ()
-nativeObservation _ _ _ _ _ = ()
+nativeObservation _ _ _ _ owned = ownedPageElement owned `seq` ()
 
 {-@ observedLookup :: category:PageElements scope origin final -> page:Natural -> position:Ordinal
       -> {output:Maybe () | traceLookupPresent output
@@ -21368,19 +21409,27 @@ observedLookup category page position =
 {-@ observedOrigin :: category:PageElements scope origin final
       -> {source:SomePageElement scope | source == originPageElement category} @-}
 observedOrigin :: PageElements scope origin final -> SomePageElement scope
-observedOrigin category = withOriginPageElement category (SomePageElement . ownedPageElement)
+observedOrigin category = withOriginPageElement category (\owned -> SomePageElement (ownedPageElement owned))
 
 {-@ observedNormalize :: source:OwnedPageElement scope object
       -> {result:PageElement scope object | result == normalizePageElementAt
            (pageElementDomainFinalPage (ownedPageElementDomain source))
            (pageElementDomainTraceLimit (ownedPageElementDomain source)) (ownedPageElement source)} @-}
 observedNormalize :: OwnedPageElement scope object -> PageElement scope object
-observedNormalize = ownedPageElement . normalizeOwnedPageElement
+observedNormalize source = ownedPageElement (normalizeOwnedPageElement source)
 
 {-@ observedDomain :: source:OwnedPageElement scope object
       -> {domain:PageElementDomain scope | domain == ownedPageElementDomain source} @-}
 observedDomain :: OwnedPageElement scope object -> PageElementDomain scope
-observedDomain = ownedPageElementDomain . normalizeOwnedPageElement
+observedDomain source = ownedPageElementDomain (normalizeOwnedPageElement source)
+
+{-@ observedSingleton :: source:{OwnedPageElement scope object |
+           pageElementDomainFinalPage (ownedPageElementDomain source) == 0}
+      -> {result:SomePageElement scope |
+           result == pageElementDomainOrigin (ownedPageElementDomain source)} @-}
+observedSingleton :: OwnedPageElement scope object -> SomePageElement scope
+observedSingleton source = ownedPageElementSingleton source `seq`
+  SomePageElement (ownedPageElement (normalizeOwnedPageElement source))
 
 {-@ reflect rawCell @-}
 rawCell :: PageElement scope object -> PageElementCell
@@ -21389,10 +21438,23 @@ rawCell (PageElement _ _ _ cell) = cell
 {-@ observedCell :: source:OwnedPageElement scope object
       -> {cell:PageElementCell | cell == rawCell (ownedPageElement source)} @-}
 observedCell :: OwnedPageElement scope object -> PageElementCell
-observedCell = rawCell . observedNormalize
+observedCell source = rawCell (observedNormalize source)
 """
 
 OWNED_PAGE_ELEMENT_PUBLIC_GUARDS = {
+    "owned page-element singleton requires one genuine page": r"""
+{-@ proofGuard :: OwnedPageElement scope object -> SomePageElement scope @-}
+proofGuard :: OwnedPageElement scope object -> SomePageElement scope
+proofGuard = observedSingleton
+""",
+    "owned page-element singleton retains the complete origin": r"""
+{-@ proofGuard :: source:{OwnedPageElement scope object |
+           pageElementDomainFinalPage (ownedPageElementDomain source) == 0}
+      -> {result:SomePageElement scope |
+           result /= pageElementDomainOrigin (ownedPageElementDomain source)} @-}
+proofGuard :: OwnedPageElement scope object -> SomePageElement scope
+proofGuard = observedSingleton
+""",
     "owned page-element lookup requires its actual owner": r"""
 {-@ proofGuard :: PageElements scope origin final -> PageElements scope origin final
       -> Natural -> Ordinal -> Maybe () @-}
@@ -21445,6 +21507,328 @@ proofGuard = observedDomain
       -> {cell:PageElementCell | cell /= rawCell (ownedPageElement source)} @-}
 proofGuard :: OwnedPageElement scope object -> PageElementCell
 proofGuard = observedCell
+""",
+}
+
+ATLAS_OWNED_ELEMENT_PUBLIC_SOURCE = r"""
+{-# LANGUAGE CPP #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--ple" @-}
+{-@ LIQUID "--higherorder" @-}
+module AtlasOwnedElementPublicGuard where
+import Atlas (Atlas, atlasPageElements, normalizeAtlasElement)
+import Atlas.Ownership
+import PageElements (PageElementDomain, pageElementDomain, pageElementTraceValid)
+import PageElements.Ownership (OwnedPageElement, ownedPageElementDomain, ownedPageElement)
+import PageElements.Structure (PageElement (..), PageElementCell)
+
+{-@ observedRaw :: owner:Atlas a s d o f
+      -> source:{OwnedPageElement s object |
+           ownedPageElementDomain source == pageElementDomain (atlasPageElements owner)}
+      -> {result:PageElement s object | result == ownedPageElement source
+           && pageElementTraceValid (atlasPageElements owner) result} @-}
+observedRaw :: Atlas a s d o f -> OwnedPageElement s object -> PageElement s object
+observedRaw owner source = atlasOwnedElement owner source
+
+{-@ observedNormalize :: owner:Atlas a s d o f
+      -> source:{OwnedPageElement s object |
+           ownedPageElementDomain source == pageElementDomain (atlasPageElements owner)}
+      -> {result:PageElement s object |
+           result == normalizeAtlasElement owner (ownedPageElement source)} @-}
+observedNormalize :: Atlas a s d o f -> OwnedPageElement s object -> PageElement s object
+observedNormalize owner source = ownedPageElement (normalizeAtlasOwnedElement owner source)
+
+{-@ observedDomain :: owner:Atlas a s d o f
+      -> source:{OwnedPageElement s object |
+           ownedPageElementDomain source == pageElementDomain (atlasPageElements owner)}
+      -> {domain:PageElementDomain s | domain == ownedPageElementDomain source} @-}
+observedDomain :: Atlas a s d o f -> OwnedPageElement s object -> PageElementDomain s
+observedDomain owner source = ownedPageElementDomain (normalizeAtlasOwnedElement owner source)
+
+{-@ reflect rawCell @-}
+rawCell :: PageElement s object -> PageElementCell
+rawCell (PageElement _ _ _ cell) = cell
+
+{-@ observedCell :: owner:Atlas a s d o f
+      -> source:{OwnedPageElement s object |
+           ownedPageElementDomain source == pageElementDomain (atlasPageElements owner)}
+      -> {cell:PageElementCell | cell == rawCell (ownedPageElement source)} @-}
+observedCell :: Atlas a s d o f -> OwnedPageElement s object -> PageElementCell
+observedCell owner source = rawCell (observedNormalize owner source)
+"""
+
+ATLAS_OWNED_ELEMENT_PUBLIC_GUARDS = {
+    "Atlas owned-element observation requires its actual domain": r"""
+{-@ proofGuard :: Atlas a s d o f -> OwnedPageElement s object -> PageElement s object @-}
+proofGuard :: Atlas a s d o f -> OwnedPageElement s object -> PageElement s object
+proofGuard owner source = observedRaw owner source
+""",
+    "Atlas owned-element observation retains the complete raw source": r"""
+{-@ proofGuard :: owner:Atlas a s d o f
+      -> source:{OwnedPageElement s object |
+           ownedPageElementDomain source == pageElementDomain (atlasPageElements owner)}
+      -> {result:PageElement s object | result /= ownedPageElement source} @-}
+proofGuard :: Atlas a s d o f -> OwnedPageElement s object -> PageElement s object
+proofGuard = observedRaw
+""",
+    "Atlas owned-element observation is valid at the actual owner": r"""
+{-@ proofGuard :: owner:Atlas a s d o f
+      -> source:{OwnedPageElement s object |
+           ownedPageElementDomain source == pageElementDomain (atlasPageElements owner)}
+      -> {result:PageElement s object | not (pageElementTraceValid (atlasPageElements owner) result)} @-}
+proofGuard :: Atlas a s d o f -> OwnedPageElement s object -> PageElement s object
+proofGuard = observedRaw
+""",
+    "Atlas owned-element normalization requires its actual domain": r"""
+{-@ proofGuard :: Atlas a s d o f -> OwnedPageElement s object -> PageElement s object @-}
+proofGuard :: Atlas a s d o f -> OwnedPageElement s object -> PageElement s object
+proofGuard owner source = observedNormalize owner source
+""",
+    "Atlas owned-element normalization retains the complete normalized source": r"""
+{-@ proofGuard :: owner:Atlas a s d o f
+      -> source:{OwnedPageElement s object |
+           ownedPageElementDomain source == pageElementDomain (atlasPageElements owner)}
+      -> {result:PageElement s object |
+           result /= normalizeAtlasElement owner (ownedPageElement source)} @-}
+proofGuard :: Atlas a s d o f -> OwnedPageElement s object -> PageElement s object
+proofGuard = observedNormalize
+""",
+    "Atlas owned-element normalization retains the actual domain": r"""
+{-@ proofGuard :: owner:Atlas a s d o f
+      -> source:{OwnedPageElement s object |
+           ownedPageElementDomain source == pageElementDomain (atlasPageElements owner)}
+      -> {domain:PageElementDomain s | domain /= ownedPageElementDomain source} @-}
+proofGuard :: Atlas a s d o f -> OwnedPageElement s object -> PageElementDomain s
+proofGuard = observedDomain
+""",
+    "Atlas owned-element normalization retains the original cell": r"""
+{-@ proofGuard :: owner:Atlas a s d o f
+      -> source:{OwnedPageElement s object |
+           ownedPageElementDomain source == pageElementDomain (atlasPageElements owner)}
+      -> {cell:PageElementCell | cell /= rawCell (ownedPageElement source)} @-}
+proofGuard :: Atlas a s d o f -> OwnedPageElement s object -> PageElementCell
+proofGuard = observedCell
+""",
+}
+
+OWNING_TRANSPOSAL_PUBLIC_SOURCE = r"""
+{-# LANGUAGE CPP #-}
+{-# LANGUAGE RankNTypes #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--ple" @-}
+{-@ LIQUID "--higherorder" @-}
+module OwningTransposalPublicGuard where
+import Atlas (Atlas, atlasPageElements, normalizeAtlasElement)
+import Atlas.Witness (AtlasOwner, atlasOwner)
+import AtlasTransposal.Element (TransposalElementData, transposalElementSource, transposalElementValid)
+import AtlasTransposal.Element.Ownership
+import PageElements (PageElementDomain, pageElementDomain, pageElementDomainFinalPage, pageElementDomainOrigin)
+import PageElements.Ownership (OwnedPageElement, ownedPageElementDomain, ownedPageElement)
+import PageElements.Structure (SomePageElement (..))
+
+{-@ observedConstruction :: owner:Atlas a s d o f
+      -> source:{OwnedPageElement s object |
+           ownedPageElementDomain source == pageElementDomain (atlasPageElements owner)}
+      -> {result:OwnedTransposalElement a s d |
+           ownedTransposalElementOwner result == atlasOwner owner
+           && ownedTransposalElementDomain result == ownedPageElementDomain source
+           && transposalElementSource (ownedTransposalElementRaw result)
+                == SomePageElement (normalizeAtlasElement owner (ownedPageElement source))
+           && transposalElementValid owner (ownedTransposalElementRaw result)} @-}
+observedConstruction :: Atlas a s d o f -> OwnedPageElement s object -> OwnedTransposalElement a s d
+observedConstruction = ownedTransposalElementAt
+
+{-@ sourceObservation :: element:OwnedTransposalElement a s d
+      -> owner:{Atlas a s d o f | atlasOwner owner == ownedTransposalElementOwner element}
+      -> source:{OwnedPageElement s object |
+           ownedPageElementDomain source == ownedTransposalElementDomain element
+           && ownedPageElementDomain source == pageElementDomain (atlasPageElements owner)
+           && normalizeAtlasElement owner (ownedPageElement source) == ownedPageElement source
+           && SomePageElement (ownedPageElement source)
+                == transposalElementSource (ownedTransposalElementRaw element)}
+      -> {result:SomePageElement s | result == transposalElementSource (ownedTransposalElementRaw element)} @-}
+sourceObservation :: OwnedTransposalElement a s d -> Atlas a s d o f
+  -> OwnedPageElement s object -> SomePageElement s
+sourceObservation _ _ source = SomePageElement (ownedPageElement source)
+
+{-@ observedElimination :: element:OwnedTransposalElement a s d
+      -> {result:SomePageElement s | result == transposalElementSource (ownedTransposalElementRaw element)} @-}
+observedElimination :: OwnedTransposalElement a s d -> SomePageElement s
+observedElimination element = withOwnedTransposalElement element (sourceObservation element)
+
+{-@ observedOwner :: element:OwnedTransposalElement a s d
+      -> {owner:AtlasOwner | owner == ownedTransposalElementOwner element} @-}
+observedOwner :: OwnedTransposalElement a s d -> AtlasOwner
+observedOwner element = withOwnedTransposalElement element (\owner _ -> atlasOwner owner)
+
+{-@ observedDomain :: element:OwnedTransposalElement a s d
+      -> {domain:PageElementDomain s | domain == ownedTransposalElementDomain element} @-}
+observedDomain :: OwnedTransposalElement a s d -> PageElementDomain s
+observedDomain element = withOwnedTransposalElement element (\_ source -> ownedPageElementDomain source)
+
+{-@ observedSingleton :: element:{OwnedTransposalElement a s d |
+           pageElementDomainFinalPage (ownedTransposalElementDomain element) == 0}
+      -> {result:SomePageElement s | result == pageElementDomainOrigin (ownedTransposalElementDomain element)} @-}
+observedSingleton :: OwnedTransposalElement a s d -> SomePageElement s
+observedSingleton element = ownedTransposalElementSingleton element `seq`
+  transposalElementSource (ownedTransposalElementRaw element)
+"""
+
+OWNING_TRANSPOSAL_PUBLIC_GUARDS = {
+    "owning transposal construction requires the actual domain": r"""
+{-@ proofGuard :: Atlas a s d o f -> OwnedPageElement s object -> OwnedTransposalElement a s d @-}
+proofGuard :: Atlas a s d o f -> OwnedPageElement s object -> OwnedTransposalElement a s d
+proofGuard = observedConstruction
+""",
+    "owning transposal construction retains the actual owner": r"""
+{-@ proofGuard :: owner:Atlas a s d o f
+      -> source:{OwnedPageElement s object |
+           ownedPageElementDomain source == pageElementDomain (atlasPageElements owner)}
+      -> {result:OwnedTransposalElement a s d | ownedTransposalElementOwner result /= atlasOwner owner} @-}
+proofGuard :: Atlas a s d o f -> OwnedPageElement s object -> OwnedTransposalElement a s d
+proofGuard = observedConstruction
+""",
+    "owning transposal construction retains the complete domain": r"""
+{-@ proofGuard :: owner:Atlas a s d o f
+      -> source:{OwnedPageElement s object |
+           ownedPageElementDomain source == pageElementDomain (atlasPageElements owner)}
+      -> {result:OwnedTransposalElement a s d |
+           ownedTransposalElementDomain result /= ownedPageElementDomain source} @-}
+proofGuard :: Atlas a s d o f -> OwnedPageElement s object -> OwnedTransposalElement a s d
+proofGuard = observedConstruction
+""",
+    "owning transposal construction retains the whole normalized source": r"""
+{-@ proofGuard :: owner:Atlas a s d o f
+      -> source:{OwnedPageElement s object |
+           ownedPageElementDomain source == pageElementDomain (atlasPageElements owner)}
+      -> {result:OwnedTransposalElement a s d |
+           transposalElementSource (ownedTransposalElementRaw result)
+                /= SomePageElement (normalizeAtlasElement owner (ownedPageElement source))} @-}
+proofGuard :: Atlas a s d o f -> OwnedPageElement s object -> OwnedTransposalElement a s d
+proofGuard = observedConstruction
+""",
+    "owning transposal construction establishes raw validity": r"""
+{-@ proofGuard :: owner:Atlas a s d o f
+      -> source:{OwnedPageElement s object |
+           ownedPageElementDomain source == pageElementDomain (atlasPageElements owner)}
+      -> {result:OwnedTransposalElement a s d | not (transposalElementValid owner (ownedTransposalElementRaw result))} @-}
+proofGuard :: Atlas a s d o f -> OwnedPageElement s object -> OwnedTransposalElement a s d
+proofGuard = observedConstruction
+""",
+    "owning transposal elimination retains the whole source": r"""
+{-@ proofGuard :: element:OwnedTransposalElement a s d
+      -> {result:SomePageElement s | result /= transposalElementSource (ownedTransposalElementRaw element)} @-}
+proofGuard :: OwnedTransposalElement a s d -> SomePageElement s
+proofGuard = observedElimination
+""",
+    "owning transposal elimination retains the actual owner": r"""
+{-@ proofGuard :: element:OwnedTransposalElement a s d
+      -> {owner:AtlasOwner | owner /= ownedTransposalElementOwner element} @-}
+proofGuard :: OwnedTransposalElement a s d -> AtlasOwner
+proofGuard = observedOwner
+""",
+    "owning transposal elimination retains the complete domain": r"""
+{-@ proofGuard :: element:OwnedTransposalElement a s d
+      -> {domain:PageElementDomain s | domain /= ownedTransposalElementDomain element} @-}
+proofGuard :: OwnedTransposalElement a s d -> PageElementDomain s
+proofGuard = observedDomain
+""",
+    "owning transposal singleton requires one genuine page": r"""
+{-@ proofGuard :: OwnedTransposalElement a s d -> SomePageElement s @-}
+proofGuard :: OwnedTransposalElement a s d -> SomePageElement s
+proofGuard = observedSingleton
+""",
+    "owning transposal singleton retains the complete origin": r"""
+{-@ proofGuard :: element:{OwnedTransposalElement a s d |
+           pageElementDomainFinalPage (ownedTransposalElementDomain element) == 0}
+      -> {result:SomePageElement s | result /= pageElementDomainOrigin (ownedTransposalElementDomain element)} @-}
+proofGuard :: OwnedTransposalElement a s d -> SomePageElement s
+proofGuard = observedSingleton
+""",
+}
+
+SINGLETON_PREFIX_PUBLIC_SOURCE = r"""
+{-# LANGUAGE CPP #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--ple" @-}
+{-@ LIQUID "--higherorder" @-}
+module SingletonPrefixPublicGuard where
+import Chain (chainPosition)
+import Folio (Folio, folioLength, lastChain, originChain, originValue)
+import PageElements.Singleton
+import PageElements.Structure
+  (PageElement (..), PageElementCell (..), pageElementAt, normalizePageElementAt, traceSuffix)
+
+{-@ observedCell :: pages:{Folio origin origin | folioLength pages == 1} -> value:origin
+      -> {cell:PageElementCell | cell == PageElementCell (originChain pages) (originValue pages)} @-}
+observedCell :: Folio origin origin -> origin -> PageElementCell
+observedCell pages value =
+  singletonPrefixCell pages value `seq` PageElementCell (lastChain pages) value
+
+{-@ observedNormalize :: pages:{Folio origin origin | folioLength pages == 1} -> value:origin
+      -> source:{PageElement scope object |
+           pageElementCell source == PageElementCell (lastChain pages) value
+           && pageElementPosition source == chainPosition (lastChain pages) value
+           && traceSuffix (pageElementTrace source) [pageElementPosition source]}
+      -> {result:PageElement scope object |
+           result == pageElementAt 0 [] (PageElementCell (originChain pages) (originValue pages))} @-}
+observedNormalize :: Folio origin origin -> origin -> PageElement scope object -> PageElement scope object
+observedNormalize pages value source =
+  singletonPrefixNormalization pages value source `seq` normalizePageElementAt 0 1 source
+"""
+
+SINGLETON_PREFIX_PUBLIC_GUARDS = {
+    "singleton native cell requires a one-page folio": r"""
+{-@ proofGuard :: Folio origin origin -> origin -> PageElementCell @-}
+proofGuard :: Folio origin origin -> origin -> PageElementCell
+proofGuard = observedCell
+""",
+    "singleton native cell retains the entire origin payload": r"""
+{-@ proofGuard :: pages:{Folio origin origin | folioLength pages == 1} -> value:origin
+      -> {cell:PageElementCell | cell /= PageElementCell (originChain pages) (originValue pages)} @-}
+proofGuard :: Folio origin origin -> origin -> PageElementCell
+proofGuard = observedCell
+""",
+    "singleton native normalization requires the actual cell": r"""
+{-@ proofGuard :: pages:{Folio origin origin | folioLength pages == 1} -> value:origin
+      -> source:{PageElement scope object |
+           pageElementPosition source == chainPosition (lastChain pages) value
+           && traceSuffix (pageElementTrace source) [pageElementPosition source]}
+      -> PageElement scope object @-}
+proofGuard :: Folio origin origin -> origin -> PageElement scope object -> PageElement scope object
+proofGuard = observedNormalize
+""",
+    "singleton native normalization requires the actual position": r"""
+{-@ proofGuard :: pages:{Folio origin origin | folioLength pages == 1} -> value:origin
+      -> source:{PageElement scope object |
+           pageElementCell source == PageElementCell (lastChain pages) value
+           && traceSuffix (pageElementTrace source) [pageElementPosition source]}
+      -> PageElement scope object @-}
+proofGuard :: Folio origin origin -> origin -> PageElement scope object -> PageElement scope object
+proofGuard = observedNormalize
+""",
+    "singleton native normalization requires the origin trace suffix": r"""
+{-@ proofGuard :: pages:{Folio origin origin | folioLength pages == 1} -> value:origin
+      -> source:{PageElement scope object |
+           pageElementCell source == PageElementCell (lastChain pages) value
+           && pageElementPosition source == chainPosition (lastChain pages) value}
+      -> PageElement scope object @-}
+proofGuard :: Folio origin origin -> origin -> PageElement scope object -> PageElement scope object
+proofGuard = observedNormalize
+""",
+    "singleton native normalization retains the complete origin record": r"""
+{-@ proofGuard :: pages:{Folio origin origin | folioLength pages == 1} -> value:origin
+      -> source:{PageElement scope object |
+           pageElementCell source == PageElementCell (lastChain pages) value
+           && pageElementPosition source == chainPosition (lastChain pages) value
+           && traceSuffix (pageElementTrace source) [pageElementPosition source]}
+      -> {result:PageElement scope object |
+           result /= pageElementAt 0 [] (PageElementCell (originChain pages) (originValue pages))} @-}
+proofGuard :: Folio origin origin -> origin -> PageElement scope object -> PageElement scope object
+proofGuard = observedNormalize
 """,
 }
 
@@ -21538,6 +21922,9 @@ def run(pattern=None, interface_dir=None, batch_size=8, dry_run=False, build_dir
                 checked += 1
 
         check_group(OWNED_PAGE_ELEMENT_PUBLIC_SOURCE, OWNED_PAGE_ELEMENT_PUBLIC_GUARDS)
+        check_group(ATLAS_OWNED_ELEMENT_PUBLIC_SOURCE, ATLAS_OWNED_ELEMENT_PUBLIC_GUARDS)
+        check_group(OWNING_TRANSPOSAL_PUBLIC_SOURCE, OWNING_TRANSPOSAL_PUBLIC_GUARDS)
+        check_group(SINGLETON_PREFIX_PUBLIC_SOURCE, SINGLETON_PREFIX_PUBLIC_GUARDS)
         for source_path, guards in [(SOURCE, GUARDS), (CHAIN_SOURCE, CHAIN_GUARDS),
                                     (DATA_TRANSFORMATION_SOURCE, DATA_TRANSFORMATION_GUARDS),
                                     (DATA_TRANSFORMATION_CORE_SOURCE, DATA_TRANSFORMATION_CORE_GUARDS),
@@ -21791,10 +22178,34 @@ def run(pattern=None, interface_dir=None, batch_size=8, dry_run=False, build_dir
         check_group(CHAINED_CANONICAL_PUBLIC_SOURCE, CHAINED_CANONICAL_PUBLIC_GUARDS)
 
         typing_guards = [
+            (TRANSPOSAL_ACTION_PUBLIC_SOURCE, "owned transposal inverse law cannot accept a raw source",
+             "proofGuard :: TransposalAction sa ss sd so sf ta ts td to tf -> TransposalElementData sa ss sd -> ()\n"
+             "proofGuard = transposalActionLeftInverse\n",
+             ("Couldn't match type", "OwnedTransposalElement")),
+            (OWNING_TRANSPOSAL_PUBLIC_SOURCE, "owning transposal constructor is hidden from raw callers",
+             "proofGuard :: Atlas a s d o f -> OwnedPageElement s object -> OwnedTransposalElement a s d\n"
+             "proofGuard owner source = OwnedTransposalElement owner source\n",
+             ("Data constructor out of scope", "OwnedTransposalElement")),
+            (OWNING_TRANSPOSAL_PUBLIC_SOURCE, "owning transposal Atlas scope remains nominal",
+             "proofGuard :: OwnedTransposalElement first s d -> OwnedTransposalElement second s d\n"
+             "proofGuard = coerce\n",
+             ("Couldn't match type", "coerce")),
+            (OWNING_TRANSPOSAL_PUBLIC_SOURCE, "owning transposal page scope remains nominal",
+             "proofGuard :: OwnedTransposalElement a first d -> OwnedTransposalElement a second d\n"
+             "proofGuard = coerce\n",
+             ("Couldn't match type", "coerce")),
+            (OWNING_TRANSPOSAL_PUBLIC_SOURCE, "owning transposal data carrier remains nominal",
+             "proofGuard :: OwnedTransposalElement a s first -> OwnedTransposalElement a s second\n"
+             "proofGuard = coerce\n",
+             ("Couldn't match type", "coerce")),
+            (OWNED_PAGE_ELEMENT_PUBLIC_SOURCE, "owned page-element observers cannot update raw storage",
+             "proofGuard :: OwnedPageElement scope object -> PageElement scope object -> OwnedPageElement scope object\n"
+             "proofGuard owned source = owned { ownedPageElement = source }\n",
+             ("Not in scope: record field", "ownedPageElement")),
             (OWNED_PAGE_ELEMENT_PUBLIC_SOURCE, "owned page-element constructor is hidden from raw callers",
              "proofGuard :: PageElementDomain scope -> PageElement scope object -> OwnedPageElement scope object\n"
              "proofGuard domain source = OwnedPageElement domain source\n",
-             ("not in scope", "OwnedPageElement")),
+             ("Data constructor out of scope", "OwnedPageElement")),
             (OWNED_PAGE_ELEMENT_PUBLIC_SOURCE, "owned page-element scope remains nominal",
              "proofGuard :: OwnedPageElement first object -> OwnedPageElement second object\n"
              "proofGuard = coerce\n",

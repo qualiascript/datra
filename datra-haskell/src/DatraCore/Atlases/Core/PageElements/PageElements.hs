@@ -16,6 +16,7 @@ module PageElements
   , pageElementDomainContains
   , pageElementDomainFinalPage
   , pageElementDomainTraceLimit
+  , pageElementDomainOrigin
   , pageElementTraceValid
   , pageElementTraceValidNormalize
   , pageElementTraceValidShape
@@ -43,6 +44,7 @@ module PageElements
   , pageElementIndex
   , pageElementIndexPage
   , pageElementIndexOrigin
+  , pageElementIndexLength
   , pageElementIndexTrace
   , pageElementIndexPosition
   , pageElement
@@ -80,6 +82,7 @@ import PageElements.Internal
   , pageElementDomainContains
   , pageElementDomainFinalPage
   , pageElementDomainTraceLimit
+  , pageElementDomainOrigin
   , pageElementTraceValid
   , pageElementTraceValidNormalize
   , pageElementTraceValidShape
@@ -106,6 +109,7 @@ import PageElements.Internal
   , pageElementIndex
   , pageElementIndexPage
   , pageElementIndexOrigin
+  , pageElementIndexLength
   , pageElementIndexTrace
   , pageElementIndexPosition
   , pageElementArrow
