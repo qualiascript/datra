@@ -7,16 +7,27 @@
 module StableAtlasTransversal
   ( StableAtlasTransversal
   , stableAtlasTransversal
+  , stableOriginPreserved
   , stableAtlasTransversalTransversal
   , stableAtlasTransversalOrderedTransposal
   , stableAtlasTransversalTransposal
-  , stableAtlasTransversalHom
+  , stableAtlasTransversalHom, stableAtlasTransversalHomOwned, stableAtlasTransversalHomObjects
+  , stableCoalitionSourceOwner, stableCoalitionTargetOwner, stableCoalitionOwnersEmpty
+  , ScopedInsertionData, stableCoalitionInsertionData
+  , scopedInsertionSource, scopedInsertionTarget, scopedInsertionValue
+  , scopedInsertionForwardCodes, scopedInsertionInverseCodes
+  , scopedInsertionForwardObservation, scopedInsertionInverseObservation
+  , coalitionCodeExtensionality, coalitionMaybeCode, coalitionIdentityCode
   , stableAtlasTransversalSourceWitness
-  , stableAtlasTransversalCoalitionInsertion
+  , withStableAtlasTransversalCoalitionInsertion
   , withStableAtlasTransversalCoalitionPreimage
   , stableAtlasTransversalPreservesExtent
+  -- Identity exposes both scalar code models; normalization preserves their
+  -- pointwise forward and inverse observations alongside the endpoint owners.
   , identityStableAtlasTransversal
-  , composeStableAtlasTransversals
+  , composeStableAtlasTransversals, stableAtlasTransversalComposeOwned
+  , composeStableAtlasTransversalsRetains
+  , normalizedForwardCodes, normalizedInverseCodes
   , mapStableAtlasTransversalObject
   , stableAtlasTransversalPreimage
   , stableAtlasTransversalLeftInverse
@@ -31,7 +42,9 @@ module StableAtlasTransversal
 
 import StableAtlasTransversal.Internal
   ( StableAtlasTransversal
-  , composeStableAtlasTransversals
+  , composeStableAtlasTransversals, stableAtlasTransversalComposeOwned
+  , composeStableAtlasTransversalsRetains
+  , normalizedForwardCodes, normalizedInverseCodes
   , identityStableAtlasTransversal
   , mapStableAtlasTransversalArrow
   , mapStableAtlasTransversalCoveredPageElement
@@ -39,9 +52,16 @@ import StableAtlasTransversal.Internal
   , mapStableAtlasTransversalElement
   , mapStableAtlasTransversalObject
   , stableAtlasTransversal
-  , stableAtlasTransversalHom
+  , stableOriginPreserved
+  , stableAtlasTransversalHom, stableAtlasTransversalHomOwned, stableAtlasTransversalHomObjects
+  , stableCoalitionSourceOwner, stableCoalitionTargetOwner, stableCoalitionOwnersEmpty
+  , ScopedInsertionData, stableCoalitionInsertionData
+  , scopedInsertionSource, scopedInsertionTarget, scopedInsertionValue
+  , scopedInsertionForwardCodes, scopedInsertionInverseCodes
+  , scopedInsertionForwardObservation, scopedInsertionInverseObservation
+  , coalitionCodeExtensionality, coalitionMaybeCode, coalitionIdentityCode
   , stableAtlasTransversalSourceWitness
-  , stableAtlasTransversalCoalitionInsertion
+  , withStableAtlasTransversalCoalitionInsertion
   , withStableAtlasTransversalCoalitionPreimage
   , stableAtlasTransversalLeftInverse
   , stableAtlasTransversalOrderedTransposal

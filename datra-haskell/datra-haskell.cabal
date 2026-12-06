@@ -64,6 +64,7 @@ library
         Consolidation.Reindex
         Consolidation.Endpoints
         DomanialInsertion.Core
+        DomanialInsertion.Accepted
         Folio.Presentation
         Folio.Assembly
         PageElements.Structure
@@ -72,6 +73,61 @@ library
         Atlas.Construction
         DataTransformation.Core
         Charter.Data
+        Charter.Image
+        Charter.Image.Equality
+        Charter.Object
+        Charter.Functor.Object
+        Charter.Functor.Identity
+        Charter.Functor.Composition
+        Charter.Functor.WitnessIdentity
+        Charter.Functor.WitnessComposition
+        Charter.Owner
+        Charter.Owner.Witness
+        Charter.Map.Insertion
+        Charter.Map.Component
+        Charter.Map.Action
+        Charter.Map.Image
+        Charter.Map.Image.Forget
+        Charter.Map.Value
+        Charter.Map.Morphism
+        Charter.Map.Ownership
+        Charter.Map.WitnessDomain
+        Charter.Map.Witness
+        Charter.Map.WitnessObservation
+        Charter.Map.WitnessConstruction
+        Charter.Map.Hom
+        Charter.Map.Preimage
+        Charter.Map.Objects
+        Charter.Map.Order
+        Charter.Map.Ordered
+        Charter.Map.Construction
+        Charter.Map.Observation
+        Charter.Map.Forget
+        Charter.Lift
+        Charter.Lift.Inverse
+        Charter.Lift.Observation
+        Charter.Lift.Witness
+        Charter.Lift.WitnessConstruction
+        Charter.Allocation
+        Charter.Insertion
+        Charter.Coverage
+        Charter.Coverage.Image
+        Charter.Coverage.Ordered
+        Charter.Unit.Image
+        Charter.Unit.Coverage
+        Charter.Unit.Construction
+        Charter.Unit.WitnessConstruction
+        Charter.Unit.Transversal
+        Charter.Unit.Observation
+        Charter.Counit
+        Charter.Counit.Coverage
+        Charter.Counit.Transversal
+        Charter.Counit.Observation
+        Charter.Lower
+        Charter.Unit.Component
+        Charter.Unit.Action
+        Charter.Unit.Ordered
+        AtlasTransposal.Element.Reindex
         AtlasMerge.Data
         AtlasMerge.Assembly
         AtlasSequence.Data
@@ -163,6 +219,17 @@ library
         PageElements
         Pagination
         Atlas
+        Atlas.Morphism
+        Atlas.Morphism.Data
+        Atlas.Morphism.ActionData
+        Atlas.Morphism.Complete
+        Atlas.Morphism.NormalizedData
+        Atlas.Morphism.Index
+        Atlas.Materialization
+        Atlas.Materialization.Index
+        Atlas.Materialization.Composition
+        Atlas.Witness
+        Atlas.Witness.Projection
         Atlas.Presheaf
         AtlasExtent
         AtlasTerritory
@@ -174,19 +241,62 @@ library
         AtlasHorizontalSum
         AtlasCoveredPageElement
         AtlasMap
+        AtlasMap.Index
         AtlasTransposal
+        AtlasTransposal.Element
+        AtlasTransposal.Element.Index
+        AtlasTransposal.Action
+        AtlasTransposal.Objects
+        AtlasTransposal.Objects.Index
+        AtlasTransposal.Objects.Construction
+        AtlasTransposal.Objects.Preimage
+        AtlasTransposal.Objects.Order
         OrderedAtlasTransposal
+        OrderedAtlasTransposal.Action
+        OrderedAtlasTransposal.Index
         ChainedDominionAtlas
         ChainedDominionAtlas.Data
         ChainedDominionAtlas.Action
+        ChainedDominionAtlas.Presentation
+        TwoPagePresentation
+        TwoPageCoverage
+        ChainedDominionAtlas.Owner
+        ChainedDominionAtlas.Coverage
+        ChainedDominionAtlas.Coalition
+        ChainedDominionAtlas.Canonical
         RankedDominionAtlas
+        RankedDominionAtlas.Data
+        RankedDominionAtlas.Action
+        RankedDominionAtlas.Presentation
+        RankedDominionAtlas.Pagination
+        RankedDominionAtlas.Owner
+        RankedDominionAtlas.Coverage
+        RankedDominionAtlas.Coalition
         AtlasTransversal
+        AtlasTransversal.Index
+        AtlasTransversal.Index.Laws
+        AtlasTransversal.Image
+        AtlasTransversal.Image.Action
+        AtlasTransversal.Image.Application
+        AtlasTransversal.Image.Evaluation
+        AtlasTransversal.Image.Materialized
+        AtlasTransversal.Image.Validity
+        AtlasTransversal.Image.Native
+        AtlasTransversal.Image.Symbolic
+        AtlasTransversal.CoveredAction
+        AtlasTransversal.CoveredAction.Consumer
+        AtlasTransversal.Image.Normalization
+        AtlasTransversal.Image.Payload
         AtlasTransversalMap
         Charter
         Coalition
         Coalition.Element
         DomanialInclusion
         DomanialInclusion.Data
+        DomanialInclusion.Action
+        DomanialInclusion.Component
+        DomanialInclusion.Morphism
+        DomanialInclusion.Preimage
         DomanialInclusion.Presentation
         StableAtlasTransversal
         DataTransformation
@@ -222,21 +332,25 @@ library
         AtlasMapFederation.Internal
         AtlasHorizontalSum.Internal
         Atlas.Morphism.Internal
+        Atlas.Morphism.Equality.Internal
+        Atlas.Morphism.Evaluation.Internal
+        Atlas.Witness.Internal
         Atlas.Morphism.LiquidInternal
         AtlasCoveredPageElement.Internal
         AtlasMap.Internal
         TotalAtlasMap.Internal
         AtlasTransposal.Internal
+        AtlasTransposal.Syntax.Internal
+        AtlasTransposal.Primitive.Internal
+        AtlasTransposal.Element.Internal
         OrderedAtlasTransposal.Internal
         AtlasTransversal.Internal
         AtlasTransversalMap.Internal
         Charter.Internal
-        Charter.LiquidInternal
         Coalition.Internal
         Coalition.Element.Internal
         Coalition.Element.Data
         Coalition.Action
-        Coalition.Action.Internal
         DomanialInclusion.Internal
         DomanialInclusion.LiquidInternal
         StableAtlasTransversal.Internal

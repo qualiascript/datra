@@ -1,6 +1,12 @@
+{-# LANGUAGE CPP #-}
 {-# LANGUAGE RankNTypes #-}
 {-# LANGUAGE RoleAnnotations #-}
 {-# LANGUAGE TypeFamilies #-}
+{-# OPTIONS_GHC -Wno-unused-imports #-}
+#include "../../../../LiquidPlugin.h"
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--ple" @-}
+{-@ LIQUID "--higherorder" @-}
 
 -- | Hidden implementation of the full subcategory of Atlas transversals
 -- whose objects are Atlas maps.
@@ -33,21 +39,26 @@ module AtlasTransversalMap.Internal
 import Atlas
   ( AtlasHom
   , AtlasMorphismImage
+  , AtlasObjectAtlasScope
   , AtlasObjectCellData
   , AtlasObjectPaginationScope
   , AtlasWitness
+  , atlasWitnessOwner
+  , materializedImageSource, materializedImageSourceOwner, materializedImageTargetOwner
   )
 import AtlasCoveredPageElement (AtlasCoveredPageElement)
+import Atlas.Witness (atlasWitnessElementValid)
 import AtlasMap
   ( AtlasMap
   , AtlasMapHom
   , atlasMapAtlas
   , atlasMapHom
   )
-import AtlasTransposal (AtlasTransposal, AtlasTransposalElement)
+import AtlasTransposal (AtlasTransposal, AtlasTransposalElement, atlasTransposalTargetWitness)
 import AtlasTransversal
   ( AtlasTransversal
   , atlasTransversalHom
+  , atlasTransversalCoveredSourceValid
   , atlasTransversalLeftInverse
   , atlasTransversalOrderedTransposal
   , atlasTransversalPagination
@@ -77,12 +88,13 @@ import Prelude hiding ((.), id)
 -- Atlas maps. There is no additional arrow condition: the wrapper records
 -- that the source and target are being viewed as objects of that subcategory.
 type role AtlasTransversalMap nominal nominal
-newtype AtlasTransversalMap source target = AtlasTransversalMap
-  { getAtlasTransversalMap :: AtlasTransversal source target
-  }
+newtype AtlasTransversalMap source target = AtlasTransversalMap (AtlasTransversal source target)
 
 -- | Regard an Atlas transversal between Atlas-map objects as an arrow in the
 -- full subcategory.
+-- ALIGN: ATLAS-TRANSVERSAL-MAP-RETAINED-ARROW.
+{-@ atlasTransversalMap :: arrow:AtlasTransversal source target
+      -> {result:AtlasTransversalMap source target | atlasTransversalMapTransversal result == arrow} @-}
 atlasTransversalMap
   :: AtlasTransversal source target
   -> AtlasTransversalMap source target
@@ -90,10 +102,11 @@ atlasTransversalMap = AtlasTransversalMap
 
 -- | Forget the Atlas-map object restriction while retaining every transversal
 -- arrow restriction. This is the arrow action of the canonical inclusion.
+{-@ reflect atlasTransversalMapTransversal @-}
 atlasTransversalMapTransversal
   :: AtlasTransversalMap source target
   -> AtlasTransversal source target
-atlasTransversalMapTransversal = getAtlasTransversalMap
+atlasTransversalMapTransversal (AtlasTransversalMap arrow) = arrow
 
 -- | Forget the transversal arrow restrictions while retaining the Atlas-map
 -- object restriction.
@@ -104,21 +117,28 @@ atlasTransversalMapAtlasMapHom =
   atlasMapHom . atlasTransversalHom . atlasTransversalMapTransversal
 
 -- | Identity in the category of Atlas transversal maps.
+{-@ opaque-reflect identityAtlasTransversal @-}
 -- ALIGN: ATLAS-TRANSVERSAL-MAP-IDENTITY.
+{-@ identityAtlasTransversalMap :: {result:AtlasTransversalMap object object |
+      atlasTransversalMapTransversal result == identityAtlasTransversal} @-}
 identityAtlasTransversalMap :: AtlasTransversalMap object object
 identityAtlasTransversalMap =
-  AtlasTransversalMap identityAtlasTransversal
+  atlasTransversalMap identityAtlasTransversal
 
 -- | Compose Atlas transversal maps in categorical order.
 -- ALIGN: ATLAS-TRANSVERSAL-MAP-COMPOSITION.
+-- ALIGN: ATLAS-TRANSVERSAL-MAP-COMPOSITION-ARROW.
+{-@ composeAtlasTransversalMaps :: second:AtlasTransversalMap middle target
+      -> first:AtlasTransversalMap source middle
+      -> {result:AtlasTransversalMap source target | atlasTransversalMapTransversal result
+           == composeAtlasTransversals (atlasTransversalMapTransversal second) (atlasTransversalMapTransversal first)} @-}
 composeAtlasTransversalMaps
   :: AtlasTransversalMap middle target
   -> AtlasTransversalMap source middle
   -> AtlasTransversalMap source target
-composeAtlasTransversalMaps
-  (AtlasTransversalMap second)
-  (AtlasTransversalMap first) =
-    AtlasTransversalMap (composeAtlasTransversals second first)
+composeAtlasTransversalMaps second first =
+  atlasTransversalMap (composeAtlasTransversals
+    (atlasTransversalMapTransversal second) (atlasTransversalMapTransversal first))
 
 -- | Atlas transversal maps form the full subcategory from Lean's
 -- @AtlTravMap@ definition.
@@ -148,20 +168,31 @@ atlasTransversalMapHom =
   atlasTransversalHom . atlasTransversalMapTransversal
 
 -- | Map a covered page element using the inherited coverage-preserving action.
+{-@ mapAtlasTransversalMapCoveredPageElement
+      :: arrow:{AtlasTransversalMap source target |
+           atlasTransversalCoverageCompatible (atlasTransversalMapTransversal arrow)}
+      -> source:{AtlasCoveredPageElement source |
+           atlasTransversalCoveredSourceValid (atlasTransversalMapTransversal arrow) source}
+      -> AtlasCoveredPageElement target @-}
 mapAtlasTransversalMapCoveredPageElement
   :: AtlasTransversalMap source target
   -> AtlasCoveredPageElement source
   -> AtlasCoveredPageElement target
-mapAtlasTransversalMapCoveredPageElement =
-  mapAtlasTransversalCoveredPageElement . atlasTransversalMapTransversal
+mapAtlasTransversalMapCoveredPageElement arrow =
+  mapAtlasTransversalCoveredPageElement (atlasTransversalMapTransversal arrow)
 
 -- | The inherited covered-page-element preservation condition.
+{-@ atlasTransversalMapPreservesCoverage
+      :: arrow:{AtlasTransversalMap source target |
+           atlasTransversalCoverageCompatible (atlasTransversalMapTransversal arrow)}
+      -> source:{AtlasCoveredPageElement source |
+           atlasTransversalCoveredSourceValid (atlasTransversalMapTransversal arrow) source}
+      -> AtlasCoveredPageElement target @-}
 atlasTransversalMapPreservesCoverage
   :: AtlasTransversalMap source target
   -> AtlasCoveredPageElement source
   -> AtlasCoveredPageElement target
-atlasTransversalMapPreservesCoverage =
-  atlasTransversalPreservesCoverage . atlasTransversalMapTransversal
+atlasTransversalMapPreservesCoverage = mapAtlasTransversalMapCoveredPageElement
 
 -- | Apply the inherited injective, order-preserving object action.
 mapAtlasTransversalMapObject
@@ -232,11 +263,28 @@ mapAtlasTransversalMapArrow sourceMap transversalMap =
     (atlasTransversalMapTransversal transversalMap)
 
 -- | Apply an Atlas transversal map to a cell and its dependent datum.
+-- ALIGN: ATLAS-TRANSVERSAL-MAP-OWNED-DATA.
+{-@ mapAtlasTransversalMapData :: sourceMap:AtlasMap source
+      -> arrow:{AtlasTransversalMap source target |
+           TransposalOwnedBy (atlasMapAtlas sourceMap) (atlasTransversalTransposal (atlasTransversalMapTransversal arrow))}
+      -> occurrence:{PageElement (AtlasObjectPaginationScope source) object |
+           atlasWitnessElementValid (atlasMapAtlas sourceMap) occurrence}
+      -> {image:AtlasMorphismImage (AtlasObjectAtlasScope source) (AtlasObjectAtlasScope target)
+           (AtlasObjectPaginationScope source) (AtlasObjectPaginationScope target)
+           (AtlasObjectCellData source) (AtlasObjectCellData target) object |
+           materializedImageSource image == occurrence
+           && materializedImageSourceOwner image == atlasWitnessOwner (atlasMapAtlas sourceMap)
+           && materializedImageTargetOwner image == atlasWitnessOwner
+                (atlasTransposalTargetWitness (atlasMapAtlas sourceMap)
+                  (atlasTransversalTransposal (atlasTransversalMapTransversal arrow)))} @-}
 mapAtlasTransversalMapData
   :: AtlasMap source
   -> AtlasTransversalMap source target
   -> PageElement (AtlasObjectPaginationScope source) sourceObject
   -> AtlasMorphismImage
+       (AtlasObjectAtlasScope source)
+       (AtlasObjectAtlasScope target)
+       (AtlasObjectPaginationScope source)
        (AtlasObjectPaginationScope target)
        (AtlasObjectCellData source)
        (AtlasObjectCellData target)

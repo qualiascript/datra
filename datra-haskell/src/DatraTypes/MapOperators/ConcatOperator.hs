@@ -22,6 +22,7 @@ module MapOperators.ConcatOperator
   , Concat (ConcatResult, concatOperands)
   ) where
 
+import Atlas.Witness (AtlasObjectEquality (..))
 import Atlas
   ( Atlas
   , AtlasMappedObject
@@ -32,7 +33,7 @@ import Atlas
   , atlasDataAction
   , atlasDataAt
   , atlasFolio
-  , atlasHom
+  , atlasHomFor
   , atlasMorphism
   , atlasMorphismAction
   , atlasObjectMap
@@ -296,7 +297,7 @@ concatOrderedTransposal concatAtlas sequenceAtlas =
   orderedAtlasTransposal transposal (\_ _ -> ())
   where
     hom =
-      atlasHom
+      atlasHomFor AtlasObjectEquality AtlasObjectEquality
         (atlasMorphism
           (atlasMorphismAction
             (atlasObjectMap :: AtlasObjectMap ConcatSequenceObjectMap)

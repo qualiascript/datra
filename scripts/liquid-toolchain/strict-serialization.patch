@@ -1,0 +1,37 @@
+--- a/src/Language/Haskell/Liquid/GHC/Plugin/Serialisation.hs
++++ b/src/Language/Haskell/Liquid/GHC/Plugin/Serialisation.hs
+@@ -1,3 +1,4 @@
++{-# LANGUAGE BangPatterns #-}
+ {-# LANGUAGE ScopedTypeVariables #-}
+ module Language.Haskell.Liquid.GHC.Plugin.Serialisation (
+       -- * Serialising and deserialising things from/to specs.
+@@ -126,18 +127,16 @@
+ 
+ newtype AccF a b = AccF { unAccF :: a -> b -> (a, b) }
+ 
++data NameState = NameState !Word !(M.HashMap LHResolvedName Word) ![LHResolvedName]
++
+ collectLHNames :: Data a => a -> (a, [LHResolvedName])
+-collectLHNames t =
+-    let ((_, _, xs), t') = go (0, M.empty, []) t
+-     in (t', reverse xs)
++collectLHNames t = case go (NameState 0 M.empty []) t of
++    (NameState _ _ xs, t') -> (t', reverse xs)
+   where
+-    go
+-      :: Data a
+-      => (Word, M.HashMap LHResolvedName Word, [LHResolvedName])
+-      -> a
+-      -> ((Word, M.HashMap LHResolvedName Word, [LHResolvedName]), a)
+-    go = gmapAccumT $ unAccF $ AccF go `ext0` AccF collectName
+-
+-    collectName acc@(sz, m, xs) n = case M.lookup n m of
+-      Just i -> (acc, LHRIndex i)
+-      Nothing -> ((sz + 1, M.insert n sz m, n : xs), LHRIndex sz)
++    go :: Data a => NameState -> a -> (NameState, a)
++    go !state value =
++      case gmapAccumT (unAccF $ AccF go `ext0` AccF collectName) state value of
++        (!next, !result) -> (next, result)
++    collectName state@(NameState sz m xs) n = case M.lookup n m of
++      Just i -> (state, LHRIndex i)
++      Nothing -> (NameState (sz + 1) (M.insert n sz m) (n : xs), LHRIndex sz)

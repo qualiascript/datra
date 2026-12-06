@@ -9,6 +9,7 @@
 #include "../../../../LiquidPlugin.h"
 {-@ LIQUID "--reflection" @-}
 {-@ LIQUID "--ple" @-}
+{-@ LIQUID "--higherorder" @-}
 
 -- | Hidden implementation of Atlas maps, their full subcategory, and the
 -- canonical inclusion into the category of atlases.
@@ -22,8 +23,11 @@ module AtlasMap.Internal
   , atlasMapCellValid
   , atlasMapRegionValid
   , atlasMapWitnessCovers
+  , atlasMapOwnerAgrees
+  , atlasMapCoverageAgrees
   , AtlasMapHom
   , atlasMapHom
+  , atlasMapHomUnderlying
   , identityAtlasMapHom
   , composeAtlasMapHoms
   , materializeAtlasMapHom
@@ -43,10 +47,15 @@ import Atlas
   , AtlasMorphism
   , AtlasMorphismImage
   , AtlasObject
+  , AtlasObjectEquality (..)
   , AtlasObjectAtlasScope
   , AtlasObjectCellData
   , AtlasObjectPaginationScope
   , AtlasWitness
+  , AtlasOwner
+  , atlasWitnessOwner
+  , atlasOwner
+  , materializedImageSource, materializedImageSourceOwner, materializedImageTargetOwner
   , atlasDataAt
   , atlasFolio
   , atlasAcceptsDatum
@@ -63,11 +72,15 @@ import Atlas
   )
 import AtlasCoveredPageElement
   ( CoverageWitness
-  , AtlasCoveredPageElement
+  , CoveredPageElement
   , atlasCoveredByWitness
+  , coveredPageElementValid
+  , coveredPageElementSource
   , coverageWitnessCovers
   , coverageWitnessAlongArrow
   )
+import Atlas.Materialization (homTargetOwner, symbolicHomSourceOwner, symbolicHomTargetOwner)
+import Atlas.Witness (atlasWitnessElementValid, atlasWitnessData, atlasWitnessOwnerAgrees, atlasOwnersMembershipAgrees)
 import AtlasExtent (cellTraceValid, cellTraceHasOrigin)
 import PageElements.Structure (SomePageElement (..), pageElementPage)
 import Folio (folioLength)
@@ -94,6 +107,9 @@ type role AtlasMap nominal
 data AtlasMap atlasObject where
   AtlasMap :: AtlasMapData a s d o f extent -> AtlasMap (AtlasObject a s d)
 
+{-@ measure atlasMapOwner :: AtlasMap object -> AtlasOwner
+      atlasMapOwner (AtlasMap value) = atlasOwner (mapOwner value) @-}
+
 -- | Store the origin, its owning trace, and the coverage law together.
 type role AtlasMapData nominal nominal nominal nominal nominal nominal
 {-@ data AtlasMapData a s d o f extent = AtlasMapData
@@ -113,30 +129,77 @@ data AtlasMapData a s d o f extent = AtlasMapData
 {-@ reflect atlasMapCellValid @-}
 atlasMapCellValid
   :: forall a s d cell. AtlasMap (AtlasObject a s d) -> PageElement s cell -> Bool
-atlasMapCellValid (AtlasMap (value :: AtlasMapData a s d o f extent)) source =
-  cellTraceValid (mapOwner value) source
+atlasMapCellValid (AtlasMap (stored :: AtlasMapData a2 s2 d2 o f extent)) source =
+  let value = transportAtlasMapData
+        (AtlasObjectEquality :: AtlasObjectEquality (AtlasObject a s d) a2 s2 d2) stored
+  in cellTraceValid (mapOwner value) source
 
 -- | An owning occurrence on the final genuine page, excluding padded copies.
 -- ALIGN: ATLAS-MAP-FINAL-REGION.
 {-@ reflect atlasMapRegionValid @-}
 atlasMapRegionValid
   :: forall a s d cell. AtlasMap (AtlasObject a s d) -> PageElement s cell -> Bool
-atlasMapRegionValid (AtlasMap (value :: AtlasMapData a s d o f extent)) source =
-  cellTraceValid (mapOwner value) source
+atlasMapRegionValid (AtlasMap (stored :: AtlasMapData a2 s2 d2 o f extent)) source =
+  let value = transportAtlasMapData
+        (AtlasObjectEquality :: AtlasObjectEquality (AtlasObject a s d) a2 s2 d2) stored
+  in cellTraceValid (mapOwner value) source
     && pageElementPage source == folioLength (atlasFolio (mapOwner value)) - 1
 
 {-@ reflect atlasMapAcceptsDatum @-}
 atlasMapAcceptsDatum
   :: forall a s d cell. AtlasMap (AtlasObject a s d) -> PageElement s cell -> d cell -> Bool
-atlasMapAcceptsDatum (AtlasMap (value :: AtlasMapData a s d o f extent)) source datum =
-  atlasAcceptsDatum (mapOwner value) source datum
+atlasMapAcceptsDatum (AtlasMap (stored :: AtlasMapData a2 s2 d2 o f extent)) source datum =
+  let value = transportAtlasMapData
+        (AtlasObjectEquality :: AtlasObjectEquality (AtlasObject a s d) a2 s2 d2) stored
+  in atlasAcceptsDatum (mapOwner value) source datum
 
 {-@ reflect atlasMapWitnessCovers @-}
 atlasMapWitnessCovers
   :: forall a s d cell. AtlasMap (AtlasObject a s d) -> PageElement s cell -> d cell
   -> CoverageWitness a s d -> Bool
-atlasMapWitnessCovers (AtlasMap (value :: AtlasMapData a s d o f extent)) source datum witness =
-  coverageWitnessCovers (mapOwner value) source datum witness
+atlasMapWitnessCovers (AtlasMap (stored :: AtlasMapData a2 s2 d2 o f extent)) source datum witness =
+  let value = transportAtlasMapData
+        (AtlasObjectEquality :: AtlasObjectEquality (AtlasObject a s d) a2 s2 d2) stored
+  in coverageWitnessCovers (mapOwner value) source datum witness
+
+-- | Recover the map's complete source predicates through any witness of the
+-- same owner, even when its hidden origin and final carriers differ.
+-- ALIGN: ATLAS-MAP-OWNER-AGREEMENT.
+{-@ atlasMapOwnerAgrees :: value:AtlasMap (AtlasObject a s d)
+      -> owner:{Atlas a s d o f | atlasOwner owner == atlasWitnessOwner (atlasMapAtlas value)}
+      -> source:PageElement s cell -> datum:d cell
+      -> {atlasMapCellValid value source == cellTraceValid owner source
+           && atlasMapAcceptsDatum value source datum == atlasAcceptsDatum owner source datum} @-}
+atlasMapOwnerAgrees :: forall a s d o f cell. AtlasMap (AtlasObject a s d)
+  -> Atlas a s d o f -> PageElement s cell -> d cell -> ()
+atlasMapOwnerAgrees wrapped@(AtlasMap (stored :: AtlasMapData a2 s2 d2 o2 f2 extent)) owner source _ =
+  let value = transportAtlasMapData
+        (AtlasObjectEquality :: AtlasObjectEquality (AtlasObject a s d) a2 s2 d2) stored
+      witness = atlasWitnessData (mapOwner value)
+  in atlasMapAtlas wrapped `seq`
+     atlasWitnessOwnerAgrees witness (mapOwner value) source `seq`
+     atlasWitnessOwnerAgrees witness owner source `seq`
+     atlasOwnersMembershipAgrees (mapOwner value) owner source
+
+-- ALIGN: ATLAS-MAP-COVERAGE-OWNER-AGREEMENT.
+{-@ atlasMapCoverageAgrees :: value:AtlasMap (AtlasObject a s d)
+      -> owner:{Atlas a s d o f | atlasOwner owner == atlasWitnessOwner (atlasMapAtlas value)}
+      -> source:PageElement s cell -> datum:d cell -> witness:CoverageWitness a s d
+      -> {atlasMapWitnessCovers value source datum witness == coverageWitnessCovers owner source datum witness} @-}
+atlasMapCoverageAgrees :: forall a s d o f cell. AtlasMap (AtlasObject a s d)
+  -> Atlas a s d o f -> PageElement s cell -> d cell -> CoverageWitness a s d -> ()
+atlasMapCoverageAgrees wrapped@(AtlasMap (stored :: AtlasMapData a2 s2 d2 o2 f2 extent)) owner source datum witness =
+  let value = transportAtlasMapData
+        (AtlasObjectEquality :: AtlasObjectEquality (AtlasObject a s d) a2 s2 d2) stored
+  in atlasMapAtlas wrapped `seq` mapCoverageOwnersAgree (mapOwner value) owner source datum witness
+
+{-@ mapCoverageOwnersAgree :: first:Atlas a s d o f
+      -> second:{Atlas a s d o2 f2 | atlasOwner second == atlasOwner first}
+      -> source:PageElement s cell -> datum:d cell -> witness:CoverageWitness a s d
+      -> {coverageWitnessCovers first source datum witness == coverageWitnessCovers second source datum witness} @-}
+mapCoverageOwnersAgree :: Atlas a s d o f -> Atlas a s d o2 f2
+  -> PageElement s cell -> d cell -> CoverageWitness a s d -> ()
+mapCoverageOwnersAgree _ _ _ _ _ = ()
 
 -- | Restrict an Atlas to an Atlas map by supplying coverage for every datum
 -- in its extent. The callback is invoked only at the Atlas's canonical origin
@@ -154,7 +217,8 @@ atlasMap
               extent
               datum
               witness })
-  -> AtlasMap (AtlasObject atlasScope scope cellData)
+  -> {result:AtlasMap (AtlasObject atlasScope scope cellData) |
+       atlasWitnessOwner (atlasMapAtlas result) == atlasOwner valueAtlas}
 @-}
 -- ALIGN: ATLAS-MAP-OBJECT-INTERPRETATION.
 atlasMap
@@ -166,24 +230,39 @@ atlasMap
   -> AtlasMap (AtlasObject atlasScope scope cellData)
 atlasMap valueAtlas coversExtent =
   case originPageElement (atlasPageElements valueAtlas) of
-    SomePageElement extent -> AtlasMap (AtlasMapData valueAtlas extent (coversExtent extent))
+    SomePageElement extent -> retainAtlasMap (AtlasMapData valueAtlas extent (coversExtent extent))
+
+-- | Retain the owner before hiding the origin, final, and extent indices.
+{-@ retainAtlasMap :: value:AtlasMapData a s d o f extent
+      -> {result:AtlasMap (AtlasObject a s d) |
+           atlasWitnessOwner (atlasMapAtlas result) == atlasOwner (mapOwner value)} @-}
+retainAtlasMap :: AtlasMapData a s d o f extent -> AtlasMap (AtlasObject a s d)
+retainAtlasMap value =
+  let result = AtlasMap value
+  in atlasMapAtlas result `seq` result
 
 -- | Forget the Atlas-map object restriction. This is the object action of
 -- the canonical inclusion functor.
+{-@ reflect atlasMapAtlas @-}
+{-@ atlasMapAtlas :: value:AtlasMap object
+      -> {witness:AtlasWitness object | atlasWitnessOwner witness == atlasMapOwner value} @-}
 atlasMapAtlas :: AtlasMap atlasObject -> AtlasWitness atlasObject
 atlasMapAtlas (AtlasMap value) = atlasWitness (mapOwner value)
 
 -- | Consume the extent together with its owning Atlas and dependent dominion.
 -- The callback receives coverage for each datum accepted by that exact owner
 -- and origin cell.
+-- ALIGN: ATLAS-MAP-EXTENT-OWNER.
 {-@ withAtlasMapExtent :: value:AtlasMap (AtlasObject a s d)
       -> (forall o f extent.
-           owner:Atlas a s d o f
+           owner:{Atlas a s d o f | atlasOwner owner == atlasWitnessOwner (atlasMapAtlas value)}
            -> source:{PageElement s extent | cellTraceValid owner source
                 && SomePageElement source == originPageElement (atlasPageElements owner)}
            -> Dominion ({datum:d extent | atlasAcceptsDatum owner source datum})
            -> ({datum:d extent | atlasAcceptsDatum owner source datum}
-                 -> AtlasCoveredPageElement (AtlasObject a s d))
+                 -> {covered:CoveredPageElement a s d |
+                      coveredPageElementValid owner covered
+                      && coveredPageElementSource covered == SomePageElement source})
            -> result)
       -> result @-}
 withAtlasMapExtent
@@ -192,19 +271,36 @@ withAtlasMapExtent
        Atlas a s d o f
        -> PageElement s extent
        -> Dominion (d extent)
-       -> (d extent -> AtlasCoveredPageElement (AtlasObject a s d))
+       -> (d extent -> CoveredPageElement a s d)
        -> result)
   -> result
-withAtlasMapExtent (AtlasMap (value :: AtlasMapData a s d o f extent)) useExtent =
-  useExtent (mapOwner value) (mapExtent value)
-    (atlasDataAt (mapOwner value) (mapExtent value))
-    (mapExtentCovered value)
+withAtlasMapExtent wrapped@(AtlasMap (stored :: AtlasMapData a2 s2 d2 o f extent)) useExtent =
+  let value = transportAtlasMapData
+        (AtlasObjectEquality :: AtlasObjectEquality (AtlasObject a s d) a2 s2 d2) stored
+  in atlasMapAtlas wrapped `seq`
+     useExtent (mapOwner value) (mapExtent value)
+       (atlasDataAt (mapOwner value) (mapExtent value))
+       (mapExtentCovered value)
 
+-- | Expose the caller's nominal indices without losing the stored owner.
+{-@ opaque-reflect transportAtlasMapData @-}
+{-@ transportAtlasMapData :: AtlasObjectEquality (AtlasObject a s d) a2 s2 d2
+      -> value:AtlasMapData a2 s2 d2 o f extent
+      -> {result:AtlasMapData a s d o f extent |
+           atlasOwner (mapOwner result) == atlasOwner (mapOwner value)} @-}
+transportAtlasMapData :: forall a s d a2 s2 d2 o f extent.
+     AtlasObjectEquality (AtlasObject a s d) a2 s2 d2
+  -> AtlasMapData a2 s2 d2 o f extent -> AtlasMapData a s d o f extent
+transportAtlasMapData AtlasObjectEquality value = (value :: AtlasMapData a2 s2 d2 o f extent)
+
+-- ALIGN: ATLAS-MAP-EXTENT-COVERAGE.
 {-@ mapExtentCovered :: value:AtlasMapData a s d o f extent
       -> datum:{d extent | atlasAcceptsDatum (mapOwner value) (mapExtent value) datum}
-      -> AtlasCoveredPageElement (AtlasObject a s d) @-}
+      -> {covered:CoveredPageElement a s d |
+           coveredPageElementValid (mapOwner value) covered
+           && coveredPageElementSource covered == SomePageElement (mapExtent value)} @-}
 mapExtentCovered
-  :: AtlasMapData a s d o f extent -> d extent -> AtlasCoveredPageElement (AtlasObject a s d)
+  :: AtlasMapData a s d o f extent -> d extent -> CoveredPageElement a s d
 mapExtentCovered value datum =
   atlasCoveredByWitness (mapOwner value) (mapExtent value) datum (mapExtentCoverage value datum)
 
@@ -222,8 +318,10 @@ atlasMapCoversDatum
   -> PageElement s object
   -> d object
   -> CoverageWitness a s d
-atlasMapCoversDatum (AtlasMap (value :: AtlasMapData a s d o f extent)) occurrence datum =
-  mapCoveredDatum value occurrence datum
+atlasMapCoversDatum (AtlasMap (stored :: AtlasMapData a2 s2 d2 o f extent)) occurrence datum =
+  let value = transportAtlasMapData
+        (AtlasObjectEquality :: AtlasObjectEquality (AtlasObject a s d) a2 s2 d2) stored
+  in mapCoveredDatum value occurrence datum
 
 {-@ mapCoveredDatum :: value:AtlasMapData a s d o f extent
       -> source:{PageElement s cell | cellTraceValid (mapOwner value) source}
@@ -246,28 +344,45 @@ mapCoveredDatum value occurrence datum =
 -- arrow restrictions: between two Atlas-map objects the hom-set is exactly
 -- the corresponding 'AtlasHom' hom-set.
 type role AtlasMapHom nominal nominal
-newtype AtlasMapHom source target = AtlasMapHom
-  { getAtlasMapHom :: AtlasHom source target
-  }
+newtype AtlasMapHom source target = AtlasMapHom (AtlasHom source target)
+
+-- | The exact Hom retained by the full-subcategory wrapper.
+{-@ reflect atlasMapHomUnderlying @-}
+atlasMapHomUnderlying :: AtlasMapHom source target -> AtlasHom source target
+atlasMapHomUnderlying (AtlasMapHom hom) = hom
 
 -- | Regard an Atlas morphism between Atlas-map objects as a morphism in the
 -- full subcategory.
+-- ALIGN: ATLAS-MAP-HOM-RETAINED-ARROW.
+{-@ atlasMapHom :: hom:AtlasHom source target
+      -> {result:AtlasMapHom source target | atlasMapHomUnderlying result == hom} @-}
 atlasMapHom :: AtlasHom source target -> AtlasMapHom source target
 atlasMapHom = AtlasMapHom
 
 -- | Identity in the category of Atlas maps.
 -- ALIGN: ATLAS-MAP-HOM-IDENTITY.
+-- ALIGN: ATLAS-MAP-HOM-IDENTITY-ARROW.
+{-@ opaque-reflect identityAtlasHom @-}
+{-@ identityAtlasMapHom :: {result:AtlasMapHom object object |
+      atlasMapHomUnderlying result == identityAtlasHom
+      && symbolicHomCompatible (atlasMapHomUnderlying result)
+      && symbolicHomSourceOwner (atlasMapHomUnderlying result) == Nothing
+      && symbolicHomTargetOwner (atlasMapHomUnderlying result) == Nothing} @-}
 identityAtlasMapHom :: AtlasMapHom object object
-identityAtlasMapHom = AtlasMapHom identityAtlasHom
+identityAtlasMapHom = atlasMapHom identityAtlasHom
 
 -- | Compose Atlas-map morphisms in categorical order.
 -- ALIGN: ATLAS-MAP-HOM-COMPOSITION.
+-- ALIGN: ATLAS-MAP-HOM-COMPOSITION-ARROW.
+{-@ composeAtlasMapHoms :: second:AtlasMapHom middle target -> first:AtlasMapHom source middle
+      -> {result:AtlasMapHom source target | atlasMapHomUnderlying result
+           == composeAtlasHoms (atlasMapHomUnderlying second) (atlasMapHomUnderlying first)} @-}
 composeAtlasMapHoms
   :: AtlasMapHom middle target
   -> AtlasMapHom source middle
   -> AtlasMapHom source target
-composeAtlasMapHoms (AtlasMapHom second) (AtlasMapHom first) =
-  AtlasMapHom (composeAtlasHoms second first)
+composeAtlasMapHoms second first =
+  atlasMapHom (composeAtlasHoms (atlasMapHomUnderlying second) (atlasMapHomUnderlying first))
 
 instance Category AtlasMapHom where
   id = identityAtlasMapHom
@@ -319,11 +434,24 @@ mapAtlasMapHomArrow sourceMap (AtlasMapHom hom) =
 -- | Apply an Atlas-map arrow to a cell and its dependent datum through the
 -- inclusion.
 -- ALIGN: ATLAS-MAP-HOM-DATA.
+-- ALIGN: ATLAS-MAP-HOM-OWNED-DATA.
+{-@ mapAtlasMapHomData :: sourceMap:AtlasMap source
+      -> arrow:{AtlasMapHom source target | SymbolicHomOwned (atlasMapAtlas sourceMap) (atlasMapHomUnderlying arrow)}
+      -> occurrence:{PageElement (AtlasObjectPaginationScope source) object | atlasWitnessElementValid (atlasMapAtlas sourceMap) occurrence}
+      -> {image:AtlasMorphismImage (AtlasObjectAtlasScope source) (AtlasObjectAtlasScope target)
+           (AtlasObjectPaginationScope source) (AtlasObjectPaginationScope target)
+           (AtlasObjectCellData source) (AtlasObjectCellData target) object |
+           materializedImageSource image == occurrence
+           && materializedImageSourceOwner image == atlasWitnessOwner (atlasMapAtlas sourceMap)
+           && materializedImageTargetOwner image == homTargetOwner (atlasMapAtlas sourceMap) (atlasMapHomUnderlying arrow)} @-}
 mapAtlasMapHomData
   :: AtlasMap source
   -> AtlasMapHom source target
   -> PageElement (AtlasObjectPaginationScope source) sourceObject
   -> AtlasMorphismImage
+       (AtlasObjectAtlasScope source)
+       (AtlasObjectAtlasScope target)
+       (AtlasObjectPaginationScope source)
        (AtlasObjectPaginationScope target)
        (AtlasObjectCellData source)
        (AtlasObjectCellData target)
@@ -348,5 +476,5 @@ atlasMapInclusionFunctor :: AtlasMapInclusionFunctor
 atlasMapInclusionFunctor =
   AtlasMapInclusionFunctor
     { atlasMapInclusionObject = atlasMapAtlas
-    , atlasMapInclusionHom = getAtlasMapHom
+    , atlasMapInclusionHom = atlasMapHomUnderlying
     }
