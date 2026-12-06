@@ -22,6 +22,8 @@ import Executable.Atlas.CharterImageEquality
 import Executable.Atlas.CharterMapForget
 import Executable.Atlas.CharterTransversal
 import Executable.Atlas.CharterLift
+import Executable.Atlas.CharterLiftOutput
+import Executable.Atlas.CharterLowerOutput
 import Executable.Atlas.CharterWitnessDomain
 import Executable.Atlas.TransversalIndex
 import Executable.Atlas.TransversalHom

@@ -91,6 +91,22 @@ class BatchedGuardTests(unittest.TestCase):
         self.assertTrue(all(not batch for batch, _ in guard_batches(self.source, cases, 1)))
         self.assertTrue(all(not batch for batch, _ in guard_batches("module Production where\n", cases, 8)))
 
+    def test_materialized_output_clients_keep_separate_positive_baselines(self):
+        for source, cases in (
+            (guards.TRANSVERSAL_MATERIALIZED_DATA_PUBLIC_SOURCE,
+             guards.TRANSVERSAL_MATERIALIZED_DATA_PUBLIC_GUARDS),
+            (guards.CHARTER_UNIT_OUTPUT_PUBLIC_SOURCE, guards.CHARTER_UNIT_OUTPUT_PUBLIC_GUARDS),
+            (guards.CHARTER_COUNIT_OBSERVATION_PUBLIC_SOURCE, guards.CHARTER_COUNIT_OBSERVATION_PUBLIC_GUARDS),
+            (guards.CHARTER_NATIVE_COMPOSITION_PUBLIC_SOURCE, guards.CHARTER_NATIVE_COMPOSITION_PUBLIC_GUARDS),
+            (guards.CHARTER_LIFT_OUTPUT_PUBLIC_SOURCE, guards.CHARTER_LIFT_OUTPUT_PUBLIC_GUARDS),
+            (guards.CHARTER_LOWER_OUTPUT_PUBLIC_SOURCE, guards.CHARTER_LOWER_OUTPUT_PUBLIC_GUARDS),
+        ):
+            with self.subTest(source=source.split("module ", 1)[1].split()[0]):
+                batches = guard_batches(source, list(cases.items()), 16)
+                self.assertEqual(len(batches), 1)
+                self.assertTrue(batches[0][0])
+                self.assertEqual(len(batches[0][1]), len(cases))
+
     def test_result_delegation_preserves_the_mutated_signature(self):
         source = """
 {-@ observed :: value:Int -> {result:Int | result == value} @-}

@@ -4,9 +4,6 @@
 {-# LANGUAGE ScopedTypeVariables #-}
 {-# LANGUAGE TypeApplications #-}
 {-# LANGUAGE TypeFamilies #-}
--- Clients consume the checked contracts; exporting these proof bodies as
--- optimization unfoldings needlessly increases the interface-writing cost.
-{-# OPTIONS_GHC -fno-expose-all-unfoldings -fomit-interface-pragmas #-}
 #include "../../../../../LiquidPlugin.h"
 {-@ LIQUID "--reflection" @-}
 {-@ LIQUID "--ple" @-}

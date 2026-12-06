@@ -487,7 +487,7 @@ theorem mapData_finite_congr {X Y : Atlas} (f g : Morphism X Y)
     f.mapData source = g.mapData source := by
   rw [mapData_finite f, mapData_finite g, same]
 
-private theorem symbolicMaterializedImage_composite {X M Y : Atlas}
+theorem symbolicMaterializedImage_composite {X M Y : Atlas}
     (first : Hom X M) (second : Hom M Y) (image : X.DataElement) :
     (Hom.materialize (AtlasHom.composeAtlasHoms second first)).mapData image =
       second.materialize.mapData (first.materialize.mapData image) := by

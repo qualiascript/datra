@@ -279,7 +279,7 @@ class FocusedChecks(unittest.TestCase):
     def test_larger_export_cap_remains_local_to_the_required_module(self):
         self.check()
         facade = self.leaf.with_name("Facade.hs")
-        for cap in ("40G", "48G"):
+        for cap in ("40G", "48G", "64G"):
             with self.subTest(cap=cap):
                 facade.write_text(facade.read_text() + "-- changed\n")
                 self.check(heap_limit=cap)
@@ -688,6 +688,25 @@ class DependencyBoundaries(unittest.TestCase):
             self.assertIn("Charter.Image.Equality", law)
         self.assertIn("AtlasTransversal.Image.Symbolic", composition_image)
         self.assertNotIn("Charter.Functor.Identity", composition_image)
+        native_composition = driver.dependency_order(modules, ["Charter.Image.Composition"])
+        self.assertIn("Charter.Image.Composition", composition_image)
+        for boundary in ("AtlasTransversal.Image.Symbolic", "Charter.Map.Ownership"):
+            self.assertIn(boundary, native_composition)
+        for outer in ("Charter.Allocation", "Charter.Map.Construction", "Charter.Map.Forget",
+                      "Charter.Functor.Composition", "Charter.Lift", "Charter.Internal"):
+            self.assertNotIn(outer, native_composition)
+        lift_output = driver.dependency_order(modules, ["Charter.Lift.Output"])
+        for boundary in ("Charter.Image.Composition", "Charter.Unit.Output", "Charter.Map.Forget"):
+            self.assertIn(boundary, lift_output)
+        for outer in ("Charter.Functor.Composition", "Charter.Functor.WitnessComposition",
+                      "Charter.Lower", "Charter.Counit.Transversal", "Charter.Internal"):
+            self.assertNotIn(outer, lift_output)
+        lower_output = driver.dependency_order(modules, ["Charter.Lower.Output"])
+        for boundary in ("Charter.Image.Composition", "Charter.Counit.Observation", "Charter.Lower"):
+            self.assertIn(boundary, lower_output)
+        for outer in ("Charter.Map.Construction", "Charter.Unit.Output", "Charter.Lift",
+                      "Charter.Functor.Composition", "Charter.Internal"):
+            self.assertNotIn(outer, lower_output)
         for boundary in ("Charter.Map.Observation", "Charter.Map.Morphism", "Charter.Map.Image.Forget"):
             self.assertIn(boundary, map_forget)
         for outer in ("Charter.Lift", "Charter.Lift.Witness", "Charter.Unit.Transversal",
@@ -707,7 +726,26 @@ class DependencyBoundaries(unittest.TestCase):
         self.assertIn("Charter.Map.Witness", witness_observation)
         self.assertIn("Charter.Map.WitnessConstruction", witness_observation)
         witness_identity = driver.dependency_order(modules, ["Charter.Functor.WitnessIdentity"])
+        lift_witness_observation = driver.dependency_order(modules, ["Charter.Lift.WitnessObservation"])
+        for boundary in ("Charter.Lift.Witness", "Charter.Lift.WitnessConstruction",
+                         "AtlasMap.Index", "AtlasTransversal.Index"):
+            self.assertIn(boundary, lift_witness_observation)
+        for outer in ("Charter.Lower", "Charter.Counit.Transversal", "Charter.Internal",
+                      "Charter.Functor.WitnessIdentity", "Charter.Functor.WitnessComposition"):
+            self.assertNotIn(outer, lift_witness_observation)
         counit_observation = driver.dependency_order(modules, ["Charter.Counit.Observation"])
+        materialized_data = driver.dependency_order(modules, ["AtlasTransversal.Image.Observation"])
+        unit_output = driver.dependency_order(modules, ["Charter.Unit.Output"])
+        self.assertIn("AtlasTransversal.Image.Observation", counit_observation)
+        self.assertIn("AtlasTransversal.Image.Observation", unit_output)
+        for boundary in ("Charter.Unit.Observation", "Charter.Unit.Image", "Charter.Unit.Construction"):
+            self.assertIn(boundary, unit_output)
+        for outer in ("Charter.Unit.Construction", "Charter.Counit", "Charter.Map.Construction",
+                      "Charter.Lift", "Charter.Lower", "Charter.Internal"):
+            self.assertNotIn(outer, materialized_data)
+        for outer in ("Charter.Map.Construction", "Charter.Counit", "Charter.Lift",
+                      "Charter.Lower", "Charter.Internal"):
+            self.assertNotIn(outer, unit_output)
         for boundary in ("Charter.Counit", "Charter.Counit.Transversal", "AtlasTransversal"):
             self.assertIn(boundary, counit_observation)
         for outer in ("Charter.Map.Construction", "Charter.Map.Witness", "Charter.Lift",

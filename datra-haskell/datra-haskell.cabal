@@ -74,6 +74,7 @@ library
         DataTransformation.Core
         Charter.Data
         Charter.Image
+        Charter.Image.Composition
         Charter.Image.Equality
         Charter.Object
         Charter.Functor.Object
@@ -106,8 +107,10 @@ library
         Charter.Lift
         Charter.Lift.Inverse
         Charter.Lift.Observation
+        Charter.Lift.Output
         Charter.Lift.Witness
         Charter.Lift.WitnessConstruction
+        Charter.Lift.WitnessObservation
         Charter.Allocation
         Charter.Insertion
         Charter.Coverage
@@ -119,11 +122,13 @@ library
         Charter.Unit.WitnessConstruction
         Charter.Unit.Transversal
         Charter.Unit.Observation
+        Charter.Unit.Output
         Charter.Counit
         Charter.Counit.Coverage
         Charter.Counit.Transversal
         Charter.Counit.Observation
         Charter.Lower
+        Charter.Lower.Output
         Charter.Unit.Component
         Charter.Unit.Action
         Charter.Unit.Ordered
@@ -282,6 +287,7 @@ library
         AtlasTransversal.Image.Materialized
         AtlasTransversal.Image.Validity
         AtlasTransversal.Image.Native
+        AtlasTransversal.Image.Observation
         AtlasTransversal.Image.Symbolic
         AtlasTransversal.CoveredAction
         AtlasTransversal.CoveredAction.Consumer

@@ -34,4 +34,33 @@ theorem acceptedImage_underlying {SourceOwner TargetOwner : Type}
     (arrow : Transversal X.toAtlas Y.toAtlas) (source : X.toAtlas.Element) :
     arrow.acceptedImage source = arrow.underlying.acceptedImage source := rfl
 
+-- ALIGN: ATLAS-TRANSVERSAL-MATERIALIZED-DATA.
+theorem acceptedImage_materialized {SourceOwner TargetOwner : Type}
+    {X : AtlasAllocation SourceOwner} {Y : AtlasAllocation TargetOwner}
+    (arrow : Transversal X.toAtlas Y.toAtlas) (source : X.toAtlas.Element) :
+    arrow.underlying.underlying.hom.materialize.acceptedImage source =
+      arrow.acceptedImage source := rfl
+
+-- ALIGN: ATLAS-TRANSVERSAL-RAW-ACTION-DATA.
+theorem acceptedImage_action {SourceOwner TargetOwner : Type}
+    {X : AtlasAllocation SourceOwner} {Y : AtlasAllocation TargetOwner}
+    (arrow : Transversal X.toAtlas Y.toAtlas)
+    (action : PrimitiveAtlasMorphism X.toAtlas Y.toAtlas)
+    (morphism : Morphism X.toAtlas Y.toAtlas)
+    (retained : morphism = arrow.underlying.underlying.hom.materialize)
+    (observed : ∀ source, arrow.acceptedImage source = Morphism.actionAcceptedImage action source)
+    (source : X.toAtlas.Element) :
+    morphism.acceptedImage source = Morphism.actionAcceptedImage action source := by
+  subst morphism
+  exact observed source
+
+-- ALIGN: CHARTER-NATIVE-COMPOSITION-IMAGE.
+theorem comp_mapData {X M Y : Atlas} (first : Transversal X M)
+    (second : Transversal M Y) (image : X.DataElement) :
+    (comp second first).underlying.underlying.hom.materialize.mapData image =
+      second.underlying.underlying.hom.materialize.mapData
+        (first.underlying.underlying.hom.materialize.mapData image) := by
+  rw [comp_hom]
+  exact symbolicMaterializedImage_composite _ _ image
+
 end Datra.Executable.Atlas.Transversal

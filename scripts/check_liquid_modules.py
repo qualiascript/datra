@@ -224,7 +224,7 @@ def check(targets, dry_run=False, heap_limit=None, binders=None, typecheck=False
             resources = target.with_suffix(".resources.json")
             resource_hint = read_stamp(resources)
             remembered = resource_hint.get("heap_limit")
-            selected_heap = heap_limit or (remembered if remembered in ("24G", "32G", "40G", "48G") else "24G")
+            selected_heap = heap_limit or (remembered if remembered in ("24G", "32G", "40G", "48G", "64G") else "24G")
             selected_compact = compact or resource_hint.get("compact") is True
             remembered_stack = resource_hint.get("stack_limit")
             selected_stack = stack_limit or (remembered_stack if remembered_stack in ("512M", "1G", "2G") else None)
@@ -305,7 +305,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("modules", nargs="+", help="Module names, including the public interfaces to refresh")
     parser.add_argument("--dry-run", action="store_true", help="List invalidated checks without compiling")
-    parser.add_argument("--heap-limit", help="Override the per-module heap cap (default: 24G, or a remembered successful 32G/40G/48G cap)")
+    parser.add_argument("--heap-limit", help="Override the per-module heap cap (default: 24G, or a remembered successful 32G/40G/48G/64G cap)")
     parser.add_argument("--stack-limit", help="Override the compiler stack cap; remember successful 512M/1G/2G export limits per module")
     parser.add_argument("--compact", action="store_true", help="Use in-place oldest-generation GC; remember it for each successful full export")
     parser.add_argument("--binder", action="append", help="Diagnose one top-level definition with a type signature (repeatable); never certify the target module")

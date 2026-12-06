@@ -61,6 +61,7 @@ def cachedLiftForWitness (sourceWitness targetWitness : AtlasWitness)
   witnessConstruction sourceWitness targetWitness fun _ _ _ _ =>
     cachedLiftFor value arrow native nativeOrder forward forwardMatches
 
+-- ALIGN: CHARTER-LIFT-WITNESSED-RETURNED-ARROW.
 theorem cachedLiftForWitness_retains (sourceWitness targetWitness : AtlasWitness)
     (value : AtlasMap sourceWitness.owner)
     (arrow : Atlas.Transversal sourceWitness.owner targetWitness.owner)
