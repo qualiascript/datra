@@ -14571,7 +14571,6 @@ CHARTER_WITNESS_COMPOSITION_PUBLIC_SOURCE = r"""
 {-# LANGUAGE GADTs #-}
 {-# LANGUAGE RankNTypes #-}
 {-# LANGUAGE ScopedTypeVariables #-}
-{-# LANGUAGE TypeApplications #-}
 {-# LANGUAGE TypeFamilies #-}
 #include "LiquidPlugin.h"
 {-@ LIQUID "--reflection" @-}
@@ -14579,38 +14578,22 @@ CHARTER_WITNESS_COMPOSITION_PUBLIC_SOURCE = r"""
 {-@ LIQUID "--higherorder" @-}
 {-@ LIQUID "--fast" @-}
 {-@ opaque-reflect charterFunctorHom @-}
-
--- | Composition on complete outputs of the public witnessed Charter functor.
 module CharterWitnessCompositionPublicGuard where
-
 import Atlas
-  ( Atlas, AtlasObject, AtlasObjectEquality (..), AtlasWitness, atlasOwner, atlasWitnessOwner
+  ( Atlas, AtlasObjectEquality, AtlasWitness, atlasOwner, atlasWitnessOwner
   , AtlasObjectAtlasScope, AtlasObjectPaginationScope, AtlasObjectCellData
   , atlasWitness, atlasAcceptsDatum )
-import Atlas.Witness (atlasWitnessOwnersEqual)
 import Atlas.Materialization.Index (materializeAtlasObjectHom)
 import AtlasExtent (cellTraceValid)
-import AtlasTransposal (atlasTransposalTargetWitness, atlasTransposalCompositionOwners)
-import AtlasTransversal
-  ( AtlasTransversal, composeAtlasTransversals, atlasTransversalHom, atlasTransversalTransposal
-  , atlasTransversalComposeOwned, atlasTransversalComposeCoverageOwned, atlasTransversalCoveredTargetOwner )
-import AtlasTransversal.Index (atlasTransversalFor, atlasTransversalIdentityAgrees)
-import AtlasTransversal.Index.Laws (composeTransversalsFor)
-import AtlasTransversalMap (AtlasTransversalMap, atlasTransversalMapTransversal)
+import AtlasTransversal (AtlasTransversal, composeAtlasTransversals, atlasTransversalHom)
+import AtlasTransversalMap (atlasTransversalMapTransversal)
 import AtlasTransversal.Image.Payload (TransversalImage (..))
 import AtlasTransversal.Image.Materialized (mapMaterializedTransversalImage)
-import Charter.Object (ChartedAtlasObject)
 import Charter.Allocation (chartAtlas)
 import Charter.Data (ChartedCellData)
-import Charter.Functor.Composition (chartMapForCompositionData)
-import Charter.Map.Construction (chartMapFor)
-import Charter.Map.Ownership (chartMapMorphismOwners)
-import Charter.Map.Witness (chartMap, charterFunctorHom)
-import Charter.Map.WitnessObservation (chartMapWitnessAt)
-import Charter.Map.WitnessDomain (chartWitnessBackward, chartWitnessLeftInverse)
-import PageElements.Structure (PageElement)
-
+import Charter.Map.Witness (charterFunctorHom)
 import Charter.Functor.WitnessComposition (charterFunctorComposition)
+import PageElements.Structure (PageElement)
 
 {-@ observedComposition :: sourceWitness:AtlasWitness source -> middleWitness:AtlasWitness middle -> targetWitness:AtlasWitness target
       -> sourceEquality:AtlasObjectEquality source (AtlasObjectAtlasScope source) (AtlasObjectPaginationScope source) (AtlasObjectCellData source)
@@ -15611,6 +15594,86 @@ CHARTER_COUNIT_ASSEMBLY_PUBLIC_GUARDS = {
         'atlasTransposalTargetOwner (atlasTransversalTransposal result) ==', 'atlasTransposalTargetOwner (atlasTransversalTransposal result) /='),
     "counit assembly constructor requires the inverse law": public_observation_guard(
         CHARTER_COUNIT_ASSEMBLY_PUBLIC_SOURCE, 'observedCounit',
+        'leftInverse:CounitLeftInverse a s d owner backward', 'leftInverse:(forall object. PageElement s object -> ChartedDatum a s d object -> ())'),
+}
+
+CHARTER_COUNIT_OBSERVATION_PUBLIC_SOURCE = r"""
+{-# LANGUAGE CPP #-}
+{-# LANGUAGE RankNTypes #-}
+{-# LANGUAGE TypeFamilies #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--ple-local" @-}
+{-@ LIQUID "--higherorder" @-}
+
+-- | Observe the Hom and complete data action of the actual covered counit.
+module CharterCounitObservationPublicGuard where
+
+import Atlas (Atlas, AtlasObject, AtlasObjectPaginationScope, atlasOwner, atlasWitnessOwner)
+import Atlas.Construction (ConstructedAtlasScope)
+import Atlas.Morphism.Data (mapAtlasMorphismActionData)
+import Atlas.Morphism.Index (atlasObjectEquality, atlasMorphismActionFor)
+import Atlas.Witness (AtlasWitness, atlasWitnessElementValid)
+import AtlasTransversal (atlasTransversalHom, mapAtlasTransversalData)
+import Charter.Allocation (chartAtlas)
+import Charter.Counit (chartCounitAction, chartCounitOrdered)
+import Charter.Counit.Transversal (chartCounit)
+import Charter.Data (ChartedDatum)
+import OrderedAtlasTransposal (orderedAtlasTransposalHom)
+import PageElements.Structure (PageElement)
+
+import Charter.Counit.Observation (chartCounitHom, chartCounitData)
+
+{-@ observedCounitHom :: owner:Atlas a s d o f
+      -> backward:CounitBackward a s d owner
+      -> leftInverse:CounitLeftInverse a s d owner backward
+      -> {atlasTransversalHom (chartCounit owner backward leftInverse)
+           == orderedAtlasTransposalHom (chartCounitOrdered owner backward leftInverse)} @-}
+observedCounitHom :: Atlas a s d o f
+  -> (forall object. PageElement s object -> d object -> Maybe (ChartedDatum a s d object))
+  -> (forall object. PageElement s object -> ChartedDatum a s d object -> ()) -> ()
+observedCounitHom = chartCounitHom
+
+{-@ observedCounitData :: owner:Atlas a s d o f
+      -> backward:CounitBackward a s d owner
+      -> leftInverse:CounitLeftInverse a s d owner backward
+      -> witness:{AtlasWitness (AtlasObject (ConstructedAtlasScope ChartedDatum a s d) s (ChartedDatum a s d)) |
+           atlasWitnessOwner witness == atlasOwner (chartAtlas owner)}
+      -> source:{PageElement (AtlasObjectPaginationScope
+           (AtlasObject (ConstructedAtlasScope ChartedDatum a s d) s (ChartedDatum a s d))) object |
+           atlasWitnessElementValid witness source}
+      -> {mapAtlasTransversalData witness (chartCounit owner backward leftInverse) source
+           == mapAtlasMorphismActionData
+                (atlasMorphismActionFor atlasObjectEquality atlasObjectEquality
+                  (chartCounitAction owner backward leftInverse)) source} @-}
+observedCounitData :: Atlas a s d o f
+  -> (forall object. PageElement s object -> d object -> Maybe (ChartedDatum a s d object))
+  -> (forall object. PageElement s object -> ChartedDatum a s d object -> ())
+  -> AtlasWitness (AtlasObject (ConstructedAtlasScope ChartedDatum a s d) s (ChartedDatum a s d))
+  -> PageElement (AtlasObjectPaginationScope
+       (AtlasObject (ConstructedAtlasScope ChartedDatum a s d) s (ChartedDatum a s d))) object -> ()
+observedCounitData = chartCounitData
+
+"""
+
+CHARTER_COUNIT_OBSERVATION_PUBLIC_GUARDS = {
+    'charter counit observation retains the returned Hom': public_observation_guard(
+        CHARTER_COUNIT_OBSERVATION_PUBLIC_SOURCE, 'observedCounitHom',
+        '== orderedAtlasTransposalHom', '/= orderedAtlasTransposalHom'),
+    'charter counit observation retains the complete data action': public_observation_guard(
+        CHARTER_COUNIT_OBSERVATION_PUBLIC_SOURCE, 'observedCounitData',
+        '== mapAtlasMorphismActionData', '/= mapAtlasMorphismActionData'),
+    'charter counit observation requires the actual cached owner': public_observation_guard(
+        CHARTER_COUNIT_OBSERVATION_PUBLIC_SOURCE, 'observedCounitData',
+        'atlasWitnessOwner witness == atlasOwner (chartAtlas owner)', 'True'),
+    'charter counit observation requires an owning occurrence': public_observation_guard(
+        CHARTER_COUNIT_OBSERVATION_PUBLIC_SOURCE, 'observedCounitData',
+        'atlasWitnessElementValid witness source', 'True'),
+    'charter counit observation requires valid inverse results': public_observation_guard(
+        CHARTER_COUNIT_OBSERVATION_PUBLIC_SOURCE, 'observedCounitData',
+        'backward:CounitBackward a s d owner', 'backward:(forall object. PageElement s object -> d object -> Maybe (ChartedDatum a s d object))'),
+    'charter counit observation requires the inverse law': public_observation_guard(
+        CHARTER_COUNIT_OBSERVATION_PUBLIC_SOURCE, 'observedCounitData',
         'leftInverse:CounitLeftInverse a s d owner backward', 'leftInverse:(forall object. PageElement s object -> ChartedDatum a s d object -> ())'),
 }
 
@@ -19977,6 +20040,7 @@ def run(pattern=None, interface_dir=None, batch_size=8, dry_run=False, build_dir
         check_group(COVERED_MORPHISM_APPLICATION_PUBLIC_SOURCE, COVERED_MORPHISM_APPLICATION_PUBLIC_GUARDS)
         check_group(TRANSVERSAL_IMAGE_NORMALIZATION_PUBLIC_SOURCE, TRANSVERSAL_IMAGE_NORMALIZATION_PUBLIC_GUARDS)
         check_group(CHARTER_COUNIT_ASSEMBLY_PUBLIC_SOURCE, CHARTER_COUNIT_ASSEMBLY_PUBLIC_GUARDS)
+        check_group(CHARTER_COUNIT_OBSERVATION_PUBLIC_SOURCE, CHARTER_COUNIT_OBSERVATION_PUBLIC_GUARDS)
         check_group(CHARTER_LOWER_PUBLIC_SOURCE, CHARTER_LOWER_PUBLIC_GUARDS)
         check_group(CHARTER_COUNIT_NORMALIZED_PUBLIC_SOURCE, CHARTER_COUNIT_NORMALIZED_PUBLIC_GUARDS)
         check_group(CHARTER_COUNIT_ORDERED_DATA_PUBLIC_SOURCE, CHARTER_COUNIT_ORDERED_DATA_PUBLIC_GUARDS)

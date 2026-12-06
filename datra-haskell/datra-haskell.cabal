@@ -122,6 +122,7 @@ library
         Charter.Counit
         Charter.Counit.Coverage
         Charter.Counit.Transversal
+        Charter.Counit.Observation
         Charter.Lower
         Charter.Unit.Component
         Charter.Unit.Action

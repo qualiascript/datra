@@ -4,6 +4,9 @@
 {-# LANGUAGE ScopedTypeVariables #-}
 {-# LANGUAGE TypeApplications #-}
 {-# LANGUAGE TypeFamilies #-}
+-- Clients consume the checked contracts; exporting these proof bodies as
+-- optimization unfoldings needlessly increases the interface-writing cost.
+{-# OPTIONS_GHC -fno-expose-all-unfoldings -fomit-interface-pragmas #-}
 #include "../../../../../LiquidPlugin.h"
 {-@ LIQUID "--reflection" @-}
 {-@ LIQUID "--ple" @-}
@@ -31,10 +34,9 @@ import AtlasTransversalMap (AtlasTransversalMap, atlasTransversalMapTransversal)
 import AtlasTransversal.Image.Payload (TransversalImage (..))
 import AtlasTransversal.Image.Materialized (mapMaterializedTransversalImage)
 import Charter.Object (ChartedAtlasObject)
-import Charter.Allocation (chartAtlas)
 import Charter.Data (ChartedCellData)
 import Charter.Functor.Composition (chartMapForCompositionData)
-import Charter.Map.Construction (chartMapFor)
+import Charter.Map.Construction (chartMapFor, chartAtlas)
 import Charter.Map.Ownership (chartMapMorphismOwners)
 import Charter.Map.Witness (chartMap, charterFunctorHom)
 import Charter.Map.WitnessObservation (chartMapWitnessAt)

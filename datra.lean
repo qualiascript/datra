@@ -9,6 +9,7 @@ import Executable.Atlas.DomanialInclusionPreimage
 import Executable.Atlas.Charter
 import Executable.Atlas.CharterObject
 import Executable.Atlas.CharterUnitObservation
+import Executable.Atlas.CharterCounitObservation
 import Executable.Atlas.CharterUnitWitness
 import Executable.Atlas.Empty
 import Executable.Atlas.Merge.InclusionInterpretation

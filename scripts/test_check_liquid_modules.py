@@ -707,6 +707,12 @@ class DependencyBoundaries(unittest.TestCase):
         self.assertIn("Charter.Map.Witness", witness_observation)
         self.assertIn("Charter.Map.WitnessConstruction", witness_observation)
         witness_identity = driver.dependency_order(modules, ["Charter.Functor.WitnessIdentity"])
+        counit_observation = driver.dependency_order(modules, ["Charter.Counit.Observation"])
+        for boundary in ("Charter.Counit", "Charter.Counit.Transversal", "AtlasTransversal"):
+            self.assertIn(boundary, counit_observation)
+        for outer in ("Charter.Map.Construction", "Charter.Map.Witness", "Charter.Lift",
+                      "Charter.Lower", "Charter.Internal", "Charter.Functor.WitnessComposition"):
+            self.assertNotIn(outer, counit_observation)
         self.assertIn("Charter.Functor.Identity", witness_identity)
         self.assertIn("Charter.Map.WitnessObservation", witness_identity)
         self.assertIn("AtlasTransversal.Index.Laws", witness_identity)

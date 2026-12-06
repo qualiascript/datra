@@ -10206,6 +10206,20 @@
       "haskell_declaration": "charterFunctorComposition",
       "lean_namespace": "Datra.Executable.Charter",
       "lean_declaration": "cachedMapForWitness_composition_data"
+    },
+    {
+      "id": "CHARTER-COUNIT-RETURNED-HOM",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/Cartography/Charter/Counit/Observation.hs",
+      "haskell_declaration": "chartCounitHom",
+      "lean_namespace": "Datra.Executable.Charter",
+      "lean_declaration": "cachedCounit_hom"
+    },
+    {
+      "id": "CHARTER-COUNIT-RETURNED-DATA",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/Cartography/Charter/Counit/Observation.hs",
+      "haskell_declaration": "chartCounitData",
+      "lean_namespace": "Datra.Executable.Charter",
+      "lean_declaration": "cachedCounit_data"
     }
   ],
   "modules": [
@@ -16581,7 +16595,8 @@
       "embeddings": [],
       "variances": [],
       "refinements": [
-        "chartLiftForHom"
+        "chartLiftForHom",
+        "chartLiftForHomResult"
       ]
     },
     {
@@ -16789,7 +16804,7 @@
       "module": "Charter.Functor.WitnessIdentity",
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/Cartography/Charter/Functor/WitnessIdentity.hs",
       "lean_target": "Datra.Executable.Charter",
-      "coverage": "partial",
+      "coverage": "aligned",
       "types": [],
       "aliases": [],
       "reflected": [],
@@ -16811,7 +16826,7 @@
       "module": "AtlasTransversal.Index.Laws",
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransversal/Index/Laws.hs",
       "lean_target": "Datra.Executable.TransversalIndex",
-      "coverage": "partial",
+      "coverage": "aligned",
       "types": [
         "IndexedCompositionProof"
       ],
@@ -16853,6 +16868,25 @@
         "witnessCompositeOwners",
         "charterFunctorComposition",
         "charterFunctorCompositionResult"
+      ]
+    },
+    {
+      "module": "Charter.Counit.Observation",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/Cartography/Charter/Counit/Observation.hs",
+      "lean_target": "Datra.Executable.Charter",
+      "coverage": "partial",
+      "types": [],
+      "aliases": [],
+      "reflected": [],
+      "opaque_reflected": [],
+      "measures": [],
+      "predicates": [],
+      "refinement_aliases": [],
+      "embeddings": [],
+      "variances": [],
+      "refinements": [
+        "chartCounitHom",
+        "chartCounitData"
       ]
     }
   ],
