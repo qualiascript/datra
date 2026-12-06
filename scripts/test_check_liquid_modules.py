@@ -137,6 +137,17 @@ class FocusedChecks(unittest.TestCase):
         self.check(heap_limit="16G")
         self.assertTrue(all("-M16G" in command for command in self.compiler_commands))
 
+    def test_larger_export_cap_remains_local_to_the_required_module(self):
+        self.check()
+        facade = self.leaf.with_name("Facade.hs")
+        facade.write_text(facade.read_text() + "-- changed\n")
+        self.check(heap_limit="40G")
+        self.leaf.write_text(self.leaf.read_text() + "-- changed\n")
+        self.compiler_commands.clear()
+        self.check()
+        self.assertIn("-M24G", self.compiler_commands[0])
+        self.assertIn("-M40G", self.compiler_commands[1])
+
     def test_resource_hint_alone_cannot_certify_a_module(self):
         self.cache.mkdir(parents=True)
         (self.cache / "Leaf.resources.json").write_text('{"heap_limit": "32G"}')
@@ -284,7 +295,7 @@ class DependencyBoundaries(unittest.TestCase):
         modules = driver.source_modules()
         for module in ("AtlasTransversal.Image.Action", "AtlasTransversal.Image.Normalization",
                        "AtlasTransversal.Image.Materialized", "AtlasTransversal.Image.Symbolic",
-                       "AtlasTransversal.CoveredAction"):
+                       "AtlasTransversal.CoveredAction", "AtlasTransversal.CoveredAction.Consumer"):
             action = driver.dependency_order(modules, [module])
             self.assertIn("Atlas.Morphism", action)
             self.assertIn("AtlasTransversal.Image.Payload", action)
@@ -328,6 +339,40 @@ class DependencyBoundaries(unittest.TestCase):
         self.assertNotIn("Atlas.Morphism.Data", complete)
         for heavy in ("Atlas", "AtlasTransversal.Internal", "Charter.Internal"):
             self.assertNotIn(heavy, complete)
+
+    def test_charted_mapping_value_excludes_adjunction_assembly(self):
+        modules = driver.source_modules()
+        value = driver.dependency_order(modules, ["Charter.Map.Value"])
+        for boundary in ("Charter.Data", "AtlasTransversal", "Atlas.Morphism.Data"):
+            self.assertIn(boundary, value)
+        for assembly in ("Charter.Map.Action", "Charter.Internal", "Charter.Lower",
+                         "Charter.Unit.Transversal", "Charter.Counit.Transversal",
+                         "StableAtlasTransversal.Internal"):
+            self.assertNotIn(assembly, value)
+
+    def test_charted_morphism_assembly_keeps_adjunction_branches_separate(self):
+        modules = driver.source_modules()
+        morphism = driver.dependency_order(modules, ["Charter.Map.Morphism"])
+        for boundary in ("Charter.Owner", "Charter.Map.Action", "Charter.Map.Value",
+                         "Atlas.Morphism.Data", "AtlasTransversal"):
+            self.assertIn(boundary, morphism)
+        for assembly in ("Charter.Internal", "Charter.Lower", "Charter.Unit.Transversal",
+                         "Charter.Counit.Transversal", "StableAtlasTransversal.Internal"):
+            self.assertNotIn(assembly, morphism)
+        owners = driver.dependency_order(modules, ["Charter.Owner"])
+        for assembly in ("Charter.Map.Morphism", "Charter.Map.Action", "Charter.Map.Value",
+                         "AtlasTransversal.Internal", "StableAtlasTransversal.Internal"):
+            self.assertNotIn(assembly, owners)
+
+    def test_charted_image_observations_exclude_transversal_construction(self):
+        modules = driver.source_modules()
+        image = driver.dependency_order(modules, ["Charter.Map.Image"])
+        for boundary in ("Charter.Map.Action", "Charter.Map.Component", "Charter.Insertion",
+                         "Atlas.Morphism.Data"):
+            self.assertIn(boundary, image)
+        for assembly in ("Charter.Map.Morphism", "Charter.Map.Value", "Charter.Internal",
+                         "AtlasTransversal.Internal", "StableAtlasTransversal.Internal"):
+            self.assertNotIn(assembly, image)
 
     def test_charted_mapping_insertion_stays_outside_data_and_unit_closures(self):
         modules = driver.source_modules()

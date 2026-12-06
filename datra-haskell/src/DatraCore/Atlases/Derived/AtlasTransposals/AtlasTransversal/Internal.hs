@@ -68,9 +68,16 @@ import AtlasTransversal.Image
 import AtlasTransversal.Image.Payload (coveredTransversalImage, coverTransversalImage, normalizeTransversalImage)
 import AtlasTransversal.CoveredAction
   ( CoveredActionData (..), composeCoveredActionData )
+import AtlasTransversal.CoveredAction.Consumer
+  ( coveredActionConsumer, transportCoveredConsumer, nativeCoveredConsumer
+  , useIdentityCoveredAction, useMappedCoveredAction, materializeAtlasObjectHom
+  , coveredActionWitnessAgrees )
 import AtlasTransversal.Image.Native (orderedMaterializedImageFor)
 import Atlas.Morphism.Index (atlasObjectEquality)
-import Atlas.Materialization (homTargetOwner, materializeAtlasHom)
+import Atlas.Materialization
+  ( homTargetOwner, materializeAtlasHom, symbolicHomOwners
+  , symbolicHomSourceOwner, symbolicHomTargetOwner )
+import Atlas.Materialization.Composition (symbolicAtlasIdentityLeft, symbolicAtlasIdentityRight)
 import AtlasTransversal.Image.Materialized (mapMaterializedTransversalImage)
 import Atlas.Witness (AtlasOwner, atlasWitnessElementValid)
 import AtlasTransposal
@@ -364,6 +371,18 @@ coveredActionTargetOwner :: TransversalCoveredAction source target -> Maybe Atla
 coveredActionTargetOwner UnchangedTransversalCoveredAction = Nothing
 coveredActionTargetOwner (MappedTransversalCoveredAction action) = Just (atlasOwner (coveredActionOwner action))
 
+-- | The retained action has the same symbolic arrow as native evaluation.
+{-@ reflect coveredActionIncludedHom @-}
+{-@ coveredActionIncludedHom :: action:TransversalCoveredAction source target
+      -> {hom:AtlasHom source target | symbolicHomCompatible hom
+           && (coveredActionSourceOwner action == Nothing =>
+                (symbolicHomSourceOwner hom == Nothing
+                 && symbolicHomTargetOwner hom == Nothing
+                 && symbolicHomMaterializesIdentity hom))} @-}
+coveredActionIncludedHom :: TransversalCoveredAction source target -> AtlasHom source target
+coveredActionIncludedHom UnchangedTransversalCoveredAction = identityAtlasHom
+coveredActionIncludedHom (MappedTransversalCoveredAction action) = coveredActionHom action
+
 {-@ measure atlasTransversalSize @-}
 {-@ atlasTransversalSize :: AtlasTransversal source target -> {size:Integer | size > 0} @-}
 atlasTransversalSize :: AtlasTransversal source target -> Integer
@@ -373,107 +392,58 @@ atlasTransversalSize (CompositeAtlasTransversal second first) =
   1 + atlasTransversalSize second + atlasTransversalSize first
 
 -- ALIGN: ATLAS-TRANSVERSAL-OWNED-ACTION.
+-- ALIGN: ATLAS-TRANSVERSAL-COVERED-HOM.
 {-@ opaque-reflect transversalCoveredAction @-}
 {-@ transversalCoveredAction :: transversal:{AtlasTransversal source target | atlasTransversalCoverageCompatible transversal}
       -> {action:TransversalCoveredAction source target |
            coveredActionSourceOwner action == atlasTransversalCoverageSourceOwner transversal
-           && coveredActionTargetOwner action == atlasTransversalCoverageTargetOwner transversal}
+           && coveredActionTargetOwner action == atlasTransversalCoverageTargetOwner transversal
+           && coveredActionIncludedHom action == atlasTransversalHom transversal}
       / [atlasTransversalSize transversal] @-}
 transversalCoveredAction :: AtlasTransversal source target -> TransversalCoveredAction source target
 transversalCoveredAction IdentityAtlasTransversal = UnchangedTransversalCoveredAction
 transversalCoveredAction (PrimitiveAtlasTransversal action) =
   MappedTransversalCoveredAction (primitiveCoveredAction action)
 transversalCoveredAction (CompositeAtlasTransversal second first) =
+  composeOrderedAtlasTransposals (atlasTransversalOrderedTransposal second)
+    (atlasTransversalOrderedTransposal first) `seq`
   composeTransversalCoveredActions (transversalCoveredAction second) (transversalCoveredAction first)
 
+-- ALIGN: ATLAS-TRANSVERSAL-COVERED-COMPOSITION-HOM.
 {-@ composeTransversalCoveredActions :: second:TransversalCoveredAction middle target
       -> first:{TransversalCoveredAction source middle |
            coveredActionTargetOwner first == Nothing || coveredActionSourceOwner second == Nothing
            || coveredActionTargetOwner first == coveredActionSourceOwner second}
       -> {result:TransversalCoveredAction source target |
            coveredActionSourceOwner result == (if coveredActionSourceOwner first == Nothing then coveredActionSourceOwner second else coveredActionSourceOwner first)
-           && coveredActionTargetOwner result == (if coveredActionTargetOwner second == Nothing then coveredActionTargetOwner first else coveredActionTargetOwner second)} @-}
+           && coveredActionTargetOwner result == (if coveredActionTargetOwner second == Nothing then coveredActionTargetOwner first else coveredActionTargetOwner second)
+           && coveredActionIncludedHom result == composeAtlasHoms (coveredActionIncludedHom second) (coveredActionIncludedHom first)} @-}
 composeTransversalCoveredActions :: TransversalCoveredAction middle target
   -> TransversalCoveredAction source middle -> TransversalCoveredAction source target
-composeTransversalCoveredActions UnchangedTransversalCoveredAction first = first
+composeTransversalCoveredActions UnchangedTransversalCoveredAction first =
+  symbolicAtlasIdentityLeft (coveredActionIncludedHom first) `seq` first
 composeTransversalCoveredActions mapped@(MappedTransversalCoveredAction second) first =
   case first of
-    UnchangedTransversalCoveredAction -> mapped
+    UnchangedTransversalCoveredAction ->
+      symbolicAtlasIdentityRight (coveredActionHom second) `seq` mapped
     MappedTransversalCoveredAction source ->
       MappedTransversalCoveredAction (composeCoveredActionData second source)
-
--- | Retain the source-domain contract while the syntax refines its indices.
-type role CoveredActionConsumer nominal nominal nominal nominal nominal nominal nominal nominal nominal
-{-@ data CoveredActionConsumer sa ss sd so sf ta ts td result = CoveredActionConsumer
-      { coveredConsumerSource :: Atlas sa ss sd so sf
-      , coveredConsumerTarget :: AtlasOwner
-      , coveredConsumerUse :: forall o f. owner:{Atlas ta ts td o f | atlasOwner owner == coveredConsumerTarget}
-          -> ({source:CoveredPageElement sa ss sd | coveredPageElementValid coveredConsumerSource source}
-               -> {image:CoveredPageElement ta ts td | coveredPageElementValid owner image})
-          -> result
-      } @-}
-data CoveredActionConsumer sa ss sd so sf ta ts td result = CoveredActionConsumer
-  { coveredConsumerSource :: Atlas sa ss sd so sf
-  , coveredConsumerTarget :: AtlasOwner
-  , coveredConsumerUse :: forall o f. Atlas ta ts td o f
-      -> (CoveredPageElement sa ss sd -> CoveredPageElement ta ts td) -> result
-  }
-
-{-@ transportCoveredConsumer :: AtlasObjectEquality (AtlasObject ta ts td) ta2 ts2 td2
-      -> consumer:CoveredActionConsumer sa ss sd so sf ta ts td result
-      -> {transported:CoveredActionConsumer sa ss sd so sf ta2 ts2 td2 result |
-           coveredConsumerSource transported == coveredConsumerSource consumer
-           && coveredConsumerTarget transported == coveredConsumerTarget consumer} @-}
-transportCoveredConsumer
-  :: forall sa ss sd so sf ta ts td result ta2 ts2 td2.
-     AtlasObjectEquality (AtlasObject ta ts td) ta2 ts2 td2
-  -> CoveredActionConsumer sa ss sd so sf ta ts td result
-  -> CoveredActionConsumer sa ss sd so sf ta2 ts2 td2 result
-transportCoveredConsumer AtlasObjectEquality consumer =
-  (consumer :: CoveredActionConsumer sa ss sd so sf ta ts td result)
-
-{-@ useIdentityCoveredAction :: consumer:{CoveredActionConsumer a s d o f a s d result |
-      coveredConsumerTarget consumer == atlasOwner (coveredConsumerSource consumer)} -> result @-}
-useIdentityCoveredAction :: CoveredActionConsumer a s d o f a s d result -> result
-useIdentityCoveredAction consumer =
-  coveredConsumerUse consumer (coveredConsumerSource consumer) (\source -> source)
-
--- | Transport the whole callback package before exposing its dependent map.
-{-@ nativeCoveredConsumer :: AtlasObjectEquality source sa ss sd
-      -> AtlasObjectEquality target ta ts td
-      -> consumer:CoveredActionConsumer sa ss sd so sf ta ts td result
-      -> {native:CoveredActionConsumer (AtlasObjectAtlasScope source) (AtlasObjectPaginationScope source) (AtlasObjectCellData source) so sf (AtlasObjectAtlasScope target) (AtlasObjectPaginationScope target) (AtlasObjectCellData target) result |
-           atlasOwner (coveredConsumerSource native) == atlasOwner (coveredConsumerSource consumer)
-           && coveredConsumerTarget native == coveredConsumerTarget consumer} @-}
-nativeCoveredConsumer :: forall source target sa ss sd so sf ta ts td result.
-  AtlasObjectEquality source sa ss sd -> AtlasObjectEquality target ta ts td
-  -> CoveredActionConsumer sa ss sd so sf ta ts td result
-  -> CoveredActionConsumer (AtlasObjectAtlasScope source) (AtlasObjectPaginationScope source) (AtlasObjectCellData source) so sf (AtlasObjectAtlasScope target) (AtlasObjectPaginationScope target) (AtlasObjectCellData target) result
-nativeCoveredConsumer AtlasObjectEquality AtlasObjectEquality consumer =
-  (consumer :: CoveredActionConsumer sa ss sd so sf ta ts td result)
-
-{-@ useMappedCoveredAction :: consumer:CoveredActionConsumer (AtlasObjectAtlasScope source) (AtlasObjectPaginationScope source) (AtlasObjectCellData source) so sf (AtlasObjectAtlasScope target) (AtlasObjectPaginationScope target) (AtlasObjectCellData target) result
-      -> action:{CoveredActionData source target so2 sf2 to tf |
-           atlasOwner (coveredActionSource action) == atlasOwner (coveredConsumerSource consumer)
-           && atlasOwner (coveredActionOwner action) == coveredConsumerTarget consumer}
-      -> result @-}
-useMappedCoveredAction :: CoveredActionConsumer (AtlasObjectAtlasScope source) (AtlasObjectPaginationScope source) (AtlasObjectCellData source) so sf (AtlasObjectAtlasScope target) (AtlasObjectPaginationScope target) (AtlasObjectCellData target) result
-  -> CoveredActionData source target so2 sf2 to tf -> result
-useMappedCoveredAction consumer action =
-  coveredPageElementOwnersAgree (coveredConsumerSource consumer) (coveredActionSource action) `seq`
-  coveredConsumerUse consumer (coveredActionOwner action) (coveredActionMap action)
 
 -- | The callback receives one target owner and a map certified for that owner
 -- on every accepted source, so downstream assembly can retain the entire map.
 -- ALIGN: ATLAS-TRANSVERSAL-OWNED-ACTION-ELIMINATION.
+-- ALIGN: ATLAS-TRANSVERSAL-OWNED-ACTION-IMAGE.
+-- ALIGN: ATLAS-TRANSVERSAL-OWNED-ACTION-RESULT.
 {-@ withAtlasTransversalCoveredAction
-      :: sourceOwner:Atlas sa ss sd so sf
+      :: forall <p :: result -> Bool>. sourceOwner:Atlas sa ss sd so sf
       -> transversal:{AtlasTransversal (AtlasObject sa ss sd) (AtlasObject ta ts td) | CoveredTransversalOwned sourceOwner transversal}
       -> (forall o f. owner:{Atlas ta ts td o f | atlasOwner owner == atlasTransversalCoveredTargetOwner sourceOwner transversal}
             -> ({source:CoveredPageElement sa ss sd | coveredPageElementValid sourceOwner source}
-                 -> {image:CoveredPageElement ta ts td | coveredPageElementValid owner image})
-            -> result)
-      -> result @-}
+                 -> {image:CoveredPageElement ta ts td | coveredPageElementValid owner image
+                      && CoveredImageAgrees sourceOwner owner
+                           (materializeAtlasObjectHom (atlasWitness sourceOwner) (atlasTransversalHom transversal)) source image})
+            -> result<p>)
+      -> result<p> @-}
 withAtlasTransversalCoveredAction
   :: forall sa ss sd so sf ta ts td result. Atlas sa ss sd so sf
   -> AtlasTransversal (AtlasObject sa ss sd) (AtlasObject ta ts td)
@@ -481,24 +451,35 @@ withAtlasTransversalCoveredAction
         -> (CoveredPageElement sa ss sd -> CoveredPageElement ta ts td) -> result)
   -> result
 withAtlasTransversalCoveredAction sourceOwner transversal useAction =
-  let consumer = CoveredActionConsumer sourceOwner (atlasTransversalCoveredTargetOwner sourceOwner transversal) useAction
+  let witness = atlasWitness sourceOwner
+      morphism = materializeAtlasObjectHom witness (atlasTransversalHom transversal)
+      consumer = coveredActionConsumer sourceOwner (atlasTransversalCoveredTargetOwner sourceOwner transversal) morphism useAction
   in case transversalCoveredAction transversal of
-    UnchangedTransversalCoveredAction -> useIdentityCoveredAction
-      (transportCoveredConsumer @sa @ss @sd @so @sf @ta @ts @td @result @sa @ss @sd AtlasObjectEquality consumer)
-    MappedTransversalCoveredAction action -> useMappedCoveredAction
-      (nativeCoveredConsumer @(AtlasObject sa ss sd) @(AtlasObject ta ts td)
-        AtlasObjectEquality AtlasObjectEquality consumer) action
+    unchanged@UnchangedTransversalCoveredAction ->
+      coveredActionIncludedHom unchanged `seq`
+      symbolicHomOwners witness (atlasTransversalHom transversal) `seq`
+      useIdentityCoveredAction
+        (transportCoveredConsumer @sa @ss @sd @so @sf @ta @ts @td @result @sa @ss @sd AtlasObjectEquality consumer)
+    MappedTransversalCoveredAction action ->
+      coveredActionWitnessAgrees witness action `seq`
+      useMappedCoveredAction
+        (nativeCoveredConsumer @(AtlasObject sa ss sd) @(AtlasObject ta ts td)
+          AtlasObjectEquality AtlasObjectEquality consumer) action
 
 -- | Inspect an image using the same retained operation and target owner.
 -- ALIGN: ATLAS-TRANSVERSAL-OWNED-ELIMINATION.
+-- ALIGN: ATLAS-TRANSVERSAL-OWNED-IMAGE-AGREEMENT.
+-- ALIGN: ATLAS-TRANSVERSAL-OWNED-IMAGE-RESULT.
 {-@ withAtlasTransversalCoveredImage
-      :: sourceOwner:Atlas sa ss sd so sf
+      :: forall <p :: result -> Bool>. sourceOwner:Atlas sa ss sd so sf
       -> transversal:{AtlasTransversal (AtlasObject sa ss sd) (AtlasObject ta ts td) | CoveredTransversalOwned sourceOwner transversal}
       -> source:{CoveredPageElement sa ss sd | coveredPageElementValid sourceOwner source}
       -> (forall o f. owner:{Atlas ta ts td o f | atlasOwner owner == atlasTransversalCoveredTargetOwner sourceOwner transversal}
-            -> {image:CoveredPageElement ta ts td | coveredPageElementValid owner image}
-            -> result)
-      -> result @-}
+            -> {image:CoveredPageElement ta ts td | coveredPageElementValid owner image
+                 && CoveredImageAgrees sourceOwner owner
+                      (materializeAtlasObjectHom (atlasWitness sourceOwner) (atlasTransversalHom transversal)) source image}
+            -> result<p>)
+      -> result<p> @-}
 withAtlasTransversalCoveredImage
   :: Atlas sa ss sd so sf
   -> AtlasTransversal (AtlasObject sa ss sd) (AtlasObject ta ts td)

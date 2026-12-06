@@ -489,15 +489,23 @@ theorem orderedMaterializedImage {SourceOwner TargetOwner : Type}
 -- ALIGN: ATLAS-ORDERED-MATERIALIZED-INDEX-IMAGE.
 theorem orderedMaterializedImageFor {SourceOwner TargetOwner : Type}
     {X : AtlasAllocation SourceOwner} {Y : AtlasAllocation TargetOwner}
-    (ordered : OrderedTransposal X.toAtlas Y.toAtlas) (covered : X.toAtlas.CertifiedCoveredElement) :
-    transversalImage ordered covered =
-      mapMaterializedTransversalImage ordered.underlying.hom.materialize (coveredTransversalImage covered.val) ∧
-    normalizeTransversalImage Y.toAtlas (transversalImage ordered covered) = transversalImage ordered covered :=
-  ⟨(orderedMaterializedImage ordered covered).1, (orderedMaterializedImage ordered covered).2.2⟩
+    {NativeSource NativeTarget : Atlas} (source : X.toAtlas = NativeSource)
+    (target : Y.toAtlas = NativeTarget) (ordered : OrderedTransposal NativeSource NativeTarget)
+    (covered : X.toAtlas.CertifiedCoveredElement) :
+    let morphism : Morphism X.toAtlas Y.toAtlas := source.symm ▸ target.symm ▸ ordered.underlying.hom.materialize
+    transversalImageFor source target ordered covered =
+      mapMaterializedTransversalImage morphism (coveredTransversalImage covered.val) ∧
+    normalizeTransversalImage Y.toAtlas (transversalImageFor source target ordered covered) =
+      transversalImageFor source target ordered covered := by
+  cases source
+  cases target
+  exact ⟨(orderedMaterializedImage ordered covered).1, (orderedMaterializedImage ordered covered).2.2⟩
 
 /-- The retained arrow certifies the normalized complete image of every result.
 The covered value itself keeps the selected coverage witness. -/
 structure CoveredActionData (X Y : Atlas) where
+  witness : AtlasWitness
+  witness_owner : atlasWitnessOwner witness = atlasOwner X
   hom : Hom X Y
   forward : X.CertifiedCoveredElement → Y.CertifiedCoveredElement
   image : ∀ source, normalizeTransversalImage Y (coveredTransversalImage (forward source).val) =
@@ -506,6 +514,8 @@ structure CoveredActionData (X Y : Atlas) where
 -- ALIGN: ATLAS-COVERED-ACTION-COMPOSITION.
 def composeCoveredActionData {X M Y : Atlas} (second : CoveredActionData M Y)
     (first : CoveredActionData X M) : CoveredActionData X Y where
+  witness := first.witness
+  witness_owner := first.witness_owner
   hom := AtlasHom.composeAtlasHoms second.hom first.hom
   forward := second.forward ∘ first.forward
   image source := by
@@ -516,6 +526,13 @@ def composeCoveredActionData {X M Y : Atlas} (second : CoveredActionData M Y)
       (normalizeTransversalImage M (coveredTransversalImage (first.forward source).val)) = _
     rw [first.image]
     exact (symbolicMaterializedImage_composite first.hom second.hom source.data).symm
+
+theorem composeCoveredActionData_retains {X M Y : Atlas}
+    (second : CoveredActionData M Y) (first : CoveredActionData X M) :
+    (composeCoveredActionData second first).witness = first.witness ∧
+      (composeCoveredActionData second first).hom = AtlasHom.composeAtlasHoms second.hom first.hom ∧
+      (composeCoveredActionData second first).forward = second.forward ∘ first.forward :=
+  ⟨rfl, rfl, rfl⟩
 
 /-- A primitive action stores the law of its exact image with the callback. -/
 structure TransversalAction (X Y : Atlas) where
@@ -548,6 +565,8 @@ theorem mapTransversalAction_witness {X Y : Atlas} (action : TransversalAction X
 def nativeTransversalAction {X Y : Atlas} (action : TransversalAction X Y) : TransversalAction X Y := action
 
 def primitiveCoveredAction {X Y : Atlas} (action : TransversalAction X Y) : CoveredActionData X Y where
+  witness := atlasWitness X
+  witness_owner := rfl
   hom := (nativeTransversalAction action).ordered.underlying.hom
   forward := mapTransversalAction (nativeTransversalAction action)
   image source := by
@@ -573,6 +592,10 @@ inductive TransversalCoveredAction : Atlas → Atlas → Type 2
   | unchanged {X} : TransversalCoveredAction X X
   | mapped {X Y} (action : CoveredActionData X Y) : TransversalCoveredAction X Y
 
+def TransversalCoveredAction.includedHom {X Y : Atlas} : TransversalCoveredAction X Y → Hom X Y
+  | .unchanged => .identity
+  | .mapped action => action.hom
+
 def TransversalCoveredAction.resolve {X Y : Atlas} :
     TransversalCoveredAction X Y → X.CertifiedCoveredElement → Y.CertifiedCoveredElement
   | .unchanged => id
@@ -584,6 +607,12 @@ def TransversalCoveredAction.comp {X Y Z : Atlas} :
   | .mapped second, .unchanged => .mapped second
   | .mapped second, .mapped first => .mapped (composeCoveredActionData second first)
 
+-- ALIGN: ATLAS-TRANSVERSAL-COVERED-COMPOSITION-HOM.
+theorem TransversalCoveredAction.comp_hom {X Y Z : Atlas}
+    (second : TransversalCoveredAction Y Z) (first : TransversalCoveredAction X Y) :
+    (second.comp first).includedHom = AtlasHom.composeAtlasHoms second.includedHom first.includedHom := by
+  cases second <;> cases first <;> simp [comp, includedHom, composeCoveredActionData]
+
 theorem TransversalCoveredAction.resolve_comp {X Y Z : Atlas}
     (second : TransversalCoveredAction Y Z) (first : TransversalCoveredAction X Y)
     (source : X.CertifiedCoveredElement) :
@@ -592,6 +621,14 @@ theorem TransversalCoveredAction.resolve_comp {X Y Z : Atlas}
   | unchanged => rfl
   | mapped forward => cases first <;> rfl
 
+theorem TransversalCoveredAction.resolve_image {X Y : Atlas} (action : TransversalCoveredAction X Y)
+    (source : X.CertifiedCoveredElement) :
+    normalizeTransversalImage Y (coveredTransversalImage (action.resolve source).val) =
+      action.includedHom.materialize.mapData source.data := by
+  cases action with
+  | unchanged => rfl
+  | mapped operation => exact operation.image source
+
 -- ALIGN: ATLAS-TRANSVERSAL-OWNED-ACTION.
 def transversalCoveredAction {X Y : Atlas} : Transversal X Y → TransversalCoveredAction X Y
   | .identity => .unchanged
@@ -599,11 +636,106 @@ def transversalCoveredAction {X Y : Atlas} : Transversal X Y → TransversalCove
   | .composite second first =>
       .comp (transversalCoveredAction second) (transversalCoveredAction first)
 
+namespace Transversal
+
+def underlying {X Y : Atlas} : Transversal X Y → OrderedTransposal X Y
+  | .primitive action => action.ordered
+  | .identity => .identity
+  | .composite second first => OrderedTransposal.comp second.underlying first.underlying
+
+-- ALIGN: ATLAS-TRANSVERSAL-COVERED-HOM.
+theorem coveredAction_hom {X Y : Atlas} (arrow : Transversal X Y) :
+    (transversalCoveredAction arrow).includedHom = arrow.underlying.underlying.hom := by
+  induction arrow with
+  | identity => rfl
+  | primitive action => rfl
+  | composite second first ih₂ ih₁ =>
+      change ((transversalCoveredAction second).comp (transversalCoveredAction first)).includedHom = _
+      rw [TransversalCoveredAction.comp_hom, ih₂, ih₁]
+      exact (OrderedTransposal.comp_hom second.underlying first.underlying).symm
+
+end Transversal
+
+/-- The retained materialized morphism determines the complete normalized image. -/
+def CoveredImageAgrees {X Y : Atlas} (morphism : Morphism X Y)
+    (forward : X.CertifiedCoveredElement → Y.CertifiedCoveredElement) : Prop :=
+  ∀ source, normalizeTransversalImage Y (coveredTransversalImage (forward source).val) =
+    morphism.mapData source.data
+
+/-- A consumer retains its materialized arrow and the complete callback law
+while its carrier indices change. -/
+structure CoveredActionConsumer (X Y : Atlas) (Result : Sort*) where
+  morphism : Morphism X Y
+  use : (forward : X.CertifiedCoveredElement → Y.CertifiedCoveredElement) →
+    CoveredImageAgrees morphism forward → Result
+
+def coveredActionConsumer {X Y : Atlas} {Result : Sort*} (morphism : Morphism X Y)
+    (use : (forward : X.CertifiedCoveredElement → Y.CertifiedCoveredElement) →
+      CoveredImageAgrees morphism forward → Result) : CoveredActionConsumer X Y Result :=
+  ⟨morphism, use⟩
+
+def transportCoveredConsumer {X Y Y' : Atlas} {Result : Sort*}
+    (target : Y = Y') (consumer : CoveredActionConsumer X Y Result) :
+    CoveredActionConsumer X Y' Result := target ▸ consumer
+
+-- ALIGN: ATLAS-COVERED-CONSUMER-TARGET-TRANSPORT.
+theorem transportCoveredConsumer_retains {X Y Y' : Atlas} {Result : Sort*}
+    (target : Y = Y') (consumer : CoveredActionConsumer X Y Result)
+    (forward : X.CertifiedCoveredElement → Y.CertifiedCoveredElement)
+    (law : CoveredImageAgrees consumer.morphism forward) :
+    HEq (transportCoveredConsumer target consumer).morphism consumer.morphism ∧
+      (transportCoveredConsumer target consumer).use (target ▸ forward)
+        (by cases target; exact law) = consumer.use forward law := by
+  cases target
+  exact ⟨HEq.rfl, rfl⟩
+
+def nativeCoveredConsumer {X X' Y Y' : Atlas} {Result : Sort*}
+    (source : X = X') (target : Y = Y') (consumer : CoveredActionConsumer X Y Result) :
+    CoveredActionConsumer X' Y' Result := source ▸ target ▸ consumer
+
+-- ALIGN: ATLAS-COVERED-CONSUMER-NATIVE-TRANSPORT.
+theorem nativeCoveredConsumer_retains {X X' Y Y' : Atlas} {Result : Sort*}
+    (source : X = X') (target : Y = Y') (consumer : CoveredActionConsumer X Y Result)
+    (forward : X.CertifiedCoveredElement → Y.CertifiedCoveredElement)
+    (law : CoveredImageAgrees consumer.morphism forward) :
+    HEq (nativeCoveredConsumer source target consumer).morphism consumer.morphism ∧
+      (nativeCoveredConsumer source target consumer).use (source ▸ target ▸ forward)
+        (by cases source; cases target; exact law) = consumer.use forward law := by
+  cases source
+  cases target
+  exact ⟨HEq.rfl, rfl⟩
+
+-- ALIGN: ATLAS-COVERED-CONSUMER-IDENTITY-ELIMINATION.
+def useIdentityCoveredAction {X : Atlas} {Result : Sort*}
+    (consumer : CoveredActionConsumer X X Result) (same : consumer.morphism = .identity) : Result :=
+  consumer.use id (by intro source; rw [same]; rfl)
+
+-- ALIGN: ATLAS-COVERED-CONSUMER-MAPPED-ELIMINATION.
+def useMappedCoveredAction {X Y : Atlas} {Result : Sort*}
+    (consumer : CoveredActionConsumer X Y Result) (action : CoveredActionData X Y)
+    (same : consumer.morphism = action.hom.materialize) : Result :=
+  consumer.use action.forward (by intro source; rw [same]; exact action.image source)
+
+def CoveredActionConsumer.apply {X Y : Atlas} {Result : Sort*}
+    (consumer : CoveredActionConsumer X Y Result) (action : TransversalCoveredAction X Y)
+    (same : consumer.morphism = action.includedHom.materialize) : Result :=
+  consumer.use action.resolve (by intro source; rw [same]; exact action.resolve_image source)
+
+theorem CoveredActionConsumer.apply_identity {X : Atlas} {Result : Sort*}
+    (consumer : CoveredActionConsumer X X Result) (same : consumer.morphism = .identity) :
+    consumer.apply .unchanged same = useIdentityCoveredAction consumer same := rfl
+
+theorem CoveredActionConsumer.apply_mapped {X Y : Atlas} {Result : Sort*}
+    (consumer : CoveredActionConsumer X Y Result) (action : CoveredActionData X Y)
+    (same : consumer.morphism = action.hom.materialize) :
+    consumer.apply (.mapped action) same = useMappedCoveredAction consumer action same := rfl
+
 -- ALIGN: ATLAS-TRANSVERSAL-OWNED-ACTION-ELIMINATION.
 def withAtlasTransversalCoveredAction {X Y : Atlas} {Result : Sort*}
     (f : Transversal X Y)
     (useAction : (X.CertifiedCoveredElement → Y.CertifiedCoveredElement) → Result) : Result :=
-  useAction (transversalCoveredAction f).resolve
+  (coveredActionConsumer f.underlying.underlying.hom.materialize (fun forward _ => useAction forward)).apply
+    (transversalCoveredAction f) (congrArg Hom.materialize f.coveredAction_hom.symm)
 
 -- ALIGN: ATLAS-TRANSVERSAL-OWNED-ELIMINATION.
 def withAtlasTransversalCoveredImage {X Y : Atlas} {Result : Sort*}
@@ -666,11 +798,6 @@ theorem coverage_owned {X Y : Atlas} (arrow : Transversal X Y) :
   · rcases empty with ⟨source, target, rfl⟩
     exact ⟨⟨compatible, Or.inl source⟩, by simp [coveredTargetOwner, target]⟩
   · exact ⟨⟨compatible, Or.inr retained.1⟩, by simp [coveredTargetOwner, retained.2]⟩
-
-def underlying {X Y : Atlas} : Transversal X Y → OrderedTransposal X Y
-  | .primitive action => action.ordered
-  | .identity => .identity
-  | .composite second first => OrderedTransposal.comp second.underlying first.underlying
 
 -- ALIGN: ATLAS-TRANSVERSAL-CONSTRUCTOR-OWNERS.
 theorem constructor_owners {X Y : Atlas} (ordered : OrderedTransposal X Y)
@@ -739,19 +866,6 @@ theorem symbolicCompositeTransversalImage {SourceOwner MiddleOwner TargetOwner :
       mapMaterializedTransversalImage second.materialize (mapMaterializedTransversalImage first.materialize image) :=
   symbolicMaterializedImage_composite first second image
 
-private theorem nativeImage_composite {X Y Z : Atlas}
-    (second : Transversal Y Z) (first : Transversal X Y) (source : X.DataElement) :
-    (composite second first).underlying.underlying.hom.mapData source =
-      second.underlying.underlying.hom.mapData (first.underlying.underlying.hom.mapData source) := by
-  apply mapData_finite_congr (composite second first).underlying.underlying.hom.materialize
-    (.composite second.underlying.underlying.hom.materialize first.underlying.underlying.hom.materialize)
-  change (composite second first).underlying.underlying.hom.materialize.finiteSemantics =
-    first.underlying.underlying.hom.materialize.finiteSemantics ≫
-      second.underlying.underlying.hom.materialize.finiteSemantics
-  rw [← Hom.finiteSemantics_materialize, ← Hom.finiteSemantics_materialize,
-    ← Hom.finiteSemantics_materialize]
-  exact underlying_composite second first
-
 /-- Structural identity retains a possibly padded occurrence in the covered
 record. Normalizing that occurrence, without changing its datum, gives the
 native image for every primitive, identity and composite. -/
@@ -759,25 +873,50 @@ theorem mapCovered_nativeImage {X Y : Atlas} (f : Transversal X Y)
     (covered : X.CertifiedCoveredElement) :
     normalizeTransversalImage Y (coveredTransversalImage (f.mapCovered covered).val) =
       transversalImage f.underlying covered := by
-  induction f with
-  | primitive action =>
-      change normalizeTransversalImage _ (action.ordered.underlying.hom.materialize.mapData covered.data) =
-        action.ordered.underlying.hom.materialize.mapData covered.data
-      rw [mapData_finite]
-      exact normalizeImage_fromSemanticData _ _
-  | identity => rfl
-  | composite second first ih₂ ih₁ =>
-      rw [mapCovered_composite]
-      change normalizeTransversalImage _
-          (coveredTransversalImage (second.mapCovered (first.mapCovered covered)).val) =
-        (composite second first).underlying.underlying.hom.mapData covered.data
-      rw [ih₂, nativeImage_composite]
-      change second.underlying.underlying.hom.materialize.mapData (first.mapCovered covered).data =
-        second.underlying.underlying.hom.materialize.mapData
-          (first.underlying.underlying.hom.mapData covered.data)
-      rw [← second.underlying.underlying.hom.materialize.mapData_normalize
-        (first.mapCovered covered).data]
-      exact congrArg second.underlying.underlying.hom.mapData (ih₁ covered)
+  change normalizeTransversalImage Y
+    (coveredTransversalImage ((transversalCoveredAction f).resolve covered).val) =
+      f.underlying.underlying.hom.materialize.mapData covered.data
+  rw [TransversalCoveredAction.resolve_image, coveredAction_hom]
+
+/-- The public operation eliminator supplies one map whose complete image law
+holds for every covered input, including padded structural identities. -/
+-- ALIGN: ATLAS-TRANSVERSAL-OWNED-ACTION-IMAGE.
+theorem withCoveredAction_nativeImage {X Y : Atlas} (f : Transversal X Y) :
+    withAtlasTransversalCoveredAction f (fun forward => ∀ source,
+      normalizeTransversalImage Y (coveredTransversalImage (forward source).val) =
+        transversalImage f.underlying source) :=
+  f.mapCovered_nativeImage
+
+/-- Pointwise public elimination retains the same complete native image law. -/
+-- ALIGN: ATLAS-TRANSVERSAL-OWNED-IMAGE-AGREEMENT.
+theorem withCoveredImage_nativeImage {X Y : Atlas} (f : Transversal X Y)
+    (source : X.CertifiedCoveredElement) :
+    withAtlasTransversalCoveredImage f source (fun image =>
+      normalizeTransversalImage Y (coveredTransversalImage image.val) =
+        transversalImage f.underlying source) :=
+  f.mapCovered_nativeImage source
+
+/-- A caller's result property survives elimination of the complete operation. -/
+-- ALIGN: ATLAS-TRANSVERSAL-OWNED-ACTION-RESULT.
+theorem withCoveredAction_result {X Y : Atlas} {Result : Sort*} (f : Transversal X Y)
+    (useAction : (X.CertifiedCoveredElement → Y.CertifiedCoveredElement) → Result)
+    (property : Result → Prop)
+    (certifies : ∀ forward, (∀ source,
+      normalizeTransversalImage Y (coveredTransversalImage (forward source).val) =
+        transversalImage f.underlying source) → property (useAction forward)) :
+    property (withAtlasTransversalCoveredAction f useAction) :=
+  certifies f.mapCovered f.mapCovered_nativeImage
+
+/-- The pointwise callback can return a dependently certified construction. -/
+-- ALIGN: ATLAS-TRANSVERSAL-OWNED-IMAGE-RESULT.
+theorem withCoveredImage_result {X Y : Atlas} {Result : Sort*} (f : Transversal X Y)
+    (source : X.CertifiedCoveredElement) (useImage : Y.CertifiedCoveredElement → Result)
+    (property : Result → Prop)
+    (certifies : ∀ image,
+      normalizeTransversalImage Y (coveredTransversalImage image.val) =
+        transversalImage f.underlying source → property (useImage image)) :
+    property (withAtlasTransversalCoveredImage f source useImage) :=
+  certifies (f.mapCovered source) (f.mapCovered_nativeImage source)
 
 /-- The runtime mapper's chosen witness covers the exact native image, including
 when its covered output retains an unnormalized identity occurrence. -/

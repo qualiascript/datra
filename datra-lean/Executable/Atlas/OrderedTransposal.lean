@@ -160,6 +160,19 @@ def comp {X Y Z : Atlas} : OrderedTransposal Y Z → OrderedTransposal X Y → O
   | second, .composite middle first => .composite (comp second middle) first
   | second, first => .composite second first
 
+/-- Ordered normalization preserves the exact included symbolic arrow, including
+identity removal and reassociation, before interpreting its dependent data. -/
+-- ALIGN: ATLAS-ORDERED-NORMALIZED-HOM.
+theorem comp_hom {X Y Z : Atlas} (second : OrderedTransposal Y Z) (first : OrderedTransposal X Y) :
+    (comp second first).underlying.hom =
+      AtlasHom.composeAtlasHoms second.underlying.hom first.underlying.hom := by
+  induction first with
+  | identity => cases second <;> simp [comp, underlying, Transposal.identity]
+  | primitive _ _ => cases second <;> simp [comp, underlying, Transposal.identity, Transposal.comp]
+  | composite middle first ih _ =>
+      cases second <;>
+        simp_all [comp, underlying, Transposal.identity, Transposal.comp, AtlasHom.composeAtlasHoms_assoc]
+
 -- ALIGN: ATLAS-ORDERED-INTERPRETATION.
 theorem semantic_order {X Y : Atlas} (f : OrderedTransposal X Y) :
     Datra.Semantics.IsOrderedTransposal f.underlying.hom.finiteSemantics := by

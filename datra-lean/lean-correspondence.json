@@ -9309,7 +9309,7 @@
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Atlas/Materialization/Composition.hs",
       "haskell_declaration": "symbolicIdentityRight",
       "lean_namespace": "Datra.Executable.AtlasHom",
-      "lean_declaration": "composeAtlasHoms_right_nonidentity"
+      "lean_declaration": "composeAtlasHoms_right_equality"
     },
     {
       "id": "ATLASHOM-IDENTITY-TARGET-WITNESS",
@@ -9394,6 +9394,195 @@
       "haskell_declaration": "orderedMaterializedImageFor",
       "lean_namespace": "Datra.Executable.Atlas",
       "lean_declaration": "orderedMaterializedImageFor"
+    },
+    {
+      "id": "ATLASHOM-SYMBOLIC-ASSOCIATIVITY",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Atlas/Materialization/Composition.hs",
+      "haskell_declaration": "symbolicHomAssociativity",
+      "lean_namespace": "Datra.Executable.AtlasHom",
+      "lean_declaration": "composeAtlasHoms_assoc"
+    },
+    {
+      "id": "ATLASHOM-CANONICAL-IDENTITY-LEFT",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Atlas/Materialization/Composition.hs",
+      "haskell_declaration": "symbolicAtlasIdentityLeft",
+      "lean_namespace": "Datra.Executable.AtlasHom",
+      "lean_declaration": "composeAtlasHoms_left_identity"
+    },
+    {
+      "id": "ATLASHOM-CANONICAL-IDENTITY-RIGHT",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Atlas/Materialization/Composition.hs",
+      "haskell_declaration": "symbolicAtlasIdentityRight",
+      "lean_namespace": "Datra.Executable.AtlasHom",
+      "lean_declaration": "composeAtlasHoms_right_identity"
+    },
+    {
+      "id": "ATLAS-ORDERED-NORMALIZED-HOM",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/OrderedAtlasTransposal/Internal.hs",
+      "haskell_declaration": "composeOrderedAtlasTransposals",
+      "lean_namespace": "Datra.Executable.Atlas.OrderedTransposal",
+      "lean_declaration": "comp_hom"
+    },
+    {
+      "id": "ATLAS-TRANSVERSAL-COVERED-HOM",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransversal/Internal.hs",
+      "haskell_declaration": "transversalCoveredAction",
+      "lean_namespace": "Datra.Executable.Atlas.Transversal",
+      "lean_declaration": "coveredAction_hom"
+    },
+    {
+      "id": "ATLAS-TRANSVERSAL-COVERED-COMPOSITION-HOM",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransversal/Internal.hs",
+      "haskell_declaration": "composeTransversalCoveredActions",
+      "lean_namespace": "Datra.Executable.Atlas.TransversalCoveredAction",
+      "lean_declaration": "comp_hom"
+    },
+    {
+      "id": "ATLAS-TRANSVERSAL-OWNED-ACTION-IMAGE",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransversal/Internal.hs",
+      "haskell_declaration": "withAtlasTransversalCoveredAction",
+      "lean_namespace": "Datra.Executable.Atlas.Transversal",
+      "lean_declaration": "withCoveredAction_nativeImage"
+    },
+    {
+      "id": "ATLAS-TRANSVERSAL-OWNED-IMAGE-AGREEMENT",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransversal/Internal.hs",
+      "haskell_declaration": "withAtlasTransversalCoveredImage",
+      "lean_namespace": "Datra.Executable.Atlas.Transversal",
+      "lean_declaration": "withCoveredImage_nativeImage"
+    },
+    {
+      "id": "ATLAS-COVERED-CONSUMER-TARGET-TRANSPORT",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransversal/CoveredAction/Consumer.hs",
+      "haskell_declaration": "transportCoveredConsumer",
+      "lean_namespace": "Datra.Executable.Atlas",
+      "lean_declaration": "transportCoveredConsumer_retains"
+    },
+    {
+      "id": "ATLAS-COVERED-CONSUMER-NATIVE-TRANSPORT",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransversal/CoveredAction/Consumer.hs",
+      "haskell_declaration": "nativeCoveredConsumer",
+      "lean_namespace": "Datra.Executable.Atlas",
+      "lean_declaration": "nativeCoveredConsumer_retains"
+    },
+    {
+      "id": "ATLAS-COVERED-CONSUMER-IDENTITY-ELIMINATION",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransversal/CoveredAction/Consumer.hs",
+      "haskell_declaration": "useIdentityCoveredAction",
+      "lean_namespace": "Datra.Executable.Atlas",
+      "lean_declaration": "useIdentityCoveredAction"
+    },
+    {
+      "id": "ATLAS-COVERED-CONSUMER-MAPPED-ELIMINATION",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransversal/CoveredAction/Consumer.hs",
+      "haskell_declaration": "useMappedCoveredAction",
+      "lean_namespace": "Datra.Executable.Atlas",
+      "lean_declaration": "useMappedCoveredAction"
+    },
+    {
+      "id": "CHARTER-MAP-COVERED-VALUE",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/Cartography/Charter/Map/Value.hs",
+      "haskell_declaration": "chartMapValue",
+      "lean_namespace": "Datra.Executable.Charter",
+      "lean_declaration": "cachedMapValue"
+    },
+    {
+      "id": "ATLAS-TRANSVERSAL-OWNED-ACTION-RESULT",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransversal/Internal.hs",
+      "haskell_declaration": "withAtlasTransversalCoveredAction",
+      "lean_namespace": "Datra.Executable.Atlas.Transversal",
+      "lean_declaration": "withCoveredAction_result"
+    },
+    {
+      "id": "ATLAS-TRANSVERSAL-OWNED-IMAGE-RESULT",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransversal/Internal.hs",
+      "haskell_declaration": "withAtlasTransversalCoveredImage",
+      "lean_namespace": "Datra.Executable.Atlas.Transversal",
+      "lean_declaration": "withCoveredImage_result"
+    },
+    {
+      "id": "CHARTER-OWNER-CACHED-DOMAIN",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/Cartography/Charter/Owner.hs",
+      "haskell_declaration": "chartedOwnersAgree",
+      "lean_namespace": "Datra.Executable.Charter",
+      "lean_declaration": "chartedOwnersAgree"
+    },
+    {
+      "id": "CHARTER-OWNER-ALLOCATION",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/Cartography/Charter/Owner.hs",
+      "haskell_declaration": "chartAtlasOwnersAgree",
+      "lean_namespace": "Datra.Executable.Charter",
+      "lean_declaration": "cachedAtlasOwnersAgree"
+    },
+    {
+      "id": "CHARTER-MAP-BACKWARD-OWNER",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/Cartography/Charter/Owner.hs",
+      "haskell_declaration": "chartedBackwardFor",
+      "lean_namespace": "Datra.Executable.Charter",
+      "lean_declaration": "cachedBackwardFor_lookup"
+    },
+    {
+      "id": "CHARTER-MAP-BACKWARD-LEFT-INVERSE",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/Cartography/Charter/Owner.hs",
+      "haskell_declaration": "chartedLeftInverseFor",
+      "lean_namespace": "Datra.Executable.Charter",
+      "lean_declaration": "cachedBackwardFor_leftInverse"
+    },
+    {
+      "id": "CHARTER-MAP-OWNED-FORWARD",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/Cartography/Charter/Map/Morphism.hs",
+      "haskell_declaration": "chartMorphismForward",
+      "lean_namespace": "Datra.Executable.Charter",
+      "lean_declaration": "cachedMorphismForward"
+    },
+    {
+      "id": "CHARTER-MAP-OWNED-ACTION",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/Cartography/Charter/Map/Morphism.hs",
+      "haskell_declaration": "chartMorphismAction",
+      "lean_namespace": "Datra.Executable.Charter",
+      "lean_declaration": "cachedMorphismAction"
+    },
+    {
+      "id": "CHARTER-MAP-OWNED-MORPHISM",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/Cartography/Charter/Map/Morphism.hs",
+      "haskell_declaration": "chartMorphism",
+      "lean_namespace": "Datra.Executable.Charter",
+      "lean_declaration": "cachedMorphism"
+    },
+    {
+      "id": "CHARTER-MAP-CONSTRUCTION",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/Cartography/Charter/Map/Morphism.hs",
+      "haskell_declaration": "chartMorphismConstruction",
+      "lean_namespace": "Datra.Executable.Charter",
+      "lean_declaration": "cachedMorphismConstruction"
+    },
+    {
+      "id": "CHARTER-MAP-OBJECTS",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/Cartography/Charter/Map/Morphism.hs",
+      "haskell_declaration": "chartMorphismObjects",
+      "lean_namespace": "Datra.Executable.Charter",
+      "lean_declaration": "cachedMorphism_object"
+    },
+    {
+      "id": "CHARTER-MAP-ACTION-IMAGE",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/Cartography/Charter/Map/Image.hs",
+      "haskell_declaration": "chartMapActionImage",
+      "lean_namespace": "Datra.Executable.Charter",
+      "lean_declaration": "cachedMapActionImage"
+    },
+    {
+      "id": "CHARTER-MAP-ACTION-IMAGE-APPLY",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/Cartography/Charter/Map/Image.hs",
+      "haskell_declaration": "chartMapActionImageApply",
+      "lean_namespace": "Datra.Executable.Charter",
+      "lean_declaration": "cachedMapActionImage_apply"
+    },
+    {
+      "id": "CHARTER-MAP-ACTION-IMAGE-PREIMAGE",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/Cartography/Charter/Map/Image.hs",
+      "haskell_declaration": "chartMapActionImagePreimage",
+      "lean_namespace": "Datra.Executable.Charter",
+      "lean_declaration": "cachedMapActionImage_preimage"
     }
   ],
   "modules": [
@@ -10662,7 +10851,6 @@
         "AtlasTransversal",
         "TransversalAction",
         "TransversalCoveredAction",
-        "CoveredActionConsumer",
         "TransversalIdentitySecondProof",
         "TransversalIdentityFirstProof"
       ],
@@ -10675,6 +10863,7 @@
         "atlasTransversalHom",
         "coveredActionSourceOwner",
         "coveredActionTargetOwner",
+        "coveredActionIncludedHom",
         "atlasTransversalCoveredSourceValid",
         "composeAtlasTransversals",
         "mapAtlasTransversalObject",
@@ -10688,13 +10877,10 @@
         "nativeTransversalAction",
         "primitiveCoveredAction",
         "mapPrimitiveCoveredAction",
+        "coveredActionIncludedHom",
         "atlasTransversalSize",
         "transversalCoveredAction",
         "composeTransversalCoveredActions",
-        "transportCoveredConsumer",
-        "useIdentityCoveredAction",
-        "nativeCoveredConsumer",
-        "useMappedCoveredAction",
         "withAtlasTransversalCoveredAction",
         "withAtlasTransversalCoveredImage",
         "atlasTransversalCoveredSourceValid",
@@ -10777,6 +10963,7 @@
         "identityOrderedFrom",
         "identityOrderProof",
         "composeOrderedAtlasTransposals",
+        "orderedCompositeHom",
         "composeOrderedAtlasTransposalsRetains",
         "orderedIdentitySecondRetains",
         "rawOrderedIdentitySecond",
@@ -14721,15 +14908,27 @@
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Atlas/Materialization/Composition.hs",
       "module": "Atlas.Materialization.Composition",
       "coverage": "aligned",
-      "types": [],
+      "types": [
+        "RightIdentityEqualityProof",
+        "AssociativeThirdIdentityProof",
+        "AssociativeSecondIdentityProof",
+        "AssociativeFirstIdentityProof"
+      ],
       "reflected": [
         "identityHomWithEquality"
       ],
       "aliases": [],
       "predicates": [
-        "RawHomComposition"
+        "RawHomComposition",
+        "OwnerlessHomIdentity",
+        "HomCompositionAssociative"
       ],
-      "refinement_aliases": [],
+      "refinement_aliases": [
+        "RightIdentityEqualityLaw",
+        "AssociativeThirdIdentityLaw",
+        "AssociativeSecondIdentityLaw",
+        "AssociativeFirstIdentityLaw"
+      ],
       "embeddings": [
         "AtlasEquality * as TypeEquality"
       ],
@@ -14740,13 +14939,33 @@
         "symbolicHomReassociate",
         "symbolicIdentityLeft",
         "symbolicIdentityRight",
+        "symbolicIdentityEqualities",
+        "rightIdentityEquality",
+        "rawRightIdentityEquality",
+        "ownerlessIdentityLeft",
+        "ownerlessIdentityRight",
+        "symbolicAtlasIdentityLeft",
+        "symbolicAtlasIdentityRight",
+        "symbolicNonidentityComposition",
+        "symbolicHomAssociativity",
+        "symbolicNonidentityAssociativity",
+        "symbolicPrimitiveComposition",
+        "associativeThirdIdentity",
+        "rawAssociativeThirdIdentity",
+        "associativeSecondIdentity",
+        "rawAssociativeSecondIdentity",
+        "associativeFirstIdentity",
+        "rawAssociativeFirstIdentity",
         "symbolicIdentityTarget",
         "symbolicCompositeTarget"
       ],
       "lean_target": "Datra.Executable.AtlasHom",
-      "opaque_reflected": [],
+      "opaque_reflected": [
+        "identityAtlasHom"
+      ],
       "measures": [
-        "homIdentityNode"
+        "homIdentityNode",
+        "homPrimitiveNode"
       ]
     },
     {
@@ -14815,6 +15034,149 @@
         "orderedMaterializedImage",
         "orderedMaterializedImageAt",
         "orderedMaterializedImageFor"
+      ]
+    },
+    {
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransversal/CoveredAction/Consumer.hs",
+      "module": "AtlasTransversal.CoveredAction.Consumer",
+      "lean_target": "Datra.Executable.Atlas.Transversal",
+      "coverage": "partial",
+      "variances": [],
+      "reflected": [
+        "consumerMorphismIdentity"
+      ],
+      "opaque_reflected": [
+        "materializeAtlasObjectHom"
+      ],
+      "types": [
+        "ConsumerMorphismIdentity",
+        "CoveredActionConsumer"
+      ],
+      "aliases": [],
+      "measures": [],
+      "predicates": [
+        "CoveredImageAgrees",
+        "IdentityCoveredConsumer",
+        "CoveredConsumerMatches"
+      ],
+      "refinement_aliases": [],
+      "embeddings": [],
+      "refinements": [
+        "consumerMorphismIdentityAgrees",
+        "materializeAtlasObjectHom",
+        "transportMaterializedMorphism",
+        "coveredActionConsumer",
+        "transportCoveredConsumer",
+        "nativeCoveredConsumer",
+        "useIdentityCoveredAction",
+        "identityCoveredConsumerMap",
+        "coveredActionWitnessAgrees",
+        "useMappedCoveredAction",
+        "mappedCoveredConsumerMap"
+      ]
+    },
+    {
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/Cartography/Charter/Map/Value.hs",
+      "module": "Charter.Map.Value",
+      "lean_target": "Datra.Executable.Charter",
+      "coverage": "partial",
+      "variances": [],
+      "types": [],
+      "aliases": [],
+      "reflected": [],
+      "opaque_reflected": [],
+      "measures": [],
+      "predicates": [
+        "CharterMapOwned"
+      ],
+      "refinement_aliases": [],
+      "embeddings": [],
+      "refinements": [
+        "normalizedImageOwnersAgree",
+        "chartMapValue",
+        "chartMapValueWithImage"
+      ]
+    },
+    {
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/Cartography/Charter/Owner.hs",
+      "module": "Charter.Owner",
+      "lean_target": "Datra.Executable.Charter",
+      "coverage": "partial",
+      "variances": [],
+      "types": [],
+      "aliases": [],
+      "reflected": [],
+      "opaque_reflected": [
+        "chartedBackwardFor",
+        "chartedLeftInverseFor"
+      ],
+      "measures": [],
+      "predicates": [],
+      "refinement_aliases": [],
+      "embeddings": [],
+      "refinements": [
+        "chartedOwnersAgree",
+        "chartAtlasOwnersAgree",
+        "chartedBackwardFor",
+        "chartedLeftInverseFor"
+      ]
+    },
+    {
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/Cartography/Charter/Map/Morphism.hs",
+      "module": "Charter.Map.Morphism",
+      "lean_target": "Datra.Executable.Charter",
+      "coverage": "partial",
+      "variances": [],
+      "types": [
+        "ChartedMorphism"
+      ],
+      "aliases": [],
+      "reflected": [],
+      "opaque_reflected": [
+        "chartMorphismForward",
+        "chartMorphismAction",
+        "chartMorphismConstruction",
+        "chartMorphism"
+      ],
+      "measures": [],
+      "predicates": [
+        "CharterMorphismOwned"
+      ],
+      "refinement_aliases": [],
+      "embeddings": [],
+      "refinements": [
+        "chartMorphismActionObjects",
+        "materializationOwnersAgree",
+        "chartMorphismImages",
+        "chartMorphismForward",
+        "chartMorphismAction",
+        "chartMorphismWithAction",
+        "chartMorphismConstruction",
+        "chartMorphism",
+        "chartMorphismObjects"
+      ]
+    },
+    {
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/Cartography/Charter/Map/Image.hs",
+      "module": "Charter.Map.Image",
+      "lean_target": "Datra.Executable.Charter",
+      "coverage": "partial",
+      "variances": [],
+      "types": [],
+      "aliases": [],
+      "reflected": [],
+      "opaque_reflected": [
+        "chartMapActionImage"
+      ],
+      "measures": [],
+      "predicates": [],
+      "refinement_aliases": [],
+      "embeddings": [],
+      "refinements": [
+        "chartMapActionNormalization",
+        "chartMapActionImage",
+        "chartMapActionImageApply",
+        "chartMapActionImagePreimage"
       ]
     }
   ],

@@ -32,6 +32,7 @@ module OrderedAtlasTransposal.Internal
 
 import Atlas
   ( AtlasHom
+  , composeAtlasHoms
   , AtlasMorphismImage
   , materializedImageSource, materializedImageSourceOwner, materializedImageTargetOwner
   , AtlasObjectAtlasScope
@@ -41,6 +42,8 @@ import Atlas
   )
 import AtlasTransposal.Element (TransposalElementData, transposalWitnessElementValid)
 import Atlas.Materialization (homTargetOwner)
+import Atlas.Materialization.Composition
+  ( symbolicAtlasIdentityLeft, symbolicAtlasIdentityRight, symbolicHomAssociativity )
 import Atlas.Witness (atlasWitnessOwner, atlasWitnessElementValid)
 import AtlasTransposal
   ( AtlasTransposal
@@ -316,11 +319,14 @@ identityOrderProof identity left right =
 -- | Compose ordered transposals in categorical order.
 -- ALIGN: ATLAS-ORDERED-COMPOSITION.
 -- ALIGN: ATLAS-ORDERED-NORMALIZED-OWNERS.
+-- ALIGN: ATLAS-ORDERED-NORMALIZED-HOM.
 {-@ reflect composeOrderedAtlasTransposals @-}
 {-@ composeOrderedAtlasTransposals :: second:OrderedAtlasTransposal middle target
       -> first:OrderedAtlasTransposal source middle
       -> {result:OrderedAtlasTransposal source target |
-           atlasTransposalSourceOwner (orderedAtlasTransposalTransposal result)
+           orderedAtlasTransposalHom result
+             == composeAtlasHoms (orderedAtlasTransposalHom second) (orderedAtlasTransposalHom first)
+           && atlasTransposalSourceOwner (orderedAtlasTransposalTransposal result)
              == atlasTransposalSourceOwner (composeAtlasTransposals (orderedAtlasTransposalTransposal second) (orderedAtlasTransposalTransposal first))
            && atlasTransposalTargetOwner (orderedAtlasTransposalTransposal result)
              == atlasTransposalTargetOwner (composeAtlasTransposals (orderedAtlasTransposalTransposal second) (orderedAtlasTransposalTransposal first))
@@ -334,19 +340,32 @@ composeOrderedAtlasTransposals second first =
   atlasTransposalCompositionOwners (orderedAtlasTransposalTransposal second)
     (orderedAtlasTransposalTransposal first) `seq`
   case (second, first) of
-    (IdentityOrderedAtlasTransposal (OrderedIdentityEquality Refl) _, _) -> first
-    (_, IdentityOrderedAtlasTransposal (OrderedIdentityEquality Refl) _) -> second
+    (IdentityOrderedAtlasTransposal (OrderedIdentityEquality Refl) _, _) ->
+      symbolicAtlasIdentityLeft (orderedAtlasTransposalHom first) `seq` first
+    (_, IdentityOrderedAtlasTransposal (OrderedIdentityEquality Refl) _) ->
+      symbolicAtlasIdentityRight (orderedAtlasTransposalHom second) `seq` second
     (_, CompositeOrderedAtlasTransposal middle initial) ->
+      orderedCompositeHom middle initial `seq`
+      symbolicHomAssociativity (orderedAtlasTransposalHom second)
+        (orderedAtlasTransposalHom middle) (orderedAtlasTransposalHom initial) `seq`
       atlasTransposalOwnersAssociativity (orderedAtlasTransposalTransposal second)
         (orderedAtlasTransposalTransposal middle) (orderedAtlasTransposalTransposal initial) `seq`
       let reduced = composeOrderedAtlasTransposals second middle
-      in atlasTransposalCompositionOwners
+      in orderedCompositeHom reduced initial `seq`
+         atlasTransposalCompositionOwners
            (composeAtlasTransposals (orderedAtlasTransposalTransposal second) (orderedAtlasTransposalTransposal middle))
            (orderedAtlasTransposalTransposal initial) `seq`
          atlasTransposalCompositionOwners (orderedAtlasTransposalTransposal reduced)
            (orderedAtlasTransposalTransposal initial) `seq`
          CompositeOrderedAtlasTransposal reduced initial
     _ -> CompositeOrderedAtlasTransposal second first
+
+{-@ orderedCompositeHom :: second:OrderedAtlasTransposal middle target
+      -> first:OrderedAtlasTransposal source middle
+      -> {orderedAtlasTransposalHom (CompositeOrderedAtlasTransposal second first)
+           == composeAtlasHoms (orderedAtlasTransposalHom second) (orderedAtlasTransposalHom first)} @-}
+orderedCompositeHom :: OrderedAtlasTransposal middle target -> OrderedAtlasTransposal source middle -> ()
+orderedCompositeHom _ _ = ()
 
 {-@ predicate OrderedCompositionRetains SECOND FIRST SOURCE TARGET =
       mapOrderedAtlasTransposalObject (composeOrderedAtlasTransposals SECOND FIRST) SOURCE

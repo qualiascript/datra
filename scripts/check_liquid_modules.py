@@ -186,7 +186,7 @@ def check(targets, dry_run=False, heap_limit=None, binders=None, typecheck=False
             # certificate without forgetting a known export requirement.
             resources = target.with_suffix(".resources.json")
             remembered = read_stamp(resources).get("heap_limit")
-            selected_heap = heap_limit or (remembered if remembered in ("24G", "32G") else "24G")
+            selected_heap = heap_limit or (remembered if remembered in ("24G", "32G", "40G") else "24G")
             module_command = command.copy()
             module_command[module_command.index("+RTS") + 1] = "-M" + selected_heap
             prepared = re.sub(r'#include "[^"]*LiquidPlugin.h"', f'#include "{header}"', source)

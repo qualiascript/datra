@@ -73,9 +73,13 @@ library
         Atlas.Construction
         DataTransformation.Core
         Charter.Data
+        Charter.Owner
         Charter.Map.Insertion
         Charter.Map.Component
         Charter.Map.Action
+        Charter.Map.Image
+        Charter.Map.Value
+        Charter.Map.Morphism
         Charter.Allocation
         Charter.Insertion
         Charter.Coverage
@@ -235,6 +239,7 @@ library
         AtlasTransversal.Image.Native
         AtlasTransversal.Image.Symbolic
         AtlasTransversal.CoveredAction
+        AtlasTransversal.CoveredAction.Consumer
         AtlasTransversal.Image.Normalization
         AtlasTransversal.Image.Payload
         AtlasTransversalMap

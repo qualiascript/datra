@@ -140,9 +140,11 @@ def composeAtlasHoms {X Y Z : Object} : AtlasHom Primitive Y Z → AtlasHom Prim
   | second, .primitive first => .composite second (.primitive first)
 
 -- ALIGN: ATLASHOM-IDENTITY-LEFT-SYNTAX.
+-- ALIGN: ATLASHOM-CANONICAL-IDENTITY-LEFT.
 @[simp] theorem composeAtlasHoms_left_identity (arrow : AtlasHom Primitive X Y) :
     composeAtlasHoms .identity arrow = arrow := by cases arrow <;> rfl
 
+-- ALIGN: ATLASHOM-CANONICAL-IDENTITY-RIGHT.
 @[simp] theorem composeAtlasHoms_right_identity (arrow : AtlasHom Primitive X Y) :
     composeAtlasHoms arrow .identity = arrow := by cases arrow <;> rfl
 
@@ -159,8 +161,8 @@ theorem composeAtlasHoms_reassociate {I : Object} (second : AtlasHom Primitive Y
   cases second <;> simp_all [identityNode, composeAtlasHoms]
 
 -- ALIGN: ATLASHOM-IDENTITY-RIGHT-SYNTAX.
-theorem composeAtlasHoms_right_nonidentity (equality : AtlasEquality X X)
-    (second : AtlasHom Primitive X Y) (_ : second.identityNode = false) :
+theorem composeAtlasHoms_right_equality (equality : AtlasEquality X X)
+    (second : AtlasHom Primitive X Y) :
     composeAtlasHoms second (identityWithEquality equality) = second := by
   cases equality with
   | mk same => cases same; exact composeAtlasHoms_right_identity second
@@ -215,6 +217,7 @@ theorem targetEvidence_composite {Evidence : Object → Type*}
     targetEvidence @primitiveEvidence source (.composite step start) =
       targetEvidence @primitiveEvidence (targetEvidence @primitiveEvidence source start) step := rfl
 
+-- ALIGN: ATLASHOM-SYMBOLIC-ASSOCIATIVITY.
 theorem composeAtlasHoms_assoc (third : AtlasHom Primitive Y Z)
     (second : AtlasHom Primitive X Y) (first : AtlasHom Primitive W X) :
     composeAtlasHoms third (composeAtlasHoms second first) =
