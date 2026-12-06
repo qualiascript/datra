@@ -107,6 +107,22 @@ observed value = libraryCall value
         self.assertTrue(delegated.endswith("proofGuard = observed\n"))
         self.assertNotIn("libraryCall", delegated)
 
+    def test_observation_selection_distinguishes_shared_name_prefixes(self):
+        source = """
+{-@ observedImageElimination :: value:Int -> {result:Int | result == value} @-}
+observedImageElimination :: Int -> Int
+observedImageElimination value = value
+
+{-@ observedImage :: value:Int -> {result:Int | result == value} @-}
+observedImage :: Int -> Int
+observedImage value = observedImageElimination value
+"""
+        guard = public_observation_guard(source, "observedImage", "result ==", "result /=")
+        self.assertTrue(independent_guard(guard))
+        self.assertIn("proofGuard value = observedImageElimination value", guard)
+        self.assertNotIn("proofGuardElimination", guard)
+        self.assertIn("result /= value", guard)
+
     def test_dry_run_never_invokes_a_compiler(self):
         with tempfile.TemporaryDirectory(prefix="datra-guard-plan-test-") as directory:
             root = Path(directory)
@@ -120,6 +136,11 @@ observed value = libraryCall value
             with patch.object(guards, "HASKELL", root), contextlib.redirect_stdout(output):
                 with patch.object(guards.subprocess, "run", side_effect=AssertionError("unexpected compiler")):
                     guards.run(pattern="^counit assembly", dry_run=True)
+                    # The alternate plan is authoritative even without a default plan.
+                    alternative = root / "experimental"
+                    (alternative / "cache").mkdir(parents=True)
+                    plan.rename(alternative / "cache/plan.json")
+                    guards.run(pattern="^counit assembly", dry_run=True, build_dir=alternative)
             self.assertIn("separate positive baseline", output.getvalue())
             self.assertRegex(output.getvalue(), r"Planned \d+ proof guards in \d+ compiler calls")
 

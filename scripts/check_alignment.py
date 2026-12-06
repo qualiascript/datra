@@ -43,16 +43,40 @@ def private_component_imports(text):
             if imported.endswith(".Internal") and imported.split(".")[0] != component]
 
 
+def lean_declarations(source):
+    """Index the names accepted by the correspondence check's word boundary.
+
+    A qualified declaration also matches its prefixes at word boundaries,
+    just as the original per-name regex did. Comments are handled separately
+    by the trust audit; this index preserves declaration lookup semantics.
+    """
+    names = set()
+    for declaration in re.finditer(r"\b(?:theorem|def)\s+(\S+)", source):
+        token = declaration[1]
+        names.update(token[:boundary.start()] for boundary in re.finditer(r"\b", token)
+                     if boundary.start())
+    return names
+
+
 def check(require_complete=False):
     manifest = json.loads(MANIFEST.read_text())
     sources = project_sources()
     lean = "\n".join(path.read_text() for path in sources)
+    lean_names = lean_declarations(lean)
+    lean_markers = set(re.findall(r"ALIGN: ([\w-]+)\.", lean))
+    source_texts = {}
+
+    def source_text(path):
+        if path not in source_texts:
+            source_texts[path] = path.read_text()
+        return source_texts[path]
+
     errors = []
     private_imports = []
     haskell_sources = (source for directory in ("src", "test", "app")
                        for source in (ROOT / "datra-haskell" / directory).rglob("*.hs"))
     for source in haskell_sources:
-        text = source.read_text()
+        text = source_text(source)
         for imported in private_liquid_imports(text):
             owner = imported.removesuffix(".LiquidInternal")
             errors.append(f"{source.relative_to(ROOT)}: import {owner}'s exposed interface "
@@ -75,16 +99,17 @@ def check(require_complete=False):
         seen.add(identifier)
         marker = f"ALIGN: {identifier}."
         source = ROOT / theorem["haskell_file"]
-        if marker not in source.read_text():
+        text = source_text(source)
+        if marker not in text:
             errors.append(f"Missing {marker} in {source.relative_to(ROOT)}")
         if not re.search(r"^" + re.escape(theorem["haskell_declaration"]) + r"\s*::",
-                         source.read_text(), re.M):
+                         text, re.M):
             errors.append(f"Missing Haskell declaration: {theorem['haskell_declaration']}")
-        if marker not in lean:
+        if identifier not in lean_markers:
             errors.append(f"Missing {marker} in project Lean sources")
-        if not re.search(r"\b(?:theorem|def)\s+" + re.escape(theorem["lean_declaration"]) + r"\b", lean):
+        if theorem["lean_declaration"] not in lean_names:
             errors.append(f"Missing Lean declaration: {theorem['lean_declaration']}")
-    unregistered = set(re.findall(r"ALIGN: ([\w-]+)\.", lean)) - seen
+    unregistered = lean_markers - seen
     if unregistered:
         errors.append("Unregistered Lean correspondences: " + ", ".join(sorted(unregistered)))
     if require_complete:
@@ -95,7 +120,7 @@ def check(require_complete=False):
     expected_modules = {entry["haskell_file"]: entry for entry in manifest["modules"]}
     escapes = []
     for source in sorted(CORE.rglob("*.hs")):
-        text = source.read_text()
+        text = source_text(source)
         unregistered = set(re.findall(r"ALIGN: ([\w-]+)\.", text)) - seen
         if unregistered:
             errors.append(f"{source.relative_to(ROOT)}: unregistered correspondences: "

@@ -16,6 +16,7 @@ module AtlasTransversal
   , atlasTransversalOrderedTransposal
   , atlasTransversalTransposal
   , atlasTransversalHom, atlasTransversalHomOwned, atlasTransversalHomObjects
+  , atlasTransversalHomComposition
   , atlasTransversalPreservesCoverage
   , mapAtlasTransversalCoveredPageElement
   , withAtlasTransversalCoveredImage
@@ -40,6 +41,7 @@ import AtlasTransversal.Internal
   , atlasTransversalCoveredTargetOwner
   , withTransversalImage, transversalImageCovered
   , atlasTransversalHom, atlasTransversalHomOwned, atlasTransversalHomObjects
+  , atlasTransversalHomComposition
   , atlasTransversalLeftInverse
   , atlasTransversalOrderedTransposal
   , atlasTransversalPagination

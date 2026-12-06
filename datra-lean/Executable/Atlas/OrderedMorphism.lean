@@ -80,22 +80,8 @@ theorem native_retains {X Y : Atlas} (action : OrderedMorphismAction X Y) :
   ⟨rfl, rfl, rfl, rfl⟩
 
 theorem semantic_order {X Y : Atlas} (action : OrderedMorphismAction X Y) :
-    Datra.Semantics.IsOrderedTransposal action.hom.finiteSemantics := by
-  refine ⟨action.raw.semantic_injective action.hom action.raw_agrees, ?_⟩
-  intro x y ordered
-  let left := TransposalElement.fromSemantics X x
-  let right := TransposalElement.fromSemantics X y
-  have rawOrder := action.preservesOrder (TransposalElementData.ofElement left)
-    (TransposalElementData.ofElement right) (TransposalElementData.ofElement_valid left)
-    (TransposalElementData.ofElement_valid right) ((TransposalElement.lt_fromSemantics X x y).mpr ordered)
-  change PageElement.elementLT
-    (action.raw.map (TransposalElementData.ofElement left)).source
-    (action.raw.map (TransposalElementData.ofElement right)).source = true at rawOrder
-  rw [action.raw_agrees left, action.raw_agrees right] at rawOrder
-  have interpreted := (TransposalElement.lt_interpretation
-    (TransposalElement.mapHom action.hom left) (TransposalElement.mapHom action.hom right)).mp rawOrder
-  simpa only [left, right, TransposalElement.mapHom_interpretation,
-    TransposalElement.toSemantics_fromSemantics] using interpreted
+    Datra.Semantics.IsOrderedTransposal action.hom.finiteSemantics :=
+  action.raw.semantic_order action.hom action.raw_agrees action.preservesOrder
 
 -- ALIGN: ORDERED-MORPHISM-SEMANTICS.
 noncomputable def toSemantics {X Y : Atlas} (action : OrderedMorphismAction X Y) :

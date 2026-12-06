@@ -42,6 +42,33 @@ def valid (X : Atlas) (element : TransposalElementData X) : Prop :=
   X.pages.traceValid element.source = true ∧
     element.source.normalize (X.pages.depth - 1) X.pages.depth = element.source
 
+/-- Genuine carrier-index equality changes neither the stored occurrence nor
+the domain tested against its owning witness. -/
+-- ALIGN: ATLAS-TRANSPOSAL-INDEXED-ELEMENT.
+def indexed {X : Atlas} (source : TransposalElementData X) : TransposalElementData X := source
+
+theorem indexed_retains {X : Atlas} (source : TransposalElementData X) :
+    indexed source = source ∧ (valid X (indexed source) ↔ valid X source) := ⟨rfl, Iff.rfl⟩
+
+-- ALIGN: ATLAS-TRANSPOSAL-UNINDEXED-ELEMENT.
+def unindexed {X : Atlas} (source : TransposalElementData X) : TransposalElementData X := source
+
+theorem unindexed_retains {X : Atlas} (source : TransposalElementData X) :
+    unindexed source = source ∧ unindexed (indexed source) = source ∧
+      indexed (unindexed source) = source := ⟨rfl, rfl, rfl⟩
+
+-- ALIGN: ATLAS-TRANSPOSAL-UNINDEXED-OWNING-ELEMENT.
+theorem unindexed_valid {X : Atlas} (source : TransposalElementData X) :
+    unindexed source = source ∧ (valid X (unindexed source) ↔ valid X source) :=
+  ⟨rfl, Iff.rfl⟩
+
+-- ALIGN: ATLAS-TRANSPOSAL-INDEXED-WITNESS.
+def indexedElementWitness (witness : AtlasWitness) : AtlasWitness := witness
+
+theorem indexedElementWitness_retains (witness : AtlasWitness) :
+    indexedElementWitness witness = witness ∧
+      atlasWitnessOwner (indexedElementWitness witness) = atlasWitnessOwner witness := ⟨rfl, rfl⟩
+
 -- ALIGN: ATLAS-TRANSPOSAL-NORMALIZED-SOURCE.
 theorem normalized_source {X : Atlas} (source : TransposalElementData X) (accepted : valid X source) :
     normalizeElement X source.source = source.source := accepted.2

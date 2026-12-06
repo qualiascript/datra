@@ -28,7 +28,7 @@ import AtlasCoveredPageElement
 import AtlasTransversal
   ( AtlasTransversal, atlasTransversalHom, atlasTransversalCoveredTargetOwner
   , withAtlasTransversalCoveredImage )
-import AtlasTransversal.CoveredAction.Consumer (materializeAtlasObjectHom)
+import Atlas.Materialization.Index (materializeAtlasObjectHom)
 import AtlasTransversal.Image.Payload
   ( TransversalImage (..), normalizeTransversalImage, coveredTransversalImage
   , coverTransversalImage, coveredTransversalImageWitness )

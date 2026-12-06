@@ -3101,6 +3101,7 @@ testCharter =
                 atlasCoveredPageElementWitness
             chartedMap = charterFunctorObject valueAtlas
             mapped = charterFunctorHom witness witness transversal (onePageChartInverse valueAtlas) (\_ _ -> ())
+            deferredMap = charterFunctorHom witness witness undefined undefined undefined
             lifted = chartLift valueMap witness transversal
             lowered = chartLower valueAtlas (onePageChartInverse valueAtlas) (\_ _ -> ()) lifted
         in withAtlasMapExtent chartedMap $ \_ extent chartedDom covers ->
@@ -3116,6 +3117,9 @@ testCharter =
             charted : _ -> do
               let TestCellData value = chartedCellDataValue charted
               assert "Charter retains covered cell data" (value == 7)
+              assert "charted map owner inspection leaves the arrow and inverse callbacks unevaluated"
+                (isJust (atlasTransversalCoverageSourceOwner (atlasTransversalMapTransversal deferredMap))
+                  && isJust (atlasTransversalCoverageTargetOwner (atlasTransversalMapTransversal deferredMap)))
               let doubled = domanialInsertion
                     (\(TestCellData input) -> TestCellData (2 * input))
                     (\(TestCellData output) ->
@@ -3158,8 +3162,8 @@ testCharter =
                   unitSource = atlasTransposalElement witness extent
                   unitTarget = mapAtlasTransposalObject rawUnit unitSource
                   outsideTarget = mapAtlasTransposalObject rawUnit outside
-                  checkUnitInverse label target expected =
-                    case atlasTransposalPreimage rawUnit target of
+                  checkSourceInverse inverse label target expected =
+                    case inverse target of
                       Nothing -> fail (label ++ ": missing raw inverse")
                       Just recovered -> withAtlasTransposalElement recovered $ \actual ->
                         withAtlasTransposalElement expected $ \original ->
@@ -3168,10 +3172,29 @@ testCharter =
                               && pageElementPosition actual == pageElementPosition original
                               && RawPageElement.pageElementTrace actual == RawPageElement.pageElementTrace original
                               && RawPageElement.pageElementCell actual == RawPageElement.pageElementCell original)
-              checkUnitInverse "the unit object inverse recovers the complete valid occurrence" unitTarget unitSource
+              checkSourceInverse (atlasTransposalPreimage rawUnit)
+                "the unit object inverse recovers the complete valid occurrence" unitTarget unitSource
               assert "the unit raw inverse regression uses an invalid target"
                 (not (atlasTransposalElementValid (atlasWitness (chartAtlas valueAtlas)) outsideTarget))
-              checkUnitInverse "the unit raw inverse retains off-domain normalization" outsideTarget outside
+              checkSourceInverse (atlasTransposalPreimage rawUnit)
+                "the unit raw inverse retains off-domain normalization" outsideTarget outside
+              checkSourceInverse (atlasTransversalMapPreimage lifted)
+                "the composed lift inverse recovers the complete valid occurrence"
+                (mapAtlasTransversalMapObject lifted unitSource) unitSource
+              checkSourceInverse (atlasTransversalMapPreimage lifted)
+                "the composed lift retains a successful off-domain inverse" outsideTarget outside
+              let rejectingNative = atlasTransposal witness identityAtlasHom
+                    (\element -> if atlasTransposalElementValid witness element then Just element else Nothing)
+                    (const ())
+                  rejectingOrdered = orderedAtlasTransposal rejectingNative (\_ _ -> ())
+                  rejectingArrow = atlasTransversal valueAtlas valueAtlas rejectingOrdered
+                    atlasCoveredPageElementWitness
+                  rejectingLift = chartLift valueMap witness rejectingArrow
+              checkSourceInverse (atlasTransversalMapPreimage rejectingLift)
+                "the lift preserves the owning round trip with a rejecting inverse"
+                (mapAtlasTransversalMapObject rejectingLift unitSource) unitSource
+              assert "the composed lift retains the original failed off-domain lookup"
+                (isNothing (atlasTransversalMapPreimage rejectingLift outsideTarget))
               case unrank chartedDom (rank chartedDom charted) of
                 Nothing -> fail "charted Dominion rank did not round-trip"
                 Just roundTripped ->
@@ -3255,6 +3278,8 @@ testCharter =
                     (atlasMapCoversDatum valueMap extent (TestCellData 7))
                   unit = CharterUnitTransversal.chartUnit valueMap
                   unitCovered = mapAtlasTransversalCoveredPageElement unit originalCovered
+                  liftedArrow = atlasTransversalMapTransversal lifted
+                  liftedCovered = mapAtlasTransversalCoveredPageElement liftedArrow originalCovered
                   loweredCovered = mapAtlasTransversalCoveredPageElement lowered originalCovered
               assert "the assembled unit retains its coverage owners and accepts its complete output"
                 (isJust (atlasTransversalCoverageSourceOwner unit)
@@ -3270,6 +3295,20 @@ testCharter =
                       && RawPageElement.pageElementCell target == RawPageElement.pageElementCell normalized
                       && coverageWitnessCovers (chartAtlas valueAtlas) target datum
                            (atlasCoveredPageElementWitness unitCovered))
+              assert "the composed lift retains coverage owners and certifies its actual output"
+                (isJust (atlasTransversalCoverageSourceOwner liftedArrow)
+                  && isJust (atlasTransversalCoverageTargetOwner liftedArrow)
+                  && coveredPageElementValid (chartAtlas valueAtlas) liftedCovered)
+              withAtlasCoveredPageElement liftedCovered $ \target datum ->
+                let normalized = normalizeAtlasElement valueAtlas extent
+                in assert "the composed lift covers its complete normalized occurrence and datum"
+                    (chartedCellDataValue datum == TestCellData 7
+                      && pageElementPage target == pageElementPage normalized
+                      && pageElementPosition target == pageElementPosition normalized
+                      && RawPageElement.pageElementTrace target == RawPageElement.pageElementTrace normalized
+                      && RawPageElement.pageElementCell target == RawPageElement.pageElementCell normalized
+                      && coverageWitnessCovers (chartAtlas valueAtlas) target datum
+                           (atlasCoveredPageElementWitness liftedCovered))
               assert "lowering a composed lifted arrow retains stored coverage owners"
                 (isJust (atlasTransversalCoverageSourceOwner lowered)
                   && isJust (atlasTransversalCoverageTargetOwner lowered)
@@ -3384,6 +3423,46 @@ testCharterMapUncoveredInverse =
           Nothing -> fail "missing source origin"
           Just index -> withPageElement (pageElement index) $ \origin ->
             withAtlasMorphismImage (mapAtlasTransversalMapData sourceChart mapped origin) $ \imagePacket -> do
+              let sourceObject = atlasTransposalElement (atlasWitness (chartAtlas sourceAtlas)) origin
+                  mappedObject = mapAtlasTransversalMapObject mapped sourceObject
+                  outsideOccurrence = RawPageElement.PageElement 0 (finiteOrdinal 100)
+                    [finiteOrdinal 100] (RawPageElement.pageElementCell origin)
+                  outsideTarget = atlasTransposalElement (atlasWitness (chartAtlas targetAtlas)) outsideOccurrence
+                  outsideSource = atlasTransposalElement (atlasWitness (chartAtlas sourceAtlas)) outsideOccurrence
+                  checkObjectInverse label object expected =
+                    case atlasTransversalMapPreimage mapped object of
+                      Nothing -> fail (label ++ ": missing original inverse result")
+                      Just recovered -> withAtlasTransposalElement recovered $ \actual ->
+                        withAtlasTransposalElement expected $ \original ->
+                          assert label
+                            (pageElementPage actual == pageElementPage original
+                              && pageElementPosition actual == pageElementPosition original
+                              && RawPageElement.pageElementTrace actual == RawPageElement.pageElementTrace original
+                              && RawPageElement.pageElementCell actual == RawPageElement.pageElementCell original)
+              checkObjectInverse "the assembled charted object inverse recovers its complete source"
+                mappedObject sourceObject
+              assert "the charted raw inverse regression uses an off-domain target"
+                (not (atlasTransposalElementValid (atlasWitness (chartAtlas targetAtlas)) outsideTarget))
+              checkObjectInverse "the assembled charted inverse retains successful off-domain lookups"
+                outsideTarget outsideSource
+              case (pageElementIndex (atlasPageElements sourceAtlas) 2 (finiteOrdinal 0),
+                    pageElementIndex (atlasPageElements sourceAtlas) 5 (finiteOrdinal 1)) of
+                (Just leftIndex, Just rightIndex) ->
+                  withPageElement (pageElement leftIndex) $ \left ->
+                  withPageElement (pageElement rightIndex) $ \right -> do
+                    let leftElement = atlasTransposalElement (atlasWitness (chartAtlas sourceAtlas)) left
+                        rightElement = atlasTransposalElement (atlasWitness (chartAtlas sourceAtlas)) right
+                        mappedLeft = mapAtlasTransversalMapObject mapped leftElement
+                        mappedRight = mapAtlasTransversalMapObject mapped rightElement
+                    assert "the charted map order regression contains a strictly ordered pair"
+                      (atlasTransposalElementLT leftElement rightElement)
+                    atlasTransversalMapPreservesOrder mapped leftElement rightElement `seq`
+                      assert "the assembled charted map preserves order after padding normalization"
+                        (atlasTransposalElementLT mappedLeft mappedRight)
+                    atlasTransversalMapLeftInverse mapped rightElement `seq`
+                      checkObjectInverse "the charted object inverse recovers the normalized padded source"
+                        mappedRight rightElement
+                _ -> fail "missing ordered source occurrences for the charted map"
               let target = ownedInsertionTarget imagePacket
                   component = ownedInsertionMapping imagePacket
               let targetDatum = chartCellData targetAtlas target (TestCellData 2)
@@ -4130,6 +4209,32 @@ testDomanialInclusion =
   assert "the forward adjunction map retains its inverse witness"
     (preimage adjointArrow mappedSeven == Just 7)
 
+  withPageElement (atlasOriginCell included) $ \origin -> do
+    let sourceOrigin = atlasTransposalElement includedWitness origin
+        invalidTrace = atlasTransposalElement includedWitness
+          (RawPageElement.PageElement (pageElementPage origin) (pageElementPosition origin)
+            [finiteOrdinal 100] (RawPageElement.PageElementCell boolChain True))
+        otherPosition = atlasTransposalElement includedWitness
+          (RawPageElement.PageElement (pageElementPage origin) (finiteOrdinal 100)
+            [finiteOrdinal 100] (RawPageElement.pageElementCell origin))
+    assert "the inclusion inverse regression keeps coordinates but changes trace validity"
+      (invalidTrace == sourceOrigin && not (atlasTransposalElementValid includedWitness invalidTrace))
+    withAtlasTransposalElement invalidTrace $ \rawTarget ->
+      assert "the inclusion inverse regression distinguishes the raw target cell"
+        (RawPageElement.pageElementCellPosition (RawPageElement.pageElementCell rawTarget)
+          /= RawPageElement.pageElementCellPosition (RawPageElement.pageElementCell origin))
+    case stableAtlasTransversalPreimage restoredArrow invalidTrace of
+      Nothing -> fail "the inclusion object inverse filtered a successful raw lookup"
+      Just recovered -> withAtlasTransposalElement recovered $ \actual ->
+        assert "the inclusion object inverse retains the complete canonical source"
+          (pageElementPage actual == pageElementPage origin
+            && pageElementPosition actual == pageElementPosition origin
+            && RawPageElement.pageElementTrace actual == RawPageElement.pageElementTrace origin
+            && RawPageElement.pageElementCellPosition (RawPageElement.pageElementCell actual)
+              == RawPageElement.pageElementCellPosition (RawPageElement.pageElementCell origin))
+    assert "the inclusion object inverse rejects a different raw position"
+      (isNothing (stableAtlasTransversalPreimage restoredArrow otherPosition))
+
   withPageElement (atlasOriginCell included) $ \origin ->
     case unrank (atlasDataAt included origin) 7 of
       Nothing -> fail "Domanial Inclusion lost its constant cell datum"
@@ -4170,6 +4275,17 @@ testDomanialInclusion =
         composeStableAtlasTransversals
           (dominionMap naturals naturals increment)
           (dominionMap naturals naturals double)
+      permissiveDouble = domanialInsertion twice
+        (\value -> Just (if even value then value `div` 2 else 42)) (const ())
+      rejectedCoalitionInverse = domIncToCoa naturals includedWitness
+        (dominionMap naturals naturals double)
+      retainedCoalitionInverse = domIncToCoa naturals includedWitness
+        (dominionMap naturals naturals permissiveDouble)
+
+  assert "the inclusion hom maps retain a failed off-image coalition lookup"
+    (isNothing (preimage rejectedCoalitionInverse seven))
+  assert "the inclusion hom maps retain the original successful off-image coalition lookup"
+    (preimage retainedCoalitionInverse seven == Just 42)
 
   withPageElement (atlasOriginCell included) $ \origin ->
     case unrank (atlasDataAt included origin) 4 of

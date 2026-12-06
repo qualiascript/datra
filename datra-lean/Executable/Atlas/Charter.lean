@@ -1722,15 +1722,6 @@ theorem cachedUnit_owners {X : Atlas} (value : AtlasMap X) :
     (cachedUnit value).coverageSourceOwner = some (atlasOwner X) ∧
       (cachedUnit value).coverageTargetOwner = some (atlasOwner (cachedAtlas X)) := ⟨rfl, rfl⟩
 
--- ALIGN: CHARTER-UNIT-OWNER-ELIMINATION.
-def cachedUnitAt (value : RawAtlasMap) (owner : RawAtlasOwner) (same : value.owner = owner) :
-    Atlas.Transversal owner.toAtlas (cachedAtlas owner.toAtlas) := by
-  cases same
-  exact cachedUnit value.value
-
-theorem cachedUnitAt_retains (value : RawAtlasMap) :
-    cachedUnitAt value value.owner rfl = cachedUnit value.value := rfl
-
 def unitHom {X : Atlas} (value : AtlasMap X) : Atlas.Hom X (chartAtlas X) :=
   .primitive (.primitive (unitMorphism value))
 
@@ -2030,7 +2021,6 @@ noncomputable def interpretationTransversalIso (X : Atlas) :
   hom_inv_id := Subtype.ext (interpretationIso X).hom_inv_id
   inv_hom_id := Subtype.ext (interpretationIso X).inv_hom_id
 
--- ALIGN: CHARTER-MAP-INTERPRETATION.
 theorem chartMap_interpretation {X Y : Atlas} (f : Atlas.Transversal X Y)
     (backward : (source : X.Element) → X.cellData source.val.cell → Option (IndexedCellData X source.val.cell))
     (leftInverse : ∀ source datum, backward source datum.val.value = some datum) :
@@ -2088,7 +2078,6 @@ theorem chartUnit_interpretation {X : Atlas} (value : AtlasMap X) :
         (FolioData.ValidElement.normalize_fromFinite X.pages source.1)
     · rfl
 
--- ALIGN: CHARTER-UNIT-INTERPRETATION.
 theorem cachedUnit_interpretation {X : Atlas} (value : AtlasMap X) :
     (cachedUnit value).toSemantics.val =
       (Datra.Semantics.chartLift (A := value.toTransversalSemantics) (𝟙 _)).val ≫
@@ -2115,7 +2104,6 @@ theorem semanticLift_factor {X Y : Atlas} (value : AtlasMap X) (f : Atlas.Transv
   apply Datra.Semantics.AtlHom.ext _ _ rfl
   rfl
 
--- ALIGN: CHARTER-LIFT-INTERPRETATION.
 theorem chartLift_interpretation {X Y : Atlas} (value : AtlasMap X) (f : Atlas.Transversal X Y) :
     (liftTransversal value f).toSemantics.val =
       (Datra.Semantics.chartLift (A := value.toTransversalSemantics) f.toSemantics).val ≫ interpretationInv Y := by
@@ -2152,7 +2140,6 @@ theorem chartMap_semantics {X Y : Atlas} (f : Atlas.Transversal X Y)
         (Datra.Semantics.Chr.map f.toSemantics) ≫ (interpretationTransversalIso Y).inv :=
   Subtype.ext (chartMap_interpretation f backward leftInverse)
 
--- ALIGN: CHARTER-ARROW-IDENTITY.
 theorem chartMap_identity (X : Atlas)
     (backward : (source : X.Element) → X.cellData source.val.cell → Option (IndexedCellData X source.val.cell))
     (leftInverse : ∀ source datum, backward source datum.val.value = some datum) :
@@ -2164,7 +2151,6 @@ theorem chartMap_identity (X : Atlas)
   simp only [Category.id_comp]
   exact (interpretationTransversalIso X).hom_inv_id
 
--- ALIGN: CHARTER-ARROW-COMPOSITION.
 theorem chartMap_composition {X Y Z : Atlas} (first : Atlas.Transversal X Y) (second : Atlas.Transversal Y Z)
     (backwardX : (source : X.Element) → X.cellData source.val.cell → Option (IndexedCellData X source.val.cell))
     (leftInverseX : ∀ source datum, backwardX source datum.val.value = some datum)
@@ -2190,7 +2176,6 @@ theorem chartLower_semantics {X Y : Atlas}
 
 /-- The hom correspondence is an equivalence after interpretation. Its laws
 do not identify arbitrary off-image behavior of executable partial inverses. -/
--- ALIGN: CHARTER-HOM-LEFT-INVERSE-FULL.
 theorem chartLower_chartLift {X Y : Atlas} (value : AtlasMap X) (f : Atlas.Transversal X Y)
     (backward : (source : Y.Element) → Y.cellData source.val.cell → Option (IndexedCellData Y source.val.cell))
     (leftInverse : ∀ source datum, backward source datum.val.value = some datum) :
@@ -2202,7 +2187,6 @@ theorem chartLower_chartLift {X Y : Atlas} (value : AtlasMap X) (f : Atlas.Trans
   exact (Datra.Semantics.chartHomEquiv value.toTransversalSemantics
     (WideSubcategory.mk Y.toSemantics)).left_inv f.toSemantics
 
--- ALIGN: CHARTER-HOM-RIGHT-INVERSE-FULL.
 theorem chartLift_chartLower {X Y : Atlas} (value : AtlasMap X)
     (backward : (source : Y.Element) → Y.cellData source.val.cell → Option (IndexedCellData Y source.val.cell))
     (leftInverse : ∀ source datum, backward source datum.val.value = some datum)
@@ -2221,7 +2205,6 @@ theorem chartLift_chartLower {X Y : Atlas} (value : AtlasMap X)
   change (f.toSemantics ≫ (interpretationTransversalIso Y).hom) ≫ (interpretationTransversalIso Y).inv = _
   rw [Category.assoc, (interpretationTransversalIso Y).hom_inv_id, Category.comp_id]
 
--- ALIGN: CHARTER-HOM-NATURALITY-LEFT-FULL.
 theorem chartLift_naturality_left {A X Y : Atlas} (sourceMap : AtlasMap A) (middleMap : AtlasMap X)
     (before : Atlas.Transversal A X) (f : Atlas.Transversal X Y) :
     (liftTransversal sourceMap (Atlas.Transversal.comp f before)).toSemantics =
@@ -2238,7 +2221,6 @@ theorem chartLift_naturality_left {A X Y : Atlas} (sourceMap : AtlasMap A) (midd
         f.toSemantics) at natural
   rw [natural, Category.assoc]
 
--- ALIGN: CHARTER-HOM-NATURALITY-RIGHT-FULL.
 theorem chartLift_naturality_right {X Y Z : Atlas} (sourceMap : AtlasMap X)
     (first : Atlas.Transversal X Y) (second : Atlas.Transversal Y Z)
     (backward : (source : Y.Element) → Y.cellData source.val.cell → Option (IndexedCellData Y source.val.cell))
@@ -2264,7 +2246,6 @@ noncomputable def cartographyHomEquiv {X : Atlas} (value : AtlasMap X) (Y : Atla
     Datra.Semantics.chartHomEquiv value.toTransversalSemantics (WideSubcategory.mk Y.toSemantics)
   original.trans ((Iso.refl _).homCongr (interpretationTransversalIso Y).symm)
 
--- ALIGN: CHARTER-HOM-EQUIV-TO.
 theorem cartographyHomEquiv_to {X Y : Atlas} (value : AtlasMap X) (f : Atlas.Transversal X Y) :
     cartographyHomEquiv value Y f.toSemantics = (liftTransversal value f).toSemantics := by
   rw [chartLift_semantics]
@@ -2286,7 +2267,6 @@ theorem cartographyHomEquiv_from {X Y : Atlas} (value : AtlasMap X)
 
 /-- Forgetting only the full-subcategory wrapper recovers the proved arrow
 interpretation; the wrapper does not discard the stored executable inverse. -/
--- ALIGN: CHARTER-MAP-FULL-SUBCATEGORY.
 theorem chartMap_subcategory {X Y : Atlas} (f : Atlas.Transversal X Y)
     (backward : (source : X.Element) → X.cellData source.val.cell → Option (IndexedCellData X source.val.cell))
     (leftInverse : ∀ source datum, backward source datum.val.value = some datum) :
@@ -2297,7 +2277,6 @@ theorem chartMap_subcategory {X Y : Atlas} (f : Atlas.Transversal X Y)
           (interpretationTransversalIso Y).inv :=
   chartMap_semantics f backward leftInverse
 
--- ALIGN: CHARTER-LIFT-FULL-SUBCATEGORY.
 theorem chartLift_subcategory {X Y : Atlas} (value : AtlasMap X) (f : Atlas.Transversal X Y) :
     Datra.Semantics.AtlTravMapInc.map ((chartLift value f).toSemantics value (chartAtlasMap Y)) =
       cartographyHomEquiv value Y f.toSemantics :=

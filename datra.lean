@@ -5,11 +5,23 @@ import Executable.Atlas.ChainedDominionCanonical
 import Executable.Atlas.ChainedDominionCoalition
 import Executable.Atlas.RankedDominionCoalition
 import Executable.Atlas.DomanialInclusion
+import Executable.Atlas.DomanialInclusionPreimage
 import Executable.Atlas.Charter
+import Executable.Atlas.CharterObject
+import Executable.Atlas.CharterUnitObservation
+import Executable.Atlas.CharterUnitWitness
 import Executable.Atlas.Empty
 import Executable.Atlas.Merge.InclusionInterpretation
 import Executable.Atlas.Sequence.InclusionInterpretation
 
 import Executable.DomanialInsertionAccepted
 import Executable.Atlas.CharterMap
+import Executable.Atlas.CharterImage
+import Executable.Atlas.CharterImageEquality
+import Executable.Atlas.CharterMapForget
+import Executable.Atlas.CharterTransversal
+import Executable.Atlas.CharterLift
+import Executable.Atlas.CharterWitnessDomain
+import Executable.Atlas.TransversalIndex
+import Executable.Atlas.TransversalHom
 import Executable.Atlas.CompleteAction

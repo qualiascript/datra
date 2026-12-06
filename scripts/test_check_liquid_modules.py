@@ -62,10 +62,56 @@ class FocusedChecks(unittest.TestCase):
         for suffix in (".hi", ".o"):
             target.with_suffix(suffix).write_bytes(b"checked test artifact")
 
-    def check(self, dry_run=False, heap_limit=None, binders=None, typecheck=False, ghc_timings=False):
+    def check(self, dry_run=False, heap_limit=None, binders=None, typecheck=False, ghc_timings=False,
+              compact=False, max_checks=None, stack_limit=None):
         with contextlib.redirect_stdout(io.StringIO()):
-            driver.check(["Facade"], dry_run=dry_run, heap_limit=heap_limit, binders=binders,
-                         typecheck=typecheck, ghc_timings=ghc_timings)
+            return driver.check(["Facade"], dry_run=dry_run, heap_limit=heap_limit, binders=binders,
+                                typecheck=typecheck, ghc_timings=ghc_timings, compact=compact,
+                                max_checks=max_checks, stack_limit=stack_limit)
+
+    def test_bounded_checks_finish_exports_release_lock_and_resume(self):
+        self.assertFalse(self.check(max_checks=1))
+        self.assertEqual(self.compiled, ["Leaf"])
+        stamp = (self.cache / "Leaf.checked.json").read_bytes()
+        self.assertTrue((self.cache / "Leaf.hi").exists())
+        self.assertTrue((self.cache / "Leaf.o").exists())
+        self.assertFalse((self.cache / "Facade.checked.json").exists())
+        with driver.compiler_lock():
+            pass
+        self.compiled.clear()
+        self.assertTrue(self.check(max_checks=1))
+        self.assertEqual(self.compiled, ["Facade"])
+        self.assertEqual((self.cache / "Leaf.checked.json").read_bytes(), stamp)
+        self.compiled.clear()
+        self.assertTrue(self.check(max_checks=1))
+        self.assertEqual(self.compiled, [])
+
+    def test_bounded_checks_do_not_reuse_a_changed_dependency(self):
+        self.assertFalse(self.check(max_checks=1))
+        self.leaf.write_text(self.leaf.read_text() + "-- changed refinement\n")
+        self.compiled.clear()
+        self.assertFalse(self.check(max_checks=1))
+        self.assertEqual(self.compiled, ["Leaf"])
+        self.assertFalse((self.cache / "Facade.checked.json").exists())
+
+    def test_bounded_plan_never_writes_certificates_and_names_next_module(self):
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            complete = driver.check(["Facade"], dry_run=True, max_checks=1)
+        self.assertFalse(complete)
+        self.assertEqual(self.compiled, [])
+        self.assertEqual(list(self.cache.rglob("*.checked.json")), [])
+        self.assertIn("next uncached module is Facade", output.getvalue())
+        self.assertNotIn("reused", output.getvalue())
+
+    def test_invalid_or_diagnostic_batch_limits_are_rejected_before_compilation(self):
+        for limit in (0, -1):
+            with self.subTest(limit=limit), self.assertRaisesRegex(SystemExit, "positive"):
+                self.check(max_checks=limit)
+        for mode in ({"typecheck": True}, {"binders": ["observed"]}):
+            with self.subTest(mode=mode), self.assertRaisesRegex(SystemExit, "full-module"):
+                self.check(max_checks=1, **mode)
+        self.assertEqual(self.compiled, [])
 
     def test_timing_reports_preserve_cache_and_reach_compiler(self):
         self.check(ghc_timings=True)
@@ -75,6 +121,43 @@ class FocusedChecks(unittest.TestCase):
         self.compiled.clear()
         self.check()
         self.assertEqual(self.compiled, [])
+
+    def test_local_plugin_and_interface_changes_invalidate_fixed_package_ids(self):
+        plan_path = self.haskell / "dist-newstyle/cache/plan.json"
+        plan = json.loads(plan_path.read_text())
+        local = self.haskell / "plugin"
+        artifacts = local / "build"
+        artifacts.mkdir(parents=True)
+        interface, binary = artifacts / "Plugin.hi", artifacts / "libHSplugin.so"
+        interface.write_bytes(b"original refinements")
+        binary.write_bytes(b"original plugin")
+        plan["install-plan"].append({"id": "liquidhaskell-test", "style": "local",
+                                     "dist-dir": str(local), "depends": []})
+        plan_path.write_text(json.dumps(plan))
+        self.check()
+        self.compiled.clear()
+        self.check()
+        self.assertEqual(self.compiled, [])
+        for path in (interface, binary):
+            path.write_bytes(path.read_bytes() + b" changed")
+            self.check()
+            self.assertEqual(self.compiled, ["Leaf", "Facade"])
+            self.compiled.clear()
+
+    def test_isolated_build_preserves_default_proof_cache(self):
+        self.check()
+        stamp = (self.cache / "Facade.checked.json").read_bytes()
+        build = self.haskell / "experimental"
+        (build / "cache").mkdir(parents=True)
+        (build / "cache/plan.json").write_bytes((self.haskell / "dist-newstyle/cache/plan.json").read_bytes())
+        self.compiled.clear()
+        with contextlib.redirect_stdout(io.StringIO()):
+            driver.check(["Facade"], build_dir=build)
+        self.assertEqual(self.compiled, ["Leaf", "Facade"])
+        self.assertTrue((build / "alignment-liquid/Facade.checked.json").exists())
+        self.assertEqual((self.cache / "Facade.checked.json").read_bytes(), stamp)
+        self.assertIn("--builddir=" + str(build), self.compiler_commands[-1])
+        self.assertIn("-i" + str(build / "alignment-liquid"), self.compiler_commands[-1])
 
     def test_refinement_change_invalidates_dependent_facade_only(self):
         self.check()
@@ -115,8 +198,64 @@ class FocusedChecks(unittest.TestCase):
     def test_resource_limit_change_reuses_successful_checks(self):
         self.check(heap_limit="16G")
         self.compiled.clear()
-        self.check(heap_limit="24G")
+        self.check(heap_limit="24G", compact=True, stack_limit="1G")
         self.assertEqual(self.compiled, [])
+
+    def test_stack_hint_requires_a_successful_export_and_is_module_local(self):
+        self.fail = "Facade"
+        with self.assertRaises(subprocess.CalledProcessError):
+            self.check(stack_limit="1G")
+        self.assertEqual(json.loads((self.cache / "Leaf.resources.json").read_text())["stack_limit"], "1G")
+        self.assertFalse((self.cache / "Facade.resources.json").exists())
+        self.fail = None
+        self.leaf.write_text(self.leaf.read_text() + "-- changed\n")
+        self.check()
+        self.assertIn("-K1G", self.compiler_commands[-2])
+        self.assertNotIn("-K1G", self.compiler_commands[-1])
+
+    def test_stack_hint_is_not_a_certificate_and_rejects_unknown_limits(self):
+        for hint in ("1G", "999G", [], None):
+            with self.subTest(hint=hint):
+                self.cache.mkdir(parents=True, exist_ok=True)
+                (self.cache / "Leaf.resources.json").write_text(json.dumps({"stack_limit": hint}))
+                self.leaf.write_text(self.leaf.read_text() + "-- changed\n")
+                self.check()
+                self.assertEqual("-K1G" in self.compiler_commands[-2], hint == "1G")
+                self.assertNotIn("-K999G", self.compiler_commands[-2])
+
+    def test_compaction_is_remembered_only_for_successful_exports(self):
+        self.fail = "Facade"
+        with self.assertRaises(subprocess.CalledProcessError):
+            self.check(compact=True)
+        self.assertTrue(json.loads((self.cache / "Leaf.resources.json").read_text())["compact"])
+        self.assertFalse((self.cache / "Facade.resources.json").exists())
+        self.leaf.write_text(self.leaf.read_text() + "-- changed\n")
+        self.compiler_commands.clear()
+        self.fail = None
+        self.check()
+        for command, expected in zip(self.compiler_commands, (True, False), strict=True):
+            rts = command[command.index("+RTS"):command.index("-RTS")]
+            self.assertEqual("-c" in rts, expected)
+
+    def test_compaction_hint_is_not_a_certificate_and_requires_boolean_true(self):
+        for hint, expected in ((True, True), ("true", False), (1, False), ([], False)):
+            with self.subTest(hint=hint):
+                self.cache.mkdir(parents=True, exist_ok=True)
+                (self.cache / "Leaf.resources.json").write_text(json.dumps({"compact": hint}))
+                self.leaf.write_text(self.leaf.read_text() + "-- changed\n")
+                self.compiled.clear()
+                self.check()
+                self.assertEqual(self.compiled, ["Leaf", "Facade"])
+                command = self.compiler_commands[-2]
+                self.assertEqual("-c" in command[command.index("+RTS"):command.index("-RTS")], expected)
+
+    def test_typecheck_keeps_gc_option_without_recording_export_resources(self):
+        self.check(typecheck=True, compact=True, stack_limit="1G")
+        command = self.compiler_commands[-1]
+        self.assertIn("-K1G", command[command.index("+RTS"):command.index("-RTS")])
+        self.assertIn("-c", command[command.index("+RTS"):command.index("-RTS")])
+        self.assertNotIn("-c", command[command.index("-RTS") + 1:])
+        self.assertEqual(list(self.cache.rglob("*.resources.json")), [])
 
     def test_successful_heap_cap_survives_source_changes_and_failed_rechecks(self):
         self.check(heap_limit="32G")
@@ -140,13 +279,15 @@ class FocusedChecks(unittest.TestCase):
     def test_larger_export_cap_remains_local_to_the_required_module(self):
         self.check()
         facade = self.leaf.with_name("Facade.hs")
-        facade.write_text(facade.read_text() + "-- changed\n")
-        self.check(heap_limit="40G")
-        self.leaf.write_text(self.leaf.read_text() + "-- changed\n")
-        self.compiler_commands.clear()
-        self.check()
-        self.assertIn("-M24G", self.compiler_commands[0])
-        self.assertIn("-M40G", self.compiler_commands[1])
+        for cap in ("40G", "48G"):
+            with self.subTest(cap=cap):
+                facade.write_text(facade.read_text() + "-- changed\n")
+                self.check(heap_limit=cap)
+                self.leaf.write_text(self.leaf.read_text() + "-- changed\n")
+                self.compiler_commands.clear()
+                self.check()
+                self.assertIn("-M24G", self.compiler_commands[0])
+                self.assertIn("-M" + cap, self.compiler_commands[1])
 
     def test_resource_hint_alone_cannot_certify_a_module(self):
         self.cache.mkdir(parents=True)
@@ -169,8 +310,11 @@ class FocusedChecks(unittest.TestCase):
         self.check()
         hint = self.cache / "Facade.resources.json"
         original = hint.read_bytes()
-        self.check(heap_limit="32G", binders=["observed"])
+        self.check(heap_limit="32G", binders=["observed"], compact=True, stack_limit="1G")
         self.assertIn("-M32G", self.compiler_commands[-1])
+        command = self.compiler_commands[-1]
+        self.assertIn("-c", command[command.index("+RTS"):command.index("-RTS")])
+        self.assertIn("-K1G", command[command.index("+RTS"):command.index("-RTS")])
         self.assertEqual(hint.read_bytes(), original)
 
     def test_compiler_option_change_invalidates_previous_checks(self):
@@ -313,6 +457,17 @@ class DependencyBoundaries(unittest.TestCase):
         self.assertNotIn("AtlasTransversal.Image", unit)
         self.assertNotIn("AtlasTransposal.Internal", unit)
 
+    def test_dominion_object_inverse_stays_outside_arrow_assembly(self):
+        modules = driver.source_modules()
+        inverse = driver.dependency_order(modules, ["DomanialInclusion.Preimage"])
+        self.assertIn("AtlasTransposal.Element", inverse)
+        for outer in ("DomanialInclusion.Action", "DomanialInclusion.Morphism",
+                      "DomanialInclusion.Internal", "Charter.Internal",
+                      "AtlasTransposal.Internal", "AtlasTransversal.Internal",
+                      "StableAtlasTransversal.Internal"):
+            self.assertNotIn(outer, inverse)
+        self.assertIn("DomanialInclusion.Preimage", modules["DomanialInclusion.Internal"][2])
+
     def test_transversal_payload_stays_outside_native_evaluation(self):
         modules = driver.source_modules()
         payload = driver.dependency_order(modules, ["AtlasTransversal.Image.Payload"])
@@ -323,6 +478,17 @@ class DependencyBoundaries(unittest.TestCase):
             self.assertNotIn(heavy, payload)
         image = driver.dependency_order(modules, ["AtlasTransversal.Image"])
         self.assertIn("AtlasTransversal.Image.Payload", image)
+        validity = driver.dependency_order(modules, ["AtlasTransversal.Image.Validity"])
+        self.assertIn("AtlasTransversal.Image.Materialized", validity)
+        self.assertIn("AtlasTransversal.Image.Native", modules["AtlasTransversal.Image.Validity"][2])
+        self.assertIn("AtlasTransversal.Image", validity)
+        for assembly in ("AtlasTransversal.Internal", "Charter.Internal", "Charter.Map.Ordered"):
+            self.assertNotIn(assembly, validity)
+        coverage = driver.dependency_order(modules, ["Charter.Coverage.Ordered"])
+        self.assertIn("AtlasTransversal.Image.Validity", coverage)
+        self.assertIn("Charter.Coverage.Image", coverage)
+        for assembly in ("Charter.Map.Ordered", "Charter.Map.Hom", "Charter.Internal"):
+            self.assertNotIn(assembly, coverage)
 
     def test_complete_action_image_stays_outside_public_evaluation(self):
         modules = driver.source_modules()
@@ -373,6 +539,213 @@ class DependencyBoundaries(unittest.TestCase):
         for assembly in ("Charter.Map.Morphism", "Charter.Map.Value", "Charter.Internal",
                          "AtlasTransversal.Internal", "StableAtlasTransversal.Internal"):
             self.assertNotIn(assembly, image)
+
+    def test_charted_hom_wraps_morphism_without_adjunction_dependencies(self):
+        modules = driver.source_modules()
+        hom = driver.dependency_order(modules, ["Charter.Map.Hom"])
+        for boundary in ("Charter.Map.Morphism", "Charter.Map.Image", "Atlas.Materialization",
+                         "Atlas.Morphism.Data"):
+            self.assertIn(boundary, hom)
+        for assembly in ("Charter.Internal", "Charter.Lower", "Charter.Unit.Transversal",
+                         "Charter.Counit.Transversal", "StableAtlasTransversal.Internal"):
+            self.assertNotIn(assembly, hom)
+
+    def test_indexed_materialization_excludes_derived_constructions(self):
+        modules = driver.source_modules()
+        indexed = driver.dependency_order(modules, ["Atlas.Materialization.Index"])
+        self.assertIn("Atlas.Morphism.Internal", indexed)
+        for assembly in ("Atlas.Morphism.Data", "AtlasTransversal.Internal",
+                         "AtlasTransversal.CoveredAction.Consumer", "Charter.Map.Morphism",
+                         "Charter.Internal"):
+            self.assertNotIn(assembly, indexed)
+
+    def test_charted_object_inverse_excludes_native_and_morphism_assembly(self):
+        modules = driver.source_modules()
+        preimage = driver.dependency_order(modules, ["Charter.Map.Preimage"])
+        for boundary in ("AtlasTransposal", "AtlasTransposal.Element.Reindex", "Charter.Allocation"):
+            self.assertIn(boundary, preimage)
+        for assembly in ("AtlasTransversal.Internal", "Charter.Map.Hom", "Charter.Map.Morphism",
+                         "Charter.Map.Value", "Charter.Internal", "Charter.Unit.Transversal",
+                         "Charter.Counit.Transversal", "StableAtlasTransversal.Internal"):
+            self.assertNotIn(assembly, preimage)
+
+    def test_object_index_transport_stays_below_transversal_assembly(self):
+        modules = driver.source_modules()
+        elements = driver.dependency_order(modules, ["AtlasTransposal.Element.Index"])
+        objects = driver.dependency_order(modules, ["AtlasTransposal.Objects.Index"])
+        inverse = driver.dependency_order(modules, ["AtlasTransposal.Objects.Preimage"])
+        order = driver.dependency_order(modules, ["AtlasTransposal.Objects.Order"])
+        construction = driver.dependency_order(modules, ["AtlasTransposal.Objects.Construction"])
+        ordered_construction = driver.dependency_order(modules, ["OrderedAtlasTransposal.Index"])
+        self.assertNotIn("AtlasTransposal.Syntax.Internal", elements)
+        self.assertIn("AtlasTransposal.Element.Index", objects)
+        self.assertIn("AtlasTransposal", objects)
+        self.assertIn("AtlasTransposal.Objects.Index", inverse)
+        self.assertIn("OrderedAtlasTransposal", order)
+        self.assertIn("AtlasTransposal.Objects.Construction", ordered_construction)
+        self.assertNotIn("AtlasTransposal.Objects.Preimage", construction)
+        self.assertNotIn("AtlasTransposal.Objects.Preimage", ordered_construction)
+        mapped_order = driver.dependency_order(modules, ["Charter.Map.Order"])
+        ownership = driver.dependency_order(modules, ["Charter.Map.Ownership"])
+        for boundary in ("AtlasTransversal", "Atlas.Materialization.Index"):
+            self.assertIn(boundary, ownership)
+        for excluded in ("Charter.Map.Morphism", "Charter.Map.Component", "Charter.Data",
+                         "Charter.Allocation", "Charter.Map.Ordered", "Charter.Internal"):
+            self.assertNotIn(excluded, ownership)
+        charted_construction = driver.dependency_order(modules, ["Charter.Map.Ordered"])
+        for boundary in ("Charter.Map.Preimage", "Charter.Map.Order", "OrderedAtlasTransposal.Index"):
+            self.assertIn(boundary, charted_construction)
+        self.assertIn("Charter.Map.Order", modules["Charter.Map.Ordered"][2])
+        for repeated in ("Charter.Map.Objects", "Charter.Allocation", "Charter.Data",
+                         "AtlasTransposal.Objects.Construction", "AtlasTransposal.Objects"):
+            self.assertNotIn(repeated, modules["Charter.Map.Ordered"][2])
+        for outer in ("Charter.Internal", "Charter.Unit.Transversal", "Charter.Counit.Transversal",
+                      "Charter.Lower", "Charter.Lift", "StableAtlasTransversal.Internal"):
+            self.assertNotIn(outer, charted_construction)
+        for wrapper in ("AtlasTransversalMap", "AtlasTransversalMap.Internal"):
+            self.assertNotIn(wrapper, charted_construction)
+        self.assertNotIn("AtlasTransposal", modules["Charter.Map.Construction"][2])
+        map_observation = driver.dependency_order(modules, ["Charter.Map.Observation"])
+        for component in ("Charter.Map.Construction", "Charter.Map.Hom", "Charter.Map.Morphism"):
+            self.assertIn(component, map_observation)
+        for outer in ("Charter.Map.Witness", "Charter.Map.WitnessConstruction", "Charter.Lift",
+                      "Charter.Unit.Transversal", "Charter.Lower", "Charter.Counit.Transversal",
+                      "Charter.Internal"):
+            self.assertNotIn(outer, map_observation)
+        functor_object = driver.dependency_order(modules, ["Charter.Functor.Object"])
+        self.assertIn("Charter.Coverage", functor_object)
+        for outer in ("AtlasTransversal.Internal", "Charter.Map.Construction", "Charter.Lift",
+                      "Charter.Unit.Transversal", "Charter.Lower", "Charter.Counit.Transversal",
+                      "Charter.Internal"):
+            self.assertNotIn(outer, functor_object)
+        self.assertNotIn("AtlasTransposal", modules["Charter.Map.Witness"][2])
+        lift = driver.dependency_order(modules, ["Charter.Lift"])
+        for component in ("Charter.Map.Construction", "Charter.Unit.Construction", "Charter.Lift.Inverse"):
+            self.assertIn(component, lift)
+        lift_inverse = driver.dependency_order(modules, ["Charter.Lift.Inverse"])
+        self.assertIn("Charter.Unit.Component", lift_inverse)
+        for assembly in ("AtlasTransversal.Internal", "Charter.Map.Construction", "Charter.Lift",
+                         "Charter.Unit.Transversal", "Charter.Lower", "Charter.Counit.Transversal",
+                         "Charter.Internal"):
+            self.assertNotIn(assembly, lift_inverse)
+        for outer in ("Charter.Internal", "Charter.Lower", "Charter.Counit.Transversal",
+                      "Charter.Unit.Transversal", "Charter.Unit.WitnessConstruction",
+                      "StableAtlasTransversal.Internal"):
+            self.assertNotIn(outer, lift)
+        witness_lift = driver.dependency_order(modules, ["Charter.Lift.Witness"])
+        for boundary in ("Charter.Lift", "Charter.Map.Ownership", "Charter.Owner.Witness",
+                         "Atlas.Witness.Projection", "Charter.Lift.WitnessConstruction", "AtlasMap.Index"):
+            self.assertIn(boundary, witness_lift)
+        lift_construction = driver.dependency_order(modules, ["Charter.Lift.WitnessConstruction"])
+        self.assertNotIn("Charter.Lift.Witness", lift_construction)
+        self.assertNotIn("Charter.Map.Witness", lift_construction)
+        self.assertNotIn("Charter.Map.WitnessConstruction", lift_construction)
+        unit_observation = driver.dependency_order(modules, ["Charter.Unit.Observation"])
+        for boundary in ("Charter.Unit.Construction", "Charter.Unit.Ordered"):
+            self.assertIn(boundary, unit_observation)
+        for outer in ("Charter.Map.Construction", "Charter.Map.Observation", "Charter.Lift",
+                      "Charter.Unit.Transversal", "Charter.Unit.WitnessConstruction",
+                      "Charter.Lower", "Charter.Counit.Transversal", "Charter.Internal"):
+            self.assertNotIn(outer, unit_observation)
+        lift_observation = driver.dependency_order(modules, ["Charter.Lift.Observation"])
+        for boundary in ("Charter.Lift", "Charter.Map.Observation", "Charter.Unit.Observation"):
+            self.assertIn(boundary, lift_observation)
+        for outer in ("Charter.Lift.Witness", "Charter.Lift.WitnessConstruction", "Charter.Lower",
+                      "Charter.Unit.Transversal", "Charter.Unit.WitnessConstruction",
+                      "Charter.Counit.Transversal", "Charter.Internal"):
+            self.assertNotIn(outer, lift_observation)
+        unit_construction = driver.dependency_order(modules, ["Charter.Unit.Construction"])
+        for boundary in ("Charter.Unit.Ordered", "Charter.Unit.Coverage"):
+            self.assertIn(boundary, unit_construction)
+        for outer in ("Charter.Unit.WitnessConstruction", "Charter.Unit.Transversal",
+                      "AtlasMap.Index", "AtlasTransversal.Index", "Atlas.Witness.Projection",
+                      "Charter.Map.Construction", "Charter.Lift", "Charter.Internal"):
+            self.assertNotIn(outer, unit_construction)
+        unit_witness = driver.dependency_order(modules, ["Charter.Unit.Transversal"])
+        for boundary in ("Charter.Unit.Construction", "Charter.Unit.WitnessConstruction",
+                         "AtlasMap.Index", "AtlasTransversal.Index", "Atlas.Witness.Projection"):
+            self.assertIn(boundary, unit_witness)
+        for outer in ("Charter.Map.Construction", "Charter.Map.WitnessConstruction",
+                      "Charter.Lift", "Charter.Internal"):
+            self.assertNotIn(outer, unit_witness)
+        cache_image = driver.dependency_order(modules, ["Charter.Image"])
+        action_forget = driver.dependency_order(modules, ["Charter.Map.Image.Forget"])
+        image_equality = driver.dependency_order(modules, ["Charter.Image.Equality"])
+        self.assertIn("Charter.Data", cache_image)
+        self.assertIn("AtlasTransversal.Image.Payload", cache_image)
+        self.assertIn("Charter.Image", action_forget)
+        self.assertIn("Charter.Map.Image", action_forget)
+        self.assertIn("Charter.Image", image_equality)
+        for lower in (cache_image, action_forget, image_equality):
+            for outer in ("AtlasTransversal.Internal", "Charter.Map.Morphism", "Charter.Map.Construction",
+                          "Charter.Unit.Transversal", "Charter.Lift", "Charter.Internal"):
+                self.assertNotIn(outer, lower)
+        map_forget = driver.dependency_order(modules, ["Charter.Map.Forget"])
+        identity_image = driver.dependency_order(modules, ["Charter.Functor.Identity"])
+        composition_image = driver.dependency_order(modules, ["Charter.Functor.Composition"])
+        for law in (identity_image, composition_image):
+            self.assertIn("Charter.Map.Forget", law)
+            self.assertIn("Charter.Image.Equality", law)
+        self.assertIn("AtlasTransversal.Image.Symbolic", composition_image)
+        self.assertNotIn("Charter.Functor.Identity", composition_image)
+        for boundary in ("Charter.Map.Observation", "Charter.Map.Morphism", "Charter.Map.Image.Forget"):
+            self.assertIn(boundary, map_forget)
+        for outer in ("Charter.Lift", "Charter.Lift.Witness", "Charter.Unit.Transversal",
+                      "Charter.Lower", "Charter.Counit.Transversal", "Charter.Internal"):
+            self.assertNotIn(outer, map_forget)
+            self.assertNotIn(outer, identity_image)
+            self.assertNotIn(outer, composition_image)
+        for boundary in ("Charter.Lift", "AtlasMap.Index", "AtlasTransversal.Index",
+                         "Atlas.Witness.Projection"):
+            self.assertIn(boundary, lift_construction)
+        for outer in ("Charter.Internal", "Charter.Lower", "Charter.Counit.Transversal",
+                      "StableAtlasTransversal.Internal"):
+            self.assertNotIn(outer, witness_lift)
+        witness_map = driver.dependency_order(modules, ["Charter.Map.Witness"])
+        witness_construction = driver.dependency_order(modules, ["Charter.Map.WitnessConstruction"])
+        witness_observation = driver.dependency_order(modules, ["Charter.Map.WitnessObservation"])
+        self.assertIn("Charter.Map.Witness", witness_observation)
+        self.assertIn("Charter.Map.WitnessConstruction", witness_observation)
+        witness_identity = driver.dependency_order(modules, ["Charter.Functor.WitnessIdentity"])
+        self.assertIn("Charter.Functor.Identity", witness_identity)
+        self.assertIn("Charter.Map.WitnessObservation", witness_identity)
+        self.assertIn("AtlasTransversal.Index.Laws", witness_identity)
+        for outer in ("Charter.Functor.Composition", "Charter.Internal", "Charter.Lower",
+                      "Charter.Lift", "Charter.Unit.Transversal"):
+            self.assertNotIn(outer, witness_identity)
+        witness_composition = driver.dependency_order(modules, ["Charter.Functor.WitnessComposition"])
+        for boundary in ("Charter.Functor.Composition", "Charter.Map.WitnessObservation",
+                         "AtlasTransversal.Index.Laws"):
+            self.assertIn(boundary, witness_composition)
+        for outer in ("Charter.Functor.Identity", "Charter.Functor.WitnessIdentity",
+                      "Charter.Internal", "Charter.Lower", "Charter.Lift", "Charter.Unit.Transversal"):
+            self.assertNotIn(outer, witness_composition)
+        for outer in ("Charter.Functor.Identity", "Charter.Functor.Composition", "Charter.Internal",
+                      "Charter.Lower", "Charter.Lift", "Charter.Unit.Transversal"):
+            self.assertNotIn(outer, witness_observation)
+        for boundary in ("Charter.Map.Construction", "AtlasTransversal.Index", "Atlas.Witness.Projection",
+                         "Charter.Map.WitnessDomain", "Charter.Owner.Witness"):
+            self.assertIn(boundary, witness_construction)
+        for outer in ("AtlasTransversalMap", "Charter.Map.Witness", "Charter.Internal", "Charter.Lift",
+                      "Charter.Lift.Witness", "Charter.Lower", "Charter.Counit.Transversal",
+                      "Charter.Unit.Transversal", "StableAtlasTransversal.Internal"):
+            self.assertNotIn(outer, witness_construction)
+        for boundary in ("Charter.Map.Construction", "Charter.Map.WitnessDomain",
+                         "Charter.Object", "Charter.Owner.Witness", "Charter.Map.WitnessConstruction"):
+            self.assertIn(boundary, witness_map)
+        for outer in ("Charter.Internal", "Charter.Lower", "Charter.Counit.Transversal",
+                      "Charter.Unit.Transversal", "Charter.Lift", "Charter.Lift.Witness"):
+            self.assertNotIn(outer, witness_map)
+        witness_domain = driver.dependency_order(modules, ["Charter.Map.WitnessDomain"])
+        for heavy in ("Charter.Map.Component", "Charter.Map.Morphism", "Charter.Map.Construction",
+                      "Charter.Coverage", "AtlasTransversal.Internal", "Charter.Internal"):
+            self.assertNotIn(heavy, witness_domain)
+        for inverse_module in ("AtlasTransposal.Objects.Preimage", "Charter.Map.Preimage"):
+            self.assertNotIn(inverse_module, mapped_order)
+        for closure in (elements, objects, inverse, order, construction, ordered_construction):
+            for assembly in ("AtlasTransversal.Internal", "Charter.Map.Hom", "Charter.Map.Morphism",
+                             "Charter.Internal", "StableAtlasTransversal.Internal"):
+                self.assertNotIn(assembly, closure)
 
     def test_charted_mapping_insertion_stays_outside_data_and_unit_closures(self):
         modules = driver.source_modules()

@@ -16,6 +16,7 @@ module AtlasTransposal.Syntax.Internal
   , atlasTransposalCompositionOwners, atlasTransposalOwnersAssociativity
   , atlasTransposalSourceValid, atlasTransposalPathValid, atlasTransposalPathSource
   , mapAtlasTransposalObject, atlasTransposalPreimage
+  , atlasTransposalPreimageValid, atlasTransposalOwnedPreimage
   , atlasTransposalLeftInverse, identityAtlasTransposal, identityAtlasTransposalRetains
   , composeAtlasTransposals, composeAtlasTransposalsRetains
   , atlasTransposalLeftIdentity, atlasTransposalRightIdentity, atlasTransposalAssociativity
@@ -130,6 +131,11 @@ atlasTransposalHomOwned witness arrow@(CompositeAtlasTransposal second first) =
       , identityMapAgrees :: witness:AtlasWitness source
           -> element:{AtlasTransposalElement source | transposalWitnessElementValid witness element}
           -> {applyInsertion storedIdentityInsertion element == mapAtlasHomObject witness storedIdentityHom element}
+      , identityPreimageValid :: witness:AtlasWitness source
+          -> target:AtlasTransposalElement target
+          -> source:{AtlasTransposalElement source | preimage storedIdentityInsertion target == Just source}
+          -> {transposalWitnessElementValid (identityTargetWitness witness) target
+               => transposalWitnessElementValid witness source}
       } @-}
 data TransposalIdentity source target = TransposalIdentity
   { storedIdentityHom :: AtlasHom source target
@@ -137,6 +143,7 @@ data TransposalIdentity source target = TransposalIdentity
   , identityTargetWitness :: AtlasWitness source -> AtlasWitness target
   , identityMapValid :: AtlasWitness source -> AtlasTransposalElement source -> ()
   , identityMapAgrees :: AtlasWitness source -> AtlasTransposalElement source -> ()
+  , identityPreimageValid :: AtlasWitness source -> AtlasTransposalElement target -> AtlasTransposalElement source -> ()
   }
 
 -- | Recover the last stored target, or preserve the supplied owner through an
@@ -300,6 +307,53 @@ atlasTransposalPreimage (CompositeAtlasTransposal second first) target =
     Nothing -> Nothing
     Just middle -> atlasTransposalPreimage first middle
 
+-- | A successful inverse retains the original owner, including through
+-- symbolic identities and compatible composite intermediates.
+-- ALIGN: ATLAS-TRANSPOSAL-NATIVE-PREIMAGE-VALIDITY.
+{-@ atlasTransposalPreimageValid :: witness:AtlasWitness source
+      -> arrow:{AtlasTransposal source target | atlasTransposalOwnersCompatible arrow
+           && (atlasTransposalSourceOwner arrow == Nothing
+                || atlasTransposalSourceOwner arrow == Just (atlasWitnessOwner witness))}
+      -> target:AtlasTransposalElement target
+      -> source:{AtlasTransposalElement source | atlasTransposalPreimage arrow target == Just source}
+      -> {transposalWitnessElementValid (atlasTransposalTargetWitness witness arrow) target
+           => transposalWitnessElementValid witness source} @-}
+atlasTransposalPreimageValid :: AtlasWitness source -> AtlasTransposal source target
+  -> AtlasTransposalElement target -> AtlasTransposalElement source -> ()
+atlasTransposalPreimageValid witness arrow@(PrimitiveAtlasTransposal _ action _) target source =
+  transposalWitnessOwnerAgrees (atlasTransposalTargetWitness witness arrow)
+    (transposalActionTarget action) target `seq`
+  case transposalActionPreimage action target of
+    Nothing -> ()
+    Just _ -> transposalWitnessOwnerAgrees witness (transposalActionSource action) source
+atlasTransposalPreimageValid witness (IdentityAtlasTransposal identity) target source =
+  identityPreimageValid identity witness target source
+atlasTransposalPreimageValid witness (CompositeAtlasTransposal second first) target source =
+  atlasTransposalOwnersEmpty first `seq`
+  case atlasTransposalPreimage second target of
+    Nothing -> ()
+    Just middle ->
+      atlasTransposalPreimageValid (atlasTransposalTargetWitness witness first) second target middle `seq`
+      atlasTransposalPreimageValid witness first middle source
+
+-- | Observe the same raw inverse, adding membership only for owning targets.
+-- ALIGN: ATLAS-TRANSPOSAL-OWNED-PREIMAGE.
+{-@ atlasTransposalOwnedPreimage :: witness:AtlasWitness source
+      -> arrow:{AtlasTransposal source target | atlasTransposalOwnersCompatible arrow
+           && (atlasTransposalSourceOwner arrow == Nothing
+                || atlasTransposalSourceOwner arrow == Just (atlasWitnessOwner witness))}
+      -> target:AtlasTransposalElement target
+      -> {result:Maybe ({source:AtlasTransposalElement source |
+           transposalWitnessElementValid (atlasTransposalTargetWitness witness arrow) target
+             => transposalWitnessElementValid witness source}) |
+           result == atlasTransposalPreimage arrow target} @-}
+atlasTransposalOwnedPreimage :: AtlasWitness source -> AtlasTransposal source target
+  -> AtlasTransposalElement target -> Maybe (AtlasTransposalElement source)
+atlasTransposalOwnedPreimage witness arrow target =
+  case atlasTransposalPreimage arrow target of
+    Nothing -> Nothing
+    Just source -> atlasTransposalPreimageValid witness arrow target source `seq` Just source
+
 
 -- | Invoke the stored or mechanically derived left-inverse certificate.
 -- ALIGN: ATLAS-TRANSPOSAL-LEFT-INVERSE.
@@ -331,7 +385,8 @@ atlasTransposalLeftInverse (CompositeAtlasTransposal second first) source =
         && atlasTransposalTargetOwner result == Nothing} @-}
 identityAtlasTransposal :: AtlasTransposal object object
 identityAtlasTransposal = IdentityAtlasTransposal
-  (TransposalIdentity identityAtlasHom identityInsertion preserveIdentityWitness preserveIdentityMembership preserveIdentityHomMap)
+  (TransposalIdentity identityAtlasHom identityInsertion preserveIdentityWitness preserveIdentityMembership
+    preserveIdentityHomMap preserveIdentityPreimageMembership)
 
 {-@ reflect preserveIdentityWitness @-}
 preserveIdentityWitness :: AtlasWitness object -> AtlasWitness object
@@ -343,6 +398,17 @@ preserveIdentityWitness witness = witness
            (applyInsertion identityInsertion source)} @-}
 preserveIdentityMembership :: AtlasWitness object -> AtlasTransposalElement object -> ()
 preserveIdentityMembership _ source = identityInsertionApply source
+
+-- ALIGN: ATLAS-TRANSPOSAL-IDENTITY-PREIMAGE-VALIDITY.
+{-@ preserveIdentityPreimageMembership :: witness:AtlasWitness object
+      -> target:AtlasTransposalElement object
+      -> source:{AtlasTransposalElement object | preimage identityInsertion target == Just source}
+      -> {transposalWitnessElementValid (preserveIdentityWitness witness) target
+           => transposalWitnessElementValid witness source} @-}
+preserveIdentityPreimageMembership :: AtlasWitness object
+  -> AtlasTransposalElement object -> AtlasTransposalElement object -> ()
+preserveIdentityPreimageMembership _ target _ =
+  identityInsertionApply target `seq` insertionLeftInverse identityInsertion target
 
 -- ALIGN: ATLAS-TRANSPOSAL-IDENTITY-AGREEMENT.
 {-@ preserveIdentityHomMap :: witness:AtlasWitness object

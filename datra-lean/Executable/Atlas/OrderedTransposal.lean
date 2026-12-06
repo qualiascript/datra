@@ -154,6 +154,13 @@ theorem preservesOrder {X Y : Atlas} (f : OrderedTransposal X Y) (x y : X.Transp
   | identity => exact h
   | composite second first ih₂ ih₁ => exact ih₂ _ _ (ih₁ x y h)
 
+-- ALIGN: ATLAS-TRANSPOSAL-INDEXED-ORDER.
+theorem indexedOrder {X Y : Atlas} (f : OrderedTransposal X Y) (left right : X.TransposalElement)
+    (ordered : TransposalElement.lt left right = true) :
+    TransposalElement.lt (Transposal.indexedObject f.underlying left)
+      (Transposal.indexedObject f.underlying right) = true :=
+  f.preservesOrder left right ordered
+
 def comp {X Y Z : Atlas} : OrderedTransposal Y Z → OrderedTransposal X Y → OrderedTransposal X Z
   | .identity, first => first
   | second, .identity => second
@@ -242,6 +249,54 @@ theorem acceptedImage_action {SourceOwner TargetOwner : Type}
       f.acceptedImage source := f.underlying.hom.materialize.accepted_normalized_action_image source
 
 end OrderedTransposal
+
+namespace TransposalAction
+
+def PreservesOrder {X Y : Atlas} (action : TransposalAction X Y) : Prop :=
+  ∀ left right, TransposalElementData.valid X left → TransposalElementData.valid X right →
+    PageElement.elementLT left.source right.source = true →
+    PageElement.elementLT (action.map left).source (action.map right).source = true
+
+-- ALIGN: ATLAS-ORDERED-INDEXED-HOM-CALLBACK.
+theorem indexedHomOrder {X Y : Atlas} (hom : Hom X Y) (action : TransposalAction X Y)
+    (preserves : action.PreservesOrder) : (indexedConstruction hom action).2.PreservesOrder :=
+  preserves
+
+-- ALIGN: ATLAS-ORDERED-INDEXED-CONSTRUCTION.
+def indexedOrderedConstruction {X Y : Atlas} (hom : Hom X Y) (action : TransposalAction X Y)
+    (preserves : action.PreservesOrder) : Hom X Y × {stored : TransposalAction X Y // stored.PreservesOrder} :=
+  (hom, ⟨(indexedConstruction hom action).2, indexedHomOrder hom action preserves⟩)
+
+theorem indexedOrderedConstruction_retains {X Y : Atlas} (hom : Hom X Y)
+    (action : TransposalAction X Y) (preserves : action.PreservesOrder) :
+    (indexedOrderedConstruction hom action preserves).1 = hom ∧
+      (indexedOrderedConstruction hom action preserves).2.val.map = action.map ∧
+      (indexedOrderedConstruction hom action preserves).2.val.preimage = action.preimage :=
+  indexedConstruction_retains hom action
+
+theorem semantic_order {X Y : Atlas} (action : TransposalAction X Y) (hom : Hom X Y)
+    (agrees : action.Agrees hom) (preserves : action.PreservesOrder) :
+    Datra.Semantics.IsOrderedTransposal hom.finiteSemantics := by
+  refine ⟨action.semantic_injective hom agrees, ?_⟩
+  intro x y ordered
+  let left := TransposalElement.fromSemantics X x
+  let right := TransposalElement.fromSemantics X y
+  have rawOrder := preserves (TransposalElementData.ofElement left)
+    (TransposalElementData.ofElement right) (TransposalElementData.ofElement_valid left)
+    (TransposalElementData.ofElement_valid right) ((TransposalElement.lt_fromSemantics X x y).mpr ordered)
+  rw [agrees left, agrees right] at rawOrder
+  have interpreted := (TransposalElement.lt_interpretation
+    (TransposalElement.mapHom hom left) (TransposalElement.mapHom hom right)).mp rawOrder
+  simpa only [left, right, TransposalElement.mapHom_interpretation,
+    TransposalElement.toSemantics_fromSemantics] using interpreted
+
+theorem indexedOrderedConstruction_interpretation {X Y : Atlas} (hom : Hom X Y)
+    (action : TransposalAction X Y) (agrees : action.Agrees hom) (preserves : action.PreservesOrder) :
+    Datra.Semantics.IsOrderedTransposal (indexedOrderedConstruction hom action preserves).1.finiteSemantics :=
+  (indexedConstruction hom action).2.semantic_order hom
+    (indexedConstruction_agrees hom action agrees) (indexedHomOrder hom action preserves)
+
+end TransposalAction
 end Datra.Executable.Atlas
 
 namespace Datra.Executable.TransposalPath

@@ -43,6 +43,7 @@ module AtlasTransposal
   , mapAtlasHomObject
   , mapAtlasTransposalObject
   , atlasTransposalPreimage
+  , atlasTransposalPreimageValid, atlasTransposalOwnedPreimage
   , atlasTransposalLeftInverse
   , identityAtlasTransposal
   , identityAtlasTransposalRetains
@@ -84,14 +85,16 @@ import AtlasTransposal.Primitive.Internal (atlasTransposalFromAction, atlasTrans
 
 import qualified AtlasTransposal.Internal as Internal
   (mapAtlasTransposalData, atlasTransposalOwnedPath, atlasTransposalComposeOwned, atlasTransposalTargetWitness, atlasTransposalMapValid, atlasTransposalLeftIdentity, atlasTransposalRightIdentity, atlasTransposalAssociativity, atlasTransposal, atlasTransposalElement, identityAtlasTransposalRetains, composeAtlasTransposalsRetains, atlasHomSourceAgrees, atlasHomTargetAgrees, atlasHomMiddleValid, atlasHomNextSourceValid)
-import qualified AtlasTransposal.Syntax.Internal as Syntax (atlasTransposalPathSource, atlasTransposalCompositionOwners, atlasTransposalOwnersAssociativity)
+import qualified AtlasTransposal.Syntax.Internal as Syntax
+  (atlasTransposalPathSource, atlasTransposalCompositionOwners, atlasTransposalOwnersAssociativity
+  , atlasTransposalPreimageValid, atlasTransposalOwnedPreimage)
 import qualified AtlasTransposal.Objects as Objects (atlasHomTargetWitness)
 import DomanialInsertion.Core (composePartialInverses)
 
 import Atlas (AtlasHom, AtlasMorphismImage, mapAtlasHomData, materializedImageSource,
   materializedImageSourceOwner, materializedImageTargetOwner)
 import Atlas.Witness (AtlasWitness, AtlasObjectAtlasScope, AtlasObjectCellData, AtlasObjectPaginationScope, atlasWitnessOwner, atlasWitnessElementValid, normalizeAtlasWitnessElement)
-import AtlasTransposal.Element (transposalElementSource)
+import AtlasTransposal.Element (transposalElementSource, transposalWitnessElementValid)
 import PageElements.Structure (PageElement, SomePageElement (..))
 
 {-@ identityAtlasTransposalRetains
@@ -273,6 +276,30 @@ atlasTransposalMapValid witness arrow source =
       -> {atlasTransposalPathValid arrow source} @-}
 atlasTransposalOwnedPath :: AtlasWitness source -> AtlasTransposal source target -> AtlasTransposalElement source -> ()
 atlasTransposalOwnedPath witness arrow source = Internal.atlasTransposalOwnedPath witness arrow source
+
+{-@ atlasTransposalPreimageValid :: witness:AtlasWitness source
+      -> arrow:{AtlasTransposal source target | TransposalOwnedBy witness arrow}
+      -> target:AtlasTransposalElement target
+      -> source:{AtlasTransposalElement source | atlasTransposalPreimage arrow target == Just source}
+      -> {transposalWitnessElementValid (atlasTransposalTargetWitness witness arrow) target
+           => transposalWitnessElementValid witness source} @-}
+atlasTransposalPreimageValid :: AtlasWitness source -> AtlasTransposal source target
+  -> AtlasTransposalElement target -> AtlasTransposalElement source -> ()
+atlasTransposalPreimageValid witness arrow target source =
+  atlasTransposalTargetWitness witness arrow `seq`
+  Syntax.atlasTransposalPreimageValid witness arrow target source
+
+{-@ atlasTransposalOwnedPreimage :: witness:AtlasWitness source
+      -> arrow:{AtlasTransposal source target | TransposalOwnedBy witness arrow}
+      -> target:AtlasTransposalElement target
+      -> {result:Maybe ({source:AtlasTransposalElement source |
+           transposalWitnessElementValid (atlasTransposalTargetWitness witness arrow) target
+             => transposalWitnessElementValid witness source}) |
+           result == atlasTransposalPreimage arrow target} @-}
+atlasTransposalOwnedPreimage :: AtlasWitness source -> AtlasTransposal source target
+  -> AtlasTransposalElement target -> Maybe (AtlasTransposalElement source)
+atlasTransposalOwnedPreimage witness arrow target =
+  atlasTransposalTargetWitness witness arrow `seq` Syntax.atlasTransposalOwnedPreimage witness arrow target
 
 {-@ atlasTransposalComposeOwned :: witness:AtlasWitness source
       -> first:{AtlasTransposal source middle | TransposalOwnedBy witness first}

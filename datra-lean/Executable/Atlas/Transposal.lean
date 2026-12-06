@@ -388,6 +388,44 @@ def transposalAction {X Y : Atlas}
 
 namespace TransposalAction
 
+-- ALIGN: ATLAS-TRANSPOSAL-INDEXED-PREIMAGE-CALLBACK.
+def indexedPreimage {X Y : Atlas}
+    (backward : TransposalElementData Y → Option (TransposalElementData X))
+    (target : TransposalElementData Y) : Option (TransposalElementData X) :=
+  (backward (TransposalElementData.unindexed target)).map TransposalElementData.indexed
+
+theorem indexedPreimage_retains {X Y : Atlas}
+    (backward : TransposalElementData Y → Option (TransposalElementData X))
+    (target : TransposalElementData Y) : indexedPreimage backward target = backward target := by
+  change (backward target).map TransposalElementData.indexed = backward target
+  cases backward target <;> rfl
+
+-- ALIGN: ATLAS-TRANSPOSAL-INDEXED-LEFT-INVERSE-CALLBACK.
+theorem indexedLeftInverse {X Y : Atlas}
+    (forward : TransposalElementData X → TransposalElementData Y)
+    (backward : TransposalElementData Y → Option (TransposalElementData X))
+    (leftInverse : ∀ source, TransposalElementData.valid X source → backward (forward source) = some source)
+    (source : TransposalElementData X) (valid : TransposalElementData.valid X source) :
+    indexedPreimage backward (forward source) = some source := by
+  rw [indexedPreimage_retains]
+  exact leftInverse source valid
+
+-- ALIGN: ATLAS-TRANSPOSAL-INDEXED-CONSTRUCTION.
+def indexedConstruction {X Y : Atlas} (hom : Hom X Y) (action : TransposalAction X Y) :
+    Hom X Y × TransposalAction X Y :=
+  (hom, transposalAction action.map (indexedPreimage action.preimage) action.map_valid
+    (by intro target source valid found; exact action.preimage_valid target source valid
+          (by simpa only [indexedPreimage_retains] using found))
+    (indexedLeftInverse action.map action.preimage action.leftInverse))
+
+theorem indexedConstruction_retains {X Y : Atlas} (hom : Hom X Y) (action : TransposalAction X Y) :
+    (indexedConstruction hom action).1 = hom ∧
+      (indexedConstruction hom action).2.map = action.map ∧
+      (indexedConstruction hom action).2.preimage = action.preimage := by
+  refine ⟨rfl, rfl, ?_⟩
+  funext target
+  exact indexedPreimage_retains action.preimage target
+
 -- ALIGN: ATLAS-TRANSPOSAL-OWNED-LEFT-INVERSE.
 theorem accepted_leftInverse {X Y : Atlas} (action : TransposalAction X Y)
     (source : TransposalElementData X) (valid : TransposalElementData.valid X source) :
@@ -426,6 +464,13 @@ def identity (X : Atlas) : TransposalAction X X where
 -- ALIGN: ATLAS-TRANSPOSAL-OWNED-IDENTITY-CALLBACKS.
 theorem identity_callbacks (X : Atlas) (source : TransposalElementData X) :
     (identity X).map source = source ∧ (identity X).preimage source = some source := ⟨rfl, rfl⟩
+
+-- ALIGN: ATLAS-TRANSPOSAL-IDENTITY-PREIMAGE-VALIDITY.
+theorem identity_preimage_valid (X : Atlas) (target source : TransposalElementData X)
+    (found : (identity X).preimage target = some source) :
+    TransposalElementData.valid X target → TransposalElementData.valid X source := by
+  cases found
+  exact id
 
 def comp {X Y Z : Atlas} (second : TransposalAction Y Z) (first : TransposalAction X Y) :
     TransposalAction X Z where
@@ -513,6 +558,39 @@ theorem primitive_retains {X Y : Atlas} (witness : AtlasWitness)
 def mapObject {X Y : Atlas} (arrow : Syntax X Y) : TransposalElementData X → TransposalElementData Y :=
   TransposalPath.mapObject (fun action => action.map) arrow
 
+def preimage {X Y : Atlas} (arrow : Syntax X Y) : TransposalElementData Y → Option (TransposalElementData X) :=
+  TransposalPath.preimage (fun action => action.preimage) arrow
+
+-- ALIGN: ATLAS-TRANSPOSAL-NATIVE-PREIMAGE-VALIDITY.
+theorem preimage_valid {X Y : Atlas} (arrow : Syntax X Y)
+    (target : TransposalElementData Y) (source : TransposalElementData X)
+    (valid : TransposalElementData.valid Y target) (found : preimage arrow target = some source) :
+    TransposalElementData.valid X source := by
+  induction arrow with
+  | primitive action => exact action.preimage_valid target source valid found
+  | identity => cases found; exact valid
+  | composite second first ih₂ ih₁ =>
+      change (preimage second target).bind (preimage first) = some source at found
+      cases middleFound : preimage second target with
+      | none => simp [middleFound] at found
+      | some middle =>
+          exact ih₁ middle source (ih₂ target middle valid middleFound)
+            (by simpa [middleFound] using found)
+
+/-- Every raw lookup is retained; only owning targets certify owning results. -/
+-- ALIGN: ATLAS-TRANSPOSAL-OWNED-PREIMAGE.
+def ownedPreimage {X Y : Atlas} (arrow : Syntax X Y) (target : TransposalElementData Y) :
+    Option {source : TransposalElementData X //
+      TransposalElementData.valid Y target → TransposalElementData.valid X source} :=
+  match found : preimage arrow target with
+  | none => none
+  | some source => some ⟨source, fun valid => preimage_valid arrow target source valid found⟩
+
+theorem ownedPreimage_raw {X Y : Atlas} (arrow : Syntax X Y) (target : TransposalElementData Y) :
+    (ownedPreimage arrow target).map Subtype.val = preimage arrow target := by
+  unfold ownedPreimage
+  split <;> simp_all
+
 def pathValid {X Y : Atlas} (arrow : Syntax X Y) (source : TransposalElementData X) : Prop :=
   TransposalPath.pathValid (fun {X _} _ source => TransposalElementData.valid X source)
     (fun action => action.map) arrow source
@@ -540,6 +618,39 @@ theorem leftInverse {X Y : Atlas} (arrow : Syntax X Y) (source : TransposalEleme
     (fun action => action.map) (fun action => action.preimage)
     (fun action source accepted => action.leftInverse source accepted)
     arrow source (path_valid arrow source valid)
+
+/-- Carrier-index transport retains every lookup, including off-domain results.
+The syntax is indexed by its actual owners; establishing that interpretation
+for an executable native arrow remains a separate premise. -/
+-- ALIGN: ATLAS-TRANSPOSAL-INDEXED-PREIMAGE.
+def indexedPreimage {X Y : Atlas} (arrow : Syntax X Y) (target : TransposalElementData Y) :
+    Option (TransposalElementData X) :=
+  (ownedPreimage arrow (TransposalElementData.indexed target)).map
+    (fun source => TransposalElementData.unindexed source.val)
+
+theorem indexedPreimage_retains {X Y : Atlas} (arrow : Syntax X Y) (target : TransposalElementData Y) :
+    indexedPreimage arrow target = preimage arrow target :=
+  ownedPreimage_raw arrow target
+
+theorem indexedPreimage_valid {X Y : Atlas} (arrow : Syntax X Y)
+    (target : TransposalElementData Y) (source : TransposalElementData X)
+    (valid : TransposalElementData.valid Y target) (found : indexedPreimage arrow target = some source) :
+    TransposalElementData.valid X source :=
+  preimage_valid arrow target source valid (by simpa [indexedPreimage_retains] using found)
+
+-- ALIGN: ATLAS-TRANSPOSAL-INDEXED-NATIVE-VALID.
+theorem indexedObject_valid {X Y : Atlas} (arrow : Syntax X Y) (source : TransposalElementData X)
+    (valid : TransposalElementData.valid X source) :
+    TransposalElementData.valid Y (TransposalElementData.unindexed
+      (mapObject arrow (TransposalElementData.indexed source))) := map_valid arrow source valid
+
+-- ALIGN: ATLAS-TRANSPOSAL-INDEXED-LEFT-INVERSE.
+theorem indexedObject_leftInverse {X Y : Atlas} (arrow : Syntax X Y) (source : TransposalElementData X)
+    (valid : TransposalElementData.valid X source) :
+    indexedPreimage arrow (TransposalElementData.unindexed
+      (mapObject arrow (TransposalElementData.indexed source))) = some source := by
+  rw [indexedPreimage_retains]
+  exact leftInverse arrow source valid
 
 end OwnedTransposalSyntax
 
@@ -750,6 +861,34 @@ def comp {X Y Z : Atlas} (second : Transposal Y Z) (first : Transposal X Y) : Tr
 def mapObject {X Y : Atlas} (f : Transposal X Y) : X.TransposalElement → Y.TransposalElement :=
   f.objectInsertion.map
 
+/-- Observe the same Hom evaluation at explicit carrier indices. -/
+-- ALIGN: ATLAS-TRANSPOSAL-INDEXED-HOM-OBJECT.
+def indexedHomObject {X Y : Atlas} (hom : Hom X Y) (source : X.TransposalElement) :
+    Y.TransposalElement := TransposalElement.mapHom hom source
+
+theorem indexedHomObject_source {X Y : Atlas} (hom : Hom X Y) (source : X.TransposalElement) :
+    (TransposalElementData.ofElement (indexedHomObject hom source)).source =
+      (hom.materialize.mapObject source.val).val := rfl
+
+-- ALIGN: ATLAS-TRANSPOSAL-INDEXED-HOM-IDENTITY.
+theorem indexedHomObject_identity {X Y : Atlas} (hom : Hom X Y)
+    (raw indexed : X.TransposalElement) (same : indexed = raw) :
+    indexedHomObject hom raw = TransposalElement.mapHom hom indexed := by
+  cases same
+  rfl
+
+/-- The native adapter retains the original evaluator and its complete output. -/
+-- ALIGN: ATLAS-TRANSPOSAL-INDEXED-NATIVE-OBJECT.
+def indexedObject {X Y : Atlas} (arrow : Transposal X Y) (source : X.TransposalElement) :
+    Y.TransposalElement := arrow.mapObject source
+
+theorem indexedObject_source {X Y : Atlas} (arrow : Transposal X Y) (source : X.TransposalElement) :
+    (TransposalElementData.ofElement (indexedObject arrow source)).source =
+      (arrow.hom.materialize.mapObject source.val).val := by
+  change (arrow.objectInsertion.map source).val.val = _
+  rw [arrow.object_eq]
+  rfl
+
 def preimage {X Y : Atlas} (f : Transposal X Y) : Y.TransposalElement → Option X.TransposalElement :=
   f.objectInsertion.preimage
 
@@ -828,6 +967,11 @@ def Agrees {X Y : Atlas} (action : TransposalAction X Y) (hom : Hom X Y) : Prop 
     action.map (TransposalElementData.ofElement source) =
       TransposalElementData.ofElement (TransposalElement.mapHom hom source)
 
+theorem indexedConstruction_agrees {X Y : Atlas} (hom : Hom X Y)
+    (action : TransposalAction X Y) (agrees : action.Agrees hom) :
+    (indexedConstruction hom action).2.Agrees (indexedConstruction hom action).1 :=
+  agrees
+
 /-- A primitive built from one materialized action uses the same normalized
 object map in its raw and owning-cell interpretations. -/
 -- ALIGN: ATLAS-TRANSPOSAL-ACTION-HOM-OBJECT.
@@ -874,6 +1018,11 @@ noncomputable def toSemantics {X Y : Atlas} (action : TransposalAction X Y)
     (WideSubcategory.mk X.toSemantics : Datra.Semantics.AtlTrap) ⟶
       (WideSubcategory.mk Y.toSemantics : Datra.Semantics.AtlTrap) :=
   ⟨hom.finiteSemantics, action.semantic_injective hom agrees⟩
+
+theorem indexedConstruction_interpretation {X Y : Atlas} (hom : Hom X Y)
+    (action : TransposalAction X Y) (agrees : action.Agrees hom) :
+    (indexedConstruction hom action).2.toSemantics (indexedConstruction hom action).1
+        (indexedConstruction_agrees hom action agrees) = action.toSemantics hom agrees := rfl
 
 -- ALIGN: ATLAS-TRANSPOSAL-IDENTITY-AGREEMENT.
 theorem identity_agrees (X : Atlas) : (identity X).Agrees .identity := by

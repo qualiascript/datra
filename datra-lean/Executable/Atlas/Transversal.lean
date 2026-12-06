@@ -362,6 +362,14 @@ def transversalImage {X Y : Atlas} (ordered : OrderedTransposal X Y)
     (covered : X.CertifiedCoveredElement) : TransversalImage Y :=
   ordered.underlying.hom.mapData covered.data
 
+-- ALIGN: ATLAS-NATIVE-COVERED-IMAGE-VALIDITY.
+theorem transversalImageValidAtTarget {SourceOwner TargetOwner : Type}
+    {X : AtlasAllocation SourceOwner} {Y : AtlasAllocation TargetOwner}
+    (ordered : OrderedTransposal X.toAtlas Y.toAtlas)
+    (covered : X.toAtlas.CertifiedCoveredElement) :
+    rawTransversalImageValid Y (rawTransversalImage Y (transversalImage ordered covered)) = true :=
+  rawTransversalImage_valid Y _
+
 -- ALIGN: ATLAS-ORDERED-COVERED-APPLICATION.
 theorem orderedApplicationImageAgrees {X Y : Atlas} (application : CoveredMorphismApplication X Y)
     (ordered : OrderedTransposal X Y)
@@ -382,6 +390,26 @@ theorem transversalImageFor_identity {X X' Y Y' : Atlas} (source : X = X') (targ
       transversalImageIdentity (transversalImage ordered (source ▸ covered)) := by
   cases target
   rfl
+
+-- ALIGN: ATLAS-NATIVE-INDEX-IMAGE-VALIDITY.
+theorem transversalImageForValid {SourceOwner TargetOwner : Type}
+    {X : AtlasAllocation SourceOwner} {Y : AtlasAllocation TargetOwner}
+    {X' Y' : Atlas} (source : X.toAtlas = X') (target : Y.toAtlas = Y')
+    (ordered : OrderedTransposal X' Y') (covered : X.toAtlas.CertifiedCoveredElement) :
+    rawTransversalImageValid Y
+      (rawTransversalImage Y (transversalImageFor source target ordered covered)) = true :=
+  rawTransversalImage_valid Y _
+
+-- ALIGN: ATLAS-NATIVE-IMAGE-UNINDEX.
+def unindexValidTransversalImage {Y Y' : Atlas} (same : Y = Y')
+    (image : TransversalImage Y') : TransversalImage Y := same.symm ▸ image
+
+theorem unindexValidTransversalImage_retains {Owner : Type} (Y : AtlasAllocation Owner)
+    {Y' : Atlas} (same : Y.toAtlas = Y') (image : TransversalImage Y') :
+    rawTransversalImageValid Y (rawTransversalImage Y (unindexValidTransversalImage same image)) = true ∧
+      transversalImageIdentity (unindexValidTransversalImage same image) = transversalImageIdentity image := by
+  cases same
+  exact ⟨rawTransversalImage_valid Y image, rfl⟩
 
 -- ALIGN: ATLAS-TRANSVERSAL-ACCEPTED-IMAGE.
 theorem transversalImage_accepted {SourceOwner TargetOwner : Type}
@@ -452,7 +480,9 @@ private theorem mapData_finite {X Y : Atlas} (f : Morphism X Y) (source : X.Data
   rw [Morphism.mapData_interpretation, fromSemanticData_toSemanticData]
   exact (f.mapData_normalize source).symm
 
-private theorem mapData_finite_congr {X Y : Atlas} (f g : Morphism X Y)
+/-- Equality of interpreted arrows gives equality of their complete normalized
+dependent outputs. It does not equate arbitrary raw inverse callbacks. -/
+theorem mapData_finite_congr {X Y : Atlas} (f g : Morphism X Y)
     (same : f.finiteSemantics = g.finiteSemantics) (source : X.DataElement) :
     f.mapData source = g.mapData source := by
   rw [mapData_finite f, mapData_finite g, same]

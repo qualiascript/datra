@@ -404,6 +404,21 @@ theorem Hom.primitive_symbolicOwners {X Y : Atlas} (morphism : Morphism X Y) :
       Hom.symbolicSourceOwner (.primitive morphism) = some morphism.sourceOwner ∧
       Hom.symbolicTargetOwner (.primitive morphism) = some morphism.targetOwner := ⟨Iff.rfl, rfl, rfl⟩
 
+/-- Explicit carrier indices preserve the complete primitive morphism. -/
+-- ALIGN: ATLASHOM-INDEXED-PRIMITIVE.
+def Hom.indexedPrimitive {X Y : Atlas} (_source : AtlasWitness) (morphism : Morphism X Y) : Hom X Y :=
+  .primitive morphism
+
+theorem Hom.indexedPrimitive_owners {X Y : Atlas} (source : AtlasWitness) (morphism : Morphism X Y) :
+    ((Hom.indexedPrimitive source morphism).symbolicCompatible ↔ morphism.ownersCompatible) ∧
+    (Hom.indexedPrimitive source morphism).symbolicSourceOwner = some morphism.sourceOwner ∧
+    (Hom.indexedPrimitive source morphism).symbolicTargetOwner = some morphism.targetOwner :=
+  Hom.primitive_symbolicOwners morphism
+
+-- ALIGN: ATLASHOM-INDEXED-PRIMITIVE-MATERIALIZATION.
+theorem Hom.indexedPrimitive_materialize {X Y : Atlas} (source : AtlasWitness) (morphism : Morphism X Y) :
+    (Hom.indexedPrimitive source morphism).materialize = morphism := rfl
+
 -- ALIGN: ATLASHOM-SYMBOLIC-CONCRETE-OWNERS.
 theorem Hom.symbolicOwners {X Y : Atlas} (hom : Hom X Y) (source : AtlasWitness)
     (owns : Hom.SymbolicOwned source hom) :

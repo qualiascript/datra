@@ -17,6 +17,15 @@ structure RawAtlasMap where
   owner : RawAtlasOwner
   value : AtlasMap owner.toAtlas
 
+/-- Nominal indices are erased in this raw model; the identity observation
+retains the whole owner, extent and stored coverage callback. -/
+-- ALIGN: ATLAS-MAP-INDEX-IDENTITY.
+def RawAtlasMap.identity (value : RawAtlasMap) : RawAtlasMap := value
+
+-- ALIGN: ATLAS-MAP-INDEX-IDENTITY-AGREEMENT.
+theorem RawAtlasMap.identity_agrees (first second : RawAtlasMap)
+    (same : second.identity = first.identity) : first = second := same.symm
+
 /-- Revealing a phantom object index leaves the entire stored owner and
 coverage payload unchanged. -/
 -- ALIGN: ATLAS-MAP-INDEX.
@@ -24,6 +33,9 @@ def RawAtlasMap.forIndices (value : RawAtlasMap) : RawAtlasMap := value
 
 theorem RawAtlasMap.forIndices_retains (value : RawAtlasMap) :
     value.forIndices = value ∧ value.forIndices.owner = value.owner := ⟨rfl, rfl⟩
+
+theorem RawAtlasMap.forIndices_identity (value : RawAtlasMap) :
+    value.forIndices.identity = value.identity := rfl
 
 -- ALIGN: ATLAS-MAP-OWNER-AGREEMENT.
 theorem RawAtlasMap.owner_agrees (value : RawAtlasMap) (owner : RawAtlasOwner)
