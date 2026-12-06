@@ -69,6 +69,7 @@ library
         Folio.Assembly
         PageElements.Structure
         PageElements.Construction
+        PageElements.Ownership
         PageElements.TraceChain
         Atlas.Construction
         DataTransformation.Core

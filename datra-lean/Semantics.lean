@@ -4871,8 +4871,6 @@ and Atlas Unitors of Definitions 10.6--10.8, respectively.
 \end{definition}
 %%-/
 
-theorem serenityLemma : Nonempty (SymmetricCategory StaConfDaMon) :=
-  ⟨inferInstance⟩
 end
 
 end Datra.Semantics

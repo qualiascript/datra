@@ -69,8 +69,6 @@ chartMapAt :: AtlasWitness source -> AtlasWitness target
   -> AtlasTransversalMap (ChartedAtlasObject source) (ChartedAtlasObject target)
 chartMapAt _ _ AtlasObjectEquality AtlasObjectEquality constructed = atlasTransversalMap constructed
 
--- ALIGN: CHARTER-ARROW-IDENTITY.
--- ALIGN: CHARTER-ARROW-COMPOSITION.
 {-@ charterFunctorHom :: sourceWitness:AtlasWitness source -> targetWitness:AtlasWitness target
       -> arrow:{AtlasTransversal source target | CharterWitnessOwned sourceWitness targetWitness arrow}
       -> backward:CharterWitnessBackward (AtlasObjectAtlasScope source)

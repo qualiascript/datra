@@ -58,6 +58,7 @@ import HorizontalSum
 import HorizontalSum.Syntax
 import Navigation
 import PageElements
+import qualified PageElements.Ownership as OwnedPageElement
 import qualified PageElements.Structure as RawPageElement
 import qualified PageElements.TraceChain as TraceChain
 import Pagination
@@ -104,6 +105,7 @@ testTree =
         , testCase "folio" testFolio
         , testCase "native trace consolidation" testNativeTraceConsolidation
         , testCase "page elements" testPageElements
+        , testCase "owned page elements" testOwnedPageElements
         , testCase "page lookup owning folio" testPageLookupOwner
         , testCase "pagination" testPagination
         , testCase "atlas" testAtlas
@@ -804,6 +806,33 @@ testPageElements =
                     "page element arrows compose totally through a typed boundary"
                     (fiveToOrigin == directFiveToOrigin)
       _ -> fail "test setup failed: expected cell occurrences"
+
+testOwnedPageElements :: IO ()
+testOwnedPageElements =
+  pageElements threePageFolio $ \category -> do
+    let inspect owned =
+          let source = OwnedPageElement.ownedPageElement owned
+          in (pageElementPage source, pageElementPosition source,
+              withPageElementValue source (\pageChain value ->
+                (chainOrderType pageChain, chainPosition pageChain value)),
+              pageElementDomainContains (OwnedPageElement.ownedPageElementDomain owned) source)
+        at page position =
+          OwnedPageElement.withIndexedPageElement category page (finiteOrdinal position) $
+            \_ owned ->
+              (inspect owned, inspect (OwnedPageElement.normalizeOwnedPageElement owned))
+    assert "owned lookup rejects an ordinal outside the selected page"
+      (isNothing (at 1 2))
+    assert "owned lookup retains the actual intermediate page carrier"
+      (at 1 1 == Just
+        ((1, finiteOrdinal 1, (chainOrderType boolChain, finiteOrdinal 1), True),
+         (1, finiteOrdinal 1, (chainOrderType boolChain, finiteOrdinal 1), True)))
+    assert "owned normalization preserves the padded cell's actual chain and value"
+      (at 100 5 == Just
+        ((100, finiteOrdinal 5, (chainOrderType spine, finiteOrdinal 5), True),
+         (2, finiteOrdinal 5, (chainOrderType spine, finiteOrdinal 5), True)))
+    assert "owned origin is the actual singleton cell"
+      (OwnedPageElement.withOriginPageElement category inspect ==
+        (0, finiteOrdinal 0, (chainOrderType unitChain, finiteOrdinal 0), True))
 
 testPageLookupOwner :: IO ()
 testPageLookupOwner = do

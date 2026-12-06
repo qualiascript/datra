@@ -1,4 +1,5 @@
 import Executable.Atlas.Materialization
+import Executable.OwnedPageElement
 import Executable.DataTransformation
 import Executable.Atlas.TotalMap
 import Executable.Atlas.ChainedDominionCanonical

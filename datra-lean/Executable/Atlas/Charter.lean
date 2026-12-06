@@ -241,7 +241,6 @@ def CachedCellData.accepted {X : Atlas} {source : X.Element} {datum : CachedCell
     simpa only [CachedCellData.Valid, Atlas.coverageRankCanonical, beq_iff_eq] using valid
   exact (Atlas.atlasCoverageRankWithin_sound selected).2
 
--- ALIGN: CHARTER-CELL-MEMBERSHIP.
 def chartedDatumValid (X : Atlas) (source : X.Element)
     (datum : CachedCellData X source.val.cell) : Bool :=
   X.coverageRankCandidate source datum.value datum.code &&
@@ -617,7 +616,6 @@ theorem cachedAtlas_membership (X : Atlas) (source : X.Element)
   · intro valid
     exact ⟨⟨datum, (CachedCellData.canonical_iff_valid source datum).mpr valid⟩, rfl⟩
 
--- ALIGN: CHARTER-ALLOCATION-NORMALIZED-MEMBERSHIP.
 theorem cachedAtlas_normalizedMembership (X : Atlas) (source : X.Element)
     (datum : CachedCellData X source.val.cell) :
     (∃ accepted : (cachedAtlas X).cellData source.val.cell, accepted.val = datum) ↔
@@ -862,7 +860,6 @@ def cachedCounitInsertion {X : Atlas} {source : X.Element}
   preimage := backward
   leftInverse := leftInverse
 
--- ALIGN: CHARTER-COUNIT-ALLOCATED-VALUE.
 def cachedCounitValue (X : Atlas) (source : X.Element)
     (datum : IndexedCachedCellData X source.val.cell) : X.cellData source.val.cell :=
   datum.val.value
@@ -1788,56 +1785,6 @@ theorem counitInsertion_preimage {X : Atlas} {source : X.Element}
     (leftInverse : ∀ datum, backward datum.val.value = some datum)
     (datum : X.cellData source.val.cell) :
     (counitInsertion backward leftInverse).preimage datum = backward datum := rfl
-
-def mapCellData {X Y : Atlas} {source target : PageElementCell}
-    (f : X.cellData source → Y.cellData target) (code : Y.cellData target → Nat)
-    (datum : CachedCellData X source) : CachedCellData Y target :=
-  ⟨f datum.value, code (f datum.value)⟩
-
--- ALIGN: CHARTER-FUNCTOR-IDENTITY.
-theorem mapCellData_identity {X : Atlas} {cell : PageElementCell}
-    (code : X.cellData cell → Nat) (datum : CachedCellData X cell) (canonical : code datum.value = datum.code) :
-    mapCellData id code datum = datum := by
-  cases datum
-  simp_all [mapCellData]
-
--- ALIGN: CHARTER-FUNCTOR-COMPOSITION.
-theorem mapCellData_composition {X Y Z : Atlas} {source middle target : PageElementCell}
-    (first : X.cellData source → Y.cellData middle) (second : Y.cellData middle → Z.cellData target)
-    (middleCode : Y.cellData middle → Nat) (targetCode : Z.cellData target → Nat)
-    (datum : CachedCellData X source) :
-    mapCellData second targetCode (mapCellData first middleCode datum) =
-      mapCellData (second ∘ first) targetCode datum := rfl
-
-def homToValue {A : Type} {X : Atlas} {cell : PageElementCell}
-    (f : A → X.cellData cell) (code : X.cellData cell → Nat) (value : A) : CachedCellData X cell :=
-  ⟨f value, code (f value)⟩
-
-def homFromValue {A : Type} {X : Atlas} {cell : PageElementCell}
-    (f : A → CachedCellData X cell) (value : A) : X.cellData cell := (f value).value
-
--- ALIGN: CHARTER-HOM-LEFT-INVERSE.
-theorem homLeftInverse {A : Type} {X : Atlas} {cell : PageElementCell}
-    (f : A → X.cellData cell) (code : X.cellData cell → Nat) (value : A) :
-    homFromValue (homToValue f code) value = f value := rfl
-
--- ALIGN: CHARTER-HOM-RIGHT-INVERSE.
-theorem homRightInverse {A : Type} {X : Atlas} {cell : PageElementCell}
-    (f : A → CachedCellData X cell) (code : X.cellData cell → Nat)
-    (canonical : ∀ value, code (f value).value = (f value).code) (value : A) :
-    homToValue (homFromValue f) code value = f value := by
-  simp only [homToValue, homFromValue, canonical]
-
--- ALIGN: CHARTER-HOM-NATURALITY-LEFT.
-theorem homNaturalityLeft {A B : Type} {X : Atlas} {cell : PageElementCell}
-    (before : A → B) (f : B → X.cellData cell) (code : X.cellData cell → Nat) (value : A) :
-    homToValue (f ∘ before) code value = homToValue f code (before value) := rfl
-
--- ALIGN: CHARTER-HOM-NATURALITY-RIGHT.
-theorem homNaturalityRight {A : Type} {X Y : Atlas} {source target : PageElementCell}
-    (f : A → X.cellData source) (after : X.cellData source → Y.cellData target)
-    (middleCode : X.cellData source → Nat) (targetCode : Y.cellData target → Nat) (value : A) :
-    homToValue (after ∘ f) targetCode value = mapCellData after targetCode (homToValue f middleCode value) := rfl
 
 /-- At a genuine cell the runtime wrapper and its invariant are exactly the
 covered subtype used by the written Charter definition. -/

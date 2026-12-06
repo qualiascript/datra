@@ -204,7 +204,6 @@ theorem cachedMapFor_interpretation {X Y : Atlas} (arrow : Atlas.Transversal X Y
   let construction := cachedMapFor arrow native nativeOrder backward leftInverse forward forwardMatches
   exact hom_preservesCoverage construction.1.1 construction.2
 
--- ALIGN: CHARTER-MAP-INTERPRETATION.
 theorem cachedMapFor_hom_interpretation {X Y : Atlas} (arrow : Atlas.Transversal X Y)
     (native : Atlas.OwnedTransposalSyntax.Syntax X Y)
     (nativeOrder) (backward) (leftInverse) (forward) (forwardMatches) :
@@ -212,6 +211,21 @@ theorem cachedMapFor_hom_interpretation {X Y : Atlas} (arrow : Atlas.Transversal
       (cachedInterpretationIso X).hom ≫ Datra.Semantics.chartMap arrow.toSemantics ≫
         (cachedInterpretationIso Y).inv :=
   cachedHom_interpretation arrow backward leftInverse
+
+/-- The public witness wrapper retains the Hom whose interpretation is the
+written Charter map, with the original inverse and selected coverage intact. -/
+-- ALIGN: CHARTER-MAP-INTERPRETATION.
+theorem cachedMapForWitness_hom_interpretation (sourceWitness targetWitness : AtlasWitness)
+    (arrow : Atlas.Transversal sourceWitness.owner targetWitness.owner)
+    (native : Atlas.OwnedTransposalSyntax.Syntax sourceWitness.owner targetWitness.owner)
+    (nativeOrder) (backward) (leftInverse) (forward) (forwardMatches) :
+    (cachedMapForWitness sourceWitness targetWitness arrow native nativeOrder backward leftInverse
+      forward forwardMatches).1.1.finiteSemantics =
+      (cachedInterpretationIso sourceWitness.owner).hom ≫
+        Datra.Semantics.chartMap arrow.toSemantics ≫
+        (cachedInterpretationIso targetWitness.owner).inv := by
+  rw [cachedMapForWitness_retains]
+  exact cachedMapFor_hom_interpretation arrow native nativeOrder backward leftInverse forward forwardMatches
 
 /-- Identity concerns the whole interpreted Hom, independently of arbitrary
 off-image behavior of the supplied canonical-cache inverse. -/
@@ -303,7 +317,6 @@ noncomputable def cachedMapForSemantics {X Y : Atlas} (arrow : Atlas.Transversal
   ⟨(cachedMapFor arrow native nativeOrder backward leftInverse forward forwardMatches).1.1.finiteSemantics,
     cachedMapFor_interpretation arrow native nativeAgrees nativeOrder backward leftInverse forward forwardMatches⟩
 
--- ALIGN: CHARTER-MAP-FULL-SUBCATEGORY.
 theorem cachedMapForSemantics_interpretation {X Y : Atlas} (arrow : Atlas.Transversal X Y)
     (native : Atlas.OwnedTransposalSyntax.Syntax X Y)
     (nativeAgrees) (nativeOrder) (backward) (leftInverse) (forward) (forwardMatches) :
@@ -314,7 +327,31 @@ theorem cachedMapForSemantics_interpretation {X Y : Atlas} (arrow : Atlas.Transv
         (cachedInterpretationTransversalIso Y).inv :=
   Subtype.ext (cachedMapFor_hom_interpretation arrow native nativeOrder backward leftInverse forward forwardMatches)
 
--- ALIGN: CHARTER-ARROW-IDENTITY.
+/-- Package the actual witnessed Hom in the full subcategory. The native
+owning-action agreement is an explicit premise of its transversal evidence. -/
+-- ALIGN: CHARTER-MAP-FULL-SUBCATEGORY.
+theorem cachedMapForWitnessSemantics_interpretation (sourceWitness targetWitness : AtlasWitness)
+    (arrow : Atlas.Transversal sourceWitness.owner targetWitness.owner)
+    (native : Atlas.OwnedTransposalSyntax.Syntax sourceWitness.owner targetWitness.owner)
+    (nativeAgrees : ∀ source : sourceWitness.owner.TransposalElement,
+      Atlas.OwnedTransposalSyntax.mapObject native (Atlas.TransposalElementData.ofElement source) =
+        Atlas.TransposalElementData.ofElement (arrow.underlying.underlying.mapObject source))
+    (nativeOrder) (backward) (leftInverse) (forward) (forwardMatches) :
+    Datra.Semantics.AtlTravMapInc.map
+      (⟨(cachedMapForWitness sourceWitness targetWitness arrow native nativeOrder backward leftInverse
+          forward forwardMatches).1.1.finiteSemantics,
+        by
+          rw [cachedMapForWitness_retains]
+          exact cachedMapFor_interpretation arrow native nativeAgrees nativeOrder backward leftInverse
+            forward forwardMatches⟩ :
+        (cachedAtlasMap sourceWitness.owner).toTransversalSemantics ⟶
+          (cachedAtlasMap targetWitness.owner).toTransversalSemantics) =
+      (cachedInterpretationTransversalIso sourceWitness.owner).hom ≫
+        Datra.Semantics.AtlTravMapInc.map (Datra.Semantics.Chr.map arrow.toSemantics) ≫
+        (cachedInterpretationTransversalIso targetWitness.owner).inv :=
+  Subtype.ext (cachedMapForWitness_hom_interpretation sourceWitness targetWitness arrow native
+    nativeOrder backward leftInverse forward forwardMatches)
+
 theorem cachedMapForSemantics_identity (X : Atlas)
     (native : Atlas.OwnedTransposalSyntax.Syntax X X)
     (nativeAgrees) (nativeOrder) (backward) (leftInverse) (forward) (forwardMatches) :
@@ -322,7 +359,6 @@ theorem cachedMapForSemantics_identity (X : Atlas)
       backward leftInverse forward forwardMatches = 𝟙 (cachedAtlasMap X).toTransversalSemantics :=
   Subtype.ext (cachedMapFor_identity X native nativeOrder backward leftInverse forward forwardMatches)
 
--- ALIGN: CHARTER-ARROW-COMPOSITION.
 theorem cachedMapForSemantics_composition {X Y Z : Atlas}
     (first : Atlas.Transversal X Y) (second : Atlas.Transversal Y Z)
     (nativeFirst : Atlas.OwnedTransposalSyntax.Syntax X Y)

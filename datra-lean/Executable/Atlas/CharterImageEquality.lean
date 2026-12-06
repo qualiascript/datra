@@ -22,7 +22,7 @@ theorem rawForgetCachedImage_injectiveOn {Owner : Type} (owner : AtlasAllocation
   have values := eq_of_heq (Sigma.mk.inj same).2
   change datum = other at values
   subst other
-  simp only [rawCachedImageValid, Bool.and_eq_true] at leftValid rightValid
+  simp only [rawCachedImageValid, rawCachedDatumValid, Bool.and_eq_true] at leftValid rightValid
   have codes := canonicalUnique source datum leftCode rightCode leftValid.2 rightValid.2
   subst rightCode
   rfl

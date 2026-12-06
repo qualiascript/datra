@@ -21326,6 +21326,128 @@ proofGuard = observedPagination
 """,
 }
 
+OWNED_PAGE_ELEMENT_PUBLIC_SOURCE = r"""
+{-# LANGUAGE CPP #-}
+{-# LANGUAGE RankNTypes #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--ple" @-}
+{-@ LIQUID "--higherorder" @-}
+module OwnedPageElementPublicGuard where
+import PageElements.Ownership
+import PageElements
+  ( PageElements, PageElementDomain, PageElementIndex, pageElementsFolio
+  , pageElementDomain, pageElementDomainContains, pageElementDomainFinalPage
+  , pageElementDomainTraceLimit, pageElementIndex, pageElement, originPageElement
+  , folioTraceLookup, traceLookupPresent )
+import PageElements.Structure (PageElement (..), SomePageElement (..), PageElementCell,
+  normalizePageElementAt)
+import DatraOrdinal (Ordinal)
+import Numeric.Natural (Natural)
+{-@ embed Natural as int @-}
+{-@ opaque-reflect pageElementIndex @-}
+{-@ opaque-reflect pageElement @-}
+
+{-@ nativeObservation :: category:PageElements scope origin final -> page:Natural -> position:Ordinal
+      -> index:{PageElementIndex scope | pageElementIndex category page position == Just index}
+      -> owned:{OwnedPageElement scope object |
+           ownedPageElementDomain owned == pageElementDomain category
+           && SomePageElement (ownedPageElement owned) == pageElement index}
+      -> {pageElementDomainContains (pageElementDomain category) (ownedPageElement owned)} @-}
+nativeObservation :: PageElements scope origin final -> Natural -> Ordinal
+  -> PageElementIndex scope -> OwnedPageElement scope object -> ()
+nativeObservation _ _ _ _ _ = ()
+
+{-@ observedLookup :: category:PageElements scope origin final -> page:Natural -> position:Ordinal
+      -> {output:Maybe () | traceLookupPresent output
+           == traceLookupPresent (folioTraceLookup (pageElementsFolio category) page position)} @-}
+observedLookup :: PageElements scope origin final -> Natural -> Ordinal -> Maybe ()
+observedLookup category page position =
+  withIndexedPageElement category page position (nativeObservation category page position)
+
+{-@ observedOrigin :: category:PageElements scope origin final
+      -> {source:SomePageElement scope | source == originPageElement category} @-}
+observedOrigin :: PageElements scope origin final -> SomePageElement scope
+observedOrigin category = withOriginPageElement category (SomePageElement . ownedPageElement)
+
+{-@ observedNormalize :: source:OwnedPageElement scope object
+      -> {result:PageElement scope object | result == normalizePageElementAt
+           (pageElementDomainFinalPage (ownedPageElementDomain source))
+           (pageElementDomainTraceLimit (ownedPageElementDomain source)) (ownedPageElement source)} @-}
+observedNormalize :: OwnedPageElement scope object -> PageElement scope object
+observedNormalize = ownedPageElement . normalizeOwnedPageElement
+
+{-@ observedDomain :: source:OwnedPageElement scope object
+      -> {domain:PageElementDomain scope | domain == ownedPageElementDomain source} @-}
+observedDomain :: OwnedPageElement scope object -> PageElementDomain scope
+observedDomain = ownedPageElementDomain . normalizeOwnedPageElement
+
+{-@ reflect rawCell @-}
+rawCell :: PageElement scope object -> PageElementCell
+rawCell (PageElement _ _ _ cell) = cell
+
+{-@ observedCell :: source:OwnedPageElement scope object
+      -> {cell:PageElementCell | cell == rawCell (ownedPageElement source)} @-}
+observedCell :: OwnedPageElement scope object -> PageElementCell
+observedCell = rawCell . observedNormalize
+"""
+
+OWNED_PAGE_ELEMENT_PUBLIC_GUARDS = {
+    "owned page-element lookup requires its actual owner": r"""
+{-@ proofGuard :: PageElements scope origin final -> PageElements scope origin final
+      -> Natural -> Ordinal -> Maybe () @-}
+proofGuard :: PageElements scope origin final -> PageElements scope origin final
+  -> Natural -> Ordinal -> Maybe ()
+proofGuard category other page position =
+  withIndexedPageElement category page position (nativeObservation other page position)
+""",
+    "owned page-element lookup retains the requested page": r"""
+{-@ proofGuard :: PageElements scope origin final -> Natural -> Ordinal -> Maybe () @-}
+proofGuard :: PageElements scope origin final -> Natural -> Ordinal -> Maybe ()
+proofGuard category page position =
+  withIndexedPageElement category page position (nativeObservation category (page + 1) position)
+""",
+    "owned page-element lookup retains the requested position": r"""
+{-@ proofGuard :: PageElements scope origin final -> Natural -> Ordinal -> Ordinal -> Maybe () @-}
+proofGuard :: PageElements scope origin final -> Natural -> Ordinal -> Ordinal -> Maybe ()
+proofGuard category page position other =
+  withIndexedPageElement category page position (nativeObservation category page other)
+""",
+    "owned page-element lookup retains failure as well as success": r"""
+{-@ proofGuard :: category:PageElements scope origin final -> page:Natural -> position:Ordinal
+      -> {output:Maybe () | traceLookupPresent output
+           /= traceLookupPresent (folioTraceLookup (pageElementsFolio category) page position)} @-}
+proofGuard :: PageElements scope origin final -> Natural -> Ordinal -> Maybe ()
+proofGuard = observedLookup
+""",
+    "owned page-element origin retains the exact source": r"""
+{-@ proofGuard :: category:PageElements scope origin final
+      -> {source:SomePageElement scope | source /= originPageElement category} @-}
+proofGuard :: PageElements scope origin final -> SomePageElement scope
+proofGuard = observedOrigin
+""",
+    "owned page-element normalization retains the complete source": r"""
+{-@ proofGuard :: source:OwnedPageElement scope object
+      -> {result:PageElement scope object | result /= normalizePageElementAt
+           (pageElementDomainFinalPage (ownedPageElementDomain source))
+           (pageElementDomainTraceLimit (ownedPageElementDomain source)) (ownedPageElement source)} @-}
+proofGuard :: OwnedPageElement scope object -> PageElement scope object
+proofGuard = observedNormalize
+""",
+    "owned page-element normalization retains the actual domain": r"""
+{-@ proofGuard :: source:OwnedPageElement scope object
+      -> {domain:PageElementDomain scope | domain /= ownedPageElementDomain source} @-}
+proofGuard :: OwnedPageElement scope object -> PageElementDomain scope
+proofGuard = observedDomain
+""",
+    "owned page-element normalization retains the stored cell": r"""
+{-@ proofGuard :: source:OwnedPageElement scope object
+      -> {cell:PageElementCell | cell /= rawCell (ownedPageElement source)} @-}
+proofGuard :: OwnedPageElement scope object -> PageElementCell
+proofGuard = observedCell
+""",
+}
+
 def run(pattern=None, interface_dir=None, batch_size=8, dry_run=False, build_dir=None):
     if batch_size < 1:
         raise SystemExit("Batch size must be positive")
@@ -21415,6 +21537,7 @@ def run(pattern=None, interface_dir=None, batch_size=8, dry_run=False, build_dir
                 print(f"Rejected false law: {description} ({time.monotonic() - start:.1f}s)", flush=True)
                 checked += 1
 
+        check_group(OWNED_PAGE_ELEMENT_PUBLIC_SOURCE, OWNED_PAGE_ELEMENT_PUBLIC_GUARDS)
         for source_path, guards in [(SOURCE, GUARDS), (CHAIN_SOURCE, CHAIN_GUARDS),
                                     (DATA_TRANSFORMATION_SOURCE, DATA_TRANSFORMATION_GUARDS),
                                     (DATA_TRANSFORMATION_CORE_SOURCE, DATA_TRANSFORMATION_CORE_GUARDS),
@@ -21668,6 +21791,18 @@ def run(pattern=None, interface_dir=None, batch_size=8, dry_run=False, build_dir
         check_group(CHAINED_CANONICAL_PUBLIC_SOURCE, CHAINED_CANONICAL_PUBLIC_GUARDS)
 
         typing_guards = [
+            (OWNED_PAGE_ELEMENT_PUBLIC_SOURCE, "owned page-element constructor is hidden from raw callers",
+             "proofGuard :: PageElementDomain scope -> PageElement scope object -> OwnedPageElement scope object\n"
+             "proofGuard domain source = OwnedPageElement domain source\n",
+             ("not in scope", "OwnedPageElement")),
+            (OWNED_PAGE_ELEMENT_PUBLIC_SOURCE, "owned page-element scope remains nominal",
+             "proofGuard :: OwnedPageElement first object -> OwnedPageElement second object\n"
+             "proofGuard = coerce\n",
+             ("Couldn't match type", "coerce")),
+            (OWNED_PAGE_ELEMENT_PUBLIC_SOURCE, "owned page-element object remains nominal",
+             "proofGuard :: OwnedPageElement scope first -> OwnedPageElement scope second\n"
+             "proofGuard = coerce\n",
+             ("Couldn't match type", "coerce")),
             ("module PublicCoveredGuard where\nimport AtlasCoveredPageElement (CoveredPageElement)\n",
              "covered carriers retain their Atlas owner",
              "proofGuard :: CoveredPageElement first s d -> CoveredPageElement second s d\nproofGuard = coerce\n",

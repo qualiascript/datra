@@ -2,6 +2,7 @@ import Executable.Atlas.StableTransversal
 import Executable.Atlas.Construction
 import Executable.Atlas.Map
 import Executable.Atlas.DomanialInclusionPreimage
+import Executable.Atlas.ElementOwnership
 import Executable.Chain.Singleton
 
 namespace Datra.Executable.DomanialInclusion
@@ -394,6 +395,43 @@ theorem acceptDominionComponent_preimage {A B : Type} (owner : DominionAtlas A)
 -- ALIGN: DOMINC-OWNER-CARDINALITY.
 theorem DominionAtlas.cardinality {A : Type} (owner : DominionAtlas A) :
     owner.atlas.pages.depth = 1 := owner.onePage
+
+/-- One-page uniqueness depends only on the actual folio's depth and owning
+element evidence; it does not replace the retained allocation. -/
+theorem onePageElement_unique (X : Atlas) (onePage : X.pages.depth = 1)
+    (element : X.TransposalElement) : element = Atlas.stableOrigin X := by
+  apply Subtype.ext
+  exact element.property.symm.trans
+    ((FolioData.ValidElement.normalize_eq_origin_of_depth_one X.pages onePage element.val).trans
+      (FolioData.ValidElement.normalize_eq_origin_of_depth_one X.pages onePage
+        (FolioData.ValidElement.originElement X.pages)).symm)
+
+theorem DominionAtlas.element_unique {A : Type} (owner : DominionAtlas A)
+    (element : owner.atlas.TransposalElement) : element = Atlas.stableOrigin owner.atlas :=
+  onePageElement_unique owner.atlas owner.cardinality element
+
+/-- The complete source equality needed by the runtime constant preimage.
+Scalar validity alone cannot supply its payload premise. -/
+theorem DominionAtlas.rawElement_unique {A : Type} (owner : DominionAtlas A)
+    (source : Atlas.TransposalElementData owner.atlas)
+    (accepted : Atlas.TransposalElementData.valid owner.atlas source)
+    (payload : owner.atlas.pages.payloadMatches source.source) :
+    source = rawObject (Atlas.stableOrigin owner.atlas) := by
+  have represented := Atlas.TransposalElementData.ofElement_toElement source accepted payload
+  have unique := owner.element_unique (Atlas.TransposalElementData.toElement source accepted payload)
+  exact represented.symm.trans (congrArg Atlas.TransposalElementData.ofElement unique)
+
+/-- Every raw target that matches the constant image returns the complete
+owning source. The raw lookup itself retains all off-domain successes. -/
+theorem DominionAtlas.constantObjectPreimage_leftInverse {A : Type} (owner : DominionAtlas A)
+    {X : Atlas} (image target : Atlas.TransposalElementData X)
+    (source : Atlas.TransposalElementData owner.atlas)
+    (accepted : Atlas.TransposalElementData.valid owner.atlas source)
+    (payload : owner.atlas.pages.payloadMatches source.source)
+    (same : sameObjectPosition target image = true) :
+    constantObjectPreimage (rawObject (Atlas.stableOrigin owner.atlas)) image target = some source :=
+  (constantObjectPreimage_at _ image target same).trans
+    (congrArg some (owner.rawElement_unique source accepted payload).symm)
 
 /-- Share the constructor certificates for a concrete constant presentation. -/
 def retainConstantAllocation {A : Type} (D : Dominion A) (allocation : AtlasAllocation Unit)
@@ -808,11 +846,8 @@ def coaDomIncUnit {A : Type} (D : Dominion A) : DomanialInsertion A (dominionAtl
   leftInverse _ := rfl
 
 theorem onePage_normalized_unique (element : onePagePagination.Element) :
-    element.normalize = FolioData.ValidElement.originElement onePagePagination.pages := by
-  apply FolioData.ValidElement.eq_of_page_position
-  · change min element.val.page 0 = 0
-    exact Nat.min_zero _
-  · exact (onePage_position element.normalize).trans (onePage_position _).symm
+    element.normalize = FolioData.ValidElement.originElement onePagePagination.pages :=
+  FolioData.ValidElement.normalize_eq_origin_of_depth_one onePagePagination.pages rfl element
 
 theorem semanticElement_unique {A : Type} (D : Dominion A) (element : (dominionAtlas D).toSemantics.El) :
     element = (dominionAtlas D).toSemantics.Fo.originElement := by
@@ -861,10 +896,8 @@ noncomputable def interpretationIso {A : Type} (D : Dominion A) :
 
 theorem dominionElement_unique {A : Type} (D : Dominion A)
     (element : (dominionAtlas D).TransposalElement) :
-    element = Atlas.stableOrigin (dominionAtlas D) := by
-  apply Subtype.ext
-  exact element.property.symm.trans ((onePage_normalized_unique element.val).trans
-    (onePage_normalized_unique (FolioData.ValidElement.originElement onePagePagination.pages)).symm)
+    element = Atlas.stableOrigin (dominionAtlas D) :=
+  onePageElement_unique (dominionAtlas D) rfl element
 
 def coalitionHom {A : Type} (D : Dominion A) (X : Atlas)
     (forward : A → X.CertifiedCoalitionElement)

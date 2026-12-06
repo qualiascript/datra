@@ -714,7 +714,6 @@ theorem elementAt_occurrence (pages : FolioData origin final) (source : pages.Oc
     pages.elementAt source.page source.toRaw.position = some (ValidElement.ofOccurrence source) := by
   simp [elementAt, Occurrence.toRaw, Chain.chainIndex_position, Chain.chainIndexOf]
 
--- ALIGN: PE-CHECKED-LOOKUP-ROUNDTRIP.
 theorem elementAt_roundtrip (pages : FolioData origin final) (source : pages.ValidElement) :
     pages.elementAt source.val.page source.val.position = some source := by
   obtain ⟨raw, occurrence, same⟩ := source
