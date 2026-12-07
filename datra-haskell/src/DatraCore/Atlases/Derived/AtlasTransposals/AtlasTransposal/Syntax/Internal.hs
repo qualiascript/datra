@@ -13,9 +13,10 @@ module AtlasTransposal.Syntax.Internal
   , atlasTransposalSourceOwner, atlasTransposalTargetOwner
   , atlasTransposalTargetWitness, atlasTransposalMapValid
   , atlasTransposalOwnedPath, atlasTransposalComposeOwned
-  , atlasTransposalCompositionOwners, atlasTransposalOwnersAssociativity
+  , atlasTransposalOwnersEmpty, atlasTransposalCompositionOwners, atlasTransposalOwnersAssociativity
   , atlasTransposalSourceValid, atlasTransposalPathValid, atlasTransposalPathSource
   , mapAtlasTransposalObject, atlasTransposalPreimage
+  , mapOwnedAtlasTransposalObject, ownedAtlasTransposalPreimage
   , atlasTransposalPreimageValid, atlasTransposalOwnedPreimage
   , atlasTransposalLeftInverse, identityAtlasTransposal, identityAtlasTransposalRetains
   , composeAtlasTransposals, composeAtlasTransposalsRetains
@@ -32,7 +33,11 @@ import AtlasTransposal.Element (AtlasTransposalElement, transposalElementValid,
 import AtlasTransposal.Objects (identityAtlasHomObject, mapAtlasHomObject, atlasHomCompositionObjects)
 import AtlasTransposal.Action
   (TransposalAction, transposalActionSource, transposalActionTarget,
-   mapTransposalAction, transposalActionPreimage, transposalActionLeftInverse)
+   mapTransposalAction, transposalActionPreimage, transposalActionLeftInverse,
+   mapOwnedTransposalAction, ownedTransposalActionPreimage)
+import AtlasTransposal.Element.Ownership
+  ( OwnedTransposalElement, OwnedAtlasTransposalElement, ownedTransposalElementOwner, ownedTransposalElementRaw
+  , ownedTransposalPreimageRaw )
 import DomanialInsertion (DomanialInsertion, applyInsertion, preimage, insertionLeftInverse, identityInsertion)
 import DomanialInsertion.Core (identityInsertionApply, composePartialInverses)
 import Control.Category (Category (..))
@@ -122,6 +127,14 @@ atlasTransposalHomOwned witness arrow@(CompositeAtlasTransposal second first) =
       { storedIdentityHom :: {hom:AtlasHom source target | symbolicHomCompatible hom
             && symbolicHomSourceOwner hom == Nothing && symbolicHomTargetOwner hom == Nothing}
       , storedIdentityInsertion :: DomanialInsertion (AtlasTransposalElement source) (AtlasTransposalElement target)
+      , identityOwnedMap :: element:OwnedAtlasTransposalElement source
+          -> {result:OwnedAtlasTransposalElement target |
+               ownedTransposalElementOwner result == ownedTransposalElementOwner element
+               && ownedTransposalElementRaw result == applyInsertion storedIdentityInsertion (ownedTransposalElementRaw element)}
+      , identityOwnedPreimage :: element:OwnedAtlasTransposalElement target
+          -> {result:Maybe ({source:OwnedAtlasTransposalElement source |
+               ownedTransposalElementOwner source == ownedTransposalElementOwner element}) |
+               ownedTransposalPreimageRaw result == preimage storedIdentityInsertion (ownedTransposalElementRaw element)}
       , identityTargetWitness :: witness:AtlasWitness source
           -> {result:AtlasWitness target | atlasWitnessOwner result == atlasWitnessOwner witness}
       , identityMapValid :: witness:AtlasWitness source
@@ -140,6 +153,8 @@ atlasTransposalHomOwned witness arrow@(CompositeAtlasTransposal second first) =
 data TransposalIdentity source target = TransposalIdentity
   { storedIdentityHom :: AtlasHom source target
   , storedIdentityInsertion :: DomanialInsertion (AtlasTransposalElement source) (AtlasTransposalElement target)
+  , identityOwnedMap :: OwnedAtlasTransposalElement source -> OwnedAtlasTransposalElement target
+  , identityOwnedPreimage :: OwnedAtlasTransposalElement target -> Maybe (OwnedAtlasTransposalElement source)
   , identityTargetWitness :: AtlasWitness source -> AtlasWitness target
   , identityMapValid :: AtlasWitness source -> AtlasTransposalElement source -> ()
   , identityMapAgrees :: AtlasWitness source -> AtlasTransposalElement source -> ()
@@ -355,25 +370,65 @@ atlasTransposalOwnedPreimage witness arrow target =
     Just source -> atlasTransposalPreimageValid witness arrow target source `seq` Just source
 
 
--- | Invoke the stored or mechanically derived left-inverse certificate.
+-- | Retain a genuine owning image through each compatible syntax stage.
+{-@ reflect mapOwnedAtlasTransposalObject @-}
+{-@ mapOwnedAtlasTransposalObject :: arrow:{AtlasTransposal source target | atlasTransposalOwnersCompatible arrow}
+      -> source:{OwnedAtlasTransposalElement source |
+           atlasTransposalSourceOwner arrow == Nothing
+           || atlasTransposalSourceOwner arrow == Just (ownedTransposalElementOwner source)}
+      -> {result:OwnedAtlasTransposalElement target |
+           ownedTransposalElementRaw result == mapAtlasTransposalObject arrow (ownedTransposalElementRaw source)
+           && (atlasTransposalTargetOwner arrow == Just (ownedTransposalElementOwner result)
+                || (atlasTransposalTargetOwner arrow == Nothing
+                     && ownedTransposalElementOwner result == ownedTransposalElementOwner source))} @-}
+mapOwnedAtlasTransposalObject :: AtlasTransposal source target
+  -> OwnedAtlasTransposalElement source -> OwnedAtlasTransposalElement target
+mapOwnedAtlasTransposalObject (PrimitiveAtlasTransposal _ action _) source = mapOwnedTransposalAction action source
+mapOwnedAtlasTransposalObject (IdentityAtlasTransposal identity) source = identityOwnedMap identity source
+mapOwnedAtlasTransposalObject (CompositeAtlasTransposal second first) source =
+  atlasTransposalOwnersEmpty first `seq`
+    mapOwnedAtlasTransposalObject second (mapOwnedAtlasTransposalObject first source)
+
+-- | Recover owning candidates while retaining the entire original raw lookup.
+{-@ reflect ownedAtlasTransposalPreimage @-}
+{-@ ownedAtlasTransposalPreimage :: arrow:{AtlasTransposal source target | atlasTransposalOwnersCompatible arrow}
+      -> target:{OwnedAtlasTransposalElement target |
+           atlasTransposalTargetOwner arrow == Nothing
+           || atlasTransposalTargetOwner arrow == Just (ownedTransposalElementOwner target)}
+      -> {result:Maybe ({source:OwnedAtlasTransposalElement source |
+           atlasTransposalSourceOwner arrow == Just (ownedTransposalElementOwner source)
+           || (atlasTransposalSourceOwner arrow == Nothing
+                && ownedTransposalElementOwner source == ownedTransposalElementOwner target)}) |
+           ownedTransposalPreimageRaw result == atlasTransposalPreimage arrow (ownedTransposalElementRaw target)} @-}
+ownedAtlasTransposalPreimage :: AtlasTransposal source target
+  -> OwnedAtlasTransposalElement target -> Maybe (OwnedAtlasTransposalElement source)
+ownedAtlasTransposalPreimage (PrimitiveAtlasTransposal _ action _) target = ownedTransposalActionPreimage action target
+ownedAtlasTransposalPreimage (IdentityAtlasTransposal identity) target = identityOwnedPreimage identity target
+ownedAtlasTransposalPreimage (CompositeAtlasTransposal second first) target =
+  atlasTransposalOwnersEmpty second `seq`
+  case ownedAtlasTransposalPreimage second target of
+    Nothing -> Nothing
+    Just middle -> ownedAtlasTransposalPreimage first middle
+
+-- | Invoke the inverse certificate on the original owning source.
 -- ALIGN: ATLAS-TRANSPOSAL-LEFT-INVERSE.
 -- ALIGN: ATLAS-TRANSPOSAL-PATH-LEFT-INVERSE.
-{-@ atlasTransposalLeftInverse :: transposal:AtlasTransposal source target
-      -> sourceElement:AtlasTransposalElement source
-      -> {atlasTransposalPathValid transposal sourceElement =>
-           atlasTransposalPreimage transposal (mapAtlasTransposalObject transposal sourceElement)
-             == Just sourceElement} @-}
+{-@ atlasTransposalLeftInverse :: transposal:{AtlasTransposal source target | atlasTransposalOwnersCompatible transposal}
+      -> sourceElement:{OwnedAtlasTransposalElement source |
+           atlasTransposalSourceOwner transposal == Nothing
+           || atlasTransposalSourceOwner transposal == Just (ownedTransposalElementOwner sourceElement)}
+      -> {atlasTransposalPreimage transposal (mapAtlasTransposalObject transposal (ownedTransposalElementRaw sourceElement))
+             == Just (ownedTransposalElementRaw sourceElement)} @-}
 atlasTransposalLeftInverse
   :: AtlasTransposal source target
-  -> AtlasTransposalElement source
+  -> OwnedAtlasTransposalElement source
   -> ()
-atlasTransposalLeftInverse (PrimitiveAtlasTransposal _ action _) source
-  | transposalElementValid (transposalActionSource action) source = transposalActionLeftInverse action source
-  | otherwise = ()
+atlasTransposalLeftInverse (PrimitiveAtlasTransposal _ action _) source = transposalActionLeftInverse action source
 atlasTransposalLeftInverse (IdentityAtlasTransposal identity) source =
-  insertionLeftInverse (storedIdentityInsertion identity) source
+  insertionLeftInverse (storedIdentityInsertion identity) (ownedTransposalElementRaw source)
 atlasTransposalLeftInverse (CompositeAtlasTransposal second first) source =
-  atlasTransposalLeftInverse second (mapAtlasTransposalObject first source) `seq`
+  atlasTransposalOwnersEmpty first `seq`
+  atlasTransposalLeftInverse second (mapOwnedAtlasTransposalObject first source) `seq`
     atlasTransposalLeftInverse first source
 
 -- | The identity Atlas arrow with its identity object preimage.
@@ -385,8 +440,23 @@ atlasTransposalLeftInverse (CompositeAtlasTransposal second first) source =
         && atlasTransposalTargetOwner result == Nothing} @-}
 identityAtlasTransposal :: AtlasTransposal object object
 identityAtlasTransposal = IdentityAtlasTransposal
-  (TransposalIdentity identityAtlasHom identityInsertion preserveIdentityWitness preserveIdentityMembership
+  (TransposalIdentity identityAtlasHom identityInsertion preserveIdentityOwnedMap preserveIdentityOwnedPreimage
+    preserveIdentityWitness preserveIdentityMembership
     preserveIdentityHomMap preserveIdentityPreimageMembership)
+
+{-@ preserveIdentityOwnedMap :: source:OwnedTransposalElement a s d
+      -> {result:OwnedTransposalElement a s d |
+           ownedTransposalElementOwner result == ownedTransposalElementOwner source
+           && ownedTransposalElementRaw result == applyInsertion identityInsertion (ownedTransposalElementRaw source)} @-}
+preserveIdentityOwnedMap :: OwnedTransposalElement a s d -> OwnedTransposalElement a s d
+preserveIdentityOwnedMap source = identityInsertionApply (ownedTransposalElementRaw source) `seq` source
+
+{-@ preserveIdentityOwnedPreimage :: target:OwnedTransposalElement a s d
+      -> {result:Maybe ({source:OwnedTransposalElement a s d |
+           ownedTransposalElementOwner source == ownedTransposalElementOwner target}) |
+           ownedTransposalPreimageRaw result == preimage identityInsertion (ownedTransposalElementRaw target)} @-}
+preserveIdentityOwnedPreimage :: OwnedTransposalElement a s d -> Maybe (OwnedTransposalElement a s d)
+preserveIdentityOwnedPreimage target = identityInsertionApply (ownedTransposalElementRaw target) `seq` Just target
 
 {-@ reflect preserveIdentityWitness @-}
 preserveIdentityWitness :: AtlasWitness object -> AtlasWitness object
@@ -431,7 +501,7 @@ preserveIdentityHomMap witness source =
            && atlasTransposalPathValid identity source} @-}
 identityAtlasTransposalRetains :: AtlasTransposal object object -> AtlasTransposalElement object -> ()
 identityAtlasTransposalRetains identity source =
-  identityInsertionApply source `seq` atlasTransposalLeftInverse identity source
+  identityInsertionApply source `seq` insertionLeftInverse identityInsertion source
 
 -- | Compose transposals in categorical order. Their partial preimages compose
 -- in the reverse order, and the two left-inverse certificates establish the

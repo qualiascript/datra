@@ -2080,20 +2080,57 @@ inductive AtlasMergePresentation where
   | atom (atlas : Atl)
   | merge (left right : AtlasMergePresentation)
 
-/-! `StableAtlasFamily` implements atlas confederations of stable atlases.  It
-stores both the countably tagged inputs and a presentation of the atlas
-obtained by merging them.  Concatenation retains every tag and combines the
-two merge presentations.  Most importantly, every component arrow is an arrow
-of `StaAtlTrav`, so stability is checked by Lean at the boundary of the
-horizontal construction. -/
+/-- The actual input occurrences of a merge presentation. Repeated atlas
+objects remain distinct leaves, so this retains provenance as well as values. -/
+def AtlasMergePresentation.Leaf : AtlasMergePresentation → Type
+  | .empty => Empty
+  | .atom _ => Unit
+  | .merge left right => Sum left.Leaf right.Leaf
 
+instance AtlasMergePresentation.finiteLeaf (presentation : AtlasMergePresentation) :
+    Finite presentation.Leaf := by
+  induction presentation with
+  | empty => exact inferInstanceAs (Finite Empty)
+  | atom _ => exact inferInstanceAs (Finite Unit)
+  | merge left right leftFinite rightFinite =>
+      exact inferInstanceAs (Finite (Sum left.Leaf right.Leaf))
+
+def AtlasMergePresentation.leafAtlas : (presentation : AtlasMergePresentation) → presentation.Leaf → Atl
+  | .empty, tag => nomatch tag
+  | .atom atlas, _ => atlas
+  | .merge left _, .inl tag => left.leafAtlas tag
+  | .merge _ right, .inr tag => right.leafAtlas tag
+
+/-- A confederation's tags name exactly the leaves of its retained presentation.
+The finite binary presentation is an explicit admissibility condition: a
+countable family alone does not supply a merge presentation. -/
 structure StableAtlasFamily where
   Index : Type
-  countableIndex : Countable Index
   component : Index → StaAtlTrav
   presentation : AtlasMergePresentation
+  presentationIndex : Index ≃ presentation.Leaf
+  presentationComponent : ∀ tag,
+    (component tag).obj.obj = presentation.leafAtlas (presentationIndex tag)
 
-attribute [instance] StableAtlasFamily.countableIndex
+instance (family : StableAtlasFamily) : Finite family.Index :=
+  Finite.of_equiv family.presentation.Leaf family.presentationIndex.symm
+
+instance StableAtlasFamily.countableIndex (family : StableAtlasFamily) : Countable family.Index :=
+  inferInstance
+
+/-- Every stored presentation leaf comes from its selected original component. -/
+theorem StableAtlasFamily.presentation_leaf (family : StableAtlasFamily)
+    (leaf : family.presentation.Leaf) :
+    family.presentation.leafAtlas leaf =
+      (family.component (family.presentationIndex.symm leaf)).obj.obj := by
+  rw [family.presentationComponent, Equiv.apply_symm_apply]
+
+/-- A nonempty tagged family cannot claim the empty merge presentation. -/
+theorem StableAtlasFamily.empty_presentation (family : StableAtlasFamily)
+    (empty : family.presentation = .empty) (tag : family.Index) : False := by
+  have leaf := family.presentationIndex tag
+  rw [empty] at leaf
+  exact Empty.elim leaf
 
 /-- The cells at one page of an Atlas's full, eventually constant spine. -/
 def AtlasPageIndex (A : Atl) (page : Nat) : Type :=
@@ -2132,11 +2169,8 @@ as morphisms from the one-element dominion. -/
 def NoCommonElement (X Y : DomIns) : Prop :=
   ¬ (Nonempty (oneDominion ⟶ X) ∧ Nonempty (oneDominion ⟶ Y))
 
-/-- An atlas federation is a confederation whose distinct components can be
-separated at some page of their full spines.  At that page, either their cell
-chains have different ordinal types or a pair of cells at the same ordinal
-carry dominions with no common element.  The previous territory-only
-condition is the special case obtained by choosing a repeated final page. -/
+/-- An atlas federation separates every pair of distinct components at a page
+of their full spines, by chain order type or by the stated dominion condition. -/
 def IsAtlasFederation (F : StableAtlasFamily) : Prop :=
   ∀ i j : F.Index, i ≠ j →
     let X := (F.component i).obj.obj
@@ -2216,9 +2250,10 @@ theorem StableAtlasFamilyHom.component_comp {X Y Z : StableAtlasFamily}
 /-- An atlas as a single-component atlas confederation. -/
 def stableAtlasAtom (X : StaAtlTrav) : StableAtlasFamily where
   Index := Unit
-  countableIndex := inferInstance
   component := fun _ => X
   presentation := .atom X.obj.obj
+  presentationIndex := Equiv.refl Unit
+  presentationComponent _ := rfl
 
 /-- Regard a stable atlas as a singleton confederation.  Presheaf restriction
 along this functor is the tag-forgetting part of the passage from stable data
@@ -2242,18 +2277,23 @@ def stableAtlasAtomFunctor : StaAtlTrav ⥤ StableAtlasFamily where
 /-- The empty atlas confederation has no components. -/
 def stableAtlasUnit : StableAtlasFamily where
   Index := Empty
-  countableIndex := inferInstance
   component := fun i => nomatch i
   presentation := .empty
+  presentationIndex := Equiv.refl Empty
+  presentationComponent tag := nomatch tag
 
 /-- Confederation merge retains the disjoint tags and records the corresponding
 atlas merge in the presentation.  It is not a categorical coproduct of
 atlases. -/
 def stableAtlasMerge (X Y : StableAtlasFamily) : StableAtlasFamily where
   Index := Sum X.Index Y.Index
-  countableIndex := inferInstance
   component := Sum.elim X.component Y.component
   presentation := .merge X.presentation Y.presentation
+  presentationIndex := Equiv.sumCongr X.presentationIndex Y.presentationIndex
+  presentationComponent tag := by
+    cases tag with
+    | inl tag => exact X.presentationComponent tag
+    | inr tag => exact Y.presentationComponent tag
 
 def stableAtlasMergeHom {X₁ X₂ Y₁ Y₂ : StableAtlasFamily}
     (f : X₁ ⟶ Y₁) (g : X₂ ⟶ Y₂) :
@@ -4820,6 +4860,10 @@ noncomputable instance : SymmetricCategory StaConfDa where
 /-- `StaConfDaMon` is definitionally the category of stable confederal data
 equipped with the Day convolution instance above. -/
 abbrev StaConfDaMon := StaConfDa
+
+/-- The complete symmetric monoidal structure on stable confederal data. -/
+noncomputable def stableConfederalDataSymmetricCategory : SymmetricCategory StaConfDaMon :=
+  inferInstance
 
 noncomputable def I : StaConfDaMon := MonoidalCategory.tensorUnit StaConfDaMon
 

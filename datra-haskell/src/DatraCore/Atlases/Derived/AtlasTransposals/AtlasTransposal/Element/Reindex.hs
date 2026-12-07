@@ -7,13 +7,18 @@
 
 -- | Relabel a raw occurrence between owners of the same pagination.
 module AtlasTransposal.Element.Reindex
-  ( relabelTransposalElement, relabelTransposalRoundTrip ) where
+  ( relabelTransposalElement, relabelTransposalRoundTrip, relabelOwnedTransposalElement ) where
 
 import Atlas
   ( Atlas, atlasPagination, normalizeAtlasElement, normalizeSomeAtlasElement
   , normalizeSomeAtlasElementRetains, atlasNormalizationAgrees, atlasCoherenceIdempotent )
 import AtlasTransposal.Element (transposalElementSource, transposalElementValid, transposalElementsEqual)
 import AtlasTransposal.Element.Internal (TransposalElementData (..))
+import Atlas.Witness (atlasOwner)
+import AtlasTransposal.Element.Ownership
+  ( OwnedTransposalElement, ownedTransposalElementOwner, ownedTransposalElementRaw
+  , ownedTransposalElementAt, ownedTransposalElementValidAt, withOwnedTransposalElement )
+import PageElements.Ownership (ownedPageElement)
 
 -- | Retain normalization on every raw input. Owning inputs keep their complete
 -- occurrence and membership when only the datum family changes.
@@ -48,3 +53,20 @@ relabelTransposalRoundTrip sourceOwner targetOwner source =
   let target = relabelTransposalElement sourceOwner targetOwner source
       original = relabelTransposalElement targetOwner sourceOwner target
   in transposalElementsEqual source original
+
+-- | Changing the datum family keeps the original native owning occurrence.
+{-@ relabelOwnedTransposalElement :: sourceOwner:Atlas sa s sd o f
+      -> targetOwner:{Atlas ta s td o f | atlasPagination targetOwner == atlasPagination sourceOwner}
+      -> source:{OwnedTransposalElement sa s sd | ownedTransposalElementOwner source == atlasOwner sourceOwner}
+      -> {target:OwnedTransposalElement ta s td |
+           ownedTransposalElementOwner target == atlasOwner targetOwner
+           && ownedTransposalElementRaw target == relabelTransposalElement sourceOwner targetOwner (ownedTransposalElementRaw source)} @-}
+relabelOwnedTransposalElement :: Atlas sa s sd o f -> Atlas ta s td o f
+  -> OwnedTransposalElement sa s sd -> OwnedTransposalElement ta s td
+relabelOwnedTransposalElement sourceOwner targetOwner source =
+  ownedTransposalElementValidAt sourceOwner source `seq`
+  withOwnedTransposalElement source (\_ native ->
+    let target = ownedTransposalElementAt targetOwner native
+        rawTarget = relabelTransposalElement sourceOwner targetOwner (ownedTransposalElementRaw source)
+    in normalizeSomeAtlasElementRetains targetOwner (ownedPageElement native) `seq`
+       transposalElementsEqual (ownedTransposalElementRaw target) rawTarget `seq` target)

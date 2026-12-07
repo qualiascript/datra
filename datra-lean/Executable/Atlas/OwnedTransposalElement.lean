@@ -52,6 +52,32 @@ theorem withOwned_retains {X : Atlas} {Result : Sort*} (element : OwnedTransposa
 def toElement {X : Atlas} (element : OwnedTransposalElement X) : X.TransposalElement :=
   ⟨element.source.inFolio X.pagination.folio element.belongs, Subtype.ext element.normalized⟩
 
+/-- A semantic element already carries genuine native ownership. -/
+def ofElement {X : Atlas} (element : X.TransposalElement) : OwnedTransposalElement X where
+  source := ⟨PageElementDomain.ofFolio X.pages X.pagination.folio, element.val.val, ⟨element.val, rfl⟩⟩
+  belongs := rfl
+  normalized := congrArg Subtype.val element.property
+
+@[simp] theorem ofElement_raw {X : Atlas} (element : X.TransposalElement) :
+    (ofElement element).raw = TransposalElementData.ofElement element := rfl
+
+/-- Equal paginations retain the original owning occurrence and its domain. -/
+def relabel {X Y : Atlas} (pagination : X.pagination = Y.pagination)
+    (element : OwnedTransposalElement X) : OwnedTransposalElement Y := by
+  rcases X with ⟨pages, sourceData, sourceAction⟩
+  rcases Y with ⟨_, targetData, targetAction⟩
+  cases pagination
+  exact ⟨element.source, element.belongs, element.normalized⟩
+
+theorem relabel_raw {X Y : Atlas} (pagination : X.pagination = Y.pagination)
+    (element : OwnedTransposalElement X) :
+    (relabel pagination element).raw = TransposalElementData.relabel pagination element.raw := by
+  rcases X with ⟨pages, sourceData, sourceAction⟩
+  rcases Y with ⟨_, targetData, targetAction⟩
+  cases pagination
+  apply TransposalElementData.source_injective
+  exact element.normalized.symm
+
 theorem toElement_retains {X : Atlas} (element : OwnedTransposalElement X) :
     TransposalElementData.ofElement element.toElement = element.raw := rfl
 

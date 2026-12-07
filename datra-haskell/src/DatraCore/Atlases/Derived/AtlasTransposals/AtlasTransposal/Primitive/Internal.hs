@@ -12,6 +12,8 @@ module AtlasTransposal.Primitive.Internal (primitiveAtlasTransposal, atlasTransp
 import Atlas (AtlasHom, AtlasWitness, AtlasMorphismAction, atlasMorphism, atlasMorphismSource, atlasMorphismTarget, AtlasObjectAtlasScope, AtlasObjectPaginationScope, AtlasObjectCellData, materializeAtlasHom, mapAtlasMorphismObject)
 import Atlas.Witness (atlasOwner, atlasWitnessOwner, withAtlasWitnessData)
 import Atlas.Materialization (symbolicHomSourceOwner, symbolicHomTargetOwner, atlasHomFor)
+import AtlasTransposal.Element.Ownership
+  (OwnedAtlasTransposalElement, ownedTransposalElementOwner, ownedTransposalElementRaw, ownedTransposalPreimageRaw)
 import AtlasTransposal.Element (AtlasTransposalElement, transposalElementValid, transposalElementSource, transposalWitnessElementValid, transposalElementsEqual)
 import AtlasTransposal.Action
   (TransposalAction, transposalAction, mapTransposalMorphismElement, transposalActionSource, transposalActionTarget, mapTransposalAction, transposalActionPreimage)
@@ -58,8 +60,20 @@ primitiveAtlasTransposal = PrimitiveAtlasTransposal
            -> Maybe ({source:AtlasTransposalElement source |
                 transposalElementValid (atlasMorphismTarget action) target
                   => transposalElementValid (atlasMorphismSource action) source}))
-      -> (source:{AtlasTransposalElement source | transposalElementValid (atlasMorphismSource action) source}
-           -> {backward (mapTransposalMorphismElement action source) == Just source})
+      -> ownedForward:(source:{OwnedAtlasTransposalElement source |
+             ownedTransposalElementOwner source == atlasOwner (atlasMorphismSource action)}
+           -> {target:OwnedAtlasTransposalElement target |
+                ownedTransposalElementOwner target == atlasOwner (atlasMorphismTarget action)
+                && ownedTransposalElementRaw target == mapTransposalMorphismElement action (ownedTransposalElementRaw source)})
+      -> ownedBackward:(target:{OwnedAtlasTransposalElement target |
+             ownedTransposalElementOwner target == atlasOwner (atlasMorphismTarget action)}
+           -> {result:Maybe ({source:OwnedAtlasTransposalElement source |
+                ownedTransposalElementOwner source == atlasOwner (atlasMorphismSource action)}) |
+                ownedTransposalPreimageRaw result == backward (ownedTransposalElementRaw target)})
+      -> (source:{OwnedAtlasTransposalElement source |
+             ownedTransposalElementOwner source == atlasOwner (atlasMorphismSource action)}
+           -> {backward (mapTransposalMorphismElement action (ownedTransposalElementRaw source))
+                == Just (ownedTransposalElementRaw source)})
       -> {result:AtlasTransposal source target |
            atlasTransposalOwnersCompatible result
            && symbolicHomPrimitiveMorphism (atlasTransposalHom result) == Just (atlasMorphism action)
@@ -74,13 +88,15 @@ atlasTransposalFromAction :: AtlasWitness source -> AtlasWitness target
        (AtlasObjectPaginationScope source) (AtlasObjectPaginationScope target)
        (AtlasObjectCellData source) (AtlasObjectCellData target) so sf to tf
   -> (AtlasTransposalElement target -> Maybe (AtlasTransposalElement source))
-  -> (AtlasTransposalElement source -> ())
+  -> (OwnedAtlasTransposalElement source -> OwnedAtlasTransposalElement target)
+  -> (OwnedAtlasTransposalElement target -> Maybe (OwnedAtlasTransposalElement source))
+  -> (OwnedAtlasTransposalElement source -> ())
   -> AtlasTransposal source target
-atlasTransposalFromAction sourceWitness targetWitness action backward leftInverse =
+atlasTransposalFromAction sourceWitness targetWitness action backward ownedForward ownedBackward leftInverse =
   let hom = actionAtlasHom sourceWitness targetWitness action
   in primitiveAtlasTransposal hom
     (transposalAction (atlasMorphismSource action) (atlasMorphismTarget action)
-      (mapTransposalMorphismElement action) backward leftInverse)
+      (mapTransposalMorphismElement action) backward ownedForward ownedBackward leftInverse)
     (actionAtlasHomObjects action hom)
 
 {-@ actionAtlasHom :: AtlasWitness source -> AtlasWitness target

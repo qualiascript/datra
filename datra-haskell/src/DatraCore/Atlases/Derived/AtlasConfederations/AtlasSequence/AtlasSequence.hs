@@ -14,6 +14,7 @@ module AtlasSequence
   , atlasSequenceLength
   , atlasSequence
   , atlasSequenceMemberOrderedTransposal
+  , withSequencePageElementAt
   ) where
 
 import Atlas.Witness (AtlasObjectEquality (..))
@@ -43,10 +44,12 @@ import AtlasSequence.Resolution
   , withAtlasSequenceMember
   , sequenceCellContains
   )
+import AtlasTransposal.Element.Ownership
+  (OwnedAtlasTransposalElement, ownedTransposalElementAt, ownedTransposalElementRaw)
+import PageElements.Ownership (OwnedPageElement, withIndexedPageElement, ownedPageElement)
 import AtlasTransposal
   ( AtlasTransposalElement
   , atlasTransposal
-  , atlasTransposalElement
   , withAtlasTransposalElement
   )
 import Chain (chainOrderType)
@@ -79,8 +82,6 @@ import PageElements
   , arrowSource
   , arrowTarget
   , pageElement
-  , pageElementIndex
-  , withPageElement
   )
 import PageElements.Structure (PageElement (..))
 import qualified Pagination
@@ -188,21 +189,20 @@ retypePageElement
 retypePageElement (PageElement page position trace cell) =
   PageElement page position trace cell
 
+withSequencePageElementAt
+  :: Atlas mergeAtlasScope mergeScope AtlasSequenceDatum () AtlasSequencePageCell
+  -> Natural -> Ordinal
+  -> (forall object. OwnedPageElement mergeScope object -> result) -> result
+withSequencePageElementAt sequenceAtlas pageNumber position useElement =
+  case withIndexedPageElement (atlasPageElements sequenceAtlas) pageNumber position (\_ -> useElement) of
+    Just result -> result
+    Nothing -> error "Atlas sequence inclusion produced an invalid cell"
+
 sequencePageElementAt
-  :: Atlas
-       mergeAtlasScope
-       mergeScope
-       AtlasSequenceDatum
-       ()
-       AtlasSequencePageCell
-  -> Natural
-  -> Ordinal
-  -> PageElement mergeScope AtlasSequencePageCell
+  :: Atlas mergeAtlasScope mergeScope AtlasSequenceDatum () AtlasSequencePageCell
+  -> Natural -> Ordinal -> PageElement mergeScope AtlasSequencePageCell
 sequencePageElementAt sequenceAtlas pageNumber position =
-  case pageElementIndex
-    (atlasPageElements sequenceAtlas) pageNumber position of
-      Just index -> withPageElement (pageElement index) retypePageElement
-      Nothing -> error "Atlas sequence inclusion produced an invalid cell"
+  withSequencePageElementAt sequenceAtlas pageNumber position (retypePageElement . ownedPageElement)
 
 -- ALIGN: SEQUENCE-MEMBER-OBJECT.
 -- ALIGN: SEQUENCE-MEMBER-RESOLVED.
@@ -266,6 +266,18 @@ sequenceMemberObjectPreimage
        (AtlasTransposalElement
          (AtlasObject sourceAtlasScope sourceScope sourceData))
 sequenceMemberObjectPreimage members memberIndex sourceAtlas target =
+  fmap ownedTransposalElementRaw (sequenceMemberOwnedPreimage members memberIndex sourceAtlas target)
+
+sequenceMemberOwnedPreimage
+  :: [AtlasSequenceMember]
+  -> Natural
+  -> Atlas sourceAtlasScope sourceScope sourceData sourceOrigin sourceFinal
+  -> AtlasTransposalElement
+       (AtlasObject mergeAtlasScope mergeScope AtlasSequenceDatum)
+  -> Maybe
+       (OwnedAtlasTransposalElement
+         (AtlasObject sourceAtlasScope sourceScope sourceData))
+sequenceMemberOwnedPreimage members memberIndex sourceAtlas target =
   withAtlasTransposalElement target $ \targetElement ->
     if pageElementPage targetElement == 0
       then Nothing
@@ -278,13 +290,8 @@ sequenceMemberObjectPreimage members memberIndex sourceAtlas target =
             (pageElementPosition targetElement)
           withPageAt (atlasFolio sourceAtlas) sourcePage $ \sourcePageChain ->
             if ordinalLT sourcePosition (chainOrderType sourcePageChain)
-              then do
-                index <- pageElementIndex
-                  (atlasPageElements sourceAtlas)
-                  sourcePage
-                  sourcePosition
-                pure $ withPageElement (pageElement index) $
-                  atlasTransposalElement (atlasWitness sourceAtlas)
+              then withIndexedPageElement (atlasPageElements sourceAtlas) sourcePage sourcePosition
+                (\_ -> ownedTransposalElementAt sourceAtlas)
               else Nothing
 
 -- | The order-preserving inclusion of one member into a sequence merge.
@@ -337,4 +344,9 @@ atlasSequenceMemberOrderedTransposal
         hom
         (sequenceMemberObjectPreimage
           memberList memberIndex sourceAtlas)
+        (\source -> withAtlasTransposalElement (ownedTransposalElementRaw source) $ \occurrence ->
+          withSequencePageElementAt sequenceAtlas (pageElementPage occurrence + 1)
+            (addOrdinals (prefixPageOrder memberList memberIndex (pageElementPage occurrence))
+              (pageElementPosition occurrence)) (ownedTransposalElementAt sequenceAtlas))
+        (sequenceMemberOwnedPreimage memberList memberIndex sourceAtlas . ownedTransposalElementRaw)
         (const ())

@@ -19,8 +19,13 @@ module Charter.Map.Ordered
 import Atlas (Atlas, AtlasObject, atlasOwner, atlasWitness)
 import Atlas.Materialization (symbolicHomTargetMatches)
 import Atlas.Materialization.Index (materializeAtlasObjectHom)
+import AtlasTransposal.Element.Ownership
+  (OwnedTransposalElement, ownedTransposalElementOwner, ownedTransposalElementRaw, ownedTransposalElementValidAt)
 import AtlasTransposal.Element
-  ( TransposalElementData, transposalElementValid, transposalWitnessElementValid )
+  ( transposalElementsEqual, TransposalElementData, transposalElementValid, transposalWitnessElementValid )
+import AtlasTransposal.Element.Reindex (relabelOwnedTransposalElement)
+import AtlasTransposal.Objects.Index (mapOwnedAtlasObjectTransposal)
+import AtlasTransposal.Objects.Preimage (atlasObjectOwnedPreimage)
 import AtlasTransversal
   ( AtlasTransversal, atlasTransversalTransposal, atlasTransversalHom, atlasTransversalHomOwned )
 import OrderedAtlasTransposal.Index
@@ -76,6 +81,20 @@ chartOrdered sourceAtlas targetAtlas arrow backward leftInverse =
      symbolicHomTargetMatches (atlasWitness sourceChart) hom `seq`
      orderedAtlasObjectTransposal sourceChart targetChart hom
        (chartObjectPreimage sourceAtlas native targetAtlas)
+       (\source ->
+         let original = relabelOwnedTransposalElement sourceChart sourceAtlas source
+             target = mapOwnedAtlasObjectTransposal sourceAtlas native targetAtlas original
+             charted = relabelOwnedTransposalElement targetAtlas targetChart target
+         in ownedTransposalElementValidAt sourceChart source `seq`
+            chartHomObjectRelabel sourceAtlas targetAtlas arrow backward leftInverse (ownedTransposalElementRaw source) `seq`
+            transposalElementsEqual (ownedTransposalElementRaw charted)
+              (mapAtlasObjectHom (atlasWitness sourceChart) hom (ownedTransposalElementRaw source)) `seq` charted)
+       (\target ->
+         let original = relabelOwnedTransposalElement targetChart targetAtlas target
+         in case atlasObjectOwnedPreimage sourceAtlas native targetAtlas original of
+           Nothing -> Nothing
+           Just source -> Just (relabelOwnedTransposalElement sourceAtlas sourceChart
+             source))
        (chartHomObjectLeftInverse sourceAtlas targetAtlas arrow backward leftInverse)
        (chartHomPreservesOrder sourceAtlas targetAtlas arrow backward leftInverse)
 
@@ -87,24 +106,25 @@ chartOrdered sourceAtlas targetAtlas arrow backward leftInverse =
            && TransposalOwnedBy (atlasWitness sourceAtlas) (atlasTransversalTransposal arrow)}
       -> backward:ChartMapBackward sa ss sd sourceAtlas
       -> leftInverse:ChartMapLeftInverse sa ss sd sourceAtlas backward
-      -> source:{TransposalElementData (ConstructedAtlasScope ChartedDatum sa ss sd) ss (ChartedDatum sa ss sd) |
-           transposalElementValid (chartAtlas sourceAtlas) source}
+      -> source:{OwnedTransposalElement (ConstructedAtlasScope ChartedDatum sa ss sd) ss (ChartedDatum sa ss sd) |
+           ownedTransposalElementOwner source == atlasOwner (chartAtlas sourceAtlas)}
       -> {chartObjectPreimage sourceAtlas
             (atlasTransversalTransposal arrow) targetAtlas
             (mapAtlasObjectHom (atlasWitness (chartAtlas sourceAtlas))
-              (chartHom sourceAtlas targetAtlas arrow backward leftInverse) source)
-           == Just source} @-}
+              (chartHom sourceAtlas targetAtlas arrow backward leftInverse) (ownedTransposalElementRaw source))
+           == Just (ownedTransposalElementRaw source)} @-}
 chartHomObjectLeftInverse :: Atlas sa ss sd so sf -> Atlas ta ts td to tf
   -> AtlasTransversal (AtlasObject sa ss sd) (AtlasObject ta ts td)
   -> (forall cell. PageElement ss cell -> sd cell -> Maybe (ChartedDatum sa ss sd cell))
   -> (forall cell. PageElement ss cell -> ChartedDatum sa ss sd cell -> ())
-  -> TransposalElementData (ConstructedAtlasScope ChartedDatum sa ss sd) ss (ChartedDatum sa ss sd)
+  -> OwnedTransposalElement (ConstructedAtlasScope ChartedDatum sa ss sd) ss (ChartedDatum sa ss sd)
   -> ()
 chartHomObjectLeftInverse sourceAtlas targetAtlas arrow backward leftInverse source =
   let witness = atlasWitness sourceAtlas
       native = atlasTransversalTransposal arrow
-  in atlasTransversalHomOwned witness arrow `seq`
+  in ownedTransposalElementValidAt (chartAtlas sourceAtlas) source `seq`
+     atlasTransversalHomOwned witness arrow `seq`
      materializeAtlasObjectHom witness (atlasTransversalHom arrow) `seq`
      atlasTransposalTargetWitness witness native `seq`
-     chartHomObjectRelabel sourceAtlas targetAtlas arrow backward leftInverse source `seq`
+     chartHomObjectRelabel sourceAtlas targetAtlas arrow backward leftInverse (ownedTransposalElementRaw source) `seq`
      chartObjectLeftInverse sourceAtlas native targetAtlas source

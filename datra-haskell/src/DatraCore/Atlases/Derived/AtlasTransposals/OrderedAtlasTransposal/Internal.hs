@@ -45,6 +45,8 @@ import Atlas.Materialization (homTargetOwner)
 import Atlas.Materialization.Composition
   ( symbolicAtlasIdentityLeft, symbolicAtlasIdentityRight, symbolicHomAssociativity )
 import Atlas.Witness (atlasWitnessOwner, atlasWitnessElementValid)
+import AtlasTransposal.Element.Ownership
+  (OwnedAtlasTransposalElement, ownedTransposalElementOwner, ownedTransposalElementRaw)
 import AtlasTransposal
   ( AtlasTransposal
   , AtlasTransposalElement
@@ -497,13 +499,16 @@ orderedAtlasTransposalPreimage ordered target =
   atlasTransposalPreimage (orderedAtlasTransposalTransposal ordered) target
 
 -- | Invoke the inherited left-inverse certificate.
-{-@ orderedAtlasTransposalLeftInverse :: ordered:OrderedAtlasTransposal source target
-      -> source:AtlasTransposalElement source
-      -> {atlasTransposalPathValid (orderedAtlasTransposalTransposal ordered) source
-           => orderedAtlasTransposalPreimage ordered (mapOrderedAtlasTransposalObject ordered source) == Just source} @-}
+{-@ orderedAtlasTransposalLeftInverse :: ordered:{OrderedAtlasTransposal source target |
+           atlasTransposalOwnersCompatible (orderedAtlasTransposalTransposal ordered)}
+      -> source:{OwnedAtlasTransposalElement source |
+           atlasTransposalSourceOwner (orderedAtlasTransposalTransposal ordered) == Nothing
+           || atlasTransposalSourceOwner (orderedAtlasTransposalTransposal ordered) == Just (ownedTransposalElementOwner source)}
+      -> {orderedAtlasTransposalPreimage ordered (mapOrderedAtlasTransposalObject ordered (ownedTransposalElementRaw source))
+           == Just (ownedTransposalElementRaw source)} @-}
 orderedAtlasTransposalLeftInverse
   :: OrderedAtlasTransposal source target
-  -> AtlasTransposalElement source
+  -> OwnedAtlasTransposalElement source
   -> ()
 orderedAtlasTransposalLeftInverse ordered source =
   atlasTransposalLeftInverse (orderedAtlasTransposalTransposal ordered) source

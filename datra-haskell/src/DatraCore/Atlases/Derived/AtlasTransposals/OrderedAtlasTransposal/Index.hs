@@ -23,6 +23,7 @@ import AtlasTransposal
   ( atlasTransposalHom, atlasTransposalSourceOwner, atlasTransposalTargetOwner
   , atlasTransposalTargetWitness, atlasTransposalSourceValid, atlasTransposalPathValid, atlasTransposalPreimage
   , atlasTransposalElementLT, mapAtlasTransposalObject )
+import AtlasTransposal.Element.Ownership (OwnedTransposalElement)
 import AtlasTransposal.Element
   ( AtlasTransposalElement, TransposalElementData, transposalElementValid, transposalWitnessElementValid )
 import AtlasTransposal.Objects (mapAtlasHomObject)
@@ -75,10 +76,12 @@ indexedHomOrder sourceOwner hom preserves left right =
            SymbolicHomOwned (atlasWitness sourceOwner) hom
            && homTargetOwner (atlasWitness sourceOwner) hom == atlasOwner targetOwner}
       -> backward:ObjectPreimage sa ss sd ta ts td sourceOwner targetOwner
+      -> ownedForward:ObjectOwnedMap sa ss sd ta ts td sourceOwner targetOwner hom
+      -> ownedBackward:ObjectOwnedPreimage sa ss sd ta ts td sourceOwner targetOwner backward
       -> leftInverse:ObjectLeftInverse sa ss sd ta ts td sourceOwner hom backward
       -> preserves:ObjectOrder sa ss sd ta ts td sourceOwner hom
       -> {result:OrderedAtlasTransposal (AtlasObject sa ss sd) (AtlasObject ta ts td) |
-           orderedAtlasTransposalTransposal result == atlasObjectTransposal sourceOwner targetOwner hom backward leftInverse
+           orderedAtlasTransposalTransposal result == atlasObjectTransposal sourceOwner targetOwner hom backward ownedForward ownedBackward leftInverse
            && TransposalOwnedBy (atlasWitness sourceOwner) (orderedAtlasTransposalTransposal result)
            && atlasTransposalHom (orderedAtlasTransposalTransposal result) == hom
            && atlasTransposalSourceOwner (orderedAtlasTransposalTransposal result) == Just (atlasOwner sourceOwner)
@@ -90,10 +93,12 @@ indexedHomOrder sourceOwner hom preserves left right =
 orderedAtlasObjectTransposal :: Atlas sa ss sd so sf -> Atlas ta ts td to tf
   -> AtlasHom (AtlasObject sa ss sd) (AtlasObject ta ts td)
   -> (TransposalElementData ta ts td -> Maybe (TransposalElementData sa ss sd))
-  -> (TransposalElementData sa ss sd -> ())
+  -> (OwnedTransposalElement sa ss sd -> OwnedTransposalElement ta ts td)
+  -> (OwnedTransposalElement ta ts td -> Maybe (OwnedTransposalElement sa ss sd))
+  -> (OwnedTransposalElement sa ss sd -> ())
   -> (TransposalElementData sa ss sd -> TransposalElementData sa ss sd -> ())
   -> OrderedAtlasTransposal (AtlasObject sa ss sd) (AtlasObject ta ts td)
-orderedAtlasObjectTransposal sourceOwner targetOwner hom backward leftInverse preserves =
+orderedAtlasObjectTransposal sourceOwner targetOwner hom backward ownedForward ownedBackward leftInverse preserves =
   materializeAtlasHom (atlasWitness sourceOwner) hom `seq`
-  orderedAtlasTransposal (atlasObjectTransposal sourceOwner targetOwner hom backward leftInverse)
+  orderedAtlasTransposal (atlasObjectTransposal sourceOwner targetOwner hom backward ownedForward ownedBackward leftInverse)
     (indexedHomOrder sourceOwner hom preserves)

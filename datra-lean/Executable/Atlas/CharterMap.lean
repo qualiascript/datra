@@ -730,12 +730,16 @@ theorem cachedObjectPreimage_some {X Y : Atlas} (arrow : Atlas.OwnedTransposalSy
 
 -- ALIGN: CHARTER-MAP-OBJECT-LEFT-INVERSE.
 theorem cachedObjectLeftInverse {X Y : Atlas} (arrow : Atlas.OwnedTransposalSyntax.Syntax X Y)
-    (source : Atlas.TransposalElementData (cachedAtlas X))
-    (valid : Atlas.TransposalElementData.valid (cachedAtlas X) source) :
+    (owning : Atlas.OwnedTransposalElement (cachedAtlas X)) :
+    let source := owning.raw
     cachedObjectPreimage arrow
       (Atlas.TransposalElementData.relabel (X := Y) (Y := cachedAtlas Y) rfl
         (Atlas.OwnedTransposalSyntax.mapObject arrow
           (Atlas.TransposalElementData.relabel (X := cachedAtlas X) (Y := X) rfl source))) = some source := by
+  dsimp only
+  let source := owning.raw
+  have valid := owning.raw_valid
+  let originalOwned := Atlas.OwnedTransposalElement.relabel (X := cachedAtlas X) (Y := X) rfl owning
   let original := Atlas.TransposalElementData.relabel (X := cachedAtlas X) (Y := X) rfl source
   have originalValid := (Atlas.TransposalElementData.relabel_valid
     (X := cachedAtlas X) (Y := X) rfl source valid).1
@@ -747,7 +751,8 @@ theorem cachedObjectLeftInverse {X Y : Atlas} (arrow : Atlas.OwnedTransposalSynt
         (Atlas.TransposalElementData.relabel (X := Y) (Y := cachedAtlas Y) rfl
           (Atlas.OwnedTransposalSyntax.mapObject arrow original))) = some original := by
     rw [targetRoundTrip]
-    exact Atlas.OwnedTransposalSyntax.leftInverse arrow original originalValid
+    simpa only [originalOwned, Atlas.OwnedTransposalElement.relabel_raw] using
+      Atlas.OwnedTransposalSyntax.leftInverse arrow originalOwned
   rw [cachedObjectPreimage_some arrow _ original found]
   exact congrArg some (Atlas.TransposalElementData.relabel_roundTrip
     (X := cachedAtlas X) (Y := X) rfl source valid)
@@ -778,8 +783,8 @@ theorem cachedHom_objectLeftInverse {X Y : Atlas} (arrow : Atlas.Transversal X Y
     apply Atlas.TransposalElementData.source_injective
     exact (Atlas.TransposalElementData.relabel_valid rfl _
       (Atlas.TransposalElementData.ofElement_valid source)).2
-  simpa only [original] using cachedObjectLeftInverse native
-    (Atlas.TransposalElementData.ofElement source) (Atlas.TransposalElementData.ofElement_valid source)
+  simpa only [Atlas.OwnedTransposalElement.ofElement_raw, original] using cachedObjectLeftInverse native
+    (Atlas.OwnedTransposalElement.ofElement source)
 
 /-- The actual raw Hom evaluator is retained, including outside the owning
 domain. Its checked relabel equation is used only on owning inputs. -/
@@ -798,9 +803,23 @@ def cachedObjectAction {X Y : Atlas} (native : Atlas.OwnedTransposalSyntax.Synta
       (Atlas.OwnedTransposalSyntax.map_valid native _
         (Atlas.TransposalElementData.relabel_valid rfl source valid).1)).1
   preimage_valid := cachedObjectPreimage_valid native
-  leftInverse source valid := by
-    rw [forwardMatches source valid]
-    exact cachedObjectLeftInverse native source valid
+  mapOwned source := Atlas.OwnedTransposalElement.relabel (X := Y) (Y := cachedAtlas Y) rfl
+    (Atlas.OwnedTransposalSyntax.mapOwned native (Atlas.OwnedTransposalElement.relabel (X := cachedAtlas X) (Y := X) rfl source))
+  preimageOwned target :=
+    (Atlas.OwnedTransposalSyntax.preimageOwned native (Atlas.OwnedTransposalElement.relabel (X := cachedAtlas Y) (Y := Y) rfl target)).map
+      (Atlas.OwnedTransposalElement.relabel (X := X) (Y := cachedAtlas X) rfl)
+  mapOwned_raw source := by
+    rw [Atlas.OwnedTransposalElement.relabel_raw, Atlas.OwnedTransposalSyntax.mapOwned_raw,
+      Atlas.OwnedTransposalElement.relabel_raw, forwardMatches source.raw source.raw_valid]
+  preimageOwned_raw target := by
+    simpa only [Option.map_map, Function.comp_def, Atlas.OwnedTransposalElement.relabel_raw,
+      cachedObjectPreimage] using
+      congrArg (Option.map (Atlas.TransposalElementData.relabel (X := X) (Y := cachedAtlas X) rfl))
+        (Atlas.OwnedTransposalSyntax.preimageOwned_raw native
+          (Atlas.OwnedTransposalElement.relabel (X := cachedAtlas Y) (Y := Y) rfl target))
+  leftInverse source := by
+    rw [forwardMatches source.raw source.raw_valid]
+    exact cachedObjectLeftInverse native source
 
 theorem cachedObjectAction_order {X Y : Atlas} (native : Atlas.OwnedTransposalSyntax.Syntax X Y)
     (nativeOrder : ∀ left right, Atlas.TransposalElementData.valid X left →

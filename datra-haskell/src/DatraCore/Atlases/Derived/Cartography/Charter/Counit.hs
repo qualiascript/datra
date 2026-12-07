@@ -37,6 +37,9 @@ import AtlasCoveredPageElement (CoverageWitness, coverageWitnessCovers, coverage
 import Atlas.Morphism.Data (mapAtlasMorphismActionData)
 import Atlas.Witness (AtlasObjectAtlasScope, AtlasObjectPaginationScope, AtlasObjectCellData, AtlasWitness, atlasWitnessOwner, atlasWitnessElementValid)
 import Atlas.Morphism.Index (atlasObjectEquality, atlasMorphismActionFor)
+import AtlasTransposal.Element.Ownership
+  (OwnedTransposalElement, ownedTransposalElementOwner, ownedTransposalElementRaw, ownedTransposalElementValidAt)
+import AtlasTransposal.Element.Reindex (relabelOwnedTransposalElement)
 import AtlasTransposal.Element
   ( TransposalElementData, transposalElementValid, transposalElementSource
   , transposalElementAt, withTransposalElementOf, transposalElementsEqual )
@@ -472,7 +475,22 @@ chartCounitOrderedAction :: Atlas a s d o f
        (ConstructedAtlasScope ChartedDatum a s d) a s s (ChartedDatum a s d) d o f o f
 chartCounitOrderedAction owner backward leftInverse =
   orderedMorphismAction (chartCounitAction owner backward leftInverse) (chartCounitPreimage owner)
-    (chartCounitObjectLeftInverse owner backward leftInverse) (chartCounitPreservesOrder owner backward leftInverse)
+    (\source ->
+      let raw = ownedTransposalElementRaw source
+          target = relabelOwnedTransposalElement (chartAtlas owner) owner source
+      in ownedTransposalElementValidAt (chartAtlas owner) source `seq`
+         chartCounitObjectSource owner backward leftInverse raw `seq`
+         transposalElementsEqual (ownedTransposalElementRaw target)
+           (mapTransposalMorphismElement (chartCounitAction owner backward leftInverse) raw) `seq` target)
+    (\target ->
+      let source = relabelOwnedTransposalElement owner (chartAtlas owner) target
+      in ownedTransposalElementValidAt owner target `seq`
+         case chartCounitPreimage owner (ownedTransposalElementRaw target) of
+           Nothing -> Just source
+           Just original -> transposalElementsEqual (ownedTransposalElementRaw source) original `seq` Just source)
+    (\source -> ownedTransposalElementValidAt (chartAtlas owner) source `seq`
+      chartCounitObjectLeftInverse owner backward leftInverse (ownedTransposalElementRaw source))
+    (chartCounitPreservesOrder owner backward leftInverse)
 
 {-@ opaque-reflect orderedAtlasTransposalFromAction @-}
 {-@ opaque-reflect atlasWitness @-}

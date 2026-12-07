@@ -51,6 +51,8 @@ module StableAtlasTransversal.Internal
   , stableOriginPreserved
   ) where
 
+import AtlasTransposal.Element.Ownership
+  (OwnedAtlasTransposalElement, ownedTransposalElementOwner, ownedTransposalElementRaw)
 import Atlas
   ( Atlas
   , AtlasHom
@@ -887,9 +889,14 @@ nativeIdentityRight lower second identity source target =
     Nothing -> ()
     Just value -> stableIdentityActions lower identity value value
 
+{-@ stableAtlasTransversalLeftInverse :: arrow:{StableAtlasTransversal source target | TransposalCompatible (atlasTransversalTransposal (stableAtlasTransversalTransversal arrow))}
+      -> source:{OwnedAtlasTransposalElement source |
+           atlasTransposalSourceOwner (atlasTransversalTransposal (stableAtlasTransversalTransversal arrow)) == Nothing
+           || atlasTransposalSourceOwner (atlasTransversalTransposal (stableAtlasTransversalTransversal arrow)) == Just (ownedTransposalElementOwner source)}
+      -> {stableAtlasTransversalPreimage arrow (mapStableAtlasTransversalObject arrow (ownedTransposalElementRaw source)) == Just (ownedTransposalElementRaw source)} @-}
 stableAtlasTransversalLeftInverse
   :: StableAtlasTransversal source target
-  -> AtlasTransposalElement source
+  -> OwnedAtlasTransposalElement source
   -> ()
 stableAtlasTransversalLeftInverse stable =
   atlasTransversalLeftInverse (stableAtlasTransversalTransversal stable)

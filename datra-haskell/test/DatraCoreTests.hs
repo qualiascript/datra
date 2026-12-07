@@ -21,9 +21,11 @@ import AtlasCoveredPageElement
 import AtlasMap
 import AtlasMerge
 import AtlasSequence
+import qualified MapOperators.ConcatOperator as ConcatOperator
 import AtlasTransposal
 import qualified AtlasTransposal.Action as TransposalAction
 import qualified AtlasTransposal.Element as TransposalElement
+import qualified AtlasTransposal.Element.Reindex as TransposalReindex
 import qualified AtlasTransposal.Element.Ownership as OwnedTransposal
 import qualified DomanialInclusion.Preimage as DomanialPreimage
 import AtlasTransversal
@@ -124,6 +126,7 @@ testTree =
         , testCase "atlas sequence merge origin ranks" testAtlasSequenceOriginRanks
         , testCase "atlas sequence transfinite pages" testAtlasSequenceTransfinitePages
         , testCase "atlas sequence unequal member depths" testAtlasSequenceUnequalDepths
+        , testCase "concatenation owning transposal" testConcatOwningTransposal
         , testCase "atlas confederation" testAtlasConfederation
         , testCase "atlas federation" testAtlasFederation
         , testCase "atlas map" testAtlasMap
@@ -1710,6 +1713,8 @@ testAtlas =
                                       (atlasTransposalElement
                                         valueWitness
                                         targetOccurrence))
+                              (TransposalReindex.relabelOwnedTransposalElement valueAtlas targetAtlas)
+                              (Just . TransposalReindex.relabelOwnedTransposalElement targetAtlas valueAtlas)
                               (const ())
                           includedIdentityTransposal =
                             Category.id Category.. valueTransposal
@@ -1734,9 +1739,9 @@ testAtlas =
                             mapAtlasTransposalObject
                               includedIdentityTransposal
                               sourceElement
-                      atlasTransposalLeftInverse
-                        includedIdentityTransposal
-                        sourceElement `seq` pure ()
+                      OwnedPageElement.withOriginPageElement (atlasPageElements valueAtlas) $ \owned ->
+                        atlasTransposalLeftInverse includedIdentityTransposal
+                          (OwnedTransposal.ownedTransposalElementAt valueAtlas owned) `seq` pure ()
                       assert
                         "atlas transposals retain a left inverse under identity"
                         ( atlasTransposalPreimage
@@ -2769,7 +2774,7 @@ testAtlasMap =
                   mapWitness
                   identityAtlasHom
                   Just
-                  (const ())
+                  id Just (const ())
               ordered = orderedAtlasTransposal transposal (\_ _ -> ())
               transversal =
                 atlasTransversal
@@ -3208,7 +3213,7 @@ testCharter =
                 atlasCoverageWitness
                   valueAtlas extent extentDatum extent extentDatum ()
             transposal =
-              atlasTransposal witness identityAtlasHom Just (const ())
+              atlasTransposal witness identityAtlasHom Just id Just (const ())
             ordered = orderedAtlasTransposal transposal (\_ _ -> ())
             transversal =
               atlasTransversal
@@ -3289,6 +3294,24 @@ testCharter =
                               && pageElementPosition actual == pageElementPosition original
                               && RawPageElement.pageElementTrace actual == RawPageElement.pageElementTrace original
                               && RawPageElement.pageElementCell actual == RawPageElement.pageElementCell original)
+              OwnedPageElement.withOriginPageElement (atlasPageElements valueAtlas) $ \originOwned -> do
+                let owning = OwnedTransposal.ownedTransposalElementAt valueAtlas originOwned
+                    unitImage = mapOwnedAtlasTransposalObject rawUnit owning
+                    mappedArrow = atlasTransversalMapTransposal mapped
+                    mappedImage = mapOwnedAtlasTransposalObject mappedArrow unitImage
+                    composite = composeAtlasTransposals rawCounit
+                      (composeAtlasTransposals mappedArrow rawUnit)
+                    compositeImage = mapOwnedAtlasTransposalObject composite owning
+                    erasure = fmap OwnedTransposal.ownedTransposalElementRaw
+                assert "the owning unit inverse retains the complete original occurrence"
+                  (erasure (ownedAtlasTransposalPreimage rawUnit unitImage)
+                    == Just (OwnedTransposal.ownedTransposalElementRaw owning))
+                assert "the owning charted map inverse retains its actual chart source"
+                  (erasure (ownedAtlasTransposalPreimage mappedArrow mappedImage)
+                    == Just (OwnedTransposal.ownedTransposalElementRaw unitImage))
+                assert "the owning Charter composite recovers the original occurrence"
+                  (erasure (ownedAtlasTransposalPreimage composite compositeImage)
+                    == Just (OwnedTransposal.ownedTransposalElementRaw owning))
               checkSourceInverse (atlasTransposalPreimage rawUnit)
                 "the unit object inverse recovers the complete valid occurrence" unitTarget unitSource
               assert "the unit raw inverse regression uses an invalid target"
@@ -3302,7 +3325,7 @@ testCharter =
                 "the composed lift retains a successful off-domain inverse" outsideTarget outside
               let rejectingNative = atlasTransposal witness identityAtlasHom
                     (\element -> if atlasTransposalElementValid witness element then Just element else Nothing)
-                    (const ())
+                    id Just (const ())
                   rejectingOrdered = orderedAtlasTransposal rejectingNative (\_ _ -> ())
                   rejectingArrow = atlasTransversal valueAtlas valueAtlas rejectingOrdered
                     atlasCoveredPageElementWitness
@@ -3529,7 +3552,9 @@ testCharterMapUncoveredInverse =
             hom = composeAtlasHoms identityAtlasHom (composeAtlasHoms rawHom identityAtlasHom)
             transposal = atlasTransposal sourceWitness hom
               (\element -> withAtlasTransposalElement element $ \occurrence ->
-                Just (atlasTransposalElement sourceWitness occurrence)) (const ())
+                Just (atlasTransposalElement sourceWitness occurrence))
+              (TransposalReindex.relabelOwnedTransposalElement sourceAtlas targetAtlas)
+              (Just . TransposalReindex.relabelOwnedTransposalElement targetAtlas sourceAtlas) (const ())
             ordered = orderedAtlasTransposal transposal (\_ _ -> ())
             transversal = atlasTransversal sourceAtlas targetAtlas ordered $ \covered ->
               withTransversalImage sourceAtlas ordered covered (wideCoverageWitness targetAtlas)
@@ -3576,9 +3601,13 @@ testCharterMapUncoveredInverse =
                     atlasTransversalMapPreservesOrder mapped leftElement rightElement `seq`
                       assert "the assembled charted map preserves order after padding normalization"
                         (atlasTransposalElementLT mappedLeft mappedRight)
-                    atlasTransversalMapLeftInverse mapped rightElement `seq`
-                      checkObjectInverse "the charted object inverse recovers the normalized padded source"
-                        mappedRight rightElement
+                    case OwnedPageElement.withIndexedPageElement (atlasPageElements sourceAtlas) 5 (finiteOrdinal 1)
+                      (\_ owning -> atlasTransversalMapLeftInverse mapped
+                        (OwnedTransposal.ownedTransposalElementAt (chartAtlas sourceAtlas) owning)) of
+                      Nothing -> fail "missing ordered source occurrences for the charted map"
+                      Just law -> law `seq`
+                        checkObjectInverse "the charted object inverse recovers the normalized padded source"
+                          mappedRight rightElement
                 _ -> fail "missing ordered source occurrences for the charted map"
               let target = ownedInsertionTarget imagePacket
                   component = ownedInsertionMapping imagePacket
@@ -3780,6 +3809,13 @@ testTransposalActionWitnessComposition =
                 in (RawPageElement.somePageElementPage source,
                     RawPageElement.somePageElementPosition source,
                     RawPageElement.somePageElementTrace source)
+          OwnedPageElement.withOriginPageElement (atlasPageElements firstOwner) $ \originOwned -> do
+            let owning = OwnedTransposal.ownedTransposalElementAt firstOwner originOwned
+                image = TransposalAction.mapOwnedTransposalAction composed owning
+                recovered = TransposalAction.ownedTransposalActionPreimage composed image
+            assert "owning composition retains the complete source across witness eliminations"
+              (fmap OwnedTransposal.ownedTransposalElementRaw recovered
+                == Just (OwnedTransposal.ownedTransposalElementRaw owning))
           assert "the origin belongs to the witnessed owner" (atlasTransposalElementValid witness valid)
           assert "the raw regression input is outside the witnessed domain"
             (not (atlasTransposalElementValid witness outside))
@@ -3802,7 +3838,7 @@ testTransposalTargetWitness =
           outside = atlasTransposalElement witness
             (RawPageElement.PageElement 0 (finiteOrdinal 100) [finiteOrdinal 100]
               (RawPageElement.pageElementCell origin))
-          primitive = atlasTransposal witness identityAtlasHom Just (const ())
+          primitive = atlasTransposal witness identityAtlasHom Just id Just (const ())
           identity = identityAtlasTransposal `asTypeOf` primitive
           identityTree = composeAtlasTransposals identity (composeAtlasTransposals identity identity)
           nested = composeAtlasTransposals
@@ -3851,7 +3887,7 @@ testOrderedAtlasTransposal =
                         witness
                         identityAtlasHom
                         Just
-                        (const ())
+                        id Just (const ())
                     ordered =
                       orderedAtlasTransposal transposal (\_ _ -> ())
                     composed = ordered Category.. ordered
@@ -3914,7 +3950,7 @@ testAtlasTransversal =
                         witness
                         identityAtlasHom
                         (\element -> if atlasTransposalElementValid witness element then Just element else Nothing)
-                        (const ())
+                        id Just (const ())
                     ordered =
                       orderedAtlasTransposal transposal (\_ _ -> ())
                     transversal =
@@ -4042,7 +4078,7 @@ testStableAtlasTransversal =
               transposal =
                 atlasTransposal witness identityAtlasHom
                   (\element -> if atlasTransposalElementValid witness element then Just element else Nothing)
-                  (const ())
+                  id Just (const ())
               ordered = orderedAtlasTransposal transposal (\_ _ -> ())
               transversal =
                 atlasTransversal
@@ -4150,7 +4186,7 @@ testCoalition =
       testAtlasDisjointLaw $ \(valueAtlas :: Atlas a s d o f) ->
         let witness = atlasWitness valueAtlas
             transposal =
-              atlasTransposal witness identityAtlasHom Just (const ())
+              atlasTransposal witness identityAtlasHom Just id Just (const ())
             ordered = orderedAtlasTransposal transposal (\_ _ -> ())
             transversal =
               atlasTransversal
@@ -4174,7 +4210,7 @@ testCoalition =
               atlasTransposal
                 witness
                 (atlasHomFor AtlasObjectEquality AtlasObjectEquality (atlasMorphism doublingAction))
-                Just
+                Just id Just
                 (const ())
             doublingOrdered = orderedAtlasTransposal doublingTransposal (\_ _ -> ())
             doublingTransversal =
@@ -4431,3 +4467,40 @@ testDomanialInclusion =
                     domanialInclusionFunctorIdentity sourceDatum `seq`
                       domanialInclusionFunctorComposition
                         twice successor sourceDatum `seq` pure ()
+
+-- A two-page collapse must restore the full native trace of a deeper target.
+testConcatOwningTransposal :: IO ()
+testConcatOwningTransposal =
+  pagination threePageFolio $ \pages ->
+    atlas pages (atlasDataAction (paginationPageElements pages) testAtlasDataAt testAtlasMapData)
+      testAtlasIdentityLaw testAtlasCompositionLaw testAtlasCoherenceLaw testAtlasDisjointLaw $ \owner -> do
+        let family = singletonAtlasConfederation owner
+            value = ConcatOperator.concatValue @TestRestrictedDataValues @TestRestrictedDataValues
+              family family (TestRestrictedDataValue 1) (TestRestrictedDataValue 2)
+        ConcatOperator.withConcatOrderedTransposal value $ \sequenceOwner collapsed inclusion -> do
+          assert "the concat regression has a sequential presentation deeper than its collapse"
+            (atlasCardinality sequenceOwner > atlasCardinality collapsed)
+          let native = orderedAtlasTransposalTransposal inclusion
+              checkPage page = case OwnedPageElement.withIndexedPageElement
+                (atlasPageElements collapsed) page (finiteOrdinal 0) (\_ occurrence -> do
+                  let source = OwnedTransposal.ownedTransposalElementAt collapsed occurrence
+                      rawSource = OwnedTransposal.ownedTransposalElementRaw source
+                      rawTarget = mapAtlasTransposalObject native rawSource
+                      target = mapOwnedAtlasTransposalObject native source
+                  assert "concat maps an owning source into the actual sequential domain"
+                    (atlasTransposalElementValid (atlasWitness sequenceOwner) rawTarget)
+                  assert "concat owning mapping erases to its complete native raw image"
+                    (OwnedTransposal.ownedTransposalElementRaw target == rawTarget)
+                  assert "concat owning inversion recovers the complete collapsed occurrence"
+                    (fmap OwnedTransposal.ownedTransposalElementRaw
+                      (ownedAtlasTransposalPreimage native target) == Just rawSource)
+                  withAtlasTransposalElement rawTarget $ \targetOccurrence -> do
+                    let outside = atlasTransposalElement (atlasWitness sequenceOwner)
+                          (RawPageElement.PageElement (pageElementPage targetOccurrence)
+                            (pageElementPosition targetOccurrence) [] (RawPageElement.pageElementCell targetOccurrence))
+                    assert "concat retains successful inverse lookup on an off-domain trace"
+                      (not (atlasTransposalElementValid (atlasWitness sequenceOwner) outside)
+                        && atlasTransposalPreimage native outside == Just rawSource)) of
+                Nothing -> fail "missing concat source occurrence"
+                Just action -> action
+          mapM_ checkPage [0, 1]

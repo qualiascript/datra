@@ -4748,6 +4748,7 @@ ORDERED_TRANSPOSAL_PUBLIC_SOURCE = r"""
 {-@ LIQUID "--ple" @-}
 {-@ LIQUID "--higherorder" @-}
 module OrderedTransposalPublicGuard where
+import AtlasTransposal.Element.Ownership
 import Atlas (AtlasWitness)
 import AtlasTransposal
 import OrderedAtlasTransposal
@@ -4780,11 +4781,19 @@ observedOrderConstructor :: AtlasWitness source -> AtlasTransposal source target
   -> (AtlasTransposalElement source -> AtlasTransposalElement source -> ()) -> OrderedAtlasTransposal source target
 observedOrderConstructor _ = orderedAtlasTransposal
 
-{-@ observedOrderInverse :: ordered:OrderedAtlasTransposal source target
-      -> source:{AtlasTransposalElement source | atlasTransposalPathValid (orderedAtlasTransposalTransposal ordered) source}
-      -> {orderedAtlasTransposalPreimage ordered (mapOrderedAtlasTransposalObject ordered source) == Just source} @-}
-observedOrderInverse :: OrderedAtlasTransposal source target -> AtlasTransposalElement source -> ()
+{-@ observedOrderInverse :: ordered:{OrderedAtlasTransposal source target |
+           atlasTransposalOwnersCompatible (orderedAtlasTransposalTransposal ordered)}
+      -> source:{OwnedAtlasTransposalElement source |
+           atlasTransposalSourceOwner (orderedAtlasTransposalTransposal ordered) == Nothing
+           || atlasTransposalSourceOwner (orderedAtlasTransposalTransposal ordered) == Just (ownedTransposalElementOwner source)}
+      -> {orderedAtlasTransposalPreimage ordered (mapOrderedAtlasTransposalObject ordered (ownedTransposalElementRaw source))
+           == Just (ownedTransposalElementRaw source)} @-}
+observedOrderInverse
+  :: OrderedAtlasTransposal source target
+  -> OwnedAtlasTransposalElement source
+  -> ()
 observedOrderInverse = orderedAtlasTransposalLeftInverse
+
 
 {-@ observedOwnedComposition :: witness:AtlasWitness source
       -> first:{OrderedAtlasTransposal source middle | TransposalOwnedBy witness (orderedAtlasTransposalTransposal first)}
@@ -4869,8 +4878,8 @@ ORDERED_TRANSPOSAL_PUBLIC_GUARDS = {
         "observedOwnedOrder", "atlasTransposalElementValid witness right"),
     "ordered transposal owning proof requires source order": ordered_transposal_guard(
         "observedOwnedOrder", "atlasTransposalElementLT left right"),
-    "ordered transposal inverse requires path acceptance": ordered_transposal_guard(
-        "observedOrderInverse", "atlasTransposalPathValid (orderedAtlasTransposalTransposal ordered) source"),
+    "ordered transposal inverse requires compatible owners": ordered_transposal_guard(
+        "observedOrderInverse", "atlasTransposalOwnersCompatible (orderedAtlasTransposalTransposal ordered)"),
     "ordered transposal owning proof cannot prove false": ordered_transposal_guard(
         "observedOwnedOrder", "atlasTransposalElementLT (mapOrderedAtlasTransposalObject ordered left) (mapOrderedAtlasTransposalObject ordered right)", "False"),
 }
@@ -4884,6 +4893,7 @@ TRANSPOSAL_ACTION_CONSTRUCTION_SOURCE = r"""
 {-@ LIQUID "--ple" @-}
 {-@ LIQUID "--higherorder" @-}
 module TransposalActionConstructionGuard where
+import AtlasTransposal.Element.Ownership
 import Atlas (AtlasWitness, AtlasMorphismAction, AtlasObjectAtlasScope, AtlasObjectPaginationScope,
   AtlasObjectCellData, atlasMorphismSource, atlasMorphismTarget, atlasMorphism)
 import Atlas.Witness (atlasOwner, atlasWitnessOwner)
@@ -4900,8 +4910,20 @@ import AtlasTransposal.Action (mapTransposalMorphismElement)
            -> Maybe ({source:AtlasTransposalElement source |
                 transposalElementValid (atlasMorphismTarget action) target
                   => transposalElementValid (atlasMorphismSource action) source}))
-      -> (source:{AtlasTransposalElement source | transposalElementValid (atlasMorphismSource action) source}
-           -> {backward (mapTransposalMorphismElement action source) == Just source})
+      -> ownedForward:(source:{OwnedAtlasTransposalElement source |
+             ownedTransposalElementOwner source == atlasOwner (atlasMorphismSource action)}
+           -> {target:OwnedAtlasTransposalElement target |
+                ownedTransposalElementOwner target == atlasOwner (atlasMorphismTarget action)
+                && ownedTransposalElementRaw target == mapTransposalMorphismElement action (ownedTransposalElementRaw source)})
+      -> ownedBackward:(target:{OwnedAtlasTransposalElement target |
+             ownedTransposalElementOwner target == atlasOwner (atlasMorphismTarget action)}
+           -> {result:Maybe ({source:OwnedAtlasTransposalElement source |
+                ownedTransposalElementOwner source == atlasOwner (atlasMorphismSource action)}) |
+                ownedTransposalPreimageRaw result == backward (ownedTransposalElementRaw target)})
+      -> (source:{OwnedAtlasTransposalElement source |
+             ownedTransposalElementOwner source == atlasOwner (atlasMorphismSource action)}
+           -> {backward (mapTransposalMorphismElement action (ownedTransposalElementRaw source))
+                == Just (ownedTransposalElementRaw source)})
       -> {result:AtlasTransposal source target |
            TransposalCompatible result
            && symbolicHomPrimitiveMorphism (atlasTransposalHom result) == Just (atlasMorphism action)
@@ -4916,7 +4938,9 @@ observedActionConstruction :: AtlasWitness source -> AtlasWitness target
        (AtlasObjectPaginationScope source) (AtlasObjectPaginationScope target)
        (AtlasObjectCellData source) (AtlasObjectCellData target) so sf to tf
   -> (AtlasTransposalElement target -> Maybe (AtlasTransposalElement source))
-  -> (AtlasTransposalElement source -> ())
+  -> (OwnedAtlasTransposalElement source -> OwnedAtlasTransposalElement target)
+  -> (OwnedAtlasTransposalElement target -> Maybe (OwnedAtlasTransposalElement source))
+  -> (OwnedAtlasTransposalElement source -> ())
   -> AtlasTransposal source target
 observedActionConstruction = atlasTransposalFromAction
 
@@ -4930,8 +4954,20 @@ observedActionConstruction = atlasTransposalFromAction
            -> Maybe ({source:AtlasTransposalElement source |
                 transposalElementValid (atlasMorphismTarget action) target
                   => transposalElementValid (atlasMorphismSource action) source}))
-      -> (source:{AtlasTransposalElement source | transposalElementValid (atlasMorphismSource action) source}
-           -> {backward (mapTransposalMorphismElement action source) == Just source})
+      -> ownedForward:(source:{OwnedAtlasTransposalElement source |
+             ownedTransposalElementOwner source == atlasOwner (atlasMorphismSource action)}
+           -> {target:OwnedAtlasTransposalElement target |
+                ownedTransposalElementOwner target == atlasOwner (atlasMorphismTarget action)
+                && ownedTransposalElementRaw target == mapTransposalMorphismElement action (ownedTransposalElementRaw source)})
+      -> ownedBackward:(target:{OwnedAtlasTransposalElement target |
+             ownedTransposalElementOwner target == atlasOwner (atlasMorphismTarget action)}
+           -> {result:Maybe ({source:OwnedAtlasTransposalElement source |
+                ownedTransposalElementOwner source == atlasOwner (atlasMorphismSource action)}) |
+                ownedTransposalPreimageRaw result == backward (ownedTransposalElementRaw target)})
+      -> (source:{OwnedAtlasTransposalElement source |
+             ownedTransposalElementOwner source == atlasOwner (atlasMorphismSource action)}
+           -> {backward (mapTransposalMorphismElement action (ownedTransposalElementRaw source))
+                == Just (ownedTransposalElementRaw source)})
       -> {result:AtlasTransposal source target |
            TransposalOwnedBy sourceWitness result
            && atlasTransposalSourceOwner result == Just (atlasOwner (atlasMorphismSource action))
@@ -4945,7 +4981,9 @@ observedOwnedActionConstruction :: AtlasWitness source -> AtlasWitness target
        (AtlasObjectPaginationScope source) (AtlasObjectPaginationScope target)
        (AtlasObjectCellData source) (AtlasObjectCellData target) so sf to tf
   -> (AtlasTransposalElement target -> Maybe (AtlasTransposalElement source))
-  -> (AtlasTransposalElement source -> ())
+  -> (OwnedAtlasTransposalElement source -> OwnedAtlasTransposalElement target)
+  -> (OwnedAtlasTransposalElement target -> Maybe (OwnedAtlasTransposalElement source))
+  -> (OwnedAtlasTransposalElement source -> ())
   -> AtlasTransposal source target
 observedOwnedActionConstruction = atlasTransposalFromAction
 
@@ -4982,9 +5020,9 @@ _constructed_action_hom = (_constructed_action_hom[:_result_start]
 _constructed_action_hom = _constructed_action_hom.replace(
     "  -> AtlasTransposal source target\nobservedConstructedActionHom = atlasTransposalFromAction",
     "  -> AtlasTransposalElement source -> SomePageElement (AtlasObjectPaginationScope target)\n"
-    "observedConstructedActionHom sourceWitness targetWitness action backward leftInverse occurrence =\n"
+    "observedConstructedActionHom sourceWitness targetWitness action backward ownedForward ownedBackward leftInverse occurrence =\n"
     "  observedActionHom sourceWitness action\n"
-    "    (observedActionConstruction sourceWitness targetWitness action backward leftInverse) occurrence")
+    "    (observedActionConstruction sourceWitness targetWitness action backward ownedForward ownedBackward leftInverse) occurrence")
 TRANSPOSAL_ACTION_CONSTRUCTION_SOURCE += _constructed_action_hom
 
 
@@ -5027,7 +5065,7 @@ TRANSPOSAL_ACTION_CONSTRUCTION_GUARDS = {
         "atlasTransposalSourceValid result == transposalElementValid (atlasMorphismSource action)",
         "atlasTransposalSourceValid result /= transposalElementValid (atlasMorphismSource action)"),
     "materialized transposal requires its inverse law": transposal_action_construction_guard(
-        "{backward (mapTransposalMorphismElement action source) == Just source}", "()"),
+        "{backward (mapTransposalMorphismElement action (ownedTransposalElementRaw source))\n                == Just (ownedTransposalElementRaw source)}", "()"),
     "materialized transposal requires inverse membership": transposal_action_construction_guard(
         "transposalElementValid (atlasMorphismTarget action) target\n                  => transposalElementValid (atlasMorphismSource action) source",
         "True"),
@@ -5233,6 +5271,7 @@ TRANSPOSAL_NATIVE_PUBLIC_SOURCE = r"""
 {-@ LIQUID "--ple" @-}
 {-@ LIQUID "--higherorder" @-}
 module TransposalNativePublicGuard where
+import AtlasTransposal.Element.Ownership
 import Atlas (AtlasWitness, AtlasHom)
 import Atlas.Witness (AtlasObjectPaginationScope, atlasWitnessOwner, atlasWitnessElementValid, normalizeAtlasWitnessElement)
 import AtlasTransposal
@@ -5249,26 +5288,48 @@ observedNativeElement :: AtlasWitness object -> PageElement (AtlasObjectPaginati
   -> AtlasTransposalElement object
 observedNativeElement = atlasTransposalElement
 
+
 {-@ observedNative :: witness:AtlasWitness source
-      -> hom:{AtlasHom source target | HomCompatible witness hom && atlasHomSourceOwner witness hom == atlasWitnessOwner witness}
-      -> backward:(targetElement:AtlasTransposalElement target
-           -> Maybe ({sourceElement:AtlasTransposalElement source |
-                atlasHomTargetValid witness hom targetElement => atlasHomSourceValid witness hom sourceElement}))
-      -> (sourceElement:{AtlasTransposalElement source | atlasHomSourceValid witness hom sourceElement}
-           -> {backward (mapAtlasHomObject witness hom sourceElement) == Just sourceElement})
-      -> {result:AtlasTransposal source target |
-           TransposalOwnedBy witness result
-           && atlasTransposalHom result == hom
-           && atlasTransposalSourceOwner result == Just (atlasWitnessOwner witness)
-           && atlasTransposalTargetOwner result == Just (atlasHomTargetOwner witness hom)
-           && atlasTransposalSourceValid result == atlasHomSourceValid witness hom
-           && atlasTransposalPathValid result == atlasHomSourceValid witness hom
-           && mapAtlasTransposalObject result == mapAtlasHomObject witness hom
-           && atlasTransposalPreimage result == backward} @-}
-observedNative :: AtlasWitness source -> AtlasHom source target
+  -> hom:{AtlasHom source target | HomCompatible witness hom
+       && atlasHomSourceOwner witness hom == atlasWitnessOwner witness}
+  -> backward:(targetElement:AtlasTransposalElement target
+       -> Maybe ({sourceElement:AtlasTransposalElement source |
+            atlasHomTargetValid witness hom targetElement => atlasHomSourceValid witness hom sourceElement}))
+  -> ownedForward:(source:{OwnedAtlasTransposalElement source |
+         ownedTransposalElementOwner source == atlasWitnessOwner witness}
+       -> {target:OwnedAtlasTransposalElement target |
+            ownedTransposalElementOwner target == atlasHomTargetOwner witness hom
+            && ownedTransposalElementRaw target == mapAtlasHomObject witness hom (ownedTransposalElementRaw source)})
+  -> ownedBackward:(target:{OwnedAtlasTransposalElement target |
+         ownedTransposalElementOwner target == atlasHomTargetOwner witness hom}
+       -> {result:Maybe ({source:OwnedAtlasTransposalElement source |
+            ownedTransposalElementOwner source == atlasWitnessOwner witness}) |
+            ownedTransposalPreimageRaw result == backward (ownedTransposalElementRaw target)})
+  -> (sourceElement:{OwnedAtlasTransposalElement source |
+         ownedTransposalElementOwner sourceElement == atlasWitnessOwner witness}
+       -> {backward (mapAtlasHomObject witness hom (ownedTransposalElementRaw sourceElement))
+            == Just (ownedTransposalElementRaw sourceElement)})
+  -> {result:AtlasTransposal source target |
+       TransposalOwnedBy witness result
+       && atlasTransposalHom result == hom
+       && atlasTransposalSourceOwner result == Just (atlasWitnessOwner witness)
+       && atlasTransposalTargetOwner result == Just (atlasHomTargetOwner witness hom)
+       && atlasTransposalSourceValid result == atlasHomSourceValid witness hom
+       && atlasTransposalPathValid result == atlasHomSourceValid witness hom
+       && mapAtlasTransposalObject result == mapAtlasHomObject witness hom
+       && atlasTransposalPreimage result == backward}
+@-}
+observedNative
+  :: AtlasWitness source
+  -> AtlasHom source target
   -> (AtlasTransposalElement target -> Maybe (AtlasTransposalElement source))
-  -> (AtlasTransposalElement source -> ()) -> AtlasTransposal source target
+  -> (OwnedAtlasTransposalElement source -> OwnedAtlasTransposalElement target)
+  -> (OwnedAtlasTransposalElement target -> Maybe (OwnedAtlasTransposalElement source))
+  -> (OwnedAtlasTransposalElement source -> ())
+  -> AtlasTransposal source target
 observedNative = atlasTransposal
+
+
 
 {-@ observedWitnessedMap :: witness:AtlasWitness source
       -> hom:{AtlasHom source target | HomCompatible witness hom && atlasHomSourceOwner witness hom == atlasWitnessOwner witness}
@@ -5279,24 +5340,6 @@ observedWitnessedMap :: AtlasWitness source -> AtlasHom source target -> AtlasTr
 observedWitnessedMap witness hom source =
   atlasHomSourceAgrees witness hom source `seq` mapAtlasHomObject witness hom source
 
-{-@ observedOwnedComposite :: sourceWitness:AtlasWitness source
-      -> firstHom:{AtlasHom source middle | HomCompatible sourceWitness firstHom && atlasHomSourceOwner sourceWitness firstHom == atlasWitnessOwner sourceWitness}
-      -> secondHom:{AtlasHom middle target |
-           atlasHomSourceOwner (atlasHomTargetWitness sourceWitness firstHom) secondHom == atlasHomTargetOwner sourceWitness firstHom}
-      -> first:{AtlasTransposal source middle |
-           atlasTransposalPathValid first == atlasHomSourceValid sourceWitness firstHom
-           && mapAtlasTransposalObject first == mapAtlasHomObject sourceWitness firstHom}
-      -> second:{AtlasTransposal middle target |
-           atlasTransposalPathValid second == atlasHomSourceValid (atlasHomTargetWitness sourceWitness firstHom) secondHom}
-      -> sourceElement:{AtlasTransposalElement source | atlasTransposalElementValid sourceWitness sourceElement}
-      -> {atlasTransposalPreimage (composeAtlasTransposals second first)
-           (mapAtlasTransposalObject (composeAtlasTransposals second first) sourceElement) == Just sourceElement} @-}
-observedOwnedComposite :: AtlasWitness source -> AtlasHom source middle -> AtlasHom middle target
-  -> AtlasTransposal source middle -> AtlasTransposal middle target -> AtlasTransposalElement source -> ()
-observedOwnedComposite sourceWitness firstHom secondHom first second source =
-  atlasHomSourceAgrees sourceWitness firstHom source `seq`
-  atlasHomNextSourceValid sourceWitness firstHom secondHom source `seq`
-  observedNativeComposite second first source
 
 {-@ observedOwnedIdentity :: witness:AtlasWitness object
       -> {result:AtlasTransposal object object | TransposalOwnedBy witness result} @-}
@@ -5305,11 +5348,11 @@ observedOwnedIdentity _ = identityAtlasTransposal
 
 {-@ observedOwnerInverse :: witness:AtlasWitness source
       -> arrow:{AtlasTransposal source target | TransposalOwnedBy witness arrow}
-      -> source:{AtlasTransposalElement source | atlasTransposalElementValid witness source}
-      -> {atlasTransposalPreimage arrow (mapAtlasTransposalObject arrow source) == Just source} @-}
-observedOwnerInverse :: AtlasWitness source -> AtlasTransposal source target -> AtlasTransposalElement source -> ()
+      -> source:{OwnedAtlasTransposalElement source | ownedTransposalElementOwner source == atlasWitnessOwner witness}
+      -> {atlasTransposalPreimage arrow (mapAtlasTransposalObject arrow (ownedTransposalElementRaw source)) == Just (ownedTransposalElementRaw source)} @-}
+observedOwnerInverse :: AtlasWitness source -> AtlasTransposal source target -> OwnedAtlasTransposalElement source -> ()
 observedOwnerInverse witness arrow source =
-  atlasTransposalOwnedPath witness arrow source `seq` atlasTransposalLeftInverse arrow source
+  atlasTransposalLeftInverse arrow source
 
 {-@ observedOwnerComposite :: witness:AtlasWitness source
       -> first:{AtlasTransposal source middle | TransposalOwnedBy witness first}
@@ -5324,11 +5367,11 @@ observedOwnerComposite witness first second =
 {-@ observedOwnerCompositeInverse :: witness:AtlasWitness source
       -> first:{AtlasTransposal source middle | TransposalOwnedBy witness first}
       -> second:{AtlasTransposal middle target | TransposalOwnedBy (atlasTransposalTargetWitness witness first) second}
-      -> source:{AtlasTransposalElement source | atlasTransposalElementValid witness source}
+      -> source:{OwnedAtlasTransposalElement source | ownedTransposalElementOwner source == atlasWitnessOwner witness}
       -> {atlasTransposalPreimage (composeAtlasTransposals second first)
-           (mapAtlasTransposalObject (composeAtlasTransposals second first) source) == Just source} @-}
+           (mapAtlasTransposalObject (composeAtlasTransposals second first) (ownedTransposalElementRaw source)) == Just (ownedTransposalElementRaw source)} @-}
 observedOwnerCompositeInverse :: AtlasWitness source -> AtlasTransposal source middle -> AtlasTransposal middle target
-  -> AtlasTransposalElement source -> ()
+  -> OwnedAtlasTransposalElement source -> ()
 observedOwnerCompositeInverse witness first second source =
   observedOwnerInverse witness (observedOwnerComposite witness first second) source
 
@@ -5397,12 +5440,18 @@ observedOrdered :: AtlasTransposal source target
   -> OrderedAtlasTransposal source target
 observedOrdered = orderedAtlasTransposal
 
-{-@ observedNativeRoundTrip :: transposal:AtlasTransposal source target
-      -> sourceElement:{AtlasTransposalElement source | atlasTransposalPathValid transposal sourceElement}
-      -> {atlasTransposalPreimage transposal (mapAtlasTransposalObject transposal sourceElement)
-            == Just sourceElement} @-}
-observedNativeRoundTrip :: AtlasTransposal source target -> AtlasTransposalElement source -> ()
+{-@ observedNativeRoundTrip :: transposal:{AtlasTransposal source target | atlasTransposalOwnersCompatible transposal}
+      -> sourceElement:{OwnedAtlasTransposalElement source |
+           atlasTransposalSourceOwner transposal == Nothing
+           || atlasTransposalSourceOwner transposal == Just (ownedTransposalElementOwner sourceElement)}
+      -> {atlasTransposalPreimage transposal (mapAtlasTransposalObject transposal (ownedTransposalElementRaw sourceElement))
+             == Just (ownedTransposalElementRaw sourceElement)} @-}
+observedNativeRoundTrip
+  :: AtlasTransposal source target
+  -> OwnedAtlasTransposalElement source
+  -> ()
 observedNativeRoundTrip = atlasTransposalLeftInverse
+
 
 {-@ observedNativeIdentity
       :: identity:{AtlasTransposal object object | identity == identityAtlasTransposal}
@@ -5413,20 +5462,6 @@ observedNativeRoundTrip = atlasTransposalLeftInverse
 observedNativeIdentity :: AtlasTransposal object object -> AtlasTransposalElement object -> ()
 observedNativeIdentity = identityAtlasTransposalRetains
 
-{-@ observedNativeComposite :: second:AtlasTransposal middle target
-      -> first:AtlasTransposal source middle
-      -> sourceElement:{AtlasTransposalElement source |
-           atlasTransposalPathValid first sourceElement
-           && atlasTransposalPathValid second (mapAtlasTransposalObject first sourceElement)}
-      -> {atlasTransposalPreimage (composeAtlasTransposals second first)
-           (mapAtlasTransposalObject (composeAtlasTransposals second first) sourceElement)
-             == Just sourceElement} @-}
-observedNativeComposite :: AtlasTransposal middle target -> AtlasTransposal source middle
-  -> AtlasTransposalElement source -> ()
-observedNativeComposite second first source =
-  composeAtlasTransposalsRetains second first source
-    (mapAtlasTransposalObject second (mapAtlasTransposalObject first source)) `seq`
-  atlasTransposalLeftInverse (composeAtlasTransposals second first) source
 
 {-@ observedNativeLookup :: second:AtlasTransposal middle target -> first:AtlasTransposal source middle
       -> sourceElement:AtlasTransposalElement source -> targetElement:AtlasTransposalElement target
@@ -5490,20 +5525,16 @@ observedNativeAssociativity = atlasTransposalAssociativity
 def native_transposal_guard(original, replacement):
     signature = TRANSPOSAL_NATIVE_PUBLIC_SOURCE.split("{-@ observedNative ::", 1)[1].split(
         "\nobservedNative = atlasTransposal", 1)[0]
+    assert original in signature
     return ("{-@ observedNative ::" + signature).replace("observedNative", "proofGuard").replace(
         original, replacement, 1) + "\nproofGuard = observedNative\n"
 
-
-def native_owned_composition_guard(original):
-    signature = TRANSPOSAL_NATIVE_PUBLIC_SOURCE.split("{-@ observedOwnedComposite ::", 1)[1].split(
-        "\nobservedOwnedComposite sourceWitness", 1)[0]
-    return ("{-@ observedOwnedComposite ::" + signature).replace("observedOwnedComposite", "proofGuard").replace(
-        original, "True", 1) + "\nproofGuard = observedOwnedComposite\n"
 
 
 def native_law_guard(observed, original, replacement):
     signature = TRANSPOSAL_NATIVE_PUBLIC_SOURCE.split("{-@ " + observed + " ::", 1)[1].split(
         "\n" + observed + " =", 1)[0]
+    assert original in signature
     return ("{-@ " + observed + " ::" + signature).replace(observed, "proofGuard").replace(
         original, replacement, 1) + "\nproofGuard = " + observed + "\n"
 
@@ -5513,33 +5544,6 @@ TRANSPOSAL_NATIVE_PUBLIC_GUARDS = {
         "atlasTransposalHom result == hom", "atlasTransposalHom result /= hom"),
     "native transposal constructor requires Hom compatibility": native_transposal_guard(
         "HomCompatible witness hom", "True"),
-    "native transposal owned composition requires first Hom compatibility": native_owned_composition_guard(
-        "HomCompatible sourceWitness firstHom"),
-    "native transposal owner proof requires compatibility at every join": r"""
-{-@ proofGuard :: witness:AtlasWitness source
-      -> arrow:{AtlasTransposal source target | atlasTransposalSourceOwner arrow == Nothing
-           || atlasTransposalSourceOwner arrow == Just (atlasWitnessOwner witness)}
-      -> source:{AtlasTransposalElement source | atlasTransposalElementValid witness source}
-      -> {atlasTransposalPreimage arrow (mapAtlasTransposalObject arrow source) == Just source} @-}
-proofGuard :: AtlasWitness source -> AtlasTransposal source target -> AtlasTransposalElement source -> ()
-proofGuard = observedOwnerInverse
-""",
-    "native transposal owner proof requires its actual source owner": r"""
-{-@ proofGuard :: witness:AtlasWitness source
-      -> arrow:{AtlasTransposal source target | TransposalCompatible arrow}
-      -> source:{AtlasTransposalElement source | atlasTransposalElementValid witness source}
-      -> {atlasTransposalPreimage arrow (mapAtlasTransposalObject arrow source) == Just source} @-}
-proofGuard :: AtlasWitness source -> AtlasTransposal source target -> AtlasTransposalElement source -> ()
-proofGuard = observedOwnerInverse
-""",
-    "native transposal owner proof requires witnessed membership": r"""
-{-@ proofGuard :: witness:AtlasWitness source
-      -> arrow:{AtlasTransposal source target | TransposalOwnedBy witness arrow}
-      -> source:AtlasTransposalElement source
-      -> {atlasTransposalPreimage arrow (mapAtlasTransposalObject arrow source) == Just source} @-}
-proofGuard :: AtlasWitness source -> AtlasTransposal source target -> AtlasTransposalElement source -> ()
-proofGuard = observedOwnerInverse
-""",
     "native transposal owner composition requires the first subtree certificate": r"""
 {-@ proofGuard :: witness:AtlasWitness source -> first:AtlasTransposal source middle
       -> second:{AtlasTransposal middle target | TransposalOwnedBy (atlasTransposalTargetWitness witness first) second}
@@ -5566,14 +5570,6 @@ proofGuard = observedOwnerComposite
 proofGuard :: AtlasWitness source -> AtlasTransposal source middle -> AtlasTransposal middle target
   -> AtlasTransposal source target
 proofGuard = observedOwnerComposite
-""",
-    "native transposal owner proof cannot prove false": r"""
-{-@ proofGuard :: witness:AtlasWitness source
-      -> arrow:{AtlasTransposal source target | TransposalOwnedBy witness arrow}
-      -> source:{AtlasTransposalElement source | atlasTransposalElementValid witness source}
-      -> {proof:() | False} @-}
-proofGuard :: AtlasWitness source -> AtlasTransposal source target -> AtlasTransposalElement source -> ()
-proofGuard = observedOwnerInverse
 """,
     "native transposal tree target membership requires source membership": r"""
 {-@ proofGuard :: witness:AtlasWitness source -> arrow:AtlasTransposal source target
@@ -5697,18 +5693,6 @@ proofGuard sourceWitness hom = observedHomTargetWitness sourceWitness hom `seq` 
     "native transposal retains its path domain": native_transposal_guard(
         "atlasTransposalPathValid result == atlasHomSourceValid witness hom",
         "atlasTransposalPathValid result /= atlasHomSourceValid witness hom"),
-    "native transposal owned composition requires the first source owner": native_owned_composition_guard(
-        "atlasHomSourceOwner sourceWitness firstHom == atlasWitnessOwner sourceWitness"),
-    "native transposal owned composition requires the second source owner": native_owned_composition_guard(
-        "atlasHomSourceOwner (atlasHomTargetWitness sourceWitness firstHom) secondHom == atlasHomTargetOwner sourceWitness firstHom"),
-    "native transposal owned composition requires source membership": native_owned_composition_guard(
-        "atlasTransposalElementValid sourceWitness sourceElement"),
-    "native transposal owned composition requires the first path domain": native_owned_composition_guard(
-        "atlasTransposalPathValid first == atlasHomSourceValid sourceWitness firstHom"),
-    "native transposal owned composition requires the second path domain": native_owned_composition_guard(
-        "atlasTransposalPathValid second == atlasHomSourceValid (atlasHomTargetWitness sourceWitness firstHom) secondHom"),
-    "native transposal owned composition requires the retained first map": native_owned_composition_guard(
-        "mapAtlasTransposalObject first == mapAtlasHomObject sourceWitness firstHom"),
 
     "native transposal witnessed map requires owner agreement": r"""
 {-@ proofGuard :: witness:AtlasWitness source -> hom:{AtlasHom source target | HomCompatible witness hom}
@@ -5772,17 +5756,6 @@ proofGuard _ second source = observedNativeElement second source
 proofGuard :: AtlasTransposal source target -> OrderedAtlasTransposal source target
 proofGuard transposal = orderedAtlasTransposal transposal (\_ _ -> ())
 """,
-    "native transposal rejects an unchecked inverse": r"""
-{-@ proofGuard :: witness:AtlasWitness source
-      -> hom:{AtlasHom source target | atlasHomSourceOwner witness hom == atlasWitnessOwner witness}
-      -> backward:(targetElement:AtlasTransposalElement target
-           -> Maybe ({sourceElement:AtlasTransposalElement source |
-                atlasHomTargetValid witness hom targetElement => atlasHomSourceValid witness hom sourceElement}))
-      -> AtlasTransposal source target @-}
-proofGuard :: AtlasWitness source -> AtlasHom source target
-  -> (AtlasTransposalElement target -> Maybe (AtlasTransposalElement source)) -> AtlasTransposal source target
-proofGuard witness hom backward = observedNative witness hom backward (const ())
-""",
     "native transposal source validity cannot prove false": r"""
 {-@ proofGuard :: witness:AtlasWitness source -> hom:AtlasHom source target
       -> sourceElement:{AtlasTransposalElement source | atlasHomSourceValid witness hom sourceElement}
@@ -5790,51 +5763,12 @@ proofGuard witness hom backward = observedNative witness hom backward (const ())
 proofGuard :: AtlasWitness source -> AtlasHom source target -> AtlasTransposalElement source -> ()
 proofGuard _ _ _ = ()
 """,
-    "native transposal inverse requires path validity": r"""
-{-@ proofGuard :: transposal:AtlasTransposal source target
-      -> sourceElement:AtlasTransposalElement source
-      -> {atlasTransposalPreimage transposal (mapAtlasTransposalObject transposal sourceElement)
-            == Just sourceElement} @-}
-proofGuard :: AtlasTransposal source target -> AtlasTransposalElement source -> ()
-proofGuard = atlasTransposalLeftInverse
-""",
-    "native transposal source domain does not replace path validity": r"""
-{-@ proofGuard :: transposal:AtlasTransposal source target
-      -> sourceElement:{AtlasTransposalElement source | atlasTransposalSourceValid transposal sourceElement}
-      -> {atlasTransposalPreimage transposal (mapAtlasTransposalObject transposal sourceElement)
-            == Just sourceElement} @-}
-proofGuard :: AtlasTransposal source target -> AtlasTransposalElement source -> ()
-proofGuard = atlasTransposalLeftInverse
-""",
     "native transposal path validity cannot prove false": r"""
 {-@ proofGuard :: transposal:AtlasTransposal source target
       -> sourceElement:{AtlasTransposalElement source | atlasTransposalPathValid transposal sourceElement}
       -> {proof:() | False} @-}
 proofGuard :: AtlasTransposal source target -> AtlasTransposalElement source -> ()
 proofGuard _ _ = ()
-""",
-    "native transposal composition requires the second domain": r"""
-{-@ proofGuard :: second:AtlasTransposal middle target
-      -> first:AtlasTransposal source middle
-      -> sourceElement:{AtlasTransposalElement source | atlasTransposalPathValid first sourceElement}
-      -> {atlasTransposalPreimage (composeAtlasTransposals second first)
-           (mapAtlasTransposalObject (composeAtlasTransposals second first) sourceElement)
-             == Just sourceElement} @-}
-proofGuard :: AtlasTransposal middle target -> AtlasTransposal source middle
-  -> AtlasTransposalElement source -> ()
-proofGuard second first source = atlasTransposalLeftInverse (composeAtlasTransposals second first) source
-""",
-    "native transposal composition requires the first domain": r"""
-{-@ proofGuard :: second:AtlasTransposal middle target
-      -> first:AtlasTransposal source middle
-      -> sourceElement:{AtlasTransposalElement source |
-           atlasTransposalPathValid second (mapAtlasTransposalObject first sourceElement)}
-      -> {atlasTransposalPreimage (composeAtlasTransposals second first)
-           (mapAtlasTransposalObject (composeAtlasTransposals second first) sourceElement)
-             == Just sourceElement} @-}
-proofGuard :: AtlasTransposal middle target -> AtlasTransposal source middle
-  -> AtlasTransposalElement source -> ()
-proofGuard second first source = atlasTransposalLeftInverse (composeAtlasTransposals second first) source
 """,
     "native transposal composition preserves every raw inverse result": r"""
 {-@ proofGuard :: second:AtlasTransposal middle target -> first:AtlasTransposal source middle
@@ -5861,6 +5795,24 @@ proofGuard = observedNativeMap
 proofGuard :: AtlasTransposal object object -> AtlasTransposalElement object -> ()
 proofGuard = observedNativeIdentity
 """,
+    "native transposal owning inverse requires compatible owners": public_observation_guard(
+        TRANSPOSAL_NATIVE_PUBLIC_SOURCE, "observedOwnerInverse", "TransposalOwnedBy witness arrow", "True"),
+    "native transposal owning inverse requires the actual source owner": public_observation_guard(
+        TRANSPOSAL_NATIVE_PUBLIC_SOURCE, "observedOwnerInverse", "ownedTransposalElementOwner source == atlasWitnessOwner witness", "True"),
+    "native transposal owning inverse retains the whole source": public_observation_guard(
+        TRANSPOSAL_NATIVE_PUBLIC_SOURCE, "observedOwnerInverse", "== Just (ownedTransposalElementRaw source)", "/= Just (ownedTransposalElementRaw source)"),
+    "native transposal owning composite requires its middle owner": public_observation_guard(
+        TRANSPOSAL_NATIVE_PUBLIC_SOURCE, "observedOwnerCompositeInverse", "TransposalOwnedBy (atlasTransposalTargetWitness witness first) second", "TransposalCompatible second"),
+    "native transposal owning composite retains the whole source": public_observation_guard(
+        TRANSPOSAL_NATIVE_PUBLIC_SOURCE, "observedOwnerCompositeInverse", "== Just (ownedTransposalElementRaw source)", "/= Just (ownedTransposalElementRaw source)"),
+
+    "native transposal constructor requires the owning inverse law": native_transposal_guard(
+        "{backward (mapAtlasHomObject witness hom (ownedTransposalElementRaw sourceElement))\n            == Just (ownedTransposalElementRaw sourceElement)}", "()"),
+    "native transposal constructor retains its owning forward action": native_transposal_guard(
+        "ownedTransposalElementRaw target == mapAtlasHomObject witness hom (ownedTransposalElementRaw source)", "True"),
+    "native transposal constructor retains every owning inverse result": native_transposal_guard(
+        "ownedTransposalPreimageRaw result == backward (ownedTransposalElementRaw target)", "True"),
+
 }
 
 TRANSPOSAL_OBJECTS_PUBLIC_SOURCE = r"""
@@ -8789,6 +8741,7 @@ INDEXED_ORDERED_PUBLIC_SOURCE = r"""
 {-@ LIQUID "--ple" @-}
 {-@ LIQUID "--higherorder" @-}
 module IndexedOrderedPublicGuard where
+import AtlasTransposal.Element.Ownership
 import Atlas
 import Atlas.Witness
 import Atlas.Morphism
@@ -8825,8 +8778,15 @@ observedIndex = atlasMorphismActionFor
            -> Maybe ({source:TransposalElementData sa ss sd |
                 transposalElementValid (atlasMorphismTarget action) target
                   => transposalElementValid (atlasMorphismSource action) source}))
-      -> (source:{TransposalElementData sa ss sd | transposalElementValid (atlasMorphismSource action) source}
-           -> {backward (mapTransposalMorphismElement action source) == Just source})
+      -> (source:OwnedTransposalAt sa ss sd (atlasMorphismSource action)
+           -> {target:OwnedTransposalAt ta ts td (atlasMorphismTarget action) |
+                ownedTransposalElementRaw target == mapTransposalMorphismElement action (ownedTransposalElementRaw source)})
+      -> (target:OwnedTransposalAt ta ts td (atlasMorphismTarget action)
+           -> {result:Maybe (OwnedTransposalAt sa ss sd (atlasMorphismSource action)) |
+                ownedTransposalPreimageRaw result == backward (ownedTransposalElementRaw target)})
+      -> (source:OwnedTransposalAt sa ss sd (atlasMorphismSource action)
+           -> {backward (mapTransposalMorphismElement action (ownedTransposalElementRaw source))
+                == Just (ownedTransposalElementRaw source)})
       -> (left:{TransposalElementData sa ss sd | transposalElementValid (atlasMorphismSource action) left}
            -> right:{TransposalElementData sa ss sd |
                 transposalElementValid (atlasMorphismSource action) right && atlasTransposalElementLT left right}
@@ -8835,10 +8795,13 @@ observedIndex = atlasMorphismActionFor
            orderedMorphism result == action && orderedObjectPreimage result == backward} @-}
 observedPacket :: AtlasMorphismAction m sa ta ss ts sd td so sf to tf
   -> (TransposalElementData ta ts td -> Maybe (TransposalElementData sa ss sd))
-  -> (TransposalElementData sa ss sd -> ())
+  -> (OwnedTransposalElement sa ss sd -> OwnedTransposalElement ta ts td)
+  -> (OwnedTransposalElement ta ts td -> Maybe (OwnedTransposalElement sa ss sd))
+  -> (OwnedTransposalElement sa ss sd -> ())
   -> (TransposalElementData sa ss sd -> TransposalElementData sa ss sd -> ())
   -> OrderedMorphismAction m sa ta ss ts sd td so sf to tf
 observedPacket = orderedMorphismAction
+
 
 {-@ observedPacketIndex :: sourceEquality:AtlasObjectEquality source sa ss sd
       -> targetEquality:AtlasObjectEquality target ta ts td
@@ -8975,7 +8938,7 @@ INDEXED_ORDERED_PUBLIC_GUARDS = {
     'indexed ordered packet retains its inverse': public_observation_guard(
         INDEXED_ORDERED_PUBLIC_SOURCE, 'observedPacket', 'orderedObjectPreimage result ==', 'orderedObjectPreimage result /='),
     'indexed ordered packet requires inverse evidence': public_observation_guard(
-        INDEXED_ORDERED_PUBLIC_SOURCE, 'observedPacket', 'backward (mapTransposalMorphismElement action source) == Just source', 'True'),
+        INDEXED_ORDERED_PUBLIC_SOURCE, 'observedPacket', 'backward (mapTransposalMorphismElement action (ownedTransposalElementRaw source))\n                == Just (ownedTransposalElementRaw source)', 'True'),
     'indexed ordered packet requires order evidence': public_observation_guard(
         INDEXED_ORDERED_PUBLIC_SOURCE, 'observedPacket', 'atlasTransposalElementLT (mapTransposalMorphismElement action left) (mapTransposalMorphismElement action right)', 'True'),
     'indexed ordered packet requires preimage membership': public_observation_guard(
@@ -9293,6 +9256,10 @@ TRANSPOSAL_RELABEL_PUBLIC_SOURCE = r"""
 {-@ LIQUID "--higherorder" @-}
 module AtlasTransposalElementReindexPublicGuard where
 
+import AtlasTransposal.Element.Reindex (relabelOwnedTransposalElement)
+import AtlasTransposal.Element.Ownership
+import Atlas.Witness (atlasOwner, atlasWitnessOwner)
+import AtlasTransposal (atlasTransposalTargetWitness)
 import Atlas
   ( Atlas, atlasPagination, normalizeAtlasElement, normalizeSomeAtlasElement
   , normalizeSomeAtlasElementRetains, atlasNormalizationAgrees, atlasCoherenceIdempotent )
@@ -9322,6 +9289,16 @@ observedRoundTrip :: Atlas sa s sd o f -> Atlas ta s td o f
   -> TransposalElementData sa s sd -> ()
 observedRoundTrip = relabelTransposalRoundTrip
 
+{-@ observedOwningRelabel :: sourceOwner:Atlas sa s sd o f
+      -> targetOwner:{Atlas ta s td o f | atlasPagination targetOwner == atlasPagination sourceOwner}
+      -> source:{OwnedTransposalElement sa s sd | ownedTransposalElementOwner source == atlasOwner sourceOwner}
+      -> {target:OwnedTransposalElement ta s td |
+           ownedTransposalElementOwner target == atlasOwner targetOwner
+           && ownedTransposalElementRaw target == relabelTransposalElement sourceOwner targetOwner (ownedTransposalElementRaw source)} @-}
+observedOwningRelabel :: Atlas sa s sd o f -> Atlas ta s td o f
+  -> OwnedTransposalElement sa s sd -> OwnedTransposalElement ta s td
+observedOwningRelabel = relabelOwnedTransposalElement
+
 """
 
 TRANSPOSAL_RELABEL_PUBLIC_GUARDS = {
@@ -9341,6 +9318,13 @@ TRANSPOSAL_RELABEL_PUBLIC_GUARDS = {
         TRANSPOSAL_RELABEL_PUBLIC_SOURCE, "observedRoundTrip", "transposalElementValid sourceOwner source", "True"),
     "relabel round trip requires equal paginations": public_observation_guard(
         TRANSPOSAL_RELABEL_PUBLIC_SOURCE, "observedRoundTrip", "atlasPagination targetOwner == atlasPagination sourceOwner", "True"),
+    'owning transposal relabel requires the actual source': public_observation_guard(
+        TRANSPOSAL_RELABEL_PUBLIC_SOURCE, 'observedOwningRelabel', 'ownedTransposalElementOwner source == atlasOwner sourceOwner', 'True'),
+    'owning transposal relabel preserves the original raw action': public_observation_guard(
+        TRANSPOSAL_RELABEL_PUBLIC_SOURCE, 'observedOwningRelabel', 'ownedTransposalElementRaw target ==', 'ownedTransposalElementRaw target /='),
+    'owning transposal relabel requires the same pagination': public_observation_guard(
+        TRANSPOSAL_RELABEL_PUBLIC_SOURCE, 'observedOwningRelabel', 'atlasPagination targetOwner == atlasPagination sourceOwner', 'True'),
+
 }
 
 
@@ -11060,6 +11044,11 @@ TRANSPOSAL_OBJECT_PREIMAGE_PUBLIC_SOURCE = r"""
 {-@ opaque-reflect atlasWitness @-}
 
 module TransposalObjectPreimagePublicGuard where
+import AtlasTransposal.Objects.Preimage (atlasObjectOwnedPreimage)
+import AtlasTransposal.Element.Ownership
+import Atlas.Witness (atlasOwner, atlasWitnessOwner)
+import AtlasTransposal (atlasTransposalTargetWitness)
+import AtlasTransposal.Element.Ownership
 import Atlas (Atlas, AtlasObject, atlasOwner, atlasWitness, atlasWitnessOwner)
 import AtlasTransposal
   ( AtlasTransposal, atlasTransposalTargetWitness, atlasTransposalPreimage )
@@ -11103,13 +11092,27 @@ observedMapValid = atlasObjectTransposalMapValid
            TransposalOwnedBy (atlasWitness sourceOwner) arrow}
       -> targetOwner:{Atlas ta ts td to tf |
            atlasOwner targetOwner == atlasWitnessOwner (atlasTransposalTargetWitness (atlasWitness sourceOwner) arrow)}
-      -> source:{TransposalElementData sa ss sd | transposalElementValid sourceOwner source}
+      -> source:{OwnedTransposalElement sa ss sd | ownedTransposalElementOwner source == atlasOwner sourceOwner}
       -> {atlasObjectPreimage sourceOwner arrow targetOwner
-           (mapAtlasObjectTransposal sourceOwner arrow source) == Just source} @-}
+           (mapAtlasObjectTransposal sourceOwner arrow (ownedTransposalElementRaw source)) == Just (ownedTransposalElementRaw source)} @-}
 observedLeftInverse :: Atlas sa ss sd so sf
   -> AtlasTransposal (AtlasObject sa ss sd) (AtlasObject ta ts td)
-  -> Atlas ta ts td to tf -> TransposalElementData sa ss sd -> ()
+  -> Atlas ta ts td to tf -> OwnedTransposalElement sa ss sd -> ()
 observedLeftInverse = atlasObjectTransposalLeftInverse
+
+
+{-@ observedOwningPreimage :: sourceOwner:Atlas sa ss sd so sf
+      -> arrow:{AtlasTransposal (AtlasObject sa ss sd) (AtlasObject ta ts td) |
+           TransposalOwnedBy (atlasWitness sourceOwner) arrow}
+      -> targetOwner:{Atlas ta ts td to tf |
+           atlasOwner targetOwner == atlasWitnessOwner (atlasTransposalTargetWitness (atlasWitness sourceOwner) arrow)}
+      -> target:{OwnedTransposalElement ta ts td | ownedTransposalElementOwner target == atlasOwner targetOwner}
+      -> {result:Maybe ({source:OwnedTransposalElement sa ss sd | ownedTransposalElementOwner source == atlasOwner sourceOwner}) |
+           ownedTransposalPreimageRaw result == atlasObjectPreimage sourceOwner arrow targetOwner (ownedTransposalElementRaw target)} @-}
+observedOwningPreimage :: Atlas sa ss sd so sf
+  -> AtlasTransposal (AtlasObject sa ss sd) (AtlasObject ta ts td) -> Atlas ta ts td to tf
+  -> OwnedTransposalElement ta ts td -> Maybe (OwnedTransposalElement sa ss sd)
+observedOwningPreimage = atlasObjectOwnedPreimage
 
 """
 
@@ -11134,10 +11137,17 @@ TRANSPOSAL_OBJECT_PREIMAGE_PUBLIC_GUARDS = {
         'transposalElementValid sourceOwner source}', 'True}'),
     'indexed transposal preimage left inverse retains the whole source': public_observation_guard(
         TRANSPOSAL_OBJECT_PREIMAGE_PUBLIC_SOURCE, 'observedLeftInverse',
-        '== Just source', '/= Just source'),
+        '== Just (ownedTransposalElementRaw source)', '/= Just (ownedTransposalElementRaw source)'),
     'indexed transposal preimage left inverse requires owning input': public_observation_guard(
         TRANSPOSAL_OBJECT_PREIMAGE_PUBLIC_SOURCE, 'observedLeftInverse',
-        'transposalElementValid sourceOwner source}', 'True}'),
+        'ownedTransposalElementOwner source == atlasOwner sourceOwner}', 'True}'),
+    'indexed owning inverse preserves every result': public_observation_guard(
+        TRANSPOSAL_OBJECT_PREIMAGE_PUBLIC_SOURCE, 'observedOwningPreimage', 'ownedTransposalPreimageRaw result ==', 'ownedTransposalPreimageRaw result /='),
+    'indexed owning inverse requires the target owner': public_observation_guard(
+        TRANSPOSAL_OBJECT_PREIMAGE_PUBLIC_SOURCE, 'observedOwningPreimage', 'ownedTransposalElementOwner target == atlasOwner targetOwner', 'True'),
+    'indexed owning inverse requires the selected target': public_observation_guard(
+        TRANSPOSAL_OBJECT_PREIMAGE_PUBLIC_SOURCE, 'observedOwningPreimage', 'atlasOwner targetOwner == atlasWitnessOwner (atlasTransposalTargetWitness (atlasWitness sourceOwner) arrow)', 'True'),
+
 }
 
 INDEXED_CONSTRUCTION_PUBLIC_SOURCE = r"""
@@ -11148,6 +11158,7 @@ INDEXED_CONSTRUCTION_PUBLIC_SOURCE = r"""
 {-@ LIQUID "--ple" @-}
 {-@ LIQUID "--higherorder" @-}
 module IndexedConstructionPublicGuard where
+import AtlasTransposal.Element.Ownership
 import Atlas (Atlas, AtlasHom, AtlasObject, atlasOwner, atlasWitness)
 import Atlas.Materialization (homTargetOwner)
 import AtlasTransposal
@@ -11203,22 +11214,25 @@ observedPreimage = indexAtlasObjectPreimage
            HomCompatible (atlasWitness sourceOwner) hom}
       -> backward:ObjectPreimage sa ss sd ta ts td sourceOwner targetOwner
       -> leftInverse:ObjectLeftInverse sa ss sd ta ts td sourceOwner hom backward
-      -> source:{AtlasTransposalElement (AtlasObject sa ss sd) |
-           transposalWitnessElementValid (atlasWitness sourceOwner) source}
+      -> source:{OwnedAtlasTransposalElement (AtlasObject sa ss sd) |
+           ownedTransposalElementOwner source == atlasOwner sourceOwner}
       -> {indexAtlasObjectPreimage sourceOwner targetOwner backward
-            (mapAtlasHomObject (atlasWitness sourceOwner) hom source) == Just source} @-}
+            (mapAtlasHomObject (atlasWitness sourceOwner) hom (ownedTransposalElementRaw source)) == Just (ownedTransposalElementRaw source)} @-}
 observedInverse :: Atlas sa ss sd so sf -> Atlas ta ts td to tf
   -> AtlasHom (AtlasObject sa ss sd) (AtlasObject ta ts td)
   -> (TransposalElementData ta ts td -> Maybe (TransposalElementData sa ss sd))
-  -> (TransposalElementData sa ss sd -> ())
-  -> AtlasTransposalElement (AtlasObject sa ss sd) -> ()
+  -> (OwnedTransposalElement sa ss sd -> ())
+  -> OwnedAtlasTransposalElement (AtlasObject sa ss sd) -> ()
 observedInverse = indexedHomLeftInverse
+
 
 {-@ observedConstruction :: sourceOwner:Atlas sa ss sd so sf -> targetOwner:Atlas ta ts td to tf
       -> hom:{AtlasHom (AtlasObject sa ss sd) (AtlasObject ta ts td) |
            SymbolicHomOwned (atlasWitness sourceOwner) hom
            && homTargetOwner (atlasWitness sourceOwner) hom == atlasOwner targetOwner}
       -> backward:ObjectPreimage sa ss sd ta ts td sourceOwner targetOwner
+      -> ownedForward:ObjectOwnedMap sa ss sd ta ts td sourceOwner targetOwner hom
+      -> ownedBackward:ObjectOwnedPreimage sa ss sd ta ts td sourceOwner targetOwner backward
       -> leftInverse:ObjectLeftInverse sa ss sd ta ts td sourceOwner hom backward
       -> {result:AtlasTransposal (AtlasObject sa ss sd) (AtlasObject ta ts td) |
            TransposalOwnedBy (atlasWitness sourceOwner) result
@@ -11232,9 +11246,12 @@ observedInverse = indexedHomLeftInverse
 observedConstruction :: Atlas sa ss sd so sf -> Atlas ta ts td to tf
   -> AtlasHom (AtlasObject sa ss sd) (AtlasObject ta ts td)
   -> (TransposalElementData ta ts td -> Maybe (TransposalElementData sa ss sd))
-  -> (TransposalElementData sa ss sd -> ())
+  -> (OwnedTransposalElement sa ss sd -> OwnedTransposalElement ta ts td)
+  -> (OwnedTransposalElement ta ts td -> Maybe (OwnedTransposalElement sa ss sd))
+  -> (OwnedTransposalElement sa ss sd -> ())
   -> AtlasTransposal (AtlasObject sa ss sd) (AtlasObject ta ts td)
 observedConstruction = atlasObjectTransposal
+
 
 """
 
@@ -11262,13 +11279,13 @@ INDEXED_CONSTRUCTION_PUBLIC_GUARDS = {
         'backward:ObjectPreimage sa ss sd ta ts td sourceOwner targetOwner', 'backward:(TransposalElementData ta ts td -> Maybe (TransposalElementData sa ss sd))'),
     'indexed native construction inverse retains the whole source': public_observation_guard(
         INDEXED_CONSTRUCTION_PUBLIC_SOURCE, 'observedInverse',
-        'hom source) == Just source', 'hom source) /= Just source'),
+        'hom (ownedTransposalElementRaw source)) == Just (ownedTransposalElementRaw source)', 'hom (ownedTransposalElementRaw source)) /= Just (ownedTransposalElementRaw source)'),
     'indexed native construction inverse requires owning input': public_observation_guard(
         INDEXED_CONSTRUCTION_PUBLIC_SOURCE, 'observedInverse',
-        'transposalWitnessElementValid (atlasWitness sourceOwner) source}', 'True}'),
+        'ownedTransposalElementOwner source == atlasOwner sourceOwner}', 'True}'),
     'indexed native construction inverse requires the raw round trip': public_observation_guard(
         INDEXED_CONSTRUCTION_PUBLIC_SOURCE, 'observedInverse',
-        'leftInverse:ObjectLeftInverse sa ss sd ta ts td sourceOwner hom backward', 'leftInverse:(TransposalElementData sa ss sd -> ())'),
+        'leftInverse:ObjectLeftInverse sa ss sd ta ts td sourceOwner hom backward', 'leftInverse:(OwnedTransposalElement sa ss sd -> ())'),
     'indexed native construction retains the exact Hom': public_observation_guard(
         INDEXED_CONSTRUCTION_PUBLIC_SOURCE, 'observedConstruction',
         'atlasTransposalHom result == hom', 'atlasTransposalHom result /= hom'),
@@ -11292,7 +11309,7 @@ INDEXED_CONSTRUCTION_PUBLIC_GUARDS = {
         'homTargetOwner (atlasWitness sourceOwner) hom == atlasOwner targetOwner', 'True'),
     'indexed native construction requires the raw inverse certificate': public_observation_guard(
         INDEXED_CONSTRUCTION_PUBLIC_SOURCE, 'observedConstruction',
-        'leftInverse:ObjectLeftInverse sa ss sd ta ts td sourceOwner hom backward', 'leftInverse:(TransposalElementData sa ss sd -> ())'),
+        'leftInverse:ObjectLeftInverse sa ss sd ta ts td sourceOwner hom backward', 'leftInverse:(OwnedTransposalElement sa ss sd -> ())'),
 }
 
 INDEXED_ORDERED_CONSTRUCTION_PUBLIC_SOURCE = r"""
@@ -11303,6 +11320,7 @@ INDEXED_ORDERED_CONSTRUCTION_PUBLIC_SOURCE = r"""
 {-@ LIQUID "--ple" @-}
 {-@ LIQUID "--higherorder" @-}
 module IndexedOrderedConstructionPublicGuard where
+import AtlasTransposal.Element.Ownership
 import Atlas (Atlas, AtlasHom, AtlasObject, atlasOwner, atlasWitness)
 import Atlas.Materialization (homTargetOwner)
 import AtlasTransposal
@@ -11341,10 +11359,12 @@ observedOrder = indexedHomOrder
            SymbolicHomOwned (atlasWitness sourceOwner) hom
            && homTargetOwner (atlasWitness sourceOwner) hom == atlasOwner targetOwner}
       -> backward:ObjectPreimage sa ss sd ta ts td sourceOwner targetOwner
+      -> ownedForward:ObjectOwnedMap sa ss sd ta ts td sourceOwner targetOwner hom
+      -> ownedBackward:ObjectOwnedPreimage sa ss sd ta ts td sourceOwner targetOwner backward
       -> leftInverse:ObjectLeftInverse sa ss sd ta ts td sourceOwner hom backward
       -> preserves:ObjectOrder sa ss sd ta ts td sourceOwner hom
       -> {result:OrderedAtlasTransposal (AtlasObject sa ss sd) (AtlasObject ta ts td) |
-           orderedAtlasTransposalTransposal result == atlasObjectTransposal sourceOwner targetOwner hom backward leftInverse
+           orderedAtlasTransposalTransposal result == atlasObjectTransposal sourceOwner targetOwner hom backward ownedForward ownedBackward leftInverse
            && TransposalOwnedBy (atlasWitness sourceOwner) (orderedAtlasTransposalTransposal result)
            && atlasTransposalHom (orderedAtlasTransposalTransposal result) == hom
            && atlasTransposalSourceOwner (orderedAtlasTransposalTransposal result) == Just (atlasOwner sourceOwner)
@@ -11356,10 +11376,13 @@ observedOrder = indexedHomOrder
 observedOrdered :: Atlas sa ss sd so sf -> Atlas ta ts td to tf
   -> AtlasHom (AtlasObject sa ss sd) (AtlasObject ta ts td)
   -> (TransposalElementData ta ts td -> Maybe (TransposalElementData sa ss sd))
-  -> (TransposalElementData sa ss sd -> ())
+  -> (OwnedTransposalElement sa ss sd -> OwnedTransposalElement ta ts td)
+  -> (OwnedTransposalElement ta ts td -> Maybe (OwnedTransposalElement sa ss sd))
+  -> (OwnedTransposalElement sa ss sd -> ())
   -> (TransposalElementData sa ss sd -> TransposalElementData sa ss sd -> ())
   -> OrderedAtlasTransposal (AtlasObject sa ss sd) (AtlasObject ta ts td)
 observedOrdered = orderedAtlasObjectTransposal
+
 
 """
 
@@ -13214,6 +13237,10 @@ CHARTER_OBJECT_PREIMAGE_PUBLIC_SOURCE = r"""
 {-@ LIQUID "--ple" @-}
 {-@ LIQUID "--higherorder" @-}
 module CharterObjectPreimagePublicGuard where
+import AtlasTransposal.Element.Ownership
+import Atlas.Witness (atlasOwner)
+import Atlas.Construction (ConstructedAtlasScope)
+import Charter.Data (ChartedDatum)
 import Atlas (Atlas, AtlasObject, atlasOwner, atlasWitness)
 import Atlas.Witness (atlasWitnessOwner)
 import AtlasTransposal (AtlasTransposal, atlasTransposalTargetWitness, atlasTransposalSourceOwner)
@@ -13275,16 +13302,18 @@ observedJust = chartObjectPreimageJust
            TransposalOwnedBy (atlasWitness sourceOwner) arrow}
       -> targetOwner:{Atlas ta ts td to tf |
            atlasOwner targetOwner == atlasWitnessOwner (atlasTransposalTargetWitness (atlasWitness sourceOwner) arrow)}
-      -> source:{ChartedObjectElement sa ss sd | transposalElementValid (chartAtlas sourceOwner) source}
+      -> source:{OwnedTransposalElement (ConstructedAtlasScope ChartedDatum sa ss sd) ss (ChartedDatum sa ss sd) |
+           ownedTransposalElementOwner source == atlasOwner (chartAtlas sourceOwner)}
       -> {chartObjectPreimage sourceOwner arrow targetOwner
            (relabelTransposalElement targetOwner (chartAtlas targetOwner)
-             (mapAtlasObjectTransposal sourceOwner arrow (relabelTransposalElement (chartAtlas sourceOwner) sourceOwner source)))
-           == Just source} @-}
+             (mapAtlasObjectTransposal sourceOwner arrow (relabelTransposalElement (chartAtlas sourceOwner) sourceOwner (ownedTransposalElementRaw source))))
+           == Just (ownedTransposalElementRaw source)} @-}
 observedLeftInverse :: Atlas sa ss sd so sf
   -> AtlasTransposal (AtlasObject sa ss sd) (AtlasObject ta ts td)
   -> Atlas ta ts td to tf
-  -> ChartedObjectElement sa ss sd -> ()
+  -> OwnedTransposalElement (ConstructedAtlasScope ChartedDatum sa ss sd) ss (ChartedDatum sa ss sd) -> ()
 observedLeftInverse = chartObjectLeftInverse
+
 """
 
 CHARTER_OBJECT_PREIMAGE_PUBLIC_GUARDS = {
@@ -13314,10 +13343,10 @@ CHARTER_OBJECT_PREIMAGE_PUBLIC_GUARDS = {
         'atlasObjectPreimage sourceOwner arrow targetOwner (relabelTransposalElement (chartAtlas targetOwner) targetOwner target) == Just source', 'True'),
     'charted object preimage left inverse retains the entire source': public_observation_guard(
         CHARTER_OBJECT_PREIMAGE_PUBLIC_SOURCE, 'observedLeftInverse',
-        '== Just source', '/= Just source'),
+        '== Just (ownedTransposalElementRaw source)', '/= Just (ownedTransposalElementRaw source)'),
     'charted object preimage left inverse requires an owning source': public_observation_guard(
         CHARTER_OBJECT_PREIMAGE_PUBLIC_SOURCE, 'observedLeftInverse',
-        'transposalElementValid (chartAtlas sourceOwner) source', 'True'),
+        'ownedTransposalElementOwner source == atlasOwner (chartAtlas sourceOwner)', 'True'),
 }
 
 TRANSPOSAL_ELEMENT_INDEX_PUBLIC_SOURCE = r"""
@@ -13403,6 +13432,10 @@ TRANSPOSAL_OBJECT_INDEX_PUBLIC_SOURCE = r"""
 {-@ opaque-reflect atlasWitness @-}
 
 module TransposalObjectIndexPublicGuard where
+import AtlasTransposal.Objects.Index (mapOwnedAtlasObjectTransposal)
+import AtlasTransposal.Element.Ownership
+import Atlas.Witness (atlasOwner, atlasWitnessOwner)
+import AtlasTransposal (atlasTransposalTargetWitness)
 import Atlas (Atlas, AtlasHom, AtlasObject, AtlasWitness, atlasWitness, mapAtlasMorphismObject, materializeAtlasHom)
 import Atlas.Materialization.Index (materializeAtlasObjectHom)
 import Atlas.Witness (AtlasObjectEquality (..), atlasWitnessData, atlasWitnessOwner)
@@ -13442,6 +13475,20 @@ observedNative :: Atlas sa ss sd so sf
   -> AtlasTransposal (AtlasObject sa ss sd) (AtlasObject ta ts td)
   -> TransposalElementData sa ss sd -> TransposalElementData ta ts td
 observedNative = mapAtlasObjectTransposal
+
+{-@ observedOwningMap :: sourceOwner:Atlas sa ss sd so sf
+      -> arrow:{AtlasTransposal (AtlasObject sa ss sd) (AtlasObject ta ts td) |
+           TransposalOwnedBy (atlasWitness sourceOwner) arrow}
+      -> targetOwner:{Atlas ta ts td to tf |
+           atlasOwner targetOwner == atlasWitnessOwner (atlasTransposalTargetWitness (atlasWitness sourceOwner) arrow)}
+      -> source:{OwnedTransposalElement sa ss sd | ownedTransposalElementOwner source == atlasOwner sourceOwner}
+      -> {target:OwnedTransposalElement ta ts td |
+           ownedTransposalElementOwner target == atlasOwner targetOwner
+           && ownedTransposalElementRaw target == mapAtlasObjectTransposal sourceOwner arrow (ownedTransposalElementRaw source)} @-}
+observedOwningMap :: Atlas sa ss sd so sf
+  -> AtlasTransposal (AtlasObject sa ss sd) (AtlasObject ta ts td) -> Atlas ta ts td to tf
+  -> OwnedTransposalElement sa ss sd -> OwnedTransposalElement ta ts td
+observedOwningMap = mapOwnedAtlasObjectTransposal
 
 """
 
@@ -13538,6 +13585,13 @@ TRANSPOSAL_OBJECT_INDEX_PUBLIC_GUARDS = {
     'indexed transposal object native requires an owning input': public_observation_guard(
         TRANSPOSAL_OBJECT_INDEX_PUBLIC_SOURCE, 'observedNative',
         'transposalElementValid owner source', 'True'),
+    'indexed owning map preserves the complete raw action': public_observation_guard(
+        TRANSPOSAL_OBJECT_INDEX_PUBLIC_SOURCE, 'observedOwningMap', 'ownedTransposalElementRaw target ==', 'ownedTransposalElementRaw target /='),
+    'indexed owning map requires the actual source': public_observation_guard(
+        TRANSPOSAL_OBJECT_INDEX_PUBLIC_SOURCE, 'observedOwningMap', 'ownedTransposalElementOwner source == atlasOwner sourceOwner', 'True'),
+    'indexed owning map requires the selected target': public_observation_guard(
+        TRANSPOSAL_OBJECT_INDEX_PUBLIC_SOURCE, 'observedOwningMap', 'atlasOwner targetOwner == atlasWitnessOwner (atlasTransposalTargetWitness (atlasWitness sourceOwner) arrow)', 'True'),
+
 }
 
 CHARTER_OBJECT_RELABEL_PUBLIC_GUARDS = {
@@ -13565,6 +13619,10 @@ CHARTER_HOM_OBJECT_LAWS_PUBLIC_SOURCE = r"""
 {-@ LIQUID "--higherorder" @-}
 {-@ LIQUID "--fast" @-}
 module CharterHomObjectLawsPublicGuard where
+import AtlasTransposal.Element.Ownership
+import Atlas.Witness (atlasOwner)
+import Atlas.Construction (ConstructedAtlasScope)
+import Charter.Data (ChartedDatum)
 import Atlas (Atlas, AtlasObject, atlasWitness)
 import Atlas.Construction (ConstructedAtlasScope)
 import AtlasTransposal (atlasTransposalElementLT)
@@ -13582,18 +13640,18 @@ import PageElements.Structure (PageElement)
            && TransposalOwnedBy (atlasWitness sourceAtlas) (atlasTransversalTransposal arrow)}
       -> backward:ChartMapBackward sa ss sd sourceAtlas
       -> leftInverse:ChartMapLeftInverse sa ss sd sourceAtlas backward
-      -> source:{TransposalElementData (ConstructedAtlasScope ChartedDatum sa ss sd) ss (ChartedDatum sa ss sd) |
-           transposalElementValid (chartAtlas sourceAtlas) source}
+      -> source:{OwnedTransposalElement (ConstructedAtlasScope ChartedDatum sa ss sd) ss (ChartedDatum sa ss sd) |
+           ownedTransposalElementOwner source == atlasOwner (chartAtlas sourceAtlas)}
       -> {chartObjectPreimage sourceAtlas
             (atlasTransversalTransposal arrow) targetAtlas
             (mapAtlasObjectHom (atlasWitness (chartAtlas sourceAtlas))
-              (chartHom sourceAtlas targetAtlas arrow backward leftInverse) source)
-           == Just source} @-}
+              (chartHom sourceAtlas targetAtlas arrow backward leftInverse) (ownedTransposalElementRaw source))
+           == Just (ownedTransposalElementRaw source)} @-}
 observedLeftInverse :: Atlas sa ss sd so sf -> Atlas ta ts td to tf
   -> AtlasTransversal (AtlasObject sa ss sd) (AtlasObject ta ts td)
   -> (forall cell. PageElement ss cell -> sd cell -> Maybe (ChartedDatum sa ss sd cell))
   -> (forall cell. PageElement ss cell -> ChartedDatum sa ss sd cell -> ())
-  -> TransposalElementData (ConstructedAtlasScope ChartedDatum sa ss sd) ss (ChartedDatum sa ss sd)
+  -> OwnedTransposalElement (ConstructedAtlasScope ChartedDatum sa ss sd) ss (ChartedDatum sa ss sd)
   -> ()
 observedLeftInverse = chartHomObjectLeftInverse
 
@@ -13686,10 +13744,10 @@ TRANSPOSAL_OBJECT_ORDER_PUBLIC_GUARDS = {
 CHARTER_HOM_OBJECT_LAWS_PUBLIC_GUARDS = {
     'charted Hom object inverse retains the complete source': public_observation_guard(
         CHARTER_HOM_OBJECT_LAWS_PUBLIC_SOURCE, 'observedLeftInverse',
-        '== Just source', '/= Just source'),
+        '== Just (ownedTransposalElementRaw source)', '/= Just (ownedTransposalElementRaw source)'),
     'charted Hom object inverse requires its owning input': public_observation_guard(
         CHARTER_HOM_OBJECT_LAWS_PUBLIC_SOURCE, 'observedLeftInverse',
-        'transposalElementValid (chartAtlas sourceAtlas) source', 'True'),
+        'ownedTransposalElementOwner source == atlasOwner (chartAtlas sourceAtlas)', 'True'),
     'charted Hom object inverse requires owned native execution': public_observation_guard(
         CHARTER_HOM_OBJECT_LAWS_PUBLIC_SOURCE, 'observedLeftInverse',
         'TransposalOwnedBy (atlasWitness sourceAtlas) (atlasTransversalTransposal arrow)', 'True'),
@@ -22178,6 +22236,10 @@ def run(pattern=None, interface_dir=None, batch_size=8, dry_run=False, build_dir
         check_group(CHAINED_CANONICAL_PUBLIC_SOURCE, CHAINED_CANONICAL_PUBLIC_GUARDS)
 
         typing_guards = [
+            (TRANSPOSAL_NATIVE_PUBLIC_SOURCE, "native transposal inverse cannot accept a scalar-valid raw source",
+             "proofGuard :: AtlasTransposal source target -> AtlasTransposalElement source -> ()\n"
+             "proofGuard = atlasTransposalLeftInverse\n",
+             ("Couldn't match type", "OwnedTransposalElement")),
             (TRANSPOSAL_ACTION_PUBLIC_SOURCE, "owned transposal inverse law cannot accept a raw source",
              "proofGuard :: TransposalAction sa ss sd so sf ta ts td to tf -> TransposalElementData sa ss sd -> ()\n"
              "proofGuard = transposalActionLeftInverse\n",

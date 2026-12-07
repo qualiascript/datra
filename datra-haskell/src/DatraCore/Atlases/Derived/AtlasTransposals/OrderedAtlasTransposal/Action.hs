@@ -25,6 +25,8 @@ import AtlasTransposal
   ( atlasTransposalFromAction, atlasTransposalElementLT, atlasTransposalSourceOwner, atlasTransposalTargetOwner
   , atlasTransposalSourceValid, atlasTransposalPathValid, atlasTransposalHom
   , mapAtlasTransposalObject, atlasTransposalPreimage, atlasTransposalHomOwned, mapAtlasTransposalData )
+import AtlasTransposal.Element.Ownership
+  (OwnedTransposalElement, ownedTransposalElementOwner, ownedTransposalElementRaw, ownedTransposalPreimageRaw)
 import AtlasTransposal.Element (TransposalElementData, AtlasTransposalElement, transposalElementValid)
 import AtlasTransposal.Action (mapTransposalMorphismElement)
 import OrderedAtlasTransposal
@@ -37,9 +39,15 @@ import PageElements.Structure (PageElement)
           -> Maybe ({source:TransposalElementData sa ss sd |
                transposalElementValid (atlasMorphismTarget orderedMorphism) target
                  => transposalElementValid (atlasMorphismSource orderedMorphism) source})
-      , orderedObjectLeftInverse :: source:{TransposalElementData sa ss sd |
-            transposalElementValid (atlasMorphismSource orderedMorphism) source}
-          -> {orderedObjectPreimage (mapTransposalMorphismElement orderedMorphism source) == Just source}
+      , orderedOwnedMap :: source:OwnedTransposalAt sa ss sd (atlasMorphismSource orderedMorphism)
+          -> {target:OwnedTransposalAt ta ts td (atlasMorphismTarget orderedMorphism) |
+               ownedTransposalElementRaw target == mapTransposalMorphismElement orderedMorphism (ownedTransposalElementRaw source)}
+      , orderedOwnedPreimage :: target:OwnedTransposalAt ta ts td (atlasMorphismTarget orderedMorphism)
+          -> {result:Maybe (OwnedTransposalAt sa ss sd (atlasMorphismSource orderedMorphism)) |
+               ownedTransposalPreimageRaw result == orderedObjectPreimage (ownedTransposalElementRaw target)}
+      , orderedObjectLeftInverse :: source:OwnedTransposalAt sa ss sd (atlasMorphismSource orderedMorphism)
+          -> {orderedObjectPreimage (mapTransposalMorphismElement orderedMorphism (ownedTransposalElementRaw source))
+               == Just (ownedTransposalElementRaw source)}
       , orderedObjectOrder :: left:{TransposalElementData sa ss sd |
             transposalElementValid (atlasMorphismSource orderedMorphism) left}
           -> right:{TransposalElementData sa ss sd |
@@ -50,7 +58,9 @@ import PageElements.Structure (PageElement)
 data OrderedMorphismAction m sa ta ss ts sd td so sf to tf = OrderedMorphismAction
   { orderedMorphism :: AtlasMorphismAction m sa ta ss ts sd td so sf to tf
   , orderedObjectPreimage :: TransposalElementData ta ts td -> Maybe (TransposalElementData sa ss sd)
-  , orderedObjectLeftInverse :: TransposalElementData sa ss sd -> ()
+  , orderedOwnedMap :: OwnedTransposalElement sa ss sd -> OwnedTransposalElement ta ts td
+  , orderedOwnedPreimage :: OwnedTransposalElement ta ts td -> Maybe (OwnedTransposalElement sa ss sd)
+  , orderedObjectLeftInverse :: OwnedTransposalElement sa ss sd -> ()
   , orderedObjectOrder :: TransposalElementData sa ss sd -> TransposalElementData sa ss sd -> ()
   }
 
@@ -60,8 +70,15 @@ data OrderedMorphismAction m sa ta ss ts sd td so sf to tf = OrderedMorphismActi
            -> Maybe ({source:TransposalElementData sa ss sd |
                 transposalElementValid (atlasMorphismTarget action) target
                   => transposalElementValid (atlasMorphismSource action) source}))
-      -> (source:{TransposalElementData sa ss sd | transposalElementValid (atlasMorphismSource action) source}
-           -> {backward (mapTransposalMorphismElement action source) == Just source})
+      -> (source:OwnedTransposalAt sa ss sd (atlasMorphismSource action)
+           -> {target:OwnedTransposalAt ta ts td (atlasMorphismTarget action) |
+                ownedTransposalElementRaw target == mapTransposalMorphismElement action (ownedTransposalElementRaw source)})
+      -> (target:OwnedTransposalAt ta ts td (atlasMorphismTarget action)
+           -> {result:Maybe (OwnedTransposalAt sa ss sd (atlasMorphismSource action)) |
+                ownedTransposalPreimageRaw result == backward (ownedTransposalElementRaw target)})
+      -> (source:OwnedTransposalAt sa ss sd (atlasMorphismSource action)
+           -> {backward (mapTransposalMorphismElement action (ownedTransposalElementRaw source))
+                == Just (ownedTransposalElementRaw source)})
       -> (left:{TransposalElementData sa ss sd | transposalElementValid (atlasMorphismSource action) left}
            -> right:{TransposalElementData sa ss sd |
                 transposalElementValid (atlasMorphismSource action) right && atlasTransposalElementLT left right}
@@ -70,7 +87,9 @@ data OrderedMorphismAction m sa ta ss ts sd td so sf to tf = OrderedMorphismActi
            orderedMorphism result == action && orderedObjectPreimage result == backward} @-}
 orderedMorphismAction :: AtlasMorphismAction m sa ta ss ts sd td so sf to tf
   -> (TransposalElementData ta ts td -> Maybe (TransposalElementData sa ss sd))
-  -> (TransposalElementData sa ss sd -> ())
+  -> (OwnedTransposalElement sa ss sd -> OwnedTransposalElement ta ts td)
+  -> (OwnedTransposalElement ta ts td -> Maybe (OwnedTransposalElement sa ss sd))
+  -> (OwnedTransposalElement sa ss sd -> ())
   -> (TransposalElementData sa ss sd -> TransposalElementData sa ss sd -> ())
   -> OrderedMorphismAction m sa ta ss ts sd td so sf to tf
 orderedMorphismAction = OrderedMorphismAction
@@ -133,7 +152,7 @@ orderedAtlasTransposalFromAction :: AtlasWitness source -> AtlasWitness target
   -> OrderedAtlasTransposal source target
 orderedAtlasTransposalFromAction sourceWitness targetWitness action =
   let transposal = atlasTransposalFromAction sourceWitness targetWitness (orderedMorphism action)
-        (orderedObjectPreimage action) (orderedObjectLeftInverse action)
+        (orderedObjectPreimage action) (orderedOwnedMap action) (orderedOwnedPreimage action) (orderedObjectLeftInverse action)
   in orderedAtlasTransposal transposal (orderedObjectOrder action)
 
 -- | Recover the complete normalized data image of the included primitive.

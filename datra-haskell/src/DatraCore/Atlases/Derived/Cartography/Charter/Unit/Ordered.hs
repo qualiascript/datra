@@ -28,9 +28,11 @@ import AtlasMap (AtlasMap, atlasMapAtlas)
 import AtlasTransposal
   ( atlasTransposalElementLT, atlasTransposalOrderAgrees, atlasTransposalSourceOwner, atlasTransposalTargetOwner )
 import AtlasTransposal.Action (mapTransposalMorphismElement)
+import AtlasTransposal.Element.Ownership
+  (OwnedTransposalElement, ownedTransposalElementOwner, ownedTransposalElementRaw, ownedTransposalElementValidAt)
 import AtlasTransposal.Element
   ( TransposalElementData, transposalElementSource, transposalElementValid, transposalElementsEqual )
-import AtlasTransposal.Element.Reindex (relabelTransposalElement, relabelTransposalRoundTrip)
+import AtlasTransposal.Element.Reindex (relabelTransposalElement, relabelTransposalRoundTrip, relabelOwnedTransposalElement)
 import Charter.Allocation (chartAtlas)
 import Charter.Data (ChartedDatum)
 import Charter.Unit.Action (chartUnitAction)
@@ -129,7 +131,14 @@ chartUnitOrderedAction :: AtlasMap (AtlasObject a s d) -> Atlas a s d o f
        a (ConstructedAtlasScope ChartedDatum a s d) s s d (ChartedDatum a s d) o f o f
 chartUnitOrderedAction value owner =
   orderedMorphismAction (chartUnitAction value owner) (chartUnitObjectPreimage owner)
-    (chartUnitObjectLeftInverse value owner) (chartUnitPreservesOrder value owner)
+    (\source -> ownedTransposalElementValidAt owner source `seq`
+      chartUnitObjectMap value owner (ownedTransposalElementRaw source) `seq`
+      relabelOwnedTransposalElement owner (chartAtlas owner) source)
+    (\target -> chartUnitObjectPreimage owner (ownedTransposalElementRaw target) `seq`
+      Just (relabelOwnedTransposalElement (chartAtlas owner) owner target))
+    (\source -> ownedTransposalElementValidAt owner source `seq`
+      chartUnitObjectLeftInverse value owner (ownedTransposalElementRaw source))
+    (chartUnitPreservesOrder value owner)
 
 {-@ opaque-reflect orderedAtlasTransposalFromAction @-}
 {-@ opaque-reflect atlasWitness @-}

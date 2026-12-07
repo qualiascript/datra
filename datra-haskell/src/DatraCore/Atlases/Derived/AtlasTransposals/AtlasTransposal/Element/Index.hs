@@ -11,11 +11,14 @@
 module AtlasTransposal.Element.Index
   ( indexedElementWitness, indexedElementWitnessAgrees
   , indexTransposalElement, unindexTransposalElement
+  , indexOwnedTransposalElement, unindexOwnedTransposalElement, indexedOwnedTransposalRaw
   , transposalElementIdentity, transposalElementIdentityAgrees
   , transposalPreimageIdentity, indexedTransposalElementsEqual ) where
 
 import Atlas.Witness
   ( AtlasObjectEquality (..), AtlasWitness, AtlasWitnessData, atlasWitnessOwner, atlasWitnessOwnersEqual )
+import AtlasTransposal.Element.Ownership
+  (OwnedTransposalElement, OwnedAtlasTransposalElement, ownedTransposalElementOwner, ownedTransposalElementRaw)
 import AtlasTransposal.Element
   ( AtlasTransposalElement, TransposalElementData, transposalWitnessElementValid )
 
@@ -90,3 +93,35 @@ unindexTransposalElement :: forall object a s d. AtlasObjectEquality object a s 
   -> AtlasTransposalElement object -> TransposalElementData a s d
 unindexTransposalElement AtlasObjectEquality indexed =
   (indexed :: AtlasTransposalElement object)
+
+-- | Genuine object equality changes the index without reconstructing evidence.
+{-@ opaque-reflect indexOwnedTransposalElement @-}
+{-@ indexOwnedTransposalElement :: AtlasObjectEquality object a s d
+      -> source:OwnedTransposalElement a s d
+      -> {result:OwnedAtlasTransposalElement object |
+           ownedTransposalElementOwner result == ownedTransposalElementOwner source
+           && transposalElementIdentity (ownedTransposalElementRaw result)
+                == transposalElementIdentity (ownedTransposalElementRaw source)} @-}
+indexOwnedTransposalElement :: forall object a s d. AtlasObjectEquality object a s d
+  -> OwnedTransposalElement a s d -> OwnedAtlasTransposalElement object
+indexOwnedTransposalElement AtlasObjectEquality source = (source :: OwnedTransposalElement a s d)
+
+{-@ opaque-reflect unindexOwnedTransposalElement @-}
+{-@ unindexOwnedTransposalElement :: AtlasObjectEquality object a s d
+      -> source:OwnedAtlasTransposalElement object
+      -> {result:OwnedTransposalElement a s d |
+           ownedTransposalElementOwner result == ownedTransposalElementOwner source
+           && transposalElementIdentity (ownedTransposalElementRaw result)
+                == transposalElementIdentity (ownedTransposalElementRaw source)} @-}
+unindexOwnedTransposalElement :: forall object a s d. AtlasObjectEquality object a s d
+  -> OwnedAtlasTransposalElement object -> OwnedTransposalElement a s d
+unindexOwnedTransposalElement AtlasObjectEquality source = (source :: OwnedAtlasTransposalElement object)
+
+-- | Observe the raw occurrence without forgetting its genuine object index.
+{-@ opaque-reflect indexedOwnedTransposalRaw @-}
+{-@ indexedOwnedTransposalRaw :: AtlasObjectEquality object a s d
+      -> source:OwnedAtlasTransposalElement object
+      -> {raw:AtlasTransposalElement object | raw == ownedTransposalElementRaw source} @-}
+indexedOwnedTransposalRaw :: forall object a s d. AtlasObjectEquality object a s d
+  -> OwnedAtlasTransposalElement object -> AtlasTransposalElement object
+indexedOwnedTransposalRaw AtlasObjectEquality source = ownedTransposalElementRaw source

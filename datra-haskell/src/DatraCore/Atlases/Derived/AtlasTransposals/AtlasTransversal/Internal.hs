@@ -83,6 +83,8 @@ import Atlas.Materialization.Composition
   ( symbolicAtlasIdentityLeft, symbolicAtlasIdentityRight, symbolicHomAssociativity )
 import AtlasTransversal.Image.Materialized (mapMaterializedTransversalImage)
 import Atlas.Witness (AtlasOwner, atlasWitnessElementValid)
+import AtlasTransposal.Element.Ownership
+  (OwnedAtlasTransposalElement, ownedTransposalElementOwner, ownedTransposalElementRaw)
 import AtlasTransposal
   (AtlasTransposal, AtlasTransposalElement, atlasTransposalSourceOwner, atlasTransposalTargetOwner, atlasTransposalTargetWitness,
    mapAtlasHomObject, composeAtlasTransposals, atlasTransposalCompositionOwners,
@@ -980,9 +982,14 @@ atlasTransversalPreimage transversal =
     (atlasTransversalOrderedTransposal transversal)
 
 -- | Invoke the inherited injectivity certificate.
+{-@ atlasTransversalLeftInverse :: arrow:{AtlasTransversal source target | TransposalCompatible (atlasTransversalTransposal arrow)}
+      -> source:{OwnedAtlasTransposalElement source |
+           atlasTransposalSourceOwner (atlasTransversalTransposal arrow) == Nothing
+           || atlasTransposalSourceOwner (atlasTransversalTransposal arrow) == Just (ownedTransposalElementOwner source)}
+      -> {atlasTransversalPreimage arrow (mapAtlasTransversalObject arrow (ownedTransposalElementRaw source)) == Just (ownedTransposalElementRaw source)} @-}
 atlasTransversalLeftInverse
   :: AtlasTransversal source target
-  -> AtlasTransposalElement source
+  -> OwnedAtlasTransposalElement source
   -> ()
 atlasTransversalLeftInverse transversal =
   orderedAtlasTransposalLeftInverse

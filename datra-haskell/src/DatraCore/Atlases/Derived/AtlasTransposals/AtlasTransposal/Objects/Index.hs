@@ -12,7 +12,7 @@
 module AtlasTransposal.Objects.Index
   ( indexAtlasObjectElement, unindexAtlasObjectElement
   , mapAtlasObjectHom, atlasObjectHomIdentity, mapAtlasObjectTransposal
-  , atlasObjectTransposalMapValid ) where
+  , atlasObjectTransposalMapValid, mapOwnedAtlasObjectTransposal ) where
 
 import Atlas (Atlas, AtlasHom, AtlasMorphism, AtlasObject, AtlasWitness, atlasWitness, mapAtlasMorphismObject, materializeAtlasHom)
 import Atlas.Materialization.Index
@@ -21,14 +21,16 @@ import Atlas.Materialization.Index
 import Atlas.Witness (AtlasObjectEquality (..), atlasOwner, atlasWitnessData, atlasWitnessOwner)
 import AtlasTransposal
   ( AtlasTransposal, atlasTransposalHom, atlasTransposalHomOwned
-  , atlasTransposalHomObjects, mapAtlasTransposalObject
+  , atlasTransposalHomObjects, mapAtlasTransposalObject, mapOwnedAtlasTransposalObject
   , atlasTransposalOwnedPath, atlasTransposalMapValid, atlasTransposalTargetWitness )
+import AtlasTransposal.Element.Ownership
+  (OwnedTransposalElement, ownedTransposalElementOwner, ownedTransposalElementRaw, ownedTransposalElementValidAt)
 import AtlasTransposal.Element
   ( AtlasTransposalElement, TransposalElementData, transposalElementSource, transposalElementValid
   , transposalWitnessElementValid, transposalElementsEqual
   , transposalWitnessOwnerAgrees )
 import AtlasTransposal.Element.Index
-  ( indexedElementWitnessAgrees, indexTransposalElement, unindexTransposalElement
+  ( indexedOwnedTransposalRaw, indexOwnedTransposalElement, unindexOwnedTransposalElement, indexedElementWitnessAgrees, indexTransposalElement, unindexTransposalElement
   , transposalElementIdentity, transposalElementIdentityAgrees, indexedTransposalElementsEqual )
 import AtlasTransposal.Objects (mapAtlasHomObject)
 
@@ -163,3 +165,28 @@ atlasObjectTransposalMapValid sourceOwner arrow targetOwner source =
        (atlasTransposalTargetWitness witness arrow) `seq`
      indexedElementWitnessAgrees AtlasObjectEquality rawTargetWitness (atlasWitness targetOwner) `seq`
      indexedTransposalElementsEqual AtlasObjectEquality indexedTarget restored
+
+-- | Retain the original owning image across genuine object indices.
+{-@ mapOwnedAtlasObjectTransposal :: sourceOwner:Atlas sa ss sd so sf
+      -> arrow:{AtlasTransposal (AtlasObject sa ss sd) (AtlasObject ta ts td) |
+           TransposalOwnedBy (atlasWitness sourceOwner) arrow}
+      -> targetOwner:{Atlas ta ts td to tf |
+           atlasOwner targetOwner == atlasWitnessOwner (atlasTransposalTargetWitness (atlasWitness sourceOwner) arrow)}
+      -> source:{OwnedTransposalElement sa ss sd | ownedTransposalElementOwner source == atlasOwner sourceOwner}
+      -> {target:OwnedTransposalElement ta ts td |
+           ownedTransposalElementOwner target == atlasOwner targetOwner
+           && ownedTransposalElementRaw target == mapAtlasObjectTransposal sourceOwner arrow (ownedTransposalElementRaw source)} @-}
+mapOwnedAtlasObjectTransposal :: Atlas sa ss sd so sf
+  -> AtlasTransposal (AtlasObject sa ss sd) (AtlasObject ta ts td) -> Atlas ta ts td to tf
+  -> OwnedTransposalElement sa ss sd -> OwnedTransposalElement ta ts td
+mapOwnedAtlasObjectTransposal sourceOwner arrow _ source =
+  ownedTransposalElementValidAt sourceOwner source `seq`
+  atlasWitness sourceOwner `seq`
+  let indexed = indexOwnedTransposalElement AtlasObjectEquality source
+      indexedRaw = indexAtlasObjectElement sourceOwner (ownedTransposalElementRaw source)
+      target = unindexOwnedTransposalElement AtlasObjectEquality (mapOwnedAtlasTransposalObject arrow indexed)
+      rawTarget = mapAtlasObjectTransposal sourceOwner arrow (ownedTransposalElementRaw source)
+  in ownedTransposalElementValidAt sourceOwner source `seq`
+     atlasTransposalTargetWitness (atlasWitness sourceOwner) arrow `seq`
+     indexedTransposalElementsEqual AtlasObjectEquality (indexedOwnedTransposalRaw AtlasObjectEquality indexed) indexedRaw `seq`
+     transposalElementIdentityAgrees (ownedTransposalElementRaw target) rawTarget `seq` target

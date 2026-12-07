@@ -49,7 +49,7 @@ import Atlas
   (AtlasObjectEquality (..),  AtlasObjectCellData
   , AtlasObjectPaginationScope
   , AtlasWitness
-  , atlasOriginCell
+  , atlasPageElements
   , atlasWitness
   , withAtlasWitness
   )
@@ -57,9 +57,11 @@ import AtlasCoveredPageElement
   ( withAtlasCoveredPageElement
   )
 import Atlas.Witness (withAtlasWitnessData)
+import AtlasTransposal.Element.Ownership
+  (ownedTransposalElementAt, ownedTransposalElementRaw, ownedTransposalElementValidAt, ownedTransposalElementSingleton)
+import PageElements.Ownership (OwnedPageElement, ownedPageElement, withOriginPageElement)
 import AtlasTransposal
   ( atlasTransposalFromAction
-  , atlasTransposalElement
   )
 import AtlasTransversal (atlasTransversal)
 import Chain.Singleton (singletonChain)
@@ -77,7 +79,7 @@ import DomanialInclusion.LiquidInternal
 import DomanialInclusion.Action
   ( originObjectMap, constantObject, constantObjectPreservesArrow )
 import DomanialInclusion.Morphism (coalitionMorphismAction)
-import DomanialInclusion.Preimage (constantObjectPreimage)
+import DomanialInclusion.Preimage (constantObjectPreimage, constantObjectPreimageOwnedLeftInverse)
 import DomanialInclusion.Presentation
   ( DominionPaginationScope, onePageFolio, onePagePagination
   , DominionAtlas, DominionAtlasObject, dominionAtlas, withDominionAtlas
@@ -145,9 +147,10 @@ coaToDomInc
   -> StableAtlasTransversal (DominionAtlasObject owner a) target
 coaToDomInc sourceDominion targetOwner insertion backward leftInverse =
   withAtlasWitness targetOwner $ \AtlasObjectEquality targetAtlas ->
-  withPageElement (atlasOriginCell targetAtlas) $
-    \(targetOrigin :: PageElement targetScope targetObject) ->
-    let sourceAtlas = dominionAtlas sourceDominion
+  withOriginPageElement (atlasPageElements targetAtlas) $
+    \(targetOwned :: OwnedPageElement targetScope targetObject) ->
+    let targetOrigin = ownedPageElement targetOwned
+        sourceAtlas = dominionAtlas sourceDominion
         sourceWitness = atlasWitness sourceAtlas
         targetWitness = atlasWitness targetAtlas
 
@@ -164,12 +167,10 @@ coaToDomInc sourceDominion targetOwner insertion backward leftInverse =
             (constantObjectPreservesArrow (originObjectMap @targetObject)
               sourceAtlas targetAtlas targetOrigin)
 
-        sourceOriginElement =
-          withPageElement (atlasOriginCell sourceAtlas) $ \sourceOrigin ->
-            atlasTransposalElement sourceWitness sourceOrigin
-
-        targetOriginElement =
-          atlasTransposalElement targetWitness targetOrigin
+        sourceOriginOwned = withOriginPageElement (atlasPageElements sourceAtlas) (ownedTransposalElementAt sourceAtlas)
+        targetOriginOwned = ownedTransposalElementAt targetAtlas targetOwned
+        sourceOriginElement = ownedTransposalElementRaw sourceOriginOwned
+        targetOriginElement = ownedTransposalElementRaw targetOriginOwned
 
         objectPreimage = constantObjectPreimage sourceOriginElement targetOriginElement
 
@@ -179,7 +180,13 @@ coaToDomInc sourceDominion targetOwner insertion backward leftInverse =
             targetWitness
             action
             objectPreimage
-            (const ())
+            (const targetOriginOwned)
+            (\target -> case objectPreimage (ownedTransposalElementRaw target) of
+              Nothing -> Nothing
+              Just _ -> Just sourceOriginOwned)
+            (\source -> ownedTransposalElementValidAt sourceAtlas source `seq`
+              ownedTransposalElementSingleton sourceOriginOwned `seq`
+              constantObjectPreimageOwnedLeftInverse source sourceOriginElement targetOriginElement targetOriginElement)
 
         ordered = orderedAtlasTransposal transposal (\_ _ -> ())
 

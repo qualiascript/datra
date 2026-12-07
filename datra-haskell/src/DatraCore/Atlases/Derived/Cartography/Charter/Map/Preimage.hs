@@ -15,8 +15,10 @@ import Atlas (Atlas, AtlasObject, atlasOwner, atlasWitness)
 import Atlas.Construction (ConstructedAtlasScope)
 import Atlas.Witness (atlasWitnessOwner)
 import AtlasTransposal (AtlasTransposal, atlasTransposalTargetWitness)
+import AtlasTransposal.Element.Ownership
+  (OwnedTransposalElement, ownedTransposalElementOwner, ownedTransposalElementRaw, ownedTransposalElementValidAt)
 import AtlasTransposal.Element (TransposalElementData, transposalElementValid)
-import AtlasTransposal.Element.Reindex (relabelTransposalElement, relabelTransposalRoundTrip)
+import AtlasTransposal.Element.Reindex (relabelTransposalElement, relabelTransposalRoundTrip, relabelOwnedTransposalElement)
 import AtlasTransposal.Objects.Index (mapAtlasObjectTransposal)
 import AtlasTransposal.Objects.Preimage
   ( atlasObjectPreimage, atlasObjectTransposalMapValid, atlasObjectTransposalLeftInverse )
@@ -91,21 +93,25 @@ chartObjectPreimageJust sourceOwner arrow targetOwner target _ =
            TransposalOwnedBy (atlasWitness sourceOwner) arrow}
       -> targetOwner:{Atlas ta ts td to tf |
            atlasOwner targetOwner == atlasWitnessOwner (atlasTransposalTargetWitness (atlasWitness sourceOwner) arrow)}
-      -> source:{ChartedObjectElement sa ss sd | transposalElementValid (chartAtlas sourceOwner) source}
+      -> source:{OwnedTransposalElement (ConstructedAtlasScope ChartedDatum sa ss sd) ss (ChartedDatum sa ss sd) |
+           ownedTransposalElementOwner source == atlasOwner (chartAtlas sourceOwner)}
       -> {chartObjectPreimage sourceOwner arrow targetOwner
            (relabelTransposalElement targetOwner (chartAtlas targetOwner)
-             (mapAtlasObjectTransposal sourceOwner arrow (relabelTransposalElement (chartAtlas sourceOwner) sourceOwner source)))
-           == Just source} @-}
+             (mapAtlasObjectTransposal sourceOwner arrow (relabelTransposalElement (chartAtlas sourceOwner) sourceOwner (ownedTransposalElementRaw source))))
+           == Just (ownedTransposalElementRaw source)} @-}
 chartObjectLeftInverse :: Atlas sa ss sd so sf
   -> AtlasTransposal (AtlasObject sa ss sd) (AtlasObject ta ts td)
   -> Atlas ta ts td to tf
-  -> ChartedObjectElement sa ss sd -> ()
-chartObjectLeftInverse sourceOwner arrow targetOwner source =
-  let original = relabelTransposalElement (chartAtlas sourceOwner) sourceOwner source
+  -> OwnedTransposalElement (ConstructedAtlasScope ChartedDatum sa ss sd) ss (ChartedDatum sa ss sd) -> ()
+chartObjectLeftInverse sourceOwner arrow targetOwner owning =
+  let source = ownedTransposalElementRaw owning
+      ownedOriginal = relabelOwnedTransposalElement (chartAtlas sourceOwner) sourceOwner owning
+      original = relabelTransposalElement (chartAtlas sourceOwner) sourceOwner source
       target = mapAtlasObjectTransposal sourceOwner arrow original
       chartedTarget = relabelTransposalElement targetOwner (chartAtlas targetOwner) target
-  in atlasObjectTransposalMapValid sourceOwner arrow targetOwner original `seq`
+  in ownedTransposalElementValidAt (chartAtlas sourceOwner) owning `seq`
+     atlasObjectTransposalMapValid sourceOwner arrow targetOwner original `seq`
      relabelTransposalRoundTrip targetOwner (chartAtlas targetOwner) target `seq`
-     atlasObjectTransposalLeftInverse sourceOwner arrow targetOwner original `seq`
+     atlasObjectTransposalLeftInverse sourceOwner arrow targetOwner ownedOriginal `seq`
      chartObjectPreimageJust sourceOwner arrow targetOwner chartedTarget original `seq`
      relabelTransposalRoundTrip (chartAtlas sourceOwner) sourceOwner source

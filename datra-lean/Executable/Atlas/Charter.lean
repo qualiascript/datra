@@ -1036,7 +1036,19 @@ noncomputable def cachedCounitTransposalAction (X : Atlas) :
   Atlas.TransposalAction.fromMorphism id (fun _ accepted => accepted)
     (cachedCounitPreimage X)
     (fun target source _ found => ((cachedCounitPreimage_retains X target).2 source found).1)
-    (cachedCounitObjectLeftInverse X)
+    (fun source => Atlas.OwnedTransposalElement.relabel (X := cachedAtlas X) (Y := X) rfl source)
+    (fun target => some (Atlas.OwnedTransposalElement.relabel (X := X) (Y := cachedAtlas X) rfl target))
+    (by
+      intro source
+      apply Atlas.TransposalElementData.source_injective
+      exact (cachedCounitObjectSource X source.raw source.raw_valid).symm)
+    (by
+      intro target
+      simp only [Option.map_some, cachedCounitPreimage, if_pos target.raw_valid]
+      apply congrArg some
+      apply Atlas.TransposalElementData.source_injective
+      exact target.normalized.symm)
+    (fun source => cachedCounitObjectLeftInverse X source.raw source.raw_valid)
 
 noncomputable def cachedCounitTransposal (X : Atlas) :
     Atlas.OwnedTransposalSyntax.Syntax (cachedAtlas X) X :=
@@ -1048,10 +1060,9 @@ theorem cachedCounitTransposal_agrees (X : Atlas)
     (leftInverse : ∀ source datum, backward source datum.val.value = some datum) :
     (cachedCounitTransposalAction X).Agrees
       (.primitive (.primitive (cachedCounitMorphism X backward leftInverse))) := by
-  exact Atlas.TransposalAction.fromMorphism_agrees (cachedCounitMorphism X backward leftInverse)
-    id (fun _ => rfl) (fun _ accepted => accepted) (cachedCounitPreimage X)
-    (fun target source _ found => ((cachedCounitPreimage_retains X target).2 source found).1)
-    (cachedCounitObjectLeftInverse X)
+  intro source
+  exact Atlas.mapTransposalMorphismElement_primitive (cachedCounitMorphism X backward leftInverse)
+    id (fun _ => rfl) source
 
 -- ALIGN: CHARTER-COUNIT-ORDERED-ACTION.
 noncomputable def cachedCounitOrderedAction (X : Atlas)
@@ -1065,7 +1076,11 @@ noncomputable def cachedCounitOrderedAction (X : Atlas)
   preservesTrace _ accepted := accepted
   backward := cachedCounitPreimage X
   backwardValid target source _ found := ((cachedCounitPreimage_retains X target).2 source found).1
-  leftInverse := cachedCounitObjectLeftInverse X
+  owningForward := (cachedCounitTransposalAction X).mapOwned
+  owningBackward := (cachedCounitTransposalAction X).preimageOwned
+  forwardRetains := (cachedCounitTransposalAction X).mapOwned_raw
+  backwardRetains := (cachedCounitTransposalAction X).preimageOwned_raw
+  leftInverse := (cachedCounitTransposalAction X).leftInverse
   preservesOrder left right leftValid rightValid ordered :=
     (cachedCounitPreservesOrder X left right leftValid rightValid).symm.trans ordered
 
@@ -1640,7 +1655,13 @@ def cachedUnitOrderedAction {X : Atlas} (value : AtlasMap X) : Atlas.OrderedMorp
   preservesTrace _ accepted := accepted
   backward := cachedUnitObjectPreimage X
   backwardValid target source accepted found := (cachedUnitObjectPreimage_valid X target source accepted found).1
-  leftInverse := cachedUnitObjectLeftInverse X
+  owningForward source := Atlas.OwnedTransposalElement.relabel (X := X) (Y := cachedAtlas X) rfl source
+  owningBackward target := some (Atlas.OwnedTransposalElement.relabel (X := cachedAtlas X) (Y := X) rfl target)
+  forwardRetains source := by
+    rw [Atlas.OwnedTransposalElement.relabel_raw, cachedUnitObjectMap]
+  backwardRetains target := by
+    simp only [Option.map_some, cachedUnitObjectPreimage, Atlas.OwnedTransposalElement.relabel_raw]
+  leftInverse source := cachedUnitObjectLeftInverse X source.raw source.raw_valid
   preservesOrder left right leftValid rightValid ordered :=
     (cachedUnitPreservesOrder X left right leftValid rightValid).symm.trans ordered
 

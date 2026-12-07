@@ -73,6 +73,8 @@ import AtlasTransposal.Syntax.Internal
 import qualified AtlasTransposal.Syntax.Internal as Syntax (atlasTransposalMapValid, atlasTransposalOwnedPath)
 import AtlasTransposal.Element.Internal
   (AtlasTransposalElement, TransposalElementData (..))
+import AtlasTransposal.Element.Ownership
+  (OwnedAtlasTransposalElement, ownedTransposalElementOwner, ownedTransposalElementRaw, ownedTransposalPreimageRaw)
 import AtlasTransposal.Element (transposalElementSource, transposalWitnessElementValid, transposalWitnessDomainsAgree)
 import Atlas.Materialization (sourceAtlasWitness, targetAtlasWitness, materializeAtlasHom, symbolicHomOwners)
 import Atlas.Witness (atlasWitnessOwner,
@@ -247,8 +249,20 @@ atlasTransposal
   -> objectPreimage:(targetElement:AtlasTransposalElement target
        -> Maybe ({sourceElement:AtlasTransposalElement source |
             atlasHomTargetValid sourceWitness hom targetElement => atlasHomSourceValid sourceWitness hom sourceElement}))
-  -> (sourceElement:{AtlasTransposalElement source | atlasHomSourceValid sourceWitness hom sourceElement}
-       -> {objectPreimage (mapAtlasHomObject sourceWitness hom sourceElement) == Just sourceElement})
+  -> ownedForward:(source:{OwnedAtlasTransposalElement source |
+         ownedTransposalElementOwner source == atlasWitnessOwner sourceWitness}
+       -> {target:OwnedAtlasTransposalElement target |
+            ownedTransposalElementOwner target == atlasHomTargetOwner sourceWitness hom
+            && ownedTransposalElementRaw target == mapAtlasHomObject sourceWitness hom (ownedTransposalElementRaw source)})
+  -> ownedBackward:(target:{OwnedAtlasTransposalElement target |
+         ownedTransposalElementOwner target == atlasHomTargetOwner sourceWitness hom}
+       -> {result:Maybe ({source:OwnedAtlasTransposalElement source |
+            ownedTransposalElementOwner source == atlasWitnessOwner sourceWitness}) |
+            ownedTransposalPreimageRaw result == objectPreimage (ownedTransposalElementRaw target)})
+  -> (sourceElement:{OwnedAtlasTransposalElement source |
+         ownedTransposalElementOwner sourceElement == atlasWitnessOwner sourceWitness}
+       -> {objectPreimage (mapAtlasHomObject sourceWitness hom (ownedTransposalElementRaw sourceElement))
+            == Just (ownedTransposalElementRaw sourceElement)})
   -> {result:AtlasTransposal source target |
        atlasTransposalOwnersCompatible result
        && atlasTransposalHom result == hom
@@ -265,15 +279,17 @@ atlasTransposal
   :: AtlasWitness source
   -> AtlasHom source target
   -> (AtlasTransposalElement target -> Maybe (AtlasTransposalElement source))
-  -> (AtlasTransposalElement source -> ())
+  -> (OwnedAtlasTransposalElement source -> OwnedAtlasTransposalElement target)
+  -> (OwnedAtlasTransposalElement target -> Maybe (OwnedAtlasTransposalElement source))
+  -> (OwnedAtlasTransposalElement source -> ())
   -> AtlasTransposal source target
-atlasTransposal sourceWitness hom objectPreimage leftInverse =
+atlasTransposal sourceWitness hom objectPreimage ownedForward ownedBackward leftInverse =
   materializeAtlasHom sourceWitness hom `seq` symbolicHomOwners sourceWitness hom `seq`
   let objects = homTransposalObjects sourceWitness hom
   in homTransposalObjectsRetains sourceWitness hom `seq` withTransposalObjects objects $ \sourceOwner targetOwner _ ->
     primitiveAtlasTransposal hom
       (transposalAction sourceOwner targetOwner
-        (transposalObjectsMap objects) objectPreimage leftInverse)
+        (transposalObjectsMap objects) objectPreimage ownedForward ownedBackward leftInverse)
       (\witness source -> atlasHomWitnessObjectsAgree sourceWitness witness hom source)
 
 -- | Recover the underlying pagination morphism through the inclusion.

@@ -14,21 +14,26 @@ module AtlasTransposal.Objects.Construction
   , mapAtlasObjectHom, unindexAtlasObjectElement, atlasObjectHomIdentity ) where
 
 import Atlas (Atlas, AtlasHom, AtlasObject, AtlasWitness, atlasOwner, atlasWitness, materializeAtlasHom)
-import Atlas.Witness (AtlasObjectEquality (..), atlasWitnessData)
+import Atlas.Witness (AtlasObjectEquality (..), atlasWitnessData, atlasWitnessOwner)
 import Atlas.Materialization
   ( sourceAtlasWitness, targetAtlasWitness, symbolicHomSourceMatches, homTargetOwner )
 import AtlasTransposal
   ( AtlasTransposal, atlasTransposal, atlasTransposalHom, atlasTransposalPreimage
   , atlasTransposalSourceOwner, atlasTransposalTargetOwner, atlasTransposalSourceValid
   , atlasTransposalPathValid, mapAtlasTransposalObject )
+import AtlasTransposal.Element.Ownership
+  (OwnedTransposalElement, OwnedAtlasTransposalElement, ownedTransposalElementOwner, ownedTransposalElementRaw, ownedTransposalPreimageRaw, ownedTransposalElementValidAt)
 import AtlasTransposal.Element
   ( AtlasTransposalElement, TransposalElementData, transposalElementValid, transposalWitnessElementValid )
 import AtlasTransposal.Element.Index
-  ( transposalElementIdentity, transposalElementIdentityAgrees, transposalPreimageIdentity
+  ( indexedOwnedTransposalRaw, indexOwnedTransposalElement, unindexOwnedTransposalElement, transposalElementIdentity, transposalElementIdentityAgrees, transposalPreimageIdentity
   , indexedTransposalElementsEqual, indexedElementWitnessAgrees )
 import AtlasTransposal.Objects (mapAtlasHomObject)
 import AtlasTransposal.Objects.Index
   ( indexAtlasObjectElement, unindexAtlasObjectElement, mapAtlasObjectHom, atlasObjectHomIdentity )
+
+{-@ qualif OwningCandidate(v:OwnedTransposalElement a s d, owner:Atlas aa ss dd oo ff) {
+      ownedTransposalElementOwner v == atlasOwner owner } @-}
 
 {-@ type ObjectPreimage sa ss sd ta ts td S T =
       target:TransposalElementData ta ts td
@@ -36,8 +41,106 @@ import AtlasTransposal.Objects.Index
            transposalElementValid T target => transposalElementValid S source}) @-}
 
 {-@ type ObjectLeftInverse sa ss sd ta ts td S H B =
-      source:{TransposalElementData sa ss sd | transposalElementValid S source}
-      -> {B (mapAtlasObjectHom (atlasWitness S) H source) == Just source} @-}
+      source:{OwnedTransposalElement sa ss sd | ownedTransposalElementOwner source == atlasOwner S}
+      -> {B (mapAtlasObjectHom (atlasWitness S) H (ownedTransposalElementRaw source)) == Just (ownedTransposalElementRaw source)} @-}
+
+{-@ type ObjectOwnedMap sa ss sd ta ts td S T H =
+      source:{OwnedTransposalElement sa ss sd | ownedTransposalElementOwner source == atlasOwner S}
+      -> {target:OwnedTransposalElement ta ts td |
+           ownedTransposalElementOwner target == atlasOwner T
+           && ownedTransposalElementRaw target == mapAtlasObjectHom (atlasWitness S) H (ownedTransposalElementRaw source)} @-}
+
+{-@ type ObjectOwnedPreimage sa ss sd ta ts td S T B =
+      target:{OwnedTransposalElement ta ts td | ownedTransposalElementOwner target == atlasOwner T}
+      -> {result:Maybe ({source:OwnedTransposalElement sa ss sd | ownedTransposalElementOwner source == atlasOwner S}) |
+           ownedTransposalPreimageRaw result == B (ownedTransposalElementRaw target)} @-}
+
+{-@ indexAtlasObjectOwnedMap :: sourceOwner:Atlas sa ss sd so sf -> targetOwner:Atlas ta ts td to tf
+      -> hom:{AtlasHom (AtlasObject sa ss sd) (AtlasObject ta ts td) | HomCompatible (atlasWitness sourceOwner) hom}
+      -> forward:ObjectOwnedMap sa ss sd ta ts td sourceOwner targetOwner hom
+      -> source:{OwnedAtlasTransposalElement (AtlasObject sa ss sd) | ownedTransposalElementOwner source == atlasOwner sourceOwner}
+      -> {target:OwnedAtlasTransposalElement (AtlasObject ta ts td) |
+           ownedTransposalElementOwner target == atlasOwner targetOwner
+           && ownedTransposalElementRaw target == mapAtlasHomObject (atlasWitness sourceOwner) hom (ownedTransposalElementRaw source)} @-}
+indexAtlasObjectOwnedMap :: Atlas sa ss sd so sf -> Atlas ta ts td to tf
+  -> AtlasHom (AtlasObject sa ss sd) (AtlasObject ta ts td)
+  -> (OwnedTransposalElement sa ss sd -> OwnedTransposalElement ta ts td)
+  -> OwnedAtlasTransposalElement (AtlasObject sa ss sd) -> OwnedAtlasTransposalElement (AtlasObject ta ts td)
+indexAtlasObjectOwnedMap sourceOwner _ hom forward source =
+  let original = unindexOwnedTransposalElement AtlasObjectEquality source
+      target = forward original
+      indexed = indexOwnedTransposalElement AtlasObjectEquality target
+  in ownedTransposalElementValidAt sourceOwner original `seq`
+     atlasObjectHomIdentity sourceOwner hom (ownedTransposalElementRaw original) (indexedOwnedTransposalRaw AtlasObjectEquality source) `seq`
+     indexedTransposalElementsEqual AtlasObjectEquality (indexedOwnedTransposalRaw AtlasObjectEquality indexed)
+       (mapAtlasHomObject (atlasWitness sourceOwner) hom (indexedOwnedTransposalRaw AtlasObjectEquality source)) `seq` indexed
+
+{-@ indexAtlasObjectOwnedPreimage :: sourceOwner:Atlas sa ss sd so sf -> targetOwner:Atlas ta ts td to tf
+      -> backward:ObjectPreimage sa ss sd ta ts td sourceOwner targetOwner
+      -> ownedBackward:ObjectOwnedPreimage sa ss sd ta ts td sourceOwner targetOwner backward
+      -> target:{OwnedAtlasTransposalElement (AtlasObject ta ts td) | ownedTransposalElementOwner target == atlasOwner targetOwner}
+      -> {result:Maybe ({source:OwnedAtlasTransposalElement (AtlasObject sa ss sd) | ownedTransposalElementOwner source == atlasOwner sourceOwner}) |
+           ownedTransposalPreimageRaw result == indexAtlasObjectPreimage sourceOwner targetOwner backward (ownedTransposalElementRaw target)} @-}
+indexAtlasObjectOwnedPreimage :: Atlas sa ss sd so sf -> Atlas ta ts td to tf
+  -> (TransposalElementData ta ts td -> Maybe (TransposalElementData sa ss sd))
+  -> (OwnedTransposalElement ta ts td -> Maybe (OwnedTransposalElement sa ss sd))
+  -> OwnedAtlasTransposalElement (AtlasObject ta ts td) -> Maybe (OwnedAtlasTransposalElement (AtlasObject sa ss sd))
+indexAtlasObjectOwnedPreimage sourceOwner targetOwner backward ownedBackward target =
+  let original = unindexOwnedTransposalElement AtlasObjectEquality target
+      rawTarget = unindexAtlasObjectElement targetOwner (indexedOwnedTransposalRaw AtlasObjectEquality target)
+      witness = atlasWitness sourceOwner
+  in transposalElementIdentityAgrees (ownedTransposalElementRaw original) rawTarget `seq`
+     let result = indexOwnedPreimage AtlasObjectEquality witness (ownedBackward original)
+         rawResult = indexAtlasObjectPreimage sourceOwner targetOwner backward (indexedOwnedTransposalRaw AtlasObjectEquality target)
+     in indexedPreimagesEqual AtlasObjectEquality (indexedOwnedPreimageRaw witness result) rawResult `seq` result
+
+-- Eliminate genuine equality before changing the optional result's carrier.
+{-@ indexOwnedPreimage :: equality:AtlasObjectEquality object a s d -> witness:AtlasWitness object
+      -> result:Maybe ({source:OwnedTransposalElement a s d | ownedTransposalElementOwner source == atlasWitnessOwner witness})
+      -> {indexed:Maybe ({source:OwnedAtlasTransposalElement object | ownedTransposalElementOwner source == atlasWitnessOwner witness}) |
+           transposalPreimageIdentity (ownedTransposalPreimageRaw indexed)
+             == transposalPreimageIdentity (ownedTransposalPreimageRaw result)} @-}
+indexOwnedPreimage :: AtlasObjectEquality object a s d -> AtlasWitness object
+  -> Maybe (OwnedTransposalElement a s d) -> Maybe (OwnedAtlasTransposalElement object)
+indexOwnedPreimage _ witness Nothing = emptyOwnedPreimage witness
+indexOwnedPreimage equality witness (Just source) =
+  let indexed = indexOwnedTransposalElement equality source
+  in indexedOwnedTransposalRaw equality indexed `seq` singletonOwnedPreimage witness indexed
+
+{-@ opaque-reflect indexedOwnedPreimageRaw @-}
+{-@ indexedOwnedPreimageRaw :: AtlasWitness object
+      -> result:Maybe (OwnedAtlasTransposalElement object)
+      -> {raw:Maybe (AtlasTransposalElement object) | raw == ownedTransposalPreimageRaw result} @-}
+indexedOwnedPreimageRaw :: AtlasWitness object -> Maybe (OwnedAtlasTransposalElement object)
+  -> Maybe (AtlasTransposalElement object)
+indexedOwnedPreimageRaw _ result = ownedTransposalPreimageRaw result
+
+{-@ indexedPreimagesEqual :: AtlasObjectEquality object a s d
+      -> first:Maybe (AtlasTransposalElement object)
+      -> second:{Maybe (AtlasTransposalElement object) |
+           transposalPreimageIdentity second == transposalPreimageIdentity first}
+      -> {first == second} @-}
+indexedPreimagesEqual :: AtlasObjectEquality object a s d
+  -> Maybe (AtlasTransposalElement object) -> Maybe (AtlasTransposalElement object) -> ()
+indexedPreimagesEqual equality first second = case first of
+  Nothing -> case second of Nothing -> (); Just _ -> ()
+  Just source -> case second of
+    Nothing -> ()
+    Just target -> indexedTransposalElementsEqual equality source target
+
+-- Preserve the indexed owning carrier in both optional-result constructors.
+{-@ emptyOwnedPreimage :: witness:AtlasWitness object
+      -> {result:Maybe ({source:OwnedAtlasTransposalElement object | ownedTransposalElementOwner source == atlasWitnessOwner witness}) | result == Nothing} @-}
+emptyOwnedPreimage :: AtlasWitness object -> Maybe (OwnedAtlasTransposalElement object)
+emptyOwnedPreimage _ = Nothing
+
+{-@ singletonOwnedPreimage :: witness:AtlasWitness object
+      -> source:{OwnedAtlasTransposalElement object | ownedTransposalElementOwner source == atlasWitnessOwner witness}
+      -> {result:Maybe ({candidate:OwnedAtlasTransposalElement object | candidate == source && ownedTransposalElementOwner candidate == atlasWitnessOwner witness}) |
+           result == Just source} @-}
+singletonOwnedPreimage :: AtlasWitness object -> OwnedAtlasTransposalElement object
+  -> Maybe (OwnedAtlasTransposalElement object)
+singletonOwnedPreimage _ source = Just source
 
 -- Keep the empty branch at its owning index without a raw-carrier coercion.
 {-@ emptyPreimage :: AtlasWitness object
@@ -76,22 +179,25 @@ indexAtlasObjectPreimage sourceOwner targetOwner backward target =
            HomCompatible (atlasWitness sourceOwner) hom}
       -> backward:ObjectPreimage sa ss sd ta ts td sourceOwner targetOwner
       -> leftInverse:ObjectLeftInverse sa ss sd ta ts td sourceOwner hom backward
-      -> source:{AtlasTransposalElement (AtlasObject sa ss sd) |
-           transposalWitnessElementValid (atlasWitness sourceOwner) source}
+      -> source:{OwnedAtlasTransposalElement (AtlasObject sa ss sd) |
+           ownedTransposalElementOwner source == atlasOwner sourceOwner}
       -> {indexAtlasObjectPreimage sourceOwner targetOwner backward
-            (mapAtlasHomObject (atlasWitness sourceOwner) hom source) == Just source} @-}
+            (mapAtlasHomObject (atlasWitness sourceOwner) hom (ownedTransposalElementRaw source)) == Just (ownedTransposalElementRaw source)} @-}
 indexedHomLeftInverse :: Atlas sa ss sd so sf -> Atlas ta ts td to tf
   -> AtlasHom (AtlasObject sa ss sd) (AtlasObject ta ts td)
   -> (TransposalElementData ta ts td -> Maybe (TransposalElementData sa ss sd))
-  -> (TransposalElementData sa ss sd -> ())
-  -> AtlasTransposalElement (AtlasObject sa ss sd) -> ()
-indexedHomLeftInverse sourceOwner targetOwner hom backward leftInverse source =
-  let raw = unindexAtlasObjectElement sourceOwner source
+  -> (OwnedTransposalElement sa ss sd -> ())
+  -> OwnedAtlasTransposalElement (AtlasObject sa ss sd) -> ()
+indexedHomLeftInverse sourceOwner targetOwner hom backward leftInverse owning =
+  let original = unindexOwnedTransposalElement AtlasObjectEquality owning
+      source = indexedOwnedTransposalRaw AtlasObjectEquality owning
+      raw = ownedTransposalElementRaw original
       target = mapAtlasHomObject (atlasWitness sourceOwner) hom source
       rawTarget = unindexAtlasObjectElement targetOwner target
-  in atlasObjectHomIdentity sourceOwner hom raw source `seq`
+  in ownedTransposalElementValidAt sourceOwner original `seq`
+     atlasObjectHomIdentity sourceOwner hom raw source `seq`
      transposalElementIdentityAgrees (mapAtlasObjectHom (atlasWitness sourceOwner) hom raw) rawTarget `seq`
-     leftInverse raw `seq`
+     leftInverse original `seq`
      case indexAtlasObjectPreimage sourceOwner targetOwner backward target of
        Nothing -> ()
        Just recovered -> indexedTransposalElementsEqual AtlasObjectEquality source recovered
@@ -104,6 +210,8 @@ indexedHomLeftInverse sourceOwner targetOwner hom backward leftInverse source =
            SymbolicHomOwned (atlasWitness sourceOwner) hom
            && homTargetOwner (atlasWitness sourceOwner) hom == atlasOwner targetOwner}
       -> backward:ObjectPreimage sa ss sd ta ts td sourceOwner targetOwner
+      -> ownedForward:ObjectOwnedMap sa ss sd ta ts td sourceOwner targetOwner hom
+      -> ownedBackward:ObjectOwnedPreimage sa ss sd ta ts td sourceOwner targetOwner backward
       -> leftInverse:ObjectLeftInverse sa ss sd ta ts td sourceOwner hom backward
       -> {result:AtlasTransposal (AtlasObject sa ss sd) (AtlasObject ta ts td) |
            TransposalOwnedBy (atlasWitness sourceOwner) result
@@ -117,9 +225,11 @@ indexedHomLeftInverse sourceOwner targetOwner hom backward leftInverse source =
 atlasObjectTransposal :: Atlas sa ss sd so sf -> Atlas ta ts td to tf
   -> AtlasHom (AtlasObject sa ss sd) (AtlasObject ta ts td)
   -> (TransposalElementData ta ts td -> Maybe (TransposalElementData sa ss sd))
-  -> (TransposalElementData sa ss sd -> ())
+  -> (OwnedTransposalElement sa ss sd -> OwnedTransposalElement ta ts td)
+  -> (OwnedTransposalElement ta ts td -> Maybe (OwnedTransposalElement sa ss sd))
+  -> (OwnedTransposalElement sa ss sd -> ())
   -> AtlasTransposal (AtlasObject sa ss sd) (AtlasObject ta ts td)
-atlasObjectTransposal sourceOwner targetOwner hom backward leftInverse =
+atlasObjectTransposal sourceOwner targetOwner hom backward ownedForward ownedBackward leftInverse =
   let witness = atlasWitness sourceOwner
       rawSourceWitness = atlasWitnessData sourceOwner
       rawTargetWitness = atlasWitnessData targetOwner
@@ -130,4 +240,6 @@ atlasObjectTransposal sourceOwner targetOwner hom backward leftInverse =
      indexedElementWitnessAgrees AtlasObjectEquality rawTargetWitness (targetAtlasWitness witness hom) `seq`
      indexedElementWitnessAgrees AtlasObjectEquality rawTargetWitness (atlasWitness targetOwner) `seq`
      atlasTransposal witness hom (indexAtlasObjectPreimage sourceOwner targetOwner backward)
+       (indexAtlasObjectOwnedMap sourceOwner targetOwner hom ownedForward)
+       (indexAtlasObjectOwnedPreimage sourceOwner targetOwner backward ownedBackward)
        (indexedHomLeftInverse sourceOwner targetOwner hom backward leftInverse)

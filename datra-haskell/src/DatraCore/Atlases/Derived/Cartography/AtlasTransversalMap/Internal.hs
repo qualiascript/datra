@@ -36,6 +36,8 @@ module AtlasTransversalMap.Internal
   , atlasTransversalMapInclusionHom
   ) where
 
+import AtlasTransposal.Element.Ownership
+  (OwnedAtlasTransposalElement, ownedTransposalElementOwner, ownedTransposalElementRaw)
 import Atlas
   ( AtlasHom
   , AtlasMorphismImage
@@ -54,7 +56,7 @@ import AtlasMap
   , atlasMapAtlas
   , atlasMapHom
   )
-import AtlasTransposal (AtlasTransposal, AtlasTransposalElement, atlasTransposalTargetWitness)
+import AtlasTransposal (AtlasTransposal, AtlasTransposalElement, atlasTransposalTargetWitness, atlasTransposalSourceOwner)
 import AtlasTransversal
   ( AtlasTransversal
   , atlasTransversalHom
@@ -211,9 +213,14 @@ atlasTransversalMapPreimage =
   atlasTransversalPreimage . atlasTransversalMapTransversal
 
 -- | Invoke the inherited injectivity certificate.
+{-@ atlasTransversalMapLeftInverse :: arrow:{AtlasTransversalMap source target | TransposalCompatible (atlasTransversalTransposal (atlasTransversalMapTransversal arrow))}
+      -> source:{OwnedAtlasTransposalElement source |
+           atlasTransposalSourceOwner (atlasTransversalTransposal (atlasTransversalMapTransversal arrow)) == Nothing
+           || atlasTransposalSourceOwner (atlasTransversalTransposal (atlasTransversalMapTransversal arrow)) == Just (ownedTransposalElementOwner source)}
+      -> {atlasTransversalPreimage (atlasTransversalMapTransversal arrow) (mapAtlasTransversalObject (atlasTransversalMapTransversal arrow) (ownedTransposalElementRaw source)) == Just (ownedTransposalElementRaw source)} @-}
 atlasTransversalMapLeftInverse
   :: AtlasTransversalMap source target
-  -> AtlasTransposalElement source
+  -> OwnedAtlasTransposalElement source
   -> ()
 atlasTransversalMapLeftInverse =
   atlasTransversalLeftInverse . atlasTransversalMapTransversal

@@ -3,6 +3,7 @@
 {-# LANGUAGE KindSignatures #-}
 {-# LANGUAGE RankNTypes #-}
 {-# LANGUAGE RoleAnnotations #-}
+{-# LANGUAGE TypeFamilies #-}
 #include "../../../../../LiquidPlugin.h"
 {-@ LIQUID "--reflection" @-}
 {-@ LIQUID "--ple" @-}
@@ -11,6 +12,7 @@
 -- | Normalized transposal inputs that retain their native owning evidence.
 module AtlasTransposal.Element.Ownership
   ( OwnedTransposalElement
+  , OwnedAtlasTransposalElement
   , ownedTransposalElementAt
   , ownedTransposalElementOwner
   , ownedTransposalElementDomain
@@ -18,19 +20,24 @@ module AtlasTransposal.Element.Ownership
   , withOwnedTransposalElement
   , ownedTransposalElementSingleton
   , ownedTransposalPreimageRaw
+  , ownedTransposalElementValidAt
   ) where
 
 import Data.Kind (Type)
 import Atlas (Atlas, atlasPageElements, normalizeAtlasElement, atlasCoherenceIdempotent,
-  atlasNormalizationAgrees)
+  atlasNormalizationAgrees, AtlasObjectAtlasScope, AtlasObjectPaginationScope, AtlasObjectCellData)
 import Atlas.Ownership (atlasOwnedElement, normalizeAtlasOwnedElement)
-import Atlas.Witness (AtlasOwner, atlasOwner)
-import AtlasTransposal.Element (transposalElementSource, transposalElementValid)
+import Atlas.Witness (AtlasOwner, atlasOwner, atlasWitnessData)
+import Atlas.Witness.Projection (projectAtlasWitnessOwner)
+import AtlasTransposal.Element (transposalElementSource, transposalElementValid, transposalOwnersAgree)
 import AtlasTransposal.Element.Internal (TransposalElementData (..))
 import PageElements (PageElementDomain, pageElementDomain, pageElementDomainFinalPage, pageElementDomainOrigin)
 import PageElements.Ownership
   (OwnedPageElement, ownedPageElementDomain, ownedPageElement, ownedPageElementSingleton)
 import PageElements.Structure (SomePageElement (..))
+
+type OwnedAtlasTransposalElement object = OwnedTransposalElement
+  (AtlasObjectAtlasScope object) (AtlasObjectPaginationScope object) (AtlasObjectCellData object)
 
 type role OwnedTransposalElement nominal nominal nominal
 {-@ data OwnedTransposalElement a s d where
@@ -109,3 +116,19 @@ ownedTransposalElementSingleton (OwnedTransposalElement owner source) =
 ownedTransposalPreimageRaw :: Maybe (OwnedTransposalElement a s d) -> Maybe (TransposalElementData a s d)
 ownedTransposalPreimageRaw Nothing = Nothing
 ownedTransposalPreimageRaw (Just source) = Just (ownedTransposalElementRaw source)
+
+{-@ reflect ownerPageElementDomain @-}
+ownerPageElementDomain :: Atlas a s d o f -> PageElementDomain s
+ownerPageElementDomain owner = pageElementDomain (atlasPageElements owner)
+
+-- | Complete owner equality transports the actual domain and raw validity.
+{-@ ownedTransposalElementValidAt :: owner:Atlas a s d o f
+      -> element:{OwnedTransposalElement a s d | ownedTransposalElementOwner element == atlasOwner owner}
+      -> {ownedTransposalElementDomain element == pageElementDomain (atlasPageElements owner)
+           && transposalElementValid owner (ownedTransposalElementRaw element)} @-}
+ownedTransposalElementValidAt :: Atlas a s d o f -> OwnedTransposalElement a s d -> ()
+ownedTransposalElementValidAt owner (OwnedTransposalElement stored source) =
+  projectAtlasWitnessOwner ownerPageElementDomain (atlasWitnessData stored) stored `seq`
+  projectAtlasWitnessOwner ownerPageElementDomain (atlasWitnessData stored) owner `seq`
+  atlasOwnedElement stored source `seq`
+    transposalOwnersAgree stored owner (AtlasTransposalElement (ownedPageElement source))

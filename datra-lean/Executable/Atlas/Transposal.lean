@@ -181,7 +181,6 @@ theorem associativity {Owner : Type*}
 /-- This proves the native recursive inverse calculation. It does not replace
 the source domain with an intersection or assert matching nominal indices imply
 compatibility of the stored owner domains. -/
--- ALIGN: ATLAS-TRANSPOSAL-PATH-LEFT-INVERSE.
 theorem leftInverse
     (domain : ∀ {X Y}, Primitive X Y → Raw X → Prop)
     (forward : ∀ {X Y}, Primitive X Y → Raw X → Raw Y)
@@ -450,14 +449,51 @@ theorem path_valid {X Y : Atlas} (arrow : Syntax X Y) (source : TransposalElemen
   | identity => trivial
   | composite second first ih₂ ih₁ => exact ⟨ih₁ _ valid, ih₂ _ (map_valid first source valid)⟩
 
-theorem leftInverse {X Y : Atlas} (arrow : Syntax X Y) (source : TransposalElementData X)
-    (valid : TransposalElementData.valid X source) :
-    TransposalPath.preimage (fun action => action.preimage) arrow (mapObject arrow source) = some source :=
-  TransposalPath.leftInverse (Primitive := TransposalAction) (Raw := TransposalElementData)
-    (fun {X _} _ source => TransposalElementData.valid X source)
-    (fun action => action.map) (fun action => action.preimage)
-    (fun action source accepted => action.leftInverse source accepted)
-    arrow source (path_valid arrow source valid)
+def mapOwned {X Y : Atlas} (arrow : Syntax X Y) : OwnedTransposalElement X → OwnedTransposalElement Y :=
+  match arrow with
+  | .primitive action => action.mapOwned
+  | .identity => id
+  | .composite second first => mapOwned second ∘ mapOwned first
+
+def preimageOwned {X Y : Atlas} (arrow : Syntax X Y) : OwnedTransposalElement Y → Option (OwnedTransposalElement X) :=
+  match arrow with
+  | .primitive action => action.preimageOwned
+  | .identity => some
+  | .composite second first => fun target => (preimageOwned second target).bind (preimageOwned first)
+
+theorem mapOwned_raw {X Y : Atlas} (arrow : Syntax X Y) (source : OwnedTransposalElement X) :
+    (mapOwned arrow source).raw = mapObject arrow source.raw := by
+  induction arrow with
+  | primitive action => exact action.mapOwned_raw source
+  | identity => rfl
+  | composite second first ih₂ ih₁ =>
+      change (mapOwned second (mapOwned first source)).raw = mapObject second (mapObject first source.raw)
+      rw [ih₂, ih₁]
+
+theorem preimageOwned_raw {X Y : Atlas} (arrow : Syntax X Y) (target : OwnedTransposalElement Y) :
+    (preimageOwned arrow target).map OwnedTransposalElement.raw = preimage arrow target.raw := by
+  induction arrow with
+  | primitive action => exact action.preimageOwned_raw target
+  | identity => rfl
+  | composite second first ih₂ ih₁ =>
+      change ((preimageOwned second target).bind (preimageOwned first)).map OwnedTransposalElement.raw =
+        (preimage second target.raw).bind (preimage first)
+      rw [← ih₂]
+      cases preimageOwned second target with
+      | none => rfl
+      | some middle => simpa using ih₁ middle
+
+-- ALIGN: ATLAS-TRANSPOSAL-LEFT-INVERSE.
+-- ALIGN: ATLAS-TRANSPOSAL-PATH-LEFT-INVERSE.
+theorem leftInverse {X Y : Atlas} (arrow : Syntax X Y) (source : OwnedTransposalElement X) :
+    preimage arrow (mapObject arrow source.raw) = some source.raw := by
+  induction arrow with
+  | primitive action => exact action.leftInverse source
+  | identity => rfl
+  | composite second first ih₂ ih₁ =>
+      change (preimage second (mapObject second (mapObject first source.raw))).bind (preimage first) = _
+      rw [← mapOwned_raw first source, ih₂, Option.bind_some, mapOwned_raw]
+      exact ih₁ source
 
 /-- Carrier-index transport retains every lookup, including off-domain results.
 The syntax is indexed by its actual owners; establishing that interpretation
@@ -485,12 +521,11 @@ theorem indexedObject_valid {X Y : Atlas} (arrow : Syntax X Y) (source : Transpo
       (mapObject arrow (TransposalElementData.indexed source))) := map_valid arrow source valid
 
 -- ALIGN: ATLAS-TRANSPOSAL-INDEXED-LEFT-INVERSE.
-theorem indexedObject_leftInverse {X Y : Atlas} (arrow : Syntax X Y) (source : TransposalElementData X)
-    (valid : TransposalElementData.valid X source) :
+theorem indexedObject_leftInverse {X Y : Atlas} (arrow : Syntax X Y) (source : OwnedTransposalElement X) :
     indexedPreimage arrow (TransposalElementData.unindexed
-      (mapObject arrow (TransposalElementData.indexed source))) = some source := by
+      (mapObject arrow (TransposalElementData.indexed source.raw))) = some source.raw := by
   rw [indexedPreimage_retains]
-  exact leftInverse arrow source valid
+  exact leftInverse arrow source
 
 end OwnedTransposalSyntax
 
@@ -554,10 +589,14 @@ def TransposalAction.fromMorphism {X Y : Atlas}
     (backward : TransposalElementData Y → Option (TransposalElementData X))
     (backwardValid : ∀ target source, TransposalElementData.valid Y target →
       backward target = some source → TransposalElementData.valid X source)
-    (leftInverse : ∀ source, TransposalElementData.valid X source →
-      backward (mapTransposalMorphismElement object source) = some source) : TransposalAction X Y :=
+    (owningForward : OwnedTransposalElement X → OwnedTransposalElement Y)
+    (owningBackward : OwnedTransposalElement Y → Option (OwnedTransposalElement X))
+    (forwardRetains : ∀ source, (owningForward source).raw = mapTransposalMorphismElement object source.raw)
+    (backwardRetains : ∀ target, (owningBackward target).map OwnedTransposalElement.raw = backward target.raw)
+    (leftInverse : ∀ source : OwnedTransposalElement X,
+      backward (mapTransposalMorphismElement object source.raw) = some source.raw) : TransposalAction X Y :=
   transposalAction (mapTransposalMorphismElement object) backward
-    (mapTransposalMorphismElement_valid object preservesTrace) backwardValid leftInverse
+    (mapTransposalMorphismElement_valid object preservesTrace) backwardValid owningForward owningBackward forwardRetains backwardRetains leftInverse
 
 namespace OwnedTransposalSyntax
 
@@ -567,15 +606,19 @@ variable {X Y : Atlas}
     (backward : TransposalElementData Y → Option (TransposalElementData X))
     (backwardValid : ∀ target source, TransposalElementData.valid Y target →
       backward target = some source → TransposalElementData.valid X source)
-    (leftInverse : ∀ source, TransposalElementData.valid X source →
-      backward (mapTransposalMorphismElement object source) = some source)
+    (owningForward : OwnedTransposalElement X → OwnedTransposalElement Y)
+    (owningBackward : OwnedTransposalElement Y → Option (OwnedTransposalElement X))
+    (forwardRetains : ∀ source, (owningForward source).raw = mapTransposalMorphismElement object source.raw)
+    (backwardRetains : ∀ target, (owningBackward target).map OwnedTransposalElement.raw = backward target.raw)
+    (leftInverse : ∀ source : OwnedTransposalElement X,
+      backward (mapTransposalMorphismElement object source.raw) = some source.raw)
 
 def fromMorphismAction : Syntax X Y :=
-  .primitive (TransposalAction.fromMorphism object preservesTrace backward backwardValid leftInverse)
+  .primitive (TransposalAction.fromMorphism object preservesTrace backward backwardValid owningForward owningBackward forwardRetains backwardRetains leftInverse)
 
 -- ALIGN: ATLAS-TRANSPOSAL-ACTION-CONSTRUCTION.
 theorem fromMorphismAction_retains :
-    let arrow := fromMorphismAction object preservesTrace backward backwardValid leftInverse
+    let arrow := fromMorphismAction object preservesTrace backward backwardValid owningForward owningBackward forwardRetains backwardRetains leftInverse
     sourceOwner arrow = some (atlasOwner X) ∧ targetOwner arrow = some (atlasOwner Y) ∧
       TransposalPath.OwnersCompatible (Primitive := TransposalAction)
         (fun {X _} _ => atlasOwner X) (fun {_ Y} _ => atlasOwner Y) arrow ∧
@@ -732,7 +775,6 @@ theorem indexedObject_source {X Y : Atlas} (arrow : Transposal X Y) (source : X.
 def preimage {X Y : Atlas} (f : Transposal X Y) : Y.TransposalElement → Option X.TransposalElement :=
   f.objectInsertion.preimage
 
--- ALIGN: ATLAS-TRANSPOSAL-LEFT-INVERSE.
 theorem leftInverse {X Y : Atlas} (f : Transposal X Y) (x : X.TransposalElement) :
     f.preimage (f.mapObject x) = some x := f.objectInsertion.leftInverse x
 
@@ -822,9 +864,13 @@ theorem fromMorphism_agrees {X Y : Atlas} (operation : PrimitiveAtlasMorphism X 
     (backward : TransposalElementData Y → Option (TransposalElementData X))
     (backwardValid : ∀ target source, TransposalElementData.valid Y target →
       backward target = some source → TransposalElementData.valid X source)
-    (leftInverse : ∀ source, TransposalElementData.valid X source →
-      backward (mapTransposalMorphismElement object source) = some source) :
-    (fromMorphism object preservesTrace backward backwardValid leftInverse).Agrees
+    (owningForward : OwnedTransposalElement X → OwnedTransposalElement Y)
+    (owningBackward : OwnedTransposalElement Y → Option (OwnedTransposalElement X))
+    (forwardRetains : ∀ source, (owningForward source).raw = mapTransposalMorphismElement object source.raw)
+    (backwardRetains : ∀ target, (owningBackward target).map OwnedTransposalElement.raw = backward target.raw)
+    (leftInverse : ∀ source : OwnedTransposalElement X,
+      backward (mapTransposalMorphismElement object source.raw) = some source.raw) :
+    (fromMorphism object preservesTrace backward backwardValid owningForward owningBackward forwardRetains backwardRetains leftInverse).Agrees
       (.primitive (.primitive operation)) := by
   intro source
   exact mapTransposalMorphismElement_primitive operation object objectMatches source
@@ -844,8 +890,8 @@ theorem semantic_injective {X Y : Atlas} (action : TransposalAction X Y) (hom : 
       action.map (TransposalElementData.ofElement right) := by
     rw [agrees left, agrees right, mappedSame]
   have decoded := congrArg action.preimage rawSame
-  rw [action.leftInverse _ (TransposalElementData.ofElement_valid left),
-    action.leftInverse _ (TransposalElementData.ofElement_valid right)] at decoded
+  rw [← OwnedTransposalElement.ofElement_raw left, ← OwnedTransposalElement.ofElement_raw right,
+    action.leftInverse, action.leftInverse] at decoded
   have sameElements : left = right := by
     apply Subtype.ext
     apply Subtype.ext

@@ -14,8 +14,12 @@ structure OrderedMorphismAction (X Y : Atlas) where
   backward : TransposalElementData Y → Option (TransposalElementData X)
   backwardValid : ∀ target source, TransposalElementData.valid Y target →
     backward target = some source → TransposalElementData.valid X source
-  leftInverse : ∀ source, TransposalElementData.valid X source →
-    backward (mapTransposalMorphismElement object source) = some source
+  owningForward : OwnedTransposalElement X → OwnedTransposalElement Y
+  owningBackward : OwnedTransposalElement Y → Option (OwnedTransposalElement X)
+  forwardRetains : ∀ source, (owningForward source).raw = mapTransposalMorphismElement object source.raw
+  backwardRetains : ∀ target, (owningBackward target).map OwnedTransposalElement.raw = backward target.raw
+  leftInverse : ∀ source : OwnedTransposalElement X,
+    backward (mapTransposalMorphismElement object source.raw) = some source.raw
   preservesOrder : ∀ left right, TransposalElementData.valid X left → TransposalElementData.valid X right →
     PageElement.elementLT left.source right.source = true →
     PageElement.elementLT (mapTransposalMorphismElement object left).source
@@ -29,26 +33,30 @@ def orderedMorphismAction {X Y : Atlas} (morphism : PrimitiveAtlasMorphism X Y)
     (backward : TransposalElementData Y → Option (TransposalElementData X))
     (valid : ∀ target source, TransposalElementData.valid Y target →
       backward target = some source → TransposalElementData.valid X source)
-    (inverse : ∀ source, TransposalElementData.valid X source →
-      backward (mapTransposalMorphismElement object source) = some source)
+    (owningForward : OwnedTransposalElement X → OwnedTransposalElement Y)
+    (owningBackward : OwnedTransposalElement Y → Option (OwnedTransposalElement X))
+    (forwardRetains : ∀ source, (owningForward source).raw = mapTransposalMorphismElement object source.raw)
+    (backwardRetains : ∀ target, (owningBackward target).map OwnedTransposalElement.raw = backward target.raw)
+    (inverse : ∀ source : OwnedTransposalElement X,
+      backward (mapTransposalMorphismElement object source.raw) = some source.raw)
     (order : ∀ left right, TransposalElementData.valid X left → TransposalElementData.valid X right →
       PageElement.elementLT left.source right.source = true →
       PageElement.elementLT (mapTransposalMorphismElement object left).source
         (mapTransposalMorphismElement object right).source = true) : OrderedMorphismAction X Y :=
-  ⟨morphism, object, agreement, trace, backward, valid, inverse, order⟩
+  ⟨morphism, object, agreement, trace, backward, valid, owningForward, owningBackward, forwardRetains, backwardRetains, inverse, order⟩
 
 namespace OrderedMorphismAction
 
 def raw {X Y : Atlas} (action : OrderedMorphismAction X Y) : TransposalAction X Y :=
   TransposalAction.fromMorphism action.object action.preservesTrace action.backward
-    action.backwardValid action.leftInverse
+    action.backwardValid action.owningForward action.owningBackward action.forwardRetains action.backwardRetains action.leftInverse
 
 def hom {X Y : Atlas} (action : OrderedMorphismAction X Y) : Hom X Y :=
   .primitive (.primitive action.morphism)
 
 theorem raw_agrees {X Y : Atlas} (action : OrderedMorphismAction X Y) : action.raw.Agrees action.hom :=
   TransposalAction.fromMorphism_agrees action.morphism action.object action.objectMatches
-    action.preservesTrace action.backward action.backwardValid action.leftInverse
+    action.preservesTrace action.backward action.backwardValid action.owningForward action.owningBackward action.forwardRetains action.backwardRetains action.leftInverse
 
 -- ALIGN: ORDERED-MORPHISM-INDEX.
 def forIndices {X Y X' Y' : Atlas} (source : X = X') (target : Y = Y')
@@ -70,7 +78,7 @@ theorem forIndices_retains {X Y X' Y' : Atlas} (source : X = X') (target : Y = Y
 -- ALIGN: ORDERED-MORPHISM-NATIVE.
 def native {X Y : Atlas} (action : OrderedMorphismAction X Y) : OwnedTransposalSyntax.Syntax X Y :=
   OwnedTransposalSyntax.fromMorphismAction action.object action.preservesTrace action.backward
-    action.backwardValid action.leftInverse
+    action.backwardValid action.owningForward action.owningBackward action.forwardRetains action.backwardRetains action.leftInverse
 
 theorem native_retains {X Y : Atlas} (action : OrderedMorphismAction X Y) :
     OwnedTransposalSyntax.sourceOwner action.native = some (atlasOwner X) ∧

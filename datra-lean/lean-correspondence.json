@@ -677,7 +677,7 @@
       "id": "ATLAS-TRANSPOSAL-LEFT-INVERSE",
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransposal/Syntax/Internal.hs",
       "haskell_declaration": "atlasTransposalLeftInverse",
-      "lean_namespace": "Datra.Executable.Atlas.Transposal",
+      "lean_namespace": "Datra.Executable.Atlas.OwnedTransposalSyntax",
       "lean_declaration": "leftInverse"
     },
     {
@@ -7100,13 +7100,6 @@
       "lean_declaration": "compAlongOwner"
     },
     {
-      "id": "ATLAS-TRANSPOSAL-OWNED-INSERTION",
-      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransposal/Action.hs",
-      "haskell_declaration": "transposalActionInsertion",
-      "lean_namespace": "Datra.Executable.Atlas.TransposalAction",
-      "lean_declaration": "objectInsertion"
-    },
-    {
       "id": "ATLAS-TRANSPOSAL-MORPHISM-ELEMENT",
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransposal/Action.hs",
       "haskell_declaration": "mapTransposalMorphismElement",
@@ -7145,7 +7138,7 @@
       "id": "ATLAS-TRANSPOSAL-PATH-LEFT-INVERSE",
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransposal/Syntax/Internal.hs",
       "haskell_declaration": "atlasTransposalLeftInverse",
-      "lean_namespace": "Datra.Executable.TransposalPath",
+      "lean_namespace": "Datra.Executable.Atlas.OwnedTransposalSyntax",
       "lean_declaration": "leftInverse"
     },
     {
@@ -11742,6 +11735,7 @@
         "rawTransversalIdentityFirstHom",
         "rawTransversalIdentityFirst",
         "atlasTransversalComposeOwned",
+        "atlasTransversalLeftInverse",
         "mapAtlasTransversalData"
       ],
       "lean_target": "Datra.Executable.Atlas.Transversal",
@@ -11895,6 +11889,7 @@
         "stableIdentityActions",
         "nativeIdentityLeft",
         "nativeIdentityRight",
+        "stableAtlasTransversalLeftInverse",
         "stableAtlasTransversalPreservesCoverage",
         "mapStableAtlasTransversalData",
         "mapStableAtlasTransversalCoveredPageElement",
@@ -12058,6 +12053,7 @@
         "composeAtlasTransversalMaps",
         "mapAtlasTransversalMapCoveredPageElement",
         "atlasTransversalMapPreservesCoverage",
+        "atlasTransversalMapLeftInverse",
         "mapAtlasTransversalMapData"
       ],
       "lean_target": "Datra.Executable.AtlasTransversalMap",
@@ -14618,11 +14614,14 @@
         "TransposalAction"
       ],
       "reflected": [
-        "transposalActionInsertion",
         "identityMap",
         "identityPreimage",
+        "identityOwnedMap",
+        "identityOwnedPreimage",
         "composedMap",
         "composedPreimage",
+        "composedOwnedMap",
+        "composedOwnedPreimage",
         "mapTransposalMorphismElement"
       ],
       "opaque_reflected": [
@@ -14630,17 +14629,20 @@
         "composeTransposalActions"
       ],
       "refinements": [
-        "transposalActionInsertion",
         "transposalAction",
         "transposalActionLeftInverse",
         "identityTransposalAction",
         "identityMap",
         "identityPreimage",
+        "identityOwnedMap",
+        "identityOwnedPreimage",
         "identityRoundTrip",
         "identityTransposalActionRetains",
         "composeTransposalActions",
         "composedMap",
         "composedPreimage",
+        "composedOwnedMap",
+        "composedOwnedPreimage",
         "composedRoundTrip",
         "composeTransposalActionsMap",
         "composeTransposalActionsPreimage",
@@ -14649,7 +14651,9 @@
       "aliases": [],
       "embeddings": [],
       "predicates": [],
-      "refinement_aliases": []
+      "refinement_aliases": [
+        "OwnedTransposalAt"
+      ]
     },
     {
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransposal/Objects.hs",
@@ -14842,6 +14846,8 @@
         "atlasTransposalPathValid",
         "mapAtlasTransposalObject",
         "atlasTransposalPreimage",
+        "mapOwnedAtlasTransposalObject",
+        "ownedAtlasTransposalPreimage",
         "identityAtlasTransposal",
         "preserveIdentityWitness",
         "composeAtlasTransposals"
@@ -14859,8 +14865,12 @@
         "atlasTransposalPathSource",
         "atlasTransposalPreimageValid",
         "atlasTransposalOwnedPreimage",
+        "mapOwnedAtlasTransposalObject",
+        "ownedAtlasTransposalPreimage",
         "atlasTransposalLeftInverse",
         "identityAtlasTransposal",
+        "preserveIdentityOwnedMap",
+        "preserveIdentityOwnedPreimage",
         "preserveIdentityMembership",
         "preserveIdentityPreimageMembership",
         "preserveIdentityHomMap",
@@ -15314,7 +15324,8 @@
       "embeddings": [],
       "refinements": [
         "relabelTransposalElement",
-        "relabelTransposalRoundTrip"
+        "relabelTransposalRoundTrip",
+        "relabelOwnedTransposalElement"
       ]
     },
     {
@@ -16112,7 +16123,11 @@
         "indexTransposalElement",
         "unindexTransposalElement"
       ],
-      "opaque_reflected": [],
+      "opaque_reflected": [
+        "indexOwnedTransposalElement",
+        "unindexOwnedTransposalElement",
+        "indexedOwnedTransposalRaw"
+      ],
       "measures": [],
       "predicates": [],
       "refinement_aliases": [],
@@ -16124,7 +16139,10 @@
         "indexedElementWitness",
         "indexedElementWitnessAgrees",
         "indexTransposalElement",
-        "unindexTransposalElement"
+        "unindexTransposalElement",
+        "indexOwnedTransposalElement",
+        "unindexOwnedTransposalElement",
+        "indexedOwnedTransposalRaw"
       ]
     },
     {
@@ -16155,7 +16173,8 @@
         "unindexHomObject",
         "atlasObjectHomIdentity",
         "mapAtlasObjectTransposal",
-        "atlasObjectTransposalMapValid"
+        "atlasObjectTransposalMapValid",
+        "mapOwnedAtlasObjectTransposal"
       ]
     },
     {
@@ -16194,7 +16213,8 @@
       "embeddings": [],
       "refinements": [
         "atlasObjectPreimage",
-        "atlasObjectTransposalLeftInverse"
+        "atlasObjectTransposalLeftInverse",
+        "atlasObjectOwnedPreimage"
       ],
       "variances": []
     },
@@ -16247,6 +16267,7 @@
       "reflected": [],
       "opaque_reflected": [
         "atlasWitness",
+        "indexedOwnedPreimageRaw",
         "indexAtlasObjectPreimage",
         "atlasObjectTransposal"
       ],
@@ -16254,11 +16275,20 @@
       "predicates": [],
       "refinement_aliases": [
         "ObjectPreimage",
-        "ObjectLeftInverse"
+        "ObjectLeftInverse",
+        "ObjectOwnedMap",
+        "ObjectOwnedPreimage"
       ],
       "embeddings": [],
       "variances": [],
       "refinements": [
+        "indexAtlasObjectOwnedMap",
+        "indexAtlasObjectOwnedPreimage",
+        "indexOwnedPreimage",
+        "indexedOwnedPreimageRaw",
+        "indexedPreimagesEqual",
+        "emptyOwnedPreimage",
+        "singletonOwnedPreimage",
         "emptyPreimage",
         "singletonPreimage",
         "indexAtlasObjectPreimage",
@@ -17515,11 +17545,15 @@
       "types": [
         "OwnedTransposalElement"
       ],
-      "aliases": [],
+      "aliases": [
+        "OwnedAtlasTransposalElement"
+      ],
       "reflected": [
         "ownedTransposalElementOwner",
         "ownedTransposalElementDomain",
-        "ownedTransposalElementRaw"
+        "ownedTransposalElementRaw",
+        "ownedTransposalPreimageRaw",
+        "ownerPageElementDomain"
       ],
       "opaque_reflected": [],
       "measures": [],
@@ -17529,7 +17563,8 @@
       "refinements": [
         "ownedTransposalElementAt",
         "withOwnedTransposalElement",
-        "ownedTransposalElementSingleton"
+        "ownedTransposalElementSingleton",
+        "ownedTransposalElementValidAt"
       ]
     }
   ],

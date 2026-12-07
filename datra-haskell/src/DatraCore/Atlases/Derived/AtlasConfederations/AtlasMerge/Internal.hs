@@ -40,10 +40,12 @@ import AtlasExtent (atlasCellOriginRankInsertion)
 import AtlasMerge.Page (AtlasMergePageCell (..))
 import AtlasMerge.Assembly (atlasMergeLength, atlasMergeFolio)
 import AtlasMerge.Action (atlasMerge)
+import AtlasTransposal.Element.Ownership
+  (OwnedAtlasTransposalElement, ownedTransposalElementAt, ownedTransposalElementRaw)
+import PageElements.Ownership (OwnedPageElement, withIndexedPageElement, ownedPageElement)
 import AtlasTransposal
   ( AtlasTransposalElement
   , atlasTransposal
-  , atlasTransposalElement
   , withAtlasTransposalElement
   )
 import Chain (chainOrderType)
@@ -64,8 +66,6 @@ import Numeric.Natural (Natural)
 import PageElements
   ( PageElement
   , pageElement
-  , pageElementIndex
-  , withPageElement
   )
 import PageElements.Structure
   ( PageElement (..)
@@ -94,17 +94,20 @@ retypePageElement
 retypePageElement (PageElement page position trace cell) =
   PageElement page position trace cell
 
+withMergePageElementAt
+  :: Atlas mergeAtlasScope mergeScope AtlasMergeDatum () AtlasMergePageCell
+  -> Natural -> Ordinal
+  -> (forall object. OwnedPageElement mergeScope object -> result) -> result
+withMergePageElementAt mergedAtlas pageNumber position useElement =
+  case withIndexedPageElement (atlasPageElements mergedAtlas) pageNumber position (\_ -> useElement) of
+    Just result -> result
+    Nothing -> error "Atlas merge inclusion produced an invalid cell"
+
 mergePageElementAt
   :: Atlas mergeAtlasScope mergeScope AtlasMergeDatum () AtlasMergePageCell
-  -> Natural
-  -> Ordinal
-  -> PageElement mergeScope AtlasMergePageCell
+  -> Natural -> Ordinal -> PageElement mergeScope AtlasMergePageCell
 mergePageElementAt mergedAtlas pageNumber position =
-  case pageElementIndex
-    (atlasPageElements mergedAtlas) pageNumber position of
-      Just index ->
-        withPageElement (pageElement index) retypePageElement
-      Nothing -> error "Atlas merge inclusion produced an invalid cell"
+  withMergePageElementAt mergedAtlas pageNumber position (retypePageElement . ownedPageElement)
 
 -- ALIGN: MERGE-LEFT-OBJECT.
 -- ALIGN: MERGE-LEFT-PAGE.
@@ -198,16 +201,22 @@ leftMergeObjectPreimage
        (AtlasTransposalElement
          (AtlasObject leftAtlasScope leftScope leftData))
 leftMergeObjectPreimage leftAtlas target =
+  fmap ownedTransposalElementRaw (leftMergeOwnedPreimage leftAtlas target)
+
+leftMergeOwnedPreimage
+  :: Atlas leftAtlasScope leftScope leftData leftOrigin leftFinal
+  -> AtlasTransposalElement
+       (AtlasObject mergeAtlasScope mergeScope AtlasMergeDatum)
+  -> Maybe
+       (OwnedAtlasTransposalElement
+         (AtlasObject leftAtlasScope leftScope leftData))
+leftMergeOwnedPreimage leftAtlas target =
   withAtlasTransposalElement target $ \targetElement ->
     if pageElementPage targetElement == 0
       then Nothing
-      else do
-        index <- pageElementIndex
-          (atlasPageElements leftAtlas)
-          (pageElementPage targetElement - 1)
-          (pageElementPosition targetElement)
-        pure $ withPageElement (pageElement index) $
-          atlasTransposalElement (atlasWitness leftAtlas)
+      else withIndexedPageElement (atlasPageElements leftAtlas)
+        (pageElementPage targetElement - 1) (pageElementPosition targetElement)
+        (\_ -> ownedTransposalElementAt leftAtlas)
 
 -- ALIGN: MERGE-RIGHT-OBJECT-ROUNDTRIP.
 -- ALIGN: MERGE-RIGHT-OBJECT-INVERSE-SOUND.
@@ -222,6 +231,17 @@ rightMergeObjectPreimage
        (AtlasTransposalElement
          (AtlasObject rightAtlasScope rightScope rightData))
 rightMergeObjectPreimage leftAtlas rightAtlas target =
+  fmap ownedTransposalElementRaw (rightMergeOwnedPreimage leftAtlas rightAtlas target)
+
+rightMergeOwnedPreimage
+  :: Atlas leftAtlasScope leftScope leftData leftOrigin leftFinal
+  -> Atlas rightAtlasScope rightScope rightData rightOrigin rightFinal
+  -> AtlasTransposalElement
+       (AtlasObject mergeAtlasScope mergeScope AtlasMergeDatum)
+  -> Maybe
+       (OwnedAtlasTransposalElement
+         (AtlasObject rightAtlasScope rightScope rightData))
+rightMergeOwnedPreimage leftAtlas rightAtlas target =
   withAtlasTransposalElement target $ \targetElement ->
     if pageElementPage targetElement == 0
       then Nothing
@@ -231,12 +251,8 @@ rightMergeObjectPreimage leftAtlas rightAtlas target =
           sourcePosition <- subtractOrdinal
             (chainOrderType leftPage)
             (pageElementPosition targetElement)
-          index <- pageElementIndex
-            (atlasPageElements rightAtlas)
-            sourcePage
-            sourcePosition
-          pure $ withPageElement (pageElement index) $
-            atlasTransposalElement (atlasWitness rightAtlas)
+          withIndexedPageElement (atlasPageElements rightAtlas) sourcePage sourcePosition
+            (\_ -> ownedTransposalElementAt rightAtlas)
 
 -- | The canonical order-preserving inclusion of the left Atlas into its
 -- merge. Its extent is sent to element 0 of merge page 1.
@@ -279,6 +295,10 @@ atlasMergeLeftOrderedTransposal leftAtlas _ mergedAtlas =
         (atlasWitness leftAtlas)
         hom
         (leftMergeObjectPreimage leftAtlas)
+        (\source -> withAtlasTransposalElement (ownedTransposalElementRaw source) $ \occurrence ->
+          withMergePageElementAt mergedAtlas (pageElementPage occurrence + 1) (pageElementPosition occurrence)
+            (ownedTransposalElementAt mergedAtlas))
+        (leftMergeOwnedPreimage leftAtlas . ownedTransposalElementRaw)
         (const ())
 
 -- | The canonical order-preserving inclusion of the right Atlas into its
@@ -323,4 +343,10 @@ atlasMergeRightOrderedTransposal leftAtlas rightAtlas mergedAtlas =
         (atlasWitness rightAtlas)
         hom
         (rightMergeObjectPreimage leftAtlas rightAtlas)
+        (\source -> withAtlasTransposalElement (ownedTransposalElementRaw source) $ \occurrence ->
+          withPageAt (atlasFolio leftAtlas) (pageElementPage occurrence) $ \leftPage ->
+            withMergePageElementAt mergedAtlas (pageElementPage occurrence + 1)
+              (addOrdinals (chainOrderType leftPage) (pageElementPosition occurrence))
+              (ownedTransposalElementAt mergedAtlas))
+        (rightMergeOwnedPreimage leftAtlas rightAtlas . ownedTransposalElementRaw)
         (const ())

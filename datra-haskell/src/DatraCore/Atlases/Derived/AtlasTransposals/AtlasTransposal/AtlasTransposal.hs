@@ -44,6 +44,7 @@ module AtlasTransposal
   , mapAtlasTransposalObject
   , atlasTransposalPreimage
   , atlasTransposalPreimageValid, atlasTransposalOwnedPreimage
+  , mapOwnedAtlasTransposalObject, ownedAtlasTransposalPreimage
   , atlasTransposalLeftInverse
   , identityAtlasTransposal
   , identityAtlasTransposalRetains
@@ -88,12 +89,15 @@ import qualified AtlasTransposal.Internal as Internal
 import qualified AtlasTransposal.Syntax.Internal as Syntax
   (atlasTransposalPathSource, atlasTransposalCompositionOwners, atlasTransposalOwnersAssociativity
   , atlasTransposalPreimageValid, atlasTransposalOwnedPreimage)
+import AtlasTransposal.Syntax.Internal (mapOwnedAtlasTransposalObject, ownedAtlasTransposalPreimage)
 import qualified AtlasTransposal.Objects as Objects (atlasHomTargetWitness)
 import DomanialInsertion.Core (composePartialInverses)
 
 import Atlas (AtlasHom, AtlasMorphismImage, mapAtlasHomData, materializedImageSource,
   materializedImageSourceOwner, materializedImageTargetOwner)
 import Atlas.Witness (AtlasWitness, AtlasObjectAtlasScope, AtlasObjectCellData, AtlasObjectPaginationScope, atlasWitnessOwner, atlasWitnessElementValid, normalizeAtlasWitnessElement)
+import AtlasTransposal.Element.Ownership
+  (OwnedAtlasTransposalElement, ownedTransposalElementOwner, ownedTransposalElementRaw, ownedTransposalPreimageRaw)
 import AtlasTransposal.Element (transposalElementSource, transposalWitnessElementValid)
 import PageElements.Structure (PageElement, SomePageElement (..))
 
@@ -165,8 +169,20 @@ atlasTransposal
   -> objectPreimage:(targetElement:AtlasTransposalElement target
        -> Maybe ({sourceElement:AtlasTransposalElement source |
             atlasHomTargetValid sourceWitness hom targetElement => atlasHomSourceValid sourceWitness hom sourceElement}))
-  -> (sourceElement:{AtlasTransposalElement source | atlasHomSourceValid sourceWitness hom sourceElement}
-       -> {objectPreimage (mapAtlasHomObject sourceWitness hom sourceElement) == Just sourceElement})
+  -> ownedForward:(source:{OwnedAtlasTransposalElement source |
+         ownedTransposalElementOwner source == atlasWitnessOwner sourceWitness}
+       -> {target:OwnedAtlasTransposalElement target |
+            ownedTransposalElementOwner target == atlasHomTargetOwner sourceWitness hom
+            && ownedTransposalElementRaw target == mapAtlasHomObject sourceWitness hom (ownedTransposalElementRaw source)})
+  -> ownedBackward:(target:{OwnedAtlasTransposalElement target |
+         ownedTransposalElementOwner target == atlasHomTargetOwner sourceWitness hom}
+       -> {result:Maybe ({source:OwnedAtlasTransposalElement source |
+            ownedTransposalElementOwner source == atlasWitnessOwner sourceWitness}) |
+            ownedTransposalPreimageRaw result == objectPreimage (ownedTransposalElementRaw target)})
+  -> (sourceElement:{OwnedAtlasTransposalElement source |
+         ownedTransposalElementOwner sourceElement == atlasWitnessOwner sourceWitness}
+       -> {objectPreimage (mapAtlasHomObject sourceWitness hom (ownedTransposalElementRaw sourceElement))
+            == Just (ownedTransposalElementRaw sourceElement)})
   -> {result:AtlasTransposal source target |
        atlasTransposalOwnersCompatible result
        && atlasTransposalHom result == hom
@@ -181,9 +197,12 @@ atlasTransposal
   :: AtlasWitness source
   -> AtlasHom source target
   -> (AtlasTransposalElement target -> Maybe (AtlasTransposalElement source))
-  -> (AtlasTransposalElement source -> ())
+  -> (OwnedAtlasTransposalElement source -> OwnedAtlasTransposalElement target)
+  -> (OwnedAtlasTransposalElement target -> Maybe (OwnedAtlasTransposalElement source))
+  -> (OwnedAtlasTransposalElement source -> ())
   -> AtlasTransposal source target
-atlasTransposal witness hom backward leftInverse = Internal.atlasTransposal witness hom backward leftInverse
+atlasTransposal witness hom backward ownedForward ownedBackward leftInverse =
+  Internal.atlasTransposal witness hom backward ownedForward ownedBackward leftInverse
 
 {-@ atlasTransposalLeftIdentity :: identity:{AtlasTransposal target target | identity == identityAtlasTransposal}
       -> arrow:AtlasTransposal source target
