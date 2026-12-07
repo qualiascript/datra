@@ -160,8 +160,10 @@ runStructuralCandidates evaluate sourceSpan environment source =
       , stackObserve = observeSemantic
       , stackDecideCandidate = decideCandidate
       , stackFinalizeOrdinary = finalizeOrdinary
+      , stackDeclarationEffects = declarationEffectsForResult evaluate
       , stackOpenScopedSource = openFinalizedScopedSource (observeSyntaxExpression evaluate)
       , stackAdmitDeclarations = admitRewrittenDeclarations evaluate
+      , stackAdmitCandidate = admitCandidateBlockCaptures evaluate
       , stackRejectQualifiedSource = \provider rejections -> case rejections of
           [] -> ScopedSourceOpenFailed provider
             (FunctionEvaluationFailed NoApplicableFunctionAlternative)
@@ -324,11 +326,91 @@ openFinalizedScopedSource evaluate environment destination result =
       SemanticNotRequested -> evaluate environment source
       SemanticRequiresInvocation -> evaluate environment source
 
+declarationEffectsForResult
+  :: SyntaxEvaluator
+  -> Scope
+  -> DeclarationOccurrence
+  -> RewriteResult
+  -> [RewriteDeclarationEffect]
+declarationEffectsForResult evaluate environment occurrence result =
+  case recognizedDeclaration of
+    Nothing -> []
+    Just declaration ->
+      case invalidDependentDeclarationModifiers declaration of
+        Nothing -> [DeclarationPublished (DeclarationPublication occurrence declaration)]
+        Just (writtenModifiers, canonicalModifiers) ->
+          let (writtenPresentations, canonicalPresentations) =
+                modifierPresentations evaluate environment
+                  (rewriteResultExpression result)
+                  writtenModifiers canonicalModifiers
+          in [DeclarationInvalidModifiers writtenPresentations canonicalPresentations]
+  where
+    recognizedDeclaration =
+      case dependentDeclaration (rewriteResultExpression result) of
+        Just declaration -> Just declaration
+        Nothing -> case rewriteResultObservation result of
+          SemanticProved value -> interpretedDeclarationExpression value
+          _ -> Nothing
+
+modifierPresentations
+  :: SyntaxEvaluator
+  -> Scope
+  -> Expression
+  -> [DeclarationModifier]
+  -> [DeclarationModifier]
+  -> ([Either DeclarationModifier ValuePresentation], [Either DeclarationModifier ValuePresentation])
+modifierPresentations evaluate environment expression writtenModifiers canonicalModifiers =
+  (writtenDisplay, canonicalDisplay)
+  where
+    callables = spineCallables expression
+    spineCallables (SyntaxBoundary inner) = spineCallables inner
+    spineCallables (FunctionApplication fn arg) = fn : spineCallables arg
+    spineCallables _ = []
+    observed =
+      if length callables == length writtenModifiers
+        then map observePresentation callables
+        else replicate (length writtenModifiers) Nothing
+    observePresentation fn = case observeSyntaxExpression evaluate environment fn of
+      Right value -> interpretedValuePresentation value
+      Left _ -> Nothing
+    presentationsByModifier =
+      [ (modifier, presentation)
+      | (modifier, Just presentation) <- zip writtenModifiers observed
+      ]
+    writtenDisplay = zipWith
+      (\modifier presentation -> maybe (Left modifier) Right presentation)
+      writtenModifiers observed
+    canonicalDisplay = map
+      (\modifier -> maybe (Left modifier) Right (lookup modifier presentationsByModifier))
+      canonicalModifiers
+
+admitCandidateBlockCaptures
+  :: SyntaxEvaluator
+  -> Scope
+  -> SelectedCandidate
+  -> Either SyntaxRewriteFailure ()
+admitCandidateBlockCaptures evaluate environment selected =
+  mapM_ admitBlockCapture (zip [0 ..] (selectedCaptures selected))
+  where
+    context = selectedTypingContext selected
+    admitBlockCapture (index, capture) = case candidateTypingExpectedAt index context of
+      Just expected | isBlockCaptureTarget expected ->
+        admitRewrittenDeclarations evaluate environment
+          (rewriteResultDeclarationEffects capture)
+      _ -> Right ()
+    isBlockCaptureTarget value = case stripOuterIdentifierType value of
+      Right unwrapped -> isBlockCaptureTarget unwrapped
+      Left _ -> case optionalUnderlying value of
+        Just inner -> isBlockCaptureTarget inner
+        Nothing -> interpretedDatraType value == interpretedDatraType (syntaxCategoryTypeValue BlockAST)
+
 admitRewrittenDeclarations
   :: SyntaxEvaluator -> Scope -> [RewriteDeclarationEffect] -> Either SyntaxRewriteFailure ()
 admitRewrittenDeclarations evaluate environment effects =
-  Bifunctor.first DeclarationAdmissionFailure
-    (() <$ admitDeclarationNames evaluateTarget (publishedDeclarations publications environment))
+  case [(written, canonical) | DeclarationInvalidModifiers written canonical <- effects] of
+    (written, canonical) : _ -> Left (InvalidDependentDeclarationModifiers written canonical)
+    [] -> Bifunctor.first DeclarationAdmissionFailure
+      (() <$ admitDeclarationNames evaluateTarget (publishedDeclarations publications environment))
   where
     publications = [publication | DeclarationPublished publication <- effects]
 
@@ -350,6 +432,7 @@ admitRewrittenDeclarations evaluate environment effects =
       ]
     precedes occurrence (DeclarationPublished publication) = publicationOccurrence publication /= occurrence
     precedes _ (DeclarationPublicationBlocked _) = True
+    precedes _ (DeclarationInvalidModifiers _ _) = True
 
     -- A declaration operand can also be passed to an ordinary consumer.
     -- Attribute a publication failure only when the selected source branch
@@ -362,7 +445,10 @@ admitRewrittenDeclarations evaluate environment effects =
         owner = scopedDependentDeclarationBranchDeclaration branch
         captured = scopedDependentDeclarationFamilyScope owner
         isDeclarationType index expression = case observeSyntaxTarget evaluate captured captured index expression of
-          Right value -> interpretedDatraType value == interpretedDatraType (syntaxCategoryTypeValue DeclarationAST)
+          Right value ->
+            let valueType = interpretedDatraType value
+            in valueType == interpretedDatraType (syntaxCategoryTypeValue DeclarationAST)
+                || valueType == interpretedDatraType declarationExpressionTypeValue
           Left _ -> False
 
 syntaxRejectionFailure :: [CandidateRejection] -> SyntaxRewriteFailure
