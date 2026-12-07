@@ -17,6 +17,7 @@ module Evaluation.Scope
   , scopedDependentDeclarationImplementation
   , scopedDependentDeclarationEvaluatedImplementation
   , scopedDependentDeclarationIsDefinition
+  , scopedDependentDeclarationIsRule
   , scopedDependentDeclarationIsCanonicalValue
   , dependentDeclarationSingletonName
   , dependentDeclarationLayer
@@ -228,13 +229,28 @@ scopedDependentDeclarationIsDefinition =
     . dependentDeclarationBindingModifiers
     . scopedDeclarationBinding
 
+scopedDependentDeclarationIsRule
+  :: ScopedDependentDeclaration
+  -> Bool
+scopedDependentDeclarationIsRule =
+  elem DeclarationRule
+    . dependentDeclarationBindingModifiers
+    . scopedDeclarationBinding
+
 scopedDependentDeclarationIsCanonicalValue
   :: ScopedDependentDeclaration
   -> Bool
-scopedDependentDeclarationIsCanonicalValue =
-  elem DeclarationVal
-    . dependentDeclarationBindingModifiers
-    . scopedDeclarationBinding
+scopedDependentDeclarationIsCanonicalValue scoped
+  | scopedDependentDeclarationIsRule scoped = False
+  | otherwise = case scopedDependentDeclarationImplementation scoped of
+      SourceDependentDeclarationImplementation _ -> True
+      EvaluatedDependentDeclarationImplementation
+          (InterpretedDependentDeclarationValue _) -> True
+      EvaluatedDependentDeclarationImplementation
+          (NativeDependentDeclarationHook _) -> False
+      DeclarationCaptureParameter -> False
+      BoundDeclarationSyntax {} -> False
+      BoundGenericWitness {} -> False
 
 dependentDeclarationSingletonName
   :: ScopedDependentDeclaration
@@ -295,6 +311,10 @@ sourceDependentDeclarationBinding declaration = DependentDeclarationBinding
         (dependentDeclarationImplementation declaration)
   }
 
+-- | Internal evaluated binding (function parameter, declaration capture slot,
+-- rewrite named binding, contextual primitive). Marked with @rule@ so internal
+-- bindings never hijack their value's canonical presentation or require
+-- declaration injectivity proofs.
 evaluatedDependentDeclaration
   :: String
   -> InterpretedValue
@@ -302,7 +322,7 @@ evaluatedDependentDeclaration
 evaluatedDependentDeclaration name value = DependentDeclarationBinding
   { dependentDeclarationBindingHead = literalIdentifierExpression
       (SimpleIdentifierString name)
-  , dependentDeclarationBindingModifiers = []
+  , dependentDeclarationBindingModifiers = [DeclarationRule]
   , dependentDeclarationBindingImplementation =
       EvaluatedDependentDeclarationImplementation
         (InterpretedDependentDeclarationValue value)

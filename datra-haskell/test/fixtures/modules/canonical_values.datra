@@ -1,6 +1,6 @@
 Std.(
 yield CanonicalValues : begin
-  val owned := 7
-  transparent := 8
+  owned := 7
+  rule transparent := 8
 yield public this
 )

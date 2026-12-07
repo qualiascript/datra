@@ -24,7 +24,7 @@ import Datra.TestSupport
 import DatraHost (datraDeclaration)
 import DatraLanguage.AST
   ( DeclarationBranchReference (..)
-  , DeclarationModifier (DeclarationVal)
+  , DeclarationModifier (DeclarationRule)
   , DependentDeclaration (..)
   , Expression (..)
   , IdentifierExpression (..)
@@ -1815,13 +1815,13 @@ testDeclarationDescriptorIsNotAName = do
       domainReference = IdentifierReference domainName
       domainDeclaration = sourceDependentDeclarationBinding DependentDeclaration
         { dependentDeclarationHead = literalIdentifierExpression domainName
-        , dependentDeclarationModifierApplications = [DeclarationVal]
+        , dependentDeclarationModifierApplications = []
         , dependentDeclarationImplementation = ValuedNaturalRangeUpwards 0
         }
       declaration = sourceDependentDeclarationBinding DependentDeclaration
         { dependentDeclarationHead = IdentifierExpressionBody (testStringTemplate
             [templateLiteral prefix, StringTemplateInterpolation domainReference])
-        , dependentDeclarationModifierApplications = []
+        , dependentDeclarationModifierApplications = [DeclarationRule]
         , dependentDeclarationImplementation = identifierReference "missing_payload"
         }
       bindings = [domainDeclaration, declaration]
@@ -3177,24 +3177,31 @@ testPresentationBoundary = do
       containingBlock = Types.makeAtlasMap 1 [Types.naturalValue 1, block]
       valDeclaration = DependentDeclaration
         (literalIdentifierExpression (SimpleIdentifierString "Seven"))
-        [DeclarationVal]
+        []
         (natural 7)
       selectedVal = evaluateClosedWithDeclarations
         [sourceDependentDeclarationBinding valDeclaration]
         (IdentifierReference (SimpleIdentifierString "Seven"))
+      ruleDeclaration = DependentDeclaration
+        (literalIdentifierExpression (SimpleIdentifierString "TransparentSeven"))
+        [DeclarationRule]
+        (natural 7)
+      selectedRule = evaluateClosedWithDeclarations
+        [sourceDependentDeclarationBinding ruleDeclaration]
+        (IdentifierReference (SimpleIdentifierString "TransparentSeven"))
       multiWordVal = DependentDeclaration
         (IdentifierExpressionBody
           (AtlasMap [AsciiStringLiteral "A", AsciiStringLiteral "B"]))
-        [DeclarationVal]
+        []
         (natural 7)
       collidingVal = DependentDeclaration
         (IdentifierExpressionBody
           (EitherType (AsciiStringLiteral "A") (AsciiStringLiteral "B")))
-        [DeclarationVal]
+        []
         (natural 7)
-  assert "val presentation is selected before semantic fallback"
+  assert "declaration presentation is selected before semantic fallback"
     (case Types.selectValuePresentation named of
-      Right (Types.ValPresentation _) ->
+      Right (Types.DeclarationPresentation _) ->
         Types.canonicalValueText named == Right "Seven"
       _ -> False)
   assert "AST presentation is rendered by the AST source renderer"
@@ -3212,28 +3219,33 @@ testPresentationBoundary = do
       Left (TemporaryCanonicalPresentationUnavailable Types.MapValueKind) ->
         True
       _ -> False)
-  assert "source declarations use the narrow val evaluation rule"
+  assert "source declarations own canonical presentation by default"
     (case selectedVal of
       Right selected ->
         Types.canonicalValueText selected == Right "Seven"
           && Types.interpretedExplicitOrdinal selected
             == Types.interpretedExplicitOrdinal (Types.naturalValue 7)
       Left _ -> False)
+  assert "rule declarations opt out of owning canonical presentation"
+    (case selectedRule of
+      Right selected ->
+        Types.canonicalValueText selected == Right "7"
+      Left _ -> False)
   let withMultiWordVal = evaluateClosedWithDeclarations
         [sourceDependentDeclarationBinding multiWordVal]
-  assertEqual "multi-word val renders its unquoted canonical phrase"
+  assertEqual "multi-word declaration renders its unquoted canonical phrase"
     (Right "A B")
     (withMultiWordVal (identifierReference "A B") >>= Types.canonicalValueText)
   let withCollidingVal = evaluateClosedWithDeclarations
         [sourceDependentDeclarationBinding collidingVal]
-  assertEqual "the colliding val proof remains deferred until demanded"
+  assertEqual "the colliding declaration proof remains deferred until demanded"
     (Right (Just 0)) (Types.interpretedInteger <$> withCollidingVal (natural 0))
   case withCollidingVal (identifierReference "A") of
-    Left (Types.NonInjectiveCanonicalValue
-      (Types.CanonicalValueCollision (Just ("A", "B")) (Just "7") _)) -> pure ()
+    Left (Types.NonInjectiveDeclaration
+      (Types.DeclarationValueCollision (Just ("A", "B")) (Just "7") _)) -> pure ()
     Left failure -> assertFailure
-      ("colliding val produced the wrong failure: " <> show failure)
-    Right _ -> assertFailure "colliding val unexpectedly produced a value"
+      ("colliding declaration produced the wrong failure: " <> show failure)
+    Right _ -> assertFailure "colliding declaration unexpectedly produced a value"
 
 testIdentifierMismatchDiagnostics :: IO ()
 testIdentifierMismatchDiagnostics = do

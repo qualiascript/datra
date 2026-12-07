@@ -12,7 +12,7 @@ import Data.List.NonEmpty (NonEmpty (..))
 import Datra.TestSupport (renderInterpretedValue)
 import DatraLanguage.AST
   ( DeclarationBranchReference (..)
-  , DeclarationModifier (DeclarationDef, DeclarationVal)
+  , DeclarationModifier (DeclarationDef, DeclarationRule)
   , DependentDeclaration (..)
   , Expression (..)
   , IdentifierExpression (..)
@@ -43,57 +43,57 @@ import Test.Tasty.HUnit (assertBool, assertEqual, assertFailure, testCase)
 
 valInjectivityTests :: TestTree
 valInjectivityTests =
-  testGroup "dependent val injectivity"
-    [ testGroup "proved single-branch vals and unquoted presentation"
-        [ blockRenderedCase "0-capture literal val renders its unquoted name"
-            [valLit "zero" (nat 0)]
+  testGroup "dependent declaration injectivity"
+    [ testGroup "proved single-branch declarations and unquoted presentation"
+        [ blockRenderedCase "0-capture literal declaration renders its unquoted name"
+            [declLit "zero" (nat 0)]
             (ref "zero")
             "zero"
-        , blockRenderedCase "0-capture multi-word val renders its unquoted phrase"
-            [valHead (IdentifierExpressionBody (AtlasMap [str "the", str "answer"])) (nat 42)]
+        , blockRenderedCase "0-capture multi-word declaration renders its unquoted phrase"
+            [declHead (IdentifierExpressionBody (AtlasMap [str "the", str "answer"])) (nat 42)]
             (ref "the answer")
             "the answer"
-        , blockRenderedCase "n-capture val over it renders unquoted canonical phrase"
-            [valTemplate [tLit "pair ", tCap "_x" IntegerType, tLit " with ", tCap "_y" IntegerType] (ref "it")]
+        , blockRenderedCase "n-capture declaration over it renders unquoted canonical phrase"
+            [declTemplate [tLit "pair ", tCap "_x" IntegerType, tLit " with ", tCap "_y" IntegerType] (ref "it")]
             (ref "pair 1 with 2")
             "pair 1 with 2"
-        , blockRenderedCase "n-capture val via direct branch application renders canonical phrase"
+        , blockRenderedCase "n-capture declaration via direct branch application renders canonical phrase"
             [let pairHead = tplHead [tLit "pair ", tCap "_x" IntegerType, tLit " with ", tCap "_y" IntegerType]
-             in valHead pairHead (ref "it")]
+             in declHead pairHead (ref "it")]
             (DeclarationBranchApplication
               (DeclarationBranchReference
                 (tplHead [tLit "pair ", tCap "_x" IntegerType, tLit " with ", tCap "_y" IntegerType]) 0 Nothing)
               [nat 1, nat 2])
             "pair 1 with 2"
-        , testCase "concrete lookup reaches dependent val with canonical presentation" $ do
+        , testCase "concrete lookup reaches dependent declaration with canonical presentation" $ do
             base <- stdlibFreeScope
             row <- expectBlock base
-              [valTemplate [tLit "pair ", tCap "_x" IntegerType, tLit " with ", tCap "_y" IntegerType] (ref "it")]
+              [declTemplate [tLit "pair ", tCap "_x" IntegerType, tLit " with ", tCap "_y" IntegerType] (ref "it")]
               (MapAccess (Lookup (str "pair 1 with 2")) (nat 0))
             field <- either (fail . show) pure
               (namedAccessValue row (simpleIdentifierStringText lookupValueFieldName))
             let payload = maybe field id (identifierUnderlyingValue field)
             assertEqual "concrete lookup yields canonical presentation"
               "pair 1 with 2" (renderInterpretedValue payload)
-        , blockRenderedCase "tagged assignment val is proved injective"
-            [valTemplate [tLit "tagged ", tCap "x" IntegerType]
+        , blockRenderedCase "tagged assignment declaration is proved injective"
+            [declTemplate [tLit "tagged ", tCap "x" IntegerType]
               (MapSpecification
                 (DependentArgument (litId "tag") (Just (ref "x")))
                 (DependentArgument (litId "tag") (Just IntegerType)))]
             (ref "tagged 9")
             "tagged 9"
-        , blockRenderedCase "dependent argument type val is proved injective"
-            [valTemplate [tLit "typed ", tCap "x" IntegerType]
+        , blockRenderedCase "dependent argument type declaration is proved injective"
+            [declTemplate [tLit "typed ", tCap "x" IntegerType]
               (DependentArgument (litId "tag") (Just (ref "x")))]
             (ref "typed 9")
             "typed 9"
-        , blockRenderedCase "ordered product val is proved injective"
-            [valTemplate [tLit "vec ", tCap "x" IntegerType, tLit " ", tCap "y" IntegerType]
+        , blockRenderedCase "ordered product declaration is proved injective"
+            [declTemplate [tLit "vec ", tCap "x" IntegerType, tLit " ", tCap "y" IntegerType]
               (AtlasMap [ref "x", ref "y"])]
             (ref "vec 3 4")
             "vec 3 4"
-        , blockRenderedCase "argumentative product val is proved injective"
-            [valTemplate [tLit "argpair ", tCap "x" IntegerType, tLit " ", tCap "y" IntegerType]
+        , blockRenderedCase "argumentative product declaration is proved injective"
+            [declTemplate [tLit "argpair ", tCap "x" IntegerType, tLit " ", tCap "y" IntegerType]
               (ArgumentativeMap
                 [ MapSpecification
                     (DependentArgument (litId "a") (Just (ref "x")))
@@ -104,164 +104,164 @@ valInjectivityTests =
                 ])]
             (ref "argpair 3 4")
             "argpair 3 4"
-        , blockRenderedCase "coalized capture val is proved injective"
-            [valTemplate [tLit "coal ", tCap "x" IntegerType] (Coalization (ref "x"))]
+        , blockRenderedCase "coalized capture declaration is proved injective"
+            [declTemplate [tLit "coal ", tCap "x" IntegerType] (Coalization (ref "x"))]
             (ref "coal 5")
             "coal 5"
-        , blockRenderedCase "string template val is proved injective"
-            [valTemplate [tLit "key ", tCap "x" NaturalType]
+        , blockRenderedCase "string template declaration is proved injective"
+            [declTemplate [tLit "key ", tCap "x" NaturalType]
               (StringTemplate (tLit "k_" :| [StringTemplateInterpolation (ref "x")]))]
             (ref "key 7")
             "key 7"
-        , blockRenderedCase "bounded super-ellipsis range val is proved injective"
-            [valTemplate [tLit "span ", tCap "a" NaturalType, tLit " to ", tCap "b" NaturalType]
+        , blockRenderedCase "bounded super-ellipsis range declaration is proved injective"
+            [declTemplate [tLit "span ", tCap "a" NaturalType, tLit " to ", tCap "b" NaturalType]
               (SuperEllipsisRange (ref "a") (ref "b"))]
             (ref "span 1 to 5")
             "span 1 to 5"
-        , blockRenderedCase "open-upwards super-ellipsis range val is proved injective"
-            [valTemplate [tLit "up ", tCap "a" NaturalType] (SuperEllipsisRangePlus (ref "a"))]
+        , blockRenderedCase "open-upwards super-ellipsis range declaration is proved injective"
+            [declTemplate [tLit "up ", tCap "a" NaturalType] (SuperEllipsisRangePlus (ref "a"))]
             (ref "up 3")
             "up 3"
-        , blockRenderedCase "open-downwards super-ellipsis range val is proved injective"
-            [valTemplate [tLit "down ", tCap "b" NaturalType] (SuperEllipsisRangeMinus (ref "b"))]
+        , blockRenderedCase "open-downwards super-ellipsis range declaration is proved injective"
+            [declTemplate [tLit "down ", tCap "b" NaturalType] (SuperEllipsisRangeMinus (ref "b"))]
             (ref "down 3")
             "down 3"
-        , blockRenderedCase "composition with an earlier proved val is proved injective"
+        , blockRenderedCase "composition with an earlier proved declaration is proved injective"
             [ let innerHead = tplHead [tLit "inner ", tCap "_x" IntegerType]
-              in valHead innerHead (Addition (ref "_x") (nat 1))
+              in declHead innerHead (Addition (ref "_x") (nat 1))
             , let innerRef = DeclarationBranchReference
                     (tplHead [tLit "inner ", tCap "_x" IntegerType]) 0 Nothing
-              in valTemplate [tLit "outer ", tCap "y" IntegerType]
+              in declTemplate [tLit "outer ", tCap "y" IntegerType]
                 (DeclarationBranchApplication innerRef [ref "y"])
             ]
             (ref "outer 5")
             "outer 5"
         , blockRenderedCase "unused capture over singleton domain is proved injective"
-            [valTemplate [tLit "keep ", tCap "x" IntegerType, tLit " ", tCap "u" (ValuedNaturalRange 0 0)]
+            [declTemplate [tLit "keep ", tCap "x" IntegerType, tLit " ", tCap "u" (ValuedNaturalRange 0 0)]
               (ref "x")]
             (ref "keep 5 0")
             "keep 5 0"
         , blockRenderedCase "finite exhaustive fallback proves non-structural injective body"
-            [valTemplate [tLit "sq_pos ", tCap "x" (ValuedNaturalRange 0 3)]
+            [declTemplate [tLit "sq_pos ", tCap "x" (ValuedNaturalRange 0 3)]
               (Multiplication (ref "x") (ref "x"))]
             (ref "sq_pos 2")
             "sq_pos 2"
         ]
     , testGroup "function-owned lazy inverse proofs and coalization boundary"
-        [ blockRenderedCase "uncoalized proved function on val RHS succeeds"
-            [ declLit "inc" (fnUnary "x" IntegerType IntegerType (Addition (ref "x") (nat 1)))
-            , valTemplate [tLit "step ", tCap "n" IntegerType] (ref "inc")
+        [ blockRenderedCase "uncoalized proved function on declaration RHS succeeds"
+            [declLit "inc" (fnUnary "x" IntegerType IntegerType (Addition (ref "x") (nat 1)))
+            , declTemplate [tLit "step ", tCap "n" IntegerType] (ref "inc")
             ]
             (ref "step 4")
             "step 4"
-        , blockRenderedCase "non-injective function still works normally outside val"
+        , blockRenderedCase "non-injective function still works normally outside template"
             [ declLit "const0" (fnUnary "x" IntegerType IntegerType (nat 0)) ]
             (FunctionApplication (ref "const0") (nat 5))
             "0"
-        , blockErrorCase "non-injective function on val RHS reports colliding names and value"
+        , blockErrorCase "non-injective function on declaration RHS reports colliding names and value"
             [ declLit "const0" (fnUnary "x" IntegerType IntegerType (nat 0))
-            , valTemplate [tLit "bad ", tCap "n" IntegerType] (ref "const0")
+            , declTemplate [tLit "bad ", tCap "n" IntegerType] (ref "const0")
             ]
             (ref "bad 5")
             (\case
-              NonInjectiveCanonicalValue
-                (CanonicalValueCollision (Just ("bad 0", "bad 1")) (Just "0") _) -> True
+              NonInjectiveDeclaration
+                (DeclarationValueCollision (Just ("bad 0", "bad 1")) (Just "0") _) -> True
               _ -> False)
-        , blockRenderedCase "singleton val domain rescues a non-injective function"
+        , blockRenderedCase "singleton declaration domain rescues a non-injective function"
             [ declLit "const0" (fnUnary "x" IntegerType IntegerType (nat 0))
-            , valTemplate [tLit "only0 ", tCap "n" (ValuedNaturalRange 0 0)] (ref "const0")
+            , declTemplate [tLit "only0 ", tCap "n" (ValuedNaturalRange 0 0)] (ref "const0")
             ]
             (ref "only0 0")
             "only0 0"
         , blockErrorCase "coalized function acts as a constant value and collides on open domain"
-            [ valTemplate [tLit "fn_val ", tCap "x" IntegerType]
+            [ declTemplate [tLit "fn_val ", tCap "x" IntegerType]
                 (Coalization (fnUnary "y" IntegerType IntegerType (ref "y")))
             ]
             (ref "fn_val 1")
             (\case
-              NonInjectiveCanonicalValue
-                (CanonicalValueCollision (Just ("fn_val 0", "fn_val 1")) _ _) -> True
+              NonInjectiveDeclaration
+                (DeclarationValueCollision (Just ("fn_val 0", "fn_val 1")) _ _) -> True
               _ -> False)
-        , blockRenderedCase "coalized function succeeds on singleton val domain"
-            [ valTemplate [tLit "fn_one ", tCap "x" (ValuedNaturalRange 0 0)]
+        , blockRenderedCase "coalized function succeeds on singleton declaration domain"
+            [ declTemplate [tLit "fn_one ", tCap "x" (ValuedNaturalRange 0 0)]
                 (Coalization (fnUnary "y" IntegerType IntegerType (ref "y")))
             ]
             (ref "fn_one 0")
             "fn_one 0"
         ]
     , testGroup "unified constant-operand numerical rules"
-        [ blockRenderedCase "unary negation val is proved injective"
-            [valTemplate [tLit "neg ", tCap "x" IntegerType] (Minus (ref "x"))]
+        [ blockRenderedCase "unary negation declaration is proved injective"
+            [declTemplate [tLit "neg ", tCap "x" IntegerType] (Minus (ref "x"))]
             (ref "neg 4")
             "neg 4"
-        , blockRenderedCase "constant addition val is proved injective"
-            [valTemplate [tLit "plus5 ", tCap "x" IntegerType] (Addition (ref "x") (nat 5))]
+        , blockRenderedCase "constant addition declaration is proved injective"
+            [declTemplate [tLit "plus5 ", tCap "x" IntegerType] (Addition (ref "x") (nat 5))]
             (ref "plus5 4")
             "plus5 4"
-        , blockRenderedCase "constant subtraction from constant val is proved injective"
-            [valTemplate [tLit "sub5 ", tCap "x" IntegerType] (Subtraction (nat 5) (ref "x"))]
+        , blockRenderedCase "constant subtraction from constant declaration is proved injective"
+            [declTemplate [tLit "sub5 ", tCap "x" IntegerType] (Subtraction (nat 5) (ref "x"))]
             (ref "sub5 4")
             "sub5 4"
-        , blockRenderedCase "nonzero constant multiplication val is proved injective"
-            [valTemplate [tLit "dbl ", tCap "x" IntegerType] (Multiplication (nat 2) (ref "x"))]
+        , blockRenderedCase "nonzero constant multiplication declaration is proved injective"
+            [declTemplate [tLit "dbl ", tCap "x" IntegerType] (Multiplication (nat 2) (ref "x"))]
             (ref "dbl 4")
             "dbl 4"
-        , blockRenderedCase "exponent 1 val is proved injective"
-            [valTemplate [tLit "pow1 ", tCap "x" IntegerType] (Exponentiation (ref "x") (nat 1))]
+        , blockRenderedCase "exponent 1 declaration is proved injective"
+            [declTemplate [tLit "pow1 ", tCap "x" IntegerType] (Exponentiation (ref "x") (nat 1))]
             (ref "pow1 4")
             "pow1 4"
         , blockErrorCase "multiplying Int capture by 0 reports collision"
-            [valTemplate [tLit "z ", tCap "x" IntegerType] (Multiplication (ref "x") (nat 0))]
+            [declTemplate [tLit "z ", tCap "x" IntegerType] (Multiplication (ref "x") (nat 0))]
             (ref "z 3")
             (\case
-              NonInjectiveCanonicalValue
-                (CanonicalValueCollision (Just ("z 0", "z 1")) (Just "0") _) -> True
+              NonInjectiveDeclaration
+                (DeclarationValueCollision (Just ("z 0", "z 1")) (Just "0") _) -> True
               _ -> False)
         , blockErrorCase "raising Int capture to 0 reports collision"
-            [valTemplate [tLit "p0 ", tCap "x" IntegerType] (Exponentiation (ref "x") (nat 0))]
+            [declTemplate [tLit "p0 ", tCap "x" IntegerType] (Exponentiation (ref "x") (nat 0))]
             (ref "p0 3")
             (\case
-              NonInjectiveCanonicalValue
-                (CanonicalValueCollision (Just ("p0 0", "p0 1")) (Just "1") _) -> True
+              NonInjectiveDeclaration
+                (DeclarationValueCollision (Just ("p0 0", "p0 1")) (Just "1") _) -> True
               _ -> False)
         , blockRenderedCase "multiplying singleton capture by 0 succeeds"
-            [valTemplate [tLit "z_one ", tCap "x" (ValuedNaturalRange 0 0)]
+            [declTemplate [tLit "z_one ", tCap "x" (ValuedNaturalRange 0 0)]
               (Multiplication (ref "x") (nat 0))]
             (ref "z_one 0")
             "z_one 0"
         , blockErrorCase "multiplying IntLimit capture by 0 reports NumericalOperationImpossible"
-            [valTemplate [tLit "inf_mul ", tCap "x" (ref "IntLimit")]
+            [declTemplate [tLit "inf_mul ", tCap "x" (ref "IntLimit")]
               (Multiplication (ref "x") (nat 0))]
             (ref "inf_mul 3")
             (\case
               NumericalOperationImpossible _ _ -> True
               _ -> False)
         , blockErrorCase "adding Infinity to IntLimit capture reports NumericalOperationImpossible"
-            [valTemplate [tLit "inf_add ", tCap "x" (ref "IntLimit")]
+            [declTemplate [tLit "inf_add ", tCap "x" (ref "IntLimit")]
               (Addition (ref "x") (ref "Infinity"))]
             (ref "inf_add 3")
             (\case
               NumericalOperationImpossible _ _ -> True
               _ -> False)
         , blockErrorCase "open non-invertible x * x reports undecidable injectivity"
-            [valTemplate [tLit "open_sq ", tCap "x" IntegerType]
+            [declTemplate [tLit "open_sq ", tCap "x" IntegerType]
               (Multiplication (ref "x") (ref "x"))]
             (ref "open_sq 3")
             (\case
-              NonInjectiveCanonicalValue (CanonicalValueInjectivityUndecidable _) -> True
+              NonInjectiveDeclaration (DeclarationInjectivityUndecidable _) -> True
               _ -> False)
         , blockErrorCase "finite non-injective x * x on (-2)..2 reports collision"
-            [valTemplate [tLit "sq_signed ", tCap "x" (ValuedIntegerRange (-2) 2)]
+            [declTemplate [tLit "sq_signed ", tCap "x" (ValuedIntegerRange (-2) 2)]
               (Multiplication (ref "x") (ref "x"))]
             (ref "sq_signed 2")
             (\case
-              NonInjectiveCanonicalValue
-                (CanonicalValueCollision (Just (_, _)) (Just _) _) -> True
+              NonInjectiveDeclaration
+                (DeclarationValueCollision (Just (_, _)) (Just _) _) -> True
               _ -> False)
         ]
-    , testGroup "multi-alternative vals and unrecovered captures"
-        [ blockRenderedCase "multi-alternative val with disjoint unnamed numeric ranges succeeds"
-            [ valHead
+    , testGroup "multi-alternative declarations and unrecovered captures"
+        [ blockRenderedCase "multi-alternative declaration with disjoint unnamed numeric ranges succeeds"
+            [ declHead
                 (IdentifierExpressionBody
                   (EitherType
                     (tplExpr [tLit "pos ", tUnnamed (ValuedIntegerRangeUpwards 1)])
@@ -270,8 +270,8 @@ valInjectivityTests =
             ]
             (ref "pos 4")
             "pos 4"
-        , blockErrorCase "multi-alternative val with overlapping numeric ranges reports collision"
-            [ valHead
+        , blockErrorCase "multi-alternative declaration with overlapping numeric ranges reports collision"
+            [ declHead
                 (IdentifierExpressionBody
                   (EitherType
                     (tplExpr [tLit "low ", tUnnamed (ValuedNaturalRange 0 5)])
@@ -280,42 +280,56 @@ valInjectivityTests =
             ]
             (ref "low 1")
             (\case
-              NonInjectiveCanonicalValue
-                (CanonicalValueCollision (Just (leftName, rightName)) (Just _) _) ->
+              NonInjectiveDeclaration
+                (DeclarationValueCollision (Just (leftName, rightName)) (Just _) _) ->
                   leftName /= rightName
               _ -> False)
         , blockErrorCase "same-branch unused capture over non-singleton domain reports collision"
-            [valTemplate [tLit "drop ", tCap "x" IntegerType, tLit " ", tCap "y" IntegerType]
+            [declTemplate [tLit "drop ", tCap "x" IntegerType, tLit " ", tCap "y" IntegerType]
               (ref "x")]
             (ref "drop 2 3")
             (\case
-              NonInjectiveCanonicalValue
-                (CanonicalValueCollision (Just ("drop 0 0", "drop 0 1")) (Just "0") _) -> True
+              NonInjectiveDeclaration
+                (DeclarationValueCollision (Just ("drop 0 0", "drop 0 1")) (Just "0") _) -> True
               _ -> False)
         ]
+    , testGroup "rule opt-out for non-injectivity and transparent presentation"
+        [ blockRenderedCase "rule literal declaration does not own canonical presentation"
+            [ruleLit "zero" (nat 0)]
+            (ref "zero")
+            "0"
+        , blockRenderedCase "rule template opts out of injectivity and preserves underlying value presentation"
+            [ruleTemplate [tLit "const ", tCap "x" IntegerType] (nat 1)]
+            (ref "const 42")
+            "1"
+        , blockRenderedCase "rule template over open x * x succeeds without injectivity proof"
+            [ruleTemplate [tLit "sq ", tCap "x" IntegerType] (Multiplication (ref "x") (ref "x"))]
+            (ref "sq 3")
+            "9"
+        ]
     , testGroup "laziness and deferred proof demand"
-        [ blockRenderedCase "unused colliding and undecidable vals do not fail sibling evaluation"
-            [ valTemplate [tLit "bad ", tCap "x" IntegerType] (Multiplication (ref "x") (nat 0))
-            , valTemplate [tLit "undec ", tCap "x" IntegerType] (Multiplication (ref "x") (ref "x"))
-            , valTemplate [tLit "ok ", tCap "x" IntegerType] (Addition (ref "x") (nat 1))
+        [ blockRenderedCase "unused colliding and undecidable declarations do not fail sibling evaluation"
+            [ declTemplate [tLit "bad ", tCap "x" IntegerType] (Multiplication (ref "x") (nat 0))
+            , declTemplate [tLit "undec ", tCap "x" IntegerType] (Multiplication (ref "x") (ref "x"))
+            , declTemplate [tLit "ok ", tCap "x" IntegerType] (Addition (ref "x") (nat 1))
             ]
             (ref "ok 10")
             "ok 10"
-        , blockRenderedCase "constructing contextual this does not force unrelated non-injective vals"
-            [ valTemplate [tLit "bad ", tCap "x" IntegerType] (Multiplication (ref "x") (nat 0))
-            , declLit "good" (nat 42)
+        , blockRenderedCase "constructing contextual this does not force unrelated non-injective declarations"
+            [ declTemplate [tLit "bad ", tCap "x" IntegerType] (Multiplication (ref "x") (nat 0))
+            , ruleLit "good" (nat 42)
             ]
             (ScopedExpression (ref "this") (ref "good"))
             "42"
         ]
     , testGroup "canonical round-trip, operational transparency, shadowing, and optionals"
-        [ testCase "canonical evidence round-trips 0-capture, transfinite n-capture, and function-RHS vals" $ do
+        [ testCase "canonical evidence round-trips 0-capture, transfinite n-capture, and function-RHS declarations" $ do
             base <- stdlibFreeScope
             valFamily <- expectBlock base
-              [ valLit "zero" (nat 0)
-              , valTemplate [tLit "step ", tCap "x" IntegerType] (Addition (ref "x") (nat 1))
+              [ declLit "zero" (nat 0)
+              , declTemplate [tLit "step ", tCap "x" IntegerType] (Addition (ref "x") (nat 1))
               , declLit "inc" (fnUnary "x" IntegerType IntegerType (Addition (ref "x") (nat 1)))
-              , valTemplate [tLit "fnstep ", tCap "n" IntegerType] (ref "inc")
+              , declTemplate [tLit "fnstep ", tCap "n" IntegerType] (ref "inc")
               ]
               (ref "this")
             group <- either (fail . show) pure (dependentDeclarationsForValue valFamily)
@@ -355,7 +369,7 @@ valInjectivityTests =
         , testCase "operational equality, specification (~>), reverse specification (<~), and subfederation (of) ignore canonical envelope" $ do
             base <- stdlibFreeScope
             step4 <- expectBlock base
-              [valTemplate [tLit "step ", tCap "x" IntegerType] (Addition (ref "x") (nat 1))]
+              [declTemplate [tLit "step ", tCap "x" IntegerType] (Addition (ref "x") (nat 1))]
               (ref "step 4")
             intType <- either (fail . show) pure integerTypeValue
             specFive <- expectBlock base [] (MapSpecification (nat 5) IntegerType)
@@ -365,22 +379,22 @@ valInjectivityTests =
             eqRes <- either (fail . show) pure (equalValues step4 (integerValue 5))
             assertEqual "step 4 = 5 is true" (Just True) (either (const Nothing) Just (booleanCondition eqRes))
             specFwd <- expectBlock base
-              [valTemplate [tLit "step ", tCap "x" IntegerType] (Addition (ref "x") (nat 1))]
+              [declTemplate [tLit "step ", tCap "x" IntegerType] (Addition (ref "x") (nat 1))]
               (MapSpecification (ref "step 4") IntegerType)
             specFwdEq <- either (fail . show) pure (equalValues specFwd specFive)
             assertEqual "(step 4 ~> Int) = (5 ~> Int)" (Just True)
               (either (const Nothing) Just (booleanCondition specFwdEq))
             specRev <- expectBlock base
-              [valTemplate [tLit "step ", tCap "x" IntegerType] (Addition (ref "x") (nat 1))]
+              [declTemplate [tLit "step ", tCap "x" IntegerType] (Addition (ref "x") (nat 1))]
               (ReverseMapSpecification IntegerType (ref "step 4"))
             specRevEq <- either (fail . show) pure (equalValues specRev specFive)
             assertEqual "(Int <~ step 4) = (5 ~> Int)" (Just True)
               (either (const Nothing) Just (booleanCondition specRevEq))
             subRes <- either (fail . show) pure (subfederationValues step4 intType)
             assertEqual "step 4 of Int is true" (Just True) (either (const Nothing) Just (booleanCondition subRes))
-        , testCase "optional value (T?) and optional name (a? : T) work separately with dependent val" $ do
+        , testCase "optional value (T?) and optional name (a? : T) work separately with dependent declaration" $ do
             base <- stdlibFreeScope
-            let optValDecl = valTemplate [tLit "optval ", tCap "x" IntegerType]
+            let optValDecl = declTemplate [tLit "optval ", tCap "x" IntegerType]
                   (MapSpecification (ref "x") (OptionalType IntegerType))
             optVal <- expectBlock base [optValDecl] (ref "optval 3")
             optIntType <- expectBlock base [] (OptionalType IntegerType)
@@ -404,7 +418,7 @@ valInjectivityTests =
               _ -> assertFailure "expected admitted optval declaration"
             let optNameSchema = constructDependentArgument (litId "a") True (Just IntegerType) Nothing
             optName <- expectBlock base
-              [valTemplate [tLit "optname ", tCap "x" IntegerType]
+              [declTemplate [tLit "optname ", tCap "x" IntegerType]
                 (MapSpecification
                   (MapSpecification
                     (DependentArgument (litId "a") (Just (ref "x")))
@@ -416,12 +430,12 @@ valInjectivityTests =
             subRes <- either (fail . show) pure (subfederationValues optName optNameTarget)
             assertEqual "optname 4 of (a? : Int) is true" (Just True)
               (either (const Nothing) Just (booleanCondition subRes))
-        , testCase "alias preserves canonical val presentation and outer val replaces envelope" $ do
+        , testCase "rule alias preserves canonical presentation and non-rule declaration replaces envelope" $ do
             base <- stdlibFreeScope
             pairVal <- expectBlock base
-              [ valTemplate [tLit "step ", tCap "x" IntegerType] (Addition (ref "x") (nat 1))
-              , declLit "alias" (ref "step 4")
-              , valLit "renamed" (ref "alias")
+              [ declTemplate [tLit "step ", tCap "x" IntegerType] (Addition (ref "x") (nat 1))
+              , ruleLit "alias" (ref "step 4")
+              , declLit "renamed" (ref "alias")
               ]
               (AtlasMap [ref "alias", ref "renamed"])
             first <- either (fail . show) pure
@@ -430,11 +444,11 @@ valInjectivityTests =
             second <- either (fail . show) pure
               (interpretedMapValueAtChecked (interpretedMap pairVal) (finiteOrdinal 1)
                 >>= maybe (Left (UnknownIdentifier "missing1")) Right)
-            assertEqual "alias retains step 4 presentation" "step 4" (renderInterpretedValue first)
-            assertEqual "outer val replaces canonical envelope" "renamed" (renderInterpretedValue second)
+            assertEqual "rule alias retains step 4 presentation" "step 4" (renderInterpretedValue first)
+            assertEqual "outer declaration replaces canonical envelope" "renamed" (renderInterpretedValue second)
             assertEqual "both have semantic integer 5" (Just 5, Just 5)
               (interpretedInteger first, interpretedInteger second)
-        , testCase "consistent def shadowing preserves canonical val behavior" $ do
+        , testCase "consistent def shadowing preserves canonical declaration behavior" $ do
             base <- stdlibFreeScope
             outer <- either (fail . show) pure
               (executeExpressionBlock base []
@@ -442,7 +456,7 @@ valInjectivityTests =
                   (makeExpressionBlock []
                     [ DependentDeclaration
                         (tplHead [tLit "step ", tCap "x" IntegerType])
-                        [DeclarationDef, DeclarationVal]
+                        [DeclarationDef]
                         (Addition (ref "x") (nat 1))
                     ]
                     (nat 0))
@@ -452,22 +466,22 @@ valInjectivityTests =
               (blockExecutionValue <$> executeExpressionBlock (blockExecutionCompletedScope outer) []
                 (EvaluatedExpressionBlock
                   (makeExpressionBlock []
-                    [ valTemplate [tLit "step ", tCap "x" IntegerType] (Addition (ref "x") (nat 1)) ]
+                    [ declTemplate [tLit "step ", tCap "x" IntegerType] (Addition (ref "x") (nat 1)) ]
                     (ref "step 4"))
                   (scopeInputs base)
                   []))
             assertEqual "consistent def shadowing succeeds" (Just 5) (interpretedInteger val)
-            assertEqual "shadowing val retains canonical presentation" "step 4" (renderInterpretedValue val)
-        , testCase "multi-alternative and primitive range vals round-trip witnesses and refute out-of-image probes" $ do
+            assertEqual "shadowing declaration retains canonical presentation" "step 4" (renderInterpretedValue val)
+        , testCase "multi-alternative and primitive range declarations round-trip witnesses and refute out-of-image probes" $ do
             base <- stdlibFreeScope
             valFamily <- expectBlock base
-              [ valHead
+              [ declHead
                   (IdentifierExpressionBody
                     (EitherType
                       (tplExpr [tLit "pos ", tUnnamed (ValuedIntegerRangeUpwards 1)])
                       (tplExpr [tLit "neg ", tUnnamed (ValuedIntegerRangeDownwards (-1))])))
                   (ref "it")
-              , valTemplate [tLit "span ", tCap "a" NaturalType, tLit " to ", tCap "b" NaturalType]
+              , declTemplate [tLit "span ", tCap "a" NaturalType, tLit " to ", tCap "b" NaturalType]
                   (SuperEllipsisRange (ref "a") (ref "b"))
               ]
               (ref "this")
@@ -510,11 +524,11 @@ valInjectivityTests =
                   (Right DecisionRefuted)
                   (canonicalPresentValue spanCanon (integerValue 42))
               _ -> assertFailure "expected admitted declarations in this"
-        , testCase "retained export val evaluates and presents in its defining lexical scope under caller shadowing" $ do
+        , testCase "retained export declaration evaluates and presents in its defining lexical scope under caller shadowing" $ do
             base <- stdlibFreeScope
             provider <- expectBlock base
               [ declLit "offset" (nat 10)
-              , valTemplate [tLit "shifted ", tCap "x" IntegerType] (Addition (ref "x") (ref "offset"))
+              , declTemplate [tLit "shifted ", tCap "x" IntegerType] (Addition (ref "x") (ref "offset"))
               ]
               (ref "this")
             let callerBase = extendDependentDeclarations
@@ -573,17 +587,20 @@ tplExpr [] = AsciiStringLiteral ""
 tplHead :: [StringTemplateInterpolation Expression] -> IdentifierExpression Expression
 tplHead = IdentifierExpressionBody . tplExpr
 
-valLit :: String -> Expression -> DependentDeclaration Expression Expression
-valLit name = DependentDeclaration (litId name) [DeclarationVal]
-
-valHead :: IdentifierExpression Expression -> Expression -> DependentDeclaration Expression Expression
-valHead headExpr = DependentDeclaration headExpr [DeclarationVal]
-
-valTemplate :: [StringTemplateInterpolation Expression] -> Expression -> DependentDeclaration Expression Expression
-valTemplate parts = valHead (tplHead parts)
-
 declLit :: String -> Expression -> DependentDeclaration Expression Expression
 declLit name = DependentDeclaration (litId name) []
+
+declHead :: IdentifierExpression Expression -> Expression -> DependentDeclaration Expression Expression
+declHead headExpr = DependentDeclaration headExpr []
+
+declTemplate :: [StringTemplateInterpolation Expression] -> Expression -> DependentDeclaration Expression Expression
+declTemplate parts = declHead (tplHead parts)
+
+ruleLit :: String -> Expression -> DependentDeclaration Expression Expression
+ruleLit name = DependentDeclaration (litId name) [DeclarationRule]
+
+ruleTemplate :: [StringTemplateInterpolation Expression] -> Expression -> DependentDeclaration Expression Expression
+ruleTemplate parts = DependentDeclaration (tplHead parts) [DeclarationRule]
 
 fnUnary :: String -> Expression -> Expression -> Expression -> Expression
 fnUnary paramName dom cod body =

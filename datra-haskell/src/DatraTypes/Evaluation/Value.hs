@@ -840,10 +840,10 @@ data ValueForm
 
 -- | Source presentation is an explicit capability, independent of semantic
 -- identity. A value can be presented either by the simple identifier supplied
--- by @val@ or by normalized Datra syntax. Values without either capability are
--- not renderable.
+-- by a non-@rule@ declaration or by normalized Datra syntax. Values without
+-- either capability are not renderable.
 data ValuePresentation
-  = ValPresentation SimpleIdentifierString
+  = DeclarationPresentation SimpleIdentifierString
   | ASTPresentation Expression
   deriving (Eq, Show)
 
@@ -2112,11 +2112,11 @@ withCanonicalValueName
   -> InterpretedValue
   -> InterpretedValue
 withCanonicalValueName name value = value
-  { interpretedValuePresentation = Just (ValPresentation name)
+  { interpretedValuePresentation = Just (DeclarationPresentation name)
   , interpretedCanonicalValueWitness = Nothing
   }
 
--- | Attach the complete canonical-value witness produced by a @val@
+-- | Attach the complete canonical-value witness produced by a non-@rule@
 -- declaration alongside its canonical presentation without altering semantic
 -- equality, specification, or subfederation.
 withCanonicalValueWitness
@@ -2124,7 +2124,7 @@ withCanonicalValueWitness
   -> InterpretedValue
   -> InterpretedValue
 withCanonicalValueWitness witness value = value
-  { interpretedValuePresentation = Just (ValPresentation (canonicalWitnessPresentation witness))
+  { interpretedValuePresentation = Just (DeclarationPresentation (canonicalWitnessPresentation witness))
   , interpretedCanonicalValueWitness = Just witness
   }
 

@@ -25,7 +25,7 @@ selectValuePresentation value =
 renderValuePresentation :: ValuePresentation -> String
 renderValuePresentation presentation =
   case presentation of
-    ValPresentation (SimpleIdentifierString name) -> name
+    DeclarationPresentation (SimpleIdentifierString name) -> name
     ASTPresentation expressionValue -> renderSourceExpression expressionValue
 
 canonicalValueText

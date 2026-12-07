@@ -35,7 +35,7 @@ import Evaluation.Error
   , FunctionFailure (..)
   , ModuleEvaluationFailure (..)
   , NameOverlap (..)
-  , CanonicalValueInjectivityFailure (..)
+  , DeclarationInjectivityFailure (..)
   , NamedAccessFailure (..)
   , MapLengthFailure (..)
   , OverloadFailure (..)
@@ -234,10 +234,10 @@ localizeInterpretingError reason =
             Just name -> ("shared name: " <> name) : providers
             Nothing -> "could not establish that the names are disjoint" : providers
         )
-    NonInjectiveCanonicalValue failure ->
+    NonInjectiveDeclaration failure ->
       case failure of
-        CanonicalValueCollision names shared providers ->
-          LocalizedMessage "canonical value declaration is not injective"
+        DeclarationValueCollision names shared providers ->
+          LocalizedMessage "declaration is not injective"
             ( maybe [] (\(first, second) ->
                   [ "first name: " <> first
                   , "second name: " <> second
@@ -248,8 +248,8 @@ localizeInterpretingError reason =
                     , "second provider: " <> renderSourceExpression later
                     ]) providers
             )
-        CanonicalValueInjectivityUndecidable providers ->
-          LocalizedMessage "canonical value declaration injectivity could not be decided"
+        DeclarationInjectivityUndecidable providers ->
+          LocalizedMessage "declaration injectivity could not be decided"
             ( "could not establish that distinct names produce distinct values"
               : maybe [] (\(earlier, later) ->
                     [ "first provider: " <> renderSourceExpression earlier

@@ -32,7 +32,7 @@ import Evaluation.Error
   , FunctionFailure (..)
   , ModuleEvaluationFailure (..)
   , NameOverlap (..)
-  , CanonicalValueInjectivityFailure (..)
+  , DeclarationInjectivityFailure (..)
   , NamedAccessFailure (..)
   , MapLengthFailure (..)
   , OverloadFailure (..)
@@ -233,10 +233,10 @@ localizeInterpretingError reason =
             Just name -> ("nume comun: " <> name) : providers
             Nothing -> "nu s-a putut demonstra că numele sunt disjuncte" : providers
         )
-    NonInjectiveCanonicalValue failure ->
+    NonInjectiveDeclaration failure ->
       case failure of
-        CanonicalValueCollision names shared providers ->
-          LocalizedMessage "declarația de valoare canonică nu este injectivă"
+        DeclarationValueCollision names shared providers ->
+          LocalizedMessage "declarația nu este injectivă"
             ( maybe [] (\(first, second) ->
                   [ "primul nume: " <> first
                   , "al doilea nume: " <> second
@@ -247,8 +247,8 @@ localizeInterpretingError reason =
                     , "a doua sursă: " <> renderSourceExpression later
                     ]) providers
             )
-        CanonicalValueInjectivityUndecidable providers ->
-          LocalizedMessage "injectivitatea declarației de valoare canonică nu a putut fi decisă"
+        DeclarationInjectivityUndecidable providers ->
+          LocalizedMessage "injectivitatea declarației nu a putut fi decisă"
             ( "nu s-a putut demonstra că nume distincte produc valori distincte"
               : maybe [] (\(earlier, later) ->
                     [ "prima sursă: " <> renderSourceExpression earlier

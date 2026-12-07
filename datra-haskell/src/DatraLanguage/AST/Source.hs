@@ -247,16 +247,10 @@ sourceExpression context expression =
                ]
         )
     sourceDeclaration declaration =
-        modifier AST.LetOperator (dependentDeclarationIsLet declaration)
-          <> modifier AST.DefOperator (dependentDeclarationIsDefinition declaration)
-          <> modifier AST.ValOperator
-            (dependentDeclarationIsCanonicalValue declaration)
-          <> source 0 (identifierHeadValue
+        source 0 (identifierHeadValue
             (dependentDeclarationHead declaration))
           <> spaced AST.AssignmentOperator
           <> assignedValue (dependentDeclarationImplementation declaration)
-    modifier operator present =
-      if present then op operator <> sourceSpace else ""
     argumentMembers = intercalate (spaced AST.SequentialOperator) . map (source 0)
 
     op = sourceOperatorSpelling

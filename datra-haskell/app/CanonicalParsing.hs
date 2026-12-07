@@ -19,7 +19,7 @@ import DatraLanguage.AST.Reserved.Bootstrap (reservedSymbolReplacements)
 import DatraLanguage.ConcreteSyntax
   ( StructuralDelimiter (..), delimiterText )
 import DatraLanguage.DependentDeclaration
-  ( applyDeclarationModifier, dependentDeclaration )
+  ( dependentDeclaration )
 import DatraLanguage.Diagnostics
   ( Located (Located), SourcePosition (SourcePosition), SourceSpan (SourceSpan) )
 import DatraLanguage.Diagnostics.Application
@@ -120,9 +120,7 @@ astForm =
       , astNaturalRangeExpression
       , astDependentArgument AST.AssignmentOperator (Just ())
       , astDependentArgument AST.DependentArgumentTypeOperator Nothing
-      , astDeclarationModifier AST.LetOperator DeclarationLet
-      , astDeclarationModifier AST.DefOperator DeclarationDef
-      , astDeclarationModifier AST.ValOperator DeclarationVal
+      , astDeclarationForm
       , astDeclarationBranchReference
       , astCanonicalForm DeclarationBranchApplicationForm *>
           (DeclarationBranchApplication <$> astBranchReference <*> many astExpression)
@@ -321,14 +319,22 @@ astRegisteredOperator :: [AST.Operator] -> Parser AST.Operator
 astRegisteredOperator = choice . map (\operator ->
   operator <$ astOperatorToken operator)
 
-astDeclarationModifier
-  :: AST.Operator
-  -> DeclarationModifier
-  -> Parser Expression
-astDeclarationModifier operator modifier = do
-  _ <- astOperatorToken operator
+astDeclarationForm :: Parser Expression
+astDeclarationForm = do
+  _ <- astCanonicalForm DeclarationForm
+  modifiers <- between (astDelimiter OpenParenthesis) (astDelimiter CloseParenthesis)
+    (many astDeclarationModifierRole)
   operand <- astExpression
-  maybe empty pure (applyDeclarationModifier modifier operand)
+  declaration <- maybe empty pure (dependentDeclaration operand)
+  pure (DeclarationExpression declaration
+    { dependentDeclarationModifierApplications = modifiers })
+
+astDeclarationModifierRole :: Parser DeclarationModifier
+astDeclarationModifierRole = choice
+  [ DeclarationLet <$ astSymbol "block-wide"
+  , DeclarationDef <$ astSymbol "protected"
+  , DeclarationRule <$ astSymbol "transparent"
+  ]
 
 astUnaryForm
   :: CanonicalForm
@@ -360,11 +366,14 @@ astReservedWord = astSymbol . Text.pack . Reserved.reservedWordText
 astDelimiter :: StructuralDelimiter -> Parser Text
 astDelimiter = astSymbol . Text.pack . delimiterText
 
-astOperatorToken :: AST.Operator -> Parser Text
-astOperatorToken operator = astLexeme $ try $ do
-  token <- chunk (Text.pack (AST.operatorCanonicalSymbol operator))
+astKeywordToken :: String -> Parser Text
+astKeywordToken keyword = astLexeme $ try $ do
+  token <- chunk (Text.pack keyword)
   _ <- lookAhead space1
   pure token
+
+astOperatorToken :: AST.Operator -> Parser Text
+astOperatorToken = astKeywordToken . AST.operatorCanonicalSymbol
 
 sourceOperatorCharacter :: AST.SourceCharacterOperator -> Parser Char
 sourceOperatorCharacter = char . AST.sourceOperatorCharacter

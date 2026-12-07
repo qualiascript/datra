@@ -349,7 +349,7 @@ testCanonicalValueName = do
       name = AST.SimpleIdentifierString "Seven"
       named = Types.withCanonicalValueName name original
   assertEqual "val supplies typed identifier presentation"
-    (Just (Types.ValPresentation name))
+    (Just (Types.DeclarationPresentation name))
     (Types.interpretedValuePresentation named)
   assertEqual "val preserves semantic identity"
     (Types.interpretedSemanticResult original)
@@ -363,7 +363,7 @@ testCanonicalValueName = do
   let renamedName = AST.SimpleIdentifierString "Renamed"
       renamed = Types.withCanonicalValueName renamedName named
   assertEqual "renaming replaces rather than nests canonical presentation"
-    (Just (Types.ValPresentation renamedName))
+    (Just (Types.DeclarationPresentation renamedName))
     (Types.interpretedValuePresentation renamed)
   assertEqual "renaming preserves semantic identity"
     (Types.interpretedSemanticResult original)
@@ -419,7 +419,7 @@ testExpressionBlockValue = do
     Nothing
     (Types.interpretedValuePresentation blockType)
   assertEqual "val is the only source spelling for the block type"
-    (Just (Types.ValPresentation
+    (Just (Types.DeclarationPresentation
       (AST.SimpleIdentifierString "_ExpressionBlock")))
     (Types.interpretedValuePresentation namedBlockType)
   assertBool "the all-blocks value admits a concrete block"

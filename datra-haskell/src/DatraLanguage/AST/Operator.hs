@@ -34,9 +34,6 @@ data Operator
   | CoalizationOperator
   | LookupOperator
   | IdentifierExpressionOperator
-  | LetOperator
-  | DefOperator
-  | ValOperator
   | EitherOperator
   | OptionalOperator
   | MaybeThenOperator
@@ -125,9 +122,6 @@ operatorCanonicalSymbol GreaterThanOrEqualOperator = ">="
 operatorCanonicalSymbol CoalizationOperator = "><"
 operatorCanonicalSymbol LookupOperator = "~"
 operatorCanonicalSymbol IdentifierExpressionOperator = "$"
-operatorCanonicalSymbol LetOperator = "let"
-operatorCanonicalSymbol DefOperator = "def"
-operatorCanonicalSymbol ValOperator = "val"
 operatorCanonicalSymbol EitherOperator = "|"
 operatorCanonicalSymbol OptionalOperator = "?"
 operatorCanonicalSymbol MaybeThenOperator = "maybe-then"
@@ -174,9 +168,6 @@ operatorSourceSymbol CoalizationOperator = canonicalSource CoalizationOperator
 operatorSourceSymbol LookupOperator = characterSource LookupCharacterOperator
 operatorSourceSymbol IdentifierExpressionOperator =
   characterSource IdentifierExpressionCharacterOperator
-operatorSourceSymbol LetOperator = canonicalSource LetOperator
-operatorSourceSymbol DefOperator = canonicalSource DefOperator
-operatorSourceSymbol ValOperator = canonicalSource ValOperator
 operatorSourceSymbol EitherOperator = characterSource EitherCharacterOperator
 operatorSourceSymbol OptionalOperator = characterSource OptionalCharacterOperator
 operatorSourceSymbol MaybeThenOperator = Just "!?"

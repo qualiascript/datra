@@ -198,7 +198,7 @@ module DatraTypes
   , ModuleEvaluationFailure (..)
   , NamedAccessFailure (..)
   , NameOverlap (..)
-  , CanonicalValueInjectivityFailure (..)
+  , DeclarationInjectivityFailure (..)
   , MapLengthFailure (..)
   , OverloadFailure (..)
   , overloadFailureIsAmbiguous
@@ -403,7 +403,7 @@ import Evaluation.Error
   ( AtlasMapFederationOperation (..)
   , AtlasMapFederationRefutation (..)
   , AtlasMapFederationUncertainty (..)
-  , CanonicalValueInjectivityFailure (..)
+  , DeclarationInjectivityFailure (..)
   , FunctionFailure (..)
   , InterpretedValueKind (..)
   , InterpretingError (..)

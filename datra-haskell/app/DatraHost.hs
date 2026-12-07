@@ -7,7 +7,7 @@ module DatraHost
 
 import Data.List.NonEmpty (NonEmpty (..))
 import DatraLanguage.AST
-  ( DeclarationModifier (DeclarationVal)
+  ( DeclarationModifier (DeclarationRule)
   , DependentDeclaration (DependentDeclaration)
   , Expression (..)
   , IdentifierExpression (IdentifierExpressionBody)
@@ -34,24 +34,24 @@ hostValue = dependentDeclarationFamilyValueForBindings hostEvaluationIdentity
 
 hostDeclarations :: [EvaluatedDependentDeclaration]
 hostDeclarations =
-  [ valType "_Expr" (syntaxCategoryTypeValue ExpressionAST)
-  , valType "_Argument"
+  [ canonicalType "_Expr" (syntaxCategoryTypeValue ExpressionAST)
+  , canonicalType "_Argument"
       (syntaxCategoryTypeValue DependentArgumentAST)
-  , valType "_Declaration"
+  , canonicalType "_Declaration"
       (syntaxCategoryTypeValue DeclarationAST)
-  , valType "_Block" (syntaxCategoryTypeValue BlockAST)
-  , valType "_FunctionBody" (syntaxCategoryTypeValue FunctionBodyAST)
-  , valType "_IdentifierExpr"
+  , canonicalType "_Block" (syntaxCategoryTypeValue BlockAST)
+  , canonicalType "_FunctionBody" (syntaxCategoryTypeValue FunctionBodyAST)
+  , canonicalType "_IdentifierExpr"
       (syntaxCategoryTypeValue IdentifierExpressionAST)
-  , valType "_ExpressionBlock" expressionBlockTypeValue
+  , canonicalType "_ExpressionBlock" expressionBlockTypeValue
   , DependentDeclaration
       beginHead
-      []
+      [DeclarationRule]
       (NativeDependentDeclarationHook ExpressionBlockDeclarationHook)
   ]
 
-valType :: String -> InterpretedValue -> EvaluatedDependentDeclaration
-valType name = evaluated name [DeclarationVal]
+canonicalType :: String -> InterpretedValue -> EvaluatedDependentDeclaration
+canonicalType name = evaluated name []
   . InterpretedDependentDeclarationValue
 
 evaluated

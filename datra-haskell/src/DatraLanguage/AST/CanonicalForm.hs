@@ -16,6 +16,7 @@ data CanonicalForm
   | UnresolvedSyntaxForm
   | DeclarationBranchForm
   | DeclarationBranchApplicationForm
+  | DeclarationForm
   deriving (Bounded, Enum, Eq, Show)
 
 canonicalFormName :: CanonicalForm -> String
@@ -28,3 +29,4 @@ canonicalFormName LineBreakForm = "line-break"
 canonicalFormName UnresolvedSyntaxForm = "unresolved-syntax"
 canonicalFormName DeclarationBranchForm = "declaration-branch"
 canonicalFormName DeclarationBranchApplicationForm = "declaration-application"
+canonicalFormName DeclarationForm = "declaration"
