@@ -14,7 +14,11 @@ import Data.Foldable (toList)
 import Data.List.NonEmpty (NonEmpty (..))
 import DatraLanguage.AST
 import DatraLanguage.AST.CanonicalForm
-  ( CanonicalForm (..), canonicalFormName )
+  ( CanonicalForm (..)
+  , DeclarationModifierForm (..)
+  , canonicalFormName
+  , declarationModifierFormName
+  )
 import DatraLanguage.AST.Operator
   ( Operator (..)
   , ellipsisSymbol
@@ -253,9 +257,9 @@ prettyDeclaration declaration =
         , prettyOperator implementation
         ]
       modifierRoleTag :: DeclarationModifier -> String
-      modifierRoleTag DeclarationLet = "block-wide"
-      modifierRoleTag DeclarationDef = "protected"
-      modifierRoleTag DeclarationRule = "transparent"
+      modifierRoleTag DeclarationLet = declarationModifierFormName BlockWideModifierForm
+      modifierRoleTag DeclarationDef = declarationModifierFormName ProtectedModifierForm
+      modifierRoleTag DeclarationRule = declarationModifierFormName TransparentModifierForm
 
 prettyBranchReference :: DeclarationBranchReference OperatorExpression -> [Doc annotation]
 prettyBranchReference reference =

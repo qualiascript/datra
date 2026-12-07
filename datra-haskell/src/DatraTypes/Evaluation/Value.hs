@@ -33,6 +33,9 @@ module Evaluation.Value
   , EvaluatedExpressionBlock (..)
   , expressionBlockTypeValue
   , interpretedExpressionBlock
+  , makeDeclarationExpressionValue
+  , declarationExpressionTypeValue
+  , interpretedDeclarationExpression
   , syntaxCategoryTypeValue
   , functionAlternatives
   , isFunctionFamily
@@ -269,6 +272,7 @@ import DatraLanguage.AST
   , literalIdentifierName
   , simpleIdentifierStringText
   )
+import DatraTypes.EvaluationIdentity
 import DatraTypes.FunctionSource
   ( makeFunctionSource
   , applyFunctionSource
@@ -418,6 +422,7 @@ decideValueEquality left right =
 data DependentSumStructure
   = OrdinaryDependentSum
   | CharacterDependentSum
+  | NaturalLiteralDependentSum
   | ListDependentSum InterpretedValue
   | StreamDependentSum InterpretedValue
 
@@ -696,6 +701,44 @@ interpretedExpressionBlock value = case interpretedForm value of
     interpretedExpressionBlock (evaluatedSpecificationSourceValue specification)
   _ -> Nothing
 
+makeDeclarationExpressionValue
+  :: DependentDeclaration Expression Expression
+  -> InterpretedValue
+makeDeclarationExpressionValue declaration = makeInterpretedValue
+  declarationExpressionDatraType
+  (DeclarationExpressionForm declaration)
+  NoInsertion
+  emptyInterpretedMap
+  (SingletonAtlasMapFederation emptyInterpretedMap)
+  TotalInterpretedMap
+  DefinedInterpretedMapLength
+  (DeclarationExpressionSemantics declaration)
+
+-- | The Datra value denoting the family of all declaration expressions.
+declarationExpressionTypeValue :: InterpretedValue
+declarationExpressionTypeValue = makeInterpretedValue
+  declarationExpressionDatraType
+  DeclarationExpressionTypeForm
+  NoInsertion
+  emptyInterpretedMap
+  (SingletonAtlasMapFederation emptyInterpretedMap)
+  NonTotalInterpretedMap
+  IndeterminateInterpretedMapLength
+  DeclarationExpressionTypeSemantics
+
+interpretedDeclarationExpression
+  :: InterpretedValue
+  -> Maybe (DependentDeclaration Expression Expression)
+interpretedDeclarationExpression value = case interpretedForm value of
+  DeclarationExpressionForm declaration -> Just declaration
+  DependentArgumentTypeForm identifier ->
+    interpretedDeclarationExpression (evaluatedIdentifierUnderlying identifier)
+  AssignmentForm specification ->
+    interpretedDeclarationExpression (evaluatedSpecificationSourceValue specification)
+  SpecificationForm specification ->
+    interpretedDeclarationExpression (evaluatedSpecificationSourceValue specification)
+  _ -> Nothing
+
 makeDependentDeclarationBranchValue
   :: EvaluatedDependentDeclarationBranch
   -> InterpretedValue
@@ -805,6 +848,8 @@ data ValueForm
   | FunctionForm EvaluatedFunction
   | ExpressionBlockForm EvaluatedExpressionBlock
   | ExpressionBlockTypeForm
+  | DeclarationExpressionForm (DependentDeclaration Expression Expression)
+  | DeclarationExpressionTypeForm
   | ExplicitForm EvaluatedExplicit
   | IntegerForm Integer
   | IntegerLimitForm IntegerLimit
@@ -1511,32 +1556,6 @@ data InterpretedValue = InterpretedValue
       :: Maybe DependentDeclarationBranchApplication
   }
 
-data EvaluationOrigin
-  = StandaloneEvaluation
-  | HostEvaluation
-  | ModuleEvaluation FilePath
-  | RewriteEvaluation EvaluationIdentity
-  deriving (Eq, Ord, Show)
-
-data EvaluationIdentity = EvaluationIdentity EvaluationOrigin [Natural]
-  deriving (Eq, Ord, Show)
-
-rootEvaluationIdentity :: EvaluationIdentity
-rootEvaluationIdentity = EvaluationIdentity StandaloneEvaluation []
-
-hostEvaluationIdentity :: EvaluationIdentity
-hostEvaluationIdentity = EvaluationIdentity HostEvaluation []
-
-moduleEvaluationIdentity :: FilePath -> EvaluationIdentity
-moduleEvaluationIdentity path = EvaluationIdentity (ModuleEvaluation path) []
-
-rewriteEvaluationIdentity :: EvaluationIdentity -> EvaluationIdentity
-rewriteEvaluationIdentity identity = EvaluationIdentity (RewriteEvaluation identity) []
-
-childEvaluationIdentity :: Natural -> EvaluationIdentity -> EvaluationIdentity
-childEvaluationIdentity child (EvaluationIdentity owner ancestry) =
-  EvaluationIdentity owner (ancestry <> [child])
-
 newtype DynamicScopeLabel = DynamicScopeLabel EvaluationIdentity
   deriving (Eq, Ord, Show)
 
@@ -2031,6 +2050,9 @@ interpretedTypeIsTotal value =
     || case datraTypeFamily
         (interpretedDatraType value) of
       ExpressionBlockTypeFamily -> True
+      DeclarationExpressionTypeFamily -> case interpretedForm value of
+        DeclarationExpressionForm _ -> True
+        _ -> False
       FunctionTypeFamily -> case interpretedFunction value of
         Just function -> maybe False (const True) (functionSource function)
         Nothing -> False
@@ -2139,6 +2161,8 @@ interpretedValueKind value
     FunctionForm _ -> FunctionValueKind
     ExpressionBlockForm _ -> ExpressionBlockValueKind
     ExpressionBlockTypeForm -> ExpressionBlockValueKind
+    DeclarationExpressionForm _ -> DeclarationExpressionValueKind
+    DeclarationExpressionTypeForm -> DeclarationExpressionValueKind
     ExplicitForm (EvaluatedExplicit _ NaturalOrigin _) -> NaturalValueKind
     ExplicitForm _ -> ExplicitOrdinalValueKind
     IntegerForm _ -> IntegerValueKind

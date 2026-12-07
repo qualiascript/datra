@@ -4,6 +4,8 @@
 module DatraLanguage.AST.CanonicalForm
   ( CanonicalForm (..)
   , canonicalFormName
+  , DeclarationModifierForm (..)
+  , declarationModifierFormName
   ) where
 
 data CanonicalForm
@@ -30,3 +32,14 @@ canonicalFormName UnresolvedSyntaxForm = "unresolved-syntax"
 canonicalFormName DeclarationBranchForm = "declaration-branch"
 canonicalFormName DeclarationBranchApplicationForm = "declaration-application"
 canonicalFormName DeclarationForm = "declaration"
+
+data DeclarationModifierForm
+  = BlockWideModifierForm
+  | ProtectedModifierForm
+  | TransparentModifierForm
+  deriving (Bounded, Enum, Eq, Show)
+
+declarationModifierFormName :: DeclarationModifierForm -> String
+declarationModifierFormName BlockWideModifierForm = "block-wide"
+declarationModifierFormName ProtectedModifierForm = "protected"
+declarationModifierFormName TransparentModifierForm = "transparent"

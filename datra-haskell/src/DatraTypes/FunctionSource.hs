@@ -2,6 +2,7 @@
 module DatraTypes.FunctionSource
   ( FunctionSource
   , makeFunctionSource
+  , hostFunctionSource
   , unresolvedFunctionSource
   , applyFunctionSource
   , specifyFunctionSource
@@ -13,9 +14,11 @@ module DatraTypes.FunctionSource
 import DatraLanguage.AST
   ( Expression (..) )
 import DatraTypes.ClosedExpression
+import DatraTypes.EvaluationIdentity (EvaluationIdentity)
 
 data FunctionSource
   = ClosedFunctionSource ClosedExpression
+  | HostFunctionSource EvaluationIdentity
   | UnresolvedFunctionSource Expression
   | AppliedFunctionSource FunctionSource FunctionSource
   | SpecifiedFunctionSource FunctionSource FunctionSource
@@ -23,6 +26,9 @@ data FunctionSource
 
 makeFunctionSource :: ClosedExpression -> FunctionSource
 makeFunctionSource = ClosedFunctionSource
+
+hostFunctionSource :: EvaluationIdentity -> FunctionSource
+hostFunctionSource = HostFunctionSource
 
 -- | The callable retains its live lexical scope when selection has no
 -- closed source that can be replayed in another scope.
@@ -41,6 +47,7 @@ functionSourcePresentation source = case source of
     | null (closedExpressionCapturedDeclarations closed) ->
         Just (closedExpressionBody closed)
     | otherwise -> Nothing
+  HostFunctionSource _ -> Nothing
   UnresolvedFunctionSource _ -> Nothing
   AppliedFunctionSource function argument -> FunctionApplication
     <$> functionSourcePresentation function
@@ -57,6 +64,7 @@ functionSourceClosedExpression source = case source of
 functionSourceHasEqualityEvidence :: FunctionSource -> Bool
 functionSourceHasEqualityEvidence source = case source of
   ClosedFunctionSource _ -> True
+  HostFunctionSource _ -> True
   UnresolvedFunctionSource _ -> False
   AppliedFunctionSource function argument ->
     functionSourceHasEqualityEvidence function && functionSourceHasEqualityEvidence argument

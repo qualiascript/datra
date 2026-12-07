@@ -28,6 +28,7 @@ import SuperEllipsisRange
 data InterpretedValueKind
   = FunctionValueKind
   | ExpressionBlockValueKind
+  | DeclarationExpressionValueKind
   | NaturalValueKind
   | IntegerValueKind
   | BooleanValueKind

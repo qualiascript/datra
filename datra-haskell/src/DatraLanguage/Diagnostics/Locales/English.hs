@@ -28,7 +28,12 @@ import DatraLanguage.Diagnostics.Application
   , ParseFailure (..)
   , SyntaxRewriteFailure (..)
   )
+import DatraLanguage.AST
+  ( DeclarationModifier (..)
+  , simpleIdentifierStringText
+  )
 import DatraLanguage.AST.Source (renderSourceExpression)
+import Evaluation.Value (ValuePresentation (..))
 import Evaluation.Error
   ( InterpretedValueKind (..)
   , InterpretingError (..)
@@ -139,9 +144,17 @@ localizeSyntaxRewriteFailure failure = case failure of
   DeclarationAdmissionFailure reason -> localizeInterpretingError reason
   InvalidDependentDeclarationModifiers written correct ->
     LocalizedMessage "declaration modifiers are invalid"
-      [ "written modifiers: " <> unwords written
-      , "correct modifiers: " <> unwords correct
+      [ "written modifiers: " <> unwords (map renderModifier written)
+      , "correct modifiers: " <> unwords (map renderModifier correct)
       ]
+    where
+      renderModifier (Right (DeclarationPresentation name)) =
+        simpleIdentifierStringText name
+      renderModifier (Right (ASTPresentation expressionValue)) =
+        renderSourceExpression expressionValue
+      renderModifier (Left DeclarationLet) = "block-wide modifier"
+      renderModifier (Left DeclarationDef) = "protected modifier"
+      renderModifier (Left DeclarationRule) = "transparent modifier"
   ScopedSourceOpenFailed expressionValue sourceFailure ->
     let nested = localizeInterpretingError sourceFailure
     in LocalizedMessage "scoped source could not be opened"
@@ -468,6 +481,7 @@ federationOperation AtlasMapFederationSubfederation = "subfederation"
 valueKind :: InterpretedValueKind -> String
 valueKind FunctionValueKind = "function"
 valueKind ExpressionBlockValueKind = "expression block"
+valueKind DeclarationExpressionValueKind = "declaration expression"
 valueKind NaturalValueKind = "natural"
 valueKind IntegerValueKind = "integer"
 valueKind BooleanValueKind = "Boolean"

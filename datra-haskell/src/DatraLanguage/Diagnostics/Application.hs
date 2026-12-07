@@ -10,9 +10,10 @@ module DatraLanguage.Diagnostics.Application
   , CommandLineOptionFailure (..)
   ) where
 
-import DatraLanguage.AST (Expression)
+import DatraLanguage.AST (DeclarationModifier, Expression)
 import DatraLanguage.Diagnostics (DatraError)
 import Evaluation.Error (InterpretingError)
+import Evaluation.Value (ValuePresentation)
 
 data ParseFailure
   = DatraSourceParseFailure String
@@ -57,7 +58,9 @@ data SyntaxRewriteFailure
   = AmbiguousBareSkipApplication
   | RewriteStackExhausted
   | DeclarationAdmissionFailure InterpretingError
-  | InvalidDependentDeclarationModifiers [String] [String]
+  | InvalidDependentDeclarationModifiers
+      [Either DeclarationModifier ValuePresentation]
+      [Either DeclarationModifier ValuePresentation]
   | ScopedSourceOpenFailed Expression InterpretingError
   | RejectedSyntaxCandidates [DatraError CandidateRejectionReport]
   deriving (Eq, Show)

@@ -15,10 +15,11 @@ import Data.Map.Strict qualified as Map
 import DatraLanguage.AST.Operator (SourceCharacterOperator (MinusCharacterOperator), sourceOperatorCharacter)
 import DatraLanguage.Identifier
   ( canonicalIntegerValue
+  , canonicalNaturalValue
   , isAsciiCharacter
   , isAsciiDigit
   )
-import DatraOrdinal (finiteOrdinal, naturalAtOrdinal, naturalsBelow)
+import DatraOrdinal (finiteOrdinal, naturalAtOrdinal, naturalsBelow, omega)
 import Evaluation.Construction (makeAsciiString, makeInteger)
 import Evaluation.Error (InterpretingError (..), NameOverlap (..))
 import Evaluation.Numerical (hasDecimalNameImage, requireFiniteInteger)
@@ -26,7 +27,12 @@ import Evaluation.OrdinalIndexedFamily
 import Evaluation.Presentation (canonicalValueText)
 import Evaluation.Specification.Composition (decideStringNameOverlap, selectFederationMember)
 import Evaluation.Specification.Decision (Decision (..), StringImage (..))
-import Evaluation.Specification.String (StringFederationOverlap (..), finiteStringFederationMembers, valueProducesStrings)
+import Evaluation.Specification.String
+  ( StringFederationOverlap (..)
+  , finiteStringFederationMembers
+  , isNaturalLiteralType
+  , valueProducesStrings
+  )
 import Evaluation.Specification.Subfederation (decideValueSubfederation)
 import Evaluation.Value
 import Numeric.Natural (Natural)
@@ -280,6 +286,7 @@ verifyFiniteTemplateKeys template family size = do
 data AtomicSpellingShape
   = LiteralSpelling String
   | DecimalSpelling
+  | NaturalLiteralSpelling
   | ArbitraryAsciiSpelling
 
 data SegmentShape
@@ -330,6 +337,7 @@ cutIsUnique direction shapes rest
 atomicForbidsChar :: Direction -> Char -> AtomicSpellingShape -> Bool
 atomicForbidsChar _ sep (LiteralSpelling literal) = sep `notElem` literal
 atomicForbidsChar direction sep DecimalSpelling = decimalBoundary direction sep
+atomicForbidsChar _ sep NaturalLiteralSpelling = not (isAsciiDigit sep)
 atomicForbidsChar _ _ ArbitraryAsciiSpelling = False
 
 isPrefixFree :: [String] -> Bool
@@ -362,6 +370,7 @@ captureSpellingShapes bound = case interpretedForm bound of
     pure (leftShapes <> rightShapes)
   _
     | hasDecimalNameImage bound -> Right [DecimalSpelling]
+    | isNaturalLiteralType bound -> Right [NaturalLiteralSpelling]
     | Just keys <- finiteStringFederationMembers bound ->
         Right (map LiteralSpelling keys)
     | valueProducesStrings bound -> Right [ArbitraryAsciiSpelling]
@@ -386,6 +395,10 @@ verifySpellingDisjoint left leftShapes right rightShapes =
       checkLiteralAgainstDecimal s right
     verifyPair DecimalSpelling (LiteralSpelling s) =
       checkLiteralAgainstDecimal s left
+    verifyPair (LiteralSpelling s) NaturalLiteralSpelling =
+      checkLiteralAgainstString s right
+    verifyPair NaturalLiteralSpelling (LiteralSpelling s) =
+      checkLiteralAgainstString s left
     verifyPair (LiteralSpelling s) ArbitraryAsciiSpelling =
       checkLiteralAgainstString s right
     verifyPair ArbitraryAsciiSpelling (LiteralSpelling s) =
@@ -394,14 +407,25 @@ verifySpellingDisjoint left leftShapes right rightShapes =
       -- Either already guarantees distinct integer ranges in valid unions;
       -- any remaining overlap is caught by membership/subfederation or rejected.
       | otherwise = Right ()
+    verifyPair NaturalLiteralSpelling NaturalLiteralSpelling =
+      checkStringOverlap
+    verifyPair NaturalLiteralSpelling ArbitraryAsciiSpelling =
+      checkStringOverlap
+    verifyPair ArbitraryAsciiSpelling NaturalLiteralSpelling =
+      checkStringOverlap
     verifyPair ArbitraryAsciiSpelling ArbitraryAsciiSpelling =
+      checkStringOverlap
+    verifyPair DecimalSpelling ArbitraryAsciiSpelling = Left AmbiguousStringTemplate
+    verifyPair ArbitraryAsciiSpelling DecimalSpelling = Left AmbiguousStringTemplate
+    verifyPair DecimalSpelling NaturalLiteralSpelling = Left AmbiguousStringTemplate
+    verifyPair NaturalLiteralSpelling DecimalSpelling = Left AmbiguousStringTemplate
+
+    checkStringOverlap =
       case decideStringNameOverlap left right of
         DecisionRefuted -> Right ()
         DecisionProved overlap ->
           Left (OverlappingNames (NameOverlap (Just (overlappingString overlap)) Nothing))
         DecisionUndecidable -> Left AmbiguousStringTemplate
-    verifyPair DecimalSpelling ArbitraryAsciiSpelling = Left AmbiguousStringTemplate
-    verifyPair ArbitraryAsciiSpelling DecimalSpelling = Left AmbiguousStringTemplate
 
     checkLiteralAgainstDecimal s target = case canonicalIntegerValue s of
       Nothing -> Right ()
@@ -454,6 +478,7 @@ captureOrdinalFamily bound
   | NothingForm <- interpretedForm bound = Just singleton
   | AsciiStringForm _ <- interpretedForm bound = Just singleton
   | CanonicalBoolean _ <- interpretedSemanticResult bound = Just singleton
+  | isNaturalLiteralType bound = Just naturalLiteralFamily
   | Just keys <- finiteStringFederationMembers bound = Just OrdinalIndexedFamily
       { ordinalIndexedFamilyOrderType = finiteOrdinal (fromIntegral (length keys))
       , ordinalIndexedFamilyValueAt = Right . valueAt keys
@@ -470,6 +495,16 @@ captureOrdinalFamily bound
       { ordinalIndexedFamilyOrderType = finiteOrdinal 1
       , ordinalIndexedFamilyValueAt = \position -> Right (if position == zero then Just bound else Nothing)
       , ordinalIndexedFamilyPositionsOf = Just (\witness -> Right [zero | valuesProveEqual witness bound])
+      }
+    naturalLiteralFamily = OrdinalIndexedFamily
+      { ordinalIndexedFamilyOrderType = omega
+      , ordinalIndexedFamilyValueAt = \position ->
+          Right (makeAsciiString . show <$> naturalAtOrdinal position)
+      , ordinalIndexedFamilyPositionsOf = Just $ \witness ->
+          Right $ case interpretedSemanticResult witness of
+            CanonicalAsciiString text
+              | Just n <- canonicalNaturalValue text -> [finiteOrdinal n]
+            _ -> []
       }
     valueAt keys position = do
       index <- naturalAtOrdinal position

@@ -14,6 +14,7 @@ module Evaluation.DatraType
   , functionDatraType
   , primitiveDatraType
   , expressionBlockDatraType
+  , declarationExpressionDatraType
   , composedStructuralDatraType
   , datraTypeFamily
   ) where
@@ -48,6 +49,7 @@ data DatraTypeFamily
   | FunctionTypeFamily
   | PrimitiveTypeFamily PrimitiveType
   | ExpressionBlockTypeFamily
+  | DeclarationExpressionTypeFamily
   deriving (Eq, Show)
 
 newtype TypeImplementations = TypeImplementations
@@ -76,6 +78,11 @@ primitiveDatraType kind =
 -- its yielded value is not coerced into this family.
 expressionBlockDatraType :: DatraType
 expressionBlockDatraType = makeDatraType ExpressionBlockTypeFamily
+
+-- | The family of declaration expressions accepted by declaration modifiers
+-- and validated at expression-block boundaries.
+declarationExpressionDatraType :: DatraType
+declarationExpressionDatraType = makeDatraType DeclarationExpressionTypeFamily
 
 makeDatraType :: DatraTypeFamily -> DatraType
 makeDatraType = DatraType . TypeImplementations

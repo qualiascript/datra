@@ -4,6 +4,7 @@ module Evaluation.TypeFamily.Primitive
   , decidePrimitiveSubfederation
   ) where
 
+import Data.Maybe (isJust)
 import Evaluation.Error (InterpretingError (ExpectedPrimitiveType))
 import Evaluation.Specification.Decision (Decision (..))
 import Evaluation.Value
@@ -34,6 +35,8 @@ decidePrimitiveSubfederation source target =
       (_, OrdinalPrimitive) -> isTransfiniteOrdinal
         (interpretedSemantics source)
       (PrimitiveTypeForm actual, expected) | actual == expected -> True
+      (FunctionForm _, SyntaxPrimitive FunctionBodyAST) ->
+        isJust (interpretedFunctionBody source)
       (PrimitiveTypeForm NatRangePrimitive, IntRangePrimitive) -> True
       (PrimitiveTypeForm NatValRangePrimitive, IntValRangePrimitive) -> True
       (_, NatRangePrimitive) | isPositiveInfinity source -> True

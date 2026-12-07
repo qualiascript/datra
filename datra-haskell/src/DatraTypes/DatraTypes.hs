@@ -14,6 +14,7 @@ module DatraTypes
   , closedExpressionBody
   , FunctionSource
   , makeFunctionSource
+  , hostFunctionSource
   , applyFunctionSource
   , specifyFunctionSource
   , functionSourcePresentation
@@ -35,6 +36,9 @@ module DatraTypes
   , EvaluatedExpressionBlock (..)
   , expressionBlockTypeValue
   , interpretedExpressionBlock
+  , makeDeclarationExpressionValue
+  , declarationExpressionTypeValue
+  , interpretedDeclarationExpression
   , WithExpression
   , makeWithExpression
   , withExpressionOperands
@@ -219,8 +223,10 @@ module DatraTypes
   , asciiStringValue
   , makeIdentifierExpression
   , charTypeValue
+  , naturalLiteralTypeValue
   , listTypeValue
   , streamTypeValue
+  , valueProducesStrings
   , stringConversionIsIdentity
   , toStringValue
   , constantStringText
@@ -508,9 +514,13 @@ import Evaluation.Specification.Composition (decideStringNameOverlap, evaluatedS
 import Evaluation.Specification.String
   ( StringFederationOverlap (..)
   , StringImage (..)
+  , acceptsAllAsciiStrings
   , decideStringImageOverlap
   , finiteStringFederationMembers
+  , isNaturalLiteralType
+  , stringFederationDistinctMembers
   , stringFederationRepresentative
+  , valueProducesStrings
   )
 import Evaluation.ToString
   ( constantStringText
@@ -545,6 +555,7 @@ import DatraTypes.ClosedExpression
 import DatraTypes.FunctionSource
   ( FunctionSource
   , makeFunctionSource
+  , hostFunctionSource
   , applyFunctionSource
   , specifyFunctionSource
   , functionSourcePresentation
@@ -710,6 +721,20 @@ import Evaluation.Value
   , EvaluatedExpressionBlock (..)
   , expressionBlockTypeValue
   , interpretedExpressionBlock
+  , makeDeclarationExpressionValue
+  , declarationExpressionTypeValue
+  , interpretedDeclarationExpression
+  , ValueForm (..)
+  , EvaluatedEither (..)
+  , InterpretedValueTotality (..)
+  , InterpretedValueLength (..)
+  , InsertionCapability (..)
+  , InterpretedAtlasMapFederationPrimitive (..)
+  , ValueSemantics (..)
+  , emptyInterpretedMap
+  , interpretedForm
+  , makeInterpretedValue
+  , structuralDatraType
   , makeDependentSumValue
   , dependentSumView
   , dependentSumElementType
@@ -865,8 +890,11 @@ import MapOperators.OrderedAtlasMap
   , singletonOrdinalOrderedValues
   )
 
+import AtlasMapFederationExpression (AtlasMapFederationExpression (..))
 import Data.Char (ord)
 import Data.List (find)
+import Data.Maybe (isJust, isNothing)
+import DatraLanguage.Identifier (canonicalNaturalValue)
 
 naturalValue :: Natural -> InterpretedValue
 naturalValue = makeNatural
@@ -910,6 +938,50 @@ charTypeValue = do
       (makeDependentSumValue characters $ \source -> do
         _ <- specifyValues source characters
         pure source))
+
+-- | String federation of canonical decimal natural-number spellings
+-- (@"0"@, @"1"@, @"2"@, ...; no leading zeroes on multi-digit spellings).
+naturalLiteralTypeValue :: InterpretedValue
+naturalLiteralTypeValue =
+  withDependentSumStructure NaturalLiteralDependentSum
+    (makeDependentSumValue staticTarget validate)
+  where
+    staticTarget =
+      makeInterpretedValue
+        structuralDatraType
+        ToStringForm
+        NoInsertion
+        emptyInterpretedMap
+        (PrimitiveAtlasMapFederation StringTemplateAtlasMapFederation)
+        NonTotalInterpretedMap
+        IndeterminateInterpretedMapLength
+        DependentSumSemantics
+    refuted = Left (AtlasMapFederationOperationRefuted
+      AtlasMapFederationSpecificationHasNoMatchingMember)
+    undecidable = Left (AtlasMapFederationOperationUndecidable
+      (NoAtlasMapFederationDecisionProcedure AtlasMapFederationSpecification))
+    validate source
+      | CanonicalAsciiString characters <- interpretedSemanticResult source =
+          if isJust (canonicalNaturalValue characters)
+            then Right source
+            else refuted
+      | NeverForm <- interpretedForm source = Right source
+      | isNaturalLiteralType source = Right source
+      | EitherForm alternatives <- interpretedForm source = do
+          _ <- validate (evaluatedEitherLeft alternatives)
+          _ <- validate (evaluatedEitherRight alternatives)
+          Right source
+      | Just members <- finiteStringFederationMembers source =
+          if all (isJust . canonicalNaturalValue) members
+            then Right source
+            else refuted
+      | acceptsAllAsciiStrings source = refuted
+      | valueProducesStrings source =
+          case stringFederationDistinctMembers source of
+            Just members
+              | any (isNothing . canonicalNaturalValue) members -> refuted
+            _ -> undecidable
+      | otherwise = refuted
 
 -- | A semantic recursive-list fixed point. The language layer supplies the
 -- canonical source of the evaluated @fun@ expression; this semantic helper

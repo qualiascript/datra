@@ -25,7 +25,12 @@ import DatraLanguage.Diagnostics.Application
   , ParseFailure (..)
   , SyntaxRewriteFailure (..)
   )
+import DatraLanguage.AST
+  ( DeclarationModifier (..)
+  , simpleIdentifierStringText
+  )
 import DatraLanguage.AST.Source (renderSourceExpression)
+import Evaluation.Value (ValuePresentation (..))
 import Evaluation.Error
   ( InterpretedValueKind (..)
   , InterpretingError (..)
@@ -135,9 +140,17 @@ localizeSyntaxRewriteFailure failure = case failure of
   DeclarationAdmissionFailure reason -> localizeInterpretingError reason
   InvalidDependentDeclarationModifiers written correct ->
     LocalizedMessage "modificatorii declarației sunt nevalizi"
-      [ "modificatori scriși: " <> unwords written
-      , "modificatori corecți: " <> unwords correct
+      [ "modificatori scriși: " <> unwords (map renderModifier written)
+      , "modificatori corecți: " <> unwords (map renderModifier correct)
       ]
+    where
+      renderModifier (Right (DeclarationPresentation name)) =
+        simpleIdentifierStringText name
+      renderModifier (Right (ASTPresentation expressionValue)) =
+        renderSourceExpression expressionValue
+      renderModifier (Left DeclarationLet) = "modificator de bloc"
+      renderModifier (Left DeclarationDef) = "modificator protejat"
+      renderModifier (Left DeclarationRule) = "modificator transparent"
   ScopedSourceOpenFailed expressionValue sourceFailure ->
     let nested = localizeInterpretingError sourceFailure
     in LocalizedMessage "sursa domeniului nu a putut fi deschisă"
@@ -472,6 +485,7 @@ federationOperation AtlasMapFederationSubfederation = "subfederație"
 valueKind :: InterpretedValueKind -> String
 valueKind FunctionValueKind = "function"
 valueKind ExpressionBlockValueKind = "bloc de expresii"
+valueKind DeclarationExpressionValueKind = "expresie de declarație"
 valueKind NaturalValueKind = "număr natural"
 valueKind IntegerValueKind = "număr întreg"
 valueKind BooleanValueKind = "boolean"

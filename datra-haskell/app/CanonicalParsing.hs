@@ -12,7 +12,11 @@ import Data.Text qualified as Text
 import Data.Void (Void)
 import DatraLanguage.AST
 import DatraLanguage.AST.CanonicalForm
-  ( CanonicalForm (..), canonicalFormName )
+  ( CanonicalForm (..)
+  , DeclarationModifierForm (..)
+  , canonicalFormName
+  , declarationModifierFormName
+  )
 import DatraLanguage.AST.Operator qualified as AST
 import DatraLanguage.AST.Reserved qualified as Reserved
 import DatraLanguage.AST.Reserved.Bootstrap (reservedSymbolReplacements)
@@ -331,9 +335,9 @@ astDeclarationForm = do
 
 astDeclarationModifierRole :: Parser DeclarationModifier
 astDeclarationModifierRole = choice
-  [ DeclarationLet <$ astSymbol "block-wide"
-  , DeclarationDef <$ astSymbol "protected"
-  , DeclarationRule <$ astSymbol "transparent"
+  [ DeclarationLet <$ astSymbol (declarationModifierFormName BlockWideModifierForm)
+  , DeclarationDef <$ astSymbol (declarationModifierFormName ProtectedModifierForm)
+  , DeclarationRule <$ astSymbol (declarationModifierFormName TransparentModifierForm)
   ]
 
 astUnaryForm

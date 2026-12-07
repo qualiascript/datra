@@ -90,7 +90,7 @@ data DeclarationModifier
   = DeclarationLet
   | DeclarationDef
   | DeclarationRule
-  deriving (Eq, Ord, Show)
+  deriving (Bounded, Enum, Eq, Ord, Show)
 
 data DependentDeclaration head implementation = DependentDeclaration
   { dependentDeclarationHead :: IdentifierExpression head

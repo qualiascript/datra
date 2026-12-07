@@ -18,6 +18,7 @@ import Evaluation.TypeFamily.Primitive qualified as Primitive
 import Evaluation.TypeFamily.Function qualified as Function
 import Evaluation.TypeFamily.Structural qualified as Structural
 import Evaluation.TypeFamily.ExpressionBlock qualified as ExpressionBlock
+import Evaluation.TypeFamily.DeclarationExpression qualified as DeclarationExpression
 import Evaluation.Value (InterpretedValue)
 
 type SpecifyValues =
@@ -64,4 +65,10 @@ typeFamilyOperations family =
       { specifyTypeFamily = \_ _ -> ExpressionBlock.specifyExpressionBlock
       , decideTypeFamilySubfederation = \_ ->
           ExpressionBlock.decideExpressionBlockSubfederation
+      }
+    DeclarationExpressionTypeFamily -> TypeFamilyOperations
+      { specifyTypeFamily = \_ _ ->
+          DeclarationExpression.specifyDeclarationExpression
+      , decideTypeFamilySubfederation = \_ ->
+          DeclarationExpression.decideDeclarationExpressionSubfederation
       }

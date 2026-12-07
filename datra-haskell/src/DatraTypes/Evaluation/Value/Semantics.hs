@@ -20,7 +20,7 @@ module Evaluation.Value.Semantics
 import DatraTypes.FunctionSource (FunctionSource, functionSourceHasEqualityEvidence)
 import DatraTypes.ExpressionBlock (ExpressionBlock)
 import DatraTypes.NativeDeclarationHook (NativeDeclarationHook)
-import DatraLanguage.AST (DeclarationModifier, Expression, SimpleIdentifierString)
+import DatraLanguage.AST (DeclarationModifier, DependentDeclaration, Expression, SimpleIdentifierString)
 import BooleanType (DatraBoolean)
 import DatraOrdinal (Ordinal)
 import Evaluation.DatraType (PrimitiveType)
@@ -87,6 +87,8 @@ data ValueSemantics
   | FunctionBodySemantics FunctionSource
   | ExpressionBlockSemantics ExpressionBlock (Maybe [(SimpleIdentifierString, [DeclarationModifier], ValueSemantics)])
   | ExpressionBlockTypeSemantics
+  | DeclarationExpressionSemantics (DependentDeclaration Expression Expression)
+  | DeclarationExpressionTypeSemantics
   | NativeDependentDeclarationBranchSemantics
       NativeDeclarationHook
       [Either String Natural]
@@ -139,6 +141,8 @@ data CanonicalResult
   | CanonicalFunctionBody FunctionSource
   | CanonicalExpressionBlock ExpressionBlock (Maybe [(SimpleIdentifierString, [DeclarationModifier], CanonicalResult)])
   | CanonicalExpressionBlockType
+  | CanonicalDeclarationExpression (DependentDeclaration Expression Expression)
+  | CanonicalDeclarationExpressionType
   | CanonicalNativeDependentDeclarationBranch
       NativeDeclarationHook
       [Either String Natural]
@@ -235,6 +239,8 @@ canonicalResult semantics =
       CanonicalExpressionBlock block
         (map (\(name, modifiers, payload) -> (name, modifiers, recur payload)) <$> inputs)
     ExpressionBlockTypeSemantics -> CanonicalExpressionBlockType
+    DeclarationExpressionSemantics declaration -> CanonicalDeclarationExpression declaration
+    DeclarationExpressionTypeSemantics -> CanonicalDeclarationExpressionType
     NativeDependentDeclarationBranchSemantics hook template captures ->
       CanonicalNativeDependentDeclarationBranch hook template
         [ (name, recur schema, recur bound)
