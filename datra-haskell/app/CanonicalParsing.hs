@@ -335,9 +335,9 @@ astDeclarationForm = do
 
 astDeclarationModifierRole :: Parser DeclarationModifier
 astDeclarationModifierRole = choice
-  [ DeclarationLet <$ astSymbol (declarationModifierFormName BlockWideModifierForm)
-  , DeclarationDef <$ astSymbol (declarationModifierFormName ProtectedModifierForm)
-  , DeclarationRule <$ astSymbol (declarationModifierFormName TransparentModifierForm)
+  [ DeclarationLet <$ astSymbol (Text.pack (declarationModifierFormName BlockWideModifierForm))
+  , DeclarationDef <$ astSymbol (Text.pack (declarationModifierFormName ProtectedModifierForm))
+  , DeclarationRule <$ astSymbol (Text.pack (declarationModifierFormName TransparentModifierForm))
   ]
 
 astUnaryForm

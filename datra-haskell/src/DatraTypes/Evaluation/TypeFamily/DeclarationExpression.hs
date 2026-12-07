@@ -1,6 +1,7 @@
--- | First-class declaration-expression values and type family.
+-- | Fundamental typing operations for first-class declaration-expression values.
 module Evaluation.TypeFamily.DeclarationExpression
-  ( declarationExpressionTypeFamilyOperations
+  ( specifyDeclarationExpression
+  , decideDeclarationExpressionSubfederation
   , declarationModifierFunctionBody
   ) where
 
@@ -20,32 +21,14 @@ import Evaluation.Error
       )
   )
 import Evaluation.Specification.Decision (Decision (..))
-import Evaluation.TypeFamily.Class (TypeFamilyOperations (..))
 import Evaluation.Value
-  ( InterpretedValue
-  , PrimitiveType (SyntaxPrimitive)
-  , SyntaxCategory (DeclarationAST)
-  , ValueForm (DeclarationExpressionForm, DeclarationExpressionTypeForm, PrimitiveTypeForm)
-  , interpretedDeclarationExpression
-  , interpretedForm
-  , makeDeclarationExpressionValue
-  , makePrimitiveFunctionBody
-  )
-
-declarationExpressionTypeFamilyOperations :: TypeFamilyOperations
-declarationExpressionTypeFamilyOperations = TypeFamilyOperations
-  { specifyTypeFamily = specifyDeclarationExpression
-  , decideTypeFamilySubfederation = decideDeclarationExpressionSubfederation
-  }
 
 specifyDeclarationExpression
-  :: (InterpretedValue -> InterpretedValue -> Decision ())
-  -> (InterpretedValue -> InterpretedValue -> Either InterpretingError InterpretedValue)
-  -> InterpretedValue
+  :: InterpretedValue
   -> InterpretedValue
   -> Either InterpretingError InterpretedValue
-specifyDeclarationExpression decideSubfederation _ source target =
-  case decideSubfederation source target of
+specifyDeclarationExpression source target =
+  case decideDeclarationExpressionSubfederation source target of
     DecisionProved () -> Right source
     DecisionRefuted -> Left
       (AtlasMapFederationOperationRefuted
@@ -56,16 +39,17 @@ specifyDeclarationExpression decideSubfederation _ source target =
           AtlasMapFederationSpecification))
 
 decideDeclarationExpressionSubfederation
-  :: (InterpretedValue -> InterpretedValue -> Decision ())
-  -> InterpretedValue
+  :: InterpretedValue
   -> InterpretedValue
   -> Decision ()
-decideDeclarationExpressionSubfederation _ source target =
+decideDeclarationExpressionSubfederation source target =
   case (interpretedForm source, interpretedForm target) of
-    (DeclarationExpressionForm _, DeclarationExpressionTypeForm) -> DecisionProved ()
     (DeclarationExpressionTypeForm, DeclarationExpressionTypeForm) -> DecisionProved ()
+    (DeclarationExpressionForm _, DeclarationExpressionTypeForm) -> DecisionProved ()
     (PrimitiveTypeForm (SyntaxPrimitive DeclarationAST), DeclarationExpressionTypeForm) ->
       DecisionProved ()
+    (DeclarationExpressionForm _, DeclarationExpressionForm _) ->
+      decideValueEquality source target
     _ -> DecisionRefuted
 
 declarationModifierFunctionBody :: DeclarationModifier -> InterpretedValue

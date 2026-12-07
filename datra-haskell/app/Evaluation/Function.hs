@@ -333,7 +333,7 @@ applyFunction
   -> InterpretedValue
   -> Either InterpretingError
       (InterpretedValue, Maybe InterpretedValue)
-applyFunction identity activation callable input
+applyFunction _identity _activation callable input
   | Just sig <- interpretedFunction callable
   , isNothing (functionInvoke sig)
   , isNothing (functionSource sig)
