@@ -9,6 +9,7 @@ module SyntaxRewriting
   ) where
 import Data.Bifunctor qualified as Bifunctor
 import Data.List (nub)
+import Data.List.NonEmpty (NonEmpty (..))
 import DatraLanguage.AST
 import DatraLanguage.DependentDeclaration
   ( dependentDeclaration
@@ -28,7 +29,7 @@ import DatraTypes
   , InterpretedValue
   , InterpretingError (..)
   , SyntaxCategory (BlockAST, DeclarationAST)
-  , ValuePresentation
+  , ValuePresentation (DeclarationPresentation)
   , argumentSchemaBindings
   , argumentSchemaFromValue
   , decideValueSubfederation
@@ -364,15 +365,27 @@ modifierPresentations evaluate environment expression writtenModifiers canonical
   where
     callables = spineCallables expression
     spineCallables (SyntaxBoundary inner) = spineCallables inner
-    spineCallables (FunctionApplication fn arg) = fn : spineCallables arg
+    spineCallables (FunctionApplication fn arg) = Left fn : spineCallables arg
+    spineCallables (DeclarationBranchApplication ref [arg]) = Right ref : spineCallables arg
     spineCallables _ = []
     observed =
       if length callables == length writtenModifiers
         then map observePresentation callables
         else replicate (length writtenModifiers) Nothing
-    observePresentation fn = case observeSyntaxExpression evaluate environment fn of
+    observePresentation (Left fn) = case observeSyntaxExpression evaluate environment fn of
       Right value -> interpretedValuePresentation value
       Left _ -> Nothing
+    observePresentation (Right ref) =
+      case observeSyntaxExpression evaluate environment (DeclarationBranchExpression ref) of
+        Right value
+          | Just presentation <- interpretedValuePresentation value -> Just presentation
+        _ -> prefixTemplatePresentation (declarationReferenceHead ref)
+    prefixTemplatePresentation
+      (IdentifierExpressionBody (StringTemplate (StringTemplateInterpolation (AsciiStringLiteral prefix) :| [_]))) =
+        case words prefix of
+          [word] -> Just (DeclarationPresentation (SimpleIdentifierString word))
+          _ -> Nothing
+    prefixTemplatePresentation _ = Nothing
     presentationsByModifier =
       [ (modifier, presentation)
       | (modifier, Just presentation) <- zip writtenModifiers observed

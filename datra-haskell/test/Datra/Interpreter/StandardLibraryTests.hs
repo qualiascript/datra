@@ -3,6 +3,8 @@ module Datra.Interpreter.StandardLibraryTests
   ) where
 
 import Datra.TestSupport
+import DatraLanguage.AST
+  ( SimpleIdentifierString (SimpleIdentifierString) )
 import DatraLanguage.Diagnostics.Application
   ( ParseFailure (DatraSourceParseFailure, SyntaxRewriteParseFailure)
   , SyntaxRewriteFailure (DeclarationAdmissionFailure, InvalidDependentDeclarationModifiers)
@@ -13,70 +15,84 @@ import DatraTypes
   , FunctionFailure (..)
   , InterpretingError (..)
   , MapLengthFailure (..)
+  , ValuePresentation (DeclarationPresentation)
   )
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit (assertFailure, testCase)
+
+modifierName :: String -> Either a ValuePresentation
+modifierName = Right . DeclarationPresentation . SimpleIdentifierString
 
 standardLibraryTests :: TestTree
 standardLibraryTests =
   testGroup "standard library and declarative syntax"
     [ testGroup "canonical value declarations"
-        [ programCase "val retains its named member"
-            "begin val x := 7; yield this" "x : 7"
+        [ programCase "ordinary declarations retain their named member"
+            "begin x := 7; yield this" "x : 7"
         , programCase "def stores the definition marker on its identifier"
             "begin def x := 7; yield this[0][2]" "$def"
-        , programCase "val does not imply definition protection"
-            "val x := 7\nyield begin x := 8; yield x" "8"
-        , programCase "def does not imply canonical presentation"
-            "def x := 7\nyield x" "7"
+        , programCase "ordinary declarations do not imply definition protection"
+            "x := 7\nyield begin x := 8; yield x" "8"
+        , programCase "def does not imply rule transparency"
+            "def x := 7\nyield x" "x"
+        , programCase "rule opts out of canonical presentation"
+            "def rule x := 7\nyield x" "7"
         , programCase "def values participate in specification"
-            "def x := 7\nyield x ~> Int" "7 ~> Int"
+            "def rule x := 7\nyield x ~> Int" "7 ~> Int"
         , programCase "def values participate in subfederation checks"
-            "def x := 7\nyield x of Int" "true"
-        , programCase "let composes outside val"
-            "begin a := x + 1; let val x := 10; yield a" "11"
+            "def rule x := 7\nyield x of Int" "true"
+        , programCase "let composes outside rule"
+            "begin a := x + 1; let rule x := 10; yield a" "11"
         , programCase "the full declaration modifier form is accepted"
-            "begin a := x + 1; let def val x := 10; yield a" "11"
-        , programCase "val composes with optional names"
-            "begin val x? := 7; yield x + 0" "7"
+            "begin a := x + 1; let def rule x := 10; yield a" "11"
+        , programCase "rule composes with optional names"
+            "begin rule x? := 7; yield x + 0" "7"
         , programCase "def composes with optional names"
             "begin def x? := 7; yield x + 0" "7"
-        , programFailureCase "val rejects an annotated assignment"
-            "begin val x : Nat := 7; yield x"
+        , programFailureCase "rule rejects an annotated assignment"
+            "begin rule x : Nat := 7; yield x"
             (SourceParseFailure
               (DatraSourceParseFailure "operation has no effect inside block"))
-        , programFailureCase "val syntax rejects a non-declaration"
-            "yield val (1; 2)"
+        , programFailureCase "rule syntax rejects a non-declaration"
+            "yield rule (1; 2)"
             (SourceEvaluationFailure
               (FunctionEvaluationFailed NoApplicableFunctionAlternative))
         , programFailureCase "modifier order errors share one diagnostic"
-            "begin val let x := 7; yield x"
+            "begin rule let x := 7; yield x"
             (SourceParseFailure (SyntaxRewriteParseFailure
               (InvalidDependentDeclarationModifiers
-                ["val", "let"] ["let", "val"])))
+                [modifierName "rule", modifierName "let"]
+                [modifierName "let", modifierName "rule"])))
         , programFailureCase "duplicate modifiers share the same diagnostic"
-            "begin val val x := 7; yield x"
+            "begin rule rule x := 7; yield x"
             (SourceParseFailure (SyntaxRewriteParseFailure
-              (InvalidDependentDeclarationModifiers ["val", "val"] ["val"])))
+              (InvalidDependentDeclarationModifiers
+                [modifierName "rule", modifierName "rule"]
+                [modifierName "rule"])))
         , programFailureCase "def before let reports the canonical correction"
             "begin def let x := 7; yield x"
             (SourceParseFailure (SyntaxRewriteParseFailure
               (InvalidDependentDeclarationModifiers
-                ["def", "let"] ["let", "def"])))
-        , programFailureCase "val before def reports the canonical correction"
-            "begin val def x := 7; yield x"
+                [modifierName "def", modifierName "let"]
+                [modifierName "let", modifierName "def"])))
+        , programFailureCase "rule before def reports the canonical correction"
+            "begin rule def x := 7; yield x"
             (SourceParseFailure (SyntaxRewriteParseFailure
               (InvalidDependentDeclarationModifiers
-                ["val", "def"] ["def", "val"])))
+                [modifierName "rule", modifierName "def"]
+                [modifierName "def", modifierName "rule"])))
         , programFailureCase "late def reports the full canonical correction"
-            "begin let val def x := 7; yield x"
+            "begin let rule def x := 7; yield x"
             (SourceParseFailure (SyntaxRewriteParseFailure
               (InvalidDependentDeclarationModifiers
-                ["let", "val", "def"] ["let", "def", "val"])))
+                [modifierName "let", modifierName "rule", modifierName "def"]
+                [modifierName "let", modifierName "def", modifierName "rule"])))
         , programFailureCase "duplicate def uses the unified diagnostic"
             "begin def def x := 7; yield x"
             (SourceParseFailure (SyntaxRewriteParseFailure
-              (InvalidDependentDeclarationModifiers ["def", "def"] ["def"])))
+              (InvalidDependentDeclarationModifiers
+                [modifierName "def", modifierName "def"]
+                [modifierName "def"])))
         ]
     , testGroup "private syntax categories"
         [ programFailureCase "AST is no longer implicitly available"
@@ -105,11 +121,11 @@ standardLibraryTests =
             "yield Declaration"
             (SourceEvaluationFailure (UnknownIdentifier "Declaration"))
         , programFailureCase "the former Template host target is unavailable"
-            "yield datra.Template"
+            "yield Datra.Template"
             (SourceEvaluationFailure (UnknownIdentifier "Template"))
         , programFailureCase
             "StringInterpolationTemplate is not a host target"
-            "yield datra.StringInterpolationTemplate"
+            "yield Datra.StringInterpolationTemplate"
             (SourceEvaluationFailure (UnknownIdentifier "StringInterpolationTemplate"))
         ]
     , testGroup "final-page length"

@@ -3112,17 +3112,22 @@ testDatraHost = do
             [literalIdentifierName
               (dependentDeclarationBindingHead member)]
         ]
-  assertEqual "datra contains exactly the seven named type declarations"
-    [ "_Expr"
-    , "_Argument"
-    , "_Declaration"
-    , "_Block"
-    , "_FunctionBody"
-    , "_IdentifierExpr"
-    , "_ExpressionBlock"
+  assertEqual "Datra contains the named host declarations"
+    [ "Expr"
+    , "Argument"
+    , "DeclarationExpression"
+    , "Block"
+    , "FunctionBody"
+    , "IdentifierExpr"
+    , "ExpressionBlock"
+    , "NaturalLiteral"
+    , "let_body"
+    , "def_body"
+    , "rule_body"
+    , "parse_natural_body"
     ]
     names
-  assert "datra retains one unnamed native begin declaration"
+  assert "Datra retains one unnamed native begin declaration"
     (case unnamed of
       [member] -> case dependentDeclarationBindingImplementation member of
         EvaluatedDependentDeclarationImplementation
@@ -3131,36 +3136,36 @@ testDatraHost = do
         _ -> False
       _ -> False)
   mapM_ (assertNamedType host) names
-  assertEqual "complete family retains the unnamed descriptor" 8
+  assertEqual "complete family retains the unnamed descriptor" 13
     (length complete)
   let openHost name = either (fail . show) pure $
         evaluateClosedWithDeclarations [declaration]
-          (ScopedExpression (identifierReference "datra") (identifierReference name))
+          (ScopedExpression (identifierReference "Datra") (identifierReference name))
       argument = AST.dependentArgumentType "x" AnyType
       declarationExpression = DeclarationExpression DependentDeclaration
         { dependentDeclarationHead = literalIdentifierExpression (SimpleIdentifierString "x")
         , dependentDeclarationModifierApplications = []
         , dependentDeclarationImplementation = natural 1
         }
-  opened <- openHost "_ExpressionBlock"
-  assertEqual "datra opens through the ordinary declaration-family boundary"
-    (Right "_ExpressionBlock")
+  opened <- openHost "ExpressionBlock"
+  assertEqual "Datra opens through the ordinary declaration-family boundary"
+    (Right "ExpressionBlock")
     (Types.canonicalValueText opened)
-  argumentCategory <- openHost "_Argument"
-  declarationCategory <- openHost "_Declaration"
-  assertEqual "_Argument retains the argument AST contract"
+  argumentCategory <- openHost "Argument"
+  declarationCategory <- openHost "DeclarationExpression"
+  assertEqual "Argument retains the argument AST contract"
     [Types.SyntaxCaptureAccepted argument, Types.SyntaxCaptureRejected]
     (map (Types.prepareSyntaxCapture argumentCategory) [argument, declarationExpression])
-  assertEqual "_Declaration retains the declaration AST contract"
-    [Types.SyntaxCaptureRejected, Types.SyntaxCaptureAccepted declarationExpression]
+  assertEqual "DeclarationExpression captures raw declarations and defers non-declarations to semantic evaluation"
+    [Types.NotSyntaxCapture, Types.SyntaxCaptureAccepted declarationExpression]
     (map (Types.prepareSyntaxCapture declarationCategory) [argument, declarationExpression])
   where
     assertNamedType host name =
       case Types.namedAccessValue host name of
         Left failure -> assertFailure
-          ("datra named type " <> name <> " was unavailable: " <> show failure)
+          ("Datra named export " <> name <> " was unavailable: " <> show failure)
         Right value -> assertEqual
-          ("datra named type renders through val: " <> name)
+          ("Datra named export renders through canonical declaration presentation: " <> name)
           (Right name)
           (Types.canonicalValueText value)
 

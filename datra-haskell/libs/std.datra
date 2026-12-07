@@ -1,70 +1,74 @@
-datra.(
+Datra@(
     begin
-        Std := (begin
-            let := (_Declaration -> _Declaration) let_body
-            def := (_Declaration -> _Declaration) def_body
-            val := (_Declaration -> _Declaration) val_body
+        Std := Datra@(begin
+            _rule := (Datra.DeclarationExpression -> Datra.DeclarationExpression) Datra.rule_body
+            _rule `rule %Datra.DeclarationExpression` := _rule
+            rule `let %Datra.DeclarationExpression` :=
+                (Datra.DeclarationExpression -> Datra.DeclarationExpression) Datra.let_body
+            rule `def %Datra.DeclarationExpression` :=
+                (Datra.DeclarationExpression -> Datra.DeclarationExpression) Datra.def_body
 
-            def val datra := datra
+            def Datra := Datra
 
-            val Any := Any
-            val Never := Never
-            val Ordinal := Ordinal
-            val Char := Char
+            Any := Any
+            Never := Never
+            Ordinal := Ordinal
+            Char := Char
 
-            def val $"%(_NaturalLiteral)" := (_NaturalLiteral -> Nat) parse_natural
-            val Infinity := Infinity
-            val false := (False : 0)
-            val true := (True : 1)
-            val nothing := (Nothing? : ())
-            val Bool := false | true
+            def $"%(Datra.NaturalLiteral)" :=
+                (Datra.NaturalLiteral -> Nat) Datra.parse_natural_body
+            Infinity := Infinity
+            false := (False : 0)
+            true := (True : 1)
+            nothing := (Nothing? : ())
+            Bool := false | true
             _Direction := $up | $down
 
-            val NatRange := NatRange
-            val IntRange := IntRange
-            val NatValRange := NatValRange
-            val IntValRange := IntValRange
+            NatRange := NatRange
+            IntRange := IntRange
+            NatValRange := NatValRange
+            IntValRange := IntValRange
 
-            `begin %(_b : _Block?) yield %(_e : _Expr)` := begin _b yield _e
-            `fun %_Expr` := (_Expr -> _Expr) fun_body
-            `if %Bool then %_Expr (else %_Expr)?` :=
-                (Bool; _Expr; _Expr? -> _Expr) if_body
-            `len %_Expr` := (Any -> NatLimit) len_body
-            `with %(List _Expr) %_FunctionBody` :=
-                (List _Expr; _FunctionBody -> _Expr) with_body
+            rule `begin %(_b : Datra.Block?) yield %(_e : Datra.Expr)` := Datra@(begin _b yield _e)
+            rule `fun %Datra.Expr` := (Datra.Expr -> Datra.Expr) Datra.fun_body
+            rule `if %Bool then %Datra.Expr (else %Datra.Expr)?` :=
+                (Bool; Datra.Expr; Datra.Expr? -> Datra.Expr) Datra.if_body
+            rule `len %Datra.Expr` := (Any -> NatLimit) Datra.len_body
+            rule `with %(List Datra.Expr) %Datra.FunctionBody` :=
+                (List Datra.Expr; Datra.FunctionBody -> Datra.Expr) Datra.with_body
 
             # These parsing rules are ordered from lower to higher precedence.
-            `%Bool or %Bool` := (Bool; Bool -> Bool) or_body
-            `%Bool and %Bool` := (Bool; Bool -> Bool) and_body
-            `%_Expr of %_Expr` := (_Expr; _Expr -> _Expr) of_body
-            `not %Bool` := (Bool -> Bool) not_body
+            rule `%Bool or %Bool` := (Bool; Bool -> Bool) Datra.or_body
+            rule `%Bool and %Bool` := (Bool; Bool -> Bool) Datra.and_body
+            rule `%Datra.Expr of %Datra.Expr` := (Datra.Expr; Datra.Expr -> Datra.Expr) Datra.of_body
+            rule `not %Bool` := (Bool -> Bool) Datra.not_body
 
-            `do %(_b : _Block?) yield %(_e : _Expr)` :=
-                (_Block?; _Expr -> _FunctionBody) do_body
-            let val `from %Int (to %IntLimit | %_Direction)` :=
-                ({origin : Int; ((target? : IntLimit) | (direction? : _Direction))} -> IntValRange) from_body
-            let val `range %IntLimit to %IntLimit` :=
-                ({origin : IntLimit; target? : IntLimit} -> IntRange) range_body
+            rule `do %(_b : Datra.Block?) yield %(_e : Datra.Expr)` :=
+                (Datra.Block?; Datra.Expr -> Datra.FunctionBody) Datra.do_body
+            let `from %Int (to %IntLimit | %_Direction)` :=
+                ({origin : Int; ((target? : IntLimit) | (direction? : _Direction))} -> IntValRange) Datra.from_body
+            let `range %IntLimit to %IntLimit` :=
+                ({origin : IntLimit; target? : IntLimit} -> IntRange) Datra.range_body
 
-            let val List := &T? do yield fun (() | (T; this))
-            val InhabitedList := &T? do yield (T; List T)
-            let val Just := &T? do yield Just : T
-            let val Maybe := &T? do yield (nothing | Just T)
-            let val Str := >< (List Char)
-            let val InhabitedStr := >< (InhabitedList Char)
-            val Stream := &T? do yield fun (T ; this)
-            val Collection := &T? do yield ((List T) | (Stream T))
+            let List := &T? do yield fun (() | (T; this))
+            InhabitedList := &T? do yield (T; List T)
+            let Just := &T? do yield Just : T
+            let Maybe := &T? do yield (nothing | Just T)
+            let Str := >< (List Char)
+            let InhabitedStr := >< (InhabitedList Char)
+            Stream := &T? do yield fun (T ; this)
+            Collection := &T? do yield ((List T) | (Stream T))
 
-            let val Nat := from 0 up
-            let val NatLimit := from 0 to Infinity
-            let val Int := >< (Nat; $Complement?)
-            let val IntLimit := >< (NatLimit; $Complement?)
+            let Nat := from 0 up
+            let NatLimit := from 0 to Infinity
+            let Int := >< (Nat; $Complement?)
+            let IntLimit := >< (NatLimit; $Complement?)
 
-            val Args := (&T? do
+            Args := (&T? do
                 slots := (^_i :: Nat) do yield $"arg%(_i)"? : T
             yield ((^n? :: Nat) do yield slots[0..n]))
 
-            val _DeclarationEntry := {_key : InhabitedStr; _value : Any; $def?; $val?}
+            _DeclarationEntry := {_key : InhabitedStr; _value : Any; $def?; $rule?}
 
             # public definition temporarily disabled
         yield this)

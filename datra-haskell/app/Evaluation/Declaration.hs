@@ -594,15 +594,22 @@ invokeSelectedDeclarationApplication evaluate identity resolving caller interpre
     Just _ | length slots == length captures -> do
       let capturedSlots = zip slots captures
       structural <- traverse (uncurry (prepareStructuralDeclarationCapture forward caller)) capturedSlots
-      case [ (slot, origin, expressionValue)
-           | ((slot, _), Just (origin, expressionValue)) <- zip capturedSlots structural
-           ] of
-        [] -> apply prepared [] captures
-        structuralArguments -> do
-          let semanticArguments =
-                [ (slot, capture)
-                | ((slot, capture), Nothing) <- zip capturedSlots structural ]
-              branch = prepared { preparedDeclarationCaptures = map fst semanticArguments }
+      let classify ((slot, capture), mStructural) = case mStructural of
+            Just (_, expressionValue)
+              | isDeclarationExpressionTarget (preparedDependentSlotTarget slot)
+              , Just decl <- dependentDeclaration expressionValue ->
+                  Right (slot, ValueCapture expressionValue (makeDeclarationExpressionValue decl))
+            Just (origin, expressionValue) ->
+              Left (slot, origin, expressionValue)
+            Nothing ->
+              Right (slot, capture)
+          classified = map classify (zip capturedSlots structural)
+          structuralArguments = [entry | Left entry <- classified]
+          semanticArguments = [entry | Right entry <- classified]
+      case structuralArguments of
+        [] -> apply prepared [] (map snd semanticArguments)
+        _ -> do
+          let branch = prepared { preparedDeclarationCaptures = map fst semanticArguments }
               syntaxBindings =
                 [ DependentDeclarationBinding (literalIdentifierExpression (SimpleIdentifierString name))
                     [] (BoundDeclarationSyntax origin expressionValue)
@@ -611,6 +618,12 @@ invokeSelectedDeclarationApplication evaluate identity resolving caller interpre
                 ]
           apply branch syntaxBindings (map snd semanticArguments)
     _ -> apply prepared [] captures
+  where
+    isDeclarationExpressionTarget target = case stripOuterIdentifierType target of
+      Right inner -> isDeclarationExpressionTarget inner
+      Left _ -> case optionalUnderlying target of
+        Just inner -> isDeclarationExpressionTarget inner
+        Nothing -> interpretedDatraType target == interpretedDatraType declarationExpressionTypeValue
 
 evaluateSelectedDeclarationBranch
   :: DeclarationInterpreter

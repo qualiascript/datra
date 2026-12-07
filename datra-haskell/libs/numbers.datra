@@ -1,17 +1,19 @@
-Std.(
-  yield Numbers := begin
+Std@(
+  begin
+    Numbers := Std@(begin
 
-    max := {Args IntLimit,} -> IntLimit? do
-      yield it !? (fun {candidate? : IntLimit; remaining? : List IntLimit} -> IntLimit do
-        yield if candidate = Infinity or remaining = () or
-          candidate >= (next : this remaining[0; 1..]) then
-            candidate else next) it
+      max := {Std.Args Std.IntLimit,} -> Std.IntLimit? do
+        yield it !? (fun {candidate? : Std.IntLimit; remaining? : Std.List Std.IntLimit} -> Std.IntLimit do
+          yield if candidate = Std.Infinity or remaining = () or
+            candidate >= (next : this remaining[0; 1..]) then
+              candidate else next) it
 
-    min := {Args IntLimit,} -> IntLimit? do
-      yield it !? (fun {candidate? : IntLimit; remaining? : List IntLimit} -> IntLimit do
-        yield if candidate = -Infinity or remaining = () or
-          candidate <= (next : this remaining[0; 1..]) then
-            candidate else next) it
+      min := {Std.Args Std.IntLimit,} -> Std.IntLimit? do
+        yield it !? (fun {candidate? : Std.IntLimit; remaining? : Std.List Std.IntLimit} -> Std.IntLimit do
+          yield if candidate = -Std.Infinity or remaining = () or
+            candidate <= (next : this remaining[0; 1..]) then
+              candidate else next) it
 
-  yield public this
+    yield this)
+  yield this
 )
