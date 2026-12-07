@@ -8,7 +8,8 @@
 -- | Atlases and their morphisms, built over finite paginations with an
 -- explicitly stable infinite padded spine.
 --
--- Atlas object and primitive-morphism laws are checked by LiquidHaskell.
+-- Atlas object and primitive-morphism laws are checked by LiquidHaskell over
+-- valid owning arrows and the corresponding accepted data carriers.
 module Atlas
   ( Atlas
   , atlasPredicateDataAction
@@ -23,11 +24,16 @@ module Atlas
   , AtlasMappedObject
   , IdentityAtlasObjectMap
   , AtlasMorphismImage
+  , OwnedAtlasInsertion, ownedInsertionSourceOwner, ownedInsertionTargetOwner
+  , ownedInsertionSource, ownedInsertionTarget, ownedInsertionMapping
   , AtlasObject
+  , AtlasObjectEquality (..)
   , AtlasObjectAtlasScope
   , AtlasObjectPaginationScope
   , AtlasObjectCellData
   , AtlasWitness
+  , AtlasWitnessData
+  , AtlasOwner, atlasOwner, atlasWitnessOwner
   , AtlasHom
   , identityAtlasHom
   , composeAtlasHoms
@@ -44,12 +50,13 @@ module Atlas
   , atlasPresentationAction
   , atlasDescription
   , atlasDescriptionMembership
+  , atlasDescriptionMap
   , withAtlasPresentation
   , atlasPagination
   , atlasFolio
   , atlasPageElements
   , atlasCardinality
-  , normalizeAtlasElement
+  , normalizeAtlasElement, normalizeSomeAtlasElement, normalizeSomeAtlasElementRetains
   , normalizeAtlasElementTraceValid
   , atlasAcceptsDatumNormalized
   , normalizeAtlasArrow
@@ -67,16 +74,23 @@ module Atlas
   , atlasMorphismAction
   , atlasMorphismActionNaturality
   , atlasMorphismObjectMapWitness
-  , withAtlasMorphismAction
+  , withAtlasMorphismAction, mapAtlasMorphismObject
   , normalizeAtlasMorphismAction
+  , normalizeAtlasMorphismActionRetains
   , atlasMorphismActionPreservesArrow
   , atlasMorphismSource
   , atlasMorphismTarget
   , mapAtlasMorphismActionComponent
   , mapAtlasMorphismActionObject
+  , mapAtlasMorphismActionElement
+  , mapPrimitiveElement
   , identityAtlasObjectMap
+  , identityAtlasMorphismObject
+  , identityAtlasMorphismPreservesArrow
   , atlasObjectMap
   , withAtlasMorphismImage
+  , materializedImageObject
+  , materializedImageSource, materializedImageSourceOwner, materializedImageTargetOwner
   , atlasMorphism
   , atlasMorphismPagination
   , mapAtlasMorphismElement
@@ -86,7 +100,11 @@ module Atlas
   , composeAtlasMorphisms
   , atlasWitness
   , withAtlasWitness
-  , atlasHom
+  , atlasWitnessElementValid
+  , normalizeAtlasWitnessElement
+  , atlasWitnessNormalizeValid
+  , atlasHomFor
+  , atlasHomTargetObjectEquality
   , materializeAtlasHom
   , atlasHomPagination
   , mapAtlasHomElement
@@ -129,7 +147,6 @@ import Atlas.Internal
   , atlasCoherenceWitness
   , atlasCompositionWitness
   , atlasDisjointWitness
-  , atlasDataAt
   , atlasAcceptsDatum
   , atlasDataCoherence
   , atlasFolio
@@ -141,66 +158,84 @@ import Atlas.Internal
   , mapAtlasData
   , normalizeAtlasArrow
   , normalizeAtlasDatum
-  , normalizeAtlasElement
+  , normalizeAtlasElement, normalizeSomeAtlasElement
   , withAtlasPageChain
   )
-import qualified Atlas.Internal as Internal (atlasNormalizationAgrees, atlasArrowNormalizationAgrees, atlasPresentation, withAtlasPresentation, normalizeAtlasElementTraceValid, atlasAcceptsDatumNormalized, atlasNormalizationArrow, mapAtlasDataNormalized, normalizeAtlasArrowTraceValid)
-import Atlas.Morphism.Internal
-  ( AtlasMorphism
-  , AtlasMorphismAction
+import qualified Atlas.Internal as Internal (atlasDataAt, atlasDescriptionMap, atlasNormalizationAgrees, atlasArrowNormalizationAgrees, atlasPresentation, withAtlasPresentation, normalizeAtlasElementTraceValid, atlasAcceptsDatumNormalized, atlasNormalizationArrow, mapAtlasDataNormalized, normalizeAtlasArrowTraceValid, normalizeSomeAtlasElementRetains)
+import Atlas.Morphism
+  ( AtlasMorphismAction
   , AtlasObjectMap
   , AtlasMappedObject
   , IdentityAtlasObjectMap
-  , AtlasMorphismImage
-  , AtlasObject
-  , AtlasObjectAtlasScope
-  , AtlasObjectPaginationScope
-  , AtlasObjectCellData
-  , AtlasWitness
-  , AtlasHom
-  , identityAtlasHom
-  , composeAtlasHoms
-  , atlasMorphism
+  , identityAtlasObjectMap
+  , identityAtlasMorphismObject
+  , identityAtlasMorphismPreservesArrow
+  , atlasObjectMap
   , atlasMorphismAction
-  , atlasMorphismActionNaturality
-  , atlasMorphismObjectMapWitness
-  , withAtlasMorphismAction
-  , normalizeAtlasMorphismAction
-  , atlasMorphismActionPreservesArrow
   , atlasMorphismSource
   , atlasMorphismTarget
-  , mapAtlasMorphismActionComponent
   , mapAtlasMorphismActionObject
-  , identityAtlasObjectMap
-  , atlasObjectMap
-  , atlasMorphismPagination
-  , atlasWitness
-  , withAtlasWitness
-  , atlasHom
-  , materializeAtlasHom
-  , atlasHomPagination
-  , mapAtlasHomElement
-  , mapAtlasHomArrow
-  , mapAtlasHomData
-  , composeAtlasMorphisms
-  , identityAtlasMorphism
-  , mapAtlasMorphismArrow
-  , mapAtlasMorphismData
-  , mapAtlasMorphismElement
-  , withAtlasMorphismImage
+  , mapAtlasMorphismActionComponent
+  , mapAtlasMorphismActionElement
+  , mapPrimitiveElement
+  , atlasMorphismActionPreservesArrow
+  , atlasMorphismActionNaturality
+  , atlasMorphismObjectMapWitness
+  , normalizeAtlasMorphismAction
+  , normalizeAtlasMorphismActionRetains
+  , OwnedAtlasInsertion, ownedInsertionSourceOwner, ownedInsertionTargetOwner
+  , ownedInsertionSource, ownedInsertionTarget, ownedInsertionMapping
   )
+import Atlas.Witness
+  ( AtlasObjectEquality (..), AtlasObject, AtlasObjectAtlasScope, AtlasObjectPaginationScope, AtlasObjectCellData
+  , AtlasOwner, atlasOwner, atlasWitnessOwner, AtlasWitness, AtlasWitnessData, atlasWitness, withAtlasWitness, atlasWitnessElementValid, normalizeAtlasWitnessElement, atlasWitnessNormalizeValid )
+import Atlas.Materialization (atlasMorphism, identityAtlasMorphism, composeAtlasMorphisms, materializeAtlasHom)
+import Atlas.Morphism.Internal
+  ( AtlasMorphism, AtlasMorphismImage, AtlasHom, identityAtlasHom, composeAtlasHoms
+  , atlasHomFor, atlasHomTargetObjectEquality
+  , withAtlasMorphismImage, materializedImageObject, materializedImageSource
+  , materializedImageSourceOwner, materializedImageTargetOwner
+  , withAtlasMorphismAction, mapAtlasMorphismObject )
+import Atlas.Morphism.Evaluation.Internal
+  ( atlasMorphismPagination, atlasHomPagination
+  , mapAtlasHomElement, mapAtlasHomArrow
+  , mapAtlasMorphismArrow, mapAtlasMorphismElement )
+import Atlas.Morphism.Data (mapAtlasMorphismData, mapAtlasHomData)
 
 import qualified PageElements as Elements
-import PageElements.Structure (PageElement, PageElementArrow, pageElementPage, pageElementPosition,
+import PageElements.Structure (PageElement, SomePageElement (..), PageElementArrow, pageElementPage, pageElementPosition,
   arrowSource, arrowTarget, identityPageElementArrow, composePageElementArrows)
 import Pagination (Pagination, paginationPageElements)
 import Folio (folioLength)
 import DomanialInsertion.Core (applyInsertion)
+import Dominion (Dominion)
 
 {-@ opaque-reflect atlasMembership @-}
 {-@ opaque-reflect atlasActionDomain @-}
 {-@ opaque-reflect atlasActionMembership @-}
+{-@ opaque-reflect atlasActionDataAt @-}
 {-@ opaque-reflect atlasActionMap @-}
+
+-- | Retain the exact normalized lookup through the public Atlas interface.
+{-@ opaque-reflect atlasDataAt @-}
+{-@ atlasDataAt :: owner:Atlas a s d o f
+      -> source:{PageElement s object | Elements.pageElementTraceValid (atlasPageElements owner) source}
+      -> {result:Dominion ({datum:d object | atlasAcceptsDatum owner source datum}) |
+           result == atlasActionDataAt (atlasPresentationAction (atlasDescription owner))
+             (normalizeAtlasElement owner source)} @-}
+atlasDataAt :: Atlas a s d o f -> PageElement s object -> Dominion (d object)
+atlasDataAt owner source = Internal.atlasDataAt owner source
+
+-- ALIGN: ATLAS-DESCRIPTION-MAP.
+{-@ atlasDescriptionMap :: owner:Atlas a s d o f
+      -> arrow:{PageElementArrow s source target |
+           Elements.pageElementTraceValid (atlasPageElements owner) (arrowSource arrow)
+           && Elements.pageElementTraceValid (atlasPageElements owner) (arrowTarget arrow)}
+      -> {mapAtlasData owner arrow ==
+           atlasActionMap (atlasPresentationAction (atlasDescription owner))
+             (normalizeAtlasArrow owner arrow)} @-}
+atlasDescriptionMap :: Atlas a s d o f -> PageElementArrow s source target -> ()
+atlasDescriptionMap = Internal.atlasDescriptionMap
 
 -- ALIGN: ATLAS-PREDICATE-CONSTRUCTION.
 -- | Assemble an Atlas from a predicate action whose laws use the public
@@ -497,3 +532,12 @@ atlasNormalizationAgrees = Internal.atlasNormalizationAgrees
            == Elements.normalizePageElementArrow (atlasPageElements owner) arrow} @-}
 atlasArrowNormalizationAgrees :: Atlas a s d o f -> PageElementArrow s source target -> ()
 atlasArrowNormalizationAgrees = Internal.atlasArrowNormalizationAgrees
+
+{-@ predicate MorphismCompatible M = morphismOwnersCompatible M @-}
+
+{-@ predicate HomCompatible W H = morphismOwnersCompatible (materializeAtlasHom W H) @-}
+
+{-@ normalizeSomeAtlasElementRetains :: owner:Atlas a s d o f -> source:PageElement s object
+      -> {normalizeSomeAtlasElement owner (SomePageElement source) == SomePageElement (normalizeAtlasElement owner source)} @-}
+normalizeSomeAtlasElementRetains :: Atlas a s d o f -> PageElement s object -> ()
+normalizeSomeAtlasElementRetains = Internal.normalizeSomeAtlasElementRetains

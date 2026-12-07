@@ -19,6 +19,7 @@ module PageElements.Internal
   , pageElementDomainContains
   , pageElementDomainFinalPage
   , pageElementDomainTraceLimit
+  , pageElementDomainOrigin
   , pageElementDomainNormalizeValid
   , PageElementIndex
   , PageElement
@@ -29,6 +30,7 @@ module PageElements.Internal
   , pageElementsFolio
   , pageElementIndex
   , pageElementIndexOrigin
+  , pageElementIndexLength
   , pageElementIndexPage
   , pageElementIndexPosition
   , pageElementIndexTrace
@@ -145,6 +147,7 @@ import PageElements.Structure
   , somePageElementTransported
   , somePageElementTransportedReflexive
   )
+import PageElements.Singleton (singletonPrefixCell, singletonPrefixNormalization)
 
 import qualified PageElements.Structure as Trace
 
@@ -183,6 +186,11 @@ pageElementDomainFinalPage (PageElementDomain category) =
 pageElementDomainTraceLimit :: PageElementDomain scope -> Int
 pageElementDomainTraceLimit (PageElementDomain category) =
   fromIntegral (folioLength (pageElementsFolio category))
+
+-- ALIGN: PE-ACTION-DOMAIN-ORIGIN.
+{-@ reflect pageElementDomainOrigin @-}
+pageElementDomainOrigin :: PageElementDomain scope -> SomePageElement scope
+pageElementDomainOrigin (PageElementDomain category) = originPageElement category
 
 -- ALIGN: PE-ACTION-DOMAIN-NORMALIZATION.
 {-@ pageElementDomainNormalizeValid :: domain:PageElementDomain scope
@@ -262,6 +270,7 @@ pageElementsFolio (PageElements pages) = pages
       -> page:Natural -> position:Ordinal
       -> {result:Maybe ({index:PageElementIndex scope |
            pageElementIndexOrigin index == originPageElement category
+           && (folioLength (pageElementsFolio category) == 1 => pageElementIndexLength index == 1)
            && pageElementIndexPage index == page
            && pageElementIndexPosition index == position
            && folioTraceLookup (pageElementsFolio category) page position == Just (pageElementIndexTrace index)}) |
@@ -412,6 +421,7 @@ folioTraceLookupNormalize pages@(SnocPage (FolioStep _ previous _)) page positio
 {-@ indexInFolio :: pages:Folio origin final -> page:Natural -> position:Ordinal
       -> {result:Maybe ({index:PageElementIndex scope |
            pageElementIndexOrigin index == folioOriginElement pages
+           && (folioLength pages == 1 => pageElementIndexLength index == 1)
            && pageElementIndexPage index == page
            && pageElementIndexPosition index == position
            && folioTraceLookup pages page position == Just (pageElementIndexTrace index)}) |
@@ -496,6 +506,7 @@ somePageElementTraceValid category (SomePageElement occurrence) =
            && positions == genuinePageElementTrace prefix value})
       -> {result:Maybe ({index:PageElementIndex scope |
            pageElementIndexOrigin index == folioOriginElement prefix
+           && pageElementIndexLength index == folioLength prefix
            && pageElementIndexPage index == page
            && pageElementIndexPosition index == position
            && prefixTraceLookup prefix padding position == Just (pageElementIndexTrace index)}) |
@@ -538,6 +549,10 @@ pageElementIndexOrigin :: PageElementIndex scope -> SomePageElement scope
 pageElementIndexOrigin (PageElementIndex index) =
   folioOriginElement (indexedPrefix index)
 
+{-@ reflect pageElementIndexLength @-}
+pageElementIndexLength :: PageElementIndex scope -> Natural
+pageElementIndexLength (PageElementIndex index) = folioLength (indexedPrefix index)
+
 {-@ reflect pageElementIndexPage @-}
 pageElementIndexPage :: PageElementIndex scope -> Natural
 pageElementIndexPage (PageElementIndex index) = indexedPage index
@@ -557,6 +572,16 @@ pageElementIndexTraceResult :: Maybe (PageElementIndex scope) -> Maybe [Ordinal]
 pageElementIndexTraceResult Nothing = Nothing
 pageElementIndexTraceResult (Just index) = Just (pageElementIndexTrace index)
 
+-- | Recover the singleton position through the native trace, without casting
+-- the hidden endpoint value into another carrier.
+-- ALIGN: PE-SINGLETON-PREFIX-POSITION.
+{-@ singletonPrefixPosition :: pages:{Folio origin final | folioLength pages == 1}
+      -> value:final -> {chainPosition (lastChain pages) value
+           == chainPosition (originChain pages) (originValue pages)} @-}
+singletonPrefixPosition :: Folio origin final -> final -> ()
+singletonPrefixPosition pages value =
+  Trace.traceSuffixSameLength (genuinePageElementTrace pages value) (folioOriginTrace pages)
+
 -- | Construct an occurrence from a certified index.  This is total: the only
 -- partial step is refining an unchecked ordinal with 'pageElementIndex'.
 --
@@ -574,9 +599,12 @@ pageElementIndexTraceResult (Just index) = Just (pageElementIndexTrace index)
 -- ALIGN: PE-CONSTRUCTED-POSITION.
 -- ALIGN: PE-CONSTRUCTED-TRACE-LENGTH.
 -- ALIGN: PE-CONSTRUCTED-TRACE-HEAD.
+-- ALIGN: PE-INDEX-SINGLETON-NORMALIZATION.
 {-@ pageElement :: index:PageElementIndex scope
       -> {element:SomePageElement scope |
            somePageElementPrecedes element (pageElementIndexOrigin index)
+           && (pageElementIndexLength index == 1 =>
+                normalizeSomePageElementAt 0 1 element == pageElementIndexOrigin index)
            && somePageElementTransported element (pageElementIndexOrigin index)
            && Trace.somePageElementPage element == pageElementIndexPage index
            && Trace.somePageElementPosition element == pageElementIndexPosition index
@@ -586,16 +614,19 @@ pageElementIndexTraceResult (Just index) = Just (pageElementIndexTrace index)
 pageElement
   :: PageElementIndex scope
   -> SomePageElement scope
-pageElement (PageElementIndex index) =
-  SomePageElement
-    (PageElement
-      (indexedPage index)
-      (chainPosition (lastChain prefix) value)
-      (indexedTrace index)
-      (PageElementCell (lastChain prefix) value))
-  where
-    prefix = indexedPrefix index
-    value = indexedValue index
+pageElement (PageElementIndex (PageElementIndexData page prefix _ _ value positions)) =
+  case prefix of
+    OriginFolio count pageChain witness ->
+      let originPrefix = OriginFolio count pageChain witness
+          source = PageElement page (chainPosition pageChain value) positions
+            (PageElementCell pageChain value)
+      in singletonPrefixPosition prefix value `seq`
+        singletonPrefixCell originPrefix value `seq`
+        singletonPrefixNormalization originPrefix value source `seq`
+          SomePageElement source
+    SnocPage (FolioStep _ _ _) ->
+      SomePageElement (PageElement page (chainPosition (lastChain prefix) value) positions
+        (PageElementCell (lastChain prefix) value))
 
 -- | The unique origin cell as an object of the page-element category.
 -- ALIGN: PE-ORIGIN-INTERPRETATION.

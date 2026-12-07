@@ -10,15 +10,20 @@
 module AtlasTransversal
   ( AtlasTransversal
   , atlasTransversal
-  , withTransversalImage
+  , atlasTransversalCoverageSourceOwner, atlasTransversalCoverageTargetOwner, atlasTransversalCoveredSourceValid
+  , atlasTransversalCoveredTargetOwner
+  , withTransversalImage, transversalImageCovered
   , atlasTransversalOrderedTransposal
   , atlasTransversalTransposal
-  , atlasTransversalHom
+  , atlasTransversalHom, atlasTransversalHomOwned, atlasTransversalHomObjects
+  , atlasTransversalHomComposition
   , atlasTransversalPreservesCoverage
   , mapAtlasTransversalCoveredPageElement
   , withAtlasTransversalCoveredImage
+  , withAtlasTransversalCoveredAction
   , identityAtlasTransversal
-  , composeAtlasTransversals
+  , composeAtlasTransversals, composeAtlasTransversalsRetains, atlasTransversalComposeOwned
+  , atlasTransversalComposeCoverageOwned
   , mapAtlasTransversalObject
   , atlasTransversalPreimage
   , atlasTransversalLeftInverse
@@ -32,8 +37,11 @@ module AtlasTransversal
 import AtlasTransversal.Internal
   ( AtlasTransversal
   , atlasTransversal
-  , withTransversalImage
-  , atlasTransversalHom
+  , atlasTransversalCoverageSourceOwner, atlasTransversalCoverageTargetOwner, atlasTransversalCoveredSourceValid
+  , atlasTransversalCoveredTargetOwner
+  , withTransversalImage, transversalImageCovered
+  , atlasTransversalHom, atlasTransversalHomOwned, atlasTransversalHomObjects
+  , atlasTransversalHomComposition
   , atlasTransversalLeftInverse
   , atlasTransversalOrderedTransposal
   , atlasTransversalPagination
@@ -41,11 +49,13 @@ import AtlasTransversal.Internal
   , atlasTransversalPreservesOrder
   , atlasTransversalPreservesCoverage
   , atlasTransversalTransposal
-  , composeAtlasTransversals
+  , composeAtlasTransversals, composeAtlasTransversalsRetains, atlasTransversalComposeOwned
+  , atlasTransversalComposeCoverageOwned
   , identityAtlasTransversal
   , mapAtlasTransversalArrow
   , mapAtlasTransversalCoveredPageElement
   , withAtlasTransversalCoveredImage
+  , withAtlasTransversalCoveredAction
   , mapAtlasTransversalData
   , mapAtlasTransversalElement
   , mapAtlasTransversalObject

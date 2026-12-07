@@ -1,0 +1,42 @@
+--- a/src/Language/Haskell/Liquid/Bare.hs
++++ b/src/Language/Haskell/Liquid/Bare.hs
+@@ -32,6 +32,7 @@
+ import qualified Language.Fixpoint.Types                    as F
+ import qualified Language.Haskell.Liquid.Misc               as Misc -- (nubHashOn)
+ import qualified Language.Haskell.Liquid.GHC.Misc           as GM
++import qualified GHC.Types.Name.Occurrence                  as Occ
+ import qualified Liquid.GHC.API            as Ghc
+ import           Language.Haskell.Liquid.GHC.Types          (StableName)
+ import           Language.Haskell.Liquid.LHNameResolution
+@@ -1075,7 +1076,7 @@
+ allAsmSigs env myName specs = do
+   let aSigs = [ (name, locallyDefined, x, t) | (name, spec) <- specs
+                                    , (locallyDefined, x, t) <- getAsmSigs myName name spec ]
+-  vSigs    <- forM aSigs $ \(name, locallyDefined, x, t) -> do
++  vSigs    <- forM (filter signatureMayBeUsed aSigs) $ \(name, locallyDefined, x, t) -> do
+                 v <- Bare.lookupGhcIdLHName env x
+                 return (v, (locallyDefined, name, t))
+   return $ Misc.groupList
+@@ -1090,6 +1091,22 @@
+       isNonTopLevelVar v -- Keep assumptions about non-top-level bindings
+     ]
+   where
++    -- Loading an Id may load its entire interface, including proof annotations.
++    -- The final filter below already discards unused, out-of-scope top-level
++    -- variables. Test their resolved names before paying that loading cost.
++    -- Keep all uncertain cases: local assumptions, unresolved names, non-variable
++    -- names and compiler-generated names (including constructor wrappers).
++    signatureMayBeUsed (_, locallyDefined, x, _) = locallyDefined ||
++      case getLHGHCName (val x) of
++        Nothing -> True
++        Just name ->
++          let occ = Ghc.nameOccName name
++          in Mb.isNothing (Ghc.nameModule_maybe name)
++             || not (Occ.isVarOcc occ)
++             || Occ.isDerivedOccName occ
++             || name `Ghc.elemNameSet` Bare.reUsedExternals env
++             || not (null (Ghc.lookupGRE_Name (Ghc.tcg_rdr_env $ Bare.reTcGblEnv env) name))
++
+     isUsedExternalVar :: Ghc.Var -> Bool
+     isUsedExternalVar v = case Ghc.idDetails v of
+       Ghc.DataConWrapId dc ->

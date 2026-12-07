@@ -19,7 +19,6 @@ module Charter.Data
   , ChartedDatum
   , chartCellData
   , chartCounitInsertion
-  , chartMapInsertion
   , chartedCellDataValue
   , chartedDatumValid
   , chartedDatumValidNormalized
@@ -33,18 +32,11 @@ module Charter.Data
   , chartedDominion
   , chartedInsertion
   , chartedAction
+  , chartedNormalizedInsertionMap
   , chartedNormalizedIdentityLaw
   , chartedNormalizedCompositionLaw
   , chartedNormalizedCoherenceLaw
   , chartedNormalizedDisjointLaw
-  , charterIdentityValue
-  , charterCompositionValue
-  , chartHomToValue
-  , chartHomFromValue
-  , chartHomLeftInverseValue
-  , chartHomRightInverseValue
-  , chartHomNaturalityLeftValue
-  , chartHomNaturalityRightValue
   ) where
 
 import Atlas (Atlas, AtlasObject, AtlasObjectCellData, AtlasObjectAtlasScope, AtlasObjectPaginationScope, atlasAcceptsDatum, atlasDataAt, mapAtlasData, normalizeAtlasElement, normalizeAtlasArrow
@@ -59,7 +51,7 @@ import AtlasCoveredPageElement
   , coverageRankCanonical, coverageRankCanonicalUnique, coverageRankWitness, coverageRankAlongArrow, coverageRankNormalized
   , atlasCoverageAt, coverageResultCovers, atlasCoveredPageElementAt, coverageRankCandidateExact )
 import Numeric.Natural (Natural)
-import Dominion (Dominion, dominion, rank, dominionCoherence)
+import Dominion (Dominion, dominion, rank, unrank, dominionCoherence)
 import DomanialInsertion.Core
   ( DomanialInsertion (..), domanialInsertion, insertionOn )
 import PageElements.Structure (PageElement, PageElementArrow, arrowSource, arrowTarget
@@ -187,20 +179,24 @@ chartedRankRoundTrip owner occurrence value =
     Just (datum, witness) ->
       chartedCellDataEqual owner occurrence value (chartCellData owner occurrence datum witness ())
 
+{-@ opaque-reflect unrank @-}
 {-@ dominionOn :: accepts:(a -> Bool)
       -> valueRank:({value:a | accepts value} -> Natural)
       -> valueAt:(Natural -> Maybe ({value:a | accepts value}))
       -> (value:{a | accepts value} -> {valueAt (valueRank value) == Just value})
-      -> Dominion ({value:a | accepts value}) @-}
+      -> {result:Dominion ({value:a | accepts value}) |
+           rank result == valueRank && unrank result == valueAt} @-}
 dominionOn :: (a -> Bool) -> (a -> Natural) -> (Natural -> Maybe a) -> (a -> ()) -> Dominion a
 dominionOn _ = dominion
 
 -- | The cached code is a rank on exactly the canonical covered carrier.
 -- ALIGN: CHARTER-DOMINION-ROUNDTRIP.
+-- ALIGN: CHARTER-DOMINION-FUNCTIONS.
 {-@ opaque-reflect chartedDominion @-}
 {-@ chartedDominion :: owner:Atlas a s d o f
       -> occurrence:{PageElement s object | cellTraceValid owner occurrence}
-      -> Dominion ({value:ChartedDatum a s d object | chartedDatumValid owner occurrence value}) @-}
+      -> {result:Dominion ({value:ChartedDatum a s d object | chartedDatumValid owner occurrence value}) |
+           rank result == chartedCellDataRank && unrank result == chartedUnrank owner occurrence} @-}
 chartedDominion :: Atlas a s d o f -> PageElement s object -> Dominion (ChartedDatum a s d object)
 chartedDominion owner occurrence =
   dominionOn (chartedDatumValid owner occurrence) chartedCellDataRank
@@ -236,93 +232,6 @@ chartCounitInsertion owner occurrence backward leftInverse =
   insertionOn (chartedDatumValid owner occurrence) (atlasAcceptsDatum owner occurrence)
     (chartedAcceptedValue owner occurrence) backward
     (\value -> chartedAcceptedValue owner occurrence value `seq` leftInverse value)
-
--- | Restrict a complete component to the canonical covered carriers.
--- ALIGN: CHARTER-MAP-INSERTION.
--- ALIGN: CHARTER-MAP-INVERSE.
-{-@ chartMapInsertion
-      :: sourceAtlas:Atlas sa ss sd so sf
-      -> source:{PageElement ss sourceObject | cellTraceValid sourceAtlas source}
-      -> targetAtlas:Atlas ta ts td to tf
-      -> target:{PageElement ts targetObject | cellTraceValid targetAtlas target}
-      -> original:DomanialInsertion
-           ({datum:sd sourceObject | atlasAcceptsDatum sourceAtlas source datum})
-           ({datum:td targetObject | atlasAcceptsDatum targetAtlas target datum})
-      -> forward:(value:{ChartedDatum sa ss sd sourceObject | chartedDatumValid sourceAtlas source value} ->
-           {result:ChartedDatum ta ts td targetObject | chartedDatumValid targetAtlas target result
-             && chartedCellDataValue result == applyInsertion original (chartedCellDataValue value)})
-      -> backward:({datum:sd sourceObject | atlasAcceptsDatum sourceAtlas source datum}
-           -> Maybe ({value:ChartedDatum sa ss sd sourceObject | chartedDatumValid sourceAtlas source value}))
-      -> (value:{ChartedDatum sa ss sd sourceObject | chartedDatumValid sourceAtlas source value}
-           -> {backward (chartedCellDataValue value) == Just value})
-      -> DomanialInsertion
-           ({value:ChartedDatum sa ss sd sourceObject | chartedDatumValid sourceAtlas source value})
-           ({value:ChartedDatum ta ts td targetObject | chartedDatumValid targetAtlas target value}) @-}
-chartMapInsertion
-  :: Atlas sa ss sd so sf -> PageElement ss sourceObject
-  -> Atlas ta ts td to tf -> PageElement ts targetObject
-  -> DomanialInsertion (sd sourceObject) (td targetObject)
-  -> (ChartedDatum sa ss sd sourceObject -> ChartedDatum ta ts td targetObject)
-  -> (sd sourceObject -> Maybe (ChartedDatum sa ss sd sourceObject))
-  -> (ChartedDatum sa ss sd sourceObject -> ())
-  -> DomanialInsertion (ChartedDatum sa ss sd sourceObject) (ChartedDatum ta ts td targetObject)
-chartMapInsertion sourceAtlas source targetAtlas target original forward backward leftInverse =
-  insertionOn (chartedDatumValid sourceAtlas source) (chartedDatumValid targetAtlas target) forward
-    (chartMapPreimage sourceAtlas source targetAtlas target original backward)
-    (chartMapRoundTrip sourceAtlas source targetAtlas target original forward backward leftInverse)
-
-{-@ reflect chartMapPreimage @-}
-{-@ chartMapPreimage
-      :: sourceAtlas:Atlas sa ss sd so sf
-      -> source:{PageElement ss sourceObject | cellTraceValid sourceAtlas source}
-      -> targetAtlas:Atlas ta ts td to tf
-      -> target:{PageElement ts targetObject | cellTraceValid targetAtlas target}
-      -> original:DomanialInsertion
-           ({datum:sd sourceObject | atlasAcceptsDatum sourceAtlas source datum})
-           ({datum:td targetObject | atlasAcceptsDatum targetAtlas target datum})
-      -> backward:({datum:sd sourceObject | atlasAcceptsDatum sourceAtlas source datum}
-           -> Maybe ({value:ChartedDatum sa ss sd sourceObject | chartedDatumValid sourceAtlas source value}))
-      -> value:{ChartedDatum ta ts td targetObject | chartedDatumValid targetAtlas target value}
-      -> Maybe ({result:ChartedDatum sa ss sd sourceObject | chartedDatumValid sourceAtlas source result}) @-}
-chartMapPreimage
-  :: Atlas sa ss sd so sf -> PageElement ss sourceObject
-  -> Atlas ta ts td to tf -> PageElement ts targetObject
-  -> DomanialInsertion (sd sourceObject) (td targetObject)
-  -> (sd sourceObject -> Maybe (ChartedDatum sa ss sd sourceObject))
-  -> ChartedDatum ta ts td targetObject -> Maybe (ChartedDatum sa ss sd sourceObject)
-chartMapPreimage _ _ _ _ original backward value =
-  case preimage original (chartedCellDataValue value) of
-    Nothing -> Nothing
-    Just candidate -> backward candidate
-
-{-@ chartMapRoundTrip
-      :: sourceAtlas:Atlas sa ss sd so sf
-      -> source:{PageElement ss sourceObject | cellTraceValid sourceAtlas source}
-      -> targetAtlas:Atlas ta ts td to tf
-      -> target:{PageElement ts targetObject | cellTraceValid targetAtlas target}
-      -> original:DomanialInsertion
-           ({datum:sd sourceObject | atlasAcceptsDatum sourceAtlas source datum})
-           ({datum:td targetObject | atlasAcceptsDatum targetAtlas target datum})
-      -> forward:(value:{ChartedDatum sa ss sd sourceObject | chartedDatumValid sourceAtlas source value} ->
-           {result:ChartedDatum ta ts td targetObject | chartedDatumValid targetAtlas target result
-             && chartedCellDataValue result == applyInsertion original (chartedCellDataValue value)})
-      -> backward:({datum:sd sourceObject | atlasAcceptsDatum sourceAtlas source datum}
-           -> Maybe ({value:ChartedDatum sa ss sd sourceObject | chartedDatumValid sourceAtlas source value}))
-      -> (value:{ChartedDatum sa ss sd sourceObject | chartedDatumValid sourceAtlas source value}
-           -> {backward (chartedCellDataValue value) == Just value})
-      -> value:{ChartedDatum sa ss sd sourceObject | chartedDatumValid sourceAtlas source value}
-      -> {chartMapPreimage sourceAtlas source targetAtlas target original backward (forward value) == Just value} @-}
-chartMapRoundTrip
-  :: Atlas sa ss sd so sf -> PageElement ss sourceObject
-  -> Atlas ta ts td to tf -> PageElement ts targetObject
-  -> DomanialInsertion (sd sourceObject) (td targetObject)
-  -> (ChartedDatum sa ss sd sourceObject -> ChartedDatum ta ts td targetObject)
-  -> (sd sourceObject -> Maybe (ChartedDatum sa ss sd sourceObject))
-  -> (ChartedDatum sa ss sd sourceObject -> ())
-  -> ChartedDatum sa ss sd sourceObject -> ()
-chartMapRoundTrip _ _ _ _ original forward _ leftInverse value =
-  forward value `seq`
-    insertionLeftInverse original (chartedCellDataValue value) `seq` leftInverse value
 
 -- | Transport an accepted charted datum and its certified code together.
 -- ALIGN: CHARTER-CELL-CACHE-TRANSPORT.
@@ -430,127 +339,6 @@ chartedInsertion :: Atlas a s d o f -> PageElementArrow s source target
 chartedInsertion owner arrow =
   insertionOn (chartedDatumValid owner (arrowSource arrow)) (chartedDatumValid owner (arrowTarget arrow))
     (chartedDataMap owner arrow) (chartedDataPreimage owner arrow) (chartedDataRoundTrip owner arrow)
-
-{-@ reflect composeValues @-}
-composeValues :: (b -> c) -> (a -> b) -> a -> c
-composeValues after before value = after (before value)
-
-{-@ reflect identityValue @-}
-identityValue :: a -> a
-identityValue value = value
-
--- | Across Atlas objects, the target supplies its own canonical rank function.
-{-@ reflect recodeChartedCellData @-}
-recodeChartedCellData
-  :: (sd sourceObject -> td targetObject)
-  -> (td targetObject -> Natural)
-  -> ChartedDatum sa ss sd sourceObject -> ChartedDatum ta ts td targetObject
-recodeChartedCellData function code value =
-  let target = function (chartedCellDataValue value)
-  in ChartedCellData target (code target)
-
--- ALIGN: CHARTER-FUNCTOR-IDENTITY.
-{-@ charterIdentityValue :: code:(d object -> Natural)
-      -> value:{ChartedDatum a p d object | code (chartedCellDataValue value) == chartedCellDataRank value}
-      -> {recodeChartedCellData identityValue code value == value} @-}
-charterIdentityValue
-  :: (d object -> Natural) -> ChartedDatum a p d object -> ()
-charterIdentityValue _ (ChartedCellData _ _) = ()
-
--- ALIGN: CHARTER-FUNCTOR-COMPOSITION.
-{-@ charterCompositionValue
-      :: first:(sd sourceObject -> md middleObject)
-      -> second:(md middleObject -> td targetObject)
-      -> middleCode:(md middleObject -> Natural)
-      -> targetCode:(td targetObject -> Natural)
-      -> value:ChartedDatum sa ss sd sourceObject
-      -> {recodeChartedCellData second targetCode (recodeChartedCellData first middleCode value)
-           == recodeChartedCellData (composeValues second first) targetCode value} @-}
-charterCompositionValue
-  :: forall sa ss sd sourceObject ma ms md middleObject ta ts td targetObject.
-     (sd sourceObject -> md middleObject)
-  -> (md middleObject -> td targetObject)
-  -> (md middleObject -> Natural)
-  -> (td targetObject -> Natural)
-  -> ChartedDatum sa ss sd sourceObject -> ()
-charterCompositionValue _ _ _ _ _ = ()
-
--- | Data component of @chartLift@: apply the original component and retain
--- its covered result in the charted target.
-{-@ reflect chartHomToValue @-}
-chartHomToValue
-  :: (sourceValue -> td targetObject)
-  -> (td targetObject -> Natural)
-  -> sourceValue
-  -> ChartedDatum ta ts td targetObject
-chartHomToValue function code value = ChartedCellData (function value) (code (function value))
-
--- | Data component of composition with the chart counit.
-{-@ reflect chartHomFromValue @-}
-chartHomFromValue
-  :: (sourceValue -> ChartedDatum ta ts td targetObject)
-  -> sourceValue
-  -> td targetObject
-chartHomFromValue function value =
-  chartedCellDataValue (function value)
-
--- | Forgetting a lifted value recovers the original datum.
--- ALIGN: CHARTER-HOM-LEFT-INVERSE.
-{-@ chartHomLeftInverseValue
-      :: function:(sourceValue -> td targetObject)
-      -> code:(td targetObject -> Natural) -> value:sourceValue
-      -> {chartHomFromValue (chartHomToValue function code) value == function value} @-}
-chartHomLeftInverseValue
-  :: forall sourceValue ta ts td targetObject.
-     (sourceValue -> td targetObject)
-  -> (td targetObject -> Natural) -> sourceValue -> ()
-chartHomLeftInverseValue _ _ _ = ()
-
--- | Reconstructing a canonical code recovers the complete charted value.
--- ALIGN: CHARTER-HOM-RIGHT-INVERSE.
-{-@ chartHomRightInverseValue
-      :: function:(sourceValue -> ChartedDatum ta ts td targetObject)
-      -> code:(td targetObject -> Natural)
-      -> (value:sourceValue -> {code (chartedCellDataValue (function value)) == chartedCellDataRank (function value)})
-      -> value:sourceValue
-      -> {chartHomToValue (chartHomFromValue function) code value == function value} @-}
-chartHomRightInverseValue
-  :: forall sourceValue ta ts td targetObject.
-     (sourceValue -> ChartedDatum ta ts td targetObject)
-  -> (td targetObject -> Natural) -> (sourceValue -> ()) -> sourceValue -> ()
-chartHomRightInverseValue function _ canonical value =
-  canonical value `seq` case function value of ChartedCellData _ _ -> ()
-
--- ALIGN: CHARTER-HOM-NATURALITY-LEFT.
-{-@ chartHomNaturalityLeftValue
-      :: before:(firstValue -> secondValue)
-      -> function:(secondValue -> td targetObject)
-      -> code:(td targetObject -> Natural) -> value:firstValue
-      -> {chartHomToValue (composeValues function before) code value == chartHomToValue function code (before value)} @-}
-chartHomNaturalityLeftValue
-  :: forall firstValue secondValue ta ts td targetObject.
-     (firstValue -> secondValue) -> (secondValue -> td targetObject)
-  -> (td targetObject -> Natural) -> firstValue -> ()
-chartHomNaturalityLeftValue _ _ _ _ = ()
-
--- | Recoding in the target makes naturality independent of intermediate codes.
--- ALIGN: CHARTER-HOM-NATURALITY-RIGHT.
-{-@ chartHomNaturalityRightValue
-      :: function:(sourceValue -> md middleObject)
-      -> after:(md middleObject -> td targetObject)
-      -> middleCode:(md middleObject -> Natural)
-      -> targetCode:(td targetObject -> Natural)
-      -> value:sourceValue
-      -> {chartHomToValue (composeValues after function) targetCode value
-           == recodeChartedCellData after targetCode (chartHomToValue function middleCode value)} @-}
-chartHomNaturalityRightValue
-  :: forall sourceValue ma ms md middleObject ta ts td targetObject.
-     (sourceValue -> md middleObject)
-  -> (md middleObject -> td targetObject)
-  -> (md middleObject -> Natural)
-  -> (td targetObject -> Natural)
-  -> sourceValue -> ()
-chartHomNaturalityRightValue _ _ _ _ _ = ()
 
 -- | Atlas laws hold for the complete canonical carrier, including its cache.
 -- ALIGN: CHARTER-DATA-IDENTITY.

@@ -22,6 +22,7 @@ module MapOperators.ConcatOperator
   , Concat (ConcatResult, concatOperands)
   ) where
 
+import Atlas.Witness (AtlasObjectEquality (..))
 import Atlas
   ( Atlas
   , AtlasMappedObject
@@ -32,7 +33,7 @@ import Atlas
   , atlasDataAction
   , atlasDataAt
   , atlasFolio
-  , atlasHom
+  , atlasHomFor
   , atlasMorphism
   , atlasMorphismAction
   , atlasObjectMap
@@ -45,11 +46,13 @@ import AtlasConfederation
   , AtlasConfederationObject
   , MergedAtlasConfederationScope
   )
-import AtlasSequence (AtlasSequenceDatum, AtlasSequencePageCell)
+import AtlasSequence (AtlasSequenceDatum, AtlasSequencePageCell, withSequencePageElementAt)
+import AtlasTransposal.Element.Ownership
+  (OwnedAtlasTransposalElement, ownedTransposalElementAt, ownedTransposalElementRaw)
+import PageElements.Ownership (withIndexedPageElement, ownedPageElement)
 import AtlasTransposal
   ( AtlasTransposalElement
   , atlasTransposal
-  , atlasTransposalElement
   , withAtlasTransposalElement
   )
 import Data.Kind (Type)
@@ -72,10 +75,7 @@ import PageElements
   , PageElementArrow
   , arrowSource
   , arrowTarget
-  , pageElement
   , pageElementArrow
-  , pageElementIndex
-  , withPageElement
   )
 import PageElements.Structure (PageElement (..))
 import qualified Pagination
@@ -160,9 +160,9 @@ concatToSequential left right =
   where
     unwrap (ConcatOperatorValue value) = value
 
--- The collapse retains each element's position, trace, and cell identity.
--- Its source page determines which of the two surviving pages it inhabits,
--- so construction cannot fail through a second lookup.
+-- Restore the full sequential trace at the retained page. A collapsed trace
+-- has only two entries, even when the sequential final page is deeper.
+-- Rejected raw lookup positions retain the original structural mapping.
 sequenceElement
   :: Atlas
        sequenceAtlasScope
@@ -178,7 +178,12 @@ sequenceElement sequenceAtlas
         if sourcePage == 0
           then 0
           else atlasCardinality sequenceAtlas - 1
-  in PageElement sequencePage position trace cell
+  in case withIndexedPageElement (atlasPageElements sequenceAtlas) sequencePage position
+       (\_ owned -> case ownedPageElement owned of
+          PageElement page targetPosition targetTrace targetCell ->
+            PageElement page targetPosition targetTrace targetCell) of
+       Just target -> target
+       Nothing -> PageElement sequencePage position trace cell
 
 concatDataMap
   :: Atlas
@@ -260,6 +265,28 @@ concatObjectPreimage
        (AtlasTransposalElement
          (AtlasObject concatAtlasScope concatScope AtlasSequenceDatum))
 concatObjectPreimage concatAtlas sequenceAtlas target =
+  fmap ownedTransposalElementRaw (concatOwnedObjectPreimage concatAtlas sequenceAtlas target)
+
+concatOwnedObjectPreimage
+  :: Atlas
+       concatAtlasScope
+       concatScope
+       AtlasSequenceDatum
+       ()
+       AtlasSequencePageCell
+  -> Atlas
+       sequenceAtlasScope
+       sequenceScope
+       AtlasSequenceDatum
+       ()
+       AtlasSequencePageCell
+  -> AtlasTransposalElement
+       (AtlasObject
+         sequenceAtlasScope sequenceScope AtlasSequenceDatum)
+  -> Maybe
+       (OwnedAtlasTransposalElement
+         (AtlasObject concatAtlasScope concatScope AtlasSequenceDatum))
+concatOwnedObjectPreimage concatAtlas sequenceAtlas target =
   withAtlasTransposalElement target $ \targetElement ->
     let targetPage = pageElementPage targetElement
         finalPage = atlasCardinality sequenceAtlas - 1
@@ -269,12 +296,9 @@ concatObjectPreimage concatAtlas sequenceAtlas target =
           | otherwise = Nothing
     in do
       sourcePage <- concatPage
-      index <- pageElementIndex
-        (atlasPageElements concatAtlas)
-        sourcePage
-        (pageElementPosition targetElement)
-      pure $ withPageElement (pageElement index) $
-        atlasTransposalElement (atlasWitness concatAtlas)
+      withIndexedPageElement (atlasPageElements concatAtlas) sourcePage
+        (pageElementPosition targetElement) $ \_ owned ->
+          ownedTransposalElementAt concatAtlas owned
 
 concatOrderedTransposal
   :: Atlas
@@ -296,7 +320,7 @@ concatOrderedTransposal concatAtlas sequenceAtlas =
   orderedAtlasTransposal transposal (\_ _ -> ())
   where
     hom =
-      atlasHom
+      atlasHomFor AtlasObjectEquality AtlasObjectEquality
         (atlasMorphism
           (atlasMorphismAction
             (atlasObjectMap :: AtlasObjectMap ConcatSequenceObjectMap)
@@ -312,6 +336,11 @@ concatOrderedTransposal concatAtlas sequenceAtlas =
         (atlasWitness concatAtlas)
         hom
         (concatObjectPreimage concatAtlas sequenceAtlas)
+        (\source -> withAtlasTransposalElement (ownedTransposalElementRaw source) $ \element ->
+          let targetPage = if pageElementPage element == 0 then 0 else atlasCardinality sequenceAtlas - 1
+          in withSequencePageElementAt sequenceAtlas targetPage (pageElementPosition element)
+            (ownedTransposalElementAt sequenceAtlas))
+        (concatOwnedObjectPreimage concatAtlas sequenceAtlas . ownedTransposalElementRaw)
         (const ())
 
 -- | Evaluate concatenation.  The first Atlas is the full sequential

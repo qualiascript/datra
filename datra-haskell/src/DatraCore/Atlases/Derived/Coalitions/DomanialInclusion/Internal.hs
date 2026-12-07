@@ -46,25 +46,22 @@ module DomanialInclusion.Internal
   ) where
 
 import Atlas
-  ( AtlasMappedObject
-  , AtlasObjectCellData
-  , AtlasObjectMap
+  (AtlasObjectEquality (..),  AtlasObjectCellData
   , AtlasObjectPaginationScope
   , AtlasWitness
-  , atlasHom
-  , atlasMorphism
-  , atlasMorphismAction
-  , atlasObjectMap
-  , atlasOriginCell
+  , atlasPageElements
   , atlasWitness
   , withAtlasWitness
   )
 import AtlasCoveredPageElement
   ( withAtlasCoveredPageElement
   )
+import Atlas.Witness (withAtlasWitnessData)
+import AtlasTransposal.Element.Ownership
+  (ownedTransposalElementAt, ownedTransposalElementRaw, ownedTransposalElementValidAt, ownedTransposalElementSingleton)
+import PageElements.Ownership (OwnedPageElement, ownedPageElement, withOriginPageElement)
 import AtlasTransposal
-  ( atlasTransposal
-  , atlasTransposalElement
+  ( atlasTransposalFromAction
   )
 import AtlasTransversal (atlasTransversal)
 import Chain.Singleton (singletonChain)
@@ -77,8 +74,12 @@ import Coalition.Element
   )
 import Data.Void (Void, absurd)
 import DomanialInclusion.LiquidInternal
-  ( coalitionComponentInsertion, dominionAtlasMap, dominionCoalitionElement
+  ( dominionAtlasMap, dominionCoalitionElement
   , coalitionValue, coaDomIncIso, coaDomIncIsoLeftInverse, coaDomIncIsoRightInverse )
+import DomanialInclusion.Action
+  ( originObjectMap, constantObject, constantObjectPreservesArrow )
+import DomanialInclusion.Morphism (coalitionMorphismAction)
+import DomanialInclusion.Preimage (constantObjectPreimage, constantObjectPreimageOwnedLeftInverse)
 import DomanialInclusion.Presentation
   ( DominionPaginationScope, onePageFolio, onePagePagination
   , DominionAtlas, DominionAtlasObject, dominionAtlas, withDominionAtlas
@@ -111,15 +112,6 @@ import StableAtlasTransversal
   , stableAtlasTransversal
   )
 
--- | A constant object-map whose codomain is the hidden target-origin cell.
-data OriginObjectMap targetObject
-
-type instance
-  AtlasMappedObject (OriginObjectMap targetObject) sourceObject = targetObject
-
-originObjectMap :: AtlasObjectMap (OriginObjectMap targetObject)
-originObjectMap = atlasObjectMap
-
 -- | The initial dominion from the Lean construction.
 emptyDominion :: Dominion Void
 emptyDominion = dominion absurd (const Nothing) absurd
@@ -133,11 +125,10 @@ domIncToCoa
   -> StableAtlasTransversal (DominionAtlasObject owner a) target
   -> DomanialInsertion a (CoalitionElement target)
 domIncToCoa sourceDominion targetWitness arrow =
+  withAtlasWitnessData targetWitness $ \_ targetOwner ->
   composeInsertions
-    (stableCoalitionMap sourceWitness targetWitness arrow)
+    (stableCoalitionMap (dominionAtlas sourceDominion) targetOwner arrow)
     (snd (coaDomIncIso sourceDominion))
-  where
-    sourceWitness = atlasWitness (dominionAtlas sourceDominion)
 
 -- | Inverse half of the adjunction.  The target origin is captured as a
 -- type-level object-map witness. The explicit component inverse must recover
@@ -155,52 +146,47 @@ coaToDomInc
         -> a -> ())
   -> StableAtlasTransversal (DominionAtlasObject owner a) target
 coaToDomInc sourceDominion targetOwner insertion backward leftInverse =
-  withAtlasWitness targetOwner $ \targetAtlas ->
-  withPageElement (atlasOriginCell targetAtlas) $
-    \(targetOrigin :: PageElement targetScope targetObject) ->
-    let sourceAtlas = dominionAtlas sourceDominion
+  withAtlasWitness targetOwner $ \AtlasObjectEquality targetAtlas ->
+  withOriginPageElement (atlasPageElements targetAtlas) $
+    \(targetOwned :: OwnedPageElement targetScope targetObject) ->
+    let targetOrigin = ownedPageElement targetOwned
+        sourceAtlas = dominionAtlas sourceDominion
         sourceWitness = atlasWitness sourceAtlas
         targetWitness = atlasWitness targetAtlas
 
-        component
-          :: forall sourceObject.
-             PageElement (DominionPaginationScope a) sourceObject
-          -> DomanialInsertion
-               (DominionCellData a sourceObject)
-               (AtlasObjectCellData target targetObject)
-        component _ =
-          coalitionComponentInsertion targetAtlas targetOrigin (applyInsertion insertion)
-            (backward targetOrigin) (leftInverse targetOrigin)
-
         action =
-          atlasMorphismAction
+          coalitionMorphismAction
             (originObjectMap @targetObject)
-            sourceAtlas
+            sourceDominion
             targetAtlas
-            (const targetOrigin)
-            component
-            (\_ _ -> ())
-            (\_ _ -> ())
+            targetOrigin
+            (constantObject targetAtlas targetOrigin)
+            (applyInsertion insertion)
+            backward
+            leftInverse
+            (constantObjectPreservesArrow (originObjectMap @targetObject)
+              sourceAtlas targetAtlas targetOrigin)
 
-        hom = atlasHom (atlasMorphism action)
+        sourceOriginOwned = withOriginPageElement (atlasPageElements sourceAtlas) (ownedTransposalElementAt sourceAtlas)
+        targetOriginOwned = ownedTransposalElementAt targetAtlas targetOwned
+        sourceOriginElement = ownedTransposalElementRaw sourceOriginOwned
+        targetOriginElement = ownedTransposalElementRaw targetOriginOwned
 
-        sourceOriginElement =
-          withPageElement (atlasOriginCell sourceAtlas) $ \sourceOrigin ->
-            atlasTransposalElement sourceWitness sourceOrigin
-
-        targetOriginElement =
-          atlasTransposalElement targetWitness targetOrigin
-
-        objectPreimage targetElement
-          | targetElement == targetOriginElement = Just sourceOriginElement
-          | otherwise = Nothing
+        objectPreimage = constantObjectPreimage sourceOriginElement targetOriginElement
 
         transposal =
-          atlasTransposal
+          atlasTransposalFromAction
             sourceWitness
-            hom
+            targetWitness
+            action
             objectPreimage
-            (const ())
+            (const targetOriginOwned)
+            (\target -> case objectPreimage (ownedTransposalElementRaw target) of
+              Nothing -> Nothing
+              Just _ -> Just sourceOriginOwned)
+            (\source -> ownedTransposalElementValidAt sourceAtlas source `seq`
+              ownedTransposalElementSingleton sourceOriginOwned `seq`
+              constantObjectPreimageOwnedLeftInverse source sourceOriginElement targetOriginElement targetOriginElement)
 
         ordered = orderedAtlasTransposal transposal (\_ _ -> ())
 
