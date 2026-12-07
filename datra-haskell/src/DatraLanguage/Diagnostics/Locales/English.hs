@@ -35,6 +35,7 @@ import Evaluation.Error
   , FunctionFailure (..)
   , ModuleEvaluationFailure (..)
   , NameOverlap (..)
+  , CanonicalValueInjectivityFailure (..)
   , NamedAccessFailure (..)
   , MapLengthFailure (..)
   , OverloadFailure (..)
@@ -233,6 +234,28 @@ localizeInterpretingError reason =
             Just name -> ("shared name: " <> name) : providers
             Nothing -> "could not establish that the names are disjoint" : providers
         )
+    NonInjectiveCanonicalValue failure ->
+      case failure of
+        CanonicalValueCollision names shared providers ->
+          LocalizedMessage "canonical value declaration is not injective"
+            ( maybe [] (\(first, second) ->
+                  [ "first name: " <> first
+                  , "second name: " <> second
+                  ]) names
+              <> maybe [] (\valueText -> ["shared value: " <> valueText]) shared
+              <> maybe [] (\(earlier, later) ->
+                    [ "first provider: " <> renderSourceExpression earlier
+                    , "second provider: " <> renderSourceExpression later
+                    ]) providers
+            )
+        CanonicalValueInjectivityUndecidable providers ->
+          LocalizedMessage "canonical value declaration injectivity could not be decided"
+            ( "could not establish that distinct names produce distinct values"
+              : maybe [] (\(earlier, later) ->
+                    [ "first provider: " <> renderSourceExpression earlier
+                    , "second provider: " <> renderSourceExpression later
+                    ]) providers
+            )
     AmbiguousStrictImport name ->
       LocalizedMessage
         "strictly imported declarations are ambiguous"
@@ -261,9 +284,9 @@ localizeInterpretingError reason =
       LocalizedMessage
         "exponent must be a natural value"
         ["actual value kind: " <> valueKind actual]
-    IndeterminateInfinityOperation left right ->
+    NumericalOperationImpossible left right ->
       LocalizedMessage
-        "operation is indeterminate for these infinity operands"
+        "numerical operation is impossible for these operands"
         [ "left operand: " <> left
         , "right operand: " <> right
         ]
@@ -335,10 +358,6 @@ localizeInterpretingError reason =
       LocalizedMessage
         "the compiler cannot decide this Atlas-map federation operation"
         ["operation: " <> federationOperation operation]
-    InjectiveValueConstructionNotImplemented ->
-      LocalizedMessage
-        "injective value construction is not implemented"
-        ["dependent val declarations and pointwise string images await structural insertion evidence"]
     EitherAlternativesNotDistinct ->
       LocalizedMessage
         "Either alternatives are not distinguishable Atlas maps"

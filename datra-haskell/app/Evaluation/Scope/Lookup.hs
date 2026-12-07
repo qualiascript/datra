@@ -10,9 +10,8 @@ module Evaluation.Scope.Lookup
 
 import DatraLanguage.AST (Expression (..), IdentifierExpression (..), SimpleIdentifierString (..))
 import DatraTypes
-  ( DeclarationNameSelector
+  ( DeclarationNameEvidence
   , Decision (DecisionProved)
-  , declarationNameSelector
   , InterpretedValue
   , InterpretingError (..)
   , NameOverlap (..)
@@ -36,10 +35,10 @@ import Evaluation.Scope
   , scopedDependentDeclarationImplementation, scopedDependentDeclarationIsDefinition
   )
 
-type SelectMember = ScopedDependentDeclaration -> Maybe DeclarationNameSelector -> String
+type SelectMember = ScopedDependentDeclaration -> Maybe DeclarationNameEvidence -> String
   -> Either InterpretingError (Maybe (Either InterpretingError NamedMember))
 
-type DeclarationCandidate = (ScopedDependentDeclaration, Maybe DeclarationNameSelector)
+type DeclarationCandidate = (ScopedDependentDeclaration, Maybe DeclarationNameEvidence)
 
 data LexicalMember = LexicalMember
   { lexicalDeclaration :: ScopedDependentDeclaration
@@ -170,7 +169,7 @@ selectFirstLayer select = go
 -- | Resolve one declaration within a group from its name evidence. The
 -- selected result can carry a deferred payload.
 selectDeclarationMemberInGroup
-  :: (ScopedDependentDeclaration -> Maybe DeclarationNameSelector -> Either InterpretingError (Maybe result))
+  :: (ScopedDependentDeclaration -> Maybe DeclarationNameEvidence -> Either InterpretingError (Maybe result))
   -> String
   -> DeclarationGroup
   -> Either InterpretingError (Maybe (ScopedDependentDeclaration, result))
@@ -190,5 +189,5 @@ selectDeclarationMemberInGroup prepare name group =
       IdentifierExpressionBody expression -> expression
 
 nameCandidates :: String -> DeclarationGroup -> [DeclarationCandidate]
-nameCandidates name = map (fmap (fmap declarationNameSelector))
-  . filter (declarationAcceptsName name . fst) . declarationGroupEntries
+nameCandidates name =
+  filter (declarationAcceptsName name . fst) . declarationGroupEntries

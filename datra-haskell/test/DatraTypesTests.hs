@@ -513,7 +513,7 @@ testStringConversionInvariant = do
     (Types.stringConversionIsIdentity totalResult)
   assert "an unconstrained domain has no proved string conversion"
     (case Types.toStringValue Types.anyTypeValue of
-      Left Types.InjectiveValueConstructionNotImplemented -> True
+      Left Types.AmbiguousStringTemplate -> True
       _ -> False)
   assert "string inputs remain unchanged"
     (Types.stringConversionIsIdentity identityResult)

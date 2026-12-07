@@ -733,23 +733,23 @@ integerLimitTests =
         , programFailureCase "zero times positive infinity is indeterminate"
             "yield 0 * Infinity"
             (SourceEvaluationFailure
-              (IndeterminateInfinityOperation "0" "Infinity"))
+              (NumericalOperationImpossible "0" "Infinity"))
         , programFailureCase "zero times negative infinity is indeterminate"
             "yield -Infinity * 0"
             (SourceEvaluationFailure
-              (IndeterminateInfinityOperation "-Infinity" "0"))
+              (NumericalOperationImpossible "-Infinity" "0"))
         , programFailureCase "opposite infinities cannot be added"
             "yield Infinity + -Infinity"
             (SourceEvaluationFailure
-              (IndeterminateInfinityOperation "Infinity" "-Infinity"))
+              (NumericalOperationImpossible "Infinity" "-Infinity"))
         , programFailureCase "equal infinities cannot be subtracted"
             "yield Infinity - Infinity"
             (SourceEvaluationFailure
-              (IndeterminateInfinityOperation "Infinity" "Infinity"))
+              (NumericalOperationImpossible "Infinity" "Infinity"))
         , programFailureCase "negative infinities cannot be subtracted"
             "yield (-Infinity) - (-Infinity)"
             (SourceEvaluationFailure
-              (IndeterminateInfinityOperation "-Infinity" "-Infinity"))
+              (NumericalOperationImpossible "-Infinity" "-Infinity"))
         ]
     ]
 

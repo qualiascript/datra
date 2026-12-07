@@ -13,7 +13,7 @@ import Control.Monad (unless)
 import Data.List.NonEmpty (NonEmpty (..))
 import Evaluation.Construction (makeAsciiString)
 import Evaluation.Error
-  ( InterpretingError (InjectiveValueConstructionNotImplemented) )
+  ( InterpretingError (AmbiguousStringTemplate) )
 import Evaluation.Presentation (canonicalValueText)
 import Evaluation.Numerical (hasDecimalNameImage)
 import Evaluation.OrdinalIndexedFamily
@@ -44,7 +44,7 @@ constantStringText source = case interpretedSemanticResult source of
 provedStringTemplateValue
   :: EvaluatedStringTemplate -> Either InterpretingError InterpretedValue
 provedStringTemplateValue template = do
-  unless (all supportedSegment segments) (Left InjectiveValueConstructionNotImplemented)
+  unless (all supportedSegment segments) (Left AmbiguousStringTemplate)
   names <- prepareTemplateNames template source
   let plan = withPreparedTemplateNames names template
       carrier = fmap forwardMap source

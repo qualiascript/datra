@@ -59,21 +59,21 @@ prepareGenericBinders evaluate = zipWithM prepare [0 ..] . genericBinders
       federation <- case traverse finiteStringFederationMembers values of
         Just parts -> traverse asciiStringValue (nub (concat parts)) >>= unionNames
         Nothing -> unionNames values
-      representative <- maybe (Left InjectiveValueConstructionNotImplemented) Right
+      representative <- maybe (Left AmbiguousStringTemplate) Right
         (stringFederationRepresentative federation)
       let image = evaluatedStringNameImage federation
           names = image { selectStringImageMember = eraseWitness . selectStringImageMember image }
       case selectStringImageMember names representative of
         DecisionProved () -> pure (GenericBinder position argument
           (GenericNameFamily representative federation names))
-        _ -> Left InjectiveValueConstructionNotImplemented
+        _ -> Left AmbiguousStringTemplate
 
     evaluateNameParts expressionValue = case expressionValue of
       IdentifierExpression body -> evaluateNameParts body
       SyntaxBoundary body -> evaluateNameParts body
       EitherType left right -> (<>) <$> evaluateNameParts left <*> evaluateNameParts right
       _ -> pure <$> evaluate expressionValue
-    unionNames [] = Left InjectiveValueConstructionNotImplemented
+    unionNames [] = Left AmbiguousStringTemplate
     unionNames (first : rest) = foldM eitherValue first rest
     eraseWitness decision = case decision of
       DecisionProved _ -> DecisionProved ()

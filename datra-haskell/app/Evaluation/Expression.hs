@@ -625,7 +625,7 @@ evaluateDeclarationScopeWithoutContextualThis
   -> [DependentDeclaration Expression Expression]
   -> Either InterpretingError Scope
 evaluateDeclarationScopeWithoutContextualThis identity enclosing _ =
-  buildDeclarationScope (const id) Nothing
+  buildDeclarationScope (const id) Nothing (\_ _ -> Nothing)
     (enterScope identity genericContinuationHandoff enclosing)
 
 evaluateDeclarationScopeWithin
@@ -639,6 +639,7 @@ evaluateDeclarationScopeWithin enclosing resolving =
       let captured = scopedDependentDeclarationFamilyScope declaration
       in evalInScopeWith (scopeChildEvaluationIdentity index captured)
         captured resolving)))
+    (attachDeclarationCanonicalEvidence evalWithDeclarationOwner resolving)
     enclosing
   where
     withThis declarations = extendContextualScope ContextualThis

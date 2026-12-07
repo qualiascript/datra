@@ -451,6 +451,7 @@ library
         Evaluation.Specification.Projection
         Evaluation.Value
         Evaluation.Value.Semantics
+        Evaluation.ValueImage
         Evaluation.Arguments
         Evaluation.Eval
         DatraLanguage.Diagnostics.Locales.Rendering
@@ -549,6 +550,7 @@ executable datra-haskell
         Evaluation.Expression.Template
         Evaluation.Function
         Evaluation.Function.Generics
+        Evaluation.Inverse
         Evaluation.Module
         Evaluation.Identifier
         Evaluation.Scope
@@ -637,6 +639,7 @@ test-suite datra-parsing-test
         Evaluation.Expression.Template
         Evaluation.Function
         Evaluation.Function.Generics
+        Evaluation.Inverse
         Evaluation.Module
         Evaluation.Identifier
         Evaluation.Scope
@@ -694,6 +697,7 @@ test-suite datra-interpreting-test
         Datra.Interpreter.OverloadTests
         Datra.Interpreter.ScopeTests
         Datra.Interpreter.StandardLibraryTests
+        Datra.Interpreter.ValInjectivityTests
         Datra.TestSupport
         Interpreting.Source
         DatraHost
@@ -711,6 +715,7 @@ test-suite datra-interpreting-test
         Evaluation.Expression.Template
         Evaluation.Function
         Evaluation.Function.Generics
+        Evaluation.Inverse
         Evaluation.Module
         Evaluation.Identifier
         Evaluation.Scope

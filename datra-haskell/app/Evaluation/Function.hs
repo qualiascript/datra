@@ -32,6 +32,7 @@ import DatraTypes.Scope (DeclarationOccurrence, Scope (..), ScopedDependentDecla
 import Evaluation.Closure (closeExpression, closureResolver)
 import Evaluation.Expression.Protected (contextuallySpecify)
 import Evaluation.Function.Generics
+import Evaluation.Inverse (deriveFunctionInverse)
 import Evaluation.Scope
   ( enterScopeWithDeclarations
   , enterScopeWithReceiver
@@ -308,10 +309,21 @@ createFunctionWithEvaluatedTypes evaluate installBody selectCapture declarationS
     captured resolving generics prepareWith invoke
   let projectedFunction = maybe reservedFunction
         (`withCoalizedMapView` reservedFunction) coalizedMapView
+      allBindings = parameterBindings schema
+      inverseParameters =
+        if length allBindings == length (signatureOrdinaryDomain signature)
+          then allBindings
+          else []
+      inverseProof = deriveFunctionInverse evaluate captured resolving
+        (FunctionInsertionId identity) generics inverseParameters input output
+        bindings result
+        (\arg -> fst <$> applyFunction (childEvaluationIdentity 6 identity)
+          (scopeActivation captured) projectedFunction arg)
+      annotatedFunction = withFunctionInverse inverseProof projectedFunction
   pure (protectWithPoliciesOf
     (scopeActivation captured)
     (scopeProtectedValues captured)
-    projectedFunction)
+    annotatedFunction)
 
 applyFunction
   :: EvaluationIdentity

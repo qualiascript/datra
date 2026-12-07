@@ -8,7 +8,6 @@ module Evaluation.Presentation
 
 import DatraLanguage.AST (SimpleIdentifierString (..))
 import DatraLanguage.AST.Source (renderSourceExpression)
-import DatraLanguage.Pretty (renderIdentifierString)
 import Evaluation.Error
   ( InterpretingError (TemporaryCanonicalPresentationUnavailable) )
 import Evaluation.Value
@@ -26,7 +25,7 @@ selectValuePresentation value =
 renderValuePresentation :: ValuePresentation -> String
 renderValuePresentation presentation =
   case presentation of
-    ValPresentation (SimpleIdentifierString name) -> renderIdentifierString name
+    ValPresentation (SimpleIdentifierString name) -> name
     ASTPresentation expressionValue -> renderSourceExpression expressionValue
 
 canonicalValueText

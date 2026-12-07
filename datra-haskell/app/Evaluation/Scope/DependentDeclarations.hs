@@ -18,7 +18,7 @@ import DatraTypes
 import DatraTypes.Evaluation (Interpreter)
 import DatraTypes.Scope
 import Evaluation.Declaration
-  ( admitDeclarationNameAlternatives, declarationNameAlternatives, requireImplementedDeclaration )
+  ( admitDeclarationNameAlternatives, declarationNameAlternatives )
 import Evaluation.Scope
 import Evaluation.Scope.GenericProtection (genericContinuationHandoff)
 import Numeric.Natural (Natural)
@@ -28,18 +28,24 @@ import Numeric.Natural (Natural)
 buildDeclarationScope
   :: (DeclarationGroup -> Scope -> Scope)
   -> Maybe ([ScopedDependentDeclaration] -> Either InterpretingError [DeclarationNameEvidence])
+  -> (ScopedDependentDeclaration -> DeclarationNameEvidence -> Maybe (Either InterpretingError DeclarationCanonicalEvidence))
   -> Scope
   -> [DependentDeclaration Expression Expression]
   -> Either InterpretingError Scope
-buildDeclarationScope contextualize admit enclosing entries = do
-  mapM_ requireImplementedDeclaration entries
+buildDeclarationScope contextualize admit attachCanonical enclosing entries =
   case admit of
     Nothing -> pure (schemaScopeAt count)
     Just prove -> do
       selectors <- prove provisional
       let completed = zipWith3 complete [0 ..] provisional selectors
-          complete position scoped evidence = (scoped
-            { scopedDeclarationCapturedScope = scopeAt position }, evidence)
+          complete position scoped evidence =
+            let finalizedScoped = scoped
+                  { scopedDeclarationCapturedScope = scopeAt position }
+                finalizedEvidence = evidence
+                  { declarationCanonicalEvidence =
+                      attachCanonical finalizedScoped finalizedEvidence
+                  }
+            in (finalizedScoped, finalizedEvidence)
           scopeAt position = install (AdmittedDeclarations (visibleAt position completed))
       pure (scopeAt count)
   where

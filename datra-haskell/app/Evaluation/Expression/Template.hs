@@ -26,7 +26,7 @@ prepareTemplateNameInverse
 prepareTemplateNameInverse template = do
   family <- requireTemplateOrdinalFamily template
   names <- prepareTemplateNames template (Just family)
-  recover <- maybe (Left InjectiveValueConstructionNotImplemented) Right
+  recover <- maybe (Left AmbiguousStringTemplate) Right
     (preparedTemplateNamePositions names)
   pure (PreparedTemplateNameInverse (ordinalIndexedProductOrderType family) recover)
 
@@ -34,7 +34,7 @@ requireNameWitness :: Decision witness -> Either InterpretingError (Maybe witnes
 requireNameWitness decision = case decision of
   DecisionProved witness -> Right (Just witness)
   DecisionRefuted -> Right Nothing
-  DecisionUndecidable -> Left InjectiveValueConstructionNotImplemented
+  DecisionUndecidable -> Left AmbiguousStringTemplate
 
 canonicalDeclarationDescriptorText
   :: EvaluatedStringTemplate
