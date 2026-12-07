@@ -61,7 +61,7 @@ module Evaluation.Value
   , EvaluatedDependentArgumentType (..)
   , evaluatedIdentifierDependency
   , valuesProveEqual
-  , decideOperationalValueEquality
+  , decideValueEquality
   , canonicalResultsProveEqual
   , decideCanonicalEquality
   , DependentSumStructure (..)
@@ -86,6 +86,19 @@ module Evaluation.Value
   , NamedMember (..)
   , PreparedDependentSlot (..)
   , PreparedDependentDeclaration (..)
+  , DeclarationSourceWitness (..)
+  , decideSourceWitnessEquality
+  , ValueImageCollision (..)
+  , ValueImageProofDecision (..)
+  , SuperEllipsisRangeKind (..)
+  , PrimitiveInsertionKey (..)
+  , InsertionIdentity (..)
+  , FunctionInverseEvidence (..)
+  , FunctionInverseProof (..)
+  , ValueImageDescriptor (..)
+  , DeclarationValueImage (..)
+  , DeclarationCanonicalEvidence (..)
+  , DeclarationCanonicalWitness (..)
   , DeclarationNameSelector
   , DeclarationNameEvidence (..)
   , EvaluatedDependentDeclarationImplementation (..)
@@ -189,6 +202,9 @@ module Evaluation.Value
   , interpretedTotalAtlasMap
   , interpretedSemantics
   , interpretedValuePresentation
+  , interpretedCanonicalValueWitness
+  , interpretedFunctionInverse
+  , withFunctionInverse
   , withValuePresentation
   , interpretedDatraType
   , interpretedValueHasTotalMap
@@ -197,6 +213,7 @@ module Evaluation.Value
   , interpretedSemanticResult
   , withInterpretedSemantics
   , withCanonicalValueName
+  , withCanonicalValueWitness
   , interpretedValueKind
   , interpretedStringTemplate
   , interpretedIdentifierExpression
@@ -388,11 +405,11 @@ valuesProveEqual :: InterpretedValue -> InterpretedValue -> Bool
 valuesProveEqual left right =
   canonicalResultsProveEqual (interpretedSemanticResult left) (interpretedSemanticResult right)
 
--- | Compare the evaluated operands without their preferred names.
-decideOperationalValueEquality :: InterpretedValue -> InterpretedValue -> Decision ()
-decideOperationalValueEquality left right =
-  decideCanonicalEquality (operationalResult (interpretedStoredSemantics left))
-    (operationalResult (interpretedStoredSemantics right))
+-- | Decide semantic equality between two evaluated values.
+decideValueEquality :: InterpretedValue -> InterpretedValue -> Decision ()
+decideValueEquality left right =
+  decideCanonicalEquality (interpretedSemanticResult left)
+    (interpretedSemanticResult right)
 
 -- | Structural provenance that remains meaningful after a source-level
 -- declaration has been evaluated.  This records constructors recognized by
@@ -563,7 +580,10 @@ makeRefinedFunctionValue source original signature
       Just view -> attachCoalizedMapView view refined
       Nothing -> refined
     preserveNamedView value =
-      value { interpretedNamedMapView = interpretedNamedMapView source }
+      value
+        { interpretedNamedMapView = interpretedNamedMapView source
+        , interpretedFunctionInverse = interpretedFunctionInverse source
+        }
 
 retainedFunctionSource :: EvaluatedFunction -> FunctionSource
 retainedFunctionSource function =
@@ -648,7 +668,7 @@ makeEvaluatedExpressionBlockValue block = makeInterpretedValue
       name <- literalIdentifierName (dependentDeclarationBindingHead binding)
       case dependentDeclarationBindingImplementation binding of
         EvaluatedDependentDeclarationImplementation (InterpretedDependentDeclarationValue value) ->
-          Just (name, dependentDeclarationBindingModifiers binding, interpretedStoredSemantics value)
+          Just (name, dependentDeclarationBindingModifiers binding, interpretedSemantics value)
         _ -> Nothing
 
 -- | The Datra value denoting the family of all closed expression blocks.
@@ -862,14 +882,142 @@ data PreparedDependentDeclaration = PreparedDependentDeclaration
   , preparedDeclarationTemplate :: EvaluatedStringTemplate
   }
 
+-- | One element of the common source C of a dependent declaration: the
+-- selected alternative ordinal (0-based in written order), its prepared
+-- branch, and the validated capture tuple in written slot order.
+data DeclarationSourceWitness = DeclarationSourceWitness
+  { sourceWitnessBranchOrdinal :: Natural
+  , sourceWitnessBranch :: PreparedDependentDeclaration
+  , sourceWitnessValues :: [InterpretedValue]
+  }
+
+decideSourceWitnessEquality
+  :: DeclarationSourceWitness
+  -> DeclarationSourceWitness
+  -> Decision ()
+decideSourceWitnessEquality left right
+  | sourceWitnessBranchOrdinal left /= sourceWitnessBranchOrdinal right =
+      DecisionRefuted
+  | length (sourceWitnessValues left) /= length (sourceWitnessValues right) =
+      DecisionRefuted
+  | otherwise =
+      decideAll (zipWith decideValueEquality
+        (sourceWitnessValues left)
+        (sourceWitnessValues right))
+  where
+    decideAll [] = DecisionProved ()
+    decideAll (DecisionRefuted : _) = DecisionRefuted
+    decideAll (DecisionProved () : rest) = decideAll rest
+    decideAll (DecisionUndecidable : rest) =
+      case decideAll rest of
+        DecisionRefuted -> DecisionRefuted
+        _ -> DecisionUndecidable
+
+data ValueImageCollision = ValueImageCollision
+  { collisionWitnesses :: Maybe (DeclarationSourceWitness, DeclarationSourceWitness)
+  , collisionValue :: Maybe InterpretedValue
+  }
+
+data ValueImageProofDecision
+  = ValueImageProved DeclarationValueImage
+  | ValueImageRefutedCollision ValueImageCollision
+  | ValueImageUndecided
+
+data SuperEllipsisRangeKind
+  = BoundedSuperEllipsisRange
+  | PlusSuperEllipsisRange
+  | MinusSuperEllipsisRange
+  deriving (Eq)
+
+-- | Temporary identities for primitive constructors not yet owned by stdlib
+-- declarations. Migrating a constructor to a @val@ declaration replaces its
+-- key with 'DeclarationInsertionId'.
+data PrimitiveInsertionKey
+  = SuperEllipsisRangeInsertionKey RangeAccessPolicy SuperEllipsisRangeKind
+  deriving (Eq)
+
+data InsertionIdentity
+  = DeclarationInsertionId DeclarationOccurrence
+  | FunctionInsertionId EvaluationIdentity
+  | PrimitiveInsertionId PrimitiveInsertionKey
+  deriving (Eq)
+
+-- | Executable inverse capability carried by an injective function or
+-- primitive constructor. Composing through this interface lets ad-hoc
+-- primitives and stdlib-owned @val@ host hooks share one injectivity pipeline.
+data FunctionInverseEvidence = FunctionInverseEvidence
+  { inverseInsertionId :: InsertionIdentity
+  , inverseCodomain :: InterpretedValue
+  , inverseRecoverInput
+      :: InterpretedValue
+      -> Either InterpretingError (Decision InterpretedValue)
+  , inverseApplyInput
+      :: InterpretedValue
+      -> Either InterpretingError InterpretedValue
+  }
+
+-- | Lazy inverse proof carried by a function value. Ordinary non-@val@ calls
+-- never force it; canonical @val@ declarations and composed inverse proofs
+-- demand it and inherit concrete counterexamples directly.
+data FunctionInverseProof
+  = FunctionInverseProved FunctionInverseEvidence
+  | FunctionInverseRefuted (Maybe (InterpretedValue, InterpretedValue)) (Maybe InterpretedValue)
+  | FunctionInverseUndecidable
+
+-- | Value-image descriptor reused by pairwise disjointness proofs. Images are
+-- either direct Datra federations or injective pushforwards of a preimage.
+data ValueImageDescriptor
+  = FederationValueImage InterpretedValue
+  | PushforwardValueImage
+      { pushforwardInsertion :: FunctionInverseEvidence
+      , pushforwardPreimage :: ValueImageDescriptor
+      }
+
+-- | Proved inverse for the implementation map value : C -> V of a canonical
+-- value declaration.
+data DeclarationValueImage = DeclarationValueImage
+  { recoverValueImageMember
+      :: InterpretedValue
+      -> Either InterpretingError (Decision DeclarationSourceWitness)
+  , finiteValueImageEntries :: Maybe [(DeclarationSourceWitness, InterpretedValue)]
+  , valueImageDescriptors :: [ValueImageDescriptor]
+  }
+
+-- | Paired name and value inverses over the same source C for a complete
+-- @val@ declaration. Canonical presentation and recovery are their
+-- composition.
+data DeclarationCanonicalEvidence = DeclarationCanonicalEvidence
+  { canonicalNameEvidence :: DeclarationNameEvidence
+  , canonicalValueImage :: DeclarationValueImage
+  , canonicalProjectName
+      :: DeclarationSourceWitness
+      -> Either InterpretingError String
+  , canonicalPresentValue
+      :: InterpretedValue
+      -> Either InterpretingError (Decision String)
+  , canonicalRecoverValue
+      :: String
+      -> Either InterpretingError (Decision InterpretedValue)
+  }
+
+-- | Concrete canonical-value witness attached when a @val@ declaration
+-- produces a value.
+data DeclarationCanonicalWitness = DeclarationCanonicalWitness
+  { canonicalWitnessOccurrence :: DeclarationOccurrence
+  , canonicalWitnessSource :: DeclarationSourceWitness
+  , canonicalWitnessPresentation :: SimpleIdentifierString
+  }
+
 type DeclarationNameSelector = String
-  -> Either InterpretingError (Maybe (PreparedDependentDeclaration, [InterpretedValue]))
+  -> Either InterpretingError (Maybe DeclarationSourceWitness)
 
 -- | Projections and the name inverse share the prepared branches. A
--- descriptor can demand the branches without demanding their name images.
+-- descriptor can demand the branches without demanding their name images, and
+-- canonical value evidence stays lazy until a @val@ declaration is demanded.
 data DeclarationNameEvidence = DeclarationNameEvidence
   { declarationNameSelector :: DeclarationNameSelector
   , declarationPreparedBranches :: Either InterpretingError [PreparedDependentDeclaration]
+  , declarationCanonicalEvidence :: Maybe (Either InterpretingError DeclarationCanonicalEvidence)
   }
 
 data EvaluatedDependentDeclarationImplementation
@@ -1344,8 +1492,10 @@ data InterpretedValue = InterpretedValue
   , interpretedAtlasMapFederation :: InterpretedAtlasMapFederation
   , interpretedTotalAtlasMap :: Maybe InterpretedTotalAtlasMap
   , interpretedLengthable :: Maybe Lengthable
-  , interpretedStoredSemantics :: ValueSemantics
+  , interpretedSemantics :: ValueSemantics
   , interpretedValuePresentation :: Maybe ValuePresentation
+  , interpretedCanonicalValueWitness :: Maybe DeclarationCanonicalWitness
+  , interpretedFunctionInverse :: Maybe (Either InterpretingError FunctionInverseProof)
   , interpretedScopeProtection :: Maybe ScopeProtection
   , interpretedDependentSumView :: Maybe EvaluatedDependentSum
   , interpretedSpecificationTargetEvidence :: Maybe InterpretedValue
@@ -1446,8 +1596,10 @@ makeInterpretedValue datraType form capability valueMap federation totality
         DefinedInterpretedMapLength ->
           Just (Lengthable (interpretedMapFinalOrderType valueMap))
         IndeterminateInterpretedMapLength -> Nothing
-    , interpretedStoredSemantics = semantics
+    , interpretedSemantics = semantics
     , interpretedValuePresentation = Nothing
+    , interpretedCanonicalValueWitness = Nothing
+    , interpretedFunctionInverse = Nothing
     , interpretedScopeProtection = Nothing
     , interpretedDependentSumView = Nothing
     , interpretedSpecificationTargetEvidence = Nothing
@@ -1888,7 +2040,7 @@ interpretedCanonicalResult :: InterpretedValue -> CanonicalResult
 interpretedCanonicalResult value =
   case coalizedMapResult value of
     Just result -> result
-    Nothing -> canonicalResult (interpretedStoredSemantics value)
+    Nothing -> canonicalResult (interpretedSemantics value)
 
 -- | Canonical rendering is a consumer of a coalized map, not part of its
 -- construction. It follows the same foliage traversal for every ordinal
@@ -1926,23 +2078,14 @@ componentsAt coalized valueMap rank =
 
 -- | Structural identity for type checks and semantic comparisons.
 interpretedSemanticResult :: InterpretedValue -> CanonicalResult
-interpretedSemanticResult = canonicalResult . interpretedStoredSemantics
-
--- | Operational semantics deliberately hide the canonical-name envelope.
--- Datra operations therefore keep seeing the original value structure after
--- @val@ assigns source identity. Semantic comparison uses the stored envelope
--- through 'interpretedSemanticResult'.
-interpretedSemantics :: InterpretedValue -> ValueSemantics
-interpretedSemantics value = case interpretedStoredSemantics value of
-  CanonicalValueSemantics _ underlying -> underlying
-  semantics -> semantics
+interpretedSemanticResult = canonicalResult . interpretedSemantics
 
 withInterpretedSemantics
   :: ValueSemantics
   -> InterpretedValue
   -> InterpretedValue
 withInterpretedSemantics semantics value = value
-  { interpretedStoredSemantics = semantics }
+  { interpretedSemantics = semantics }
 
 -- This is immutable capability attachment, not mutation of a shared runtime
 -- value. Keeping the update here makes presentation ownership explicit and
@@ -1954,23 +2097,36 @@ withValuePresentation
 withValuePresentation presentation value = value
   { interpretedValuePresentation = Just presentation }
 
--- | Apply the narrow, capture-free @val@ semantics without changing any
--- operational capability of the selected value. Re-aliasing replaces only
--- the outer canonical name; canonical envelopes never accumulate.
+withFunctionInverse
+  :: Either InterpretingError FunctionInverseProof
+  -> InterpretedValue
+  -> InterpretedValue
+withFunctionInverse inverse value = value
+  { interpretedFunctionInverse = Just inverse }
+
+-- | Attach canonical-value presentation without changing semantic identity or
+-- any operational capability of the selected value. Re-aliasing replaces only
+-- the outer presentation and witness; envelopes never accumulate.
 withCanonicalValueName
   :: SimpleIdentifierString
   -> InterpretedValue
   -> InterpretedValue
 withCanonicalValueName name value = value
-  { interpretedStoredSemantics = CanonicalValueSemantics
-      (simpleIdentifierStringText name)
-      underlyingSemantics
-  , interpretedValuePresentation = Just (ValPresentation name)
+  { interpretedValuePresentation = Just (ValPresentation name)
+  , interpretedCanonicalValueWitness = Nothing
   }
-  where
-    underlyingSemantics = case interpretedStoredSemantics value of
-      CanonicalValueSemantics _ underlying -> underlying
-      semantics -> semantics
+
+-- | Attach the complete canonical-value witness produced by a @val@
+-- declaration alongside its canonical presentation without altering semantic
+-- equality, specification, or subfederation.
+withCanonicalValueWitness
+  :: DeclarationCanonicalWitness
+  -> InterpretedValue
+  -> InterpretedValue
+withCanonicalValueWitness witness value = value
+  { interpretedValuePresentation = Just (ValPresentation (canonicalWitnessPresentation witness))
+  , interpretedCanonicalValueWitness = Just witness
+  }
 
 interpretedValueKind :: InterpretedValue -> InterpretedValueKind
 interpretedValueKind value

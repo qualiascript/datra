@@ -39,5 +39,5 @@ decideExpressionBlockSubfederation source target =
     (ExpressionBlockTypeForm, ExpressionBlockTypeForm) -> DecisionProved ()
     (ExpressionBlockForm _, ExpressionBlockTypeForm) -> DecisionProved ()
     (ExpressionBlockForm _, ExpressionBlockForm _) ->
-      decideOperationalValueEquality source target
+      decideValueEquality source target
     _ -> DecisionRefuted

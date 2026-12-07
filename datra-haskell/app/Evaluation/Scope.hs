@@ -7,6 +7,7 @@ module Evaluation.Scope
   , scopedDependentDeclarationBranchValue
   , scopedDependentDeclarationBranchDeclaration
   , scopedDependentDeclarationBranchProvider
+  , scopedDependentDeclarationBranchEvidence
   , scopeDependentDeclarationBranches
   , resolveDeclarationBranchReference
   , resolveDeclarationBranchInGroup
@@ -16,6 +17,7 @@ module Evaluation.Scope
   , scopedDependentDeclarationImplementation
   , scopedDependentDeclarationEvaluatedImplementation
   , scopedDependentDeclarationIsDefinition
+  , scopedDependentDeclarationIsCanonicalValue
   , dependentDeclarationSingletonName
   , dependentDeclarationLayer
   , reserveDeclarationOccurrences
@@ -65,24 +67,31 @@ data ScopedDependentDeclarationBranch = ScopedDependentDeclarationBranch
   ScopedDependentDeclaration
   DependentDeclarationBranch
   (Maybe Natural)
+  (Maybe DeclarationNameEvidence)
 
 scopedDependentDeclarationBranchValue
   :: ScopedDependentDeclarationBranch
   -> DependentDeclarationBranch
 scopedDependentDeclarationBranchValue
-    (ScopedDependentDeclarationBranch _ branch _) = branch
+    (ScopedDependentDeclarationBranch _ branch _ _) = branch
 
 scopedDependentDeclarationBranchDeclaration
   :: ScopedDependentDeclarationBranch
   -> ScopedDependentDeclaration
 scopedDependentDeclarationBranchDeclaration
-    (ScopedDependentDeclarationBranch scoped _ _) = scoped
+    (ScopedDependentDeclarationBranch scoped _ _ _) = scoped
 
 scopedDependentDeclarationBranchProvider
   :: ScopedDependentDeclarationBranch
   -> Maybe Natural
 scopedDependentDeclarationBranchProvider
-    (ScopedDependentDeclarationBranch _ _ provider) = provider
+    (ScopedDependentDeclarationBranch _ _ provider _) = provider
+
+scopedDependentDeclarationBranchEvidence
+  :: ScopedDependentDeclarationBranch
+  -> Maybe DeclarationNameEvidence
+scopedDependentDeclarationBranchEvidence
+    (ScopedDependentDeclarationBranch _ _ _ evidence) = evidence
 
 scopeDependentDeclarationBranches
   :: Scope
@@ -95,15 +104,19 @@ scopeDependentDeclarationBranches = go 0 . scopeDependentDeclarationLayers
       Just _ -> branchesInLayer (Just depth) layer <> go (depth + 1) outer
 
 branchesInLayer :: Maybe Natural -> DependentDeclarationLayer -> [ScopedDependentDeclarationBranch]
-branchesInLayer depth layer = concatMap (branchesOf depth)
-  (dependentDeclarationLayerMembers layer)
+branchesInLayer depth layer = concatMap (uncurry (branchesOf depth))
+  (declarationGroupEntries (dependentDeclarationLayerGroup layer))
 
-branchesOf :: Maybe Natural -> ScopedDependentDeclaration -> [ScopedDependentDeclarationBranch]
-branchesOf provider scoped = case scopedDependentDeclarationImplementation scoped of
+branchesOf
+  :: Maybe Natural
+  -> ScopedDependentDeclaration
+  -> Maybe DeclarationNameEvidence
+  -> [ScopedDependentDeclarationBranch]
+branchesOf provider scoped evidence = case scopedDependentDeclarationImplementation scoped of
   DeclarationCaptureParameter -> []
   BoundDeclarationSyntax {} -> []
   BoundGenericWitness {} -> []
-  _ -> map (\branch -> ScopedDependentDeclarationBranch scoped branch provider)
+  _ -> map (\branch -> ScopedDependentDeclarationBranch scoped branch provider evidence)
     (dependentDeclarationHeadBranches
       (dependentDeclarationBindingHead (scopedDeclarationBinding scoped)))
 
@@ -119,7 +132,9 @@ resolveDeclarationBranchInGroup
   -> DeclarationGroup
   -> Maybe ScopedDependentDeclarationBranch
 resolveDeclarationBranchInGroup reference =
-  find (matchesDeclarationBranch reference) . concatMap (branchesOf Nothing) . declarationGroupMembers
+  find (matchesDeclarationBranch reference)
+    . concatMap (uncurry (branchesOf Nothing))
+    . declarationGroupEntries
 
 matchesDeclarationBranch
   :: DeclarationBranchReference Expression -> ScopedDependentDeclarationBranch -> Bool
@@ -210,6 +225,14 @@ scopedDependentDeclarationIsDefinition
   -> Bool
 scopedDependentDeclarationIsDefinition =
   elem DeclarationDef
+    . dependentDeclarationBindingModifiers
+    . scopedDeclarationBinding
+
+scopedDependentDeclarationIsCanonicalValue
+  :: ScopedDependentDeclaration
+  -> Bool
+scopedDependentDeclarationIsCanonicalValue =
+  elem DeclarationVal
     . dependentDeclarationBindingModifiers
     . scopedDeclarationBinding
 

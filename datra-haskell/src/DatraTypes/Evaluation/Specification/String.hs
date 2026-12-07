@@ -7,6 +7,7 @@ module Evaluation.Specification.String
   , finiteStringFederationMembers
   , stringFederationImage
   , stringFederationRepresentative
+  , stringFederationDistinctMembers
   , StringFederationOverlap (..)
   , StringImage (..)
   , decideStringImageOverlap
@@ -150,19 +151,35 @@ retainedTemplateImage value = preparedTemplateNameImage <$>
 -- by the string selection procedure. No enumeration of open families is
 -- required.
 stringFederationRepresentative :: InterpretedValue -> Maybe String
-stringFederationRepresentative value = case finiteStringFederationMembers value of
-  Just members -> listToMaybe members
+stringFederationRepresentative value =
+  stringFederationDistinctMembers value >>= listToMaybe
+
+-- | Produce up to two provably distinct members of a string federation without
+-- enumerating open families or inventing unverified strings.
+stringFederationDistinctMembers :: InterpretedValue -> Maybe [String]
+stringFederationDistinctMembers value = case finiteStringFederationMembers value of
+  Just members -> Just (take 2 (distinctStrings members))
   Nothing -> case interpretedForm value of
-    ConcatenatedMapForm left right ->
-      (<>) <$> stringFederationRepresentative left <*> stringFederationRepresentative right
-    TemplateForm underlying -> stringFederationRepresentative underlying
-    EitherForm alternatives ->
-      stringFederationRepresentative (evaluatedEitherLeft alternatives)
-        <* stringFederationRepresentative (evaluatedEitherRight alternatives)
+    ConcatenatedMapForm left right -> do
+      leftMembers <- stringFederationDistinctMembers left
+      rightMembers <- stringFederationDistinctMembers right
+      pure (take 2 (distinctStrings [l <> r | l <- leftMembers, r <- rightMembers]))
+    TemplateForm underlying -> stringFederationDistinctMembers underlying
+    EitherForm alternatives -> do
+      leftMembers <- stringFederationDistinctMembers (evaluatedEitherLeft alternatives)
+      rightMembers <- stringFederationDistinctMembers (evaluatedEitherRight alternatives)
+      pure (take 2 (distinctStrings (leftMembers <> rightMembers)))
     CoalizationForm operand
       | Just (minimumLength, elementType) <- finiteDependentSumView operand
-      , isCharacterType elementType -> Just (genericReplicate minimumLength 'a')
+      , isCharacterType elementType ->
+          Just
+            [ genericReplicate minimumLength 'a'
+            , genericReplicate (minimumLength + 1) 'a'
+            ]
     _ -> Nothing
+  where
+    distinctStrings [] = []
+    distinctStrings (first : rest) = first : distinctStrings (filter (/= first) rest)
 
 requiredPrefix :: InterpretedValue -> String
 requiredPrefix value = case interpretedForm value of

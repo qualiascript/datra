@@ -12,6 +12,7 @@ import Datra.Interpreter.IntegrationTests (integrationTests)
 import Datra.Interpreter.OverloadTests (overloadTests)
 import Datra.Interpreter.ScopeTests (scopeTests)
 import Datra.Interpreter.StandardLibraryTests (standardLibraryTests)
+import Datra.Interpreter.ValInjectivityTests (valInjectivityTests)
 import Datra.TestSupport
   ( evaluateClosedExpression
   , evaluateClosedLocatedExpression
@@ -207,6 +208,7 @@ testTree =
     , datraTypeLawTests
     , integrationTests
     , scopeTests
+    , valInjectivityTests
         , overloadTests
     , standardLibraryTests
     , testGroup "properties"
@@ -2270,7 +2272,7 @@ testTransfinitePositionRecovery = do
         , StringTemplateInterpolation AnyType
         ]
   case evaluateClosedExpression (Lookup template) of
-    Left InjectiveValueConstructionNotImplemented -> pure ()
+    Left AmbiguousStringTemplate -> pure ()
     Left failure -> assertFailure ("unexpected template rejection: " <> show failure)
     Right _ -> assertFailure "lookup admitted a template without string insertion evidence"
 
@@ -2334,7 +2336,7 @@ testTransfiniteTemplateLookup = do
   assertEqual "a separator equal to the sign still gives a unique cut after the digits"
     (Right (Just (show signedKey))) (keyAt (interpretedMap signed) 0)
   case run [] (template "" naturals integers) of
-    Left InjectiveValueConstructionNotImplemented -> pure ()
+    Left AmbiguousStringTemplate -> pure ()
     Left failure -> assertFailure ("unexpected adjacent capture failure: " <> show failure)
     Right _ -> assertFailure "adjacent open captures require unique segmentation evidence"
 
@@ -2385,13 +2387,13 @@ testDependentDeclarations = do
       , "yield (~\"pair 1 with 2\")[0].value"
       ])
     "{_x : Int := 1; _y : Int := 2}"
-  expectFailure
-    "dependent val needs implementation-image evidence"
-    "InjectiveValueConstructionNotImplemented"
+  expectProgram
+    "dependent val with proved implementation image renders canonical phrase"
     (unlines
       [ "val `pair %(_x : Int) with %(_y : Int)` := it"
       , "yield pair 1 with 2"
       ])
+    "pair 1 with 2"
   expectFailure
     "dependent declarations cannot be optional"
     "operation has no effect inside block"
@@ -3180,9 +3182,14 @@ testPresentationBoundary = do
       selectedVal = evaluateClosedWithDeclarations
         [sourceDependentDeclarationBinding valDeclaration]
         (IdentifierReference (SimpleIdentifierString "Seven"))
-      unsupportedVal = DependentDeclaration
+      multiWordVal = DependentDeclaration
         (IdentifierExpressionBody
           (AtlasMap [AsciiStringLiteral "A", AsciiStringLiteral "B"]))
+        [DeclarationVal]
+        (natural 7)
+      collidingVal = DependentDeclaration
+        (IdentifierExpressionBody
+          (EitherType (AsciiStringLiteral "A") (AsciiStringLiteral "B")))
         [DeclarationVal]
         (natural 7)
   assert "val presentation is selected before semantic fallback"
@@ -3212,15 +3219,21 @@ testPresentationBoundary = do
           && Types.interpretedExplicitOrdinal selected
             == Types.interpretedExplicitOrdinal (Types.naturalValue 7)
       Left _ -> False)
-  let withUnsupportedVal = evaluateClosedWithDeclarations
-        [sourceDependentDeclarationBinding unsupportedVal]
-  assertEqual "the unsupported implementation-image proof remains deferred"
-    (Right (Just 0)) (Types.interpretedInteger <$> withUnsupportedVal (natural 0))
-  case withUnsupportedVal (identifierReference "A B") of
-    Left Types.InjectiveValueConstructionNotImplemented -> pure ()
+  let withMultiWordVal = evaluateClosedWithDeclarations
+        [sourceDependentDeclarationBinding multiWordVal]
+  assertEqual "multi-word val renders its unquoted canonical phrase"
+    (Right "A B")
+    (withMultiWordVal (identifierReference "A B") >>= Types.canonicalValueText)
+  let withCollidingVal = evaluateClosedWithDeclarations
+        [sourceDependentDeclarationBinding collidingVal]
+  assertEqual "the colliding val proof remains deferred until demanded"
+    (Right (Just 0)) (Types.interpretedInteger <$> withCollidingVal (natural 0))
+  case withCollidingVal (identifierReference "A") of
+    Left (Types.NonInjectiveCanonicalValue
+      (Types.CanonicalValueCollision (Just ("A", "B")) (Just "7") _)) -> pure ()
     Left failure -> assertFailure
-      ("non-simple val produced the wrong failure: " <> show failure)
-    Right _ -> assertFailure "non-simple val unexpectedly produced a value"
+      ("colliding val produced the wrong failure: " <> show failure)
+    Right _ -> assertFailure "colliding val unexpectedly produced a value"
 
 testIdentifierMismatchDiagnostics :: IO ()
 testIdentifierMismatchDiagnostics = do

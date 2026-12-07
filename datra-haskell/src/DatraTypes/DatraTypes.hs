@@ -113,8 +113,56 @@ module DatraTypes
   , NamedMember (..)
   , PreparedDependentSlot (..)
   , PreparedDependentDeclaration (..)
+  , DeclarationSourceWitness (..)
+  , decideSourceWitnessEquality
+  , ValueImageCollision (..)
+  , ValueImageProofDecision (..)
+  , RangeAccessPolicy (..)
+  , SuperEllipsisRangeKind (..)
+  , PrimitiveInsertionKey (..)
+  , InsertionIdentity (..)
+  , FunctionInverseEvidence (..)
+  , FunctionInverseProof (..)
+  , ValueImageDescriptor (..)
+  , DeclarationValueImage (..)
+  , DeclarationCanonicalEvidence (..)
+  , DeclarationCanonicalWitness (..)
   , DeclarationNameSelector
   , DeclarationNameEvidence (..)
+  , DisjointnessDecision (..)
+  , decideFederationDisjointness
+  , interpretedCanonicalValueWitness
+  , interpretedFunctionInverse
+  , withFunctionInverse
+  , withCanonicalValueWitness
+  , projectDeclarationSourceName
+  , makeDeclarationCanonicalEvidence
+  , declarationCanonicalInverse
+  , requireProvedValueImage
+  , singletonValueImage
+  , finiteExhaustiveValueImage
+  , BranchSlotInverter (..)
+  , constantSlotInverter
+  , captureSlotInverter
+  , contextualItSlotInverter
+  , assignmentSlotInverter
+  , dependentArgumentSlotInverter
+  , specificationSlotInverter
+  , coalizationSlotInverter
+  , argumentativeProductSlotInverter
+  , orderedProductSlotInverter
+  , stringTemplateSlotInverter
+  , numericalSlotInverter
+  , composeInverseSlotInverter
+  , finalizeBranchSlotInverter
+  , finalizeFunctionSlotInverter
+  , finiteExhaustiveFunctionInverse
+  , functionInverseAsBranchProof
+  , BranchImageCandidate (..)
+  , sumValueImages
+  , decideDescriptorDisjointness
+  , descriptorCodomain
+  , superEllipsisRangeInverse
   , EvaluatedDependentDeclarationImplementation (..)
   , GenericNameFamily (..)
   , genericNameMember
@@ -150,6 +198,7 @@ module DatraTypes
   , ModuleEvaluationFailure (..)
   , NamedAccessFailure (..)
   , NameOverlap (..)
+  , CanonicalValueInjectivityFailure (..)
   , MapLengthFailure (..)
   , OverloadFailure (..)
   , overloadFailureIsAmbiguous
@@ -188,7 +237,9 @@ module DatraTypes
   , stripOuterIdentifierType
   , evalValues
   , requireFiniteInteger
+  , requireNaturalExponent
   , hasDecimalNameImage
+  , ConstantNumericalOperation (..)
   , IntegerLimit (..)
   , integerLimitProjection
   , requireIntegerLimit
@@ -327,7 +378,7 @@ module DatraTypes
   , interpretedCanonicalResult
   , interpretedSemanticResult
   , valuesProveEqual
-  , decideOperationalValueEquality
+  , decideValueEquality
   , withCanonicalValueName
   , interpretedExplicitOrdinal
   , interpretedSpecificationSourceValue
@@ -352,6 +403,7 @@ import Evaluation.Error
   ( AtlasMapFederationOperation (..)
   , AtlasMapFederationRefutation (..)
   , AtlasMapFederationUncertainty (..)
+  , CanonicalValueInjectivityFailure (..)
   , FunctionFailure (..)
   , InterpretedValueKind (..)
   , InterpretingError (..)
@@ -387,7 +439,41 @@ import Evaluation.Boolean
   , makeBoolean
   , makeBooleanType
   )
-import Evaluation.Either (makeEitherValue)
+import Evaluation.Either
+  ( DisjointnessDecision (..)
+  , decideFederationDisjointness
+  , makeEitherValue
+  )
+import Evaluation.ValueImage
+  ( projectDeclarationSourceName
+  , makeDeclarationCanonicalEvidence
+  , declarationCanonicalInverse
+  , requireProvedValueImage
+  , singletonValueImage
+  , finiteExhaustiveValueImage
+  , BranchSlotInverter (..)
+  , constantSlotInverter
+  , captureSlotInverter
+  , contextualItSlotInverter
+  , assignmentSlotInverter
+  , dependentArgumentSlotInverter
+  , specificationSlotInverter
+  , coalizationSlotInverter
+  , argumentativeProductSlotInverter
+  , orderedProductSlotInverter
+  , stringTemplateSlotInverter
+  , numericalSlotInverter
+  , composeInverseSlotInverter
+  , finalizeBranchSlotInverter
+  , finalizeFunctionSlotInverter
+  , finiteExhaustiveFunctionInverse
+  , functionInverseAsBranchProof
+  , BranchImageCandidate (..)
+  , sumValueImages
+  , decideDescriptorDisjointness
+  , descriptorCodomain
+  , superEllipsisRangeInverse
+  )
 import Evaluation.FunctionArguments
   ( compileParameters
   , compileParametersWithGenerics
@@ -528,12 +614,14 @@ import Evaluation.Overload
 import Evaluation.Numerical
   ( addValues
   , compareIntegerLimitValues
+  , ConstantNumericalOperation (..)
   , hasDecimalNameImage
   , IntegerLimit (..)
   , integerLimitProjection
   , makeIntegerLimit
   , requireIntegerLimit
   , requireFiniteInteger
+  , requireNaturalExponent
   , subtractValues
   , plusValue
   , minusValue
@@ -657,6 +745,20 @@ import Evaluation.Value
   , NamedMember (..)
   , PreparedDependentSlot (..)
   , PreparedDependentDeclaration (..)
+  , DeclarationSourceWitness (..)
+  , decideSourceWitnessEquality
+  , ValueImageCollision (..)
+  , ValueImageProofDecision (..)
+  , RangeAccessPolicy (..)
+  , SuperEllipsisRangeKind (..)
+  , PrimitiveInsertionKey (..)
+  , InsertionIdentity (..)
+  , FunctionInverseEvidence (..)
+  , FunctionInverseProof (..)
+  , ValueImageDescriptor (..)
+  , DeclarationValueImage (..)
+  , DeclarationCanonicalEvidence (..)
+  , DeclarationCanonicalWitness (..)
   , DeclarationNameSelector
   , DeclarationNameEvidence (..)
   , EvaluatedDependentDeclarationImplementation (..)
@@ -712,10 +814,14 @@ import Evaluation.Value
   , interpretedCanonicalResult
   , interpretedSemanticResult
   , valuesProveEqual
-  , decideOperationalValueEquality
+  , decideValueEquality
   , interpretedValuePresentation
+  , interpretedCanonicalValueWitness
+  , interpretedFunctionInverse
+  , withFunctionInverse
   , withValuePresentation
   , withCanonicalValueName
+  , withCanonicalValueWitness
   , interpretedNamedMapView
   , interpretedDependentDeclarationFamily
   , withSpecificationTargetEvidence

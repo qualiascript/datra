@@ -9,6 +9,8 @@ import DatraTypes
   ( ScopeActivation
   , DynamicScopeLabel (..)
   , Decision (..)
+  , DeclarationNameEvidence (..)
+  , DeclarationSourceWitness (..)
   , EvaluatedDependentDeclarationImplementation (..)
   , EvaluatedFunction (..)
   , FunctionFailure (NoApplicableFunctionAlternative)
@@ -788,11 +790,11 @@ declarationAdmissionTests = testGroup "block name admission"
         AdmittedDeclarations [(owner, _), _] -> do
           let observe scoped admitted
                 | scopedDeclarationOccurrence scoped == scopedDeclarationOccurrence owner
-                , Just recover <- admitted = recover key
+                , Just evidence <- admitted = declarationNameSelector evidence key
                 | otherwise = Left (UnknownIdentifier "unexpected_membership_probe")
           selected <- either (fail . show) pure (selectDeclarationMemberInGroup observe key group)
           assertEqual "the retained inverse recovers the ordered witness"
-            (Just [Just 2]) (fmap (map interpretedInteger . snd . snd) selected)
+            (Just [Just 2]) (fmap (map interpretedInteger . sourceWitnessValues . snd) selected)
           case selectDeclarationMemberInGroup observe key
               (UncheckedDeclarations (declarationGroupMembers group)) of
             Left failure -> assertEqual "an unchecked group carries no inverse"

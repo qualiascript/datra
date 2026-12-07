@@ -11,7 +11,6 @@ import Data.Foldable qualified as Foldable
 import Data.List (genericDrop)
 import Data.List.NonEmpty qualified as NonEmpty
 import DatraLanguage.AST (Expression (IdentifierReference), SimpleIdentifierString (..))
-import DatraLanguage.DependentDeclaration (dependentDeclarationIsCanonicalValue)
 import DatraOrdinal (finiteOrdinal, naturalAtOrdinal)
 import DatraTypes
 import DatraTypes.Evaluation (ResolutionStack)
@@ -25,8 +24,13 @@ import Evaluation.Expression.Template
   )
 import Evaluation.Scope
   ( scopedDependentDeclarationFamilyScope
-  , scopedDependentDeclarationImplementation, scopedIdentifierBranches, sourceDeclarationFromBinding )
+  , scopedDependentDeclarationImplementation
+  , scopedDependentDeclarationIsCanonicalValue
+  , scopedIdentifierBranches
+  , sourceDeclarationFromBinding
+  )
 import Evaluation.Scope.Lookup (selectDeclarationMemberInGroup)
+import Numeric.Natural (Natural)
 
 data DeclarationProjections = DeclarationProjections
   { declarationCollectionProjection :: Either InterpretingError NamedMapOrdinalProjection
@@ -34,7 +38,7 @@ data DeclarationProjections = DeclarationProjections
   }
 
 declarationFamily
-  :: (ScopedDependentDeclaration -> Maybe DeclarationNameSelector -> String
+  :: (ScopedDependentDeclaration -> Maybe DeclarationNameEvidence -> String
        -> Either InterpretingError (Maybe (Either InterpretingError NamedMember)))
   -> (ScopedDependentDeclaration -> Maybe DeclarationNameEvidence -> DeclarationProjections)
   -> DeclarationGroup
@@ -59,8 +63,8 @@ declarationFamily select project group = DependentDeclarationFamily group
 sourceDeclarationProjections
   :: Bool
   -> Either InterpretingError [PreparedDependentDeclaration]
-  -> (String -> PreparedDependentDeclaration -> Either InterpretingError NamedMember)
-  -> (String -> PreparedDependentDeclaration -> [InterpretedValue] -> Either InterpretingError NamedMember)
+  -> (Natural -> String -> PreparedDependentDeclaration -> Either InterpretingError NamedMember)
+  -> (Natural -> String -> PreparedDependentDeclaration -> [InterpretedValue] -> Either InterpretingError NamedMember)
   -> DeclarationProjections
 sourceDeclarationProjections canonical prepared describe evaluateMember = DeclarationProjections
   { declarationCollectionProjection = if canonical
@@ -69,22 +73,24 @@ sourceDeclarationProjections canonical prepared describe evaluateMember = Declar
   , declarationOrdinalProjection = ordinal
   }
   where
-    ordinal = appendOrdinalProjections . map (Right . branchProjection) =<< prepared
-    branchProjection branch =
+    ordinal = appendOrdinalProjections
+      . zipWith (\branchOrdinal branch -> Right (branchProjection branchOrdinal branch)) [0 ..]
+      =<< prepared
+    branchProjection branchOrdinal branch =
       case requireTemplateOrdinalFamily (preparedDeclarationTemplate branch) of
         Left failure -> NamedMapOrdinalUnavailable failure
         Right family -> NamedMapOrdinalAvailable
           (NamedMapOrdinalProjection (ordinalIndexedProductOrderType family)
-            (memberAt branch family))
-    memberAt branch family position =
-      ordinalIndexedProductValuesAt family position >>= traverse (evaluateAt branch)
-    evaluateAt branch values = do
+            (memberAt branchOrdinal branch family))
+    memberAt branchOrdinal branch family position =
+      ordinalIndexedProductValuesAt family position >>= traverse (evaluateAt branchOrdinal branch)
+    evaluateAt branchOrdinal branch values = do
       name <- canonicalTemplateText (preparedDeclarationTemplate branch) values
-      evaluateMember name branch values
+      evaluateMember branchOrdinal name branch values
 
 declarationDescriptorProjection
   :: [PreparedDependentDeclaration]
-  -> (String -> PreparedDependentDeclaration -> Either InterpretingError NamedMember)
+  -> (Natural -> String -> PreparedDependentDeclaration -> Either InterpretingError NamedMember)
   -> NamedMapOrdinalProjection
 declarationDescriptorProjection branches describe = NamedMapOrdinalProjection
   (finiteOrdinal (fromIntegral (length branches))) memberAt
@@ -92,7 +98,7 @@ declarationDescriptorProjection branches describe = NamedMapOrdinalProjection
     memberAt position = case naturalAtOrdinal position of
       Just index | branch : _ <- genericDrop index branches -> do
         name <- canonicalDeclarationDescriptorText (preparedDeclarationTemplate branch)
-        Just <$> describe name branch
+        Just <$> describe index name branch
       _ -> Right Nothing
 
 appendProjections :: [NamedMapOrdinalProjection] -> NamedMapOrdinalProjection
@@ -119,10 +125,9 @@ dependentDeclarationProjections evaluate resolving scoped admitted =
   case scopedDependentDeclarationImplementation scoped of
     EvaluatedDependentDeclarationImplementation implementation ->
       let descriptors = do
-            canonicalName <- evaluatedCanonicalValueName scoped implementation
             prepared <- branches
-            pure (declarationDescriptorProjection prepared (\name branch ->
-              Right (selectedDeclarationMember canonicalName name branch implementation)))
+            pure (declarationDescriptorProjection prepared (\branchOrdinal name branch ->
+              evaluatedDescriptorMember branchOrdinal name branch implementation))
       in DeclarationProjections descriptors (NamedMapOrdinalAvailable <$> descriptors)
     SourceDependentDeclarationImplementation implementation -> sourceProjections implementation
     BoundDeclarationSyntax _ implementation -> sourceProjections implementation
@@ -136,20 +141,30 @@ dependentDeclarationProjections evaluate resolving scoped admitted =
       Nothing -> prepareDependentDeclarationBranches evaluate familyCaptured resolving
         (scopedIdentifierBranches scoped)
 
+    evaluatedDescriptorMember branchOrdinal name branch implementation =
+      case (preparedDeclarationCaptures branch, implementation) of
+        ([], InterpretedDependentDeclarationValue payload) ->
+          NamedMember name <$> attachCanonicalWitness evaluate resolving scoped admitted
+            (DeclarationSourceWitness branchOrdinal branch []) payload
+        _ -> pure (selectedDeclarationMember name branch implementation)
+
     sourceProjections implementation = sourceDeclarationProjections
-      (dependentDeclarationIsCanonicalValue declaration)
-      (requireImplementedDeclaration declaration >> branches)
+      (scopedDependentDeclarationIsCanonicalValue scoped)
+      branches
       describe evaluateMember
       where
         declaration = sourceDeclarationFromBinding (scopedDeclarationBinding scoped) implementation
-        describe name branch = do
+        describe branchOrdinal name branch = do
           payload <- case preparedDeclarationCaptures branch of
-            [] -> evaluateDependentDeclarationPayload evaluate scoped resolving
-              implementation [] [] [] [] (preparedDeclarationTemplate branch)
-            _ -> makeDeclarationFamilyFunction evaluate scoped resolving implementation
-              (IdentifierReference (SimpleIdentifierString name)) branch []
-          pure (selectedDeclarationMember (canonicalValueDeclarationName declaration)
-            name branch (InterpretedDependentDeclarationValue payload))
-        evaluateMember name branch = evaluateDependentDeclarationMember evaluate
-          scoped resolving declaration
-          (preparedDeclarationCaptures branch) (preparedDeclarationTemplate branch) name
+            [] -> do
+              raw <- evaluateDependentDeclarationPayload evaluate scoped resolving
+                implementation [] [] [] [] (preparedDeclarationTemplate branch)
+              attachCanonicalWitness evaluate resolving scoped admitted
+                (DeclarationSourceWitness branchOrdinal branch []) raw
+            _ -> makeDeclarationFamilyFunction evaluate resolving scoped admitted branchOrdinal
+              implementation (IdentifierReference (SimpleIdentifierString name)) branch []
+          pure (NamedMember name payload)
+        evaluateMember branchOrdinal name branch values =
+          evaluateDependentDeclarationMember evaluate
+            scoped resolving admitted declaration
+            (DeclarationSourceWitness branchOrdinal branch values) name

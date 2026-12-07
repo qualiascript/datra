@@ -17,6 +17,10 @@ module Evaluation.Numerical
   , requireFiniteInteger
   , requireNaturalExponent
   , numericallyEquivalent
+  , ConstantNumericalOperation (..)
+  , ConstantNumericalAnalysis (..)
+  , analyzeConstantNumericalOperation
+  , numericalOperationImpossibleError
   ) where
 
 import DatraOrdinal
@@ -35,8 +39,11 @@ import Evaluation.Construction
   )
 import Evaluation.Presentation (canonicalValueText)
 import Evaluation.Value
+import IntegerRange.Interval (IntegerRangeTarget (..))
 import NaturalRange qualified
 import Numeric.Natural (Natural)
+import ValuedIntegerRange qualified
+import ValuedNaturalRange qualified
 import NumericalOperators.Semantics
   ( NumericalDenotation (..)
   , addNumericalDenotations
@@ -177,10 +184,16 @@ indeterminate
   :: InterpretedValue
   -> InterpretedValue
   -> Either InterpretingError value
-indeterminate left right = do
+indeterminate = numericalOperationImpossibleError
+
+numericalOperationImpossibleError
+  :: InterpretedValue
+  -> InterpretedValue
+  -> Either InterpretingError value
+numericalOperationImpossibleError left right = do
   leftPresentation <- canonicalValueText left
   rightPresentation <- canonicalValueText right
-  Left (IndeterminateInfinityOperation
+  Left (NumericalOperationImpossible
     leftPresentation rightPresentation)
 
 integerLimitSign :: IntegerLimit -> Ordering
@@ -515,3 +528,188 @@ makeNumericalResult (ExplicitDenotation value) =
   makeExplicit ComputedOrigin value
 makeNumericalResult (FormulationDenotation level) =
   makeFormulation level
+
+--------------------------------------------------------------------------------
+-- Unified constant-operand numerical analysis (bijections, constants, and
+-- impossible infinity operations)
+--------------------------------------------------------------------------------
+
+data ConstantNumericalOperation
+  = NumericalNegateOp
+  | NumericalAddConstant InterpretedValue
+  | NumericalSubtractConstant InterpretedValue
+  | NumericalSubtractFromConstant InterpretedValue
+  | NumericalMultiplyConstant InterpretedValue
+  | NumericalExponentConstant Natural
+
+data ConstantNumericalAnalysis
+  = NumericalOperationBijection
+      { numericalBijectionForward :: IntegerLimit -> Maybe IntegerLimit
+      , numericalBijectionInvert :: IntegerLimit -> Maybe IntegerLimit
+      }
+  | NumericalOperationConstant IntegerLimit
+  | NumericalOperationImpossibleForDomain InterpretedValue InterpretedValue
+  | NumericalOperationUndecidable
+
+-- | Single authority classifying a unary or constant-operand binary numerical
+-- operation over an operand domain. Shares the exact infinity-indeterminacy
+-- rules of 'addIntegerLimits' and 'multiplyIntegerLimits'.
+analyzeConstantNumericalOperation
+  :: ConstantNumericalOperation
+  -> InterpretedValue
+  -> ConstantNumericalAnalysis
+analyzeConstantNumericalOperation op domain = case op of
+  NumericalNegateOp ->
+    NumericalOperationBijection (Just . negateIntegerLimit) (Just . negateIntegerLimit)
+  NumericalAddConstant constantVal -> case integerLimitProjection constantVal of
+    Nothing -> NumericalOperationUndecidable
+    Just (FiniteInteger c) ->
+      NumericalOperationBijection
+        (Just . addFinite c)
+        (Just . addFinite (negate c))
+    Just PositiveInfinity
+      | domainIncludesNegativeInfinity domain ->
+          NumericalOperationImpossibleForDomain domain constantVal
+      | otherwise -> NumericalOperationConstant PositiveInfinity
+    Just NegativeInfinity
+      | domainIncludesPositiveInfinity domain ->
+          NumericalOperationImpossibleForDomain domain constantVal
+      | otherwise -> NumericalOperationConstant NegativeInfinity
+  NumericalSubtractConstant constantVal -> case integerLimitProjection constantVal of
+    Nothing -> NumericalOperationUndecidable
+    Just (FiniteInteger c) ->
+      NumericalOperationBijection
+        (Just . addFinite (negate c))
+        (Just . addFinite c)
+    Just PositiveInfinity
+      | domainIncludesPositiveInfinity domain ->
+          NumericalOperationImpossibleForDomain domain constantVal
+      | otherwise -> NumericalOperationConstant NegativeInfinity
+    Just NegativeInfinity
+      | domainIncludesNegativeInfinity domain ->
+          NumericalOperationImpossibleForDomain domain constantVal
+      | otherwise -> NumericalOperationConstant PositiveInfinity
+  NumericalSubtractFromConstant constantVal -> case integerLimitProjection constantVal of
+    Nothing -> NumericalOperationUndecidable
+    Just (FiniteInteger c) ->
+      NumericalOperationBijection
+        (Just . subFromFinite c)
+        (Just . subFromFinite c)
+    Just PositiveInfinity
+      | domainIncludesPositiveInfinity domain ->
+          NumericalOperationImpossibleForDomain constantVal domain
+      | otherwise -> NumericalOperationConstant PositiveInfinity
+    Just NegativeInfinity
+      | domainIncludesNegativeInfinity domain ->
+          NumericalOperationImpossibleForDomain constantVal domain
+      | otherwise -> NumericalOperationConstant NegativeInfinity
+  NumericalMultiplyConstant constantVal -> case integerLimitProjection constantVal of
+    Nothing -> NumericalOperationUndecidable
+    Just (FiniteInteger 0)
+      | domainIncludesAnyInfinity domain ->
+          NumericalOperationImpossibleForDomain domain constantVal
+      | otherwise -> NumericalOperationConstant (FiniteInteger 0)
+    Just (FiniteInteger 1) ->
+      NumericalOperationBijection Just Just
+    Just (FiniteInteger (-1)) ->
+      NumericalOperationBijection (Just . negateIntegerLimit) (Just . negateIntegerLimit)
+    Just (FiniteInteger c) ->
+      NumericalOperationBijection
+        (Just . mulNonZeroFinite c)
+        (divNonZeroFinite c)
+    Just PositiveInfinity
+      | domainIncludesZero domain ->
+          NumericalOperationImpossibleForDomain domain constantVal
+      | otherwise -> NumericalOperationUndecidable
+    Just NegativeInfinity
+      | domainIncludesZero domain ->
+          NumericalOperationImpossibleForDomain domain constantVal
+      | otherwise -> NumericalOperationUndecidable
+  NumericalExponentConstant 0 -> NumericalOperationConstant (FiniteInteger 1)
+  NumericalExponentConstant 1 -> NumericalOperationBijection Just Just
+  NumericalExponentConstant _ -> NumericalOperationUndecidable
+  where
+    addFinite c (FiniteInteger n) = FiniteInteger (n + c)
+    addFinite _ inf = inf
+
+    subFromFinite c (FiniteInteger n) = FiniteInteger (c - n)
+    subFromFinite _ PositiveInfinity = NegativeInfinity
+    subFromFinite _ NegativeInfinity = PositiveInfinity
+
+    mulNonZeroFinite c (FiniteInteger n) = FiniteInteger (n * c)
+    mulNonZeroFinite c inf
+      | c > 0 = inf
+      | otherwise = negateIntegerLimit inf
+
+    divNonZeroFinite c (FiniteInteger n)
+      | n `mod` c == 0 = Just (FiniteInteger (n `div` c))
+      | otherwise = Nothing
+    divNonZeroFinite c inf
+      | c > 0 = Just inf
+      | otherwise = Just (negateIntegerLimit inf)
+
+domainIncludesAnyInfinity :: InterpretedValue -> Bool
+domainIncludesAnyInfinity domain =
+  domainIncludesPositiveInfinity domain || domainIncludesNegativeInfinity domain
+
+domainIncludesPositiveInfinity :: InterpretedValue -> Bool
+domainIncludesPositiveInfinity value
+  | Just PositiveInfinity <- integerLimitProjection value = True
+  | Just True <- complementedIntegerTypeIncludesInfinity (interpretedSemantics value) = True
+  | Just True <- nonnegativeMagnitude (interpretedSemantics value) = True
+  | otherwise = case interpretedForm value of
+      EitherForm alternatives ->
+        domainIncludesPositiveInfinity (evaluatedEitherLeft alternatives)
+          || domainIncludesPositiveInfinity (evaluatedEitherRight alternatives)
+      CoalizationForm underlying -> domainIncludesPositiveInfinity underlying
+      DependentArgumentTypeForm identifier ->
+        domainIncludesPositiveInfinity (evaluatedIdentifierUnderlying identifier)
+      AssignmentForm spec ->
+        domainIncludesPositiveInfinity (evaluatedSpecificationSourceValue spec)
+      SpecificationForm spec ->
+        domainIncludesPositiveInfinity (evaluatedSpecificationSourceValue spec)
+      _ -> False
+
+domainIncludesNegativeInfinity :: InterpretedValue -> Bool
+domainIncludesNegativeInfinity value
+  | Just NegativeInfinity <- integerLimitProjection value = True
+  | Just True <- complementedIntegerTypeIncludesInfinity (interpretedSemantics value) = True
+  | otherwise = case interpretedForm value of
+      EitherForm alternatives ->
+        domainIncludesNegativeInfinity (evaluatedEitherLeft alternatives)
+          || domainIncludesNegativeInfinity (evaluatedEitherRight alternatives)
+      CoalizationForm underlying -> domainIncludesNegativeInfinity underlying
+      DependentArgumentTypeForm identifier ->
+        domainIncludesNegativeInfinity (evaluatedIdentifierUnderlying identifier)
+      AssignmentForm spec ->
+        domainIncludesNegativeInfinity (evaluatedSpecificationSourceValue spec)
+      SpecificationForm spec ->
+        domainIncludesNegativeInfinity (evaluatedSpecificationSourceValue spec)
+      _ -> False
+
+domainIncludesZero :: InterpretedValue -> Bool
+domainIncludesZero value
+  | Just (FiniteInteger 0) <- integerLimitProjection value = True
+  | Just _ <- complementedIntegerTypeIncludesInfinity (interpretedSemantics value) = True
+  | Just _ <- nonnegativeMagnitude (interpretedSemantics value) = True
+  | otherwise = case interpretedForm value of
+      EitherForm alternatives ->
+        domainIncludesZero (evaluatedEitherLeft alternatives)
+          || domainIncludesZero (evaluatedEitherRight alternatives)
+      CoalizationForm underlying -> domainIncludesZero underlying
+      ValuedNaturalRangeForm (EvaluatedValuedNaturalRange r) ->
+        ValuedNaturalRange.valuedNaturalRangeStart r == 0
+      ValuedIntegerRangeForm (EvaluatedValuedIntegerRange r) ->
+        let start = ValuedIntegerRange.valuedIntegerRangeStart r
+        in case ValuedIntegerRange.valuedIntegerRangeTarget r of
+          FiniteIntegerTarget end -> min start end <= 0 && 0 <= max start end
+          UpwardsIntegerTarget -> start <= 0
+          DownwardsIntegerTarget -> start >= 0
+          AllIntegersTarget -> True
+      DependentArgumentTypeForm identifier ->
+        domainIncludesZero (evaluatedIdentifierUnderlying identifier)
+      AssignmentForm spec ->
+        domainIncludesZero (evaluatedSpecificationSourceValue spec)
+      SpecificationForm spec ->
+        domainIncludesZero (evaluatedSpecificationSourceValue spec)
+      _ -> False

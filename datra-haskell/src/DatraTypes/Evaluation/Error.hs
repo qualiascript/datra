@@ -7,6 +7,7 @@ module Evaluation.Error
   , ModuleEvaluationFailure (..)
   , NamedAccessFailure (..)
   , NameOverlap (..)
+  , CanonicalValueInjectivityFailure (..)
   , MapLengthFailure (..)
   , OverloadFailure (..)
   , overloadFailureIsAmbiguous
@@ -110,6 +111,17 @@ data NameOverlap = NameOverlap
   }
   deriving (Eq, Show)
 
+data CanonicalValueInjectivityFailure
+  = CanonicalValueCollision
+      { canonicalCollisionNames :: Maybe (String, String)
+      , canonicalCollisionValue :: Maybe String
+      , canonicalCollisionProviders :: Maybe (Expression, Expression)
+      }
+  | CanonicalValueInjectivityUndecidable
+      { canonicalInjectivityProviders :: Maybe (Expression, Expression)
+      }
+  deriving (Eq, Show)
+
 data MapLengthFailure
   = IndeterminateMapLength
   | MapLengthExceedsNaturalLimit Ordinal
@@ -128,6 +140,7 @@ data InterpretingError
   | OverloadError OverloadFailure
   | OperationHasNoEffect
   | OverlappingNames NameOverlap
+  | NonInjectiveCanonicalValue CanonicalValueInjectivityFailure
   | OverlappingBindings String
   | AmbiguousStrictImport String
   | InconsistentShadowing String
@@ -136,9 +149,9 @@ data InterpretingError
   | GenericIntroductionOutsideFunctionType String
   | ForwardGenericBoundReference String String
   | ExpectedNaturalExponent InterpretedValueKind
-  | IndeterminateInfinityOperation
-      { indeterminateLeftOperand :: String
-      , indeterminateRightOperand :: String
+  | NumericalOperationImpossible
+      { impossibleNumericalLeftOperand :: String
+      , impossibleNumericalRightOperand :: String
       }
   | ExpectedInsertionOperand InterpretedValueKind
   | ExpectedTotalAtlasMap InterpretedValueKind
@@ -161,9 +174,6 @@ data InterpretingError
       }
   | AtlasMapFederationOperationRefuted AtlasMapFederationRefutation
   | AtlasMapFederationOperationUndecidable AtlasMapFederationUncertainty
-  -- TODO: replace this boundary with the structural insertion decision
-  -- described in docs/DEPENDENT_DECLARATION_INJECTIVITY.md.
-  | InjectiveValueConstructionNotImplemented
   | EitherAlternativesNotDistinct
   | AmbiguousStringTemplate
   | LookupRequiresString InterpretedValueKind

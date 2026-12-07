@@ -49,7 +49,7 @@ integerLimitRangeValue kind startValue endpointValue = do
     indeterminateRange = do
       startPresentation <- canonicalValueText startValue
       endpointPresentation <- canonicalValueText endpointValue
-      Left (IndeterminateInfinityOperation
+      Left (NumericalOperationImpossible
         startPresentation endpointPresentation)
 
 integerLimitRangeIsSubfederationOf

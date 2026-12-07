@@ -32,6 +32,7 @@ import Evaluation.Error
   , FunctionFailure (..)
   , ModuleEvaluationFailure (..)
   , NameOverlap (..)
+  , CanonicalValueInjectivityFailure (..)
   , NamedAccessFailure (..)
   , MapLengthFailure (..)
   , OverloadFailure (..)
@@ -232,6 +233,28 @@ localizeInterpretingError reason =
             Just name -> ("nume comun: " <> name) : providers
             Nothing -> "nu s-a putut demonstra că numele sunt disjuncte" : providers
         )
+    NonInjectiveCanonicalValue failure ->
+      case failure of
+        CanonicalValueCollision names shared providers ->
+          LocalizedMessage "declarația de valoare canonică nu este injectivă"
+            ( maybe [] (\(first, second) ->
+                  [ "primul nume: " <> first
+                  , "al doilea nume: " <> second
+                  ]) names
+              <> maybe [] (\valueText -> ["valoare comună: " <> valueText]) shared
+              <> maybe [] (\(earlier, later) ->
+                    [ "prima sursă: " <> renderSourceExpression earlier
+                    , "a doua sursă: " <> renderSourceExpression later
+                    ]) providers
+            )
+        CanonicalValueInjectivityUndecidable providers ->
+          LocalizedMessage "injectivitatea declarației de valoare canonică nu a putut fi decisă"
+            ( "nu s-a putut demonstra că nume distincte produc valori distincte"
+              : maybe [] (\(earlier, later) ->
+                    [ "prima sursă: " <> renderSourceExpression earlier
+                    , "a doua sursă: " <> renderSourceExpression later
+                    ]) providers
+            )
     AmbiguousStrictImport name ->
       LocalizedMessage
         "declarațiile importate strict sunt ambigue"
@@ -260,9 +283,9 @@ localizeInterpretingError reason =
       LocalizedMessage
         "exponentul trebuie să fie o valoare naturală"
         ["tipul efectiv al valorii: " <> valueKind actual]
-    IndeterminateInfinityOperation left right ->
+    NumericalOperationImpossible left right ->
       LocalizedMessage
-        "operația este nedeterminată pentru acești operanzi infiniți"
+        "operația numerică este imposibilă pentru acești operanzi"
         [ "operand stâng: " <> left
         , "operand drept: " <> right
         ]
@@ -336,10 +359,6 @@ localizeInterpretingError reason =
       LocalizedMessage
         "compilatorul nu poate decide această operație pe federații"
         ["operația: " <> federationOperation operation]
-    InjectiveValueConstructionNotImplemented ->
-      LocalizedMessage
-        "construcția valorilor injective nu este implementată"
-        ["declarațiile val dependente și imaginile punctuale de șir așteaptă dovezi structurale de inserție"]
     EitherAlternativesNotDistinct ->
       LocalizedMessage
         "alternativele Either nu sunt hărți Atlas diferențiabile"
