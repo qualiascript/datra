@@ -135,7 +135,6 @@ module DatraTypes
   , interpretedFunctionInverse
   , withFunctionInverse
   , withCanonicalValueWitness
-  , stripCanonicalValueEnvelope
   , projectDeclarationSourceName
   , makeDeclarationCanonicalEvidence
   , declarationCanonicalInverse
@@ -379,7 +378,7 @@ module DatraTypes
   , interpretedCanonicalResult
   , interpretedSemanticResult
   , valuesProveEqual
-  , decideOperationalValueEquality
+  , decideValueEquality
   , withCanonicalValueName
   , interpretedExplicitOrdinal
   , interpretedSpecificationSourceValue
@@ -815,7 +814,7 @@ import Evaluation.Value
   , interpretedCanonicalResult
   , interpretedSemanticResult
   , valuesProveEqual
-  , decideOperationalValueEquality
+  , decideValueEquality
   , interpretedValuePresentation
   , interpretedCanonicalValueWitness
   , interpretedFunctionInverse
@@ -823,7 +822,6 @@ import Evaluation.Value
   , withValuePresentation
   , withCanonicalValueName
   , withCanonicalValueWitness
-  , stripCanonicalValueEnvelope
   , interpretedNamedMapView
   , interpretedDependentDeclarationFamily
   , withSpecificationTargetEvidence

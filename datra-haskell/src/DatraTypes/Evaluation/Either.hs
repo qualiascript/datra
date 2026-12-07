@@ -103,17 +103,13 @@ alternativesAreDistinct left right =
     DisjointnessProved -> True
     _ -> False
 
--- | Decide whether two Datra federations are disjoint. Outer @val@ canonical
--- envelopes are stripped so disjointness reflects operational membership.
+-- | Decide whether two Datra federations are disjoint.
 decideFederationDisjointness
   :: InterpretedValue
   -> InterpretedValue
   -> DisjointnessDecision
-decideFederationDisjointness rawLeft rawRight = decide left right
+decideFederationDisjointness = decide
   where
-    left = stripCanonicalValueEnvelope rawLeft
-    right = stripCanonicalValueEnvelope rawRight
-
     decide l r
       | NeverForm <- interpretedForm l = DisjointnessProved
       | NeverForm <- interpretedForm r = DisjointnessProved
@@ -139,7 +135,7 @@ decideFederationDisjointness rawLeft rawRight = decide left right
           decide l (unwrapSpecificationTarget r)
       | interpretedValueHasTotalMap l
       , interpretedValueHasTotalMap r =
-          case decideOperationalValueEquality l r of
+          case decideValueEquality l r of
             DecisionProved () -> DisjointnessOverlap (Just l)
             DecisionRefuted -> DisjointnessProved
             DecisionUndecidable -> DisjointnessUndecidable

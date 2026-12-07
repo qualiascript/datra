@@ -351,8 +351,8 @@ testCanonicalValueName = do
   assertEqual "val supplies typed identifier presentation"
     (Just (Types.ValPresentation name))
     (Types.interpretedValuePresentation named)
-  assertEqual "val supplies canonical semantic identity"
-    (Types.CanonicalNamedValue "Seven")
+  assertEqual "val preserves semantic identity"
+    (Types.interpretedSemanticResult original)
     (Types.interpretedSemanticResult named)
   assertEqual "val preserves the operational form"
     (Types.interpretedExplicitOrdinal original)
@@ -360,10 +360,13 @@ testCanonicalValueName = do
   assertEqual "val preserves the Datra type"
     (Types.interpretedDatraType original)
     (Types.interpretedDatraType named)
-  let renamed = Types.withCanonicalValueName
-        (AST.SimpleIdentifierString "Renamed") named
-  assertEqual "renaming replaces rather than nests canonical identity"
-    (Types.CanonicalNamedValue "Renamed")
+  let renamedName = AST.SimpleIdentifierString "Renamed"
+      renamed = Types.withCanonicalValueName renamedName named
+  assertEqual "renaming replaces rather than nests canonical presentation"
+    (Just (Types.ValPresentation renamedName))
+    (Types.interpretedValuePresentation renamed)
+  assertEqual "renaming preserves semantic identity"
+    (Types.interpretedSemanticResult original)
     (Types.interpretedSemanticResult renamed)
 
 testExpressionBlockValue :: IO ()

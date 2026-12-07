@@ -17,7 +17,8 @@ import DatraTypes
   , NameOverlap (..)
   , NamedMember (..)
   , identifierUnderlyingValue
-  , decideOperationalValueEquality
+  , interpretedCanonicalValueWitness
+  , decideValueEquality
   )
 import DatraTypes.Scope
   ( DeclarationLayerImportPolicy (..)
@@ -69,7 +70,7 @@ resolveIdentifierAccess select scope name = do
       case protected of
         Nothing -> Right ()
         Just original
-          | DecisionProved () <- decideOperationalValueEquality (resolveNamedMember original) selected ->
+          | DecisionProved () <- decideValueEquality (resolveNamedMember original) selected ->
               Right ()
           | otherwise -> Left (InconsistentShadowing name)
 
@@ -142,7 +143,10 @@ selectLexicalMember select scope name = do
     strictLayer layer = dependentDeclarationLayerImportPolicy layer == StrictImport
 
 resolveNamedMember :: NamedMember -> InterpretedValue
-resolveNamedMember member = maybe value id (identifierUnderlyingValue value)
+resolveNamedMember member =
+  case interpretedCanonicalValueWitness value of
+    Just _ -> value
+    Nothing -> maybe value id (identifierUnderlyingValue value)
   where
     value = namedMemberValue member
 

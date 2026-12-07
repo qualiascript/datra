@@ -208,20 +208,19 @@ singletonValueImage
   -> InterpretedValue
   -> DeclarationValueImage
 singletonValueImage witness value =
-  let operational = stripCanonicalValueEnvelope value
-  in DeclarationValueImage
+  DeclarationValueImage
     { recoverValueImageMember = \probe ->
-        case decideOperationalValueEquality (stripCanonicalValueEnvelope probe) operational of
+        case decideValueEquality probe value of
           DecisionProved () -> Right (DecisionProved witness)
           DecisionRefuted -> Right DecisionRefuted
           DecisionUndecidable -> Right DecisionUndecidable
-    , finiteValueImageEntries = Just [(witness, operational)]
-    , valueImageDescriptors = [FederationValueImage operational]
+    , finiteValueImageEntries = Just [(witness, value)]
+    , valueImageDescriptors = [FederationValueImage value]
     }
 
 -- | Finite exhaustive proof fallback: evaluates every source tuple once,
 -- refuting with a concrete collision if any two distinct tuples produce equal
--- operational values.
+-- values.
 finiteExhaustiveValueImage
   :: Natural
   -> PreparedDependentDeclaration
@@ -238,9 +237,7 @@ finiteExhaustiveValueImage branchOrdinal branch evaluateTuple =
     collect _ entries [] =
       let ordered = reverse entries
           descriptors = map (FederationValueImage . snd) ordered
-          recover probe =
-            let target = stripCanonicalValueEnvelope probe
-            in Right (matchFinite target ordered)
+          recover probe = Right (matchFinite probe ordered)
       in Right (ValueImageProved DeclarationValueImage
         { recoverValueImageMember = recover
         , finiteValueImageEntries = Just ordered
@@ -251,7 +248,7 @@ finiteExhaustiveValueImage branchOrdinal branch evaluateTuple =
       case maybeValues of
         Nothing -> Right ValueImageUndecided
         Just values -> do
-          value <- stripCanonicalValueEnvelope <$> evaluateTuple values
+          value <- evaluateTuple values
           let witness = DeclarationSourceWitness branchOrdinal branch values
           case findCollision witness value entries of
             DecisionProved collision -> Right (ValueImageRefutedCollision collision)
@@ -260,7 +257,7 @@ finiteExhaustiveValueImage branchOrdinal branch evaluateTuple =
 
     findCollision _ _ [] = DecisionRefuted
     findCollision witness value ((prevWitness, prevValue) : rest) =
-      case decideOperationalValueEquality value prevValue of
+      case decideValueEquality value prevValue of
         DecisionProved () ->
           case decideSourceWitnessEquality witness prevWitness of
             DecisionProved () -> findCollision witness value rest
@@ -272,7 +269,7 @@ finiteExhaustiveValueImage branchOrdinal branch evaluateTuple =
 
     matchFinite _ [] = DecisionRefuted
     matchFinite target ((witness, value) : rest) =
-      case decideOperationalValueEquality target value of
+      case decideValueEquality target value of
         DecisionProved () -> DecisionProved witness
         DecisionRefuted -> matchFinite target rest
         DecisionUndecidable ->
@@ -293,11 +290,10 @@ data BranchSlotInverter = BranchSlotInverter
 
 constantSlotInverter :: InterpretedValue -> BranchSlotInverter
 constantSlotInverter value =
-  let operational = stripCanonicalValueEnvelope value
-  in BranchSlotInverter
-    { branchSlotDescriptor = FederationValueImage operational
+  BranchSlotInverter
+    { branchSlotDescriptor = FederationValueImage value
     , branchSlotInvert = \probe ->
-        case decideOperationalValueEquality (stripCanonicalValueEnvelope probe) operational of
+        case decideValueEquality probe value of
           DecisionProved () -> Right (DecisionProved Map.empty)
           DecisionRefuted -> Right DecisionRefuted
           DecisionUndecidable -> Right DecisionUndecidable
@@ -309,9 +305,8 @@ captureSlotInverter slotIndex domain =
   BranchSlotInverter
     { branchSlotDescriptor = FederationValueImage domain
     , branchSlotInvert = \probe ->
-        let operational = stripCanonicalValueEnvelope probe
-        in case decideFederationMembership operational domain of
-          DecisionProved () -> Right (DecisionProved (Map.singleton slotIndex operational))
+        case decideFederationMembership probe domain of
+          DecisionProved () -> Right (DecisionProved (Map.singleton slotIndex probe))
           DecisionRefuted -> Right DecisionRefuted
           DecisionUndecidable -> Right DecisionUndecidable
     , branchSlotUsed = [slotIndex]
@@ -327,7 +322,7 @@ contextualItSlotInverter captures = do
   pure BranchSlotInverter
     { branchSlotDescriptor = FederationValueImage domain
     , branchSlotInvert = \probe ->
-        case prepareDependentSlotApplication captures (stripCanonicalValueEnvelope probe) of
+        case prepareDependentSlotApplication captures probe of
           Right prepared ->
             let values = unwrapSlotValues captures (preparedDependentSlotValues prepared)
             in Right (DecisionProved (Map.fromList (zip [0 ..] values)))
@@ -347,7 +342,7 @@ assignmentSlotInverter name inner =
   BranchSlotInverter
     { branchSlotDescriptor = FederationValueImage (simpleIdentifierTypeValue name (descriptorCodomain (branchSlotDescriptor inner)))
     , branchSlotInvert = \probe ->
-        case unwrapTaggedValue name (stripCanonicalValueEnvelope probe) of
+        case unwrapTaggedValue name probe of
           Just underlying -> branchSlotInvert inner underlying
           Nothing -> Right DecisionRefuted
     , branchSlotUsed = branchSlotUsed inner
@@ -361,11 +356,10 @@ specificationSlotInverter inner target =
   BranchSlotInverter
     { branchSlotDescriptor = branchSlotDescriptor inner
     , branchSlotInvert = \probe ->
-        let operational = stripCanonicalValueEnvelope probe
-        in case decideFederationMembership operational target of
+        case decideFederationMembership probe target of
           DecisionRefuted -> Right DecisionRefuted
           DecisionUndecidable -> Right DecisionUndecidable
-          DecisionProved () -> branchSlotInvert inner operational
+          DecisionProved () -> branchSlotInvert inner probe
     , branchSlotUsed = branchSlotUsed inner
     }
 
@@ -374,7 +368,7 @@ coalizationSlotInverter inner =
   BranchSlotInverter
     { branchSlotDescriptor = FederationValueImage (coalizeValue (descriptorCodomain (branchSlotDescriptor inner)))
     , branchSlotInvert = \probe ->
-        case interpretedForm (stripCanonicalValueEnvelope probe) of
+        case interpretedForm probe of
           CoalizationForm underlying -> branchSlotInvert inner underlying
           _ -> Right DecisionRefuted
     , branchSlotUsed = branchSlotUsed inner
@@ -388,11 +382,10 @@ argumentativeProductSlotInverter components = do
   pure BranchSlotInverter
     { branchSlotDescriptor = FederationValueImage productFed
     , branchSlotInvert = \probe ->
-        let operational = stripCanonicalValueEnvelope probe
-        in case argumentativeMapMembers operational of
+        case argumentativeMapMembers probe of
           Just members | length members == length components ->
             invertComponentList components members
-          _ -> case finiteMapValuesChecked operational of
+          _ -> case finiteMapValuesChecked probe of
             Right (Just members) | length members == length components ->
               invertComponentList components members
             _ -> Right DecisionRefuted
@@ -406,7 +399,7 @@ orderedProductSlotInverter components =
         (makeAtlasMap (fromIntegral (length components))
           (map (descriptorCodomain . branchSlotDescriptor) components))
     , branchSlotInvert = \probe ->
-        case finiteMapValuesChecked (stripCanonicalValueEnvelope probe) of
+        case finiteMapValuesChecked probe of
           Right (Just members) | length members == length components ->
             invertComponentList components members
           Right _ -> Right DecisionRefuted
@@ -428,7 +421,7 @@ stringTemplateSlotInverter parts = do
   pure BranchSlotInverter
     { branchSlotDescriptor = FederationValueImage templateVal
     , branchSlotInvert = \probe ->
-        case interpretedSemanticResult (stripCanonicalValueEnvelope probe) of
+        case interpretedSemanticResult probe of
           CanonicalAsciiString text ->
             case selectStringImageMember image text of
               DecisionRefuted -> Right DecisionRefuted
@@ -467,7 +460,7 @@ numericalSlotInverter op inner =
       in Right (Just BranchSlotInverter
         { branchSlotDescriptor = FederationValueImage transformed
         , branchSlotInvert = \probe ->
-            case integerLimitProjection (stripCanonicalValueEnvelope probe) of
+            case integerLimitProjection probe of
               Just limit -> case inverse limit of
                 Just preimage -> branchSlotInvert inner (makeIntegerLimit preimage)
                 Nothing -> Right DecisionRefuted
@@ -504,7 +497,7 @@ composeInverseSlotInverter inverse input =
   BranchSlotInverter
     { branchSlotDescriptor = PushforwardValueImage inverse (branchSlotDescriptor input)
     , branchSlotInvert = \probe -> do
-        recovered <- inverseRecoverInput inverse (stripCanonicalValueEnvelope probe)
+        recovered <- inverseRecoverInput inverse probe
         case recovered of
           DecisionRefuted -> Right DecisionRefuted
           DecisionUndecidable -> Right DecisionUndecidable
@@ -528,13 +521,13 @@ finalizeBranchSlotInverter branchOrdinal branch inverter evaluateTuple =
         Just (leftValues, rightValues) -> do
           leftOut <- evaluateTuple leftValues
           rightOut <- evaluateTuple rightValues
-          case decideOperationalValueEquality leftOut rightOut of
+          case decideValueEquality leftOut rightOut of
             DecisionProved () ->
               let leftWitness = DeclarationSourceWitness branchOrdinal branch leftValues
                   rightWitness = DeclarationSourceWitness branchOrdinal branch rightValues
               in Right (ValueImageRefutedCollision
                 (ValueImageCollision (Just (leftWitness, rightWitness))
-                  (Just (stripCanonicalValueEnvelope leftOut))))
+                  (Just leftOut)))
             _ -> Right ValueImageUndecided
     UnrecoveredUndecidable -> Right ValueImageUndecided
     UnrecoveredSingletons singletons ->
@@ -577,11 +570,11 @@ finalizeFunctionSlotInverter insertionId slots inverter applyInput =
           rightArg <- packSlotInputs rightValues
           leftOut <- applyInput leftArg
           rightOut <- applyInput rightArg
-          case decideOperationalValueEquality leftOut rightOut of
+          case decideValueEquality leftOut rightOut of
             DecisionProved () ->
               Right (FunctionInverseRefuted
                 (Just (leftArg, rightArg))
-                (Just (stripCanonicalValueEnvelope leftOut)))
+                (Just leftOut))
             _ -> Right FunctionInverseUndecidable
     UnrecoveredUndecidable -> Right FunctionInverseUndecidable
     UnrecoveredSingletons singletons ->
@@ -632,7 +625,7 @@ finiteExhaustiveFunctionInverse insertionId inputDomain codomain applyInput =
               { inverseInsertionId = insertionId
               , inverseCodomain = imageCodomain
               , inverseRecoverInput = \probe ->
-                  Right (matchFinite (stripCanonicalValueEnvelope probe) entries)
+                  Right (matchFinite probe entries)
               , inverseApplyInput = applyInput
               })
           collect acc (idx : rest) = do
@@ -640,7 +633,7 @@ finiteExhaustiveFunctionInverse insertionId inputDomain codomain applyInput =
             case member of
               Nothing -> collect acc rest
               Just arg -> do
-                out <- stripCanonicalValueEnvelope <$> applyInput arg
+                out <- applyInput arg
                 case findCollision arg out acc of
                   DecisionProved (prevArg, shared) ->
                     Right (FunctionInverseRefuted (Just (prevArg, arg)) (Just shared))
@@ -649,9 +642,9 @@ finiteExhaustiveFunctionInverse insertionId inputDomain codomain applyInput =
 
           findCollision _ _ [] = DecisionRefuted
           findCollision arg out ((prevArg, prevOut) : rest) =
-            case decideOperationalValueEquality out prevOut of
+            case decideValueEquality out prevOut of
               DecisionProved () ->
-                case decideOperationalValueEquality arg prevArg of
+                case decideValueEquality arg prevArg of
                   DecisionProved () -> findCollision arg out rest
                   DecisionRefuted -> DecisionProved (prevArg, out)
                   DecisionUndecidable -> DecisionUndecidable
@@ -660,7 +653,7 @@ finiteExhaustiveFunctionInverse insertionId inputDomain codomain applyInput =
 
           matchFinite _ [] = DecisionRefuted
           matchFinite target ((arg, out) : rest) =
-            case decideOperationalValueEquality target out of
+            case decideValueEquality target out of
               DecisionProved () -> DecisionProved arg
               DecisionRefuted -> matchFinite target rest
               DecisionUndecidable ->
@@ -895,7 +888,7 @@ superEllipsisRangeInverse policy kind =
     { inverseInsertionId = PrimitiveInsertionId (SuperEllipsisRangeInsertionKey policy kind)
     , inverseCodomain = naturalRangeTypeValue
     , inverseRecoverInput = \probe ->
-        case interpretedForm (stripCanonicalValueEnvelope probe) of
+        case interpretedForm probe of
           RangeForm range
             | evaluatedRangeAccessPolicy range == policy ->
                 let SuperEllipsisRangeDescription _ start target = rangeDescription range
@@ -975,7 +968,7 @@ mergeSlotMaps left right = go (Map.toList right) left
     go [] acc = DecisionProved acc
     go ((idx, val) : rest) acc = case Map.lookup idx acc of
       Nothing -> go rest (Map.insert idx val acc)
-      Just existing -> case decideOperationalValueEquality existing val of
+      Just existing -> case decideValueEquality existing val of
         DecisionProved () -> go rest acc
         DecisionRefuted -> DecisionRefuted
         DecisionUndecidable -> DecisionUndecidable

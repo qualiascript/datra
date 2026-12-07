@@ -24,9 +24,12 @@ import DatraLanguage.AST
 import DatraOrdinal (finiteOrdinal)
 import DatraTypes
 import DatraTypes.Evaluation (BlockExecutionResult (..))
+import DatraTypes.Lookup (lookupValueFieldName)
 import DatraTypes.Scope
   ( DeclarationGroup (..)
-  , Scope
+  , Scope (scopeDependentDeclarationLayers)
+  , ScopedDependentDeclaration
+  , dependentDeclarationLayerMembers
   )
 import Evaluation.Expression (executeExpressionBlock)
 import Evaluation.Scope
@@ -62,13 +65,19 @@ valInjectivityTests =
                 (tplHead [tLit "pair ", tCap "_x" IntegerType, tLit " with ", tCap "_y" IntegerType]) 0 Nothing)
               [nat 1, nat 2])
             "pair 1 with 2"
-        , blockRenderedCase "concrete lookup reaches dependent val with canonical presentation"
-            [valTemplate [tLit "pair ", tCap "_x" IntegerType, tLit " with ", tCap "_y" IntegerType] (ref "it")]
-            (ScopedExpression (MapAccess (Lookup (str "pair 1 with 2")) (nat 0)) (ref "value"))
-            "pair 1 with 2"
+        , testCase "concrete lookup reaches dependent val with canonical presentation" $ do
+            base <- stdlibFreeScope
+            row <- expectBlock base
+              [valTemplate [tLit "pair ", tCap "_x" IntegerType, tLit " with ", tCap "_y" IntegerType] (ref "it")]
+              (MapAccess (Lookup (str "pair 1 with 2")) (nat 0))
+            field <- either (fail . show) pure
+              (namedAccessValue row (simpleIdentifierStringText lookupValueFieldName))
+            let payload = maybe field id (identifierUnderlyingValue field)
+            assertEqual "concrete lookup yields canonical presentation"
+              "pair 1 with 2" (renderInterpretedValue payload)
         , blockRenderedCase "tagged assignment val is proved injective"
             [valTemplate [tLit "tagged ", tCap "x" IntegerType]
-              (MapSpecification (ref "x") (DependentArgument (litId "tag") Nothing))]
+              (MapSpecification (ref "x") (DependentArgument (litId "tag") (Just IntegerType)))]
             (ref "tagged 9")
             "tagged 9"
         , blockRenderedCase "dependent argument type val is proved injective"
@@ -84,8 +93,8 @@ valInjectivityTests =
         , blockRenderedCase "argumentative product val is proved injective"
             [valTemplate [tLit "argpair ", tCap "x" IntegerType, tLit " ", tCap "y" IntegerType]
               (ArgumentativeMap
-                [ MapSpecification (ref "x") (DependentArgument (litId "a") Nothing)
-                , MapSpecification (ref "y") (DependentArgument (litId "b") Nothing)
+                [ MapSpecification (ref "x") (DependentArgument (litId "a") (Just IntegerType))
+                , MapSpecification (ref "y") (DependentArgument (litId "b") (Just IntegerType))
                 ])]
             (ref "argpair 3 4")
             "argpair 3 4"
@@ -112,10 +121,10 @@ valInjectivityTests =
             (ref "down 3")
             "down 3"
         , blockRenderedCase "composition with an earlier proved val is proved injective"
-            [ let innerHead = tplHead [tLit "inner ", tCap "x" IntegerType]
-              in valHead innerHead (Addition (ref "x") (nat 1))
+            [ let innerHead = tplHead [tLit "inner ", tCap "_x" IntegerType]
+              in valHead innerHead (Addition (ref "_x") (nat 1))
             , let innerRef = DeclarationBranchReference
-                    (tplHead [tLit "inner ", tCap "x" IntegerType]) 0 Nothing
+                    (tplHead [tLit "inner ", tCap "_x" IntegerType]) 0 Nothing
               in valTemplate [tLit "outer ", tCap "y" IntegerType]
                 (DeclarationBranchApplication innerRef [ref "y"])
             ]
@@ -361,7 +370,7 @@ valInjectivityTests =
             optName <- expectBlock base
               [valTemplate [tLit "optname ", tCap "x" IntegerType]
                 (MapSpecification
-                  (MapSpecification (ref "x") (DependentArgument (litId "a") Nothing))
+                  (MapSpecification (ref "x") (DependentArgument (litId "a") (Just IntegerType)))
                   optNameSchema)]
               (ref "optname 4")
             assertEqual "optname 4 renders canonically" "optname 4" (renderInterpretedValue optName)
@@ -389,15 +398,28 @@ valInjectivityTests =
               (interpretedInteger first, interpretedInteger second)
         , testCase "consistent def shadowing preserves canonical val behavior" $ do
             base <- stdlibFreeScope
-            val <- expectBlock base
-              [ valTemplate [tLit "step ", tCap "x" IntegerType] (Addition (ref "x") (nat 1))
-              , DependentDeclaration
-                  (tplHead [tLit "step ", tCap "x" IntegerType])
-                  [DeclarationDef]
-                  (Addition (ref "x") (nat 1))
-              ]
-              (ref "step 4")
+            outer <- either (fail . show) pure
+              (executeExpressionBlock base []
+                (EvaluatedExpressionBlock
+                  (makeExpressionBlock []
+                    [ DependentDeclaration
+                        (tplHead [tLit "step ", tCap "x" IntegerType])
+                        [DeclarationDef, DeclarationVal]
+                        (Addition (ref "x") (nat 1))
+                    ]
+                    (nat 0))
+                  (scopeInputs base)
+                  []))
+            val <- either (\err -> assertFailure ("unexpected failure: " <> show err)) pure
+              (blockExecutionValue <$> executeExpressionBlock (blockExecutionCompletedScope outer) []
+                (EvaluatedExpressionBlock
+                  (makeExpressionBlock []
+                    [ valTemplate [tLit "step ", tCap "x" IntegerType] (Addition (ref "x") (nat 1)) ]
+                    (ref "step 4"))
+                  (scopeInputs base)
+                  []))
             assertEqual "consistent def shadowing succeeds" (Just 5) (interpretedInteger val)
+            assertEqual "shadowing val retains canonical presentation" "step 4" (renderInterpretedValue val)
         ]
     ]
 
@@ -450,7 +472,9 @@ declLit name = DependentDeclaration (litId name) []
 fnUnary :: String -> Expression -> Expression -> Expression -> Expression
 fnUnary paramName dom cod body =
   FunctionApplication
-    (FunctionTypeExpression (DependentArgument (litId paramName) (Just dom)) cod)
+    (FunctionTypeExpression
+      (constructDependentArgument (litId paramName) True (Just dom) Nothing)
+      cod)
     (FunctionBody [] body)
 
 stdlibFreeScope :: IO Scope
@@ -464,6 +488,9 @@ stdlibFreeScope = do
     , evaluatedDependentDeclaration "Infinity" (makeIntegerLimit PositiveInfinity)
     ] rootScope)
 
+scopeInputs :: Scope -> [ScopedDependentDeclaration]
+scopeInputs = concatMap dependentDeclarationLayerMembers . scopeDependentDeclarationLayers
+
 tryBlock
   :: Scope
   -> [DependentDeclaration Expression Expression]
@@ -471,7 +498,7 @@ tryBlock
   -> Either InterpretingError InterpretedValue
 tryBlock scope decls yielded =
   blockExecutionValue <$> executeExpressionBlock scope []
-    (EvaluatedExpressionBlock (makeExpressionBlock [] decls yielded) [] [])
+    (EvaluatedExpressionBlock (makeExpressionBlock [] decls yielded) (scopeInputs scope) [])
 
 expectBlock
   :: Scope

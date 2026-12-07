@@ -13,7 +13,6 @@ module Evaluation.Value.Semantics
   , ValueSemantics (..)
   , CanonicalResult (..)
   , canonicalResult
-  , operationalResult
   , canonicalResultsProveEqual
   , decideCanonicalEquality
   ) where
@@ -82,7 +81,6 @@ data ValueSemantics
   | OptionalAbsentSemantics
   | OptionalPresentSemantics ValueSemantics
   | BooleanSemantics DatraBoolean
-  | CanonicalValueSemantics String ValueSemantics
   | PrimitiveTypeSemantics PrimitiveType
   | FunctionSemantics
       ValueSemantics ValueSemantics (Maybe FunctionSource)
@@ -135,7 +133,6 @@ data CanonicalResult
   | CanonicalOptionalAbsent
   | CanonicalOptionalPresent CanonicalResult
   | CanonicalBoolean DatraBoolean
-  | CanonicalNamedValue String
   | CanonicalPrimitiveType PrimitiveType
   | CanonicalFunction
       CanonicalResult CanonicalResult (Maybe FunctionSource)
@@ -222,20 +219,13 @@ canonicalResultComparable value = case value of
     comparable = canonicalResultComparable
 
 canonicalResult :: ValueSemantics -> CanonicalResult
-canonicalResult = projectResult (\name _ -> CanonicalNamedValue name)
-
-operationalResult :: ValueSemantics -> CanonicalResult
-operationalResult = projectResult (\_ value -> value)
-
-projectResult :: (String -> CanonicalResult -> CanonicalResult) -> ValueSemantics -> CanonicalResult
-projectResult named semantics =
+canonicalResult semantics =
   case semantics of
     NeverSemantics -> CanonicalNever
     OptionalAbsentSemantics -> CanonicalOptionalAbsent
     OptionalPresentSemantics underlying ->
       CanonicalOptionalPresent (recur underlying)
     BooleanSemantics flag -> CanonicalBoolean flag
-    CanonicalValueSemantics name value -> named name (recur value)
     PrimitiveTypeSemantics kind -> CanonicalPrimitiveType kind
     FunctionSemantics input output body ->
       CanonicalFunction
@@ -306,7 +296,7 @@ projectResult named semantics =
         (recur source)
         (recur target)
   where
-    recur = projectResult named
+    recur = canonicalResult
 
 -- Specifications into optional identifier slots have an assignment result
 -- that carries the selected source values directly. This is semantic
