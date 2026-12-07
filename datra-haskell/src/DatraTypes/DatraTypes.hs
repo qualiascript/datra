@@ -14,7 +14,6 @@ module DatraTypes
   , closedExpressionBody
   , FunctionSource
   , makeFunctionSource
-  , hostFunctionSource
   , applyFunctionSource
   , specifyFunctionSource
   , functionSourcePresentation
@@ -39,6 +38,8 @@ module DatraTypes
   , makeDeclarationExpressionValue
   , declarationExpressionTypeValue
   , interpretedDeclarationExpression
+  , declarationModifierFunctionBody
+  , parseNaturalFunctionBody
   , WithExpression
   , makeWithExpression
   , withExpressionOperands
@@ -555,12 +556,13 @@ import DatraTypes.ClosedExpression
 import DatraTypes.FunctionSource
   ( FunctionSource
   , makeFunctionSource
-  , hostFunctionSource
+  , parseNaturalFunctionSource
   , applyFunctionSource
   , specifyFunctionSource
   , functionSourcePresentation
   , functionSourceClosedExpression
   )
+import Evaluation.TypeFamily.DeclarationExpression (declarationModifierFunctionBody)
 import DatraTypes.ExpressionBlock
   ( ExpressionBlock
   , expressionBlockBodyDeclarations
@@ -715,6 +717,7 @@ import Evaluation.Value
   , makeFunctionValue
   , withFunctionSyntax
   , makeFunctionBodyValue
+  , makePrimitiveFunctionBody
   , interpretedFunctionBody
   , makeExpressionBlockValue
   , makeEvaluatedExpressionBlockValue
@@ -982,6 +985,27 @@ naturalLiteralTypeValue =
               | any (isNothing . canonicalNaturalValue) members -> refuted
             _ -> undecidable
       | otherwise = refuted
+
+parseNaturalFunctionBody :: InterpretedValue
+parseNaturalFunctionBody =
+  withFunctionInverse inverseProof
+    (makePrimitiveFunctionBody parseNaturalFunctionSource parseArgument)
+  where
+    parseArgument argument = case interpretedSemanticResult argument of
+      CanonicalAsciiString text
+        | Just number <- canonicalNaturalValue text -> Right (naturalValue number)
+      _ -> Left (FunctionEvaluationFailed NoApplicableFunctionAlternative)
+    inverseProof = do
+      codomain <- naturalTypeValue
+      pure (FunctionInverseProved FunctionInverseEvidence
+        { inverseInsertionId = PrimitiveInsertionId ParseNaturalInsertionKey
+        , inverseCodomain = codomain
+        , inverseRecoverInput = \value -> case interpretedSemanticResult value of
+            CanonicalInteger number
+              | number >= 0 -> DecisionProved <$> asciiStringValue (show number)
+            _ -> Right DecisionRefuted
+        , inverseApplyInput = parseArgument
+        })
 
 -- | A semantic recursive-list fixed point. The language layer supplies the
 -- canonical source of the evaluated @fun@ expression; this semantic helper

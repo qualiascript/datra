@@ -16,6 +16,7 @@ module DatraLanguage.DependentDeclaration
   , dependentDeclarationBranchSimpleIdentifier
   , identifierExpressionBranches
   , dependentDeclarationCandidate
+  , addDeclarationModifier
   , applyDeclarationModifier
   , invalidDependentDeclarationModifiers
   , dependentDeclarationNameExpression
@@ -137,16 +138,22 @@ dependentDeclaration = declaration
 -- applies it. Invalid order and repetition remain representable until the
 -- declaration reaches its block boundary, where one diagnostic reports both
 -- the written and canonical orders.
+addDeclarationModifier
+  :: DeclarationModifier
+  -> DependentDeclaration head implementation
+  -> DependentDeclaration head implementation
+addDeclarationModifier modifier declaration =
+  withModifierApplications
+    (dependentDeclarationModifierApplications declaration <> [modifier])
+    declaration
+
 applyDeclarationModifier
   :: DeclarationModifier
   -> Expression
   -> Maybe Expression
-applyDeclarationModifier modifier expressionValue = do
-  declaration <- dependentDeclaration expressionValue
-  let applications = dependentDeclarationModifierApplications declaration
-        <> [modifier]
-  pure (DeclarationExpression
-    (withModifierApplications applications declaration))
+applyDeclarationModifier modifier expressionValue =
+  DeclarationExpression . addDeclarationModifier modifier
+    <$> dependentDeclaration expressionValue
 
 invalidDependentDeclarationModifiers
   :: DependentDeclaration head implementation

@@ -21,6 +21,7 @@ import DatraLanguage.Application
 import DatraLanguage.DependentDeclaration (dependentDeclaration)
 import DatraLanguage.Diagnostics (datraErrorReason)
 import StringInterpolation (DeclarativeCapture)
+import StringInterpolation.Matching (CaptureExtent)
 import DatraTypes
   ( DynamicScopeLabel (..)
   , InterpretedValue
@@ -92,6 +93,7 @@ data RewriteStackOperations failure = RewriteStackOperations
       :: Scope -> Expression -> [StructuralCandidate]
   , stackPrepareCapture
       :: Scope
+      -> CaptureExtent
       -> DeclarativeCapture
       -> Maybe InterpretedValue
       -> Expression
@@ -115,12 +117,18 @@ data RewriteStackOperations failure = RewriteStackOperations
       -> Expression
       -> Maybe SemanticObservation
       -> Either failure RewriteResult
+  , stackDeclarationEffects
+      :: Scope
+      -> DeclarationOccurrence
+      -> RewriteResult
+      -> [RewriteDeclarationEffect]
   , stackOpenScopedSource
       :: Scope
       -> Scope
       -> RewriteResult
       -> Either failure Scope
   , stackAdmitDeclarations :: Scope -> [RewriteDeclarationEffect] -> Either failure ()
+  , stackAdmitCandidate :: Scope -> SelectedCandidate -> Either failure ()
   , stackRejectQualifiedSource
       :: Expression -> [CandidateRejection] -> failure
   , stackCandidateRejection
@@ -346,7 +354,8 @@ runRewriteStack operations initialEnvironment source =
                         (DynamicScopeLabel (childEvaluationIdentity
                           (fromIntegral (candidateFrameNextIndex progressed))
                           (publicationOwnerIdentity nodeId))) 0
-                      terminalResult = addOwnPublication terminalOccurrence rawTerminalResult
+                      terminalResult = addOwnPublication progressedEnvironment
+                        terminalOccurrence rawTerminalResult
                   let consumed = progressed
                         { candidateFrameObservedCapture = Just
                             (CandidateCaptureObservation terminalResult [] Nothing)
@@ -384,7 +393,7 @@ runRewriteStack operations initialEnvironment source =
                         { rewriteNodeState = NodeReady
                             (SearchCandidates advancedSearch) }) machine
                   in run (nodeId : stack) advanced
-                CandidateFrameComplete completedFrame ->
+                CandidateFrameComplete completedFrame -> do
                   let completedContinuation = candidateFrameContinuation
                         completedFrame
                       typingContext = candidateFrameTypingContext completedFrame
@@ -399,7 +408,9 @@ runRewriteStack operations initialEnvironment source =
                         , selectedTypingContext = typingContext
                         , selectedContinuation = completedContinuation
                         }
-                  in decidePreparedCandidate nodeId search (observeCandidateReturn selected)
+                  stackAdmitCandidate operations
+                    (candidateContinuationScope completedContinuation) selected
+                  decidePreparedCandidate nodeId search (observeCandidateReturn selected)
                     captureRejections stack machine
 
     observeCandidateReturn selected = selected
@@ -513,9 +524,10 @@ runRewriteStack operations initialEnvironment source =
             -- A singleton sequence can finalize to its child declaration.
             -- The frame already carries that child's publication.
             Just _ -> result
-            Nothing -> case dependentDeclaration (rewriteResultExpression result) of
-              Just _ -> addOwnPublication occurrence result
-              Nothing -> result
+            Nothing -> case stackDeclarationEffects operations (rewriteNodeEnvironment node) occurrence result of
+              own@(_ : _) -> result
+                { rewriteResultDeclarationEffects = own <> rewriteResultDeclarationEffects result }
+              [] -> result
                 { rewriteResultDeclarationEffects = rewriteResultDeclarationEffects result <>
                     blockedPublications result rejections }
           rejections = terminalRejections node result
@@ -889,13 +901,11 @@ runRewriteStack operations initialEnvironment source =
             PublishFinalizedDeclaration publication ->
               apply (publishDeclaration publication current) True remaining
 
-    addOwnPublication occurrence result = result
-      { rewriteResultDeclarationEffects = own <> rewriteResultDeclarationEffects result }
-      where
-        own =
-          [ DeclarationPublished (DeclarationPublication occurrence declaration)
-          | Just declaration <- [dependentDeclaration (rewriteResultExpression result)]
-          ]
+    addOwnPublication environment occurrence result = result
+      { rewriteResultDeclarationEffects =
+          stackDeclarationEffects operations environment occurrence result
+            <> rewriteResultDeclarationEffects result
+      }
 
     installChild cursor childResult = installOrdinaryChild cursor
       (rewriteResultExpression childResult)

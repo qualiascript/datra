@@ -7,7 +7,7 @@ module DatraHost
 
 import Data.List.NonEmpty (NonEmpty (..))
 import DatraLanguage.AST
-  ( DeclarationModifier (DeclarationRule)
+  ( DeclarationModifier (..)
   , DependentDeclaration (DependentDeclaration)
   , Expression (..)
   , IdentifierExpression (IdentifierExpressionBody)
@@ -25,7 +25,7 @@ import Evaluation.Scope
 
 datraDeclaration :: Either InterpretingError DependentDeclarationBinding
 datraDeclaration = evaluatedDependentDeclarationBinding
-  . evaluated "datra" [] . InterpretedDependentDeclarationValue
+  . evaluated "Datra" [] . InterpretedDependentDeclarationValue
   <$> hostValue
 
 hostValue :: Either InterpretingError InterpretedValue
@@ -34,24 +34,28 @@ hostValue = dependentDeclarationFamilyValueForBindings hostEvaluationIdentity
 
 hostDeclarations :: [EvaluatedDependentDeclaration]
 hostDeclarations =
-  [ canonicalType "_Expr" (syntaxCategoryTypeValue ExpressionAST)
-  , canonicalType "_Argument"
+  [ canonicalMember "Expr" (syntaxCategoryTypeValue ExpressionAST)
+  , canonicalMember "Argument"
       (syntaxCategoryTypeValue DependentArgumentAST)
-  , canonicalType "_Declaration"
-      (syntaxCategoryTypeValue DeclarationAST)
-  , canonicalType "_Block" (syntaxCategoryTypeValue BlockAST)
-  , canonicalType "_FunctionBody" (syntaxCategoryTypeValue FunctionBodyAST)
-  , canonicalType "_IdentifierExpr"
+  , canonicalMember "DeclarationExpression" declarationExpressionTypeValue
+  , canonicalMember "Block" (syntaxCategoryTypeValue BlockAST)
+  , canonicalMember "FunctionBody" (syntaxCategoryTypeValue FunctionBodyAST)
+  , canonicalMember "IdentifierExpr"
       (syntaxCategoryTypeValue IdentifierExpressionAST)
-  , canonicalType "_ExpressionBlock" expressionBlockTypeValue
+  , canonicalMember "ExpressionBlock" expressionBlockTypeValue
+  , canonicalMember "NaturalLiteral" naturalLiteralTypeValue
+  , canonicalMember "let_body" (declarationModifierFunctionBody DeclarationLet)
+  , canonicalMember "def_body" (declarationModifierFunctionBody DeclarationDef)
+  , canonicalMember "rule_body" (declarationModifierFunctionBody DeclarationRule)
+  , canonicalMember "parse_natural_body" parseNaturalFunctionBody
   , DependentDeclaration
       beginHead
       [DeclarationRule]
       (NativeDependentDeclarationHook ExpressionBlockDeclarationHook)
   ]
 
-canonicalType :: String -> InterpretedValue -> EvaluatedDependentDeclaration
-canonicalType name = evaluated name []
+canonicalMember :: String -> InterpretedValue -> EvaluatedDependentDeclaration
+canonicalMember name = evaluated name []
   . InterpretedDependentDeclarationValue
 
 evaluated
@@ -67,9 +71,9 @@ evaluated name modifiers implementation = DependentDeclaration
 beginHead :: IdentifierExpression Expression
 beginHead = IdentifierExpressionBody (StringTemplate
   ( literal "begin " :|
-    [ capture "_b" (OptionalType (reference "_Block"))
+    [ capture "_b" (OptionalType (reference "Block"))
     , literal " yield "
-    , capture "_e" (reference "_Expr")
+    , capture "_e" (reference "Expr")
     ]))
   where
     literal = StringTemplateInterpolation . AsciiStringLiteral

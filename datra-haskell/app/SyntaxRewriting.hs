@@ -10,6 +10,10 @@ module SyntaxRewriting
 import Data.Bifunctor qualified as Bifunctor
 import Data.List (nub)
 import DatraLanguage.AST
+import DatraLanguage.DependentDeclaration
+  ( dependentDeclaration
+  , invalidDependentDeclarationModifiers
+  )
 import DatraLanguage.Diagnostics.Application
   ( CandidateRejectionReason (..)
   , SyntaxRewriteFailure (..)
@@ -23,15 +27,21 @@ import DatraTypes
   , FunctionFailure (NoApplicableFunctionAlternative)
   , InterpretedValue
   , InterpretingError (..)
-  , SyntaxCategory (DeclarationAST)
+  , SyntaxCategory (BlockAST, DeclarationAST)
+  , ValuePresentation
   , argumentSchemaBindings
   , argumentSchemaFromValue
   , decideValueSubfederation
+  , declarationExpressionTypeValue
   , interpretedDatraType
+  , interpretedDeclarationExpression
+  , interpretedValuePresentation
+  , optionalUnderlying
+  , stripOuterIdentifierType
   , syntaxCategoryTypeValue
   )
 import DatraTypes.Scope
-  ( Scope, scopedDeclarationOccurrence )
+  ( DeclarationOccurrence, Scope, scopedDeclarationOccurrence )
 import Evaluation.Declaration (DeclarationCapture (..), SyntaxEvaluator (..))
 import Evaluation.Scope
   ( ScopedDependentDeclarationBranch
@@ -43,7 +53,7 @@ import Evaluation.Scope
   , scopedDependentDeclarationValue
   )
 import Evaluation.Scope.DependentDeclarations
-  ( DeclarationPublication (publicationOccurrence)
+  ( DeclarationPublication (..)
   , admitDeclarationNames
   , openDeclarationProvider
   , publishedDeclarations

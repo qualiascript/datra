@@ -2,7 +2,8 @@
 module DatraTypes.FunctionSource
   ( FunctionSource
   , makeFunctionSource
-  , hostFunctionSource
+  , declarationModifierFunctionSource
+  , parseNaturalFunctionSource
   , unresolvedFunctionSource
   , applyFunctionSource
   , specifyFunctionSource
@@ -12,13 +13,15 @@ module DatraTypes.FunctionSource
   ) where
 
 import DatraLanguage.AST
-  ( Expression (..) )
+  ( DeclarationModifier
+  , Expression (..)
+  )
 import DatraTypes.ClosedExpression
-import DatraTypes.EvaluationIdentity (EvaluationIdentity)
 
 data FunctionSource
   = ClosedFunctionSource ClosedExpression
-  | HostFunctionSource EvaluationIdentity
+  | DeclarationModifierFunctionSource DeclarationModifier
+  | ParseNaturalFunctionSource
   | UnresolvedFunctionSource Expression
   | AppliedFunctionSource FunctionSource FunctionSource
   | SpecifiedFunctionSource FunctionSource FunctionSource
@@ -27,8 +30,11 @@ data FunctionSource
 makeFunctionSource :: ClosedExpression -> FunctionSource
 makeFunctionSource = ClosedFunctionSource
 
-hostFunctionSource :: EvaluationIdentity -> FunctionSource
-hostFunctionSource = HostFunctionSource
+declarationModifierFunctionSource :: DeclarationModifier -> FunctionSource
+declarationModifierFunctionSource = DeclarationModifierFunctionSource
+
+parseNaturalFunctionSource :: FunctionSource
+parseNaturalFunctionSource = ParseNaturalFunctionSource
 
 -- | The callable retains its live lexical scope when selection has no
 -- closed source that can be replayed in another scope.
@@ -47,7 +53,8 @@ functionSourcePresentation source = case source of
     | null (closedExpressionCapturedDeclarations closed) ->
         Just (closedExpressionBody closed)
     | otherwise -> Nothing
-  HostFunctionSource _ -> Nothing
+  DeclarationModifierFunctionSource _ -> Nothing
+  ParseNaturalFunctionSource -> Nothing
   UnresolvedFunctionSource _ -> Nothing
   AppliedFunctionSource function argument -> FunctionApplication
     <$> functionSourcePresentation function
@@ -64,7 +71,8 @@ functionSourceClosedExpression source = case source of
 functionSourceHasEqualityEvidence :: FunctionSource -> Bool
 functionSourceHasEqualityEvidence source = case source of
   ClosedFunctionSource _ -> True
-  HostFunctionSource _ -> True
+  DeclarationModifierFunctionSource _ -> True
+  ParseNaturalFunctionSource -> True
   UnresolvedFunctionSource _ -> False
   AppliedFunctionSource function argument ->
     functionSourceHasEqualityEvidence function && functionSourceHasEqualityEvidence argument

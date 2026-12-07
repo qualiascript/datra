@@ -6,6 +6,7 @@ module Evaluation.Declaration
   , declarationNameAlternatives
   , admitDeclarationNameAlternatives
   , applyDeclarationValue
+  , captureDeclarationArgument
   , DeclarationInterpreter
   , invokeSelectedDeclarationApplication
   , evaluateSelectedDeclarationBranch
@@ -20,13 +21,13 @@ module Evaluation.Declaration
   , attachCanonicalWitness
   ) where
 
-import Control.Monad (zipWithM)
+import Control.Monad (foldM, zipWithM)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
 import DatraLanguage.AST
   ( DeclarationBranchReference, DependentDeclaration (..)
   , Expression (..), SimpleIdentifierString (..), StringTemplateInterpolation (..)
-  , literalIdentifierExpression
+  , dependentDeclarationIsValid, literalIdentifierExpression
   )
 import DatraLanguage.DependentDeclaration
   ( dependentDeclaration, dependentDeclarationBranchOrdinal
@@ -60,6 +61,7 @@ import Evaluation.Scope
   , scopedDependentDeclarationScope
   , scopedDependentDeclarationValue
   , scopedIdentifierBranches
+  , sourceDependentDeclarationBinding
   )
 import Evaluation.Scope.Contextual (extendContextualScope)
 import Evaluation.Scope.GenericProtection (genericOperationResultDecision)
@@ -160,16 +162,40 @@ applyDeclarationValue identity scope callable supplied =
       Just (ApplyInterpretedDeclarationBranch value) -> value
       _ -> callable
 
+-- | Lazily lift a syntactically valid declaration argument to a
+-- 'DeclarationExpressionForm' value when the callable's domain accepts
+-- @Datra.DeclarationExpression@, avoiding eager evaluation of the declaration
+-- body.
+captureDeclarationArgument
+  :: InterpretedValue
+  -> Expression
+  -> Maybe InterpretedValue
+captureDeclarationArgument callable argument
+  | acceptsDeclaration callable
+  , Just decl <- dependentDeclaration argument =
+      Just (makeDeclarationExpressionValue decl)
+  | otherwise = Nothing
+  where
+    acceptsDeclaration value = any
+      (\fn -> case prepareSyntaxCapture (functionDomain fn) argument of
+        SyntaxCaptureAccepted _ -> True
+        _ -> False)
+      (functionAlternatives (unwrapCallable value))
+    unwrapCallable value = case dependentDeclarationBranchApplication value of
+      Just (ApplyInterpretedDeclarationBranch inner) -> inner
+      _ -> value
+
 invokeDeclarationBranch
   :: EvaluationIdentity
   -> Scope
   -> Interpreter
+  -> (Natural -> Scope -> Expression -> Either InterpretingError InterpretedValue)
   -> ForwardedSyntax
   -> (Scope -> Resolver (Either InterpretingError))
   -> InterpretedValue
   -> [DeclarationCapture]
   -> Either InterpretingError InterpretedValue
-invokeDeclarationBranch identity caller interpret forward resolve callable captures =
+invokeDeclarationBranch identity caller interpret evaluateEntry forward resolve callable captures =
   case dependentDeclarationBranchApplication callable of
     Just (InvokeNativeDeclarationBranch slots hook)
       | length slots == length captures -> do
@@ -178,7 +204,7 @@ invokeDeclarationBranch identity caller interpret forward resolve callable captu
       | otherwise -> noAlternative
     _ -> case captures of
       [] -> Right callable
-      [capture] -> semanticCapture capture >>= apply
+      [capture] -> declarationCapture capture >>= apply
       _ -> do
         values <- traverse semanticCapture captures
         let expressions = map declarationCaptureExpression captures
@@ -187,6 +213,11 @@ invokeDeclarationBranch identity caller interpret forward resolve callable captu
         apply supplied
   where
     apply = applyDeclarationValue identity caller callable
+    declarationCapture (ValueCapture _ value) = Right value
+    declarationCapture capture =
+      case captureDeclarationArgument callable (declarationCaptureExpression capture) of
+        Just declValue -> Right declValue
+        Nothing -> interpret (declarationCaptureExpression capture)
     semanticCapture (ValueCapture _ value) = Right value
     semanticCapture capture = interpret (declarationCaptureExpression capture)
     nativeCapture slot capture = do
@@ -196,18 +227,33 @@ invokeDeclarationBranch identity caller interpret forward resolve callable captu
       (declarationScope, declarations, resultScope, yielded) <- case prepared of
         [(resultScope, result)] -> Right (resultScope, [], resultScope, result)
         [(blockScope, block), (resultScope, result)] -> do
-          declarations <- capturedBlockDeclarations block
+          declarations <- capturedBlockDeclarations blockScope block
           Right (blockScope, declarations, resultScope, result)
         _ -> noAlternative
       makeEvaluatedExpressionBlockValue <$>
         closeExpressionBlockWith (resolve declarationScope) (resolve resultScope)
           declarations yielded
-    capturedBlockDeclarations block = case block of
-      SyntaxBoundary inner -> capturedBlockDeclarations inner
-      AtlasMap entries -> traverse capturedDeclaration entries
-      MapSequence entries -> traverse capturedDeclaration entries
-      entry -> pure <$> capturedDeclaration entry
-    capturedDeclaration = maybe noAlternative Right . dependentDeclaration
+    capturedBlockDeclarations blockScope block = do
+      (_, reversed) <- foldM step (blockScope, []) (zip [0 ..] (blockEntries block))
+      pure (reverse reversed)
+      where
+        step (currentScope, acc) (index, entry) = case dependentDeclaration entry of
+          Just decl
+            | dependentDeclarationIsValid decl -> Right (extendScope currentScope decl, decl : acc)
+            | otherwise -> Left OperationHasNoEffect
+          Nothing -> do
+            value <- evaluateEntry index currentScope entry
+            case interpretedDeclarationExpression value of
+              Just decl
+                | dependentDeclarationIsValid decl ->
+                    Right (extendScope currentScope decl, decl : acc)
+              _ -> Left OperationHasNoEffect
+        extendScope scope decl =
+          extendDependentDeclarations [sourceDependentDeclarationBinding decl] scope
+    blockEntries (SyntaxBoundary inner) = blockEntries inner
+    blockEntries (AtlasMap entries) = entries
+    blockEntries (MapSequence entries) = entries
+    blockEntries entry = [entry]
     noAlternative = Left (FunctionEvaluationFailed NoApplicableFunctionAlternative)
 
 type ForwardedSyntax = Expression -> Either InterpretingError (Maybe (Scope, Expression))
@@ -538,7 +584,9 @@ invokeSelectedDeclarationApplication evaluate identity resolving caller interpre
       slots = preparedDeclarationCaptures prepared
       apply branch bindings arguments = do
         callable <- selectedDeclarationBranchValue evaluate resolving reference selected branch bindings
-        invokeDeclarationBranch identity caller interpret forward resolve callable arguments
+        invokeDeclarationBranch identity caller interpret evaluateEntry forward resolve callable arguments
+      evaluateEntry index entryScope entry =
+        evaluate Nothing (childEvaluationIdentity index identity) entryScope resolving entry
       select = selectDependentDeclarationMember evaluate resolving
       resolve = closureResolver (selectClosureDeclaration select)
       forward = selectForwardedDeclarationSyntax select caller

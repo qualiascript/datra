@@ -65,7 +65,8 @@ initialCandidateFrame continuation _ = CandidateFrame
 -- type instantiation, finalized-node lookup, and subfederation checking.
 -- Completed captures are retained in the returned frame and never revisited.
 advanceCandidateFrameWith
-  :: ( DeclarativeCapture
+  :: ( CaptureExtent
+       -> DeclarativeCapture
        -> Maybe InterpretedValue
        -> Expression
        -> CapturePreparation
@@ -88,11 +89,11 @@ advanceCandidateFrameWith prepareCapture expectedHole candidate =
               CandidateFrameNeedsChild frame source
             OmittedCaptureExtent ->
               CandidateFrameNeedsTerminal frame source
-          Just observation -> checkResult kind frame observation
+          Just observation -> checkResult extent kind frame observation
       where
         captures = structuralCandidateCaptures candidate
         captureIndex = candidateFrameNextIndex frame
-    checkResult kind frame observation =
+    checkResult extent kind frame observation =
       case expectedObservation of
         SemanticPublicationBlocked missing -> CandidateFrameDeferred
           frame
@@ -107,7 +108,7 @@ advanceCandidateFrameWith prepareCapture expectedHole candidate =
           | TargetCapture {} <- kind -> rejected []
         _ -> prepared
       where
-        prepared = case prepareCapture kind expected
+        prepared = case prepareCapture extent kind expected
             (rewriteResultExpression result) of
           CapturePrepared preparedExpression ->
             acceptPreparedCapture True expected frame observation preparedExpression

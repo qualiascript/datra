@@ -27,6 +27,7 @@ module Evaluation.Value
   , makeRefinedFunctionValue
   , withFunctionSyntax
   , makeFunctionBodyValue
+  , makePrimitiveFunctionBody
   , interpretedFunctionBody
   , makeExpressionBlockValue
   , makeEvaluatedExpressionBlockValue
@@ -624,6 +625,24 @@ makeFunctionBodyValue implementation =
   where
     source = retainedFunctionSource implementation
 
+makePrimitiveFunctionBody
+  :: FunctionSource
+  -> (InterpretedValue -> Either InterpretingError InterpretedValue)
+  -> InterpretedValue
+makePrimitiveFunctionBody source body =
+  makeFunctionBodyValue EvaluatedFunction
+    { functionDomain = anyTypeValue
+    , functionCodomain = anyTypeValue
+    , functionSyntax = Nothing
+    , functionSource = Just source
+    , functionSignatureSource = source
+    , functionPrepare = Nothing
+    , functionInvoke = Just $ \_ _ prepared -> do
+        value <- body (functionPreparedArgument prepared)
+        pure (EvaluatedFunctionInvocation value Nothing)
+    , functionValidatesResult = False
+    }
+
 interpretedFunctionBody :: InterpretedValue -> Maybe EvaluatedFunction
 interpretedFunctionBody value = case interpretedForm value of
   FunctionForm function -> case datraTypeFamily
@@ -979,6 +998,7 @@ data SuperEllipsisRangeKind
 -- key with 'DeclarationInsertionId'.
 data PrimitiveInsertionKey
   = SuperEllipsisRangeInsertionKey RangeAccessPolicy SuperEllipsisRangeKind
+  | ParseNaturalInsertionKey
   deriving (Eq)
 
 data InsertionIdentity
