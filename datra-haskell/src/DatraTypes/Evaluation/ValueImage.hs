@@ -356,12 +356,23 @@ specificationSlotInverter inner target =
   BranchSlotInverter
     { branchSlotDescriptor = branchSlotDescriptor inner
     , branchSlotInvert = \probe ->
-        case decideFederationMembership probe target of
-          DecisionRefuted -> Right DecisionRefuted
-          DecisionUndecidable -> Right DecisionUndecidable
-          DecisionProved () -> branchSlotInvert inner probe
+        case interpretedForm probe of
+          SpecificationForm specification ->
+            invertWithTarget (evaluatedSpecificationTarget specification)
+              (evaluatedSpecificationSourceValue specification)
+          AssignmentForm specification ->
+            invertWithTarget (evaluatedSpecificationTarget specification)
+              (evaluatedSpecificationSourceValue specification)
+          _ ->
+            invertWithTarget probe probe
     , branchSlotUsed = branchSlotUsed inner
     }
+  where
+    invertWithTarget probeTarget probeSource =
+      case decideValueEquality probeTarget target of
+        DecisionRefuted -> Right DecisionRefuted
+        DecisionUndecidable -> Right DecisionUndecidable
+        DecisionProved () -> branchSlotInvert inner probeSource
 
 coalizationSlotInverter :: BranchSlotInverter -> BranchSlotInverter
 coalizationSlotInverter inner =
@@ -663,7 +674,10 @@ finiteExhaustiveFunctionInverse insertionId inputDomain codomain applyInput =
 
 -- | Lift a function's 'FunctionInverseProof' directly into a declaration
 -- branch's 'ValueImageProofDecision', projecting any colliding function inputs
--- back to declaration source witnesses.
+-- back to declaration source witnesses. Because 'evaluateDeclarationPayload'
+-- supplies raw capture values positionally, both collision projection and
+-- inverse recovery match function inputs positionally against the branch's
+-- capture slots.
 functionInverseAsBranchProof
   :: Natural
   -> PreparedDependentDeclaration
@@ -676,15 +690,11 @@ functionInverseAsBranchProof branchOrdinal branch proof evaluateTuple =
     FunctionInverseRefuted inputs shared ->
       case do
             (leftArg, rightArg) <- inputs
-            leftPrepared <- either (const Nothing) Just
-              (prepareDependentSlotApplication captures leftArg)
-            rightPrepared <- either (const Nothing) Just
-              (prepareDependentSlotApplication captures rightArg)
+            leftValues <- unpackFunctionArgForCaptures captures leftArg
+            rightValues <- unpackFunctionArgForCaptures captures rightArg
             pure
-              ( DeclarationSourceWitness branchOrdinal branch
-                  (unwrapSlotValues captures (preparedDependentSlotValues leftPrepared))
-              , DeclarationSourceWitness branchOrdinal branch
-                  (unwrapSlotValues captures (preparedDependentSlotValues rightPrepared))
+              ( DeclarationSourceWitness branchOrdinal branch leftValues
+              , DeclarationSourceWitness branchOrdinal branch rightValues
               ) of
         Just witnesses ->
           Right (ValueImageRefutedCollision (ValueImageCollision (Just witnesses) shared))
@@ -693,10 +703,47 @@ functionInverseAsBranchProof branchOrdinal branch proof evaluateTuple =
           -- capture domain (for example, a singleton domain); fall back.
           Right ValueImageUndecided
     FunctionInverseProved inv -> do
-      itInv <- contextualItSlotInverter captures
-      finalizeBranchSlotInverter branchOrdinal branch (composeInverseSlotInverter inv itInv) evaluateTuple
+      capInv <- positionalCapturesSlotInverter captures
+      finalizeBranchSlotInverter branchOrdinal branch (composeInverseSlotInverter inv capInv) evaluateTuple
   where
     captures = preparedDeclarationCaptures branch
+
+positionalCapturesSlotInverter
+  :: [PreparedDependentSlot]
+  -> Either InterpretingError BranchSlotInverter
+positionalCapturesSlotInverter captures = do
+  domain <- case captures of
+    [single] -> Right (preparedDependentSlotPositionalDomain single)
+    _ -> makeArgumentativeMap (map preparedDependentSlotPositionalDomain captures)
+  pure BranchSlotInverter
+    { branchSlotDescriptor = FederationValueImage domain
+    , branchSlotInvert = \probe ->
+        case unpackFunctionArgForCaptures captures probe of
+          Just values -> Right (DecisionProved (Map.fromList (zip [0 ..] values)))
+          Nothing -> Right DecisionRefuted
+    , branchSlotUsed = take (length captures) [0 ..]
+    }
+
+unpackFunctionArgForCaptures
+  :: [PreparedDependentSlot]
+  -> InterpretedValue
+  -> Maybe [InterpretedValue]
+unpackFunctionArgForCaptures captures arg =
+  case prepareDependentSlotApplication captures arg of
+    Right prepared ->
+      Just (unwrapSlotValues captures (preparedDependentSlotValues prepared))
+    Left _ -> do
+      rawValues <- case captures of
+        [_] -> Just [snd (suppliedArgumentValue arg)]
+        _ -> case argumentativeMapMembers arg of
+          Just members | length members == length captures ->
+            Just (map (snd . suppliedArgumentValue) members)
+          _ -> case finiteMapValuesChecked arg of
+            Right (Just members) | length members == length captures ->
+              Just (map (snd . suppliedArgumentValue) members)
+            _ -> Nothing
+      either (const Nothing) (const (Just rawValues))
+        (prepareDependentSlotWitnesses captures rawValues)
 
 unwrapSlotValues :: [PreparedDependentSlot] -> [InterpretedValue] -> [InterpretedValue]
 unwrapSlotValues = zipWith unwrapOne
@@ -934,7 +981,9 @@ extractTagged :: InterpretedValue -> Maybe (String, InterpretedValue)
 extractTagged value = case interpretedForm value of
   AssignmentForm assignment -> do
     name <- interpretedSimpleIdentifierName (evaluatedSpecificationTarget assignment)
-    pure (name, evaluatedSpecificationSourceValue assignment)
+    let src = evaluatedSpecificationSourceValue assignment
+        underlying = maybe src snd (extractTagged src)
+    pure (name, underlying)
   DependentArgumentTypeForm identifier ->
     case evaluatedIdentifierDependency identifier of
       SimpleIdentifierDependency name -> Just (name, evaluatedIdentifierUnderlying identifier)

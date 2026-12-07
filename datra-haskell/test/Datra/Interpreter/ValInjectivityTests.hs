@@ -77,7 +77,9 @@ valInjectivityTests =
               "pair 1 with 2" (renderInterpretedValue payload)
         , blockRenderedCase "tagged assignment val is proved injective"
             [valTemplate [tLit "tagged ", tCap "x" IntegerType]
-              (MapSpecification (ref "x") (DependentArgument (litId "tag") (Just IntegerType)))]
+              (MapSpecification
+                (DependentArgument (litId "tag") (Just (ref "x")))
+                (DependentArgument (litId "tag") (Just IntegerType)))]
             (ref "tagged 9")
             "tagged 9"
         , blockRenderedCase "dependent argument type val is proved injective"
@@ -93,8 +95,12 @@ valInjectivityTests =
         , blockRenderedCase "argumentative product val is proved injective"
             [valTemplate [tLit "argpair ", tCap "x" IntegerType, tLit " ", tCap "y" IntegerType]
               (ArgumentativeMap
-                [ MapSpecification (ref "x") (DependentArgument (litId "a") (Just IntegerType))
-                , MapSpecification (ref "y") (DependentArgument (litId "b") (Just IntegerType))
+                [ MapSpecification
+                    (DependentArgument (litId "a") (Just (ref "x")))
+                    (DependentArgument (litId "a") (Just IntegerType))
+                , MapSpecification
+                    (DependentArgument (litId "b") (Just (ref "y")))
+                    (DependentArgument (litId "b") (Just IntegerType))
                 ])]
             (ref "argpair 3 4")
             "argpair 3 4"
@@ -303,20 +309,24 @@ valInjectivityTests =
             "42"
         ]
     , testGroup "canonical round-trip, operational transparency, shadowing, and optionals"
-        [ testCase "canonical evidence round-trips both 0-capture and transfinite n-capture vals" $ do
+        [ testCase "canonical evidence round-trips 0-capture, transfinite n-capture, and function-RHS vals" $ do
             base <- stdlibFreeScope
             valFamily <- expectBlock base
               [ valLit "zero" (nat 0)
               , valTemplate [tLit "step ", tCap "x" IntegerType] (Addition (ref "x") (nat 1))
+              , declLit "inc" (fnUnary "x" IntegerType IntegerType (Addition (ref "x") (nat 1)))
+              , valTemplate [tLit "fnstep ", tCap "n" IntegerType] (ref "inc")
               ]
               (ref "this")
             group <- either (fail . show) pure (dependentDeclarationsForValue valFamily)
             case group of
-              AdmittedDeclarations [(_, zeroEv), (_, stepEv)] -> do
+              AdmittedDeclarations [(_, zeroEv), (_, stepEv), _, (_, fnStepEv)] -> do
                 zeroCanon <- maybe (assertFailure "missing zero canonical evidence")
                   (either (fail . show) pure) (declarationCanonicalEvidence zeroEv)
                 stepCanon <- maybe (assertFailure "missing step canonical evidence")
                   (either (fail . show) pure) (declarationCanonicalEvidence stepEv)
+                fnStepCanon <- maybe (assertFailure "missing fnstep canonical evidence")
+                  (either (fail . show) pure) (declarationCanonicalEvidence fnStepEv)
                 let recoverInt canon name =
                       case canonicalRecoverValue canon name of
                         Right (DecisionProved v) -> Right (interpretedInteger v)
@@ -335,6 +345,12 @@ valInjectivityTests =
                 assertEqual "recover step 1000000 yields 1000001"
                   (Right (Just 1000001))
                   (recoverInt stepCanon "step 1000000")
+                assertEqual "present 5 recovers fnstep 4 via function inverse proof"
+                  (Right (DecisionProved "fnstep 4"))
+                  (canonicalPresentValue fnStepCanon (integerValue 5))
+                assertEqual "recover fnstep 4 yields 5"
+                  (Right (Just 5))
+                  (recoverInt fnStepCanon "fnstep 4")
               _ -> assertFailure "expected admitted declarations in this"
         , testCase "operational equality, specification (~>), reverse specification (<~), and subfederation (of) ignore canonical envelope" $ do
             base <- stdlibFreeScope
@@ -342,6 +358,7 @@ valInjectivityTests =
               [valTemplate [tLit "step ", tCap "x" IntegerType] (Addition (ref "x") (nat 1))]
               (ref "step 4")
             intType <- either (fail . show) pure integerTypeValue
+            specFive <- expectBlock base [] (MapSpecification (nat 5) IntegerType)
             assertEqual "step 4 renders canonically" "step 4" (renderInterpretedValue step4)
             assertBool "step 4 carries canonical witness"
               (maybe False (const True) (interpretedCanonicalValueWitness step4))
@@ -350,27 +367,48 @@ valInjectivityTests =
             specFwd <- expectBlock base
               [valTemplate [tLit "step ", tCap "x" IntegerType] (Addition (ref "x") (nat 1))]
               (MapSpecification (ref "step 4") IntegerType)
-            assertEqual "step 4 ~> Int equals 5" (Just 5) (interpretedInteger specFwd)
+            specFwdEq <- either (fail . show) pure (equalValues specFwd specFive)
+            assertEqual "(step 4 ~> Int) = (5 ~> Int)" (Just True)
+              (either (const Nothing) Just (booleanCondition specFwdEq))
             specRev <- expectBlock base
               [valTemplate [tLit "step ", tCap "x" IntegerType] (Addition (ref "x") (nat 1))]
               (ReverseMapSpecification IntegerType (ref "step 4"))
-            assertEqual "Int <~ step 4 equals 5" (Just 5) (interpretedInteger specRev)
+            specRevEq <- either (fail . show) pure (equalValues specRev specFive)
+            assertEqual "(Int <~ step 4) = (5 ~> Int)" (Just True)
+              (either (const Nothing) Just (booleanCondition specRevEq))
             subRes <- either (fail . show) pure (subfederationValues step4 intType)
             assertEqual "step 4 of Int is true" (Just True) (either (const Nothing) Just (booleanCondition subRes))
         , testCase "optional value (T?) and optional name (a? : T) work separately with dependent val" $ do
             base <- stdlibFreeScope
-            optVal <- expectBlock base
-              [valTemplate [tLit "optval ", tCap "x" IntegerType]
-                (MapSpecification (ref "x") (OptionalType IntegerType))]
-              (ref "optval 3")
+            let optValDecl = valTemplate [tLit "optval ", tCap "x" IntegerType]
+                  (MapSpecification (ref "x") (OptionalType IntegerType))
+            optVal <- expectBlock base [optValDecl] (ref "optval 3")
+            optIntType <- expectBlock base [] (OptionalType IntegerType)
+            plainOptThree <- expectBlock base [] (MapSpecification (nat 3) (OptionalType IntegerType))
             assertEqual "optval 3 renders canonically" "optval 3" (renderInterpretedValue optVal)
-            optValEq <- either (fail . show) pure (equalValues optVal (integerValue 3))
-            assertEqual "optval 3 = 3" (Just True) (either (const Nothing) Just (booleanCondition optValEq))
+            optValEq <- either (fail . show) pure (equalValues optVal plainOptThree)
+            assertEqual "(optval 3) = (3 ~> Int?)" (Just True)
+              (either (const Nothing) Just (booleanCondition optValEq))
+            optValSub <- either (fail . show) pure (subfederationValues optVal optIntType)
+            assertEqual "(optval 3) of Int? is true" (Just True)
+              (either (const Nothing) Just (booleanCondition optValSub))
+            optValThis <- expectBlock base [optValDecl] (ref "this")
+            optValGroup <- either (fail . show) pure (dependentDeclarationsForValue optValThis)
+            case optValGroup of
+              AdmittedDeclarations [(_, optValEv)] -> do
+                optValCanon <- maybe (assertFailure "missing optval canonical evidence")
+                  (either (fail . show) pure) (declarationCanonicalEvidence optValEv)
+                assertEqual "present (3 ~> Int?) recovers optval 3 via specificationSlotInverter"
+                  (Right (DecisionProved "optval 3"))
+                  (canonicalPresentValue optValCanon plainOptThree)
+              _ -> assertFailure "expected admitted optval declaration"
             let optNameSchema = constructDependentArgument (litId "a") True (Just IntegerType) Nothing
             optName <- expectBlock base
               [valTemplate [tLit "optname ", tCap "x" IntegerType]
                 (MapSpecification
-                  (MapSpecification (ref "x") (DependentArgument (litId "a") (Just IntegerType)))
+                  (MapSpecification
+                    (DependentArgument (litId "a") (Just (ref "x")))
+                    (DependentArgument (litId "a") (Just IntegerType)))
                   optNameSchema)]
               (ref "optname 4")
             assertEqual "optname 4 renders canonically" "optname 4" (renderInterpretedValue optName)
@@ -480,12 +518,14 @@ fnUnary paramName dom cod body =
 stdlibFreeScope :: IO Scope
 stdlibFreeScope = do
   intType <- either (fail . show) pure integerTypeValue
-  infs <- either (fail . show) pure
-    (eitherValue (makeIntegerLimit PositiveInfinity) (makeIntegerLimit NegativeInfinity))
-  intLimit <- either (fail . show) pure (eitherValue intType infs)
+  let posInf = withCanonicalValueName (SimpleIdentifierString "Infinity") (makeIntegerLimit PositiveInfinity)
+      negInf = withCanonicalValueName (SimpleIdentifierString "-Infinity") (makeIntegerLimit NegativeInfinity)
+  infs <- either (fail . show) pure (eitherValue posInf negInf)
+  intLimit <- withCanonicalValueName (SimpleIdentifierString "IntLimit")
+    <$> either (fail . show) pure (eitherValue intType infs)
   pure (extendDependentDeclarations
     [ evaluatedDependentDeclaration "IntLimit" intLimit
-    , evaluatedDependentDeclaration "Infinity" (makeIntegerLimit PositiveInfinity)
+    , evaluatedDependentDeclaration "Infinity" posInf
     ] rootScope)
 
 scopeInputs :: Scope -> [ScopedDependentDeclaration]

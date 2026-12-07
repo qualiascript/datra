@@ -536,11 +536,11 @@ makeNumericalResult (FormulationDenotation level) =
 
 data ConstantNumericalOperation
   = NumericalNegateOp
-  | NumericalAddConstant IntegerLimit
-  | NumericalSubtractFromConstant IntegerLimit
-  | NumericalMultiplyConstant IntegerLimit
+  | NumericalAddConstant InterpretedValue
+  | NumericalSubtractConstant InterpretedValue
+  | NumericalSubtractFromConstant InterpretedValue
+  | NumericalMultiplyConstant InterpretedValue
   | NumericalExponentConstant Natural
-  deriving (Eq, Show)
 
 data ConstantNumericalAnalysis
   = NumericalOperationBijection
@@ -561,52 +561,69 @@ analyzeConstantNumericalOperation
 analyzeConstantNumericalOperation op domain = case op of
   NumericalNegateOp ->
     NumericalOperationBijection (Just . negateIntegerLimit) (Just . negateIntegerLimit)
-  NumericalAddConstant constant -> case constant of
-    FiniteInteger c ->
+  NumericalAddConstant constantVal -> case integerLimitProjection constantVal of
+    Nothing -> NumericalOperationUndecidable
+    Just (FiniteInteger c) ->
       NumericalOperationBijection
         (Just . addFinite c)
         (Just . addFinite (negate c))
-    PositiveInfinity
+    Just PositiveInfinity
       | domainIncludesNegativeInfinity domain ->
-          NumericalOperationImpossibleForDomain domain (makeIntegerLimit PositiveInfinity)
+          NumericalOperationImpossibleForDomain domain constantVal
       | otherwise -> NumericalOperationConstant PositiveInfinity
-    NegativeInfinity
+    Just NegativeInfinity
       | domainIncludesPositiveInfinity domain ->
-          NumericalOperationImpossibleForDomain domain (makeIntegerLimit NegativeInfinity)
+          NumericalOperationImpossibleForDomain domain constantVal
       | otherwise -> NumericalOperationConstant NegativeInfinity
-  NumericalSubtractFromConstant constant -> case constant of
-    FiniteInteger c ->
+  NumericalSubtractConstant constantVal -> case integerLimitProjection constantVal of
+    Nothing -> NumericalOperationUndecidable
+    Just (FiniteInteger c) ->
+      NumericalOperationBijection
+        (Just . addFinite (negate c))
+        (Just . addFinite c)
+    Just PositiveInfinity
+      | domainIncludesPositiveInfinity domain ->
+          NumericalOperationImpossibleForDomain domain constantVal
+      | otherwise -> NumericalOperationConstant NegativeInfinity
+    Just NegativeInfinity
+      | domainIncludesNegativeInfinity domain ->
+          NumericalOperationImpossibleForDomain domain constantVal
+      | otherwise -> NumericalOperationConstant PositiveInfinity
+  NumericalSubtractFromConstant constantVal -> case integerLimitProjection constantVal of
+    Nothing -> NumericalOperationUndecidable
+    Just (FiniteInteger c) ->
       NumericalOperationBijection
         (Just . subFromFinite c)
         (Just . subFromFinite c)
-    PositiveInfinity
+    Just PositiveInfinity
       | domainIncludesPositiveInfinity domain ->
-          NumericalOperationImpossibleForDomain (makeIntegerLimit PositiveInfinity) domain
+          NumericalOperationImpossibleForDomain constantVal domain
       | otherwise -> NumericalOperationConstant PositiveInfinity
-    NegativeInfinity
+    Just NegativeInfinity
       | domainIncludesNegativeInfinity domain ->
-          NumericalOperationImpossibleForDomain (makeIntegerLimit NegativeInfinity) domain
+          NumericalOperationImpossibleForDomain constantVal domain
       | otherwise -> NumericalOperationConstant NegativeInfinity
-  NumericalMultiplyConstant constant -> case constant of
-    FiniteInteger 0
+  NumericalMultiplyConstant constantVal -> case integerLimitProjection constantVal of
+    Nothing -> NumericalOperationUndecidable
+    Just (FiniteInteger 0)
       | domainIncludesAnyInfinity domain ->
-          NumericalOperationImpossibleForDomain domain (makeInteger 0)
+          NumericalOperationImpossibleForDomain domain constantVal
       | otherwise -> NumericalOperationConstant (FiniteInteger 0)
-    FiniteInteger 1 ->
+    Just (FiniteInteger 1) ->
       NumericalOperationBijection Just Just
-    FiniteInteger (-1) ->
+    Just (FiniteInteger (-1)) ->
       NumericalOperationBijection (Just . negateIntegerLimit) (Just . negateIntegerLimit)
-    FiniteInteger c ->
+    Just (FiniteInteger c) ->
       NumericalOperationBijection
         (Just . mulNonZeroFinite c)
         (divNonZeroFinite c)
-    PositiveInfinity
+    Just PositiveInfinity
       | domainIncludesZero domain ->
-          NumericalOperationImpossibleForDomain domain (makeIntegerLimit PositiveInfinity)
+          NumericalOperationImpossibleForDomain domain constantVal
       | otherwise -> NumericalOperationUndecidable
-    NegativeInfinity
+    Just NegativeInfinity
       | domainIncludesZero domain ->
-          NumericalOperationImpossibleForDomain domain (makeIntegerLimit NegativeInfinity)
+          NumericalOperationImpossibleForDomain domain constantVal
       | otherwise -> NumericalOperationUndecidable
   NumericalExponentConstant 0 -> NumericalOperationConstant (FiniteInteger 1)
   NumericalExponentConstant 1 -> NumericalOperationBijection Just Just

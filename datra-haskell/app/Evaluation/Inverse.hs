@@ -279,21 +279,21 @@ analyzeExpressionInverter slots evaluateStatic resolveBranch expr = go expr
     go (Minus inner) = applyNumericOp NumericalNegateOp inner
     go (Addition left right)
       | not (exprReferencesCaptures captureNames left) =
-          applyNumericLimitOp NumericalAddConstant left right
+          applyNumericConstOp NumericalAddConstant left right
       | not (exprReferencesCaptures captureNames right) =
-          applyNumericLimitOp NumericalAddConstant right left
+          applyNumericConstOp NumericalAddConstant right left
       | otherwise = Right Nothing
     go (Subtraction left right)
       | not (exprReferencesCaptures captureNames right) =
-          applyNumericLimitOp (NumericalAddConstant . negateLimit) right left
+          applyNumericConstOp NumericalSubtractConstant right left
       | not (exprReferencesCaptures captureNames left) =
-          applyNumericLimitOp NumericalSubtractFromConstant left right
+          applyNumericConstOp NumericalSubtractFromConstant left right
       | otherwise = Right Nothing
     go (Multiplication left right)
       | not (exprReferencesCaptures captureNames left) =
-          applyNumericLimitOp NumericalMultiplyConstant left right
+          applyNumericConstOp NumericalMultiplyConstant left right
       | not (exprReferencesCaptures captureNames right) =
-          applyNumericLimitOp NumericalMultiplyConstant right left
+          applyNumericConstOp NumericalMultiplyConstant right left
       | otherwise = Right Nothing
     go (Exponentiation baseExpr expExpr)
       | not (exprReferencesCaptures captureNames expExpr) = do
@@ -335,15 +335,9 @@ analyzeExpressionInverter slots evaluateStatic resolveBranch expr = go expr
         Nothing -> Right Nothing
         Just innerInv -> numericalSlotInverter op innerInv
 
-    applyNumericLimitOp mkOp constExpr innerExpr = do
+    applyNumericConstOp mkOp constExpr innerExpr = do
       constVal <- evaluateStatic constExpr
-      case integerLimitProjection constVal of
-        Just limitVal -> applyNumericOp (mkOp limitVal) innerExpr
-        Nothing -> Right Nothing
-
-    negateLimit (FiniteInteger n) = FiniteInteger (negate n)
-    negateLimit PositiveInfinity = NegativeInfinity
-    negateLimit NegativeInfinity = PositiveInfinity
+      applyNumericOp (mkOp constVal) innerExpr
 
 resolveBranchInverse
   :: Maybe DeclarationOccurrence
