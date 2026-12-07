@@ -601,11 +601,10 @@ finalizeFunctionSlotInverter insertionId slots inverter applyInput =
                 let combined = Map.union slotMap singletons
                 in case traverse (`Map.lookup` combined) slotIndices of
                   Nothing -> Right DecisionRefuted
-                  Just values -> do
-                    packed <- packSlotInputs values
-                    case prepareDependentSlotApplication slots packed of
+                  Just values ->
+                    case prepareDependentSlotWitnesses slots values of
                       Left _ -> Right DecisionRefuted
-                      Right _ -> Right (DecisionProved packed)
+                      Right _ -> DecisionProved <$> packSlotInputs values
         , inverseApplyInput = applyInput
         })
   where
