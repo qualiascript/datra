@@ -1,12 +1,12 @@
 Datra@(
     begin
         Std := Datra@(begin
-            _rule := (Datra.DeclarationExpression -> Datra.DeclarationExpression) Datra.rule_body
-            _rule `rule %Datra.DeclarationExpression` := _rule
-            rule `let %Datra.DeclarationExpression` :=
+            `let %Datra.DeclarationExpression` :=
                 (Datra.DeclarationExpression -> Datra.DeclarationExpression) Datra.let_body
-            rule `def %Datra.DeclarationExpression` :=
+            `def %Datra.DeclarationExpression` :=
                 (Datra.DeclarationExpression -> Datra.DeclarationExpression) Datra.def_body
+            `rule %Datra.DeclarationExpression` :=
+                (Datra.DeclarationExpression -> Datra.DeclarationExpression) Datra.rule_body
 
             def Datra := Datra
 

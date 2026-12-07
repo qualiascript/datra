@@ -15,6 +15,7 @@ module DatraLanguage.Diagnostics.Locales.English
   , englishOrdinal
   ) where
 
+import Data.List (intercalate)
 import DatraLanguage.Diagnostics
   ( LocalizedMessage (..)
   , renderDatraErrorWith
@@ -144,17 +145,18 @@ localizeSyntaxRewriteFailure failure = case failure of
   DeclarationAdmissionFailure reason -> localizeInterpretingError reason
   InvalidDependentDeclarationModifiers written correct ->
     LocalizedMessage "declaration modifiers are invalid"
-      [ "written modifiers: " <> unwords (map renderModifier written)
-      , "correct modifiers: " <> unwords (map renderModifier correct)
+      [ "written: " <> renderForm written
+      , "expected: " <> renderForm correct
       ]
     where
-      renderModifier (Right (DeclarationPresentation name)) =
+      renderForm (Right (DeclarationPresentation name)) =
         simpleIdentifierStringText name
-      renderModifier (Right (ASTPresentation expressionValue)) =
+      renderForm (Right (ASTPresentation expressionValue)) =
         renderSourceExpression expressionValue
-      renderModifier (Left DeclarationLet) = "block-wide modifier"
-      renderModifier (Left DeclarationDef) = "protected modifier"
-      renderModifier (Left DeclarationRule) = "transparent modifier"
+      renderForm (Left modifiers) = intercalate ", " (map renderRole modifiers)
+      renderRole DeclarationLet = "block-wide"
+      renderRole DeclarationDef = "protected"
+      renderRole DeclarationRule = "transparent"
   ScopedSourceOpenFailed expressionValue sourceFailure ->
     let nested = localizeInterpretingError sourceFailure
     in LocalizedMessage "scoped source could not be opened"

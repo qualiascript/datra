@@ -5,7 +5,10 @@ module Evaluation.TypeFamily.DeclarationExpression
   , declarationModifierFunctionBody
   ) where
 
-import DatraLanguage.AST (DeclarationModifier)
+import DatraLanguage.AST
+  ( DeclarationModifier
+  , DependentDeclaration (dependentDeclarationModifierApplications)
+  )
 import DatraLanguage.DependentDeclaration (addDeclarationModifier)
 import DatraTypes.FunctionSource (declarationModifierFunctionSource)
 import Evaluation.Error
@@ -54,8 +57,22 @@ decideDeclarationExpressionSubfederation source target =
 
 declarationModifierFunctionBody :: DeclarationModifier -> InterpretedValue
 declarationModifierFunctionBody modifier =
-  makePrimitiveFunctionBody (declarationModifierFunctionSource modifier) $ \argument ->
-    case interpretedDeclarationExpression argument of
+  withFunctionInverse inverseProof
+    (makePrimitiveFunctionBody (declarationModifierFunctionSource modifier) applyModifier)
+  where
+    applyModifier argument = case interpretedDeclarationExpression argument of
       Just declaration -> Right
         (makeDeclarationExpressionValue (addDeclarationModifier modifier declaration))
       Nothing -> Left (FunctionEvaluationFailed NoApplicableFunctionAlternative)
+    inverseProof = Right (FunctionInverseProved FunctionInverseEvidence
+      { inverseInsertionId = PrimitiveInsertionId (DeclarationModifierInsertionKey modifier)
+      , inverseCodomain = declarationExpressionTypeValue
+      , inverseRecoverInput = \value -> case interpretedDeclarationExpression value of
+          Just declaration -> case reverse (dependentDeclarationModifierApplications declaration) of
+            outer : rest | outer == modifier ->
+              Right (DecisionProved (makeDeclarationExpressionValue declaration
+                { dependentDeclarationModifierApplications = reverse rest }))
+            _ -> Right DecisionRefuted
+          Nothing -> Right DecisionRefuted
+      , inverseApplyInput = applyModifier
+      })

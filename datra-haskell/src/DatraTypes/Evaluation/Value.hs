@@ -267,7 +267,7 @@ import Data.List.NonEmpty qualified as NonEmpty
 import DatraLanguage.AST
   ( DeclarationModifier
   , DependentDeclaration
-  , Expression
+  , Expression (DeclarationExpression)
   , IdentifierExpression
   , SimpleIdentifierString (..)
   , literalIdentifierName
@@ -723,15 +723,17 @@ interpretedExpressionBlock value = case interpretedForm value of
 makeDeclarationExpressionValue
   :: DependentDeclaration Expression Expression
   -> InterpretedValue
-makeDeclarationExpressionValue declaration = makeInterpretedValue
-  declarationExpressionDatraType
-  (DeclarationExpressionForm declaration)
-  NoInsertion
-  emptyInterpretedMap
-  (SingletonAtlasMapFederation emptyInterpretedMap)
-  TotalInterpretedMap
-  DefinedInterpretedMapLength
-  (DeclarationExpressionSemantics declaration)
+makeDeclarationExpressionValue declaration =
+  withValuePresentation (ASTPresentation (DeclarationExpression declaration)) $
+    makeInterpretedValue
+      declarationExpressionDatraType
+      (DeclarationExpressionForm declaration)
+      NoInsertion
+      emptyInterpretedMap
+      (SingletonAtlasMapFederation emptyInterpretedMap)
+      TotalInterpretedMap
+      DefinedInterpretedMapLength
+      (DeclarationExpressionSemantics declaration)
 
 -- | The Datra value denoting the family of all declaration expressions.
 declarationExpressionTypeValue :: InterpretedValue
@@ -999,6 +1001,7 @@ data SuperEllipsisRangeKind
 data PrimitiveInsertionKey
   = SuperEllipsisRangeInsertionKey RangeAccessPolicy SuperEllipsisRangeKind
   | ParseNaturalInsertionKey
+  | DeclarationModifierInsertionKey DeclarationModifier
   deriving (Eq)
 
 data InsertionIdentity

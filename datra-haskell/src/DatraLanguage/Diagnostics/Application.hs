@@ -59,8 +59,8 @@ data SyntaxRewriteFailure
   | RewriteStackExhausted
   | DeclarationAdmissionFailure InterpretingError
   | InvalidDependentDeclarationModifiers
-      [Either DeclarationModifier ValuePresentation]
-      [Either DeclarationModifier ValuePresentation]
+      (Either [DeclarationModifier] ValuePresentation)
+      (Either [DeclarationModifier] ValuePresentation)
   | ScopedSourceOpenFailed Expression InterpretingError
   | RejectedSyntaxCandidates [DatraError CandidateRejectionReport]
   deriving (Eq, Show)

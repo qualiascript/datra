@@ -7,9 +7,9 @@ module SyntaxRewriting
   , rewriteStandaloneSyntax
   , rewriteResourceSyntaxLocated
   ) where
+import Control.Monad (foldM)
 import Data.Bifunctor qualified as Bifunctor
 import Data.List (nub)
-import Data.List.NonEmpty (NonEmpty (..))
 import DatraLanguage.AST
 import DatraLanguage.DependentDeclaration
   ( dependentDeclaration
@@ -25,21 +25,27 @@ import DatraLanguage.Diagnostics
   )
 import DatraTypes
   ( Decision (..)
+  , DeclarationCanonicalWitness (..)
+  , DeclarationSourceWitness (..)
   , FunctionFailure (NoApplicableFunctionAlternative)
   , InterpretedValue
   , InterpretingError (..)
+  , PreparedDependentDeclaration (..)
   , SyntaxCategory (BlockAST, DeclarationAST)
   , ValuePresentation (DeclarationPresentation)
   , argumentSchemaBindings
   , argumentSchemaFromValue
+  , canonicalTemplateText
   , decideValueSubfederation
   , declarationExpressionTypeValue
+  , interpretedCanonicalValueWitness
   , interpretedDatraType
   , interpretedDeclarationExpression
   , interpretedValuePresentation
   , optionalUnderlying
   , stripOuterIdentifierType
   , syntaxCategoryTypeValue
+  , withValuePresentation
   )
 import DatraTypes.Scope
   ( DeclarationOccurrence, Scope, scopedDeclarationOccurrence )
@@ -161,7 +167,7 @@ runStructuralCandidates evaluate sourceSpan environment source =
       , stackObserve = observeSemantic
       , stackDecideCandidate = decideCandidate
       , stackFinalizeOrdinary = finalizeOrdinary
-      , stackDeclarationEffects = declarationEffectsForResult evaluate
+      , stackDeclarationEffects = const declarationEffectsForResult
       , stackOpenScopedSource = openFinalizedScopedSource (observeSyntaxExpression evaluate)
       , stackAdmitDeclarations = admitRewrittenDeclarations evaluate
       , stackAdmitCandidate = admitCandidateBlockCaptures evaluate
@@ -328,74 +334,71 @@ openFinalizedScopedSource evaluate environment destination result =
       SemanticRequiresInvocation -> evaluate environment source
 
 declarationEffectsForResult
-  :: SyntaxEvaluator
-  -> Scope
-  -> DeclarationOccurrence
+  :: DeclarationOccurrence
   -> RewriteResult
   -> [RewriteDeclarationEffect]
-declarationEffectsForResult evaluate environment occurrence result =
+declarationEffectsForResult occurrence result =
   case recognizedDeclaration of
     Nothing -> []
     Just declaration ->
       case invalidDependentDeclarationModifiers declaration of
         Nothing -> [DeclarationPublished (DeclarationPublication occurrence declaration)]
         Just (writtenModifiers, canonicalModifiers) ->
-          let (writtenPresentations, canonicalPresentations) =
-                modifierPresentations evaluate environment
-                  (rewriteResultExpression result)
-                  writtenModifiers canonicalModifiers
-          in [DeclarationInvalidModifiers writtenPresentations canonicalPresentations]
+          let (writtenDisplay, canonicalDisplay) =
+                modifierPresentations observedValue writtenModifiers canonicalModifiers
+          in [DeclarationInvalidModifiers writtenDisplay canonicalDisplay]
   where
+    observedValue = case rewriteResultObservation result of
+      SemanticProved value -> Just value
+      _ -> Nothing
     recognizedDeclaration =
       case dependentDeclaration (rewriteResultExpression result) of
         Just declaration -> Just declaration
-        Nothing -> case rewriteResultObservation result of
-          SemanticProved value -> interpretedDeclarationExpression value
-          _ -> Nothing
+        Nothing -> observedValue >>= interpretedDeclarationExpression
 
 modifierPresentations
-  :: SyntaxEvaluator
-  -> Scope
-  -> Expression
+  :: Maybe InterpretedValue
   -> [DeclarationModifier]
   -> [DeclarationModifier]
-  -> ([Either DeclarationModifier ValuePresentation], [Either DeclarationModifier ValuePresentation])
-modifierPresentations evaluate environment expression writtenModifiers canonicalModifiers =
-  (writtenDisplay, canonicalDisplay)
+  -> (Either [DeclarationModifier] ValuePresentation, Either [DeclarationModifier] ValuePresentation)
+modifierPresentations observed writtenModifiers canonicalModifiers =
+  case observed >>= unwindModifierWitnesses writtenModifiers of
+    Just (branchesByModifier, baseValue)
+      | Just writtenPresentation <- observed >>= interpretedValuePresentation
+      , Just canonicalPresentation <-
+          foldCanonicalPresentation branchesByModifier baseValue canonicalModifiers ->
+          (Right writtenPresentation, Right canonicalPresentation)
+    _ -> (Left writtenModifiers, Left canonicalModifiers)
   where
-    callables = spineCallables expression
-    spineCallables (SyntaxBoundary inner) = spineCallables inner
-    spineCallables (FunctionApplication fn arg) = Left fn : spineCallables arg
-    spineCallables (DeclarationBranchApplication ref [arg]) = Right ref : spineCallables arg
-    spineCallables _ = []
-    observed =
-      if length callables == length writtenModifiers
-        then map observePresentation callables
-        else replicate (length writtenModifiers) Nothing
-    observePresentation (Left fn) = case observeSyntaxExpression evaluate environment fn of
-      Right value -> interpretedValuePresentation value
-      Left _ -> Nothing
-    observePresentation (Right ref) =
-      case observeSyntaxExpression evaluate environment (DeclarationBranchExpression ref) of
-        Right value
-          | Just presentation <- interpretedValuePresentation value -> Just presentation
-        _ -> prefixTemplatePresentation (declarationReferenceHead ref)
-    prefixTemplatePresentation
-      (IdentifierExpressionBody (StringTemplate (StringTemplateInterpolation (AsciiStringLiteral prefix) :| [_]))) =
-        case words prefix of
-          [word] -> Just (DeclarationPresentation (SimpleIdentifierString word))
-          _ -> Nothing
-    prefixTemplatePresentation _ = Nothing
-    presentationsByModifier =
-      [ (modifier, presentation)
-      | (modifier, Just presentation) <- zip writtenModifiers observed
-      ]
-    writtenDisplay = zipWith
-      (\modifier presentation -> maybe (Left modifier) Right presentation)
-      writtenModifiers observed
-    canonicalDisplay = map
-      (\modifier -> maybe (Left modifier) Right (lookup modifier presentationsByModifier))
-      canonicalModifiers
+    unwindModifierWitnesses [] value = do
+      baseDeclaration <- interpretedDeclarationExpression value
+      if null (dependentDeclarationModifierApplications baseDeclaration)
+        then Just ([], value)
+        else Nothing
+    unwindModifierWitnesses (modifier : remainingModifiers) value = do
+      witness <- interpretedCanonicalValueWitness value
+      case canonicalWitnessSource witness of
+        DeclarationSourceWitness _ branch [innerValue] -> do
+          innerDeclaration <- interpretedDeclarationExpression innerValue
+          if reverse (dependentDeclarationModifierApplications innerDeclaration) == remainingModifiers
+            then do
+              (restBranches, baseValue) <- unwindModifierWitnesses remainingModifiers innerValue
+              pure ((modifier, branch) : restBranches, baseValue)
+            else Nothing
+        _ -> Nothing
+
+    foldCanonicalPresentation branchesByModifier baseValue modifiers = do
+      folded <- foldM applyStep baseValue (reverse modifiers)
+      interpretedValuePresentation folded
+      where
+        applyStep currentValue modifier = do
+          branch <- lookup modifier branchesByModifier
+          rendered <- either (const Nothing) Just
+            (canonicalTemplateText (preparedDeclarationTemplate branch) [currentValue])
+          pure
+            (withValuePresentation
+              (DeclarationPresentation (SimpleIdentifierString rendered))
+              baseValue)
 
 admitCandidateBlockCaptures
   :: SyntaxEvaluator

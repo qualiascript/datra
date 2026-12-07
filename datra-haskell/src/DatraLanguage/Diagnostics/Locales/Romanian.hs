@@ -12,6 +12,7 @@ module DatraLanguage.Diagnostics.Locales.Romanian
   , romanianOrdinal
   ) where
 
+import Data.List (intercalate)
 import DatraLanguage.Diagnostics
   ( LocalizedMessage (..)
   , renderDatraErrorWith
@@ -140,17 +141,18 @@ localizeSyntaxRewriteFailure failure = case failure of
   DeclarationAdmissionFailure reason -> localizeInterpretingError reason
   InvalidDependentDeclarationModifiers written correct ->
     LocalizedMessage "modificatorii declarației sunt nevalizi"
-      [ "modificatori scriși: " <> unwords (map renderModifier written)
-      , "modificatori corecți: " <> unwords (map renderModifier correct)
+      [ "scris: " <> renderForm written
+      , "așteptat: " <> renderForm correct
       ]
     where
-      renderModifier (Right (DeclarationPresentation name)) =
+      renderForm (Right (DeclarationPresentation name)) =
         simpleIdentifierStringText name
-      renderModifier (Right (ASTPresentation expressionValue)) =
+      renderForm (Right (ASTPresentation expressionValue)) =
         renderSourceExpression expressionValue
-      renderModifier (Left DeclarationLet) = "modificator de bloc"
-      renderModifier (Left DeclarationDef) = "modificator protejat"
-      renderModifier (Left DeclarationRule) = "modificator transparent"
+      renderForm (Left modifiers) = intercalate ", " (map renderRole modifiers)
+      renderRole DeclarationLet = "de bloc"
+      renderRole DeclarationDef = "protejat"
+      renderRole DeclarationRule = "transparent"
   ScopedSourceOpenFailed expressionValue sourceFailure ->
     let nested = localizeInterpretingError sourceFailure
     in LocalizedMessage "sursa domeniului nu a putut fi deschisă"

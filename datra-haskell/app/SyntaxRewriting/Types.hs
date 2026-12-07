@@ -309,8 +309,8 @@ data RewriteDeclarationEffect
   = DeclarationPublished DeclarationPublication
   | DeclarationPublicationBlocked BlockedDeclarationPublication
   | DeclarationInvalidModifiers
-      [Either DeclarationModifier ValuePresentation]
-      [Either DeclarationModifier ValuePresentation]
+      (Either [DeclarationModifier] ValuePresentation)
+      (Either [DeclarationModifier] ValuePresentation)
 
 data RewriteResult = RewriteResult
   { rewriteResultExpression :: Expression

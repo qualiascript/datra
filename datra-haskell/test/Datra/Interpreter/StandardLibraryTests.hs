@@ -20,8 +20,8 @@ import DatraTypes
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit (assertFailure, testCase)
 
-modifierName :: String -> Either a ValuePresentation
-modifierName = Right . DeclarationPresentation . SimpleIdentifierString
+canonicalForm :: String -> Either a ValuePresentation
+canonicalForm = Right . DeclarationPresentation . SimpleIdentifierString
 
 standardLibraryTests :: TestTree
 standardLibraryTests =
@@ -61,38 +61,38 @@ standardLibraryTests =
             "begin rule let x := 7; yield x"
             (SourceParseFailure (SyntaxRewriteParseFailure
               (InvalidDependentDeclarationModifiers
-                [modifierName "rule", modifierName "let"]
-                [modifierName "let", modifierName "rule"])))
+                (canonicalForm "rule let x := 7")
+                (canonicalForm "let rule x := 7"))))
         , programFailureCase "duplicate modifiers share the same diagnostic"
             "begin rule rule x := 7; yield x"
             (SourceParseFailure (SyntaxRewriteParseFailure
               (InvalidDependentDeclarationModifiers
-                [modifierName "rule", modifierName "rule"]
-                [modifierName "rule"])))
+                (canonicalForm "rule rule x := 7")
+                (canonicalForm "rule x := 7"))))
         , programFailureCase "def before let reports the canonical correction"
             "begin def let x := 7; yield x"
             (SourceParseFailure (SyntaxRewriteParseFailure
               (InvalidDependentDeclarationModifiers
-                [modifierName "def", modifierName "let"]
-                [modifierName "let", modifierName "def"])))
+                (canonicalForm "def let x := 7")
+                (canonicalForm "let def x := 7"))))
         , programFailureCase "rule before def reports the canonical correction"
             "begin rule def x := 7; yield x"
             (SourceParseFailure (SyntaxRewriteParseFailure
               (InvalidDependentDeclarationModifiers
-                [modifierName "rule", modifierName "def"]
-                [modifierName "def", modifierName "rule"])))
+                (canonicalForm "rule def x := 7")
+                (canonicalForm "def rule x := 7"))))
         , programFailureCase "late def reports the full canonical correction"
             "begin let rule def x := 7; yield x"
             (SourceParseFailure (SyntaxRewriteParseFailure
               (InvalidDependentDeclarationModifiers
-                [modifierName "let", modifierName "rule", modifierName "def"]
-                [modifierName "let", modifierName "def", modifierName "rule"])))
+                (canonicalForm "let rule def x := 7")
+                (canonicalForm "let def rule x := 7"))))
         , programFailureCase "duplicate def uses the unified diagnostic"
             "begin def def x := 7; yield x"
             (SourceParseFailure (SyntaxRewriteParseFailure
               (InvalidDependentDeclarationModifiers
-                [modifierName "def", modifierName "def"]
-                [modifierName "def"])))
+                (canonicalForm "def def x := 7")
+                (canonicalForm "def x := 7"))))
         ]
     , testGroup "private syntax categories"
         [ programFailureCase "AST is no longer implicitly available"

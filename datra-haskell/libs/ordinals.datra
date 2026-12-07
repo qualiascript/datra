@@ -1,19 +1,17 @@
-Std@(
-  begin
-    Ordinals := Std@(begin
+Std.(
+  yield Ordinals := begin
 
-      OrdValue := Std.Ordinal | Std.Nat
+    OrdValue := Ordinal | Nat
 
-      sum := {x? : OrdValue; y? : OrdValue} -> OrdValue Std.Datra.ordinal.sum
-      prod := {x? : OrdValue; y? : OrdValue} -> OrdValue Std.Datra.ordinal.prod
-      minus := {x? : OrdValue; y? : OrdValue} -> OrdValue Std.Datra.ordinal.minus
-      exp := {x? : OrdValue; power? : Std.Nat} -> OrdValue Std.Datra.ordinal.exp
+    sum := {x? : OrdValue; y? : OrdValue} -> OrdValue Datra.ordinal.sum
+    prod := {x? : OrdValue; y? : OrdValue} -> OrdValue Datra.ordinal.prod
+    minus := {x? : OrdValue; y? : OrdValue} -> OrdValue Datra.ordinal.minus
+    exp := {x? : OrdValue; power? : Nat} -> OrdValue Datra.ordinal.exp
 
-      lt := {x? : OrdValue; y? : OrdValue} -> Std.Bool Std.Datra.ordinal.lt
-      lte := {x? : OrdValue; y? : OrdValue} -> Std.Bool Std.Datra.ordinal.lte
-      gt := {x? : OrdValue; y? : OrdValue} -> Std.Bool Std.Datra.ordinal.gt
-      gte := {x? : OrdValue; y? : OrdValue} -> Std.Bool Std.Datra.ordinal.gte
+    lt := {x? : OrdValue; y? : OrdValue} -> Bool Datra.ordinal.lt
+    lte := {x? : OrdValue; y? : OrdValue} -> Bool Datra.ordinal.lte
+    gt := {x? : OrdValue; y? : OrdValue} -> Bool Datra.ordinal.gt
+    gte := {x? : OrdValue; y? : OrdValue} -> Bool Datra.ordinal.gte
 
-    yield this)
-  yield this
+  yield public this
 )
