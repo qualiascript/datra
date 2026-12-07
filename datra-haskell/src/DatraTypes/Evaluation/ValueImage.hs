@@ -38,7 +38,7 @@ import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
-import DatraLanguage.AST (Expression)
+import DatraLanguage.AST (Expression, SimpleIdentifierString (..))
 import DatraOrdinal (finiteOrdinal, naturalAtOrdinal, naturalsBelow)
 import Evaluation.Arguments
   ( argumentativeMapMembers
@@ -122,11 +122,12 @@ projectDeclarationSourceName witness =
     (sourceWitnessValues witness)
 
 makeDeclarationCanonicalEvidence
-  :: DeclarationNameEvidence
+  :: DeclarationOccurrence
+  -> DeclarationNameEvidence
   -> DeclarationValueImage
   -> (DeclarationSourceWitness -> Either InterpretingError InterpretedValue)
   -> DeclarationCanonicalEvidence
-makeDeclarationCanonicalEvidence nameEvidence valueImage evaluateWitness =
+makeDeclarationCanonicalEvidence occurrence nameEvidence valueImage evaluateWitness =
   DeclarationCanonicalEvidence
     { canonicalNameEvidence = nameEvidence
     , canonicalValueImage = valueImage
@@ -146,7 +147,12 @@ makeDeclarationCanonicalEvidence nameEvidence valueImage evaluateWitness =
       selected <- declarationNameSelector nameEvidence name
       case selected of
         Nothing -> Right DecisionRefuted
-        Just witness -> DecisionProved <$> evaluateWitness witness
+        Just witness -> do
+          payload <- evaluateWitness witness
+          pure (DecisionProved
+            (withCanonicalValueWitness
+              (DeclarationCanonicalWitness occurrence witness (SimpleIdentifierString name))
+              payload))
 
 -- | Project a proved @val@ declaration's canonical evidence into the general
 -- 'FunctionInverseEvidence' interface for composition inside other @val@s.
@@ -748,8 +754,13 @@ unwrapSlotValues :: [PreparedDependentSlot] -> [InterpretedValue] -> [Interprete
 unwrapSlotValues = zipWith unwrapOne
   where
     unwrapOne slot value = case preparedDependentSlotName slot of
-      Just _ -> snd (suppliedArgumentValue value)
-      Nothing -> value
+      Just _ -> unwrapSpecified (snd (suppliedArgumentValue value))
+      Nothing -> unwrapSpecified value
+    unwrapSpecified value = case interpretedForm value of
+      SpecificationForm spec -> unwrapSpecified (evaluatedSpecificationSourceValue spec)
+      FederationSpecificationForm src _ _ -> unwrapSpecified src
+      ArgumentativeMapForm [single] _ -> unwrapSpecified single
+      _ -> value
 
 packSlotInputs
   :: [InterpretedValue]

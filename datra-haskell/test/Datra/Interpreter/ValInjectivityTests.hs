@@ -458,6 +458,84 @@ valInjectivityTests =
                   []))
             assertEqual "consistent def shadowing succeeds" (Just 5) (interpretedInteger val)
             assertEqual "shadowing val retains canonical presentation" "step 4" (renderInterpretedValue val)
+        , testCase "multi-alternative and primitive range vals round-trip witnesses and refute out-of-image probes" $ do
+            base <- stdlibFreeScope
+            valFamily <- expectBlock base
+              [ valHead
+                  (IdentifierExpressionBody
+                    (EitherType
+                      (tplExpr [tLit "pos ", tUnnamed (ValuedIntegerRangeUpwards 1)])
+                      (tplExpr [tLit "neg ", tUnnamed (ValuedIntegerRangeDownwards (-1))])))
+                  (ref "it")
+              , valTemplate [tLit "span ", tCap "a" NaturalType, tLit " to ", tCap "b" NaturalType]
+                  (SuperEllipsisRange (ref "a") (ref "b"))
+              ]
+              (ref "this")
+            rangeVal <- expectBlock base [] (SuperEllipsisRange (nat 1) (nat 5))
+            group <- either (fail . show) pure (dependentDeclarationsForValue valFamily)
+            case group of
+              AdmittedDeclarations [(_, signEv), (_, spanEv)] -> do
+                signCanon <- maybe (assertFailure "missing sign canonical evidence")
+                  (either (fail . show) pure) (declarationCanonicalEvidence signEv)
+                spanCanon <- maybe (assertFailure "missing span canonical evidence")
+                  (either (fail . show) pure) (declarationCanonicalEvidence spanEv)
+                assertEqual "present 4 selects pos branch"
+                  (Right (DecisionProved "pos 4"))
+                  (canonicalPresentValue signCanon (integerValue 4))
+                assertEqual "present -3 selects neg branch"
+                  (Right (DecisionProved "neg -3"))
+                  (canonicalPresentValue signCanon (integerValue (-3)))
+                assertEqual "present 0 is refuted across both branches"
+                  (Right DecisionRefuted)
+                  (canonicalPresentValue signCanon (integerValue 0))
+                case canonicalRecoverValue signCanon "neg -3" of
+                  Right (DecisionProved recovered) -> do
+                    assertEqual "recover neg -3 renders canonically" "neg -3" (renderInterpretedValue recovered)
+                    assertEqual "present(recover(neg -3)) round-trips to neg -3"
+                      (Right (DecisionProved "neg -3"))
+                      (canonicalPresentValue signCanon recovered)
+                  Right DecisionRefuted -> assertFailure "unexpected refutation for neg -3"
+                  Right DecisionUndecidable -> assertFailure "unexpected undecidable for neg -3"
+                  Left err -> assertFailure ("unexpected error for neg -3: " <> show err)
+                case canonicalRecoverValue signCanon "pos 0" of
+                  Right DecisionRefuted -> pure ()
+                  Right DecisionUndecidable -> assertFailure "expected refutation for pos 0, got undecidable"
+                  Right (DecisionProved v) ->
+                    assertFailure ("expected refutation for pos 0, got value: " <> renderInterpretedValue v)
+                  Left err -> assertFailure ("expected refutation for pos 0, got error: " <> show err)
+                assertEqual "present (1 ... 5) recovers span 1 to 5"
+                  (Right (DecisionProved "span 1 to 5"))
+                  (canonicalPresentValue spanCanon rangeVal)
+                assertEqual "present 42 is refuted by span"
+                  (Right DecisionRefuted)
+                  (canonicalPresentValue spanCanon (integerValue 42))
+              _ -> assertFailure "expected admitted declarations in this"
+        , testCase "retained export val evaluates and presents in its defining lexical scope under caller shadowing" $ do
+            base <- stdlibFreeScope
+            provider <- expectBlock base
+              [ declLit "offset" (nat 10)
+              , valTemplate [tLit "shifted ", tCap "x" IntegerType] (Addition (ref "x") (ref "offset"))
+              ]
+              (ref "this")
+            let callerBase = extendDependentDeclarations
+                  [ evaluatedDependentDeclaration "provider" provider ]
+                  base
+            selected <- expectBlock callerBase
+              [ declLit "offset" (nat 999) ]
+              (ScopedExpression (ref "provider") (ref "shifted 4"))
+            assertEqual "retained export uses defining offset 10, not caller offset 999"
+              (Just 14) (interpretedInteger selected)
+            assertEqual "retained export keeps canonical presentation"
+              "shifted 4" (renderInterpretedValue selected)
+            group <- either (fail . show) pure (dependentDeclarationsForValue provider)
+            case group of
+              AdmittedDeclarations [_, (_, shiftedEv)] -> do
+                shiftedCanon <- maybe (assertFailure "missing shifted canonical evidence")
+                  (either (fail . show) pure) (declarationCanonicalEvidence shiftedEv)
+                assertEqual "present 14 recovers shifted 4 using defining offset 10"
+                  (Right (DecisionProved "shifted 4"))
+                  (canonicalPresentValue shiftedCanon (integerValue 14))
+              _ -> assertFailure "expected admitted declarations in provider"
         ]
     ]
 

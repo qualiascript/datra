@@ -115,7 +115,7 @@ prepareDeclarationCanonicalEvidence evaluateStaticInScope evaluateWitness scoped
   valueImage <- case combined of
     Right proved -> Right proved
     Left (providers, decision) -> requireProvedValueImage providers decision
-  pure (makeDeclarationCanonicalEvidence nameEvidence valueImage evaluateWitness)
+  pure (makeDeclarationCanonicalEvidence occurrence nameEvidence valueImage evaluateWitness)
 
 proveBranch
   :: DeclarationOccurrence
