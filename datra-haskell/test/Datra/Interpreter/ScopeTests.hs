@@ -163,9 +163,9 @@ scopeTests =
             case interpretedFunction value of
               Nothing -> assertFailure "expected _this to evaluate to a function"
               Just fn -> do
-                assertEqual "exact valued-natural domain" (Right True)
+                assertBool "exact valued-natural domain"
                   (valuesProveEqual (functionDomain fn) expectedDomain)
-                assertEqual "codomain is Any" (Right True)
+                assertBool "codomain is Any"
                   (valuesProveEqual (functionCodomain fn) anyTypeValue)
         , programCase "it skips scopes which introduce no it binding"
             ( "outer := (Nat -> Nat do\n"
@@ -190,9 +190,9 @@ scopeTests =
             case interpretedFunction value of
               Nothing -> assertFailure "expected _it to evaluate to a function"
               Just fn -> do
-                assertEqual "exact valued-natural domain" (Right True)
+                assertBool "exact valued-natural domain"
                   (valuesProveEqual (functionDomain fn) expectedDomain)
-                assertEqual "codomain is Any" (Right True)
+                assertBool "codomain is Any"
                   (valuesProveEqual (functionCodomain fn) anyTypeValue)
         , programCase "closure-local _inner_this cannot collide with source"
             ( "yield begin _inner_this := 23; value := 4; "
