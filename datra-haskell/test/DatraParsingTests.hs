@@ -30,7 +30,7 @@ import DatraLanguage.AST
 import DatraLanguage.Pretty (renderExpression)
 import DatraLanguage.DependentDeclaration
   ( DeclarationModifier (..)
-  , applyDeclarationModifier
+  , addDeclarationModifier
   , dependentDeclaration
   , dependentDeclarationBranches
   , dependentDeclarationBranchHead
@@ -2845,7 +2845,7 @@ testStringTemplate parts =
 
 modified :: DeclarationModifier -> Expression -> Expression
 modified modifier expressionValue =
-  case applyDeclarationModifier modifier expressionValue of
+  case DeclarationExpression . addDeclarationModifier modifier <$> dependentDeclaration expressionValue of
     Just result -> result
     Nothing -> error "test declaration modifier is invalid"
 

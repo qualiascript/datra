@@ -120,8 +120,9 @@ import DatraTypes.Scope
   ( DeclarationLayerIdentity (ContextualDeclarationLayer)
   , DeclarationGroup (..)
   , OpenedDeclarationProvider (..)
-  , Scope
+  , Scope (scopeDependentDeclarationLayers)
   , declarationGroupMembers
+  , dependentDeclarationLayerMembers
   , DependentDeclarationBinding (..)
   , DependentDeclarationImplementation (..)
   , scopedDeclarationBinding
@@ -1187,13 +1188,15 @@ executeScopeLayersIn
   -> Either InterpretingError InterpretedValue
 executeScopeLayersIn initialScope layers expression = go initialScope layers
   where
+    closedInputs = concatMap dependentDeclarationLayerMembers
+      (scopeDependentDeclarationLayers initialScope)
     go scope [] = evaluateExpressionInScope scope expression
     go scope [declarations] = blockExecutionValue <$>
       executeExpressionBlock scope []
-        (EvaluatedExpressionBlock (makeExpressionBlock [] declarations expression) [] [])
+        (EvaluatedExpressionBlock (makeExpressionBlock [] declarations expression) closedInputs [])
     go scope (declarations : remaining) = do
       result <- executeExpressionBlock scope []
-        (EvaluatedExpressionBlock (makeExpressionBlock [] declarations (EllipsisNatural 0)) [] [])
+        (EvaluatedExpressionBlock (makeExpressionBlock [] declarations (EllipsisNatural 0)) closedInputs [])
       go (blockExecutionCompletedScope result) remaining
 
 scopeProtectionTests :: TestTree

@@ -12,6 +12,7 @@ module DatraLanguage.AST
   , dependentDeclarationIsLet
   , dependentDeclarationIsDefinition
   , dependentDeclarationIsRule
+  , canonicalDeclarationModifierApplications
   , dependentDeclarationIsValid
   , traverseDependentDeclaration
   , mapDependentDeclaration
@@ -179,14 +180,19 @@ traverseIdentifierExpressionInterpolations visit
         AsciiStringLiteral {} -> pure interpolation
         capture -> StringTemplateInterpolation <$> visit capture
 
+canonicalDeclarationModifierApplications
+  :: [DeclarationModifier]
+  -> [DeclarationModifier]
+canonicalDeclarationModifierApplications applications = filter (`elem` applications)
+  [DeclarationRule, DeclarationDef, DeclarationLet]
+
 dependentDeclarationIsValid
   :: DependentDeclaration head implementation
   -> Bool
-dependentDeclarationIsValid declaration = applications == canonical
+dependentDeclarationIsValid declaration =
+  applications == canonicalDeclarationModifierApplications applications
   where
     applications = dependentDeclarationModifierApplications declaration
-    canonical = filter (`elem` applications)
-      [DeclarationRule, DeclarationDef, DeclarationLet]
 
 -- | A lexical declaration head and the ordinal of its selected alternative.
 -- The head is reference metadata, not an expression to evaluate.

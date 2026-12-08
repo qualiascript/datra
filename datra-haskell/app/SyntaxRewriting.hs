@@ -34,7 +34,7 @@ import DatraTypes
   , InterpretedValue
   , InterpretingError (..)
   , PreparedDependentDeclaration (..)
-  , SyntaxCategory (BlockAST, DeclarationAST)
+  , SyntaxCategory (BlockAST)
   , ValuePresentation (DeclarationPresentation)
   , argumentSchemaBindings
   , argumentSchemaFromValue
@@ -45,6 +45,7 @@ import DatraTypes
   , interpretedDatraType
   , interpretedDeclarationExpression
   , interpretedValuePresentation
+  , isDeclarationExpressionTarget
   , optionalUnderlying
   , simpleIdentifierTypeValue
   , stripOuterIdentifierType
@@ -426,14 +427,8 @@ isBlockCaptureTarget value =
   interpretedDatraType (unwrapCaptureTarget value)
     == interpretedDatraType (syntaxCategoryTypeValue BlockAST)
 
-isDeclarationExpressionCaptureTarget :: InterpretedValue -> Bool
-isDeclarationExpressionCaptureTarget value =
-  let targetType = interpretedDatraType (unwrapCaptureTarget value)
-  in targetType == interpretedDatraType declarationExpressionTypeValue
-      || targetType == interpretedDatraType (syntaxCategoryTypeValue DeclarationAST)
-
 forwardsCapturePublications :: Maybe InterpretedValue -> Bool
-forwardsCapturePublications = maybe True (not . isDeclarationExpressionCaptureTarget)
+forwardsCapturePublications = maybe True (not . isDeclarationExpressionTarget)
 
 admitCandidateBlockCaptures
   :: SyntaxEvaluator
@@ -493,9 +488,7 @@ admitRewrittenDeclarations evaluate environment effects =
         captured = scopedDependentDeclarationFamilyScope owner
         isDeclarationType index expression = case observeSyntaxTarget evaluate captured captured index expression of
           Right value ->
-            let valueType = interpretedDatraType value
-            in valueType == interpretedDatraType (syntaxCategoryTypeValue DeclarationAST)
-                || valueType == interpretedDatraType declarationExpressionTypeValue
+            interpretedDatraType value == interpretedDatraType declarationExpressionTypeValue
           Left _ -> False
 
 syntaxRejectionFailure :: [CandidateRejection] -> SyntaxRewriteFailure

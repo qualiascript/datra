@@ -55,12 +55,13 @@ import DatraTypes
   , InterpretedValue
   , InterpretingError (..)
   , NameOverlap (..)
-  , SyntaxCategory (BlockAST, DeclarationAST)
+  , SyntaxCategory (BlockAST)
   , ValuePresentation (DeclarationPresentation)
   , anyTypeValue
   , asciiStringValue
   , canonicalValueText
   , decideValueSubfederation
+  , declarationExpressionTypeValue
   , interpretedExpressionBlock
   , moduleEvaluationIdentity
   , namedAccessValue
@@ -519,7 +520,7 @@ testRewriteAdmissionBlockedPublication = do
       requested = "item_domain"
       transform = "transform"
       scope = extendDependentDeclarations
-        [ evaluatedDependentDeclaration "declaration_type" (syntaxCategoryTypeValue DeclarationAST)
+        [ evaluatedDependentDeclaration "declaration_type" declarationExpressionTypeValue
         , evaluatedDependentDeclaration "range_0_4" range04
         ]
         rootScope
