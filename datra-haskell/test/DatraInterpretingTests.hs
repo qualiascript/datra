@@ -1101,12 +1101,12 @@ testCanonicalTypes = do
     , "begin yield 11"
     , "Nat -> Nat"
     , "Nat | (Nat -> Nat)"
-    , "datra.Expr"
-    , "datra.DependentArgument"
-    , "datra.DependentDeclaration"
-    , "datra.Block"
-    , "datra.FunctionBody"
-    , "(Nat; datra.Expr)"
+    , "Datra.Expr"
+    , "Datra.Argument"
+    , "Datra.DeclarationExpression"
+    , "Datra.Block"
+    , "Datra.FunctionBody"
+    , "(Nat; Datra.Expr)"
     , "NatRange"
     , "IntRange"
     , "NatValRange"
@@ -2388,9 +2388,9 @@ testDependentDeclarations = do
       ])
     "{_x : Int := 1; _y : Int := 2}"
   expectProgram
-    "dependent val with proved implementation image renders canonical phrase"
+    "dependent canonical declaration with proved implementation image renders canonical phrase"
     (unlines
-      [ "val `pair %(_x : Int) with %(_y : Int)` := it"
+      [ "`pair %(_x : Int) with %(_y : Int)` := it"
       , "yield pair 1 with 2"
       ])
     "pair 1 with 2"
@@ -2404,7 +2404,7 @@ testDependentDeclarations = do
   expectProgram
     "an unused structural declaration admits an unrelated result"
     (unlines
-      [ "`operand %(_x : datra._Expr)` := missing"
+      [ "`operand %(_x : Datra.Expr)` := missing"
       , "yield 1"
       ])
     "1"

@@ -247,10 +247,10 @@ sourceExpression context expression =
                ]
         )
     sourceDeclaration declaration =
-        source 0 (identifierHeadValue
-            (dependentDeclarationHead declaration))
+        declarationHeadSource (dependentDeclarationHead declaration)
           <> spaced AST.AssignmentOperator
           <> assignedValue (dependentDeclarationImplementation declaration)
+    declarationHeadSource (IdentifierExpressionBody body) = scopeSelectorSource body
     argumentMembers = intercalate (spaced AST.SequentialOperator) . map (source 0)
 
     op = sourceOperatorSpelling

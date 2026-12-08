@@ -174,7 +174,7 @@ testTree =
 
 testDependentDeclarationBranchOperations :: IO ()
 testDependentDeclarationBranchOperations = do
-  let expressionCapture = ref "_Expr"
+  let expressionCapture = ref "Expr"
       namedCapture = DependentArgument
         (literalIdentifierExpression (SimpleIdentifierString "item"))
         (Just expressionCapture)
@@ -304,30 +304,30 @@ testLiteralTemplateParsing :: IO ()
 testLiteralTemplateParsing = do
   assertTemplateParsed
     "literal-template sequences lower to string-federation branches"
-    "`do %_Block? yield %_Expr`"
+    "`do %Block? yield %Expr`"
     (identifierTemplate
-      [ [literal "do", space, capture "_Block", space,
-          literal "yield", space, capture "_Expr"]
-      , [literal "do", space, literal "yield", space, capture "_Expr"]
+      [ [literal "do", space, capture "Block", space,
+          literal "yield", space, capture "Expr"]
+      , [literal "do", space, literal "yield", space, capture "Expr"]
       ])
   assertTemplateParsed
     "literal-template alternatives reuse the ordinary string federation"
-    "`verify %_Expr | hard %_Expr`"
+    "`verify %Expr | hard %Expr`"
     (identifierTemplate
-      [ [literal "verify", space, capture "_Expr"]
-      , [literal "hard", space, capture "_Expr"]
+      [ [literal "verify", space, capture "Expr"]
+      , [literal "hard", space, capture "Expr"]
       ])
   assertTemplateParsed
     "literal-template groups preserve exact spaces in every branch"
-    "`if %Bool then %_Expr (else %(_fallback : _Expr))?`"
+    "`if %Bool then %Expr (else %(_fallback : Expr))?`"
     (identifierTemplate
       [ [ literal "if", space, capture "Bool", space, literal "then"
-        , space, capture "_Expr", space, literal "else", space
+        , space, capture "Expr", space, literal "else", space
         , StringTemplateInterpolation
-            (AST.dependentArgumentType "_fallback" (ref "_Expr"))
+            (AST.dependentArgumentType "_fallback" (ref "Expr"))
         ]
       , [ literal "if", space, capture "Bool", space, literal "then"
-        , space, capture "_Expr"
+        , space, capture "Expr"
         ]
       ])
   assertTemplateParsed
@@ -361,12 +361,12 @@ testLiteralTemplateDiagnostics :: IO ()
 testLiteralTemplateDiagnostics = do
   assertTemplateFailure MixedTemplateLiteral "`do+yield`"
   mapM_ (assertTemplateFailure InvalidLiteralTemplateSpacing)
-    [ "` do %_Expr`"
-    , "`do  %_Expr`"
-    , "`do\t%_Expr`"
-    , "`do\n%_Expr`"
-    , "`do %_Expr `"
-    , "`do%_Expr`"
+    [ "` do %Expr`"
+    , "`do  %Expr`"
+    , "`do\t%Expr`"
+    , "`do\n%Expr`"
+    , "`do %Expr `"
+    , "`do%Expr`"
     ]
   mapM_ (assertTemplateFailure NullableLiteralTemplate)
     [ "`(whatever)?`"
@@ -557,15 +557,15 @@ testUnresolvedPostfixSyntax = do
     "owner@(phrase)"
     (renderSourceExpression (ProviderQualifiedExpression (ref "owner") (ref "phrase")))
   assertRaw "postfix optional stops before a compact sequence separator"
-    "(_Block?; _Expr -> _FunctionBody)"
+    "(Block?; Expr -> FunctionBody)"
     (FunctionType
-      (AtlasMap [OptionalType (ref "_Block"), ref "_Expr"])
-      (ref "_FunctionBody"))
+      (AtlasMap [OptionalType (ref "Block"), ref "Expr"])
+      (ref "FunctionBody"))
   assertRaw "identifier postfix optional stops before a compact separator"
-    "({$def?; $val?})"
+    "({$def?; $rule?})"
     (ArgumentativeMap
       [ OptionalType (IdentifierExpression (AsciiStringLiteral "def"))
-      , OptionalType (IdentifierExpression (AsciiStringLiteral "val"))
+      , OptionalType (IdentifierExpression (AsciiStringLiteral "rule"))
       ])
   assertBool "horizontal layout does not change exact application syntax"
     ( matches (exact "Nat++") compact
@@ -1020,7 +1020,7 @@ testDependentDeclarationPrecedence = do
         ]
     _ -> assertFailure "dependent declaration did not expose branches"
   where
-    source = "`verify %_Expr | hard %_Expr` := body"
+    source = "`verify %Expr | hard %Expr` := body"
     expected = MapSpecification (ref "body")
       (DependentArgument
         (IdentifierExpressionBody
@@ -1030,7 +1030,7 @@ testDependentDeclarationPrecedence = do
         Nothing)
     sequenceValue literal = testStringTemplate
       [ templateLiteral (literal <> sourceSpace)
-      , StringTemplateInterpolation (ref "_Expr")
+      , StringTemplateInterpolation (ref "Expr")
       ]
     assertSourceExpression label input wanted =
       case parseSourceExpression input of
@@ -1256,10 +1256,10 @@ regressionTests = do
     "{value? : Any} do yield value"
     (appliedBody optionalInput)
   assertParsed "a host function body infers Any after a non-function type"
-    "Nat datra.fun_body"
+    "Nat Datra.fun_body"
     (FunctionApplication (ref "Nat") (datraRef ["fun_body"]))
   assertParsed "a leading host member remains a standalone value"
-    "datra.Any"
+    "Datra.Any"
     (datraRef ["Any"])
   assertParsed "a parenthesized type retains its signature boundary"
     "(Nat) do yield value"
@@ -1298,8 +1298,8 @@ regressionTests = do
     (arrowBody optionalInput
       (Coalization (AtlasMap [ref "Nat", ref "Nat"])))
   categoryHole <- parseSource (unlines
-    [ "(_Expr := Int"
-    , "`take %_Expr` := (Int -> Int) datra.fun_body"
+    [ "(Expr := Int"
+    , "`take %Expr` := (Int -> Int) Datra.fun_body"
     , "take 7"
     , "take Infinity)"
     ])
@@ -1309,9 +1309,9 @@ regressionTests = do
       final == FunctionApplication (ref "take") (ref "Infinity")
     _ -> False
   typedCapture <- parseSource (unlines
-    [ "(Capture := datra.Expr"
+    [ "(Capture := Datra.Expr"
     , "CaptureAlias := Capture"
-    , "`take %CaptureAlias` := (Any -> Any) datra.fun_body"
+    , "`take %CaptureAlias` := (Any -> Any) Datra.fun_body"
     , "take Infinity)"
     ])
   assert "AST capture behavior follows the interpolated value's type" $ case
@@ -1321,10 +1321,10 @@ regressionTests = do
       _ -> False
     _ -> False
   dependentCapture <- parseSource (unlines
-    [ "(_Argument := datra._Argument"
-    , "_Expr := datra.Expr"
-    , "`gate %_Argument bound %_Expr body %Int` :="
-        <> " ((Any; Any; Int) -> Int) datra.test.gate"
+    [ "(Argument := Datra.Argument"
+    , "Expr := Datra.Expr"
+    , "`gate %Argument bound %Expr body %Int` :="
+        <> " ((Any; Any; Int) -> Int) Datra.test.gate"
     , "gate x bound Int body x)"
     ])
   assert "a dependent argument capture is in scope for later typed captures" $ case
@@ -1339,8 +1339,8 @@ regressionTests = do
             (ref "it")
         ]
   contextualCapture <- parseSource (unlines
-    [ "(_Argument := datra._Argument"
-    , "`capture %_Argument` := (Any -> Any) datra.fun_body"
+    [ "(Argument := Datra.Argument"
+    , "`capture %Argument` := (Any -> Any) Datra.fun_body"
     , "capture \"abc%(it)\")"
     ])
   assert "a dependent argument capture does not introduce contextual it" $ case
@@ -1349,8 +1349,8 @@ regressionTests = do
       captured == dependentArgumentTemplate
     _ -> False
   optionalContextualCapture <- parseSource (unlines
-    [ "(_Argument := datra._Argument"
-    , "`capture %_Argument` := (Any -> Any) datra.fun_body"
+    [ "(Argument := Datra.Argument"
+    , "`capture %Argument` := (Any -> Any) Datra.fun_body"
     , "capture \"abc%(it)\"?)"
     ])
   assert "an optional dependent argument capture does not introduce contextual it" $
@@ -1359,10 +1359,10 @@ regressionTests = do
         captured == OptionalType dependentArgumentTemplate
       _ -> False
   dependentForms <- parseSource (unlines
-      [ "(_Argument := datra._Argument"
-      , "_Declaration := datra._Declaration"
-      , "`captureId %_Argument` := (Any -> Any) datra.fun_body"
-      , "`captureDeclaration %_Declaration` := (Any -> Any) datra.fun_body"
+      [ "(Argument := Datra.Argument"
+      , "DeclarationExpression := Datra.DeclarationExpression"
+      , "`captureId %Argument` := (Any -> Any) Datra.fun_body"
+      , "`captureDeclaration %DeclarationExpression` := (Any -> Any) Datra.fun_body"
       , "captureId x"
       , "captureId (x : Int)"
       , "captureDeclaration x := 1"
@@ -1388,11 +1388,11 @@ regressionTests = do
           <> show actual)
   assert "reserved symbols have unique identifier strings"
     Reserved.reservedSymbolIdentifiersAreUnique
-  assertParsed "val requires a declaration capture"
-    "val _it" (FunctionApplication (ref "val") (ref "_it"))
-  assertRejected "the removed external escape is rejected" "~~\"datra.Int\""
-  assertRejected "previous external symbol is rejected" "!~\"datra.Int\""
-  assertRejected "legacy external symbol is rejected" "!^\"datra.Int\""
+  assertParsed "rule requires a declaration capture"
+    "rule _it" (FunctionApplication (ref "rule") (ref "_it"))
+  assertRejected "the removed external escape is rejected" "~~\"Datra.Int\""
+  assertRejected "previous external symbol is rejected" "!~\"Datra.Int\""
+  assertRejected "legacy external symbol is rejected" "!^\"Datra.Int\""
   mapM_ (\name -> assertParsed ("library name is an ordinary identifier: " <> name)
     (name <> " : Nat") (AST.dependentArgumentType name (ref "Nat")))
     ["Nat", "Int", "Str", "IdenStr", "Bool", "true", "false", "nothing"]
@@ -2855,7 +2855,7 @@ generatedDeclaration = DependentDeclaration
   []
 
 datraRef :: [String] -> Expression
-datraRef = foldl scopeAccess (ref "datra")
+datraRef = foldl scopeAccess (ref "Datra")
 
 integer :: Integer -> Expression
 integer value
