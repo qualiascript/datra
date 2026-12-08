@@ -7,22 +7,25 @@ module SyntaxRewriting
   , rewriteStandaloneSyntax
   , rewriteResourceSyntaxLocated
   ) where
+
 import Control.Monad (foldM)
 import Data.Bifunctor qualified as Bifunctor
 import Data.List (nub)
 import DatraLanguage.AST
+import DatraLanguage.Application (decomposeUnresolvedFallback)
 import DatraLanguage.DependentDeclaration
   ( dependentDeclaration
   , invalidDependentDeclarationModifiers
-  )
-import DatraLanguage.Diagnostics.Application
-  ( CandidateRejectionReason (..)
-  , SyntaxRewriteFailure (..)
   )
 import DatraLanguage.Diagnostics
   ( Located (..)
   , SourceSpan
   )
+import DatraLanguage.Diagnostics.Application
+  ( CandidateRejectionReason (..)
+  , SyntaxRewriteFailure (..)
+  )
+import DatraLanguage.Identifier (isPrivateIdentifier)
 import DatraTypes
   ( Decision (..)
   , DeclarationCanonicalWitness (..)
@@ -43,6 +46,7 @@ import DatraTypes
   , interpretedDeclarationExpression
   , interpretedValuePresentation
   , optionalUnderlying
+  , simpleIdentifierTypeValue
   , stripOuterIdentifierType
   , syntaxCategoryTypeValue
   , withValuePresentation
@@ -52,10 +56,11 @@ import DatraTypes.Scope
 import Evaluation.Declaration (DeclarationCapture (..), SyntaxEvaluator (..))
 import Evaluation.Scope
   ( ScopedDependentDeclarationBranch
+  , resolveLocalDeclarationBranch
   , scopeDependentDeclarationBranches
   , scopedDependentDeclarationBranchDeclaration
-  , scopedDependentDeclarationBranchValue
   , scopedDependentDeclarationBranchProvider
+  , scopedDependentDeclarationBranchValue
   , scopedDependentDeclarationFamilyScope
   , scopedDependentDeclarationValue
   )
@@ -66,30 +71,12 @@ import Evaluation.Scope.DependentDeclarations
   , publishedDeclarations
   )
 import StringInterpolation
-  ( DependentSlot (..)
-  , DeclarativeCapture (..)
+  ( DeclarativeCapture (..)
+  , DependentSlot (..)
   , declarationBranchApplication
   , selectedDeclarationBranchApplication
   )
 import StringInterpolation.Matching (MatchedCapture (..))
-import SyntaxRewriting.Types
-  ( BlockedDeclarationPublication (..)
-  , CandidateRejection
-  , CandidateBlocker (..)
-  , CandidateDecision (..)
-  , CandidateObservationRole (..)
-  , CandidateSearchPurpose (..)
-  , CandidateRejectionDetails (..)
-  , candidateTypingExpectedAt
-  , candidateTypingCaptureIsStructural
-  , RewriteResult (..)
-  , RewriteDeclarationEffect (..)
-  , SemanticObservation (..)
-  , SyntaxObservationRequest (..)
-  , MissingDeclaration (..)
-  , SelectedCandidate (..)
-  , StructuralCandidate (..)
-  )
 import SyntaxRewriting.Candidates
   ( enumerateDeclarationStructuralCandidates
   , enumerateOperandStructuralCandidates
@@ -104,15 +91,43 @@ import SyntaxRewriting.Stack
   ( RewriteStackOperations (..)
   , runRewriteStack
   )
+import SyntaxRewriting.Types
+  ( BlockedDeclarationPublication (..)
+  , CandidateDecision (..)
+  , CandidateRejection
+  , CandidateRejectionDetails (..)
+  , CandidateSearchPurpose (..)
+  , CompletedCandidateCapture (..)
+  , MissingDeclaration (..)
+  , OutcomeDeclarations (..)
+  , OutcomeSelection (..)
+  , RewriteDeclarationEffect (..)
+  , RewriteOutcome (..)
+  , SelectedCandidate (..)
+  , SemanticObservation (..)
+  , StructuralCandidate (..)
+  , SyntaxObservationRequest (..)
+  , completedCaptureInputValues
+  , outcomeExactSelection
+  , outcomeHasSelection
+  )
 
-candidateApplication :: CandidateSearchPurpose -> StructuralCandidate -> [RewriteResult] -> Expression
-candidateApplication purpose candidate = apply
-  (scopedDependentDeclarationBranchValue branch) . map rewriteResultExpression
+candidateApplication
+  :: CandidateSearchPurpose
+  -> StructuralCandidate
+  -> [CompletedCandidateCapture]
+  -> Expression
+candidateApplication purpose candidate =
+  apply (scopedDependentDeclarationBranchValue branch)
+    . map (outcomeExpression . completedCaptureOutcome)
   where
     branch = structuralCandidateDeclarationBranch candidate
     apply = case purpose of
-      RewriteQualifiedPhrase provider -> selectedDeclarationBranchApplication (Just (CallerProvider provider))
-      _ -> declarationBranchApplication (EnclosingProvider <$> scopedDependentDeclarationBranchProvider branch)
+      RewriteQualifiedPhrase provider ->
+        selectedDeclarationBranchApplication (Just (CallerProvider provider))
+      _ ->
+        declarationBranchApplication
+          (EnclosingProvider <$> scopedDependentDeclarationBranchProvider branch)
 
 -- | Rewrite one already-delimited expression with the supplied declaration
 -- environment.
@@ -129,10 +144,8 @@ rewriteResourceSyntaxLocated
   -> Scope
   -> Located Expression
   -> Either SyntaxRewriteFailure (Located Expression)
-rewriteResourceSyntaxLocated evaluate scope
-    (Located sourceSpan raw) =
-  Located sourceSpan <$> runRewriteExpression
-    evaluate (Just sourceSpan) scope raw
+rewriteResourceSyntaxLocated evaluate scope (Located sourceSpan raw) =
+  Located sourceSpan <$> runRewriteExpression evaluate (Just sourceSpan) scope raw
 
 runRewriteExpression
   :: SyntaxEvaluator
@@ -141,19 +154,18 @@ runRewriteExpression
   -> Expression
   -> Either SyntaxRewriteFailure Expression
 runRewriteExpression evaluate sourceSpan environment value = do
-  (result, rejections) <- runStructuralCandidates
-    evaluate sourceSpan environment value
-  case (rewriteResultSelection result, rejections) of
-    (Nothing, _ : _) -> Left (syntaxRejectionFailure rejections)
-    _ -> Right (rewriteResultExpression result)
+  (outcome, rejections) <- runStructuralCandidates evaluate sourceSpan environment value
+  case rejections of
+    _ : _ | not (outcomeHasSelection (outcomeSelection outcome)) ->
+      Left (syntaxRejectionFailure rejections)
+    _ -> Right (outcomeExpression outcome)
 
 runStructuralCandidates
   :: SyntaxEvaluator
   -> Maybe SourceSpan
   -> Scope
   -> Expression
-  -> Either SyntaxRewriteFailure
-      (RewriteResult, [CandidateRejection])
+  -> Either SyntaxRewriteFailure (RewriteOutcome, [CandidateRejection])
 runStructuralCandidates evaluate sourceSpan environment source =
   runRewriteStack operations environment source
   where
@@ -161,13 +173,16 @@ runStructuralCandidates evaluate sourceSpan environment source =
       { stackExhausted = RewriteStackExhausted
       , stackEnumerateCandidates = candidatesFor enumerateDeclarationStructuralCandidates
       , stackEnumerateOperandCandidates = candidatesFor enumerateOperandStructuralCandidates
+      , stackDecomposeFallback = decomposeUnresolvedFallback
+      , stackForwardsCapturePublications = forwardsCapturePublications
       , stackPrepareCapture = prepareCapture
       , stackExpectedHole = expectedHole
       , stackCandidateApplication = candidateApplication
       , stackObserve = observeSemantic
+      , stackBindingsFromObservation = bindingsFromObservation
       , stackDecideCandidate = decideCandidate
       , stackFinalizeOrdinary = finalizeOrdinary
-      , stackDeclarationEffects = const declarationEffectsForResult
+      , stackDeclarationEffects = declarationEffectsForOutcome
       , stackOpenScopedSource = openFinalizedScopedSource (observeSyntaxExpression evaluate)
       , stackAdmitDeclarations = admitRewrittenDeclarations evaluate
       , stackAdmitCandidate = admitCandidateBlockCaptures evaluate
@@ -175,40 +190,31 @@ runStructuralCandidates evaluate sourceSpan environment source =
           [] -> ScopedSourceOpenFailed provider
             (FunctionEvaluationFailed NoApplicableFunctionAlternative)
           _ -> syntaxRejectionFailure rejections
-      , stackCandidateRejection = \_ details ->
-          candidateRejectionAt
-            sourceSpan details
+      , stackCandidateRejection = candidateRejectionAt sourceSpan
       }
-    finalizeOrdinary selectedContext expressionValue observation = case expressionValue of
-      FunctionApplication _ Skip -> Left AmbiguousBareSkipApplication
-      _ -> Right RewriteResult
-        { rewriteResultExpression = expressionValue
-        , rewriteResultObservation = evaluated
-        , rewriteResultNamedBindings = case evaluated of
-            SemanticProved observed -> argumentSchemaBindings
-              (argumentSchemaFromValue observed)
-            _ -> []
-        , rewriteResultDeclarationEffects = []
-        , rewriteResultSelection = Nothing
-        }
-      where
-        evaluated = maybe (observeSemantic selectedContext (ObserveExpression expressionValue))
-          id observation
 
-    expectedHole selectedEnvironment candidate context index =
-      maybe classified SemanticProved
-        (candidateTypingExpectedAt index context)
-      where
-        classified = case drop index
-            (structuralCandidateCaptures candidate) of
-          capture : _ -> classifyCapture (matchedCaptureDescriptor capture)
-          [] -> SemanticNotRequested
-        classifyCapture kind = case kind of
-          TargetCapture (DependentSlot _ target) ->
-            observeSemantic selectedEnvironment (ObserveCaptureTarget
-              (structuralCandidateDeclarationBranch candidate) index target)
-          _ -> SemanticNotRequested
-    decideCandidate _ selected =
+    finalizeOrdinary expressionValue = case expressionValue of
+      FunctionApplication _ Skip -> Left AmbiguousBareSkipApplication
+      _ -> Right RewriteOutcome
+        { outcomeExpression = expressionValue
+        , outcomeDeclarations = NoDeclarations
+        , outcomeSelection = NoSelection
+        }
+
+    bindingsFromObservation observation = case observation of
+      SemanticProved observed -> argumentSchemaBindings (argumentSchemaFromValue observed)
+      _ -> []
+
+    expectedHole selectedEnvironment candidate captureOrdinal kind = case kind of
+      TargetCapture (DependentSlot _ target) ->
+        observeSemantic selectedEnvironment
+          (ObserveCaptureTarget
+            (structuralCandidateDeclarationBranch candidate)
+            captureOrdinal
+            target)
+      AnyExpressionCapture -> SemanticNotRequested
+
+    decideCandidate selected =
       case firstRefuted checks of
         Just rejectedDetails -> CandidateRefuted rejectedDetails
         Nothing -> case returnObservation of
@@ -222,69 +228,74 @@ runStructuralCandidates evaluate sourceSpan environment source =
               _ -> CandidateRefuted fallback
       where
         candidate = selectedStructuralCandidate selected
-        context = selectedTypingContext selected
         captures = selectedCaptures selected
-        checks =
-          [ checkCapture index captureSource result
-          | (index, (MatchedCapture _ captureSource _, result)) <- zip [0 ..]
-              (zip (structuralCandidateCaptures candidate) captures)
-          ]
-        checkCapture index captureSource result =
-          if candidateTypingCaptureIsStructural index context
-            then Right True
-            else case (actual, expected) of
+        inputs = completedCaptureInputValues captures
+        checks = zipWith checkCapture [0 ..] captures
+        checkCapture index capture
+          | completedCaptureIsStructural capture = Right True
+          | otherwise = case (completedCaptureActual capture, completedCaptureExpected capture) of
               (SemanticProved actualValue, Just expectedValue) ->
-                case decideValueSubfederation actualValue expectedValue of
+                let expectedType = expectedCaptureType capture expectedValue
+                in case decideValueSubfederation actualValue expectedType of
                   DecisionProved () -> Right True
-                  DecisionRefuted -> Left (rejectionDetails index captureSource
-                    (Just expectedValue) (Just actualValue) TypedHoleMismatch)
+                  DecisionRefuted -> Left
+                    (rejectionDetails index captureSource
+                      (Just expectedType) (Just actualValue) TypedHoleMismatch)
                   DecisionUndecidable -> Right False
-              (SemanticRefuted failure, _) -> Left ((rejectionDetails index
-                captureSource expected
-                Nothing TypedHoleMismatch) { candidateRejectionCauses = [failure] })
+              (SemanticRefuted failure, expected) -> Left
+                ((rejectionDetails index captureSource
+                    (expectedCaptureType capture <$> expected) Nothing TypedHoleMismatch)
+                  { candidateRejectionCauses = [failure] })
               _ -> Right False
           where
-            expected = candidateTypingExpectedAt index context
-            actual = rewriteResultObservation result
+            captureSource = matchedCaptureExpression (completedCaptureDescriptor capture)
+
+        expectedCaptureType capture expectedValue =
+          case matchedCaptureDescriptor (completedCaptureDescriptor capture) of
+            TargetCapture (DependentSlot (Just (SimpleIdentifierString name)) _)
+              | not (isPrivateIdentifier name) ->
+                  simpleIdentifierTypeValue name expectedValue
+            _ -> expectedValue
+
         firstRefuted [] = Nothing
         firstRefuted (Left detailsValue : _) = Just detailsValue
         firstRefuted (_ : remaining) = firstRefuted remaining
+
         allProved = all proved
         proved (Right True) = True
         proved _ = False
-        blockers = concat
-          [ observationBlocker (CaptureActualObservation index)
-              (ObserveExpression (rewriteResultExpression result))
-              (rewriteResultObservation result)
-          | (index, result) <- zip [0 ..] captures
-          , not (candidateTypingCaptureIsStructural index context)
-          ] <> returnBlockers
+
+        captureBlockers =
+          [ missing
+          | capture <- captures
+          , not (completedCaptureIsStructural capture)
+          , SemanticPublicationBlocked missing <- [completedCaptureActual capture]
+          ]
         returnObservation = selectedReturnObservation selected
-        returnBlockers = observationBlocker CandidateReturnObservation
-          (ObserveSelectedBranch selected) returnObservation
-        observationBlocker role request observation =
-          case observation of
-            SemanticPublicationBlocked missing ->
-              [CandidateBlocker role missing request]
-            _ -> []
+        returnBlockers = case returnObservation of
+          SemanticPublicationBlocked missing -> [missing]
+          _ -> []
+        blockers = captureBlockers <> returnBlockers
+
         fallback = rejectionDetails 0
           (structuralCandidateSource candidate)
           Nothing Nothing TypedHoleMismatch
         rejectionDetails index captureSource expected actual reason =
           CandidateRejectionDetails
-          { candidateRejectionDeclarationBranch =
-              structuralCandidateDeclarationBranch candidate
-          , candidateRejectionCaptureIndex = index
-          , candidateRejectionSource = captureSource
-          , candidateRejectionExpected = expected
-          , candidateRejectionActual = actual
-          , candidateRejectionContext = context
-          , candidateRejectionReason = reason
-          , candidateRejectionCauses = []
-          , candidateRejectionBlockedPublication = Nothing
-          }
+            { candidateRejectionDeclarationBranch =
+                structuralCandidateDeclarationBranch candidate
+            , candidateRejectionCaptureIndex = index
+            , candidateRejectionSource = captureSource
+            , candidateRejectionExpected = expected
+            , candidateRejectionActual = actual
+            , candidateRejectionInputs = inputs
+            , candidateRejectionReason = reason
+            , candidateRejectionCauses = []
+            , candidateRejectionBlockedPublication = Nothing
+            }
+
     observeSemantic selectedEnvironment (ObserveSelectedBranch selected)
-      | any (isDeclarationCaptureParameter selectedEnvironment . rewriteResultExpression)
+      | any (isDeclarationCaptureParameter selectedEnvironment . outcomeExpression . completedCaptureOutcome)
           (selectedCaptures selected) = SemanticRequiresInvocation
     observeSemantic selectedEnvironment request = case outcome of
       Right observed -> SemanticProved observed
@@ -296,22 +307,25 @@ runStructuralCandidates evaluate sourceSpan environment source =
           ObserveExpression expressionValue ->
             observeSyntaxExpression evaluate selectedEnvironment expressionValue
           ObserveCaptureTarget branch index target ->
-            observeSyntaxTarget evaluate selectedEnvironment
-              (scopedDependentDeclarationFamilyScope (scopedDependentDeclarationBranchDeclaration branch))
+            let liveBranch = resolveLocalDeclarationBranch selectedEnvironment branch
+            in observeSyntaxTarget evaluate selectedEnvironment
+              (scopedDependentDeclarationFamilyScope
+                (scopedDependentDeclarationBranchDeclaration liveBranch))
               (fromIntegral index) target
           ObserveSelectedBranch selected ->
-            invokeSyntaxBranch evaluate selectedEnvironment
-              (structuralCandidateDeclarationBranch (selectedStructuralCandidate selected))
-              (selectedExpression selected) (zipWith (branchCapture selected) [0 ..]
-                (selectedCaptures selected))
-    branchCapture selected index result =
-      (candidateTypingExpectedAt index context, capture)
+            let liveBranch = resolveLocalDeclarationBranch selectedEnvironment
+                  (structuralCandidateDeclarationBranch (selectedStructuralCandidate selected))
+            in invokeSyntaxBranch evaluate selectedEnvironment liveBranch
+              (selectedExpression selected)
+              (map branchCapture (selectedCaptures selected))
+
+    branchCapture completed =
+      (completedCaptureExpected completed, capture)
       where
-        context = selectedTypingContext selected
-        captureExpression = rewriteResultExpression result
+        captureExpression = outcomeExpression (completedCaptureOutcome completed)
         capture
-          | candidateTypingCaptureIsStructural index context = StructuralCapture captureExpression
-          | otherwise = case rewriteResultObservation result of
+          | completedCaptureIsStructural completed = StructuralCapture captureExpression
+          | otherwise = case completedCaptureActual completed of
               SemanticProved value -> ValueCapture captureExpression value
               _ -> SourceCapture captureExpression
 
@@ -319,28 +333,27 @@ openFinalizedScopedSource
   :: (Scope -> Expression -> Either InterpretingError InterpretedValue)
   -> Scope
   -> Scope
-  -> RewriteResult
+  -> RewriteOutcome
   -> Either SyntaxRewriteFailure Scope
-openFinalizedScopedSource evaluate environment destination result =
+openFinalizedScopedSource evaluate environment destination outcome =
   Bifunctor.first (ScopedSourceOpenFailed source)
     (observed >>= \value -> openDeclarationProvider value destination)
   where
-    source = rewriteResultExpression result
-    observed = case rewriteResultObservation result of
-      SemanticProved value -> Right value
-      SemanticRefuted failure -> Left failure
-      SemanticPublicationBlocked (MissingDeclaration name) -> Left (UnknownIdentifier name)
-      SemanticNotRequested -> evaluate environment source
-      SemanticRequiresInvocation -> evaluate environment source
+    source = outcomeExpression outcome
+    observed = case selectedReturnObservation <$> outcomeExactSelection (outcomeSelection outcome) of
+      Just (SemanticProved value) -> Right value
+      Just (SemanticRefuted failure) -> Left failure
+      Just (SemanticPublicationBlocked (MissingDeclaration name)) -> Left (UnknownIdentifier name)
+      _ -> evaluate environment source
 
-declarationEffectsForResult
+declarationEffectsForOutcome
   :: DeclarationOccurrence
-  -> RewriteResult
+  -> RewriteOutcome
   -> [RewriteDeclarationEffect]
-declarationEffectsForResult occurrence result =
+declarationEffectsForOutcome occurrence outcome =
   case recognizedDeclaration of
     Nothing -> []
-    Just declaration ->
+    Just (declaration, observedValue) ->
       case invalidDependentDeclarationModifiers declaration of
         Nothing -> [DeclarationPublished (DeclarationPublication occurrence declaration)]
         Just (writtenModifiers, canonicalModifiers) ->
@@ -348,13 +361,14 @@ declarationEffectsForResult occurrence result =
                 modifierPresentations observedValue writtenModifiers canonicalModifiers
           in [DeclarationInvalidModifiers writtenDisplay canonicalDisplay]
   where
-    observedValue = case rewriteResultObservation result of
-      SemanticProved value -> Just value
-      _ -> Nothing
     recognizedDeclaration =
-      case dependentDeclaration (rewriteResultExpression result) of
-        Just declaration -> Just declaration
-        Nothing -> observedValue >>= interpretedDeclarationExpression
+      case dependentDeclaration (outcomeExpression outcome) of
+        Just declaration -> Just (declaration, Nothing)
+        Nothing -> do
+          selected <- outcomeExactSelection (outcomeSelection outcome)
+          SemanticProved value <- pure (selectedReturnObservation selected)
+          declaration <- interpretedDeclarationExpression value
+          pure (declaration, Just value)
 
 modifierPresentations
   :: Maybe InterpretedValue
@@ -400,25 +414,41 @@ modifierPresentations observed writtenModifiers canonicalModifiers =
               (DeclarationPresentation (SimpleIdentifierString rendered))
               baseValue)
 
+unwrapCaptureTarget :: InterpretedValue -> InterpretedValue
+unwrapCaptureTarget value = case stripOuterIdentifierType value of
+  Right unwrapped -> unwrapCaptureTarget unwrapped
+  Left _ -> case optionalUnderlying value of
+    Just inner -> unwrapCaptureTarget inner
+    Nothing -> value
+
+isBlockCaptureTarget :: InterpretedValue -> Bool
+isBlockCaptureTarget value =
+  interpretedDatraType (unwrapCaptureTarget value)
+    == interpretedDatraType (syntaxCategoryTypeValue BlockAST)
+
+isDeclarationExpressionCaptureTarget :: InterpretedValue -> Bool
+isDeclarationExpressionCaptureTarget value =
+  let targetType = interpretedDatraType (unwrapCaptureTarget value)
+  in targetType == interpretedDatraType declarationExpressionTypeValue
+      || targetType == interpretedDatraType (syntaxCategoryTypeValue DeclarationAST)
+
+forwardsCapturePublications :: Maybe InterpretedValue -> Bool
+forwardsCapturePublications = maybe True (not . isDeclarationExpressionCaptureTarget)
+
 admitCandidateBlockCaptures
   :: SyntaxEvaluator
   -> Scope
   -> SelectedCandidate
   -> Either SyntaxRewriteFailure ()
 admitCandidateBlockCaptures evaluate environment selected =
-  mapM_ admitBlockCapture (zip [0 ..] (selectedCaptures selected))
+  mapM_ admitBlockCapture (selectedCaptures selected)
   where
-    context = selectedTypingContext selected
-    admitBlockCapture (index, capture) = case candidateTypingExpectedAt index context of
-      Just expected | isBlockCaptureTarget expected ->
-        admitRewrittenDeclarations evaluate environment
-          (rewriteResultDeclarationEffects capture)
-      _ -> Right ()
-    isBlockCaptureTarget value = case stripOuterIdentifierType value of
-      Right unwrapped -> isBlockCaptureTarget unwrapped
-      Left _ -> case optionalUnderlying value of
-        Just inner -> isBlockCaptureTarget inner
-        Nothing -> interpretedDatraType value == interpretedDatraType (syntaxCategoryTypeValue BlockAST)
+    admitBlockCapture capture =
+      case (outcomeDeclarations (completedCaptureOutcome capture), completedCaptureExpected capture) of
+        (UnadmittedDeclarations effects, Just expected)
+          | isBlockCaptureTarget expected ->
+              admitRewrittenDeclarations evaluate environment effects
+        _ -> Right ()
 
 admitRewrittenDeclarations
   :: SyntaxEvaluator -> Scope -> [RewriteDeclarationEffect] -> Either SyntaxRewriteFailure ()
@@ -458,7 +488,8 @@ admitRewrittenDeclarations evaluate environment effects =
       Just (domain, codomain) -> isDeclarationType 0 domain && isDeclarationType 1 codomain
       Nothing -> False
       where
-        owner = scopedDependentDeclarationBranchDeclaration branch
+        liveBranch = resolveLocalDeclarationBranch environment branch
+        owner = scopedDependentDeclarationBranchDeclaration liveBranch
         captured = scopedDependentDeclarationFamilyScope owner
         isDeclarationType index expression = case observeSyntaxTarget evaluate captured captured index expression of
           Right value ->

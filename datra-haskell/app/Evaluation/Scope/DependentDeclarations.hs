@@ -2,11 +2,12 @@ module Evaluation.Scope.DependentDeclarations
   ( buildDeclarationScope
   , admitDeclarationNames
   , enterDependentDeclarationScope
-  , enterDependentDeclarationFrame
   , DeclarationPublication (..)
-  , publishDeclaration
+  , tieFrameDeclarations
+  , frameLayerScopeAt
+  , installFrameLayer
+  , installBlockPublications
   , publishedDeclarations
-  , predeclareDependentDeclarationLets
   , dependentDeclarationsForValue
   , openDeclarationProvider
   , dependentDeclarationFamilyValue
@@ -84,41 +85,35 @@ admitDeclarationNames evaluate = admitDeclarationNameAlternatives . map alternat
       (evaluate declaration) (scopedIdentifierBranches declaration)
 
 enterDependentDeclarationScope :: EvaluationIdentity -> Scope -> Scope
-enterDependentDeclarationScope identity = enterDependentDeclarationFrame
-  . enterScope identity genericContinuationHandoff
+enterDependentDeclarationScope identity scope =
+  let entered = enterScope identity genericContinuationHandoff scope
+  in entered
+    { scopeDependentDeclarationLayers =
+        dependentDeclarationLayer (UncheckedDeclarations [])
+          : scopeDependentDeclarationLayers entered
+    }
 
-enterDependentDeclarationFrame :: Scope -> Scope
-enterDependentDeclarationFrame scope = scope
-  { scopeDependentDeclarationLayers =
-      dependentDeclarationLayer (UncheckedDeclarations []) : scopeDependentDeclarationLayers scope }
-
--- | A source slot and its binding, retained across scheduler retries and
--- through the finalization of a predeclared @let@.
-data DeclarationPublication = DeclarationPublication
-  { publicationOccurrence :: DeclarationOccurrence
-  , publicationDeclaration :: DependentDeclaration Expression Expression
-  }
-
-publishDeclaration :: DeclarationPublication -> Scope -> Scope
-publishDeclaration publication parent = scope
+-- | Install a block capture's publications as one fresh lazy
+-- @LocalDeclarationLayer@ with block-wide @let@ visibility. Any pre-existing
+-- local entries with matching occurrences are replaced rather than duplicated
+-- so continuation rebasing remains idempotent.
+installBlockPublications :: [DeclarationPublication] -> Scope -> Scope
+installBlockPublications [] parent = parent
+installBlockPublications publications parent =
+  installFrameLayer stripped (map snd (tieFrameDeclarations stripped publications))
   where
-    scope = case updateLayers (scopeDependentDeclarationLayers parent) of
-      Just layers -> parent { scopeDependentDeclarationLayers = layers }
-      Nothing -> appendLocalDeclarations [scoped] parent
-    declaration = publicationDeclaration publication
-    captured | dependentDeclarationIsLet declaration = scope
-             | otherwise = parent
-    scoped = bindPublication captured publication
-
-    updateLayers [] = Nothing
-    updateLayers (layer : outer)
-      | dependentDeclarationLayerImportPolicy layer == LocalDeclarationLayer
-      , let (before, matching) = break (publicationMatches publication)
-              (dependentDeclarationLayerMembers layer)
-      , _ : after <- matching = Just
-          (layer { dependentDeclarationLayerGroup = UncheckedDeclarations (before <> (scoped : after)) }
-            : outer)
-      | otherwise = (layer :) <$> updateLayers outer
+    occurrences = map publicationOccurrence publications
+    stripped = parent
+      { scopeDependentDeclarationLayers =
+          concatMap stripLayer (scopeDependentDeclarationLayers parent)
+      }
+    stripLayer layer
+      | dependentDeclarationLayerImportPolicy layer == LocalDeclarationLayer =
+          let kept = filter
+                ((`notElem` occurrences) . scopedDeclarationOccurrence)
+                (dependentDeclarationLayerMembers layer)
+          in [layer { dependentDeclarationLayerGroup = UncheckedDeclarations kept } | not (null kept)]
+      | otherwise = [layer]
 
 publishedDeclarations :: [DeclarationPublication] -> Scope -> [ScopedDependentDeclaration]
 publishedDeclarations publications scope =
@@ -132,36 +127,8 @@ publishedDeclarations publications scope =
       | layer <- scopeDependentDeclarationLayers scope
       , dependentDeclarationLayerImportPolicy layer == LocalDeclarationLayer
       ]
-
-publicationMatches :: DeclarationPublication -> ScopedDependentDeclaration -> Bool
-publicationMatches publication scoped =
-  publicationOccurrence publication == scopedDeclarationOccurrence scoped
-
-predeclareDependentDeclarationLets :: [DeclarationPublication] -> Scope -> Scope
-predeclareDependentDeclarationLets publications parent = scope
-  where
-    scope = appendLocalDeclarations
-      [ bindPublication scope publication
-      | publication <- publications
-      , dependentDeclarationIsLet (publicationDeclaration publication)
-      ] parent
-
-bindPublication :: Scope -> DeclarationPublication -> ScopedDependentDeclaration
-bindPublication captured publication = ScopedDependentDeclaration
-  (publicationOccurrence publication) captured captured
-  (sourceDependentDeclarationBinding (publicationDeclaration publication))
-
-appendLocalDeclarations :: [ScopedDependentDeclaration] -> Scope -> Scope
-appendLocalDeclarations [] scope = scope
-appendLocalDeclarations added scope = scope
-  { scopeDependentDeclarationLayers = case scopeDependentDeclarationLayers scope of
-      layer : outer
-        | dependentDeclarationLayerImportPolicy layer == LocalDeclarationLayer ->
-            layer
-              { dependentDeclarationLayerGroup =
-                  UncheckedDeclarations (dependentDeclarationLayerMembers layer <> added) } : outer
-      layers -> dependentDeclarationLayer (UncheckedDeclarations added) : layers
-  }
+    publicationMatches publication scoped =
+      publicationOccurrence publication == scopedDeclarationOccurrence scoped
 
 -- | The one value-level scope-opening boundary. A value is openable exactly
 -- when it carries the declaration-family capability produced by @this@ (or a

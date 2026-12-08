@@ -15,6 +15,7 @@ import DatraLanguage.AST
       , IdentifierReference
       , MapConcatenation
       , MapSequence
+      , NothingLiteral
       , OptionalType
       , StringTemplate
       , SyntaxBoundary
@@ -49,14 +50,19 @@ prepareSyntaxCapture
   -> SyntaxCaptureDecision
 prepareSyntaxCapture target captured =
   case optionalUnderlying normalized of
-    Just present -> case prepareSyntaxCapture present captured of
-      SyntaxCaptureRejected | AtlasMap [] <- captured -> SyntaxCaptureAccepted captured
-      result -> result
+    Just present -> case captured of
+      NothingLiteral -> case prepareSyntaxCapture present (AtlasMap []) of
+        NotSyntaxCapture -> NotSyntaxCapture
+        _ -> SyntaxCaptureAccepted (AtlasMap [])
+      _ -> case prepareSyntaxCapture present captured of
+        SyntaxCaptureRejected | AtlasMap [] <- captured -> SyntaxCaptureAccepted captured
+        result -> result
     Nothing -> case syntaxListElement normalized of
       Just element -> decision (captureSyntaxList element captured)
       Nothing -> case interpretedForm normalized of
         DeclarationExpressionTypeForm
           | dependentDeclarationCandidate captured -> SyntaxCaptureAccepted captured
+          | isNonDeclarationMap captured -> SyntaxCaptureRejected
           | otherwise -> NotSyntaxCapture
         _ -> case syntaxCategory normalized of
           Nothing -> NotSyntaxCapture
@@ -64,6 +70,12 @@ prepareSyntaxCapture target captured =
   where
     normalized = syntaxCategoryTarget target
     decision = maybe SyntaxCaptureRejected SyntaxCaptureAccepted
+    isNonDeclarationMap (SyntaxBoundary inner) = isNonDeclarationMap inner
+    isNonDeclarationMap (AtlasMap [entry]) = isNonDeclarationMap entry
+    isNonDeclarationMap (MapSequence [entry]) = isNonDeclarationMap entry
+    isNonDeclarationMap (AtlasMap _) = True
+    isNonDeclarationMap (MapSequence _) = True
+    isNonDeclarationMap _ = False
 
 captureSyntaxExpression
   :: InterpretedValue

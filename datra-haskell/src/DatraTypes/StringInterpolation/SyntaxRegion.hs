@@ -230,7 +230,10 @@ project (SyntaxRegion expression width pieces composition _) start end
       where
         after = offset + pieceWidth piece
     takePiece offset after piece = case piece of
-      Operand child -> Selected <$> project child (max 0 (start - offset)) (min end after - offset)
+      Operand child@(SyntaxRegion childExpr _ _ _ _)
+        | dependentDeclarationCandidate childExpr
+        , start < offset && end < after -> Nothing
+        | otherwise -> Selected <$> project child (max 0 (start - offset)) (min end after - offset)
       Layout Break -> Just (Selected LineBreak)
       Layout _ -> Just Gap
       Lexeme _

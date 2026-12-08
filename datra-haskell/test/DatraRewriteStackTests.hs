@@ -1,0 +1,2509 @@
+{-# LANGUAGE PatternSynonyms #-}
+
+module DatraRewriteStackTests (main) where
+
+import Data.IORef (IORef, atomicModifyIORef', newIORef, readIORef)
+import Data.List (find, isInfixOf, isPrefixOf)
+import Data.List.NonEmpty (NonEmpty (..))
+import Data.List.NonEmpty qualified as NonEmpty
+import DatraHost (datraDeclaration)
+import DatraLanguage.AST
+  ( DeclarationBranchProvider (..)
+  , DeclarationBranchReference (..)
+  , DependentDeclaration (..)
+  , Expression (..)
+  , IdentifierExpression (IdentifierExpressionBody)
+  , SimpleIdentifierString (SimpleIdentifierString)
+  , StringTemplateInterpolation (..)
+  , expressionChildren
+  , literalIdentifierExpression
+  , literalIdentifierName
+  , normalizeExpression
+  )
+import DatraLanguage.AST.Syntax (natural)
+import DatraLanguage.AST.Syntax qualified as AST
+import DatraLanguage.ContextualDeclaration
+  ( ContextualRole (ContextualIt, ContextualThis)
+  , contextualAccessAt
+  )
+import DatraLanguage.DependentDeclaration
+  ( DeclarationModifier (..)
+  , dependentDeclaration
+  , dependentDeclarationBranches
+  , dependentDeclarationBranchTemplate
+  )
+import DatraLanguage.Diagnostics
+  ( DatraError (datraErrorReason)
+  , Located (locatedValue)
+  , withoutSourceSpan
+  )
+import DatraLanguage.Diagnostics.Application
+  ( CandidateRejectionReport (..)
+  , ParseFailure
+  , SyntaxRewriteFailure (..)
+  )
+import DatraLanguage.Diagnostics.Localization
+  ( Locale (English)
+  , renderDatraError
+  )
+import DatraLanguage.Pretty (renderExpression)
+import DatraTypes
+  ( Decision (..)
+  , EvaluatedDependentDeclarationImplementation (..)
+  , EvaluatedExpressionBlock (..)
+  , FunctionFailure (NoApplicableFunctionAlternative)
+  , InterpretedValue
+  , InterpretingError (..)
+  , NameOverlap (..)
+  , SyntaxCategory (BlockAST, DeclarationAST)
+  , anyTypeValue
+  , asciiStringValue
+  , canonicalValueText
+  , decideValueSubfederation
+  , interpretedExpressionBlock
+  , moduleEvaluationIdentity
+  , namedAccessValue
+  , specifyValues
+  , naturalTypeValue
+  , naturalValue
+  , optionalValue
+  , simpleIdentifierTypeValue
+  , syntaxCategoryTypeValue
+  )
+import DatraTypes.Evaluation (BlockExecutionResult (..))
+import DatraTypes.Module (ModuleImportMode (..), PreparedModules (..))
+import DatraTypes.Module.Source (ModuleSource (..))
+import DatraTypes.Scope
+  ( DependentDeclarationBinding (..)
+  , DependentDeclarationImplementation (..)
+  , Scope (scopeDependentDeclarationLayers)
+  , ScopedDependentDeclaration
+  , declarationGroupMembers
+  , dependentDeclarationLayerMembers
+  , scopedDeclarationBinding
+  , scopedDeclarationOccurrence
+  )
+import CanonicalParsing (parseDatraAstLocatedWithSourceName)
+import Evaluation.Declaration (DeclarationCapture (..))
+import Evaluation.Expression
+  ( dependentDeclarationFamilyValueForBindings
+  , evaluateExpressionInScope
+  , executeExpressionBlock
+  , executeExpressionInScope
+  , syntaxEvaluator
+  , syntaxExpressionType
+  )
+import Evaluation.Module (installPreparedModules, prepareModule)
+import Evaluation.Scope
+  ( dependentDeclarationSingletonName
+  , evaluatedDependentDeclaration
+  , extendDependentDeclarations
+  , reserveDeclarationOccurrences
+  , rootScope
+  , scopeDependentDeclarationBranches
+  , scopedDependentDeclarationBranchDeclaration
+  , sourceDependentDeclarationBinding
+  )
+import Evaluation.Scope.Contextual (extendConstantContextualScope)
+import Evaluation.Scope.DependentDeclarations
+  ( DeclarationPublication (..)
+  , dependentDeclarationsForValue
+  , installBlockPublications
+  , installFrameLayer
+  , tieFrameDeclarations
+  )
+import Parsing (parseDatraRawLocatedWithSourceName)
+import StringInterpolation (declarationBranchApplication)
+import SyntaxRewriting (SyntaxEvaluator (..), rewriteStandaloneSyntax)
+import SyntaxRewriting.Types
+  ( candidateContinuationScope
+  , completeCandidateContinuation
+  , initialCandidateContinuation
+  , rebaseCandidateContinuation
+  )
+import System.IO.Unsafe (unsafePerformIO)
+import Test.Tasty (TestTree, defaultMain, testGroup)
+import Test.Tasty.HUnit (assertBool, assertEqual, assertFailure, testCase)
+
+main :: IO ()
+main = defaultMain testTree
+
+testTree :: TestTree
+testTree =
+  testGroup "Datra rewrite stack"
+    [ testGroup "core rewrite stack scope transitions"
+        [ testCase "declaration-owned rewriting"
+            testDeclarationOwnedRewriting
+        , testCase "ordinary declarations wake earlier uses"
+            testRewritePublicationOrder
+        , testCase "map sequences publish declarations left to right"
+            testRewriteMapSequencePublication
+        , testCase "sequence composition preserves grouped operands"
+            testRewriteGroupedOperands
+        , testCase "finalized map publications stop at a nested function"
+            testRewritePublicationAcrossContainers
+        , testCase "let declarations are visible block-wide"
+            testRewriteBlockWideLet
+        , testCase "block-wide let predeclaration has a productive layer"
+            testRewriteBlockWideLetProductivity
+        , testCase "publication retains distinct same-name declarations for admission"
+            testRewritePublicationOverlap
+        , testCase "a collapsed singleton sequence publishes its child once"
+            testRewriteSingletonSequencePublication
+        , testCase "replaying a finalized let preserves its reserved occurrence"
+            testRewriteRebasedLetPublication
+        , testCase "rewrite admission uses evaluated declaration name images"
+            testRewriteAdmissionNameImages
+        , testCase "admission retains the cause of a preceding declaration-producing attempt"
+            testRewriteAdmissionBlockedPublication
+        , testCase "function bodies publish declarations before their result"
+            testRewriteFunctionBodyScope
+        , testCase "function bodies publish only complete declarations"
+            testRewriteCompleteFunctionDeclaration
+        , testCase "maybe bodies use an isolated declaration frame"
+            testRewriteMaybeBodyIsolation
+        , testCase "scoped sources open only after finalization"
+            testRewriteFinalizedScopedSource
+        , testCase "a scoped source with residual syntax observes the full expression"
+            testRewriteScopedSourceWithResidual
+        , testCase "held scoped sources wait for finalization"
+            testRewriteHeldScopedSource
+        , testCase "a held qualified provider resumes with the published caller scope"
+            testHeldQualifiedProvider
+        , testCase "deferred captures do not advance"
+            testDeferredCaptureDoesNotAdvance
+        , testCase "capture wake-up preserves the completed prefix"
+            testCaptureWakePreservesCompletedPrefix
+        , testCase "outer publication does not enter a nested frame"
+            testRewriteNestedPublicationIsolation
+        , testCase "non-openable scoped sources stay closed"
+            testRewriteInvalidScopedSource
+        , testCase "actual capture children own local effects"
+            testActualCaptureChildEffects
+        , testCase "template capture names stay template-local"
+            testTemplateCaptureNameIsNotLexical
+        , testCase "evaluated named arguments reach later captures"
+            testNamedArgumentCaptureContinuation
+        , testCase "evaluated named arguments reach downstream children"
+            testNamedArgumentOrdinaryContinuation
+        , testCase "a refuted operand match leaves the source operands separate"
+            testRefutedOperandMatch
+        , testCase "an accepted operand match leaves its residual argument"
+            testAcceptedOperandMatch
+        , testCase "an operand match wakes with the function's named bindings"
+            testHeldOperandMatch
+        , testCase "an accepted prefix resumes application before the next line"
+            testAcceptedApplicationBeforeLineBreak
+        , testCase "branch observations retain the selected lexical provider"
+            testSelectedBranchObservation
+        , testCase "rewriting checks capture schemas in the declaration's scope"
+            testRewriteLexicalCaptureSchema
+        , testCase "a selected return is observed once on publication"
+            testSelectedReturnObservationReuse
+        , testCase "terminal rewrite rejection preserves its cause and type evidence"
+            testTerminalRewriteRejectionEvidence
+        , testCase "a capture target is observed once on publication"
+            testCaptureTargetObservationReuse
+        , testCase "a deferred capture value reaches the selected branch"
+            testCaptureValueObservationReuse
+        , testCase "a final child has no unobserved named-argument effect"
+            testFinalChildDoesNotDemandNamedArguments
+        , testCase "rejected candidates discard local continuations"
+            testRejectedCandidateContinuationRollback
+        , testCase "absent optional captures add no continuation effect"
+            testAbsentOptionalCaptureContinuation
+        , testCase "logical line breaks match template whitespace"
+            testMultilineCandidateWhitespace
+        , testCase "host syntax captures remain structural"
+            testHostSyntaxCapturesRemainStructural
+        , testCase "host block capture keeps all declarations in one slot"
+            testHostBlockCaptureSlots
+        , testCase "nested host blocks retain the opened declaration provider"
+            testNestedHostBlockProvider
+        , testCase "provider qualification keeps captures in the caller's scope"
+            testProviderQualifiedBlock
+        , testCase "provider qualification leaves contextual depths unchanged"
+            testProviderQualifiedContextualDepth
+        , testCase "an explicit provider selects the callee through a same-head open"
+            testQualifiedBranchWithSameHeadOpen
+        , testCase "module preparation keeps the opened provider of the Std block"
+            testHostModuleBlockProvider
+        , testCase "source declarations forward structural block and yield captures"
+            testDelegatedBlockCapture
+        , testCase "forwarded capture uses the declaration that proves the name"
+            testForwardedCaptureLexicalSelection
+        , testCase "a parenthesized optional schema keeps an unnamed capture slot"
+            testUnnamedOptionalBlockCapture
+        ]
+    , testGroup "rewrite stack regressions"
+        [ testCase "non-let declarations do not wake earlier blocked slots"
+            testNonLetDoesNotWakeEarlierSlot
+        , testCase "multiline forward value let unblocks earlier specification across lines"
+            testMultilineForwardValueLet
+        , testCase "out-of-order finalization preserves source-order visibility and admission"
+            testOutOfOrderSourceVisibility
+        , testCase "non-let and let with the same name in one frame fail admission"
+            testSameFrameNonLetAndLetOverlap
+        , testCase "multiline forward prefix template let wakes earlier unresolved phrase"
+            testMultilineForwardPrefixTemplateLet
+        , testCase "multiline forward infix and circumfix template lets wake earlier phrases"
+            testMultilineForwardInfixCircumfixTemplateLet
+        , testCase "forward template lets cover optional names, optional values, specification, and subfederation"
+            testForwardTemplateOptionalSpecSubfederation
+        , testCase "unrelated let publications do not spuriously wake suspended nodes"
+            testUnrelatedLetDoesNotWakeSuspended
+        , testCase "begin continuation stays isolated across line breaks and nested shadowing"
+            testBeginContinuationIsolationAndNesting
+        , testCase "modifier captures do not prematurely publish unmodified declarations"
+            testModifierCaptureNoPrematurePublication
+        , testCase "unreferenced let bodies remain lazy during rewriting"
+            testUnreferencedLetRemainsLazy
+        , testCase "mutually referencing forward let templates and types resolve without deadlock"
+            testMutualSelfReferentialLet
+        , testCase "waking suspended nodes preserves intermediate scopes"
+            testWakePreservesIntermediateScopes
+        , testCase "forward let declaration modifiers resolve in begin block capture"
+            testForwardLetDeclarationModifierInBegin
+        ]
+    ]
+
+-- | Observe publication of an exact fixture declaration without evaluating it.
+publishedLiteralDeclaration :: String -> Scope -> Maybe ScopedDependentDeclaration
+publishedLiteralDeclaration name =
+  find ((== Just name) . dependentDeclarationSingletonName)
+    . concatMap dependentDeclarationLayerMembers . scopeDependentDeclarationLayers
+
+renderParseFailure :: ParseFailure -> String
+renderParseFailure = renderDatraError English . withoutSourceSpan
+
+parseDatra :: String -> Either ParseFailure Expression
+parseDatra source = do
+  parsed <- parseDatraRawLocatedWithSourceName "test/DatraRewriteStackTests.hs" source
+  pure (case locatedValue parsed of
+    SyntaxBoundary value -> value
+    value -> value)
+
+parseDatraAst :: String -> Either ParseFailure Expression
+parseDatraAst source = locatedValue <$>
+  parseDatraAstLocatedWithSourceName "test/DatraRewriteStackTests.hs" source
+
+assertAstRoundTrip :: String -> String -> IO ()
+assertAstRoundTrip label renderedAst =
+  case renderExpression <$> parseDatraAst renderedAst of
+    Left message ->
+      fail
+        (label <> ": emitted AST could not be parsed: "
+          <> renderParseFailure message)
+    Right roundTripped
+      | roundTripped == renderedAst -> pure ()
+      | otherwise ->
+          fail
+            ( label
+                <> ": AST round trip changed "
+                <> show renderedAst
+                <> " to "
+                <> show roundTripped
+            )
+
+testDeclarationOwnedRewriting :: IO ()
+testDeclarationOwnedRewriting = do
+  let expressionCapture = ref "_Expr"
+      template =
+        [ templateLiteral "left "
+        , StringTemplateInterpolation expressionCapture
+        ]
+      declaration = DependentDeclaration
+        { dependentDeclarationHead = IdentifierExpressionBody
+            (testStringTemplate template)
+        , dependentDeclarationModifierApplications = []
+        , dependentDeclarationImplementation = ref "implementation"
+        }
+      source = UnresolvedApplication [ref "left", ref "captured"]
+      evaluate _ _ = Right anyTypeValue
+      expected = DeclarationBranchApplication
+        (DeclarationBranchReference (dependentDeclarationHead declaration) 0 Nothing)
+        [ref "captured"]
+  case publishDependentDeclaration
+      (DeclarationExpression declaration)
+      rootScope of
+    Nothing -> assertFailure "declaration was not published"
+    Just scope -> case rewriteTestSyntax evaluate scope source of
+      Left failure -> assertFailure
+        ("declaration-owned rewrite failed: " <> show failure)
+      Right actual -> assertEqual
+        "rewriting applies the selected declaration branch"
+        expected actual
+
+testRewritePublicationOrder :: IO ()
+testRewritePublicationOrder = do
+  let rule = syntaxRule [] "apply"
+  assertRewritten
+    "ordinary declarations affect only later source children"
+    (AtlasMap
+      [ rawSyntaxCall "apply" (natural 1)
+      , DeclarationExpression rule
+      , rawSyntaxCall "apply" (natural 1)
+      ])
+    (AtlasMap
+      [ ordinaryCall "apply" (natural 1)
+      , DeclarationExpression rule
+      , declaredSyntaxCall rule (natural 1)
+      ])
+
+testRewriteMapSequencePublication :: IO ()
+testRewriteMapSequencePublication = do
+  let rule = syntaxRule [] "apply"
+  assertRewritten
+    "map sequences use the same ordered declaration continuation as maps"
+    (MapSequence
+      [ DeclarationExpression rule
+      , rawSyntaxCall "apply" (natural 1)
+      ])
+    (MapSequence
+      [ DeclarationExpression rule
+      , declaredSyntaxCall rule (natural 1)
+      ])
+
+testRewriteGroupedOperands :: IO ()
+testRewriteGroupedOperands = mapM_ check
+  [ ("a; (b; c)", AtlasMap [ref "a", nested])
+  , ("a; b; c", AtlasMap [ref "a", ref "b", ref "c"])
+  , ("a; (); (b)", AtlasMap [ref "a", ref "b"])
+  , ("a; >< (b; c)", AtlasMap [ref "a", Coalization nested])
+  ]
+  where
+    nested = AtlasMap [ref "b", ref "c"]
+    check (source, expected) = do
+      located <- either (fail . show) pure
+        (parseDatraRawLocatedWithSourceName "grouped operands" source)
+      assertRewritten source (locatedValue located) expected
+      assertAstRoundTrip source (renderExpression expected)
+
+testRewritePublicationAcrossContainers :: IO ()
+testRewritePublicationAcrossContainers = do
+  let shared = syntaxRule [] "shared"
+      local = syntaxRule [] "local"
+      value = natural 1
+  assertRewritten
+    "the parent consumes map publications while a function retains its own"
+    (AtlasMap
+      [ MapSequence [DeclarationExpression shared, natural 9]
+      , FunctionBody [local] (rawSyntaxCall "local" value)
+      , rawSyntaxCall "shared" value
+      , rawSyntaxCall "local" value
+      ])
+    (AtlasMap
+      [ DeclarationExpression shared
+      , natural 9
+      , FunctionBody [local] (declaredSyntaxCall local (natural 1))
+      , declaredSyntaxCall shared (natural 1)
+      , ordinaryCall "local" value
+      ])
+
+testRewriteBlockWideLet :: IO ()
+testRewriteBlockWideLet = do
+  let rule = syntaxRule [DeclarationLet] "apply"
+  assertRewritten
+    "let declarations remain visible throughout their containing block"
+    (AtlasMap
+      [ rawSyntaxCall "apply" (natural 1)
+      , DeclarationExpression rule
+      ])
+    (AtlasMap
+      [ declaredSyntaxCall rule (natural 1)
+      , DeclarationExpression rule
+      ])
+
+testRewriteBlockWideLetProductivity :: IO ()
+testRewriteBlockWideLetProductivity = do
+  let declarations =
+        [ (valueRule ("rule" <> show index))
+            { dependentDeclarationModifierApplications = [DeclarationLet] }
+        | index <- [0 :: Int .. 499]
+        ]
+      (allocated, occurrenceAt) = reserveDeclarationOccurrences (length declarations) rootScope
+      publications = zipWith (DeclarationPublication . occurrenceAt) [0 ..] declarations
+      scope = installFrameLayer allocated (map snd (tieFrameDeclarations allocated publications))
+  assertBool "the final tied let is reachable without a scope thunk"
+    (case publishedLiteralDeclaration "rule499" scope of
+      Just _ -> True
+      Nothing -> False)
+
+testRewritePublicationOverlap :: IO ()
+testRewritePublicationOverlap = do
+  let first = (valueRule "item")
+        { dependentDeclarationModifierApplications = [DeclarationLet]
+        , dependentDeclarationImplementation = ref "missingFirstBody"
+        }
+      second = first { dependentDeclarationImplementation = ref "missingSecondBody" }
+      entries = map DeclarationExpression [first, second]
+  assertRewriteOverlap (Just "item") (AtlasMap entries)
+  assertRewriteOverlap (Just "item") (FunctionBody [first, second] (natural 0))
+  assertRewriteOverlap (Just "item") (AtlasMap (map (AtlasMap . pure) entries))
+
+testRewriteSingletonSequencePublication :: IO ()
+testRewriteSingletonSequencePublication = do
+  let declaration = DeclarationExpression (valueRule "item")
+  assertRewritten "flattened declaration publishes its existing occurrence"
+    (AtlasMap [MapSequence [AtlasMap [declaration]], natural 1])
+    (AtlasMap [declaration, natural 1])
+
+testRewriteRebasedLetPublication :: IO ()
+testRewriteRebasedLetPublication = do
+  let provisional = (valueRule "item")
+        { dependentDeclarationModifierApplications = [DeclarationRule, DeclarationLet] }
+      finalized = provisional { dependentDeclarationImplementation = natural 2 }
+      (allocated, occurrenceAt) = reserveDeclarationOccurrences 1 rootScope
+      occurrence = occurrenceAt 0
+      reserved = installBlockPublications
+        [DeclarationPublication occurrence provisional] allocated
+      withNamedBinding = extendDependentDeclarations
+        [evaluatedDependentDeclaration "unrelated" (naturalValue 1)] reserved
+      continuation = completeCandidateContinuation
+        [DeclarationPublication occurrence finalized] []
+        (initialCandidateContinuation reserved)
+      rebased = candidateContinuationScope
+        (rebaseCandidateContinuation withNamedBinding continuation)
+      replayed = candidateContinuationScope
+        (rebaseCandidateContinuation rebased continuation)
+      occurrences = map (scopedDeclarationOccurrence . scopedDependentDeclarationBranchDeclaration)
+        (scopeDependentDeclarationBranches replayed)
+  assertEqual "the reserved occurrence survives exactly once" 1
+    (length (filter (== occurrence) occurrences))
+  case evaluateExpressionInScope replayed (ref "item") of
+    Right value -> assertEqual "the finalized implementation is selected"
+      (canonicalValueText (naturalValue 2)) (canonicalValueText value)
+    Left failure -> assertFailure ("could not evaluate the finalized let: " <> show failure)
+
+testRewriteAdmissionNameImages :: IO ()
+testRewriteAdmissionNameImages = do
+  let template domain = (valueRule "unused")
+        { dependentDeclarationHead = IdentifierExpressionBody (testStringTemplate
+            [templateLiteral "item ", StringTemplateInterpolation domain])
+        , dependentDeclarationImplementation = ref "missingTemplateBody"
+        }
+      literal = (valueRule "item 2")
+        { dependentDeclarationImplementation = ref "missingLiteralBody" }
+      later = (valueRule "domain")
+        { dependentDeclarationModifierApplications = [DeclarationLet]
+        , dependentDeclarationImplementation = ValuedNaturalRange 0 4
+        }
+  assertRewriteOverlap (Just "item 2") (AtlasMap
+    (map DeclarationExpression [template (ref "domain"), literal, later]))
+  assertRewriteOverlap Nothing (AtlasMap (map DeclarationExpression
+    [template (ValuedNaturalRangeUpwards 0), template (ValuedNaturalRangeUpwards 10)]))
+
+testRewriteAdmissionBlockedPublication :: IO ()
+testRewriteAdmissionBlockedPublication = do
+  let declarationType = ref "declaration_type"
+      missing = "missing_transform"
+      requested = "item_domain"
+      transform = "transform"
+      scope = extendDependentDeclarations
+        [evaluatedDependentDeclaration "declaration_type" (syntaxCategoryTypeValue DeclarationAST)]
+        rootScope
+      rule resultType = DeclarationExpression ((valueRule transform)
+        { dependentDeclarationImplementation = FunctionApplication
+            (FunctionTypeExpression declarationType resultType) (ref missing) })
+      attempt name = rawSyntaxCall transform
+        (DeclarationExpression ((valueRule name)
+          { dependentDeclarationImplementation = ValuedNaturalRange 0 4 }))
+      template = DeclarationExpression ((valueRule "template")
+        { dependentDeclarationHead = IdentifierExpressionBody (testStringTemplate
+            [templateLiteral "item ", StringTemplateInterpolation (ref requested)]) })
+      literal = DeclarationExpression (valueRule "item 8")
+      expect description name entries = case rewriteStandaloneSyntax syntaxEvaluator scope (AtlasMap entries) of
+        Left (DeclarationAdmissionFailure failure) ->
+          assertEqual description (UnknownIdentifier name) failure
+        Left failure -> assertFailure (description <> ": " <> show failure)
+        Right actual -> assertFailure (description <> " unexpectedly rewrote " <> show actual)
+  expect "an earlier declaration transform contributes its actual cause" missing
+    [rule declarationType, attempt requested, template, literal]
+  expect "an ungrouped sequence tail sees the preceding failure before its own admission" missing
+    [rule declarationType, attempt requested, MapSequence [template, literal]]
+  expect "explicit grouping separates the earlier failure from admission" requested
+    [rule declarationType, attempt requested, SyntaxBoundary (MapSequence [template, literal])]
+  expect "an ordinary consumer cannot supply declaration provenance" requested
+    [rule AnyType, attempt requested, template, literal]
+  expect "a failed attempt for another name stays independent" requested
+    [rule declarationType, attempt "other_domain", template, literal]
+  expect "a later ordinary attempt stays outside the schema's lexical position" requested
+    [rule declarationType, template, attempt requested, literal]
+
+assertRewriteOverlap :: Maybe String -> Expression -> IO ()
+assertRewriteOverlap witness source =
+  case rewriteStandaloneSyntax syntaxEvaluator rootScope source of
+    Left (DeclarationAdmissionFailure (OverlappingNames overlap)) ->
+      assertEqual "admission conflict witness" witness (nameOverlapWitness overlap)
+    Left failure -> assertFailure ("unexpected rewrite failure: " <> show failure)
+    Right _ -> assertFailure "rewriting admitted overlapping declarations"
+
+testRewriteFunctionBodyScope :: IO ()
+testRewriteFunctionBodyScope = do
+  let rule = syntaxRule [] "apply"
+  assertRewritten
+    "function declarations remain visible to the result"
+    (FunctionBody [rule] (rawSyntaxCall "apply" (natural 1)))
+    (FunctionBody [rule] (declaredSyntaxCall rule (natural 1)))
+
+testRewriteCompleteFunctionDeclaration :: IO ()
+testRewriteCompleteFunctionDeclaration = do
+  let helper = syntaxRule [] "helper"
+      capture name = testStringTemplate
+        [ templateLiteral (name <> " ")
+        , StringTemplateInterpolation (ref "_Expr")
+        ]
+      declaration = DependentDeclaration
+        { dependentDeclarationHead = IdentifierExpressionBody
+            (EitherType (capture "first") (capture "second"))
+        , dependentDeclarationModifierApplications = []
+        , dependentDeclarationImplementation =
+            rawSyntaxCall "helper" (natural 1)
+        }
+      rewrittenDeclaration = declaration
+        { dependentDeclarationImplementation =
+            declaredSyntaxCall helper (natural 1) }
+      rewrittenResult = case reverse
+          (dependentDeclarationBranches declaration) of
+        branch : _ -> declarationBranchApplication Nothing branch [natural 2]
+        [] -> error "multi-rule declaration has no branch"
+  assertRewritten
+    "a declaration head and implementation finalize as one function-body child"
+    (FunctionBody [helper, declaration]
+      (rawSyntaxCall "second" (natural 2)))
+    (FunctionBody [helper, rewrittenDeclaration] rewrittenResult)
+
+testRewriteMaybeBodyIsolation :: IO ()
+testRewriteMaybeBodyIsolation = do
+  let rule = syntaxRule [] "apply"
+  assertRewritten
+    "declarations finalized inside the optional operand do not enter the body"
+    (MaybeThen
+      (AtlasMap [DeclarationExpression rule])
+      (rawSyntaxCall "apply" (natural 1)))
+    (MaybeThen
+      (DeclarationExpression rule)
+      (ordinaryCall "apply" (natural 1)))
+
+testRewriteFinalizedScopedSource :: IO ()
+testRewriteFinalizedScopedSource = do
+  let namespace = ref "namespace"
+      rule = syntaxRule [] "inside"
+      family = either (error . show) id
+        (dependentDeclarationFamilyValueForBindings (moduleEvaluationIdentity "finalized-scoped-source")
+          [evaluatedSyntaxRule rule])
+      evaluate selected expressionValue
+        | expressionValue == namespace = Right family
+        | otherwise = stackTestType selected expressionValue
+      scoped = ScopedExpression namespace
+        (rawSyntaxCall "inside" (natural 1))
+      outside = rawSyntaxCall "inside" (natural 1)
+  case rewriteTestSyntax evaluate rootScope
+      (AtlasMap [scoped, outside]) of
+    Left failure -> assertFailure
+      ("scoped-source rewrite failed: " <> show failure)
+    Right actual -> assertEqual
+      "the finalized source opens declarations only for its scoped body"
+      (AtlasMap
+        [ ScopedExpression namespace (openedSyntaxCall (EnclosingProvider 0) rule (natural 1))
+        , ordinaryCall "inside" (natural 1)
+        ])
+      actual
+
+testRewriteScopedSourceWithResidual :: IO ()
+testRewriteScopedSourceWithResidual = do
+  let opener = (syntaxRule [] "open")
+        { dependentDeclarationHead = IdentifierExpressionBody (testStringTemplate
+            [ templateLiteral "open "
+            , StringTemplateInterpolation (natural 1)
+            , templateLiteral " end"
+            ]) }
+      bodyRule = syntaxRule [] "inside"
+      rawSource = UnresolvedApplication [ref "open", natural 1, ref "end", ref "tail"]
+      fullSource = FunctionApplication (declaredSyntaxCall opener (natural 1)) (ref "tail")
+      source = ScopedExpression rawSource (rawSyntaxCall "inside" (natural 1))
+      expected = ScopedExpression fullSource (openedSyntaxCall (EnclosingProvider 0) bodyRule (natural 1))
+  family <- either (fail . show) pure
+    (dependentDeclarationFamilyValueForBindings (moduleEvaluationIdentity "scoped-body")
+      [evaluatedSyntaxRule bodyRule])
+  let evaluate selected expressionValue
+        | expressionValue == fullSource = Right family
+        | otherwise = stackTestType selected expressionValue
+  case publishDependentDeclaration (DeclarationExpression opener) rootScope of
+    Nothing -> assertFailure "the opener was not published"
+    Just scope -> case rewriteTestSyntax evaluate scope source of
+      Left failure -> assertFailure ("opening the complete source failed: " <> show failure)
+      Right actual -> assertEqual "the matched prefix leaves its suffix in the opened source"
+        expected actual
+
+testRewriteHeldScopedSource :: IO ()
+testRewriteHeldScopedSource = do
+  let sourceRule = syntaxRule [DeclarationLet] "open"
+      bodyRule = syntaxRule [] "inside"
+      unlockRule = letValueRule "unlock"
+      rawSource = rawSyntaxCall "open" (natural 1)
+      finalizedSource = declaredSyntaxCall sourceRule (natural 1)
+      family = either (error . show) id
+        (dependentDeclarationFamilyValueForBindings (moduleEvaluationIdentity "deferred-scoped-source")
+          [evaluatedSyntaxRule bodyRule])
+      evaluate selected expressionValue
+        | expressionValue == finalizedSource =
+            syntaxExpressionType selected (ref "unlock") >> Right family
+        | otherwise = stackTestType selected expressionValue
+      source = AtlasMap
+        [ ScopedExpression rawSource
+            (rawSyntaxCall "inside" (natural 1))
+        , DeclarationExpression sourceRule
+        , DeclarationExpression unlockRule
+        ]
+      expected = AtlasMap
+        [ ScopedExpression finalizedSource
+            (openedSyntaxCall (EnclosingProvider 0) bodyRule (natural 1))
+        , DeclarationExpression sourceRule
+        , DeclarationExpression unlockRule
+        ]
+  case rewriteTestSyntax evaluate rootScope source of
+    Left failure -> assertFailure
+      ("held scoped-source rewrite failed: " <> show failure)
+    Right actual -> assertEqual
+      "the body waits for its source to finalize and open"
+      expected actual
+
+testHeldQualifiedProvider :: IO ()
+testHeldQualifiedProvider = do
+  let sourceRule = syntaxRule [DeclarationLet] "open"
+      bodyRule = syntaxRule [] "inside"
+      unlockRule = letValueRule "unlock"
+      unlocked = ref "unlock"
+      rawSource = rawSyntaxCall "open" (natural 1)
+      finalizedSource = declaredSyntaxCall sourceRule (natural 1)
+  family <- either (fail . show) pure
+    (dependentDeclarationFamilyValueForBindings (moduleEvaluationIdentity "held-provider")
+      [evaluatedSyntaxRule bodyRule])
+  let evaluate selected expressionValue
+        | expressionValue == finalizedSource =
+            syntaxExpressionType selected unlocked >> Right family
+        | expressionValue == unlocked = syntaxExpressionType selected unlocked
+        | otherwise = stackTestType selected expressionValue
+      source = AtlasMap
+        [ ProviderQualifiedExpression rawSource (rawSyntaxCall "inside" unlocked)
+        , DeclarationExpression sourceRule
+        , DeclarationExpression unlockRule
+        ]
+      expected = AtlasMap
+        [ openedSyntaxCall (CallerProvider finalizedSource) bodyRule unlocked
+        , DeclarationExpression sourceRule
+        , DeclarationExpression unlockRule
+        ]
+  actual <- either (fail . show) pure (rewriteTestSyntax evaluate rootScope source)
+  assertEqual "captures see the caller publication that woke the provider" expected actual
+
+testDeferredCaptureDoesNotAdvance :: IO ()
+testDeferredCaptureDoesNotAdvance = do
+  let rule = deferredCaptureRule
+        "deferred_capture" ["_Expr", "unlock", "_Expr"]
+      first = ref "first"
+      waiting = ref "waiting"
+      final = ref "final"
+      source = AtlasMap
+        [ deferredCaptureCall "deferred_capture"
+            [first, waiting, final]
+        , DeclarationExpression (letValueRule "unlock")
+        ]
+      evaluate selected expressionValue
+        | expressionValue == first = Right anyTypeValue
+        | expressionValue == waiting = Right (naturalValue 0)
+        | expressionValue == final =
+            case publishedLiteralDeclaration "unlock" selected of
+              Just _ -> Right anyTypeValue
+              Nothing -> error
+                "a deferred capture advanced before its target was published"
+        | expressionValue == ref "unlock" =
+            syntaxExpressionType selected expressionValue
+        | otherwise = stackTestType selected expressionValue
+  case publishDependentDeclaration
+      (DeclarationExpression rule) rootScope of
+    Nothing -> assertFailure "deferred capture rule was not published"
+    Just scope -> case rewriteTestSyntax evaluate scope source of
+      Left failure -> assertFailure
+        ("deferred capture rewrite failed: " <> show failure)
+      Right (AtlasMap [rewritten, DeclarationExpression _]) ->
+        assertEqual "the deferred candidate resumes after publication"
+          (declaredSyntaxCallWithCaptures rule [first, waiting, final]) rewritten
+      Right actual -> assertFailure
+        ("deferred capture produced an unexpected shape: " <> show actual)
+
+testCaptureWakePreservesCompletedPrefix :: IO ()
+testCaptureWakePreservesCompletedPrefix = do
+  let rule = deferredCaptureRule
+        "prefix_capture" ["_Expr", "unlock"]
+      completed = ref "completed"
+      waiting = ref "waiting"
+      source = AtlasMap
+        [ deferredCaptureCall "prefix_capture" [completed, waiting]
+        , DeclarationExpression (letValueRule "unlock")
+        ]
+      evaluate selected expressionValue
+        | expressionValue == completed =
+            case publishedLiteralDeclaration "unlock" selected of
+              Nothing -> Right anyTypeValue
+              Just _ -> error
+                "wake-up replayed an already completed capture"
+        | expressionValue == waiting = Right (naturalValue 0)
+        | expressionValue == ref "unlock" =
+            syntaxExpressionType selected expressionValue
+        | otherwise = stackTestType selected expressionValue
+  case publishDependentDeclaration
+      (DeclarationExpression rule) rootScope of
+    Nothing -> assertFailure "prefix capture rule was not published"
+    Just scope -> case rewriteTestSyntax evaluate scope source of
+      Left failure -> assertFailure
+        ("capture-prefix rewrite failed: " <> show failure)
+      Right (AtlasMap [rewritten, DeclarationExpression _]) ->
+        assertEqual "wake-up resumes the retained candidate frame"
+          (declaredSyntaxCallWithCaptures rule [completed, waiting]) rewritten
+      Right actual -> assertFailure
+        ("capture-prefix rewrite produced an unexpected shape: "
+          <> show actual)
+
+testRewriteNestedPublicationIsolation :: IO ()
+testRewriteNestedPublicationIsolation = do
+  let sourceRule = syntaxRule [DeclarationLet] "open"
+      bodyRule = syntaxRule [] "inside"
+      unlockRule = valueRule "unlock"
+      rawSource = rawSyntaxCall "open" (natural 1)
+      finalizedSource = declaredSyntaxCall sourceRule (natural 1)
+      family = either (error . show) id
+        (dependentDeclarationFamilyValueForBindings (moduleEvaluationIdentity "published-scoped-source")
+          [evaluatedSyntaxRule bodyRule])
+      evaluate selected expressionValue
+        | expressionValue == finalizedSource =
+            syntaxExpressionType selected (ref "unlock") >> Right family
+        | otherwise = stackTestType selected expressionValue
+      nested = AtlasMap
+        [ ScopedExpression rawSource
+            (rawSyntaxCall "inside" (natural 1))
+        ]
+      source = AtlasMap
+        [ nested
+        , DeclarationExpression sourceRule
+        , DeclarationExpression unlockRule
+        ]
+  case rewriteTestSyntax evaluate rootScope source of
+    Left (ScopedSourceOpenFailed _ _) -> pure ()
+    Left failure -> assertFailure
+      ("nested publication isolation reported the wrong failure: "
+        <> show failure)
+    Right actual -> assertFailure
+      ("an outer publication leaked into a suspended nested frame: "
+        <> show actual)
+
+testRewriteInvalidScopedSource :: IO ()
+testRewriteInvalidScopedSource = do
+  let source = natural 0
+      scoped = ScopedExpression source
+        (rawSyntaxCall "inside" (natural 1))
+  case rewriteTestSyntax stackTestType rootScope scoped of
+    Left (ScopedSourceOpenFailed actual _) ->
+      assertEqual "the finalized source is retained in the diagnostic"
+        source actual
+    Left failure -> assertFailure
+      ("non-openable scoped source reported the wrong failure: "
+        <> show failure)
+    Right actual -> assertFailure
+      ("non-openable scoped source silently retained its outer scope: "
+        <> show actual)
+
+testActualCaptureChildEffects :: IO ()
+testActualCaptureChildEffects = mapM_ assertTarget
+  ["_Block", "_Expr", "_Alias"]
+  where
+    innerRule = syntaxRule [] "inside"
+    captured = AtlasMap [DeclarationExpression innerRule]
+    yielded = rawSyntaxCall "inside" (natural 1)
+    assertTarget target = do
+      let outerRule = captureContinuationRule
+            ("scope_" <> drop 1 target) target
+          source = captureContinuationCall outerRule captured yielded
+          expectedApplication = declaredSyntaxCallWithCaptures outerRule
+            [ref "captured", ref "yielded"]
+          evaluate selected expressionValue
+            | isInsideCall expressionValue = case
+                publishedLiteralDeclaration "inside" selected of
+              Just _ -> Right anyTypeValue
+              Nothing -> Left (UnknownIdentifier "inside")
+            | otherwise = stackTestType selected expressionValue
+      case publishDependentDeclaration
+          (DeclarationExpression outerRule)
+          rootScope of
+        Nothing -> assertFailure "capture continuation rule was not published"
+        Just scope -> case rewriteTestSyntax evaluate scope source of
+          Left failure -> assertFailure
+            ("actual capture effect failed for " <> target <> ": "
+              <> show failure)
+          Right actual -> case (expectedApplication, actual) of
+            ( DeclarationBranchApplication expectedDescriptor _
+              , DeclarationBranchApplication actualDescriptor
+                  [_actualCaptured, actualYielded]
+              ) -> do
+                assertEqual "the outer declaration remains selected"
+                  expectedDescriptor actualDescriptor
+                case actualYielded of
+                  DeclarationBranchApplication _
+                      [EllipsisNatural 1] -> pure ()
+                  _ -> assertFailure
+                    ("the actual captured child, not " <> target
+                      <> ", failed to select its local declaration: "
+                      <> show actualYielded)
+            _ -> assertFailure
+              ("capture continuation produced an unexpected shape: "
+                <> show actual)
+
+    isInsideCall expressionValue = case expressionValue of
+      UnresolvedApplication
+          (IdentifierReference (SimpleIdentifierString "inside") : _) -> True
+      _ -> any isInsideCall (expressionChildren expressionValue)
+
+testTemplateCaptureNameIsNotLexical :: IO ()
+testTemplateCaptureNameIsNotLexical = do
+  let outerRule = captureContinuationRule "template_local" "_Block"
+      captured = AtlasMap []
+      probe = ref "probe"
+      source = captureContinuationCall outerRule captured probe
+      expectedApplication = declaredSyntaxCallWithCaptures outerRule
+        [ref "captured", ref "yielded"]
+      evaluate selected expressionValue
+        | expressionValue == probe = case
+            publishedLiteralDeclaration "_b" selected of
+          Nothing -> Right anyTypeValue
+          Just _ -> Left (UnknownIdentifier "_b")
+        | otherwise = stackTestType selected expressionValue
+  case publishDependentDeclaration
+      (DeclarationExpression outerRule)
+      rootScope of
+    Nothing -> assertFailure "template-local capture rule was not published"
+    Just scope -> case rewriteTestSyntax evaluate scope source of
+      Left failure -> assertFailure
+        ("template-local capture rewrite failed: " <> show failure)
+      Right actual -> case (expectedApplication, actual) of
+        ( DeclarationBranchApplication expectedDescriptor _
+          , DeclarationBranchApplication actualDescriptor [_, actualYielded]
+          ) -> do
+            assertEqual "the template-local declaration remains selected"
+              expectedDescriptor actualDescriptor
+            assertEqual
+              "the template name is not installed in the next capture's scope"
+              probe actualYielded
+        _ -> assertFailure
+          ("template-local capture produced an unexpected shape: "
+            <> show actual)
+
+testNamedArgumentCaptureContinuation :: IO ()
+testNamedArgumentCaptureContinuation = do
+  let outerRule = captureContinuationRule "named_continuation" "_Expr"
+      captured = ref "named"
+      probe = ref "probe"
+      source = captureContinuationCall outerRule captured probe
+      expectedDescriptor = case declaredSyntaxCallWithCaptures outerRule
+          [ref "captured", ref "yielded"] of
+        DeclarationBranchApplication descriptor _ -> descriptor
+        _ -> error "named continuation rule did not build an application"
+      namedType = simpleIdentifierTypeValue "next" anyTypeValue
+      evaluate selected expressionValue
+        | expressionValue == captured = Right namedType
+        | expressionValue == probe = case
+            publishedLiteralDeclaration "next" selected of
+          Just _ -> Right anyTypeValue
+          Nothing -> Left (UnknownIdentifier "next")
+        | otherwise = stackTestType selected expressionValue
+  case publishDependentDeclaration
+      (DeclarationExpression outerRule)
+      rootScope of
+    Nothing -> assertFailure "named continuation rule was not published"
+    Just scope -> case rewriteTestSyntax evaluate scope source of
+      Left failure -> assertFailure
+        ("named argument continuation failed: " <> show failure)
+      Right (DeclarationBranchApplication actualDescriptor [_, actualYielded]) -> do
+        assertEqual "the named continuation declaration remains selected"
+          expectedDescriptor actualDescriptor
+        assertEqual "the later capture remains the yielded operand"
+          probe actualYielded
+      Right actual -> assertFailure
+        ("named argument continuation produced an unexpected shape: "
+          <> show actual)
+
+testNamedArgumentOrdinaryContinuation :: IO ()
+testNamedArgumentOrdinaryContinuation = do
+  let rule = syntaxRule [] "use"
+      named = ref "named"
+      probe = ref "probe"
+      source = FunctionApplication named (rawSyntaxCall "use" probe)
+      expected = FunctionApplication named
+        (declaredSyntaxCall rule probe)
+      namedType = simpleIdentifierTypeValue "next" anyTypeValue
+      evaluate selected expressionValue
+        | expressionValue == named = Right namedType
+        | expressionValue == probe = case
+            publishedLiteralDeclaration "next" selected of
+          Just _ -> Right anyTypeValue
+          Nothing -> Left (UnknownIdentifier "next")
+        | otherwise = stackTestType selected expressionValue
+  case publishDependentDeclaration
+      (DeclarationExpression rule)
+      rootScope of
+    Nothing -> assertFailure "downstream named-argument rule was not published"
+    Just scope -> case rewriteTestSyntax evaluate scope source of
+      Left failure -> assertFailure
+        ("ordinary named-argument continuation failed: " <> show failure)
+      Right actual -> assertEqual
+        "a finalized named-argument view extends downstream structural children"
+        expected actual
+
+testRefutedOperandMatch :: IO ()
+testRefutedOperandMatch = do
+  let operand = AsciiStringLiteral "wrong type"
+      source = [ref "outer", ref "use", operand, ref "end", ref "tail"]
+      evaluate _ (AsciiStringLiteral literal) = asciiStringValue literal
+      evaluate _ _ = naturalTypeValue
+  actual <- rewriteApplicationOperand evaluate (UnresolvedApplication source)
+  assertEqual "the failed match does not group the raw operands"
+    (foldl FunctionApplication (ref "outer") (drop 1 source)) actual
+
+testAcceptedOperandMatch :: IO ()
+testAcceptedOperandMatch = do
+  let operand = natural 2
+      outer = ref "outer"
+      trailing = ref "tail"
+      source = [outer, ref "use", operand, ref "end", trailing]
+      evaluate selected expressionValue
+        | expressionValue == outer =
+            simpleIdentifierTypeValue "operand_type" <$> naturalTypeValue
+        | expressionValue == ref "operand_type" =
+            case publishedLiteralDeclaration "operand_type" selected of
+              Just _ -> naturalTypeValue
+              Nothing -> Left (UnknownIdentifier "operand_type")
+        | expressionValue == operand = Right (naturalValue 2)
+        | otherwise = naturalTypeValue
+  actual <- rewriteApplicationOperand evaluate (UnresolvedApplication source)
+  assertEqual "the matcher consumes through end and keeps the original capture"
+    (FunctionApplication
+      (FunctionApplication outer (declaredSyntaxCall applicationOperandRule operand))
+      trailing)
+    actual
+
+testHeldOperandMatch :: IO ()
+testHeldOperandMatch = do
+  let outer = ref "outer"
+      operand = natural 2
+      residual = deferredCaptureRule "tail" ["unlock"]
+      unlock = DeclarationExpression (letValueRule "unlock")
+      source = AtlasMap
+        [ UnresolvedApplication [outer, ref "use", operand, ref "end", ref "tail", natural 3]
+        , unlock
+        ]
+      evaluate selected expressionValue
+        | expressionValue == outer =
+            simpleIdentifierTypeValue "operand_type" <$> naturalTypeValue
+        | expressionValue == ref "operand_type" = do
+            requireName selected "operand_type"
+            requireName selected "unlock"
+            naturalTypeValue
+        | expressionValue == ref "unlock" =
+            requireName selected "unlock" >> naturalTypeValue
+        | otherwise = case expressionValue of
+            EllipsisNatural value -> Right (naturalValue value)
+            _ -> naturalTypeValue
+      requireName selected name = case publishedLiteralDeclaration name selected of
+        Just _ -> Right ()
+        Nothing -> Left (UnknownIdentifier name)
+  scope <- maybe (fail "residual rule was not published") pure
+    (publishDependentDeclaration (DeclarationExpression residual) rootScope)
+  actual <- rewriteApplicationOperandIn evaluate scope source
+  assertEqual "both the held match and the residual argument use the updated scope"
+    (AtlasMap
+      [ FunctionApplication
+          (FunctionApplication outer (declaredSyntaxCall applicationOperandRule operand))
+          (declaredSyntaxCall residual (natural 3))
+      , unlock
+      ])
+    actual
+
+testAcceptedApplicationBeforeLineBreak :: IO ()
+testAcceptedApplicationBeforeLineBreak = do
+  let trailing = ref "tail"
+      source = UnresolvedApplication
+        [ref "use", natural 2, ref "end", trailing, LineBreak, ref "after", natural 3]
+      evaluate _ (EllipsisNatural value) = Right (naturalValue value)
+      evaluate _ _ = naturalTypeValue
+  actual <- rewriteApplicationOperand evaluate source
+  assertEqual "the continuation applies the trailing argument on the first line only"
+    (MapSequence
+      [ FunctionApplication (declaredSyntaxCall applicationOperandRule (natural 2)) trailing
+      , ordinaryCall "after" (natural 3)
+      ])
+    actual
+
+testSelectedBranchObservation :: IO ()
+testSelectedBranchObservation = do
+  target <- either (fail . show) pure naturalTypeValue
+  let lexical = extendDependentDeclarations
+        [evaluatedDependentDeclaration "operand_type" target] rootScope
+      provider = extendDependentDeclarations
+        [sourceDependentDeclarationBinding applicationOperandRule] lexical
+      replacement = applicationOperandRule
+        { dependentDeclarationImplementation = natural 1 }
+      caller = extendDependentDeclarations
+        [sourceDependentDeclarationBinding replacement] provider
+      unavailableSource = ref "synthetic_caller_operand"
+      application = declaredSyntaxCall applicationOperandRule unavailableSource
+  chosen <- case scopeDependentDeclarationBranches provider of
+    branch : _ -> pure branch
+    [] -> fail "provider has no selected branch"
+  observed <- either (fail . show) pure
+    (invokeSyntaxBranch syntaxEvaluator caller chosen application
+      [(Just target, ValueCapture unavailableSource (naturalValue 2))])
+  assertEqual "the selected provider receives the observed argument"
+    (Right "0") (canonicalValueText observed)
+
+testRewriteLexicalCaptureSchema :: IO ()
+testRewriteLexicalCaptureSchema = do
+  target <- either (fail . show) pure naturalTypeValue
+  shadow <- either (fail . show) pure (asciiStringValue "shadowing schema")
+  let lexical = extendDependentDeclarations
+        [evaluatedDependentDeclaration "operand_type" target] rootScope
+      provider = extendDependentDeclarations
+        [sourceDependentDeclarationBinding applicationOperandRule] lexical
+      caller = extendDependentDeclarations
+        [evaluatedDependentDeclaration "operand_type" shadow] provider
+      raw = UnresolvedApplication [ref "use", natural 2, ref "end"]
+      expected = declaredSyntaxCall applicationOperandRule (natural 2)
+  actual <- either (fail . show) pure
+    (rewriteStandaloneSyntax syntaxEvaluator caller raw)
+  assertEqual "the caller's same-name binding leaves the declared schema intact"
+    expected actual
+  decoded <- either (fail . show) (pure . locatedValue)
+    (parseDatraAstLocatedWithSourceName "lexical-capture.ast" (renderExpression actual))
+  result <- either (fail . show) pure (evaluateExpressionInScope caller decoded)
+  assertEqual "canonical branch invocation uses the same lexical schema"
+    (Right "0") (canonicalValueText result)
+
+testSelectedReturnObservationReuse :: IO ()
+testSelectedReturnObservationReuse = do
+  observedAfterPublication <- newIORef 0
+  let rule = syntaxRule [DeclarationLet] "deferred_return"
+      source = AtlasMap
+        [ rawSyntaxCall "deferred_return" (natural 1)
+        , DeclarationExpression (letValueRule "unlock")
+        , DeclarationExpression rule
+        ]
+      evaluator = SyntaxEvaluator
+        { observeSyntaxExpression = stackTestType
+        , observeSyntaxTarget = \_ _ _ _ -> Right anyTypeValue
+        , invokeSyntaxBranch = \scope _ _ _ ->
+            observeAfterUnlock observedAfterPublication scope
+        }
+      expected = AtlasMap
+        [ declaredSyntaxCall rule (natural 1)
+        , DeclarationExpression (letValueRule "unlock")
+        , DeclarationExpression rule
+        ]
+  actual <- either (fail . show) pure
+    (rewriteStandaloneSyntax evaluator rootScope source)
+  assertEqual "the return observation lets the waiting branch finish" expected actual
+  readIORef observedAfterPublication >>= assertEqual
+    "publication checks and subsequent acceptance share the observation" 1
+
+testTerminalRewriteRejectionEvidence :: IO ()
+testTerminalRewriteRejectionEvidence = do
+  let ruleName = "blocked_rule"
+      providerName = "rules"
+      missingName = "missing_rule_result"
+      rule = syntaxRule [] ruleName
+      binding = sourceDependentDeclarationBinding rule
+      argument = SyntaxBoundary (AtlasMap [])
+      phrase = rawSyntaxCall ruleName argument
+      ordinary = FunctionApplication (ref ruleName) (AtlasMap [])
+      evaluator = syntaxEvaluator
+        { observeSyntaxTarget = \_ _ _ _ -> Right anyTypeValue
+        , observeSyntaxExpression = \environment expression ->
+            if expression == ordinary
+              then Right anyTypeValue
+              else observeSyntaxExpression syntaxEvaluator environment expression
+        , invokeSyntaxBranch = \_ _ _ _ -> Left (UnknownIdentifier missingName)
+        }
+  provider <- either (fail . show) pure
+    (dependentDeclarationFamilyValueForBindings (moduleEvaluationIdentity providerName) [binding])
+  let environment = extendDependentDeclarations
+        [binding, evaluatedDependentDeclaration providerName provider] rootScope
+      qualified = ProviderQualifiedExpression (ref providerName) (SyntaxBoundary phrase)
+  case rewriteStandaloneSyntax evaluator environment qualified of
+    Left failure@(RejectedSyntaxCandidates attempts) -> do
+      let reports = map datraErrorReason attempts
+      assertBool "the settled return keeps the missing identifier as a typed cause"
+        (any (elem (UnknownIdentifier missingName) . rejectedCandidateCauses) reports)
+      assertBool "an unavailable input presentation stays in the same report"
+        (any (any unavailable . rejectedCandidateInputs) reports)
+      assertBool "the localized diagnostic includes the rejected candidate's cause"
+        (missingName `isInfixOf` renderDatraError English (withoutSourceSpan failure))
+    Left failure -> assertFailure ("unexpected qualified rewrite failure: " <> show failure)
+    Right actual -> assertFailure ("a qualified call unexpectedly succeeded: " <> show actual)
+  assertEqual "an unqualified ordinary fallback can still succeed"
+    (Right ordinary) (rewriteStandaloneSyntax evaluator environment phrase)
+  let failedFallback = evaluator
+        { observeSyntaxExpression = \caller expression ->
+            if expression == ordinary
+              then Left (UnknownIdentifier missingName)
+              else observeSyntaxExpression evaluator caller expression
+        }
+  case rewriteStandaloneSyntax failedFallback environment phrase of
+    Left (RejectedSyntaxCandidates attempts) ->
+      assertBool "failure of the whole fallback retains the candidate's cause"
+        (any (elem (UnknownIdentifier missingName) . rejectedCandidateCauses . datraErrorReason)
+          attempts)
+    Left failure -> assertFailure ("unexpected ordinary rewrite failure: " <> show failure)
+    Right actual -> assertFailure ("the failed fallback hid the candidate failure: " <> show actual)
+  where
+    unavailable (_, Left (TemporaryCanonicalPresentationUnavailable _)) = True
+    unavailable _ = False
+
+testCaptureTargetObservationReuse :: IO ()
+testCaptureTargetObservationReuse = do
+  observedAfterPublication <- newIORef 0
+  let rule = deferredCaptureRule "deferred_target" ["unlock"]
+      argument = natural 0
+      publication = DeclarationExpression (letValueRule "unlock")
+      source = AtlasMap
+        [deferredCaptureCall "deferred_target" [argument], publication]
+      evaluator = SyntaxEvaluator
+        { observeSyntaxExpression = stackTestType
+        , observeSyntaxTarget = \scope _ _ _ ->
+            observeAfterUnlock observedAfterPublication scope
+        , invokeSyntaxBranch = \_ _ _ _ -> Right anyTypeValue
+        }
+  scope <- maybe (fail "the capture rule was not published") pure
+    (publishDependentDeclaration (DeclarationExpression rule) rootScope)
+  actual <- either (fail . show) pure
+    (rewriteStandaloneSyntax evaluator scope source)
+  assertEqual "the stored observation lets the waiting capture finish"
+    (AtlasMap [declaredSyntaxCallWithCaptures rule [argument], publication])
+    actual
+  readIORef observedAfterPublication >>= assertEqual
+    "wake-up and capture acceptance share the same target observation" 1
+
+testCaptureValueObservationReuse :: IO ()
+testCaptureValueObservationReuse = do
+  observedAfterPublication <- newIORef 0
+  let rule = deferredCaptureRule "deferred_value" ["expected"]
+      argument = ref "unlock"
+      publication = DeclarationExpression (letValueRule "unlock")
+      source = AtlasMap
+        [deferredCaptureCall "deferred_value" [argument], publication]
+      evaluator = SyntaxEvaluator
+        { observeSyntaxExpression = \scope expressionValue ->
+            if expressionValue == argument
+              then observeAfterUnlock observedAfterPublication scope
+              else stackTestType scope expressionValue
+        , observeSyntaxTarget = \_ _ _ _ -> Right anyTypeValue
+        , invokeSyntaxBranch = \_ _ _ captures -> case captures of
+            [(_, ValueCapture sourceValue _)] | sourceValue == argument ->
+              Right anyTypeValue
+            _ -> Left (UnknownIdentifier "unlock")
+        }
+  scope <- maybe (fail "the capture rule was not published") pure
+    (publishDependentDeclaration (DeclarationExpression rule) rootScope)
+  actual <- either (fail . show) pure
+    (rewriteStandaloneSyntax evaluator scope source)
+  assertEqual "the branch receives the resolved value of the identifier"
+    (AtlasMap [declaredSyntaxCallWithCaptures rule [argument], publication])
+    actual
+  readIORef observedAfterPublication >>= assertEqual
+    "the actual capture's value is observed once and reused at invocation" 1
+
+-- The observer has a pure interface. Count calls in this fixture without
+-- changing the production evaluator or relying on trace output.
+{-# NOINLINE observeAfterUnlock #-}
+observeAfterUnlock :: IORef Int -> Scope -> Either InterpretingError InterpretedValue
+observeAfterUnlock counter scope = unsafePerformIO $
+  case publishedLiteralDeclaration "unlock" scope of
+    Nothing -> pure (Left (UnknownIdentifier "unlock"))
+    Just _ -> do
+      atomicModifyIORef' counter (\count -> (count + 1, ()))
+      pure (Right anyTypeValue)
+
+applicationOperandRule :: DependentDeclaration Expression Expression
+applicationOperandRule = DependentDeclaration
+  { dependentDeclarationHead = IdentifierExpressionBody
+      (testStringTemplate
+        [ templateLiteral "use "
+        , StringTemplateInterpolation (ref "operand_type")
+        , templateLiteral " end"
+        ])
+  , dependentDeclarationModifierApplications = [DeclarationRule]
+  , dependentDeclarationImplementation = natural 0
+  }
+
+rewriteApplicationOperand
+  :: (Scope -> Expression -> Either InterpretingError InterpretedValue)
+  -> Expression
+  -> IO Expression
+rewriteApplicationOperand evaluate = rewriteApplicationOperandIn evaluate rootScope
+
+rewriteApplicationOperandIn
+  :: (Scope -> Expression -> Either InterpretingError InterpretedValue)
+  -> Scope
+  -> Expression
+  -> IO Expression
+rewriteApplicationOperandIn evaluate base source = do
+  scope <- maybe (fail "operand rule was not published") pure
+    (publishDependentDeclaration (DeclarationExpression applicationOperandRule) base)
+  either (fail . show) pure
+    (rewriteTestSyntax evaluate scope source)
+
+testFinalChildDoesNotDemandNamedArguments :: IO ()
+testFinalChildDoesNotDemandNamedArguments = do
+  let finalChild = ref "final"
+      source = AtlasMap [finalChild]
+      evaluate _ expressionValue
+        | expressionValue == finalChild =
+            error "the final child type was evaluated for an unobserved effect"
+        | otherwise = Right anyTypeValue
+  case rewriteTestSyntax evaluate rootScope source of
+    Left failure -> assertFailure
+      ("final-child rewrite failed: " <> show failure)
+    Right actual -> assertEqual
+      "a child with no downstream observer does not materialize bindings"
+      finalChild actual
+
+testRejectedCandidateContinuationRollback :: IO ()
+testRejectedCandidateContinuationRollback = do
+  let outerRule = captureContinuationRuleWithYieldTarget
+        "reject_continuation" "_Block" "_Reject"
+      innerRule = syntaxRule [] "inside"
+      captured = AtlasMap [DeclarationExpression innerRule]
+      rejectedCapture = ref "mismatch"
+      attempted = captureContinuationCall outerRule captured rejectedCapture
+      outside = rawSyntaxCall "inside" (natural 1)
+      source = AtlasMap [attempted, outside]
+      naturalType = either (error . show) id naturalTypeValue
+      textValue = either (error . show) id (asciiStringValue "mismatch")
+      evaluate selected expressionValue
+        | expressionValue == ref "_Reject" = Right naturalType
+        | expressionValue == rejectedCapture = Right textValue
+        | otherwise = stackTestType selected expressionValue
+  case publishDependentDeclaration
+      (DeclarationExpression outerRule)
+      rootScope of
+    Nothing -> assertFailure "rejecting continuation rule was not published"
+    Just scope -> case rewriteTestSyntax evaluate scope source of
+      Left failure -> assertFailure
+        ("rejecting candidate prevented ordinary fallback: " <> show failure)
+      Right (AtlasMap [_attemptedFallback, actualOutside]) ->
+        assertEqual
+          "declarations seen only by the rejected candidate do not leak"
+          (ordinaryCall "inside" (natural 1)) actualOutside
+      Right actual -> assertFailure
+        ("rejecting candidate produced an unexpected outer shape: "
+          <> show actual)
+
+testAbsentOptionalCaptureContinuation :: IO ()
+testAbsentOptionalCaptureContinuation = do
+  let name = "optional_continuation"
+      outerRule = DependentDeclaration
+        { dependentDeclarationHead = IdentifierExpressionBody
+            (testStringTemplate
+              [ templateLiteral (name <> " ")
+              , StringTemplateInterpolation
+                  (AST.dependentArgumentType "_b" (OptionalType (ref "_Block")))
+              , templateLiteral " yield "
+              , StringTemplateInterpolation (ref "_Expr")
+              ])
+        , dependentDeclarationModifierApplications = []
+        , dependentDeclarationImplementation = natural 0
+        }
+      probe = ref "probe"
+      source = UnresolvedApplication [ref name, ref "yield", probe]
+      expected = declaredSyntaxCallWithCaptures outerRule [AtlasMap [], probe]
+      evaluate selected expressionValue
+        | expressionValue == OptionalType (ref "_Block") =
+            optionalValue (syntaxCategoryTypeValue BlockAST)
+        | expressionValue == probe = case
+            ( publishedLiteralDeclaration "_b" selected
+            , publishedLiteralDeclaration "inside" selected
+            ) of
+          (Nothing, Nothing) -> Right anyTypeValue
+          _ -> Left (UnknownIdentifier "optional capture leaked")
+        | otherwise = stackTestType selected expressionValue
+  case publishDependentDeclaration
+      (DeclarationExpression outerRule)
+      rootScope of
+    Nothing -> assertFailure "optional continuation rule was not published"
+    Just scope -> case rewriteTestSyntax evaluate scope source of
+      Left failure -> assertFailure
+        ("absent optional continuation failed: " <> show failure)
+      Right actual ->
+        assertEqual "the selected branch keeps the empty capture slot"
+          expected actual
+
+testMultilineCandidateWhitespace :: IO ()
+testMultilineCandidateWhitespace = do
+  let outerRule = captureContinuationRule "multiline_continuation" "_Expr"
+      first = AsciiStringLiteral "first\nsecond"
+      yielded = natural 2
+      source = UnresolvedApplication
+        [ ref "multiline_continuation"
+        , first
+        , LineBreak
+        , ref "yield"
+        , yielded
+        ]
+      expected = declaredSyntaxCallWithCaptures outerRule [first, yielded]
+  case publishDependentDeclaration
+      (DeclarationExpression outerRule)
+      rootScope of
+    Nothing -> assertFailure "multiline continuation rule was not published"
+    Just scope -> case rewriteTestSyntax stackTestType scope source of
+      Left failure -> assertFailure
+        ("multiline continuation failed: " <> show failure)
+      Right actual -> assertEqual
+        "logical layout matches a template gap while the captured string keeps its newline"
+        expected actual
+
+testHostSyntaxCapturesRemainStructural :: IO ()
+testHostSyntaxCapturesRemainStructural = do
+  raw <- case parseDatra "Datra.(begin x := 7; yield this)" of
+    Left failure -> assertFailure (renderParseFailure failure) >> pure Skip
+    Right parsed -> pure parsed
+  host <- case datraDeclaration of
+    Left failure -> assertFailure (show failure) >> pure
+      (error "unavailable Datra host declaration")
+    Right declaration -> pure declaration
+  let scope = extendDependentDeclarations [host] rootScope
+      evaluate selected expressionValue
+        | expressionValue == ref "this" =
+            error "the Expr capture was semantically evaluated"
+        | directBlockCapture expressionValue =
+            error "the Block capture was semantically evaluated"
+        | otherwise = syntaxExpressionType selected expressionValue
+  case rewriteTestSyntax evaluate scope raw of
+    Left failure -> assertFailure
+      ("host structural rewrite failed: " <> show failure)
+    Right rewritten -> assertBool
+      "the host declaration rewrites the raw begin phrase"
+      (rewritten /= raw)
+  where
+    directBlockCapture expressionValue = case expressionValue of
+      ReverseMapSpecification (EllipsisNatural 7) (DependentArgument name _)
+        | literalIdentifierName name == Just (SimpleIdentifierString "x") ->
+            True
+      _ -> False
+
+testHostBlockCaptureSlots :: IO ()
+testHostBlockCaptureSlots = do
+  host <- expectRight datraDeclaration
+  let scope = extendDependentDeclarations [host] rootScope
+  rewritten <- rewriteFixture scope source
+  case rewritten of
+    ScopedExpression _ (DeclarationBranchApplication _ [block, yielded]) -> do
+      assertEqual "the block slot contains both declarations"
+        2 (length (expressionChildren block))
+      assertEqual "the yield occupies its own slot" (ref "this") yielded
+    actual -> assertFailure ("unexpected capture slots: " <> show actual)
+  decoded <- expectRight (parseDatraAstLocatedWithSourceName
+    "capture-slots.ast" (renderExpression rewritten))
+  mapM_ (assertMembers scope) [rewritten, locatedValue decoded]
+  oneLine <- rewriteFixture scope "Datra.(begin x := \"ok\" yield this)"
+  oneLineValue <- expectRight (executeExpressionInScope scope oneLine)
+  assertEqual "the block keeps the declaration before an inline yield"
+    (Right "x") (namedAccessValue oneLineValue "x" >>= canonicalValueText)
+  omittedBlock <- rewriteFixture scope "Datra.(begin yield \"scalar\")"
+  case (rewritten, omittedBlock) of
+    ( ScopedExpression _ (DeclarationBranchApplication supplied _)
+      , ScopedExpression _ (DeclarationBranchApplication omitted [AtlasMap [], result])
+      ) -> do
+        assertEqual "omitting the native block retains the same branch" supplied omitted
+        assertEqual "the omitted slot contains an empty map before the yield"
+          (AsciiStringLiteral "scalar") result
+    _ -> assertFailure ("expected the same native branch with an empty block: " <> show omittedBlock)
+  omittedValue <- expectRight (executeExpressionInScope scope omittedBlock)
+  assertEqual "the absent block alternative yields its one capture"
+    (Right "\"scalar\"") (canonicalValueText omittedValue)
+  where
+    source = unlines
+      [ "Datra.("
+      , "    begin"
+      , "        x := \"a\""
+      , "        y := \"b\""
+      , "    yield this"
+      , ")"
+      ]
+    rewriteFixture scope fixture = do
+      raw <- expectRight (parseDatraRawLocatedWithSourceName "capture-slots" fixture)
+      expectRight (rewriteStandaloneSyntax syntaxEvaluator scope (locatedValue raw))
+    assertMembers scope expressionValue = do
+      value <- expectRight (executeExpressionInScope scope expressionValue)
+      assertEqual "the block exports x" (Right "x")
+        (namedAccessValue value "x" >>= canonicalValueText)
+      assertEqual "the block exports y" (Right "y")
+        (namedAccessValue value "y" >>= canonicalValueText)
+    expectRight outcome = either (fail . show) pure outcome
+
+testForwardedCaptureLexicalSelection :: IO ()
+testForwardedCaptureLexicalSelection = do
+  host <- expectRight datraDeclaration
+  let provider = extendDependentDeclarations [host] rootScope
+      carried = DeclarationExpression ((valueRule "forwarded")
+        { dependentDeclarationImplementation = AsciiStringLiteral "retained" })
+      capture = DependentDeclarationBinding
+        (literalIdentifierExpression (SimpleIdentifierString "input")) []
+        (BoundDeclarationSyntax provider carried)
+      captureScope = extendDependentDeclarations [capture] provider
+      possibleShadow = (valueRule "unused")
+        { dependentDeclarationHead = IdentifierExpressionBody (StringTemplate
+            (StringTemplateInterpolation (AsciiStringLiteral "in") :|
+              [StringTemplateInterpolation (ValuedNaturalRange 2 3)])) }
+      nonmatching = extendDependentDeclarations
+        [sourceDependentDeclarationBinding possibleShadow] captureScope
+      matching = extendDependentDeclarations
+        [evaluatedDependentDeclaration "input" (naturalValue 99)] captureScope
+  raw <- expectRight (parseDatraRawLocatedWithSourceName "forwarding"
+    "Datra@(begin yield this)")
+  rewritten <- expectRight (rewriteStandaloneSyntax syntaxEvaluator provider (locatedValue raw))
+  invocation <- case rewritten of
+    DeclarationBranchApplication reference [AtlasMap [], yielded] ->
+      pure (DeclarationBranchApplication reference [ref "input", yielded])
+    _ -> fail ("expected the native begin branch, got " <> renderExpression rewritten)
+  decoded <- expectRight (parseDatraAstLocatedWithSourceName "forwarding.ast"
+    (renderExpression invocation))
+  mapM_ (\expression -> do
+    result <- expectRight (executeExpressionInScope nonmatching expression)
+    assertEqual "a refuted nearer template leaves the original capture visible"
+      (Right "forwarded") (namedAccessValue result "forwarded" >>= canonicalValueText)
+    case executeExpressionInScope matching expression of
+      Left failure -> assertEqual "a proved nearer binding shadows the capture"
+        OperationHasNoEffect failure
+      Right _ -> assertFailure "a shadowed capture reached the native branch")
+    [invocation, locatedValue decoded]
+  where
+    expectRight result = either (fail . show) pure result
+
+capturedInputNames :: EvaluatedExpressionBlock -> [Maybe SimpleIdentifierString]
+capturedInputNames = map (literalIdentifierName . dependentDeclarationBindingHead . scopedDeclarationBinding)
+  . evaluatedExpressionBlockInputs
+
+testNestedHostBlockProvider :: IO ()
+testNestedHostBlockProvider = do
+  host <- expectRight datraDeclaration
+  shadow <- expectRight (asciiStringValue "caller shadow")
+  let scope = extendDependentDeclarations [host] rootScope
+      caller = extendDependentDeclarations
+        [evaluatedDependentDeclaration "Datra" shadow] rootScope
+  assertFixture scope caller "(begin" [] 1
+  assertFixture scope caller "Datra.(begin" [SimpleIdentifierString "Datra"] 0
+  where
+    assertFixture scope caller opener names providers = do
+      let fixture = unlines
+            [ "Datra.("
+            , "    begin"
+            , "        x := \"outer value\""
+            , "    yield " <> opener
+            , "        y := \"unused\""
+            , "    yield x)"
+            , ")"
+            ]
+      raw <- expectRight (parseDatraRawLocatedWithSourceName "nested-host" fixture)
+      rewritten <- expectRight (rewriteStandaloneSyntax syntaxEvaluator scope (locatedValue raw))
+      decoded <- expectRight (parseDatraAstLocatedWithSourceName
+        "nested-host.ast" (renderExpression rewritten))
+      mapM_ (assertNested scope caller names providers) [rewritten, locatedValue decoded]
+    assertNested scope caller names providers expressionValue = do
+      constructed <- expectRight (evaluateExpressionInScope scope expressionValue)
+      outer <- expectBlock constructed
+      assertEqual "explicit lexical roots are retained as evaluated declarations"
+        (map Just names) (capturedInputNames outer)
+      assertEqual "an enclosing provider is retained as a complete group"
+        providers (length (evaluatedExpressionBlockProviders outer))
+      completed <- expectRight (executeExpressionBlock caller [] outer)
+      inner <- expectBlock (blockExecutionValue completed)
+      result <- expectRight (executeExpressionBlock caller [] inner)
+      assertEqual "the inner block runs only at its own execution boundary"
+        (Right "x") (canonicalValueText (blockExecutionValue result))
+    expectBlock value = maybe (fail "expected an expression block") pure
+      (interpretedExpressionBlock value)
+    expectRight outcome = either (fail . show) pure outcome
+
+testProviderQualifiedBlock :: IO ()
+testProviderQualifiedBlock = do
+  host <- expectRight datraDeclaration
+  emptyProvider <- expectRight
+    (dependentDeclarationFamilyValueForBindings (moduleEvaluationIdentity "empty-provider") [])
+  let scope = extendDependentDeclarations
+        [host, evaluatedDependentDeclaration "empty" emptyProvider] rootScope
+      caller = extendDependentDeclarations
+        [evaluatedDependentDeclaration "Datra" (naturalValue 99)] rootScope
+      source = unlines
+        [ "Datra@(begin"
+        , "    Expr := \"caller binding\""
+        , "yield Datra@(begin yield Expr))"
+        ]
+  raw <- expectRight (parseDatraRawLocatedWithSourceName "provider-qualification" source)
+  rewritten <- expectRight (rewriteStandaloneSyntax syntaxEvaluator scope (locatedValue raw))
+  case rewritten of
+    DeclarationBranchApplication reference _ ->
+      assertEqual "the branch retains its explicit provider"
+        (Just (CallerProvider (ref "Datra"))) (declarationReferenceProvider reference)
+    _ -> assertFailure ("expected a qualified branch application, got " <> show rewritten)
+  let canonical = renderExpression rewritten
+  assertBool "the AST uses the @ operator for provider identity" ("(@" `isPrefixOf` canonical)
+  decoded <- expectRight (parseDatraAstLocatedWithSourceName "provider-qualification.ast" canonical)
+  mapM_ (\expression -> do
+    outer <- expectRight (evaluateExpressionInScope scope expression) >>= expectBlock
+    assertEqual "the nested provider is retained once"
+      [Just (SimpleIdentifierString "Datra")] (capturedInputNames outer)
+    inner <- expectRight (executeExpressionBlock caller [] outer)
+      >>= expectBlock . blockExecutionValue
+    completed <- expectRight (executeExpressionBlock caller [] inner)
+    assertEqual "the capture sees the caller's binding despite a host member with the same name"
+      (Right "Expr") (canonicalValueText (blockExecutionValue completed)))
+    [rewritten, locatedValue decoded]
+  unmatched <- expectRight (parseDatraRawLocatedWithSourceName "provider-qualification"
+    "Datra.(empty@(begin yield \"ambient form\"))")
+  case rewriteStandaloneSyntax syntaxEvaluator scope (locatedValue unmatched) of
+    Left (ScopedSourceOpenFailed (IdentifierReference (SimpleIdentifierString "empty"))
+        (FunctionEvaluationFailed NoApplicableFunctionAlternative)) -> pure ()
+    _ -> assertFailure "a missing provider branch must not select the ambient begin rule"
+  where
+    expectBlock value = maybe (fail "expected an expression block") pure
+      (interpretedExpressionBlock value)
+    expectRight result = either (fail . show) pure result
+
+testProviderQualifiedContextualDepth :: IO ()
+testProviderQualifiedContextualDepth = do
+  host <- expectRight datraDeclaration
+  let contextual = extendConstantContextualScope ContextualIt (naturalValue 33)
+        (extendConstantContextualScope ContextualIt (naturalValue 22)
+          (extendConstantContextualScope ContextualThis (naturalValue 11) rootScope))
+      scope = extendDependentDeclarations [host] contextual
+      testDepth role expected = do
+        let source = ProviderQualifiedExpression (ref "Datra") (SyntaxBoundary
+              (UnresolvedApplication [ref "begin", ref "yield", contextualAccessAt role 1]))
+        rewritten <- expectRight (rewriteStandaloneSyntax syntaxEvaluator scope source)
+        decoded <- expectRight (parseDatraAstLocatedWithSourceName "provider-depth.ast"
+          (renderExpression rewritten))
+        mapM_ (\expression -> do
+          value <- expectRight (executeExpressionInScope scope expression)
+          assertEqual "qualification preserves the caller's contextual depth"
+            (Right expected) (canonicalValueText value)) [rewritten, locatedValue decoded]
+  testDepth ContextualThis "11"
+  testDepth ContextualIt "22"
+  where
+    expectRight result = either (fail . show) pure result
+
+testQualifiedBranchWithSameHeadOpen :: IO ()
+testQualifiedBranchWithSameHeadOpen = do
+  host <- expectRight datraDeclaration
+  provider <- case dependentDeclarationBindingImplementation host of
+    EvaluatedDependentDeclarationImplementation (InterpretedDependentDeclarationValue value) ->
+      pure value
+    _ -> fail "expected the evaluated Datra host input"
+  members <- declarationGroupMembers <$> expectRight (dependentDeclarationsForValue provider)
+  sameHead <- expectRight (dependentDeclarationFamilyValueForBindings (moduleEvaluationIdentity "other")
+    (map (replaceNative . scopedDeclarationBinding) members))
+  let scope = extendDependentDeclarations
+        [host, evaluatedDependentDeclaration "other" sameHead] rootScope
+  raw <- expectRight (parseDatraRawLocatedWithSourceName
+    "same-head-provider" "other.(Datra@(begin yield \"selected\"))")
+  rewritten <- expectRight (rewriteStandaloneSyntax syntaxEvaluator scope (locatedValue raw))
+  decoded <- expectRight (parseDatraAstLocatedWithSourceName "same-head-provider.ast"
+    (renderExpression rewritten))
+  result <- expectRight (executeExpressionInScope scope (locatedValue decoded))
+  assertEqual "the explicitly selected callee survives another open with the same head"
+    (Right "\"selected\"") (canonicalValueText result)
+  current <- router "inner-router" provider
+  outer <- expectRight (dependentDeclarationFamilyValueForBindings
+    (moduleEvaluationIdentity "outer-open")
+    (evaluatedDependentDeclaration "routing" current
+      : map (replaceNative . scopedDeclarationBinding) members))
+  routing <- router "outer-router" outer
+  let routingScope = extendDependentDeclarations
+        [evaluatedDependentDeclaration "routing" routing] rootScope
+  shadowed <- expectRight (parseDatraRawLocatedWithSourceName
+    "same-source-provider"
+    "(routing.current).((routing.current)@(begin yield \"computed\"))")
+  selected <- expectRight (rewriteStandaloneSyntax syntaxEvaluator routingScope (locatedValue shadowed))
+  canonical <- expectRight (parseDatraAstLocatedWithSourceName "same-source-provider.ast"
+    (renderExpression selected))
+  mapM_ (assertComputedProvider routingScope) [selected, locatedValue canonical]
+  decoy <- router "decoy-router" sameHead
+  retainedHost <- expectRight (dependentDeclarationFamilyValueForBindings
+    (moduleEvaluationIdentity "retained-host")
+    (evaluatedDependentDeclaration "routing" decoy : map scopedDeclarationBinding members))
+  computed <- router "computed-router" retainedHost
+  let computedScope = extendDependentDeclarations
+        [evaluatedDependentDeclaration "routing" computed] rootScope
+      blockSource = "(routing.current).(begin yield (begin yield \"retained\"))"
+  delayed <- expectRight (parseDatraRawLocatedWithSourceName "retained-provider" blockSource)
+  prepared <- expectRight (rewriteStandaloneSyntax syntaxEvaluator computedScope (locatedValue delayed))
+  decodedBlock <- expectRight (parseDatraAstLocatedWithSourceName "retained-provider.ast"
+    (renderExpression prepared))
+  mapM_ (assertRetainedProvider computedScope) [prepared, locatedValue decodedBlock]
+  case prepared of
+    ScopedExpression source (DeclarationBranchApplication _ [_, yielded]) -> do
+      let function = ScopedExpression source (FunctionBody [] yielded)
+      portable <- expectRight (parseDatraAstLocatedWithSourceName "provider-function.ast"
+        (renderExpression function))
+      mapM_ (assertFunctionProvider computedScope) [function, locatedValue portable]
+    _ -> assertFailure "expected the computed open to contain the selected begin application"
+  where
+    router identity value = expectRight (dependentDeclarationFamilyValueForBindings
+      (moduleEvaluationIdentity identity) [evaluatedDependentDeclaration "current" value])
+    assertComputedProvider scope expressionValue = do
+      result <- expectRight (executeExpressionInScope scope expressionValue)
+      assertEqual "the qualified computation resolves its caller's routing declaration"
+        (Right "\"computed\"") (canonicalValueText result)
+    assertRetainedProvider scope expressionValue = do
+      outer <- expectRight (evaluateExpressionInScope scope expressionValue) >>= expectBlock
+      assertEqual "the closure keeps only the opened provider group"
+        (0, 1) (length (evaluatedExpressionBlockInputs outer),
+          length (evaluatedExpressionBlockProviders outer))
+      inner <- expectRight (executeExpressionBlock rootScope [] outer)
+        >>= expectBlock . blockExecutionValue
+      result <- expectRight (executeExpressionBlock rootScope [] inner)
+      assertEqual "the delayed branch uses the already opened provider"
+        (Right "\"retained\"") (canonicalValueText (blockExecutionValue result))
+    assertFunctionProvider scope expressionValue = do
+      function <- expectRight (evaluateExpressionInScope scope expressionValue)
+      case canonicalValueText function of
+        Left (TemporaryCanonicalPresentationUnavailable _) -> pure ()
+        _ -> assertFailure "a function with a runtime-only provider claimed a canonical value form"
+      result <- expectRight (executeExpressionInScope scope (FunctionApplication expressionValue (natural 0)))
+      assertEqual "the function retains its lexical provider when invoked"
+        (Right "\"retained\"") (canonicalValueText result)
+    expectBlock value = maybe (fail "expected an expression block") pure
+      (interpretedExpressionBlock value)
+    replaceNative binding = case dependentDeclarationBindingImplementation binding of
+      EvaluatedDependentDeclarationImplementation NativeDependentDeclarationHook {} ->
+        binding { dependentDeclarationBindingImplementation =
+          EvaluatedDependentDeclarationImplementation
+            (InterpretedDependentDeclarationValue (naturalValue 99)) }
+      _ -> binding
+    expectRight outcome = either (fail . show) pure outcome
+
+testHostModuleBlockProvider :: IO ()
+testHostModuleBlockProvider = do
+  host <- expectRight "load host" datraDeclaration
+  let scope = extendDependentDeclarations [host] rootScope
+      fixture = unlines
+        [ "Datra.("
+        , "    begin"
+        , "        Std := (begin"
+        , "            member := \"exported\""
+        , "            later := (begin yield \"nested result\")"
+        , "        yield this)"
+        , "    yield this"
+        , ")"
+        ]
+  raw <- expectRight "parse module" (parseDatraRawLocatedWithSourceName "provider.std" fixture)
+  rewritten <- expectRight "rewrite module" (rewriteStandaloneSyntax syntaxEvaluator scope (locatedValue raw))
+  outer <- expectRight "execute outer block"
+    (executeExpressionInScope scope rewritten)
+  nested <- expectRight "select Std" (namedAccessValue outer "Std")
+  case interpretedExpressionBlock nested of
+    Nothing -> assertFailure "Std did not retain its inner block"
+    Just inner -> do
+      innerResult <- expectRight "execute Std" (executeExpressionBlock scope [] inner)
+      assertEqual "Std exposes its local declaration" (Right "member")
+        (namedAccessValue (blockExecutionValue innerResult) "member" >>= canonicalValueText)
+  let source = ModuleSource "provider.std" rewritten
+  unqualified <- expectRight "prepare unqualified module" (prepareModule UnqualifiedModuleImport scope source)
+  qualified <- expectRight "prepare qualified module" (prepareModule QualifiedModuleImport scope source)
+  let evaluateExport prepared =
+        evaluateExpressionInScope (installPreparedModules (PreparedModules [prepared]) rootScope)
+      exported prepared expressionValue =
+        evaluateExport prepared expressionValue >>= canonicalValueText
+      qualifiedMember = ScopedExpression (ref "Std") . ref
+  assertEqual "unqualified import executes the retained Std block"
+    (Right "member") (exported unqualified (ref "member"))
+  assertEqual "qualified import preserves the outer declaration"
+    (Right "member") (exported qualified (qualifiedMember "member"))
+  mapM_ (\(prepared, member) -> do
+    pending <- expectRight "select nested block" (evaluateExport prepared member)
+    block <- maybe (fail "module preparation executed the nested block") pure
+      (interpretedExpressionBlock pending)
+    completed <- expectRight "explicitly execute nested block"
+      (executeExpressionBlock rootScope [] block)
+    assertEqual "nested block yields only on explicit execution"
+      (Right "\"nested result\"") (canonicalValueText (blockExecutionValue completed)))
+    [(unqualified, ref "later"), (qualified, qualifiedMember "later")]
+  where
+    expectRight stage outcome = either (fail . ((stage <> " failed with ") <>) . show) pure outcome
+
+testDelegatedBlockCapture :: IO ()
+testDelegatedBlockCapture = do
+  host <- expectRight "load host" datraDeclaration
+  let scope = extendDependentDeclarations [host] rootScope
+      fixture body = unlines
+        ([ "Datra.("
+         , "    begin"
+         , "        `rule %(DeclarationExpression)` := (DeclarationExpression -> DeclarationExpression) rule_body"
+         , "        rule `do %(_b : Block?) yield %(_e : Expr)` := (begin _b yield _e)"
+         ] <> body <> [")"])
+      delegate yielded = fixture
+        [ "    yield (do"
+        , "        x := \"forwarded\""
+        , "    yield " <> yielded <> ")"
+        ]
+      run source check = do
+        raw <- expectRight "parse delegate" (parseDatraRawLocatedWithSourceName "delegate" source)
+        rewritten <- expectRight "rewrite delegate"
+          (rewriteStandaloneSyntax syntaxEvaluator scope (locatedValue raw))
+        case rewritten of
+          ScopedExpression _ (DeclarationBranchApplication _ [block, _])
+            | _ : entry : _ <- expressionChildren block
+            , Just declaration <- singleDeclaration entry
+            , DeclarationBranchApplication _ [capturedBlock, yieldValue] <-
+                unwrapBoundary (dependentDeclarationImplementation declaration) ->
+                  assertEqual "rewrite preserves the selected host call in the implementation"
+                    [ref "_b", ref "_e"] [capturedBlock, yieldValue]
+          _ -> assertFailure ("expected a structurally rewritten delegate, got " <> renderExpression rewritten)
+        decoded <- expectRight "decode delegate AST" (parseDatraAstLocatedWithSourceName
+          "delegate.ast" (renderExpression rewritten))
+        mapM_ (\(origin, expression) -> expectRight ("execute " <> origin <> " outer block")
+          (executeExpressionInScope scope expression) >>= check)
+          [("rewritten", rewritten), ("canonical", locatedValue decoded)]
+  run (fixture ["    yield \"unused\""]) $ \value ->
+    assertEqual "an unused delegate does not run its implementation"
+      (Right "\"unused\"") (canonicalValueText value)
+  run (delegate "x") $ \value -> do
+    yielded <- executeBlock scope value
+    assertEqual "the forwarded declarations bind inside the forwarded yield"
+      (Right "x") (canonicalValueText yielded)
+  mapM_ (\invocation -> run (fixture ["    yield (" <> invocation <> ")"]) $ \value -> do
+    yielded <- executeBlock scope value
+    assertEqual "an omitted or written empty block forwards through the same named slot"
+      (Right "\"empty\"") (canonicalValueText yielded))
+    ["do yield \"empty\"", "do () yield \"empty\""]
+  run (delegate "(begin yield x)") $ \value -> do
+    yieldedBlock <- executeBlock scope value
+    yielded <- executeBlock scope yieldedBlock
+    assertEqual "a block-producing expression remains a block until executed"
+      (Right "x") (canonicalValueText yielded)
+  where
+    unwrapBoundary (SyntaxBoundary inner) = unwrapBoundary inner
+    unwrapBoundary inner = inner
+    singleDeclaration (AtlasMap [entry]) = singleDeclaration entry
+    singleDeclaration (MapSequence [entry]) = singleDeclaration entry
+    singleDeclaration (SyntaxBoundary entry) = singleDeclaration entry
+    singleDeclaration (DeclarationBranchApplication _ [entry]) = singleDeclaration entry
+    singleDeclaration entry = dependentDeclaration entry
+    executeBlock scope value = do
+      inner <- maybe (fail "delegate did not produce an expression block") pure
+        (interpretedExpressionBlock value)
+      blockExecutionValue <$> expectRight "execute delegated block"
+        (executeExpressionBlock scope [] inner)
+    expectRight stage = either (\failure -> fail (stage <> " failed with " <> show failure)) pure
+
+testUnnamedOptionalBlockCapture :: IO ()
+testUnnamedOptionalBlockCapture = do
+  host <- expectRight datraDeclaration
+  let scope = extendDependentDeclarations [host] rootScope
+      fixture call = unlines
+        ([ "Datra.("
+         , "    begin"
+         , "        `rule %(DeclarationExpression)` := (DeclarationExpression -> DeclarationExpression) rule_body"
+         , "        rule `fixture %(Block?) yield %(_value : Expr)` := \"accepted\""
+         ] <> call <> [")"])
+      run call = do
+        raw <- expectRight (parseDatraRawLocatedWithSourceName "optional-slot" (fixture call))
+        rewritten <- expectRight (rewriteStandaloneSyntax syntaxEvaluator scope (locatedValue raw))
+        decoded <- expectRight (parseDatraAstLocatedWithSourceName "optional-slot.ast"
+          (renderExpression rewritten))
+        sourceBlock <- verify scope rewritten
+        canonicalBlock <- verify scope (locatedValue decoded)
+        assertEqual "canonical execution preserves the block slot"
+          (normalizeExpression sourceBlock) (normalizeExpression canonicalBlock)
+        pure sourceBlock
+  absent <- run ["    yield (fixture yield \"argument\")"]
+  explicitEmpty <- run ["    yield (fixture () yield \"argument\")"]
+  supplied <- run
+    [ "    yield (fixture"
+    , "        member := \"present\""
+    , "        other := \"also present\""
+    , "    yield \"argument\")"
+    ]
+  assertEqual "an omitted block is an empty map" (AtlasMap []) absent
+  assertEqual "written emptiness uses the same slot" absent explicitEmpty
+  assertEqual "both declarations stay inside the first slot" 2 (length (expressionChildren supplied))
+  where
+    verify scope expression = case expression of
+      ScopedExpression _ (DeclarationBranchApplication _
+          [_, DeclarationBranchApplication reference [block, AsciiStringLiteral "argument"]]) -> do
+        assertEqual "the same branch consumes both slots" 0 (declarationReferenceBranch reference)
+        value <- expectRight (executeExpressionInScope scope expression)
+        assertEqual "the declaration implementation is selected"
+          (Right "\"accepted\"") (canonicalValueText value)
+        pure block
+      _ -> fail ("expected the block and result captures, got " <> renderExpression expression)
+    expectRight outcome = either (fail . show) pure outcome
+
+-- ---------------------------------------------------------------------------
+-- Rewrite stack regressions (stdlib-free)
+-- ---------------------------------------------------------------------------
+
+hostBeginFixture :: [String] -> String -> String
+hostBeginFixture linesInBlock yielded = unlines $
+  [ "Datra.("
+  , "    begin"
+  , "        `let %(DeclarationExpression)` := (DeclarationExpression -> DeclarationExpression) let_body"
+  , "        `def %(DeclarationExpression)` := (DeclarationExpression -> DeclarationExpression) def_body"
+  , "        `rule %(DeclarationExpression)` := (DeclarationExpression -> DeclarationExpression) rule_body"
+  ] <> map ("        " <>) linesInBlock <>
+  [ "    yield " <> yielded
+  , ")"
+  ]
+
+rewriteHostFixture :: [String] -> String -> IO (Scope, Either SyntaxRewriteFailure Expression)
+rewriteHostFixture linesInBlock yielded = do
+  host <- either (fail . show) pure datraDeclaration
+  let scope = extendDependentDeclarations [host] rootScope
+  raw <- either (fail . show) pure
+    (parseDatraRawLocatedWithSourceName "stack-regression" (hostBeginFixture linesInBlock yielded))
+  pure (scope, rewriteStandaloneSyntax syntaxEvaluator scope (locatedValue raw))
+
+testNonLetDoesNotWakeEarlierSlot :: IO ()
+testNonLetDoesNotWakeEarlierSlot = do
+  let rule = deferredCaptureRule "deferred_target" ["unlock"]
+      argument = natural 0
+      source = AtlasMap
+        [ deferredCaptureCall "deferred_target" [argument]
+        , DeclarationExpression (valueRule "unlock")
+        ]
+      evaluator = SyntaxEvaluator
+        { observeSyntaxExpression = \scope expr ->
+            if expr == FunctionApplication (ref "deferred_target") argument
+              then Left (UnknownIdentifier "deferred_target")
+              else stackTestType scope expr
+        , observeSyntaxTarget = \scope _ _ _ ->
+            case publishedLiteralDeclaration "unlock" scope of
+              Just _ -> Right anyTypeValue
+              Nothing -> Left (UnknownIdentifier "unlock")
+        , invokeSyntaxBranch = \_ _ _ _ -> Right anyTypeValue
+        }
+  scope <- maybe (fail "the capture rule was not published") pure
+    (publishDependentDeclaration (DeclarationExpression rule) rootScope)
+  case rewriteStandaloneSyntax evaluator scope source of
+    Right actual -> assertEqual
+      "an unmodified later non-let declaration does not wake an earlier blocked slot"
+      (AtlasMap [FunctionApplication (ref "deferred_target") argument, DeclarationExpression (valueRule "unlock")])
+      actual
+    Left failure -> assertFailure ("expected ordinary fallback without wake, got: " <> show failure)
+
+testMultilineForwardValueLet :: IO ()
+testMultilineForwardValueLet = do
+  (scope, rewrittenResult) <- rewriteHostFixture
+    [ "rule `accept %Target` := \"matched\""
+    , "rule result := accept \"ok\""
+    , "unrelated := \"middle\""
+    , "let Target := \"ok\" | \"alt\""
+    ]
+    "result"
+  rewritten <- either (fail . show) pure rewrittenResult
+  executed <- either (fail . show) pure (executeExpressionInScope scope rewritten)
+  assertEqual "multiline forward let unblocks earlier capture across right-nested lines"
+    (Right "\"matched\"") (canonicalValueText executed)
+
+testOutOfOrderSourceVisibility :: IO ()
+testOutOfOrderSourceVisibility = do
+  let rule = deferredCaptureRule "check_slot0" ["unlock"]
+      afterRule = deferredCaptureRule "check_slot3" ["middle"]
+      arg0 = ref "probe0"
+      arg3 = ref "probe3"
+      source = AtlasMap
+        [ deferredCaptureCall "check_slot0" [arg0]
+        , DeclarationExpression (valueRule "middle")
+        , DeclarationExpression (letValueRule "unlock")
+        , deferredCaptureCall "check_slot3" [arg3]
+        ]
+      evaluator = SyntaxEvaluator
+        { observeSyntaxExpression = \scope expr ->
+            if expr == arg0
+              then case publishedLiteralDeclaration "middle" scope of
+                Just _ -> error "slot 0 observed non-let declaration from later slot 1"
+                Nothing -> Right anyTypeValue
+              else stackTestType scope expr
+        , observeSyntaxTarget = \scope _ _ target -> case target of
+            IdentifierReference (SimpleIdentifierString "unlock") ->
+              case publishedLiteralDeclaration "unlock" scope of
+                Just _ -> Right anyTypeValue
+                Nothing -> Left (UnknownIdentifier "unlock")
+            IdentifierReference (SimpleIdentifierString "middle") ->
+              case publishedLiteralDeclaration "middle" scope of
+                Just _ -> Right anyTypeValue
+                Nothing -> Left (UnknownIdentifier "middle")
+            _ -> Right anyTypeValue
+        , invokeSyntaxBranch = \_ _ _ _ -> Right anyTypeValue
+        }
+  scope0 <- maybe (fail "rule0 failed") pure
+    (publishDependentDeclaration (DeclarationExpression rule) rootScope)
+  scope <- maybe (fail "rule3 failed") pure
+    (publishDependentDeclaration (DeclarationExpression afterRule) scope0)
+  actual <- either (fail . show) pure (rewriteStandaloneSyntax evaluator scope source)
+  assertEqual "slot 0 wakes on slot 2 without seeing non-let slot 1 while slot 3 sees slot 1"
+    (AtlasMap
+      [ declaredSyntaxCallWithCaptures rule [arg0]
+      , DeclarationExpression (valueRule "middle")
+      , DeclarationExpression (letValueRule "unlock")
+      , declaredSyntaxCallWithCaptures afterRule [arg3]
+      ])
+    actual
+
+testSameFrameNonLetAndLetOverlap :: IO ()
+testSameFrameNonLetAndLetOverlap = do
+  assertRewriteOverlap (Just "x")
+    (AtlasMap
+      [ DeclarationExpression (valueRule "x")
+      , DeclarationExpression (letValueRule "x")
+      ])
+  (_, surfaceResult) <- rewriteHostFixture
+    [ "x := \"a\""
+    , "let x := \"b\""
+    ]
+    "x"
+  case surfaceResult of
+    Left (DeclarationAdmissionFailure (OverlappingNames overlap)) ->
+      assertEqual "same-frame surface non-let and let fail admission with overlap witness"
+        (Just "x") (nameOverlapWitness overlap)
+    Left failure -> assertFailure ("unexpected rewrite failure: " <> show failure)
+    Right actual -> assertFailure
+      ("same-frame non-let and let unexpectedly succeeded: " <> show actual)
+
+testMultilineForwardPrefixTemplateLet :: IO ()
+testMultilineForwardPrefixTemplateLet = do
+  (scope, rewrittenResult) <- rewriteHostFixture
+    [ "rule wrapped := wrap \"hi\""
+    , "filler := \"middle\""
+    , "let rule `wrap %(x : Expr)` := x"
+    ]
+    "wrapped"
+  rewritten <- either (fail . show) pure rewrittenResult
+  executed <- either (fail . show) pure (executeExpressionInScope scope rewritten)
+  assertEqual "forward prefix template let wakes earlier phrase and evaluates"
+    (Right "\"hi\"") (canonicalValueText executed)
+
+testMultilineForwardInfixCircumfixTemplateLet :: IO ()
+testMultilineForwardInfixCircumfixTemplateLet = do
+  let runNested linesInInner yielded = do
+        (scope, rewrittenResult) <- rewriteHostFixture
+          ([ "inner := (begin" ]
+            <> map ("    " <>) linesInInner
+            <> [ "yield " <> yielded <> ")" ])
+          "inner"
+        rewritten <- either (fail . show) pure rewrittenResult
+        outerVal <- either (fail . show) pure (executeExpressionInScope scope rewritten)
+        innerBlock <- maybe (fail "expected inner block") pure (interpretedExpressionBlock outerVal)
+        innerDone <- either (fail . show) pure (executeExpressionBlock scope [] innerBlock)
+        pure (canonicalValueText (blockExecutionValue innerDone))
+
+  execInfix <- runNested
+    [ "rule a := \"left\""
+    , "rule infixResult := a plus \"right\""
+    , "let rule `%(x : Expr) plus %(y : Expr)` := y"
+    ]
+    "infixResult"
+  assertEqual "forward infix template wakes even when leading token is already bound"
+    (Right "\"right\"") execInfix
+
+  execSym <- runNested
+    [ "rule a := \"left\""
+    , "rule symResult := a @@ \"sym\""
+    , "let rule $\"%(x : Expr)@@ %(y : Expr)\" := y"
+    ]
+    "symResult"
+  assertEqual "forward symbolic operator template wakes earlier unresolved syntax literal"
+    (Right "\"sym\"") execSym
+
+  execCircum <- runNested
+    [ "rule circumfixResult := wrap_open \"inner\" wrap_close"
+    , "let rule `wrap_open %(x : Expr) wrap_close` := x"
+    ]
+    "circumfixResult"
+  assertEqual "forward circumfix template wakes earlier phrase"
+    (Right "\"inner\"") execCircum
+
+testForwardTemplateOptionalSpecSubfederation :: IO ()
+testForwardTemplateOptionalSpecSubfederation = do
+  -- 1. Optional name (a? : Tag) vs optional value (Tag?), tested separately.
+  (scopeOptName, resOptName) <- rewriteHostFixture
+    [ "rule optNamePresent := tag_opt_name (a : \"one\")"
+    , "rule optNameAbsent := tag_opt_name \"one\""
+    , "let rule `tag_opt_name %(a? : Tag)` := \"ok_name\""
+    , "let Tag := \"one\" | \"two\""
+    ]
+    "this"
+  rewrittenOptName <- either (fail . show) pure resOptName
+  valOptName <- either (fail . show) pure (executeExpressionInScope scopeOptName rewrittenOptName)
+  assertEqual "optional name accepts present name" (Right "\"ok_name\"")
+    (namedAccessValue valOptName "optNamePresent" >>= canonicalValueText)
+  assertEqual "optional name accepts omitted name" (Right "\"ok_name\"")
+    (namedAccessValue valOptName "optNameAbsent" >>= canonicalValueText)
+
+  (scopeOptVal, resOptVal) <- rewriteHostFixture
+    [ "rule optValPresent := wrap_opt \"one\" end"
+    , "rule optValAbsent := wrap_opt end"
+    , "rule namedPresent := tag_named (x : \"one\")"
+    , "let rule `wrap_opt %(_x : Tag?) end` := \"ok_val\""
+    , "let rule `tag_named %(x : Tag)` := x"
+    , "let Tag := \"one\" | \"two\""
+    ]
+    "this"
+  rewrittenOptVal <- either (fail . show) pure resOptVal
+  valOptVal <- either (fail . show) pure (executeExpressionInScope scopeOptVal rewrittenOptVal)
+  assertEqual "optional value accepts present value" (Right "\"ok_val\"")
+    (namedAccessValue valOptVal "optValPresent" >>= canonicalValueText)
+  assertEqual "optional value accepts omitted absence as Nothing" (Right "\"ok_val\"")
+    (namedAccessValue valOptVal "optValAbsent" >>= canonicalValueText)
+  assertEqual "public named capture accepts named argument" (Right "\"one\"")
+    (namedAccessValue valOptVal "namedPresent" >>= canonicalValueText)
+
+  -- 2. Specification (~> and <~) with forward let target type.
+  (scopeSpec, resSpec) <- rewriteHostFixture
+    [ "rule fwd := (\"one\" ~> Tag)"
+    , "rule rev := (Tag <~ \"two\")"
+    , "let Tag := \"one\" | \"two\""
+    ]
+    "this"
+  rewrittenSpec <- either (fail . show) pure resSpec
+  valSpec <- either (fail . show) pure (executeExpressionInScope scopeSpec rewrittenSpec)
+  fwdVal <- either (fail . show) pure (namedAccessValue valSpec "fwd")
+  revVal <- either (fail . show) pure (namedAccessValue valSpec "rev")
+  specTagVal <- either (fail . show) pure (namedAccessValue valSpec "Tag")
+  oneVal <- either (fail . show) pure (asciiStringValue "one")
+  twoVal <- either (fail . show) pure (asciiStringValue "two")
+  expectedFwd <- either (fail . show) pure (specifyValues oneVal specTagVal)
+  expectedRev <- either (fail . show) pure (specifyValues twoVal specTagVal)
+  assertEqual "forward specification ~> matches specifying \"one\" into forward let Tag"
+    (DecisionProved ()) (decideValueSubfederation fwdVal expectedFwd)
+  assertEqual "forward specification ~> stays inside forward let Tag"
+    (DecisionProved ()) (decideValueSubfederation fwdVal specTagVal)
+  assertEqual "reverse specification <~ matches specifying \"two\" into forward let Tag"
+    (DecisionProved ()) (decideValueSubfederation revVal expectedRev)
+  assertEqual "reverse specification <~ stays inside forward let Tag"
+    (DecisionProved ()) (decideValueSubfederation revVal specTagVal)
+
+  -- 3. Subfederation against forward let union (accepted narrower value, rejected outsider).
+  (scopeSub, resSub) <- rewriteHostFixture
+    [ "rule subResult := only_tag \"one\""
+    , "let rule `only_tag %(_x : Tag)` := _x"
+    , "let Tag := \"one\" | \"two\""
+    ]
+    "this"
+  rewrittenSub <- either (fail . show) pure resSub
+  valSub <- either (fail . show) pure (executeExpressionInScope scopeSub rewrittenSub)
+  subVal <- either (fail . show) pure (namedAccessValue valSub "subResult")
+  tagVal <- either (fail . show) pure (namedAccessValue valSub "Tag")
+  assertEqual "captured value is a subfederation of the forward let target"
+    (DecisionProved ()) (decideValueSubfederation subVal tagVal)
+  (_, resOutside) <- rewriteHostFixture
+    [ "rule bad := only_tag \"three\""
+    , "let rule `only_tag %(_x : Tag)` := _x"
+    , "let Tag := \"one\" | \"two\""
+    ]
+    "bad"
+  case resOutside of
+    Left _ -> pure ()
+    Right rewrittenBad ->
+      case executeExpressionInScope scopeSub rewrittenBad of
+        Left _ -> pure ()
+        Right unexpected -> assertFailure
+          ("non-subfederation value unexpectedly succeeded: " <> show (canonicalValueText unexpected))
+
+testUnrelatedLetDoesNotWakeSuspended :: IO ()
+testUnrelatedLetDoesNotWakeSuspended = do
+  targetChecks <- newIORef (0 :: Int)
+  let rule = deferredCaptureRule "waiter" ["unlock"]
+      source = AtlasMap
+        [ deferredCaptureCall "waiter" [natural 0]
+        , DeclarationExpression (letValueRule "unrelated_one")
+        , DeclarationExpression (letValueRule "unrelated_two")
+        , DeclarationExpression (letValueRule "unlock")
+        ]
+      evaluator = SyntaxEvaluator
+        { observeSyntaxExpression = stackTestType
+        , observeSyntaxTarget = \scope _ _ _ -> unsafePerformIO $ do
+            atomicModifyIORef' targetChecks (\n -> (n + 1, ()))
+            pure $ case publishedLiteralDeclaration "unlock" scope of
+              Just _ -> Right anyTypeValue
+              Nothing -> Left (UnknownIdentifier "unlock")
+        , invokeSyntaxBranch = \_ _ _ _ -> Right anyTypeValue
+        }
+  scope <- maybe (fail "waiter rule not published") pure
+    (publishDependentDeclaration (DeclarationExpression rule) rootScope)
+  _ <- either (fail . show) pure (rewriteStandaloneSyntax evaluator scope source)
+  readIORef targetChecks >>= assertEqual
+    "target is checked once initially and once when unlock publishes (not on unrelated lets)"
+    2
+
+testBeginContinuationIsolationAndNesting :: IO ()
+testBeginContinuationIsolationAndNesting = do
+  -- LineBreak isolates begin continuation declarations from the following line.
+  (_, leakResult) <- rewriteHostFixture
+    [ "first := (begin inner := \"a\" yield inner)"
+    , "second := inner"
+    ]
+    "second"
+  case leakResult of
+    Right rewritten -> do
+      host <- either (fail . show) pure datraDeclaration
+      let scope = extendDependentDeclarations [host] rootScope
+      case executeExpressionInScope scope rewritten of
+        Left (UnknownIdentifier "inner") -> pure ()
+        Left otherErr -> assertFailure ("expected UnknownIdentifier inner, got: " <> show otherErr)
+        Right value -> assertFailure ("expected inner to be unbound on the next line, got: " <> show (canonicalValueText value))
+    Left failure -> assertFailure ("unexpected rewrite failure: " <> show failure)
+
+  -- Nested begin shadowing does not trigger false OverlappingNames.
+  (scope, nestedResult) <- rewriteHostFixture
+    [ "rule x := \"outer\""
+    , "innerBlock := (begin"
+    , "    rule x := \"inner\""
+    , "yield x)"
+    ]
+    "this"
+  rewritten <- either (fail . show) pure nestedResult
+  outerVal <- either (fail . show) pure (executeExpressionInScope scope rewritten)
+  assertEqual "outer binding stays outer" (Right "\"outer\"")
+    (namedAccessValue outerVal "x" >>= canonicalValueText)
+  innerBlockVal <- either (fail . show) pure (namedAccessValue outerVal "innerBlock")
+  innerBlock <- maybe (fail "expected inner block") pure (interpretedExpressionBlock innerBlockVal)
+  innerDone <- either (fail . show) pure (executeExpressionBlock scope [] innerBlock)
+  assertEqual "nested begin shadows x without conflict" (Right "\"inner\"")
+    (canonicalValueText (blockExecutionValue innerDone))
+
+testModifierCaptureNoPrematurePublication :: IO ()
+testModifierCaptureNoPrematurePublication = do
+  (scope, rewrittenResult) <- rewriteHostFixture
+    [ "rule `need %ForwardVal` := \"ok\""
+    , "rule before := need \"v\""
+    , "let rule ForwardVal := \"v\""
+    , "rule after := ForwardVal"
+    ]
+    "this"
+  rewritten <- either (fail . show) pure rewrittenResult
+  executed <- either (fail . show) pure (executeExpressionInScope scope rewritten)
+  assertEqual "modifier capture publishes modified let once without premature unmodified overlap"
+    (Right "\"ok\"") (namedAccessValue executed "before" >>= canonicalValueText)
+  assertEqual "subsequent sibling also sees the modified let"
+    (Right "\"v\"") (namedAccessValue executed "after" >>= canonicalValueText)
+
+testUnreferencedLetRemainsLazy :: IO ()
+testUnreferencedLetRemainsLazy = do
+  let exploding = (letValueRule "unused")
+        { dependentDeclarationImplementation = ref "explode" }
+      used = (letValueRule "used")
+        { dependentDeclarationImplementation = AsciiStringLiteral "ok" }
+      source = AtlasMap
+        [ DeclarationExpression exploding
+        , DeclarationExpression used
+        , ref "used"
+        ]
+      evaluate selected expr
+        | expr == ref "explode" = error "unreferenced let body was forced during rewrite"
+        | otherwise = stackTestType selected expr
+  rewritten <- either (fail . show) pure (rewriteTestSyntax evaluate rootScope source)
+  assertEqual "rewriting preserves unreferenced let without forcing its body" source rewritten
+
+testMutualSelfReferentialLet :: IO ()
+testMutualSelfReferentialLet = do
+  (scope, rewrittenResult) <- rewriteHostFixture
+    [ "let rule `tag %Target` := \"tagged\""
+    , "let rule Alias := tag \"seed\""
+    , "let Target := \"seed\" | \"alt\""
+    , "rule sample := Alias"
+    ]
+    "sample"
+  rewritten <- either (fail . show) pure rewrittenResult
+  executed <- either (fail . show) pure (executeExpressionInScope scope rewritten)
+  assertEqual "mutually referencing forward let template and type resolve cleanly"
+    (Right "\"tagged\"") (canonicalValueText executed)
+
+testWakePreservesIntermediateScopes :: IO ()
+testWakePreservesIntermediateScopes = do
+  let waitRule = deferredCaptureRule "wait_here" ["unlock"]
+      localRule = syntaxRule [] "local_op"
+      unlockDecl = DeclarationExpression (letValueRule "unlock")
+      family = either (error . show) id
+        (dependentDeclarationFamilyValueForBindings (moduleEvaluationIdentity "intermediate-ns")
+          [evaluatedSyntaxRule localRule])
+      -- Inside ScopedExpression, MaybeThen, FunctionBody, and MapSpecification:
+      -- wait_here blocks on outer `let unlock`, then wakes and its second capture
+      -- (or sibling inside the same nested scope) must still see the intermediate scope!
+      scopedWait = ScopedExpression (ref "ns")
+        (AtlasMap
+          [ deferredCaptureCall "wait_here" [natural 0]
+          , rawSyntaxCall "local_op" (natural 1)
+          ])
+      funcWait = FunctionBody [localRule]
+        (AtlasMap
+          [ deferredCaptureCall "wait_here" [natural 0]
+          , rawSyntaxCall "local_op" (natural 1)
+          ])
+      maybeWait = MaybeThen (natural 1)
+        (deferredCaptureCall "wait_here" [natural 0])
+      specWait = MapSpecification
+        (deferredCaptureCall "wait_here" [natural 0])
+        (DependentArgument (literalIdentifierExpression (SimpleIdentifierString "param")) (Just AnyType))
+      source = AtlasMap [scopedWait, funcWait, maybeWait, specWait, unlockDecl]
+      evaluator = SyntaxEvaluator
+        { observeSyntaxExpression = \scope expr ->
+            if expr == ref "ns"
+              then Right family
+              else stackTestType scope expr
+        , observeSyntaxTarget = \scope _ _ target -> case target of
+            IdentifierReference (SimpleIdentifierString "unlock") ->
+              case publishedLiteralDeclaration "unlock" scope of
+                Just _ -> Right anyTypeValue
+                Nothing -> Left (UnknownIdentifier "unlock")
+            _ -> Right anyTypeValue
+        , invokeSyntaxBranch = \_ _ _ _ -> Right anyTypeValue
+        }
+  scope <- maybe (fail "waitRule not published") pure
+    (publishDependentDeclaration (DeclarationExpression waitRule) rootScope)
+  actual <- either (fail . show) pure (rewriteStandaloneSyntax evaluator scope source)
+  assertEqual "waking suspended nodes inside intermediate scopes preserves all local declarations"
+    (AtlasMap
+      [ ScopedExpression (ref "ns")
+          (AtlasMap
+            [ declaredSyntaxCallWithCaptures waitRule [natural 0]
+            , openedSyntaxCall (EnclosingProvider 0) localRule (natural 1)
+            ])
+      , FunctionBody [localRule]
+          (AtlasMap
+            [ declaredSyntaxCallWithCaptures waitRule [natural 0]
+            , declaredSyntaxCall localRule (natural 1)
+            ])
+      , MaybeThen (natural 1)
+          (declaredSyntaxCallWithCaptures waitRule [natural 0])
+      , MapSpecification
+          (declaredSyntaxCallWithCaptures waitRule [natural 0])
+          (DependentArgument (literalIdentifierExpression (SimpleIdentifierString "param")) (Just AnyType))
+      , unlockDecl
+      ])
+    actual
+
+  -- Also verify begin continuation scope survives a wake-up on a later outer let!
+  (hostScope, beginWakeResult) <- rewriteHostFixture
+    [ "rule `wait_begin %OuterLet` := \"woke\""
+    , "blockRes := (begin"
+    , "    rule local_v := \"kept\""
+    , "    _ := wait_begin \"ready\""
+    , "yield local_v)"
+    , "let OuterLet := \"ready\""
+    ]
+    "blockRes"
+  rewrittenBegin <- either (fail . show) pure beginWakeResult
+  outerBlockVal <- either (fail . show) pure (executeExpressionInScope hostScope rewrittenBegin)
+  innerBlock <- maybe (fail "expected blockRes") pure (interpretedExpressionBlock outerBlockVal)
+  innerResult <- either (fail . show) pure (executeExpressionBlock hostScope [] innerBlock)
+  assertEqual "waking inside a begin block preserves earlier local declarations in yield"
+    (Right "\"kept\"") (canonicalValueText (blockExecutionValue innerResult))
+
+testForwardLetDeclarationModifierInBegin :: IO ()
+testForwardLetDeclarationModifierInBegin = do
+  (scope, rewrittenResult) <- rewriteHostFixture
+    [ "mark (promoted := \"from_forward_mod\")"
+    , "let `mark %(DeclarationExpression)` := (DeclarationExpression -> DeclarationExpression) rule_body"
+    ]
+    "promoted"
+  rewritten <- either (fail . show) pure rewrittenResult
+  executed <- either (fail . show) pure (executeExpressionInScope scope rewritten)
+  assertEqual "forward let declaration modifier resolves during both rewriting and begin evaluation"
+    (Right "\"from_forward_mod\"") (canonicalValueText executed)
+
+-- ---------------------------------------------------------------------------
+-- Shared rewrite stack test fixtures
+-- ---------------------------------------------------------------------------
+
+assertRewritten :: String -> Expression -> Expression -> IO ()
+assertRewritten description source expected =
+  case rewriteTestSyntax stackTestType rootScope source of
+    Left failure -> assertFailure
+      (description <> " failed: " <> show failure)
+    Right actual -> assertEqual description expected actual
+
+rewriteTestSyntax
+  :: (Scope -> Expression -> Either InterpretingError InterpretedValue)
+  -> Scope
+  -> Expression
+  -> Either SyntaxRewriteFailure Expression
+rewriteTestSyntax evaluate = rewriteStandaloneSyntax SyntaxEvaluator
+  { observeSyntaxExpression = evaluate
+  , observeSyntaxTarget = \scope _ _ -> evaluate scope
+  , invokeSyntaxBranch = \scope _ expressionValue _ -> evaluate scope expressionValue
+  }
+
+stackTestType
+  :: Scope
+  -> Expression
+  -> Either InterpretingError InterpretedValue
+stackTestType _ _ = Right anyTypeValue
+
+publishDependentDeclaration :: Expression -> Scope -> Maybe Scope
+publishDependentDeclaration expressionValue scope = do
+  declaration <- dependentDeclaration expressionValue
+  let (allocated, occurrenceAt) = reserveDeclarationOccurrences 1 scope
+  pure (installBlockPublications [DeclarationPublication (occurrenceAt 0) declaration] allocated)
+
+syntaxRule
+  :: [DeclarationModifier]
+  -> String
+  -> DependentDeclaration Expression Expression
+syntaxRule modifiers name = DependentDeclaration
+  { dependentDeclarationHead = IdentifierExpressionBody
+      (testStringTemplate
+        [ templateLiteral (name <> " ")
+        , StringTemplateInterpolation (natural 1)
+        ])
+  , dependentDeclarationModifierApplications = modifiers
+  , dependentDeclarationImplementation = natural 0
+  }
+
+captureContinuationRule
+  :: String
+  -> String
+  -> DependentDeclaration Expression Expression
+captureContinuationRule name target =
+  captureContinuationRuleWithYieldTarget name target "_Expr"
+
+captureContinuationRuleWithYieldTarget
+  :: String
+  -> String
+  -> String
+  -> DependentDeclaration Expression Expression
+captureContinuationRuleWithYieldTarget name target yieldTarget =
+  DependentDeclaration
+  { dependentDeclarationHead = IdentifierExpressionBody
+      (testStringTemplate
+        [ templateLiteral (name <> " ")
+        , StringTemplateInterpolation
+            (DependentArgument
+              (literalIdentifierExpression (SimpleIdentifierString "_b"))
+              (Just (ref target)))
+        , templateLiteral " yield "
+        , StringTemplateInterpolation (ref yieldTarget)
+        ])
+  , dependentDeclarationModifierApplications = []
+  , dependentDeclarationImplementation = natural 0
+  }
+
+captureContinuationCall
+  :: DependentDeclaration Expression Expression
+  -> Expression
+  -> Expression
+  -> Expression
+captureContinuationCall declaration captured yielded =
+  case dependentDeclarationBranches declaration of
+    branch : _ ->
+      let literalHead = case dependentDeclarationBranchTemplate branch of
+            StringTemplateInterpolation (AsciiStringLiteral name) :| _ -> name
+            _ -> error "capture continuation rule has no literal head"
+          ruleName = takeWhile (/= ' ') literalHead
+      in UnresolvedApplication
+        [ ref ruleName
+        , captured
+        , ref "yield"
+        , yielded
+        ]
+    [] -> error "capture continuation rule produced no branch"
+
+deferredCaptureRule
+  :: String
+  -> [String]
+  -> DependentDeclaration Expression Expression
+deferredCaptureRule name targets = DependentDeclaration
+  { dependentDeclarationHead = IdentifierExpressionBody
+      (testStringTemplate (templateLiteral (name <> " ") : slots targets))
+  , dependentDeclarationModifierApplications = []
+  , dependentDeclarationImplementation = natural 0
+  }
+  where
+    slots [] = []
+    slots [target] = [StringTemplateInterpolation (ref target)]
+    slots (target : remaining) =
+      StringTemplateInterpolation (ref target)
+        : templateLiteral " then "
+        : slots remaining
+
+deferredCaptureCall :: String -> [Expression] -> Expression
+deferredCaptureCall name captures =
+  UnresolvedApplication (ref name : operands captures)
+  where
+    operands [] = []
+    operands [capture] = [capture]
+    operands (capture : remaining) =
+      capture : ref "then" : operands remaining
+
+valueRule :: String -> DependentDeclaration Expression Expression
+valueRule name = DependentDeclaration
+  { dependentDeclarationHead = literalIdentifierExpression
+      (SimpleIdentifierString name)
+  , dependentDeclarationModifierApplications = []
+  , dependentDeclarationImplementation = natural 0
+  }
+
+letValueRule :: String -> DependentDeclaration Expression Expression
+letValueRule name = (valueRule name)
+  { dependentDeclarationModifierApplications = [DeclarationLet] }
+
+evaluatedSyntaxRule
+  :: DependentDeclaration Expression implementation
+  -> DependentDeclarationBinding
+evaluatedSyntaxRule declaration = DependentDeclarationBinding
+  { dependentDeclarationBindingHead = dependentDeclarationHead declaration
+  , dependentDeclarationBindingModifiers =
+      dependentDeclarationModifierApplications declaration
+  , dependentDeclarationBindingImplementation =
+      EvaluatedDependentDeclarationImplementation
+        (InterpretedDependentDeclarationValue anyTypeValue)
+  }
+
+rawSyntaxCall :: String -> Expression -> Expression
+rawSyntaxCall name argument = UnresolvedApplication [ref name, argument]
+
+ordinaryCall :: String -> Expression -> Expression
+ordinaryCall name argument = FunctionApplication (ref name) argument
+
+declaredSyntaxCall
+  :: DependentDeclaration Expression Expression
+  -> Expression
+  -> Expression
+declaredSyntaxCall declaration argument =
+  declaredSyntaxCallWithCaptures declaration [argument]
+
+openedSyntaxCall
+  :: DeclarationBranchProvider Expression
+  -> DependentDeclaration Expression Expression
+  -> Expression
+  -> Expression
+openedSyntaxCall provider declaration argument = DeclarationBranchApplication
+  (DeclarationBranchReference (dependentDeclarationHead declaration) 0 (Just provider))
+  [argument]
+
+declaredSyntaxCallWithCaptures
+  :: DependentDeclaration Expression Expression
+  -> [Expression]
+  -> Expression
+declaredSyntaxCallWithCaptures declaration = DeclarationBranchApplication
+  (DeclarationBranchReference (dependentDeclarationHead declaration) 0 Nothing)
+
+ref :: String -> Expression
+ref = IdentifierReference . SimpleIdentifierString
+
+templateLiteral :: String -> StringTemplateInterpolation Expression
+templateLiteral = StringTemplateInterpolation . AsciiStringLiteral
+
+testStringTemplate
+  :: [StringTemplateInterpolation Expression]
+  -> Expression
+testStringTemplate parts =
+  case NonEmpty.nonEmpty parts of
+    Just nonEmptyParts -> StringTemplate nonEmptyParts
+    Nothing -> error "test attempted to construct an empty string template"

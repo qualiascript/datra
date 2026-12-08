@@ -9,6 +9,7 @@ module Evaluation.Scope
   , scopedDependentDeclarationBranchProvider
   , scopedDependentDeclarationBranchEvidence
   , scopeDependentDeclarationBranches
+  , resolveLocalDeclarationBranch
   , resolveDeclarationBranchReference
   , resolveDeclarationBranchInGroup
   , openedDeclarationProviderAt
@@ -22,8 +23,13 @@ module Evaluation.Scope
   , dependentDeclarationSingletonName
   , dependentDeclarationLayer
   , reserveDeclarationOccurrences
+  , DeclarationPublication (..)
+  , tieFrameDeclarations
+  , frameLayerScopeAt
+  , installFrameLayer
   , dependentDeclarationCandidates
   , declarationAcceptsName
+  , scopeHasDeclarationName
   , sourceDependentDeclarationBinding
   , evaluatedDependentDeclaration
   , evaluatedDependentDeclarationBinding
@@ -120,6 +126,27 @@ branchesOf provider scoped evidence = case scopedDependentDeclarationImplementat
   _ -> map (\branch -> ScopedDependentDeclarationBranch scoped branch provider evidence)
     (dependentDeclarationHeadBranches
       (dependentDeclarationBindingHead (scopedDeclarationBinding scoped)))
+
+-- | Resolve a local declaration branch against the live local layers in scope
+-- without walking or rebuilding candidate structures. Opened-provider branches
+-- and branches from outer already-finalized scopes are returned unchanged.
+resolveLocalDeclarationBranch
+  :: Scope
+  -> ScopedDependentDeclarationBranch
+  -> ScopedDependentDeclarationBranch
+resolveLocalDeclarationBranch scope branch@(ScopedDependentDeclarationBranch scoped declBranch provider evidence)
+  | Just _ <- provider = branch
+  | otherwise = case find matching localMembers of
+      Just current -> ScopedDependentDeclarationBranch current declBranch provider evidence
+      Nothing -> branch
+  where
+    occurrence = scopedDeclarationOccurrence scoped
+    matching candidate = scopedDeclarationOccurrence candidate == occurrence
+    localMembers = concat
+      [ dependentDeclarationLayerMembers layer
+      | layer <- scopeDependentDeclarationLayers scope
+      , dependentDeclarationLayerImportPolicy layer == LocalDeclarationLayer
+      ]
 
 resolveDeclarationBranchReference
   :: DeclarationBranchReference Expression
@@ -299,6 +326,10 @@ declarationAcceptsName name scoped = case scopedDependentDeclarationImplementati
   BoundGenericWitness names _ -> genericNameMember name names
   _ -> not (null (scopedIdentifierMatchingBranches name scoped))
 
+scopeHasDeclarationName :: String -> Scope -> Bool
+scopeHasDeclarationName name =
+  any (not . null . dependentDeclarationCandidates name) . scopeDependentDeclarationLayers
+
 sourceDependentDeclarationBinding
   :: DependentDeclaration Expression Expression
   -> DependentDeclarationBinding
@@ -458,4 +489,56 @@ scopeProtectedValues scope =
       [scopedDependentDeclarationEvaluatedImplementation scoped]
   , valueIsScopeProtected value
   ]
+
+-- | A source slot and its binding, retained across scheduler retries and
+-- block-capture evaluation.
+data DeclarationPublication = DeclarationPublication
+  { publicationOccurrence :: DeclarationOccurrence
+  , publicationDeclaration :: DependentDeclaration Expression Expression
+  }
+
+-- | Lazily tie one owning frame's publications in exact source order.
+-- Each declaration sees all strictly earlier declarations and all @let@
+-- declarations anywhere in the frame, in source order, without forcing
+-- schemas or implementations on publication.
+tieFrameDeclarations
+  :: Scope
+  -> [DeclarationPublication]
+  -> [(DeclarationPublication, ScopedDependentDeclaration)]
+tieFrameDeclarations base publications = tied
+  where
+    tied = go [] publications
+    go _ [] = []
+    go seenRev (pub : rest) =
+      let captured = frameLayerScopeAt base seenRev tailAt
+          entry = (pub, bindPublication captured pub)
+          tailAt = entry : go (entry : seenRev) rest
+      in tailAt
+    bindPublication captured publication = ScopedDependentDeclaration
+      (publicationOccurrence publication) captured captured
+      (sourceDependentDeclarationBinding (publicationDeclaration publication))
+
+-- | Construct the frame-layer scope visible at a cursor split into strictly
+-- earlier entries (reversed) and at-or-later entries (in source order).
+frameLayerScopeAt
+  :: Scope
+  -> [(DeclarationPublication, ScopedDependentDeclaration)]
+  -> [(DeclarationPublication, ScopedDependentDeclaration)]
+  -> Scope
+frameLayerScopeAt base seenRev remaining =
+  installFrameLayer base
+    ( map snd (reverse seenRev)
+      <> [ scoped
+         | (pub, scoped) <- remaining
+         , dependentDeclarationIsLet (publicationDeclaration pub)
+         ]
+    )
+
+installFrameLayer :: Scope -> [ScopedDependentDeclaration] -> Scope
+installFrameLayer base [] = base
+installFrameLayer base members = base
+  { scopeDependentDeclarationLayers =
+      dependentDeclarationLayer (UncheckedDeclarations members)
+        : scopeDependentDeclarationLayers base
+  }
 

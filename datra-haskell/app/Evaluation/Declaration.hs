@@ -21,7 +21,8 @@ module Evaluation.Declaration
   , attachCanonicalWitness
   ) where
 
-import Control.Monad (foldM, zipWithM)
+import Control.Applicative ((<|>))
+import Control.Monad (zipWithM)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
 import DatraLanguage.AST
@@ -47,9 +48,12 @@ import Evaluation.Expression.Template (requireNameWitness)
 import Evaluation.Function (applyFunction)
 import Evaluation.Inverse (prepareDeclarationCanonicalEvidence)
 import Evaluation.Scope
-  ( ScopedDependentDeclarationBranch
+  ( DeclarationPublication (..)
+  , ScopedDependentDeclarationBranch
   , evaluatedDependentDeclaration
   , extendDependentDeclarations
+  , frameLayerScopeAt
+  , reserveDeclarationOccurrences
   , scopeChildEvaluationIdentity
   , scopedDependentDeclarationBranchDeclaration
   , scopedDependentDeclarationBranchEvidence
@@ -61,7 +65,7 @@ import Evaluation.Scope
   , scopedDependentDeclarationScope
   , scopedDependentDeclarationValue
   , scopedIdentifierBranches
-  , sourceDependentDeclarationBinding
+  , tieFrameDeclarations
   )
 import Evaluation.Scope.Contextual (extendContextualScope)
 import Evaluation.Scope.GenericProtection (genericOperationResultDecision)
@@ -234,22 +238,50 @@ invokeDeclarationBranch identity caller interpret evaluateEntry forward resolve 
         closeExpressionBlockWith (resolve declarationScope) (resolve resultScope)
           declarations yielded
     capturedBlockDeclarations blockScope block = do
-      (_, reversed) <- foldM step (blockScope, []) (zip [0 ..] (blockEntries block))
-      pure (reverse reversed)
+      let entries = blockEntries block
+          (allocated, occurrenceAt) = reserveDeclarationOccurrences (length entries) blockScope
+      initial <- zipWithM classify [0 ..] (zip entries (map occurrenceAt [0 ..]))
+      resolveAll allocated initial
       where
-        step (currentScope, acc) (index, entry) = case dependentDeclaration entry of
+        classify index (entry, occ) = case dependentDeclaration entry of
           Just decl
-            | dependentDeclarationIsValid decl -> Right (extendScope currentScope decl, decl : acc)
+            | dependentDeclarationIsValid decl ->
+                Right (Right (DeclarationPublication occ decl))
             | otherwise -> Left OperationHasNoEffect
-          Nothing -> do
-            value <- evaluateEntry index currentScope entry
-            case interpretedDeclarationExpression value of
-              Just decl
-                | dependentDeclarationIsValid decl ->
-                    Right (extendScope currentScope decl, decl : acc)
-              _ -> Left OperationHasNoEffect
-        extendScope scope decl =
-          extendDependentDeclarations [sourceDependentDeclarationBinding decl] scope
+          Nothing -> Right (Left (index, entry, occ))
+
+        resolveAll baseScope slots
+          | null [() | Left _ <- slots] =
+              pure [publicationDeclaration pub | Right pub <- slots]
+          | otherwise = do
+              let resolvedPubs = [pub | Right pub <- slots]
+                  tied = tieFrameDeclarations baseScope resolvedPubs
+              (progressed, firstErr, nextSlots) <- pass baseScope [] tied slots
+              if progressed
+                then resolveAll baseScope nextSlots
+                else maybe (Left OperationHasNoEffect) Left firstErr
+
+        pass _ _ _ [] = Right (False, Nothing, [])
+        pass baseScope seenRev remTied (slot : rest) = case slot of
+          Right pub ->
+            let (seenRev', remTied') = case remTied of
+                  entry : remaining -> (entry : seenRev, remaining)
+                  [] -> (seenRev, [])
+            in do
+              (progressed, firstErr, restSlots) <- pass baseScope seenRev' remTied' rest
+              Right (progressed, firstErr, Right pub : restSlots)
+          Left (index, entry, occ) ->
+            let slotScope = frameLayerScopeAt baseScope seenRev remTied
+            in case evaluateEntry index slotScope entry of
+              Right value -> case interpretedDeclarationExpression value of
+                Just decl | dependentDeclarationIsValid decl -> do
+                  let pub = DeclarationPublication occ decl
+                  (_, firstErr, restSlots) <- pass baseScope seenRev remTied rest
+                  Right (True, firstErr, Right pub : restSlots)
+                _ -> Left OperationHasNoEffect
+              Left err -> do
+                (progressed, restErr, restSlots) <- pass baseScope seenRev remTied rest
+                Right (progressed, Just err <|> restErr, Left (index, entry, occ) : restSlots)
     blockEntries (SyntaxBoundary inner) = blockEntries inner
     blockEntries (AtlasMap entries) = entries
     blockEntries (MapSequence entries) = entries
