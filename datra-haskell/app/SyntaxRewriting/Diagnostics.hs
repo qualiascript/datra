@@ -21,7 +21,6 @@ import Evaluation.Scope
 import SyntaxRewriting.Types
   ( CandidateRejection (..)
   , CandidateRejectionDetails (..)
-  , candidateTypingInputValues
   )
 
 candidateRejectionAt
@@ -53,7 +52,7 @@ reportCandidateRejections = map report . flattenCandidateRejections
       , rejectedCandidateActual = canonicalValueText <$> candidateRejectionActual details
       , rejectedCandidateInputs =
           [ (index, canonicalValueText value)
-          | (index, value) <- candidateTypingInputValues (candidateRejectionContext details)
+          | (index, value) <- candidateRejectionInputs details
           ]
       , rejectedCandidateReason = candidateRejectionReason details
       , rejectedCandidateCauses = candidateRejectionCauses details

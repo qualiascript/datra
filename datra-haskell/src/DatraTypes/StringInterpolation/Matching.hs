@@ -4,12 +4,15 @@ module StringInterpolation.Matching
   ( DeclarativeMatch (..)
   , MatchedCapture (..)
   , CaptureExtent (..)
+  , declarativeMatchContinuation
   , enumerateDeclarativeMatcherSelections
   ) where
 
 import Data.Maybe (isJust)
 import DatraLanguage.Application
-  ( applicationSelections
+  ( MatchContinuation
+  , applicationSelections
+  , matchContinuation
   , rawApplicationPhrase
   , unresolvedApplicationFrom
   )
@@ -34,6 +37,9 @@ data DeclarativeMatch capture = DeclarativeMatch
   , declarativeMatchCaptures :: [MatchedCapture capture]
   , declarativeMatchRemaining :: [Expression]
   }
+
+declarativeMatchContinuation :: DeclarativeMatch capture -> MatchContinuation
+declarativeMatchContinuation = matchContinuation . declarativeMatchRemaining
 
 data MatchedCapture capture = MatchedCapture
   { matchedCaptureDescriptor :: capture

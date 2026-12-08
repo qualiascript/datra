@@ -2,10 +2,10 @@ module Evaluation.Scope.DependentDeclarations
   ( buildDeclarationScope
   , admitDeclarationNames
   , enterDependentDeclarationScope
-  , enterDependentDeclarationFrame
   , DeclarationPublication (..)
-  , FrameScopedView (..)
-  , buildFrameScopedView
+  , tieFrameDeclarations
+  , frameLayerScopeAt
+  , installFrameLayer
   , installBlockPublications
   , publishDeclaration
   , publishedDeclarations
@@ -16,8 +16,6 @@ module Evaluation.Scope.DependentDeclarations
   ) where
 
 import Data.List (find)
-import Data.Map.Strict (Map)
-import Data.Map.Strict qualified as Map
 import DatraLanguage.AST
 import DatraTypes
 import DatraTypes.Evaluation (Interpreter)
@@ -89,13 +87,13 @@ admitDeclarationNames evaluate = admitDeclarationNameAlternatives . map alternat
       (evaluate declaration) (scopedIdentifierBranches declaration)
 
 enterDependentDeclarationScope :: EvaluationIdentity -> Scope -> Scope
-enterDependentDeclarationScope identity = enterDependentDeclarationFrame
-  . enterScope identity genericContinuationHandoff
-
-enterDependentDeclarationFrame :: Scope -> Scope
-enterDependentDeclarationFrame scope = scope
-  { scopeDependentDeclarationLayers =
-      dependentDeclarationLayer (UncheckedDeclarations []) : scopeDependentDeclarationLayers scope }
+enterDependentDeclarationScope identity scope =
+  let entered = enterScope identity genericContinuationHandoff scope
+  in entered
+    { scopeDependentDeclarationLayers =
+        dependentDeclarationLayer (UncheckedDeclarations [])
+          : scopeDependentDeclarationLayers entered
+    }
 
 -- | A source slot and its binding, retained across scheduler retries and
 -- through the finalization of a predeclared @let@.
@@ -104,44 +102,47 @@ data DeclarationPublication = DeclarationPublication
   , publicationDeclaration :: DependentDeclaration Expression Expression
   }
 
--- | One lazily tied single-layer view of an owning declaration frame's
--- finalized publications, matching @buildDeclarationScope@ visibility
--- (@path < targetPath || dependentDeclarationIsLet decl@) without forcing
--- schemas or bodies on publication.
-data FrameScopedView path = FrameScopedView
-  { frameViewScoped :: Map path ScopedDependentDeclaration
-  , frameViewScopeAt :: path -> Scope
-  , frameViewFinalScope :: Scope
-  }
-
-buildFrameScopedView
-  :: Ord path
-  => Scope
-  -> Map path DeclarationPublication
-  -> FrameScopedView path
-buildFrameScopedView base publications = FrameScopedView
-  { frameViewScoped = scopedByPath
-  , frameViewScopeAt = scopeAt
-  , frameViewFinalScope = install (Map.elems scopedByPath)
-  }
+-- | Lazily tie one owning frame's publications in exact source order.
+-- Each declaration sees all strictly earlier declarations and all @let@
+-- declarations anywhere in the frame, in source order, without forcing
+-- schemas or implementations on publication.
+tieFrameDeclarations
+  :: Scope
+  -> [DeclarationPublication]
+  -> [(DeclarationPublication, ScopedDependentDeclaration)]
+tieFrameDeclarations base publications = tied
   where
-    entries = Map.toAscList publications
-    scopedByPath = Map.fromAscList
-      [ (path, bindPublication (scopeAt path) publication)
-      | (path, publication) <- entries
-      ]
-    scopeAt targetPath = install
-      [ scoped
-      | (path, publication) <- entries
-      , path < targetPath || dependentDeclarationIsLet (publicationDeclaration publication)
-      , Just scoped <- [Map.lookup path scopedByPath]
-      ]
-    install [] = base
-    install members = base
-      { scopeDependentDeclarationLayers =
-          dependentDeclarationLayer (UncheckedDeclarations members)
-            : scopeDependentDeclarationLayers base
-      }
+    tied = go [] publications
+    go _ [] = []
+    go seenRev (pub : rest) =
+      let captured = frameLayerScopeAt base seenRev tailAt
+          entry = (pub, bindPublication captured pub)
+          tailAt = entry : go (entry : seenRev) rest
+      in tailAt
+
+-- | Construct the frame-layer scope visible at a cursor split into strictly
+-- earlier entries (reversed) and at-or-later entries (in source order).
+frameLayerScopeAt
+  :: Scope
+  -> [(DeclarationPublication, ScopedDependentDeclaration)]
+  -> [(DeclarationPublication, ScopedDependentDeclaration)]
+  -> Scope
+frameLayerScopeAt base seenRev remaining =
+  installFrameLayer base
+    ( map snd (reverse seenRev)
+      <> [ scoped
+         | (pub, scoped) <- remaining
+         , dependentDeclarationIsLet (publicationDeclaration pub)
+         ]
+    )
+
+installFrameLayer :: Scope -> [ScopedDependentDeclaration] -> Scope
+installFrameLayer base [] = base
+installFrameLayer base members = base
+  { scopeDependentDeclarationLayers =
+      dependentDeclarationLayer (UncheckedDeclarations members)
+        : scopeDependentDeclarationLayers base
+  }
 
 -- | Install a block capture's publications as one fresh lazy
 -- @LocalDeclarationLayer@ with block-wide @let@ visibility. Any pre-existing
@@ -150,9 +151,8 @@ buildFrameScopedView base publications = FrameScopedView
 installBlockPublications :: [DeclarationPublication] -> Scope -> Scope
 installBlockPublications [] parent = parent
 installBlockPublications publications parent =
-  frameViewFinalScope (buildFrameScopedView stripped indexed)
+  installFrameLayer stripped (map snd (tieFrameDeclarations stripped publications))
   where
-    indexed = Map.fromAscList (zip ([0 :: Int ..]) publications)
     occurrences = map publicationOccurrence publications
     stripped = parent
       { scopeDependentDeclarationLayers =

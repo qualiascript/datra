@@ -1,14 +1,34 @@
 module DatraLanguage.Application
-  ( applicationSelections
+  ( MatchContinuation (..)
+  , FallbackDecomposition (..)
+  , applicationSelections
   , applicationPhrase
   , applicationSpine
   , rawApplicationPhrase
   , unresolvedApplicationFrom
   , splitApplicationLine
+  , matchContinuation
+  , decomposeUnresolvedFallback
   , applicationFrom
   ) where
 
 import DatraLanguage.AST (Expression (..), applicationFrom)
+
+-- | How a matched declaration continues over the unconsumed suffix of its
+-- application phrase. Line-break interpretation lives here rather than in the
+-- rewrite scheduler.
+data MatchContinuation
+  = MatchDone
+  | MatchApply [Expression]
+  | MatchSequence [Expression] Expression
+  deriving (Eq, Show)
+
+-- | How an unmatched expression decomposes for ordinary fallback rewriting.
+data FallbackDecomposition
+  = FallbackSequence Expression Expression
+  | FallbackApply Expression [Expression]
+  | FallbackChildren
+  deriving (Eq, Show)
 
 -- | Enumerate raw application prefixes longest-first.
 applicationSelections :: Expression -> [(Expression, [Expression])]
@@ -61,3 +81,23 @@ splitApplicationLine phrase = case break (== LineBreak) phrase of
   (before, LineBreak : after@(_ : _)) ->
     Just (before, unresolvedApplicationFrom after)
   _ -> Nothing
+
+-- | Classify the unconsumed tail of an accepted declarative match.
+matchContinuation :: [Expression] -> MatchContinuation
+matchContinuation remaining = case splitApplicationLine remaining of
+  Just (before, after) -> MatchSequence before after
+  Nothing -> case filter (/= LineBreak) remaining of
+    [] -> MatchDone
+    operands -> MatchApply operands
+
+-- | Decompose an expression after candidate search yields no accepted match.
+decomposeUnresolvedFallback :: Expression -> FallbackDecomposition
+decomposeUnresolvedFallback expressionValue =
+  case splitApplicationLine (rawApplicationPhrase expressionValue) of
+    Just (before@(_ : _), after) ->
+      FallbackSequence (unresolvedApplicationFrom before) after
+    _ -> case expressionValue of
+      UnresolvedApplication parts -> case filter (/= LineBreak) parts of
+        function : remaining@(_ : _) -> FallbackApply function remaining
+        _ -> FallbackChildren
+      _ -> FallbackChildren
