@@ -433,6 +433,8 @@ skeletonImage parts = StringImage
   (pure <$> exactName)
   (concat (leadingLiterals segments))
   (concat (reverse (leadingLiterals (reverse segments))))
+  [literal | Right literal <- segments, not (null literal)]
+  Nothing
   select
   where
     segments = map declarationNameSegment parts

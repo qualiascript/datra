@@ -19,6 +19,8 @@ data StringImage witness = StringImage
   { finiteStringImageKeys :: Maybe [String]
   , stringImagePrefix :: String
   , stringImageSuffix :: String
+  , stringImageRequiredLiterals :: [String]
+  , stringImageAllowedCharacter :: Maybe (Char -> Bool)
   , selectStringImageMember :: String -> Decision witness
   }
 

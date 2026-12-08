@@ -45,17 +45,18 @@ identifierNameDisjointness
   -> InterpretedValue
   -> IdentifierNameDisjointness
 identifierNameDisjointness candidate value =
-  case selectStringImageMember (identifierNameImage value) candidate of
-    DecisionProved () -> IdentifierNameOverlap
-    DecisionRefuted -> IdentifierNameDisjoint
-    DecisionUndecidable -> IdentifierNameDisjointnessUndecidable
+  case identifierNameImage value of
+    Nothing -> IdentifierNameDisjointnessUndecidable
+    Just image -> case selectStringImageMember image candidate of
+      DecisionProved () -> IdentifierNameOverlap
+      DecisionRefuted -> IdentifierNameDisjoint
+      DecisionUndecidable -> IdentifierNameDisjointnessUndecidable
 
-identifierNameImage :: InterpretedValue -> StringImage ()
-identifierNameImage value =
-  case evaluatedIdentifierType value >>= identifierObservedNames of
-    Just names -> let image = evaluatedStringNameImage names
-      in image { selectStringImageMember = mapDecision (const ()) . selectStringImageMember image }
-    Nothing -> StringImage Nothing "" "" (const DecisionUndecidable)
+identifierNameImage :: InterpretedValue -> Maybe (StringImage ())
+identifierNameImage value = do
+  names <- evaluatedIdentifierType value >>= identifierObservedNames
+  let image = evaluatedStringNameImage names
+  pure image { selectStringImageMember = mapDecision (const ()) . selectStringImageMember image }
 
 decideValueSubfederation
   :: InterpretedValue
