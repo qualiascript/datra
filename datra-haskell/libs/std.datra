@@ -1,11 +1,11 @@
 Datra@(
     begin
         Std := Datra@(begin
-            `let %Datra.DeclarationExpression` :=
+            `let %(Datra.DeclarationExpression)` :=
                 (Datra.DeclarationExpression -> Datra.DeclarationExpression) Datra.let_body
-            `def %Datra.DeclarationExpression` :=
+            `def %(Datra.DeclarationExpression)` :=
                 (Datra.DeclarationExpression -> Datra.DeclarationExpression) Datra.def_body
-            `rule %Datra.DeclarationExpression` :=
+            `rule %(Datra.DeclarationExpression)` :=
                 (Datra.DeclarationExpression -> Datra.DeclarationExpression) Datra.rule_body
 
             def Datra := Datra
@@ -30,17 +30,17 @@ Datra@(
             IntValRange := IntValRange
 
             rule `begin %(_b : Datra.Block?) yield %(_e : Datra.Expr)` := Datra@(begin _b yield _e)
-            rule `fun %Datra.Expr` := (Datra.Expr -> Datra.Expr) Datra.fun_body
-            rule `if %Bool then %Datra.Expr (else %Datra.Expr)?` :=
+            rule `fun %(Datra.Expr)` := (Datra.Expr -> Datra.Expr) Datra.fun_body
+            rule `if %Bool then %(Datra.Expr) (else %(Datra.Expr))?` :=
                 (Bool; Datra.Expr; Datra.Expr? -> Datra.Expr) Datra.if_body
-            rule `len %Datra.Expr` := (Any -> NatLimit) Datra.len_body
-            rule `with %(List Datra.Expr) %Datra.FunctionBody` :=
+            rule `len %(Datra.Expr)` := (Any -> NatLimit) Datra.len_body
+            rule `with %(List Datra.Expr) %(Datra.FunctionBody)` :=
                 (List Datra.Expr; Datra.FunctionBody -> Datra.Expr) Datra.with_body
 
             # These parsing rules are ordered from lower to higher precedence.
             rule `%Bool or %Bool` := (Bool; Bool -> Bool) Datra.or_body
             rule `%Bool and %Bool` := (Bool; Bool -> Bool) Datra.and_body
-            rule `%Datra.Expr of %Datra.Expr` := (Datra.Expr; Datra.Expr -> Datra.Expr) Datra.of_body
+            rule `%(Datra.Expr) of %(Datra.Expr)` := (Datra.Expr; Datra.Expr -> Datra.Expr) Datra.of_body
             rule `not %Bool` := (Bool -> Bool) Datra.not_body
 
             rule `do %(_b : Datra.Block?) yield %(_e : Datra.Expr)` :=
