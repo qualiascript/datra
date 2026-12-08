@@ -6,8 +6,23 @@ module Evaluation.Presentation
   , renderValuePresentation
   ) where
 
-import DatraLanguage.AST (SimpleIdentifierString (..))
+import BooleanType (DatraBoolean (DatraTrue))
+import Control.Applicative ((<|>))
+import DatraLanguage.AST
+  ( Expression
+      ( AsciiStringLiteral
+      , BooleanLiteral
+      , EllipsisNatural
+      , IdentifierExpression
+      , IdentifierReference
+      , Minus
+      , NothingLiteral
+      , Skip
+      )
+  , SimpleIdentifierString (..)
+  )
 import DatraLanguage.AST.Source (renderSourceExpression)
+import DatraOrdinal (naturalAtOrdinal)
 import Evaluation.Error
   ( InterpretingError (TemporaryCanonicalPresentationUnavailable) )
 import Evaluation.Value
@@ -16,11 +31,31 @@ selectValuePresentation
   :: InterpretedValue
   -> Either InterpretingError ValuePresentation
 selectValuePresentation value =
-  case interpretedValuePresentation value of
+  case interpretedValuePresentation value <|> primitiveValuePresentation value of
     Just presentation -> Right presentation
     Nothing -> Left
       (TemporaryCanonicalPresentationUnavailable
         (interpretedValueKind value))
+
+primitiveValuePresentation :: InterpretedValue -> Maybe ValuePresentation
+primitiveValuePresentation value =
+  case interpretedForm value of
+    ExplicitForm explicitValue@(EvaluatedExplicit _ NaturalOrigin _)
+      | Just naturalNumber <- naturalAtOrdinal (snd (explicitOrdinal explicitValue)) ->
+          Just (ASTPresentation (EllipsisNatural naturalNumber))
+    IntegerForm integer | integer < 0 ->
+      Just (ASTPresentation (Minus (EllipsisNatural (fromInteger (negate integer)))))
+    AsciiStringForm characters ->
+      Just (ASTPresentation (AsciiStringLiteral characters))
+    IdentifierExpressionForm identifier ->
+      Just (ASTPresentation (IdentifierExpression (IdentifierReference identifier)))
+    SkipForm _ ->
+      Just (ASTPresentation Skip)
+    NothingForm ->
+      Just (ASTPresentation NothingLiteral)
+    BooleanForm flag ->
+      Just (ASTPresentation (BooleanLiteral (flag == DatraTrue)))
+    _ -> Nothing
 
 renderValuePresentation :: ValuePresentation -> String
 renderValuePresentation presentation =

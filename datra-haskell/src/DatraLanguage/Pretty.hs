@@ -87,44 +87,8 @@ prettyOperator (RangePlus lowerBound) =
   prettyUnary RangePlusOperator lowerBound
 prettyOperator (RangeMinus upperBound) =
   prettyUnary RangeMinusOperator upperBound
-prettyOperator (InclusiveNaturalRange origin target) =
-  prettyForm (Reserved.reservedSymbolIdentifierString Reserved.RangeSymbol)
-    [pretty origin, reservedWordDoc Reserved.ToWord, pretty target]
-prettyOperator (InclusiveNaturalRangeUpwards origin) =
-  prettyForm (Reserved.reservedSymbolIdentifierString Reserved.RangeSymbol)
-    [pretty origin, reservedWordDoc Reserved.UpwardsWord]
-prettyOperator (InclusiveValuedNaturalRange origin target) =
-  prettyForm (Reserved.reservedSymbolIdentifierString Reserved.FromSymbol)
-    [pretty origin, reservedWordDoc Reserved.ToWord, pretty target]
-prettyOperator (InclusiveValuedNaturalRangeUpwards origin) =
-  prettyForm (Reserved.reservedSymbolIdentifierString Reserved.FromSymbol)
-    [pretty origin, reservedWordDoc Reserved.UpwardsWord]
 prettyOperator AnyTypeValue = reservedSymbolDoc Reserved.AnyTypeSymbol
 prettyOperator NaturalTypeValue = reservedSymbolDoc Reserved.NaturalTypeSymbol
-prettyOperator (InclusiveIntegerRange origin target) =
-  prettyForm (Reserved.reservedSymbolIdentifierString Reserved.RangeSymbol)
-    [ prettyInteger origin
-    , reservedWordDoc Reserved.ToWord
-    , prettyInteger target
-    ]
-prettyOperator (InclusiveIntegerRangeUpwards origin) =
-  prettyForm (Reserved.reservedSymbolIdentifierString Reserved.RangeSymbol)
-    [prettyInteger origin, reservedWordDoc Reserved.UpwardsWord]
-prettyOperator (InclusiveIntegerRangeDownwards origin) =
-  prettyForm (Reserved.reservedSymbolIdentifierString Reserved.RangeSymbol)
-    [prettyInteger origin, reservedWordDoc Reserved.DownwardsWord]
-prettyOperator (InclusiveValuedIntegerRange origin target) =
-  prettyForm (Reserved.reservedSymbolIdentifierString Reserved.FromSymbol)
-    [ prettyInteger origin
-    , reservedWordDoc Reserved.ToWord
-    , prettyInteger target
-    ]
-prettyOperator (InclusiveValuedIntegerRangeUpwards origin) =
-  prettyForm (Reserved.reservedSymbolIdentifierString Reserved.FromSymbol)
-    [prettyInteger origin, reservedWordDoc Reserved.UpwardsWord]
-prettyOperator (InclusiveValuedIntegerRangeDownwards origin) =
-  prettyForm (Reserved.reservedSymbolIdentifierString Reserved.FromSymbol)
-    [prettyInteger origin, reservedWordDoc Reserved.DownwardsWord]
 prettyOperator IntegerTypeValue = reservedSymbolDoc Reserved.IntegerTypeSymbol
 prettyOperator (BooleanValue False) =
   pretty (Reserved.reservedSymbolIdentifierString Reserved.FalseSymbol)
@@ -335,12 +299,6 @@ genericPolaritySymbol GenericProduct =
   operatorCanonicalSymbol GenericProductOperator
 genericPolaritySymbol GenericSum =
   operatorCanonicalSymbol ExponentiationOperator
-
-prettyInteger :: Integer -> Doc annotation
-prettyInteger = pretty
-
-reservedWordDoc :: Reserved.ReservedWord -> Doc annotation
-reservedWordDoc = pretty . Reserved.reservedWordText
 
 reservedSymbolDoc :: Reserved.ReservedSymbol -> Doc annotation
 reservedSymbolDoc = pretty . Reserved.reservedSymbolIdentifierString

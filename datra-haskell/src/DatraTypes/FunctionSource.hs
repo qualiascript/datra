@@ -4,6 +4,7 @@ module DatraTypes.FunctionSource
   , makeFunctionSource
   , declarationModifierFunctionSource
   , parseNaturalFunctionSource
+  , contextualFunctionSource
   , unresolvedFunctionSource
   , applyFunctionSource
   , specifyFunctionSource
@@ -16,12 +17,15 @@ import DatraLanguage.AST
   ( DeclarationModifier
   , Expression (..)
   )
+import DatraLanguage.ContextualRole (ContextualRole)
 import DatraTypes.ClosedExpression
+import Numeric.Natural (Natural)
 
 data FunctionSource
   = ClosedFunctionSource ClosedExpression
   | DeclarationModifierFunctionSource DeclarationModifier
   | ParseNaturalFunctionSource
+  | ContextualFunctionSource ContextualRole Natural
   | UnresolvedFunctionSource Expression
   | AppliedFunctionSource FunctionSource FunctionSource
   | SpecifiedFunctionSource FunctionSource FunctionSource
@@ -35,6 +39,9 @@ declarationModifierFunctionSource = DeclarationModifierFunctionSource
 
 parseNaturalFunctionSource :: FunctionSource
 parseNaturalFunctionSource = ParseNaturalFunctionSource
+
+contextualFunctionSource :: ContextualRole -> Natural -> FunctionSource
+contextualFunctionSource = ContextualFunctionSource
 
 -- | The callable retains its live lexical scope when selection has no
 -- closed source that can be replayed in another scope.
@@ -55,6 +62,7 @@ functionSourcePresentation source = case source of
     | otherwise -> Nothing
   DeclarationModifierFunctionSource _ -> Nothing
   ParseNaturalFunctionSource -> Nothing
+  ContextualFunctionSource _ _ -> Nothing
   UnresolvedFunctionSource _ -> Nothing
   AppliedFunctionSource function argument -> FunctionApplication
     <$> functionSourcePresentation function
@@ -73,6 +81,7 @@ functionSourceHasEqualityEvidence source = case source of
   ClosedFunctionSource _ -> True
   DeclarationModifierFunctionSource _ -> True
   ParseNaturalFunctionSource -> True
+  ContextualFunctionSource _ _ -> True
   UnresolvedFunctionSource _ -> False
   AppliedFunctionSource function argument ->
     functionSourceHasEqualityEvidence function && functionSourceHasEqualityEvidence argument

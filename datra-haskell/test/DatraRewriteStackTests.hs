@@ -70,6 +70,8 @@ import DatraTypes
   , optionalValue
   , simpleIdentifierTypeValue
   , syntaxCategoryTypeValue
+  , valuedNaturalRangeUpwardsValue
+  , valuedNaturalRangeValue
   )
 import DatraTypes.Evaluation (BlockExecutionResult (..))
 import DatraTypes.Module (ModuleImportMode (..), PreparedModules (..))

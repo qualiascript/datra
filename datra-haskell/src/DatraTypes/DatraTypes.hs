@@ -14,6 +14,7 @@ module DatraTypes
   , closedExpressionBody
   , FunctionSource
   , makeFunctionSource
+  , contextualFunctionSource
   , applyFunctionSource
   , specifyFunctionSource
   , functionSourcePresentation
@@ -557,6 +558,7 @@ import DatraTypes.FunctionSource
   ( FunctionSource
   , makeFunctionSource
   , parseNaturalFunctionSource
+  , contextualFunctionSource
   , applyFunctionSource
   , specifyFunctionSource
   , functionSourcePresentation

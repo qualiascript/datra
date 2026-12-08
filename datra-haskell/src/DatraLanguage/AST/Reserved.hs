@@ -15,9 +15,6 @@ data ReservedWord
   | ThenWord
   | ElseWord
   | YieldWord
-  | ToWord
-  | UpwardsWord
-  | DownwardsWord
   deriving (Bounded, Enum, Eq, Show)
 
 reservedWordText :: ReservedWord -> String
@@ -25,9 +22,6 @@ reservedWordText DoWord = "do"
 reservedWordText ThenWord = "then"
 reservedWordText ElseWord = "else"
 reservedWordText YieldWord = "yield"
-reservedWordText ToWord = "to"
-reservedWordText UpwardsWord = "up"
-reservedWordText DownwardsWord = "down"
 
 -- | A reserved identifier whose value is supplied by the language context.
 -- Some are currently parser forms or interpreter/FFI bootstraps; a future
@@ -39,8 +33,6 @@ data ReservedSymbol
   | IntegerTypeSymbol
   | NaturalTypeSymbol
   | IfSymbol
-  | RangeSymbol
-  | FromSymbol
   | FalseSymbol
   | TrueSymbol
   | NothingSymbol
@@ -59,8 +51,6 @@ reservedSymbolIdentifierString StringTypeSymbol = "Str"
 reservedSymbolIdentifierString IntegerTypeSymbol = "Int"
 reservedSymbolIdentifierString NaturalTypeSymbol = "Nat"
 reservedSymbolIdentifierString IfSymbol = "if"
-reservedSymbolIdentifierString RangeSymbol = "range"
-reservedSymbolIdentifierString FromSymbol = "from"
 reservedSymbolIdentifierString FalseSymbol = "false"
 reservedSymbolIdentifierString TrueSymbol = "true"
 reservedSymbolIdentifierString NothingSymbol = "nothing"

@@ -6,7 +6,7 @@ module Evaluation.Scope.Contextual
 
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
-import DatraLanguage.AST (DeclarationModifier (DeclarationDef, DeclarationRule), Expression (..))
+import DatraLanguage.AST (DeclarationModifier (DeclarationDef, DeclarationRule))
 import DatraLanguage.ContextualDeclaration
 import DatraTypes
 import DatraTypes.Contextual
@@ -28,7 +28,7 @@ extendContextualScope role value parent =
         (scopeContextualLevels parent)
       private = (evaluatedDependentDeclaration
         (contextualPrivateName role)
-        (contextualFunction levels))
+        (contextualFunction role levels))
         { dependentDeclarationBindingModifiers = [DeclarationRule, DeclarationDef] }
       surface = sourceDependentDeclarationBinding
         (contextualSurfaceDeclaration role)
@@ -52,9 +52,10 @@ extendConstantContextualScope role value =
 -- available same-kind lexical levels. @_this n@ and @_it n@ lower inside the
 -- native closure to @_inner_this @ n@ and @_inner_it @ n@ respectively.
 contextualFunction
-  :: NonEmpty ContextualLevel
+  :: ContextualRole
+  -> NonEmpty ContextualLevel
   -> InterpretedValue
-contextualFunction retainedLevels =
+contextualFunction role retainedLevels =
   makeFunctionValue (EvaluatedFunction
     domain
     anyTypeValue
@@ -70,9 +71,7 @@ contextualFunction retainedLevels =
       (valuedNaturalRangeValue 0 maximumDepth)
     schema = argumentSlotSchema Nothing False domain (Just (naturalValue 0))
     maximumDepth = fromIntegral (length levels - 1)
-    domainExpression = ValuedNaturalRange 0 maximumDepth
-    signatureSource = makeFunctionSource (makeClosedExpression []
-      (FunctionTypeExpression domainExpression AnyType))
+    signatureSource = contextualFunctionSource role maximumDepth
 
     -- The surface spelling has no holes and therefore supplies the empty map.
     -- Contextual depth zero is the function's ordinary default; explicit

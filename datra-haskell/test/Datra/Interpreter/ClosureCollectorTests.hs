@@ -33,6 +33,7 @@ import DatraTypes
   , interpretedInteger
   , interpretedSemanticResult
   , makeExpressionBlock
+  , valuedNaturalRangeValue
   )
 import DatraTypes.Evaluation (BlockExecutionResult (blockExecutionValue))
 import DatraTypes.Scope
@@ -46,6 +47,7 @@ import Evaluation.Closure qualified as Closure
 import Evaluation.Expression (evaluateExpressionInScope, executeExpressionBlock)
 import Evaluation.Scope
   ( enterScope
+  , evaluatedDependentDeclaration
   , extendDependentDeclarations
   , reserveDeclarationOccurrences
   , rootScope
@@ -151,10 +153,13 @@ testCaptureFreeBodyCanonical = do
 
 testFunctionCaptureUsesNameEvidence :: Assertion
 testFunctionCaptureUsesNameEvidence = do
+  range13 <- either (fail . show) pure (valuedNaturalRangeValue 1 3)
   let name = "item 9"
       visible = declaration name (EllipsisNatural 9)
-      excludes = captureTemplate (ValuedNaturalRange 1 3)
-      scope = addDeclaration excludes (addDeclaration visible rootScope)
+      excludes = captureTemplate (ref "range_1_3")
+      scope = addDeclaration excludes
+        (addDeclaration visible
+          (extendDependentDeclarations [evaluatedDependentDeclaration "range_1_3" range13] rootScope))
       body = FunctionBody [] (ref name)
       evaluate = evaluateExpressionInScope scope
   value <- either (fail . show) pure (evaluate body)

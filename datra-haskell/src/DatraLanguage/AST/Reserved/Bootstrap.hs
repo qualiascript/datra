@@ -35,5 +35,3 @@ reservedSymbolReplacements = mapMaybe replacement reservedSymbols
     replacement TrueSymbol = Just (TrueSymbol, BooleanLiteral True)
     replacement NothingSymbol = Just (NothingSymbol, NothingLiteral)
     replacement IfSymbol = Nothing
-    replacement RangeSymbol = Nothing
-    replacement FromSymbol = Nothing

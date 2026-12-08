@@ -244,18 +244,8 @@ data Expression
   | SuperEllipsisRange Expression Expression
   | SuperEllipsisRangePlus Expression
   | SuperEllipsisRangeMinus Expression
-  | NaturalRange Natural Natural
-  | NaturalRangeUpwards Natural
-  | ValuedNaturalRange Natural Natural
-  | ValuedNaturalRangeUpwards Natural
   | AnyType
   | NaturalType
-  | IntegerRange Integer Integer
-  | IntegerRangeUpwards Integer
-  | IntegerRangeDownwards Integer
-  | ValuedIntegerRange Integer Integer
-  | ValuedIntegerRangeUpwards Integer
-  | ValuedIntegerRangeDownwards Integer
   | IntegerType
   | BooleanLiteral Bool
   | BooleanType
@@ -542,18 +532,8 @@ data OperatorExpression
   | Range OperatorExpression OperatorExpression
   | RangePlus OperatorExpression
   | RangeMinus OperatorExpression
-  | InclusiveNaturalRange Natural Natural
-  | InclusiveNaturalRangeUpwards Natural
-  | InclusiveValuedNaturalRange Natural Natural
-  | InclusiveValuedNaturalRangeUpwards Natural
   | AnyTypeValue
   | NaturalTypeValue
-  | InclusiveIntegerRange Integer Integer
-  | InclusiveIntegerRangeUpwards Integer
-  | InclusiveIntegerRangeDownwards Integer
-  | InclusiveValuedIntegerRange Integer Integer
-  | InclusiveValuedIntegerRangeUpwards Integer
-  | InclusiveValuedIntegerRangeDownwards Integer
   | IntegerTypeValue
   | BooleanValue Bool
   | BooleanTypeValue
@@ -686,23 +666,8 @@ lower (SuperEllipsisRange lowerBound upperBound) =
   Range (lower lowerBound) (lower upperBound)
 lower (SuperEllipsisRangePlus lowerBound) = RangePlus (lower lowerBound)
 lower (SuperEllipsisRangeMinus upperBound) = RangeMinus (lower upperBound)
-lower (NaturalRange origin target) = InclusiveNaturalRange origin target
-lower (NaturalRangeUpwards origin) = InclusiveNaturalRangeUpwards origin
-lower (ValuedNaturalRange origin target) =
-  InclusiveValuedNaturalRange origin target
-lower (ValuedNaturalRangeUpwards origin) =
-  InclusiveValuedNaturalRangeUpwards origin
 lower AnyType = AnyTypeValue
 lower NaturalType = NaturalTypeValue
-lower (IntegerRange origin target) = InclusiveIntegerRange origin target
-lower (IntegerRangeUpwards origin) = InclusiveIntegerRangeUpwards origin
-lower (IntegerRangeDownwards origin) = InclusiveIntegerRangeDownwards origin
-lower (ValuedIntegerRange origin target) =
-  InclusiveValuedIntegerRange origin target
-lower (ValuedIntegerRangeUpwards origin) =
-  InclusiveValuedIntegerRangeUpwards origin
-lower (ValuedIntegerRangeDownwards origin) =
-  InclusiveValuedIntegerRangeDownwards origin
 lower IntegerType = IntegerTypeValue
 lower (BooleanLiteral value) = BooleanValue value
 lower BooleanType = BooleanTypeValue

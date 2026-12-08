@@ -11,7 +11,6 @@ module Evaluation.Boolean
   ) where
 
 import BooleanType (DatraBoolean (..), booleanNatural)
-import DatraLanguage.AST (Expression (BooleanLiteral, BooleanType))
 import Evaluation.Construction (makeNatural)
 import Evaluation.Either (makeEitherValue)
 import Evaluation.Error
@@ -24,25 +23,24 @@ import Evaluation.Specification.Subfederation (decideValueSubfederation)
 import Evaluation.Value
 
 -- | The runtime Boolean carrier mirrors the two one-value branches defined by
--- std.datra, but deliberately owns no source name or canonical presentation.
+-- std.datra, and deliberately owns no source name or AST presentation.
 makeBoolean :: DatraBoolean -> InterpretedValue
 makeBoolean flag = value
   where
     underlying = makeNatural (booleanNatural flag)
     semantics = BooleanSemantics flag
-    value = withValuePresentation
-      (ASTPresentation (BooleanLiteral (flag == DatraTrue)))
-      (makeSingletonInterpretedValue
+    value =
+      makeSingletonInterpretedValue
         structuralDatraType
         (BooleanForm flag)
         NoInsertion
         (interpretedMap underlying)
         TotalInterpretedMap
-        semantics)
+        semantics
 
 -- | @Bool@ is definitionally @False := 0 | True := 1@.
 makeBooleanType :: Either InterpretingError InterpretedValue
-makeBooleanType = withValuePresentation (ASTPresentation BooleanType) <$>
+makeBooleanType =
   makeEitherValue (makeBoolean DatraFalse) (makeBoolean DatraTrue)
 
 -- | Boolean existence of the canonical inclusion morphism.
