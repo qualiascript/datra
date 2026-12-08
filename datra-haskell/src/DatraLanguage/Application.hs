@@ -30,17 +30,23 @@ data FallbackDecomposition
   | FallbackChildren
   deriving (Eq, Show)
 
--- | Enumerate raw application prefixes longest-first. A trailing 'LineBreak'
--- separates the prefix from the next line rather than belonging to the prefix.
+-- | Enumerate raw application prefixes longest-first. When a non-empty prefix
+-- precedes a logical 'LineBreak', only cross-line prefixes are enumerated here;
+-- single-line prefixes are tried after 'FallbackSequence' splits the line so
+-- later lines already sit in the enclosing sequence frame for forward @let@
+-- waking. Trailing 'LineBreak's never belong to a selected prefix.
 applicationSelections :: Expression -> [(Expression, [Expression])]
 applicationSelections value@UnresolvedApplication {} =
   [ (unresolvedApplicationFrom selected, remaining)
-  | count <- reverse [1 .. length phrase]
+  | count <- reverse [minCount .. length phrase]
   , let (selected, remaining) = splitAt count phrase
   , not (endsWithLineBreak selected)
   ]
   where
     phrase = rawApplicationPhrase value
+    minCount = case splitApplicationLine phrase of
+      Just (before@(_ : _), _) -> length before + 2
+      _ -> 1
     endsWithLineBreak entries = case reverse entries of
       LineBreak : _ -> True
       _ -> False

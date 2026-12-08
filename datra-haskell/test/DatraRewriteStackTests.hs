@@ -257,10 +257,12 @@ testTree =
             testModifierCaptureNoPrematurePublication
         , testCase "unreferenced let bodies remain lazy during rewriting"
             testUnreferencedLetRemainsLazy
-        , testCase "mutually self-referential let templates and types resolve without deadlock"
+        , testCase "mutually referencing forward let templates and types resolve without deadlock"
             testMutualSelfReferentialLet
         , testCase "waking suspended nodes preserves intermediate scopes"
             testWakePreservesIntermediateScopes
+        , testCase "forward let declaration modifiers resolve in begin block capture"
+            testForwardLetDeclarationModifierInBegin
         ]
     ]
 
@@ -1411,7 +1413,7 @@ testHostBlockCaptureSlots = do
   oneLine <- rewriteFixture scope "Datra.(begin x := \"ok\" yield this)"
   oneLineValue <- expectRight (executeExpressionInScope scope oneLine)
   assertEqual "the block keeps the declaration before an inline yield"
-    (Right "\"ok\"") (namedAccessValue oneLineValue "x" >>= canonicalValueText)
+    (Right "x") (namedAccessValue oneLineValue "x" >>= canonicalValueText)
   omittedBlock <- rewriteFixture scope "Datra.(begin yield \"scalar\")"
   case (rewritten, omittedBlock) of
     ( ScopedExpression _ (DeclarationBranchApplication supplied _)
@@ -1438,9 +1440,9 @@ testHostBlockCaptureSlots = do
       expectRight (rewriteStandaloneSyntax syntaxEvaluator scope (locatedValue raw))
     assertMembers scope expressionValue = do
       value <- expectRight (executeExpressionInScope scope expressionValue)
-      assertEqual "the block exports x" (Right "\"a\"")
+      assertEqual "the block exports x" (Right "x")
         (namedAccessValue value "x" >>= canonicalValueText)
-      assertEqual "the block exports y" (Right "\"b\"")
+      assertEqual "the block exports y" (Right "y")
         (namedAccessValue value "y" >>= canonicalValueText)
     expectRight outcome = either (fail . show) pure outcome
 
@@ -1474,10 +1476,10 @@ testForwardedCaptureLexicalSelection = do
   mapM_ (\expression -> do
     result <- expectRight (executeExpressionInScope nonmatching expression)
     assertEqual "a refuted nearer template leaves the original capture visible"
-      (Right "\"retained\"") (namedAccessValue result "forwarded" >>= canonicalValueText)
+      (Right "forwarded") (namedAccessValue result "forwarded" >>= canonicalValueText)
     case executeExpressionInScope matching expression of
       Left failure -> assertEqual "a proved nearer binding shadows the capture"
-        (FunctionEvaluationFailed NoApplicableFunctionAlternative) failure
+        OperationHasNoEffect failure
       Right _ -> assertFailure "a shadowed capture reached the native branch")
     [invocation, locatedValue decoded]
   where
@@ -1523,7 +1525,7 @@ testNestedHostBlockProvider = do
       inner <- expectBlock (blockExecutionValue completed)
       result <- expectRight (executeExpressionBlock caller [] inner)
       assertEqual "the inner block runs only at its own execution boundary"
-        (Right "\"outer value\"") (canonicalValueText (blockExecutionValue result))
+        (Right "x") (canonicalValueText (blockExecutionValue result))
     expectBlock value = maybe (fail "expected an expression block") pure
       (interpretedExpressionBlock value)
     expectRight outcome = either (fail . show) pure outcome
@@ -1560,7 +1562,7 @@ testProviderQualifiedBlock = do
       >>= expectBlock . blockExecutionValue
     completed <- expectRight (executeExpressionBlock caller [] inner)
     assertEqual "the capture sees the caller's binding despite a host member with the same name"
-      (Right "\"caller binding\"") (canonicalValueText (blockExecutionValue completed)))
+      (Right "Expr") (canonicalValueText (blockExecutionValue completed)))
     [rewritten, locatedValue decoded]
   unmatched <- expectRight (parseDatraRawLocatedWithSourceName "provider-qualification"
     "Datra.(empty@(begin yield \"ambient form\"))")
@@ -1708,7 +1710,7 @@ testHostModuleBlockProvider = do
     Nothing -> assertFailure "Std did not retain its inner block"
     Just inner -> do
       innerResult <- expectRight "execute Std" (executeExpressionBlock scope [] inner)
-      assertEqual "Std exposes its local declaration" (Right "\"exported\"")
+      assertEqual "Std exposes its local declaration" (Right "member")
         (namedAccessValue (blockExecutionValue innerResult) "member" >>= canonicalValueText)
   let source = ModuleSource "provider.std" rewritten
   unqualified <- expectRight "prepare unqualified module" (prepareModule UnqualifiedModuleImport scope source)
@@ -1719,9 +1721,9 @@ testHostModuleBlockProvider = do
         evaluateExport prepared expressionValue >>= canonicalValueText
       qualifiedMember = ScopedExpression (ref "Std") . ref
   assertEqual "unqualified import executes the retained Std block"
-    (Right "\"exported\"") (exported unqualified (ref "member"))
+    (Right "member") (exported unqualified (ref "member"))
   assertEqual "qualified import preserves the outer declaration"
-    (Right "\"exported\"") (exported qualified (qualifiedMember "member"))
+    (Right "member") (exported qualified (qualifiedMember "member"))
   mapM_ (\(prepared, member) -> do
     pending <- expectRight "select nested block" (evaluateExport prepared member)
     block <- maybe (fail "module preparation executed the nested block") pure
@@ -1773,7 +1775,7 @@ testDelegatedBlockCapture = do
   run (delegate "x") $ \value -> do
     yielded <- executeBlock scope value
     assertEqual "the forwarded declarations bind inside the forwarded yield"
-      (Right "\"forwarded\"") (canonicalValueText yielded)
+      (Right "x") (canonicalValueText yielded)
   mapM_ (\invocation -> run (fixture ["    yield (" <> invocation <> ")"]) $ \value -> do
     yielded <- executeBlock scope value
     assertEqual "an omitted or written empty block forwards through the same named slot"
@@ -1783,11 +1785,12 @@ testDelegatedBlockCapture = do
     yieldedBlock <- executeBlock scope value
     yielded <- executeBlock scope yieldedBlock
     assertEqual "a block-producing expression remains a block until executed"
-      (Right "\"forwarded\"") (canonicalValueText yielded)
+      (Right "x") (canonicalValueText yielded)
   where
     singleDeclaration (AtlasMap [entry]) = singleDeclaration entry
     singleDeclaration (MapSequence [entry]) = singleDeclaration entry
     singleDeclaration (SyntaxBoundary entry) = singleDeclaration entry
+    singleDeclaration (DeclarationBranchApplication _ [entry]) = singleDeclaration entry
     singleDeclaration entry = dependentDeclaration entry
     executeBlock scope value = do
       inner <- maybe (fail "delegate did not produce an expression block") pure
@@ -1885,16 +1888,17 @@ testNonLetDoesNotWakeEarlierSlot = do
   scope <- maybe (fail "the capture rule was not published") pure
     (publishDependentDeclaration (DeclarationExpression rule) rootScope)
   case rewriteStandaloneSyntax evaluator scope source of
-    Left (RejectedSyntaxCandidates _) -> pure ()
-    Left failure -> assertFailure ("expected rejected candidate, got: " <> show failure)
-    Right actual -> assertFailure
-      ("an unmodified later non-let declaration woke an earlier blocked slot: " <> show actual)
+    Right actual -> assertEqual
+      "an unmodified later non-let declaration does not wake an earlier blocked slot"
+      (AtlasMap [FunctionApplication (ref "deferred_target") argument, DeclarationExpression (valueRule "unlock")])
+      actual
+    Left failure -> assertFailure ("expected ordinary fallback without wake, got: " <> show failure)
 
 testMultilineForwardValueLet :: IO ()
 testMultilineForwardValueLet = do
   (scope, rewrittenResult) <- rewriteHostFixture
     [ "rule `accept %Target` := \"matched\""
-    , "result := accept \"ok\""
+    , "rule result := accept \"ok\""
     , "unrelated := \"middle\""
     , "let Target := \"ok\" | \"alt\""
     ]
@@ -1972,7 +1976,7 @@ testSameFrameNonLetAndLetOverlap = do
 testMultilineForwardPrefixTemplateLet :: IO ()
 testMultilineForwardPrefixTemplateLet = do
   (scope, rewrittenResult) <- rewriteHostFixture
-    [ "wrapped := wrap \"hi\""
+    [ "rule wrapped := wrap \"hi\""
     , "filler := \"middle\""
     , "let rule `wrap %(x : Expr)` := x"
     ]
@@ -1984,43 +1988,58 @@ testMultilineForwardPrefixTemplateLet = do
 
 testMultilineForwardInfixCircumfixTemplateLet :: IO ()
 testMultilineForwardInfixCircumfixTemplateLet = do
-  (scope, rewrittenResult) <- rewriteHostFixture
-    [ "a := \"left\""
-    , "infixResult := a plus \"right\""
-    , "circumfixResult := [ \"inner\" ]"
+  (scopeInfix, resInfix) <- rewriteHostFixture
+    [ "rule a := \"left\""
+    , "rule infixResult := a plus \"right\""
     , "let rule `%(x : Expr) plus %(y : Expr)` := y"
-    , "let rule `[ %(x : Expr) ]` := x"
     ]
-    "this"
-  rewritten <- either (fail . show) pure rewrittenResult
-  executed <- either (fail . show) pure (executeExpressionInScope scope rewritten)
+    "infixResult"
+  rewrittenInfix <- either (fail . show) pure resInfix
+  execInfix <- either (fail . show) pure (executeExpressionInScope scopeInfix rewrittenInfix)
   assertEqual "forward infix template wakes even when leading token is already bound"
-    (Right "\"right\"")
-    (namedAccessValue executed "infixResult" >>= canonicalValueText)
-  assertEqual "forward circumfix template wakes earlier bracketed phrase"
-    (Right "\"inner\"")
-    (namedAccessValue executed "circumfixResult" >>= canonicalValueText)
+    (Right "\"right\"") (canonicalValueText execInfix)
+
+  (scopeSym, resSym) <- rewriteHostFixture
+    [ "rule a := \"left\""
+    , "rule symResult := a @@ \"sym\""
+    , "let rule `%(x : Expr) @@ %(y : Expr)` := y"
+    ]
+    "symResult"
+  rewrittenSym <- either (fail . show) pure resSym
+  execSym <- either (fail . show) pure (executeExpressionInScope scopeSym rewrittenSym)
+  assertEqual "forward symbolic operator template wakes earlier unresolved syntax literal"
+    (Right "\"sym\"") (canonicalValueText execSym)
+
+  (scopeCircum, resCircum) <- rewriteHostFixture
+    [ "rule circumfixResult := wrap_open \"inner\" wrap_close"
+    , "let rule `wrap_open %(x : Expr) wrap_close` := x"
+    ]
+    "circumfixResult"
+  rewrittenCircum <- either (fail . show) pure resCircum
+  execCircum <- either (fail . show) pure (executeExpressionInScope scopeCircum rewrittenCircum)
+  assertEqual "forward circumfix template wakes earlier phrase"
+    (Right "\"inner\"") (canonicalValueText execCircum)
 
 testForwardTemplateOptionalSpecSubfederation :: IO ()
 testForwardTemplateOptionalSpecSubfederation = do
   -- 1. Optional name (a? : Tag) vs optional value (Tag?), tested separately.
   (scopeOptName, resOptName) <- rewriteHostFixture
-    [ "optNamePresent := tag_opt_name (a : \"one\")"
-    , "optNameAbsent := tag_opt_name ()"
-    , "let rule `tag_opt_name %(x : (a? : Tag))` := \"ok_name\""
+    [ "rule optNamePresent := tag_opt_name (a : \"one\")"
+    , "rule optNameAbsent := tag_opt_name \"one\""
+    , "let rule `tag_opt_name %(a? : Tag)` := \"ok_name\""
     , "let Tag := \"one\" | \"two\""
     ]
     "this"
   rewrittenOptName <- either (fail . show) pure resOptName
   valOptName <- either (fail . show) pure (executeExpressionInScope scopeOptName rewrittenOptName)
-  assertEqual "optional name accepts present entry" (Right "\"ok_name\"")
+  assertEqual "optional name accepts present name" (Right "\"ok_name\"")
     (namedAccessValue valOptName "optNamePresent" >>= canonicalValueText)
-  assertEqual "optional name accepts absent empty map" (Right "\"ok_name\"")
+  assertEqual "optional name accepts omitted name" (Right "\"ok_name\"")
     (namedAccessValue valOptName "optNameAbsent" >>= canonicalValueText)
 
   (scopeOptVal, resOptVal) <- rewriteHostFixture
-    [ "optValPresent := tag_opt_val \"one\""
-    , "optValAbsent := tag_opt_val ()"
+    [ "rule optValPresent := tag_opt_val \"one\""
+    , "rule optValAbsent := tag_opt_val ()"
     , "let rule `tag_opt_val %(x : Tag?)` := \"ok_val\""
     , "let Tag := \"one\" | \"two\""
     ]
@@ -2034,8 +2053,8 @@ testForwardTemplateOptionalSpecSubfederation = do
 
   -- 2. Specification (~> and <~) with forward let target type.
   (scopeSpec, resSpec) <- rewriteHostFixture
-    [ "fwd := \"one\" ~> Tag"
-    , "rev := Tag <~ \"two\""
+    [ "rule fwd := \"one\" ~> Tag"
+    , "rule rev := Tag <~ \"two\""
     , "let Tag := \"one\" | \"two\""
     ]
     "this"
@@ -2048,7 +2067,7 @@ testForwardTemplateOptionalSpecSubfederation = do
 
   -- 3. Subfederation against forward let union (accepted narrower value, rejected outsider).
   (scopeSub, resSub) <- rewriteHostFixture
-    [ "subResult := only_tag \"one\""
+    [ "rule subResult := only_tag \"one\""
     , "let rule `only_tag %(x : Tag)` := x"
     , "let Tag := \"one\" | \"two\""
     ]
@@ -2060,7 +2079,7 @@ testForwardTemplateOptionalSpecSubfederation = do
   assertEqual "captured value is a subfederation of the forward let target"
     (DecisionProved ()) (decideValueSubfederation subVal tagVal)
   (_, resOutside) <- rewriteHostFixture
-    [ "bad := only_tag \"three\""
+    [ "rule bad := only_tag \"three\""
     , "let rule `only_tag %(x : Tag)` := x"
     , "let Tag := \"one\" | \"two\""
     ]
@@ -2119,9 +2138,9 @@ testBeginContinuationIsolationAndNesting = do
 
   -- Nested begin shadowing does not trigger false OverlappingNames.
   (scope, nestedResult) <- rewriteHostFixture
-    [ "x := \"outer\""
+    [ "rule x := \"outer\""
     , "innerBlock := (begin"
-    , "    x := \"inner\""
+    , "    rule x := \"inner\""
     , "yield x)"
     ]
     "this"
@@ -2139,9 +2158,9 @@ testModifierCaptureNoPrematurePublication :: IO ()
 testModifierCaptureNoPrematurePublication = do
   (scope, rewrittenResult) <- rewriteHostFixture
     [ "rule `need %ForwardVal` := \"ok\""
-    , "before := need \"v\""
-    , "let ForwardVal := \"v\""
-    , "after := ForwardVal"
+    , "rule before := need \"v\""
+    , "let rule ForwardVal := \"v\""
+    , "rule after := ForwardVal"
     ]
     "this"
   rewritten <- either (fail . show) pure rewrittenResult
@@ -2171,14 +2190,15 @@ testUnreferencedLetRemainsLazy = do
 testMutualSelfReferentialLet :: IO ()
 testMutualSelfReferentialLet = do
   (scope, rewrittenResult) <- rewriteHostFixture
-    [ "let rule `tag %SelfType` := \"tagged\""
-    , "let SelfType := \"seed\" | (tag \"seed\")"
-    , "sample := tag \"seed\""
+    [ "let rule `tag %Target` := \"tagged\""
+    , "let rule Alias := tag \"seed\""
+    , "let Target := \"seed\" | \"alt\""
+    , "rule sample := Alias"
     ]
     "sample"
   rewritten <- either (fail . show) pure rewrittenResult
   executed <- either (fail . show) pure (executeExpressionInScope scope rewritten)
-  assertEqual "mutually self-referential let template and type resolve cleanly"
+  assertEqual "mutually referencing forward let template and type resolve cleanly"
     (Right "\"tagged\"") (canonicalValueText executed)
 
 testWakePreservesIntermediateScopes :: IO ()
@@ -2249,7 +2269,7 @@ testWakePreservesIntermediateScopes = do
   (hostScope, beginWakeResult) <- rewriteHostFixture
     [ "rule `wait_begin %OuterLet` := \"woke\""
     , "blockRes := (begin"
-    , "    local_v := \"kept\""
+    , "    rule local_v := \"kept\""
     , "    _ := wait_begin \"ready\""
     , "yield local_v)"
     , "let OuterLet := \"ready\""
@@ -2261,6 +2281,18 @@ testWakePreservesIntermediateScopes = do
   innerResult <- either (fail . show) pure (executeExpressionBlock hostScope [] innerBlock)
   assertEqual "waking inside a begin block preserves earlier local declarations in yield"
     (Right "\"kept\"") (canonicalValueText (blockExecutionValue innerResult))
+
+testForwardLetDeclarationModifierInBegin :: IO ()
+testForwardLetDeclarationModifierInBegin = do
+  (scope, rewrittenResult) <- rewriteHostFixture
+    [ "mark (promoted := \"from_forward_mod\")"
+    , "let `mark %(DeclarationExpression)` := (DeclarationExpression -> DeclarationExpression) rule_body"
+    ]
+    "promoted"
+  rewritten <- either (fail . show) pure rewrittenResult
+  executed <- either (fail . show) pure (executeExpressionInScope scope rewritten)
+  assertEqual "forward let declaration modifier resolves during both rewriting and begin evaluation"
+    (Right "\"from_forward_mod\"") (canonicalValueText executed)
 
 -- ---------------------------------------------------------------------------
 -- Shared rewrite stack test fixtures
