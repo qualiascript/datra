@@ -1744,7 +1744,7 @@ testDelegatedBlockCapture = do
         ([ "Datra.("
          , "    begin"
          , "        `rule %(DeclarationExpression)` := (DeclarationExpression -> DeclarationExpression) rule_body"
-         , "        rule `do %(_b : Block?) yield %(_e : Expr)` := begin _b yield _e"
+         , "        rule `do %(_b : Block?) yield %(_e : Expr)` := (begin _b yield _e)"
          ] <> body <> [")"])
       delegate yielded = fixture
         [ "    yield (do"
@@ -1760,7 +1760,7 @@ testDelegatedBlockCapture = do
             | _ : entry : _ <- expressionChildren block
             , Just declaration <- singleDeclaration entry
             , DeclarationBranchApplication _ [capturedBlock, yieldValue] <-
-                dependentDeclarationImplementation declaration ->
+                unwrapBoundary (dependentDeclarationImplementation declaration) ->
                   assertEqual "rewrite preserves the selected host call in the implementation"
                     [ref "_b", ref "_e"] [capturedBlock, yieldValue]
           _ -> assertFailure ("expected a structurally rewritten delegate, got " <> renderExpression rewritten)
@@ -1787,6 +1787,8 @@ testDelegatedBlockCapture = do
     assertEqual "a block-producing expression remains a block until executed"
       (Right "x") (canonicalValueText yielded)
   where
+    unwrapBoundary (SyntaxBoundary inner) = unwrapBoundary inner
+    unwrapBoundary inner = inner
     singleDeclaration (AtlasMap [entry]) = singleDeclaration entry
     singleDeclaration (MapSequence [entry]) = singleDeclaration entry
     singleDeclaration (SyntaxBoundary entry) = singleDeclaration entry
@@ -1988,37 +1990,43 @@ testMultilineForwardPrefixTemplateLet = do
 
 testMultilineForwardInfixCircumfixTemplateLet :: IO ()
 testMultilineForwardInfixCircumfixTemplateLet = do
-  (scopeInfix, resInfix) <- rewriteHostFixture
+  let runNested linesInInner yielded = do
+        (scope, rewrittenResult) <- rewriteHostFixture
+          ([ "inner := (begin" ]
+            <> map ("    " <>) linesInInner
+            <> [ "yield " <> yielded <> ")" ])
+          "inner"
+        rewritten <- either (fail . show) pure rewrittenResult
+        outerVal <- either (fail . show) pure (executeExpressionInScope scope rewritten)
+        innerBlock <- maybe (fail "expected inner block") pure (interpretedExpressionBlock outerVal)
+        innerDone <- either (fail . show) pure (executeExpressionBlock scope [] innerBlock)
+        pure (canonicalValueText (blockExecutionValue innerDone))
+
+  execInfix <- runNested
     [ "rule a := \"left\""
     , "rule infixResult := a plus \"right\""
     , "let rule `%(x : Expr) plus %(y : Expr)` := y"
     ]
     "infixResult"
-  rewrittenInfix <- either (fail . show) pure resInfix
-  execInfix <- either (fail . show) pure (executeExpressionInScope scopeInfix rewrittenInfix)
   assertEqual "forward infix template wakes even when leading token is already bound"
-    (Right "\"right\"") (canonicalValueText execInfix)
+    (Right "\"right\"") execInfix
 
-  (scopeSym, resSym) <- rewriteHostFixture
+  execSym <- runNested
     [ "rule a := \"left\""
     , "rule symResult := a @@ \"sym\""
     , "let rule `%(x : Expr) @@ %(y : Expr)` := y"
     ]
     "symResult"
-  rewrittenSym <- either (fail . show) pure resSym
-  execSym <- either (fail . show) pure (executeExpressionInScope scopeSym rewrittenSym)
   assertEqual "forward symbolic operator template wakes earlier unresolved syntax literal"
-    (Right "\"sym\"") (canonicalValueText execSym)
+    (Right "\"sym\"") execSym
 
-  (scopeCircum, resCircum) <- rewriteHostFixture
+  execCircum <- runNested
     [ "rule circumfixResult := wrap_open \"inner\" wrap_close"
     , "let rule `wrap_open %(x : Expr) wrap_close` := x"
     ]
     "circumfixResult"
-  rewrittenCircum <- either (fail . show) pure resCircum
-  execCircum <- either (fail . show) pure (executeExpressionInScope scopeCircum rewrittenCircum)
   assertEqual "forward circumfix template wakes earlier phrase"
-    (Right "\"inner\"") (canonicalValueText execCircum)
+    (Right "\"inner\"") execCircum
 
 testForwardTemplateOptionalSpecSubfederation :: IO ()
 testForwardTemplateOptionalSpecSubfederation = do

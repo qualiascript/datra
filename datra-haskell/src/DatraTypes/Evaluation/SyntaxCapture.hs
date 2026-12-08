@@ -57,6 +57,7 @@ prepareSyntaxCapture target captured =
       Nothing -> case interpretedForm normalized of
         DeclarationExpressionTypeForm
           | dependentDeclarationCandidate captured -> SyntaxCaptureAccepted captured
+          | isNonDeclarationMap captured -> SyntaxCaptureRejected
           | otherwise -> NotSyntaxCapture
         _ -> case syntaxCategory normalized of
           Nothing -> NotSyntaxCapture
@@ -64,6 +65,12 @@ prepareSyntaxCapture target captured =
   where
     normalized = syntaxCategoryTarget target
     decision = maybe SyntaxCaptureRejected SyntaxCaptureAccepted
+    isNonDeclarationMap (SyntaxBoundary inner) = isNonDeclarationMap inner
+    isNonDeclarationMap (AtlasMap [entry]) = isNonDeclarationMap entry
+    isNonDeclarationMap (MapSequence [entry]) = isNonDeclarationMap entry
+    isNonDeclarationMap (AtlasMap _) = True
+    isNonDeclarationMap (MapSequence _) = True
+    isNonDeclarationMap _ = False
 
 captureSyntaxExpression
   :: InterpretedValue

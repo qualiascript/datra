@@ -1259,8 +1259,9 @@ runRewriteStack operations initialEnvironment source =
         LeafHeldPhrase _ ->
           not (null (stackEnumerateCandidates operations singleDeclScope expr))
         LeafHeldCandidate held ->
-          any (\(MissingDeclaration name) -> declarationAcceptsName name wakeScoped)
-            (heldMissingDeclarations held)
+          not (null (stackEnumerateCandidates operations singleDeclScope expr))
+            || any (\(MissingDeclaration name) -> declarationAcceptsName name wakeScoped)
+                 (heldMissingDeclarations held)
       SuspendedWrap _ child -> subtreeMatchesWake wakeScoped singleDeclScope child
       SuspendedSequence _ _ _ _ _ slots ->
         any (treeMatches . seqSlotTree) slots
@@ -1283,8 +1284,11 @@ runRewriteStack operations initialEnvironment source =
           | not (null (stackEnumerateCandidates operations singleDeclScope expr)) ->
               pure (Just (\frames nextOwner -> evalExpr newScope expr maybeOcc [] frames nextOwner, []))
           | otherwise -> pure Nothing
-        LeafHeldCandidate held ->
-          pure (fmap (\act -> (act, [])) (tryWakeHeldCandidate wakeScoped newScope expr maybeOcc held))
+        LeafHeldCandidate held
+          | not (null (stackEnumerateCandidates operations singleDeclScope expr)) ->
+              pure (Just (\frames nextOwner -> evalExpr newScope expr maybeOcc [] frames nextOwner, []))
+          | otherwise ->
+              pure (fmap (\act -> (act, [])) (tryWakeHeldCandidate wakeScoped newScope expr maybeOcc held))
 
       SuspendedWrap frame child -> do
         (rebasedFrame, childScope) <- rebaseSingleFrame newScope frame
@@ -1503,14 +1507,20 @@ runRewriteStack operations initialEnvironment source =
     -- -----------------------------------------------------------------------
 
     settleBlocked rootSusp nextOwner = do
-      phraseSettled <- unzipLeftmostPhrase (rootScopeOf rootSusp) rootSusp
-      case phraseSettled of
-        Just (action, frames) -> action frames nextOwner
-        Nothing -> do
-          candSettled <- unzipLeftmostCandidate (rootScopeOf rootSusp) rootSusp
-          case candSettled of
+      let suspRootScope = rootScopeOf rootSusp
+      trySettle
+        [ unzipLeftmostSpeculativeCandidate suspRootScope rootSusp
+        , unzipLeftmostSpeculativePhrase suspRootScope rootSusp
+        , unzipLeftmostCandidate suspRootScope rootSusp
+        , unzipLeftmostPhrase suspRootScope rootSusp
+        ]
+      where
+        trySettle [] = Left (stackExhausted operations)
+        trySettle (attempt : rest) = do
+          settled <- attempt
+          case settled of
             Just (action, frames) -> action frames nextOwner
-            Nothing -> Left (stackExhausted operations)
+            Nothing -> trySettle rest
 
     rootScopeOf (SuspendedLeaf s _ _ _) = s
     rootScopeOf (SuspendedWrap f _) = singleFrameScope f
@@ -1526,25 +1536,46 @@ runRewriteStack operations initialEnvironment source =
     singleFrameScope (ApplyHeadFrame s _ _ _ _) = s
     singleFrameScope (ApplyArgFrame s _ _ _ _ _ _) = s
 
-    unzipLeftmostPhrase = unzipLeftmostLeaf $ \env expr occ kind -> case kind of
-      LeafHeldPhrase held ->
-        Just (\frames nextOwner ->
-          continueAfterCandidates False env expr occ (heldPhraseRejections held) frames nextOwner)
-      LeafHeldCandidate _ -> Nothing
+    frameTrapsContinuation (CaptureFrame _ _ _ search _) =
+      case candidateSearchRemaining search of
+        candidate : _ -> structuralCandidateContinuation candidate /= MatchDone
+        [] -> False
+    frameTrapsContinuation _ = False
 
-    unzipLeftmostCandidate = unzipLeftmostLeaf $ \env expr occ kind -> case kind of
+    unzipLeftmostSpeculativeCandidate = unzipLeftmostLeaf False $ \inSpec env expr occ kind ->
+      case kind of
+        LeafHeldCandidate held | inSpec ->
+          Just (\frames nextOwner ->
+            rejectHeldCandidate env expr occ held frames nextOwner)
+        _ -> Nothing
+
+    unzipLeftmostSpeculativePhrase = unzipLeftmostLeaf False $ \inSpec env expr occ kind ->
+      case kind of
+        LeafHeldPhrase held | inSpec ->
+          Just (\frames nextOwner ->
+            continueAfterCandidates False env expr occ (heldPhraseRejections held) frames nextOwner)
+        _ -> Nothing
+
+    unzipLeftmostCandidate = unzipLeftmostLeaf False $ \_ env expr occ kind -> case kind of
       LeafHeldCandidate held ->
         Just (\frames nextOwner ->
           rejectHeldCandidate env expr occ held frames nextOwner)
       LeafHeldPhrase _ -> Nothing
 
-    unzipLeftmostLeaf matchLeaf newScope susp = case susp of
+    unzipLeftmostPhrase = unzipLeftmostLeaf False $ \_ env expr occ kind -> case kind of
+      LeafHeldPhrase held ->
+        Just (\frames nextOwner ->
+          continueAfterCandidates False env expr occ (heldPhraseRejections held) frames nextOwner)
+      LeafHeldCandidate _ -> Nothing
+
+    unzipLeftmostLeaf inSpec matchLeaf newScope susp = case susp of
       SuspendedLeaf _ expr maybeOcc kind ->
-        pure (fmap (\act -> (act, [])) (matchLeaf newScope expr maybeOcc kind))
+        pure (fmap (\act -> (act, [])) (matchLeaf inSpec newScope expr maybeOcc kind))
 
       SuspendedWrap frame child -> do
         (rebasedFrame, childScope) <- rebaseSingleFrame newScope frame
-        res <- unzipLeftmostLeaf matchLeaf childScope child
+        let childSpec = inSpec || frameTrapsContinuation frame
+        res <- unzipLeftmostLeaf childSpec matchLeaf childScope child
         pure (fmap (\(act, innerFrames) -> (act, innerFrames <> [FrameSingle rebasedFrame])) res)
 
       SuspendedSequence kind _ maybeOcc selection rejections slots -> do
@@ -1560,7 +1591,7 @@ runRewriteStack operations initialEnvironment source =
                 SuspendedTree childSusp -> do
                   let slotScope = extendNamedBindings prefixBindings
                         (frameLayerScopeAt newScope seenRev remTied)
-                  res <- unzipLeftmostLeaf matchLeaf slotScope childSusp
+                  res <- unzipLeftmostLeaf inSpec matchLeaf slotScope childSusp
                   case res of
                     Just (act, innerFrames) ->
                       let resumedSF = SequenceFrame
@@ -1590,7 +1621,7 @@ runRewriteStack operations initialEnvironment source =
                 SuspendedTree bodySusp -> do
                   let bodyScope = extendNamedBindings prefixBindings
                         (frameLayerScopeAt newBase seenRev remTied)
-                  res <- unzipLeftmostLeaf matchLeaf bodyScope bodySusp
+                  res <- unzipLeftmostLeaf inSpec matchLeaf bodyScope bodySusp
                   pure $ fmap (\(act, innerFrames) ->
                     let resumedFB = FunctionBodyFrame
                           { fbOuterScope = newScope
@@ -1614,7 +1645,7 @@ runRewriteStack operations initialEnvironment source =
                 SuspendedTree childSusp -> do
                   let slotScope = extendNamedBindings prefixBindings
                         (frameLayerScopeAt newBase seenRev remTied)
-                  res <- unzipLeftmostLeaf matchLeaf slotScope childSusp
+                  res <- unzipLeftmostLeaf inSpec matchLeaf slotScope childSusp
                   case res of
                     Just (act, innerFrames) ->
                       let resumedFB = FunctionBodyFrame
@@ -1642,7 +1673,7 @@ runRewriteStack operations initialEnvironment source =
                 SuspendedTree childSusp -> do
                   let childScope = applyChildScopeRule (pcChildRule child)
                         (extendNamedBindings prefixBindings newScope)
-                  res <- unzipLeftmostLeaf matchLeaf childScope childSusp
+                  res <- unzipLeftmostLeaf inSpec matchLeaf childScope childSusp
                   case res of
                     Just (act, innerFrames) ->
                       let resumedPC = PlainContainerFrame
