@@ -9,6 +9,7 @@ module Evaluation.Scope
   , scopedDependentDeclarationBranchProvider
   , scopedDependentDeclarationBranchEvidence
   , scopeDependentDeclarationBranches
+  , resolveLocalDeclarationBranch
   , resolveDeclarationBranchReference
   , resolveDeclarationBranchInGroup
   , openedDeclarationProviderAt
@@ -24,6 +25,7 @@ module Evaluation.Scope
   , reserveDeclarationOccurrences
   , dependentDeclarationCandidates
   , declarationAcceptsName
+  , scopeHasDeclarationName
   , sourceDependentDeclarationBinding
   , evaluatedDependentDeclaration
   , evaluatedDependentDeclarationBinding
@@ -120,6 +122,27 @@ branchesOf provider scoped evidence = case scopedDependentDeclarationImplementat
   _ -> map (\branch -> ScopedDependentDeclarationBranch scoped branch provider evidence)
     (dependentDeclarationHeadBranches
       (dependentDeclarationBindingHead (scopedDeclarationBinding scoped)))
+
+-- | Resolve a local declaration branch against the live local layers in scope
+-- without walking or rebuilding candidate structures. Opened-provider branches
+-- and branches from outer already-finalized scopes are returned unchanged.
+resolveLocalDeclarationBranch
+  :: Scope
+  -> ScopedDependentDeclarationBranch
+  -> ScopedDependentDeclarationBranch
+resolveLocalDeclarationBranch scope branch@(ScopedDependentDeclarationBranch scoped declBranch provider evidence)
+  | Just _ <- provider = branch
+  | otherwise = case find matching localMembers of
+      Just current -> ScopedDependentDeclarationBranch current declBranch provider evidence
+      Nothing -> branch
+  where
+    occurrence = scopedDeclarationOccurrence scoped
+    matching candidate = scopedDeclarationOccurrence candidate == occurrence
+    localMembers = concat
+      [ dependentDeclarationLayerMembers layer
+      | layer <- scopeDependentDeclarationLayers scope
+      , dependentDeclarationLayerImportPolicy layer == LocalDeclarationLayer
+      ]
 
 resolveDeclarationBranchReference
   :: DeclarationBranchReference Expression
@@ -298,6 +321,10 @@ declarationAcceptsName :: String -> ScopedDependentDeclaration -> Bool
 declarationAcceptsName name scoped = case scopedDependentDeclarationImplementation scoped of
   BoundGenericWitness names _ -> genericNameMember name names
   _ -> not (null (scopedIdentifierMatchingBranches name scoped))
+
+scopeHasDeclarationName :: String -> Scope -> Bool
+scopeHasDeclarationName name =
+  any (not . null . dependentDeclarationCandidates name) . scopeDependentDeclarationLayers
 
 sourceDependentDeclarationBinding
   :: DependentDeclaration Expression Expression

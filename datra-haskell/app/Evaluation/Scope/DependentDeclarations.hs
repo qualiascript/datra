@@ -4,6 +4,9 @@ module Evaluation.Scope.DependentDeclarations
   , enterDependentDeclarationScope
   , enterDependentDeclarationFrame
   , DeclarationPublication (..)
+  , FrameScopedView (..)
+  , buildFrameScopedView
+  , installBlockPublications
   , publishDeclaration
   , publishedDeclarations
   , predeclareDependentDeclarationLets
@@ -13,6 +16,8 @@ module Evaluation.Scope.DependentDeclarations
   ) where
 
 import Data.List (find)
+import Data.Map.Strict (Map)
+import Data.Map.Strict qualified as Map
 import DatraLanguage.AST
 import DatraTypes
 import DatraTypes.Evaluation (Interpreter)
@@ -98,6 +103,68 @@ data DeclarationPublication = DeclarationPublication
   { publicationOccurrence :: DeclarationOccurrence
   , publicationDeclaration :: DependentDeclaration Expression Expression
   }
+
+-- | One lazily tied single-layer view of an owning declaration frame's
+-- finalized publications, matching @buildDeclarationScope@ visibility
+-- (@path < targetPath || dependentDeclarationIsLet decl@) without forcing
+-- schemas or bodies on publication.
+data FrameScopedView path = FrameScopedView
+  { frameViewScoped :: Map path ScopedDependentDeclaration
+  , frameViewScopeAt :: path -> Scope
+  , frameViewFinalScope :: Scope
+  }
+
+buildFrameScopedView
+  :: Ord path
+  => Scope
+  -> Map path DeclarationPublication
+  -> FrameScopedView path
+buildFrameScopedView base publications = FrameScopedView
+  { frameViewScoped = scopedByPath
+  , frameViewScopeAt = scopeAt
+  , frameViewFinalScope = install (Map.elems scopedByPath)
+  }
+  where
+    entries = Map.toAscList publications
+    scopedByPath = Map.fromAscList
+      [ (path, bindPublication (scopeAt path) publication)
+      | (path, publication) <- entries
+      ]
+    scopeAt targetPath = install
+      [ scoped
+      | (path, publication) <- entries
+      , path < targetPath || dependentDeclarationIsLet (publicationDeclaration publication)
+      , Just scoped <- [Map.lookup path scopedByPath]
+      ]
+    install [] = base
+    install members = base
+      { scopeDependentDeclarationLayers =
+          dependentDeclarationLayer (UncheckedDeclarations members)
+            : scopeDependentDeclarationLayers base
+      }
+
+-- | Install a block capture's publications as one fresh lazy
+-- @LocalDeclarationLayer@ with block-wide @let@ visibility. Any pre-existing
+-- local entries with matching occurrences are replaced rather than duplicated
+-- so continuation rebasing remains idempotent.
+installBlockPublications :: [DeclarationPublication] -> Scope -> Scope
+installBlockPublications [] parent = parent
+installBlockPublications publications parent =
+  frameViewFinalScope (buildFrameScopedView stripped indexed)
+  where
+    indexed = Map.fromAscList (zip ([0 :: Int ..]) publications)
+    occurrences = map publicationOccurrence publications
+    stripped = parent
+      { scopeDependentDeclarationLayers =
+          concatMap stripLayer (scopeDependentDeclarationLayers parent)
+      }
+    stripLayer layer
+      | dependentDeclarationLayerImportPolicy layer == LocalDeclarationLayer =
+          let kept = filter
+                ((`notElem` occurrences) . scopedDeclarationOccurrence)
+                (dependentDeclarationLayerMembers layer)
+          in [layer { dependentDeclarationLayerGroup = UncheckedDeclarations kept } | not (null kept)]
+      | otherwise = [layer]
 
 publishDeclaration :: DeclarationPublication -> Scope -> Scope
 publishDeclaration publication parent = scope

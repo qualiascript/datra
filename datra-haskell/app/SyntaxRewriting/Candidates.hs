@@ -65,7 +65,8 @@ initialCandidateFrame continuation _ = CandidateFrame
 -- type instantiation, finalized-node lookup, and subfederation checking.
 -- Completed captures are retained in the returned frame and never revisited.
 advanceCandidateFrameWith
-  :: ( CaptureExtent
+  :: (Maybe InterpretedValue -> Bool)
+  -> ( CaptureExtent
        -> DeclarativeCapture
        -> Maybe InterpretedValue
        -> Expression
@@ -75,7 +76,7 @@ advanceCandidateFrameWith
   -> StructuralCandidate
   -> CandidateFrame
   -> CandidateFrameProgress
-advanceCandidateFrameWith prepareCapture expectedHole candidate =
+advanceCandidateFrameWith forwardsCapturePublications prepareCapture expectedHole candidate =
   advance
   where
     advance frame = case drop captureIndex captures of
@@ -152,8 +153,12 @@ advanceCandidateFrameWith prepareCapture expectedHole candidate =
           }
       where
         result = candidateCaptureObservationResult observation
+        blockPublications
+          | forwardsCapturePublications expected =
+              [publication | DeclarationPublished publication <- rewriteResultDeclarationEffects result]
+          | otherwise = []
         nextContinuation = completeCandidateContinuation
-          [publication | DeclarationPublished publication <- rewriteResultDeclarationEffects result]
+          blockPublications
           (if structural then [] else rewriteResultNamedBindings result)
           (candidateFrameContinuation frame)
 

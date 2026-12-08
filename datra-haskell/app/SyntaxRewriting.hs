@@ -52,6 +52,7 @@ import DatraTypes.Scope
 import Evaluation.Declaration (DeclarationCapture (..), SyntaxEvaluator (..))
 import Evaluation.Scope
   ( ScopedDependentDeclarationBranch
+  , resolveLocalDeclarationBranch
   , scopeDependentDeclarationBranches
   , scopedDependentDeclarationBranchDeclaration
   , scopedDependentDeclarationBranchValue
@@ -161,6 +162,7 @@ runStructuralCandidates evaluate sourceSpan environment source =
       { stackExhausted = RewriteStackExhausted
       , stackEnumerateCandidates = candidatesFor enumerateDeclarationStructuralCandidates
       , stackEnumerateOperandCandidates = candidatesFor enumerateOperandStructuralCandidates
+      , stackForwardsCapturePublications = forwardsCapturePublications
       , stackPrepareCapture = prepareCapture
       , stackExpectedHole = expectedHole
       , stackCandidateApplication = candidateApplication
@@ -189,6 +191,7 @@ runStructuralCandidates evaluate sourceSpan environment source =
               (argumentSchemaFromValue observed)
             _ -> []
         , rewriteResultDeclarationEffects = []
+        , rewriteResultDeclarationsAdmitted = False
         , rewriteResultSelection = Nothing
         }
       where
@@ -296,12 +299,14 @@ runStructuralCandidates evaluate sourceSpan environment source =
           ObserveExpression expressionValue ->
             observeSyntaxExpression evaluate selectedEnvironment expressionValue
           ObserveCaptureTarget branch index target ->
-            observeSyntaxTarget evaluate selectedEnvironment
-              (scopedDependentDeclarationFamilyScope (scopedDependentDeclarationBranchDeclaration branch))
+            let liveBranch = resolveLocalDeclarationBranch selectedEnvironment branch
+            in observeSyntaxTarget evaluate selectedEnvironment
+              (scopedDependentDeclarationFamilyScope (scopedDependentDeclarationBranchDeclaration liveBranch))
               (fromIntegral index) target
           ObserveSelectedBranch selected ->
-            invokeSyntaxBranch evaluate selectedEnvironment
-              (structuralCandidateDeclarationBranch (selectedStructuralCandidate selected))
+            let liveBranch = resolveLocalDeclarationBranch selectedEnvironment
+                  (structuralCandidateDeclarationBranch (selectedStructuralCandidate selected))
+            in invokeSyntaxBranch evaluate selectedEnvironment liveBranch
               (selectedExpression selected) (zipWith (branchCapture selected) [0 ..]
                 (selectedCaptures selected))
     branchCapture selected index result =
@@ -354,7 +359,9 @@ declarationEffectsForResult occurrence result =
     recognizedDeclaration =
       case dependentDeclaration (rewriteResultExpression result) of
         Just declaration -> Just declaration
-        Nothing -> observedValue >>= interpretedDeclarationExpression
+        Nothing -> case rewriteResultSelection result of
+          Just _ -> observedValue >>= interpretedDeclarationExpression
+          Nothing -> Nothing
 
 modifierPresentations
   :: Maybe InterpretedValue
@@ -400,6 +407,27 @@ modifierPresentations observed writtenModifiers canonicalModifiers =
               (DeclarationPresentation (SimpleIdentifierString rendered))
               baseValue)
 
+unwrapCaptureTarget :: InterpretedValue -> InterpretedValue
+unwrapCaptureTarget value = case stripOuterIdentifierType value of
+  Right unwrapped -> unwrapCaptureTarget unwrapped
+  Left _ -> case optionalUnderlying value of
+    Just inner -> unwrapCaptureTarget inner
+    Nothing -> value
+
+isBlockCaptureTarget :: InterpretedValue -> Bool
+isBlockCaptureTarget value =
+  interpretedDatraType (unwrapCaptureTarget value)
+    == interpretedDatraType (syntaxCategoryTypeValue BlockAST)
+
+isDeclarationExpressionCaptureTarget :: InterpretedValue -> Bool
+isDeclarationExpressionCaptureTarget value =
+  let targetType = interpretedDatraType (unwrapCaptureTarget value)
+  in targetType == interpretedDatraType declarationExpressionTypeValue
+      || targetType == interpretedDatraType (syntaxCategoryTypeValue DeclarationAST)
+
+forwardsCapturePublications :: Maybe InterpretedValue -> Bool
+forwardsCapturePublications = maybe True (not . isDeclarationExpressionCaptureTarget)
+
 admitCandidateBlockCaptures
   :: SyntaxEvaluator
   -> Scope
@@ -409,16 +437,13 @@ admitCandidateBlockCaptures evaluate environment selected =
   mapM_ admitBlockCapture (zip [0 ..] (selectedCaptures selected))
   where
     context = selectedTypingContext selected
-    admitBlockCapture (index, capture) = case candidateTypingExpectedAt index context of
-      Just expected | isBlockCaptureTarget expected ->
-        admitRewrittenDeclarations evaluate environment
-          (rewriteResultDeclarationEffects capture)
-      _ -> Right ()
-    isBlockCaptureTarget value = case stripOuterIdentifierType value of
-      Right unwrapped -> isBlockCaptureTarget unwrapped
-      Left _ -> case optionalUnderlying value of
-        Just inner -> isBlockCaptureTarget inner
-        Nothing -> interpretedDatraType value == interpretedDatraType (syntaxCategoryTypeValue BlockAST)
+    admitBlockCapture (index, capture)
+      | rewriteResultDeclarationsAdmitted capture = Right ()
+      | otherwise = case candidateTypingExpectedAt index context of
+          Just expected | isBlockCaptureTarget expected ->
+            admitRewrittenDeclarations evaluate environment
+              (rewriteResultDeclarationEffects capture)
+          _ -> Right ()
 
 admitRewrittenDeclarations
   :: SyntaxEvaluator -> Scope -> [RewriteDeclarationEffect] -> Either SyntaxRewriteFailure ()
@@ -458,7 +483,8 @@ admitRewrittenDeclarations evaluate environment effects =
       Just (domain, codomain) -> isDeclarationType 0 domain && isDeclarationType 1 codomain
       Nothing -> False
       where
-        owner = scopedDependentDeclarationBranchDeclaration branch
+        liveBranch = resolveLocalDeclarationBranch environment branch
+        owner = scopedDependentDeclarationBranchDeclaration liveBranch
         captured = scopedDependentDeclarationFamilyScope owner
         isDeclarationType index expression = case observeSyntaxTarget evaluate captured captured index expression of
           Right value ->

@@ -32,7 +32,7 @@ import DatraLanguage.Identifier (isIdentifierCharacter, isPrivateIdentifier)
 import StringParsing (standardStringToken, stringTemplateToken)
 import Text.Megaparsec
   ( Parsec, between, choice, chunk, eof, errorBundlePretty, getOffset
-  , getSourcePos, lookAhead, many, runParser, sourceColumn, sourceLine
+  , getSourcePos, lookAhead, many, notFollowedBy, runParser, sourceColumn, sourceLine
   , satisfy, sourceName, try, unPos
   )
 import Text.Megaparsec.Char (char, space1)
@@ -358,7 +358,10 @@ astSymbol :: Text -> Parser Text
 astSymbol = Lexer.symbol astSpaceConsumer
 
 astCanonicalForm :: CanonicalForm -> Parser Text
-astCanonicalForm = astSymbol . Text.pack . canonicalFormName
+astCanonicalForm form = astLexeme $ try $ do
+  token <- chunk (Text.pack (canonicalFormName form))
+  notFollowedBy (satisfy (\character -> isIdentifierCharacter character || character == '-'))
+  pure token
 
 astReservedSymbol :: Reserved.ReservedSymbol -> Parser Text
 astReservedSymbol =

@@ -1,6 +1,7 @@
 module SyntaxRewriting.Types
   ( CapturePreparation (..)
   , RewriteNodeId (..)
+  , FrameSlotPath (..)
   , StructuralCandidate (..)
   , SelectedCandidate (..)
   , CandidateDecision (..)
@@ -10,6 +11,7 @@ module SyntaxRewriting.Types
   , MissingDeclaration (..)
   , SemanticObservation (..)
   , HeldCandidate (..)
+  , HeldPhrase (..)
   , CandidateTypingContext (..)
   , CandidateCaptureEvidence (..)
   , candidateTypingExpectedAt
@@ -38,6 +40,7 @@ module SyntaxRewriting.Types
   , CandidateSearchPhase (..)
   , CandidateSearch (..)
   , ApplicationStep (..)
+  , OrdinaryScopeEffect (..)
   , OrdinaryTraversal (..)
   , RewriteWork (..)
   , RewriteNodeState (..)
@@ -61,7 +64,7 @@ import Evaluation.Scope
   , extendDependentDeclarations
   )
 import Evaluation.Scope.DependentDeclarations
-  ( DeclarationPublication, publishDeclaration )
+  ( DeclarationPublication, installBlockPublications )
 import StringInterpolation
   ( DeclarativeCapture )
 import StringInterpolation.Matching (MatchedCapture)
@@ -78,6 +81,12 @@ data CapturePreparation
 -- with a zipper or an explicit continuation graph; it is not a local cleanup
 -- of the stack representation.
 newtype RewriteNodeId = RewriteNodeId Int
+  deriving (Eq, Ord, Show)
+
+-- | Exact source-order slot path within the owning declaration frame.
+-- Lexicographic ordering preserves source order across lazy line splits and
+-- out-of-order unblocking.
+newtype FrameSlotPath = FrameSlotPath [Int]
   deriving (Eq, Ord, Show)
 
 data StructuralCandidate = StructuralCandidate
@@ -137,6 +146,13 @@ data HeldCandidate = HeldCandidate
   , heldCandidateFallback :: CandidateRejectionDetails
   }
 
+-- | An unresolved application phrase suspended while an enclosing declaration
+-- frame still has unvisited or pending slots that may publish a matching
+-- syntax declaration.
+newtype HeldPhrase = HeldPhrase
+  { heldPhraseRejections :: [CandidateRejection]
+  }
+
 newtype CandidateTypingContext = CandidateTypingContext
   { candidateTypingCaptures :: [CandidateCaptureEvidence]
   }
@@ -189,7 +205,7 @@ data CandidateContinuation = CandidateContinuation
   }
 
 data CandidateContinuationEffect
-  = CandidateDeclarationPublication DeclarationPublication
+  = CandidateBlockPublications [DeclarationPublication]
   | CandidateNamedBindings [(String, InterpretedValue)]
 
 initialCandidateContinuation :: Scope -> CandidateContinuation
@@ -199,8 +215,8 @@ applyCandidateContinuationEffects :: Scope -> [CandidateContinuationEffect] -> S
 applyCandidateContinuationEffects = foldl applyEffect
   where
     applyEffect environment effect = case effect of
-      CandidateDeclarationPublication publication ->
-        publishDeclaration publication environment
+      CandidateBlockPublications publications ->
+        installBlockPublications publications environment
       CandidateNamedBindings bindings -> extendDependentDeclarations
         [ evaluatedDependentDeclaration name value
         | (name, value) <- bindings
@@ -218,7 +234,8 @@ completeCandidateContinuation publications bindings continuation =
     , candidateContinuationEffects = candidateContinuationEffects continuation <> effects
     }
   where
-    effects = map CandidateDeclarationPublication publications <>
+    effects =
+      [ CandidateBlockPublications publications | not (null publications) ] <>
       [ CandidateNamedBindings bindings | not (null bindings) ]
 
 rebaseCandidateContinuation
@@ -317,6 +334,7 @@ data RewriteResult = RewriteResult
   , rewriteResultObservation :: SemanticObservation
   , rewriteResultNamedBindings :: [(String, InterpretedValue)]
   , rewriteResultDeclarationEffects :: [RewriteDeclarationEffect]
+  , rewriteResultDeclarationsAdmitted :: Bool
   , rewriteResultSelection :: Maybe SelectedCandidate
   }
 
@@ -344,10 +362,14 @@ data ApplicationStep = ApplicationStep
   , applicationStepRemaining :: [Expression]
   }
 
+data OrdinaryScopeEffect
+  = OrdinaryNamedBindings [(String, InterpretedValue)]
+  | OrdinaryOpenedSource RewriteResult
+
 data OrdinaryTraversal = OrdinaryTraversal
   { ordinaryTraversalCursor :: Int
   , ordinaryTraversalSelection :: Maybe SelectedCandidate
-  , ordinaryTraversalDeclarationEffects :: Map Int [RewriteDeclarationEffect]
+  , ordinaryTraversalScopeEffects :: Map Int [OrdinaryScopeEffect]
   , ordinaryTraversalPending :: Map Int RewriteNodeId
   }
 
@@ -364,6 +386,7 @@ data RewriteNodeState
   | NodeReady RewriteWork
   | NodeWaiting RewriteWork RewriteNodeId
   | NodeHeld HeldCandidate
+  | NodeHeldPhrase HeldPhrase
   | NodeOperandRefuted
   | NodeFinalized RewriteResult
 
@@ -371,6 +394,8 @@ data RewriteNode = RewriteNode
   { rewriteNodeExpression :: Expression
   , rewriteNodeEnvironment :: Scope
   , rewriteNodeDeclarationOccurrence :: Maybe DeclarationOccurrence
+  , rewriteNodeOwningFrame :: Maybe RewriteNodeId
+  , rewriteNodeSlotPath :: FrameSlotPath
   , rewriteNodeParent :: Maybe RewriteNodeId
   , rewriteNodeRejections :: [CandidateRejection]
   , rewriteNodeState :: RewriteNodeState
