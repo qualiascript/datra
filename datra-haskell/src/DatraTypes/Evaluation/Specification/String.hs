@@ -20,7 +20,7 @@ import AtlasMapFederationExpression
   )
 import Data.List (genericReplicate, isPrefixOf, isSuffixOf)
 import Data.Maybe (isJust, listToMaybe)
-import DatraLanguage.Identifier (canonicalNaturalValue)
+import DatraLanguage.Identifier (canonicalNaturalValue, isAsciiDigit)
 import Evaluation.Construction (makeAsciiString)
 import Evaluation.Specification.Decision (Decision (..), StringImage (..), decideAny, mapDecision)
 import Evaluation.Value
@@ -106,14 +106,16 @@ data StringFederationOverlap = StringFederationOverlap
 
 -- | Decide whether the intersection has a member. Exhausting a proved finite
 -- side establishes disjointness. Open images can also be separated by
--- incompatible required prefixes or suffixes.
+-- incompatible required prefixes, suffixes, or character alphabets.
 decideStringImageOverlap
   :: StringImage left
   -> StringImage right
   -> Decision (String, left, right)
 decideStringImageOverlap left right
   | incompatible isPrefixOf (stringImagePrefix left) (stringImagePrefix right)
-      || incompatible isSuffixOf (stringImageSuffix left) (stringImageSuffix right) =
+      || incompatible isSuffixOf (stringImageSuffix left) (stringImageSuffix right)
+      || alphabetForbidsLiterals left right
+      || alphabetForbidsLiterals right left =
           DecisionRefuted
   | Just keys <- finiteStringImageKeys left = decideAny (map proveShared keys)
   | Just keys <- finiteStringImageKeys right = decideAny (map proveShared keys)
@@ -121,6 +123,12 @@ decideStringImageOverlap left right
   where
     incompatible extends leftAffix rightAffix =
       not (extends leftAffix rightAffix || extends rightAffix leftAffix)
+    alphabetForbidsLiterals constrained other =
+      case stringImageAllowedCharacter constrained of
+        Nothing -> False
+        Just allowed ->
+          any (any (not . allowed))
+            (stringImagePrefix other : stringImageSuffix other : stringImageRequiredLiterals other)
     proveShared key =
       case (selectStringImageMember left key, selectStringImageMember right key) of
         (DecisionProved leftMember, DecisionProved rightMember) ->
@@ -150,6 +158,8 @@ stringFederationImage selectMember target = StringImage
   (finiteStringFederationMembers target)
   (requiredPrefix target)
   (requiredSuffix target)
+  (requiredLiterals target)
+  (allowedCharacter target)
   (\key -> selectMember (makeAsciiString key) target)
 
 retainedTemplateImage :: InterpretedValue -> Maybe (StringImage [InterpretedValue])
@@ -218,6 +228,30 @@ requiredSuffix value = case interpretedForm value of
 
 sharedPrefix :: String -> String -> String
 sharedPrefix left right = map fst (takeWhile (uncurry (==)) (zip left right))
+
+requiredLiterals :: InterpretedValue -> [String]
+requiredLiterals value = case interpretedForm value of
+  ConcatenatedMapForm left right -> requiredLiterals left <> requiredLiterals right
+  TemplateForm underlying -> requiredLiterals underlying
+  EitherForm _ -> []
+  _ -> [literal | Just literal <- [literalString value], not (null literal)]
+
+allowedCharacter :: InterpretedValue -> Maybe (Char -> Bool)
+allowedCharacter value
+  | isNaturalLiteralType value = Just isAsciiDigit
+  | Just literal <- literalString value = Just (`elem` literal)
+  | otherwise = case interpretedForm value of
+      ConcatenatedMapForm left right ->
+        combineAllowed (allowedCharacter left) (allowedCharacter right)
+      TemplateForm underlying -> allowedCharacter underlying
+      EitherForm alternatives ->
+        combineAllowed
+          (allowedCharacter (evaluatedEitherLeft alternatives))
+          (allowedCharacter (evaluatedEitherRight alternatives))
+      _ -> Nothing
+  where
+    combineAllowed (Just left) (Just right) = Just (\c -> left c || right c)
+    combineAllowed _ _ = Nothing
 
 literalString :: InterpretedValue -> Maybe String
 literalString value = case interpretedSemanticResult value of

@@ -17,10 +17,8 @@ module DatraLanguage.DependentDeclaration
   , identifierExpressionBranches
   , dependentDeclarationCandidate
   , addDeclarationModifier
-  , applyDeclarationModifier
   , invalidDependentDeclarationModifiers
   , dependentDeclarationNameExpression
-  , dependentDeclarationNameFamilyExpression
   , dependentDeclarationWithImplementation
   , bindingNames
   ) where
@@ -147,14 +145,6 @@ addDeclarationModifier modifier declaration =
     (dependentDeclarationModifierApplications declaration <> [modifier])
     declaration
 
-applyDeclarationModifier
-  :: DeclarationModifier
-  -> Expression
-  -> Maybe Expression
-applyDeclarationModifier modifier expressionValue =
-  DeclarationExpression . addDeclarationModifier modifier
-    <$> dependentDeclaration expressionValue
-
 invalidDependentDeclarationModifiers
   :: DependentDeclaration head implementation
   -> Maybe ([DeclarationModifier], [DeclarationModifier])
@@ -162,7 +152,7 @@ invalidDependentDeclarationModifiers declaration
   | dependentDeclarationIsValid declaration = Nothing
   | otherwise = Just
       ( reverse applications
-      , reverse (canonicalApplications applications)
+      , reverse (canonicalDeclarationModifierApplications applications)
       )
   where
     applications = dependentDeclarationModifierApplications declaration
@@ -174,30 +164,14 @@ withModifierApplications
 withModifierApplications applications declaration = declaration
   { dependentDeclarationModifierApplications = applications }
 
-canonicalApplications
-  :: [DeclarationModifier]
-  -> [DeclarationModifier]
-canonicalApplications applications = filter (`elem` applications)
-  [DeclarationRule, DeclarationDef, DeclarationLet]
-
 dependentDeclarationCandidate :: Expression -> Bool
 dependentDeclarationCandidate = maybe False (const True) . dependentDeclaration
-
 
 dependentDeclarationNameExpression
   :: DependentDeclaration Expression implementation
   -> Expression
 dependentDeclarationNameExpression declaration =
   identifierExpressionExpression (dependentDeclarationHead declaration)
-
-dependentDeclarationNameFamilyExpression
-  :: DependentDeclaration Expression implementation
-  -> Expression
-dependentDeclarationNameFamilyExpression =
-  identifierHeadExpression . dependentDeclarationHead
-
-identifierHeadExpression :: IdentifierExpression Expression -> Expression
-identifierHeadExpression = identifierExpressionExpression
 
 dependentDeclarationWithImplementation
   :: replacement

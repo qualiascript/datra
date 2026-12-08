@@ -271,7 +271,6 @@ import DatraLanguage.AST
   , IdentifierExpression
   , SimpleIdentifierString (..)
   , literalIdentifierName
-  , simpleIdentifierStringText
   )
 import DatraTypes.EvaluationIdentity
 import DatraTypes.FunctionSource

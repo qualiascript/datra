@@ -26,7 +26,6 @@ data SyntaxCategory
   = ExpressionAST
   | BlockAST
   | FunctionBodyAST
-  | DeclarationAST
   | DependentArgumentAST
   | IdentifierExpressionAST
   deriving (Eq, Show)

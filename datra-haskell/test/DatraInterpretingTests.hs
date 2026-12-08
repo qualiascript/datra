@@ -97,9 +97,11 @@ import DatraOrdinal
   , omega
   , ordinal
   )
+import Data.Bifunctor qualified as Bifunctor
 import DatraLanguage.Diagnostics
   ( DatraError (DatraError)
   , Located (Located)
+  , atSourceSpan
   , locatedValue
   , SourcePosition (SourcePosition)
   , SourceSpan (SourceSpan)
@@ -254,7 +256,7 @@ hostOperator body arguments =
     (FunctionApplication
       (FunctionType domain (identifierReference "Any"))
       (ScopedExpression
-        (identifierReference "datra")
+        (identifierReference "Datra")
         (identifierReference body)))
     supplied
   where
@@ -381,11 +383,19 @@ propNestedIntegerRangeSubtyping = H.property $ do
   let innerLower = outerLower + innerLowerOffset
       innerUpper = outerLower + innerUpperOffset
   selected <- H.forAll (Gen.integral (Range.linear innerLower innerUpper))
+  innerVal <- either (\e -> H.annotateShow e >> H.failure) pure
+    (Types.valuedIntegerRangeValue innerLower innerUpper)
+  outerVal <- either (\e -> H.annotateShow e >> H.failure) pure
+    (Types.valuedIntegerRangeValue outerLower outerUpper)
   let expressionValue =
         ( integerExpression selected
-            ~> AST.integerWithinTo innerLower innerUpper
-        ) ~> AST.integerWithinTo outerLower outerUpper
-  case evaluateClosedExpression expressionValue of
+            ~> identifierReference "inner_range"
+        ) ~> identifierReference "outer_range"
+      bindings =
+        [ evaluatedDependentDeclaration "inner_range" innerVal
+        , evaluatedDependentDeclaration "outer_range" outerVal
+        ]
+  case evaluateClosedWithDeclarations bindings expressionValue of
     Right _ -> H.success
     Left rejection -> H.annotateShow rejection >> H.failure
 
@@ -406,8 +416,8 @@ propConditionalArithmeticRange = H.property $ do
           commutativeCondition
           selectedResult
           rejectedDeadBranch
-          ~> AST.integerWithinTo (-40) 40
-  case evaluateClosedExpression expressionValue of
+          ~> vir (-40) 40
+  case evaluateWithTestRanges expressionValue of
     Right _ -> H.success
     Left rejection -> H.annotateShow rejection >> H.failure
 
@@ -422,8 +432,8 @@ propOptionalIntegerRangeBranches = H.property $ do
           (AST.boolean selectValue)
           (justValue (integerExpression selected))
           nothingValue
-          ~> maybeType (AST.integerWithinTo (-25) 25)
-  case evaluateClosedExpression expressionValue of
+          ~> maybeType (vir (-25) 25)
+  case evaluateWithTestRanges expressionValue of
     Right _ -> H.success
     Left rejection -> H.annotateShow rejection >> H.failure
 
@@ -453,6 +463,111 @@ interpretedNatural expressionValue =
 expectValue :: String -> Expression -> (InterpretedValue -> IO ()) -> IO ()
 expectValue label expressionValue check =
   case evaluateClosedExpression expressionValue of
+    Left rejection ->
+      fail (label <> ": unexpected rejection: " <> show rejection)
+    Right value -> check value
+
+rangeIntTag :: Integer -> String
+rangeIntTag n
+  | n < 0 = "m" <> show (negate n)
+  | otherwise = show n
+
+nr :: Natural -> Natural -> Expression
+nr a b = identifierReference ("nr_" <> show a <> "_" <> show b)
+
+nru :: Natural -> Expression
+nru a = identifierReference ("nru_" <> show a)
+
+ir :: Integer -> Integer -> Expression
+ir a b = identifierReference ("ir_" <> rangeIntTag a <> "_" <> rangeIntTag b)
+
+ird :: Integer -> Expression
+ird a = identifierReference ("ird_" <> rangeIntTag a)
+
+vnr :: Natural -> Natural -> Expression
+vnr a b = identifierReference ("vnr_" <> show a <> "_" <> show b)
+
+vnru :: Natural -> Expression
+vnru a = identifierReference ("vnru_" <> show a)
+
+vir :: Integer -> Integer -> Expression
+vir a b = identifierReference ("vir_" <> rangeIntTag a <> "_" <> rangeIntTag b)
+
+viru :: Integer -> Expression
+viru a = identifierReference ("viru_" <> rangeIntTag a)
+
+vird :: Integer -> Expression
+vird a = identifierReference ("vird_" <> rangeIntTag a)
+
+testRangeBindings :: [DependentDeclarationBinding]
+testRangeBindings =
+  [ bind ("nr_" <> show a <> "_" <> show b)
+      ("range " <> show a <> " to " <> show b)
+      (Types.naturalRangeValue a b)
+  | (a, b) <-
+      [ (0, 0), (0, 2), (0, 5), (0, 10), (1, 2), (1, 10), (2, 2), (2, 3)
+      , (2, 4), (2, 5), (2, 8), (2, 10), (3, 1), (3, 6), (3, 10), (5, 0)
+      , (5, 2), (5, 8), (5, 10), (5, 20), (6, 1), (6, 9), (8, 0), (8, 10)
+      , (9, 6), (10, 0), (10, 2), (10, 5), (20, 22), (20, 30), (30, 32)
+      ]
+  ]
+  <> [ bind ("nru_" <> show a) ("range " <> show a <> " up")
+         (Types.naturalRangeUpwardsValue a)
+     | a <- [0, 1, 2, 5, 6, 10, 20]
+     ]
+  <> [ bind ("ir_" <> rangeIntTag a <> "_" <> rangeIntTag b)
+         ("range " <> show a <> " to " <> show b)
+         (Types.integerRangeValue a b)
+     | (a, b) <- [(-3, 2)]
+     ]
+  <> [ bind ("ird_" <> rangeIntTag a) ("range " <> show a <> " down")
+         (Types.integerRangeDownwardsValue a)
+     | a <- [-1]
+     ]
+  <> [ bind ("vnr_" <> show a <> "_" <> show b)
+         ("from " <> show a <> " to " <> show b)
+         (Types.valuedNaturalRangeValue a b)
+     | (a, b) <-
+         [ (0, 0), (0, 2), (0, 3), (0, 4), (0, 5), (0, 10), (0, 100)
+         , (1, 3), (1, 10), (1, 20), (1, 100), (2, 3), (2, 5), (3, 8)
+         , (3, 10), (4, 8), (5, 0), (5, 2), (5, 6), (5, 8), (5, 20)
+         , (6, 9), (8, 8), (8, 9), (9, 9), (20, 40), (25, 35)
+         ]
+     ]
+  <> [ bind ("vnru_" <> show a) ("from " <> show a <> " up")
+         (Types.valuedNaturalRangeUpwardsValue a)
+     | a <- [0, 2, 5, 8, 10]
+     ]
+  <> [ bind ("vir_" <> rangeIntTag a <> "_" <> rangeIntTag b)
+         ("from " <> show a <> " to " <> show b)
+         (Types.valuedIntegerRangeValue a b)
+     | (a, b) <-
+         [ (-40, 40), (-25, 25), (-10, 10), (-5, 5), (-3, 4)
+         , (-2, 2), (-2, 3), (1, 3), (2, -2), (4, 6)
+         ]
+     ]
+  <> [ bind ("viru_" <> rangeIntTag a) ("from " <> show a <> " up")
+         (Types.valuedIntegerRangeUpwardsValue a)
+     | a <- [-3]
+     ]
+  <> [ bind ("vird_" <> rangeIntTag a) ("from " <> show a <> " down")
+         (Types.valuedIntegerRangeDownwardsValue a)
+     | a <- [-1]
+     ]
+  where
+    bind name label constructed =
+      let value = either (error . show) id constructed
+      in evaluatedDependentDeclaration name
+           (Types.withValuePresentation
+             (Types.DeclarationPresentation (SimpleIdentifierString label))
+             value)
+
+evaluateWithTestRanges :: Expression -> Either InterpretingError InterpretedValue
+evaluateWithTestRanges = evaluateClosedWithDeclarations testRangeBindings
+
+expectRangeValue :: String -> Expression -> (InterpretedValue -> IO ()) -> IO ()
+expectRangeValue label expressionValue check =
+  case evaluateWithTestRanges expressionValue of
     Left rejection ->
       fail (label <> ": unexpected rejection: " <> show rejection)
     Right value -> check value
@@ -556,14 +671,14 @@ testIntegers = do
       ((AST.^) (AST.minus (natural 2)) (natural 2)) $ \value ->
     assert "even powers canonicalize back to naturals"
       (interpretedInteger value == Just 4)
-  expectValue
+  expectRangeValue
       "descending integer range"
-      (AST.integerFromDownwards (-1)) $ \value ->
+      (ird (-1)) $ \value ->
     assert "integer range rendering retains its signed bound and direction"
       (renderInterpretedValue value == "range -1 down")
-  expectValue
+  expectRangeValue
       "valued integer range"
-      (AST.integerWithinTo (-3) 4) $ \value ->
+      (vir (-3) 4) $ \value ->
     assert "valued integer ranges retain inclusive signed syntax"
       (renderInterpretedValue value == "from -3 to 4")
   expectValue "integer type" AST.integerType $ \value ->
@@ -574,18 +689,18 @@ testIntegers = do
       (AST.minus (natural 6) ~> AST.integerType) $ \value ->
     assert "Int specification selects complemented members"
       (renderInterpretedValue value == "-6 ~> Int")
-  expectValue
+  expectRangeValue
       "directed integer sequence specification"
       ( (AST.minus (natural 2)
           <:> AST.minus (natural 1)
           <:> natural 0)
-          ~> AST.integerFromTo (-3) 2
+          ~> ir (-3) 2
       ) $ \value ->
     assert "integer ranges select contiguous signed sequences"
       (renderInterpretedValue value == "(-2; -1; 0) ~> range -3 to 2")
-  expectValue
+  expectRangeValue
       "valued integer subfederation composition"
-      ( (AST.minus (natural 2) ~> AST.integerWithinTo (-2) 3)
+      ( (AST.minus (natural 2) ~> vir (-2) 3)
           ~> AST.integerType
       ) $ \value ->
     assert "valued integer ranges are subfederations of Int"
@@ -1101,12 +1216,12 @@ testCanonicalTypes = do
     , "begin yield 11"
     , "Nat -> Nat"
     , "Nat | (Nat -> Nat)"
-    , "datra.Expr"
-    , "datra.DependentArgument"
-    , "datra.DependentDeclaration"
-    , "datra.Block"
-    , "datra.FunctionBody"
-    , "(Nat; datra.Expr)"
+    , "Datra.Expr"
+    , "Datra.Argument"
+    , "Datra.DeclarationExpression"
+    , "Datra.Block"
+    , "Datra.FunctionBody"
+    , "(Nat; Datra.Expr)"
     , "NatRange"
     , "IntRange"
     , "NatValRange"
@@ -1810,14 +1925,12 @@ testCallableBranchSyntax = do
 
 testDeclarationDescriptorIsNotAName :: IO ()
 testDeclarationDescriptorIsNotAName = do
+  range0Up <- either (fail . show) pure (Types.valuedNaturalRangeUpwardsValue 0)
   let prefix = "item "
       domainName = SimpleIdentifierString "CaptureDomain"
       domainReference = IdentifierReference domainName
-      domainDeclaration = sourceDependentDeclarationBinding DependentDeclaration
-        { dependentDeclarationHead = literalIdentifierExpression domainName
-        , dependentDeclarationModifierApplications = []
-        , dependentDeclarationImplementation = ValuedNaturalRangeUpwards 0
-        }
+      domainDeclaration = evaluatedDependentDeclaration "CaptureDomain"
+        (Types.withValuePresentation (Types.DeclarationPresentation domainName) range0Up)
       declaration = sourceDependentDeclarationBinding DependentDeclaration
         { dependentDeclarationHead = IdentifierExpressionBody (testStringTemplate
             [templateLiteral prefix, StringTemplateInterpolation domainReference])
@@ -1847,7 +1960,8 @@ testDeclarationDescriptorIsNotAName = do
               (Types.InterpretedDependentDeclarationValue (Types.naturalValue 7)) }
   assertEqual "evaluated bindings also exclude the descriptor" (Left (UnknownIdentifier descriptor))
     (Types.interpretedSemanticResult <$>
-      evaluateClosedWithDeclarations [domainDeclaration, evaluated] (identifierReference descriptor))
+      evaluateClosedWithDeclarations [domainDeclaration, evaluated]
+        (identifierReference descriptor))
   assertEqual "evaluated bindings resolve the concrete name"
     (Right (Types.interpretedSemanticResult (Types.naturalValue 7)))
     (Types.interpretedSemanticResult <$>
@@ -1913,7 +2027,7 @@ testPointwiseTemplateNameEvidence = do
 
 testPointwiseNumericalTemplate :: IO ()
 testPointwiseNumericalTemplate = do
-  let bound = ValuedNaturalRangeUpwards 5
+  let bound = vnru 5
       wrapped = testStringTemplate
         [templateLiteral "item:", StringTemplateInterpolation bound, templateLiteral "."]
       captureValue value = Types.interpretedSemanticResult
@@ -1921,16 +2035,16 @@ testPointwiseNumericalTemplate = do
       source = AsciiStringLiteral "item:14."
       expected = Types.interpretedSemanticResult (Types.naturalValue 14)
   mapM_ (\matched -> assertEqual "specification recovers the original numerical witness"
-      (Right expected) (captureValue <$> evaluateClosedExpression (MapAccess matched (natural 1))))
+      (Right expected) (captureValue <$> evaluateWithTestRanges (MapAccess matched (natural 1))))
     [source ~> wrapped, ReverseMapSpecification wrapped source]
-  numeric <- either (fail . show) pure (evaluateClosedExpression bound)
+  numeric <- either (fail . show) pure (evaluateWithTestRanges bound)
   converted <- either (fail . show) pure (Types.toStringValue numeric)
   assertEqual "the forward image uses the same source order"
     (Right (Types.CanonicalAsciiString "8"))
     (Types.interpretedSemanticResult <$> Types.accessValues converted (Types.naturalValue 3))
   decoded <- either (fail . show) pure (Types.asciiStringValue "14" >>= (`Types.evalValues` numeric))
   assertEqual "surface eval returns the typed source witness" expected (captureValue decoded)
-  mapM_ (\key -> case evaluateClosedExpression (AsciiStringLiteral key ~> wrapped) of
+  mapM_ (\key -> case evaluateWithTestRanges (AsciiStringLiteral key ~> wrapped) of
       Left (AtlasMapFederationOperationRefuted AtlasMapFederationSpecificationHasNoMatchingMember) -> pure ()
       Left failure -> assertFailure (show failure)
       Right _ -> assertFailure ("accepted invalid decimal spelling " <> key))
@@ -1940,11 +2054,12 @@ testPointwiseNumericalTemplate = do
       reversed = testStringTemplate
         [ StringTemplateInterpolation (identifierReference "Text")
         , templateLiteral ":"
-        , StringTemplateInterpolation (ValuedIntegerRangeDownwards (-1))
+        , StringTemplateInterpolation (vird (-1))
         ]
       matched = AsciiStringLiteral "prefix:with:colons:-14" ~> reversed
       recover index = captureValue <$> evaluateClosedWithDeclarations
-        [evaluatedDependentDeclaration "Text" stringDomain] (MapAccess matched (natural index))
+        (evaluatedDependentDeclaration "Text" stringDomain : testRangeBindings)
+        (MapAccess matched (natural index))
   assertEqual "the final decimal determines the cut even when the string contains delimiters"
     (Right (Types.CanonicalAsciiString "prefix:with:colons")) (recover 1)
   assertEqual "a reverse cut preserves the written order and the sign"
@@ -1965,15 +2080,15 @@ testDeclarationNameImage = do
       resolve = resolveWith []
       resolveWith outer left right body key =
         evaluateClosedWithDeclarations
-          (outer <> [sourceDependentDeclarationBinding DependentDeclaration
+          (testRangeBindings <> outer <> [sourceDependentDeclarationBinding DependentDeclaration
             { dependentDeclarationHead = IdentifierExpressionBody (EitherType left right)
             , dependentDeclarationModifierApplications = []
             , dependentDeclarationImplementation = body
             }])
           (identifierReference key)
-      finiteLeft = branch (ValuedNaturalRange 0 3)
-      finiteRight = branch (ValuedNaturalRange 5 8)
-      openFrom = branch . ValuedNaturalRangeUpwards
+      finiteLeft = branch (vnr 0 3)
+      finiteRight = branch (vnr 5 8)
+      openFrom = branch . vnru
       missingBody = identifierReference "missing_payload"
       expectOverlap expected result = case result of
         Left (OverlappingNames overlap) -> do
@@ -1990,9 +2105,9 @@ testDeclarationNameImage = do
     (Types.interpretedSemanticResult <$>
       resolve finiteLeft finiteRight (identifierReference "_member") (name 6))
   expectOverlap (Just (name 2))
-    (resolve finiteLeft (branch (ValuedNaturalRange 2 5)) missingBody (name 0))
+    (resolve finiteLeft (branch (vnr 2 5)) missingBody (name 0))
   expectOverlap (Just (name 2))
-    (resolve (EitherType finiteLeft (branch (ValuedNaturalRange 2 5)))
+    (resolve (EitherType finiteLeft (branch (vnr 2 5)))
       (AsciiStringLiteral "separate") missingBody "separate")
   expectOverlap (Just (name 12))
     (resolve (AsciiStringLiteral (name 12)) (openFrom 10) missingBody (name 12))
@@ -2028,24 +2143,26 @@ testDeclarationWitnessOrder = do
         , templateLiteral " with "
         , StringTemplateInterpolation (AST.dependentArgumentType "second" second)
         ]
-      declaration first second body = sourceDependentDeclarationBinding
-        (DependentDeclaration (IdentifierExpressionBody (headFor first second)) [] body)
+      declaration first second body =
+        DependentDeclaration (IdentifierExpressionBody (headFor first second)) [] body
       positionalResult = Addition
         (Multiplication (natural 10) (identifierReference "_first"))
         (identifierReference "second")
-      closed body = declaration (ValuedNaturalRange 2 3) (ValuedNaturalRange 8 9) body
+      closed body = declaration (vnr 2 3) (vnr 8 9) body
       key = "pair 2 with 8"
       assertResult :: String -> Either InterpretingError InterpretedValue -> IO ()
       assertResult label result = assertEqual label
         (Right (Types.interpretedSemanticResult (Types.naturalValue 28)))
         (Types.interpretedSemanticResult <$> result)
-      evaluate binding = evaluateClosedWithDeclarations [binding] (identifierReference key)
-      makeFamily binding = either (fail . show) pure
-        (dependentDeclarationFamilyValueForBindings Types.rootEvaluationIdentity [binding])
+      evaluate decl = evaluateClosedWithDeclarations
+        (testRangeBindings <> [sourceDependentDeclarationBinding decl])
+        (identifierReference key)
+      makeFamily decl = either (fail . show) pure
+        (evaluateWithTestRanges
+          (FunctionApplication (FunctionBody [decl] (identifierReference "this")) (AtlasMap [])))
   assertResult "lexical lookup uses the recovered slot order" (evaluate (closed positionalResult))
   assertResult "open numeric images use the same invocation"
-    (evaluate (declaration (ValuedNaturalRangeUpwards 2)
-      (ValuedNaturalRangeUpwards 8) positionalResult))
+    (evaluate (declaration (vnru 2) (vnru 8) positionalResult))
   family <- makeFamily (closed positionalResult)
   assertResult "the named view uses the same witness" (Types.namedAccessValue family key)
   projection <- familyProjection family
@@ -2054,11 +2171,10 @@ testDeclarationWitnessOrder = do
   row <- maybe (fail "the ordinal view lost the first witness") pure member
   assertResult "ordinal projection applies the same slot order" (Right (Types.namedMemberValue row))
   let alternativeHead = EitherType
-        (headFor (ValuedNaturalRange 2 3) (ValuedNaturalRange 8 9))
-        (headFor (ValuedNaturalRange 5 6) (ValuedNaturalRange 8 9))
-      alternativeBinding = sourceDependentDeclarationBinding
-        (DependentDeclaration (IdentifierExpressionBody alternativeHead) [] positionalResult)
-  combined <- makeFamily alternativeBinding >>= familyProjection
+        (headFor (vnr 2 3) (vnr 8 9))
+        (headFor (vnr 5 6) (vnr 8 9))
+      alternativeDecl = DependentDeclaration (IdentifierExpressionBody alternativeHead) [] positionalResult
+  combined <- makeFamily alternativeDecl >>= familyProjection
   descriptors <- either (fail . show) pure (Types.namedProjectionCollection combined)
   assertEqual "collection has one descriptor per branch" (finiteOrdinal 2)
     (Types.namedOrdinalProjectionOrderType descriptors)
@@ -2070,11 +2186,10 @@ testDeclarationWitnessOrder = do
     ("pair 5 with 8", Just 58)
     (Types.namedMemberName laterRow, Types.interpretedInteger (Types.namedMemberValue laterRow))
   let transfiniteHead = EitherType
-        (headFor (ValuedNaturalRangeUpwards 2) (ValuedNaturalRange 8 8))
-        (headFor (ValuedNaturalRange 5 6) (ValuedNaturalRange 9 9))
-      transfiniteBinding body = sourceDependentDeclarationBinding
-        (DependentDeclaration (IdentifierExpressionBody transfiniteHead) [] body)
-  transfinite <- makeFamily (transfiniteBinding positionalResult) >>= familyProjection
+        (headFor (vnru 2) (vnr 8 8))
+        (headFor (vnr 5 6) (vnr 9 9))
+      transfiniteDecl body = DependentDeclaration (IdentifierExpressionBody transfiniteHead) [] body
+  transfinite <- makeFamily (transfiniteDecl positionalResult) >>= familyProjection
   transfiniteRows <- either (fail . show) pure (Types.namedProjectionOrdinal transfinite)
   laterInfinite <- either (fail . show) pure
     (Types.namedOrdinalProjectionMemberAt transfiniteRows omega)
@@ -2082,7 +2197,7 @@ testDeclarationWitnessOrder = do
     (Just ("pair 5 with 9", Just 59))
     ((\entry -> (Types.namedMemberName entry, Types.interpretedInteger (Types.namedMemberValue entry)))
       <$> laterInfinite)
-  failing <- makeFamily (transfiniteBinding (identifierReference "missing_ordinal_payload"))
+  failing <- makeFamily (transfiniteDecl (identifierReference "missing_ordinal_payload"))
     >>= familyProjection
   failingDescriptors <- either (fail . show) pure (Types.namedProjectionCollection failing)
   assertEqual "both descriptors are available without evaluating their payload"
@@ -2091,33 +2206,32 @@ testDeclarationWitnessOrder = do
   case Types.namedOrdinalProjectionMemberAt failingRows omega of
     Left (UnknownIdentifier "missing_ordinal_payload") -> pure ()
     _ -> assertFailure "ordinal access did not preserve the selected payload failure"
-  let contextualBinding = closed (identifierReference "it")
-  contextualFamily <- makeFamily contextualBinding
+  let contextualDecl = closed (identifierReference "it")
+  contextualFamily <- makeFamily contextualDecl
   contextualProjection <- familyProjection contextualFamily
   contextualOrdinals <- either (fail . show) pure (Types.namedProjectionOrdinal contextualProjection)
   contextualDescriptors <- either (fail . show) pure (Types.namedProjectionCollection contextualProjection)
   fromOrdinal <- firstValue contextualOrdinals
   callable <- firstValue contextualDescriptors
-  fromLexical <- either (fail . show) pure (evaluate contextualBinding)
+  fromLexical <- either (fail . show) pure (evaluate contextualDecl)
   fromName <- either (fail . show) pure (Types.namedAccessValue contextualFamily key)
   fromCallable <- either (fail . show) pure (evaluateClosedWithDeclarations
-    [evaluatedDependentDeclaration "describe" callable]
+    (evaluatedDependentDeclaration "describe" callable : testRangeBindings)
     (FunctionApplication (identifierReference "describe")
       (AtlasMap [natural 2, AST.dependentArgumentType "second" (natural 8)])))
   mapM_ assertContextual [fromLexical, fromName, fromOrdinal, fromCallable]
   let mixedHead = testStringTemplate
         [ templateLiteral "mixed "
-        , StringTemplateInterpolation (AST.dependentArgumentType "first" (ValuedNaturalRange 2 3))
+        , StringTemplateInterpolation (AST.dependentArgumentType "first" (vnr 2 3))
         , templateLiteral " with "
         , StringTemplateInterpolation (OptionalType (AsciiStringLiteral "eight"))
         ]
       mixedBranch = DeclarationBranchReference (IdentifierExpressionBody mixedHead) 0 Nothing
-      mixedDeclaration body = sourceDependentDeclarationBinding
-        (DependentDeclaration (IdentifierExpressionBody mixedHead) [] body)
-      mixedBinding = mixedDeclaration (identifierReference "it")
+      mixedDecl body = DependentDeclaration (IdentifierExpressionBody mixedHead) [] body
+      mixedBinding = sourceDependentDeclarationBinding (mixedDecl (identifierReference "it"))
       mixedKey = "mixed 2 with nothing"
       at label = either (fail . ((label <> ": ") <>) . show) pure
-  mixedFamily <- makeFamily mixedBinding
+  mixedFamily <- makeFamily (mixedDecl (identifierReference "it"))
   mixedProjection <- familyProjection mixedFamily
   mixedOrdinal <- at "mixed ordinal" (Types.namedProjectionOrdinal mixedProjection)
   mixedRow <- at "mixed ordinal member"
@@ -2125,17 +2239,18 @@ testDeclarationWitnessOrder = do
   mixedMember <- maybe (fail "the mixed declaration lost its first member")
     (pure . Types.namedMemberValue) mixedRow
   mixedLexical <- at "mixed lexical access"
-    (evaluateClosedWithDeclarations [mixedBinding] (identifierReference mixedKey))
+    (evaluateClosedWithDeclarations (testRangeBindings <> [mixedBinding])
+      (identifierReference mixedKey))
   mixedNamed <- at "mixed named access" (Types.namedAccessValue mixedFamily mixedKey)
   mixedApplied <- at "mixed branch application" (evaluateClosedWithDeclarations
-    [mixedBinding]
+    (testRangeBindings <> [mixedBinding])
     (FunctionApplication (DeclarationBranchExpression mixedBranch)
       (AtlasMap [AST.dependentArgumentType "first" (natural 2), NothingLiteral])))
   mapM_ assertMixed [mixedLexical, mixedNamed, mixedMember, mixedApplied]
-  let returningCallable = mixedDeclaration
-        (FunctionBody [] (FunctionBody [] (identifierReference "first")))
+  let returningCallable = sourceDependentDeclarationBinding
+        (mixedDecl (FunctionBody [] (FunctionBody [] (identifierReference "first"))))
   callableResult <- at "call the mixed declaration's returned function"
-    (evaluateClosedWithDeclarations [returningCallable]
+    (evaluateClosedWithDeclarations (testRangeBindings <> [returningCallable])
       (FunctionApplication (identifierReference mixedKey) (natural 0)))
   assertEqual "the returned callable reads the same named capture"
     (Just 2) (Types.interpretedInteger callableResult)
@@ -2266,7 +2381,7 @@ testTransfinitePositionRecovery = do
           (Left (TemporaryCanonicalPresentationUnavailable Types.ExpressionBlockValueKind))) -> pure ()
     Left failure -> assertFailure ("unexpected missing carrier error: " <> show failure)
     Right _ -> assertFailure "an opaque capture unexpectedly supplied an ordinal carrier"
-  let captureDomain = ValuedNaturalRangeUpwards 10
+  let captureDomain = vnru 10
       template = testStringTemplate
         [ templateLiteral "cell"
         , StringTemplateInterpolation AnyType
@@ -2278,7 +2393,7 @@ testTransfinitePositionRecovery = do
 
   let family = do
         domain <- either (const Nothing) Just
-          (evaluateClosedExpression captureDomain)
+          (evaluateWithTestRanges captureDomain)
         Types.ordinalIndexedProductFamily [domain, domain]
   case family of
     Nothing -> assertFailure "the natural product has no ordinal view"
@@ -2301,8 +2416,8 @@ testTransfinitePositionRecovery = do
 
 testTransfiniteTemplateLookup :: IO ()
 testTransfiniteTemplateLookup = do
-  let naturals = ValuedNaturalRangeUpwards 10
-      integers = ValuedIntegerRangeUpwards (-3)
+  let naturals = vnru 10
+      integers = viru (-3)
       template separator first second = testStringTemplate
         [ templateLiteral "cell"
         , StringTemplateInterpolation first
@@ -2318,7 +2433,8 @@ testTransfiniteTemplateLookup = do
         , "cell10.-0", "cell10.+1", "cell10.-3suffix"
         ]
       provider name = evaluatedDependentDeclaration name (Types.naturalValue 0)
-      run keys query = evaluateClosedWithDeclarations (map provider keys) (Lookup query)
+      run keys query = evaluateClosedWithDeclarations
+        (testRangeBindings <> map provider keys) (Lookup query)
       keyAt rowMap position = Types.interpretedMapValueAtChecked rowMap (finiteOrdinal position)
         >>= traverse (\row -> do
           key <- Types.namedAccessValue row "key"
@@ -2388,9 +2504,9 @@ testDependentDeclarations = do
       ])
     "{_x : Int := 1; _y : Int := 2}"
   expectProgram
-    "dependent val with proved implementation image renders canonical phrase"
+    "dependent canonical declaration with proved implementation image renders canonical phrase"
     (unlines
-      [ "val `pair %(_x : Int) with %(_y : Int)` := it"
+      [ "`pair %(_x : Int) with %(_y : Int)` := it"
       , "yield pair 1 with 2"
       ])
     "pair 1 with 2"
@@ -2404,7 +2520,7 @@ testDependentDeclarations = do
   expectProgram
     "an unused structural declaration admits an unrelated result"
     (unlines
-      [ "`operand %(_x : datra._Expr)` := missing"
+      [ "`operand %(_x : Datra.Expr)` := missing"
       , "yield 1"
       ])
     "1"
@@ -2772,7 +2888,7 @@ testOptionalsAndConditionals = do
           (optionalIdentifier "b"))) $ \value ->
     assert "of recognizes the pointwise optional-identifier morphism"
       (renderInterpretedValue value == "true")
-  expectValue
+  expectRangeValue
       "optional identifier range subfederation morphism exists"
       (subfederation
         (MapConcatenation
@@ -2783,8 +2899,8 @@ testOptionalsAndConditionals = do
             (AST.dependentArgumentType "a" AST.integerType)
             AST.integerType)
           (AST.eitherType
-            (AST.dependentArgumentType "b" (AST.withinTo 3 8))
-            (AST.withinTo 3 8)))) $ \value ->
+            (AST.dependentArgumentType "b" (vnr 3 8))
+            (vnr 3 8)))) $ \value ->
     assert "2 and b : 5 inhabit their optional integer range slots"
       (renderInterpretedValue value == "true")
   expectValue
@@ -2864,53 +2980,53 @@ testCombinedTypeSystems = do
 
 testCombinatorialNumericalSystems :: IO ()
 testCombinatorialNumericalSystems = do
-  let smallRange = AST.integerWithinTo (-2) 2
-      largeRange = AST.integerWithinTo (-5) 5
+  let smallRange = vir (-2) 2
+      largeRange = vir (-5) 5
       nothingValue =
         AST.dependentArgumentType "Nothing" AST.emptyMap
       optionalIdentifierRange =
         AST.eitherType
           (AST.assignment "x" largeRange (AST.minus (natural 3)))
           largeRange
-  expectValue
+  expectRangeValue
       "identical signed range equality"
       (AST.equal smallRange smallRange) $ \value ->
     assert "equal numerical federations are mutual subfederations"
       (renderInterpretedValue value == "true")
-  expectValue
+  expectRangeValue
       "proper signed range inclusion is not equality"
       (AST.equal smallRange largeRange) $ \value ->
     assert "a proper numerical subtype is not extensionally equal"
       (renderInterpretedValue value == "false")
-  expectValue
+  expectRangeValue
       "proper signed range subfederation"
       (subfederation smallRange largeRange) $ \value ->
     assert "of proves an existing inclusion morphism"
       (renderInterpretedValue value == "true")
-  expectValue
+  expectRangeValue
       "missing reverse signed range subfederation"
       (subfederation largeRange smallRange) $ \value ->
     assert "of is false when the inclusion morphism does not exist"
       (renderInterpretedValue value == "false")
-  expectValue
+  expectRangeValue
       "chained signed range subtyping"
       ( (AST.minus (natural 1) ~> smallRange)
           ~> largeRange
       ) $ \value ->
     assert "a selected inner-range member widens through its super-range"
       (renderInterpretedValue value == "-1 ~> from -5 to 5")
-  expectValue
+  expectRangeValue
       "descending range through optional Int"
       ( AST.assignment
           "Just"
-          (AST.integerWithinTo 2 (-2))
+          (vir 2 (-2))
           (AST.minus (natural 1))
           ~> maybeType AST.integerType
       ) $ \value ->
     assert "descending numerical subtypes compose into optional Int"
       (renderInterpretedValue value
         == "(Just : -1) ~> Maybe Int")
-  expectValue
+  expectRangeValue
       "conditional power and subtraction range check"
       ( AST.conditional
           (AST.equal smallRange smallRange)
@@ -2919,12 +3035,12 @@ testCombinatorialNumericalSystems = do
               ((AST.^) (AST.minus (natural 2)) (natural 4))
               (natural 9)))
           nothingValue
-          ~> maybeType (AST.integerWithinTo (-10) 10)
+          ~> maybeType (vir (-10) 10)
       ) $ \value ->
     assert "range equality can guard signed arithmetic and optional subtyping"
       (renderInterpretedValue value
         == "(Just : 7) ~> Maybe (from -10 to 10)")
-  expectValue
+  expectRangeValue
       "optional numerical identifier equality"
       (AST.equal optionalIdentifierRange optionalIdentifierRange) $ \value ->
     assert "optional identifier ranges retain reflexive subfederation"
@@ -2932,9 +3048,9 @@ testCombinatorialNumericalSystems = do
 
 testRanges :: IO ()
 testRanges = do
-  expectValue
+  expectSourceValue
       "inclusive natural range"
-      (NaturalRange 2 5) $ \value ->
+      "range 2 to 5" $ \value ->
     assert "natural ranges retain their inclusive canonical form"
       ( interpretedRangeDescription value
           == Just
@@ -2944,9 +3060,9 @@ testRanges = do
               (GivenTarget (finiteOrdinal 6)))
         && renderInterpretedValue value == "range 2 to 5"
       )
-  expectValue
+  expectSourceValue
       "descending inclusive natural range"
-      (NaturalRange 5 0) $ \value ->
+      "range 5 to 0" $ \value ->
     assert "zero-target natural ranges use the descending open boundary"
       ( interpretedRangeDescription value
           == Just
@@ -2956,9 +3072,9 @@ testRanges = do
               MinusSign)
         && renderInterpretedValue value == "range 5 to 0"
       )
-  expectValue
+  expectSourceValue
       "up natural range"
-      (NaturalRangeUpwards 2) $ \value ->
+      "range 2 up" $ \value ->
     assert "up natural ranges retain their canonical keyword"
       ( interpretedRangeDescription value
           == Just
@@ -2968,9 +3084,9 @@ testRanges = do
               PlusSign)
         && renderInterpretedValue value == "range 2 up"
       )
-  expectValue
+  expectSourceValue
       "inclusive valued natural range"
-      (ValuedNaturalRange 2 5) $ \value ->
+      "from 2 to 5" $ \value ->
     assert "valued natural ranges retain from syntax"
       ( interpretedRangeDescription value
           == Just
@@ -2980,14 +3096,14 @@ testRanges = do
               (GivenTarget (finiteOrdinal 6)))
         && renderInterpretedValue value == "from 2 to 5"
       )
-  expectValue
+  expectSourceValue
       "descending valued natural range"
-      (ValuedNaturalRange 5 2) $ \value ->
+      "from 5 to 2" $ \value ->
     assert "descending valued ranges retain from syntax"
       (renderInterpretedValue value == "from 5 to 2")
-  expectValue
+  expectSourceValue
       "up valued natural range"
-      (ValuedNaturalRangeUpwards 2) $ \value ->
+      "from 2 up" $ \value ->
     assert "up valued ranges retain from syntax"
       (renderInterpretedValue value == "from 2 up")
   expectSourceValue "Nat synonym" "Nat" $ \value ->
@@ -3255,20 +3371,20 @@ testPresentationBoundary = do
 testIdentifierMismatchDiagnostics :: IO ()
 testIdentifierMismatchDiagnostics = do
   assert "identifier value diagnostics retain the nested evaluated values"
-    (case evaluateClosedExpression
+    (case evaluateWithTestRanges
         ((~>)
           (AST.dependentArgumentType "x" (natural 12))
-          (AST.dependentArgumentType "x" (ValuedNaturalRange 1 10))) of
+          (AST.dependentArgumentType "x" (vnr 1 10))) of
       Left (GivenValueOutsideTypeAnnotation expected given) ->
         expected == "from 1 to 10" && given == "12"
       _ -> False)
   assert "intermediate annotation diagnostics retain the evaluated target"
-    (case evaluateClosedExpression
+    (case evaluateWithTestRanges
         ((~>)
           ((~>)
             (AST.dependentArgumentType "x" (natural 8))
-            (AST.dependentArgumentType "x" (ValuedNaturalRange 5 20)))
-          (AST.dependentArgumentType "x" (ValuedNaturalRange 1 10))) of
+            (AST.dependentArgumentType "x" (vnr 5 20)))
+          (AST.dependentArgumentType "x" (vnr 1 10))) of
       Left (IntermediateTypeAnnotationOutsideTarget expected given) ->
         expected == "from 1 to 10" && given == "from 5 to 20"
       _ -> False)
@@ -3548,93 +3664,93 @@ testMaps = do
 
 testAtlasMapFederations :: IO ()
 testAtlasMapFederations = do
-  expectValue
+  expectRangeValue
       "a structured map retains NaturalRange syntax"
-      (AtlasMap [natural 2, NaturalRange 2 10]) $ \value ->
+      (AtlasMap [natural 2, nr 2 10]) $ \value ->
     assert "NaturalRange structure survives a sequential product"
       (renderInterpretedValue value == "(2; range 2 to 10)")
   let coalitionSequence =
-        AtlasMap [ValuedIntegerRange 1 3, ValuedIntegerRange 4 6]
+        AtlasMap [vir 1 3, vir 4 6]
       coalitionConcatenation =
-        (<.>) (ValuedIntegerRange 1 3) (ValuedIntegerRange 4 6)
-  expectValue
+        (<.>) (vir 1 3) (vir 4 6)
+  expectRangeValue
       "a sequence of coalitions retains its map boundary"
       coalitionSequence $ \value ->
     assert "coalition components retain semicolons"
       (renderInterpretedValue value
         == "(from 1 to 3; from 4 to 6)")
-  expectValue
+  expectRangeValue
       "a coalition sequence differs from its concatenation"
       (AST.equal coalitionSequence coalitionConcatenation) $ \value ->
     assert ("semicolon maps preserve higher cardinality: got "
       <> renderInterpretedValue value)
       (renderInterpretedValue value == "false")
-  expectValue
+  expectRangeValue
       "disjoint NaturalRange concatenation"
-      ((<.>) (NaturalRange 2 5) (NaturalRange 6 9)) $ \value ->
+      ((<.>) (nr 2 5) (nr 6 9)) $ \value ->
     assert "disjoint finite NaturalRanges form a federation"
       (renderInterpretedValue value
         == "range 2 to 5, range 6 to 9")
-  expectValue
+  expectRangeValue
       "descending disjoint NaturalRange concatenation"
-      ((<.>) (NaturalRange 9 6) (NaturalRange 5 2)) $ \value ->
+      ((<.>) (nr 9 6) (nr 5 2)) $ \value ->
     assert "NaturalRange disjointness ignores traversal direction"
       (renderInterpretedValue value
         == "range 9 to 6, range 5 to 2")
-  expectValue
+  expectRangeValue
       "finite then disjoint up NaturalRange"
-      ((<.>) (NaturalRange 2 5) (NaturalRangeUpwards 6)) $ \value ->
+      ((<.>) (nr 2 5) (nru 6)) $ \value ->
     assert "a finite domain below an up domain is disjoint"
       (renderInterpretedValue value
         == "range 2 to 5, range 6 up")
   assert "overlapping finite NaturalRanges have a collision witness"
-    (case evaluateClosedExpression
-        ((<.>) (NaturalRange 2 5) (NaturalRange 3 6)) of
+    (case evaluateWithTestRanges
+        ((<.>) (nr 2 5) (nr 3 6)) of
       Left
           (AtlasMapFederationOperationRefuted
             (AtlasMapFederationConcatenationCollision 3)) -> True
       _ -> False)
   assert "a shared NaturalRange endpoint is overlap"
-    (case evaluateClosedExpression
-        ((<.>) (NaturalRange 2 5) (NaturalRangeUpwards 5)) of
+    (case evaluateWithTestRanges
+        ((<.>) (nr 2 5) (nru 5)) of
       Left
           (AtlasMapFederationOperationRefuted
             (AtlasMapFederationConcatenationCollision 5)) -> True
       _ -> False)
   assert "two up NaturalRanges always overlap"
-    (case evaluateClosedExpression
+    (case evaluateWithTestRanges
         ((<.>)
-          (NaturalRangeUpwards 2)
-          (NaturalRangeUpwards 20)) of
+          (nru 2)
+          (nru 20)) of
       Left
           (AtlasMapFederationOperationRefuted
             (AtlasMapFederationConcatenationCollision 20)) -> True
       _ -> False)
-  expectValue
+  expectRangeValue
       "disjoint ValuedNaturalRange concatenation"
-      ((<.>) (ValuedNaturalRange 2 5) (ValuedNaturalRange 6 9)) $ \value ->
+      ((<.>) (vnr 2 5) (vnr 6 9)) $ \value ->
     assert "disjoint valued ranges form a federation"
       (renderInterpretedValue value
         == "from 2 to 5, from 6 to 9")
   assert "overlapping ValuedNaturalRanges have a collision witness"
-    (case evaluateClosedExpression
-        ((<.>) (ValuedNaturalRange 2 5) (ValuedNaturalRange 4 8)) of
+    (case evaluateWithTestRanges
+        ((<.>) (vnr 2 5) (vnr 4 8)) of
       Left
           (AtlasMapFederationOperationRefuted
             (AtlasMapFederationConcatenationCollision 4)) -> True
       _ -> False)
   assert "NaturalRange and ValuedNaturalRange singleton Atlases can collide"
-    (case evaluateClosedExpression
-        ((<.>) (NaturalRange 2 5) (ValuedNaturalRange 5 8)) of
+    (case evaluateWithTestRanges
+        ((<.>) (nr 2 5) (vnr 5 8)) of
       Left
           (AtlasMapFederationOperationRefuted
             (AtlasMapFederationConcatenationCollision 5)) -> True
       _ -> False)
   assert "unknown structured concatenation is undecidable, not refuted"
-    (case evaluateClosedExpression
+    (case evaluateWithTestRanges
         ((<.>)
-          (NaturalRange 2 4 <:> NaturalRange 8 10)
-          (NaturalRange 20 22 <:> NaturalRange 30 32)) of
+          (nr 2 4 <:> nr 8 10)
+          (nr 20 22 <:> nr 30 32)) of
       Left
           (AtlasMapFederationOperationUndecidable
             (NoAtlasMapFederationDecisionProcedure
@@ -3652,7 +3768,7 @@ testAccess = do
           (AtlasMap [natural 2, natural 3])
           (AtlasMap [NaturalType, NaturalType])
       expectRangeAccess label expectedKind sourceValue selectionValue expected =
-        expectValue label ((<@>) sourceValue selectionValue) $ \value ->
+        expectRangeValue label ((<@>) sourceValue selectionValue) $ \value ->
           assert label
             ( interpretedValueKind value == expectedKind
               && renderInterpretedValue value == expected
@@ -3682,24 +3798,24 @@ testAccess = do
         && renderInterpretedValue value
           == "(2; 3) ~> (from 0 up; from 0 up)"
       )
-  expectValue
+  expectRangeValue
       "natural up range access"
-      ((<@>) threeValues (NaturalRangeUpwards 1)) $ \value ->
+      ((<@>) threeValues (nru 1)) $ \value ->
     assert "natural range access clips up to the largest fitting range"
       (renderInterpretedValue value == "(2; 3)")
-  expectValue
+  expectRangeValue
       "bounded natural range access"
-      ((<@>) threeValues (NaturalRange 1 10)) $ \value ->
+      ((<@>) threeValues (nr 1 10)) $ \value ->
     assert "bounded natural range access clips its inclusive target"
       (renderInterpretedValue value == "(2; 3)")
-  expectValue
+  expectRangeValue
       "descending natural range access"
-      ((<@>) threeValues (NaturalRange 10 0)) $ \value ->
+      ((<@>) threeValues (nr 10 0)) $ \value ->
     assert "descending natural range access clips its inclusive origin"
       (renderInterpretedValue value == "(3; 2; 1)")
-  expectValue
+  expectRangeValue
       "empty natural range access"
-      ((<@>) threeValues (NaturalRangeUpwards 10)) $ \value ->
+      ((<@>) threeValues (nru 10)) $ \value ->
     assert "natural range access always has its empty federation member"
       (renderInterpretedValue value == "()")
   expectValue
@@ -3723,15 +3839,15 @@ testAccess = do
     assert "an empty source produces an empty result"
       (renderInterpretedValue value == "()")
   assert "valued ranges remain exact access insertions"
-    (case evaluateClosedExpression
-        ((<@>) fiveValues (ValuedNaturalRange 3 10)) of
+    (case evaluateWithTestRanges
+        ((<@>) fiveValues (vnr 3 10)) of
       Left (AccessRejected (AccessPositionOutOfBounds _ _)) -> True
       _ -> False)
-  expectValue
+  expectRangeValue
       "a sequential selector map preserves separate access results"
       ((<@>)
         threeValues
-        (AtlasMap [natural 0, NaturalRangeUpwards 1])) $ \value ->
+        (AtlasMap [natural 0, nru 1])) $ \value ->
     assert "head and tail access retains a semantic coalization boundary"
       ( renderInterpretedValue value == "(1; >< (2; 3))"
         && case interpretedMapValueAt
@@ -3767,11 +3883,11 @@ testAccess = do
           ])) $ \value ->
     assert "sequence overlap preserves both coalition results"
       (renderInterpretedValue value == "(>< (1; 2); >< (2; 3))")
-  expectValue
+  expectRangeValue
       "a concatenated selector map concatenates access results"
       ((<@>)
         threeValues
-        ((<.>) (natural 0) (NaturalRangeUpwards 1))) $ \value ->
+        ((<.>) (natural 0) (nru 1))) $ \value ->
     assert "comma access flattens the selected head and tail"
       (renderInterpretedValue value == "(1; 2; 3)")
   expectValue
@@ -3783,20 +3899,20 @@ testAccess = do
           ((..+) (natural 1)))) $ \value ->
     assert "concrete comma selectors preserve selector order"
       (renderInterpretedValue value == "(1; 2; 3)")
-  expectValue
+  expectRangeValue
       "range-federation head and tail selectors clip and flatten"
       ((<@>)
         threeValues
-        ((<.>) (NaturalRange 0 0) (NaturalRangeUpwards 1))) $ \value ->
+        ((<.>) (nr 0 0) (nru 1))) $ \value ->
     assert "range comma selectors preserve selector order"
       (renderInterpretedValue value == "(1; 2; 3)")
   assert "an exact leaf rejects a mixed selector concatenation"
-    (case evaluateClosedExpression
+    (case evaluateWithTestRanges
         ((<@>)
           threeValues
           ((<.>)
             ((<..>) (natural 0) (natural 1))
-            (ValuedNaturalRange 1 10))) of
+            (vnr 1 10))) of
       Left (AccessRejected (AccessPositionOutOfBounds _ _)) -> True
       _ -> False)
   let stableConcatenationPrefix =
@@ -3804,29 +3920,29 @@ testAccess = do
           (natural 1)
           ((<.>)
             (natural 2)
-            ((<.>) (natural 3) (NaturalRange 5 20)))
-  expectValue
+            ((<.>) (natural 3) (nr 5 20)))
+  expectRangeValue
       "access stays within a total concatenation prefix"
       ((<@>)
         stableConcatenationPrefix
         ((<..>) (natural 0) (natural 3))) $ \value ->
     assert "an uncertain suffix does not obscure a known prefix"
       (renderInterpretedValue value == "(1; 2; 3)")
-  expectValue
+  expectRangeValue
       "NaturalRange access stays within a total concatenation prefix"
-      ((<@>) stableConcatenationPrefix (NaturalRange 0 2)) $ \value ->
+      ((<@>) stableConcatenationPrefix (nr 0 2)) $ \value ->
     assert "federated selections use the same accessible regions"
       (renderInterpretedValue value == "(1; 2; 3)")
-  expectValue
+  expectRangeValue
       "valued range access flattens through concatenation"
       ((<@>)
-        ((<.>) (ValuedNaturalRange 1 3) (NaturalRange 5 20))
+        ((<.>) (vnr 1 3) (nr 5 20))
         (natural 0)) $ \value ->
     assert
       ("comma concatenation exposes the valued range members: got "
         <> renderInterpretedValue value)
       (renderInterpretedValue value == "1")
-  let crossingUncertainSuffix = evaluateClosedExpression
+  let crossingUncertainSuffix = evaluateWithTestRanges
         ((<@>)
           stableConcatenationPrefix
           ((<..>) (natural 0) (natural 4)))
@@ -3843,48 +3959,48 @@ testAccess = do
         AtlasMap
           [ natural 2
           , natural 3
-          , ValuedNaturalRange 1 20
+          , vnr 1 20
           , natural 5
           ]
-  expectValue
+  expectRangeValue
       "a sequence containing a valued-range coalition supports open access"
-      ((<@>) valuedCoalitionSequence (NaturalRangeUpwards 0)) $ \value ->
+      ((<@>) valuedCoalitionSequence (nru 0)) $ \value ->
     assert "open access preserves the valued-range coalition as one position"
       ( interpretedMapFinalOrderType (interpretedMap value) == finiteOrdinal 4
         && renderInterpretedValue value == "(2; 3; from 1 to 20; 5)"
       )
-  expectValue
+  expectRangeValue
       "bounded access slices a sequence of coalitions"
-      ((<@>) valuedCoalitionSequence (NaturalRange 1 2)) $ \value ->
+      ((<@>) valuedCoalitionSequence (nr 1 2)) $ \value ->
     assert "bounded access retains the selected valued-range coalition"
       (renderInterpretedValue value == "(3; from 1 to 20)")
-  expectValue
+  expectRangeValue
       "singleton access selects a valued-range coalition"
       ((<@>) valuedCoalitionSequence (natural 2)) $ \value ->
     assert "singleton access returns the selected coalition"
       (renderInterpretedValue value == "from 1 to 20")
-  expectValue
+  expectRangeValue
       "a valued range is its own coalition"
-      ((<@>) (ValuedNaturalRange 1 20) (NaturalRangeUpwards 0)) $ \value ->
+      ((<@>) (vnr 1 20) (nru 0)) $ \value ->
     assert "access preserves a standalone valued-range coalition"
       (renderInterpretedValue value == "from 1 to 20")
   expectRangeAccess
     "natural up access canonicalizes a bounded source range"
     RangeValueKind
     ((<..>) (natural 100) (natural 123))
-    (NaturalRangeUpwards 5)
+    (nru 5)
     "105..123"
   expectRangeAccess
     "bounded natural access canonicalizes a source range"
     RangeValueKind
     ((<..>) (natural 100) (natural 123))
-    (NaturalRange 5 10)
+    (nr 5 10)
     "105..111"
   expectRangeAccess
     "descending natural access canonicalizes a source range"
     RangeValueKind
     ((<..>) (natural 100) (natural 123))
-    (NaturalRange 10 5)
+    (nr 10 5)
     "110..104"
   expectRangeAccess
     "natural up access preserves source range gaps"
@@ -3892,13 +4008,13 @@ testAccess = do
     ((<.>)
       ((<..>) (natural 2) (natural 5))
       ((<..>) (natural 10) (natural 14)))
-    (NaturalRangeUpwards 1)
+    (nru 1)
     "3..5, 10..14"
   expectRangeAccess
     "natural up access canonicalizes an open source range"
     RangeValueKind
     ((..+) (natural 10))
-    (NaturalRangeUpwards 5)
+    (nru 5)
     "15.."
   expectRangeAccess
     "open range access stays an open range"
@@ -4114,11 +4230,11 @@ testAccess = do
             (AccessPositionOutOfBounds position orderType)) ->
         position == omega && orderType == omega
       _ -> False)
-  expectValue
+  expectRangeValue
       "a sequence wrapper preserves its range operand"
       ((<@>)
         (AtlasMap [((..+) (natural 2))])
-        (NaturalRangeUpwards 0)) $ \value ->
+        (nru 0)) $ \value ->
     assert "sequence access returns the range operand without flattening it"
       (renderInterpretedValue value == "2..")
   expectValue
@@ -4128,77 +4244,77 @@ testAccess = do
         ((..+) (natural 5))) $ \value ->
     assert "a concrete open range is no longer a strict infinite insertion"
       (renderInterpretedValue value == "()")
-  expectValue
+  expectRangeValue
       "NaturalRange accessed by NaturalRange"
-      ((<@>) (NaturalRange 2 10) (NaturalRangeUpwards 1)) $ \value ->
+      ((<@>) (nr 2 10) (nru 1)) $ \value ->
     assert "NaturalRange access returns a NaturalRange"
       (renderInterpretedValue value == "range 3 to 10")
-  expectValue
+  expectRangeValue
       "up NaturalRange accessed by NaturalRange"
       ((<@>)
-        (NaturalRangeUpwards 2)
-        (NaturalRangeUpwards 5)) $ \value ->
+        (nru 2)
+        (nru 5)) $ \value ->
     assert "open NaturalRange access stays open"
       (renderInterpretedValue value == "range 7 up")
-  expectValue
+  expectRangeValue
       "descending NaturalRange accessed in reverse"
-      ((<@>) (NaturalRange 10 2) (NaturalRange 3 1)) $ \value ->
+      ((<@>) (nr 10 2) (nr 3 1)) $ \value ->
     assert "NaturalRange access composes traversal directions"
       (renderInterpretedValue value == "range 7 to 9")
-  expectValue
+  expectRangeValue
       "NaturalRange access with no fitting member"
       ((<@>)
-        (NaturalRange 2 4)
-        (NaturalRangeUpwards 10)) $ \value ->
+        (nr 2 4)
+        (nru 10)) $ \value ->
     assert "the empty result is the common NaturalRange access member"
       (renderInterpretedValue value == "()")
-  expectValue
+  expectRangeValue
       "NaturalRange accessed by empty ordinary range"
       ((<@>)
-        (NaturalRange 2 10)
+        (nr 2 10)
         ((<..>) (natural 0) (natural 0))) $ \value ->
     assert "empty selection succeeds on every federation member"
       (renderInterpretedValue value == "()")
-  expectValue
+  expectRangeValue
       "clipped concrete access is total over NaturalRange"
       ((<@>)
-        (NaturalRange 2 10)
+        (nr 2 10)
         ((<..>) (natural 0) (natural 1))) $ \value ->
     assert "the empty and singleton pointwise results form a NaturalRange"
       (renderInterpretedValue value == "range 2 to 2")
   assert "exact valued-range access still sees the empty counterexample"
-    (case evaluateClosedExpression
-        ((<@>) (NaturalRange 2 10) (ValuedNaturalRange 0 0)) of
+    (case evaluateWithTestRanges
+        ((<@>) (nr 2 10) (vnr 0 0)) of
       Left
           (AtlasMapFederationOperationRefuted
             AtlasMapFederationAccessHasEmptyCounterexample) -> True
       _ -> False)
   let concatenatedNaturalRanges =
-        (<.>) (NaturalRange 1 10) (NaturalRange 20 30)
+        (<.>) (nr 1 10) (nr 20 30)
   assert "nonempty access into concatenated NaturalRanges is refuted explicitly"
-    (case evaluateClosedExpression
+    (case evaluateWithTestRanges
         ((<@>) concatenatedNaturalRanges (natural 5)) of
       Left
           (AtlasMapFederationOperationRefuted
             AtlasMapFederationAccessHasEmptyCounterexample) -> True
       _ -> False)
-  expectValue
+  expectRangeValue
       "whole-range access is total over concatenated NaturalRanges"
-      ((<@>) concatenatedNaturalRanges (NaturalRangeUpwards 0)) $ \value ->
+      ((<@>) concatenatedNaturalRanges (nru 0)) $ \value ->
     assert "every source member is preserved pointwise"
       (renderInterpretedValue value
         == "range 1 to 10, range 20 to 30")
-  expectValue
+  expectRangeValue
       "empty access into concatenated NaturalRanges still succeeds"
       ((<@>)
         concatenatedNaturalRanges
         ((<..>) (natural 0) (natural 0))) $ \value ->
     assert "empty selection succeeds on every concatenated federation member"
       (renderInterpretedValue value == "()")
-  expectValue
+  expectRangeValue
       "sequence access preserves structured federation operands"
       ((<@>)
-        (NaturalRange 2 5 <:> NaturalRange 8 10)
+        (nr 2 5 <:> nr 8 10)
         ((<..>) (natural 0) (natural 2))) $ \value ->
     assert "sequence access never flattens operand federations"
       (renderInterpretedValue value
@@ -4207,14 +4323,14 @@ testAccess = do
 testSpecification :: IO ()
 testSpecification = do
   let expectSpecification label source target expected =
-        expectValue label ((~>) source target) $ \value ->
+        expectRangeValue label ((~>) source target) $ \value ->
           assert label
             ( interpretedValueKind value == SpecificationValueKind
               && renderInterpretedValue value == expected
             )
       expectNoMember label source target =
         assert label
-          (case evaluateClosedExpression ((~>) source target) of
+          (case evaluateWithTestRanges ((~>) source target) of
             Left
                 (AtlasMapFederationOperationRefuted
                   AtlasMapFederationSpecificationHasNoMatchingMember) -> True
@@ -4231,7 +4347,7 @@ testSpecification = do
       compositeSequenceIntermediate =
         AtlasMap
           [ AsciiStringLiteral "a"
-          , ValuedNaturalRange 1 100
+          , vnr 1 100
           ]
       compositeExpansionSource =
         MapExpansion
@@ -4244,7 +4360,7 @@ testSpecification = do
       compositeExpansionIntermediate =
         MapExpansion
           (AtlasMap [AsciiStringLiteral "a"])
-          (AtlasMap [ValuedNaturalRange 1 100])
+          (AtlasMap [vnr 1 100])
       compositeSequencedSource =
         MapSequence
           [ AsciiStringLiteral "a"
@@ -4262,9 +4378,9 @@ testSpecification = do
       compositeSequencedIntermediate =
         MapSequence
           [ AsciiStringLiteral "a"
-          , ValuedNaturalRange 1 100
-          , ValuedNaturalRange 1 100
-          , ValuedNaturalRange 1 100
+          , vnr 1 100
+          , vnr 1 100
+          , vnr 1 100
           ]
   let expectIdentity label expressionValue expectedKind expected =
         expectValue label ((~>) expressionValue expressionValue) $ \value ->
@@ -4328,7 +4444,7 @@ testSpecification = do
       ((~>) compositeExpansionSource compositeExpansionTarget) $ \value ->
     assert "expansion specification is defined"
       (interpretedValueKind value == SpecificationValueKind)
-  expectValue
+  expectRangeValue
       "sequence subfederations compose pointwise"
       ((~>)
         ((~>) compositeSequenceSource compositeSequenceIntermediate)
@@ -4336,7 +4452,7 @@ testSpecification = do
     assert "sequence composition retains the final target"
       (renderInterpretedValue value
         == "($a; 50) ~> ($a; from 0 up)")
-  expectValue
+  expectRangeValue
       "long sequence subfederations compose pointwise"
       ((~>)
         ((~>)
@@ -4346,7 +4462,7 @@ testSpecification = do
     assert "long sequence composition retains the final target"
       (renderInterpretedValue value
         == "($a; 3; 4; 5) ~> ($a; from 0 up; from 0 up; from 0 up)")
-  expectValue
+  expectRangeValue
       "expansion subfederations compose pointwise"
       ((~>)
         ((~>) compositeExpansionSource compositeExpansionIntermediate)
@@ -4354,7 +4470,7 @@ testSpecification = do
     assert "expansion composition retains a specification"
       (interpretedValueKind value == SpecificationValueKind)
   assert "composite subfederations report a missing component"
-    (case evaluateClosedExpression
+    (case evaluateWithTestRanges
         ((~>)
           ((~>) compositeSequenceSource compositeSequenceIntermediate)
           (AtlasMap [AsciiStringLiteral "b", NaturalType])) of
@@ -4365,136 +4481,136 @@ testSpecification = do
   expectSpecification
     "bounded ascending range specification"
     boundedRange
-    (NaturalRange 0 10)
+    (nr 0 10)
     "2..5 ~> range 0 to 10"
   expectSpecification
     "bounded descending range specification"
     ((<..>) (natural 5) (natural 2))
-    (NaturalRange 10 0)
+    (nr 10 0)
     "5..2 ~> range 10 to 0"
   expectSpecification
     "open range specification"
     ((..+) (natural 2))
-    (NaturalRangeUpwards 0)
+    (nru 0)
     "2.. ~> range 0 up"
   expectSpecification
     "empty range specification"
     ((<..>) (natural 0) (natural 0))
-    (NaturalRange 5 8)
+    (nr 5 8)
     "0..0 ~> range 5 to 8"
   expectSpecification
     "flat total Atlas map specification"
     (AtlasMap [natural 2, natural 3, natural 4])
-    (NaturalRange 0 10)
+    (nr 0 10)
     "(2; 3; 4) ~> range 0 to 10"
   expectSpecification
     "EllipsisNatural specification into a ValuedNaturalRange"
     (natural 2)
-    (ValuedNaturalRange 0 5)
+    (vnr 0 5)
     "2 ~> from 0 to 5"
   expectSpecification
     "computed EllipsisNatural specification into a ValuedNaturalRange"
     ((AST.+) (natural 1) (natural 1))
-    (ValuedNaturalRange 0 5)
+    (vnr 0 5)
     "2 ~> from 0 to 5"
   expectSpecification
     "EllipsisNatural specification into a descending ValuedNaturalRange"
     (natural 2)
-    (ValuedNaturalRange 5 0)
+    (vnr 5 0)
     "2 ~> from 5 to 0"
   expectSpecification
     "EllipsisNatural specification into Nat"
     (natural 2)
     NaturalType
     "2 ~> from 0 up"
-  expectValue
+  expectRangeValue
       "ValuedNaturalRange subfederation specification composition"
       ((~>)
-        ((~>) (natural 2) (ValuedNaturalRange 2 5))
+        ((~>) (natural 2) (vnr 2 5))
         NaturalType) $ \value ->
     assert "Nat composition erases the intermediate valued range"
       (renderInterpretedValue value == "2 ~> from 0 up")
-  expectValue
+  expectRangeValue
       "ValuedNaturalRange inclusion ignores traversal direction"
       ((~>)
-        ((~>) (natural 2) (ValuedNaturalRange 2 5))
-        (ValuedNaturalRange 5 0)) $ \value ->
+        ((~>) (natural 2) (vnr 2 5))
+        (vnr 5 0)) $ \value ->
     assert "valued subfederation composition retains the final direction"
       (renderInterpretedValue value == "2 ~> from 5 to 0")
-  expectValue
+  expectRangeValue
       "NaturalRange subfederation specification composition"
       ((~>)
         ((~>)
           ((<..>) (natural 2) (natural 3))
-          (NaturalRange 2 5))
-        (NaturalRange 2 8)) $ \value ->
+          (nr 2 5))
+        (nr 2 8)) $ \value ->
     assert "composition erases the intermediate subfederation"
       ( interpretedValueKind value == SpecificationValueKind
         && renderInterpretedValue value == "2..3 ~> range 2 to 8"
       )
-  expectValue
+  expectRangeValue
       "finite NaturalRange subfederation of an up NaturalRange"
       ((~>)
         ((~>)
           ((<..>) (natural 3) (natural 5))
-          (NaturalRange 2 5))
-        (NaturalRangeUpwards 0)) $ \value ->
+          (nr 2 5))
+        (nru 0)) $ \value ->
     assert "finite-to-up composition is canonicalized"
       (renderInterpretedValue value == "3..5 ~> range 0 up")
-  expectValue
+  expectRangeValue
       "up NaturalRange subfederation composition"
       ((~>)
         ((~>)
           ((..+) (natural 3))
-          (NaturalRangeUpwards 2))
-        (NaturalRangeUpwards 0)) $ \value ->
+          (nru 2))
+        (nru 0)) $ \value ->
     assert "up-to-up composition is canonicalized"
       (renderInterpretedValue value == "3.. ~> range 0 up")
-  expectValue
+  expectRangeValue
       "descending NaturalRange subfederation composition"
       ((~>)
         ((~>)
           ((<..>) (natural 5) (natural 2))
-          (NaturalRange 6 1))
-        (NaturalRange 8 0)) $ \value ->
+          (nr 6 1))
+        (nr 8 0)) $ \value ->
     assert "descending composition preserves the original source"
       (renderInterpretedValue value == "5..2 ~> range 8 to 0")
-  expectValue
+  expectRangeValue
       "singleton NaturalRange subfederation changes direction"
       ((~>)
         ((~>)
           ((<..>) (natural 2) (natural 3))
-          (NaturalRange 2 2))
-        (NaturalRange 5 0)) $ \value ->
+          (nr 2 2))
+        (nr 5 0)) $ \value ->
     assert "a singleton federation belongs to either direction"
       (renderInterpretedValue value == "2..3 ~> range 5 to 0")
   expectNoMember
     "range outside the target NaturalRange is a counterexample"
     ((<..>) (natural 2) (natural 5))
-    (NaturalRange 3 10)
+    (nr 3 10)
   expectNoMember
     "open range cannot select a finite NaturalRange member"
     ((..+) (natural 2))
-    (NaturalRange 0 10)
+    (nr 0 10)
   expectNoMember
     "a noncontiguous total map has no NaturalRange member"
     (AtlasMap [natural 2, natural 4])
-    (NaturalRange 0 10)
+    (nr 0 10)
   expectNoMember
     "a one-page natural has no identity-pagination NaturalRange member"
     (natural 2)
-    (NaturalRange 0 10)
+    (nr 0 10)
   expectNoMember
     "a value outside a ValuedNaturalRange is a counterexample"
     (natural 6)
-    (ValuedNaturalRange 0 5)
+    (vnr 0 5)
   expectNoMember
     "a range is not an EllipsisNatural value member"
     ((<..>) (natural 2) (natural 3))
-    (ValuedNaturalRange 0 5)
+    (vnr 0 5)
   assert "a NaturalRange federation is not itself a TotalAtlasMap"
-    (case evaluateClosedExpression
-        ((~>) (NaturalRange 2 5) (NaturalRange 0 10)) of
+    (case evaluateWithTestRanges
+        ((~>) (nr 2 5) (nr 0 10)) of
       Left (ExpectedTotalAtlasMap RangeValueKind) -> True
       _ -> False)
   expectNoMember
@@ -4502,44 +4618,44 @@ testSpecification = do
     ((<..>) (natural 2) (natural 5))
     ((<..>) (natural 0) (natural 10))
   assert "composition rejects an intermediate federation with a missing member"
-    (case evaluateClosedExpression
+    (case evaluateWithTestRanges
         ((~>)
           ((~>)
             ((<..>) (natural 2) (natural 4))
-            (NaturalRange 2 5))
-          (NaturalRange 2 3)) of
+            (nr 2 5))
+          (nr 2 3)) of
       Left
           (AtlasMapFederationOperationRefuted
             AtlasMapFederationSubfederationHasMissingMember) -> True
       _ -> False)
   assert "composition rejects incompatible NaturalRange directions"
-    (case evaluateClosedExpression
+    (case evaluateWithTestRanges
         ((~>)
           ((~>)
             ((<..>) (natural 2) (natural 3))
-            (NaturalRange 2 5))
-          (NaturalRange 5 2)) of
+            (nr 2 5))
+          (nr 5 2)) of
       Left
           (AtlasMapFederationOperationRefuted
             AtlasMapFederationSubfederationHasMissingMember) -> True
       _ -> False)
   assert "an up intermediate federation is not finite"
-    (case evaluateClosedExpression
+    (case evaluateWithTestRanges
         ((~>)
           ((~>)
             ((..+) (natural 3))
-            (NaturalRangeUpwards 2))
-          (NaturalRange 0 10)) of
+            (nru 2))
+          (nr 0 10)) of
       Left
           (AtlasMapFederationOperationRefuted
             AtlasMapFederationSubfederationHasMissingMember) -> True
       _ -> False)
   assert "an unknown subfederation relation remains undecided"
-    (case evaluateClosedExpression
+    (case evaluateWithTestRanges
         ((~>)
           ((~>)
             ((<..>) (natural 2) (natural 3))
-            (NaturalRange 2 5))
+            (nr 2 5))
           ((<..>) (natural 0) (natural 10))) of
       Left
           (AtlasMapFederationOperationUndecidable
@@ -4547,10 +4663,10 @@ testSpecification = do
               AtlasMapFederationSubfederation)) -> True
       _ -> False)
   assert "NaturalRange and ValuedNaturalRange are distinct federation families"
-    (case evaluateClosedExpression
+    (case evaluateWithTestRanges
         ((~>)
-          ((~>) (natural 2) (ValuedNaturalRange 0 5))
-          (NaturalRange 0 5)) of
+          ((~>) (natural 2) (vnr 0 5))
+          (nr 0 5)) of
       Left
           (AtlasMapFederationOperationRefuted
             AtlasMapFederationSubfederationHasMissingMember) -> True
@@ -4843,18 +4959,18 @@ testIdentifiers = do
       ( interpretedValueKind value == SpecificationValueKind
         && renderInterpretedValue value == "a : from 0 up := 5"
       )
-  expectValue
+  expectRangeValue
       "assignment widens through identifier subfederations"
       ((~>)
-        (assignment "a" (ValuedNaturalRange 0 10) (natural 5))
+        (assignment "a" (vnr 0 10) (natural 5))
         (identifier "a" NaturalType)) $ \value ->
     assert "identifier composition retains canonical assignment syntax"
       (renderInterpretedValue value == "a : from 0 up := 5")
   let d28 = identifier "d" (natural 28)
-      d25To35 = assignment "d" (ValuedNaturalRange 25 35) (natural 28)
-      d20To40 = assignment "d" (ValuedNaturalRange 20 40) (natural 28)
-      d0To100 = identifier "d" (ValuedNaturalRange 0 100)
-  expectValue
+      d25To35 = assignment "d" (vnr 25 35) (natural 28)
+      d20To40 = assignment "d" (vnr 20 40) (natural 28)
+      d0To100 = identifier "d" (vnr 0 100)
+  expectRangeValue
       "assignment chain widens through nested valued ranges"
       ((~>) ((~>) ((~>) d28 d25To35) d20To40) d0To100) $ \value ->
     assert "nested assignment specifications retain the original value"
@@ -4905,20 +5021,20 @@ testIdentifiers = do
         expected == "$a" && given == "$b"
       _ -> False)
   assert "an identifier value outside its annotation gets a direct type error"
-    (case evaluateClosedExpression
+    (case evaluateWithTestRanges
         ((~>)
           (identifier "x" (natural 12))
-          (identifier "x" (ValuedNaturalRange 1 10))) of
+          (identifier "x" (vnr 1 10))) of
       Left (GivenValueOutsideTypeAnnotation expected given) ->
         expected == "from 1 to 10" && given == "12"
       _ -> False)
   assert "a failed annotation widening reports the intermediate annotation"
-    (case evaluateClosedExpression
+    (case evaluateWithTestRanges
         ((~>)
           ((~>)
             (identifier "x" (natural 8))
-            (identifier "x" (ValuedNaturalRange 5 20)))
-          (identifier "x" (ValuedNaturalRange 1 10))) of
+            (identifier "x" (vnr 5 20)))
+          (identifier "x" (vnr 1 10))) of
       Left (IntermediateTypeAnnotationOutsideTarget expected given) ->
         expected == "from 1 to 10"
           && given == "from 5 to 20"
@@ -5142,10 +5258,11 @@ testLocatedRejection = do
             (Just (natural 12)))
           (DependentArgument
             (literalIdentifierExpression (SimpleIdentifierString "x"))
-            (Just (ValuedNaturalRange 1 10)))
+            (Just (vnr 1 10)))
+      evaluateLocatedWithRanges expr =
+        Bifunctor.first (atSourceSpan sourceSpan) (evaluateWithTestRanges expr)
   assert "identifier membership errors show canonical expected and given values"
-    (case evaluateClosedLocatedExpression
-        (Located sourceSpan valueOutsideIdentifierAnnotation) of
+    (case evaluateLocatedWithRanges valueOutsideIdentifierAnnotation of
       Left valueError ->
         renderDatraError English valueError
           == "<test>:1:5: the given value is outside the type annotation\n"
@@ -5160,13 +5277,12 @@ testLocatedRejection = do
               (Just (natural 8)))
             (DependentArgument
               (literalIdentifierExpression (SimpleIdentifierString "x"))
-              (Just (ValuedNaturalRange 5 20))))
+              (Just (vnr 5 20))))
           (DependentArgument
             (literalIdentifierExpression (SimpleIdentifierString "x"))
-            (Just (ValuedNaturalRange 1 10)))
+            (Just (vnr 1 10)))
   assert "failed annotation widening identifies the intermediate federation"
-    (case evaluateClosedLocatedExpression
-        (Located sourceSpan incompatibleIntermediateAnnotation) of
+    (case evaluateLocatedWithRanges incompatibleIntermediateAnnotation of
       Left valueError ->
         renderDatraError English valueError
           == "<test>:1:5: the intermediate type annotation does not fit in the target type annotation\n"
@@ -5236,9 +5352,9 @@ testDependentIdentifierRuleIdentity = do
         (Conditional (Equality (identifierReference "it") (natural 0))
           (AsciiStringLiteral atZero) (AsciiStringLiteral "shared"))
       family atZero = DependentArgument (namingRule atZero) . Just
-      widerBound = ValuedNaturalRange 0 4
-      narrowerBound = ValuedNaturalRange 0 2
-      evaluate = either (fail . show) pure . evaluateClosedExpression
+      widerBound = vnr 0 4
+      narrowerBound = vnr 0 2
+      evaluate = either (fail . show) pure . evaluateWithTestRanges
   wider <- evaluate (family "zero" widerBound)
   narrower <- evaluate (family "zero" narrowerBound)
   other <- evaluate (family "different" widerBound)

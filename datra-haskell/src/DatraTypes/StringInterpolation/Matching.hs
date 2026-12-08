@@ -124,8 +124,13 @@ literalExpressionCaptures (LiteralExpressionPattern parts) _ region =
       [ MatchedCapture kind captured extent : captures
       | end <- ends rest cursor
       , Just (captured, extent) <- [captureRegion region cursor end]
+      , not (trailingCapture rest && cursorFinished end)
+          || LineBreak `notElem` rawApplicationPhrase captured
       , captures <- match Nothing rest end
       ]
+    trailingCapture [] = True
+    trailingCapture (LiteralExpressionPatternOptionalCapture _ : rest) = trailingCapture rest
+    trailingCapture _ = False
     -- Preserve the shared literal gap while the omitted slot contributes
     -- NothingLiteral to the capture preparation boundary.
     shareGap (Just left) (LiteralExpressionPatternLiteral right : rest)

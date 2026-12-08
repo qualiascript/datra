@@ -461,10 +461,34 @@ templateStringImage
   -> StringImage witness
 templateStringImage template keys =
   StringImage keys (affix segments) (affix (NonEmpty.reverse segments))
+    requiredLiterals allowedAlphabet
   where
     segments = evaluatedStringTemplateSegments template
+    segmentList = NonEmpty.toList segments
     affix (EvaluatedStringTemplateLiteral literal :| _) = literal
     affix _ = []
+    requiredLiterals =
+      [ literal
+      | EvaluatedStringTemplateLiteral literal <- segmentList
+      , not (null literal)
+      ]
+    allowedAlphabet = combineAll (map segmentAllowed segmentList)
+    segmentAllowed (EvaluatedStringTemplateLiteral literal) = Just (`elem` literal)
+    segmentAllowed (EvaluatedStringTemplateCapture _ _ bound) = captureAllowed bound
+    captureAllowed bound
+      | isNaturalLiteralType bound = Just isAsciiDigit
+      | hasDecimalNameImage bound = Just (\c -> isAsciiDigit c || c == minusSign)
+      | Just members <- finiteStringFederationMembers bound = Just (`elem` concat members)
+      | EitherForm alternatives <- interpretedForm bound =
+          combinePair
+            (captureAllowed (evaluatedEitherLeft alternatives))
+            (captureAllowed (evaluatedEitherRight alternatives))
+      | otherwise = Nothing
+    combineAll [] = Just (const False)
+    combineAll [single] = single
+    combineAll (first : rest) = combinePair first (combineAll rest)
+    combinePair (Just left) (Just right) = Just (\c -> left c || right c)
+    combinePair _ _ = Nothing
 
 naturalListAt :: Natural -> [value] -> Maybe value
 naturalListAt 0 (value : _) = Just value

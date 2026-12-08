@@ -37,6 +37,7 @@ import DatraTypes
   , naturalValue
   , neverValue
   , subfederationValues
+  , valuedNaturalRangeValue
   , withNamedMapView
   )
 import DatraOrdinal (finiteOrdinal, naturalAtOrdinal)
@@ -678,8 +679,8 @@ functionTests =
             "callback := (Nat -> Nat)\nyield callback of (Nat -> Nat)"
             "true"
         , expressionCase "syntax category can annotate an identifier"
-            "node : datra.Expr"
-            "node : datra.Expr"
+            "node : Datra.Expr"
+            "node : Datra.Expr"
         , programCase "function parameter annotation is canonical"
             "f := ({callback?:(Nat -> Nat)} -> Nat do yield 0)\nyield f ({n?:Nat} -> Nat do yield n)"
             "0"
@@ -788,7 +789,7 @@ nestedGenericConstructionTests =
           assertValue "2" (AST.FunctionApplication callable supplied))
           [attached, refined]
     , HUnit.testCase "outer invocation supplies the bound for a projected row" $
-        case evaluateClosedExpression
+        case evaluateWithRanges
           (AST.MapAccess (instantiate reference) (AST.EllipsisNatural 1)) of
           Left failure -> assertFailure (show failure)
           Right value -> assertEqual "the row retains the ordinal witness"
@@ -797,18 +798,18 @@ nestedGenericConstructionTests =
         assertValue "2"
           (AST.FunctionApplication (instantiate reference) (AST.EllipsisNatural 2))
     , HUnit.testCase "constructing a projection leaves an unused row body unevaluated" $
-        case evaluateClosedExpression (instantiate missing) of
+        case evaluateWithRanges (instantiate missing) of
           Left failure -> assertFailure (show failure)
           Right value -> assertBool "the result is still callable"
             (maybe False (const True) (interpretedFunction value))
     , HUnit.testCase "a failing projected row reports its evaluation failure" $
-        case evaluateClosedExpression
+        case evaluateWithRanges
           (AST.MapAccess (instantiate missing) (AST.EllipsisNatural 1)) of
           Left failure -> assertEqual "the row failure is visible"
             (UnknownIdentifier "missingRow") failure
           Right value -> assertFailure (renderInterpretedValue value)
     , HUnit.testCase "an unavailable ordinal capability leaves collection and named projection usable" $ do
-        bound <- evaluate (AST.ValuedNaturalRange 1 3)
+        bound <- range13Value
         let unavailable = TemporaryCanonicalPresentationUnavailable MapValueKind
             member = NamedMember "second" (naturalValue 2)
             collection = NamedMapOrdinalProjection (finiteOrdinal 1) (\position ->
@@ -832,7 +833,7 @@ nestedGenericConstructionTests =
         row <- evaluateWithRows (AST.MapAccess callable (AST.EllipsisNatural 0))
         assertEqual "the checked map shell uses the collection" "2" (renderInterpretedValue row)
     , HUnit.testCase "equivalent function refinement keeps named and ordinal rows" $ do
-        bound <- evaluate (AST.ValuedNaturalRange 1 3)
+        bound <- range13Value
         let members = zipWith NamedMember ["first", "second", "third"]
               (map naturalValue [1, 2, 3])
             memberAt position = Right
@@ -856,7 +857,7 @@ nestedGenericConstructionTests =
             (renderInterpretedValue . namedMemberValue <$> named))
           [original, refined]
     , HUnit.testCase "equivalent function refinement keeps existential packages" $ do
-        let bound = AST.ValuedNaturalRange 1 3
+        let bound = identifier "range_1_3"
             original = instantiateGeneric AST.GenericSum bound (AST.EllipsisNatural 20)
             refined = AST.MapSpecification original (innerSignature AST.GenericSum bound)
             package = AST.AtlasMap [AST.EllipsisNatural 2, AST.EllipsisNatural 20]
@@ -868,64 +869,62 @@ nestedGenericConstructionTests =
           [original, refined]
     , HUnit.testCase "narrowed function refinement cannot use the old projection" $ do
         let refined = AST.MapSpecification (instantiate reference)
-              (innerSignature AST.GenericProduct (AST.ValuedNaturalRange 2 3))
+              (innerSignature AST.GenericProduct (identifier "range_2_3"))
         assertValue "2" (AST.FunctionApplication refined (AST.EllipsisNatural 2))
         assertBool "the refined signature rejects a formerly valid input"
-          (case evaluateClosedExpression (AST.FunctionApplication refined (AST.EllipsisNatural 1)) of
+          (case evaluateWithRanges (AST.FunctionApplication refined (AST.EllipsisNatural 1)) of
             Left (FunctionEvaluationFailed NoApplicableFunctionAlternative) -> True
             _ -> False)
         row <- evaluate (AST.MapAccess refined (AST.EllipsisNatural 0))
         assertEqual "ordinal access cannot recover the excluded witness"
           (finiteOrdinal 0) (interpretedMapFinalOrderType (interpretedMap row))
     , HUnit.testCase "narrowing a sum preserves existential protection" $ do
-        let original = instantiateGeneric AST.GenericSum (AST.ValuedNaturalRange 1 3) reference
+        let original = instantiateGeneric AST.GenericSum (identifier "range_1_3") reference
             refined = AST.MapSpecification original
-              (innerSignature AST.GenericSum (AST.ValuedNaturalRange 2 3))
+              (innerSignature AST.GenericSum (identifier "range_2_3"))
         _ <- evaluate refined
         assertBool "a valid call still cannot return the protected witness through Any"
-          (case evaluateClosedExpression (AST.FunctionApplication refined (AST.EllipsisNatural 2)) of
+          (case evaluateWithRanges (AST.FunctionApplication refined (AST.EllipsisNatural 2)) of
             Left (FunctionEvaluationFailed NoApplicableFunctionAlternative) -> True
             _ -> False)
         row <- evaluate (AST.MapAccess refined (AST.EllipsisNatural 0))
         assertEqual "the old ordinal callback is unavailable for the narrowed sum"
           (finiteOrdinal 0) (interpretedMapFinalOrderType (interpretedMap row))
-    , HUnit.testCase "named projection distinguishes empty and failing rows" $
-        case evaluateClosedExpression (AST.ValuedNaturalRange 1 3) of
+    , HUnit.testCase "named projection distinguishes empty and failing rows" $ do
+        bound <- range13Value
+        let members =
+              [ NamedMember "skip" (naturalValue 1)
+              , NamedMember "keep" (naturalValue 2)
+              , NamedMember "fail" (naturalValue 3)
+              ]
+            memberAt pos = Right
+              (naturalAtOrdinal pos >>= (\index -> lookup index (zip [0 ..] members)))
+            named key = Right (find ((== key) . namedMemberName) members)
+            source = withNamedMapView (namedMapView (finiteOrdinal 3) memberAt named) bound
+            filtered = AST.Conditional
+              (AST.Equality reference (AST.EllipsisNatural 1))
+              (AST.AtlasMap [])
+              (AST.Conditional
+                (AST.Equality reference (AST.EllipsisNatural 2))
+                (AST.EllipsisNatural 20) missing)
+        case evaluateClosedWithDeclarations
+          [evaluatedDependentDeclaration "rows" source]
+          (instantiateWith (identifier "rows") filtered) of
           Left failure -> assertFailure (show failure)
-          Right bound -> do
-            let members =
-                  [ NamedMember "skip" (naturalValue 1)
-                  , NamedMember "keep" (naturalValue 2)
-                  , NamedMember "fail" (naturalValue 3)
-                  ]
-                memberAt pos = Right
-                  (naturalAtOrdinal pos >>= (\index -> lookup index (zip [0 ..] members)))
-                named key = Right (find ((== key) . namedMemberName) members)
-                source = withNamedMapView (namedMapView (finiteOrdinal 3) memberAt named) bound
-                filtered = AST.Conditional
-                  (AST.Equality reference (AST.EllipsisNatural 1))
-                  (AST.AtlasMap [])
-                  (AST.Conditional
-                    (AST.Equality reference (AST.EllipsisNatural 2))
-                    (AST.EllipsisNatural 20) missing)
-            case evaluateClosedWithDeclarations
-              [evaluatedDependentDeclaration "rows" source]
-              (instantiateWith (identifier "rows") filtered) of
-              Left failure -> assertFailure (show failure)
-              Right value -> case namedMapViewForValue value of
-                Nothing -> assertFailure "the generic projection lost its names"
-                Just projected -> do
-                  case namedMapMemberByName projected "skip" of
-                    Right Nothing -> pure ()
-                    _ -> assertFailure "a filtered member should be absent"
-                  case namedMapMemberByName projected "keep" of
-                    Right (Just member) -> assertEqual "selected member" "20"
-                      (renderInterpretedValue (namedMemberValue member))
-                    _ -> assertFailure "the retained member should be available"
-                  case namedMapMemberByName projected "fail" of
-                    Left failure -> assertEqual "checked row failure"
-                      (UnknownIdentifier "missingRow") failure
-                    _ -> assertFailure "a failing member should report its cause"
+          Right value -> case namedMapViewForValue value of
+            Nothing -> assertFailure "the generic projection lost its names"
+            Just projected -> do
+              case namedMapMemberByName projected "skip" of
+                Right Nothing -> pure ()
+                _ -> assertFailure "a filtered member should be absent"
+              case namedMapMemberByName projected "keep" of
+                Right (Just member) -> assertEqual "selected member" "20"
+                  (renderInterpretedValue (namedMemberValue member))
+                _ -> assertFailure "the retained member should be available"
+              case namedMapMemberByName projected "fail" of
+                Left failure -> assertEqual "checked row failure"
+                  (UnknownIdentifier "missingRow") failure
+                _ -> assertFailure "a failing member should report its cause"
     , HUnit.testCase "unnamed generic rows preserve checked witness failures" $ do
         let rowFailure = UnknownIdentifier "unavailable_witness"
             witnessAt position = case naturalAtOrdinal position of
@@ -946,7 +945,7 @@ nestedGenericConstructionTests =
             assertEqual "the second source ordinal retains its error" rowFailure failure
           _ -> assertFailure "ordinal projection did not distinguish filtered, failing, and absent rows"
     , HUnit.testCase "a named generic row can retain a callable" $ do
-        bound <- evaluate (AST.ValuedNaturalRange 1 1)
+        bound <- either (fail . show) pure (valuedNaturalRangeValue 1 1)
         let member = NamedMember "callback" (naturalValue 1)
             at position = Right (if position == finiteOrdinal 0 then Just member else Nothing)
             named key = Right (if key == "callback" then Just member else Nothing)
@@ -978,7 +977,7 @@ nestedGenericConstructionTests =
               (AST.AtlasMap []) (AST.DependentArgument visible (Just reference))
             callable = instantiateWith (identifier "rows") filterBody
             selected = AST.MapAccess callable (AST.EllipsisNatural 1)
-        bound <- evaluate (AST.ValuedNaturalRange 1 2)
+        bound <- either (fail . show) pure (valuedNaturalRangeValue 1 2)
         let source = withNamedMapView (namedMapView (finiteOrdinal 2) memberAt memberNamed) bound
             evaluateWithRows = either (fail . show) pure . evaluateClosedWithDeclarations
               [evaluatedDependentDeclaration "rows" source]
@@ -1016,7 +1015,15 @@ nestedGenericConstructionTests =
       }
     reference = identifier "entry"
     missing = identifier "missingRow"
-    instantiate = instantiateWith (AST.ValuedNaturalRange 1 3)
+    range13Value = either (fail . show) pure (valuedNaturalRangeValue 1 3)
+    rangeBindings =
+      [ evaluatedDependentDeclaration "range_1_3"
+          (either (error . show) id (valuedNaturalRangeValue 1 3))
+      , evaluatedDependentDeclaration "range_2_3"
+          (either (error . show) id (valuedNaturalRangeValue 2 3))
+      ]
+    evaluateWithRanges = evaluateClosedWithDeclarations rangeBindings
+    instantiate = instantiateWith (identifier "range_1_3")
     instantiateWith = instantiateGeneric AST.GenericProduct
     instantiateGeneric polarity input body = AST.FunctionApplication outer input
       where
@@ -1038,9 +1045,9 @@ nestedGenericConstructionTests =
           , AST.genericArgumentOptional = True
           , AST.genericArgumentBound = bound
           }) AST.AnyType
-    evaluate = either (fail . show) pure . evaluateClosedExpression
+    evaluate = either (fail . show) pure . evaluateWithRanges
     assertValue expected expression =
-      case evaluateClosedExpression expression of
+      case evaluateWithRanges expression of
         Left failure -> assertFailure (show failure)
         Right value -> assertEqual "selected result" expected (renderInterpretedValue value)
 
@@ -1144,7 +1151,7 @@ genericDomainOwnershipTests =
           Left failure -> assertFailure (show failure)
           Right value -> assertFailure (renderInterpretedValue value)
     , HUnit.testCase "mixed generic projection preserves dependent witness protection" $ do
-        bounds <- either (fail . show) pure (evaluateClosedExpression (AST.ValuedNaturalRange 1 3))
+        bounds <- either (fail . show) pure (valuedNaturalRangeValue 1 3)
         let members = zipWith NamedMember ["first", "second", "third"] (map naturalValue [1, 2, 3])
             order = finiteOrdinal 3
             memberAt position = naturalAtOrdinal position >>= \index -> lookup index (zip [0 ..] members)

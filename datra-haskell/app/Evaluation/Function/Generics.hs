@@ -117,7 +117,9 @@ validateGenericFunctionType evaluate generics domain codomain = do
           else pure ()
       DependentFunctionTypeIdentifier expressionValue -> do
         identifier <- evaluate expressionValue
-        compareNames binder expressionValue (identifierNameImage identifier)
+        case identifierNameImage identifier of
+          Nothing -> collision binder expressionValue Nothing
+          Just image -> compareNames binder expressionValue image
 
     compareNames binder provider other =
       case decideStringImageOverlap (genericNameImage (genericBinderNames binder)) other of

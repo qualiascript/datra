@@ -16,17 +16,7 @@ module DatraLanguage.AST.Syntax
   , (<..>)
   , (..+)
   , (..-)
-  , fromTo
-  , fromUpwards
-  , withinTo
-  , withinUpwards
   , naturalType
-  , integerFromTo
-  , integerFromUpwards
-  , integerFromDownwards
-  , integerWithinTo
-  , integerWithinUpwards
-  , integerWithinDownwards
   , integerType
   , boolean
   , booleanType
@@ -124,38 +114,8 @@ infixl 5 ..+, ..-
 (..-) :: Expression -> Expression
 (..-) = SuperEllipsisRangeMinus
 
-fromTo :: Natural -> Natural -> Expression
-fromTo = NaturalRange
-
-fromUpwards :: Natural -> Expression
-fromUpwards = NaturalRangeUpwards
-
-withinTo :: Natural -> Natural -> Expression
-withinTo = ValuedNaturalRange
-
-withinUpwards :: Natural -> Expression
-withinUpwards = ValuedNaturalRangeUpwards
-
 naturalType :: Expression
 naturalType = NaturalType
-
-integerFromTo :: Integer -> Integer -> Expression
-integerFromTo = IntegerRange
-
-integerFromUpwards :: Integer -> Expression
-integerFromUpwards = IntegerRangeUpwards
-
-integerFromDownwards :: Integer -> Expression
-integerFromDownwards = IntegerRangeDownwards
-
-integerWithinTo :: Integer -> Integer -> Expression
-integerWithinTo = ValuedIntegerRange
-
-integerWithinUpwards :: Integer -> Expression
-integerWithinUpwards = ValuedIntegerRangeUpwards
-
-integerWithinDownwards :: Integer -> Expression
-integerWithinDownwards = ValuedIntegerRangeDownwards
 
 integerType :: Expression
 integerType = IntegerType

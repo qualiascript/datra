@@ -145,13 +145,13 @@ standardLibraryTests =
             "5"
         , programCase "recursive let aliases to syntax bodies are discovered"
             ( "answer := choose (false; 1; 2)\n"
-                <> "let choose := datra.if_body\n"
+                <> "let choose := Datra.if_body\n"
                 <> "yield answer"
             )
             "2"
         , programCase "direct begin rewrites its result in the block scope"
             ( "yield 'begin ((\n"
-                <> "  `apply %_Expr` := (_Expr -> _Expr) datra.fun_body\n"
+                <> "  `apply %(Datra.Expr)` := (Datra.Expr -> Datra.Expr) Datra.fun_body\n"
                 <> "); apply 7)"
             )
             "7"
@@ -239,7 +239,7 @@ standardLibraryTests =
               )
             , ("yield 'from (2;5)", "from 2 to 5")
             , ("yield 'from (2;$up)", "from 2 up")
-            , ( "body := datra.add\n"
+            , ( "body := Datra.add\n"
                   <> "f := ({a? : Int; b? : Int} -> Int) body\n"
                   <> "yield f (b:5;6)"
               , "11"
@@ -458,12 +458,12 @@ standardLibraryTests =
             , "(Nat; Str) of Any"
             , "(begin yield (Nat -> Nat)) of Any"
             , "(Nat -> Nat) of Any"
-            , "datra.Expr of Any"
-            , "datra.DependentArgument of Any"
-            , "datra.DependentDeclaration of Any"
-            , "datra.Block of Any"
-            , "datra.FunctionBody of Any"
-            , "(Nat; datra.Expr) of Any"
+            , "Datra.Expr of Any"
+            , "Datra.Argument of Any"
+            , "Datra.DeclarationExpression of Any"
+            , "Datra.Block of Any"
+            , "Datra.FunctionBody of Any"
+            , "(Nat; Datra.Expr) of Any"
             , "(5 ~> Any) = 5"
             , "(value : Any := 5) of (value : Any)"
             , "$Nothing = (Nothing : ())"
@@ -484,7 +484,7 @@ standardLibraryTests =
             , "(from 2 to 5 ~> NatValRange) of IntValRange"
             , "(from (-5) to Infinity ~> IntValRange) of IntValRange"
             , "(range 2 to 5 ~> NatRange) of IntRange"
-            , "not (datra.Block of datra.Expr)"
+            , "not (Datra.Block of Datra.Expr)"
             ]
         ]
     , testGroup "dependent List"
@@ -798,9 +798,9 @@ declaredPatternTests =
     , programCase "syntax pattern call"
         (declaration <> "yield step (1+1) next") "3"
     , programCase "an application spine is one syntax boundary"
-        ( "`prefix %_Expr` := ({value?:Any} -> Any)"
+        ( "`prefix %(Datra.Expr)` := ({value?:Any} -> Any)"
             <> " do yield value\n"
-            <> "`%_Expr otherwise %_Expr` := "
+            <> "`%(Datra.Expr) otherwise %(Datra.Expr)` := "
             <> "({left?:Any; right?:Any} -> Any) do yield right\n"
             <> "yield prefix 1 otherwise 2"
         )

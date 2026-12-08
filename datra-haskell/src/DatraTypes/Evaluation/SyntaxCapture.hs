@@ -3,6 +3,7 @@ module Evaluation.SyntaxCapture
   ( SyntaxCaptureDecision (..)
   , prepareSyntaxCapture
   , captureSyntaxExpression
+  , isDeclarationExpressionTarget
   ) where
 
 import Control.Applicative ((<|>))
@@ -106,9 +107,6 @@ captureSyntaxCategory category captured = case category of
   FunctionBodyAST -> case captured of
     FunctionBody {} -> Just captured
     _ -> Nothing
-  DeclarationAST
-    | dependentDeclarationCandidate captured -> Just captured
-    | otherwise -> Nothing
   DependentArgumentAST -> dependentArgument captured
   IdentifierExpressionAST -> case captured of
     IdentifierReference {} -> Just captured
@@ -121,6 +119,18 @@ captureSyntaxCategory category captured = case category of
       DependentArgument {} -> Just value
       OptionalType inner -> OptionalType <$> dependentArgument inner
       _ -> Nothing
+
+-- | Test whether a capture target (after stripping outer identifier and
+-- optional wrappers) is @Datra.DeclarationExpression@.
+isDeclarationExpressionTarget :: InterpretedValue -> Bool
+isDeclarationExpressionTarget target =
+  case optionalUnderlying normalized of
+    Just inner -> isDeclarationExpressionTarget inner
+    Nothing -> case interpretedForm normalized of
+      DeclarationExpressionTypeForm -> True
+      _ -> False
+  where
+    normalized = syntaxCategoryTarget target
 
 captureSyntaxList
   :: InterpretedValue

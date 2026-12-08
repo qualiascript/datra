@@ -126,26 +126,6 @@ sourceExpression context expression =
     Range left right -> binary 9 (op AST.RangeOperator) left right
     RangePlus operand -> source 11 operand <> op AST.RangePlusOperator
     RangeMinus operand -> source 11 operand <> op AST.RangeMinusOperator
-    InclusiveNaturalRange start end ->
-      bounded Reserved.RangeSymbol start end
-    InclusiveNaturalRangeUpwards start ->
-      open Reserved.RangeSymbol start Reserved.UpwardsWord
-    InclusiveValuedNaturalRange start end ->
-      bounded Reserved.FromSymbol start end
-    InclusiveValuedNaturalRangeUpwards start ->
-      open Reserved.FromSymbol start Reserved.UpwardsWord
-    InclusiveIntegerRange start end ->
-      bounded Reserved.RangeSymbol start end
-    InclusiveIntegerRangeUpwards start ->
-      open Reserved.RangeSymbol start Reserved.UpwardsWord
-    InclusiveIntegerRangeDownwards start ->
-      open Reserved.RangeSymbol start Reserved.DownwardsWord
-    InclusiveValuedIntegerRange start end ->
-      bounded Reserved.FromSymbol start end
-    InclusiveValuedIntegerRangeUpwards start ->
-      open Reserved.FromSymbol start Reserved.UpwardsWord
-    InclusiveValuedIntegerRangeDownwards start ->
-      open Reserved.FromSymbol start Reserved.DownwardsWord
     StringTemplateValue parts -> renderStringTemplate
       (source 0) stringLiteral compactStringInterpolation
       (NonEmpty.toList parts)
@@ -201,13 +181,6 @@ sourceExpression context expression =
       _ -> Nothing
     functionTypeOutput output@FunctionTypeValue {} = source 11 output
     functionTypeOutput output = source 12 output
-    bounded keyword start end =
-      reservedSymbol keyword <> sourceSpace <> show start
-        <> sourceSpace <> reservedWord Reserved.ToWord
-        <> sourceSpace <> show end
-    open keyword start direction =
-      reservedSymbol keyword <> sourceSpace <> show start
-        <> sourceSpace <> reservedWord direction
     binderName name optional =
       renderIdentifierString name <>
         if optional then op AST.OptionalOperator else ""
@@ -247,10 +220,10 @@ sourceExpression context expression =
                ]
         )
     sourceDeclaration declaration =
-        source 0 (identifierHeadValue
-            (dependentDeclarationHead declaration))
+        declarationHeadSource (dependentDeclarationHead declaration)
           <> spaced AST.AssignmentOperator
           <> assignedValue (dependentDeclarationImplementation declaration)
+    declarationHeadSource (IdentifierExpressionBody body) = scopeSelectorSource body
     argumentMembers = intercalate (spaced AST.SequentialOperator) . map (source 0)
 
     op = sourceOperatorSpelling

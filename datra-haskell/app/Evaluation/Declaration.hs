@@ -181,9 +181,7 @@ captureDeclarationArgument callable argument
   | otherwise = Nothing
   where
     acceptsDeclaration value = any
-      (\fn -> case prepareSyntaxCapture (functionDomain fn) argument of
-        SyntaxCaptureAccepted _ -> True
-        _ -> False)
+      (isDeclarationExpressionTarget . functionDomain)
       (functionAlternatives (unwrapCallable value))
     unwrapCallable value = case dependentDeclarationBranchApplication value of
       Just (ApplyInterpretedDeclarationBranch inner) -> inner
@@ -433,6 +431,8 @@ skeletonImage parts = StringImage
   (pure <$> exactName)
   (concat (leadingLiterals segments))
   (concat (reverse (leadingLiterals (reverse segments))))
+  [literal | Right literal <- segments, not (null literal)]
+  Nothing
   select
   where
     segments = map declarationNameSegment parts
@@ -650,12 +650,6 @@ invokeSelectedDeclarationApplication evaluate identity resolving caller interpre
                 ]
           apply branch syntaxBindings (map snd semanticArguments)
     _ -> apply prepared [] captures
-  where
-    isDeclarationExpressionTarget target = case stripOuterIdentifierType target of
-      Right inner -> isDeclarationExpressionTarget inner
-      Left _ -> case optionalUnderlying target of
-        Just inner -> isDeclarationExpressionTarget inner
-        Nothing -> interpretedDatraType target == interpretedDatraType declarationExpressionTypeValue
 
 evaluateSelectedDeclarationBranch
   :: DeclarationInterpreter

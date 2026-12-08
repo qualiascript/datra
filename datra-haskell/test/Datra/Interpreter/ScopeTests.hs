@@ -36,6 +36,7 @@ import DatraTypes
   , decideClosedPublicResultContract
   , decideValueSubfederation
   , identifierUnderlyingValue
+  , interpretedFunction
   , interpretedSemanticResult
   , interpretedScopeProtection
   , interpretedInteger
@@ -56,6 +57,8 @@ import DatraTypes
   , rootEvaluationIdentity
   , moduleEvaluationIdentity
   , childEvaluationIdentity
+  , valuedNaturalRangeUpwardsValue
+  , valuedNaturalRangeValue
   )
 import DatraTypes.Evaluation
   ( BlockExecutionResult (..)
@@ -117,7 +120,9 @@ import DatraTypes.Scope
   ( DeclarationLayerIdentity (ContextualDeclarationLayer)
   , DeclarationGroup (..)
   , OpenedDeclarationProvider (..)
+  , Scope (scopeDependentDeclarationLayers)
   , declarationGroupMembers
+  , dependentDeclarationLayerMembers
   , DependentDeclarationBinding (..)
   , DependentDeclarationImplementation (..)
   , scopedDeclarationBinding
@@ -151,9 +156,18 @@ scopeTests =
                 <> "(_this 1).middle)"
             )
             "(30; 20)"
-        , programCase "this has the exact available valued-natural domain"
-            "yield begin marker := 1; yield _this"
-            "(from 0 to 0 -> datra.Any)"
+        , testCase "this has the exact available valued-natural domain" $ do
+            expectedDomain <- either (fail . show) pure (valuedNaturalRangeValue 0 0)
+            value <- either (fail . show) pure
+              (executeScopeLayers [[binding [] "marker" (EllipsisNatural 1)]]
+                (identifier "_this"))
+            case interpretedFunction value of
+              Nothing -> assertFailure "expected _this to evaluate to a function"
+              Just fn -> do
+                assertBool "exact valued-natural domain"
+                  (valuesProveEqual (functionDomain fn) expectedDomain)
+                assertBool "codomain is Any"
+                  (valuesProveEqual (functionCodomain fn) anyTypeValue)
         , programCase "it skips scopes which introduce no it binding"
             ( "outer := (Nat -> Nat do\n"
                 <> " inner := (Nat -> Nat do "
@@ -162,13 +176,25 @@ scopeTests =
                 <> "yield outer 7"
             )
             "7"
-        , programCase "it has the exact available valued-natural domain"
-            ( "outer := (Nat -> Any do\n"
-                <> " inner := (Nat -> Any do yield _it)\n"
-                <> " yield inner 9)\n"
-                <> "yield outer 7"
-            )
-            "(from 0 to 1 -> datra.Any)"
+        , testCase "it has the exact available valued-natural domain" $ do
+            expectedDomain <- either (fail . show) pure (valuedNaturalRangeValue 0 1)
+            let inner = FunctionApplication
+                  (FunctionTypeExpression NaturalType AnyType)
+                  (FunctionBody [] (identifier "_it"))
+                outer = FunctionApplication
+                  (FunctionTypeExpression NaturalType AnyType)
+                  (FunctionBody [binding [] "inner" inner]
+                    (FunctionApplication (identifier "inner") (EllipsisNatural 9)))
+            value <- either (fail . show) pure
+              (executeScopeLayers [[binding [] "outer" outer]]
+                (FunctionApplication (identifier "outer") (EllipsisNatural 7)))
+            case interpretedFunction value of
+              Nothing -> assertFailure "expected _it to evaluate to a function"
+              Just fn -> do
+                assertBool "exact valued-natural domain"
+                  (valuesProveEqual (functionDomain fn) expectedDomain)
+                assertBool "codomain is Any"
+                  (valuesProveEqual (functionCodomain fn) anyTypeValue)
         , programCase "closure-local _inner_this cannot collide with source"
             ( "yield begin _inner_this := 23; value := 4; "
                 <> "yield this.value"
@@ -764,28 +790,31 @@ declarationAdmissionTests = testGroup "block name admission"
       expectOverlap (Just "item 2")
         [ template (identifier "domain")
         , literal
-        , binding [DeclarationLet] "domain" (ValuedNaturalRange 0 4)
+        , binding [DeclarationLet] "domain" (identifier "range_0_4")
         ]
   , testCase "declaration alternatives are admitted even when never selected" $
       expectOverlap (Just "item 2")
-        [(template (ValuedNaturalRangeUpwards 0))
+        [(template (identifier "range_0_up"))
           { dependentDeclarationHead = IdentifierExpressionBody
-              (EitherType (AsciiStringLiteral "item 2") (headBody (ValuedNaturalRangeUpwards 0)))
+              (EitherType (AsciiStringLiteral "item 2") (headBody (identifier "range_0_up")))
           }]
   , testCase "undecided disjointness uses the shared overlap failure" $
       expectOverlap Nothing
-        [template (ValuedNaturalRangeUpwards 0), template (ValuedNaturalRangeUpwards 10)]
-  , closedScopeIntegerCase
-      "same-shaped heads with disjoint finite images are admitted"
-      [[template (ValuedNaturalRange 0 4), template (ValuedNaturalRange 8 12)]]
-      (EllipsisNatural 3)
-      3
+        [template (identifier "range_0_up"), template (identifier "range_10_up")]
+  , testCase "same-shaped heads with disjoint finite images are admitted" $ do
+      scope <- rangeScope
+      case executeScopeLayersIn scope
+          [[template (identifier "range_0_4"), template (identifier "range_8_12")]]
+          (EllipsisNatural 3) of
+        Left failure -> assertFailure ("unexpected failure: " <> show failure)
+        Right value -> assertEqual "integer value" (Just 3) (interpretedInteger value)
   , testCase "an admitted family stops after a retained inverse proves the name" $ do
-      let first = template (ValuedNaturalRange 0 4)
-          second = template (ValuedNaturalRange 8 12)
+      scope <- rangeScope
+      let first = template (identifier "range_0_4")
+          second = template (identifier "range_8_12")
           key = "item 2"
       group <- either (fail . show) pure
-        (executeScopeLayers [[first, second]] (identifier "this") >>= dependentDeclarationsForValue)
+        (executeScopeLayersIn scope [[first, second]] (identifier "this") >>= dependentDeclarationsForValue)
       case group of
         AdmittedDeclarations [(owner, _), _] -> do
           let observe scoped admitted
@@ -802,13 +831,14 @@ declarationAdmissionTests = testGroup "block name admission"
             Right _ -> assertFailure "an unchecked group had admission evidence"
         _ -> assertFailure "the completed block did not retain its admitted declarations"
   , testCase "declaration projections share the admitted branch preparation" $ do
-      let first = (template (ValuedNaturalRange 0 4))
+      scope <- rangeScope
+      let first = (template (identifier "range_0_4"))
             { dependentDeclarationModifierApplications = [DeclarationRule] }
-          second = template (ValuedNaturalRange 8 12)
+          second = template (identifier "range_8_12")
           rejectPreparation _ _ _ _ _ = Left (UnknownIdentifier "recompiled_capture_schema")
           project = dependentDeclarationProjections rejectPreparation []
       group <- either (fail . show) pure
-        (executeScopeLayers [[first, second]] (identifier "this") >>= dependentDeclarationsForValue)
+        (executeScopeLayersIn scope [[first, second]] (identifier "this") >>= dependentDeclarationsForValue)
       case group of
         AdmittedDeclarations [(owner, evidence), _] -> do
           let admitted = project owner (Just evidence)
@@ -849,7 +879,7 @@ declarationAdmissionTests = testGroup "block name admission"
           scope = extendDependentDeclarations [host] (extendDependentDeclarations declarations rootScope)
           sourceName = "closure-name-proof"
       raw <- either (fail . show) pure (parseDatraRawLocatedWithSourceName sourceName
-        "datra@(begin yield itemx)")
+        "Datra@(begin yield itemx)")
       rewritten <- either (fail . show) pure
         (rewriteStandaloneSyntax syntaxEvaluator scope (locatedValue raw))
       decoded <- either (fail . show) pure
@@ -886,7 +916,7 @@ declarationAdmissionTests = testGroup "block name admission"
       let scope = extendDependentDeclarations [host] rootScope
           resource = "duplicate-head"
       raw <- either (fail . show) pure
-        (parseDatraRawLocatedWithSourceName resource "datra@(begin yield \"unused\")")
+        (parseDatraRawLocatedWithSourceName resource "Datra@(begin yield \"unused\")")
       rewritten <- either (fail . show) pure
         (rewriteStandaloneSyntax syntaxEvaluator scope (locatedValue raw))
       case rewritten of
@@ -900,6 +930,18 @@ declarationAdmissionTests = testGroup "block name admission"
         _ -> assertFailure "the block fixture did not produce a structural declaration application"
   ]
   where
+    rangeScope = do
+      r04 <- either (fail . show) pure (valuedNaturalRangeValue 0 4)
+      r812 <- either (fail . show) pure (valuedNaturalRangeValue 8 12)
+      r0Up <- either (fail . show) pure (valuedNaturalRangeUpwardsValue 0)
+      r10Up <- either (fail . show) pure (valuedNaturalRangeUpwardsValue 10)
+      pure (extendDependentDeclarations
+        [ evaluatedDependentDeclaration "range_0_4" r04
+        , evaluatedDependentDeclaration "range_8_12" r812
+        , evaluatedDependentDeclaration "range_0_up" r0Up
+        , evaluatedDependentDeclaration "range_10_up" r10Up
+        ]
+        rootScope)
     literal = binding [] "item 2" missingBody
     fixedSuffix = binding [] "suffix" (AsciiStringLiteral "a")
     refutedTemplate = DependentDeclaration (IdentifierExpressionBody (StringTemplate
@@ -911,8 +953,9 @@ declarationAdmissionTests = testGroup "block name admission"
     headBody domain = StringTemplate (StringTemplateInterpolation (AsciiStringLiteral "item ") :|
       [StringTemplateInterpolation domain])
     template domain = DependentDeclaration (IdentifierExpressionBody (headBody domain)) [] missingBody
-    expectOverlap witness declarations = assertOverlap witness
-      (executeScopeLayers [declarations] (EllipsisNatural 3))
+    expectOverlap witness declarations = do
+      scope <- rangeScope
+      assertOverlap witness (executeScopeLayersIn scope [declarations] (EllipsisNatural 3))
     assertOverlap witness result =
       case result of
         Left (OverlappingNames overlap) -> do
@@ -1136,15 +1179,24 @@ executeScopeLayers
   :: [[DependentDeclaration Expression Expression]]
   -> Expression
   -> Either InterpretingError InterpretedValue
-executeScopeLayers layers expression = go rootScope layers
+executeScopeLayers = executeScopeLayersIn rootScope
+
+executeScopeLayersIn
+  :: Scope
+  -> [[DependentDeclaration Expression Expression]]
+  -> Expression
+  -> Either InterpretingError InterpretedValue
+executeScopeLayersIn initialScope layers expression = go initialScope layers
   where
+    closedInputs = concatMap dependentDeclarationLayerMembers
+      (scopeDependentDeclarationLayers initialScope)
     go scope [] = evaluateExpressionInScope scope expression
     go scope [declarations] = blockExecutionValue <$>
       executeExpressionBlock scope []
-        (EvaluatedExpressionBlock (makeExpressionBlock [] declarations expression) [] [])
+        (EvaluatedExpressionBlock (makeExpressionBlock [] declarations expression) closedInputs [])
     go scope (declarations : remaining) = do
       result <- executeExpressionBlock scope []
-        (EvaluatedExpressionBlock (makeExpressionBlock [] declarations (EllipsisNatural 0)) [] [])
+        (EvaluatedExpressionBlock (makeExpressionBlock [] declarations (EllipsisNatural 0)) closedInputs [])
       go (blockExecutionCompletedScope result) remaining
 
 scopeProtectionTests :: TestTree

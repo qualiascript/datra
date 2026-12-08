@@ -137,12 +137,12 @@ valInjectivityTests =
             (ref "outer 5")
             "outer 5"
         , blockRenderedCase "unused capture over singleton domain is proved injective"
-            [declTemplate [tLit "keep ", tCap "x" IntegerType, tLit " ", tCap "u" (ValuedNaturalRange 0 0)]
+            [declTemplate [tLit "keep ", tCap "x" IntegerType, tLit " ", tCap "u" (ref "range_0_0")]
               (ref "x")]
             (ref "keep 5 0")
             "keep 5 0"
         , blockRenderedCase "finite exhaustive fallback proves non-structural injective body"
-            [declTemplate [tLit "sq_pos ", tCap "x" (ValuedNaturalRange 0 3)]
+            [declTemplate [tLit "sq_pos ", tCap "x" (ref "range_0_3")]
               (Multiplication (ref "x") (ref "x"))]
             (ref "sq_pos 2")
             "sq_pos 2"
@@ -169,7 +169,7 @@ valInjectivityTests =
               _ -> False)
         , blockRenderedCase "singleton declaration domain rescues a non-injective function"
             [ declLit "const0" (fnUnary "x" IntegerType IntegerType (nat 0))
-            , declTemplate [tLit "only0 ", tCap "n" (ValuedNaturalRange 0 0)] (ref "const0")
+            , declTemplate [tLit "only0 ", tCap "n" (ref "range_0_0")] (ref "const0")
             ]
             (ref "only0 0")
             "only0 0"
@@ -183,7 +183,7 @@ valInjectivityTests =
                 (DeclarationValueCollision (Just ("fn_val 0", "fn_val 1")) _ _) -> True
               _ -> False)
         , blockRenderedCase "coalized function succeeds on singleton declaration domain"
-            [ declTemplate [tLit "fn_one ", tCap "x" (ValuedNaturalRange 0 0)]
+            [ declTemplate [tLit "fn_one ", tCap "x" (ref "range_0_0")]
                 (Coalization (fnUnary "y" IntegerType IntegerType (ref "y")))
             ]
             (ref "fn_one 0")
@@ -225,7 +225,7 @@ valInjectivityTests =
                 (DeclarationValueCollision (Just ("p0 0", "p0 1")) (Just "1") _) -> True
               _ -> False)
         , blockRenderedCase "multiplying singleton capture by 0 succeeds"
-            [declTemplate [tLit "z_one ", tCap "x" (ValuedNaturalRange 0 0)]
+            [declTemplate [tLit "z_one ", tCap "x" (ref "range_0_0")]
               (Multiplication (ref "x") (nat 0))]
             (ref "z_one 0")
             "z_one 0"
@@ -251,7 +251,7 @@ valInjectivityTests =
               NonInjectiveDeclaration (DeclarationInjectivityUndecidable _) -> True
               _ -> False)
         , blockErrorCase "finite non-injective x * x on (-2)..2 reports collision"
-            [declTemplate [tLit "sq_signed ", tCap "x" (ValuedIntegerRange (-2) 2)]
+            [declTemplate [tLit "sq_signed ", tCap "x" (ref "irange_m2_2")]
               (Multiplication (ref "x") (ref "x"))]
             (ref "sq_signed 2")
             (\case
@@ -264,8 +264,8 @@ valInjectivityTests =
             [ declHead
                 (IdentifierExpressionBody
                   (EitherType
-                    (tplExpr [tLit "pos ", tUnnamed (ValuedIntegerRangeUpwards 1)])
-                    (tplExpr [tLit "neg ", tUnnamed (ValuedIntegerRangeDownwards (-1))])))
+                    (tplExpr [tLit "pos ", tUnnamed (ref "irange_up_1")])
+                    (tplExpr [tLit "neg ", tUnnamed (ref "irange_down_m1")])))
                 (ref "it")
             ]
             (ref "pos 4")
@@ -274,8 +274,8 @@ valInjectivityTests =
             [ declHead
                 (IdentifierExpressionBody
                   (EitherType
-                    (tplExpr [tLit "low ", tUnnamed (ValuedNaturalRange 0 5)])
-                    (tplExpr [tLit "high ", tUnnamed (ValuedNaturalRange 3 8)])))
+                    (tplExpr [tLit "low ", tUnnamed (ref "range_0_5")])
+                    (tplExpr [tLit "high ", tUnnamed (ref "range_3_8")])))
                 (ref "it")
             ]
             (ref "low 1")
@@ -478,8 +478,8 @@ valInjectivityTests =
               [ declHead
                   (IdentifierExpressionBody
                     (EitherType
-                      (tplExpr [tLit "pos ", tUnnamed (ValuedIntegerRangeUpwards 1)])
-                      (tplExpr [tLit "neg ", tUnnamed (ValuedIntegerRangeDownwards (-1))])))
+                      (tplExpr [tLit "pos ", tUnnamed (ref "irange_up_1")])
+                      (tplExpr [tLit "neg ", tUnnamed (ref "irange_down_m1")])))
                   (ref "it")
               , declTemplate [tLit "span ", tCap "a" NaturalType, tLit " to ", tCap "b" NaturalType]
                   (SuperEllipsisRange (ref "a") (ref "b"))
@@ -613,6 +613,13 @@ fnUnary paramName dom cod body =
 stdlibFreeScope :: IO Scope
 stdlibFreeScope = do
   intType <- either (fail . show) pure integerTypeValue
+  range00 <- either (fail . show) pure (valuedNaturalRangeValue 0 0)
+  range03 <- either (fail . show) pure (valuedNaturalRangeValue 0 3)
+  range05 <- either (fail . show) pure (valuedNaturalRangeValue 0 5)
+  range38 <- either (fail . show) pure (valuedNaturalRangeValue 3 8)
+  irangeM22 <- either (fail . show) pure (valuedIntegerRangeValue (-2) 2)
+  irangeUp1 <- either (fail . show) pure (valuedIntegerRangeUpwardsValue 1)
+  irangeDownM1 <- either (fail . show) pure (valuedIntegerRangeDownwardsValue (-1))
   let posInf = withCanonicalValueName (SimpleIdentifierString "Infinity") (makeIntegerLimit PositiveInfinity)
       negInf = withCanonicalValueName (SimpleIdentifierString "-Infinity") (makeIntegerLimit NegativeInfinity)
   infs <- either (fail . show) pure (eitherValue posInf negInf)
@@ -621,6 +628,13 @@ stdlibFreeScope = do
   pure (extendDependentDeclarations
     [ evaluatedDependentDeclaration "IntLimit" intLimit
     , evaluatedDependentDeclaration "Infinity" posInf
+    , evaluatedDependentDeclaration "range_0_0" range00
+    , evaluatedDependentDeclaration "range_0_3" range03
+    , evaluatedDependentDeclaration "range_0_5" range05
+    , evaluatedDependentDeclaration "range_3_8" range38
+    , evaluatedDependentDeclaration "irange_m2_2" irangeM22
+    , evaluatedDependentDeclaration "irange_up_1" irangeUp1
+    , evaluatedDependentDeclaration "irange_down_m1" irangeDownM1
     ] rootScope)
 
 scopeInputs :: Scope -> [ScopedDependentDeclaration]

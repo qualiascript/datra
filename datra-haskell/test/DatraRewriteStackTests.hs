@@ -55,11 +55,13 @@ import DatraTypes
   , InterpretedValue
   , InterpretingError (..)
   , NameOverlap (..)
-  , SyntaxCategory (BlockAST, DeclarationAST)
+  , SyntaxCategory (BlockAST)
+  , ValuePresentation (DeclarationPresentation)
   , anyTypeValue
   , asciiStringValue
   , canonicalValueText
   , decideValueSubfederation
+  , declarationExpressionTypeValue
   , interpretedExpressionBlock
   , moduleEvaluationIdentity
   , namedAccessValue
@@ -69,6 +71,8 @@ import DatraTypes
   , optionalValue
   , simpleIdentifierTypeValue
   , syntaxCategoryTypeValue
+  , valuedNaturalRangeUpwardsValue
+  , valuedNaturalRangeValue
   )
 import DatraTypes.Evaluation (BlockExecutionResult (..))
 import DatraTypes.Module (ModuleImportMode (..), PreparedModules (..))
@@ -264,6 +268,12 @@ testTree =
             testWakePreservesIntermediateScopes
         , testCase "forward let declaration modifiers resolve in begin block capture"
             testForwardLetDeclarationModifierInBegin
+        , testCase "custom circumfix modifier invalid order reports written and canonical forms"
+            testCustomCircumfixModifierInvalidOrder
+        , testCase "modifier witness fallback reports modifier role lists"
+            testModifierWitnessFallbackDiagnostic
+        , testCase "whole-capture template does not steal local capture parameters"
+            testWholeCaptureDoesNotStealCaptureParameter
         ]
     ]
 
@@ -307,7 +317,7 @@ assertAstRoundTrip label renderedAst =
 
 testDeclarationOwnedRewriting :: IO ()
 testDeclarationOwnedRewriting = do
-  let expressionCapture = ref "_Expr"
+  let expressionCapture = ref "Expr"
       template =
         [ templateLiteral "left "
         , StringTemplateInterpolation expressionCapture
@@ -477,7 +487,16 @@ testRewriteRebasedLetPublication = do
 
 testRewriteAdmissionNameImages :: IO ()
 testRewriteAdmissionNameImages = do
-  let template domain = (valueRule "unused")
+  range04 <- either (fail . show) pure (valuedNaturalRangeValue 0 4)
+  range0Up <- either (fail . show) pure (valuedNaturalRangeUpwardsValue 0)
+  range10Up <- either (fail . show) pure (valuedNaturalRangeUpwardsValue 10)
+  let scope = extendDependentDeclarations
+        [ evaluatedDependentDeclaration "range_0_4" range04
+        , evaluatedDependentDeclaration "range_0_up" range0Up
+        , evaluatedDependentDeclaration "range_10_up" range10Up
+        ]
+        rootScope
+      template domain = (valueRule "unused")
         { dependentDeclarationHead = IdentifierExpressionBody (testStringTemplate
             [templateLiteral "item ", StringTemplateInterpolation domain])
         , dependentDeclarationImplementation = ref "missingTemplateBody"
@@ -486,28 +505,31 @@ testRewriteAdmissionNameImages = do
         { dependentDeclarationImplementation = ref "missingLiteralBody" }
       later = (valueRule "domain")
         { dependentDeclarationModifierApplications = [DeclarationLet]
-        , dependentDeclarationImplementation = ValuedNaturalRange 0 4
+        , dependentDeclarationImplementation = ref "range_0_4"
         }
-  assertRewriteOverlap (Just "item 2") (AtlasMap
+  assertRewriteOverlapInScope scope (Just "item 2") (AtlasMap
     (map DeclarationExpression [template (ref "domain"), literal, later]))
-  assertRewriteOverlap Nothing (AtlasMap (map DeclarationExpression
-    [template (ValuedNaturalRangeUpwards 0), template (ValuedNaturalRangeUpwards 10)]))
+  assertRewriteOverlapInScope scope Nothing (AtlasMap (map DeclarationExpression
+    [template (ref "range_0_up"), template (ref "range_10_up")]))
 
 testRewriteAdmissionBlockedPublication :: IO ()
 testRewriteAdmissionBlockedPublication = do
+  range04 <- either (fail . show) pure (valuedNaturalRangeValue 0 4)
   let declarationType = ref "declaration_type"
       missing = "missing_transform"
       requested = "item_domain"
       transform = "transform"
       scope = extendDependentDeclarations
-        [evaluatedDependentDeclaration "declaration_type" (syntaxCategoryTypeValue DeclarationAST)]
+        [ evaluatedDependentDeclaration "declaration_type" declarationExpressionTypeValue
+        , evaluatedDependentDeclaration "range_0_4" range04
+        ]
         rootScope
       rule resultType = DeclarationExpression ((valueRule transform)
         { dependentDeclarationImplementation = FunctionApplication
             (FunctionTypeExpression declarationType resultType) (ref missing) })
       attempt name = rawSyntaxCall transform
         (DeclarationExpression ((valueRule name)
-          { dependentDeclarationImplementation = ValuedNaturalRange 0 4 }))
+          { dependentDeclarationImplementation = ref "range_0_4" }))
       template = DeclarationExpression ((valueRule "template")
         { dependentDeclarationHead = IdentifierExpressionBody (testStringTemplate
             [templateLiteral "item ", StringTemplateInterpolation (ref requested)]) })
@@ -531,8 +553,11 @@ testRewriteAdmissionBlockedPublication = do
     [rule declarationType, template, attempt requested, literal]
 
 assertRewriteOverlap :: Maybe String -> Expression -> IO ()
-assertRewriteOverlap witness source =
-  case rewriteStandaloneSyntax syntaxEvaluator rootScope source of
+assertRewriteOverlap = assertRewriteOverlapInScope rootScope
+
+assertRewriteOverlapInScope :: Scope -> Maybe String -> Expression -> IO ()
+assertRewriteOverlapInScope scope witness source =
+  case rewriteStandaloneSyntax syntaxEvaluator scope source of
     Left (DeclarationAdmissionFailure (OverlappingNames overlap)) ->
       assertEqual "admission conflict witness" witness (nameOverlapWitness overlap)
     Left failure -> assertFailure ("unexpected rewrite failure: " <> show failure)
@@ -551,7 +576,7 @@ testRewriteCompleteFunctionDeclaration = do
   let helper = syntaxRule [] "helper"
       capture name = testStringTemplate
         [ templateLiteral (name <> " ")
-        , StringTemplateInterpolation (ref "_Expr")
+        , StringTemplateInterpolation (ref "Expr")
         ]
       declaration = DependentDeclaration
         { dependentDeclarationHead = IdentifierExpressionBody
@@ -701,7 +726,7 @@ testHeldQualifiedProvider = do
 testDeferredCaptureDoesNotAdvance :: IO ()
 testDeferredCaptureDoesNotAdvance = do
   let rule = deferredCaptureRule
-        "deferred_capture" ["_Expr", "unlock", "_Expr"]
+        "deferred_capture" ["Expr", "unlock", "Expr"]
       first = ref "first"
       waiting = ref "waiting"
       final = ref "final"
@@ -736,7 +761,7 @@ testDeferredCaptureDoesNotAdvance = do
 testCaptureWakePreservesCompletedPrefix :: IO ()
 testCaptureWakePreservesCompletedPrefix = do
   let rule = deferredCaptureRule
-        "prefix_capture" ["_Expr", "unlock"]
+        "prefix_capture" ["Expr", "unlock"]
       completed = ref "completed"
       waiting = ref "waiting"
       source = AtlasMap
@@ -816,14 +841,14 @@ testRewriteInvalidScopedSource = do
 
 testActualCaptureChildEffects :: IO ()
 testActualCaptureChildEffects = mapM_ assertTarget
-  ["_Block", "_Expr", "_Alias"]
+  ["Block", "Expr", "Alias"]
   where
     innerRule = syntaxRule [] "inside"
     captured = AtlasMap [DeclarationExpression innerRule]
     yielded = rawSyntaxCall "inside" (natural 1)
     assertTarget target = do
       let outerRule = captureContinuationRule
-            ("scope_" <> drop 1 target) target
+            ("scope_" <> target) target
           source = captureContinuationCall outerRule captured yielded
           expectedApplication = declaredSyntaxCallWithCaptures outerRule
             [ref "captured", ref "yielded"]
@@ -866,7 +891,7 @@ testActualCaptureChildEffects = mapM_ assertTarget
 
 testTemplateCaptureNameIsNotLexical :: IO ()
 testTemplateCaptureNameIsNotLexical = do
-  let outerRule = captureContinuationRule "template_local" "_Block"
+  let outerRule = captureContinuationRule "template_local" "Block"
       captured = AtlasMap []
       probe = ref "probe"
       source = captureContinuationCall outerRule captured probe
@@ -900,7 +925,7 @@ testTemplateCaptureNameIsNotLexical = do
 
 testNamedArgumentCaptureContinuation :: IO ()
 testNamedArgumentCaptureContinuation = do
-  let outerRule = captureContinuationRule "named_continuation" "_Expr"
+  let outerRule = captureContinuationRule "named_continuation" "Expr"
       captured = ref "named"
       probe = ref "probe"
       source = captureContinuationCall outerRule captured probe
@@ -1277,7 +1302,7 @@ testFinalChildDoesNotDemandNamedArguments = do
 testRejectedCandidateContinuationRollback :: IO ()
 testRejectedCandidateContinuationRollback = do
   let outerRule = captureContinuationRuleWithYieldTarget
-        "reject_continuation" "_Block" "_Reject"
+        "reject_continuation" "Block" "_Reject"
       innerRule = syntaxRule [] "inside"
       captured = AtlasMap [DeclarationExpression innerRule]
       rejectedCapture = ref "mismatch"
@@ -1313,9 +1338,9 @@ testAbsentOptionalCaptureContinuation = do
             (testStringTemplate
               [ templateLiteral (name <> " ")
               , StringTemplateInterpolation
-                  (AST.dependentArgumentType "_b" (OptionalType (ref "_Block")))
+                  (AST.dependentArgumentType "_b" (OptionalType (ref "Block")))
               , templateLiteral " yield "
-              , StringTemplateInterpolation (ref "_Expr")
+              , StringTemplateInterpolation (ref "Expr")
               ])
         , dependentDeclarationModifierApplications = []
         , dependentDeclarationImplementation = natural 0
@@ -1324,7 +1349,7 @@ testAbsentOptionalCaptureContinuation = do
       source = UnresolvedApplication [ref name, ref "yield", probe]
       expected = declaredSyntaxCallWithCaptures outerRule [AtlasMap [], probe]
       evaluate selected expressionValue
-        | expressionValue == OptionalType (ref "_Block") =
+        | expressionValue == OptionalType (ref "Block") =
             optionalValue (syntaxCategoryTypeValue BlockAST)
         | expressionValue == probe = case
             ( publishedLiteralDeclaration "_b" selected
@@ -1346,7 +1371,7 @@ testAbsentOptionalCaptureContinuation = do
 
 testMultilineCandidateWhitespace :: IO ()
 testMultilineCandidateWhitespace = do
-  let outerRule = captureContinuationRule "multiline_continuation" "_Expr"
+  let outerRule = captureContinuationRule "multiline_continuation" "Expr"
       first = AsciiStringLiteral "first\nsecond"
       yielded = natural 2
       source = UnresolvedApplication
@@ -1450,17 +1475,19 @@ testHostBlockCaptureSlots = do
 testForwardedCaptureLexicalSelection :: IO ()
 testForwardedCaptureLexicalSelection = do
   host <- expectRight datraDeclaration
+  range23 <- expectRight (valuedNaturalRangeValue 2 3)
   let provider = extendDependentDeclarations [host] rootScope
       carried = DeclarationExpression ((valueRule "forwarded")
         { dependentDeclarationImplementation = AsciiStringLiteral "retained" })
       capture = DependentDeclarationBinding
         (literalIdentifierExpression (SimpleIdentifierString "input")) []
         (BoundDeclarationSyntax provider carried)
-      captureScope = extendDependentDeclarations [capture] provider
+      captureScope = extendDependentDeclarations
+        [capture, evaluatedDependentDeclaration "range_2_3" range23] provider
       possibleShadow = (valueRule "unused")
         { dependentDeclarationHead = IdentifierExpressionBody (StringTemplate
             (StringTemplateInterpolation (AsciiStringLiteral "in") :|
-              [StringTemplateInterpolation (ValuedNaturalRange 2 3)])) }
+              [StringTemplateInterpolation (ref "range_2_3")])) }
       nonmatching = extendDependentDeclarations
         [sourceDependentDeclarationBinding possibleShadow] captureScope
       matching = extendDependentDeclarations
@@ -2318,6 +2345,53 @@ testForwardLetDeclarationModifierInBegin = do
   assertEqual "forward let declaration modifier resolves during both rewriting and begin evaluation"
     (Right "\"from_forward_mod\"") (canonicalValueText executed)
 
+testCustomCircumfixModifierInvalidOrder :: IO ()
+testCustomCircumfixModifierInvalidOrder = do
+  (_, result) <- rewriteHostFixture
+    [ "`wrap_mod %(DeclarationExpression) end_mod` := (DeclarationExpression -> DeclarationExpression) rule_body"
+    , "wrap_mod (let x := 7) end_mod"
+    ]
+    "this"
+  assertEqual "custom circumfix modifier invalid order reports written and canonical forms"
+    (Left
+      (InvalidDependentDeclarationModifiers
+        (Right (DeclarationPresentation (SimpleIdentifierString "wrap_mod let x := 7 end_mod")))
+        (Right (DeclarationPresentation (SimpleIdentifierString "let wrap_mod x := 7 end_mod")))))
+    result
+
+testModifierWitnessFallbackDiagnostic :: IO ()
+testModifierWitnessFallbackDiagnostic = do
+  (_, result) <- rewriteHostFixture
+    [ "rule `rule_wrap %(DeclarationExpression)` := (DeclarationExpression -> DeclarationExpression) rule_body"
+    , "rule_wrap (let x := 7)"
+    ]
+    "this"
+  assertEqual "modifier wrapper without 1-to-1 canonical witnesses falls back to role lists"
+    (Left
+      (InvalidDependentDeclarationModifiers
+        (Left [DeclarationRule, DeclarationLet])
+        (Left [DeclarationLet, DeclarationRule])))
+    result
+
+testWholeCaptureDoesNotStealCaptureParameter :: IO ()
+testWholeCaptureDoesNotStealCaptureParameter = do
+  (scope, rewrittenResult) <- rewriteHostFixture
+    [ "let Target := \"x\""
+    , "rule $\"%(Target)\" := \"stolen\""
+    , "rule `id %(x : Expr)` := x"
+    , "rule inside := id \"preserved\""
+    , "rule outside := x"
+    ]
+    "this"
+  rewritten <- either (fail . show) pure rewrittenResult
+  executed <- either (fail . show) pure (executeExpressionInScope scope rewritten)
+  assertEqual "local capture parameter shadows whole-capture template"
+    (Right "\"preserved\"")
+    (namedAccessValue executed "inside" >>= canonicalValueText)
+  assertEqual "outside the template body the whole-capture template still matches"
+    (Right "\"stolen\"")
+    (namedAccessValue executed "outside" >>= canonicalValueText)
+
 -- ---------------------------------------------------------------------------
 -- Shared rewrite stack test fixtures
 -- ---------------------------------------------------------------------------
@@ -2371,7 +2445,7 @@ captureContinuationRule
   -> String
   -> DependentDeclaration Expression Expression
 captureContinuationRule name target =
-  captureContinuationRuleWithYieldTarget name target "_Expr"
+  captureContinuationRuleWithYieldTarget name target "Expr"
 
 captureContinuationRuleWithYieldTarget
   :: String

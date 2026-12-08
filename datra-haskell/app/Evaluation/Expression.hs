@@ -276,20 +276,8 @@ evalWithDeclarationOwner owner identity scope resolving expressionValue =
       checkedUnary openPlusRangeValue lower
     SuperEllipsisRangeMinus upper ->
       checkedUnary openMinusRangeValue upper
-    NaturalRange origin target -> naturalRangeValue origin target
-    NaturalRangeUpwards origin -> naturalRangeUpwardsValue origin
-    ValuedNaturalRange origin target ->
-      withValuePresentation (ASTPresentation expressionValue)
-        <$> valuedNaturalRangeValue origin target
-    ValuedNaturalRangeUpwards origin -> valuedNaturalRangeUpwardsValue origin
     AnyType -> Right anyTypeValue
     NaturalType -> naturalTypeValue
-    IntegerRange origin target -> integerRangeValue origin target
-    IntegerRangeUpwards origin -> integerRangeUpwardsValue origin
-    IntegerRangeDownwards origin -> integerRangeDownwardsValue origin
-    ValuedIntegerRange origin target -> valuedIntegerRangeValue origin target
-    ValuedIntegerRangeUpwards origin -> valuedIntegerRangeUpwardsValue origin
-    ValuedIntegerRangeDownwards origin -> valuedIntegerRangeDownwardsValue origin
     IntegerType -> integerTypeValue
     BooleanLiteral value -> Right (booleanValue value)
     BooleanType -> booleanTypeValue

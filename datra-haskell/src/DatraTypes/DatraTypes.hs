@@ -14,6 +14,7 @@ module DatraTypes
   , closedExpressionBody
   , FunctionSource
   , makeFunctionSource
+  , contextualFunctionSource
   , applyFunctionSource
   , specifyFunctionSource
   , functionSourcePresentation
@@ -70,6 +71,7 @@ module DatraTypes
   , SyntaxCaptureDecision (..)
   , prepareSyntaxCapture
   , captureSyntaxExpression
+  , isDeclarationExpressionTarget
   , functionAlternatives
   , isFunctionFamily
   , anyTypeValue
@@ -435,6 +437,7 @@ import Evaluation.SyntaxCapture
   ( SyntaxCaptureDecision (..)
   , prepareSyntaxCapture
   , captureSyntaxExpression
+  , isDeclarationExpressionTarget
   )
 import Evaluation.Boolean
   ( booleanAndValues
@@ -557,6 +560,7 @@ import DatraTypes.FunctionSource
   ( FunctionSource
   , makeFunctionSource
   , parseNaturalFunctionSource
+  , contextualFunctionSource
   , applyFunctionSource
   , specifyFunctionSource
   , functionSourcePresentation

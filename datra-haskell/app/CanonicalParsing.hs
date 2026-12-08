@@ -121,7 +121,6 @@ astForm =
       , astSequence
       , ArgumentativeMap <$>
           (astCanonicalForm ArgumentativeMapForm *> many astExpression)
-      , astNaturalRangeExpression
       , astDependentArgument AST.AssignmentOperator (Just ())
       , astDependentArgument AST.DependentArgumentTypeOperator Nothing
       , astDeclarationForm
@@ -245,66 +244,6 @@ astSequence = do
   pure
     (MapSequence
       (firstExpression : secondExpression : remainingExpressions))
-
-data NaturalRangePrefix = RangePrefix | FromPrefix
-
-data NaturalRangeBounds
-  = NaturalRangeTo Integer Integer
-  | NaturalRangeFromUpwards Integer
-  | IntegerRangeFromDownwards Integer
-
-astNaturalRangeExpression :: Parser Expression
-astNaturalRangeExpression = do
-  prefix <- choice
-    [ RangePrefix <$ astReservedSymbol Reserved.RangeSymbol
-    , FromPrefix <$ astReservedSymbol Reserved.FromSymbol
-    ]
-  bounds <- astNaturalRangeBounds
-  pure (naturalRangeExpressionFor prefix bounds)
-
--- The shared @a to b@ / @a up@ grammar is intentionally reachable only
--- after a @range@ or @from@ prefix.
-astNaturalRangeBounds :: Parser NaturalRangeBounds
-astNaturalRangeBounds = do
-  origin <- astSignedInteger
-  choice
-    [ NaturalRangeTo origin
-        <$> (astReservedWord Reserved.ToWord *> astSignedInteger)
-    , NaturalRangeFromUpwards origin <$ astReservedWord Reserved.UpwardsWord
-    , IntegerRangeFromDownwards origin <$ astReservedWord Reserved.DownwardsWord
-    ]
-
-naturalRangeExpressionFor
-  :: NaturalRangePrefix
-  -> NaturalRangeBounds
-  -> Expression
-naturalRangeExpressionFor RangePrefix (NaturalRangeTo origin target) =
-  if origin >= 0 && target >= 0
-    then NaturalRange (fromInteger origin) (fromInteger target)
-    else IntegerRange origin target
-naturalRangeExpressionFor RangePrefix (NaturalRangeFromUpwards origin) =
-  if origin >= 0
-    then NaturalRangeUpwards (fromInteger origin)
-    else IntegerRangeUpwards origin
-naturalRangeExpressionFor RangePrefix (IntegerRangeFromDownwards origin) =
-  IntegerRangeDownwards origin
-naturalRangeExpressionFor FromPrefix (NaturalRangeTo origin target) =
-  if origin >= 0 && target >= 0
-    then ValuedNaturalRange (fromInteger origin) (fromInteger target)
-    else ValuedIntegerRange origin target
-naturalRangeExpressionFor FromPrefix (NaturalRangeFromUpwards origin) =
-  if origin >= 0
-    then ValuedNaturalRangeUpwards (fromInteger origin)
-    else ValuedIntegerRangeUpwards origin
-naturalRangeExpressionFor FromPrefix (IntegerRangeFromDownwards origin) =
-  ValuedIntegerRangeDownwards origin
-
-astSignedInteger :: Parser Integer
-astSignedInteger =
-  astLexeme
-    (try (sourceOperatorCharacter AST.MinusCharacterOperator *>
-      (negate <$> Lexer.decimal))
-      <|> Lexer.decimal)
 
 astRegisteredUnary :: Parser Expression
 astRegisteredUnary = do

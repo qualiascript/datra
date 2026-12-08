@@ -400,18 +400,8 @@ exprReferencesCaptures names = go
       SuperEllipsisRange left right -> go left || go right
       SuperEllipsisRangePlus inner -> go inner
       SuperEllipsisRangeMinus inner -> go inner
-      NaturalRange _ _ -> False
-      NaturalRangeUpwards _ -> False
-      ValuedNaturalRange _ _ -> False
-      ValuedNaturalRangeUpwards _ -> False
       AnyType -> False
       NaturalType -> False
-      IntegerRange _ _ -> False
-      IntegerRangeUpwards _ -> False
-      IntegerRangeDownwards _ -> False
-      ValuedIntegerRange _ _ -> False
-      ValuedIntegerRangeUpwards _ -> False
-      ValuedIntegerRangeDownwards _ -> False
       IntegerType -> False
       BooleanLiteral _ -> False
       BooleanType -> False
