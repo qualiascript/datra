@@ -486,7 +486,16 @@ testRewriteRebasedLetPublication = do
 
 testRewriteAdmissionNameImages :: IO ()
 testRewriteAdmissionNameImages = do
-  let template domain = (valueRule "unused")
+  range04 <- either (fail . show) pure (valuedNaturalRangeValue 0 4)
+  range0Up <- either (fail . show) pure (valuedNaturalRangeUpwardsValue 0)
+  range10Up <- either (fail . show) pure (valuedNaturalRangeUpwardsValue 10)
+  let scope = extendDependentDeclarations
+        [ evaluatedDependentDeclaration "range_0_4" range04
+        , evaluatedDependentDeclaration "range_0_up" range0Up
+        , evaluatedDependentDeclaration "range_10_up" range10Up
+        ]
+        rootScope
+      template domain = (valueRule "unused")
         { dependentDeclarationHead = IdentifierExpressionBody (testStringTemplate
             [templateLiteral "item ", StringTemplateInterpolation domain])
         , dependentDeclarationImplementation = ref "missingTemplateBody"
@@ -495,28 +504,31 @@ testRewriteAdmissionNameImages = do
         { dependentDeclarationImplementation = ref "missingLiteralBody" }
       later = (valueRule "domain")
         { dependentDeclarationModifierApplications = [DeclarationLet]
-        , dependentDeclarationImplementation = ValuedNaturalRange 0 4
+        , dependentDeclarationImplementation = ref "range_0_4"
         }
-  assertRewriteOverlap (Just "item 2") (AtlasMap
+  assertRewriteOverlapInScope scope (Just "item 2") (AtlasMap
     (map DeclarationExpression [template (ref "domain"), literal, later]))
-  assertRewriteOverlap Nothing (AtlasMap (map DeclarationExpression
-    [template (ValuedNaturalRangeUpwards 0), template (ValuedNaturalRangeUpwards 10)]))
+  assertRewriteOverlapInScope scope Nothing (AtlasMap (map DeclarationExpression
+    [template (ref "range_0_up"), template (ref "range_10_up")]))
 
 testRewriteAdmissionBlockedPublication :: IO ()
 testRewriteAdmissionBlockedPublication = do
+  range04 <- either (fail . show) pure (valuedNaturalRangeValue 0 4)
   let declarationType = ref "declaration_type"
       missing = "missing_transform"
       requested = "item_domain"
       transform = "transform"
       scope = extendDependentDeclarations
-        [evaluatedDependentDeclaration "declaration_type" (syntaxCategoryTypeValue DeclarationAST)]
+        [ evaluatedDependentDeclaration "declaration_type" (syntaxCategoryTypeValue DeclarationAST)
+        , evaluatedDependentDeclaration "range_0_4" range04
+        ]
         rootScope
       rule resultType = DeclarationExpression ((valueRule transform)
         { dependentDeclarationImplementation = FunctionApplication
             (FunctionTypeExpression declarationType resultType) (ref missing) })
       attempt name = rawSyntaxCall transform
         (DeclarationExpression ((valueRule name)
-          { dependentDeclarationImplementation = ValuedNaturalRange 0 4 }))
+          { dependentDeclarationImplementation = ref "range_0_4" }))
       template = DeclarationExpression ((valueRule "template")
         { dependentDeclarationHead = IdentifierExpressionBody (testStringTemplate
             [templateLiteral "item ", StringTemplateInterpolation (ref requested)]) })
@@ -540,8 +552,11 @@ testRewriteAdmissionBlockedPublication = do
     [rule declarationType, template, attempt requested, literal]
 
 assertRewriteOverlap :: Maybe String -> Expression -> IO ()
-assertRewriteOverlap witness source =
-  case rewriteStandaloneSyntax syntaxEvaluator rootScope source of
+assertRewriteOverlap = assertRewriteOverlapInScope rootScope
+
+assertRewriteOverlapInScope :: Scope -> Maybe String -> Expression -> IO ()
+assertRewriteOverlapInScope scope witness source =
+  case rewriteStandaloneSyntax syntaxEvaluator scope source of
     Left (DeclarationAdmissionFailure (OverlappingNames overlap)) ->
       assertEqual "admission conflict witness" witness (nameOverlapWitness overlap)
     Left failure -> assertFailure ("unexpected rewrite failure: " <> show failure)
@@ -1459,17 +1474,19 @@ testHostBlockCaptureSlots = do
 testForwardedCaptureLexicalSelection :: IO ()
 testForwardedCaptureLexicalSelection = do
   host <- expectRight datraDeclaration
+  range23 <- expectRight (valuedNaturalRangeValue 2 3)
   let provider = extendDependentDeclarations [host] rootScope
       carried = DeclarationExpression ((valueRule "forwarded")
         { dependentDeclarationImplementation = AsciiStringLiteral "retained" })
       capture = DependentDeclarationBinding
         (literalIdentifierExpression (SimpleIdentifierString "input")) []
         (BoundDeclarationSyntax provider carried)
-      captureScope = extendDependentDeclarations [capture] provider
+      captureScope = extendDependentDeclarations
+        [capture, evaluatedDependentDeclaration "range_2_3" range23] provider
       possibleShadow = (valueRule "unused")
         { dependentDeclarationHead = IdentifierExpressionBody (StringTemplate
             (StringTemplateInterpolation (AsciiStringLiteral "in") :|
-              [StringTemplateInterpolation (ValuedNaturalRange 2 3)])) }
+              [StringTemplateInterpolation (ref "range_2_3")])) }
       nonmatching = extendDependentDeclarations
         [sourceDependentDeclarationBinding possibleShadow] captureScope
       matching = extendDependentDeclarations
