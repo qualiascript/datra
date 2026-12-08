@@ -15,6 +15,7 @@ import DatraLanguage.AST
       , IdentifierReference
       , MapConcatenation
       , MapSequence
+      , NothingLiteral
       , OptionalType
       , StringTemplate
       , SyntaxBoundary
@@ -49,9 +50,13 @@ prepareSyntaxCapture
   -> SyntaxCaptureDecision
 prepareSyntaxCapture target captured =
   case optionalUnderlying normalized of
-    Just present -> case prepareSyntaxCapture present captured of
-      SyntaxCaptureRejected | AtlasMap [] <- captured -> SyntaxCaptureAccepted captured
-      result -> result
+    Just present -> case captured of
+      NothingLiteral -> case prepareSyntaxCapture present (AtlasMap []) of
+        NotSyntaxCapture -> NotSyntaxCapture
+        _ -> SyntaxCaptureAccepted (AtlasMap [])
+      _ -> case prepareSyntaxCapture present captured of
+        SyntaxCaptureRejected | AtlasMap [] <- captured -> SyntaxCaptureAccepted captured
+        result -> result
     Nothing -> case syntaxListElement normalized of
       Just element -> decision (captureSyntaxList element captured)
       Nothing -> case interpretedForm normalized of

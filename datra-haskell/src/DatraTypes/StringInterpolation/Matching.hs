@@ -8,6 +8,7 @@ module StringInterpolation.Matching
   , enumerateDeclarativeMatcherSelections
   ) where
 
+import Data.List (dropWhileEnd)
 import Data.Maybe (isJust)
 import DatraLanguage.Application
   ( MatchContinuation
@@ -97,22 +98,36 @@ literalExpressionCaptures (LiteralExpressionPattern parts) _ region =
       [ captures
       | Just suffix <- [consumeLiteral literal cursor]
       , captures <- match (Just literal) rest suffix
+      ] <>
+      [ omitted
+      | not (null rest)
+      , let trimmed = dropWhileEnd (== sourceSpaceCharacter) literal
+      , trimmed /= literal
+      , Just suffix <- [consumeLiteral trimmed cursor]
+      , cursorFinished suffix
+      , omitted <- matchTrailingOmitted rest
       ]
     match _ (LiteralExpressionPatternCapture kind : rest) cursor =
       capture kind rest cursor
     match preceding (LiteralExpressionPatternOptionalCapture kind : rest) cursor =
       capture kind rest cursor <>
-        [ MatchedCapture kind (AtlasMap []) OmittedCaptureExtent : captures
+        [ MatchedCapture kind NothingLiteral OmittedCaptureExtent : captures
         | captures <- match preceding (shareGap preceding rest) cursor
         ]
+    matchTrailingOmitted [] = [[]]
+    matchTrailingOmitted (LiteralExpressionPatternOptionalCapture kind : rest) =
+      [ MatchedCapture kind NothingLiteral OmittedCaptureExtent : captures
+      | captures <- matchTrailingOmitted rest
+      ]
+    matchTrailingOmitted _ = []
     capture kind rest cursor =
       [ MatchedCapture kind captured extent : captures
       | end <- ends rest cursor
       , Just (captured, extent) <- [captureRegion region cursor end]
       , captures <- match Nothing rest end
       ]
-    -- Preserve the shared literal gap while the omitted slot contributes an
-    -- empty operand to the ordinary capture schema.
+    -- Preserve the shared literal gap while the omitted slot contributes
+    -- NothingLiteral to the capture preparation boundary.
     shareGap (Just left) (LiteralExpressionPatternLiteral right : rest)
       | joinLiteralSegments left right /= left <> right =
           LiteralExpressionPatternLiteral (dropWhile (== sourceSpaceCharacter) right) : rest

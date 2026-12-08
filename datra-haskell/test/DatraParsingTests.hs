@@ -6,8 +6,6 @@ module DatraParsingTests (main) where
 
 import Data.Char (chr, toUpper)
 import Data.Either (isLeft)
-import Data.IORef (IORef, atomicModifyIORef', newIORef, readIORef)
-import Data.List (find, isInfixOf, isPrefixOf)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
 import DatraLanguage.AST
@@ -17,7 +15,6 @@ import DatraLanguage.AST
   , GenericArgument (..)
   , GenericPolarity (..)
   , DeclarationBranchReference (..)
-  , DeclarationBranchProvider (..)
   , SimpleIdentifierString (SimpleIdentifierString)
   , StringTemplateInterpolation (..)
   , pattern FunctionType
@@ -26,7 +23,6 @@ import DatraLanguage.AST
   , dependentDeclarationIsLet
   , expressionChildren
   , literalIdentifierExpression
-  , literalIdentifierName
   , normalizeExpression
   , rewriteChildren
   , toOperatorExpression
@@ -56,28 +52,22 @@ import DatraLanguage.AST.Syntax
 import DatraLanguage.AST.Syntax qualified as AST
 import DatraLanguage.AST.Reserved qualified as Reserved
 import DatraLanguage.AST.Source (renderSourceExpression)
-import DatraLanguage.ContextualDeclaration
-  ( ContextualRole (ContextualIt, ContextualThis), contextualAccessAt )
 import DatraLanguage.ConcreteSyntax (sourceSpace)
 import DatraLanguage.Diagnostics
-  ( DatraError (datraErrorReason)
-  , Located (Located, locatedValue)
+  ( Located (Located, locatedValue)
   , SourcePosition (SourcePosition)
   , SourceSpan (SourceSpan)
   , withoutSourceSpan
   )
 import DatraLanguage.Diagnostics.Application
-  ( CandidateRejectionReport (..)
-  , LiteralTemplateParseFailure (..)
+  ( LiteralTemplateParseFailure (..)
   , ParseFailure (..)
-  , SyntaxRewriteFailure (..)
   )
 import DatraLanguage.Diagnostics.Localization
   ( Locale (English)
   , renderDatraError
   )
 import DatraLanguage.Identifier qualified as Identifier
-import DatraHost (datraDeclaration)
 import Interpreting.Source
   ( StandardLibraryVisibility
       (AllStandardLibrary, NoStandardLibrary)
@@ -100,69 +90,6 @@ import DatraTypes.FunctionType
   , functionTypeIdentifiers
   , prepareFunctionDomain
   )
-import DatraTypes
-  ( EvaluatedDependentDeclarationImplementation (..)
-  , EvaluatedExpressionBlock (..)
-  , InterpretedValue
-  , InterpretingError (..)
-  , NameOverlap (..)
-  , FunctionFailure (NoApplicableFunctionAlternative)
-  , SyntaxCategory (BlockAST, DeclarationAST)
-  , asciiStringValue
-  , anyTypeValue
-  , canonicalValueText
-  , interpretedExpressionBlock
-  , moduleEvaluationIdentity
-  , namedAccessValue
-  , naturalTypeValue
-  , naturalValue
-  , optionalValue
-  , simpleIdentifierTypeValue
-  , syntaxCategoryTypeValue
-  )
-import DatraTypes.Scope
-  ( Scope (scopeDependentDeclarationLayers)
-  , declarationGroupMembers
-  , dependentDeclarationLayerMembers
-  , ScopedDependentDeclaration
-  , DependentDeclarationBinding (..)
-  , DependentDeclarationImplementation (..)
-  , scopedDeclarationBinding
-  , scopedDeclarationOccurrence
-  )
-import Evaluation.Expression
-  ( dependentDeclarationFamilyValueForBindings
-  , evaluateExpressionInScope
-  , executeExpressionBlock
-  , executeExpressionInScope
-  , syntaxExpressionType
-  , syntaxEvaluator
-  )
-import Evaluation.Scope.Contextual (extendConstantContextualScope)
-import DatraTypes.Evaluation (BlockExecutionResult (..))
-import DatraTypes.Module (ModuleImportMode (..), PreparedModules (..))
-import DatraTypes.Module.Source (ModuleSource (..))
-import Evaluation.Declaration (DeclarationCapture (..))
-import Evaluation.Module (installPreparedModules, prepareModule)
-import Evaluation.Scope
-  ( dependentDeclarationSingletonName
-  , evaluatedDependentDeclaration
-  , extendDependentDeclarations
-  , reserveDeclarationOccurrences
-  , rootScope
-  , scopeDependentDeclarationBranches
-  , scopedDependentDeclarationBranchDeclaration
-  , sourceDependentDeclarationBinding
-  )
-import Evaluation.Scope.DependentDeclarations
-  ( dependentDeclarationsForValue )
-import SyntaxRewriting (SyntaxEvaluator (..), rewriteStandaloneSyntax)
-import SyntaxRewriting.Types
-  ( candidateContinuationScope
-  , completeCandidateContinuation
-  , initialCandidateContinuation
-  , rebaseCandidateContinuation
-  )
 import StringInterpolation
   ( DependentSlot (..)
   , DeclarativeCapture (..)
@@ -181,19 +108,12 @@ import StringInterpolation.Matching
   , enumerateDeclarativeMatcherSelections
   )
 import Numeric (showHex)
-import System.IO.Unsafe (unsafePerformIO)
 import Hedgehog qualified as H
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
 import Test.Tasty (TestTree, defaultMain, testGroup)
 import Test.Tasty.Hedgehog (testProperty)
 import Test.Tasty.HUnit (assertBool, assertEqual, assertFailure, testCase)
-
--- | Observe publication of an exact fixture declaration without evaluating it.
-publishedLiteralDeclaration :: String -> Scope -> Maybe ScopedDependentDeclaration
-publishedLiteralDeclaration name =
-  find ((== Just name) . dependentDeclarationSingletonName)
-    . concatMap dependentDeclarationLayerMembers . scopeDependentDeclarationLayers
 
 main :: IO ()
 main = defaultMain testTree

@@ -1262,7 +1262,9 @@ runRewriteStack operations initialEnvironment source =
           not (null (stackEnumerateCandidates operations singleDeclScope expr))
             || any (\(MissingDeclaration name) -> declarationAcceptsName name wakeScoped)
                  (heldMissingDeclarations held)
-      SuspendedWrap _ child -> subtreeMatchesWake wakeScoped singleDeclScope child
+      SuspendedWrap frame child ->
+        frameMatchesWake singleDeclScope frame
+          || subtreeMatchesWake wakeScoped singleDeclScope child
       SuspendedSequence _ _ _ _ _ slots ->
         any (treeMatches . seqSlotTree) slots
       SuspendedFunctionBody _ _ _ _ _ decls body ->
@@ -1272,6 +1274,11 @@ runRewriteStack operations initialEnvironment source =
       where
         treeMatches (SuspendedTree child) = subtreeMatchesWake wakeScoped singleDeclScope child
         treeMatches ReadyTree {} = False
+
+    frameMatchesWake singleDeclScope (CaptureFrame _ origExpr _ search _)
+      | RewritePhrase <- candidateSearchPurpose search =
+          not (null (stackEnumerateCandidates operations singleDeclScope origExpr))
+    frameMatchesWake _ _ = False
 
     heldMissingDeclarations (HeldCapturing _ _ missing _) = [missing]
     heldMissingDeclarations (HeldPrepared _ _ _ blockers _) = blockers
@@ -1289,6 +1296,14 @@ runRewriteStack operations initialEnvironment source =
               pure (Just (\frames nextOwner -> evalExpr newScope expr maybeOcc [] frames nextOwner, []))
           | otherwise ->
               pure (fmap (\act -> (act, [])) (tryWakeHeldCandidate wakeScoped newScope expr maybeOcc held))
+
+      SuspendedWrap frame@(CaptureFrame _ origExpr maybeOcc _ _) child
+        | frameMatchesWake singleDeclScope frame ->
+            pure (Just (\frames nextOwner -> evalExpr newScope origExpr maybeOcc [] frames nextOwner, []))
+        | otherwise -> do
+            (rebasedFrame, childScope) <- rebaseSingleFrame newScope frame
+            res <- tryWakeSubtree wakeScoped singleDeclScope childScope child
+            pure (fmap (\(act, innerFrames) -> (act, innerFrames <> [FrameSingle rebasedFrame])) res)
 
       SuspendedWrap frame child -> do
         (rebasedFrame, childScope) <- rebaseSingleFrame newScope frame

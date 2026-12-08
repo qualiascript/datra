@@ -63,6 +63,7 @@ import DatraTypes
   , interpretedExpressionBlock
   , moduleEvaluationIdentity
   , namedAccessValue
+  , specifyValues
   , naturalTypeValue
   , naturalValue
   , optionalValue
@@ -2014,7 +2015,7 @@ testMultilineForwardInfixCircumfixTemplateLet = do
   execSym <- runNested
     [ "rule a := \"left\""
     , "rule symResult := a @@ \"sym\""
-    , "let rule `%(x : Expr) @@ %(y : Expr)` := y"
+    , "let rule $\"%(x : Expr)@@ %(y : Expr)\" := y"
     ]
     "symResult"
   assertEqual "forward symbolic operator template wakes earlier unresolved syntax literal"
@@ -2046,9 +2047,11 @@ testForwardTemplateOptionalSpecSubfederation = do
     (namedAccessValue valOptName "optNameAbsent" >>= canonicalValueText)
 
   (scopeOptVal, resOptVal) <- rewriteHostFixture
-    [ "rule optValPresent := tag_opt_val \"one\""
-    , "rule optValAbsent := tag_opt_val ()"
-    , "let rule `tag_opt_val %(x : Tag?)` := \"ok_val\""
+    [ "rule optValPresent := wrap_opt \"one\" end"
+    , "rule optValAbsent := wrap_opt end"
+    , "rule namedPresent := tag_named (x : \"one\")"
+    , "let rule `wrap_opt %(_x : Tag?) end` := \"ok_val\""
+    , "let rule `tag_named %(x : Tag)` := x"
     , "let Tag := \"one\" | \"two\""
     ]
     "this"
@@ -2056,27 +2059,40 @@ testForwardTemplateOptionalSpecSubfederation = do
   valOptVal <- either (fail . show) pure (executeExpressionInScope scopeOptVal rewrittenOptVal)
   assertEqual "optional value accepts present value" (Right "\"ok_val\"")
     (namedAccessValue valOptVal "optValPresent" >>= canonicalValueText)
-  assertEqual "optional value accepts absent empty map" (Right "\"ok_val\"")
+  assertEqual "optional value accepts omitted absence as Nothing" (Right "\"ok_val\"")
     (namedAccessValue valOptVal "optValAbsent" >>= canonicalValueText)
+  assertEqual "public named capture accepts named argument" (Right "\"one\"")
+    (namedAccessValue valOptVal "namedPresent" >>= canonicalValueText)
 
   -- 2. Specification (~> and <~) with forward let target type.
   (scopeSpec, resSpec) <- rewriteHostFixture
-    [ "rule fwd := \"one\" ~> Tag"
-    , "rule rev := Tag <~ \"two\""
+    [ "rule fwd := (\"one\" ~> Tag)"
+    , "rule rev := (Tag <~ \"two\")"
     , "let Tag := \"one\" | \"two\""
     ]
     "this"
   rewrittenSpec <- either (fail . show) pure resSpec
   valSpec <- either (fail . show) pure (executeExpressionInScope scopeSpec rewrittenSpec)
-  assertEqual "forward specification ~> evaluates against forward let" (Right "\"one\"")
-    (namedAccessValue valSpec "fwd" >>= canonicalValueText)
-  assertEqual "reverse specification <~ evaluates against forward let" (Right "\"two\"")
-    (namedAccessValue valSpec "rev" >>= canonicalValueText)
+  fwdVal <- either (fail . show) pure (namedAccessValue valSpec "fwd")
+  revVal <- either (fail . show) pure (namedAccessValue valSpec "rev")
+  specTagVal <- either (fail . show) pure (namedAccessValue valSpec "Tag")
+  oneVal <- either (fail . show) pure (asciiStringValue "one")
+  twoVal <- either (fail . show) pure (asciiStringValue "two")
+  expectedFwd <- either (fail . show) pure (specifyValues oneVal specTagVal)
+  expectedRev <- either (fail . show) pure (specifyValues twoVal specTagVal)
+  assertEqual "forward specification ~> matches specifying \"one\" into forward let Tag"
+    (DecisionProved ()) (decideValueSubfederation fwdVal expectedFwd)
+  assertEqual "forward specification ~> stays inside forward let Tag"
+    (DecisionProved ()) (decideValueSubfederation fwdVal specTagVal)
+  assertEqual "reverse specification <~ matches specifying \"two\" into forward let Tag"
+    (DecisionProved ()) (decideValueSubfederation revVal expectedRev)
+  assertEqual "reverse specification <~ stays inside forward let Tag"
+    (DecisionProved ()) (decideValueSubfederation revVal specTagVal)
 
   -- 3. Subfederation against forward let union (accepted narrower value, rejected outsider).
   (scopeSub, resSub) <- rewriteHostFixture
     [ "rule subResult := only_tag \"one\""
-    , "let rule `only_tag %(x : Tag)` := x"
+    , "let rule `only_tag %(_x : Tag)` := _x"
     , "let Tag := \"one\" | \"two\""
     ]
     "this"
@@ -2088,7 +2104,7 @@ testForwardTemplateOptionalSpecSubfederation = do
     (DecisionProved ()) (decideValueSubfederation subVal tagVal)
   (_, resOutside) <- rewriteHostFixture
     [ "rule bad := only_tag \"three\""
-    , "let rule `only_tag %(x : Tag)` := x"
+    , "let rule `only_tag %(_x : Tag)` := _x"
     , "let Tag := \"one\" | \"two\""
     ]
     "bad"

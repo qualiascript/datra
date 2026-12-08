@@ -25,6 +25,7 @@ import DatraLanguage.Diagnostics.Application
   ( CandidateRejectionReason (..)
   , SyntaxRewriteFailure (..)
   )
+import DatraLanguage.Identifier (isPrivateIdentifier)
 import DatraTypes
   ( Decision (..)
   , DeclarationCanonicalWitness (..)
@@ -45,6 +46,7 @@ import DatraTypes
   , interpretedDeclarationExpression
   , interpretedValuePresentation
   , optionalUnderlying
+  , simpleIdentifierTypeValue
   , stripOuterIdentifierType
   , syntaxCategoryTypeValue
   , withValuePresentation
@@ -233,18 +235,27 @@ runStructuralCandidates evaluate sourceSpan environment source =
           | completedCaptureIsStructural capture = Right True
           | otherwise = case (completedCaptureActual capture, completedCaptureExpected capture) of
               (SemanticProved actualValue, Just expectedValue) ->
-                case decideValueSubfederation actualValue expectedValue of
+                let expectedType = expectedCaptureType capture expectedValue
+                in case decideValueSubfederation actualValue expectedType of
                   DecisionProved () -> Right True
                   DecisionRefuted -> Left
                     (rejectionDetails index captureSource
-                      (Just expectedValue) (Just actualValue) TypedHoleMismatch)
+                      (Just expectedType) (Just actualValue) TypedHoleMismatch)
                   DecisionUndecidable -> Right False
               (SemanticRefuted failure, expected) -> Left
-                ((rejectionDetails index captureSource expected Nothing TypedHoleMismatch)
+                ((rejectionDetails index captureSource
+                    (expectedCaptureType capture <$> expected) Nothing TypedHoleMismatch)
                   { candidateRejectionCauses = [failure] })
               _ -> Right False
           where
             captureSource = matchedCaptureExpression (completedCaptureDescriptor capture)
+
+        expectedCaptureType capture expectedValue =
+          case matchedCaptureDescriptor (completedCaptureDescriptor capture) of
+            TargetCapture (DependentSlot (Just (SimpleIdentifierString name)) _)
+              | not (isPrivateIdentifier name) ->
+                  simpleIdentifierTypeValue name expectedValue
+            _ -> expectedValue
 
         firstRefuted [] = Nothing
         firstRefuted (Left detailsValue : _) = Just detailsValue
