@@ -155,11 +155,7 @@ import Evaluation.Scope
   , sourceDependentDeclarationBinding
   )
 import Evaluation.Scope.DependentDeclarations
-  ( DeclarationPublication (..)
-  , dependentDeclarationsForValue
-  , predeclareDependentDeclarationLets
-  , publishDeclaration
-  )
+  ( dependentDeclarationsForValue )
 import SyntaxRewriting (SyntaxEvaluator (..), rewriteStandaloneSyntax)
 import SyntaxRewriting.Types
   ( candidateContinuationScope

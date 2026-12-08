@@ -3,9 +3,8 @@ module SyntaxRewriting.Stack
   , runRewriteStack
   ) where
 
-import Control.Monad (foldM)
 import Control.Monad.Trans.State.Strict (evalState, state)
-import Data.List (find, foldl')
+import Data.List (find)
 import DatraLanguage.AST
   ( DependentDeclaration (dependentDeclarationHead)
   , Expression (..)
@@ -51,8 +50,7 @@ import Evaluation.Scope.DependentDeclarations
   , installFrameLayer
   , tieFrameDeclarations
   )
-import Numeric.Natural (Natural)
-import StringInterpolation (DeclarativeCapture (..), DependentSlot (..))
+import StringInterpolation (DeclarativeCapture (..))
 import StringInterpolation.Matching (CaptureExtent, MatchedCapture (..))
 import SyntaxRewriting.Candidates
   ( advanceCandidateFrameWith
@@ -75,6 +73,7 @@ import SyntaxRewriting.Types
   , HeldPhrase (..)
   , MissingDeclaration (..)
   , OutcomeDeclarations (..)
+  , OutcomeSelection (..)
   , PendingCaptureOutcome (..)
   , RewriteDeclarationEffect (..)
   , RewriteOutcome (..)
@@ -85,8 +84,10 @@ import SyntaxRewriting.Types
   , candidateContinuationScope
   , candidateFrameCompletedInOrder
   , candidateFrameRejections
+  , downgradeOutcomeSelection
   , extendNamedBindings
   , outcomeDeclarationEffects
+  , outcomeHasSelection
   , rebaseCandidateContinuation
   )
 
@@ -162,40 +163,11 @@ data SuspendedLeafKind
   | LeafHeldPhrase HeldPhrase
 
 data SuspendedNode
-  = SuspendedLeaf
-      { leafScope :: Scope
-      , leafExpression :: Expression
-      , leafOccurrence :: Maybe DeclarationOccurrence
-      , leafKind :: SuspendedLeafKind
-      }
-  | SuspendedWrap
-      { wrapFrame :: SingleChildFrame
-      , wrapChild :: SuspendedNode
-      }
-  | SuspendedSequence
-      { suspSeqKind :: SequenceKind
-      , suspSeqBaseScope :: Scope
-      , suspSeqOccurrence :: Maybe DeclarationOccurrence
-      , suspSeqSelection :: Maybe SelectedCandidate
-      , suspSeqRejections :: [CandidateRejection]
-      , suspSeqSlots :: [SeqSlot]
-      }
-  | SuspendedFunctionBody
-      { suspFBOuterScope :: Scope
-      , suspFBBaseScope :: Scope
-      , suspFBIdentity :: EvaluationIdentity
-      , suspFBOccurrence :: Maybe DeclarationOccurrence
-      , suspFBRejections :: [CandidateRejection]
-      , suspFBDecls :: [FBDeclSlot]
-      , suspFBBody :: RewriteTree
-      }
-  | SuspendedPlainContainer
-      { suspPCBaseScope :: Scope
-      , suspPCOrigExpr :: Expression
-      , suspPCOccurrence :: Maybe DeclarationOccurrence
-      , suspPCRejections :: [CandidateRejection]
-      , suspPCChildren :: [PlainChild]
-      }
+  = SuspendedLeaf Scope Expression (Maybe DeclarationOccurrence) SuspendedLeafKind
+  | SuspendedWrap SingleChildFrame SuspendedNode
+  | SuspendedSequence SequenceKind Scope (Maybe DeclarationOccurrence) OutcomeSelection [CandidateRejection] [SeqSlot]
+  | SuspendedFunctionBody Scope Scope EvaluationIdentity (Maybe DeclarationOccurrence) [CandidateRejection] [FBDeclSlot] RewriteTree
+  | SuspendedPlainContainer Scope Expression (Maybe DeclarationOccurrence) [CandidateRejection] [PlainChild]
 
 data SequenceKind
   = SeqAtlasMap
@@ -236,60 +208,19 @@ data ApplyArgMode
 -- | Frames that own a single active child and cannot advance past it while it
 -- is suspended.
 data SingleChildFrame
-  = ProviderFrame
-      { pfScope :: Scope
-      , pfBody :: Expression
-      , pfOccurrence :: Maybe DeclarationOccurrence
-      , pfRejections :: [CandidateRejection]
-      }
-  | ScopedSourceFrame
-      { ssfScope :: Scope
-      , ssfBody :: Expression
-      , ssfOccurrence :: Maybe DeclarationOccurrence
-      , ssfRejections :: [CandidateRejection]
-      , ssfBodyIdentity :: EvaluationIdentity
-      }
-  | ScopedBodyFrame
-      { sbfScope :: Scope
-      , sbfSourceExpr :: Expression
-      , sbfSourceOutcome :: RewriteOutcome
-      , sbfOccurrence :: Maybe DeclarationOccurrence
-      , sbfRejections :: [CandidateRejection]
-      , sbfBodyIdentity :: EvaluationIdentity
-      }
-  | CaptureFrame
-      { cfScope :: Scope
-      , cfOrigExpr :: Expression
-      , cfOccurrence :: Maybe DeclarationOccurrence
-      , cfSearch :: CandidateSearch
-      , cfFrame :: CandidateFrame
-      }
-  | CandidateEnvFrame
-      { cefBaseScope :: Scope
-      , cefContinuation :: CandidateContinuation
-      }
-  | ApplyHeadFrame
-      { ahfScope :: Scope
-      , ahfOrigExpr :: Expression
-      , ahfOccurrence :: Maybe DeclarationOccurrence
-      , ahfRejections :: [CandidateRejection]
-      , ahfRemaining :: [Expression]
-      }
-  | ApplyArgFrame
-      { aafScope :: Scope
-      , aafOrigExpr :: Expression
-      , aafOccurrence :: Maybe DeclarationOccurrence
-      , aafRejections :: [CandidateRejection]
-      , aafFunction :: RewriteOutcome
-      , aafMode :: ApplyArgMode
-      , aafLater :: [Expression]
-      }
+  = ProviderFrame Scope Expression (Maybe DeclarationOccurrence) [CandidateRejection]
+  | ScopedSourceFrame Scope Expression (Maybe DeclarationOccurrence) [CandidateRejection] EvaluationIdentity
+  | ScopedBodyFrame Scope Expression RewriteOutcome (Maybe DeclarationOccurrence) [CandidateRejection] EvaluationIdentity
+  | CaptureFrame Scope Expression (Maybe DeclarationOccurrence) CandidateSearch CandidateFrame
+  | CandidateEnvFrame Scope CandidateContinuation
+  | ApplyHeadFrame Scope Expression (Maybe DeclarationOccurrence) [CandidateRejection] [Expression]
+  | ApplyArgFrame Scope Expression (Maybe DeclarationOccurrence) [CandidateRejection] RewriteOutcome ApplyArgMode [Expression]
 
 data SequenceFrame = SequenceFrame
   { seqKind :: SequenceKind
   , seqBaseScope :: Scope
   , seqOccurrence :: Maybe DeclarationOccurrence
-  , seqSelection :: Maybe SelectedCandidate
+  , seqSelection :: OutcomeSelection
   , seqRejections :: [CandidateRejection]
   , seqLeftRev :: [SeqSlot]
   , seqCurrentGrouped :: !Bool
@@ -358,8 +289,8 @@ runRewriteStack operations initialEnvironment source =
 
     namedBindingsFor env outcome =
       let obs = case outcomeSelection outcome of
-            Just selected -> selectedReturnObservation selected
-            Nothing -> stackObserve operations env (ObserveExpression (outcomeExpression outcome))
+            ExactSelection selected -> selectedReturnObservation selected
+            _ -> stackObserve operations env (ObserveExpression (outcomeExpression outcome))
       in stackBindingsFromObservation operations obs
 
     -- -----------------------------------------------------------------------
@@ -473,7 +404,7 @@ runRewriteStack operations initialEnvironment source =
     commitAcceptedCandidate env expr maybeOcc search selected frames nextOwner = do
       rawPrefix <- stackFinalizeOrdinary operations (selectedExpression selected)
       let candidateEnv = candidateContinuationScope (selectedContinuation selected)
-          prefix = rawPrefix { outcomeSelection = Just selected }
+          prefix = rawPrefix { outcomeSelection = ExactSelection selected }
           rejections = candidateSearchRejections search
           continuation = structuralCandidateContinuation (selectedStructuralCandidate selected)
       case candidateSearchPurpose search of
@@ -502,10 +433,10 @@ runRewriteStack operations initialEnvironment source =
         _ ->
           let (slot0Occ, nextOwner') = freshOccurrence nextOwner
               seqFrame = SequenceFrame
-                { seqKind = SeqAtlasMap
+                { seqKind = SeqMapSequence
                 , seqBaseScope = preEnv
                 , seqOccurrence = maybeOcc
-                , seqSelection = Just selected
+                , seqSelection = PrefixSelection
                 , seqRejections = rejections
                 , seqLeftRev = []
                 , seqCurrentGrouped = False
@@ -567,7 +498,7 @@ runRewriteStack operations initialEnvironment source =
           enterLineSplit env maybeOcc before after frames nextOwner
         FallbackApply function remaining
           | allowHoldPhrase
-          , any (isUnboundIdentifier env) (function : remaining)
+          , any (isUnresolvedPhraseToken env) (function : remaining)
           , hasUnvisitedFrameSlot frames ->
               let leaf = SuspendedLeaf env expr maybeOcc (LeafHeldPhrase (HeldPhrase rejections))
               in returnTree (SuspendedTree leaf) frames nextOwner
@@ -583,7 +514,7 @@ runRewriteStack operations initialEnvironment source =
           let spliced = FrameSequence sf { seqRightTodo = after : seqRightTodo sf } : outerFrames
           in evalExpr env before maybeOcc [] spliced nextOwner
         _ ->
-          enterSequence SeqAtlasMap env maybeOcc Nothing [] [before, after] frames nextOwner
+          enterSequence SeqMapSequence env maybeOcc NoSelection [] [before, after] frames nextOwner
 
     continueApplication env origExpr maybeOcc rejections fnOutcome remaining frames nextOwner =
       case remaining of
@@ -601,15 +532,18 @@ runRewriteStack operations initialEnvironment source =
                   search = CandidateSearch SelectOperand candidates []
               in captureCandidate argEnv suffix Nothing search Nothing (FrameSingle frame : frames) nextOwner
 
-    returnOperandRefuted (FrameSingle frame@ApplyArgFrame { aafMode = TryOperandCandidate plainArg } : rest) nextOwner =
-      let argEnv = extendNamedBindings (namedBindingsFor (aafScope frame) (aafFunction frame)) (aafScope frame)
-          nextFrame = frame { aafMode = RewritePlainArg }
+    returnOperandRefuted
+        (FrameSingle (ApplyArgFrame env origExpr maybeOcc rejections fnOutcome (TryOperandCandidate plainArg) later) : rest)
+        nextOwner =
+      let argEnv = extendNamedBindings (namedBindingsFor env fnOutcome) env
+          nextFrame = ApplyArgFrame env origExpr maybeOcc rejections fnOutcome RewritePlainArg later
       in evalExpr argEnv plainArg Nothing [] (FrameSingle nextFrame : rest) nextOwner
     returnOperandRefuted _ _ = Left (stackExhausted operations)
 
-    isUnboundIdentifier env (IdentifierReference (SimpleIdentifierString name)) =
+    isUnresolvedPhraseToken env (IdentifierReference (SimpleIdentifierString name)) =
       not (scopeHasDeclarationName name env)
-    isUnboundIdentifier _ _ = False
+    isUnresolvedPhraseToken _ UnresolvedSyntaxLiteral {} = True
+    isUnresolvedPhraseToken _ _ = False
 
     hasUnvisitedFrameSlot = any frameHasOtherActiveSlot
       where
@@ -668,7 +602,7 @@ runRewriteStack operations initialEnvironment source =
           case entries of
             [] ->
               -- Empty ungrouped sequence flattens away inside an enclosing sequence.
-              advanceSequenceFrame sf outerFrames nextOwner
+              processSequenceWakes sf outerFrames nextOwner
             firstEntry : restEntries ->
               let grouped = isGroupedEntry firstEntry
                   spliced = FrameSequence sf
@@ -676,7 +610,7 @@ runRewriteStack operations initialEnvironment source =
                     , seqRightTodo = restEntries <> seqRightTodo sf
                     } : outerFrames
               in evalExpr env firstEntry maybeOcc [] spliced nextOwner
-        _ -> enterSequence kind env maybeOcc Nothing rejections entries frames nextOwner
+        _ -> enterSequence kind env maybeOcc NoSelection rejections entries frames nextOwner
 
     enterSequence kind env maybeOcc selection rejections entries frames nextOwner =
       case entries of
@@ -786,8 +720,8 @@ runRewriteStack operations initialEnvironment source =
               }
           , rejections
           )
-        [] -> case (outcomeSelection outcome, rejections) of
-          (Nothing, _ : _) ->
+        [] -> case rejections of
+          _ : _ | not (outcomeHasSelection (outcomeSelection outcome)) ->
             let fallbackObs = stackObserve operations env (ObserveExpression (outcomeExpression outcome))
                 filteredRejs = case origExpr of
                   UnresolvedApplication (_ : _ : _) -> case fallbackObs of
@@ -870,28 +804,26 @@ runRewriteStack operations initialEnvironment source =
 
         ApplyHeadFrame env origExpr maybeOcc rejections remaining ->
           continueApplication env origExpr maybeOcc rejections
-            (childOutcome { outcomeSelection = Nothing }) remaining restFrames nextOwner
+            (childOutcome { outcomeSelection = NoSelection }) remaining restFrames nextOwner
 
         ApplyArgFrame env origExpr maybeOcc rejections fnOutcome mode later -> do
-          let argEnv = extendNamedBindings (namedBindingsFor env fnOutcome) env
           appliedRaw <- stackFinalizeOrdinary operations
             (FunctionApplication (outcomeExpression fnOutcome) (outcomeExpression childOutcome))
-          let applied = appliedRaw { outcomeSelection = outcomeSelection fnOutcome }
+          let applied = appliedRaw
+                { outcomeSelection = downgradeOutcomeSelection (outcomeSelection fnOutcome) }
           case mode of
             TryOperandCandidate _ -> case outcomeSelection childOutcome of
-              Just selected ->
+              ExactSelection selected ->
                 case structuralCandidateContinuation (selectedStructuralCandidate selected) of
                   MatchDone ->
                     continueApplication env origExpr maybeOcc rejections applied [] restFrames nextOwner
                   MatchApply operands ->
                     continueApplication env origExpr maybeOcc rejections applied operands restFrames nextOwner
-                  MatchSequence before after ->
-                    let seqRest = before <> [after] -- Wait: operand match on same line only
-                    in continueApplication env origExpr maybeOcc rejections applied seqRest restFrames nextOwner
-              Nothing -> Left (stackExhausted operations)
+                  MatchSequence {} ->
+                    Left (stackExhausted operations)
+              _ -> Left (stackExhausted operations)
             RewritePlainArg ->
               continueApplication env origExpr maybeOcc rejections applied later restFrames nextOwner
-              where _ = argEnv
 
     -- -----------------------------------------------------------------------
     -- SequenceFrame returns, waking, advancing, and finalization
@@ -1010,13 +942,12 @@ runRewriteStack operations initialEnvironment source =
           in if any (treeIsSuspended . seqSlotTree) allSlots
             then
               let susp = SuspendedSequence
-                    { suspSeqKind = seqKind sf
-                    , suspSeqBaseScope = seqBaseScope sf
-                    , suspSeqOccurrence = seqOccurrence sf
-                    , suspSeqSelection = seqSelection sf
-                    , suspSeqRejections = seqRejections sf
-                    , suspSeqSlots = allSlots
-                    }
+                    (seqKind sf)
+                    (seqBaseScope sf)
+                    (seqOccurrence sf)
+                    (seqSelection sf)
+                    (seqRejections sf)
+                    allSlots
               in returnTree (SuspendedTree susp) restFrames nextOwner
             else do
               let allEffects = concat
@@ -1202,14 +1133,13 @@ runRewriteStack operations initialEnvironment source =
       if any (treeIsSuspended . fbSlotTree) allDecls || treeIsSuspended bodyTree
         then
           let susp = SuspendedFunctionBody
-                { suspFBOuterScope = fbOuterScope fb
-                , suspFBBaseScope = fbBaseScope fb
-                , suspFBIdentity = fbIdentity fb
-                , suspFBOccurrence = fbOccurrence fb
-                , suspFBRejections = fbRejections fb
-                , suspFBDecls = allDecls
-                , suspFBBody = bodyTree
-                }
+                (fbOuterScope fb)
+                (fbBaseScope fb)
+                (fbIdentity fb)
+                (fbOccurrence fb)
+                (fbRejections fb)
+                allDecls
+                bodyTree
           in returnTree (SuspendedTree susp) restFrames nextOwner
         else case bodyTree of
           ReadyTree bodyOutcome _ -> do
@@ -1306,12 +1236,11 @@ runRewriteStack operations initialEnvironment source =
           in if any (treeIsSuspended . pcChildTree) allChildren
             then
               let susp = SuspendedPlainContainer
-                    { suspPCBaseScope = pcBaseScope pc
-                    , suspPCOrigExpr = pcOrigExpr pc
-                    , suspPCOccurrence = pcOccurrence pc
-                    , suspPCRejections = pcRejections pc
-                    , suspPCChildren = allChildren
-                    }
+                    (pcBaseScope pc)
+                    (pcOrigExpr pc)
+                    (pcOccurrence pc)
+                    (pcRejections pc)
+                    allChildren
               in returnTree (SuspendedTree susp) restFrames nextOwner
             else do
               let childExprs = [outcomeExpression outcome | PlainChild _ (ReadyTree outcome _) _ <- allChildren]

@@ -107,8 +107,9 @@ import Evaluation.Scope.Contextual (extendConstantContextualScope)
 import Evaluation.Scope.DependentDeclarations
   ( DeclarationPublication (..)
   , dependentDeclarationsForValue
-  , predeclareDependentDeclarationLets
-  , publishDeclaration
+  , installBlockPublications
+  , installFrameLayer
+  , tieFrameDeclarations
   )
 import Parsing (parseDatraRawLocatedWithSourceName)
 import StringInterpolation (declarationBranchApplication)
@@ -418,9 +419,9 @@ testRewriteBlockWideLetProductivity = do
         | index <- [0 :: Int .. 499]
         ]
       (allocated, occurrenceAt) = reserveDeclarationOccurrences (length declarations) rootScope
-      scope = predeclareDependentDeclarationLets
-        (zipWith (DeclarationPublication . occurrenceAt) [0 ..] declarations) allocated
-  assertBool "the final predeclared let is reachable without a scope thunk"
+      publications = zipWith (DeclarationPublication . occurrenceAt) [0 ..] declarations
+      scope = installFrameLayer allocated (map snd (tieFrameDeclarations allocated publications))
+  assertBool "the final tied let is reachable without a scope thunk"
     (case publishedLiteralDeclaration "rule499" scope of
       Just _ -> True
       Nothing -> False)
@@ -451,7 +452,7 @@ testRewriteRebasedLetPublication = do
       finalized = provisional { dependentDeclarationImplementation = natural 2 }
       (allocated, occurrenceAt) = reserveDeclarationOccurrences 1 rootScope
       occurrence = occurrenceAt 0
-      reserved = predeclareDependentDeclarationLets
+      reserved = installBlockPublications
         [DeclarationPublication occurrence provisional] allocated
       withNamedBinding = extendDependentDeclarations
         [evaluatedDependentDeclaration "unrelated" (naturalValue 1)] reserved
@@ -2293,7 +2294,7 @@ publishDependentDeclaration :: Expression -> Scope -> Maybe Scope
 publishDependentDeclaration expressionValue scope = do
   declaration <- dependentDeclaration expressionValue
   let (allocated, occurrenceAt) = reserveDeclarationOccurrences 1 scope
-  pure (publishDeclaration (DeclarationPublication (occurrenceAt 0) declaration) allocated)
+  pure (installBlockPublications [DeclarationPublication (occurrenceAt 0) declaration] allocated)
 
 syntaxRule
   :: [DeclarationModifier]

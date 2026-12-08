@@ -2,6 +2,10 @@ module SyntaxRewriting.Types
   ( CapturePreparation (..)
   , OutcomeDeclarations (..)
   , outcomeDeclarationEffects
+  , OutcomeSelection (..)
+  , outcomeHasSelection
+  , outcomeExactSelection
+  , downgradeOutcomeSelection
   , RewriteOutcome (..)
   , StructuralCandidate (..)
   , SelectedCandidate (..)
@@ -69,13 +73,36 @@ outcomeDeclarationEffects NoDeclarations = []
 outcomeDeclarationEffects (UnadmittedDeclarations effects) = effects
 outcomeDeclarationEffects (AdmittedDeclarations effects) = effects
 
+-- | Whether a rewrite outcome matched a declarative candidate exactly,
+-- accepted a candidate prefix (suppressing earlier rejections while changing
+-- the outer expression via residual application or line sequencing), or fell
+-- back to ordinary syntax.
+data OutcomeSelection
+  = NoSelection
+  | PrefixSelection
+  | ExactSelection SelectedCandidate
+
+outcomeHasSelection :: OutcomeSelection -> Bool
+outcomeHasSelection NoSelection = False
+outcomeHasSelection PrefixSelection = True
+outcomeHasSelection ExactSelection {} = True
+
+outcomeExactSelection :: OutcomeSelection -> Maybe SelectedCandidate
+outcomeExactSelection (ExactSelection selected) = Just selected
+outcomeExactSelection _ = Nothing
+
+downgradeOutcomeSelection :: OutcomeSelection -> OutcomeSelection
+downgradeOutcomeSelection NoSelection = NoSelection
+downgradeOutcomeSelection PrefixSelection = PrefixSelection
+downgradeOutcomeSelection ExactSelection {} = PrefixSelection
+
 -- | Immutable result of rewriting one expression subtree. Semantic
 -- observations and named-argument projections belong to the consumer that
 -- demands them rather than riding along as post-hoc mutated fields.
 data RewriteOutcome = RewriteOutcome
   { outcomeExpression :: Expression
   , outcomeDeclarations :: OutcomeDeclarations
-  , outcomeSelection :: Maybe SelectedCandidate
+  , outcomeSelection :: OutcomeSelection
   }
 
 data StructuralCandidate = StructuralCandidate

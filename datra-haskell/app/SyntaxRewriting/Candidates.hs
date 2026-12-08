@@ -33,6 +33,7 @@ import SyntaxRewriting.Types
   , CandidateRejectionReason (..)
   , CapturePreparation (..)
   , CompletedCandidateCapture (..)
+  , OutcomeSelection (..)
   , PendingCaptureOutcome (..)
   , RewriteDeclarationEffect (DeclarationPublished)
   , RewriteOutcome (..)
@@ -110,9 +111,7 @@ advanceCandidateFrameWith
               (outcome { outcomeExpression = preparedExpression })
           CaptureRequiresSemantic ->
             let actualObservation = case outcomeSelection outcome of
-                  Just selected
-                    | outcomeExpression outcome == selectedExpression selected ->
-                        selectedReturnObservation selected
+                  ExactSelection selected -> selectedReturnObservation selected
                   _ -> observeActual continuationScope (outcomeExpression outcome)
             in acceptCapture False expected actualObservation outcome
           CaptureRejected -> CandidateFrameRejected

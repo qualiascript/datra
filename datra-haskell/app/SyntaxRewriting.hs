@@ -98,6 +98,7 @@ import SyntaxRewriting.Types
   , CompletedCandidateCapture (..)
   , MissingDeclaration (..)
   , OutcomeDeclarations (..)
+  , OutcomeSelection (..)
   , RewriteDeclarationEffect (..)
   , RewriteOutcome (..)
   , SelectedCandidate (..)
@@ -105,6 +106,8 @@ import SyntaxRewriting.Types
   , StructuralCandidate (..)
   , SyntaxObservationRequest (..)
   , completedCaptureInputValues
+  , outcomeExactSelection
+  , outcomeHasSelection
   )
 
 candidateApplication
@@ -150,8 +153,9 @@ runRewriteExpression
   -> Either SyntaxRewriteFailure Expression
 runRewriteExpression evaluate sourceSpan environment value = do
   (outcome, rejections) <- runStructuralCandidates evaluate sourceSpan environment value
-  case (outcomeSelection outcome, rejections) of
-    (Nothing, _ : _) -> Left (syntaxRejectionFailure rejections)
+  case rejections of
+    _ : _ | not (outcomeHasSelection (outcomeSelection outcome)) ->
+      Left (syntaxRejectionFailure rejections)
     _ -> Right (outcomeExpression outcome)
 
 runStructuralCandidates
@@ -192,7 +196,7 @@ runStructuralCandidates evaluate sourceSpan environment source =
       _ -> Right RewriteOutcome
         { outcomeExpression = expressionValue
         , outcomeDeclarations = NoDeclarations
-        , outcomeSelection = Nothing
+        , outcomeSelection = NoSelection
         }
 
     bindingsFromObservation observation = case observation of
@@ -314,13 +318,6 @@ runStructuralCandidates evaluate sourceSpan environment source =
               SemanticProved value -> ValueCapture captureExpression value
               _ -> SourceCapture captureExpression
 
-selectedExactObservation :: RewriteOutcome -> Maybe SemanticObservation
-selectedExactObservation outcome = do
-  selected <- outcomeSelection outcome
-  if outcomeExpression outcome == selectedExpression selected
-    then Just (selectedReturnObservation selected)
-    else Nothing
-
 openFinalizedScopedSource
   :: (Scope -> Expression -> Either InterpretingError InterpretedValue)
   -> Scope
@@ -332,7 +329,7 @@ openFinalizedScopedSource evaluate environment destination outcome =
     (observed >>= \value -> openDeclarationProvider value destination)
   where
     source = outcomeExpression outcome
-    observed = case selectedExactObservation outcome of
+    observed = case selectedReturnObservation <$> outcomeExactSelection (outcomeSelection outcome) of
       Just (SemanticProved value) -> Right value
       Just (SemanticRefuted failure) -> Left failure
       Just (SemanticPublicationBlocked (MissingDeclaration name)) -> Left (UnknownIdentifier name)
@@ -357,7 +354,8 @@ declarationEffectsForOutcome occurrence outcome =
       case dependentDeclaration (outcomeExpression outcome) of
         Just declaration -> Just (declaration, Nothing)
         Nothing -> do
-          SemanticProved value <- selectedExactObservation outcome
+          selected <- outcomeExactSelection (outcomeSelection outcome)
+          SemanticProved value <- pure (selectedReturnObservation selected)
           declaration <- interpretedDeclarationExpression value
           pure (declaration, Just value)
 
