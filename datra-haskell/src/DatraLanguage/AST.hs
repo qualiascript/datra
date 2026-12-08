@@ -8,11 +8,10 @@ module DatraLanguage.AST
   , SymbolLiteral (..)
   , IdentifierExpression (..)
   , DeclarationModifier (..)
-  , declarationModifierOperator
   , DependentDeclaration (..)
   , dependentDeclarationIsLet
   , dependentDeclarationIsDefinition
-  , dependentDeclarationIsCanonicalValue
+  , dependentDeclarationIsRule
   , dependentDeclarationIsValid
   , traverseDependentDeclaration
   , mapDependentDeclaration
@@ -90,14 +89,8 @@ mapGenericArgument visit argument = GenericArgument
 data DeclarationModifier
   = DeclarationLet
   | DeclarationDef
-  | DeclarationVal
-  deriving (Eq, Ord, Show)
-
-declarationModifierOperator :: DeclarationModifier -> Operator
-declarationModifierOperator modifier = case modifier of
-  DeclarationLet -> LetOperator
-  DeclarationDef -> DefOperator
-  DeclarationVal -> ValOperator
+  | DeclarationRule
+  deriving (Bounded, Enum, Eq, Ord, Show)
 
 data DependentDeclaration head implementation = DependentDeclaration
   { dependentDeclarationHead :: IdentifierExpression head
@@ -116,11 +109,11 @@ dependentDeclarationIsDefinition
 dependentDeclarationIsDefinition =
   elem DeclarationDef . dependentDeclarationModifierApplications
 
-dependentDeclarationIsCanonicalValue
+dependentDeclarationIsRule
   :: DependentDeclaration head implementation
   -> Bool
-dependentDeclarationIsCanonicalValue =
-  elem DeclarationVal . dependentDeclarationModifierApplications
+dependentDeclarationIsRule =
+  elem DeclarationRule . dependentDeclarationModifierApplications
 
 traverseDependentDeclaration
   :: Applicative f
@@ -193,7 +186,7 @@ dependentDeclarationIsValid declaration = applications == canonical
   where
     applications = dependentDeclarationModifierApplications declaration
     canonical = filter (`elem` applications)
-      [DeclarationVal, DeclarationDef, DeclarationLet]
+      [DeclarationRule, DeclarationDef, DeclarationLet]
 
 -- | A lexical declaration head and the ordinal of its selected alternative.
 -- The head is reference metadata, not an expression to evaluate.

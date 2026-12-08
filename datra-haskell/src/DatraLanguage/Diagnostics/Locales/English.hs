@@ -15,6 +15,7 @@ module DatraLanguage.Diagnostics.Locales.English
   , englishOrdinal
   ) where
 
+import Data.List (intercalate)
 import DatraLanguage.Diagnostics
   ( LocalizedMessage (..)
   , renderDatraErrorWith
@@ -28,14 +29,19 @@ import DatraLanguage.Diagnostics.Application
   , ParseFailure (..)
   , SyntaxRewriteFailure (..)
   )
+import DatraLanguage.AST
+  ( DeclarationModifier (..)
+  , simpleIdentifierStringText
+  )
 import DatraLanguage.AST.Source (renderSourceExpression)
+import Evaluation.Value (ValuePresentation (..))
 import Evaluation.Error
   ( InterpretedValueKind (..)
   , InterpretingError (..)
   , FunctionFailure (..)
   , ModuleEvaluationFailure (..)
   , NameOverlap (..)
-  , CanonicalValueInjectivityFailure (..)
+  , DeclarationInjectivityFailure (..)
   , NamedAccessFailure (..)
   , MapLengthFailure (..)
   , OverloadFailure (..)
@@ -139,9 +145,18 @@ localizeSyntaxRewriteFailure failure = case failure of
   DeclarationAdmissionFailure reason -> localizeInterpretingError reason
   InvalidDependentDeclarationModifiers written correct ->
     LocalizedMessage "declaration modifiers are invalid"
-      [ "written modifiers: " <> unwords written
-      , "correct modifiers: " <> unwords correct
+      [ "written: " <> renderForm written
+      , "expected: " <> renderForm correct
       ]
+    where
+      renderForm (Right (DeclarationPresentation name)) =
+        simpleIdentifierStringText name
+      renderForm (Right (ASTPresentation expressionValue)) =
+        renderSourceExpression expressionValue
+      renderForm (Left modifiers) = intercalate ", " (map renderRole modifiers)
+      renderRole DeclarationLet = "block-wide"
+      renderRole DeclarationDef = "protected"
+      renderRole DeclarationRule = "transparent"
   ScopedSourceOpenFailed expressionValue sourceFailure ->
     let nested = localizeInterpretingError sourceFailure
     in LocalizedMessage "scoped source could not be opened"
@@ -234,10 +249,10 @@ localizeInterpretingError reason =
             Just name -> ("shared name: " <> name) : providers
             Nothing -> "could not establish that the names are disjoint" : providers
         )
-    NonInjectiveCanonicalValue failure ->
+    NonInjectiveDeclaration failure ->
       case failure of
-        CanonicalValueCollision names shared providers ->
-          LocalizedMessage "canonical value declaration is not injective"
+        DeclarationValueCollision names shared providers ->
+          LocalizedMessage "declaration is not injective"
             ( maybe [] (\(first, second) ->
                   [ "first name: " <> first
                   , "second name: " <> second
@@ -248,8 +263,8 @@ localizeInterpretingError reason =
                     , "second provider: " <> renderSourceExpression later
                     ]) providers
             )
-        CanonicalValueInjectivityUndecidable providers ->
-          LocalizedMessage "canonical value declaration injectivity could not be decided"
+        DeclarationInjectivityUndecidable providers ->
+          LocalizedMessage "declaration injectivity could not be decided"
             ( "could not establish that distinct names produce distinct values"
               : maybe [] (\(earlier, later) ->
                     [ "first provider: " <> renderSourceExpression earlier
@@ -468,6 +483,7 @@ federationOperation AtlasMapFederationSubfederation = "subfederation"
 valueKind :: InterpretedValueKind -> String
 valueKind FunctionValueKind = "function"
 valueKind ExpressionBlockValueKind = "expression block"
+valueKind DeclarationExpressionValueKind = "declaration expression"
 valueKind NaturalValueKind = "natural"
 valueKind IntegerValueKind = "integer"
 valueKind BooleanValueKind = "Boolean"

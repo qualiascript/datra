@@ -54,6 +54,8 @@ accessSource value
     FunctionForm _ -> ordinarySource []
     ExpressionBlockForm _ -> ordinarySource []
     ExpressionBlockTypeForm -> ordinarySource []
+    DeclarationExpressionForm _ -> ordinarySource []
+    DeclarationExpressionTypeForm -> ordinarySource []
     RangeForm valueRange ->
       rangeSource [evaluatedDescribedRange valueRange]
     NaturalRangeForm valueRange ->
@@ -165,6 +167,8 @@ semanticAccessSource semantics =
     FunctionBodySemantics {} -> ordinarySource []
     ExpressionBlockSemantics {} -> ordinarySource []
     ExpressionBlockTypeSemantics -> ordinarySource []
+    DeclarationExpressionSemantics {} -> ordinarySource []
+    DeclarationExpressionTypeSemantics -> ordinarySource []
     NativeDependentDeclarationBranchSemantics {} -> ordinarySource []
     ExplicitSemantics level value ->
       ordinarySource [singletonDescribedRange level value]

@@ -361,7 +361,7 @@ resolveBranchInverse activeOccurrence scope reference =
                     recovered <- canonicalRecoverValue canonical name
                     case recovered of
                       DecisionProved val -> Right val
-                      _ -> Left (NonInjectiveCanonicalValue (CanonicalValueInjectivityUndecidable Nothing))
+                      _ -> Left (NonInjectiveDeclaration (DeclarationInjectivityUndecidable Nothing))
               Right (Just (declarationCanonicalInverse targetOcc canonical evalWitness))
   where
     resolveTarget = case declarationReferenceProvider reference of

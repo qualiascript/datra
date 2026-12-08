@@ -14,7 +14,11 @@ import Data.Foldable (toList)
 import Data.List.NonEmpty (NonEmpty (..))
 import DatraLanguage.AST
 import DatraLanguage.AST.CanonicalForm
-  ( CanonicalForm (..), canonicalFormName )
+  ( CanonicalForm (..)
+  , DeclarationModifierForm (..)
+  , canonicalFormName
+  , declarationModifierFormName
+  )
 import DatraLanguage.AST.Operator
   ( Operator (..)
   , ellipsisSymbol
@@ -237,7 +241,13 @@ prettyDeclaration
   :: DependentDeclaration OperatorExpression OperatorExpression
   -> Doc annotation
 prettyDeclaration declaration =
-  applyLet (applyDefinition (applyCanonical base))
+  case dependentDeclarationModifierApplications declaration of
+    [] -> base
+    modifiers ->
+      prettyCanonicalForm DeclarationForm
+        [ parens (hsep (map (pretty . modifierRoleTag) modifiers))
+        , base
+        ]
   where
       implementation = dependentDeclarationImplementation declaration
       base = prettyForm
@@ -246,18 +256,10 @@ prettyDeclaration declaration =
             (dependentDeclarationHead declaration))
         , prettyOperator implementation
         ]
-      applyCanonical
-        | dependentDeclarationIsCanonicalValue declaration =
-            prettyFormFor ValOperator . pure
-        | otherwise = id
-      applyDefinition
-        | dependentDeclarationIsDefinition declaration =
-            prettyFormFor DefOperator . pure
-        | otherwise = id
-      applyLet
-        | dependentDeclarationIsLet declaration =
-            prettyFormFor LetOperator . pure
-        | otherwise = id
+      modifierRoleTag :: DeclarationModifier -> String
+      modifierRoleTag DeclarationLet = declarationModifierFormName BlockWideModifierForm
+      modifierRoleTag DeclarationDef = declarationModifierFormName ProtectedModifierForm
+      modifierRoleTag DeclarationRule = declarationModifierFormName TransparentModifierForm
 
 prettyBranchReference :: DeclarationBranchReference OperatorExpression -> [Doc annotation]
 prettyBranchReference reference =

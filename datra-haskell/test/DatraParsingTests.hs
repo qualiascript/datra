@@ -21,7 +21,7 @@ import DatraLanguage.AST
   , SimpleIdentifierString (SimpleIdentifierString)
   , StringTemplateInterpolation (..)
   , pattern FunctionType
-  , dependentDeclarationIsCanonicalValue
+  , dependentDeclarationIsRule
   , dependentDeclarationIsDefinition
   , dependentDeclarationIsLet
   , expressionChildren
@@ -2587,12 +2587,12 @@ testDependentDeclarationModifierProjection :: IO ()
 testDependentDeclarationModifierProjection = do
   let declaration = (generatedDeclaration (natural 1))
         { dependentDeclarationModifierApplications =
-            [DeclarationVal, DeclarationLet]
+            [DeclarationRule, DeclarationLet]
         }
   assertBool "let is derived from modifier applications"
     (dependentDeclarationIsLet declaration)
-  assertBool "val is derived from modifier applications"
-    (dependentDeclarationIsCanonicalValue declaration)
+  assertBool "rule is derived from modifier applications"
+    (dependentDeclarationIsRule declaration)
   assertBool "an absent def modifier remains absent"
     (not (dependentDeclarationIsDefinition declaration))
 
@@ -3104,10 +3104,10 @@ regressionTests = do
     (AST.dependentArgumentType "module" (ref "Nat"))
   assertParsed "let accepts an assigned declaration" "let x := 1"
     (modified DeclarationLet (AST.assignment "x" (natural 1) (natural 1)))
-  assertParsed "val marks one assigned declaration" "val x := 1"
-    (modified DeclarationVal (AST.assignment "x" (natural 1) (natural 1)))
-  assertParsed "let composes outside val" "let val x := 1"
-    (modified DeclarationLet (modified DeclarationVal
+  assertParsed "rule marks one assigned declaration" "rule x := 1"
+    (modified DeclarationRule (AST.assignment "x" (natural 1) (natural 1)))
+  assertParsed "let composes outside rule" "let rule x := 1"
+    (modified DeclarationLet (modified DeclarationRule
       (AST.assignment "x" (natural 1) (natural 1))))
   assertParsed "an incomplete begin form remains ordinary application syntax"
     "begin x : 1"

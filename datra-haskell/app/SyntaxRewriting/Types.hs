@@ -45,13 +45,14 @@ module SyntaxRewriting.Types
   ) where
 
 import Data.Map.Strict (Map)
-import DatraLanguage.AST (Expression, SimpleIdentifierString)
+import DatraLanguage.AST (DeclarationModifier, Expression, SimpleIdentifierString)
 import DatraLanguage.Diagnostics (DatraError)
 import DatraLanguage.Diagnostics.Application
   ( CandidateRejectionReason (..) )
 import DatraTypes
   ( InterpretedValue
   , InterpretingError
+  , ValuePresentation
   )
 import DatraTypes.Scope (DeclarationOccurrence, Scope)
 import Evaluation.Scope
@@ -307,6 +308,9 @@ data BlockedDeclarationPublication = BlockedDeclarationPublication
 data RewriteDeclarationEffect
   = DeclarationPublished DeclarationPublication
   | DeclarationPublicationBlocked BlockedDeclarationPublication
+  | DeclarationInvalidModifiers
+      (Either [DeclarationModifier] ValuePresentation)
+      (Either [DeclarationModifier] ValuePresentation)
 
 data RewriteResult = RewriteResult
   { rewriteResultExpression :: Expression

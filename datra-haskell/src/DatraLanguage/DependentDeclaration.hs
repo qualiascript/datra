@@ -6,7 +6,7 @@ module DatraLanguage.DependentDeclaration
   , DeclarationModifier (..)
   , dependentDeclarationIsLet
   , dependentDeclarationIsDefinition
-  , dependentDeclarationIsCanonicalValue
+  , dependentDeclarationIsRule
   , dependentDeclaration
   , dependentDeclarationBranches
   , dependentDeclarationHeadBranches
@@ -16,6 +16,7 @@ module DatraLanguage.DependentDeclaration
   , dependentDeclarationBranchSimpleIdentifier
   , identifierExpressionBranches
   , dependentDeclarationCandidate
+  , addDeclarationModifier
   , applyDeclarationModifier
   , invalidDependentDeclarationModifiers
   , dependentDeclarationNameExpression
@@ -25,7 +26,6 @@ module DatraLanguage.DependentDeclaration
   ) where
 
 import DatraLanguage.AST
-import DatraLanguage.AST.Operator (operatorCanonicalSymbol)
 import DatraLanguage.ConcreteSyntax (sourceSpace)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
@@ -138,25 +138,31 @@ dependentDeclaration = declaration
 -- applies it. Invalid order and repetition remain representable until the
 -- declaration reaches its block boundary, where one diagnostic reports both
 -- the written and canonical orders.
+addDeclarationModifier
+  :: DeclarationModifier
+  -> DependentDeclaration head implementation
+  -> DependentDeclaration head implementation
+addDeclarationModifier modifier declaration =
+  withModifierApplications
+    (dependentDeclarationModifierApplications declaration <> [modifier])
+    declaration
+
 applyDeclarationModifier
   :: DeclarationModifier
   -> Expression
   -> Maybe Expression
-applyDeclarationModifier modifier expressionValue = do
-  declaration <- dependentDeclaration expressionValue
-  let applications = dependentDeclarationModifierApplications declaration
-        <> [modifier]
-  pure (DeclarationExpression
-    (withModifierApplications applications declaration))
+applyDeclarationModifier modifier expressionValue =
+  DeclarationExpression . addDeclarationModifier modifier
+    <$> dependentDeclaration expressionValue
 
 invalidDependentDeclarationModifiers
   :: DependentDeclaration head implementation
-  -> Maybe ([String], [String])
+  -> Maybe ([DeclarationModifier], [DeclarationModifier])
 invalidDependentDeclarationModifiers declaration
   | dependentDeclarationIsValid declaration = Nothing
   | otherwise = Just
-      ( map modifierName (reverse applications)
-      , map modifierName (reverse (canonicalApplications applications))
+      ( reverse applications
+      , reverse (canonicalApplications applications)
       )
   where
     applications = dependentDeclarationModifierApplications declaration
@@ -172,10 +178,7 @@ canonicalApplications
   :: [DeclarationModifier]
   -> [DeclarationModifier]
 canonicalApplications applications = filter (`elem` applications)
-  [DeclarationVal, DeclarationDef, DeclarationLet]
-
-modifierName :: DeclarationModifier -> String
-modifierName = operatorCanonicalSymbol . declarationModifierOperator
+  [DeclarationRule, DeclarationDef, DeclarationLet]
 
 dependentDeclarationCandidate :: Expression -> Bool
 dependentDeclarationCandidate = maybe False (const True) . dependentDeclaration

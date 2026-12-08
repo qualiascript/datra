@@ -58,7 +58,7 @@ import Evaluation.Either
   , makeEitherValue
   )
 import Evaluation.Error
-  ( CanonicalValueInjectivityFailure (..)
+  ( DeclarationInjectivityFailure (..)
   , InterpretingError (..)
   , overloadFailureIsAmbiguous
   )
@@ -181,7 +181,7 @@ declarationCanonicalInverse occurrence evidence evaluateWitness =
             prepared <- prepareDependentSlotApplication captures packed
             let values = unwrapSlotValues captures (preparedDependentSlotValues prepared)
             evaluateWitness (DeclarationSourceWitness 0 single values)
-          _ -> Left (NonInjectiveCanonicalValue (CanonicalValueInjectivityUndecidable Nothing))
+          _ -> Left (NonInjectiveDeclaration (DeclarationInjectivityUndecidable Nothing))
     }
   where
     image = canonicalValueImage evidence
@@ -197,7 +197,7 @@ requireProvedValueImage
 requireProvedValueImage providers decision = case decision of
   ValueImageProved image -> Right image
   ValueImageUndecided ->
-    Left (NonInjectiveCanonicalValue (CanonicalValueInjectivityUndecidable providers))
+    Left (NonInjectiveDeclaration (DeclarationInjectivityUndecidable providers))
   ValueImageRefutedCollision collision -> do
     names <- traverse
       (\(leftWitness, rightWitness) ->
@@ -206,7 +206,7 @@ requireProvedValueImage providers decision = case decision of
       (collisionWitnesses collision)
     let renderedValue =
           collisionValue collision >>= either (const Nothing) Just . canonicalValueText
-    Left (NonInjectiveCanonicalValue (CanonicalValueCollision names renderedValue providers))
+    Left (NonInjectiveDeclaration (DeclarationValueCollision names renderedValue providers))
 
 -- | Capture-free (0-slot) or single-member value image.
 singletonValueImage
@@ -962,7 +962,7 @@ superEllipsisRangeInverse policy kind =
     , inverseApplyInput = \packed -> case kind of
         BoundedSuperEllipsisRange -> case finiteMapValuesChecked packed of
           Right (Just [startVal, endVal]) -> boundedRangeValue startVal endVal
-          _ -> Left (NonInjectiveCanonicalValue (CanonicalValueInjectivityUndecidable Nothing))
+          _ -> Left (NonInjectiveDeclaration (DeclarationInjectivityUndecidable Nothing))
         PlusSuperEllipsisRange -> openPlusRangeValue packed
         MinusSuperEllipsisRange -> openMinusRangeValue packed
     }

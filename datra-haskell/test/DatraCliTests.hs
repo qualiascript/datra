@@ -206,9 +206,9 @@ withReducedStandardLibrary test = withUnusedTemporaryPath "datra-reduced-library
     let libraries = directory </> "libs"
     createDirectory libraries
     writeFile (libraries </> "std.datra") (unlines
-      [ "datra@(begin"
-      , "    Std := datra@(begin"
-      , "        host := datra"
+      [ "Datra@(begin"
+      , "    Std := Datra@(begin"
+      , "        host := Datra"
       , "    yield this)"
       , "yield this)"
       ])

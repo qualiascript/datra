@@ -13,7 +13,7 @@ module DatraLanguage.ContextualDeclaration
 
 import DatraLanguage.AST
   ( DependentDeclaration (..)
-  , DeclarationModifier (DeclarationDef)
+  , DeclarationModifier (DeclarationDef, DeclarationRule)
   , Expression (..)
   , SimpleIdentifierString (..)
   , literalIdentifierExpression
@@ -49,13 +49,14 @@ isContextualAccessOf role expression = case expression of
   _ -> False
 
 -- | The surface definition installed beside its private primitive.
--- For example, @def this := _this 0@ is an ordinary singleton declaration;
--- the contextual name is not syntax and does not require template lookup.
+-- For example, @def rule this := _this 0@ is an ordinary singleton declaration;
+-- the contextual name is not syntax, does not require template lookup, and does
+-- not overwrite its underlying value's canonical presentation.
 contextualSurfaceDeclaration
   :: ContextualRole
   -> DependentDeclaration Expression Expression
 contextualSurfaceDeclaration role = DependentDeclaration
   (literalIdentifierExpression
     (SimpleIdentifierString (contextualSurfaceName role)))
-  [DeclarationDef]
+  [DeclarationRule, DeclarationDef]
   (contextualAccessAt role 0)

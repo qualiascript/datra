@@ -802,7 +802,8 @@ declarationAdmissionTests = testGroup "block name admission"
             Right _ -> assertFailure "an unchecked group had admission evidence"
         _ -> assertFailure "the completed block did not retain its admitted declarations"
   , testCase "declaration projections share the admitted branch preparation" $ do
-      let first = template (ValuedNaturalRange 0 4)
+      let first = (template (ValuedNaturalRange 0 4))
+            { dependentDeclarationModifierApplications = [DeclarationRule] }
           second = template (ValuedNaturalRange 8 12)
           rejectPreparation _ _ _ _ _ = Left (UnknownIdentifier "recompiled_capture_schema")
           project = dependentDeclarationProjections rejectPreparation []
@@ -1037,13 +1038,13 @@ partBStandaloneTests = testGroup "unified declaration scopes"
       case lockedValue [([DeclarationDef], 1), ([], 1)] of
         Right value -> assertEqual "integer value" (Just 1) (interpretedInteger value)
         Left failure -> assertFailure ("unexpected shadowing failure: " <> show failure)
-  , testCase "protected shadowing compares the underlying values of val declarations" $ do
-      let protected = [DeclarationVal, DeclarationDef]
-      assertEqual "an equal unnamed replacement is consistent" (Right (Just 1))
-        (interpretedInteger <$> lockedValue [(protected, 1), ([], 1)])
+  , testCase "protected shadowing compares the underlying values of declarations" $ do
+      let protected = [DeclarationDef]
+      assertEqual "an equal rule replacement is consistent" (Right (Just 1))
+        (interpretedInteger <$> lockedValue [(protected, 1), ([DeclarationRule], 1)])
       assertEqual "equal preferred names cannot justify unequal replacements"
         (Left (InconsistentShadowing "locked"))
-        (interpretedInteger <$> lockedValue [(protected, 1), ([DeclarationVal], 2)])
+        (interpretedInteger <$> lockedValue [(protected, 1), ([], 2)])
   , testCase "shadowing consistency accepts a fully reduced equal value" $ do
       let call result = FunctionApplication (FunctionBody [] result) (EllipsisNatural 0)
           protected = foldr ($) (EllipsisNatural 1) (replicate 96 call)

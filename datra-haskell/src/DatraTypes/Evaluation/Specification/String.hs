@@ -2,6 +2,7 @@
 module Evaluation.Specification.String
   ( federationProducesStrings
   , valueProducesStrings
+  , isNaturalLiteralType
   , acceptsAllAsciiStrings
   , selectStringFederationMember
   , finiteStringFederationMembers
@@ -18,10 +19,17 @@ import AtlasMapFederationExpression
   ( AtlasMapFederationExpression (..)
   )
 import Data.List (genericReplicate, isPrefixOf, isSuffixOf)
-import Data.Maybe (listToMaybe)
+import Data.Maybe (isJust, listToMaybe)
+import DatraLanguage.Identifier (canonicalNaturalValue)
 import Evaluation.Construction (makeAsciiString)
 import Evaluation.Specification.Decision (Decision (..), StringImage (..), decideAny, mapDecision)
 import Evaluation.Value
+
+isNaturalLiteralType :: InterpretedValue -> Bool
+isNaturalLiteralType value =
+  case evaluatedDependentSumStructure <$> dependentSumView value of
+    Just NaturalLiteralDependentSum -> True
+    _ -> False
 
 -- | Whether a value denotes only strings.  Most cases are visible directly
 -- in the federation expression.  A source-defined string type additionally
@@ -31,6 +39,7 @@ import Evaluation.Value
 valueProducesStrings :: InterpretedValue -> Bool
 valueProducesStrings value =
   federationProducesStrings (interpretedAtlasMapFederation value)
+    || isNaturalLiteralType value
     || case interpretedForm value of
       CoalizationForm operand -> coalizedCharacterList operand
       SpecificationForm specification ->
@@ -159,24 +168,26 @@ stringFederationRepresentative value =
 stringFederationDistinctMembers :: InterpretedValue -> Maybe [String]
 stringFederationDistinctMembers value = case finiteStringFederationMembers value of
   Just members -> Just (take 2 (distinctStrings members))
-  Nothing -> case interpretedForm value of
-    ConcatenatedMapForm left right -> do
-      leftMembers <- stringFederationDistinctMembers left
-      rightMembers <- stringFederationDistinctMembers right
-      pure (take 2 (distinctStrings [l <> r | l <- leftMembers, r <- rightMembers]))
-    TemplateForm underlying -> stringFederationDistinctMembers underlying
-    EitherForm alternatives -> do
-      leftMembers <- stringFederationDistinctMembers (evaluatedEitherLeft alternatives)
-      rightMembers <- stringFederationDistinctMembers (evaluatedEitherRight alternatives)
-      pure (take 2 (distinctStrings (leftMembers <> rightMembers)))
-    CoalizationForm operand
-      | Just (minimumLength, elementType) <- finiteDependentSumView operand
-      , isCharacterType elementType ->
-          Just
-            [ genericReplicate minimumLength 'a'
-            , genericReplicate (minimumLength + 1) 'a'
-            ]
-    _ -> Nothing
+  Nothing
+    | isNaturalLiteralType value -> Just ["0", "1"]
+    | otherwise -> case interpretedForm value of
+        ConcatenatedMapForm left right -> do
+          leftMembers <- stringFederationDistinctMembers left
+          rightMembers <- stringFederationDistinctMembers right
+          pure (take 2 (distinctStrings [l <> r | l <- leftMembers, r <- rightMembers]))
+        TemplateForm underlying -> stringFederationDistinctMembers underlying
+        EitherForm alternatives -> do
+          leftMembers <- stringFederationDistinctMembers (evaluatedEitherLeft alternatives)
+          rightMembers <- stringFederationDistinctMembers (evaluatedEitherRight alternatives)
+          pure (take 2 (distinctStrings (leftMembers <> rightMembers)))
+        CoalizationForm operand
+          | Just (minimumLength, elementType) <- finiteDependentSumView operand
+          , isCharacterType elementType ->
+              Just
+                [ genericReplicate minimumLength 'a'
+                , genericReplicate (minimumLength + 1) 'a'
+                ]
+        _ -> Nothing
   where
     distinctStrings [] = []
     distinctStrings (first : rest) = first : distinctStrings (filter (/= first) rest)
@@ -226,24 +237,30 @@ selectStringFederationMember selectMember source target = do
     case interpretedSemanticResult source of
       CanonicalAsciiString value -> Just value
       _ -> Nothing
-  case finiteDependentSumView target of
-    Just (minimumLength, elementType)
-      | isCharacterType elementType ->
-          Just (if fromIntegral (length characters) >= minimumLength
-            then DecisionProved
-              (EvaluatedSingletonAtlasMapMember
-                (interpretedSemanticResult source))
-            else DecisionRefuted)
-    _ -> case interpretedForm target of
-      ConcatenatedMapForm left right
-        | valueProducesStrings left && valueProducesStrings right ->
-            Just (decideAny
-              [ combineConcatenatedDecisions
-                  (selectMember (makeAsciiString prefix) left)
-                  (selectMember (makeAsciiString suffix) right)
-              | (prefix, suffix) <- characterSplits characters
-              ])
-      _ -> selectCharacters selectMember characters (interpretedAtlasMapFederation target)
+  if isNaturalLiteralType target
+    then Just (if isJust (canonicalNaturalValue characters)
+      then DecisionProved
+        (EvaluatedSingletonAtlasMapMember
+          (interpretedSemanticResult source))
+      else DecisionRefuted)
+    else case finiteDependentSumView target of
+      Just (minimumLength, elementType)
+        | isCharacterType elementType ->
+            Just (if fromIntegral (length characters) >= minimumLength
+              then DecisionProved
+                (EvaluatedSingletonAtlasMapMember
+                  (interpretedSemanticResult source))
+              else DecisionRefuted)
+      _ -> case interpretedForm target of
+        ConcatenatedMapForm left right
+          | valueProducesStrings left && valueProducesStrings right ->
+              Just (decideAny
+                [ combineConcatenatedDecisions
+                    (selectMember (makeAsciiString prefix) left)
+                    (selectMember (makeAsciiString suffix) right)
+                | (prefix, suffix) <- characterSplits characters
+                ])
+        _ -> selectCharacters selectMember characters (interpretedAtlasMapFederation target)
 
 isCharacterType :: InterpretedValue -> Bool
 isCharacterType elementType =

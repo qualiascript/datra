@@ -7,7 +7,7 @@ module Evaluation.Error
   , ModuleEvaluationFailure (..)
   , NamedAccessFailure (..)
   , NameOverlap (..)
-  , CanonicalValueInjectivityFailure (..)
+  , DeclarationInjectivityFailure (..)
   , MapLengthFailure (..)
   , OverloadFailure (..)
   , overloadFailureIsAmbiguous
@@ -28,6 +28,7 @@ import SuperEllipsisRange
 data InterpretedValueKind
   = FunctionValueKind
   | ExpressionBlockValueKind
+  | DeclarationExpressionValueKind
   | NaturalValueKind
   | IntegerValueKind
   | BooleanValueKind
@@ -111,14 +112,14 @@ data NameOverlap = NameOverlap
   }
   deriving (Eq, Show)
 
-data CanonicalValueInjectivityFailure
-  = CanonicalValueCollision
-      { canonicalCollisionNames :: Maybe (String, String)
-      , canonicalCollisionValue :: Maybe String
-      , canonicalCollisionProviders :: Maybe (Expression, Expression)
+data DeclarationInjectivityFailure
+  = DeclarationValueCollision
+      { declarationCollisionNames :: Maybe (String, String)
+      , declarationCollisionValue :: Maybe String
+      , declarationCollisionProviders :: Maybe (Expression, Expression)
       }
-  | CanonicalValueInjectivityUndecidable
-      { canonicalInjectivityProviders :: Maybe (Expression, Expression)
+  | DeclarationInjectivityUndecidable
+      { declarationInjectivityProviders :: Maybe (Expression, Expression)
       }
   deriving (Eq, Show)
 
@@ -135,12 +136,12 @@ data InterpretingError
   | ExpectedPrimitiveType
   | ExpectedExpressionBlock InterpretedValueKind
   -- Temporary migration boundary. Remove once every value producer owns a
-  -- ValPresentation or ASTPresentation.
+  -- DeclarationPresentation or ASTPresentation.
   | TemporaryCanonicalPresentationUnavailable InterpretedValueKind
   | OverloadError OverloadFailure
   | OperationHasNoEffect
   | OverlappingNames NameOverlap
-  | NonInjectiveCanonicalValue CanonicalValueInjectivityFailure
+  | NonInjectiveDeclaration DeclarationInjectivityFailure
   | OverlappingBindings String
   | AmbiguousStrictImport String
   | InconsistentShadowing String

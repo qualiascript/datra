@@ -2,6 +2,8 @@
 module DatraTypes.FunctionSource
   ( FunctionSource
   , makeFunctionSource
+  , declarationModifierFunctionSource
+  , parseNaturalFunctionSource
   , unresolvedFunctionSource
   , applyFunctionSource
   , specifyFunctionSource
@@ -11,11 +13,15 @@ module DatraTypes.FunctionSource
   ) where
 
 import DatraLanguage.AST
-  ( Expression (..) )
+  ( DeclarationModifier
+  , Expression (..)
+  )
 import DatraTypes.ClosedExpression
 
 data FunctionSource
   = ClosedFunctionSource ClosedExpression
+  | DeclarationModifierFunctionSource DeclarationModifier
+  | ParseNaturalFunctionSource
   | UnresolvedFunctionSource Expression
   | AppliedFunctionSource FunctionSource FunctionSource
   | SpecifiedFunctionSource FunctionSource FunctionSource
@@ -23,6 +29,12 @@ data FunctionSource
 
 makeFunctionSource :: ClosedExpression -> FunctionSource
 makeFunctionSource = ClosedFunctionSource
+
+declarationModifierFunctionSource :: DeclarationModifier -> FunctionSource
+declarationModifierFunctionSource = DeclarationModifierFunctionSource
+
+parseNaturalFunctionSource :: FunctionSource
+parseNaturalFunctionSource = ParseNaturalFunctionSource
 
 -- | The callable retains its live lexical scope when selection has no
 -- closed source that can be replayed in another scope.
@@ -41,6 +53,8 @@ functionSourcePresentation source = case source of
     | null (closedExpressionCapturedDeclarations closed) ->
         Just (closedExpressionBody closed)
     | otherwise -> Nothing
+  DeclarationModifierFunctionSource _ -> Nothing
+  ParseNaturalFunctionSource -> Nothing
   UnresolvedFunctionSource _ -> Nothing
   AppliedFunctionSource function argument -> FunctionApplication
     <$> functionSourcePresentation function
@@ -57,6 +71,8 @@ functionSourceClosedExpression source = case source of
 functionSourceHasEqualityEvidence :: FunctionSource -> Bool
 functionSourceHasEqualityEvidence source = case source of
   ClosedFunctionSource _ -> True
+  DeclarationModifierFunctionSource _ -> True
+  ParseNaturalFunctionSource -> True
   UnresolvedFunctionSource _ -> False
   AppliedFunctionSource function argument ->
     functionSourceHasEqualityEvidence function && functionSourceHasEqualityEvidence argument

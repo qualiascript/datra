@@ -398,8 +398,11 @@ evalWithDeclarationOwner owner identity scope resolving expressionValue =
       case dependentDeclarationBranchApplication callable of
         Just (InvokeNativeDeclarationBranch _ _) ->
           Left (FunctionEvaluationFailed NoApplicableFunctionAlternative)
-        _ -> supplied >>= applyDeclarationValue (childEvaluationIdentity 2 identity)
-          scope callable
+        _ ->
+          let argumentValue = maybe supplied Right
+                (captureDeclarationArgument callable argument)
+          in argumentValue >>= applyDeclarationValue (childEvaluationIdentity 2 identity)
+            scope callable
     DeclarationBranchApplication reference captures ->
       withReferencedDeclarationBranch scope resolving reference $ \selected ->
         invokeSelectedDeclarationApplication evalWithDeclarationOwner (childEvaluationIdentity 2 identity)

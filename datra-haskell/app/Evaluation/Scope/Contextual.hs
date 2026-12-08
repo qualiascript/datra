@@ -6,7 +6,7 @@ module Evaluation.Scope.Contextual
 
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
-import DatraLanguage.AST (DeclarationModifier (DeclarationDef), Expression (..))
+import DatraLanguage.AST (DeclarationModifier (DeclarationDef, DeclarationRule), Expression (..))
 import DatraLanguage.ContextualDeclaration
 import DatraTypes
 import DatraTypes.Contextual
@@ -29,7 +29,7 @@ extendContextualScope role value parent =
       private = (evaluatedDependentDeclaration
         (contextualPrivateName role)
         (contextualFunction levels))
-        { dependentDeclarationBindingModifiers = [DeclarationDef] }
+        { dependentDeclarationBindingModifiers = [DeclarationRule, DeclarationDef] }
       surface = sourceDependentDeclarationBinding
         (contextualSurfaceDeclaration role)
       withLevel = parent

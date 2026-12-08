@@ -166,6 +166,7 @@ library
         DatraTypes.ExpressionBlock
         DatraTypes.WithExpression
       DatraTypes.ClosedExpression
+      DatraTypes.EvaluationIdentity
       DatraTypes.FunctionSource
         DatraTypes.NativeDeclarationHook
         DatraLanguage.ContextualRole
@@ -448,6 +449,7 @@ library
         Evaluation.TypeFamily.Structural.Specification
         Evaluation.TypeFamily.Structural.Subfederation
         Evaluation.TypeFamily.ExpressionBlock
+        Evaluation.TypeFamily.DeclarationExpression
         Evaluation.Specification.Projection
         Evaluation.Value
         Evaluation.Value.Semantics

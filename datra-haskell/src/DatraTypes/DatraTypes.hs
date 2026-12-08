@@ -35,6 +35,11 @@ module DatraTypes
   , EvaluatedExpressionBlock (..)
   , expressionBlockTypeValue
   , interpretedExpressionBlock
+  , makeDeclarationExpressionValue
+  , declarationExpressionTypeValue
+  , interpretedDeclarationExpression
+  , declarationModifierFunctionBody
+  , parseNaturalFunctionBody
   , WithExpression
   , makeWithExpression
   , withExpressionOperands
@@ -198,7 +203,7 @@ module DatraTypes
   , ModuleEvaluationFailure (..)
   , NamedAccessFailure (..)
   , NameOverlap (..)
-  , CanonicalValueInjectivityFailure (..)
+  , DeclarationInjectivityFailure (..)
   , MapLengthFailure (..)
   , OverloadFailure (..)
   , overloadFailureIsAmbiguous
@@ -219,8 +224,10 @@ module DatraTypes
   , asciiStringValue
   , makeIdentifierExpression
   , charTypeValue
+  , naturalLiteralTypeValue
   , listTypeValue
   , streamTypeValue
+  , valueProducesStrings
   , stringConversionIsIdentity
   , toStringValue
   , constantStringText
@@ -403,7 +410,7 @@ import Evaluation.Error
   ( AtlasMapFederationOperation (..)
   , AtlasMapFederationRefutation (..)
   , AtlasMapFederationUncertainty (..)
-  , CanonicalValueInjectivityFailure (..)
+  , DeclarationInjectivityFailure (..)
   , FunctionFailure (..)
   , InterpretedValueKind (..)
   , InterpretingError (..)
@@ -508,9 +515,13 @@ import Evaluation.Specification.Composition (decideStringNameOverlap, evaluatedS
 import Evaluation.Specification.String
   ( StringFederationOverlap (..)
   , StringImage (..)
+  , acceptsAllAsciiStrings
   , decideStringImageOverlap
   , finiteStringFederationMembers
+  , isNaturalLiteralType
+  , stringFederationDistinctMembers
   , stringFederationRepresentative
+  , valueProducesStrings
   )
 import Evaluation.ToString
   ( constantStringText
@@ -545,11 +556,13 @@ import DatraTypes.ClosedExpression
 import DatraTypes.FunctionSource
   ( FunctionSource
   , makeFunctionSource
+  , parseNaturalFunctionSource
   , applyFunctionSource
   , specifyFunctionSource
   , functionSourcePresentation
   , functionSourceClosedExpression
   )
+import Evaluation.TypeFamily.DeclarationExpression (declarationModifierFunctionBody)
 import DatraTypes.ExpressionBlock
   ( ExpressionBlock
   , expressionBlockBodyDeclarations
@@ -704,12 +717,27 @@ import Evaluation.Value
   , makeFunctionValue
   , withFunctionSyntax
   , makeFunctionBodyValue
+  , makePrimitiveFunctionBody
   , interpretedFunctionBody
   , makeExpressionBlockValue
   , makeEvaluatedExpressionBlockValue
   , EvaluatedExpressionBlock (..)
   , expressionBlockTypeValue
   , interpretedExpressionBlock
+  , makeDeclarationExpressionValue
+  , declarationExpressionTypeValue
+  , interpretedDeclarationExpression
+  , ValueForm (..)
+  , EvaluatedEither (..)
+  , InterpretedValueTotality (..)
+  , InterpretedValueLength (..)
+  , InsertionCapability (..)
+  , InterpretedAtlasMapFederationPrimitive (..)
+  , ValueSemantics (..)
+  , emptyInterpretedMap
+  , interpretedForm
+  , makeInterpretedValue
+  , structuralDatraType
   , makeDependentSumValue
   , dependentSumView
   , dependentSumElementType
@@ -865,8 +893,11 @@ import MapOperators.OrderedAtlasMap
   , singletonOrdinalOrderedValues
   )
 
+import AtlasMapFederationExpression (AtlasMapFederationExpression (..))
 import Data.Char (ord)
 import Data.List (find)
+import Data.Maybe (isJust, isNothing)
+import DatraLanguage.Identifier (canonicalNaturalValue)
 
 naturalValue :: Natural -> InterpretedValue
 naturalValue = makeNatural
@@ -910,6 +941,71 @@ charTypeValue = do
       (makeDependentSumValue characters $ \source -> do
         _ <- specifyValues source characters
         pure source))
+
+-- | String federation of canonical decimal natural-number spellings
+-- (@"0"@, @"1"@, @"2"@, ...; no leading zeroes on multi-digit spellings).
+naturalLiteralTypeValue :: InterpretedValue
+naturalLiteralTypeValue =
+  withDependentSumStructure NaturalLiteralDependentSum
+    (makeDependentSumValue staticTarget validate)
+  where
+    staticTarget =
+      makeInterpretedValue
+        structuralDatraType
+        ToStringForm
+        NoInsertion
+        emptyInterpretedMap
+        (PrimitiveAtlasMapFederation StringTemplateAtlasMapFederation)
+        NonTotalInterpretedMap
+        IndeterminateInterpretedMapLength
+        DependentSumSemantics
+    refuted = Left (AtlasMapFederationOperationRefuted
+      AtlasMapFederationSpecificationHasNoMatchingMember)
+    undecidable = Left (AtlasMapFederationOperationUndecidable
+      (NoAtlasMapFederationDecisionProcedure AtlasMapFederationSpecification))
+    validate source
+      | CanonicalAsciiString characters <- interpretedSemanticResult source =
+          if isJust (canonicalNaturalValue characters)
+            then Right source
+            else refuted
+      | NeverForm <- interpretedForm source = Right source
+      | isNaturalLiteralType source = Right source
+      | EitherForm alternatives <- interpretedForm source = do
+          _ <- validate (evaluatedEitherLeft alternatives)
+          _ <- validate (evaluatedEitherRight alternatives)
+          Right source
+      | Just members <- finiteStringFederationMembers source =
+          if all (isJust . canonicalNaturalValue) members
+            then Right source
+            else refuted
+      | acceptsAllAsciiStrings source = refuted
+      | valueProducesStrings source =
+          case stringFederationDistinctMembers source of
+            Just members
+              | any (isNothing . canonicalNaturalValue) members -> refuted
+            _ -> undecidable
+      | otherwise = refuted
+
+parseNaturalFunctionBody :: InterpretedValue
+parseNaturalFunctionBody =
+  withFunctionInverse inverseProof
+    (makePrimitiveFunctionBody parseNaturalFunctionSource parseArgument)
+  where
+    parseArgument argument = case interpretedSemanticResult argument of
+      CanonicalAsciiString text
+        | Just number <- canonicalNaturalValue text -> Right (naturalValue number)
+      _ -> Left (FunctionEvaluationFailed NoApplicableFunctionAlternative)
+    inverseProof = do
+      codomain <- naturalTypeValue
+      pure (FunctionInverseProved FunctionInverseEvidence
+        { inverseInsertionId = PrimitiveInsertionId ParseNaturalInsertionKey
+        , inverseCodomain = codomain
+        , inverseRecoverInput = \value -> case interpretedSemanticResult value of
+            CanonicalInteger number
+              | number >= 0 -> DecisionProved <$> asciiStringValue (show number)
+            _ -> Right DecisionRefuted
+        , inverseApplyInput = parseArgument
+        })
 
 -- | A semantic recursive-list fixed point. The language layer supplies the
 -- canonical source of the evaluated @fun@ expression; this semantic helper

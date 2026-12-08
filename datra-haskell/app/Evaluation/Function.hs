@@ -9,6 +9,7 @@ module Evaluation.Function
 
 import Control.Monad.Trans.State.Strict (StateT (..), runStateT)
 import Data.Foldable (toList)
+import Data.Maybe (isNothing)
 import DatraLanguage.AST
   ( DependentDeclaration
   , Expression (..)
@@ -332,6 +333,36 @@ applyFunction
   -> InterpretedValue
   -> Either InterpretingError
       (InterpretedValue, Maybe InterpretedValue)
+applyFunction _identity _activation callable input
+  | Just sig <- interpretedFunction callable
+  , isNothing (functionInvoke sig)
+  , isNothing (functionSource sig)
+  , Just body <- interpretedFunctionBody input =
+      let composedPrepare = case (functionPrepare sig, functionPrepare body) of
+            (Just prepSig, Just prepBody) -> Just $ \arg -> do
+              sigArg <- prepSig arg
+              bodyArg <- prepBody (functionPreparedArgument sigArg)
+              pure sigArg
+                { functionPreparedArgument = functionPreparedArgument bodyArg
+                , functionPreparedBindings =
+                    functionPreparedBindings sigArg <> functionPreparedBindings bodyArg
+                }
+            (Just prepSig, Nothing) -> Just prepSig
+            (Nothing, prepBody) -> prepBody
+          combined = makeFunctionValue EvaluatedFunction
+            { functionDomain = functionDomain sig
+            , functionCodomain = functionCodomain sig
+            , functionSyntax = functionSyntax sig
+            , functionSource =
+                applyFunctionSource (functionSignatureSource sig) <$> functionSource body
+            , functionSignatureSource = functionSignatureSource sig
+            , functionPrepare = composedPrepare
+            , functionInvoke = functionInvoke body
+            , functionValidatesResult = True
+            }
+          withInverse = maybe combined (`withFunctionInverse` combined)
+            (interpretedFunctionInverse input)
+      in Right (withInverse, Just callable)
 applyFunction identity activation callable input =
   case selectFunctionCandidate preparations of
     Right (function, preparedCall)

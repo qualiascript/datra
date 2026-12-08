@@ -30,7 +30,7 @@ import Evaluation.Value
   , PrimitiveType (SyntaxPrimitive)
   , EvaluatedEither (..)
   , InterpretedValue
-  , ValueForm (PrimitiveTypeForm, EitherForm)
+  , ValueForm (DeclarationExpressionTypeForm, PrimitiveTypeForm, EitherForm)
   , interpretedForm
   , interpretedMap
   , interpretedMapFinalOrderType
@@ -54,9 +54,13 @@ prepareSyntaxCapture target captured =
       result -> result
     Nothing -> case syntaxListElement normalized of
       Just element -> decision (captureSyntaxList element captured)
-      Nothing -> case syntaxCategory normalized of
-        Nothing -> NotSyntaxCapture
-        Just category -> decision (captureSyntaxCategory category captured)
+      Nothing -> case interpretedForm normalized of
+        DeclarationExpressionTypeForm
+          | dependentDeclarationCandidate captured -> SyntaxCaptureAccepted captured
+          | otherwise -> NotSyntaxCapture
+        _ -> case syntaxCategory normalized of
+          Nothing -> NotSyntaxCapture
+          Just category -> decision (captureSyntaxCategory category captured)
   where
     normalized = syntaxCategoryTarget target
     decision = maybe SyntaxCaptureRejected SyntaxCaptureAccepted

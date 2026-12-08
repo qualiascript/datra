@@ -27,12 +27,16 @@ module Evaluation.Value
   , makeRefinedFunctionValue
   , withFunctionSyntax
   , makeFunctionBodyValue
+  , makePrimitiveFunctionBody
   , interpretedFunctionBody
   , makeExpressionBlockValue
   , makeEvaluatedExpressionBlockValue
   , EvaluatedExpressionBlock (..)
   , expressionBlockTypeValue
   , interpretedExpressionBlock
+  , makeDeclarationExpressionValue
+  , declarationExpressionTypeValue
+  , interpretedDeclarationExpression
   , syntaxCategoryTypeValue
   , functionAlternatives
   , isFunctionFamily
@@ -263,12 +267,13 @@ import Data.List.NonEmpty qualified as NonEmpty
 import DatraLanguage.AST
   ( DeclarationModifier
   , DependentDeclaration
-  , Expression
+  , Expression (DeclarationExpression)
   , IdentifierExpression
   , SimpleIdentifierString (..)
   , literalIdentifierName
   , simpleIdentifierStringText
   )
+import DatraTypes.EvaluationIdentity
 import DatraTypes.FunctionSource
   ( makeFunctionSource
   , applyFunctionSource
@@ -418,6 +423,7 @@ decideValueEquality left right =
 data DependentSumStructure
   = OrdinaryDependentSum
   | CharacterDependentSum
+  | NaturalLiteralDependentSum
   | ListDependentSum InterpretedValue
   | StreamDependentSum InterpretedValue
 
@@ -619,6 +625,24 @@ makeFunctionBodyValue implementation =
   where
     source = retainedFunctionSource implementation
 
+makePrimitiveFunctionBody
+  :: FunctionSource
+  -> (InterpretedValue -> Either InterpretingError InterpretedValue)
+  -> InterpretedValue
+makePrimitiveFunctionBody source body =
+  makeFunctionBodyValue EvaluatedFunction
+    { functionDomain = anyTypeValue
+    , functionCodomain = anyTypeValue
+    , functionSyntax = Nothing
+    , functionSource = Just source
+    , functionSignatureSource = source
+    , functionPrepare = Nothing
+    , functionInvoke = Just $ \_ _ prepared -> do
+        value <- body (functionPreparedArgument prepared)
+        pure (EvaluatedFunctionInvocation value Nothing)
+    , functionValidatesResult = False
+    }
+
 interpretedFunctionBody :: InterpretedValue -> Maybe EvaluatedFunction
 interpretedFunctionBody value = case interpretedForm value of
   FunctionForm function -> case datraTypeFamily
@@ -694,6 +718,46 @@ interpretedExpressionBlock value = case interpretedForm value of
     interpretedExpressionBlock (evaluatedSpecificationSourceValue specification)
   SpecificationForm specification ->
     interpretedExpressionBlock (evaluatedSpecificationSourceValue specification)
+  _ -> Nothing
+
+makeDeclarationExpressionValue
+  :: DependentDeclaration Expression Expression
+  -> InterpretedValue
+makeDeclarationExpressionValue declaration =
+  withValuePresentation (ASTPresentation (DeclarationExpression declaration)) $
+    makeInterpretedValue
+      declarationExpressionDatraType
+      (DeclarationExpressionForm declaration)
+      NoInsertion
+      emptyInterpretedMap
+      (SingletonAtlasMapFederation emptyInterpretedMap)
+      TotalInterpretedMap
+      DefinedInterpretedMapLength
+      (DeclarationExpressionSemantics declaration)
+
+-- | The Datra value denoting the family of all declaration expressions.
+declarationExpressionTypeValue :: InterpretedValue
+declarationExpressionTypeValue = makeInterpretedValue
+  declarationExpressionDatraType
+  DeclarationExpressionTypeForm
+  NoInsertion
+  emptyInterpretedMap
+  (SingletonAtlasMapFederation emptyInterpretedMap)
+  NonTotalInterpretedMap
+  IndeterminateInterpretedMapLength
+  DeclarationExpressionTypeSemantics
+
+interpretedDeclarationExpression
+  :: InterpretedValue
+  -> Maybe (DependentDeclaration Expression Expression)
+interpretedDeclarationExpression value = case interpretedForm value of
+  DeclarationExpressionForm declaration -> Just declaration
+  DependentArgumentTypeForm identifier ->
+    interpretedDeclarationExpression (evaluatedIdentifierUnderlying identifier)
+  AssignmentForm specification ->
+    interpretedDeclarationExpression (evaluatedSpecificationSourceValue specification)
+  SpecificationForm specification ->
+    interpretedDeclarationExpression (evaluatedSpecificationSourceValue specification)
   _ -> Nothing
 
 makeDependentDeclarationBranchValue
@@ -805,6 +869,8 @@ data ValueForm
   | FunctionForm EvaluatedFunction
   | ExpressionBlockForm EvaluatedExpressionBlock
   | ExpressionBlockTypeForm
+  | DeclarationExpressionForm (DependentDeclaration Expression Expression)
+  | DeclarationExpressionTypeForm
   | ExplicitForm EvaluatedExplicit
   | IntegerForm Integer
   | IntegerLimitForm IntegerLimit
@@ -840,10 +906,10 @@ data ValueForm
 
 -- | Source presentation is an explicit capability, independent of semantic
 -- identity. A value can be presented either by the simple identifier supplied
--- by @val@ or by normalized Datra syntax. Values without either capability are
--- not renderable.
+-- by a non-@rule@ declaration or by normalized Datra syntax. Values without
+-- either capability are not renderable.
 data ValuePresentation
-  = ValPresentation SimpleIdentifierString
+  = DeclarationPresentation SimpleIdentifierString
   | ASTPresentation Expression
   deriving (Eq, Show)
 
@@ -934,6 +1000,8 @@ data SuperEllipsisRangeKind
 -- key with 'DeclarationInsertionId'.
 data PrimitiveInsertionKey
   = SuperEllipsisRangeInsertionKey RangeAccessPolicy SuperEllipsisRangeKind
+  | ParseNaturalInsertionKey
+  | DeclarationModifierInsertionKey DeclarationModifier
   deriving (Eq)
 
 data InsertionIdentity
@@ -1511,32 +1579,6 @@ data InterpretedValue = InterpretedValue
       :: Maybe DependentDeclarationBranchApplication
   }
 
-data EvaluationOrigin
-  = StandaloneEvaluation
-  | HostEvaluation
-  | ModuleEvaluation FilePath
-  | RewriteEvaluation EvaluationIdentity
-  deriving (Eq, Ord, Show)
-
-data EvaluationIdentity = EvaluationIdentity EvaluationOrigin [Natural]
-  deriving (Eq, Ord, Show)
-
-rootEvaluationIdentity :: EvaluationIdentity
-rootEvaluationIdentity = EvaluationIdentity StandaloneEvaluation []
-
-hostEvaluationIdentity :: EvaluationIdentity
-hostEvaluationIdentity = EvaluationIdentity HostEvaluation []
-
-moduleEvaluationIdentity :: FilePath -> EvaluationIdentity
-moduleEvaluationIdentity path = EvaluationIdentity (ModuleEvaluation path) []
-
-rewriteEvaluationIdentity :: EvaluationIdentity -> EvaluationIdentity
-rewriteEvaluationIdentity identity = EvaluationIdentity (RewriteEvaluation identity) []
-
-childEvaluationIdentity :: Natural -> EvaluationIdentity -> EvaluationIdentity
-childEvaluationIdentity child (EvaluationIdentity owner ancestry) =
-  EvaluationIdentity owner (ancestry <> [child])
-
 newtype DynamicScopeLabel = DynamicScopeLabel EvaluationIdentity
   deriving (Eq, Ord, Show)
 
@@ -2031,6 +2073,9 @@ interpretedTypeIsTotal value =
     || case datraTypeFamily
         (interpretedDatraType value) of
       ExpressionBlockTypeFamily -> True
+      DeclarationExpressionTypeFamily -> case interpretedForm value of
+        DeclarationExpressionForm _ -> True
+        _ -> False
       FunctionTypeFamily -> case interpretedFunction value of
         Just function -> maybe False (const True) (functionSource function)
         Nothing -> False
@@ -2112,11 +2157,11 @@ withCanonicalValueName
   -> InterpretedValue
   -> InterpretedValue
 withCanonicalValueName name value = value
-  { interpretedValuePresentation = Just (ValPresentation name)
+  { interpretedValuePresentation = Just (DeclarationPresentation name)
   , interpretedCanonicalValueWitness = Nothing
   }
 
--- | Attach the complete canonical-value witness produced by a @val@
+-- | Attach the complete canonical-value witness produced by a non-@rule@
 -- declaration alongside its canonical presentation without altering semantic
 -- equality, specification, or subfederation.
 withCanonicalValueWitness
@@ -2124,7 +2169,7 @@ withCanonicalValueWitness
   -> InterpretedValue
   -> InterpretedValue
 withCanonicalValueWitness witness value = value
-  { interpretedValuePresentation = Just (ValPresentation (canonicalWitnessPresentation witness))
+  { interpretedValuePresentation = Just (DeclarationPresentation (canonicalWitnessPresentation witness))
   , interpretedCanonicalValueWitness = Just witness
   }
 
@@ -2139,6 +2184,8 @@ interpretedValueKind value
     FunctionForm _ -> FunctionValueKind
     ExpressionBlockForm _ -> ExpressionBlockValueKind
     ExpressionBlockTypeForm -> ExpressionBlockValueKind
+    DeclarationExpressionForm _ -> DeclarationExpressionValueKind
+    DeclarationExpressionTypeForm -> DeclarationExpressionValueKind
     ExplicitForm (EvaluatedExplicit _ NaturalOrigin _) -> NaturalValueKind
     ExplicitForm _ -> ExplicitOrdinalValueKind
     IntegerForm _ -> IntegerValueKind
