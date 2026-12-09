@@ -307,6 +307,10 @@ module DatraTypes
   , makeAtlasMap
   , makeAtlasMapPreservingSingleton
   , isEmptyMap
+  , packPositionalArguments
+  , packPositionalAggregate
+  , unpackPositionalArguments
+  , unpackPositionalArgumentsChecked
   , makeArgumentativeMap
   , makeArgumentativeMapPreservingSingleton
   , argumentativeMapMembers
@@ -503,7 +507,11 @@ import Evaluation.Arguments
   , makeArgumentativeMap
   , makeArgumentativeMapPreservingSingleton
   , overloadArgumentRows
+  , packPositionalAggregate
+  , packPositionalArguments
   , requireArgumentPage
+  , unpackPositionalArguments
+  , unpackPositionalArgumentsChecked
   )
 import Evaluation.Federation.Structure (finiteMapValuesChecked)
 import Evaluation.Optional
@@ -1031,13 +1039,10 @@ integerRangeFunctionBody kind =
       Just (origin, second) ->
         integerLimitRangeForTarget kind origin (classifyRangeTarget second)
       Nothing -> Left (FunctionEvaluationFailed NoApplicableFunctionAlternative)
-    extractRangeInputs value = case argumentativeMapMembers value of
+    extractRangeInputs value = case unpackPositionalArguments 2 value of
       Just [origin, second] ->
         Just (snd (suppliedArgumentValue origin), snd (suppliedArgumentValue second))
-      _ -> case finiteMapValuesChecked value of
-        Right (Just [origin, second]) ->
-          Just (snd (suppliedArgumentValue origin), snd (suppliedArgumentValue second))
-        _ -> Nothing
+      _ -> Nothing
     classifyRangeTarget value = case interpretedSemanticResult value of
       CanonicalIdentifierExpression "up" -> DirectionalRangeTarget RangeUpwards
       CanonicalIdentifierExpression "down" -> DirectionalRangeTarget RangeDownwards
@@ -1052,10 +1057,10 @@ integerRangeFunctionBody kind =
       , inverseRecoverInput = \probe -> case recoverIntegerLimitRange kind probe of
           Nothing -> Right DecisionRefuted
           Just (origin, endpoint) ->
-            DecisionProved <$> makeArgumentativeMap
+            Right (DecisionProved (packPositionalArguments
               [ makeInteger origin
               , endpointValue endpoint
-              ]
+              ]))
       , inverseApplyInput = applyRange
       })
 

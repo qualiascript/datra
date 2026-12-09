@@ -33,6 +33,7 @@ module Evaluation.ValueImage
   , superEllipsisRangeInverse
   ) where
 
+import Control.Monad (zipWithM)
 import Data.List (nubBy)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
@@ -43,7 +44,9 @@ import DatraOrdinal (finiteOrdinal, naturalAtOrdinal, naturalsBelow)
 import Evaluation.Arguments
   ( argumentativeMapMembers
   , makeArgumentativeMap
-  , makeArgumentativeMapPreservingSingleton
+  , packPositionalArguments
+  , unpackPositionalArguments
+  , unpackPositionalArgumentsChecked
   )
 import Evaluation.Coalization (coalizeValue)
 import Evaluation.Construction
@@ -64,7 +67,6 @@ import Evaluation.Error
   )
 import Evaluation.Federation.Structure (finiteMapValuesChecked)
 import Evaluation.Identifier (simpleIdentifierTypeValue)
-import Evaluation.Map (makeAtlasMap)
 import Evaluation.Numerical
   ( ConstantNumericalAnalysis (..)
   , ConstantNumericalOperation (..)
@@ -170,17 +172,15 @@ declarationCanonicalInverse occurrence evidence evaluateWitness =
         case recovered of
           DecisionRefuted -> Right DecisionRefuted
           DecisionUndecidable -> Right DecisionUndecidable
-          DecisionProved witness -> do
-            packed <- packSlotInputs (sourceWitnessValues witness)
-            pure (DecisionProved packed)
+          DecisionProved witness ->
+            Right (DecisionProved (packPositionalArguments (sourceWitnessValues witness)))
     , inverseApplyInput = \packed -> do
         branches <- declarationPreparedBranches (canonicalNameEvidence evidence)
         case branches of
-          [single] -> do
-            let captures = preparedDeclarationCaptures single
-            prepared <- prepareDependentSlotApplication captures packed
-            let values = unwrapSlotValues captures (preparedDependentSlotValues prepared)
-            evaluateWitness (DeclarationSourceWitness 0 single values)
+          [single] ->
+            case unpackFunctionArgForCaptures (preparedDeclarationCaptures single) packed of
+              Just values -> evaluateWitness (DeclarationSourceWitness 0 single values)
+              Nothing -> Left (NonInjectiveDeclaration (DeclarationInjectivityUndecidable Nothing))
           _ -> Left (NonInjectiveDeclaration (DeclarationInjectivityUndecidable Nothing))
     }
   where
@@ -410,16 +410,14 @@ argumentativeProductSlotInverter components = do
     }
 
 orderedProductSlotInverter :: [BranchSlotInverter] -> BranchSlotInverter
+orderedProductSlotInverter [single] = single
 orderedProductSlotInverter components =
   BranchSlotInverter
-    { branchSlotDescriptor = FederationValueImage
-        (makeAtlasMap (fromIntegral (length components))
-          (map (descriptorCodomain . branchSlotDescriptor) components))
+    { branchSlotDescriptor = ProductValueImage (map branchSlotDescriptor components)
     , branchSlotInvert = \probe ->
-        case finiteMapValuesChecked probe of
-          Right (Just members) | length members == length components ->
-            invertComponentList components members
-          Right _ -> Right DecisionRefuted
+        case unpackPositionalArgumentsChecked (length components) probe of
+          Right (Just members) -> invertComponentList components members
+          Right Nothing -> Right DecisionRefuted
           Left _ -> Right DecisionUndecidable
     , branchSlotUsed = concatMap branchSlotUsed components
     }
@@ -583,8 +581,8 @@ finalizeFunctionSlotInverter insertionId slots inverter applyInput =
       case buildCollisionWitnesses slots slotIndex firstVal secondVal of
         Nothing -> Right FunctionInverseUndecidable
         Just (leftValues, rightValues) -> do
-          leftArg <- packSlotInputs leftValues
-          rightArg <- packSlotInputs rightValues
+          let leftArg = packPositionalArguments leftValues
+              rightArg = packPositionalArguments rightValues
           leftOut <- applyInput leftArg
           rightOut <- applyInput rightArg
           case decideValueEquality leftOut rightOut of
@@ -610,7 +608,7 @@ finalizeFunctionSlotInverter insertionId slots inverter applyInput =
                   Just values ->
                     case prepareDependentSlotWitnesses slots values of
                       Left _ -> Right DecisionRefuted
-                      Right _ -> DecisionProved <$> packSlotInputs values
+                      Right _ -> Right (DecisionProved (packPositionalArguments values))
         , inverseApplyInput = applyInput
         })
   where
@@ -707,21 +705,21 @@ functionInverseAsBranchProof branchOrdinal branch proof evaluateTuple =
           -- The function's collision lies outside this branch's restricted
           -- capture domain (for example, a singleton domain); fall back.
           Right ValueImageUndecided
-    FunctionInverseProved inv -> do
-      capInv <- positionalCapturesSlotInverter captures
-      finalizeBranchSlotInverter branchOrdinal branch (composeInverseSlotInverter inv capInv) evaluateTuple
+    FunctionInverseProved inv ->
+      let capInv = positionalCapturesSlotInverter captures
+      in finalizeBranchSlotInverter branchOrdinal branch (composeInverseSlotInverter inv capInv) evaluateTuple
   where
     captures = preparedDeclarationCaptures branch
 
 positionalCapturesSlotInverter
   :: [PreparedDependentSlot]
-  -> Either InterpretingError BranchSlotInverter
-positionalCapturesSlotInverter captures = do
-  domain <- case captures of
-    [single] -> Right (preparedDependentSlotPositionalDomain single)
-    _ -> makeArgumentativeMap (map preparedDependentSlotPositionalDomain captures)
-  pure BranchSlotInverter
-    { branchSlotDescriptor = FederationValueImage domain
+  -> BranchSlotInverter
+positionalCapturesSlotInverter captures =
+  BranchSlotInverter
+    { branchSlotDescriptor = case captures of
+        [single] -> FederationValueImage (preparedDependentSlotPositionalDomain single)
+        _ -> ProductValueImage
+          (map (FederationValueImage . preparedDependentSlotPositionalDomain) captures)
     , branchSlotInvert = \probe ->
         case unpackFunctionArgForCaptures captures probe of
           Just values -> Right (DecisionProved (Map.fromList (zip [0 ..] values)))
@@ -738,15 +736,8 @@ unpackFunctionArgForCaptures captures arg =
     Right prepared ->
       Just (unwrapSlotValues captures (preparedDependentSlotValues prepared))
     Left _ -> do
-      rawValues <- case captures of
-        [_] -> Just [snd (suppliedArgumentValue arg)]
-        _ -> case argumentativeMapMembers arg of
-          Just members | length members == length captures ->
-            Just (map (snd . suppliedArgumentValue) members)
-          _ -> case finiteMapValuesChecked arg of
-            Right (Just members) | length members == length captures ->
-              Just (map (snd . suppliedArgumentValue) members)
-            _ -> Nothing
+      members <- unpackPositionalArguments (length captures) arg
+      let rawValues = map (snd . suppliedArgumentValue) members
       either (const Nothing) (const (Just rawValues))
         (prepareDependentSlotWitnesses captures rawValues)
 
@@ -761,12 +752,6 @@ unwrapSlotValues = zipWith unwrapOne
       FederationSpecificationForm src _ _ -> unwrapSpecified src
       ArgumentativeMapForm [single] _ -> unwrapSpecified single
       _ -> value
-
-packSlotInputs
-  :: [InterpretedValue]
-  -> Either InterpretingError InterpretedValue
-packSlotInputs [value] = pure value
-packSlotInputs values = makeArgumentativeMapPreservingSingleton values
 
 buildCollisionWitnesses
   :: [PreparedDependentSlot]
@@ -895,6 +880,7 @@ sumValueImages candidates = do
             _ -> Right DecisionUndecidable
 
 -- | Pairwise disjointness over 'ValueImageDescriptor':
+-- * Positional products: componentwise disjointness, preserving inner pushforwards
 -- * Same injective 'InsertionIdentity': f(S1) ∩ f(S2) = f(S1 ∩ S2)
 -- * Provably distinct primitive constructors: 'DisjointnessProved'
 -- * Otherwise: delegate to 'Evaluation.Either.decideFederationDisjointness'
@@ -903,6 +889,8 @@ decideDescriptorDisjointness
   -> ValueImageDescriptor
   -> Either InterpretingError DisjointnessDecision
 decideDescriptorDisjointness left right = case (left, right) of
+  (ProductValueImage lefts, ProductValueImage rights) ->
+    decideProductDisjointness lefts rights
   (PushforwardValueImage leftInv leftPre, PushforwardValueImage rightInv rightPre)
     | inverseInsertionId leftInv == inverseInsertionId rightInv -> do
         preDecision <- decideDescriptorDisjointness leftPre rightPre
@@ -918,15 +906,45 @@ decideDescriptorDisjointness left right = case (left, right) of
   _ ->
     Right (decideFederationDisjointness (descriptorCodomain left) (descriptorCodomain right))
 
+decideProductDisjointness
+  :: [ValueImageDescriptor]
+  -> [ValueImageDescriptor]
+  -> Either InterpretingError DisjointnessDecision
+decideProductDisjointness lefts rights
+  | length lefts /= length rights = Right DisjointnessProved
+  | otherwise = do
+      decisions <- zipWithM decideDescriptorDisjointness lefts rights
+      pure (combine decisions)
+  where
+    combine decisions
+      | any isProved decisions = DisjointnessProved
+      | any isUndecidable decisions = DisjointnessUndecidable
+      | otherwise =
+          case traverse overlapWitness decisions of
+            Just witnesses -> DisjointnessOverlap (Just (packPositionalArguments witnesses))
+            Nothing -> DisjointnessOverlap Nothing
+    isProved DisjointnessProved = True
+    isProved _ = False
+    isUndecidable DisjointnessUndecidable = True
+    isUndecidable _ = False
+    overlapWitness (DisjointnessOverlap mVal) = mVal
+    overlapWitness _ = Nothing
+
 insertionsProveDisjoint :: InsertionIdentity -> InsertionIdentity -> Bool
 insertionsProveDisjoint
     (PrimitiveInsertionId (SuperEllipsisRangeInsertionKey p1 k1))
     (PrimitiveInsertionId (SuperEllipsisRangeInsertionKey p2 k2)) =
   p1 /= p2 || k1 /= k2
+insertionsProveDisjoint
+    (PrimitiveInsertionId (IntegerRangeInsertionKey k1))
+    (PrimitiveInsertionId (IntegerRangeInsertionKey k2)) =
+  k1 /= k2
 insertionsProveDisjoint _ _ = False
 
 descriptorCodomain :: ValueImageDescriptor -> InterpretedValue
 descriptorCodomain (FederationValueImage fed) = fed
+descriptorCodomain (ProductValueImage members) =
+  packPositionalArguments (map descriptorCodomain members)
 descriptorCodomain (PushforwardValueImage inv _) = inverseCodomain inv
 
 --------------------------------------------------------------------------------
@@ -934,7 +952,7 @@ descriptorCodomain (PushforwardValueImage inv _) = inverseCodomain inv
 --------------------------------------------------------------------------------
 
 -- | Typed primitive insertion for @a..b@, @a..+@, and @a..-@ at one access
--- policy across all ordinal ranks. Uses positional inputs (@{start; end}@ for
+-- policy across all ordinal ranks. Uses positional inputs (@(start; end)@ for
 -- bounded, @start@ for open) with no synthetic tag strings.
 superEllipsisRangeInverse
   :: RangeAccessPolicy
@@ -952,7 +970,7 @@ superEllipsisRangeInverse policy kind =
                     startVal = ordinalEndpointValue start
                 in case (kind, target) of
                   (BoundedSuperEllipsisRange, GivenTarget end) ->
-                    Right (DecisionProved (makeAtlasMap 2 [startVal, ordinalEndpointValue end]))
+                    Right (DecisionProved (packPositionalArguments [startVal, ordinalEndpointValue end]))
                   (PlusSuperEllipsisRange, PlusSign) ->
                     Right (DecisionProved startVal)
                   (MinusSuperEllipsisRange, MinusSign) ->
@@ -960,8 +978,8 @@ superEllipsisRangeInverse policy kind =
                   _ -> Right DecisionRefuted
           _ -> Right DecisionRefuted
     , inverseApplyInput = \packed -> case kind of
-        BoundedSuperEllipsisRange -> case finiteMapValuesChecked packed of
-          Right (Just [startVal, endVal]) -> boundedRangeValue startVal endVal
+        BoundedSuperEllipsisRange -> case unpackPositionalArguments 2 packed of
+          Just [startVal, endVal] -> boundedRangeValue startVal endVal
           _ -> Left (NonInjectiveDeclaration (DeclarationInjectivityUndecidable Nothing))
         PlusSuperEllipsisRange -> openPlusRangeValue packed
         MinusSuperEllipsisRange -> openMinusRangeValue packed

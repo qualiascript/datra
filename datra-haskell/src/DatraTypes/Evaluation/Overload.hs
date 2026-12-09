@@ -65,6 +65,7 @@ import Evaluation.Arguments
   , makeArgumentativeMap
   , makeDistinctUnion
   , overloadArgumentRows
+  , packPositionalAggregate
   )
 import Evaluation.Access (accessValues)
 import Evaluation.Coalization (coalizeValue)
@@ -880,16 +881,8 @@ argumentSchemaDomain schema =
         GenericEvidenceArgumentSchema _ child -> argumentSchemaDomain child
         OrderedArgumentSchema cardinality children ->
           makeAtlasMap cardinality <$> traverse argumentSchemaDomain children
-        UnorderedArgumentSchema children -> do
-          members <- traverse argumentSchemaDomain children
-          case makeArgumentativeMap members of
-            Right domain -> Right domain
-            -- The runtime schema retains unordered routing and gives the written
-            -- positional order priority. When optional labels make its permuted
-            -- federation overlap, keep that written presentation as the semantic
-            -- function domain instead of rejecting an otherwise callable schema.
-            Left EitherAlternativesNotDistinct -> Right (makeAtlasMap 2 members)
-            Left failure -> Left failure
+        UnorderedArgumentSchema children ->
+          traverse argumentSchemaDomain children >>= makeUnorderedSchemaValue
         ConcatenatedArgumentSchema _ _ -> do
           alternatives <- schemaPages schema
           let presentations = map (makeAtlasMap 2) alternatives
@@ -916,6 +909,19 @@ argumentSchemaDomain schema =
         ProjectedArgumentSchema target -> argumentRows target
         EmptyArgumentSchema -> pure [[]]
         entry -> (\value -> [[value]]) <$> argumentSchemaDomain entry
+
+-- | Build an unordered schema's value representation. The runtime schema
+-- retains unordered routing and gives the written positional order priority;
+-- when optional or overlapping labels make its permuted federation collide,
+-- keep the written positional Atlas map instead of rejecting a callable schema.
+makeUnorderedSchemaValue
+  :: [InterpretedValue]
+  -> Either InterpretingError InterpretedValue
+makeUnorderedSchemaValue members =
+  case makeArgumentativeMap members of
+    Right domain -> Right domain
+    Left EitherAlternativesNotDistinct -> Right (makeAtlasMap 2 members)
+    Left failure -> Left failure
 
 -- | The body sees completed slots in written order, with names retained even
 -- when a caller supplies an optional name positionally.
@@ -973,7 +979,7 @@ bodyAggregate schema values =
   case schema of
     ArgumentSlotSchema _ Nothing _ _ _ _ -> makeAtlasMap 2 values
     GenericEvidenceArgumentSchema _ child -> bodyAggregate child values
-    _ -> makeAtlasMapPreservingSingleton 2 values
+    _ -> packPositionalAggregate values
 
 -- | Values-only view of the written slots, used to infer identifier erasure.
 argumentSchemaPositionalDomain
@@ -1514,7 +1520,7 @@ buildTemplate replacements template =
     OrderedArgumentSchema cardinality children ->
       makeAtlasMap cardinality <$> traverse (buildTemplate replacements) children
     UnorderedArgumentSchema children ->
-      traverse (buildTemplate replacements) children >>= makeArgumentativeMap
+      traverse (buildTemplate replacements) children >>= makeUnorderedSchemaValue
     ConcatenatedArgumentSchema left right ->
       do
         leftValue <- buildTemplate replacements left

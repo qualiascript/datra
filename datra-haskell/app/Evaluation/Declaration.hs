@@ -117,14 +117,13 @@ evaluateDeclarationPayload
 evaluateDeclarationPayload evaluateDefinition captured implementation
     captures values bindings syntaxBindings template = do
   implementationValue <- evaluateDefinition implementationScope implementation
-  payload <- if null captures || not (isFunctionFamily implementationValue)
+  payload <- if null captures
     then Right implementationValue
-    else do
-      supplied <- makeArgumentativeMap values
-      fst <$> applyFunction
-        (scopeChildEvaluationIdentity 0 implementationScope)
-        (scopeActivation implementationScope)
-        implementationValue supplied
+    else applyDeclarationCallableToValues
+      (scopeChildEvaluationIdentity 0 implementationScope)
+      implementationScope
+      implementationValue
+      values
   pure (withFunctionSyntax template payload)
   where
     implementationScope = extendDependentDeclarations
@@ -133,7 +132,7 @@ evaluateDeclarationPayload evaluateDefinition captured implementation
     contextualScope
       | null captures = captured
       | otherwise = extendContextualScope ContextualIt contextualArgument captured
-    contextualArgument = align captures values >>= makeArgumentativeMapPreservingSingleton
+    contextualArgument = packPositionalAggregate <$> align captures values
 
     align [] [] = Right []
     align (capture : remainingCaptures) (value : remainingValues) =
@@ -145,6 +144,19 @@ evaluateDeclarationPayload evaluateDefinition captured implementation
       Nothing -> specifyValues value schema
       where
         schema = preparedDependentSlotTarget capture
+
+-- | Apply a declaration's callable payload to positional capture values.
+-- Non-function payloads or zero-capture declarations pass through unchanged.
+applyDeclarationCallableToValues
+  :: EvaluationIdentity
+  -> Scope
+  -> InterpretedValue
+  -> [InterpretedValue]
+  -> Either InterpretingError InterpretedValue
+applyDeclarationCallableToValues identity scope payload values
+  | null values || not (isFunctionFamily payload) = Right payload
+  | otherwise =
+      applyDeclarationValue identity scope payload (packPositionalArguments values)
 
 applyDeclarationValue
   :: EvaluationIdentity
@@ -584,14 +596,9 @@ evaluateCanonicalWitnessPayload
 evaluateCanonicalWitnessPayload evaluate resolving scoped (DeclarationSourceWitness _ branch values) =
   case scopedDependentDeclarationEvaluatedImplementation scoped of
     Just (InterpretedDependentDeclarationValue payload) ->
-      case values of
-        [] -> Right payload
-        _ | isFunctionFamily payload -> do
-              let captured = scopedDependentDeclarationScope scoped
-              supplied <- makeArgumentativeMap values
-              applyDeclarationValue (scopeChildEvaluationIdentity 0 captured)
-                captured payload supplied
-          | otherwise -> Right payload
+      let captured = scopedDependentDeclarationScope scoped
+      in applyDeclarationCallableToValues
+          (scopeChildEvaluationIdentity 0 captured) captured payload values
     Just _ -> Left (FunctionEvaluationFailed NoApplicableFunctionAlternative)
     Nothing -> case scopedDependentDeclarationValue scoped of
       Nothing -> Left (FunctionEvaluationFailed NoApplicableFunctionAlternative)
@@ -860,19 +867,13 @@ selectEvaluatedDeclarationMember evaluate resolving scoped implementation admitt
   where
     concreteMember witness@(DeclarationSourceWitness _ branch values) =
       case (implementation, values) of
-        (InterpretedDependentDeclarationValue payload, []) ->
-          NamedMember name <$> attachCanonicalWitness evaluate resolving scoped admitted witness payload
+        (InterpretedDependentDeclarationValue payload, _) -> do
+          let captured = scopedDependentDeclarationScope scoped
+          result <- applyDeclarationCallableToValues
+            (scopeChildEvaluationIdentity 0 captured) captured payload values
+          NamedMember name <$> attachCanonicalWitness evaluate resolving scoped admitted witness result
         (_, []) ->
           pure (selectedDeclarationMember name branch implementation)
-        (InterpretedDependentDeclarationValue payload, _)
-          | isFunctionFamily payload -> do
-              let captured = scopedDependentDeclarationScope scoped
-              supplied <- makeArgumentativeMap values
-              result <- applyDeclarationValue (scopeChildEvaluationIdentity 0 captured)
-                captured payload supplied
-              NamedMember name <$> attachCanonicalWitness evaluate resolving scoped admitted witness result
-          | otherwise ->
-              NamedMember name <$> attachCanonicalWitness evaluate resolving scoped admitted witness payload
         _ -> Left (FunctionEvaluationFailed NoApplicableFunctionAlternative)
 
 -- | Demand one already selected declaration at an explicit runtime boundary.
@@ -968,13 +969,9 @@ evaluateDependentDeclarationMember evaluate scoped resolving admitted declaratio
   case declarationOccurrenceSeed (scopedDeclarationOccurrence scoped) resolving of
     Just seed -> do
       seeded <- selectSeededValue <$> seed
-      if null values || not (isFunctionFamily seeded)
-        then Right (NamedMember name seeded)
-        else do
-          let captured = scopedDependentDeclarationScope scoped
-          supplied <- makeArgumentativeMap values
-          NamedMember name <$> applyDeclarationValue (scopeChildEvaluationIdentity 0 captured)
-            captured seeded supplied
+      let captured = scopedDependentDeclarationScope scoped
+      NamedMember name <$> applyDeclarationCallableToValues
+        (scopeChildEvaluationIdentity 0 captured) captured seeded values
     Nothing -> do
       prepared <- prepareDependentSlotWitnesses evaluatedCaptures values
       raw <- evaluateDependentDeclarationPayload evaluate

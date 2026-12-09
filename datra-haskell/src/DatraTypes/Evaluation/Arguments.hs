@@ -7,6 +7,10 @@ module Evaluation.Arguments
   , overloadArgumentRows
   , functionArgumentValue
   , argumentPresentations
+  , packPositionalArguments
+  , packPositionalAggregate
+  , unpackPositionalArguments
+  , unpackPositionalArgumentsChecked
   , makeArgumentativeMap
   , makeArgumentativeMapPreservingSingleton
   , argumentativeMapMembers
@@ -23,10 +27,47 @@ import Evaluation.Error
   , InterpretingError (FunctionEvaluationFailed)
   )
 import DatraOrdinal (finiteOrdinal, naturalAtOrdinal, naturalsBelow)
-import Evaluation.Map (makeAtlasMap, hasConcreteSource, concatenateValues)
+import Evaluation.Federation.Structure (finiteMapValuesChecked)
+import Evaluation.Map
+  ( concatenateValues
+  , hasConcreteSource
+  , makeAtlasMap
+  , makeAtlasMapPreservingSingleton
+  )
 import Evaluation.Coalization (valueIsCoalition)
 import Evaluation.Value
 import Numeric.Natural (Natural)
+
+-- | Pack a positional tuple of argument or capture values into an ordered Atlas
+-- map (preserving the scalar boundary for singletons). Unlike
+-- 'makeArgumentativeMap', this is total and never permutes slots or fails on
+-- overlapping component federations.
+packPositionalArguments :: [InterpretedValue] -> InterpretedValue
+packPositionalArguments [value] = value
+packPositionalArguments values =
+  makeAtlasMap (fromIntegral (length values)) values
+
+-- | Pack positional values into an ordered Atlas map while preserving a
+-- singleton outer boundary (used for function/declaration @it@ aggregates).
+packPositionalAggregate :: [InterpretedValue] -> InterpretedValue
+packPositionalAggregate = makeAtlasMapPreservingSingleton 2
+
+-- | Unpack a positional tuple of known arity without accepting unordered
+-- argumentative-map permutations.
+unpackPositionalArgumentsChecked
+  :: Int
+  -> InterpretedValue
+  -> Either InterpretingError (Maybe [InterpretedValue])
+unpackPositionalArgumentsChecked 1 value = Right (Just [value])
+unpackPositionalArgumentsChecked expected value = do
+  maybeMembers <- finiteMapValuesChecked value
+  pure $ case maybeMembers of
+    Just members | length members == expected -> Just members
+    _ -> Nothing
+
+unpackPositionalArguments :: Int -> InterpretedValue -> Maybe [InterpretedValue]
+unpackPositionalArguments expected =
+  either (const Nothing) id . unpackPositionalArgumentsChecked expected
 
 makeArgumentativeMap :: [InterpretedValue] -> Either InterpretingError InterpretedValue
 makeArgumentativeMap [] = Right (makeAtlasMap 0 [])

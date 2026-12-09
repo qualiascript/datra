@@ -2257,14 +2257,15 @@ testDeclarationWitnessOrder = do
       (Types.namedOrdinalProjectionMemberAt projection (finiteOrdinal 0))
       >>= maybe (fail "the declaration lost its first projected member") (pure . Types.namedMemberValue)
     assertContextual contextual = do
-      members <- maybe (fail "it lost its argumentative map") pure (Types.argumentativeMapMembers contextual)
+      members <- maybe (fail "it lost its positional tuple") pure
+        (Types.unpackPositionalArguments 2 contextual)
       assertEqual "it retains the capture names and their values"
         [(Just "_first", Just 2), (Just "second", Just 8)]
         [(name, Types.interpretedInteger value) | memberValue <- members
           , let (name, value) = Types.suppliedArgumentValue memberValue]
     assertMixed contextual = do
-      members <- maybe (fail "mixed captures lost their argumentative map") pure
-        (Types.argumentativeMapMembers contextual)
+      members <- maybe (fail "mixed captures lost their positional tuple") pure
+        (Types.unpackPositionalArguments 2 contextual)
       case map Types.suppliedArgumentValue members of
         [(Just "first", first), (Nothing, absent)] -> do
           assertEqual "the named capture comes first" (Just 2) (Types.interpretedInteger first)

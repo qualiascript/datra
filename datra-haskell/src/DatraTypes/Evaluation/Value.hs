@@ -1038,9 +1038,11 @@ data FunctionInverseProof
   | FunctionInverseUndecidable
 
 -- | Value-image descriptor reused by pairwise disjointness proofs. Images are
--- either direct Datra federations or injective pushforwards of a preimage.
+-- direct Datra federations, positional tuple products of descriptors, or
+-- injective pushforwards of a preimage.
 data ValueImageDescriptor
   = FederationValueImage InterpretedValue
+  | ProductValueImage [ValueImageDescriptor]
   | PushforwardValueImage
       { pushforwardInsertion :: FunctionInverseEvidence
       , pushforwardPreimage :: ValueImageDescriptor
