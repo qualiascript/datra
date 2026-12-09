@@ -52,6 +52,7 @@ import DatraTypes
   , EvaluatedDependentDeclarationImplementation (..)
   , EvaluatedExpressionBlock (..)
   , FunctionFailure (NoApplicableFunctionAlternative)
+  , IntegerLimit (..)
   , InterpretedValue
   , InterpretingError (..)
   , NameOverlap (..)
@@ -63,16 +64,19 @@ import DatraTypes
   , decideValueSubfederation
   , declarationExpressionTypeValue
   , interpretedExpressionBlock
+  , makeIntegerLimit
   , moduleEvaluationIdentity
   , namedAccessValue
   , specifyValues
   , naturalTypeValue
   , naturalValue
   , optionalValue
+  , rangeTypeValue
   , simpleIdentifierTypeValue
   , syntaxCategoryTypeValue
   , valuedNaturalRangeUpwardsValue
   , valuedNaturalRangeValue
+  , valuedRangeTypeValue
   )
 import DatraTypes.Evaluation (BlockExecutionResult (..))
 import DatraTypes.Module (ModuleImportMode (..), PreparedModules (..))
@@ -294,6 +298,8 @@ testTree =
             testNonLetForwardMutualCycleRollsBack
         , testCase "valid mutual cycle settles alongside an unrelated missing identifier"
             testValidCycleAlongsideGenuinelyMissingIdentifier
+        , testCase "cyclic from/range hooks enforce finite origins, directional infinity exclusion, optional names, and bare direction captures"
+            testRangeHooksAndCyclicStdBlock
         ]
     ]
 
@@ -2732,6 +2738,119 @@ testValidCycleAlongsideGenuinelyMissingIdentifier = do
           { dependentDeclarationImplementation = FunctionApplication (ref "use_missing") (natural 3) }
       ])
     actual
+
+testRangeHooksAndCyclicStdBlock :: IO ()
+testRangeHooksAndCyclicStdBlock = do
+  let stdRangePreamble =
+        [ "def $\"%(NaturalLiteral)\" := (NaturalLiteral -> Nat) parse_natural_body"
+        , "_Direction := $up | $down"
+        , "let `from %Int (to %IntLimit | %_Direction)` := ({origin? : Int; ((target? : IntLimit) | (direction? : _Direction))} -> ValuedRange) from_body"
+        , "let `range %Int (to %IntLimit | %_Direction)` := ({origin? : Int; ((target? : IntLimit) | (direction? : _Direction))} -> Range) range_body"
+        , "let from_fn := ({origin? : Int; ((target? : IntLimit) | (direction? : _Direction))} -> ValuedRange) from_body"
+        , "let range_fn := ({origin? : Int; ((target? : IntLimit) | (direction? : _Direction))} -> Range) range_body"
+        , "let Nat := from 0 up"
+        , "let NatLimit := from 0 to Infinity"
+        , "let Int := >< (Nat; $Complement?)"
+        , "let IntLimit := >< (NatLimit; $Complement?)"
+        ]
+  (scope, rewrittenResult) <- rewriteHostFixture
+    (stdRangePreamble <>
+      [ "dir := $up"
+      , "rule f_bounded := from 2 to 5"
+      , "rule f_up := from 0 up"
+      , "rule f_to_inf := from 0 to Infinity"
+      , "rule f_down := from 0 down"
+      , "rule f_to_neginf := from 0 to (-Infinity)"
+      , "rule f_named := from_fn {origin : 2; target : 5}"
+      , "rule f_dir_var := from 0 dir"
+      , "rule r_bounded := range 2 to 5"
+      , "rule r_up := range 0 up"
+      , "rule r_to_inf := range 0 to Infinity"
+      , "rule r_down := range 0 down"
+      , "rule r_to_neginf := range 0 to (-Infinity)"
+      , "rule r_named := range_fn {origin : 2; direction : $up}"
+      ])
+    "this"
+  rewritten <- either (fail . show) pure rewrittenResult
+  executed <- either (fail . show) pure (executeExpressionInScope scope rewritten)
+  let field name = either (\e -> fail (name <> ": " <> show e)) pure (namedAccessValue executed name)
+      posInf = makeIntegerLimit PositiveInfinity
+      negInf = makeIntegerLimit NegativeInfinity
+  natVal <- field "Nat"
+  natLimitVal <- field "NatLimit"
+  intVal <- field "Int"
+  intLimitVal <- field "IntLimit"
+  fBounded <- field "f_bounded"
+  fUp <- field "f_up"
+  fToInf <- field "f_to_inf"
+  fDown <- field "f_down"
+  fToNegInf <- field "f_to_neginf"
+  fNamed <- field "f_named"
+  fDirVar <- field "f_dir_var"
+  rBounded <- field "r_bounded"
+  rUp <- field "r_up"
+  rToInf <- field "r_to_inf"
+  rDown <- field "r_down"
+  rToNegInf <- field "r_to_neginf"
+  rNamed <- field "r_named"
+
+  assertEqual "Nat keeps canonical name" (Right "Nat") (canonicalValueText natVal)
+  assertEqual "NatLimit keeps canonical name" (Right "NatLimit") (canonicalValueText natLimitVal)
+  assertEqual "Int keeps canonical name" (Right "Int") (canonicalValueText intVal)
+  assertEqual "IntLimit keeps canonical name" (Right "IntLimit") (canonicalValueText intLimitVal)
+  assertEqual "from 2 to 5 canonical presentation" (Right "from 2 to 5") (canonicalValueText fBounded)
+  assertEqual "from 0 dir resolves variable direction" (Right "from 0 up") (canonicalValueText fDirVar)
+  assertEqual "named optional arguments construct bounded from range" (DecisionProved ()) (decideValueSubfederation fNamed fBounded)
+  assertEqual "bounded from range equals named optional construction" (DecisionProved ()) (decideValueSubfederation fBounded fNamed)
+  assertEqual "range 2 to 5 canonical presentation" (Right "range 2 to 5") (canonicalValueText rBounded)
+  assertEqual "named optional arguments construct upward range of Range" (DecisionProved ()) (decideValueSubfederation rNamed rangeTypeValue)
+  assertEqual "named optional upward range excludes +Infinity" DecisionRefuted (decideValueSubfederation posInf rNamed)
+
+  -- up/down exclude +/-Infinity; to +/-Infinity include them
+  assertEqual "from 0 up excludes +Infinity" DecisionRefuted (decideValueSubfederation posInf fUp)
+  assertEqual "from 0 to Infinity includes +Infinity" (DecisionProved ()) (decideValueSubfederation posInf fToInf)
+  assertEqual "from 0 down excludes -Infinity" DecisionRefuted (decideValueSubfederation negInf fDown)
+  assertEqual "from 0 to -Infinity includes -Infinity" (DecisionProved ()) (decideValueSubfederation negInf fToNegInf)
+  assertEqual "range 0 up excludes +Infinity" DecisionRefuted (decideValueSubfederation posInf rUp)
+  assertEqual "range 0 to Infinity includes +Infinity" (DecisionProved ()) (decideValueSubfederation posInf rToInf)
+  assertEqual "range 0 down excludes -Infinity" DecisionRefuted (decideValueSubfederation negInf rDown)
+  assertEqual "range 0 to -Infinity includes -Infinity" (DecisionProved ()) (decideValueSubfederation negInf rToNegInf)
+  assertEqual "Nat excludes +Infinity" DecisionRefuted (decideValueSubfederation posInf natVal)
+  assertEqual "NatLimit includes +Infinity" (DecisionProved ()) (decideValueSubfederation posInf natLimitVal)
+  assertEqual "Int excludes +Infinity" DecisionRefuted (decideValueSubfederation posInf intVal)
+  assertEqual "Int excludes -Infinity" DecisionRefuted (decideValueSubfederation negInf intVal)
+  assertEqual "IntLimit includes +Infinity" (DecisionProved ()) (decideValueSubfederation posInf intLimitVal)
+  assertEqual "IntLimit includes -Infinity" (DecisionProved ()) (decideValueSubfederation negInf intLimitVal)
+
+  -- Range vs ValuedRange membership and Infinity refutation
+  assertEqual "from 2 to 5 of ValuedRange" (DecisionProved ()) (decideValueSubfederation fBounded valuedRangeTypeValue)
+  assertEqual "from 2 to 5 not of Range" DecisionRefuted (decideValueSubfederation fBounded rangeTypeValue)
+  assertEqual "range 2 to 5 of Range" (DecisionProved ()) (decideValueSubfederation rBounded rangeTypeValue)
+  assertEqual "range 2 to 5 not of ValuedRange" DecisionRefuted (decideValueSubfederation rBounded valuedRangeTypeValue)
+  assertEqual "Infinity not of Range" DecisionRefuted (decideValueSubfederation posInf rangeTypeValue)
+  assertEqual "Infinity not of ValuedRange" DecisionRefuted (decideValueSubfederation posInf valuedRangeTypeValue)
+
+  -- Infinite origins rejected for both from and range
+  let assertInfiniteOriginRejected label callExpr = do
+        (sc, rwRes) <- rewriteHostFixture stdRangePreamble callExpr
+        rw <- either (fail . show) pure rwRes
+        assertEqual label
+          (Left (FunctionEvaluationFailed NoApplicableFunctionAlternative))
+          (executeExpressionInScope sc rw >>= canonicalValueText)
+  assertInfiniteOriginRejected "from rejects +Infinity origin" "from_fn (Infinity; $down)"
+  assertInfiniteOriginRejected "from rejects -Infinity origin" "from_fn (-Infinity; $up)"
+  assertInfiniteOriginRejected "range rejects +Infinity origin" "range_fn (Infinity; $down)"
+  assertInfiniteOriginRejected "range rejects -Infinity origin" "range_fn (-Infinity; $up)"
+
+  -- Bare-identifier direction capture rejects literal $up in template syntax
+  (scDollar, rwDollarRes) <- rewriteHostFixture stdRangePreamble "from 0 $up"
+  case rwDollarRes of
+    Left _ -> pure ()
+    Right rwDollar -> case executeExpressionInScope scDollar rwDollar of
+      Left _ -> pure ()
+      Right v -> assertFailure
+        ("expected `from 0 $up` to be rejected by bare-identifier capture, got: "
+          <> show (canonicalValueText v))
 
 -- ---------------------------------------------------------------------------
 -- Shared rewrite stack test fixtures

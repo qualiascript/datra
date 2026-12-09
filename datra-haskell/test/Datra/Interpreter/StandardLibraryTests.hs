@@ -477,7 +477,10 @@ standardLibraryTests =
             , "from 0 to Infinity of ValuedRange"
             , "from (-2) to 5 of ValuedRange"
             , "range 2 up of Range"
-            , "range Infinity down of Range"
+            , "range 2 down of Range"
+            , "range (-2) to -Infinity of Range"
+            , "not (Infinity of Range)"
+            , "not (Infinity of ValuedRange)"
             , "(from 2 to 5 ~> ValuedRange) of ValuedRange"
             , "(from (-5) to Infinity ~> ValuedRange) of ValuedRange"
             , "(range 2 to 5 ~> Range) of Range"
@@ -688,18 +691,21 @@ integerLimitTests =
             "(0; 23)"
         , programCase "range upward excludes positive infinity"
             "yield (Infinity of range 0 up)" "false"
+        , programCase "range downward excludes negative infinity"
+            "yield (-Infinity of range 0 down)" "false"
         , programCase "range through infinity includes its endpoint"
-            "yield (Infinity of range 0 to Infinity)" "true"
-        , programCase "infinite range origins select the expected limits"
-            ( "yield (Infinity of range Infinity up; "
-                <> "not (0 of range Infinity up); "
-                <> "-Infinity of range -Infinity down; "
-                <> "not (0 of range -Infinity down); "
-                <> "-20 of range Infinity down; "
-                <> "0 of range Infinity to -Infinity; "
-                <> "20 of range -Infinity to Infinity)"
+            ( "yield (Infinity of range 0 to Infinity; "
+                <> "-Infinity of range 0 to -Infinity)"
             )
-            "(true; true; true; true; true; true; true)"
+            "(true; true)"
+        , programFailureCase "range rejects a positive-infinite origin"
+            "yield 'range (Infinity; $down)"
+            (SourceEvaluationFailure
+              (FunctionEvaluationFailed NoApplicableFunctionAlternative))
+        , programFailureCase "range rejects a negative-infinite origin"
+            "yield 'range (-Infinity; $up)"
+            (SourceEvaluationFailure
+              (FunctionEvaluationFailed NoApplicableFunctionAlternative))
         , programFailureCase "from rejects a positive-infinite origin"
             "yield 'from (Infinity; $down)"
             (SourceEvaluationFailure

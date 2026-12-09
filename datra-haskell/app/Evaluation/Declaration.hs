@@ -841,7 +841,8 @@ makeDeclarationFamilyFunction evaluate resolving scoped admitted branchOrdinal
           (makeFunctionSource (makeClosedExpression [] source))
           (Just prepare)
           (Just invoke)
-          False)
+          False
+          Nothing)
   if scopedDependentDeclarationIsCanonicalValue scoped
     then
       let lazyProof = do

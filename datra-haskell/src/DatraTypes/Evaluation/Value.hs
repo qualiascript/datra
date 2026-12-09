@@ -78,7 +78,6 @@ module Evaluation.Value
   , PreparedTemplateNames (..)
   , evaluatedTemplateNames
   , withPreparedTemplateNames
-  , EvaluatedIdentifierExpression (..)
   , EvaluatedAtlasMapFederationMember (..)
   , EvaluatedSpecification (..)
   , ValueForm (..)
@@ -197,7 +196,6 @@ module Evaluation.Value
   , interpretedCoalizedMapView
   , withDependentSumStructure
   , withDependentSumAccess
-  , withDependentSumFamily
   , withDependentSumReservationTarget
   , makeLazyMapValue
   , makeCheckedLazyMapValue
@@ -225,12 +223,10 @@ module Evaluation.Value
   , withCanonicalValueWitness
   , interpretedValueKind
   , interpretedStringTemplate
-  , interpretedIdentifierExpression
   , interpretedNamedMapView
   , interpretedDependentDeclarationFamily
   , withNamedMapView
   , withStringTemplatePlan
-  , withIdentifierExpressionPlan
   , interpretedExplicitOrdinal
   , interpretedSpecificationSourceValue
   , interpretedSpecificationValues
@@ -440,10 +436,6 @@ data EvaluatedDependentSum = EvaluatedDependentSum
   , evaluatedDependentSumAccess
       :: Maybe
           (InterpretedValue -> Either InterpretingError InterpretedValue)
-  , evaluatedDependentSumDomain :: Maybe InterpretedValue
-  , evaluatedDependentSumFibreAt
-      :: Maybe
-          (InterpretedValue -> Either InterpretingError InterpretedValue)
   , evaluatedDependentSumReservationTarget :: Maybe InterpretedValue
   , evaluatedDependentSumStructure :: DependentSumStructure
   }
@@ -523,6 +515,7 @@ data EvaluatedFunction = EvaluatedFunction
         -> PreparedFunctionArgument
         -> Either InterpretingError EvaluatedFunctionInvocation)
   , functionValidatesResult :: Bool
+  , functionDependentSum :: Maybe EvaluatedDependentSum
   }
 
 functionSyntaxEquivalent
@@ -645,6 +638,7 @@ makePrimitiveFunctionBody source body =
         value <- body (functionPreparedArgument prepared)
         pure (EvaluatedFunctionInvocation value Nothing)
     , functionValidatesResult = False
+    , functionDependentSum = Nothing
     }
 
 interpretedFunctionBody :: InterpretedValue -> Maybe EvaluatedFunction
@@ -1540,10 +1534,6 @@ makeEvaluatedStringTemplate (first NonEmpty.:| remaining) =
     appendOne segments capture@EvaluatedStringTemplateCapture {} =
       segments <> (capture NonEmpty.:| [])
 
-newtype EvaluatedIdentifierExpression = EvaluatedIdentifierExpression
-  { evaluatedIdentifierExpressionBody :: Expression
-  }
-
 -- | Primitive Atlas-map federation kinds understood by the interpreter.
 data InterpretedAtlasMapFederationPrimitive
   = NaturalRangeAtlasMapFederation EvaluatedNaturalRange
@@ -1573,13 +1563,11 @@ data InterpretedValue = InterpretedValue
   , interpretedCanonicalValueWitness :: Maybe DeclarationCanonicalWitness
   , interpretedFunctionInverse :: Maybe (Either InterpretingError FunctionInverseProof)
   , interpretedScopeProtection :: Maybe ScopeProtection
-  , interpretedDependentSumView :: Maybe EvaluatedDependentSum
   , interpretedSpecificationTargetEvidence :: Maybe InterpretedValue
   , interpretedOrderedAtlasMapView
       :: Maybe (OrdinalOrderedValues (Either InterpretingError InterpretedValue))
   , interpretedCoalizedMapView :: Maybe CoalizedMapView
   , interpretedStringTemplate :: Maybe EvaluatedStringTemplate
-  , interpretedIdentifierExpression :: Maybe EvaluatedIdentifierExpression
   , interpretedNamedMapView :: Maybe NamedMapView
   , interpretedDependentDeclarationFamily
       :: Maybe DependentDeclarationFamily
@@ -1652,12 +1640,10 @@ makeInterpretedValue datraType form capability valueMap federation totality
     , interpretedCanonicalValueWitness = Nothing
     , interpretedFunctionInverse = Nothing
     , interpretedScopeProtection = Nothing
-    , interpretedDependentSumView = Nothing
     , interpretedSpecificationTargetEvidence = Nothing
     , interpretedOrderedAtlasMapView = Nothing
     , interpretedCoalizedMapView = Nothing
     , interpretedStringTemplate = Nothing
-    , interpretedIdentifierExpression = Nothing
     , interpretedNamedMapView = Nothing
     , interpretedDependentDeclarationFamily = Nothing
     , interpretedDependentDeclarationApplication = Nothing
@@ -1702,13 +1688,6 @@ withStringTemplatePlan
   -> InterpretedValue
 withStringTemplatePlan plan value =
   value { interpretedStringTemplate = Just plan }
-
-withIdentifierExpressionPlan
-  :: EvaluatedIdentifierExpression
-  -> InterpretedValue
-  -> InterpretedValue
-withIdentifierExpressionPlan plan value =
-  value { interpretedIdentifierExpression = Just plan }
 
 neverValue :: InterpretedValue
 neverValue =
@@ -1770,7 +1749,7 @@ makeDependentSumValue staticTarget specify =
     structuralDatraType
     (DependentSumForm
       (EvaluatedDependentSum
-        staticTarget specify Nothing Nothing Nothing Nothing OrdinaryDependentSum))
+        staticTarget specify Nothing Nothing OrdinaryDependentSum))
     (interpretedInsertionCapability staticTarget)
     (interpretedMap staticTarget)
     (interpretedAtlasMapFederation staticTarget)
@@ -1786,7 +1765,8 @@ dependentSumView :: InterpretedValue -> Maybe EvaluatedDependentSum
 dependentSumView value =
   case interpretedForm value of
     DependentSumForm dependent -> Just dependent
-    _ -> interpretedDependentSumView value
+    FunctionForm function -> functionDependentSum function
+    _ -> Nothing
 
 -- | Recover the common member type of a homogeneous dependent-sum family.
 -- This is deliberately phrased in terms of the semantic dependent-sum
@@ -1899,11 +1879,16 @@ withSpecificationTargetEvidence
 withSpecificationTargetEvidence target value = value
   { interpretedSpecificationTargetEvidence = Just target }
 
--- | Attach the dependent-sum capability of the first value to the second
--- without replacing the second value's primary form.
+-- | Attach the dependent-sum capability of the first value to a function
+-- without replacing the function's primary form.
 withDependentSumView :: InterpretedValue -> InterpretedValue -> InterpretedValue
 withDependentSumView view value =
-  value { interpretedDependentSumView = dependentSumView view }
+  case interpretedForm value of
+    FunctionForm function -> value
+      { interpretedStoredForm = FunctionForm function
+          { functionDependentSum = dependentSumView view }
+      }
+    _ -> value
 
 -- | The semantic, ordinal-indexed view of a genuinely ordered Atlas map.
 -- This is separate from 'interpretedMap': every runtime value has an erased
@@ -1990,22 +1975,6 @@ withDependentSumAccess access value =
     (\dependent -> dependent { evaluatedDependentSumAccess = Just access })
     value
 
--- | Retain the indexing family and exact fibre constructor of a dependent
--- sum.  Selection can then instantiate a candidate from its dependency
--- witness instead of reconstructing an index from the candidate's shape.
-withDependentSumFamily
-  :: InterpretedValue
-  -> (InterpretedValue -> Either InterpretingError InterpretedValue)
-  -> InterpretedValue
-  -> InterpretedValue
-withDependentSumFamily domain fibreAt value =
-  mapDependentSumView
-    (\dependent -> dependent
-      { evaluatedDependentSumDomain = Just domain
-      , evaluatedDependentSumFibreAt = Just fibreAt
-      })
-    value
-
 -- | Retain a structural target that contains every identifier admitted by
 -- the dependent family.  Nested projections use this for the named argument
 -- pass before selecting one concrete fibre.
@@ -2027,10 +1996,11 @@ mapDependentSumView operation value =
   case interpretedForm value of
     DependentSumForm dependent -> value
       { interpretedStoredForm = DependentSumForm (operation dependent) }
-    _ -> value
-      { interpretedDependentSumView = operation
-          <$> interpretedDependentSumView value
+    FunctionForm function -> value
+      { interpretedStoredForm = FunctionForm function
+          { functionDependentSum = operation <$> functionDependentSum function }
       }
+    _ -> value
 
 -- | A lazily indexed Atlas map.  This is the erased runtime presentation of
 -- a dependent family's page projection; values are demanded through normal

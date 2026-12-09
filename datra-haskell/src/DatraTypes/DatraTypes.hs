@@ -63,7 +63,6 @@ module DatraTypes
   , ordinalIndexedProductFamily
   , ordinalIndexedProductOfFamilies
   , withDependentSumAccess
-  , withDependentSumFamily
   , withDependentSumReservationTarget
   , makeLazyMapValue
   , makeCheckedLazyMapValue
@@ -96,7 +95,6 @@ module DatraTypes
   , prepareTemplateNameImage
   , prepareTemplateNames
   , preparedTemplateNamePositions
-  , EvaluatedIdentifierExpression (..)
   , EvaluationIdentity
   , rootEvaluationIdentity
   , hostEvaluationIdentity
@@ -381,11 +379,9 @@ module DatraTypes
   , interpretedValuePresentation
   , withValuePresentation
   , interpretedStringTemplate
-  , interpretedIdentifierExpression
   , interpretedNamedMapView
   , interpretedDependentDeclarationFamily
   , withStringTemplatePlan
-  , withIdentifierExpressionPlan
   , interpretedDatraType
   , interpretedValueHasTotalMap
   , interpretedTypeIsTotal
@@ -771,7 +767,6 @@ import Evaluation.Value
   , interpretedCoalizedMapView
   , withDependentSumStructure
   , withDependentSumAccess
-  , withDependentSumFamily
   , withDependentSumReservationTarget
   , makeLazyMapValue
   , makeCheckedLazyMapValue
@@ -844,7 +839,6 @@ import Evaluation.Value
   , makeEvaluatedStringTemplate
   , EvaluatedStringTemplateSegment (..)
   , preparedTemplateNamePositions
-  , EvaluatedIdentifierExpression (..)
   , EvaluationIdentity
   , rootEvaluationIdentity
   , hostEvaluationIdentity
@@ -893,9 +887,7 @@ import Evaluation.Value
   , interpretedTypeIsTotal
   , interpretedValueKind
   , interpretedStringTemplate
-  , interpretedIdentifierExpression
   , withStringTemplatePlan
-  , withIdentifierExpressionPlan
   )
 import Numeric.Natural (Natural)
 import DatraOrdinal

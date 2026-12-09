@@ -120,7 +120,7 @@ evaluateFunctionType protection written signature = do
     case actuals of
       [actualInput, actualOutput] -> pure (makeFunctionValue
         (EvaluatedFunction actualInput actualOutput Nothing Nothing
-          signatureSource (Just prepare) Nothing True))
+          signatureSource (Just prepare) Nothing True Nothing))
       _ -> Right neverValue
 
 createFunctionWithEvaluatedTypes
@@ -248,7 +248,7 @@ createFunctionWithEvaluatedTypes evaluate installBody selectCapture declarationS
         _ -> unresolvedFunctionSource definition
       implementation = EvaluatedFunction input output Nothing
         (Just retainedSource) signatureSource
-        (Just prepare) (Just invoke) False
+        (Just prepare) (Just invoke) False Nothing
       functionValue = case annotatedSignature of
         Nothing -> makeFunctionBodyValue implementation
         Just _ -> makeFunctionValue implementation
@@ -359,6 +359,7 @@ applyFunction _identity _activation callable input
             , functionPrepare = composedPrepare
             , functionInvoke = functionInvoke body
             , functionValidatesResult = True
+            , functionDependentSum = maybe (functionDependentSum sig) Just (functionDependentSum body)
             }
           withInverse = maybe combined (`withFunctionInverse` combined)
             (interpretedFunctionInverse input)

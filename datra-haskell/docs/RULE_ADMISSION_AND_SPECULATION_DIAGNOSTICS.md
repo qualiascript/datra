@@ -1,6 +1,6 @@
 # Rule Declaration Admission and Speculation Diagnostics
 
-This note documents two interacting issues surfaced while verifying `libs/std.datra` after migrating `from` and `range` to `DatraHost` hooks, together with minimal reproductions and the exact code boundaries involved.
+This note documents two interacting issues observed while loading `libs/std.datra`, together with minimal reproductions and the exact code boundaries involved.
 
 ## Summary
 
