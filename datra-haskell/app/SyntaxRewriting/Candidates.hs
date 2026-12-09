@@ -1,8 +1,13 @@
 module SyntaxRewriting.Candidates
   ( enumerateDeclarationStructuralCandidates
   , enumerateOperandStructuralCandidates
-  , initialCandidateFrame
-  , advanceCandidateFrameWith
+  , CandidateState (..)
+  , initialCandidateState
+  , rebaseCandidateState
+  , TargetResolution (..)
+  , CandidateStep (..)
+  , CandidateM (..)
+  , evaluateCandidateCaptures
   , SelectedRefreshMode (..)
   , refreshSelectedCandidate
   ) where
@@ -15,8 +20,7 @@ import Evaluation.Scope
   , scopedDependentDeclarationBranchValue
   )
 import StringInterpolation
-  ( CaptureSlot (..)
-  , DeclarativeCapture (..)
+  ( DeclarativeCapture (..)
   , DeclarativeMatcherPlan (..)
   , LiteralExpressionPattern (..)
   , LiteralExpressionPatternPart (..)
@@ -32,24 +36,20 @@ import StringInterpolation.Matching
   )
 import SyntaxRewriting.Types
   ( CandidateContinuation
-  , CandidateFrame (..)
-  , CandidateFrameProgress (..)
+  , CandidateRejection
   , CandidateRejectionDetails (..)
   , CandidateRejectionReason (..)
   , CapturePreparation (..)
   , CompletedCandidateCapture (..)
   , CompletedCaptureTarget (..)
+  , MissingDeclaration
   , OutcomeSelection (..)
-  , PendingCaptureTarget (..)
-  , PendingCaptureOutcome (..)
   , RewriteDeclarationEffect (DeclarationPublished)
   , RewriteOutcome (..)
   , SelectedCandidate (..)
   , SemanticObservation (..)
   , StructuralCandidate (..)
   , candidateContinuationScope
-  , candidateFrameCompletedInOrder
-  , candidateFrameRejections
   , completeCandidateContinuation
   , completedCaptureExpected
   , completedCaptureInputValues
@@ -59,16 +59,97 @@ import SyntaxRewriting.Types
   , rebaseCandidateContinuation
   )
 
-initialCandidateFrame
-  :: Scope
-  -> StructuralCandidate
-  -> CandidateFrame
-initialCandidateFrame continuation candidate = CandidateFrame
-  { candidateFrameContinuation = initialCandidateContinuation continuation
-  , candidateFrameCompletedRev = []
-  , candidateFrameRemaining = structuralCandidateCaptures candidate
-  , candidateFrameActiveCapture = Nothing
+-- | Rebasable state threaded through one candidate capture pass.
+-- Passed explicitly into every resumption so suspended continuations never
+-- close over a stale lexical scope.
+data CandidateState = CandidateState
+  { csContinuation :: CandidateContinuation
+  , csCompletedRev :: [CompletedCandidateCapture]
+  , csRejections :: [CandidateRejection]
   }
+
+initialCandidateState :: Scope -> CandidateState
+initialCandidateState env = CandidateState
+  { csContinuation = initialCandidateContinuation env
+  , csCompletedRev = []
+  , csRejections = []
+  }
+
+rebaseCandidateState :: Scope -> CandidateState -> CandidateState
+rebaseCandidateState env st = st
+  { csContinuation = rebaseCandidateContinuation env (csContinuation st) }
+
+data TargetResolution
+  = TargetObserved SemanticObservation
+  | TargetDeferred MissingDeclaration
+
+data CandidateStep a
+  = CandidateDone a CandidateState
+  | CandidateRejected [CandidateRejection] CandidateRejectionDetails
+  | CandidateNeedChild Expression (RewriteOutcome -> [CandidateRejection] -> CandidateM a) CandidateState
+  | CandidateNeedTerminal Expression (RewriteOutcome -> CandidateM a) CandidateState
+  | CandidateBlockedTarget
+      DeclarativeCapture
+      RewriteOutcome
+      [CandidateRejection]
+      MissingDeclaration
+      CandidateRejectionDetails
+      (TargetResolution -> CandidateM a)
+      CandidateState
+
+-- | Resumable state-passing coroutine monad for stepping one structural
+-- candidate's captures with rebasable lexical continuations.
+newtype CandidateM a = CandidateM { runCandidateM :: CandidateState -> CandidateStep a }
+
+instance Functor CandidateM where
+  fmap f (CandidateM run) = CandidateM (mapStep . run)
+    where
+      mapStep (CandidateDone a st) = CandidateDone (f a) st
+      mapStep (CandidateRejected rejs details) = CandidateRejected rejs details
+      mapStep (CandidateNeedChild expr k st) =
+        CandidateNeedChild expr (\out rejs -> fmap f (k out rejs)) st
+      mapStep (CandidateNeedTerminal expr k st) =
+        CandidateNeedTerminal expr (fmap f . k) st
+      mapStep (CandidateBlockedTarget cap out rejs missing fb k st) =
+        CandidateBlockedTarget cap out rejs missing fb (fmap f . k) st
+
+instance Applicative CandidateM where
+  pure a = CandidateM (CandidateDone a)
+  mf <*> ma = mf >>= (<$> ma)
+
+instance Monad CandidateM where
+  CandidateM run >>= f = CandidateM (bindStep . run)
+    where
+      bindStep (CandidateDone a st) = runCandidateM (f a) st
+      bindStep (CandidateRejected rejs details) = CandidateRejected rejs details
+      bindStep (CandidateNeedChild expr k st) =
+        CandidateNeedChild expr (\out rejs -> k out rejs >>= f) st
+      bindStep (CandidateNeedTerminal expr k st) =
+        CandidateNeedTerminal expr ((>>= f) . k) st
+      bindStep (CandidateBlockedTarget cap out rejs missing fb k st) =
+        CandidateBlockedTarget cap out rejs missing fb ((>>= f) . k) st
+
+getCandidateState :: CandidateM CandidateState
+getCandidateState = CandidateM (\st -> CandidateDone st st)
+
+needChildCapture :: Expression -> CandidateM (RewriteOutcome, [CandidateRejection])
+needChildCapture expr = CandidateM (CandidateNeedChild expr (\out rejs -> pure (out, rejs)))
+
+needTerminalCapture :: Expression -> CandidateM RewriteOutcome
+needTerminalCapture expr = CandidateM (CandidateNeedTerminal expr pure)
+
+blockedCaptureTarget
+  :: DeclarativeCapture
+  -> RewriteOutcome
+  -> [CandidateRejection]
+  -> MissingDeclaration
+  -> CandidateRejectionDetails
+  -> CandidateM TargetResolution
+blockedCaptureTarget cap out rejs missing fb =
+  CandidateM (CandidateBlockedTarget cap out rejs missing fb pure)
+
+rejectCandidate :: [CandidateRejection] -> CandidateRejectionDetails -> CandidateM a
+rejectCandidate rejs details = CandidateM (\_ -> CandidateRejected rejs details)
 
 advanceCaptureContinuation
   :: (Maybe InterpretedValue -> Bool)
@@ -90,121 +171,104 @@ advanceCaptureContinuation forwardsCapturePublications bindingsFromObservation c
       | completedCaptureIsStructural capture = []
       | otherwise = bindingsFromObservation (completedCaptureActual capture)
 
--- | Advance one candidate frame over its push-based capture zipper.
--- Completed captures accumulate in 'candidateFrameCompletedRev' and remaining
--- captures shrink from 'candidateFrameRemaining' without numeric indexing.
-advanceCandidateFrameWith
+-- | Evaluate all captures of a 'StructuralCandidate' in straight-line
+-- 'CandidateM', suspending only on child rewrites, terminal finalizations, or
+-- forward-blocked capture targets.
+evaluateCandidateCaptures
   :: (Maybe InterpretedValue -> Bool)
-  -> ( CaptureExtent
-       -> DeclarativeCapture
-       -> Maybe InterpretedValue
-       -> Expression
-       -> CapturePreparation
-     )
+  -> (Scope -> CaptureExtent -> DeclarativeCapture -> Maybe InterpretedValue -> Expression -> CapturePreparation)
   -> (Scope -> DeclarativeCapture -> SemanticObservation)
   -> (Scope -> Expression -> SemanticObservation)
   -> (SemanticObservation -> [(String, InterpretedValue)])
   -> StructuralCandidate
-  -> CandidateFrame
-  -> CandidateFrameProgress
-advanceCandidateFrameWith
+  -> CandidateM [CompletedCandidateCapture]
+evaluateCandidateCaptures
     forwardsCapturePublications
     prepareCapture
     expectedHole
     observeActual
     bindingsFromObservation
-    candidate = advance
+    candidate = do
+  mapM_ stepCapture (structuralCandidateCaptures candidate)
+  reverse . csCompletedRev <$> getCandidateState
   where
-    advance frame = case candidateFrameRemaining frame of
-      [] -> CandidateFrameComplete frame
-      matched@(MatchedCapture _ source extent) : rest ->
-        case candidateFrameActiveCapture frame of
-          Nothing -> case extent of
-            WholeCaptureExtent -> CandidateFrameNeedsTerminal frame source
-            ProperCaptureExtent -> CandidateFrameNeedsChild frame source
-            OmittedCaptureExtent -> CandidateFrameNeedsTerminal frame source
-          Just pending -> checkPending matched rest frame pending
+    stepCapture matched@(MatchedCapture kind source extent) = do
+      (outcome, childRejs) <- case extent of
+        ProperCaptureExtent -> needChildCapture source
+        WholeCaptureExtent -> (, []) <$> needTerminalCapture source
+        OmittedCaptureExtent -> (, []) <$> needTerminalCapture source
+      contScope <- candidateContinuationScope . csContinuation <$> getCandidateState
+      resolveCapture matched outcome childRejs (TargetObserved (expectedHole contScope kind))
 
-    checkPending matched@(MatchedCapture kind _ extent) rest frame pending =
-      case pendingCaptureTarget pending of
-        PendingTargetDeferred missing ->
-          acceptCapture False (CaptureTargetDeferred missing) actualForOutcome outcome
-        _ -> case expectedObservation of
+    resolveCapture matched@(MatchedCapture kind _ extent) outcome childRejs resolution = do
+      st <- getCandidateState
+      let contScope = candidateContinuationScope (csContinuation st)
+          actualForOutcome = case outcomeSelection outcome of
+            ExactSelection selected -> selectedReturnObservation selected
+            _ -> observeActual contScope (outcomeExpression outcome)
+          rejectWith reason expected causes =
+            rejectCandidate
+              (csRejections st <> childRejs)
+              ((rejectionDetails matched reason expected st) { candidateRejectionCauses = causes })
+      case resolution of
+        TargetDeferred missing ->
+          recordCapture matched outcome childRejs False (CaptureTargetDeferred missing) actualForOutcome
+        TargetObserved obs -> case obs of
           SemanticPublicationBlocked missing ->
-            CandidateFrameDeferred
-              frame
-              missing
-              (rejectionDetails TypedHoleMismatch Nothing Nothing frame)
-          SemanticRefuted failure -> rejected [failure]
+            blockedCaptureTarget kind outcome childRejs missing
+              (rejectionDetails matched TypedHoleMismatch Nothing st)
+              >>= resolveCapture matched outcome childRejs
+          SemanticRefuted failure ->
+            rejectWith TypedHoleMismatch Nothing [failure]
           SemanticNotRequested
-            | TargetCapture {} <- kind -> rejected []
-          _ -> case prepareCapture extent kind expected (outcomeExpression outcome) of
-            CapturePrepared preparedExpression ->
-              acceptCapture True resolvedTarget SemanticNotRequested
-                (outcome { outcomeExpression = preparedExpression })
-            CaptureRequiresSemantic ->
-              acceptCapture False resolvedTarget actualForOutcome outcome
-            CaptureRejected -> CandidateFrameRejected
-              (candidateFrameRejections frame)
-              (rejectionDetails RequiredChildExhausted expected Nothing frame)
-      where
-        outcome = pendingCaptureOutcome pending
-        continuationScope = candidateContinuationScope (candidateFrameContinuation frame)
-        expectedObservation = case pendingCaptureTarget pending of
-          PendingTargetObserved obs -> obs
-          PendingTargetUnobserved -> expectedHole continuationScope kind
-          PendingTargetDeferred missing -> SemanticPublicationBlocked missing
-        expected = observedValue expectedObservation
-        resolvedTarget = maybe CaptureTargetNone CaptureTargetProved expected
-        actualForOutcome = case outcomeSelection outcome of
-          ExactSelection selected -> selectedReturnObservation selected
-          _ -> observeActual continuationScope (outcomeExpression outcome)
-        rejected causes = CandidateFrameRejected
-          (candidateFrameRejections frame)
-          ((rejectionDetails TypedHoleMismatch expected Nothing frame)
-            { candidateRejectionCauses = causes })
+            | TargetCapture {} <- kind -> rejectWith TypedHoleMismatch Nothing []
+          _ ->
+            let expected = case obs of
+                  SemanticProved value -> Just value
+                  _ -> Nothing
+                resolvedTarget = maybe CaptureTargetNone CaptureTargetProved expected
+            in case prepareCapture contScope extent kind expected (outcomeExpression outcome) of
+              CapturePrepared preparedExpression ->
+                recordCapture matched (outcome { outcomeExpression = preparedExpression }) childRejs
+                  True resolvedTarget SemanticNotRequested
+              CaptureRequiresSemantic ->
+                recordCapture matched outcome childRejs False resolvedTarget actualForOutcome
+              CaptureRejected ->
+                rejectWith RequiredChildExhausted expected []
 
-        acceptCapture structural target actualObservation finalOutcome =
-          let completed = CompletedCandidateCapture
-                { completedCaptureDescriptor = matched
-                , completedCaptureOutcome = finalOutcome
-                , completedCaptureTarget = target
-                , completedCaptureActual = actualObservation
-                , completedCaptureIsStructural = structural
-                , completedCaptureRejections = pendingCaptureRejections pending
-                }
-              nextContinuation = advanceCaptureContinuation
-                forwardsCapturePublications bindingsFromObservation completed
-                (candidateFrameContinuation frame)
-          in advance frame
-            { candidateFrameContinuation = nextContinuation
-            , candidateFrameCompletedRev = completed : candidateFrameCompletedRev frame
-            , candidateFrameRemaining = rest
-            , candidateFrameActiveCapture = Nothing
-            }
+    recordCapture matched finalOutcome childRejs structural target actualObservation =
+      CandidateM $ \st ->
+        let completed = CompletedCandidateCapture
+              { completedCaptureDescriptor = matched
+              , completedCaptureOutcome = finalOutcome
+              , completedCaptureTarget = target
+              , completedCaptureActual = actualObservation
+              , completedCaptureIsStructural = structural
+              , completedCaptureRejections = childRejs
+              }
+            nextContinuation = advanceCaptureContinuation
+              forwardsCapturePublications bindingsFromObservation completed (csContinuation st)
+            nextSt = st
+              { csContinuation = nextContinuation
+              , csCompletedRev = completed : csCompletedRev st
+              , csRejections = csRejections st <> childRejs
+              }
+        in CandidateDone () nextSt
 
-    rejectionDetails reason expected actual frame =
+    rejectionDetails matched reason expected st =
       CandidateRejectionDetails
         { candidateRejectionDeclarationBranch =
             structuralCandidateDeclarationBranch candidate
-        , candidateRejectionCapture = case candidateFrameRemaining frame of
-            captured : _ -> declarativeCaptureSlot (matchedCaptureDescriptor captured)
-            [] -> CaptureSlot 0
-        , candidateRejectionSource = case candidateFrameRemaining frame of
-            captured : _ -> matchedCaptureExpression captured
-            [] -> structuralCandidateSource candidate
+        , candidateRejectionCapture = declarativeCaptureSlot (matchedCaptureDescriptor matched)
+        , candidateRejectionSource = matchedCaptureExpression matched
         , candidateRejectionExpected = expected
-        , candidateRejectionActual = actual
+        , candidateRejectionActual = Nothing
         , candidateRejectionInputs =
-            completedCaptureInputValues (candidateFrameCompletedInOrder frame)
+            completedCaptureInputValues (reverse (csCompletedRev st))
         , candidateRejectionReason = reason
         , candidateRejectionCauses = []
         , candidateRejectionBlockedPublication = Nothing
         }
-
-    observedValue observation = case observation of
-      SemanticProved value -> Just value
-      _ -> Nothing
 
 data SelectedRefreshMode
   = RefreshForWake

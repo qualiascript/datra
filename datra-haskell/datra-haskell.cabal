@@ -568,6 +568,11 @@ executable datra-haskell
         SyntaxRewriting.Candidates
         SyntaxRewriting.Diagnostics
         SyntaxRewriting.Stack
+        SyntaxRewriting.Stack.Monad
+        SyntaxRewriting.Stack.Container
+        SyntaxRewriting.Stack.Suspend
+        SyntaxRewriting.Stack.Machine
+        SyntaxRewriting.Stack.Speculate
         Evaluation.Scope.Protection
         StringParsing
         StandardLibrary
@@ -657,6 +662,11 @@ test-suite datra-rewrite-stack-test
         SyntaxRewriting.Candidates
         SyntaxRewriting.Diagnostics
         SyntaxRewriting.Stack
+        SyntaxRewriting.Stack.Monad
+        SyntaxRewriting.Stack.Container
+        SyntaxRewriting.Stack.Suspend
+        SyntaxRewriting.Stack.Machine
+        SyntaxRewriting.Stack.Speculate
     ghc-options:      -main-is DatraRewriteStackTests.main
     build-depends:
         base >= 4.14 && < 5,
@@ -718,6 +728,11 @@ test-suite datra-parsing-test
         SyntaxRewriting.Candidates
         SyntaxRewriting.Diagnostics
         SyntaxRewriting.Stack
+        SyntaxRewriting.Stack.Monad
+        SyntaxRewriting.Stack.Container
+        SyntaxRewriting.Stack.Suspend
+        SyntaxRewriting.Stack.Machine
+        SyntaxRewriting.Stack.Speculate
         Paths_datra_haskell
     autogen-modules:
         Paths_datra_haskell
@@ -790,6 +805,11 @@ test-suite datra-interpreting-test
         SyntaxRewriting.Candidates
         SyntaxRewriting.Diagnostics
         SyntaxRewriting.Stack
+        SyntaxRewriting.Stack.Monad
+        SyntaxRewriting.Stack.Container
+        SyntaxRewriting.Stack.Suspend
+        SyntaxRewriting.Stack.Machine
+        SyntaxRewriting.Stack.Speculate
         Evaluation.Scope.Protection
         StringParsing
         StandardLibrary

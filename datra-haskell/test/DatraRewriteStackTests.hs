@@ -274,6 +274,26 @@ testTree =
             testModifierWitnessFallbackDiagnostic
         , testCase "whole-capture template does not steal local capture parameters"
             testWholeCaptureDoesNotStealCaptureParameter
+        , testCase "mutually cyclic let templates resolve with and without explicit signatures"
+            testCyclicLetWithAndWithoutSignature
+        , testCase "coupled std-style cyclic range declarations resolve and wake earlier waiters"
+            testCoupledStdStyleCycleAndUnrelatedWaiter
+        , testCase "custom let modifier wrapping cyclic declarations settles and verifies"
+            testCyclicCustomLetModifier
+        , testCase "forward template head and alternation cycle settles via unified demands"
+            testCyclicTemplateHeadAndAlternationDemands
+        , testCase "cyclic let templates cover optional names, optional values, specification, and subfederation"
+            testCyclicOptionalSpecAndSubfederation
+        , testCase "speculative verification skips already-proved captures (delta-only refresh)"
+            testDeltaOnlySpeculativeVerification
+        , testCase "type mismatch inside a cyclic declaration rolls back speculation"
+            testCyclicTypeMismatchRollsBack
+        , testCase "competing template falls back when cyclic branch refutes at verification"
+            testCompetingCyclicBranchRefutesAndSelectsFallback
+        , testCase "non-let forward mutual cycle rolls back instead of bypassing lexical visibility"
+            testNonLetForwardMutualCycleRollsBack
+        , testCase "valid mutual cycle settles alongside an unrelated missing identifier"
+            testValidCycleAlongsideGenuinelyMissingIdentifier
         ]
     ]
 
@@ -2391,6 +2411,307 @@ testWholeCaptureDoesNotStealCaptureParameter = do
   assertEqual "outside the template body the whole-capture template still matches"
     (Right "\"stolen\"")
     (namedAccessValue executed "outside" >>= canonicalValueText)
+
+testCyclicLetWithAndWithoutSignature :: IO ()
+testCyclicLetWithAndWithoutSignature = do
+  -- 1. Cyclic let callable WITH explicit attached function signature.
+  (scopeSig, resSig) <- rewriteHostFixture
+    [ "def $\"%(NaturalLiteral)\" := (NaturalLiteral -> Nat) parse_natural_body"
+    , "let `span %B to %Lim` := ({origin? : B; target? : Lim} -> ValuedRange) from_body"
+    , "let Nat := span 0 to 5"
+    , "let Lim := Nat | Infinity"
+    , "let B := >< (Nat; $Complement?)"
+    ]
+    "this"
+  rewrittenSig <- either (fail . show) pure resSig
+  executedSig <- either (fail . show) pure (executeExpressionInScope scopeSig rewrittenSig)
+  assertEqual "signatured cyclic let range evaluates to canonical valued range"
+    (Right "from 0 to 5")
+    (namedAccessValue executedSig "Nat" >>= canonicalValueText)
+
+  -- 2. Cyclic let callable WITHOUT explicit signature (raw FunctionBody seeded via makeFunctionValue).
+  (scopeNoSig, resNoSig) <- rewriteHostFixture
+    [ "def $\"%(NaturalLiteral)\" := (NaturalLiteral -> Nat) parse_natural_body"
+    , "let `span %B to %Lim` := from_body"
+    , "let Nat := span 0 to 5"
+    , "let Lim := Nat | Infinity"
+    , "let B := >< (Nat; $Complement?)"
+    ]
+    "this"
+  rewrittenNoSig <- either (fail . show) pure resNoSig
+  executedNoSig <- either (fail . show) pure (executeExpressionInScope scopeNoSig rewrittenNoSig)
+  assertEqual "signature-less cyclic let FunctionBody evaluates to canonical valued range"
+    (Right "from 0 to 5")
+    (namedAccessValue executedNoSig "Nat" >>= canonicalValueText)
+
+  -- 3. Signature-less cyclic let value template.
+  (scopeRule, resRule) <- rewriteHostFixture
+    [ "let rule `tag %B` := \"tagged\""
+    , "let A := tag \"seed\""
+    , "let B := A | \"seed\""
+    ]
+    "A"
+  rewrittenRule <- either (fail . show) pure resRule
+  executedRule <- either (fail . show) pure (executeExpressionInScope scopeRule rewrittenRule)
+  assertEqual "signature-less cyclic rule template resolves cleanly"
+    (Right "\"tagged\"") (canonicalValueText executedRule)
+
+testCoupledStdStyleCycleAndUnrelatedWaiter :: IO ()
+testCoupledStdStyleCycleAndUnrelatedWaiter = do
+  (scope, res) <- rewriteHostFixture
+    [ "def $\"%(NaturalLiteral)\" := (NaturalLiteral -> Nat) parse_natural_body"
+    , "false := (False : 0)"
+    , "let `from %Int to %IntLimit` := ({origin? : Int; target? : IntLimit} -> ValuedRange) from_body"
+    , "let Nat := from 0 to 10"
+    , "let NatLimit := from 0 to Infinity"
+    , "let Int := >< (Nat; $Complement?)"
+    , "let IntLimit := >< (NatLimit; $Complement?)"
+    ]
+    "this"
+  rewritten <- either (fail . show) pure res
+  executed <- either (fail . show) pure (executeExpressionInScope scope rewritten)
+  assertEqual "earlier waiter false wakes cleanly via normal let publication"
+    (Right "False : 0")
+    (namedAccessValue executed "false" >>= canonicalValueText)
+  assertEqual "cyclic Nat settles and evaluates"
+    (Right "from 0 to 10")
+    (namedAccessValue executed "Nat" >>= canonicalValueText)
+  assertEqual "cyclic NatLimit settles and evaluates"
+    (Right "from 0 to Infinity")
+    (namedAccessValue executed "NatLimit" >>= canonicalValueText)
+
+testCyclicCustomLetModifier :: IO ()
+testCyclicCustomLetModifier = do
+  (scope, res) <- rewriteHostFixture
+    [ "`my_let %(DeclarationExpression)` := (DeclarationExpression -> DeclarationExpression) let_body"
+    , "my_let rule `tag %B` := \"custom_ok\""
+    , "my_let A := tag \"seed\""
+    , "my_let B := A | \"seed\""
+    ]
+    "A"
+  rewritten <- either (fail . show) pure res
+  executed <- either (fail . show) pure (executeExpressionInScope scope rewritten)
+  assertEqual "custom let modifier wrapping cyclic declarations settles and verifies"
+    (Right "\"custom_ok\"") (canonicalValueText executed)
+
+testCyclicTemplateHeadAndAlternationDemands :: IO ()
+testCyclicTemplateHeadAndAlternationDemands = do
+  -- Declaration A uses `wrap` before `wrap` is declared (DemandPhraseSyntax),
+  -- while `wrap`'s capture target references B which references A (DemandIdentifierName).
+  (scope, res) <- rewriteHostFixture
+    [ "let A := wrap \"seed\""
+    , "let B := A | \"seed\""
+    , "let rule `wrap %B` := \"wrapped\""
+    ]
+    "this"
+  rewritten <- either (fail . show) pure res
+  executed <- either (fail . show) pure (executeExpressionInScope scope rewritten)
+  assertEqual "forward template head and mutual target cycle settles cleanly"
+    (Right "\"wrapped\"")
+    (namedAccessValue executed "A" >>= canonicalValueText)
+
+testCyclicOptionalSpecAndSubfederation :: IO ()
+testCyclicOptionalSpecAndSubfederation = do
+  -- Optional name (a? : B), optional value (B?) tested separately,
+  -- specification (~> and <~), and subfederation (of) inside a cyclic let block.
+  (scope, res) <- rewriteHostFixture
+    [ "let rule `opt_name %(a? : B)` := \"ok_name\""
+    , "let rule `opt_val %(_x : B?) end` := \"ok_val\""
+    , "let A := opt_name \"seed\""
+    , "let NamedA := opt_name (a : \"seed\")"
+    , "let PresentV := opt_val \"seed\" end"
+    , "let AbsentV := opt_val end"
+    , "let B := A | \"seed\""
+    , "rule specFwd := (\"seed\" ~> B)"
+    , "rule specRev := (B <~ \"ok_name\")"
+    ]
+    "this"
+  rewritten <- either (fail . show) pure res
+  executed <- either (fail . show) pure (executeExpressionInScope scope rewritten)
+  assertEqual "cyclic optional name accepts omitted name"
+    (Right "\"ok_name\"") (namedAccessValue executed "A" >>= canonicalValueText)
+  assertEqual "cyclic optional name accepts present name"
+    (Right "\"ok_name\"") (namedAccessValue executed "NamedA" >>= canonicalValueText)
+  assertEqual "cyclic optional value accepts present value"
+    (Right "\"ok_val\"") (namedAccessValue executed "PresentV" >>= canonicalValueText)
+  assertEqual "cyclic optional value accepts omitted value"
+    (Right "\"ok_val\"") (namedAccessValue executed "AbsentV" >>= canonicalValueText)
+  bValue <- either (fail . show) pure (namedAccessValue executed "B")
+  seedValue <- either (fail . show) pure (asciiStringValue "seed")
+  okNameValue <- either (fail . show) pure (asciiStringValue "ok_name")
+  assertEqual "seed is a subfederation of cyclic B"
+    (DecisionProved ()) (decideValueSubfederation seedValue bValue)
+  assertEqual "cyclic A result is a subfederation of cyclic B"
+    (DecisionProved ()) (decideValueSubfederation okNameValue bValue)
+  specFwdVal <- either (fail . show) pure (namedAccessValue executed "specFwd")
+  specRevVal <- either (fail . show) pure (namedAccessValue executed "specRev")
+  assertEqual "forward specification against cyclic B is subfederation of B"
+    (DecisionProved ()) (decideValueSubfederation specFwdVal bValue)
+  assertEqual "reverse specification against cyclic B is subfederation of B"
+    (DecisionProved ()) (decideValueSubfederation specRevVal bValue)
+
+testDeltaOnlySpeculativeVerification :: IO ()
+testDeltaOnlySpeculativeVerification = do
+  fastTargetCount <- newIORef (0 :: Int)
+  fastValueCount <- newIORef (0 :: Int)
+  let pairRule = deferredCaptureRule "pair" ["Fast", "NeedB"]
+      useARule = deferredCaptureRule "use_a" ["NeedA"]
+      declA = (letValueRule "A")
+        { dependentDeclarationImplementation = deferredCaptureCall "pair" [ref "fast_val", natural 1] }
+      declB = (letValueRule "B")
+        { dependentDeclarationImplementation = deferredCaptureCall "use_a" [natural 2] }
+      source = AtlasMap [DeclarationExpression declA, DeclarationExpression declB]
+      evaluator = SyntaxEvaluator
+        { observeSyntaxExpression = \scope expr ->
+            if expr == ref "fast_val"
+              then unsafePerformIO $ do
+                atomicModifyIORef' fastValueCount (\n -> (n + 1, ()))
+                pure (Right anyTypeValue)
+              else stackTestType scope expr
+        , observeSyntaxTarget = \scope _ _ target -> case target of
+            IdentifierReference (SimpleIdentifierString "Fast") -> unsafePerformIO $ do
+              atomicModifyIORef' fastTargetCount (\n -> (n + 1, ()))
+              pure (Right anyTypeValue)
+            IdentifierReference (SimpleIdentifierString "NeedB") ->
+              case publishedLiteralDeclaration "B" scope of
+                Just _ -> Right anyTypeValue
+                Nothing -> Left (UnknownIdentifier "B")
+            IdentifierReference (SimpleIdentifierString "NeedA") ->
+              case publishedLiteralDeclaration "A" scope of
+                Just _ -> Right anyTypeValue
+                Nothing -> Left (UnknownIdentifier "A")
+            _ -> Right anyTypeValue
+        , invokeSyntaxBranch = \_ _ _ _ -> Right anyTypeValue
+        }
+  scope0 <- maybe (fail "pairRule failed") pure
+    (publishDependentDeclaration (DeclarationExpression pairRule) rootScope)
+  scope <- maybe (fail "useARule failed") pure
+    (publishDependentDeclaration (DeclarationExpression useARule) scope0)
+  actual <- either (fail . show) pure (rewriteStandaloneSyntax evaluator scope source)
+  assertEqual "both mutually cyclic declarations settle cleanly"
+    (AtlasMap
+      [ DeclarationExpression declA
+          { dependentDeclarationImplementation =
+              declaredSyntaxCallWithCaptures pairRule [ref "fast_val", natural 1]
+          }
+      , DeclarationExpression declB
+          { dependentDeclarationImplementation =
+              declaredSyntaxCallWithCaptures useARule [natural 2]
+          }
+      ])
+    actual
+  targetCount <- readIORef fastTargetCount
+  valueCount <- readIORef fastValueCount
+  assertEqual "already-proved capture target is NOT re-observed during speculative verification"
+    1 targetCount
+  assertEqual "already-proved capture value is NOT re-observed during speculative verification"
+    1 valueCount
+
+testCyclicTypeMismatchRollsBack :: IO ()
+testCyclicTypeMismatchRollsBack = do
+  (scope, res) <- rewriteHostFixture
+    [ "let rule `only_b %B` := \"ok\""
+    , "let A := only_b \"wrong\""
+    , "let B := A | \"right\""
+    ]
+    "A"
+  -- Verification must refute `"wrong" of ("ok" | "right")` and roll back speculation.
+  -- After rollback, `only_b "wrong"` is rejected and falls back to ordinary application,
+  -- which fails at execution because `only_b` is not a plain identifier.
+  case res of
+    Left _ -> pure ()
+    Right rewritten ->
+      case executeExpressionInScope scope rewritten of
+        Left _ -> pure ()
+        Right value -> assertFailure
+          ("cyclic type mismatch unexpectedly succeeded with value: " <> show (canonicalValueText value))
+
+testCompetingCyclicBranchRefutesAndSelectsFallback :: IO ()
+testCompetingCyclicBranchRefutesAndSelectsFallback = do
+  (scope, res) <- rewriteHostFixture
+    [ "let rule `pick %B` := \"from_b\""
+    , "let rule `pick %C` := \"from_c\""
+    , "let A := pick \"c_val\""
+    , "let B := A | \"b_val\""
+    , "let C := \"c_val\""
+    ]
+    "A"
+  rewritten <- either (fail . show) pure res
+  executed <- either (fail . show) pure (executeExpressionInScope scope rewritten)
+  assertEqual "refuted cyclic branch rolls back and selects the valid competing branch"
+    (Right "\"from_c\"") (canonicalValueText executed)
+
+testNonLetForwardMutualCycleRollsBack :: IO ()
+testNonLetForwardMutualCycleRollsBack = do
+  (scope, res) <- rewriteHostFixture
+    [ "let rule `tag %B` := \"tagged\""
+    , "A := tag \"seed\""
+    , "B := A | \"seed\""
+    ]
+    "A"
+  -- Neither A nor B is `let`, so A cannot legally see B; speculative verification
+  -- uses frameLayerScopeAt and MUST roll back instead of accepting the cycle.
+  case res of
+    Left _ -> pure ()
+    Right rewritten ->
+      case executeExpressionInScope scope rewritten of
+        Left _ -> pure ()
+        Right value -> assertFailure
+          ("non-let forward mutual cycle bypassed lexical visibility with value: "
+            <> show (canonicalValueText value))
+
+testValidCycleAlongsideGenuinelyMissingIdentifier :: IO ()
+testValidCycleAlongsideGenuinelyMissingIdentifier = do
+  let useARule = deferredCaptureRule "use_a" ["NeedA"]
+      useBRule = deferredCaptureRule "use_b" ["NeedB"]
+      missingRule = deferredCaptureRule "use_missing" ["NeverDefined"]
+      declA = (letValueRule "A")
+        { dependentDeclarationImplementation = deferredCaptureCall "use_b" [natural 1] }
+      declB = (letValueRule "B")
+        { dependentDeclarationImplementation = deferredCaptureCall "use_a" [natural 2] }
+      declBad = (valueRule "Bad")
+        { dependentDeclarationImplementation = deferredCaptureCall "use_missing" [natural 3] }
+      source = AtlasMap
+        [ DeclarationExpression declA
+        , DeclarationExpression declB
+        , DeclarationExpression declBad
+        ]
+      evaluator = SyntaxEvaluator
+        { observeSyntaxExpression = \scope expr ->
+            if expr == FunctionApplication (ref "use_missing") (natural 3)
+              then Left (UnknownIdentifier "use_missing")
+              else stackTestType scope expr
+        , observeSyntaxTarget = \scope _ _ target -> case target of
+            IdentifierReference (SimpleIdentifierString "NeedA") ->
+              case publishedLiteralDeclaration "A" scope of
+                Just _ -> Right anyTypeValue
+                Nothing -> Left (UnknownIdentifier "A")
+            IdentifierReference (SimpleIdentifierString "NeedB") ->
+              case publishedLiteralDeclaration "B" scope of
+                Just _ -> Right anyTypeValue
+                Nothing -> Left (UnknownIdentifier "B")
+            IdentifierReference (SimpleIdentifierString "NeverDefined") ->
+              Left (UnknownIdentifier "NeverDefined")
+            _ -> Right anyTypeValue
+        , invokeSyntaxBranch = \_ _ _ _ -> Right anyTypeValue
+        }
+  scope0 <- maybe (fail "useARule failed") pure
+    (publishDependentDeclaration (DeclarationExpression useARule) rootScope)
+  scope1 <- maybe (fail "useBRule failed") pure
+    (publishDependentDeclaration (DeclarationExpression useBRule) scope0)
+  scope <- maybe (fail "missingRule failed") pure
+    (publishDependentDeclaration (DeclarationExpression missingRule) scope1)
+  actual <- either (fail . show) pure (rewriteStandaloneSyntax evaluator scope source)
+  assertEqual "valid mutual cycle settles via partial progress while genuinely missing identifier falls back"
+    (AtlasMap
+      [ DeclarationExpression declA
+          { dependentDeclarationImplementation = declaredSyntaxCallWithCaptures useBRule [natural 1] }
+      , DeclarationExpression declB
+          { dependentDeclarationImplementation = declaredSyntaxCallWithCaptures useARule [natural 2] }
+      , DeclarationExpression declBad
+          { dependentDeclarationImplementation = FunctionApplication (ref "use_missing") (natural 3) }
+      ])
+    actual
 
 -- ---------------------------------------------------------------------------
 -- Shared rewrite stack test fixtures

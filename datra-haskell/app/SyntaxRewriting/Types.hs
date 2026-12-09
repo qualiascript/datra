@@ -12,29 +12,18 @@ module SyntaxRewriting.Types
   , CandidateDecision (..)
   , SyntaxObservationRequest (..)
   , MissingDeclaration (..)
-  , DeclarationDemand (..)
   , SemanticObservation (..)
   , observationAdvanced
-  , HeldCandidateStage (..)
-  , HeldCandidate (..)
-  , heldCandidateChildRejections
-  , HeldPhrase (..)
   , CandidateContinuation
   , initialCandidateContinuation
   , candidateContinuationScope
   , completeCandidateContinuation
   , rebaseCandidateContinuation
   , extendNamedBindings
-  , CandidateFrame (..)
-  , PendingCaptureTarget (..)
-  , PendingCaptureOutcome (..)
   , CompletedCaptureTarget (..)
   , CompletedCandidateCapture (..)
   , completedCaptureExpected
   , completedCaptureInputValues
-  , candidateFrameCompletedInOrder
-  , candidateFrameRejections
-  , CandidateFrameProgress (..)
   , CandidateRejectionReason (..)
   , CandidateRejectionDetails (..)
   , CandidateRejection (..)
@@ -44,7 +33,6 @@ module SyntaxRewriting.Types
   , CandidateSearch (..)
   ) where
 
-import Data.List.NonEmpty (NonEmpty)
 import DatraLanguage.AST (DeclarationModifier, Expression, SimpleIdentifierString)
 import DatraLanguage.Application (MatchContinuation)
 import DatraLanguage.Diagnostics (DatraError)
@@ -137,14 +125,6 @@ data CandidateDecision
 newtype MissingDeclaration = MissingDeclaration String
   deriving (Eq, Ord, Show)
 
--- | Uniform reason a suspended rewrite node is waiting for a declaration
--- publication: either an identifier lookup name (checked via
--- 'declarationAcceptsName') or a syntactic phrase (checked via candidate
--- enumeration).
-data DeclarationDemand
-  = DemandIdentifierName String
-  | DemandPhraseSyntax Expression
-
 data SyntaxObservationRequest
   = ObserveExpression Expression
   | ObserveCaptureTarget ScopedDependentDeclarationBranch CaptureSlot Expression
@@ -163,29 +143,6 @@ observationAdvanced :: MissingDeclaration -> SemanticObservation -> Bool
 observationAdvanced prevMissing obs = case obs of
   SemanticPublicationBlocked nextMissing -> nextMissing /= prevMissing
   _ -> True
-
-data HeldCandidateStage
-  = HoldingCaptureTarget CandidateFrame
-  | HoldingPreparedCandidate SelectedCandidate [CandidateRejection]
-
-data HeldCandidate = HeldCandidate
-  { heldCandidateSearch :: CandidateSearch
-  , heldCandidateStage :: HeldCandidateStage
-  , heldCandidateBlockers :: NonEmpty MissingDeclaration
-  , heldCandidateFallback :: CandidateRejectionDetails
-  }
-
-heldCandidateChildRejections :: HeldCandidate -> [CandidateRejection]
-heldCandidateChildRejections held = case heldCandidateStage held of
-  HoldingCaptureTarget frame -> candidateFrameRejections frame
-  HoldingPreparedCandidate _ rejections -> rejections
-
--- | An unresolved application phrase suspended while an enclosing declaration
--- frame still has unvisited or pending slots that may publish a matching
--- syntax declaration.
-newtype HeldPhrase = HeldPhrase
-  { heldPhraseRejections :: [CandidateRejection]
-  }
 
 -- | The effective scope and the candidate-local effects needed to rebase it
 -- when publication changes the surrounding declaration frame.
@@ -241,29 +198,6 @@ rebaseCandidateContinuation environment continuation = continuation
   { candidateContinuationScope = applyCandidateContinuationEffects
       environment (candidateContinuationEffects continuation) }
 
--- | Push-based capture zipper for one candidate attempt. Completed captures
--- accumulate in reverse order while remaining captures shrink from the head.
-data CandidateFrame = CandidateFrame
-  { candidateFrameContinuation :: CandidateContinuation
-  , candidateFrameCompletedRev :: [CompletedCandidateCapture]
-  , candidateFrameRemaining :: [MatchedCapture DeclarativeCapture]
-  , candidateFrameActiveCapture :: Maybe PendingCaptureOutcome
-  }
-
--- | Target-type observation state for an active capture while rewriting.
-data PendingCaptureTarget
-  = PendingTargetUnobserved
-  | PendingTargetObserved SemanticObservation
-  | PendingTargetDeferred MissingDeclaration
-
--- | Retained outcome for the active capture while its expected target type is
--- blocked on a forward declaration.
-data PendingCaptureOutcome = PendingCaptureOutcome
-  { pendingCaptureOutcome :: RewriteOutcome
-  , pendingCaptureRejections :: [CandidateRejection]
-  , pendingCaptureTarget :: PendingCaptureTarget
-  }
-
 data CompletedCaptureTarget
   = CaptureTargetNone
   | CaptureTargetProved InterpretedValue
@@ -289,21 +223,6 @@ completedCaptureInputValues captures =
   | capture <- captures
   , SemanticProved actual <- [completedCaptureActual capture]
   ]
-
-candidateFrameCompletedInOrder :: CandidateFrame -> [CompletedCandidateCapture]
-candidateFrameCompletedInOrder = reverse . candidateFrameCompletedRev
-
-candidateFrameRejections :: CandidateFrame -> [CandidateRejection]
-candidateFrameRejections frame =
-  concatMap completedCaptureRejections (candidateFrameCompletedInOrder frame)
-    <> maybe [] pendingCaptureRejections (candidateFrameActiveCapture frame)
-
-data CandidateFrameProgress
-  = CandidateFrameNeedsChild CandidateFrame Expression
-  | CandidateFrameNeedsTerminal CandidateFrame Expression
-  | CandidateFrameDeferred CandidateFrame MissingDeclaration CandidateRejectionDetails
-  | CandidateFrameRejected [CandidateRejection] CandidateRejectionDetails
-  | CandidateFrameComplete CandidateFrame
 
 data CandidateRejectionDetails = CandidateRejectionDetails
   { candidateRejectionDeclarationBranch
