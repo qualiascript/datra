@@ -561,8 +561,8 @@ valInjectivityTests =
             let pairDecl = declHead
                   (IdentifierExpressionBody
                     (EitherType
-                      (tplExpr [tLit "span ", tCap "a" IntegerType, tLit " to ", tCap "b" (ref "IntLimit")])
-                      (tplExpr [tLit "span ", tCap "a" IntegerType, tLit " dir ", tCap "d" (EitherType (IdentifierExpression (str "up")) (IdentifierExpression (str "down")))])))
+                      (tplExpr [tLit "span ", tCap "_a" IntegerType, tLit " to ", tCap "_b" (ref "IntLimit")])
+                      (tplExpr [tLit "span ", tCap "_a" IntegerType, tLit " dir ", tCap "_d" (EitherType (IdentifierExpression (str "up")) (IdentifierExpression (str "down")))])))
                   (ref "it")
             selected <- expectBlock base [pairDecl]
               (DeclarationBranchApplication
@@ -573,16 +573,19 @@ valInjectivityTests =
         , testCase "positional contextual it on overlapping capture domains preserves ordered 2-slot tuple" $ do
             base <- stdlibFreeScope
             let overlapDecl = declTemplate
-                  [tLit "mix ", tCap "x" NaturalType, tLit " and ", tCap "y" IntegerType]
+                  [tLit "mix ", tUnnamed NaturalType, tLit " and ", tUnnamed IntegerType]
                   (ref "it")
             selected <- expectBlock base [overlapDecl]
               (DeclarationBranchApplication
                 (DeclarationBranchReference (dependentDeclarationHead overlapDecl) 0 Nothing)
                 [nat 3, nat 7])
+            assertEqual "canonical presentation preserved" "mix 3 and 7" (renderInterpretedValue selected)
             case unpackPositionalArguments 2 selected of
               Just [firstVal, secondVal] -> do
-                assertEqual "first positional slot" (Just 3) (interpretedInteger firstVal)
-                assertEqual "second positional slot" (Just 7) (interpretedInteger secondVal)
+                assertEqual "first positional slot" (Just 3)
+                  (interpretedSpecificationSourceValue firstVal >>= interpretedInteger)
+                assertEqual "second positional slot" (Just 7)
+                  (interpretedSpecificationSourceValue secondVal >>= interpretedInteger)
               other -> assertFailure
                 ("expected 2-slot positional tuple from contextual it, got: "
                   <> show (fmap (map renderInterpretedValue) other))
