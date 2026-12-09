@@ -27,6 +27,7 @@ decidePrimitiveSubfederation source target =
   if accepted then DecisionProved () else DecisionRefuted
   where
     accepted = case (interpretedForm source, target) of
+      (_, RangePrimitive kind) -> isRange source kind
       (CoalizationForm operand, expected) ->
         case decidePrimitiveSubfederation operand expected of
           DecisionProved () -> True
@@ -37,7 +38,6 @@ decidePrimitiveSubfederation source target =
       (PrimitiveTypeForm actual, expected) | actual == expected -> True
       (FunctionForm _, SyntaxPrimitive FunctionBodyAST) ->
         isJust (interpretedFunctionBody source)
-      (_, RangePrimitive kind) -> isRange source kind
       _ -> False
 
     isRange value kind
