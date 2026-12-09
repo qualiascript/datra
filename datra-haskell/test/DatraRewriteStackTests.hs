@@ -2418,36 +2418,41 @@ testCyclicLetWithAndWithoutSignature = do
   (scopeSig, resSig) <- rewriteHostFixture
     [ "def $\"%(NaturalLiteral)\" := (NaturalLiteral -> Nat) parse_natural_body"
     , "let `span %B to %Lim` := ({origin? : B; target? : Lim} -> ValuedRange) from_body"
-    , "let Nat := span 0 to 5"
-    , "let Lim := Nat | Infinity"
-    , "let B := >< (Nat; $Complement?)"
+    , "let Nat := span 0 to Infinity"
+    , "let Lim := >< (Nat; $Complement?)"
+    , "let B := Lim"
+    , "rule sample := span 0 to 5"
     ]
     "this"
   rewrittenSig <- either (fail . show) pure resSig
   executedSig <- either (fail . show) pure (executeExpressionInScope scopeSig rewrittenSig)
   assertEqual "signatured cyclic let range evaluates to canonical valued range"
-    (Right "from 0 to 5")
+    (Right "span 0 to 5")
+    (namedAccessValue executedSig "sample" >>= canonicalValueText)
+  assertEqual "canonical cyclic Nat keeps its declaration presentation"
+    (Right "Nat")
     (namedAccessValue executedSig "Nat" >>= canonicalValueText)
 
   -- 2. Cyclic let callable WITHOUT explicit signature (raw FunctionBody seeded via makeFunctionValue).
   (scopeNoSig, resNoSig) <- rewriteHostFixture
     [ "def $\"%(NaturalLiteral)\" := (NaturalLiteral -> Nat) parse_natural_body"
     , "let `span %B to %Lim` := from_body"
-    , "let Nat := span 0 to 5"
-    , "let Lim := Nat | Infinity"
-    , "let B := >< (Nat; $Complement?)"
+    , "let Nat := span 0 to Infinity"
+    , "let Lim := >< (Nat; $Complement?)"
+    , "let B := Lim"
+    , "rule sample := span 0 to 5"
     ]
     "this"
   rewrittenNoSig <- either (fail . show) pure resNoSig
   executedNoSig <- either (fail . show) pure (executeExpressionInScope scopeNoSig rewrittenNoSig)
   assertEqual "signature-less cyclic let FunctionBody evaluates to canonical valued range"
-    (Right "from 0 to 5")
-    (namedAccessValue executedNoSig "Nat" >>= canonicalValueText)
+    (Right "span 0 to 5")
+    (namedAccessValue executedNoSig "sample" >>= canonicalValueText)
 
   -- 3. Signature-less cyclic let value template.
   (scopeRule, resRule) <- rewriteHostFixture
     [ "let rule `tag %B` := \"tagged\""
-    , "let A := tag \"seed\""
+    , "let rule A := tag \"seed\""
     , "let B := A | \"seed\""
     ]
     "A"
@@ -2456,29 +2461,44 @@ testCyclicLetWithAndWithoutSignature = do
   assertEqual "signature-less cyclic rule template resolves cleanly"
     (Right "\"tagged\"") (canonicalValueText executedRule)
 
+  -- 4. Minimal NaturalLiteral -> Nat <-> let Nat cycle without intermediate B/Lim.
+  (scopeMin, resMin) <- rewriteHostFixture
+    [ "def $\"%(NaturalLiteral)\" := (NaturalLiteral -> Nat) parse_natural_body"
+    , "let rule `span %Any to %Any` := ({origin? : Any; target? : Any} -> ValuedRange) from_body"
+    , "let Nat := span 0 to 5"
+    ]
+    "this"
+  rewrittenMin <- either (fail . show) pure resMin
+  executedMin <- either (fail . show) pure (executeExpressionInScope scopeMin rewrittenMin)
+  assertEqual "minimal NaturalLiteral <-> let Nat cycle resolves without deadlock"
+    (Right "Nat")
+    (namedAccessValue executedMin "Nat" >>= canonicalValueText)
+
 testCoupledStdStyleCycleAndUnrelatedWaiter :: IO ()
 testCoupledStdStyleCycleAndUnrelatedWaiter = do
   (scope, res) <- rewriteHostFixture
     [ "def $\"%(NaturalLiteral)\" := (NaturalLiteral -> Nat) parse_natural_body"
     , "false := (False : 0)"
-    , "let `from %Int to %IntLimit` := ({origin? : Int; target? : IntLimit} -> ValuedRange) from_body"
-    , "let Nat := from 0 to 10"
-    , "let NatLimit := from 0 to Infinity"
-    , "let Int := >< (Nat; $Complement?)"
-    , "let IntLimit := >< (NatLimit; $Complement?)"
+    , "let `from %IntLimit to %IntLimit` := ({origin? : IntLimit; target? : IntLimit} -> ValuedRange) from_body"
+    , "let Nat := from 0 to Infinity"
+    , "let IntLimit := >< (Nat; $Complement?)"
+    , "rule bounded := from 0 to 10"
     ]
     "this"
   rewritten <- either (fail . show) pure res
   executed <- either (fail . show) pure (executeExpressionInScope scope rewritten)
   assertEqual "earlier waiter false wakes cleanly via normal let publication"
-    (Right "False : 0")
+    (Right "false")
     (namedAccessValue executed "false" >>= canonicalValueText)
-  assertEqual "cyclic Nat settles and evaluates"
-    (Right "from 0 to 10")
+  assertEqual "cyclic Nat settles and preserves canonical name"
+    (Right "Nat")
     (namedAccessValue executed "Nat" >>= canonicalValueText)
-  assertEqual "cyclic NatLimit settles and evaluates"
-    (Right "from 0 to Infinity")
-    (namedAccessValue executed "NatLimit" >>= canonicalValueText)
+  assertEqual "cyclic IntLimit settles and preserves canonical name"
+    (Right "IntLimit")
+    (namedAccessValue executed "IntLimit" >>= canonicalValueText)
+  assertEqual "bounded range using cyclic from template evaluates canonically"
+    (Right "from 0 to 10")
+    (namedAccessValue executed "bounded" >>= canonicalValueText)
 
 testCyclicCustomLetModifier :: IO ()
 testCyclicCustomLetModifier = do

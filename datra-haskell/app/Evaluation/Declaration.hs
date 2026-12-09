@@ -37,9 +37,8 @@ import DatraLanguage.DependentDeclaration
 import DatraLanguage.ContextualDeclaration (ContextualRole (ContextualIt))
 import DatraTypes
 import DatraTypes.Evaluation
-  ( Interpreter, ResolutionKey (..), ResolutionStack, ScopedInterpreter
-  , beginDeclarationResolution, declarationOccurrenceSeed
-  , withDeclarationSeed )
+  ( Interpreter, ResolutionStack, ScopedInterpreter
+  , declarationOccurrenceSeed, withDeclarationSeed )
 import DatraTypes.Scope
   ( DependentDeclarationBinding (..)
   , DependentDeclarationImplementation (..), Scope, ScopedDependentDeclaration (..), scopeActivation )
@@ -562,10 +561,10 @@ requireDeclarationCanonicalEvidence
   -> ScopedDependentDeclaration
   -> Maybe DeclarationNameEvidence
   -> Either InterpretingError DeclarationCanonicalEvidence
-requireDeclarationCanonicalEvidence evaluate resolving scoped admitted =
-  case admitted >>= declarationCanonicalEvidence of
-    Just evidenceEither -> evidenceEither
-    Nothing -> do
+requireDeclarationCanonicalEvidence evaluate resolving scoped admitted
+  | null resolving
+  , Just evidenceEither <- admitted >>= declarationCanonicalEvidence = evidenceEither
+  | otherwise = do
       let familyCaptured = scopedDependentDeclarationFamilyScope scoped
           seededResolving = withDeclarationProvisionalSeed evaluate scoped resolving
           alternatives = declarationNameAlternatives
@@ -604,16 +603,17 @@ evaluateCanonicalWitnessPayload evaluate resolving scoped (DeclarationSourceWitn
             template = preparedDeclarationTemplate branch
             implementation = dependentDeclarationImplementation declaration
         prepared <- prepareDependentSlotWitnesses captures values
-        name <- canonicalTemplateText template values
-        let key = ResolutionKey (scopedDeclarationOccurrence scoped) name
         evaluateDependentDeclarationPayload evaluate
-          scoped (beginDeclarationResolution key resolving)
+          scoped resolving
           implementation captures
           (preparedDependentSlotValues prepared)
           (preparedDependentSlotBindings prepared) [] template
 
 -- | Single authority wrapping evaluated @val@ results with their canonical
 -- witness and presentation after demanding the declaration's lazy proof.
+-- A single-branch, 0-capture declaration maps the singleton source {()} to its
+-- already-evaluated payload and is trivially injective without re-evaluating
+-- the body.
 attachCanonicalWitness
   :: DeclarationInterpreter
   -> ResolutionStack
@@ -624,6 +624,15 @@ attachCanonicalWitness
   -> Either InterpretingError InterpretedValue
 attachCanonicalWitness evaluate resolving scoped admitted witness payload
   | not (scopedDependentDeclarationIsCanonicalValue scoped) = Right payload
+  | [_] <- scopedIdentifierBranches scoped
+  , null (preparedDeclarationCaptures (sourceWitnessBranch witness))
+  , null (sourceWitnessValues witness) = do
+      name <- projectDeclarationSourceName witness
+      let canonicalWitness = DeclarationCanonicalWitness
+            (scopedDeclarationOccurrence scoped)
+            witness
+            (SimpleIdentifierString name)
+      pure (withCanonicalValueWitness canonicalWitness payload)
   | otherwise = do
       canonical <- requireDeclarationCanonicalEvidence evaluate resolving scoped admitted
       name <- canonicalProjectName canonical witness
@@ -902,9 +911,7 @@ selectDependentDeclarationMember evaluate resolving scoped admitted name =
   where
     familyCaptured = scopedDependentDeclarationFamilyScope scoped
     sourceMember declaration = do
-      let key = ResolutionKey (scopedDeclarationOccurrence scoped) name
-          active = beginDeclarationResolution key resolving
-          seeded = withDeclarationProvisionalSeed evaluate scoped active
+      let seeded = withDeclarationProvisionalSeed evaluate scoped resolving
       selected <- selectDeclarationName evaluate familyCaptured seeded admitted name
         (scopedIdentifierBranches scoped)
       pure (evaluateSelection declaration <$> selected)
@@ -974,12 +981,11 @@ evaluateDependentDeclarationMember evaluate scoped resolving admitted declaratio
     Nothing -> do
       prepared <- prepareDependentSlotWitnesses evaluatedCaptures values
       raw <- evaluateDependentDeclarationPayload evaluate
-        scoped (beginDeclarationResolution key resolving) implementation evaluatedCaptures
+        scoped resolving implementation evaluatedCaptures
         (preparedDependentSlotValues prepared)
         (preparedDependentSlotBindings prepared) [] template
       NamedMember name <$> attachCanonicalWitness evaluate resolving scoped admitted witness raw
   where
-    key = ResolutionKey (scopedDeclarationOccurrence scoped) name
     evaluatedCaptures = preparedDeclarationCaptures branch
     template = preparedDeclarationTemplate branch
     implementation = dependentDeclarationImplementation declaration
