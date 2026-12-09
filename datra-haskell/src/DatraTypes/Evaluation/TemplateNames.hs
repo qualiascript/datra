@@ -18,10 +18,16 @@ import DatraLanguage.Identifier
   , canonicalNaturalValue
   , isAsciiCharacter
   , isAsciiDigit
+  , isIdentifierValue
   )
+import DatraLanguage.IdentifierExpression (SimpleIdentifierString (..))
 import DatraOrdinal (finiteOrdinal, naturalAtOrdinal, naturalsBelow, omega)
-import Evaluation.Construction (makeAsciiString, makeInteger)
+import Evaluation.Construction (makeAsciiString, makeIdentifierExpression, makeInteger)
 import Evaluation.Error (InterpretingError (..), NameOverlap (..))
+import Evaluation.Identifier
+  ( finiteIdentifierFederationMembers
+  , valueProducesIdentifiers
+  )
 import Evaluation.Numerical
   ( integerLimitNameImage
   , makeIntegerLimit
@@ -84,6 +90,7 @@ canonicalTemplateText template values =
 captureNameText :: InterpretedValue -> Either InterpretingError String
 captureNameText value = case interpretedSemanticResult value of
   CanonicalAsciiString literal -> Right literal
+  CanonicalIdentifierExpression name -> Right name
   _ -> canonicalValueText value
 
 -- | Name membership is available independently of ordinal enumeration.
@@ -206,6 +213,15 @@ decodeTemplateCapture bound text = case interpretedForm bound of
               DecisionProved _ -> DecisionProved [candidate]
               DecisionRefuted -> DecisionRefuted
               DecisionUndecidable -> DecisionUndecidable
+    | valueProducesIdentifiers bound ->
+        if isIdentifierValue text
+          then
+            let candidate = makeIdentifierExpression (SimpleIdentifierString text)
+            in case decideValueSubfederation candidate bound of
+              DecisionProved () -> DecisionProved [candidate]
+              DecisionRefuted -> DecisionRefuted
+              DecisionUndecidable -> DecisionUndecidable
+          else DecisionRefuted
     | interpretedValueHasTotalMap bound ->
         case captureNameText bound of
           Right expected
@@ -387,6 +403,8 @@ captureSpellingShapes bound = case interpretedForm bound of
     | isNaturalLiteralType bound -> Right [NaturalLiteralSpelling]
     | Just keys <- finiteStringFederationMembers bound ->
         Right (map LiteralSpelling keys)
+    | Just members <- finiteIdentifierFederationMembers bound ->
+        Right (map (LiteralSpelling . simpleIdentifierStringText) members)
     | valueProducesStrings bound -> Right [ArbitraryAsciiSpelling]
     | interpretedValueHasTotalMap bound -> do
         text <- captureNameText bound
@@ -495,6 +513,8 @@ templateStringImage template keys =
           Just (\c -> isAsciiDigit c || c == minusSign
             || ((posInf || negInf) && c `elem` ("Infinity" :: String)))
       | Just members <- finiteStringFederationMembers bound = Just (`elem` concat members)
+      | Just members <- finiteIdentifierFederationMembers bound =
+          Just (`elem` concatMap simpleIdentifierStringText members)
       | EitherForm alternatives <- interpretedForm bound =
           combinePair
             (captureAllowed (evaluatedEitherLeft alternatives))
@@ -517,6 +537,7 @@ captureOrdinalFamily :: InterpretedValue -> Maybe OrdinalIndexedFamily
 captureOrdinalFamily bound
   | NothingForm <- interpretedForm bound = Just singleton
   | AsciiStringForm _ <- interpretedForm bound = Just singleton
+  | IdentifierExpressionForm _ <- interpretedForm bound = Just singleton
   | CanonicalBoolean _ <- interpretedSemanticResult bound = Just singleton
   | isNaturalLiteralType bound = Just naturalLiteralFamily
   | Just keys <- finiteStringFederationMembers bound = Just OrdinalIndexedFamily

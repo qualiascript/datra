@@ -6,6 +6,9 @@
 -- separately by evaluated values.
 module Evaluation.Value.Semantics
   ( IntegerLimit (..)
+  , RangeDirection (..)
+  , IntegerRangeEndpoint (..)
+  , IntegerRangeDescription (..)
   , DependentArgumentIdentity (..)
   , IdentifierDependency (..)
   , identifierDependenciesCompatible
@@ -23,7 +26,7 @@ import DatraTypes.NativeDeclarationHook (NativeDeclarationHook)
 import DatraLanguage.AST (DeclarationModifier, DependentDeclaration, Expression, SimpleIdentifierString)
 import BooleanType (DatraBoolean)
 import DatraOrdinal (Ordinal)
-import Evaluation.DatraType (PrimitiveType)
+import Evaluation.DatraType (IntegerRangeKind, PrimitiveType)
 import Evaluation.Specification.Decision (Decision (..))
 import IntegerRange qualified
 import NaturalRange qualified
@@ -34,6 +37,26 @@ data IntegerLimit
   = NegativeInfinity
   | FiniteInteger Integer
   | PositiveInfinity
+  deriving (Eq, Ord, Show)
+
+data RangeDirection
+  = RangeUpwards
+  | RangeDownwards
+  deriving (Eq, Ord, Show)
+
+-- | Distinguish finite/infinite inclusive targets (@to k@, @to Infinity@,
+-- @to -Infinity@) from open directional bounds (@up@ excludes @+Infinity@,
+-- @down@ excludes @-Infinity@).
+data IntegerRangeEndpoint
+  = IntegerRangeBounded IntegerLimit
+  | IntegerRangeDirectional RangeDirection
+  deriving (Eq, Ord, Show)
+
+data IntegerRangeDescription = IntegerRangeDescription
+  { integerRangeDescriptionKind :: IntegerRangeKind
+  , integerRangeDescriptionOrigin :: Integer
+  , integerRangeDescriptionEndpoint :: IntegerRangeEndpoint
+  }
   deriving (Eq, Ord, Show)
 
 -- | A naming rule has structural identity when its complete federation is
@@ -103,7 +126,7 @@ data ValueSemantics
   | NaturalTypeSemantics
   | IntegerRangeSemantics Integer IntegerRange.IntegerRangeTarget
   | ValuedIntegerRangeSemantics Integer IntegerRange.IntegerRangeTarget
-  | IntegerLimitRangeSemantics IntegerLimit IntegerLimit
+  | IntegerLimitRangeSemantics Integer IntegerRangeEndpoint
   | IntegerTypeSemantics
   | EitherSemantics ValueSemantics ValueSemantics
   | SkipSemantics ValueSemantics
@@ -157,7 +180,7 @@ data CanonicalResult
   | CanonicalIntegerRange Integer IntegerRange.IntegerRangeTarget
   | CanonicalValuedIntegerRange Integer IntegerRange.IntegerRangeTarget
   | CanonicalIntegerLimit IntegerLimit
-  | CanonicalIntegerLimitRange IntegerLimit IntegerLimit
+  | CanonicalIntegerLimitRange Integer IntegerRangeEndpoint
   | CanonicalIntegerType
   | CanonicalEither CanonicalResult CanonicalResult
   | CanonicalSkip CanonicalResult

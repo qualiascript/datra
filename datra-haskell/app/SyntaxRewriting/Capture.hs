@@ -13,7 +13,9 @@ import DatraTypes
   , SyntaxCaptureDecision (..)
   , asciiStringValue
   , decideValueSubfederation
+  , makeIdentifierExpression
   , prepareSyntaxCapture
+  , valueProducesIdentifiers
   , valueProducesStrings
   )
 import StringInterpolation
@@ -55,6 +57,14 @@ prepareCapture scope extent kind expected captured
                         CapturePrepared (AsciiStringLiteral name)
                   _ -> CaptureRejected
               _ -> CaptureRejected
+          | valueProducesIdentifiers target -> case captured of
+              IdentifierExpression {} -> CaptureRejected
+              IdentifierReference ident@(SimpleIdentifierString name) ->
+                case decideValueSubfederation (makeIdentifierExpression ident) target of
+                  DecisionProved () ->
+                    CapturePrepared (IdentifierExpression (AsciiStringLiteral name))
+                  _ -> CaptureRequiresSemantic
+              _ -> CaptureRequiresSemantic
           | otherwise -> case prepareSyntaxCapture target captured of
               SyntaxCaptureAccepted prepared -> CapturePrepared prepared
               SyntaxCaptureRejected -> CaptureRejected

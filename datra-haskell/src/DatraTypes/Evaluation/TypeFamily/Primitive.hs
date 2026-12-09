@@ -40,32 +40,19 @@ decidePrimitiveSubfederation source target =
       (_, RangePrimitive kind) -> isRange source kind
       _ -> False
 
-    rangeWithInfinity alternatives kind =
-      let left = evaluatedEitherLeft alternatives
-          right = evaluatedEitherRight alternatives
-      in (isInfinity left && isRange right kind)
-          || (isRange left kind && isInfinity right)
-
-    isInfinity value =
-      case interpretedSemanticResult value of
-        CanonicalIntegerLimit _ -> True
-        _ -> False
-
-    isRange value kind =
-      case (interpretedForm value, kind) of
-        (CoalizationForm operand, _) -> isRange operand kind
-        (PrimitiveTypeForm (RangePrimitive actual), expected) -> actual == expected
-        (_, _) | isInfinity value -> True
-        (NaturalRangeForm _, IntegerRangeKind) -> True
-        (IntegerRangeForm _, IntegerRangeKind) -> True
-        (RangeForm _, IntegerRangeKind) -> True
-        (RangeConcatenationForm _ _, IntegerRangeKind) -> True
-        (ValuedNaturalRangeForm _, ValuedIntegerRangeKind) -> True
-        (ValuedIntegerRangeForm _, ValuedIntegerRangeKind) -> True
-        (ConcatenatedMapForm left right, _) ->
-          isRange left kind && isRange right kind
-        (EitherForm nested, _) -> rangeWithInfinity nested kind
-        _ -> False
+    isRange value kind
+      | Just description <- interpretedIntegerRangeDescription value =
+          integerRangeDescriptionKind description == kind
+      | otherwise = case (interpretedForm value, kind) of
+          (CoalizationForm operand, _) -> isRange operand kind
+          (PrimitiveTypeForm (RangePrimitive actual), expected) -> actual == expected
+          (NaturalRangeForm _, IntegerRangeKind) -> True
+          (IntegerRangeForm _, IntegerRangeKind) -> True
+          (RangeForm _, IntegerRangeKind) -> True
+          (RangeConcatenationForm _ _, IntegerRangeKind) -> True
+          (ValuedNaturalRangeForm _, ValuedIntegerRangeKind) -> True
+          (ValuedIntegerRangeForm _, ValuedIntegerRangeKind) -> True
+          _ -> False
 
 isTransfiniteOrdinal :: ValueSemantics -> Bool
 isTransfiniteOrdinal semantics = case semantics of

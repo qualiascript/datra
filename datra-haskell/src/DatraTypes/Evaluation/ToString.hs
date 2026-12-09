@@ -15,6 +15,7 @@ import Evaluation.Construction (makeAsciiString)
 import Evaluation.Error
   ( InterpretingError (AmbiguousStringTemplate) )
 import Evaluation.Presentation (canonicalValueText)
+import Evaluation.Identifier (valueProducesIdentifiers)
 import Evaluation.Numerical (integerLimitNameImage)
 import Evaluation.OrdinalIndexedFamily
 import Evaluation.Specification.String (valueProducesStrings)
@@ -68,6 +69,7 @@ provedStringTemplateValue template = do
     supportedSegment (EvaluatedStringTemplateCapture _ _ bound) = supportedCapture bound
     supportedCapture bound
       | stringConversionIsIdentity bound = True
+      | valueProducesIdentifiers bound = True
       | Just _ <- integerLimitNameImage bound = True
       | CanonicalBoolean _ <- interpretedSemanticResult bound = True
       | EitherForm alternatives <- interpretedForm bound =

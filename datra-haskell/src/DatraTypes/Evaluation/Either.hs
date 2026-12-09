@@ -273,16 +273,19 @@ decidePrimitiveDisjointness left right
   | otherwise = DisjointnessProved
 
 rangePrimitiveDisjointFromValue :: PrimitiveType -> InterpretedValue -> Bool
-rangePrimitiveDisjointFromValue (RangePrimitive kind) value =
-  valueProducesStrings value
-    || case (kind, interpretedForm value) of
-        (IntegerRangeKind, ValuedNaturalRangeForm _) -> True
-        (IntegerRangeKind, ValuedIntegerRangeForm _) -> True
-        (ValuedIntegerRangeKind, NaturalRangeForm _) -> True
-        (ValuedIntegerRangeKind, IntegerRangeForm _) -> True
-        (ValuedIntegerRangeKind, RangeForm _) -> True
-        (ValuedIntegerRangeKind, RangeConcatenationForm _ _) -> True
-        _ -> False
+rangePrimitiveDisjointFromValue (RangePrimitive kind) value
+  | Just description <- interpretedIntegerRangeDescription value =
+      integerRangeDescriptionKind description /= kind
+  | otherwise =
+      valueProducesStrings value
+        || case (kind, interpretedForm value) of
+            (IntegerRangeKind, ValuedNaturalRangeForm _) -> True
+            (IntegerRangeKind, ValuedIntegerRangeForm _) -> True
+            (ValuedIntegerRangeKind, NaturalRangeForm _) -> True
+            (ValuedIntegerRangeKind, IntegerRangeForm _) -> True
+            (ValuedIntegerRangeKind, RangeForm _) -> True
+            (ValuedIntegerRangeKind, RangeConcatenationForm _ _) -> True
+            _ -> False
 rangePrimitiveDisjointFromValue _ _ = False
 
 federationRepresentative :: InterpretedValue -> Maybe InterpretedValue

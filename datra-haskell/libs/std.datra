@@ -29,8 +29,8 @@ Datra@(
 
             let `from %Int (to %IntLimit | %_Direction)` :=
                 ({origin? : Int; ((target? : IntLimit) | (direction? : _Direction))} -> ValuedRange) Datra.from_body
-            let `range %IntLimit (to %IntLimit | %_Direction)` :=
-                ({origin? : IntLimit; ((target? : IntLimit) | (direction? : _Direction))} -> Range) Datra.range_body
+            let `range %Int (to %IntLimit | %_Direction)` :=
+                ({origin? : Int; ((target? : IntLimit) | (direction? : _Direction))} -> Range) Datra.range_body
 
             rule `begin %(_b : Datra.Block?) yield %(_e : Datra.Expr)` := Datra@(begin _b yield _e)
             rule `fun %(Datra.Expr)` := (Datra.Expr -> Datra.Expr) Datra.fun_body

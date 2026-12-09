@@ -14,6 +14,8 @@ module Evaluation.Identifier
   , privateIdentifierUnderlying
   , simpleIdentifierTypeValue
   , inferredIdentifierAssignmentValue
+  , valueProducesIdentifiers
+  , finiteIdentifierFederationMembers
   ) where
 
 import AtlasMapFederationExpression
@@ -23,10 +25,38 @@ import AtlasMapFederationExpression
       )
   )
 import Evaluation.Construction (makeAsciiString)
-import DatraLanguage.AST (Expression)
+import DatraLanguage.AST (Expression, SimpleIdentifierString)
 import Evaluation.Error (InterpretingError)
 import Evaluation.Value
 import DatraLanguage.Identifier (isPrivateIdentifier)
+
+-- | Whether every member of the value's federation is an evaluated identifier
+-- expression (for example @$up@ or @$up | $down@).
+valueProducesIdentifiers :: InterpretedValue -> Bool
+valueProducesIdentifiers value = case interpretedForm value of
+  IdentifierExpressionForm _ -> True
+  EitherForm alternatives ->
+    valueProducesIdentifiers (evaluatedEitherLeft alternatives)
+      && valueProducesIdentifiers (evaluatedEitherRight alternatives)
+  SpecificationForm specification ->
+    valueProducesIdentifiers (evaluatedSpecificationTarget specification)
+  AssignmentForm specification ->
+    valueProducesIdentifiers (evaluatedSpecificationTarget specification)
+  _ -> False
+
+-- | Enumerate the finite identifier members of a closed identifier federation.
+finiteIdentifierFederationMembers :: InterpretedValue -> Maybe [SimpleIdentifierString]
+finiteIdentifierFederationMembers value = case interpretedForm value of
+  NeverForm -> Just []
+  IdentifierExpressionForm identifier -> Just [identifier]
+  EitherForm alternatives -> (<>)
+    <$> finiteIdentifierFederationMembers (evaluatedEitherLeft alternatives)
+    <*> finiteIdentifierFederationMembers (evaluatedEitherRight alternatives)
+  SpecificationForm specification ->
+    finiteIdentifierFederationMembers (evaluatedSpecificationTarget specification)
+  AssignmentForm specification ->
+    finiteIdentifierFederationMembers (evaluatedSpecificationTarget specification)
+  _ -> Nothing
 
 evaluatedIdentifierType
   :: InterpretedValue

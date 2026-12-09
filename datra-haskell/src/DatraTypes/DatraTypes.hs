@@ -230,6 +230,8 @@ module DatraTypes
   , listTypeValue
   , streamTypeValue
   , valueProducesStrings
+  , valueProducesIdentifiers
+  , finiteIdentifierFederationMembers
   , stringConversionIsIdentity
   , toStringValue
   , constantStringText
@@ -676,6 +678,7 @@ import Evaluation.Range
   )
 import Evaluation.LimitRange
   ( IntegerRangeKind (..)
+  , IntegerRangeEndpoint (..)
   , RangeDirection (..)
   , RangeTarget (..)
   , integerLimitRangeValue
@@ -692,6 +695,8 @@ import Evaluation.Identifier
   , identifierUnderlyingValue
   , simpleIdentifierTypeValue
   , inferredIdentifierAssignmentValue
+  , valueProducesIdentifiers
+  , finiteIdentifierFederationMembers
   )
 import Evaluation.OrdinalIndexedFamily
   ( OrdinalIndexedFamily (..)
@@ -1041,15 +1046,17 @@ integerRangeFunctionBody kind =
       _ -> BoundedRangeTarget value
     directionValue RangeUpwards = makeIdentifierExpression (SimpleIdentifierString "up")
     directionValue RangeDownwards = makeIdentifierExpression (SimpleIdentifierString "down")
+    endpointValue (IntegerRangeBounded limit) = makeIntegerLimit limit
+    endpointValue (IntegerRangeDirectional direction) = directionValue direction
     inverseProof = Right (FunctionInverseProved FunctionInverseEvidence
       { inverseInsertionId = PrimitiveInsertionId (IntegerRangeInsertionKey kind)
       , inverseCodomain = rangePrimitiveTypeValue kind
       , inverseRecoverInput = \probe -> case recoverIntegerLimitRange kind probe of
           Nothing -> Right DecisionRefuted
-          Just (origin, targetOrDir) ->
+          Just (origin, endpoint) ->
             DecisionProved <$> makeArgumentativeMap
-              [ makeIntegerLimit origin
-              , either makeIntegerLimit directionValue targetOrDir
+              [ makeInteger origin
+              , endpointValue endpoint
               ]
       , inverseApplyInput = applyRange
       })

@@ -139,6 +139,9 @@ module Evaluation.Value
   , InterpretedAtlasMapFederationPrimitive (..)
   , InterpretedAtlasMapFederation
   , IntegerLimit (..)
+  , RangeDirection (..)
+  , IntegerRangeEndpoint (..)
+  , IntegerRangeDescription (..)
   , ValueSemantics (..)
   , EvaluationIdentity
   , rootEvaluationIdentity
@@ -205,6 +208,8 @@ module Evaluation.Value
   , interpretedAtlasMapFederation
   , interpretedTotalAtlasMap
   , interpretedSemantics
+  , interpretedIntegerRangeDescription
+  , withIntegerRangeDescription
   , interpretedValuePresentation
   , interpretedCanonicalValueWitness
   , interpretedFunctionInverse
@@ -1561,6 +1566,7 @@ data InterpretedValue = InterpretedValue
   , interpretedTotalAtlasMap :: Maybe InterpretedTotalAtlasMap
   , interpretedLengthable :: Maybe Lengthable
   , interpretedSemantics :: ValueSemantics
+  , interpretedIntegerRangeDescription :: Maybe IntegerRangeDescription
   , interpretedValuePresentation :: Maybe ValuePresentation
   , interpretedCanonicalValueWitness :: Maybe DeclarationCanonicalWitness
   , interpretedFunctionInverse :: Maybe (Either InterpretingError FunctionInverseProof)
@@ -1639,6 +1645,7 @@ makeInterpretedValue datraType form capability valueMap federation totality
           Just (Lengthable (interpretedMapFinalOrderType valueMap))
         IndeterminateInterpretedMapLength -> Nothing
     , interpretedSemantics = semantics
+    , interpretedIntegerRangeDescription = Nothing
     , interpretedValuePresentation = Nothing
     , interpretedCanonicalValueWitness = Nothing
     , interpretedFunctionInverse = Nothing
@@ -2141,6 +2148,13 @@ withValuePresentation
   -> InterpretedValue
 withValuePresentation presentation value = value
   { interpretedValuePresentation = Just presentation }
+
+withIntegerRangeDescription
+  :: IntegerRangeDescription
+  -> InterpretedValue
+  -> InterpretedValue
+withIntegerRangeDescription description value = value
+  { interpretedIntegerRangeDescription = Just description }
 
 withFunctionInverse
   :: Either InterpretingError FunctionInverseProof
