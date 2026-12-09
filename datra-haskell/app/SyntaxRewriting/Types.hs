@@ -14,6 +14,7 @@ module SyntaxRewriting.Types
   , MissingDeclaration (..)
   , DeclarationDemand (..)
   , SemanticObservation (..)
+  , observationAdvanced
   , HeldCandidateStage (..)
   , HeldCandidate (..)
   , heldCandidateChildRejections
@@ -27,7 +28,9 @@ module SyntaxRewriting.Types
   , CandidateFrame (..)
   , PendingCaptureTarget (..)
   , PendingCaptureOutcome (..)
+  , CompletedCaptureTarget (..)
   , CompletedCandidateCapture (..)
+  , completedCaptureExpected
   , completedCaptureInputValues
   , candidateFrameCompletedInOrder
   , candidateFrameRejections
@@ -156,6 +159,11 @@ data SemanticObservation
   | SemanticPublicationBlocked MissingDeclaration
   | SemanticRefuted InterpretingError
 
+observationAdvanced :: MissingDeclaration -> SemanticObservation -> Bool
+observationAdvanced prevMissing obs = case obs of
+  SemanticPublicationBlocked nextMissing -> nextMissing /= prevMissing
+  _ -> True
+
 data HeldCandidateStage
   = HoldingCaptureTarget CandidateFrame
   | HoldingPreparedCandidate SelectedCandidate [CandidateRejection]
@@ -256,15 +264,24 @@ data PendingCaptureOutcome = PendingCaptureOutcome
   , pendingCaptureTarget :: PendingCaptureTarget
   }
 
+data CompletedCaptureTarget
+  = CaptureTargetNone
+  | CaptureTargetProved InterpretedValue
+  | CaptureTargetDeferred MissingDeclaration
+
 data CompletedCandidateCapture = CompletedCandidateCapture
   { completedCaptureDescriptor :: MatchedCapture DeclarativeCapture
   , completedCaptureOutcome :: RewriteOutcome
-  , completedCaptureExpected :: Maybe InterpretedValue
-  , completedCaptureDeferredTarget :: Maybe MissingDeclaration
+  , completedCaptureTarget :: CompletedCaptureTarget
   , completedCaptureActual :: SemanticObservation
   , completedCaptureIsStructural :: Bool
   , completedCaptureRejections :: [CandidateRejection]
   }
+
+completedCaptureExpected :: CompletedCandidateCapture -> Maybe InterpretedValue
+completedCaptureExpected capture = case completedCaptureTarget capture of
+  CaptureTargetProved value -> Just value
+  _ -> Nothing
 
 completedCaptureInputValues :: [CompletedCandidateCapture] -> [(CaptureSlot, InterpretedValue)]
 completedCaptureInputValues captures =

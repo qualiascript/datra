@@ -5,10 +5,8 @@ module SyntaxRewriting.Candidates
   , advanceCandidateFrameWith
   , SelectedRefreshMode (..)
   , refreshSelectedCandidate
-  , selectedFallbackDetails
   ) where
 
-import Data.Maybe (isJust)
 import DatraLanguage.AST (Expression)
 import DatraTypes (InterpretedValue)
 import DatraTypes.Scope (Scope)
@@ -40,6 +38,7 @@ import SyntaxRewriting.Types
   , CandidateRejectionReason (..)
   , CapturePreparation (..)
   , CompletedCandidateCapture (..)
+  , CompletedCaptureTarget (..)
   , OutcomeSelection (..)
   , PendingCaptureTarget (..)
   , PendingCaptureOutcome (..)
@@ -52,8 +51,10 @@ import SyntaxRewriting.Types
   , candidateFrameCompletedInOrder
   , candidateFrameRejections
   , completeCandidateContinuation
+  , completedCaptureExpected
   , completedCaptureInputValues
   , initialCandidateContinuation
+  , observationAdvanced
   , outcomeDeclarationEffects
   , rebaseCandidateContinuation
   )
@@ -88,22 +89,6 @@ advanceCaptureContinuation forwardsCapturePublications bindingsFromObservation c
     namedBindings
       | completedCaptureIsStructural capture = []
       | otherwise = bindingsFromObservation (completedCaptureActual capture)
-
-selectedFallbackDetails :: SelectedCandidate -> CandidateRejectionDetails
-selectedFallbackDetails selected = CandidateRejectionDetails
-  { candidateRejectionDeclarationBranch =
-      structuralCandidateDeclarationBranch candidate
-  , candidateRejectionCapture = CaptureSlot 0
-  , candidateRejectionSource = structuralCandidateSource candidate
-  , candidateRejectionExpected = Nothing
-  , candidateRejectionActual = Nothing
-  , candidateRejectionInputs = completedCaptureInputValues (selectedCaptures selected)
-  , candidateRejectionReason = TypedHoleMismatch
-  , candidateRejectionCauses = []
-  , candidateRejectionBlockedPublication = Nothing
-  }
-  where
-    candidate = selectedStructuralCandidate selected
 
 -- | Advance one candidate frame over its push-based capture zipper.
 -- Completed captures accumulate in 'candidateFrameCompletedRev' and remaining
@@ -143,10 +128,7 @@ advanceCandidateFrameWith
     checkPending matched@(MatchedCapture kind _ extent) rest frame pending =
       case pendingCaptureTarget pending of
         PendingTargetDeferred missing ->
-          let actualObservation = case outcomeSelection outcome of
-                ExactSelection selected -> selectedReturnObservation selected
-                _ -> observeActual continuationScope (outcomeExpression outcome)
-          in acceptCapture False Nothing (Just missing) actualObservation outcome
+          acceptCapture False (CaptureTargetDeferred missing) actualForOutcome outcome
         _ -> case expectedObservation of
           SemanticPublicationBlocked missing ->
             CandidateFrameDeferred
@@ -158,13 +140,10 @@ advanceCandidateFrameWith
             | TargetCapture {} <- kind -> rejected []
           _ -> case prepareCapture extent kind expected (outcomeExpression outcome) of
             CapturePrepared preparedExpression ->
-              acceptCapture True expected Nothing SemanticNotRequested
+              acceptCapture True resolvedTarget SemanticNotRequested
                 (outcome { outcomeExpression = preparedExpression })
             CaptureRequiresSemantic ->
-              let actualObservation = case outcomeSelection outcome of
-                    ExactSelection selected -> selectedReturnObservation selected
-                    _ -> observeActual continuationScope (outcomeExpression outcome)
-              in acceptCapture False expected Nothing actualObservation outcome
+              acceptCapture False resolvedTarget actualForOutcome outcome
             CaptureRejected -> CandidateFrameRejected
               (candidateFrameRejections frame)
               (rejectionDetails RequiredChildExhausted expected Nothing frame)
@@ -176,17 +155,20 @@ advanceCandidateFrameWith
           PendingTargetUnobserved -> expectedHole continuationScope kind
           PendingTargetDeferred missing -> SemanticPublicationBlocked missing
         expected = observedValue expectedObservation
+        resolvedTarget = maybe CaptureTargetNone CaptureTargetProved expected
+        actualForOutcome = case outcomeSelection outcome of
+          ExactSelection selected -> selectedReturnObservation selected
+          _ -> observeActual continuationScope (outcomeExpression outcome)
         rejected causes = CandidateFrameRejected
           (candidateFrameRejections frame)
           ((rejectionDetails TypedHoleMismatch expected Nothing frame)
             { candidateRejectionCauses = causes })
 
-        acceptCapture structural expectedValue deferredTarget actualObservation finalOutcome =
+        acceptCapture structural target actualObservation finalOutcome =
           let completed = CompletedCandidateCapture
                 { completedCaptureDescriptor = matched
                 , completedCaptureOutcome = finalOutcome
-                , completedCaptureExpected = expectedValue
-                , completedCaptureDeferredTarget = deferredTarget
+                , completedCaptureTarget = target
                 , completedCaptureActual = actualObservation
                 , completedCaptureIsStructural = structural
                 , completedCaptureRejections = pendingCaptureRejections pending
@@ -232,8 +214,8 @@ data SelectedRefreshMode
 -- Never re-evaluates structural captures, already-proved targets, already-proved
 -- actuals, or an already-proved return observation.
 --
--- Returns 'Nothing' only in 'RefreshForVerify' when a previously deferred
--- capture target fails to prove or turns out to be structural/rejected.
+-- Returns 'Nothing' when a previously deferred capture target cannot be
+-- confirmed without altering the already-selected AST.
 refreshSelectedCandidate
   :: SelectedRefreshMode
   -> (Maybe InterpretedValue -> Bool)
@@ -277,7 +259,7 @@ refreshSelectedCandidate
     needsCaptureDelta = any captureNeedsDelta
     captureNeedsDelta capture
       | completedCaptureIsStructural capture = False
-      | isJust (completedCaptureDeferredTarget capture) = True
+      | CaptureTargetDeferred _ <- completedCaptureTarget capture = True
       | SemanticPublicationBlocked _ <- completedCaptureActual capture = True
       | otherwise = False
 
@@ -286,27 +268,40 @@ refreshSelectedCandidate
       let contEnv = candidateContinuationScope cont
           MatchedCapture capKind _ capExtent = completedCaptureDescriptor capture
           capExpr = outcomeExpression (completedCaptureOutcome capture)
-      (capAdvanced, updatedCapture) <- case completedCaptureDeferredTarget capture of
-        Just _ -> case mode of
-          RefreshForWake -> Just (False, capture)
-          RefreshForVerify -> case expectedHole contEnv capKind of
-            SemanticProved expectedVal ->
-              case prepareCapture contEnv capExtent capKind (Just expectedVal) capExpr of
-                CaptureRequiresSemantic ->
-                  let actualObs = case completedCaptureActual capture of
-                        SemanticProved value -> SemanticProved value
-                        _ -> observeActual contEnv capExpr
-                  in Just
-                       ( True
-                       , capture
-                           { completedCaptureExpected = Just expectedVal
-                           , completedCaptureDeferredTarget = Nothing
-                           , completedCaptureActual = actualObs
-                           }
-                       )
-                _ -> Nothing
-            _ -> Nothing
-        Nothing
+      (capAdvanced, updatedCapture) <- case completedCaptureTarget capture of
+        CaptureTargetDeferred prevMissing -> case expectedHole contEnv capKind of
+          SemanticProved expectedVal ->
+            case prepareCapture contEnv capExtent capKind (Just expectedVal) capExpr of
+              CaptureRequiresSemantic ->
+                let actualObs = case completedCaptureActual capture of
+                      SemanticProved value -> SemanticProved value
+                      _ -> observeActual contEnv capExpr
+                in Just
+                     ( True
+                     , capture
+                         { completedCaptureTarget = CaptureTargetProved expectedVal
+                         , completedCaptureActual = actualObs
+                         }
+                     )
+              CapturePrepared preparedExpr
+                | preparedExpr == capExpr ->
+                    Just
+                      ( True
+                      , capture
+                          { completedCaptureIsStructural = True
+                          , completedCaptureTarget = CaptureTargetProved expectedVal
+                          , completedCaptureActual = SemanticNotRequested
+                          }
+                      )
+              _ -> Nothing
+          SemanticPublicationBlocked nextMissing
+            | RefreshForWake <- mode ->
+                Just
+                  ( nextMissing /= prevMissing
+                  , capture { completedCaptureTarget = CaptureTargetDeferred nextMissing }
+                  )
+          _ -> Nothing
+        _
           | completedCaptureIsStructural capture -> Just (False, capture)
           | SemanticPublicationBlocked prevMissing <- completedCaptureActual capture ->
               let obs = observeActual contEnv capExpr
@@ -316,10 +311,6 @@ refreshSelectedCandidate
             forwardsCapturePublications bindingsFromObservation updatedCapture cont
       (restAdvanced, finalCont, updatedRest) <- refreshCaptures (advanced || capAdvanced) nextCont rest
       Just (restAdvanced, finalCont, updatedCapture : updatedRest)
-
-    observationAdvanced prevMissing obs = case obs of
-      SemanticPublicationBlocked nextMissing -> nextMissing /= prevMissing
-      _ -> True
 
 enumerateDeclarationStructuralCandidates
   :: [ScopedDependentDeclarationBranch]

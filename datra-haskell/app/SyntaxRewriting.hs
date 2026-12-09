@@ -101,6 +101,7 @@ import SyntaxRewriting.Types
   , CandidateRejectionDetails (..)
   , CandidateSearchPurpose (..)
   , CompletedCandidateCapture (..)
+  , CompletedCaptureTarget (..)
   , MissingDeclaration (..)
   , OutcomeDeclarations (..)
   , OutcomeSelection (..)
@@ -110,6 +111,7 @@ import SyntaxRewriting.Types
   , SemanticObservation (..)
   , StructuralCandidate (..)
   , SyntaxObservationRequest (..)
+  , completedCaptureExpected
   , completedCaptureInputValues
   , outcomeExactSelection
   , outcomeHasSelection
@@ -275,7 +277,7 @@ runStructuralCandidates evaluate sourceSpan environment source =
           | capture <- captures
           , not (completedCaptureIsStructural capture)
           , missing <-
-              [ m | Just m <- [completedCaptureDeferredTarget capture] ]
+              [ m | CaptureTargetDeferred m <- [completedCaptureTarget capture] ]
                 <> [ m | SemanticPublicationBlocked m <- [completedCaptureActual capture] ]
           ]
         returnObservation = selectedReturnObservation selected
