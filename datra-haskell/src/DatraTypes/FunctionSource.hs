@@ -4,6 +4,7 @@ module DatraTypes.FunctionSource
   , makeFunctionSource
   , declarationModifierFunctionSource
   , parseNaturalFunctionSource
+  , integerRangeFunctionSource
   , contextualFunctionSource
   , unresolvedFunctionSource
   , applyFunctionSource
@@ -19,12 +20,14 @@ import DatraLanguage.AST
   )
 import DatraLanguage.ContextualRole (ContextualRole)
 import DatraTypes.ClosedExpression
+import Evaluation.DatraType (IntegerRangeKind)
 import Numeric.Natural (Natural)
 
 data FunctionSource
   = ClosedFunctionSource ClosedExpression
   | DeclarationModifierFunctionSource DeclarationModifier
   | ParseNaturalFunctionSource
+  | IntegerRangeFunctionSource IntegerRangeKind
   | ContextualFunctionSource ContextualRole Natural
   | UnresolvedFunctionSource Expression
   | AppliedFunctionSource FunctionSource FunctionSource
@@ -39,6 +42,9 @@ declarationModifierFunctionSource = DeclarationModifierFunctionSource
 
 parseNaturalFunctionSource :: FunctionSource
 parseNaturalFunctionSource = ParseNaturalFunctionSource
+
+integerRangeFunctionSource :: IntegerRangeKind -> FunctionSource
+integerRangeFunctionSource = IntegerRangeFunctionSource
 
 contextualFunctionSource :: ContextualRole -> Natural -> FunctionSource
 contextualFunctionSource = ContextualFunctionSource
@@ -62,6 +68,7 @@ functionSourcePresentation source = case source of
     | otherwise -> Nothing
   DeclarationModifierFunctionSource _ -> Nothing
   ParseNaturalFunctionSource -> Nothing
+  IntegerRangeFunctionSource _ -> Nothing
   ContextualFunctionSource _ _ -> Nothing
   UnresolvedFunctionSource _ -> Nothing
   AppliedFunctionSource function argument -> FunctionApplication
@@ -81,6 +88,7 @@ functionSourceHasEqualityEvidence source = case source of
   ClosedFunctionSource _ -> True
   DeclarationModifierFunctionSource _ -> True
   ParseNaturalFunctionSource -> True
+  IntegerRangeFunctionSource _ -> True
   ContextualFunctionSource _ _ -> True
   UnresolvedFunctionSource _ -> False
   AppliedFunctionSource function argument ->

@@ -497,7 +497,7 @@ transformNumericalLimitFederation
   -> InterpretedValue
 transformNumericalLimitFederation forward domain =
   case integerLimitProjection domain of
-    Just limit -> maybe integerValuedRangeTypeValue makeIntegerLimit (forward limit)
+    Just limit -> maybe valuedRangeTypeValue makeIntegerLimit (forward limit)
     Nothing -> transformIntegerFederation forwardFinite domain
   where
     forwardFinite n = case forward (FiniteInteger n) of
@@ -943,7 +943,7 @@ superEllipsisRangeInverse
 superEllipsisRangeInverse policy kind =
   FunctionInverseEvidence
     { inverseInsertionId = PrimitiveInsertionId (SuperEllipsisRangeInsertionKey policy kind)
-    , inverseCodomain = naturalRangeTypeValue
+    , inverseCodomain = rangeTypeValue
     , inverseRecoverInput = \probe ->
         case interpretedForm probe of
           RangeForm range
@@ -1037,7 +1037,7 @@ transformIntegerFederation f value = case interpretedForm value of
   EitherForm alternatives ->
     let left = transformIntegerFederation f (evaluatedEitherLeft alternatives)
         right = transformIntegerFederation f (evaluatedEitherRight alternatives)
-    in either (const integerValuedRangeTypeValue) id (makeEitherValue left right)
+    in either (const valuedRangeTypeValue) id (makeEitherValue left right)
   ValuedNaturalRangeForm (EvaluatedValuedNaturalRange r) ->
     transformInterval (toInteger (ValuedNaturalRange.valuedNaturalRangeStart r))
       (case ValuedNaturalRange.valuedNaturalRangeTarget r of
@@ -1048,25 +1048,25 @@ transformIntegerFederation f value = case interpretedForm value of
       (ValuedIntegerRange.valuedIntegerRangeTarget r)
   _ -> case requireFiniteInteger value of
     Right n -> makeInteger (f n)
-    Left _ -> integerValuedRangeTypeValue
+    Left _ -> valuedRangeTypeValue
   where
     transformInterval start target = case target of
       FiniteIntegerTarget end ->
         let a = f start
             b = f end
-        in either (const integerValuedRangeTypeValue) id
+        in either (const valuedRangeTypeValue) id
             (valuedIntegerRangeValue (min a b) (max a b))
       UpwardsIntegerTarget ->
         let a = f start
             increasing = f (start + 1) > a
-        in either (const integerValuedRangeTypeValue) id
+        in either (const valuedRangeTypeValue) id
             (if increasing then valuedIntegerRangeUpwardsValue a else valuedIntegerRangeDownwardsValue a)
       DownwardsIntegerTarget ->
         let a = f start
             increasing = f (start - 1) > a
-        in either (const integerValuedRangeTypeValue) id
+        in either (const valuedRangeTypeValue) id
             (if increasing then valuedIntegerRangeUpwardsValue a else valuedIntegerRangeDownwardsValue a)
-      AllIntegersTarget -> integerValuedRangeTypeValue
+      AllIntegersTarget -> valuedRangeTypeValue
 
 slotRepresentative :: InterpretedValue -> Maybe InterpretedValue
 slotRepresentative domain = case domainDistinctRepresentatives domain of

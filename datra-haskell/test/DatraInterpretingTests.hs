@@ -765,7 +765,7 @@ testClosedInfiniteValuedRange = do
         Left failure ->
           assertFailure ("IntLimit representation is not canonical: " <> show failure)
         Right _ -> pure ()
-      case Types.specifyValues closed Types.integerValuedRangeTypeValue of
+      case Types.specifyValues closed Types.valuedRangeTypeValue of
         Left failure ->
           assertFailure ("closed infinite valued range typing failed: " <> show failure)
         Right _ -> pure ()
@@ -1222,10 +1222,8 @@ testCanonicalTypes = do
     , "Datra.Block"
     , "Datra.FunctionBody"
     , "(Nat; Datra.Expr)"
-    , "NatRange"
-    , "IntRange"
-    , "NatValRange"
-    , "IntValRange"
+    , "Range"
+    , "ValuedRange"
     ]
   expectSourceValue "canonical function string capability" "Nat -> Nat" $ \value ->
     case Types.toStringValue value of
@@ -3237,10 +3235,19 @@ testDatraHost = do
     , "IdentifierExpr"
     , "ExpressionBlock"
     , "NaturalLiteral"
+    , "Any"
+    , "Never"
+    , "Ordinal"
+    , "Char"
+    , "Infinity"
+    , "Range"
+    , "ValuedRange"
     , "let_body"
     , "def_body"
     , "rule_body"
     , "parse_natural_body"
+    , "from_body"
+    , "range_body"
     ]
     names
   assert "Datra retains one unnamed native begin declaration"
@@ -3252,7 +3259,7 @@ testDatraHost = do
         _ -> False
       _ -> False)
   mapM_ (assertNamedType host) names
-  assertEqual "complete family retains the unnamed descriptor" 13
+  assertEqual "complete family retains the unnamed descriptor" 22
     (length complete)
   let openHost name = either (fail . show) pure $
         evaluateClosedWithDeclarations [declaration]

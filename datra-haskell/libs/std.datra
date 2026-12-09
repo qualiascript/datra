@@ -10,24 +10,27 @@ Datra@(
 
             def Datra := Datra
 
-            Any := Any
-            Never := Never
-            Ordinal := Ordinal
-            Char := Char
+            Any := Datra.Any
+            Never := Datra.Never
+            Ordinal := Datra.Ordinal
+            Char := Datra.Char
 
             def $"%(Datra.NaturalLiteral)" :=
                 (Datra.NaturalLiteral -> Nat) Datra.parse_natural_body
-            Infinity := Infinity
+            Infinity := Datra.Infinity
             false := (False : 0)
             true := (True : 1)
             nothing := (Nothing? : ())
             Bool := false | true
             _Direction := $up | $down
 
-            NatRange := NatRange
-            IntRange := IntRange
-            NatValRange := NatValRange
-            IntValRange := IntValRange
+            Range := Datra.Range
+            ValuedRange := Datra.ValuedRange
+
+            let `from %Int (to %IntLimit | %_Direction)` :=
+                ({origin? : Int; ((target? : IntLimit) | (direction? : _Direction))} -> ValuedRange) Datra.from_body
+            let `range %IntLimit (to %IntLimit | %_Direction)` :=
+                ({origin? : IntLimit; ((target? : IntLimit) | (direction? : _Direction))} -> Range) Datra.range_body
 
             rule `begin %(_b : Datra.Block?) yield %(_e : Datra.Expr)` := Datra@(begin _b yield _e)
             rule `fun %(Datra.Expr)` := (Datra.Expr -> Datra.Expr) Datra.fun_body
@@ -45,10 +48,6 @@ Datra@(
 
             rule `do %(_b : Datra.Block?) yield %(_e : Datra.Expr)` :=
                 (Datra.Block?; Datra.Expr -> Datra.FunctionBody) Datra.do_body
-            let `from %Int (to %IntLimit | %_Direction)` :=
-                ({origin : Int; ((target? : IntLimit) | (direction? : _Direction))} -> IntValRange) Datra.from_body
-            let `range %IntLimit to %IntLimit` :=
-                ({origin : IntLimit; target? : IntLimit} -> IntRange) Datra.range_body
 
             let List := &T? do yield fun (() | (T; this))
             InhabitedList := &T? do yield (T; List T)

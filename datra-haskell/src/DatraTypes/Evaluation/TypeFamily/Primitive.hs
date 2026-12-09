@@ -37,77 +37,34 @@ decidePrimitiveSubfederation source target =
       (PrimitiveTypeForm actual, expected) | actual == expected -> True
       (FunctionForm _, SyntaxPrimitive FunctionBodyAST) ->
         isJust (interpretedFunctionBody source)
-      (PrimitiveTypeForm NatRangePrimitive, IntRangePrimitive) -> True
-      (PrimitiveTypeForm NatValRangePrimitive, IntValRangePrimitive) -> True
-      (_, NatRangePrimitive) | isPositiveInfinity source -> True
-      (_, IntRangePrimitive) | isInfinity source -> True
-      (_, NatValRangePrimitive) | isPositiveInfinity source -> True
-      (_, IntValRangePrimitive) | isInfinity source -> True
-      (NaturalRangeForm _, NatRangePrimitive) -> True
-      (NaturalRangeForm _, IntRangePrimitive) -> True
-      (IntegerRangeForm _, IntRangePrimitive) -> True
-      (RangeForm valueRange, NatRangePrimitive) ->
-        evaluatedRangeLevel valueRange == 1
-      (RangeForm valueRange, IntRangePrimitive) ->
-        evaluatedRangeLevel valueRange <= 2
-      (RangeConcatenationForm ranges _, NatRangePrimitive) ->
-        all ((== 1) . evaluatedRangeLevel) ranges
-      (RangeConcatenationForm ranges _, IntRangePrimitive) ->
-        all ((<= 2) . evaluatedRangeLevel) ranges
-      (ConcatenatedMapForm left right, expected) ->
-        isRange left expected && isRange right expected
-      (ValuedNaturalRangeForm _, NatValRangePrimitive) -> True
-      (ValuedNaturalRangeForm _, IntValRangePrimitive) -> True
-      (ValuedIntegerRangeForm _, IntValRangePrimitive) -> True
-      (EitherForm alternatives, NatRangePrimitive) ->
-        rangeWithInfinity alternatives NatRangePrimitive
-      (EitherForm alternatives, IntRangePrimitive) ->
-        rangeWithInfinity alternatives IntRangePrimitive
-      (EitherForm alternatives, NatValRangePrimitive) ->
-        rangeWithInfinity alternatives NatValRangePrimitive
-      (EitherForm alternatives, IntValRangePrimitive) ->
-        rangeWithInfinity alternatives IntValRangePrimitive
+      (_, RangePrimitive kind) -> isRange source kind
       _ -> False
 
-    rangeWithInfinity alternatives expected =
+    rangeWithInfinity alternatives kind =
       let left = evaluatedEitherLeft alternatives
           right = evaluatedEitherRight alternatives
-      in (isInfinity left && isRange right expected)
-          || (isRange left expected && isInfinity right)
+      in (isInfinity left && isRange right kind)
+          || (isRange left kind && isInfinity right)
 
     isInfinity value =
       case interpretedSemanticResult value of
         CanonicalIntegerLimit _ -> True
         _ -> False
 
-    isPositiveInfinity value =
-      interpretedSemanticResult value
-        == CanonicalIntegerLimit PositiveInfinity
-
-    isRange value expected =
-      case (interpretedForm value, expected) of
-        (CoalizationForm operand, _) -> isRange operand expected
-        (_, NatRangePrimitive) | isPositiveInfinity value -> True
-        (_, IntRangePrimitive) | isInfinity value -> True
-        (_, NatValRangePrimitive) | isPositiveInfinity value -> True
-        (_, IntValRangePrimitive) | isInfinity value -> True
-        (NaturalRangeForm _, NatRangePrimitive) -> True
-        (NaturalRangeForm _, IntRangePrimitive) -> True
-        (IntegerRangeForm _, IntRangePrimitive) -> True
-        (RangeForm valueRange, NatRangePrimitive) ->
-          evaluatedRangeLevel valueRange == 1
-        (RangeForm valueRange, IntRangePrimitive) ->
-          evaluatedRangeLevel valueRange <= 2
-        (RangeConcatenationForm ranges _, NatRangePrimitive) ->
-          all ((== 1) . evaluatedRangeLevel) ranges
-        (RangeConcatenationForm ranges _, IntRangePrimitive) ->
-          all ((<= 2) . evaluatedRangeLevel) ranges
+    isRange value kind =
+      case (interpretedForm value, kind) of
+        (CoalizationForm operand, _) -> isRange operand kind
+        (PrimitiveTypeForm (RangePrimitive actual), expected) -> actual == expected
+        (_, _) | isInfinity value -> True
+        (NaturalRangeForm _, IntegerRangeKind) -> True
+        (IntegerRangeForm _, IntegerRangeKind) -> True
+        (RangeForm _, IntegerRangeKind) -> True
+        (RangeConcatenationForm _ _, IntegerRangeKind) -> True
+        (ValuedNaturalRangeForm _, ValuedIntegerRangeKind) -> True
+        (ValuedIntegerRangeForm _, ValuedIntegerRangeKind) -> True
         (ConcatenatedMapForm left right, _) ->
-          isRange left expected && isRange right expected
-        (EitherForm nested, _) -> rangeWithInfinity nested expected
-        (ValuedNaturalRangeForm _, NatValRangePrimitive) -> True
-        (ValuedNaturalRangeForm _, IntValRangePrimitive) -> True
-        (ValuedIntegerRangeForm _, IntValRangePrimitive) -> True
+          isRange left kind && isRange right kind
+        (EitherForm nested, _) -> rangeWithInfinity nested kind
         _ -> False
 
 isTransfiniteOrdinal :: ValueSemantics -> Bool

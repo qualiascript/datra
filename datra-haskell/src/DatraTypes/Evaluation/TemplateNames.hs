@@ -22,7 +22,11 @@ import DatraLanguage.Identifier
 import DatraOrdinal (finiteOrdinal, naturalAtOrdinal, naturalsBelow, omega)
 import Evaluation.Construction (makeAsciiString, makeInteger)
 import Evaluation.Error (InterpretingError (..), NameOverlap (..))
-import Evaluation.Numerical (hasDecimalNameImage, requireFiniteInteger)
+import Evaluation.Numerical
+  ( integerLimitNameImage
+  , makeIntegerLimit
+  , requireIntegerLimit
+  )
 import Evaluation.OrdinalIndexedFamily
 import Evaluation.Presentation (canonicalValueText)
 import Evaluation.Specification.Composition (decideStringNameOverlap, selectFederationMember)
@@ -69,9 +73,13 @@ canonicalTemplateText template values =
         (Left AmbiguousStringTemplate)
         Right
         (naturalListAt index selectedValues)
-      if hasDecimalNameImage bound
-        then show <$> requireFiniteInteger selected
-        else captureNameText selected
+      case integerLimitNameImage bound of
+        Just _ -> renderIntegerLimit <$> requireIntegerLimit selected
+        Nothing -> captureNameText selected
+
+    renderIntegerLimit (FiniteInteger number) = show number
+    renderIntegerLimit PositiveInfinity = "Infinity"
+    renderIntegerLimit NegativeInfinity = "-Infinity"
 
 captureNameText :: InterpretedValue -> Either InterpretingError String
 captureNameText value = case interpretedSemanticResult value of
@@ -178,12 +186,15 @@ decodeTemplateCapture bound text = case interpretedForm bound of
       (decodeTemplateCapture (evaluatedEitherLeft alternatives) text)
       (decodeTemplateCapture (evaluatedEitherRight alternatives) text)
   _
-    | hasDecimalNameImage bound ->
-        case canonicalIntegerValue text of
+    | Just (posInf, negInf) <- integerLimitNameImage bound ->
+        let parsed
+              | posInf && text == "Infinity" = Just (makeIntegerLimit PositiveInfinity)
+              | negInf && text == "-Infinity" = Just (makeIntegerLimit NegativeInfinity)
+              | otherwise = makeInteger <$> canonicalIntegerValue text
+        in case parsed of
           Nothing -> DecisionRefuted
-          Just number ->
-            let candidate = makeInteger number
-            in case decideValueSubfederation candidate bound of
+          Just candidate ->
+            case decideValueSubfederation candidate bound of
               DecisionProved () -> DecisionProved [candidate]
               DecisionRefuted -> DecisionRefuted
               DecisionUndecidable -> DecisionUndecidable
@@ -369,7 +380,10 @@ captureSpellingShapes bound = case interpretedForm bound of
     verifySpellingDisjoint left leftShapes right rightShapes
     pure (leftShapes <> rightShapes)
   _
-    | hasDecimalNameImage bound -> Right [DecimalSpelling]
+    | Just (posInf, negInf) <- integerLimitNameImage bound ->
+        Right (DecimalSpelling
+          : [LiteralSpelling "Infinity" | posInf]
+          <> [LiteralSpelling "-Infinity" | negInf])
     | isNaturalLiteralType bound -> Right [NaturalLiteralSpelling]
     | Just keys <- finiteStringFederationMembers bound ->
         Right (map LiteralSpelling keys)
@@ -477,7 +491,9 @@ templateStringImage template keys =
     segmentAllowed (EvaluatedStringTemplateCapture _ _ bound) = captureAllowed bound
     captureAllowed bound
       | isNaturalLiteralType bound = Just isAsciiDigit
-      | hasDecimalNameImage bound = Just (\c -> isAsciiDigit c || c == minusSign)
+      | Just (posInf, negInf) <- integerLimitNameImage bound =
+          Just (\c -> isAsciiDigit c || c == minusSign
+            || ((posInf || negInf) && c `elem` ("Infinity" :: String)))
       | Just members <- finiteStringFederationMembers bound = Just (`elem` concat members)
       | EitherForm alternatives <- interpretedForm bound =
           combinePair

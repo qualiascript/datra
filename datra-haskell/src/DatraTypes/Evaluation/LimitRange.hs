@@ -1,27 +1,129 @@
--- | Semantic construction of integer ranges whose bounds may be infinite.
+-- | Semantic construction and inverse recovery for integer ranges whose bounds
+-- may be infinite or directional.
 module Evaluation.LimitRange
   ( IntegerRangeKind (..)
+  , RangeDirection (..)
+  , RangeTarget (..)
   , integerLimitRangeValue
+  , integerLimitRangeForTarget
+  , recoverIntegerLimitRange
   , integerLimitRangeIsSubfederationOf
   ) where
 
-import Evaluation.Either (makeEitherValue)
 import Evaluation.Coalization (coalizeValue)
+import Evaluation.Either (makeEitherValue)
 import Evaluation.Error
-  ( InterpretingError (..) )
-import Evaluation.Numerical
-  ( makeIntegerLimit
-  , requireIntegerLimit
+  ( FunctionFailure (NoApplicableFunctionAlternative)
+  , InterpretingError (..)
   )
 import Evaluation.Map (concatenateValues)
+import Evaluation.Numerical
+  ( makeIntegerLimit
+  , requireFiniteInteger
+  , requireIntegerLimit
+  )
 import Evaluation.Presentation (canonicalValueText)
 import Evaluation.Range
 import Evaluation.Value
+import IntegerRange.Interval (IntegerRangeTarget (..))
+import NaturalRange (NaturalRangeTarget (..))
 
-data IntegerRangeKind
-  = IntegerRangeKind
-  | ValuedIntegerRangeKind
+data RangeDirection
+  = RangeUpwards
+  | RangeDownwards
   deriving (Eq, Show)
+
+data RangeTarget
+  = BoundedRangeTarget InterpretedValue
+  | DirectionalRangeTarget RangeDirection
+
+integerLimitRangeForTarget
+  :: IntegerRangeKind
+  -> InterpretedValue
+  -> RangeTarget
+  -> Either InterpretingError InterpretedValue
+integerLimitRangeForTarget kind startValue target = case target of
+  BoundedRangeTarget endpointValue -> do
+    case kind of
+      ValuedIntegerRangeKind -> do
+        _ <- requireFiniteInteger startValue
+        integerLimitRangeValue kind startValue endpointValue
+      IntegerRangeKind ->
+        integerLimitRangeValue kind startValue endpointValue
+  DirectionalRangeTarget direction -> do
+    start <- requireIntegerLimit startValue
+    case (kind, start, direction) of
+      (_, FiniteInteger finiteStart, RangeUpwards) ->
+        rangeUpwards kind finiteStart
+      (_, FiniteInteger finiteStart, RangeDownwards) ->
+        rangeDownwards kind finiteStart
+      (ValuedIntegerRangeKind, _, _) ->
+        Left (FunctionEvaluationFailed NoApplicableFunctionAlternative)
+      (IntegerRangeKind, PositiveInfinity, RangeUpwards) ->
+        Right (makeIntegerLimit PositiveInfinity)
+      (IntegerRangeKind, NegativeInfinity, RangeDownwards) ->
+        Right (makeIntegerLimit NegativeInfinity)
+      (IntegerRangeKind, NegativeInfinity, RangeUpwards) ->
+        allFiniteIntegerRange >>= makeEitherValue (makeIntegerLimit NegativeInfinity)
+      (IntegerRangeKind, PositiveInfinity, RangeDownwards) ->
+        allFiniteIntegerRange >>= flip makeEitherValue (makeIntegerLimit PositiveInfinity)
+
+-- | Recover the canonical @(origin, targetOrDirection)@ input pair from a
+-- value produced by 'integerLimitRangeForTarget'.
+recoverIntegerLimitRange
+  :: IntegerRangeKind
+  -> InterpretedValue
+  -> Maybe (IntegerLimit, Either IntegerLimit RangeDirection)
+recoverIntegerLimitRange kind value = case (kind, interpretedSemanticResult value) of
+  (ValuedIntegerRangeKind, CanonicalValuedNaturalRange start target) ->
+    case target of
+      FiniteNaturalTarget end ->
+        Just (FiniteInteger (toInteger start), Left (FiniteInteger (toInteger end)))
+      UpwardsTarget ->
+        Just (FiniteInteger (toInteger start), Right RangeUpwards)
+  (ValuedIntegerRangeKind, CanonicalValuedIntegerRange start target) ->
+    case target of
+      FiniteIntegerTarget end ->
+        Just (FiniteInteger start, Left (FiniteInteger end))
+      UpwardsIntegerTarget ->
+        Just (FiniteInteger start, Right RangeUpwards)
+      DownwardsIntegerTarget ->
+        Just (FiniteInteger start, Right RangeDownwards)
+      AllIntegersTarget -> Nothing
+  (ValuedIntegerRangeKind, CanonicalCoalization (CanonicalConcatenation [finite, CanonicalIntegerLimit limit])) ->
+    case (finite, limit) of
+      (CanonicalValuedNaturalRange start UpwardsTarget, PositiveInfinity) ->
+        Just (FiniteInteger (toInteger start), Left PositiveInfinity)
+      (CanonicalValuedIntegerRange start UpwardsIntegerTarget, PositiveInfinity) ->
+        Just (FiniteInteger start, Left PositiveInfinity)
+      (CanonicalValuedIntegerRange start DownwardsIntegerTarget, NegativeInfinity) ->
+        Just (FiniteInteger start, Left NegativeInfinity)
+      _ -> Nothing
+  (IntegerRangeKind, CanonicalIntegerLimitRange origin target) ->
+    Just (origin, Left target)
+  (IntegerRangeKind, CanonicalNaturalRange start UpwardsTarget) ->
+    Just (FiniteInteger (toInteger start), Right RangeUpwards)
+  (IntegerRangeKind, CanonicalIntegerRange start UpwardsIntegerTarget) ->
+    Just (FiniteInteger start, Right RangeUpwards)
+  (IntegerRangeKind, CanonicalIntegerRange start DownwardsIntegerTarget) ->
+    Just (FiniteInteger start, Right RangeDownwards)
+  (IntegerRangeKind, CanonicalIntegerLimit PositiveInfinity) ->
+    Just (PositiveInfinity, Right RangeUpwards)
+  (IntegerRangeKind, CanonicalIntegerLimit NegativeInfinity) ->
+    Just (NegativeInfinity, Right RangeDownwards)
+  (IntegerRangeKind, CanonicalEither (CanonicalIntegerLimit NegativeInfinity) finite)
+    | isAllFiniteCanonical finite ->
+        Just (NegativeInfinity, Right RangeUpwards)
+  (IntegerRangeKind, CanonicalEither finite (CanonicalIntegerLimit PositiveInfinity))
+    | isAllFiniteCanonical finite ->
+        Just (PositiveInfinity, Right RangeDownwards)
+  _ -> Nothing
+  where
+    isAllFiniteCanonical (CanonicalConcatenation
+      [ CanonicalIntegerRange 0 DownwardsIntegerTarget
+      , CanonicalIntegerRange 1 UpwardsIntegerTarget
+      ]) = True
+    isAllFiniteCanonical _ = False
 
 integerLimitRangeValue
   :: IntegerRangeKind
@@ -108,11 +210,28 @@ unvaluedInfiniteStartRange indeterminateRange infinity endpoint =
     singleton = Right . makeIntegerLimit
     include limit finite = makeEitherValue finite (makeIntegerLimit limit)
     allLimits = do
-      negative <- integerRangeDownwardsValue 0
-      positive <- integerRangeUpwardsValue 1
-      finite <- concatenateValues negative positive
+      finite <- allFiniteIntegerRange
       withNegative <- makeEitherValue (makeIntegerLimit NegativeInfinity) finite
       makeEitherValue withNegative (makeIntegerLimit PositiveInfinity)
+
+allFiniteIntegerRange :: Either InterpretingError InterpretedValue
+allFiniteIntegerRange = do
+  negative <- integerRangeDownwardsValue 0
+  positive <- integerRangeUpwardsValue 1
+  concatenateValues negative positive
+
+rangeUpwards :: IntegerRangeKind -> Integer -> Either InterpretingError InterpretedValue
+rangeUpwards kind value
+  | value >= 0 = case kind of
+      IntegerRangeKind -> naturalRangeUpwardsValue (fromInteger value)
+      ValuedIntegerRangeKind -> valuedNaturalRangeUpwardsValue (fromInteger value)
+  | otherwise = case kind of
+      IntegerRangeKind -> integerRangeUpwardsValue value
+      ValuedIntegerRangeKind -> valuedIntegerRangeUpwardsValue value
+
+rangeDownwards :: IntegerRangeKind -> Integer -> Either InterpretingError InterpretedValue
+rangeDownwards IntegerRangeKind = integerRangeDownwardsValue
+rangeDownwards ValuedIntegerRangeKind = valuedIntegerRangeDownwardsValue
 
 finiteStartRange
   :: IntegerRangeKind
@@ -123,10 +242,10 @@ finiteStartRange kind start endpoint =
   case endpoint of
     FiniteInteger target -> bounded start target
     PositiveInfinity -> do
-      finite <- upwards start
+      finite <- rangeUpwards kind start
       includeEndpoint finite PositiveInfinity
     NegativeInfinity -> do
-      finite <- downwards start
+      finite <- rangeDownwards kind start
       includeEndpoint finite NegativeInfinity
   where
     includeEndpoint finite limit =
@@ -135,26 +254,12 @@ finiteStartRange kind start endpoint =
           coalizeValue <$> concatenateValues finite (makeIntegerLimit limit)
         IntegerRangeKind ->
           makeEitherValue finite (makeIntegerLimit limit)
-    upwards value
-      | value >= 0 = naturalUpwards (fromInteger value)
-      | otherwise = integerUpwards value
-    downwards = integerDownwards
     bounded origin target
       | origin >= 0 && target >= 0 =
-          naturalBounded (fromInteger origin) (fromInteger target)
-      | otherwise = integerBounded origin target
-    naturalUpwards = case kind of
-      IntegerRangeKind -> naturalRangeUpwardsValue
-      ValuedIntegerRangeKind -> valuedNaturalRangeUpwardsValue
-    integerUpwards = case kind of
-      IntegerRangeKind -> integerRangeUpwardsValue
-      ValuedIntegerRangeKind -> valuedIntegerRangeUpwardsValue
-    integerDownwards = case kind of
-      IntegerRangeKind -> integerRangeDownwardsValue
-      ValuedIntegerRangeKind -> valuedIntegerRangeDownwardsValue
-    naturalBounded = case kind of
-      IntegerRangeKind -> naturalRangeValue
-      ValuedIntegerRangeKind -> valuedNaturalRangeValue
-    integerBounded = case kind of
-      IntegerRangeKind -> integerRangeValue
-      ValuedIntegerRangeKind -> valuedIntegerRangeValue
+          case kind of
+            IntegerRangeKind -> naturalRangeValue (fromInteger origin) (fromInteger target)
+            ValuedIntegerRangeKind -> valuedNaturalRangeValue (fromInteger origin) (fromInteger target)
+      | otherwise =
+          case kind of
+            IntegerRangeKind -> integerRangeValue origin target
+            ValuedIntegerRangeKind -> valuedIntegerRangeValue origin target

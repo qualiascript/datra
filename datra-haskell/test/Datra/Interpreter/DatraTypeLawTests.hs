@@ -55,10 +55,11 @@ standardLibraryTypeExamples =
   , canonical "private Block primitive" "Datra.Block"
   , canonical "private function-body primitive"
       "Datra.FunctionBody"
-  , canonical "NatRange" "NatRange"
-  , canonical "IntRange" "IntRange"
-  , canonical "NatValRange" "NatValRange"
-  , canonical "IntValRange" "IntValRange"
+  , canonical "Ordinal" "Ordinal"
+  , canonical "Char" "Char"
+  , canonical "Infinity" "Infinity"
+  , canonical "Range" "Range"
+  , canonical "ValuedRange" "ValuedRange"
   ]
 
 compositeTypeExamples :: [DatraTypeExample]

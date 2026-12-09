@@ -5,6 +5,7 @@
 -- observations and checked operations needed by the AST interpreter.
 module Evaluation.Value
   ( SyntaxCategory (..)
+  , IntegerRangeKind (..)
   , PrimitiveType (..)
   , DatraType
   , DatraTypeFamily (..)
@@ -42,10 +43,9 @@ module Evaluation.Value
   , isFunctionFamily
   , anyTypeValue
   , ordinalTypeValue
-  , naturalRangeTypeValue
-  , integerRangeTypeValue
-  , naturalValuedRangeTypeValue
-  , integerValuedRangeTypeValue
+  , rangePrimitiveTypeValue
+  , rangeTypeValue
+  , valuedRangeTypeValue
   , functionSignature
   , callableFunction
   , interpretedFunction
@@ -850,14 +850,14 @@ primitiveTypeValue kind = makeInterpretedValue
   (SingletonAtlasMapFederation emptyInterpretedMap) NonTotalInterpretedMap
   IndeterminateInterpretedMapLength (PrimitiveTypeSemantics kind)
 
-anyTypeValue, ordinalTypeValue, naturalRangeTypeValue, integerRangeTypeValue,
-  naturalValuedRangeTypeValue, integerValuedRangeTypeValue :: InterpretedValue
+anyTypeValue, ordinalTypeValue, rangeTypeValue, valuedRangeTypeValue :: InterpretedValue
 anyTypeValue = primitiveTypeValue AnyPrimitive
 ordinalTypeValue = primitiveTypeValue OrdinalPrimitive
-naturalRangeTypeValue = primitiveTypeValue NatRangePrimitive
-integerRangeTypeValue = primitiveTypeValue IntRangePrimitive
-naturalValuedRangeTypeValue = primitiveTypeValue NatValRangePrimitive
-integerValuedRangeTypeValue = primitiveTypeValue IntValRangePrimitive
+rangeTypeValue = rangePrimitiveTypeValue IntegerRangeKind
+valuedRangeTypeValue = rangePrimitiveTypeValue ValuedIntegerRangeKind
+
+rangePrimitiveTypeValue :: IntegerRangeKind -> InterpretedValue
+rangePrimitiveTypeValue = primitiveTypeValue . RangePrimitive
 
 syntaxCategoryTypeValue :: SyntaxCategory -> InterpretedValue
 syntaxCategoryTypeValue = primitiveTypeValue . SyntaxPrimitive
@@ -1001,6 +1001,7 @@ data PrimitiveInsertionKey
   = SuperEllipsisRangeInsertionKey RangeAccessPolicy SuperEllipsisRangeKind
   | ParseNaturalInsertionKey
   | DeclarationModifierInsertionKey DeclarationModifier
+  | IntegerRangeInsertionKey IntegerRangeKind
   deriving (Eq)
 
 data InsertionIdentity

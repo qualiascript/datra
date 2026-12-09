@@ -12,6 +12,7 @@ module Evaluation.Numerical
   , requireIntegerLimit
   , complementedIntegerTypeIncludesInfinity
   , hasDecimalNameImage
+  , integerLimitNameImage
   , nonnegativeFederationInComplementedInteger
   , makeIntegerLimit
   , requireFiniteInteger
@@ -284,6 +285,26 @@ hasDecimalNameImage value = case interpretedForm value of
   ValuedNaturalRangeForm {} -> True
   ValuedIntegerRangeForm {} -> True
   _ -> complementedIntegerTypeIncludesInfinity (interpretedSemantics value) == Just False
+
+-- | Integer and integer-limit carriers that use the decimal + optional
+-- infinity name codec. Returns @Just (includesPosInf, includesNegInf)@.
+integerLimitNameImage :: InterpretedValue -> Maybe (Bool, Bool)
+integerLimitNameImage value
+  | hasDecimalNameImage value = Just (False, False)
+  | complementedIntegerTypeIncludesInfinity semantics == Just True = Just (True, True)
+  | nonnegativeMagnitude semantics == Just True = Just (True, False)
+  | otherwise = infiniteValuedRangeImage semantics
+  where
+    semantics = interpretedSemantics value
+    infiniteValuedRangeImage (CoalizationSemantics (ConcatenationSemantics [finite, IntegerLimitSemantics limit]))
+      | isValuedRange finite = case limit of
+          PositiveInfinity -> Just (True, False)
+          NegativeInfinity -> Just (False, True)
+          FiniteInteger _ -> Just (False, False)
+    infiniteValuedRangeImage _ = Nothing
+    isValuedRange ValuedNaturalRangeSemantics {} = True
+    isValuedRange ValuedIntegerRangeSemantics {} = True
+    isValuedRange _ = False
 
 requireFiniteNumerical
   :: InterpretedValue

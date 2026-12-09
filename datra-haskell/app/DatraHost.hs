@@ -29,30 +29,43 @@ datraDeclaration = evaluatedDependentDeclarationBinding
   <$> hostValue
 
 hostValue :: Either InterpretingError InterpretedValue
-hostValue = dependentDeclarationFamilyValueForBindings hostEvaluationIdentity
-  (map evaluatedDependentDeclarationBinding hostDeclarations)
+hostValue = do
+  declarations <- hostDeclarations
+  dependentDeclarationFamilyValueForBindings hostEvaluationIdentity
+    (map evaluatedDependentDeclarationBinding declarations)
 
-hostDeclarations :: [EvaluatedDependentDeclaration]
-hostDeclarations =
-  [ canonicalMember "Expr" (syntaxCategoryTypeValue ExpressionAST)
-  , canonicalMember "Argument"
-      (syntaxCategoryTypeValue DependentArgumentAST)
-  , canonicalMember "DeclarationExpression" declarationExpressionTypeValue
-  , canonicalMember "Block" (syntaxCategoryTypeValue BlockAST)
-  , canonicalMember "FunctionBody" (syntaxCategoryTypeValue FunctionBodyAST)
-  , canonicalMember "IdentifierExpr"
-      (syntaxCategoryTypeValue IdentifierExpressionAST)
-  , canonicalMember "ExpressionBlock" expressionBlockTypeValue
-  , canonicalMember "NaturalLiteral" naturalLiteralTypeValue
-  , canonicalMember "let_body" (declarationModifierFunctionBody DeclarationLet)
-  , canonicalMember "def_body" (declarationModifierFunctionBody DeclarationDef)
-  , canonicalMember "rule_body" (declarationModifierFunctionBody DeclarationRule)
-  , canonicalMember "parse_natural_body" parseNaturalFunctionBody
-  , DependentDeclaration
-      beginHead
-      [DeclarationRule]
-      (NativeDependentDeclarationHook ExpressionBlockDeclarationHook)
-  ]
+hostDeclarations :: Either InterpretingError [EvaluatedDependentDeclaration]
+hostDeclarations = do
+  charType <- charTypeValue
+  pure
+    [ canonicalMember "Expr" (syntaxCategoryTypeValue ExpressionAST)
+    , canonicalMember "Argument"
+        (syntaxCategoryTypeValue DependentArgumentAST)
+    , canonicalMember "DeclarationExpression" declarationExpressionTypeValue
+    , canonicalMember "Block" (syntaxCategoryTypeValue BlockAST)
+    , canonicalMember "FunctionBody" (syntaxCategoryTypeValue FunctionBodyAST)
+    , canonicalMember "IdentifierExpr"
+        (syntaxCategoryTypeValue IdentifierExpressionAST)
+    , canonicalMember "ExpressionBlock" expressionBlockTypeValue
+    , canonicalMember "NaturalLiteral" naturalLiteralTypeValue
+    , canonicalMember "Any" anyTypeValue
+    , canonicalMember "Never" neverValue
+    , canonicalMember "Ordinal" ordinalTypeValue
+    , canonicalMember "Char" charType
+    , canonicalMember "Infinity" positiveInfinityValue
+    , canonicalMember "Range" rangeTypeValue
+    , canonicalMember "ValuedRange" valuedRangeTypeValue
+    , canonicalMember "let_body" (declarationModifierFunctionBody DeclarationLet)
+    , canonicalMember "def_body" (declarationModifierFunctionBody DeclarationDef)
+    , canonicalMember "rule_body" (declarationModifierFunctionBody DeclarationRule)
+    , canonicalMember "parse_natural_body" parseNaturalFunctionBody
+    , canonicalMember "from_body" (integerRangeFunctionBody ValuedIntegerRangeKind)
+    , canonicalMember "range_body" (integerRangeFunctionBody IntegerRangeKind)
+    , DependentDeclaration
+        beginHead
+        [DeclarationRule]
+        (NativeDependentDeclarationHook ExpressionBlockDeclarationHook)
+    ]
 
 canonicalMember :: String -> InterpretedValue -> EvaluatedDependentDeclaration
 canonicalMember name = evaluated name []

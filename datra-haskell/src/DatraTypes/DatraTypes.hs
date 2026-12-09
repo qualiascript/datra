@@ -41,6 +41,8 @@ module DatraTypes
   , interpretedDeclarationExpression
   , declarationModifierFunctionBody
   , parseNaturalFunctionBody
+  , integerRangeFunctionBody
+  , positiveInfinityValue
   , WithExpression
   , makeWithExpression
   , withExpressionOperands
@@ -76,10 +78,8 @@ module DatraTypes
   , isFunctionFamily
   , anyTypeValue
   , ordinalTypeValue
-  , naturalRangeTypeValue
-  , integerRangeTypeValue
-  , naturalValuedRangeTypeValue
-  , integerValuedRangeTypeValue
+  , rangeTypeValue
+  , valuedRangeTypeValue
   , functionSignature
   , callableFunction
   , interpretedFunction
@@ -556,10 +556,12 @@ import DatraTypes.ClosedExpression
   , closedExpressionCapturedDeclarations
   , closedExpressionBody
   )
+import DatraLanguage.AST (SimpleIdentifierString (SimpleIdentifierString))
 import DatraTypes.FunctionSource
   ( FunctionSource
   , makeFunctionSource
   , parseNaturalFunctionSource
+  , integerRangeFunctionSource
   , contextualFunctionSource
   , applyFunctionSource
   , specifyFunctionSource
@@ -674,7 +676,11 @@ import Evaluation.Range
   )
 import Evaluation.LimitRange
   ( IntegerRangeKind (..)
+  , RangeDirection (..)
+  , RangeTarget (..)
   , integerLimitRangeValue
+  , integerLimitRangeForTarget
+  , recoverIntegerLimitRange
   , integerLimitRangeIsSubfederationOf
   )
 import Evaluation.Length (mapLengthValue)
@@ -763,10 +769,9 @@ import Evaluation.Value
   , isFunctionFamily
   , anyTypeValue
   , ordinalTypeValue
-  , naturalRangeTypeValue
-  , integerRangeTypeValue
-  , naturalValuedRangeTypeValue
-  , integerValuedRangeTypeValue
+  , rangePrimitiveTypeValue
+  , rangeTypeValue
+  , valuedRangeTypeValue
   , functionSignature
   , callableFunction
   , interpretedFunction
@@ -1010,6 +1015,44 @@ parseNaturalFunctionBody =
             _ -> Right DecisionRefuted
         , inverseApplyInput = parseArgument
         })
+
+positiveInfinityValue :: InterpretedValue
+positiveInfinityValue = makeIntegerLimit PositiveInfinity
+
+integerRangeFunctionBody :: IntegerRangeKind -> InterpretedValue
+integerRangeFunctionBody kind =
+  withFunctionInverse inverseProof
+    (makePrimitiveFunctionBody (integerRangeFunctionSource kind) applyRange)
+  where
+    applyRange argument = case extractRangeInputs argument of
+      Just (origin, second) ->
+        integerLimitRangeForTarget kind origin (classifyRangeTarget second)
+      Nothing -> Left (FunctionEvaluationFailed NoApplicableFunctionAlternative)
+    extractRangeInputs value = case argumentativeMapMembers value of
+      Just [origin, second] ->
+        Just (snd (suppliedArgumentValue origin), snd (suppliedArgumentValue second))
+      _ -> case finiteMapValuesChecked value of
+        Right (Just [origin, second]) ->
+          Just (snd (suppliedArgumentValue origin), snd (suppliedArgumentValue second))
+        _ -> Nothing
+    classifyRangeTarget value = case interpretedSemanticResult value of
+      CanonicalIdentifierExpression "up" -> DirectionalRangeTarget RangeUpwards
+      CanonicalIdentifierExpression "down" -> DirectionalRangeTarget RangeDownwards
+      _ -> BoundedRangeTarget value
+    directionValue RangeUpwards = makeIdentifierExpression (SimpleIdentifierString "up")
+    directionValue RangeDownwards = makeIdentifierExpression (SimpleIdentifierString "down")
+    inverseProof = Right (FunctionInverseProved FunctionInverseEvidence
+      { inverseInsertionId = PrimitiveInsertionId (IntegerRangeInsertionKey kind)
+      , inverseCodomain = rangePrimitiveTypeValue kind
+      , inverseRecoverInput = \probe -> case recoverIntegerLimitRange kind probe of
+          Nothing -> Right DecisionRefuted
+          Just (origin, targetOrDir) ->
+            DecisionProved <$> makeArgumentativeMap
+              [ makeIntegerLimit origin
+              , either makeIntegerLimit directionValue targetOrDir
+              ]
+      , inverseApplyInput = applyRange
+      })
 
 -- | A semantic recursive-list fixed point. The language layer supplies the
 -- canonical source of the evaluated @fun@ expression; this semantic helper
