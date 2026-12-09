@@ -174,10 +174,44 @@ Step-by-step trace:
 - A deferred candidate failed verification (`verifyCursor` returned `False`), which legitimately requires rolling back the speculation and trying fallback rejection.
 - All deferred candidates passed verification, and whole-frame `admitBlockEffects` failed for the frame itself — which should be surfaced as the frame's admission error rather than rolled back to reject unrelated valid candidates.
 
+## Issue 3: Multiplicative re-evaluation of cyclic `let` declarations
+
+### Observed timings
+
+Profiling `testRangeHooksAndCyclicStdBlock` (`test/DatraRewriteStackTests.hs`, which runs 6 `rewriteHostFixture` calls and evaluates 17 fields in a cyclic `from`/`range`/`Nat`/`NatLimit`/`Int`/`IntLimit` block) in GHCi shows why the compiled test takes ~2.1 s (and why repeated `std.datra` loads take ~1.2 s each):
+
+| Operation (GHCi, interpreted) | Measured time |
+|---|---|
+| `rewrite` preamble (`from`, `range`, `Nat`, `NatLimit`, `Int`, `IntLimit`) | 204 ms |
+| `rewrite` preamble + 2 signatured aliases (`from_fn`, `range_fn`) | 396 ms |
+| `field f_bounded` (`from 2 to 5`) | 15.7 ms (repeat: 15.7 ms) |
+| `field f_up` (`from 0 up`) | 9.4 ms |
+| `field f_named` (`from_fn {origin : 2; target : 5}`) | 93.9 ms (repeat: 93.6 ms) |
+| `field r_bounded` (`range 2 to 5`) | 269.6 ms (repeat: 132.1 ms) |
+| `field r_up` (`range 0 up`) | 99.2 ms |
+
+### Code path
+
+- `app/Evaluation/Scope/DependentDeclarations.hs`: `buildDeclarationScope`
+- `app/Evaluation/Scope.hs`: `tieFrameDeclarations`
+- `app/Evaluation/Declaration.hs`: `evaluateDeclarationPayload`, `evaluateDependentDeclarationMember`, `requireDeclarationCanonicalEvidence`
+
+### Root cause
+
+`buildDeclarationScope` and `tieFrameDeclarations` retain every declaration as a `SourceDependentDeclaration` and only cache `DeclarationNameEvidence` and `DeclarationCanonicalEvidence` in `AdmittedDeclarations`. Neither 0-capture non-`rule` declarations (`Nat`, `NatLimit`, `Int`, `IntLimit`, `from_fn`, `range_fn`) nor the capture-free implementation expression of template declarations (`from`, `range`) are memoized per scope activation.
+
+Because `Nat := from 0 up`, `NatLimit := from 0 to Infinity`, `Int := >< (Nat; $Complement?)`, and `IntLimit := >< (NatLimit; $Complement?)` are now source-defined cyclic `let` declarations rather than O(1) primitives, every reference to `Int` or `IntLimit` re-evaluates the cyclic subgraph from scratch until `ResolutionStack` cuts off the cycle via `declarationOccurrenceSeed`:
+
+- **`from 2 to 5` (~15 ms)**: `from` is immediately on `ResolutionStack`, so recursive references `Int -> Nat -> from 0 up` and `IntLimit -> NatLimit -> from 0 to Infinity` hit `from`'s seed at depth 1.
+- **`from_fn {origin : 2; target : 5}` (~94 ms, ~6× slower)**: `from_fn` (not `from`) is on `ResolutionStack`, so both `Int` and `IntLimit` in `from_fn`'s signature independently evaluate `from`'s full signature (`Int` and `IntLimit` again) before `from` enters `ResolutionStack`.
+- **`range 2 to 5` (~132 ms steady-state, ~270 ms on first call)**: `range` is not `from`, so `range`'s capture schemas (`Int`, `IntLimit`) and its function signature (`Int`, `IntLimit`) each independently expand the full `Int`/`IntLimit`/`from` subgraph on every call; the first call additionally pays ~138 ms to force `DeclarationCanonicalEvidence`.
+- **Rewriting (`204 ms` -> `396 ms`)**: adding `from_fn` and `range_fn` nearly doubles rewrite time because each signature referencing `Int`/`IntLimit` repeats the same unmemoized traversal.
+
 ---
 
 ## Directions for follow-up
 
 1. **Separate `rule` admission from canonical name-table admission**: skip `DeclarationRule` entries in `admitDeclarationNames` (or define rule-specific admission that does not require string-name spelling injectivity over syntax categories and non-stringifiable value types).
 2. **Preserve admission errors out of `trySpeculateContainer`**: once `verifyCursor` accepts all deferred candidates, run `admitBlockEffects` outside the rollback boundary (after committing the settled container, e.g. in `finalizePublishingContainer`), or distinguish candidate-verification failure from frame-admission failure so unrelated admission errors cannot roll back valid rewrites and fabricate `UnknownIdentifier` diagnostics.
-3. **Complete `DatraHost` migration for `libs/std.datra` `rule` hooks**: once (1) and (2) are in place, `libs/std.datra` should surface `UnknownIdentifier "fun_body"` until `fun_body`, `if_body`, `len_body`, `with_body`, `or_body`, `and_body`, `of_body`, `not_body`, and `do_body` are migrated.
+3. **Memoize closed non-`rule` declaration evaluations per scope**: lazily cache the evaluated `InterpretedValue` of non-`rule` 0-capture declarations (and capture-free template implementation expressions when evaluated with an empty `ResolutionStack`, keeping cycle-seeded evaluations uncached) so `Nat`, `NatLimit`, `Int`, `IntLimit`, and `from`/`range` signatures are evaluated once per lexical frame rather than multiplicatively on every use.
+4. **Complete `DatraHost` migration for `libs/std.datra` `rule` hooks**: once (1) and (2) are in place, `libs/std.datra` should surface `UnknownIdentifier "fun_body"` until `fun_body`, `if_body`, `len_body`, `with_body`, `or_body`, `and_body`, `of_body`, `not_body`, and `do_body` are migrated.
