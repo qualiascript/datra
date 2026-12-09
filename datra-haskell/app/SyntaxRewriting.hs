@@ -101,6 +101,7 @@ import SyntaxRewriting.Types
   , CandidateRejectionDetails (..)
   , CandidateSearchPurpose (..)
   , CompletedCandidateCapture (..)
+  , CompletedCaptureObservation (..)
   , CompletedCaptureTarget (..)
   , MissingDeclaration (..)
   , OutcomeDeclarations (..)
@@ -236,22 +237,22 @@ runStructuralCandidates evaluate sourceSpan environment source =
         captures = selectedCaptures selected
         inputs = completedCaptureInputValues captures
         checks = map checkCapture captures
-        checkCapture capture
-          | completedCaptureIsStructural capture = Right True
-          | otherwise = case (completedCaptureActual capture, completedCaptureExpected capture) of
-              (SemanticProved actualValue, Just expectedValue) ->
-                let expectedType = expectedCaptureType capture expectedValue
-                in case decideValueSubfederation actualValue expectedType of
-                  DecisionProved () -> Right True
-                  DecisionRefuted -> Left
-                    (rejectionDetails slot captureSource
-                      (Just expectedType) (Just actualValue) TypedHoleMismatch)
-                  DecisionUndecidable -> Right False
-              (SemanticRefuted failure, expected) -> Left
-                ((rejectionDetails slot captureSource
-                    (expectedCaptureType capture <$> expected) Nothing TypedHoleMismatch)
-                  { candidateRejectionCauses = [failure] })
-              _ -> Right False
+        checkCapture capture = case completedCaptureObservation capture of
+          CaptureStructural -> Right True
+          CaptureSemantic actual -> case (actual, completedCaptureExpected capture) of
+            (SemanticProved actualValue, Just expectedValue) ->
+              let expectedType = expectedCaptureType capture expectedValue
+              in case decideValueSubfederation actualValue expectedType of
+                DecisionProved () -> Right True
+                DecisionRefuted -> Left
+                  (rejectionDetails slot captureSource
+                    (Just expectedType) (Just actualValue) TypedHoleMismatch)
+                DecisionUndecidable -> Right False
+            (SemanticRefuted failure, expected) -> Left
+              ((rejectionDetails slot captureSource
+                  (expectedCaptureType capture <$> expected) Nothing TypedHoleMismatch)
+                { candidateRejectionCauses = [failure] })
+            _ -> Right False
           where
             matched = completedCaptureDescriptor capture
             slot = declarativeCaptureSlot (matchedCaptureDescriptor matched)
@@ -275,10 +276,10 @@ runStructuralCandidates evaluate sourceSpan environment source =
         captureBlockers =
           [ missing
           | capture <- captures
-          , not (completedCaptureIsStructural capture)
+          , CaptureSemantic actual <- [completedCaptureObservation capture]
           , missing <-
               [ m | CaptureTargetDeferred m <- [completedCaptureTarget capture] ]
-                <> [ m | SemanticPublicationBlocked m <- [completedCaptureActual capture] ]
+                <> [ m | SemanticPublicationBlocked m <- [actual] ]
           ]
         returnObservation = selectedReturnObservation selected
         returnBlockers = case returnObservation of
@@ -331,11 +332,9 @@ runStructuralCandidates evaluate sourceSpan environment source =
       (completedCaptureExpected completed, capture)
       where
         captureExpression = outcomeExpression (completedCaptureOutcome completed)
-        capture
-          | completedCaptureIsStructural completed = StructuralCapture captureExpression
-          | otherwise = case completedCaptureActual completed of
-              SemanticProved value -> ValueCapture captureExpression value
-              _ -> SourceCapture captureExpression
+        capture = case completedCaptureObservation completed of
+          CaptureSemantic (SemanticProved value) -> ValueCapture captureExpression value
+          _ -> SourceCapture captureExpression
 
 openFinalizedScopedSource
   :: (Scope -> Expression -> Either InterpretingError InterpretedValue)

@@ -41,6 +41,7 @@ import SyntaxRewriting.Types
   , CandidateRejectionReason (..)
   , CapturePreparation (..)
   , CompletedCandidateCapture (..)
+  , CompletedCaptureObservation (..)
   , CompletedCaptureTarget (..)
   , MissingDeclaration
   , OutcomeSelection (..)
@@ -167,9 +168,9 @@ advanceCaptureContinuation forwardsCapturePublications bindingsFromObservation c
               outcomeDeclarationEffects (outcomeDeclarations (completedCaptureOutcome capture))
           ]
       | otherwise = []
-    namedBindings
-      | completedCaptureIsStructural capture = []
-      | otherwise = bindingsFromObservation (completedCaptureActual capture)
+    namedBindings = case completedCaptureObservation capture of
+      CaptureStructural -> []
+      CaptureSemantic actual -> bindingsFromObservation actual
 
 -- | Evaluate all captures of a 'StructuralCandidate' in straight-line
 -- 'CandidateM', suspending only on child rewrites, terminal finalizations, or
@@ -212,7 +213,8 @@ evaluateCandidateCaptures
               ((rejectionDetails matched reason expected st) { candidateRejectionCauses = causes })
       case resolution of
         TargetDeferred missing ->
-          recordCapture matched outcome childRejs False (CaptureTargetDeferred missing) actualForOutcome
+          recordCapture matched outcome childRejs
+            (CaptureTargetDeferred missing) (CaptureSemantic actualForOutcome)
         TargetObserved obs -> case obs of
           SemanticPublicationBlocked missing ->
             blockedCaptureTarget kind outcome childRejs missing
@@ -228,22 +230,25 @@ evaluateCandidateCaptures
                   _ -> Nothing
                 resolvedTarget = maybe CaptureTargetNone CaptureTargetProved expected
             in case prepareCapture contScope extent kind expected (outcomeExpression outcome) of
-              CapturePrepared preparedExpression ->
+              CaptureSyntaxPrepared preparedExpression ->
                 recordCapture matched (outcome { outcomeExpression = preparedExpression }) childRejs
-                  True resolvedTarget SemanticNotRequested
+                  resolvedTarget CaptureStructural
+              CaptureValuePrepared preparedExpression value ->
+                recordCapture matched (outcome { outcomeExpression = preparedExpression }) childRejs
+                  resolvedTarget (CaptureSemantic (SemanticProved value))
               CaptureRequiresSemantic ->
-                recordCapture matched outcome childRejs False resolvedTarget actualForOutcome
+                recordCapture matched outcome childRejs
+                  resolvedTarget (CaptureSemantic actualForOutcome)
               CaptureRejected ->
                 rejectWith RequiredChildExhausted expected []
 
-    recordCapture matched finalOutcome childRejs structural target actualObservation =
+    recordCapture matched finalOutcome childRejs target observation =
       CandidateM $ \st ->
         let completed = CompletedCandidateCapture
               { completedCaptureDescriptor = matched
               , completedCaptureOutcome = finalOutcome
               , completedCaptureTarget = target
-              , completedCaptureActual = actualObservation
-              , completedCaptureIsStructural = structural
+              , completedCaptureObservation = observation
               , completedCaptureRejections = childRejs
               }
             nextContinuation = advanceCaptureContinuation
@@ -321,11 +326,12 @@ refreshSelectedCandidate
   Just (capturesAdvanced || returnAdvanced, updatedSelected)
   where
     needsCaptureDelta = any captureNeedsDelta
-    captureNeedsDelta capture
-      | completedCaptureIsStructural capture = False
-      | CaptureTargetDeferred _ <- completedCaptureTarget capture = True
-      | SemanticPublicationBlocked _ <- completedCaptureActual capture = True
-      | otherwise = False
+    captureNeedsDelta capture = case completedCaptureObservation capture of
+      CaptureStructural -> False
+      CaptureSemantic actual -> case (completedCaptureTarget capture, actual) of
+        (CaptureTargetDeferred _, _) -> True
+        (_, SemanticPublicationBlocked _) -> True
+        _ -> False
 
     refreshCaptures advanced cont [] = Just (advanced, cont, [])
     refreshCaptures advanced cont (capture : rest) = do
@@ -337,24 +343,32 @@ refreshSelectedCandidate
           SemanticProved expectedVal ->
             case prepareCapture contEnv capExtent capKind (Just expectedVal) capExpr of
               CaptureRequiresSemantic ->
-                let actualObs = case completedCaptureActual capture of
-                      SemanticProved value -> SemanticProved value
+                let actualObs = case completedCaptureObservation capture of
+                      CaptureSemantic (SemanticProved value) -> SemanticProved value
                       _ -> observeActual contEnv capExpr
                 in Just
                      ( True
                      , capture
                          { completedCaptureTarget = CaptureTargetProved expectedVal
-                         , completedCaptureActual = actualObs
+                         , completedCaptureObservation = CaptureSemantic actualObs
                          }
                      )
-              CapturePrepared preparedExpr
+              CaptureSyntaxPrepared preparedExpr
                 | preparedExpr == capExpr ->
                     Just
                       ( True
                       , capture
-                          { completedCaptureIsStructural = True
-                          , completedCaptureTarget = CaptureTargetProved expectedVal
-                          , completedCaptureActual = SemanticNotRequested
+                          { completedCaptureTarget = CaptureTargetProved expectedVal
+                          , completedCaptureObservation = CaptureStructural
+                          }
+                      )
+              CaptureValuePrepared preparedExpr value
+                | preparedExpr == capExpr ->
+                    Just
+                      ( True
+                      , capture
+                          { completedCaptureTarget = CaptureTargetProved expectedVal
+                          , completedCaptureObservation = CaptureSemantic (SemanticProved value)
                           }
                       )
               _ -> Nothing
@@ -365,12 +379,15 @@ refreshSelectedCandidate
                   , capture { completedCaptureTarget = CaptureTargetDeferred nextMissing }
                   )
           _ -> Nothing
-        _
-          | completedCaptureIsStructural capture -> Just (False, capture)
-          | SemanticPublicationBlocked prevMissing <- completedCaptureActual capture ->
-              let obs = observeActual contEnv capExpr
-              in Just (observationAdvanced prevMissing obs, capture { completedCaptureActual = obs })
-          | otherwise -> Just (False, capture)
+        _ -> case completedCaptureObservation capture of
+          CaptureStructural -> Just (False, capture)
+          CaptureSemantic (SemanticPublicationBlocked prevMissing) ->
+            let obs = observeActual contEnv capExpr
+            in Just
+                 ( observationAdvanced prevMissing obs
+                 , capture { completedCaptureObservation = CaptureSemantic obs }
+                 )
+          _ -> Just (False, capture)
       let nextCont = advanceCaptureContinuation
             forwardsCapturePublications bindingsFromObservation updatedCapture cont
       (restAdvanced, finalCont, updatedRest) <- refreshCaptures (advanced || capAdvanced) nextCont rest

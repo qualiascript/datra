@@ -91,17 +91,15 @@ data SyntaxEvaluator = SyntaxEvaluator
       -> Either InterpretingError InterpretedValue
   }
 
--- | Canonical input supplies source slots. Rewriting can supply the structural
--- result of matching or a semantic value already observed in the caller.
+-- | Canonical input supplies source slots. Rewriting can also supply a
+-- semantic value already observed or normalized in the caller.
 data DeclarationCapture
   = SourceCapture Expression
-  | StructuralCapture Expression
   | ValueCapture Expression InterpretedValue
 
 declarationCaptureExpression :: DeclarationCapture -> Expression
 declarationCaptureExpression capture = case capture of
   SourceCapture expression -> expression
-  StructuralCapture expression -> expression
   ValueCapture expression _ -> expression
 
 -- | Evaluate a selected declaration with its prepared bindings. Its body and
@@ -308,7 +306,6 @@ prepareStructuralDeclarationCapture forward caller slot capture = do
   case forwardedSyntax of
     Just (origin, forwarded) -> prepare origin forwarded
     Nothing -> case capture of
-      StructuralCapture _ -> Right (Just (caller, expression))
       SourceCapture _ -> prepare caller expression
       ValueCapture {} -> Right Nothing
   where

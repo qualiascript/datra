@@ -72,7 +72,6 @@ module DatraTypes
   , syntaxCategoryTypeValue
   , SyntaxCaptureDecision (..)
   , prepareSyntaxCapture
-  , captureSyntaxExpression
   , isDeclarationExpressionTarget
   , functionAlternatives
   , isFunctionFamily
@@ -438,7 +437,6 @@ import Evaluation.Coalization (coalizeMapMemberAt, coalizeValue)
 import Evaluation.SyntaxCapture
   ( SyntaxCaptureDecision (..)
   , prepareSyntaxCapture
-  , captureSyntaxExpression
   , isDeclarationExpressionTarget
   )
 import Evaluation.Boolean

@@ -21,6 +21,7 @@ module SyntaxRewriting.Types
   , rebaseCandidateContinuation
   , extendNamedBindings
   , CompletedCaptureTarget (..)
+  , CompletedCaptureObservation (..)
   , CompletedCandidateCapture (..)
   , completedCaptureExpected
   , completedCaptureInputValues
@@ -55,7 +56,8 @@ import StringInterpolation (CaptureSlot (..), DeclarativeCapture, declarativeCap
 import StringInterpolation.Matching (MatchedCapture (..))
 
 data CapturePreparation
-  = CapturePrepared Expression
+  = CaptureSyntaxPrepared Expression
+  | CaptureValuePrepared Expression InterpretedValue
   | CaptureRequiresSemantic
   | CaptureRejected
 
@@ -203,12 +205,15 @@ data CompletedCaptureTarget
   | CaptureTargetProved InterpretedValue
   | CaptureTargetDeferred MissingDeclaration
 
+data CompletedCaptureObservation
+  = CaptureStructural
+  | CaptureSemantic SemanticObservation
+
 data CompletedCandidateCapture = CompletedCandidateCapture
   { completedCaptureDescriptor :: MatchedCapture DeclarativeCapture
   , completedCaptureOutcome :: RewriteOutcome
   , completedCaptureTarget :: CompletedCaptureTarget
-  , completedCaptureActual :: SemanticObservation
-  , completedCaptureIsStructural :: Bool
+  , completedCaptureObservation :: CompletedCaptureObservation
   , completedCaptureRejections :: [CandidateRejection]
   }
 
@@ -221,7 +226,7 @@ completedCaptureInputValues :: [CompletedCandidateCapture] -> [(CaptureSlot, Int
 completedCaptureInputValues captures =
   [ (declarativeCaptureSlot (matchedCaptureDescriptor (completedCaptureDescriptor capture)), actual)
   | capture <- captures
-  , SemanticProved actual <- [completedCaptureActual capture]
+  , CaptureSemantic (SemanticProved actual) <- [completedCaptureObservation capture]
   ]
 
 data CandidateRejectionDetails = CandidateRejectionDetails
