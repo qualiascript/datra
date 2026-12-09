@@ -270,7 +270,9 @@ runStructuralCandidates evaluate sourceSpan environment source =
           [ missing
           | capture <- captures
           , not (completedCaptureIsStructural capture)
-          , SemanticPublicationBlocked missing <- [completedCaptureActual capture]
+          , missing <-
+              [ m | Just m <- [completedCaptureDeferredTarget capture] ]
+                <> [ m | SemanticPublicationBlocked m <- [completedCaptureActual capture] ]
           ]
         returnObservation = selectedReturnObservation selected
         returnBlockers = case returnObservation of

@@ -34,6 +34,7 @@ import SyntaxRewriting.Types
   , CapturePreparation (..)
   , CompletedCandidateCapture (..)
   , OutcomeSelection (..)
+  , PendingCaptureTarget (..)
   , PendingCaptureOutcome (..)
   , RewriteDeclarationEffect (DeclarationPublished)
   , RewriteOutcome (..)
@@ -96,42 +97,48 @@ advanceCandidateFrameWith
           Just pending -> checkPending matched rest frame pending
 
     checkPending matched@(MatchedCapture kind _ extent) rest frame pending =
-      case expectedObservation of
-        SemanticPublicationBlocked missing ->
-          CandidateFrameDeferred
-            frame
-            missing
-            (rejectionDetails TypedHoleMismatch Nothing Nothing frame)
-        SemanticRefuted failure -> rejected [failure]
-        SemanticNotRequested
-          | TargetCapture {} <- kind -> rejected []
-        _ -> case prepareCapture extent kind expected (outcomeExpression outcome) of
-          CapturePrepared preparedExpression ->
-            acceptCapture True expected SemanticNotRequested
-              (outcome { outcomeExpression = preparedExpression })
-          CaptureRequiresSemantic ->
-            let actualObservation = case outcomeSelection outcome of
-                  ExactSelection selected -> selectedReturnObservation selected
-                  _ -> observeActual continuationScope (outcomeExpression outcome)
-            in acceptCapture False expected actualObservation outcome
-          CaptureRejected -> CandidateFrameRejected
-            (candidateFrameRejections frame)
-            (rejectionDetails RequiredChildExhausted expected Nothing frame)
+      case pendingCaptureTarget pending of
+        PendingTargetDeferred missing ->
+          let actualObservation = case outcomeSelection outcome of
+                ExactSelection selected -> selectedReturnObservation selected
+                _ -> observeActual continuationScope (outcomeExpression outcome)
+          in acceptCapture False Nothing (Just missing) actualObservation outcome
+        _ -> case expectedObservation of
+          SemanticPublicationBlocked missing ->
+            CandidateFrameDeferred
+              frame
+              missing
+              (rejectionDetails TypedHoleMismatch Nothing Nothing frame)
+          SemanticRefuted failure -> rejected [failure]
+          SemanticNotRequested
+            | TargetCapture {} <- kind -> rejected []
+          _ -> case prepareCapture extent kind expected (outcomeExpression outcome) of
+            CapturePrepared preparedExpression ->
+              acceptCapture True expected Nothing SemanticNotRequested
+                (outcome { outcomeExpression = preparedExpression })
+            CaptureRequiresSemantic ->
+              let actualObservation = case outcomeSelection outcome of
+                    ExactSelection selected -> selectedReturnObservation selected
+                    _ -> observeActual continuationScope (outcomeExpression outcome)
+              in acceptCapture False expected Nothing actualObservation outcome
+            CaptureRejected -> CandidateFrameRejected
+              (candidateFrameRejections frame)
+              (rejectionDetails RequiredChildExhausted expected Nothing frame)
       where
         outcome = pendingCaptureOutcome pending
         continuationScope = candidateContinuationScope (candidateFrameContinuation frame)
         captureOrdinal = length (candidateFrameCompletedRev frame)
-        expectedObservation = maybe
-          (expectedHole continuationScope captureOrdinal kind)
-          id
-          (pendingCaptureTarget pending)
+        expectedObservation = case pendingCaptureTarget pending of
+          PendingTargetObserved obs -> obs
+          PendingTargetUnobserved -> expectedHole continuationScope captureOrdinal kind
+          PendingTargetDeferred missing -> SemanticPublicationBlocked missing
         expected = observedValue expectedObservation
         rejected causes = CandidateFrameRejected
           (candidateFrameRejections frame)
           ((rejectionDetails TypedHoleMismatch expected Nothing frame)
             { candidateRejectionCauses = causes })
 
-        acceptCapture structural expectedValue actualObservation finalOutcome =
+        acceptCapture structural expectedValue deferredTarget actualObservation finalOutcome =
           advance frame
             { candidateFrameContinuation = nextContinuation
             , candidateFrameCompletedRev =
@@ -139,6 +146,7 @@ advanceCandidateFrameWith
                   { completedCaptureDescriptor = matched
                   , completedCaptureOutcome = finalOutcome
                   , completedCaptureExpected = expectedValue
+                  , completedCaptureDeferredTarget = deferredTarget
                   , completedCaptureActual = actualObservation
                   , completedCaptureIsStructural = structural
                   , completedCaptureRejections = pendingCaptureRejections pending

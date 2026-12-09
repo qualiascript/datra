@@ -3,10 +3,13 @@ module SyntaxRewriting.Stack
   , runRewriteStack
   ) where
 
+import Control.Monad (foldM)
 import Control.Monad.Trans.State.Strict (evalState, state)
+import Data.Either (isRight)
 import Data.List (find)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
+import Data.Maybe (isJust)
 import DatraLanguage.AST
   ( DependentDeclaration (dependentDeclarationHead)
   , Expression (..)
@@ -36,7 +39,7 @@ import DatraTypes
 import DatraTypes.Scope
   ( DeclarationOccurrence (..)
   , Scope
-  , ScopedDependentDeclaration
+  , ScopedDependentDeclaration (..)
   )
 import Evaluation.Scope
   ( declarationAcceptsName
@@ -44,6 +47,7 @@ import Evaluation.Scope
   , scopeChildEvaluationIdentity
   , scopeEvaluationIdentity
   , scopeHasDeclarationName
+  , sourceDependentDeclarationBinding
   )
 import Evaluation.Scope.DependentDeclarations
   ( DeclarationPublication (..)
@@ -68,10 +72,12 @@ import SyntaxRewriting.Types
   , CandidateFrameProgress (..)
   , CandidateRejection (..)
   , CandidateRejectionDetails (..)
+  , CandidateRejectionReason (..)
   , CandidateSearch (..)
   , CandidateSearchPurpose (..)
   , CapturePreparation (..)
   , CompletedCandidateCapture (..)
+  , completedCaptureInputValues
   , DeclarationDemand (..)
   , HeldCandidate (..)
   , HeldCandidateStage (..)
@@ -80,6 +86,7 @@ import SyntaxRewriting.Types
   , OutcomeDeclarations (..)
   , OutcomeSelection (..)
   , PendingCaptureOutcome (..)
+  , PendingCaptureTarget (..)
   , RewriteDeclarationEffect (..)
   , RewriteOutcome (..)
   , SelectedCandidate (..)
@@ -89,9 +96,11 @@ import SyntaxRewriting.Types
   , candidateContinuationScope
   , candidateFrameCompletedInOrder
   , candidateFrameRejections
+  , completeCandidateContinuation
   , downgradeOutcomeSelection
   , extendNamedBindings
   , heldCandidateChildRejections
+  , initialCandidateContinuation
   , outcomeDeclarationEffects
   , outcomeHasSelection
   , rebaseCandidateContinuation
@@ -258,20 +267,52 @@ data ParentFrame
   = FrameSingle SingleChildFrame
   | FrameContainer ContainerFrame
 
-type ResumeAction failure =
-  [ParentFrame] -> Natural -> Either failure (RewriteOutcome, [CandidateRejection])
+type ResumeAction failure result =
+  [ParentFrame] -> Natural -> Either failure result
 
-data SubtreeUnzipPolicy failure = SubtreeUnzipPolicy
+data SubtreeUnzipPolicy failure result = SubtreeUnzipPolicy
   { policyFilterChild :: SuspendedNode -> Bool
-  , policyOverrideFrame :: Scope -> SingleChildFrame -> Maybe (ResumeAction failure)
+  , policyOverrideFrame :: Scope -> SingleChildFrame -> Maybe (ResumeAction failure result)
   , policyMatchLeaf
       :: Bool
       -> Scope
       -> Expression
       -> Maybe DeclarationOccurrence
       -> SuspendedLeafKind
-      -> Maybe (ResumeAction failure)
+      -> Maybe (ResumeAction failure result)
   , policyContainerPendingWakes :: [FrameWake]
+  }
+
+-- | Completion boundary for one run of the rewrite stack machine: either
+-- top-level rewriting (which settles blocked subtrees) or transactional
+-- speculation inside a single publishing container (which returns the
+-- container's updated slots before committing).
+data StackCompletion failure result = StackCompletion
+  { onRootReady :: RewriteOutcome -> [CandidateRejection] -> Natural -> Either failure result
+  , onRootSuspended :: SuspendedNode -> Natural -> Either failure result
+  , onRootContainerFinished :: [ContainerSlot] -> Natural -> Maybe (Either failure result)
+  }
+
+data MachineHooks failure result = MachineHooks
+  { machineEval :: Scope -> Expression -> Maybe DeclarationOccurrence -> [CandidateRejection] -> [ParentFrame] -> Natural -> Either failure result
+  , machineReturnTree :: RewriteTree -> [ParentFrame] -> Natural -> Either failure result
+  , machineCaptureCandidate :: Scope -> Expression -> Maybe DeclarationOccurrence -> CandidateSearch -> Maybe CandidateFrame -> [ParentFrame] -> Natural -> Either failure result
+  , machineCommitAccepted :: Scope -> Expression -> Maybe DeclarationOccurrence -> CandidateSearch -> SelectedCandidate -> [ParentFrame] -> Natural -> Either failure result
+  , machineRejectHeld :: Scope -> Expression -> Maybe DeclarationOccurrence -> HeldCandidate -> [ParentFrame] -> Natural -> Either failure result
+  , machineContinueAfter :: Bool -> Scope -> Expression -> Maybe DeclarationOccurrence -> [CandidateRejection] -> [ParentFrame] -> Natural -> Either failure result
+  , machineUnzipSubtree :: SubtreeUnzipPolicy failure result -> Scope -> SuspendedNode -> Either failure (Maybe (ResumeAction failure result, [ParentFrame]))
+  , machineRebaseSingle :: Scope -> SingleChildFrame -> Either failure (SingleChildFrame, Scope)
+  , machineContainerSlotScope :: ContainerKind -> Scope -> [(DeclarationPublication, ScopedDependentDeclaration)] -> [(DeclarationPublication, ScopedDependentDeclaration)] -> [(String, InterpretedValue)] -> ContainerSlotKind -> Scope
+  , machineFinalizePublishing :: ContainerKind -> Scope -> [CandidateRejection] -> [ContainerSlot] -> Either failure RewriteTree
+  , machineAdmitEffects :: Scope -> [RewriteDeclarationEffect] -> Either failure ()
+  , machineSatisfiesDemand :: ScopedDependentDeclaration -> Scope -> DeclarationDemand -> Bool
+  , machineSubtreeDemands :: SuspendedNode -> [DeclarationDemand]
+  }
+
+data DeferredObligation = DeferredObligation
+  { deferredSlotIndex :: Int
+  , deferredInnerFrames :: [ParentFrame]
+  , deferredSelected :: SelectedCandidate
   }
 
 -- | Run the rewrite stack over one expression in an initial scope.
@@ -281,7 +322,399 @@ runRewriteStack
   -> Expression
   -> Either failure (RewriteOutcome, [CandidateRejection])
 runRewriteStack operations initialEnvironment source =
-  evalExpr initialEnvironment source Nothing [] [] 1
+  machineEval normalMachine initialEnvironment source Nothing [] [] 1
+  where
+    ownerIdentity owner =
+      childEvaluationIdentity owner
+        (rewriteEvaluationIdentity (scopeEvaluationIdentity initialEnvironment))
+
+    normalMachine = buildMachine operations initialEnvironment StackCompletion
+      { onRootReady = \outcome rejections _ -> Right (outcome, rejections)
+      , onRootSuspended = settleBlocked
+      , onRootContainerFinished = \_ _ -> Nothing
+      }
+
+    speculateMachine = buildMachine operations initialEnvironment StackCompletion
+      { onRootReady = \_ _ _ -> Left (stackExhausted operations)
+      , onRootSuspended = \_ _ -> Left (stackExhausted operations)
+      , onRootContainerFinished = \slots nextOwner -> Just (Right (slots, nextOwner))
+      }
+
+    settleBlocked rootSusp nextOwner = do
+      let suspRootScope = rootScopeOf rootSusp
+      speculated <- trySpeculateSubtree suspRootScope rootSusp nextOwner
+      case speculated of
+        Just (committedTree, outerFrames, nextOwner') ->
+          machineReturnTree normalMachine committedTree outerFrames nextOwner'
+        Nothing ->
+          trySettle
+            [ unzipLeftmostLeaf matchSpeculativeCandidate suspRootScope rootSusp
+            , unzipLeftmostLeaf matchSpeculativePhrase suspRootScope rootSusp
+            , unzipLeftmostLeaf matchAnyCandidate suspRootScope rootSusp
+            , unzipLeftmostLeaf matchAnyPhrase suspRootScope rootSusp
+            ]
+      where
+        trySettle [] = Left (stackExhausted operations)
+        trySettle (attempt : rest) = do
+          settled <- attempt
+          case settled of
+            Just (action, frames) -> action frames nextOwner
+            Nothing -> trySettle rest
+
+        unzipLeftmostLeaf matchLeaf = machineUnzipSubtree normalMachine SubtreeUnzipPolicy
+          { policyFilterChild = const True
+          , policyOverrideFrame = \_ _ -> Nothing
+          , policyMatchLeaf = matchLeaf
+          , policyContainerPendingWakes = []
+          }
+
+        matchSpeculativeCandidate inSpec env expr occ (LeafHeldCandidate held)
+          | inSpec = Just (machineRejectHeld normalMachine env expr occ held)
+        matchSpeculativeCandidate _ _ _ _ _ = Nothing
+
+        matchSpeculativePhrase inSpec env expr occ (LeafHeldPhrase held)
+          | inSpec = Just (machineContinueAfter normalMachine False env expr occ (heldPhraseRejections held))
+        matchSpeculativePhrase _ _ _ _ _ = Nothing
+
+        matchAnyCandidate _ env expr occ (LeafHeldCandidate held) =
+          Just (machineRejectHeld normalMachine env expr occ held)
+        matchAnyCandidate _ _ _ _ _ = Nothing
+
+        matchAnyPhrase _ env expr occ (LeafHeldPhrase held) =
+          Just (machineContinueAfter normalMachine False env expr occ (heldPhraseRejections held))
+        matchAnyPhrase _ _ _ _ _ = Nothing
+
+    -- -----------------------------------------------------------------------
+    -- Transactional defer-and-verify settling for mutually cyclic declarations
+    -- -----------------------------------------------------------------------
+
+    trySpeculateSubtree newOuter susp nextOwner = case susp of
+      SuspendedLeaf {} -> Right Nothing
+      SuspendedWrap frame child -> do
+        (rebasedFrame, childScope) <- machineRebaseSingle normalMachine newOuter frame
+        inner <- trySpeculateSubtree childScope child nextOwner
+        pure (fmap (\(tree, frames, owner') -> (tree, frames <> [FrameSingle rebasedFrame], owner')) inner)
+      SuspendedContainer kind _ maybeOcc rejections slots -> do
+        let newBase = containerBaseScope kind newOuter
+            tied = if containerPublishes kind
+              then tieFrameDeclarations newBase (collectSlotPublications slots)
+              else []
+            walk _ [] _ _ _ = Right Nothing
+            walk leftRev (slot : restRight) seenRev remTied prefixBindings =
+              case slotTree slot of
+                ReadyTree outcome _ ->
+                  let (seenRev', remTied') = consumeTied (slotReadyPublications slot outcome) seenRev remTied
+                  in walk (slot : leftRev) restRight seenRev' remTied'
+                       (prefixBindings <> slotBindings slot)
+                SuspendedTree childSusp -> do
+                  let slotScope = machineContainerSlotScope normalMachine kind newBase
+                        seenRev remTied prefixBindings (slotKind slot)
+                  inner <- trySpeculateSubtree slotScope childSusp nextOwner
+                  case inner of
+                    Just (tree, innerFrames, owner') ->
+                      let resumedCF = ContainerFrame
+                            { cfKind = kind
+                            , cfOuterScope = newOuter
+                            , cfBaseScope = newBase
+                            , cfOccurrence = maybeOcc
+                            , cfRejections = rejections
+                            , cfLeftRev = leftRev
+                            , cfCurrentKind = slotKind slot
+                            , cfCurrentScope = slotScope
+                            , cfRightVisited = restRight
+                            , cfRightTodo = []
+                            , cfPendingWakes = []
+                            }
+                      in Right (Just (tree, innerFrames <> [FrameContainer resumedCF], owner'))
+                    Nothing ->
+                      walk (slot : leftRev) restRight seenRev remTied prefixBindings
+        innerResult <- walk [] slots [] tied []
+        case innerResult of
+          Just found -> Right (Just found)
+          Nothing
+            | containerPublishes kind -> do
+                spec <- trySpeculateContainer kind newOuter newBase maybeOcc rejections slots nextOwner
+                pure (fmap (\(tree, owner') -> (tree, [], owner')) spec)
+            | otherwise -> Right Nothing
+
+    trySpeculateContainer kind outerEnv baseScope maybeOcc rejections initSlots initOwner =
+      case speculateLoop initSlots [] initOwner of
+        Left _ -> Right Nothing
+        Right Nothing -> Right Nothing
+        Right (Just (finalSlots, obligations, finalOwner)) ->
+          if null obligations
+            then Right Nothing
+            else case verifyDeferredObligations baseScope kind finalSlots obligations of
+              Right True ->
+                if any (treeIsSuspended . slotTree) finalSlots
+                  then
+                    if countSuspended finalSlots < countSuspended initSlots
+                      then Right (Just (SuspendedTree (SuspendedContainer kind outerEnv maybeOcc rejections finalSlots), finalOwner))
+                      else Right Nothing
+                  else case machineFinalizePublishing normalMachine kind baseScope rejections finalSlots of
+                    Right readyTree -> Right (Just (readyTree, finalOwner))
+                    Left _ -> Right Nothing
+              _ -> Right Nothing
+      where
+        countSuspended = length . filter (treeIsSuspended . slotTree)
+
+        speculateLoop slots obligations currentOwner =
+          case findGuardedDeferral slots of
+            Left err -> Left err
+            Right Nothing ->
+              if null obligations
+                then Right Nothing
+                else Right (Just (slots, obligations, currentOwner))
+            Right (Just (action, frames, newObligations)) -> do
+              (nextSlots, nextOwner) <- action frames currentOwner
+              speculateLoop nextSlots (obligations <> newObligations) nextOwner
+
+        findGuardedDeferral slots =
+          let pendingProviders =
+                [ (idx, synthScoped, installFrameLayer rootScope [synthScoped])
+                | (idx, slot) <- zip [0 ..] slots
+                , slotCanPublish (slotKind slot)
+                , SuspendedTree susp <- [slotTree slot]
+                , Just decl <- [suspendedSlotDeclaration susp]
+                , let occ = DeclarationOccurrence (DynamicScopeLabel (ownerIdentity (fromIntegral idx))) 0
+                      synthScoped = ScopedDependentDeclaration occ rootScope rootScope
+                        (sourceDependentDeclarationBinding decl)
+                ]
+              allDemands =
+                concat
+                  [ machineSubtreeDemands speculateMachine susp
+                  | ContainerSlot _ (SuspendedTree susp) _ <- slots
+                  ]
+              demandedSlotIndices =
+                [ idx
+                | (idx, synthScoped, singleDeclScope) <- pendingProviders
+                , any (machineSatisfiesDemand speculateMachine synthScoped singleDeclScope) allDemands
+                ]
+              blockerSatisfiedByPending (MissingDeclaration name) =
+                any (\(_, synthScoped, singleDeclScope) ->
+                      machineSatisfiesDemand speculateMachine synthScoped singleDeclScope (DemandIdentifierName name))
+                  pendingProviders
+              tied = tieFrameDeclarations baseScope (collectSlotPublications slots)
+              walk _ _ [] _ _ _ = Right Nothing
+              walk idx leftRev (slot : restRight) seenRev remTied prefixBindings =
+                case slotTree slot of
+                  ReadyTree outcome _ ->
+                    let (seenRev', remTied') = consumeTied (slotReadyPublications slot outcome) seenRev remTied
+                    in walk (idx + 1) (slot : leftRev) restRight seenRev' remTied'
+                         (prefixBindings <> slotBindings slot)
+                  SuspendedTree susp
+                    | idx `elem` demandedSlotIndices -> do
+                        let slotScope = machineContainerSlotScope speculateMachine kind baseScope
+                              seenRev remTied prefixBindings (slotKind slot)
+                        found <- findDeferrableLeaf blockerSatisfiedByPending idx slotScope susp
+                        case found of
+                          Just (action, innerFrames, newObligations) ->
+                            let resumedCF = ContainerFrame
+                                  { cfKind = kind
+                                  , cfOuterScope = outerEnv
+                                  , cfBaseScope = baseScope
+                                  , cfOccurrence = maybeOcc
+                                  , cfRejections = rejections
+                                  , cfLeftRev = leftRev
+                                  , cfCurrentKind = slotKind slot
+                                  , cfCurrentScope = slotScope
+                                  , cfRightVisited = restRight
+                                  , cfRightTodo = []
+                                  , cfPendingWakes = []
+                                  }
+                            in Right (Just (action, innerFrames <> [FrameContainer resumedCF], newObligations))
+                          Nothing ->
+                            walk (idx + 1) (slot : leftRev) restRight seenRev remTied prefixBindings
+                    | otherwise ->
+                        walk (idx + 1) (slot : leftRev) restRight seenRev remTied prefixBindings
+          in if null demandedSlotIndices
+            then Right Nothing
+            else walk 0 [] slots [] tied []
+
+        findDeferrableLeaf blockerSatisfied slotIdx slotScope susp =
+          -- Try deferring a HeldCandidate leaf inside this slot.
+          let targetPolicy = SubtreeUnzipPolicy
+                { policyFilterChild = const True
+                , policyOverrideFrame = \_ _ -> Nothing
+                , policyMatchLeaf = \_ newEnv expr maybeOcc leafKind -> case leafKind of
+                    LeafHeldCandidate held
+                      | any blockerSatisfied (NonEmpty.toList (heldCandidateBlockers held)) ->
+                          case heldCandidateStage held of
+                            HoldingCaptureTarget frame
+                              | MatchedCapture {} : _ <- candidateFrameRemaining frame
+                              , Just pending <- candidateFrameActiveCapture frame ->
+                                  let missing = NonEmpty.head (heldCandidateBlockers held)
+                                      rebasedCont = rebaseCandidateContinuation newEnv (candidateFrameContinuation frame)
+                                      updatedFrame = frame
+                                        { candidateFrameContinuation = rebasedCont
+                                        , candidateFrameActiveCapture = Just pending
+                                            { pendingCaptureTarget = PendingTargetDeferred missing }
+                                        }
+                                  in Just (machineCaptureCandidate speculateMachine newEnv expr maybeOcc
+                                            (heldCandidateSearch held) (Just updatedFrame))
+                            HoldingPreparedCandidate selected _ ->
+                              Just (machineCommitAccepted speculateMachine newEnv expr maybeOcc
+                                      (heldCandidateSearch held) selected)
+                            _ -> Nothing
+                    _ -> Nothing
+                , policyContainerPendingWakes = []
+                }
+          in do
+            -- Also check whether the matched leaf is HoldingPreparedCandidate so we record its obligation.
+            res <- machineUnzipSubtree speculateMachine targetPolicy slotScope susp
+            case res of
+              Nothing -> Right Nothing
+              Just (action, innerFrames) -> do
+                let matchedSelected = findFirstDeferrableSelected blockerSatisfied susp
+                    newObligations = case matchedSelected of
+                      Just selected -> [DeferredObligation slotIdx innerFrames selected]
+                      Nothing -> []
+                Right (Just (action, innerFrames, newObligations))
+
+        findFirstDeferrableSelected blockerSatisfied susp = case susp of
+          SuspendedLeaf _ _ _ (LeafHeldCandidate held)
+            | any blockerSatisfied (NonEmpty.toList (heldCandidateBlockers held)) ->
+                case heldCandidateStage held of
+                  HoldingCaptureTarget frame
+                    | MatchedCapture {} : _ <- candidateFrameRemaining frame
+                    , Just _ <- candidateFrameActiveCapture frame -> Nothing
+                  HoldingPreparedCandidate selected _ -> Just selected
+                  _ -> Nothing
+          SuspendedLeaf {} -> Nothing
+          SuspendedWrap _ child -> findFirstDeferrableSelected blockerSatisfied child
+          SuspendedContainer _ _ _ _ childSlots ->
+            firstJust
+              [ findFirstDeferrableSelected blockerSatisfied child
+              | ContainerSlot _ (SuspendedTree child) _ <- childSlots
+              ]
+
+        firstJust [] = Nothing
+        firstJust (Just x : _) = Just x
+        firstJust (Nothing : rest) = firstJust rest
+
+    verifyDeferredObligations baseScope kind finalSlots obligations = do
+      let tied = tieFrameDeclarations baseScope (collectSlotPublications finalSlots)
+      allPassed <- foldM (verifyOne tied) True obligations
+      if not allPassed
+        then Right False
+        else pure (isRight (machineAdmitEffects normalMachine baseScope (collectSlotEffects finalSlots)))
+      where
+        verifyOne _ False _ = Right False
+        verifyOne tied True obligation =
+          let idx = deferredSlotIndex obligation
+          in case drop idx finalSlots of
+            [] -> Right False
+            slot : _ -> do
+              let leftSlots = take idx finalSlots
+                  (seenRev, remTied) = advanceTiedBySlots leftSlots tied
+                  prefixBindings = concatMap slotBindings leftSlots
+                  slotScope = machineContainerSlotScope normalMachine kind baseScope
+                    seenRev remTied prefixBindings (slotKind slot)
+              leafEnv <- rebaseThroughFrames slotScope (reverse (deferredInnerFrames obligation))
+              verifyDeferredSelected leafEnv (deferredSelected obligation)
+
+        rebaseThroughFrames = foldM step
+          where
+            step env (FrameSingle frame) = snd <$> machineRebaseSingle normalMachine env frame
+            step env (FrameContainer cf) =
+              let newBase = containerBaseScope (cfKind cf) env
+                  allSlots = reverse (cfLeftRev cf) <> cfRightVisited cf
+                  tied = if containerPublishes (cfKind cf)
+                    then tieFrameDeclarations newBase (collectSlotPublications allSlots)
+                    else []
+                  (seenRev, remTied) = advanceTiedBySlots (reverse (cfLeftRev cf)) tied
+                  prefixBindings = concatMap slotBindings (reverse (cfLeftRev cf))
+              in Right (machineContainerSlotScope normalMachine (cfKind cf) newBase
+                   seenRev remTied prefixBindings (cfCurrentKind cf))
+
+        verifyDeferredSelected leafEnv selected =
+          case verifyCaptures 0 (initialCandidateContinuation leafEnv) (selectedCaptures selected) of
+            Nothing -> Right False
+            Just (finalCont, verifiedCaptures) ->
+              let rebasedEnv = candidateContinuationScope finalCont
+                  withCaptures = selected
+                    { selectedCaptures = verifiedCaptures
+                    , selectedContinuation = finalCont
+                    }
+                  retObs = stackObserve operations rebasedEnv (ObserveSelectedBranch withCaptures)
+                  verifiedSelected = withCaptures { selectedReturnObservation = retObs }
+              in case stackDecideCandidate operations verifiedSelected of
+                CandidateAccepted ->
+                  pure (isRight (stackAdmitCandidate operations rebasedEnv verifiedSelected))
+                _ -> Right False
+          where
+            candidate = selectedStructuralCandidate selected
+
+            verifyCaptures _ cont [] = Just (cont, [])
+            verifyCaptures ordinal cont (capture : rest) = do
+              let contEnv = candidateContinuationScope cont
+                  MatchedCapture capKind _ capExtent = completedCaptureDescriptor capture
+                  capOutcome = completedCaptureOutcome capture
+                  capExpr = outcomeExpression capOutcome
+              verifiedCapture <- case completedCaptureDeferredTarget capture of
+                Just _ ->
+                  case stackExpectedHole operations contEnv candidate ordinal capKind of
+                    SemanticProved expectedVal ->
+                      case stackPrepareCapture operations contEnv capExtent capKind (Just expectedVal) capExpr of
+                        CaptureRequiresSemantic ->
+                          let actualObs = case completedCaptureActual capture of
+                                SemanticProved value -> SemanticProved value
+                                _ -> stackObserve operations contEnv (ObserveExpression capExpr)
+                          in Just capture
+                               { completedCaptureExpected = Just expectedVal
+                               , completedCaptureDeferredTarget = Nothing
+                               , completedCaptureActual = actualObs
+                               }
+                        _ -> Nothing
+                    _ -> Nothing
+                Nothing
+                  | completedCaptureIsStructural capture -> Just capture
+                  | otherwise ->
+                      let actualObs = case completedCaptureActual capture of
+                            SemanticPublicationBlocked _ ->
+                              stackObserve operations contEnv (ObserveExpression capExpr)
+                            other -> other
+                      in Just capture { completedCaptureActual = actualObs }
+              let blockPubs
+                    | stackForwardsCapturePublications operations (completedCaptureExpected verifiedCapture) =
+                        [ pub
+                        | DeclarationPublished pub <-
+                            outcomeDeclarationEffects (outcomeDeclarations capOutcome)
+                        ]
+                    | otherwise = []
+                  namedBindings
+                    | completedCaptureIsStructural verifiedCapture = []
+                    | otherwise = stackBindingsFromObservation operations (completedCaptureActual verifiedCapture)
+                  nextCont = completeCandidateContinuation blockPubs namedBindings cont
+              (finalCont, verifiedRest) <- verifyCaptures (ordinal + 1) nextCont rest
+              Just (finalCont, verifiedCapture : verifiedRest)
+
+    suspendedSlotDeclaration :: SuspendedNode -> Maybe (DependentDeclaration Expression Expression)
+    suspendedSlotDeclaration susp = case susp of
+      SuspendedContainer (PlainContainer origExpr) _ _ _ _ -> dependentDeclaration origExpr
+      SuspendedWrap (CaptureFrame {}) child -> suspendedSlotDeclaration child
+      _ -> Nothing
+
+buildMachine
+  :: RewriteStackOperations failure
+  -> Scope
+  -> StackCompletion failure result
+  -> MachineHooks failure result
+buildMachine operations initialEnvironment completion = MachineHooks
+  { machineEval = evalExpr
+  , machineReturnTree = returnTree
+  , machineCaptureCandidate = captureCandidate
+  , machineCommitAccepted = commitAcceptedCandidate
+  , machineRejectHeld = rejectHeldCandidate
+  , machineContinueAfter = continueAfterCandidates
+  , machineUnzipSubtree = unzipSuspendedSubtree
+  , machineRebaseSingle = rebaseSingleFrame
+  , machineContainerSlotScope = containerSlotScope
+  , machineFinalizePublishing = finalizePublishingContainer
+  , machineAdmitEffects = admitBlockEffects
+  , machineSatisfiesDemand = declarationSatisfiesDemand
+  , machineSubtreeDemands = subtreeDemands
+  }
   where
     ownerIdentity owner =
       childEvaluationIdentity owner
@@ -353,7 +786,7 @@ runRewriteStack operations initialEnvironment source =
                   (terminalOutcome, _) = finalizeNodeEffects progressedEnv terminalSource termOcc rawTerminal []
                   consumed = progressed
                     { candidateFrameActiveCapture =
-                        Just (PendingCaptureOutcome terminalOutcome [] Nothing)
+                        Just (PendingCaptureOutcome terminalOutcome [] PendingTargetUnobserved)
                     }
               captureCandidate env expr maybeOcc search (Just consumed) frames nextOwner'
             CandidateFrameDeferred progressed missing fallback ->
@@ -387,8 +820,31 @@ runRewriteStack operations initialEnvironment source =
 
     decidePreparedCandidate env expr maybeOcc search selected captureRejections frames nextOwner =
       case stackDecideCandidate operations selected of
+        CandidateAccepted
+          | not (any (isJust . completedCaptureDeferredTarget) (selectedCaptures selected)) ->
+              commitAcceptedCandidate env expr maybeOcc search selected frames nextOwner
         CandidateAccepted ->
-          commitAcceptedCandidate env expr maybeOcc search selected frames nextOwner
+          let deferredMissing =
+                [ m | cap <- selectedCaptures selected, Just m <- [completedCaptureDeferredTarget cap] ]
+              candidate = selectedStructuralCandidate selected
+              fallback = CandidateRejectionDetails
+                { candidateRejectionDeclarationBranch =
+                    structuralCandidateDeclarationBranch candidate
+                , candidateRejectionCaptureIndex = 0
+                , candidateRejectionSource = structuralCandidateSource candidate
+                , candidateRejectionExpected = Nothing
+                , candidateRejectionActual = Nothing
+                , candidateRejectionInputs = completedCaptureInputValues (selectedCaptures selected)
+                , candidateRejectionReason = TypedHoleMismatch
+                , candidateRejectionCauses = []
+                , candidateRejectionBlockedPublication = Nothing
+                }
+          in case NonEmpty.nonEmpty deferredMissing of
+            Nothing -> commitAcceptedCandidate env expr maybeOcc search selected frames nextOwner
+            Just blockers ->
+              let held = HeldCandidate search (HoldingPreparedCandidate selected captureRejections) blockers fallback
+                  leaf = SuspendedLeaf env expr maybeOcc (LeafHeldCandidate held)
+              in returnTree (SuspendedTree leaf) frames nextOwner
         CandidateHeld missingList fallback -> case NonEmpty.nonEmpty missingList of
           Nothing ->
             rejectCandidateAttempt env expr maybeOcc search
@@ -741,8 +1197,10 @@ runRewriteStack operations initialEnvironment source =
     -- Returning a ReadyTree or SuspendedTree up the zipper stack
     -- -----------------------------------------------------------------------
 
-    returnTree (ReadyTree outcome rejections) [] _ = Right (outcome, rejections)
-    returnTree (SuspendedTree rootSusp) [] nextOwner = settleBlocked rootSusp nextOwner
+    returnTree (ReadyTree outcome rejections) [] nextOwner =
+      onRootReady completion outcome rejections nextOwner
+    returnTree (SuspendedTree rootSusp) [] nextOwner =
+      onRootSuspended completion rootSusp nextOwner
     returnTree tree (frame : restFrames) nextOwner = case frame of
       FrameSingle single -> returnToSingle single tree restFrames nextOwner
       FrameContainer cf -> returnToContainer cf tree restFrames nextOwner
@@ -777,7 +1235,7 @@ runRewriteStack operations initialEnvironment source =
         CaptureFrame env origExpr maybeOcc search frame ->
           let consumed = frame
                 { candidateFrameActiveCapture =
-                    Just (PendingCaptureOutcome childOutcome childRejs Nothing)
+                    Just (PendingCaptureOutcome childOutcome childRejs PendingTargetUnobserved)
                 }
           in captureCandidate env origExpr maybeOcc search (Just consumed) restFrames nextOwner
 
@@ -925,22 +1383,36 @@ runRewriteStack operations initialEnvironment source =
                 , cfRightTodo = laterTodo
                 }
           in evalExpr nextScope nextExpr slotOcc [] (FrameContainer nextCF : restFrames) nextOwner'
-        [] ->
-          if any (treeIsSuspended . slotTree) allSlots
-            then
-              let susp = SuspendedContainer
-                    (cfKind cf)
-                    (cfOuterScope cf)
-                    (cfOccurrence cf)
-                    (cfRejections cf)
-                    allSlots
-              in returnTree (SuspendedTree susp) restFrames nextOwner
-            else finalizeContainer cf allSlots restFrames nextOwner
+        [] -> case restFrames of
+          [] | Just result <- onRootContainerFinished completion allSlots nextOwner -> result
+          _ ->
+            if any (treeIsSuspended . slotTree) allSlots
+              then
+                let susp = SuspendedContainer
+                      (cfKind cf)
+                      (cfOuterScope cf)
+                      (cfOccurrence cf)
+                      (cfRejections cf)
+                      allSlots
+                in returnTree (SuspendedTree susp) restFrames nextOwner
+              else finalizeContainer cf allSlots restFrames nextOwner
 
     finalizeContainer cf allSlots restFrames nextOwner = case cfKind cf of
+      PlainContainer origExpr -> do
+        let childExprs = [outcomeExpression outcome | ContainerSlot _ (ReadyTree outcome _) _ <- allSlots]
+            rebuilt = rebuildRewriteChildren origExpr childExprs
+            finalExpr = finalizeOrdinaryShape rebuilt
+        raw <- stackFinalizeOrdinary operations finalExpr
+        finishLeaf (cfOuterScope cf) origExpr (cfOccurrence cf) raw (cfRejections cf)
+          restFrames nextOwner
+      kind -> do
+        readyTree <- finalizePublishingContainer kind (cfBaseScope cf) (cfRejections cf) allSlots
+        returnTree readyTree restFrames nextOwner
+
+    finalizePublishingContainer kind baseScope rejections allSlots = case kind of
       SequenceContainer seqKind selection -> do
         let allEffects = collectSlotEffects allSlots
-        admitBlockEffects (cfBaseScope cf) allEffects
+        admitBlockEffects baseScope allEffects
         let members = concatMap finalizedSequenceExpressions allSlots
             finalExpr = case seqKind of
               SeqAtlasMap -> sequenceFrom AtlasMap members
@@ -953,11 +1425,11 @@ runRewriteStack operations initialEnvironment source =
               { outcomeDeclarations = decls
               , outcomeSelection = selection
               }
-        returnTree (ReadyTree outcome (cfRejections cf)) restFrames nextOwner
+        Right (ReadyTree outcome rejections)
 
       FunctionBodyContainer _ -> do
         let allEffects = collectSlotEffects allSlots
-        admitBlockEffects (cfBaseScope cf) allEffects
+        admitBlockEffects baseScope allEffects
         let finalDecls =
               [ case outcomeExpression outcome of
                   DeclarationExpression rewritten -> rewritten
@@ -968,15 +1440,9 @@ runRewriteStack operations initialEnvironment source =
           [expr] -> Right expr
           _ -> Left (stackExhausted operations)
         raw <- stackFinalizeOrdinary operations (FunctionBody finalDecls bodyExpr)
-        returnTree (ReadyTree raw (cfRejections cf)) restFrames nextOwner
+        Right (ReadyTree raw rejections)
 
-      PlainContainer origExpr -> do
-        let childExprs = [outcomeExpression outcome | ContainerSlot _ (ReadyTree outcome _) _ <- allSlots]
-            rebuilt = rebuildRewriteChildren origExpr childExprs
-            finalExpr = finalizeOrdinaryShape rebuilt
-        raw <- stackFinalizeOrdinary operations finalExpr
-        finishLeaf (cfOuterScope cf) origExpr (cfOccurrence cf) raw (cfRejections cf)
-          restFrames nextOwner
+      PlainContainer {} -> Left (stackExhausted operations)
 
     admitBlockEffects baseScope allEffects =
       let allPubs = [pub | DeclarationPublished pub <- allEffects]
@@ -1112,7 +1578,7 @@ runRewriteStack operations initialEnvironment source =
                   then
                     let updatedFrame = frame
                           { candidateFrameContinuation = rebasedCont
-                          , candidateFrameActiveCapture = Just pending { pendingCaptureTarget = Just obs }
+                          , candidateFrameActiveCapture = Just pending { pendingCaptureTarget = PendingTargetObserved obs }
                           }
                     in Just (\frames nextOwner ->
                           captureCandidate newEnv expr maybeOcc search (Just updatedFrame) frames nextOwner)
@@ -1180,113 +1646,85 @@ runRewriteStack operations initialEnvironment source =
         let argEnv = extendNamedBindings (namedBindingsFor newParentEnv fnOutcome) newParentEnv
         in pure (ApplyArgFrame newParentEnv expr occ rejs fnOutcome mode later, argEnv)
 
-    -- -----------------------------------------------------------------------
-    -- Settling blocked leaves once no unvisited slots remain anywhere
-    -- -----------------------------------------------------------------------
+-- ---------------------------------------------------------------------------
+-- Pure publication-zipper & scope helpers (shared by runRewriteStack & buildMachine)
+-- ---------------------------------------------------------------------------
 
-    settleBlocked rootSusp nextOwner = do
-      let suspRootScope = rootScopeOf rootSusp
-      trySettle
-        [ unzipLeftmostLeaf matchSpeculativeCandidate suspRootScope rootSusp
-        , unzipLeftmostLeaf matchSpeculativePhrase suspRootScope rootSusp
-        , unzipLeftmostLeaf matchAnyCandidate suspRootScope rootSusp
-        , unzipLeftmostLeaf matchAnyPhrase suspRootScope rootSusp
-        ]
-      where
-        trySettle [] = Left (stackExhausted operations)
-        trySettle (attempt : rest) = do
-          settled <- attempt
-          case settled of
-            Just (action, frames) -> action frames nextOwner
-            Nothing -> trySettle rest
+rootScopeOf :: SuspendedNode -> Scope
+rootScopeOf (SuspendedLeaf s _ _ _) = s
+rootScopeOf (SuspendedWrap f _) = singleFrameScope f
+rootScopeOf (SuspendedContainer _ s _ _ _) = s
 
-        unzipLeftmostLeaf matchLeaf = unzipSuspendedSubtree SubtreeUnzipPolicy
-          { policyFilterChild = const True
-          , policyOverrideFrame = \_ _ -> Nothing
-          , policyMatchLeaf = matchLeaf
-          , policyContainerPendingWakes = []
-          }
+singleFrameScope :: SingleChildFrame -> Scope
+singleFrameScope (ProviderFrame s _ _ _) = s
+singleFrameScope (ScopedSourceFrame s _ _ _ _) = s
+singleFrameScope (ScopedBodyFrame s _ _ _ _ _) = s
+singleFrameScope (CaptureFrame s _ _ _ _) = s
+singleFrameScope (CandidateEnvFrame s _) = s
+singleFrameScope (ApplyHeadFrame s _ _ _ _) = s
+singleFrameScope (ApplyArgFrame s _ _ _ _ _ _) = s
 
-        matchSpeculativeCandidate inSpec env expr occ (LeafHeldCandidate held)
-          | inSpec = Just (\frames nextOwner -> rejectHeldCandidate env expr occ held frames nextOwner)
-        matchSpeculativeCandidate _ _ _ _ _ = Nothing
+frameTrapsContinuation :: SingleChildFrame -> Bool
+frameTrapsContinuation (CaptureFrame _ _ _ search _) =
+  case candidateSearchRemaining search of
+    candidate : _ -> structuralCandidateContinuation candidate /= MatchDone
+    [] -> False
+frameTrapsContinuation _ = False
 
-        matchSpeculativePhrase inSpec env expr occ (LeafHeldPhrase held)
-          | inSpec = Just (\frames nextOwner ->
-              continueAfterCandidates False env expr occ (heldPhraseRejections held) frames nextOwner)
-        matchSpeculativePhrase _ _ _ _ _ = Nothing
+readyPublications :: RewriteOutcome -> [DeclarationPublication]
+readyPublications outcome =
+  [pub | DeclarationPublished pub <- outcomeDeclarationEffects (outcomeDeclarations outcome)]
 
-        matchAnyCandidate _ env expr occ (LeafHeldCandidate held) =
-          Just (\frames nextOwner -> rejectHeldCandidate env expr occ held frames nextOwner)
-        matchAnyCandidate _ _ _ _ _ = Nothing
+slotReadyPublications :: ContainerSlot -> RewriteOutcome -> [DeclarationPublication]
+slotReadyPublications slot outcome
+  | slotCanPublish (slotKind slot) = readyPublications outcome
+  | otherwise = []
 
-        matchAnyPhrase _ env expr occ (LeafHeldPhrase held) =
-          Just (\frames nextOwner ->
-            continueAfterCandidates False env expr occ (heldPhraseRejections held) frames nextOwner)
-        matchAnyPhrase _ _ _ _ _ = Nothing
+collectSlotEffects :: [ContainerSlot] -> [RewriteDeclarationEffect]
+collectSlotEffects slots =
+  concat
+    [ outcomeDeclarationEffects (outcomeDeclarations outcome)
+    | slot <- slots
+    , slotCanPublish (slotKind slot)
+    , ReadyTree outcome _ <- [slotTree slot]
+    ]
 
-    rootScopeOf (SuspendedLeaf s _ _ _) = s
-    rootScopeOf (SuspendedWrap f _) = singleFrameScope f
-    rootScopeOf (SuspendedContainer _ s _ _ _) = s
+collectSlotPublications :: [ContainerSlot] -> [DeclarationPublication]
+collectSlotPublications slots =
+  concat
+    [ slotReadyPublications slot outcome
+    | slot <- slots
+    , ReadyTree outcome _ <- [slotTree slot]
+    ]
 
-    singleFrameScope (ProviderFrame s _ _ _) = s
-    singleFrameScope (ScopedSourceFrame s _ _ _ _) = s
-    singleFrameScope (ScopedBodyFrame s _ _ _ _ _) = s
-    singleFrameScope (CaptureFrame s _ _ _ _) = s
-    singleFrameScope (CandidateEnvFrame s _) = s
-    singleFrameScope (ApplyHeadFrame s _ _ _ _) = s
-    singleFrameScope (ApplyArgFrame s _ _ _ _ _ _) = s
+slotHasPublication :: DeclarationOccurrence -> ContainerSlot -> Bool
+slotHasPublication occ slot = case slotTree slot of
+  ReadyTree outcome _ ->
+    any ((== occ) . publicationOccurrence) (slotReadyPublications slot outcome)
+  SuspendedTree _ -> False
 
-    frameTrapsContinuation (CaptureFrame _ _ _ search _) =
-      case candidateSearchRemaining search of
-        candidate : _ -> structuralCandidateContinuation candidate /= MatchDone
-        [] -> False
-    frameTrapsContinuation _ = False
+consumeTied
+  :: [DeclarationPublication]
+  -> [(DeclarationPublication, ScopedDependentDeclaration)]
+  -> [(DeclarationPublication, ScopedDependentDeclaration)]
+  -> ([(DeclarationPublication, ScopedDependentDeclaration)], [(DeclarationPublication, ScopedDependentDeclaration)])
+consumeTied pubs seenRev remTied =
+  foldl' step (seenRev, remTied) pubs
+  where
+    step (s, x : xs) _ = (x : s, xs)
+    step pair _ = pair
 
-    -- -----------------------------------------------------------------------
-    -- Pure publication-zipper helpers (single authority for all containers)
-    -- -----------------------------------------------------------------------
-
-    readyPublications outcome =
-      [pub | DeclarationPublished pub <- outcomeDeclarationEffects (outcomeDeclarations outcome)]
-
-    slotReadyPublications slot outcome
-      | slotCanPublish (slotKind slot) = readyPublications outcome
-      | otherwise = []
-
-    collectSlotEffects slots =
-      concat
-        [ outcomeDeclarationEffects (outcomeDeclarations outcome)
-        | slot <- slots
-        , slotCanPublish (slotKind slot)
-        , ReadyTree outcome _ <- [slotTree slot]
-        ]
-
-    collectSlotPublications slots =
-      concat
-        [ slotReadyPublications slot outcome
-        | slot <- slots
-        , ReadyTree outcome _ <- [slotTree slot]
-        ]
-
-    slotHasPublication occ slot = case slotTree slot of
+advanceTiedBySlots
+  :: [ContainerSlot]
+  -> [(DeclarationPublication, ScopedDependentDeclaration)]
+  -> ([(DeclarationPublication, ScopedDependentDeclaration)], [(DeclarationPublication, ScopedDependentDeclaration)])
+advanceTiedBySlots slots tied =
+  foldl' step ([], tied) slots
+  where
+    step (seenRev, remTied) slot = case slotTree slot of
       ReadyTree outcome _ ->
-        any ((== occ) . publicationOccurrence) (slotReadyPublications slot outcome)
-      SuspendedTree _ -> False
-
-    consumeTied pubs seenRev remTied =
-      foldl' step (seenRev, remTied) pubs
-      where
-        step (s, x : xs) _ = (x : s, xs)
-        step pair _ = pair
-
-    advanceTiedBySlots slots tied =
-      foldl' step ([], tied) slots
-      where
-        step (seenRev, remTied) slot = case slotTree slot of
-          ReadyTree outcome _ ->
-            consumeTied (slotReadyPublications slot outcome) seenRev remTied
-          SuspendedTree _ -> (seenRev, remTied)
+        consumeTied (slotReadyPublications slot outcome) seenRev remTied
+      SuspendedTree _ -> (seenRev, remTied)
 
 -- ---------------------------------------------------------------------------
 -- Pure structural container reconstruction (zero Ints)

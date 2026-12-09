@@ -25,6 +25,7 @@ module SyntaxRewriting.Types
   , rebaseCandidateContinuation
   , extendNamedBindings
   , CandidateFrame (..)
+  , PendingCaptureTarget (..)
   , PendingCaptureOutcome (..)
   , CompletedCandidateCapture (..)
   , completedCaptureInputValues
@@ -241,18 +242,25 @@ data CandidateFrame = CandidateFrame
   , candidateFrameActiveCapture :: Maybe PendingCaptureOutcome
   }
 
+-- | Target-type observation state for an active capture while rewriting.
+data PendingCaptureTarget
+  = PendingTargetUnobserved
+  | PendingTargetObserved SemanticObservation
+  | PendingTargetDeferred MissingDeclaration
+
 -- | Retained outcome for the active capture while its expected target type is
 -- blocked on a forward declaration.
 data PendingCaptureOutcome = PendingCaptureOutcome
   { pendingCaptureOutcome :: RewriteOutcome
   , pendingCaptureRejections :: [CandidateRejection]
-  , pendingCaptureTarget :: Maybe SemanticObservation
+  , pendingCaptureTarget :: PendingCaptureTarget
   }
 
 data CompletedCandidateCapture = CompletedCandidateCapture
   { completedCaptureDescriptor :: MatchedCapture DeclarativeCapture
   , completedCaptureOutcome :: RewriteOutcome
   , completedCaptureExpected :: Maybe InterpretedValue
+  , completedCaptureDeferredTarget :: Maybe MissingDeclaration
   , completedCaptureActual :: SemanticObservation
   , completedCaptureIsStructural :: Bool
   , completedCaptureRejections :: [CandidateRejection]
