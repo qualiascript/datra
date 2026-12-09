@@ -2485,7 +2485,7 @@ testCyclicCustomLetModifier = do
   (scope, res) <- rewriteHostFixture
     [ "`my_let %(DeclarationExpression)` := (DeclarationExpression -> DeclarationExpression) let_body"
     , "my_let rule `tag %B` := \"custom_ok\""
-    , "my_let A := tag \"seed\""
+    , "my_let rule A := tag \"seed\""
     , "my_let B := A | \"seed\""
     ]
     "A"
@@ -2499,7 +2499,7 @@ testCyclicTemplateHeadAndAlternationDemands = do
   -- Declaration A uses `wrap` before `wrap` is declared (DemandPhraseSyntax),
   -- while `wrap`'s capture target references B which references A (DemandIdentifierName).
   (scope, res) <- rewriteHostFixture
-    [ "let A := wrap \"seed\""
+    [ "let rule A := wrap \"seed\""
     , "let B := A | \"seed\""
     , "let rule `wrap %B` := \"wrapped\""
     ]
@@ -2517,10 +2517,10 @@ testCyclicOptionalSpecAndSubfederation = do
   (scope, res) <- rewriteHostFixture
     [ "let rule `opt_name %(a? : B)` := \"ok_name\""
     , "let rule `opt_val %(_x : B?) end` := \"ok_val\""
-    , "let A := opt_name \"seed\""
-    , "let NamedA := opt_name (a : \"seed\")"
-    , "let PresentV := opt_val \"seed\" end"
-    , "let AbsentV := opt_val end"
+    , "let rule A := opt_name \"seed\""
+    , "let rule NamedA := opt_name (a : \"seed\")"
+    , "let rule PresentV := opt_val \"seed\" end"
+    , "let rule AbsentV := opt_val end"
     , "let B := A | \"seed\""
     , "rule specFwd := (\"seed\" ~> B)"
     , "rule specRev := (B <~ \"ok_name\")"
@@ -2631,7 +2631,7 @@ testCompetingCyclicBranchRefutesAndSelectsFallback = do
   (scope, res) <- rewriteHostFixture
     [ "let rule `pick %B` := \"from_b\""
     , "let rule `pick %C` := \"from_c\""
-    , "let A := pick \"c_val\""
+    , "let rule A := pick \"c_val\""
     , "let B := A | \"b_val\""
     , "let C := \"c_val\""
     ]
