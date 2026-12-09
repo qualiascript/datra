@@ -12,8 +12,11 @@ module SyntaxRewriting.Types
   , CandidateDecision (..)
   , SyntaxObservationRequest (..)
   , MissingDeclaration (..)
+  , DeclarationDemand (..)
   , SemanticObservation (..)
+  , HeldCandidateStage (..)
   , HeldCandidate (..)
+  , heldCandidateChildRejections
   , HeldPhrase (..)
   , CandidateContinuation
   , initialCandidateContinuation
@@ -37,6 +40,7 @@ module SyntaxRewriting.Types
   , CandidateSearch (..)
   ) where
 
+import Data.List.NonEmpty (NonEmpty)
 import DatraLanguage.AST (DeclarationModifier, Expression, SimpleIdentifierString)
 import DatraLanguage.Application (MatchContinuation)
 import DatraLanguage.Diagnostics (DatraError)
@@ -129,6 +133,14 @@ data CandidateDecision
 newtype MissingDeclaration = MissingDeclaration String
   deriving (Eq, Ord, Show)
 
+-- | Uniform reason a suspended rewrite node is waiting for a declaration
+-- publication: either an identifier lookup name (checked via
+-- 'declarationAcceptsName') or a syntactic phrase (checked via candidate
+-- enumeration).
+data DeclarationDemand
+  = DemandIdentifierName String
+  | DemandPhraseSyntax Expression
+
 data SyntaxObservationRequest
   = ObserveExpression Expression
   | ObserveCaptureTarget ScopedDependentDeclarationBranch Int Expression
@@ -143,20 +155,21 @@ data SemanticObservation
   | SemanticPublicationBlocked MissingDeclaration
   | SemanticRefuted InterpretingError
 
-data HeldCandidate
-  = HeldCapturing
-      { heldCandidateSearch :: CandidateSearch
-      , heldCapturingFrame :: CandidateFrame
-      , heldCapturingMissing :: MissingDeclaration
-      , heldCandidateFallback :: CandidateRejectionDetails
-      }
-  | HeldPrepared
-      { heldCandidateSearch :: CandidateSearch
-      , heldPreparedSelected :: SelectedCandidate
-      , heldPreparedCaptureRejections :: [CandidateRejection]
-      , heldPreparedBlockers :: [MissingDeclaration]
-      , heldCandidateFallback :: CandidateRejectionDetails
-      }
+data HeldCandidateStage
+  = HoldingCaptureTarget CandidateFrame
+  | HoldingPreparedCandidate SelectedCandidate [CandidateRejection]
+
+data HeldCandidate = HeldCandidate
+  { heldCandidateSearch :: CandidateSearch
+  , heldCandidateStage :: HeldCandidateStage
+  , heldCandidateBlockers :: NonEmpty MissingDeclaration
+  , heldCandidateFallback :: CandidateRejectionDetails
+  }
+
+heldCandidateChildRejections :: HeldCandidate -> [CandidateRejection]
+heldCandidateChildRejections held = case heldCandidateStage held of
+  HoldingCaptureTarget frame -> candidateFrameRejections frame
+  HoldingPreparedCandidate _ rejections -> rejections
 
 -- | An unresolved application phrase suspended while an enclosing declaration
 -- frame still has unvisited or pending slots that may publish a matching

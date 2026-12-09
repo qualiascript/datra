@@ -310,8 +310,7 @@ runStructuralCandidates evaluate sourceSpan environment source =
           ObserveCaptureTarget branch index target ->
             let liveBranch = resolveLocalDeclarationBranch selectedEnvironment branch
             in observeSyntaxTarget evaluate selectedEnvironment
-              (scopedDependentDeclarationFamilyScope
-                (scopedDependentDeclarationBranchDeclaration liveBranch))
+              (scopedDependentDeclarationBranchDeclaration liveBranch)
               (fromIntegral index) target
           ObserveSelectedBranch selected ->
             let liveBranch = resolveLocalDeclarationBranch selectedEnvironment
@@ -457,7 +456,7 @@ admitRewrittenDeclarations evaluate environment effects =
 
     evaluateTarget declaration index expression =
       let captured = scopedDependentDeclarationFamilyScope declaration
-          result = observeSyntaxTarget evaluate captured captured index expression
+          result = observeSyntaxTarget evaluate captured declaration index expression
       in case result of
           Left (UnknownIdentifier name) ->
             case nub (precedingCauses (scopedDeclarationOccurrence declaration) name) of
@@ -486,7 +485,7 @@ admitRewrittenDeclarations evaluate environment effects =
         liveBranch = resolveLocalDeclarationBranch environment branch
         owner = scopedDependentDeclarationBranchDeclaration liveBranch
         captured = scopedDependentDeclarationFamilyScope owner
-        isDeclarationType index expression = case observeSyntaxTarget evaluate captured captured index expression of
+        isDeclarationType index expression = case observeSyntaxTarget evaluate captured owner index expression of
           Right value ->
             interpretedDatraType value == interpretedDatraType declarationExpressionTypeValue
           Left _ -> False

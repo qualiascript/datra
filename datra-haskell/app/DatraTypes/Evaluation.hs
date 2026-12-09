@@ -6,6 +6,7 @@ module DatraTypes.Evaluation
   , beginDeclarationResolution
   , withDeclarationSeed
   , declarationSeed
+  , declarationOccurrenceSeed
   , BlockExecutionResult (..)
   ) where
 
@@ -23,34 +24,68 @@ type ScopedInterpreter =
 data ResolutionKey = ResolutionKey DeclarationOccurrence String
   deriving (Eq)
 
-data DeclarationResolution = DeclarationResolution
-  ResolutionKey
-  (Maybe (Either InterpretingError InterpretedValue))
+data DeclarationResolution
+  = MemberResolution
+      ResolutionKey
+      (Maybe (Either InterpretingError InterpretedValue))
+  | OccurrenceSeedResolution
+      DeclarationOccurrence
+      (Either InterpretingError InterpretedValue)
 
 type ResolutionStack = [DeclarationResolution]
 
 beginDeclarationResolution :: ResolutionKey -> ResolutionStack -> ResolutionStack
 beginDeclarationResolution requested stack
-  | any (\(DeclarationResolution key _) -> key == requested) stack = stack
-  | otherwise = DeclarationResolution requested Nothing : stack
+  | any matches stack = stack
+  | otherwise = MemberResolution requested Nothing : stack
+  where
+    matches (MemberResolution key _) = key == requested
+    matches OccurrenceSeedResolution {} = False
 
--- | The implementation belongs to the attachment currently preparing its
--- signature. Recursive access is the only consumer of this provisional value.
+-- | Attach a provisional implementation seed for a declaration occurrence while
+-- preparing its head capture targets or attached function signature. Recursive
+-- access is the only consumer of this provisional value.
 withDeclarationSeed
   :: DeclarationOccurrence
   -> Either InterpretingError InterpretedValue
   -> ResolutionStack
   -> ResolutionStack
-withDeclarationSeed _ _ [] = []
-withDeclarationSeed owner seed (frame@(DeclarationResolution key@(ResolutionKey occurrence _) _) : rest)
-  | owner == occurrence = DeclarationResolution key (Just seed) : rest
-  | otherwise = frame : withDeclarationSeed owner seed rest
+withDeclarationSeed owner seed stack = case attach stack of
+  (True, updated) -> updated
+  (False, _) -> OccurrenceSeedResolution owner seed : stack
+  where
+    attach [] = (False, [])
+    attach (frame : rest) = case frame of
+      MemberResolution key@(ResolutionKey occurrence _) existing
+        | owner == occurrence -> case existing of
+            Just _ -> (True, frame : rest)
+            Nothing -> (True, MemberResolution key (Just seed) : rest)
+      OccurrenceSeedResolution occurrence _
+        | owner == occurrence -> (True, frame : rest)
+      _ ->
+        let (found, rest') = attach rest
+        in (found, frame : rest')
 
 declarationSeed :: ResolutionKey -> ResolutionStack -> Maybe (Either InterpretingError InterpretedValue)
 declarationSeed _ [] = Nothing
-declarationSeed requested (DeclarationResolution key seed : rest)
-  | requested == key = seed
-  | otherwise = declarationSeed requested rest
+declarationSeed requested@(ResolutionKey owner _) (frame : rest) = case frame of
+  MemberResolution key seed
+    | requested == key -> seed
+  OccurrenceSeedResolution occurrence seed
+    | owner == occurrence -> Just seed
+  _ -> declarationSeed requested rest
+
+declarationOccurrenceSeed
+  :: DeclarationOccurrence
+  -> ResolutionStack
+  -> Maybe (Either InterpretingError InterpretedValue)
+declarationOccurrenceSeed _ [] = Nothing
+declarationOccurrenceSeed owner (frame : rest) = case frame of
+  MemberResolution (ResolutionKey occurrence _) (Just seed)
+    | owner == occurrence -> Just seed
+  OccurrenceSeedResolution occurrence seed
+    | owner == occurrence -> Just seed
+  _ -> declarationOccurrenceSeed owner rest
 
 data BlockExecutionResult = BlockExecutionResult
   { blockExecutionValue :: InterpretedValue

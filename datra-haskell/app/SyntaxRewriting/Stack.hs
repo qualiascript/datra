@@ -5,6 +5,8 @@ module SyntaxRewriting.Stack
 
 import Control.Monad.Trans.State.Strict (evalState, state)
 import Data.List (find)
+import Data.List.NonEmpty (NonEmpty (..))
+import Data.List.NonEmpty qualified as NonEmpty
 import DatraLanguage.AST
   ( DependentDeclaration (dependentDeclarationHead)
   , Expression (..)
@@ -50,6 +52,7 @@ import Evaluation.Scope.DependentDeclarations
   , installFrameLayer
   , tieFrameDeclarations
   )
+import Numeric.Natural (Natural)
 import StringInterpolation (DeclarativeCapture (..))
 import StringInterpolation.Matching (CaptureExtent, MatchedCapture (..))
 import SyntaxRewriting.Candidates
@@ -69,7 +72,9 @@ import SyntaxRewriting.Types
   , CandidateSearchPurpose (..)
   , CapturePreparation (..)
   , CompletedCandidateCapture (..)
+  , DeclarationDemand (..)
   , HeldCandidate (..)
+  , HeldCandidateStage (..)
   , HeldPhrase (..)
   , MissingDeclaration (..)
   , OutcomeDeclarations (..)
@@ -86,6 +91,7 @@ import SyntaxRewriting.Types
   , candidateFrameRejections
   , downgradeOutcomeSelection
   , extendNamedBindings
+  , heldCandidateChildRejections
   , outcomeDeclarationEffects
   , outcomeHasSelection
   , rebaseCandidateContinuation
@@ -147,7 +153,7 @@ data RewriteStackOperations failure = RewriteStackOperations
   }
 
 -- ---------------------------------------------------------------------------
--- Push-based CEK zipper & suspended-subtree representation (ID- and cursor-free)
+-- Push-based CEK zipper & unified suspended-subtree representation
 -- ---------------------------------------------------------------------------
 
 data RewriteTree
@@ -165,36 +171,54 @@ data SuspendedLeafKind
 data SuspendedNode
   = SuspendedLeaf Scope Expression (Maybe DeclarationOccurrence) SuspendedLeafKind
   | SuspendedWrap SingleChildFrame SuspendedNode
-  | SuspendedSequence SequenceKind Scope (Maybe DeclarationOccurrence) OutcomeSelection [CandidateRejection] [SeqSlot]
-  | SuspendedFunctionBody Scope Scope EvaluationIdentity (Maybe DeclarationOccurrence) [CandidateRejection] [FBDeclSlot] RewriteTree
-  | SuspendedPlainContainer Scope Expression (Maybe DeclarationOccurrence) [CandidateRejection] [PlainChild]
+  | SuspendedContainer ContainerKind Scope (Maybe DeclarationOccurrence) [CandidateRejection] [ContainerSlot]
 
 data SequenceKind
   = SeqAtlasMap
   | SeqMapSequence
-
-data SeqSlot = SeqSlot
-  { seqSlotGrouped :: !Bool
-  , seqSlotTree :: RewriteTree
-  , seqSlotBindings :: [(String, InterpretedValue)]
-  }
-
-data FBDeclSlot = FBDeclSlot
-  { fbSlotOrigDecl :: DependentDeclaration Expression Expression
-  , fbSlotTree :: RewriteTree
-  , fbSlotBindings :: [(String, InterpretedValue)]
-  }
 
 data ChildScopeRule
   = PlainChildScope
   | BindDeclParams (DependentDeclaration Expression Expression)
   | EnterLocalDeclScope EvaluationIdentity
 
-data PlainChild = PlainChild
-  { pcChildRule :: ChildScopeRule
-  , pcChildTree :: RewriteTree
-  , pcChildBindings :: [(String, InterpretedValue)]
+-- | All multi-child containers (sequences/blocks, function bodies, and plain
+-- AST nodes) share one ordered-slot zipper and wake/advance/rebase engine.
+data ContainerKind
+  = SequenceContainer SequenceKind OutcomeSelection
+  | FunctionBodyContainer EvaluationIdentity
+  | PlainContainer Expression
+
+data ContainerSlotKind
+  = SequenceSlot !Bool
+  | FunctionDeclSlot (DependentDeclaration Expression Expression)
+  | FunctionBodySlot
+  | PlainChildSlot ChildScopeRule
+
+data ContainerSlot = ContainerSlot
+  { slotKind :: ContainerSlotKind
+  , slotTree :: RewriteTree
+  , slotBindings :: [(String, InterpretedValue)]
   }
+
+slotCanPublish :: ContainerSlotKind -> Bool
+slotCanPublish SequenceSlot {} = True
+slotCanPublish FunctionDeclSlot {} = True
+slotCanPublish FunctionBodySlot = False
+slotCanPublish PlainChildSlot {} = False
+
+slotGetsOccurrence :: ContainerSlotKind -> Bool
+slotGetsOccurrence = slotCanPublish
+
+containerBaseScope :: ContainerKind -> Scope -> Scope
+containerBaseScope (FunctionBodyContainer ident) outer =
+  enterDependentDeclarationScope ident outer
+containerBaseScope _ outer = outer
+
+containerPublishes :: ContainerKind -> Bool
+containerPublishes SequenceContainer {} = True
+containerPublishes FunctionBodyContainer {} = True
+containerPublishes PlainContainer {} = False
 
 data FrameWake
   = LocalFrameWake DeclarationOccurrence !Bool !Bool
@@ -216,58 +240,39 @@ data SingleChildFrame
   | ApplyHeadFrame Scope Expression (Maybe DeclarationOccurrence) [CandidateRejection] [Expression]
   | ApplyArgFrame Scope Expression (Maybe DeclarationOccurrence) [CandidateRejection] RewriteOutcome ApplyArgMode [Expression]
 
-data SequenceFrame = SequenceFrame
-  { seqKind :: SequenceKind
-  , seqBaseScope :: Scope
-  , seqOccurrence :: Maybe DeclarationOccurrence
-  , seqSelection :: OutcomeSelection
-  , seqRejections :: [CandidateRejection]
-  , seqLeftRev :: [SeqSlot]
-  , seqCurrentGrouped :: !Bool
-  , seqCurrentScope :: Scope
-  , seqRightVisited :: [SeqSlot]
-  , seqRightTodo :: [Expression]
-  , seqPendingWakes :: [FrameWake]
-  }
-
-data FunctionBodyStage
-  = FBVisitingDecls
-      (DependentDeclaration Expression Expression) -- current decl
-      [FBDeclSlot]                                 -- already visited decls to the right
-      [DependentDeclaration Expression Expression] -- unvisited decls to the right
-      (Either RewriteTree Expression)              -- body (already visited or unvisited)
-  | FBVisitingBody
-
-data FunctionBodyFrame = FunctionBodyFrame
-  { fbOuterScope :: Scope
-  , fbBaseScope :: Scope
-  , fbIdentity :: EvaluationIdentity
-  , fbOccurrence :: Maybe DeclarationOccurrence
-  , fbRejections :: [CandidateRejection]
-  , fbLeftDeclsRev :: [FBDeclSlot]
-  , fbCurrentScope :: Scope
-  , fbStage :: FunctionBodyStage
-  , fbPendingWakes :: [FrameWake]
-  }
-
-data PlainContainerFrame = PlainContainerFrame
-  { pcBaseScope :: Scope
-  , pcOrigExpr :: Expression
-  , pcOccurrence :: Maybe DeclarationOccurrence
-  , pcRejections :: [CandidateRejection]
-  , pcLeftRev :: [PlainChild]
-  , pcCurrentRule :: ChildScopeRule
-  , pcCurrentScope :: Scope
-  , pcRightVisited :: [PlainChild]
-  , pcRightTodo :: [(ChildScopeRule, Expression)]
-  , pcPendingWakes :: [ScopedDependentDeclaration]
+data ContainerFrame = ContainerFrame
+  { cfKind :: ContainerKind
+  , cfOuterScope :: Scope
+  , cfBaseScope :: Scope
+  , cfOccurrence :: Maybe DeclarationOccurrence
+  , cfRejections :: [CandidateRejection]
+  , cfLeftRev :: [ContainerSlot]
+  , cfCurrentKind :: ContainerSlotKind
+  , cfCurrentScope :: Scope
+  , cfRightVisited :: [ContainerSlot]
+  , cfRightTodo :: [(ContainerSlotKind, Expression)]
+  , cfPendingWakes :: [FrameWake]
   }
 
 data ParentFrame
   = FrameSingle SingleChildFrame
-  | FrameSequence SequenceFrame
-  | FrameFunctionBody FunctionBodyFrame
-  | FramePlainContainer PlainContainerFrame
+  | FrameContainer ContainerFrame
+
+type ResumeAction failure =
+  [ParentFrame] -> Natural -> Either failure (RewriteOutcome, [CandidateRejection])
+
+data SubtreeUnzipPolicy failure = SubtreeUnzipPolicy
+  { policyFilterChild :: SuspendedNode -> Bool
+  , policyOverrideFrame :: Scope -> SingleChildFrame -> Maybe (ResumeAction failure)
+  , policyMatchLeaf
+      :: Bool
+      -> Scope
+      -> Expression
+      -> Maybe DeclarationOccurrence
+      -> SuspendedLeafKind
+      -> Maybe (ResumeAction failure)
+  , policyContainerPendingWakes :: [FrameWake]
+  }
 
 -- | Run the rewrite stack over one expression in an initial scope.
 runRewriteStack
@@ -352,16 +357,11 @@ runRewriteStack operations initialEnvironment source =
                     }
               captureCandidate env expr maybeOcc search (Just consumed) frames nextOwner'
             CandidateFrameDeferred progressed missing fallback ->
-              let held = HeldCapturing search progressed missing fallback
+              let held = HeldCandidate search (HoldingCaptureTarget progressed) (missing :| []) fallback
                   leaf = SuspendedLeaf env expr maybeOcc (LeafHeldCandidate held)
               in returnTree (SuspendedTree leaf) frames nextOwner
             CandidateFrameRejected captureRejections details ->
-              let rejection = stackCandidateRejection operations details captureRejections
-                  advancedSearch = search
-                    { candidateSearchRemaining = drop 1 (candidateSearchRemaining search)
-                    , candidateSearchRejections = candidateSearchRejections search <> [rejection]
-                    }
-              in captureCandidate env expr maybeOcc advancedSearch Nothing frames nextOwner
+              rejectCandidateAttempt env expr maybeOcc search details captureRejections frames nextOwner
             CandidateFrameComplete completedFrame -> do
               let completedContinuation = candidateFrameContinuation completedFrame
                   completedCaptures = candidateFrameCompletedInOrder completedFrame
@@ -389,17 +389,19 @@ runRewriteStack operations initialEnvironment source =
       case stackDecideCandidate operations selected of
         CandidateAccepted ->
           commitAcceptedCandidate env expr maybeOcc search selected frames nextOwner
-        CandidateHeld missingList fallback
-          | null missingList ->
-              rejectHeldCandidate env expr maybeOcc
-                (HeldPrepared search selected captureRejections [] fallback) frames nextOwner
-          | otherwise ->
-              let held = HeldPrepared search selected captureRejections missingList fallback
-                  leaf = SuspendedLeaf env expr maybeOcc (LeafHeldCandidate held)
-              in returnTree (SuspendedTree leaf) frames nextOwner
+        CandidateHeld missingList fallback -> case NonEmpty.nonEmpty missingList of
+          Nothing ->
+            rejectCandidateAttempt env expr maybeOcc search
+              (fallback { candidateRejectionBlockedPublication = blockedPublicationFor selected })
+              captureRejections frames nextOwner
+          Just blockers ->
+            let held = HeldCandidate search (HoldingPreparedCandidate selected captureRejections) blockers fallback
+                leaf = SuspendedLeaf env expr maybeOcc (LeafHeldCandidate held)
+            in returnTree (SuspendedTree leaf) frames nextOwner
         CandidateRefuted details ->
-          rejectHeldCandidate env expr maybeOcc
-            (HeldPrepared search selected captureRejections [] details) frames nextOwner
+          rejectCandidateAttempt env expr maybeOcc search
+            (details { candidateRejectionBlockedPublication = blockedPublicationFor selected })
+            captureRejections frames nextOwner
 
     commitAcceptedCandidate env expr maybeOcc search selected frames nextOwner = do
       rawPrefix <- stackFinalizeOrdinary operations (selectedExpression selected)
@@ -423,60 +425,60 @@ runRewriteStack operations initialEnvironment source =
 
     commitMatchSequence preEnv candidateEnv expr maybeOcc rejections selected prefix before after frames nextOwner =
       case frames of
-        FrameSequence sf : outerFrames | not (seqCurrentGrouped sf) ->
-          let spliced = FrameSequence sf { seqRightTodo = after : seqRightTodo sf } : outerFrames
-          in case before of
-            [] -> finishLeaf candidateEnv expr maybeOcc prefix rejections spliced nextOwner
-            _ -> continueApplication candidateEnv expr maybeOcc rejections prefix before
-                  (FrameSingle (CandidateEnvFrame preEnv (selectedContinuation selected)) : spliced)
-                  nextOwner
+        FrameContainer cf : outerFrames
+          | SequenceContainer {} <- cfKind cf
+          , SequenceSlot False <- cfCurrentKind cf ->
+              let spliced = FrameContainer cf
+                    { cfRightTodo = sequenceTodo after : cfRightTodo cf } : outerFrames
+              in case before of
+                [] -> finishLeaf candidateEnv expr maybeOcc prefix rejections spliced nextOwner
+                _ -> continueApplication candidateEnv expr maybeOcc rejections prefix before
+                      (FrameSingle (CandidateEnvFrame preEnv (selectedContinuation selected)) : spliced)
+                      nextOwner
         _ ->
           let (slot0Occ, nextOwner') = freshOccurrence nextOwner
-              seqFrame = SequenceFrame
-                { seqKind = SeqMapSequence
-                , seqBaseScope = preEnv
-                , seqOccurrence = maybeOcc
-                , seqSelection = PrefixSelection
-                , seqRejections = rejections
-                , seqLeftRev = []
-                , seqCurrentGrouped = False
-                , seqCurrentScope = preEnv
-                , seqRightVisited = []
-                , seqRightTodo = [after]
-                , seqPendingWakes = []
+              seqFrame = ContainerFrame
+                { cfKind = SequenceContainer SeqMapSequence PrefixSelection
+                , cfOuterScope = preEnv
+                , cfBaseScope = preEnv
+                , cfOccurrence = maybeOcc
+                , cfRejections = rejections
+                , cfLeftRev = []
+                , cfCurrentKind = SequenceSlot False
+                , cfCurrentScope = preEnv
+                , cfRightVisited = []
+                , cfRightTodo = [sequenceTodo after]
+                , cfPendingWakes = []
                 }
-              withSeq = FrameSequence seqFrame : frames
+              withSeq = FrameContainer seqFrame : frames
           in case before of
             [] -> finishLeaf candidateEnv expr (Just slot0Occ) prefix [] withSeq nextOwner'
             _ -> continueApplication candidateEnv expr (Just slot0Occ) [] prefix before
                   (FrameSingle (CandidateEnvFrame preEnv (selectedContinuation selected)) : withSeq)
                   nextOwner'
 
-    rejectHeldCandidate env expr maybeOcc held frames nextOwner =
-      let childRejections = case held of
-            HeldCapturing _ frame _ _ -> candidateFrameRejections frame
-            HeldPrepared _ _ captureRejections _ _ -> captureRejections
-          missingList = case held of
-            HeldCapturing _ _ missing _ -> [missing]
-            HeldPrepared _ _ _ blockers _ -> blockers
-          fallback = heldCandidateFallback held
-          rejection = stackCandidateRejection operations
-            (fallback
-              { candidateRejectionCauses = candidateRejectionCauses fallback <>
-                  [UnknownIdentifier name | MissingDeclaration name <- missingList]
-              , candidateRejectionBlockedPublication = blockedPublication held
-              })
-            childRejections
-          search = heldCandidateSearch held
+    rejectCandidateAttempt env expr maybeOcc search details childRejections frames nextOwner =
+      let rejection = stackCandidateRejection operations details childRejections
           advancedSearch = search
             { candidateSearchRemaining = drop 1 (candidateSearchRemaining search)
             , candidateSearchRejections = candidateSearchRejections search <> [rejection]
             }
       in captureCandidate env expr maybeOcc advancedSearch Nothing frames nextOwner
 
-    blockedPublication held
-      | HeldPrepared _ selected _ _ _ <- held
-      , SemanticPublicationBlocked (MissingDeclaration name) <- selectedReturnObservation selected
+    rejectHeldCandidate env expr maybeOcc held frames nextOwner =
+      let fallback = heldCandidateFallback held
+          details = fallback
+            { candidateRejectionCauses = candidateRejectionCauses fallback <>
+                [UnknownIdentifier name | MissingDeclaration name <- NonEmpty.toList (heldCandidateBlockers held)]
+            , candidateRejectionBlockedPublication = case heldCandidateStage held of
+                HoldingPreparedCandidate selected _ -> blockedPublicationFor selected
+                HoldingCaptureTarget _ -> Nothing
+            }
+      in rejectCandidateAttempt env expr maybeOcc (heldCandidateSearch held)
+          details (heldCandidateChildRejections held) frames nextOwner
+
+    blockedPublicationFor selected
+      | SemanticPublicationBlocked (MissingDeclaration name) <- selectedReturnObservation selected
       , let candidate = selectedStructuralCandidate selected
       , MatchDone <- structuralCandidateContinuation candidate
       , [capture] <- selectedCaptures selected
@@ -510,9 +512,12 @@ runRewriteStack operations initialEnvironment source =
 
     enterLineSplit env maybeOcc before after frames nextOwner =
       case frames of
-        FrameSequence sf : outerFrames | not (seqCurrentGrouped sf) ->
-          let spliced = FrameSequence sf { seqRightTodo = after : seqRightTodo sf } : outerFrames
-          in evalExpr env before maybeOcc [] spliced nextOwner
+        FrameContainer cf : outerFrames
+          | SequenceContainer {} <- cfKind cf
+          , SequenceSlot False <- cfCurrentKind cf ->
+              let spliced = FrameContainer cf
+                    { cfRightTodo = sequenceTodo after : cfRightTodo cf } : outerFrames
+              in evalExpr env before maybeOcc [] spliced nextOwner
         _ ->
           enterSequence SeqMapSequence env maybeOcc NoSelection [] [before, after] frames nextOwner
 
@@ -545,23 +550,19 @@ runRewriteStack operations initialEnvironment source =
     isUnresolvedPhraseToken _ UnresolvedSyntaxLiteral {} = True
     isUnresolvedPhraseToken _ _ = False
 
-    hasUnvisitedFrameSlot = any frameHasOtherActiveSlot
+    hasUnvisitedFrameSlot = any frameHasOtherPublishingSlot
       where
-        frameHasOtherActiveSlot (FrameSequence sf) =
-          not (null (seqRightTodo sf))
-            || any (treeIsSuspended . seqSlotTree) (seqLeftRev sf)
-            || any (treeIsSuspended . seqSlotTree) (seqRightVisited sf)
-        frameHasOtherActiveSlot (FrameFunctionBody fb) = case fbStage fb of
-          FBVisitingDecls _ rightDecls todoDecls _ ->
-            not (null todoDecls)
-              || any (treeIsSuspended . fbSlotTree) (fbLeftDeclsRev fb)
-              || any (treeIsSuspended . fbSlotTree) rightDecls
-          FBVisitingBody ->
-            any (treeIsSuspended . fbSlotTree) (fbLeftDeclsRev fb)
-        frameHasOtherActiveSlot _ = False
+        frameHasOtherPublishingSlot (FrameContainer cf)
+          | containerPublishes (cfKind cf) =
+              any (slotCanPublish . fst) (cfRightTodo cf)
+                || any slotIsSuspendedPublisher (cfLeftRev cf)
+                || any slotIsSuspendedPublisher (cfRightVisited cf)
+        frameHasOtherPublishingSlot _ = False
+        slotIsSuspendedPublisher slot =
+          slotCanPublish (slotKind slot) && treeIsSuspended (slotTree slot)
 
     -- -----------------------------------------------------------------------
-    -- Entering AST containers (SequenceFrame, FunctionBodyFrame, ScopedSource, PlainContainer)
+    -- Entering AST containers (unified ContainerFrame & ScopedSource)
     -- -----------------------------------------------------------------------
 
     enterChildren env expr maybeOcc rejections frames nextOwner =
@@ -580,36 +581,27 @@ runRewriteStack operations initialEnvironment source =
           [] -> do
             raw <- stackFinalizeOrdinary operations (finalizeOrdinaryShape expr)
             finishLeaf env expr maybeOcc raw rejections frames nextOwner
-          (firstRule, firstChild) : rest ->
-            let childScope = applyChildScopeRule firstRule env
-                frame = PlainContainerFrame
-                  { pcBaseScope = env
-                  , pcOrigExpr = expr
-                  , pcOccurrence = maybeOcc
-                  , pcRejections = rejections
-                  , pcLeftRev = []
-                  , pcCurrentRule = firstRule
-                  , pcCurrentScope = childScope
-                  , pcRightVisited = []
-                  , pcRightTodo = rest
-                  , pcPendingWakes = []
-                  }
-            in evalExpr childScope firstChild Nothing [] (FramePlainContainer frame : frames) nextOwner
+          children ->
+            enterContainer (PlainContainer expr) env maybeOcc rejections
+              [(PlainChildSlot rule, child) | (rule, child) <- children]
+              frames nextOwner
 
     enterUngroupedSequence kind env maybeOcc rejections entries frames nextOwner =
       case frames of
-        FrameSequence sf : outerFrames | not (seqCurrentGrouped sf) ->
-          case entries of
-            [] ->
-              -- Empty ungrouped sequence flattens away inside an enclosing sequence.
-              processSequenceWakes sf outerFrames nextOwner
-            firstEntry : restEntries ->
-              let grouped = isGroupedEntry firstEntry
-                  spliced = FrameSequence sf
-                    { seqCurrentGrouped = grouped
-                    , seqRightTodo = restEntries <> seqRightTodo sf
-                    } : outerFrames
-              in evalExpr env firstEntry maybeOcc [] spliced nextOwner
+        FrameContainer cf : outerFrames
+          | SequenceContainer {} <- cfKind cf
+          , SequenceSlot False <- cfCurrentKind cf ->
+              case entries of
+                [] ->
+                  -- Empty ungrouped sequence flattens away inside an enclosing sequence.
+                  processContainerWakes cf outerFrames nextOwner
+                firstEntry : restEntries ->
+                  let (firstKind, _) = sequenceTodo firstEntry
+                      spliced = FrameContainer cf
+                        { cfCurrentKind = firstKind
+                        , cfRightTodo = map sequenceTodo restEntries <> cfRightTodo cf
+                        } : outerFrames
+                  in evalExpr env firstEntry maybeOcc [] spliced nextOwner
         _ -> enterSequence kind env maybeOcc NoSelection rejections entries frames nextOwner
 
     enterSequence kind env maybeOcc selection rejections entries frames nextOwner =
@@ -621,56 +613,43 @@ runRewriteStack operations initialEnvironment source =
           raw <- stackFinalizeOrdinary operations emptyExpr
           let outcome = raw { outcomeSelection = selection }
           returnTree (ReadyTree outcome rejections) frames nextOwner
-        firstEntry : restEntries ->
-          let (slotOcc, nextOwner') = freshOccurrence nextOwner
-              sf = SequenceFrame
-                { seqKind = kind
-                , seqBaseScope = env
-                , seqOccurrence = maybeOcc
-                , seqSelection = selection
-                , seqRejections = rejections
-                , seqLeftRev = []
-                , seqCurrentGrouped = isGroupedEntry firstEntry
-                , seqCurrentScope = env
-                , seqRightVisited = []
-                , seqRightTodo = restEntries
-                , seqPendingWakes = []
-                }
-          in evalExpr env firstEntry (Just slotOcc) [] (FrameSequence sf : frames) nextOwner'
+        _ ->
+          enterContainer (SequenceContainer kind selection) env maybeOcc rejections
+            (map sequenceTodo entries) frames nextOwner
 
     enterFunctionBody outerEnv maybeOcc rejections declarations body frames nextOwner =
       let (identOwner, nextOwner1) = freshOwner nextOwner
           fbIdent = scopeChildEvaluationIdentity identOwner outerEnv
-          fbBase = enterDependentDeclarationScope fbIdent outerEnv
-      in case declarations of
-        [] ->
-          let fb = FunctionBodyFrame
-                { fbOuterScope = outerEnv
-                , fbBaseScope = fbBase
-                , fbIdentity = fbIdent
-                , fbOccurrence = maybeOcc
-                , fbRejections = rejections
-                , fbLeftDeclsRev = []
-                , fbCurrentScope = fbBase
-                , fbStage = FBVisitingBody
-                , fbPendingWakes = []
-                }
-          in evalExpr fbBase body Nothing [] (FrameFunctionBody fb : frames) nextOwner1
-        firstDecl : restDecls ->
-          let (slotOcc, nextOwner2) = freshOccurrence nextOwner1
-              fb = FunctionBodyFrame
-                { fbOuterScope = outerEnv
-                , fbBaseScope = fbBase
-                , fbIdentity = fbIdent
-                , fbOccurrence = maybeOcc
-                , fbRejections = rejections
-                , fbLeftDeclsRev = []
-                , fbCurrentScope = fbBase
-                , fbStage = FBVisitingDecls firstDecl [] restDecls (Right body)
-                , fbPendingWakes = []
-                }
-          in evalExpr fbBase (DeclarationExpression firstDecl) (Just slotOcc) []
-              (FrameFunctionBody fb : frames) nextOwner2
+          slots =
+            [(FunctionDeclSlot decl, DeclarationExpression decl) | decl <- declarations]
+              <> [(FunctionBodySlot, body)]
+      in enterContainer (FunctionBodyContainer fbIdent) outerEnv maybeOcc rejections
+          slots frames nextOwner1
+
+    enterContainer kind outerEnv maybeOcc rejections ((firstKind, firstExpr) : restTodo) frames nextOwner =
+      let base = containerBaseScope kind outerEnv
+          firstScope = containerSlotScope kind base [] [] [] firstKind
+          (slotOcc, nextOwner') =
+            if slotGetsOccurrence firstKind
+              then let (occ, n') = freshOccurrence nextOwner in (Just occ, n')
+              else (Nothing, nextOwner)
+          cf = ContainerFrame
+            { cfKind = kind
+            , cfOuterScope = outerEnv
+            , cfBaseScope = base
+            , cfOccurrence = maybeOcc
+            , cfRejections = rejections
+            , cfLeftRev = []
+            , cfCurrentKind = firstKind
+            , cfCurrentScope = firstScope
+            , cfRightVisited = []
+            , cfRightTodo = restTodo
+            , cfPendingWakes = []
+            }
+      in evalExpr firstScope firstExpr slotOcc [] (FrameContainer cf : frames) nextOwner'
+    enterContainer _ _ _ _ [] _ _ = Left (stackExhausted operations)
+
+    sequenceTodo expr = (SequenceSlot (isGroupedEntry expr), expr)
 
     containerChildrenWithRules env expr = case expr of
       DeclarationExpression declaration ->
@@ -694,6 +673,12 @@ runRewriteStack operations initialEnvironment source =
       bindDeclarationCaptureParameters declaration env
     applyChildScopeRule (EnterLocalDeclScope ident) env =
       enterDependentDeclarationScope ident env
+
+    containerSlotScope _ base seenRev remTied prefixBindings sKind = case sKind of
+      PlainChildSlot rule ->
+        applyChildScopeRule rule (extendNamedBindings prefixBindings base)
+      _ ->
+        extendNamedBindings prefixBindings (frameLayerScopeAt base seenRev remTied)
 
     isGroupedEntry SyntaxBoundary {} = True
     isGroupedEntry _ = False
@@ -760,9 +745,7 @@ runRewriteStack operations initialEnvironment source =
     returnTree (SuspendedTree rootSusp) [] nextOwner = settleBlocked rootSusp nextOwner
     returnTree tree (frame : restFrames) nextOwner = case frame of
       FrameSingle single -> returnToSingle single tree restFrames nextOwner
-      FrameSequence sf -> returnToSequence sf tree restFrames nextOwner
-      FrameFunctionBody fb -> returnToFunctionBody fb tree restFrames nextOwner
-      FramePlainContainer pc -> returnToPlainContainer pc tree restFrames nextOwner
+      FrameContainer cf -> returnToContainer cf tree restFrames nextOwner
 
     -- -----------------------------------------------------------------------
     -- Single-child frame returns
@@ -826,38 +809,39 @@ runRewriteStack operations initialEnvironment source =
               continueApplication env origExpr maybeOcc rejections applied later restFrames nextOwner
 
     -- -----------------------------------------------------------------------
-    -- SequenceFrame returns, waking, advancing, and finalization
+    -- Unified ContainerFrame returns, waking, advancing, and finalization
     -- -----------------------------------------------------------------------
 
-    returnToSequence sf tree restFrames nextOwner =
+    returnToContainer cf tree restFrames nextOwner =
       let bindings = case tree of
-            ReadyTree outcome _ -> namedBindingsFor (seqCurrentScope sf) outcome
+            ReadyTree outcome _ -> namedBindingsFor (cfCurrentScope cf) outcome
             SuspendedTree _ -> []
-          slot = SeqSlot (seqCurrentGrouped sf) tree bindings
+          slot = ContainerSlot (cfCurrentKind cf) tree bindings
           newWakes = case tree of
-            ReadyTree outcome _ ->
+            ReadyTree outcome _ | slotCanPublish (cfCurrentKind cf) ->
               [ LocalFrameWake (publicationOccurrence pub)
                   (dependentDeclarationIsLet (publicationDeclaration pub))
                   False
               | DeclarationPublished pub <- outcomeDeclarationEffects (outcomeDeclarations outcome)
               ]
-            SuspendedTree _ -> []
-          updated = sf
-            { seqLeftRev = slot : seqLeftRev sf
-            , seqPendingWakes = seqPendingWakes sf <> newWakes
+            _ -> []
+          updated = cf
+            { cfLeftRev = slot : cfLeftRev cf
+            , cfPendingWakes = cfPendingWakes cf <> newWakes
             }
-      in processSequenceWakes updated restFrames nextOwner
+      in processContainerWakes updated restFrames nextOwner
 
-    processSequenceWakes sf restFrames nextOwner =
-      case seqPendingWakes sf of
+    processContainerWakes cf restFrames nextOwner =
+      case cfPendingWakes cf of
         [] ->
-          let allLeftRev = reverse (seqRightVisited sf) <> seqLeftRev sf
-              normalized = sf { seqLeftRev = allLeftRev, seqRightVisited = [] }
-          in advanceSequenceFrame normalized restFrames nextOwner
+          let allLeftRev = reverse (cfRightVisited cf) <> cfLeftRev cf
+              normalized = cf { cfLeftRev = allLeftRev, cfRightVisited = [] }
+          in advanceContainer normalized restFrames nextOwner
         wake : remainingWakes -> do
-          let allSlots = reverse (seqLeftRev sf) <> seqRightVisited sf
-              allPubs = collectSequencePublications allSlots
-              tied = tieFrameDeclarations (seqBaseScope sf) allPubs
+          let allSlots = reverse (cfLeftRev cf) <> cfRightVisited cf
+              tied = if containerPublishes (cfKind cf)
+                then tieFrameDeclarations (cfBaseScope cf) (collectSlotPublications allSlots)
+                else []
           result <- case wake of
             LocalFrameWake occ isLet rightOnly ->
               case find ((== occ) . publicationOccurrence . fst) tied of
@@ -865,599 +849,277 @@ runRewriteStack operations initialEnvironment source =
                 Just (_, wakeScoped) ->
                   if rightOnly
                     then
-                      let (seenRev, remTied) = advanceTiedBySlots (reverse (seqLeftRev sf)) tied
-                          passedInit = isLet || any (slotHasPublication occ) (seqLeftRev sf)
-                          prefixBindings = concatMap seqSlotBindings (reverse (seqLeftRev sf))
-                      in wakeInSeqSlice sf wakeScoped (Just occ) passedInit
-                           (seqLeftRev sf) (seqRightVisited sf) seenRev remTied prefixBindings
+                      let (seenRev, remTied) = advanceTiedBySlots (reverse (cfLeftRev cf)) tied
+                          passedInit = isLet || any (slotHasPublication occ) (cfLeftRev cf)
+                          prefixBindings = concatMap slotBindings (reverse (cfLeftRev cf))
+                      in wakeInContainerSlice cf wakeScoped (Just occ) passedInit
+                           (cfLeftRev cf) (cfRightVisited cf) seenRev remTied prefixBindings
                            (LocalFrameWake occ isLet True : remainingWakes)
                     else
-                      wakeInSeqSlice sf wakeScoped (Just occ) isLet
+                      wakeInContainerSlice cf wakeScoped (Just occ) isLet
                         [] allSlots [] tied []
                         (LocalFrameWake occ isLet True : remainingWakes)
             InheritedOuterWake wakeScoped ->
-              let (seenRev, remTied) = advanceTiedBySlots (reverse (seqLeftRev sf)) tied
-                  prefixBindings = concatMap seqSlotBindings (reverse (seqLeftRev sf))
-              in wakeInSeqSlice sf wakeScoped Nothing True
-                   (seqLeftRev sf) (seqRightVisited sf) seenRev remTied prefixBindings
+              let (seenRev, remTied) = advanceTiedBySlots (reverse (cfLeftRev cf)) tied
+                  prefixBindings = concatMap slotBindings (reverse (cfLeftRev cf))
+              in wakeInContainerSlice cf wakeScoped Nothing True
+                   (cfLeftRev cf) (cfRightVisited cf) seenRev remTied prefixBindings
                    (InheritedOuterWake wakeScoped : remainingWakes)
           case result of
             Just action -> action restFrames nextOwner
             Nothing ->
-              processSequenceWakes sf { seqPendingWakes = remainingWakes } restFrames nextOwner
+              processContainerWakes cf { cfPendingWakes = remainingWakes } restFrames nextOwner
 
-    wakeInSeqSlice sf wakeScoped maybePubOcc passedInit leftRevInit rightSlots seenRevInit remTiedInit bindingsInit nextWakes =
+    wakeInContainerSlice cf wakeScoped maybePubOcc passedInit leftRevInit rightSlots seenRevInit remTiedInit bindingsInit nextWakes =
       go leftRevInit rightSlots seenRevInit remTiedInit passedInit bindingsInit
       where
         singleDeclScope = installFrameLayer rootScope [wakeScoped]
         go _ [] _ _ _ _ = pure Nothing
         go leftRev (slot : restRight) seenRev remTied passed prefixBindings =
-          case seqSlotTree slot of
+          case slotTree slot of
             ReadyTree outcome _ ->
-              let pubs = readyPublications outcome
+              let pubs = slotReadyPublications slot outcome
                   (seenRev', remTied') = consumeTied pubs seenRev remTied
                   passed' = passed || maybe False (\occ -> any ((== occ) . publicationOccurrence) pubs) maybePubOcc
               in go (slot : leftRev) restRight seenRev' remTied' passed'
-                   (prefixBindings <> seqSlotBindings slot)
+                   (prefixBindings <> slotBindings slot)
             SuspendedTree susp
               | passed
               , subtreeMatchesWake wakeScoped singleDeclScope susp -> do
-                  let slotScope = extendNamedBindings prefixBindings
-                        (frameLayerScopeAt (seqBaseScope sf) seenRev remTied)
+                  let slotScope = containerSlotScope (cfKind cf) (cfBaseScope cf)
+                        seenRev remTied prefixBindings (slotKind slot)
                   woken <- tryWakeSubtree wakeScoped singleDeclScope slotScope susp
                   case woken of
                     Just (resumeAction, innerFrames) ->
-                      let resumedSF = sf
-                            { seqLeftRev = leftRev
-                            , seqCurrentGrouped = seqSlotGrouped slot
-                            , seqCurrentScope = slotScope
-                            , seqRightVisited = restRight
-                            , seqPendingWakes = nextWakes
+                      let resumedCF = cf
+                            { cfLeftRev = leftRev
+                            , cfCurrentKind = slotKind slot
+                            , cfCurrentScope = slotScope
+                            , cfRightVisited = restRight
+                            , cfPendingWakes = nextWakes
                             }
                       in pure (Just (\outerFrames nextOwner ->
-                            resumeAction (innerFrames <> (FrameSequence resumedSF : outerFrames)) nextOwner))
+                            resumeAction (innerFrames <> (FrameContainer resumedCF : outerFrames)) nextOwner))
                     Nothing ->
                       go (slot : leftRev) restRight seenRev remTied passed prefixBindings
               | otherwise ->
                   go (slot : leftRev) restRight seenRev remTied passed prefixBindings
 
-    advanceSequenceFrame sf restFrames nextOwner =
-      case seqRightTodo sf of
-        nextExpr : laterTodo ->
-          let allSlots = reverse (seqLeftRev sf)
-              allPubs = collectSequencePublications allSlots
-              tied = tieFrameDeclarations (seqBaseScope sf) allPubs
-              prefixBindings = concatMap seqSlotBindings allSlots
-              nextScope = extendNamedBindings prefixBindings
-                (frameLayerScopeAt (seqBaseScope sf) (reverse tied) [])
-              (slotOcc, nextOwner') = freshOccurrence nextOwner
-              nextSF = sf
-                { seqCurrentGrouped = isGroupedEntry nextExpr
-                , seqCurrentScope = nextScope
-                , seqRightTodo = laterTodo
+    advanceContainer cf restFrames nextOwner =
+      let allSlots = reverse (cfLeftRev cf)
+          tied = if containerPublishes (cfKind cf)
+            then tieFrameDeclarations (cfBaseScope cf) (collectSlotPublications allSlots)
+            else []
+          prefixBindings = concatMap slotBindings allSlots
+      in case cfRightTodo cf of
+        (nextKind, nextExpr) : laterTodo ->
+          let nextScope = containerSlotScope (cfKind cf) (cfBaseScope cf)
+                (reverse tied) [] prefixBindings nextKind
+              (slotOcc, nextOwner') =
+                if slotGetsOccurrence nextKind
+                  then let (occ, n') = freshOccurrence nextOwner in (Just occ, n')
+                  else (Nothing, nextOwner)
+              nextCF = cf
+                { cfCurrentKind = nextKind
+                , cfCurrentScope = nextScope
+                , cfRightTodo = laterTodo
                 }
-          in evalExpr nextScope nextExpr (Just slotOcc) [] (FrameSequence nextSF : restFrames) nextOwner'
+          in evalExpr nextScope nextExpr slotOcc [] (FrameContainer nextCF : restFrames) nextOwner'
         [] ->
-          let allSlots = reverse (seqLeftRev sf)
-          in if any (treeIsSuspended . seqSlotTree) allSlots
+          if any (treeIsSuspended . slotTree) allSlots
             then
-              let susp = SuspendedSequence
-                    (seqKind sf)
-                    (seqBaseScope sf)
-                    (seqOccurrence sf)
-                    (seqSelection sf)
-                    (seqRejections sf)
+              let susp = SuspendedContainer
+                    (cfKind cf)
+                    (cfOuterScope cf)
+                    (cfOccurrence cf)
+                    (cfRejections cf)
                     allSlots
               in returnTree (SuspendedTree susp) restFrames nextOwner
-            else do
-              let allEffects = concat
-                    [ outcomeDeclarationEffects (outcomeDeclarations outcome)
-                    | SeqSlot _ (ReadyTree outcome _) _ <- allSlots
-                    ]
-                  allPubs = [pub | DeclarationPublished pub <- allEffects]
-                  tied = tieFrameDeclarations (seqBaseScope sf) allPubs
-                  finalScope = installFrameLayer (seqBaseScope sf) (map snd tied)
-              stackAdmitDeclarations operations finalScope allEffects
-              let members = concatMap finalizedSlotExpressions allSlots
-                  finalExpr = case seqKind sf of
-                    SeqAtlasMap -> sequenceFrom AtlasMap members
-                    SeqMapSequence -> sequenceFrom MapSequence members
-              raw <- stackFinalizeOrdinary operations finalExpr
-              let decls = if null allEffects
-                    then NoDeclarations
-                    else AdmittedDeclarations allEffects
-                  outcome = raw
-                    { outcomeDeclarations = decls
-                    , outcomeSelection = seqSelection sf
-                    }
-              returnTree (ReadyTree outcome (seqRejections sf)) restFrames nextOwner
+            else finalizeContainer cf allSlots restFrames nextOwner
 
-    finalizedSlotExpressions (SeqSlot grouped (ReadyTree outcome _) _)
+    finalizeContainer cf allSlots restFrames nextOwner = case cfKind cf of
+      SequenceContainer seqKind selection -> do
+        let allEffects = collectSlotEffects allSlots
+        admitBlockEffects (cfBaseScope cf) allEffects
+        let members = concatMap finalizedSequenceExpressions allSlots
+            finalExpr = case seqKind of
+              SeqAtlasMap -> sequenceFrom AtlasMap members
+              SeqMapSequence -> sequenceFrom MapSequence members
+        raw <- stackFinalizeOrdinary operations finalExpr
+        let decls = if null allEffects
+              then NoDeclarations
+              else AdmittedDeclarations allEffects
+            outcome = raw
+              { outcomeDeclarations = decls
+              , outcomeSelection = selection
+              }
+        returnTree (ReadyTree outcome (cfRejections cf)) restFrames nextOwner
+
+      FunctionBodyContainer _ -> do
+        let allEffects = collectSlotEffects allSlots
+        admitBlockEffects (cfBaseScope cf) allEffects
+        let finalDecls =
+              [ case outcomeExpression outcome of
+                  DeclarationExpression rewritten -> rewritten
+                  _ -> origDecl
+              | ContainerSlot (FunctionDeclSlot origDecl) (ReadyTree outcome _) _ <- allSlots
+              ]
+        bodyExpr <- case [outcomeExpression outcome | ContainerSlot FunctionBodySlot (ReadyTree outcome _) _ <- allSlots] of
+          [expr] -> Right expr
+          _ -> Left (stackExhausted operations)
+        raw <- stackFinalizeOrdinary operations (FunctionBody finalDecls bodyExpr)
+        returnTree (ReadyTree raw (cfRejections cf)) restFrames nextOwner
+
+      PlainContainer origExpr -> do
+        let childExprs = [outcomeExpression outcome | ContainerSlot _ (ReadyTree outcome _) _ <- allSlots]
+            rebuilt = rebuildRewriteChildren origExpr childExprs
+            finalExpr = finalizeOrdinaryShape rebuilt
+        raw <- stackFinalizeOrdinary operations finalExpr
+        finishLeaf (cfOuterScope cf) origExpr (cfOccurrence cf) raw (cfRejections cf)
+          restFrames nextOwner
+
+    admitBlockEffects baseScope allEffects =
+      let allPubs = [pub | DeclarationPublished pub <- allEffects]
+          tied = tieFrameDeclarations baseScope allPubs
+          finalScope = installFrameLayer baseScope (map snd tied)
+      in stackAdmitDeclarations operations finalScope allEffects
+
+    finalizedSequenceExpressions (ContainerSlot (SequenceSlot grouped) (ReadyTree outcome _) _)
       | grouped = [outcomeExpression outcome]
       | otherwise = case outcomeExpression outcome of
           AtlasMap inner -> inner
           MapSequence inner -> inner
           other -> [other]
-    finalizedSlotExpressions _ = []
+    finalizedSequenceExpressions _ = []
 
     -- -----------------------------------------------------------------------
-    -- FunctionBodyFrame returns, waking, advancing, and finalization
+    -- Uniform declaration demands, wake matching, rebasing, and unzipping
     -- -----------------------------------------------------------------------
 
-    returnToFunctionBody fb tree restFrames nextOwner =
-      case fbStage fb of
-        FBVisitingDecls currentDecl rightDecls todoDecls bodySlot ->
-          let bindings = case tree of
-                ReadyTree outcome _ -> namedBindingsFor (fbCurrentScope fb) outcome
-                SuspendedTree _ -> []
-              slot = FBDeclSlot currentDecl tree bindings
-              newWakes = case tree of
-                ReadyTree outcome _ ->
-                  [ LocalFrameWake (publicationOccurrence pub)
-                      (dependentDeclarationIsLet (publicationDeclaration pub))
-                      False
-                  | DeclarationPublished pub <- outcomeDeclarationEffects (outcomeDeclarations outcome)
-                  ]
-                SuspendedTree _ -> []
-              updated = fb
-                { fbLeftDeclsRev = slot : fbLeftDeclsRev fb
-                , fbPendingWakes = fbPendingWakes fb <> newWakes
-                }
-          in processFBWakes updated rightDecls todoDecls bodySlot restFrames nextOwner
-        FBVisitingBody ->
-          let allDecls = reverse (fbLeftDeclsRev fb)
-          in case fbPendingWakes fb of
-            _ : remainingWakes ->
-              -- Only InheritedOuterWake can sit here; body was the last child so it's done.
-              returnToFunctionBody fb { fbPendingWakes = remainingWakes } tree restFrames nextOwner
-            [] -> finishOrSuspendFB fb allDecls tree restFrames nextOwner
+    declarationSatisfiesDemand wakeScoped singleDeclScope demand = case demand of
+      DemandIdentifierName name -> declarationAcceptsName name wakeScoped
+      DemandPhraseSyntax expr ->
+        not (null (stackEnumerateCandidates operations singleDeclScope expr))
 
-    processFBWakes fb rightDecls todoDecls bodySlot restFrames nextOwner =
-      case fbPendingWakes fb of
-        [] ->
-          let allLeftRev = reverse rightDecls <> fbLeftDeclsRev fb
-              normalized = fb { fbLeftDeclsRev = allLeftRev }
-          in advanceFB normalized todoDecls bodySlot restFrames nextOwner
-        wake : remainingWakes -> do
-          let allDecls = reverse (fbLeftDeclsRev fb) <> rightDecls
-              allPubs = collectFBPublications allDecls
-              tied = tieFrameDeclarations (fbBaseScope fb) allPubs
-          result <- case wake of
-            LocalFrameWake occ isLet rightOnly ->
-              case find ((== occ) . publicationOccurrence . fst) tied of
-                Nothing -> pure Nothing
-                Just (_, wakeScoped) ->
-                  if rightOnly
-                    then
-                      let (seenRev, remTied) = advanceTiedByFBSlots (reverse (fbLeftDeclsRev fb)) tied
-                          passedInit = isLet || any (fbSlotHasPublication occ) (fbLeftDeclsRev fb)
-                          prefixBindings = concatMap fbSlotBindings (reverse (fbLeftDeclsRev fb))
-                      in wakeInFBSlice fb wakeScoped (Just occ) passedInit
-                           (fbLeftDeclsRev fb) rightDecls todoDecls bodySlot seenRev remTied prefixBindings
-                           (LocalFrameWake occ isLet True : remainingWakes)
-                    else
-                      wakeInFBSlice fb wakeScoped (Just occ) isLet
-                        [] allDecls todoDecls bodySlot [] tied []
-                        (LocalFrameWake occ isLet True : remainingWakes)
-            InheritedOuterWake wakeScoped ->
-              let (seenRev, remTied) = advanceTiedByFBSlots (reverse (fbLeftDeclsRev fb)) tied
-                  prefixBindings = concatMap fbSlotBindings (reverse (fbLeftDeclsRev fb))
-              in wakeInFBSlice fb wakeScoped Nothing True
-                   (fbLeftDeclsRev fb) rightDecls todoDecls bodySlot seenRev remTied prefixBindings
-                   (InheritedOuterWake wakeScoped : remainingWakes)
-          case result of
-            Just action -> action restFrames nextOwner
-            Nothing ->
-              processFBWakes fb { fbPendingWakes = remainingWakes } rightDecls todoDecls bodySlot restFrames nextOwner
+    leafDemands expr kind = case kind of
+      LeafHeldPhrase _ -> [DemandPhraseSyntax expr]
+      LeafHeldCandidate held ->
+        DemandPhraseSyntax expr
+          : [DemandIdentifierName name | MissingDeclaration name <- NonEmpty.toList (heldCandidateBlockers held)]
 
-    wakeInFBSlice fb wakeScoped maybePubOcc passedInit leftRevInit rightDecls todoDecls bodySlot seenRevInit remTiedInit bindingsInit nextWakes =
-      go leftRevInit rightDecls seenRevInit remTiedInit passedInit bindingsInit
+    frameDemands (CaptureFrame _ origExpr _ search _)
+      | RewritePhrase <- candidateSearchPurpose search = [DemandPhraseSyntax origExpr]
+    frameDemands _ = []
+
+    subtreeDemands susp = case susp of
+      SuspendedLeaf _ expr _ kind -> leafDemands expr kind
+      SuspendedWrap frame child -> frameDemands frame <> subtreeDemands child
+      SuspendedContainer _ _ _ _ slots ->
+        concat [subtreeDemands child | ContainerSlot _ (SuspendedTree child) _ <- slots]
+
+    subtreeMatchesWake wakeScoped singleDeclScope =
+      any (declarationSatisfiesDemand wakeScoped singleDeclScope) . subtreeDemands
+
+    frameMatchesWake wakeScoped singleDeclScope frame =
+      any (declarationSatisfiesDemand wakeScoped singleDeclScope) (frameDemands frame)
+
+    -- | One top-down suspended-subtree zipper shared by waking and settling.
+    -- Rebases scopes identically along the path from root to matched leaf.
+    unzipSuspendedSubtree policy = go False
       where
-        singleDeclScope = installFrameLayer rootScope [wakeScoped]
-        go leftRev [] seenRev remTied passed prefixBindings =
-          case bodySlot of
-            Left (SuspendedTree bodySusp)
-              | passed
-              , subtreeMatchesWake wakeScoped singleDeclScope bodySusp -> do
-                  let bodyScope = extendNamedBindings prefixBindings
-                        (frameLayerScopeAt (fbBaseScope fb) seenRev remTied)
-                  woken <- tryWakeSubtree wakeScoped singleDeclScope bodyScope bodySusp
-                  case woken of
-                    Just (resumeAction, innerFrames) ->
-                      let resumedFB = fb
-                            { fbLeftDeclsRev = leftRev
-                            , fbCurrentScope = bodyScope
-                            , fbStage = FBVisitingBody
-                            , fbPendingWakes = nextWakes
-                            }
-                      in pure (Just (\outerFrames nextOwner ->
-                            resumeAction (innerFrames <> (FrameFunctionBody resumedFB : outerFrames)) nextOwner))
-                    Nothing -> pure Nothing
-            _ -> pure Nothing
-        go leftRev (slot : restRight) seenRev remTied passed prefixBindings =
-          case fbSlotTree slot of
-            ReadyTree outcome _ ->
-              let pubs = readyPublications outcome
-                  (seenRev', remTied') = consumeTied pubs seenRev remTied
-                  passed' = passed || maybe False (\occ -> any ((== occ) . publicationOccurrence) pubs) maybePubOcc
-              in go (slot : leftRev) restRight seenRev' remTied' passed'
-                   (prefixBindings <> fbSlotBindings slot)
-            SuspendedTree susp
-              | passed
-              , subtreeMatchesWake wakeScoped singleDeclScope susp -> do
-                  let slotScope = extendNamedBindings prefixBindings
-                        (frameLayerScopeAt (fbBaseScope fb) seenRev remTied)
-                  woken <- tryWakeSubtree wakeScoped singleDeclScope slotScope susp
-                  case woken of
-                    Just (resumeAction, innerFrames) ->
-                      let resumedFB = fb
-                            { fbLeftDeclsRev = leftRev
-                            , fbCurrentScope = slotScope
-                            , fbStage = FBVisitingDecls (fbSlotOrigDecl slot) restRight todoDecls bodySlot
-                            , fbPendingWakes = nextWakes
-                            }
-                      in pure (Just (\outerFrames nextOwner ->
-                            resumeAction (innerFrames <> (FrameFunctionBody resumedFB : outerFrames)) nextOwner))
-                    Nothing ->
-                      go (slot : leftRev) restRight seenRev remTied passed prefixBindings
-              | otherwise ->
-                  go (slot : leftRev) restRight seenRev remTied passed prefixBindings
+        go inSpec newOuter susp = case susp of
+          SuspendedLeaf _ expr maybeOcc kind ->
+            pure (fmap (, []) (policyMatchLeaf policy inSpec newOuter expr maybeOcc kind))
 
-    advanceFB fb todoDecls bodySlot restFrames nextOwner =
-      let allDecls = reverse (fbLeftDeclsRev fb)
-          allPubs = collectFBPublications allDecls
-          tied = tieFrameDeclarations (fbBaseScope fb) allPubs
-          prefixBindings = concatMap fbSlotBindings allDecls
-          nextScope = extendNamedBindings prefixBindings
-            (frameLayerScopeAt (fbBaseScope fb) (reverse tied) [])
-      in case todoDecls of
-        nextDecl : restTodo ->
-          let (slotOcc, nextOwner') = freshOccurrence nextOwner
-              nextFB = fb
-                { fbCurrentScope = nextScope
-                , fbStage = FBVisitingDecls nextDecl [] restTodo bodySlot
-                }
-          in evalExpr nextScope (DeclarationExpression nextDecl) (Just slotOcc) []
-              (FrameFunctionBody nextFB : restFrames) nextOwner'
-        [] -> case bodySlot of
-          Right bodyExpr ->
-            let nextFB = fb
-                  { fbCurrentScope = nextScope
-                  , fbStage = FBVisitingBody
-                  }
-            in evalExpr nextScope bodyExpr Nothing [] (FrameFunctionBody nextFB : restFrames) nextOwner
-          Left bodyTree ->
-            finishOrSuspendFB fb allDecls bodyTree restFrames nextOwner
+          SuspendedWrap frame child
+            | Just override <- policyOverrideFrame policy newOuter frame ->
+                pure (Just (override, []))
+            | otherwise -> do
+                (rebasedFrame, childScope) <- rebaseSingleFrame newOuter frame
+                let childSpec = inSpec || frameTrapsContinuation frame
+                res <- go childSpec childScope child
+                pure (fmap (\(act, innerFrames) -> (act, innerFrames <> [FrameSingle rebasedFrame])) res)
 
-    finishOrSuspendFB fb allDecls bodyTree restFrames nextOwner =
-      if any (treeIsSuspended . fbSlotTree) allDecls || treeIsSuspended bodyTree
-        then
-          let susp = SuspendedFunctionBody
-                (fbOuterScope fb)
-                (fbBaseScope fb)
-                (fbIdentity fb)
-                (fbOccurrence fb)
-                (fbRejections fb)
-                allDecls
-                bodyTree
-          in returnTree (SuspendedTree susp) restFrames nextOwner
-        else case bodyTree of
-          ReadyTree bodyOutcome _ -> do
-            let allEffects = concat
-                  [ outcomeDeclarationEffects (outcomeDeclarations outcome)
-                  | FBDeclSlot _ (ReadyTree outcome _) _ <- allDecls
-                  ]
-                allPubs = [pub | DeclarationPublished pub <- allEffects]
-                tied = tieFrameDeclarations (fbBaseScope fb) allPubs
-                finalScope = installFrameLayer (fbBaseScope fb) (map snd tied)
-            stackAdmitDeclarations operations finalScope allEffects
-            let finalDecls =
-                  [ case outcomeExpression outcome of
-                      DeclarationExpression rewritten -> rewritten
-                      _ -> origDecl
-                  | FBDeclSlot origDecl (ReadyTree outcome _) _ <- allDecls
-                  ]
-                finalExpr = FunctionBody finalDecls (outcomeExpression bodyOutcome)
-            raw <- stackFinalizeOrdinary operations finalExpr
-            returnTree (ReadyTree raw (fbRejections fb)) restFrames nextOwner
-          SuspendedTree _ -> Left (stackExhausted operations)
+          SuspendedContainer kind _ maybeOcc rejections slots -> do
+            let newBase = containerBaseScope kind newOuter
+                tied = if containerPublishes kind
+                  then tieFrameDeclarations newBase (collectSlotPublications slots)
+                  else []
+                walk _ [] _ _ _ = pure Nothing
+                walk leftRev (slot : restRight) seenRev remTied prefixBindings =
+                  case slotTree slot of
+                    ReadyTree outcome _ ->
+                      let (seenRev', remTied') = consumeTied (slotReadyPublications slot outcome) seenRev remTied
+                      in walk (slot : leftRev) restRight seenRev' remTied'
+                           (prefixBindings <> slotBindings slot)
+                    SuspendedTree childSusp
+                      | policyFilterChild policy childSusp -> do
+                          let slotScope = containerSlotScope kind newBase seenRev remTied prefixBindings (slotKind slot)
+                          res <- go inSpec slotScope childSusp
+                          case res of
+                            Just (act, innerFrames) ->
+                              let resumedCF = ContainerFrame
+                                    { cfKind = kind
+                                    , cfOuterScope = newOuter
+                                    , cfBaseScope = newBase
+                                    , cfOccurrence = maybeOcc
+                                    , cfRejections = rejections
+                                    , cfLeftRev = leftRev
+                                    , cfCurrentKind = slotKind slot
+                                    , cfCurrentScope = slotScope
+                                    , cfRightVisited = restRight
+                                    , cfRightTodo = []
+                                    , cfPendingWakes = if null restRight then [] else policyContainerPendingWakes policy
+                                    }
+                              in pure (Just (act, innerFrames <> [FrameContainer resumedCF]))
+                            Nothing ->
+                              walk (slot : leftRev) restRight seenRev remTied prefixBindings
+                      | otherwise ->
+                          walk (slot : leftRev) restRight seenRev remTied prefixBindings
+            walk [] slots [] tied []
 
-    -- -----------------------------------------------------------------------
-    -- PlainContainerFrame returns, waking, advancing, and finalization
-    -- -----------------------------------------------------------------------
+    tryWakeSubtree wakeScoped singleDeclScope =
+      unzipSuspendedSubtree SubtreeUnzipPolicy
+        { policyFilterChild = subtreeMatchesWake wakeScoped singleDeclScope
+        , policyOverrideFrame = \newScope frame -> case frame of
+            CaptureFrame _ origExpr maybeOcc _ _
+              | frameMatchesWake wakeScoped singleDeclScope frame ->
+                  Just (\frames nextOwner -> evalExpr newScope origExpr maybeOcc [] frames nextOwner)
+            _ -> Nothing
+        , policyMatchLeaf = \_ newScope expr maybeOcc kind ->
+            if declarationSatisfiesDemand wakeScoped singleDeclScope (DemandPhraseSyntax expr)
+              then Just (\frames nextOwner -> evalExpr newScope expr maybeOcc [] frames nextOwner)
+              else case kind of
+                LeafHeldPhrase _ -> Nothing
+                LeafHeldCandidate held -> tryWakeHeldCandidate wakeScoped newScope expr maybeOcc held
+        , policyContainerPendingWakes = [InheritedOuterWake wakeScoped]
+        }
 
-    returnToPlainContainer pc tree restFrames nextOwner =
-      let bindings = case tree of
-            ReadyTree outcome _ -> namedBindingsFor (pcCurrentScope pc) outcome
-            SuspendedTree _ -> []
-          child = PlainChild (pcCurrentRule pc) tree bindings
-          updated = pc { pcLeftRev = child : pcLeftRev pc }
-      in processPCWakes updated restFrames nextOwner
+    tryWakeHeldCandidate wakeScoped newEnv expr maybeOcc held
+      | not (any (\(MissingDeclaration name) -> declarationAcceptsName name wakeScoped) (heldCandidateBlockers held)) =
+          Nothing
+      | otherwise = case heldCandidateStage held of
+          HoldingCaptureTarget frame
+            | candidate : _ <- candidateSearchRemaining search
+            , MatchedCapture kind _ _ : _ <- candidateFrameRemaining frame
+            , Just pending <- candidateFrameActiveCapture frame ->
+                let prevMissing = NonEmpty.head (heldCandidateBlockers held)
+                    rebasedCont = rebaseCandidateContinuation newEnv (candidateFrameContinuation frame)
+                    captureOrdinal = length (candidateFrameCompletedRev frame)
+                    obs = stackExpectedHole operations (candidateContinuationScope rebasedCont)
+                      candidate captureOrdinal kind
+                in if observationAdvanced prevMissing obs
+                  then
+                    let updatedFrame = frame
+                          { candidateFrameContinuation = rebasedCont
+                          , candidateFrameActiveCapture = Just pending { pendingCaptureTarget = Just obs }
+                          }
+                    in Just (\frames nextOwner ->
+                          captureCandidate newEnv expr maybeOcc search (Just updatedFrame) frames nextOwner)
+                  else Nothing
+            | otherwise -> Nothing
 
-    processPCWakes pc restFrames nextOwner =
-      case pcPendingWakes pc of
-        [] ->
-          let allLeftRev = reverse (pcRightVisited pc) <> pcLeftRev pc
-              normalized = pc { pcLeftRev = allLeftRev, pcRightVisited = [] }
-          in advancePlainContainer normalized restFrames nextOwner
-        wakeScoped : remainingWakes -> do
-          let singleDeclScope = installFrameLayer rootScope [wakeScoped]
-              prefixBindings = concatMap pcChildBindings (reverse (pcLeftRev pc))
-          result <- wakeInPCSlice pc wakeScoped singleDeclScope (pcLeftRev pc) (pcRightVisited pc)
-            prefixBindings (wakeScoped : remainingWakes)
-          case result of
-            Just action -> action restFrames nextOwner
-            Nothing ->
-              processPCWakes pc { pcPendingWakes = remainingWakes } restFrames nextOwner
-
-    wakeInPCSlice pc wakeScoped singleDeclScope leftRevInit rightChildren bindingsInit nextWakes =
-      go leftRevInit rightChildren bindingsInit
-      where
-        go _ [] _ = pure Nothing
-        go leftRev (child : restRight) prefixBindings =
-          case pcChildTree child of
-            ReadyTree _ _ ->
-              go (child : leftRev) restRight (prefixBindings <> pcChildBindings child)
-            SuspendedTree susp
-              | subtreeMatchesWake wakeScoped singleDeclScope susp -> do
-                  let childScope = applyChildScopeRule (pcChildRule child)
-                        (extendNamedBindings prefixBindings (pcBaseScope pc))
-                  woken <- tryWakeSubtree wakeScoped singleDeclScope childScope susp
-                  case woken of
-                    Just (resumeAction, innerFrames) ->
-                      let resumedPC = pc
-                            { pcLeftRev = leftRev
-                            , pcCurrentRule = pcChildRule child
-                            , pcCurrentScope = childScope
-                            , pcRightVisited = restRight
-                            , pcPendingWakes = nextWakes
-                            }
-                      in pure (Just (\outerFrames nextOwner ->
-                            resumeAction (innerFrames <> (FramePlainContainer resumedPC : outerFrames)) nextOwner))
-                    Nothing ->
-                      go (child : leftRev) restRight prefixBindings
-              | otherwise ->
-                  go (child : leftRev) restRight prefixBindings
-
-    advancePlainContainer pc restFrames nextOwner =
-      case pcRightTodo pc of
-        (nextRule, nextExpr) : laterTodo ->
-          let prefixBindings = concatMap pcChildBindings (reverse (pcLeftRev pc))
-              nextScope = applyChildScopeRule nextRule
-                (extendNamedBindings prefixBindings (pcBaseScope pc))
-              nextPC = pc
-                { pcCurrentRule = nextRule
-                , pcCurrentScope = nextScope
-                , pcRightTodo = laterTodo
-                }
-          in evalExpr nextScope nextExpr Nothing [] (FramePlainContainer nextPC : restFrames) nextOwner
-        [] ->
-          let allChildren = reverse (pcLeftRev pc)
-          in if any (treeIsSuspended . pcChildTree) allChildren
-            then
-              let susp = SuspendedPlainContainer
-                    (pcBaseScope pc)
-                    (pcOrigExpr pc)
-                    (pcOccurrence pc)
-                    (pcRejections pc)
-                    allChildren
-              in returnTree (SuspendedTree susp) restFrames nextOwner
-            else do
-              let childExprs = [outcomeExpression outcome | PlainChild _ (ReadyTree outcome _) _ <- allChildren]
-                  rebuilt = rebuildRewriteChildren (pcOrigExpr pc) childExprs
-                  finalExpr = finalizeOrdinaryShape rebuilt
-              raw <- stackFinalizeOrdinary operations finalExpr
-              finishLeaf (pcBaseScope pc) (pcOrigExpr pc) (pcOccurrence pc) raw (pcRejections pc)
-                restFrames nextOwner
-
-    -- -----------------------------------------------------------------------
-    -- Top-down suspended-subtree wake matching, rebasing, and unzipping
-    -- -----------------------------------------------------------------------
-
-    subtreeMatchesWake wakeScoped singleDeclScope susp = case susp of
-      SuspendedLeaf _ expr _ kind -> case kind of
-        LeafHeldPhrase _ ->
-          not (null (stackEnumerateCandidates operations singleDeclScope expr))
-        LeafHeldCandidate held ->
-          not (null (stackEnumerateCandidates operations singleDeclScope expr))
-            || any (\(MissingDeclaration name) -> declarationAcceptsName name wakeScoped)
-                 (heldMissingDeclarations held)
-      SuspendedWrap frame child ->
-        frameMatchesWake singleDeclScope frame
-          || subtreeMatchesWake wakeScoped singleDeclScope child
-      SuspendedSequence _ _ _ _ _ slots ->
-        any (treeMatches . seqSlotTree) slots
-      SuspendedFunctionBody _ _ _ _ _ decls body ->
-        any (treeMatches . fbSlotTree) decls || treeMatches body
-      SuspendedPlainContainer _ _ _ _ children ->
-        any (treeMatches . pcChildTree) children
-      where
-        treeMatches (SuspendedTree child) = subtreeMatchesWake wakeScoped singleDeclScope child
-        treeMatches ReadyTree {} = False
-
-    frameMatchesWake singleDeclScope (CaptureFrame _ origExpr _ search _)
-      | RewritePhrase <- candidateSearchPurpose search =
-          not (null (stackEnumerateCandidates operations singleDeclScope origExpr))
-    frameMatchesWake _ _ = False
-
-    heldMissingDeclarations (HeldCapturing _ _ missing _) = [missing]
-    heldMissingDeclarations (HeldPrepared _ _ _ blockers _) = blockers
-
-    -- | Attempt to wake the leftmost matching & advancing leaf inside a
-    -- suspended subtree, rebasing intermediate scopes top-down as we descend.
-    tryWakeSubtree wakeScoped singleDeclScope newScope susp = case susp of
-      SuspendedLeaf _ expr maybeOcc kind -> case kind of
-        LeafHeldPhrase _
-          | not (null (stackEnumerateCandidates operations singleDeclScope expr)) ->
-              pure (Just (\frames nextOwner -> evalExpr newScope expr maybeOcc [] frames nextOwner, []))
-          | otherwise -> pure Nothing
-        LeafHeldCandidate held
-          | not (null (stackEnumerateCandidates operations singleDeclScope expr)) ->
-              pure (Just (\frames nextOwner -> evalExpr newScope expr maybeOcc [] frames nextOwner, []))
-          | otherwise ->
-              pure (fmap (\act -> (act, [])) (tryWakeHeldCandidate wakeScoped newScope expr maybeOcc held))
-
-      SuspendedWrap frame@(CaptureFrame _ origExpr maybeOcc _ _) child
-        | frameMatchesWake singleDeclScope frame ->
-            pure (Just (\frames nextOwner -> evalExpr newScope origExpr maybeOcc [] frames nextOwner, []))
-        | otherwise -> do
-            (rebasedFrame, childScope) <- rebaseSingleFrame newScope frame
-            res <- tryWakeSubtree wakeScoped singleDeclScope childScope child
-            pure (fmap (\(act, innerFrames) -> (act, innerFrames <> [FrameSingle rebasedFrame])) res)
-
-      SuspendedWrap frame child -> do
-        (rebasedFrame, childScope) <- rebaseSingleFrame newScope frame
-        res <- tryWakeSubtree wakeScoped singleDeclScope childScope child
-        pure (fmap (\(act, innerFrames) -> (act, innerFrames <> [FrameSingle rebasedFrame])) res)
-
-      SuspendedSequence kind _ maybeOcc selection rejections slots -> do
-        let allPubs = collectSequencePublications slots
-            tied = tieFrameDeclarations newScope allPubs
-            go _ [] _ _ _ = pure Nothing
-            go leftRev (slot : restRight) seenRev remTied prefixBindings =
-              case seqSlotTree slot of
-                ReadyTree outcome _ ->
-                  let (seenRev', remTied') = consumeTied (readyPublications outcome) seenRev remTied
-                  in go (slot : leftRev) restRight seenRev' remTied'
-                       (prefixBindings <> seqSlotBindings slot)
-                SuspendedTree childSusp
-                  | subtreeMatchesWake wakeScoped singleDeclScope childSusp -> do
-                      let slotScope = extendNamedBindings prefixBindings
-                            (frameLayerScopeAt newScope seenRev remTied)
-                      res <- tryWakeSubtree wakeScoped singleDeclScope slotScope childSusp
-                      case res of
-                        Just (act, innerFrames) ->
-                          let resumedSF = SequenceFrame
-                                { seqKind = kind
-                                , seqBaseScope = newScope
-                                , seqOccurrence = maybeOcc
-                                , seqSelection = selection
-                                , seqRejections = rejections
-                                , seqLeftRev = leftRev
-                                , seqCurrentGrouped = seqSlotGrouped slot
-                                , seqCurrentScope = slotScope
-                                , seqRightVisited = restRight
-                                , seqRightTodo = []
-                                , seqPendingWakes = [InheritedOuterWake wakeScoped]
-                                }
-                          in pure (Just (act, innerFrames <> [FrameSequence resumedSF]))
-                        Nothing ->
-                          go (slot : leftRev) restRight seenRev remTied prefixBindings
-                  | otherwise ->
-                      go (slot : leftRev) restRight seenRev remTied prefixBindings
-        go [] slots [] tied []
-
-      SuspendedFunctionBody _ _ fbIdent maybeOcc rejections decls bodyTree -> do
-        let newBase = enterDependentDeclarationScope fbIdent newScope
-            allPubs = collectFBPublications decls
-            tied = tieFrameDeclarations newBase allPubs
-            go leftRev [] seenRev remTied prefixBindings =
-              case bodyTree of
-                SuspendedTree bodySusp
-                  | subtreeMatchesWake wakeScoped singleDeclScope bodySusp -> do
-                      let bodyScope = extendNamedBindings prefixBindings
-                            (frameLayerScopeAt newBase seenRev remTied)
-                      res <- tryWakeSubtree wakeScoped singleDeclScope bodyScope bodySusp
-                      pure $ fmap (\(act, innerFrames) ->
-                        let resumedFB = FunctionBodyFrame
-                              { fbOuterScope = newScope
-                              , fbBaseScope = newBase
-                              , fbIdentity = fbIdent
-                              , fbOccurrence = maybeOcc
-                              , fbRejections = rejections
-                              , fbLeftDeclsRev = leftRev
-                              , fbCurrentScope = bodyScope
-                              , fbStage = FBVisitingBody
-                              , fbPendingWakes = []
-                              }
-                        in (act, innerFrames <> [FrameFunctionBody resumedFB])) res
-                _ -> pure Nothing
-            go leftRev (slot : restRight) seenRev remTied prefixBindings =
-              case fbSlotTree slot of
-                ReadyTree outcome _ ->
-                  let (seenRev', remTied') = consumeTied (readyPublications outcome) seenRev remTied
-                  in go (slot : leftRev) restRight seenRev' remTied'
-                       (prefixBindings <> fbSlotBindings slot)
-                SuspendedTree childSusp
-                  | subtreeMatchesWake wakeScoped singleDeclScope childSusp -> do
-                      let slotScope = extendNamedBindings prefixBindings
-                            (frameLayerScopeAt newBase seenRev remTied)
-                      res <- tryWakeSubtree wakeScoped singleDeclScope slotScope childSusp
-                      case res of
-                        Just (act, innerFrames) ->
-                          let resumedFB = FunctionBodyFrame
-                                { fbOuterScope = newScope
-                                , fbBaseScope = newBase
-                                , fbIdentity = fbIdent
-                                , fbOccurrence = maybeOcc
-                                , fbRejections = rejections
-                                , fbLeftDeclsRev = leftRev
-                                , fbCurrentScope = slotScope
-                                , fbStage = FBVisitingDecls (fbSlotOrigDecl slot) restRight [] (Left bodyTree)
-                                , fbPendingWakes = [InheritedOuterWake wakeScoped]
-                                }
-                          in pure (Just (act, innerFrames <> [FrameFunctionBody resumedFB]))
-                        Nothing ->
-                          go (slot : leftRev) restRight seenRev remTied prefixBindings
-                  | otherwise ->
-                      go (slot : leftRev) restRight seenRev remTied prefixBindings
-        go [] decls [] tied []
-
-      SuspendedPlainContainer _ origExpr maybeOcc rejections children -> do
-        let go _ [] _ = pure Nothing
-            go leftRev (child : restRight) prefixBindings =
-              case pcChildTree child of
-                ReadyTree _ _ ->
-                  go (child : leftRev) restRight (prefixBindings <> pcChildBindings child)
-                SuspendedTree childSusp
-                  | subtreeMatchesWake wakeScoped singleDeclScope childSusp -> do
-                      let childScope = applyChildScopeRule (pcChildRule child)
-                            (extendNamedBindings prefixBindings newScope)
-                      res <- tryWakeSubtree wakeScoped singleDeclScope childScope childSusp
-                      case res of
-                        Just (act, innerFrames) ->
-                          let resumedPC = PlainContainerFrame
-                                { pcBaseScope = newScope
-                                , pcOrigExpr = origExpr
-                                , pcOccurrence = maybeOcc
-                                , pcRejections = rejections
-                                , pcLeftRev = leftRev
-                                , pcCurrentRule = pcChildRule child
-                                , pcCurrentScope = childScope
-                                , pcRightVisited = restRight
-                                , pcRightTodo = []
-                                , pcPendingWakes = [wakeScoped]
-                                }
-                          in pure (Just (act, innerFrames <> [FramePlainContainer resumedPC]))
-                        Nothing ->
-                          go (child : leftRev) restRight prefixBindings
-                  | otherwise ->
-                      go (child : leftRev) restRight prefixBindings
-        go [] children []
-
-    tryWakeHeldCandidate wakeScoped newEnv expr maybeOcc held = case held of
-      HeldCapturing search frame (MissingDeclaration missingName) _
-        | declarationAcceptsName missingName wakeScoped
-        , candidate : _ <- candidateSearchRemaining search
-        , MatchedCapture kind _ _ : _ <- candidateFrameRemaining frame
-        , Just pending <- candidateFrameActiveCapture frame ->
-            let rebasedCont = rebaseCandidateContinuation newEnv (candidateFrameContinuation frame)
-                captureOrdinal = length (candidateFrameCompletedRev frame)
-                obs = stackExpectedHole operations (candidateContinuationScope rebasedCont)
-                  candidate captureOrdinal kind
-            in if observationAdvanced (MissingDeclaration missingName) obs
-              then
-                let updatedFrame = frame
-                      { candidateFrameContinuation = rebasedCont
-                      , candidateFrameActiveCapture = Just pending { pendingCaptureTarget = Just obs }
-                      }
-                in Just (\frames nextOwner ->
-                      captureCandidate newEnv expr maybeOcc search (Just updatedFrame) frames nextOwner)
-              else Nothing
-        | otherwise -> Nothing
-
-      HeldPrepared search selected captureRejections blockers _
-        | any (\(MissingDeclaration name) -> declarationAcceptsName name wakeScoped) blockers ->
+          HoldingPreparedCandidate selected captureRejections ->
             let rebasedCont = rebaseCandidateContinuation newEnv (selectedContinuation selected)
                 rebasedEnv = candidateContinuationScope rebasedCont
                 (capturesAdvanced, updatedCaptures) =
@@ -1479,8 +1141,9 @@ runRewriteStack operations initialEnvironment source =
                     decidePreparedCandidate newEnv expr maybeOcc search updatedSelected
                       captureRejections frames nextOwner)
               else Nothing
-        | otherwise -> Nothing
       where
+        search = heldCandidateSearch held
+
         refreshCapture rebasedEnv capture (accAdvanced, accCaptures)
           | not (completedCaptureIsStructural capture)
           , SemanticPublicationBlocked prevMissing <- completedCaptureActual capture =
@@ -1524,10 +1187,10 @@ runRewriteStack operations initialEnvironment source =
     settleBlocked rootSusp nextOwner = do
       let suspRootScope = rootScopeOf rootSusp
       trySettle
-        [ unzipLeftmostSpeculativeCandidate suspRootScope rootSusp
-        , unzipLeftmostSpeculativePhrase suspRootScope rootSusp
-        , unzipLeftmostCandidate suspRootScope rootSusp
-        , unzipLeftmostPhrase suspRootScope rootSusp
+        [ unzipLeftmostLeaf matchSpeculativeCandidate suspRootScope rootSusp
+        , unzipLeftmostLeaf matchSpeculativePhrase suspRootScope rootSusp
+        , unzipLeftmostLeaf matchAnyCandidate suspRootScope rootSusp
+        , unzipLeftmostLeaf matchAnyPhrase suspRootScope rootSusp
         ]
       where
         trySettle [] = Left (stackExhausted operations)
@@ -1537,11 +1200,34 @@ runRewriteStack operations initialEnvironment source =
             Just (action, frames) -> action frames nextOwner
             Nothing -> trySettle rest
 
+        unzipLeftmostLeaf matchLeaf = unzipSuspendedSubtree SubtreeUnzipPolicy
+          { policyFilterChild = const True
+          , policyOverrideFrame = \_ _ -> Nothing
+          , policyMatchLeaf = matchLeaf
+          , policyContainerPendingWakes = []
+          }
+
+        matchSpeculativeCandidate inSpec env expr occ (LeafHeldCandidate held)
+          | inSpec = Just (\frames nextOwner -> rejectHeldCandidate env expr occ held frames nextOwner)
+        matchSpeculativeCandidate _ _ _ _ _ = Nothing
+
+        matchSpeculativePhrase inSpec env expr occ (LeafHeldPhrase held)
+          | inSpec = Just (\frames nextOwner ->
+              continueAfterCandidates False env expr occ (heldPhraseRejections held) frames nextOwner)
+        matchSpeculativePhrase _ _ _ _ _ = Nothing
+
+        matchAnyCandidate _ env expr occ (LeafHeldCandidate held) =
+          Just (\frames nextOwner -> rejectHeldCandidate env expr occ held frames nextOwner)
+        matchAnyCandidate _ _ _ _ _ = Nothing
+
+        matchAnyPhrase _ env expr occ (LeafHeldPhrase held) =
+          Just (\frames nextOwner ->
+            continueAfterCandidates False env expr occ (heldPhraseRejections held) frames nextOwner)
+        matchAnyPhrase _ _ _ _ _ = Nothing
+
     rootScopeOf (SuspendedLeaf s _ _ _) = s
     rootScopeOf (SuspendedWrap f _) = singleFrameScope f
-    rootScopeOf (SuspendedSequence _ s _ _ _ _) = s
-    rootScopeOf (SuspendedFunctionBody s _ _ _ _ _ _) = s
-    rootScopeOf (SuspendedPlainContainer s _ _ _ _) = s
+    rootScopeOf (SuspendedContainer _ s _ _ _) = s
 
     singleFrameScope (ProviderFrame s _ _ _) = s
     singleFrameScope (ScopedSourceFrame s _ _ _ _) = s
@@ -1557,177 +1243,36 @@ runRewriteStack operations initialEnvironment source =
         [] -> False
     frameTrapsContinuation _ = False
 
-    unzipLeftmostSpeculativeCandidate = unzipLeftmostLeaf False $ \inSpec env expr occ kind ->
-      case kind of
-        LeafHeldCandidate held | inSpec ->
-          Just (\frames nextOwner ->
-            rejectHeldCandidate env expr occ held frames nextOwner)
-        _ -> Nothing
-
-    unzipLeftmostSpeculativePhrase = unzipLeftmostLeaf False $ \inSpec env expr occ kind ->
-      case kind of
-        LeafHeldPhrase held | inSpec ->
-          Just (\frames nextOwner ->
-            continueAfterCandidates False env expr occ (heldPhraseRejections held) frames nextOwner)
-        _ -> Nothing
-
-    unzipLeftmostCandidate = unzipLeftmostLeaf False $ \_ env expr occ kind -> case kind of
-      LeafHeldCandidate held ->
-        Just (\frames nextOwner ->
-          rejectHeldCandidate env expr occ held frames nextOwner)
-      LeafHeldPhrase _ -> Nothing
-
-    unzipLeftmostPhrase = unzipLeftmostLeaf False $ \_ env expr occ kind -> case kind of
-      LeafHeldPhrase held ->
-        Just (\frames nextOwner ->
-          continueAfterCandidates False env expr occ (heldPhraseRejections held) frames nextOwner)
-      LeafHeldCandidate _ -> Nothing
-
-    unzipLeftmostLeaf inSpec matchLeaf newScope susp = case susp of
-      SuspendedLeaf _ expr maybeOcc kind ->
-        pure (fmap (\act -> (act, [])) (matchLeaf inSpec newScope expr maybeOcc kind))
-
-      SuspendedWrap frame child -> do
-        (rebasedFrame, childScope) <- rebaseSingleFrame newScope frame
-        let childSpec = inSpec || frameTrapsContinuation frame
-        res <- unzipLeftmostLeaf childSpec matchLeaf childScope child
-        pure (fmap (\(act, innerFrames) -> (act, innerFrames <> [FrameSingle rebasedFrame])) res)
-
-      SuspendedSequence kind _ maybeOcc selection rejections slots -> do
-        let allPubs = collectSequencePublications slots
-            tied = tieFrameDeclarations newScope allPubs
-            go _ [] _ _ _ = pure Nothing
-            go leftRev (slot : restRight) seenRev remTied prefixBindings =
-              case seqSlotTree slot of
-                ReadyTree outcome _ ->
-                  let (seenRev', remTied') = consumeTied (readyPublications outcome) seenRev remTied
-                  in go (slot : leftRev) restRight seenRev' remTied'
-                       (prefixBindings <> seqSlotBindings slot)
-                SuspendedTree childSusp -> do
-                  let slotScope = extendNamedBindings prefixBindings
-                        (frameLayerScopeAt newScope seenRev remTied)
-                  res <- unzipLeftmostLeaf inSpec matchLeaf slotScope childSusp
-                  case res of
-                    Just (act, innerFrames) ->
-                      let resumedSF = SequenceFrame
-                            { seqKind = kind
-                            , seqBaseScope = newScope
-                            , seqOccurrence = maybeOcc
-                            , seqSelection = selection
-                            , seqRejections = rejections
-                            , seqLeftRev = leftRev
-                            , seqCurrentGrouped = seqSlotGrouped slot
-                            , seqCurrentScope = slotScope
-                            , seqRightVisited = restRight
-                            , seqRightTodo = []
-                            , seqPendingWakes = []
-                            }
-                      in pure (Just (act, innerFrames <> [FrameSequence resumedSF]))
-                    Nothing ->
-                      go (slot : leftRev) restRight seenRev remTied prefixBindings
-        go [] slots [] tied []
-
-      SuspendedFunctionBody _ _ fbIdent maybeOcc rejections decls bodyTree -> do
-        let newBase = enterDependentDeclarationScope fbIdent newScope
-            allPubs = collectFBPublications decls
-            tied = tieFrameDeclarations newBase allPubs
-            go leftRev [] seenRev remTied prefixBindings =
-              case bodyTree of
-                SuspendedTree bodySusp -> do
-                  let bodyScope = extendNamedBindings prefixBindings
-                        (frameLayerScopeAt newBase seenRev remTied)
-                  res <- unzipLeftmostLeaf inSpec matchLeaf bodyScope bodySusp
-                  pure $ fmap (\(act, innerFrames) ->
-                    let resumedFB = FunctionBodyFrame
-                          { fbOuterScope = newScope
-                          , fbBaseScope = newBase
-                          , fbIdentity = fbIdent
-                          , fbOccurrence = maybeOcc
-                          , fbRejections = rejections
-                          , fbLeftDeclsRev = leftRev
-                          , fbCurrentScope = bodyScope
-                          , fbStage = FBVisitingBody
-                          , fbPendingWakes = []
-                          }
-                    in (act, innerFrames <> [FrameFunctionBody resumedFB])) res
-                ReadyTree _ _ -> pure Nothing
-            go leftRev (slot : restRight) seenRev remTied prefixBindings =
-              case fbSlotTree slot of
-                ReadyTree outcome _ ->
-                  let (seenRev', remTied') = consumeTied (readyPublications outcome) seenRev remTied
-                  in go (slot : leftRev) restRight seenRev' remTied'
-                       (prefixBindings <> fbSlotBindings slot)
-                SuspendedTree childSusp -> do
-                  let slotScope = extendNamedBindings prefixBindings
-                        (frameLayerScopeAt newBase seenRev remTied)
-                  res <- unzipLeftmostLeaf inSpec matchLeaf slotScope childSusp
-                  case res of
-                    Just (act, innerFrames) ->
-                      let resumedFB = FunctionBodyFrame
-                            { fbOuterScope = newScope
-                            , fbBaseScope = newBase
-                            , fbIdentity = fbIdent
-                            , fbOccurrence = maybeOcc
-                            , fbRejections = rejections
-                            , fbLeftDeclsRev = leftRev
-                            , fbCurrentScope = slotScope
-                            , fbStage = FBVisitingDecls (fbSlotOrigDecl slot) restRight [] (Left bodyTree)
-                            , fbPendingWakes = []
-                            }
-                      in pure (Just (act, innerFrames <> [FrameFunctionBody resumedFB]))
-                    Nothing ->
-                      go (slot : leftRev) restRight seenRev remTied prefixBindings
-        go [] decls [] tied []
-
-      SuspendedPlainContainer _ origExpr maybeOcc rejections children -> do
-        let go _ [] _ = pure Nothing
-            go leftRev (child : restRight) prefixBindings =
-              case pcChildTree child of
-                ReadyTree _ _ ->
-                  go (child : leftRev) restRight (prefixBindings <> pcChildBindings child)
-                SuspendedTree childSusp -> do
-                  let childScope = applyChildScopeRule (pcChildRule child)
-                        (extendNamedBindings prefixBindings newScope)
-                  res <- unzipLeftmostLeaf inSpec matchLeaf childScope childSusp
-                  case res of
-                    Just (act, innerFrames) ->
-                      let resumedPC = PlainContainerFrame
-                            { pcBaseScope = newScope
-                            , pcOrigExpr = origExpr
-                            , pcOccurrence = maybeOcc
-                            , pcRejections = rejections
-                            , pcLeftRev = leftRev
-                            , pcCurrentRule = pcChildRule child
-                            , pcCurrentScope = childScope
-                            , pcRightVisited = restRight
-                            , pcRightTodo = []
-                            , pcPendingWakes = []
-                            }
-                      in pure (Just (act, innerFrames <> [FramePlainContainer resumedPC]))
-                    Nothing ->
-                      go (child : leftRev) restRight prefixBindings
-        go [] children []
-
     -- -----------------------------------------------------------------------
-    -- Pure publication-zipper helpers (zero Ints)
+    -- Pure publication-zipper helpers (single authority for all containers)
     -- -----------------------------------------------------------------------
 
     readyPublications outcome =
       [pub | DeclarationPublished pub <- outcomeDeclarationEffects (outcomeDeclarations outcome)]
 
-    collectSequencePublications slots =
-      concat [readyPublications outcome | SeqSlot _ (ReadyTree outcome _) _ <- slots]
+    slotReadyPublications slot outcome
+      | slotCanPublish (slotKind slot) = readyPublications outcome
+      | otherwise = []
 
-    collectFBPublications decls =
-      concat [readyPublications outcome | FBDeclSlot _ (ReadyTree outcome _) _ <- decls]
+    collectSlotEffects slots =
+      concat
+        [ outcomeDeclarationEffects (outcomeDeclarations outcome)
+        | slot <- slots
+        , slotCanPublish (slotKind slot)
+        , ReadyTree outcome _ <- [slotTree slot]
+        ]
 
-    slotHasPublication occ (SeqSlot _ (ReadyTree outcome _) _) =
-      any ((== occ) . publicationOccurrence) (readyPublications outcome)
-    slotHasPublication _ _ = False
+    collectSlotPublications slots =
+      concat
+        [ slotReadyPublications slot outcome
+        | slot <- slots
+        , ReadyTree outcome _ <- [slotTree slot]
+        ]
 
-    fbSlotHasPublication occ (FBDeclSlot _ (ReadyTree outcome _) _) =
-      any ((== occ) . publicationOccurrence) (readyPublications outcome)
-    fbSlotHasPublication _ _ = False
+    slotHasPublication occ slot = case slotTree slot of
+      ReadyTree outcome _ ->
+        any ((== occ) . publicationOccurrence) (slotReadyPublications slot outcome)
+      SuspendedTree _ -> False
 
     consumeTied pubs seenRev remTied =
       foldl' step (seenRev, remTied) pubs
@@ -1738,16 +1283,10 @@ runRewriteStack operations initialEnvironment source =
     advanceTiedBySlots slots tied =
       foldl' step ([], tied) slots
       where
-        step (seenRev, remTied) (SeqSlot _ (ReadyTree outcome _) _) =
-          consumeTied (readyPublications outcome) seenRev remTied
-        step pair _ = pair
-
-    advanceTiedByFBSlots decls tied =
-      foldl' step ([], tied) decls
-      where
-        step (seenRev, remTied) (FBDeclSlot _ (ReadyTree outcome _) _) =
-          consumeTied (readyPublications outcome) seenRev remTied
-        step pair _ = pair
+        step (seenRev, remTied) slot = case slotTree slot of
+          ReadyTree outcome _ ->
+            consumeTied (slotReadyPublications slot outcome) seenRev remTied
+          SuspendedTree _ -> (seenRev, remTied)
 
 -- ---------------------------------------------------------------------------
 -- Pure structural container reconstruction (zero Ints)

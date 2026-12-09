@@ -19,6 +19,7 @@ module Evaluation.Declaration
   , selectedDeclarationMember
   , attachDeclarationCanonicalEvidence
   , attachCanonicalWitness
+  , withDeclarationProvisionalSeed
   ) where
 
 import Control.Applicative ((<|>))
@@ -28,7 +29,7 @@ import Data.List.NonEmpty qualified as NonEmpty
 import DatraLanguage.AST
   ( DeclarationBranchReference, DependentDeclaration (..)
   , Expression (..), SimpleIdentifierString (..), StringTemplateInterpolation (..)
-  , dependentDeclarationIsValid, literalIdentifierExpression
+  , attachedFunctionSignature, dependentDeclarationIsValid, literalIdentifierExpression
   )
 import DatraLanguage.DependentDeclaration
   ( dependentDeclaration, dependentDeclarationBranchOrdinal
@@ -37,7 +38,8 @@ import DatraLanguage.ContextualDeclaration (ContextualRole (ContextualIt))
 import DatraTypes
 import DatraTypes.Evaluation
   ( Interpreter, ResolutionKey (..), ResolutionStack, ScopedInterpreter
-  , beginDeclarationResolution, declarationSeed )
+  , beginDeclarationResolution, declarationOccurrenceSeed
+  , withDeclarationSeed )
 import DatraTypes.Scope
   ( DependentDeclarationBinding (..)
   , DependentDeclarationImplementation (..), Scope, ScopedDependentDeclaration (..), scopeActivation )
@@ -78,9 +80,10 @@ import StringInterpolation.Exact (matchesExactSkeleton)
 
 data SyntaxEvaluator = SyntaxEvaluator
   { observeSyntaxExpression :: Scope -> Interpreter
-  -- The current continuation and the declaration's lexical schema scope.
+  -- The current continuation and the owning declaration (whose lexical schema
+  -- scope and provisional seed govern capture-target evaluation).
   , observeSyntaxTarget
-      :: Scope -> Scope -> Natural -> Interpreter
+      :: Scope -> ScopedDependentDeclaration -> Natural -> Interpreter
   , invokeSyntaxBranch
       :: Scope
       -> ScopedDependentDeclarationBranch
@@ -187,6 +190,32 @@ captureDeclarationArgument callable argument
       Just (ApplyInterpretedDeclarationBranch inner) -> inner
       _ -> value
 
+applyCallableToCaptures
+  :: EvaluationIdentity
+  -> Scope
+  -> Interpreter
+  -> InterpretedValue
+  -> [DeclarationCapture]
+  -> Either InterpretingError InterpretedValue
+applyCallableToCaptures identity caller interpret callable captures = case captures of
+  [] -> Right callable
+  [capture] -> declarationCapture capture >>= apply
+  _ -> do
+    values <- traverse semanticCapture captures
+    let expressions = map declarationCaptureExpression captures
+    supplied <- runProtectedOperation (scopeActivation caller) values
+      (Right . buildAtlasMapFromValues makeAtlasMap expressions)
+    apply supplied
+  where
+    apply = applyDeclarationValue identity caller callable
+    declarationCapture (ValueCapture _ value) = Right value
+    declarationCapture capture =
+      case captureDeclarationArgument callable (declarationCaptureExpression capture) of
+        Just declValue -> Right declValue
+        Nothing -> interpret (declarationCaptureExpression capture)
+    semanticCapture (ValueCapture _ value) = Right value
+    semanticCapture capture = interpret (declarationCaptureExpression capture)
+
 invokeDeclarationBranch
   :: EvaluationIdentity
   -> Scope
@@ -204,24 +233,8 @@ invokeDeclarationBranch identity caller interpret evaluateEntry forward resolve 
           prepared <- zipWithM nativeCapture slots captures
           invokeNative hook prepared
       | otherwise -> noAlternative
-    _ -> case captures of
-      [] -> Right callable
-      [capture] -> declarationCapture capture >>= apply
-      _ -> do
-        values <- traverse semanticCapture captures
-        let expressions = map declarationCaptureExpression captures
-        supplied <- runProtectedOperation (scopeActivation caller) values
-          (Right . buildAtlasMapFromValues makeAtlasMap expressions)
-        apply supplied
+    _ -> applyCallableToCaptures identity caller interpret callable captures
   where
-    apply = applyDeclarationValue identity caller callable
-    declarationCapture (ValueCapture _ value) = Right value
-    declarationCapture capture =
-      case captureDeclarationArgument callable (declarationCaptureExpression capture) of
-        Just declValue -> Right declValue
-        Nothing -> interpret (declarationCaptureExpression capture)
-    semanticCapture (ValueCapture _ value) = Right value
-    semanticCapture capture = interpret (declarationCaptureExpression capture)
     nativeCapture slot capture = do
       prepared <- prepareStructuralDeclarationCapture forward caller slot capture
       maybe noAlternative Right prepared
@@ -486,6 +499,47 @@ requireDisjointDeclarationNames providers decision =
 -- | Recursive evaluation with the lexical declaration self, when present.
 type DeclarationInterpreter = Maybe ScopedDependentDeclaration -> ScopedInterpreter
 
+-- | Install a lazy provisional seed for a source declaration's occurrence while
+-- evaluating its head capture targets, attached function signature, or
+-- canonical evidence. The seed evaluates the underlying implementation body
+-- under the unseeded resolution stack so ill-founded self-references fail
+-- rather than blackholing.
+withDeclarationProvisionalSeed
+  :: DeclarationInterpreter
+  -> ScopedDependentDeclaration
+  -> ResolutionStack
+  -> ResolutionStack
+withDeclarationProvisionalSeed evaluate scoped resolving =
+  case scopedDependentDeclarationValue scoped of
+    Nothing -> resolving
+    Just declaration ->
+      let captured = scopedDependentDeclarationScope scoped
+          body = provisionalDeclarationBody (dependentDeclarationImplementation declaration)
+          seed = evaluateDeclarationDefinitionActive evaluate scoped captured resolving body
+      in withDeclarationSeed (scopedDeclarationOccurrence scoped) seed resolving
+
+provisionalDeclarationBody :: Expression -> Expression
+provisionalDeclarationBody implementation = case implementation of
+  FunctionApplication _ body | Just _ <- attachedFunctionSignature implementation -> body
+  MapSpecification body _ | Just _ <- attachedFunctionSignature implementation -> body
+  _ -> implementation
+
+selectSeededValue :: InterpretedValue -> InterpretedValue
+selectSeededValue seed = maybe seed makeFunctionValue (interpretedFunctionBody seed)
+
+invokeSeededDeclarationBranch
+  :: EvaluationIdentity
+  -> Scope
+  -> Interpreter
+  -> Either InterpretingError InterpretedValue
+  -> [DeclarationCapture]
+  -> Either InterpretingError InterpretedValue
+invokeSeededDeclarationBranch identity caller interpret seed captures = do
+  seeded <- selectSeededValue <$> seed
+  if null captures || not (isFunctionFamily seeded)
+    then Right seeded
+    else applyCallableToCaptures identity caller interpret seeded captures
+
 -- | Attach a lazy canonical-value injectivity proof thunk to admitted name
 -- evidence for a @val@ declaration. Non-@val@ declarations carry 'Nothing'.
 attachDeclarationCanonicalEvidence
@@ -513,8 +567,9 @@ requireDeclarationCanonicalEvidence evaluate resolving scoped admitted =
     Just evidenceEither -> evidenceEither
     Nothing -> do
       let familyCaptured = scopedDependentDeclarationFamilyScope scoped
+          seededResolving = withDeclarationProvisionalSeed evaluate scoped resolving
           alternatives = declarationNameAlternatives
-            (evaluateDeclarationSchema evaluate familyCaptured resolving)
+            (evaluateDeclarationSchema evaluate familyCaptured seededResolving)
             (scopedIdentifierBranches scoped)
       requireDisjointAlternatives [alternatives]
       let freshEvidence = admittedDeclarationNameEvidence alternatives
@@ -610,46 +665,51 @@ invokeSelectedDeclarationApplication
   -> [DeclarationCapture]
   -> Either InterpretingError InterpretedValue
 invokeSelectedDeclarationApplication evaluate identity resolving caller interpret
-    reference selected targets captures = do
-  prepared <- prepareSelectedDeclarationBranch evaluate resolving selected targets
-  let scoped = scopedDependentDeclarationBranchDeclaration selected
-      slots = preparedDeclarationCaptures prepared
-      apply branch bindings arguments = do
-        callable <- selectedDeclarationBranchValue evaluate resolving reference selected branch bindings
-        invokeDeclarationBranch identity caller interpret evaluateEntry forward resolve callable arguments
-      evaluateEntry index entryScope entry =
-        evaluate Nothing (childEvaluationIdentity index identity) entryScope resolving entry
-      select = selectDependentDeclarationMember evaluate resolving
-      resolve = closureResolver (selectClosureDeclaration select)
-      forward = selectForwardedDeclarationSyntax select caller
-  case scopedDependentDeclarationValue scoped of
-    Just _ | length slots == length captures -> do
-      let capturedSlots = zip slots captures
-      structural <- traverse (uncurry (prepareStructuralDeclarationCapture forward caller)) capturedSlots
-      let classify ((slot, capture), mStructural) = case mStructural of
-            Just (_, expressionValue)
-              | isDeclarationExpressionTarget (preparedDependentSlotTarget slot)
-              , Just decl <- dependentDeclaration expressionValue ->
-                  Right (slot, ValueCapture expressionValue (makeDeclarationExpressionValue decl))
-            Just (origin, expressionValue) ->
-              Left (slot, origin, expressionValue)
-            Nothing ->
-              Right (slot, capture)
-          classified = map classify (zip capturedSlots structural)
-          structuralArguments = [entry | Left entry <- classified]
-          semanticArguments = [entry | Right entry <- classified]
-      case structuralArguments of
-        [] -> apply prepared [] (map snd semanticArguments)
-        _ -> do
-          let branch = prepared { preparedDeclarationCaptures = map fst semanticArguments }
-              syntaxBindings =
-                [ DependentDeclarationBinding (literalIdentifierExpression (SimpleIdentifierString name))
-                    [] (BoundDeclarationSyntax origin expressionValue)
-                | (slot, origin, expressionValue) <- structuralArguments
-                , Just name <- [preparedDependentSlotName slot]
-                ]
-          apply branch syntaxBindings (map snd semanticArguments)
-    _ -> apply prepared [] captures
+    reference selected targets captures =
+  case declarationOccurrenceSeed (scopedDeclarationOccurrence scoped) resolving of
+    Just seed -> invokeSeededDeclarationBranch identity caller interpret seed captures
+    Nothing -> do
+      let seededResolving = withDeclarationProvisionalSeed evaluate scoped resolving
+      prepared <- prepareSelectedDeclarationBranch evaluate seededResolving selected targets
+      let slots = preparedDeclarationCaptures prepared
+          apply branch bindings arguments = do
+            callable <- selectedDeclarationBranchValue evaluate resolving reference selected branch bindings
+            invokeDeclarationBranch identity caller interpret evaluateEntry forward resolve callable arguments
+          evaluateEntry index entryScope entry =
+            evaluate Nothing (childEvaluationIdentity index identity) entryScope resolving entry
+          select = selectDependentDeclarationMember evaluate resolving
+          resolve = closureResolver (selectClosureDeclaration select)
+          forward = selectForwardedDeclarationSyntax select caller
+      case scopedDependentDeclarationValue scoped of
+        Just _ | length slots == length captures -> do
+          let capturedSlots = zip slots captures
+          structural <- traverse (uncurry (prepareStructuralDeclarationCapture forward caller)) capturedSlots
+          let classify ((slot, capture), mStructural) = case mStructural of
+                Just (_, expressionValue)
+                  | isDeclarationExpressionTarget (preparedDependentSlotTarget slot)
+                  , Just decl <- dependentDeclaration expressionValue ->
+                      Right (slot, ValueCapture expressionValue (makeDeclarationExpressionValue decl))
+                Just (origin, expressionValue) ->
+                  Left (slot, origin, expressionValue)
+                Nothing ->
+                  Right (slot, capture)
+              classified = map classify (zip capturedSlots structural)
+              structuralArguments = [entry | Left entry <- classified]
+              semanticArguments = [entry | Right entry <- classified]
+          case structuralArguments of
+            [] -> apply prepared [] (map snd semanticArguments)
+            _ -> do
+              let branch = prepared { preparedDeclarationCaptures = map fst semanticArguments }
+                  syntaxBindings =
+                    [ DependentDeclarationBinding (literalIdentifierExpression (SimpleIdentifierString name))
+                        [] (BoundDeclarationSyntax origin expressionValue)
+                    | (slot, origin, expressionValue) <- structuralArguments
+                    , Just name <- [preparedDependentSlotName slot]
+                    ]
+              apply branch syntaxBindings (map snd semanticArguments)
+        _ -> apply prepared [] captures
+  where
+    scoped = scopedDependentDeclarationBranchDeclaration selected
 
 evaluateSelectedDeclarationBranch
   :: DeclarationInterpreter
@@ -658,9 +718,15 @@ evaluateSelectedDeclarationBranch
   -> ScopedDependentDeclarationBranch
   -> [Maybe InterpretedValue]
   -> Either InterpretingError InterpretedValue
-evaluateSelectedDeclarationBranch evaluate resolving reference selected targets = do
-  prepared <- prepareSelectedDeclarationBranch evaluate resolving selected targets
-  selectedDeclarationBranchValue evaluate resolving reference selected prepared []
+evaluateSelectedDeclarationBranch evaluate resolving reference selected targets =
+  case declarationOccurrenceSeed (scopedDeclarationOccurrence scoped) resolving of
+    Just seed -> selectSeededValue <$> seed
+    Nothing -> do
+      let seededResolving = withDeclarationProvisionalSeed evaluate scoped resolving
+      prepared <- prepareSelectedDeclarationBranch evaluate seededResolving selected targets
+      selectedDeclarationBranchValue evaluate resolving reference selected prepared []
+  where
+    scoped = scopedDependentDeclarationBranchDeclaration selected
 
 prepareSelectedDeclarationBranch
   :: DeclarationInterpreter
@@ -838,7 +904,8 @@ selectDependentDeclarationMember evaluate resolving scoped admitted name =
     sourceMember declaration = do
       let key = ResolutionKey (scopedDeclarationOccurrence scoped) name
           active = beginDeclarationResolution key resolving
-      selected <- selectDeclarationName evaluate familyCaptured active admitted name
+          seeded = withDeclarationProvisionalSeed evaluate scoped active
+      selected <- selectDeclarationName evaluate familyCaptured seeded admitted name
         (scopedIdentifierBranches scoped)
       pure (evaluateSelection declaration <$> selected)
     evaluateSelection declaration witness =
@@ -893,21 +960,29 @@ evaluateDependentDeclarationMember
   -> String
   -> Either InterpretingError NamedMember
 evaluateDependentDeclarationMember evaluate scoped resolving admitted declaration
-    witness@(DeclarationSourceWitness _ branch values) name = case declarationSeed key resolving of
-  Just seed -> NamedMember name . selectSeed <$> seed
-  Nothing -> do
-    prepared <- prepareDependentSlotWitnesses evaluatedCaptures values
-    raw <- evaluateDependentDeclarationPayload evaluate
-      scoped (beginDeclarationResolution key resolving) implementation evaluatedCaptures
-      (preparedDependentSlotValues prepared)
-      (preparedDependentSlotBindings prepared) [] template
-    NamedMember name <$> attachCanonicalWitness evaluate resolving scoped admitted witness raw
+    witness@(DeclarationSourceWitness _ branch values) name =
+  case declarationOccurrenceSeed (scopedDeclarationOccurrence scoped) resolving of
+    Just seed -> do
+      seeded <- selectSeededValue <$> seed
+      if null values || not (isFunctionFamily seeded)
+        then Right (NamedMember name seeded)
+        else do
+          let captured = scopedDependentDeclarationScope scoped
+          supplied <- makeArgumentativeMap values
+          NamedMember name <$> applyDeclarationValue (scopeChildEvaluationIdentity 0 captured)
+            captured seeded supplied
+    Nothing -> do
+      prepared <- prepareDependentSlotWitnesses evaluatedCaptures values
+      raw <- evaluateDependentDeclarationPayload evaluate
+        scoped (beginDeclarationResolution key resolving) implementation evaluatedCaptures
+        (preparedDependentSlotValues prepared)
+        (preparedDependentSlotBindings prepared) [] template
+      NamedMember name <$> attachCanonicalWitness evaluate resolving scoped admitted witness raw
   where
     key = ResolutionKey (scopedDeclarationOccurrence scoped) name
     evaluatedCaptures = preparedDeclarationCaptures branch
     template = preparedDeclarationTemplate branch
     implementation = dependentDeclarationImplementation declaration
-    selectSeed seed = maybe seed makeFunctionValue (interpretedFunctionBody seed)
 
 evaluateDependentDeclarationPayload
   :: DeclarationInterpreter
