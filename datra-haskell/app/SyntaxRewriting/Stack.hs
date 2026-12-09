@@ -1023,9 +1023,7 @@ runRewriteStack operations initialEnvironment source = do
               let allSlots = reverse (cfLeftRev cf) <> cfRightVisited cf
                   allCursors = containerSlotCursors (cfKind cf) (cfBaseScope cf) allSlots
                   rightCursors = dropMatching (cfLeftRev cf) allCursors
-                  tied = if containerPublishes (cfKind cf)
-                    then tieFrameDeclarations (cfBaseScope cf) (collectSlotPublications allSlots)
-                    else []
+                  tied = tieContainerSlots (cfKind cf) (cfBaseScope cf) allSlots
               woken <- case wake of
                 LocalFrameWake occ isLet rightOnly ->
                   case find ((== occ) . publicationOccurrence . fst) tied of
@@ -1072,9 +1070,7 @@ runRewriteStack operations initialEnvironment source = do
 
         advanceContainer cf restFrames nextOwner =
           let allSlots = reverse (cfLeftRev cf)
-              tied = if containerPublishes (cfKind cf)
-                then tieFrameDeclarations (cfBaseScope cf) (collectSlotPublications allSlots)
-                else []
+              tied = tieContainerSlots (cfKind cf) (cfBaseScope cf) allSlots
               prefixBindings = concatMap slotBindings allSlots
           in case cfRightTodo cf of
             (nextKind, nextExpr) : laterTodo ->
@@ -1121,6 +1117,17 @@ runRewriteStack operations initialEnvironment source = do
     -- -----------------------------------------------------------------------
     -- Mode-independent observation, container scope, and finalization helpers
     -- -----------------------------------------------------------------------
+
+    refreshSelected mode env selected = refreshSelectedCandidate
+      mode
+      (stackForwardsCapturePublications operations)
+      (stackPrepareCapture operations)
+      (\scope capKind -> stackExpectedHole operations scope (selectedStructuralCandidate selected) capKind)
+      (\scope actualExpr -> stackObserve operations scope (ObserveExpression actualExpr))
+      (\scope sel -> stackObserve operations scope (ObserveSelectedBranch sel))
+      (stackBindingsFromObservation operations)
+      env
+      selected
 
     observeCandidateReturn selected = selected
       { selectedReturnObservation = stackObserve operations
@@ -1188,13 +1195,14 @@ runRewriteStack operations initialEnvironment source = do
       _ ->
         extendNamedBindings prefixBindings (frameLayerScopeAt base seenRev remTied)
 
+    tieContainerSlots kind baseScope slots
+      | containerPublishes kind = tieFrameDeclarations baseScope (collectSlotPublications slots)
+      | otherwise = []
+
     -- | Single pure zipper generator over a container's slots, computing each
     -- slot's split neighbors and lexical scope without numeric indices.
-    containerSlotCursors kind baseScope slots = go [] slots [] tied []
+    containerSlotCursors kind baseScope slots = go [] slots [] (tieContainerSlots kind baseScope slots) []
       where
-        tied = if containerPublishes kind
-          then tieFrameDeclarations baseScope (collectSlotPublications slots)
-          else []
         go _ [] _ _ _ = []
         go leftRev (slot : restRight) seenRev remTied prefixBindings =
           let scope = containerSlotScope kind baseScope seenRev remTied prefixBindings (slotKind slot)
@@ -1404,25 +1412,12 @@ runRewriteStack operations initialEnvironment source = do
             | otherwise -> Nothing
 
           HoldingPreparedCandidate selected captureRejections ->
-            case refreshSelectedCandidate
-                   RefreshForWake
-                   (stackForwardsCapturePublications operations)
-                   (stackPrepareCapture operations)
-                   (\scope capKind -> stackExpectedHole operations scope (selectedStructuralCandidate selected) capKind)
-                   (\scope actualExpr -> stackObserve operations scope (ObserveExpression actualExpr))
-                   (\scope sel -> stackObserve operations scope (ObserveSelectedBranch sel))
-                   (stackBindingsFromObservation operations)
-                   newEnv
-                   selected of
+            case refreshSelected RefreshForWake newEnv selected of
               Just (True, updatedSelected) ->
                 Just (ResumeDecide newEnv expr maybeOcc search updatedSelected captureRejections)
               _ -> Nothing
       where
         search = heldCandidateSearch held
-
-        observationAdvanced prevMissing obs = case obs of
-          SemanticPublicationBlocked nextMissing -> nextMissing /= prevMissing
-          _ -> True
 
     rebaseSingleFrame newParentEnv frame = case frame of
       ProviderFrame _ body occ rejs ->
