@@ -72,9 +72,11 @@ import Evaluation.Scope.DependentDeclarations
   , publishedDeclarations
   )
 import StringInterpolation
-  ( DeclarativeCapture (..)
+  ( CaptureSlot (..)
+  , DeclarativeCapture (..)
   , DependentSlot (..)
   , declarationBranchApplication
+  , declarativeCaptureSlot
   , selectedDeclarationBranchApplication
   )
 import StringInterpolation.Matching (MatchedCapture (..))
@@ -206,12 +208,12 @@ runStructuralCandidates evaluate sourceSpan environment source =
       SemanticProved observed -> argumentSchemaBindings (argumentSchemaFromValue observed)
       _ -> []
 
-    expectedHole selectedEnvironment candidate captureOrdinal kind = case kind of
-      TargetCapture (DependentSlot _ target) ->
+    expectedHole selectedEnvironment candidate kind = case kind of
+      TargetCapture slot (DependentSlot _ target) ->
         observeSemantic selectedEnvironment
           (ObserveCaptureTarget
             (structuralCandidateDeclarationBranch candidate)
-            captureOrdinal
+            slot
             target)
       AnyExpressionCapture -> SemanticNotRequested
 
@@ -231,8 +233,8 @@ runStructuralCandidates evaluate sourceSpan environment source =
         candidate = selectedStructuralCandidate selected
         captures = selectedCaptures selected
         inputs = completedCaptureInputValues captures
-        checks = zipWith checkCapture [0 ..] captures
-        checkCapture index capture
+        checks = map checkCapture captures
+        checkCapture capture
           | completedCaptureIsStructural capture = Right True
           | otherwise = case (completedCaptureActual capture, completedCaptureExpected capture) of
               (SemanticProved actualValue, Just expectedValue) ->
@@ -240,20 +242,22 @@ runStructuralCandidates evaluate sourceSpan environment source =
                 in case decideValueSubfederation actualValue expectedType of
                   DecisionProved () -> Right True
                   DecisionRefuted -> Left
-                    (rejectionDetails index captureSource
+                    (rejectionDetails slot captureSource
                       (Just expectedType) (Just actualValue) TypedHoleMismatch)
                   DecisionUndecidable -> Right False
               (SemanticRefuted failure, expected) -> Left
-                ((rejectionDetails index captureSource
+                ((rejectionDetails slot captureSource
                     (expectedCaptureType capture <$> expected) Nothing TypedHoleMismatch)
                   { candidateRejectionCauses = [failure] })
               _ -> Right False
           where
-            captureSource = matchedCaptureExpression (completedCaptureDescriptor capture)
+            matched = completedCaptureDescriptor capture
+            slot = declarativeCaptureSlot (matchedCaptureDescriptor matched)
+            captureSource = matchedCaptureExpression matched
 
         expectedCaptureType capture expectedValue =
           case matchedCaptureDescriptor (completedCaptureDescriptor capture) of
-            TargetCapture (DependentSlot (Just (SimpleIdentifierString name)) _)
+            TargetCapture _ (DependentSlot (Just (SimpleIdentifierString name)) _)
               | not (isPrivateIdentifier name) ->
                   simpleIdentifierTypeValue name expectedValue
             _ -> expectedValue
@@ -280,14 +284,14 @@ runStructuralCandidates evaluate sourceSpan environment source =
           _ -> []
         blockers = captureBlockers <> returnBlockers
 
-        fallback = rejectionDetails 0
+        fallback = rejectionDetails (CaptureSlot 0)
           (structuralCandidateSource candidate)
           Nothing Nothing TypedHoleMismatch
-        rejectionDetails index captureSource expected actual reason =
+        rejectionDetails slot captureSource expected actual reason =
           CandidateRejectionDetails
             { candidateRejectionDeclarationBranch =
                 structuralCandidateDeclarationBranch candidate
-            , candidateRejectionCaptureIndex = index
+            , candidateRejectionCapture = slot
             , candidateRejectionSource = captureSource
             , candidateRejectionExpected = expected
             , candidateRejectionActual = actual
@@ -309,11 +313,11 @@ runStructuralCandidates evaluate sourceSpan environment source =
         outcome = case request of
           ObserveExpression expressionValue ->
             observeSyntaxExpression evaluate selectedEnvironment expressionValue
-          ObserveCaptureTarget branch index target ->
+          ObserveCaptureTarget branch slot target ->
             let liveBranch = resolveLocalDeclarationBranch selectedEnvironment branch
             in observeSyntaxTarget evaluate selectedEnvironment
               (scopedDependentDeclarationBranchDeclaration liveBranch)
-              (fromIntegral index) target
+              (captureSlotOrdinal slot) target
           ObserveSelectedBranch selected ->
             let liveBranch = resolveLocalDeclarationBranch selectedEnvironment
                   (structuralCandidateDeclarationBranch (selectedStructuralCandidate selected))

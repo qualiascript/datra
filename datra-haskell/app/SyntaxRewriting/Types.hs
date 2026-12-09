@@ -60,8 +60,8 @@ import Evaluation.Scope
   )
 import Evaluation.Scope.DependentDeclarations
   ( DeclarationPublication, installBlockPublications )
-import StringInterpolation (DeclarativeCapture)
-import StringInterpolation.Matching (MatchedCapture)
+import StringInterpolation (CaptureSlot (..), DeclarativeCapture, declarativeCaptureSlot)
+import StringInterpolation.Matching (MatchedCapture (..))
 
 data CapturePreparation
   = CapturePrepared Expression
@@ -144,7 +144,7 @@ data DeclarationDemand
 
 data SyntaxObservationRequest
   = ObserveExpression Expression
-  | ObserveCaptureTarget ScopedDependentDeclarationBranch Int Expression
+  | ObserveCaptureTarget ScopedDependentDeclarationBranch CaptureSlot Expression
   | ObserveSelectedBranch SelectedCandidate
 
 -- | Semantic evaluation is an observation requested by a specific consumer.
@@ -266,10 +266,10 @@ data CompletedCandidateCapture = CompletedCandidateCapture
   , completedCaptureRejections :: [CandidateRejection]
   }
 
-completedCaptureInputValues :: [CompletedCandidateCapture] -> [(Int, InterpretedValue)]
+completedCaptureInputValues :: [CompletedCandidateCapture] -> [(CaptureSlot, InterpretedValue)]
 completedCaptureInputValues captures =
-  [ (index, actual)
-  | (index, capture) <- zip [0 ..] captures
+  [ (declarativeCaptureSlot (matchedCaptureDescriptor (completedCaptureDescriptor capture)), actual)
+  | capture <- captures
   , SemanticProved actual <- [completedCaptureActual capture]
   ]
 
@@ -291,11 +291,11 @@ data CandidateFrameProgress
 data CandidateRejectionDetails = CandidateRejectionDetails
   { candidateRejectionDeclarationBranch
       :: ScopedDependentDeclarationBranch
-  , candidateRejectionCaptureIndex :: Int
+  , candidateRejectionCapture :: CaptureSlot
   , candidateRejectionSource :: Expression
   , candidateRejectionExpected :: Maybe InterpretedValue
   , candidateRejectionActual :: Maybe InterpretedValue
-  , candidateRejectionInputs :: [(Int, InterpretedValue)]
+  , candidateRejectionInputs :: [(CaptureSlot, InterpretedValue)]
   , candidateRejectionReason :: CandidateRejectionReason
   , candidateRejectionCauses :: [InterpretingError]
   , candidateRejectionBlockedPublication :: Maybe BlockedDeclarationPublication

@@ -92,6 +92,7 @@ import DatraTypes.FunctionType
   )
 import StringInterpolation
   ( DependentSlot (..)
+  , CaptureSlot (..)
   , DeclarativeCapture (..)
   , DeclarativeMatcherPlan (..)
   , IdentifierApplicationPattern (..)
@@ -216,7 +217,7 @@ testDependentDeclarationBranchOperations = do
           (LiteralExpressionPattern
             [ LiteralExpressionPatternLiteral "left "
             , LiteralExpressionPatternCapture
-                (TargetCapture (DependentSlot Nothing expressionCapture))
+                (TargetCapture (CaptureSlot 0) (DependentSlot Nothing expressionCapture))
             ]))
         (declarationBranchMatcherPlan leftBranch)
       let reference = DeclarationBranchReference (dependentDeclarationHead declaration) 0 Nothing

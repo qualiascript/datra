@@ -7,7 +7,9 @@ module StringInterpolation
   , IdentifierApplicationPattern (..), LiteralExpressionPattern (..)
   , LiteralExpressionPatternPart (..)
   , DependentSlot (..)
+  , CaptureSlot (..)
   , DeclarativeCapture (..)
+  , declarativeCaptureSlot
   , StringTemplateInterpolation (..)
   , identifierExpressionMatchingBranches
   , declarationNameSegment
@@ -31,6 +33,7 @@ import DatraLanguage.DependentDeclaration
 import Data.List (nub)
 import Data.List.NonEmpty qualified as NonEmpty
 import DatraLanguage.AST
+import Numeric.Natural (Natural)
 import StringInterpolation.Exact (matchesExactSkeleton)
 
 data DeclarativeMatcherPlan capture
@@ -65,10 +68,22 @@ data DependentSlot target = DependentSlot
   }
   deriving (Eq, Show)
 
+-- | Structural capture slot identity assigned once when compiling a declaration
+-- branch template into its matcher plan. Matches the evaluation identity used
+-- by 'prepareDependentDeclarationBranchWith' without requiring stateful counters.
+newtype CaptureSlot = CaptureSlot
+  { captureSlotOrdinal :: Natural
+  }
+  deriving (Eq, Ord, Show)
+
 data DeclarativeCapture
   = AnyExpressionCapture
-  | TargetCapture (DependentSlot Expression)
+  | TargetCapture CaptureSlot (DependentSlot Expression)
   deriving (Eq, Show)
+
+declarativeCaptureSlot :: DeclarativeCapture -> CaptureSlot
+declarativeCaptureSlot AnyExpressionCapture = CaptureSlot 0
+declarativeCaptureSlot (TargetCapture slot _) = slot
 
 -- | Compile only the matching view of a declaration branch. The branch keeps
 -- declaration identity; this matcher contains no implementation or scope
@@ -116,17 +131,21 @@ selectedDeclarationBranchApplication provider branch captures =
 literalExpressionPattern
   :: [StringTemplateInterpolation Expression]
   -> LiteralExpressionPattern DeclarativeCapture
-literalExpressionPattern = LiteralExpressionPattern . foldMap part
+literalExpressionPattern = LiteralExpressionPattern . go 0
   where
-    part (StringTemplateInterpolation expressionValue) =
+    go _ [] = []
+    go nextSlot (StringTemplateInterpolation expressionValue : rest) =
       case expressionValue of
         AsciiStringLiteral literal ->
-          [LiteralExpressionPatternLiteral literal]
+          LiteralExpressionPatternLiteral literal : go nextSlot rest
         -- Preserve the slot when its schema admits an omitted capture.
-        _ -> case captureDescriptor expressionValue of
-          slot@(DependentSlot _ (OptionalType _)) ->
-            [LiteralExpressionPatternOptionalCapture (TargetCapture slot)]
-          slot -> [LiteralExpressionPatternCapture (TargetCapture slot)]
+        _ ->
+          let capture = TargetCapture (CaptureSlot nextSlot) (captureDescriptor expressionValue)
+              part = case captureDescriptor expressionValue of
+                DependentSlot _ (OptionalType _) ->
+                  LiteralExpressionPatternOptionalCapture capture
+                _ -> LiteralExpressionPatternCapture capture
+          in part : go (nextSlot + 1) rest
 
 -- | Retain exactly the alternatives whose literal components can consume the
 -- requested identifier. Interpolations remain unevaluated wildcards here;
