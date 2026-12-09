@@ -45,6 +45,8 @@ primitiveValuePresentation value =
           Just (ASTPresentation (EllipsisNatural naturalNumber))
     IntegerForm integer | integer < 0 ->
       Just (ASTPresentation (Minus (EllipsisNatural (fromInteger (negate integer)))))
+    IntegerLimitForm NegativeInfinity ->
+      Just (ASTPresentation (Minus (IdentifierReference (SimpleIdentifierString "Infinity"))))
     AsciiStringForm characters ->
       Just (ASTPresentation (AsciiStringLiteral characters))
     IdentifierExpressionForm identifier ->
@@ -55,6 +57,8 @@ primitiveValuePresentation value =
       Just (ASTPresentation NothingLiteral)
     BooleanForm flag ->
       Just (ASTPresentation (BooleanLiteral (flag == DatraTrue)))
+    _ | IntegerLimitSemantics PositiveInfinity <- interpretedSemantics value ->
+      Just (ASTPresentation (IdentifierReference (SimpleIdentifierString "Infinity")))
     _ -> Nothing
 
 renderValuePresentation :: ValuePresentation -> String

@@ -1,14 +1,13 @@
 module DatraTypes.Evaluation
   ( Interpreter
   , ScopedInterpreter
-  , ResolutionKey (..)
   , ResolutionStack
-  , beginDeclarationResolution
   , withDeclarationSeed
-  , declarationSeed
+  , declarationOccurrenceSeed
   , BlockExecutionResult (..)
   ) where
 
+import Data.List (find)
 import DatraLanguage.AST (Expression)
 import DatraTypes
   ( EvaluationIdentity, InterpretedValue, InterpretingError )
@@ -19,38 +18,33 @@ type Interpreter = Expression -> Either InterpretingError InterpretedValue
 type ScopedInterpreter =
   EvaluationIdentity -> Scope -> ResolutionStack -> Interpreter
 
--- | One active member of a scoped declaration.
-data ResolutionKey = ResolutionKey DeclarationOccurrence String
-  deriving (Eq)
+-- | Active provisional implementation seed for a declaration whose head capture
+-- targets or attached function signature are currently being prepared.
+data DeclarationSeed = DeclarationSeed
+  { declarationSeedOccurrence :: DeclarationOccurrence
+  , declarationSeedValue :: Either InterpretingError InterpretedValue
+  }
 
-data DeclarationResolution = DeclarationResolution
-  ResolutionKey
-  (Maybe (Either InterpretingError InterpretedValue))
+type ResolutionStack = [DeclarationSeed]
 
-type ResolutionStack = [DeclarationResolution]
-
-beginDeclarationResolution :: ResolutionKey -> ResolutionStack -> ResolutionStack
-beginDeclarationResolution requested stack
-  | any (\(DeclarationResolution key _) -> key == requested) stack = stack
-  | otherwise = DeclarationResolution requested Nothing : stack
-
--- | The implementation belongs to the attachment currently preparing its
--- signature. Recursive access is the only consumer of this provisional value.
+-- | Attach a provisional implementation seed for a declaration occurrence while
+-- preparing its head capture targets or attached function signature. Recursive
+-- access is the only consumer of this provisional value.
 withDeclarationSeed
   :: DeclarationOccurrence
   -> Either InterpretingError InterpretedValue
   -> ResolutionStack
   -> ResolutionStack
-withDeclarationSeed _ _ [] = []
-withDeclarationSeed owner seed (frame@(DeclarationResolution key@(ResolutionKey occurrence _) _) : rest)
-  | owner == occurrence = DeclarationResolution key (Just seed) : rest
-  | otherwise = frame : withDeclarationSeed owner seed rest
+withDeclarationSeed owner seed stack
+  | any ((== owner) . declarationSeedOccurrence) stack = stack
+  | otherwise = DeclarationSeed owner seed : stack
 
-declarationSeed :: ResolutionKey -> ResolutionStack -> Maybe (Either InterpretingError InterpretedValue)
-declarationSeed _ [] = Nothing
-declarationSeed requested (DeclarationResolution key seed : rest)
-  | requested == key = seed
-  | otherwise = declarationSeed requested rest
+declarationOccurrenceSeed
+  :: DeclarationOccurrence
+  -> ResolutionStack
+  -> Maybe (Either InterpretingError InterpretedValue)
+declarationOccurrenceSeed owner =
+  fmap declarationSeedValue . find ((== owner) . declarationSeedOccurrence)
 
 data BlockExecutionResult = BlockExecutionResult
   { blockExecutionValue :: InterpretedValue

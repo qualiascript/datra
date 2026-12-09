@@ -10,6 +10,7 @@ module Datra.Interpreter.ValInjectivityTests
 
 import Data.List.NonEmpty (NonEmpty (..))
 import Datra.TestSupport (renderInterpretedValue)
+import DatraHost (datraDeclaration)
 import DatraLanguage.AST
   ( DeclarationBranchReference (..)
   , DeclarationModifier (DeclarationDef, DeclarationRule)
@@ -550,6 +551,77 @@ valInjectivityTests =
                   (Right (DecisionProved "shifted 4"))
                   (canonicalPresentValue shiftedCanon (integerValue 14))
               _ -> assertFailure "expected admitted declarations in provider"
+        ]
+    , testGroup "positional tuple packing and range hook inverses"
+        [ testCase "multi-branch canonical declaration with overlapping positional slot domains proves injective" $ do
+            base <- stdlibFreeScope
+            -- Two branches whose first capture slot is IntegerType and second slot
+            -- overlaps (IntLimit vs ($up | $down)) or (IntegerType vs IntLimit):
+            -- positional tuple packing must not reject overlapping slot domains.
+            let pairDecl = declHead
+                  (IdentifierExpressionBody
+                    (EitherType
+                      (tplExpr [tLit "span ", tCap "_a" IntegerType, tLit " to ", tCap "_b" (ref "IntLimit")])
+                      (tplExpr [tLit "span ", tCap "_a" IntegerType, tLit " dir ", tCap "_d" (EitherType (IdentifierExpression (str "up")) (IdentifierExpression (str "down")))])))
+                  (ref "it")
+            selected <- expectBlock base [pairDecl]
+              (DeclarationBranchApplication
+                (DeclarationBranchReference (dependentDeclarationHead pairDecl) 0 Nothing)
+                [nat 1, nat 5])
+            assertEqual "multi-branch overlapping positional declaration renders canonically"
+              "span 1 to 5" (renderInterpretedValue selected)
+        , testCase "positional contextual it on overlapping capture domains preserves ordered 2-slot tuple" $ do
+            base <- stdlibFreeScope
+            let overlapDecl = declTemplate
+                  [tLit "mix ", tUnnamed NaturalType, tLit " and ", tUnnamed IntegerType]
+                  (ref "it")
+            selected <- expectBlock base [overlapDecl]
+              (DeclarationBranchApplication
+                (DeclarationBranchReference (dependentDeclarationHead overlapDecl) 0 Nothing)
+                [nat 3, nat 7])
+            assertEqual "canonical presentation preserved" "mix 3 and 7" (renderInterpretedValue selected)
+            case unpackPositionalArguments 2 selected of
+              Just [firstVal, secondVal] -> do
+                assertEqual "first positional slot" (Just 3)
+                  (interpretedSpecificationSourceValue firstVal >>= interpretedInteger)
+                assertEqual "second positional slot" (Just 7)
+                  (interpretedSpecificationSourceValue secondVal >>= interpretedInteger)
+              other -> assertFailure
+                ("expected 2-slot positional tuple from contextual it, got: "
+                  <> show (fmap (map renderInterpretedValue) other))
+        , testCase "Datra.range_body inverse proof refutes bare Infinity and recovers finite-origin ranges" $ do
+            hostBinding <- either (fail . show) pure datraDeclaration
+            let hostScope = extendDependentDeclarations [hostBinding] rootScope
+            rangeBody <- expectBlock hostScope []
+              (ScopedExpression (ref "Datra") (ref "range_body"))
+            evidence <- case interpretedFunctionInverse rangeBody of
+              Just (Right (FunctionInverseProved ev)) -> pure ev
+              other -> assertFailure
+                ("expected proved FunctionInverseEvidence on Datra.range_body, got: "
+                  <> show (fmap (const "result") other))
+                >> fail "unreachable"
+            let posInf = makeIntegerLimit PositiveInfinity
+                negInf = makeIntegerLimit NegativeInfinity
+            case inverseRecoverInput evidence posInf of
+              Right DecisionRefuted -> pure ()
+              Right DecisionUndecidable -> assertFailure "range_body inverse on +Infinity was undecidable"
+              Right (DecisionProved v) -> assertFailure ("range_body inverse proved +Infinity: " <> renderInterpretedValue v)
+              Left err -> assertFailure ("range_body inverse on +Infinity errored: " <> show err)
+            case inverseRecoverInput evidence negInf of
+              Right DecisionRefuted -> pure ()
+              Right DecisionUndecidable -> assertFailure "range_body inverse on -Infinity was undecidable"
+              Right (DecisionProved v) -> assertFailure ("range_body inverse proved -Infinity: " <> renderInterpretedValue v)
+              Left err -> assertFailure ("range_body inverse on -Infinity errored: " <> show err)
+            bounded <- either (fail . show) pure (naturalRangeValue 2 5)
+            case inverseRecoverInput evidence bounded of
+              Right (DecisionProved packed) -> case unpackPositionalArguments 2 packed of
+                Just [originVal, targetVal] -> do
+                  assertEqual "recovered range origin" (Just 2) (interpretedInteger originVal)
+                  assertEqual "recovered range target" (Just 5) (interpretedInteger targetVal)
+                _ -> assertFailure "expected 2-slot positional recovery from range_body inverse"
+              Right DecisionRefuted -> assertFailure "range_body inverse refuted bounded natural range"
+              Right DecisionUndecidable -> assertFailure "range_body inverse was undecidable on bounded natural range"
+              Left err -> assertFailure ("range_body inverse errored on bounded natural range: " <> show err)
         ]
     ]
 

@@ -41,7 +41,9 @@ buildDeclarationScope contextualize admit attachCanonical enclosing entries =
       let completed = zipWith3 complete [0 ..] provisional selectors
           complete position scoped evidence =
             let finalizedScoped = scoped
-                  { scopedDeclarationCapturedScope = scopeAt position }
+                  { scopedDeclarationCapturedScope = scopeAt position
+                  , scopedDeclarationFamilyCapturedScope = scopeAt position
+                  }
                 finalizedEvidence = evidence
                   { declarationCanonicalEvidence =
                       attachCanonical finalizedScoped finalizedEvidence

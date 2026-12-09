@@ -13,21 +13,18 @@ module SyntaxRewriting.Types
   , SyntaxObservationRequest (..)
   , MissingDeclaration (..)
   , SemanticObservation (..)
-  , HeldCandidate (..)
-  , HeldPhrase (..)
+  , observationAdvanced
   , CandidateContinuation
   , initialCandidateContinuation
   , candidateContinuationScope
   , completeCandidateContinuation
   , rebaseCandidateContinuation
   , extendNamedBindings
-  , CandidateFrame (..)
-  , PendingCaptureOutcome (..)
+  , CompletedCaptureTarget (..)
+  , CompletedCaptureObservation (..)
   , CompletedCandidateCapture (..)
+  , completedCaptureExpected
   , completedCaptureInputValues
-  , candidateFrameCompletedInOrder
-  , candidateFrameRejections
-  , CandidateFrameProgress (..)
   , CandidateRejectionReason (..)
   , CandidateRejectionDetails (..)
   , CandidateRejection (..)
@@ -55,11 +52,12 @@ import Evaluation.Scope
   )
 import Evaluation.Scope.DependentDeclarations
   ( DeclarationPublication, installBlockPublications )
-import StringInterpolation (DeclarativeCapture)
-import StringInterpolation.Matching (MatchedCapture)
+import StringInterpolation (CaptureSlot (..), DeclarativeCapture, declarativeCaptureSlot)
+import StringInterpolation.Matching (MatchedCapture (..))
 
 data CapturePreparation
-  = CapturePrepared Expression
+  = CaptureSyntaxPrepared Expression
+  | CaptureValuePrepared Expression InterpretedValue
   | CaptureRequiresSemantic
   | CaptureRejected
 
@@ -131,7 +129,7 @@ newtype MissingDeclaration = MissingDeclaration String
 
 data SyntaxObservationRequest
   = ObserveExpression Expression
-  | ObserveCaptureTarget ScopedDependentDeclarationBranch Int Expression
+  | ObserveCaptureTarget ScopedDependentDeclarationBranch CaptureSlot Expression
   | ObserveSelectedBranch SelectedCandidate
 
 -- | Semantic evaluation is an observation requested by a specific consumer.
@@ -143,27 +141,10 @@ data SemanticObservation
   | SemanticPublicationBlocked MissingDeclaration
   | SemanticRefuted InterpretingError
 
-data HeldCandidate
-  = HeldCapturing
-      { heldCandidateSearch :: CandidateSearch
-      , heldCapturingFrame :: CandidateFrame
-      , heldCapturingMissing :: MissingDeclaration
-      , heldCandidateFallback :: CandidateRejectionDetails
-      }
-  | HeldPrepared
-      { heldCandidateSearch :: CandidateSearch
-      , heldPreparedSelected :: SelectedCandidate
-      , heldPreparedCaptureRejections :: [CandidateRejection]
-      , heldPreparedBlockers :: [MissingDeclaration]
-      , heldCandidateFallback :: CandidateRejectionDetails
-      }
-
--- | An unresolved application phrase suspended while an enclosing declaration
--- frame still has unvisited or pending slots that may publish a matching
--- syntax declaration.
-newtype HeldPhrase = HeldPhrase
-  { heldPhraseRejections :: [CandidateRejection]
-  }
+observationAdvanced :: MissingDeclaration -> SemanticObservation -> Bool
+observationAdvanced prevMissing obs = case obs of
+  SemanticPublicationBlocked nextMissing -> nextMissing /= prevMissing
+  _ -> True
 
 -- | The effective scope and the candidate-local effects needed to rebase it
 -- when publication changes the surrounding declaration frame.
@@ -219,62 +200,43 @@ rebaseCandidateContinuation environment continuation = continuation
   { candidateContinuationScope = applyCandidateContinuationEffects
       environment (candidateContinuationEffects continuation) }
 
--- | Push-based capture zipper for one candidate attempt. Completed captures
--- accumulate in reverse order while remaining captures shrink from the head.
-data CandidateFrame = CandidateFrame
-  { candidateFrameContinuation :: CandidateContinuation
-  , candidateFrameCompletedRev :: [CompletedCandidateCapture]
-  , candidateFrameRemaining :: [MatchedCapture DeclarativeCapture]
-  , candidateFrameActiveCapture :: Maybe PendingCaptureOutcome
-  }
+data CompletedCaptureTarget
+  = CaptureTargetNone
+  | CaptureTargetProved InterpretedValue
+  | CaptureTargetDeferred MissingDeclaration
 
--- | Retained outcome for the active capture while its expected target type is
--- blocked on a forward declaration.
-data PendingCaptureOutcome = PendingCaptureOutcome
-  { pendingCaptureOutcome :: RewriteOutcome
-  , pendingCaptureRejections :: [CandidateRejection]
-  , pendingCaptureTarget :: Maybe SemanticObservation
-  }
+data CompletedCaptureObservation
+  = CaptureStructural
+  | CaptureSemantic SemanticObservation
 
 data CompletedCandidateCapture = CompletedCandidateCapture
   { completedCaptureDescriptor :: MatchedCapture DeclarativeCapture
   , completedCaptureOutcome :: RewriteOutcome
-  , completedCaptureExpected :: Maybe InterpretedValue
-  , completedCaptureActual :: SemanticObservation
-  , completedCaptureIsStructural :: Bool
+  , completedCaptureTarget :: CompletedCaptureTarget
+  , completedCaptureObservation :: CompletedCaptureObservation
   , completedCaptureRejections :: [CandidateRejection]
   }
 
-completedCaptureInputValues :: [CompletedCandidateCapture] -> [(Int, InterpretedValue)]
+completedCaptureExpected :: CompletedCandidateCapture -> Maybe InterpretedValue
+completedCaptureExpected capture = case completedCaptureTarget capture of
+  CaptureTargetProved value -> Just value
+  _ -> Nothing
+
+completedCaptureInputValues :: [CompletedCandidateCapture] -> [(CaptureSlot, InterpretedValue)]
 completedCaptureInputValues captures =
-  [ (index, actual)
-  | (index, capture) <- zip [0 ..] captures
-  , SemanticProved actual <- [completedCaptureActual capture]
+  [ (declarativeCaptureSlot (matchedCaptureDescriptor (completedCaptureDescriptor capture)), actual)
+  | capture <- captures
+  , CaptureSemantic (SemanticProved actual) <- [completedCaptureObservation capture]
   ]
-
-candidateFrameCompletedInOrder :: CandidateFrame -> [CompletedCandidateCapture]
-candidateFrameCompletedInOrder = reverse . candidateFrameCompletedRev
-
-candidateFrameRejections :: CandidateFrame -> [CandidateRejection]
-candidateFrameRejections frame =
-  concatMap completedCaptureRejections (candidateFrameCompletedInOrder frame)
-    <> maybe [] pendingCaptureRejections (candidateFrameActiveCapture frame)
-
-data CandidateFrameProgress
-  = CandidateFrameNeedsChild CandidateFrame Expression
-  | CandidateFrameNeedsTerminal CandidateFrame Expression
-  | CandidateFrameDeferred CandidateFrame MissingDeclaration CandidateRejectionDetails
-  | CandidateFrameRejected [CandidateRejection] CandidateRejectionDetails
-  | CandidateFrameComplete CandidateFrame
 
 data CandidateRejectionDetails = CandidateRejectionDetails
   { candidateRejectionDeclarationBranch
       :: ScopedDependentDeclarationBranch
-  , candidateRejectionCaptureIndex :: Int
+  , candidateRejectionCapture :: CaptureSlot
   , candidateRejectionSource :: Expression
   , candidateRejectionExpected :: Maybe InterpretedValue
   , candidateRejectionActual :: Maybe InterpretedValue
-  , candidateRejectionInputs :: [(Int, InterpretedValue)]
+  , candidateRejectionInputs :: [(CaptureSlot, InterpretedValue)]
   , candidateRejectionReason :: CandidateRejectionReason
   , candidateRejectionCauses :: [InterpretingError]
   , candidateRejectionBlockedPublication :: Maybe BlockedDeclarationPublication

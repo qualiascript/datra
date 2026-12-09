@@ -7,6 +7,7 @@
 -- self-hosted standard library can select the same capabilities declaratively.
 module Evaluation.DatraType
   ( SyntaxCategory (..)
+  , IntegerRangeKind (..)
   , PrimitiveType (..)
   , DatraType
   , DatraTypeFamily (..)
@@ -30,14 +31,16 @@ data SyntaxCategory
   | IdentifierExpressionAST
   deriving (Eq, Show)
 
+data IntegerRangeKind
+  = IntegerRangeKind
+  | ValuedIntegerRangeKind
+  deriving (Eq, Ord, Show)
+
 data PrimitiveType
   = AnyPrimitive
   | OrdinalPrimitive
   | SyntaxPrimitive SyntaxCategory
-  | NatRangePrimitive
-  | IntRangePrimitive
-  | NatValRangePrimitive
-  | IntValRangePrimitive
+  | RangePrimitive IntegerRangeKind
   deriving (Eq, Show)
 
 -- | One family owns both fundamental typing operations. Keeping this as one

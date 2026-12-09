@@ -323,10 +323,8 @@ analyzeExpressionInverter slots evaluateStatic resolveBranch expr = go expr
           invs <- traverse go captureExprs
           case sequence invs of
             Nothing -> Right Nothing
-            Just [single] -> Right (Just (composeInverseSlotInverter inv single))
-            Just manyInvs -> do
-              packed <- argumentativeProductSlotInverter manyInvs
-              Right (Just (composeInverseSlotInverter inv packed))
+            Just resolved ->
+              Right (Just (composeInverseSlotInverter inv (orderedProductSlotInverter resolved)))
     go _ = Right Nothing
 
     applyNumericOp op innerExpr = do

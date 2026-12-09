@@ -473,7 +473,7 @@ testDependentDeclarationBranchValue = do
         implementation
       interpreted = Types.makeDependentDeclarationBranchValue
         (branch (Types.InterpretedDependentDeclarationValue payload)
-          Types.naturalRangeTypeValue)
+          Types.rangeTypeValue)
       native schema = Types.makeDependentDeclarationBranchValue
         (branch
           (Types.NativeDependentDeclarationHook
@@ -489,7 +489,7 @@ testDependentDeclarationBranchValue = do
         (Types.interpretedSemanticResult selected)
     _ -> fail "interpreted branch did not project ordinary application"
   case Types.dependentDeclarationBranchApplication
-      (native Types.naturalRangeTypeValue) of
+      (native Types.rangeTypeValue) of
     Just (Types.InvokeNativeDeclarationBranch captures hook) -> do
       assertEqual "native application retains prepared captures" 1
         (length captures)
@@ -497,10 +497,10 @@ testDependentDeclarationBranchValue = do
         Types.ExpressionBlockDeclarationHook hook
     _ -> fail "native branch did not project native application"
   assertBool "native semantic identity includes capture schemas"
-    (Types.interpretedSemanticResult (native Types.naturalRangeTypeValue)
-      /= Types.interpretedSemanticResult (native Types.integerRangeTypeValue))
+    (Types.interpretedSemanticResult (native Types.rangeTypeValue)
+      /= Types.interpretedSemanticResult (native Types.valuedRangeTypeValue))
   assertBool "native branches do not acquire an empty-map length"
-    (case Types.mapLengthValue (native Types.naturalRangeTypeValue) of
+    (case Types.mapLengthValue (native Types.rangeTypeValue) of
       Left (Types.MapLengthFailed Types.IndeterminateMapLength) -> True
       _ -> False)
 

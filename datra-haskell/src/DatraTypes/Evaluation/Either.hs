@@ -270,26 +270,23 @@ decidePrimitiveDisjointness
 decidePrimitiveDisjointness left right
   | left == right = DisjointnessOverlap Nothing
   | left == AnyPrimitive || right == AnyPrimitive = DisjointnessOverlap Nothing
-  | isUnvaluedRangePrim left && isUnvaluedRangePrim right = DisjointnessOverlap Nothing
-  | isValuedRangePrim left && isValuedRangePrim right = DisjointnessOverlap Nothing
   | otherwise = DisjointnessProved
-  where
-    isUnvaluedRangePrim NatRangePrimitive = True
-    isUnvaluedRangePrim IntRangePrimitive = True
-    isUnvaluedRangePrim _ = False
-    isValuedRangePrim NatValRangePrimitive = True
-    isValuedRangePrim IntValRangePrimitive = True
-    isValuedRangePrim _ = False
 
 rangePrimitiveDisjointFromValue :: PrimitiveType -> InterpretedValue -> Bool
-rangePrimitiveDisjointFromValue prim value
-  | prim `elem` [NatRangePrimitive, IntRangePrimitive, NatValRangePrimitive, IntValRangePrimitive] =
+rangePrimitiveDisjointFromValue (RangePrimitive kind) value
+  | Just description <- interpretedIntegerRangeDescription value =
+      integerRangeDescriptionKind description /= kind
+  | otherwise =
       valueProducesStrings value
-        || case interpretedForm value of
-            ValuedNaturalRangeForm _ -> True
-            ValuedIntegerRangeForm _ -> True
+        || case (kind, interpretedForm value) of
+            (IntegerRangeKind, ValuedNaturalRangeForm _) -> True
+            (IntegerRangeKind, ValuedIntegerRangeForm _) -> True
+            (ValuedIntegerRangeKind, NaturalRangeForm _) -> True
+            (ValuedIntegerRangeKind, IntegerRangeForm _) -> True
+            (ValuedIntegerRangeKind, RangeForm _) -> True
+            (ValuedIntegerRangeKind, RangeConcatenationForm _ _) -> True
             _ -> False
-  | otherwise = False
+rangePrimitiveDisjointFromValue _ _ = False
 
 federationRepresentative :: InterpretedValue -> Maybe InterpretedValue
 federationRepresentative value

@@ -2,7 +2,6 @@
 module Evaluation.SyntaxCapture
   ( SyntaxCaptureDecision (..)
   , prepareSyntaxCapture
-  , captureSyntaxExpression
   , isDeclarationExpressionTarget
   ) where
 

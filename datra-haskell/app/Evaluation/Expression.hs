@@ -129,9 +129,11 @@ comparisonType expressionValue = case expressionValue of
 syntaxEvaluator :: SyntaxEvaluator
 syntaxEvaluator = SyntaxEvaluator
   { observeSyntaxExpression = syntaxExpressionType
-  , observeSyntaxTarget = \_ captured index ->
-      evalInScopeWith (scopeChildEvaluationIdentity index captured)
-        captured []
+  , observeSyntaxTarget = \_ declaration index ->
+      let captured = scopedDependentDeclarationFamilyScope declaration
+          seeded = withDeclarationProvisionalSeed evalWithDeclarationOwner declaration []
+      in evalInScopeWith (scopeChildEvaluationIdentity index captured)
+        captured seeded
   , invokeSyntaxBranch = invokeSelectedSyntax
   }
 
@@ -375,8 +377,14 @@ evalWithDeclarationOwner owner identity scope resolving expressionValue =
         bindings result
     FunctionApplication
         signature@(FunctionTypeExpression domain codomain)
-        (FunctionBody bindings result) -> do
-      prepared <- prepareFunctionSignature evalInScopeWith identity scope resolving
+        body@(FunctionBody bindings result) -> do
+      let signatureResolving = maybe resolving
+            (\declaration -> withDeclarationSeed
+              (scopedDeclarationOccurrence declaration)
+              (interpretAt 1 body)
+              resolving)
+            owner
+      prepared <- prepareFunctionSignature evalInScopeWith identity scope signatureResolving
         domain codomain
       constructFunction (Just (signature, codomain)) prepared
         bindings result
@@ -628,8 +636,9 @@ evaluateDeclarationScopeWithin enclosing resolving =
   buildDeclarationScope withThis
     (Just (admitDeclarationNames (\declaration index ->
       let captured = scopedDependentDeclarationFamilyScope declaration
+          seeded = withDeclarationProvisionalSeed evalWithDeclarationOwner declaration resolving
       in evalInScopeWith (scopeChildEvaluationIdentity index captured)
-        captured resolving)))
+        captured seeded)))
     (attachDeclarationCanonicalEvidence evalWithDeclarationOwner resolving)
     enclosing
   where

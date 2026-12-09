@@ -41,6 +41,8 @@ module DatraTypes
   , interpretedDeclarationExpression
   , declarationModifierFunctionBody
   , parseNaturalFunctionBody
+  , integerRangeFunctionBody
+  , positiveInfinityValue
   , WithExpression
   , makeWithExpression
   , withExpressionOperands
@@ -61,7 +63,6 @@ module DatraTypes
   , ordinalIndexedProductFamily
   , ordinalIndexedProductOfFamilies
   , withDependentSumAccess
-  , withDependentSumFamily
   , withDependentSumReservationTarget
   , makeLazyMapValue
   , makeCheckedLazyMapValue
@@ -70,16 +71,13 @@ module DatraTypes
   , syntaxCategoryTypeValue
   , SyntaxCaptureDecision (..)
   , prepareSyntaxCapture
-  , captureSyntaxExpression
   , isDeclarationExpressionTarget
   , functionAlternatives
   , isFunctionFamily
   , anyTypeValue
   , ordinalTypeValue
-  , naturalRangeTypeValue
-  , integerRangeTypeValue
-  , naturalValuedRangeTypeValue
-  , integerValuedRangeTypeValue
+  , rangeTypeValue
+  , valuedRangeTypeValue
   , functionSignature
   , callableFunction
   , interpretedFunction
@@ -97,7 +95,6 @@ module DatraTypes
   , prepareTemplateNameImage
   , prepareTemplateNames
   , preparedTemplateNamePositions
-  , EvaluatedIdentifierExpression (..)
   , EvaluationIdentity
   , rootEvaluationIdentity
   , hostEvaluationIdentity
@@ -230,6 +227,8 @@ module DatraTypes
   , listTypeValue
   , streamTypeValue
   , valueProducesStrings
+  , valueProducesIdentifiers
+  , finiteIdentifierFederationMembers
   , stringConversionIsIdentity
   , toStringValue
   , constantStringText
@@ -306,6 +305,10 @@ module DatraTypes
   , makeAtlasMap
   , makeAtlasMapPreservingSingleton
   , isEmptyMap
+  , packPositionalArguments
+  , packPositionalAggregate
+  , unpackPositionalArguments
+  , unpackPositionalArgumentsChecked
   , makeArgumentativeMap
   , makeArgumentativeMapPreservingSingleton
   , argumentativeMapMembers
@@ -376,11 +379,9 @@ module DatraTypes
   , interpretedValuePresentation
   , withValuePresentation
   , interpretedStringTemplate
-  , interpretedIdentifierExpression
   , interpretedNamedMapView
   , interpretedDependentDeclarationFamily
   , withStringTemplatePlan
-  , withIdentifierExpressionPlan
   , interpretedDatraType
   , interpretedValueHasTotalMap
   , interpretedTypeIsTotal
@@ -436,7 +437,6 @@ import Evaluation.Coalization (coalizeMapMemberAt, coalizeValue)
 import Evaluation.SyntaxCapture
   ( SyntaxCaptureDecision (..)
   , prepareSyntaxCapture
-  , captureSyntaxExpression
   , isDeclarationExpressionTarget
   )
 import Evaluation.Boolean
@@ -503,7 +503,11 @@ import Evaluation.Arguments
   , makeArgumentativeMap
   , makeArgumentativeMapPreservingSingleton
   , overloadArgumentRows
+  , packPositionalAggregate
+  , packPositionalArguments
   , requireArgumentPage
+  , unpackPositionalArguments
+  , unpackPositionalArgumentsChecked
   )
 import Evaluation.Federation.Structure (finiteMapValuesChecked)
 import Evaluation.Optional
@@ -556,10 +560,12 @@ import DatraTypes.ClosedExpression
   , closedExpressionCapturedDeclarations
   , closedExpressionBody
   )
+import DatraLanguage.AST (SimpleIdentifierString (SimpleIdentifierString))
 import DatraTypes.FunctionSource
   ( FunctionSource
   , makeFunctionSource
   , parseNaturalFunctionSource
+  , integerRangeFunctionSource
   , contextualFunctionSource
   , applyFunctionSource
   , specifyFunctionSource
@@ -674,7 +680,12 @@ import Evaluation.Range
   )
 import Evaluation.LimitRange
   ( IntegerRangeKind (..)
+  , IntegerRangeEndpoint (..)
+  , RangeDirection (..)
+  , RangeTarget (..)
   , integerLimitRangeValue
+  , integerLimitRangeForTarget
+  , recoverIntegerLimitRange
   , integerLimitRangeIsSubfederationOf
   )
 import Evaluation.Length (mapLengthValue)
@@ -686,6 +697,8 @@ import Evaluation.Identifier
   , identifierUnderlyingValue
   , simpleIdentifierTypeValue
   , inferredIdentifierAssignmentValue
+  , valueProducesIdentifiers
+  , finiteIdentifierFederationMembers
   )
 import Evaluation.OrdinalIndexedFamily
   ( OrdinalIndexedFamily (..)
@@ -754,7 +767,6 @@ import Evaluation.Value
   , interpretedCoalizedMapView
   , withDependentSumStructure
   , withDependentSumAccess
-  , withDependentSumFamily
   , withDependentSumReservationTarget
   , makeLazyMapValue
   , makeCheckedLazyMapValue
@@ -763,10 +775,9 @@ import Evaluation.Value
   , isFunctionFamily
   , anyTypeValue
   , ordinalTypeValue
-  , naturalRangeTypeValue
-  , integerRangeTypeValue
-  , naturalValuedRangeTypeValue
-  , integerValuedRangeTypeValue
+  , rangePrimitiveTypeValue
+  , rangeTypeValue
+  , valuedRangeTypeValue
   , functionSignature
   , callableFunction
   , interpretedFunction
@@ -828,7 +839,6 @@ import Evaluation.Value
   , makeEvaluatedStringTemplate
   , EvaluatedStringTemplateSegment (..)
   , preparedTemplateNamePositions
-  , EvaluatedIdentifierExpression (..)
   , EvaluationIdentity
   , rootEvaluationIdentity
   , hostEvaluationIdentity
@@ -877,9 +887,7 @@ import Evaluation.Value
   , interpretedTypeIsTotal
   , interpretedValueKind
   , interpretedStringTemplate
-  , interpretedIdentifierExpression
   , withStringTemplatePlan
-  , withIdentifierExpressionPlan
   )
 import Numeric.Natural (Natural)
 import DatraOrdinal
@@ -1010,6 +1018,43 @@ parseNaturalFunctionBody =
             _ -> Right DecisionRefuted
         , inverseApplyInput = parseArgument
         })
+
+positiveInfinityValue :: InterpretedValue
+positiveInfinityValue = makeIntegerLimit PositiveInfinity
+
+integerRangeFunctionBody :: IntegerRangeKind -> InterpretedValue
+integerRangeFunctionBody kind =
+  withFunctionInverse inverseProof
+    (makePrimitiveFunctionBody (integerRangeFunctionSource kind) applyRange)
+  where
+    applyRange argument = case extractRangeInputs argument of
+      Just (origin, second) ->
+        integerLimitRangeForTarget kind origin (classifyRangeTarget second)
+      Nothing -> Left (FunctionEvaluationFailed NoApplicableFunctionAlternative)
+    extractRangeInputs value = case unpackPositionalArguments 2 value of
+      Just [origin, second] ->
+        Just (snd (suppliedArgumentValue origin), snd (suppliedArgumentValue second))
+      _ -> Nothing
+    classifyRangeTarget value = case interpretedSemanticResult value of
+      CanonicalIdentifierExpression "up" -> DirectionalRangeTarget RangeUpwards
+      CanonicalIdentifierExpression "down" -> DirectionalRangeTarget RangeDownwards
+      _ -> BoundedRangeTarget value
+    directionValue RangeUpwards = makeIdentifierExpression (SimpleIdentifierString "up")
+    directionValue RangeDownwards = makeIdentifierExpression (SimpleIdentifierString "down")
+    endpointValue (IntegerRangeBounded limit) = makeIntegerLimit limit
+    endpointValue (IntegerRangeDirectional direction) = directionValue direction
+    inverseProof = Right (FunctionInverseProved FunctionInverseEvidence
+      { inverseInsertionId = PrimitiveInsertionId (IntegerRangeInsertionKey kind)
+      , inverseCodomain = rangePrimitiveTypeValue kind
+      , inverseRecoverInput = \probe -> case recoverIntegerLimitRange kind probe of
+          Nothing -> Right DecisionRefuted
+          Just (origin, endpoint) ->
+            Right (DecisionProved (packPositionalArguments
+              [ makeInteger origin
+              , endpointValue endpoint
+              ]))
+      , inverseApplyInput = applyRange
+      })
 
 -- | A semantic recursive-list fixed point. The language layer supplies the
 -- canonical source of the evaluated @fun@ expression; this semantic helper

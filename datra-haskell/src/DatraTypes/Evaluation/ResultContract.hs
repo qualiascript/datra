@@ -31,10 +31,7 @@ decideClosedPublicResultContract = go 256
           case interpretedForm value of
             NeverForm -> eligible
             PrimitiveTypeForm OrdinalPrimitive -> eligible
-            PrimitiveTypeForm NatRangePrimitive -> eligible
-            PrimitiveTypeForm IntRangePrimitive -> eligible
-            PrimitiveTypeForm NatValRangePrimitive -> eligible
-            PrimitiveTypeForm IntValRangePrimitive -> eligible
+            PrimitiveTypeForm (RangePrimitive _) -> eligible
             PrimitiveTypeForm _ -> ineligible
             FunctionForm _ -> ineligible
             ExpressionBlockForm _ -> ineligible

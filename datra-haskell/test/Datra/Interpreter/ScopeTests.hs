@@ -1301,7 +1301,7 @@ scopeProtectionTests =
                 Nothing Nothing
                 (makeFunctionSource (makeClosedExpression []
                   (FunctionTypeExpression AnyType AnyType)))
-                Nothing Nothing False)
+                Nothing Nothing False Nothing)
         assertEqual "function contract"
           DecisionRefuted
           (decideClosedPublicResultContract function)

@@ -12,6 +12,7 @@ module Evaluation.Numerical
   , requireIntegerLimit
   , complementedIntegerTypeIncludesInfinity
   , hasDecimalNameImage
+  , integerLimitNameImage
   , nonnegativeFederationInComplementedInteger
   , makeIntegerLimit
   , requireFiniteInteger
@@ -284,6 +285,23 @@ hasDecimalNameImage value = case interpretedForm value of
   ValuedNaturalRangeForm {} -> True
   ValuedIntegerRangeForm {} -> True
   _ -> complementedIntegerTypeIncludesInfinity (interpretedSemantics value) == Just False
+
+-- | Integer and integer-limit carriers that use the decimal + optional
+-- infinity name codec. Returns @Just (includesPosInf, includesNegInf)@.
+integerLimitNameImage :: InterpretedValue -> Maybe (Bool, Bool)
+integerLimitNameImage value
+  | hasDecimalNameImage value = Just (False, False)
+  | complementedIntegerTypeIncludesInfinity semantics == Just True = Just (True, True)
+  | nonnegativeMagnitude semantics == Just True = Just (True, False)
+  | Just (IntegerRangeDescription ValuedIntegerRangeKind _ endpoint) <-
+      interpretedIntegerRangeDescription value =
+      case endpoint of
+        IntegerRangeBounded PositiveInfinity -> Just (True, False)
+        IntegerRangeBounded NegativeInfinity -> Just (False, True)
+        _ -> Just (False, False)
+  | otherwise = Nothing
+  where
+    semantics = interpretedSemantics value
 
 requireFiniteNumerical
   :: InterpretedValue
@@ -657,6 +675,8 @@ domainIncludesPositiveInfinity value
   | Just PositiveInfinity <- integerLimitProjection value = True
   | Just True <- complementedIntegerTypeIncludesInfinity (interpretedSemantics value) = True
   | Just True <- nonnegativeMagnitude (interpretedSemantics value) = True
+  | Just (IntegerRangeDescription ValuedIntegerRangeKind _ (IntegerRangeBounded PositiveInfinity)) <-
+      interpretedIntegerRangeDescription value = True
   | otherwise = case interpretedForm value of
       EitherForm alternatives ->
         domainIncludesPositiveInfinity (evaluatedEitherLeft alternatives)
@@ -674,6 +694,8 @@ domainIncludesNegativeInfinity :: InterpretedValue -> Bool
 domainIncludesNegativeInfinity value
   | Just NegativeInfinity <- integerLimitProjection value = True
   | Just True <- complementedIntegerTypeIncludesInfinity (interpretedSemantics value) = True
+  | Just (IntegerRangeDescription ValuedIntegerRangeKind _ (IntegerRangeBounded NegativeInfinity)) <-
+      interpretedIntegerRangeDescription value = True
   | otherwise = case interpretedForm value of
       EitherForm alternatives ->
         domainIncludesNegativeInfinity (evaluatedEitherLeft alternatives)
@@ -692,6 +714,15 @@ domainIncludesZero value
   | Just (FiniteInteger 0) <- integerLimitProjection value = True
   | Just _ <- complementedIntegerTypeIncludesInfinity (interpretedSemantics value) = True
   | Just _ <- nonnegativeMagnitude (interpretedSemantics value) = True
+  | Just (IntegerRangeDescription ValuedIntegerRangeKind origin endpoint) <-
+      interpretedIntegerRangeDescription value =
+      case endpoint of
+        IntegerRangeBounded (FiniteInteger target) ->
+          min origin target <= 0 && 0 <= max origin target
+        IntegerRangeBounded PositiveInfinity -> origin <= 0
+        IntegerRangeDirectional RangeUpwards -> origin <= 0
+        IntegerRangeBounded NegativeInfinity -> origin >= 0
+        IntegerRangeDirectional RangeDownwards -> origin >= 0
   | otherwise = case interpretedForm value of
       EitherForm alternatives ->
         domainIncludesZero (evaluatedEitherLeft alternatives)

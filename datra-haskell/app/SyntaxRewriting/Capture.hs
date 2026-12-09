@@ -13,7 +13,9 @@ import DatraTypes
   , SyntaxCaptureDecision (..)
   , asciiStringValue
   , decideValueSubfederation
+  , makeIdentifierExpression
   , prepareSyntaxCapture
+  , valueProducesIdentifiers
   , valueProducesStrings
   )
 import StringInterpolation
@@ -40,9 +42,9 @@ prepareCapture
 prepareCapture scope extent kind expected captured
   | WholeCaptureExtent <- extent
   , isDeclarationCaptureParameter scope captured = CaptureRejected
-  | isDeclarationCaptureParameter scope captured = CapturePrepared captured
+  | isDeclarationCaptureParameter scope captured = CaptureSyntaxPrepared captured
   | otherwise = case kind of
-      AnyExpressionCapture -> CapturePrepared captured
+      AnyExpressionCapture -> CaptureSyntaxPrepared captured
       TargetCapture {} -> case expected of
         Nothing -> CaptureRejected
         Just target
@@ -52,11 +54,22 @@ prepareCapture scope extent kind expected captured
                 case asciiStringValue name of
                   Right literal
                     | DecisionProved () <- decideValueSubfederation literal target ->
-                        CapturePrepared (AsciiStringLiteral name)
+                        CaptureValuePrepared (AsciiStringLiteral name) literal
                   _ -> CaptureRejected
               _ -> CaptureRejected
+          | valueProducesIdentifiers target -> case captured of
+              IdentifierExpression {} -> CaptureRejected
+              IdentifierReference ident@(SimpleIdentifierString name) ->
+                let identifierValue = makeIdentifierExpression ident
+                in case decideValueSubfederation identifierValue target of
+                  DecisionProved () ->
+                    CaptureValuePrepared
+                      (IdentifierExpression (AsciiStringLiteral name))
+                      identifierValue
+                  _ -> CaptureRequiresSemantic
+              _ -> CaptureRequiresSemantic
           | otherwise -> case prepareSyntaxCapture target captured of
-              SyntaxCaptureAccepted prepared -> CapturePrepared prepared
+              SyntaxCaptureAccepted prepared -> CaptureSyntaxPrepared prepared
               SyntaxCaptureRejected -> CaptureRejected
               NotSyntaxCapture -> CaptureRequiresSemantic
 

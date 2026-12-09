@@ -92,6 +92,7 @@ import DatraTypes.FunctionType
   )
 import StringInterpolation
   ( DependentSlot (..)
+  , CaptureSlot (..)
   , DeclarativeCapture (..)
   , DeclarativeMatcherPlan (..)
   , IdentifierApplicationPattern (..)
@@ -216,7 +217,7 @@ testDependentDeclarationBranchOperations = do
           (LiteralExpressionPattern
             [ LiteralExpressionPatternLiteral "left "
             , LiteralExpressionPatternCapture
-                (TargetCapture (DependentSlot Nothing expressionCapture))
+                (TargetCapture (CaptureSlot 0) (DependentSlot Nothing expressionCapture))
             ]))
         (declarationBranchMatcherPlan leftBranch)
       let reference = DeclarationBranchReference (dependentDeclarationHead declaration) 0 Nothing
@@ -2551,7 +2552,7 @@ genExpression =
   Gen.recursive Gen.choice
     [ EllipsisNatural <$> Gen.integral (Range.linear 0 1000)
     , pure EllipsisLiteral
-    , ref <$> Gen.element ["nothing", "true", "false", "Nat", "Int", "Str", "IdenStr", "Bool", "AST", "IntRange", "NatRange", "IntValRange", "NatValRange"]
+    , ref <$> Gen.element ["nothing", "true", "false", "Nat", "Int", "Str", "IdenStr", "Bool", "AST", "Range", "ValuedRange"]
     , IdentifierReference <$> genIdentifierString
     , pure (ref "_this")
     , datraRef <$> Gen.element
