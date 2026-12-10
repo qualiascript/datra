@@ -1,5 +1,6 @@
 module SyntaxRewriting.Stack.Container
   ( rootScopeOf
+  , singleDeclarationScope
   , frameTrapsContinuation
   , collectSlotEffects
   , slotHasPublication
@@ -31,7 +32,7 @@ import DatraLanguage.DependentDeclaration (dependentDeclaration)
 import DatraLanguage.Diagnostics (datraErrorReason)
 import DatraTypes (InterpretedValue, InterpretingError (UnknownIdentifier))
 import DatraTypes.Scope (DeclarationOccurrence, Scope, ScopedDependentDeclaration)
-import Evaluation.Scope (scopeChildEvaluationIdentity)
+import Evaluation.Scope (rootScope, scopeChildEvaluationIdentity)
 import Evaluation.Scope.Frame
   ( DeclarationPublication (..)
   , enterDependentDeclarationScope
@@ -75,10 +76,15 @@ import SyntaxRewriting.Types
   , extendNamedBindings
   , outcomeDeclarationEffects
   , outcomeHasSelection
+  , outcomePublishedDeclarations
+  , publishedDeclarationEffects
   )
 
 type TiedEntry = (DeclarationPublication, ScopedDependentDeclaration)
 type SlotTraversalState = ([TiedEntry], [TiedEntry], [(String, InterpretedValue)])
+
+singleDeclarationScope :: ScopedDependentDeclaration -> Scope
+singleDeclarationScope decl = installFrameLayer rootScope [decl]
 
 rootScopeOf :: SuspendedNode -> Scope
 rootScopeOf (SuspendedLeaf s _ _ _) = s
@@ -86,7 +92,7 @@ rootScopeOf (SuspendedWrap f _) = singleFrameScope f
 rootScopeOf (SuspendedContainer _ s _ _ _) = s
 
 singleFrameScope :: SingleChildFrame -> Scope
-singleFrameScope (ProviderFrame s _ _ _) = s
+singleFrameScope (ProviderFrame s _ _) = s
 singleFrameScope (ScopedSourceFrame s _ _ _ _) = s
 singleFrameScope (ScopedBodyFrame s _ _ _ _ _) = s
 singleFrameScope (CaptureFrame s _ _ _ _ _) = s
@@ -101,13 +107,9 @@ frameTrapsContinuation (CaptureFrame _ _ _ search _ _) =
     [] -> False
 frameTrapsContinuation _ = False
 
-readyPublications :: RewriteOutcome -> [DeclarationPublication]
-readyPublications outcome =
-  [pub | DeclarationPublished pub <- outcomeDeclarationEffects (outcomeDeclarations outcome)]
-
 slotReadyPublications :: ContainerSlot -> RewriteOutcome -> [DeclarationPublication]
 slotReadyPublications slot outcome
-  | slotCanPublish (slotKind slot) = readyPublications outcome
+  | slotCanPublish (slotKind slot) = outcomePublishedDeclarations outcome
   | otherwise = []
 
 collectSlotEffects :: [ContainerSlot] -> [RewriteDeclarationEffect]
@@ -166,14 +168,13 @@ applyChildScopeRule (EnterLocalDeclScope ident) env =
   enterDependentDeclarationScope ident env
 
 containerSlotScope
-  :: ContainerKind
-  -> Scope
+  :: Scope
   -> [TiedEntry]
   -> [TiedEntry]
   -> [(String, InterpretedValue)]
   -> ContainerSlotKind
   -> Scope
-containerSlotScope _ base seenRev remTied prefixBindings sKind = case sKind of
+containerSlotScope base seenRev remTied prefixBindings sKind = case sKind of
   PlainChildSlot rule ->
     applyChildScopeRule rule (extendNamedBindings prefixBindings base)
   _ ->
@@ -198,18 +199,17 @@ advanceSlotState slot (seenRev, remTied, bindings) = case slotTree slot of
   SuspendedTree _ -> (seenRev, remTied, bindings)
 
 buildCursors
-  :: ContainerKind
-  -> Scope
+  :: Scope
   -> [ContainerSlot]
   -> [ContainerSlot]
   -> SlotTraversalState
   -> [ContainerSlot]
   -> ([SlotCursor], SlotTraversalState)
-buildCursors kind baseScope trailing = go
+buildCursors baseScope trailing = go
   where
     go _ st [] = ([], st)
     go leftRev st@(seenRev, remTied, prefixBindings) (slot : rest) =
-      let scope = containerSlotScope kind baseScope seenRev remTied prefixBindings (slotKind slot)
+      let scope = containerSlotScope baseScope seenRev remTied prefixBindings (slotKind slot)
           cursor = SlotCursor leftRev slot (rest <> trailing) scope
           (restCursors, finalSt) = go (slot : leftRev) (advanceSlotState slot st) rest
       in (cursor : restCursors, finalSt)
@@ -225,8 +225,8 @@ containerSlotCursorsSplit
 containerSlotCursorsSplit kind baseScope leftRev rightSlots =
   let leftSlots = reverse leftRev
       tied = tieContainerSlots kind baseScope (leftSlots <> rightSlots)
-      (leftCursors, midState) = buildCursors kind baseScope rightSlots [] ([], tied, []) leftSlots
-      (rightCursors, _) = buildCursors kind baseScope [] leftRev midState rightSlots
+      (leftCursors, midState) = buildCursors baseScope rightSlots [] ([], tied, []) leftSlots
+      (rightCursors, _) = buildCursors baseScope [] leftRev midState rightSlots
   in (tied, leftCursors, rightCursors)
 
 -- | Pure zipper generator over all slots of a container.
@@ -238,17 +238,15 @@ containerSlotCursors kind baseScope slots =
 resumeContainerFrame
   :: ContainerKind
   -> Scope
-  -> Scope
   -> Maybe DeclarationOccurrence
   -> [CandidateRejection]
   -> SlotCursor
   -> [FrameWake]
   -> ContainerFrame
-resumeContainerFrame kind outerEnv baseScope maybeOcc rejections cursor pendingWakes =
+resumeContainerFrame kind scope maybeOcc rejections cursor pendingWakes =
   ContainerFrame
     { cfKind = kind
-    , cfOuterScope = outerEnv
-    , cfBaseScope = baseScope
+    , cfScope = scope
     , cfOccurrence = maybeOcc
     , cfRejections = rejections
     , cfLeftRev = cursorLeftRev cursor
@@ -317,8 +315,7 @@ finalizeNodeEffects env origExpr occ outcome rejections = do
 admitBlockEffects :: Scope -> [RewriteDeclarationEffect] -> StackM failure ()
 admitBlockEffects baseScope allEffects = do
   ops <- askOps
-  let allPubs = [pub | DeclarationPublished pub <- allEffects]
-      tied = tieFrameDeclarations baseScope allPubs
+  let tied = tieFrameDeclarations baseScope (publishedDeclarationEffects allEffects)
       finalScope = installFrameLayer baseScope (map snd tied)
   liftEither (stackAdmitDeclarations ops finalScope allEffects)
 
@@ -350,13 +347,15 @@ finalizePublishingContainer kind baseScope rejections allSlots = do
 
     PlainContainer {} -> throwExhausted
 
+flattenSequenceExpression :: Expression -> [Expression]
+flattenSequenceExpression (AtlasMap inner) = inner
+flattenSequenceExpression (MapSequence inner) = inner
+flattenSequenceExpression other = [other]
+
 finalizedSequenceExpressions :: ContainerSlot -> [Expression]
 finalizedSequenceExpressions (ContainerSlot (SequenceSlot grouped) (ReadyTree outcome _) _ _)
   | grouped = [outcomeExpression outcome]
-  | otherwise = case outcomeExpression outcome of
-      AtlasMap inner -> inner
-      MapSequence inner -> inner
-      other -> [other]
+  | otherwise = flattenSequenceExpression (outcomeExpression outcome)
 finalizedSequenceExpressions _ = []
 
 -- ---------------------------------------------------------------------------
@@ -371,8 +370,6 @@ rebuildRewriteChildren parent children =
       child : rest -> (preserveSequenceGrouping fallback child, rest)
       [] -> (fallback, [])
     preserveSequenceGrouping SyntaxBoundary {} child = case parent of
-      AtlasMap {} -> SyntaxBoundary child
-      MapSequence {} -> SyntaxBoundary child
       ArgumentativeMap {} -> SyntaxBoundary child
       _ -> child
     preserveSequenceGrouping _ child = child
@@ -387,6 +384,4 @@ finalizeOrdinaryShape expressionValue = case expressionValue of
   _ -> expressionValue
   where
     sequenceMembers (SyntaxBoundary child) = [child]
-    sequenceMembers (AtlasMap inner) = inner
-    sequenceMembers (MapSequence inner) = inner
-    sequenceMembers member = [member]
+    sequenceMembers member = flattenSequenceExpression member

@@ -25,7 +25,6 @@ import Evaluation.Scope
 import Evaluation.Scope.Frame
   ( DeclarationPublication (..)
   , enterDependentDeclarationScope
-  , installFrameLayer
   )
 import SyntaxRewriting.Candidates
   ( CandidateM (..)
@@ -44,6 +43,7 @@ import SyntaxRewriting.Stack.Container
   , rebuildRewriteChildren
   , resumeContainerFrame
   , sequenceTodo
+  , singleDeclarationScope
   , slotHasPublication
   , tieContainerSlots
   )
@@ -80,7 +80,6 @@ import SyntaxRewriting.Stack.Monad
   , namedBindingsFor
   , observeCandidateReturn
   , slotCanPublish
-  , slotGetsOccurrence
   , throwExhausted
   , treeIsSuspended
   )
@@ -97,7 +96,6 @@ import SyntaxRewriting.Types
   , CompletedCandidateCapture
   , MissingDeclaration (..)
   , OutcomeSelection (..)
-  , RewriteDeclarationEffect (DeclarationPublished)
   , RewriteOutcome (..)
   , SelectedCandidate (..)
   , SemanticObservation (..)
@@ -106,13 +104,13 @@ import SyntaxRewriting.Types
   , candidateContinuationScope
   , downgradeOutcomeSelection
   , extendNamedBindings
-  , outcomeDeclarationEffects
+  , outcomePublishedDeclarations
   )
 
 runStack :: StackResume -> [ParentFrame] -> StackM failure StackResult
 runStack resume frames = case resume of
-  ResumeEval env expr maybeOcc rejections ->
-    evalExpr env expr maybeOcc rejections frames
+  ResumeEval env expr maybeOcc ->
+    evalExpr env expr maybeOcc frames
   ResumeTree tree ->
     returnTree tree frames
   ResumeCapture env expr maybeOcc search storedStep ->
@@ -123,26 +121,25 @@ runStack resume frames = case resume of
     commitAcceptedCandidate env expr maybeOcc search selected frames
   ResumeRejectHeld env expr maybeOcc held ->
     rejectHeldCandidate env expr maybeOcc held frames
-  ResumeFallbackPhrase allowHold env expr maybeOcc rejections ->
-    continueAfterCandidates allowHold env expr maybeOcc rejections frames
+  ResumeFallbackPhrase env expr maybeOcc rejections ->
+    continueAfterCandidates False env expr maybeOcc rejections frames
 
 evalExpr
   :: Scope
   -> Expression
   -> Maybe DeclarationOccurrence
-  -> [CandidateRejection]
   -> [ParentFrame]
   -> StackM failure StackResult
-evalExpr env expr maybeOcc rejections frames = do
+evalExpr env expr maybeOcc frames = do
   ops <- askOps
   case expr of
     ProviderQualifiedExpression provider body ->
-      let frame = ProviderFrame env (qualifiedBody body) maybeOcc rejections
-      in evalExpr env provider Nothing [] (FrameSingle frame : frames)
+      let frame = ProviderFrame env (qualifiedBody body) maybeOcc
+      in evalExpr env provider Nothing (FrameSingle frame : frames)
     _ -> case stackEnumerateCandidates ops env expr of
-      [] -> continueAfterCandidates True env expr maybeOcc rejections frames
+      [] -> continueAfterCandidates True env expr maybeOcc [] frames
       candidates ->
-        let search = CandidateSearch RewritePhrase candidates rejections
+        let search = CandidateSearch RewritePhrase candidates []
         in captureCandidate env expr maybeOcc search Nothing frames
   where
     qualifiedBody (SyntaxBoundary inner) = inner
@@ -184,7 +181,7 @@ captureCandidate env expr maybeOcc search storedStep frames = do
         CandidateNeedChild childSource k cstate ->
           let childEnv = candidateContinuationScope (csContinuation cstate)
               parent = FrameSingle (CaptureFrame env expr maybeOcc search k cstate)
-          in evalExpr childEnv childSource Nothing [] (parent : frames)
+          in evalExpr childEnv childSource Nothing (parent : frames)
         CandidateNeedTerminal terminalSource k cstate -> do
           let progressedEnv = candidateContinuationScope (csContinuation cstate)
           rawTerminal <- liftEither (stackFinalizeOrdinary ops (finalizeOrdinaryShape terminalSource))

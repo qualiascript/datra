@@ -143,8 +143,8 @@ suspendedSlotDeclaration susp = case susp of
 
 rebaseSingleFrame :: Scope -> SingleChildFrame -> StackM failure (SingleChildFrame, Scope)
 rebaseSingleFrame newParentEnv frame = case frame of
-  ProviderFrame _ body occ rejs ->
-    pure (ProviderFrame newParentEnv body occ rejs, newParentEnv)
+  ProviderFrame _ body occ ->
+    pure (ProviderFrame newParentEnv body occ, newParentEnv)
   ScopedSourceFrame _ body occ rejs ident ->
     pure (ScopedSourceFrame newParentEnv body occ rejs ident, newParentEnv)
   ScopedBodyFrame _ srcExpr srcOutcome occ rejs ident -> do
@@ -197,7 +197,7 @@ unzipSuspendedSubtree policy rootEnv rootSusp = runMaybeT (go False rootEnv root
                 | policyFilterChild policy childSusp -> do
                     (act, innerFrames) <- go inSpec (cursorScope cursor) childSusp
                     let pendingWakes = if null (cursorRight cursor) then [] else policyContainerPendingWakes policy
-                        resumedCF = resumeContainerFrame kind newOuter newOuter maybeOcc rejections cursor pendingWakes
+                        resumedCF = resumeContainerFrame kind newOuter maybeOcc rejections cursor pendingWakes
                     pure (act, innerFrames <> [FrameContainer resumedCF])
               _ -> MaybeT (pure Nothing)
         in asum (map tryCursor (containerSlotCursors kind newOuter slots))
@@ -216,11 +216,11 @@ tryWakeSubtree wakeScoped singleDeclScope rootEnv susp = do
       , policyOverrideFrame = \newScope frame -> case frame of
           CaptureFrame _ origExpr maybeOcc _ _ _
             | frameMatchesWake ops wakeScoped singleDeclScope frame ->
-                Just (ResumeEval newScope origExpr maybeOcc [])
+                Just (ResumeEval newScope origExpr maybeOcc)
           _ -> Nothing
       , policyMatchLeaf = \_ newScope expr maybeOcc kind ->
           if declarationSatisfiesDemand ops wakeScoped singleDeclScope (DemandPhraseSyntax expr)
-            then pure (Just (ResumeEval newScope expr maybeOcc []))
+            then pure (Just (ResumeEval newScope expr maybeOcc))
             else case kind of
               LeafHeldPhrase _ -> pure Nothing
               LeafHeldCandidate held -> tryWakeHeldCandidate wakeScoped newScope expr maybeOcc held

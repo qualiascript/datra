@@ -40,9 +40,9 @@ prepareCapture
   -> Expression
   -> CapturePreparation
 prepareCapture scope extent kind expected captured
-  | WholeCaptureExtent <- extent
-  , isDeclarationCaptureParameter scope captured = CaptureRejected
-  | isDeclarationCaptureParameter scope captured = CaptureSyntaxPrepared captured
+  | isDeclarationCaptureParameter scope captured = case extent of
+      WholeCaptureExtent -> CaptureRejected
+      _ -> CaptureSyntaxPrepared captured
   | otherwise = case kind of
       AnyExpressionCapture -> CaptureSyntaxPrepared captured
       TargetCapture {} -> case expected of

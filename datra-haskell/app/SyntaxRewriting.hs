@@ -111,10 +111,12 @@ import SyntaxRewriting.Types
   , SemanticObservation (..)
   , StructuralCandidate (..)
   , SyntaxObservationRequest (..)
+  , candidateRejectionDetails
   , completedCaptureExpected
   , completedCaptureInputValues
   , outcomeExactSelection
   , outcomeHasSelection
+  , publishedDeclarationEffects
   )
 
 candidateApplication
@@ -289,19 +291,10 @@ runStructuralCandidates evaluate sourceSpan environment source =
         fallback = rejectionDetails (CaptureSlot 0)
           (structuralCandidateSource candidate)
           Nothing Nothing TypedHoleMismatch
-        rejectionDetails slot captureSource expected actual reason =
-          CandidateRejectionDetails
-            { candidateRejectionDeclarationBranch =
-                structuralCandidateDeclarationBranch candidate
-            , candidateRejectionCapture = slot
-            , candidateRejectionSource = captureSource
-            , candidateRejectionExpected = expected
-            , candidateRejectionActual = actual
-            , candidateRejectionInputs = inputs
-            , candidateRejectionReason = reason
-            , candidateRejectionCauses = []
-            , candidateRejectionBlockedPublication = Nothing
-            }
+        rejectionDetails slot captureSource expected actual =
+          candidateRejectionDetails
+            (structuralCandidateDeclarationBranch candidate)
+            slot captureSource expected actual inputs
 
     observeSemantic selectedEnvironment (ObserveSelectedBranch selected)
       | any (isDeclarationCaptureParameter selectedEnvironment . outcomeExpression . completedCaptureOutcome)
@@ -446,7 +439,7 @@ admitRewrittenDeclarations evaluate environment effects =
     [] -> Bifunctor.first DeclarationAdmissionFailure
       (() <$ admitDeclarationNames evaluateTarget (publishedDeclarations publications environment))
   where
-    publications = [publication | DeclarationPublished publication <- effects]
+    publications = publishedDeclarationEffects effects
 
     evaluateTarget declaration index expression =
       let result = observeSyntaxTarget evaluate declaration index expression

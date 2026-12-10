@@ -35,7 +35,6 @@ module SyntaxRewriting.Stack.Monad
   , SlotDeferredCandidate (..)
   , ContainerSlot (..)
   , slotCanPublish
-  , slotGetsOccurrence
   , containerPublishes
   , FrameWake (..)
   , ApplyArgMode (..)
@@ -364,9 +363,6 @@ slotCanPublish :: ContainerSlotKind -> Bool
 slotCanPublish SequenceSlot {} = True
 slotCanPublish PlainChildSlot {} = False
 
-slotGetsOccurrence :: ContainerSlotKind -> Bool
-slotGetsOccurrence = slotCanPublish
-
 containerPublishes :: ContainerKind -> Bool
 containerPublishes SequenceContainer {} = True
 containerPublishes PlainContainer {} = False
@@ -383,7 +379,7 @@ data ApplyArgMode
 -- | Frames that own a single active child and cannot advance past it while it
 -- is suspended.
 data SingleChildFrame
-  = ProviderFrame Scope Expression (Maybe DeclarationOccurrence) [CandidateRejection]
+  = ProviderFrame Scope Expression (Maybe DeclarationOccurrence)
   | ScopedSourceFrame Scope Expression (Maybe DeclarationOccurrence) [CandidateRejection] EvaluationIdentity
   | ScopedBodyFrame Scope Expression RewriteOutcome (Maybe DeclarationOccurrence) [CandidateRejection] EvaluationIdentity
   | CaptureFrame
@@ -399,8 +395,7 @@ data SingleChildFrame
 
 data ContainerFrame = ContainerFrame
   { cfKind :: ContainerKind
-  , cfOuterScope :: Scope
-  , cfBaseScope :: Scope
+  , cfScope :: Scope
   , cfOccurrence :: Maybe DeclarationOccurrence
   , cfRejections :: [CandidateRejection]
   , cfLeftRev :: [ContainerSlot]
@@ -431,7 +426,7 @@ data StackResult
   | StackContainerSettled [ContainerSlot]
 
 data StackResume
-  = ResumeEval Scope Expression (Maybe DeclarationOccurrence) [CandidateRejection]
+  = ResumeEval Scope Expression (Maybe DeclarationOccurrence)
   | ResumeTree RewriteTree
   | ResumeCapture
       Scope
@@ -442,4 +437,4 @@ data StackResume
   | ResumeDecide Scope Expression (Maybe DeclarationOccurrence) CandidateSearch SelectedCandidate [CandidateRejection]
   | ResumeCommit Scope Expression (Maybe DeclarationOccurrence) CandidateSearch SelectedCandidate
   | ResumeRejectHeld Scope Expression (Maybe DeclarationOccurrence) HeldCandidate
-  | ResumeFallbackPhrase Bool Scope Expression (Maybe DeclarationOccurrence) [CandidateRejection]
+  | ResumeFallbackPhrase Scope Expression (Maybe DeclarationOccurrence) [CandidateRejection]
