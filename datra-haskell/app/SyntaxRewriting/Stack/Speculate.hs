@@ -53,7 +53,6 @@ import SyntaxRewriting.Stack.Monad
   , SuspendedNode (..)
   , askInitialScope
   , askOps
-  , containerBaseScope
   , containerPublishes
   , inMode
   , ownerIdentity
@@ -120,19 +119,18 @@ trySpeculateSubtree newOuter susp = runMaybeT (go newOuter susp)
       (resume, frames) <- go childScope child
       pure (resume, frames <> [FrameSingle rebasedFrame])
     go outer (SuspendedContainer kind _ maybeOcc rejections slots) =
-      let newBase = containerBaseScope kind outer
-          tryChild cursor = case slotTree (cursorSlot cursor) of
+      let tryChild cursor = case slotTree (cursorSlot cursor) of
             SuspendedTree childSusp -> do
               (resume, innerFrames) <- go (cursorScope cursor) childSusp
-              let resumedCF = resumeContainerFrame kind outer newBase maybeOcc rejections cursor []
+              let resumedCF = resumeContainerFrame kind outer outer maybeOcc rejections cursor []
               pure (resume, innerFrames <> [FrameContainer resumedCF])
             ReadyTree {} -> MaybeT (pure Nothing)
           tryHere
             | containerPublishes kind = do
-                tree <- MaybeT (trySpeculateContainer kind outer newBase maybeOcc rejections slots)
+                tree <- MaybeT (trySpeculateContainer kind outer outer maybeOcc rejections slots)
                 pure (ResumeTree tree, [])
             | otherwise = MaybeT (pure Nothing)
-      in asum (map tryChild (containerSlotCursors kind newBase slots) <> [tryHere])
+      in asum (map tryChild (containerSlotCursors kind outer slots) <> [tryHere])
 
 trySpeculateContainer
   :: ContainerKind
@@ -179,9 +177,7 @@ trySpeculateContainer kind outerEnv baseScope maybeOcc rejections initSlots =
     findGuardedDeferral ops syntheticOcc slots =
       let slotPendingProvider slot = case slotTree slot of
             SuspendedTree susp | slotCanPublish (slotKind slot) -> do
-              decl <- case slotKind slot of
-                FunctionDeclSlot d -> Just d
-                _ -> suspendedSlotDeclaration susp
+              decl <- suspendedSlotDeclaration susp
               let synthScoped = ScopedDependentDeclaration syntheticOcc rootScope
                     (sourceDependentDeclarationBinding decl)
               pure (synthScoped, installFrameLayer rootScope [synthScoped])
@@ -264,9 +260,8 @@ verifyDeferredSlots baseScope kind finalSlots = do
       where
         step env (FrameSingle frame) = snd <$> rebaseSingleFrame env frame
         step env (FrameContainer cf) =
-          let newBase = containerBaseScope (cfKind cf) env
-              allSlots = reverse (cfLeftRev cf) <> cfRightVisited cf
-              tied = tieContainerSlots (cfKind cf) newBase allSlots
+          let allSlots = reverse (cfLeftRev cf) <> cfRightVisited cf
+              tied = tieContainerSlots (cfKind cf) env allSlots
               (seenRev, remTied, prefixBindings) =
                 foldl' (flip advanceSlotState) ([], tied, []) (reverse (cfLeftRev cf))
-          in pure (containerSlotScope (cfKind cf) newBase seenRev remTied prefixBindings (cfCurrentKind cf))
+          in pure (containerSlotScope (cfKind cf) env seenRev remTied prefixBindings (cfCurrentKind cf))

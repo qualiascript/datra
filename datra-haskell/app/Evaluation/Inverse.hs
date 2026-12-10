@@ -50,7 +50,7 @@ import Evaluation.Scope
   )
 import Numeric.Natural (Natural)
 
--- | Build a lazy 'FunctionInverseProof' for a source 'FunctionBody'.
+-- | Build a lazy 'FunctionInverseProof' for a source function block.
 -- Ordinary non-@val@ functions never force this computation.
 deriveFunctionInverse
   :: ScopedInterpreter
@@ -421,7 +421,6 @@ exprReferencesCaptures names = go
       Fun inner -> go inner
       GenericIntroductionExpression _ -> True
       FunctionTypeExpression left right -> go left || go right
-      FunctionBody decls body -> any goDecl decls || go body
       FunctionApplication left right -> go left || go right
       DeclarationExpression decl -> goDecl decl
       DeclarationBranchExpression ref -> goRef ref

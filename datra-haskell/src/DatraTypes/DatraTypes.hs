@@ -34,7 +34,13 @@ module DatraTypes
   , expressionBlockYieldedExpression
   , makeExpressionBlockValue
   , makeEvaluatedExpressionBlockValue
+  , EvaluatedExpressionBlockClosure (..)
+  , EvaluatedExpressionBlockOrigin (..)
   , EvaluatedExpressionBlock (..)
+  , makeClosedExpressionBlock
+  , evaluatedExpressionBlockSource
+  , evaluatedExpressionBlockInputs
+  , evaluatedExpressionBlockProviders
   , expressionBlockTypeValue
   , interpretedExpressionBlock
   , makeDeclarationExpressionValue
@@ -742,7 +748,13 @@ import Evaluation.Value
   , interpretedFunctionBody
   , makeExpressionBlockValue
   , makeEvaluatedExpressionBlockValue
+  , EvaluatedExpressionBlockClosure (..)
+  , EvaluatedExpressionBlockOrigin (..)
   , EvaluatedExpressionBlock (..)
+  , makeClosedExpressionBlock
+  , evaluatedExpressionBlockSource
+  , evaluatedExpressionBlockInputs
+  , evaluatedExpressionBlockProviders
   , expressionBlockTypeValue
   , interpretedExpressionBlock
   , makeDeclarationExpressionValue

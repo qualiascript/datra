@@ -6,8 +6,7 @@ import Data.List (find)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
 import DatraLanguage.AST
-  ( DependentDeclaration
-  , Expression (..)
+  ( Expression (..)
   , SimpleIdentifierString (..)
   , dependentDeclarationIsLet
   )
@@ -74,10 +73,8 @@ import SyntaxRewriting.Stack.Monad
   , askMode
   , askOps
   , blockedPublicationFor
-  , containerBaseScope
   , containerPublishes
   , freshOccurrence
-  , freshOwner
   , heldCandidateChildRejections
   , liftEither
   , namedBindingsFor
@@ -472,8 +469,6 @@ enterChildren env expr maybeOcc rejections frames =
       enterUngroupedSequence SeqAtlasMap env maybeOcc rejections entries frames
     MapSequence entries ->
       enterUngroupedSequence SeqMapSequence env maybeOcc rejections entries frames
-    FunctionBody declarations body ->
-      enterFunctionBody env maybeOcc rejections declarations body frames
     ScopedExpression sourceExpr bodyExpr ->
       let bodyIdent = scopeChildEvaluationIdentity 1 env
           frame = ScopedSourceFrame env bodyExpr maybeOcc rejections bodyIdent
@@ -536,22 +531,6 @@ enterSequence kind env maybeOcc selection rejections entries frames =
       enterContainer (SequenceContainer kind selection) env maybeOcc rejections
         (map sequenceTodo entries) frames
 
-enterFunctionBody
-  :: Scope
-  -> Maybe DeclarationOccurrence
-  -> [CandidateRejection]
-  -> [DependentDeclaration Expression Expression]
-  -> Expression
-  -> [ParentFrame]
-  -> StackM failure StackResult
-enterFunctionBody outerEnv maybeOcc rejections declarations body frames = do
-  identOwner <- freshOwner
-  let fbIdent = scopeChildEvaluationIdentity identOwner outerEnv
-      slots =
-        [(FunctionDeclSlot decl, DeclarationExpression decl) | decl <- declarations]
-          <> [(FunctionBodySlot, body)]
-  enterContainer (FunctionBodyContainer fbIdent) outerEnv maybeOcc rejections slots frames
-
 enterContainer
   :: ContainerKind
   -> Scope
@@ -562,12 +541,11 @@ enterContainer
   -> StackM failure StackResult
 enterContainer kind outerEnv maybeOcc rejections ((firstKind, firstExpr) : restTodo) frames = do
   slotOcc <- if slotGetsOccurrence firstKind then Just <$> freshOccurrence else pure Nothing
-  let base = containerBaseScope kind outerEnv
-      firstScope = containerSlotScope kind base [] [] [] firstKind
+  let firstScope = containerSlotScope kind outerEnv [] [] [] firstKind
       cf = ContainerFrame
         { cfKind = kind
         , cfOuterScope = outerEnv
-        , cfBaseScope = base
+        , cfBaseScope = outerEnv
         , cfOccurrence = maybeOcc
         , cfRejections = rejections
         , cfLeftRev = []

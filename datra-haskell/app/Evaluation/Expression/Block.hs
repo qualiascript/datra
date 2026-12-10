@@ -14,6 +14,7 @@ import Evaluation.Scope
   ( enterScope
   , extendImportedDependentDeclarations
   , handoffScopeValue
+  , scopeEvaluationIdentity
   )
 import Evaluation.Scope.DependentDeclarations (dependentDeclarationsForValue)
 import Evaluation.Scope.GenericProtection (genericContinuationHandoff)
@@ -36,27 +37,44 @@ executeExpressionBlockAt
   -> EvaluatedExpressionBlock
   -> Either InterpretingError InterpretedValue
 executeExpressionBlockAt interpret installCaptured installBody
-    identity scope resolving closure = do
-  capturedScope <- installCaptured
-    (childEvaluationIdentity 0 identity)
-    closedInputs resolving (expressionBlockCapturedDeclarations block)
-  completed <- installBody
-    (childEvaluationIdentity 1 identity) capturedScope resolving
-    (expressionBlockBodyDeclarations block)
-  yielded <- interpret (childEvaluationIdentity 2 identity)
-    completed resolving
-    (expressionBlockYieldedExpression block)
-  pure (handoffScopeValue completed yielded)
-  where
-    block = evaluatedExpressionBlockSource closure
-    closedInputs = extendImportedDependentDeclarations PreferentialImport
-      (UncheckedDeclarations (evaluatedExpressionBlockInputs closure)) isolated
-    isolated = scope
-      { scopeDependentDeclarationLayers = filter
-          (isJust . dependentDeclarationLayerIdentity)
-          (scopeDependentDeclarationLayers scope)
-      , scopeRetainedDeclarationProviders = evaluatedExpressionBlockProviders closure
-      }
+    identity scope resolving evaluatedBlock =
+  case evaluatedExpressionBlockOrigin evaluatedBlock of
+    Just origin
+      | scopeEvaluationIdentity (blockOriginDeclarationsScope origin)
+          == scopeEvaluationIdentity (blockOriginResultScope origin) -> do
+          let liveBase = (blockOriginResultScope origin)
+                { scopeActivation = scopeActivation scope
+                , scopeHandoff = scopeHandoff scope
+                }
+          completed <- installBody
+            (childEvaluationIdentity 1 identity) liveBase resolving
+            (blockOriginDeclarations origin)
+          yielded <- interpret (childEvaluationIdentity 2 identity)
+            completed resolving
+            (blockOriginYielded origin)
+          pure (handoffScopeValue completed yielded)
+    _ -> case evaluatedExpressionBlockClosure evaluatedBlock of
+      Nothing -> Left OperationHasNoEffect
+      Just closure -> do
+        let block = blockClosureSource closure
+            isolated = scope
+              { scopeDependentDeclarationLayers = filter
+                  (isJust . dependentDeclarationLayerIdentity)
+                  (scopeDependentDeclarationLayers scope)
+              , scopeRetainedDeclarationProviders = blockClosureProviders closure
+              }
+            closedInputs = extendImportedDependentDeclarations PreferentialImport
+              (UncheckedDeclarations (blockClosureInputs closure)) isolated
+        capturedScope <- installCaptured
+          (childEvaluationIdentity 0 identity)
+          closedInputs resolving (expressionBlockCapturedDeclarations block)
+        completed <- installBody
+          (childEvaluationIdentity 1 identity) capturedScope resolving
+          (expressionBlockBodyDeclarations block)
+        yielded <- interpret (childEvaluationIdentity 2 identity)
+          completed resolving
+          (expressionBlockYieldedExpression block)
+        pure (handoffScopeValue completed yielded)
 
 evaluateWithExpressionAt
   :: ScopedInterpreter

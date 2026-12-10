@@ -43,7 +43,6 @@ hostDeclarations = do
         (syntaxCategoryTypeValue DependentArgumentAST)
     , canonicalMember "DeclarationExpression" declarationExpressionTypeValue
     , canonicalMember "Block" (syntaxCategoryTypeValue BlockAST)
-    , canonicalMember "FunctionBody" (syntaxCategoryTypeValue FunctionBodyAST)
     , canonicalMember "IdentifierExpr"
         (syntaxCategoryTypeValue IdentifierExpressionAST)
     , canonicalMember "ExpressionBlock" expressionBlockTypeValue

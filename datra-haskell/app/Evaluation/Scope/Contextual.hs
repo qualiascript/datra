@@ -61,12 +61,15 @@ contextualFunction role retainedLevels =
     anyTypeValue
     Nothing
     Nothing
+    []
     signatureSource
-    (Just (prepare schema))
+    (Just prepare')
     (Just invoke)
     False
+    Nothing
     Nothing)
   where
+    prepare' = prepare schema
     levels = NonEmpty.toList retainedLevels
     domain = either (const anyTypeValue) id
       (valuedNaturalRangeValue 0 maximumDepth)

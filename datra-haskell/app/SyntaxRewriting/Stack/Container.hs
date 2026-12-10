@@ -354,21 +354,6 @@ finalizePublishingContainer kind baseScope rejections allSlots = do
             }
       pure (ReadyTree outcome rejections)
 
-    FunctionBodyContainer _ -> do
-      let allEffects = collectSlotEffects allSlots
-      admitBlockEffects baseScope allEffects
-      let finalDecls =
-            [ case outcomeExpression outcome of
-                DeclarationExpression rewritten -> rewritten
-                _ -> origDecl
-            | ContainerSlot (FunctionDeclSlot origDecl) (ReadyTree outcome _) _ _ <- allSlots
-            ]
-      bodyExpr <- case [outcomeExpression outcome | ContainerSlot FunctionBodySlot (ReadyTree outcome _) _ _ <- allSlots] of
-        [expr] -> pure expr
-        _ -> throwExhausted
-      raw <- liftEither (stackFinalizeOrdinary ops (FunctionBody finalDecls bodyExpr))
-      pure (ReadyTree raw rejections)
-
     PlainContainer {} -> throwExhausted
 
 finalizedSequenceExpressions :: ContainerSlot -> [Expression]

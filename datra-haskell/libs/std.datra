@@ -37,8 +37,8 @@ Datra@(
             rule `if %Bool then %(Datra.Expr) (else %(Datra.Expr))?` :=
                 (Bool; Datra.Expr; Datra.Expr? -> Datra.Expr) Datra.if_body
             rule `len %(Datra.Expr)` := (Any -> NatLimit) Datra.len_body
-            rule `with %(List Datra.Expr) %(Datra.FunctionBody)` :=
-                (List Datra.Expr; Datra.FunctionBody -> Datra.Expr) Datra.with_body
+            rule `with %(List Datra.Expr) %(Datra.ExpressionBlock)` :=
+                (List Datra.Expr; Datra.ExpressionBlock -> Datra.Expr) Datra.with_body
 
             # These parsing rules are ordered from lower to higher precedence.
             rule `%Bool or %Bool` := (Bool; Bool -> Bool) Datra.or_body
@@ -46,26 +46,23 @@ Datra@(
             rule `%(Datra.Expr) of %(Datra.Expr)` := (Datra.Expr; Datra.Expr -> Datra.Expr) Datra.of_body
             rule `not %Bool` := (Bool -> Bool) Datra.not_body
 
-            rule `do %(_b : Datra.Block?) yield %(_e : Datra.Expr)` :=
-                (Datra.Block?; Datra.Expr -> Datra.FunctionBody) Datra.do_body
-
-            let List := &T? do yield fun (() | (T; this))
-            InhabitedList := &T? do yield (T; List T)
-            let Just := &T? do yield Just : T
-            let Maybe := &T? do yield (nothing | Just T)
+            let List := (&T? -> Any) (begin yield fun (() | (T; this)))
+            InhabitedList := (&T? -> Any) (begin yield (T; List T))
+            let Just := (&T? -> Any) (begin yield Just : T)
+            let Maybe := (&T? -> Any) (begin yield (nothing | Just T))
             let Str := >< (List Char)
             let InhabitedStr := >< (InhabitedList Char)
-            Stream := &T? do yield fun (T ; this)
-            Collection := &T? do yield ((List T) | (Stream T))
+            Stream := (&T? -> Any) (begin yield fun (T ; this))
+            Collection := (&T? -> Any) (begin yield ((List T) | (Stream T)))
 
             let Nat := from 0 up
             let NatLimit := from 0 to Infinity
             let Int := >< (Nat; $Complement?)
             let IntLimit := >< (NatLimit; $Complement?)
 
-            Args := (&T? do
-                slots := (^_i :: Nat) do yield $"arg%(_i)"? : T
-            yield ((^n? :: Nat) do yield slots[0..n]))
+            Args := (&T? -> Any) (begin
+                slots := ((^_i :: Nat) -> Any) (begin yield $"arg%(_i)"? : T)
+            yield (((^n? :: Nat) -> Any) (begin yield slots[0..n])))
 
         yield this)
     yield this

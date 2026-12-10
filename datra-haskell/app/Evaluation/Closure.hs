@@ -8,6 +8,7 @@ module Evaluation.Closure
   , ResolvedDependency (..)
   , Resolver (..)
   , closeExpressionBlockWith
+  , closeFunctionBlock
   , closeExpression
   , closureResolver
   ) where
@@ -18,9 +19,11 @@ import Evaluation.Scope
 import DatraTypes
   ( ClosedExpression
   , EvaluatedDependentDeclarationImplementation (..)
-  , EvaluatedExpressionBlock (..)
+  , EvaluatedExpressionBlockClosure (..)
+  , FunctionSource
   , GenericNameFamily
   , genericNameMember
+  , makeBlockFunctionSource
   , makeClosedExpression
   , makeExpressionBlock
   )
@@ -67,8 +70,10 @@ closeExpression
   -> [GenericNameFamily]
   -> Expression
   -> effect (Maybe ClosedExpression)
-closeExpression resolver self explicitSelf genericNames original = do
-  (rewritten, finalState) <- runStateT closeSource (ClosureState False [] [] [])
+closeExpression resolver self explicitSelf _genericNames original = do
+  (rewritten, finalState) <- runStateT
+    (rewrite active resolver initiallyBound original)
+    (ClosureState False [] [] [])
   let closedBody
         | explicitSelf || closureSelfReferenced finalState = Fun rewritten
         | otherwise = rewritten
@@ -80,10 +85,54 @@ closeExpression resolver self explicitSelf genericNames original = do
     initiallyBound
       | explicitSelf = [FixedThisBound, ContextualBound ContextualThis]
       | otherwise = []
-    closeSource = case original of
-      FunctionApplication (FunctionTypeExpression domain codomain) (FunctionBody entries result) ->
-        rewriteTypedFunction active resolver initiallyBound genericNames domain codomain entries result
-      _ -> rewrite active resolver initiallyBound original
+
+closeFunctionBlock
+  :: Monad effect
+  => Resolver effect
+  -> Resolver effect
+  -> Resolver effect
+  -> Maybe DeclarationOccurrence
+  -> Bool
+  -> [GenericNameFamily]
+  -> Expression
+  -> Expression
+  -> [DependentDeclaration Expression Expression]
+  -> Expression
+  -> effect (Maybe (FunctionSource, [ScopedDependentDeclaration]))
+closeFunctionBlock sigResolver declsResolver resultResolver self explicitSelf
+    genericNames domain codomain entries result = do
+  ((closedDomain, closedCodomain, closedEntries, closedResult), finalState) <- runStateT
+    closeParts (ClosureState False [] [] [])
+  pure $ case closureOpenedProviders finalState of
+    [] ->
+      let closedBlock = makeExpressionBlock
+            (map snd (closureCollected finalState))
+            closedEntries
+            closedResult
+          closedSignature = FunctionTypeExpression closedDomain closedCodomain
+          source = makeBlockFunctionSource
+            (explicitSelf || closureSelfReferenced finalState)
+            closedSignature
+            closedBlock
+      in Just (source, closureEvaluatedInputs finalState)
+    _ -> Nothing
+  where
+    active = [(key, ClosureSelf) | Just key <- [self]]
+    initiallyBound
+      | explicitSelf = [FixedThisBound, ContextualBound ContextualThis]
+      | otherwise = []
+    writtenNames = parameterNames domain
+      <> map simpleIdentifierStringText (concatMap genericLiteralNames (genericBinders domain))
+    writtenScope = map LexicalBound writtenNames <> initiallyBound
+    completedScope = map GenericNameBound genericNames <> writtenScope
+    closeParts = do
+      closedDomain <- rewrite active sigResolver writtenScope domain
+      closedCodomain <- rewrite active sigResolver completedScope codomain
+      (closedEntries, closedResult) <- rewriteBlockParts
+        active declsResolver resultResolver
+        (ContextualBound ContextualIt : completedScope)
+        entries result
+      pure (closedDomain, closedCodomain, closedEntries, closedResult)
 
 closeExpressionBlockWith
   :: Monad effect
@@ -91,12 +140,12 @@ closeExpressionBlockWith
   -> Resolver effect
   -> [DependentDeclaration Expression Expression]
   -> Expression
-  -> effect EvaluatedExpressionBlock
+  -> effect EvaluatedExpressionBlockClosure
 closeExpressionBlockWith declarationsResolver resultResolver declarations yielded = do
   ((closedDeclarations, closedYielded), finalState) <- runStateT
     (rewriteBlockParts [] declarationsResolver resultResolver [] declarations yielded)
     (ClosureState False [] [] [])
-  pure (EvaluatedExpressionBlock
+  pure (EvaluatedExpressionBlockClosure
     (makeExpressionBlock
       (map snd (closureCollected finalState))
       closedDeclarations
@@ -131,23 +180,34 @@ rewrite active resolver bound expression = case referencePath expression of
   Nothing -> rewriteRest
   where
     rewriteRest = case expression of
-      FunctionApplication
-          (FunctionTypeExpression domain codomain)
-          (FunctionBody entries result) ->
-        rewriteTypedFunction active resolver bound [] domain codomain entries result
-      FunctionBody entries result -> do
-        (closedEntries, closedResult) <- rewriteBlockParts
-          active resolver resolver bound entries result
-        pure (FunctionBody closedEntries closedResult)
+      FunctionApplication sig body
+        | Just (domain, codomain) <- unwrapFunctionType sig -> do
+            let writtenNames = parameterNames domain
+                  <> map simpleIdentifierStringText
+                      (concatMap genericLiteralNames (genericBinders domain))
+                writtenScope = map LexicalBound writtenNames <> bound
+                bodyScope = case unwrapSyntaxBoundary body of
+                  IdentifierReference {} -> bound
+                  _ -> ContextualBound ContextualIt : writtenScope
+            closedDomain <- rewrite active resolver writtenScope domain
+            closedCodomain <- rewrite active resolver writtenScope codomain
+            closedBody <- rewrite active resolver bodyScope body
+            pure (FunctionApplication (FunctionTypeExpression closedDomain closedCodomain) closedBody)
       ScopedExpression source body ->
         ScopedExpression <$> recur source
           <*> rewrite active resolver (DeclarationProviderBound : bound) body
       DeclarationBranchExpression reference ->
         DeclarationBranchExpression <$> closeProvider reference
       DeclarationBranchApplication reference captures ->
-        DeclarationBranchApplication <$> closeProvider reference <*> traverse recur captures
+        DeclarationBranchApplication <$> closeProvider reference
+          <*> closeBranchCaptures active resolver bound captures
       _ -> traverseExpressionChildren recur expression
     recur = rewrite active resolver bound
+    unwrapSyntaxBoundary (SyntaxBoundary inner) = unwrapSyntaxBoundary inner
+    unwrapSyntaxBoundary inner = inner
+    unwrapFunctionType (FunctionTypeExpression domain codomain) = Just (domain, codomain)
+    unwrapFunctionType (SyntaxBoundary inner) = unwrapFunctionType inner
+    unwrapFunctionType _ = Nothing
     closeProvider reference =
       (\source -> reference { declarationReferenceProvider = source })
         <$> traverse closeAddress (declarationReferenceProvider reference)
@@ -171,36 +231,62 @@ retainEvaluatedInput declaration captured
   | any ((== scopedDeclarationOccurrence declaration) . scopedDeclarationOccurrence) captured = captured
   | otherwise = captured <> [declaration]
 
-rewriteTypedFunction
-  :: Monad effect
-  => References -> Resolver effect -> [BoundName] -> [GenericNameFamily]
-  -> Expression -> Expression -> [DependentDeclaration Expression Expression] -> Expression
-  -> StateT ClosureState effect Expression
-rewriteTypedFunction active resolver bound genericNames domain codomain entries result = do
-  let writtenNames = parameterNames domain
-        <> map simpleIdentifierStringText (concatMap genericLiteralNames (genericBinders domain))
-      writtenScope = map LexicalBound writtenNames <> bound
-      completedScope = map GenericNameBound genericNames <> writtenScope
-  closedDomain <- rewrite active resolver writtenScope domain
-  closedCodomain <- rewrite active resolver completedScope codomain
-  body <- rewrite active resolver (ContextualBound ContextualIt : completedScope)
-    (FunctionBody entries result)
-  pure (FunctionApplication (FunctionTypeExpression closedDomain closedCodomain) body)
-
-rewriteBlockParts
+-- | Close captures of a declaration branch application while respecting local
+-- declarations introduced by earlier block captures (e.g. @begin ... yield ...@).
+closeBranchCaptures
   :: Monad effect
   => References
   -> Resolver effect
+  -> [BoundName]
+  -> [Expression]
+  -> StateT ClosureState effect [Expression]
+closeBranchCaptures active resolver = go
+  where
+    go _ [] = pure []
+    go bound (capture : rest) = do
+      (closedCapture, nextBound) <- closeCapture bound capture
+      closedRest <- go nextBound rest
+      pure (closedCapture : closedRest)
+
+    closeCapture bound capture = case capture of
+      DeclarationExpression decl -> do
+        closedDecl <- closeDeclaration active resolver (withContextualThis bound) decl
+        let nextBound = map LexicalBound (declarationBindingNames decl) <> withContextualThis bound
+        pure (DeclarationExpression closedDecl, nextBound)
+      MapSequence entries | all isDeclarationExpr entries -> do
+        let decls = [d | DeclarationExpression d <- entries]
+        (closedDecls, nextBound) <- closeBlockDecls active resolver bound decls
+        pure (MapSequence (map DeclarationExpression closedDecls), nextBound)
+      AtlasMap entries | not (null entries), all isDeclarationExpr entries -> do
+        let decls = [d | DeclarationExpression d <- entries]
+        (closedDecls, nextBound) <- closeBlockDecls active resolver bound decls
+        pure (AtlasMap (map DeclarationExpression closedDecls), nextBound)
+      SyntaxBoundary inner -> do
+        (closedInner, nextBound) <- closeCapture bound inner
+        pure (SyntaxBoundary closedInner, nextBound)
+      _ -> do
+        closed <- rewrite active resolver bound capture
+        pure (closed, bound)
+
+    isDeclarationExpr DeclarationExpression {} = True
+    isDeclarationExpr _ = False
+
+    withContextualThis bound
+      | any isFixedThis bound = bound
+      | otherwise = ContextualBound ContextualThis : bound
+    isFixedThis FixedThisBound = True
+    isFixedThis _ = False
+
+closeBlockDecls
+  :: Monad effect
+  => References
   -> Resolver effect
   -> [BoundName]
   -> [DependentDeclaration Expression Expression]
-  -> Expression
   -> StateT ClosureState effect
-      ([DependentDeclaration Expression Expression], Expression)
-rewriteBlockParts active declarationsResolver resultResolver bound entries result = do
-  (closedEntries, resultScope) <- closeEntries blockScope entries
-  closedResult <- rewrite active resultResolver resultScope result
-  pure (closedEntries, closedResult)
+      ([DependentDeclaration Expression Expression], [BoundName])
+closeBlockDecls active declarationsResolver bound entries =
+  closeEntries blockScope entries
   where
     blockScope = localNames (filter dependentDeclarationIsLet entries) <> contextualBound
     contextualBound
@@ -218,6 +304,21 @@ rewriteBlockParts active declarationsResolver resultResolver bound entries resul
             | otherwise = localNames [entry] <> atPosition
       (closedRest, resultScope) <- closeEntries nextScope rest
       pure (closedEntry : closedRest, resultScope)
+
+rewriteBlockParts
+  :: Monad effect
+  => References
+  -> Resolver effect
+  -> Resolver effect
+  -> [BoundName]
+  -> [DependentDeclaration Expression Expression]
+  -> Expression
+  -> StateT ClosureState effect
+      ([DependentDeclaration Expression Expression], Expression)
+rewriteBlockParts active declarationsResolver resultResolver bound entries result = do
+  (closedEntries, resultScope) <- closeBlockDecls active declarationsResolver bound entries
+  closedResult <- rewrite active resultResolver resultScope result
+  pure (closedEntries, closedResult)
 
 closeDeclaration
   :: Monad effect => References -> Resolver effect -> [BoundName]

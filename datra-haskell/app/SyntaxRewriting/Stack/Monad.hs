@@ -36,7 +36,6 @@ module SyntaxRewriting.Stack.Monad
   , ContainerSlot (..)
   , slotCanPublish
   , slotGetsOccurrence
-  , containerBaseScope
   , containerPublishes
   , FrameWake (..)
   , ApplyArgMode (..)
@@ -69,7 +68,6 @@ import DatraTypes
   )
 import DatraTypes.Scope (DeclarationOccurrence (..), Scope, ScopedDependentDeclaration)
 import Evaluation.Scope (scopeEvaluationIdentity)
-import Evaluation.Scope.DependentDeclarations (enterDependentDeclarationScope)
 import Numeric.Natural (Natural)
 import StringInterpolation (DeclarativeCapture)
 import StringInterpolation.Matching (CaptureExtent)
@@ -340,17 +338,14 @@ data ChildScopeRule
   | BindDeclParams (DependentDeclaration Expression Expression)
   | EnterLocalDeclScope EvaluationIdentity
 
--- | All multi-child containers (sequences/blocks, function bodies, and plain
--- AST nodes) share one ordered-slot zipper and wake/advance/rebase engine.
+-- | All multi-child containers (sequences/blocks and plain AST nodes) share
+-- one ordered-slot zipper and wake/advance/rebase engine.
 data ContainerKind
   = SequenceContainer SequenceKind OutcomeSelection
-  | FunctionBodyContainer EvaluationIdentity
   | PlainContainer Expression
 
 data ContainerSlotKind
   = SequenceSlot !Bool
-  | FunctionDeclSlot (DependentDeclaration Expression Expression)
-  | FunctionBodySlot
   | PlainChildSlot ChildScopeRule
 
 -- | One deferred candidate committed speculatively inside a slot, paired with
@@ -369,21 +364,13 @@ data ContainerSlot = ContainerSlot
 
 slotCanPublish :: ContainerSlotKind -> Bool
 slotCanPublish SequenceSlot {} = True
-slotCanPublish FunctionDeclSlot {} = True
-slotCanPublish FunctionBodySlot = False
 slotCanPublish PlainChildSlot {} = False
 
 slotGetsOccurrence :: ContainerSlotKind -> Bool
 slotGetsOccurrence = slotCanPublish
 
-containerBaseScope :: ContainerKind -> Scope -> Scope
-containerBaseScope (FunctionBodyContainer ident) outer =
-  enterDependentDeclarationScope ident outer
-containerBaseScope _ outer = outer
-
 containerPublishes :: ContainerKind -> Bool
 containerPublishes SequenceContainer {} = True
-containerPublishes FunctionBodyContainer {} = True
 containerPublishes PlainContainer {} = False
 
 data FrameWake

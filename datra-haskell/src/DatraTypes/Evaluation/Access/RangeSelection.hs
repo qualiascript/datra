@@ -166,6 +166,7 @@ semanticAccessSource semantics =
     FunctionSemantics {} -> ordinarySource []
     FunctionBodySemantics {} -> ordinarySource []
     ExpressionBlockSemantics {} -> ordinarySource []
+    UnresolvedExpressionBlockSemantics -> ordinarySource []
     ExpressionBlockTypeSemantics -> ordinarySource []
     DeclarationExpressionSemantics {} -> ordinarySource []
     DeclarationExpressionTypeSemantics -> ordinarySource []

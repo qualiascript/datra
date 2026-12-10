@@ -50,7 +50,6 @@ import SyntaxRewriting.Stack.Monad
   , SuspendedLeafKind (..)
   , SuspendedNode (..)
   , askOps
-  , containerBaseScope
   , liftEither
   , namedBindingsFor
   , refreshSelected
@@ -194,16 +193,15 @@ unzipSuspendedSubtree policy rootEnv rootSusp = runMaybeT (go False rootEnv root
             pure (act, innerFrames <> [FrameSingle rebasedFrame])
 
       SuspendedContainer kind _ maybeOcc rejections slots ->
-        let newBase = containerBaseScope kind newOuter
-            tryCursor cursor = case slotTree (cursorSlot cursor) of
+        let tryCursor cursor = case slotTree (cursorSlot cursor) of
               SuspendedTree childSusp
                 | policyFilterChild policy childSusp -> do
                     (act, innerFrames) <- go inSpec (cursorScope cursor) childSusp
                     let pendingWakes = if null (cursorRight cursor) then [] else policyContainerPendingWakes policy
-                        resumedCF = resumeContainerFrame kind newOuter newBase maybeOcc rejections cursor pendingWakes
+                        resumedCF = resumeContainerFrame kind newOuter newOuter maybeOcc rejections cursor pendingWakes
                     pure (act, innerFrames <> [FrameContainer resumedCF])
               _ -> MaybeT (pure Nothing)
-        in asum (map tryCursor (containerSlotCursors kind newBase slots))
+        in asum (map tryCursor (containerSlotCursors kind newOuter slots))
 
 tryWakeSubtree
   :: ScopedDependentDeclaration

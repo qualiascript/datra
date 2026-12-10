@@ -117,7 +117,6 @@ astForm =
       [ astUnaryForm FunctionForm Fun
       , astGenericIntroduction
       , astFunctionType
-      , astBlock Reserved.DoWord FunctionBody
       , astSequence
       , ArgumentativeMap <$>
           (astCanonicalForm ArgumentativeMapForm *> many astExpression)
@@ -222,19 +221,6 @@ astConditional = do
   alternative <- astExpression
   pure (Conditional condition consequent alternative)
 
-astBlock
-  :: Reserved.ReservedWord
-  -> ([DependentDeclaration Expression Expression] -> Expression -> Expression)
-  -> Parser Expression
-astBlock blockWord construct = do
-  _ <- astReservedWord blockWord
-  bindings <- between (astDelimiter OpenParenthesis) (astDelimiter CloseParenthesis)
-    (astCanonicalForm BindingsForm *> many astExpression)
-  declarations <- traverse
-    (maybe empty pure . dependentDeclaration)
-    bindings
-  construct declarations <$> astExpression
-
 astSequence :: Parser Expression
 astSequence = do
   _ <- astOperatorToken AST.SequentialOperator
@@ -305,9 +291,6 @@ astCanonicalForm form = astLexeme $ try $ do
 astReservedSymbol :: Reserved.ReservedSymbol -> Parser Text
 astReservedSymbol =
   astSymbol . Text.pack . Reserved.reservedSymbolIdentifierString
-
-astReservedWord :: Reserved.ReservedWord -> Parser Text
-astReservedWord = astSymbol . Text.pack . Reserved.reservedWordText
 
 astDelimiter :: StructuralDelimiter -> Parser Text
 astDelimiter = astSymbol . Text.pack . delimiterText

@@ -254,9 +254,17 @@ invokeDeclarationBranch identity caller interpret evaluateEntry forward resolve 
           declarations <- capturedBlockDeclarations blockScope block
           Right (blockScope, declarations, resultScope, result)
         _ -> noAlternative
-      makeEvaluatedExpressionBlockValue <$>
-        closeExpressionBlockWith (resolve declarationScope) (resolve resultScope)
-          declarations yielded
+      let origin = EvaluatedExpressionBlockOrigin
+            { blockOriginDeclarationsScope = declarationScope
+            , blockOriginResultScope = resultScope
+            , blockOriginDeclarations = declarations
+            , blockOriginYielded = yielded
+            }
+          lazyClosure = either (const Nothing) Just
+            (closeExpressionBlockWith (resolve declarationScope) (resolve resultScope)
+              declarations yielded)
+      pure (makeEvaluatedExpressionBlockValue
+        (EvaluatedExpressionBlock lazyClosure (Just origin)))
     capturedBlockDeclarations blockScope block = do
       let entries = blockEntries block
           (allocated, occurrenceAt) = reserveDeclarationOccurrences (length entries) blockScope
@@ -831,10 +839,12 @@ makeDeclarationFamilyFunction evaluate resolving scoped admitted branchOrdinal
           anyTypeValue
           (Just template)
           Nothing
+          []
           (makeFunctionSource (makeClosedExpression [] source))
           (Just prepare)
           (Just invoke)
           False
+          Nothing
           Nothing)
   if scopedDependentDeclarationIsCanonicalValue scoped
     then
