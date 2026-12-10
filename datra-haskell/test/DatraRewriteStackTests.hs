@@ -535,6 +535,12 @@ testRewriteAdmissionBlockedPublication = do
       attempt name = rawSyntaxCall transform
         (DeclarationExpression ((valueRule name)
           { dependentDeclarationImplementation = ref "range_0_4" }))
+      multiBranchAttempt = rawSyntaxCall transform
+        (DeclarationExpression ((valueRule requested)
+          { dependentDeclarationHead = IdentifierExpressionBody
+              (EitherType (AsciiStringLiteral "other_domain") (AsciiStringLiteral requested))
+          , dependentDeclarationImplementation = ref "range_0_4"
+          }))
       template = DeclarationExpression ((valueRule "template")
         { dependentDeclarationHead = IdentifierExpressionBody (testStringTemplate
             [templateLiteral "item ", StringTemplateInterpolation (ref requested)]) })
@@ -546,6 +552,8 @@ testRewriteAdmissionBlockedPublication = do
         Right actual -> assertFailure (description <> " unexpectedly rewrote " <> show actual)
   expect "an earlier declaration transform contributes its actual cause" missing
     [rule declarationType, attempt requested, template, literal]
+  expect "a multi-branch blocked declaration transform contributes its cause for every static branch" missing
+    [rule declarationType, multiBranchAttempt, template, literal]
   expect "an ungrouped sequence tail sees the preceding failure before its own admission" missing
     [rule declarationType, attempt requested, MapSequence [template, literal]]
   expect "explicit grouping separates the earlier failure from admission" requested

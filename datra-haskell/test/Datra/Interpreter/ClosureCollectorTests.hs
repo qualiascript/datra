@@ -1,5 +1,6 @@
 module Datra.Interpreter.ClosureCollectorTests (closureCollectorTests) where
 
+import Control.Monad (forM_)
 import Datra.TestSupport (hostBeginExpression)
 import DatraHost (datraDeclaration)
 import DatraLanguage.AST
@@ -23,6 +24,7 @@ import DatraTypes
   , expressionBlockCapturedDeclarations
   , expressionBlockYieldedExpression
   , functionSourceClosedBlock
+  , identifierUnderlyingValue
   , interpretedExpressionBlock
   , interpretedFunction
   , interpretedInteger
@@ -30,11 +32,13 @@ import DatraTypes
   , justUnderlying
   , makeClosedExpressionBlock
   , makeExpressionBlock
+  , namedAccessValue
   , naturalValue
   , valuedNaturalRangeValue
   , valuesProveEqual
   )
 import DatraTypes.FunctionSource (functionSourceHasEqualityEvidence)
+import DatraTypes.Lookup (lookupValueFieldName)
 import DatraTypes.Scope
   ( Scope (scopeDependentDeclarationLayers)
   , ScopedDependentDeclaration (..)
@@ -118,6 +122,10 @@ closureCollectorTests = testGroup "structural closure collection"
       testUserAuthoredThisInResource
   , testCase "explicit _it 0 is recognized by function inverse derivation"
       testInverseRecognizesExplicitItZero
+  , testCase "multi-branch literal declarations work across lookup, closure equality, and lazy self-recursion"
+      testMultiBranchLiteralDeclarationScoping
+  , testCase "inverse derivation respects local declaration captures and MaybeThen local it"
+      testInverseRespectsLocalDeclarationAndMaybeThenScopes
   ]
 
 testBeginBodyRetainsClosedSource :: Assertion
@@ -626,6 +634,82 @@ testInverseRecognizesExplicitItZero = do
     (interpretedSpecificationSourceValue directElem >>= interpretedInteger)
   assertEqual "explicit _it 0 on declaration RHS proves injective and retains canonical presentation"
     (Right "direct 42") (canonicalValueText directVal)
+
+testMultiBranchLiteralDeclarationScoping :: Assertion
+testMultiBranchLiteralDeclarationScoping = do
+  base <- withHostScope rootScope
+  let multiHead a b = IdentifierExpressionBody
+        (EitherType (AsciiStringLiteral a) (AsciiStringLiteral b))
+      multiDecl value = DependentDeclaration (multiHead "first" "second") [] (EllipsisNatural value)
+      scopeA = extendDependentDeclarations [sourceDependentDeclarationBinding (multiDecl 7)] base
+      scopeB = extendDependentDeclarations [sourceDependentDeclarationBinding (multiDecl 7)] base
+      scopeC = extendDependentDeclarations [sourceDependentDeclarationBinding (multiDecl 8)] base
+      lookupPayload value = identifierUnderlyingValue value >>= interpretedInteger
+  -- 1. Lookup enumerates every static literal branch.
+  forM_ ["first", "second"] $ \branchName -> do
+    row <- either (fail . show) pure (evaluateExpressionInScope scopeA
+      (MapAccess (Lookup (AsciiStringLiteral branchName)) (EllipsisNatural 0)))
+    assertEqual ("Lookup finds multi-branch literal " <> branchName) (Right (Just 7))
+      (lookupPayload <$> namedAccessValue row (simpleIdentifierStringText lookupValueFieldName))
+  -- 2. Captured multi-branch literal declarations remain structurally comparable in closed functions & blocks.
+  let blockExpr = hostBeginExpression [] (ref "second")
+      fnExpr = FunctionApplication (FunctionTypeExpression AnyType NaturalType) blockExpr
+  fnA <- either (fail . show) pure (evaluateExpressionInScope scopeA fnExpr)
+  fnB <- either (fail . show) pure (evaluateExpressionInScope scopeB fnExpr)
+  fnC <- either (fail . show) pure (evaluateExpressionInScope scopeC fnExpr)
+  assertBool "closed functions capturing equal multi-branch literal declarations compare equal"
+    (valuesProveEqual fnA fnB)
+  assertBool "closed functions capturing distinct multi-branch literal declarations compare unequal"
+    (not (valuesProveEqual fnA fnC))
+  blkA <- either (fail . show) pure (evaluateExpressionInScope scopeA blockExpr)
+  blkB <- either (fail . show) pure (evaluateExpressionInScope scopeB blockExpr)
+  blkC <- either (fail . show) pure (evaluateExpressionInScope scopeC blockExpr)
+  assertBool "closed blocks capturing equal multi-branch literal declarations compare equal"
+    (valuesProveEqual blkA blkB)
+  assertBool "closed blocks capturing distinct multi-branch literal declarations compare unequal"
+    (not (valuesProveEqual blkA blkC))
+  -- 3. Multi-branch zero-capture recursive declarations unfold lazily via scopedDeclarationHasNoCaptures.
+  let recDecl = DependentDeclaration (multiHead "alpha" "beta") [DeclarationLet]
+        (Fun (MapConcatenation (EllipsisNatural 4) (contextualAccessAt ContextualThis 0)))
+  forM_ ["alpha", "beta"] $ \branchName -> do
+    elemVal <- either (fail . show) pure (executeExpressionInScope base
+      (hostBeginExpression [recDecl] (MapAccess (ref branchName) (EllipsisNatural 5))))
+    assertEqual ("lazy recursive access through multi-branch " <> branchName)
+      (Just 4) (interpretedInteger elemVal)
+
+testInverseRespectsLocalDeclarationAndMaybeThenScopes :: Assertion
+testInverseRespectsLocalDeclarationAndMaybeThenScopes = do
+  scope <- withHostScope rootScope
+  let xCapture = DependentArgument (literalIdentifierExpression (SimpleIdentifierString "x")) (Just IntegerType)
+      innerDecl = DependentDeclaration
+        (IdentifierExpressionBody (StringTemplate
+          ( StringTemplateInterpolation (AsciiStringLiteral "inner ") :|
+            [StringTemplateInterpolation xCapture])))
+        [] (Addition (ref "x") (EllipsisNatural 1))
+      constOffset = FunctionApplication
+        (FunctionApplication
+          (FunctionTypeExpression (AtlasMap []) IntegerType)
+          (hostBeginExpression [innerDecl] (ref "inner 10")))
+        (AtlasMap [])
+      shiftDecl = DependentDeclaration
+        (IdentifierExpressionBody (StringTemplate
+          ( StringTemplateInterpolation (AsciiStringLiteral "shift ") :|
+            [StringTemplateInterpolation xCapture])))
+        [] (Addition (ref "x") constOffset)
+      tagDecl = DependentDeclaration
+        (IdentifierExpressionBody (StringTemplate
+          ( StringTemplateInterpolation (AsciiStringLiteral "tag ") :|
+            [StringTemplateInterpolation xCapture])))
+        [] (AtlasMap [ref "x", MaybeThen (AtlasMap [EllipsisNatural 1, EllipsisNatural 2]) (ref "it")])
+  shiftVal <- either (fail . show) pure
+    (executeExpressionInScope scope (hostBeginExpression [shiftDecl] (ref "shift 3")))
+  assertEqual "shift 3 evaluates to 14" (Just 14) (interpretedInteger shiftVal)
+  assertEqual "inner DeclarationExpression capture shadows outer x in exprReferencesCaptures"
+    (Right "shift 3") (canonicalValueText shiftVal)
+  tagVal <- either (fail . show) pure
+    (executeExpressionInScope scope (hostBeginExpression [tagDecl] (ref "tag 3")))
+  assertEqual "MaybeThen local it does not count as outer capture reference in exprReferencesCaptures"
+    (Right "tag 3") (canonicalValueText tagVal)
 
 withHostScope :: Scope -> IO Scope
 withHostScope scope = do

@@ -854,6 +854,8 @@ testGenericSourceParsing = do
     other -> fail ("unexpected structured generic AST: " <> show other)
   assertGenericRejected "private optional generic name is rejected"
     "{value? : &_T?} -> Any"
+  assertGenericRejected "private multi-branch optional generic name is rejected"
+    "{value? : &(\"_T\" | \"U\")?} -> Any"
   duplicate <- parseGenericSource
     "{a? : &T; b? : ^T?} -> T"
   case duplicate of
@@ -1200,6 +1202,8 @@ regressionTests = do
       ])
   assertRejected "private argument names cannot be optional"
     "{_x? : Nat; y : Nat}"
+  assertRejected "private multi-branch argument names cannot be optional"
+    "{(\"_x\" | \"y\")? : Nat; z : Nat}"
   assertParsed "an unmarked multiline sequence remains ordinary syntax"
     "my_val := 5 ~>\n a := 2\nyield a"
     (AtlasMap
