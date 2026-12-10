@@ -24,9 +24,8 @@ import Evaluation.Scope
   )
 
 datraDeclaration :: Either InterpretingError DependentDeclarationBinding
-datraDeclaration = evaluatedDependentDeclarationBinding
-  . evaluated "Datra" [] . InterpretedDependentDeclarationValue
-  <$> hostValue
+datraDeclaration =
+  evaluatedDependentDeclarationBinding . canonicalMember "Datra" <$> hostValue
 
 hostValue :: Either InterpretingError InterpretedValue
 hostValue = do
