@@ -1,14 +1,14 @@
 Std.(
-  yield Numbers := begin
+  yield Numbers := do
 
-    max := {Args IntLimit,} -> IntLimit? begin
-      yield it !? (fun {candidate? : IntLimit; remaining? : List IntLimit} -> IntLimit begin
+    max := {Args IntLimit,} -> IntLimit? do
+      yield it !? (fun {candidate? : IntLimit; remaining? : List IntLimit} -> IntLimit do
         yield if candidate = Infinity or remaining = () or
           candidate >= (next : this remaining[0; 1..]) then
             candidate else next) it
 
-    min := {Args IntLimit,} -> IntLimit? begin
-      yield it !? (fun {candidate? : IntLimit; remaining? : List IntLimit} -> IntLimit begin
+    min := {Args IntLimit,} -> IntLimit? do
+      yield it !? (fun {candidate? : IntLimit; remaining? : List IntLimit} -> IntLimit do
         yield if candidate = -Infinity or remaining = () or
           candidate <= (next : this remaining[0; 1..]) then
             candidate else next) it

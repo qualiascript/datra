@@ -689,7 +689,7 @@ data EvaluatedExpressionBlockClosure = EvaluatedExpressionBlockClosure
   , blockClosureProviders :: [OpenedDeclarationProvider]
   }
 
--- | Live lexical origin of a @begin ... yield ...@ block. Retained so that
+-- | Live lexical origin of a @do ... yield ...@ block. Retained so that
 -- execution and function-body attachment preserve exact declaration
 -- occurrences, nested scope layers, and lazy capture-schema evaluation without
 -- eagerly forcing structural closure collection.

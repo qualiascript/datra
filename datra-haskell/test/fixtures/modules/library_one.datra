@@ -1,8 +1,8 @@
 Std.(
-yield LibraryOne : begin
+yield LibraryOne : do
   let _offset := 4
   x := 7
-  increment := ({value? : Int} -> Int begin yield value + _offset)
-  `shift %Int` := ({value? : Int} -> Int) begin yield value + _offset
+  increment := ({value? : Int} -> Int do yield value + _offset)
+  `shift %Int` := ({value? : Int} -> Int) do yield value + _offset
 yield public this
 )

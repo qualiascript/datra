@@ -1,5 +1,5 @@
 Std.(
-yield Nested : begin
+yield Nested : do
     x := LibraryOne.x + 1
 yield public this
 )

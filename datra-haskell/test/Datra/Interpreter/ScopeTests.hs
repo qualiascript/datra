@@ -142,8 +142,8 @@ scopeTests =
     , declarationAdmissionTests
     , testGroup "contextual depth"
         [ programCase "this selects explicit declaration scopes"
-            ( "yield begin middle := 20; "
-                <> "yield begin inner := 30; "
+            ( "yield do middle := 20; "
+                <> "yield do inner := 30; "
                 <> "yield ((_this 0).inner; "
                 <> "(_this 1).middle)"
             )
@@ -161,9 +161,9 @@ scopeTests =
                 assertBool "codomain is Any"
                   (valuesProveEqual (functionCodomain fn) anyTypeValue)
         , programCase "it skips scopes which introduce no it binding"
-            ( "outer := (Nat -> Nat begin\n"
-                <> " inner := (Nat -> Nat begin "
-                <> "yield begin marker := 0; yield _it 1)\n"
+            ( "outer := (Nat -> Nat do\n"
+                <> " inner := (Nat -> Nat do "
+                <> "yield do marker := 0; yield _it 1)\n"
                 <> " yield inner 9)\n"
                 <> "yield outer 7"
             )
@@ -172,10 +172,10 @@ scopeTests =
             expectedDomain <- either (fail . show) pure (valuedNaturalRangeValue 0 1)
             let inner = FunctionApplication
                   (FunctionTypeExpression NaturalType AnyType)
-                  (hostBeginExpression [] (identifier "_it"))
+                  (hostDoExpression [] (identifier "_it"))
                 outer = FunctionApplication
                   (FunctionTypeExpression NaturalType AnyType)
-                  (hostBeginExpression [binding [] "inner" inner]
+                  (hostDoExpression [binding [] "inner" inner]
                     (FunctionApplication (identifier "inner") (EllipsisNatural 9)))
             value <- either (fail . show) pure
               (executeScopeLayersIn hostScope [[binding [] "outer" outer]]
@@ -188,18 +188,18 @@ scopeTests =
                 assertBool "codomain is Any"
                   (valuesProveEqual (functionCodomain fn) anyTypeValue)
         , programCase "closure-local _inner_this cannot collide with source"
-            ( "yield begin _inner_this := 23; value := 4; "
+            ( "yield do _inner_this := 23; value := 4; "
                 <> "yield this.value"
             )
             "4"
         , programCase "closure-local _inner_it cannot collide with source"
-            ( "f := (Nat -> Nat begin _inner_it := 23; yield it)\n"
+            ( "f := (Nat -> Nat do _inner_it := 23; yield it)\n"
                 <> "yield f 7"
             )
             "7"
         , programFailureCase "it rejects the first unavailable outer depth"
-            ( "outer := (Nat -> Nat begin\n"
-                <> " inner := (Nat -> Nat begin yield _it 2)\n"
+            ( "outer := (Nat -> Nat do\n"
+                <> " inner := (Nat -> Nat do yield _it 2)\n"
                 <> " yield inner 9)\n"
                 <> "yield outer 7"
             )
@@ -215,21 +215,21 @@ scopeTests =
                 ("family construction failed: " <> show failure)
               Right _ -> pure ()
         , programCase "quoted identifier can name a block entry"
-            "value := begin\n $\"~~~\" := 2\nyield this.$\"~~~\"\nyield value"
+            "value := do\n $\"~~~\" := 2\nyield this.$\"~~~\"\nyield value"
             "2"
         , programCase "computed this projection demands only its selected declaration"
-            ( "yield begin x := 2; y := 3; "
+            ( "yield do x := 2; y := 3; "
                 <> "z := this[y-x][1]; yield z"
             )
             "3"
         , programCase "computed this name projection"
-            ( "yield begin x := 2; y := 3; "
+            ( "yield do x := 2; y := 3; "
                 <> "z := this[y-x][0]; yield z"
             )
             "$y"
-        , expressionCase "explicit begin sees earlier declarations"
-            "begin a := 1; b := a + 1 yield b"
-            "2 <~ begin a := 1; b := a + 1; yield b"
+        , expressionCase "explicit do sees earlier declarations"
+            "do a := 1; b := a + 1 yield b"
+            "2 <~ do a := 1; b := a + 1; yield b"
         , programFailureCase "an annotated assignment is not a declaration"
             "x : Int := 2\nyield x"
             (SourceEvaluationFailure OperationHasNoEffect)
@@ -243,20 +243,20 @@ scopeTests =
             "type := List\nelement := Char\nyield type element"
             "List Char"
         , expressionCase "shadowing removes only the inner canonical name"
-            "begin Str := Str yield Str"
-            "(Str) <~ begin Str := Str; yield Str"
-        , expressionCase "explicit begin aliases this"
-            "begin value := 4; my_this := this; yield my_this.value"
-            "4 <~ begin value := 4; my_this := this; yield my_this.value"
-        , programCase "an explicit begin inside a resource introduces this"
-            "begin yield this"
+            "do Str := Str yield Str"
+            "(Str) <~ do Str := Str; yield Str"
+        , expressionCase "explicit do aliases this"
+            "do value := 4; my_this := this; yield my_this.value"
+            "4 <~ do value := 4; my_this := this; yield my_this.value"
+        , programCase "an explicit do inside a resource introduces this"
+            "do yield this"
             "()"
-        , programCase "an explicit begin inside a resource returns its result"
-            "begin yield 5"
+        , programCase "an explicit do inside a resource returns its result"
+            "do yield 5"
             "5"
-        , expressionCase "a parenthesized begin retains block provenance"
-            "begin yield 5"
-            "5 <~ begin yield 5"
+        , expressionCase "a parenthesized do retains block provenance"
+            "do yield 5"
+            "5 <~ do yield 5"
         , expressionFailureCase "explicit resources do not introduce this"
             "this"
             (SourceEvaluationFailure (UnknownIdentifier "this"))
@@ -270,45 +270,45 @@ scopeTests =
             "this := 23\nyield this"
             "23"
         , programFailureCase "def declarations require override consistency"
-            "def locked := 1\nyield begin locked := 2; yield locked"
+            "def locked := 1\nyield do locked := 2; yield locked"
             (SourceEvaluationFailure (InconsistentShadowing "locked"))
         , programCase "an equal value is a consistent fixed point"
-            "def locked := 1\nyield begin locked := 1; yield locked"
+            "def locked := 1\nyield do locked := 1; yield locked"
             "1"
         , programCase
             "let uses the ordinary consistency rule"
-            "def locked := 1\nyield begin let locked := 1; yield locked"
+            "def locked := 1\nyield do let locked := 1; yield locked"
             "1"
         , programCase
             "a new def let does not shadow itself"
-            "yield begin let def locked := 1; yield locked"
+            "yield do let def locked := 1; yield locked"
             "1"
         , programCase "a reducing expression may establish a fixed point"
-            ( "identity := ({x?:Int} -> Int begin yield x)\n"
+            ( "identity := ({x?:Int} -> Int do yield x)\n"
                 <> "def locked := 1\n"
-                <> "yield begin locked := identity locked; yield locked"
+                <> "yield do locked := identity locked; yield locked"
             )
             "1"
         , programFailureCase "divergence cannot establish a fixed point"
-            ( "let loop := ({x?:Int} -> Int begin yield loop x)\n"
+            ( "let loop := ({x?:Int} -> Int do yield loop x)\n"
                 <> "def locked := 1\n"
-                <> "yield begin locked := loop locked; yield locked"
+                <> "yield do locked := loop locked; yield locked"
             )
             (SourceEvaluationFailure (InconsistentShadowing "locked"))
         , programCase "apostrophe names no longer imply override protection"
-            "'locked := 1\nyield begin 'locked := 2; yield 'locked"
+            "'locked := 1\nyield do 'locked := 2; yield 'locked"
             "2"
-        , expressionFailureCase "explicit begin cannot see later declarations"
-            "begin a := b; b := 1 yield a"
+        , expressionFailureCase "explicit do cannot see later declarations"
+            "do a := b; b := 1 yield a"
             (SourceEvaluationFailure (UnknownIdentifier "b"))
         , expressionFailureCase "a declaration cannot see itself"
-            "begin a := a yield a"
+            "do a := a yield a"
             (SourceEvaluationFailure (UnknownIdentifier "a"))
-        , programCase "identifier directly binds an inferred begin block"
-            "my_val := begin\n a := 2\n b := 3\nyield a + b\nyield my_val"
+        , programCase "identifier directly binds an inferred do block"
+            "my_val := do\n a := 2\n b := 3\nyield a + b\nyield my_val"
             "5"
-        , programCase "optional identifier binds an inferred begin block"
-            "my_val? := (begin\n a := 2\n b := 3\nyield a + b)\nyield my_val"
+        , programCase "optional identifier binds an inferred do block"
+            "my_val? := (do\n a := 2\n b := 3\nyield a + b)\nyield my_val"
             "5"
         ]
     , testGroup "module scope operator"
@@ -325,7 +325,7 @@ scopeTests =
             "(left : 5; right : 8)"
         , programCase "an explicit lookup can select a deeper page"
             ( "source := (def:(5;8))\n"
-                <> "yield source.(begin selected := def; yield selected)[1]"
+                <> "yield source.(do selected := def; yield selected)[1]"
             )
             "8"
         , programCase "an empty source opens an empty child scope"
@@ -347,34 +347,34 @@ scopeTests =
         ]
     , testGroup "let block declarations"
         [ expressionCase "let is visible before its declaration"
-            "begin a := x + 1; let x := 10 yield a"
-            "11 <~ begin a := x + 1; let x := 10; yield a"
+            "do a := x + 1; let x := 10 yield a"
+            "11 <~ do a := x + 1; let x := 10; yield a"
         ]
     , testGroup "function bodies"
-        [ programCase "explicit begin sees earlier declarations"
-            "f := (() -> Int begin a := 1; b := a + 1; yield b)\nyield f ()"
+        [ programCase "explicit do sees earlier declarations"
+            "f := (() -> Int do a := 1; b := a + 1; yield b)\nyield f ()"
             "2"
-        , programFailureCase "explicit begin cannot see later declarations"
-            "f := (() -> Int begin a := b; b := 1; yield a)\nyield f ()"
+        , programFailureCase "explicit do cannot see later declarations"
+            "f := (() -> Int do a := b; b := 1; yield a)\nyield f ()"
             (SourceEvaluationFailure (UnknownIdentifier "b"))
-        , programCase "let declarations are visible throughout begin"
-            "f := (() -> Int begin a := x + 1; let x := 10; yield a)\nyield f ()"
+        , programCase "let declarations are visible throughout do"
+            "f := (() -> Int do a := x + 1; let x := 10; yield a)\nyield f ()"
             "11"
         , programCase "ordinary identifier named it remains addressable"
-            "f := (() -> Int begin it := 23; yield this.it)\nyield f ()"
+            "f := (() -> Int do it := 23; yield this.it)\nyield f ()"
             "23"
         , programCase "explicit private it accepts literal zero"
-            "f := (Nat -> Nat begin yield _it 0)\nyield f 7"
+            "f := (Nat -> Nat do yield _it 0)\nyield f 7"
             "7"
         , programCase
             "apostrophe domain bindings no longer imply override protection"
-            ( "f := ({'x:Int} -> Int begin 'x := 2; yield 'x)\n"
+            ( "f := ({'x:Int} -> Int do 'x := 2; yield 'x)\n"
                 <> "yield f ('x:1)"
             )
             "2"
         , programCase
             "apostrophe domain binding permits an equal body rebinding"
-            ( "f := ({'x:Int} -> Int begin 'x := 'x; yield 'x)\n"
+            ( "f := ({'x:Int} -> Int do 'x := 'x; yield 'x)\n"
                 <> "yield f ('x:1)"
             )
             "1"
@@ -387,7 +387,7 @@ scopeTests =
             "yield if (next : 2) = 2 then next else 0"
             "2"
         , programCase "Maybe branch aliases it"
-            "yield (1; 2; 3) !? begin my_it := it; yield my_it[1][0]"
+            "yield (1; 2; 3) !? do my_it := it; yield my_it[1][0]"
             "Just : 1"
         ]
     , testGroup "map members"
@@ -413,13 +413,13 @@ scopeTests =
             "yield {a : b; b : Nat}"
             (SourceEvaluationFailure (UnknownIdentifier "b"))
         , expressionFailureCase "ordinary map members do not escape into a block"
-            "begin (a : 1, b : 2) yield a"
+            "do (a : 1, b : 2) yield a"
             (SourceEvaluationFailure OperationHasNoEffect)
         , expressionFailureCase "argumentative-map members do not escape into a block"
-            "begin {a : 1; b : 2} yield a"
+            "do {a : 1; b : 2} yield a"
             (SourceEvaluationFailure OperationHasNoEffect)
         , expressionFailureCase "specified map members do not become block declarations"
-            "begin\n ((a : Nat) ~> (a : Int))\nyield a"
+            "do\n ((a : Nat) ~> (a : Int))\nyield a"
             (SourceEvaluationFailure OperationHasNoEffect)
         ]
     ]
@@ -459,7 +459,7 @@ withExpressionTests = testGroup "structural with strict imports"
           callClosed depth = FunctionApplication
             (FunctionApplication
               (FunctionTypeExpression (AtlasMap []) AnyType)
-              (hostBeginExpression [] (inspect depth)))
+              (hostDoExpression [] (inspect depth)))
             (AtlasMap [])
           inspectValue result = either (assertFailure . show)
             (pure . interpretedInteger) result
@@ -487,7 +487,7 @@ withExpressionTests = testGroup "structural with strict imports"
           callClosed depth = FunctionApplication
             (FunctionApplication
               (FunctionTypeExpression (AtlasMap []) AnyType)
-              (hostBeginExpression [] (inspect depth)))
+              (hostDoExpression [] (inspect depth)))
             (AtlasMap [])
           inspectValue result = either (assertFailure . show)
             (pure . renderInterpretedValue) result
@@ -629,14 +629,14 @@ modulePreparationTests = testGroup "module preparation"
             (dependentDeclarationBindingHead multiRuleDeclaration) [DeclarationRule] (ref "_helper")
           runBody declarations result =
             FunctionApplication
-              (FunctionApplication (FunctionTypeExpression AnyType AnyType) (hostBeginExpression declarations result))
+              (FunctionApplication (FunctionTypeExpression AnyType AnyType) (hostDoExpression declarations result))
               (AtlasMap [])
           exportScope = runBody [sourceDeclaration "_helper" 17]
             (runBody [rule] (ref "this"))
           wrapper = (sourceDeclaration "Std" 0)
             { dependentDeclarationImplementation = exportScope }
       moduleBlock <- either (fail . show) pure
-        (evaluateExpressionInScope hostScope (hostBeginExpression [wrapper] (ref "this")))
+        (evaluateExpressionInScope hostScope (hostDoExpression [wrapper] (ref "this")))
       let base = extendDependentDeclarations
             [evaluatedDependentDeclaration "module_block" moduleBlock] hostScope
           resource = ModuleSource "private-export.datra" (ref "module_block")
@@ -862,7 +862,7 @@ declarationAdmissionTests = testGroup "block name admission"
           scope = extendDependentDeclarations [host] (extendDependentDeclarations declarations rootScope)
           sourceName = "closure-name-proof"
       raw <- either (fail . show) pure (parseDatraRawLocatedWithSourceName sourceName
-        "Datra@(begin yield itemx)")
+        "Datra@(do yield itemx)")
       rewritten <- either (fail . show) pure
         (rewriteStandaloneSyntax syntaxEvaluator scope (locatedValue raw))
       decoded <- either (fail . show) pure
@@ -899,7 +899,7 @@ declarationAdmissionTests = testGroup "block name admission"
       let scope = extendDependentDeclarations [host] rootScope
           resource = "duplicate-head"
       raw <- either (fail . show) pure
-        (parseDatraRawLocatedWithSourceName resource "Datra@(begin yield \"unused\")")
+        (parseDatraRawLocatedWithSourceName resource "Datra@(do yield \"unused\")")
       rewritten <- either (fail . show) pure
         (rewriteStandaloneSyntax syntaxEvaluator scope (locatedValue raw))
       case rewritten of
@@ -971,14 +971,14 @@ partBStandaloneTests = testGroup "unified declaration scopes"
           right = alternative "rightBody" 1 (call 1)
           family = binding [DeclarationLet] "choose" (EitherType left right)
           implementation value = FunctionApplication (FunctionTypeExpression AnyType (EllipsisNatural value))
-            (hostBeginExpression [] (EllipsisNatural value))
+            (hostDoExpression [] (EllipsisNatural value))
           declarations =
             [ binding [] "leftBody" (implementation 10)
             , binding [] "rightBody" (implementation 20)
             , family
             ]
           invoke argument = FunctionApplication
-            (FunctionApplication (FunctionTypeExpression AnyType AnyType) (hostBeginExpression declarations (call argument)))
+            (FunctionApplication (FunctionTypeExpression AnyType AnyType) (hostDoExpression declarations (call argument)))
             (AtlasMap [])
           check (argument, expected) = do
             let expression = invoke argument
@@ -1023,7 +1023,7 @@ partBStandaloneTests = testGroup "unified declaration scopes"
       (FunctionApplication
         (FunctionApplication
           (FunctionTypeExpression AnyType AnyType)
-          (hostBeginExpression
+          (hostDoExpression
             [binding [] "it" (EllipsisNatural 99)]
             (identifier "it")))
         (EllipsisNatural 7))
@@ -1033,7 +1033,7 @@ partBStandaloneTests = testGroup "unified declaration scopes"
       (FunctionApplication
         (FunctionApplication
           (FunctionTypeExpression AnyType AnyType)
-          (hostBeginExpression
+          (hostDoExpression
             [binding [] "_it" (EllipsisNatural 99)]
             (contextualAccessAt ContextualIt 0)))
         (EllipsisNatural 7))
@@ -1074,7 +1074,7 @@ partBStandaloneTests = testGroup "unified declaration scopes"
         (interpretedInteger <$> lockedValue [(protected, 1), ([], 2)])
   , testCase "shadowing consistency accepts a fully reduced equal value" $ do
       let call result = FunctionApplication
-            (FunctionApplication (FunctionTypeExpression AnyType AnyType) (hostBeginExpression [] result))
+            (FunctionApplication (FunctionTypeExpression AnyType AnyType) (hostDoExpression [] result))
             (EllipsisNatural 0)
           protected = foldr ($) (EllipsisNatural 1) (replicate 96 call)
           outer = extendDependentDeclarations

@@ -1,6 +1,6 @@
 Datra.(
-    begin
-        First := (begin
+    do
+        First := (do
             member := "retained"
         yield this)
     yield this

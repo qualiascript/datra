@@ -623,29 +623,29 @@ testStructuralTemplateCaptures = do
   assertEqual "explicit template delimiters own the group around their capture"
     [[MatchedCapture () (UnresolvedApplication [ref "inside", ref "end", ref "other"]) ProperCaptureExtent]]
     (map declarativeMatchCaptures (matchesFor groupedPattern grouped))
-  oneLine <- parseRegion "begin x := \"ok\" yield this"
-  let beginRegion = LiteralExpressionMatcher (LiteralExpressionPattern
-        [LiteralExpressionPatternLiteral "begin ", LiteralExpressionPatternCapture (),
+  oneLine <- parseRegion "do x := \"ok\" yield this"
+  let doRegion = LiteralExpressionMatcher (LiteralExpressionPattern
+        [LiteralExpressionPatternLiteral "do ", LiteralExpressionPatternCapture (),
           LiteralExpressionPatternLiteral " yield ", LiteralExpressionPatternCapture ()])
       declaration = MapSpecification (AsciiStringLiteral "ok")
         (DependentArgument (literalIdentifierExpression (SimpleIdentifierString "x")) Nothing)
   assertEqual "a delimiter in an assignment's application spine partitions the declaration and yield"
     [[MatchedCapture () declaration ProperCaptureExtent, MatchedCapture () (ref "this") ProperCaptureExtent]]
-    (map declarativeMatchCaptures (matchesFor beginRegion oneLine))
-  onOwnLine <- parseRegion "begin\n    x := begin _b yield _e\nyield this"
+    (map declarativeMatchCaptures (matchesFor doRegion oneLine))
+  onOwnLine <- parseRegion "do\n    x := do _b yield _e\nyield this"
   let nestedDeclaration = MapSpecification
-        (UnresolvedApplication [ref "begin", ref "_b", ref "yield", ref "_e"])
+        (UnresolvedApplication [ref "do", ref "_b", ref "yield", ref "_e"])
         (DependentArgument (literalIdentifierExpression (SimpleIdentifierString "x")) Nothing)
       wholeDeclarationBeforeYield match = case declarativeMatchCaptures match of
         [MatchedCapture () block _, MatchedCapture () yielded _] ->
           block == nestedDeclaration && yielded == ref "this"
         _ -> False
-      onOwnLineMatches = matchesFor beginRegion onOwnLine
+      onOwnLineMatches = matchesFor doRegion onOwnLine
   assertBool "a declaration on its own line owns the delimiter in its implementation"
     (not (null onOwnLineMatches) && all wholeDeclarationBeforeYield onOwnLineMatches)
-  withoutBlock <- parseRegion "begin yield this"
+  withoutBlock <- parseRegion "do yield this"
   let optionalRegion = LiteralExpressionMatcher (LiteralExpressionPattern
-        [LiteralExpressionPatternLiteral "begin ", LiteralExpressionPatternLiteral " yield ",
+        [LiteralExpressionPatternLiteral "do ", LiteralExpressionPatternLiteral " yield ",
           LiteralExpressionPatternCapture ()])
   assertEqual "adjacent literal segments share the gap of an omitted capture"
     [[MatchedCapture () (ref "this") ProperCaptureExtent]]
@@ -1222,15 +1222,15 @@ regressionTests = do
   assertParsed "let composes outside rule" "let rule x := 1"
     (modified DeclarationLet (modified DeclarationRule
       (AST.assignment "x" (natural 1) (natural 1))))
-  assertParsed "an incomplete begin form remains ordinary application syntax"
-    "begin x : 1"
+  assertParsed "an incomplete do form remains ordinary application syntax"
+    "do x : 1"
     (FunctionApplication
-      (ref "begin")
+      (ref "do")
       (AST.dependentArgumentType "x" (natural 1)))
   let optionalInput =
         ArgumentativeMap
           [OptionalType (AST.dependentArgumentType "value" (ref "Any"))]
-      assertParsedFunctionWithBegin label source expectedInput expectedOutput = do
+      assertParsedFunctionWithDo label source expectedInput expectedOutput = do
         parsed <- parseSource ("(" <> source <> "\n)")
         case parsed of
           Right (FunctionApplication (FunctionType actualInput actualOutput)
@@ -1239,8 +1239,8 @@ regressionTests = do
             , actualOutput == expectedOutput
             , actualBody == ref "value" -> pure ()
           other -> fail (label <> ": unexpected parse result: " <> show other)
-  assertParsedFunctionWithBegin "a begin body follows an explicit function type"
-    "{value? : Any} -> Any begin yield value"
+  assertParsedFunctionWithDo "a do body follows an explicit function type"
+    "{value? : Any} -> Any do yield value"
     optionalInput (ref "Any")
   assertParsed "a host function body application remains an ordinary application"
     "Nat Datra.fun_body"
@@ -1248,19 +1248,19 @@ regressionTests = do
   assertParsed "a leading host member remains a standalone value"
     "Datra.Any"
     (datraRef ["Any"])
-  assertParsedFunctionWithBegin "function domains accept forward specifications"
-    "(Nat ~> Any) -> Any begin yield value"
+  assertParsedFunctionWithDo "function domains accept forward specifications"
+    "(Nat ~> Any) -> Any do yield value"
     (MapSpecification (ref "Nat") (ref "Any"))
     (ref "Any")
-  assertParsedFunctionWithBegin "function domains accept reverse specifications"
-    "(Any <~ Nat) -> Any begin yield value"
+  assertParsedFunctionWithDo "function domains accept reverse specifications"
+    "(Any <~ Nat) -> Any do yield value"
     (MapSpecification (ref "Nat") (ref "Any"))
     (ref "Any")
-  assertParsedFunctionWithBegin "an explicit code-block codomain is preserved"
-    "{value? : Any} -> Nat begin yield value"
+  assertParsedFunctionWithDo "an explicit code-block codomain is preserved"
+    "{value? : Any} -> Nat do yield value"
     optionalInput (ref "Nat")
-  assertParsedFunctionWithBegin "an explicit coalized codomain owns the following body"
-    "{value? : Any} -> >< (Nat; Nat) begin yield value"
+  assertParsedFunctionWithDo "an explicit coalized codomain owns the following body"
+    "{value? : Any} -> >< (Nat; Nat) do yield value"
     optionalInput
     (Coalization (AtlasMap [ref "Nat", ref "Nat"]))
   categoryHole <- parseSource (unlines

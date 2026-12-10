@@ -1,7 +1,7 @@
 module Datra.Interpreter.ClosureCollectorTests (closureCollectorTests) where
 
 import Control.Monad (forM_)
-import Datra.TestSupport (hostBeginExpression)
+import Datra.TestSupport (hostDoExpression)
 import DatraHost (datraDeclaration)
 import DatraLanguage.AST
 import DatraLanguage.ContextualDeclaration
@@ -94,23 +94,23 @@ closureCollectorTests = testGroup "structural closure collection"
       testContextualNamePairs
   , testCase "contextual selectors remain structural"
       testContextualSelector
-  , testCase "begin function bodies retain closed block source with transitive captures"
-      testBeginBodyRetainsClosedSource
+  , testCase "do function bodies retain closed block source with transitive captures"
+      testDoBodyRetainsClosedSource
   , testCase "function source captures the proved declaration through layers"
       testFunctionCaptureUsesNameEvidence
   , testCase "function construction leaves a body's capture schema deferred"
       testFunctionCaptureSchemaIsDeferred
-  , testCase "capture-free begin function bodies prove structural equality"
+  , testCase "capture-free do function bodies prove structural equality"
       testCaptureFreeBodyEquality
   , testCase "outer variable shadowed by a function parameter preserves equality"
       testOuterShadowedParameterEquality
   , testCase "first-class block variables and signature variables compose as functions"
       testFirstClassBlockAndSignature
-  , testCase "nested begin block inside a captured peer retains closure and executes"
-      testNestedBeginInCapturedPeer
-  , testCase "cyclic let declaration seeded from a begin expression block evaluates"
+  , testCase "nested do block inside a captured peer retains closure and executes"
+      testNestedDoInCapturedPeer
+  , testCase "cyclic let declaration seeded from a do expression block evaluates"
       testCyclicBlockSeededFunction
-  , testCase "identical capture-free functions at top level and inside begin compare equal"
+  , testCase "identical capture-free functions at top level and inside do compare equal"
       testCaptureFreeTopLevelVsNestedEquality
   , testCase "recursive self-call with literal 0 preserves its argument"
       testRecursiveSelfPreservesArgument
@@ -128,14 +128,14 @@ closureCollectorTests = testGroup "structural closure collection"
       testInverseRespectsLocalDeclarationAndMaybeThenScopes
   ]
 
-testBeginBodyRetainsClosedSource :: Assertion
-testBeginBodyRetainsClosedSource = do
+testDoBodyRetainsClosedSource :: Assertion
+testDoBodyRetainsClosedSource = do
   let helper = declaration "_helper" (ref "_private")
       private = declaration "_private" (EllipsisNatural 11)
   scope <- withHostScope (extendDependentDeclarations
     (map sourceDependentDeclarationBinding [private, helper]) rootScope)
   let signature = FunctionTypeExpression AnyType AnyType
-      attached = FunctionApplication signature (hostBeginExpression [] (ref "_helper"))
+      attached = FunctionApplication signature (hostDoExpression [] (ref "_helper"))
       refined = MapSpecification attached signature
       evaluate expression = either (fail . show) pure
         (evaluateExpressionInScope scope expression)
@@ -167,7 +167,7 @@ testCaptureFreeBodyEquality = do
   assertEqual "capture-free body is not self-recursive" False selfRecursive
   assertEqual "capture-free body has no captures" []
     (expressionBlockCapturedDeclarations closedBlock)
-  assertBool "two capture-free begin functions compare equal"
+  assertBool "two capture-free do functions compare equal"
     (valuesProveEqual firstValue secondValue)
   result <- evaluate (FunctionApplication body (AtlasMap []))
   assertEqual "the capture-free body returns the original result"
@@ -442,7 +442,7 @@ testOuterShadowedParameterEquality = do
         True (Just NaturalType) Nothing
       fnExpr = FunctionApplication
         (FunctionTypeExpression param NaturalType)
-        (hostBeginExpression [] (ref "x"))
+        (hostDoExpression [] (ref "x"))
   scope1 <- withHostScope (addDeclaration (declaration "x" (EllipsisNatural 1)) rootScope)
   scope2 <- withHostScope (addDeclaration (declaration "x" (EllipsisNatural 2)) rootScope)
   f1 <- either (fail . show) pure (evaluateExpressionInScope scope1 fnExpr)
@@ -462,33 +462,33 @@ testFirstClassBlockAndSignature = do
         (literalIdentifierExpression (SimpleIdentifierString "x"))
         True (Just NaturalType) Nothing
       sigExpr = FunctionTypeExpression param NaturalType
-      blockVarDecl = declaration "b" (hostBeginExpression [declaration "y" (EllipsisNatural 4)] (Addition (ref "x") (ref "y")))
+      blockVarDecl = declaration "b" (hostDoExpression [declaration "y" (EllipsisNatural 4)] (Addition (ref "x") (ref "y")))
       sigVarDecl = declaration "Sig" sigExpr
       runWith decls expr = either (fail . show) pure
-        (executeExpressionInScope scope (hostBeginExpression decls expr))
+        (executeExpressionInScope scope (hostDoExpression decls expr))
   fromBlockVar <- runWith [blockVarDecl]
     (FunctionApplication (FunctionApplication sigExpr (ref "b")) (EllipsisNatural 3))
   assertEqual "first-class block variable attaches to a signature" (Just 7) (interpretedInteger fromBlockVar)
   fromSigVar <- runWith [sigVarDecl]
-    (FunctionApplication (FunctionApplication (ref "Sig") (hostBeginExpression [] (Addition (ref "x") (EllipsisNatural 1)))) (EllipsisNatural 5))
-  assertEqual "first-class signature variable attaches to a begin block" (Just 6) (interpretedInteger fromSigVar)
+    (FunctionApplication (FunctionApplication (ref "Sig") (hostDoExpression [] (Addition (ref "x") (EllipsisNatural 1)))) (EllipsisNatural 5))
+  assertEqual "first-class signature variable attaches to a do block" (Just 6) (interpretedInteger fromSigVar)
 
-testNestedBeginInCapturedPeer :: Assertion
-testNestedBeginInCapturedPeer = do
+testNestedDoInCapturedPeer :: Assertion
+testNestedDoInCapturedPeer = do
   scope <- withHostScope rootScope
-  let peerDecl = declaration "peer" (hostBeginExpression [declaration "a" (EllipsisNatural 10)] (Addition (ref "a") (EllipsisNatural 1)))
+  let peerDecl = declaration "peer" (hostDoExpression [declaration "a" (EllipsisNatural 10)] (Addition (ref "a") (EllipsisNatural 1)))
       fnDecl = declaration "f" (functionExpression (ref "peer"))
   fnVal <- either (fail . show) pure
-    (executeExpressionInScope scope (hostBeginExpression [peerDecl, fnDecl] (ref "f")))
+    (executeExpressionInScope scope (hostDoExpression [peerDecl, fnDecl] (ref "f")))
   (_, _, closed) <- requireClosedBlockFunctionSource fnVal
   assertEqual "captured peer declaration is retained"
     [literalIdentifierExpression (SimpleIdentifierString "peer")]
     (map dependentDeclarationHead (expressionBlockCapturedDeclarations closed))
   blockResult <- either (fail . show) pure
-    (executeExpressionInScope scope (hostBeginExpression [peerDecl, fnDecl] (FunctionApplication (ref "f") (AtlasMap []))))
+    (executeExpressionInScope scope (hostDoExpression [peerDecl, fnDecl] (FunctionApplication (ref "f") (AtlasMap []))))
   nestedBlock <- maybe (fail "expected nested ExpressionBlock from f ()") pure (interpretedExpressionBlock blockResult)
   executed <- either (fail . show) pure (executeExpressionBlock rootScope [] nestedBlock)
-  assertEqual "nested begin block returned through captured peer executes" (Just 11) (interpretedInteger executed)
+  assertEqual "nested do block returned through captured peer executes" (Just 11) (interpretedInteger executed)
 
 testCyclicBlockSeededFunction :: Assertion
 testCyclicBlockSeededFunction = do
@@ -500,10 +500,10 @@ testCyclicBlockSeededFunction = do
         (Equality (ref "n") (EllipsisNatural 0))
         (EllipsisNatural 1)
         (Multiplication (ref "n") (FunctionApplication (ref "fact") (Subtraction (ref "n") (EllipsisNatural 1))))
-      factDecl = (declaration "fact" (FunctionApplication (FunctionTypeExpression param IntegerType) (hostBeginExpression [] body)))
+      factDecl = (declaration "fact" (FunctionApplication (FunctionTypeExpression param IntegerType) (hostDoExpression [] body)))
         { dependentDeclarationModifierApplications = [DeclarationLet] }
   result <- either (fail . show) pure
-    (executeExpressionInScope scope (hostBeginExpression [factDecl] (FunctionApplication (ref "fact") (EllipsisNatural 5))))
+    (executeExpressionInScope scope (hostDoExpression [factDecl] (FunctionApplication (ref "fact") (EllipsisNatural 5))))
   assertEqual "cyclic let seeded from an EvaluatedExpressionBlock computes factorial 5"
     (Just 120) (interpretedInteger result)
 
@@ -512,17 +512,17 @@ testCaptureFreeTopLevelVsNestedEquality = do
   scope <- withHostScope rootScope
   let fnExpr = FunctionApplication
         (FunctionTypeExpression NaturalType NaturalType)
-        (hostBeginExpression [] (Addition (ref "it") (EllipsisNatural 1)))
+        (hostDoExpression [] (Addition (ref "it") (EllipsisNatural 1)))
   topFn <- either (fail . show) pure (evaluateExpressionInScope scope fnExpr)
   nestedFn <- either (fail . show) pure
-    (executeExpressionInScope scope (hostBeginExpression [declaration "marker" (EllipsisNatural 1)] fnExpr))
+    (executeExpressionInScope scope (hostDoExpression [declaration "marker" (EllipsisNatural 1)] fnExpr))
   (topSelf, _, topClosed) <- requireClosedBlockFunctionSource topFn
   (nestedSelf, _, nestedClosed) <- requireClosedBlockFunctionSource nestedFn
   assertEqual "top-level function is not self-recursive" False topSelf
   assertEqual "nested function is not self-recursive" False nestedSelf
   assertEqual "top-level function has no captures" [] (expressionBlockCapturedDeclarations topClosed)
   assertEqual "nested function has no captures" [] (expressionBlockCapturedDeclarations nestedClosed)
-  assertBool "identical capture-free functions at top level and inside begin compare equal"
+  assertBool "identical capture-free functions at top level and inside do compare equal"
     (valuesProveEqual topFn nestedFn)
 
 testRecursiveSelfPreservesArgument :: Assertion
@@ -574,8 +574,8 @@ testMaybeThenBindsLocalIt = do
   base <- withHostScope rootScope
   let scope = extendConstantContextualScope ContextualIt (naturalValue 99) base
       sampleList = AtlasMap [EllipsisNatural 1, EllipsisNatural 2]
-      localExpr = hostBeginExpression [] (MaybeThen sampleList (ref "it"))
-      escapedExpr = hostBeginExpression [] (MaybeThen sampleList (contextualAccessAt ContextualIt 1))
+      localExpr = hostDoExpression [] (MaybeThen sampleList (ref "it"))
+      escapedExpr = hostDoExpression [] (MaybeThen sampleList (contextualAccessAt ContextualIt 1))
   localVal <- either (fail . show) pure (evaluateExpressionInScope scope localExpr)
   localBlock <- maybe (fail "expected block") pure (interpretedExpressionBlock localVal)
   localClosed <- maybe (fail "MaybeThen local it should remain closed") pure
@@ -599,7 +599,7 @@ testUserAuthoredThisInResource = do
   scope <- withHostScope (addDeclaration userThis rootScope)
   let fnExpr = FunctionApplication
         (FunctionTypeExpression (ref "this") NaturalType)
-        (hostBeginExpression [] (ref "it"))
+        (hostDoExpression [] (ref "it"))
   val <- either (fail . show) pure (evaluateExpressionInScope scope fnExpr)
   (_, _, closed) <- requireClosedBlockFunctionSource val
   assertEqual "user-authored this := 23 without contextual this is captured from signature"
@@ -619,16 +619,16 @@ testInverseRecognizesExplicitItZero = do
           [StringTemplateInterpolation IntegerType]))
       mirrorFn = FunctionApplication
         (FunctionTypeExpression IntegerType IntegerType)
-        (hostBeginExpression [] (contextualAccessAt ContextualIt 0))
+        (hostDoExpression [] (contextualAccessAt ContextualIt 0))
       mirrorDecl = DependentDeclaration headExpr [] mirrorFn
       directDecl = DependentDeclaration directHead [] (contextualAccessAt ContextualIt 0)
   val <- either (fail . show) pure
-    (executeExpressionInScope scope (hostBeginExpression [mirrorDecl] (ref "mirror 42")))
+    (executeExpressionInScope scope (hostDoExpression [mirrorDecl] (ref "mirror 42")))
   assertEqual "mirror 42 evaluates to 42" (Just 42) (interpretedInteger val)
   assertEqual "explicit _it 0 in function body proves injective and retains canonical presentation"
     (Right "mirror 42") (canonicalValueText val)
   directVal <- either (fail . show) pure
-    (executeExpressionInScope scope (hostBeginExpression [directDecl] (ref "direct 42")))
+    (executeExpressionInScope scope (hostDoExpression [directDecl] (ref "direct 42")))
   directElem <- either (fail . show) pure (accessValues directVal (naturalValue 0))
   assertEqual "direct 42 evaluates to tuple carrying 42 ~> Int" (Just 42)
     (interpretedSpecificationSourceValue directElem >>= interpretedInteger)
@@ -652,7 +652,7 @@ testMultiBranchLiteralDeclarationScoping = do
     assertEqual ("Lookup finds multi-branch literal " <> branchName) (Right (Just 7))
       (lookupPayload <$> namedAccessValue row (simpleIdentifierStringText lookupValueFieldName))
   -- 2. Captured multi-branch literal declarations remain structurally comparable in closed functions & blocks.
-  let blockExpr = hostBeginExpression [] (ref "second")
+  let blockExpr = hostDoExpression [] (ref "second")
       fnExpr = FunctionApplication (FunctionTypeExpression AnyType NaturalType) blockExpr
   fnA <- either (fail . show) pure (evaluateExpressionInScope scopeA fnExpr)
   fnB <- either (fail . show) pure (evaluateExpressionInScope scopeB fnExpr)
@@ -673,7 +673,7 @@ testMultiBranchLiteralDeclarationScoping = do
         (Fun (MapConcatenation (EllipsisNatural 4) (contextualAccessAt ContextualThis 0)))
   forM_ ["alpha", "beta"] $ \branchName -> do
     elemVal <- either (fail . show) pure (executeExpressionInScope base
-      (hostBeginExpression [recDecl] (MapAccess (ref branchName) (EllipsisNatural 5))))
+      (hostDoExpression [recDecl] (MapAccess (ref branchName) (EllipsisNatural 5))))
     assertEqual ("lazy recursive access through multi-branch " <> branchName)
       (Just 4) (interpretedInteger elemVal)
 
@@ -689,7 +689,7 @@ testInverseRespectsLocalDeclarationAndMaybeThenScopes = do
       constOffset = FunctionApplication
         (FunctionApplication
           (FunctionTypeExpression (AtlasMap []) IntegerType)
-          (hostBeginExpression [innerDecl] (ref "inner 10")))
+          (hostDoExpression [innerDecl] (ref "inner 10")))
         (AtlasMap [])
       shiftDecl = DependentDeclaration
         (IdentifierExpressionBody (StringTemplate
@@ -702,12 +702,12 @@ testInverseRespectsLocalDeclarationAndMaybeThenScopes = do
             [StringTemplateInterpolation xCapture])))
         [] (AtlasMap [ref "x", MaybeThen (AtlasMap [EllipsisNatural 1, EllipsisNatural 2]) (ref "it")])
   shiftVal <- either (fail . show) pure
-    (executeExpressionInScope scope (hostBeginExpression [shiftDecl] (ref "shift 3")))
+    (executeExpressionInScope scope (hostDoExpression [shiftDecl] (ref "shift 3")))
   assertEqual "shift 3 evaluates to 14" (Just 14) (interpretedInteger shiftVal)
   assertEqual "inner DeclarationExpression capture shadows outer x in exprReferencesCaptures"
     (Right "shift 3") (canonicalValueText shiftVal)
   tagVal <- either (fail . show) pure
-    (executeExpressionInScope scope (hostBeginExpression [tagDecl] (ref "tag 3")))
+    (executeExpressionInScope scope (hostDoExpression [tagDecl] (ref "tag 3")))
   assertEqual "MaybeThen local it does not count as outer capture reference in exprReferencesCaptures"
     (Right "tag 3") (canonicalValueText tagVal)
 
@@ -723,7 +723,7 @@ evaluatedFunctionInBlock
 evaluatedFunctionInBlock declarations yielded = do
   scope <- withHostScope rootScope
   blockValue <- either (assertFailure . show) pure
-    (evaluateExpressionInScope scope (hostBeginExpression declarations yielded))
+    (evaluateExpressionInScope scope (hostDoExpression declarations yielded))
   block <- maybe (assertFailure "expression did not evaluate to a block") pure
     (interpretedExpressionBlock blockValue)
   value <- either (assertFailure . show) pure
@@ -757,7 +757,7 @@ evaluatedBlockSourceIn
 evaluatedBlockSourceIn scope declarations yielded = do
   withHost <- withHostScope scope
   value <- either (assertFailure . show) pure
-    (evaluateExpressionInScope withHost (hostBeginExpression declarations yielded))
+    (evaluateExpressionInScope withHost (hostDoExpression declarations yielded))
   block <- maybe (assertFailure "expression did not evaluate to a block") pure
     (interpretedExpressionBlock value)
   maybe (assertFailure "evaluated block has no closed source") pure
@@ -766,7 +766,7 @@ evaluatedBlockSourceIn scope declarations yielded = do
 functionExpression :: Expression -> Expression
 functionExpression body = FunctionApplication
   (FunctionTypeExpression AnyType AnyType)
-  (hostBeginExpression [] body)
+  (hostDoExpression [] body)
 
 containsExpression :: Expression -> Expression -> Bool
 containsExpression wanted = elem wanted . expressionUniverse
