@@ -12,15 +12,20 @@ module Evaluation.FunctionArguments
   , selectFunctionCandidate
   ) where
 
+import Control.Monad (when)
 import DatraLanguage.AST
 import DatraLanguage.Identifier (isPrivateIdentifier)
+import DatraLanguage.Scoping
+  ( dependentArgumentParts
+  , domainGenericStaticNames
+  , staticDependentArgument
+  , staticIdentifierNames
+  )
 import DatraTypes.FunctionType
   ( GenericBinder (..)
   , PreparedFunctionDomain (..)
   , PreparedFunctionDomainKind (..)
   , PreparedFunctionDomainMember (..)
-  , genericBinders
-  , genericLiteralNames
   )
 import Data.Foldable (toList, traverse_)
 import Data.List (find)
@@ -70,13 +75,10 @@ compileParametersWithGenerics evaluate domain =
     compileWith allowPrivateOptional writtenValue =
       case writtenValue of
         parameter
-          | Just (name, annotation, given) <- namedParameter parameter ->
-              withEvidence <$> parameterSlot (Just name) False annotation given
-        optional
-          | Just (operation, _) <- optionalIdentifierExpression optional
-          , Just (name, annotation, given) <- namedParameter operation -> do
-              validateOptionalName allowPrivateOptional name True
-              withEvidence <$> parameterSlot (Just name) True annotation given
+          | Just (SimpleIdentifierString name, isOptional, annotation, given) <-
+              staticDependentArgument parameter -> do
+              when isOptional (validateOptionalName allowPrivateOptional name True)
+              withEvidence <$> parameterSlot (Just name) isOptional annotation given
         AtlasMap entries -> orderedArgumentSchema 2 <$> traverse (compileWith True) entries
         MapSequence entries -> orderedArgumentSchema 2 <$> traverse (compileWith True) entries
         ArgumentativeMap entries -> do
@@ -95,8 +97,7 @@ compileParametersWithGenerics evaluate domain =
             | name `notElem` shadowed -> maybe [] (pure . genericBinderPosition)
                 (find (genericNameMember (simpleIdentifierStringText name) . genericBinderNames) generics)
           FunctionTypeExpression nestedDomain nestedCodomain ->
-            let nested = concatMap genericLiteralNames (genericBinders nestedDomain)
-                local = nested <> shadowed
+            let local = domainGenericStaticNames nestedDomain <> shadowed
             in visit local nestedDomain <> visit local nestedCodomain
           _ -> concatMap (visit shadowed) (expressionChildren current)
         nubBinderIds [] = []
@@ -114,28 +115,17 @@ compileParametersWithGenerics evaluate domain =
       PreparedOrdinaryFunctionDomainMember expressionValue ->
         validateArgumentativeMapName expressionValue
     validateArgumentativeMapName member =
-      case member of
-        optional
-          | Just (operation, _) <- optionalIdentifierExpression optional
-          , Just (name, _, _) <- namedParameter operation
-          , isPrivateIdentifier name ->
+      case dependentArgumentParts member of
+        Just (nameExpression, True, _, _)
+          | Just (SimpleIdentifierString name) <-
+              find (isPrivateIdentifier . simpleIdentifierStringText)
+                (staticIdentifierNames nameExpression) ->
               Left (PrivateParameterCannotBeOptional name)
         _ -> Right ()
     parameterSlot name optional annotation given = do
       annotationValue <- evaluate annotation
       argumentSlotSchema name optional annotationValue
         <$> traverse evaluate given
-
-    namedParameter value = case value of
-      DependentArgument nameExpression (Just annotation)
-        | Just (SimpleIdentifierString name) <-
-            literalIdentifierName nameExpression ->
-              Just (name, annotation, Nothing)
-      MapSpecification given (DependentArgument nameExpression annotation)
-        | Just (SimpleIdentifierString name) <-
-            literalIdentifierName nameExpression ->
-              Just (name, maybe given id annotation, Just given)
-      _ -> Nothing
 
 compileDependentParameter
   :: String

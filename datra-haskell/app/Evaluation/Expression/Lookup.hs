@@ -8,11 +8,14 @@ import Data.List (sortOn)
 import Data.Maybe (catMaybes)
 import Data.Set qualified as Set
 import DatraLanguage.AST (simpleIdentifierStringText)
+import DatraLanguage.Scoping (staticIdentifierNames)
 import DatraOrdinal (finiteOrdinal, naturalAtOrdinal)
 import DatraTypes
 import DatraTypes.Lookup (lookupKeyFieldName, lookupValueFieldName)
 import DatraTypes.Scope
-  ( Scope (scopeDependentDeclarationLayers)
+  ( DependentDeclarationBinding (dependentDeclarationBindingHead)
+  , Scope (scopeDependentDeclarationLayers)
+  , ScopedDependentDeclaration (scopedDeclarationBinding)
   , dependentDeclarationLayerMembers
   , DependentDeclarationImplementation (BoundGenericWitness)
   )
@@ -22,7 +25,7 @@ import Evaluation.Expression.Template
   , requireNameWitness
   , templateNameSourceOrder
   )
-import Evaluation.Scope (dependentDeclarationSingletonName, scopedDependentDeclarationImplementation)
+import Evaluation.Scope (scopedDependentDeclarationImplementation)
 import FoliageMap (foliageMap, foliageMapRankOf)
 
 evaluateLookup
@@ -101,7 +104,8 @@ scopeLookupKeys scope = stableUnique
   , scoped <- dependentDeclarationLayerMembers layer
   , name <- case scopedDependentDeclarationImplementation scoped of
       BoundGenericWitness names _ -> maybe [] id (finiteStringImageKeys (genericNameImage names))
-      _ -> maybe [] pure (dependentDeclarationSingletonName scoped)
+      _ -> map simpleIdentifierStringText
+        (staticIdentifierNames (dependentDeclarationBindingHead (scopedDeclarationBinding scoped)))
   ]
   where
     stableUnique = go Set.empty

@@ -266,6 +266,7 @@ createFunctionWithEvaluatedTypes evaluate installBody selectCapture declarationS
               }
           , functionClosureSelf = declarationSelf
           , functionClosureGenericNames = map genericBinderNames generics
+          , functionClosureParameterNames = map fst (parameterBindings schema)
           , functionClosureDomain = writtenDomain
           , functionClosureCodomain = writtenCodomain
           } of

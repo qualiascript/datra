@@ -487,7 +487,9 @@ evalWithDeclarationOwner owner identity scope resolving expressionValue =
       identity scope resolving
     declarationSelf = do
       declaration <- owner
-      scopedDeclarationOccurrence declaration <$ dependentDeclarationSingletonName declaration
+      if scopedDeclarationHasNoCaptures declaration
+        then Just (scopedDeclarationOccurrence declaration)
+        else Nothing
     interpretAt occurrence = evalInScopeWith
       (childEvaluationIdentity occurrence identity)
       scope resolving

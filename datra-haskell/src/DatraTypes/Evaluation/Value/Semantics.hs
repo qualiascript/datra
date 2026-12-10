@@ -23,7 +23,7 @@ module Evaluation.Value.Semantics
 import DatraTypes.FunctionSource (FunctionSource, functionSourceHasEqualityEvidence)
 import DatraTypes.ExpressionBlock (ExpressionBlock)
 import DatraTypes.NativeDeclarationHook (NativeDeclarationHook)
-import DatraLanguage.AST (DeclarationModifier, DependentDeclaration, Expression, SimpleIdentifierString)
+import DatraLanguage.AST (DeclarationModifier, DependentDeclaration, Expression, IdentifierExpression)
 import BooleanType (DatraBoolean)
 import DatraOrdinal (Ordinal)
 import Evaluation.DatraType (IntegerRangeKind, PrimitiveType)
@@ -109,9 +109,11 @@ data ValueSemantics
       ValueSemantics
       ValueSemantics
       (Maybe FunctionSource)
-      (Maybe [(SimpleIdentifierString, [DeclarationModifier], ValueSemantics)])
+      (Maybe [(IdentifierExpression Expression, [DeclarationModifier], ValueSemantics)])
   | FunctionBodySemantics FunctionSource
-  | ExpressionBlockSemantics ExpressionBlock (Maybe [(SimpleIdentifierString, [DeclarationModifier], ValueSemantics)])
+  | ExpressionBlockSemantics
+      ExpressionBlock
+      (Maybe [(IdentifierExpression Expression, [DeclarationModifier], ValueSemantics)])
   | UnresolvedExpressionBlockSemantics
   | ExpressionBlockTypeSemantics
   | DeclarationExpressionSemantics (DependentDeclaration Expression Expression)
@@ -167,9 +169,11 @@ data CanonicalResult
       CanonicalResult
       CanonicalResult
       (Maybe FunctionSource)
-      (Maybe [(SimpleIdentifierString, [DeclarationModifier], CanonicalResult)])
+      (Maybe [(IdentifierExpression Expression, [DeclarationModifier], CanonicalResult)])
   | CanonicalFunctionBody FunctionSource
-  | CanonicalExpressionBlock ExpressionBlock (Maybe [(SimpleIdentifierString, [DeclarationModifier], CanonicalResult)])
+  | CanonicalExpressionBlock
+      ExpressionBlock
+      (Maybe [(IdentifierExpression Expression, [DeclarationModifier], CanonicalResult)])
   | CanonicalUnresolvedExpressionBlock
   | CanonicalExpressionBlockType
   | CanonicalDeclarationExpression (DependentDeclaration Expression Expression)

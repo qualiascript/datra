@@ -25,7 +25,7 @@ import DatraTypes.Contextual
 import DatraTypes.Evaluation (Interpreter)
 import DatraTypes.Scope (Scope, ScopedDependentDeclaration, scopedDeclarationOccurrence)
 import Evaluation.Scope
-  ( dependentDeclarationSingletonName
+  ( scopedDeclarationHasNoCaptures
   , scopedDependentDeclarationScope
   , scopedDependentDeclarationValue
   )
@@ -44,7 +44,7 @@ lazyRecursivePrefix findDeclaration scope expression = case expression of
     scoped <- findDeclaration scope name
     -- A captured slot can affect the implementation and the tail it reaches.
     -- The ordinary evaluator prepares those slots before evaluating the body.
-    guard (dependentDeclarationSingletonName scoped == Just name)
+    guard (scopedDeclarationHasNoCaptures scoped)
     declaration <- scopedDependentDeclarationValue scoped
     let captured = scopedDependentDeclarationScope scoped
         isSelf (IdentifierReference (SimpleIdentifierString reference)) =
@@ -58,7 +58,7 @@ lazyRecursivePrefix findDeclaration scope expression = case expression of
     pure (captured, prefix)
   _ -> Nothing
 
--- Contextual surface names are ordinary singleton declarations. Productive
+-- Contextual surface names are ordinary zero-capture declarations. Productive
 -- recursion follows their implementations through the declaration environment
 -- instead of recognizing a privileged source spelling.
 isContextualDeclarationReference
@@ -73,7 +73,7 @@ isContextualDeclarationReference findDeclaration role = go []
       | isContextualAccessOf role expressionValue = True
       | IdentifierReference (SimpleIdentifierString name) <- expressionValue
       , Just scoped <- findDeclaration scope name
-      , Just name == dependentDeclarationSingletonName scoped
+      , scopedDeclarationHasNoCaptures scoped
       , let occurrence = scopedDeclarationOccurrence scoped
       , occurrence `notElem` visited
       , Just declaration <- scopedDependentDeclarationValue scoped =

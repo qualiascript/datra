@@ -32,7 +32,7 @@ import DatraTypes.Scope
   , ScopedDependentDeclaration (scopedDeclarationBinding)
   )
 import Evaluation.Scope
-  ( declarationAcceptsName, dependentDeclarationSingletonName
+  ( declarationAcceptsName
   , scopedDependentDeclarationImplementation, scopedDependentDeclarationIsDefinition
   )
 
@@ -97,10 +97,9 @@ selectForwardedDeclarationSyntax select scope = forward
 
     members = concatMap dependentDeclarationLayerMembers (scopeDependentDeclarationLayers scope)
     isForwardedBinding name candidate =
-      dependentDeclarationSingletonName candidate == Just name &&
-        case scopedDependentDeclarationImplementation candidate of
-          BoundDeclarationSyntax {} -> True
-          _ -> False
+      case scopedDependentDeclarationImplementation candidate of
+        BoundDeclarationSyntax {} -> declarationAcceptsName candidate name
+        _ -> False
     forwardedImplementation candidate = case scopedDependentDeclarationImplementation candidate of
       BoundDeclarationSyntax scopeAtCapture expression -> Just (scopeAtCapture, expression)
       _ -> Nothing

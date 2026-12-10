@@ -276,7 +276,6 @@ import DatraLanguage.AST
   , Expression (DeclarationExpression)
   , IdentifierExpression
   , SimpleIdentifierString (..)
-  , literalIdentifierName
   )
 import DatraTypes.EvaluationIdentity
 import DatraTypes.FunctionSource
@@ -552,13 +551,16 @@ functionSyntaxEquivalent left right =
 
 evaluatedInputSemantics
   :: ScopedDependentDeclaration
-  -> Maybe (SimpleIdentifierString, [DeclarationModifier], ValueSemantics)
+  -> Maybe (IdentifierExpression Expression, [DeclarationModifier], ValueSemantics)
 evaluatedInputSemantics scoped = do
   let binding = scopedDeclarationBinding scoped
-  name <- literalIdentifierName (dependentDeclarationBindingHead binding)
   case dependentDeclarationBindingImplementation binding of
     EvaluatedDependentDeclarationImplementation (InterpretedDependentDeclarationValue value) ->
-      Just (name, dependentDeclarationBindingModifiers binding, interpretedSemantics value)
+      Just
+        ( dependentDeclarationBindingHead binding
+        , dependentDeclarationBindingModifiers binding
+        , interpretedSemantics value
+        )
     _ -> Nothing
 
 makeFunctionValue :: EvaluatedFunction -> InterpretedValue

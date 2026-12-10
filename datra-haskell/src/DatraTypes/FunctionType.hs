@@ -5,7 +5,6 @@
 module DatraTypes.FunctionType
   ( GenericBinder (..)
   , genericBinders
-  , genericLiteralNames
   , FunctionTypeIdentifier (..)
   , PreparedFunctionDomainKind (..)
   , PreparedFunctionDomainMember (..)
@@ -17,6 +16,7 @@ module DatraTypes.FunctionType
   ) where
 
 import DatraLanguage.AST
+import DatraLanguage.Scoping (domainGenericStaticNames)
 
 data FunctionTypeIdentifier
   = SimpleFunctionTypeIdentifier SimpleIdentifierString
@@ -62,20 +62,6 @@ genericBinders = introductions
       DeclarationExpression {} -> []
       GenericIntroductionExpression introduction -> [introduction]
       _ -> concatMap introductions (expressionChildren expressionValue)
-
--- | The subset of names known directly from syntax, used by lexical
--- traversal before a function's name federations have been evaluated.
-genericLiteralNames :: GenericArgument Expression -> [SimpleIdentifierString]
-genericLiteralNames = identifiers . genericArgumentName
-  where
-    identifiers identifier@(IdentifierExpressionBody expressionValue) =
-      case expressionValue of
-        EitherType left right ->
-          identifiers (IdentifierExpressionBody left)
-            <> identifiers (IdentifierExpressionBody right)
-        IdentifierExpression nested -> identifiers (IdentifierExpressionBody nested)
-        SyntaxBoundary nested -> identifiers (IdentifierExpressionBody nested)
-        _ -> maybe [] pure (literalIdentifierName identifier)
 
 -- Identifier declarations buried in a domain combinator still contribute to
 -- that function type's completed scope. An identifier declaration owns its
@@ -178,7 +164,7 @@ forwardGenericBoundReference representative accepts = go
         IdentifierReference name
           | unavailable name -> Just name
         FunctionTypeExpression domain codomain ->
-          let nested = concatMap genericLiteralNames (genericBinders domain)
+          let nested = domainGenericStaticNames domain
               visible name = name `notElem` nested && unavailable name
           in firstFrom (map (firstMatchingReference visible) [domain, codomain])
         _ -> firstFrom

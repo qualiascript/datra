@@ -864,12 +864,6 @@ traverseExpressionWith selection visit expression = case expression of
         (\provider -> reference { declarationReferenceProvider = provider })
           <$> traverse (traverse visit) (declarationReferenceProvider reference)
       RewriteChildren -> pure reference
-    bodyDeclaration declaration = case selection of
-      RewriteChildren -> retainDeclaration declaration
-        <$> visit (DeclarationExpression declaration)
-      _ -> traverseDeclarationWith identifier visit declaration
-    retainDeclaration _ (DeclarationExpression declaration) = declaration
-    retainDeclaration original _ = original
     part interpolation@(StringTemplateInterpolation value) = case (selection, value) of
       (AllSyntaxChildren, _) -> StringTemplateInterpolation <$> visit value
       (_, AsciiStringLiteral {}) -> pure interpolation

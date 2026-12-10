@@ -20,7 +20,6 @@ module DatraLanguage.DependentDeclaration
   , invalidDependentDeclarationModifiers
   , dependentDeclarationNameExpression
   , dependentDeclarationWithImplementation
-  , bindingNames
   ) where
 
 import DatraLanguage.AST
@@ -179,21 +178,3 @@ dependentDeclarationWithImplementation
   -> DependentDeclaration head replacement
 dependentDeclarationWithImplementation implementation declaration = declaration
   { dependentDeclarationImplementation = implementation }
-
--- Lexical binders include dependent arguments and parameters, not only
--- executable declarations. Keep name extraction independent of declaration
--- recognition so those concepts cannot silently widen one another.
-bindingNames :: Expression -> [String]
-bindingNames expressionValue = case expressionValue of
-  DeclarationExpression declaration -> maybe []
-    (pure . simpleIdentifierStringText)
-    (literalIdentifierName (dependentDeclarationHead declaration))
-  DependentArgument nameExpression _ ->
-    let unwrapped = case nameExpression of
-          IdentifierExpressionBody (OptionalType present) ->
-            IdentifierExpressionBody present
-          other -> other
-    in maybe [] (pure . simpleIdentifierStringText) (literalIdentifierName unwrapped)
-  MapSpecification _ target -> bindingNames target
-  OptionalType inner -> bindingNames inner
-  _ -> []
