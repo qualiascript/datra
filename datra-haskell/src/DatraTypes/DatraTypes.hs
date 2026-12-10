@@ -14,17 +14,18 @@ module DatraTypes
   , closedExpressionBody
   , FunctionSource
   , makeFunctionSource
+  , makeBlockFunctionSource
   , contextualFunctionSource
   , applyFunctionSource
   , specifyFunctionSource
   , functionSourcePresentation
   , functionSourceClosedExpression
+  , functionSourceClosedBlock
   , EvaluatedFunction (..)
   , NativeDeclarationHook (..)
   , functionSyntaxEquivalent
   , makeFunctionValue
   , withFunctionSyntax
-  , makeFunctionBodyValue
   , interpretedFunctionBody
   , ExpressionBlock
   , makeExpressionBlock
@@ -33,7 +34,13 @@ module DatraTypes
   , expressionBlockYieldedExpression
   , makeExpressionBlockValue
   , makeEvaluatedExpressionBlockValue
+  , EvaluatedExpressionBlockClosure (..)
+  , EvaluatedExpressionBlockOrigin (..)
   , EvaluatedExpressionBlock (..)
+  , makeClosedExpressionBlock
+  , evaluatedExpressionBlockSource
+  , evaluatedExpressionBlockInputs
+  , evaluatedExpressionBlockProviders
   , expressionBlockTypeValue
   , interpretedExpressionBlock
   , makeDeclarationExpressionValue
@@ -72,6 +79,7 @@ module DatraTypes
   , SyntaxCaptureDecision (..)
   , prepareSyntaxCapture
   , isDeclarationExpressionTarget
+  , isBlockCaptureTarget
   , functionAlternatives
   , isFunctionFamily
   , anyTypeValue
@@ -140,6 +148,7 @@ module DatraTypes
   , withFunctionInverse
   , withCanonicalValueWitness
   , projectDeclarationSourceName
+  , presentCanonicalValue
   , makeDeclarationCanonicalEvidence
   , declarationCanonicalInverse
   , requireProvedValueImage
@@ -438,6 +447,7 @@ import Evaluation.SyntaxCapture
   ( SyntaxCaptureDecision (..)
   , prepareSyntaxCapture
   , isDeclarationExpressionTarget
+  , isBlockCaptureTarget
   )
 import Evaluation.Boolean
   ( booleanAndValues
@@ -456,6 +466,7 @@ import Evaluation.Either
   )
 import Evaluation.ValueImage
   ( projectDeclarationSourceName
+  , presentCanonicalValue
   , makeDeclarationCanonicalEvidence
   , declarationCanonicalInverse
   , requireProvedValueImage
@@ -564,6 +575,7 @@ import DatraLanguage.AST (SimpleIdentifierString (SimpleIdentifierString))
 import DatraTypes.FunctionSource
   ( FunctionSource
   , makeFunctionSource
+  , makeBlockFunctionSource
   , parseNaturalFunctionSource
   , integerRangeFunctionSource
   , contextualFunctionSource
@@ -571,6 +583,7 @@ import DatraTypes.FunctionSource
   , specifyFunctionSource
   , functionSourcePresentation
   , functionSourceClosedExpression
+  , functionSourceClosedBlock
   )
 import Evaluation.TypeFamily.DeclarationExpression (declarationModifierFunctionBody)
 import DatraTypes.ExpressionBlock
@@ -733,12 +746,17 @@ import Evaluation.Value
   , functionSyntaxEquivalent
   , makeFunctionValue
   , withFunctionSyntax
-  , makeFunctionBodyValue
   , makePrimitiveFunctionBody
   , interpretedFunctionBody
   , makeExpressionBlockValue
   , makeEvaluatedExpressionBlockValue
+  , EvaluatedExpressionBlockClosure (..)
+  , EvaluatedExpressionBlockOrigin (..)
   , EvaluatedExpressionBlock (..)
+  , makeClosedExpressionBlock
+  , evaluatedExpressionBlockSource
+  , evaluatedExpressionBlockInputs
+  , evaluatedExpressionBlockProviders
   , expressionBlockTypeValue
   , interpretedExpressionBlock
   , makeDeclarationExpressionValue

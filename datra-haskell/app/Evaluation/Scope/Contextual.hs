@@ -1,11 +1,13 @@
--- | Install and access the ordinary declarations for contextual levels.
+-- | Install, inspect, and isolate the ordinary declarations for contextual levels.
 module Evaluation.Scope.Contextual
   ( extendContextualScope
   , extendConstantContextualScope
+  , isolateContextualScope
   ) where
 
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
+import Data.Maybe (isJust)
 import DatraLanguage.AST (DeclarationModifier (DeclarationDef, DeclarationRule))
 import DatraLanguage.ContextualDeclaration
 import DatraTypes
@@ -16,6 +18,23 @@ import Evaluation.Scope
   , replaceDependentDeclarationLayer
   , sourceDependentDeclarationBinding
   )
+
+contextualLayerRole :: DependentDeclarationLayer -> Maybe ContextualRole
+contextualLayerRole layer = case dependentDeclarationLayerIdentity layer of
+  Just (ContextualDeclarationLayer role) -> Just role
+  Nothing -> Nothing
+
+isContextualLayer :: DependentDeclarationLayer -> Bool
+isContextualLayer = isJust . contextualLayerRole
+
+-- | Drop ambient user declarations while retaining contextual layers and
+-- attaching closed opened-provider groups for closed-block replay.
+isolateContextualScope :: [OpenedDeclarationProvider] -> Scope -> Scope
+isolateContextualScope providers scope = scope
+  { scopeDependentDeclarationLayers =
+      filter isContextualLayer (scopeDependentDeclarationLayers scope)
+  , scopeRetainedDeclarationProviders = providers
+  }
 
 extendContextualScope
   :: ContextualRole
@@ -61,12 +80,15 @@ contextualFunction role retainedLevels =
     anyTypeValue
     Nothing
     Nothing
+    []
     signatureSource
-    (Just (prepare schema))
+    (Just prepare')
     (Just invoke)
     False
+    Nothing
     Nothing)
   where
+    prepare' = prepare schema
     levels = NonEmpty.toList retainedLevels
     domain = either (const anyTypeValue) id
       (valuedNaturalRangeValue 0 maximumDepth)

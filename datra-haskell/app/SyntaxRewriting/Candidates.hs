@@ -45,18 +45,18 @@ import SyntaxRewriting.Types
   , CompletedCaptureTarget (..)
   , MissingDeclaration
   , OutcomeSelection (..)
-  , RewriteDeclarationEffect (DeclarationPublished)
   , RewriteOutcome (..)
   , SelectedCandidate (..)
   , SemanticObservation (..)
   , StructuralCandidate (..)
   , candidateContinuationScope
+  , candidateRejectionDetails
   , completeCandidateContinuation
   , completedCaptureExpected
   , completedCaptureInputValues
   , initialCandidateContinuation
   , observationAdvanced
-  , outcomeDeclarationEffects
+  , outcomePublishedDeclarations
   , rebaseCandidateContinuation
   )
 
@@ -163,10 +163,7 @@ advanceCaptureContinuation forwardsCapturePublications bindingsFromObservation c
   where
     blockPublications
       | forwardsCapturePublications (completedCaptureExpected capture) =
-          [ publication
-          | DeclarationPublished publication <-
-              outcomeDeclarationEffects (outcomeDeclarations (completedCaptureOutcome capture))
-          ]
+          outcomePublishedDeclarations (completedCaptureOutcome capture)
       | otherwise = []
     namedBindings = case completedCaptureObservation capture of
       CaptureStructural -> []
@@ -249,7 +246,6 @@ evaluateCandidateCaptures
               , completedCaptureOutcome = finalOutcome
               , completedCaptureTarget = target
               , completedCaptureObservation = observation
-              , completedCaptureRejections = childRejs
               }
             nextContinuation = advanceCaptureContinuation
               forwardsCapturePublications bindingsFromObservation completed (csContinuation st)
@@ -261,19 +257,14 @@ evaluateCandidateCaptures
         in CandidateDone () nextSt
 
     rejectionDetails matched reason expected st =
-      CandidateRejectionDetails
-        { candidateRejectionDeclarationBranch =
-            structuralCandidateDeclarationBranch candidate
-        , candidateRejectionCapture = declarativeCaptureSlot (matchedCaptureDescriptor matched)
-        , candidateRejectionSource = matchedCaptureExpression matched
-        , candidateRejectionExpected = expected
-        , candidateRejectionActual = Nothing
-        , candidateRejectionInputs =
-            completedCaptureInputValues (reverse (csCompletedRev st))
-        , candidateRejectionReason = reason
-        , candidateRejectionCauses = []
-        , candidateRejectionBlockedPublication = Nothing
-        }
+      candidateRejectionDetails
+        (structuralCandidateDeclarationBranch candidate)
+        (declarativeCaptureSlot (matchedCaptureDescriptor matched))
+        (matchedCaptureExpression matched)
+        expected
+        Nothing
+        (completedCaptureInputValues (reverse (csCompletedRev st)))
+        reason
 
 data SelectedRefreshMode
   = RefreshForWake

@@ -82,8 +82,7 @@ overloadFailureIsAmbiguous failure =
     _ -> False
 
 data FunctionFailure
-  = MissingNativeArgument String
-  | AmbiguousFunctionSumApplication
+  = AmbiguousFunctionSumApplication
   | AmbiguousFunctionArgumentBindings
   | NoApplicableFunctionAlternative
   | FunctionSignatureVarianceViolation
@@ -159,7 +158,6 @@ data InterpretingError
   | RangeConstructionRejected SuperEllipsisRangeError
   | RangeConcatenationRejected SuperEllipsisRangeConcatError
   | RedundantConcatenation
-  | RedundantAssignment
   | AccessRejected AccessError
   | GivenValueOutsideTypeAnnotation
       { expectedTypeAnnotation :: String

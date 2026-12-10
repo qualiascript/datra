@@ -12,23 +12,50 @@ module Datra.TestSupport
   , evaluateWithModules
   , executeWithModules
   , renderInterpretedValue
+  , renderParseFailure
+  , parseDatraWithSourceName
+  , parseDatraAstWithSourceName
+  , assertAstRoundTripWithSourceName
+  , ref
+  , templateLiteral
+  , testStringTemplate
+  , hostBeginExpression
+  , hostBinding
+  , hostScope
   ) where
 
-import DatraLanguage.AST (Expression)
-import Data.Bifunctor qualified as Bifunctor
+import CanonicalParsing (parseDatraAstLocatedWithSourceName)
+import Data.List.NonEmpty (NonEmpty (..))
+import Data.List.NonEmpty qualified as NonEmpty
+import DatraHost (datraDeclaration)
+import DatraLanguage.AST
+  ( DeclarationBranchProvider (CallerProvider)
+  , DeclarationBranchReference (..)
+  , DependentDeclaration
+  , Expression (..)
+  , IdentifierExpression (IdentifierExpressionBody)
+  , SimpleIdentifierString (SimpleIdentifierString)
+  , StringTemplateInterpolation (..)
+  , literalIdentifierExpression
+  )
 import DatraLanguage.Diagnostics
   ( DatraError
   , Located (..)
-  , atSourceSpan
+  , withoutSourceSpan
   )
 import DatraLanguage.Diagnostics.Application (ParseFailure)
+import DatraLanguage.Diagnostics.Localization
+  ( Locale (English)
+  , renderDatraError
+  )
+import DatraLanguage.Pretty (renderExpression)
 import DatraTypes
   ( InterpretedValue
   , InterpretingError
   , canonicalValueText
   )
 import DatraTypes.Module (PreparedModules (..))
-import DatraTypes.Scope (DependentDeclarationBinding)
+import DatraTypes.Scope (DependentDeclarationBinding, Scope)
 import Evaluation.Expression
   ( evaluateExpressionInScope
   , executeExpressionInScope
@@ -40,6 +67,8 @@ import Interpreting.Source
   , emptyPreparedModules
   , parseDatraSourceLocatedWithModulesAndStandardLibraryVisibility
   )
+import Parsing (parseDatraRawLocatedWithSourceName)
+import Runtime (evaluateLocatedInScope)
 import Test.Tasty (TestName, TestTree)
 import Test.Tasty.HUnit
   ( Assertion
@@ -72,6 +101,12 @@ runProgram source = do
     first SourceEvaluationFailure
       (executeWithModules emptyPreparedModules expression)
 
+hostBinding :: DependentDeclarationBinding
+hostBinding = either (error . show) id datraDeclaration
+
+hostScope :: Scope
+hostScope = extendDependentDeclarations [hostBinding] rootScope
+
 evaluateClosedExpression
   :: Expression
   -> Either InterpretingError InterpretedValue
@@ -81,11 +116,7 @@ evaluateClosedExpression expression =
 evaluateClosedLocatedExpression
   :: Located Expression
   -> Either (DatraError InterpretingError) InterpretedValue
-evaluateClosedLocatedExpression (Located sourceSpan expressionValue) =
-  Bifunctor.first (atSourceSpan sourceSpan)
-    (evaluateExpressionInScope
-      rootScope
-      expressionValue)
+evaluateClosedLocatedExpression = evaluateLocatedInScope rootScope
 
 evaluateClosedWithDeclarations
   :: [DependentDeclarationBinding]
@@ -171,3 +202,67 @@ assertFailureResult label expected result =
 
 first :: (left -> right) -> Either left value -> Either right value
 first transform = either (Left . transform) Right
+
+renderParseFailure :: ParseFailure -> String
+renderParseFailure = renderDatraError English . withoutSourceSpan
+
+parseDatraWithSourceName :: FilePath -> String -> Either ParseFailure Expression
+parseDatraWithSourceName sourceName source = do
+  Located _ parsed <- parseDatraRawLocatedWithSourceName sourceName source
+  pure (case parsed of
+    SyntaxBoundary value -> value
+    value -> value)
+
+parseDatraAstWithSourceName :: FilePath -> String -> Either ParseFailure Expression
+parseDatraAstWithSourceName sourceName source =
+  locatedValue <$> parseDatraAstLocatedWithSourceName sourceName source
+
+assertAstRoundTripWithSourceName :: FilePath -> String -> String -> IO ()
+assertAstRoundTripWithSourceName sourceName label renderedAst =
+  case renderExpression <$> parseDatraAstWithSourceName sourceName renderedAst of
+    Left message ->
+      fail
+        (label <> ": emitted AST could not be parsed: "
+          <> renderParseFailure message)
+    Right roundTripped
+      | roundTripped == renderedAst -> pure ()
+      | otherwise ->
+          fail
+            ( label
+                <> ": AST round trip changed "
+                <> show renderedAst
+                <> " to "
+                <> show roundTripped
+            )
+
+ref :: String -> Expression
+ref = IdentifierReference . SimpleIdentifierString
+
+templateLiteral :: String -> StringTemplateInterpolation Expression
+templateLiteral = StringTemplateInterpolation . AsciiStringLiteral
+
+testStringTemplate :: [StringTemplateInterpolation Expression] -> Expression
+testStringTemplate parts =
+  case NonEmpty.nonEmpty parts of
+    Just nonEmptyParts -> StringTemplate nonEmptyParts
+    Nothing -> error "test attempted to construct an empty string template"
+
+hostBeginExpression
+  :: [DependentDeclaration Expression Expression]
+  -> Expression
+  -> Expression
+hostBeginExpression declarations yielded =
+  DeclarationBranchApplication
+    (DeclarationBranchReference beginHead 0 (Just (CallerProvider (ref "Datra"))))
+    [MapSequence (map DeclarationExpression declarations), yielded]
+  where
+    beginHead = IdentifierExpressionBody (StringTemplate
+      ( StringTemplateInterpolation (AsciiStringLiteral "begin ") :|
+        [ StringTemplateInterpolation (DependentArgument
+            (literalIdentifierExpression (SimpleIdentifierString "_b"))
+            (Just (OptionalType (ref "Block"))))
+        , StringTemplateInterpolation (AsciiStringLiteral " yield ")
+        , StringTemplateInterpolation (DependentArgument
+            (literalIdentifierExpression (SimpleIdentifierString "_e"))
+            (Just (ref "Expr")))
+        ]))

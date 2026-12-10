@@ -24,9 +24,8 @@ import Evaluation.Scope
   )
 
 datraDeclaration :: Either InterpretingError DependentDeclarationBinding
-datraDeclaration = evaluatedDependentDeclarationBinding
-  . evaluated "Datra" [] . InterpretedDependentDeclarationValue
-  <$> hostValue
+datraDeclaration =
+  evaluatedDependentDeclarationBinding . canonicalMember "Datra" <$> hostValue
 
 hostValue :: Either InterpretingError InterpretedValue
 hostValue = do
@@ -43,7 +42,6 @@ hostDeclarations = do
         (syntaxCategoryTypeValue DependentArgumentAST)
     , canonicalMember "DeclarationExpression" declarationExpressionTypeValue
     , canonicalMember "Block" (syntaxCategoryTypeValue BlockAST)
-    , canonicalMember "FunctionBody" (syntaxCategoryTypeValue FunctionBodyAST)
     , canonicalMember "IdentifierExpr"
         (syntaxCategoryTypeValue IdentifierExpressionAST)
     , canonicalMember "ExpressionBlock" expressionBlockTypeValue
@@ -68,18 +66,10 @@ hostDeclarations = do
     ]
 
 canonicalMember :: String -> InterpretedValue -> EvaluatedDependentDeclaration
-canonicalMember name = evaluated name []
-  . InterpretedDependentDeclarationValue
-
-evaluated
-  :: String
-  -> [DeclarationModifier]
-  -> EvaluatedDependentDeclarationImplementation
-  -> EvaluatedDependentDeclaration
-evaluated name modifiers implementation = DependentDeclaration
+canonicalMember name value = DependentDeclaration
   (literalIdentifierExpression (SimpleIdentifierString name))
-  modifiers
-  implementation
+  []
+  (InterpretedDependentDeclarationValue value)
 
 beginHead :: IdentifierExpression Expression
 beginHead = IdentifierExpressionBody (StringTemplate

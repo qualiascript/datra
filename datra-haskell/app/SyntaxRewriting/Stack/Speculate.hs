@@ -8,10 +8,10 @@ import Control.Monad.Trans.Maybe (MaybeT (..))
 import Data.Either (isRight)
 import Data.Foldable (asum)
 import Data.List.NonEmpty qualified as NonEmpty
+import Data.Maybe (mapMaybe)
 import DatraTypes (DynamicScopeLabel (..))
 import DatraTypes.Scope (DeclarationOccurrence (..), Scope, ScopedDependentDeclaration (..))
 import Evaluation.Scope (rootScope, sourceDependentDeclarationBinding)
-import Evaluation.Scope.DependentDeclarations (installFrameLayer)
 import SyntaxRewriting.Candidates
   ( CandidateM (..)
   , SelectedRefreshMode (RefreshForVerify)
@@ -27,6 +27,7 @@ import SyntaxRewriting.Stack.Container
   , finalizePublishingContainer
   , resumeContainerFrame
   , rootScopeOf
+  , singleDeclarationScope
   , tieContainerSlots
   )
 import SyntaxRewriting.Stack.Machine (runStack)
@@ -35,7 +36,6 @@ import SyntaxRewriting.Stack.Monad
   , ContainerFrame (..)
   , ContainerKind
   , ContainerSlot (..)
-  , ContainerSlotKind (..)
   , DeclarationDemand (DemandIdentifierName)
   , HeldCandidate (..)
   , HeldCandidateStage (..)
@@ -53,7 +53,6 @@ import SyntaxRewriting.Stack.Monad
   , SuspendedNode (..)
   , askInitialScope
   , askOps
-  , containerBaseScope
   , containerPublishes
   , inMode
   , ownerIdentity
@@ -105,7 +104,7 @@ settleBlocked rootSusp = do
     matchCandidate _ _ _ _ _ _ = Nothing
 
     matchPhrase onlySpec inSpec env expr occ (LeafHeldPhrase held)
-      | not onlySpec || inSpec = Just (ResumeFallbackPhrase False env expr occ (heldPhraseRejections held))
+      | not onlySpec || inSpec = Just (ResumeFallbackPhrase env expr occ (heldPhraseRejections held))
     matchPhrase _ _ _ _ _ _ = Nothing
 
 trySpeculateSubtree
@@ -120,29 +119,27 @@ trySpeculateSubtree newOuter susp = runMaybeT (go newOuter susp)
       (resume, frames) <- go childScope child
       pure (resume, frames <> [FrameSingle rebasedFrame])
     go outer (SuspendedContainer kind _ maybeOcc rejections slots) =
-      let newBase = containerBaseScope kind outer
-          tryChild cursor = case slotTree (cursorSlot cursor) of
+      let tryChild cursor = case slotTree (cursorSlot cursor) of
             SuspendedTree childSusp -> do
               (resume, innerFrames) <- go (cursorScope cursor) childSusp
-              let resumedCF = resumeContainerFrame kind outer newBase maybeOcc rejections cursor []
+              let resumedCF = resumeContainerFrame kind outer maybeOcc rejections cursor []
               pure (resume, innerFrames <> [FrameContainer resumedCF])
             ReadyTree {} -> MaybeT (pure Nothing)
           tryHere
             | containerPublishes kind = do
-                tree <- MaybeT (trySpeculateContainer kind outer newBase maybeOcc rejections slots)
+                tree <- MaybeT (trySpeculateContainer kind outer maybeOcc rejections slots)
                 pure (ResumeTree tree, [])
             | otherwise = MaybeT (pure Nothing)
-      in asum (map tryChild (containerSlotCursors kind newBase slots) <> [tryHere])
+      in asum (map tryChild (containerSlotCursors kind outer slots) <> [tryHere])
 
 trySpeculateContainer
   :: ContainerKind
-  -> Scope
   -> Scope
   -> Maybe DeclarationOccurrence
   -> [CandidateRejection]
   -> [ContainerSlot]
   -> StackM failure (Maybe RewriteTree)
-trySpeculateContainer kind outerEnv baseScope maybeOcc rejections initSlots =
+trySpeculateContainer kind baseScope maybeOcc rejections initSlots =
   tryTransaction $ do
     ops <- askOps
     initialEnv <- askInitialScope
@@ -159,7 +156,7 @@ trySpeculateContainer kind outerEnv baseScope maybeOcc rejections initSlots =
             if any (treeIsSuspended . slotTree) clearedSlots
               then
                 if countSuspended clearedSlots < countSuspended initSlots
-                  then pure (Just (SuspendedTree (SuspendedContainer kind outerEnv maybeOcc rejections clearedSlots)))
+                  then pure (Just (SuspendedTree (SuspendedContainer kind baseScope maybeOcc rejections clearedSlots)))
                   else pure Nothing
               else Just <$> finalizePublishingContainer kind baseScope rejections clearedSlots
   where
@@ -179,41 +176,37 @@ trySpeculateContainer kind outerEnv baseScope maybeOcc rejections initSlots =
     findGuardedDeferral ops syntheticOcc slots =
       let slotPendingProvider slot = case slotTree slot of
             SuspendedTree susp | slotCanPublish (slotKind slot) -> do
-              decl <- case slotKind slot of
-                FunctionDeclSlot d -> Just d
-                _ -> suspendedSlotDeclaration susp
-              let synthScoped = ScopedDependentDeclaration syntheticOcc rootScope rootScope
+              decl <- suspendedSlotDeclaration susp
+              let synthScoped = ScopedDependentDeclaration syntheticOcc rootScope
                     (sourceDependentDeclarationBinding decl)
-              pure (synthScoped, installFrameLayer rootScope [synthScoped])
+              pure (synthScoped, singleDeclarationScope synthScoped)
             _ -> Nothing
-          pendingProviders = [provider | slot <- slots, Just provider <- [slotPendingProvider slot]]
+          slotProviders = map slotPendingProvider slots
+          pendingProviders = mapMaybe id slotProviders
           allDemands =
             concat
               [ subtreeDemands susp
               | ContainerSlot _ (SuspendedTree susp) _ _ <- slots
               ]
-          slotIsDemanded slot = case slotPendingProvider slot of
-            Just (synthScoped, singleDeclScope) ->
-              any (declarationSatisfiesDemand ops synthScoped singleDeclScope) allDemands
-            Nothing -> False
           blockerSatisfiedByPending (MissingDeclaration name) =
             any (\(synthScoped, singleDeclScope) ->
                   declarationSatisfiesDemand ops synthScoped singleDeclScope (DemandIdentifierName name))
               pendingProviders
-          tryCursor cursor = case slotTree (cursorSlot cursor) of
-            SuspendedTree susp | slotIsDemanded (cursorSlot cursor) -> do
-              ((resume, maybeSelected), innerFrames) <-
-                MaybeT (unzipSuspendedSubtree (deferPolicy blockerSatisfiedByPending) (cursorScope cursor) susp)
-              let extraDeferred = case maybeSelected of
-                    Just selected -> [SlotDeferredCandidate innerFrames selected]
-                    Nothing -> []
-                  resumedCF = (resumeContainerFrame kind outerEnv baseScope maybeOcc rejections cursor [])
-                    { cfCurrentDeferred = slotDeferred (cursorSlot cursor) <> extraDeferred }
-              pure (resume, innerFrames <> [FrameContainer resumedCF])
+          tryCursor (cursor, maybeProvider) = case (slotTree (cursorSlot cursor), maybeProvider) of
+            (SuspendedTree susp, Just (synthScoped, singleDeclScope))
+              | any (declarationSatisfiesDemand ops synthScoped singleDeclScope) allDemands -> do
+                  ((resume, maybeSelected), innerFrames) <-
+                    MaybeT (unzipSuspendedSubtree (deferPolicy blockerSatisfiedByPending) (cursorScope cursor) susp)
+                  let extraDeferred = case maybeSelected of
+                        Just selected -> [SlotDeferredCandidate innerFrames selected]
+                        Nothing -> []
+                      resumedCF = (resumeContainerFrame kind baseScope maybeOcc rejections cursor [])
+                        { cfCurrentDeferred = slotDeferred (cursorSlot cursor) <> extraDeferred }
+                  pure (resume, innerFrames <> [FrameContainer resumedCF])
             _ -> MaybeT (pure Nothing)
       in if null pendingProviders
         then pure Nothing
-        else runMaybeT (asum (map tryCursor (containerSlotCursors kind baseScope slots)))
+        else runMaybeT (asum (map tryCursor (zip (containerSlotCursors kind baseScope slots) slotProviders)))
 
     deferPolicy blockerSatisfied = SubtreeUnzipPolicy
       { policyFilterChild = const True
@@ -264,9 +257,8 @@ verifyDeferredSlots baseScope kind finalSlots = do
       where
         step env (FrameSingle frame) = snd <$> rebaseSingleFrame env frame
         step env (FrameContainer cf) =
-          let newBase = containerBaseScope (cfKind cf) env
-              allSlots = reverse (cfLeftRev cf) <> cfRightVisited cf
-              tied = tieContainerSlots (cfKind cf) newBase allSlots
+          let allSlots = reverse (cfLeftRev cf) <> cfRightVisited cf
+              tied = tieContainerSlots (cfKind cf) env allSlots
               (seenRev, remTied, prefixBindings) =
                 foldl' (flip advanceSlotState) ([], tied, []) (reverse (cfLeftRev cf))
-          in pure (containerSlotScope (cfKind cf) newBase seenRev remTied prefixBindings (cfCurrentKind cf))
+          in pure (containerSlotScope env seenRev remTied prefixBindings (cfCurrentKind cf))

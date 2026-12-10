@@ -10,23 +10,22 @@ module Evaluation.Scope
   , scopedDependentDeclarationBranchEvidence
   , scopeDependentDeclarationBranches
   , resolveLocalDeclarationBranch
-  , resolveDeclarationBranchReference
   , resolveDeclarationBranchInGroup
+  , resolveStaticDeclarationBranch
   , openedDeclarationProviderAt
   , scopedIdentifierBranches
-  , scopedIdentifierMatchingBranches
   , scopedDependentDeclarationImplementation
   , scopedDependentDeclarationEvaluatedImplementation
   , scopedDependentDeclarationIsDefinition
   , scopedDependentDeclarationIsRule
   , scopedDependentDeclarationIsCanonicalValue
   , dependentDeclarationSingletonName
+  , scopedDeclarationHasNoCaptures
   , dependentDeclarationLayer
   , reserveDeclarationOccurrences
-  , DeclarationPublication (..)
-  , tieFrameDeclarations
-  , frameLayerScopeAt
-  , installFrameLayer
+  , dependentDeclarationsForValue
+  , openDeclarationProvider
+  , dependentDeclarationFamilyValue
   , dependentDeclarationCandidates
   , declarationAcceptsName
   , scopeHasDeclarationName
@@ -35,7 +34,6 @@ module Evaluation.Scope
   , evaluatedDependentDeclarationBinding
   , extendDependentDeclarations
   , extendImportedDependentDeclarations
-  , extendOpenedDependentDeclarations
   , replaceDependentDeclarationLayer
   , rootScope
   , scopeEvaluationIdentity
@@ -164,6 +162,20 @@ resolveDeclarationBranchInGroup reference =
     . concatMap (uncurry (branchesOf Nothing))
     . declarationGroupEntries
 
+-- | Resolve a declaration branch reference whose provider is statically
+-- addressed (ambient lexical scope or an enclosing opened provider).
+resolveStaticDeclarationBranch
+  :: DeclarationBranchReference Expression
+  -> Scope
+  -> Maybe ScopedDependentDeclarationBranch
+resolveStaticDeclarationBranch reference scope =
+  case declarationReferenceProvider reference of
+    Nothing -> resolveDeclarationBranchReference reference scope
+    Just (EnclosingProvider depth) ->
+      openedDeclarationProviderAt depth scope
+        >>= resolveDeclarationBranchInGroup reference . openedDeclarationProviderGroup
+    Just (CallerProvider _) -> Nothing
+
 matchesDeclarationBranch
   :: DeclarationBranchReference Expression -> ScopedDependentDeclarationBranch -> Bool
 matchesDeclarationBranch reference selected =
@@ -191,7 +203,7 @@ scopedDependentDeclarationScope scoped = case scopedDependentDeclarationImplemen
   _ -> scopedDeclarationCapturedScope scoped
 
 scopedDependentDeclarationFamilyScope :: ScopedDependentDeclaration -> Scope
-scopedDependentDeclarationFamilyScope = scopedDeclarationFamilyCapturedScope
+scopedDependentDeclarationFamilyScope = scopedDeclarationCapturedScope
 
 scopedDependentDeclarationValue
   :: ScopedDependentDeclaration
@@ -286,6 +298,17 @@ dependentDeclarationSingletonName scoped =
   case scopedIdentifierBranches scoped of
     [StringTemplateInterpolation (AsciiStringLiteral name) :| []] -> Just name
     _ -> Nothing
+
+-- | Whether every branch of this declaration is a literal with no capture
+-- slots (so its implementation does not depend on captured arguments).
+scopedDeclarationHasNoCaptures :: ScopedDependentDeclaration -> Bool
+scopedDeclarationHasNoCaptures scoped =
+  case scopedIdentifierBranches scoped of
+    [] -> False
+    branches -> all (all isLiteralSegment) branches
+  where
+    isLiteralSegment (StringTemplateInterpolation (AsciiStringLiteral _)) = True
+    isLiteralSegment _ = False
 
 dependentDeclarationLayer
   :: DeclarationGroup
@@ -411,7 +434,7 @@ installLocalDeclarationLayer identity declarations parent = scope
       { scopeDependentDeclarationLayers = layer : remainingLayers }
     layer = DependentDeclarationLayer LocalDeclarationLayer identity Nothing (UncheckedDeclarations members)
     members = zipWith
-      (\position -> ScopedDependentDeclaration (occurrenceAt position) scope scope)
+      (\position -> ScopedDependentDeclaration (occurrenceAt position) scope)
       [0 ..] declarations
     remainingLayers = case identity of
       Nothing -> scopeDependentDeclarationLayers parent
@@ -490,55 +513,36 @@ scopeProtectedValues scope =
   , valueIsScopeProtected value
   ]
 
--- | A source slot and its binding, retained across scheduler retries and
--- block-capture evaluation.
-data DeclarationPublication = DeclarationPublication
-  { publicationOccurrence :: DeclarationOccurrence
-  , publicationDeclaration :: DependentDeclaration Expression Expression
-  }
+-- | The one value-level scope-opening boundary. A value is openable exactly
+-- when it carries the declaration-family capability produced by @this@ (or a
+-- value-preserving projection of it). Its entries already retain their scopes.
+dependentDeclarationsForValue
+  :: InterpretedValue
+  -> Either InterpretingError DeclarationGroup
+dependentDeclarationsForValue value =
+  maybe
+    (Left (NamedAccessFailed NamedFieldMapNotInspectable))
+    (Right . dependentDeclarationFamilyDeclarations)
+    (interpretedDependentDeclarationFamily value)
 
--- | Lazily tie one owning frame's publications in exact source order.
--- Each declaration sees all strictly earlier declarations and all @let@
--- declarations anywhere in the frame, in source order, without forcing
--- schemas or implementations on publication.
-tieFrameDeclarations
-  :: Scope
-  -> [DeclarationPublication]
-  -> [(DeclarationPublication, ScopedDependentDeclaration)]
-tieFrameDeclarations base publications = tied
+openDeclarationProvider :: InterpretedValue -> Scope -> Either InterpretingError Scope
+openDeclarationProvider value scope = do
+  declarations <- dependentDeclarationsForValue value
+  pure (extendOpenedDependentDeclarations declarations scope)
+
+-- | Construct the ordinary Datra value carried by a complete declaration
+-- family. The family remains the authority and the named projection stays
+-- lazy; constructing contextual @this@ must not enumerate declarations or
+-- evaluate their capture schemas. Consumers that explicitly need a manifest
+-- can coalize the attached named view at that boundary.
+dependentDeclarationFamilyValue
+  :: DependentDeclarationFamily
+  -> Either InterpretingError InterpretedValue
+dependentDeclarationFamilyValue family =
+  case dependentDeclarationFamilyNamedView family of
+    Nothing -> Right (attach (makeAtlasMap 0 []))
+    Just view -> Right
+      (attach (withNamedMapView view (makeAtlasMap 0 [])))
   where
-    tied = go [] publications
-    go _ [] = []
-    go seenRev (pub : rest) =
-      let captured = frameLayerScopeAt base seenRev tailAt
-          entry = (pub, bindPublication captured pub)
-          tailAt = entry : go (entry : seenRev) rest
-      in tailAt
-    bindPublication captured publication = ScopedDependentDeclaration
-      (publicationOccurrence publication) captured captured
-      (sourceDependentDeclarationBinding (publicationDeclaration publication))
-
--- | Construct the frame-layer scope visible at a cursor split into strictly
--- earlier entries (reversed) and at-or-later entries (in source order).
-frameLayerScopeAt
-  :: Scope
-  -> [(DeclarationPublication, ScopedDependentDeclaration)]
-  -> [(DeclarationPublication, ScopedDependentDeclaration)]
-  -> Scope
-frameLayerScopeAt base seenRev remaining =
-  installFrameLayer base
-    ( map snd (reverse seenRev)
-      <> [ scoped
-         | (pub, scoped) <- remaining
-         , dependentDeclarationIsLet (publicationDeclaration pub)
-         ]
-    )
-
-installFrameLayer :: Scope -> [ScopedDependentDeclaration] -> Scope
-installFrameLayer base [] = base
-installFrameLayer base members = base
-  { scopeDependentDeclarationLayers =
-      dependentDeclarationLayer (UncheckedDeclarations members)
-        : scopeDependentDeclarationLayers base
-  }
+    attach = withDependentDeclarationFamily family
 

@@ -2,6 +2,7 @@
 module DatraTypes.FunctionSource
   ( FunctionSource
   , makeFunctionSource
+  , makeBlockFunctionSource
   , declarationModifierFunctionSource
   , parseNaturalFunctionSource
   , integerRangeFunctionSource
@@ -11,20 +12,24 @@ module DatraTypes.FunctionSource
   , specifyFunctionSource
   , functionSourcePresentation
   , functionSourceClosedExpression
+  , functionSourceClosedBlock
   , functionSourceHasEqualityEvidence
   ) where
 
 import DatraLanguage.AST
   ( DeclarationModifier
   , Expression (..)
+  , normalizeExpression
   )
 import DatraLanguage.ContextualRole (ContextualRole)
 import DatraTypes.ClosedExpression
+import DatraTypes.ExpressionBlock (ExpressionBlock)
 import Evaluation.DatraType (IntegerRangeKind)
 import Numeric.Natural (Natural)
 
 data FunctionSource
   = ClosedFunctionSource ClosedExpression
+  | ClosedBlockFunctionSource Bool Expression ExpressionBlock
   | DeclarationModifierFunctionSource DeclarationModifier
   | ParseNaturalFunctionSource
   | IntegerRangeFunctionSource IntegerRangeKind
@@ -36,6 +41,10 @@ data FunctionSource
 
 makeFunctionSource :: ClosedExpression -> FunctionSource
 makeFunctionSource = ClosedFunctionSource
+
+makeBlockFunctionSource :: Bool -> Expression -> ExpressionBlock -> FunctionSource
+makeBlockFunctionSource selfRecursive signature =
+  ClosedBlockFunctionSource selfRecursive (normalizeExpression signature)
 
 declarationModifierFunctionSource :: DeclarationModifier -> FunctionSource
 declarationModifierFunctionSource = DeclarationModifierFunctionSource
@@ -66,6 +75,7 @@ functionSourcePresentation source = case source of
     | null (closedExpressionCapturedDeclarations closed) ->
         Just (closedExpressionBody closed)
     | otherwise -> Nothing
+  ClosedBlockFunctionSource _ _ _ -> Nothing
   DeclarationModifierFunctionSource _ -> Nothing
   ParseNaturalFunctionSource -> Nothing
   IntegerRangeFunctionSource _ -> Nothing
@@ -83,13 +93,20 @@ functionSourceClosedExpression source = case source of
   ClosedFunctionSource closed -> Just closed
   _ -> Nothing
 
+functionSourceClosedBlock :: FunctionSource -> Maybe (Bool, Expression, ExpressionBlock)
+functionSourceClosedBlock source = case source of
+  ClosedBlockFunctionSource selfRecursive signature block ->
+    Just (selfRecursive, signature, block)
+  _ -> Nothing
+
 functionSourceHasEqualityEvidence :: FunctionSource -> Bool
 functionSourceHasEqualityEvidence source = case source of
   ClosedFunctionSource _ -> True
+  ClosedBlockFunctionSource _ _ _ -> True
   DeclarationModifierFunctionSource _ -> True
   ParseNaturalFunctionSource -> True
   IntegerRangeFunctionSource _ -> True
-  ContextualFunctionSource _ _ -> True
+  ContextualFunctionSource _ _ -> False
   UnresolvedFunctionSource _ -> False
   AppliedFunctionSource function argument ->
     functionSourceHasEqualityEvidence function && functionSourceHasEqualityEvidence argument

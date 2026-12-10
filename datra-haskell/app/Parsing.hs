@@ -16,6 +16,7 @@ import Control.Monad.Combinators.Expr
   )
 import Data.Bifunctor qualified as Bifunctor
 import Data.List.NonEmpty qualified as NonEmpty
+import Data.Maybe (fromMaybe, isJust, mapMaybe)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
@@ -38,8 +39,6 @@ import DatraLanguage.AST
       , ProviderQualifiedExpression
       , MapAccess
       , MapConcatenation
-      , MapExpansion
-      , MapSequence
       , SyntaxBoundary
       , UnresolvedApplication
       , MapSpecification
@@ -67,17 +66,16 @@ import DatraLanguage.AST
       , Coalization
       , GenericIntroductionExpression
       , FunctionTypeExpression
-      , FunctionApplication
       , IdentifierReference
       , LineBreak
       , UnresolvedSyntaxLiteral
       , Lookup
       )
   , pattern FunctionType
-  , literalIdentifierName
   , literalIdentifierExpression
   , constructDependentArgument
   )
+import DatraLanguage.Scoping (hasPrivateStaticIdentifier)
 import DatraLanguage.AST.Operator qualified as AST
 import DatraLanguage.ConcreteSyntax
   ( StructuralDelimiter (..)
@@ -90,19 +88,13 @@ import DatraLanguage.Application
   ( rawApplicationPhrase
   , unresolvedApplicationFrom
   )
-import DatraLanguage.Identifier
-  ( isPrivateIdentifier
-  , isIdentifierCharacter
-  )
-import DatraLanguage.Diagnostics
-  ( Located (Located)
-  , SourcePosition (SourcePosition)
-  , SourceSpan (SourceSpan)
-  )
+import DatraLanguage.Identifier (isIdentifierCharacter)
+import DatraLanguage.Diagnostics (Located)
 import DatraLanguage.Diagnostics.Application
   ( LiteralTemplateParseFailure
   , ParseFailure (DatraLiteralTemplateParseFailure, DatraSourceParseFailure)
   )
+import Parsing.Common (bareIdentifierToken, located)
 import StringParsing
   ( InterpolationParsers (..)
   , LiteralTemplateParsers (..)
@@ -123,19 +115,15 @@ import Text.Megaparsec
   , customFailure
   , eof
   , errorBundlePretty
-  , getOffset
   , getSourcePos
   , lookAhead
   , many
   , manyTill
   , notFollowedBy
   , runParser
-  , sourceColumn
   , sourceLine
-  , sourceName
   , satisfy
   , try
-  , unPos
   )
 import Text.Megaparsec.Char (char, eol, hspace1, space1)
 import Text.Megaparsec.Char.Lexer qualified as Lexer
@@ -167,7 +155,7 @@ parseDatraRawLocatedWithSourceName
   -> Either ParseFailure (Located Expression)
 parseDatraRawLocatedWithSourceName resourceName source =
   Bifunctor.first sourceParseFailure (runParser
-    (runReaderT locatedRawResource Nothing) resourceName (Text.pack source))
+    (runReaderT (located rawResource) Nothing) resourceName (Text.pack source))
 
 sourceParseFailure
   :: ParseErrorBundle Text SourceParserError
@@ -180,33 +168,6 @@ sourceParseFailure bundle@(ParseErrorBundle errors _) =
     ] of
     reason : _ -> DatraLiteralTemplateParseFailure reason
     [] -> DatraSourceParseFailure (errorBundlePretty bundle)
-
-locatedRawResource :: Parser (Located Expression)
-locatedRawResource = do
-  (sourceSpan, expressionValue) <- spanned rawResource
-  pure (Located sourceSpan expressionValue)
-
-
-spanned :: Parser value -> Parser (SourceSpan, value)
-spanned parser = do
-  startOffset <- getOffset
-  start <- getSourcePos
-  value <- parser
-  endOffset <- getOffset
-  end <- getSourcePos
-  pure
-    ( SourceSpan
-        (sourceName start)
-        (SourcePosition
-          (fromIntegral startOffset)
-          (fromIntegral (unPos (sourceLine start)))
-          (fromIntegral (unPos (sourceColumn start))))
-        (SourcePosition
-          (fromIntegral endOffset)
-          (fromIntegral (unPos (sourceLine end)))
-          (fromIntegral (unPos (sourceColumn end))))
-    , value
-    )
 
 rawResource :: Parser Expression
 rawResource = do
@@ -252,7 +213,7 @@ elementsUntil = do
       continue entry
 
     line entry = do
-      logicalLineBreak
+      void (some lineBreak)
       skipLeadingComments
       next <- optional expression
       case next of
@@ -272,7 +233,7 @@ skipLeadingComments = do
   case next of
     Nothing -> pure ()
     Just () -> do
-      _ <- optional logicalLineBreak
+      _ <- optional (some lineBreak)
       skipLeadingComments
 
 -- | A comment owns the rest of its line. A closing parenthesis is available
@@ -289,24 +250,14 @@ sourceComment = do
         | otherwise = empty
   void (manyTill anySingle (lookAhead (void eol <|> sameLineClose <|> eof)))
 
--- A newline is retained only while parsing map elements. Newlines after an
--- infix operator are consumed by 'continuedOperator' before this parser sees
--- them. Multiple physical lines plus indentation form one logical break.
-logicalLineBreak :: Parser ()
-logicalLineBreak = void (some (eol <* horizontalSpaceConsumer))
-
 -- Reverse specification is the outermost expression layer, so either side
 -- can contain dependent arguments, concatenation, and function applications.
 expression :: Parser Expression
-expression = expressionWith mapExpression
-
-expressionWith :: Parser Expression -> Parser Expression
-expressionWith operand = do
-  target <- maybeThenExpressionWith operand
+expression = do
+  target <- maybeThenExpression
   maybeSource <-
     optional
-      (continuedOperator AST.ReverseSpecificationOperator *>
-        expressionWith operand)
+      (continuedOperator AST.ReverseSpecificationOperator *> expression)
   pure
     (case maybeSource of
       Nothing -> target
@@ -316,38 +267,24 @@ expressionWith operand = do
 
 -- Maybe sequencing is deliberately low-precedence and right-associative so
 -- its lazy branch can contain a complete function or map expression.
-maybeThenExpressionWith :: Parser Expression -> Parser Expression
-maybeThenExpressionWith operand =
-  maybeThenExpressionFrom (arrowExpressionWith operand)
+maybeThenExpression :: Parser Expression
+maybeThenExpression = do
+  optionalValue <- arrowExpression
+  continuation <- optional
+    (continuedOperator AST.MaybeThenOperator *> maybeThenExpression)
+  pure (maybe optionalValue (MaybeThen optionalValue) continuation)
 
-maybeThenExpressionFrom :: Parser Expression -> Parser Expression
-maybeThenExpressionFrom operand = do
-  optionalValue <- operand
-  continuation <- optional $ do
-    constructor <- MaybeThen <$ continuedOperator AST.MaybeThenOperator
-    branch <- maybeThenExpressionFrom operand
-    pure (constructor, branch)
-  pure (case continuation of
-    Nothing -> optionalValue
-    Just (constructor, branch) -> constructor optionalValue branch)
-
-arrowExpressionWith :: Parser Expression -> Parser Expression
-arrowExpressionWith operand =
-  eitherExpressionWith (tightArrowExpressionWith operand)
+arrowExpression :: Parser Expression
+arrowExpression =
+  eitherExpressionWithOperator
+    (continuedOperator AST.EitherOperator)
+    (tightArrowExpressionWith mapExpression)
 
 tightArrowExpressionWith :: Parser Expression -> Parser Expression
-tightArrowExpressionWith = arrowExpressionWithLayer id
-
-arrowExpressionWithLayer
-  :: (Parser Expression -> Parser Expression)
-  -> Parser Expression
-  -> Parser Expression
-arrowExpressionWithLayer expressionLayer operand = do
-  rawInput <- expressionLayer operand
-  let signature = arrowExpressionWithLayer expressionLayer operand
-  let input = rawInput
+tightArrowExpressionWith operand = do
+  input <- operand
   output <- optional
-    (continuedOperator AST.FunctionTypeOperator *> signature)
+    (continuedOperator AST.FunctionTypeOperator *> tightArrowExpressionWith operand)
   pure (maybe input (applyAfter (applyFunctionType input)) output)
 
 -- Function type construction binds before the unresolved application
@@ -357,8 +294,6 @@ applyAfter :: (Expression -> Expression) -> Expression -> Expression
 applyAfter construct value = case value of
   UnresolvedApplication (function : arguments) ->
     UnresolvedApplication (construct function : arguments)
-  FunctionApplication function argument ->
-    FunctionApplication (applyAfter construct function) argument
   Coalization operand -> applyAfter (construct . Coalization) operand
   _ -> construct value
 
@@ -370,13 +305,7 @@ applyFunctionType input output = case input of
   UnresolvedApplication arguments@(_ : _) ->
     UnresolvedApplication
       (init arguments <> [applyFunctionType (last arguments) output])
-  FunctionApplication function argument ->
-    FunctionApplication function (applyFunctionType argument output)
   _ -> FunctionType input output
-
-eitherExpressionWith :: Parser Expression -> Parser Expression
-eitherExpressionWith = eitherExpressionWithOperator
-  (continuedOperator AST.EitherOperator)
 
 eitherExpressionWithOperator
   :: Parser Text
@@ -414,7 +343,7 @@ templateConcatenation = do
   pure (MapConcatenation first value)
   where
     templateConcatenationOperand =
-      try dollarIdentifierExpression <|> stringExpression
+      try dollarIdentifierExpression <|> sourceStringTemplateToken
     continue left = do
       remaining <- optional (try
         (infixComma *> templateConcatenationOperand >>= continue))
@@ -432,7 +361,7 @@ evaluatedDependentArgumentOrExpression =
   where
     parenthesizedOrReverse = do
       evaluated <- parenthesizedExpression
-      maybe evaluated id <$>
+      fromMaybe evaluated <$>
         optional (try (reverseSpecificationAfter evaluated))
 
 reverseSpecificationAfter :: Expression -> Parser Expression
@@ -444,10 +373,8 @@ reverseSpecificationAfter target = do
 dependentArgumentExpressionParser :: Parser Expression
 dependentArgumentExpressionParser = do
   dependentName <- dependentArgumentName
-  isOptional <-
-    maybe False (const True)
-      <$> optional (operatorToken AST.OptionalOperator)
-  guard (not (isOptional && privateDependentName dependentName))
+  isOptional <- isJust <$> optional (operatorToken AST.OptionalOperator)
+  guard (not (isOptional && hasPrivateStaticIdentifier dependentName))
   (annotation, given) <- dependentArgumentSuffix
   pure (constructDependentArgument
     dependentName isOptional annotation given)
@@ -461,13 +388,8 @@ dependentArgumentName = choice
       IdentifierExpression body <- dollarIdentifierExpression
       pure (IdentifierExpressionBody body)
   , IdentifierExpressionBody <$> parenthesizedExpression
-  , literalIdentifierExpression . SimpleIdentifierString <$> bareIdentifier
+  , literalIdentifierExpression . SimpleIdentifierString <$> bareIdentifierToken
   ]
-
-privateDependentName :: IdentifierExpression Expression -> Bool
-privateDependentName name = case literalIdentifierName name of
-  Just identifier -> isPrivateIdentifier (simpleIdentifierStringText identifier)
-  Nothing -> False
 
 dependentArgumentSuffix
   :: Parser (Maybe Expression, Maybe Expression)
@@ -559,22 +481,13 @@ rangeEndpoint = makeExprParser rangeEndpointTerm arithmeticOperatorTable
 term :: Parser Expression
 term = do
   function <- accessedTerm termAtom
-  arguments <- applicationArguments
+  arguments <- many (try (horizontalSpaceConsumer *> applicationArgument))
   pure (unresolvedApplicationFrom (function : arguments))
   where
-    applicationArguments = do
-      next <- optional (try $ do
-        horizontalSpaceConsumer
-        argument <- applicationArgument
-        pure argument)
-      case next of
-        Nothing -> pure []
-        Just argument -> (argument :) <$> applicationArguments
     -- A newline remains a block boundary; operator and syntax words cannot be
     -- arguments. Horizontal spacing is ordinary parser layout.
     applicationArgument = accessedTerm (choice
       [ evaluatedDependentArgumentOrExpression
-      , try dependentArgumentExpressionParser
       , argumentativeMap
       , lookupExpression
       , trailingApplicationSkip
@@ -608,7 +521,6 @@ termAtom =
   choice
     [ bareSkip
     , genericIntroduction
-    , literalTemplateExpression
     , evaluatedDependentArgumentOrExpression
     , lookupExpression
     , argumentativeMap
@@ -625,12 +537,9 @@ genericIntroduction = do
     ]
   name <- try dependentArgumentName <|>
     (IdentifierExpressionBody <$> sourceStringTemplateToken)
-  optionalName <- maybe False (const True)
-    <$> optional (operatorToken AST.OptionalOperator)
-  guard (not (optionalName && privateDependentName name))
-  bound <- maybe
-    AnyType
-    id
+  optionalName <- isJust <$> optional (operatorToken AST.OptionalOperator)
+  guard (not (optionalName && hasPrivateStaticIdentifier name))
+  bound <- fromMaybe AnyType
     <$> optional
       (try
         (continuedOperator AST.GenericBoundOperator *>
@@ -642,6 +551,10 @@ genericIntroduction = do
       , genericArgumentOptional = optionalName
       , genericArgumentBound = bound
       })
+
+coreOperatorSourceSymbols :: Set.Set String
+coreOperatorSourceSymbols =
+  Set.fromList (mapMaybe AST.operatorSourceSymbol [minBound .. maxBound])
 
 -- Declarative syntax is discovered only after the complete resource has been
 -- read, so the source parser must retain symbolic words that are not core
@@ -659,9 +572,7 @@ symbolicSyntaxLiteral :: Parser Expression
 symbolicSyntaxLiteral = try $ do
   notFollowedBy (char commentCharacter)
   literal <- some (satisfy isSymbolicSourceCharacter)
-  guard (all
-    ((/= Just literal) . AST.operatorSourceSymbol)
-    [minBound .. maxBound])
+  guard (Set.notMember literal coreOperatorSourceSymbols)
   pure (UnresolvedSyntaxLiteral literal)
 
 -- The skip atom and multiplication share @*@. A bare skip can participate in
@@ -693,7 +604,7 @@ rangeEndpointAtom =
   choice
     [ parenthesizedExpression
     , dollarIdentifierExpression
-    , stringExpression
+    , sourceStringTemplateToken
     , identifierReference
     ]
 
@@ -806,8 +717,6 @@ isAtlasIdentifierOperand :: Expression -> Bool
 isAtlasIdentifierOperand expressionValue = case expressionValue of
   SyntaxBoundary body -> isAtlasIdentifierOperand body
   AtlasMap {} -> True
-  MapSequence {} -> True
-  MapExpansion {} -> True
   _ -> False
 
 -- An ungrouped arrow in the final member owns the complete semicolon domain.
@@ -897,20 +806,8 @@ expressionEnd =
         <> [void (sourceOperatorToken AST.SequentialOperator), eof]
     )
 
-bareIdentifier :: Parser String
-bareIdentifier = bareIdentifierToken
-
-bareIdentifierToken :: Parser String
-bareIdentifierToken = do
-  first <- satisfy isIdentifierCharacter
-  rest <- many (satisfy isIdentifierCharacter)
-  pure (first : rest)
-
 -- | Every quoted source expression is parsed as a template. The common case
 -- with no interpolation is collapsed back to the existing string literal AST.
-stringExpression :: Parser Expression
-stringExpression = sourceStringTemplateToken
-
 sourceStringTemplateToken :: Parser Expression
 sourceStringTemplateToken = do
   openingLine <- ask

@@ -433,7 +433,7 @@ numericalSpecification
   -> Maybe (ValueSemantics, ValueSemantics)
 numericalSpecification semantics =
   case semantics of
-    DependentArgumentTypeSemantics _ underlying True _ ->
+    DependentArgumentTypeSemantics _ underlying True ->
       Just (underlying, underlying)
     AssignmentSemantics _ target source -> Just (source, target)
     SpecificationSemantics source target -> Just (source, target)
@@ -458,7 +458,7 @@ isValuedNumericalTarget semantics
     ValuedIntegerRangeSemantics _ _ -> True
     IntegerTypeSemantics -> True
     MapSemantics 0 [] -> True
-    DependentArgumentTypeSemantics _ underlying True _ ->
+    DependentArgumentTypeSemantics _ underlying True ->
       isValuedNumericalTarget underlying
     AssignmentSemantics _ target _ -> isValuedNumericalTarget target
     SpecificationSemantics _ target -> isValuedNumericalTarget target

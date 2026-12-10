@@ -22,6 +22,11 @@ import Evaluation.Error
       )
   )
 import Evaluation.Identifier (inferredIdentifierAssignmentValue)
+import Evaluation.Optional
+  ( isNothingValue
+  , justUnderlying
+  , makeOptionalPresentValue
+  )
 import Evaluation.Specification.Decision (Decision (DecisionProved))
 import Evaluation.Specification.Subfederation
   ( decideValueSubfederation
@@ -117,28 +122,37 @@ contextuallySpecifyValues source target =
   case specifyValues source target of
     Right prepared -> Right prepared
     Left original ->
-      case interpretedForm target of
-        DependentArgumentTypeForm identifier
-          | sourceHasNoIdentifier source
-          , SimpleIdentifierDependency name <-
-              evaluatedIdentifierDependency identifier -> do
-              let underlying = evaluatedIdentifierUnderlying identifier
+      case justUnderlying target of
+        Just underlying
+          | Nothing <- justUnderlying source
+          , not (isNothingValue source) -> do
               prepared <- contextuallySpecifyValues source underlying
               let given = case decideValueSubfederation source underlying of
                     DecisionProved () -> source
                     _ -> prepared
-              pure (inferredIdentifierAssignmentValue name given)
-        EitherForm _ ->
-          case
-              [ prepared
-              | alternative <- argumentAlternatives target
-              , Right prepared <-
-                  [contextuallySpecifyValues source alternative]
-              ] of
-            [prepared] -> Right prepared
-            _ -> Left (AtlasMapFederationOperationRefuted
-              AtlasMapFederationSpecificationHasNoMatchingMember)
-        _ -> Left original
+              pure (makeOptionalPresentValue given)
+        _ -> case interpretedForm target of
+          DependentArgumentTypeForm identifier
+            | sourceHasNoIdentifier source
+            , SimpleIdentifierDependency name <-
+                evaluatedIdentifierDependency identifier -> do
+                let underlying = evaluatedIdentifierUnderlying identifier
+                prepared <- contextuallySpecifyValues source underlying
+                let given = case decideValueSubfederation source underlying of
+                      DecisionProved () -> source
+                      _ -> prepared
+                pure (inferredIdentifierAssignmentValue name given)
+          EitherForm _ ->
+            case
+                [ prepared
+                | alternative <- argumentAlternatives target
+                , Right prepared <-
+                    [contextuallySpecifyValues source alternative]
+                ] of
+              [prepared] -> Right prepared
+              _ -> Left (AtlasMapFederationOperationRefuted
+                AtlasMapFederationSpecificationHasNoMatchingMember)
+          _ -> Left original
 
 sourceHasNoIdentifier :: InterpretedValue -> Bool
 sourceHasNoIdentifier source =

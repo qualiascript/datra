@@ -3,10 +3,12 @@ module DatraLanguage.ContextualDeclaration
   ( ContextualRole (..)
   , contextualSurfaceName
   , contextualPrivateName
+  , contextualRoleNames
   , contextualIdentifier
   , contextualRoleForIdentifier
   , contextualAccess
   , contextualAccessAt
+  , contextualAccessRole
   , isContextualAccessOf
   , contextualSurfaceDeclaration
   ) where
@@ -41,12 +43,20 @@ contextualAccessAt role depth = FunctionApplication
   (IdentifierReference (contextualIdentifier role))
   (EllipsisNatural depth)
 
-isContextualAccessOf :: ContextualRole -> Expression -> Bool
-isContextualAccessOf role expression = case expression of
+-- | Recognize an explicit private contextual accessor (@_this n@, @_it n@,
+-- or their empty-map depth-0 application).
+contextualAccessRole :: Expression -> Maybe (ContextualRole, Natural)
+contextualAccessRole expression = case expression of
   FunctionApplication (IdentifierReference actual) argument
-    | actual == contextualIdentifier role ->
-        argument == EllipsisNatural 0 || argument == AtlasMap []
-  _ -> False
+    | Just role <- contextualRoleForIdentifier actual -> case argument of
+        EllipsisNatural depth -> Just (role, depth)
+        AtlasMap [] -> Just (role, 0)
+        _ -> Nothing
+  _ -> Nothing
+
+isContextualAccessOf :: ContextualRole -> Expression -> Bool
+isContextualAccessOf role expression =
+  contextualAccessRole expression == Just (role, 0)
 
 -- | The surface definition installed beside its private primitive.
 -- For example, @def rule this := _this 0@ is an ordinary singleton declaration;

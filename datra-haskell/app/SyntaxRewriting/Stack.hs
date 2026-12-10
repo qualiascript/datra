@@ -25,7 +25,7 @@ runRewriteStack
   -> Expression
   -> Either failure (RewriteOutcome, [CandidateRejection])
 runRewriteStack operations initialEnvironment source =
-  fst <$> runStackM (drive (ResumeEval initialEnvironment source Nothing []) []) env 1
+  fst <$> runStackM (drive (ResumeEval initialEnvironment source Nothing) []) env 1
   where
     env = StackEnv
       { envOps = operations

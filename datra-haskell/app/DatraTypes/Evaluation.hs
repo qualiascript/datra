@@ -4,7 +4,6 @@ module DatraTypes.Evaluation
   , ResolutionStack
   , withDeclarationSeed
   , declarationOccurrenceSeed
-  , BlockExecutionResult (..)
   ) where
 
 import Data.List (find)
@@ -45,8 +44,3 @@ declarationOccurrenceSeed
   -> Maybe (Either InterpretingError InterpretedValue)
 declarationOccurrenceSeed owner =
   fmap declarationSeedValue . find ((== owner) . declarationSeedOccurrence)
-
-data BlockExecutionResult = BlockExecutionResult
-  { blockExecutionValue :: InterpretedValue
-  , blockExecutionCompletedScope :: Scope
-  }

@@ -174,6 +174,7 @@ library
         DatraLanguage.Identifier
         DatraLanguage.IdentifierExpression
         DatraLanguage.Pretty
+        DatraLanguage.Scoping
         DatraLanguage.StringTemplate
         DatraTypes
         DatraTypes.DependentTypes
@@ -526,10 +527,9 @@ library
         src/DatraCore/Atlases/Core/Folio
     default-language: GHC2021
 
-executable datra-haskell
+library datra-runtime
     import:           warnings
-    main-is:          Main.hs
-    other-modules:
+    exposed-modules:
         CanonicalParsing
         DatraTypes.Closure
         DatraTypes.Contextual
@@ -540,7 +540,9 @@ executable datra-haskell
         DatraHost
         ModuleInputs
         Evaluation.Closure
+        Evaluation.Closure.Resolver
         Evaluation.Declaration
+        Evaluation.Declaration.Branch
         Evaluation.Declaration.Projection
         Evaluation.Expression
         Evaluation.Expression.Block
@@ -550,6 +552,7 @@ executable datra-haskell
         Evaluation.Expression.Recursion
         Evaluation.Expression.StringTemplate
         Evaluation.Expression.Template
+        Evaluation.Expression.With
         Evaluation.Function
         Evaluation.Function.Generics
         Evaluation.Inverse
@@ -557,11 +560,14 @@ executable datra-haskell
         Evaluation.Identifier
         Evaluation.Scope
         Evaluation.Scope.Contextual
+        Evaluation.Scope.Frame
         Evaluation.Scope.GenericProtection
         Evaluation.Scope.DependentDeclarations
         Evaluation.Scope.Lookup
+        Evaluation.Scope.Protection
         LibraryFiles
         Parsing
+        Parsing.Common
         SyntaxRewriting
         SyntaxRewriting.Capture
         SyntaxRewriting.Types
@@ -573,10 +579,10 @@ executable datra-haskell
         SyntaxRewriting.Stack.Suspend
         SyntaxRewriting.Stack.Machine
         SyntaxRewriting.Stack.Speculate
-        Evaluation.Scope.Protection
         StringParsing
         StandardLibrary
         Runtime
+    other-modules:
         Paths_datra_haskell
     autogen-modules:
         Paths_datra_haskell
@@ -587,12 +593,23 @@ executable datra-haskell
         filepath >= 1.4 && < 1.6,
         directory >= 1.3 && < 1.4,
         megaparsec >= 9.8 && < 10,
-        optparse-applicative >= 0.18 && < 0.20,
         parser-combinators >= 1.3 && < 2,
         prettyprinter >= 1.7 && < 1.8,
         text >= 2.0 && < 2.2,
         transformers >= 0.5 && < 0.7
     hs-source-dirs:   app
+    default-language: GHC2021
+
+executable datra-haskell
+    import:           warnings
+    main-is:          Main.hs
+    build-depends:
+        base >= 4.14 && < 5,
+        datra-haskell,
+        datra-haskell:datra-runtime,
+        filepath >= 1.4 && < 1.6,
+        optparse-applicative >= 0.18 && < 0.20
+    hs-source-dirs:   app/cli
     default-language: GHC2021
 
 test-suite datra-core-test
@@ -620,150 +637,39 @@ test-suite datra-rewrite-stack-test
     import:           warnings, test-dependencies
     default-language: GHC2021
     type:             exitcode-stdio-1.0
-    hs-source-dirs:
-        test
-        app
+    hs-source-dirs:   test
     main-is:          DatraRewriteStackTests.hs
     other-modules:
-        CanonicalParsing
-        DatraTypes.Closure
-        DatraTypes.Contextual
-        DatraTypes.Evaluation
-        DatraTypes.Module
-        DatraTypes.Module.Source
-        DatraHost
-        Evaluation.Closure
-        Evaluation.Declaration
-        Evaluation.Declaration.Projection
-        Evaluation.Expression
-        Evaluation.Expression.Block
-        Evaluation.Expression.Lookup
-        Evaluation.Expression.Map
-        Evaluation.Expression.Protected
-        Evaluation.Expression.Recursion
-        Evaluation.Expression.StringTemplate
-        Evaluation.Expression.Template
-        Evaluation.Function
-        Evaluation.Function.Generics
-        Evaluation.Inverse
-        Evaluation.Module
-        Evaluation.Identifier
-        Evaluation.Scope
-        Evaluation.Scope.Contextual
-        Evaluation.Scope.GenericProtection
-        Evaluation.Scope.DependentDeclarations
-        Evaluation.Scope.Lookup
-        Evaluation.Scope.Protection
-        StringParsing
-        Parsing
-        SyntaxRewriting
-        SyntaxRewriting.Capture
-        SyntaxRewriting.Types
-        SyntaxRewriting.Candidates
-        SyntaxRewriting.Diagnostics
-        SyntaxRewriting.Stack
-        SyntaxRewriting.Stack.Monad
-        SyntaxRewriting.Stack.Container
-        SyntaxRewriting.Stack.Suspend
-        SyntaxRewriting.Stack.Machine
-        SyntaxRewriting.Stack.Speculate
+        Datra.TestSupport
     ghc-options:      -main-is DatraRewriteStackTests.main
     build-depends:
         base >= 4.14 && < 5,
         containers >= 0.6 && < 0.9,
         datra-haskell,
-        megaparsec >= 9.8 && < 10,
-        parser-combinators >= 1.3 && < 2,
-        prettyprinter >= 1.7 && < 1.8,
-        text >= 2.0 && < 2.2,
-        transformers >= 0.5 && < 0.7
+        datra-haskell:datra-runtime
 
 test-suite datra-parsing-test
     import:           warnings, test-dependencies
     default-language: GHC2021
     type:             exitcode-stdio-1.0
-    hs-source-dirs:
-        test
-        app
+    hs-source-dirs:   test
     main-is:          DatraParsingTests.hs
     other-modules:
-        CanonicalParsing
-        DatraTypes.Closure
-        DatraTypes.Contextual
-        DatraTypes.Evaluation
-        DatraTypes.Module
-        DatraTypes.Module.Source
-        Interpreting.Source
-        DatraHost
-        Evaluation.Closure
-        Evaluation.Declaration
-        Evaluation.Declaration.Projection
-        Evaluation.Expression
-        Evaluation.Expression.Block
-        Evaluation.Expression.Lookup
-        Evaluation.Expression.Map
-        Evaluation.Expression.Protected
-        Evaluation.Expression.Recursion
-        Evaluation.Expression.StringTemplate
-        Evaluation.Expression.Template
-        Evaluation.Function
-        Evaluation.Function.Generics
-        Evaluation.Inverse
-        Evaluation.Module
-        Evaluation.Identifier
-        Evaluation.Scope
-        Evaluation.Scope.Contextual
-        Evaluation.Scope.GenericProtection
-        Evaluation.Scope.DependentDeclarations
-        Evaluation.Scope.Lookup
-        Evaluation.Scope.Protection
-        StringParsing
-        StandardLibrary
-        Runtime
-        LibraryFiles
-        Parsing
-        SyntaxRewriting
-        SyntaxRewriting.Capture
-        SyntaxRewriting.Types
-        SyntaxRewriting.Candidates
-        SyntaxRewriting.Diagnostics
-        SyntaxRewriting.Stack
-        SyntaxRewriting.Stack.Monad
-        SyntaxRewriting.Stack.Container
-        SyntaxRewriting.Stack.Suspend
-        SyntaxRewriting.Stack.Machine
-        SyntaxRewriting.Stack.Speculate
-        Paths_datra_haskell
-    autogen-modules:
-        Paths_datra_haskell
+        Datra.TestSupport
     ghc-options:      -main-is DatraParsingTests.main
     build-depends:
-        filepath,
-        directory,
         base >= 4.14 && < 5,
         containers >= 0.6 && < 0.9,
         datra-haskell,
-        megaparsec >= 9.8 && < 10,
-        parser-combinators >= 1.3 && < 2,
-        prettyprinter >= 1.7 && < 1.8,
-        text >= 2.0 && < 2.2,
-        transformers >= 0.5 && < 0.7
+        datra-haskell:datra-runtime
 
 test-suite datra-interpreting-test
     import:           warnings, test-dependencies
     default-language: GHC2021
     type:             exitcode-stdio-1.0
-    hs-source-dirs:
-        test
-        app
+    hs-source-dirs:   test
     main-is:          DatraInterpretingTests.hs
     other-modules:
-        CanonicalParsing
-        DatraTypes.Closure
-        DatraTypes.Contextual
-        DatraTypes.Evaluation
-        DatraTypes.Module
-        DatraTypes.Module.Source
         Datra.Interpreter.ClosureCollectorTests
         Datra.Interpreter.DatraTypeLawTests
         Datra.Interpreter.FunctionTests
@@ -773,62 +679,15 @@ test-suite datra-interpreting-test
         Datra.Interpreter.StandardLibraryTests
         Datra.Interpreter.ValInjectivityTests
         Datra.TestSupport
-        Interpreting.Source
-        DatraHost
-        ModuleInputs
-        Evaluation.Closure
-        Evaluation.Declaration
-        Evaluation.Declaration.Projection
-        Evaluation.Expression
-        Evaluation.Expression.Block
-        Evaluation.Expression.Lookup
-        Evaluation.Expression.Map
-        Evaluation.Expression.Protected
-        Evaluation.Expression.Recursion
-        Evaluation.Expression.StringTemplate
-        Evaluation.Expression.Template
-        Evaluation.Function
-        Evaluation.Function.Generics
-        Evaluation.Inverse
-        Evaluation.Module
-        Evaluation.Identifier
-        Evaluation.Scope
-        Evaluation.Scope.Contextual
-        Evaluation.Scope.GenericProtection
-        Evaluation.Scope.DependentDeclarations
-        Evaluation.Scope.Lookup
-        LibraryFiles
-        Parsing
-        SyntaxRewriting
-        SyntaxRewriting.Capture
-        SyntaxRewriting.Types
-        SyntaxRewriting.Candidates
-        SyntaxRewriting.Diagnostics
-        SyntaxRewriting.Stack
-        SyntaxRewriting.Stack.Monad
-        SyntaxRewriting.Stack.Container
-        SyntaxRewriting.Stack.Suspend
-        SyntaxRewriting.Stack.Machine
-        SyntaxRewriting.Stack.Speculate
-        Evaluation.Scope.Protection
-        StringParsing
-        StandardLibrary
-        Runtime
-        Paths_datra_haskell
-    autogen-modules:
-        Paths_datra_haskell
     ghc-options:      -main-is DatraInterpretingTests.main
     build-depends:
-        filepath,
-        directory,
         base >= 4.14 && < 5,
         containers >= 0.6 && < 0.9,
         datra-haskell,
-        megaparsec >= 9.8 && < 10,
-        parser-combinators >= 1.3 && < 2,
-        prettyprinter >= 1.7 && < 1.8,
-        text >= 2.0 && < 2.2,
-        transformers >= 0.5 && < 0.7
+        datra-haskell:datra-runtime,
+        directory >= 1.3 && < 1.4,
+        filepath >= 1.4 && < 1.6
+
 
 test-suite datra-cli-test
     import:           warnings, test-dependencies

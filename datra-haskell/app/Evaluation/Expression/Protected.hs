@@ -12,7 +12,10 @@ import DatraTypes
 import Evaluation.Scope.GenericProtection
   ( genericOperationResultDecision )
 import Evaluation.Scope.Protection
-  ( runProtectedOperation, runProtectedOperationWithContract )
+  ( runProtected1WithContract
+  , runProtected2
+  , runProtected2WithContract
+  )
 
 contextuallySpecify
   :: InterpretedValue
@@ -46,13 +49,12 @@ checkedProtectedUnary
   -> InterpretedValue
   -> Either InterpretingError InterpretedValue
 checkedProtectedUnary protection operation value =
-  runProtectedOperationWithContract
+  runProtected1WithContract
     protection
     genericOperationResultDecision
     contextuallySpecify
-    [value] $ \actuals -> case actuals of
-      [actual] -> checkedResult (operation actual)
-      _ -> Right (neverValue, Nothing)
+    value
+    (checkedResult . operation)
 
 checkedProtectedBinary
   :: ScopeActivation
@@ -63,14 +65,13 @@ checkedProtectedBinary
   -> InterpretedValue
   -> Either InterpretingError InterpretedValue
 checkedProtectedBinary protection operation left right =
-  runProtectedOperationWithContract
+  runProtected2WithContract
     protection
     genericOperationResultDecision
     contextuallySpecify
-    [left, right] $ \actuals -> case actuals of
-      [actualLeft, actualRight] ->
-        checkedResult (operation actualLeft actualRight)
-      _ -> Right (neverValue, Nothing)
+    left
+    right
+    (\actualLeft actualRight -> checkedResult (operation actualLeft actualRight))
 
 checkedResult
   :: Either InterpretingError InterpretedValue
@@ -108,10 +109,7 @@ specifyProtectedValues protection source target =
         Nothing -> operation
     result -> result
   where
-    operation = runProtectedOperation protection [source, target] $ \actuals ->
-      case actuals of
-        [actualSource, actualTarget] -> specifyValues actualSource actualTarget
-        _ -> Right neverValue
+    operation = runProtected2 protection source target specifyValues
 
 identifierValueMismatch
   :: (InterpretedValue -> Maybe (String, InterpretedValue))

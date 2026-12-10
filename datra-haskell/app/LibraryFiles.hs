@@ -6,9 +6,10 @@ module LibraryFiles
   ) where
 
 import Control.Exception (IOException, try)
+import Parsing.Common (ensureDatraExtension)
 import Paths_datra_haskell (getDataFileName)
 import System.Directory (doesFileExist)
-import System.FilePath (takeExtension, takeFileName, (</>))
+import System.FilePath (takeFileName, (</>))
 
 standardLibraryFileName :: FilePath
 standardLibraryFileName = "std.datra"
@@ -18,7 +19,7 @@ standardLibraryFileName = "std.datra"
 -- optional modules exist.
 bundledLibrary :: FilePath -> IO (Maybe (FilePath, String))
 bundledLibrary requested = do
-  let filename = libraryFileName requested
+  let filename = ensureDatraExtension (takeFileName requested)
   path <- getDataFileName ("libs" </> filename)
   exists <- doesFileExist path
   if not exists
@@ -26,12 +27,6 @@ bundledLibrary requested = do
     else do
       loaded <- try (readFile path) :: IO (Either IOException String)
       pure ((path,) <$> either (const Nothing) Just loaded)
-  where
-    libraryFileName path =
-      let filename = takeFileName path
-      in if null (takeExtension filename)
-          then filename <> ".datra"
-          else filename
 
 -- | Require one shipped library at an explicit IO boundary. Cabal's data-file
 -- lookup keeps this independent of the current working directory.

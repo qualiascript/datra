@@ -166,6 +166,7 @@ semanticAccessSource semantics =
     FunctionSemantics {} -> ordinarySource []
     FunctionBodySemantics {} -> ordinarySource []
     ExpressionBlockSemantics {} -> ordinarySource []
+    UnresolvedExpressionBlockSemantics -> ordinarySource []
     ExpressionBlockTypeSemantics -> ordinarySource []
     DeclarationExpressionSemantics {} -> ordinarySource []
     DeclarationExpressionTypeSemantics -> ordinarySource []
@@ -218,7 +219,7 @@ semanticAccessSource semantics =
     MapSemantics _ components ->
       combineAccessSources (map semanticAccessSource components)
     SpecificationSemantics _ _ -> ordinarySource []
-    DependentArgumentTypeSemantics _ _ _ _ -> ordinarySource []
+    DependentArgumentTypeSemantics _ _ _ -> ordinarySource []
     AssignmentSemantics _ _ _ -> ordinarySource []
     DependentSumSemantics -> ordinarySource []
     CoalizationSemantics operand -> semanticAccessSource operand

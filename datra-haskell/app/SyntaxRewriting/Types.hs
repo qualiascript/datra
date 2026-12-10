@@ -2,6 +2,7 @@ module SyntaxRewriting.Types
   ( CapturePreparation (..)
   , OutcomeDeclarations (..)
   , outcomeDeclarationEffects
+  , outcomePublishedDeclarations
   , OutcomeSelection (..)
   , outcomeHasSelection
   , outcomeExactSelection
@@ -27,14 +28,16 @@ module SyntaxRewriting.Types
   , completedCaptureInputValues
   , CandidateRejectionReason (..)
   , CandidateRejectionDetails (..)
+  , candidateRejectionDetails
   , CandidateRejection (..)
   , RewriteDeclarationEffect (..)
+  , publishedDeclarationEffects
   , BlockedDeclarationPublication (..)
   , CandidateSearchPurpose (..)
   , CandidateSearch (..)
   ) where
 
-import DatraLanguage.AST (DeclarationModifier, Expression, SimpleIdentifierString)
+import DatraLanguage.AST (DeclarationModifier, Expression, IdentifierExpression)
 import DatraLanguage.Application (MatchContinuation)
 import DatraLanguage.Diagnostics (DatraError)
 import DatraLanguage.Diagnostics.Application
@@ -50,7 +53,7 @@ import Evaluation.Scope
   , evaluatedDependentDeclaration
   , extendDependentDeclarations
   )
-import Evaluation.Scope.DependentDeclarations
+import Evaluation.Scope.Frame
   ( DeclarationPublication, installBlockPublications )
 import StringInterpolation (CaptureSlot (..), DeclarativeCapture, declarativeCaptureSlot)
 import StringInterpolation.Matching (MatchedCapture (..))
@@ -214,7 +217,6 @@ data CompletedCandidateCapture = CompletedCandidateCapture
   , completedCaptureOutcome :: RewriteOutcome
   , completedCaptureTarget :: CompletedCaptureTarget
   , completedCaptureObservation :: CompletedCaptureObservation
-  , completedCaptureRejections :: [CandidateRejection]
   }
 
 completedCaptureExpected :: CompletedCandidateCapture -> Maybe InterpretedValue
@@ -242,6 +244,28 @@ data CandidateRejectionDetails = CandidateRejectionDetails
   , candidateRejectionBlockedPublication :: Maybe BlockedDeclarationPublication
   }
 
+candidateRejectionDetails
+  :: ScopedDependentDeclarationBranch
+  -> CaptureSlot
+  -> Expression
+  -> Maybe InterpretedValue
+  -> Maybe InterpretedValue
+  -> [(CaptureSlot, InterpretedValue)]
+  -> CandidateRejectionReason
+  -> CandidateRejectionDetails
+candidateRejectionDetails branch slot source expected actual inputs reason =
+  CandidateRejectionDetails
+    { candidateRejectionDeclarationBranch = branch
+    , candidateRejectionCapture = slot
+    , candidateRejectionSource = source
+    , candidateRejectionExpected = expected
+    , candidateRejectionActual = actual
+    , candidateRejectionInputs = inputs
+    , candidateRejectionReason = reason
+    , candidateRejectionCauses = []
+    , candidateRejectionBlockedPublication = Nothing
+    }
+
 data CandidateRejection = CandidateRejection
   { candidateRejectionDiagnostic
       :: DatraError CandidateRejectionDetails
@@ -250,7 +274,7 @@ data CandidateRejection = CandidateRejection
 
 data BlockedDeclarationPublication = BlockedDeclarationPublication
   { blockedPublicationBranch :: ScopedDependentDeclarationBranch
-  , blockedPublicationInputName :: SimpleIdentifierString
+  , blockedPublicationHead :: IdentifierExpression Expression
   , blockedPublicationCause :: InterpretingError
   }
 
@@ -260,6 +284,14 @@ data RewriteDeclarationEffect
   | DeclarationInvalidModifiers
       (Either [DeclarationModifier] ValuePresentation)
       (Either [DeclarationModifier] ValuePresentation)
+
+publishedDeclarationEffects :: [RewriteDeclarationEffect] -> [DeclarationPublication]
+publishedDeclarationEffects effects =
+  [publication | DeclarationPublished publication <- effects]
+
+outcomePublishedDeclarations :: RewriteOutcome -> [DeclarationPublication]
+outcomePublishedDeclarations =
+  publishedDeclarationEffects . outcomeDeclarationEffects . outcomeDeclarations
 
 data CandidateSearchPurpose
   = RewritePhrase

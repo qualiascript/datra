@@ -23,7 +23,7 @@ module Evaluation.Value.Semantics
 import DatraTypes.FunctionSource (FunctionSource, functionSourceHasEqualityEvidence)
 import DatraTypes.ExpressionBlock (ExpressionBlock)
 import DatraTypes.NativeDeclarationHook (NativeDeclarationHook)
-import DatraLanguage.AST (DeclarationModifier, DependentDeclaration, Expression, SimpleIdentifierString)
+import DatraLanguage.AST (DeclarationModifier, DependentDeclaration, Expression, IdentifierExpression)
 import BooleanType (DatraBoolean)
 import DatraOrdinal (Ordinal)
 import Evaluation.DatraType (IntegerRangeKind, PrimitiveType)
@@ -106,9 +106,15 @@ data ValueSemantics
   | BooleanSemantics DatraBoolean
   | PrimitiveTypeSemantics PrimitiveType
   | FunctionSemantics
-      ValueSemantics ValueSemantics (Maybe FunctionSource)
+      ValueSemantics
+      ValueSemantics
+      (Maybe FunctionSource)
+      (Maybe [(IdentifierExpression Expression, [DeclarationModifier], ValueSemantics)])
   | FunctionBodySemantics FunctionSource
-  | ExpressionBlockSemantics ExpressionBlock (Maybe [(SimpleIdentifierString, [DeclarationModifier], ValueSemantics)])
+  | ExpressionBlockSemantics
+      ExpressionBlock
+      (Maybe [(IdentifierExpression Expression, [DeclarationModifier], ValueSemantics)])
+  | UnresolvedExpressionBlockSemantics
   | ExpressionBlockTypeSemantics
   | DeclarationExpressionSemantics (DependentDeclaration Expression Expression)
   | DeclarationExpressionTypeSemantics
@@ -141,7 +147,6 @@ data ValueSemantics
       IdentifierDependency
       ValueSemantics
       Bool
-      Bool
   | AssignmentSemantics
       { assignmentIdentifierString :: String
       , assignmentTypeAnnotation :: ValueSemantics
@@ -160,9 +165,15 @@ data CanonicalResult
   | CanonicalBoolean DatraBoolean
   | CanonicalPrimitiveType PrimitiveType
   | CanonicalFunction
-      CanonicalResult CanonicalResult (Maybe FunctionSource)
+      CanonicalResult
+      CanonicalResult
+      (Maybe FunctionSource)
+      (Maybe [(IdentifierExpression Expression, [DeclarationModifier], CanonicalResult)])
   | CanonicalFunctionBody FunctionSource
-  | CanonicalExpressionBlock ExpressionBlock (Maybe [(SimpleIdentifierString, [DeclarationModifier], CanonicalResult)])
+  | CanonicalExpressionBlock
+      ExpressionBlock
+      (Maybe [(IdentifierExpression Expression, [DeclarationModifier], CanonicalResult)])
+  | CanonicalUnresolvedExpressionBlock
   | CanonicalExpressionBlockType
   | CanonicalDeclarationExpression (DependentDeclaration Expression Expression)
   | CanonicalDeclarationExpressionType
@@ -222,10 +233,14 @@ decideCanonicalEquality left right
 canonicalResultComparable :: CanonicalResult -> Bool
 canonicalResultComparable value = case value of
   CanonicalOptionalPresent present -> comparable present
-  CanonicalFunction domain codomain source ->
-    comparable domain && comparable codomain && maybe True functionSourceHasEqualityEvidence source
+  CanonicalFunction domain codomain source inputs ->
+    comparable domain
+      && comparable codomain
+      && maybe True functionSourceHasEqualityEvidence source
+      && maybe False (all (\(_, _, payload) -> comparable payload)) inputs
   CanonicalFunctionBody source -> functionSourceHasEqualityEvidence source
   CanonicalExpressionBlock _ inputs -> maybe False (all (\(_, _, payload) -> comparable payload)) inputs
+  CanonicalUnresolvedExpressionBlock -> False
   CanonicalNativeDependentDeclarationBranch _ _ captures ->
     all (\(_, schema, bound) -> comparable schema && comparable bound) captures
   CanonicalEither left right -> comparable left && comparable right
@@ -254,13 +269,17 @@ canonicalResult semantics =
       CanonicalOptionalPresent (recur underlying)
     BooleanSemantics flag -> CanonicalBoolean flag
     PrimitiveTypeSemantics kind -> CanonicalPrimitiveType kind
-    FunctionSemantics input output body ->
+    FunctionSemantics input output body inputs ->
       CanonicalFunction
-        (recur input) (recur output) body
+        (recur input)
+        (recur output)
+        body
+        (map (\(name, modifiers, payload) -> (name, modifiers, recur payload)) <$> inputs)
     FunctionBodySemantics source -> CanonicalFunctionBody source
     ExpressionBlockSemantics block inputs ->
       CanonicalExpressionBlock block
         (map (\(name, modifiers, payload) -> (name, modifiers, recur payload)) <$> inputs)
+    UnresolvedExpressionBlockSemantics -> CanonicalUnresolvedExpressionBlock
     ExpressionBlockTypeSemantics -> CanonicalExpressionBlockType
     DeclarationExpressionSemantics declaration -> CanonicalDeclarationExpression declaration
     DeclarationExpressionTypeSemantics -> CanonicalDeclarationExpressionType
@@ -298,7 +317,7 @@ canonicalResult semantics =
     TemplateSemantics source ->
       CanonicalTemplate (recur source)
     DependentSumSemantics -> CanonicalDependentSum
-    DependentArgumentTypeSemantics dependency underlying isTotal _ ->
+    DependentArgumentTypeSemantics dependency underlying isTotal ->
       let underlyingResult = recur underlying
       in case dependency of
         SimpleIdentifierDependency identifierString
@@ -364,8 +383,7 @@ optionalAssignment source (CanonicalEither present missing) =
             (CanonicalAssignment
               identifierString
               typeAnnotation
-              (optionalAssignmentValue
-                identifierString typeAnnotation source))
+              (optionalAssignmentValue identifierString source))
             missing)
     CanonicalAssignment identifierString typeAnnotation _
       | canonicalResultsProveEqual typeAnnotation missing ->
@@ -373,8 +391,7 @@ optionalAssignment source (CanonicalEither present missing) =
             (CanonicalAssignment
               identifierString
               typeAnnotation
-              (optionalAssignmentValue
-                identifierString typeAnnotation source))
+              (optionalAssignmentValue identifierString source))
             missing)
     _ -> Nothing
 optionalAssignment _ _ = Nothing
@@ -383,8 +400,7 @@ optionalAssignmentValue
   :: String
   -> CanonicalResult
   -> CanonicalResult
-  -> CanonicalResult
-optionalAssignmentValue identifierString _typeAnnotation source =
+optionalAssignmentValue identifierString source =
   case source of
     CanonicalAssignment sourceString _ givenValue
       | sourceString == identifierString -> givenValue

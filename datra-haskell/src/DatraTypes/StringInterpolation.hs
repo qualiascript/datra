@@ -19,18 +19,16 @@ module StringInterpolation
   , literalExpressionPattern
   , captureDescriptor
   , declarationCaptureNames
-  , declarationLiterals
   ) where
 import DatraLanguage.DependentDeclaration
   ( DependentDeclarationBranch
-  , dependentDeclaration
   , dependentDeclarationBranchHead
   , dependentDeclarationBranchOrdinal
   , dependentDeclarationBranchSimpleIdentifier
   , dependentDeclarationBranchTemplate
   , identifierExpressionBranches
   )
-import Data.List (nub)
+import DatraLanguage.Scoping (declarationCaptureNames)
 import Data.List.NonEmpty qualified as NonEmpty
 import DatraLanguage.AST
 import Numeric.Natural (Natural)
@@ -175,27 +173,3 @@ captureDescriptor (DependentArgument nameExpression (Just annotation))
   | Just name <- literalIdentifierName nameExpression =
       DependentSlot (Just name) annotation
 captureDescriptor value = DependentSlot Nothing value
-
-declarationCaptureNames :: IdentifierExpression Expression -> [SimpleIdentifierString]
-declarationCaptureNames headExpression = nub
-  [ identifier
-  | template <- identifierExpressionBranches headExpression
-  , StringTemplateInterpolation value <- NonEmpty.toList template
-  , Just identifier <- [dependentSlotName (captureDescriptor value)]
-  ]
-
--- Literal alternatives of a named type can be spelled as keywords in an AST
--- pattern, while ordinary application keeps their $identifier value spelling.
-declarationLiterals :: [Expression] -> String -> [String]
-declarationLiterals declarations typeName = concatMap declaration declarations
-  where
-    declaration dependent
-      | Just semantic <- dependentDeclaration dependent
-      , Just (SimpleIdentifierString name) <-
-          literalIdentifierName (dependentDeclarationHead semantic)
-      , name == typeName = literals
-          (dependentDeclarationImplementation semantic)
-    declaration _ = []
-    literals (AsciiStringLiteral text) = [text]
-    literals (EitherType a b) = literals a <> literals b
-    literals _ = []

@@ -98,7 +98,7 @@ dependentArgumentTypeValue identifierStringFor underlying =
   makeDependentArgumentTypeValue
     (HostIdentifierNames identifierStringFor)
     (makeAsciiString (identifierStringFor (interpretedSemanticResult underlying)))
-    False underlying
+    underlying
 
 -- | A source name retains the current projection and the rule that computes
 -- names for narrower witnesses. A closed expression can identify the rule.
@@ -109,14 +109,14 @@ dependentArgumentTemplateTypeValue
   -> InterpretedValue
   -> InterpretedValue
 dependentArgumentTemplateTypeValue identity names nameFamily =
-  makeDependentArgumentTypeValue (SourceIdentifierNames identity nameFamily) names True
+  makeDependentArgumentTypeValue (SourceIdentifierNames identity nameFamily) names
 
 identifierTemplateTypeValue
   :: InterpretedValue
   -> InterpretedValue
   -> InterpretedValue
 identifierTemplateTypeValue names =
-  makeDependentArgumentTypeValue (FixedIdentifierNames names) names True
+  makeDependentArgumentTypeValue (FixedIdentifierNames names) names
 
 identifierNameFederationFor
   :: EvaluatedDependentArgumentType
@@ -154,13 +154,10 @@ identifierValueAtUnderlying
   -> Maybe InterpretedValue
 identifierValueAtUnderlying family underlying = do
   identifier <- evaluatedIdentifierType family
-  isCanonical <- case interpretedSemantics family of
-    DependentArgumentTypeSemantics _ _ _ canonical -> Just canonical
-    _ -> Nothing
   identifierStringValue <- either (const Nothing) Just
     (identifierNameFederationFor identifier underlying)
   pure (makeDependentArgumentTypeValue
-    (evaluatedIdentifierNameRule identifier) identifierStringValue isCanonical underlying)
+    (evaluatedIdentifierNameRule identifier) identifierStringValue underlying)
 
 simpleIdentifierTypeValue
   :: String
@@ -170,7 +167,6 @@ simpleIdentifierTypeValue identifierString underlying =
   makeDependentArgumentTypeValue
     (LiteralIdentifierName identifierString)
     (makeAsciiString identifierString)
-    True
     underlying
 
 -- | An inferred assignment may bind a non-total value such as a type.  Its
@@ -189,16 +185,14 @@ inferredIdentifierAssignmentValue identifierString underlying =
     (makeDependentArgumentTypeValue
       (LiteralIdentifierName identifierString)
       (makeAsciiString identifierString)
-      True
       underlying)
 
 makeDependentArgumentTypeValue
   :: IdentifierNameRule
   -> InterpretedValue
-  -> Bool
   -> InterpretedValue
   -> InterpretedValue
-makeDependentArgumentTypeValue nameRule identifierStringValue isCanonical underlying = value
+makeDependentArgumentTypeValue nameRule identifierStringValue underlying = value
   where
     evaluated = EvaluatedDependentArgumentType nameRule identifierStringValue underlying
     isTotal = interpretedValueHasTotalMap underlying && interpretedValueHasTotalMap identifierStringValue
@@ -216,7 +210,6 @@ makeDependentArgumentTypeValue nameRule identifierStringValue isCanonical underl
         dependency
         (interpretedSemantics underlying)
         isTotal
-        isCanonical
     valueMap =
       InterpretedMap
         2

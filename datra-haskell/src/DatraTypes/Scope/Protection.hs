@@ -7,5 +7,4 @@ module DatraTypes.Scope.Protection
 data ScopeHandoffDecision
   = PreserveScopeProtection
   | TransferScopeProtection
-  | RejectScopeProtection
   deriving (Eq, Show)

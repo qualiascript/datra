@@ -12,7 +12,6 @@ module DatraLanguage.Diagnostics.Locales.English
   , localizeInterpretingError
   , localizeSuperEllipsisRangeError
   , localizeSuperEllipsisRangeConcatError
-  , englishOrdinal
   ) where
 
 import Data.List (intercalate)
@@ -195,7 +194,6 @@ localizeCandidateRejectionReport report = LocalizedMessage
 candidateRejectionReasonText :: CandidateRejectionReason -> String
 candidateRejectionReasonText reason = case reason of
   TypedHoleMismatch -> "captured result is outside the required hole type"
-  GenericBoundMismatch -> "inferred generic input violates its bound"
   RequiredChildExhausted -> "required child expression has no applicable result"
 
 localizeAccessError :: AccessError -> LocalizedMessage
@@ -321,10 +319,6 @@ localizeInterpretingError reason =
       LocalizedMessage
         "concatenation does not change the meaning of this expression"
         ["use ; between operands or remove the trailing comma"]
-    RedundantAssignment ->
-      LocalizedMessage
-        "inferred assignment is redundant for a total value"
-        ["use : instead of :="]
     AccessRejected rejection -> localizeAccessError rejection
     GivenValueOutsideTypeAnnotation expected given ->
       LocalizedMessage
@@ -398,9 +392,6 @@ localizeInterpretingError reason =
 localizeFunctionFailure :: FunctionFailure -> LocalizedMessage
 localizeFunctionFailure failure =
   case failure of
-    MissingNativeArgument name ->
-      LocalizedMessage "native function did not receive a required argument"
-        ["argument: " <> name]
     AmbiguousFunctionSumApplication ->
       LocalizedMessage "function sum application is ambiguous" []
     AmbiguousFunctionArgumentBindings ->

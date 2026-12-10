@@ -3,7 +3,6 @@
 module Evaluation.Declaration.Projection
   ( DeclarationProjections (..)
   , declarationFamily
-  , sourceDeclarationProjections
   , dependentDeclarationProjections
   ) where
 

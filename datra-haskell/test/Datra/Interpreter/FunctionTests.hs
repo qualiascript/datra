@@ -55,13 +55,13 @@ functionTests =
     , testGroup "application"
         [ programCase "it observes the complete given map"
             (unlines
-              [ "sum := (Nat; Nat -> Nat do yield it[0] + it[1])"
+              [ "sum := (Nat; Nat -> Nat begin yield it[0] + it[1])"
               , "yield sum (1; 2) = 3"
               ])
             "true"
         , programCase "sequenced Int annotations remain individual slots"
             (unlines
-              [ "sum := ((Int; Int) -> Int do yield it[0] + it[1])"
+              [ "sum := ((Int; Int) -> Int begin yield it[0] + it[1])"
               , "yield sum ((2 ~> Int); (5 ~> Int)) = 7"
               ])
             "true"
@@ -71,45 +71,45 @@ functionTests =
             (SourceEvaluationFailure RedundantConcatenation)
         , programCase "it observes defaults after skipped-argument overloading"
             (unlines
-              [ "my_pow := ({base? : Nat := 2; exponent? : Nat} -> Nat do yield it.base ^ it.exponent)"
+              [ "my_pow := ({base? : Nat := 2; exponent? : Nat} -> Nat begin yield it.base ^ it.exponent)"
               , "yield my_pow (*; 3) = 8"
               ])
             "true"
         , programCase "explicit unordered parameters"
-            "f := ({a?:Int;b?:Int} -> Int do yield a+b)\nyield f (b:5;6)"
+            "f := ({a?:Int;b?:Int} -> Int begin yield a+b)\nyield f (b:5;6)"
             "11"
         , programCase "standalone function body remains callable"
-            "f := (do yield 3)\nyield f ()"
+            "f := (begin yield 3)\nyield f ()"
             "3"
         , genericOverlapCase "generic identifiers cannot repeat in one domain"
             (unlines
-              [ "f := ({a? : &T; b? : ^T?} -> T do yield a)"
+              [ "f := ({a? : &T; b? : ^T?} -> T begin yield a)"
               , "yield f"
               ])
             "T"
         , programFailureCase "generic bounds cannot refer to later binders"
             (unlines
-              [ "f := ({a? : &T :: U; b? : &U} -> Any do yield a)"
+              [ "f := ({a? : &T :: U; b? : &U} -> Any begin yield a)"
               , "yield f"
               ])
             (SourceEvaluationFailure
               (ForwardGenericBoundReference "T" "U"))
         , programFailureCase "generic bounds cannot refer to themselves"
             (unlines
-              [ "f := ({a? : &T :: T} -> Any do yield a)"
+              [ "f := ({a? : &T :: T} -> Any begin yield a)"
               , "yield f"
               ])
             (SourceEvaluationFailure
               (ForwardGenericBoundReference "T" "T"))
         , programCase "generic bounds may refer to earlier binders"
             (unlines
-              [ "f := ({a? : &T; b? : &U :: T} -> Any do yield a)"
+              [ "f := ({a? : &T; b? : &U :: T} -> Any begin yield a)"
               , "yield ()"
               ])
             "()"
         , programCase "a generic introduction is owned by an inferred function"
             (unlines
-              [ "identity := ({value? : &T? :: Any} do yield value)"
+              [ "identity := ({value? : &T? :: Any} begin yield value)"
               , "yield identity (Nat; 5)"
               ])
             "5"
@@ -125,224 +125,224 @@ functionTests =
             "true"
         , genericOverlapCase "generic names cannot overlap domain names"
             (unlines
-              [ "f := ({T? : Any; marker? : &T} -> Any do yield marker)"
+              [ "f := ({T? : Any; marker? : &T} -> Any begin yield marker)"
               , "yield f"
               ])
             "T"
         , genericOverlapCase "optional generic names overlap required codomain names"
             (unlines
-              [ "f := ({marker? : &T?} -> (T : Any) do yield marker)"
+              [ "f := ({marker? : &T?} -> (T : Any) begin yield marker)"
               , "yield f"
               ])
             "T"
         , genericOverlapCase "generic collisions inspect specification targets"
             (unlines
-              [ "f := ({marker? : &T; ((value : Nat := 1) ~> (T : Nat))} -> Any do yield marker)"
+              [ "f := ({marker? : &T; ((value : Nat := 1) ~> (T : Nat))} -> Any begin yield marker)"
               , "yield f"
               ])
             "T"
         , genericOverlapCase
             "generic collisions inspect reverse specification targets"
             (unlines
-              [ "f := ({marker? : &T; ((T : Nat) <~ (value : Nat := 1))} -> Any do yield marker)"
+              [ "f := ({marker? : &T; ((T : Nat) <~ (value : Nat := 1))} -> Any begin yield marker)"
               , "yield f"
               ])
             "T"
         , programCase
             "subfederation operands do not introduce function-scope names"
             (unlines
-              [ "f := ({marker? : &T; ((T : Nat) of (value : Nat))} -> Any do yield marker)"
+              [ "f := ({marker? : &T; ((T : Nat) of (value : Nat))} -> Any begin yield marker)"
               , "yield ()"
               ])
             "()"
         , genericOverlapCase "generic names test every dependent-name fibre"
             (unlines
-              [ "f := ({marker? : &n5; $\"n%(it)\"? : Nat} -> Any do yield marker)"
+              [ "f := ({marker? : &n5; $\"n%(it)\"? : Nat} -> Any begin yield marker)"
               , "yield f"
               ])
             "n5"
         , programCase
             "nested function names are outside an outer generic collision scope"
             (unlines
-              [ "f := ({marker? : &T; inner? : ({T? : Any} -> Any)} -> Any do yield marker)"
+              [ "f := ({marker? : &T; inner? : ({T? : Any} -> Any)} -> Any begin yield marker)"
               , "yield ()"
               ])
             "()"
         , programCase "required public product accepts a named witness"
             (unlines
-              [ "identity := ({marker? : &T; value? : T} -> T do yield value)"
+              [ "identity := ({marker? : &T; value? : T} -> T begin yield value)"
               , "yield identity {T : Nat; marker : 3; value : 5}"
               ])
             "5"
         , programFailureCase "required public product rejects a positional witness"
             (unlines
-              [ "identity := ({marker? : &T; value? : T} -> T do yield value)"
+              [ "identity := ({marker? : &T; value? : T} -> T begin yield value)"
               , "yield identity (Nat; 3; 5)"
               ])
             (SourceEvaluationFailure
               (FunctionEvaluationFailed NoApplicableFunctionAlternative))
         , programCase "optional-name public product accepts a positional witness"
             (unlines
-              [ "identity := ({marker? : &T?; value? : T} -> T do yield value)"
+              [ "identity := ({marker? : &T?; value? : T} -> T begin yield value)"
               , "yield identity (Nat; 3; 5)"
               ])
             "5"
         , programCase "optional-name public product accepts a named witness"
             (unlines
-              [ "identity := ({marker? : &T?; value? : T} -> T do yield value)"
+              [ "identity := ({marker? : &T?; value? : T} -> T begin yield value)"
               , "yield identity {T : Nat; marker : 3; value : 5}"
               ])
             "5"
         , programCase "private product is inferred from consistent arguments"
             (unlines
-              [ "genericPrivate := ({marker? : &_T; value? : _T} -> _T do yield value)"
+              [ "genericPrivate := ({marker? : &_T; value? : _T} -> _T begin yield value)"
               , "yield genericPrivate {marker : 3; value : 5}"
               ])
             "5"
         , programCase "private product is inserted into the body prefix"
             (unlines
-              [ "genericPrefix := ({marker? : &_T; value? : _T} -> Any do yield it[0])"
+              [ "genericPrefix := ({marker? : &_T; value? : _T} -> Any begin yield it[0])"
               , "yield genericPrefix {marker : 3; value : 5}"
               ])
             "_T : 3 | 5"
         , programCase "unrelated arguments do not widen private inference"
             (unlines
-              [ "genericEvidence := ({marker? : &_T; unrelated? : Any} -> Any do yield it[0])"
+              [ "genericEvidence := ({marker? : &_T; unrelated? : Any} -> Any begin yield it[0])"
               , "yield genericEvidence {marker : 3; unrelated : 5}"
               ])
             "_T : 3"
         , programCase "private product remains positional in an ordered map"
             (unlines
-              [ "orderedGeneric := ((marker : &_T; value : _T) -> _T do yield value)"
+              [ "orderedGeneric := ((marker : &_T; value : _T) -> _T begin yield value)"
               , "yield orderedGeneric (Nat; marker : 3; value : 5)"
               ])
             "5"
         , programCase "required public sum accepts a named witness"
             (unlines
-              [ "identity := ({marker? : ^T; value? : T} -> Any do yield 5)"
+              [ "identity := ({marker? : ^T; value? : T} -> Any begin yield 5)"
               , "yield identity {T : Nat; marker : 3; value : 5}"
               ])
             "5"
         , programFailureCase "required public sum rejects a positional witness"
             (unlines
-              [ "identity := ({marker? : ^T; value? : T} -> T do yield value)"
+              [ "identity := ({marker? : ^T; value? : T} -> T begin yield value)"
               , "yield identity (Nat; 3; 5)"
               ])
             (SourceEvaluationFailure
               (FunctionEvaluationFailed NoApplicableFunctionAlternative))
         , programCase "optional-name public sum accepts a positional witness"
             (unlines
-              [ "identity := ({marker? : ^T?; value? : T} -> Any do yield 5)"
+              [ "identity := ({marker? : ^T?; value? : T} -> Any begin yield 5)"
               , "yield identity (Nat; 3; 5)"
               ])
             "5"
         , programCase "optional-name public sum accepts a named witness"
             (unlines
-              [ "identity := ({marker? : ^T?; value? : T} -> Any do yield 5)"
+              [ "identity := ({marker? : ^T?; value? : T} -> Any begin yield 5)"
               , "yield identity {T : Nat; marker : 3; value : 5}"
               ])
             "5"
         , programCase "private sum is inferred from consistent arguments"
             (unlines
-              [ "genericPrivate := ({marker? : ^_T; value? : _T} -> Any do yield 5)"
+              [ "genericPrivate := ({marker? : ^_T; value? : _T} -> Any begin yield 5)"
               , "yield genericPrivate {marker : 3; value : 5}"
               ])
             "5"
         , programCase "private sum is protected in the body prefix"
             (unlines
-              [ "genericPrefix := ({marker? : ^_T; value? : _T} -> Never do yield it[0])"
+              [ "genericPrefix := ({marker? : ^_T; value? : _T} -> Never begin yield it[0])"
               , "yield genericPrefix {marker : 3; value : 5}"
               ])
             "Never"
         , programCase "private sum matching remains positional in an ordered map"
             (unlines
-              [ "orderedGeneric := ((marker : ^_T; value : _T) -> Any do yield 5)"
+              [ "orderedGeneric := ((marker : ^_T; value : _T) -> Any begin yield 5)"
               , "yield orderedGeneric (Nat; marker : 3; value : 5)"
               ])
             "5"
         , programFailureCase
             "private sum remains unavailable to the codomain"
             (unlines
-              [ "orderedGeneric := ((marker : ^_T; value : _T) -> _T do yield value)"
+              [ "orderedGeneric := ((marker : ^_T; value : _T) -> _T begin yield value)"
               , "yield orderedGeneric (Nat; marker : 3; value : 5)"
               ])
             (SourceEvaluationFailure (UnknownIdentifier "_T"))
         , programCase "mixed generic matching respects telescope order"
             (unlines
-              [ "mixed := ((a : ^S; b : &T; c : ^U; value : U) -> Any do yield 5)"
+              [ "mixed := ((a : ^S; b : &T; c : ^U; value : U) -> Any begin yield 5)"
               , "yield mixed (Nat; Nat; Nat; a : 1; b : 3; c : 5; value : 5)"
               ])
             "5"
         , programCase "body-protected generic evidence becomes Never at return"
             (unlines
-              [ "identity := ({marker? : ^T; value? : T} -> Never do yield value)"
+              [ "identity := ({marker? : ^T; value? : T} -> Never begin yield value)"
               , "yield identity {T : Nat; marker : 3; value : 5}"
               ])
             "Never"
         , programCase "a closure cannot retain an expired generic activation"
             (unlines
-              [ "capture := ({marker? : ^T; value? : T} -> Never do"
-              , "  yield (Any -> Any do yield value)"
+              [ "capture := ({marker? : ^T; value? : T} -> Never begin"
+              , "  yield (Any -> Any begin yield value)"
               , ")"
               , "yield capture {T : Nat; marker : 3; value : 5}"
               ])
             "Never"
         , programCase "scope-protected generic composes with specification"
             (unlines
-              [ "identity := ({marker? : ^T; value? : T} -> Never do yield value)"
+              [ "identity := ({marker? : ^T; value? : T} -> Never begin yield value)"
               , "yield (identity ~> ({marker? : ^T; value? : T} -> Never)) {T : Nat; marker : 3; value : 5}"
               ])
             "Never"
         , programCase "scope-protected generic composes with reverse specification"
             (unlines
-              [ "identity := ({marker? : ^T; value? : T} -> Never do yield value)"
+              [ "identity := ({marker? : ^T; value? : T} -> Never begin yield value)"
               , "yield (({marker? : ^T; value? : T} -> Never) <~ identity) {T : Nat; marker : 3; value : 5}"
               ])
             "Never"
         , programCase "scope-protected generic composes with of"
             (unlines
-              [ "identity := ({marker? : ^T; value? : T} -> Never do yield value)"
+              [ "identity := ({marker? : ^T; value? : T} -> Never begin yield value)"
               , "yield identity of ({marker? : ^T; value? : T} -> Never)"
               ])
             "true"
         , programCase "string rendering eliminates generic protection"
             (unlines
-              [ "render := ({marker? : ^T; value? : T} -> Str do yield \"%(value)\")"
+              [ "render := ({marker? : ^T; value? : T} -> Str begin yield \"%(value)\")"
               , "yield render {T : Nat; marker : 3; value : 5}"
               ])
             "\"5\""
         , programCase "equality eliminates generic protection to Bool"
             (unlines
-              [ "compare := ({marker? : ^T; value? : T} -> Bool do yield value = value)"
+              [ "compare := ({marker? : ^T; value? : T} -> Bool begin yield value = value)"
               , "yield compare {T : Nat; marker : 3; value : 5}"
               ])
             "true"
         , programCase "arithmetic eliminates generic protection to Nat"
             (unlines
-              [ "increment := ({marker? : ^T :: Nat; value? : T} -> Nat do yield value + 1)"
+              [ "increment := ({marker? : ^T :: Nat; value? : T} -> Nat begin yield value + 1)"
               , "yield increment {T : Nat; marker : 3; value : 5}"
               ])
             "6"
         , programCase "a protected callable eliminates through its Str codomain"
             (unlines
-              [ "eliminate := ({marker? : ^T; value? : T} -> Str do"
-              , "  render := (T -> Str do yield \"%(it)\")"
+              [ "eliminate := ({marker? : ^T; value? : T} -> Str begin"
+              , "  render := (T -> Str begin yield \"%(it)\")"
               , "yield render value)"
               , "yield eliminate {T : Nat; marker : 3; value : 5}"
               ])
             "\"5\""
         , programCase "a closed ordered-map codomain eliminates recursively"
             (unlines
-              [ "eliminate := ({marker? : ^T; value? : T} -> (Str; Bool) do"
-              , "  pair := (T -> (Str; Bool) do yield (\"%(it)\"; it = it))"
+              [ "eliminate := ({marker? : ^T; value? : T} -> (Str; Bool) begin"
+              , "  pair := (T -> (Str; Bool) begin yield (\"%(it)\"; it = it))"
               , "yield pair value)"
               , "yield eliminate {T : Nat; marker : 3; value : 5}"
               ])
             "(\"5\"; true)"
         , programCase "a closed argumentative-map codomain eliminates recursively"
             (unlines
-              [ "eliminate := ({marker? : ^T; value? : T} -> {text? : Str; valid? : Bool} do"
-              , "  pair := (T -> {text? : Str; valid? : Bool} do"
+              [ "eliminate := ({marker? : ^T; value? : T} -> {text? : Str; valid? : Bool} begin"
+              , "  pair := (T -> {text? : Str; valid? : Bool} begin"
               , "    yield {text : \"%(it)\"; valid : (it = it)})"
               , "yield pair value)"
               , "yield eliminate {T : Nat; marker : 3; value : 5}"
@@ -350,51 +350,51 @@ functionTests =
             "(text : \"5\"; valid : true) | (valid : true; text : \"5\")"
         , programCase "of eliminates generic protection to Bool"
             (unlines
-              [ "inspect := ({marker? : ^T; value? : T} -> Bool do yield value of Nat)"
+              [ "inspect := ({marker? : ^T; value? : T} -> Bool begin yield value of Nat)"
               , "yield inspect {T : Nat; marker : 3; value : 5}"
               ])
             "true"
         , programCase "optional-name sums eliminate through a public result"
             (unlines
-              [ "render := ({marker? : ^T?; value? : T} -> Str do yield \"%(value)\")"
+              [ "render := ({marker? : ^T?; value? : T} -> Str begin yield \"%(value)\")"
               , "yield render (Nat; 3; 5)"
               ])
             "\"5\""
         , programCase "forward-specified eliminators retain their checked codomain"
             (unlines
-              [ "eliminate := ({marker? : ^T; value? : T} -> Str do"
-              , "  render := (T -> Str do yield \"%(it)\")"
+              [ "eliminate := ({marker? : ^T; value? : T} -> Str begin"
+              , "  render := (T -> Str begin yield \"%(it)\")"
               , "yield (render ~> (T -> Str)) value)"
               , "yield eliminate {T : Nat; marker : 3; value : 5}"
               ])
             "\"5\""
         , programCase "reverse-specified eliminators retain their checked codomain"
             (unlines
-              [ "eliminate := ({marker? : ^T; value? : T} -> Str do"
-              , "  render := (T -> Str do yield \"%(it)\")"
+              [ "eliminate := ({marker? : ^T; value? : T} -> Str begin"
+              , "  render := (T -> Str begin yield \"%(it)\")"
               , "yield ((T -> Str) <~ render) value)"
               , "yield eliminate {T : Nat; marker : 3; value : 5}"
               ])
             "\"5\""
         , programCase "Any cannot launder a protected generic result"
             (unlines
-              [ "escape := ({marker? : ^T; value? : T} -> Never do"
-              , "  identity := (T -> Any do yield it)"
+              [ "escape := ({marker? : ^T; value? : T} -> Never begin"
+              , "  identity := (T -> Any begin yield it)"
               , "yield identity value)"
               , "yield escape {T : Nat; marker : 3; value : 5}"
               ])
             "Never"
         , programCase "an identity codomain cannot eliminate generic protection"
             (unlines
-              [ "escape := ({marker? : ^T; value? : T} -> Never do"
-              , "  identity := (T -> T do yield it)"
+              [ "escape := ({marker? : ^T; value? : T} -> Never begin"
+              , "  identity := (T -> T begin yield it)"
               , "yield identity value)"
               , "yield escape {T : Nat; marker : 3; value : 5}"
               ])
             "Never"
         , programCase "untyped map construction does not eliminate protection"
             (unlines
-              [ "escape := ({marker? : ^T; value? : T} -> Never do"
+              [ "escape := ({marker? : ^T; value? : T} -> Never begin"
               , "  yield (\"public\"; value)"
               , ")"
               , "yield escape {T : Nat; marker : 3; value : 5}"
@@ -403,72 +403,66 @@ functionTests =
         , programFailureCase
             "a mixed telescope does not expose its final sum to the codomain"
             (unlines
-              [ "mixed := ((a : ^S; b : &T; c : ^U; value : U) -> U do yield value)"
+              [ "mixed := ((a : ^S; b : &T; c : ^U; value : U) -> U begin yield value)"
               , "yield mixed (Nat; Nat; Nat; a : 1; b : 3; c : 5; value : 5)"
               ])
             (SourceEvaluationFailure (UnknownIdentifier "U"))
         , programFailureCase "sum generic is unavailable in the codomain"
             (unlines
-              [ "identity := ({marker? : ^T; value? : T} -> T do yield value)"
+              [ "identity := ({marker? : ^T; value? : T} -> T begin yield value)"
               , "yield identity {T : Nat; marker : 3; value : 5}"
               ])
             (SourceEvaluationFailure (UnknownIdentifier "T"))
         , programCase "independent product remains available in the codomain"
             (unlines
-              [ "identity := ({sumMarker? : ^T; productMarker? : &U} -> U do yield productMarker)"
+              [ "identity := ({sumMarker? : ^T; productMarker? : &U} -> U begin yield productMarker)"
               , "yield identity {T : Str; U : Nat; sumMarker : \"x\"; productMarker : 3}"
               ])
             "3"
         , programFailureCase
             "product depending on a protected sum is unavailable in the codomain"
             (unlines
-              [ "identity := ({sumMarker? : ^T; productMarker? : &U :: T} -> U do yield productMarker)"
+              [ "identity := ({sumMarker? : ^T; productMarker? : &U :: T} -> U begin yield productMarker)"
               , "yield identity {T : Any; U : Nat; sumMarker : 3; productMarker : 3}"
               ])
             (SourceEvaluationFailure (UnknownIdentifier "U"))
         , programCase "variadic Args contributes private generic evidence"
             (unlines
-              [ "genericArgs := ({Args (&_T :: Nat),} -> Any do yield it[0])"
+              [ "genericArgs := ({Args (&_T :: Nat),} -> Any begin yield it[0])"
               , "yield genericArgs (3; 5)"
               ])
             "_T : 3 | 5"
         , programCase "optional name accepts an unnamed value"
-            "f := ({x?:Int} -> Int do yield x)\nyield f 2"
+            "f := ({x?:Int} -> Int begin yield x)\nyield f 2"
             "2"
         , programCase "optional name accepts a named value"
-            "f := ({x?:Int} -> Int do yield x)\nyield f (x:2)"
+            "f := ({x?:Int} -> Int begin yield x)\nyield f (x:2)"
             "2"
         , programCase "optional value retains a required name"
-            "f := ({x:Maybe Int} -> Maybe Int do yield x)\nyield f (x:nothing)"
+            "f := ({x:Maybe Int} -> Maybe Int begin yield x)\nyield f (x:nothing)"
             "nothing"
         , programCase "higher-order parameter"
             (unlines
-              [ "apply := (((Int -> Int), Int) -> Int do yield it[0] it[1])"
-              , "increment := ({n?:Int} -> Int do yield n+1)"
+              [ "apply := (((Int -> Int), Int) -> Int begin yield it[0] it[1])"
+              , "increment := ({n?:Int} -> Int begin yield n+1)"
               , "yield apply (increment,4)"
-              ])
-            "5"
-        , programCase "inferred Any accepts a canonical argument value"
-            (unlines
-              [ "identity := ({value?:Any} do yield value)"
-              , "yield identity 5"
               ])
             "5"
         , programCase "Any accepts a canonical function argument value"
             (unlines
-              [ "identity := ({value?:Any} -> Any do yield value)"
+              [ "identity := ({value?:Any} -> Any begin yield value)"
               , "yield (identity (Nat -> Nat)) of (Nat -> Nat)"
               ])
             "true"
         , programCase "function sum selects the numerical alternative"
             (unlines
-              [ "f := (({x?:Nat} -> Int do yield x+1) | ({x?:Str} -> Str do yield x))"
+              [ "f := (({x?:Nat} -> Int begin yield x+1) | ({x?:Str} -> Str begin yield x))"
               , "yield f 4"
               ])
             "5"
         , programCase "function sum selects the string alternative"
             (unlines
-              [ "f := (({x?:Nat} -> Int do yield x+1) | ({x?:Str} -> Str do yield x))"
+              [ "f := (({x?:Nat} -> Int begin yield x+1) | ({x?:Str} -> Str begin yield x))"
               , "yield f \"ok\""
               ])
             "$ok"
@@ -476,57 +470,57 @@ functionTests =
     , testGroup "identifier-preserving input maps"
         [ programCase "optional names survive positional calls"
             (unlines
-              [ "f := {abc? : Nat; xyz? : Nat} -> Bool do"
+              [ "f := {abc? : Nat; xyz? : Nat} -> Bool begin"
               , "  yield it.abc = abc and it.xyz = xyz"
               , "yield (f(3; 4); f(xyz : 4, abc : 3))"
               ]) "(true; true)"
         , programCase "mixed slots preserve their written positions"
             (unlines
-              [ "f := (abc? : Nat; Nat; xyz? : Nat) -> Bool do"
+              [ "f := (abc? : Nat; Nat; xyz? : Nat) -> Bool begin"
               , "  yield it[0][0] = $abc and it[0][1] = 3 and it[1] = 4 and it[2][0] = $xyz and it[2][1] = 5"
               , "yield f(3; 4; 5)"
               ]) "true"
         , programCase "named access satisfies a declared output type"
-            "f := ({abc? : Nat} -> Nat do yield it.abc + 1)\nyield f 6"
+            "f := ({abc? : Nat} -> Nat begin yield it.abc + 1)\nyield f 6"
             "7"
         , programCase "computed input schemas preserve names without special functions"
             (unlines
-              [ "Slots := (() -> Any do yield (abc? : Nat; Nat))"
-              , "f := {Slots (),} -> Bool do"
+              [ "Slots := (() -> Any begin yield (abc? : Nat; Nat))"
+              , "f := {Slots (),} -> Bool begin"
               , "  yield it.abc = 3 and it[1] = 4"
               , "yield f(3; 4)"
               ]) "true"
         , programCase "aliased schemas preserve names"
             (unlines
               [ "Schema := (abc? : Nat; Nat)"
-              , "f := Schema -> Bool do"
+              , "f := Schema -> Bool begin"
               , "  yield it.abc = 3 and it[1] = 4"
               , "yield f(3; 4)"
               ]) "true"
         , programCase "projected schemas retain names inside the body"
             (unlines
-              [ "Slots := &T? -> Any do"
-              , "  slots := (^_i :: Nat) -> Any do yield $\"field%(_i)\"? : T"
-              , "yield ((^n? :: Nat) -> Any do yield slots[0..n])"
-              , "f := {Slots Nat,} -> Any do yield it"
+              [ "Slots := &T? -> Any begin"
+              , "  slots := (^_i :: Nat) -> Any begin yield $\"field%(_i)\"? : T"
+              , "yield ((^n? :: Nat) -> Any begin yield slots[0..n])"
+              , "f := {Slots Nat,} -> Any begin yield it"
               , "yield ((f(3; 4))[0][1] = 3; (f(3; 4)).field1 = 4)"
               ]) "(true; true)"
         , programCase "projected input maps retain names after returning"
             (unlines
-              [ "f := {Args Int,} -> Any do yield it"
+              [ "f := {Args Int,} -> Any begin yield it"
               , "yield ((f(3; 4)).arg0 = 3; (f(arg1 : 4, 3)).arg1 = 4)"
               ]) "(true; true)"
         , programCase "empty and singleton unnamed inputs keep their shape"
             (unlines
-              [ "emptyInput := (() -> Any do yield it)"
-              , "single := (Nat -> Nat do yield it)"
+              [ "emptyInput := (() -> Any begin yield it)"
+              , "single := (Nat -> Nat begin yield it)"
               , "yield (emptyInput() = (); single 8 = 8)"
               ]) "(true; true)"
         , programCase "mixed parameters can be returned positionally"
-            "f := ((abc? : Nat; Nat) -> (Nat; Nat) do yield (abc; it[1]))\nyield f(3; 4)"
+            "f := ((abc? : Nat; Nat) -> (Nat; Nat) begin yield (abc; it[1]))\nyield f(3; 4)"
             "(3; 4)"
         , programCase "named input access works through local bindings"
-            "f := ({abc? : Nat} -> Nat do\n  args := it\nyield args.abc)\nyield f 7"
+            "f := ({abc? : Nat} -> Nat begin\n  args := it\nyield args.abc)\nyield f 7"
             "7"
         , programCase "unmatched identifiers match argument slots positionally"
             "yield (my_val : 3) of {value : Int}"
@@ -585,91 +579,91 @@ functionTests =
               ])
             "(true; true; true)"
         , programCase "required names accept matching named input"
-            "f := ({x:Int} -> Int do yield x+1)\nyield f (x:2)"
+            "f := ({x:Int} -> Int begin yield x+1)\nyield f (x:2)"
             "3"
         , programFailureCase "required names reject positional input"
-            "f := ({x:Int} -> Int do yield x+1)\nyield f 2"
+            "f := ({x:Int} -> Int begin yield x+1)\nyield f 2"
             (SourceEvaluationFailure
               (FunctionEvaluationFailed NoApplicableFunctionAlternative))
         , programCase "written order resolves otherwise ambiguous arguments"
-            "f := ({x?:Int;y?:Int} -> Int do yield x+y)\nyield f {2;3}"
+            "f := ({x?:Int;y?:Int} -> Int begin yield x+y)\nyield f {2;3}"
             "5"
         , programCase "ordered private parameter is positional inside the call"
-            ( "f := ((_x:Int) -> Int do yield this.$\"_x\"+1)\n"
+            ( "f := ((_x:Int) -> Int begin yield this.$\"_x\"+1)\n"
                 <> "yield f 2"
             )
             "3"
         , programCase "private parameter remains in the positional argument aggregate"
-            ( "f := ((_x:Nat) -> Nat do yield it[0][1])\n"
+            ( "f := ((_x:Nat) -> Nat begin yield it[0][1])\n"
                 <> "yield f 2"
             )
             "2"
         , programCase "private parameter is bound directly in the body"
-            "f := ((_x:Int) -> Int do yield _x+1)\nyield f 2"
+            "f := ((_x:Int) -> Int begin yield _x+1)\nyield f 2"
             "3"
         , programFailureCase
             "ordered private parameter rejects its written name"
-            ( "f := ((_x:Int) -> Int do yield _x+1)\n"
+            ( "f := ((_x:Int) -> Int begin yield _x+1)\n"
                 <> "yield f (_x:2)"
             )
             (SourceEvaluationFailure
               (FunctionEvaluationFailed NoApplicableFunctionAlternative))
         , programFailureCase
             "ordered private parameter rejects a named written value"
-            ( "f := ((_x:Int) -> Int do yield _x+1)\n"
+            ( "f := ((_x:Int) -> Int begin yield _x+1)\n"
                 <> "yield f (_x :2)"
             )
             (SourceEvaluationFailure
               (FunctionEvaluationFailed NoApplicableFunctionAlternative))
         , programCase
             "singleton argumentative-map private parameter is positional"
-            ( "f := ({_x:Int} -> Int do yield _x+1)\n"
+            ( "f := ({_x:Int} -> Int begin yield _x+1)\n"
                 <> "yield f 2"
             )
             "3"
         , programFailureCase
             "singleton argumentative-map private parameter rejects its written name"
-            ( "f := ({_x:Int} -> Int do yield ~\"_x\"+1)\n"
+            ( "f := ({_x:Int} -> Int begin yield ~\"_x\"+1)\n"
                 <> "yield f (_x:2)"
             )
             (SourceEvaluationFailure
               (FunctionEvaluationFailed NoApplicableFunctionAlternative))
         , programCase "private argumentative-map parameters preserve written order"
-            ( "sum := ({_x:Int;_y:Int} -> Int do "
+            ( "sum := ({_x:Int;_y:Int} -> Int begin "
                 <> "yield _x+_y)\nyield sum (1;2)"
             )
             "3"
         , programCase "private sequenced parameters bind in the body"
-            ( "sum := (_x : Int; _y : Int) -> Int do "
+            ( "sum := (_x : Int; _y : Int) -> Int begin "
                 <> "yield _x + _y\nyield sum (1; 2)"
             )
             "3"
         , programFailureCase "private parameter slots reject named input"
-            ( "sum := ({_x:Int;_y:Int} -> Int do "
+            ( "sum := ({_x:Int;_y:Int} -> Int begin "
                 <> "yield ~\"_x\"+~\"_y\")\nyield sum (_x:1,_y:2)"
             )
             (SourceEvaluationFailure
               (FunctionEvaluationFailed NoApplicableFunctionAlternative))
         , programFailureCase "private parameter slots reject unrelated names"
-            ( "sum := (_x:Int,_y:Int) -> Int do "
+            ( "sum := (_x:Int,_y:Int) -> Int begin "
                 <> "yield _x+_y\nyield sum (left:1,right:2)"
             )
             (SourceEvaluationFailure
               (FunctionEvaluationFailed NoApplicableFunctionAlternative))
         , programFailureCase "ambiguous reorder is reported structurally"
-            ( "f := ({a?:Int;b?:Str;c?:Str} -> Int do yield a)\n"
+            ( "f := ({a?:Int;b?:Str;c?:Str} -> Int begin yield a)\n"
                 <> "yield f ($x;$y;5)"
             )
             (SourceEvaluationFailure
               (FunctionEvaluationFailed
                 AmbiguousFunctionArgumentBindings))
         , programFailureCase "declared result rejects the returned value"
-            "f := ({a?:Int} -> Str do yield a+1)\nyield f 5"
+            "f := ({a?:Int} -> Str begin yield a+1)\nyield f 5"
             (SourceEvaluationFailure
               (AtlasMapFederationOperationRefuted
                 AtlasMapFederationSpecificationHasNoMatchingMember))
         , programFailureCase "required named Maybe parameter rejects an unnamed value"
-            "f := ({x:Maybe Int} -> Maybe Int do yield x)\nyield f nothing"
+            "f := ({x:Maybe Int} -> Maybe Int begin yield x)\nyield f nothing"
             (SourceEvaluationFailure
               (FunctionEvaluationFailed NoApplicableFunctionAlternative))
         , programCase "function type annotates an identifier"
@@ -682,63 +676,63 @@ functionTests =
             "node : Datra.Expr"
             "node : Datra.Expr"
         , programCase "function parameter annotation is canonical"
-            "f := ({callback?:(Nat -> Nat)} -> Nat do yield 0)\nyield f ({n?:Nat} -> Nat do yield n)"
+            "f := ({callback?:(Nat -> Nat)} -> Nat begin yield 0)\nyield f ({n?:Nat} -> Nat begin yield n)"
             "0"
         ]
     , testGroup "generic products"
         [ programCase "generic products project indexed values"
-            "yield ((&i? :: from 0 to 2) -> Any do yield i)[1]"
+            "yield ((&i? :: from 0 to 2) -> Any begin yield i)[1]"
             "1"
         , programCase "optional binder accepts positional witnesses"
-            ( "identity := ({value? : &T? :: Any} -> T do yield value)\n"
+            ( "identity := ({value? : &T? :: Any} -> T begin yield value)\n"
                 <> "yield identity (Nat; 5)"
             )
             "5"
         , programCase "optional binder accepts named dependent arguments"
-            ( "identity := ({value? : &T? :: Any} -> T do yield value)\n"
+            ( "identity := ({value? : &T? :: Any} -> T begin yield value)\n"
                 <> "yield identity {T : Nat; value : 5}"
             )
             "5"
         , programCase "required binder accepts only its named identifier form"
-            ( "identity := ({value? : &T :: Any} -> T do yield value)\n"
+            ( "identity := ({value? : &T :: Any} -> T begin yield value)\n"
                 <> "yield identity {T : Nat; value : 5}"
             )
             "5"
         , programFailureCase "required binder rejects a positional witness"
-            ( "identity := ({value? : &T :: Any} -> T do yield value)\n"
+            ( "identity := ({value? : &T :: Any} -> T begin yield value)\n"
                 <> "yield identity (Nat; 5)"
             )
             (SourceEvaluationFailure
               (FunctionEvaluationFailed NoApplicableFunctionAlternative))
         , programFailureCase "dependent value must inhabit its selected type"
-            ( "identity := ({value? : &T? :: Any} -> T do yield value)\n"
+            ( "identity := ({value? : &T? :: Any} -> T begin yield value)\n"
                 <> "yield identity (Nat; \"bad\")"
             )
             (SourceEvaluationFailure
               (FunctionEvaluationFailed NoApplicableFunctionAlternative))
         , programCase "dependent binders scope sequentially"
-            ( "identity := ({marker? : &T? :: Any; value? : &U? :: T} -> U do yield value)\n"
+            ( "identity := ({marker? : &T? :: Any; value? : &U? :: T} -> U begin yield value)\n"
                 <> "yield identity (Any; Nat; 0; 5)"
             )
             "5"
         , programCase "dependent product composes with of"
-            ( "identity := ({value? : &T? :: Any} -> T do yield value)\n"
+            ( "identity := ({value? : &T? :: Any} -> T begin yield value)\n"
                 <> "yield identity of ({value? : &T? :: Any} -> T)"
             )
             "true"
         , programCase "dependent product composes with specification"
-            ( "identity := ({value? : &T? :: Any} -> T do yield value)\n"
+            ( "identity := ({value? : &T? :: Any} -> T begin yield value)\n"
                 <> "yield (identity ~> ({value? : &T? :: Any} -> T)) (Nat; 5)"
             )
             "5"
         , programFailureCase "ordinary parameters do not bind later annotations"
-            ( "bad := ({T? : Any; value? : T} -> Any do yield value)\n"
+            ( "bad := ({T? : Any; value? : T} -> Any begin yield value)\n"
                 <> "yield bad"
             )
             (SourceEvaluationFailure (UnknownIdentifier "T"))
         , programCase "mixed dependent binders scope sequentially"
             ( "identity := ({marker? : &T? :: Any; value? : ^U? :: T} "
-                <> "-> Bool do yield value of U)\n"
+                <> "-> Bool begin yield value of U)\n"
                 <> "yield identity (Any; Nat; 0; 5)"
             )
             "true"
@@ -767,7 +761,7 @@ nestedGenericConstructionTests =
                 ])
               (identifier "Result")
             attached = AST.FunctionApplication dependentSignature
-              (AST.FunctionBody [] (identifier "value"))
+              (hostBeginExpression [] (identifier "value"))
             refined = AST.MapSpecification attached dependentSignature
             supplied = AST.ArgumentativeMap
               [ parameter "Upper" (AST.EllipsisNatural 2)
@@ -820,7 +814,7 @@ nestedGenericConstructionTests =
               (\name -> Right (if name == "second" then Just (Right member) else Nothing)))
             rows = withNamedMapView view bound
             evaluateWithRows expression = either (fail . show) pure $
-              evaluateClosedWithDeclarations [evaluatedDependentDeclaration "rows" rows] expression
+              evaluateClosedWithDeclarations [hostBinding, evaluatedDependentDeclaration "rows" rows] expression
             callable = instantiateWith (identifier "rows") reference
         value <- evaluateWithRows callable
         projected <- maybe (fail "expected the retained named projection") pure
@@ -841,7 +835,7 @@ nestedGenericConstructionTests =
             memberNamed name = Right (find ((== name) . namedMemberName) members)
             rows = withNamedMapView (namedMapView (finiteOrdinal 3) memberAt memberNamed) bound
             evaluateWithRows expression = either (fail . show) pure $
-              evaluateClosedWithDeclarations [evaluatedDependentDeclaration "rows" rows] expression
+              evaluateClosedWithDeclarations [hostBinding, evaluatedDependentDeclaration "rows" rows] expression
             original = instantiateWith (identifier "rows") reference
             refined = AST.MapSpecification original
               (innerSignature AST.GenericProduct (identifier "rows"))
@@ -908,7 +902,7 @@ nestedGenericConstructionTests =
                 (AST.Equality reference (AST.EllipsisNatural 2))
                 (AST.EllipsisNatural 20) missing)
         case evaluateClosedWithDeclarations
-          [evaluatedDependentDeclaration "rows" source]
+          [hostBinding, evaluatedDependentDeclaration "rows" source]
           (instantiateWith (identifier "rows") filtered) of
           Left failure -> assertFailure (show failure)
           Right value -> case namedMapViewForValue value of
@@ -936,9 +930,9 @@ nestedGenericConstructionTests =
               (AST.AtlasMap []) reference
             callable = AST.FunctionApplication
               (innerSignature AST.GenericProduct (identifier "entries"))
-              (AST.FunctionBody [] filtered)
+              (hostBeginExpression [] filtered)
         projected <- either (fail . show) pure (evaluateClosedWithDeclarations
-          [evaluatedDependentDeclaration "entries" source] callable)
+          [hostBinding, evaluatedDependentDeclaration "entries" source] callable)
         let row = interpretedMapValueAtChecked (interpretedMap projected) . finiteOrdinal
         case (row 0, row 1, row 2) of
           (Right Nothing, Left failure, Right Nothing) ->
@@ -950,9 +944,12 @@ nestedGenericConstructionTests =
             at position = Right (if position == finiteOrdinal 0 then Just member else Nothing)
             named key = Right (if key == "callback" then Just member else Nothing)
             source = withNamedMapView (namedMapView (finiteOrdinal 1) at named) bound
-            callable = instantiateWith (identifier "rows") (AST.FunctionBody [] reference)
+            nestedCallable = AST.FunctionApplication
+              (AST.FunctionTypeExpression AST.AnyType AST.AnyType)
+              (hostBeginExpression [] reference)
+            callable = instantiateWith (identifier "rows") nestedCallable
         projected <- either (fail . show) pure (evaluateClosedWithDeclarations
-          [evaluatedDependentDeclaration "rows" source] callable)
+          [hostBinding, evaluatedDependentDeclaration "rows" source] callable)
         view <- maybe (fail "expected a named map view") pure (namedMapViewForValue projected)
         callback <- either (fail . show) pure (namedMapMemberByName view "callback")
           >>= maybe (fail "the callable was dropped") (pure . namedMemberValue)
@@ -980,7 +977,7 @@ nestedGenericConstructionTests =
         bound <- either (fail . show) pure (valuedNaturalRangeValue 1 2)
         let source = withNamedMapView (namedMapView (finiteOrdinal 2) memberAt memberNamed) bound
             evaluateWithRows = either (fail . show) pure . evaluateClosedWithDeclarations
-              [evaluatedDependentDeclaration "rows" source]
+              [hostBinding, evaluatedDependentDeclaration "rows" source]
         filtered <- evaluateWithRows callable
         view <- maybe (fail "expected the filtered named projection") pure (namedMapViewForValue filtered)
         hidden <- either (fail . show) pure (namedMapMemberByName view "_hidden")
@@ -1017,7 +1014,8 @@ nestedGenericConstructionTests =
     missing = identifier "missingRow"
     range13Value = either (fail . show) pure (valuedNaturalRangeValue 1 3)
     rangeBindings =
-      [ evaluatedDependentDeclaration "range_1_3"
+      [ hostBinding
+      , evaluatedDependentDeclaration "range_1_3"
           (either (error . show) id (valuedNaturalRangeValue 1 3))
       , evaluatedDependentDeclaration "range_2_3"
           (either (error . show) id (valuedNaturalRangeValue 2 3))
@@ -1029,14 +1027,14 @@ nestedGenericConstructionTests =
       where
         outer = AST.FunctionApplication
           (AST.FunctionTypeExpression domain AST.AnyType)
-          (AST.FunctionBody [] inner)
+          (hostBeginExpression [] inner)
         domain = AST.ArgumentativeMap
           [ AST.constructDependentArgument
               (AST.literalIdentifierExpression (AST.SimpleIdentifierString "entries"))
               True (Just AST.AnyType) Nothing
           ]
         inner = AST.FunctionApplication (innerSignature polarity (identifier "entries"))
-          (AST.FunctionBody [] body)
+          (hostBeginExpression [] body)
     innerSignature polarity bound = AST.FunctionTypeExpression
       (AST.GenericIntroductionExpression AST.GenericArgument
           { AST.genericArgumentPolarity = polarity
@@ -1058,7 +1056,7 @@ genericDomainOwnershipTests =
         assertWitness "7" (apply (named "first" 7))
         assertWitness "8" (apply (named "second" 8))
     , HUnit.testCase "two aliases cannot supply one generic slot twice" $
-        case evaluateClosedExpression
+        case evaluateClosedWithDeclarations [hostBinding]
           (apply (AST.ArgumentativeMap [named "first" 7, named "second" 8])) of
           Left (FunctionEvaluationFailed NoApplicableFunctionAlternative) -> pure ()
           Left failure -> assertFailure (show failure)
@@ -1082,9 +1080,11 @@ genericDomainOwnershipTests =
           (bind AST.GenericSum (AST.Equality witness witness)) (named "second" 8))
     , HUnit.testCase "constructing a sum without a range envelope leaves its body untouched" $
         case evaluateClosedWithDeclarations
-          [evaluatedDependentDeclaration "unusedRows"
-            (makeCheckedLazyMapValue (finiteOrdinal 1)
-              (\_ -> error "forced an uncalled sum body"))]
+          [ hostBinding
+          , evaluatedDependentDeclaration "unusedRows"
+              (makeCheckedLazyMapValue (finiteOrdinal 1)
+                (\_ -> error "forced an uncalled sum body"))
+          ]
           (bind AST.GenericSum
             (AST.MapAccess
               (AST.IdentifierReference (AST.SimpleIdentifierString "unusedRows"))
@@ -1093,7 +1093,7 @@ genericDomainOwnershipTests =
           Right value -> assertBool "the result remains callable"
             (maybe False (const True) (interpretedFunction value))
     , HUnit.testCase "an existential alias cannot escape through Any" $
-        case evaluateClosedExpression
+        case evaluateClosedWithDeclarations [hostBinding]
           (AST.FunctionApplication (bind AST.GenericSum witness) (named "second" 8)) of
           Left (FunctionEvaluationFailed NoApplicableFunctionAlternative) -> pure ()
           Left failure -> assertFailure (show failure)
@@ -1104,7 +1104,7 @@ genericDomainOwnershipTests =
               (introductionWith AST.GenericProduct names AST.NaturalType)
               (reference "type contract")
             function = AST.FunctionApplication signature
-              (AST.FunctionBody [] (reference "type body"))
+              (hostBeginExpression [] (reference "type body"))
         decoded <- either (fail . show) (pure . locatedValue)
           (parseDatraAstLocatedWithSourceName "generic-name-family.ast" (renderExpression function))
         mapM_ (\callable -> mapM_ (\supplied -> do
@@ -1116,7 +1116,7 @@ genericDomainOwnershipTests =
         let signature = AST.FunctionTypeExpression
               (introductionWith AST.GenericProduct (prefixed "type ") AST.NaturalType)
               AST.AnyType
-            function body = AST.FunctionApplication signature (AST.FunctionBody [] body)
+            function body = AST.FunctionApplication signature (hostBeginExpression [] body)
             inner = function (reference "type value")
             outer = function (AST.FunctionApplication inner (named "type inner" 9))
         result <- evaluateOpen (AST.FunctionApplication outer (named "type outer" 7))
@@ -1140,7 +1140,7 @@ genericDomainOwnershipTests =
                 ]) AST.AnyType
             witnessValue = reference "derived body"
             applyBody body = AST.FunctionApplication
-              (AST.FunctionApplication signature (AST.FunctionBody [] body))
+              (AST.FunctionApplication signature (hostBeginExpression [] body))
               (AST.AtlasMap [named "secret input" 7, named "derived input" 7])
         closed <- evaluateOpen (applyBody (AST.Equality witnessValue witnessValue))
           >>= either (fail . show) pure
@@ -1159,7 +1159,8 @@ genericDomainOwnershipTests =
             source = withNamedMapView (namedMapView order (Right . memberAt) (Right . memberNamed)) bounds
             evaluate label bindings expression =
               either (fail . ((label <> ": ") <>) . show) pure (evaluateClosedWithDeclarations
-                ([ evaluatedDependentDeclaration "witnesses" source
+                ([ hostBinding
+                 , evaluatedDependentDeclaration "witnesses" source
                  , evaluatedDependentDeclaration "Never" neverValue
                  ] <> bindings) expression)
             signature output = AST.FunctionTypeExpression
@@ -1168,7 +1169,7 @@ genericDomainOwnershipTests =
                 , introductionWith AST.GenericProduct (AST.AsciiStringLiteral "derived") (reference "secret")
                 ]) output
             derived = reference "derived"
-            callable output body = AST.FunctionApplication (signature output) (AST.FunctionBody [] body)
+            callable output body = AST.FunctionApplication (signature output) (hostBeginExpression [] body)
             ordinary function = AST.FunctionApplication function (AST.AtlasMap
               [named "secret" 2, named "derived" 2])
             access base index = AST.MapAccess base (AST.EllipsisNatural index)
@@ -1191,7 +1192,9 @@ genericDomainOwnershipTests =
           (callable AST.AnyType (AST.Equality derived (AST.EllipsisNatural 2)))
         comparePaths "protected witness" neverValue (callable (reference "Never") derived)
         comparePaths "protected closure" neverValue
-          (callable (reference "Never") (AST.FunctionBody [] derived))
+          (callable (reference "Never")
+            (AST.FunctionApplication (AST.FunctionTypeExpression AST.AnyType AST.AnyType)
+              (hostBeginExpression [] derived)))
         comparePaths "protected dependent argument" neverValue
           (callable (reference "Never") (AST.DependentArgument
             (AST.literalIdentifierExpression (AST.SimpleIdentifierString "value")) (Just derived)))
@@ -1229,7 +1232,7 @@ genericDomainOwnershipTests =
       character <- either (fail . show) pure charTypeValue
       let spellings = coalizeValue (listTypeValue character)
       pure (evaluateClosedWithDeclarations
-        [evaluatedDependentDeclaration "spellings" spellings] expression)
+        [hostBinding, evaluatedDependentDeclaration "spellings" spellings] expression)
     expectOpenOverlap expected signature = do
       result <- evaluateOpen signature
       case result of
@@ -1241,11 +1244,11 @@ genericDomainOwnershipTests =
     bind polarity result = AST.FunctionApplication
       (AST.FunctionTypeExpression (AST.ArgumentativeMap
         [introduction polarity]) AST.AnyType)
-      (AST.FunctionBody [] result)
+      (hostBeginExpression [] result)
     named name value = AST.DependentArgument
       (AST.literalIdentifierExpression (AST.SimpleIdentifierString name))
       (Just (AST.EllipsisNatural value))
-    assertWitness expected expressionValue = case evaluateClosedExpression expressionValue of
+    assertWitness expected expressionValue = case evaluateClosedWithDeclarations [hostBinding] expressionValue of
       Left failure -> assertFailure (show failure)
       Right value -> assertEqual "the bound witness" expected (renderInterpretedValue value)
     assertUnowned operator expressionValue = case evaluateClosedExpression expressionValue of
@@ -1269,7 +1272,7 @@ argumentSchemaMatrixTests =
   testGroup "shared argument-schema matrix"
     [ programCase (argumentCaseName testCase)
         ( "f := (" <> argumentCaseDomain testCase
-            <> " -> Int do yield " <> argumentCaseBody testCase <> ")\n"
+            <> " -> Int begin yield " <> argumentCaseBody testCase <> ")\n"
             <> "yield f " <> argumentCaseInput testCase
         )
         (argumentCaseExpected testCase)
@@ -1323,7 +1326,7 @@ recursionTests =
               (FunctionEvaluationFailed NoApplicableFunctionAlternative))
          , programFailureCase "recursive result type mismatch"
             (unlines
-              [ "let factorial := ({n? : Int} -> Str do"
+              [ "let factorial := ({n? : Int} -> Str begin"
               , "  yield if n = 0 then 1 else factorial (n - 1))"
               , "yield factorial 0"
               ])
@@ -1343,7 +1346,7 @@ recursionTests =
 
 factorialDeclaration :: String
 factorialDeclaration = unlines
-  [ "let factorial := ({n? : Int} -> Int do"
+  [ "let factorial := ({n? : Int} -> Int begin"
   , "  yield if n = 0 then 1 else n * factorial (n - 1))"
   ]
 

@@ -9,7 +9,7 @@ module Datra.Interpreter.ValInjectivityTests
   ) where
 
 import Data.List.NonEmpty (NonEmpty (..))
-import Datra.TestSupport (renderInterpretedValue)
+import Datra.TestSupport (hostBeginExpression, renderInterpretedValue)
 import DatraHost (datraDeclaration)
 import DatraLanguage.AST
   ( DeclarationBranchReference (..)
@@ -24,7 +24,6 @@ import DatraLanguage.AST
   )
 import DatraOrdinal (finiteOrdinal)
 import DatraTypes
-import DatraTypes.Evaluation (BlockExecutionResult (..))
 import DatraTypes.Lookup (lookupValueFieldName)
 import DatraTypes.Scope
   ( DeclarationGroup (..)
@@ -32,13 +31,13 @@ import DatraTypes.Scope
   , ScopedDependentDeclaration
   , dependentDeclarationLayerMembers
   )
-import Evaluation.Expression (executeExpressionBlock)
+import Evaluation.Expression (evaluateDeclarationScope, executeExpressionBlock)
 import Evaluation.Scope
-  ( evaluatedDependentDeclaration
+  ( dependentDeclarationsForValue
+  , evaluatedDependentDeclaration
   , extendDependentDeclarations
   , rootScope
   )
-import Evaluation.Scope.DependentDeclarations (dependentDeclarationsForValue)
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit (assertBool, assertEqual, assertFailure, testCase)
 
@@ -350,19 +349,19 @@ valInjectivityTests =
                         Left err -> Left (show err)
                 assertEqual "present 0 recovers zero"
                   (Right (DecisionProved "zero"))
-                  (canonicalPresentValue zeroCanon (integerValue 0))
+                  (presentCanonicalValue zeroCanon (integerValue 0))
                 assertEqual "recover zero yields 0"
                   (Right (Just 0))
                   (recoverInt zeroCanon "zero")
                 assertEqual "present 1000001 recovers step 1000000 without enumeration"
                   (Right (DecisionProved "step 1000000"))
-                  (canonicalPresentValue stepCanon (integerValue 1000001))
+                  (presentCanonicalValue stepCanon (integerValue 1000001))
                 assertEqual "recover step 1000000 yields 1000001"
                   (Right (Just 1000001))
                   (recoverInt stepCanon "step 1000000")
                 assertEqual "present 5 recovers fnstep 4 via function inverse proof"
                   (Right (DecisionProved "fnstep 4"))
-                  (canonicalPresentValue fnStepCanon (integerValue 5))
+                  (presentCanonicalValue fnStepCanon (integerValue 5))
                 assertEqual "recover fnstep 4 yields 5"
                   (Right (Just 5))
                   (recoverInt fnStepCanon "fnstep 4")
@@ -415,7 +414,7 @@ valInjectivityTests =
                   (either (fail . show) pure) (declarationCanonicalEvidence optValEv)
                 assertEqual "present (3 ~> Int?) recovers optval 3 via specificationSlotInverter"
                   (Right (DecisionProved "optval 3"))
-                  (canonicalPresentValue optValCanon plainOptThree)
+                  (presentCanonicalValue optValCanon plainOptThree)
               _ -> assertFailure "expected admitted optval declaration"
             let optNameSchema = constructDependentArgument (litId "a") True (Just IntegerType) Nothing
             optName <- expectBlock base
@@ -451,21 +450,16 @@ valInjectivityTests =
               (interpretedInteger first, interpretedInteger second)
         , testCase "consistent def shadowing preserves canonical declaration behavior" $ do
             base <- stdlibFreeScope
-            outer <- either (fail . show) pure
-              (executeExpressionBlock base []
-                (EvaluatedExpressionBlock
-                  (makeExpressionBlock []
-                    [ DependentDeclaration
-                        (tplHead [tLit "step ", tCap "x" IntegerType])
-                        [DeclarationDef]
-                        (Addition (ref "x") (nat 1))
-                    ]
-                    (nat 0))
-                  (scopeInputs base)
-                  []))
+            outerScope <- either (fail . show) pure
+              (evaluateDeclarationScope rootEvaluationIdentity base []
+                [ DependentDeclaration
+                    (tplHead [tLit "step ", tCap "x" IntegerType])
+                    [DeclarationDef]
+                    (Addition (ref "x") (nat 1))
+                ])
             val <- either (\err -> assertFailure ("unexpected failure: " <> show err)) pure
-              (blockExecutionValue <$> executeExpressionBlock (blockExecutionCompletedScope outer) []
-                (EvaluatedExpressionBlock
+              (executeExpressionBlock outerScope []
+                (makeClosedExpressionBlock
                   (makeExpressionBlock []
                     [ declTemplate [tLit "step ", tCap "x" IntegerType] (Addition (ref "x") (nat 1)) ]
                     (ref "step 4"))
@@ -496,19 +490,19 @@ valInjectivityTests =
                   (either (fail . show) pure) (declarationCanonicalEvidence spanEv)
                 assertEqual "present 4 selects pos branch"
                   (Right (DecisionProved "pos 4"))
-                  (canonicalPresentValue signCanon (integerValue 4))
+                  (presentCanonicalValue signCanon (integerValue 4))
                 assertEqual "present -3 selects neg branch"
                   (Right (DecisionProved "neg -3"))
-                  (canonicalPresentValue signCanon (integerValue (-3)))
+                  (presentCanonicalValue signCanon (integerValue (-3)))
                 assertEqual "present 0 is refuted across both branches"
                   (Right DecisionRefuted)
-                  (canonicalPresentValue signCanon (integerValue 0))
+                  (presentCanonicalValue signCanon (integerValue 0))
                 case canonicalRecoverValue signCanon "neg -3" of
                   Right (DecisionProved recovered) -> do
                     assertEqual "recover neg -3 renders canonically" "neg -3" (renderInterpretedValue recovered)
                     assertEqual "present(recover(neg -3)) round-trips to neg -3"
                       (Right (DecisionProved "neg -3"))
-                      (canonicalPresentValue signCanon recovered)
+                      (presentCanonicalValue signCanon recovered)
                   Right DecisionRefuted -> assertFailure "unexpected refutation for neg -3"
                   Right DecisionUndecidable -> assertFailure "unexpected undecidable for neg -3"
                   Left err -> assertFailure ("unexpected error for neg -3: " <> show err)
@@ -520,10 +514,10 @@ valInjectivityTests =
                   Left err -> assertFailure ("expected refutation for pos 0, got error: " <> show err)
                 assertEqual "present (1 ... 5) recovers span 1 to 5"
                   (Right (DecisionProved "span 1 to 5"))
-                  (canonicalPresentValue spanCanon rangeVal)
+                  (presentCanonicalValue spanCanon rangeVal)
                 assertEqual "present 42 is refuted by span"
                   (Right DecisionRefuted)
-                  (canonicalPresentValue spanCanon (integerValue 42))
+                  (presentCanonicalValue spanCanon (integerValue 42))
               _ -> assertFailure "expected admitted declarations in this"
         , testCase "retained export declaration evaluates and presents in its defining lexical scope under caller shadowing" $ do
             base <- stdlibFreeScope
@@ -549,7 +543,7 @@ valInjectivityTests =
                   (either (fail . show) pure) (declarationCanonicalEvidence shiftedEv)
                 assertEqual "present 14 recovers shifted 4 using defining offset 10"
                   (Right (DecisionProved "shifted 4"))
-                  (canonicalPresentValue shiftedCanon (integerValue 14))
+                  (presentCanonicalValue shiftedCanon (integerValue 14))
               _ -> assertFailure "expected admitted declarations in provider"
         ]
     , testGroup "positional tuple packing and range hook inverses"
@@ -680,10 +674,11 @@ fnUnary paramName dom cod body =
     (FunctionTypeExpression
       (constructDependentArgument (litId paramName) True (Just dom) Nothing)
       cod)
-    (FunctionBody [] body)
+    (hostBeginExpression [] body)
 
 stdlibFreeScope :: IO Scope
 stdlibFreeScope = do
+  host <- either (fail . show) pure datraDeclaration
   intType <- either (fail . show) pure integerTypeValue
   range00 <- either (fail . show) pure (valuedNaturalRangeValue 0 0)
   range03 <- either (fail . show) pure (valuedNaturalRangeValue 0 3)
@@ -698,7 +693,8 @@ stdlibFreeScope = do
   intLimit <- withCanonicalValueName (SimpleIdentifierString "IntLimit")
     <$> either (fail . show) pure (eitherValue intType infs)
   pure (extendDependentDeclarations
-    [ evaluatedDependentDeclaration "IntLimit" intLimit
+    [ host
+    , evaluatedDependentDeclaration "IntLimit" intLimit
     , evaluatedDependentDeclaration "Infinity" posInf
     , evaluatedDependentDeclaration "range_0_0" range00
     , evaluatedDependentDeclaration "range_0_3" range03
@@ -718,8 +714,8 @@ tryBlock
   -> Expression
   -> Either InterpretingError InterpretedValue
 tryBlock scope decls yielded =
-  blockExecutionValue <$> executeExpressionBlock scope []
-    (EvaluatedExpressionBlock (makeExpressionBlock [] decls yielded) (scopeInputs scope) [])
+  executeExpressionBlock scope []
+    (makeClosedExpressionBlock (makeExpressionBlock [] decls yielded) (scopeInputs scope) [])
 
 expectBlock
   :: Scope

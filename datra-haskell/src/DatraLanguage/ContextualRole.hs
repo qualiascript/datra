@@ -5,6 +5,7 @@ module DatraLanguage.ContextualRole
   ( ContextualRole (..)
   , contextualSurfaceName
   , contextualPrivateName
+  , contextualRoleNames
   ) where
 
 import DatraLanguage.Identifier (privateIdentifierPrefixCharacter)
@@ -21,3 +22,7 @@ contextualSurfaceName ContextualIt = "it"
 contextualPrivateName :: ContextualRole -> String
 contextualPrivateName role =
   privateIdentifierPrefixCharacter : contextualSurfaceName role
+
+contextualRoleNames :: ContextualRole -> [String]
+contextualRoleNames role =
+  [contextualSurfaceName role, contextualPrivateName role]

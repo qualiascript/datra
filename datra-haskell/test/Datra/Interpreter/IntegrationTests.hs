@@ -21,7 +21,7 @@ integrationTests =
 
 recursiveDefaultProgram :: String
 recursiveDefaultProgram = unlines
-  [ "let factorial := ({n? : Int := 5} -> Int do"
+  [ "let factorial := ({n? : Int := 5} -> Int begin"
   , "  yield if n = 0 then 1 else n * factorial (n - 1))"
   , "arguments := ({n? : Int := 5} << 6)"
   , "result := begin yield factorial 6"
@@ -40,8 +40,8 @@ recursiveDefaultProgram = unlines
 
 templateBackedProgram :: String
 templateBackedProgram = unlines
-  [ "`successor %Nat next` := ({value? : Int} -> Int) do"
-  , "  yield value + 1"
+  [ "`successor %Nat next` := ({value? : Int} -> Int) (begin"
+  , "  yield value + 1)"
   , "successorResultCheck := successor 4 next = 5"
   , "successorTypeCheck := ((~\"successor Nat next\")[0].value) of ({value? : Nat} -> Int)"
   , "fromCheck := (\"from 2 to 5\" ~> \"from %Int to %Int\")[1] of Int"
@@ -53,7 +53,7 @@ scopedCheckProgram :: String
 scopedCheckProgram = unlines
   [ "before := seed + 1"
   , "let seed := 10"
-  , "check := (() -> Bool do"
+  , "check := (() -> Bool begin"
   , "  local := before + seed"
   , "  yield local = 21)"
   , "yield (before = 11; check ())"

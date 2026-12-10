@@ -35,8 +35,6 @@ module SyntaxRewriting.Stack.Monad
   , SlotDeferredCandidate (..)
   , ContainerSlot (..)
   , slotCanPublish
-  , slotGetsOccurrence
-  , containerBaseScope
   , containerPublishes
   , FrameWake (..)
   , ApplyArgMode (..)
@@ -55,7 +53,6 @@ import Data.List.NonEmpty (NonEmpty)
 import DatraLanguage.AST
   ( DependentDeclaration (dependentDeclarationHead)
   , Expression
-  , literalIdentifierName
   )
 import DatraLanguage.Application (FallbackDecomposition, MatchContinuation (..))
 import DatraLanguage.DependentDeclaration (dependentDeclaration)
@@ -69,7 +66,6 @@ import DatraTypes
   )
 import DatraTypes.Scope (DeclarationOccurrence (..), Scope, ScopedDependentDeclaration)
 import Evaluation.Scope (scopeEvaluationIdentity)
-import Evaluation.Scope.DependentDeclarations (enterDependentDeclarationScope)
 import Numeric.Natural (Natural)
 import StringInterpolation (DeclarativeCapture)
 import StringInterpolation.Matching (CaptureExtent)
@@ -263,11 +259,10 @@ blockedPublicationFor selected
   , let candidate = selectedStructuralCandidate selected
   , MatchDone <- structuralCandidateContinuation candidate
   , [capture] <- selectedCaptures selected
-  , Just declaration <- dependentDeclaration (outcomeExpression (completedCaptureOutcome capture))
-  , Just inputName <- literalIdentifierName (dependentDeclarationHead declaration) =
+  , Just declaration <- dependentDeclaration (outcomeExpression (completedCaptureOutcome capture)) =
       Just (BlockedDeclarationPublication
         (structuralCandidateDeclarationBranch candidate)
-        inputName
+        (dependentDeclarationHead declaration)
         (UnknownIdentifier name))
   | otherwise = Nothing
 
@@ -340,17 +335,14 @@ data ChildScopeRule
   | BindDeclParams (DependentDeclaration Expression Expression)
   | EnterLocalDeclScope EvaluationIdentity
 
--- | All multi-child containers (sequences/blocks, function bodies, and plain
--- AST nodes) share one ordered-slot zipper and wake/advance/rebase engine.
+-- | All multi-child containers (sequences/blocks and plain AST nodes) share
+-- one ordered-slot zipper and wake/advance/rebase engine.
 data ContainerKind
   = SequenceContainer SequenceKind OutcomeSelection
-  | FunctionBodyContainer EvaluationIdentity
   | PlainContainer Expression
 
 data ContainerSlotKind
   = SequenceSlot !Bool
-  | FunctionDeclSlot (DependentDeclaration Expression Expression)
-  | FunctionBodySlot
   | PlainChildSlot ChildScopeRule
 
 -- | One deferred candidate committed speculatively inside a slot, paired with
@@ -369,21 +361,10 @@ data ContainerSlot = ContainerSlot
 
 slotCanPublish :: ContainerSlotKind -> Bool
 slotCanPublish SequenceSlot {} = True
-slotCanPublish FunctionDeclSlot {} = True
-slotCanPublish FunctionBodySlot = False
 slotCanPublish PlainChildSlot {} = False
-
-slotGetsOccurrence :: ContainerSlotKind -> Bool
-slotGetsOccurrence = slotCanPublish
-
-containerBaseScope :: ContainerKind -> Scope -> Scope
-containerBaseScope (FunctionBodyContainer ident) outer =
-  enterDependentDeclarationScope ident outer
-containerBaseScope _ outer = outer
 
 containerPublishes :: ContainerKind -> Bool
 containerPublishes SequenceContainer {} = True
-containerPublishes FunctionBodyContainer {} = True
 containerPublishes PlainContainer {} = False
 
 data FrameWake
@@ -398,7 +379,7 @@ data ApplyArgMode
 -- | Frames that own a single active child and cannot advance past it while it
 -- is suspended.
 data SingleChildFrame
-  = ProviderFrame Scope Expression (Maybe DeclarationOccurrence) [CandidateRejection]
+  = ProviderFrame Scope Expression (Maybe DeclarationOccurrence)
   | ScopedSourceFrame Scope Expression (Maybe DeclarationOccurrence) [CandidateRejection] EvaluationIdentity
   | ScopedBodyFrame Scope Expression RewriteOutcome (Maybe DeclarationOccurrence) [CandidateRejection] EvaluationIdentity
   | CaptureFrame
@@ -414,8 +395,7 @@ data SingleChildFrame
 
 data ContainerFrame = ContainerFrame
   { cfKind :: ContainerKind
-  , cfOuterScope :: Scope
-  , cfBaseScope :: Scope
+  , cfScope :: Scope
   , cfOccurrence :: Maybe DeclarationOccurrence
   , cfRejections :: [CandidateRejection]
   , cfLeftRev :: [ContainerSlot]
@@ -446,7 +426,7 @@ data StackResult
   | StackContainerSettled [ContainerSlot]
 
 data StackResume
-  = ResumeEval Scope Expression (Maybe DeclarationOccurrence) [CandidateRejection]
+  = ResumeEval Scope Expression (Maybe DeclarationOccurrence)
   | ResumeTree RewriteTree
   | ResumeCapture
       Scope
@@ -457,4 +437,4 @@ data StackResume
   | ResumeDecide Scope Expression (Maybe DeclarationOccurrence) CandidateSearch SelectedCandidate [CandidateRejection]
   | ResumeCommit Scope Expression (Maybe DeclarationOccurrence) CandidateSearch SelectedCandidate
   | ResumeRejectHeld Scope Expression (Maybe DeclarationOccurrence) HeldCandidate
-  | ResumeFallbackPhrase Bool Scope Expression (Maybe DeclarationOccurrence) [CandidateRejection]
+  | ResumeFallbackPhrase Scope Expression (Maybe DeclarationOccurrence) [CandidateRejection]

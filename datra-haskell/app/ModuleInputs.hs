@@ -26,11 +26,11 @@ import Interpreting.Source
   )
 import LibraryFiles (bundledLibrary)
 import Parsing (parseDatraRawLocatedWithSourceName)
+import Parsing.Common (ensureDatraExtension)
 import System.Directory (canonicalizePath)
 import System.FilePath
   ( (</>)
   , takeDirectory
-  , takeExtension
   , takeFileName
   )
 
@@ -88,10 +88,7 @@ resolveFileModule
   -> FilePath
   -> IO (Either ModuleInputFailure ModuleInput)
 resolveFileModule origin requested = do
-  let filename
-        | null (takeExtension requested) = requested <> ".datra"
-        | otherwise = requested
-      location = takeDirectory origin </> filename
+  let location = takeDirectory origin </> ensureDatraExtension requested
   resolved <- try (canonicalizePath location)
     :: IO (Either IOException FilePath)
   case resolved of

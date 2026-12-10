@@ -5,7 +5,6 @@ module DatraLanguage.AST
   , GenericPolarity (..)
   , GenericArgument (..)
   , StringTemplateInterpolation (..)
-  , SymbolLiteral (..)
   , IdentifierExpression (..)
   , DeclarationModifier (..)
   , DependentDeclaration (..)
@@ -14,16 +13,16 @@ module DatraLanguage.AST
   , dependentDeclarationIsRule
   , canonicalDeclarationModifierApplications
   , dependentDeclarationIsValid
-  , traverseDependentDeclaration
   , mapDependentDeclaration
   , DeclarationBranchReference (..)
   , DeclarationBranchProvider (..)
   , Expression (..)
   , applicationFrom
   , pattern FunctionType
+  , stripSyntaxBoundary
+  , functionTypeSignature
   , attachedFunctionSignature
-  , OperatorExpression (..)
-  , toOperatorExpression
+  , lowerExpression
   , traverseExpressionChildren
   , mapExpressionChildren
   , expressionChildren
@@ -71,19 +70,6 @@ data GenericArgument expression = GenericArgument
   }
   deriving (Eq, Ord, Show)
 
-mapGenericArgument
-  :: (left -> right)
-  -> GenericArgument left
-  -> GenericArgument right
-mapGenericArgument visit argument = GenericArgument
-  { genericArgumentPolarity = genericArgumentPolarity argument
-  , genericArgumentName = mapIdentifierExpression visit (genericArgumentName argument)
-  , genericArgumentOptional = genericArgumentOptional argument
-  , genericArgumentBound = visit (genericArgumentBound argument)
-  }
-
--- | A declaration is semantic block structure, not an expression which must
--- later be recognized by inspecting modifier and assignment nodes.
 -- | Modifier applications in a declaration are recorded from the innermost
 -- application to the outermost application: the right-to-left order in which
 -- declared syntax is expanded.
@@ -210,13 +196,6 @@ data DeclarationBranchProvider expression
   | EnclosingProvider Natural
   deriving (Eq, Ord, Show, Functor, Foldable, Traversable)
 
-mapDeclarationBranchReference
-  :: (left -> right)
-  -> DeclarationBranchReference left
-  -> DeclarationBranchReference right
-mapDeclarationBranchReference visit =
-  runIdentity . traverseDeclarationBranchReference (Identity . visit)
-
 traverseDeclarationBranchReference
   :: Applicative f
   => (left -> f right)
@@ -273,7 +252,6 @@ data Expression
   | Fun Expression
   | GenericIntroductionExpression (GenericArgument Expression)
   | FunctionTypeExpression Expression Expression
-  | FunctionBody [DependentDeclaration Expression Expression] Expression
   | FunctionApplication Expression Expression
   | DeclarationExpression (DependentDeclaration Expression Expression)
   | DeclarationBranchExpression (DeclarationBranchReference Expression)
@@ -295,9 +273,6 @@ data Expression
   -- | Select a syntax branch from the provider on the left. Matching keeps
   -- the capture expressions in the caller's lexical scope.
   | ProviderQualifiedExpression Expression Expression
-  -- | Open several explicitly selected namespaces for a @with@ body. This is
-  -- distinct from opening an ordinary argumentative-map value: overlaps are
-  -- retained and diagnosed only if the body selects an ambiguous name.
   | MapAccess Expression Expression
   | MapSpecification Expression Expression
   | Overload Expression Expression
@@ -316,17 +291,23 @@ data Expression
 pattern FunctionType :: Expression -> Expression -> Expression
 pattern FunctionType domain codomain = FunctionTypeExpression domain codomain
 
+stripSyntaxBoundary :: Expression -> Expression
+stripSyntaxBoundary (SyntaxBoundary inner) = stripSyntaxBoundary inner
+stripSyntaxBoundary expression = expression
+
+-- | The written domain and codomain of a function type expression, ignoring
+-- enclosing syntax boundaries.
+functionTypeSignature :: Expression -> Maybe (Expression, Expression)
+functionTypeSignature expression = case stripSyntaxBoundary expression of
+  FunctionTypeExpression domain codomain -> Just (domain, codomain)
+  _ -> Nothing
+
 -- | The written domain and codomain of a function attachment.
 attachedFunctionSignature :: Expression -> Maybe (Expression, Expression)
 attachedFunctionSignature expression = case expression of
   FunctionApplication signature _ -> functionTypeSignature signature
   MapSpecification _ signature -> functionTypeSignature signature
   _ -> Nothing
-  where
-    functionTypeSignature (FunctionTypeExpression domain codomain) = Just (domain, codomain)
-    functionTypeSignature (SyntaxBoundary inner) =
-      functionTypeSignature inner
-    functionTypeSignature _ = Nothing
 
 -- | View both a bare dependent argument and its specification-sugar form.
 -- Assignment does not add another dependent-argument AST case: @name := value@
@@ -522,78 +503,6 @@ requiredIdentifierExpression identifier = case identifier of
     Just (IdentifierExpressionBody present)
   _ -> Nothing
 
-data OperatorExpression
-  = NaturalValue Natural
-  | EllipsisValue
-  | SkipValue
-  | AsciiStringValue String
-  | NothingValue
-  | StringTemplateValue
-      (NonEmpty (StringTemplateInterpolation OperatorExpression))
-  | IdentifierExpressionValue OperatorExpression
-  | EmptyMap
-  | Sequential (NonEmpty OperatorExpression)
-  | ArgumentativeMapValue [OperatorExpression]
-  | Expansion OperatorExpression OperatorExpression
-  | Range OperatorExpression OperatorExpression
-  | RangePlus OperatorExpression
-  | RangeMinus OperatorExpression
-  | AnyTypeValue
-  | NaturalTypeValue
-  | IntegerTypeValue
-  | BooleanValue Bool
-  | BooleanTypeValue
-  | EitherValue OperatorExpression OperatorExpression
-  | OptionalValue OperatorExpression
-  | MaybeThenValue OperatorExpression OperatorExpression
-  | ConditionalValue
-      OperatorExpression
-      OperatorExpression
-      OperatorExpression
-  | Add OperatorExpression OperatorExpression
-  | Subtract OperatorExpression OperatorExpression
-  | Positive OperatorExpression
-  | Negate OperatorExpression
-  | Equal OperatorExpression OperatorExpression
-  | NotEqual OperatorExpression OperatorExpression
-  | Less OperatorExpression OperatorExpression
-  | LessOrEqual OperatorExpression OperatorExpression
-  | Greater OperatorExpression OperatorExpression
-  | GreaterOrEqual OperatorExpression OperatorExpression
-  | CoalizationValue OperatorExpression
-  | FunValue OperatorExpression
-  | GenericIntroductionValue
-      (GenericArgument OperatorExpression)
-  | FunctionTypeValue OperatorExpression OperatorExpression
-  | FunctionBodyValue
-      [DependentDeclaration OperatorExpression OperatorExpression]
-      OperatorExpression
-  | FunctionApplicationValue OperatorExpression OperatorExpression
-  | DeclarationValue (DependentDeclaration OperatorExpression OperatorExpression)
-  | DeclarationBranchValue (DeclarationBranchReference OperatorExpression)
-  | DeclarationBranchApplicationValue
-      (DeclarationBranchReference OperatorExpression) [OperatorExpression]
-  | IdentifierReferenceValue SimpleIdentifierString
-  | LineBreakValue
-  | UnresolvedSyntaxValue String
-  | LookupValue OperatorExpression
-  | Multiply OperatorExpression OperatorExpression
-  | Power OperatorExpression OperatorExpression
-  | Concatenate OperatorExpression OperatorExpression
-  | ScopedExpressionValue OperatorExpression OperatorExpression
-  | ProviderQualifiedValue OperatorExpression OperatorExpression
-  | Access OperatorExpression OperatorExpression
-  | Specify OperatorExpression OperatorExpression
-  | OverloadValue OperatorExpression OperatorExpression
-  | SafeOverloadValue OperatorExpression OperatorExpression
-  | DependentArgumentValue
-      (IdentifierExpression OperatorExpression)
-      (Maybe OperatorExpression)
-  deriving (Eq, Show)
-
-toOperatorExpression :: Expression -> OperatorExpression
-toOperatorExpression = lower
-
 -- | Normalize children before applying the structural rule of their owner.
 -- Canonical normalization also covers the syntax carried by branch selectors.
 normalizeExpression :: Expression -> Expression
@@ -648,100 +557,24 @@ isEmptyMap (AtlasMap []) = True
 isEmptyMap (MapSequence []) = True
 isEmptyMap _ = False
 
-lower :: Expression -> OperatorExpression
-lower (EllipsisNatural value) = NaturalValue value
-lower EllipsisLiteral = EllipsisValue
-lower Skip = SkipValue
-lower (AsciiStringLiteral value) = AsciiStringValue value
-lower NothingLiteral = NothingValue
-lower (StringTemplate parts) =
-  StringTemplateValue (fmap lowerStringTemplateInterpolation parts)
-lower (IdentifierExpression operand) = IdentifierExpressionValue (lower operand)
-lower (AtlasMap []) = EmptyMap
-lower (AtlasMap expressions) =
-  combineExpansions (map lowerSegment (segments expressions))
-lower (ArgumentativeMap expressions) =
-  ArgumentativeMapValue (map lower expressions)
-lower (MapSequence []) = EmptyMap
-lower (MapSequence (expressionValue : expressions)) =
-  Sequential (lower expressionValue :| map lower expressions)
-lower (SyntaxBoundary expressionValue) = lower expressionValue
-lower (UnresolvedApplication expressions) = lower (applicationFrom expressions)
-lower (MapExpansion left right) = Expansion (lower left) (lower right)
-lower (SuperEllipsisRange lowerBound upperBound) =
-  Range (lower lowerBound) (lower upperBound)
-lower (SuperEllipsisRangePlus lowerBound) = RangePlus (lower lowerBound)
-lower (SuperEllipsisRangeMinus upperBound) = RangeMinus (lower upperBound)
-lower AnyType = AnyTypeValue
-lower NaturalType = NaturalTypeValue
-lower IntegerType = IntegerTypeValue
-lower (BooleanLiteral value) = BooleanValue value
-lower BooleanType = BooleanTypeValue
-lower (EitherType left right) = EitherValue (lower left) (lower right)
-lower (OptionalType operand) = OptionalValue (lower operand)
-lower (MaybeThen optional branch) =
-  MaybeThenValue (lower optional) (lower branch)
-lower (Conditional condition consequent alternative) =
-  ConditionalValue (lower condition) (lower consequent) (lower alternative)
-lower (Addition left right) = Add (lower left) (lower right)
-lower (Subtraction left right) = Subtract (lower left) (lower right)
-lower (Plus operand) = Positive (lower operand)
-lower (Minus operand) = Negate (lower operand)
-lower (Equality left right) = Equal (lower left) (lower right)
-lower (Inequality left right) = NotEqual (lower left) (lower right)
-lower (LessThan left right) = Less (lower left) (lower right)
-lower (LessThanOrEqual left right) = LessOrEqual (lower left) (lower right)
-lower (GreaterThan left right) = Greater (lower left) (lower right)
-lower (GreaterThanOrEqual left right) = GreaterOrEqual (lower left) (lower right)
-lower (Coalization operand) = CoalizationValue (lower operand)
-lower (Fun operand) = FunValue (lower operand)
-lower (GenericIntroductionExpression introduction) =
-  GenericIntroductionValue (mapGenericArgument lower introduction)
-lower (FunctionTypeExpression input output) =
-  FunctionTypeValue (lower input) (lower output)
-lower (FunctionBody bindings result) = FunctionBodyValue
-  (map (mapDependentDeclaration lower) bindings) (lower result)
-lower (FunctionApplication function input) = FunctionApplicationValue (lower function) (lower input)
-lower (DeclarationExpression declaration) =
-  DeclarationValue (mapDependentDeclaration lower declaration)
-lower (DeclarationBranchExpression reference) =
-  DeclarationBranchValue (mapDeclarationBranchReference lower reference)
-lower (DeclarationBranchApplication reference captures) =
-  DeclarationBranchApplicationValue
-    (mapDeclarationBranchReference lower reference) (map lower captures)
-lower (IdentifierReference name) = IdentifierReferenceValue name
-lower LineBreak = LineBreakValue
-lower (UnresolvedSyntaxLiteral literal) = UnresolvedSyntaxValue literal
-lower (Lookup operand) = LookupValue (lower operand)
-lower (Multiplication left right) = Multiply (lower left) (lower right)
-lower (Exponentiation left right) = Power (lower left) (lower right)
-lower (MapConcatenation left right) =
-  Concatenate (lower left) (lower right)
-lower (ScopedExpression source body) =
-  ScopedExpressionValue (lower source) (lower body)
-lower (ProviderQualifiedExpression source body) =
-  ProviderQualifiedValue (lower source) (lower body)
-lower (MapAccess left right) = Access (lower left) (lower right)
-lower (MapSpecification left right) = Specify (lower left) (lower right)
-lower (Overload left right) = OverloadValue (lower left) (lower right)
-lower (SafeOverload left right) = SafeOverloadValue (lower left) (lower right)
-lower (ReverseMapSpecification target source) =
-  Specify (lower source) (lower target)
-lower (ReverseOverload supplied defaults) =
-  OverloadValue (lower defaults) (lower supplied)
-lower (ReverseSafeOverload supplied defaults) =
-  SafeOverloadValue (lower defaults) (lower supplied)
-lower (DependentArgument name typeAnnotation) =
-  DependentArgumentValue
-    (mapIdentifierExpression lower name)
-    (lower <$> typeAnnotation)
-
-lowerStringTemplateInterpolation
-  :: StringTemplateInterpolation Expression
-  -> StringTemplateInterpolation OperatorExpression
-lowerStringTemplateInterpolation
-    (StringTemplateInterpolation expressionValue) =
-  StringTemplateInterpolation (lower expressionValue)
+-- | Lower map notation, transient parser wrappers, and reverse operators into
+-- canonical operator form directly on 'Expression'.
+lowerExpression :: Expression -> Expression
+lowerExpression expression = case expression of
+  AtlasMap [] -> AtlasMap []
+  AtlasMap expressions ->
+    combineExpansions (map lowerSegment (segments expressions))
+  MapSequence [] -> AtlasMap []
+  MapSequence expressions -> MapSequence (map lowerExpression expressions)
+  SyntaxBoundary expressionValue -> lowerExpression expressionValue
+  UnresolvedApplication expressions -> lowerExpression (applicationFrom expressions)
+  ReverseMapSpecification target source ->
+    MapSpecification (lowerExpression source) (lowerExpression target)
+  ReverseOverload supplied defaults ->
+    Overload (lowerExpression defaults) (lowerExpression supplied)
+  ReverseSafeOverload supplied defaults ->
+    SafeOverload (lowerExpression defaults) (lowerExpression supplied)
+  _ -> runIdentity (traverseExpressionWith AllSyntaxChildren (Identity . lowerExpression) expression)
 
 data Segment
   = ExpressionSegment (NonEmpty Expression)
@@ -760,25 +593,25 @@ segments = go []
     finishExpressions =
       maybe [] (pure . ExpressionSegment) . NonEmpty.nonEmpty . reverse
 
-lowerSegment :: Segment -> OperatorExpression
-lowerSegment (ExpressionSegment (value :| [])) = lower value
-lowerSegment (ExpressionSegment values) = Sequential (lower <$> values)
-lowerSegment (MapSegment expressionValue) = lower expressionValue
+lowerSegment :: Segment -> Expression
+lowerSegment (ExpressionSegment (value :| [])) = lowerExpression value
+lowerSegment (ExpressionSegment values) =
+  MapSequence (NonEmpty.toList (lowerExpression <$> values))
+lowerSegment (MapSegment expressionValue) = lowerExpression expressionValue
 
-combineExpansions :: [OperatorExpression] -> OperatorExpression
-combineExpansions [] = EmptyMap
+combineExpansions :: [Expression] -> Expression
+combineExpansions [] = AtlasMap []
 combineExpansions [expressionValue] = expressionValue
 combineExpansions (firstExpression : rest) =
-  Expansion firstExpression (combineExpansions rest)
-
+  MapExpansion firstExpression (combineExpansions rest)
 
 -- | One shared traversal of immediate AST children, preserving identifiers and
 -- literal metadata. Analyses and source migrations compose it recursively.
 traverseExpressionChildren :: Applicative f => (Expression -> f Expression) -> Expression -> f Expression
 traverseExpressionChildren = traverseExpressionWith ExecutableChildren
 
--- | The rewriter finalizes each function-body declaration as a complete child
--- before that declaration can publish any effects to subsequent siblings.
+-- | Traverse immediate rewrite children, keeping declaration branch references
+-- intact while allowing declarations to finalize before publishing effects.
 traverseRewriteChildren :: Applicative f => (Expression -> f Expression) -> Expression -> f Expression
 traverseRewriteChildren = traverseExpressionWith RewriteChildren
 
@@ -839,9 +672,6 @@ traverseExpressionWith selection visit expression = case expression of
     ReverseMapSpecification <$> visit a <*> visit b
   ReverseOverload a b -> ReverseOverload <$> visit a <*> visit b
   ReverseSafeOverload a b -> ReverseSafeOverload <$> visit a <*> visit b
-  FunctionBody xs y -> FunctionBody
-    <$> traverse bodyDeclaration xs
-    <*> visit y
   Conditional a b c -> Conditional <$> visit a <*> visit b <*> visit c
   ScopedExpression source body ->
     ScopedExpression <$> visit source <*> visit body
@@ -865,12 +695,6 @@ traverseExpressionWith selection visit expression = case expression of
         (\provider -> reference { declarationReferenceProvider = provider })
           <$> traverse (traverse visit) (declarationReferenceProvider reference)
       RewriteChildren -> pure reference
-    bodyDeclaration declaration = case selection of
-      RewriteChildren -> retainDeclaration declaration
-        <$> visit (DeclarationExpression declaration)
-      _ -> traverseDeclarationWith identifier visit declaration
-    retainDeclaration _ (DeclarationExpression declaration) = declaration
-    retainDeclaration original _ = original
     part interpolation@(StringTemplateInterpolation value) = case (selection, value) of
       (AllSyntaxChildren, _) -> StringTemplateInterpolation <$> visit value
       (_, AsciiStringLiteral {}) -> pure interpolation

@@ -36,7 +36,7 @@ decidePrimitiveSubfederation source target =
       (_, OrdinalPrimitive) -> isTransfiniteOrdinal
         (interpretedSemantics source)
       (PrimitiveTypeForm actual, expected) | actual == expected -> True
-      (FunctionForm _, SyntaxPrimitive FunctionBodyAST) ->
+      (FunctionForm _, PrimitiveFunctionBodyPrimitive) ->
         isJust (interpretedFunctionBody source)
       _ -> False
 
@@ -58,7 +58,7 @@ isTransfiniteOrdinal :: ValueSemantics -> Bool
 isTransfiniteOrdinal semantics = case semantics of
   ExplicitSemantics level _ -> level > 1
   FormulationSemantics level -> level > 0
-  DependentArgumentTypeSemantics _ underlying _ _ ->
+  DependentArgumentTypeSemantics _ underlying _ ->
     isTransfiniteOrdinal underlying
   AssignmentSemantics _ _ given -> isTransfiniteOrdinal given
   SpecificationSemantics source _ -> isTransfiniteOrdinal source

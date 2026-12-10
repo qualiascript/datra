@@ -10,23 +10,32 @@ module Evaluation.Inverse
   , prepareDeclarationCanonicalEvidence
   ) where
 
+import Data.Functor.Const (Const (..))
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
+import Data.Monoid (Any (..))
 import Data.Set (Set)
 import Data.Set qualified as Set
 import DatraLanguage.AST
-  ( DeclarationBranchProvider (..)
-  , DeclarationBranchReference (..)
-  , DependentDeclaration (..)
+  ( DeclarationBranchReference (..)
+  , DependentDeclaration
   , Expression (..)
   , IdentifierExpression (..)
   , SimpleIdentifierString (..)
   , StringTemplateInterpolation (..)
   , literalIdentifierName
+  , simpleIdentifierStringText
   )
 import DatraLanguage.ContextualDeclaration
   ( ContextualRole (ContextualIt)
+  , contextualAccessRole
+  , contextualRoleNames
   , contextualSurfaceName
+  , isContextualAccessOf
+  )
+import DatraLanguage.Scoping
+  ( ChildScope (..)
+  , traverseScopedExpressionChildren
   )
 import DatraTypes
 import DatraTypes.Evaluation (ResolutionStack, ScopedInterpreter)
@@ -35,14 +44,11 @@ import DatraTypes.Scope
   ( DeclarationOccurrence
   , DependentDeclarationBinding (..)
   , DependentDeclarationImplementation (..)
-  , OpenedDeclarationProvider (..)
   , Scope
   , ScopedDependentDeclaration (..)
   )
 import Evaluation.Scope
-  ( openedDeclarationProviderAt
-  , resolveDeclarationBranchInGroup
-  , resolveDeclarationBranchReference
+  ( resolveStaticDeclarationBranch
   , scopedDependentDeclarationBranchDeclaration
   , scopedDependentDeclarationBranchEvidence
   , scopedDependentDeclarationImplementation
@@ -50,7 +56,7 @@ import Evaluation.Scope
   )
 import Numeric.Natural (Natural)
 
--- | Build a lazy 'FunctionInverseProof' for a source 'FunctionBody'.
+-- | Build a lazy 'FunctionInverseProof' for a source function block.
 -- Ordinary non-@val@ functions never force this computation.
 deriveFunctionInverse
   :: ScopedInterpreter
@@ -210,6 +216,8 @@ analyzeExpressionInverter slots evaluateStatic resolveBranch expr = go expr
 
     go (SyntaxBoundary inner) = go inner
     go current
+      | isContextualAccessOf ContextualIt current = Just <$> contextualItSlotInverter slots
+    go current
       | not (exprReferencesCaptures captureNames current) = do
           value <- evaluateStatic current
           Right (Just (constantSlotInverter value))
@@ -355,100 +363,42 @@ resolveBranchInverse activeOccurrence scope reference =
             Just evidenceEither -> do
               canonical <- evidenceEither
               let evalWitness witness = do
-                    name <- canonicalProjectName canonical witness
+                    name <- projectDeclarationSourceName witness
                     recovered <- canonicalRecoverValue canonical name
                     case recovered of
                       DecisionProved val -> Right val
                       _ -> Left (NonInjectiveDeclaration (DeclarationInjectivityUndecidable Nothing))
               Right (Just (declarationCanonicalInverse targetOcc canonical evalWitness))
   where
-    resolveTarget = case declarationReferenceProvider reference of
-      Nothing -> resolveDeclarationBranchReference reference scope
-      Just (EnclosingProvider depth) ->
-        openedDeclarationProviderAt depth scope
-          >>= resolveDeclarationBranchInGroup reference . openedDeclarationProviderGroup
-      Just (CallerProvider _) -> Nothing
+    resolveTarget = resolveStaticDeclarationBranch reference scope
 
 slotNameSet :: [PreparedDependentSlot] -> Set String
 slotNameSet slots =
   Set.fromList
-    (contextualSurfaceName ContextualIt
-      : [name | slot <- slots, Just name <- [preparedDependentSlotName slot]])
+    (contextualRoleNames ContextualIt
+      <> [name | slot <- slots, Just name <- [preparedDependentSlotName slot]])
 
--- | Exhaustively check whether an expression mentions any capture slot or @it@.
--- Conservative on shadowing (returning True simply falls back to structural or
--- finite analysis rather than falsely treating an expression as constant).
+-- | Exhaustively check whether an expression mentions any capture slot or @it@
+-- from the enclosing declaration scope, delegating all lexical and contextual
+-- scope transitions to 'DatraLanguage.Scoping.traverseScopedExpressionChildren'.
 exprReferencesCaptures :: Set String -> Expression -> Bool
-exprReferencesCaptures names = go
+exprReferencesCaptures names = go 0 names
   where
-    go expr = case expr of
-      EllipsisNatural _ -> False
-      EllipsisLiteral -> False
-      Skip -> False
-      AsciiStringLiteral _ -> False
-      NothingLiteral -> False
-      StringTemplate parts -> any goInterp parts
-      IdentifierExpression inner -> go inner
-      AtlasMap items -> any go items
-      ArgumentativeMap items -> any go items
-      MapSequence items -> any go items
-      SyntaxBoundary inner -> go inner
-      UnresolvedApplication items -> any go items
-      MapExpansion left right -> go left || go right
-      SuperEllipsisRange left right -> go left || go right
-      SuperEllipsisRangePlus inner -> go inner
-      SuperEllipsisRangeMinus inner -> go inner
-      AnyType -> False
-      NaturalType -> False
-      IntegerType -> False
-      BooleanLiteral _ -> False
-      BooleanType -> False
-      EitherType left right -> go left || go right
-      OptionalType inner -> go inner
-      MaybeThen left right -> go left || go right
-      Conditional cond t f -> go cond || go t || go f
-      Addition left right -> go left || go right
-      Subtraction left right -> go left || go right
-      Plus inner -> go inner
-      Minus inner -> go inner
-      Equality left right -> go left || go right
-      Inequality left right -> go left || go right
-      LessThan left right -> go left || go right
-      LessThanOrEqual left right -> go left || go right
-      GreaterThan left right -> go left || go right
-      GreaterThanOrEqual left right -> go left || go right
-      Coalization inner -> go inner
-      Fun inner -> go inner
-      GenericIntroductionExpression _ -> True
-      FunctionTypeExpression left right -> go left || go right
-      FunctionBody decls body -> any goDecl decls || go body
-      FunctionApplication left right -> go left || go right
-      DeclarationExpression decl -> goDecl decl
-      DeclarationBranchExpression ref -> goRef ref
-      DeclarationBranchApplication ref args -> goRef ref || any go args
-      IdentifierReference (SimpleIdentifierString name) -> Set.member name names
-      LineBreak -> False
-      UnresolvedSyntaxLiteral _ -> False
-      Lookup inner -> go inner
-      Multiplication left right -> go left || go right
-      Exponentiation left right -> go left || go right
-      MapConcatenation left right -> go left || go right
-      ScopedExpression left right -> go left || go right
-      ProviderQualifiedExpression left right -> go left || go right
-      MapAccess left right -> go left || go right
-      MapSpecification left right -> go left || go right
-      Overload left right -> go left || go right
-      SafeOverload left right -> go left || go right
-      ReverseMapSpecification left right -> go left || go right
-      ReverseOverload left right -> go left || go right
-      ReverseSafeOverload left right -> go left || go right
-      DependentArgument (IdentifierExpressionBody headExpr) mAnn ->
-        go headExpr || maybe False go mAnn
+    itSurface = contextualSurfaceName ContextualIt
 
-    goInterp (StringTemplateInterpolation inner) = go inner
-    goDecl decl =
-      let IdentifierExpressionBody headExpr = dependentDeclarationHead decl
-      in go headExpr || go (dependentDeclarationImplementation decl)
-    goRef ref = case declarationReferenceProvider ref of
-      Just (CallerProvider expr) -> go expr
-      _ -> False
+    go :: Natural -> Set String -> Expression -> Bool
+    go itDepth active expr
+      | Just (ContextualIt, depth) <- contextualAccessRole expr =
+          depth >= itDepth
+      | otherwise = case expr of
+          GenericIntroductionExpression _ -> True
+          IdentifierReference (SimpleIdentifierString name)
+            | name == itSurface -> itDepth == 0 && Set.member name active
+            | otherwise -> Set.member name active
+          _ -> getAny . getConst $ traverseScopedExpressionChildren visitChild expr
+      where
+        visitChild scope child = Const . Any $
+          let shadowed = Set.fromList (map simpleIdentifierStringText (childScopeLexicalNames scope))
+              nextActive = Set.difference active shadowed
+              itDelta = fromIntegral (length (filter (== ContextualIt) (childScopeContextualRoles scope)))
+          in go (itDepth + itDelta) nextActive child

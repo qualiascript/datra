@@ -9,7 +9,6 @@ module DatraLanguage.Diagnostics.Locales.Romanian
   , localizeInterpretingError
   , localizeSuperEllipsisRangeError
   , localizeSuperEllipsisRangeConcatError
-  , romanianOrdinal
   ) where
 
 import Data.List (intercalate)
@@ -191,7 +190,6 @@ localizeCandidateRejectionReport report = LocalizedMessage
 candidateRejectionReasonText :: CandidateRejectionReason -> String
 candidateRejectionReasonText reason = case reason of
   TypedHoleMismatch -> "rezultatul capturat este în afara tipului cerut"
-  GenericBoundMismatch -> "intrarea generică dedusă încalcă limita"
   RequiredChildExhausted -> "expresia copil necesară nu are rezultat aplicabil"
 
 localizeAccessError :: AccessError -> LocalizedMessage
@@ -322,10 +320,6 @@ localizeInterpretingError reason =
       LocalizedMessage
         "concatenarea nu schimbă sensul acestei expresii"
         ["folosiți ; între operanzi sau eliminați virgula finală"]
-    RedundantAssignment ->
-      LocalizedMessage
-        "atribuirea inferată este redundantă pentru o valoare totală"
-        ["folosiți : în loc de :="]
     AccessRejected rejection -> localizeAccessError rejection
     GivenValueOutsideTypeAnnotation expected given ->
       LocalizedMessage
@@ -399,9 +393,6 @@ localizeInterpretingError reason =
 localizeFunctionFailure :: FunctionFailure -> LocalizedMessage
 localizeFunctionFailure failure =
   case failure of
-    MissingNativeArgument name ->
-      LocalizedMessage "funcția nativă nu a primit un argument obligatoriu"
-        ["argument: " <> name]
     AmbiguousFunctionSumApplication ->
       LocalizedMessage "aplicarea sumei de funcții este ambiguă" []
     AmbiguousFunctionArgumentBindings ->

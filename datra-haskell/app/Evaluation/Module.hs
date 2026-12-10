@@ -7,8 +7,6 @@ module Evaluation.Module
   ) where
 
 import DatraTypes
-import DatraTypes.Evaluation
-  ( BlockExecutionResult (blockExecutionValue) )
 import DatraTypes.Module
 import DatraTypes.Module.Source (ModuleSource (ModuleSource))
 import DatraTypes.Scope
@@ -19,10 +17,9 @@ import Evaluation.Expression
   )
 import Evaluation.Scope
   ( dependentDeclarationSingletonName
+  , dependentDeclarationsForValue
   , extendImportedDependentDeclarations
   )
-import Evaluation.Scope.DependentDeclarations
-  ( dependentDeclarationsForValue )
 
 installPreparedModules
   :: PreparedModules
@@ -51,7 +48,7 @@ prepareModule mode base (ModuleSource path expression) = do
       value <- evaluateScopedDeclarationValue declaration name
       prepared <- case interpretedExpressionBlock value of
         Nothing -> Right value
-        Just block -> blockExecutionValue <$>
+        Just block ->
           executeExpressionBlockAt (childEvaluationIdentity 1 identity)
             base [] block
       case mode of

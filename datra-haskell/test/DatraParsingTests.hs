@@ -25,7 +25,7 @@ import DatraLanguage.AST
   , literalIdentifierExpression
   , normalizeExpression
   , rewriteChildren
-  , toOperatorExpression
+  , lowerExpression
   )
 import DatraLanguage.Pretty (renderExpression)
 import DatraLanguage.DependentDeclaration
@@ -53,19 +53,23 @@ import DatraLanguage.AST.Syntax qualified as AST
 import DatraLanguage.AST.Reserved qualified as Reserved
 import DatraLanguage.AST.Source (renderSourceExpression)
 import DatraLanguage.ConcreteSyntax (sourceSpace)
+import Datra.TestSupport
+  ( assertAstRoundTripWithSourceName
+  , parseDatraAstWithSourceName
+  , parseDatraWithSourceName
+  , ref
+  , renderParseFailure
+  , templateLiteral
+  , testStringTemplate
+  )
 import DatraLanguage.Diagnostics
   ( Located (Located, locatedValue)
   , SourcePosition (SourcePosition)
   , SourceSpan (SourceSpan)
-  , withoutSourceSpan
   )
 import DatraLanguage.Diagnostics.Application
   ( LiteralTemplateParseFailure (..)
   , ParseFailure (..)
-  )
-import DatraLanguage.Diagnostics.Localization
-  ( Locale (English)
-  , renderDatraError
   )
 import DatraLanguage.Identifier qualified as Identifier
 import Interpreting.Source
@@ -78,11 +82,10 @@ import Parsing
   ( parseDatraRawLocatedWithSourceName
   , parseSourceExpression
   )
-import CanonicalParsing (parseDatraAstLocatedWithSourceName)
+import DatraLanguage.Scoping (staticIdentifierNames)
 import DatraTypes.FunctionType
   ( GenericBinder (..)
   , genericBinders
-  , genericLiteralNames
   , FunctionTypeIdentifier (..)
   , PreparedFunctionDomain (..)
   , PreparedFunctionDomainKind (..)
@@ -119,23 +122,14 @@ import Test.Tasty.HUnit (assertBool, assertEqual, assertFailure, testCase)
 main :: IO ()
 main = defaultMain testTree
 
-renderParseFailure :: ParseFailure -> String
-renderParseFailure = renderDatraError English . withoutSourceSpan
-
 testSourceName :: FilePath
 testSourceName = "test/DatraParsingTests.hs"
 
 parseDatra :: String -> Either ParseFailure Expression
-parseDatra source = do
-  Located _ parsed <-
-    parseDatraRawLocatedWithSourceName testSourceName source
-  pure (case parsed of
-    SyntaxBoundary value -> value
-    value -> value)
+parseDatra = parseDatraWithSourceName testSourceName
 
 parseDatraAst :: String -> Either ParseFailure Expression
-parseDatraAst source = locatedValue <$>
-  parseDatraAstLocatedWithSourceName testSourceName source
+parseDatraAst = parseDatraAstWithSourceName testSourceName
 
 testTree :: TestTree
 testTree =
@@ -267,13 +261,13 @@ testStructuralNormalization = do
         }
       normalizedDeclaration = declaration
         { dependentDeclarationImplementation = MapSpecification normalized NaturalType }
-      body = FunctionBody [declaration] selected
+      body = MapSequence [DeclarationExpression declaration, selected]
   assertEqual "the selector is metadata for executable expression traversal"
     [AtlasMap [], capture] (expressionChildren selected)
-  assertEqual "a function-body declaration is one rewrite child"
+  assertEqual "a block sequence declaration is one rewrite child"
     [DeclarationExpression declaration, selected] (rewriteChildren body)
   assertEqual "canonical normalization retains the selector ordinal and capture slots"
-    (FunctionBody [normalizedDeclaration] normalized) (normalizeExpression body)
+    (MapSequence [DeclarationExpression normalizedDeclaration, normalized]) (normalizeExpression body)
 
 testStringTemplateParsing :: IO ()
 testStringTemplateParsing = do
@@ -860,6 +854,8 @@ testGenericSourceParsing = do
     other -> fail ("unexpected structured generic AST: " <> show other)
   assertGenericRejected "private optional generic name is rejected"
     "{value? : &_T?} -> Any"
+  assertGenericRejected "private multi-branch optional generic name is rejected"
+    "{value? : &(\"_T\" | \"U\")?} -> Any"
   duplicate <- parseGenericSource
     "{a? : &T; b? : ^T?} -> T"
   case duplicate of
@@ -937,7 +933,7 @@ testBinders :: Expression -> [GenericBinder (NonEmpty SimpleIdentifierString)]
 testBinders domain =
   [ GenericBinder position argument names
   | (position, argument) <- zip [0 ..] (genericBinders domain)
-  , Just names <- [NonEmpty.nonEmpty (genericLiteralNames argument)]
+  , Just names <- [NonEmpty.nonEmpty (staticIdentifierNames (genericArgumentName argument))]
   ]
 
 genericArgument
@@ -1141,7 +1137,6 @@ regressionTests = do
       (natural 3))
   mapM_ (\value -> assertAstRoundTrip "new syntax AST roundtrip" (renderExpression value))
     [ scopeAccess (ref "_this") "abc"
-    , FunctionBody [] (IdentifierReference (SimpleIdentifierString "x"))
     , Overload (natural 1) (natural 2)
     , Coalization (AtlasMap [natural 1, natural 2])
     , datraRef ["add"]
@@ -1207,6 +1202,8 @@ regressionTests = do
       ])
   assertRejected "private argument names cannot be optional"
     "{_x? : Nat; y : Nat}"
+  assertRejected "private multi-branch argument names cannot be optional"
+    "{(\"_x\" | \"y\")? : Nat; z : Nat}"
   assertParsed "an unmarked multiline sequence remains ordinary syntax"
     "my_val := 5 ~>\n a := 2\nyield a"
     (AtlasMap
@@ -1230,74 +1227,42 @@ regressionTests = do
     (FunctionApplication
       (ref "begin")
       (AST.dependentArgumentType "x" (natural 1)))
-  incompleteDo <- parseSource
-    "(f := ({n? : Nat} -> () do verify n of Nat)\n)"
-  assert "an incomplete do form is not expanded to a function body"
-    (case incompleteDo of
-      Right actual -> not (containsFunctionBody actual)
-      Left _ -> False)
-  newlineSignature <- parseSource
-    "(f := ({n? : Nat} -> Nat\nyield n + 1)\n)"
-  assert "a newline after a signature does not create a function body"
-    (case newlineSignature of
-      Right actual -> not (containsFunctionBody actual)
-      Left _ -> False)
-  let identityBody = FunctionBody [] (ref "value")
-      optionalInput =
+  let optionalInput =
         ArgumentativeMap
           [OptionalType (AST.dependentArgumentType "value" (ref "Any"))]
-      arrowBody input output = FunctionApplication
-        (FunctionType input output)
-        identityBody
-      appliedBody input = FunctionApplication input identityBody
-  assertParsed "a function body follows an explicit function type"
-    "{value? : Any} -> Any do yield value"
-    (arrowBody optionalInput (ref "Any"))
-  assertParsed "a function body infers Any after a non-function type"
-    "{value? : Any} do yield value"
-    (appliedBody optionalInput)
-  assertParsed "a host function body infers Any after a non-function type"
+      assertParsedFunctionWithBegin label source expectedInput expectedOutput = do
+        parsed <- parseSource ("(" <> source <> "\n)")
+        case parsed of
+          Right (FunctionApplication (FunctionType actualInput actualOutput)
+              (DeclarationBranchApplication _ [actualBody]))
+            | actualInput == expectedInput
+            , actualOutput == expectedOutput
+            , actualBody == ref "value" -> pure ()
+          other -> fail (label <> ": unexpected parse result: " <> show other)
+  assertParsedFunctionWithBegin "a begin body follows an explicit function type"
+    "{value? : Any} -> Any begin yield value"
+    optionalInput (ref "Any")
+  assertParsed "a host function body application remains an ordinary application"
     "Nat Datra.fun_body"
     (FunctionApplication (ref "Nat") (datraRef ["fun_body"]))
   assertParsed "a leading host member remains a standalone value"
     "Datra.Any"
     (datraRef ["Any"])
-  assertParsed "a parenthesized type retains its signature boundary"
-    "(Nat) do yield value"
-    (appliedBody (ref "Nat"))
-  genericBody <- parseSource "((&T?) do yield value\n)"
-  case genericBody of
-    Right (FunctionApplication
-        (GenericIntroductionExpression introduction) body) ->
-      assert "a generic introduction remains an ordinary body application"
-        ( body == identityBody
-          && introduction
-            == genericArgument GenericProduct "T" True AnyType
-        )
-    result -> fail ("unexpected generic function body: " <> show result)
-  assertParsed "function domains accept forward specifications"
-    "(Nat ~> Any) -> Any do yield value"
-    (arrowBody
-      (MapSpecification (ref "Nat") (ref "Any"))
-      (ref "Any"))
-  assertParsed "inferred function domains accept forward specifications"
-    "(Nat ~> Any) do yield value"
-    (appliedBody (MapSpecification (ref "Nat") (ref "Any")))
-  assertParsed "function domains accept reverse specifications"
-    "(Any <~ Nat) -> Any do yield value"
-    (arrowBody
-      (MapSpecification (ref "Nat") (ref "Any"))
-      (ref "Any"))
-  assertParsed "inferred function domains accept reverse specifications"
-    "(Any <~ Nat) do yield value"
-    (appliedBody (MapSpecification (ref "Nat") (ref "Any")))
-  assertParsed "an explicit code-block codomain is preserved"
-    "{value? : Any} -> Nat do yield value"
-    (arrowBody optionalInput (ref "Nat"))
-  assertParsed "an explicit coalized codomain owns the following body"
-    "{value? : Any} -> >< (Nat; Nat) do yield value"
-    (arrowBody optionalInput
-      (Coalization (AtlasMap [ref "Nat", ref "Nat"])))
+  assertParsedFunctionWithBegin "function domains accept forward specifications"
+    "(Nat ~> Any) -> Any begin yield value"
+    (MapSpecification (ref "Nat") (ref "Any"))
+    (ref "Any")
+  assertParsedFunctionWithBegin "function domains accept reverse specifications"
+    "(Any <~ Nat) -> Any begin yield value"
+    (MapSpecification (ref "Nat") (ref "Any"))
+    (ref "Any")
+  assertParsedFunctionWithBegin "an explicit code-block codomain is preserved"
+    "{value? : Any} -> Nat begin yield value"
+    optionalInput (ref "Nat")
+  assertParsedFunctionWithBegin "an explicit coalized codomain owns the following body"
+    "{value? : Any} -> >< (Nat; Nat) begin yield value"
+    optionalInput
+    (Coalization (AtlasMap [ref "Nat", ref "Nat"]))
   categoryHole <- parseSource (unlines
     [ "(Expr := Int"
     , "`take %Expr` := (Int -> Int) Datra.fun_body"
@@ -2569,7 +2534,7 @@ genExpression =
     , Gen.subterm2 genExpression genExpression FunctionApplication
     , Gen.subterm2 genExpression genExpression ScopedExpression
     , Gen.subterm2 genExpression genExpression
-        (\binding result -> FunctionBody [generatedDeclaration binding] result)
+        (\binding result -> MapSequence [DeclarationExpression (generatedDeclaration binding), result])
     , Gen.subterm genExpression (testStringTemplate . (:[]) . StringTemplateInterpolation)
     , Gen.subterm genExpression IdentifierExpression
     , Gen.subterm2 genExpression genExpression MapExpansion
@@ -2762,25 +2727,10 @@ assertAstOutput label source expected = do
                 <> show (canonicalAst actual)
             )
   where
-    canonicalAst = toOperatorExpression . normalizeExpression
+    canonicalAst = lowerExpression . normalizeExpression
 
 assertAstRoundTrip :: String -> String -> IO ()
-assertAstRoundTrip label renderedAst =
-  case renderExpression <$> parseDatraAst renderedAst of
-    Left message ->
-      fail
-        (label <> ": emitted AST could not be parsed: "
-          <> renderParseFailure message)
-    Right roundTripped
-      | roundTripped == renderedAst -> pure ()
-      | otherwise ->
-          fail
-            ( label
-                <> ": AST round trip changed "
-                <> show renderedAst
-                <> " to "
-                <> show roundTripped
-            )
+assertAstRoundTrip = assertAstRoundTripWithSourceName testSourceName
 
 assertRejected :: String -> String -> IO ()
 assertRejected label source = do
@@ -2820,29 +2770,9 @@ parseSourceLocated visibility =
   parseDatraSourceLocatedWithModulesAndStandardLibraryVisibility
     visibility emptyPreparedModules
 
-containsFunctionBody :: Expression -> Bool
-containsFunctionBody FunctionBody {} = True
-containsFunctionBody value = any containsFunctionBody (expressionChildren value)
-
--- Source expectations describe the emitted AST directly. Keep these independent
--- of the parser's syntax expansion so they can catch changes in that expansion.
-ref :: String -> Expression
-ref = IdentifierReference . SimpleIdentifierString
-
 scopeAccess :: Expression -> String -> Expression
 scopeAccess source name = ScopedExpression source
   (IdentifierReference (SimpleIdentifierString name))
-
-templateLiteral :: String -> StringTemplateInterpolation Expression
-templateLiteral = StringTemplateInterpolation . AsciiStringLiteral
-
-testStringTemplate
-  :: [StringTemplateInterpolation Expression]
-  -> Expression
-testStringTemplate parts =
-  case NonEmpty.nonEmpty parts of
-    Just nonEmptyParts -> StringTemplate nonEmptyParts
-    Nothing -> error "test attempted to construct an empty string template"
 
 modified :: DeclarationModifier -> Expression -> Expression
 modified modifier expressionValue =

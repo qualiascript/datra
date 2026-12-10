@@ -2,6 +2,7 @@
 -- pairwise disjointness proofs for canonical @val@ declarations.
 module Evaluation.ValueImage
   ( projectDeclarationSourceName
+  , presentCanonicalValue
   , makeDeclarationCanonicalEvidence
   , declarationCanonicalInverse
   , requireProvedValueImage
@@ -123,6 +124,17 @@ projectDeclarationSourceName witness =
     (preparedDeclarationTemplate (sourceWitnessBranch witness))
     (sourceWitnessValues witness)
 
+presentCanonicalValue
+  :: DeclarationCanonicalEvidence
+  -> InterpretedValue
+  -> Either InterpretingError (Decision String)
+presentCanonicalValue canonical probe = do
+  recovered <- recoverValueImageMember (canonicalValueImage canonical) probe
+  case recovered of
+    DecisionProved witness -> DecisionProved <$> projectDeclarationSourceName witness
+    DecisionRefuted -> Right DecisionRefuted
+    DecisionUndecidable -> Right DecisionUndecidable
+
 makeDeclarationCanonicalEvidence
   :: DeclarationOccurrence
   -> DeclarationNameEvidence
@@ -133,18 +145,9 @@ makeDeclarationCanonicalEvidence occurrence nameEvidence valueImage evaluateWitn
   DeclarationCanonicalEvidence
     { canonicalNameEvidence = nameEvidence
     , canonicalValueImage = valueImage
-    , canonicalProjectName = projectDeclarationSourceName
-    , canonicalPresentValue = presentValue
     , canonicalRecoverValue = recoverValue
     }
   where
-    presentValue probe = do
-      recovered <- recoverValueImageMember valueImage probe
-      case recovered of
-        DecisionProved witness -> DecisionProved <$> projectDeclarationSourceName witness
-        DecisionRefuted -> Right DecisionRefuted
-        DecisionUndecidable -> Right DecisionUndecidable
-
     recoverValue name = do
       selected <- declarationNameSelector nameEvidence name
       case selected of

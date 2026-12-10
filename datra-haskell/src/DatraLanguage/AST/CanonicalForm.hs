@@ -12,7 +12,6 @@ data CanonicalForm
   = ArgumentativeMapForm
   | FunctionForm
   | GenericIntroductionForm
-  | BindingsForm
   | IdentifierReferenceForm
   | LineBreakForm
   | UnresolvedSyntaxForm
@@ -25,7 +24,6 @@ canonicalFormName :: CanonicalForm -> String
 canonicalFormName ArgumentativeMapForm = "argumentative-map"
 canonicalFormName FunctionForm = "fun"
 canonicalFormName GenericIntroductionForm = "generic-introduction"
-canonicalFormName BindingsForm = "bindings"
 canonicalFormName IdentifierReferenceForm = "ref"
 canonicalFormName LineBreakForm = "line-break"
 canonicalFormName UnresolvedSyntaxForm = "unresolved-syntax"

@@ -156,7 +156,7 @@ standardLibraryTests =
             )
             "7"
         , programCase "optional named values retain their map extent"
-            ( "measure := ({value? : Any} -> NatLimit do yield len value)\n"
+            ( "measure := ({value? : Any} -> NatLimit begin yield len value)\n"
                 <> "yield measure (value : (1; 2; 3))"
             )
             "3"
@@ -184,14 +184,14 @@ standardLibraryTests =
         [ programCase "literal fixed point"
             "yield fun 5" "5"
         , programCase "recursive Nat function"
-            ("factorial := fun {n? : Nat} -> Nat do yield "
+            ("factorial := fun {n? : Nat} -> Nat begin yield "
               <> "if n = 0 then 1 else n * this (n - 1)\n"
               <> "yield factorial 5")
             "120"
         , programCase "fun and let factorials agree"
-            ("inlineFactorial := fun {n? : Int} -> Int do yield "
+            ("inlineFactorial := fun {n? : Int} -> Int begin yield "
               <> "if n = 0 then 1 else n * this (n - 1)\n"
-              <> "let boundFactorial := ({n? : Int} -> Int do yield "
+              <> "let boundFactorial := ({n? : Int} -> Int begin yield "
               <> "if n = 0 then 1 else n * boundFactorial (n - 1))\n"
               <> "yield (inlineFactorial 6 = boundFactorial 6; "
               <> "inlineFactorial 6)")
@@ -221,7 +221,7 @@ standardLibraryTests =
         , programCase "fixed point subfederation"
             "yield (fun 5) of Nat" "true"
         , programCase "fixed point as an optional named argument"
-            ("apply := ({value? : Nat} -> Nat do yield value + 1)\n"
+            ("apply := ({value? : Nat} -> Nat begin yield value + 1)\n"
               <> "yield apply (fun 5)")
             "6"
         ]
@@ -244,7 +244,7 @@ standardLibraryTests =
                   <> "yield f (b:5;6)"
               , "11"
               )
-            , ( "f := (x:Int, {a?:Int;b?:Int} -> Int do yield x+a+b)\n"
+            , ( "f := (x:Int, {a?:Int;b?:Int} -> Int begin yield x+a+b)\n"
                   <> "yield f (x:3,b:5,6)"
               , "14"
               )
@@ -302,7 +302,7 @@ standardLibraryTests =
             "yield (>< (10; 20); 30)[0][1]"
             "20"
         , programCase "coalization occupies one function argument slot"
-            ( "f := ((>< (Nat; Nat); Str) -> Nat do yield it[0][1])\n"
+            ( "f := ((>< (Nat; Nat); Str) -> Nat begin yield it[0][1])\n"
                 <> "yield f((1; 2); \"x\")"
             )
             "2"
@@ -318,7 +318,7 @@ standardLibraryTests =
                 <> "(Nat; Maybe $Complement))"
             )
         , programCase "function results retain coalization"
-            ( "f := ({a? : Int} -> >< (Int; Int) do yield >< (a + 1; a + 2))\n"
+            ( "f := ({a? : Int} -> >< (Int; Int) begin yield >< (a + 1; a + 2))\n"
                 <> "yield f 3"
             )
             ">< (4; 5)"
@@ -335,7 +335,7 @@ standardLibraryTests =
             "values := (10; 20; 30)\nyield values[0, range 1 up]"
             "(10; 20; 30)"
         , programCase "semicolon access retains overlapping argument types"
-            ( "split := ({Args Int,} -> Any do "
+            ( "split := ({Args Int,} -> Any begin "
                 <> "yield it[0; 1..])\n"
                 <> "yield split(10; 20; 30)"
             )
@@ -365,11 +365,11 @@ standardLibraryTests =
         ]
     , testGroup "contextual result specification"
         [ programCase "selects a uniquely matching user-defined sum member"
-            ("f := (() -> ($MyNothing | MyJust : Int) do yield 5)\n"
+            ("f := (() -> ($MyNothing | MyJust : Int) begin yield 5)\n"
               <> "yield f()")
             "MyJust : 5"
         , programFailureCase "rejects ambiguous user-defined sum members"
-            ("f := (() -> (Left : Int | Right : Int) do yield 5)\n"
+            ("f := (() -> (Left : Int | Right : Int) begin yield 5)\n"
               <> "yield f()")
             (SourceEvaluationFailure
               (AtlasMapFederationOperationRefuted
@@ -391,7 +391,7 @@ standardLibraryTests =
             "yield () !? missing" "nothing"
         , programCase "list sequencing applies a function to a nonempty split"
             ( "head := ({candidate? : Int; remaining? : List Int} -> Int "
-                <> "do yield candidate)\n"
+                <> "begin yield candidate)\n"
                 <> "yield (1; 2; 3) !? head it"
             )
             "Just : 1"
@@ -401,33 +401,33 @@ standardLibraryTests =
             "yield (() !? missing) = nothing" "true"
         , programCase "list sequencing accepts an optional named parameter"
             ( "head := ({candidate? : Int; remaining? : List Int} -> Int "
-                <> "do yield candidate)\n"
+                <> "begin yield candidate)\n"
                 <> "apply := ({values? : List Int} -> Int? "
-                <> "do yield values !? head it)\n"
+                <> "begin yield values !? head it)\n"
                 <> "yield apply (4; 5)"
             )
             "Just : 4"
         , programCase "list sequencing result supports specification"
             ( "head := ({candidate? : Int; remaining? : List Int} -> Int "
-                <> "do yield candidate)\n"
+                <> "begin yield candidate)\n"
                 <> "yield ((1; 2) !? head it) ~> Int?"
             )
             "(Just : 1) ~> Maybe Int"
         , programCase "list sequencing result supports subfederation"
             ( "head := ({candidate? : Int; remaining? : List Int} -> Int "
-                <> "do yield candidate)\n"
+                <> "begin yield candidate)\n"
                 <> "yield ((1; 2) !? head it) of Int?"
             )
             "true"
         , programCase "optional named matcher accepts split positional values"
             ( "head := ({candidate? : Int; remaining? : List Int} -> Int "
-                <> "do yield candidate)\n"
+                <> "begin yield candidate)\n"
                 <> "yield (1; 2; 3) !? head it"
             )
             "Just : 1"
         , programFailureCase "required named matcher rejects split positional values"
             ( "head := ({candidate : Int; remaining : List Int} -> Int "
-                <> "do yield candidate)\n"
+                <> "begin yield candidate)\n"
                 <> "yield (1; 2; 3) !? head it"
             )
             (SourceEvaluationFailure
@@ -441,7 +441,7 @@ standardLibraryTests =
         [ programOverlapCase "duplicate scope member"
             "a:=5\na:=8\nyield this"
         , programFailureCase "specified function validates narrowed input"
-            ("f := ({x?:Int} -> Int do yield x+1)\n"
+            ("f := ({x?:Int} -> Int begin yield x+1)\n"
               <> "g := (f ~> ({x?:Nat} -> Int))\nyield g (-1)")
             (SourceEvaluationFailure
               (FunctionEvaluationFailed NoApplicableFunctionAlternative))
@@ -462,7 +462,6 @@ standardLibraryTests =
             , "Datra.Argument of Any"
             , "Datra.DeclarationExpression of Any"
             , "Datra.Block of Any"
-            , "Datra.FunctionBody of Any"
             , "(Nat; Datra.Expr) of Any"
             , "(5 ~> Any) = 5"
             , "(value : Any := 5) of (value : Any)"
@@ -520,25 +519,25 @@ standardLibraryTests =
             )
             "true"
         , programCase "Args accepts every finite positional prefix"
-            ( "values := ({Args Int,} -> Any do yield it)\n"
+            ( "values := ({Args Int,} -> Any begin yield it)\n"
                 <> "yield values(1; 2; 3) of {List Int,}"
             )
             "true"
         , programCase "Args reorders named and positional slots"
-            ( "values := ({Args Int,} -> Any do yield it)\n"
+            ( "values := ({Args Int,} -> Any begin yield it)\n"
                 <> "yield values(arg1 : 3, 0) of {List Int,}"
             )
             "true"
         , programCase "unmatched Args names fall back positionally"
-            ( "values := ({Args Int,} -> Any do yield it)\n"
+            ( "values := ({Args Int,} -> Any begin yield it)\n"
                 <> "yield values(my_arg : 3, 0)"
             )
             "(arg0 : 3; arg1 : 0)"
         , programCase "source-defined Args supports string-template functions"
-            ( "MyArgs := &T? -> Any do\n"
-                <> "  slots := (^_i :: Nat) -> Any do yield $\"arg%(_i)\"? : T\n"
-                <> "yield ((^n? :: Nat) -> Any do yield slots[0..n])\n"
-                <> "display := {MyArgs Int,} -> Str do yield \"%(it)\"\n"
+            ( "MyArgs := &T? -> Any begin\n"
+                <> "  slots := (^_i :: Nat) -> Any begin yield $\"arg%(_i)\"? : T\n"
+                <> "yield ((^n? :: Nat) -> Any begin yield slots[0..n])\n"
+                <> "display := {MyArgs Int,} -> Str begin yield \"%(it)\"\n"
                 <> "yield (((arg2 : 10, 4) of {MyArgs Int,}) = false; "
                 <> "display(); display(1); display(1; 2; 3); "
                 <> "display(arg1 : 10, 4))"
@@ -554,8 +553,8 @@ standardLibraryTests =
         , programCase "Args convert to lists through argumentative map matching"
             ( "ArgsIntMap := {Args Int,}\n"
                 <> "ListInt := List Int\n"
-                <> "display := ArgsIntMap -> \"%ListInt\" do\n"
-                <> "  toList := ArgsIntMap -> {ListInt,} do yield it\n"
+                <> "display := ArgsIntMap -> \"%ListInt\" begin\n"
+                <> "  toList := ArgsIntMap -> {ListInt,} begin yield it\n"
                 <> "  yield \"%(toList it)\"\n"
                 <> "yield (display() = \"()\"; display(1) = \"1\";\n"
                 <> "  display(1; 2; 3) = \"(1; 2; 3)\";\n"
@@ -566,57 +565,57 @@ standardLibraryTests =
         ]
     , testGroup "generic family projection"
         [ programCase "generic sums build indexed families"
-            "yield ((^i? :: from 0 to 2) -> Any do yield i + 1)[2]"
+            "yield ((^i? :: from 0 to 2) -> Any begin yield i + 1)[2]"
             "3"
         , programCase "generic sums accept valued ranges"
-            "yield ((^i? :: from 0 to 2) -> Any do yield i + 1)[2]"
+            "yield ((^i? :: from 0 to 2) -> Any begin yield i + 1)[2]"
             "3"
         , programCase "generic products build indexed families"
-            "yield ((&i? :: from 0 to 2) -> Any do yield i + 1)[2]"
+            "yield ((&i? :: from 0 to 2) -> Any begin yield i + 1)[2]"
             "3"
         , programCase "generic products map finite valued ranges"
-            "yield ((&i? :: from 0 to 3) -> Any do yield i * 2)[2]"
+            "yield ((&i? :: from 0 to 3) -> Any begin yield i * 2)[2]"
             "4"
         , programCase "generic products accept a named range"
             ( "values := from 0 to 3\n"
-                <> "yield ((&i? :: values) -> Any do yield i * 2)[3]"
+                <> "yield ((&i? :: values) -> Any begin yield i * 2)[3]"
             )
             "6"
         , programCase "generic products accept any ordered Atlas map"
-            "yield ((&value? :: 5) -> Any do yield value)[0]"
+            "yield ((&value? :: 5) -> Any begin yield value)[0]"
             "5"
         , programCase "generic products map infinite valued ranges lazily"
-            "yield ((&i? :: from 0 up) -> Any do yield i * i)[5]"
+            "yield ((&i? :: from 0 up) -> Any begin yield i * i)[5]"
             "25"
         ]
     , testGroup "generic sums"
         [ programCase "optional binder accepts positional witnesses"
-            ( "Pair := (^T? :: Any) -> Any do yield (value? : T)\n"
+            ( "Pair := (^T? :: Any) -> Any begin yield (value? : T)\n"
                 <> "yield (Nat; 5) of Pair"
             )
             "true"
         , programCase "optional binder accepts named dependent arguments"
-            ( "Pair := (^T? :: Any) -> Any do yield (value? : T)\n"
+            ( "Pair := (^T? :: Any) -> Any begin yield (value? : T)\n"
                 <> "yield {T : Nat; value : 5} of Pair"
             )
             "true"
         , programCase "dependent sum validates the selected fibre"
-            ( "Pair := (^T? :: Any) -> Any do yield (value? : T)\n"
+            ( "Pair := (^T? :: Any) -> Any begin yield (value? : T)\n"
                 <> "yield not ({T : Nat; value : \"bad\"} of Pair)"
             )
             "true"
         , programCase "dependent sum composes with forward specification"
-            ( "Pair := (^T? :: Any) -> Any do yield (value? : T)\n"
+            ( "Pair := (^T? :: Any) -> Any begin yield (value? : T)\n"
                 <> "yield ({T : Nat; value : 5} ~> Pair) of Pair"
             )
             "true"
         , programCase "dependent sum composes with reverse specification"
-            ( "Pair := (^T? :: Any) -> Any do yield (value? : T)\n"
+            ( "Pair := (^T? :: Any) -> Any begin yield (value? : T)\n"
                 <> "yield (Pair <~ {T : Nat; value : 5}) of Pair"
             )
             "true"
         , programCase "private optional binder is valid in an ordered map"
-            ( "Pair := (^_T :: Any) -> Any do yield (value? : _T)\n"
+            ( "Pair := (^_T :: Any) -> Any begin yield (value? : _T)\n"
                 <> "yield (_T : Nat; value : 5) of Pair"
             )
             "true"
@@ -643,7 +642,7 @@ integerLimitTests =
             "yield (Int; IntLimit)"
             "(Int; IntLimit)"
         , programCase "unnamed NatLimit functions accept finite and limit values"
-            ( "identity := (NatLimit -> NatLimit do yield it)\n"
+            ( "identity := (NatLimit -> NatLimit begin yield it)\n"
                 <> "yield (identity 3; identity Infinity)"
             )
             "(3; Infinity)"
@@ -743,7 +742,7 @@ integerLimitTests =
             )
             "(true; true; true; true; true; true; true)"
         , programCase "an IntLimit function retains its declared result"
-            ( "increment := (IntLimit -> IntLimit do yield it + 1)\n"
+            ( "increment := (IntLimit -> IntLimit begin yield it + 1)\n"
                 <> "yield (increment Infinity; increment (-Infinity))"
             )
             "(Infinity; -Infinity)"
@@ -774,24 +773,24 @@ declaredPatternTests :: TestTree
 declaredPatternTests =
   testGroup "declared patterns"
     [ programCase "zero-hole syntax completes a total domain"
-        ( "$\"the answer\" := (42 -> Nat) do yield it\n"
+        ( "$\"the answer\" := (42 -> Nat) begin yield it\n"
             <> "yield the answer"
         )
         "42"
     , programCase "value holes evaluate expressions before selection"
-        ( "`double %Nat` := (Nat -> Nat) do yield it * 2\n"
+        ( "`double %Nat` := (Nat -> Nat) begin yield it * 2\n"
             <> "yield double (2 + 2)"
         )
         "8"
     , programCase "dependent captures call ordinary functions through subfederation"
         ( "`successor %Nat next` := ({value?:Int} -> Int)"
-            <> " do yield value + 1\n"
+            <> " begin yield value + 1\n"
             <> "yield successor 4 next"
         )
         "5"
     , programCase "dependent declaration descriptors expose their functions"
         ( "`successor %Nat next` := ({value?:Int} -> Int)"
-            <> " do yield value + 1\n"
+            <> " begin yield value + 1\n"
             <> "yield ((~\"successor Nat next\")[0].value)"
             <> " of ({value?:Nat} -> Int)"
         )
@@ -800,51 +799,51 @@ declaredPatternTests =
         (declaration <> "yield step (1+1) next") "3"
     , programCase "an application spine is one syntax boundary"
         ( "`prefix %(Datra.Expr)` := ({value?:Any} -> Any)"
-            <> " do yield value\n"
+            <> " begin yield value\n"
             <> "`%(Datra.Expr) otherwise %(Datra.Expr)` := "
-            <> "({left?:Any; right?:Any} -> Any) do yield right\n"
+            <> "({left?:Any; right?:Any} -> Any) begin yield right\n"
             <> "yield prefix 1 otherwise 2"
         )
         "2"
     , programCase "declared syntax becomes an ordinary application argument"
-        ( "`make thing` := (() -> Int) do yield 7\n"
-            <> "identity := ({value?:Int} -> Int) do yield value\n"
+        ( "`make thing` := (() -> Int) begin yield 7\n"
+            <> "identity := ({value?:Int} -> Int) begin yield value\n"
             <> "yield identity make thing"
         )
         "7"
     , programCase "a declared prefix composes with a declared argument"
-        ( "`make thing` := (() -> Int) do yield 7\n"
-            <> "$\"identity\" := ({value?:Int} -> Int) do yield value\n"
+        ( "`make thing` := (() -> Int) begin yield 7\n"
+            <> "$\"identity\" := ({value?:Int} -> Int) begin yield value\n"
             <> "yield identity make thing"
         )
         "7"
     , programCase "a direct declaration uses its template's surface name"
         ( "`def %Nat next` := ({value?:Nat} -> Int)"
-            <> " do yield value+1\n"
+            <> " begin yield value+1\n"
             <> "yield def 2 next"
         )
         "3"
     , programCase "the complete literal prefix is matched before its first hole"
         ( "`my name is %Nat` := ({value?:Nat} -> Int)"
-            <> " do yield value+1\n"
+            <> " begin yield value+1\n"
             <> "yield my name is 2"
         )
         "3"
     , programCase "a template may begin with a postfix operand hole"
         ( "`%Int ++` := ({value?:Int} -> Int)"
-            <> " do yield value+1\n"
+            <> " begin yield value+1\n"
             <> "yield 2++"
         )
         "3"
     , programCase
         "a direct declaration accepts a complete value-of literal"
-        ( "$\"call ~name\" := (() -> Int) do yield 7\n"
+        ( "$\"call ~name\" := (() -> Int) begin yield 7\n"
             <> "yield call ~name"
         )
         "7"
     , programCase "a direct declaration accepts a comma-boundary template"
         ( "`take , %Int` := ({value?:Int} -> Int)"
-            <> " do yield value+1\n"
+            <> " begin yield value+1\n"
             <> "yield (take,2)"
         )
         "3"
@@ -854,20 +853,20 @@ declaredPatternTests =
           (FunctionEvaluationFailed NoApplicableFunctionAlternative))
     , programFailureCase "%Int syntax holes reject Infinity"
         ( "`finite %Int` := ({value?:Int} -> Int)"
-            <> " do yield value\n"
+            <> " begin yield value\n"
             <> "yield finite Infinity"
         )
         (SourceEvaluationFailure
           (FunctionEvaluationFailed NoApplicableFunctionAlternative))
     , programCase "%IntLimit syntax holes accept Infinity"
         ( "`limit %IntLimit` := ({value?:IntLimit} -> IntLimit)"
-            <> " do yield value\n"
+            <> " begin yield value\n"
             <> "yield limit Infinity"
         )
         "Infinity"
     , programFailureCase "syntax captures must also inhabit the function domain"
         ( "`step %Int next` := ({value?:Nat} -> Int)"
-            <> " do yield value+1\n"
+            <> " begin yield value+1\n"
             <> "yield step (-1) next"
         )
         (SourceEvaluationFailure
@@ -877,7 +876,7 @@ declaredPatternTests =
     ]
   where
     declaration =
-      "`step %Nat next` := ({value?:Nat} -> Int) do yield value+1\n"
+      "`step %Nat next` := ({value?:Nat} -> Int) begin yield value+1\n"
 
 programOverlapCase :: String -> String -> TestTree
 programOverlapCase label source = testCase label $ do

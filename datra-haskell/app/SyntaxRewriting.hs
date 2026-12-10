@@ -26,6 +26,7 @@ import DatraLanguage.Diagnostics.Application
   , SyntaxRewriteFailure (..)
   )
 import DatraLanguage.Identifier (isPrivateIdentifier)
+import DatraLanguage.Scoping (staticIdentifierNames)
 import DatraTypes
   ( Decision (..)
   , DeclarationCanonicalWitness (..)
@@ -34,7 +35,6 @@ import DatraTypes
   , InterpretedValue
   , InterpretingError (..)
   , PreparedDependentDeclaration (..)
-  , SyntaxCategory (BlockAST)
   , ValuePresentation (DeclarationPresentation)
   , argumentSchemaBindings
   , argumentSchemaFromValue
@@ -45,11 +45,9 @@ import DatraTypes
   , interpretedDatraType
   , interpretedDeclarationExpression
   , interpretedValuePresentation
+  , isBlockCaptureTarget
   , isDeclarationExpressionTarget
-  , optionalUnderlying
   , simpleIdentifierTypeValue
-  , stripOuterIdentifierType
-  , syntaxCategoryTypeValue
   , withValuePresentation
   )
 import DatraTypes.Scope
@@ -57,18 +55,19 @@ import DatraTypes.Scope
 import Evaluation.Declaration (DeclarationCapture (..), SyntaxEvaluator (..))
 import Evaluation.Scope
   ( ScopedDependentDeclarationBranch
+  , openDeclarationProvider
   , resolveLocalDeclarationBranch
   , scopeDependentDeclarationBranches
   , scopedDependentDeclarationBranchDeclaration
   , scopedDependentDeclarationBranchProvider
   , scopedDependentDeclarationBranchValue
-  , scopedDependentDeclarationFamilyScope
   , scopedDependentDeclarationValue
   )
 import Evaluation.Scope.DependentDeclarations
+  ( admitDeclarationNames
+  )
+import Evaluation.Scope.Frame
   ( DeclarationPublication (..)
-  , admitDeclarationNames
-  , openDeclarationProvider
   , publishedDeclarations
   )
 import StringInterpolation
@@ -112,10 +111,12 @@ import SyntaxRewriting.Types
   , SemanticObservation (..)
   , StructuralCandidate (..)
   , SyntaxObservationRequest (..)
+  , candidateRejectionDetails
   , completedCaptureExpected
   , completedCaptureInputValues
   , outcomeExactSelection
   , outcomeHasSelection
+  , publishedDeclarationEffects
   )
 
 candidateApplication
@@ -290,19 +291,10 @@ runStructuralCandidates evaluate sourceSpan environment source =
         fallback = rejectionDetails (CaptureSlot 0)
           (structuralCandidateSource candidate)
           Nothing Nothing TypedHoleMismatch
-        rejectionDetails slot captureSource expected actual reason =
-          CandidateRejectionDetails
-            { candidateRejectionDeclarationBranch =
-                structuralCandidateDeclarationBranch candidate
-            , candidateRejectionCapture = slot
-            , candidateRejectionSource = captureSource
-            , candidateRejectionExpected = expected
-            , candidateRejectionActual = actual
-            , candidateRejectionInputs = inputs
-            , candidateRejectionReason = reason
-            , candidateRejectionCauses = []
-            , candidateRejectionBlockedPublication = Nothing
-            }
+        rejectionDetails slot captureSource expected actual =
+          candidateRejectionDetails
+            (structuralCandidateDeclarationBranch candidate)
+            slot captureSource expected actual inputs
 
     observeSemantic selectedEnvironment (ObserveSelectedBranch selected)
       | any (isDeclarationCaptureParameter selectedEnvironment . outcomeExpression . completedCaptureOutcome)
@@ -318,7 +310,7 @@ runStructuralCandidates evaluate sourceSpan environment source =
             observeSyntaxExpression evaluate selectedEnvironment expressionValue
           ObserveCaptureTarget branch slot target ->
             let liveBranch = resolveLocalDeclarationBranch selectedEnvironment branch
-            in observeSyntaxTarget evaluate selectedEnvironment
+            in observeSyntaxTarget evaluate
               (scopedDependentDeclarationBranchDeclaration liveBranch)
               (captureSlotOrdinal slot) target
           ObserveSelectedBranch selected ->
@@ -421,18 +413,6 @@ modifierPresentations observed writtenModifiers canonicalModifiers =
               (DeclarationPresentation (SimpleIdentifierString rendered))
               baseValue)
 
-unwrapCaptureTarget :: InterpretedValue -> InterpretedValue
-unwrapCaptureTarget value = case stripOuterIdentifierType value of
-  Right unwrapped -> unwrapCaptureTarget unwrapped
-  Left _ -> case optionalUnderlying value of
-    Just inner -> unwrapCaptureTarget inner
-    Nothing -> value
-
-isBlockCaptureTarget :: InterpretedValue -> Bool
-isBlockCaptureTarget value =
-  interpretedDatraType (unwrapCaptureTarget value)
-    == interpretedDatraType (syntaxCategoryTypeValue BlockAST)
-
 forwardsCapturePublications :: Maybe InterpretedValue -> Bool
 forwardsCapturePublications = maybe True (not . isDeclarationExpressionTarget)
 
@@ -459,11 +439,10 @@ admitRewrittenDeclarations evaluate environment effects =
     [] -> Bifunctor.first DeclarationAdmissionFailure
       (() <$ admitDeclarationNames evaluateTarget (publishedDeclarations publications environment))
   where
-    publications = [publication | DeclarationPublished publication <- effects]
+    publications = publishedDeclarationEffects effects
 
     evaluateTarget declaration index expression =
-      let captured = scopedDependentDeclarationFamilyScope declaration
-          result = observeSyntaxTarget evaluate captured declaration index expression
+      let result = observeSyntaxTarget evaluate declaration index expression
       in case result of
           Left (UnknownIdentifier name) ->
             case nub (precedingCauses (scopedDeclarationOccurrence declaration) name) of
@@ -474,7 +453,7 @@ admitRewrittenDeclarations evaluate environment effects =
     precedingCauses occurrence name =
       [ blockedPublicationCause blocked
       | DeclarationPublicationBlocked blocked <- takeWhile (precedes occurrence) effects
-      , blockedPublicationInputName blocked == SimpleIdentifierString name
+      , SimpleIdentifierString name `elem` staticIdentifierNames (blockedPublicationHead blocked)
       , expectsDeclarationResult (blockedPublicationBranch blocked)
       ]
     precedes occurrence (DeclarationPublished publication) = publicationOccurrence publication /= occurrence
@@ -491,8 +470,7 @@ admitRewrittenDeclarations evaluate environment effects =
       where
         liveBranch = resolveLocalDeclarationBranch environment branch
         owner = scopedDependentDeclarationBranchDeclaration liveBranch
-        captured = scopedDependentDeclarationFamilyScope owner
-        isDeclarationType index expression = case observeSyntaxTarget evaluate captured owner index expression of
+        isDeclarationType index expression = case observeSyntaxTarget evaluate owner index expression of
           Right value ->
             interpretedDatraType value == interpretedDatraType declarationExpressionTypeValue
           Left _ -> False

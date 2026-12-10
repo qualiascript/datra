@@ -27,12 +27,17 @@ module Evaluation.Value
   , makeFunctionValue
   , makeRefinedFunctionValue
   , withFunctionSyntax
-  , makeFunctionBodyValue
   , makePrimitiveFunctionBody
   , interpretedFunctionBody
   , makeExpressionBlockValue
   , makeEvaluatedExpressionBlockValue
+  , EvaluatedExpressionBlockClosure (..)
+  , EvaluatedExpressionBlockOrigin (..)
   , EvaluatedExpressionBlock (..)
+  , makeClosedExpressionBlock
+  , evaluatedExpressionBlockSource
+  , evaluatedExpressionBlockInputs
+  , evaluatedExpressionBlockProviders
   , expressionBlockTypeValue
   , interpretedExpressionBlock
   , makeDeclarationExpressionValue
@@ -271,7 +276,6 @@ import DatraLanguage.AST
   , Expression (DeclarationExpression)
   , IdentifierExpression
   , SimpleIdentifierString (..)
-  , literalIdentifierName
   )
 import DatraTypes.EvaluationIdentity
 import DatraTypes.FunctionSource
@@ -455,7 +459,6 @@ data EvaluatedAtlasMapFederationMember
   | EvaluatedValuedNaturalRangeMember Natural
   | EvaluatedIntegerRangeMember IntegerRange.IntegerSubrangeDescription
   | EvaluatedValuedIntegerRangeMember Integer
-  | EvaluatedAsciiStringMember String
   | EvaluatedStringTemplateMember [InterpretedValue]
   | EvaluatedEitherMember
       DatraBoolean
@@ -506,6 +509,7 @@ data EvaluatedFunction = EvaluatedFunction
   , functionCodomain :: InterpretedValue
   , functionSyntax :: Maybe EvaluatedStringTemplate
   , functionSource :: Maybe FunctionSource
+  , functionSourceInputs :: [ScopedDependentDeclaration]
   , functionSignatureSource :: FunctionSource
   , functionPrepare :: Maybe
       (InterpretedValue -> Either InterpretingError PreparedFunctionArgument)
@@ -516,6 +520,8 @@ data EvaluatedFunction = EvaluatedFunction
         -> Either InterpretingError EvaluatedFunctionInvocation)
   , functionValidatesResult :: Bool
   , functionDependentSum :: Maybe EvaluatedDependentSum
+  , functionAttachBlock :: Maybe
+      (EvaluatedExpressionBlock -> Either InterpretingError InterpretedValue)
   }
 
 functionSyntaxEquivalent
@@ -542,6 +548,20 @@ functionSyntaxEquivalent left right =
     equivalent leftValue rightValue =
       valuesProveEqual leftValue rightValue
 
+evaluatedInputSemantics
+  :: ScopedDependentDeclaration
+  -> Maybe (IdentifierExpression Expression, [DeclarationModifier], ValueSemantics)
+evaluatedInputSemantics scoped = do
+  let binding = scopedDeclarationBinding scoped
+  case dependentDeclarationBindingImplementation binding of
+    EvaluatedDependentDeclarationImplementation (InterpretedDependentDeclarationValue value) ->
+      Just
+        ( dependentDeclarationBindingHead binding
+        , dependentDeclarationBindingModifiers binding
+        , interpretedSemantics value
+        )
+    _ -> Nothing
+
 makeFunctionValue :: EvaluatedFunction -> InterpretedValue
 makeFunctionValue function =
   (makeInterpretedValue functionDatraType
@@ -550,7 +570,8 @@ makeFunctionValue function =
     IndeterminateInterpretedMapLength
     (FunctionSemantics (interpretedSemantics (functionDomain function))
       (interpretedSemantics (functionCodomain function))
-      (Just canonicalSource)))
+      (Just canonicalSource)
+      (traverse evaluatedInputSemantics (functionSourceInputs function))))
     { interpretedValuePresentation = ASTPresentation <$> functionSourcePresentation canonicalSource }
   where
     canonicalSource = retainedFunctionSource function
@@ -577,7 +598,9 @@ makeRefinedFunctionValue source original signature
           sourceDefinition (functionSignatureSource signature)
     refined = (makeFunctionValue signature
       { functionSource = implementationSource <$> functionSource original
+      , functionSourceInputs = functionSourceInputs original
       , functionInvoke = functionInvoke original
+      , functionAttachBlock = Nothing
       }) { interpretedScopeProtection = interpretedScopeProtection source }
     projected = case interpretedCoalizedMapView source of
       Just view -> attachCoalizedMapView view refined
@@ -607,10 +630,13 @@ withFunctionSyntax evaluated value =
       }
     _ -> value
 
-makeFunctionBodyValue :: EvaluatedFunction -> InterpretedValue
-makeFunctionBodyValue implementation =
+makePrimitiveFunctionBody
+  :: FunctionSource
+  -> (InterpretedValue -> Either InterpretingError InterpretedValue)
+  -> InterpretedValue
+makePrimitiveFunctionBody source body =
   (makeInterpretedValue
-    (primitiveDatraType (SyntaxPrimitive FunctionBodyAST))
+    (primitiveDatraType PrimitiveFunctionBodyPrimitive)
     (FunctionForm implementation)
     NoInsertion
     emptyInterpretedMap
@@ -620,32 +646,27 @@ makeFunctionBodyValue implementation =
     (FunctionBodySemantics source))
     { interpretedValuePresentation = ASTPresentation <$> functionSourcePresentation source }
   where
-    source = retainedFunctionSource implementation
-
-makePrimitiveFunctionBody
-  :: FunctionSource
-  -> (InterpretedValue -> Either InterpretingError InterpretedValue)
-  -> InterpretedValue
-makePrimitiveFunctionBody source body =
-  makeFunctionBodyValue EvaluatedFunction
-    { functionDomain = anyTypeValue
-    , functionCodomain = anyTypeValue
-    , functionSyntax = Nothing
-    , functionSource = Just source
-    , functionSignatureSource = source
-    , functionPrepare = Nothing
-    , functionInvoke = Just $ \_ _ prepared -> do
-        value <- body (functionPreparedArgument prepared)
-        pure (EvaluatedFunctionInvocation value Nothing)
-    , functionValidatesResult = False
-    , functionDependentSum = Nothing
-    }
+    implementation = EvaluatedFunction
+      { functionDomain = anyTypeValue
+      , functionCodomain = anyTypeValue
+      , functionSyntax = Nothing
+      , functionSource = Just source
+      , functionSourceInputs = []
+      , functionSignatureSource = source
+      , functionPrepare = Nothing
+      , functionInvoke = Just $ \_ _ prepared -> do
+          value <- body (functionPreparedArgument prepared)
+          pure (EvaluatedFunctionInvocation value Nothing)
+      , functionValidatesResult = False
+      , functionDependentSum = Nothing
+      , functionAttachBlock = Nothing
+      }
 
 interpretedFunctionBody :: InterpretedValue -> Maybe EvaluatedFunction
 interpretedFunctionBody value = case interpretedForm value of
   FunctionForm function -> case datraTypeFamily
       (interpretedDatraType value) of
-    PrimitiveTypeFamily (SyntaxPrimitive FunctionBodyAST) ->
+    PrimitiveTypeFamily PrimitiveFunctionBodyPrimitive ->
       Just function
     _ -> Nothing
   DependentArgumentTypeForm identifier ->
@@ -658,15 +679,55 @@ interpretedFunctionBody value = case interpretedForm value of
 
 makeExpressionBlockValue :: ExpressionBlock -> InterpretedValue
 makeExpressionBlockValue block = makeEvaluatedExpressionBlockValue
-  (EvaluatedExpressionBlock block [] [])
+  (makeClosedExpressionBlock block [] [])
 
--- | The structural block can be rendered independently of the ordinary
--- evaluated declarations retained by a live closure.
-data EvaluatedExpressionBlock = EvaluatedExpressionBlock
-  { evaluatedExpressionBlockSource :: ExpressionBlock
-  , evaluatedExpressionBlockInputs :: [ScopedDependentDeclaration]
-  , evaluatedExpressionBlockProviders :: [OpenedDeclarationProvider]
+-- | The structural block closed over its lexical dependencies for canonical
+-- equality, presentation, and scope-independent execution.
+data EvaluatedExpressionBlockClosure = EvaluatedExpressionBlockClosure
+  { blockClosureSource :: ExpressionBlock
+  , blockClosureInputs :: [ScopedDependentDeclaration]
+  , blockClosureProviders :: [OpenedDeclarationProvider]
   }
+
+-- | Live lexical origin of a @begin ... yield ...@ block. Retained so that
+-- execution and function-body attachment preserve exact declaration
+-- occurrences, nested scope layers, and lazy capture-schema evaluation without
+-- eagerly forcing structural closure collection.
+data EvaluatedExpressionBlockOrigin = EvaluatedExpressionBlockOrigin
+  { blockOriginDeclarationsScope :: Scope
+  , blockOriginResultScope :: Scope
+  , blockOriginDeclarations :: [DependentDeclaration Expression Expression]
+  , blockOriginYielded :: Expression
+  }
+
+-- | Live expression block value combining a lazy structural closure with an
+-- optional live lexical origin.
+data EvaluatedExpressionBlock = EvaluatedExpressionBlock
+  { evaluatedExpressionBlockClosure :: Maybe EvaluatedExpressionBlockClosure
+  , evaluatedExpressionBlockOrigin :: Maybe EvaluatedExpressionBlockOrigin
+  }
+
+makeClosedExpressionBlock
+  :: ExpressionBlock
+  -> [ScopedDependentDeclaration]
+  -> [OpenedDeclarationProvider]
+  -> EvaluatedExpressionBlock
+makeClosedExpressionBlock source inputs providers =
+  EvaluatedExpressionBlock
+    (Just (EvaluatedExpressionBlockClosure source inputs providers))
+    Nothing
+
+evaluatedExpressionBlockSource :: EvaluatedExpressionBlock -> Maybe ExpressionBlock
+evaluatedExpressionBlockSource =
+  fmap blockClosureSource . evaluatedExpressionBlockClosure
+
+evaluatedExpressionBlockInputs :: EvaluatedExpressionBlock -> [ScopedDependentDeclaration]
+evaluatedExpressionBlockInputs =
+  maybe [] blockClosureInputs . evaluatedExpressionBlockClosure
+
+evaluatedExpressionBlockProviders :: EvaluatedExpressionBlock -> [OpenedDeclarationProvider]
+evaluatedExpressionBlockProviders =
+  maybe [] blockClosureProviders . evaluatedExpressionBlockClosure
 
 makeEvaluatedExpressionBlockValue :: EvaluatedExpressionBlock -> InterpretedValue
 makeEvaluatedExpressionBlockValue block = makeInterpretedValue
@@ -677,21 +738,17 @@ makeEvaluatedExpressionBlockValue block = makeInterpretedValue
   (SingletonAtlasMapFederation emptyInterpretedMap)
   TotalInterpretedMap
   DefinedInterpretedMapLength
-  (ExpressionBlockSemantics
-    (evaluatedExpressionBlockSource block)
-    equalityInputs)
+  blockSemantics
   where
-    equalityInputs
-      | null (evaluatedExpressionBlockProviders block) =
-          traverse inputSemantics (evaluatedExpressionBlockInputs block)
+    blockSemantics = case evaluatedExpressionBlockClosure block of
+      Nothing -> UnresolvedExpressionBlockSemantics
+      Just closure -> ExpressionBlockSemantics
+        (blockClosureSource closure)
+        (equalityInputs closure)
+    equalityInputs closure
+      | null (blockClosureProviders closure) =
+          traverse evaluatedInputSemantics (blockClosureInputs closure)
       | otherwise = Nothing
-    inputSemantics scoped = do
-      let binding = scopedDeclarationBinding scoped
-      name <- literalIdentifierName (dependentDeclarationBindingHead binding)
-      case dependentDeclarationBindingImplementation binding of
-        EvaluatedDependentDeclarationImplementation (InterpretedDependentDeclarationValue value) ->
-          Just (name, dependentDeclarationBindingModifiers binding, interpretedSemantics value)
-        _ -> Nothing
 
 -- | The Datra value denoting the family of all closed expression blocks.
 -- Source spelling is supplied only when the ordinary @_ExpressionBlock@
@@ -1058,12 +1115,6 @@ data DeclarationValueImage = DeclarationValueImage
 data DeclarationCanonicalEvidence = DeclarationCanonicalEvidence
   { canonicalNameEvidence :: DeclarationNameEvidence
   , canonicalValueImage :: DeclarationValueImage
-  , canonicalProjectName
-      :: DeclarationSourceWitness
-      -> Either InterpretingError String
-  , canonicalPresentValue
-      :: InterpretedValue
-      -> Either InterpretingError (Decision String)
   , canonicalRecoverValue
       :: String
       -> Either InterpretingError (Decision InterpretedValue)
@@ -1189,7 +1240,6 @@ data DeclarationOccurrence = DeclarationOccurrence DynamicScopeLabel Natural
 data ScopedDependentDeclaration = ScopedDependentDeclaration
   { scopedDeclarationOccurrence :: DeclarationOccurrence
   , scopedDeclarationCapturedScope :: Scope
-  , scopedDeclarationFamilyCapturedScope :: Scope
   , scopedDeclarationBinding :: DependentDeclarationBinding
   }
 
@@ -1302,7 +1352,7 @@ interpretedSimpleIdentifierName value =
     semanticName semantics = case semantics of
       AssignmentSemantics name _ _ -> Just name
       DependentArgumentTypeSemantics
-          (SimpleIdentifierDependency name) _ _ _ -> Just name
+          (SimpleIdentifierDependency name) _ _ -> Just name
       _ -> Nothing
 
 namedMapView
