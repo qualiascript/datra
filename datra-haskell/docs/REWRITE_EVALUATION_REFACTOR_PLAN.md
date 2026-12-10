@@ -1,11 +1,12 @@
 # Rewrite Stack, Rule Admission, Evaluation, and Pipeline Refactoring Plan
 
-This document specifies the design and phased implementation plan for the remaining refactoring and bug-fix phases (**Phases 1–4**) across `src/`, `app/`, and `test/`:
+This document specifies the design and phased implementation plan for the remaining refactoring and bug-fix phases (**Phases 0.5–4**) across `src/`, `app/`, and `test/`:
 
-- **Phase 1**: Speculation rollback boundary (Issue 2), `SyntaxRewriting` stack & `StackM` refactor, `Exact.hs` unification, and `Scope/Frame.hs` admission preservation.
+- **Phase 0.5**: Mechanical, behavior-preserving cleanups and high-LoC deletions (`AST.hs` `OperatorExpression` shadow ADT, dead symbols/exports/fields, typed `Traversable` protection, `Parsing.hs`/`CanonicalParsing.hs` dead wrappers & `Parsing/Common.hs`, and small pure/helper deduplications).
+- **Phase 1**: Speculation rollback boundary (Issue 2), `SyntaxRewriting` stack & `StackM` refactor, `Exact.hs` unification & trailing-capture fix, and `Scope/Frame.hs` admission preservation.
 - **Phase 2**: `rule` admission Option A (Issue 1), `GenericNameFamily`-based scoping (removing `domainGenericStaticNames`), occurrence-based self-recursion & dynamic contextual/path closure refactor, and `Declaration`/`Scope`/`Syntax`/`Identifier` module splits.
-- **Phase 3**: Unified `EvalM`, typed `Traversable` scope protection, `Declaration`/`Function` splits & telescope collapse, local `MaybeT`/`StateT` upgrades, and per-scope lazy memoization (Issue 3).
-- **Phase 4**: Parser/canonical-parser bug fixes & `Parsing/Common.hs`, unified parse/rewrite pipeline & `ExceptT`/`MaybeT`/`CliM`, `AST.hs` `OperatorExpression` removal, standalone value/diagnostic fixes, and dead-code cleanup.
+- **Phase 3**: Unified `EvalM`, `Declaration`/`Function` splits & telescope collapse, local `MaybeT`/`StateT` upgrades, and per-scope lazy memoization (Issue 3).
+- **Phase 4**: Parser/canonical-parser bug fixes, unified parse/rewrite pipeline & `ExceptT`/`MaybeT`/`CliM`, and standalone value/diagnostic/IO fixes.
 
 ---
 
@@ -16,7 +17,41 @@ This document specifies the design and phased implementation plan for the remain
 - **Self-recursion, contextual resolution & dynamic paths**: Do not rewrite self-recursive calls to `_this 0` (alpha-equality between distinct self-recursive definitions like `f` vs `g` is not a required invariant). Identify self-recursive and mutually recursive declarations uniformly by `DeclarationOccurrence` across single-name, multi-branch, dynamic-head, parameterized-template, and qualified-path forms. Never match contextual roles (`this`/`it`/`_this`/`_it`) by raw surface spelling alone; treat dynamic contextual accessors (`_this k`, `_it k`, bare `_this`/`_it`), dynamic `Lookup`, and dynamic `ScopedExpression` providers soundly.
 - **Lazy per-scope memoization (Issue 3)**: Memoize **both** zero-capture closed source declarations and capture-independent RHS expressions of parameterized declarations (including closed `rule` declarations), strictly gated on `null resolving`, alongside per-branch lazy schema caching in `DeclarationNameEvidence`.
 - **Retained for future hookup**: `WithExpression` (`src/DatraTypes/WithExpression.hs`, `evaluateWithExpression*`, `StrictImport`, `AmbiguousStrictImport`) stays intact for `with_body`. Canonical-only AST constructors (`Conditional`, `Fun`, `NaturalType`, `IntegerType`, `BooleanType`, `BooleanLiteral`, `NothingLiteral`) remain until `DatraHost` rule hooks (`fun_body`, `if_body`, `len_body`, `with_body`, `or_body`, `and_body`, `of_body`, `not_body`) are migrated.
-- **Execution & verification**: Execute Phases 1–4 in sequence with focused `-f-liquid` tests after each phase, and one full `cabal test all -f-liquid` cleanup run at the end of Phase 4.
+- **Execution & verification**: Execute Phases 0.5–4 in sequence with focused `-f-liquid` tests after each phase, and one full `cabal test all -f-liquid` cleanup run at the end of Phase 4.
+
+---
+
+## Phase 0.5 — Quick Mechanical Cleanups & High-LoC Deletions
+
+Behavior-preserving, zero-design-overhead deletions and mechanical simplifications that cut ~500–650 LoC and remove dead code/noise ahead of Phases 1–4.
+
+### 0.5.1 Delete `OperatorExpression` Shadow ADT (`src/DatraLanguage/AST.hs`)
+- Delete the 55-constructor `OperatorExpression` shadow ADT, `toOperatorExpression`, `lower`, and `lowerStringTemplateInterpolation` (`AST.hs:532-599, 655-775`).
+- Replace with a direct `lowerExpression :: Expression -> Expression` (`AtlasMap` segment lowering, `SyntaxBoundary` unwrapping, `UnresolvedApplication` flattening, and reverse-operator canonicalization) consumed by `src/DatraLanguage/Pretty.hs`, `src/DatraLanguage/AST/Source.hs` (preserving `renderSourceExpression` without `normalizeExpression`), and `test/DatraParsingTests.hs:2730`.
+- Fix misattached/stale Haddock comments in `src/DatraLanguage/AST.hs`: orphaned `WithExpression` doc attached to `MapAccess` (`299-301`), stale `function-body declaration` note on `traverseRewriteChildren` (`782-783`), and duplicate `-- |` headers on `DeclarationModifier` (`87-91`).
+
+### 0.5.2 Delete Zero-Caller Symbols, Dead Exports & Empty Directory
+- Delete dead constructors/symbols across `src/` and `app/`:
+  - `SymbolLiteral` (`IdentifierExpression.hs`, `AST.hs`), `StringTypeSymbol` (`AST/Reserved.hs`, `AST/Reserved/Bootstrap.hs`), `GenericBoundMismatch` (`Diagnostics/Application.hs`, locales), `EvaluatedAsciiStringMember` (`Evaluation/Value.hs:462`), `MissingNativeArgument` (`Evaluation/Error.hs:85`, locales), `RedundantAssignment` (`Evaluation/Error.hs:162`, locales, and stale test at `test/DatraInterpretingTests.hs:4691-4694`), `applicationSpine` (`Application.hs:66-67`), vestigial `isCanonical :: Bool` in `DependentArgumentTypeSemantics` (`Value/Semantics.hs:150`, `Evaluation/Identifier.hs`), `genericDomainToBodyHandoff` (`Scope/GenericProtection.hs:36-40`), and `evaluateDeclarationScopeWithoutContextualThis`.
+- Prune unused exports across `AST.hs:traverseDependentDeclaration`, `English.hs:englishOrdinal`/`englishRangeDescription`, `Romanian.hs:romanianOrdinal`, `StringParsing.hs:interpolationToken`, `SyntaxRewriting/{Diagnostics,Stack/Container,Stack/Suspend}.hs`, `Evaluation/Declaration/Projection.hs:sourceDeclarationProjections`, `Evaluation/Expression/Block.hs:replayClosedBlockScope`, `Evaluation/Scope.hs` (`resolveDeclarationBranchReference`, `scopedIdentifierMatchingBranches`, `extendOpenedDependentDeclarations`), `Evaluation/Scope/Contextual.hs` (`contextualLayerRole`, `isContextualLayer`), and `Evaluation/Function.hs` (`PreparedFunctionSignature` field accessors).
+- Remove unused `StringInterpolation` import at `test/DatraRewriteStackTests.hs:133` and delete empty directory `app/DatraHost/`.
+
+### 0.5.3 Typed `Traversable` `Scope/Protection.hs`
+- Generalize `runProtectedOperation` and `runProtectedOperationWithContract` (`app/Evaluation/Scope/Protection.hs:51-104`) to `Traversable t => ... -> t InterpretedValue -> (t InterpretedValue -> ...) -> ...` with `runProtected1` (`Identity`), `runProtected2` (`Pair`), and `NonEmpty` for `Expression/StringTemplate.hs`.
+- Delete all **17** unreachable `_ -> Right neverValue` / `_ -> Right (neverValue, Nothing)` fallback branches across `Expression.hs` (10), `Expression/Protected.hs` (3), `Declaration.hs`, `Expression/StringTemplate.hs`, `Function.hs`, and `Identifier.hs`.
+- Fold `binaryComparison` (`Expression.hs:579-591`) into `checkedBinary`, and replace manual `nonEmptyToList` (`Scope/Protection.hs:155, 169-170`) with `NonEmpty.toList`.
+
+### 0.5.4 `SyntaxRewriting` Dead Fields & Small Helper Deduplications
+- Collapse identical `cfOuterScope`/`cfBaseScope` on `ContainerFrame` into `cfScope :: Scope` and drop the duplicate `Scope` argument from `resumeContainerFrame` and `trySpeculateContainer`.
+- Delete dead `[CandidateRejection]` on `evalExpr` (`Machine.hs:129`), `ResumeEval` (`Stack/Monad.hs:434`), and `ProviderFrame` (`Stack/Monad.hs:386`).
+- Delete dead `Bool` on `ResumeFallbackPhrase` (`Stack/Monad.hs:445`, always `False`), unused `ContainerKind` on `containerSlotScope` (`Container.hs:174-186`), dead `completedCaptureRejections` (`Types.hs:217`), `slotGetsOccurrence` (`Stack/Monad.hs:367-368`), and dead `AtlasMap`/`MapSequence` arms in `rebuildRewriteChildren` (`Container.hs:380-381`).
+- Deduplicate small helpers: `publishedDeclarationEffects` & `outcomePublishedDeclarations` (`Types.hs`, 5× sites), `candidateRejectionDetails` smart constructor (`Types.hs`, 2× sites), `flattenSequenceExpression` (`Container.hs`, 2× sites), `singleDeclarationScope` (`Machine.hs:724` & `Speculate.hs:182`), single `slotPendingProvider` call (`Speculate.hs:184, 190`), and single `isDeclarationCaptureParameter` call (`Capture.hs:44-45`).
+
+### 0.5.5 Mechanical Parser, Wrapper & Small Helper Cleanups
+- Extract `app/Parsing/Common.hs` (`spanned`/`located`, `bareIdentifierToken`, `ensureDatraExtension`) shared by `Parsing.hs`, `CanonicalParsing.hs`, `LibraryFiles.hs`, and `ModuleInputs.hs`.
+- Simplify `app/Parsing.hs`: remove dead constructor imports/arms (`MapExpansion`, `MapSequence`, `FunctionApplication`), duplicate alternatives (`572`, `606`), redundant wrappers (`bareIdentifier`, `stringExpression`, `privateDependentName`, `logicalLineBreak`, `arrowExpressionWithLayer`'s unused layer arg, `maybeThenExpressionFrom` constant tuple, single-caller `operand` threading, manual `applicationArguments` recursion -> `many`, `isJust <$> optional`), and cache `symbolicSyntaxLiteral` in a CAF `Set`.
+- Simplify `app/CanonicalParsing.hs`: align `astFunctionType` (`160-164`) to use `astOperatorToken`, replace `Maybe ()` in `astDependentArgument` (`195-214`) with two focused helpers, and inline single-caller `astUnaryForm` (`268-274`).
+- Miscellaneous 1-site mechanical cleanups: collapse `DatraHost.hs:evaluated` (`73-81`) into `canonicalMember`, share `Runtime.hs:runLocatedInScope`, make `Generics.hs:keepSuccessful`/`isSubfederation` (`250-262`) pure, replace `Expression/Lookup.hs:valueAt` (`83-85`) with `genericDrop`, and drop unused `_typeAnnotation` in `Value/Semantics.hs:402-407`.
 
 ---
 
@@ -59,40 +94,31 @@ This document specifies the design and phased implementation plan for the remain
   Drop the `failure` type parameter across `StackM`, `StackEnv`, `SubtreeUnzipPolicy`, `runRewriteStack`, and all stack helpers; implement `freshOwner` via `state`; drop the 5–6 callback parameters from `Candidates.hs` (`advanceCaptureContinuation`, `evaluateCandidateCaptures`, `refreshSelectedCandidate`), passing `SyntaxEvaluator` directly.
 - **Module splits (strict acyclic DAG)**:
   `Types -> Capture -> Observe / Admission -> Diagnostics -> Candidates -> Stack.Types -> Stack.Monad -> Stack.Container -> Stack.Suspend -> Stack.Machine -> Stack.Speculate -> Stack -> SyntaxRewriting`
-  - `app/SyntaxRewriting/Capture.hs`: absorb `forwardsCapturePublications` (`SyntaxRewriting.hs:423-424`); compute `isDeclarationCaptureParameter` once per capture (`Capture.hs:44-45`).
+  - `app/SyntaxRewriting/Capture.hs`: absorb `forwardsCapturePublications` (`SyntaxRewriting.hs:423-424`).
   - `app/SyntaxRewriting/Observe.hs`: extract `candidateApplication`, `bindingsFromObservation`, `expectedHole`, `decideCandidate`, `observeSemantic`, `branchCapture`, `observeOutcome`, and `openFinalizedScopedSource`.
   - `app/SyntaxRewriting/Admission.hs`: extract `declarationEffectsForOutcome`, `modifierPresentations`, `admitCandidateBlockCaptures`, `admitRewrittenDeclarations` (accepting already-tied declarations directly to avoid redundant `publishedDeclarations` rescan), `blockedPublicationFor` (from `Stack/Monad.hs:257-268`), and blocked-publication fallback extraction (from `Stack/Container.hs:302-314`).
   - `app/SyntaxRewriting/Stack/Types.hs`: extract CEK/zipper & suspended-node ADTs from `Stack/Monad.hs:274-445`.
   - `app/SyntaxRewriting/Stack/Monad.hs`: thin `StackEnv`/`StackM` runners and combinators (~80 lines).
   - `app/SyntaxRewriting.hs`: thin public entrypoints (`rewriteStandaloneSyntax`, `rewriteResourceSyntaxLocated`, `runRewriteExpression`, `syntaxRejectionFailure`, `finalizeOrdinary`).
 
-### 1.3 Unified Abstractions, Monadic Upgrades & Type Tightening
+### 1.3 Structural Fixes, Monadic Upgrades & Type Tightening
 - **`src/DatraTypes/StringInterpolation/Exact.hs`**:
   - Share top-level `captureBoundaries` between `matchesExactSkeleton` and `matchExactSegments`, fixing the trailing-capture bug (`captureBoundaries [] text = [length text]`, currently `[0 .. length text]` at line 79).
   - Replace duplicated `stripLiteral` with `Data.List.stripPrefix`.
   - Short-circuit `if null selected then pure [] else ...` in `attempt` (line 68) to avoid evaluating `match remaining suffix` on empty selections.
 - **Sequence splicing (`Stack/Machine.hs`)**:
   - Extract `trySpliceIntoSequenceContainer :: [CandidateRejection] -> Maybe ContainerSlotKind -> [Expression] -> [ParentFrame] -> Maybe (ContainerFrame, [ParentFrame])`, replacing 3 duplicated splices (`285-294`, `390-399`, `494-509`) and fixing dropped rejections in `enterLineSplit` (both splice and non-splice branches, `L370, L390-399`) and `enterUngroupedSequence` (`L494-509`).
-- **Eliminate duplicated helpers & redundant work**:
-  - `publishedDeclarationEffects` & `outcomePublishedDeclarations` in `SyntaxRewriting/Types.hs` (5× `DeclarationPublished` extraction across `SyntaxRewriting.hs`, `Candidates.hs`, `Container.hs`, `Machine.hs`).
+- **Structural unification & admission preservation**:
   - `observeOutcome` in `SyntaxRewriting/Observe.hs` (3× `RewriteOutcome` observation extraction).
-  - `candidateRejectionDetails` smart constructor in `SyntaxRewriting/Types.hs` (2× 9-field record construction).
-  - `flattenSequenceExpression` in `Stack/Container.hs` (2× `finalizedSequenceExpressions` / `finalizeOrdinaryShape.sequenceMembers`).
-  - `singleDeclarationScope` shared by `Stack/Machine.hs:724` and `Stack/Speculate.hs:182`; compute `slotPendingProvider` once per slot in `Speculate.hs:184, 190`.
   - Unify `trySpeculateSubtree` (`Speculate.hs:109-132`) with `unzipSuspendedSubtree` (`Suspend.hs:174-204`) via `policyMatchContainer`, and unify `rebaseThroughFrames` (`Speculate.hs:258-266`) with `rebaseSingleFrame` (`Suspend.hs:145-170`) via `rebaseParentFrame`.
   - In `processContainerWakes` (`Machine.hs:693-712`), compute `containerSlotCursorsSplit` / `tieFrameDeclarations` once before scanning `cfPendingWakes` instead of per wake.
   - Fix `installBlockPublications.stripLayer` (`app/Evaluation/Scope/Frame.hs:128-134`) to return unaffected local layers untouched (preserving `AdmittedDeclarations` and name/canonical evidence) and filter `(ScopedDependentDeclaration, DeclarationNameEvidence)` pairs if an `AdmittedDeclarations` layer is stripped.
-- **Local monads & type tightening**:
+- **Local monads & semantic ADTs**:
   - `decideCandidate` (`Observe.hs`): `traverse checkCapture captures` in `Either CandidateRejectionDetails [CaptureCheck]` (`data CaptureCheck = CaptureProved | CapturePending`).
   - `Candidates.hs:refreshCaptures`: `StateT (Any, CandidateContinuation) Maybe` + `traverse`.
   - `Speculate.hs` & `Suspend.hs`: `MaybeT` + `guard` + `traverse`.
   - Tighten `CandidateHeld (NonEmpty MissingDeclaration) CandidateRejectionDetails` (`Types.hs:124`), eliminating the unreachable `Nothing` arm in `Machine.hs:231-235`.
-  - Collapse identical `cfOuterScope`/`cfBaseScope` on `ContainerFrame` into a single `cfScope :: Scope` and drop the duplicate `Scope` argument from `resumeContainerFrame` and `trySpeculateContainer`.
-  - Delete dead `[CandidateRejection]` on `evalExpr` (`Machine.hs:129`), `ResumeEval` (`Stack/Monad.hs:434`), and `ProviderFrame` (`Stack/Monad.hs:386`).
-  - Delete dead `Bool` on `ResumeFallbackPhrase` (`Stack/Monad.hs:445`, always `False`); replace `allowHoldPhrase :: Bool` in `continueAfterCandidates` (`Machine.hs:359`) with a named ADT.
-  - Replace boolean-blind `LocalFrameWake DeclarationOccurrence !Bool !Bool` (`WakeVisibility = WakeAfterPublisher | WakeWholeFrame`, `WakeScanScope = ScanAllSlots | ScanRightSlots`) and `SequenceSlot !Bool` (`SequenceEntryGrouping = UngroupedEntry | GroupedEntry`).
-  - Drop unused `ContainerKind` parameter on `containerSlotScope` (`Container.hs:174-186`).
-  - Delete dead `completedCaptureRejections` (`Types.hs:217`), `slotGetsOccurrence` (`Stack/Monad.hs:367-368`), dead `AtlasMap`/`MapSequence` arms in `rebuildRewriteChildren` (`Container.hs:380-381`), and unused internal exports across `Diagnostics.hs`, `Stack/Container.hs`, and `Stack/Suspend.hs`.
+  - Replace `allowHoldPhrase :: Bool` in `continueAfterCandidates` (`Machine.hs:359`) with a named ADT, and replace boolean-blind `LocalFrameWake DeclarationOccurrence !Bool !Bool` (`WakeVisibility = WakeAfterPublisher | WakeWholeFrame`, `WakeScanScope = ScanAllSlots | ScanRightSlots`) and `SequenceSlot !Bool` (`SequenceEntryGrouping = UngroupedEntry | GroupedEntry`).
 
 ---
 
@@ -202,28 +228,23 @@ captureEval f = ReaderT (\env -> Right (\a -> runReaderT (f a) env))
   - Catch unqualified `DeclarationBranchExpression` and `DeclarationBranchApplication` heads (whose `declarationReferenceHead` is not visited by `traverseExpressionChildren`).
   - Catch both `contextualSurfaceName ContextualIt` and `contextualPrivateName ContextualIt` (`contextualRoleNames ContextualIt`) at `itDepth == 0`.
 
-### 3.3 Typed `Traversable` Protection, Module Splits & Deduplications
-- **Typed `Traversable` protection** (`app/Evaluation/Scope/Protection.hs:51-104`):
-  - Generalize `runProtectedOperation` and `runProtectedOperationWithContract` to `Traversable t => ... -> t InterpretedValue -> (t InterpretedValue -> ...) -> ...` with `runProtected1` (`Identity`), `runProtected2` (`Pair`), and `NonEmpty` for `Expression/StringTemplate.hs`.
-  - Eliminates all **17** unreachable `_ -> Right neverValue` / `_ -> Right (neverValue, Nothing)` fallback branches across `Expression.hs` (10), `Expression/Protected.hs` (3), `Declaration.hs`, `Expression/StringTemplate.hs`, `Function.hs`, and `Identifier.hs`.
-  - Replace `binaryComparison` (`Expression.hs:579-591`) by delegating to `checkedBinary`; replace manual `nonEmptyToList` (`Scope/Protection.hs:155, 169-170`) with `NonEmpty.toList`.
+### 3.3 Module Splits, Telescope Collapse & Local Monads
 - **Break `Evaluation/Declaration.hs` (920 lines) into focused modules**:
   - `app/Evaluation/Declaration/Canonical.hs`: `@val` canonical evidence & witness attachment (`buildDeclarationCanonicalEvidence` unifying `attachDeclarationCanonicalEvidence` & `requireDeclarationCanonicalEvidence`, plus shared `DeclarationCanonicalWitness` wrapper deduplicating `Declaration.hs:536-540` and `ValueImage.hs:159`).
   - `app/Evaluation/Declaration/Invoke.hs`: structural syntax capture, runtime branch invocation, family function construction, unified provisional seeding (`withDeclarationProvisionalSeed` + `seedCallableValue`), `evaluateDeclarationTarget` (unifying 6 provisional-seeded schema-evaluation sites and fixing missing provisional seeding in `Projection.hs:137-142`), `materializeDeclarationBranch` (unifying `Declaration.hs:671-686` and `Projection.hs:144-166`), and unified evaluated-payload + slot-witness application (eliminating 3× duplication across `evaluateCanonicalWitnessPayload`, `selectEvaluatedDeclarationMember`, and `evaluateDependentDeclarationMember`). Replace `Either` + list-comprehension split (`Declaration.hs:593-604`) with `partitionEithers`/local ADT.
-  - `app/Evaluation/Scope/DependentDeclarations.hs`: owns `buildDeclarationScope`, `evaluateDeclarationScope*`, and `dependentDeclarationFamilyValueForBindings` (sits strictly above `Declaration/*`, deleting `evaluateDeclarationScopeWithoutContextualThis`).
+  - `app/Evaluation/Scope/DependentDeclarations.hs`: owns `buildDeclarationScope`, `evaluateDeclarationScope*`, and `dependentDeclarationFamilyValueForBindings` (sits strictly above `Declaration/*`).
 - **Decompose `Evaluation/Function.hs` (471 lines) & `Evaluation/Function/Generics.hs` (494 lines)**:
   - Move `validateExistentialPackage` and `genericReservationTarget` (simplifying the 4-level `Left _ -> Right Nothing` cascade at `Function.hs:314-328`) from `Function.hs` into `Function/Generics.hs`.
   - Collapse back-to-back `validateGenericArgumentsExcept` + `prepareProtectedDomain` (`Function.hs:206-212`) into a single telescope walk in `Function/Generics.hs` so ordinary parameter annotations are evaluated once per call; **authorize `target` in `domainActivation` before calling `specifyValues`** (because `prepareProtectedDomain` evaluates annotations against existentially protected `^T` witnesses) while retaining `protectWithPoliciesOf domainActivation [target] value`.
-  - Make `keepSuccessful` and `isSubfederation` (`Generics.hs:250-262`) pure instead of needlessly monadic in `Either`.
   - Decompose `createFunctionWithEvaluatedTypes` (217 lines) into focused `EvalM` helpers, separate `attachBodyToSignature` from overloaded call dispatch in `applyFunction`, and replace the `O(n²)` duplicate parameter check (`Function.hs:161-166`) with a `Set`-based check.
-- **Local monad & cleanup upgrades**:
+- **Local monad upgrades**:
   - `MaybeT (Either InterpretingError)` in `Evaluation/Inverse.hs:246-374` (flattening 10+ `Nothing -> Right Nothing` staircases) and `Evaluation/Scope/Lookup.hs:120-170` (`selectLexicalMember`, `selectFirstLayer`).
   - `StateT` + local `BlockSlot` ADT in `Evaluation/Expression/Block.hs:100-139` (`capturedBlockDeclarations`).
-  - Replace bare `Bool` in `Projection.hs:64` (`sourceDeclarationProjections`), delete redundant `genericDomainToBodyHandoff` (`Scope/GenericProtection.hs:36-40`), replace `valueAt` (`Expression/Lookup.hs:83-85`) with `genericDrop`, and prune unused external exports (`Projection.hs:sourceDeclarationProjections`, `Block.hs:replayClosedBlockScope`, `Scope.hs:resolveDeclarationBranchReference`/`scopedIdentifierMatchingBranches`/`extendOpenedDependentDeclarations`, `Contextual.hs:contextualLayerRole`/`isContextualLayer`, `Function.hs` `PreparedFunctionSignature` field accessors).
+  - Replace bare `Bool` in `Projection.hs:64` (`sourceDeclarationProjections`).
 
 ---
 
-## Phase 4 — Parsing, Pipeline, CLI Monads, Standalone Bug Fixes & Dead Code
+## Phase 4 — Parser Bug Fixes, Pipeline/CLI Monads & Standalone Semantic Fixes
 
 ### 4.1 Standalone Bug Fixes
 1. **Critical parser regression (`app/Parsing.hs:497-508`)**: Restore `notFollowedBy (try dependentArgumentStart)` in `assignmentEitherExpressionWith` so `False := 0 | True := 1` parses as `(False := 0) | (True := 1)` instead of `False := (0 | (True := 1))` (retaining `eitherExpressionWithOperator`).
@@ -232,11 +253,10 @@ captureEval f = ReaderT (\env -> Right (\a -> runReaderT (f a) env))
    - Fix `reverseSpecificationAfter` to emit `ReverseMapSpecification target source` and parse `source <- parenthesizedOrReverse` for right-associative chaining.
 3. **Canonical parser digit-prefixed identifier lexing (`app/CanonicalParsing.hs:106-112`)**:
    - Add `notFollowedBy (satisfy isIdentifierCharacter)` after `Lexer.decimal` in `astAtomicExpressionToken` so identifiers starting with digits (e.g. `0abc`) are not split into `EllipsisNatural 0` + `abc`.
-   - Align `astFunctionType` (`160-164`) to use `astOperatorToken` like other operators; replace `Maybe ()` in `astDependentArgument` (`195-214`) with two focused helpers; inline single-caller `astUnaryForm` (`268-274`).
 4. **Block specification preservation (`src/DatraTypes/Evaluation/TypeFamily/ExpressionBlock.hs:22-23`)**:
    - Return `Right source` instead of `Right target` in `specifyExpressionBlock` (and share `specifyByDecision` with `DeclarationExpression.hs:33-42`).
 5. **Canonical equality in `optionalAssignmentValue` (`src/DatraTypes/Evaluation/Value/Semantics.hs:415`)**:
-   - Replace raw `sourceType == sourceMissing` with `canonicalResultsProveEqual sourceType sourceMissing` (and drop unused `_typeAnnotation` parameter at `402-407`).
+   - Replace raw `sourceType == sourceMissing` with `canonicalResultsProveEqual sourceType sourceMissing`.
 6. **Distinct child evaluation identities (`app/Evaluation/Expression.hs`)**:
    - Fix `checkedBinary` (`562-565`) to evaluate with `interpretAt 0` / `interpretAt 1`.
    - Audit and fix remaining reused child-identity `0` sites (`interpretProtectedValues`/`interpretProtectedAtlasMap` `572-578` indexed traversal, `Conditional` `305, 310`, `MapAccess` lazy prefix `450, 452`, `DependentArgument` `473, 516`).
@@ -250,24 +270,14 @@ captureEval f = ReaderT (\env -> Right (\a -> runReaderT (f a) env))
    - `Romanian.hs:488`: translate `valueKind FunctionValueKind = "funcție"`.
    - `English.hs:384-387` & `Romanian.hs:385-388`: render `LookupRequiresString` using `valueKind kind` instead of raw `show kind`.
 
-### 4.2 Shared Parsing, Pipeline, CLI & Pure-Helper Cleanups
-- **`app/Parsing/Common.hs`**: extract shared `spanned`/`located`, `bareIdentifierToken`, and `ensureDatraExtension` (shared by `Parsing.hs`, `CanonicalParsing.hs`, `LibraryFiles.hs`, and `ModuleInputs.hs`).
-- **`app/Parsing.hs` simplification**: remove dead constructor imports/arms (`MapExpansion`, `MapSequence`, `FunctionApplication`), duplicate alternatives (`572`, `606`), redundant wrappers (`bareIdentifier`, `stringExpression`, `privateDependentName`, `logicalLineBreak`, `arrowExpressionWithLayer`'s unused layer arg, `maybeThenExpressionFrom` constant tuple, single-caller `operand` threading, manual `applicationArguments` recursion -> `many`, `isJust <$> optional`), and cache `symbolicSyntaxLiteral` in a CAF `Set`.
+### 4.2 Unified Parse/Rewrite Pipeline, Outer Monads & Pure-Helper Relocation
 - **Single parse+rewrite pipeline**: move `rewriteDatraSourceInScope` & `parseAndRewriteDatraSourceInScope` below `StandardLibrary.hs` so `StandardLibrary.hs`, `ModuleInputs.hs`, `Interpreting/Source.hs`, and `cli/Main.hs` share one authority (preserving `Main.hs`'s intentional module-vs-raw-source error ordering when `--module` is supplied).
 - **Outer pipeline monads**:
   - `app/ModuleInputs.hs`: `ExceptT ModuleInputFailure IO` (`foldM`, eliminating O(n²) snoc `modules <> [loaded]`).
   - `app/LibraryFiles.hs`: `MaybeT IO`.
   - `app/Interpreting/Source.hs`: `ExceptT ParseFailure IO`.
-  - `app/Runtime.hs`: shared `runLocatedInScope` for `evaluateLocatedInScope`/`executeLocatedInScope`.
-  - `app/DatraHost.hs`: collapse `evaluated` (`73-81`) into `canonicalMember`.
   - `app/cli/Main.hs` (adding `transformers` to `exe:datra-haskell` in `datra-haskell.cabal`): factor `CommonOptions`, add `type CliM = ReaderT CliContext IO`, and extract `writeEvaluatedValue` shared by `Build`, `Evaluate`, and `InterpretAst`.
 - **Pure-helper relocation**: move `liftMaybeResult`/`unconsList` out of `Expression.hs` to `Evaluation.Optional` (or a dedicated pure module) and `appendProjections`/`appendOrdinalProjections`/`emptyProjection` out of `Declaration/Projection.hs` to their owning value module.
-
-### 4.3 `AST.hs` Simplification & Remaining Dead Code
-- **Delete 55-constructor `OperatorExpression` shadow ADT + `toOperatorExpression`/`lower`** (`src/DatraLanguage/AST.hs:532-599, 655-775`): replace with a direct `lowerExpression :: Expression -> Expression` consumed by `Pretty.hs`, `AST/Source.hs` (preserving `renderSourceExpression` without `normalizeExpression`), and `test/DatraParsingTests.hs:2730`.
-- **Fix misattached/stale Haddock comments in `src/DatraLanguage/AST.hs`**: orphaned `WithExpression` doc attached to `MapAccess` (`299-301`), stale `function-body declaration` note on `traverseRewriteChildren` (`782-783`), and duplicate `-- |` headers on `DeclarationModifier` (`87-91`).
-- **Delete remaining zero-caller & vestigial symbols**:
-  - `SymbolLiteral` (`IdentifierExpression.hs`, `AST.hs`), `StringTypeSymbol` (`AST/Reserved.hs`, `AST/Reserved/Bootstrap.hs`), `GenericBoundMismatch` (`Diagnostics/Application.hs`, locales), `EvaluatedAsciiStringMember` (`Evaluation/Value.hs:462`), `MissingNativeArgument` (`Evaluation/Error.hs:85`, locales), `RedundantAssignment` (`Evaluation/Error.hs:162`, locales — verify/remove stale test at `test/DatraInterpretingTests.hs:4691-4694`), `applicationSpine` (`Application.hs:66-67`), vestigial `isCanonical :: Bool` in `DependentArgumentTypeSemantics` (`Value/Semantics.hs:150`, `Evaluation/Identifier.hs`), unused exports (`AST.hs:traverseDependentDeclaration`, `English.hs:englishOrdinal`/`englishRangeDescription`, `Romanian.hs:romanianOrdinal`, `StringParsing.hs:interpolationToken`), and empty directory `app/DatraHost/`.
 
 ---
 
@@ -306,10 +316,18 @@ captureEval f = ReaderT (\env -> Right (\a -> runReaderT (f a) env))
 
 ## Phased Execution Checklist
 
+- [ ] **Phase 0.5 — Quick Mechanical Cleanups & High-LoC Deletions**
+  - Replace 55-constructor `OperatorExpression` shadow ADT + `lower` in `AST.hs` with `lowerExpression` (updating `Pretty.hs`, `AST/Source.hs`, `DatraParsingTests.hs`) and fix misattached/stale `AST.hs` Haddock comments.
+  - Delete zero-caller symbols (`SymbolLiteral`, `StringTypeSymbol`, `GenericBoundMismatch`, `EvaluatedAsciiStringMember`, `MissingNativeArgument`, `RedundantAssignment`, `applicationSpine`, `isCanonical`, `genericDomainToBodyHandoff`, `evaluateDeclarationScopeWithoutContextualThis`), prune unused exports/imports, and remove empty `app/DatraHost/`.
+  - Generalize `Scope/Protection.hs` to `Traversable` (`runProtected1`, `runProtected2`, `NonEmpty`), removing all 17 `_ -> Right neverValue` fallbacks, folding `binaryComparison` into `checkedBinary`, and using `NonEmpty.toList`.
+  - Clean up `SyntaxRewriting` dead fields (`cfScope`, dead `[CandidateRejection]`/`Bool`/`ContainerKind`, `completedCaptureRejections`, `slotGetsOccurrence`, dead `rebuildRewriteChildren` arms) and deduplicate small helpers (`publishedDeclarationEffects`, `candidateRejectionDetails`, `flattenSequenceExpression`, `singleDeclarationScope`, single `slotPendingProvider` & `isDeclarationCaptureParameter`).
+  - Extract `app/Parsing/Common.hs`, prune dead arms/redundant wrappers in `Parsing.hs` & `CanonicalParsing.hs`, and apply 1-site mechanical cleanups (`DatraHost.hs:evaluated`, `Runtime.hs:runLocatedInScope`, pure `Generics.hs:keepSuccessful`/`isSubfederation`, `Expression/Lookup.hs:valueAt` -> `genericDrop`, drop unused `_typeAnnotation` in `Value/Semantics.hs`).
+  - Verify: `cabal test datra-rewrite-stack-test -f-liquid`, non-stdlib `datra-parsing-test`, non-stdlib `datra-interpreting-test`, and `cabal build datra-cli-test -f-liquid`.
+
 - [ ] **Phase 1 — Issue 2 (Speculation Rollback) & `SyntaxRewriting` Stack Refactor**
   - Replace `RewriteStackOperations` with `StackM`/`StackEnv`; split `SyntaxRewriting/Observe.hs`, `SyntaxRewriting/Admission.hs`, and `SyntaxRewriting/Stack/Types.hs`; move `forwardsCapturePublications` to `Capture.hs`.
-  - Fix rollback boundary (both verified block-capture admission and `finalizePublishingContainer` outside `tryTransaction`), `SpeculateContainerMode` sibling block-capture admission, `verifyDeferredSlots` `ReadyTree` refresh & partial-progress verification, commit-time `admitCandidateBlockCaptures`, `trySpliceIntoSequenceContainer` rejection preservation (including `enterLineSplit` non-splice), `Exact.hs` shared `captureBoundaries`/`stripPrefix` + short-circuit, `Frame.hs:stripLayer` `AdmittedDeclarations` preservation, `admitBlockEffects` tied declarations, and `processContainerWakes` deduplication.
-  - Tighten types (`CandidateHeld NonEmpty`, `cfScope`, `WakeVisibility`/`WakeScanScope`, `SequenceEntryGrouping`, drop dead `[CandidateRejection]`/`Bool`/`ContainerKind` fields), unify `unzipSuspendedSubtree`/`trySpeculateSubtree` & `rebaseParentFrame`, upgrade local monads (`MaybeT`/`StateT`/`Either`), and delete dead fields/exports.
+  - Fix rollback boundary (both verified block-capture admission and `finalizePublishingContainer` outside `tryTransaction`), `SpeculateContainerMode` sibling block-capture admission, `verifyDeferredSlots` `ReadyTree` refresh & partial-progress verification, commit-time `admitCandidateBlockCaptures`, `trySpliceIntoSequenceContainer` rejection preservation (including `enterLineSplit` non-splice), `Exact.hs` shared `captureBoundaries`/`stripPrefix` + trailing-capture fix + short-circuit, `Frame.hs:stripLayer` `AdmittedDeclarations` preservation, `admitBlockEffects` tied declarations, and `processContainerWakes` deduplication.
+  - Tighten semantic ADTs (`CandidateHeld NonEmpty`, `WakeVisibility`/`WakeScanScope`, `SequenceEntryGrouping`, `allowHoldPhrase`), unify `unzipSuspendedSubtree`/`trySpeculateSubtree` & `rebaseParentFrame`, and upgrade local monads (`MaybeT`/`StateT`/`Either`).
   - Add Phase 1 regression tests; verify: `cabal test datra-rewrite-stack-test -f-liquid`.
 
 - [ ] **Phase 2 — Issue 1 (`rule` Admission Option A), Generic/Self-Recursion/Contextual Scoping & `Declaration`/`Scope` Split**
@@ -319,16 +337,15 @@ captureEval f = ReaderT (\env -> Right (\a -> runReaderT (f a) env))
   - Delete `declarationSelf`, `functionClosureSelf`, `ClosureSelf`, and the `ClosedBlockFunctionSource` `Bool`; unify self-recursion & mutual recursion by `DeclarationOccurrence` via `ClosingCapture`; fix dynamic `_this k`/`_it k`, bare `_this`/`_it`, dynamic `Lookup`, dynamic `ScopedExpression` providers, non-static local block declarations, and `Recursion.hs` (`lazyRecursivePrefix` `Fun` & alias handling).
   - Migrate/add Phase 2 regression tests (covering optional names, optional values, `~>`/`<~`, `of`, dynamic paths/contextuals/generic names); verify: `cabal test datra-rewrite-stack-test -f-liquid` and targeted `datra-interpreting-test` (`-f-liquid`).
 
-- [ ] **Phase 3 — `EvalM`, Typed Protection, `Declaration`/`Function` Splits & Issue 3 Memoization**
-  - Introduce `EvalM` / `EvalEnv` / `EvalCapabilities` (`deferEval`, `captureEval`, `evalPreservingOwner`) in `DatraTypes/Evaluation.hs`; delete `DeclarationInterpreter`, `ScopedInterpreter`, `DeclarationScopeInstaller`, and `evaluateDeclarationScopeWithoutContextualThis`.
-  - Generalize `Scope/Protection.hs` to `Traversable` (`runProtected1`, `runProtected2`, `NonEmpty`), removing all 17 `_ -> Right neverValue` fallbacks and folding `binaryComparison` into `checkedBinary`.
+- [ ] **Phase 3 — `EvalM`, `Declaration`/`Function` Splits & Issue 3 Memoization**
+  - Introduce `EvalM` / `EvalEnv` / `EvalCapabilities` (`deferEval`, `captureEval`, `evalPreservingOwner`) in `DatraTypes/Evaluation.hs`; delete `DeclarationInterpreter`, `ScopedInterpreter`, and `DeclarationScopeInstaller`.
   - Split `Evaluation/Declaration/Canonical.hs` and `Evaluation/Declaration/Invoke.hs`; move `evaluateDeclarationScope*`/`dependentDeclarationFamilyValueForBindings` to `Evaluation/Scope/DependentDeclarations.hs`; move `validateExistentialPackage`/`genericReservationTarget` to `Function/Generics.hs`, collapse generic telescope walk (with `domainActivation` authorization), and decompose `Function.hs`.
-  - Upgrade `Inverse.hs` & `Scope/Lookup.hs` to `MaybeT`, `Expression/Block.hs` to `StateT` + `BlockSlot`; prune unused exports and `genericDomainToBodyHandoff`.
-  - Implement Issue 3: per-branch lazy `DeclarationNameEvidence` (reused by `Invoke`, `Projection`, `Resolver`), `null resolving`-gated `DeclarationEvaluationMemo` on `ScopedDependentDeclaration` (reset in `retainPreparedWrapper`), and complete `exprReferencesCaptures` (`Lookup`, unqualified branch heads, `contextualPrivateName ContextualIt`).
+  - Upgrade `Inverse.hs` & `Scope/Lookup.hs` to `MaybeT`, `Expression/Block.hs` to `StateT` + `BlockSlot`, and replace bare `Bool` in `Projection.hs:sourceDeclarationProjections`.
+  - Implement Issue 3: per-branch lazy `DeclarationNameEvidence` (reused by `Invoke`, `Projection`, `Resolver`), `null resolving`-gated `DeclarationEvaluationMemo` on `ScopedDependentDeclaration` (reset in `retainPreparedWrapper`), and complete `exprReferencesCaptures` (`Lookup`, unqualified branch heads, `contextualPrivateName ContextualIt`, dynamic `_it k`).
   - Add Phase 3 regression tests; verify: `cabal test datra-rewrite-stack-test -f-liquid` (confirming cyclic `from`/`range` runtime drops from ~2.45s), `datra-interpreting-test`, and `libs/std.datra` loading cleanly.
 
-- [ ] **Phase 4 — Parsing, Pipeline, CLI Monads, Standalone Bug Fixes & Dead Code**
-  - Extract `app/Parsing/Common.hs` and shared `parseAndRewriteDatraSourceInScope`; fix `assignmentEitherExpressionWith`, `templateConcatenation`, `reverseSpecificationAfter`, and `CanonicalParsing.hs` digit-prefixed identifier lexing; simplify `Parsing.hs`, `CanonicalParsing.hs`, `Runtime.hs`, `DatraHost.hs`; upgrade `ModuleInputs.hs`/`LibraryFiles.hs`/`Interpreting/Source.hs` to `ExceptT`/`MaybeT` and `cli/Main.hs` to `CliM` + `CommonOptions` + `writeEvaluatedValue`.
+- [ ] **Phase 4 — Parser Bug Fixes, Pipeline/CLI Monads & Standalone Semantic Fixes**
+  - Share `parseAndRewriteDatraSourceInScope`; fix `assignmentEitherExpressionWith`, `templateConcatenation`, `reverseSpecificationAfter`, and `CanonicalParsing.hs` digit-prefixed identifier lexing; upgrade `ModuleInputs.hs`/`LibraryFiles.hs`/`Interpreting/Source.hs` to `ExceptT`/`MaybeT` and `cli/Main.hs` to `CliM` + `CommonOptions` + `writeEvaluatedValue`.
   - Apply remaining standalone fixes: `specifyExpressionBlock` (`specifyByDecision`), `optionalAssignmentValue` `canonicalResultsProveEqual`, `checkedBinary` & multi-operand child identities, strict `readFile'`, local-over-bundled module precedence, CLI `canonicalValueText` diagnostics & `GenerateAst` `--locale`, and `Romanian.hs`/`English.hs` locale fixes.
-  - Move `liftMaybeResult`/`unconsList` and `appendProjections`/`emptyProjection` to their owning value modules; replace `OperatorExpression` shadow ADT + `lower` in `AST.hs` with direct `lowerExpression`; fix misattached/stale Haddock comments; delete remaining dead constructors/symbols/exports and empty `app/DatraHost/`.
+  - Move `liftMaybeResult`/`unconsList` and `appendProjections`/`emptyProjection` to their owning value modules.
   - Add Phase 4 regression tests; run final cleanup check once: `cabal test all -f-liquid`.
