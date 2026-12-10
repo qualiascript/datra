@@ -74,10 +74,10 @@ import DatraLanguage.AST
       , Lookup
       )
   , pattern FunctionType
-  , literalIdentifierName
   , literalIdentifierExpression
   , constructDependentArgument
   )
+import DatraLanguage.Scoping (hasPrivateStaticIdentifier)
 import DatraLanguage.AST.Operator qualified as AST
 import DatraLanguage.ConcreteSyntax
   ( StructuralDelimiter (..)
@@ -465,9 +465,7 @@ dependentArgumentName = choice
   ]
 
 privateDependentName :: IdentifierExpression Expression -> Bool
-privateDependentName name = case literalIdentifierName name of
-  Just identifier -> isPrivateIdentifier (simpleIdentifierStringText identifier)
-  Nothing -> False
+privateDependentName = hasPrivateStaticIdentifier
 
 dependentArgumentSuffix
   :: Parser (Maybe Expression, Maybe Expression)

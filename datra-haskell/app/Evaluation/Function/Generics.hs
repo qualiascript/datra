@@ -14,7 +14,6 @@ module Evaluation.Function.Generics
   , genericFunctionCoalizedMapView
   ) where
 
-import Control.Applicative ((<|>))
 import Control.Monad (foldM, unless, zipWithM)
 import Data.List (find, nub)
 import DatraLanguage.AST
@@ -23,12 +22,10 @@ import DatraLanguage.AST
   , GenericPolarity (..)
   , IdentifierExpression (..)
   , SimpleIdentifierString (..)
-  , dependentArgumentExpression
-  , literalIdentifierName
   , mapExpressionChildren
-  , optionalIdentifierExpression
   , simpleIdentifierStringText
   )
+import DatraLanguage.Scoping (staticDependentArgument)
 import DatraTypes
 import DatraTypes.Evaluation (Interpreter, ResolutionStack, ScopedInterpreter)
 import DatraTypes.FunctionType
@@ -491,11 +488,6 @@ prepareProtectedDomain
     isGenericName name = any (genericBinderAcceptsName name) generics
 
 namedDomainParameter :: Expression -> Maybe (String, Expression)
-namedDomainParameter entry =
-  namedArgument entry <|> (optionalIdentifierExpression entry >>= namedArgument . fst)
-  where
-    namedArgument value = do
-      (nameExpression, annotation, given) <- dependentArgumentExpression value
-      effective <- annotation <|> given
-      SimpleIdentifierString name <- literalIdentifierName nameExpression
-      pure (name, effective)
+namedDomainParameter entry = do
+  (SimpleIdentifierString name, _, annotation, _) <- staticDependentArgument entry
+  pure (name, annotation)

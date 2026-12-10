@@ -82,10 +82,10 @@ import Parsing
   ( parseDatraRawLocatedWithSourceName
   , parseSourceExpression
   )
+import DatraLanguage.Scoping (staticIdentifierNames)
 import DatraTypes.FunctionType
   ( GenericBinder (..)
   , genericBinders
-  , genericLiteralNames
   , FunctionTypeIdentifier (..)
   , PreparedFunctionDomain (..)
   , PreparedFunctionDomainKind (..)
@@ -931,7 +931,7 @@ testBinders :: Expression -> [GenericBinder (NonEmpty SimpleIdentifierString)]
 testBinders domain =
   [ GenericBinder position argument names
   | (position, argument) <- zip [0 ..] (genericBinders domain)
-  , Just names <- [NonEmpty.nonEmpty (genericLiteralNames argument)]
+  , Just names <- [NonEmpty.nonEmpty (staticIdentifierNames (genericArgumentName argument))]
   ]
 
 genericArgument

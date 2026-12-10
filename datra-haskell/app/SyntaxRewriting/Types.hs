@@ -34,7 +34,7 @@ module SyntaxRewriting.Types
   , CandidateSearch (..)
   ) where
 
-import DatraLanguage.AST (DeclarationModifier, Expression, SimpleIdentifierString)
+import DatraLanguage.AST (DeclarationModifier, Expression, IdentifierExpression)
 import DatraLanguage.Application (MatchContinuation)
 import DatraLanguage.Diagnostics (DatraError)
 import DatraLanguage.Diagnostics.Application
@@ -250,7 +250,7 @@ data CandidateRejection = CandidateRejection
 
 data BlockedDeclarationPublication = BlockedDeclarationPublication
   { blockedPublicationBranch :: ScopedDependentDeclarationBranch
-  , blockedPublicationInputName :: SimpleIdentifierString
+  , blockedPublicationHead :: IdentifierExpression Expression
   , blockedPublicationCause :: InterpretingError
   }
 

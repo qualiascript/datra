@@ -26,6 +26,7 @@ import DatraLanguage.Diagnostics.Application
   , SyntaxRewriteFailure (..)
   )
 import DatraLanguage.Identifier (isPrivateIdentifier)
+import DatraLanguage.Scoping (staticIdentifierNames)
 import DatraTypes
   ( Decision (..)
   , DeclarationCanonicalWitness (..)
@@ -459,7 +460,7 @@ admitRewrittenDeclarations evaluate environment effects =
     precedingCauses occurrence name =
       [ blockedPublicationCause blocked
       | DeclarationPublicationBlocked blocked <- takeWhile (precedes occurrence) effects
-      , blockedPublicationInputName blocked == SimpleIdentifierString name
+      , SimpleIdentifierString name `elem` staticIdentifierNames (blockedPublicationHead blocked)
       , expectsDeclarationResult (blockedPublicationBranch blocked)
       ]
     precedes occurrence (DeclarationPublished publication) = publicationOccurrence publication /= occurrence

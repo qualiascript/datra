@@ -24,8 +24,14 @@ import DatraLanguage.ContextualDeclaration
   , contextualAccessRole
   , contextualRoleNames
   )
-import DatraLanguage.DependentDeclaration (bindingNames)
-import DatraLanguage.IdentifierExpression (traverseIdentifierExpression)
+import DatraLanguage.Scoping
+  ( ChildScope (..)
+  , declarationStaticNames
+  , domainGenericStaticNames
+  , domainParameterNames
+  , traverseScopedDeclaration
+  , traverseScopedExpressionChildren
+  )
 import DatraTypes
   ( EvaluatedExpressionBlockClosure (..)
   , FunctionSource
@@ -35,10 +41,8 @@ import DatraTypes
   , makeExpressionBlock
   )
 import DatraTypes.Closure
-import DatraTypes.FunctionType (genericBinders, genericLiteralNames)
 import DatraTypes.Scope (DeclarationOccurrence, OpenedDeclarationProvider (..), ScopedDependentDeclaration (..))
 import Numeric.Natural (Natural)
-import StringInterpolation (declarationCaptureNames)
 
 data ActiveReference = ClosureSelf | ClosingCapture
 
@@ -114,6 +118,7 @@ closeFunctionBlock target = do
     closeParts = do
       (closedDomain, closedCodomain, completedScope) <- closeFunctionSignature
         (functionClosureGenericNames target)
+        (functionClosureParameterNames target)
         (functionClosureDomain target)
         (functionClosureCodomain target)
       (closedEntries, closedResult) <- withBound completedScope $
@@ -148,13 +153,14 @@ closeExpressionBlockWith target = do
 closeFunctionSignature
   :: Monad effect
   => [GenericNameFamily]
+  -> [String]
   -> Expression
   -> Expression
   -> CloseM effect (Expression, Expression, [BoundName])
-closeFunctionSignature genericNames domain codomain = do
-  let writtenNames = parameterNames domain
-        <> map simpleIdentifierStringText (concatMap genericLiteralNames (genericBinders domain))
-      writtenScope = map LexicalBound writtenNames
+closeFunctionSignature genericNames evaluatedParams domain codomain = do
+  let staticNames = map simpleIdentifierStringText
+        (domainParameterNames domain <> domainGenericStaticNames domain)
+      writtenScope = map LexicalBound (evaluatedParams <> staticNames)
       completedScope = map GenericNameBound genericNames <> writtenScope
   closedDomain <- withBound writtenScope (closeExpr domain)
   closedCodomain <- withBound completedScope (closeExpr codomain)
@@ -205,23 +211,6 @@ closeExpr expression = case referencePath expression of
 
 closeChildren :: Monad effect => Expression -> CloseM effect Expression
 closeChildren expression = case expression of
-  FunctionApplication sig body
-    | Just (domain, codomain) <- functionTypeSignature sig -> do
-        (closedDomain, closedCodomain, signatureScope) <- closeFunctionSignature [] domain codomain
-        closedBody <- case stripSyntaxBoundary body of
-          IdentifierReference {} -> closeExpr body
-          _ -> withBound signatureScope (withContextual ContextualIt (closeExpr body))
-        pure (FunctionApplication (FunctionTypeExpression closedDomain closedCodomain) closedBody)
-  Fun operand ->
-    Fun <$> withContextual ContextualThis (closeExpr operand)
-  MaybeThen left right ->
-    MaybeThen <$> closeExpr left <*> withContextual ContextualIt (closeExpr right)
-  DependentArgument (IdentifierExpressionBody body) annotation ->
-    DependentArgument
-      <$> (IdentifierExpressionBody <$> withContextual ContextualIt (closeExpr body))
-      <*> traverse closeExpr annotation
-  ScopedExpression source body ->
-    ScopedExpression <$> closeExpr source <*> withBound [DeclarationProviderBound] (closeExpr body)
   DeclarationBranchExpression reference ->
     DeclarationBranchExpression <$> closeProvider reference
   DeclarationBranchApplication reference captures -> do
@@ -230,7 +219,17 @@ closeChildren expression = case expression of
     classified <- lift (lift (classifyBranchCaptures resolver reference captures))
     closedCaptures <- closeBranchCaptures classified
     pure (DeclarationBranchApplication closedRef closedCaptures)
-  _ -> traverseExpressionChildren closeExpr expression
+  _ -> traverseScopedExpressionChildren closeScopedChild expression
+
+closeScopedChild :: Monad effect => ChildScope -> Expression -> CloseM effect Expression
+closeScopedChild scope = withChildScope scope . closeExpr
+
+withChildScope :: ChildScope -> CloseM effect a -> CloseM effect a
+withChildScope scope =
+  withBound
+    (map (LexicalBound . simpleIdentifierStringText) (childScopeLexicalNames scope)
+      <> [DeclarationProviderBound | childScopeOpensProvider scope])
+    . flip (foldr withContextual) (childScopeContextualRoles scope)
 
 closeProvider
   :: Monad effect
@@ -277,8 +276,8 @@ closeBlockItems
   -> CloseM effect ([BlockItem], [BoundName])
 closeBlockItems items = step letBound items
   where
-    letBound = map LexicalBound
-      (concatMap declarationBindingNames [decl | BlockDecl decl <- items, dependentDeclarationIsLet decl])
+    boundOf decl = map (LexicalBound . simpleIdentifierStringText) (declarationStaticNames decl)
+    letBound = concatMap boundOf [decl | BlockDecl decl <- items, dependentDeclarationIsLet decl]
 
     step introduced [] = pure ([], introduced)
     step introduced (item : rest) = case item of
@@ -286,7 +285,7 @@ closeBlockItems items = step letBound items
         closedDecl <- withBound introduced (closeDeclaration decl)
         let nextIntroduced
               | dependentDeclarationIsLet decl = introduced
-              | otherwise = map LexicalBound (declarationBindingNames decl) <> introduced
+              | otherwise = boundOf decl <> introduced
         (closedRest, finalIntroduced) <- step nextIntroduced rest
         pure (BlockDecl closedDecl : closedRest, finalIntroduced)
       BlockExpr expr -> do
@@ -335,19 +334,7 @@ closeDeclaration
   :: Monad effect
   => DependentDeclaration Expression Expression
   -> CloseM effect (DependentDeclaration Expression Expression)
-closeDeclaration declaration = do
-  let declarationHead = dependentDeclarationHead declaration
-      parameters = map (LexicalBound . simpleIdentifierStringText)
-        (declarationCaptureNames declarationHead)
-      inImplScope
-        | null parameters = id
-        | otherwise = withBound parameters . withContextual ContextualIt
-  headExpression <- traverseIdentifierExpression closeExpr declarationHead
-  implementation <- inImplScope (closeExpr (dependentDeclarationImplementation declaration))
-  pure declaration
-    { dependentDeclarationHead = headExpression
-    , dependentDeclarationImplementation = implementation
-    }
+closeDeclaration = traverseScopedDeclaration closeScopedChild
 
 collectDependency
   :: Monad effect
@@ -421,16 +408,3 @@ referencePath (ScopedExpression source body)
   where
     appendSegment field (root :| rest) = root :| (rest <> [field])
 referencePath _ = Nothing
-
-parameterNames :: Expression -> [String]
-parameterNames value
-  | Just (named, _) <- optionalIdentifierExpression value = bindingNames named
-parameterNames value@DependentArgument {} = bindingNames value
-parameterNames value@(MapSpecification _ (DependentArgument {})) =
-  bindingNames value
-parameterNames value = concatMap parameterNames (expressionChildren value)
-
-declarationBindingNames :: DependentDeclaration Expression Expression -> [String]
-declarationBindingNames declaration =
-  maybe [] (pure . simpleIdentifierStringText)
-    (literalIdentifierName (dependentDeclarationHead declaration))

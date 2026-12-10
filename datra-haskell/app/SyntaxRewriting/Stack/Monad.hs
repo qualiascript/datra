@@ -54,7 +54,6 @@ import Data.List.NonEmpty (NonEmpty)
 import DatraLanguage.AST
   ( DependentDeclaration (dependentDeclarationHead)
   , Expression
-  , literalIdentifierName
   )
 import DatraLanguage.Application (FallbackDecomposition, MatchContinuation (..))
 import DatraLanguage.DependentDeclaration (dependentDeclaration)
@@ -261,11 +260,10 @@ blockedPublicationFor selected
   , let candidate = selectedStructuralCandidate selected
   , MatchDone <- structuralCandidateContinuation candidate
   , [capture] <- selectedCaptures selected
-  , Just declaration <- dependentDeclaration (outcomeExpression (completedCaptureOutcome capture))
-  , Just inputName <- literalIdentifierName (dependentDeclarationHead declaration) =
+  , Just declaration <- dependentDeclaration (outcomeExpression (completedCaptureOutcome capture)) =
       Just (BlockedDeclarationPublication
         (structuralCandidateDeclarationBranch candidate)
-        inputName
+        (dependentDeclarationHead declaration)
         (UnknownIdentifier name))
   | otherwise = Nothing
 
