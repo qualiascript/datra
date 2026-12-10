@@ -423,11 +423,11 @@ referencePath (ScopedExpression source body)
 referencePath _ = Nothing
 
 parameterNames :: Expression -> [String]
+parameterNames value
+  | Just (named, _) <- optionalIdentifierExpression value = bindingNames named
 parameterNames value@DependentArgument {} = bindingNames value
 parameterNames value@(MapSpecification _ (DependentArgument {})) =
   bindingNames value
-parameterNames value
-  | Just (named, _) <- optionalIdentifierExpression value = bindingNames named
 parameterNames value = concatMap parameterNames (expressionChildren value)
 
 declarationBindingNames :: DependentDeclaration Expression Expression -> [String]

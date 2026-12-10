@@ -188,9 +188,12 @@ bindingNames expressionValue = case expressionValue of
   DeclarationExpression declaration -> maybe []
     (pure . simpleIdentifierStringText)
     (literalIdentifierName (dependentDeclarationHead declaration))
-  DependentArgument nameExpression _
-    | Just (SimpleIdentifierString name) <-
-        literalIdentifierName nameExpression -> [name]
+  DependentArgument nameExpression _ ->
+    let unwrapped = case nameExpression of
+          IdentifierExpressionBody (OptionalType present) ->
+            IdentifierExpressionBody present
+          other -> other
+    in maybe [] (pure . simpleIdentifierStringText) (literalIdentifierName unwrapped)
   MapSpecification _ target -> bindingNames target
   OptionalType inner -> bindingNames inner
   _ -> []

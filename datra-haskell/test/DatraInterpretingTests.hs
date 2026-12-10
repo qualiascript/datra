@@ -86,12 +86,10 @@ import DatraTypes.Scope
   )
 import Evaluation.Expression
   ( dependentDeclarationFamilyValueForBindings
-  , executeExpressionBlock
   )
 import Evaluation.Scope
   ( dependentDeclarationsForValue
   , evaluatedDependentDeclaration
-  , extendDependentDeclarations
   , rootScope
   , sourceDependentDeclarationBinding
   )

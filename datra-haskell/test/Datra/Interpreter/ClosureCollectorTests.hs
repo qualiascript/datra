@@ -14,6 +14,7 @@ import DatraTypes
   , ExpressionBlock
   , InterpretedValue
   , InterpretingError (TemporaryCanonicalPresentationUnavailable, UnknownIdentifier)
+  , accessValues
   , canonicalValueText
   , childEvaluationIdentity
   , rootEvaluationIdentity
@@ -25,6 +26,7 @@ import DatraTypes
   , interpretedExpressionBlock
   , interpretedFunction
   , interpretedInteger
+  , justUnderlying
   , makeClosedExpressionBlock
   , makeExpressionBlock
   , naturalValue
@@ -562,33 +564,40 @@ testMaybeThenBindsLocalIt :: Assertion
 testMaybeThenBindsLocalIt = do
   base <- withHostScope rootScope
   let scope = extendConstantContextualScope ContextualIt (naturalValue 99) base
-      localExpr = hostBeginExpression [] (MaybeThen (EllipsisNatural 1) (ref "it"))
-      escapedExpr = hostBeginExpression [] (MaybeThen (EllipsisNatural 1) (contextualAccessAt ContextualIt 1))
+      sampleList = AtlasMap [EllipsisNatural 1, EllipsisNatural 2]
+      localExpr = hostBeginExpression [] (MaybeThen sampleList (ref "it"))
+      escapedExpr = hostBeginExpression [] (MaybeThen sampleList (contextualAccessAt ContextualIt 1))
   localVal <- either (fail . show) pure (evaluateExpressionInScope scope localExpr)
   localBlock <- maybe (fail "expected block") pure (interpretedExpressionBlock localVal)
   localClosed <- maybe (fail "MaybeThen local it should remain closed") pure
     (evaluatedExpressionBlockSource localBlock)
   assertEqual "MaybeThen local it needs no captures" [] (expressionBlockCapturedDeclarations localClosed)
   localRes <- either (fail . show) pure (executeExpressionBlock rootScope [] localBlock)
-  assertEqual "MaybeThen binds local it to its left operand" (Just 1) (interpretedInteger localRes)
+  localPair <- maybe (fail "expected Just uncons pair from MaybeThen") pure (justUnderlying localRes)
+  localHead <- either (fail . show) pure (accessValues localPair (naturalValue 0))
+  assertEqual "MaybeThen binds local it to the unconsed left operand" (Just 1) (interpretedInteger localHead)
   escapedVal <- either (fail . show) pure (evaluateExpressionInScope scope escapedExpr)
   escapedBlock <- maybe (fail "expected escaped block") pure (interpretedExpressionBlock escapedVal)
   assertEqual "MaybeThen _it 1 escapes to outer it and has no closed source"
     Nothing (evaluatedExpressionBlockSource escapedBlock)
   escapedRes <- either (fail . show) pure (executeExpressionBlock scope [] escapedBlock)
-  assertEqual "MaybeThen _it 1 still executes in live scope" (Just 99) (interpretedInteger escapedRes)
+  escapedUnderlying <- maybe (fail "expected Just outer it value from MaybeThen") pure (justUnderlying escapedRes)
+  assertEqual "MaybeThen _it 1 still executes in live scope" (Just 99) (interpretedInteger escapedUnderlying)
 
 testUserAuthoredThisInResource :: Assertion
 testUserAuthoredThisInResource = do
   let userThis = declaration "this" (EllipsisNatural 23)
   scope <- withHostScope (addDeclaration userThis rootScope)
-  let fnExpr = functionExpression (ref "this")
+  let fnExpr = FunctionApplication
+        (FunctionTypeExpression (ref "this") NaturalType)
+        (hostBeginExpression [] (ref "it"))
   val <- either (fail . show) pure (evaluateExpressionInScope scope fnExpr)
   (_, _, closed) <- requireClosedBlockFunctionSource val
-  assertEqual "user-authored this := 23 without contextual this is captured normally"
+  assertEqual "user-authored this := 23 without contextual this is captured from signature"
     [userThis] (expressionBlockCapturedDeclarations closed)
-  res <- either (fail . show) pure (evaluateExpressionInScope scope (FunctionApplication fnExpr (AtlasMap [])))
-  assertEqual "calling function returns captured user-authored this" (Just 23) (interpretedInteger res)
+  res <- either (fail . show) pure (evaluateExpressionInScope scope (FunctionApplication fnExpr (EllipsisNatural 23)))
+  assertEqual "calling function with captured user-authored this domain returns 23"
+    (Just 23) (interpretedInteger res)
 
 testInverseRecognizesExplicitItZero :: Assertion
 testInverseRecognizesExplicitItZero = do
@@ -596,15 +605,25 @@ testInverseRecognizesExplicitItZero = do
   let headExpr = IdentifierExpressionBody (StringTemplate
         ( StringTemplateInterpolation (AsciiStringLiteral "mirror ") :|
           [StringTemplateInterpolation IntegerType]))
+      directHead = IdentifierExpressionBody (StringTemplate
+        ( StringTemplateInterpolation (AsciiStringLiteral "direct ") :|
+          [StringTemplateInterpolation IntegerType]))
       mirrorFn = FunctionApplication
         (FunctionTypeExpression IntegerType IntegerType)
         (hostBeginExpression [] (contextualAccessAt ContextualIt 0))
       mirrorDecl = DependentDeclaration headExpr [] mirrorFn
+      directDecl = DependentDeclaration directHead [] (contextualAccessAt ContextualIt 0)
   val <- either (fail . show) pure
     (executeExpressionInScope scope (hostBeginExpression [mirrorDecl] (ref "mirror 42")))
   assertEqual "mirror 42 evaluates to 42" (Just 42) (interpretedInteger val)
-  assertEqual "explicit _it 0 proves injective and retains canonical presentation"
+  assertEqual "explicit _it 0 in function body proves injective and retains canonical presentation"
     (Right "mirror 42") (canonicalValueText val)
+  directVal <- either (fail . show) pure
+    (executeExpressionInScope scope (hostBeginExpression [directDecl] (ref "direct 42")))
+  directElem <- either (fail . show) pure (accessValues directVal (naturalValue 0))
+  assertEqual "direct 42 evaluates to tuple carrying 42" (Just 42) (interpretedInteger directElem)
+  assertEqual "explicit _it 0 on declaration RHS proves injective and retains canonical presentation"
+    (Right "direct 42") (canonicalValueText directVal)
 
 withHostScope :: Scope -> IO Scope
 withHostScope scope = do

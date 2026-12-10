@@ -542,7 +542,6 @@ withExpressionTests = testGroup "structural with strict imports"
         | (name, value) <- members
         ])
     natural = EllipsisNatural
-    ref = IdentifierReference . SimpleIdentifierString
     evaluate = evaluateWithExpression
       scope []
     assertWithValue expected expression =
@@ -627,7 +626,7 @@ modulePreparationTests = testGroup "module preparation"
         (evaluateExpressionInScope opened (ref "broken witness"))
   , testCase "a multi-rule export keeps its private dependency and lexical owner" $ do
       let rule = DependentDeclaration
-            (dependentDeclarationBindingHead multiRuleDeclaration) [] (ref "_helper")
+            (dependentDeclarationBindingHead multiRuleDeclaration) [DeclarationRule] (ref "_helper")
           runBody declarations result =
             FunctionApplication
               (FunctionApplication (FunctionTypeExpression AnyType AnyType) (hostBeginExpression declarations result))
@@ -708,7 +707,6 @@ modulePreparationTests = testGroup "module preparation"
         (evaluateExpressionInScope base (ref "First"))
   ]
   where
-    ref = IdentifierReference . SimpleIdentifierString
     natural = EllipsisNatural
     sourceDeclaration name value = DependentDeclaration
       (literalIdentifierExpression (SimpleIdentifierString name))

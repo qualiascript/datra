@@ -22,14 +22,20 @@ import DatraLanguage.AST
   , IdentifierExpression (..)
   , SimpleIdentifierString (..)
   , StringTemplateInterpolation (..)
+  , expressionChildren
+  , functionTypeSignature
   , literalIdentifierName
+  , stripSyntaxBoundary
   )
 import DatraLanguage.ContextualDeclaration
   ( ContextualRole (ContextualIt)
+  , contextualAccessRole
+  , contextualPrivateName
   , contextualRoleNames
   , contextualSurfaceName
   , isContextualAccessOf
   )
+import DatraLanguage.DependentDeclaration (bindingNames)
 import DatraTypes
 import DatraTypes.Evaluation (ResolutionStack, ScopedInterpreter)
 import DatraTypes.FunctionType (GenericBinder)
@@ -371,79 +377,108 @@ slotNameSet slots =
     (contextualRoleNames ContextualIt
       <> [name | slot <- slots, Just name <- [preparedDependentSlotName slot]])
 
--- | Exhaustively check whether an expression mentions any capture slot or @it@.
--- Conservative on shadowing (returning True simply falls back to structural or
--- finite analysis rather than falsely treating an expression as constant).
+-- | Exhaustively check whether an expression mentions any capture slot or @it@
+-- from the enclosing declaration scope, accounting for inner constructs that
+-- bind their own @ContextualIt@ (function bodies, @MaybeThen@ right branches,
+-- and @DependentArgument@ heads).
 exprReferencesCaptures :: Set String -> Expression -> Bool
-exprReferencesCaptures names = go
+exprReferencesCaptures names = go 0 names
   where
-    go expr = case expr of
-      EllipsisNatural _ -> False
-      EllipsisLiteral -> False
-      Skip -> False
-      AsciiStringLiteral _ -> False
-      NothingLiteral -> False
-      StringTemplate parts -> any goInterp parts
-      IdentifierExpression inner -> go inner
-      AtlasMap items -> any go items
-      ArgumentativeMap items -> any go items
-      MapSequence items -> any go items
-      SyntaxBoundary inner -> go inner
-      UnresolvedApplication items -> any go items
-      MapExpansion left right -> go left || go right
-      SuperEllipsisRange left right -> go left || go right
-      SuperEllipsisRangePlus inner -> go inner
-      SuperEllipsisRangeMinus inner -> go inner
-      AnyType -> False
-      NaturalType -> False
-      IntegerType -> False
-      BooleanLiteral _ -> False
-      BooleanType -> False
-      EitherType left right -> go left || go right
-      OptionalType inner -> go inner
-      MaybeThen left right -> go left || go right
-      Conditional cond t f -> go cond || go t || go f
-      Addition left right -> go left || go right
-      Subtraction left right -> go left || go right
-      Plus inner -> go inner
-      Minus inner -> go inner
-      Equality left right -> go left || go right
-      Inequality left right -> go left || go right
-      LessThan left right -> go left || go right
-      LessThanOrEqual left right -> go left || go right
-      GreaterThan left right -> go left || go right
-      GreaterThanOrEqual left right -> go left || go right
-      Coalization inner -> go inner
-      Fun inner -> go inner
-      GenericIntroductionExpression _ -> True
-      FunctionTypeExpression left right -> go left || go right
-      FunctionApplication left right -> go left || go right
-      DeclarationExpression decl -> goDecl decl
-      DeclarationBranchExpression ref -> goRef ref
-      DeclarationBranchApplication ref args -> goRef ref || any go args
-      IdentifierReference (SimpleIdentifierString name) -> Set.member name names
-      LineBreak -> False
-      UnresolvedSyntaxLiteral _ -> False
-      Lookup inner -> go inner
-      Multiplication left right -> go left || go right
-      Exponentiation left right -> go left || go right
-      MapConcatenation left right -> go left || go right
-      ScopedExpression left right -> go left || go right
-      ProviderQualifiedExpression left right -> go left || go right
-      MapAccess left right -> go left || go right
-      MapSpecification left right -> go left || go right
-      Overload left right -> go left || go right
-      SafeOverload left right -> go left || go right
-      ReverseMapSpecification left right -> go left || go right
-      ReverseOverload left right -> go left || go right
-      ReverseSafeOverload left right -> go left || go right
-      DependentArgument (IdentifierExpressionBody headExpr) mAnn ->
-        go headExpr || maybe False go mAnn
+    itSurface = contextualSurfaceName ContextualIt
+    itPrivate = contextualPrivateName ContextualIt
 
-    goInterp (StringTemplateInterpolation inner) = go inner
-    goDecl decl =
+    go :: Natural -> Set String -> Expression -> Bool
+    go itDepth active expr
+      | Just (ContextualIt, depth) <- contextualAccessRole expr =
+          depth >= itDepth
+      | otherwise = case expr of
+          EllipsisNatural _ -> False
+          EllipsisLiteral -> False
+          Skip -> False
+          AsciiStringLiteral _ -> False
+          NothingLiteral -> False
+          StringTemplate parts -> any (goInterp itDepth active) parts
+          IdentifierExpression inner -> go itDepth active inner
+          AtlasMap items -> any (go itDepth active) items
+          ArgumentativeMap items -> any (go itDepth active) items
+          MapSequence items -> any (go itDepth active) items
+          SyntaxBoundary inner -> go itDepth active inner
+          UnresolvedApplication items -> any (go itDepth active) items
+          MapExpansion left right -> go itDepth active left || go itDepth active right
+          SuperEllipsisRange left right -> go itDepth active left || go itDepth active right
+          SuperEllipsisRangePlus inner -> go itDepth active inner
+          SuperEllipsisRangeMinus inner -> go itDepth active inner
+          AnyType -> False
+          NaturalType -> False
+          IntegerType -> False
+          BooleanLiteral _ -> False
+          BooleanType -> False
+          EitherType left right -> go itDepth active left || go itDepth active right
+          OptionalType inner -> go itDepth active inner
+          MaybeThen left right ->
+            go itDepth active left || go (itDepth + 1) active right
+          Conditional cond t f ->
+            go itDepth active cond || go itDepth active t || go itDepth active f
+          Addition left right -> go itDepth active left || go itDepth active right
+          Subtraction left right -> go itDepth active left || go itDepth active right
+          Plus inner -> go itDepth active inner
+          Minus inner -> go itDepth active inner
+          Equality left right -> go itDepth active left || go itDepth active right
+          Inequality left right -> go itDepth active left || go itDepth active right
+          LessThan left right -> go itDepth active left || go itDepth active right
+          LessThanOrEqual left right -> go itDepth active left || go itDepth active right
+          GreaterThan left right -> go itDepth active left || go itDepth active right
+          GreaterThanOrEqual left right -> go itDepth active left || go itDepth active right
+          Coalization inner -> go itDepth active inner
+          Fun inner -> go itDepth active inner
+          GenericIntroductionExpression _ -> True
+          FunctionTypeExpression left right ->
+            go itDepth active left || go itDepth active right
+          FunctionApplication left right
+            | Just (domain, codomain) <- functionTypeSignature left ->
+                let shadowed = Set.fromList (parameterNamesFrom domain)
+                    innerActive = Set.difference active shadowed
+                    bodyReferenced = case stripSyntaxBoundary right of
+                      IdentifierReference {} -> go itDepth active right
+                      _ -> go (itDepth + 1) innerActive right
+                in go itDepth active domain
+                    || go itDepth innerActive codomain
+                    || bodyReferenced
+            | otherwise -> go itDepth active left || go itDepth active right
+          DeclarationExpression decl -> goDecl itDepth active decl
+          DeclarationBranchExpression ref -> goRef itDepth active ref
+          DeclarationBranchApplication ref args ->
+            goRef itDepth active ref || any (go itDepth active) args
+          IdentifierReference (SimpleIdentifierString name)
+            | name == itSurface -> itDepth == 0 && Set.member name active
+            | name == itPrivate -> Set.member name active
+            | otherwise -> Set.member name active
+          LineBreak -> False
+          UnresolvedSyntaxLiteral _ -> False
+          Lookup inner -> go itDepth active inner
+          Multiplication left right -> go itDepth active left || go itDepth active right
+          Exponentiation left right -> go itDepth active left || go itDepth active right
+          MapConcatenation left right -> go itDepth active left || go itDepth active right
+          ScopedExpression left right -> go itDepth active left || go itDepth active right
+          ProviderQualifiedExpression left right -> go itDepth active left || go itDepth active right
+          MapAccess left right -> go itDepth active left || go itDepth active right
+          MapSpecification left right -> go itDepth active left || go itDepth active right
+          Overload left right -> go itDepth active left || go itDepth active right
+          SafeOverload left right -> go itDepth active left || go itDepth active right
+          ReverseMapSpecification left right -> go itDepth active left || go itDepth active right
+          ReverseOverload left right -> go itDepth active left || go itDepth active right
+          ReverseSafeOverload left right -> go itDepth active left || go itDepth active right
+          DependentArgument (IdentifierExpressionBody headExpr) mAnn ->
+            go (itDepth + 1) active headExpr || maybe False (go itDepth active) mAnn
+
+    goInterp itDepth active (StringTemplateInterpolation inner) = go itDepth active inner
+    goDecl itDepth active decl =
       let IdentifierExpressionBody headExpr = dependentDeclarationHead decl
-      in go headExpr || go (dependentDeclarationImplementation decl)
-    goRef ref = case declarationReferenceProvider ref of
-      Just (CallerProvider expr) -> go expr
+      in go itDepth active headExpr || go itDepth active (dependentDeclarationImplementation decl)
+    goRef itDepth active ref = case declarationReferenceProvider ref of
+      Just (CallerProvider expr) -> go itDepth active expr
       _ -> False
+    parameterNamesFrom expr = case expr of
+      DependentArgument {} -> bindingNames expr
+      MapSpecification _ (DependentArgument {}) -> bindingNames expr
+      _ -> concatMap parameterNamesFrom (expressionChildren expr)
