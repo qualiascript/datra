@@ -365,29 +365,29 @@ evalWithDeclarationOwner owner identity scope resolving expressionValue =
       prepared <- prepareFunctionSignature evalInScopeWith identity scope resolving
         domain codomain
       evaluateFunctionType protection expressionValue prepared
-    FunctionBody bindings result ->
-      constructFunction Nothing
-        PreparedFunctionSignature
-          { signatureParameterSchema = argumentSchemaFromValue anyTypeValue
-          , signatureGenericBinders = []
-          , signatureOrdinaryDomain = []
-          , signatureUpperBounds = []
-          , signatureStaticCodomain = Right anyTypeValue
-          }
-        bindings result
-    FunctionApplication
-        signature@(FunctionTypeExpression domain codomain)
-        body@(FunctionBody bindings result) -> do
-      let signatureResolving = maybe resolving
-            (\declaration -> withDeclarationSeed
-              (scopedDeclarationOccurrence declaration)
-              (interpretAt 1 body)
-              resolving)
-            owner
-      prepared <- prepareFunctionSignature evalInScopeWith identity scope signatureResolving
-        domain codomain
-      constructFunction (Just (signature, codomain)) prepared
-        bindings result
+        (Just (constructFunction (expressionValue, codomain) prepared))
+    FunctionApplication function argument
+      | Just (domain, codomain) <- unwrapFunctionType function -> do
+          let seed = do
+                value <- interpretAt 1 argument
+                case interpretedExpressionBlock value of
+                  Just block -> constructSeedFunction block
+                  Nothing -> Right value
+              signatureResolving = maybe resolving
+                (\declaration -> withDeclarationSeed
+                  (scopedDeclarationOccurrence declaration)
+                  seed
+                  resolving)
+                owner
+          prepared <- prepareFunctionSignature evalInScopeWith identity scope signatureResolving
+            domain codomain
+          argumentValue <- interpretAt 1 argument
+          case interpretedExpressionBlock argumentValue of
+            Just block ->
+              constructFunction (function, codomain) prepared block
+            Nothing -> do
+              callable <- evaluateFunctionType protection function prepared Nothing
+              applyDeclarationValue (childEvaluationIdentity 2 identity) scope callable argumentValue
     FunctionApplication function argument -> do
       let supplied = interpretAt 1 argument
       callable <- interpretSignatureWith 0 supplied function
@@ -485,9 +485,22 @@ evalWithDeclarationOwner owner identity scope resolving expressionValue =
     protection = scopeActivation scope
     interpret = interpretAt 0
     constructFunction = createFunctionWithEvaluatedTypes evalInScopeWith
+      evaluateDeclarationScopeWithoutContextualThis
       (\body -> evaluateDeclarationScopeWithin body [])
       (selectClosureDeclaration selectLexicalMember)
       declarationSelf identity scope resolving
+    constructSeedFunction = constructFunction
+      (FunctionTypeExpression AnyType AnyType, AnyType)
+      PreparedFunctionSignature
+        { signatureParameterSchema = argumentSchemaFromValue anyTypeValue
+        , signatureGenericBinders = []
+        , signatureOrdinaryDomain = []
+        , signatureUpperBounds = []
+        , signatureStaticCodomain = Right anyTypeValue
+        }
+    unwrapFunctionType (FunctionTypeExpression d c) = Just (d, c)
+    unwrapFunctionType (SyntaxBoundary inner) = unwrapFunctionType inner
+    unwrapFunctionType _ = Nothing
     declarationSelf = do
       declaration <- owner
       scopedDeclarationOccurrence declaration <$ dependentDeclarationSingletonName declaration

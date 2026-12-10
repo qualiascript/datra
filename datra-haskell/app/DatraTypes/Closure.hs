@@ -35,4 +35,5 @@ data ResolvedDependency effect
 data Resolver effect = Resolver
   { resolveDependency :: DependencyPath -> effect (Maybe (ResolvedDependency effect))
   , resolveOpenedDeclarationProvider :: Natural -> Maybe OpenedDeclarationProvider
+  , resolveBranchBlockSlots :: DeclarationBranchReference Expression -> Int -> effect [Bool]
   }

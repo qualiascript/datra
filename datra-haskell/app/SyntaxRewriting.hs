@@ -34,7 +34,6 @@ import DatraTypes
   , InterpretedValue
   , InterpretingError (..)
   , PreparedDependentDeclaration (..)
-  , SyntaxCategory (BlockAST)
   , ValuePresentation (DeclarationPresentation)
   , argumentSchemaBindings
   , argumentSchemaFromValue
@@ -45,11 +44,9 @@ import DatraTypes
   , interpretedDatraType
   , interpretedDeclarationExpression
   , interpretedValuePresentation
+  , isBlockCaptureTarget
   , isDeclarationExpressionTarget
-  , optionalUnderlying
   , simpleIdentifierTypeValue
-  , stripOuterIdentifierType
-  , syntaxCategoryTypeValue
   , withValuePresentation
   )
 import DatraTypes.Scope
@@ -419,18 +416,6 @@ modifierPresentations observed writtenModifiers canonicalModifiers =
             (withValuePresentation
               (DeclarationPresentation (SimpleIdentifierString rendered))
               baseValue)
-
-unwrapCaptureTarget :: InterpretedValue -> InterpretedValue
-unwrapCaptureTarget value = case stripOuterIdentifierType value of
-  Right unwrapped -> unwrapCaptureTarget unwrapped
-  Left _ -> case optionalUnderlying value of
-    Just inner -> unwrapCaptureTarget inner
-    Nothing -> value
-
-isBlockCaptureTarget :: InterpretedValue -> Bool
-isBlockCaptureTarget value =
-  interpretedDatraType (unwrapCaptureTarget value)
-    == interpretedDatraType (syntaxCategoryTypeValue BlockAST)
 
 forwardsCapturePublications :: Maybe InterpretedValue -> Bool
 forwardsCapturePublications = maybe True (not . isDeclarationExpressionTarget)

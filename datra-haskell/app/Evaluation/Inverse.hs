@@ -15,8 +15,7 @@ import Data.Map.Strict qualified as Map
 import Data.Set (Set)
 import Data.Set qualified as Set
 import DatraLanguage.AST
-  ( DeclarationBranchProvider (..)
-  , DeclarationBranchReference (..)
+  ( DeclarationBranchReference (..)
   , DependentDeclaration (..)
   , Expression (..)
   , IdentifierExpression (..)
@@ -26,7 +25,9 @@ import DatraLanguage.AST
   )
 import DatraLanguage.ContextualDeclaration
   ( ContextualRole (ContextualIt)
+  , contextualRoleNames
   , contextualSurfaceName
+  , isContextualAccessOf
   )
 import DatraTypes
 import DatraTypes.Evaluation (ResolutionStack, ScopedInterpreter)
@@ -35,14 +36,11 @@ import DatraTypes.Scope
   ( DeclarationOccurrence
   , DependentDeclarationBinding (..)
   , DependentDeclarationImplementation (..)
-  , OpenedDeclarationProvider (..)
   , Scope
   , ScopedDependentDeclaration (..)
   )
 import Evaluation.Scope
-  ( openedDeclarationProviderAt
-  , resolveDeclarationBranchInGroup
-  , resolveDeclarationBranchReference
+  ( resolveStaticDeclarationBranch
   , scopedDependentDeclarationBranchDeclaration
   , scopedDependentDeclarationBranchEvidence
   , scopedDependentDeclarationImplementation
@@ -210,6 +208,8 @@ analyzeExpressionInverter slots evaluateStatic resolveBranch expr = go expr
 
     go (SyntaxBoundary inner) = go inner
     go current
+      | isContextualAccessOf ContextualIt current = Just <$> contextualItSlotInverter slots
+    go current
       | not (exprReferencesCaptures captureNames current) = do
           value <- evaluateStatic current
           Right (Just (constantSlotInverter value))
@@ -362,18 +362,13 @@ resolveBranchInverse activeOccurrence scope reference =
                       _ -> Left (NonInjectiveDeclaration (DeclarationInjectivityUndecidable Nothing))
               Right (Just (declarationCanonicalInverse targetOcc canonical evalWitness))
   where
-    resolveTarget = case declarationReferenceProvider reference of
-      Nothing -> resolveDeclarationBranchReference reference scope
-      Just (EnclosingProvider depth) ->
-        openedDeclarationProviderAt depth scope
-          >>= resolveDeclarationBranchInGroup reference . openedDeclarationProviderGroup
-      Just (CallerProvider _) -> Nothing
+    resolveTarget = resolveStaticDeclarationBranch reference scope
 
 slotNameSet :: [PreparedDependentSlot] -> Set String
 slotNameSet slots =
   Set.fromList
-    (contextualSurfaceName ContextualIt
-      : [name | slot <- slots, Just name <- [preparedDependentSlotName slot]])
+    (contextualRoleNames ContextualIt
+      <> [name | slot <- slots, Just name <- [preparedDependentSlotName slot]])
 
 -- | Exhaustively check whether an expression mentions any capture slot or @it@.
 -- Conservative on shadowing (returning True simply falls back to structural or

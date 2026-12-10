@@ -79,6 +79,7 @@ module DatraTypes
   , SyntaxCaptureDecision (..)
   , prepareSyntaxCapture
   , isDeclarationExpressionTarget
+  , isBlockCaptureTarget
   , functionAlternatives
   , isFunctionFamily
   , anyTypeValue
@@ -446,6 +447,7 @@ import Evaluation.SyntaxCapture
   ( SyntaxCaptureDecision (..)
   , prepareSyntaxCapture
   , isDeclarationExpressionTarget
+  , isBlockCaptureTarget
   )
 import Evaluation.Boolean
   ( booleanAndValues

@@ -12,6 +12,7 @@ module Evaluation.Scope
   , resolveLocalDeclarationBranch
   , resolveDeclarationBranchReference
   , resolveDeclarationBranchInGroup
+  , resolveStaticDeclarationBranch
   , openedDeclarationProviderAt
   , scopedIdentifierBranches
   , scopedIdentifierMatchingBranches
@@ -163,6 +164,20 @@ resolveDeclarationBranchInGroup reference =
   find (matchesDeclarationBranch reference)
     . concatMap (uncurry (branchesOf Nothing))
     . declarationGroupEntries
+
+-- | Resolve a declaration branch reference whose provider is statically
+-- addressed (ambient lexical scope or an enclosing opened provider).
+resolveStaticDeclarationBranch
+  :: DeclarationBranchReference Expression
+  -> Scope
+  -> Maybe ScopedDependentDeclarationBranch
+resolveStaticDeclarationBranch reference scope =
+  case declarationReferenceProvider reference of
+    Nothing -> resolveDeclarationBranchReference reference scope
+    Just (EnclosingProvider depth) ->
+      openedDeclarationProviderAt depth scope
+        >>= resolveDeclarationBranchInGroup reference . openedDeclarationProviderGroup
+    Just (CallerProvider _) -> Nothing
 
 matchesDeclarationBranch
   :: DeclarationBranchReference Expression -> ScopedDependentDeclarationBranch -> Bool

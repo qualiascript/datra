@@ -16,27 +16,35 @@ module Evaluation.Closure
 import DatraTypes.Closure
 import DatraTypes.Scope
 import Evaluation.Scope
+import Evaluation.Scope.DependentDeclarations (dependentDeclarationsForValue)
 import DatraTypes
   ( ClosedExpression
   , EvaluatedDependentDeclarationImplementation (..)
   , EvaluatedExpressionBlockClosure (..)
   , FunctionSource
   , GenericNameFamily
+  , NativeDeclarationHook (ExpressionBlockDeclarationHook)
+  , SyntaxCategory (BlockAST)
   , genericNameMember
+  , interpretedDatraType
   , makeBlockFunctionSource
   , makeClosedExpression
   , makeExpressionBlock
+  , syntaxCategoryTypeValue
   )
 import DatraLanguage.DependentDeclaration
-  ( bindingNames )
+  ( bindingNames
+  , dependentDeclarationBranchTemplate
+  )
 import DatraLanguage.AST
 import DatraLanguage.ContextualDeclaration
 import DatraLanguage.IdentifierExpression (traverseIdentifierExpression)
 import DatraTypes.FunctionType (genericBinders, genericLiteralNames)
-import StringInterpolation (declarationCaptureNames)
+import StringInterpolation (DependentSlot (..), captureDescriptor, declarationCaptureNames)
 import Control.Monad.Trans.Class (lift)
 import Control.Monad.Trans.State.Strict (StateT, get, modify', put, runStateT)
 import Data.List (findIndex)
+import Data.List.NonEmpty qualified as NonEmpty
 import Numeric.Natural (Natural)
 
 data ActiveReference = ClosureSelf | ClosingCapture
@@ -198,9 +206,12 @@ rewrite active resolver bound expression = case referencePath expression of
           <*> rewrite active resolver (DeclarationProviderBound : bound) body
       DeclarationBranchExpression reference ->
         DeclarationBranchExpression <$> closeProvider reference
-      DeclarationBranchApplication reference captures ->
-        DeclarationBranchApplication <$> closeProvider reference
-          <*> closeBranchCaptures active resolver bound captures
+      DeclarationBranchApplication reference captures -> do
+        closedRef <- closeProvider reference
+        blockSlots <- lift (resolveBranchBlockSlots resolver reference (length captures))
+        closedCaptures <- closeBranchCaptures active resolver bound
+          (zip (blockSlots <> repeat False) captures)
+        pure (DeclarationBranchApplication closedRef closedCaptures)
       _ -> traverseExpressionChildren recur expression
     recur = rewrite active resolver bound
     unwrapSyntaxBoundary (SyntaxBoundary inner) = unwrapSyntaxBoundary inner
@@ -231,45 +242,65 @@ retainEvaluatedInput declaration captured
   | any ((== scopedDeclarationOccurrence declaration) . scopedDeclarationOccurrence) captured = captured
   | otherwise = captured <> [declaration]
 
--- | Close captures of a declaration branch application while respecting local
--- declarations introduced by earlier block captures (e.g. @begin ... yield ...@).
+-- | Close captures of a declaration branch application, scoping declarations
+-- only for capture positions proved to be @Block@ slots by the resolved branch.
 closeBranchCaptures
   :: Monad effect
   => References
   -> Resolver effect
   -> [BoundName]
-  -> [Expression]
+  -> [(Bool, Expression)]
   -> StateT ClosureState effect [Expression]
 closeBranchCaptures active resolver = go
   where
     go _ [] = pure []
-    go bound (capture : rest) = do
-      (closedCapture, nextBound) <- closeCapture bound capture
-      closedRest <- go nextBound rest
-      pure (closedCapture : closedRest)
+    go bound ((isBlockSlot, capture) : rest)
+      | isBlockSlot = do
+          (closedCapture, nextBound) <- closeBlockCapture bound capture
+          closedRest <- go nextBound rest
+          pure (closedCapture : closedRest)
+      | otherwise = do
+          closedCapture <- rewrite active resolver bound capture
+          closedRest <- go bound rest
+          pure (closedCapture : closedRest)
 
-    closeCapture bound capture = case capture of
+    closeBlockCapture bound capture = case capture of
       DeclarationExpression decl -> do
-        closedDecl <- closeDeclaration active resolver (withContextualThis bound) decl
-        let nextBound = map LexicalBound (declarationBindingNames decl) <> withContextualThis bound
-        pure (DeclarationExpression closedDecl, nextBound)
-      MapSequence entries | all isDeclarationExpr entries -> do
-        let decls = [d | DeclarationExpression d <- entries]
-        (closedDecls, nextBound) <- closeBlockDecls active resolver bound decls
-        pure (MapSequence (map DeclarationExpression closedDecls), nextBound)
-      AtlasMap entries | not (null entries), all isDeclarationExpr entries -> do
-        let decls = [d | DeclarationExpression d <- entries]
-        (closedDecls, nextBound) <- closeBlockDecls active resolver bound decls
-        pure (AtlasMap (map DeclarationExpression closedDecls), nextBound)
+        (closedDecls, nextBound) <- closeBlockDecls active resolver bound [decl]
+        case closedDecls of
+          [closedDecl] -> pure (DeclarationExpression closedDecl, nextBound)
+          _ -> pure (capture, nextBound)
+      MapSequence entries -> do
+        (closedEntries, nextBound) <- closeBlockEntries bound entries
+        pure (MapSequence closedEntries, nextBound)
+      AtlasMap entries -> do
+        (closedEntries, nextBound) <- closeBlockEntries bound entries
+        pure (AtlasMap closedEntries, nextBound)
       SyntaxBoundary inner -> do
-        (closedInner, nextBound) <- closeCapture bound inner
+        (closedInner, nextBound) <- closeBlockCapture bound inner
         pure (SyntaxBoundary closedInner, nextBound)
       _ -> do
         closed <- rewrite active resolver bound capture
         pure (closed, bound)
 
-    isDeclarationExpr DeclarationExpression {} = True
-    isDeclarationExpr _ = False
+    closeBlockEntries bound entries = do
+      let decls = [d | DeclarationExpression d <- entries]
+          blockScope = map LexicalBound (concatMap declarationBindingNames (filter dependentDeclarationIsLet decls))
+            <> withContextualThis bound
+          step atPosition [] = pure ([], atPosition)
+          step atPosition (entry : rest) = case entry of
+            DeclarationExpression decl -> do
+              closedDecl <- closeDeclaration active resolver atPosition decl
+              let nextScope
+                    | dependentDeclarationIsLet decl = atPosition
+                    | otherwise = map LexicalBound (declarationBindingNames decl) <> atPosition
+              (closedRest, finalScope) <- step nextScope rest
+              pure (DeclarationExpression closedDecl : closedRest, finalScope)
+            other -> do
+              closedOther <- rewrite active resolver atPosition other
+              (closedRest, finalScope) <- step atPosition rest
+              pure (closedOther : closedRest, finalScope)
+      step blockScope entries
 
     withContextualThis bound
       | any isFixedThis bound = bound
@@ -445,7 +476,8 @@ closureResolver
   => (Scope -> String -> effect (Maybe ScopedDependentDeclaration))
   -> Scope
   -> Resolver effect
-closureResolver select scope = Resolver resolve (`openedDeclarationProviderAt` scope)
+closureResolver select scope =
+  Resolver resolve (`openedDeclarationProviderAt` scope) resolveBlockSlots
   where
     resolve path = case rootName path of
       Nothing -> pure Nothing
@@ -473,3 +505,89 @@ closureResolver select scope = Resolver resolve (`openedDeclarationProviderAt` s
           Just (EvaluatedDependency scoped)
       | scopedDependentDeclarationIsDefinition scoped = Just DefinitionReference
       | otherwise = Nothing
+
+    resolveBlockSlots reference captureCount = do
+      maybeBranch <- resolveBranch reference
+      case maybeBranch of
+        Nothing -> pure []
+        Just branch -> branchBlockSlots branch captureCount
+
+    resolveBranch reference = case declarationReferenceProvider reference of
+      Nothing -> pure (resolveDeclarationBranchReference reference scope)
+      Just (EnclosingProvider depth) -> pure $ do
+        opened <- openedDeclarationProviderAt depth scope
+        resolveDeclarationBranchInGroup reference (openedDeclarationProviderGroup opened)
+      Just (CallerProvider providerExpr) -> case unwrapProviderPath providerExpr of
+        Just name -> do
+          selected <- select scope name
+          pure $ do
+            scoped <- selected
+            InterpretedDependentDeclarationValue providerVal <-
+              scopedDependentDeclarationEvaluatedImplementation scoped
+            group <- either (const Nothing) Just (dependentDeclarationsForValue providerVal)
+            resolveDeclarationBranchInGroup reference group
+        Nothing -> pure Nothing
+
+    unwrapProviderPath (SyntaxBoundary inner) = unwrapProviderPath inner
+    unwrapProviderPath (IdentifierReference (SimpleIdentifierString name)) = Just name
+    unwrapProviderPath _ = Nothing
+
+    branchBlockSlots branch captureCount = do
+      let scoped = scopedDependentDeclarationBranchDeclaration branch
+          branchScope = scopedDependentDeclarationScope scoped
+      case scopedDependentDeclarationEvaluatedImplementation scoped of
+        Just (NativeDependentDeclarationHook ExpressionBlockDeclarationHook) ->
+          pure (if captureCount == 2 then [True, False] else replicate captureCount False)
+        _ -> do
+          let rawSlots =
+                [ (isOptionalTarget target, target)
+                | StringTemplateInterpolation expr <-
+                    NonEmpty.toList (dependentDeclarationBranchTemplate
+                      (scopedDependentDeclarationBranch branch))
+                , not (isLiteral expr)
+                , let target = dependentSlotTarget (captureDescriptor expr)
+                ]
+              alignedTargets
+                | length rawSlots == captureCount = map snd rawSlots
+                | otherwise =
+                    let required = [target | (False, target) <- rawSlots]
+                    in if length required == captureCount then required else []
+          traverse (targetIsBlockAST branchScope) alignedTargets
+
+    isLiteral AsciiStringLiteral {} = True
+    isLiteral _ = False
+
+    isOptionalTarget (SyntaxBoundary inner) = isOptionalTarget inner
+    isOptionalTarget OptionalType {} = True
+    isOptionalTarget (DependentArgument _ (Just ann)) = isOptionalTarget ann
+    isOptionalTarget _ = False
+
+    targetIsBlockAST branchScope target = case unwrapTarget target of
+      IdentifierReference (SimpleIdentifierString name) -> do
+        selected <- select branchScope name
+        pure (maybe False declarationIsBlockAST selected)
+      ScopedExpression (IdentifierReference (SimpleIdentifierString root)) member
+        | Just (SimpleIdentifierString memberName) <- scopedLiteralMemberName member -> do
+            selected <- select branchScope root
+            pure $ maybe False (\scoped -> case scopedDependentDeclarationEvaluatedImplementation scoped of
+              Just (InterpretedDependentDeclarationValue providerVal) ->
+                case dependentDeclarationsForValue providerVal of
+                  Right group ->
+                    any (\decl ->
+                      literalIdentifierName (dependentDeclarationBindingHead (scopedDeclarationBinding decl))
+                        == Just (SimpleIdentifierString memberName)
+                      && declarationIsBlockAST decl)
+                      (dependentDeclarationGroupMembers group)
+                  Left _ -> False
+              _ -> False) selected
+      _ -> pure False
+
+    unwrapTarget (SyntaxBoundary inner) = unwrapTarget inner
+    unwrapTarget (OptionalType inner) = unwrapTarget inner
+    unwrapTarget (DependentArgument _ (Just ann)) = unwrapTarget ann
+    unwrapTarget other = other
+
+    declarationIsBlockAST scoped = case scopedDependentDeclarationEvaluatedImplementation scoped of
+      Just (InterpretedDependentDeclarationValue val) ->
+        interpretedDatraType val == interpretedDatraType (syntaxCategoryTypeValue BlockAST)
+      _ -> False

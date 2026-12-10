@@ -3,6 +3,7 @@ module Evaluation.SyntaxCapture
   ( SyntaxCaptureDecision (..)
   , prepareSyntaxCapture
   , isDeclarationExpressionTarget
+  , isBlockCaptureTarget
   ) where
 
 import Control.Applicative ((<|>))
@@ -119,11 +120,21 @@ captureSyntaxCategory category captured = case category of
 -- optional wrappers) is @Datra.DeclarationExpression@.
 isDeclarationExpressionTarget :: InterpretedValue -> Bool
 isDeclarationExpressionTarget target =
+  case interpretedForm (unwrapSyntaxCaptureTarget target) of
+    DeclarationExpressionTypeForm -> True
+    _ -> False
+
+-- | Test whether a capture target (after stripping outer identifier and
+-- optional wrappers) is @Datra.Block@.
+isBlockCaptureTarget :: InterpretedValue -> Bool
+isBlockCaptureTarget target =
+  syntaxCategory (unwrapSyntaxCaptureTarget target) == Just BlockAST
+
+unwrapSyntaxCaptureTarget :: InterpretedValue -> InterpretedValue
+unwrapSyntaxCaptureTarget target =
   case optionalUnderlying normalized of
-    Just inner -> isDeclarationExpressionTarget inner
-    Nothing -> case interpretedForm normalized of
-      DeclarationExpressionTypeForm -> True
-      _ -> False
+    Just inner -> unwrapSyntaxCaptureTarget inner
+    Nothing -> normalized
   where
     normalized = syntaxCategoryTarget target
 

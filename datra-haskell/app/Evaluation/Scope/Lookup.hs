@@ -1,6 +1,7 @@
 -- | Select lexical declaration members before demanding their implementations.
 module Evaluation.Scope.Lookup
-  ( scopeNameExists
+  ( ClosureSelection (..)
+  , scopeNameExists
   , resolveIdentifierAccess
   , selectClosureDeclaration
   , selectForwardedDeclarationSyntax
@@ -9,6 +10,7 @@ module Evaluation.Scope.Lookup
   ) where
 
 import DatraLanguage.AST (Expression (..), IdentifierExpression (..), SimpleIdentifierString (..))
+import DatraLanguage.ContextualRole (ContextualRole)
 import DatraTypes
   ( DeclarationNameEvidence
   , Decision (DecisionProved)
@@ -21,12 +23,17 @@ import DatraTypes
   , decideValueEquality
   )
 import DatraTypes.Scope
-  ( DeclarationLayerImportPolicy (..)
+  ( DeclarationLayerIdentity (..)
+  , DeclarationLayerImportPolicy (..)
   , DeclarationGroup
   , declarationGroupEntries
   , DependentDeclarationBinding (dependentDeclarationBindingHead)
   , DependentDeclarationImplementation (BoundDeclarationSyntax)
-  , DependentDeclarationLayer (dependentDeclarationLayerImportPolicy, dependentDeclarationLayerGroup)
+  , DependentDeclarationLayer
+      ( dependentDeclarationLayerGroup
+      , dependentDeclarationLayerIdentity
+      , dependentDeclarationLayerImportPolicy
+      )
   , dependentDeclarationLayerMembers
   , Scope (scopeDependentDeclarationLayers)
   , ScopedDependentDeclaration (scopedDeclarationBinding)
@@ -41,8 +48,13 @@ type SelectMember = ScopedDependentDeclaration -> Maybe DeclarationNameEvidence 
 
 type DeclarationCandidate = (ScopedDependentDeclaration, Maybe DeclarationNameEvidence)
 
+data ClosureSelection
+  = SelectedDeclaration ScopedDependentDeclaration
+  | SelectedContextual ContextualRole
+
 data LexicalMember = LexicalMember
-  { lexicalDeclaration :: ScopedDependentDeclaration
+  { lexicalLayerIdentity :: Maybe DeclarationLayerIdentity
+  , lexicalDeclaration :: ScopedDependentDeclaration
   , lexicalDemand :: Either InterpretingError NamedMember
   , lexicalProtectedDeclarations :: [DeclarationCandidate]
   }
@@ -74,12 +86,17 @@ resolveIdentifierAccess select scope name = do
               Right ()
           | otherwise -> Left (InconsistentShadowing name)
 
--- | Select the declaration that owns a free reference without demanding its value.
+-- | Select the lexical owner of a free reference without demanding its value,
+-- distinguishing runtime contextual layers from ordinary user declarations.
 selectClosureDeclaration
   :: SelectMember -> Scope -> String
-  -> Either InterpretingError (Maybe ScopedDependentDeclaration)
+  -> Either InterpretingError (Maybe ClosureSelection)
 selectClosureDeclaration select scope name =
-  fmap lexicalDeclaration <$> selectLexicalMember select scope name
+  fmap classify <$> selectLexicalMember select scope name
+  where
+    classify member = case lexicalLayerIdentity member of
+      Just (ContextualDeclarationLayer role) -> SelectedContextual role
+      Nothing -> SelectedDeclaration (lexicalDeclaration member)
 
 -- | Only an installed structural capture can be forwarded. Once a candidate
 -- exists, ordinary lexical selection determines whether it owns the name.
@@ -92,7 +109,9 @@ selectForwardedDeclarationSyntax select scope = forward
     forward (IdentifierReference (SimpleIdentifierString name))
       | any (isForwardedBinding name) members = do
           selected <- selectClosureDeclaration select scope name
-          pure (selected >>= forwardedImplementation)
+          pure (selected >>= \case
+            SelectedDeclaration declaration -> forwardedImplementation declaration
+            SelectedContextual _ -> Nothing)
     forward _ = Right Nothing
 
     members = concatMap dependentDeclarationLayerMembers (scopeDependentDeclarationLayers scope)
@@ -138,7 +157,7 @@ selectLexicalMember select scope name = do
             Nothing -> Right ()
             Just _ -> Left (AmbiguousStrictImport name)
         else Right ()
-      pure (Just (LexicalMember declaration demand protected))
+      pure (Just (LexicalMember (dependentDeclarationLayerIdentity layer) declaration demand protected))
   where
     strictLayer layer = dependentDeclarationLayerImportPolicy layer == StrictImport
 

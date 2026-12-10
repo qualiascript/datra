@@ -9,7 +9,7 @@ module Evaluation.Function
 
 import Control.Monad.Trans.State.Strict (StateT (..), runStateT)
 import Data.Foldable (toList)
-import Data.Maybe (isNothing)
+import Data.Maybe (isJust, isNothing)
 import DatraLanguage.AST
   ( DependentDeclaration
   , Expression (..)
@@ -29,8 +29,15 @@ import DatraTypes.FunctionType
   , prepareFunctionDomain
   )
 import DatraTypes.FunctionSource (unresolvedFunctionSource)
-import DatraTypes.Scope (DeclarationOccurrence, Scope (..), ScopedDependentDeclaration)
-import Evaluation.Closure (closeExpression, closureResolver)
+import DatraTypes.Scope
+  ( DeclarationImportPolicy (PreferentialImport)
+  , DeclarationOccurrence
+  , DependentDeclarationGroup (UncheckedDeclarations)
+  , Scope (..)
+  , ScopedDependentDeclaration
+  , dependentDeclarationLayerIdentity
+  )
+import Evaluation.Closure (closeFunctionBlock, closureResolver)
 import Evaluation.Expression.Protected (contextuallySpecify)
 import Evaluation.Function.Generics
 import Evaluation.Inverse (deriveFunctionInverse)
@@ -38,8 +45,10 @@ import Evaluation.Scope
   ( enterScopeWithDeclarations
   , enterScopeWithReceiver
   , extendDependentDeclarations
+  , extendImportedDependentDeclarations
   , handoffScopeValue
   , scopeChildEvaluationIdentity
+  , scopeEvaluationIdentity
   , scopeProtectedValues
   )
 import Evaluation.Scope.Contextual (extendConstantContextualScope)
@@ -107,8 +116,9 @@ evaluateFunctionType
   :: ScopeActivation
   -> Expression
   -> PreparedFunctionSignature
+  -> Maybe (EvaluatedExpressionBlock -> Either InterpretingError InterpretedValue)
   -> Either InterpretingError InterpretedValue
-evaluateFunctionType protection written signature = do
+evaluateFunctionType protection written signature attachBlock = do
   let schema = signatureParameterSchema signature
   input <- parameterDomain schema
   output <- signatureStaticCodomain signature
@@ -119,25 +129,26 @@ evaluateFunctionType protection written signature = do
   runProtectedOperation protection [input, output] $ \actuals ->
     case actuals of
       [actualInput, actualOutput] -> pure (makeFunctionValue
-        (EvaluatedFunction actualInput actualOutput Nothing Nothing
-          signatureSource (Just prepare) Nothing True Nothing))
+        (EvaluatedFunction actualInput actualOutput Nothing Nothing []
+          signatureSource (Just prepare) Nothing True Nothing attachBlock))
       _ -> Right neverValue
 
 createFunctionWithEvaluatedTypes
   :: ScopedInterpreter
+  -> (EvaluationIdentity -> Scope -> ResolutionStack -> [DependentDeclaration Expression Expression] -> Either InterpretingError Scope)
   -> (Scope -> [DependentDeclaration Expression Expression] -> Either InterpretingError Scope)
   -> (Scope -> String -> Either InterpretingError (Maybe ScopedDependentDeclaration))
   -> Maybe DeclarationOccurrence
   -> EvaluationIdentity
   -> Scope
   -> ResolutionStack
-  -> Maybe (Expression, Expression)
+  -> (Expression, Expression)
   -> PreparedFunctionSignature
-  -> [DependentDeclaration Expression Expression]
-  -> Expression
+  -> EvaluatedExpressionBlock
   -> Either InterpretingError InterpretedValue
-createFunctionWithEvaluatedTypes evaluate installBody selectCapture declarationSelf identity captured resolving
-    annotatedSignature signature bindings result = do
+createFunctionWithEvaluatedTypes evaluate installCaptured installBody selectCapture declarationSelf identity captured resolving
+    annotatedSignature signature evaluatedBlock = do
+  (bodyDeclsScope, bodyResultScope, bindings, result) <- resolveBlockBody
   let schema = signatureParameterSchema signature
       domain = signatureOrdinaryDomain signature
       generics = signatureGenericBinders signature
@@ -152,9 +163,15 @@ createFunctionWithEvaluatedTypes evaluate installBody selectCapture declarationS
     [] -> pure ()
   input <- parameterDomain schema
   let explicitSelf = not (null (contextualLevelsFor ContextualThis
-        (scopeContextualLevels captured)))
+        (scopeContextualLevels bodyResultScope)))
+        || not (null (contextualLevelsFor ContextualThis
+          (scopeContextualLevels captured)))
   output <- signatureStaticCodomain signature
-  let prepareWith trusted argument = do
+  let (writtenSignature, writtenOutput) = annotatedSignature
+      (writtenDomain, writtenCodomain) = case unwrapFunctionType writtenSignature of
+        Just pair -> pair
+        Nothing -> (AnyType, writtenOutput)
+      prepareWith trusted argument = do
         (prepared, selectedBindings) <-
           overloadArgumentSchemaCompleteWithTrustedGenerics
           (inferGenericArgument evaluate captured resolving generics)
@@ -181,10 +198,14 @@ createFunctionWithEvaluatedTypes evaluate installBody selectCapture declarationS
               { scopeActivation = callerActivation
               , scopeHandoff = Nothing
               }
+            callBodyCaptured = bodyResultScope
+              { scopeActivation = callerActivation
+              , scopeHandoff = Nothing
+              }
             bodyIdentity = childEvaluationIdentity 0 invocationIdentity
             bodySeed = enterScopeWithReceiver
               bodyIdentity callerActivation
-              genericFunctionReturnHandoff callCaptured
+              genericFunctionReturnHandoff callBodyCaptured
         validateGenericArgumentsExcept evaluate
           (map (genericNameRepresentative . genericBinderNames) generics)
           callCaptured resolving generics
@@ -226,32 +247,30 @@ createFunctionWithEvaluatedTypes evaluate installBody selectCapture declarationS
           evaluatePreparedBody invocationIdentity
             callerActivation preparedCall
         let handed = handoffScopeValue bodyScope escaped
-        dynamicOutput <- case annotatedSignature of
-          Nothing -> pure output
-          Just (_, writtenOutput) -> evaluate
-            (childEvaluationIdentity 2 invocationIdentity)
-            codomainEvaluationScope resolving writtenOutput
+        dynamicOutput <- evaluate
+          (childEvaluationIdentity 2 invocationIdentity)
+          codomainEvaluationScope resolving writtenOutput
         let handedOutput = handoffScopeValue
               codomainEvaluationScope dynamicOutput
         specified <- contextuallySpecify handed handedOutput
         pure (EvaluatedFunctionInvocation specified (Just handedOutput))
-  let definition = case annotatedSignature of
-        Nothing -> FunctionBody bindings result
-        Just (writtenSignature, _) -> FunctionApplication writtenSignature
-          (FunctionBody bindings result)
+  let fallbackExpression = FunctionApplication writtenSignature
+        (MapSequence (map DeclarationExpression bindings <> [result]))
       signatureSource = makeFunctionSource
-        (makeClosedExpression [] definition)
-      retainedSource = case closeExpression
-          (closureResolver selectCapture captured) declarationSelf explicitSelf
-          (map genericBinderNames generics) definition of
-        Right (Just closed) -> makeFunctionSource closed
-        _ -> unresolvedFunctionSource definition
+        (makeClosedExpression [] writtenSignature)
+      (retainedSource, retainedInputs) = case closeFunctionBlock
+          (closureResolver selectCapture captured)
+          (closureResolver selectCapture bodyDeclsScope)
+          (closureResolver selectCapture bodyResultScope)
+          declarationSelf explicitSelf
+          (map genericBinderNames generics)
+          writtenDomain writtenCodomain bindings result of
+        Right (Just (closedSource, evalInputs)) -> (closedSource, evalInputs)
+        _ -> (unresolvedFunctionSource fallbackExpression, [])
       implementation = EvaluatedFunction input output Nothing
-        (Just retainedSource) signatureSource
-        (Just prepare) (Just invoke) False Nothing
-      functionValue = case annotatedSignature of
-        Nothing -> makeFunctionBodyValue implementation
-        Just _ -> makeFunctionValue implementation
+        (Just retainedSource) retainedInputs signatureSource
+        (Just prepare) (Just invoke) False Nothing Nothing
+      functionValue = makeFunctionValue implementation
       validateExistentialPackage source = do
         rows <- argumentRows source
         tryPackageRows source Nothing rows
@@ -315,7 +334,7 @@ createFunctionWithEvaluatedTypes evaluate installBody selectCapture declarationS
         if length allBindings == length (signatureOrdinaryDomain signature)
           then allBindings
           else []
-      inverseProof = deriveFunctionInverse evaluate captured resolving
+      inverseProof = deriveFunctionInverse evaluate bodyResultScope resolving
         (FunctionInsertionId identity) generics inverseParameters input output
         bindings result
         (\arg -> fst <$> applyFunction (childEvaluationIdentity 6 identity)
@@ -323,8 +342,45 @@ createFunctionWithEvaluatedTypes evaluate installBody selectCapture declarationS
       annotatedFunction = withFunctionInverse inverseProof projectedFunction
   pure (protectWithPoliciesOf
     (scopeActivation captured)
-    (scopeProtectedValues captured)
+    (scopeProtectedValues captured <> scopeProtectedValues bodyResultScope)
     annotatedFunction)
+  where
+    unwrapFunctionType (FunctionTypeExpression d c) = Just (d, c)
+    unwrapFunctionType (SyntaxBoundary inner) = unwrapFunctionType inner
+    unwrapFunctionType _ = Nothing
+
+    resolveBlockBody = case evaluatedExpressionBlockOrigin evaluatedBlock of
+      Just origin
+        | scopeEvaluationIdentity (blockOriginDeclarationsScope origin)
+            == scopeEvaluationIdentity (blockOriginResultScope origin) ->
+            Right
+              ( blockOriginDeclarationsScope origin
+              , blockOriginResultScope origin
+              , blockOriginDeclarations origin
+              , blockOriginYielded origin
+              )
+      _ -> case evaluatedExpressionBlockClosure evaluatedBlock of
+        Nothing -> Left OperationHasNoEffect
+        Just closure -> do
+          let block = blockClosureSource closure
+              isolated = captured
+                { scopeDependentDeclarationLayers = filter
+                    (isJust . dependentDeclarationLayerIdentity)
+                    (scopeDependentDeclarationLayers captured)
+                , scopeRetainedDeclarationProviders = blockClosureProviders closure
+                }
+              closedInputs = extendImportedDependentDeclarations PreferentialImport
+                (UncheckedDeclarations (blockClosureInputs closure)) isolated
+          blockCapturedScope <- installCaptured
+            (childEvaluationIdentity 7 identity)
+            closedInputs resolving
+            (expressionBlockCapturedDeclarations block)
+          Right
+            ( blockCapturedScope
+            , blockCapturedScope
+            , expressionBlockBodyDeclarations block
+            , expressionBlockYieldedExpression block
+            )
 
 applyFunction
   :: EvaluationIdentity
@@ -334,6 +390,13 @@ applyFunction
   -> Either InterpretingError
       (InterpretedValue, Maybe InterpretedValue)
 applyFunction _identity _activation callable input
+  | Just sig <- interpretedFunction callable
+  , isNothing (functionInvoke sig)
+  , isNothing (functionSource sig)
+  , Just attach <- functionAttachBlock sig
+  , Just block <- interpretedExpressionBlock input = do
+      attached <- attach block
+      pure (attached, Just callable)
   | Just sig <- interpretedFunction callable
   , isNothing (functionInvoke sig)
   , isNothing (functionSource sig)
@@ -355,11 +418,13 @@ applyFunction _identity _activation callable input
             , functionSyntax = functionSyntax sig
             , functionSource =
                 applyFunctionSource (functionSignatureSource sig) <$> functionSource body
+            , functionSourceInputs = functionSourceInputs body
             , functionSignatureSource = functionSignatureSource sig
             , functionPrepare = composedPrepare
             , functionInvoke = functionInvoke body
             , functionValidatesResult = True
             , functionDependentSum = maybe (functionDependentSum sig) Just (functionDependentSum body)
+            , functionAttachBlock = Nothing
             }
           withInverse = maybe combined (`withFunctionInverse` combined)
             (interpretedFunctionInverse input)
