@@ -21,14 +21,18 @@ evaluateLocatedInScope
   :: Scope
   -> Located Expression
   -> Either (DatraError InterpretingError) InterpretedValue
-evaluateLocatedInScope scope (Located sourceSpan expression) =
-  Bifunctor.first (atSourceSpan sourceSpan)
-    (evaluateExpressionInScope scope expression)
+evaluateLocatedInScope = runLocatedInScope evaluateExpressionInScope
 
 executeLocatedInScope
   :: Scope
   -> Located Expression
   -> Either (DatraError InterpretingError) InterpretedValue
-executeLocatedInScope scope (Located sourceSpan expression) =
-  Bifunctor.first (atSourceSpan sourceSpan)
-    (executeExpressionInScope scope expression)
+executeLocatedInScope = runLocatedInScope executeExpressionInScope
+
+runLocatedInScope
+  :: (Scope -> Expression -> Either InterpretingError InterpretedValue)
+  -> Scope
+  -> Located Expression
+  -> Either (DatraError InterpretingError) InterpretedValue
+runLocatedInScope run scope (Located sourceSpan expression) =
+  Bifunctor.first (atSourceSpan sourceSpan) (run scope expression)

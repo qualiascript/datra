@@ -567,6 +567,7 @@ library datra-runtime
         Evaluation.Scope.Protection
         LibraryFiles
         Parsing
+        Parsing.Common
         SyntaxRewriting
         SyntaxRewriting.Capture
         SyntaxRewriting.Types

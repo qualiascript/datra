@@ -4,8 +4,8 @@ module Evaluation.Expression.Lookup
   ( evaluateLookup
   ) where
 
-import Data.List (sortOn)
-import Data.Maybe (catMaybes)
+import Data.List (genericDrop, sortOn)
+import Data.Maybe (catMaybes, listToMaybe)
 import Data.Set qualified as Set
 import DatraLanguage.AST (simpleIdentifierStringText)
 import DatraLanguage.Scoping (staticIdentifierNames)
@@ -75,14 +75,10 @@ lookupResult resolve keys =
   makeCheckedLazyMapValue
     (finiteOrdinal (fromIntegral (length keys)))
     (\position -> case naturalAtOrdinal position of
-      Just index -> case valueAt index keys of
+      Just index -> case listToMaybe (genericDrop index keys) of
         Just key -> Just <$> (resolve key >>= lookupRowValue key)
         Nothing -> Right Nothing
       Nothing -> Right Nothing)
-  where
-    valueAt 0 (value : _) = Just value
-    valueAt index (_ : remaining) = valueAt (index - 1) remaining
-    valueAt _ [] = Nothing
 
 lookupRowValue
   :: String
