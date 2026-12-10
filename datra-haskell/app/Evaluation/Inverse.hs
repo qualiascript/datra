@@ -18,8 +18,11 @@ import Data.Set (Set)
 import Data.Set qualified as Set
 import DatraLanguage.AST
   ( DeclarationBranchReference (..)
+  , DependentDeclaration
   , Expression (..)
+  , IdentifierExpression (..)
   , SimpleIdentifierString (..)
+  , StringTemplateInterpolation (..)
   , literalIdentifierName
   , simpleIdentifierStringText
   )

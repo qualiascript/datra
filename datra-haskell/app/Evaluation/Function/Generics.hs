@@ -14,6 +14,7 @@ module Evaluation.Function.Generics
   , genericFunctionCoalizedMapView
   ) where
 
+import Control.Applicative ((<|>))
 import Control.Monad (foldM, unless, zipWithM)
 import Data.List (find, nub)
 import DatraLanguage.AST

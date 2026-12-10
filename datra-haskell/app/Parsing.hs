@@ -90,10 +90,7 @@ import DatraLanguage.Application
   ( rawApplicationPhrase
   , unresolvedApplicationFrom
   )
-import DatraLanguage.Identifier
-  ( isPrivateIdentifier
-  , isIdentifierCharacter
-  )
+import DatraLanguage.Identifier (isIdentifierCharacter)
 import DatraLanguage.Diagnostics
   ( Located (Located)
   , SourcePosition (SourcePosition)

@@ -98,7 +98,7 @@ selectForwardedDeclarationSyntax select scope = forward
     members = concatMap dependentDeclarationLayerMembers (scopeDependentDeclarationLayers scope)
     isForwardedBinding name candidate =
       case scopedDependentDeclarationImplementation candidate of
-        BoundDeclarationSyntax {} -> declarationAcceptsName candidate name
+        BoundDeclarationSyntax {} -> declarationAcceptsName name candidate
         _ -> False
     forwardedImplementation candidate = case scopedDependentDeclarationImplementation candidate of
       BoundDeclarationSyntax scopeAtCapture expression -> Just (scopeAtCapture, expression)
