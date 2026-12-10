@@ -106,7 +106,7 @@ functionSourceHasEqualityEvidence source = case source of
   DeclarationModifierFunctionSource _ -> True
   ParseNaturalFunctionSource -> True
   IntegerRangeFunctionSource _ -> True
-  ContextualFunctionSource _ _ -> True
+  ContextualFunctionSource _ _ -> False
   UnresolvedFunctionSource _ -> False
   AppliedFunctionSource function argument ->
     functionSourceHasEqualityEvidence function && functionSourceHasEqualityEvidence argument

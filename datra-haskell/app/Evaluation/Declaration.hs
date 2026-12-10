@@ -42,7 +42,9 @@ import DatraTypes.Evaluation
 import DatraTypes.Scope
   ( DependentDeclarationBinding (..)
   , DependentDeclarationImplementation (..), Scope, ScopedDependentDeclaration (..), scopeActivation )
-import Evaluation.Closure (Resolver, closeExpressionBlockWith, closureResolver)
+import Evaluation.Closure (BlockClosureTarget (..), Resolver, closeExpressionBlockWith)
+import Evaluation.Closure.Resolver (scopeClosureResolver)
+import Evaluation.Declaration.Branch (prepareDependentDeclarationBranchWith)
 import Evaluation.Expression.Map (buildAtlasMapFromValues)
 import Evaluation.Expression.Protected (contextuallySpecify)
 import Evaluation.Expression.Template (requireNameWitness)
@@ -260,9 +262,13 @@ invokeDeclarationBranch identity caller interpret evaluateEntry forward resolve 
             , blockOriginDeclarations = declarations
             , blockOriginYielded = yielded
             }
-          lazyClosure = either (const Nothing) Just
-            (closeExpressionBlockWith (resolve declarationScope) (resolve resultScope)
-              declarations yielded)
+          lazyClosure = either (const Nothing) id
+            (closeExpressionBlockWith BlockClosureTarget
+              { blockClosureDeclarationsResolver = resolve declarationScope
+              , blockClosureResultResolver = resolve resultScope
+              , blockClosureDeclarations = declarations
+              , blockClosureYielded = yielded
+              })
       pure (makeEvaluatedExpressionBlockValue
         (EvaluatedExpressionBlock lazyClosure (Just origin)))
     capturedBlockDeclarations blockScope block = do
@@ -334,46 +340,6 @@ prepareStructuralDeclarationCapture forward caller slot capture = do
       SyntaxCaptureAccepted prepared -> Right (Just (origin, prepared))
       SyntaxCaptureRejected -> Left (FunctionEvaluationFailed NoApplicableFunctionAlternative)
       NotSyntaxCapture -> Right Nothing
-
-prepareDependentDeclarationBranchWith
-  :: (Natural -> Interpreter)
-  -> NonEmpty (StringTemplateInterpolation Expression)
-  -> Either InterpretingError PreparedDependentDeclaration
-prepareDependentDeclarationBranchWith evaluateTarget parts = do
-  (evaluatedCaptures, segments) <- prepareParts 0 parts
-  let template = makeEvaluatedStringTemplate segments
-  pure (PreparedDependentDeclaration evaluatedCaptures template)
-  where
-  prepareParts index
-      (StringTemplateInterpolation value :| remaining) = do
-    (capture, nextIndex, segment) <- preparePart index value
-    (captures, segments) <- prepareRemaining nextIndex remaining
-    pure (capture <> captures, segment :| segments)
-  prepareRemaining _ [] = Right ([], [])
-  prepareRemaining index
-      (StringTemplateInterpolation value : remaining) = do
-    (capture, nextIndex, segment) <- preparePart index value
-    (captures, segments) <- prepareRemaining nextIndex remaining
-    pure (capture <> captures, segment : segments)
-  preparePart index value =
-    case value of
-      AsciiStringLiteral literal ->
-        Right ([], index, EvaluatedStringTemplateLiteral literal)
-      _ -> do
-        capture <- evaluateCapture index (captureDescriptor value)
-        pure
-          ( [capture]
-          , index + 1
-          , EvaluatedStringTemplateCapture
-              index
-              (preparedDependentSlotTarget capture)
-              (preparedDependentSlotPositionalDomain capture)
-          )
-  evaluateCapture index (DependentSlot name expressionValue) = do
-    schema <- evaluateTarget index expressionValue
-    pure (prepareDependentSlot
-      (simpleIdentifierStringText <$> name)
-      schema)
 
 -- | Written alternatives and the evidence available when their lexical
 -- schemas are demanded. The skeleton can exclude a match without evaluating
@@ -692,7 +658,7 @@ invokeSelectedDeclarationApplication evaluate identity resolving caller interpre
           evaluateEntry index entryScope entry =
             evaluate Nothing (childEvaluationIdentity index identity) entryScope resolving entry
           select = selectDependentDeclarationMember evaluate resolving
-          resolve = closureResolver (selectClosureDeclaration select)
+          resolve = scopeClosureResolver (evaluate Nothing) resolving (selectClosureDeclaration select)
           forward = selectForwardedDeclarationSyntax select caller
       case scopedDependentDeclarationValue scoped of
         Just _ | length slots == length captures -> do

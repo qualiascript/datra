@@ -9,7 +9,7 @@ module Evaluation.Function
 
 import Control.Monad.Trans.State.Strict (StateT (..), runStateT)
 import Data.Foldable (toList)
-import Data.Maybe (isJust, isNothing)
+import Data.Maybe (isNothing)
 import DatraLanguage.AST
   ( DependentDeclaration
   , Expression (..)
@@ -19,7 +19,6 @@ import DatraLanguage.AST
   )
 import DatraLanguage.ContextualDeclaration (ContextualRole (..))
 import DatraTypes
-import DatraTypes.Contextual (contextualLevelsFor)
 import DatraTypes.Evaluation (ResolutionStack, ScopedInterpreter)
 import DatraTypes.FunctionType
   ( GenericBinder (..)
@@ -30,14 +29,13 @@ import DatraTypes.FunctionType
   )
 import DatraTypes.FunctionSource (unresolvedFunctionSource)
 import DatraTypes.Scope
-  ( DeclarationImportPolicy (PreferentialImport)
-  , DeclarationOccurrence
-  , DependentDeclarationGroup (UncheckedDeclarations)
+  ( DeclarationOccurrence
   , Scope (..)
   , ScopedDependentDeclaration
-  , dependentDeclarationLayerIdentity
   )
-import Evaluation.Closure (closeFunctionBlock, closureResolver)
+import Evaluation.Closure (BlockClosureTarget (..), FunctionClosureTarget (..), closeFunctionBlock)
+import Evaluation.Closure.Resolver (scopeClosureResolver)
+import Evaluation.Expression.Block (replayClosedBlockScope)
 import Evaluation.Expression.Protected (contextuallySpecify)
 import Evaluation.Function.Generics
 import Evaluation.Inverse (deriveFunctionInverse)
@@ -45,7 +43,6 @@ import Evaluation.Scope
   ( enterScopeWithDeclarations
   , enterScopeWithReceiver
   , extendDependentDeclarations
-  , extendImportedDependentDeclarations
   , handoffScopeValue
   , scopeChildEvaluationIdentity
   , scopeEvaluationIdentity
@@ -162,15 +159,9 @@ createFunctionWithEvaluatedTypes evaluate installCaptured installBody selectCapt
     name : _ -> Left (OverlappingBindings name)
     [] -> pure ()
   input <- parameterDomain schema
-  let explicitSelf = not (null (contextualLevelsFor ContextualThis
-        (scopeContextualLevels bodyResultScope)))
-        || not (null (contextualLevelsFor ContextualThis
-          (scopeContextualLevels captured)))
   output <- signatureStaticCodomain signature
-  let (writtenSignature, writtenOutput) = annotatedSignature
-      (writtenDomain, writtenCodomain) = case unwrapFunctionType writtenSignature of
-        Just pair -> pair
-        Nothing -> (AnyType, writtenOutput)
+  let (writtenDomain, writtenCodomain) = annotatedSignature
+      writtenSignature = FunctionTypeExpression writtenDomain writtenCodomain
       prepareWith trusted argument = do
         (prepared, selectedBindings) <-
           overloadArgumentSchemaCompleteWithTrustedGenerics
@@ -249,7 +240,7 @@ createFunctionWithEvaluatedTypes evaluate installCaptured installBody selectCapt
         let handed = handoffScopeValue bodyScope escaped
         dynamicOutput <- evaluate
           (childEvaluationIdentity 2 invocationIdentity)
-          codomainEvaluationScope resolving writtenOutput
+          codomainEvaluationScope resolving writtenCodomain
         let handedOutput = handoffScopeValue
               codomainEvaluationScope dynamicOutput
         specified <- contextuallySpecify handed handedOutput
@@ -258,13 +249,20 @@ createFunctionWithEvaluatedTypes evaluate installCaptured installBody selectCapt
         (MapSequence (map DeclarationExpression bindings <> [result]))
       signatureSource = makeFunctionSource
         (makeClosedExpression [] writtenSignature)
-      (retainedSource, retainedInputs) = case closeFunctionBlock
-          (closureResolver selectCapture captured)
-          (closureResolver selectCapture bodyDeclsScope)
-          (closureResolver selectCapture bodyResultScope)
-          declarationSelf explicitSelf
-          (map genericBinderNames generics)
-          writtenDomain writtenCodomain bindings result of
+      resolve = scopeClosureResolver evaluate resolving selectCapture
+      (retainedSource, retainedInputs) = case closeFunctionBlock FunctionClosureTarget
+          { functionClosureSignatureResolver = resolve captured
+          , functionClosureBlock = BlockClosureTarget
+              { blockClosureDeclarationsResolver = resolve bodyDeclsScope
+              , blockClosureResultResolver = resolve bodyResultScope
+              , blockClosureDeclarations = bindings
+              , blockClosureYielded = result
+              }
+          , functionClosureSelf = declarationSelf
+          , functionClosureGenericNames = map genericBinderNames generics
+          , functionClosureDomain = writtenDomain
+          , functionClosureCodomain = writtenCodomain
+          } of
         Right (Just (closedSource, evalInputs)) -> (closedSource, evalInputs)
         _ -> (unresolvedFunctionSource fallbackExpression, [])
       implementation = EvaluatedFunction input output Nothing
@@ -345,10 +343,6 @@ createFunctionWithEvaluatedTypes evaluate installCaptured installBody selectCapt
     (scopeProtectedValues captured <> scopeProtectedValues bodyResultScope)
     annotatedFunction)
   where
-    unwrapFunctionType (FunctionTypeExpression d c) = Just (d, c)
-    unwrapFunctionType (SyntaxBoundary inner) = unwrapFunctionType inner
-    unwrapFunctionType _ = Nothing
-
     resolveBlockBody = case evaluatedExpressionBlockOrigin evaluatedBlock of
       Just origin
         | scopeEvaluationIdentity (blockOriginDeclarationsScope origin)
@@ -363,18 +357,8 @@ createFunctionWithEvaluatedTypes evaluate installCaptured installBody selectCapt
         Nothing -> Left OperationHasNoEffect
         Just closure -> do
           let block = blockClosureSource closure
-              isolated = captured
-                { scopeDependentDeclarationLayers = filter
-                    (isJust . dependentDeclarationLayerIdentity)
-                    (scopeDependentDeclarationLayers captured)
-                , scopeRetainedDeclarationProviders = blockClosureProviders closure
-                }
-              closedInputs = extendImportedDependentDeclarations PreferentialImport
-                (UncheckedDeclarations (blockClosureInputs closure)) isolated
-          blockCapturedScope <- installCaptured
-            (childEvaluationIdentity 7 identity)
-            closedInputs resolving
-            (expressionBlockCapturedDeclarations block)
+          blockCapturedScope <- replayClosedBlockScope installCaptured
+            (childEvaluationIdentity 7 identity) captured resolving closure
           Right
             ( blockCapturedScope
             , blockCapturedScope

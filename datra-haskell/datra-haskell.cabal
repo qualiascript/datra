@@ -539,7 +539,9 @@ library datra-runtime
         DatraHost
         ModuleInputs
         Evaluation.Closure
+        Evaluation.Closure.Resolver
         Evaluation.Declaration
+        Evaluation.Declaration.Branch
         Evaluation.Declaration.Projection
         Evaluation.Expression
         Evaluation.Expression.Block

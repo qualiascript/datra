@@ -69,6 +69,7 @@ import DatraLanguage.AST
   , DeclarationBranchReference (..)
   , DeclarationBranchProvider (..)
   , attachedFunctionSignature
+  , functionTypeSignature
   , literalIdentifierName
   , optionalIdentifierExpression
   )
@@ -365,9 +366,9 @@ evalWithDeclarationOwner owner identity scope resolving expressionValue =
       prepared <- prepareFunctionSignature evalInScopeWith identity scope resolving
         domain codomain
       evaluateFunctionType protection expressionValue prepared
-        (Just (constructFunction (expressionValue, codomain) prepared))
+        (Just (constructFunction (domain, codomain) prepared))
     FunctionApplication function argument
-      | Just (domain, codomain) <- unwrapFunctionType function -> do
+      | Just (domain, codomain) <- functionTypeSignature function -> do
           let seed = do
                 value <- interpretAt 1 argument
                 case interpretedExpressionBlock value of
@@ -384,7 +385,7 @@ evalWithDeclarationOwner owner identity scope resolving expressionValue =
           argumentValue <- interpretAt 1 argument
           case interpretedExpressionBlock argumentValue of
             Just block ->
-              constructFunction (function, codomain) prepared block
+              constructFunction (domain, codomain) prepared block
             Nothing -> do
               callable <- evaluateFunctionType protection function prepared Nothing
               applyDeclarationValue (childEvaluationIdentity 2 identity) scope callable argumentValue
@@ -490,7 +491,7 @@ evalWithDeclarationOwner owner identity scope resolving expressionValue =
       (selectClosureDeclaration selectLexicalMember)
       declarationSelf identity scope resolving
     constructSeedFunction = constructFunction
-      (FunctionTypeExpression AnyType AnyType, AnyType)
+      (AnyType, AnyType)
       PreparedFunctionSignature
         { signatureParameterSchema = argumentSchemaFromValue anyTypeValue
         , signatureGenericBinders = []
@@ -498,9 +499,6 @@ evalWithDeclarationOwner owner identity scope resolving expressionValue =
         , signatureUpperBounds = []
         , signatureStaticCodomain = Right anyTypeValue
         }
-    unwrapFunctionType (FunctionTypeExpression d c) = Just (d, c)
-    unwrapFunctionType (SyntaxBoundary inner) = unwrapFunctionType inner
-    unwrapFunctionType _ = Nothing
     declarationSelf = do
       declaration <- owner
       scopedDeclarationOccurrence declaration <$ dependentDeclarationSingletonName declaration
@@ -668,10 +666,6 @@ withReferencedDeclarationBranch
   -> Either InterpretingError InterpretedValue
 withReferencedDeclarationBranch scope resolving reference consume =
   case declarationReferenceProvider reference of
-    Nothing -> demand (resolveDeclarationBranchReference reference scope)
-    Just (EnclosingProvider depth) -> demand $ do
-      opened <- openedDeclarationProviderAt depth scope
-      resolveDeclarationBranchInGroup reference (openedDeclarationProviderGroup opened)
     Just (CallerProvider provider) -> do
       let providerIdentity = scopeChildEvaluationIdentity 0 scope
       value <- evalInScopeWith providerIdentity scope resolving provider
@@ -679,6 +673,7 @@ withReferencedDeclarationBranch scope resolving reference consume =
         [actual] -> dependentDeclarationsForValue actual
           >>= demand . resolveDeclarationBranchInGroup reference
         _ -> Right neverValue
+    _ -> demand (resolveStaticDeclarationBranch reference scope)
   where
     demand = maybe (Left (FunctionEvaluationFailed NoApplicableFunctionAlternative)) consume
 

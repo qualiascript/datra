@@ -21,6 +21,8 @@ module DatraLanguage.AST
   , Expression (..)
   , applicationFrom
   , pattern FunctionType
+  , stripSyntaxBoundary
+  , functionTypeSignature
   , attachedFunctionSignature
   , OperatorExpression (..)
   , toOperatorExpression
@@ -315,17 +317,23 @@ data Expression
 pattern FunctionType :: Expression -> Expression -> Expression
 pattern FunctionType domain codomain = FunctionTypeExpression domain codomain
 
+stripSyntaxBoundary :: Expression -> Expression
+stripSyntaxBoundary (SyntaxBoundary inner) = stripSyntaxBoundary inner
+stripSyntaxBoundary expression = expression
+
+-- | The written domain and codomain of a function type expression, ignoring
+-- enclosing syntax boundaries.
+functionTypeSignature :: Expression -> Maybe (Expression, Expression)
+functionTypeSignature expression = case stripSyntaxBoundary expression of
+  FunctionTypeExpression domain codomain -> Just (domain, codomain)
+  _ -> Nothing
+
 -- | The written domain and codomain of a function attachment.
 attachedFunctionSignature :: Expression -> Maybe (Expression, Expression)
 attachedFunctionSignature expression = case expression of
   FunctionApplication signature _ -> functionTypeSignature signature
   MapSpecification _ signature -> functionTypeSignature signature
   _ -> Nothing
-  where
-    functionTypeSignature (FunctionTypeExpression domain codomain) = Just (domain, codomain)
-    functionTypeSignature (SyntaxBoundary inner) =
-      functionTypeSignature inner
-    functionTypeSignature _ = Nothing
 
 -- | View both a bare dependent argument and its specification-sugar form.
 -- Assignment does not add another dependent-argument AST case: @name := value@
