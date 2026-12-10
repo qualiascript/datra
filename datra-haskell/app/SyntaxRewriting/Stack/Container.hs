@@ -38,7 +38,7 @@ import DatraLanguage.Diagnostics (datraErrorReason)
 import DatraTypes (InterpretedValue, InterpretingError (UnknownIdentifier))
 import DatraTypes.Scope (DeclarationOccurrence, Scope, ScopedDependentDeclaration)
 import Evaluation.Scope (scopeChildEvaluationIdentity)
-import Evaluation.Scope.DependentDeclarations
+import Evaluation.Scope.Frame
   ( DeclarationPublication (..)
   , enterDependentDeclarationScope
   , frameLayerScopeAt

@@ -15,7 +15,8 @@ import Data.Map.Strict qualified as Map
 import Data.Set (Set)
 import Data.Set qualified as Set
 import DatraLanguage.AST
-  ( DeclarationBranchReference (..)
+  ( DeclarationBranchProvider (CallerProvider)
+  , DeclarationBranchReference (..)
   , DependentDeclaration (..)
   , Expression (..)
   , IdentifierExpression (..)

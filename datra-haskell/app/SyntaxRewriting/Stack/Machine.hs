@@ -22,7 +22,7 @@ import Evaluation.Scope
   , scopeChildEvaluationIdentity
   , scopeHasDeclarationName
   )
-import Evaluation.Scope.DependentDeclarations
+import Evaluation.Scope.Frame
   ( DeclarationPublication (..)
   , enterDependentDeclarationScope
   , installFrameLayer

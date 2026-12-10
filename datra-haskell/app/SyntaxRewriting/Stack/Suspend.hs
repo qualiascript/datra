@@ -19,7 +19,7 @@ import DatraLanguage.AST (DependentDeclaration, Expression)
 import DatraLanguage.DependentDeclaration (dependentDeclaration)
 import DatraTypes.Scope (DeclarationOccurrence, Scope, ScopedDependentDeclaration)
 import Evaluation.Scope (declarationAcceptsName)
-import Evaluation.Scope.DependentDeclarations (enterDependentDeclarationScope)
+import Evaluation.Scope.Frame (enterDependentDeclarationScope)
 import SyntaxRewriting.Candidates
   ( CandidateM (..)
   , CandidateState (..)

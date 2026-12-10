@@ -50,7 +50,7 @@ import Evaluation.Scope
   , evaluatedDependentDeclaration
   , extendDependentDeclarations
   )
-import Evaluation.Scope.DependentDeclarations
+import Evaluation.Scope.Frame
   ( DeclarationPublication, installBlockPublications )
 import StringInterpolation (CaptureSlot (..), DeclarativeCapture, declarativeCaptureSlot)
 import StringInterpolation.Matching (MatchedCapture (..))

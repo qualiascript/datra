@@ -17,10 +17,9 @@ import Evaluation.Expression
   )
 import Evaluation.Scope
   ( dependentDeclarationSingletonName
+  , dependentDeclarationsForValue
   , extendImportedDependentDeclarations
   )
-import Evaluation.Scope.DependentDeclarations
-  ( dependentDeclarationsForValue )
 
 installPreparedModules
   :: PreparedModules

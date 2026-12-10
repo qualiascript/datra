@@ -2,6 +2,7 @@
 module Evaluation.Function
   ( applyFunction
   , createFunctionWithEvaluatedTypes
+  , seedCallableValue
   , evaluateFunctionType
   , PreparedFunctionSignature (..)
   , prepareFunctionSignature
@@ -35,7 +36,7 @@ import DatraTypes.Scope
   )
 import Evaluation.Closure (BlockClosureTarget (..), FunctionClosureTarget (..), closeFunctionBlock)
 import Evaluation.Closure.Resolver (scopeClosureResolver)
-import Evaluation.Expression.Block (replayClosedBlockScope)
+import Evaluation.Expression.Block (ResolvedExpressionBlock (..), resolveExpressionBlock)
 import Evaluation.Expression.Protected (contextuallySpecify)
 import Evaluation.Function.Generics
 import Evaluation.Inverse (deriveFunctionInverse)
@@ -49,6 +50,7 @@ import Evaluation.Scope
   , scopeProtectedValues
   )
 import Evaluation.Scope.Contextual (extendConstantContextualScope)
+import Evaluation.Scope.Frame (installUncheckedDeclarationScope)
 import Evaluation.Scope.GenericProtection (genericContinuationHandoff, genericFunctionReturnHandoff)
 import Evaluation.Scope.Protection
   ( authorizeProtectedValue, protectWithPoliciesOf, runProtectedOperation
@@ -132,7 +134,6 @@ evaluateFunctionType protection written signature attachBlock = do
 
 createFunctionWithEvaluatedTypes
   :: ScopedInterpreter
-  -> (EvaluationIdentity -> Scope -> ResolutionStack -> [DependentDeclaration Expression Expression] -> Either InterpretingError Scope)
   -> (Scope -> [DependentDeclaration Expression Expression] -> Either InterpretingError Scope)
   -> (Scope -> String -> Either InterpretingError (Maybe ScopedDependentDeclaration))
   -> Maybe DeclarationOccurrence
@@ -143,9 +144,14 @@ createFunctionWithEvaluatedTypes
   -> PreparedFunctionSignature
   -> EvaluatedExpressionBlock
   -> Either InterpretingError InterpretedValue
-createFunctionWithEvaluatedTypes evaluate installCaptured installBody selectCapture declarationSelf identity captured resolving
+createFunctionWithEvaluatedTypes evaluate installBody selectCapture declarationSelf identity captured resolving
     annotatedSignature signature evaluatedBlock = do
-  (bodyDeclsScope, bodyResultScope, bindings, result) <- resolveBlockBody
+  ResolvedExpressionBlock
+    { resolvedBlockDeclarationsScope = bodyDeclsScope
+    , resolvedBlockResultScope = bodyResultScope
+    , resolvedBlockDeclarations = bindings
+    , resolvedBlockYielded = result
+    } <- resolveExpressionBlock (childEvaluationIdentity 7 identity) captured evaluatedBlock
   let schema = signatureParameterSchema signature
       domain = signatureOrdinaryDomain signature
       generics = signatureGenericBinders signature
@@ -342,29 +348,49 @@ createFunctionWithEvaluatedTypes evaluate installCaptured installBody selectCapt
     (scopeActivation captured)
     (scopeProtectedValues captured <> scopeProtectedValues bodyResultScope)
     annotatedFunction)
-  where
-    resolveBlockBody = case evaluatedExpressionBlockOrigin evaluatedBlock of
-      Just origin
-        | scopeEvaluationIdentity (blockOriginDeclarationsScope origin)
-            == scopeEvaluationIdentity (blockOriginResultScope origin) ->
-            Right
-              ( blockOriginDeclarationsScope origin
-              , blockOriginResultScope origin
-              , blockOriginDeclarations origin
-              , blockOriginYielded origin
-              )
-      _ -> case evaluatedExpressionBlockClosure evaluatedBlock of
-        Nothing -> Left OperationHasNoEffect
-        Just closure -> do
-          let block = blockClosureSource closure
-          blockCapturedScope <- replayClosedBlockScope installCaptured
-            (childEvaluationIdentity 7 identity) captured resolving closure
-          Right
-            ( blockCapturedScope
-            , blockCapturedScope
-            , expressionBlockBodyDeclarations block
-            , expressionBlockYieldedExpression block
-            )
+
+-- | Convert a provisionally evaluated declaration body into a callable value
+-- during cyclic signature or head resolution. Handles both host primitive
+-- bodies and source @ExpressionBlock@ bodies through one authority.
+seedCallableValue
+  :: ScopedInterpreter
+  -> Maybe (Scope -> [DependentDeclaration Expression Expression] -> Either InterpretingError Scope)
+  -> EvaluationIdentity
+  -> Scope
+  -> ResolutionStack
+  -> InterpretedValue
+  -> Either InterpretingError InterpretedValue
+seedCallableValue evaluate installBody identity captured _resolving value
+  | Just body <- interpretedFunctionBody value = Right (makeFunctionValue body)
+  | Just block <- interpretedExpressionBlock value = do
+      resolved <- resolveExpressionBlock (childEvaluationIdentity 7 identity) captured block
+      let bodyResultScope = resolvedBlockResultScope resolved
+          bindings = resolvedBlockDeclarations resolved
+          result = resolvedBlockYielded resolved
+          installDecls base decls = case installBody of
+            Just install -> install base decls
+            Nothing -> Right (installUncheckedDeclarationScope
+              (childEvaluationIdentity 0 (scopeEvaluationIdentity base)) base decls)
+          prepare arg = Right (PreparedFunctionArgument arg arg [] Nothing)
+          invoke invocationIdentity callerActivation preparedCall = do
+            let callBodyCaptured = bodyResultScope
+                  { scopeActivation = callerActivation
+                  , scopeHandoff = Nothing
+                  }
+                bodyIdentity = childEvaluationIdentity 0 invocationIdentity
+                bodySeed = enterScopeWithReceiver
+                  bodyIdentity callerActivation
+                  genericFunctionReturnHandoff callBodyCaptured
+                bodyBase = extendConstantContextualScope ContextualIt
+                  (functionPreparedArgument preparedCall) bodySeed
+            bodyScope <- installDecls bodyBase bindings
+            val <- evaluate (childEvaluationIdentity 1 bodyIdentity) bodyScope [] result
+            pure (EvaluatedFunctionInvocation (handoffScopeValue bodyScope val) Nothing)
+      Right (makeFunctionValue (EvaluatedFunction
+        anyTypeValue anyTypeValue Nothing Nothing []
+        (makeFunctionSource (makeClosedExpression [] (FunctionTypeExpression AnyType AnyType)))
+        (Just prepare) (Just invoke) False Nothing Nothing))
+  | otherwise = Right value
 
 applyFunction
   :: EvaluationIdentity

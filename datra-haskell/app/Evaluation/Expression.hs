@@ -33,11 +33,12 @@ import Evaluation.Expression.Map
 import Evaluation.Expression.Protected
 import Evaluation.Expression.Recursion
 import Evaluation.Expression.StringTemplate
+import Evaluation.Expression.With qualified as With
 import Evaluation.Function
-  ( PreparedFunctionSignature (..)
-  , createFunctionWithEvaluatedTypes
+  ( createFunctionWithEvaluatedTypes
   , evaluateFunctionType
   , prepareFunctionSignature
+  , seedCallableValue
   )
 import Evaluation.Identifier
 import Evaluation.Scope
@@ -45,9 +46,6 @@ import Evaluation.Scope.Contextual (extendContextualScope)
 import Evaluation.Scope.DependentDeclarations
   ( admitDeclarationNames
   , buildDeclarationScope
-  , dependentDeclarationFamilyValue
-  , dependentDeclarationsForValue
-  , openDeclarationProvider
   )
 import Evaluation.Scope.Lookup
   ( resolveIdentifierAccess
@@ -220,7 +218,6 @@ executeExpressionBlockAt
   -> Either InterpretingError InterpretedValue
 executeExpressionBlockAt = Block.executeExpressionBlockAt
   evalInScopeWith
-  evaluateDeclarationScopeWithoutContextualThis
   evaluateDeclarationScope
 
 evaluateWithExpression
@@ -236,7 +233,7 @@ evaluateWithExpressionAt
   -> ResolutionStack
   -> WithExpression
   -> Either InterpretingError InterpretedValue
-evaluateWithExpressionAt = Block.evaluateWithExpressionAt
+evaluateWithExpressionAt = With.evaluateWithExpressionAt
   evalInScopeWith executeExpressionBlockAt
 
 evalInScopeWith :: ScopedInterpreter
@@ -369,11 +366,7 @@ evalWithDeclarationOwner owner identity scope resolving expressionValue =
         (Just (constructFunction (domain, codomain) prepared))
     FunctionApplication function argument
       | Just (domain, codomain) <- functionTypeSignature function -> do
-          let seed = do
-                value <- interpretAt 1 argument
-                case interpretedExpressionBlock value of
-                  Just block -> constructSeedFunction block
-                  Nothing -> Right value
+          let seed = interpretAt 1 argument >>= seedValue
               signatureResolving = maybe resolving
                 (\declaration -> withDeclarationSeed
                   (scopedDeclarationOccurrence declaration)
@@ -391,7 +384,7 @@ evalWithDeclarationOwner owner identity scope resolving expressionValue =
               applyDeclarationValue (childEvaluationIdentity 2 identity) scope callable argumentValue
     FunctionApplication function argument -> do
       let supplied = interpretAt 1 argument
-      callable <- interpretSignatureWith 0 supplied function
+      callable <- interpretAt 0 function
       case dependentDeclarationBranchApplication callable of
         Just (InvokeNativeDeclarationBranch _ _) ->
           Left (FunctionEvaluationFailed NoApplicableFunctionAlternative)
@@ -473,7 +466,7 @@ evalWithDeclarationOwner owner identity scope resolving expressionValue =
           _ -> Right neverValue
     MapSpecification sourceOperand targetOperand -> do
       source <- interpretAt 0 sourceOperand
-      target <- interpretSignatureWith 1 (Right source) targetOperand
+      target <- interpretSignatureWith 1 (seedValue source) targetOperand
       specifyProtectedValues protection source target
     DependentArgument _ Nothing -> Left OperationHasNoEffect
     DependentArgument nameExpression (Just typeAnnotationExpression) -> do
@@ -486,19 +479,12 @@ evalWithDeclarationOwner owner identity scope resolving expressionValue =
     protection = scopeActivation scope
     interpret = interpretAt 0
     constructFunction = createFunctionWithEvaluatedTypes evalInScopeWith
-      evaluateDeclarationScopeWithoutContextualThis
       (\body -> evaluateDeclarationScopeWithin body [])
       (selectClosureDeclaration selectLexicalMember)
       declarationSelf identity scope resolving
-    constructSeedFunction = constructFunction
-      (AnyType, AnyType)
-      PreparedFunctionSignature
-        { signatureParameterSchema = argumentSchemaFromValue anyTypeValue
-        , signatureGenericBinders = []
-        , signatureOrdinaryDomain = []
-        , signatureUpperBounds = []
-        , signatureStaticCodomain = Right anyTypeValue
-        }
+    seedValue = seedCallableValue evalInScopeWith
+      (Just (\body -> evaluateDeclarationScopeWithin body []))
+      identity scope resolving
     declarationSelf = do
       declaration <- owner
       scopedDeclarationOccurrence declaration <$ dependentDeclarationSingletonName declaration
@@ -628,16 +614,6 @@ evaluateDeclarationScope identity enclosing =
   evaluateDeclarationScopeWithin
     (enterScope identity genericContinuationHandoff enclosing)
 
-evaluateDeclarationScopeWithoutContextualThis
-  :: EvaluationIdentity
-  -> Scope
-  -> ResolutionStack
-  -> [DependentDeclaration Expression Expression]
-  -> Either InterpretingError Scope
-evaluateDeclarationScopeWithoutContextualThis identity enclosing _ =
-  buildDeclarationScope (const id) Nothing (\_ _ -> Nothing)
-    (enterScope identity genericContinuationHandoff enclosing)
-
 evaluateDeclarationScopeWithin
   :: Scope
   -> ResolutionStack
@@ -645,11 +621,11 @@ evaluateDeclarationScopeWithin
   -> Either InterpretingError Scope
 evaluateDeclarationScopeWithin enclosing resolving =
   buildDeclarationScope withThis
-    (Just (admitDeclarationNames (\declaration index ->
+    (admitDeclarationNames (\declaration index ->
       let captured = scopedDependentDeclarationFamilyScope declaration
           seeded = withDeclarationProvisionalSeed evalWithDeclarationOwner declaration resolving
       in evalInScopeWith (scopeChildEvaluationIdentity index captured)
-        captured seeded)))
+        captured seeded))
     (attachDeclarationCanonicalEvidence evalWithDeclarationOwner resolving)
     enclosing
   where

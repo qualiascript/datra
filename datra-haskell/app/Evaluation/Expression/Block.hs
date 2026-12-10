@@ -1,25 +1,44 @@
--- | Explicit execution of blocks and the lexical scope of with operands.
+-- | Single authority for @ExpressionBlock@ construction, live-vs-closed
+-- resolution, closed-block capture replay, and explicit block execution.
 module Evaluation.Expression.Block
-  ( executeExpressionBlockAt
+  ( ResolvedExpressionBlock (..)
+  , constructExpressionBlock
   , replayClosedBlockScope
-  , evaluateWithExpressionAt
+  , resolveExpressionBlock
+  , executeExpressionBlockAt
   ) where
 
-import DatraLanguage.AST (DependentDeclaration, Expression)
+import Control.Applicative ((<|>))
+import Control.Monad (zipWithM)
+import DatraLanguage.AST
+  ( DependentDeclaration
+  , Expression (..)
+  , dependentDeclarationIsValid
+  )
+import DatraLanguage.DependentDeclaration (dependentDeclaration)
 import DatraTypes
-import DatraTypes.Evaluation
-  ( ResolutionStack, ScopedInterpreter )
+import DatraTypes.Closure (Resolver)
+import DatraTypes.Evaluation (ResolutionStack, ScopedInterpreter)
 import DatraTypes.Scope
+  ( DeclarationGroup (UncheckedDeclarations)
+  , DeclarationLayerImportPolicy (PreferentialImport)
+  , Scope (..)
+  )
+import Evaluation.Closure (BlockClosureTarget (..), closeExpressionBlockWith)
 import Evaluation.Scope
-  ( enterScope
-  , extendImportedDependentDeclarations
+  ( extendImportedDependentDeclarations
   , handoffScopeValue
+  , reserveDeclarationOccurrences
   , scopeEvaluationIdentity
   )
 import Evaluation.Scope.Contextual (isolateContextualScope)
-import Evaluation.Scope.DependentDeclarations (dependentDeclarationsForValue)
-import Evaluation.Scope.GenericProtection (genericContinuationHandoff)
-import Evaluation.Scope.Protection (runProtectedOperation)
+import Evaluation.Scope.Frame
+  ( DeclarationPublication (..)
+  , frameLayerScopeAt
+  , installUncheckedDeclarationScope
+  , tieFrameDeclarations
+  )
+import Numeric.Natural (Natural)
 
 type DeclarationScopeInstaller =
   EvaluationIdentity
@@ -28,95 +47,168 @@ type DeclarationScopeInstaller =
   -> [DependentDeclaration Expression Expression]
   -> Either InterpretingError Scope
 
+data ResolvedExpressionBlock = ResolvedExpressionBlock
+  { resolvedBlockDeclarationsScope :: Scope
+  , resolvedBlockResultScope :: Scope
+  , resolvedBlockDeclarations :: [DependentDeclaration Expression Expression]
+  , resolvedBlockYielded :: Expression
+  }
+
+-- | Construct an 'EvaluatedExpressionBlock' from captured @(Scope, Expression)@
+-- slots (yield-only or block+yield), resolving declaration-producing entries
+-- lazily and attaching a lazy structural closure for cross-scope replay and
+-- equality.
+constructExpressionBlock
+  :: (Natural -> Scope -> Expression -> Either InterpretingError InterpretedValue)
+  -> (Scope -> Resolver (Either InterpretingError))
+  -> [(Scope, Expression)]
+  -> Either InterpretingError InterpretedValue
+constructExpressionBlock evaluateEntry resolve prepared = do
+  (declarationScope, declarations, resultScope, yielded) <- case prepared of
+    [(resultScope, result)] -> Right (resultScope, [], resultScope, result)
+    [(blockScope, block), (resultScope, result)] -> do
+      declarations <- capturedBlockDeclarations evaluateEntry blockScope block
+      Right (blockScope, declarations, resultScope, result)
+    _ -> Left (FunctionEvaluationFailed NoApplicableFunctionAlternative)
+  let origin = EvaluatedExpressionBlockOrigin
+        { blockOriginDeclarationsScope = declarationScope
+        , blockOriginResultScope = resultScope
+        , blockOriginDeclarations = declarations
+        , blockOriginYielded = yielded
+        }
+      lazyClosure = either (const Nothing) id
+        (closeExpressionBlockWith BlockClosureTarget
+          { blockClosureDeclarationsResolver = resolve declarationScope
+          , blockClosureResultResolver = resolve resultScope
+          , blockClosureDeclarations = declarations
+          , blockClosureYielded = yielded
+          })
+  pure (makeEvaluatedExpressionBlockValue
+    (EvaluatedExpressionBlock lazyClosure (Just origin)))
+
+capturedBlockDeclarations
+  :: (Natural -> Scope -> Expression -> Either InterpretingError InterpretedValue)
+  -> Scope
+  -> Expression
+  -> Either InterpretingError [DependentDeclaration Expression Expression]
+capturedBlockDeclarations evaluateEntry blockScope block = do
+  let entries = blockEntries block
+      (allocated, occurrenceAt) = reserveDeclarationOccurrences (length entries) blockScope
+  initial <- zipWithM classify [0 ..] (zip entries (map occurrenceAt [0 ..]))
+  resolveAll allocated initial
+  where
+    classify index (entry, occ) = case dependentDeclaration entry of
+      Just decl
+        | dependentDeclarationIsValid decl ->
+            Right (Right (DeclarationPublication occ decl))
+        | otherwise -> Left OperationHasNoEffect
+      Nothing -> Right (Left (index, entry, occ))
+
+    resolveAll baseScope slots
+      | null [() | Left _ <- slots] =
+          pure [publicationDeclaration pub | Right pub <- slots]
+      | otherwise = do
+          let resolvedPubs = [pub | Right pub <- slots]
+              tied = tieFrameDeclarations baseScope resolvedPubs
+          (progressed, firstErr, nextSlots) <- pass baseScope [] tied slots
+          if progressed
+            then resolveAll baseScope nextSlots
+            else maybe (Left OperationHasNoEffect) Left firstErr
+
+    pass _ _ _ [] = Right (False, Nothing, [])
+    pass baseScope seenRev remTied (slot : rest) = case slot of
+      Right pub ->
+        let (seenRev', remTied') = case remTied of
+              entry : remaining -> (entry : seenRev, remaining)
+              [] -> (seenRev, [])
+        in do
+          (progressed, firstErr, restSlots) <- pass baseScope seenRev' remTied' rest
+          Right (progressed, firstErr, Right pub : restSlots)
+      Left (index, entry, occ) ->
+        let slotScope = frameLayerScopeAt baseScope seenRev remTied
+        in case evaluateEntry index slotScope entry of
+          Right value -> case interpretedDeclarationExpression value of
+            Just decl | dependentDeclarationIsValid decl -> do
+              let pub = DeclarationPublication occ decl
+              (_, firstErr, restSlots) <- pass baseScope seenRev remTied rest
+              Right (True, firstErr, Right pub : restSlots)
+            _ -> Left OperationHasNoEffect
+          Left err -> do
+            (progressed, restErr, restSlots) <- pass baseScope seenRev remTied rest
+            Right (progressed, Just err <|> restErr, Left (index, entry, occ) : restSlots)
+
+    blockEntries (SyntaxBoundary inner) = blockEntries inner
+    blockEntries (AtlasMap entries) = entries
+    blockEntries (MapSequence entries) = entries
+    blockEntries entry = [entry]
+
 -- | Reconstruct the captured declaration scope for a closed expression block
 -- while preserving only contextual layers from the ambient scope.
 replayClosedBlockScope
-  :: DeclarationScopeInstaller
-  -> EvaluationIdentity
+  :: EvaluationIdentity
   -> Scope
-  -> ResolutionStack
   -> EvaluatedExpressionBlockClosure
-  -> Either InterpretingError Scope
-replayClosedBlockScope installCaptured identity scope resolving closure =
-  installCaptured
+  -> Scope
+replayClosedBlockScope identity scope closure =
+  installUncheckedDeclarationScope
     identity
     closedInputs
-    resolving
     (expressionBlockCapturedDeclarations (blockClosureSource closure))
   where
     isolated = isolateContextualScope (blockClosureProviders closure) scope
     closedInputs = extendImportedDependentDeclarations PreferentialImport
       (UncheckedDeclarations (blockClosureInputs closure)) isolated
 
+-- | Resolve an 'EvaluatedExpressionBlock' to its execution scopes and body,
+-- preferring its live origin in the same scope and falling back to closed-block
+-- capture replay across serialization or detached scopes.
+resolveExpressionBlock
+  :: EvaluationIdentity
+  -> Scope
+  -> EvaluatedExpressionBlock
+  -> Either InterpretingError ResolvedExpressionBlock
+resolveExpressionBlock identity scope evaluatedBlock =
+  case evaluatedExpressionBlockOrigin evaluatedBlock of
+    Just origin
+      | scopeEvaluationIdentity (blockOriginDeclarationsScope origin)
+          == scopeEvaluationIdentity (blockOriginResultScope origin) ->
+          Right ResolvedExpressionBlock
+            { resolvedBlockDeclarationsScope = blockOriginDeclarationsScope origin
+            , resolvedBlockResultScope = blockOriginResultScope origin
+            , resolvedBlockDeclarations = blockOriginDeclarations origin
+            , resolvedBlockYielded = blockOriginYielded origin
+            }
+    _ -> case evaluatedExpressionBlockClosure evaluatedBlock of
+      Nothing -> Left OperationHasNoEffect
+      Just closure ->
+        let block = blockClosureSource closure
+            capturedScope = replayClosedBlockScope identity scope closure
+        in Right ResolvedExpressionBlock
+            { resolvedBlockDeclarationsScope = capturedScope
+            , resolvedBlockResultScope = capturedScope
+            , resolvedBlockDeclarations = expressionBlockBodyDeclarations block
+            , resolvedBlockYielded = expressionBlockYieldedExpression block
+            }
+
 executeExpressionBlockAt
   :: ScopedInterpreter
-  -> DeclarationScopeInstaller
   -> DeclarationScopeInstaller
   -> EvaluationIdentity
   -> Scope
   -> ResolutionStack
   -> EvaluatedExpressionBlock
   -> Either InterpretingError InterpretedValue
-executeExpressionBlockAt interpret installCaptured installBody
-    identity scope resolving evaluatedBlock =
-  case evaluatedExpressionBlockOrigin evaluatedBlock of
-    Just origin
-      | scopeEvaluationIdentity (blockOriginDeclarationsScope origin)
-          == scopeEvaluationIdentity (blockOriginResultScope origin) -> do
-          let liveBase = (blockOriginResultScope origin)
-                { scopeActivation = scopeActivation scope
-                , scopeHandoff = scopeHandoff scope
-                }
-          completed <- installBody
-            (childEvaluationIdentity 1 identity) liveBase resolving
-            (blockOriginDeclarations origin)
-          yielded <- interpret (childEvaluationIdentity 2 identity)
-            completed resolving
-            (blockOriginYielded origin)
-          pure (handoffScopeValue completed yielded)
-    _ -> case evaluatedExpressionBlockClosure evaluatedBlock of
-      Nothing -> Left OperationHasNoEffect
-      Just closure -> do
-        let block = blockClosureSource closure
-        capturedScope <- replayClosedBlockScope installCaptured
-          (childEvaluationIdentity 0 identity) scope resolving closure
-        completed <- installBody
-          (childEvaluationIdentity 1 identity) capturedScope resolving
-          (expressionBlockBodyDeclarations block)
-        yielded <- interpret (childEvaluationIdentity 2 identity)
-          completed resolving
-          (expressionBlockYieldedExpression block)
-        pure (handoffScopeValue completed yielded)
-
-evaluateWithExpressionAt
-  :: ScopedInterpreter
-  -> (EvaluationIdentity -> Scope -> ResolutionStack
-        -> EvaluatedExpressionBlock -> Either InterpretingError InterpretedValue)
-  -> EvaluationIdentity
-  -> Scope
-  -> ResolutionStack
-  -> WithExpression
-  -> Either InterpretingError InterpretedValue
-evaluateWithExpressionAt interpret executeBlock
-    identity scope resolving withExpression = do
-  let operands = withExpressionOperands withExpression
-      evaluate (occurrence, operand) = do
-        let operandIdentity = childEvaluationIdentity occurrence identity
-        value <- interpret operandIdentity scope resolving operand
-        case interpretedExpressionBlock value of
-          Nothing -> Right value
-          Just block -> executeBlock operandIdentity scope resolving block
-  sources <- traverse evaluate (zip [0 ..] operands)
-  runProtectedOperation (scopeActivation scope) sources $ \actuals -> do
-    declarations <- traverse dependentDeclarationsForValue actuals
-    let bodyIdentity = childEvaluationIdentity
-          (fromIntegral (length operands)) identity
-        activated = enterScope bodyIdentity genericContinuationHandoff scope
-        child = foldl
-          (flip (extendImportedDependentDeclarations StrictImport))
-          activated
-          declarations
-    value <- interpret (childEvaluationIdentity 0 bodyIdentity)
-      child resolving
-      (withExpressionBody withExpression)
-    pure (handoffScopeValue child value)
+executeExpressionBlockAt interpret installBody
+    identity scope resolving evaluatedBlock = do
+  resolved <- resolveExpressionBlock (childEvaluationIdentity 0 identity) scope evaluatedBlock
+  let liveBase = (resolvedBlockResultScope resolved)
+        { scopeActivation = scopeActivation scope
+        , scopeHandoff = scopeHandoff scope
+        }
+  completed <- installBody
+    (childEvaluationIdentity 1 identity) liveBase resolving
+    (resolvedBlockDeclarations resolved)
+  yielded <- interpret (childEvaluationIdentity 2 identity)
+    completed resolving
+    (resolvedBlockYielded resolved)
+  pure (handoffScopeValue completed yielded)

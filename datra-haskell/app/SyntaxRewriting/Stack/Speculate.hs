@@ -11,7 +11,7 @@ import Data.List.NonEmpty qualified as NonEmpty
 import DatraTypes (DynamicScopeLabel (..))
 import DatraTypes.Scope (DeclarationOccurrence (..), Scope, ScopedDependentDeclaration (..))
 import Evaluation.Scope (rootScope, sourceDependentDeclarationBinding)
-import Evaluation.Scope.DependentDeclarations (installFrameLayer)
+import Evaluation.Scope.Frame (installFrameLayer)
 import SyntaxRewriting.Candidates
   ( CandidateM (..)
   , SelectedRefreshMode (RefreshForVerify)
@@ -35,7 +35,6 @@ import SyntaxRewriting.Stack.Monad
   , ContainerFrame (..)
   , ContainerKind
   , ContainerSlot (..)
-  , ContainerSlotKind (..)
   , DeclarationDemand (DemandIdentifierName)
   , HeldCandidate (..)
   , HeldCandidateStage (..)

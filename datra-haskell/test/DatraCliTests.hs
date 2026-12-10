@@ -483,7 +483,7 @@ testLexicalImportRemoved :: Assertion
 testLexicalImportRemoved = do
   (status, _, errors) <- runDatra
     [ "build", "--qualified-std"
-    , "--source", "(Std.(import \"ordinals\" do yield 1))"
+    , "--source", "(Std.(import \"ordinals\" begin yield 1))"
     , "--ast-output", "/dev/null", "--output", "-"
     ]
   case status of

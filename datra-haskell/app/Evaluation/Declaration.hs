@@ -22,41 +22,38 @@ module Evaluation.Declaration
   , withDeclarationProvisionalSeed
   ) where
 
-import Control.Applicative ((<|>))
 import Control.Monad (zipWithM)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
 import DatraLanguage.AST
   ( DeclarationBranchReference, DependentDeclaration (..)
   , Expression (..), SimpleIdentifierString (..), StringTemplateInterpolation (..)
-  , attachedFunctionSignature, dependentDeclarationIsValid, literalIdentifierExpression
+  , attachedFunctionSignature, literalIdentifierExpression
   )
 import DatraLanguage.DependentDeclaration
   ( dependentDeclaration, dependentDeclarationBranchOrdinal
   , dependentDeclarationBranchTemplate )
 import DatraLanguage.ContextualDeclaration (ContextualRole (ContextualIt))
 import DatraTypes
+import DatraTypes.Closure (Resolver)
 import DatraTypes.Evaluation
   ( Interpreter, ResolutionStack, ScopedInterpreter
   , declarationOccurrenceSeed, withDeclarationSeed )
 import DatraTypes.Scope
   ( DependentDeclarationBinding (..)
   , DependentDeclarationImplementation (..), Scope, ScopedDependentDeclaration (..), scopeActivation )
-import Evaluation.Closure (BlockClosureTarget (..), Resolver, closeExpressionBlockWith)
 import Evaluation.Closure.Resolver (scopeClosureResolver)
 import Evaluation.Declaration.Branch (prepareDependentDeclarationBranchWith)
+import Evaluation.Expression.Block (constructExpressionBlock)
 import Evaluation.Expression.Map (buildAtlasMapFromValues)
 import Evaluation.Expression.Protected (contextuallySpecify)
 import Evaluation.Expression.Template (requireNameWitness)
-import Evaluation.Function (applyFunction)
+import Evaluation.Function (applyFunction, seedCallableValue)
 import Evaluation.Inverse (prepareDeclarationCanonicalEvidence)
 import Evaluation.Scope
-  ( DeclarationPublication (..)
-  , ScopedDependentDeclarationBranch
+  ( ScopedDependentDeclarationBranch
   , evaluatedDependentDeclaration
   , extendDependentDeclarations
-  , frameLayerScopeAt
-  , reserveDeclarationOccurrences
   , scopeChildEvaluationIdentity
   , scopedDependentDeclarationBranchDeclaration
   , scopedDependentDeclarationBranchEvidence
@@ -68,7 +65,6 @@ import Evaluation.Scope
   , scopedDependentDeclarationScope
   , scopedDependentDeclarationValue
   , scopedIdentifierBranches
-  , tieFrameDeclarations
   )
 import Evaluation.Scope.Contextual (extendContextualScope)
 import Evaluation.Scope.GenericProtection (genericOperationResultDecision)
@@ -76,7 +72,7 @@ import Evaluation.Scope.Lookup (selectClosureDeclaration, selectForwardedDeclara
 import Evaluation.Scope.Protection
   ( runProtectedOperation, runProtectedOperationWithContract )
 import Numeric.Natural (Natural)
-import StringInterpolation (DependentSlot (..), captureDescriptor, declarationNameSegment)
+import StringInterpolation (declarationNameSegment)
 import StringInterpolation.Exact (matchesExactSkeleton)
 
 data SyntaxEvaluator = SyntaxEvaluator
@@ -249,77 +245,8 @@ invokeDeclarationBranch identity caller interpret evaluateEntry forward resolve 
     nativeCapture slot capture = do
       prepared <- prepareStructuralDeclarationCapture forward caller slot capture
       maybe noAlternative Right prepared
-    invokeNative ExpressionBlockDeclarationHook prepared = do
-      (declarationScope, declarations, resultScope, yielded) <- case prepared of
-        [(resultScope, result)] -> Right (resultScope, [], resultScope, result)
-        [(blockScope, block), (resultScope, result)] -> do
-          declarations <- capturedBlockDeclarations blockScope block
-          Right (blockScope, declarations, resultScope, result)
-        _ -> noAlternative
-      let origin = EvaluatedExpressionBlockOrigin
-            { blockOriginDeclarationsScope = declarationScope
-            , blockOriginResultScope = resultScope
-            , blockOriginDeclarations = declarations
-            , blockOriginYielded = yielded
-            }
-          lazyClosure = either (const Nothing) id
-            (closeExpressionBlockWith BlockClosureTarget
-              { blockClosureDeclarationsResolver = resolve declarationScope
-              , blockClosureResultResolver = resolve resultScope
-              , blockClosureDeclarations = declarations
-              , blockClosureYielded = yielded
-              })
-      pure (makeEvaluatedExpressionBlockValue
-        (EvaluatedExpressionBlock lazyClosure (Just origin)))
-    capturedBlockDeclarations blockScope block = do
-      let entries = blockEntries block
-          (allocated, occurrenceAt) = reserveDeclarationOccurrences (length entries) blockScope
-      initial <- zipWithM classify [0 ..] (zip entries (map occurrenceAt [0 ..]))
-      resolveAll allocated initial
-      where
-        classify index (entry, occ) = case dependentDeclaration entry of
-          Just decl
-            | dependentDeclarationIsValid decl ->
-                Right (Right (DeclarationPublication occ decl))
-            | otherwise -> Left OperationHasNoEffect
-          Nothing -> Right (Left (index, entry, occ))
-
-        resolveAll baseScope slots
-          | null [() | Left _ <- slots] =
-              pure [publicationDeclaration pub | Right pub <- slots]
-          | otherwise = do
-              let resolvedPubs = [pub | Right pub <- slots]
-                  tied = tieFrameDeclarations baseScope resolvedPubs
-              (progressed, firstErr, nextSlots) <- pass baseScope [] tied slots
-              if progressed
-                then resolveAll baseScope nextSlots
-                else maybe (Left OperationHasNoEffect) Left firstErr
-
-        pass _ _ _ [] = Right (False, Nothing, [])
-        pass baseScope seenRev remTied (slot : rest) = case slot of
-          Right pub ->
-            let (seenRev', remTied') = case remTied of
-                  entry : remaining -> (entry : seenRev, remaining)
-                  [] -> (seenRev, [])
-            in do
-              (progressed, firstErr, restSlots) <- pass baseScope seenRev' remTied' rest
-              Right (progressed, firstErr, Right pub : restSlots)
-          Left (index, entry, occ) ->
-            let slotScope = frameLayerScopeAt baseScope seenRev remTied
-            in case evaluateEntry index slotScope entry of
-              Right value -> case interpretedDeclarationExpression value of
-                Just decl | dependentDeclarationIsValid decl -> do
-                  let pub = DeclarationPublication occ decl
-                  (_, firstErr, restSlots) <- pass baseScope seenRev remTied rest
-                  Right (True, firstErr, Right pub : restSlots)
-                _ -> Left OperationHasNoEffect
-              Left err -> do
-                (progressed, restErr, restSlots) <- pass baseScope seenRev remTied rest
-                Right (progressed, Just err <|> restErr, Left (index, entry, occ) : restSlots)
-    blockEntries (SyntaxBoundary inner) = blockEntries inner
-    blockEntries (AtlasMap entries) = entries
-    blockEntries (MapSequence entries) = entries
-    blockEntries entry = [entry]
+    invokeNative ExpressionBlockDeclarationHook prepared =
+      constructExpressionBlock evaluateEntry resolve prepared
     noAlternative = Left (FunctionEvaluationFailed NoApplicableFunctionAlternative)
 
 type ForwardedSyntax = Expression -> Either InterpretingError (Maybe (Scope, Expression))
@@ -498,6 +425,8 @@ withDeclarationProvisionalSeed evaluate scoped resolving =
       let captured = scopedDependentDeclarationScope scoped
           body = provisionalDeclarationBody (dependentDeclarationImplementation declaration)
           seed = evaluateDeclarationDefinitionActive evaluate scoped captured resolving body
+            >>= seedCallableValue (evaluate Nothing) Nothing
+              (scopeChildEvaluationIdentity 1 captured) captured resolving
       in withDeclarationSeed (scopedDeclarationOccurrence scoped) seed resolving
 
 provisionalDeclarationBody :: Expression -> Expression
@@ -505,9 +434,6 @@ provisionalDeclarationBody implementation = case implementation of
   FunctionApplication _ body | Just _ <- attachedFunctionSignature implementation -> body
   MapSpecification body _ | Just _ <- attachedFunctionSignature implementation -> body
   _ -> implementation
-
-selectSeededValue :: InterpretedValue -> InterpretedValue
-selectSeededValue seed = maybe seed makeFunctionValue (interpretedFunctionBody seed)
 
 invokeSeededDeclarationBranch
   :: EvaluationIdentity
@@ -517,7 +443,7 @@ invokeSeededDeclarationBranch
   -> [DeclarationCapture]
   -> Either InterpretingError InterpretedValue
 invokeSeededDeclarationBranch identity caller interpret seed captures = do
-  seeded <- selectSeededValue <$> seed
+  seeded <- seed
   if null captures || not (isFunctionFamily seeded)
     then Right seeded
     else applyCallableToCaptures identity caller interpret seeded captures
@@ -700,7 +626,7 @@ evaluateSelectedDeclarationBranch
   -> Either InterpretingError InterpretedValue
 evaluateSelectedDeclarationBranch evaluate resolving reference selected targets =
   case declarationOccurrenceSeed (scopedDeclarationOccurrence scoped) resolving of
-    Just seed -> selectSeededValue <$> seed
+    Just seed -> seed
     Nothing -> do
       let seededResolving = withDeclarationProvisionalSeed evaluate scoped resolving
       prepared <- prepareSelectedDeclarationBranch evaluate seededResolving selected targets
@@ -938,7 +864,7 @@ evaluateDependentDeclarationMember evaluate scoped resolving admitted declaratio
     witness@(DeclarationSourceWitness _ branch values) name =
   case declarationOccurrenceSeed (scopedDeclarationOccurrence scoped) resolving of
     Just seed -> do
-      seeded <- selectSeededValue <$> seed
+      seeded <- seed
       let captured = scopedDependentDeclarationScope scoped
       NamedMember name <$> applyDeclarationCallableToValues
         (scopeChildEvaluationIdentity 0 captured) captured seeded values

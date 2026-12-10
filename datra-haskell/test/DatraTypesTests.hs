@@ -528,8 +528,8 @@ testSchemaDrivenSyntaxCapture = do
       captured = reference "captured"
       expressionType = Types.syntaxCategoryTypeValue Types.ExpressionAST
       blockType = Types.syntaxCategoryTypeValue Types.BlockAST
-      functionBodyType =
-        Types.syntaxCategoryTypeValue Types.FunctionBodyAST
+      dependentArgType =
+        Types.syntaxCategoryTypeValue Types.DependentArgumentAST
   assertEqual "expression syntax accepts an AST without evaluating it"
     (Types.SyntaxCaptureAccepted captured)
     (Types.prepareSyntaxCapture expressionType captured)
@@ -546,7 +546,7 @@ testSchemaDrivenSyntaxCapture = do
       (AST.SyntaxBoundary captured))
   assertEqual "the wrong AST shape refutes a syntax contract"
     Types.SyntaxCaptureRejected
-    (Types.prepareSyntaxCapture functionBodyType captured)
+    (Types.prepareSyntaxCapture dependentArgType captured)
   assertEqual "ordinary semantic targets are not syntax contracts"
     Types.NotSyntaxCapture
     (Types.prepareSyntaxCapture Types.anyTypeValue captured)

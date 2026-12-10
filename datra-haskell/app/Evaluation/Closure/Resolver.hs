@@ -25,7 +25,8 @@ import DatraTypes.Evaluation (ResolutionStack, ScopedInterpreter)
 import DatraTypes.Scope (Scope, ScopedDependentDeclaration, scopedDeclarationOccurrence)
 import Evaluation.Declaration.Branch (prepareDependentDeclarationBranchWith)
 import Evaluation.Scope
-  ( openedDeclarationProviderAt
+  ( dependentDeclarationsForValue
+  , openedDeclarationProviderAt
   , resolveDeclarationBranchInGroup
   , resolveStaticDeclarationBranch
   , scopeChildEvaluationIdentity
@@ -36,7 +37,6 @@ import Evaluation.Scope
   , scopedDependentDeclarationScope
   , scopedDependentDeclarationValue
   )
-import Evaluation.Scope.DependentDeclarations (dependentDeclarationsForValue)
 
 scopeClosureResolver
   :: ScopedInterpreter

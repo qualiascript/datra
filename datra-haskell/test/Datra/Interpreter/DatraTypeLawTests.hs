@@ -53,8 +53,6 @@ standardLibraryTypeExamples =
   , canonical "private declaration primitive"
       "Datra.DeclarationExpression"
   , canonical "private Block primitive" "Datra.Block"
-  , canonical "private function-body primitive"
-      "Datra.FunctionBody"
   , canonical "Ordinal" "Ordinal"
   , canonical "Char" "Char"
   , canonical "Infinity" "Infinity"

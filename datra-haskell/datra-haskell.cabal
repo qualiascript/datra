@@ -551,6 +551,7 @@ library datra-runtime
         Evaluation.Expression.Recursion
         Evaluation.Expression.StringTemplate
         Evaluation.Expression.Template
+        Evaluation.Expression.With
         Evaluation.Function
         Evaluation.Function.Generics
         Evaluation.Inverse
@@ -558,6 +559,7 @@ library datra-runtime
         Evaluation.Identifier
         Evaluation.Scope
         Evaluation.Scope.Contextual
+        Evaluation.Scope.Frame
         Evaluation.Scope.GenericProtection
         Evaluation.Scope.DependentDeclarations
         Evaluation.Scope.Lookup

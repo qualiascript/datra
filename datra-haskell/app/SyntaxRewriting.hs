@@ -54,6 +54,7 @@ import DatraTypes.Scope
 import Evaluation.Declaration (DeclarationCapture (..), SyntaxEvaluator (..))
 import Evaluation.Scope
   ( ScopedDependentDeclarationBranch
+  , openDeclarationProvider
   , resolveLocalDeclarationBranch
   , scopeDependentDeclarationBranches
   , scopedDependentDeclarationBranchDeclaration
@@ -62,9 +63,10 @@ import Evaluation.Scope
   , scopedDependentDeclarationValue
   )
 import Evaluation.Scope.DependentDeclarations
+  ( admitDeclarationNames
+  )
+import Evaluation.Scope.Frame
   ( DeclarationPublication (..)
-  , admitDeclarationNames
-  , openDeclarationProvider
   , publishedDeclarations
   )
 import StringInterpolation

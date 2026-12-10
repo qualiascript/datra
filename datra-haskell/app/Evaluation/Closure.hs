@@ -214,8 +214,8 @@ closeChildren expression = case expression of
         pure (FunctionApplication (FunctionTypeExpression closedDomain closedCodomain) closedBody)
   Fun operand ->
     Fun <$> withContextual ContextualThis (closeExpr operand)
-  OptionalThen left right ->
-    OptionalThen <$> closeExpr left <*> withContextual ContextualIt (closeExpr right)
+  MaybeThen left right ->
+    MaybeThen <$> closeExpr left <*> withContextual ContextualIt (closeExpr right)
   DependentArgument (IdentifierExpressionBody body) annotation ->
     DependentArgument
       <$> (IdentifierExpressionBody <$> withContextual ContextualIt (closeExpr body))
