@@ -640,7 +640,7 @@ testMultiBranchLiteralDeclarationScoping = do
   base <- withHostScope rootScope
   let multiHead a b = IdentifierExpressionBody
         (EitherType (AsciiStringLiteral a) (AsciiStringLiteral b))
-      multiDecl value = DependentDeclaration (multiHead "first" "second") [] (EllipsisNatural value)
+      multiDecl value = DependentDeclaration (multiHead "first" "second") [DeclarationRule] (EllipsisNatural value)
       scopeA = extendDependentDeclarations [sourceDependentDeclarationBinding (multiDecl 7)] base
       scopeB = extendDependentDeclarations [sourceDependentDeclarationBinding (multiDecl 7)] base
       scopeC = extendDependentDeclarations [sourceDependentDeclarationBinding (multiDecl 8)] base
@@ -669,7 +669,7 @@ testMultiBranchLiteralDeclarationScoping = do
   assertBool "closed blocks capturing distinct multi-branch literal declarations compare unequal"
     (not (valuesProveEqual blkA blkC))
   -- 3. Multi-branch zero-capture recursive declarations unfold lazily via scopedDeclarationHasNoCaptures.
-  let recDecl = DependentDeclaration (multiHead "alpha" "beta") [DeclarationLet]
+  let recDecl = DependentDeclaration (multiHead "alpha" "beta") [DeclarationRule]
         (Fun (MapConcatenation (EllipsisNatural 4) (contextualAccessAt ContextualThis 0)))
   forM_ ["alpha", "beta"] $ \branchName -> do
     elemVal <- either (fail . show) pure (executeExpressionInScope base
