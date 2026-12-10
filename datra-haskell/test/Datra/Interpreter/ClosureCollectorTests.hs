@@ -26,6 +26,7 @@ import DatraTypes
   , interpretedExpressionBlock
   , interpretedFunction
   , interpretedInteger
+  , interpretedSpecificationSourceValue
   , justUnderlying
   , makeClosedExpressionBlock
   , makeExpressionBlock
