@@ -273,7 +273,6 @@ data Expression
   | Fun Expression
   | GenericIntroductionExpression (GenericArgument Expression)
   | FunctionTypeExpression Expression Expression
-  | FunctionBody [DependentDeclaration Expression Expression] Expression
   | FunctionApplication Expression Expression
   | DeclarationExpression (DependentDeclaration Expression Expression)
   | DeclarationBranchExpression (DeclarationBranchReference Expression)
@@ -565,9 +564,6 @@ data OperatorExpression
   | GenericIntroductionValue
       (GenericArgument OperatorExpression)
   | FunctionTypeValue OperatorExpression OperatorExpression
-  | FunctionBodyValue
-      [DependentDeclaration OperatorExpression OperatorExpression]
-      OperatorExpression
   | FunctionApplicationValue OperatorExpression OperatorExpression
   | DeclarationValue (DependentDeclaration OperatorExpression OperatorExpression)
   | DeclarationBranchValue (DeclarationBranchReference OperatorExpression)
@@ -699,8 +695,6 @@ lower (GenericIntroductionExpression introduction) =
   GenericIntroductionValue (mapGenericArgument lower introduction)
 lower (FunctionTypeExpression input output) =
   FunctionTypeValue (lower input) (lower output)
-lower (FunctionBody bindings result) = FunctionBodyValue
-  (map (mapDependentDeclaration lower) bindings) (lower result)
 lower (FunctionApplication function input) = FunctionApplicationValue (lower function) (lower input)
 lower (DeclarationExpression declaration) =
   DeclarationValue (mapDependentDeclaration lower declaration)
@@ -839,9 +833,6 @@ traverseExpressionWith selection visit expression = case expression of
     ReverseMapSpecification <$> visit a <*> visit b
   ReverseOverload a b -> ReverseOverload <$> visit a <*> visit b
   ReverseSafeOverload a b -> ReverseSafeOverload <$> visit a <*> visit b
-  FunctionBody xs y -> FunctionBody
-    <$> traverse bodyDeclaration xs
-    <*> visit y
   Conditional a b c -> Conditional <$> visit a <*> visit b <*> visit c
   ScopedExpression source body ->
     ScopedExpression <$> visit source <*> visit body

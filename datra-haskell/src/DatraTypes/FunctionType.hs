@@ -59,7 +59,6 @@ genericBinders = introductions
   where
     introductions expressionValue = case expressionValue of
       FunctionTypeExpression {} -> []
-      FunctionBody {} -> []
       DeclarationExpression {} -> []
       GenericIntroductionExpression introduction -> [introduction]
       _ -> concatMap introductions (expressionChildren expressionValue)
@@ -143,7 +142,6 @@ prepareFunctionDomain representative generics domain =
     lowerIntroduction expressionValue | null generics = expressionValue
     lowerIntroduction expressionValue = case expressionValue of
       FunctionTypeExpression {} -> expressionValue
-      FunctionBody {} -> expressionValue
       DeclarationExpression {} -> expressionValue
       GenericIntroductionExpression introduction ->
         case [ name

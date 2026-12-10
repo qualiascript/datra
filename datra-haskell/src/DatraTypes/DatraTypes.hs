@@ -14,17 +14,18 @@ module DatraTypes
   , closedExpressionBody
   , FunctionSource
   , makeFunctionSource
+  , makeBlockFunctionSource
   , contextualFunctionSource
   , applyFunctionSource
   , specifyFunctionSource
   , functionSourcePresentation
   , functionSourceClosedExpression
+  , functionSourceClosedBlock
   , EvaluatedFunction (..)
   , NativeDeclarationHook (..)
   , functionSyntaxEquivalent
   , makeFunctionValue
   , withFunctionSyntax
-  , makeFunctionBodyValue
   , interpretedFunctionBody
   , ExpressionBlock
   , makeExpressionBlock
@@ -566,6 +567,7 @@ import DatraLanguage.AST (SimpleIdentifierString (SimpleIdentifierString))
 import DatraTypes.FunctionSource
   ( FunctionSource
   , makeFunctionSource
+  , makeBlockFunctionSource
   , parseNaturalFunctionSource
   , integerRangeFunctionSource
   , contextualFunctionSource
@@ -573,6 +575,7 @@ import DatraTypes.FunctionSource
   , specifyFunctionSource
   , functionSourcePresentation
   , functionSourceClosedExpression
+  , functionSourceClosedBlock
   )
 import Evaluation.TypeFamily.DeclarationExpression (declarationModifierFunctionBody)
 import DatraTypes.ExpressionBlock
@@ -735,7 +738,6 @@ import Evaluation.Value
   , functionSyntaxEquivalent
   , makeFunctionValue
   , withFunctionSyntax
-  , makeFunctionBodyValue
   , makePrimitiveFunctionBody
   , interpretedFunctionBody
   , makeExpressionBlockValue

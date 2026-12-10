@@ -11,17 +11,13 @@ module DatraLanguage.AST.Reserved
   ) where
 
 data ReservedWord
-  = DoWord
-  | ThenWord
+  = ThenWord
   | ElseWord
-  | YieldWord
   deriving (Bounded, Enum, Eq, Show)
 
 reservedWordText :: ReservedWord -> String
-reservedWordText DoWord = "do"
 reservedWordText ThenWord = "then"
 reservedWordText ElseWord = "else"
-reservedWordText YieldWord = "yield"
 
 -- | A reserved identifier whose value is supplied by the language context.
 -- Some are currently parser forms or interpreter/FFI bootstraps; a future

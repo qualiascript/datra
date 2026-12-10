@@ -10,7 +10,6 @@ import DatraLanguage.AST
   ( Expression
       ( AsciiStringLiteral
       , AtlasMap
-      , FunctionBody
       , DependentArgument
       , IdentifierReference
       , MapConcatenation
@@ -103,9 +102,6 @@ captureSyntaxCategory category captured = case category of
     AtlasMap {} -> Just captured
     MapSequence {} -> Just captured
     _ -> Just (AtlasMap (applicationPhrase captured))
-  FunctionBodyAST -> case captured of
-    FunctionBody {} -> Just captured
-    _ -> Nothing
   DependentArgumentAST -> dependentArgument captured
   IdentifierExpressionAST -> case captured of
     IdentifierReference {} -> Just captured

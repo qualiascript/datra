@@ -56,8 +56,6 @@ sourceExpression context expression =
       sourceDeclaration declaration
     DeclarationBranchValue {} -> renderOperatorExpression expression
     DeclarationBranchApplicationValue {} -> renderOperatorExpression expression
-    FunctionBodyValue bindings result -> wrapped 0
-      (block Reserved.DoWord bindings result)
     IdentifierReferenceValue (SimpleIdentifierString name) -> name
     LineBreakValue -> sourceLineFeed
     UnresolvedSyntaxValue literal -> literal
@@ -160,7 +158,6 @@ sourceExpression context expression =
     multiplicand operand = source 9 operand
     applicationInput SkipValue = delimit OpenParenthesis CloseParenthesis
       (op AST.MultiplicationOperator)
-    applicationInput operand@FunctionBodyValue {} = source 0 operand
     applicationInput operand = source 12 operand
     applicationSeparator (FunctionApplicationValue _ LineBreakValue) = ""
     applicationSeparator _ = sourceSpace
@@ -212,13 +209,6 @@ sourceExpression context expression =
     -- their existing conservative grouping.
     assignedValue value@EitherValue {} = source 3 value
     assignedValue value = source 7 value
-    block keyword bindings result = reservedWord keyword <> sourceSpace
-      <> intercalate (spaced AST.SequentialOperator)
-        ( map sourceDeclaration bindings
-            <> [ reservedWord Reserved.YieldWord
-                  <> sourceSpace <> source 0 result
-               ]
-        )
     sourceDeclaration declaration =
         declarationHeadSource (dependentDeclarationHead declaration)
           <> spaced AST.AssignmentOperator

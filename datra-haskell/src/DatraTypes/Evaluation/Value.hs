@@ -27,7 +27,6 @@ module Evaluation.Value
   , makeFunctionValue
   , makeRefinedFunctionValue
   , withFunctionSyntax
-  , makeFunctionBodyValue
   , makePrimitiveFunctionBody
   , interpretedFunctionBody
   , makeExpressionBlockValue
@@ -516,6 +515,8 @@ data EvaluatedFunction = EvaluatedFunction
         -> Either InterpretingError EvaluatedFunctionInvocation)
   , functionValidatesResult :: Bool
   , functionDependentSum :: Maybe EvaluatedDependentSum
+  , functionAttachBlock :: Maybe
+      (EvaluatedExpressionBlock -> Either InterpretingError InterpretedValue)
   }
 
 functionSyntaxEquivalent
@@ -578,6 +579,7 @@ makeRefinedFunctionValue source original signature
     refined = (makeFunctionValue signature
       { functionSource = implementationSource <$> functionSource original
       , functionInvoke = functionInvoke original
+      , functionAttachBlock = Nothing
       }) { interpretedScopeProtection = interpretedScopeProtection source }
     projected = case interpretedCoalizedMapView source of
       Just view -> attachCoalizedMapView view refined
@@ -607,10 +609,13 @@ withFunctionSyntax evaluated value =
       }
     _ -> value
 
-makeFunctionBodyValue :: EvaluatedFunction -> InterpretedValue
-makeFunctionBodyValue implementation =
+makePrimitiveFunctionBody
+  :: FunctionSource
+  -> (InterpretedValue -> Either InterpretingError InterpretedValue)
+  -> InterpretedValue
+makePrimitiveFunctionBody source body =
   (makeInterpretedValue
-    (primitiveDatraType (SyntaxPrimitive FunctionBodyAST))
+    (primitiveDatraType PrimitiveFunctionBodyPrimitive)
     (FunctionForm implementation)
     NoInsertion
     emptyInterpretedMap
@@ -620,32 +625,26 @@ makeFunctionBodyValue implementation =
     (FunctionBodySemantics source))
     { interpretedValuePresentation = ASTPresentation <$> functionSourcePresentation source }
   where
-    source = retainedFunctionSource implementation
-
-makePrimitiveFunctionBody
-  :: FunctionSource
-  -> (InterpretedValue -> Either InterpretingError InterpretedValue)
-  -> InterpretedValue
-makePrimitiveFunctionBody source body =
-  makeFunctionBodyValue EvaluatedFunction
-    { functionDomain = anyTypeValue
-    , functionCodomain = anyTypeValue
-    , functionSyntax = Nothing
-    , functionSource = Just source
-    , functionSignatureSource = source
-    , functionPrepare = Nothing
-    , functionInvoke = Just $ \_ _ prepared -> do
-        value <- body (functionPreparedArgument prepared)
-        pure (EvaluatedFunctionInvocation value Nothing)
-    , functionValidatesResult = False
-    , functionDependentSum = Nothing
-    }
+    implementation = EvaluatedFunction
+      { functionDomain = anyTypeValue
+      , functionCodomain = anyTypeValue
+      , functionSyntax = Nothing
+      , functionSource = Just source
+      , functionSignatureSource = source
+      , functionPrepare = Nothing
+      , functionInvoke = Just $ \_ _ prepared -> do
+          value <- body (functionPreparedArgument prepared)
+          pure (EvaluatedFunctionInvocation value Nothing)
+      , functionValidatesResult = False
+      , functionDependentSum = Nothing
+      , functionAttachBlock = Nothing
+      }
 
 interpretedFunctionBody :: InterpretedValue -> Maybe EvaluatedFunction
 interpretedFunctionBody value = case interpretedForm value of
   FunctionForm function -> case datraTypeFamily
       (interpretedDatraType value) of
-    PrimitiveTypeFamily (SyntaxPrimitive FunctionBodyAST) ->
+    PrimitiveTypeFamily PrimitiveFunctionBodyPrimitive ->
       Just function
     _ -> Nothing
   DependentArgumentTypeForm identifier ->

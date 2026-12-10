@@ -140,11 +140,6 @@ prettyOperator (GenericIntroductionValue introduction) =
       : prettyGenericArgument introduction)
 prettyOperator (FunctionTypeValue input output) =
   prettyBinary FunctionTypeOperator input output
-prettyOperator (FunctionBodyValue bindings result) =
-  prettyWordForm Reserved.DoWord
-  [ prettyCanonicalForm BindingsForm (map prettyDeclaration bindings)
-  , prettyOperator result
-  ]
 prettyOperator (FunctionApplicationValue function input) = prettyBinary ApplicationOperator function input
 prettyOperator (DeclarationValue declaration) =
   prettyDeclaration declaration
@@ -264,9 +259,6 @@ prettyBinary operator left right =
 
 prettyFormFor :: Operator -> [Doc annotation] -> Doc annotation
 prettyFormFor operator = prettyForm (operatorCanonicalSymbol operator)
-
-prettyWordForm :: Reserved.ReservedWord -> [Doc annotation] -> Doc annotation
-prettyWordForm word = prettyForm (Reserved.reservedWordText word)
 
 prettyCanonicalForm
   :: CanonicalForm

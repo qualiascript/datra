@@ -36,7 +36,7 @@ decidePrimitiveSubfederation source target =
       (_, OrdinalPrimitive) -> isTransfiniteOrdinal
         (interpretedSemantics source)
       (PrimitiveTypeForm actual, expected) | actual == expected -> True
-      (FunctionForm _, SyntaxPrimitive FunctionBodyAST) ->
+      (FunctionForm _, PrimitiveFunctionBodyPrimitive) ->
         isJust (interpretedFunctionBody source)
       _ -> False
 

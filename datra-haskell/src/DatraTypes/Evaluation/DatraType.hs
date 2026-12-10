@@ -26,7 +26,6 @@ module Evaluation.DatraType
 data SyntaxCategory
   = ExpressionAST
   | BlockAST
-  | FunctionBodyAST
   | DependentArgumentAST
   | IdentifierExpressionAST
   deriving (Eq, Show)
@@ -41,6 +40,7 @@ data PrimitiveType
   | OrdinalPrimitive
   | SyntaxPrimitive SyntaxCategory
   | RangePrimitive IntegerRangeKind
+  | PrimitiveFunctionBodyPrimitive
   deriving (Eq, Show)
 
 -- | One family owns both fundamental typing operations. Keeping this as one
