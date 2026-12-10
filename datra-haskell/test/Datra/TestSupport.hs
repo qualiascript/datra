@@ -19,24 +19,21 @@ module Datra.TestSupport
   , ref
   , templateLiteral
   , testStringTemplate
-  , hostBeginExpression
+  , hostDoExpression
   , hostBinding
   , hostScope
   ) where
 
 import CanonicalParsing (parseDatraAstLocatedWithSourceName)
-import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
-import DatraHost (datraDeclaration)
+import DatraHost (datraDeclaration, doHead)
 import DatraLanguage.AST
   ( DeclarationBranchProvider (CallerProvider)
   , DeclarationBranchReference (..)
   , DependentDeclaration
   , Expression (..)
-  , IdentifierExpression (IdentifierExpressionBody)
   , SimpleIdentifierString (SimpleIdentifierString)
   , StringTemplateInterpolation (..)
-  , literalIdentifierExpression
   )
 import DatraLanguage.Diagnostics
   ( DatraError
@@ -95,7 +92,7 @@ runProgram :: String -> IO (Either SourceFailure InterpretedValue)
 runProgram source = do
   parsed <- parseDatraSourceLocatedWithModulesAndStandardLibraryVisibility
     AllStandardLibrary emptyPreparedModules
-    "test/Datra/TestSupport.hs" ("(begin\n" <> source <> "\n)")
+    "test/Datra/TestSupport.hs" ("(do\n" <> source <> "\n)")
   pure $ do
     expression <- first SourceParseFailure (locatedValue <$> parsed)
     first SourceEvaluationFailure
@@ -247,22 +244,11 @@ testStringTemplate parts =
     Just nonEmptyParts -> StringTemplate nonEmptyParts
     Nothing -> error "test attempted to construct an empty string template"
 
-hostBeginExpression
+hostDoExpression
   :: [DependentDeclaration Expression Expression]
   -> Expression
   -> Expression
-hostBeginExpression declarations yielded =
+hostDoExpression declarations yielded =
   DeclarationBranchApplication
-    (DeclarationBranchReference beginHead 0 (Just (CallerProvider (ref "Datra"))))
+    (DeclarationBranchReference doHead 0 (Just (CallerProvider (ref "Datra"))))
     [MapSequence (map DeclarationExpression declarations), yielded]
-  where
-    beginHead = IdentifierExpressionBody (StringTemplate
-      ( StringTemplateInterpolation (AsciiStringLiteral "begin ") :|
-        [ StringTemplateInterpolation (DependentArgument
-            (literalIdentifierExpression (SimpleIdentifierString "_b"))
-            (Just (OptionalType (ref "Block"))))
-        , StringTemplateInterpolation (AsciiStringLiteral " yield ")
-        , StringTemplateInterpolation (DependentArgument
-            (literalIdentifierExpression (SimpleIdentifierString "_e"))
-            (Just (ref "Expr")))
-        ]))

@@ -1,5 +1,5 @@
 Std.(
-yield CanonicalValues : begin
+yield CanonicalValues : do
   owned := 7
   rule transparent := 8
 yield public this

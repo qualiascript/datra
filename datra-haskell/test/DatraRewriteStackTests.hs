@@ -264,8 +264,8 @@ testTree =
             testForwardTemplateOptionalSpecSubfederation
         , testCase "unrelated let publications do not spuriously wake suspended nodes"
             testUnrelatedLetDoesNotWakeSuspended
-        , testCase "begin continuation stays isolated across line breaks and nested shadowing"
-            testBeginContinuationIsolationAndNesting
+        , testCase "do continuation stays isolated across line breaks and nested shadowing"
+            testDoContinuationIsolationAndNesting
         , testCase "modifier captures do not prematurely publish unmodified declarations"
             testModifierCaptureNoPrematurePublication
         , testCase "unreferenced let bodies remain lazy during rewriting"
@@ -274,8 +274,8 @@ testTree =
             testMutualSelfReferentialLet
         , testCase "waking suspended nodes preserves intermediate scopes"
             testWakePreservesIntermediateScopes
-        , testCase "forward let declaration modifiers resolve in begin block capture"
-            testForwardLetDeclarationModifierInBegin
+        , testCase "forward let declaration modifiers resolve in do block capture"
+            testForwardLetDeclarationModifierInDo
         , testCase "custom circumfix modifier invalid order reports written and canonical forms"
             testCustomCircumfixModifierInvalidOrder
         , testCase "modifier witness fallback reports modifier role lists"
@@ -1377,7 +1377,7 @@ testMultilineCandidateWhitespace = do
 
 testHostSyntaxCapturesRemainStructural :: IO ()
 testHostSyntaxCapturesRemainStructural = do
-  raw <- case parseDatra "Datra.(begin x := 7; yield this)" of
+  raw <- case parseDatra "Datra.(do x := 7; yield this)" of
     Left failure -> assertFailure (renderParseFailure failure) >> pure Skip
     Right parsed -> pure parsed
   host <- case datraDeclaration of
@@ -1395,7 +1395,7 @@ testHostSyntaxCapturesRemainStructural = do
     Left failure -> assertFailure
       ("host structural rewrite failed: " <> show failure)
     Right rewritten -> assertBool
-      "the host declaration rewrites the raw begin phrase"
+      "the host declaration rewrites the raw do phrase"
       (rewritten /= raw)
   where
     directBlockCapture expressionValue = case expressionValue of
@@ -1418,11 +1418,11 @@ testHostBlockCaptureSlots = do
   decoded <- expectRight (parseDatraAstLocatedWithSourceName
     "capture-slots.ast" (renderExpression rewritten))
   mapM_ (assertMembers scope) [rewritten, locatedValue decoded]
-  oneLine <- rewriteFixture scope "Datra.(begin x := \"ok\" yield this)"
+  oneLine <- rewriteFixture scope "Datra.(do x := \"ok\" yield this)"
   oneLineValue <- expectRight (executeExpressionInScope scope oneLine)
   assertEqual "the block keeps the declaration before an inline yield"
     (Right "x") (namedAccessValue oneLineValue "x" >>= canonicalValueText)
-  omittedBlock <- rewriteFixture scope "Datra.(begin yield \"scalar\")"
+  omittedBlock <- rewriteFixture scope "Datra.(do yield \"scalar\")"
   case (rewritten, omittedBlock) of
     ( ScopedExpression _ (DeclarationBranchApplication supplied _)
       , ScopedExpression _ (DeclarationBranchApplication omitted [AtlasMap [], result])
@@ -1437,7 +1437,7 @@ testHostBlockCaptureSlots = do
   where
     source = unlines
       [ "Datra.("
-      , "    begin"
+      , "    do"
       , "        x := \"a\""
       , "        y := \"b\""
       , "    yield this"
@@ -1475,12 +1475,12 @@ testForwardedCaptureLexicalSelection = do
       matching = extendDependentDeclarations
         [evaluatedDependentDeclaration "input" (naturalValue 99)] captureScope
   raw <- expectRight (parseDatraRawLocatedWithSourceName "forwarding"
-    "Datra@(begin yield this)")
+    "Datra@(do yield this)")
   rewritten <- expectRight (rewriteStandaloneSyntax syntaxEvaluator provider (locatedValue raw))
   invocation <- case rewritten of
     DeclarationBranchApplication reference [AtlasMap [], yielded] ->
       pure (DeclarationBranchApplication reference [ref "input", yielded])
-    _ -> fail ("expected the native begin branch, got " <> renderExpression rewritten)
+    _ -> fail ("expected the native do branch, got " <> renderExpression rewritten)
   decoded <- expectRight (parseDatraAstLocatedWithSourceName "forwarding.ast"
     (renderExpression invocation))
   mapM_ (\expression -> do
@@ -1506,13 +1506,13 @@ testNestedHostBlockProvider = do
   let scope = extendDependentDeclarations [host] rootScope
       caller = extendDependentDeclarations
         [evaluatedDependentDeclaration "Datra" shadow] rootScope
-  assertFixture scope caller "(begin" [] 1
-  assertFixture scope caller "Datra.(begin" [SimpleIdentifierString "Datra"] 0
+  assertFixture scope caller "(do" [] 1
+  assertFixture scope caller "Datra.(do" [SimpleIdentifierString "Datra"] 0
   where
     assertFixture scope caller opener names providers = do
       let fixture = unlines
             [ "Datra.("
-            , "    begin"
+            , "    do"
             , "        x := \"outer value\""
             , "    yield " <> opener
             , "        y := \"unused\""
@@ -1550,9 +1550,9 @@ testProviderQualifiedBlock = do
       caller = extendDependentDeclarations
         [evaluatedDependentDeclaration "Datra" (naturalValue 99)] rootScope
       source = unlines
-        [ "Datra@(begin"
+        [ "Datra@(do"
         , "    Expr := \"caller binding\""
-        , "yield Datra@(begin yield Expr))"
+        , "yield Datra@(do yield Expr))"
         ]
   raw <- expectRight (parseDatraRawLocatedWithSourceName "provider-qualification" source)
   rewritten <- expectRight (rewriteStandaloneSyntax syntaxEvaluator scope (locatedValue raw))
@@ -1575,11 +1575,11 @@ testProviderQualifiedBlock = do
       (Right "Expr") (canonicalValueText completed))
     [rewritten, locatedValue decoded]
   unmatched <- expectRight (parseDatraRawLocatedWithSourceName "provider-qualification"
-    "Datra.(empty@(begin yield \"ambient form\"))")
+    "Datra.(empty@(do yield \"ambient form\"))")
   case rewriteStandaloneSyntax syntaxEvaluator scope (locatedValue unmatched) of
     Left (ScopedSourceOpenFailed (IdentifierReference (SimpleIdentifierString "empty"))
         (FunctionEvaluationFailed NoApplicableFunctionAlternative)) -> pure ()
-    _ -> assertFailure "a missing provider branch must not select the ambient begin rule"
+    _ -> assertFailure "a missing provider branch must not select the ambient do rule"
   where
     expectBlock value = maybe (fail "expected an expression block") pure
       (interpretedExpressionBlock value)
@@ -1594,7 +1594,7 @@ testProviderQualifiedContextualDepth = do
       scope = extendDependentDeclarations [host] contextual
       testDepth role expected = do
         let source = ProviderQualifiedExpression (ref "Datra") (SyntaxBoundary
-              (UnresolvedApplication [ref "begin", ref "yield", contextualAccessAt role 1]))
+              (UnresolvedApplication [ref "do", ref "yield", contextualAccessAt role 1]))
         rewritten <- expectRight (rewriteStandaloneSyntax syntaxEvaluator scope source)
         decoded <- expectRight (parseDatraAstLocatedWithSourceName "provider-depth.ast"
           (renderExpression rewritten))
@@ -1620,7 +1620,7 @@ testQualifiedBranchWithSameHeadOpen = do
   let scope = extendDependentDeclarations
         [host, evaluatedDependentDeclaration "other" sameHead] rootScope
   raw <- expectRight (parseDatraRawLocatedWithSourceName
-    "same-head-provider" "other.(Datra@(begin yield \"selected\"))")
+    "same-head-provider" "other.(Datra@(do yield \"selected\"))")
   rewritten <- expectRight (rewriteStandaloneSyntax syntaxEvaluator scope (locatedValue raw))
   decoded <- expectRight (parseDatraAstLocatedWithSourceName "same-head-provider.ast"
     (renderExpression rewritten))
@@ -1637,7 +1637,7 @@ testQualifiedBranchWithSameHeadOpen = do
         [evaluatedDependentDeclaration "routing" routing] rootScope
   shadowed <- expectRight (parseDatraRawLocatedWithSourceName
     "same-source-provider"
-    "(routing.current).((routing.current)@(begin yield \"computed\"))")
+    "(routing.current).((routing.current)@(do yield \"computed\"))")
   selected <- expectRight (rewriteStandaloneSyntax syntaxEvaluator routingScope (locatedValue shadowed))
   canonical <- expectRight (parseDatraAstLocatedWithSourceName "same-source-provider.ast"
     (renderExpression selected))
@@ -1649,20 +1649,20 @@ testQualifiedBranchWithSameHeadOpen = do
   computed <- router "computed-router" retainedHost
   let computedScope = extendDependentDeclarations
         [evaluatedDependentDeclaration "routing" computed] rootScope
-      blockSource = "(routing.current).(begin yield (begin yield \"retained\"))"
+      blockSource = "(routing.current).(do yield (do yield \"retained\"))"
   delayed <- expectRight (parseDatraRawLocatedWithSourceName "retained-provider" blockSource)
   prepared <- expectRight (rewriteStandaloneSyntax syntaxEvaluator computedScope (locatedValue delayed))
   decodedBlock <- expectRight (parseDatraAstLocatedWithSourceName "retained-provider.ast"
     (renderExpression prepared))
   mapM_ (assertRetainedProvider computedScope) [prepared, locatedValue decodedBlock]
   case prepared of
-    ScopedExpression source outerBegin@(DeclarationBranchApplication _ [_, _]) -> do
+    ScopedExpression source outerDo@(DeclarationBranchApplication _ [_, _]) -> do
       let function = ScopedExpression source
-            (FunctionApplication (FunctionTypeExpression AnyType AnyType) outerBegin)
+            (FunctionApplication (FunctionTypeExpression AnyType AnyType) outerDo)
       portable <- expectRight (parseDatraAstLocatedWithSourceName "provider-function.ast"
         (renderExpression function))
       mapM_ (assertFunctionProvider computedScope) [function, locatedValue portable]
-    _ -> assertFailure "expected the computed open to contain the selected begin application"
+    _ -> assertFailure "expected the computed open to contain the selected do application"
   where
     router identity value = expectRight (dependentDeclarationFamilyValueForBindings
       (moduleEvaluationIdentity identity) [evaluatedDependentDeclaration "current" value])
@@ -1704,10 +1704,10 @@ testHostModuleBlockProvider = do
   let scope = extendDependentDeclarations [host] rootScope
       fixture = unlines
         [ "Datra.("
-        , "    begin"
-        , "        Std := (begin"
+        , "    do"
+        , "        Std := (do"
         , "            member := \"exported\""
-        , "            later := (begin yield \"nested result\")"
+        , "            later := (do yield \"nested result\")"
         , "        yield this)"
         , "    yield this"
         , ")"
@@ -1753,9 +1753,9 @@ testDelegatedBlockCapture = do
   let scope = extendDependentDeclarations [host] rootScope
       fixture body = unlines
         ([ "Datra.("
-         , "    begin"
+         , "    do"
          , "        `rule %(DeclarationExpression)` := (DeclarationExpression -> DeclarationExpression) rule_body"
-         , "        rule `do %(_b : Block?) yield %(_e : Expr)` := (begin _b yield _e)"
+         , "        rule `do %(_b : Block?) yield %(_e : Expr)` := (do _b yield _e)"
          ] <> body <> [")"])
       delegate yielded = fixture
         [ "    yield (do"
@@ -1792,7 +1792,7 @@ testDelegatedBlockCapture = do
     assertEqual "an omitted or written empty block forwards through the same named slot"
       (Right "\"empty\"") (canonicalValueText yielded))
     ["do yield \"empty\"", "do () yield \"empty\""]
-  run (delegate "(begin yield x)") $ \value -> do
+  run (delegate "(do yield x)") $ \value -> do
     yieldedBlock <- executeBlock scope value
     yielded <- executeBlock scope yieldedBlock
     assertEqual "a block-producing expression remains a block until executed"
@@ -1818,7 +1818,7 @@ testUnnamedOptionalBlockCapture = do
   let scope = extendDependentDeclarations [host] rootScope
       fixture call = unlines
         ([ "Datra.("
-         , "    begin"
+         , "    do"
          , "        `rule %(DeclarationExpression)` := (DeclarationExpression -> DeclarationExpression) rule_body"
          , "        rule `fixture %(Block?) yield %(_value : Expr)` := \"accepted\""
          ] <> call <> [")"])
@@ -1859,10 +1859,10 @@ testUnnamedOptionalBlockCapture = do
 -- Rewrite stack regressions (stdlib-free)
 -- ---------------------------------------------------------------------------
 
-hostBeginFixture :: [String] -> String -> String
-hostBeginFixture linesInBlock yielded = unlines $
+hostDoFixture :: [String] -> String -> String
+hostDoFixture linesInBlock yielded = unlines $
   [ "Datra.("
-  , "    begin"
+  , "    do"
   , "        `let %(DeclarationExpression)` := (DeclarationExpression -> DeclarationExpression) let_body"
   , "        `def %(DeclarationExpression)` := (DeclarationExpression -> DeclarationExpression) def_body"
   , "        `rule %(DeclarationExpression)` := (DeclarationExpression -> DeclarationExpression) rule_body"
@@ -1876,7 +1876,7 @@ rewriteHostFixture linesInBlock yielded = do
   host <- either (fail . show) pure datraDeclaration
   let scope = extendDependentDeclarations [host] rootScope
   raw <- either (fail . show) pure
-    (parseDatraRawLocatedWithSourceName "stack-regression" (hostBeginFixture linesInBlock yielded))
+    (parseDatraRawLocatedWithSourceName "stack-regression" (hostDoFixture linesInBlock yielded))
   pure (scope, rewriteStandaloneSyntax syntaxEvaluator scope (locatedValue raw))
 
 testNonLetDoesNotWakeEarlierSlot :: IO ()
@@ -2008,7 +2008,7 @@ testMultilineForwardInfixCircumfixTemplateLet :: IO ()
 testMultilineForwardInfixCircumfixTemplateLet = do
   let runNested linesInInner yielded = do
         (scope, rewrittenResult) <- rewriteHostFixture
-          ([ "inner := (begin" ]
+          ([ "inner := (do" ]
             <> map ("    " <>) linesInInner
             <> [ "yield " <> yielded <> ")" ])
           "inner"
@@ -2156,11 +2156,11 @@ testUnrelatedLetDoesNotWakeSuspended = do
     "target is checked once initially and once when unlock publishes (not on unrelated lets)"
     2
 
-testBeginContinuationIsolationAndNesting :: IO ()
-testBeginContinuationIsolationAndNesting = do
-  -- LineBreak isolates begin continuation declarations from the following line.
+testDoContinuationIsolationAndNesting :: IO ()
+testDoContinuationIsolationAndNesting = do
+  -- LineBreak isolates do continuation declarations from the following line.
   (_, leakResult) <- rewriteHostFixture
-    [ "first := (begin inner := \"a\" yield inner)"
+    [ "first := (do inner := \"a\" yield inner)"
     , "second := inner"
     ]
     "second"
@@ -2174,10 +2174,10 @@ testBeginContinuationIsolationAndNesting = do
         Right value -> assertFailure ("expected inner to be unbound on the next line, got: " <> show (canonicalValueText value))
     Left failure -> assertFailure ("unexpected rewrite failure: " <> show failure)
 
-  -- Nested begin shadowing does not trigger false OverlappingNames.
+  -- Nested do shadowing does not trigger false OverlappingNames.
   (scope, nestedResult) <- rewriteHostFixture
     [ "rule x := \"outer\""
-    , "innerBlock := (begin"
+    , "innerBlock := (do"
     , "    rule x := \"inner\""
     , "yield x)"
     ]
@@ -2189,7 +2189,7 @@ testBeginContinuationIsolationAndNesting = do
   innerBlockVal <- either (fail . show) pure (namedAccessValue outerVal "innerBlock")
   innerBlock <- maybe (fail "expected inner block") pure (interpretedExpressionBlock innerBlockVal)
   innerDone <- either (fail . show) pure (executeExpressionBlock scope [] innerBlock)
-  assertEqual "nested begin shadows x without conflict" (Right "\"inner\"")
+  assertEqual "nested do shadows x without conflict" (Right "\"inner\"")
     (canonicalValueText innerDone)
 
 testModifierCaptureNoPrematurePublication :: IO ()
@@ -2294,25 +2294,25 @@ testWakePreservesIntermediateScopes = do
       ])
     actual
 
-  -- Also verify begin continuation scope survives a wake-up on a later outer let!
-  (hostScope, beginWakeResult) <- rewriteHostFixture
-    [ "rule `wait_begin %OuterLet` := \"woke\""
-    , "blockRes := (begin"
+  -- Also verify do continuation scope survives a wake-up on a later outer let!
+  (hostScope, doWakeResult) <- rewriteHostFixture
+    [ "rule `wait_do %OuterLet` := \"woke\""
+    , "blockRes := (do"
     , "    rule local_v := \"kept\""
-    , "    _ := wait_begin \"ready\""
+    , "    _ := wait_do \"ready\""
     , "yield local_v)"
     , "let OuterLet := \"ready\""
     ]
     "blockRes"
-  rewrittenBegin <- either (fail . show) pure beginWakeResult
-  outerBlockVal <- either (fail . show) pure (executeExpressionInScope hostScope rewrittenBegin)
+  rewrittenDo <- either (fail . show) pure doWakeResult
+  outerBlockVal <- either (fail . show) pure (executeExpressionInScope hostScope rewrittenDo)
   innerBlock <- maybe (fail "expected blockRes") pure (interpretedExpressionBlock outerBlockVal)
   innerResult <- either (fail . show) pure (executeExpressionBlock hostScope [] innerBlock)
-  assertEqual "waking inside a begin block preserves earlier local declarations in yield"
+  assertEqual "waking inside a do block preserves earlier local declarations in yield"
     (Right "\"kept\"") (canonicalValueText innerResult)
 
-testForwardLetDeclarationModifierInBegin :: IO ()
-testForwardLetDeclarationModifierInBegin = do
+testForwardLetDeclarationModifierInDo :: IO ()
+testForwardLetDeclarationModifierInDo = do
   (scope, rewrittenResult) <- rewriteHostFixture
     [ "mark (promoted := \"from_forward_mod\")"
     , "let `mark %(DeclarationExpression)` := (DeclarationExpression -> DeclarationExpression) rule_body"
@@ -2320,7 +2320,7 @@ testForwardLetDeclarationModifierInBegin = do
     "promoted"
   rewritten <- either (fail . show) pure rewrittenResult
   executed <- either (fail . show) pure (executeExpressionInScope scope rewritten)
-  assertEqual "forward let declaration modifier resolves during both rewriting and begin evaluation"
+  assertEqual "forward let declaration modifier resolves during both rewriting and do evaluation"
     (Right "\"from_forward_mod\"") (canonicalValueText executed)
 
 testCustomCircumfixModifierInvalidOrder :: IO ()

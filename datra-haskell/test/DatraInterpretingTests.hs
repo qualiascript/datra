@@ -18,7 +18,7 @@ import Datra.TestSupport
   , evaluateClosedLocatedExpression
   , evaluateClosedWithDeclarations
   , evaluateWithModules
-  , hostBeginExpression
+  , hostDoExpression
   , hostBinding
   , renderInterpretedValue
   , runProgram
@@ -184,8 +184,8 @@ testTree =
         , testCase "argumentative maps in string templates" testArgumentativeMapTemplates
         , testCase "internal typed decoding" testEval
         , testCase "template-backed keyword forms" testEvalBackedKeywords
-        , testCase "begin/yield scope and provenance" testBegin
-        , testCase "begin/yield scope rejections" testBeginRejections
+        , testCase "do/yield scope and provenance" testDo
+        , testCase "do/yield scope rejections" testDoRejections
         , testCase "integers and integer ranges" testIntegers
         , testCase "closed infinite valued range" testClosedInfiniteValuedRange
         , testCase "booleans and Either" testBooleansAndEither
@@ -1134,47 +1134,47 @@ parseTestExpression source = do
       ("test expression failed to parse: " <> renderParseFailure message)
     Right expressionValue -> pure expressionValue
 
-testBegin :: IO ()
-testBegin = do
+testDo :: IO ()
+testDo = do
   expectSourceValue "retained block canonicalizes strict quoted access"
-    "begin $\"value with spaces\" := 5; yield this.$\"value with spaces\" + 1" $ \value -> do
+    "do $\"value with spaces\" := 5; yield this.$\"value with spaces\" + 1" $ \value -> do
       let rendered = renderInterpretedValue value
       assert "block keeps explicit current-scope access"
-        (rendered == "6 <~ begin $\"value with spaces\" := 5; yield this.$\"value with spaces\" + 1")
+        (rendered == "6 <~ do $\"value with spaces\" := 5; yield this.$\"value with spaces\" + 1")
       expectSourceValue "canonical strict-access block round trip" rendered $ \decoded ->
         assert "canonical block remains stable"
           (renderInterpretedValue decoded == rendered)
-  let example = "begin\n a := 2 * 3\n b := 5\nyield a + b"
+  let example = "do\n a := 2 * 3\n b := 5\nyield a + b"
   expectSourceValue "retained block" example $ \value -> do
     assert "the arithmetic result is eleven" (interpretedInteger value == Just 11)
     assert "the block remains in reverse-specification output"
-      (renderInterpretedValue value == "11 <~ begin a := 2 * 3; b := 5; yield a + b")
+      (renderInterpretedValue value == "11 <~ do a := 2 * 3; b := 5; yield a + b")
     expectSourceValue "retained block output can be read again"
       (renderInterpretedValue value) $ \decoded ->
         assert "output preserves its value" (interpretedInteger decoded == Just 11)
-  expectSourceValue "begin block is a total canonical type" "begin yield Nat" $ \value ->
+  expectSourceValue "do block is a total canonical type" "do yield Nat" $ \value ->
     assert "block totality does not depend on the yielded federation"
       (Types.interpretedTypeIsTotal value)
   mapM_ (\(source, expected) -> expectSourceValue source source $ \value ->
     assert (source <> ": " <> renderInterpretedValue value)
       (Types.interpretedCanonicalResult value
         == Types.interpretedCanonicalResult (Types.booleanValue expected)))
-    [ ("(begin yield 11) of (begin yield 11)", True)
-    , ("11 of (begin yield 11)", True)
-    , ("(begin yield 11) of 11", True)
-    , ("(begin yield 11) = 11", True)
-    , ("(begin x := 11 yield x) = (begin yield 11)", True)
-    , ("12 of (begin yield 11)", False)
-    , ("((begin yield 11) ~> (begin yield 11)) of (begin yield 11)", True)
+    [ ("(do yield 11) of (do yield 11)", True)
+    , ("11 of (do yield 11)", True)
+    , ("(do yield 11) of 11", True)
+    , ("(do yield 11) = 11", True)
+    , ("(do x := 11 yield x) = (do yield 11)", True)
+    , ("12 of (do yield 11)", False)
+    , ("((do yield 11) ~> (do yield 11)) of (do yield 11)", True)
     ]
-  expectSourceValue "equal value specifies a begin block"
-    "11 ~> (begin yield 11)" $ \value ->
+  expectSourceValue "equal value specifies a do block"
+    "11 ~> (do yield 11)" $ \value ->
       assert
         ("specification retains the block and yielded value: "
           <> renderInterpretedValue value)
-        (renderInterpretedValue value == "11 <~ begin yield 11")
-  expectSourceRejection "a different value cannot specify a begin block"
-    "12 ~> (begin yield 11)"
+        (renderInterpretedValue value == "11 <~ do yield 11")
+  expectSourceRejection "a different value cannot specify a do block"
+    "12 ~> (do yield 11)"
     (\case
       AtlasMapFederationOperationRefuted
         AtlasMapFederationSpecificationHasNoMatchingMember -> True
@@ -1182,28 +1182,28 @@ testBegin = do
   mapM_ (\(source, expected) -> expectSourceValue source source $ \value ->
     assert (source <> ": " <> renderInterpretedValue value)
       (interpretedInteger value == Just expected))
-    [ ("begin a := 2 * 3; b := 5 yield a + b", 11)
-    , ("begin bad := 1 + \"bad\" yield 11", 11)
-    , ("begin a := x + 1; let x := 10 yield a", 11)
-    , ("begin let x := 10 yield begin y := 1 yield x + y", 11)
-    , ("begin a := 6; b := 5 yield a + b", 11)
-    , ("begin a? := 6; b := 5 yield a + b", 11)
-    , ("begin T := Nat; a := 6 yield a + 0", 6)
-    , ("begin a := (begin b := 2 yield b + 1) yield a * 2", 6)
-    , ("begin a := 1 yield begin a := 2 yield a", 2)
-    , ("begin yield 11", 11)
-    , ("(begin a := 6 yield a) + 5", 11)
-    , ("begin T := Int yield (\"12\" ~> \"%(T)\")[1] + 0", 12)
-    , ("begin a := 6 yield (\"%Nat\" <~ \"6\")[1] + a", 12)
+    [ ("do a := 2 * 3; b := 5 yield a + b", 11)
+    , ("do bad := 1 + \"bad\" yield 11", 11)
+    , ("do a := x + 1; let x := 10 yield a", 11)
+    , ("do let x := 10 yield do y := 1 yield x + y", 11)
+    , ("do a := 6; b := 5 yield a + b", 11)
+    , ("do a? := 6; b := 5 yield a + b", 11)
+    , ("do T := Nat; a := 6 yield a + 0", 6)
+    , ("do a := (do b := 2 yield b + 1) yield a * 2", 6)
+    , ("do a := 1 yield do a := 2 yield a", 2)
+    , ("do yield 11", 11)
+    , ("(do a := 6 yield a) + 5", 11)
+    , ("do T := Int yield (\"12\" ~> \"%(T)\")[1] + 0", 12)
+    , ("do a := 6 yield (\"%Nat\" <~ \"6\")[1] + a", 12)
     ]
   mapM_ (\source -> expectSourceValue source source $ \value ->
     assert (source <> ": " <> renderInterpretedValue value)
       (Types.interpretedCanonicalResult value == Types.interpretedCanonicalResult (Types.booleanValue True)))
-    [ "(begin a := 6 yield a) of Nat"
-    , "((begin a := 6 yield a) ~> Int) = (6 ~> Int)"
-    , "(Int <~ (begin a := 6 yield a)) = (6 ~> Int)"
-    , "(begin a? := 6 yield a) of Int"
-    , "(begin T := Nat yield {b : 8; 2} ~> {a? : T := 2; b? : T}) of {b? : Int; a? : Int}"
+    [ "(do a := 6 yield a) of Nat"
+    , "((do a := 6 yield a) ~> Int) = (6 ~> Int)"
+    , "(Int <~ (do a := 6 yield a)) = (6 ~> Int)"
+    , "(do a? := 6 yield a) of Int"
+    , "(do T := Nat yield {b : 8; 2} ~> {a? : T := 2; b? : T}) of {b? : Int; a? : Int}"
     ]
 
 testCanonicalTypes :: IO ()
@@ -1216,7 +1216,7 @@ testCanonicalTypes = do
     , "IdenStr"
     , "Bool"
     , "(Nat; Int)"
-    , "begin yield 11"
+    , "do yield 11"
     , "Nat -> Nat"
     , "Nat | (Nat -> Nat)"
     , "Datra.Expr"
@@ -1231,14 +1231,14 @@ testCanonicalTypes = do
     case Types.toStringValue value of
       Left rejection -> fail ("function conversion was rejected: " <> show rejection)
       Right _ -> pure ()
-  expectSourceValue "canonical begin block capability" "begin yield 11" $ \value -> do
+  expectSourceValue "canonical do block capability" "do yield 11" $ \value -> do
     case Types.toStringValue value of
       Left rejection ->
         fail ("canonical block conversion was rejected: " <> show rejection)
       Right rendered ->
         assert "canonical block conversion retains block and yielded value"
           (renderInterpretedValue rendered
-            == "\"11 <~ begin yield 11\"")
+            == "\"11 <~ do yield 11\"")
   where
     expectCanonicalType source =
       expectSourceValue (source <> " is canonical") source $ \value ->
@@ -1247,35 +1247,35 @@ testCanonicalTypes = do
             (source <> " canonical conversion was rejected: " <> show rejection)
           Right _ -> pure ()
 
-testBeginRejections :: IO ()
-testBeginRejections = do
+testDoRejections :: IO ()
+testDoRejections = do
   mapM_ (\source -> expectSourceRejection source source
     (\case OverlappingBindings "a" -> True; _ -> False))
-    [ "begin a := 1; a := 2 yield a"
-    , "begin a := 1; let a := 2 yield a"
-    , "begin a? := 1; a := 2 yield a"
+    [ "do a := 1; a := 2 yield a"
+    , "do a := 1; let a := 2 yield a"
+    , "do a? := 1; a := 2 yield a"
     ]
   mapM_ (\source -> expectSourceRejection source source
     (\case UnknownIdentifier _ -> True; _ -> False))
-    [ "begin yield missing"
-    , "begin a := b + 1; b := 5 yield a"
-    , "begin let x := y + 1; y := 9 yield x"
-    , "begin a := a yield a"
-    , "begin a := b; b := a yield a"
-    , "begin a := b yield begin b := 2 yield a"
-    , "(begin a := 2 yield a), (begin yield a)"
+    [ "do yield missing"
+    , "do a := b + 1; b := 5 yield a"
+    , "do let x := y + 1; y := 9 yield x"
+    , "do a := a yield a"
+    , "do a := b; b := a yield a"
+    , "do a := b yield do b := 2 yield a"
+    , "(do a := 2 yield a), (do yield a)"
     ]
   mapM_ (\source -> expectSourceRejection source source
     (== OperationHasNoEffect))
-    [ "begin (a : 1; b : 2) yield a"
-    , "begin {a : 1; b : 2} yield a"
-    , "begin let (a : 1; b : a) yield 0"
-    , "begin let {a : 1; b : a} yield 0"
+    [ "do (a : 1; b : 2) yield a"
+    , "do {a : 1; b : 2} yield a"
+    , "do let (a : 1; b : a) yield 0"
+    , "do let {a : 1; b : a} yield 0"
     ]
   expectSourceRejection "unused let must be evaluated"
-    "begin let bad := 1 + \"bad\" yield 11" (const True)
+    "do let bad := 1 + \"bad\" yield 11" (const True)
   expectSourceRejection "let rejects an annotated assignment"
-    "begin let a : Nat := \"bad\" yield 11" (== OperationHasNoEffect)
+    "do let a : Nat := \"bad\" yield 11" (== OperationHasNoEffect)
 
 testEvalBackedKeywords :: IO ()
 testEvalBackedKeywords = do
@@ -1356,7 +1356,7 @@ testGenericProductOrdinalIndexing :: IO ()
 testGenericProductOrdinalIndexing = do
   expectSourceValue
       "two natural coordinates"
-      "(&n? :: (Nat; Nat)) -> Any begin yield n" $ \grid -> do
+      "(&n? :: (Nat; Nat)) -> Any do yield n" $ \grid -> do
         let valueMap = interpretedMap grid
             omegaPlusTwo = addOrdinals omega (finiteOrdinal 2)
         assert "Nat products have omega-squared order"
@@ -1369,7 +1369,7 @@ testGenericProductOrdinalIndexing = do
   expectSourceValue
       "finite descending product"
       ( "(&n? :: (from 5 to 10; from 9 to -5)) -> Any "
-          <> "begin yield n"
+          <> "do yield n"
       ) $ \grid -> do
         let valueMap = interpretedMap grid
             renderedAt position =
@@ -1383,7 +1383,7 @@ testGenericProductOrdinalIndexing = do
           (map renderedAt [0, 14, 15, 89])
   expectSourceValue
       "finite coordinate before Nat"
-      "(&n? :: (from 5 to 10; Nat)) -> Any begin yield n" $ \grid -> do
+      "(&n? :: (from 5 to 10; Nat)) -> Any do yield n" $ \grid -> do
         let valueMap = interpretedMap grid
             omegaPlusThree = addOrdinals omega (finiteOrdinal 3)
         assert "an infinite inner coordinate creates one omega block per outer value"
@@ -1396,7 +1396,7 @@ testGenericProductOrdinalIndexing = do
   expectSourceValue
       "limit endpoint is not an ordinal-indexed family"
       ( "(&n? :: (from 0 to Infinity; from 0 to 1)) -> Any "
-          <> "begin yield n"
+          <> "do yield n"
       ) $ \grid ->
         assert "a positive-infinity endpoint prevents map projection"
           ( interpretedMapFinalOrderType (interpretedMap grid)
@@ -1405,7 +1405,7 @@ testGenericProductOrdinalIndexing = do
   expectSourceValue
       "negative limit endpoint is not an ordinal-indexed family"
       ( "(&n? :: (from 0 to -Infinity; from 0 to 1)) -> Any "
-          <> "begin yield n"
+          <> "do yield n"
       ) $ \grid ->
         assert "a negative-infinity endpoint prevents map projection"
           ( interpretedMapFinalOrderType (interpretedMap grid)
@@ -1432,7 +1432,7 @@ testStringTemplates = do
       (renderInterpretedValue value == "true")
   expectSourceValue
       "comma-composed interpolations of distinct bindings"
-      "begin x := 2; y := 5 yield (\"%(x)\",\"%(y)\")" $ \value ->
+      "do x := 2; y := 5 yield (\"%(x)\",\"%(y)\")" $ \value ->
     assert "the composed total interpolations produce a Str value"
       (interpretedValueKind value == AsciiStringValueKind)
   expectSourceValue
@@ -2161,7 +2161,7 @@ testDeclarationWitnessOrder = do
         (evaluateClosedWithDeclarations (hostBinding : testRangeBindings)
           (FunctionApplication
             (FunctionApplication (FunctionTypeExpression AnyType AnyType)
-              (hostBeginExpression [decl] (identifierReference "this")))
+              (hostDoExpression [decl] (identifierReference "this")))
             (AtlasMap [])))
   assertResult "lexical lookup uses the recovered slot order" (evaluate (closed positionalResult))
   assertResult "open numeric images use the same invocation"
@@ -2250,7 +2250,7 @@ testDeclarationWitnessOrder = do
     (FunctionApplication (DeclarationBranchExpression mixedBranch)
       (AtlasMap [AST.dependentArgumentType "first" (natural 2), NothingLiteral])))
   mapM_ assertMixed [mixedLexical, mixedNamed, mixedMember, mixedApplied]
-  let anyFn body = FunctionApplication (FunctionTypeExpression AnyType AnyType) (hostBeginExpression [] body)
+  let anyFn body = FunctionApplication (FunctionTypeExpression AnyType AnyType) (hostDoExpression [] body)
       returningCallable = sourceDependentDeclarationBinding
         (mixedDecl (anyFn (anyFn (identifierReference "first"))))
   callableResult <- at "call the mixed declaration's returned function"
@@ -3256,7 +3256,7 @@ testDatraHost = do
     , "range_body"
     ]
     names
-  assert "Datra retains one unnamed native begin declaration"
+  assert "Datra retains one unnamed native do declaration"
     (case unnamed of
       [member] -> case dependentDeclarationBindingImplementation member of
         EvaluatedDependentDeclarationImplementation
@@ -4122,7 +4122,7 @@ testAccess = do
     ((..+) (natural 3))
     "(... + 5)..(... * 2 + 0)"
   expectOrdinalRangeAccess
-    "selection can begin after an infinite source component"
+    "selection can do after an infinite source component"
     RangeValueKind
     ((<.>)
       ((..+) (natural 2))

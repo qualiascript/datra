@@ -1,6 +1,6 @@
 Datra.(
-    begin
-        Second := (begin
+    do
+        Second := (do
             member := First.member
         yield this)
     yield this

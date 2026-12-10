@@ -464,7 +464,7 @@ testDependentDeclarationBranchValue = do
       capture schema = Types.PreparedDependentSlot
         (Just "body") schema schema
       template schema = Types.makeEvaluatedStringTemplate
-        ( Types.EvaluatedStringTemplateLiteral "begin " :|
+        ( Types.EvaluatedStringTemplateLiteral "do " :|
           [Types.EvaluatedStringTemplateCapture 0 schema schema]
         )
       branch implementation schema = Types.EvaluatedDependentDeclarationBranch

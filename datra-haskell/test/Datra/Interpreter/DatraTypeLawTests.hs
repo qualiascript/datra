@@ -68,7 +68,7 @@ compositeTypeExamples =
       "(from 2 to 5; from 4 to 8)"
   , canonical "canonical federation" "Nat | Str"
   , canonical "simple identifier" "value : Nat"
-  , canonical "total begin/yield block" "begin yield 11"
+  , canonical "total do/yield block" "do yield 11"
   , canonical "function" "Nat -> Nat"
   , canonical "map containing a syntax category"
       "(Nat; Datra.Expr)"
@@ -122,7 +122,7 @@ extensionalEqualityTests =
         , ("proper numerical subtype", "from 0 to 3", "from 0 to 5", True, False)
         , ("disjoint primitive types", "Nat", "Str", False, False)
         , ("function signature", "Nat -> Nat", "Nat -> Nat", True, True)
-        , ("block and yielded value", "begin yield 5", "5", True, True)
+        , ("block and yielded value", "do yield 5", "5", True, True)
         ]
     ]
 

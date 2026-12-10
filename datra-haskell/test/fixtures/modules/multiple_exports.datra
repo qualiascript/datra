@@ -1,12 +1,12 @@
 Std.(
 yield (
-  First : begin
+  First : do
     x := 3
   yield public this
-  Second : begin
+  Second : do
     let _offset := 4
     y := 4
-    `shift second %Int` := ({value? : Int} -> Int) begin
+    `shift second %Int` := ({value? : Int} -> Int) do
       yield value + _offset
   yield public this
 )

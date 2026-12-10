@@ -198,7 +198,7 @@ testSourceAndCanonicalExecutionAgree = withReducedStandardLibrary $ \run -> do
   assertEqual "source and canonical execution" sourceResult canonicalResult
 
 retainedProviderSource :: String
-retainedProviderSource = "host@(begin value := \"retained\" yield value)"
+retainedProviderSource = "host@(do value := \"retained\" yield value)"
 
 withReducedStandardLibrary :: (([String] -> IO (ExitCode, String, String)) -> IO result) -> IO result
 withReducedStandardLibrary test = withUnusedTemporaryPath "datra-reduced-library" $ \directory ->
@@ -206,8 +206,8 @@ withReducedStandardLibrary test = withUnusedTemporaryPath "datra-reduced-library
     let libraries = directory </> "libs"
     createDirectory libraries
     writeFile (libraries </> "std.datra") (unlines
-      [ "Datra@(begin"
-      , "    Std := Datra@(begin"
+      [ "Datra@(do"
+      , "    Std := Datra@(do"
       , "        host := Datra"
       , "    yield this)"
       , "yield this)"
@@ -483,7 +483,7 @@ testLexicalImportRemoved :: Assertion
 testLexicalImportRemoved = do
   (status, _, errors) <- runDatra
     [ "build", "--qualified-std"
-    , "--source", "(Std.(import \"ordinals\" begin yield 1))"
+    , "--source", "(Std.(import \"ordinals\" do yield 1))"
     , "--ast-output", "/dev/null", "--output", "-"
     ]
   case status of

@@ -1,5 +1,5 @@
 Std.(
-yield DependentDeclarations : begin
+yield DependentDeclarations : do
   marker := 1
   `pair %(_x : Int) with %(_y : Int)` := it
   def `protected %(_x : Int)` := it

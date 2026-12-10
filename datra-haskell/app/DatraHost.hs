@@ -3,6 +3,7 @@
 -- syntax registry.
 module DatraHost
   ( datraDeclaration
+  , doHead
   ) where
 
 import Data.List.NonEmpty (NonEmpty (..))
@@ -60,7 +61,7 @@ hostDeclarations = do
     , canonicalMember "from_body" (integerRangeFunctionBody ValuedIntegerRangeKind)
     , canonicalMember "range_body" (integerRangeFunctionBody IntegerRangeKind)
     , DependentDeclaration
-        beginHead
+        doHead
         [DeclarationRule]
         (NativeDependentDeclarationHook ExpressionBlockDeclarationHook)
     ]
@@ -71,9 +72,9 @@ canonicalMember name value = DependentDeclaration
   []
   (InterpretedDependentDeclarationValue value)
 
-beginHead :: IdentifierExpression Expression
-beginHead = IdentifierExpressionBody (StringTemplate
-  ( literal "begin " :|
+doHead :: IdentifierExpression Expression
+doHead = IdentifierExpressionBody (StringTemplate
+  ( literal "do " :|
     [ capture "_b" (OptionalType (reference "Block"))
     , literal " yield "
     , capture "_e" (reference "Expr")

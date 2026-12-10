@@ -1,1 +1,1 @@
-(@ (ref $host) (declaration-application ($ "begin %((: ($ "_b") (? (ref $Block)))) yield %((: ($ "_e") (ref $Expr)))") 0 (:= ($ "value") "retained") (ref $value)))
+(@ (ref $host) (declaration-application ($ "do %((: ($ "_b") (? (ref $Block)))) yield %((: ($ "_e") (ref $Expr)))") 0 (:= ($ "value") "retained") (ref $value)))

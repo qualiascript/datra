@@ -9,7 +9,7 @@ module Datra.Interpreter.ValInjectivityTests
   ) where
 
 import Data.List.NonEmpty (NonEmpty (..))
-import Datra.TestSupport (hostBeginExpression, renderInterpretedValue)
+import Datra.TestSupport (hostDoExpression, renderInterpretedValue)
 import DatraHost (datraDeclaration)
 import DatraLanguage.AST
   ( DeclarationBranchReference (..)
@@ -674,7 +674,7 @@ fnUnary paramName dom cod body =
     (FunctionTypeExpression
       (constructDependentArgument (litId paramName) True (Just dom) Nothing)
       cod)
-    (hostBeginExpression [] body)
+    (hostDoExpression [] body)
 
 stdlibFreeScope :: IO Scope
 stdlibFreeScope = do
