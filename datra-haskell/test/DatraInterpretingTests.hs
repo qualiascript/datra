@@ -4688,10 +4688,6 @@ testSpecification = do
 testIdentifiers :: IO ()
 testIdentifiers = do
   ordinalModules <- requireOrdinalLibraryModules
-  expectSourceRejection
-    "an inferred assignment cannot duplicate a total dependent argument"
-    "x := 5"
-    (== RedundantAssignment)
   expectSourceValue
       "an inferred assignment may still bind a non-total value"
       "x := Nat" $ \value ->

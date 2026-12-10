@@ -5,17 +5,35 @@ module Evaluation.Scope.Protection
   , authorizeProtectedValue
   , runProtectedOperation
   , runProtectedOperationWithContract
+  , runProtected1
+  , runProtected1WithContract
+  , runProtected2
+  , runProtected2WithContract
   , protectWithPoliciesOf
   , valueIsScopeProtected
   , ScopeHandoffDecision (..)
   , handoffProtectedValue
   ) where
 
+import Data.Foldable (toList)
+import Data.Functor.Identity (Identity (..))
 import Data.List (nub, sort)
 import Data.List.NonEmpty (NonEmpty (..))
+import Data.List.NonEmpty qualified as NonEmpty
 
 import DatraTypes
 import DatraTypes.Scope.Protection
+
+data Pair a = Pair a a
+
+instance Functor Pair where
+  fmap f (Pair x y) = Pair (f x) (f y)
+
+instance Foldable Pair where
+  foldMap f (Pair x y) = f x <> f y
+
+instance Traversable Pair where
+  traverse f (Pair x y) = Pair <$> f x <*> f y
 
 initialScopeActivation :: ScopeActivation
 initialScopeActivation = ScopeActivation
@@ -49,9 +67,10 @@ authorizeProtectedValue context value =
       | otherwise -> Left neverValue
 
 runProtectedOperation
-  :: ScopeActivation
-  -> [InterpretedValue]
-  -> ([InterpretedValue] -> Either InterpretingError InterpretedValue)
+  :: Traversable t
+  => ScopeActivation
+  -> t InterpretedValue
+  -> (t InterpretedValue -> Either InterpretingError InterpretedValue)
   -> Either InterpretingError InterpretedValue
 runProtectedOperation context operands operation =
   runProtectedOperationWithContract
@@ -68,13 +87,14 @@ runProtectedOperation context operands operation =
 -- validated result is then returned without a wrapper.  Otherwise all
 -- operand and result policies are combined on the current scope label.
 runProtectedOperationWithContract
-  :: ScopeActivation
+  :: Traversable t
+  => ScopeActivation
   -> (ScopeProtectionPolicy -> InterpretedValue -> Decision ())
   -> (InterpretedValue
       -> InterpretedValue
       -> Either InterpretingError InterpretedValue)
-  -> [InterpretedValue]
-  -> ([InterpretedValue]
+  -> t InterpretedValue
+  -> (t InterpretedValue
       -> Either InterpretingError
           (InterpretedValue, Maybe InterpretedValue))
   -> Either InterpretingError InterpretedValue
@@ -84,7 +104,8 @@ runProtectedOperationWithContract
     Left inaccessible -> Right inaccessible
     Right actuals -> do
       (result, contract) <- operation actuals
-      case normalizedPolicies (result : operands) of
+      let operandList = toList operands
+      case normalizedPolicies (result : operandList) of
         [] -> Right result
         policies ->
           case authorizeProtectedValue context result of
@@ -97,11 +118,64 @@ runProtectedOperationWithContract
                       [decide policy checked | policy <- policies] ->
                         validate actualResult checked
                 _ -> Right (protectWithPoliciesOf
-                  context (result : operands) actualResult)
+                  context (result : operandList) actualResult)
   where
     isProved (DecisionProved ()) = True
     isProved DecisionRefuted = False
     isProved DecisionUndecidable = False
+
+runProtected1
+  :: ScopeActivation
+  -> InterpretedValue
+  -> (InterpretedValue -> Either InterpretingError InterpretedValue)
+  -> Either InterpretingError InterpretedValue
+runProtected1 context operand operation =
+  runProtectedOperation context (Identity operand) (operation . runIdentity)
+
+runProtected1WithContract
+  :: ScopeActivation
+  -> (ScopeProtectionPolicy -> InterpretedValue -> Decision ())
+  -> (InterpretedValue
+      -> InterpretedValue
+      -> Either InterpretingError InterpretedValue)
+  -> InterpretedValue
+  -> (InterpretedValue
+      -> Either InterpretingError
+          (InterpretedValue, Maybe InterpretedValue))
+  -> Either InterpretingError InterpretedValue
+runProtected1WithContract context decide validate operand operation =
+  runProtectedOperationWithContract context decide validate
+    (Identity operand) (operation . runIdentity)
+
+runProtected2
+  :: ScopeActivation
+  -> InterpretedValue
+  -> InterpretedValue
+  -> (InterpretedValue
+      -> InterpretedValue
+      -> Either InterpretingError InterpretedValue)
+  -> Either InterpretingError InterpretedValue
+runProtected2 context left right operation =
+  runProtectedOperation context (Pair left right)
+    (\(Pair actualLeft actualRight) -> operation actualLeft actualRight)
+
+runProtected2WithContract
+  :: ScopeActivation
+  -> (ScopeProtectionPolicy -> InterpretedValue -> Decision ())
+  -> (InterpretedValue
+      -> InterpretedValue
+      -> Either InterpretingError InterpretedValue)
+  -> InterpretedValue
+  -> InterpretedValue
+  -> (InterpretedValue
+      -> InterpretedValue
+      -> Either InterpretingError
+          (InterpretedValue, Maybe InterpretedValue))
+  -> Either InterpretingError InterpretedValue
+runProtected2WithContract context decide validate left right operation =
+  runProtectedOperationWithContract context decide validate
+    (Pair left right)
+    (\(Pair actualLeft actualRight) -> operation actualLeft actualRight)
 
 protectWithPoliciesOf
   :: ScopeActivation
@@ -149,10 +223,8 @@ handoffProtectedValue source receiver decide value =
                   actual
             _ -> neverValue
       where
-        policies = nonEmptyToList (scopeProtectionPolicies protection)
+        policies = NonEmpty.toList (scopeProtectionPolicies protection)
         receiverLabels = activationLabels receiver
-  where
-    nonEmptyToList (first :| remaining) = first : remaining
 
 activationLabels :: ScopeActivation -> [DynamicScopeLabel]
 activationLabels activation =
@@ -163,8 +235,5 @@ normalizedPolicies :: [InterpretedValue] -> [ScopeProtectionPolicy]
 normalizedPolicies = sort . nub . concatMap policies
   where
     policies value =
-      case interpretedScopeProtection value of
-        Nothing -> []
-        Just protection ->
-          case scopeProtectionPolicies protection of
-            first :| remaining -> first : remaining
+      maybe [] (NonEmpty.toList . scopeProtectionPolicies)
+        (interpretedScopeProtection value)

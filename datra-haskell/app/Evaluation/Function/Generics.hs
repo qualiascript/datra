@@ -16,6 +16,7 @@ module Evaluation.Function.Generics
 
 import Control.Applicative ((<|>))
 import Control.Monad (foldM, unless, zipWithM)
+import Data.Either (isRight)
 import Data.List (find, nub)
 import DatraLanguage.AST
   ( Expression (..)
@@ -44,7 +45,7 @@ import Evaluation.Scope
   , handoffScopeValue
   , scopeChildEvaluationIdentity
   )
-import Evaluation.Scope.GenericProtection (genericDomainToBodyHandoff, protectGenericExistential)
+import Evaluation.Scope.GenericProtection (genericContinuationHandoff, protectGenericExistential)
 import Evaluation.Scope.Protection (currentScopeLabel, protectWithPoliciesOf)
 
 prepareGenericBinders :: Interpreter -> Expression
@@ -241,34 +242,20 @@ inferGenericArgument evaluate captured resolving generics binder _ evidence prio
   bound <- evaluateGenericBound evaluate
     (scopeChildEvaluationIdentity (fromIntegral (length prior)) captured)
     captured resolving currentBindings selected
-  admissible <- keepSuccessful (`specifyValues` bound) evidence
+  let admissible = filter (isRight . (`specifyValues` bound)) evidence
   case admissible of
     [] -> Left (OverloadError OverloadNoMatch)
     first : remaining -> foldM combineInferenceEvidence first remaining
   where
     name = genericArgumentBinderName binder
-    keepSuccessful operation = go
-      where
-        go [] = Right []
-        go (value : remaining) = do
-          later <- go remaining
-          pure (case operation value of
-            Right _ -> value : later
-            Left _ -> later)
 
     isSubfederation source target =
-      case subfederationValues source target >>= booleanCondition of
-        Right included -> Right included
-        Left _ -> Right False
+      either (const False) id (subfederationValues source target >>= booleanCondition)
 
-    combineInferenceEvidence left right = do
-      leftInRight <- isSubfederation left right
-      rightInLeft <- isSubfederation right left
-      if leftInRight
-        then Right right
-        else if rightInLeft
-          then Right left
-          else eitherValue left right
+    combineInferenceEvidence left right
+      | isSubfederation left right = Right right
+      | isSubfederation right left = Right left
+      | otherwise = eitherValue left right
 
 
 -- | Split a dependent-sum package without letting an optional generic slot
@@ -442,7 +429,7 @@ prepareProtectedDomain
     domainScope = enterScopeWithReceiver
       (scopeChildEvaluationIdentity 0 parent)
       (scopeActivation bodyScope)
-      genericDomainToBodyHandoff
+      genericContinuationHandoff
       parent
     domainActivation = scopeActivation domainScope
     domainLabel = currentScopeLabel domainActivation

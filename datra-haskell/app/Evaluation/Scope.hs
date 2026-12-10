@@ -10,12 +10,10 @@ module Evaluation.Scope
   , scopedDependentDeclarationBranchEvidence
   , scopeDependentDeclarationBranches
   , resolveLocalDeclarationBranch
-  , resolveDeclarationBranchReference
   , resolveDeclarationBranchInGroup
   , resolveStaticDeclarationBranch
   , openedDeclarationProviderAt
   , scopedIdentifierBranches
-  , scopedIdentifierMatchingBranches
   , scopedDependentDeclarationImplementation
   , scopedDependentDeclarationEvaluatedImplementation
   , scopedDependentDeclarationIsDefinition
@@ -36,7 +34,6 @@ module Evaluation.Scope
   , evaluatedDependentDeclarationBinding
   , extendDependentDeclarations
   , extendImportedDependentDeclarations
-  , extendOpenedDependentDeclarations
   , replaceDependentDeclarationLayer
   , rootScope
   , scopeEvaluationIdentity

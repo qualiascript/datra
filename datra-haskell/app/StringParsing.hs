@@ -6,7 +6,6 @@
 module StringParsing
   ( InterpolationParsers (..)
   , LiteralTemplateParsers (..)
-  , interpolationToken
   , standardStringToken
   , stringTemplateToken
   , literalTemplateToken

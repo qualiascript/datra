@@ -3,7 +3,6 @@ module DatraLanguage.Application
   , FallbackDecomposition (..)
   , applicationSelections
   , applicationPhrase
-  , applicationSpine
   , rawApplicationPhrase
   , unresolvedApplicationFrom
   , splitApplicationLine
@@ -62,11 +61,6 @@ applicationSelections value = go [] value
 -- matcher-visible in the raw phrase but is not an application operand.
 applicationPhrase :: Expression -> [Expression]
 applicationPhrase = filter (/= LineBreak) . rawApplicationPhrase
-
-applicationSpine :: Expression -> (Expression, [Expression])
-applicationSpine value = case applicationPhrase value of
-  [] -> (AtlasMap [], [])
-  function : arguments -> (function, arguments)
 
 rawApplicationPhrase :: Expression -> [Expression]
 rawApplicationPhrase (UnresolvedApplication expressions) = expressions

@@ -285,30 +285,24 @@ evalWithDeclarationOwner owner identity scope resolving expressionValue =
     OptionalType operand -> interpretOwnedAt 0 operand >>= optionalValue
     MaybeThen optional branch -> do
       optionalResult <- interpret optional >>= unconsList
-      runProtectedOperation protection [optionalResult] $ \actuals ->
-        case actuals of
-          [actualOptional] ->
-            case justUnderlying actualOptional of
-              Just _ -> do
-                result <- evalInContextualContinuationScopeWith
-                  (childEvaluationIdentity 1 identity)
-                  ContextualIt (Right actualOptional)
-                  scope resolving branch
-                liftMaybeResult result
-              Nothing ->
-                if isNothingValue actualOptional
-                  then Right nothingValue
-                  else Left (FunctionEvaluationFailed
-                  NoApplicableFunctionAlternative)
-          _ -> Right neverValue
+      runProtected1 protection optionalResult $ \actualOptional ->
+        case justUnderlying actualOptional of
+          Just _ -> do
+            result <- evalInContextualContinuationScopeWith
+              (childEvaluationIdentity 1 identity)
+              ContextualIt (Right actualOptional)
+              scope resolving branch
+            liftMaybeResult result
+          Nothing ->
+            if isNothingValue actualOptional
+              then Right nothingValue
+              else Left (FunctionEvaluationFailed
+                NoApplicableFunctionAlternative)
     Conditional condition consequent alternative -> do
       conditionValue <- interpret condition
-      runProtectedOperation protection [conditionValue] $ \actuals ->
-        case actuals of
-          [actualCondition] -> do
-            conditionFlag <- booleanCondition actualCondition
-            interpret (if conditionFlag then consequent else alternative)
-          _ -> Right neverValue
+      runProtected1 protection conditionValue $ \actualCondition -> do
+        conditionFlag <- booleanCondition actualCondition
+        interpret (if conditionFlag then consequent else alternative)
     Addition left right ->
       checkedBinary addValues left right
     Subtraction left right ->
@@ -339,12 +333,10 @@ evalWithDeclarationOwner owner identity scope resolving expressionValue =
         Just collection -> do
           let element = recursiveCollectionElement collection
           elementType <- interpret element
-          runProtectedOperation protection [elementType] $ \actuals ->
-            case actuals of
-              [actualElement] -> pure $ case collection of
-                RecursiveList _ -> listTypeValue actualElement
-                RecursiveStream _ -> streamTypeValue actualElement
-              _ -> Right neverValue
+          runProtected1 protection elementType $ \actualElement ->
+            pure $ case collection of
+              RecursiveList _ -> listTypeValue actualElement
+              RecursiveStream _ -> streamTypeValue actualElement
         Nothing -> recursive
       where
         recursive = do
@@ -439,11 +431,8 @@ evalWithDeclarationOwner owner identity scope resolving expressionValue =
       binary safeOverloadValues defaults supplied
     ScopedExpression operand body -> do
       source <- interpret operand
-      runProtectedOperation protection [source] $ \actuals ->
-        case actuals of
-          [actual] -> enterOpenedScope
-            (childEvaluationIdentity 1 identity) actual body
-          _ -> Right neverValue
+      runProtected1 protection source $ \actual ->
+        enterOpenedScope (childEvaluationIdentity 1 identity) actual body
     MapAccess mapOperand insertionOperand ->
       case lazyRecursivePrefix recursiveDeclaration scope mapOperand of
         Just (captured, prefix) -> do
@@ -458,12 +447,9 @@ evalWithDeclarationOwner owner identity scope resolving expressionValue =
             binary eitherValue present missing
     MapSpecification sourceOperand (DependentArgument name Nothing) -> do
       source <- interpret sourceOperand
-      runProtectedOperation protection [source] $ \actuals ->
-        case actuals of
-          [actualSource] -> do
-            target <- interpretDependentArgumentName name actualSource
-            specifyValues actualSource target
-          _ -> Right neverValue
+      runProtected1 protection source $ \actualSource -> do
+        target <- interpretDependentArgumentName name actualSource
+        specifyValues actualSource target
     MapSpecification sourceOperand targetOperand -> do
       source <- interpretAt 0 sourceOperand
       target <- interpretSignatureWith 1 (seedValue source) targetOperand
@@ -529,39 +515,30 @@ evalWithDeclarationOwner owner identity scope resolving expressionValue =
                 (fst <$> evidence) identifier nameFamily typeAnnotation)
     unary operation operand = do
       value <- interpret operand
-      runProtectedOperation protection [value] $ \actuals ->
-        case actuals of
-          [actual] -> operation actual
-          _ -> Right neverValue
+      runProtected1 protection value operation
     binary = binaryWith interpretAt
     binaryWith evaluate operation left right = do
       leftValue <- evaluate 0 left
       rightValue <- evaluate 1 right
-      runProtectedOperation protection [leftValue, rightValue] $ \actuals ->
-        case actuals of
-          [actualLeft, actualRight] -> operation actualLeft actualRight
-          _ -> Right neverValue
+      runProtected2 protection leftValue rightValue operation
     checkedConcatenation rejection comparison left right = do
       leftValue <- interpretAt 0 left
       rightValue <- interpretAt 1 right
-      runProtectedOperation protection [leftValue, rightValue] $ \actuals ->
-        case actuals of
-          [actualLeft, actualRight] -> do
-            (result, equivalenceView) <-
-              concatenateValuesWithEquivalenceView actualLeft actualRight
-            equivalent <-
-              equalValues
-                equivalenceView
-                (comparison actualLeft actualRight)
-                >>= booleanCondition
-            if equivalent then Left rejection else Right result
-          _ -> Right neverValue
+      runProtected2 protection leftValue rightValue $ \actualLeft actualRight -> do
+        (result, equivalenceView) <-
+          concatenateValuesWithEquivalenceView actualLeft actualRight
+        equivalent <-
+          equalValues
+            equivalenceView
+            (comparison actualLeft actualRight)
+            >>= booleanCondition
+        if equivalent then Left rejection else Right result
     checkedUnary operation operand = do
       value <- interpret operand
       checkedProtectedUnary protection operation value
     checkedBinary operation left right = do
-      leftValue <- interpret left
-      rightValue <- interpret right
+      leftValue <- interpretAt 0 left
+      rightValue <- interpretAt 1 right
       checkedProtectedBinary protection operation leftValue rightValue
     enterOpenedScope openedIdentity actual selectedBody = do
       let activated = enterScope openedIdentity genericContinuationHandoff scope
@@ -576,19 +553,8 @@ evalWithDeclarationOwner owner identity scope resolving expressionValue =
       values <- traverse interpret expressions
       runProtectedOperation protection values $ \actuals ->
         Right (buildAtlasMapFromValues buildMap expressions actuals)
-    binaryComparison predicate left right = do
-      leftValue <- interpretAt 0 left
-      rightValue <- interpretAt 1 right
-      runProtectedOperationWithContract
-        protection
-        genericOperationResultDecision
-        contextuallySpecify
-        [leftValue, rightValue] $ \actuals ->
-          case actuals of
-            [actualLeft, actualRight] -> checkedResult $ do
-              ordering <- compareIntegerLimitValues actualLeft actualRight
-              pure (booleanValue (predicate ordering))
-            _ -> Right (neverValue, Nothing)
+    binaryComparison predicate = checkedBinary $ \actualLeft actualRight ->
+      booleanValue . predicate <$> compareIntegerLimitValues actualLeft actualRight
     liftMaybeResult result = case justUnderlying result of
       Just _ -> pure result
       Nothing ->
@@ -647,10 +613,9 @@ withReferencedDeclarationBranch scope resolving reference consume =
     Just (CallerProvider provider) -> do
       let providerIdentity = scopeChildEvaluationIdentity 0 scope
       value <- evalInScopeWith providerIdentity scope resolving provider
-      runProtectedOperation (scopeActivation scope) [value] $ \actuals -> case actuals of
-        [actual] -> dependentDeclarationsForValue actual
+      runProtected1 (scopeActivation scope) value $ \actual ->
+        dependentDeclarationsForValue actual
           >>= demand . resolveDeclarationBranchInGroup reference
-        _ -> Right neverValue
     _ -> demand (resolveStaticDeclarationBranch reference scope)
   where
     demand = maybe (Left (FunctionEvaluationFailed NoApplicableFunctionAlternative)) consume

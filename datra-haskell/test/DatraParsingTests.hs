@@ -25,7 +25,7 @@ import DatraLanguage.AST
   , literalIdentifierExpression
   , normalizeExpression
   , rewriteChildren
-  , toOperatorExpression
+  , lowerExpression
   )
 import DatraLanguage.Pretty (renderExpression)
 import DatraLanguage.DependentDeclaration
@@ -2727,7 +2727,7 @@ assertAstOutput label source expected = do
                 <> show (canonicalAst actual)
             )
   where
-    canonicalAst = toOperatorExpression . normalizeExpression
+    canonicalAst = lowerExpression . normalizeExpression
 
 assertAstRoundTrip :: String -> String -> IO ()
 assertAstRoundTrip = assertAstRoundTripWithSourceName testSourceName

@@ -33,18 +33,15 @@ evaluateStringTemplate protection interpret parts = do
   let expressions = fmap (\(StringTemplateInterpolation expression) -> expression) parts
   values <- traverse interpret expressions
   runProtectedOperationWithContract protection
-    genericOperationResultDecision contextuallySpecify (NonEmpty.toList values) $ \actuals ->
-      case NonEmpty.nonEmpty (zip (NonEmpty.toList expressions) actuals) of
-        Nothing -> Right (neverValue, Nothing)
-        Just operands -> do
-          evaluated <- traverse (uncurry evaluatePart) operands
-          let (count, segments) = mapAccumL segmentAt 0 evaluated
-              plan = makeEvaluatedStringTemplate segments
-          if count == 0
-            then checkedResult (canonicalTemplateText plan [] >>= asciiStringValue)
-            else do
-              family <- provedStringTemplateValue plan
-              pure (family, Nothing)
+    genericOperationResultDecision contextuallySpecify values $ \actuals -> do
+      evaluated <- traverse (uncurry evaluatePart) (NonEmpty.zip expressions actuals)
+      let (count, segments) = mapAccumL segmentAt 0 evaluated
+          plan = makeEvaluatedStringTemplate segments
+      if count == 0
+        then checkedResult (canonicalTemplateText plan [] >>= asciiStringValue)
+        else do
+          family <- provedStringTemplateValue plan
+          pure (family, Nothing)
   where
     evaluatePart expression value = do
       constant <- constantStringText value

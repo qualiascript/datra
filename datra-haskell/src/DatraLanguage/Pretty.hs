@@ -3,15 +3,14 @@
 -- | Pretty-printing and canonical spelling for Datra syntax.
 module DatraLanguage.Pretty
   ( renderExpression
-  , renderOperatorExpression
+  , renderLoweredExpression
   , renderAsciiStringLiteral
   , renderIdentifierString
   , renderStringTemplate
   ) where
 
 import Data.Char (ord, toUpper)
-import Data.Foldable (toList)
-import Data.List.NonEmpty (NonEmpty (..))
+import Data.List.NonEmpty qualified as NonEmpty
 import DatraLanguage.AST
 import DatraLanguage.AST.CanonicalForm
   ( CanonicalForm (..)
@@ -38,7 +37,6 @@ import DatraLanguage.ConcreteSyntax
   )
 import DatraLanguage.AST.Reserved qualified as Reserved
 import DatraLanguage.Identifier (isIdentifierCharacter, isIdentifierValue)
-import Data.List.NonEmpty qualified as NonEmpty
 import Numeric (showHex)
 import Prettyprinter
   ( Doc
@@ -53,151 +51,164 @@ import Prettyprinter.Render.String (renderString)
 -- operator notation.
 renderExpression :: Expression -> String
 renderExpression =
-  renderOperatorExpression . toOperatorExpression . normalizeExpression
+  renderLoweredExpression . lowerExpression . normalizeExpression
 
-renderOperatorExpression :: OperatorExpression -> String
-renderOperatorExpression =
-  renderString . layoutCompact . prettyOperator
+renderLoweredExpression :: Expression -> String
+renderLoweredExpression =
+  renderString . layoutCompact . prettyExpression
 
-prettyOperator :: OperatorExpression -> Doc annotation
-prettyOperator (NaturalValue value) = pretty value
-prettyOperator EllipsisValue = pretty ellipsisSymbol
-prettyOperator SkipValue = pretty skipSourceSymbol
-prettyOperator (AsciiStringValue value) =
+prettyExpression :: Expression -> Doc annotation
+prettyExpression (EllipsisNatural value) = pretty value
+prettyExpression EllipsisLiteral = pretty ellipsisSymbol
+prettyExpression Skip = pretty skipSourceSymbol
+prettyExpression (AsciiStringLiteral value) =
   pretty (renderStandardStringLiteral value)
-prettyOperator NothingValue =
+prettyExpression NothingLiteral =
   pretty (Reserved.reservedSymbolIdentifierString Reserved.NothingSymbol)
-prettyOperator (StringTemplateValue parts) =
-  pretty (renderOperatorStringTemplate (NonEmpty.toList parts))
-prettyOperator (IdentifierExpressionValue operand) =
-  prettyFormFor IdentifierExpressionOperator [prettyOperator operand]
-prettyOperator EmptyMap = pretty
+prettyExpression (StringTemplate parts) =
+  pretty (renderExpressionStringTemplate (NonEmpty.toList parts))
+prettyExpression (IdentifierExpression operand) =
+  prettyFormFor IdentifierExpressionOperator [prettyExpression operand]
+prettyExpression (AtlasMap []) = pretty
   (delimiterText OpenParenthesis <> delimiterText CloseParenthesis)
-prettyOperator (Sequential (expressionValue :| [])) =
-  prettyOperator expressionValue
-prettyOperator (Sequential expressions) =
-  prettyFormFor SequentialOperator (map prettyOperator (toList expressions))
-prettyOperator (ArgumentativeMapValue expressions) =
-  prettyCanonicalForm ArgumentativeMapForm (map prettyOperator expressions)
-prettyOperator (Expansion left right) =
+prettyExpression (AtlasMap expressions) =
+  prettyExpression (lowerExpression (AtlasMap expressions))
+prettyExpression (MapSequence []) = pretty
+  (delimiterText OpenParenthesis <> delimiterText CloseParenthesis)
+prettyExpression (MapSequence [expressionValue]) =
+  prettyExpression expressionValue
+prettyExpression (MapSequence expressions) =
+  prettyFormFor SequentialOperator (map prettyExpression expressions)
+prettyExpression (ArgumentativeMap expressions) =
+  prettyCanonicalForm ArgumentativeMapForm (map prettyExpression expressions)
+prettyExpression (SyntaxBoundary inner) = prettyExpression inner
+prettyExpression (UnresolvedApplication expressions) =
+  prettyExpression (lowerExpression (UnresolvedApplication expressions))
+prettyExpression (MapExpansion left right) =
   prettyBinary ExpansionOperator left right
-prettyOperator (Range lowerBound upperBound) =
+prettyExpression (SuperEllipsisRange lowerBound upperBound) =
   prettyBinary RangeOperator lowerBound upperBound
-prettyOperator (RangePlus lowerBound) =
+prettyExpression (SuperEllipsisRangePlus lowerBound) =
   prettyUnary RangePlusOperator lowerBound
-prettyOperator (RangeMinus upperBound) =
+prettyExpression (SuperEllipsisRangeMinus upperBound) =
   prettyUnary RangeMinusOperator upperBound
-prettyOperator AnyTypeValue = reservedSymbolDoc Reserved.AnyTypeSymbol
-prettyOperator NaturalTypeValue = reservedSymbolDoc Reserved.NaturalTypeSymbol
-prettyOperator IntegerTypeValue = reservedSymbolDoc Reserved.IntegerTypeSymbol
-prettyOperator (BooleanValue False) =
+prettyExpression AnyType = reservedSymbolDoc Reserved.AnyTypeSymbol
+prettyExpression NaturalType = reservedSymbolDoc Reserved.NaturalTypeSymbol
+prettyExpression IntegerType = reservedSymbolDoc Reserved.IntegerTypeSymbol
+prettyExpression (BooleanLiteral False) =
   pretty (Reserved.reservedSymbolIdentifierString Reserved.FalseSymbol)
-prettyOperator (BooleanValue True) =
+prettyExpression (BooleanLiteral True) =
   pretty (Reserved.reservedSymbolIdentifierString Reserved.TrueSymbol)
-prettyOperator BooleanTypeValue = reservedSymbolDoc Reserved.BooleanTypeSymbol
-prettyOperator (EitherValue left right) =
+prettyExpression BooleanType = reservedSymbolDoc Reserved.BooleanTypeSymbol
+prettyExpression (EitherType left right) =
   prettyBinary EitherOperator left right
-prettyOperator (OptionalValue operand) =
+prettyExpression (OptionalType operand) =
   prettyUnary OptionalOperator operand
-prettyOperator (MaybeThenValue optional branch) =
+prettyExpression (MaybeThen optional branch) =
   prettyForm (operatorCanonicalSymbol MaybeThenOperator)
-    [prettyOperator optional, prettyOperator branch]
-prettyOperator (ConditionalValue condition consequent alternative) =
+    [prettyExpression optional, prettyExpression branch]
+prettyExpression (Conditional condition consequent alternative) =
   prettyForm
     (Reserved.reservedSymbolIdentifierString Reserved.IfSymbol)
-    [ prettyOperator condition
-    , prettyOperator consequent
-    , prettyOperator alternative
+    [ prettyExpression condition
+    , prettyExpression consequent
+    , prettyExpression alternative
     ]
-prettyOperator (Add left right) =
+prettyExpression (Addition left right) =
   prettyBinary AdditionOperator left right
-prettyOperator (Subtract left right) =
+prettyExpression (Subtraction left right) =
   prettyBinary SubtractionOperator left right
-prettyOperator (Positive operand) =
+prettyExpression (Plus operand) =
   prettyUnary AdditionOperator operand
-prettyOperator (Negate operand) =
+prettyExpression (Minus operand) =
   prettyUnary MinusOperator operand
-prettyOperator (Less left right) =
+prettyExpression (LessThan left right) =
   prettyBinary LessThanOperator left right
-prettyOperator (LessOrEqual left right) =
+prettyExpression (LessThanOrEqual left right) =
   prettyBinary LessThanOrEqualOperator left right
-prettyOperator (Greater left right) =
+prettyExpression (GreaterThan left right) =
   prettyBinary GreaterThanOperator left right
-prettyOperator (GreaterOrEqual left right) =
+prettyExpression (GreaterThanOrEqual left right) =
   prettyBinary GreaterThanOrEqualOperator left right
-prettyOperator (Equal left right) =
+prettyExpression (Equality left right) =
   prettyBinary EqualityOperator left right
-prettyOperator (NotEqual left right) =
+prettyExpression (Inequality left right) =
   prettyBinary InequalityOperator left right
-prettyOperator (CoalizationValue operand) =
+prettyExpression (Coalization operand) =
   prettyUnary CoalizationOperator operand
-prettyOperator (FunValue operand) =
-  prettyCanonicalForm FunctionForm [prettyOperator operand]
-prettyOperator (GenericIntroductionValue introduction) =
+prettyExpression (Fun operand) =
+  prettyCanonicalForm FunctionForm [prettyExpression operand]
+prettyExpression (GenericIntroductionExpression introduction) =
   prettyCanonicalForm GenericIntroductionForm
     (pretty (genericPolaritySymbol
       (genericArgumentPolarity introduction))
       : prettyGenericArgument introduction)
-prettyOperator (FunctionTypeValue input output) =
+prettyExpression (FunctionTypeExpression input output) =
   prettyBinary FunctionTypeOperator input output
-prettyOperator (FunctionApplicationValue function input) = prettyBinary ApplicationOperator function input
-prettyOperator (DeclarationValue declaration) =
+prettyExpression (FunctionApplication function input) = prettyBinary ApplicationOperator function input
+prettyExpression (DeclarationExpression declaration) =
   prettyDeclaration declaration
-prettyOperator (DeclarationBranchValue reference) =
+prettyExpression (DeclarationBranchExpression reference) =
   qualifyBranch reference
     (prettyCanonicalForm DeclarationBranchForm (prettyBranchReference reference))
-prettyOperator (DeclarationBranchApplicationValue reference captures) =
+prettyExpression (DeclarationBranchApplication reference captures) =
   qualifyBranch reference (prettyCanonicalForm DeclarationBranchApplicationForm
-    (prettyBranchReference reference <> map prettyOperator captures))
-prettyOperator (IdentifierReferenceValue (SimpleIdentifierString name)) =
+    (prettyBranchReference reference <> map prettyExpression captures))
+prettyExpression (IdentifierReference (SimpleIdentifierString name)) =
   prettyCanonicalForm IdentifierReferenceForm
     [pretty (renderAsciiStringLiteral name)]
-prettyOperator LineBreakValue = prettyCanonicalForm LineBreakForm []
-prettyOperator (UnresolvedSyntaxValue literal) =
+prettyExpression LineBreak = prettyCanonicalForm LineBreakForm []
+prettyExpression (UnresolvedSyntaxLiteral literal) =
   prettyCanonicalForm UnresolvedSyntaxForm
     [pretty (renderAsciiStringLiteral literal)]
-prettyOperator (LookupValue operand) =
+prettyExpression (Lookup operand) =
   prettyUnary LookupOperator operand
-prettyOperator (Multiply left right) =
+prettyExpression (Multiplication left right) =
   prettyBinary MultiplicationOperator left right
-prettyOperator (Power left right) =
+prettyExpression (Exponentiation left right) =
   prettyBinary ExponentiationOperator left right
-prettyOperator (Concatenate left right) =
+prettyExpression (MapConcatenation left right) =
   prettyBinary ConcatenationOperator left right
-prettyOperator (ScopedExpressionValue source body) =
+prettyExpression (ScopedExpression source body) =
   prettyForm (operatorCanonicalSymbol ScopeAccessOperator)
-    [prettyOperator source, prettyOperator body]
-prettyOperator (ProviderQualifiedValue source body) =
+    [prettyExpression source, prettyExpression body]
+prettyExpression (ProviderQualifiedExpression source body) =
   prettyBinary DeclarationProviderOperator source body
-prettyOperator (Access left right) =
+prettyExpression (MapAccess left right) =
   prettyBinary AccessOperator left right
-prettyOperator
-    (Specify given (DependentArgumentValue name typeAnnotation)) =
+prettyExpression
+    (MapSpecification given (DependentArgument name typeAnnotation)) =
   prettyForm
     (operatorCanonicalSymbol AssignmentOperator)
     (prettyDependentArgumentName name :
-      maybe [] ((: []) . prettyOperator) typeAnnotation
-        <> [prettyOperator given])
-prettyOperator (Specify left right) =
+      maybe [] ((: []) . prettyExpression) typeAnnotation
+        <> [prettyExpression given])
+prettyExpression (MapSpecification left right) =
   prettyBinary SpecificationOperator left right
-prettyOperator (OverloadValue left right) =
+prettyExpression (ReverseMapSpecification target source) =
+  prettyExpression (MapSpecification source target)
+prettyExpression (Overload left right) =
   prettyBinary OverloadOperator left right
-prettyOperator (SafeOverloadValue left right) =
+prettyExpression (ReverseOverload supplied defaults) =
+  prettyBinary OverloadOperator defaults supplied
+prettyExpression (SafeOverload left right) =
   prettyBinary SafeOverloadOperator left right
-prettyOperator (DependentArgumentValue name (Just typeAnnotation)) =
+prettyExpression (ReverseSafeOverload supplied defaults) =
+  prettyBinary SafeOverloadOperator defaults supplied
+prettyExpression (DependentArgument name (Just typeAnnotation)) =
   prettyForm
     (operatorCanonicalSymbol DependentArgumentTypeOperator)
-    [prettyDependentArgumentName name, prettyOperator typeAnnotation]
-prettyOperator (DependentArgumentValue name Nothing) =
+    [prettyDependentArgumentName name, prettyExpression typeAnnotation]
+prettyExpression (DependentArgument name Nothing) =
   prettyDependentArgumentName name
 
 prettyDependentArgumentName
-  :: IdentifierExpression OperatorExpression
+  :: IdentifierExpression Expression
   -> Doc annotation
-prettyDependentArgumentName = prettyOperator . identifierHeadValue
+prettyDependentArgumentName = prettyExpression . identifierExpressionExpression
 
 prettyDeclaration
-  :: DependentDeclaration OperatorExpression OperatorExpression
+  :: DependentDeclaration Expression Expression
   -> Doc annotation
 prettyDeclaration declaration =
   case dependentDeclarationModifierApplications declaration of
@@ -211,51 +222,47 @@ prettyDeclaration declaration =
       implementation = dependentDeclarationImplementation declaration
       base = prettyForm
         (operatorCanonicalSymbol AssignmentOperator)
-        [ prettyOperator (identifierHeadValue
+        [ prettyExpression (identifierExpressionExpression
             (dependentDeclarationHead declaration))
-        , prettyOperator implementation
+        , prettyExpression implementation
         ]
       modifierRoleTag :: DeclarationModifier -> String
       modifierRoleTag DeclarationLet = declarationModifierFormName BlockWideModifierForm
       modifierRoleTag DeclarationDef = declarationModifierFormName ProtectedModifierForm
       modifierRoleTag DeclarationRule = declarationModifierFormName TransparentModifierForm
 
-prettyBranchReference :: DeclarationBranchReference OperatorExpression -> [Doc annotation]
+prettyBranchReference :: DeclarationBranchReference Expression -> [Doc annotation]
 prettyBranchReference reference =
-  [ prettyOperator (identifierHeadValue (declarationReferenceHead reference))
+  [ prettyExpression (identifierExpressionExpression (declarationReferenceHead reference))
   , pretty (declarationReferenceBranch reference)
   ]
 
 qualifyBranch
-  :: DeclarationBranchReference OperatorExpression
+  :: DeclarationBranchReference Expression
   -> Doc annotation
   -> Doc annotation
 qualifyBranch reference branch =
   case declarationReferenceProvider reference of
     Nothing -> branch
     Just (CallerProvider provider) -> prettyFormFor DeclarationProviderOperator
-      [prettyOperator provider, branch]
+      [prettyExpression provider, branch]
     Just (EnclosingProvider depth) -> prettyFormFor DeclarationProviderOperator
       [branch, pretty depth]
 
-identifierHeadValue :: IdentifierExpression OperatorExpression -> OperatorExpression
-identifierHeadValue headValue = case headValue of
-  IdentifierExpressionBody body -> IdentifierExpressionValue body
-
 prettyUnary
   :: Operator
-  -> OperatorExpression
+  -> Expression
   -> Doc annotation
 prettyUnary operator operand =
-  prettyFormFor operator [prettyOperator operand]
+  prettyFormFor operator [prettyExpression operand]
 
 prettyBinary
   :: Operator
-  -> OperatorExpression
-  -> OperatorExpression
+  -> Expression
+  -> Expression
   -> Doc annotation
 prettyBinary operator left right =
-  prettyFormFor operator [prettyOperator left, prettyOperator right]
+  prettyFormFor operator [prettyExpression left, prettyExpression right]
 
 prettyFormFor :: Operator -> [Doc annotation] -> Doc annotation
 prettyFormFor operator = prettyForm (operatorCanonicalSymbol operator)
@@ -271,19 +278,19 @@ prettyForm headName operands =
   parens (hsep (pretty headName : operands))
 
 prettyGenericArgument
-  :: GenericArgument OperatorExpression
+  :: GenericArgument Expression
   -> [Doc annotation]
 prettyGenericArgument argument =
-  [ prettyOperator name
-  , prettyOperator (genericArgumentBound argument)
+  [ prettyExpression name
+  , prettyExpression (genericArgumentBound argument)
   ]
   where
     reference = case genericArgumentName argument of
-      IdentifierExpressionBody (AsciiStringValue literalName) ->
-        IdentifierReferenceValue (SimpleIdentifierString literalName)
-      IdentifierExpressionBody body -> IdentifierExpressionValue body
+      IdentifierExpressionBody (AsciiStringLiteral literalName) ->
+        IdentifierReference (SimpleIdentifierString literalName)
+      IdentifierExpressionBody body -> IdentifierExpression body
     name
-      | genericArgumentOptional argument = OptionalValue reference
+      | genericArgumentOptional argument = OptionalType reference
       | otherwise = reference
 
 genericPolaritySymbol :: GenericPolarity -> String
@@ -342,14 +349,14 @@ renderStringLiteralContents = foldr escape ""
     isKeyboardCharacter character =
       0x20 <= ord character && ord character <= 0x7e
 
-renderOperatorStringTemplate
-  :: [StringTemplateInterpolation OperatorExpression]
+renderExpressionStringTemplate
+  :: [StringTemplateInterpolation Expression]
   -> String
-renderOperatorStringTemplate =
+renderExpressionStringTemplate =
   renderStringTemplate
-    renderOperatorExpression
-    operatorStringLiteral
-    compactOperatorStringInterpolation
+    renderLoweredExpression
+    expressionStringLiteral
+    compactExpressionStringInterpolation
 
 renderStringTemplate
   :: (expression -> String)
@@ -384,22 +391,22 @@ renderStringTemplate renderExpressionValue literalInterpolation
     compactInterpolationBoundary (character : _) =
       not (isIdentifierCharacter character)
 
-operatorStringLiteral :: OperatorExpression -> Maybe String
-operatorStringLiteral (AsciiStringValue value) = Just value
-operatorStringLiteral _ = Nothing
+expressionStringLiteral :: Expression -> Maybe String
+expressionStringLiteral (AsciiStringLiteral value) = Just value
+expressionStringLiteral _ = Nothing
 
-compactOperatorStringInterpolation
-  :: OperatorExpression
+compactExpressionStringInterpolation
+  :: Expression
   -> Maybe String
-compactOperatorStringInterpolation expressionValue =
+compactExpressionStringInterpolation expressionValue =
   case expressionValue of
-    NothingValue -> reserved Reserved.NothingSymbol
-    AnyTypeValue -> reserved Reserved.AnyTypeSymbol
-    NaturalTypeValue -> reserved Reserved.NaturalTypeSymbol
-    IntegerTypeValue -> reserved Reserved.IntegerTypeSymbol
-    BooleanValue False -> reserved Reserved.FalseSymbol
-    BooleanValue True -> reserved Reserved.TrueSymbol
-    BooleanTypeValue -> reserved Reserved.BooleanTypeSymbol
+    NothingLiteral -> reserved Reserved.NothingSymbol
+    AnyType -> reserved Reserved.AnyTypeSymbol
+    NaturalType -> reserved Reserved.NaturalTypeSymbol
+    IntegerType -> reserved Reserved.IntegerTypeSymbol
+    BooleanLiteral False -> reserved Reserved.FalseSymbol
+    BooleanLiteral True -> reserved Reserved.TrueSymbol
+    BooleanType -> reserved Reserved.BooleanTypeSymbol
     _ -> Nothing
   where
     reserved = Just . Reserved.reservedSymbolIdentifierString

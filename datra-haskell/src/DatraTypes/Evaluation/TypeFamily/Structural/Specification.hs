@@ -166,7 +166,7 @@ simpleIdentifierStringFromSemantics :: ValueSemantics -> Maybe String
 simpleIdentifierStringFromSemantics semantics =
   case semantics of
     DependentArgumentTypeSemantics
-        (SimpleIdentifierDependency identifierString) _ _ _ ->
+        (SimpleIdentifierDependency identifierString) _ _ ->
           Just identifierString
     AssignmentSemantics identifierString _ _ -> Just identifierString
     SpecificationSemantics source target -> do
@@ -348,6 +348,5 @@ originalSpecificationSourceSemantics value =
       DependentArgumentTypeSemantics
         (SimpleIdentifierDependency identifierString)
         givenValueSemantics
-        True
         True
     semantics -> semantics

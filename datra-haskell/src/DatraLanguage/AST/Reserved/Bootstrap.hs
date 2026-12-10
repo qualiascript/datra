@@ -28,7 +28,6 @@ reservedSymbolReplacements = mapMaybe replacement reservedSymbols
   where
     replacement AnyTypeSymbol = Just (AnyTypeSymbol, AnyType)
     replacement BooleanTypeSymbol = Just (BooleanTypeSymbol, BooleanType)
-    replacement StringTypeSymbol = Nothing
     replacement IntegerTypeSymbol = Just (IntegerTypeSymbol, IntegerType)
     replacement NaturalTypeSymbol = Just (NaturalTypeSymbol, NaturalType)
     replacement FalseSymbol = Just (FalseSymbol, BooleanLiteral False)

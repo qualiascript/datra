@@ -459,7 +459,6 @@ data EvaluatedAtlasMapFederationMember
   | EvaluatedValuedNaturalRangeMember Natural
   | EvaluatedIntegerRangeMember IntegerRange.IntegerSubrangeDescription
   | EvaluatedValuedIntegerRangeMember Integer
-  | EvaluatedAsciiStringMember String
   | EvaluatedStringTemplateMember [InterpretedValue]
   | EvaluatedEitherMember
       DatraBoolean
@@ -1353,7 +1352,7 @@ interpretedSimpleIdentifierName value =
     semanticName semantics = case semantics of
       AssignmentSemantics name _ _ -> Just name
       DependentArgumentTypeSemantics
-          (SimpleIdentifierDependency name) _ _ _ -> Just name
+          (SimpleIdentifierDependency name) _ _ -> Just name
       _ -> Nothing
 
 namedMapView

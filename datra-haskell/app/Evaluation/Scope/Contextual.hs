@@ -2,8 +2,6 @@
 module Evaluation.Scope.Contextual
   ( extendContextualScope
   , extendConstantContextualScope
-  , contextualLayerRole
-  , isContextualLayer
   , isolateContextualScope
   ) where
 

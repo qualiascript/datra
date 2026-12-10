@@ -2,7 +2,6 @@
 -- identifier-family interpretation.
 module DatraLanguage.IdentifierExpression
   ( SimpleIdentifierString (..)
-  , SymbolLiteral (..)
   , IdentifierExpression (..)
   , traverseIdentifierExpression
   , mapIdentifierExpression
@@ -12,11 +11,6 @@ import Data.Functor.Identity (Identity (..))
 
 newtype SimpleIdentifierString = SimpleIdentifierString
   { simpleIdentifierStringText :: String
-  }
-  deriving (Eq, Ord, Show)
-
-newtype SymbolLiteral = SymbolLiteral
-  { symbolLiteralText :: String
   }
   deriving (Eq, Ord, Show)
 

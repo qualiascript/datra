@@ -38,7 +38,6 @@ data ModuleInputFailure
 
 data CandidateRejectionReason
   = TypedHoleMismatch
-  | GenericBoundMismatch
   | RequiredChildExhausted
   deriving (Eq, Ord, Show)
 

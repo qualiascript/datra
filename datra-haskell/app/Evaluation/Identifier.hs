@@ -9,7 +9,7 @@ import DatraLanguage.ContextualDeclaration
   ( ContextualRole (ContextualIt), contextualSurfaceName, isContextualAccessOf )
 import DatraTypes
 import DatraTypes.Evaluation (Interpreter)
-import Evaluation.Scope.Protection (runProtectedOperation)
+import Evaluation.Scope.Protection (runProtected1)
 
 -- | A structural identity is available when all free reads are of the
 -- supplied witness. The second result records whether there is such a read.
@@ -62,8 +62,5 @@ interpretSimpleDependentArgument
   -> InterpretedValue
   -> Either InterpretingError InterpretedValue
 interpretSimpleDependentArgument protection identifierString typeAnnotation =
-  runProtectedOperation protection [typeAnnotation] $ \actuals ->
-    case actuals of
-      [actualAnnotation] -> Right
-        (simpleIdentifierTypeValue identifierString actualAnnotation)
-      _ -> Right neverValue
+  runProtected1 protection typeAnnotation $ \actualAnnotation ->
+    Right (simpleIdentifierTypeValue identifierString actualAnnotation)

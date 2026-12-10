@@ -3,7 +3,6 @@
 module Evaluation.Expression.Block
   ( ResolvedExpressionBlock (..)
   , constructExpressionBlock
-  , replayClosedBlockScope
   , resolveExpressionBlock
   , executeExpressionBlockAt
   ) where

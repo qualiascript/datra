@@ -130,7 +130,6 @@ import Evaluation.Scope.Frame
   , tieFrameDeclarations
   )
 import Parsing (parseDatraRawLocatedWithSourceName)
-import StringInterpolation (declarationBranchApplication)
 import SyntaxRewriting (SyntaxEvaluator (..), rewriteStandaloneSyntax)
 import SyntaxRewriting.Types
   ( candidateContinuationScope

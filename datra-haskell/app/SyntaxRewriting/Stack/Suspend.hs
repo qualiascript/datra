@@ -3,7 +3,6 @@ module SyntaxRewriting.Stack.Suspend
   , declarationSatisfiesDemand
   , subtreeDemands
   , subtreeMatchesWake
-  , frameMatchesWake
   , suspendedSlotDeclaration
   , rebaseSingleFrame
   , unzipSuspendedSubtree

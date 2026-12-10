@@ -25,7 +25,6 @@ reservedWordText ElseWord = "else"
 data ReservedSymbol
   = AnyTypeSymbol
   | BooleanTypeSymbol
-  | StringTypeSymbol
   | IntegerTypeSymbol
   | NaturalTypeSymbol
   | IfSymbol
@@ -43,7 +42,6 @@ reservedSymbols
 reservedSymbolIdentifierString :: ReservedSymbol -> String
 reservedSymbolIdentifierString AnyTypeSymbol = "Any"
 reservedSymbolIdentifierString BooleanTypeSymbol = "Bool"
-reservedSymbolIdentifierString StringTypeSymbol = "Str"
 reservedSymbolIdentifierString IntegerTypeSymbol = "Int"
 reservedSymbolIdentifierString NaturalTypeSymbol = "Nat"
 reservedSymbolIdentifierString IfSymbol = "if"

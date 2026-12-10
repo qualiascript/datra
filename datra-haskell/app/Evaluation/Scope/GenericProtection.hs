@@ -5,7 +5,6 @@ module Evaluation.Scope.GenericProtection
   ( protectGenericExistential
   , genericOperationResultDecision
   , genericContinuationHandoff
-  , genericDomainToBodyHandoff
   , genericFunctionReturnHandoff
   ) where
 
@@ -31,12 +30,6 @@ genericContinuationHandoff
   :: ScopeProtectionPolicy
   -> ScopeHandoffDecision
 genericContinuationHandoff GenericExistentialProtection =
-  TransferScopeProtection
-
-genericDomainToBodyHandoff
-  :: ScopeProtectionPolicy
-  -> ScopeHandoffDecision
-genericDomainToBodyHandoff GenericExistentialProtection =
   TransferScopeProtection
 
 genericFunctionReturnHandoff

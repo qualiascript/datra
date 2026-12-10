@@ -70,7 +70,7 @@ import Evaluation.Scope.Contextual (extendContextualScope)
 import Evaluation.Scope.GenericProtection (genericOperationResultDecision)
 import Evaluation.Scope.Lookup (selectClosureDeclaration, selectForwardedDeclarationSyntax)
 import Evaluation.Scope.Protection
-  ( runProtectedOperation, runProtectedOperationWithContract )
+  ( runProtected2WithContract, runProtectedOperation )
 import Numeric.Natural (Natural)
 import StringInterpolation (declarationNameSegment)
 import StringInterpolation.Exact (matchesExactSkeleton)
@@ -163,13 +163,11 @@ applyDeclarationValue
   -> InterpretedValue
   -> Either InterpretingError InterpretedValue
 applyDeclarationValue identity scope callable supplied =
-  runProtectedOperationWithContract
+  runProtected2WithContract
     protection genericOperationResultDecision contextuallySpecify
-    [implementation, supplied] $ \actuals -> case actuals of
-      [actualCallable, actualSupplied] -> do
-        input <- functionArgumentValue actualSupplied
-        applyFunction identity protection actualCallable input
-      _ -> Right (neverValue, Nothing)
+    implementation supplied $ \actualCallable actualSupplied -> do
+      input <- functionArgumentValue actualSupplied
+      applyFunction identity protection actualCallable input
   where
     protection = scopeActivation scope
     implementation = case dependentDeclarationBranchApplication callable of

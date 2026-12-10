@@ -1,18 +1,12 @@
 module SyntaxRewriting.Stack.Container
   ( rootScopeOf
-  , singleFrameScope
   , frameTrapsContinuation
-  , readyPublications
-  , slotReadyPublications
   , collectSlotEffects
-  , collectSlotPublications
   , slotHasPublication
   , sequenceTodo
-  , isGroupedEntry
   , containerChildrenWithRules
   , containerSlotScope
   , tieContainerSlots
-  , SlotTraversalState
   , advanceSlotState
   , containerSlotCursorsSplit
   , containerSlotCursors

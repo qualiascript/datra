@@ -1,8 +1,6 @@
 module SyntaxRewriting.Diagnostics
   ( candidateRejectionAt
-  , CandidateRejectionReport (..)
   , reportCandidateRejections
-  , flattenCandidateRejections
   ) where
 
 import DatraLanguage.Diagnostics

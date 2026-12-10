@@ -4,7 +4,7 @@ module Evaluation.Function
   , createFunctionWithEvaluatedTypes
   , seedCallableValue
   , evaluateFunctionType
-  , PreparedFunctionSignature (..)
+  , PreparedFunctionSignature
   , prepareFunctionSignature
   ) where
 
@@ -53,7 +53,7 @@ import Evaluation.Scope.Contextual (extendConstantContextualScope)
 import Evaluation.Scope.Frame (installUncheckedDeclarationScope)
 import Evaluation.Scope.GenericProtection (genericContinuationHandoff, genericFunctionReturnHandoff)
 import Evaluation.Scope.Protection
-  ( authorizeProtectedValue, protectWithPoliciesOf, runProtectedOperation
+  ( authorizeProtectedValue, protectWithPoliciesOf, runProtected2
   , valueIsScopeProtected
   )
 
@@ -125,12 +125,10 @@ evaluateFunctionType protection written signature attachBlock = do
       prepare argument = do
         (prepared, bindings) <- overloadArgumentSchemaComplete schema argument
         pure (PreparedFunctionArgument argument prepared bindings Nothing)
-  runProtectedOperation protection [input, output] $ \actuals ->
-    case actuals of
-      [actualInput, actualOutput] -> pure (makeFunctionValue
-        (EvaluatedFunction actualInput actualOutput Nothing Nothing []
-          signatureSource (Just prepare) Nothing True Nothing attachBlock))
-      _ -> Right neverValue
+  runProtected2 protection input output $ \actualInput actualOutput ->
+    pure (makeFunctionValue
+      (EvaluatedFunction actualInput actualOutput Nothing Nothing []
+        signatureSource (Just prepare) Nothing True Nothing attachBlock))
 
 createFunctionWithEvaluatedTypes
   :: ScopedInterpreter

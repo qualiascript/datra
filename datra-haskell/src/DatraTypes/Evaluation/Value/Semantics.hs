@@ -147,7 +147,6 @@ data ValueSemantics
       IdentifierDependency
       ValueSemantics
       Bool
-      Bool
   | AssignmentSemantics
       { assignmentIdentifierString :: String
       , assignmentTypeAnnotation :: ValueSemantics
@@ -318,7 +317,7 @@ canonicalResult semantics =
     TemplateSemantics source ->
       CanonicalTemplate (recur source)
     DependentSumSemantics -> CanonicalDependentSum
-    DependentArgumentTypeSemantics dependency underlying isTotal _ ->
+    DependentArgumentTypeSemantics dependency underlying isTotal ->
       let underlyingResult = recur underlying
       in case dependency of
         SimpleIdentifierDependency identifierString
@@ -384,8 +383,7 @@ optionalAssignment source (CanonicalEither present missing) =
             (CanonicalAssignment
               identifierString
               typeAnnotation
-              (optionalAssignmentValue
-                identifierString typeAnnotation source))
+              (optionalAssignmentValue identifierString source))
             missing)
     CanonicalAssignment identifierString typeAnnotation _
       | canonicalResultsProveEqual typeAnnotation missing ->
@@ -393,8 +391,7 @@ optionalAssignment source (CanonicalEither present missing) =
             (CanonicalAssignment
               identifierString
               typeAnnotation
-              (optionalAssignmentValue
-                identifierString typeAnnotation source))
+              (optionalAssignmentValue identifierString source))
             missing)
     _ -> Nothing
 optionalAssignment _ _ = Nothing
@@ -403,8 +400,7 @@ optionalAssignmentValue
   :: String
   -> CanonicalResult
   -> CanonicalResult
-  -> CanonicalResult
-optionalAssignmentValue identifierString _typeAnnotation source =
+optionalAssignmentValue identifierString source =
   case source of
     CanonicalAssignment sourceString _ givenValue
       | sourceString == identifierString -> givenValue
