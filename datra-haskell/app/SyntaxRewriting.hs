@@ -62,7 +62,6 @@ import Evaluation.Scope
   , scopedDependentDeclarationBranchDeclaration
   , scopedDependentDeclarationBranchProvider
   , scopedDependentDeclarationBranchValue
-  , scopedDependentDeclarationFamilyScope
   , scopedDependentDeclarationValue
   )
 import Evaluation.Scope.DependentDeclarations
@@ -318,7 +317,7 @@ runStructuralCandidates evaluate sourceSpan environment source =
             observeSyntaxExpression evaluate selectedEnvironment expressionValue
           ObserveCaptureTarget branch slot target ->
             let liveBranch = resolveLocalDeclarationBranch selectedEnvironment branch
-            in observeSyntaxTarget evaluate selectedEnvironment
+            in observeSyntaxTarget evaluate
               (scopedDependentDeclarationBranchDeclaration liveBranch)
               (captureSlotOrdinal slot) target
           ObserveSelectedBranch selected ->
@@ -462,8 +461,7 @@ admitRewrittenDeclarations evaluate environment effects =
     publications = [publication | DeclarationPublished publication <- effects]
 
     evaluateTarget declaration index expression =
-      let captured = scopedDependentDeclarationFamilyScope declaration
-          result = observeSyntaxTarget evaluate captured declaration index expression
+      let result = observeSyntaxTarget evaluate declaration index expression
       in case result of
           Left (UnknownIdentifier name) ->
             case nub (precedingCauses (scopedDeclarationOccurrence declaration) name) of
@@ -491,8 +489,7 @@ admitRewrittenDeclarations evaluate environment effects =
       where
         liveBranch = resolveLocalDeclarationBranch environment branch
         owner = scopedDependentDeclarationBranchDeclaration liveBranch
-        captured = scopedDependentDeclarationFamilyScope owner
-        isDeclarationType index expression = case observeSyntaxTarget evaluate captured owner index expression of
+        isDeclarationType index expression = case observeSyntaxTarget evaluate owner index expression of
           Right value ->
             interpretedDatraType value == interpretedDatraType declarationExpressionTypeValue
           Left _ -> False

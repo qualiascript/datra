@@ -79,10 +79,10 @@ import StringInterpolation.Exact (matchesExactSkeleton)
 
 data SyntaxEvaluator = SyntaxEvaluator
   { observeSyntaxExpression :: Scope -> Interpreter
-  -- The current continuation and the owning declaration (whose lexical schema
-  -- scope and provisional seed govern capture-target evaluation).
+  -- The owning declaration (whose lexical schema scope and provisional seed
+  -- govern capture-target evaluation).
   , observeSyntaxTarget
-      :: Scope -> ScopedDependentDeclaration -> Natural -> Interpreter
+      :: ScopedDependentDeclaration -> Natural -> Interpreter
   , invokeSyntaxBranch
       :: Scope
       -> ScopedDependentDeclarationBranch
@@ -628,18 +628,11 @@ attachCanonicalWitness
   -> Either InterpretingError InterpretedValue
 attachCanonicalWitness evaluate resolving scoped admitted witness payload
   | not (scopedDependentDeclarationIsCanonicalValue scoped) = Right payload
-  | [_] <- scopedIdentifierBranches scoped
-  , null (preparedDeclarationCaptures (sourceWitnessBranch witness))
-  , null (sourceWitnessValues witness) = do
-      name <- projectDeclarationSourceName witness
-      let canonicalWitness = DeclarationCanonicalWitness
-            (scopedDeclarationOccurrence scoped)
-            witness
-            (SimpleIdentifierString name)
-      pure (withCanonicalValueWitness canonicalWitness payload)
   | otherwise = do
-      canonical <- requireDeclarationCanonicalEvidence evaluate resolving scoped admitted
-      name <- canonicalProjectName canonical witness
+      case (scopedIdentifierBranches scoped, preparedDeclarationCaptures (sourceWitnessBranch witness), sourceWitnessValues witness) of
+        ([_], [], []) -> pure ()
+        _ -> () <$ requireDeclarationCanonicalEvidence evaluate resolving scoped admitted
+      name <- projectDeclarationSourceName witness
       let canonicalWitness = DeclarationCanonicalWitness
             (scopedDeclarationOccurrence scoped)
             witness

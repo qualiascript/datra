@@ -8,7 +8,7 @@ import Data.Maybe (isJust)
 import DatraLanguage.AST (DependentDeclaration, Expression)
 import DatraTypes
 import DatraTypes.Evaluation
-  ( BlockExecutionResult (..), ResolutionStack, ScopedInterpreter )
+  ( ResolutionStack, ScopedInterpreter )
 import DatraTypes.Scope
 import Evaluation.Scope
   ( enterScope
@@ -34,7 +34,7 @@ executeExpressionBlockAt
   -> Scope
   -> ResolutionStack
   -> EvaluatedExpressionBlock
-  -> Either InterpretingError BlockExecutionResult
+  -> Either InterpretingError InterpretedValue
 executeExpressionBlockAt interpret installCaptured installBody
     identity scope resolving closure = do
   capturedScope <- installCaptured
@@ -46,10 +46,7 @@ executeExpressionBlockAt interpret installCaptured installBody
   yielded <- interpret (childEvaluationIdentity 2 identity)
     completed resolving
     (expressionBlockYieldedExpression block)
-  pure BlockExecutionResult
-    { blockExecutionValue = handoffScopeValue completed yielded
-    , blockExecutionCompletedScope = completed
-    }
+  pure (handoffScopeValue completed yielded)
   where
     block = evaluatedExpressionBlockSource closure
     closedInputs = extendImportedDependentDeclarations PreferentialImport
@@ -64,7 +61,7 @@ executeExpressionBlockAt interpret installCaptured installBody
 evaluateWithExpressionAt
   :: ScopedInterpreter
   -> (EvaluationIdentity -> Scope -> ResolutionStack
-        -> EvaluatedExpressionBlock -> Either InterpretingError BlockExecutionResult)
+        -> EvaluatedExpressionBlock -> Either InterpretingError InterpretedValue)
   -> EvaluationIdentity
   -> Scope
   -> ResolutionStack
@@ -78,9 +75,7 @@ evaluateWithExpressionAt interpret executeBlock
         value <- interpret operandIdentity scope resolving operand
         case interpretedExpressionBlock value of
           Nothing -> Right value
-          Just block -> blockExecutionValue <$>
-            executeBlock operandIdentity
-              scope resolving block
+          Just block -> executeBlock operandIdentity scope resolving block
   sources <- traverse evaluate (zip [0 ..] operands)
   runProtectedOperation (scopeActivation scope) sources $ \actuals -> do
     declarations <- traverse dependentDeclarationsForValue actuals

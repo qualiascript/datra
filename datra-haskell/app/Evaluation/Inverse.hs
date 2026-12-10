@@ -355,7 +355,7 @@ resolveBranchInverse activeOccurrence scope reference =
             Just evidenceEither -> do
               canonical <- evidenceEither
               let evalWitness witness = do
-                    name <- canonicalProjectName canonical witness
+                    name <- projectDeclarationSourceName witness
                     recovered <- canonicalRecoverValue canonical name
                     case recovered of
                       DecisionProved val -> Right val

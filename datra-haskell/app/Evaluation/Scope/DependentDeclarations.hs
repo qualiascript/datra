@@ -42,7 +42,6 @@ buildDeclarationScope contextualize admit attachCanonical enclosing entries =
           complete position scoped evidence =
             let finalizedScoped = scoped
                   { scopedDeclarationCapturedScope = scopeAt position
-                  , scopedDeclarationFamilyCapturedScope = scopeAt position
                   }
                 finalizedEvidence = evidence
                   { declarationCanonicalEvidence =
@@ -57,7 +56,7 @@ buildDeclarationScope contextualize admit attachCanonical enclosing entries =
     -- Schemas use the same lexical bindings while the name proof is being
     -- constructed. The completed scopes attach that proof for runtime lookup.
     provisional =
-      [ ScopedDependentDeclaration (occurrenceAt position) captured captured
+      [ ScopedDependentDeclaration (occurrenceAt position) captured
           (sourceDependentDeclarationBinding declaration)
       | (position, declaration) <- zip [0 ..] entries
       , let captured = schemaScopeAt position

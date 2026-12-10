@@ -7,7 +7,6 @@ module DatraTypes.Closure
   ) where
 
 import DatraLanguage.AST
-import DatraLanguage.ContextualDeclaration (ContextualRole)
 import DatraTypes.Scope (DeclarationOccurrence, OpenedDeclarationProvider, ScopedDependentDeclaration)
 import Numeric.Natural (Natural)
 
@@ -19,7 +18,7 @@ data Dependency effect = Dependency
 
 data DependencyRoot
   = AmbientRoot
-  | ContextualRoot ContextualRole
+  | ContextualThisRoot
   deriving (Eq, Show)
 
 data DependencyPath = DependencyPath
@@ -35,6 +34,5 @@ data ResolvedDependency effect
 
 data Resolver effect = Resolver
   { resolveDependency :: DependencyPath -> effect (Maybe (ResolvedDependency effect))
-  , resolveContextualDepth :: ContextualRole -> Natural -> Maybe (Dependency effect)
   , resolveOpenedDeclarationProvider :: Natural -> Maybe OpenedDeclarationProvider
   }

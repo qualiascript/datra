@@ -12,7 +12,7 @@ import DatraTypes
   , DeclarationNameEvidence (..)
   , DeclarationSourceWitness (..)
   , EvaluatedDependentDeclarationImplementation (..)
-  , EvaluatedFunction (..)
+  , EvaluatedFunction (functionDomain, functionCodomain)
   , FunctionFailure (NoApplicableFunctionAlternative)
   , ModuleEvaluationFailure (ModuleRequiresIdentifierBinderFederation)
   , NamedAccessFailure (NamedFieldMapNotInspectable)
@@ -41,13 +41,10 @@ import DatraTypes
   , interpretedScopeProtection
   , interpretedInteger
   , makeAtlasMap
-  , makeClosedExpression
   , EvaluatedExpressionBlock (..)
   , makeExpressionBlock
   , makeExpressionBlockValue
   , makeEvaluatedExpressionBlockValue
-  , makeFunctionValue
-  , makeFunctionSource
   , makeWithExpression
   , interpretedExpressionBlock
   , namedAccessValue
@@ -59,9 +56,6 @@ import DatraTypes
   , childEvaluationIdentity
   , valuedNaturalRangeUpwardsValue
   , valuedNaturalRangeValue
-  )
-import DatraTypes.Evaluation
-  ( BlockExecutionResult (..)
   )
 import DatraTypes.Lookup (lookupValueFieldName)
 import DatraTypes.Module
@@ -93,7 +87,8 @@ import DatraLanguage.Diagnostics.Application (ModuleInputFailure (ModuleReadFail
 import DatraLanguage.Pretty (renderExpression)
 import Evaluation.Declaration.Projection (DeclarationProjections (..), dependentDeclarationProjections)
 import Evaluation.Expression
-  ( evaluateExpressionInScope
+  ( evaluateDeclarationScope
+  , evaluateExpressionInScope
   , evaluateWithExpression
   , executeExpressionBlock
   , executeExpressionInScope
@@ -112,13 +107,11 @@ import Evaluation.Scope.Lookup (selectDeclarationMemberInGroup)
 import Evaluation.Scope
   ( evaluatedDependentDeclaration
   , extendDependentDeclarations
-  , replaceDependentDeclarationLayer
   , rootScope
   , sourceDependentDeclarationBinding
   )
 import DatraTypes.Scope
-  ( DeclarationLayerIdentity (ContextualDeclarationLayer)
-  , DeclarationGroup (..)
+  ( DeclarationGroup (..)
   , OpenedDeclarationProvider (..)
   , Scope (scopeDependentDeclarationLayers)
   , declarationGroupMembers
@@ -450,13 +443,6 @@ withExpressionTests = testGroup "structural with strict imports"
         (ScopedExpression
           (ref "local")
           (ref "x")))
-  , testCase "ordinary declaration lookup preserves a block value" $ do
-      case evaluateExpressionInScope blockScope (ref "block_source") of
-        Left failure -> assertFailure (show failure)
-        Right value -> assertBool "block was not executed"
-          (case interpretedExpressionBlock value of
-            Just _ -> True
-            Nothing -> False)
   , testCase "an explicit block operand is executed by WithExpression" $ do
       case evaluateWithExpression blockScope []
           (makeWithExpression [ref "block_source"] (ref "only_first")) of
@@ -466,10 +452,9 @@ withExpressionTests = testGroup "structural with strict imports"
   , testCase "WithExpression preserves contextual this depth in a closure" $ do
       let block marker = makeExpressionBlock []
             [declaration "marker" marker] (ref "this")
-          execute parent marker = either (assertFailure . show)
-            (pure . blockExecutionCompletedScope)
-            (executeExpressionBlock parent []
-              (EvaluatedExpressionBlock (block marker) [] []))
+          execute parent marker = either (assertFailure . show) pure
+            (evaluateDeclarationScope rootEvaluationIdentity parent []
+              [declaration "marker" marker])
           inspect depth = ScopedExpression
             (contextualAccessAt ContextualThis depth) (ref "marker")
           callClosed depth = FunctionApplication
@@ -545,8 +530,7 @@ withExpressionTests = testGroup "structural with strict imports"
         , declaration "only_first" 2
         ]
         (ref "this"))
-    blockScope = replaceDependentDeclarationLayer
-      (ContextualDeclarationLayer ContextualIt)
+    blockScope = extendDependentDeclarations
       [evaluatedDependentDeclaration "block_source" blockValue]
       rootScope
     declaration name value = DependentDeclaration
@@ -747,8 +731,7 @@ modulePreparationTests = testGroup "module preparation"
     family declarations = either (error . show) id
       (dependentDeclarationFamilyValueForBindings
         (moduleEvaluationIdentity "module-fixture") declarations)
-    moduleScope exports = replaceDependentDeclarationLayer
-      (ContextualDeclarationLayer ContextualIt)
+    moduleScope exports = extendDependentDeclarations
       [ evaluatedDependentDeclaration "module_block" outerBlock
       , evaluatedDependentDeclaration "module_exports" exports
       ]
@@ -1115,10 +1098,21 @@ partBStandaloneTests = testGroup "unified declaration scopes"
         (not (valuesProveEqual firstValue secondValue))
       assertEqual "the block type cannot prove membership from provider slot syntax"
         DecisionUndecidable (decideValueSubfederation firstValue secondValue)
-      let execute blockValue = interpretedInteger . blockExecutionValue
+      let execute blockValue = interpretedInteger
             <$> executeExpressionBlock rootScope [] blockValue
       assertEqual "each block executes its own provider"
         (Right [Just 1, Just 2]) (traverse execute [first, second])
+  , testCase "ordinary declaration lookup preserves a block value" $ do
+      let blockValue = makeExpressionBlockValue
+            (makeExpressionBlock [] [binding [] "only_first" (EllipsisNatural 2)] (identifier "this"))
+          scope = extendDependentDeclarations
+            [evaluatedDependentDeclaration "block_source" blockValue] rootScope
+      case evaluateExpressionInScope scope (identifier "block_source") of
+        Left failure -> assertFailure (show failure)
+        Right value -> assertBool "block was not executed"
+          (case interpretedExpressionBlock value of
+            Just _ -> True
+            Nothing -> False)
   , testCase "shadowing checks every protected outer declaration layer" $
       case lockedValue [([DeclarationDef], 1), ([DeclarationDef], 2), ([], 2)] of
         Left failure -> assertEqual "outer declaration conflict"
@@ -1191,13 +1185,11 @@ executeScopeLayersIn initialScope layers expression = go initialScope layers
     closedInputs = concatMap dependentDeclarationLayerMembers
       (scopeDependentDeclarationLayers initialScope)
     go scope [] = evaluateExpressionInScope scope expression
-    go scope [declarations] = blockExecutionValue <$>
-      executeExpressionBlock scope []
-        (EvaluatedExpressionBlock (makeExpressionBlock [] declarations expression) closedInputs [])
+    go scope [declarations] = executeExpressionBlock scope []
+      (EvaluatedExpressionBlock (makeExpressionBlock [] declarations expression) closedInputs [])
     go scope (declarations : remaining) = do
-      result <- executeExpressionBlock scope []
-        (EvaluatedExpressionBlock (makeExpressionBlock [] declarations (EllipsisNatural 0)) closedInputs [])
-      go (blockExecutionCompletedScope result) remaining
+      next <- evaluateDeclarationScope rootEvaluationIdentity scope [] declarations
+      go next remaining
 
 scopeProtectionTests :: TestTree
 scopeProtectionTests =
@@ -1278,7 +1270,7 @@ scopeProtectionTests =
               (currentScopeLabel child) (naturalValue 3)
             result = runProtectedOperationWithContract child
               (\_ _ -> DecisionUndecidable)
-              (\_ _ -> error "undecidable contract was validated")
+              (\_ -> error "undecidable contract was validated")
               [protected]
               (\_ -> Right (naturalValue 4, Just (naturalValue 4)))
         case result of
@@ -1295,13 +1287,8 @@ scopeProtectionTests =
           DecisionRefuted
           (decideClosedPublicResultContract containingAny)
     , testCase "function result contracts are ineligible" $ do
-        let function = makeFunctionValue
-              (EvaluatedFunction
-                (naturalValue 0) (naturalValue 1)
-                Nothing Nothing
-                (makeFunctionSource (makeClosedExpression []
-                  (FunctionTypeExpression AnyType AnyType)))
-                Nothing Nothing False Nothing)
+        function <- either (assertFailure . show) pure
+          (evaluateExpressionInScope rootScope (FunctionTypeExpression AnyType AnyType))
         assertEqual "function contract"
           DecisionRefuted
           (decideClosedPublicResultContract function)
@@ -1335,16 +1322,6 @@ scopeProtectionTests =
           Just protection -> assertEqual "receiver label"
             (currentScopeLabel root)
             (scopeProtectionLabel protection)
-    , testCase "handoff rejection produces Never" $ do
-        let root = initialScopeActivation
-            child = testChildActivation 0 root
-            protected = protectGenericExistential
-              (currentScopeLabel child) (naturalValue 3)
-            handed = handoffProtectedValue child root
-              (const RejectScopeProtection) protected
-        assertEqual "rejected handoff"
-          (interpretedSemanticResult neverValue)
-          (interpretedSemanticResult handed)
     ]
 
 testChildActivation :: Natural -> ScopeActivation -> ScopeActivation

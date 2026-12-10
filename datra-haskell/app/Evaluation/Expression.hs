@@ -12,6 +12,7 @@ module Evaluation.Expression
   , evaluateWithExpression
   , dependentDeclarationFamilyValueForBindings
   , evaluateScopedDeclarationValue
+  , evaluateDeclarationScope
   , executeExpressionBlock
   , executeExpressionBlockAt
   -- Stateless evaluation capabilities used while source rewriting derives
@@ -104,9 +105,8 @@ executeExpressionInScopeAt identity scope expressionValue = do
     (Left (ExpectedExpressionBlock (interpretedValueKind value)))
     Right
     (interpretedExpressionBlock value)
-  blockExecutionValue <$>
-    executeExpressionBlockAt identity
-      scope [] block
+  executeExpressionBlockAt identity
+    scope [] block
 
 syntaxExpressionType
   :: Scope
@@ -129,7 +129,7 @@ comparisonType expressionValue = case expressionValue of
 syntaxEvaluator :: SyntaxEvaluator
 syntaxEvaluator = SyntaxEvaluator
   { observeSyntaxExpression = syntaxExpressionType
-  , observeSyntaxTarget = \_ declaration index ->
+  , observeSyntaxTarget = \declaration index ->
       let captured = scopedDependentDeclarationFamilyScope declaration
           seeded = withDeclarationProvisionalSeed evalWithDeclarationOwner declaration []
       in evalInScopeWith (scopeChildEvaluationIdentity index captured)
@@ -208,7 +208,7 @@ executeExpressionBlock
   :: Scope
   -> ResolutionStack
   -> EvaluatedExpressionBlock
-  -> Either InterpretingError BlockExecutionResult
+  -> Either InterpretingError InterpretedValue
 executeExpressionBlock = executeExpressionBlockAt rootEvaluationIdentity
 
 executeExpressionBlockAt
@@ -216,7 +216,7 @@ executeExpressionBlockAt
   -> Scope
   -> ResolutionStack
   -> EvaluatedExpressionBlock
-  -> Either InterpretingError BlockExecutionResult
+  -> Either InterpretingError InterpretedValue
 executeExpressionBlockAt = Block.executeExpressionBlockAt
   evalInScopeWith
   evaluateDeclarationScopeWithoutContextualThis

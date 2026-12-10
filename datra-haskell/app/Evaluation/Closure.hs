@@ -106,20 +106,11 @@ closeExpressionBlockWith declarationsResolver resultResolver declarations yielde
 
 rewrite :: Monad effect => References -> Resolver effect -> [BoundName]
   -> Expression -> StateT ClosureState effect Expression
-rewrite active resolver bound expression
+rewrite _ _ _ expression
   | FunctionApplication
       (IdentifierReference identifier)
-      (EllipsisNatural requestedDepth) <- expression
-  , Just role <- contextualRoleForIdentifier identifier
-  , let localDepth = contextualBoundDepth role bound =
-      if requestedDepth < localDepth
-        then pure expression
-        else case resolveContextualDepth resolver role
-            (requestedDepth - localDepth) of
-          Just dependency -> do
-            replacement <- collectDependency active dependency
-            pure (maybe expression id replacement)
-          Nothing -> pure expression
+      (EllipsisNatural _) <- expression
+  , Just _ <- contextualRoleForIdentifier identifier = pure expression
 rewrite active resolver bound expression = case referencePath expression of
   Just path
     | Just name <- dependencyPathLexicalName path
@@ -135,7 +126,7 @@ rewrite active resolver bound expression = case referencePath expression of
               { closureEvaluatedInputs = retainEvaluatedInput dependency (closureEvaluatedInputs state) })
             pure expression
           Just DefinitionReference -> pure expression
-          _ | dependencyPathRoot path == ContextualRoot ContextualThis -> pure expression
+          _ | dependencyPathRoot path == ContextualThisRoot -> pure expression
             | otherwise -> rewriteRest
   Nothing -> rewriteRest
   where
@@ -289,13 +280,6 @@ collectDependency active dependency =
             }
           pure Nothing
 
-contextualBoundDepth :: ContextualRole -> [BoundName] -> Natural
-contextualBoundDepth role =
-  fromIntegral . length . filter matches
-  where
-    matches (ContextualBound boundRole) = role == boundRole
-    matches _ = False
-
 -- A contextual level installs its surface declaration and private accessor
 -- together. Closure collection gives both spellings the same lexical owner.
 lexicalNameBound :: String -> [BoundName] -> Bool
@@ -314,7 +298,7 @@ referencePath
     (ScopedExpression thisValue body)
   | Just (SimpleIdentifierString name) <- scopedLiteralMemberName body
   , isContextualAccessOf ContextualThis thisValue =
-      Just (DependencyPath (ContextualRoot ContextualThis) [name])
+      Just (DependencyPath ContextualThisRoot [name])
 referencePath expression
   | FunctionApplication
       (IdentifierReference (SimpleIdentifierString name))
@@ -360,7 +344,7 @@ closureResolver
   => (Scope -> String -> effect (Maybe ScopedDependentDeclaration))
   -> Scope
   -> Resolver effect
-closureResolver select scope = Resolver resolve (\_ _ -> Nothing) (`openedDeclarationProviderAt` scope)
+closureResolver select scope = Resolver resolve (`openedDeclarationProviderAt` scope)
   where
     resolve path = case rootName path of
       Nothing -> pure Nothing
@@ -368,7 +352,7 @@ closureResolver select scope = Resolver resolve (\_ _ -> Nothing) (`openedDeclar
         selected <- select scope name
         pure (selected >>= retain path name)
 
-    rootName (DependencyPath (ContextualRoot ContextualThis) [name]) = Just name
+    rootName (DependencyPath ContextualThisRoot [name]) = Just name
     rootName (DependencyPath AmbientRoot [context, name])
       | context == contextualPrivateName ContextualThis = Just name
     rootName (DependencyPath AmbientRoot (name : _)) = Just name

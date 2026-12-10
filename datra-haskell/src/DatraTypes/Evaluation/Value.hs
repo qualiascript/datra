@@ -1058,12 +1058,6 @@ data DeclarationValueImage = DeclarationValueImage
 data DeclarationCanonicalEvidence = DeclarationCanonicalEvidence
   { canonicalNameEvidence :: DeclarationNameEvidence
   , canonicalValueImage :: DeclarationValueImage
-  , canonicalProjectName
-      :: DeclarationSourceWitness
-      -> Either InterpretingError String
-  , canonicalPresentValue
-      :: InterpretedValue
-      -> Either InterpretingError (Decision String)
   , canonicalRecoverValue
       :: String
       -> Either InterpretingError (Decision InterpretedValue)
@@ -1189,7 +1183,6 @@ data DeclarationOccurrence = DeclarationOccurrence DynamicScopeLabel Natural
 data ScopedDependentDeclaration = ScopedDependentDeclaration
   { scopedDeclarationOccurrence :: DeclarationOccurrence
   , scopedDeclarationCapturedScope :: Scope
-  , scopedDeclarationFamilyCapturedScope :: Scope
   , scopedDeclarationBinding :: DependentDeclarationBinding
   }
 

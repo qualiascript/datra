@@ -140,6 +140,7 @@ module DatraTypes
   , withFunctionInverse
   , withCanonicalValueWitness
   , projectDeclarationSourceName
+  , presentCanonicalValue
   , makeDeclarationCanonicalEvidence
   , declarationCanonicalInverse
   , requireProvedValueImage
@@ -456,6 +457,7 @@ import Evaluation.Either
   )
 import Evaluation.ValueImage
   ( projectDeclarationSourceName
+  , presentCanonicalValue
   , makeDeclarationCanonicalEvidence
   , declarationCanonicalInverse
   , requireProvedValueImage

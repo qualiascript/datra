@@ -182,7 +182,7 @@ trySpeculateContainer kind outerEnv baseScope maybeOcc rejections initSlots =
               decl <- case slotKind slot of
                 FunctionDeclSlot d -> Just d
                 _ -> suspendedSlotDeclaration susp
-              let synthScoped = ScopedDependentDeclaration syntheticOcc rootScope rootScope
+              let synthScoped = ScopedDependentDeclaration syntheticOcc rootScope
                     (sourceDependentDeclarationBinding decl)
               pure (synthScoped, installFrameLayer rootScope [synthScoped])
             _ -> Nothing

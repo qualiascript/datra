@@ -191,7 +191,7 @@ scopedDependentDeclarationScope scoped = case scopedDependentDeclarationImplemen
   _ -> scopedDeclarationCapturedScope scoped
 
 scopedDependentDeclarationFamilyScope :: ScopedDependentDeclaration -> Scope
-scopedDependentDeclarationFamilyScope = scopedDeclarationFamilyCapturedScope
+scopedDependentDeclarationFamilyScope = scopedDeclarationCapturedScope
 
 scopedDependentDeclarationValue
   :: ScopedDependentDeclaration
@@ -411,7 +411,7 @@ installLocalDeclarationLayer identity declarations parent = scope
       { scopeDependentDeclarationLayers = layer : remainingLayers }
     layer = DependentDeclarationLayer LocalDeclarationLayer identity Nothing (UncheckedDeclarations members)
     members = zipWith
-      (\position -> ScopedDependentDeclaration (occurrenceAt position) scope scope)
+      (\position -> ScopedDependentDeclaration (occurrenceAt position) scope)
       [0 ..] declarations
     remainingLayers = case identity of
       Nothing -> scopeDependentDeclarationLayers parent
@@ -515,7 +515,7 @@ tieFrameDeclarations base publications = tied
           tailAt = entry : go (entry : seenRev) rest
       in tailAt
     bindPublication captured publication = ScopedDependentDeclaration
-      (publicationOccurrence publication) captured captured
+      (publicationOccurrence publication) captured
       (sourceDependentDeclarationBinding (publicationDeclaration publication))
 
 -- | Construct the frame-layer scope visible at a cursor split into strictly
