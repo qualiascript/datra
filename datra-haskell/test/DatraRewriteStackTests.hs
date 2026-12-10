@@ -71,6 +71,8 @@ import DatraTypes
   , canonicalValueText
   , decideValueSubfederation
   , declarationExpressionTypeValue
+  , evaluatedExpressionBlockInputs
+  , evaluatedExpressionBlockProviders
   , interpretedExpressionBlock
   , makeIntegerLimit
   , moduleEvaluationIdentity
@@ -110,6 +112,7 @@ import Evaluation.Expression
 import Evaluation.Module (installPreparedModules, prepareModule)
 import Evaluation.Scope
   ( dependentDeclarationSingletonName
+  , dependentDeclarationsForValue
   , evaluatedDependentDeclaration
   , extendDependentDeclarations
   , reserveDeclarationOccurrences
@@ -120,9 +123,8 @@ import Evaluation.Scope
   , sourceDependentDeclarationBinding
   )
 import Evaluation.Scope.Contextual (extendConstantContextualScope)
-import Evaluation.Scope.DependentDeclarations
+import Evaluation.Scope.Frame
   ( DeclarationPublication (..)
-  , dependentDeclarationsForValue
   , installBlockPublications
   , installFrameLayer
   , tieFrameDeclarations
@@ -171,10 +173,6 @@ testTree =
             testRewriteAdmissionNameImages
         , testCase "admission retains the cause of a preceding declaration-producing attempt"
             testRewriteAdmissionBlockedPublication
-        , testCase "function bodies publish declarations before their result"
-            testRewriteFunctionBodyScope
-        , testCase "function bodies publish only complete declarations"
-            testRewriteCompleteFunctionDeclaration
         , testCase "maybe bodies use an isolated declaration frame"
             testRewriteMaybeBodyIsolation
         , testCase "scoped sources open only after finalization"
@@ -403,17 +401,17 @@ testRewritePublicationAcrossContainers = do
       local = syntaxRule [] "local"
       value = natural 1
   assertRewritten
-    "the parent consumes map publications while a function retains its own"
+    "the parent consumes map publications while an isolated container retains its own"
     (AtlasMap
       [ MapSequence [DeclarationExpression shared, natural 9]
-      , FunctionBody [local] (rawSyntaxCall "local" value)
+      , MaybeThen (natural 1) (AtlasMap [DeclarationExpression local, rawSyntaxCall "local" value])
       , rawSyntaxCall "shared" value
       , rawSyntaxCall "local" value
       ])
     (AtlasMap
       [ DeclarationExpression shared
       , natural 9
-      , FunctionBody [local] (declaredSyntaxCall local (natural 1))
+      , MaybeThen (natural 1) (AtlasMap [DeclarationExpression local, declaredSyntaxCall local (natural 1)])
       , declaredSyntaxCall shared (natural 1)
       , ordinaryCall "local" value
       ])
@@ -456,7 +454,6 @@ testRewritePublicationOverlap = do
       second = first { dependentDeclarationImplementation = ref "missingSecondBody" }
       entries = map DeclarationExpression [first, second]
   assertRewriteOverlap (Just "item") (AtlasMap entries)
-  assertRewriteOverlap (Just "item") (FunctionBody [first, second] (natural 0))
   assertRewriteOverlap (Just "item") (AtlasMap (map (AtlasMap . pure) entries))
 
 testRewriteSingletonSequencePublication :: IO ()
@@ -570,41 +567,6 @@ assertRewriteOverlapInScope scope witness source =
       assertEqual "admission conflict witness" witness (nameOverlapWitness overlap)
     Left failure -> assertFailure ("unexpected rewrite failure: " <> show failure)
     Right _ -> assertFailure "rewriting admitted overlapping declarations"
-
-testRewriteFunctionBodyScope :: IO ()
-testRewriteFunctionBodyScope = do
-  let rule = syntaxRule [] "apply"
-  assertRewritten
-    "function declarations remain visible to the result"
-    (FunctionBody [rule] (rawSyntaxCall "apply" (natural 1)))
-    (FunctionBody [rule] (declaredSyntaxCall rule (natural 1)))
-
-testRewriteCompleteFunctionDeclaration :: IO ()
-testRewriteCompleteFunctionDeclaration = do
-  let helper = syntaxRule [] "helper"
-      capture name = testStringTemplate
-        [ templateLiteral (name <> " ")
-        , StringTemplateInterpolation (ref "Expr")
-        ]
-      declaration = DependentDeclaration
-        { dependentDeclarationHead = IdentifierExpressionBody
-            (EitherType (capture "first") (capture "second"))
-        , dependentDeclarationModifierApplications = []
-        , dependentDeclarationImplementation =
-            rawSyntaxCall "helper" (natural 1)
-        }
-      rewrittenDeclaration = declaration
-        { dependentDeclarationImplementation =
-            declaredSyntaxCall helper (natural 1) }
-      rewrittenResult = case reverse
-          (dependentDeclarationBranches declaration) of
-        branch : _ -> declarationBranchApplication Nothing branch [natural 2]
-        [] -> error "multi-rule declaration has no branch"
-  assertRewritten
-    "a declaration head and implementation finalize as one function-body child"
-    (FunctionBody [helper, declaration]
-      (rawSyntaxCall "second" (natural 2)))
-    (FunctionBody [helper, rewrittenDeclaration] rewrittenResult)
 
 testRewriteMaybeBodyIsolation :: IO ()
 testRewriteMaybeBodyIsolation = do
@@ -1687,8 +1649,9 @@ testQualifiedBranchWithSameHeadOpen = do
     (renderExpression prepared))
   mapM_ (assertRetainedProvider computedScope) [prepared, locatedValue decodedBlock]
   case prepared of
-    ScopedExpression source (DeclarationBranchApplication _ [_, yielded]) -> do
-      let function = ScopedExpression source (FunctionBody [] yielded)
+    ScopedExpression source outerBegin@(DeclarationBranchApplication _ [_, _]) -> do
+      let function = ScopedExpression source
+            (FunctionApplication (FunctionTypeExpression AnyType AnyType) outerBegin)
       portable <- expectRight (parseDatraAstLocatedWithSourceName "provider-function.ast"
         (renderExpression function))
       mapM_ (assertFunctionProvider computedScope) [function, locatedValue portable]
@@ -2277,15 +2240,10 @@ testWakePreservesIntermediateScopes = do
       family = either (error . show) id
         (dependentDeclarationFamilyValueForBindings (moduleEvaluationIdentity "intermediate-ns")
           [evaluatedSyntaxRule localRule])
-      -- Inside ScopedExpression, MaybeThen, FunctionBody, and MapSpecification:
+      -- Inside ScopedExpression, MaybeThen, and MapSpecification:
       -- wait_here blocks on outer `let unlock`, then wakes and its second capture
       -- (or sibling inside the same nested scope) must still see the intermediate scope!
       scopedWait = ScopedExpression (ref "ns")
-        (AtlasMap
-          [ deferredCaptureCall "wait_here" [natural 0]
-          , rawSyntaxCall "local_op" (natural 1)
-          ])
-      funcWait = FunctionBody [localRule]
         (AtlasMap
           [ deferredCaptureCall "wait_here" [natural 0]
           , rawSyntaxCall "local_op" (natural 1)
@@ -2295,7 +2253,7 @@ testWakePreservesIntermediateScopes = do
       specWait = MapSpecification
         (deferredCaptureCall "wait_here" [natural 0])
         (DependentArgument (literalIdentifierExpression (SimpleIdentifierString "param")) (Just AnyType))
-      source = AtlasMap [DeclarationExpression waitRule, scopedWait, funcWait, maybeWait, specWait, unlockDecl]
+      source = AtlasMap [DeclarationExpression waitRule, scopedWait, maybeWait, specWait, unlockDecl]
       evaluator = SyntaxEvaluator
         { observeSyntaxExpression = \scope expr ->
             if expr == ref "ns"
@@ -2319,11 +2277,6 @@ testWakePreservesIntermediateScopes = do
           (AtlasMap
             [ declaredSyntaxCallWithCaptures waitRule [natural 0]
             , openedSyntaxCall (EnclosingProvider 0) localRule (natural 1)
-            ])
-      , FunctionBody [localRule]
-          (AtlasMap
-            [ declaredSyntaxCallWithCaptures waitRule [natural 0]
-            , declaredSyntaxCall localRule (natural 1)
             ])
       , MaybeThen (natural 1)
           (declaredSyntaxCallWithCaptures waitRule [natural 0])

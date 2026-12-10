@@ -9,7 +9,7 @@ module Datra.Interpreter.ValInjectivityTests
   ) where
 
 import Data.List.NonEmpty (NonEmpty (..))
-import Datra.TestSupport (renderInterpretedValue)
+import Datra.TestSupport (hostBeginExpression, renderInterpretedValue)
 import DatraHost (datraDeclaration)
 import DatraLanguage.AST
   ( DeclarationBranchReference (..)
@@ -33,11 +33,11 @@ import DatraTypes.Scope
   )
 import Evaluation.Expression (evaluateDeclarationScope, executeExpressionBlock)
 import Evaluation.Scope
-  ( evaluatedDependentDeclaration
+  ( dependentDeclarationsForValue
+  , evaluatedDependentDeclaration
   , extendDependentDeclarations
   , rootScope
   )
-import Evaluation.Scope.DependentDeclarations (dependentDeclarationsForValue)
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit (assertBool, assertEqual, assertFailure, testCase)
 
@@ -459,7 +459,7 @@ valInjectivityTests =
                 ])
             val <- either (\err -> assertFailure ("unexpected failure: " <> show err)) pure
               (executeExpressionBlock outerScope []
-                (EvaluatedExpressionBlock
+                (makeClosedExpressionBlock
                   (makeExpressionBlock []
                     [ declTemplate [tLit "step ", tCap "x" IntegerType] (Addition (ref "x") (nat 1)) ]
                     (ref "step 4"))
@@ -674,10 +674,11 @@ fnUnary paramName dom cod body =
     (FunctionTypeExpression
       (constructDependentArgument (litId paramName) True (Just dom) Nothing)
       cod)
-    (FunctionBody [] body)
+    (hostBeginExpression [] body)
 
 stdlibFreeScope :: IO Scope
 stdlibFreeScope = do
+  host <- either (fail . show) pure datraDeclaration
   intType <- either (fail . show) pure integerTypeValue
   range00 <- either (fail . show) pure (valuedNaturalRangeValue 0 0)
   range03 <- either (fail . show) pure (valuedNaturalRangeValue 0 3)
@@ -692,7 +693,8 @@ stdlibFreeScope = do
   intLimit <- withCanonicalValueName (SimpleIdentifierString "IntLimit")
     <$> either (fail . show) pure (eitherValue intType infs)
   pure (extendDependentDeclarations
-    [ evaluatedDependentDeclaration "IntLimit" intLimit
+    [ host
+    , evaluatedDependentDeclaration "IntLimit" intLimit
     , evaluatedDependentDeclaration "Infinity" posInf
     , evaluatedDependentDeclaration "range_0_0" range00
     , evaluatedDependentDeclaration "range_0_3" range03
@@ -713,7 +715,7 @@ tryBlock
   -> Either InterpretingError InterpretedValue
 tryBlock scope decls yielded =
   executeExpressionBlock scope []
-    (EvaluatedExpressionBlock (makeExpressionBlock [] decls yielded) (scopeInputs scope) [])
+    (makeClosedExpressionBlock (makeExpressionBlock [] decls yielded) (scopeInputs scope) [])
 
 expectBlock
   :: Scope

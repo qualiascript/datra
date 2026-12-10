@@ -18,6 +18,8 @@ import Datra.TestSupport
   , evaluateClosedLocatedExpression
   , evaluateClosedWithDeclarations
   , evaluateWithModules
+  , hostBeginExpression
+  , hostBinding
   , renderInterpretedValue
   , runProgram
   )
@@ -82,14 +84,17 @@ import DatraTypes.Scope
   , declarationGroupMembers
   , scopedDeclarationBinding
   )
-import Evaluation.Expression (dependentDeclarationFamilyValueForBindings)
+import Evaluation.Expression
+  ( dependentDeclarationFamilyValueForBindings
+  , executeExpressionBlock
+  )
 import Evaluation.Scope
-  ( evaluatedDependentDeclaration
+  ( dependentDeclarationsForValue
+  , evaluatedDependentDeclaration
+  , extendDependentDeclarations
   , rootScope
   , sourceDependentDeclarationBinding
   )
-import Evaluation.Scope.DependentDeclarations
-  ( dependentDeclarationsForValue )
 import DatraOrdinal
   ( addOrdinals
   , finiteOrdinal
@@ -1220,7 +1225,6 @@ testCanonicalTypes = do
     , "Datra.Argument"
     , "Datra.DeclarationExpression"
     , "Datra.Block"
-    , "Datra.FunctionBody"
     , "(Nat; Datra.Expr)"
     , "Range"
     , "ValuedRange"
@@ -1354,7 +1358,7 @@ testGenericProductOrdinalIndexing :: IO ()
 testGenericProductOrdinalIndexing = do
   expectSourceValue
       "two natural coordinates"
-      "(&n? :: (Nat; Nat)) -> Any do yield n" $ \grid -> do
+      "(&n? :: (Nat; Nat)) -> Any begin yield n" $ \grid -> do
         let valueMap = interpretedMap grid
             omegaPlusTwo = addOrdinals omega (finiteOrdinal 2)
         assert "Nat products have omega-squared order"
@@ -1367,7 +1371,7 @@ testGenericProductOrdinalIndexing = do
   expectSourceValue
       "finite descending product"
       ( "(&n? :: (from 5 to 10; from 9 to -5)) -> Any "
-          <> "do yield n"
+          <> "begin yield n"
       ) $ \grid -> do
         let valueMap = interpretedMap grid
             renderedAt position =
@@ -1381,7 +1385,7 @@ testGenericProductOrdinalIndexing = do
           (map renderedAt [0, 14, 15, 89])
   expectSourceValue
       "finite coordinate before Nat"
-      "(&n? :: (from 5 to 10; Nat)) -> Any do yield n" $ \grid -> do
+      "(&n? :: (from 5 to 10; Nat)) -> Any begin yield n" $ \grid -> do
         let valueMap = interpretedMap grid
             omegaPlusThree = addOrdinals omega (finiteOrdinal 3)
         assert "an infinite inner coordinate creates one omega block per outer value"
@@ -1394,7 +1398,7 @@ testGenericProductOrdinalIndexing = do
   expectSourceValue
       "limit endpoint is not an ordinal-indexed family"
       ( "(&n? :: (from 0 to Infinity; from 0 to 1)) -> Any "
-          <> "do yield n"
+          <> "begin yield n"
       ) $ \grid ->
         assert "a positive-infinity endpoint prevents map projection"
           ( interpretedMapFinalOrderType (interpretedMap grid)
@@ -1403,7 +1407,7 @@ testGenericProductOrdinalIndexing = do
   expectSourceValue
       "negative limit endpoint is not an ordinal-indexed family"
       ( "(&n? :: (from 0 to -Infinity; from 0 to 1)) -> Any "
-          <> "do yield n"
+          <> "begin yield n"
       ) $ \grid ->
         assert "a negative-infinity endpoint prevents map projection"
           ( interpretedMapFinalOrderType (interpretedMap grid)
@@ -2156,8 +2160,11 @@ testDeclarationWitnessOrder = do
         (testRangeBindings <> [sourceDependentDeclarationBinding decl])
         (identifierReference key)
       makeFamily decl = either (fail . show) pure
-        (evaluateWithTestRanges
-          (FunctionApplication (FunctionBody [decl] (identifierReference "this")) (AtlasMap [])))
+        (evaluateClosedWithDeclarations (hostBinding : testRangeBindings)
+          (FunctionApplication
+            (FunctionApplication (FunctionTypeExpression AnyType AnyType)
+              (hostBeginExpression [decl] (identifierReference "this")))
+            (AtlasMap [])))
   assertResult "lexical lookup uses the recovered slot order" (evaluate (closed positionalResult))
   assertResult "open numeric images use the same invocation"
     (evaluate (declaration (vnru 2) (vnru 8) positionalResult))
@@ -2245,10 +2252,11 @@ testDeclarationWitnessOrder = do
     (FunctionApplication (DeclarationBranchExpression mixedBranch)
       (AtlasMap [AST.dependentArgumentType "first" (natural 2), NothingLiteral])))
   mapM_ assertMixed [mixedLexical, mixedNamed, mixedMember, mixedApplied]
-  let returningCallable = sourceDependentDeclarationBinding
-        (mixedDecl (FunctionBody [] (FunctionBody [] (identifierReference "first"))))
+  let anyFn body = FunctionApplication (FunctionTypeExpression AnyType AnyType) (hostBeginExpression [] body)
+      returningCallable = sourceDependentDeclarationBinding
+        (mixedDecl (anyFn (anyFn (identifierReference "first"))))
   callableResult <- at "call the mixed declaration's returned function"
-    (evaluateClosedWithDeclarations (testRangeBindings <> [returningCallable])
+    (evaluateClosedWithDeclarations (hostBinding : testRangeBindings <> [returningCallable])
       (FunctionApplication (identifierReference mixedKey) (natural 0)))
   assertEqual "the returned callable reads the same named capture"
     (Just 2) (Types.interpretedInteger callableResult)
@@ -3232,7 +3240,6 @@ testDatraHost = do
     , "Argument"
     , "DeclarationExpression"
     , "Block"
-    , "FunctionBody"
     , "IdentifierExpr"
     , "ExpressionBlock"
     , "NaturalLiteral"
@@ -3260,7 +3267,7 @@ testDatraHost = do
         _ -> False
       _ -> False)
   mapM_ (assertNamedType host) names
-  assertEqual "complete family retains the unnamed descriptor" 22
+  assertEqual "complete family retains the unnamed descriptor" 21
     (length complete)
   let openHost name = either (fail . show) pure $
         evaluateClosedWithDeclarations [declaration]

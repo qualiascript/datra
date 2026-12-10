@@ -41,7 +41,7 @@ import DatraTypes
   , interpretedScopeProtection
   , interpretedInteger
   , makeAtlasMap
-  , EvaluatedExpressionBlock (..)
+  , makeClosedExpressionBlock
   , makeExpressionBlock
   , makeExpressionBlockValue
   , makeEvaluatedExpressionBlockValue
@@ -101,11 +101,10 @@ import ModuleInputs (loadRequestedModules)
 import Parsing (parseDatraRawLocatedWithSourceName)
 import Runtime (evaluateLocatedInScope)
 import SyntaxRewriting (rewriteStandaloneSyntax)
-import Evaluation.Scope.DependentDeclarations
-  ( dependentDeclarationsForValue )
 import Evaluation.Scope.Lookup (selectDeclarationMemberInGroup)
 import Evaluation.Scope
-  ( evaluatedDependentDeclaration
+  ( dependentDeclarationsForValue
+  , evaluatedDependentDeclaration
   , extendDependentDeclarations
   , rootScope
   , sourceDependentDeclarationBinding
@@ -162,8 +161,8 @@ scopeTests =
                 assertBool "codomain is Any"
                   (valuesProveEqual (functionCodomain fn) anyTypeValue)
         , programCase "it skips scopes which introduce no it binding"
-            ( "outer := (Nat -> Nat do\n"
-                <> " inner := (Nat -> Nat do "
+            ( "outer := (Nat -> Nat begin\n"
+                <> " inner := (Nat -> Nat begin "
                 <> "yield begin marker := 0; yield _it 1)\n"
                 <> " yield inner 9)\n"
                 <> "yield outer 7"
@@ -173,13 +172,13 @@ scopeTests =
             expectedDomain <- either (fail . show) pure (valuedNaturalRangeValue 0 1)
             let inner = FunctionApplication
                   (FunctionTypeExpression NaturalType AnyType)
-                  (FunctionBody [] (identifier "_it"))
+                  (hostBeginExpression [] (identifier "_it"))
                 outer = FunctionApplication
                   (FunctionTypeExpression NaturalType AnyType)
-                  (FunctionBody [binding [] "inner" inner]
+                  (hostBeginExpression [binding [] "inner" inner]
                     (FunctionApplication (identifier "inner") (EllipsisNatural 9)))
             value <- either (fail . show) pure
-              (executeScopeLayers [[binding [] "outer" outer]]
+              (executeScopeLayersIn hostScope [[binding [] "outer" outer]]
                 (FunctionApplication (identifier "outer") (EllipsisNatural 7)))
             case interpretedFunction value of
               Nothing -> assertFailure "expected _it to evaluate to a function"
@@ -194,13 +193,13 @@ scopeTests =
             )
             "4"
         , programCase "closure-local _inner_it cannot collide with source"
-            ( "f := (Nat -> Nat do _inner_it := 23; yield it)\n"
+            ( "f := (Nat -> Nat begin _inner_it := 23; yield it)\n"
                 <> "yield f 7"
             )
             "7"
         , programFailureCase "it rejects the first unavailable outer depth"
-            ( "outer := (Nat -> Nat do\n"
-                <> " inner := (Nat -> Nat do yield _it 2)\n"
+            ( "outer := (Nat -> Nat begin\n"
+                <> " inner := (Nat -> Nat begin yield _it 2)\n"
                 <> " yield inner 9)\n"
                 <> "yield outer 7"
             )
@@ -285,13 +284,13 @@ scopeTests =
             "yield begin let def locked := 1; yield locked"
             "1"
         , programCase "a reducing expression may establish a fixed point"
-            ( "identity := ({x?:Int} -> Int do yield x)\n"
+            ( "identity := ({x?:Int} -> Int begin yield x)\n"
                 <> "def locked := 1\n"
                 <> "yield begin locked := identity locked; yield locked"
             )
             "1"
         , programFailureCase "divergence cannot establish a fixed point"
-            ( "let loop := ({x?:Int} -> Int do yield loop x)\n"
+            ( "let loop := ({x?:Int} -> Int begin yield loop x)\n"
                 <> "def locked := 1\n"
                 <> "yield begin locked := loop locked; yield locked"
             )
@@ -352,30 +351,30 @@ scopeTests =
             "11 <~ begin a := x + 1; let x := 10; yield a"
         ]
     , testGroup "function bodies"
-        [ programCase "explicit do sees earlier declarations"
-            "f := (() -> Int do a := 1; b := a + 1; yield b)\nyield f ()"
+        [ programCase "explicit begin sees earlier declarations"
+            "f := (() -> Int begin a := 1; b := a + 1; yield b)\nyield f ()"
             "2"
-        , programFailureCase "explicit do cannot see later declarations"
-            "f := (() -> Int do a := b; b := 1; yield a)\nyield f ()"
+        , programFailureCase "explicit begin cannot see later declarations"
+            "f := (() -> Int begin a := b; b := 1; yield a)\nyield f ()"
             (SourceEvaluationFailure (UnknownIdentifier "b"))
-        , programCase "let declarations are visible throughout do"
-            "f := (() -> Int do a := x + 1; let x := 10; yield a)\nyield f ()"
+        , programCase "let declarations are visible throughout begin"
+            "f := (() -> Int begin a := x + 1; let x := 10; yield a)\nyield f ()"
             "11"
         , programCase "ordinary identifier named it remains addressable"
-            "f := (() -> Int do it := 23; yield this.it)\nyield f ()"
+            "f := (() -> Int begin it := 23; yield this.it)\nyield f ()"
             "23"
         , programCase "explicit private it accepts literal zero"
-            "f := (Nat -> Nat do yield _it 0)\nyield f 7"
+            "f := (Nat -> Nat begin yield _it 0)\nyield f 7"
             "7"
         , programCase
             "apostrophe domain bindings no longer imply override protection"
-            ( "f := ({'x:Int} -> Int do 'x := 2; yield 'x)\n"
+            ( "f := ({'x:Int} -> Int begin 'x := 2; yield 'x)\n"
                 <> "yield f ('x:1)"
             )
             "2"
         , programCase
             "apostrophe domain binding permits an equal body rebinding"
-            ( "f := ({'x:Int} -> Int do 'x := 'x; yield 'x)\n"
+            ( "f := ({'x:Int} -> Int begin 'x := 'x; yield 'x)\n"
                 <> "yield f ('x:1)"
             )
             "1"
@@ -460,11 +459,11 @@ withExpressionTests = testGroup "structural with strict imports"
           callClosed depth = FunctionApplication
             (FunctionApplication
               (FunctionTypeExpression (AtlasMap []) AnyType)
-              (FunctionBody [] (inspect depth)))
+              (hostBeginExpression [] (inspect depth)))
             (AtlasMap [])
           inspectValue result = either (assertFailure . show)
             (pure . interpretedInteger) result
-      outer <- execute rootScope 11
+      outer <- execute hostScope 11
       inner <- execute outer 22
       let caller = extendDependentDeclarations
             [evaluatedDependentDeclaration "operand" (makeExpressionBlockValue (block 33))]
@@ -481,14 +480,14 @@ withExpressionTests = testGroup "structural with strict imports"
       compareDepth 11 (callClosed 2)
   , testCase "WithExpression preserves contextual it depth in a closure" $ do
       let contextual = extendConstantContextualScope ContextualIt (naturalValue 22)
-            (extendConstantContextualScope ContextualIt (naturalValue 11) rootScope)
+            (extendConstantContextualScope ContextualIt (naturalValue 11) hostScope)
           caller = extendDependentDeclarations
             [evaluatedDependentDeclaration "block_source" blockValue] contextual
           inspect = contextualAccessAt ContextualIt
           callClosed depth = FunctionApplication
             (FunctionApplication
               (FunctionTypeExpression (AtlasMap []) AnyType)
-              (FunctionBody [] (inspect depth)))
+              (hostBeginExpression [] (inspect depth)))
             (AtlasMap [])
           inspectValue result = either (assertFailure . show)
             (pure . renderInterpretedValue) result
@@ -630,14 +629,17 @@ modulePreparationTests = testGroup "module preparation"
       let rule = DependentDeclaration
             (dependentDeclarationBindingHead multiRuleDeclaration) [] (ref "_helper")
           runBody declarations result =
-            FunctionApplication (FunctionBody declarations result) (AtlasMap [])
+            FunctionApplication
+              (FunctionApplication (FunctionTypeExpression AnyType AnyType) (hostBeginExpression declarations result))
+              (AtlasMap [])
           exportScope = runBody [sourceDeclaration "_helper" 17]
             (runBody [rule] (ref "this"))
           wrapper = (sourceDeclaration "Std" 0)
             { dependentDeclarationImplementation = exportScope }
-          moduleBlock = makeExpressionBlockValue (makeExpressionBlock [] [wrapper] (ref "this"))
-          base = extendDependentDeclarations
-            [evaluatedDependentDeclaration "module_block" moduleBlock] rootScope
+      moduleBlock <- either (fail . show) pure
+        (evaluateExpressionInScope hostScope (hostBeginExpression [wrapper] (ref "this")))
+      let base = extendDependentDeclarations
+            [evaluatedDependentDeclaration "module_block" moduleBlock] hostScope
           resource = ModuleSource "private-export.datra" (ref "module_block")
           load mode = either (fail . show) pure (prepareModule mode base resource)
           install prepared = installPreparedModules (PreparedModules [prepared]) rootScope
@@ -971,20 +973,21 @@ partBStandaloneTests = testGroup "unified declaration scopes"
           right = alternative "rightBody" 1 (call 1)
           family = binding [DeclarationLet] "choose" (EitherType left right)
           implementation value = FunctionApplication (FunctionTypeExpression AnyType (EllipsisNatural value))
-            (FunctionBody [] (EllipsisNatural value))
+            (hostBeginExpression [] (EllipsisNatural value))
           declarations =
             [ binding [] "leftBody" (implementation 10)
             , binding [] "rightBody" (implementation 20)
             , family
             ]
           invoke argument = FunctionApplication
-            (FunctionBody declarations (call argument)) (AtlasMap [])
+            (FunctionApplication (FunctionTypeExpression AnyType AnyType) (hostBeginExpression declarations (call argument)))
+            (AtlasMap [])
           check (argument, expected) = do
             let expression = invoke argument
             roundTrip <- either (fail . show) (pure . locatedValue)
               (parseDatraAstLocatedWithSourceName "recursive-overload.ast" (renderExpression expression))
             mapM_ (\entry -> assertEqual "the arm determines its own codomain"
-              (Right (Just expected)) (interpretedInteger <$> evaluateClosedExpression entry))
+              (Right (Just expected)) (interpretedInteger <$> evaluateExpressionInScope hostScope entry))
               [expression, roundTrip]
       mapM_ check [(0, 10), (1, 20)]
   , closedScopeIntegerCase
@@ -1017,22 +1020,22 @@ partBStandaloneTests = testGroup "unified declaration scopes"
         (contextualAccessAt ContextualThis 0)
         (identifier "inner"))
       (InconsistentShadowing "_this")
-  , closedFailureCase
+  , closedHostFailureCase
       "a user declaration cannot replace public it"
       (FunctionApplication
         (FunctionApplication
           (FunctionTypeExpression AnyType AnyType)
-          (FunctionBody
+          (hostBeginExpression
             [binding [] "it" (EllipsisNatural 99)]
             (identifier "it")))
         (EllipsisNatural 7))
       (InconsistentShadowing "it")
-  , closedFailureCase
+  , closedHostFailureCase
       "a user declaration cannot replace private _it"
       (FunctionApplication
         (FunctionApplication
           (FunctionTypeExpression AnyType AnyType)
-          (FunctionBody
+          (hostBeginExpression
             [binding [] "_it" (EllipsisNatural 99)]
             (contextualAccessAt ContextualIt 0)))
         (EllipsisNatural 7))
@@ -1072,10 +1075,12 @@ partBStandaloneTests = testGroup "unified declaration scopes"
         (Left (InconsistentShadowing "locked"))
         (interpretedInteger <$> lockedValue [(protected, 1), ([], 2)])
   , testCase "shadowing consistency accepts a fully reduced equal value" $ do
-      let call result = FunctionApplication (FunctionBody [] result) (EllipsisNatural 0)
+      let call result = FunctionApplication
+            (FunctionApplication (FunctionTypeExpression AnyType AnyType) (hostBeginExpression [] result))
+            (EllipsisNatural 0)
           protected = foldr ($) (EllipsisNatural 1) (replicate 96 call)
           outer = extendDependentDeclarations
-            [sourceDependentDeclarationBinding (binding [DeclarationDef] "locked" protected)] rootScope
+            [sourceDependentDeclarationBinding (binding [DeclarationDef] "locked" protected)] hostScope
           inner = extendDependentDeclarations
             [evaluatedDependentDeclaration "locked" (naturalValue 1)] outer
       assertEqual "finite reduction depth does not change equality"
@@ -1089,7 +1094,7 @@ partBStandaloneTests = testGroup "unified declaration scopes"
             family <- either (fail . show) pure (dependentDeclarationFamilyValueForBindings
               identity [evaluatedDependentDeclaration "selected" (naturalValue number)])
             group <- either (fail . show) pure (dependentDeclarationsForValue family)
-            pure (EvaluatedExpressionBlock source [] [OpenedDeclarationProvider identity group])
+            pure (makeClosedExpressionBlock source [] [OpenedDeclarationProvider identity group])
       first <- block "first-provider" 1
       second <- block "second-provider" 2
       let firstValue = makeEvaluatedExpressionBlockValue first
@@ -1145,6 +1150,13 @@ closedFailureCase name expression expected = testCase name $
     Right value -> assertFailure
       ("unexpected value: " <> renderInterpretedValue value)
 
+closedHostFailureCase :: String -> Expression -> InterpretingError -> TestTree
+closedHostFailureCase name expression expected = testCase name $
+  case evaluateExpressionInScope hostScope expression of
+    Left failure -> assertEqual name expected failure
+    Right value -> assertFailure
+      ("unexpected value: " <> renderInterpretedValue value)
+
 closedScopeIntegerCase
   :: String
   -> [[DependentDeclaration Expression Expression]]
@@ -1186,7 +1198,7 @@ executeScopeLayersIn initialScope layers expression = go initialScope layers
       (scopeDependentDeclarationLayers initialScope)
     go scope [] = evaluateExpressionInScope scope expression
     go scope [declarations] = executeExpressionBlock scope []
-      (EvaluatedExpressionBlock (makeExpressionBlock [] declarations expression) closedInputs [])
+      (makeClosedExpressionBlock (makeExpressionBlock [] declarations expression) closedInputs [])
     go scope (declarations : remaining) = do
       next <- evaluateDeclarationScope rootEvaluationIdentity scope [] declarations
       go next remaining

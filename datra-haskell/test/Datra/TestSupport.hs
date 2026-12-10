@@ -19,14 +19,24 @@ module Datra.TestSupport
   , ref
   , templateLiteral
   , testStringTemplate
+  , hostBeginExpression
+  , hostBinding
+  , hostScope
   ) where
 
 import CanonicalParsing (parseDatraAstLocatedWithSourceName)
+import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
+import DatraHost (datraDeclaration)
 import DatraLanguage.AST
-  ( Expression (..)
+  ( DeclarationBranchProvider (CallerProvider)
+  , DeclarationBranchReference (..)
+  , DependentDeclaration
+  , Expression (..)
+  , IdentifierExpression (IdentifierExpressionBody)
   , SimpleIdentifierString (SimpleIdentifierString)
   , StringTemplateInterpolation (..)
+  , literalIdentifierExpression
   )
 import DatraLanguage.Diagnostics
   ( DatraError
@@ -45,7 +55,7 @@ import DatraTypes
   , canonicalValueText
   )
 import DatraTypes.Module (PreparedModules (..))
-import DatraTypes.Scope (DependentDeclarationBinding)
+import DatraTypes.Scope (DependentDeclarationBinding, Scope)
 import Evaluation.Expression
   ( evaluateExpressionInScope
   , executeExpressionInScope
@@ -90,6 +100,12 @@ runProgram source = do
     expression <- first SourceParseFailure (locatedValue <$> parsed)
     first SourceEvaluationFailure
       (executeWithModules emptyPreparedModules expression)
+
+hostBinding :: DependentDeclarationBinding
+hostBinding = either (error . show) id datraDeclaration
+
+hostScope :: Scope
+hostScope = extendDependentDeclarations [hostBinding] rootScope
 
 evaluateClosedExpression
   :: Expression
@@ -230,3 +246,23 @@ testStringTemplate parts =
   case NonEmpty.nonEmpty parts of
     Just nonEmptyParts -> StringTemplate nonEmptyParts
     Nothing -> error "test attempted to construct an empty string template"
+
+hostBeginExpression
+  :: [DependentDeclaration Expression Expression]
+  -> Expression
+  -> Expression
+hostBeginExpression declarations yielded =
+  DeclarationBranchApplication
+    (DeclarationBranchReference beginHead 0 (Just (CallerProvider (ref "Datra"))))
+    [MapSequence (map DeclarationExpression declarations), yielded]
+  where
+    beginHead = IdentifierExpressionBody (StringTemplate
+      ( StringTemplateInterpolation (AsciiStringLiteral "begin ") :|
+        [ StringTemplateInterpolation (DependentArgument
+            (literalIdentifierExpression (SimpleIdentifierString "_b"))
+            (Just (OptionalType (ref "Block"))))
+        , StringTemplateInterpolation (AsciiStringLiteral " yield ")
+        , StringTemplateInterpolation (DependentArgument
+            (literalIdentifierExpression (SimpleIdentifierString "_e"))
+            (Just (ref "Expr")))
+        ]))
