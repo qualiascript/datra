@@ -8,7 +8,7 @@ This document specifies the design and phased implementation plan for resolving 
 - **Speculation rollback boundary**: Whole-frame declaration admission runs *outside* `tryTransaction` rollback so frame admission errors propagate directly instead of rolling back valid cycle speculations into misleading `UnknownIdentifier` diagnostics.
 - **Lazy per-scope memoization**: Memoize **both** zero-capture closed source declarations and capture-independent RHS expressions of parameterized declarations (including closed `rule` declarations), strictly gated on `null resolving`, alongside per-branch lazy schema caching in `DeclarationNameEvidence`.
 - **Retained for future hookup**: `WithExpression` (`src/DatraTypes/WithExpression.hs`, `evaluateWithExpression*`, `StrictImport`, `AmbiguousStrictImport`) is kept intact for eventual `with_body` integration. Canonical-only AST constructors (`Conditional`, `Fun`, `NaturalType`, `IntegerType`, `BooleanType`, `BooleanLiteral`, `NothingLiteral`) remain until `DatraHost` rule hooks (`fun_body`, `if_body`, `len_body`, `with_body`, `or_body`, `and_body`, `of_body`, `not_body`) are migrated.
-- **Source function bodies unified onto `ExpressionBlock` (`begin`) & `AST.FunctionBody` (`do`) deleted**: Delete `Datra.do_body` from `libs/std.datra`, delete `AST.FunctionBody` (`do` blocks), `DoWord`, `FunctionBodyContainer`/`FunctionBodySlot`/`FunctionDeclSlot`, `SyntaxCategory.FunctionBodyAST`, and `Datra.FunctionBody`. Source functions attach `EvaluatedExpressionBlock` (`begin ... yield ...`) to an explicit `FunctionTypeExpression` (`->`), using `-> Any` in `libs/std.datra` where codomains are unconstrained. Primitive host function bodies (`Datra.let_body`, `def_body`, `rule_body`, `parse_natural_body`, `from_body`, `range_body`) move to a dedicated non-syntax `PrimitiveFunctionBodyTypeFamily`.
+- **Source function bodies unified onto `ExpressionBlock` (`begin`) & `AST.FunctionBody` (`do`) deleted**: Delete `Datra.do_body` from `libs/std.datra`, delete `AST.FunctionBody` (`do` blocks), `DoWord`, `FunctionBodyContainer`/`FunctionBodySlot`/`FunctionDeclSlot`, `SyntaxCategory.FunctionBodyAST`, and `Datra.FunctionBody`. Source functions attach `EvaluatedExpressionBlock` (`begin ... yield ...`) to an explicit `FunctionTypeExpression` (`->`), using `-> Any` in `libs/std.datra` where codomains are unconstrained. Primitive host function bodies (`Datra.let_body`, `def_body`, `rule_body`, `parse_natural_body`, `from_body`, `range_body`) move to a dedicated non-syntax `PrimitiveFunctionBodyPrimitive`.
 - **Execution**: Phases 0–4 in sequence, with targeted test runs after each phase and a single full suite run (`cabal test all -f-liquid`) at completion.
 
 ---
@@ -106,7 +106,18 @@ The 12 constant operations are imported and called directly; `freshOwner` uses `
 ## Module Splits & Unified Abstractions
 
 ### Module Boundaries
-1. **Break `Evaluation/Declaration.hs` (1,025 lines) and the `Scope <-> Declaration` cycle**:
+1. **Closure & Contextual (`this`/`it`) Single-Responsibility Split**:
+   - `src/DatraLanguage/ContextualRole.hs`: single authority for role names via `contextualRoleNames :: ContextualRole -> [String]`.
+   - `src/DatraLanguage/ContextualDeclaration.hs`: single authority for contextual accessor syntax via `contextualAccessRole :: Expression -> Maybe (ContextualRole, Natural)` (recognizing `_this n`/`_it n` and empty-map depth-0 calls), with `isContextualAccessOf` defined in terms of it.
+   - `src/DatraTypes/Evaluation/SyntaxCapture.hs` (re-exported from `DatraTypes`): single authority for `isBlockCaptureTarget :: InterpretedValue -> Bool` alongside `isDeclarationExpressionTarget`.
+   - `app/Evaluation/Scope/Contextual.hs`: owns runtime contextual layer inspection and isolation (`contextualLayerRole`, `isContextualLayer`, `isolateContextualScope`), replacing duplicated `filter (isJust . dependentDeclarationLayerIdentity)` expressions.
+   - `app/Evaluation/Scope/Lookup.hs`: `selectClosureDeclaration` returns typed `ClosureSelection` (`SelectedDeclaration ScopedDependentDeclaration | SelectedContextual ContextualRole`) so contextual layers are distinguished from ordinary user declarations (`this := 23`) without string checks.
+   - `app/Evaluation/Declaration/Branch.hs`: holds `prepareDependentDeclarationBranchWith` (shared by `Evaluation/Declaration.hs` and `Evaluation/Closure/Resolver.hs` without introducing an import cycle with `Evaluation/Function.hs`).
+   - `app/DatraTypes/Closure.hs`: drops `DependencyRoot` (`DependencyPath` is `[String]`), replaces raw `[Bool]` with `CaptureScoping = ExpressionCapture | BlockCapture`, adds `ResolvedDependency.ContextualBinding ContextualRole`, and groups closure inputs into `BlockClosureTarget` and `FunctionClosureTarget`.
+   - `app/Evaluation/Closure.hs`: pure AST closure traversal (~180–200 lines) in `ReaderT (ClosureEnv effect) (StateT ClosureState effect)` with no scope, syntax-category, or native-hook imports; tracks per-role local contextual depth (`envLocalContextualDepth`) across every construct that binds `this` (`ExpressionBlock`/`begin`, `Fun`) or `it` (function body, `OptionalThen`, `DependentArgument` name-family, parameterized `DependentDeclaration` implementation); marks free outer contextual references unclosed so closures over distinct outer `_this 1`/`_it 1` values never falsely prove equality; unifies `closeBlockItems` and `closeFunctionSignature`.
+   - `app/Evaluation/Closure/Resolver.hs`: thin adapter (~70 lines) bridging `(ScopedInterpreter, ResolutionStack, Scope)` to `Resolver (Either InterpretingError)`, delegating `resolveBranchCaptureScoping` to `resolveStaticDeclarationBranch`, a zero-eval fast path for `ExpressionBlockDeclarationHook`, and `prepareDependentDeclarationBranchWith` + `isBlockCaptureTarget` for user/stdlib `rule` branches (falling back conservatively to `[]` when a schema is deferred/unavailable).
+   - `app/Evaluation/Expression/Block.hs`: owns `replayClosedBlockScope` (built on `isolateContextualScope`), shared by `executeExpressionBlockAt` and `Evaluation/Function.hs`.
+2. **Break `Evaluation/Declaration.hs` (1,025 lines) and the `Scope <-> Declaration` cycle**:
    - `Evaluation/Declaration/Admission.hs` (leaf module): name-image preparation, Option A `rule`/non-`rule` disjointness admission, `selectAdmittedDeclarationName`.
    - `Evaluation/Declaration/Canonical.hs`: `@val` canonical evidence & witness attachment.
    - `Evaluation/Declaration/Invoke.hs`: runtime branch invocation & family function construction.
@@ -114,23 +125,23 @@ The 12 constant operations are imported and called directly; `freshOwner` uses `
    - Move `tieFrameDeclarations`, `frameLayerScopeAt`, `installFrameLayer` from `Evaluation/Scope.hs` into `Evaluation/Scope/DependentDeclarations.hs` (which now imports only `Evaluation/Declaration/Admission.hs`).
    - Move `capturedBlockDeclarations` into `Evaluation/Expression/Block.hs`.
    - Decompose `createFunctionWithEvaluatedTypes` (`Evaluation/Function.hs`) into focused top-level `EvalM` helpers.
-2. **Split `SyntaxRewriting/Stack/Monad.hs` (461 lines)**:
+3. **Split `SyntaxRewriting/Stack/Monad.hs` (461 lines)**:
    - `SyntaxRewriting/Stack/Types.hs`: CEK zipper & suspended-node types.
-   - Move capture-target predicates (`unwrapCaptureTarget`, `isBlockCaptureTarget`, `forwardsCapturePublications`) to `SyntaxRewriting/Capture.hs`.
+   - Move `forwardsCapturePublications` to `SyntaxRewriting/Capture.hs` (deleting duplicate `unwrapCaptureTarget` / `isBlockCaptureTarget` in `SyntaxRewriting.hs`).
    - Consolidate `DeclarationPublicationBlocked` lifecycle and pure AST shape reconstruction (`rebuildRewriteChildren`/`finalizeOrdinaryShape`).
-3. **Parsing, CLI & Cabal**:
-   - Extract `app/` into an internal Cabal sublibrary in `datra-haskell.cabal` (eliminating 4× module list duplication and 4× recompilation).
+4. **Parsing, CLI & Cabal**:
+   - Extract `app/` into an internal Cabal sublibrary (`datra-runtime`) in `datra-haskell.cabal` (eliminating 4× module list duplication and 4× recompilation).
    - Extract `app/Parsing/Common.hs` (`spanned`/`located` shared between `Parsing.hs` and `CanonicalParsing.hs`, plus shared `.datra` extension helper).
    - Move `parseAndRewriteDatraSourceInScope` below `StandardLibrary.hs` so `StandardLibrary.hs`, `ModuleInputs.hs`, `Interpreting/Source.hs`, and `Main.hs` share one pipeline.
    - Move pure helpers (`liftMaybeResult`/`unconsList`, `appendProjections`/`appendOrdinalProjections`/`emptyProjection`) out of `Expression.hs` and `Declaration/Projection.hs` to their owning value modules.
 
 ### Unified Helpers
-- **`ContextualRole.contextualRoleNames :: ContextualRole -> [String]`** (`src/DatraLanguage/ContextualRole.hs`): single authority for `[contextualSurfaceName role, contextualPrivateName role]`, shared by `Evaluation/Closure.hs` and `exprReferencesCaptures`.
+- **`ContextualRole.contextualRoleNames`** (`src/DatraLanguage/ContextualRole.hs`) & **`ContextualDeclaration.contextualAccessRole`** (`src/DatraLanguage/ContextualDeclaration.hs`): single authority for `this`/`_this`/`it`/`_it` names and accessor forms, shared by `Evaluation/Closure.hs`, `Evaluation/Inverse.hs` (fixing missed `_it 0` in `slotNameSet` and `analyzeExpressionInverter`), and `Evaluation/Identifier.hs`.
 - **`exprReferencesCaptures`** (`Evaluation/Inverse.hs` / shared): ~10-line traversal over `DatraLanguage.AST.expressionChildren` checking capture names, `contextualRoleNames ContextualIt`, `Lookup`, `GenericIntroductionExpression`, and unqualified `DeclarationBranchExpression`/`DeclarationBranchApplication` heads.
 - **Declaration evaluation helpers**:
   - `evaluateDeclarationTarget` (unifies 4 copies of provisional-seeded schema evaluation + fixes missing provisional seeding in `Projection.hs:137`).
   - `materializeDeclarationBranch` (unifies `Declaration.hs:778` and `Projection.hs:144`).
-  - `resolveStaticDeclarationBranch` (unifies `Expression.hs:657` and `Inverse.hs:365`).
+  - `resolveStaticDeclarationBranch` (`Evaluation/Scope.hs`, unifies `Expression.hs`, `Inverse.hs`, and `Closure/Resolver.hs`).
   - `buildDeclarationCanonicalEvidence` (unifies `attachDeclarationCanonicalEvidence` and `requireDeclarationCanonicalEvidence`) and shared `DeclarationCanonicalWitness` wrapper.
   - `checkDistinctPairs` / `requireDisjointNameOverlap` (shared by `Function/Generics.hs` and `Declaration/Admission.hs`).
   - `scopeLocalDeclarationMembers` (shared by `Scope.hs` and `Scope/DependentDeclarations.hs`).
@@ -149,17 +160,16 @@ The 12 constant operations are imported and called directly; `freshOwner` uses `
 
 1. **`RewriteStackOperations` 18-field dictionary** (`SyntaxRewriting/Stack/Monad.hs`) and exported `admitBlockEffects` (`Container.hs`).
 2. **Ignored `Scope` parameter on `SyntaxEvaluator.observeSyntaxTarget`** (`Evaluation/Declaration.hs`, `Evaluation/Expression.hs`, `SyntaxRewriting.hs`).
-3. **`Resolver.resolveContextualDepth`**, `contextualBoundDepth`, and the dead lookup branch in `Evaluation/Closure.hs:117-122` (keep the `_this n`/`_it n` short-circuit guard).
+3. **`Resolver.resolveContextualDepth`**, `contextualBoundDepth`, **`DependencyRoot` (`AmbientRoot`/`ContextualThisRoot`)**, **`FixedThisBound`**, **`explicitSelf`** in `Evaluation/Function.hs`, dead **`closeExpression`**, and the erroneous `FunctionApplication (IdentifierReference name) (EllipsisNatural 0)` arm in `Evaluation/Closure.hs:referencePath`.
 4. **`ScopedDependentDeclaration.scopedDeclarationFamilyCapturedScope`** (`src/DatraTypes/Evaluation/Value.hs`; `scopedDependentDeclarationFamilyScope = scopedDeclarationCapturedScope`).
 5. **`DeclarationCanonicalEvidence.canonicalProjectName`** (`src/DatraTypes/Evaluation/Value.hs`; call `projectDeclarationSourceName` directly) and stored `canonicalPresentValue` closure (convert to a plain function).
 6. **`ScopeHandoffDecision.RejectScopeProtection`** (`src/DatraTypes/Scope/Protection.hs`).
 7. **`BlockExecutionResult.blockExecutionCompletedScope`** (`app/DatraTypes/Evaluation.hs` — return `InterpretedValue` directly from block execution; migrate the 3 test sites reading the discarded scope).
-8. **`DependencyRoot.ContextualRoot ContextualRole`** narrowed to `ContextualThisRoot` (`app/DatraTypes/Closure.hs`).
-9. **`DeclarationInterpreter`, `ScopedInterpreter`, `DeclarationScopeInstaller`**, and the 3-dummy-callback shim `evaluateDeclarationScopeWithoutContextualThis`.
-10. **17 unreachable `_ -> Right neverValue` fallback branches** in protected operations.
-11. **55-constructor `OperatorExpression` shadow ADT + `lower`** (`src/DatraLanguage/AST.hs:525-773`) replaced with direct `Expression -> Expression` lowering.
-12. **Zero-caller dead symbols**: `declarationLiterals` (`StringInterpolation.hs`), `applicationSpine` (`Application.hs`), `completedCaptureRejections` (`SyntaxRewriting/Types.hs`), dead `AtlasMap`/`MapSequence` arms in `rebuildRewriteChildren` (`Container.hs`), `slotGetsOccurrence` (`Stack/Monad.hs`), `SymbolLiteral`, `StringTypeSymbol`, `GenericBoundMismatch`, `EvaluatedAsciiStringMember`, `MissingNativeArgument`, `RedundantAssignment`, vestigial `isCanonical :: Bool` in `DependentArgumentTypeSemantics`, `genericDomainToBodyHandoff` duplicate, redundant `Parsing.hs` aliases/rules (`eitherExpressionWithOperator`, `bareIdentifier`, `stringExpression`, `logicalLineBreak`, `arrowExpressionWithLayer`'s unused layer arg, `maybeThenExpressionFrom` constant tuple), and unused internal exports.
-13. **`Datra.do_body` (`libs/std.datra:49-50`), `AST.FunctionBody`, `DoWord`, `FunctionBodyContainer`/`FunctionBodySlot`/`FunctionDeclSlot`, `SyntaxCategory.FunctionBodyAST`, `Datra.FunctionBody`, and bare `makeFunctionBodyValue` source construction** (unified onto `ExpressionBlock` / `begin` + `PrimitiveFunctionBodyTypeFamily`; see below).
+8. **`DeclarationInterpreter`, `ScopedInterpreter`, `DeclarationScopeInstaller`**, and the 3-dummy-callback shim `evaluateDeclarationScopeWithoutContextualThis`.
+9. **17 unreachable `_ -> Right neverValue` fallback branches** in protected operations.
+10. **55-constructor `OperatorExpression` shadow ADT + `lower`** (`src/DatraLanguage/AST.hs:525-773`) replaced with direct `Expression -> Expression` lowering.
+11. **Zero-caller dead symbols**: `declarationLiterals` (`StringInterpolation.hs`), `applicationSpine` (`Application.hs`), `completedCaptureRejections` (`SyntaxRewriting/Types.hs`), dead `AtlasMap`/`MapSequence` arms in `rebuildRewriteChildren` (`Container.hs`), `slotGetsOccurrence` (`Stack/Monad.hs`), `SymbolLiteral`, `StringTypeSymbol`, `GenericBoundMismatch`, `EvaluatedAsciiStringMember`, `MissingNativeArgument`, `RedundantAssignment`, vestigial `isCanonical :: Bool` in `DependentArgumentTypeSemantics`, `genericDomainToBodyHandoff` duplicate, redundant `Parsing.hs` aliases/rules (`eitherExpressionWithOperator`, `bareIdentifier`, `stringExpression`, `logicalLineBreak`, `arrowExpressionWithLayer`'s unused layer arg, `maybeThenExpressionFrom` constant tuple), and unused internal exports.
+12. **`Datra.do_body` (`libs/std.datra:49-50`), `AST.FunctionBody`, `DoWord`, `FunctionBodyContainer`/`FunctionBodySlot`/`FunctionDeclSlot`, `SyntaxCategory.FunctionBodyAST`, `Datra.FunctionBody`, and bare `makeFunctionBodyValue` source construction** (unified onto `ExpressionBlock` / `begin` + `PrimitiveFunctionBodyPrimitive`; see below).
 
 ---
 
@@ -171,7 +181,7 @@ Unifying source function bodies onto `ExpressionBlock` (`begin ... yield ...`) e
 - **Single unambiguous syntactic boundary**: Source function construction always attaches a body (`EvaluatedExpressionBlock` or primitive host body) to a `FunctionTypeExpression` (`domain -> codomain`). Bare `GenericIntroductionExpression` remains rejected outside `FunctionTypeExpression` (`GenericIntroductionOutsideFunctionType`).
 - **Why omitted-`->` application (`lhs (begin ...)`) is not added**:
   - `FunctionApplication lhs beginCall` is syntactically indistinguishable from calling a higher-order function with a first-class `ExpressionBlock` argument (e.g., `run (begin yield it + 1)` where `it` belongs to the enclosing function vs `Nat (begin yield it + 1)` where `it` would bind a new parameter).
-  - Keeping `FunctionTypeExpression` as the sole owner keeps `AST.attachedFunctionSignature`, `Evaluation/Closure.hs` (`rewriteTypedFunction`), `Evaluation/Declaration.hs` (`withDeclarationProvisionalSeed`), `SyntaxRewriting.hs` (`expectsDeclarationResult`), and `Evaluation/Expression.hs` unambiguous and single-path.
+  - Keeping `FunctionTypeExpression` as the sole owner keeps `AST.attachedFunctionSignature`, `Evaluation/Closure.hs` (`closeFunctionSignature`), `Evaluation/Declaration.hs` (`withDeclarationProvisionalSeed`), `SyntaxRewriting.hs` (`expectsDeclarationResult`), and `Evaluation/Expression.hs` unambiguous and single-path.
   - Call-site generic argument inference (`Evaluation/Function/Generics.hs`, `argumentSchemaInferredGenericNames`, `inferGenericArgument`) is orthogonal and remains active.
   - Future body-driven codomain inference attaches cleanly to `FunctionTypeExpression` / `PreparedFunctionSignature.signatureStaticCodomain` via an explicit syntactic codomain form rather than overloading `FunctionApplication`.
 - **`libs/std.datra` updates**:
@@ -181,7 +191,7 @@ Unifying source function bodies onto `ExpressionBlock` (`begin ... yield ...`) e
 
 ### 2. Separate Host Primitive Bodies from `SyntaxCategory`
 - **Delete `SyntaxCategory.FunctionBodyAST`** (`src/DatraTypes/Evaluation/DatraType.hs`, `SyntaxCapture.hs`, `DatraHost.hs:46`), leaving `SyntaxCategory` strictly for real AST categories (`ExpressionAST`, `DependentArgumentAST`, `BlockAST`, `IdentifierExpressionAST`).
-- **Introduce `PrimitiveFunctionBodyTypeFamily`** (non-syntax `DatraTypeFamily` in `Evaluation/DatraType.hs` and `TypeFamily/Primitive.hs`):
+- **Introduce `PrimitiveFunctionBodyPrimitive`** (non-syntax `PrimitiveType` in `Evaluation/DatraType.hs` and `TypeFamily/Primitive.hs`):
   - Keeps `makePrimitiveFunctionBody` and `interpretedFunctionBody` for the 6 host primitive bodies (`Datra.let_body`, `def_body`, `rule_body`, `parse_natural_body`, `from_body`, `range_body`).
   - Removes `makeFunctionBodyValue` as a general source-function constructor (internal to `makePrimitiveFunctionBody` only).
 
@@ -189,11 +199,13 @@ Unifying source function bodies onto `ExpressionBlock` (`begin ... yield ...`) e
 - **Structural source representation** (`src/DatraTypes/FunctionSource.hs`):
   - Add `ClosedBlockFunctionSource Bool Expression ExpressionBlock` (recording `selfRecursive`, closed `FunctionTypeExpression` signature, and closed `ExpressionBlock` body). Pure function types (`Nat -> Nat`) continue using `ClosedFunctionSource ClosedExpression`.
   - Eliminates the need for `AST.FunctionBody` inside `FunctionSource` and `ClosedExpression` while preserving structural function equality (`Eq`/`Ord`) across both closed source captures and `ExpressionBlock` normalization.
-- **Closure collection** (`app/Evaluation/Closure.hs`):
-  - Replace the `FunctionBody` arm of `closeExpression`/`rewrite` with `closeFunctionBlock`, which closes `(domain, codomain, bodyDecls, yieldedExpr)` with `[parameterNames domain, genericNames, ContextualIt]` bound.
-  - Because signature-bound parameter and generic names are in `bound`, any outer declaration sharing a parameter name (e.g., `n := 100; f := ({n? : Nat} -> Nat) (begin x := 1; yield n + x)`) is excluded from the function's captured declarations, preserving semantic function equality regardless of outer shadowed bindings.
+- **Lazy block & function closure collection** (`app/Evaluation/Closure.hs`, `app/Evaluation/Closure/Resolver.hs`):
+  - `EvaluatedExpressionBlock` stores both its live `EvaluatedExpressionBlockOrigin` (executed directly in same-scope execution without forcing closure collection) and a lazy `Maybe EvaluatedExpressionBlockClosure` (used only for cross-scope replay, equality, and serialization).
+  - `closeFunctionBlock` closes `(domain, codomain, bodyDecls, yieldedExpr)` with `[parameterNames domain, genericNames]` and local `ContextualIt` / `ContextualThis` depths tracked uniformly; `selfRecursive` is `True` solely when closure collection actually rewrites a `ClosureSelf` back-edge (never merely because an enclosing `begin` block has `ContextualThis`).
+  - Because signature-bound parameter and generic names are in `envBound`, any outer declaration sharing a parameter name (e.g., `n := 100; f := ({n? : Nat} -> Nat) (begin x := 1; yield n + x)`) is excluded from the function's captured declarations, preserving semantic function equality regardless of outer shadowed bindings.
+  - Free outer contextual references (`_this d` / `_it d` with `d >= localDepth role`, or ambient `this`/`it` resolving to a `ContextualDeclarationLayer` when `localDepth role == 0`) mark the closure unresolved (`UnresolvedFunctionSource` / `Nothing`) so closures capturing distinct outer contextual values never falsely compare equal while live execution continues via the captured scope.
 - **Unified block-to-function attachment** (`app/Evaluation/Expression.hs`, `app/Evaluation/Function.hs`, `app/Evaluation/Declaration.hs`):
-  - `createFunctionWithEvaluatedTypes` drops `Maybe` on `annotatedSignature` (always takes `(Expression, Expression)`) and accepts an `EvaluatedExpressionBlock` (installing the block's captured inputs/providers/declarations underneath the function's generic binders, parameter bindings, `ContextualIt`, and body declarations).
+  - `createFunctionWithEvaluatedTypes` drops `Maybe` on `annotatedSignature` (always takes `(Expression, Expression)`) and accepts an `EvaluatedExpressionBlock` (using live `origin` directly when same-scope, or `replayClosedBlockScope` for deserialized/cross-scope blocks, underneath the function's generic binders, parameter bindings, `ContextualIt`, and body declarations).
   - Supports all three call patterns through the same constructor:
     1. **Direct typed block**: `FunctionApplication (FunctionTypeExpression domain codomain) bodyExpr` when `bodyExpr` evaluates to `EvaluatedExpressionBlock` (via `Datra.begin`, `Std.begin`, or a pre-evaluated block variable `b`).
     2. **First-class signature variable**: `applyFunction` attaches either `interpretedFunctionBody` (primitive host body) or `interpretedExpressionBlock` (`EvaluatedExpressionBlock`) to a signature-only `EvaluatedFunction` (`functionInvoke = Nothing, functionSource = Nothing`).
@@ -224,14 +236,16 @@ Unifying source function bodies onto `ExpressionBlock` (`begin ... yield ...`) e
   - Fix **`testAcceptedOperandMatch`** and **`testHeldOperandMatch`** to bind `operand_type` in the rule's lexical scope (matching production's lexical capture-schema rule) and test caller bindings / `let unlock` through the operand's argument expression. Delete `rewriteTestSyntax`.
 - **`test/Datra/Interpreter/ClosureCollectorTests.hs`**:
   - Delete obsolete `testContextualDepth` (`445-457`) and `resolveContextualDepth` from `emptyResolver`.
-  - Migrate the 12 synthetic `Resolver Identity` mock tests (`207-373`, `459-475`) to run through `evaluateExpressionInScope` / `executeExpressionBlock` + real `closureResolver` (resolving `testQualifiedRoot`/`testSharedRoot` divergence from production).
+  - Migrate the 12 synthetic `Resolver Identity` mock tests (`207-373`, `459-475`) to run through `evaluateExpressionInScope` / `executeExpressionBlock` + real `scopeClosureResolver` (resolving `testQualifiedRoot`/`testSharedRoot` divergence from production).
 - **`test/Datra/Interpreter/ScopeTests.hs`** & **`test/Datra/Interpreter/ValInjectivityTests.hs`**:
   - Keep `WithExpression` tests (since `WithExpression` is retained for `with_body`).
   - Move `"ordinary declaration lookup preserves a block value"` out of `withExpressionTests`; fix `blockScope` (`548-551`) and `moduleScope` (`750-755`) misuse of `ContextualDeclarationLayer ContextualIt` to use ordinary scopes/blocks; replace hand-built `EvaluatedFunction` (`1297-1307`) with a real evaluated function; remove `RejectScopeProtection` test (`1344`); migrate the 3 `blockExecutionCompletedScope` assertions (`ScopeTests.hs:470, 1200`, `ValInjectivityTests.hs:467`) to real block/expression evaluation.
 - **`test/Datra/TestSupport.hs`**: Consolidate duplicated `parseDatra`, `parseDatraAst`, `renderParseFailure`, `ref`, `templateLiteral`, `testStringTemplate`, and `assertAstRoundTrip` from `DatraParsingTests.hs` and `DatraRewriteStackTests.hs`, and route `evaluateClosedLocatedExpression` through `Runtime.evaluateLocatedInScope`.
 
 ### New Regression Tests (Ordinary Declarations, No `std.datra` Dependency)
-- **Phase 0.3**: Source function from `(sig) (begin ... yield ...)`, outer variable shadowed by parameter does not leak into function closure or break function equality, first-class block variable `(sig) b` preserves its defining lexical captures, first-class signature variable `Sig (begin ...)`, and primitive host function bodies (`Datra.let_body`, `from_body`, etc.) continue attaching cleanly.
+- **Phase 0.3**:
+  - Source function from `(sig) (begin ... yield ...)`, outer variable shadowed by parameter does not leak into function closure or break function equality, first-class block variable `(sig) b` preserves its defining lexical captures, first-class signature variable `Sig (begin ...)`, nested `begin` inside a captured peer, and primitive host function bodies (`Datra.let_body`, `from_body`, etc.) continue attaching cleanly.
+  - Contextual `this`/`it` closure invariants: identical capture-free functions at top level vs inside `begin` compare equal (`selfRecursive = False`); recursive `self 0` preserves argument `0`; closures referencing outer `_this 1` or `_it 1` do not falsely compare equal across distinct outer values while still executing correctly in live scope; `OptionalThen` (`!?`) binds local `it`; user-authored `this := 23` in a resource without contextual `this` is captured normally when referenced from a function signature; `_it 0` is recognized by `Evaluation/Inverse.hs` (`exprReferencesCaptures` and `analyzeExpressionInverter`).
 - **Phase 1**: Speculative container failing frame admission propagates the real admission error (e.g. duplicate non-rule names, invalid schema) instead of rolling back to `UnknownIdentifier`; dropped rejections preserved across `enterLineSplit`/`enterUngroupedSequence`; `verifyDeferredSlots` preserves refreshed selections; candidate block-capture admission does not abort on refuted candidates and is enforced on wake; `Exact.hs` trailing-capture decoding.
 - **Phase 2**: Syntax-category (`Datra.Expr`), optional-prefix (`if ... (else ...)?`), and non-stringifiable (`%Bool or %Bool`) `rule` declarations admitted alongside non-rules; overlapping non-rules still rejected with `OverlappingNames` / canonical presentation disjointness; concrete same-frame `rule` collision reports `OverlappingNames`; concrete string lookup matching a `rule`'s literal skeleton skips non-stringifiable `rule` branches cleanly; coverage across optional names (`a? : T`), optional values (`T?`), specification (`~>`/`<~`), and subfederation (`of`).
 - **Phase 3**: Self-referential / mutually-recursive cyclic `let` chain (zero-capture and parameterized capture-independent RHS) evaluates in linear rather than multiplicative work; cyclic error reports cleanly without `<<loop>>`; `exprReferencesCaptures` catches `contextualPrivateName ContextualIt` and `Lookup`.
@@ -241,26 +255,27 @@ Unifying source function bodies onto `ExpressionBlock` (`begin ... yield ...`) e
 
 ## Phased Execution Checklist
 
-- [ ] **Phase 0 — Cabal Sublibrary, Dead-Pathway Removal, `ExpressionBlock` Function Bodies & Test Alignment**
+- [ ] **Phase 0 — Cabal Sublibrary, Dead-Pathway Removal, `ExpressionBlock` Function Bodies, Closure/Contextual Cleanup & Test Alignment**
   - [x] Extract `app/` internal sublibrary (`datra-runtime`) in `datra-haskell.cabal`.
-  - [x] Delete `resolveContextualDepth`, ignored `Scope` param on `observeSyntaxTarget`, `scopedDeclarationFamilyCapturedScope`, `canonicalProjectName` (plain `presentCanonicalValue`), `RejectScopeProtection`, `BlockExecutionResult.blockExecutionCompletedScope`, `ContextualRoot` payload.
+  - [x] Delete `resolveContextualDepth`, ignored `Scope` param on `observeSyntaxTarget`, `scopedDeclarationFamilyCapturedScope`, `canonicalProjectName` (plain `presentCanonicalValue`), `RejectScopeProtection`, `BlockExecutionResult.blockExecutionCompletedScope`.
   - [x] Migrate tests in `DatraRewriteStackTests.hs`, `ClosureCollectorTests.hs`, `ScopeTests.hs`, `ValInjectivityTests.hs`, and consolidate `TestSupport.hs`.
-  - [ ] Unify source function bodies onto `ExpressionBlock` (`begin`), introduce `PrimitiveFunctionBodyTypeFamily`, add `ClosedBlockFunctionSource`, delete `Datra.do_body`, `AST.FunctionBody`, `DoWord`, `FunctionBodyContainer`/`FunctionBodySlot`/`FunctionDeclSlot`, `SyntaxCategory.FunctionBodyAST`, `Datra.FunctionBody`, update `libs/std.datra` (`-> Any` + `begin`), and migrate affected tests.
-  - [ ] Verify: `cabal test datra-rewrite-stack-test datra-interpreting-test -f-liquid` (non-stdlib filter until Phases 1–3 land).
+  - [ ] Unify source function bodies onto `ExpressionBlock` (`begin`), introduce `PrimitiveFunctionBodyPrimitive`, add `ClosedBlockFunctionSource`, delete `Datra.do_body`, `AST.FunctionBody`, `DoWord`, `FunctionBodyContainer`/`FunctionBodySlot`/`FunctionDeclSlot`, `SyntaxCategory.FunctionBodyAST`, `Datra.FunctionBody`, update `libs/std.datra` (`-> Any` + `begin`).
+  - [ ] Execute Closure & Contextual (`this`/`it`) single-responsibility split: `contextualRoleNames`, `contextualAccessRole`, `SyntaxCapture.isBlockCaptureTarget`, `Scope.resolveStaticDeclarationBranch`, `Scope/Contextual.hs` layer inspection & `isolateContextualScope`, `Scope/Lookup.hs` `ClosureSelection`, `Declaration/Branch.hs` (`prepareDependentDeclarationBranchWith`), `Block.replayClosedBlockScope`, lean `ReaderT`/`StateT` `Evaluation/Closure.hs` (local contextual depth tracking; delete `closeExpression`, `explicitSelf`, `FixedThisBound`, `DependencyRoot`, and buggy `f 0` arm), thin `Evaluation/Closure/Resolver.hs`, and `_it 0` fix in `Evaluation/Inverse.hs` & `Evaluation/Identifier.hs`.
+  - [ ] Migrate affected tests and add Phase 0.3 regression tests; verify: `cabal test datra-rewrite-stack-test datra-interpreting-test -f-liquid` (non-stdlib filter until Phases 1–3 land).
 
 - [ ] **Phase 1 — Issue 2 (Speculation Rollback) & `SyntaxRewriting` Stack Refactor**
-  - Replace `RewriteStackOperations` with `StackM`/`StackEnv`; split `SyntaxRewriting/Stack/Types.hs`; move capture predicates to `Capture.hs`.
+  - Replace `RewriteStackOperations` with `StackM`/`StackEnv`; split `SyntaxRewriting/Stack/Types.hs`; move `forwardsCapturePublications` to `Capture.hs`.
   - Fix rollback boundary (`finalizePublishingContainer` outside `tryTransaction`), `verifyDeferredSlots` selection refresh, commit-time `stackAdmitCandidate`, `trySpliceIntoSequenceContainer` rejection preservation, `Exact.hs` trailing capture, `CandidateHeld` `NonEmpty`, subtree/rebase unifications, and `StackM`/`MaybeT`/`StateT` cleanups.
   - Add Phase 1 regression tests; verify: `cabal test datra-rewrite-stack-test -f-liquid`.
 
 - [ ] **Phase 2 — Issue 1 (`rule` Admission Option A) & `Declaration`/`Scope` Split**
   - Extract `Evaluation/Declaration/Admission.hs`; move `SyntaxEvaluator` to `DatraTypes/Evaluation.hs` and frame-tying helpers to `Scope/DependentDeclarations.hs`.
   - Implement Option A in `admitDeclarationNames`, `selectAdmittedDeclarationName`, and `selectDeclarationMemberInGroup`.
-  - Unify `evaluateDeclarationTarget` (fixing `Projection.hs:137`), `materializeDeclarationBranch`, `resolveStaticDeclarationBranch`, `checkDistinctPairs`, `scopeLocalDeclarationMembers`; fix `stripLayer` preserving `AdmittedDeclarations`; avoid redundant `tieFrameDeclarations` in `processContainerWakes`.
+  - Unify `evaluateDeclarationTarget` (fixing `Projection.hs:137`), `materializeDeclarationBranch`, `checkDistinctPairs`, `scopeLocalDeclarationMembers`; fix `stripLayer` preserving `AdmittedDeclarations`; avoid redundant `tieFrameDeclarations` in `processContainerWakes`.
   - Add Phase 2 regression tests; verify: `cabal test datra-interpreting-test datra-rewrite-stack-test -f-liquid`.
 
 - [ ] **Phase 3 — `EvalM`, Local Monads & Issue 3 (Lazy Per-Scope Memoization)**
-  - Implement `Traversable` protection combinators (`Protection.hs`), `MaybeT` (`Inverse.hs`, `Scope/Lookup.hs`), `StateT` (`prepareDependentDeclarationBranchWith`, `capturedBlockDeclarations`), `ReaderT` (`Closure.hs`), `contextualRoleNames`, and `expressionChildren`-based `exprReferencesCaptures`.
+  - Implement `Traversable` protection combinators (`Protection.hs`), `MaybeT` (`Inverse.hs`, `Scope/Lookup.hs`), `StateT` (`prepareDependentDeclarationBranchWith`, `capturedBlockDeclarations`), and `expressionChildren`-based `exprReferencesCaptures`.
   - Collapse duplicated generic telescope walk in `Function/Generics.hs`; split `Declaration/Canonical.hs`, `Declaration/Invoke.hs`, and `createFunctionWithEvaluatedTypes`.
   - Migrate evaluation modules to `EvalM` with `deferEval`/`captureEval` preserving all 5 laziness boundaries.
   - Add per-branch lazy `DeclarationNameEvidence` and `DeclarationEvaluationMemo` on `ScopedDependentDeclaration` (zero-capture + capture-independent RHS, strictly gated on `null resolving`, reset in `retainPreparedWrapper`).
