@@ -19,6 +19,7 @@ import DatraTypes
   , InterpretedValue
   , InterpretingError (TemporaryCanonicalPresentationUnavailable, UnknownIdentifier)
   , canonicalValueText
+  , childEvaluationIdentity
   , rootEvaluationIdentity
   , closedExpressionBody
   , closedExpressionCapturedDeclarations
@@ -259,9 +260,9 @@ testDistinctScopes = do
   let same = declaration "same" (EllipsisNatural 1)
       left = declaration "left" (ref "same")
   outer <- either (assertFailure . show) pure
-    (evaluateDeclarationScope rootEvaluationIdentity rootScope [] [same, left])
+    (evaluateDeclarationScope (childEvaluationIdentity 0 rootEvaluationIdentity) rootScope [] [same, left])
   inner <- either (assertFailure . show) pure
-    (evaluateDeclarationScope rootEvaluationIdentity outer [] [same])
+    (evaluateDeclarationScope (childEvaluationIdentity 1 rootEvaluationIdentity) outer [] [same])
   closed <- evaluatedFunctionSourceIn inner
     (functionExpression (AtlasMap [ref "left", ref "same"]))
   assertEqual "scope identity prevents accidental deduplication"
@@ -410,7 +411,7 @@ testContextualNamePairs = do
   closed <- evaluatedFunctionSourceIn scope source
   assertEqual "local contextual names never capture an outer surface alias" []
     (closedExpressionCapturedDeclarations closed)
-  assertEqual "both surface aliases and private accessors stay local" source
+  assertEqual "both surface aliases and private accessors stay local" (Fun source)
     (closedExpressionBody closed)
 
 evaluatedFunctionSource

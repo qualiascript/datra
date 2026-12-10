@@ -12,14 +12,33 @@ module Datra.TestSupport
   , evaluateWithModules
   , executeWithModules
   , renderInterpretedValue
+  , renderParseFailure
+  , parseDatraWithSourceName
+  , parseDatraAstWithSourceName
+  , assertAstRoundTripWithSourceName
+  , ref
+  , templateLiteral
+  , testStringTemplate
   ) where
 
-import DatraLanguage.AST (Expression)
+import CanonicalParsing (parseDatraAstLocatedWithSourceName)
+import Data.List.NonEmpty qualified as NonEmpty
+import DatraLanguage.AST
+  ( Expression (..)
+  , SimpleIdentifierString (SimpleIdentifierString)
+  , StringTemplateInterpolation (..)
+  )
 import DatraLanguage.Diagnostics
   ( DatraError
   , Located (..)
+  , withoutSourceSpan
   )
 import DatraLanguage.Diagnostics.Application (ParseFailure)
+import DatraLanguage.Diagnostics.Localization
+  ( Locale (English)
+  , renderDatraError
+  )
+import DatraLanguage.Pretty (renderExpression)
 import DatraTypes
   ( InterpretedValue
   , InterpretingError
@@ -38,6 +57,7 @@ import Interpreting.Source
   , emptyPreparedModules
   , parseDatraSourceLocatedWithModulesAndStandardLibraryVisibility
   )
+import Parsing (parseDatraRawLocatedWithSourceName)
 import Runtime (evaluateLocatedInScope)
 import Test.Tasty (TestName, TestTree)
 import Test.Tasty.HUnit
@@ -166,3 +186,47 @@ assertFailureResult label expected result =
 
 first :: (left -> right) -> Either left value -> Either right value
 first transform = either (Left . transform) Right
+
+renderParseFailure :: ParseFailure -> String
+renderParseFailure = renderDatraError English . withoutSourceSpan
+
+parseDatraWithSourceName :: FilePath -> String -> Either ParseFailure Expression
+parseDatraWithSourceName sourceName source = do
+  Located _ parsed <- parseDatraRawLocatedWithSourceName sourceName source
+  pure (case parsed of
+    SyntaxBoundary value -> value
+    value -> value)
+
+parseDatraAstWithSourceName :: FilePath -> String -> Either ParseFailure Expression
+parseDatraAstWithSourceName sourceName source =
+  locatedValue <$> parseDatraAstLocatedWithSourceName sourceName source
+
+assertAstRoundTripWithSourceName :: FilePath -> String -> String -> IO ()
+assertAstRoundTripWithSourceName sourceName label renderedAst =
+  case renderExpression <$> parseDatraAstWithSourceName sourceName renderedAst of
+    Left message ->
+      fail
+        (label <> ": emitted AST could not be parsed: "
+          <> renderParseFailure message)
+    Right roundTripped
+      | roundTripped == renderedAst -> pure ()
+      | otherwise ->
+          fail
+            ( label
+                <> ": AST round trip changed "
+                <> show renderedAst
+                <> " to "
+                <> show roundTripped
+            )
+
+ref :: String -> Expression
+ref = IdentifierReference . SimpleIdentifierString
+
+templateLiteral :: String -> StringTemplateInterpolation Expression
+templateLiteral = StringTemplateInterpolation . AsciiStringLiteral
+
+testStringTemplate :: [StringTemplateInterpolation Expression] -> Expression
+testStringTemplate parts =
+  case NonEmpty.nonEmpty parts of
+    Just nonEmptyParts -> StringTemplate nonEmptyParts
+    Nothing -> error "test attempted to construct an empty string template"

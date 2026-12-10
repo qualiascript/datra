@@ -53,19 +53,23 @@ import DatraLanguage.AST.Syntax qualified as AST
 import DatraLanguage.AST.Reserved qualified as Reserved
 import DatraLanguage.AST.Source (renderSourceExpression)
 import DatraLanguage.ConcreteSyntax (sourceSpace)
+import Datra.TestSupport
+  ( assertAstRoundTripWithSourceName
+  , parseDatraAstWithSourceName
+  , parseDatraWithSourceName
+  , ref
+  , renderParseFailure
+  , templateLiteral
+  , testStringTemplate
+  )
 import DatraLanguage.Diagnostics
   ( Located (Located, locatedValue)
   , SourcePosition (SourcePosition)
   , SourceSpan (SourceSpan)
-  , withoutSourceSpan
   )
 import DatraLanguage.Diagnostics.Application
   ( LiteralTemplateParseFailure (..)
   , ParseFailure (..)
-  )
-import DatraLanguage.Diagnostics.Localization
-  ( Locale (English)
-  , renderDatraError
   )
 import DatraLanguage.Identifier qualified as Identifier
 import Interpreting.Source
@@ -78,7 +82,6 @@ import Parsing
   ( parseDatraRawLocatedWithSourceName
   , parseSourceExpression
   )
-import CanonicalParsing (parseDatraAstLocatedWithSourceName)
 import DatraTypes.FunctionType
   ( GenericBinder (..)
   , genericBinders
@@ -119,23 +122,14 @@ import Test.Tasty.HUnit (assertBool, assertEqual, assertFailure, testCase)
 main :: IO ()
 main = defaultMain testTree
 
-renderParseFailure :: ParseFailure -> String
-renderParseFailure = renderDatraError English . withoutSourceSpan
-
 testSourceName :: FilePath
 testSourceName = "test/DatraParsingTests.hs"
 
 parseDatra :: String -> Either ParseFailure Expression
-parseDatra source = do
-  Located _ parsed <-
-    parseDatraRawLocatedWithSourceName testSourceName source
-  pure (case parsed of
-    SyntaxBoundary value -> value
-    value -> value)
+parseDatra = parseDatraWithSourceName testSourceName
 
 parseDatraAst :: String -> Either ParseFailure Expression
-parseDatraAst source = locatedValue <$>
-  parseDatraAstLocatedWithSourceName testSourceName source
+parseDatraAst = parseDatraAstWithSourceName testSourceName
 
 testTree :: TestTree
 testTree =
@@ -2765,22 +2759,7 @@ assertAstOutput label source expected = do
     canonicalAst = toOperatorExpression . normalizeExpression
 
 assertAstRoundTrip :: String -> String -> IO ()
-assertAstRoundTrip label renderedAst =
-  case renderExpression <$> parseDatraAst renderedAst of
-    Left message ->
-      fail
-        (label <> ": emitted AST could not be parsed: "
-          <> renderParseFailure message)
-    Right roundTripped
-      | roundTripped == renderedAst -> pure ()
-      | otherwise ->
-          fail
-            ( label
-                <> ": AST round trip changed "
-                <> show renderedAst
-                <> " to "
-                <> show roundTripped
-            )
+assertAstRoundTrip = assertAstRoundTripWithSourceName testSourceName
 
 assertRejected :: String -> String -> IO ()
 assertRejected label source = do
@@ -2824,25 +2803,9 @@ containsFunctionBody :: Expression -> Bool
 containsFunctionBody FunctionBody {} = True
 containsFunctionBody value = any containsFunctionBody (expressionChildren value)
 
--- Source expectations describe the emitted AST directly. Keep these independent
--- of the parser's syntax expansion so they can catch changes in that expansion.
-ref :: String -> Expression
-ref = IdentifierReference . SimpleIdentifierString
-
 scopeAccess :: Expression -> String -> Expression
 scopeAccess source name = ScopedExpression source
   (IdentifierReference (SimpleIdentifierString name))
-
-templateLiteral :: String -> StringTemplateInterpolation Expression
-templateLiteral = StringTemplateInterpolation . AsciiStringLiteral
-
-testStringTemplate
-  :: [StringTemplateInterpolation Expression]
-  -> Expression
-testStringTemplate parts =
-  case NonEmpty.nonEmpty parts of
-    Just nonEmptyParts -> StringTemplate nonEmptyParts
-    Nothing -> error "test attempted to construct an empty string template"
 
 modified :: DeclarationModifier -> Expression -> Expression
 modified modifier expressionValue =

@@ -633,6 +633,8 @@ test-suite datra-rewrite-stack-test
     type:             exitcode-stdio-1.0
     hs-source-dirs:   test
     main-is:          DatraRewriteStackTests.hs
+    other-modules:
+        Datra.TestSupport
     ghc-options:      -main-is DatraRewriteStackTests.main
     build-depends:
         base >= 4.14 && < 5,
@@ -646,6 +648,8 @@ test-suite datra-parsing-test
     type:             exitcode-stdio-1.0
     hs-source-dirs:   test
     main-is:          DatraParsingTests.hs
+    other-modules:
+        Datra.TestSupport
     ghc-options:      -main-is DatraParsingTests.main
     build-depends:
         base >= 4.14 && < 5,

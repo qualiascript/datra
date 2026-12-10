@@ -448,7 +448,7 @@ withExpressionTests = testGroup "structural with strict imports"
           (makeWithExpression [ref "block_source"] (ref "only_first")) of
         Left failure -> assertFailure (show failure)
         Right value -> assertEqual "with block result"
-          "2" (renderInterpretedValue value)
+          (Just 2) (interpretedInteger value)
   , testCase "WithExpression preserves contextual this depth in a closure" $ do
       let block marker = makeExpressionBlock []
             [declaration "marker" marker] (ref "this")
@@ -463,7 +463,7 @@ withExpressionTests = testGroup "structural with strict imports"
               (FunctionBody [] (inspect depth)))
             (AtlasMap [])
           inspectValue result = either (assertFailure . show)
-            (pure . renderInterpretedValue) result
+            (pure . interpretedInteger) result
       outer <- execute rootScope 11
       inner <- execute outer 22
       let caller = extendDependentDeclarations
@@ -474,11 +474,11 @@ withExpressionTests = testGroup "structural with strict imports"
             opened <- inspectValue
               (evaluateWithExpression caller []
                 (makeWithExpression [ref "operand"] expression))
-            assertEqual "the caller's contextual level" expected before
+            assertEqual "the caller's contextual level" (Just expected) before
             assertEqual "the operand's contextual this stays in the operand" before opened
-      compareDepth "11" (inspect 1)
-      compareDepth "22" (callClosed 1)
-      compareDepth "11" (callClosed 2)
+      compareDepth 11 (inspect 1)
+      compareDepth 22 (callClosed 1)
+      compareDepth 11 (callClosed 2)
   , testCase "WithExpression preserves contextual it depth in a closure" $ do
       let contextual = extendConstantContextualScope ContextualIt (naturalValue 22)
             (extendConstantContextualScope ContextualIt (naturalValue 11) rootScope)
