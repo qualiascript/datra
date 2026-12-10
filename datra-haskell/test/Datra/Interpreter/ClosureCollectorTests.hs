@@ -621,7 +621,8 @@ testInverseRecognizesExplicitItZero = do
   directVal <- either (fail . show) pure
     (executeExpressionInScope scope (hostBeginExpression [directDecl] (ref "direct 42")))
   directElem <- either (fail . show) pure (accessValues directVal (naturalValue 0))
-  assertEqual "direct 42 evaluates to tuple carrying 42" (Just 42) (interpretedInteger directElem)
+  assertEqual "direct 42 evaluates to tuple carrying 42 ~> Int" (Just 42)
+    (interpretedSpecificationSourceValue directElem >>= interpretedInteger)
   assertEqual "explicit _it 0 on declaration RHS proves injective and retains canonical presentation"
     (Right "direct 42") (canonicalValueText directVal)
 

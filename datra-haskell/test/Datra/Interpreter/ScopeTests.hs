@@ -883,7 +883,7 @@ declarationAdmissionTests = testGroup "block name admission"
       let duplicate = sourceDependentDeclarationBinding (binding [] "itemx" missingBody)
           conflictingScope = extendDependentDeclarations [host]
             (extendDependentDeclarations [duplicate, duplicate] rootScope)
-      assertOverlap (Just "itemx") (evaluateExpressionInScope conflictingScope (locatedValue decoded))
+      assertOverlap (Just "itemx") (executeExpressionInScope conflictingScope (locatedValue decoded))
   , testCase "an unadmitted layer detects two names before demanding either body" $ do
       let declarations = map sourceDependentDeclarationBinding [literal, literal]
           scope = extendDependentDeclarations declarations rootScope
