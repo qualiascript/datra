@@ -7,7 +7,8 @@ This document specifies the design and phased implementation plan for resolving 
 - **Rule admission (Option A)**: `rule` declarations (`DeclarationRule`) are excluded from pairwise string-name disjointness (`requireDisjointAlternatives`) so syntax-category and precedence-ordered rules are admitted. Non-rule declarations retain pairwise disjointness for canonical presentation. Concrete string lookup skips non-stringifiable `rule` branches cleanly and still reports `OverlappingNames` on concrete same-frame collisions.
 - **Speculation rollback boundary**: Whole-frame declaration admission runs *outside* `tryTransaction` rollback so frame admission errors propagate directly instead of rolling back valid cycle speculations into misleading `UnknownIdentifier` diagnostics.
 - **Lazy per-scope memoization**: Memoize **both** zero-capture closed source declarations and capture-independent RHS expressions of parameterized declarations (including closed `rule` declarations), strictly gated on `null resolving`, alongside per-branch lazy schema caching in `DeclarationNameEvidence`.
-- **Retained for future hookup**: `WithExpression` (`src/DatraTypes/WithExpression.hs`, `evaluateWithExpression*`, `StrictImport`, `AmbiguousStrictImport`) is kept intact for eventual `with_body` integration. Canonical-only AST constructors (`Conditional`, `Fun`, `NaturalType`, `IntegerType`, `BooleanType`, `BooleanLiteral`, `NothingLiteral`, `FunctionBody`) remain until `DatraHost` rule hooks (`fun_body`, `if_body`, `len_body`, `with_body`, `or_body`, `and_body`, `of_body`, `not_body`, `do_body`) are migrated.
+- **Retained for future hookup**: `WithExpression` (`src/DatraTypes/WithExpression.hs`, `evaluateWithExpression*`, `StrictImport`, `AmbiguousStrictImport`) is kept intact for eventual `with_body` integration. Canonical-only AST constructors (`Conditional`, `Fun`, `NaturalType`, `IntegerType`, `BooleanType`, `BooleanLiteral`, `NothingLiteral`) remain until `DatraHost` rule hooks (`fun_body`, `if_body`, `len_body`, `with_body`, `or_body`, `and_body`, `of_body`, `not_body`) are migrated.
+- **`Datra.do_body` and AST `FunctionBody` (`do` blocks) removal**: Remove the dead `Datra.do_body` rule from `libs/std.datra` (`rule \`do %(_b : Datra.Block?) yield %(_e : Datra.Expr)\` := ...`). Removing AST `FunctionBody` (`do` blocks) while keeping `ExpressionBlock` (`begin` blocks) also requires replacing the single remaining source-function construction path in `Expression.hs` / `Function.hs` / `libs/std.datra:40, 52-68` (see Section *`Datra.do_body` & AST `FunctionBody` Removal Inventory* below).
 - **Execution**: Phases 0–4 in sequence, with targeted test runs after each phase and a single full suite run (`cabal test all -f-liquid`) at completion.
 
 ---
@@ -158,6 +159,27 @@ The 12 constant operations are imported and called directly; `freshOwner` uses `
 10. **17 unreachable `_ -> Right neverValue` fallback branches** in protected operations.
 11. **55-constructor `OperatorExpression` shadow ADT + `lower`** (`src/DatraLanguage/AST.hs:525-773`) replaced with direct `Expression -> Expression` lowering.
 12. **Zero-caller dead symbols**: `declarationLiterals` (`StringInterpolation.hs`), `applicationSpine` (`Application.hs`), `completedCaptureRejections` (`SyntaxRewriting/Types.hs`), dead `AtlasMap`/`MapSequence` arms in `rebuildRewriteChildren` (`Container.hs`), `slotGetsOccurrence` (`Stack/Monad.hs`), `SymbolLiteral`, `StringTypeSymbol`, `GenericBoundMismatch`, `EvaluatedAsciiStringMember`, `MissingNativeArgument`, `RedundantAssignment`, vestigial `isCanonical :: Bool` in `DependentArgumentTypeSemantics`, `genericDomainToBodyHandoff` duplicate, redundant `Parsing.hs` aliases/rules (`eitherExpressionWithOperator`, `bareIdentifier`, `stringExpression`, `logicalLineBreak`, `arrowExpressionWithLayer`'s unused layer arg, `maybeThenExpressionFrom` constant tuple), and unused internal exports.
+13. **`Datra.do_body` rule in `libs/std.datra:49-50`** (and AST `FunctionBody` / `do` blocks once its replacement for source functions is confirmed; see below).
+
+---
+
+## `Datra.do_body` & AST `FunctionBody` (`do` Blocks) Removal Inventory
+
+Auditing `rule \`do %(_b : Datra.Block?) yield %(_e : Datra.Expr)\` := (Datra.Block?; Datra.Expr -> Datra.FunctionBody) Datra.do_body` reveals three distinct layers that must be kept clearly separated from `ExpressionBlock` (`begin` blocks, which are kept):
+
+1. **Unimplemented `std.datra` rule (remove immediately)**:
+   - `libs/std.datra:49-50`: `rule \`do %(_b : Datra.Block?) yield %(_e : Datra.Expr)\` := (Datra.Block?; Datra.Expr -> Datra.FunctionBody) Datra.do_body` — `Datra.do_body` does not exist in `app/DatraHost.hs`, and `app/Parsing.hs` already does not parse `do ... yield ...` into `FunctionBody`.
+2. **AST `FunctionBody` (`do` blocks) — currently the *only* source-function AST path**:
+   - **AST & syntax**: `AST.Expression.FunctionBody` (`src/DatraLanguage/AST.hs:276`), `FunctionBodyValue` (`AST.hs:568`), `ReservedWord.DoWord` (`AST/Reserved.hs:14`), `CanonicalParsing.hs:120` (`astBlock Reserved.DoWord FunctionBody`), `Pretty.hs:143-144`, `AST/Source.hs:59-60, 163`, `FunctionType.hs:62, 146`.
+   - **Syntax rewriting**: `FunctionBodyContainer` / `FunctionBodySlot` (`SyntaxRewriting/Stack/Monad.hs:347, 353, 373, 380, 386`, `Container.hs:357-369`, `Machine.hs:475-476, 539-553`).
+   - **Syntax capture**: `SyntaxCapture.hs:106-108` (`FunctionBodyAST -> FunctionBody {}`).
+   - **Evaluation & closure/inverse**: `Evaluation/Expression.hs:368-390` (the *only* call site of `createFunctionWithEvaluatedTypes`), `Evaluation/Function.hs:238-254` (builds `FunctionSource` from `FunctionBody`), `Evaluation/Closure.hs:84, 145-150, 196`, `Evaluation/Inverse.hs:53, 424`.
+   - **`libs/std.datra` consumers**: line 40–41 (`rule \`with %(List Datra.Expr) %(Datra.FunctionBody)\``) and lines 52–59, 66–68 (`List`, `InhabitedList`, `Just`, `Maybe`, `Stream`, `Collection`, `Args` all use `do ... yield ...`).
+   - **Tests**: `FunctionTests.hs`, `ScopeTests.hs`, `ClosureCollectorTests.hs`, `DatraRewriteStackTests.hs`, `OverloadTests.hs` (`functionBodySpellingTests`, including `"begin block is not a function body"`), `ValInjectivityTests.hs`, `DatraInterpretingTests.hs`, `DatraParsingTests.hs`, `DatraTypesTests.hs`, `StandardLibraryTests.hs`, `DatraTypeLawTests.hs`.
+3. **Runtime `FunctionBody` values (distinct from AST `do` blocks — currently used by `DatraHost`)**:
+   - `makeFunctionBodyValue` / `makePrimitiveFunctionBody` / `interpretedFunctionBody` (`src/DatraTypes/Evaluation/Value.hs:610-656`), `FunctionBodySemantics` / `CanonicalFunctionBody` (`Value/Semantics.hs:110, 164, 227, 260`), `FunctionBodyAST` (`Evaluation/DatraType.hs:29`), `TypeFamily/Primitive.hs:39-40`, `DatraHost.hs:46, 58-63` (`Datra.FunctionBody`, `let_body`, `def_body`, `rule_body`, `parse_natural_body`, `from_body`, `range_body`), `Evaluation/Function.hs:336-360` (`applyFunction` combining `(sig) body` via `interpretedFunctionBody`), and `Evaluation/Declaration.hs:536` (`selectSeededValue`).
+
+> **Prerequisite for deleting Layer 2 (AST `FunctionBody`)**: `ExpressionBlock` (`begin ... yield ...`) is not yet wired to construct source functions (`(sig) (begin ... yield ...)` fails today because `Datra.begin` closes over the caller scope immediately and `applyFunction` only matches `interpretedFunctionBody`). Deleting `AST.FunctionBody` therefore requires confirming the replacement source-function representation (e.g., unifying source function bodies onto `ExpressionBlock` / `begin`, or keeping runtime primitive function bodies via `makePrimitiveFunctionBody` while replacing AST `FunctionBody`).
 
 ---
 
@@ -198,6 +220,7 @@ The 12 constant operations are imported and called directly; `freshOwner` uses `
 
 - [ ] **Phase 0 — Cabal Sublibrary, Dead-Pathway Removal & Test Alignment**
   - Extract `app/` internal sublibrary in `datra-haskell.cabal`.
+  - Remove `rule \`do ... yield ...\` := ... Datra.do_body` from `libs/std.datra` (and remove/migrate AST `FunctionBody` per confirmed source-function replacement design).
   - Delete `resolveContextualDepth`, ignored `Scope` param on `observeSyntaxTarget`, `scopedDeclarationFamilyCapturedScope`, `canonicalProjectName` (plain `presentCanonicalValue`), `RejectScopeProtection`, `BlockExecutionResult.blockExecutionCompletedScope`, `ContextualRoot` payload.
   - Migrate tests in `DatraRewriteStackTests.hs`, `ClosureCollectorTests.hs`, `ScopeTests.hs`, `ValInjectivityTests.hs`, and consolidate `TestSupport.hs`.
   - Verify: `cabal test datra-rewrite-stack-test datra-interpreting-test -f-liquid`.
