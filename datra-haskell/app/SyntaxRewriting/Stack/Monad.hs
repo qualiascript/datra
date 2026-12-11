@@ -33,7 +33,7 @@ import DatraTypes
   , rewriteEvaluationIdentity
   )
 import DatraTypes.Scope (DeclarationOccurrence (..), Scope)
-import Evaluation.Declaration (SyntaxEvaluator)
+import DatraTypes.Evaluation (SyntaxEvaluator)
 import Evaluation.Scope (scopeEvaluationIdentity)
 import Numeric.Natural (Natural)
 import SyntaxRewriting.Candidates

@@ -6,7 +6,7 @@ import DatraLanguage.AST (Expression)
 import DatraLanguage.Diagnostics (SourceSpan)
 import DatraLanguage.Diagnostics.Application (SyntaxRewriteFailure)
 import DatraTypes.Scope (Scope)
-import Evaluation.Declaration (SyntaxEvaluator)
+import DatraTypes.Evaluation (SyntaxEvaluator)
 import SyntaxRewriting.Stack.Machine (runStack)
 import SyntaxRewriting.Stack.Monad
   ( StackEnv (..)

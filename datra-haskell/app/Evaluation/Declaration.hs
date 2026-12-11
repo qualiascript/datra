@@ -1,10 +1,6 @@
 -- | Apply a declaration branch after lexical selection has happened.
 module Evaluation.Declaration
-  ( SyntaxEvaluator (..)
-  , DeclarationCapture (..)
-  , prepareDependentDeclarationBranchWith
-  , declarationNameAlternatives
-  , admitDeclarationNameAlternatives
+  ( prepareDependentDeclarationBranchWith
   , applyDeclarationValue
   , captureDeclarationArgument
   , DeclarationInterpreter
@@ -23,11 +19,10 @@ module Evaluation.Declaration
   ) where
 
 import Control.Monad (zipWithM)
-import Data.List.NonEmpty (NonEmpty (..))
-import Data.List.NonEmpty qualified as NonEmpty
+import Data.List.NonEmpty (NonEmpty)
 import DatraLanguage.AST
   ( DeclarationBranchReference, DependentDeclaration (..)
-  , Expression (..), SimpleIdentifierString (..), StringTemplateInterpolation (..)
+  , Expression (..), SimpleIdentifierString (..), StringTemplateInterpolation
   , attachedFunctionSignature, literalIdentifierExpression
   )
 import DatraLanguage.DependentDeclaration
@@ -37,17 +32,24 @@ import DatraLanguage.ContextualDeclaration (ContextualRole (ContextualIt))
 import DatraTypes
 import DatraTypes.Closure (Resolver)
 import DatraTypes.Evaluation
-  ( Interpreter, ResolutionStack, ScopedInterpreter
-  , declarationOccurrenceSeed, withDeclarationSeed )
+  ( DeclarationCapture (..), Interpreter, ResolutionStack, ScopedInterpreter
+  , declarationCaptureExpression, declarationOccurrenceSeed, withDeclarationSeed )
 import DatraTypes.Scope
   ( DependentDeclarationBinding (..)
   , DependentDeclarationImplementation (..), Scope, ScopedDependentDeclaration (..), scopeActivation )
 import Evaluation.Closure.Resolver (scopeClosureResolver)
+import Evaluation.Declaration.Admission
+  ( DeclarationAdmissionKind
+  , admittedDeclarationNameEvidence
+  , declarationAdmissionKindFor
+  , declarationNameAlternatives
+  , prepareDeclarationNameImage
+  , requireDisjointAlternatives
+  )
 import Evaluation.Declaration.Branch (prepareDependentDeclarationBranchWith)
 import Evaluation.Expression.Block (constructExpressionBlock)
 import Evaluation.Expression.Map (buildAtlasMapFromValues)
 import Evaluation.Expression.Protected (contextuallySpecify)
-import Evaluation.Expression.Template (requireNameWitness)
 import Evaluation.Function (applyFunction, seedCallableValue)
 import Evaluation.Inverse (prepareDeclarationCanonicalEvidence)
 import Evaluation.Scope
@@ -72,33 +74,6 @@ import Evaluation.Scope.Lookup (selectClosureDeclaration, selectForwardedDeclara
 import Evaluation.Scope.Protection
   ( runProtected2WithContract, runProtectedOperation )
 import Numeric.Natural (Natural)
-import StringInterpolation (declarationNameSegment)
-import StringInterpolation.Exact (matchesExactSkeleton)
-
-data SyntaxEvaluator = SyntaxEvaluator
-  { observeSyntaxExpression :: Scope -> Interpreter
-  -- The owning declaration (whose lexical schema scope and provisional seed
-  -- govern capture-target evaluation).
-  , observeSyntaxTarget
-      :: ScopedDependentDeclaration -> Natural -> Interpreter
-  , invokeSyntaxBranch
-      :: Scope
-      -> ScopedDependentDeclarationBranch
-      -> Expression
-      -> [(Maybe InterpretedValue, DeclarationCapture)]
-      -> Either InterpretingError InterpretedValue
-  }
-
--- | Canonical input supplies source slots. Rewriting can also supply a
--- semantic value already observed or normalized in the caller.
-data DeclarationCapture
-  = SourceCapture Expression
-  | ValueCapture Expression InterpretedValue
-
-declarationCaptureExpression :: DeclarationCapture -> Expression
-declarationCaptureExpression capture = case capture of
-  SourceCapture expression -> expression
-  ValueCapture expression _ -> expression
 
 -- | Evaluate a selected declaration with its prepared bindings. Its body and
 -- any callable it returns use the same lexical invocation scope.
@@ -266,143 +241,6 @@ prepareStructuralDeclarationCapture forward caller slot capture = do
       SyntaxCaptureRejected -> Left (FunctionEvaluationFailed NoApplicableFunctionAlternative)
       NotSyntaxCapture -> Right Nothing
 
--- | Written alternatives and the evidence available when their lexical
--- schemas are demanded. The skeleton can exclude a match without evaluating
--- either the schema or the declaration implementation.
-newtype DeclarationNameAlternatives = DeclarationNameAlternatives [DeclarationNameAlternative]
-
-data DeclarationNameAlternative = DeclarationNameAlternative
-  { writtenNameAlternative :: Expression
-  , nameAlternativeSkeleton :: StringImage ()
-  , preparedNameBranch :: Either InterpretingError PreparedDependentDeclaration
-  , preparedNameImage :: Either InterpretingError (StringImage [InterpretedValue])
-  }
-
-declarationNameAlternatives
-  :: (Natural -> Interpreter)
-  -> [NonEmpty (StringTemplateInterpolation Expression)]
-  -> DeclarationNameAlternatives
-declarationNameAlternatives evaluate = DeclarationNameAlternatives . map alternative
-  where
-    alternative parts =
-      let prepared = prepareDependentDeclarationBranchWith evaluate parts
-      in DeclarationNameAlternative
-        (StringTemplate parts)
-        (skeletonImage (NonEmpty.toList parts))
-        prepared
-        (prepared >>= prepareTemplateNameImage . preparedDeclarationTemplate)
-
--- | Compare the written alternatives within and across the declarations of
--- one frame. Preserve their lexical evaluators and source order.
-admitDeclarationNameAlternatives
-  :: [DeclarationNameAlternatives] -> Either InterpretingError [DeclarationNameEvidence]
-admitDeclarationNameAlternatives declarations = do
-  requireDisjointAlternatives declarations
-  pure (map admittedDeclarationNameEvidence declarations)
-
-admittedDeclarationNameEvidence :: DeclarationNameAlternatives -> DeclarationNameEvidence
-admittedDeclarationNameEvidence declaration@(DeclarationNameAlternatives branches) =
-  DeclarationNameEvidence (selectAdmittedDeclarationName declaration)
-    (traverse preparedNameBranch branches)
-    Nothing
-
-requireDisjointAlternatives :: [DeclarationNameAlternatives] -> Either InterpretingError ()
-requireDisjointAlternatives declarations =
-  checkPairs
-    [ alternative
-    | DeclarationNameAlternatives alternatives <- declarations
-    , alternative <- alternatives
-    ]
-  where
-    checkPairs [] = Right ()
-    checkPairs (first : remaining) = do
-      mapM_ (checkNameAlternatives first) remaining
-      checkPairs remaining
-
-checkNameAlternatives :: DeclarationNameAlternative -> DeclarationNameAlternative -> Either InterpretingError ()
-checkNameAlternatives left right =
-  case decideStringImageOverlap (nameAlternativeSkeleton left) (nameAlternativeSkeleton right) of
-    DecisionUndecidable -> refine
-    decision -> requireDisjointDeclarationNames providers decision
-  where
-    providers = (writtenNameAlternative left, writtenNameAlternative right)
-    refine = case preparedNameImage left of
-      Right leftImage
-        | DecisionRefuted <- decideStringImageOverlap leftImage (nameAlternativeSkeleton right) ->
-            Right ()
-        | otherwise -> case preparedNameImage right of
-            Right rightImage -> requireDisjointDeclarationNames providers
-              (decideStringImageOverlap leftImage rightImage)
-            Left failure -> unavailable failure
-      Left leftFailure -> case preparedNameImage right of
-        Right rightImage
-          | DecisionRefuted <- decideStringImageOverlap (nameAlternativeSkeleton left) rightImage ->
-              Right ()
-        Left rightFailure
-          | AmbiguousStringTemplate <- leftFailure -> unavailable rightFailure
-        _ -> unavailable leftFailure
-
-    unavailable AmbiguousStringTemplate =
-      requireDisjointDeclarationNames providers DecisionUndecidable
-    unavailable failure = Left failure
-
-skeletonImage :: [StringTemplateInterpolation Expression] -> StringImage ()
-skeletonImage parts = StringImage
-  (pure <$> exactName)
-  (concat (leadingLiterals segments))
-  (concat (reverse (leadingLiterals (reverse segments))))
-  [literal | Right literal <- segments, not (null literal)]
-  Nothing
-  select
-  where
-    segments = map declarationNameSegment parts
-    exactName = either (const Nothing) (Just . concat) (sequence segments)
-    leadingLiterals (Right literal : rest) = literal : leadingLiterals rest
-    leadingLiterals _ = []
-    select key = case exactName of
-      Just name | key == name -> DecisionProved ()
-      Nothing | matchesExactSkeleton declarationNameSegment parts key -> DecisionUndecidable
-      _ -> DecisionRefuted
-
--- | Require the same disjointness evidence as block admission, then expose
--- the inverse of the whole declaration. An exact query prepares only the
--- alternatives whose skeleton can accept that name.
-prepareDeclarationNameImage
-  :: DeclarationNameAlternatives
-  -> Either InterpretingError DeclarationNameSelector
-prepareDeclarationNameImage declaration = do
-  requireDisjointAlternatives [declaration]
-  pure (selectAdmittedDeclarationName declaration)
-
-selectAdmittedDeclarationName :: DeclarationNameAlternatives -> DeclarationNameSelector
-selectAdmittedDeclarationName (DeclarationNameAlternatives branches) key =
-  recover DecisionRefuted (zip [0 ..] branches)
-  where
-    recover fallback [] = requireNameWitness fallback
-    recover fallback ((branchOrdinal, alternative) : remaining)
-      | DecisionRefuted <- selectStringImageMember (nameAlternativeSkeleton alternative) key =
-          recover fallback remaining
-      | otherwise = do
-          image <- preparedNameImage alternative
-          case selectStringImageMember image key of
-            DecisionProved values -> do
-              branch <- preparedNameBranch alternative
-              pure (Just (DeclarationSourceWitness branchOrdinal branch values))
-            DecisionRefuted -> recover fallback remaining
-            DecisionUndecidable -> recover DecisionUndecidable remaining
-
-requireDisjointDeclarationNames
-  :: (Expression, Expression)
-  -> Decision (String, left, right)
-  -> Either InterpretingError ()
-requireDisjointDeclarationNames providers decision =
-  case decision of
-    DecisionRefuted -> Right ()
-    DecisionProved (key, _, _) -> conflict (Just key)
-    DecisionUndecidable -> conflict Nothing
-  where
-    conflict witness = Left (OverlappingNames (NameOverlap witness (Just providers)))
-
 -- | Recursive evaluation with the lexical declaration self, when present.
 type DeclarationInterpreter = Maybe ScopedDependentDeclaration -> ScopedInterpreter
 
@@ -475,6 +313,7 @@ requireDeclarationCanonicalEvidence evaluate resolving scoped admitted
       let familyCaptured = scopedDependentDeclarationFamilyScope scoped
           seededResolving = withDeclarationProvisionalSeed evaluate scoped resolving
           alternatives = declarationNameAlternatives
+            (declarationAdmissionKindFor scoped)
             (evaluateDeclarationSchema evaluate familyCaptured seededResolving)
             (scopedIdentifierBranches scoped)
       requireDisjointAlternatives [alternatives]
@@ -756,6 +595,7 @@ selectEvaluatedDeclarationMember
   -> Either InterpretingError (Maybe (Either InterpretingError NamedMember))
 selectEvaluatedDeclarationMember evaluate resolving scoped implementation admitted name =
   fmap concreteMember <$> selectDeclarationName evaluate
+    (declarationAdmissionKindFor scoped)
     (scopedDependentDeclarationFamilyScope scoped) resolving
     admitted name (scopedIdentifierBranches scoped)
   where
@@ -804,7 +644,8 @@ selectDependentDeclarationMember evaluate resolving scoped admitted name =
     familyCaptured = scopedDependentDeclarationFamilyScope scoped
     sourceMember declaration = do
       let seeded = withDeclarationProvisionalSeed evaluate scoped resolving
-      selected <- selectDeclarationName evaluate familyCaptured seeded admitted name
+      selected <- selectDeclarationName evaluate
+        (declarationAdmissionKindFor scoped) familyCaptured seeded admitted name
         (scopedIdentifierBranches scoped)
       pure (evaluateSelection declaration <$> selected)
     evaluateSelection declaration witness =
@@ -836,18 +677,19 @@ evaluateDeclarationSchema evaluate captured resolving index =
 
 selectDeclarationName
   :: DeclarationInterpreter
+  -> DeclarationAdmissionKind
   -> Scope
   -> ResolutionStack
   -> Maybe DeclarationNameEvidence
   -> String
   -> [NonEmpty (StringTemplateInterpolation Expression)]
   -> Either InterpretingError (Maybe DeclarationSourceWitness)
-selectDeclarationName evaluate captured resolving admitted name branches = do
+selectDeclarationName evaluate kind captured resolving admitted name branches = do
   recover <- maybe prepare (Right . declarationNameSelector) admitted
   recover name
   where
     prepare = prepareDeclarationNameImage (declarationNameAlternatives
-      (evaluateDeclarationSchema evaluate captured resolving) branches)
+      kind (evaluateDeclarationSchema evaluate captured resolving) branches)
 
 evaluateDependentDeclarationMember
   :: DeclarationInterpreter

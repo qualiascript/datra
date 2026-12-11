@@ -1,17 +1,12 @@
--- | Declaration-frame scope construction and name-image admission.
+-- | Declaration-frame scope construction.
 module Evaluation.Scope.DependentDeclarations
   ( buildDeclarationScope
-  , admitDeclarationNames
   ) where
 
 import DatraLanguage.AST
 import DatraTypes
-import DatraTypes.Evaluation (Interpreter)
 import DatraTypes.Scope
-import Evaluation.Declaration
-  ( admitDeclarationNameAlternatives, declarationNameAlternatives )
 import Evaluation.Scope
-import Numeric.Natural (Natural)
 
 -- | Install declarations in source order with block-wide visibility for
 -- @let@. The caller supplies the contextual view for each lexical position.
@@ -60,13 +55,3 @@ buildDeclarationScope contextualize prove attachCanonical enclosing entries = do
       }
       where
         contextual = contextualize group allocated
-
--- | Admit an ordered lexical frame using the shared name-image evidence.
-admitDeclarationNames
-  :: (ScopedDependentDeclaration -> Natural -> Interpreter)
-  -> [ScopedDependentDeclaration]
-  -> Either InterpretingError [DeclarationNameEvidence]
-admitDeclarationNames evaluate = admitDeclarationNameAlternatives . map alternatives
-  where
-    alternatives declaration = declarationNameAlternatives
-      (evaluate declaration) (scopedIdentifierBranches declaration)

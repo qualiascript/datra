@@ -25,12 +25,12 @@ import DatraTypes.Scope
   , DependentDeclarationLayer (..)
   , Scope (scopeDependentDeclarationLayers)
   , ScopedDependentDeclaration (..)
-  , dependentDeclarationLayerMembers
   )
 import Evaluation.Scope
   ( dependentDeclarationLayer
   , enterScope
   , reserveDeclarationOccurrences
+  , scopeLocalDeclarationMembers
   , sourceDependentDeclarationBinding
   )
 import Evaluation.Scope.GenericProtection (genericContinuationHandoff)
@@ -148,10 +148,6 @@ publishedDeclarations publications scope =
   , Just scoped <- [find (publicationMatches publication) localMembers]
   ]
   where
-    localMembers = concat
-      [ dependentDeclarationLayerMembers layer
-      | layer <- scopeDependentDeclarationLayers scope
-      , dependentDeclarationLayerImportPolicy layer == LocalDeclarationLayer
-      ]
+    localMembers = scopeLocalDeclarationMembers scope
     publicationMatches publication scoped =
       publicationOccurrence publication == scopedDeclarationOccurrence scoped

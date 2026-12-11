@@ -33,7 +33,9 @@ import DatraTypes.Scope
   )
 import Evaluation.Scope
   ( declarationAcceptsName
-  , scopedDependentDeclarationImplementation, scopedDependentDeclarationIsDefinition
+  , scopedDependentDeclarationImplementation
+  , scopedDependentDeclarationIsDefinition
+  , scopedDependentDeclarationIsRule
   )
 
 type SelectMember = ScopedDependentDeclaration -> Maybe DeclarationNameEvidence -> String
@@ -180,14 +182,19 @@ selectDeclarationMemberInGroup prepare name group =
   select Nothing (nameCandidates name group)
   where
     select selected [] = Right selected
-    select selected ((declaration, admitted) : remaining) = do
-      member <- prepare declaration admitted
-      case (selected, member) of
-        (_, Nothing) -> select selected remaining
-        (Nothing, Just found) | Just _ <- admitted -> Right (Just (declaration, found))
-        (Nothing, Just found) -> select (Just (declaration, found)) remaining
-        (Just (first, _), Just _) -> Left (OverlappingNames (NameOverlap (Just name)
-          (Just (writtenHead first, writtenHead declaration))))
+    select selected ((declaration, admitted) : remaining)
+      | Just (first, _) <- selected
+      , Just _ <- admitted
+      , not (scopedDependentDeclarationIsRule first)
+      , not (scopedDependentDeclarationIsRule declaration) =
+          select selected remaining
+      | otherwise = do
+          member <- prepare declaration admitted
+          case (selected, member) of
+            (_, Nothing) -> select selected remaining
+            (Nothing, Just found) -> select (Just (declaration, found)) remaining
+            (Just (first, _), Just _) -> Left (OverlappingNames (NameOverlap (Just name)
+              (Just (writtenHead first, writtenHead declaration))))
     writtenHead scoped = case dependentDeclarationBindingHead (scopedDeclarationBinding scoped) of
       IdentifierExpressionBody expression -> expression
 

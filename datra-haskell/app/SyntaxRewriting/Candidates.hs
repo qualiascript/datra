@@ -18,7 +18,7 @@ import Control.Monad.Trans.State.Strict (StateT (..), get, put)
 import Data.Monoid (Any (..))
 import DatraLanguage.AST (Expression)
 import DatraTypes.Scope (Scope)
-import Evaluation.Declaration (SyntaxEvaluator)
+import DatraTypes.Evaluation (SyntaxEvaluator)
 import Evaluation.Scope
   ( ScopedDependentDeclarationBranch
   , scopeDependentDeclarationBranches

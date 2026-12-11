@@ -12,7 +12,7 @@ import DatraLanguage.AST (Expression)
 import DatraLanguage.Diagnostics (Located (..), SourceSpan)
 import DatraLanguage.Diagnostics.Application (SyntaxRewriteFailure (..))
 import DatraTypes.Scope (Scope)
-import Evaluation.Declaration (SyntaxEvaluator (..))
+import DatraTypes.Evaluation (SyntaxEvaluator (..))
 import SyntaxRewriting.Diagnostics (syntaxRejectionFailure)
 import SyntaxRewriting.Stack (runRewriteStack)
 import SyntaxRewriting.Types

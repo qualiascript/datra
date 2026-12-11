@@ -92,9 +92,9 @@ import Evaluation.Expression
   , evaluateWithExpression
   , executeExpressionBlock
   , executeExpressionInScope
-  , syntaxEvaluator
   , dependentDeclarationFamilyValueForBindings
   )
+import Evaluation.Syntax (syntaxEvaluator)
 import Evaluation.Module (installPreparedModules, prepareModule)
 import Interpreting.Source (rewriteDatraSourceInScope)
 import ModuleInputs (loadRequestedModules)

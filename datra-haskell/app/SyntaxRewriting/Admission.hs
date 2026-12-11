@@ -50,13 +50,13 @@ import DatraTypes.Scope
   , ScopedDependentDeclaration
   , scopedDeclarationOccurrence
   )
-import Evaluation.Declaration (SyntaxEvaluator (..))
+import DatraTypes.Evaluation (SyntaxEvaluator (..))
+import Evaluation.Declaration.Admission (admitDeclarationNames)
 import Evaluation.Scope
   ( resolveLocalDeclarationBranch
   , scopedDependentDeclarationBranchDeclaration
   , scopedDependentDeclarationValue
   )
-import Evaluation.Scope.DependentDeclarations (admitDeclarationNames)
 import Evaluation.Scope.Frame
   ( DeclarationPublication (..)
   , publishedDeclarations

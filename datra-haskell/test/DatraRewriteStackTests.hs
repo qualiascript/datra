@@ -102,15 +102,15 @@ import DatraTypes.Scope
   , scopedDeclarationBinding
   , scopedDeclarationOccurrence
   )
-import Evaluation.Declaration (DeclarationCapture (..))
+import DatraTypes.Evaluation (DeclarationCapture (..))
+import Evaluation.Declaration.Admission (admitDeclarationNames)
 import Evaluation.Expression
   ( dependentDeclarationFamilyValueForBindings
   , evaluateExpressionInScope
   , executeExpressionBlock
   , executeExpressionInScope
-  , syntaxEvaluator
-  , syntaxExpressionType
   )
+import Evaluation.Syntax (syntaxEvaluator, syntaxExpressionType)
 import Evaluation.Module (installPreparedModules, prepareModule)
 import Evaluation.Scope
   ( dependentDeclarationLayer
@@ -126,7 +126,6 @@ import Evaluation.Scope
   , sourceDependentDeclarationBinding
   )
 import Evaluation.Scope.Contextual (extendConstantContextualScope)
-import Evaluation.Scope.DependentDeclarations (admitDeclarationNames)
 import Evaluation.Scope.Frame
   ( DeclarationPublication (..)
   , installBlockPublications

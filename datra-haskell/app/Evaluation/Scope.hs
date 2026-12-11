@@ -10,6 +10,7 @@ module Evaluation.Scope
   , scopedDependentDeclarationBranchEvidence
   , scopeDependentDeclarationBranches
   , resolveLocalDeclarationBranch
+  , scopeLocalDeclarationMembers
   , resolveDeclarationBranchInGroup
   , resolveStaticDeclarationBranch
   , openedDeclarationProviderAt
@@ -134,17 +135,19 @@ resolveLocalDeclarationBranch
   -> ScopedDependentDeclarationBranch
 resolveLocalDeclarationBranch scope branch@(ScopedDependentDeclarationBranch scoped declBranch provider evidence)
   | Just _ <- provider = branch
-  | otherwise = case find matching localMembers of
+  | otherwise = case find matching (scopeLocalDeclarationMembers scope) of
       Just current -> ScopedDependentDeclarationBranch current declBranch provider evidence
       Nothing -> branch
   where
     occurrence = scopedDeclarationOccurrence scoped
     matching candidate = scopedDeclarationOccurrence candidate == occurrence
-    localMembers = concat
-      [ dependentDeclarationLayerMembers layer
-      | layer <- scopeDependentDeclarationLayers scope
-      , dependentDeclarationLayerImportPolicy layer == LocalDeclarationLayer
-      ]
+
+scopeLocalDeclarationMembers :: Scope -> [ScopedDependentDeclaration]
+scopeLocalDeclarationMembers scope = concat
+  [ dependentDeclarationLayerMembers layer
+  | layer <- scopeDependentDeclarationLayers scope
+  , dependentDeclarationLayerImportPolicy layer == LocalDeclarationLayer
+  ]
 
 resolveDeclarationBranchReference
   :: DeclarationBranchReference Expression

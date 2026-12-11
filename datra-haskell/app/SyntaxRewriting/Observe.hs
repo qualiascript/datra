@@ -34,7 +34,7 @@ import DatraTypes
   , simpleIdentifierTypeValue
   )
 import DatraTypes.Scope (Scope)
-import Evaluation.Declaration (DeclarationCapture (..), SyntaxEvaluator (..))
+import DatraTypes.Evaluation (DeclarationCapture (..), SyntaxEvaluator (..))
 import Evaluation.Scope
   ( openDeclarationProvider
   , resolveLocalDeclarationBranch
