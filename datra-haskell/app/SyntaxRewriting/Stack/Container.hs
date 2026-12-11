@@ -3,6 +3,7 @@ module SyntaxRewriting.Stack.Container
   , collectSlotEffects
   , slotHasPublication
   , sequenceTodo
+  , sequencePending
   , containerChildrenWithRules
   , initialContainerSlotScope
   , nextContainerSlotScope
@@ -40,6 +41,7 @@ import SyntaxRewriting.Stack.Types
   ( ChildScopeRule (..)
   , ContainerFrame (..)
   , ContainerKind (..)
+  , ContainerRightSlot (..)
   , ContainerSlot (..)
   , ContainerSlotKind (..)
   , FrameWake
@@ -100,6 +102,9 @@ entryGrouping _ = UngroupedEntry
 
 sequenceTodo :: Expression -> (ContainerSlotKind, Expression)
 sequenceTodo expr = (SequenceSlot (entryGrouping expr), expr)
+
+sequencePending :: Expression -> ContainerRightSlot
+sequencePending expr = PendingSlot (SequenceSlot (entryGrouping expr)) expr
 
 containerChildrenWithRules :: Scope -> Expression -> [(ChildScopeRule, Expression)]
 containerChildrenWithRules env expr = case expr of
@@ -168,18 +173,27 @@ advanceSlotState kind slot (seenRev, remTied, bindings) = case slotTree slot of
     in (seenRev', remTied', nextBindings)
   SuspendedTree _ -> (seenRev, remTied, bindings)
 
+visitedRightSlots :: [ContainerRightSlot] -> [ContainerSlot]
+visitedRightSlots right = [slot | VisitedSlot slot <- right]
+
+splitLeadingVisited :: [ContainerRightSlot] -> ([ContainerSlot], [ContainerRightSlot])
+splitLeadingVisited (VisitedSlot slot : rest) =
+  let (leading, trailing) = splitLeadingVisited rest
+  in (slot : leading, trailing)
+splitLeadingVisited rest = ([], rest)
+
 -- | Compute the lexical scope for a slot placed between @leftRev@ (reversed)
--- and @rightVisited@ inside a container of @kind@ at @baseScope@.
+-- and @rightSlots@ inside a container of @kind@ at @baseScope@.
 nextContainerSlotScope
   :: ContainerKind
   -> Scope
   -> [ContainerSlot]
-  -> [ContainerSlot]
+  -> [ContainerRightSlot]
   -> ContainerSlotKind
   -> Scope
-nextContainerSlotScope kind baseScope leftRev rightVisited sKind =
+nextContainerSlotScope kind baseScope leftRev rightSlots sKind =
   let leftSlots = reverse leftRev
-      allSlots = leftSlots <> rightVisited
+      allSlots = leftSlots <> visitedRightSlots rightSlots
       tied = tieContainerSlots kind baseScope allSlots
       (seenRev, remTied, prefixBindings) =
         foldl' (flip (advanceSlotState kind)) ([], tied, []) leftSlots
@@ -188,7 +202,7 @@ nextContainerSlotScope kind baseScope leftRev rightVisited sKind =
 rebaseContainerFrame :: Scope -> ContainerFrame -> (ContainerFrame, Scope)
 rebaseContainerFrame newParentEnv cf =
   let slotScope = nextContainerSlotScope
-        (cfKind cf) newParentEnv (cfLeftRev cf) (cfRightVisited cf) (cfCurrentKind cf)
+        (cfKind cf) newParentEnv (cfLeftRev cf) (cfRight cf) (cfCurrentKind cf)
   in (cf { cfScope = newParentEnv, cfCurrentScope = slotScope }, slotScope)
 
 -- | Monadic left-to-right traversal over all slots in a container, threading
@@ -213,7 +227,7 @@ traverseContainerSlots kind baseScope slots visit =
 buildCursors
   :: ContainerKind
   -> Scope
-  -> [ContainerSlot]
+  -> [ContainerRightSlot]
   -> [ContainerSlot]
   -> SlotTraversalState
   -> [ContainerSlot]
@@ -223,29 +237,31 @@ buildCursors kind baseScope trailing = go
     go _ st [] = ([], st)
     go leftRev st@(seenRev, remTied, prefixBindings) (slot : rest) =
       let scope = containerSlotScope kind baseScope seenRev remTied prefixBindings (slotKind slot)
-          cursor = SlotCursor leftRev slot (rest <> trailing) scope
+          cursor = SlotCursor leftRev slot (map VisitedSlot rest <> trailing) scope
           (restCursors, finalSt) = go (slot : leftRev) (advanceSlotState kind slot st) rest
       in (cursor : restCursors, finalSt)
 
--- | Split a container's slots around its focus into tied publications plus
--- lazy left/right cursor lists in one pass, without concatenating and dropping.
+-- | Split a container's slots around its focus into tied publications,
+-- left/leading-right visited cursors, leading visited right slots, and the
+-- remaining right suffix (starting at the first pending slot, or empty).
 containerSlotCursorsSplit
   :: ContainerKind
   -> Scope
   -> [ContainerSlot]
-  -> [ContainerSlot]
-  -> ([TiedEntry], [SlotCursor], [SlotCursor])
+  -> [ContainerRightSlot]
+  -> ([TiedEntry], [SlotCursor], [SlotCursor], [ContainerSlot], [ContainerRightSlot])
 containerSlotCursorsSplit kind baseScope leftRev rightSlots =
   let leftSlots = reverse leftRev
-      tied = tieContainerSlots kind baseScope (leftSlots <> rightSlots)
+      (leadingRightVisited, tailRight) = splitLeadingVisited rightSlots
+      tied = tieContainerSlots kind baseScope (leftSlots <> visitedRightSlots rightSlots)
       (leftCursors, midState) = buildCursors kind baseScope rightSlots [] ([], tied, []) leftSlots
-      (rightCursors, _) = buildCursors kind baseScope [] leftRev midState rightSlots
-  in (tied, leftCursors, rightCursors)
+      (rightCursors, _) = buildCursors kind baseScope tailRight leftRev midState leadingRightVisited
+  in (tied, leftCursors, rightCursors, leadingRightVisited, tailRight)
 
 -- | Pure zipper generator over all slots of a container.
 containerSlotCursors :: ContainerKind -> Scope -> [ContainerSlot] -> [SlotCursor]
 containerSlotCursors kind baseScope slots =
-  let (_, _, cursors) = containerSlotCursorsSplit kind baseScope [] slots
+  let (_, _, cursors, _, _) = containerSlotCursorsSplit kind baseScope [] (map VisitedSlot slots)
   in cursors
 
 resumeContainerFrame
@@ -266,9 +282,7 @@ resumeContainerFrame kind scope maybeOcc rejections cursor pendingWakes =
     , cfCurrentKind = slotKind (cursorSlot cursor)
     , cfCurrentScope = cursorScope cursor
     , cfCurrentDeferred = slotDeferred (cursorSlot cursor)
-    , cfSpliceTodo = []
-    , cfRightVisited = cursorRight cursor
-    , cfRightTodo = []
+    , cfRight = cursorRight cursor
     , cfPendingWakes = pendingWakes
     }
 

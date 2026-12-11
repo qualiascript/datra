@@ -68,6 +68,7 @@ import SyntaxRewriting.Stack.Container
   , plainContainerExpression
   , resumeContainerFrame
   , sequenceExpression
+  , sequencePending
   , sequenceTodo
   , singleDeclarationScope
   , slotHasPublication
@@ -91,6 +92,7 @@ import SyntaxRewriting.Stack.Types
   , BlockedCaptureTarget (..)
   , ContainerFrame (..)
   , ContainerKind (..)
+  , ContainerRightSlot (..)
   , ContainerSlot (..)
   , ContainerSlotKind (..)
   , FrameWake (..)
@@ -114,6 +116,7 @@ import SyntaxRewriting.Stack.Types
   , containerPropagatesNamedBindings
   , containerPublishes
   , heldCandidateChildRejections
+  , isVisitedRightSlot
   , slotCanPublish
   , treeIsSuspended
   )
@@ -313,7 +316,7 @@ trySpliceIntoSequenceContainer rejections maybeCurrentKind extraTodo frames = ca
           ( cf
               { cfRejections = cfRejections cf <> rejections
               , cfCurrentKind = fromMaybe (cfCurrentKind cf) maybeCurrentKind
-              , cfSpliceTodo = map sequenceTodo extraTodo <> cfSpliceTodo cf
+              , cfRight = map sequencePending extraTodo <> cfRight cf
               }
           , outerFrames
           )
@@ -350,9 +353,7 @@ commitMatchSequence preEnv candidateEnv expr maybeOcc rejections selected prefix
             , cfCurrentKind = SequenceSlot UngroupedEntry
             , cfCurrentScope = preEnv
             , cfCurrentDeferred = []
-            , cfSpliceTodo = []
-            , cfRightVisited = []
-            , cfRightTodo = [sequenceTodo after]
+            , cfRight = [sequencePending after]
             , cfPendingWakes = []
             }
           withSeq = FrameContainer seqFrame : frames
@@ -486,11 +487,11 @@ hasUnvisitedFrameSlot = any frameHasOtherPublishingSlot
   where
     frameHasOtherPublishingSlot (FrameContainer cf)
       | containerPublishes (cfKind cf) =
-          any (slotCanPublish . fst) (cfSpliceTodo cf)
-            || any (slotCanPublish . fst) (cfRightTodo cf)
+          any rightSlotIsPendingOrSuspendedPublisher (cfRight cf)
             || any slotIsSuspendedPublisher (cfLeftRev cf)
-            || any slotIsSuspendedPublisher (cfRightVisited cf)
     frameHasOtherPublishingSlot _ = False
+    rightSlotIsPendingOrSuspendedPublisher (PendingSlot kind _) = slotCanPublish kind
+    rightSlotIsPendingOrSuspendedPublisher (VisitedSlot slot) = slotIsSuspendedPublisher slot
     slotIsSuspendedPublisher slot =
       slotCanPublish (slotKind slot) && treeIsSuspended (slotTree slot)
 
@@ -536,7 +537,7 @@ enterUngroupedSequence kind env maybeOcc rejections entries frames =
   case entries of
     []
       | Just (splicedCF, outerFrames) <- trySpliceIntoSequenceContainer rejections Nothing [] frames ->
-          drainContainerSplice splicedCF outerFrames
+          processContainerWakes splicedCF outerFrames
     firstEntry : restEntries
       | let (firstKind, _) = sequenceTodo firstEntry
       , Just (splicedCF, outerFrames) <-
@@ -586,9 +587,7 @@ enterContainer kind outerEnv maybeOcc rejections ((firstKind, firstExpr) : restT
         , cfCurrentKind = firstKind
         , cfCurrentScope = firstScope
         , cfCurrentDeferred = []
-        , cfSpliceTodo = []
-        , cfRightVisited = []
-        , cfRightTodo = restTodo
+        , cfRight = [PendingSlot k e | (k, e) <- restTodo]
         , cfPendingWakes = []
         }
   evalExpr firstScope firstExpr slotOcc (FrameContainer cf : frames)
@@ -720,42 +719,30 @@ returnToContainer cf tree restFrames = do
         { cfLeftRev = slot : cfLeftRev cf
         , cfPendingWakes = cfPendingWakes cf <> newWakes
         }
-  drainContainerSplice updated restFrames
-
-drainContainerSplice :: ContainerFrame -> [ParentFrame] -> StackM StackResult
-drainContainerSplice cf restFrames = case cfSpliceTodo cf of
-  (nextKind, nextExpr) : laterSplice -> do
-    slotOcc <- if slotCanPublish nextKind then Just <$> freshOccurrence else pure Nothing
-    let nextScope = nextContainerSlotScope
-          (cfKind cf) (cfScope cf) (cfLeftRev cf) (cfRightVisited cf) nextKind
-        nextCF = cf
-          { cfCurrentKind = nextKind
-          , cfCurrentScope = nextScope
-          , cfCurrentDeferred = []
-          , cfSpliceTodo = laterSplice
-          }
-    evalExpr nextScope nextExpr slotOcc (FrameContainer nextCF : restFrames)
-  [] -> processContainerWakes cf restFrames
+  processContainerWakes updated restFrames
 
 processContainerWakes :: ContainerFrame -> [ParentFrame] -> StackM StackResult
 processContainerWakes cf restFrames =
-  case cfPendingWakes cf of
-    [] ->
-      let allLeftRev = reverse (cfRightVisited cf) <> cfLeftRev cf
-          normalized = cf { cfLeftRev = allLeftRev, cfRightVisited = [] }
-      in advanceContainer normalized restFrames
+  let (tied, leftCursors, rightCursors, leadingRightVisited, tailRight) =
+        containerSlotCursorsSplit (cfKind cf) (cfScope cf) (cfLeftRev cf) (cfRight cf)
+      hasDeferredVisited = any isVisitedRightSlot tailRight
+      finishWakes deferredRev =
+        let allLeftRev = reverse leadingRightVisited <> cfLeftRev cf
+            normalized = cf
+              { cfLeftRev = allLeftRev
+              , cfRight = tailRight
+              , cfPendingWakes = reverse deferredRev
+              }
+        in advanceContainer normalized restFrames
+  in case cfPendingWakes cf of
+    [] -> finishWakes []
     wakes ->
-      let (tied, leftCursors, rightCursors) =
-            containerSlotCursorsSplit (cfKind cf) (cfScope cf) (cfLeftRev cf) (cfRightVisited cf)
-          go [] =
-            let allLeftRev = reverse (cfRightVisited cf) <> cfLeftRev cf
-                normalized = cf { cfLeftRev = allLeftRev, cfRightVisited = [], cfPendingWakes = [] }
-            in advanceContainer normalized restFrames
-          go (wake : remainingWakes) = do
-            woken <- case wake of
+      let go deferredRev [] = finishWakes deferredRev
+          go deferredRev (wake : remainingWakes) = do
+            (woken, deferredWake) <- case wake of
               LocalFrameWake occ visibility scanScope ->
                 case find ((== occ) . publicationOccurrence . fst) tied of
-                  Nothing -> pure Nothing
+                  Nothing -> pure (Nothing, Nothing)
                   Just (_, wakeScoped) ->
                     let isWholeFrame = visibility == WakeWholeFrame
                         (cursors, passedInit) = case scanScope of
@@ -763,16 +750,22 @@ processContainerWakes cf restFrames =
                             (rightCursors, isWholeFrame || any (slotHasPublication occ) (cfLeftRev cf))
                           ScanAllSlots ->
                             (leftCursors <> rightCursors, isWholeFrame)
-                    in wakeInContainerSlice cf wakeScoped (Just occ) passedInit cursors
-                         (LocalFrameWake occ visibility ScanRightSlots : remainingWakes)
+                        nextWake = LocalFrameWake occ visibility ScanRightSlots
+                        nextWakes = nextWake : remainingWakes <> reverse deferredRev
+                    in do
+                      res <- wakeInContainerSlice cf wakeScoped (Just occ) passedInit cursors nextWakes
+                      pure (res, if hasDeferredVisited then Just nextWake else Nothing)
               InheritedOuterWake wakeScoped ->
-                wakeInContainerSlice cf wakeScoped Nothing True rightCursors
-                  (InheritedOuterWake wakeScoped : remainingWakes)
+                let nextWakes = InheritedOuterWake wakeScoped : remainingWakes <> reverse deferredRev
+                in do
+                  res <- wakeInContainerSlice cf wakeScoped Nothing True rightCursors nextWakes
+                  pure (res, if hasDeferredVisited then Just wake else Nothing)
             case woken of
               Just (resume, innerFrames) ->
                 runStack resume (innerFrames <> restFrames)
-              Nothing -> go remainingWakes
-      in go wakes
+              Nothing ->
+                go (maybe deferredRev (: deferredRev) deferredWake) remainingWakes
+      in go [] wakes
 
 wakeInContainerSlice
   :: ContainerFrame
@@ -799,10 +792,9 @@ wakeInContainerSlice cf wakeScoped maybePubOcc passedInit cursors nextWakes =
               woken <- tryWakeSubtree wakeScoped singleDeclScope (cursorScope cursor) susp
               case woken of
                 Just (resume, innerFrames) ->
-                  let resumedCF = (resumeContainerFrame
+                  let resumedCF = resumeContainerFrame
                         (cfKind cf) (cfScope cf)
-                        (cfOccurrence cf) (cfRejections cf) cursor nextWakes)
-                        { cfRightTodo = cfRightTodo cf }
+                        (cfOccurrence cf) (cfRejections cf) cursor nextWakes
                   in pure (Just (resume, innerFrames <> [FrameContainer resumedCF]))
                 Nothing -> go passed rest
           | otherwise -> go passed rest
@@ -810,34 +802,36 @@ wakeInContainerSlice cf wakeScoped maybePubOcc passedInit cursors nextWakes =
 advanceContainer :: ContainerFrame -> [ParentFrame] -> StackM StackResult
 advanceContainer cf restFrames = do
   mode <- askMode
-  let allSlots = reverse (cfLeftRev cf)
-  case cfRightTodo cf of
-    (nextKind, nextExpr) : laterTodo -> do
+  case cfRight cf of
+    PendingSlot nextKind nextExpr : laterRight -> do
       slotOcc <- if slotCanPublish nextKind then Just <$> freshOccurrence else pure Nothing
       let nextScope = nextContainerSlotScope
-            (cfKind cf) (cfScope cf) (cfLeftRev cf) [] nextKind
+            (cfKind cf) (cfScope cf) (cfLeftRev cf) laterRight nextKind
           nextCF = cf
             { cfCurrentKind = nextKind
             , cfCurrentScope = nextScope
             , cfCurrentDeferred = []
-            , cfSpliceTodo = []
-            , cfRightTodo = laterTodo
+            , cfRight = laterRight
             }
       evalExpr nextScope nextExpr slotOcc (FrameContainer nextCF : restFrames)
-    [] -> case (mode, restFrames) of
-      (SpeculateContainerMode, []) ->
-        pure (StackContainerSettled allSlots)
-      _ ->
-        if any (treeIsSuspended . slotTree) allSlots
-          then
-            let susp = SuspendedContainer
-                  (cfKind cf)
-                  (cfScope cf)
-                  (cfOccurrence cf)
-                  (cfRejections cf)
-                  allSlots
-            in returnTree (SuspendedTree susp) restFrames
-          else finalizeContainer cf allSlots restFrames
+    VisitedSlot slot : laterRight ->
+      advanceContainer cf { cfLeftRev = slot : cfLeftRev cf, cfRight = laterRight } restFrames
+    [] ->
+      let allSlots = reverse (cfLeftRev cf)
+      in case (mode, restFrames) of
+        (SpeculateContainerMode, []) ->
+          pure (StackContainerSettled allSlots)
+        _ ->
+          if any (treeIsSuspended . slotTree) allSlots
+            then
+              let susp = SuspendedContainer
+                    (cfKind cf)
+                    (cfScope cf)
+                    (cfOccurrence cf)
+                    (cfRejections cf)
+                    allSlots
+              in returnTree (SuspendedTree susp) restFrames
+            else finalizeContainer cf allSlots restFrames
 
 finalizeSequenceTree
   :: SequenceKind

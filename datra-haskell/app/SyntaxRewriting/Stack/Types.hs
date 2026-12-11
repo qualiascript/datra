@@ -16,6 +16,8 @@ module SyntaxRewriting.Stack.Types
   , ChildScopeRule (..)
   , ContainerKind (..)
   , ContainerSlotKind (..)
+  , ContainerRightSlot (..)
+  , isVisitedRightSlot
   , SlotDeferredWork (..)
   , ContainerSlot (..)
   , slotCanPublish
@@ -208,6 +210,14 @@ data SingleChildFrame
   | ApplyHeadFrame Scope Expression (Maybe DeclarationOccurrence) [CandidateRejection] [Expression]
   | ApplyArgFrame Scope Expression (Maybe DeclarationOccurrence) [CandidateRejection] RewriteOutcome ApplyArgMode [Expression]
 
+data ContainerRightSlot
+  = VisitedSlot ContainerSlot
+  | PendingSlot ContainerSlotKind Expression
+
+isVisitedRightSlot :: ContainerRightSlot -> Bool
+isVisitedRightSlot VisitedSlot {} = True
+isVisitedRightSlot PendingSlot {} = False
+
 data ContainerFrame = ContainerFrame
   { cfKind :: ContainerKind
   , cfScope :: Scope
@@ -217,9 +227,7 @@ data ContainerFrame = ContainerFrame
   , cfCurrentKind :: ContainerSlotKind
   , cfCurrentScope :: Scope
   , cfCurrentDeferred :: [SlotDeferredWork]
-  , cfSpliceTodo :: [(ContainerSlotKind, Expression)]
-  , cfRightVisited :: [ContainerSlot]
-  , cfRightTodo :: [(ContainerSlotKind, Expression)]
+  , cfRight :: [ContainerRightSlot]
   , cfPendingWakes :: [FrameWake]
   }
 
@@ -232,7 +240,7 @@ data ParentFrame
 data SlotCursor = SlotCursor
   { cursorLeftRev :: [ContainerSlot]
   , cursorSlot :: ContainerSlot
-  , cursorRight :: [ContainerSlot]
+  , cursorRight :: [ContainerRightSlot]
   , cursorScope :: Scope
   }
 
