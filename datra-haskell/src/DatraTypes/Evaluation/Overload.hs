@@ -47,6 +47,7 @@ module Evaluation.Overload
 
 import Control.Applicative ((<|>))
 import Control.Monad (foldM)
+import Control.Monad.Trans.State.Strict (State, evalState, state)
 import Data.Foldable (traverse_)
 import Data.List (nub, nubBy, permutations, sortOn)
 import DatraTypes.FunctionType (GenericBinder (..))
@@ -587,118 +588,84 @@ templateSlotOrders = orders
       EmptyArgumentSchema -> [[]]
     combine children = map concat (sequence (map orders children))
 
+nextSlotIndex :: State Int Int
+nextSlotIndex = state (\current -> (current, current + 1))
+
 argumentSchemaFromValue :: InterpretedValue -> ArgumentSchema
-argumentSchemaFromValue value = fst (fromValue 0 value)
+argumentSchemaFromValue = (`evalState` 0) . fromValue
   where
-    fromValue next current =
+    fromValue current =
       case optionalNamedParts current of
         Just (name, annotation, defaultValue) ->
-          ( ArgumentSlotSchema next (Just name) True False annotation defaultValue
-          , next + 1
-          )
+          namedSlot (Just name) True annotation defaultValue
         Nothing ->
           case namedParts current of
             Just (name, annotation, defaultValue) ->
-              ( ArgumentSlotSchema next (Just name) False False annotation defaultValue
-              , next + 1
-              )
+              namedSlot (Just name) False annotation defaultValue
             Nothing ->
-              fromComposite next current
-    fromComposite next current =
+              fromComposite current
+    fromComposite current =
       case interpretedForm current of
         ArgumentativeMapForm members _ ->
-          mapChildren unorderedArgumentSchema next members
-        ConcatenatedMapForm left right ->
-          let (leftTemplate, afterLeft) = fromProjected next left
-              (rightTemplate, afterRight) = fromProjected afterLeft right
-          in ( concatenatedArgumentSchema [leftTemplate, rightTemplate]
-             , afterRight
-             )
-        SequentialMapForm -> fromFiniteMap next current
-        MapForm -> fromFiniteMap next current
-        _ -> slot current next
-    fromFiniteMap next current =
+          unorderedArgumentSchema <$> traverse fromValue members
+        ConcatenatedMapForm left right -> do
+          leftTemplate <- fromProjected left
+          rightTemplate <- fromProjected right
+          pure (concatenatedArgumentSchema [leftTemplate, rightTemplate])
+        SequentialMapForm -> fromFiniteMap current
+        MapForm -> fromFiniteMap current
+        _ -> anonymousSlot current
+    fromFiniteMap current =
       case finiteMapValues current of
-        Just [] -> (EmptyArgumentSchema, next)
+        Just [] -> pure EmptyArgumentSchema
         Just members ->
-          let (children, afterChildren) = schemasFromSlots next members
-          in ( OrderedArgumentSchema
-                 (interpretedMapPageCardinality (interpretedMap current))
-                 children
-             , afterChildren
-             )
-        Nothing -> slot current next
-    slot current next =
-      (ArgumentSlotSchema next Nothing False False current Nothing, next + 1)
-    fromProjected next current
-      | isEmptyMap current = (EmptyArgumentSchema, next)
+          OrderedArgumentSchema
+            (interpretedMapPageCardinality (interpretedMap current))
+            <$> traverse directSlot members
+        Nothing -> anonymousSlot current
+    namedSlot name optional annotation defaultValue = do
+      index <- nextSlotIndex
+      pure (ArgumentSlotSchema index name optional False annotation defaultValue)
+    anonymousSlot current = namedSlot Nothing False current Nothing
+    fromProjected current
+      | isEmptyMap current = pure EmptyArgumentSchema
       | CoalizationForm operand <- interpretedForm current =
-          fromValue next operand
+          fromValue operand
       | hasDependentArgumentFamily current =
-          (ProjectedArgumentSchema current, next)
-      | otherwise = fromValue next current
-    mapChildren constructor start members =
-      let (children, afterChildren) = schemasFromValues start members
-      in (constructor children, afterChildren)
-    schemasFromValues next [] = ([], next)
-    schemasFromValues next (member : remaining) =
-      let (schema, afterSchema) = fromValue next member
-          (schemas, finalIndex) =
-            schemasFromValues afterSchema remaining
-      in (schema : schemas, finalIndex)
-    schemasFromSlots next [] = ([], next)
-    schemasFromSlots next (member : remaining) =
-      let (schema, afterSchema) = directSlot next member
-          (schemas, finalIndex) =
-            schemasFromSlots afterSchema remaining
-      in (schema : schemas, finalIndex)
-    directSlot next current =
+          pure (ProjectedArgumentSchema current)
+      | otherwise = fromValue current
+    directSlot current =
       case optionalNamedParts current of
         Just (name, annotation, defaultValue) ->
-          ( ArgumentSlotSchema next (Just name) True False annotation defaultValue
-          , next + 1
-          )
+          namedSlot (Just name) True annotation defaultValue
         Nothing ->
           case namedParts current of
             Just (name, annotation, defaultValue) ->
-              ( ArgumentSlotSchema next (Just name) False False annotation defaultValue
-              , next + 1
-              )
-            Nothing -> slot current next
+              namedSlot (Just name) False annotation defaultValue
+            Nothing -> anonymousSlot current
 
 normalizeArgumentSchema :: ArgumentSchema -> ArgumentSchema
-normalizeArgumentSchema schema = fst (go 0 schema)
+normalizeArgumentSchema = (`evalState` 0) . go
   where
-    go next current =
+    go current =
       case current of
-        ArgumentSlotSchema _ name optional dependent annotation defaultValue ->
-          ( ArgumentSlotSchema next name optional dependent annotation defaultValue
-          , next + 1
-          )
-        GenericArgumentSlotSchema _ binder annotation ->
-          (GenericArgumentSlotSchema next binder annotation, next + 1)
+        ArgumentSlotSchema _ name optional dependent annotation defaultValue -> do
+          index <- nextSlotIndex
+          pure (ArgumentSlotSchema index name optional dependent annotation defaultValue)
+        GenericArgumentSlotSchema _ binder annotation -> do
+          index <- nextSlotIndex
+          pure (GenericArgumentSlotSchema index binder annotation)
         GenericEvidenceArgumentSchema binderIds child ->
-          let (normalized, afterChild) = go next child
-          in (GenericEvidenceArgumentSchema binderIds normalized, afterChild)
+          GenericEvidenceArgumentSchema binderIds <$> go child
         OrderedArgumentSchema cardinality children ->
-          let (normalized, afterChildren) = normalizeChildren next children
-          in (OrderedArgumentSchema cardinality normalized, afterChildren)
+          OrderedArgumentSchema cardinality <$> traverse go children
         UnorderedArgumentSchema children ->
-          let (normalized, afterChildren) = normalizeChildren next children
-          in (UnorderedArgumentSchema normalized, afterChildren)
+          UnorderedArgumentSchema <$> traverse go children
         ConcatenatedArgumentSchema left right ->
-          let (normalizedLeft, afterLeft) = go next left
-              (normalizedRight, afterRight) = go afterLeft right
-          in (ConcatenatedArgumentSchema normalizedLeft normalizedRight, afterRight)
+          ConcatenatedArgumentSchema <$> go left <*> go right
         ProjectedArgumentSchema target ->
-          (ProjectedArgumentSchema target, next)
-        EmptyArgumentSchema -> (EmptyArgumentSchema, next)
-    normalizeChildren next [] = ([], next)
-    normalizeChildren next (child : remaining) =
-      let (normalized, afterChild) = go next child
-          (normalizedRemaining, finalIndex) =
-            normalizeChildren afterChild remaining
-      in (normalized : normalizedRemaining, finalIndex)
+          pure (ProjectedArgumentSchema target)
+        EmptyArgumentSchema -> pure EmptyArgumentSchema
 
 argumentSlotSchema
   :: Maybe String

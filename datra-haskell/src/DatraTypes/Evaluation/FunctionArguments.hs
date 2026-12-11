@@ -12,13 +12,13 @@ module Evaluation.FunctionArguments
   , selectFunctionCandidate
   ) where
 
-import Control.Monad (unless, when)
+import Control.Applicative ((<|>))
+import Control.Monad (unless)
 import Control.Monad.Trans.Writer.Strict (Writer, execWriter, tell)
 import DatraLanguage.AST
 import DatraLanguage.Identifier (isPrivateIdentifier)
 import DatraLanguage.Scoping
   ( dependentArgumentParts
-  , staticDependentArgument
   , staticIdentifierNames
   )
 import DatraTypes.FunctionType
@@ -38,7 +38,16 @@ import Evaluation.Error
   )
 import Evaluation.GenericNames (genericArgumentNameAccepts)
 import Evaluation.Overload
-import Evaluation.Value (GenericNameFamily (..), InterpretedValue, genericNameMember)
+import Evaluation.Specification.Composition (evaluatedStringNameImage)
+import Evaluation.Specification.Decision (StringImage (..))
+import Evaluation.Specification.Subfederation (identifierNameImage)
+import Evaluation.Value
+  ( GenericNameFamily (..)
+  , InterpretedValue
+  , InterpretedSemanticResult (CanonicalAsciiString)
+  , genericNameMember
+  , interpretedSemanticResult
+  )
 
 compileParameters
   :: (Expression -> Either InterpretingError InterpretedValue)
@@ -77,10 +86,11 @@ compileParametersWithGenerics evaluate domain =
     compileWith allowPrivateOptional writtenValue =
       case writtenValue of
         parameter
-          | Just (SimpleIdentifierString name, isOptional, annotation, given) <-
-              staticDependentArgument parameter -> do
-              when isOptional (validateOptionalName allowPrivateOptional name True)
-              withEvidence <$> parameterSlot (Just name) isOptional annotation given
+          | Just (nameExpression, isOptional, annotation, given) <-
+              dependentArgumentParts parameter
+          , Just effective <- annotation <|> given ->
+              compileDependentSlot allowPrivateOptional parameter
+                nameExpression isOptional effective given
         AtlasMap entries -> orderedArgumentSchema 2 <$> traverse (compileWith True) entries
         MapSequence entries -> orderedArgumentSchema 2 <$> traverse (compileWith True) entries
         ArgumentativeMap entries -> do
@@ -91,14 +101,34 @@ compileParametersWithGenerics evaluate domain =
           pure (withEvidence (argumentSchemaFromValue annotation))
       where
         withEvidence = genericEvidenceArgumentSchema (genericReferences writtenValue)
+
+        compileDependentSlot allowPrivate parameter nameExpression isOptional effective given =
+          case evaluateNameExpression nameExpression of
+            Right nameValue -> do
+              validateOptionalNameImage allowPrivate (evaluatedStringNameImage nameValue) isOptional
+              case interpretedSemanticResult nameValue of
+                CanonicalAsciiString name ->
+                  withEvidence <$> parameterSlot (Just name) isOptional effective given
+                _ -> do
+                  evaluated <- evaluate parameter
+                  pure (withEvidence (argumentSchemaFromValue evaluated))
+            Left _ -> do
+              evaluated <- evaluate parameter
+              case identifierNameImage evaluated of
+                Just image -> validateOptionalNameImage allowPrivate image isOptional
+                Nothing -> pure ()
+              pure (withEvidence (argumentSchemaFromValue evaluated))
+
+    evaluateNameExpression (IdentifierExpressionBody body) = evaluate body
+
     genericReferences expressionValue =
       nubBinderIds (execWriter (visit (const False) expressionValue))
       where
-        visit :: (SimpleIdentifierString -> Bool) -> Expression -> Writer [Int] Expression
+        visit :: (String -> Bool) -> Expression -> Writer [Int] Expression
         visit shadowed current = case current of
-          IdentifierReference name -> do
+          IdentifierReference (SimpleIdentifierString name) -> do
             unless (shadowed name) $
-              case find (genericNameMember (simpleIdentifierStringText name) . genericBinderNames) generics of
+              case find (genericNameMember name . genericBinderNames) generics of
                 Just binder -> tell [genericBinderPosition binder]
                 Nothing -> pure ()
             pure current
@@ -115,25 +145,38 @@ compileParametersWithGenerics evaluate domain =
         nubBinderIds [] = []
         nubBinderIds (binderId : remaining) =
           binderId : nubBinderIds (filter (/= binderId) remaining)
-    validateOptionalName allowPrivate name optional
-      | optional && not allowPrivate && isPrivateIdentifier name =
-          Left (PrivateParameterCannotBeOptional name)
+
+    validateOptionalNameImage allowPrivate image optional
+      | not optional || allowPrivate = Right ()
+      | Just keys <- finiteStringImageKeys image
+      , Just privateName <- find isPrivateIdentifier keys =
+          Left (PrivateParameterCannotBeOptional privateName)
+      | isPrivateIdentifier (stringImagePrefix image) =
+          Left (PrivateParameterCannotBeOptional (stringImagePrefix image))
       | otherwise = Right ()
+
     validateArgumentativeMember member = case member of
       PreparedGenericFunctionDomainMember (binder, _) ->
-        validateOptionalName False
-          (genericNameRepresentative (genericBinderNames binder))
+        validateOptionalNameImage False
+          (genericNameImage (genericBinderNames binder))
           (genericArgumentOptional (genericBinderArgument binder))
       PreparedOrdinaryFunctionDomainMember expressionValue ->
         validateArgumentativeMapName expressionValue
+
     validateArgumentativeMapName member =
       case dependentArgumentParts member of
-        Just (nameExpression, True, _, _)
-          | Just (SimpleIdentifierString name) <-
-              find (isPrivateIdentifier . simpleIdentifierStringText)
-                (staticIdentifierNames nameExpression) ->
-              Left (PrivateParameterCannotBeOptional name)
+        Just (nameExpression, True, _, _) ->
+          case evaluateNameExpression nameExpression of
+            Right nameValue ->
+              validateOptionalNameImage False (evaluatedStringNameImage nameValue) True
+            Left _ ->
+              case find (isPrivateIdentifier . simpleIdentifierStringText)
+                    (staticIdentifierNames nameExpression) of
+                Just (SimpleIdentifierString name) ->
+                  Left (PrivateParameterCannotBeOptional name)
+                Nothing -> Right ()
         _ -> Right ()
+
     parameterSlot name optional annotation given = do
       annotationValue <- evaluate annotation
       argumentSlotSchema name optional annotationValue

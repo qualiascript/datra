@@ -14,12 +14,10 @@ module DatraLanguage.Scoping
   , declarationHasCaptures
   , declarationCaptureNames
   , dependentArgumentParts
-  , staticDependentArgument
   , traverseScopedDeclaration
   , traverseScopedExpressionChildren
   ) where
 
-import Control.Applicative ((<|>))
 import Data.List (nub)
 import qualified Data.List.NonEmpty as NonEmpty
 import DatraLanguage.AST
@@ -120,18 +118,6 @@ dependentArgumentParts expressionValue =
         Just present -> Just (present, True, annotation, given)
         Nothing -> Just (nameExpression, False, annotation, given)
     Nothing -> Nothing
-
--- | Match a dependent-argument parameter whose name is a single standalone
--- literal identifier and which carries an annotation or default expression.
-staticDependentArgument
-  :: Expression
-  -> Maybe (SimpleIdentifierString, Bool, Expression, Maybe Expression)
-staticDependentArgument expressionValue = do
-  (nameExpression, isOptional, annotation, given) <-
-    dependentArgumentParts expressionValue
-  effective <- annotation <|> given
-  name <- literalIdentifierName nameExpression
-  pure (name, isOptional, effective, given)
 
 -- | Traverse a declaration's head and implementation, applying its capture
 -- names and local @ContextualIt@ binding to the implementation whenever

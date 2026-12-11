@@ -15,7 +15,6 @@ import DatraLanguage.AST
   ( Expression (..)
   , GenericArgument (genericArgumentName)
   , IdentifierExpression (..)
-  , SimpleIdentifierString
   , simpleIdentifierStringText
   )
 import DatraLanguage.Scoping (staticIdentifierNames)
@@ -86,9 +85,10 @@ prepareGenericBindersWith evaluate =
 genericArgumentNameAccepts
   :: (Expression -> Either InterpretingError InterpretedValue)
   -> GenericArgument Expression
-  -> SimpleIdentifierString
+  -> String
   -> Bool
 genericArgumentNameAccepts evaluate argument candidate =
   case prepareGenericNameFamily evaluate argument of
-    Right family -> genericNameMember (simpleIdentifierStringText candidate) family
-    Left _ -> candidate `elem` staticIdentifierNames (genericArgumentName argument)
+    Right family -> genericNameMember candidate family
+    Left _ -> candidate `elem` map simpleIdentifierStringText
+      (staticIdentifierNames (genericArgumentName argument))

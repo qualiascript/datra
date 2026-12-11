@@ -5,7 +5,6 @@
 module DatraTypes.FunctionType
   ( GenericBinder (..)
   , genericBinders
-  , FunctionTypeIdentifier (..)
   , PreparedFunctionDomainKind (..)
   , PreparedFunctionDomainMember (..)
   , PreparedFunctionDomain (..)
@@ -21,11 +20,6 @@ import Control.Monad.Trans.State.Strict (evalStateT, state)
 import DatraLanguage.AST
 import DatraLanguage.IdentifierExpression (traverseIdentifierExpression)
 import DatraLanguage.Scoping (ChildScope, traverseScopedExpressionChildren)
-
-data FunctionTypeIdentifier
-  = SimpleFunctionTypeIdentifier SimpleIdentifierString
-  | DependentFunctionTypeIdentifier Expression
-  deriving (Eq, Show)
 
 -- | Container behavior retained while generic binders become real leading
 -- domain members. Both parenthesized Atlas maps and semicolon map sequences
@@ -72,17 +66,11 @@ genericBinders = introductions
 -- annotation, so names nested inside that annotation are not members of the
 -- surrounding scope. Nested function types likewise establish a fresh
 -- ownership boundary.
-functionTypeIdentifiers :: Expression -> [FunctionTypeIdentifier]
+functionTypeIdentifiers :: Expression -> [Expression]
 functionTypeIdentifiers expressionValue =
   case expressionValue of
     FunctionTypeExpression {} -> []
-    DependentArgument nameExpression _
-      | Just name <- literalIdentifierName
-          (maybe nameExpression id
-            (requiredIdentifierExpression nameExpression)) ->
-          [SimpleFunctionTypeIdentifier name]
-    dependent@DependentArgument {} ->
-      [DependentFunctionTypeIdentifier dependent]
+    dependent@DependentArgument {} -> [dependent]
     SyntaxBoundary value -> functionTypeIdentifiers value
     OptionalType value -> functionTypeIdentifiers value
     EitherType left right -> both left right
@@ -188,11 +176,11 @@ traverseFunctionTypeGenerics extendGeneric applyChildScope visit enclosingScope 
 -- later local name is an invalid forward dependency rather than an ambient
 -- lookup.
 forwardGenericBoundReference
-  :: (names -> SimpleIdentifierString)
-  -> (names -> SimpleIdentifierString -> Bool)
-  -> (GenericArgument Expression -> SimpleIdentifierString -> Bool)
+  :: (names -> String)
+  -> (names -> String -> Bool)
+  -> (GenericArgument Expression -> String -> Bool)
   -> [GenericBinder names]
-  -> Maybe (SimpleIdentifierString, SimpleIdentifierString)
+  -> Maybe (String, String)
 forwardGenericBoundReference representative accepts nestedAccepts = go
   where
     go [] = Nothing
@@ -207,7 +195,7 @@ forwardGenericBoundReference representative accepts nestedAccepts = go
         unavailable name = any (\entry -> accepts (genericBinderNames entry) name) remaining
     firstMatchingReference unavailable expressionValue =
       case expressionValue of
-        IdentifierReference name
+        IdentifierReference (SimpleIdentifierString name)
           | unavailable name -> Left name
         FunctionTypeExpression domain codomain -> do
           (closedDomain, closedCodomain, _) <- traverseFunctionTypeGenerics

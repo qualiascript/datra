@@ -1,6 +1,10 @@
 -- | Structural retained source for evaluated functions.
 module DatraTypes.FunctionSource
-  ( FunctionSource
+  ( SelfRecursion (..)
+  , combineSelfRecursion
+  , mayBeSelfRecursive
+  , isProvedSelfRecursive
+  , FunctionSource
   , makeFunctionSource
   , makeBlockFunctionSource
   , declarationModifierFunctionSource
@@ -26,17 +30,40 @@ import DatraLanguage.ContextualRole (ContextualRole)
 import DatraTypes.ClosedExpression
 import DatraTypes.ExpressionBlock (ExpressionBlock)
 import Evaluation.DatraType (IntegerRangeKind)
-import Evaluation.Specification.Decision (Decision (..), decideAny)
 import Numeric.Natural (Natural)
+
+-- | Self-recursion classification for a function body.
+--
+-- Conservative safety queries should use 'mayBeSelfRecursive', which treats
+-- 'SelfRecursionUnknown' as potentially recursive. Constructive consumers
+-- that unfold or rewrite a self-recursive cycle should require
+-- 'isProvedSelfRecursive'.
+data SelfRecursion
+  = NonRecursive
+  | SelfRecursionUnknown
+  | SelfRecursive
+  deriving (Eq, Ord, Show)
+
+combineSelfRecursion :: SelfRecursion -> SelfRecursion -> SelfRecursion
+combineSelfRecursion = max
+
+mayBeSelfRecursive :: SelfRecursion -> Bool
+mayBeSelfRecursive NonRecursive = False
+mayBeSelfRecursive SelfRecursionUnknown = True
+mayBeSelfRecursive SelfRecursive = True
+
+isProvedSelfRecursive :: SelfRecursion -> Bool
+isProvedSelfRecursive SelfRecursive = True
+isProvedSelfRecursive _ = False
 
 data FunctionSource
   = ClosedFunctionSource ClosedExpression
-  | ClosedBlockFunctionSource (Decision ()) Expression ExpressionBlock
+  | ClosedBlockFunctionSource SelfRecursion Expression ExpressionBlock
   | DeclarationModifierFunctionSource DeclarationModifier
   | ParseNaturalFunctionSource
   | IntegerRangeFunctionSource IntegerRangeKind
   | ContextualFunctionSource ContextualRole Natural
-  | UnresolvedFunctionSource (Decision ()) Expression
+  | UnresolvedFunctionSource SelfRecursion Expression
   | AppliedFunctionSource FunctionSource FunctionSource
   | SpecifiedFunctionSource FunctionSource FunctionSource
   deriving (Eq, Ord, Show)
@@ -44,7 +71,7 @@ data FunctionSource
 makeFunctionSource :: ClosedExpression -> FunctionSource
 makeFunctionSource = ClosedFunctionSource
 
-makeBlockFunctionSource :: Decision () -> Expression -> ExpressionBlock -> FunctionSource
+makeBlockFunctionSource :: SelfRecursion -> Expression -> ExpressionBlock -> FunctionSource
 makeBlockFunctionSource selfRecursive signature =
   ClosedBlockFunctionSource selfRecursive (normalizeExpression signature)
 
@@ -62,7 +89,7 @@ contextualFunctionSource = ContextualFunctionSource
 
 -- | The callable retains its live lexical scope when selection has no
 -- closed source that can be replayed in another scope.
-unresolvedFunctionSource :: Decision () -> Expression -> FunctionSource
+unresolvedFunctionSource :: SelfRecursion -> Expression -> FunctionSource
 unresolvedFunctionSource = UnresolvedFunctionSource
 
 applyFunctionSource :: FunctionSource -> FunctionSource -> FunctionSource
@@ -95,25 +122,29 @@ functionSourceClosedExpression source = case source of
   ClosedFunctionSource closed -> Just closed
   _ -> Nothing
 
-functionSourceClosedBlock :: FunctionSource -> Maybe (Decision (), Expression, ExpressionBlock)
+functionSourceClosedBlock :: FunctionSource -> Maybe (SelfRecursion, Expression, ExpressionBlock)
 functionSourceClosedBlock source = case source of
   ClosedBlockFunctionSource selfRecursive signature block ->
     Just (selfRecursive, signature, block)
   _ -> Nothing
 
-functionSourceSelfRecursion :: FunctionSource -> Decision ()
+functionSourceSelfRecursion :: FunctionSource -> SelfRecursion
 functionSourceSelfRecursion source = case source of
-  ClosedFunctionSource _ -> DecisionRefuted
+  ClosedFunctionSource _ -> NonRecursive
   ClosedBlockFunctionSource selfRecursive _ _ -> selfRecursive
-  DeclarationModifierFunctionSource _ -> DecisionRefuted
-  ParseNaturalFunctionSource -> DecisionRefuted
-  IntegerRangeFunctionSource _ -> DecisionRefuted
-  ContextualFunctionSource _ _ -> DecisionRefuted
+  DeclarationModifierFunctionSource _ -> NonRecursive
+  ParseNaturalFunctionSource -> NonRecursive
+  IntegerRangeFunctionSource _ -> NonRecursive
+  ContextualFunctionSource _ _ -> NonRecursive
   UnresolvedFunctionSource selfRecursive _ -> selfRecursive
   AppliedFunctionSource function argument ->
-    decideAny [functionSourceSelfRecursion function, functionSourceSelfRecursion argument]
+    combineSelfRecursion
+      (functionSourceSelfRecursion function)
+      (functionSourceSelfRecursion argument)
   SpecifiedFunctionSource function target ->
-    decideAny [functionSourceSelfRecursion function, functionSourceSelfRecursion target]
+    combineSelfRecursion
+      (functionSourceSelfRecursion function)
+      (functionSourceSelfRecursion target)
 
 functionSourceHasEqualityEvidence :: FunctionSource -> Bool
 functionSourceHasEqualityEvidence source = case source of

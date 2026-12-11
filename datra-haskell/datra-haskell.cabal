@@ -420,6 +420,7 @@ library
         Evaluation.Federation.Structure
         Evaluation.FunctionArguments
         Evaluation.GenericNames
+        Evaluation.NameDomain
         Evaluation.Identifier
         Evaluation.IdentifierErasure
         Evaluation.OrdinalIndexedFamily

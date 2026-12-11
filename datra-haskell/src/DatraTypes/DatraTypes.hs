@@ -12,6 +12,10 @@ module DatraTypes
   , makeClosedExpression
   , closedExpressionCapturedDeclarations
   , closedExpressionBody
+  , SelfRecursion (..)
+  , combineSelfRecursion
+  , mayBeSelfRecursive
+  , isProvedSelfRecursive
   , FunctionSource
   , makeFunctionSource
   , makeBlockFunctionSource
@@ -241,7 +245,6 @@ module DatraTypes
   , listTypeValue
   , streamTypeValue
   , valueProducesStrings
-  , valueProvedNonString
   , valueProducesIdentifiers
   , finiteIdentifierFederationMembers
   , stringConversionIsIdentity
@@ -254,13 +257,23 @@ module DatraTypes
   , stringFederationRepresentative
   , StringFederationOverlap (..)
   , StringImage (..)
-  , eraseStringImage
-  , singletonStringImage
-  , emptyStringImage
-  , allAsciiStringsImage
-  , unknownStringImage
-  , unionStringImage
-  , concatStringImage
+  , NameDomain (..)
+  , emptyNameDomain
+  , literalNameDomain
+  , unknownNameDomain
+  , evaluatedNameDomain
+  , unionNameDomain
+  , concatNameDomain
+  , skeletonNameDomain
+  , finiteNameDomainKeys
+  , nameDomainPrefix
+  , nameDomainSuffix
+  , nameDomainRequiredLiterals
+  , nameDomainAllowedCharacter
+  , selectNameDomainMember
+  , nameDomainStringImage
+  , decideNameDomainOverlap
+  , decideNameDomainImageOverlap
   , decideStringImageOverlap
   , decideStringNameOverlap
   , stripOuterIdentifierValue
@@ -547,25 +560,36 @@ import Evaluation.GenericNames
   , prepareGenericBindersWith
   , prepareGenericNameFamily
   )
+import Evaluation.NameDomain
+  ( NameDomain (..)
+  , concatNameDomain
+  , decideNameDomainImageOverlap
+  , decideNameDomainOverlap
+  , emptyNameDomain
+  , evaluatedNameDomain
+  , finiteNameDomainKeys
+  , literalNameDomain
+  , nameDomainAllowedCharacter
+  , nameDomainPrefix
+  , nameDomainRequiredLiterals
+  , nameDomainStringImage
+  , nameDomainSuffix
+  , selectNameDomainMember
+  , skeletonNameDomain
+  , unionNameDomain
+  , unknownNameDomain
+  )
 import Evaluation.Specification.Composition (decideStringNameOverlap, evaluatedStringNameImage)
 import Evaluation.Specification.String
   ( StringFederationOverlap (..)
   , StringImage (..)
   , acceptsAllAsciiStrings
-  , allAsciiStringsImage
-  , concatStringImage
   , decideStringImageOverlap
-  , emptyStringImage
-  , eraseStringImage
   , finiteStringFederationMembers
   , isNaturalLiteralType
-  , singletonStringImage
   , stringFederationDistinctMembers
   , stringFederationRepresentative
-  , unionStringImage
-  , unknownStringImage
   , valueProducesStrings
-  , valueProvedNonString
   )
 import Evaluation.ToString
   ( constantStringText
@@ -599,7 +623,11 @@ import DatraTypes.ClosedExpression
   )
 import DatraLanguage.AST (SimpleIdentifierString (SimpleIdentifierString))
 import DatraTypes.FunctionSource
-  ( FunctionSource
+  ( SelfRecursion (..)
+  , combineSelfRecursion
+  , mayBeSelfRecursive
+  , isProvedSelfRecursive
+  , FunctionSource
   , makeFunctionSource
   , makeBlockFunctionSource
   , unresolvedFunctionSource
