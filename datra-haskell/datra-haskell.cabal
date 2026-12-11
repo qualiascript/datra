@@ -419,6 +419,7 @@ library
         Evaluation.Federation
         Evaluation.Federation.Structure
         Evaluation.FunctionArguments
+        Evaluation.GenericNames
         Evaluation.Identifier
         Evaluation.IdentifierErasure
         Evaluation.OrdinalIndexedFamily

@@ -2,6 +2,7 @@
 module Evaluation.Specification.String
   ( federationProducesStrings
   , valueProducesStrings
+  , valueProvedNonString
   , isNaturalLiteralType
   , acceptsAllAsciiStrings
   , selectStringFederationMember
@@ -11,6 +12,13 @@ module Evaluation.Specification.String
   , stringFederationDistinctMembers
   , StringFederationOverlap (..)
   , StringImage (..)
+  , eraseStringImage
+  , singletonStringImage
+  , emptyStringImage
+  , allAsciiStringsImage
+  , unknownStringImage
+  , unionStringImage
+  , concatStringImage
   , decideStringImageOverlap
   , decideStringFederationOverlap
   ) where
@@ -18,6 +26,7 @@ module Evaluation.Specification.String
 import AtlasMapFederationExpression
   ( AtlasMapFederationExpression (..)
   )
+import Data.Char (ord)
 import Data.List (genericReplicate, isPrefixOf, isSuffixOf)
 import Data.Maybe (isJust, listToMaybe)
 import DatraLanguage.Identifier (canonicalNaturalValue, isAsciiDigit)
@@ -30,6 +39,53 @@ isNaturalLiteralType value =
   case evaluatedDependentSumStructure <$> dependentSumView value of
     Just NaturalLiteralDependentSum -> True
     _ -> False
+
+-- | Whether a value is proved unable to evaluate to an ASCII string or
+-- string template. Never uses @not . valueProducesStrings@: open/polymorphic
+-- forms such as 'AnyPrimitive' return 'False'.
+valueProvedNonString :: InterpretedValue -> Bool
+valueProvedNonString value = case interpretedForm value of
+  NeverForm -> True
+  PrimitiveTypeForm AnyPrimitive -> False
+  PrimitiveTypeForm _ -> True
+  FunctionForm _ -> True
+  ExpressionBlockForm _ -> True
+  ExpressionBlockTypeForm -> True
+  DeclarationExpressionForm _ -> True
+  DeclarationExpressionTypeForm -> True
+  ExplicitForm _ -> True
+  IntegerForm _ -> True
+  IntegerLimitForm _ -> True
+  BooleanForm _ -> True
+  NothingForm -> True
+  FormulationForm _ -> True
+  RangeForm _ -> True
+  NaturalRangeForm _ -> True
+  ValuedNaturalRangeForm _ -> True
+  IntegerRangeForm _ -> True
+  ValuedIntegerRangeForm _ -> True
+  EitherForm alternatives ->
+    valueProvedNonString (evaluatedEitherLeft alternatives)
+      && valueProvedNonString (evaluatedEitherRight alternatives)
+  ArgumentativeMapForm _ underlying -> valueProvedNonString underlying
+  SkipForm _ -> True
+  FederationSpecificationForm _ target _ -> valueProvedNonString target
+  RangeConcatenationForm _ _ -> True
+  AsciiStringForm _ -> False
+  IdentifierExpressionForm _ -> True
+  ToStringForm -> True
+  TemplateForm _ -> False
+  SpecificationForm specification ->
+    valueProvedNonString (evaluatedSpecificationTarget specification)
+  AssignmentForm specification ->
+    valueProvedNonString (evaluatedSpecificationTarget specification)
+  DependentArgumentTypeForm _ -> True
+  DependentSumForm _ -> False
+  CoalizationForm _ -> False
+  SequentialMapForm -> True
+  ExpansionMapForm _ _ -> True
+  ConcatenatedMapForm _ _ -> False
+  MapForm -> False
 
 -- | Whether a value denotes only strings.  Most cases are visible directly
 -- in the federation expression.  A source-defined string type additionally
@@ -97,6 +153,110 @@ finiteStringFederationMembers value = case interpretedForm value of
     pure [prefix <> suffix | prefix <- prefixes, suffix <- suffixes]
   TemplateForm underlying -> finiteStringFederationMembers underlying
   _ -> pure <$> literalString value
+
+eraseStringImage :: StringImage witness -> StringImage ()
+eraseStringImage image =
+  image { selectStringImageMember = mapDecision (const ()) . selectStringImageMember image }
+
+singletonStringImage :: String -> StringImage ()
+singletonStringImage key = StringImage
+  { finiteStringImageKeys = Just [key]
+  , stringImagePrefix = key
+  , stringImageSuffix = key
+  , stringImageRequiredLiterals = [key | not (null key)]
+  , stringImageAllowedCharacter = Just (`elem` key)
+  , selectStringImageMember = \candidate ->
+      if candidate == key then DecisionProved () else DecisionRefuted
+  }
+
+emptyStringImage :: StringImage ()
+emptyStringImage = StringImage
+  { finiteStringImageKeys = Just []
+  , stringImagePrefix = ""
+  , stringImageSuffix = ""
+  , stringImageRequiredLiterals = []
+  , stringImageAllowedCharacter = Just (const False)
+  , selectStringImageMember = const DecisionRefuted
+  }
+
+allAsciiStringsImage :: StringImage ()
+allAsciiStringsImage = StringImage
+  { finiteStringImageKeys = Nothing
+  , stringImagePrefix = ""
+  , stringImageSuffix = ""
+  , stringImageRequiredLiterals = []
+  , stringImageAllowedCharacter = Nothing
+  , selectStringImageMember = \candidate ->
+      if all ((< 256) . ord) candidate then DecisionProved () else DecisionRefuted
+  }
+
+unknownStringImage :: StringImage ()
+unknownStringImage = StringImage
+  { finiteStringImageKeys = Nothing
+  , stringImagePrefix = ""
+  , stringImageSuffix = ""
+  , stringImageRequiredLiterals = []
+  , stringImageAllowedCharacter = Nothing
+  , selectStringImageMember = const DecisionUndecidable
+  }
+
+unionStringImage :: StringImage () -> StringImage () -> StringImage ()
+unionStringImage left right
+  | Just [] <- finiteStringImageKeys left = right
+  | Just [] <- finiteStringImageKeys right = left
+  | otherwise = StringImage
+      { finiteStringImageKeys =
+          (\lKeys rKeys -> distinctStrings (lKeys <> rKeys))
+            <$> finiteStringImageKeys left
+            <*> finiteStringImageKeys right
+      , stringImagePrefix = sharedPrefix (stringImagePrefix left) (stringImagePrefix right)
+      , stringImageSuffix =
+          reverse
+            (sharedPrefix
+              (reverse (stringImageSuffix left))
+              (reverse (stringImageSuffix right)))
+      , stringImageRequiredLiterals = []
+      , stringImageAllowedCharacter =
+          combineAllowed (stringImageAllowedCharacter left) (stringImageAllowedCharacter right)
+      , selectStringImageMember = \candidate ->
+          decideAny
+            [ selectStringImageMember left candidate
+            , selectStringImageMember right candidate
+            ]
+      }
+
+concatStringImage :: StringImage () -> StringImage () -> StringImage ()
+concatStringImage left right
+  | Just [] <- finiteStringImageKeys left = emptyStringImage
+  | Just [] <- finiteStringImageKeys right = emptyStringImage
+  | otherwise = StringImage
+      { finiteStringImageKeys = do
+          lKeys <- finiteStringImageKeys left
+          rKeys <- finiteStringImageKeys right
+          pure (distinctStrings [l <> r | l <- lKeys, r <- rKeys])
+      , stringImagePrefix = case finiteStringImageKeys left of
+          Just [literal] -> literal <> stringImagePrefix right
+          _ -> stringImagePrefix left
+      , stringImageSuffix = case finiteStringImageKeys right of
+          Just [literal] -> stringImageSuffix left <> literal
+          _ -> stringImageSuffix right
+      , stringImageRequiredLiterals =
+          stringImageRequiredLiterals left <> stringImageRequiredLiterals right
+      , stringImageAllowedCharacter =
+          combineAllowed (stringImageAllowedCharacter left) (stringImageAllowedCharacter right)
+      , selectStringImageMember = \candidate ->
+          decideAny
+            [ decideBoth
+                (selectStringImageMember left prefix)
+                (selectStringImageMember right suffix)
+            | (prefix, suffix) <- characterSplits candidate
+            ]
+      }
+  where
+    decideBoth (DecisionProved ()) (DecisionProved ()) = DecisionProved ()
+    decideBoth DecisionRefuted _ = DecisionRefuted
+    decideBoth _ DecisionRefuted = DecisionRefuted
+    decideBoth _ _ = DecisionUndecidable
 
 data StringFederationOverlap = StringFederationOverlap
   { overlappingString :: String
@@ -198,9 +358,14 @@ stringFederationDistinctMembers value = case finiteStringFederationMembers value
                 , genericReplicate (minimumLength + 1) 'a'
                 ]
         _ -> Nothing
-  where
-    distinctStrings [] = []
-    distinctStrings (first : rest) = first : distinctStrings (filter (/= first) rest)
+
+distinctStrings :: [String] -> [String]
+distinctStrings [] = []
+distinctStrings (first : rest) = first : distinctStrings (filter (/= first) rest)
+
+combineAllowed :: Maybe (Char -> Bool) -> Maybe (Char -> Bool) -> Maybe (Char -> Bool)
+combineAllowed (Just left) (Just right) = Just (\c -> left c || right c)
+combineAllowed _ _ = Nothing
 
 requiredPrefix :: InterpretedValue -> String
 requiredPrefix value = case interpretedForm value of
@@ -249,9 +414,6 @@ allowedCharacter value
           (allowedCharacter (evaluatedEitherLeft alternatives))
           (allowedCharacter (evaluatedEitherRight alternatives))
       _ -> Nothing
-  where
-    combineAllowed (Just left) (Just right) = Just (\c -> left c || right c)
-    combineAllowed _ _ = Nothing
 
 literalString :: InterpretedValue -> Maybe String
 literalString value = case interpretedSemanticResult value of

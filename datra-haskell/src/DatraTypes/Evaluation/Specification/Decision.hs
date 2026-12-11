@@ -12,7 +12,7 @@ data Decision proof
   = DecisionProved proof
   | DecisionRefuted
   | DecisionUndecidable
-  deriving (Eq, Show)
+  deriving (Eq, Ord, Show)
 
 -- | An image's decision procedure retains its own membership witness.
 data StringImage witness = StringImage

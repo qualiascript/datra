@@ -15,12 +15,14 @@ module DatraTypes
   , FunctionSource
   , makeFunctionSource
   , makeBlockFunctionSource
+  , unresolvedFunctionSource
   , contextualFunctionSource
   , applyFunctionSource
   , specifyFunctionSource
   , functionSourcePresentation
   , functionSourceClosedExpression
   , functionSourceClosedBlock
+  , functionSourceSelfRecursion
   , EvaluatedFunction (..)
   , NativeDeclarationHook (..)
   , functionSyntaxEquivalent
@@ -180,6 +182,9 @@ module DatraTypes
   , GenericNameFamily (..)
   , genericNameMember
   , genericNameIsPrivate
+  , prepareGenericNameFamily
+  , prepareGenericBindersWith
+  , genericArgumentNameAccepts
   , EvaluatedDependentDeclaration
   , EvaluatedDependentDeclarationBranch (..)
   , DependentDeclarationBranchApplication (..)
@@ -236,6 +241,7 @@ module DatraTypes
   , listTypeValue
   , streamTypeValue
   , valueProducesStrings
+  , valueProvedNonString
   , valueProducesIdentifiers
   , finiteIdentifierFederationMembers
   , stringConversionIsIdentity
@@ -248,6 +254,13 @@ module DatraTypes
   , stringFederationRepresentative
   , StringFederationOverlap (..)
   , StringImage (..)
+  , eraseStringImage
+  , singletonStringImage
+  , emptyStringImage
+  , allAsciiStringsImage
+  , unknownStringImage
+  , unionStringImage
+  , concatStringImage
   , decideStringImageOverlap
   , decideStringNameOverlap
   , stripOuterIdentifierValue
@@ -529,17 +542,30 @@ import Evaluation.Optional
   , optionalPresentType
   , optionalUnderlying
   )
+import Evaluation.GenericNames
+  ( genericArgumentNameAccepts
+  , prepareGenericBindersWith
+  , prepareGenericNameFamily
+  )
 import Evaluation.Specification.Composition (decideStringNameOverlap, evaluatedStringNameImage)
 import Evaluation.Specification.String
   ( StringFederationOverlap (..)
   , StringImage (..)
   , acceptsAllAsciiStrings
+  , allAsciiStringsImage
+  , concatStringImage
   , decideStringImageOverlap
+  , emptyStringImage
+  , eraseStringImage
   , finiteStringFederationMembers
   , isNaturalLiteralType
+  , singletonStringImage
   , stringFederationDistinctMembers
   , stringFederationRepresentative
+  , unionStringImage
+  , unknownStringImage
   , valueProducesStrings
+  , valueProvedNonString
   )
 import Evaluation.ToString
   ( constantStringText
@@ -576,6 +602,7 @@ import DatraTypes.FunctionSource
   ( FunctionSource
   , makeFunctionSource
   , makeBlockFunctionSource
+  , unresolvedFunctionSource
   , parseNaturalFunctionSource
   , integerRangeFunctionSource
   , contextualFunctionSource
@@ -584,6 +611,7 @@ import DatraTypes.FunctionSource
   , functionSourcePresentation
   , functionSourceClosedExpression
   , functionSourceClosedBlock
+  , functionSourceSelfRecursion
   )
 import Evaluation.TypeFamily.DeclarationExpression (declarationModifierFunctionBody)
 import DatraTypes.ExpressionBlock

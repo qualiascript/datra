@@ -11,11 +11,10 @@ module DatraLanguage.Scoping
   , staticIdentifierNames
   , declarationStaticNames
   , hasPrivateStaticIdentifier
+  , declarationHasCaptures
   , declarationCaptureNames
   , dependentArgumentParts
   , staticDependentArgument
-  , domainGenericStaticNames
-  , domainParameterNames
   , traverseScopedDeclaration
   , traverseScopedExpressionChildren
   ) where
@@ -78,7 +77,17 @@ hasPrivateStaticIdentifier :: IdentifierExpression Expression -> Bool
 hasPrivateStaticIdentifier =
   any (isPrivateIdentifier . simpleIdentifierStringText) . staticIdentifierNames
 
--- | Named capture slots (@%(x : T)@) declared in a declaration head.
+-- | Whether any branch of a declaration head contains a non-literal capture
+-- interpolation (named or unnamed).
+declarationHasCaptures :: IdentifierExpression Expression -> Bool
+declarationHasCaptures =
+  any (any (not . isLiteralSegment)) . identifierExpressionBranches
+  where
+    isLiteralSegment (StringTemplateInterpolation (AsciiStringLiteral _)) = True
+    isLiteralSegment _ = False
+
+-- | Statically literal capture slot names (@%(x : T)@) declared in a
+-- declaration head.
 declarationCaptureNames
   :: IdentifierExpression Expression
   -> [SimpleIdentifierString]
@@ -86,13 +95,13 @@ declarationCaptureNames headExpression = nub
   [ name
   | template <- identifierExpressionBranches headExpression
   , StringTemplateInterpolation value <- NonEmpty.toList template
-  , Just name <- [captureSlotName value]
+  , name <- captureSlotNames value
   ]
   where
-    captureSlotName (SyntaxBoundary inner) = captureSlotName inner
-    captureSlotName (DependentArgument nameExpression (Just _)) =
-      literalIdentifierName nameExpression
-    captureSlotName _ = Nothing
+    captureSlotNames (SyntaxBoundary inner) = captureSlotNames inner
+    captureSlotNames (DependentArgument nameExpression (Just _)) =
+      staticIdentifierNames nameExpression
+    captureSlotNames _ = []
 
 -- | Decompose a dependent-argument parameter expression (including optional
 -- postfix @?@ and default specification @given ~> (name : T)@).
@@ -124,35 +133,9 @@ staticDependentArgument expressionValue = do
   name <- literalIdentifierName nameExpression
   pure (name, isOptional, effective, given)
 
--- | Statically literal generic binder names introduced directly by a function
--- domain (stopping at nested function types and declarations).
-domainGenericStaticNames :: Expression -> [SimpleIdentifierString]
-domainGenericStaticNames = go
-  where
-    go expressionValue = case expressionValue of
-      FunctionTypeExpression {} -> []
-      DeclarationExpression {} -> []
-      GenericIntroductionExpression introduction ->
-        staticIdentifierNames (genericArgumentName introduction)
-      _ -> concatMap go (expressionChildren expressionValue)
-
--- | Statically literal parameter names bound by a function domain (stopping at
--- nested function types, declarations, and generic introductions).
-domainParameterNames :: Expression -> [SimpleIdentifierString]
-domainParameterNames = go
-  where
-    go expressionValue
-      | Just (nameExpression, _, _, _) <- dependentArgumentParts expressionValue =
-          staticIdentifierNames nameExpression
-    go expressionValue = case expressionValue of
-      FunctionTypeExpression {} -> []
-      DeclarationExpression {} -> []
-      GenericIntroductionExpression {} -> []
-      _ -> concatMap go (expressionChildren expressionValue)
-
 -- | Traverse a declaration's head and implementation, applying its capture
--- names and local @ContextualIt@ binding to the implementation when captures
--- are present.
+-- names and local @ContextualIt@ binding to the implementation whenever
+-- capture slots are present.
 traverseScopedDeclaration
   :: Applicative f
   => (ChildScope -> Expression -> f Expression)
@@ -169,37 +152,21 @@ traverseScopedDeclaration visit declaration =
     declarationHead = dependentDeclarationHead declaration
     captures = declarationCaptureNames declarationHead
     implScope
-      | null captures = emptyChildScope
+      | not (declarationHasCaptures declarationHead) = emptyChildScope
       | otherwise = ChildScope captures [ContextualIt] False
 
 -- | Traverse the direct executable children of an expression, supplying the
 -- lexical names, local contextual roles, and opened-provider boundary
--- introduced for each child. Non-scoping constructors delegate directly to
--- 'traverseExpressionChildren'.
+-- introduced for each child. Function-type generic telescopes and attached
+-- @do@-block bodies are owned by semantic consumers using 'GenericNameFamily'
+-- evaluation; ordinary parameter names are never bound in @domain@/@codomain@,
+-- and non-block @FunctionApplication@ bodies receive 'emptyChildScope'.
 traverseScopedExpressionChildren
   :: Applicative f
   => (ChildScope -> Expression -> f Expression)
   -> Expression
   -> f Expression
 traverseScopedExpressionChildren visit expression = case expression of
-  FunctionApplication sig body
-    | Just (domain, codomain) <- functionTypeSignature sig ->
-        let domainNames = domainParameterNames domain <> domainGenericStaticNames domain
-            sigScope = lexicalChildScope domainNames
-            bodyScope = case stripSyntaxBoundary body of
-              IdentifierReference {} -> emptyChildScope
-              _ -> ChildScope domainNames [ContextualIt] False
-        in FunctionApplication
-            <$> (FunctionTypeExpression
-                  <$> visit sigScope domain
-                  <*> visit sigScope codomain)
-            <*> visit bodyScope body
-  FunctionTypeExpression domain codomain ->
-    let domainNames = domainParameterNames domain <> domainGenericStaticNames domain
-        sigScope = lexicalChildScope domainNames
-    in FunctionTypeExpression
-        <$> visit sigScope domain
-        <*> visit sigScope codomain
   Fun operand ->
     Fun <$> visit (contextualChildScope ContextualThis) operand
   MaybeThen left right ->

@@ -11,12 +11,16 @@ module DatraTypes.FunctionType
   , PreparedFunctionDomain (..)
   , functionTypeIdentifiers
   , prepareFunctionDomain
+  , traverseFunctionTypeGenerics
   , forwardGenericBoundReference
   , inferredFunction
   ) where
 
+import Control.Monad.Trans.Class (lift)
+import Control.Monad.Trans.State.Strict (evalStateT, state)
 import DatraLanguage.AST
-import DatraLanguage.Scoping (domainGenericStaticNames)
+import DatraLanguage.IdentifierExpression (traverseIdentifierExpression)
+import DatraLanguage.Scoping (ChildScope, traverseScopedExpressionChildren)
 
 data FunctionTypeIdentifier
   = SimpleFunctionTypeIdentifier SimpleIdentifierString
@@ -138,6 +142,47 @@ prepareFunctionDomain representative generics domain =
           [] -> expressionValue
       _ -> mapExpressionChildren lowerIntroduction expressionValue
 
+-- | Traverse a function type's generic binders in telescope order (each
+-- binder's name in the enclosing scope, its bound seeing strictly earlier
+-- binders), then its ordinary domain parts and codomain seeing all binders.
+traverseFunctionTypeGenerics
+  :: Monad m
+  => (GenericArgument Expression -> scope -> m scope)
+  -> (ChildScope -> scope -> scope)
+  -> (scope -> Expression -> m Expression)
+  -> scope
+  -> Expression
+  -> Expression
+  -> m (Expression, Expression, scope)
+traverseFunctionTypeGenerics extendGeneric applyChildScope visit enclosingScope domain codomain = do
+  (closedGenerics, fullScope) <- foldGenerics enclosingScope (genericBinders domain)
+  closedDomain <- evalStateT (visitDomain fullScope domain) closedGenerics
+  closedCodomain <- visit fullScope codomain
+  pure (closedDomain, closedCodomain, fullScope)
+  where
+    foldGenerics currentScope [] = pure ([], currentScope)
+    foldGenerics currentScope (arg : rest) = do
+      closedName <- traverseIdentifierExpression (visit enclosingScope) (genericArgumentName arg)
+      closedBound <- visit currentScope (genericArgumentBound arg)
+      nextScope <- extendGeneric arg currentScope
+      let closedArg = arg
+            { genericArgumentName = closedName
+            , genericArgumentBound = closedBound
+            }
+      (closedRest, finalScope) <- foldGenerics nextScope rest
+      pure (closedArg : closedRest, finalScope)
+
+    visitDomain currentScope expr = case expr of
+      GenericIntroductionExpression original ->
+        state $ \remaining -> case remaining of
+          (closedArg : rest) -> (GenericIntroductionExpression closedArg, rest)
+          [] -> (GenericIntroductionExpression original, [])
+      _
+        | null (genericBinders expr) -> lift (visit currentScope expr)
+        | otherwise -> traverseScopedExpressionChildren
+            (\childScope child -> visitDomain (applyChildScope childScope currentScope) child)
+            expr
+
 -- | Find the first self or forward reference in an ordered generic telescope.
 -- Earlier binders are available lexically; an occurrence of the current or a
 -- later local name is an invalid forward dependency rather than an ambient
@@ -145,15 +190,16 @@ prepareFunctionDomain representative generics domain =
 forwardGenericBoundReference
   :: (names -> SimpleIdentifierString)
   -> (names -> SimpleIdentifierString -> Bool)
+  -> (GenericArgument Expression -> SimpleIdentifierString -> Bool)
   -> [GenericBinder names]
   -> Maybe (SimpleIdentifierString, SimpleIdentifierString)
-forwardGenericBoundReference representative accepts = go
+forwardGenericBoundReference representative accepts nestedAccepts = go
   where
     go [] = Nothing
     go remaining@(binder : later) =
       case firstMatchingReference unavailable bound of
-        Just referenced -> Just (owner, referenced)
-        Nothing -> go later
+        Left referenced -> Just (owner, referenced)
+        Right _ -> go later
       where
         argument = genericBinderArgument binder
         owner = representative (genericBinderNames binder)
@@ -162,19 +208,17 @@ forwardGenericBoundReference representative accepts = go
     firstMatchingReference unavailable expressionValue =
       case expressionValue of
         IdentifierReference name
-          | unavailable name -> Just name
-        FunctionTypeExpression domain codomain ->
-          let nested = domainGenericStaticNames domain
-              visible name = name `notElem` nested && unavailable name
-          in firstFrom (map (firstMatchingReference visible) [domain, codomain])
-        _ -> firstFrom
-          (map (firstMatchingReference unavailable)
-            (expressionChildren expressionValue))
-    firstFrom [] = Nothing
-    firstFrom (result : remaining) =
-      case result of
-        Just value -> Just value
-        Nothing -> firstFrom remaining
+          | unavailable name -> Left name
+        FunctionTypeExpression domain codomain -> do
+          (closedDomain, closedCodomain, _) <- traverseFunctionTypeGenerics
+            (\arg vis -> pure (\name -> not (nestedAccepts arg name) && vis name))
+            (\_ vis -> vis)
+            firstMatchingReference
+            unavailable
+            domain
+            codomain
+          pure (FunctionTypeExpression closedDomain closedCodomain)
+        _ -> traverseExpressionChildren (firstMatchingReference unavailable) expressionValue
 
 
 inferredFunction :: Expression -> Expression -> Expression

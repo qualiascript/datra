@@ -15,14 +15,13 @@ module Evaluation.Function.Generics
   ) where
 
 import Control.Applicative ((<|>))
-import Control.Monad (foldM, unless, zipWithM)
+import Control.Monad (foldM, unless)
 import Data.Either (isRight)
-import Data.List (find, nub)
+import Data.List (find)
 import DatraLanguage.AST
   ( Expression (..)
   , GenericArgument (..)
   , GenericPolarity (..)
-  , IdentifierExpression (..)
   , SimpleIdentifierString (..)
   , mapExpressionChildren
   , simpleIdentifierStringText
@@ -35,7 +34,6 @@ import DatraTypes.FunctionType
   , GenericBinder (..)
   , forwardGenericBoundReference
   , functionTypeIdentifiers
-  , genericBinders
   )
 import DatraTypes.Scope (DependentDeclarationBinding (..), DependentDeclarationImplementation (..), Scope (..))
 import Evaluation.Declaration.Admission (checkDistinctPairs, requireDisjointNameOverlap)
@@ -51,34 +49,7 @@ import Evaluation.Scope.Protection (currentScopeLabel, protectWithPoliciesOf)
 
 prepareGenericBinders :: Interpreter -> Expression
   -> Either InterpretingError [GenericBinder GenericNameFamily]
-prepareGenericBinders evaluate = zipWithM prepare [0 ..] . genericBinders
-  where
-    prepare position argument = do
-      let IdentifierExpressionBody name = genericArgumentName argument
-      values <- evaluateNameParts name
-      federation <- case traverse finiteStringFederationMembers values of
-        Just parts -> traverse asciiStringValue (nub (concat parts)) >>= unionNames
-        Nothing -> unionNames values
-      representative <- maybe (Left AmbiguousStringTemplate) Right
-        (stringFederationRepresentative federation)
-      let image = evaluatedStringNameImage federation
-          names = image { selectStringImageMember = eraseWitness . selectStringImageMember image }
-      case selectStringImageMember names representative of
-        DecisionProved () -> pure (GenericBinder position argument
-          (GenericNameFamily representative federation names))
-        _ -> Left AmbiguousStringTemplate
-
-    evaluateNameParts expressionValue = case expressionValue of
-      IdentifierExpression body -> evaluateNameParts body
-      SyntaxBoundary body -> evaluateNameParts body
-      EitherType left right -> (<>) <$> evaluateNameParts left <*> evaluateNameParts right
-      _ -> pure <$> evaluate expressionValue
-    unionNames [] = Left AmbiguousStringTemplate
-    unionNames (first : rest) = foldM eitherValue first rest
-    eraseWitness decision = case decision of
-      DecisionProved _ -> DecisionProved ()
-      DecisionRefuted -> DecisionRefuted
-      DecisionUndecidable -> DecisionUndecidable
+prepareGenericBinders = prepareGenericBindersWith
 
 validateGenericFunctionType
   :: Interpreter
@@ -90,7 +61,9 @@ validateGenericFunctionType evaluate generics domain codomain = do
   checkDistinctPairs validatePeer generics
   case forwardGenericBoundReference
       (SimpleIdentifierString . genericNameRepresentative)
-      (\names -> flip genericNameMember names . simpleIdentifierStringText) generics of
+      (\names -> flip genericNameMember names . simpleIdentifierStringText)
+      (genericArgumentNameAccepts evaluate)
+      generics of
     Just (SimpleIdentifierString owner, SimpleIdentifierString referenced) ->
       Left (ForwardGenericBoundReference owner referenced)
     Nothing -> pure ()

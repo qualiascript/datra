@@ -12,12 +12,12 @@ module Evaluation.FunctionArguments
   , selectFunctionCandidate
   ) where
 
-import Control.Monad (when)
+import Control.Monad (unless, when)
+import Control.Monad.Trans.Writer.Strict (Writer, execWriter, tell)
 import DatraLanguage.AST
 import DatraLanguage.Identifier (isPrivateIdentifier)
 import DatraLanguage.Scoping
   ( dependentArgumentParts
-  , domainGenericStaticNames
   , staticDependentArgument
   , staticIdentifierNames
   )
@@ -26,6 +26,7 @@ import DatraTypes.FunctionType
   , PreparedFunctionDomain (..)
   , PreparedFunctionDomainKind (..)
   , PreparedFunctionDomainMember (..)
+  , traverseFunctionTypeGenerics
   )
 import Data.Foldable (toList, traverse_)
 import Data.List (find)
@@ -35,6 +36,7 @@ import Evaluation.Error
   , OverloadFailure (..)
   , overloadFailureIsAmbiguous
   )
+import Evaluation.GenericNames (genericArgumentNameAccepts)
 import Evaluation.Overload
 import Evaluation.Value (GenericNameFamily (..), InterpretedValue, genericNameMember)
 
@@ -89,17 +91,27 @@ compileParametersWithGenerics evaluate domain =
           pure (withEvidence (argumentSchemaFromValue annotation))
       where
         withEvidence = genericEvidenceArgumentSchema (genericReferences writtenValue)
-    genericReferences expressionValue = nubBinderIds (go expressionValue)
+    genericReferences expressionValue =
+      nubBinderIds (execWriter (visit (const False) expressionValue))
       where
-        go = visit []
+        visit :: (SimpleIdentifierString -> Bool) -> Expression -> Writer [Int] Expression
         visit shadowed current = case current of
-          IdentifierReference name
-            | name `notElem` shadowed -> maybe [] (pure . genericBinderPosition)
-                (find (genericNameMember (simpleIdentifierStringText name) . genericBinderNames) generics)
-          FunctionTypeExpression nestedDomain nestedCodomain ->
-            let local = domainGenericStaticNames nestedDomain <> shadowed
-            in visit local nestedDomain <> visit local nestedCodomain
-          _ -> concatMap (visit shadowed) (expressionChildren current)
+          IdentifierReference name -> do
+            unless (shadowed name) $
+              case find (genericNameMember (simpleIdentifierStringText name) . genericBinderNames) generics of
+                Just binder -> tell [genericBinderPosition binder]
+                Nothing -> pure ()
+            pure current
+          FunctionTypeExpression nestedDomain nestedCodomain -> do
+            (d, c, _) <- traverseFunctionTypeGenerics
+              (\arg sh -> pure (\name -> genericArgumentNameAccepts evaluate arg name || sh name))
+              (\_ sh -> sh)
+              visit
+              shadowed
+              nestedDomain
+              nestedCodomain
+            pure (FunctionTypeExpression d c)
+          _ -> traverseExpressionChildren (visit shadowed) current
         nubBinderIds [] = []
         nubBinderIds (binderId : remaining) =
           binderId : nubBinderIds (filter (/= binderId) remaining)
