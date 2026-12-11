@@ -322,6 +322,14 @@ testTree =
             testExactTrailingCaptureBoundaryAndShortCircuit
         , testCase "installBlockPublications preserves AdmittedDeclarations on unaffected and partially stripped local layers"
             testInstallBlockPublicationsPreservesAdmittedLayers
+        , testCase "unified cfRight splicing preserves source order before visited right slots"
+            testUnifiedRightSlotSplicingPreservesOrder
+        , testCase "commitMatchSequence losing rejections do not fail enclosing NoSelection container"
+            testCommitMatchSequenceRejectionsIsolated
+        , testCase "DemandPhraseSyntax wakes preserve RewriteQualifiedPhrase and SelectOperand boundaries"
+            testDemandPhraseSyntaxGatedByPurpose
+        , testCase "PlainContainer siblings neither force nor leak named bindings and nested speculated sequences enforce admission"
+            testPlainContainerIsolationAndSpeculatedSequenceAdmission
         ]
     ]
 
@@ -3145,6 +3153,171 @@ testInstallBlockPublicationsPreservesAdmittedLayers = do
       UncheckedDeclarations _ ->
         assertFailure "partially stripped admitted layer was downgraded to UncheckedDeclarations"
     _ -> assertFailure "expected new layer plus stripped admitted layer"
+
+testUnifiedRightSlotSplicingPreservesOrder :: IO ()
+testUnifiedRightSlotSplicingPreservesOrder = do
+  -- Slot 0 is an unresolved two-line phrase where line 0 is a forward template
+  -- call ("emit 1") and line 1 is a plain value ("2"). Slot 1 is a forward let
+  -- template ("let `emit %1` := 0"). When slot 1 wakes slot 0, slot 0 commits
+  -- MatchSequence and splices line 1 right before visited slot 1.
+  let emitDecl = syntaxRule [DeclarationLet] "emit"
+      source = AtlasMap
+        [ UnresolvedApplication [ref "emit", natural 1, LineBreak, natural 2]
+        , DeclarationExpression emitDecl
+        ]
+      expected = AtlasMap
+        [ declaredSyntaxCall emitDecl (natural 1)
+        , natural 2
+        , DeclarationExpression emitDecl
+        ]
+  assertRewritten
+    "spliced trailing line stays between woke slot and visited right slot"
+    source
+    expected
+
+testCommitMatchSequenceRejectionsIsolated :: IO ()
+testCommitMatchSequenceRejectionsIsolated = do
+  -- Two rules match "pick %T" followed by LineBreak + trailing line:
+  -- an inner shadowing rule refutes (expects "fail_only"), and an outer rule
+  -- accepts (expects Any) with MatchSequence. The losing rejection must stay
+  -- on the accepted slot rather than failing the enclosing NoSelection AtlasMap.
+  let badRule = deferredCaptureRule "pick" ["StrictFail"]
+      goodRule = syntaxRule [] "pick"
+      outerScope = maybe (error "failed to publish outer goodRule") id
+        (publishDependentDeclaration (DeclarationExpression goodRule) rootScope)
+      source = AtlasMap
+        [ DeclarationExpression badRule
+        , UnresolvedApplication [ref "pick", natural 1, LineBreak, natural 2]
+        ]
+      evaluator = SyntaxEvaluator
+        { observeSyntaxExpression = \_ expr ->
+            if expr == ref "StrictFail"
+              then Right (either (error . show) id (asciiStringValue "fail_only"))
+              else Right anyTypeValue
+        , observeSyntaxTarget = \_ _ expr ->
+            if expr == ref "StrictFail"
+              then Right (either (error . show) id (asciiStringValue "fail_only"))
+              else Right anyTypeValue
+        , invokeSyntaxBranch = \_ _ _ _ -> Right anyTypeValue
+        }
+  case rewriteStandaloneSyntax evaluator outerScope source of
+    Right actual -> assertEqual
+      "MatchSequence losing rejection does not fail enclosing AtlasMap"
+      (AtlasMap
+        [ DeclarationExpression badRule
+        , declaredSyntaxCall goodRule (natural 1)
+        , natural 2
+        ])
+      actual
+    Left failure -> assertFailure
+      ("expected enclosing NoSelection AtlasMap to succeed despite losing MatchSequence candidate, got: " <> show failure)
+
+testDemandPhraseSyntaxGatedByPurpose :: IO ()
+testDemandPhraseSyntaxGatedByPurpose = do
+  -- 1. RewriteQualifiedPhrase: provider qualification is preserved when a later
+  --    local let publishes a same-head template.
+  let provRule = deferredCaptureRule "qcall" ["StrictTarget"]
+      localQcallLet = syntaxRule [DeclarationLet] "qcall"
+      laterLet = letValueRule "Later"
+      goVal = either (error . show) id (asciiStringValue "go")
+  provVal <- either (fail . show) pure (dependentDeclarationFamilyValueForBindings
+    (moduleEvaluationIdentity "prov-qualified-phrase")
+    [DependentDeclarationBinding (dependentDeclarationHead provRule) []
+      (SourceDependentDeclarationImplementation (dependentDeclarationImplementation provRule))])
+  let qualScope = extendDependentDeclarations
+        [evaluatedDependentDeclaration "Prov" provVal] rootScope
+      sourceQual = AtlasMap
+        [ ScopedExpression (ref "Prov") (UnresolvedApplication [ref "qcall", ref "Later"])
+        , DeclarationExpression localQcallLet
+        , DeclarationExpression laterLet
+        ]
+      evaluatorQual = SyntaxEvaluator
+        { observeSyntaxExpression = \scope expr ->
+            if expr == ref "Prov"
+              then Right provVal
+              else if expr == ref "Later"
+                then case publishedLiteralDeclaration "Later" scope of
+                  Just _ -> Right goVal
+                  Nothing -> Left (UnknownIdentifier "Later")
+                else Right anyTypeValue
+        , observeSyntaxTarget = \_ _ expr ->
+            if expr == ref "StrictTarget"
+              then Right goVal
+              else Right anyTypeValue
+        , invokeSyntaxBranch = \_ _ _ _ -> Right anyTypeValue
+        }
+  case rewriteStandaloneSyntax evaluatorQual qualScope sourceQual of
+    Right (AtlasMap [ScopedExpression _ actualCall, _, _]) ->
+      assertEqual "qualified phrase stays bound to explicit provider branch instead of local let"
+        (openedSyntaxCall (EnclosingProvider 0) provRule (ref "Later"))
+        actualCall
+    other -> assertFailure
+      ("expected qualified phrase to stay bound to Prov across local let publication, got: " <> show other)
+
+  -- 2. SelectOperand: a held operand candidate does not crash with RewriteStackExhausted
+  --    when a later let publishes a same-head phrase template.
+  let opRule = deferredCaptureRule "op_arg" ["NeedOp"]
+      laterPhraseLet = syntaxRule [DeclarationLet] "op_arg"
+      needLet = letValueRule "NeedOp"
+      outerOpScope = maybe (error "failed to publish outer opRule") id
+        (publishDependentDeclaration (DeclarationExpression opRule) rootScope)
+      sourceOp = AtlasMap
+        [ UnresolvedApplication [ref "fn", ref "op_arg", natural 1]
+        , DeclarationExpression laterPhraseLet
+        , DeclarationExpression needLet
+        ]
+      evaluatorOp = SyntaxEvaluator
+        { observeSyntaxExpression = \scope expr ->
+            if expr == ref "NeedOp"
+              then case publishedLiteralDeclaration "NeedOp" scope of
+                Just _ -> Right anyTypeValue
+                Nothing -> Left (UnknownIdentifier "NeedOp")
+              else Right anyTypeValue
+        , observeSyntaxTarget = \declaration _ expr ->
+            if expr == ref "NeedOp"
+              then case publishedLiteralDeclaration "NeedOp" (scopedDependentDeclarationFamilyScope declaration) of
+                Just _ -> Right anyTypeValue
+                Nothing -> Left (UnknownIdentifier "NeedOp")
+              else Right anyTypeValue
+        , invokeSyntaxBranch = \_ _ _ _ -> Right anyTypeValue
+        }
+  case rewriteStandaloneSyntax evaluatorOp outerOpScope sourceOp of
+    Right (AtlasMap [FunctionApplication (IdentifierReference (SimpleIdentifierString "fn")) (DeclarationBranchApplication _ [n]), _, _]) ->
+      assertEqual "operand candidate wakes via its own blocker without crashing SelectOperand" (natural 1) n
+    other -> assertFailure
+      ("expected SelectOperand wake to succeed cleanly, got: " <> show other)
+
+testPlainContainerIsolationAndSpeculatedSequenceAdmission :: IO ()
+testPlainContainerIsolationAndSpeculatedSequenceAdmission = do
+  -- 1. PlainContainer (Conditional) neither forces branch observation for named bindings
+  --    nor leaks sibling bindings between branches.
+  let condExpr = Conditional (ref "cond") (ref "thenBranch") (ref "elseBranch")
+  case rewriteStandaloneSyntax
+      (SyntaxEvaluator
+        { observeSyntaxExpression = \_ expr ->
+            error ("PlainContainer should not observe child for named bindings: " <> show expr)
+        , observeSyntaxTarget = \_ _ _ -> Right anyTypeValue
+        , invokeSyntaxBranch = \_ _ _ _ -> Right anyTypeValue
+        })
+      rootScope
+      condExpr of
+    Right actual -> assertEqual "Conditional rewrites without observing branch for named bindings" condExpr actual
+    Left failure -> assertFailure ("PlainContainer unexpectedly observed child for named bindings: " <> show failure)
+
+  -- 2. Non-capture nested multi-declaration sequence inside a speculated cyclic slot
+  --    defers admission via DeferredSequenceAdmission and enforces admitBlockEffects
+  --    outside tryTransaction.
+  (_, nestedSpecErr) <- rewriteHostFixture
+    [ "let rule `cyc_tag %CycB` := \"ok\""
+    , "let CycA := cyc_tag \"seed\""
+    , "let CycB := CycA | \"seed\""
+    , "let Nested := (dup := 1; dup := 2)"
+    ]
+    "CycA"
+  case nestedSpecErr of
+    Left (DeclarationAdmissionFailure (OverlappingNames _)) -> pure ()
+    other -> assertFailure
+      ("expected nested speculated sequence admission to reject conflicting declarations with OverlappingNames, got: " <> show other)
 
 -- ---------------------------------------------------------------------------
 -- Shared rewrite stack test fixtures
