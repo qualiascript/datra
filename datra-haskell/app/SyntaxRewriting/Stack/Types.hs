@@ -16,10 +16,11 @@ module SyntaxRewriting.Stack.Types
   , ChildScopeRule (..)
   , ContainerKind (..)
   , ContainerSlotKind (..)
-  , SlotDeferredCandidate (..)
+  , SlotDeferredWork (..)
   , ContainerSlot (..)
   , slotCanPublish
   , containerPublishes
+  , containerPropagatesNamedBindings
   , WakeVisibility (..)
   , WakeScanScope (..)
   , FrameWake (..)
@@ -34,7 +35,7 @@ module SyntaxRewriting.Stack.Types
   ) where
 
 import Data.List.NonEmpty (NonEmpty)
-import DatraLanguage.AST (DependentDeclaration, Expression)
+import DatraLanguage.AST (DependentDeclaration, Expression (..))
 import DatraTypes (EvaluationIdentity, InterpretedValue)
 import DatraTypes.Scope (DeclarationOccurrence, Scope, ScopedDependentDeclaration)
 import StringInterpolation (DeclarativeCapture)
@@ -52,6 +53,7 @@ import SyntaxRewriting.Types
   , CompletedCandidateCapture
   , MissingDeclaration
   , OutcomeSelection
+  , RewriteDeclarationEffect
   , RewriteOutcome
   , SelectedCandidate
   )
@@ -136,18 +138,17 @@ data ContainerSlotKind
   = SequenceSlot !SequenceEntryGrouping
   | PlainChildSlot ChildScopeRule
 
--- | One deferred candidate committed speculatively inside a slot, paired with
--- the slot-local zipper frames needed to rebase its scope on verification.
-data SlotDeferredCandidate = SlotDeferredCandidate
-  { slotDeferredInnerFrames :: [ParentFrame]
-  , slotDeferredSelected :: SelectedCandidate
-  }
+-- | Work deferred during container speculation inside a slot, paired with the
+-- slot-local zipper frames needed to rebase its scope on verification/admission.
+data SlotDeferredWork
+  = DeferredCandidate [ParentFrame] SelectedCandidate
+  | DeferredSequenceAdmission [ParentFrame] [RewriteDeclarationEffect]
 
 data ContainerSlot = ContainerSlot
   { slotKind :: ContainerSlotKind
   , slotTree :: RewriteTree
   , slotBindings :: [(String, InterpretedValue)]
-  , slotDeferred :: [SlotDeferredCandidate]
+  , slotDeferred :: [SlotDeferredWork]
   }
 
 slotCanPublish :: ContainerSlotKind -> Bool
@@ -157,6 +158,15 @@ slotCanPublish PlainChildSlot {} = False
 containerPublishes :: ContainerKind -> Bool
 containerPublishes SequenceContainer {} = True
 containerPublishes PlainContainer {} = False
+
+containerPropagatesNamedBindings :: ContainerKind -> Bool
+containerPropagatesNamedBindings SequenceContainer {} = True
+containerPropagatesNamedBindings (PlainContainer expr) = case expr of
+  ArgumentativeMap {} -> True
+  MapConcatenation {} -> True
+  FunctionTypeExpression {} -> True
+  FunctionApplication {} -> True
+  _ -> False
 
 data WakeVisibility
   = WakeAfterPublisher
@@ -186,7 +196,7 @@ data ApplyArgMode
 data SingleChildFrame
   = ProviderFrame Scope Expression (Maybe DeclarationOccurrence)
   | ScopedSourceFrame Scope Expression (Maybe DeclarationOccurrence) [CandidateRejection] EvaluationIdentity
-  | ScopedBodyFrame Scope Expression RewriteOutcome (Maybe DeclarationOccurrence) [CandidateRejection] EvaluationIdentity
+  | ScopedBodyFrame Scope RewriteOutcome (Maybe DeclarationOccurrence) [CandidateRejection] EvaluationIdentity
   | CaptureFrame
       Scope
       Expression
@@ -206,7 +216,8 @@ data ContainerFrame = ContainerFrame
   , cfLeftRev :: [ContainerSlot]
   , cfCurrentKind :: ContainerSlotKind
   , cfCurrentScope :: Scope
-  , cfCurrentDeferred :: [SlotDeferredCandidate]
+  , cfCurrentDeferred :: [SlotDeferredWork]
+  , cfSpliceTodo :: [(ContainerSlotKind, Expression)]
   , cfRightVisited :: [ContainerSlot]
   , cfRightTodo :: [(ContainerSlotKind, Expression)]
   , cfPendingWakes :: [FrameWake]

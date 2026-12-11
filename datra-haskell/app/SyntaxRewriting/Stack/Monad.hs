@@ -4,6 +4,7 @@ module SyntaxRewriting.Stack.Monad
   , StackEnv (..)
   , StackM (..)
   , runStackM
+  , initialOwnerCounter
   , askEvaluator
   , askSourceSpan
   , askInitialScope
@@ -11,13 +12,10 @@ module SyntaxRewriting.Stack.Monad
   , inMode
   , liftEither
   , throwExhausted
-  , ownerIdentity
   , freshOwner
   , freshOccurrence
+  , syntheticOccurrence
   , tryTransaction
-  , namedBindingsFor
-  , refreshSelected
-  , observeCandidateReturn
   ) where
 
 import Control.Monad.Trans.Class (lift)
@@ -28,7 +26,6 @@ import DatraLanguage.Diagnostics.Application (SyntaxRewriteFailure (RewriteStack
 import DatraTypes
   ( DynamicScopeLabel (..)
   , EvaluationIdentity
-  , InterpretedValue
   , childEvaluationIdentity
   , rewriteEvaluationIdentity
   )
@@ -36,21 +33,6 @@ import DatraTypes.Scope (DeclarationOccurrence (..), Scope)
 import DatraTypes.Evaluation (SyntaxEvaluator)
 import Evaluation.Scope (scopeEvaluationIdentity)
 import Numeric.Natural (Natural)
-import SyntaxRewriting.Candidates
-  ( SelectedRefreshMode
-  , refreshSelectedCandidate
-  )
-import SyntaxRewriting.Observe
-  ( bindingsFromObservation
-  , observeOutcome
-  , observeSemantic
-  )
-import SyntaxRewriting.Types
-  ( RewriteOutcome
-  , SelectedCandidate (..)
-  , SyntaxObservationRequest (ObserveSelectedBranch)
-  , candidateContinuationScope
-  )
 
 data StackMode
   = NormalMode
@@ -71,6 +53,9 @@ newtype StackM a = StackM
 
 runStackM :: StackM a -> StackEnv -> Natural -> Either SyntaxRewriteFailure (a, Natural)
 runStackM (StackM action) env = runStateT (runReaderT action env)
+
+initialOwnerCounter :: Natural
+initialOwnerCounter = 1
 
 askEvaluator :: StackM SyntaxEvaluator
 askEvaluator = StackM (envEvaluator <$> ask)
@@ -107,6 +92,14 @@ freshOccurrence = do
   owner <- freshOwner
   pure (DeclarationOccurrence (DynamicScopeLabel (ownerIdentity initialEnv owner)) 0)
 
+-- | Deterministic reserved occurrence (owner 0, disjoint from 'freshOccurrence'
+-- which starts at 'initialOwnerCounter') used for provisional pending-provider
+-- probes during speculation.
+syntheticOccurrence :: StackM DeclarationOccurrence
+syntheticOccurrence = do
+  initialEnv <- askInitialScope
+  pure (DeclarationOccurrence (DynamicScopeLabel (ownerIdentity initialEnv 0)) 0)
+
 -- | Run a speculative action transactionally, rolling back the owner counter
 -- and swallowing errors when the action returns 'Nothing' or fails.
 tryTransaction :: StackM (Maybe a) -> StackM (Maybe a)
@@ -118,26 +111,3 @@ tryTransaction action = StackM $ do
       lift (put nextOwner)
       pure (Just val)
     _ -> pure Nothing
-
-namedBindingsFor :: Scope -> RewriteOutcome -> StackM [(String, InterpretedValue)]
-namedBindingsFor env outcome = do
-  eval <- askEvaluator
-  pure (bindingsFromObservation (observeOutcome eval env outcome))
-
-refreshSelected
-  :: SelectedRefreshMode
-  -> Scope
-  -> SelectedCandidate
-  -> StackM (Maybe (Bool, SelectedCandidate))
-refreshSelected mode env selected = do
-  eval <- askEvaluator
-  pure (refreshSelectedCandidate mode eval env selected)
-
-observeCandidateReturn :: SelectedCandidate -> StackM SelectedCandidate
-observeCandidateReturn selected = do
-  eval <- askEvaluator
-  pure selected
-    { selectedReturnObservation = observeSemantic eval
-        (candidateContinuationScope (selectedContinuation selected))
-        (ObserveSelectedBranch selected)
-    }

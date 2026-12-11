@@ -3,9 +3,11 @@
 module SyntaxRewriting.Observe
   ( candidateApplication
   , bindingsFromObservation
+  , namedBindingsFor
   , expectedHole
   , decideCandidate
   , observeSemantic
+  , observeCandidateReturn
   , branchCapture
   , observeOutcome
   , openFinalizedScopedSource
@@ -67,6 +69,7 @@ import SyntaxRewriting.Types
   , SemanticObservation (..)
   , StructuralCandidate (..)
   , SyntaxObservationRequest (..)
+  , candidateContinuationScope
   , candidateRejectionDetails
   , completedCaptureExpected
   , completedCaptureInputValues
@@ -211,6 +214,14 @@ observeSemantic evaluate selectedEnvironment request = case outcome of
           (selectedExpression selected)
           (map branchCapture (selectedCaptures selected))
 
+observeCandidateReturn :: SyntaxEvaluator -> SelectedCandidate -> SelectedCandidate
+observeCandidateReturn evaluate selected =
+  selected
+    { selectedReturnObservation = observeSemantic evaluate
+        (candidateContinuationScope (selectedContinuation selected))
+        (ObserveSelectedBranch selected)
+    }
+
 branchCapture :: CompletedCandidateCapture -> (Maybe InterpretedValue, DeclarationCapture)
 branchCapture completed =
   (completedCaptureExpected completed, capture)
@@ -228,6 +239,10 @@ observeOutcome
 observeOutcome evaluate environment outcome = case outcomeSelection outcome of
   ExactSelection selected -> selectedReturnObservation selected
   _ -> observeSemantic evaluate environment (ObserveExpression (outcomeExpression outcome))
+
+namedBindingsFor :: SyntaxEvaluator -> Scope -> RewriteOutcome -> [(String, InterpretedValue)]
+namedBindingsFor evaluate environment outcome =
+  bindingsFromObservation (observeOutcome evaluate environment outcome)
 
 openFinalizedScopedSource
   :: SyntaxEvaluator

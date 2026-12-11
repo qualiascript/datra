@@ -5,7 +5,9 @@ module SyntaxRewriting.Admission
   , modifierPresentations
   , hasUnadmittedBlockCapture
   , admitCandidateBlockCaptures
+  , admitBlockEffects
   , admitRewrittenDeclarations
+  , finalizeNodeEffects
   , blockedPublicationFor
   , filterFallbackRejectionsAndBlocked
   ) where
@@ -13,6 +15,7 @@ module SyntaxRewriting.Admission
 import Control.Monad (foldM)
 import Data.Bifunctor qualified as Bifunctor
 import Data.List (nub)
+import Data.Maybe (isJust)
 import DatraLanguage.AST
   ( DeclarationModifier
   , DependentDeclaration (..)
@@ -59,8 +62,11 @@ import Evaluation.Scope
   )
 import Evaluation.Scope.Frame
   ( DeclarationPublication (..)
+  , installFrameLayer
   , publishedDeclarations
+  , tieFrameDeclarations
   )
+import SyntaxRewriting.Observe (observeSemantic)
 import SyntaxRewriting.Types
   ( BlockedDeclarationPublication (..)
   , CandidateRejection (..)
@@ -73,8 +79,11 @@ import SyntaxRewriting.Types
   , SelectedCandidate (..)
   , SemanticObservation (..)
   , StructuralCandidate (..)
+  , SyntaxObservationRequest (ObserveExpression)
   , completedCaptureExpected
+  , outcomeDeclarationEffects
   , outcomeExactSelection
+  , outcomeHasSelection
   , publishedDeclarationEffects
   )
 
@@ -146,14 +155,15 @@ modifierPresentations observed writtenModifiers canonicalModifiers =
               (DeclarationPresentation (SimpleIdentifierString rendered))
               baseValue)
 
-isUnadmittedBlockCapture :: CompletedCandidateCapture -> Bool
-isUnadmittedBlockCapture capture =
+unadmittedBlockCaptureEffects :: CompletedCandidateCapture -> Maybe [RewriteDeclarationEffect]
+unadmittedBlockCaptureEffects capture =
   case (outcomeDeclarations (completedCaptureOutcome capture), completedCaptureExpected capture) of
-    (UnadmittedDeclarations _, Just expected) -> isBlockCaptureTarget expected
-    _ -> False
+    (UnadmittedDeclarations effects, Just expected)
+      | isBlockCaptureTarget expected -> Just effects
+    _ -> Nothing
 
 hasUnadmittedBlockCapture :: SelectedCandidate -> Bool
-hasUnadmittedBlockCapture = any isUnadmittedBlockCapture . selectedCaptures
+hasUnadmittedBlockCapture = any (isJust . unadmittedBlockCaptureEffects) . selectedCaptures
 
 admitCandidateBlockCaptures
   :: SyntaxEvaluator
@@ -163,13 +173,49 @@ admitCandidateBlockCaptures
 admitCandidateBlockCaptures evaluate environment selected =
   mapM_ admitBlockCapture (selectedCaptures selected)
   where
-    admitBlockCapture capture =
-      case (outcomeDeclarations (completedCaptureOutcome capture), completedCaptureExpected capture) of
-        (UnadmittedDeclarations effects, Just expected)
-          | isBlockCaptureTarget expected ->
-              let tied = publishedDeclarations (publishedDeclarationEffects effects) environment
-              in admitRewrittenDeclarations evaluate environment tied effects
-        _ -> Right ()
+    admitBlockCapture capture = case unadmittedBlockCaptureEffects capture of
+      Just effects ->
+        let tied = publishedDeclarations (publishedDeclarationEffects effects) environment
+        in admitRewrittenDeclarations evaluate environment tied effects
+      Nothing -> Right ()
+
+admitBlockEffects
+  :: SyntaxEvaluator
+  -> Scope
+  -> [RewriteDeclarationEffect]
+  -> Either SyntaxRewriteFailure ()
+admitBlockEffects evaluate baseScope allEffects =
+  let tied = map snd (tieFrameDeclarations baseScope (publishedDeclarationEffects allEffects))
+      finalScope = installFrameLayer baseScope tied
+  in admitRewrittenDeclarations evaluate finalScope tied allEffects
+
+finalizeNodeEffects
+  :: SyntaxEvaluator
+  -> Scope
+  -> Expression
+  -> DeclarationOccurrence
+  -> RewriteOutcome
+  -> [CandidateRejection]
+  -> (RewriteOutcome, [CandidateRejection])
+finalizeNodeEffects evaluate env origExpr occ outcome rejections =
+  case declarationEffectsForOutcome occ outcome of
+    ownEffects@(_ : _) ->
+      ( outcome
+          { outcomeDeclarations = UnadmittedDeclarations
+              (ownEffects <> outcomeDeclarationEffects (outcomeDeclarations outcome))
+          }
+      , rejections
+      )
+    [] -> case rejections of
+      _ : _ | not (outcomeHasSelection (outcomeSelection outcome)) ->
+        let fallbackObs = observeSemantic evaluate env (ObserveExpression (outcomeExpression outcome))
+            (filteredRejs, blocked) = filterFallbackRejectionsAndBlocked origExpr fallbackObs rejections
+            nextDecls = case blocked of
+              [] -> outcomeDeclarations outcome
+              _ -> UnadmittedDeclarations
+                (outcomeDeclarationEffects (outcomeDeclarations outcome) <> blocked)
+        in (outcome { outcomeDeclarations = nextDecls }, filteredRejs)
+      _ -> (outcome, rejections)
 
 admitRewrittenDeclarations
   :: SyntaxEvaluator

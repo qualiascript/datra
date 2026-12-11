@@ -11,6 +11,7 @@ import SyntaxRewriting.Stack.Machine (runStack)
 import SyntaxRewriting.Stack.Monad
   ( StackEnv (..)
   , StackMode (NormalMode)
+  , initialOwnerCounter
   , runStackM
   , throwExhausted
   )
@@ -29,7 +30,7 @@ runRewriteStack
   -> Expression
   -> Either SyntaxRewriteFailure (RewriteOutcome, [CandidateRejection])
 runRewriteStack evaluate sourceSpan initialEnvironment source =
-  fst <$> runStackM (drive (ResumeEval initialEnvironment source Nothing) []) env 1
+  fst <$> runStackM (drive (ResumeEval initialEnvironment source Nothing) []) env initialOwnerCounter
   where
     env = StackEnv
       { envEvaluator = evaluate
