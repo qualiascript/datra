@@ -407,6 +407,9 @@ localizeFunctionFailure failure =
     FunctionSpecificationUndecidable source target ->
       LocalizedMessage "specificația funcției nu poate fi decisă"
         ["sursă: " <> source, "țintă: " <> target]
+    UndecidableSelfRecursion expression ->
+      LocalizedMessage "auto-recursivitatea funcției nu poate fi decisă"
+        (maybe [] (\expr -> ["expresie: " <> renderSourceExpression expr]) expression)
     ExpectedFunctionValue ->
       LocalizedMessage "era așteptată o valoare funcție" []
     EmptyFunctionSum ->

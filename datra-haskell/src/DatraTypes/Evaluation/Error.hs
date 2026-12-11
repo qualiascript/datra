@@ -87,6 +87,7 @@ data FunctionFailure
   | NoApplicableFunctionAlternative
   | FunctionSignatureVarianceViolation
   | FunctionSpecificationUndecidable String String
+  | UndecidableSelfRecursion (Maybe Expression)
   | ExpectedFunctionValue
   | EmptyFunctionSum
   | NoMatchingFunctionSpecificationAlternative

@@ -14,8 +14,6 @@ module DatraTypes
   , closedExpressionBody
   , SelfRecursion (..)
   , combineSelfRecursion
-  , mayBeSelfRecursive
-  , isProvedSelfRecursive
   , FunctionSource
   , makeFunctionSource
   , makeBlockFunctionSource
@@ -625,8 +623,6 @@ import DatraLanguage.AST (SimpleIdentifierString (SimpleIdentifierString))
 import DatraTypes.FunctionSource
   ( SelfRecursion (..)
   , combineSelfRecursion
-  , mayBeSelfRecursive
-  , isProvedSelfRecursive
   , FunctionSource
   , makeFunctionSource
   , makeBlockFunctionSource

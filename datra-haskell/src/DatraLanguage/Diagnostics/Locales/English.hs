@@ -406,6 +406,9 @@ localizeFunctionFailure failure =
     FunctionSpecificationUndecidable source target ->
       LocalizedMessage "function specification cannot be decided"
         ["source: " <> source, "target: " <> target]
+    UndecidableSelfRecursion expression ->
+      LocalizedMessage "function self-recursion cannot be decided"
+        (maybe [] (\expr -> ["expression: " <> renderSourceExpression expr]) expression)
     ExpectedFunctionValue ->
       LocalizedMessage "expected a function value" []
     EmptyFunctionSum ->

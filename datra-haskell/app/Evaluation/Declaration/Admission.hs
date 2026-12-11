@@ -13,9 +13,9 @@ module Evaluation.Declaration.Admission
   , requireDisjointAlternatives
   , prepareDeclarationNameImage
   , selectAdmittedDeclarationName
-  , skeletonImage
   , checkDistinctPairs
   , requireDisjointNameOverlap
+  , requireDisjointImageOverlap
   ) where
 
 import Data.List.NonEmpty (NonEmpty)
@@ -31,12 +31,18 @@ import DatraTypes
   , Decision (..)
   , InterpretedValue
   , InterpretingError (..)
+  , NameDomain
   , NameOverlap (..)
   , PreparedDependentDeclaration (preparedDeclarationTemplate)
   , StringImage (..)
+  , decideNameDomainImageOverlap
+  , decideNameDomainOverlap
   , decideStringImageOverlap
+  , mapDecision
   , prepareTemplateNameImage
+  , selectNameDomainMember
   , selectStringImageMember
+  , skeletonNameDomain
   )
 import DatraTypes.Evaluation (Interpreter)
 import DatraTypes.Scope (ScopedDependentDeclaration)
@@ -47,8 +53,6 @@ import Evaluation.Scope
   , scopedIdentifierBranches
   )
 import Numeric.Natural (Natural)
-import StringInterpolation (declarationNameSegment)
-import StringInterpolation.Exact (matchesExactSkeleton)
 
 -- | Whether a declaration participates in frame-wide pairwise string-name
 -- disjointness (ordinary declarations) or skips pairwise stringification at
@@ -68,7 +72,7 @@ data DeclarationNameAlternatives = DeclarationNameAlternatives
 
 data DeclarationNameAlternative = DeclarationNameAlternative
   { writtenNameAlternative :: Expression
-  , nameAlternativeSkeleton :: StringImage ()
+  , nameAlternativeSkeleton :: NameDomain
   , preparedNameBranch :: Either InterpretingError PreparedDependentDeclaration
   , preparedNameImage :: Either InterpretingError (StringImage [InterpretedValue])
   }
@@ -90,7 +94,7 @@ declarationNameAlternatives kind evaluate =
       let prepared = prepareDependentDeclarationBranchWith evaluate parts
       in DeclarationNameAlternative
         (StringTemplate parts)
-        (skeletonImage (NonEmpty.toList parts))
+        (skeletonNameDomain (NonEmpty.toList parts))
         prepared
         (prepared >>= prepareTemplateNameImage . preparedDeclarationTemplate)
 
@@ -140,22 +144,22 @@ checkNameAlternatives
   -> DeclarationNameAlternative
   -> Either InterpretingError ()
 checkNameAlternatives left right =
-  case decideStringImageOverlap (nameAlternativeSkeleton left) (nameAlternativeSkeleton right) of
+  case decideNameDomainOverlap (nameAlternativeSkeleton left) (nameAlternativeSkeleton right) of
     DecisionUndecidable -> refine
     decision -> requireDisjointNameOverlap providers decision
   where
     providers = (writtenNameAlternative left, writtenNameAlternative right)
     refine = case preparedNameImage left of
       Right leftImage
-        | DecisionRefuted <- decideStringImageOverlap leftImage (nameAlternativeSkeleton right) ->
+        | DecisionRefuted <- decideNameDomainImageOverlap (nameAlternativeSkeleton right) leftImage ->
             Right ()
         | otherwise -> case preparedNameImage right of
-            Right rightImage -> requireDisjointNameOverlap providers
+            Right rightImage -> requireDisjointImageOverlap providers
               (decideStringImageOverlap leftImage rightImage)
             Left failure -> unavailable failure
       Left leftFailure -> case preparedNameImage right of
         Right rightImage
-          | DecisionRefuted <- decideStringImageOverlap (nameAlternativeSkeleton left) rightImage ->
+          | DecisionRefuted <- decideNameDomainImageOverlap (nameAlternativeSkeleton left) rightImage ->
               Right ()
         Left rightFailure
           | AmbiguousStringTemplate <- leftFailure -> unavailable rightFailure
@@ -164,24 +168,6 @@ checkNameAlternatives left right =
     unavailable AmbiguousStringTemplate =
       requireDisjointNameOverlap providers DecisionUndecidable
     unavailable failure = Left failure
-
-skeletonImage :: [StringTemplateInterpolation Expression] -> StringImage ()
-skeletonImage parts = StringImage
-  (pure <$> exactName)
-  (concat (leadingLiterals segments))
-  (concat (reverse (leadingLiterals (reverse segments))))
-  [literal | Right literal <- segments, not (null literal)]
-  Nothing
-  select
-  where
-    segments = map declarationNameSegment parts
-    exactName = either (const Nothing) (Just . concat) (sequence segments)
-    leadingLiterals (Right literal : rest) = literal : leadingLiterals rest
-    leadingLiterals _ = []
-    select key = case exactName of
-      Just name | key == name -> DecisionProved ()
-      Nothing | matchesExactSkeleton declarationNameSegment parts key -> DecisionUndecidable
-      _ -> DecisionRefuted
 
 -- | Require the same disjointness evidence as block admission for ordinary
 -- declarations, then expose the inverse of the whole declaration. An exact
@@ -204,14 +190,14 @@ prepareDeclarationNameImage declaration = do
 -- after a match so intra-@rule@ branch collisions report 'OverlappingNames'.
 selectAdmittedDeclarationName :: DeclarationNameAlternatives -> DeclarationNameSelector
 selectAdmittedDeclarationName (DeclarationNameAlternatives kind branches) key =
-  recover Nothing Nothing (zip [0 ..] branches)
+  recover 0 Nothing Nothing branches
   where
-    recover selected undecidable [] = case selected of
+    recover _ selected undecidable [] = case selected of
       Just (witness, _) -> Right (Just witness)
       Nothing -> requireNameWitness (maybe DecisionRefuted (const DecisionUndecidable) undecidable)
-    recover selected undecidable ((branchOrdinal, alternative) : remaining)
-      | DecisionRefuted <- selectStringImageMember (nameAlternativeSkeleton alternative) key =
-          recover selected undecidable remaining
+    recover branchOrdinal selected undecidable (alternative : remaining)
+      | DecisionRefuted <- selectNameDomainMember (nameAlternativeSkeleton alternative) key =
+          recover (branchOrdinal + 1) selected undecidable remaining
       | otherwise = do
           image <- preparedNameImage alternative
           case selectStringImageMember image key of
@@ -226,13 +212,18 @@ selectAdmittedDeclarationName (DeclarationNameAlternatives kind branches) key =
                 case kind of
                   OrdinaryDeclarationAdmission -> pure (Just witness)
                   RuleDeclarationAdmission ->
-                    recover (Just (witness, writtenNameAlternative alternative)) undecidable remaining
-            DecisionRefuted -> recover selected undecidable remaining
+                    recover (branchOrdinal + 1)
+                      (Just (witness, writtenNameAlternative alternative))
+                      undecidable
+                      remaining
+            DecisionRefuted -> recover (branchOrdinal + 1) selected undecidable remaining
             DecisionUndecidable -> case selected of
               Just (_, firstWritten) ->
                 overlap firstWritten (writtenNameAlternative alternative)
               Nothing ->
-                recover selected (Just (maybe (writtenNameAlternative alternative) id undecidable)) remaining
+                recover (branchOrdinal + 1) selected
+                  (Just (maybe (writtenNameAlternative alternative) id undecidable))
+                  remaining
 
     overlap leftWritten rightWritten =
       Left (OverlappingNames (NameOverlap (Just key) (Just (leftWritten, rightWritten))))
@@ -245,14 +236,21 @@ checkDistinctPairs check (first : remaining) = do
   mapM_ (check first) remaining
   checkDistinctPairs check remaining
 
-requireDisjointNameOverlap
+requireDisjointImageOverlap
   :: (Expression, Expression)
   -> Decision (String, left, right)
+  -> Either InterpretingError ()
+requireDisjointImageOverlap providers =
+  requireDisjointNameOverlap providers . mapDecision (\(key, _, _) -> key)
+
+requireDisjointNameOverlap
+  :: (Expression, Expression)
+  -> Decision String
   -> Either InterpretingError ()
 requireDisjointNameOverlap providers decision =
   case decision of
     DecisionRefuted -> Right ()
-    DecisionProved (key, _, _) -> conflict (Just key)
+    DecisionProved key -> conflict (Just key)
     DecisionUndecidable -> conflict Nothing
   where
     conflict witness = Left (OverlappingNames (NameOverlap witness (Just providers)))

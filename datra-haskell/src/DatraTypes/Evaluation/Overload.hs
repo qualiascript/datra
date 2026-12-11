@@ -597,11 +597,11 @@ argumentSchemaFromValue = (`evalState` 0) . fromValue
     fromValue current =
       case optionalNamedParts current of
         Just (name, annotation, defaultValue) ->
-          namedSlot (Just name) True annotation defaultValue
+          buildNamedSlot (Just name) True annotation defaultValue
         Nothing ->
           case namedParts current of
             Just (name, annotation, defaultValue) ->
-              namedSlot (Just name) False annotation defaultValue
+              buildNamedSlot (Just name) False annotation defaultValue
             Nothing ->
               fromComposite current
     fromComposite current =
@@ -623,10 +623,10 @@ argumentSchemaFromValue = (`evalState` 0) . fromValue
             (interpretedMapPageCardinality (interpretedMap current))
             <$> traverse directSlot members
         Nothing -> anonymousSlot current
-    namedSlot name optional annotation defaultValue = do
+    buildNamedSlot name optional annotation defaultValue = do
       index <- nextSlotIndex
       pure (ArgumentSlotSchema index name optional False annotation defaultValue)
-    anonymousSlot current = namedSlot Nothing False current Nothing
+    anonymousSlot current = buildNamedSlot Nothing False current Nothing
     fromProjected current
       | isEmptyMap current = pure EmptyArgumentSchema
       | CoalizationForm operand <- interpretedForm current =
@@ -637,11 +637,11 @@ argumentSchemaFromValue = (`evalState` 0) . fromValue
     directSlot current =
       case optionalNamedParts current of
         Just (name, annotation, defaultValue) ->
-          namedSlot (Just name) True annotation defaultValue
+          buildNamedSlot (Just name) True annotation defaultValue
         Nothing ->
           case namedParts current of
             Just (name, annotation, defaultValue) ->
-              namedSlot (Just name) False annotation defaultValue
+              buildNamedSlot (Just name) False annotation defaultValue
             Nothing -> anonymousSlot current
 
 normalizeArgumentSchema :: ArgumentSchema -> ArgumentSchema

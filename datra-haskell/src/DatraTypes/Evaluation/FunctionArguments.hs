@@ -44,7 +44,7 @@ import Evaluation.Specification.Subfederation (identifierNameImage)
 import Evaluation.Value
   ( GenericNameFamily (..)
   , InterpretedValue
-  , InterpretedSemanticResult (CanonicalAsciiString)
+  , CanonicalResult (CanonicalAsciiString)
   , genericNameMember
   , interpretedSemanticResult
   )

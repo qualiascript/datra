@@ -82,11 +82,10 @@ import Parsing
   ( parseDatraRawLocatedWithSourceName
   , parseSourceExpression
   )
-import DatraLanguage.Scoping (staticIdentifierNames)
+import DatraLanguage.Scoping (dependentArgumentParts, staticIdentifierNames)
 import DatraTypes.FunctionType
   ( GenericBinder (..)
   , genericBinders
-  , FunctionTypeIdentifier (..)
   , PreparedFunctionDomain (..)
   , PreparedFunctionDomainKind (..)
   , PreparedFunctionDomainMember (..)
@@ -891,11 +890,14 @@ testGenericSourceParsing = do
           && codomainName == "T"
         )
       assertEqual "parsing classifies complete function-type scope identifiers"
-        [ SimpleFunctionTypeIdentifier (SimpleIdentifierString "T")
-        , SimpleFunctionTypeIdentifier (SimpleIdentifierString "marker")
-        , SimpleFunctionTypeIdentifier (SimpleIdentifierString "T")
+        [ [SimpleIdentifierString "T"]
+        , [SimpleIdentifierString "marker"]
+        , [SimpleIdentifierString "T"]
         ]
-        (functionTypeIdentifiers domain <> functionTypeIdentifiers codomain)
+        [ maybe [] (\(nameExpr, _, _, _) -> staticIdentifierNames nameExpr)
+            (dependentArgumentParts entry)
+        | entry <- functionTypeIdentifiers domain <> functionTypeIdentifiers codomain
+        ]
     other -> fail ("generic collision candidates were not retained: "
       <> show other)
 

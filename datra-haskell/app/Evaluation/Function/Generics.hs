@@ -22,21 +22,19 @@ import DatraLanguage.AST
   ( Expression (..)
   , GenericArgument (..)
   , GenericPolarity (..)
-  , SimpleIdentifierString (..)
+  , IdentifierExpression (..)
   , mapExpressionChildren
-  , simpleIdentifierStringText
   )
-import DatraLanguage.Scoping (staticDependentArgument)
+import DatraLanguage.Scoping (dependentArgumentParts)
 import DatraTypes
 import DatraTypes.Evaluation (Interpreter, ResolutionStack, ScopedInterpreter)
 import DatraTypes.FunctionType
-  ( FunctionTypeIdentifier (..)
-  , GenericBinder (..)
+  ( GenericBinder (..)
   , forwardGenericBoundReference
   , functionTypeIdentifiers
   )
 import DatraTypes.Scope (DependentDeclarationBinding (..), DependentDeclarationImplementation (..), Scope (..))
-import Evaluation.Declaration.Admission (checkDistinctPairs, requireDisjointNameOverlap)
+import Evaluation.Declaration.Admission (checkDistinctPairs, requireDisjointImageOverlap)
 import Evaluation.Scope
   ( enterScopeWithReceiver
   , evaluatedDependentDeclaration
@@ -60,11 +58,11 @@ validateGenericFunctionType
 validateGenericFunctionType evaluate generics domain codomain = do
   checkDistinctPairs validatePeer generics
   case forwardGenericBoundReference
-      (SimpleIdentifierString . genericNameRepresentative)
-      (\names -> flip genericNameMember names . simpleIdentifierStringText)
+      genericNameRepresentative
+      (flip genericNameMember)
       (genericArgumentNameAccepts evaluate)
       generics of
-    Just (SimpleIdentifierString owner, SimpleIdentifierString referenced) ->
+    Just (owner, referenced) ->
       Left (ForwardGenericBoundReference owner referenced)
     Nothing -> pure ()
   let introduced = functionTypeIdentifiers domain <> functionTypeIdentifiers codomain
@@ -78,19 +76,23 @@ validateGenericFunctionType evaluate generics domain codomain = do
         representatives = map (genericNameRepresentative . genericBinderNames) [binder, peer]
         shared name = genericBinderAcceptsName name binder && genericBinderAcceptsName name peer
 
-    validateIdentifier binder introduced = case introduced of
-      SimpleFunctionTypeIdentifier name ->
-        if genericBinderAcceptsName (simpleIdentifierStringText name) binder
-          then collision binder (IdentifierReference name) (Just (simpleIdentifierStringText name))
-          else pure ()
-      DependentFunctionTypeIdentifier expressionValue -> do
-        identifier <- evaluate expressionValue
-        case identifierNameImage identifier of
-          Nothing -> collision binder expressionValue Nothing
-          Just image -> compareNames binder expressionValue image
+    validateIdentifier binder expressionValue =
+      case dependentArgumentParts expressionValue of
+        Just (IdentifierExpressionBody nameBody, _, _, _) ->
+          case evaluate nameBody of
+            Right nameValue ->
+              compareNames binder expressionValue (evaluatedStringNameImage nameValue)
+            Left _ -> validateEvaluatedIdentifier binder expressionValue
+        Nothing -> validateEvaluatedIdentifier binder expressionValue
+
+    validateEvaluatedIdentifier binder expressionValue = do
+      identifier <- evaluate expressionValue
+      case identifierNameImage identifier of
+        Nothing -> collision binder expressionValue Nothing
+        Just image -> compareNames binder expressionValue image
 
     compareNames binder provider other =
-      requireDisjointNameOverlap (binderSource binder, provider)
+      requireDisjointImageOverlap (binderSource binder, provider)
         (decideStringImageOverlap (genericNameImage (genericBinderNames binder)) other)
 
     binderSource = GenericIntroductionExpression . genericBinderArgument
@@ -423,26 +425,35 @@ prepareProtectedDomain
     -- it would install their raw values and allow the existential to escape.
     protectEntries prepared [] = Right prepared
     protectEntries prepared (entry : remaining) = do
-      extended <- case namedDomainParameter entry of
-        Just (name, annotation)
-          | not (isGenericName name)
-          , Just value <- lookup name supplied -> do
-              target <- evaluate
-                (scopeChildEvaluationIdentity
-                  (fromIntegral (length prepared)) domainScope)
-                (extendDependentDeclarations
-                  (genericDomainBindings generics prepared) domainScope)
-                resolving
-                annotation
-              let protected = protectWithPoliciesOf
-                    domainActivation [target] value
-              pure ((name, protected) : prepared)
+      let currentScope = extendDependentDeclarations
+            (genericDomainBindings generics prepared) domainScope
+          evalInCurrent offset = evaluate
+            (scopeChildEvaluationIdentity offset domainScope)
+            currentScope resolving
+      extended <- case dependentArgumentParts entry of
+        Just (IdentifierExpressionBody nameBody, _, annotation, given)
+          | Just effective <- annotation <|> given -> do
+              case evalInCurrent (fromIntegral (length prepared)) nameBody of
+                Right nameValue ->
+                  let domain = evaluatedNameDomain nameValue
+                      matching =
+                        [ (name, value)
+                        | (name, value) <- supplied
+                        , not (isGenericName name)
+                        , selectNameDomainMember domain name == DecisionProved ()
+                        ]
+                  in case matching of
+                    [] -> Right prepared
+                    _ -> do
+                      target <- evalInCurrent
+                        (fromIntegral (length prepared + 1)) effective
+                      let protected =
+                            [ (name, protectWithPoliciesOf domainActivation [target] value)
+                            | (name, value) <- matching
+                            ]
+                      pure (protected <> prepared)
+                Left _ -> Right prepared
         _ -> Right prepared
       protectEntries extended remaining
 
     isGenericName name = any (genericBinderAcceptsName name) generics
-
-namedDomainParameter :: Expression -> Maybe (String, Expression)
-namedDomainParameter entry = do
-  (SimpleIdentifierString name, _, annotation, _) <- staticDependentArgument entry
-  pure (name, annotation)

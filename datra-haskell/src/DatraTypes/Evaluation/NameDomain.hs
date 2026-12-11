@@ -37,7 +37,7 @@ import Evaluation.Specification.String (decideStringImageOverlap)
 import Evaluation.Value
   ( EvaluatedEither (..)
   , InterpretedValue
-  , InterpretedSemanticResult (CanonicalAsciiString)
+  , CanonicalResult (CanonicalAsciiString)
   , ValueForm (..)
   , evaluatedTemplateNames
   , interpretedForm

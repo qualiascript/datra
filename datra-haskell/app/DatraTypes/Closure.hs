@@ -15,11 +15,11 @@ import Data.List.NonEmpty (NonEmpty)
 import DatraLanguage.AST
 import DatraLanguage.ContextualDeclaration (ContextualRole)
 import DatraTypes
-  ( Decision
-  , FunctionSource
+  ( FunctionSource
   , GenericNameFamily
   , InterpretedValue
-  , StringImage
+  , NameDomain
+  , SelfRecursion
   )
 import DatraTypes.Scope (DeclarationOccurrence, OpenedDeclarationProvider, ScopedDependentDeclaration)
 import Evaluation.Declaration.Admission (DeclarationNameAlternatives)
@@ -51,8 +51,8 @@ data PathTailResolution effect
   | PathTailRefuted
   | PathTailUnknown
 
--- | Owning declaration identity and lazy name alternatives for three-valued
--- self-recursion analysis across both zero-capture and parameterized heads.
+-- | Owning declaration identity and lazy name alternatives for self-recursion
+-- analysis across both zero-capture and parameterized heads.
 data SelfClosureTarget = SelfClosureTarget
   { selfClosureOccurrence :: DeclarationOccurrence
   , selfClosureAlternatives :: DeclarationNameAlternatives
@@ -76,7 +76,7 @@ data Resolver effect = Resolver
       -> Bool
   , resolveContextualRole :: String -> Maybe ContextualRole
   , resolveGenericBinder :: GenericArgument Expression -> effect (Maybe GenericNameFamily)
-  , resolveDependentIdentifierImage :: Expression -> effect (Maybe (StringImage ()))
+  , resolveDependentIdentifierDomain :: Expression -> effect (Maybe NameDomain)
   , evaluateStaticValue :: Expression -> effect (Maybe InterpretedValue)
   }
 
@@ -97,8 +97,9 @@ data FunctionClosureTarget effect = FunctionClosureTarget
   , functionClosureCodomain :: Expression
   }
 
--- | Outcome of closing a function block, always retaining the three-valued
--- self-recursion decision even when the live scope is still required.
+-- | Outcome of closing a function block. Undecidable self-recursion is
+-- surfaced explicitly so callers report 'UndecidableSelfRecursion'.
 data FunctionBlockClosure
   = ClosedFunctionBlock FunctionSource [ScopedDependentDeclaration]
-  | UnresolvedFunctionBlock (Decision ())
+  | UnresolvedFunctionBlock SelfRecursion
+  | UndecidableFunctionSelfRecursion (Maybe Expression)

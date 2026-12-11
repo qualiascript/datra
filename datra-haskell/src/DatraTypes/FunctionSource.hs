@@ -2,8 +2,6 @@
 module DatraTypes.FunctionSource
   ( SelfRecursion (..)
   , combineSelfRecursion
-  , mayBeSelfRecursive
-  , isProvedSelfRecursive
   , FunctionSource
   , makeFunctionSource
   , makeBlockFunctionSource
@@ -32,29 +30,16 @@ import DatraTypes.ExpressionBlock (ExpressionBlock)
 import Evaluation.DatraType (IntegerRangeKind)
 import Numeric.Natural (Natural)
 
--- | Self-recursion classification for a function body.
---
--- Conservative safety queries should use 'mayBeSelfRecursive', which treats
--- 'SelfRecursionUnknown' as potentially recursive. Constructive consumers
--- that unfold or rewrite a self-recursive cycle should require
--- 'isProvedSelfRecursive'.
+-- | Decided self-recursion classification for a function body. Functions whose
+-- self-recursion cannot be statically decided fail with
+-- 'UndecidableSelfRecursion' rather than constructing a 'FunctionSource'.
 data SelfRecursion
   = NonRecursive
-  | SelfRecursionUnknown
   | SelfRecursive
   deriving (Eq, Ord, Show)
 
 combineSelfRecursion :: SelfRecursion -> SelfRecursion -> SelfRecursion
 combineSelfRecursion = max
-
-mayBeSelfRecursive :: SelfRecursion -> Bool
-mayBeSelfRecursive NonRecursive = False
-mayBeSelfRecursive SelfRecursionUnknown = True
-mayBeSelfRecursive SelfRecursive = True
-
-isProvedSelfRecursive :: SelfRecursion -> Bool
-isProvedSelfRecursive SelfRecursive = True
-isProvedSelfRecursive _ = False
 
 data FunctionSource
   = ClosedFunctionSource ClosedExpression
