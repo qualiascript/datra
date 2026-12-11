@@ -8,7 +8,7 @@ module Evaluation.Specification.String
   , finiteStringFederationMembers
   , stringFederationImage
   , stringFederationRepresentative
-  , stringFederationWitness
+  , stringFederationDistinctMembers
   , distinctStrings
   , sharedPrefix
   , combineAllowed
@@ -25,22 +25,13 @@ module Evaluation.Specification.String
 import AtlasMapFederationExpression
   ( AtlasMapFederationExpression (..)
   )
+import Control.Applicative ((<|>))
 import Data.Char (chr)
 import Data.List (genericReplicate, isPrefixOf, isSuffixOf)
-import Data.Maybe (isJust)
+import Data.Maybe (isJust, listToMaybe)
 import DatraLanguage.Identifier (canonicalNaturalValue, isAsciiDigit)
 import Evaluation.Construction (makeAsciiString)
-import Evaluation.Specification.Decision
-  ( Decision (..)
-  , DomainWitness (..)
-  , StringImage (..)
-  , concatDomainWitness
-  , decideAny
-  , domainWitnessFromList
-  , domainWitnessRepresentative
-  , mapDecision
-  , unionDomainWitness
-  )
+import Evaluation.Specification.Decision (Decision (..), StringImage (..), decideAny, mapDecision)
 import Evaluation.Value
 import Numeric.Natural (Natural)
 import StringInterpolation.Exact (listSplits)
@@ -191,34 +182,43 @@ retainedTemplateImage value = preparedTemplateNameImage <$>
 -- by the string selection procedure. No enumeration of open families is
 -- required.
 stringFederationRepresentative :: InterpretedValue -> Maybe String
-stringFederationRepresentative = domainWitnessRepresentative . stringFederationWitness
+stringFederationRepresentative value =
+  case interpretedForm value of
+    EitherForm alternatives ->
+      stringFederationRepresentative (evaluatedEitherLeft alternatives)
+        <|> stringFederationRepresentative (evaluatedEitherRight alternatives)
+    _ -> stringFederationDistinctMembers value >>= listToMaybe
 
--- | Produce cardinality-preserving witnesses for a string federation without
+-- | Produce up to two provably distinct members of a string federation without
 -- enumerating open families or inventing unverified strings.
-stringFederationWitness :: InterpretedValue -> DomainWitness String
-stringFederationWitness value = case finiteStringFederationMembers value of
-  Just members -> domainWitnessFromList (==) members
+stringFederationDistinctMembers :: InterpretedValue -> Maybe [String]
+stringFederationDistinctMembers value = case finiteStringFederationMembers value of
+  Just members -> Just (take 2 (distinctStrings members))
   Nothing
     | isNaturalLiteralType value ->
-        DomainMultiple (show (0 :: Natural)) (show (1 :: Natural))
+        Just [show (0 :: Natural), show (1 :: Natural)]
     | otherwise -> case interpretedForm value of
-        NeverForm -> DomainEmpty
-        ConcatenatedMapForm left right ->
-          concatDomainWitness (<>) (==)
-            (stringFederationWitness left)
-            (stringFederationWitness right)
-        TemplateForm underlying -> stringFederationWitness underlying
+        ConcatenatedMapForm left right -> do
+          leftMembers <- stringFederationDistinctMembers left
+          rightMembers <- stringFederationDistinctMembers right
+          pure (take 2 (distinctStrings [l <> r | l <- leftMembers, r <- rightMembers]))
+        TemplateForm underlying -> stringFederationDistinctMembers underlying
         EitherForm alternatives ->
-          unionDomainWitness (==)
-            (stringFederationWitness (evaluatedEitherLeft alternatives))
-            (stringFederationWitness (evaluatedEitherRight alternatives))
+          case (stringFederationDistinctMembers (evaluatedEitherLeft alternatives)
+               , stringFederationDistinctMembers (evaluatedEitherRight alternatives)) of
+            (Just leftMembers, Just rightMembers) ->
+              Just (take 2 (distinctStrings (leftMembers <> rightMembers)))
+            (Just leftMembers@(_ : _ : _), Nothing) -> Just leftMembers
+            (Nothing, Just rightMembers@(_ : _ : _)) -> Just rightMembers
+            _ -> Nothing
         CoalizationForm operand
           | Just (minimumLength, elementType) <- finiteDependentSumView operand
           , Just ch <- characterTypeRepresentative elementType ->
-              DomainMultiple
-                (genericReplicate minimumLength ch)
-                (genericReplicate (minimumLength + 1) ch)
-        _ -> DomainUnknown
+              Just
+                [ genericReplicate minimumLength ch
+                , genericReplicate (minimumLength + 1) ch
+                ]
+        _ -> Nothing
 
 characterTypeRepresentative :: InterpretedValue -> Maybe Char
 characterTypeRepresentative value = do
