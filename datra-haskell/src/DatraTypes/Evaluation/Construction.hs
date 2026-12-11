@@ -4,6 +4,7 @@ module Evaluation.Construction
   , makeNatural
   , makeInteger
   , makeAsciiString
+  , asciiStringValue
   , makeIdentifierExpression
   , makeExplicit
   , makeExplicitValue
@@ -13,8 +14,10 @@ module Evaluation.Construction
   ) where
 
 import Data.Char (ord)
+import Data.List (find)
 import DatraLanguage.AST (SimpleIdentifierString (..))
 import DatraOrdinal (Ordinal, finiteOrdinal)
+import Evaluation.Error (InterpretingError (InvalidAsciiStringCharacter))
 import Evaluation.Value
 import IntegerRange.Encoding (integerSingletonInsertion)
 import Numeric.Natural (Natural)
@@ -79,6 +82,12 @@ makeAsciiString characters = value
         valueMap
         TotalInterpretedMap
         semantics
+
+asciiStringValue :: String -> Either InterpretingError InterpretedValue
+asciiStringValue value =
+  case find ((>= 256) . ord) value of
+    Just character -> Left (InvalidAsciiStringCharacter character)
+    Nothing -> Right (makeAsciiString value)
 
 makeIdentifierExpression :: SimpleIdentifierString -> InterpretedValue
 makeIdentifierExpression identifier@(SimpleIdentifierString name) = value

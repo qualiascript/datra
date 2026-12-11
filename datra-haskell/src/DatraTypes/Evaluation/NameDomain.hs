@@ -1,12 +1,15 @@
 -- | Algebraic static upper bound on canonical strings produced by an
 -- expression, declaration template skeleton, or evaluated Datra federation.
 module Evaluation.NameDomain
-  ( NameDomain (..)
+  ( NameDomain
+  , NameDomainContext (..)
   , emptyNameDomain
   , literalNameDomain
   , unknownNameDomain
   , evaluatedNameDomain
   , evaluatedIdentifierNameDomain
+  , evaluatedTemplateSegmentNameDomain
+  , expressionNameDomainWith
   , unionNameDomain
   , concatNameDomain
   , skeletonNameDomain
@@ -15,18 +18,30 @@ module Evaluation.NameDomain
   , nameDomainSuffix
   , nameDomainRequiredLiterals
   , nameDomainAllowedCharacter
+  , nameDomainPrivateName
   , selectNameDomainMember
   , nameDomainStringImage
   , decideNameDomainOverlap
   , decideNameDomainImageOverlap
+  , checkDistinctPairs
+  , requireDisjointNameOverlap
+  , requireDisjointImageOverlap
   ) where
 
-import Data.List (isPrefixOf, stripPrefix)
-import DatraLanguage.AST (Expression, SimpleIdentifierString (..), StringTemplateInterpolation)
+import Control.Applicative ((<|>))
+import Data.List (find, stripPrefix)
+import Data.List.NonEmpty qualified as NonEmpty
+import DatraLanguage.AST
+  ( Expression (..)
+  , SimpleIdentifierString (..)
+  , StringTemplateInterpolation (..)
+  )
+import DatraLanguage.Identifier (isPrivateIdentifier)
 import Evaluation.Either
   ( DisjointnessDecision (..)
   , decideFederationDisjointness
   )
+import Evaluation.Error (InterpretingError (OverlappingNames), NameOverlap (..))
 import Evaluation.Specification.Composition (evaluatedStringNameImage)
 import Evaluation.Specification.Decision
   ( Decision (..)
@@ -34,11 +49,18 @@ import Evaluation.Specification.Decision
   , decideAny
   , mapDecision
   )
-import Evaluation.Specification.String (decideStringImageOverlap)
+import Evaluation.Specification.String
+  ( combineAllowed
+  , decideStringImageOverlap
+  , distinctStrings
+  , sharedPrefix
+  , valueProducesStrings
+  )
+import Evaluation.ToString (constantStringText)
 import Evaluation.Value
-  ( EvaluatedEither (..)
+  ( CanonicalResult (CanonicalAsciiString, CanonicalIdentifierExpression)
+  , EvaluatedEither (..)
   , InterpretedValue
-  , CanonicalResult (CanonicalAsciiString)
   , ValueForm (..)
   , evaluatedTemplateNames
   , interpretedForm
@@ -46,6 +68,15 @@ import Evaluation.Value
   , interpretedStringTemplate
   )
 import StringInterpolation (declarationNameSegment)
+import StringInterpolation.Exact (listSplits)
+
+-- | Whether a subexpression is evaluated directly as a string name or
+-- interpolated into a 'StringTemplate' (where non-string federations like
+-- @Nat@ or @Int@ coerce to their rendered spellings).
+data NameDomainContext
+  = DirectNameContext
+  | TemplateSegmentContext
+  deriving (Eq, Show)
 
 -- | Algebraic description of a set of canonical names.
 --
@@ -93,17 +124,73 @@ evaluatedNameDomain value
       _ -> EvaluatedNameDomain value
 
 -- | Lift an evaluated dependent-argument / identifier expression value into a
--- 'NameDomain', unwrapping 'IdentifierExpressionForm' and ignoring 'NothingForm'
--- from optional names.
+-- 'NameDomain', unwrapping identifier forms and ignoring 'NothingForm' from
+-- optional names.
 evaluatedIdentifierNameDomain :: InterpretedValue -> NameDomain
-evaluatedIdentifierNameDomain value = case interpretedForm value of
-  IdentifierExpressionForm (SimpleIdentifierString name) -> literalNameDomain name
-  NothingForm -> emptyNameDomain
-  EitherForm alternatives ->
-    unionNameDomain
-      (evaluatedIdentifierNameDomain (evaluatedEitherLeft alternatives))
-      (evaluatedIdentifierNameDomain (evaluatedEitherRight alternatives))
-  _ -> evaluatedNameDomain value
+evaluatedIdentifierNameDomain value = case interpretedSemanticResult value of
+  CanonicalAsciiString literal -> literalNameDomain literal
+  CanonicalIdentifierExpression name -> literalNameDomain name
+  _ -> case interpretedForm value of
+    IdentifierExpressionForm (SimpleIdentifierString name) -> literalNameDomain name
+    NothingForm -> emptyNameDomain
+    NeverForm -> emptyNameDomain
+    TemplateForm underlying -> evaluatedIdentifierNameDomain underlying
+    EitherForm alternatives ->
+      unionNameDomain
+        (evaluatedIdentifierNameDomain (evaluatedEitherLeft alternatives))
+        (evaluatedIdentifierNameDomain (evaluatedEitherRight alternatives))
+    ConcatenatedMapForm left right ->
+      concatNameDomain
+        (evaluatedIdentifierNameDomain left)
+        (evaluatedIdentifierNameDomain right)
+    _ -> evaluatedNameDomain value
+
+-- | Lift an evaluated expression interpolated inside a 'StringTemplate' into a
+-- 'NameDomain'. Constant values use their canonical rendered string; string
+-- federations delegate to 'evaluatedNameDomain'; non-string federations
+-- (such as @Nat@, @Int@, or @Bool@) stay 'unknownNameDomain' rather than being
+-- falsely refuted by string membership.
+evaluatedTemplateSegmentNameDomain :: InterpretedValue -> NameDomain
+evaluatedTemplateSegmentNameDomain value =
+  case constantStringText value of
+    Right (Just literal) -> literalNameDomain literal
+    _ -> case interpretedForm value of
+      NeverForm -> emptyNameDomain
+      TemplateForm underlying -> evaluatedTemplateSegmentNameDomain underlying
+      EitherForm alternatives ->
+        unionNameDomain
+          (evaluatedTemplateSegmentNameDomain (evaluatedEitherLeft alternatives))
+          (evaluatedTemplateSegmentNameDomain (evaluatedEitherRight alternatives))
+      _
+        | valueProducesStrings value -> evaluatedNameDomain value
+        | otherwise -> unknownNameDomain
+
+-- | Compute a static upper bound on canonical names produced by an expression,
+-- delegating identifier resolution to the caller with the active
+-- 'NameDomainContext'.
+expressionNameDomainWith
+  :: Monad m
+  => (NameDomainContext -> SimpleIdentifierString -> m NameDomain)
+  -> Expression
+  -> m NameDomain
+expressionNameDomainWith resolveIdentifier = go DirectNameContext
+  where
+    go ctx expr = case expr of
+      SyntaxBoundary inner -> go ctx inner
+      AsciiStringLiteral literal -> pure (literalNameDomain literal)
+      StringTemplate parts -> do
+        partDomains <- traverse
+          (\(StringTemplateInterpolation inner) -> go TemplateSegmentContext inner)
+          (NonEmpty.toList parts)
+        pure (foldr concatNameDomain (literalNameDomain "") partDomains)
+      MapConcatenation left right ->
+        concatNameDomain <$> go ctx left <*> go ctx right
+      EitherType left right ->
+        unionNameDomain <$> go ctx left <*> go ctx right
+      Conditional _ consequent alternative ->
+        unionNameDomain <$> go ctx consequent <*> go ctx alternative
+      IdentifierReference name -> resolveIdentifier ctx name
+      _ -> pure unknownNameDomain
 
 unionNameDomain :: NameDomain -> NameDomain -> NameDomain
 unionNameDomain EmptyNameDomain right = right
@@ -115,10 +202,17 @@ concatNameDomain EmptyNameDomain _ = EmptyNameDomain
 concatNameDomain _ EmptyNameDomain = EmptyNameDomain
 concatNameDomain (LiteralNameDomain "") right = right
 concatNameDomain left (LiteralNameDomain "") = left
+concatNameDomain UnknownNameDomain UnknownNameDomain = UnknownNameDomain
+concatNameDomain UnknownNameDomain (ConcatNameDomain UnknownNameDomain right) =
+  ConcatNameDomain UnknownNameDomain right
+concatNameDomain (ConcatNameDomain left UnknownNameDomain) UnknownNameDomain =
+  ConcatNameDomain left UnknownNameDomain
 concatNameDomain (LiteralNameDomain left) (LiteralNameDomain right) =
   LiteralNameDomain (left <> right)
 concatNameDomain (LiteralNameDomain left) (ConcatNameDomain (LiteralNameDomain middle) right) =
   concatNameDomain (LiteralNameDomain (left <> middle)) right
+concatNameDomain (ConcatNameDomain left (LiteralNameDomain middle)) (LiteralNameDomain right) =
+  concatNameDomain left (LiteralNameDomain (middle <> right))
 concatNameDomain left right = ConcatNameDomain left right
 
 -- | Syntactic skeleton of a declaration or template head: literal segments
@@ -142,10 +236,13 @@ finiteNameDomainKeys domain = case domain of
     (\lKeys rKeys -> distinctStrings (lKeys <> rKeys))
       <$> finiteNameDomainKeys left
       <*> finiteNameDomainKeys right
-  ConcatNameDomain left right -> do
-    lKeys <- finiteNameDomainKeys left
-    rKeys <- finiteNameDomainKeys right
-    pure (distinctStrings [l <> r | l <- lKeys, r <- rKeys])
+  ConcatNameDomain left right ->
+    case (finiteNameDomainKeys left, finiteNameDomainKeys right) of
+      (Just [], _) -> Just []
+      (_, Just []) -> Just []
+      (Just lKeys, Just rKeys) ->
+        Just (distinctStrings [l <> r | l <- lKeys, r <- rKeys])
+      _ -> Nothing
 
 nameDomainPrefix :: NameDomain -> String
 nameDomainPrefix domain = case domain of
@@ -201,6 +298,26 @@ nameDomainAllowedCharacter domain = case domain of
   ConcatNameDomain left right ->
     combineAllowed (nameDomainAllowedCharacter left) (nameDomainAllowedCharacter right)
 
+-- | Find a private identifier (@_...@) admitted by any branch of a 'NameDomain'.
+-- Inspects 'UnionNameDomain' branches recursively so mixed public/private
+-- infinite unions such as @"pub" | ("_priv" ++ String)@ still diagnose the
+-- private branch.
+nameDomainPrivateName :: NameDomain -> Maybe String
+nameDomainPrivateName domain = case domain of
+  EmptyNameDomain -> Nothing
+  LiteralNameDomain name
+    | isPrivateIdentifier name -> Just name
+    | otherwise -> Nothing
+  UnknownNameDomain -> Nothing
+  UnionNameDomain left right ->
+    nameDomainPrivateName left <|> nameDomainPrivateName right
+  _ -> case finiteNameDomainKeys domain of
+    Just keys -> find isPrivateIdentifier keys
+    Nothing
+      | let prefix = nameDomainPrefix domain
+      , isPrivateIdentifier prefix -> Just prefix
+      | otherwise -> Nothing
+
 selectNameDomainMember :: NameDomain -> String -> Decision ()
 selectNameDomainMember domain candidate = case domain of
   EmptyNameDomain -> DecisionRefuted
@@ -228,7 +345,7 @@ selectNameDomainMember domain candidate = case domain of
       [ decideBoth
           (selectNameDomainMember left prefix)
           (selectNameDomainMember right suffix)
-      | (prefix, suffix) <- characterSplits candidate
+      | (prefix, suffix) <- listSplits candidate
       ]
   where
     decideBoth (DecisionProved ()) (DecisionProved ()) = DecisionProved ()
@@ -254,6 +371,11 @@ decideNameDomainImageOverlap
   -> StringImage witness
   -> Decision (String, (), witness)
 decideNameDomainImageOverlap EmptyNameDomain _ = DecisionRefuted
+decideNameDomainImageOverlap (UnionNameDomain left right) image =
+  decideAny
+    [ decideNameDomainImageOverlap left image
+    , decideNameDomainImageOverlap right image
+    ]
 decideNameDomainImageOverlap domain image =
   decideStringImageOverlap (nameDomainStringImage domain) image
 
@@ -287,23 +409,33 @@ overlapViaImages left right =
   mapDecision (\(key, (), ()) -> key)
     (decideStringImageOverlap (nameDomainStringImage left) (nameDomainStringImage right))
 
-distinctStrings :: [String] -> [String]
-distinctStrings [] = []
-distinctStrings (first : rest) = first : distinctStrings (filter (/= first) rest)
+-- | Run a pairwise validation check across all unordered distinct pairs of a
+-- list in source order.
+checkDistinctPairs :: Monad m => (a -> a -> m ()) -> [a] -> m ()
+checkDistinctPairs _ [] = pure ()
+checkDistinctPairs check (first : remaining) = do
+  mapM_ (check first) remaining
+  checkDistinctPairs check remaining
 
-sharedPrefix :: String -> String -> String
-sharedPrefix left right = map fst (takeWhile (uncurry (==)) (zip left right))
+requireDisjointImageOverlap
+  :: (Expression, Expression)
+  -> Decision (String, left, right)
+  -> Either InterpretingError ()
+requireDisjointImageOverlap providers =
+  requireDisjointNameOverlap providers . mapDecision (\(key, _, _) -> key)
 
-combineAllowed :: Maybe (Char -> Bool) -> Maybe (Char -> Bool) -> Maybe (Char -> Bool)
-combineAllowed (Just left) (Just right) = Just (\c -> left c || right c)
-combineAllowed _ _ = Nothing
+requireDisjointNameOverlap
+  :: (Expression, Expression)
+  -> Decision String
+  -> Either InterpretingError ()
+requireDisjointNameOverlap providers decision =
+  case decision of
+    DecisionRefuted -> Right ()
+    DecisionProved key -> conflict (Just key)
+    DecisionUndecidable -> conflict Nothing
+  where
+    conflict witness = Left (OverlappingNames (NameOverlap witness (Just providers)))
 
 stripSuffix :: String -> String -> Maybe String
-stripSuffix suffix candidate
-  | reverse suffix `isPrefixOf` reverse candidate =
-      Just (take (length candidate - length suffix) candidate)
-  | otherwise = Nothing
-
-characterSplits :: String -> [(String, String)]
-characterSplits characters =
-  [splitAt position characters | position <- [0 .. length characters]]
+stripSuffix suffix candidate =
+  reverse <$> stripPrefix (reverse suffix) (reverse candidate)

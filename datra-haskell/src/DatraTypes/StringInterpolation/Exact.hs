@@ -2,11 +2,16 @@
 -- Callers retain ownership of their segment and capture representations; this
 -- module only supplies the shared, terminating boundary search.
 module StringInterpolation.Exact
-  ( matchExactSegments
+  ( listSplits
+  , matchExactSegments
   , matchesExactSkeleton
   ) where
 
-import Data.List (isPrefixOf, stripPrefix)
+import Data.List (inits, isPrefixOf, stripPrefix, tails)
+
+-- | All prefix/suffix decompositions of a list, in increasing prefix order.
+listSplits :: [a] -> [([a], [a])]
+listSplits = zip <$> inits <*> tails
 
 -- | Decide whether the literal segments of a template can consume the whole
 -- input, treating every capture as an unevaluated wildcard. This is the
@@ -25,8 +30,8 @@ matchesExactSkeleton view = match
         Nothing -> False
         Just suffix -> match remaining suffix
       Left _ -> any
-        (\boundary -> match remaining (drop boundary text))
-        (captureBoundaries view remaining text)
+        (\(_, suffix) -> match remaining suffix)
+        (captureSplits view remaining text)
 
 -- | Match a sequence of literal and capture segments against the complete
 -- input.  A segment is viewed as either @Right literal@ or @Left capture@.
@@ -46,29 +51,28 @@ matchExactSegments view decode = match
         Nothing -> pure []
         Just suffix -> match remaining suffix
       Left capture -> do
-        alternatives <- traverse (attempt capture remaining text)
-          (captureBoundaries view remaining text)
+        alternatives <- traverse (attempt capture remaining)
+          (captureSplits view remaining text)
         pure (concat alternatives)
 
-    attempt capture remaining text boundary = do
-      let (captured, suffix) = splitAt boundary text
+    attempt capture remaining (captured, suffix) = do
       selected <- decode capture captured
       if null selected
         then pure []
         else do
-          tails <- match remaining suffix
-          pure [value : tailValues | value <- selected, tailValues <- tails]
+          tailMatches <- match remaining suffix
+          pure [value : tailValues | value <- selected, tailValues <- tailMatches]
 
-captureBoundaries
+captureSplits
   :: (segment -> Either capture String)
   -> [segment]
   -> String
-  -> [Int]
-captureBoundaries view (next : _) text = case view next of
+  -> [(String, String)]
+captureSplits view (next : _) text = case view next of
   Right literal ->
-    [ boundary
-    | boundary <- [0 .. length text]
-    , literal `isPrefixOf` drop boundary text
+    [ split
+    | split@(_, suffix) <- listSplits text
+    , literal `isPrefixOf` suffix
     ]
-  Left _ -> [0 .. length text]
-captureBoundaries _ [] text = [length text]
+  Left _ -> listSplits text
+captureSplits _ [] text = [(text, "")]

@@ -8,7 +8,14 @@ module Evaluation.Specification.String
   , finiteStringFederationMembers
   , stringFederationImage
   , stringFederationRepresentative
-  , stringFederationDistinctMembers
+  , stringFederationWitness
+  , distinctStrings
+  , sharedPrefix
+  , combineAllowed
+  , requiredPrefix
+  , requiredSuffix
+  , requiredLiterals
+  , allowedCharacter
   , StringFederationOverlap (..)
   , StringImage (..)
   , decideStringImageOverlap
@@ -18,12 +25,26 @@ module Evaluation.Specification.String
 import AtlasMapFederationExpression
   ( AtlasMapFederationExpression (..)
   )
+import Data.Char (chr)
 import Data.List (genericReplicate, isPrefixOf, isSuffixOf)
-import Data.Maybe (isJust, listToMaybe)
+import Data.Maybe (isJust)
 import DatraLanguage.Identifier (canonicalNaturalValue, isAsciiDigit)
 import Evaluation.Construction (makeAsciiString)
-import Evaluation.Specification.Decision (Decision (..), StringImage (..), decideAny, mapDecision)
+import Evaluation.Specification.Decision
+  ( Decision (..)
+  , DomainWitness (..)
+  , StringImage (..)
+  , concatDomainWitness
+  , decideAny
+  , domainWitnessFromList
+  , domainWitnessRepresentative
+  , mapDecision
+  , unionDomainWitness
+  )
 import Evaluation.Value
+import Numeric.Natural (Natural)
+import StringInterpolation.Exact (listSplits)
+import ValuedNaturalRange qualified
 
 isNaturalLiteralType :: InterpretedValue -> Bool
 isNaturalLiteralType value =
@@ -152,8 +173,8 @@ decideStringFederationOverlap selectMember left right =
 stringFederationImage
   :: SelectMember -> InterpretedValue -> StringImage EvaluatedAtlasMapFederationMember
 stringFederationImage _ target
-  | Just image <- retainedTemplateImage target = image
-      { selectStringImageMember = mapDecision EvaluatedStringTemplateMember . selectStringImageMember image }
+  | Just image <- retainedTemplateImage target =
+      fmap EvaluatedStringTemplateMember image
 stringFederationImage selectMember target = StringImage
   (finiteStringFederationMembers target)
   (requiredPrefix target)
@@ -170,34 +191,46 @@ retainedTemplateImage value = preparedTemplateNameImage <$>
 -- by the string selection procedure. No enumeration of open families is
 -- required.
 stringFederationRepresentative :: InterpretedValue -> Maybe String
-stringFederationRepresentative value =
-  stringFederationDistinctMembers value >>= listToMaybe
+stringFederationRepresentative = domainWitnessRepresentative . stringFederationWitness
 
--- | Produce up to two provably distinct members of a string federation without
+-- | Produce cardinality-preserving witnesses for a string federation without
 -- enumerating open families or inventing unverified strings.
-stringFederationDistinctMembers :: InterpretedValue -> Maybe [String]
-stringFederationDistinctMembers value = case finiteStringFederationMembers value of
-  Just members -> Just (take 2 (distinctStrings members))
+stringFederationWitness :: InterpretedValue -> DomainWitness String
+stringFederationWitness value = case finiteStringFederationMembers value of
+  Just members -> domainWitnessFromList (==) members
   Nothing
-    | isNaturalLiteralType value -> Just ["0", "1"]
+    | isNaturalLiteralType value ->
+        DomainMultiple (show (0 :: Natural)) (show (1 :: Natural))
     | otherwise -> case interpretedForm value of
-        ConcatenatedMapForm left right -> do
-          leftMembers <- stringFederationDistinctMembers left
-          rightMembers <- stringFederationDistinctMembers right
-          pure (take 2 (distinctStrings [l <> r | l <- leftMembers, r <- rightMembers]))
-        TemplateForm underlying -> stringFederationDistinctMembers underlying
-        EitherForm alternatives -> do
-          leftMembers <- stringFederationDistinctMembers (evaluatedEitherLeft alternatives)
-          rightMembers <- stringFederationDistinctMembers (evaluatedEitherRight alternatives)
-          pure (take 2 (distinctStrings (leftMembers <> rightMembers)))
+        NeverForm -> DomainEmpty
+        ConcatenatedMapForm left right ->
+          concatDomainWitness (<>) (==)
+            (stringFederationWitness left)
+            (stringFederationWitness right)
+        TemplateForm underlying -> stringFederationWitness underlying
+        EitherForm alternatives ->
+          unionDomainWitness (==)
+            (stringFederationWitness (evaluatedEitherLeft alternatives))
+            (stringFederationWitness (evaluatedEitherRight alternatives))
         CoalizationForm operand
           | Just (minimumLength, elementType) <- finiteDependentSumView operand
-          , isCharacterType elementType ->
-              Just
-                [ genericReplicate minimumLength 'a'
-                , genericReplicate (minimumLength + 1) 'a'
-                ]
+          , Just ch <- characterTypeRepresentative elementType ->
+              DomainMultiple
+                (genericReplicate minimumLength ch)
+                (genericReplicate (minimumLength + 1) ch)
+        _ -> DomainUnknown
+
+characterTypeRepresentative :: InterpretedValue -> Maybe Char
+characterTypeRepresentative value = do
+  dependent <- dependentSumView value
+  case evaluatedDependentSumStructure dependent of
+    CharacterDependentSum ->
+      case interpretedForm (evaluatedDependentSumStaticTarget dependent) of
+        ValuedNaturalRangeForm (EvaluatedValuedNaturalRange range) ->
+          let start = ValuedNaturalRange.valuedNaturalRangeStart range
+          in if start < 256 then Just (chr (fromIntegral start)) else Nothing
         _ -> Nothing
+    _ -> Nothing
 
 distinctStrings :: [String] -> [String]
 distinctStrings [] = []
@@ -294,7 +327,7 @@ selectStringFederationMember selectMember source target = do
                 [ combineConcatenatedDecisions
                     (selectMember (makeAsciiString prefix) left)
                     (selectMember (makeAsciiString suffix) right)
-                | (prefix, suffix) <- characterSplits characters
+                | (prefix, suffix) <- listSplits characters
                 ])
         _ -> selectCharacters selectMember characters (interpretedAtlasMapFederation target)
 
@@ -336,7 +369,7 @@ selectCharacters selectMember characters federation =
       decisions <-
         traverse
           (uncurry (selectConcatenatedCharacters selectMember left right))
-          (characterSplits characters)
+          (listSplits characters)
       pure (decideAny decisions)
     SequentialAtlasMapFederation _ -> Nothing
     ExpansionAtlasMapFederation _ _ -> Nothing
@@ -369,7 +402,3 @@ type SelectMember =
   InterpretedValue
   -> InterpretedValue
   -> Decision EvaluatedAtlasMapFederationMember
-
-characterSplits :: String -> [(String, String)]
-characterSplits characters =
-  [splitAt position characters | position <- [0 .. length characters]]

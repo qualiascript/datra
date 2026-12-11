@@ -100,8 +100,15 @@ import Evaluation.Range
   , valuedIntegerRangeValue
   )
 import Evaluation.Specification.Composition (selectFederationMember)
-import Evaluation.Specification.Decision (Decision (..), StringImage (..))
-import Evaluation.Specification.String (stringFederationDistinctMembers)
+import Evaluation.Specification.Decision
+  ( Decision (..)
+  , DomainWitness (..)
+  , StringImage (..)
+  , domainWitnessFromList
+  , domainWitnessRepresentative
+  , unionDomainWitness
+  )
+import Evaluation.Specification.String (stringFederationWitness)
 import Evaluation.Specification.Subfederation (decideValueSubfederation)
 import Evaluation.TemplateNames (canonicalTemplateText, templateOrdinalFamily)
 import Evaluation.ToString (provedStringTemplateValue)
@@ -778,9 +785,9 @@ checkUnrecoveredSlots captures used = go Map.empty (zip [0 ..] captures)
     go acc [] = UnrecoveredSingletons acc
     go acc ((idx, slot) : rest)
       | idx `elem` used = go acc rest
-      | otherwise = case domainDistinctRepresentatives (preparedDependentSlotPositionalDomain slot) of
-          Just [only] -> go (Map.insert idx only acc) rest
-          Just (firstVal : secondVal : _) -> UnrecoveredCollision idx firstVal secondVal
+      | otherwise = case domainWitness (preparedDependentSlotPositionalDomain slot) of
+          DomainSingleton only -> go (Map.insert idx only acc) rest
+          DomainMultiple firstVal secondVal -> UnrecoveredCollision idx firstVal secondVal
           _ -> UnrecoveredUndecidable
 
 data BranchImageCandidate = BranchImageCandidate
@@ -1090,63 +1097,86 @@ transformIntegerFederation f value = case interpretedForm value of
       AllIntegersTarget -> valuedRangeTypeValue
 
 slotRepresentative :: InterpretedValue -> Maybe InterpretedValue
-slotRepresentative domain = case domainDistinctRepresentatives domain of
-  Just (first : _) -> Just first
-  _ -> Nothing
+slotRepresentative = domainWitnessRepresentative . domainWitness
 
--- | Extract up to two provably distinct operational members of a capture domain
+-- | Extract cardinality-preserving operational witnesses of a capture domain
 -- (used only to decide whether an unused capture is a singleton or yields a
 -- concrete collision). Never invents unverified members.
-domainDistinctRepresentatives :: InterpretedValue -> Maybe [InterpretedValue]
-domainDistinctRepresentatives domain
-  | interpretedValueHasTotalMap domain = Just [domain]
-  | Just strings <- stringFederationDistinctMembers domain =
-      Just (map makeAsciiString strings)
+domainWitness :: InterpretedValue -> DomainWitness InterpretedValue
+domainWitness domain
+  | interpretedValueHasTotalMap domain = DomainSingleton domain
+  | stringWitness <- stringFederationWitness domain
+  , stringWitness /= DomainUnknown = fmap makeAsciiString stringWitness
   | Just template <- interpretedStringTemplate domain =
-      templateDistinctRepresentatives template
+      templateDomainWitness template
   | otherwise = case interpretedForm domain of
-      NeverForm -> Just []
-      EitherForm alternatives -> do
-        left <- domainDistinctRepresentatives (evaluatedEitherLeft alternatives)
-        right <- domainDistinctRepresentatives (evaluatedEitherRight alternatives)
-        pure (take 2 (nubBy valuesProveEqual (left <> right)))
+      NeverForm -> DomainEmpty
+      EitherForm alternatives ->
+        unionDomainWitness valuesProveEqual
+          (domainWitness (evaluatedEitherLeft alternatives))
+          (domainWitness (evaluatedEitherRight alternatives))
       ValuedNaturalRangeForm (EvaluatedValuedNaturalRange r) ->
         let start = ValuedNaturalRange.valuedNaturalRangeStart r
         in case ValuedNaturalRange.valuedNaturalRangeTarget r of
-          UpwardsTarget -> Just [makeNatural start, makeNatural (start + 1)]
+          UpwardsTarget -> DomainMultiple (makeNatural start) (makeNatural (start + 1))
           FiniteNaturalTarget end
-            | start == end -> Just [makeNatural start]
-            | otherwise -> Just [makeNatural start, makeNatural end]
+            | start == end -> DomainSingleton (makeNatural start)
+            | otherwise -> DomainMultiple (makeNatural start) (makeNatural end)
       ValuedIntegerRangeForm (EvaluatedValuedIntegerRange r) ->
         let start = ValuedIntegerRange.valuedIntegerRangeStart r
         in case ValuedIntegerRange.valuedIntegerRangeTarget r of
-          UpwardsIntegerTarget -> Just [makeInteger start, makeInteger (start + 1)]
-          DownwardsIntegerTarget -> Just [makeInteger start, makeInteger (start - 1)]
-          AllIntegersTarget -> Just [makeInteger start, makeInteger (start + 1)]
+          UpwardsIntegerTarget -> DomainMultiple (makeInteger start) (makeInteger (start + 1))
+          DownwardsIntegerTarget -> DomainMultiple (makeInteger start) (makeInteger (start - 1))
+          AllIntegersTarget -> DomainMultiple (makeInteger start) (makeInteger (start + 1))
           FiniteIntegerTarget end
-            | start == end -> Just [makeInteger start]
-            | otherwise -> Just [makeInteger start, makeInteger end]
+            | start == end -> DomainSingleton (makeInteger start)
+            | otherwise -> DomainMultiple (makeInteger start) (makeInteger end)
       _
         | Just family <- ordinalIndexedValueFamily domain ->
             case naturalAtOrdinal (ordinalIndexedFamilyOrderType family) of
-              Just 0 -> Just []
-              Just 1 -> do
-                v0 <- either (const Nothing) id (ordinalIndexedFamilyValueAt family (finiteOrdinal 0))
-                pure [v0]
-              _ -> do
-                v0 <- either (const Nothing) id (ordinalIndexedFamilyValueAt family (finiteOrdinal 0))
-                v1 <- either (const Nothing) id (ordinalIndexedFamilyValueAt family (finiteOrdinal 1))
-                pure (nubBy valuesProveEqual [v0, v1])
-        | otherwise -> Nothing
+              Just 0 -> DomainEmpty
+              Just 1 -> case ordinalIndexedFamilyValueAt family (finiteOrdinal 0) of
+                Right (Just v0) -> DomainSingleton v0
+                _ -> DomainUnknown
+              _ -> case (ordinalIndexedFamilyValueAt family (finiteOrdinal 0)
+                        , ordinalIndexedFamilyValueAt family (finiteOrdinal 1)) of
+                (Right (Just v0), Right (Just v1)) ->
+                  domainWitnessFromList valuesProveEqual [v0, v1]
+                (Right (Just v0), _) -> DomainInhabited v0
+                _ -> DomainUnknown
+        | otherwise -> DomainUnknown
 
-templateDistinctRepresentatives :: EvaluatedStringTemplate -> Maybe [InterpretedValue]
-templateDistinctRepresentatives template = do
+templateDomainWitness :: EvaluatedStringTemplate -> DomainWitness InterpretedValue
+templateDomainWitness template =
   let bounds =
         [ bound
         | EvaluatedStringTemplateCapture _ _ bound <-
             NonEmpty.toList (evaluatedStringTemplateSegments template)
         ]
-  perSlot <- traverse domainDistinctRepresentatives bounds
-  let tuples = take 2 (sequence perSlot)
-  texts <- traverse (either (const Nothing) Just . canonicalTemplateText template) tuples
-  pure (map makeAsciiString (nubBy (==) texts))
+      slotWitnesses = map domainWitness bounds
+      renderTuple tuple =
+        either (const Nothing) (Just . makeAsciiString) (canonicalTemplateText template tuple)
+  in if any isEmpty slotWitnesses
+    then DomainEmpty
+    else case traverse domainWitnessRepresentative slotWitnesses of
+      Nothing -> DomainUnknown
+      Just baseTuple -> case renderTuple baseTuple of
+        Nothing -> DomainUnknown
+        Just baseRendered
+          | all isSingleton slotWitnesses -> DomainSingleton baseRendered
+          | otherwise ->
+              let secondCandidates =
+                    [ rendered
+                    | (index, DomainMultiple _ alt) <- zip [0 :: Int ..] slotWitnesses
+                    , let altTuple = take index baseTuple <> [alt] <> drop (index + 1) baseTuple
+                    , Just rendered <- [renderTuple altTuple]
+                    , not (valuesProveEqual baseRendered rendered)
+                    ]
+              in case secondCandidates of
+                secondRendered : _ -> DomainMultiple baseRendered secondRendered
+                [] -> DomainInhabited baseRendered
+  where
+    isEmpty DomainEmpty = True
+    isEmpty _ = False
+    isSingleton (DomainSingleton _) = True
+    isSingleton _ = False
