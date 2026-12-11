@@ -1,6 +1,8 @@
 module Datra.Interpreter.ClosureCollectorTests (closureCollectorTests) where
 
 import Control.Monad (forM_)
+import Data.List (isInfixOf)
+import Data.Set qualified as Set
 import Datra.TestSupport (hostDoExpression)
 import DatraHost (datraDeclaration)
 import DatraLanguage.AST
@@ -8,17 +10,32 @@ import DatraLanguage.ContextualDeclaration
   ( ContextualRole (ContextualThis, ContextualIt)
   , contextualAccess
   , contextualAccessAt
+  , contextualPrivateName
+  )
+import DatraLanguage.Diagnostics (withoutSourceSpan)
+import DatraLanguage.Diagnostics.Localization
+  ( Locale (English, Romanian)
+  , renderDatraError
   )
 import Data.List.NonEmpty (NonEmpty (..))
 import DatraTypes
-  ( EvaluatedFunction (..)
+  ( Decision (..)
+  , EvaluatedFunction (..)
   , ExpressionBlock
+  , FunctionFailure (UndecidableSelfRecursion)
   , InterpretedValue
-  , InterpretingError (TemporaryCanonicalPresentationUnavailable, UnknownIdentifier)
+  , InterpretingError
+      ( FunctionEvaluationFailed
+      , TemporaryCanonicalPresentationUnavailable
+      , UnknownIdentifier
+      )
   , SelfRecursion (..)
   , accessValues
   , canonicalValueText
+  , charTypeValue
   , childEvaluationIdentity
+  , coalizeValue
+  , decideValueSubfederation
   , rootEvaluationIdentity
   , evaluatedExpressionBlockSource
   , expressionBlockBodyDeclarations
@@ -31,14 +48,20 @@ import DatraTypes
   , interpretedInteger
   , interpretedSpecificationSourceValue
   , justUnderlying
+  , listTypeValue
+  , optionalUnderlying
   , makeClosedExpressionBlock
   , makeExpressionBlock
   , namedAccessValue
   , naturalValue
+  , valuedNaturalRangeUpwardsValue
   , valuedNaturalRangeValue
   , valuesProveEqual
   )
-import DatraTypes.FunctionSource (functionSourceHasEqualityEvidence)
+import DatraTypes.FunctionSource
+  ( functionSourceHasEqualityEvidence
+  , functionSourceSelfRecursion
+  )
 import DatraTypes.Lookup (lookupValueFieldName)
 import DatraTypes.Scope
   ( Scope (scopeDependentDeclarationLayers)
@@ -51,6 +74,8 @@ import Evaluation.Expression
   , executeExpressionBlock
   , executeExpressionInScope
   )
+import Evaluation.Expression.Recursion (lazyRecursivePrefix)
+import Evaluation.Inverse (CaptureDependency (..), analyzeCaptureDependency)
 import Evaluation.Scope
   ( evaluatedDependentDeclaration
   , extendDependentDeclarations
@@ -127,6 +152,18 @@ closureCollectorTests = testGroup "structural closure collection"
       testMultiBranchLiteralDeclarationScoping
   , testCase "inverse derivation respects local declaration captures and MaybeThen local it"
       testInverseRespectsLocalDeclarationAndMaybeThenScopes
+  , testCase "Phase 2 generic scoping and non-simple parameter names across domain, codomain, and non-block bodies"
+      testGenericScopingAndNonSimpleParamNames
+  , testCase "Phase 2 SelfRecursive covers direct, multi-branch, template, qualified, mutual, and proved-overlapping Lookup"
+      testSelfRecursiveOccurrencesAndDynamicLookups
+  , testCase "Phase 2 NonRecursive covers provably safe dynamic Lookups, providers, and bounded contextuals"
+      testNonRecursiveSafeDynamicLookupsProvidersAndContextuals
+  , testCase "Phase 2 UndecidableSelfRecursion reports localized EN/RO diagnostics unless another branch proves SelfRecursive"
+      testUndecidableSelfRecursionDiagnosticsAndDominance
+  , testCase "Phase 2 local template block declarations, lazyRecursivePrefix, and analyzeCaptureDependency"
+      testLocalTemplateDeclsLazyPrefixAndCaptureDependency
+  , testCase "Phase 2 cross-cutting optional names, optional values, specification, and subfederation"
+      testPhase2CrossCuttingConstructs
   ]
 
 testDoBodyRetainsClosedSource :: Assertion
@@ -323,7 +360,8 @@ testRecursiveSelf = do
   (selfRecursive, _, closed) <- evaluatedFunctionInBlock [selfDecl] (ref "self")
   assertEqual "recursive body records self-recursion" SelfRecursive selfRecursive
   assertEqual "recursive body retains its owning declaration"
-    [selfDecl] (expressionBlockCapturedDeclarations closed)
+    [mapDependentDeclaration normalizeExpression selfDecl]
+    (expressionBlockCapturedDeclarations closed)
   assertEqual "recursive self reference stays lexical without rewriting"
     (FunctionApplication (ref "self") (EllipsisNatural 1))
     (expressionBlockYieldedExpression closed)
@@ -714,6 +752,662 @@ testInverseRespectsLocalDeclarationAndMaybeThenScopes = do
     (executeExpressionInScope scope (hostDoExpression [tagDecl] (ref "tag 3")))
   assertEqual "MaybeThen local it does not count as outer capture reference in exprReferencesCaptures"
     (Right "tag 3") (canonicalValueText tagVal)
+
+testGenericScopingAndNonSimpleParamNames :: Assertion
+testGenericScopingAndNonSimpleParamNames = do
+  scope <- withHostScope rootScope
+  -- 1. Multi-branch and dynamic template generic binder names & dependent parameters.
+  let multiBranchGeneric = GenericIntroductionExpression GenericArgument
+        { genericArgumentPolarity = GenericProduct
+        , genericArgumentName = IdentifierExpressionBody
+            (EitherType (AsciiStringLiteral "T") (AsciiStringLiteral "U"))
+        , genericArgumentOptional = False
+        , genericArgumentBound = AnyType
+        }
+      multiBranchSig = FunctionTypeExpression
+        (ArgumentativeMap
+          [ multiBranchGeneric
+          , DependentArgument
+              (IdentifierExpressionBody (EitherType (AsciiStringLiteral "x") (AsciiStringLiteral "y")))
+              (Just (ref "T"))
+          ])
+        AnyType
+      multiBranchFn = FunctionApplication multiBranchSig (hostDoExpression [] (ref "it"))
+  (mbSelf, _, mbBlock) <- evaluatedFunctionSourceIn scope multiBranchFn
+  assertEqual "multi-branch generic/param function is non-recursive" NonRecursive mbSelf
+  assertEqual "multi-branch generic/param names are bound locally without external captures"
+    [] (expressionBlockCapturedDeclarations mbBlock)
+  _ <- either (fail . show) pure
+    (evaluateExpressionInScope scope
+      (FunctionApplication multiBranchFn
+        (ArgumentativeMap
+          [ DependentArgument (literalIdentifierExpression (SimpleIdentifierString "T")) (Just NaturalType)
+          , DependentArgument (literalIdentifierExpression (SimpleIdentifierString "x")) (Just (EllipsisNatural 7))
+          ])))
+  _ <- either (fail . show) pure
+    (evaluateExpressionInScope scope
+      (FunctionApplication multiBranchFn
+        (ArgumentativeMap
+          [ DependentArgument (literalIdentifierExpression (SimpleIdentifierString "U")) (Just NaturalType)
+          , DependentArgument (literalIdentifierExpression (SimpleIdentifierString "y")) (Just (EllipsisNatural 8))
+          ])))
+
+  let templateGeneric = GenericIntroductionExpression GenericArgument
+        { genericArgumentPolarity = GenericProduct
+        , genericArgumentName = IdentifierExpressionBody (StringTemplate
+            ( StringTemplateInterpolation (AsciiStringLiteral "G_") :|
+              [StringTemplateInterpolation (AsciiStringLiteral "A")] ))
+        , genericArgumentOptional = False
+        , genericArgumentBound = AnyType
+        }
+      templateParamSig = FunctionTypeExpression
+        (ArgumentativeMap
+          [ templateGeneric
+          , DependentArgument
+              (IdentifierExpressionBody (StringTemplate
+                ( StringTemplateInterpolation (AsciiStringLiteral "arg_") :|
+                  [StringTemplateInterpolation (AsciiStringLiteral "1")] )))
+              (Just (ref "G_A"))
+          ])
+        (ref "G_A")
+      templateFn = FunctionApplication templateParamSig (hostDoExpression [] (ref "arg_1"))
+  (_, _, tplBlock) <- evaluatedFunctionSourceIn scope templateFn
+  assertEqual "template generic/param names produce no external captures"
+    [] (expressionBlockCapturedDeclarations tplBlock)
+  appliedTpl <- either (fail . show) pure
+    (evaluateExpressionInScope scope
+      (FunctionApplication templateFn
+        (ArgumentativeMap
+          [ DependentArgument (literalIdentifierExpression (SimpleIdentifierString "G_A")) (Just NaturalType)
+          , DependentArgument (literalIdentifierExpression (SimpleIdentifierString "arg_1")) (Just (EllipsisNatural 9))
+          ])))
+  assertEqual "template generic/param function applies cleanly"
+    (Just 9) (interpretedInteger appliedTpl)
+
+  -- 2. Ordinary parameter names do NOT shadow outer captures in domain/codomain:
+  --    foo %(T : Any) := (T : T -> T) (do yield T)
+  let outerTDecl = declaration "T" NaturalType
+      shadowingParamSig = FunctionTypeExpression
+        (DependentArgument (literalIdentifierExpression (SimpleIdentifierString "T")) (Just (ref "T")))
+        (ref "T")
+      shadowingParamFn = FunctionApplication shadowingParamSig (hostDoExpression [] (ref "T"))
+      scopeWithOuterT = extendDependentDeclarations [sourceDependentDeclarationBinding outerTDecl] scope
+  (_, _, shadowBlock) <- evaluatedFunctionSourceIn scopeWithOuterT shadowingParamFn
+  assertEqual "outer T is captured for domain/codomain despite parameter named T"
+    [mapDependentDeclaration normalizeExpression outerTDecl]
+    (expressionBlockCapturedDeclarations shadowBlock)
+  appliedShadow <- either (fail . show) pure
+    (evaluateExpressionInScope scopeWithOuterT
+      (FunctionApplication shadowingParamFn
+        (DependentArgument (literalIdentifierExpression (SimpleIdentifierString "T")) (Just (EllipsisNatural 5)))))
+  assertEqual "body yield T still refers to the parameter T"
+    (Just 5) (interpretedInteger appliedShadow)
+
+  -- 3. Nested (x : Nat -> Nat) (do yield x) binds x/it/this, whereas non-block
+  --    (x : Nat -> Nat) (makeBlock x) does NOT shadow outer x or it.
+  let outerX = declaration "x" (EllipsisNatural 10)
+      makeBlockFn = declaration "makeBlock"
+        (FunctionApplication
+          (FunctionTypeExpression
+            (constructDependentArgument (literalIdentifierExpression (SimpleIdentifierString "n")) True (Just NaturalType) Nothing)
+            AnyType)
+          (hostDoExpression [] (hostDoExpression [] (ref "n"))))
+      natParamSig = FunctionTypeExpression
+        (DependentArgument (literalIdentifierExpression (SimpleIdentifierString "x")) (Just NaturalType))
+        NaturalType
+      nestedDoFn = FunctionApplication natParamSig (hostDoExpression [] (ref "x"))
+      nonBlockBodyFn = FunctionApplication natParamSig (FunctionApplication (ref "makeBlock") (ref "x"))
+      outerScope = extendDependentDeclarations
+        (map sourceDependentDeclarationBinding [outerX, makeBlockFn]) scope
+  (_, _, nestedDoBlock) <- evaluatedFunctionSourceIn outerScope
+    (FunctionApplication (FunctionTypeExpression AnyType AnyType) (hostDoExpression [] nestedDoFn))
+  assertEqual "nested (x : Nat -> Nat) (do yield x) binds x without capturing outer x"
+    [] (expressionBlockCapturedDeclarations nestedDoBlock)
+  (_, _, nonBlockOuterBlock) <- evaluatedFunctionSourceIn outerScope
+    (FunctionApplication (FunctionTypeExpression AnyType AnyType) (hostDoExpression [] nonBlockBodyFn))
+  assertBool "non-block (x : Nat -> Nat) (makeBlock x) captures outer x instead of shadowing it"
+    (any ((== literalIdentifierExpression (SimpleIdentifierString "x")) . dependentDeclarationHead)
+      (expressionBlockCapturedDeclarations nonBlockOuterBlock))
+  nonBlockApplied <- either (fail . show) pure
+    (evaluateExpressionInScope outerScope
+      (FunctionApplication nonBlockBodyFn
+        (DependentArgument (literalIdentifierExpression (SimpleIdentifierString "x")) (Just (EllipsisNatural 77)))))
+  assertEqual "non-block body evaluated x in enclosing scope (10, not argument 77)"
+    (Just 10) (interpretedInteger nonBlockApplied)
+
+testSelfRecursiveOccurrencesAndDynamicLookups :: Assertion
+testSelfRecursiveOccurrencesAndDynamicLookups = do
+  charType <- either (fail . show) pure charTypeValue
+  let strType = coalizeValue (listTypeValue charType)
+  baseScope <- withHostScope (extendDependentDeclarations
+    [evaluatedDependentDeclaration "Str" strType] rootScope)
+
+  let expectSelfRec label decls target = do
+        val <- either (fail . show) pure
+          (executeExpressionInScope baseScope (hostDoExpression decls target))
+        (selfRec, _, closedBlock) <- requireClosedBlockFunctionSource val
+        assertEqual (label <> " records SelfRecursive") SelfRecursive selfRec
+        pure (val, closedBlock)
+
+  -- 1. Direct let recursion
+  let directDecl = DependentDeclaration (literalIdentifierExpression (SimpleIdentifierString "f"))
+        [DeclarationLet]
+        (FunctionApplication
+          (FunctionTypeExpression NaturalType NaturalType)
+          (hostDoExpression []
+            (Conditional (Equality (ref "it") (EllipsisNatural 0))
+              (EllipsisNatural 1)
+              (FunctionApplication (ref "f") (Subtraction (ref "it") (EllipsisNatural 1))))))
+  (directVal, directBlock) <- expectSelfRec "direct let recursion" [directDecl] (ref "f")
+  assertBool "direct self reference retained intact"
+    (containsExpression (ref "f") (expressionBlockYieldedExpression directBlock))
+  -- Closed-block replay execution
+  directRes <- either (fail . show) pure
+    (evaluateExpressionInScope
+      (extendDependentDeclarations [evaluatedDependentDeclaration "fn" directVal] baseScope)
+      (FunctionApplication (ref "fn") (EllipsisNatural 2)))
+  assertEqual "direct self-recursive function executes on replay" (Just 1) (interpretedInteger directRes)
+
+  -- 2. Multi-branch ("f" | "g") recursion
+  let multiBranchDecl = DependentDeclaration
+        (IdentifierExpressionBody (EitherType (AsciiStringLiteral "f") (AsciiStringLiteral "g")))
+        [DeclarationRule, DeclarationLet]
+        (FunctionApplication
+          (FunctionTypeExpression
+            (DependentArgument (literalIdentifierExpression (SimpleIdentifierString "n")) (Just NaturalType))
+            NaturalType)
+          (hostDoExpression []
+            (Conditional (Equality (ref "n") (EllipsisNatural 0))
+              (EllipsisNatural 4)
+              (FunctionApplication (ref "g") (Subtraction (ref "n") (EllipsisNatural 1))))))
+  (_, mbBlock) <- expectSelfRec "multi-branch self recursion" [multiBranchDecl] (ref "f")
+  assertBool "multi-branch reference g retained intact"
+    (containsExpression (ref "g") (expressionBlockYieldedExpression mbBlock))
+
+  -- 3. Parameterized template (f %Nat) recursion
+  let tplDecl = DependentDeclaration
+        (IdentifierExpressionBody (StringTemplate
+          ( StringTemplateInterpolation (AsciiStringLiteral "f ") :|
+            [StringTemplateInterpolation NaturalType] )))
+        [DeclarationRule, DeclarationLet]
+        (OptionalType (FunctionApplication
+          (FunctionTypeExpression AnyType NaturalType)
+          (hostDoExpression [] (Conditional (Equality (ref "it") (EllipsisNatural 0))
+            (EllipsisNatural 5)
+            (FunctionApplication (ref "f 0") (AtlasMap []))))))
+  tplWrapped <- either (fail . show) pure
+    (executeExpressionInScope baseScope (hostDoExpression [tplDecl] (ref "f 1")))
+  tplFnVal <- maybe (assertFailure "expected optional function from template declaration") pure
+    (optionalUnderlying tplWrapped)
+  (tplSelf, _, tplBlock) <- requireClosedBlockFunctionSource tplFnVal
+  assertEqual "parameterized template self recursion records SelfRecursive" SelfRecursive tplSelf
+  assertBool "template self call retained intact"
+    (containsExpression (ref "f 0") (expressionBlockYieldedExpression tplBlock))
+
+  -- 4. Qualified (M.f) recursion
+  let modAlias = DependentDeclaration (literalIdentifierExpression (SimpleIdentifierString "M"))
+        [DeclarationLet] (ref "this")
+      qualFnDecl = DependentDeclaration (literalIdentifierExpression (SimpleIdentifierString "f"))
+        [DeclarationLet]
+        (FunctionApplication
+          (FunctionTypeExpression AnyType NaturalType)
+          (hostDoExpression [] (Conditional (Equality (ref "it") (EllipsisNatural 0))
+            (EllipsisNatural 6)
+            (FunctionApplication (qualified "M" "f") (EllipsisNatural 0)))))
+  qualVal <- either (fail . show) pure
+    (executeExpressionInScope baseScope (hostDoExpression [modAlias, qualFnDecl] (qualified "M" "f")))
+  qualFn <- maybe (assertFailure "qualified M.f is not a function") pure (interpretedFunction qualVal)
+  qualSrc <- maybe (assertFailure "qualified M.f has no retained source") pure (functionSource qualFn)
+  assertEqual "qualified M.f self recursion records SelfRecursive"
+    SelfRecursive (functionSourceSelfRecursion qualSrc)
+  qualApplied <- either (fail . show) pure
+    (evaluateExpressionInScope
+      (extendDependentDeclarations [evaluatedDependentDeclaration "fn" qualVal] baseScope)
+      (FunctionApplication (ref "fn") (EllipsisNatural 1)))
+  assertEqual "qualified M.f self-recursive function executes cleanly"
+    (Just 6) (interpretedInteger qualApplied)
+
+  -- 5. Mutual recursion
+  let mutA = DependentDeclaration (literalIdentifierExpression (SimpleIdentifierString "a"))
+        [DeclarationLet]
+        (FunctionApplication (FunctionTypeExpression AnyType NaturalType)
+          (hostDoExpression [] (Conditional (Equality (ref "it") (EllipsisNatural 0))
+            (EllipsisNatural 1)
+            (FunctionApplication (ref "b") (EllipsisNatural 0)))))
+      mutB = DependentDeclaration (literalIdentifierExpression (SimpleIdentifierString "b"))
+        [DeclarationLet]
+        (FunctionApplication (FunctionTypeExpression AnyType NaturalType)
+          (hostDoExpression [] (Conditional (Equality (ref "it") (EllipsisNatural 0))
+            (EllipsisNatural 2)
+            (FunctionApplication (ref "a") (EllipsisNatural 0)))))
+  _ <- expectSelfRec "mutual recursion" [mutA, mutB] (ref "a")
+
+  -- 6. Proved-overlapping dynamic Lookups: ?"f", ?k (k : "f" | "other"), ?s (s : Str)
+  let otherDecl = declaration "other" (EllipsisNatural 10)
+      lookupLiteralDecl = DependentDeclaration (literalIdentifierExpression (SimpleIdentifierString "f"))
+        [DeclarationLet]
+        (FunctionApplication (FunctionTypeExpression AnyType AnyType)
+          (hostDoExpression [] (Lookup (AsciiStringLiteral "f"))))
+      lookupFiniteUnionDecl = DependentDeclaration (literalIdentifierExpression (SimpleIdentifierString "f"))
+        [DeclarationLet]
+        (FunctionApplication
+          (FunctionTypeExpression
+            (DependentArgument (literalIdentifierExpression (SimpleIdentifierString "k"))
+              (Just (EitherType (AsciiStringLiteral "f") (AsciiStringLiteral "other"))))
+            AnyType)
+          (hostDoExpression [] (Lookup (ref "k"))))
+      lookupStrDecl = DependentDeclaration (literalIdentifierExpression (SimpleIdentifierString "f"))
+        [DeclarationLet]
+        (FunctionApplication
+          (FunctionTypeExpression
+            (DependentArgument (literalIdentifierExpression (SimpleIdentifierString "s")) (Just (ref "Str")))
+            AnyType)
+          (hostDoExpression [] (Lookup (ref "s"))))
+      expectAnySelfRec label decls target = do
+        val <- either (fail . show) pure
+          (executeExpressionInScope baseScope (hostDoExpression decls target))
+        fn <- maybe (assertFailure "yielded value is not a function") pure (interpretedFunction val)
+        src <- maybe (assertFailure "function has no retained source") pure (functionSource fn)
+        assertEqual (label <> " records SelfRecursive") SelfRecursive (functionSourceSelfRecursion src)
+  _ <- expectSelfRec "Lookup literal ?\"f\"" [otherDecl, lookupLiteralDecl] (ref "f")
+  _ <- expectSelfRec "Lookup finite union ?k with k : \"f\" | \"other\"" [otherDecl, lookupFiniteUnionDecl] (ref "f")
+  expectAnySelfRec "Lookup ?s with s : Str" [otherDecl, lookupStrDecl] (ref "f")
+
+testNonRecursiveSafeDynamicLookupsProvidersAndContextuals :: Assertion
+testNonRecursiveSafeDynamicLookupsProvidersAndContextuals = do
+  r04 <- either (fail . show) pure (valuedNaturalRangeValue 0 4)
+  r812 <- either (fail . show) pure (valuedNaturalRangeValue 8 12)
+  baseScope <- withHostScope (extendDependentDeclarations
+    [ evaluatedDependentDeclaration "range_0_4" r04
+    , evaluatedDependentDeclaration "range_8_12" r812
+    ] rootScope)
+
+  let expectClosedNonRec label decls target = do
+        val <- either (fail . show) pure
+          (executeExpressionInScope baseScope (hostDoExpression decls target))
+        (selfRec, _, closedBlock) <- requireClosedBlockFunctionSource val
+        assertEqual (label <> " records NonRecursive with ClosedBlockFunctionSource") NonRecursive selfRec
+        pure (val, closedBlock)
+      expectAnyNonRec label decls target = do
+        val <- either (fail . show) pure
+          (executeExpressionInScope baseScope (hostDoExpression decls target))
+        fn <- maybe (assertFailure "yielded value is not a function") pure (interpretedFunction val)
+        src <- maybe (assertFailure "function has no retained source") pure (functionSource fn)
+        assertEqual (label <> " records NonRecursive") NonRecursive (functionSourceSelfRecursion src)
+
+  let otherDecl = declaration "other" (EllipsisNatural 1)
+      aDecl = declaration "a" (EllipsisNatural 2)
+      bDecl = declaration "b" (EllipsisNatural 3)
+
+  -- 1. ?"other" (finite safe -> ClosedBlockFunctionSource)
+  let safeLiteral = DependentDeclaration (literalIdentifierExpression (SimpleIdentifierString "f"))
+        [DeclarationLet]
+        (FunctionApplication (FunctionTypeExpression AnyType AnyType)
+          (hostDoExpression [] (Lookup (AsciiStringLiteral "other"))))
+  (_, litBlock) <- expectClosedNonRec "Lookup ?\"other\"" [otherDecl, safeLiteral] (ref "f")
+  assertBool "finite safe Lookup retains captured other"
+    (any ((== literalIdentifierExpression (SimpleIdentifierString "other")) . dependentDeclarationHead)
+      (expressionBlockCapturedDeclarations litBlock))
+
+  -- 2. ?"item_$n" (n : Nat) against f (infinite safe -> NonRecursive)
+  let safePrefix = DependentDeclaration (literalIdentifierExpression (SimpleIdentifierString "f"))
+        [DeclarationLet]
+        (FunctionApplication
+          (FunctionTypeExpression
+            (DependentArgument (literalIdentifierExpression (SimpleIdentifierString "n")) (Just NaturalType))
+            AnyType)
+          (hostDoExpression [] (Lookup (StringTemplate
+            ( StringTemplateInterpolation (AsciiStringLiteral "item_") :|
+              [StringTemplateInterpolation (ref "n")] )))))
+  expectAnyNonRec "Lookup ?\"item_$n\" against f" [safePrefix] (ref "f")
+
+  -- 3. ?k with k : ("a" | "b") (finite safe -> ClosedBlockFunctionSource)
+  let safeUnion = DependentDeclaration (literalIdentifierExpression (SimpleIdentifierString "f"))
+        [DeclarationLet]
+        (FunctionApplication
+          (FunctionTypeExpression
+            (DependentArgument (literalIdentifierExpression (SimpleIdentifierString "k"))
+              (Just (EitherType (AsciiStringLiteral "a") (AsciiStringLiteral "b"))))
+            AnyType)
+          (hostDoExpression [] (Lookup (ref "k"))))
+  (_, unionBlock) <- expectClosedNonRec "Lookup ?k with k : (\"a\" | \"b\")" [aDecl, bDecl, safeUnion] (ref "f")
+  assertEqual "finite safe union Lookup closes over both a and b"
+    2 (length (expressionBlockCapturedDeclarations unionBlock))
+
+  -- 4. Federation-disjoint operands: let "op %range_0_4" with Lookup ("op " <> n) where n : range_8_12
+  let fedDisjoint = DependentDeclaration
+        (IdentifierExpressionBody (StringTemplate
+          ( StringTemplateInterpolation (AsciiStringLiteral "op ") :|
+            [StringTemplateInterpolation (ref "range_0_4")] )))
+        [DeclarationRule, DeclarationLet]
+        (OptionalType (FunctionApplication
+          (FunctionTypeExpression
+            (DependentArgument (literalIdentifierExpression (SimpleIdentifierString "n")) (Just (ref "range_8_12")))
+            AnyType)
+          (hostDoExpression [] (Lookup (StringTemplate
+            ( StringTemplateInterpolation (AsciiStringLiteral "op ") :|
+              [StringTemplateInterpolation (ref "n")] ))))))
+  fedWrapped <- either (fail . show) pure
+    (executeExpressionInScope baseScope (hostDoExpression [fedDisjoint] (ref "op 1")))
+  fedFnVal <- maybe (assertFailure "expected optional function from fedDisjoint") pure
+    (optionalUnderlying fedWrapped)
+  fedFn <- maybe (assertFailure "fedDisjoint payload is not a function") pure (interpretedFunction fedFnVal)
+  fedSrc <- maybe (assertFailure "fedDisjoint function has no source") pure (functionSource fedFn)
+  assertEqual "federation-disjoint Lookup records NonRecursive"
+    NonRecursive (functionSourceSelfRecursion fedSrc)
+
+  -- 5. Non-let declaration cannot reach selfOcc
+  let nonLetDecl = DependentDeclaration (literalIdentifierExpression (SimpleIdentifierString "f"))
+        []
+        (FunctionApplication (FunctionTypeExpression AnyType AnyType)
+          (hostDoExpression [] (Lookup (AsciiStringLiteral "f"))))
+  _ <- expectClosedNonRec "non-let declaration Lookup ?\"f\"" [nonLetDecl] (ref "f")
+
+  -- 6. Shadowed selfOcc
+  let shadowedDecl = DependentDeclaration (literalIdentifierExpression (SimpleIdentifierString "f"))
+        [DeclarationLet]
+        (FunctionApplication (FunctionTypeExpression AnyType AnyType)
+          (hostDoExpression [declaration "f" (EllipsisNatural 99)] (Lookup (AsciiStringLiteral "f"))))
+  _ <- expectClosedNonRec "shadowed selfOcc Lookup ?\"f\"" [shadowedDecl] (ref "f")
+
+  -- 7. Provably safe dynamic ScopedExpression provider
+  let safeModA = declaration "modA"
+        (FunctionApplication (FunctionTypeExpression AnyType AnyType)
+          (hostDoExpression [declaration "x" (EllipsisNatural 11)] (ref "this")))
+      safeModB = declaration "modB"
+        (FunctionApplication (FunctionTypeExpression AnyType AnyType)
+          (hostDoExpression [declaration "x" (EllipsisNatural 22)] (ref "this")))
+      safeDynamicProvider = DependentDeclaration (literalIdentifierExpression (SimpleIdentifierString "f"))
+        [DeclarationLet]
+        (FunctionApplication
+          (FunctionTypeExpression
+            (DependentArgument (literalIdentifierExpression (SimpleIdentifierString "flag")) (Just BooleanType))
+            AnyType)
+          (hostDoExpression []
+            (ScopedExpression (Conditional (ref "flag") (ref "modA") (ref "modB")) (ref "x"))))
+  expectAnyNonRec "provably safe dynamic ScopedExpression provider"
+    [safeModA, safeModB, safeDynamicProvider] (ref "f")
+
+  -- 8. Bounded local _this 0 / _it 0
+  let boundedContextual = DependentDeclaration (literalIdentifierExpression (SimpleIdentifierString "f"))
+        [DeclarationLet]
+        (FunctionApplication (FunctionTypeExpression AnyType AnyType)
+          (hostDoExpression [declaration "local" (EllipsisNatural 5)]
+            (AtlasMap
+              [ contextualAccessAt ContextualIt 0
+              , ScopedExpression (contextualAccessAt ContextualThis 0) (ref "local")
+              ])))
+  _ <- expectClosedNonRec "bounded local _this 0 and _it 0" [boundedContextual] (ref "f")
+  pure ()
+
+testUndecidableSelfRecursionDiagnosticsAndDominance :: Assertion
+testUndecidableSelfRecursionDiagnosticsAndDominance = do
+  baseScope <- withHostScope rootScope
+  let computeDecl = declaration "compute"
+        (FunctionApplication (FunctionTypeExpression AnyType AnyType)
+          (hostDoExpression [] (AsciiStringLiteral "f")))
+      pickDecl = declaration "pick"
+        (FunctionApplication (FunctionTypeExpression AnyType AnyType)
+          (hostDoExpression [] (AtlasMap [])))
+      expectUndecidable label decls target =
+        case executeExpressionInScope baseScope (hostDoExpression decls target) of
+          Left err@(FunctionEvaluationFailed (UndecidableSelfRecursion _)) -> do
+            let en = renderDatraError English (withoutSourceSpan err)
+                ro = renderDatraError Romanian (withoutSourceSpan err)
+            assertBool (label <> " English diagnostic non-empty") (not (null en))
+            assertBool (label <> " Romanian diagnostic non-empty") (not (null ro))
+            assertBool (label <> " English and Romanian diagnostics are distinct") (en /= ro)
+            assertBool (label <> " English diagnostic mentions self-recursion")
+              ("self-recursion" `isInfixOf` en)
+          other -> assertFailure
+            (label <> ": expected FunctionEvaluationFailed (UndecidableSelfRecursion _), got: "
+              <> either show (const "<InterpretedValue>") other)
+
+  -- 1. Opaque ?(compute x)
+  let opaqueLookup = DependentDeclaration (literalIdentifierExpression (SimpleIdentifierString "f"))
+        [DeclarationLet]
+        (FunctionApplication
+          (FunctionTypeExpression
+            (DependentArgument (literalIdentifierExpression (SimpleIdentifierString "x")) (Just AnyType))
+            AnyType)
+          (hostDoExpression [] (Lookup (FunctionApplication (ref "compute") (ref "x")))))
+  expectUndecidable "opaque ?(compute x)" [computeDecl, opaqueLookup] (ref "f")
+
+  -- 2. Compatible open images: op %Int vs ?"op $n" (n : Int)
+  let openOverlap = DependentDeclaration
+        (IdentifierExpressionBody (StringTemplate
+          ( StringTemplateInterpolation (AsciiStringLiteral "op ") :|
+            [StringTemplateInterpolation IntegerType] )))
+        [DeclarationLet]
+        (FunctionApplication
+          (FunctionTypeExpression
+            (DependentArgument (literalIdentifierExpression (SimpleIdentifierString "n")) (Just IntegerType))
+            AnyType)
+          (hostDoExpression [] (Lookup (StringTemplate
+            ( StringTemplateInterpolation (AsciiStringLiteral "op ") :|
+              [StringTemplateInterpolation (ref "n")] )))))
+  expectUndecidable "compatible open images op %Int vs ?\"op $n\"" [openOverlap] (ref "op 1")
+
+  -- 3. Lookup matching a non-stringifiable rule skeleton
+  let nonStringRuleHead = IdentifierExpressionBody (StringTemplate
+        ( StringTemplateInterpolation (AsciiStringLiteral "map ") :|
+          [StringTemplateInterpolation (AtlasMap [EllipsisNatural 1, EllipsisNatural 2])] ))
+      nonStringRule = DependentDeclaration
+        nonStringRuleHead
+        [DeclarationRule, DeclarationLet]
+        (FunctionApplication (FunctionTypeExpression AnyType AnyType)
+          (hostDoExpression [] (Lookup (AsciiStringLiteral "map 1"))))
+  expectUndecidable "Lookup matching non-stringifiable rule skeleton" [nonStringRule]
+    (DeclarationBranchApplication
+      (DeclarationBranchReference nonStringRuleHead 0 Nothing)
+      [AtlasMap [EllipsisNatural 1, EllipsisNatural 2]])
+
+  -- 4. Bare _this
+  let bareThis = DependentDeclaration (literalIdentifierExpression (SimpleIdentifierString "f"))
+        [DeclarationLet]
+        (FunctionApplication (FunctionTypeExpression AnyType AnyType)
+          (hostDoExpression [] (ref (contextualPrivateName ContextualThis))))
+  expectUndecidable "bare _this" [bareThis] (ref "f")
+
+  -- 5. Unbounded _this k
+  let unboundedThis = DependentDeclaration (literalIdentifierExpression (SimpleIdentifierString "f"))
+        [DeclarationLet]
+        (FunctionApplication
+          (FunctionTypeExpression
+            (DependentArgument (literalIdentifierExpression (SimpleIdentifierString "k")) (Just NaturalType))
+            AnyType)
+          (hostDoExpression [] (FunctionApplication (ref (contextualPrivateName ContextualThis)) (ref "k"))))
+  expectUndecidable "unbounded _this k" [unboundedThis] (ref "f")
+
+  -- 6. Unresolved dynamic ScopedExpression provider reaching a visible let self declaration
+  let dynamicProvider = DependentDeclaration (literalIdentifierExpression (SimpleIdentifierString "f"))
+        [DeclarationLet]
+        (FunctionApplication
+          (FunctionTypeExpression
+            (DependentArgument (literalIdentifierExpression (SimpleIdentifierString "x")) (Just AnyType))
+            AnyType)
+          (hostDoExpression [] (ScopedExpression (FunctionApplication (ref "pick") (ref "x")) (ref "f"))))
+  expectUndecidable "unresolved dynamic ScopedExpression provider" [pickDecl, dynamicProvider] (ref "f")
+
+  -- 7. Branch dominance: if another branch proves SelfRecursive, resolves to SelfRecursive
+  let provedDominates = DependentDeclaration (literalIdentifierExpression (SimpleIdentifierString "f"))
+        [DeclarationLet]
+        (FunctionApplication
+          (FunctionTypeExpression
+            (DependentArgument (literalIdentifierExpression (SimpleIdentifierString "x")) (Just AnyType))
+            AnyType)
+          (hostDoExpression []
+            (AtlasMap [ref "f", Lookup (FunctionApplication (ref "compute") (ref "x"))])))
+  val <- either (fail . show) pure
+    (executeExpressionInScope baseScope (hostDoExpression [computeDecl, provedDominates] (ref "f")))
+  fn <- maybe (assertFailure "yielded value is not a function") pure (interpretedFunction val)
+  src <- maybe (assertFailure "function has no retained source") pure (functionSource fn)
+  assertEqual "proved SelfRecursive branch dominates undecidable branch"
+    SelfRecursive (functionSourceSelfRecursion src)
+
+testLocalTemplateDeclsLazyPrefixAndCaptureDependency :: Assertion
+testLocalTemplateDeclsLazyPrefixAndCaptureDependency = do
+  scope <- withHostScope rootScope
+
+  -- 1. Local template block declarations are not captured externally
+  let localTemplateDecl = DependentDeclaration
+        (IdentifierExpressionBody (StringTemplate
+          ( StringTemplateInterpolation (AsciiStringLiteral "loc ") :|
+            [StringTemplateInterpolation NaturalType] )))
+        [] (ref "it")
+      outerFn = FunctionApplication (FunctionTypeExpression AnyType AnyType)
+        (hostDoExpression [localTemplateDecl] (ref "loc 3"))
+  (_, _, closedBlock) <- evaluatedFunctionSourceIn scope outerFn
+  assertEqual "local template block declaration is not captured externally"
+    [] (expressionBlockCapturedDeclarations closedBlock)
+
+  -- 2. lazyRecursivePrefix: unfolds only on proved self-recursion, works through
+  --    this and aliases inside named Fun declarations (including top-level Fun)
+  --    and multi-branch heads.
+  let nonRecFun = Fun (MapConcatenation (EllipsisNatural 1) (EllipsisNatural 2))
+      topLevelFun = Fun (MapConcatenation (EllipsisNatural 1) (ref "this"))
+      topLevelDirectThisFun = Fun (MapConcatenation (EllipsisNatural 1) (contextualAccessAt ContextualThis 0))
+      noDecl _ _ = Nothing
+  assertBool "non-recursive Fun does not unfold"
+    (case lazyRecursivePrefix noDecl scope nonRecFun of
+      Nothing -> True
+      Just _ -> False)
+  assertBool "top-level Fun using _this 0 unfolds"
+    (case lazyRecursivePrefix noDecl scope topLevelDirectThisFun of
+      Just _ -> True
+      Nothing -> False)
+  topElem <- either (fail . show) pure
+    (evaluateExpressionInScope scope (MapAccess topLevelFun (EllipsisNatural 4)))
+  assertEqual "top-level Fun using surface this unfolds productively at index 4"
+    (Just 1) (interpretedInteger topElem)
+
+  let aliasDecl = declaration "alias" (ref "this")
+      namedFunWithAlias = DependentDeclaration
+        (IdentifierExpressionBody (EitherType (AsciiStringLiteral "stream") (AsciiStringLiteral "alt")))
+        [DeclarationLet]
+        (Fun (MapConcatenation (EllipsisNatural 7) (ref "alias")))
+      multiAliasDecl = DependentDeclaration
+        (IdentifierExpressionBody (EitherType (AsciiStringLiteral "s1") (AsciiStringLiteral "s2")))
+        [DeclarationLet]
+        (MapConcatenation (EllipsisNatural 8) (ref "s2"))
+  frameScope <- either (fail . show) pure
+    (evaluateDeclarationScope rootEvaluationIdentity scope [] [aliasDecl, namedFunWithAlias, multiAliasDecl])
+  altElem <- either (fail . show) pure
+    (evaluateExpressionInScope frameScope (MapAccess (ref "alt") (EllipsisNatural 5)))
+  assertEqual "multi-branch named Fun unfolds through alias := this" (Just 7) (interpretedInteger altElem)
+  s1Elem <- either (fail . show) pure
+    (evaluateExpressionInScope frameScope (MapAccess (ref "s1") (EllipsisNatural 5)))
+  assertEqual "multi-branch let declaration unfolds through sibling branch s2" (Just 8) (interpretedInteger s1Elem)
+
+  -- 3. analyzeCaptureDependency
+  let captures = Set.singleton "x"
+      dep = analyzeCaptureDependency scope captures
+  assertEqual "provably disjoint Lookup is CaptureIndependent"
+    CaptureIndependent (dep (Lookup (AsciiStringLiteral "other")))
+  assertEqual "disjoint static template head (Datra.do) is CaptureIndependent"
+    CaptureIndependent (dep (hostDoExpression [] (EllipsisNatural 1)))
+  assertEqual "overlapping Lookup is UsesCaptures"
+    UsesCaptures (dep (Lookup (AsciiStringLiteral "x")))
+  assertEqual "contextualPrivateName ContextualIt is UsesCaptures"
+    UsesCaptures (dep (contextualAccessAt ContextualIt 0))
+  assertEqual "bare _it is UsesCaptures"
+    UsesCaptures (dep (ref (contextualPrivateName ContextualIt)))
+  assertEqual "opaque Lookup is CaptureDependencyUnknown"
+    CaptureDependencyUnknown (dep (Lookup (FunctionApplication (ref "compute") (ref "a"))))
+  assertEqual "dynamic _it k is CaptureDependencyUnknown"
+    CaptureDependencyUnknown (dep (FunctionApplication (ref (contextualPrivateName ContextualIt)) (ref "k")))
+  let ambientMatchingBranch = DeclarationBranchExpression
+        (DeclarationBranchReference (literalIdentifierExpression (SimpleIdentifierString "x")) 0 Nothing)
+      ambientDynamicBranch = DeclarationBranchExpression
+        (DeclarationBranchReference
+          (IdentifierExpressionBody (StringTemplate
+            (StringTemplateInterpolation AnyType :| [])))
+          0
+          Nothing)
+  assertEqual "matching ambient branch head is UsesCaptures"
+    UsesCaptures (dep ambientMatchingBranch)
+  assertEqual "dynamic ambient branch head is CaptureDependencyUnknown"
+    CaptureDependencyUnknown (dep ambientDynamicBranch)
+
+testPhase2CrossCuttingConstructs :: Assertion
+testPhase2CrossCuttingConstructs = do
+  r04 <- either (fail . show) pure (valuedNaturalRangeValue 0 4)
+  r0Up <- either (fail . show) pure (valuedNaturalRangeUpwardsValue 0)
+  scope <- withHostScope (extendDependentDeclarations
+    [ evaluatedDependentDeclaration "range_0_4" r04
+    , evaluatedDependentDeclaration "range_0_up" r0Up
+    ] rootScope)
+
+  -- Optional name (a? : T) vs optional value (T?), specification (~> / <~), and subfederation (of)
+  let optNameParam = DependentArgument
+        (IdentifierExpressionBody (OptionalType (AsciiStringLiteral "a")))
+        (Just (ref "range_0_4"))
+      optValParam = DependentArgument
+        (literalIdentifierExpression (SimpleIdentifierString "b"))
+        (Just (OptionalType (ref "range_0_4")))
+      fnDecl = DependentDeclaration (literalIdentifierExpression (SimpleIdentifierString "check"))
+        [DeclarationLet]
+        (FunctionApplication
+          (FunctionTypeExpression (ArgumentativeMap [optNameParam, optValParam]) AnyType)
+          (hostDoExpression []
+            (AtlasMap
+              [ MapSpecification (EllipsisNatural 2) (ref "range_0_4")
+              , ReverseMapSpecification (ref "range_0_up") (EllipsisNatural 3)
+              , MapSpecification (ref "b") (OptionalType (ref "range_0_4"))
+              , Lookup (AsciiStringLiteral "other_safe")
+              ])))
+      otherSafe = declaration "other_safe" (EllipsisNatural 4)
+  fnVal <- either (fail . show) pure
+    (executeExpressionInScope scope (hostDoExpression [otherSafe, fnDecl] (ref "check")))
+  (selfRec, _, closedBlock) <- requireClosedBlockFunctionSource fnVal
+  assertEqual "cross-cutting function with safe Lookup is NonRecursive" NonRecursive selfRec
+  assertBool "captures other_safe without capturing optional parameter names a or b"
+    (not (any ((== literalIdentifierExpression (SimpleIdentifierString "a")) . dependentDeclarationHead)
+      (expressionBlockCapturedDeclarations closedBlock))
+     && not (any ((== literalIdentifierExpression (SimpleIdentifierString "b")) . dependentDeclarationHead)
+      (expressionBlockCapturedDeclarations closedBlock)))
+  -- Subfederation check on optional name (a? : range_0_4) vs optional value (range_0_4?)
+  optNameSchemaVal <- either (fail . show) pure
+    (evaluateExpressionInScope scope optNameParam)
+  optValTypeVal <- either (fail . show) pure
+    (evaluateExpressionInScope scope (OptionalType (ref "range_0_4")))
+  bareTwo <- either (fail . show) pure (evaluateExpressionInScope scope (EllipsisNatural 2))
+  namedTwo <- either (fail . show) pure
+    (evaluateExpressionInScope scope
+      (DependentArgument (literalIdentifierExpression (SimpleIdentifierString "a"))
+        (Just (EllipsisNatural 2))))
+  nothingVal <- either (fail . show) pure (evaluateExpressionInScope scope NothingLiteral)
+  namedNothing <- either (fail . show) pure
+    (evaluateExpressionInScope scope
+      (DependentArgument (literalIdentifierExpression (SimpleIdentifierString "a"))
+        (Just NothingLiteral)))
+  reqNameSchemaVal <- either (fail . show) pure
+    (evaluateExpressionInScope scope
+      (DependentArgument (literalIdentifierExpression (SimpleIdentifierString "a"))
+        (Just (ref "range_0_4"))))
+  assertEqual "bare value satisfies optional-name schema (a? : range_0_4)"
+    (DecisionProved ()) (decideValueSubfederation bareTwo optNameSchemaVal)
+  assertEqual "named value satisfies optional-name schema (a? : range_0_4)"
+    (DecisionProved ()) (decideValueSubfederation namedTwo optNameSchemaVal)
+  assertEqual "Nothing satisfies optional value (range_0_4?)"
+    (DecisionProved ()) (decideValueSubfederation nothingVal optValTypeVal)
+  assertEqual "Nothing is refuted by non-optional range_0_4"
+    DecisionRefuted (decideValueSubfederation nothingVal r04)
+  assertEqual "named Nothing is refuted by required-name schema (a : range_0_4)"
+    DecisionRefuted (decideValueSubfederation namedNothing reqNameSchemaVal)
+  assertBool "Nothing ~> (range_0_4?) succeeds while Nothing ~> (a? : range_0_4) fails"
+    (either (const False) (const True)
+        (evaluateExpressionInScope scope (MapSpecification NothingLiteral (OptionalType (ref "range_0_4"))))
+      && either (const True) (const False)
+        (evaluateExpressionInScope scope (MapSpecification NothingLiteral optNameParam)))
+  -- Verify analyzeCaptureDependency on specification, reverse specification, and optional type
+  let dep = analyzeCaptureDependency scope (Set.singleton "x")
+  assertEqual "MapSpecification referencing x is UsesCaptures"
+    UsesCaptures (dep (MapSpecification (ref "x") (ref "range_0_4")))
+  assertEqual "ReverseMapSpecification independent of x is CaptureIndependent"
+    CaptureIndependent (dep (ReverseMapSpecification (ref "range_0_4") (EllipsisNatural 2)))
+  assertEqual "OptionalType referencing x is UsesCaptures"
+    UsesCaptures (dep (OptionalType (ref "x")))
 
 withHostScope :: Scope -> IO Scope
 withHostScope scope = do

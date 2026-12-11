@@ -13,6 +13,8 @@ module Evaluation.Scope
   , scopeLocalDeclarationMembers
   , resolveDeclarationBranchInGroup
   , resolveStaticDeclarationBranch
+  , StaticProviderStep (..)
+  , staticProviderStep
   , openedDeclarationProviderAt
   , scopedIdentifierBranches
   , scopedDependentDeclarationImplementation
@@ -47,6 +49,7 @@ module Evaluation.Scope
   ) where
 
 import DatraLanguage.AST
+import DatraLanguage.ContextualDeclaration (contextualAccessRole)
 import DatraLanguage.DependentDeclaration
   ( DependentDeclarationBranch
   , dependentDeclarationBranchHead
@@ -58,7 +61,11 @@ import DatraLanguage.IdentifierExpression (mapIdentifierExpression)
 import Data.List (find, genericDrop)
 import Data.Maybe (isNothing)
 import DatraTypes
-import DatraTypes.Contextual (emptyScopeContextualLevels)
+import DatraTypes.Contextual
+  ( ContextualLevel (..)
+  , contextualLevelsFor
+  , emptyScopeContextualLevels
+  )
 import DatraTypes.Scope
 import DatraTypes.Scope.Protection
 import Evaluation.Scope.Protection
@@ -166,7 +173,8 @@ resolveDeclarationBranchInGroup reference =
     . declarationGroupEntries
 
 -- | Resolve a declaration branch reference whose provider is statically
--- addressed (ambient lexical scope or an enclosing opened provider).
+-- addressed (ambient lexical scope, an enclosing opened provider, or a static
+-- path to an already-evaluated provider / zero-capture alias chain).
 resolveStaticDeclarationBranch
   :: DeclarationBranchReference Expression
   -> Scope
@@ -177,7 +185,76 @@ resolveStaticDeclarationBranch reference scope =
     Just (EnclosingProvider depth) ->
       openedDeclarationProviderAt depth scope
         >>= resolveDeclarationBranchInGroup reference . openedDeclarationProviderGroup
-    Just (CallerProvider _) -> Nothing
+    Just (CallerProvider providerExpr) ->
+      resolveEvaluatedStaticProvider providerExpr scope
+        >>= resolveDeclarationBranchInGroup reference
+
+-- | Lazy static inspection of a provider declaration without forcing
+-- unevaluated payloads.
+data StaticProviderStep
+  = StaticProviderValue InterpretedValue
+  | StaticProviderAlias DeclarationOccurrence Scope [String]
+  | StaticProviderUnresolved
+
+staticPathSegments :: Expression -> Maybe [String]
+staticPathSegments (SyntaxBoundary inner) = staticPathSegments inner
+staticPathSegments (IdentifierReference (SimpleIdentifierString name)) = Just [name]
+staticPathSegments (ScopedExpression left right) =
+  (<>) <$> staticPathSegments left <*> staticPathSegments right
+staticPathSegments _ = Nothing
+
+staticProviderStep :: ScopedDependentDeclaration -> StaticProviderStep
+staticProviderStep scoped =
+  case scopedDependentDeclarationEvaluatedImplementation scoped of
+    Just (InterpretedDependentDeclarationValue val) -> StaticProviderValue val
+    _
+      | Just decl <- scopedDependentDeclarationValue scoped
+      , scopedDeclarationHasNoCaptures scoped ->
+          let impl = dependentDeclarationImplementation decl
+              declScope = scopedDependentDeclarationScope scoped
+          in case contextualAccessRole impl of
+            Just (role, depth) ->
+              case genericDrop depth (contextualLevelsFor role (scopeContextualLevels declScope)) of
+                ContextualLevel (Right val) : _ -> StaticProviderValue val
+                _ -> StaticProviderUnresolved
+            Nothing -> case staticPathSegments impl of
+              Just aliasPath ->
+                StaticProviderAlias (scopedDeclarationOccurrence scoped) declScope aliasPath
+              Nothing -> StaticProviderUnresolved
+      | otherwise -> StaticProviderUnresolved
+
+resolveEvaluatedStaticProvider
+  :: Expression
+  -> Scope
+  -> Maybe DeclarationGroup
+resolveEvaluatedStaticProvider providerExpr initialScope =
+  staticPathSegments providerExpr >>= walk [] initialScope
+  where
+    walk _ _ [] = Nothing
+    walk seen currentScope (segment : rest) =
+      case firstLayerMatches segment currentScope of
+        [scoped] -> case staticProviderStep scoped of
+          StaticProviderValue val ->
+            descend seen currentScope val rest
+          StaticProviderAlias occ aliasScope aliasPath
+            | occ `notElem` seen ->
+                walk (occ : seen) aliasScope (aliasPath <> rest)
+          _ -> Nothing
+        _ -> Nothing
+
+    descend seen currentScope val rest = case dependentDeclarationsForValue val of
+      Right group
+        | null rest -> Just group
+        | otherwise ->
+            walk seen (extendImportedDependentDeclarations PreferentialImport group currentScope) rest
+      Left _ -> Nothing
+
+    firstLayerMatches segment currentScope =
+      case filter (not . null)
+             (map (dependentDeclarationCandidates segment)
+               (scopeDependentDeclarationLayers currentScope)) of
+        matches : _ -> matches
+        [] -> []
 
 matchesDeclarationBranch
   :: DeclarationBranchReference Expression -> ScopedDependentDeclarationBranch -> Bool

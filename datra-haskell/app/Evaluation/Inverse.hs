@@ -22,7 +22,7 @@ import Data.Map.Strict qualified as Map
 import Data.Set (Set)
 import Data.Set qualified as Set
 import DatraLanguage.AST
-  ( DeclarationBranchProvider (CallerProvider)
+  ( DeclarationBranchProvider (CallerProvider, EnclosingProvider)
   , DeclarationBranchReference (..)
   , DependentDeclaration (..)
   , Expression (..)
@@ -516,19 +516,18 @@ analyzeCaptureDependency scope captureNames = go 0 initialActive
               itDelta = fromIntegral (length (filter (== ContextualIt) (childScopeContextualRoles childScope)))
           in go (itDepth + itDelta) nextActive child
 
-    analyzeBranchHead itDepth active ref =
-      let providerDep = case declarationReferenceProvider ref of
-            Just (CallerProvider source) -> go itDepth active source
-            _ -> CaptureIndependent
-          targetDomain = activeNameDomain itDepth active
-          headDep = foldr combineCaptureDependency CaptureIndependent
-            [ case decideNameDomainOverlap (skeletonNameDomain (NonEmpty.toList parts)) targetDomain of
-                DecisionRefuted -> CaptureIndependent
-                DecisionProved _ -> UsesCaptures
-                DecisionUndecidable -> CaptureDependencyUnknown
-            | parts <- identifierExpressionBranches (declarationReferenceHead ref)
-            ]
-      in combineCaptureDependency providerDep headDep
+    analyzeBranchHead itDepth active ref = case declarationReferenceProvider ref of
+      Just (CallerProvider source) -> go itDepth active source
+      Just (EnclosingProvider _) -> CaptureIndependent
+      Nothing ->
+        let targetDomain = activeNameDomain itDepth active
+        in foldr combineCaptureDependency CaptureIndependent
+             [ case decideNameDomainOverlap (skeletonNameDomain (NonEmpty.toList parts)) targetDomain of
+                 DecisionRefuted -> CaptureIndependent
+                 DecisionProved _ -> UsesCaptures
+                 DecisionUndecidable -> CaptureDependencyUnknown
+             | parts <- identifierExpressionBranches (declarationReferenceHead ref)
+             ]
 
     analyzeFunctionType itDepth active domain codomain =
       let ((_, _, (_, finalActive)), dep) =

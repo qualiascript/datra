@@ -57,6 +57,8 @@ import Evaluation.Scope
   , openedDeclarationProviderAt
   , resolveDeclarationBranchInGroup
   , resolveStaticDeclarationBranch
+  , StaticProviderStep (..)
+  , staticProviderStep
   , scopeChildEvaluationIdentity
   , scopedDependentDeclarationBranchDeclaration
   , scopedDependentDeclarationBranchEvidence
@@ -96,25 +98,28 @@ scopeClosureResolver evaluate resolving seedDeclaration select scope = Resolver
       Left _ -> DependencyDeferred
 
     resolvePathTail (rootName :| tailNames) =
-      walkStaticTail scope (rootName : tailNames)
+      walkStaticTail [] scope (rootName : tailNames)
 
-    walkStaticTail _ [] = DependencyAbsent
-    walkStaticTail currentScope (segment : rest) =
+    walkStaticTail _ _ [] = DependencyAbsent
+    walkStaticTail seen currentScope (segment : rest) =
       case select currentScope segment of
         Left _ -> DependencyDeferred
         Right Nothing -> DependencyAbsent
         Right (Just scoped)
           | null rest ->
               maybe DependencyAbsent DependencyResolved (retain scoped)
-          | Just (InterpretedDependentDeclarationValue val) <-
-              scopedDependentDeclarationEvaluatedImplementation scoped ->
-              case dependentDeclarationsForValue val of
-                Left _ -> DependencyAbsent
-                Right group ->
-                  let opened = extendImportedDependentDeclarations
-                        PreferentialImport group currentScope
-                  in walkStaticTail opened rest
-          | otherwise -> DependencyDeferred
+          | otherwise -> case staticProviderStep scoped of
+              StaticProviderValue val ->
+                case dependentDeclarationsForValue val of
+                  Left _ -> DependencyAbsent
+                  Right group ->
+                    let opened = extendImportedDependentDeclarations
+                          PreferentialImport group currentScope
+                    in walkStaticTail seen opened rest
+              StaticProviderAlias occ aliasScope aliasPath
+                | occ `notElem` seen ->
+                    walkStaticTail (occ : seen) aliasScope (aliasPath <> rest)
+              _ -> DependencyDeferred
 
     resolveStaticBranchDep reference =
       case resolveStaticDeclarationBranch reference scope of
