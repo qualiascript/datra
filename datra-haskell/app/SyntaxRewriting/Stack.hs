@@ -1,34 +1,39 @@
 module SyntaxRewriting.Stack
-  ( RewriteStackOperations (..)
-  , runRewriteStack
+  ( runRewriteStack
   ) where
 
 import DatraLanguage.AST (Expression)
+import DatraLanguage.Diagnostics (SourceSpan)
+import DatraLanguage.Diagnostics.Application (SyntaxRewriteFailure)
 import DatraTypes.Scope (Scope)
+import Evaluation.Declaration (SyntaxEvaluator)
 import SyntaxRewriting.Stack.Machine (runStack)
 import SyntaxRewriting.Stack.Monad
-  ( RewriteStackOperations (..)
-  , StackEnv (..)
+  ( StackEnv (..)
   , StackMode (NormalMode)
-  , StackResult (..)
-  , StackResume (ResumeEval)
   , runStackM
   , throwExhausted
   )
 import SyntaxRewriting.Stack.Speculate (settleBlocked)
+import SyntaxRewriting.Stack.Types
+  ( StackResult (..)
+  , StackResume (ResumeEval)
+  )
 import SyntaxRewriting.Types (CandidateRejection, RewriteOutcome)
 
 -- | Run the rewrite stack over one expression in an initial scope.
 runRewriteStack
-  :: RewriteStackOperations failure
+  :: SyntaxEvaluator
+  -> Maybe SourceSpan
   -> Scope
   -> Expression
-  -> Either failure (RewriteOutcome, [CandidateRejection])
-runRewriteStack operations initialEnvironment source =
+  -> Either SyntaxRewriteFailure (RewriteOutcome, [CandidateRejection])
+runRewriteStack evaluate sourceSpan initialEnvironment source =
   fst <$> runStackM (drive (ResumeEval initialEnvironment source Nothing) []) env 1
   where
     env = StackEnv
-      { envOps = operations
+      { envEvaluator = evaluate
+      , envSourceSpan = sourceSpan
       , envInitial = initialEnvironment
       , envMode = NormalMode
       }

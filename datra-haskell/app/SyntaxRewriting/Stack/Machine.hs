@@ -5,6 +5,7 @@ module SyntaxRewriting.Stack.Machine
 import Data.List (find)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
+import Data.Maybe (fromMaybe)
 import DatraLanguage.AST
   ( Expression (..)
   , SimpleIdentifierString (..)
@@ -13,6 +14,7 @@ import DatraLanguage.AST
 import DatraLanguage.Application
   ( FallbackDecomposition (..)
   , MatchContinuation (..)
+  , decomposeUnresolvedFallback
   , unresolvedApplicationFrom
   )
 import DatraTypes (InterpretingError (UnknownIdentifier))
@@ -26,12 +28,30 @@ import Evaluation.Scope.Frame
   ( DeclarationPublication (..)
   , enterDependentDeclarationScope
   )
+import SyntaxRewriting.Admission
+  ( admitCandidateBlockCaptures
+  , blockedPublicationFor
+  , hasUnadmittedBlockCapture
+  )
 import SyntaxRewriting.Candidates
   ( CandidateM (..)
   , CandidateState (..)
   , CandidateStep (..)
+  , candidatesFor
+  , enumerateDeclarationStructuralCandidates
+  , enumerateOperandStructuralCandidates
   , evaluateCandidateCaptures
   , initialCandidateState
+  )
+import SyntaxRewriting.Diagnostics
+  ( candidateRejectionAt
+  , rejectQualifiedSource
+  )
+import SyntaxRewriting.Observe
+  ( candidateApplication
+  , decideCandidate
+  , finalizeOrdinary
+  , openFinalizedScopedSource
   )
 import SyntaxRewriting.Stack.Container
   ( containerChildrenWithRules
@@ -48,6 +68,22 @@ import SyntaxRewriting.Stack.Container
   , tieContainerSlots
   )
 import SyntaxRewriting.Stack.Monad
+  ( StackM
+  , StackMode (..)
+  , askEvaluator
+  , askMode
+  , askSourceSpan
+  , freshOccurrence
+  , liftEither
+  , namedBindingsFor
+  , observeCandidateReturn
+  , throwExhausted
+  )
+import SyntaxRewriting.Stack.Suspend
+  ( subtreeMatchesWake
+  , tryWakeSubtree
+  )
+import SyntaxRewriting.Stack.Types
   ( ApplyArgMode (..)
   , BlockedCaptureTarget (..)
   , ContainerFrame (..)
@@ -58,34 +94,24 @@ import SyntaxRewriting.Stack.Monad
   , HeldCandidate (..)
   , HeldCandidateStage (..)
   , HeldPhrase (..)
+  , HoldPhrasePolicy (..)
   , ParentFrame (..)
-  , RewriteStackOperations (..)
   , RewriteTree (..)
+  , SequenceEntryGrouping (..)
   , SequenceKind (..)
   , SingleChildFrame (..)
   , SlotCursor (..)
-  , StackM
-  , StackMode (..)
+  , SlotDeferredCandidate (..)
   , StackResult (..)
   , StackResume (..)
   , SuspendedLeafKind (..)
   , SuspendedNode (..)
-  , askMode
-  , askOps
-  , blockedPublicationFor
+  , WakeScanScope (..)
+  , WakeVisibility (..)
   , containerPublishes
-  , freshOccurrence
   , heldCandidateChildRejections
-  , liftEither
-  , namedBindingsFor
-  , observeCandidateReturn
   , slotCanPublish
-  , throwExhausted
   , treeIsSuspended
-  )
-import SyntaxRewriting.Stack.Suspend
-  ( subtreeMatchesWake
-  , tryWakeSubtree
   )
 import SyntaxRewriting.Types
   ( CandidateDecision (..)
@@ -100,14 +126,13 @@ import SyntaxRewriting.Types
   , SelectedCandidate (..)
   , SemanticObservation (..)
   , StructuralCandidate (..)
-  , SyntaxObservationRequest (..)
   , candidateContinuationScope
   , downgradeOutcomeSelection
   , extendNamedBindings
   , outcomePublishedDeclarations
   )
 
-runStack :: StackResume -> [ParentFrame] -> StackM failure StackResult
+runStack :: StackResume -> [ParentFrame] -> StackM StackResult
 runStack resume frames = case resume of
   ResumeEval env expr maybeOcc ->
     evalExpr env expr maybeOcc frames
@@ -117,30 +142,28 @@ runStack resume frames = case resume of
     captureCandidate env expr maybeOcc search storedStep frames
   ResumeDecide env expr maybeOcc search selected captureRejections ->
     decidePreparedCandidate env expr maybeOcc search selected captureRejections frames
-  ResumeCommit env expr maybeOcc search selected ->
+  ResumeDeferredCommit env expr maybeOcc search selected ->
     commitAcceptedCandidate env expr maybeOcc search selected frames
   ResumeRejectHeld env expr maybeOcc held ->
     rejectHeldCandidate env expr maybeOcc held frames
   ResumeFallbackPhrase env expr maybeOcc rejections ->
-    continueAfterCandidates False env expr maybeOcc rejections frames
+    continueAfterCandidates DisallowHoldPhrase env expr maybeOcc rejections frames
 
 evalExpr
   :: Scope
   -> Expression
   -> Maybe DeclarationOccurrence
   -> [ParentFrame]
-  -> StackM failure StackResult
-evalExpr env expr maybeOcc frames = do
-  ops <- askOps
-  case expr of
-    ProviderQualifiedExpression provider body ->
-      let frame = ProviderFrame env (qualifiedBody body) maybeOcc
-      in evalExpr env provider Nothing (FrameSingle frame : frames)
-    _ -> case stackEnumerateCandidates ops env expr of
-      [] -> continueAfterCandidates True env expr maybeOcc [] frames
-      candidates ->
-        let search = CandidateSearch RewritePhrase candidates []
-        in captureCandidate env expr maybeOcc search Nothing frames
+  -> StackM StackResult
+evalExpr env expr maybeOcc frames = case expr of
+  ProviderQualifiedExpression provider body ->
+    let frame = ProviderFrame env (qualifiedBody body) maybeOcc
+    in evalExpr env provider Nothing (FrameSingle frame : frames)
+  _ -> case candidatesFor enumerateDeclarationStructuralCandidates env expr of
+    [] -> continueAfterCandidates AllowHoldPhrase env expr maybeOcc [] frames
+    candidates ->
+      let search = CandidateSearch RewritePhrase candidates []
+      in captureCandidate env expr maybeOcc search Nothing frames
   where
     qualifiedBody (SyntaxBoundary inner) = inner
     qualifiedBody inner = inner
@@ -152,30 +175,24 @@ captureCandidate
   -> CandidateSearch
   -> Maybe (CandidateStep [CompletedCandidateCapture])
   -> [ParentFrame]
-  -> StackM failure StackResult
+  -> StackM StackResult
 captureCandidate env expr maybeOcc search storedStep frames = do
-  ops <- askOps
+  eval <- askEvaluator
   case candidateSearchRemaining search of
     [] -> case candidateSearchPurpose search of
       RewritePhrase ->
-        continueAfterCandidates True env expr maybeOcc
+        continueAfterCandidates AllowHoldPhrase env expr maybeOcc
           (candidateSearchRejections search) frames
       SelectOperand ->
         returnOperandRefuted frames
       RewriteQualifiedPhrase provider ->
-        liftEither (Left (stackRejectQualifiedSource ops provider (candidateSearchRejections search)))
+        liftEither (Left (rejectQualifiedSource provider (candidateSearchRejections search)))
     candidate : _ ->
       let step = case storedStep of
             Just existing -> existing
             Nothing ->
               runCandidateM
-                (evaluateCandidateCaptures
-                  (stackForwardsCapturePublications ops)
-                  (stackPrepareCapture ops)
-                  (\scope kind -> stackExpectedHole ops scope candidate kind)
-                  (\scope actualExpr -> stackObserve ops scope (ObserveExpression actualExpr))
-                  (stackBindingsFromObservation ops)
-                  candidate)
+                (evaluateCandidateCaptures eval candidate)
                 (initialCandidateState env)
       in case step of
         CandidateNeedChild childSource k cstate ->
@@ -184,7 +201,7 @@ captureCandidate env expr maybeOcc search storedStep frames = do
           in evalExpr childEnv childSource Nothing (parent : frames)
         CandidateNeedTerminal terminalSource k cstate -> do
           let progressedEnv = candidateContinuationScope (csContinuation cstate)
-          rawTerminal <- liftEither (stackFinalizeOrdinary ops (finalizeOrdinaryShape terminalSource))
+          rawTerminal <- liftEither (finalizeOrdinary (finalizeOrdinaryShape terminalSource))
           termOcc <- freshOccurrence
           (terminalOutcome, _) <- finalizeNodeEffects progressedEnv terminalSource termOcc rawTerminal []
           let nextStep = runCandidateM (k terminalOutcome) cstate
@@ -202,12 +219,11 @@ captureCandidate env expr maybeOcc search storedStep frames = do
               selected = SelectedCandidate
                 { selectedStructuralCandidate = candidate
                 , selectedCaptures = completedCaptures
-                , selectedExpression = stackCandidateApplication ops
+                , selectedExpression = candidateApplication
                     (candidateSearchPurpose search) candidate completedCaptures
                 , selectedReturnObservation = SemanticNotRequested
                 , selectedContinuation = completedContinuation
                 }
-          liftEither (stackAdmitCandidate ops (candidateContinuationScope completedContinuation) selected)
           observedSelected <- observeCandidateReturn selected
           decidePreparedCandidate env expr maybeOcc search observedSelected captureRejections frames
 
@@ -219,25 +235,38 @@ decidePreparedCandidate
   -> SelectedCandidate
   -> [CandidateRejection]
   -> [ParentFrame]
-  -> StackM failure StackResult
-decidePreparedCandidate env expr maybeOcc search selected captureRejections frames = do
-  ops <- askOps
-  case stackDecideCandidate ops selected of
-    CandidateAccepted ->
-      commitAcceptedCandidate env expr maybeOcc search selected frames
-    CandidateHeld missingList fallback -> case NonEmpty.nonEmpty missingList of
-      Nothing ->
-        rejectCandidateAttempt env expr maybeOcc search
-          (fallback { candidateRejectionBlockedPublication = blockedPublicationFor selected })
-          captureRejections frames
-      Just blockers ->
-        let held = HeldCandidate search (HoldingPreparedCandidate selected captureRejections) blockers fallback
-            leaf = SuspendedLeaf env expr maybeOcc (LeafHeldCandidate held)
-        in returnTree (SuspendedTree leaf) frames
+  -> StackM StackResult
+decidePreparedCandidate env expr maybeOcc search selected captureRejections frames =
+  case decideCandidate selected of
+    CandidateAccepted -> do
+      mode <- askMode
+      case mode of
+        NormalMode -> do
+          eval <- askEvaluator
+          liftEither (admitCandidateBlockCaptures eval (candidateContinuationScope (selectedContinuation selected)) selected)
+          commitAcceptedCandidate env expr maybeOcc search selected frames
+        SpeculateContainerMode ->
+          let nextFrames = if hasUnadmittedBlockCapture selected
+                then recordSpeculatedBlockCapture selected frames
+                else frames
+          in commitAcceptedCandidate env expr maybeOcc search selected nextFrames
+    CandidateHeld blockers fallback ->
+      let held = HeldCandidate search (HoldingPreparedCandidate selected captureRejections) blockers fallback
+          leaf = SuspendedLeaf env expr maybeOcc (LeafHeldCandidate held)
+      in returnTree (SuspendedTree leaf) frames
     CandidateRefuted details ->
       rejectCandidateAttempt env expr maybeOcc search
         (details { candidateRejectionBlockedPublication = blockedPublicationFor selected })
         captureRejections frames
+
+recordSpeculatedBlockCapture :: SelectedCandidate -> [ParentFrame] -> [ParentFrame]
+recordSpeculatedBlockCapture selected frames = case reverse frames of
+  FrameContainer specCF : revInner ->
+    let innerFrames = reverse revInner
+        deferred = SlotDeferredCandidate innerFrames selected
+        updatedSpecCF = specCF { cfCurrentDeferred = cfCurrentDeferred specCF <> [deferred] }
+    in innerFrames <> [FrameContainer updatedSpecCF]
+  _ -> frames
 
 commitAcceptedCandidate
   :: Scope
@@ -246,10 +275,9 @@ commitAcceptedCandidate
   -> CandidateSearch
   -> SelectedCandidate
   -> [ParentFrame]
-  -> StackM failure StackResult
+  -> StackM StackResult
 commitAcceptedCandidate env expr maybeOcc search selected frames = do
-  ops <- askOps
-  rawPrefix <- liftEither (stackFinalizeOrdinary ops (selectedExpression selected))
+  rawPrefix <- liftEither (finalizeOrdinary (selectedExpression selected))
   let candidateEnv = candidateContinuationScope (selectedContinuation selected)
       prefix = rawPrefix { outcomeSelection = ExactSelection selected }
       rejections = candidateSearchRejections search
@@ -266,6 +294,26 @@ commitAcceptedCandidate env expr maybeOcc search selected frames = do
       MatchSequence before after ->
         commitMatchSequence env candidateEnv expr maybeOcc rejections selected prefix before after frames
 
+trySpliceIntoSequenceContainer
+  :: [CandidateRejection]
+  -> Maybe ContainerSlotKind
+  -> [Expression]
+  -> [ParentFrame]
+  -> Maybe (ContainerFrame, [ParentFrame])
+trySpliceIntoSequenceContainer rejections maybeCurrentKind extraTodo frames = case frames of
+  FrameContainer cf : outerFrames
+    | SequenceContainer {} <- cfKind cf
+    , SequenceSlot UngroupedEntry <- cfCurrentKind cf ->
+        Just
+          ( cf
+              { cfRejections = cfRejections cf <> rejections
+              , cfCurrentKind = fromMaybe (cfCurrentKind cf) maybeCurrentKind
+              , cfRightTodo = map sequenceTodo extraTodo <> cfRightTodo cf
+              }
+          , outerFrames
+          )
+  _ -> Nothing
+
 commitMatchSequence
   :: Scope
   -> Scope
@@ -277,19 +325,16 @@ commitMatchSequence
   -> [Expression]
   -> Expression
   -> [ParentFrame]
-  -> StackM failure StackResult
+  -> StackM StackResult
 commitMatchSequence preEnv candidateEnv expr maybeOcc rejections selected prefix before after frames =
-  case frames of
-    FrameContainer cf : outerFrames
-      | SequenceContainer {} <- cfKind cf
-      , SequenceSlot False <- cfCurrentKind cf ->
-          let spliced = FrameContainer cf
-                { cfRightTodo = sequenceTodo after : cfRightTodo cf } : outerFrames
-          in case before of
-            [] -> finishLeaf candidateEnv expr maybeOcc prefix rejections spliced
-            _ -> continueApplication candidateEnv expr maybeOcc rejections prefix before
-                  (FrameSingle (CandidateEnvFrame preEnv (selectedContinuation selected)) : spliced)
-    _ -> do
+  case trySpliceIntoSequenceContainer rejections Nothing [after] frames of
+    Just (splicedCF, outerFrames) ->
+      let spliced = FrameContainer splicedCF : outerFrames
+      in case before of
+        [] -> finishLeaf candidateEnv expr maybeOcc prefix [] spliced
+        _ -> continueApplication candidateEnv expr maybeOcc [] prefix before
+              (FrameSingle (CandidateEnvFrame preEnv (selectedContinuation selected)) : spliced)
+    Nothing -> do
       slot0Occ <- freshOccurrence
       let seqFrame = ContainerFrame
             { cfKind = SequenceContainer SeqMapSequence PrefixSelection
@@ -297,7 +342,7 @@ commitMatchSequence preEnv candidateEnv expr maybeOcc rejections selected prefix
             , cfOccurrence = maybeOcc
             , cfRejections = rejections
             , cfLeftRev = []
-            , cfCurrentKind = SequenceSlot False
+            , cfCurrentKind = SequenceSlot UngroupedEntry
             , cfCurrentScope = preEnv
             , cfCurrentDeferred = []
             , cfRightVisited = []
@@ -318,10 +363,10 @@ rejectCandidateAttempt
   -> CandidateRejectionDetails
   -> [CandidateRejection]
   -> [ParentFrame]
-  -> StackM failure StackResult
+  -> StackM StackResult
 rejectCandidateAttempt env expr maybeOcc search details childRejections frames = do
-  ops <- askOps
-  let rejection = stackCandidateRejection ops details childRejections
+  sourceSpan <- askSourceSpan
+  let rejection = candidateRejectionAt sourceSpan details childRejections
       advancedSearch = search
         { candidateSearchRemaining = drop 1 (candidateSearchRemaining search)
         , candidateSearchRejections = candidateSearchRejections search <> [rejection]
@@ -334,7 +379,7 @@ rejectHeldCandidate
   -> Maybe DeclarationOccurrence
   -> HeldCandidate
   -> [ParentFrame]
-  -> StackM failure StackResult
+  -> StackM StackResult
 rejectHeldCandidate env expr maybeOcc held frames =
   let fallback = heldCandidateFallback held
       details = fallback
@@ -352,20 +397,19 @@ rejectHeldCandidate env expr maybeOcc held frames =
 -- ---------------------------------------------------------------------------
 
 continueAfterCandidates
-  :: Bool
+  :: HoldPhrasePolicy
   -> Scope
   -> Expression
   -> Maybe DeclarationOccurrence
   -> [CandidateRejection]
   -> [ParentFrame]
-  -> StackM failure StackResult
-continueAfterCandidates allowHoldPhrase env expr maybeOcc rejections frames = do
-  ops <- askOps
-  case stackDecomposeFallback ops expr of
+  -> StackM StackResult
+continueAfterCandidates holdPolicy env expr maybeOcc rejections frames =
+  case decomposeUnresolvedFallback expr of
     FallbackSequence before after ->
-      enterLineSplit env maybeOcc before after frames
+      enterLineSplit env maybeOcc rejections before after frames
     FallbackApply function remaining
-      | allowHoldPhrase
+      | AllowHoldPhrase <- holdPolicy
       , any (isUnresolvedPhraseToken env) (function : remaining)
       , hasUnvisitedFrameSlot frames ->
           let leaf = SuspendedLeaf env expr maybeOcc (LeafHeldPhrase (HeldPhrase rejections))
@@ -379,20 +423,17 @@ continueAfterCandidates allowHoldPhrase env expr maybeOcc rejections frames = do
 enterLineSplit
   :: Scope
   -> Maybe DeclarationOccurrence
+  -> [CandidateRejection]
   -> Expression
   -> Expression
   -> [ParentFrame]
-  -> StackM failure StackResult
-enterLineSplit env maybeOcc before after frames =
-  case frames of
-    FrameContainer cf : outerFrames
-      | SequenceContainer {} <- cfKind cf
-      , SequenceSlot False <- cfCurrentKind cf ->
-          let spliced = FrameContainer cf
-                { cfRightTodo = sequenceTodo after : cfRightTodo cf } : outerFrames
-          in evalExpr env before maybeOcc spliced
-    _ ->
-      enterSequence SeqMapSequence env maybeOcc NoSelection [] [before, after] frames
+  -> StackM StackResult
+enterLineSplit env maybeOcc rejections before after frames =
+  case trySpliceIntoSequenceContainer rejections Nothing [after] frames of
+    Just (splicedCF, outerFrames) ->
+      evalExpr env before maybeOcc (FrameContainer splicedCF : outerFrames)
+    Nothing ->
+      enterSequence SeqMapSequence env maybeOcc NoSelection rejections [before, after] frames
 
 continueApplication
   :: Scope
@@ -402,16 +443,15 @@ continueApplication
   -> RewriteOutcome
   -> [Expression]
   -> [ParentFrame]
-  -> StackM failure StackResult
+  -> StackM StackResult
 continueApplication env origExpr maybeOcc rejections fnOutcome remaining frames =
   case remaining of
     [] -> finishLeaf env origExpr maybeOcc fnOutcome rejections frames
     argument : later -> do
-      ops <- askOps
       bindings <- namedBindingsFor env fnOutcome
       let argEnv = extendNamedBindings bindings env
           suffix = unresolvedApplicationFrom remaining
-      case stackEnumerateOperandCandidates ops argEnv suffix of
+      case candidatesFor enumerateOperandStructuralCandidates argEnv suffix of
         [] ->
           let frame = ApplyArgFrame env origExpr maybeOcc rejections fnOutcome RewritePlainArg later
           in evalExpr argEnv argument Nothing (FrameSingle frame : frames)
@@ -421,7 +461,7 @@ continueApplication env origExpr maybeOcc rejections fnOutcome remaining frames 
               search = CandidateSearch SelectOperand candidates []
           in captureCandidate argEnv suffix Nothing search Nothing (FrameSingle frame : frames)
 
-returnOperandRefuted :: [ParentFrame] -> StackM failure StackResult
+returnOperandRefuted :: [ParentFrame] -> StackM StackResult
 returnOperandRefuted
     (FrameSingle (ApplyArgFrame env origExpr maybeOcc rejections fnOutcome (TryOperandCandidate plainArg) later) : rest) = do
   bindings <- namedBindingsFor env fnOutcome
@@ -458,7 +498,7 @@ enterChildren
   -> Maybe DeclarationOccurrence
   -> [CandidateRejection]
   -> [ParentFrame]
-  -> StackM failure StackResult
+  -> StackM StackResult
 enterChildren env expr maybeOcc rejections frames =
   case expr of
     AtlasMap entries ->
@@ -471,8 +511,7 @@ enterChildren env expr maybeOcc rejections frames =
       in evalExpr env sourceExpr Nothing (FrameSingle frame : frames)
     _ -> case containerChildrenWithRules env expr of
       [] -> do
-        ops <- askOps
-        raw <- liftEither (stackFinalizeOrdinary ops (finalizeOrdinaryShape expr))
+        raw <- liftEither (finalizeOrdinary (finalizeOrdinaryShape expr))
         finishLeaf env expr maybeOcc raw rejections frames
       children ->
         enterContainer (PlainContainer expr) env maybeOcc rejections
@@ -486,22 +525,17 @@ enterUngroupedSequence
   -> [CandidateRejection]
   -> [Expression]
   -> [ParentFrame]
-  -> StackM failure StackResult
+  -> StackM StackResult
 enterUngroupedSequence kind env maybeOcc rejections entries frames =
-  case frames of
-    FrameContainer cf : outerFrames
-      | SequenceContainer {} <- cfKind cf
-      , SequenceSlot False <- cfCurrentKind cf ->
-          case entries of
-            [] ->
-              processContainerWakes cf outerFrames
-            firstEntry : restEntries ->
-              let (firstKind, _) = sequenceTodo firstEntry
-                  spliced = FrameContainer cf
-                    { cfCurrentKind = firstKind
-                    , cfRightTodo = map sequenceTodo restEntries <> cfRightTodo cf
-                    } : outerFrames
-              in evalExpr env firstEntry maybeOcc spliced
+  case entries of
+    []
+      | Just (splicedCF, outerFrames) <- trySpliceIntoSequenceContainer rejections Nothing [] frames ->
+          processContainerWakes splicedCF outerFrames
+    firstEntry : restEntries
+      | let (firstKind, _) = sequenceTodo firstEntry
+      , Just (splicedCF, outerFrames) <-
+          trySpliceIntoSequenceContainer rejections (Just firstKind) restEntries frames ->
+          evalExpr env firstEntry maybeOcc (FrameContainer splicedCF : outerFrames)
     _ -> enterSequence kind env maybeOcc NoSelection rejections entries frames
 
 enterSequence
@@ -512,15 +546,14 @@ enterSequence
   -> [CandidateRejection]
   -> [Expression]
   -> [ParentFrame]
-  -> StackM failure StackResult
+  -> StackM StackResult
 enterSequence kind env maybeOcc selection rejections entries frames =
   case entries of
     [] -> do
-      ops <- askOps
       let emptyExpr = case kind of
             SeqAtlasMap -> AtlasMap []
             SeqMapSequence -> MapSequence []
-      raw <- liftEither (stackFinalizeOrdinary ops emptyExpr)
+      raw <- liftEither (finalizeOrdinary emptyExpr)
       let outcome = raw { outcomeSelection = selection }
       returnTree (ReadyTree outcome rejections) frames
     _ ->
@@ -534,7 +567,7 @@ enterContainer
   -> [CandidateRejection]
   -> [(ContainerSlotKind, Expression)]
   -> [ParentFrame]
-  -> StackM failure StackResult
+  -> StackM StackResult
 enterContainer kind outerEnv maybeOcc rejections ((firstKind, firstExpr) : restTodo) frames = do
   slotOcc <- if slotCanPublish firstKind then Just <$> freshOccurrence else pure Nothing
   let firstScope = containerSlotScope outerEnv [] [] [] firstKind
@@ -565,13 +598,13 @@ finishLeaf
   -> RewriteOutcome
   -> [CandidateRejection]
   -> [ParentFrame]
-  -> StackM failure StackResult
+  -> StackM StackResult
 finishLeaf env origExpr maybeOcc outcome rejections frames = do
   occ <- maybe freshOccurrence pure maybeOcc
   (finalOutcome, finalRejections) <- finalizeNodeEffects env origExpr occ outcome rejections
   returnTree (ReadyTree finalOutcome finalRejections) frames
 
-returnTree :: RewriteTree -> [ParentFrame] -> StackM failure StackResult
+returnTree :: RewriteTree -> [ParentFrame] -> StackM StackResult
 returnTree (ReadyTree outcome rejections) [] = do
   mode <- askMode
   case mode of
@@ -594,21 +627,21 @@ returnToSingle
   :: SingleChildFrame
   -> RewriteTree
   -> [ParentFrame]
-  -> StackM failure StackResult
+  -> StackM StackResult
 returnToSingle single (SuspendedTree susp) restFrames =
   returnTree (SuspendedTree (SuspendedWrap single susp)) restFrames
 returnToSingle single (ReadyTree childOutcome childRejs) restFrames = do
-  ops <- askOps
+  eval <- askEvaluator
   case single of
     ProviderFrame env body maybeOcc -> do
       let providerExpr = outcomeExpression childOutcome
-      providerScope <- liftEither (stackOpenScopedSource ops env rootScope childOutcome)
-      let candidates = stackEnumerateCandidates ops providerScope body
+      providerScope <- liftEither (openFinalizedScopedSource eval env rootScope childOutcome)
+      let candidates = candidatesFor enumerateDeclarationStructuralCandidates providerScope body
           search = CandidateSearch (RewriteQualifiedPhrase providerExpr) candidates []
       captureCandidate env body maybeOcc search Nothing restFrames
 
     ScopedSourceFrame env body maybeOcc rejections bodyIdent -> do
-      opened <- liftEither (stackOpenScopedSource ops env env childOutcome)
+      opened <- liftEither (openFinalizedScopedSource eval env env childOutcome)
       let bodyEnv = enterDependentDeclarationScope bodyIdent opened
           nextFrame = ScopedBodyFrame env (outcomeExpression childOutcome)
             childOutcome maybeOcc rejections bodyIdent
@@ -616,7 +649,7 @@ returnToSingle single (ReadyTree childOutcome childRejs) restFrames = do
 
     ScopedBodyFrame env sourceExpr _ maybeOcc rejections _ -> do
       let expr = ScopedExpression sourceExpr (outcomeExpression childOutcome)
-      raw <- liftEither (stackFinalizeOrdinary ops expr)
+      raw <- liftEither (finalizeOrdinary expr)
       finishLeaf env expr maybeOcc raw rejections restFrames
 
     CaptureFrame env origExpr maybeOcc search k cstate ->
@@ -632,7 +665,7 @@ returnToSingle single (ReadyTree childOutcome childRejs) restFrames = do
         (childOutcome { outcomeSelection = NoSelection }) remaining restFrames
 
     ApplyArgFrame env origExpr maybeOcc rejections fnOutcome argMode later -> do
-      appliedRaw <- liftEither (stackFinalizeOrdinary ops
+      appliedRaw <- liftEither (finalizeOrdinary
         (FunctionApplication (outcomeExpression fnOutcome) (outcomeExpression childOutcome)))
       let applied = appliedRaw
             { outcomeSelection = downgradeOutcomeSelection (outcomeSelection fnOutcome) }
@@ -657,7 +690,7 @@ returnToContainer
   :: ContainerFrame
   -> RewriteTree
   -> [ParentFrame]
-  -> StackM failure StackResult
+  -> StackM StackResult
 returnToContainer cf tree restFrames = do
   bindings <- case tree of
     ReadyTree outcome _ -> namedBindingsFor (cfCurrentScope cf) outcome
@@ -666,8 +699,10 @@ returnToContainer cf tree restFrames = do
       newWakes = case tree of
         ReadyTree outcome _ | slotCanPublish (cfCurrentKind cf) ->
           [ LocalFrameWake (publicationOccurrence pub)
-              (dependentDeclarationIsLet (publicationDeclaration pub))
-              False
+              (if dependentDeclarationIsLet (publicationDeclaration pub)
+                then WakeWholeFrame
+                else WakeAfterPublisher)
+              ScanAllSlots
           | pub <- outcomePublishedDeclarations outcome
           ]
         _ -> []
@@ -677,34 +712,42 @@ returnToContainer cf tree restFrames = do
         }
   processContainerWakes updated restFrames
 
-processContainerWakes :: ContainerFrame -> [ParentFrame] -> StackM failure StackResult
+processContainerWakes :: ContainerFrame -> [ParentFrame] -> StackM StackResult
 processContainerWakes cf restFrames =
   case cfPendingWakes cf of
     [] ->
       let allLeftRev = reverse (cfRightVisited cf) <> cfLeftRev cf
           normalized = cf { cfLeftRev = allLeftRev, cfRightVisited = [] }
       in advanceContainer normalized restFrames
-    wake : remainingWakes -> do
+    wakes ->
       let (tied, leftCursors, rightCursors) =
             containerSlotCursorsSplit (cfKind cf) (cfScope cf) (cfLeftRev cf) (cfRightVisited cf)
-      woken <- case wake of
-        LocalFrameWake occ isLet rightOnly ->
-          case find ((== occ) . publicationOccurrence . fst) tied of
-            Nothing -> pure Nothing
-            Just (_, wakeScoped) ->
-              let (cursors, passedInit) = if rightOnly
-                    then (rightCursors, isLet || any (slotHasPublication occ) (cfLeftRev cf))
-                    else (leftCursors <> rightCursors, isLet)
-              in wakeInContainerSlice cf wakeScoped (Just occ) passedInit cursors
-                   (LocalFrameWake occ isLet True : remainingWakes)
-        InheritedOuterWake wakeScoped ->
-          wakeInContainerSlice cf wakeScoped Nothing True rightCursors
-            (InheritedOuterWake wakeScoped : remainingWakes)
-      case woken of
-        Just (resume, innerFrames) ->
-          runStack resume (innerFrames <> restFrames)
-        Nothing ->
-          processContainerWakes cf { cfPendingWakes = remainingWakes } restFrames
+          go [] =
+            let allLeftRev = reverse (cfRightVisited cf) <> cfLeftRev cf
+                normalized = cf { cfLeftRev = allLeftRev, cfRightVisited = [], cfPendingWakes = [] }
+            in advanceContainer normalized restFrames
+          go (wake : remainingWakes) = do
+            woken <- case wake of
+              LocalFrameWake occ visibility scanScope ->
+                case find ((== occ) . publicationOccurrence . fst) tied of
+                  Nothing -> pure Nothing
+                  Just (_, wakeScoped) ->
+                    let isWholeFrame = visibility == WakeWholeFrame
+                        (cursors, passedInit) = case scanScope of
+                          ScanRightSlots ->
+                            (rightCursors, isWholeFrame || any (slotHasPublication occ) (cfLeftRev cf))
+                          ScanAllSlots ->
+                            (leftCursors <> rightCursors, isWholeFrame)
+                    in wakeInContainerSlice cf wakeScoped (Just occ) passedInit cursors
+                         (LocalFrameWake occ visibility ScanRightSlots : remainingWakes)
+              InheritedOuterWake wakeScoped ->
+                wakeInContainerSlice cf wakeScoped Nothing True rightCursors
+                  (InheritedOuterWake wakeScoped : remainingWakes)
+            case woken of
+              Just (resume, innerFrames) ->
+                runStack resume (innerFrames <> restFrames)
+              Nothing -> go remainingWakes
+      in go wakes
 
 wakeInContainerSlice
   :: ContainerFrame
@@ -713,33 +756,33 @@ wakeInContainerSlice
   -> Bool
   -> [SlotCursor]
   -> [FrameWake]
-  -> StackM failure (Maybe (StackResume, [ParentFrame]))
-wakeInContainerSlice cf wakeScoped maybePubOcc passedInit cursors nextWakes = do
-  ops <- askOps
-  let singleDeclScope = singleDeclarationScope wakeScoped
-      go _ [] = pure Nothing
-      go passed (cursor : rest) =
-        let slot = cursorSlot cursor
-        in case slotTree slot of
-          ReadyTree {} ->
-            let passed' = passed || maybe False (`slotHasPublication` slot) maybePubOcc
-            in go passed' rest
-          SuspendedTree susp
-            | passed
-            , subtreeMatchesWake ops wakeScoped singleDeclScope susp -> do
-                woken <- tryWakeSubtree wakeScoped singleDeclScope (cursorScope cursor) susp
-                case woken of
-                  Just (resume, innerFrames) ->
-                    let resumedCF = (resumeContainerFrame
-                          (cfKind cf) (cfScope cf)
-                          (cfOccurrence cf) (cfRejections cf) cursor nextWakes)
-                          { cfRightTodo = cfRightTodo cf }
-                    in pure (Just (resume, innerFrames <> [FrameContainer resumedCF]))
-                  Nothing -> go passed rest
-            | otherwise -> go passed rest
+  -> StackM (Maybe (StackResume, [ParentFrame]))
+wakeInContainerSlice cf wakeScoped maybePubOcc passedInit cursors nextWakes =
   go passedInit cursors
+  where
+    singleDeclScope = singleDeclarationScope wakeScoped
+    go _ [] = pure Nothing
+    go passed (cursor : rest) =
+      let slot = cursorSlot cursor
+      in case slotTree slot of
+        ReadyTree {} ->
+          let passed' = passed || maybe False (`slotHasPublication` slot) maybePubOcc
+          in go passed' rest
+        SuspendedTree susp
+          | passed
+          , subtreeMatchesWake wakeScoped singleDeclScope susp -> do
+              woken <- tryWakeSubtree wakeScoped singleDeclScope (cursorScope cursor) susp
+              case woken of
+                Just (resume, innerFrames) ->
+                  let resumedCF = (resumeContainerFrame
+                        (cfKind cf) (cfScope cf)
+                        (cfOccurrence cf) (cfRejections cf) cursor nextWakes)
+                        { cfRightTodo = cfRightTodo cf }
+                  in pure (Just (resume, innerFrames <> [FrameContainer resumedCF]))
+                Nothing -> go passed rest
+          | otherwise -> go passed rest
 
-advanceContainer :: ContainerFrame -> [ParentFrame] -> StackM failure StackResult
+advanceContainer :: ContainerFrame -> [ParentFrame] -> StackM StackResult
 advanceContainer cf restFrames = do
   mode <- askMode
   let allSlots = reverse (cfLeftRev cf)
@@ -772,14 +815,13 @@ advanceContainer cf restFrames = do
             in returnTree (SuspendedTree susp) restFrames
           else finalizeContainer cf allSlots restFrames
 
-finalizeContainer :: ContainerFrame -> [ContainerSlot] -> [ParentFrame] -> StackM failure StackResult
+finalizeContainer :: ContainerFrame -> [ContainerSlot] -> [ParentFrame] -> StackM StackResult
 finalizeContainer cf allSlots restFrames = case cfKind cf of
   PlainContainer origExpr -> do
-    ops <- askOps
     let childExprs = [outcomeExpression outcome | ContainerSlot _ (ReadyTree outcome _) _ _ <- allSlots]
         rebuilt = rebuildRewriteChildren origExpr childExprs
         finalExpr = finalizeOrdinaryShape rebuilt
-    raw <- liftEither (stackFinalizeOrdinary ops finalExpr)
+    raw <- liftEither (finalizeOrdinary finalExpr)
     finishLeaf (cfScope cf) origExpr (cfOccurrence cf) raw (cfRejections cf) restFrames
   kind -> do
     readyTree <- finalizePublishingContainer kind (cfScope cf) (cfRejections cf) allSlots

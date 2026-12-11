@@ -1,8 +1,11 @@
 module SyntaxRewriting.Diagnostics
   ( candidateRejectionAt
   , reportCandidateRejections
+  , syntaxRejectionFailure
+  , rejectQualifiedSource
   ) where
 
+import DatraLanguage.AST (Expression)
 import DatraLanguage.Diagnostics
   ( DatraError (..)
   , SourceSpan
@@ -10,8 +13,14 @@ import DatraLanguage.Diagnostics
   , withoutSourceSpan
   )
 import DatraLanguage.Diagnostics.Application
-  ( CandidateRejectionReport (..) )
-import DatraTypes (canonicalValueText)
+  ( CandidateRejectionReport (..)
+  , SyntaxRewriteFailure (..)
+  )
+import DatraTypes
+  ( FunctionFailure (NoApplicableFunctionAlternative)
+  , InterpretingError (FunctionEvaluationFailed)
+  , canonicalValueText
+  )
 import DatraLanguage.DependentDeclaration
   ( dependentDeclarationBranchOrdinal )
 import Evaluation.Scope
@@ -21,6 +30,15 @@ import SyntaxRewriting.Types
   ( CandidateRejection (..)
   , CandidateRejectionDetails (..)
   )
+
+syntaxRejectionFailure :: [CandidateRejection] -> SyntaxRewriteFailure
+syntaxRejectionFailure =
+  RejectedSyntaxCandidates . reportCandidateRejections
+
+rejectQualifiedSource :: Expression -> [CandidateRejection] -> SyntaxRewriteFailure
+rejectQualifiedSource provider [] =
+  ScopedSourceOpenFailed provider (FunctionEvaluationFailed NoApplicableFunctionAlternative)
+rejectQualifiedSource _ rejections = syntaxRejectionFailure rejections
 
 candidateRejectionAt
   :: Maybe SourceSpan

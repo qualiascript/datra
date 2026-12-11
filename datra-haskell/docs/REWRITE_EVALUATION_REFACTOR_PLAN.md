@@ -331,7 +331,7 @@ Keep `Evaluation/Declaration/Branch.hs` (`prepareDependentDeclarationBranchWith`
 
 ## Phased Execution Checklist
 
-- [ ] **Phase 1 — Issue 2 (Speculation Rollback) & `SyntaxRewriting` Stack Refactor**
+- [x] **Phase 1 — Issue 2 (Speculation Rollback) & `SyntaxRewriting` Stack Refactor**
   - Replace `RewriteStackOperations` with `StackM`/`StackEnv`; split `SyntaxRewriting/Observe.hs`, `SyntaxRewriting/Admission.hs`, and `SyntaxRewriting/Stack/Types.hs` (exposing them in `datra-haskell.cabal`); move `forwardsCapturePublications` to `Capture.hs`, `syntaxRejectionFailure`/`rejectQualifiedSource` to `Diagnostics.hs`, `candidatesFor` to `Candidates.hs`, and `finalizeOrdinary` to `Observe.hs`.
   - Fix rollback boundary (both verified block-capture admission and `finalizePublishingContainer` outside `tryTransaction`), `SpeculateContainerMode` sibling block-capture recording on `last frames`, `verifyDeferredSlots` `ReadyTree` (`ExactSelection` only) & `slotBindings` refresh and partial-progress verification, commit-time `admitCandidateBlockCaptures`, `trySpliceIntoSequenceContainer` rejection preservation (including `enterLineSplit` non-splice and no duplicate rejections in `commitMatchSequence`), `src/DatraTypes/StringInterpolation/Exact.hs` shared `captureBoundaries`/`stripPrefix` + trailing-capture fix + short-circuit, `Frame.hs:stripLayer` `AdmittedDeclarations` preservation, `admitRewrittenDeclarations` tied declarations, and `processContainerWakes` deduplication.
   - Tighten semantic ADTs (`CandidateHeld NonEmpty`, `WakeVisibility`/`WakeScanScope`, `SequenceEntryGrouping`, `HoldPhrasePolicy`), unify `unzipSuspendedSubtree`/`trySpeculateSubtree` & `rebaseParentFrame`, and upgrade local monads (`MaybeT`/`StateT`/`Either`).

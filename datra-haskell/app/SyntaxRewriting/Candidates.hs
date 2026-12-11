@@ -1,5 +1,6 @@
 module SyntaxRewriting.Candidates
-  ( enumerateDeclarationStructuralCandidates
+  ( candidatesFor
+  , enumerateDeclarationStructuralCandidates
   , enumerateOperandStructuralCandidates
   , CandidateState (..)
   , initialCandidateState
@@ -12,11 +13,15 @@ module SyntaxRewriting.Candidates
   , refreshSelectedCandidate
   ) where
 
+import Control.Monad.Trans.Class (lift)
+import Control.Monad.Trans.State.Strict (StateT (..), get, put)
+import Data.Monoid (Any (..))
 import DatraLanguage.AST (Expression)
-import DatraTypes (InterpretedValue)
 import DatraTypes.Scope (Scope)
+import Evaluation.Declaration (SyntaxEvaluator)
 import Evaluation.Scope
   ( ScopedDependentDeclarationBranch
+  , scopeDependentDeclarationBranches
   , scopedDependentDeclarationBranchValue
   )
 import StringInterpolation
@@ -34,6 +39,13 @@ import StringInterpolation.Matching
   , declarativeMatchContinuation
   , enumerateDeclarativeMatcherSelections
   )
+import SyntaxRewriting.Capture (forwardsCapturePublications, prepareCapture)
+import SyntaxRewriting.Observe
+  ( bindingsFromObservation
+  , expectedHole
+  , observeOutcome
+  , observeSemantic
+  )
 import SyntaxRewriting.Types
   ( CandidateContinuation
   , CandidateRejection
@@ -44,11 +56,11 @@ import SyntaxRewriting.Types
   , CompletedCaptureObservation (..)
   , CompletedCaptureTarget (..)
   , MissingDeclaration
-  , OutcomeSelection (..)
   , RewriteOutcome (..)
   , SelectedCandidate (..)
   , SemanticObservation (..)
   , StructuralCandidate (..)
+  , SyntaxObservationRequest (..)
   , candidateContinuationScope
   , candidateRejectionDetails
   , completeCandidateContinuation
@@ -59,6 +71,14 @@ import SyntaxRewriting.Types
   , outcomePublishedDeclarations
   , rebaseCandidateContinuation
   )
+
+candidatesFor
+  :: ([ScopedDependentDeclarationBranch] -> Expression -> [StructuralCandidate])
+  -> Scope
+  -> Expression
+  -> [StructuralCandidate]
+candidatesFor enumerate environment =
+  enumerate (scopeDependentDeclarationBranches environment)
 
 -- | Rebasable state threaded through one candidate capture pass.
 -- Passed explicitly into every resumption so suspended continuations never
@@ -153,12 +173,10 @@ rejectCandidate :: [CandidateRejection] -> CandidateRejectionDetails -> Candidat
 rejectCandidate rejs details = CandidateM (\_ -> CandidateRejected rejs details)
 
 advanceCaptureContinuation
-  :: (Maybe InterpretedValue -> Bool)
-  -> (SemanticObservation -> [(String, InterpretedValue)])
-  -> CompletedCandidateCapture
+  :: CompletedCandidateCapture
   -> CandidateContinuation
   -> CandidateContinuation
-advanceCaptureContinuation forwardsCapturePublications bindingsFromObservation capture =
+advanceCaptureContinuation capture =
   completeCandidateContinuation blockPublications namedBindings
   where
     blockPublications
@@ -173,20 +191,10 @@ advanceCaptureContinuation forwardsCapturePublications bindingsFromObservation c
 -- 'CandidateM', suspending only on child rewrites, terminal finalizations, or
 -- forward-blocked capture targets.
 evaluateCandidateCaptures
-  :: (Maybe InterpretedValue -> Bool)
-  -> (Scope -> CaptureExtent -> DeclarativeCapture -> Maybe InterpretedValue -> Expression -> CapturePreparation)
-  -> (Scope -> DeclarativeCapture -> SemanticObservation)
-  -> (Scope -> Expression -> SemanticObservation)
-  -> (SemanticObservation -> [(String, InterpretedValue)])
+  :: SyntaxEvaluator
   -> StructuralCandidate
   -> CandidateM [CompletedCandidateCapture]
-evaluateCandidateCaptures
-    forwardsCapturePublications
-    prepareCapture
-    expectedHole
-    observeActual
-    bindingsFromObservation
-    candidate = do
+evaluateCandidateCaptures evaluate candidate = do
   mapM_ stepCapture (structuralCandidateCaptures candidate)
   reverse . csCompletedRev <$> getCandidateState
   where
@@ -196,14 +204,13 @@ evaluateCandidateCaptures
         WholeCaptureExtent -> (, []) <$> needTerminalCapture source
         OmittedCaptureExtent -> (, []) <$> needTerminalCapture source
       contScope <- candidateContinuationScope . csContinuation <$> getCandidateState
-      resolveCapture matched outcome childRejs (TargetObserved (expectedHole contScope kind))
+      resolveCapture matched outcome childRejs
+        (TargetObserved (expectedHole evaluate contScope candidate kind))
 
     resolveCapture matched@(MatchedCapture kind _ extent) outcome childRejs resolution = do
       st <- getCandidateState
       let contScope = candidateContinuationScope (csContinuation st)
-          actualForOutcome = case outcomeSelection outcome of
-            ExactSelection selected -> selectedReturnObservation selected
-            _ -> observeActual contScope (outcomeExpression outcome)
+          actualForOutcome = observeOutcome evaluate contScope outcome
           rejectWith reason expected causes =
             rejectCandidate
               (csRejections st <> childRejs)
@@ -247,8 +254,7 @@ evaluateCandidateCaptures
               , completedCaptureTarget = target
               , completedCaptureObservation = observation
               }
-            nextContinuation = advanceCaptureContinuation
-              forwardsCapturePublications bindingsFromObservation completed (csContinuation st)
+            nextContinuation = advanceCaptureContinuation completed (csContinuation st)
             nextSt = st
               { csContinuation = nextContinuation
               , csCompletedRev = completed : csCompletedRev st
@@ -278,29 +284,20 @@ data SelectedRefreshMode
 -- confirmed without altering the already-selected AST.
 refreshSelectedCandidate
   :: SelectedRefreshMode
-  -> (Maybe InterpretedValue -> Bool)
-  -> (Scope -> CaptureExtent -> DeclarativeCapture -> Maybe InterpretedValue -> Expression -> CapturePreparation)
-  -> (Scope -> DeclarativeCapture -> SemanticObservation)
-  -> (Scope -> Expression -> SemanticObservation)
-  -> (Scope -> SelectedCandidate -> SemanticObservation)
-  -> (SemanticObservation -> [(String, InterpretedValue)])
+  -> SyntaxEvaluator
   -> Scope
   -> SelectedCandidate
   -> Maybe (Bool, SelectedCandidate)
-refreshSelectedCandidate
-    mode
-    forwardsCapturePublications
-    prepareCapture
-    expectedHole
-    observeActual
-    observeBranch
-    bindingsFromObservation
-    newEnv
-    selected = do
-  (capturesAdvanced, finalCont, updatedCaptures) <-
+refreshSelectedCandidate mode evaluate newEnv selected = do
+  (updatedCaptures, (Any capturesAdvanced, finalCont)) <-
     if needsCaptureDelta (selectedCaptures selected)
-      then refreshCaptures False (initialCandidateContinuation newEnv) (selectedCaptures selected)
-      else Just (False, rebaseCandidateContinuation newEnv (selectedContinuation selected), selectedCaptures selected)
+      then runStateT
+        (traverse refreshCapture (selectedCaptures selected))
+        (Any False, initialCandidateContinuation newEnv)
+      else Just
+        ( selectedCaptures selected
+        , (Any False, rebaseCandidateContinuation newEnv (selectedContinuation selected))
+        )
   let rebasedEnv = candidateContinuationScope finalCont
       withCaptures = selected
         { selectedContinuation = finalCont
@@ -308,14 +305,17 @@ refreshSelectedCandidate
         }
       (returnAdvanced, updatedSelected) = case selectedReturnObservation selected of
         SemanticPublicationBlocked prevMissing ->
-          let obs = observeBranch rebasedEnv withCaptures
+          let obs = observeSemantic evaluate rebasedEnv (ObserveSelectedBranch withCaptures)
           in (observationAdvanced prevMissing obs, withCaptures { selectedReturnObservation = obs })
         _ | capturesAdvanced ->
-          let obs = observeBranch rebasedEnv withCaptures
+          let obs = observeSemantic evaluate rebasedEnv (ObserveSelectedBranch withCaptures)
           in (True, withCaptures { selectedReturnObservation = obs })
         _ -> (False, withCaptures)
   Just (capturesAdvanced || returnAdvanced, updatedSelected)
   where
+    candidate = selectedStructuralCandidate selected
+    observeActual scope expr = observeSemantic evaluate scope (ObserveExpression expr)
+
     needsCaptureDelta = any captureNeedsDelta
     captureNeedsDelta capture = case completedCaptureObservation capture of
       CaptureStructural -> False
@@ -324,13 +324,13 @@ refreshSelectedCandidate
         (_, SemanticPublicationBlocked _) -> True
         _ -> False
 
-    refreshCaptures advanced cont [] = Just (advanced, cont, [])
-    refreshCaptures advanced cont (capture : rest) = do
+    refreshCapture capture = do
+      (advanced, cont) <- get
       let contEnv = candidateContinuationScope cont
           MatchedCapture capKind _ capExtent = completedCaptureDescriptor capture
           capExpr = outcomeExpression (completedCaptureOutcome capture)
-      (capAdvanced, updatedCapture) <- case completedCaptureTarget capture of
-        CaptureTargetDeferred prevMissing -> case expectedHole contEnv capKind of
+      (capAdvanced, updatedCapture) <- lift $ case completedCaptureTarget capture of
+        CaptureTargetDeferred prevMissing -> case expectedHole evaluate contEnv candidate capKind of
           SemanticProved expectedVal ->
             case prepareCapture contEnv capExtent capKind (Just expectedVal) capExpr of
               CaptureRequiresSemantic ->
@@ -379,10 +379,8 @@ refreshSelectedCandidate
                  , capture { completedCaptureObservation = CaptureSemantic obs }
                  )
           _ -> Just (False, capture)
-      let nextCont = advanceCaptureContinuation
-            forwardsCapturePublications bindingsFromObservation updatedCapture cont
-      (restAdvanced, finalCont, updatedRest) <- refreshCaptures (advanced || capAdvanced) nextCont rest
-      Just (restAdvanced, finalCont, updatedCapture : updatedRest)
+      put (advanced <> Any capAdvanced, advanceCaptureContinuation updatedCapture cont)
+      pure updatedCapture
 
 enumerateDeclarationStructuralCandidates
   :: [ScopedDependentDeclarationBranch]

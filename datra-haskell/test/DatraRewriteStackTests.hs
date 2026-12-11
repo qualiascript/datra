@@ -91,8 +91,10 @@ import DatraTypes
 import DatraTypes.Module (ModuleImportMode (..), PreparedModules (..))
 import DatraTypes.Module.Source (ModuleSource (..))
 import DatraTypes.Scope
-  ( DependentDeclarationBinding (..)
+  ( DeclarationGroup (..)
+  , DependentDeclarationBinding (..)
   , DependentDeclarationImplementation (..)
+  , DependentDeclarationLayer (..)
   , Scope (scopeDependentDeclarationLayers)
   , ScopedDependentDeclaration
   , declarationGroupMembers
@@ -111,7 +113,8 @@ import Evaluation.Expression
   )
 import Evaluation.Module (installPreparedModules, prepareModule)
 import Evaluation.Scope
-  ( dependentDeclarationSingletonName
+  ( dependentDeclarationLayer
+  , dependentDeclarationSingletonName
   , dependentDeclarationsForValue
   , evaluatedDependentDeclaration
   , extendDependentDeclarations
@@ -123,6 +126,7 @@ import Evaluation.Scope
   , sourceDependentDeclarationBinding
   )
 import Evaluation.Scope.Contextual (extendConstantContextualScope)
+import Evaluation.Scope.DependentDeclarations (admitDeclarationNames)
 import Evaluation.Scope.Frame
   ( DeclarationPublication (..)
   , installBlockPublications
@@ -130,6 +134,7 @@ import Evaluation.Scope.Frame
   , tieFrameDeclarations
   )
 import Parsing (parseDatraRawLocatedWithSourceName)
+import StringInterpolation.Exact (matchExactSegments)
 import SyntaxRewriting (SyntaxEvaluator (..), rewriteStandaloneSyntax)
 import SyntaxRewriting.Types
   ( candidateContinuationScope
@@ -304,6 +309,20 @@ testTree =
             testValidCycleAlongsideGenuinelyMissingIdentifier
         , testCase "cyclic from/range hooks enforce finite origins, directional infinity exclusion, optional names, and bare direction captures"
             testRangeHooksAndCyclicStdBlock
+        , testCase "speculative container propagates whole-frame admission error instead of rolling back"
+            testSpeculationPropagatesWholeFrameAdmissionError
+        , testCase "speculative container propagates verified block-capture and sibling block-capture admission errors"
+            testSpeculationPropagatesBlockCaptureAdmissionError
+        , testCase "enterLineSplit and enterUngroupedSequence preserve candidate rejections"
+            testLineSplitAndUngroupedSplicePreserveRejections
+        , testCase "verifyDeferredSlots refreshes ReadyTree selection/slotBindings and verifies partial progress"
+            testVerifyDeferredSlotsRefreshesSelectionAndPartialProgress
+        , testCase "candidate block-capture admission skips refuted candidates and enforces on wake"
+            testCandidateBlockCaptureAdmissionDefersToAcceptAndEnforcesOnWake
+        , testCase "Exact.matchExactSegments uses full-length trailing capture boundary and short-circuits empty matches"
+            testExactTrailingCaptureBoundaryAndShortCircuit
+        , testCase "installBlockPublications preserves AdmittedDeclarations on unaffected and partially stripped local layers"
+            testInstallBlockPublicationsPreservesAdmittedLayers
         ]
     ]
 
@@ -2810,6 +2829,323 @@ testRangeHooksAndCyclicStdBlock = do
       Right v -> assertFailure
         ("expected `from 0 $up` to be rejected by bare-identifier capture, got: "
           <> show (canonicalValueText v))
+
+testSpeculationPropagatesWholeFrameAdmissionError :: IO ()
+testSpeculationPropagatesWholeFrameAdmissionError = do
+  (_, res) <- rewriteHostFixture
+    [ "let rule `tag %B` := \"tagged\""
+    , "let A := tag \"seed\""
+    , "let B := A | \"seed\""
+    , "dup := 1"
+    , "dup := 2"
+    ]
+    "A"
+  case res of
+    Left (DeclarationAdmissionFailure (OverlappingNames _)) -> pure ()
+    other -> assertFailure
+      ("expected whole-frame DeclarationAdmissionFailure (OverlappingNames) instead of rollback, got: "
+        <> show other)
+
+testSpeculationPropagatesBlockCaptureAdmissionError :: IO ()
+testSpeculationPropagatesBlockCaptureAdmissionError = do
+  -- 1. Deferred speculative candidate with an invalid block capture propagates admission error directly.
+  (_, deferredBlockErr) <- rewriteHostFixture
+    [ "let rule `wrap %(_b : Datra.Block) with %B` := \"wrapped\""
+    , "let A := wrap (x := 1; x := 2) with \"seed\""
+    , "let B := A | \"seed\""
+    ]
+    "A"
+  case deferredBlockErr of
+    Left (DeclarationAdmissionFailure (OverlappingNames _)) -> pure ()
+    other -> assertFailure
+      ("expected verified block-capture DeclarationAdmissionFailure (OverlappingNames), got: "
+        <> show other)
+
+  -- 2. Non-deferred sibling `do` candidate accepted inside SpeculateContainerMode with duplicate
+  --    declarations inside a PlainContainer (DeclarationExpression) propagates admission error.
+  (_, siblingBlockErr) <- rewriteHostFixture
+    [ "let rule `tag %B` := \"tagged\""
+    , "let A := tag \"seed\""
+    , "let B := (do"
+    , "    dup := 1"
+    , "    dup := 2"
+    , "yield A) | \"seed\""
+    ]
+    "A"
+  case siblingBlockErr of
+    Left (DeclarationAdmissionFailure (OverlappingNames _)) -> pure ()
+    other -> assertFailure
+      ("expected sibling SpeculateContainerMode block-capture DeclarationAdmissionFailure, got: "
+        <> show other)
+
+  -- 3. Valid non-deferred sibling `do` candidate inside SpeculateContainerMode referencing cyclic sibling A
+  --    admits cleanly after settlement and executes.
+  (scopeOk, siblingBlockOk) <- rewriteHostFixture
+    [ "let rule `tag %B` := \"tagged\""
+    , "let rule A := tag \"seed\""
+    , "let B := A | \"seed\""
+    , "let C := (do"
+    , "    rule local_a := A"
+    , "yield local_a)"
+    ]
+    "C"
+  rewrittenOk <- either (fail . show) pure siblingBlockOk
+  blockVal <- either (fail . show) pure (executeExpressionInScope scopeOk rewrittenOk)
+  block <- maybe (fail "expected expression block from C") pure (interpretedExpressionBlock blockVal)
+  resVal <- either (fail . show) pure (executeExpressionBlock scopeOk [] block)
+  assertEqual "valid sibling block capture in cyclic container executes cleanly"
+    (Right "\"tagged\"") (canonicalValueText resVal)
+
+testLineSplitAndUngroupedSplicePreserveRejections :: IO ()
+testLineSplitAndUngroupedSplicePreserveRejections = do
+  let crossLineRule = captureContinuationRule "need" "StrictTarget"
+      strictEvaluator = SyntaxEvaluator
+        { observeSyntaxExpression = \scope expr ->
+            if expr == natural 99
+              then Right (naturalValue 99)
+              else stackTestType scope expr
+        , observeSyntaxTarget = \_ _ target -> case target of
+            IdentifierReference (SimpleIdentifierString "StrictTarget") ->
+              Right (naturalValue 1)
+            _ -> Right anyTypeValue
+        , invokeSyntaxBranch = \_ _ _ _ -> Right anyTypeValue
+        }
+      -- Non-splice enterLineSplit: cross-line candidate matches across LineBreak,
+      -- rejects on capture `natural 99`, and falls back to enterLineSplit.
+      lineSplitNonSplice = UnresolvedApplication
+        [ ref "need"
+        , natural 99
+        , LineBreak
+        , ref "yield"
+        , natural 2
+        ]
+      -- Splice enterLineSplit: already inside an outer MapSequence.
+      lineSplitSplice = MapSequence
+        [ lineSplitNonSplice
+        , natural 3
+        ]
+      -- Splice enterUngroupedSequence: inner 2-element MapSequence matches `( %StrictTarget ; %StrictTarget )`,
+      -- rejects on `natural 99`, and splices into the outer MapSequence via enterUngroupedSequence.
+      badSeqRule = DependentDeclaration
+        { dependentDeclarationHead = IdentifierExpressionBody
+            (testStringTemplate
+              [ templateLiteral "("
+              , StringTemplateInterpolation (ref "StrictTarget")
+              , templateLiteral " ; "
+              , StringTemplateInterpolation (ref "StrictTarget")
+              , templateLiteral ")"
+              ])
+        , dependentDeclarationModifierApplications = []
+        , dependentDeclarationImplementation = natural 0
+        }
+      ungroupedSplice = MapSequence
+        [ DeclarationExpression badSeqRule
+        , MapSequence [natural 99, natural 2]
+        , natural 3
+        ]
+  baseScope <- maybe (fail "failed to publish cross-line rule") pure
+    (publishDependentDeclaration (DeclarationExpression crossLineRule) rootScope)
+  case rewriteStandaloneSyntax strictEvaluator baseScope lineSplitNonSplice of
+    Left (RejectedSyntaxCandidates _) -> pure ()
+    other -> assertFailure
+      ("expected non-splice enterLineSplit to preserve rejection, got: " <> show other)
+  case rewriteStandaloneSyntax strictEvaluator baseScope lineSplitSplice of
+    Left (RejectedSyntaxCandidates _) -> pure ()
+    other -> assertFailure
+      ("expected spliced enterLineSplit to preserve rejection, got: " <> show other)
+  case rewriteStandaloneSyntax strictEvaluator rootScope ungroupedSplice of
+    Left (RejectedSyntaxCandidates _) -> pure ()
+    other -> assertFailure
+      ("expected spliced enterUngroupedSequence to preserve rejection, got: " <> show other)
+
+testVerifyDeferredSlotsRefreshesSelectionAndPartialProgress :: IO ()
+testVerifyDeferredSlotsRefreshesSelectionAndPartialProgress = do
+  -- 1. Inside a speculative cycle, deferred ExactSelection `make_bind 0` produces named binding
+  --    `bound_v` only once `B` publishes; during verifyDeferredSlots its refreshed `slotBindings`
+  --    must be threaded left-to-right to subsequent deferred slot `use_bind bound_v`.
+  let bindRule = deferredCaptureRule "make_bind" ["NeedB"]
+      useRule = deferredCaptureRule "use_bind" ["StrictTarget"]
+      needARule = deferredCaptureRule "need_a" ["NeedA"]
+      needBRule = deferredCaptureRule "need_b" ["NeedB"]
+      declA = (letValueRule "A")
+        { dependentDeclarationImplementation = deferredCaptureCall "need_b" [natural 0] }
+      declB = (letValueRule "B")
+        { dependentDeclarationImplementation = deferredCaptureCall "need_a" [natural 0] }
+      sourceBindings = AtlasMap
+        [ DeclarationExpression bindRule
+        , DeclarationExpression useRule
+        , DeclarationExpression needARule
+        , DeclarationExpression needBRule
+        , DeclarationExpression declA
+        , deferredCaptureCall "make_bind" [natural 0]
+        , deferredCaptureCall "use_bind" [ref "bound_v"]
+        , DeclarationExpression declB
+        ]
+      bindingEvaluator = SyntaxEvaluator
+        { observeSyntaxExpression = \scope expr -> case expr of
+            IdentifierReference (SimpleIdentifierString "bound_v") ->
+              case publishedLiteralDeclaration "bound_v" scope of
+                Just _ -> Right (naturalValue 1)
+                Nothing -> Left (UnknownIdentifier "bound_v")
+            _ -> Right anyTypeValue
+        , observeSyntaxTarget = \declaration _ target ->
+            let scope = scopedDependentDeclarationFamilyScope declaration
+            in case target of
+              IdentifierReference (SimpleIdentifierString "NeedA") ->
+                case publishedLiteralDeclaration "A" scope of
+                  Just _ -> Right anyTypeValue
+                  Nothing -> Left (UnknownIdentifier "A")
+              IdentifierReference (SimpleIdentifierString "NeedB") ->
+                case publishedLiteralDeclaration "B" scope of
+                  Just _ -> Right anyTypeValue
+                  Nothing -> Left (UnknownIdentifier "B")
+              IdentifierReference (SimpleIdentifierString "StrictTarget") ->
+                Right (naturalValue 1)
+              _ -> Right anyTypeValue
+        , invokeSyntaxBranch = \scope _ _ _ ->
+            case publishedLiteralDeclaration "B" scope of
+              Just _ -> Right (simpleIdentifierTypeValue "bound_v" (naturalValue 1))
+              Nothing -> Left (UnknownIdentifier "B")
+        }
+  rewrittenBindings <- either (fail . show) pure
+    (rewriteStandaloneSyntax bindingEvaluator rootScope sourceBindings)
+  assertEqual "refreshed slotBindings from verified deferred ExactSelection reach later slot"
+    (AtlasMap
+      [ DeclarationExpression bindRule
+      , DeclarationExpression useRule
+      , DeclarationExpression needARule
+      , DeclarationExpression needBRule
+      , DeclarationExpression declA
+          { dependentDeclarationImplementation =
+              declaredSyntaxCallWithCaptures needBRule [natural 0]
+          }
+      , declaredSyntaxCallWithCaptures bindRule [natural 0]
+      , declaredSyntaxCallWithCaptures useRule [ref "bound_v"]
+      , DeclarationExpression declB
+          { dependentDeclarationImplementation =
+              declaredSyntaxCallWithCaptures needARule [natural 0]
+          }
+      ])
+    rewrittenBindings
+
+  -- 2. Partial progress: valid mutual cycle with an invalid block capture alongside an unrelated
+  --    suspended slot must verify and propagate the real admission error before partial return.
+  (_, partialErr) <- rewriteHostFixture
+    [ "let rule `wrap %(_b : Datra.Block) with %B` := \"wrapped\""
+    , "let A := wrap (x := 1; x := 2) with \"seed\""
+    , "let B := A | \"seed\""
+    , "let C := missing_decl"
+    ]
+    "A"
+  case partialErr of
+    Left (DeclarationAdmissionFailure (OverlappingNames _)) -> pure ()
+    other -> assertFailure
+      ("expected partial-progress verification to admit and propagate OverlappingNames, got: "
+        <> show other)
+
+testCandidateBlockCaptureAdmissionDefersToAcceptAndEnforcesOnWake :: IO ()
+testCandidateBlockCaptureAdmissionDefersToAcceptAndEnforcesOnWake = do
+  -- 1. Refuted candidate with an unadmitted invalid block capture (single declaration leaf
+  --    with invalid modifier order) must NOT fatally abort; competing outer candidate wins.
+  (scopeRefuted, refutedRes) <- rewriteHostFixture
+    [ "let OkTag := \"ok\""
+    , "let FallbackTag := \"fallback\""
+    , "rule `choose %(_e : Datra.Expr) tag %FallbackTag` := \"second\""
+    , "rule inner := (do"
+    , "    rule `choose %(_b : Datra.Block) tag %OkTag` := \"first\""
+    , "yield (choose"
+    , "    rule let x := 1"
+    , "tag \"fallback\"))"
+    ]
+    "inner"
+  rewrittenRefuted <- either (fail . show) pure refutedRes
+  blockValRefuted <- either (fail . show) pure (executeExpressionInScope scopeRefuted rewrittenRefuted)
+  blockRefuted <- maybe (fail "expected inner expression block") pure (interpretedExpressionBlock blockValRefuted)
+  valRefuted <- either (fail . show) pure (executeExpressionBlock scopeRefuted [] blockRefuted)
+  assertEqual "refuted candidate with invalid block capture yields to valid competing candidate"
+    (Right "\"second\"") (canonicalValueText valRefuted)
+
+  -- 2. Held candidate with an unadmitted invalid block capture wakes when forward let publishes
+  --    and enforces block-capture admission on accept.
+  (_, wakeErr) <- rewriteHostFixture
+    [ "rule `held_blk %(_b : Datra.Block) wait %Later` := \"done\""
+    , "res := (held_blk"
+    , "    rule let x := 1"
+    , "wait \"go\")"
+    , "let Later := \"go\""
+    ]
+    "res"
+  case wakeErr of
+    Left (InvalidDependentDeclarationModifiers _ _) -> pure ()
+    other -> assertFailure
+      ("expected woken candidate to enforce block-capture admission, got: " <> show other)
+
+testExactTrailingCaptureBoundaryAndShortCircuit :: IO ()
+testExactTrailingCaptureBoundaryAndShortCircuit = do
+  -- 1. Trailing capture only decodes the full remaining suffix ("abc"), never prefixes.
+  trailingCalls <- newIORef ([] :: [String])
+  trailingMatches <- matchExactSegments
+    id
+    (\() chunk -> do
+      atomicModifyIORef' trailingCalls (\xs -> (xs <> [chunk], ()))
+      pure [chunk])
+    [Right "pre ", Left ()]
+    "pre abc"
+  assertEqual "trailing capture matches full suffix" [["abc"]] trailingMatches
+  seenTrailing <- readIORef trailingCalls
+  assertEqual "trailing capture decodes only the full-length boundary" ["abc"] seenTrailing
+
+  -- 2. Empty capture match short-circuits without evaluating subsequent captures.
+  secondCalls <- newIORef (0 :: Int)
+  shortMatches <- matchExactSegments
+    id
+    (\slot _ -> case slot of
+      (0 :: Int) -> pure ([] :: [String])
+      _ -> do
+        atomicModifyIORef' secondCalls (\n -> (n + 1, ()))
+        pure ["unexpected"])
+    [Left (0 :: Int), Left (1 :: Int)]
+    "ab"
+  assertEqual "empty first capture yields no matches" [] shortMatches
+  seenSecond <- readIORef secondCalls
+  assertEqual "second capture is never evaluated when first capture returns []" 0 seenSecond
+
+testInstallBlockPublicationsPreservesAdmittedLayers :: IO ()
+testInstallBlockPublicationsPreservesAdmittedLayers = do
+  let (allocated, occAt) = reserveDeclarationOccurrences 3 rootScope
+      pubA = DeclarationPublication (occAt 0) (valueRule "alpha")
+      pubB = DeclarationPublication (occAt 1) (valueRule "beta")
+      pubC = DeclarationPublication (occAt 2) (valueRule "gamma")
+      tied = map snd (tieFrameDeclarations allocated [pubA, pubB])
+      admittedEvidence = either (error . show) id
+        (admitDeclarationNames (\_ _ _ -> Right anyTypeValue) tied)
+      admittedScope = allocated
+        { scopeDependentDeclarationLayers =
+            dependentDeclarationLayer (AdmittedDeclarations (zip tied admittedEvidence))
+              : scopeDependentDeclarationLayers allocated
+        }
+
+  -- 1. Disjoint publication leaves outer AdmittedDeclarations layer intact.
+  let withC = installBlockPublications [pubC] admittedScope
+  case scopeDependentDeclarationLayers withC of
+    _newLayer : outerLayer : _ -> case dependentDeclarationLayerGroup outerLayer of
+      AdmittedDeclarations entries ->
+        assertBool "unaffected outer admitted layer preserves both entries"
+          ([occAt 0, occAt 1] == map (scopedDeclarationOccurrence . fst) entries)
+      UncheckedDeclarations _ ->
+        assertFailure "unaffected outer admitted layer was downgraded to UncheckedDeclarations"
+    _ -> assertFailure "expected new layer plus outer admitted layer"
+
+  -- 2. Replacing one occurrence inside an AdmittedDeclarations layer preserves AdmittedDeclarations for kept entries.
+  let replacingA = installBlockPublications [pubA] admittedScope
+  case scopeDependentDeclarationLayers replacingA of
+    _newLayer : strippedLayer : _ -> case dependentDeclarationLayerGroup strippedLayer of
+      AdmittedDeclarations entries ->
+        assertBool "partially stripped admitted layer preserves remaining admitted entry"
+          ([occAt 1] == map (scopedDeclarationOccurrence . fst) entries)
+      UncheckedDeclarations _ ->
+        assertFailure "partially stripped admitted layer was downgraded to UncheckedDeclarations"
+    _ -> assertFailure "expected new layer plus stripped admitted layer"
 
 -- ---------------------------------------------------------------------------
 -- Shared rewrite stack test fixtures

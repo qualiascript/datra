@@ -569,11 +569,14 @@ library datra-runtime
         Parsing
         Parsing.Common
         SyntaxRewriting
+        SyntaxRewriting.Admission
         SyntaxRewriting.Capture
         SyntaxRewriting.Types
+        SyntaxRewriting.Observe
         SyntaxRewriting.Candidates
         SyntaxRewriting.Diagnostics
         SyntaxRewriting.Stack
+        SyntaxRewriting.Stack.Types
         SyntaxRewriting.Stack.Monad
         SyntaxRewriting.Stack.Container
         SyntaxRewriting.Stack.Suspend

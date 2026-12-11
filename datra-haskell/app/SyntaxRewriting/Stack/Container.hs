@@ -14,7 +14,6 @@ module SyntaxRewriting.Stack.Container
   , resumeContainerFrame
   , finalizeNodeEffects
   , finalizePublishingContainer
-  , admitBlockEffects
   , rebuildRewriteChildren
   , finalizeOrdinaryShape
   ) where
@@ -29,8 +28,7 @@ import DatraLanguage.AST
   )
 import DatraLanguage.Application (MatchContinuation (..))
 import DatraLanguage.DependentDeclaration (dependentDeclaration)
-import DatraLanguage.Diagnostics (datraErrorReason)
-import DatraTypes (InterpretedValue, InterpretingError (UnknownIdentifier))
+import DatraTypes (InterpretedValue)
 import DatraTypes.Scope (DeclarationOccurrence, Scope, ScopedDependentDeclaration)
 import Evaluation.Scope (rootScope, scopeChildEvaluationIdentity)
 import Evaluation.Scope.Frame
@@ -40,39 +38,43 @@ import Evaluation.Scope.Frame
   , installFrameLayer
   , tieFrameDeclarations
   )
+import SyntaxRewriting.Admission
+  ( admitRewrittenDeclarations
+  , declarationEffectsForOutcome
+  , filterFallbackRejectionsAndBlocked
+  )
 import SyntaxRewriting.Capture (bindDeclarationCaptureParameters)
+import SyntaxRewriting.Observe (finalizeOrdinary, observeSemantic)
 import SyntaxRewriting.Stack.Monad
+  ( StackM
+  , askEvaluator
+  , liftEither
+  , throwExhausted
+  )
+import SyntaxRewriting.Stack.Types
   ( ChildScopeRule (..)
   , ContainerFrame (..)
   , ContainerKind (..)
   , ContainerSlot (..)
   , ContainerSlotKind (..)
   , FrameWake
-  , RewriteStackOperations (..)
   , RewriteTree (..)
+  , SequenceEntryGrouping (..)
   , SequenceKind (..)
   , SingleChildFrame (..)
   , SlotCursor (..)
-  , StackM
   , SuspendedNode (..)
-  , askOps
   , containerPublishes
-  , liftEither
   , slotCanPublish
-  , throwExhausted
   )
 import SyntaxRewriting.Types
-  ( BlockedDeclarationPublication (..)
-  , CandidateRejection (..)
-  , CandidateRejectionDetails (..)
+  ( CandidateRejection
   , CandidateSearch (..)
-  , MissingDeclaration (..)
   , OutcomeDeclarations (..)
-  , RewriteDeclarationEffect (..)
+  , RewriteDeclarationEffect
   , RewriteOutcome (..)
-  , SemanticObservation (..)
   , StructuralCandidate (..)
-  , SyntaxObservationRequest (..)
+  , SyntaxObservationRequest (ObserveExpression)
   , extendNamedBindings
   , outcomeDeclarationEffects
   , outcomeHasSelection
@@ -135,12 +137,12 @@ slotHasPublication occ slot = case slotTree slot of
     any ((== occ) . publicationOccurrence) (slotReadyPublications slot outcome)
   SuspendedTree _ -> False
 
-isGroupedEntry :: Expression -> Bool
-isGroupedEntry SyntaxBoundary {} = True
-isGroupedEntry _ = False
+entryGrouping :: Expression -> SequenceEntryGrouping
+entryGrouping SyntaxBoundary {} = GroupedEntry
+entryGrouping _ = UngroupedEntry
 
 sequenceTodo :: Expression -> (ContainerSlotKind, Expression)
-sequenceTodo expr = (SequenceSlot (isGroupedEntry expr), expr)
+sequenceTodo expr = (SequenceSlot (entryGrouping expr), expr)
 
 containerChildrenWithRules :: Scope -> Expression -> [(ChildScopeRule, Expression)]
 containerChildrenWithRules env expr = case expr of
@@ -268,10 +270,10 @@ finalizeNodeEffects
   -> DeclarationOccurrence
   -> RewriteOutcome
   -> [CandidateRejection]
-  -> StackM failure (RewriteOutcome, [CandidateRejection])
+  -> StackM (RewriteOutcome, [CandidateRejection])
 finalizeNodeEffects env origExpr occ outcome rejections = do
-  ops <- askOps
-  let ownEffects = stackDeclarationEffects ops occ outcome
+  eval <- askEvaluator
+  let ownEffects = declarationEffectsForOutcome occ outcome
   pure $ case ownEffects of
     _ : _ ->
       ( outcome
@@ -282,51 +284,29 @@ finalizeNodeEffects env origExpr occ outcome rejections = do
       )
     [] -> case rejections of
       _ : _ | not (outcomeHasSelection (outcomeSelection outcome)) ->
-        let fallbackObs = stackObserve ops env (ObserveExpression (outcomeExpression outcome))
-            filteredRejs = case origExpr of
-              UnresolvedApplication (_ : _ : _) -> case fallbackObs of
-                SemanticPublicationBlocked (MissingDeclaration name) ->
-                  causedBy (UnknownIdentifier name) rejections
-                SemanticRefuted failure ->
-                  causedBy failure rejections
-                _ -> []
-              _ -> rejections
-            blocked =
-              [ DeclarationPublicationBlocked pub
-              | rejection <- filteredRejs
-              , Just pub <- [candidateRejectionBlockedPublication
-                  (datraErrorReason (candidateRejectionDiagnostic rejection))]
-              , SemanticPublicationBlocked (MissingDeclaration name) <- [fallbackObs]
-              , blockedPublicationCause pub == UnknownIdentifier name
-              ]
+        let fallbackObs = observeSemantic eval env (ObserveExpression (outcomeExpression outcome))
+            (filteredRejs, blocked) = filterFallbackRejectionsAndBlocked origExpr fallbackObs rejections
             nextDecls = case blocked of
               [] -> outcomeDeclarations outcome
               _ -> UnadmittedDeclarations
                 (outcomeDeclarationEffects (outcomeDeclarations outcome) <> blocked)
         in (outcome { outcomeDeclarations = nextDecls }, filteredRejs)
       _ -> (outcome, rejections)
-  where
-    causedBy failure = filter (matches failure)
-    matches failure rejection =
-      failure `elem` candidateRejectionCauses
-        (datraErrorReason (candidateRejectionDiagnostic rejection))
-        || any (matches failure) (candidateRejectionChildren rejection)
 
-admitBlockEffects :: Scope -> [RewriteDeclarationEffect] -> StackM failure ()
+admitBlockEffects :: Scope -> [RewriteDeclarationEffect] -> StackM ()
 admitBlockEffects baseScope allEffects = do
-  ops <- askOps
-  let tied = tieFrameDeclarations baseScope (publishedDeclarationEffects allEffects)
-      finalScope = installFrameLayer baseScope (map snd tied)
-  liftEither (stackAdmitDeclarations ops finalScope allEffects)
+  eval <- askEvaluator
+  let tied = map snd (tieFrameDeclarations baseScope (publishedDeclarationEffects allEffects))
+      finalScope = installFrameLayer baseScope tied
+  liftEither (admitRewrittenDeclarations eval finalScope tied allEffects)
 
 finalizePublishingContainer
   :: ContainerKind
   -> Scope
   -> [CandidateRejection]
   -> [ContainerSlot]
-  -> StackM failure RewriteTree
-finalizePublishingContainer kind baseScope rejections allSlots = do
-  ops <- askOps
+  -> StackM RewriteTree
+finalizePublishingContainer kind baseScope rejections allSlots =
   case kind of
     SequenceContainer seqKind selection -> do
       let allEffects = collectSlotEffects allSlots
@@ -335,7 +315,7 @@ finalizePublishingContainer kind baseScope rejections allSlots = do
           finalExpr = case seqKind of
             SeqAtlasMap -> sequenceFrom AtlasMap members
             SeqMapSequence -> sequenceFrom MapSequence members
-      raw <- liftEither (stackFinalizeOrdinary ops finalExpr)
+      raw <- liftEither (finalizeOrdinary finalExpr)
       let decls = if null allEffects
             then NoDeclarations
             else AdmittedDeclarations allEffects
@@ -353,9 +333,10 @@ flattenSequenceExpression (MapSequence inner) = inner
 flattenSequenceExpression other = [other]
 
 finalizedSequenceExpressions :: ContainerSlot -> [Expression]
-finalizedSequenceExpressions (ContainerSlot (SequenceSlot grouped) (ReadyTree outcome _) _ _)
-  | grouped = [outcomeExpression outcome]
-  | otherwise = flattenSequenceExpression (outcomeExpression outcome)
+finalizedSequenceExpressions (ContainerSlot (SequenceSlot grouping) (ReadyTree outcome _) _ _) =
+  case grouping of
+    GroupedEntry -> [outcomeExpression outcome]
+    UngroupedEntry -> flattenSequenceExpression (outcomeExpression outcome)
 finalizedSequenceExpressions _ = []
 
 -- ---------------------------------------------------------------------------

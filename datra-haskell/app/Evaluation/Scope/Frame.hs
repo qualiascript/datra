@@ -19,7 +19,7 @@ import DatraLanguage.AST
   )
 import DatraTypes (EvaluationIdentity)
 import DatraTypes.Scope
-  ( DeclarationGroup (UncheckedDeclarations)
+  ( DeclarationGroup (AdmittedDeclarations, UncheckedDeclarations)
   , DeclarationLayerImportPolicy (LocalDeclarationLayer)
   , DeclarationOccurrence
   , DependentDeclarationLayer (..)
@@ -121,16 +121,24 @@ installBlockPublications publications parent =
   installFrameLayer stripped (map snd (tieFrameDeclarations stripped publications))
   where
     occurrences = map publicationOccurrence publications
+    isReplaced = (`elem` occurrences) . scopedDeclarationOccurrence
     stripped = parent
       { scopeDependentDeclarationLayers =
           concatMap stripLayer (scopeDependentDeclarationLayers parent)
       }
     stripLayer layer
       | dependentDeclarationLayerImportPolicy layer == LocalDeclarationLayer =
-          let kept = filter
-                ((`notElem` occurrences) . scopedDeclarationOccurrence)
-                (dependentDeclarationLayerMembers layer)
-          in [layer { dependentDeclarationLayerGroup = UncheckedDeclarations kept } | not (null kept)]
+          case dependentDeclarationLayerGroup layer of
+            UncheckedDeclarations members
+              | any isReplaced members ->
+                  let kept = filter (not . isReplaced) members
+                  in [layer { dependentDeclarationLayerGroup = UncheckedDeclarations kept } | not (null kept)]
+              | otherwise -> [layer]
+            AdmittedDeclarations entries
+              | any (isReplaced . fst) entries ->
+                  let kept = filter (not . isReplaced . fst) entries
+                  in [layer { dependentDeclarationLayerGroup = AdmittedDeclarations kept } | not (null kept)]
+              | otherwise -> [layer]
       | otherwise = [layer]
 
 publishedDeclarations :: [DeclarationPublication] -> Scope -> [ScopedDependentDeclaration]

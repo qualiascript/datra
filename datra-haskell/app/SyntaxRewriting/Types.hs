@@ -37,6 +37,7 @@ module SyntaxRewriting.Types
   , CandidateSearch (..)
   ) where
 
+import Data.List.NonEmpty (NonEmpty)
 import DatraLanguage.AST (DeclarationModifier, Expression, IdentifierExpression)
 import DatraLanguage.Application (MatchContinuation)
 import DatraLanguage.Diagnostics (DatraError)
@@ -124,7 +125,7 @@ data SelectedCandidate = SelectedCandidate
 
 data CandidateDecision
   = CandidateAccepted
-  | CandidateHeld [MissingDeclaration] CandidateRejectionDetails
+  | CandidateHeld (NonEmpty MissingDeclaration) CandidateRejectionDetails
   | CandidateRefuted CandidateRejectionDetails
 
 newtype MissingDeclaration = MissingDeclaration String
