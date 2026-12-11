@@ -19,12 +19,17 @@ module Evaluation.Expression
   , executeExpressionBlockAt
   ) where
 
+import DatraTypes.Closure (SelfClosureTarget (..))
 import DatraTypes.Contextual (RecursiveCollection (..))
 import DatraTypes.Evaluation
 import DatraTypes.Scope
 import Evaluation.Declaration hiding (evaluateScopedDeclarationValue)
 import Evaluation.Declaration qualified as Declaration
-import Evaluation.Declaration.Admission (admitDeclarationNames)
+import Evaluation.Declaration.Admission
+  ( admitDeclarationNames
+  , declarationAdmissionKindFor
+  , declarationNameAlternatives
+  )
 import Evaluation.Declaration.Projection
 import Evaluation.Expression.Block qualified as Block
 import Evaluation.Expression.Lookup (evaluateLookup)
@@ -405,6 +410,7 @@ evalWithDeclarationOwner owner identity scope resolving expressionValue =
     interpret = interpretAt 0
     constructFunction = createFunctionWithEvaluatedTypes evalInScopeWith
       (\body -> evaluateDeclarationScopeWithin body [])
+      (withDeclarationProvisionalSeed evalWithDeclarationOwner)
       (selectClosureDeclaration selectLexicalMember)
       declarationSelf identity scope resolving
     seedValue = seedCallableValue evalInScopeWith
@@ -412,9 +418,25 @@ evalWithDeclarationOwner owner identity scope resolving expressionValue =
       identity scope resolving
     declarationSelf = do
       declaration <- owner
-      if scopedDeclarationHasNoCaptures declaration
-        then Just (scopedDeclarationOccurrence declaration)
-        else Nothing
+      let occ = scopedDeclarationOccurrence declaration
+          inScope = any
+            (any ((== occ) . scopedDeclarationOccurrence) . dependentDeclarationLayerMembers)
+            (scopeDependentDeclarationLayers scope)
+          inThisFrame = inScope && any
+            ((== Just (ContextualDeclarationLayer ContextualThis)) . dependentDeclarationLayerIdentity)
+            (scopeDependentDeclarationLayers scope)
+          familyScope = scopedDependentDeclarationFamilyScope declaration
+          seeded = withDeclarationProvisionalSeed evalWithDeclarationOwner declaration resolving
+          alternatives = declarationNameAlternatives
+            (declarationAdmissionKindFor declaration)
+            (\idx expr -> evalInScopeWith (scopeChildEvaluationIdentity idx familyScope) familyScope seeded expr)
+            (scopedIdentifierBranches declaration)
+      pure SelfClosureTarget
+        { selfClosureOccurrence = occ
+        , selfClosureAlternatives = alternatives
+        , selfClosureInScope = inScope
+        , selfClosureInEnclosingThisFrame = inThisFrame
+        }
     interpretAt occurrence = evalInScopeWith
       (childEvaluationIdentity occurrence identity)
       scope resolving

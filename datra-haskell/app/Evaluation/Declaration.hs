@@ -202,7 +202,7 @@ invokeDeclarationBranch
   -> Interpreter
   -> (Natural -> Scope -> Expression -> Either InterpretingError InterpretedValue)
   -> ForwardedSyntax
-  -> (Scope -> Resolver (Either InterpretingError))
+  -> (Scope -> Resolver)
   -> InterpretedValue
   -> [DeclarationCapture]
   -> Either InterpretingError InterpretedValue
@@ -421,7 +421,8 @@ invokeSelectedDeclarationApplication evaluate identity resolving caller interpre
           evaluateEntry index entryScope entry =
             evaluate Nothing (childEvaluationIdentity index identity) entryScope resolving entry
           select = selectDependentDeclarationMember evaluate resolving
-          resolve = scopeClosureResolver (evaluate Nothing) resolving (selectClosureDeclaration select)
+          resolve = scopeClosureResolver (evaluate Nothing) resolving
+            (withDeclarationProvisionalSeed evaluate) (selectClosureDeclaration select)
           forward = selectForwardedDeclarationSyntax select caller
       case scopedDependentDeclarationValue scoped of
         Just _ | length slots == length captures -> do

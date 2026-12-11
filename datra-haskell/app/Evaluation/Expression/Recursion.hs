@@ -13,6 +13,7 @@ import DatraLanguage.AST
   ( DependentDeclaration (dependentDeclarationImplementation)
   , Expression (..)
   , SimpleIdentifierString (..)
+  , stripSyntaxBoundary
   )
 import DatraLanguage.ContextualDeclaration
   ( ContextualRole (..)
@@ -23,12 +24,13 @@ import DatraOrdinal
 import DatraTypes
 import DatraTypes.Contextual
 import DatraTypes.Evaluation (Interpreter)
-import DatraTypes.Scope (Scope, ScopedDependentDeclaration, scopedDeclarationOccurrence)
+import DatraTypes.Scope (DeclarationOccurrence, Scope, ScopedDependentDeclaration, scopedDeclarationOccurrence)
 import Evaluation.Scope
   ( scopedDeclarationHasNoCaptures
   , scopedDependentDeclarationScope
   , scopedDependentDeclarationValue
   )
+import Evaluation.Scope.Contextual (extendContextualScope)
 import Numeric.Natural (Natural)
 
 type FindDeclaration = Scope -> String -> Maybe ScopedDependentDeclaration
@@ -38,8 +40,10 @@ type FindDeclaration = Scope -> String -> Maybe ScopedDependentDeclaration
 -- to their ordinary evaluators after the recursive tail has been removed.
 lazyRecursivePrefix :: FindDeclaration -> Scope -> Expression -> Maybe (Scope, RecursivePrefix)
 lazyRecursivePrefix findDeclaration scope expression = case expression of
-  Fun value -> (scope,) <$> recursivePrefixFor
-    (isContextualDeclarationReference findDeclaration ContextualThis scope) value
+  Fun value ->
+    let withThis = extendContextualScope ContextualThis (Left OperationHasNoEffect) scope
+    in (scope,) <$> recursivePrefixFor
+      (isContextualDeclarationReference findDeclaration ContextualThis withThis) value
   IdentifierReference (SimpleIdentifierString name) -> do
     scoped <- findDeclaration scope name
     -- A captured slot can affect the implementation and the tail it reaches.
@@ -47,16 +51,38 @@ lazyRecursivePrefix findDeclaration scope expression = case expression of
     guard (scopedDeclarationHasNoCaptures scoped)
     declaration <- scopedDependentDeclarationValue scoped
     let captured = scopedDependentDeclarationScope scoped
-        isSelf (IdentifierReference (SimpleIdentifierString reference)) =
-          (scopedDeclarationOccurrence <$> findDeclaration captured reference)
-            == Just (scopedDeclarationOccurrence scoped)
-        isSelf _ = False
+        isSelf = isSelfOccurrenceReference findDeclaration (scopedDeclarationOccurrence scoped) captured
     prefix <- case dependentDeclarationImplementation declaration of
-      Fun value -> recursivePrefixFor
-        (isContextualAccessOf ContextualThis) value
+      Fun value ->
+        let withThis = extendContextualScope ContextualThis (Left OperationHasNoEffect) captured
+        in recursivePrefixFor
+          (isContextualDeclarationReference findDeclaration ContextualThis withThis) value
       value -> recursivePrefixFor isSelf value
     pure (captured, prefix)
   _ -> Nothing
+
+-- Follow zero-capture aliases by DeclarationOccurrence so multi-branch heads
+-- and user aliases reach the owning recursive declaration uniformly.
+isSelfOccurrenceReference
+  :: FindDeclaration
+  -> DeclarationOccurrence
+  -> Scope
+  -> Expression
+  -> Bool
+isSelfOccurrenceReference findDeclaration targetOccurrence = go []
+  where
+    go visited currentScope expressionValue = case stripSyntaxBoundary expressionValue of
+      IdentifierReference (SimpleIdentifierString reference)
+        | Just scoped <- findDeclaration currentScope reference ->
+            let occurrence = scopedDeclarationOccurrence scoped
+            in occurrence == targetOccurrence
+              || (occurrence `notElem` visited
+                  && scopedDeclarationHasNoCaptures scoped
+                  && maybe False
+                    (\decl -> go (occurrence : visited) (scopedDependentDeclarationScope scoped)
+                      (dependentDeclarationImplementation decl))
+                    (scopedDependentDeclarationValue scoped))
+      _ -> False
 
 -- Contextual surface names are ordinary zero-capture declarations. Productive
 -- recursion follows their implementations through the declaration environment
@@ -71,7 +97,7 @@ isContextualDeclarationReference findDeclaration role = go []
   where
     go visited scope expressionValue
       | isContextualAccessOf role expressionValue = True
-      | IdentifierReference (SimpleIdentifierString name) <- expressionValue
+      | IdentifierReference (SimpleIdentifierString name) <- stripSyntaxBoundary expressionValue
       , Just scoped <- findDeclaration scope name
       , scopedDeclarationHasNoCaptures scoped
       , let occurrence = scopedDeclarationOccurrence scoped
@@ -174,7 +200,8 @@ recursiveCollection findDeclaration scope expressionValue =
           (requiredStreamElement headExpression))
     _ -> Nothing
   where
-    isSelf = isContextualDeclarationReference findDeclaration ContextualThis scope
+    withThis = extendContextualScope ContextualThis (Left OperationHasNoEffect) scope
+    isSelf = isContextualDeclarationReference findDeclaration ContextualThis withThis
     requiredStreamElement headExpression =
       case headExpression of
         EitherType empty element

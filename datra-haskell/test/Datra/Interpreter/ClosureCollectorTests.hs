@@ -15,6 +15,7 @@ import DatraTypes
   , ExpressionBlock
   , InterpretedValue
   , InterpretingError (TemporaryCanonicalPresentationUnavailable, UnknownIdentifier)
+  , SelfRecursion (..)
   , accessValues
   , canonicalValueText
   , childEvaluationIdentity
@@ -76,7 +77,7 @@ closureCollectorTests = testGroup "structural closure collection"
       testDistinctSlots
   , testCase "captured implementations close transitively"
       testTransitiveCapture
-  , testCase "the actual recursive self edge becomes contextual this"
+  , testCase "the actual recursive self edge records self-recursion without rewriting"
       testRecursiveSelf
   , testCase "block locals remain local instead of becoming captures"
       testBlockLocal
@@ -86,7 +87,7 @@ closureCollectorTests = testGroup "structural closure collection"
       testShadowedRecursiveTail
   , testCase "the evaluator captures a later block-wide let by its root"
       testEvaluatedBlockWideLet
-  , testCase "mutual recursion retains one peer and rewrites the back edge"
+  , testCase "mutual recursion marks self-recursion and retains peer and self without rewriting"
       testEvaluatedMutualRecursion
   , testCase "an equal function implementation cannot impersonate the selected declaration"
       testEqualFunctionImplementations
@@ -164,7 +165,7 @@ testCaptureFreeBodyEquality = do
   firstValue <- evaluate body
   secondValue <- evaluate body
   (selfRecursive, _, closedBlock) <- requireClosedBlockFunctionSource firstValue
-  assertEqual "capture-free body is not self-recursive" False selfRecursive
+  assertEqual "capture-free body is not self-recursive" NonRecursive selfRecursive
   assertEqual "capture-free body has no captures" []
     (expressionBlockCapturedDeclarations closedBlock)
   assertBool "two capture-free do functions compare equal"
@@ -231,7 +232,7 @@ testCaptureFree = do
       scope = addDeclaration unused rootScope
       body = AtlasMap [EllipsisNatural 1, EllipsisNatural 2]
   (selfRecursive, _, closed) <- evaluatedFunctionSourceIn scope (functionExpression body)
-  assertEqual "capture-free function is not self-recursive" False selfRecursive
+  assertEqual "capture-free function is not self-recursive" NonRecursive selfRecursive
   assertEqual "unused ambient declaration is absent" []
     (expressionBlockCapturedDeclarations closed)
   assertEqual "capture-free body is unchanged" body
@@ -320,11 +321,11 @@ testRecursiveSelf = do
       selfDecl = (declaration "self" definition)
         { dependentDeclarationModifierApplications = [DeclarationLet] }
   (selfRecursive, _, closed) <- evaluatedFunctionInBlock [selfDecl] (ref "self")
-  assertEqual "recursive body records self-recursion" True selfRecursive
-  assertEqual "recursive body has no capture"
-    [] (expressionBlockCapturedDeclarations closed)
-  assertEqual "only the recursive edge is rewritten"
-    (FunctionApplication (contextualAccess ContextualThis) (EllipsisNatural 1))
+  assertEqual "recursive body records self-recursion" SelfRecursive selfRecursive
+  assertEqual "recursive body retains its owning declaration"
+    [selfDecl] (expressionBlockCapturedDeclarations closed)
+  assertEqual "recursive self reference stays lexical without rewriting"
+    (FunctionApplication (ref "self") (EllipsisNatural 1))
     (expressionBlockYieldedExpression closed)
 
 testBlockLocal :: Assertion
@@ -391,18 +392,21 @@ testEvaluatedMutualRecursion = do
     , recursive "odd" oddFunction
     ]
     (ref "even")
-  assertEqual "mutual recursion marks self-recursion via the peer back edge" True selfRecursive
+  assertEqual "mutual recursion marks self-recursion via the peer back edge" SelfRecursive selfRecursive
   case expressionBlockCapturedDeclarations closed of
-    [peer] -> do
+    [peer, selfDecl] -> do
       assertEqual "the peer declaration is retained"
         (literalIdentifierExpression (SimpleIdentifierString "odd"))
         (dependentDeclarationHead peer)
-      assertBool "the peer's recursive back edge uses contextual this"
-        (containsExpression (contextualAccess ContextualThis)
+      assertEqual "the owning declaration is retained for the back edge"
+        (literalIdentifierExpression (SimpleIdentifierString "even"))
+        (dependentDeclarationHead selfDecl)
+      assertBool "the peer's recursive back edge keeps its lexical name"
+        (containsExpression (ref "even")
           (dependentDeclarationImplementation peer))
       assertBool "the call to the peer keeps its lexical name"
         (containsExpression (ref "odd") (expressionBlockYieldedExpression closed))
-    _ -> assertFailure "expected a single captured peer"
+    other -> assertFailure ("expected captured peer and self, got " <> show (map dependentDeclarationHead other))
 
 testEqualFunctionImplementations :: Assertion
 testEqualFunctionImplementations = do
@@ -429,7 +433,7 @@ testContextualNamePairs = do
         ]
       source = functionExpression body
   (selfRecursive, _, closed) <- evaluatedFunctionSourceIn scope source
-  assertEqual "local contextual references do not trigger spurious self-recursion" False selfRecursive
+  assertEqual "local contextual references do not trigger spurious self-recursion" NonRecursive selfRecursive
   assertEqual "local contextual names never capture an outer surface alias" []
     (expressionBlockCapturedDeclarations closed)
   assertEqual "both surface aliases and private accessors stay local" body
@@ -518,8 +522,8 @@ testCaptureFreeTopLevelVsNestedEquality = do
     (executeExpressionInScope scope (hostDoExpression [declaration "marker" (EllipsisNatural 1)] fnExpr))
   (topSelf, _, topClosed) <- requireClosedBlockFunctionSource topFn
   (nestedSelf, _, nestedClosed) <- requireClosedBlockFunctionSource nestedFn
-  assertEqual "top-level function is not self-recursive" False topSelf
-  assertEqual "nested function is not self-recursive" False nestedSelf
+  assertEqual "top-level function is not self-recursive" NonRecursive topSelf
+  assertEqual "nested function is not self-recursive" NonRecursive nestedSelf
   assertEqual "top-level function has no captures" [] (expressionBlockCapturedDeclarations topClosed)
   assertEqual "nested function has no captures" [] (expressionBlockCapturedDeclarations nestedClosed)
   assertBool "identical capture-free functions at top level and inside do compare equal"
@@ -531,9 +535,9 @@ testRecursiveSelfPreservesArgument = do
       selfDecl = (declaration "self" definition)
         { dependentDeclarationModifierApplications = [DeclarationLet] }
   (selfRecursive, _, closed) <- evaluatedFunctionInBlock [selfDecl] (ref "self")
-  assertEqual "recursive self 0 records self-recursion" True selfRecursive
-  assertEqual "recursive self 0 preserves its literal 0 argument"
-    (FunctionApplication (contextualAccess ContextualThis) (EllipsisNatural 0))
+  assertEqual "recursive self 0 records self-recursion" SelfRecursive selfRecursive
+  assertEqual "recursive self 0 preserves its lexical reference and literal 0 argument"
+    (FunctionApplication (ref "self") (EllipsisNatural 0))
     (expressionBlockYieldedExpression closed)
 
 testOuterContextualRefsPreventFalseEquality :: Assertion
@@ -719,7 +723,7 @@ withHostScope scope = do
 evaluatedFunctionInBlock
   :: [DependentDeclaration Expression Expression]
   -> Expression
-  -> IO (Bool, Expression, ExpressionBlock)
+  -> IO (SelfRecursion, Expression, ExpressionBlock)
 evaluatedFunctionInBlock declarations yielded = do
   scope <- withHostScope rootScope
   blockValue <- either (assertFailure . show) pure
@@ -733,14 +737,14 @@ evaluatedFunctionInBlock declarations yielded = do
 evaluatedFunctionSourceIn
   :: Scope
   -> Expression
-  -> IO (Bool, Expression, ExpressionBlock)
+  -> IO (SelfRecursion, Expression, ExpressionBlock)
 evaluatedFunctionSourceIn scope expression = do
   withHost <- withHostScope scope
   value <- either (assertFailure . show) pure
     (evaluateExpressionInScope withHost expression)
   requireClosedBlockFunctionSource value
 
-requireClosedBlockFunctionSource :: InterpretedValue -> IO (Bool, Expression, ExpressionBlock)
+requireClosedBlockFunctionSource :: InterpretedValue -> IO (SelfRecursion, Expression, ExpressionBlock)
 requireClosedBlockFunctionSource value = do
   function <- maybe (assertFailure "yielded value is not a function") pure
     (interpretedFunction value)

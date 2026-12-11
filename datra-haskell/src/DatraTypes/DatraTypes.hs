@@ -118,6 +118,8 @@ module DatraTypes
   , ScopeProtectionPolicy (..)
   , ScopeProtection (..)
   , Decision (..)
+  , decideAny
+  , mapDecision
   , decideValueSubfederation
   , neverValue
   , interpretedScopeProtection
@@ -260,6 +262,7 @@ module DatraTypes
   , literalNameDomain
   , unknownNameDomain
   , evaluatedNameDomain
+  , evaluatedIdentifierNameDomain
   , unionNameDomain
   , concatNameDomain
   , skeletonNameDomain
@@ -565,6 +568,7 @@ import Evaluation.NameDomain
   , decideNameDomainOverlap
   , emptyNameDomain
   , evaluatedNameDomain
+  , evaluatedIdentifierNameDomain
   , finiteNameDomainKeys
   , literalNameDomain
   , nameDomainAllowedCharacter
@@ -785,7 +789,7 @@ import Evaluation.Specification.Subfederation
   , identifierNameImage
   , requireValueSubfederation
   )
-import Evaluation.Specification.Decision (Decision (..))
+import Evaluation.Specification.Decision (Decision (..), decideAny, mapDecision)
 import Evaluation.ResultContract
   ( decideClosedPublicResultContract )
 import Evaluation.Value

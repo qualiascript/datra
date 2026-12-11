@@ -59,7 +59,7 @@ data ResolvedExpressionBlock = ResolvedExpressionBlock
 -- equality.
 constructExpressionBlock
   :: (Natural -> Scope -> Expression -> Either InterpretingError InterpretedValue)
-  -> (Scope -> Resolver (Either InterpretingError))
+  -> (Scope -> Resolver)
   -> [(Scope, Expression)]
   -> Either InterpretingError InterpretedValue
 constructExpressionBlock evaluateEntry resolve prepared = do
@@ -75,13 +75,12 @@ constructExpressionBlock evaluateEntry resolve prepared = do
         , blockOriginDeclarations = declarations
         , blockOriginYielded = yielded
         }
-      lazyClosure = either (const Nothing) id
-        (closeExpressionBlockWith BlockClosureTarget
-          { blockClosureDeclarationsResolver = resolve declarationScope
-          , blockClosureResultResolver = resolve resultScope
-          , blockClosureDeclarations = declarations
-          , blockClosureYielded = yielded
-          })
+      lazyClosure = closeExpressionBlockWith BlockClosureTarget
+        { blockClosureDeclarationsResolver = resolve declarationScope
+        , blockClosureResultResolver = resolve resultScope
+        , blockClosureDeclarations = declarations
+        , blockClosureYielded = yielded
+        }
   pure (makeEvaluatedExpressionBlockValue
     (EvaluatedExpressionBlock lazyClosure (Just origin)))
 

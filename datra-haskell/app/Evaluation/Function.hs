@@ -20,6 +20,12 @@ import DatraLanguage.AST
   )
 import DatraLanguage.ContextualDeclaration (ContextualRole (..))
 import DatraTypes
+import DatraTypes.Closure
+  ( BlockClosureTarget (..)
+  , FunctionBlockClosure (..)
+  , FunctionClosureTarget (..)
+  , SelfClosureTarget (..)
+  )
 import DatraTypes.Evaluation (ResolutionStack, ScopedInterpreter)
 import DatraTypes.FunctionType
   ( GenericBinder (..)
@@ -28,13 +34,11 @@ import DatraTypes.FunctionType
   , PreparedFunctionDomainMember (..)
   , prepareFunctionDomain
   )
-import DatraTypes.FunctionSource (unresolvedFunctionSource)
 import DatraTypes.Scope
-  ( DeclarationOccurrence
-  , Scope (..)
+  ( Scope (..)
   , ScopedDependentDeclaration
   )
-import Evaluation.Closure (BlockClosureTarget (..), FunctionClosureTarget (..), closeFunctionBlock)
+import Evaluation.Closure (closeFunctionBlock)
 import Evaluation.Closure.Resolver (scopeClosureResolver)
 import Evaluation.Expression.Block (ResolvedExpressionBlock (..), resolveExpressionBlock)
 import Evaluation.Expression.Protected (contextuallySpecify)
@@ -133,8 +137,9 @@ evaluateFunctionType protection written signature attachBlock = do
 createFunctionWithEvaluatedTypes
   :: ScopedInterpreter
   -> (Scope -> [DependentDeclaration Expression Expression] -> Either InterpretingError Scope)
+  -> (ScopedDependentDeclaration -> ResolutionStack -> ResolutionStack)
   -> (Scope -> String -> Either InterpretingError (Maybe ScopedDependentDeclaration))
-  -> Maybe DeclarationOccurrence
+  -> Maybe SelfClosureTarget
   -> EvaluationIdentity
   -> Scope
   -> ResolutionStack
@@ -142,8 +147,8 @@ createFunctionWithEvaluatedTypes
   -> PreparedFunctionSignature
   -> EvaluatedExpressionBlock
   -> Either InterpretingError InterpretedValue
-createFunctionWithEvaluatedTypes evaluate installBody selectCapture declarationSelf identity captured resolving
-    annotatedSignature signature evaluatedBlock = do
+createFunctionWithEvaluatedTypes evaluate installBody seedDeclaration selectCapture declarationSelf
+    identity captured resolving annotatedSignature signature evaluatedBlock = do
   ResolvedExpressionBlock
     { resolvedBlockDeclarationsScope = bodyDeclsScope
     , resolvedBlockResultScope = bodyResultScope
@@ -253,24 +258,35 @@ createFunctionWithEvaluatedTypes evaluate installBody selectCapture declarationS
         (MapSequence (map DeclarationExpression bindings <> [result]))
       signatureSource = makeFunctionSource
         (makeClosedExpression [] writtenSignature)
-      resolve = scopeClosureResolver evaluate resolving selectCapture
-      (retainedSource, retainedInputs) = case closeFunctionBlock FunctionClosureTarget
-          { functionClosureSignatureResolver = resolve captured
-          , functionClosureBlock = BlockClosureTarget
-              { blockClosureDeclarationsResolver = resolve bodyDeclsScope
-              , blockClosureResultResolver = resolve bodyResultScope
-              , blockClosureDeclarations = bindings
-              , blockClosureYielded = result
-              }
-          , functionClosureSelf = declarationSelf
-          , functionClosureGenericNames = map genericBinderNames generics
-          , functionClosureParameterNames = map fst (parameterBindings schema)
-          , functionClosureDomain = writtenDomain
-          , functionClosureCodomain = writtenCodomain
-          } of
-        Right (Just (closedSource, evalInputs)) -> (closedSource, evalInputs)
-        _ -> (unresolvedFunctionSource fallbackExpression, [])
-      implementation = EvaluatedFunction input output Nothing
+      resolve = scopeClosureResolver evaluate resolving seedDeclaration selectCapture
+      closureOutcome = closeFunctionBlock FunctionClosureTarget
+        { functionClosureSignatureResolver = resolve captured
+        , functionClosureBlock = BlockClosureTarget
+            { blockClosureDeclarationsResolver = resolve bodyDeclsScope
+            , blockClosureResultResolver = resolve bodyResultScope
+            , blockClosureDeclarations = bindings
+            , blockClosureYielded = result
+            }
+        , functionClosureSelf = declarationSelf
+        , functionClosureGenerics =
+            [ (genericBinderNames binder, lookup (genericBinderPosition binder) (signatureUpperBounds signature))
+            | binder <- generics
+            ]
+        , functionClosureParameters =
+            [ (name, Just paramDomain)
+            | (name, paramDomain) <- parameters
+            ]
+        , functionClosureDomain = writtenDomain
+        , functionClosureCodomain = writtenCodomain
+        }
+  (retainedSource, retainedInputs) <- case closureOutcome of
+    ClosedFunctionBlock closedSource evalInputs ->
+      Right (closedSource, evalInputs)
+    UnresolvedFunctionBlock selfRec ->
+      Right (unresolvedFunctionSource selfRec fallbackExpression, [])
+    UndecidableFunctionSelfRecursion offending ->
+      Left (FunctionEvaluationFailed (UndecidableSelfRecursion offending))
+  let implementation = EvaluatedFunction input output Nothing
         (Just retainedSource) retainedInputs signatureSource
         (Just prepare) (Just invoke) False Nothing Nothing
       functionValue = makeFunctionValue implementation

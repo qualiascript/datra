@@ -4,35 +4,65 @@ module Evaluation.Closure.Resolver
   ) where
 
 import Control.Applicative ((<|>))
+import Data.List (genericDrop)
 import Data.List.NonEmpty (NonEmpty (..))
-import Data.Maybe (isNothing)
+import Data.Maybe (isNothing, listToMaybe)
 import DatraLanguage.AST
   ( DeclarationBranchProvider (CallerProvider)
   , DeclarationBranchReference (declarationReferenceProvider)
-  , Expression
+  , DependentDeclaration (dependentDeclarationImplementation)
+  , Expression (..)
   )
-import DatraLanguage.DependentDeclaration (dependentDeclarationBranchTemplate)
+import DatraLanguage.ContextualDeclaration
+  ( contextualPrivateName
+  , isContextualAccessOf
+  )
+import DatraLanguage.DependentDeclaration
+  ( dependentDeclarationBranchOrdinal
+  , dependentDeclarationBranchTemplate
+  )
 import DatraTypes
-  ( EvaluatedDependentDeclarationImplementation (InterpretedDependentDeclarationValue)
+  ( DeclarationNameEvidence (declarationPreparedBranches)
+  , EvaluatedDependentDeclarationImplementation
+      ( InterpretedDependentDeclarationValue
+      , NativeDependentDeclarationHook
+      )
   , InterpretingError
+  , NativeDeclarationHook (ExpressionBlockDeclarationHook)
   , PreparedDependentDeclaration (preparedDeclarationCaptures)
   , PreparedDependentSlot (preparedDependentSlotTarget)
+  , evaluatedIdentifierNameDomain
   , isBlockCaptureTarget
+  , literalNameDomain
   , optionalUnderlying
+  , prepareGenericNameFamily
+  , unionNameDomain
   )
 import DatraTypes.Closure
 import DatraTypes.Evaluation (ResolutionStack, ScopedInterpreter)
-import DatraTypes.Scope (Scope, ScopedDependentDeclaration, scopedDeclarationOccurrence)
+import DatraTypes.Scope
+  ( DeclarationLayerIdentity (ContextualDeclarationLayer)
+  , DeclarationLayerImportPolicy (PreferentialImport)
+  , DependentDeclarationLayer (dependentDeclarationLayerIdentity)
+  , Scope (scopeDependentDeclarationLayers)
+  , ScopedDependentDeclaration
+  , dependentDeclarationLayerMembers
+  , scopedDeclarationOccurrence
+  )
 import Evaluation.Declaration.Branch (prepareDependentDeclarationBranchWith)
 import Evaluation.Scope
-  ( dependentDeclarationsForValue
+  ( declarationAcceptsName
+  , dependentDeclarationsForValue
+  , extendImportedDependentDeclarations
   , openedDeclarationProviderAt
   , resolveDeclarationBranchInGroup
   , resolveStaticDeclarationBranch
   , scopeChildEvaluationIdentity
   , scopedDependentDeclarationBranchDeclaration
+  , scopedDependentDeclarationBranchEvidence
   , scopedDependentDeclarationBranchValue
   , scopedDependentDeclarationEvaluatedImplementation
+  , scopedDependentDeclarationFamilyScope
   , scopedDependentDeclarationIsDefinition
   , scopedDependentDeclarationScope
   , scopedDependentDeclarationValue
@@ -41,26 +71,64 @@ import Evaluation.Scope
 scopeClosureResolver
   :: ScopedInterpreter
   -> ResolutionStack
+  -> (ScopedDependentDeclaration -> ResolutionStack -> ResolutionStack)
   -> (Scope -> String -> Either InterpretingError (Maybe ScopedDependentDeclaration))
   -> Scope
-  -> Resolver (Either InterpretingError)
-scopeClosureResolver evaluate resolving select scope = Resolver
-  { resolveDependency = resolve
+  -> Resolver
+scopeClosureResolver evaluate resolving seedDeclaration select scope = Resolver
+  { resolveName = resolveOne
+  , resolveStaticPath = resolvePathTail
+  , resolveBranch = resolveStaticBranchDep
   , resolveOpenedDeclarationProvider = (`openedDeclarationProviderAt` scope)
   , classifyBranchCaptures = classifyCaptures
+  , isExpressionBlockBranch = isBlockHookBranch
+  , resolveContextualRole = resolveContextual
+  , resolveGenericBinder = resolveGeneric
+  , resolveDependentIdentifierDomain = resolveIdentifierDomain
+  , evaluateStaticValue = evalStatic
   }
   where
-    resolve (rootName :| _) = do
-      selected <- select scope rootName
-      pure (selected >>= retain)
+    recurse = scopeClosureResolver evaluate resolving seedDeclaration select
+
+    resolveOne name = case select scope name of
+      Right (Just scoped) -> maybe DependencyAbsent DependencyResolved (retain scoped)
+      Right Nothing -> DependencyAbsent
+      Left _ -> DependencyDeferred
+
+    resolvePathTail (rootName :| tailNames) =
+      walkStaticTail scope (rootName : tailNames)
+
+    walkStaticTail _ [] = DependencyAbsent
+    walkStaticTail currentScope (segment : rest) =
+      case select currentScope segment of
+        Left _ -> DependencyDeferred
+        Right Nothing -> DependencyAbsent
+        Right (Just scoped)
+          | null rest ->
+              maybe DependencyAbsent DependencyResolved (retain scoped)
+          | Just (InterpretedDependentDeclarationValue val) <-
+              scopedDependentDeclarationEvaluatedImplementation scoped ->
+              case dependentDeclarationsForValue val of
+                Left _ -> DependencyAbsent
+                Right group ->
+                  let opened = extendImportedDependentDeclarations
+                        PreferentialImport group currentScope
+                  in walkStaticTail opened rest
+          | otherwise -> DependencyDeferred
+
+    resolveStaticBranchDep reference =
+      case resolveStaticDeclarationBranch reference scope of
+        Nothing -> DependencyAbsent
+        Just branch ->
+          maybe DependencyAbsent DependencyResolved
+            (retain (scopedDependentDeclarationBranchDeclaration branch))
 
     retain scoped
       | Just declaration <- scopedDependentDeclarationValue scoped =
           Just (SourceDependency Dependency
             { dependencyKey = scopedDeclarationOccurrence scoped
             , dependencyDeclaration = declaration
-            , dependencyResolver =
-                scopeClosureResolver evaluate resolving select (scopedDependentDeclarationScope scoped)
+            , dependencyResolver = recurse (scopedDependentDeclarationScope scoped)
             })
       | Just (InterpretedDependentDeclarationValue _) <-
           scopedDependentDeclarationEvaluatedImplementation scoped =
@@ -68,34 +136,93 @@ scopeClosureResolver evaluate resolving select scope = Resolver
       | scopedDependentDeclarationIsDefinition scoped = Just DefinitionReference
       | otherwise = Nothing
 
-    classifyCaptures reference captures = do
-      maybeBranch <- resolveBranch reference
-      pure $ case maybeBranch of
+    isBlockHookBranch reference =
+      case resolveStaticDeclarationBranch reference scope of
+        Just branch ->
+          case scopedDependentDeclarationEvaluatedImplementation
+                 (scopedDependentDeclarationBranchDeclaration branch) of
+            Just (NativeDependentDeclarationHook ExpressionBlockDeclarationHook) -> True
+            _ -> False
+        Nothing -> False
+
+    resolveContextual name = go (scopeDependentDeclarationLayers scope)
+      where
+        go [] = Nothing
+        go (layer : rest) =
+          case filter (declarationAcceptsName name) (dependentDeclarationLayerMembers layer) of
+            [] -> go rest
+            matches -> case dependentDeclarationLayerIdentity layer of
+              Just (ContextualDeclarationLayer role)
+                | any (isContextualMember role) matches -> Just role
+              _ -> Nothing
+        isContextualMember role scoped =
+          case scopedDependentDeclarationValue scoped of
+            Just decl -> isContextualAccessOf role (dependentDeclarationImplementation decl)
+            Nothing -> name == contextualPrivateName role
+
+    resolveGeneric argument =
+      either (const Nothing) Just
+        (prepareGenericNameFamily
+          (evaluate (scopeChildEvaluationIdentity 0 scope) scope resolving)
+          argument)
+
+    resolveIdentifierDomain expr = case expr of
+      SyntaxBoundary inner -> resolveIdentifierDomain inner
+      OptionalType inner -> resolveIdentifierDomain inner
+      IdentifierExpression inner -> resolveIdentifierDomain inner
+      EitherType left right ->
+        unionNameDomain <$> resolveIdentifierDomain left <*> resolveIdentifierDomain right
+      AsciiStringLiteral name -> Just (literalNameDomain name)
+      _ ->
+        either (const Nothing) (Just . evaluatedIdentifierNameDomain)
+          (evaluate (scopeChildEvaluationIdentity 0 scope) scope resolving expr)
+
+    evalStatic expr =
+      either (const Nothing) Just
+        (evaluate (scopeChildEvaluationIdentity 0 scope) scope resolving expr)
+
+    classifyCaptures reference captures =
+      case lookupBranch reference of
         Nothing -> defaultCaptures
         Just branch ->
-          let branchScope = scopedDependentDeclarationScope
-                (scopedDependentDeclarationBranchDeclaration branch)
-              template = dependentDeclarationBranchTemplate
-                (scopedDependentDeclarationBranchValue branch)
-              evaluateTarget index targetExpr = evaluate
-                (scopeChildEvaluationIdentity index branchScope)
-                branchScope resolving targetExpr
-          in case prepareDependentDeclarationBranchWith evaluateTarget template of
-              Right prepared ->
-                maybe defaultCaptures id
-                  (pairBranchCaptures (preparedDeclarationCaptures prepared) captures)
-              Left _ -> defaultCaptures
+          case cachedBranch branch of
+            Just prepared ->
+              maybe defaultCaptures id
+                (pairBranchCaptures (preparedDeclarationCaptures prepared) captures)
+            Nothing ->
+              let decl = scopedDependentDeclarationBranchDeclaration branch
+                  familyScope = scopedDependentDeclarationFamilyScope decl
+                  seededResolving = seedDeclaration decl resolving
+                  template = dependentDeclarationBranchTemplate
+                    (scopedDependentDeclarationBranchValue branch)
+                  evaluateTarget index targetExpr = evaluate
+                    (scopeChildEvaluationIdentity index familyScope)
+                    familyScope seededResolving targetExpr
+              in case prepareDependentDeclarationBranchWith evaluateTarget template of
+                  Right prepared ->
+                    maybe defaultCaptures id
+                      (pairBranchCaptures (preparedDeclarationCaptures prepared) captures)
+                  Left _ -> defaultCaptures
       where
         defaultCaptures = map (ExpressionCapture,) captures
 
-    resolveBranch reference = case declarationReferenceProvider reference of
+        cachedBranch branch = do
+          evidence <- scopedDependentDeclarationBranchEvidence branch
+          let ordinal = dependentDeclarationBranchOrdinal
+                (scopedDependentDeclarationBranchValue branch)
+          case declarationPreparedBranches evidence of
+            Right preparedBranches ->
+              listToMaybe (genericDrop ordinal preparedBranches)
+            Left _ -> Nothing
+
+    lookupBranch reference = case declarationReferenceProvider reference of
       Just (CallerProvider providerExpr) ->
         case evaluate (scopeChildEvaluationIdentity 0 scope) scope resolving providerExpr of
           Right providerVal ->
-            pure $ either (const Nothing) (resolveDeclarationBranchInGroup reference)
+            either (const Nothing) (resolveDeclarationBranchInGroup reference)
               (dependentDeclarationsForValue providerVal)
-          Left _ -> pure Nothing
-      _ -> pure (resolveStaticDeclarationBranch reference scope)
+          Left _ -> Nothing
+      _ -> resolveStaticDeclarationBranch reference scope
 
 -- | Structurally align prepared template slots with supplied capture expressions.
 -- Matches all slots first, then required slots when optional slots are omitted.

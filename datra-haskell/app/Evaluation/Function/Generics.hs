@@ -23,6 +23,7 @@ import DatraLanguage.AST
   , GenericArgument (..)
   , GenericPolarity (..)
   , IdentifierExpression (..)
+  , SimpleIdentifierString (..)
   , mapExpressionChildren
   )
 import DatraLanguage.Scoping (dependentArgumentParts)
@@ -44,6 +45,7 @@ import Evaluation.Scope
   )
 import Evaluation.Scope.GenericProtection (genericContinuationHandoff, protectGenericExistential)
 import Evaluation.Scope.Protection (currentScopeLabel, protectWithPoliciesOf)
+import Numeric.Natural (Natural)
 
 prepareGenericBinders :: Interpreter -> Expression
   -> Either InterpretingError [GenericBinder GenericNameFamily]
@@ -174,20 +176,16 @@ validateGenericArgumentsExcept
         remaining
     validateEntries _ [] = Right ()
     validateEntries genericScope (entry : remaining) = do
-      case namedDomainParameter entry of
-        Just (name, annotation)
-          | not (isGenericName name) -> validateNamed genericScope name annotation
-        _ -> Right ()
-      validateEntries genericScope remaining
-    validateNamed genericScope name annotation =
-      case lookup name supplied of
+      let currentScope = extendDependentDeclarations genericScope captured
+          evalInCurrent offset = evaluate
+            (scopeChildEvaluationIdentity offset captured)
+            currentScope resolving
+      case matchingDomainParameters evalInCurrent (fromIntegral (length genericScope)) isGenericName supplied entry of
+        Just (matching, annotation) -> do
+          target <- evalInCurrent (fromIntegral (length genericScope + 1)) annotation
+          mapM_ (\(_, value) -> () <$ specifyValues value target) matching
         Nothing -> Right ()
-        Just value -> do
-          target <- evaluate
-            (scopeChildEvaluationIdentity
-              (fromIntegral (length genericScope)) captured)
-            (extendDependentDeclarations genericScope captured) resolving annotation
-          () <$ specifyValues value target
+      validateEntries genericScope remaining
 
 inferGenericArgument
   :: ScopedInterpreter
@@ -430,30 +428,37 @@ prepareProtectedDomain
           evalInCurrent offset = evaluate
             (scopeChildEvaluationIdentity offset domainScope)
             currentScope resolving
-      extended <- case dependentArgumentParts entry of
-        Just (IdentifierExpressionBody nameBody, _, annotation, given)
-          | Just effective <- annotation <|> given -> do
-              case evalInCurrent (fromIntegral (length prepared)) nameBody of
-                Right nameValue ->
-                  let domain = evaluatedNameDomain nameValue
-                      matching =
-                        [ (name, value)
-                        | (name, value) <- supplied
-                        , not (isGenericName name)
-                        , selectNameDomainMember domain name == DecisionProved ()
-                        ]
-                  in case matching of
-                    [] -> Right prepared
-                    _ -> do
-                      target <- evalInCurrent
-                        (fromIntegral (length prepared + 1)) effective
-                      let protected =
-                            [ (name, protectWithPoliciesOf domainActivation [target] value)
-                            | (name, value) <- matching
-                            ]
-                      pure (protected <> prepared)
-                Left _ -> Right prepared
-        _ -> Right prepared
+      extended <- case matchingDomainParameters evalInCurrent (fromIntegral (length prepared)) isGenericName supplied entry of
+        Just (matching, effective) -> do
+          target <- evalInCurrent (fromIntegral (length prepared + 1)) effective
+          let protected =
+                [ (name, protectWithPoliciesOf domainActivation [target] value)
+                | (name, value) <- matching
+                ]
+          pure (protected <> prepared)
+        Nothing -> Right prepared
       protectEntries extended remaining
 
     isGenericName name = any (genericBinderAcceptsName name) generics
+
+matchingDomainParameters
+  :: (Natural -> Expression -> Either InterpretingError InterpretedValue)
+  -> Natural
+  -> (String -> Bool)
+  -> [(String, InterpretedValue)]
+  -> Expression
+  -> Maybe ([(String, InterpretedValue)], Expression)
+matchingDomainParameters evalAt offset isGenericName supplied entry = do
+  (IdentifierExpressionBody nameBody, _, annotation, given) <- dependentArgumentParts entry
+  effective <- annotation <|> given
+  nameValue <- either (const Nothing) Just (evalAt offset nameBody)
+  let nameDomain = evaluatedIdentifierNameDomain nameValue
+      matching =
+        [ (name, value)
+        | (name, value) <- supplied
+        , not (isGenericName name)
+        , selectNameDomainMember nameDomain name == DecisionProved ()
+        ]
+  case matching of
+    [] -> Nothing
+    _ -> Just (matching, effective)

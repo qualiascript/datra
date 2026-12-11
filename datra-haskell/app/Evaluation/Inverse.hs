@@ -6,40 +6,56 @@
 -- function's inverse proof; expression bodies referencing captures or @it@ use
 -- the exact same structural + common-sense numeric + finite-exhaustion builder.
 module Evaluation.Inverse
-  ( deriveFunctionInverse
+  ( CaptureDependency (..)
+  , mayDependOnCaptures
+  , analyzeCaptureDependency
+  , deriveFunctionInverse
   , prepareDeclarationCanonicalEvidence
   ) where
 
+import Control.Monad.Trans.Class (lift)
+import Control.Monad.Trans.State.Strict (evalStateT, execState, modify', runState, state)
 import Data.Functor.Const (Const (..))
+import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
-import Data.Monoid (Any (..))
 import Data.Set (Set)
 import Data.Set qualified as Set
 import DatraLanguage.AST
-  ( DeclarationBranchReference (..)
-  , DependentDeclaration
+  ( DeclarationBranchProvider (CallerProvider)
+  , DeclarationBranchReference (..)
+  , DependentDeclaration (..)
   , Expression (..)
+  , GenericArgument (genericArgumentName)
   , IdentifierExpression (..)
   , SimpleIdentifierString (..)
   , StringTemplateInterpolation (..)
+  , dependentDeclarationIsLet
   , literalIdentifierName
   , simpleIdentifierStringText
   )
 import DatraLanguage.ContextualDeclaration
   ( ContextualRole (ContextualIt)
   , contextualAccessRole
-  , contextualRoleNames
+  , contextualPrivateName
   , contextualSurfaceName
   , isContextualAccessOf
   )
+import DatraLanguage.DependentDeclaration (identifierExpressionBranches)
 import DatraLanguage.Scoping
   ( ChildScope (..)
+  , declarationStaticNames
+  , dependentArgumentParts
+  , staticIdentifierNames
   , traverseScopedExpressionChildren
   )
 import DatraTypes
 import DatraTypes.Evaluation (ResolutionStack, ScopedInterpreter)
-import DatraTypes.FunctionType (GenericBinder)
+import DatraTypes.FunctionType
+  ( GenericBinder
+  , functionTypeIdentifiers
+  , traverseFunctionTypeGenerics
+  )
 import DatraTypes.Scope
   ( DeclarationOccurrence
   , DependentDeclarationBinding (..)
@@ -51,10 +67,40 @@ import Evaluation.Scope
   ( resolveStaticDeclarationBranch
   , scopedDependentDeclarationBranchDeclaration
   , scopedDependentDeclarationBranchEvidence
+  , scopedDependentDeclarationEvaluatedImplementation
   , scopedDependentDeclarationImplementation
   , scopedDependentDeclarationScope
   )
 import Numeric.Natural (Natural)
+
+-- | Whether an expression may depend on enclosing declaration captures or @it@.
+data CaptureDependency
+  = CaptureIndependent
+  | UsesCaptures
+  | CaptureDependencyUnknown
+  deriving (Eq, Show)
+
+mayDependOnCaptures :: CaptureDependency -> Bool
+mayDependOnCaptures CaptureIndependent = False
+mayDependOnCaptures UsesCaptures = True
+mayDependOnCaptures CaptureDependencyUnknown = True
+
+newtype CaptureDependencyMonoid = CaptureDependencyMonoid
+  { getCaptureDependency :: CaptureDependency }
+
+instance Semigroup CaptureDependencyMonoid where
+  CaptureDependencyMonoid left <> CaptureDependencyMonoid right =
+    CaptureDependencyMonoid (combineCaptureDependency left right)
+
+instance Monoid CaptureDependencyMonoid where
+  mempty = CaptureDependencyMonoid CaptureIndependent
+
+combineCaptureDependency :: CaptureDependency -> CaptureDependency -> CaptureDependency
+combineCaptureDependency UsesCaptures _ = UsesCaptures
+combineCaptureDependency _ UsesCaptures = UsesCaptures
+combineCaptureDependency CaptureDependencyUnknown _ = CaptureDependencyUnknown
+combineCaptureDependency _ CaptureDependencyUnknown = CaptureDependencyUnknown
+combineCaptureDependency CaptureIndependent CaptureIndependent = CaptureIndependent
 
 -- | Build a lazy 'FunctionInverseProof' for a source function block.
 -- Ordinary non-@val@ functions never force this computation.
@@ -81,7 +127,7 @@ deriveFunctionInverse evaluate captured resolving insertionId generics parameter
             [] -> [prepareDependentSlot Nothing inputDomain]
             _ -> [prepareDependentSlot (Just name) domain | (name, domain) <- parameters]
           evaluateStatic = evaluate (scopeChildIdentity 0) captured resolving
-      analyzed <- analyzeExpressionInverter slots evaluateStatic
+      analyzed <- analyzeExpressionInverter captured slots evaluateStatic
         (resolveBranchInverse Nothing captured) result
       case analyzed of
         Just inverter -> do
@@ -105,23 +151,24 @@ prepareDeclarationCanonicalEvidence
   -> Either InterpretingError DeclarationCanonicalEvidence
 prepareDeclarationCanonicalEvidence evaluateStaticInScope evaluateWitness scoped nameEvidence = do
   branches <- declarationPreparedBranches nameEvidence
-  let occurrence = scopedDeclarationOccurrence scoped
-      captured = scopedDependentDeclarationScope scoped
-      writtenHead = case dependentDeclarationBindingHead (scopedDeclarationBinding scoped) of
-        IdentifierExpressionBody expr -> expr
-      evaluateBranchTuple branchOrdinal branch values =
-        evaluateWitness (DeclarationSourceWitness branchOrdinal branch values)
-  candidates <- traverse
-    (\(branchOrdinal, branch) ->
-      proveBranch occurrence captured writtenHead evaluateStaticInScope
-        (evaluateBranchTuple branchOrdinal branch)
-        scoped branchOrdinal branch)
-    (zip [0 ..] branches)
-  combined <- sumValueImages candidates
+  provedCandidates <- evalStateT (traverse proveNext branches) (0 :: Natural)
+  combined <- sumValueImages provedCandidates
   valueImage <- case combined of
     Right proved -> Right proved
     Left (providers, decision) -> requireProvedValueImage providers decision
   pure (makeDeclarationCanonicalEvidence occurrence nameEvidence valueImage evaluateWitness)
+  where
+    occurrence = scopedDeclarationOccurrence scoped
+    captured = scopedDependentDeclarationScope scoped
+    writtenHead = case dependentDeclarationBindingHead (scopedDeclarationBinding scoped) of
+      IdentifierExpressionBody expr -> expr
+    evaluateBranchTuple branchOrdinal branch values =
+      evaluateWitness (DeclarationSourceWitness branchOrdinal branch values)
+    proveNext branch = do
+      branchOrdinal <- state (\idx -> (idx, idx + 1))
+      lift (proveBranch occurrence captured writtenHead evaluateStaticInScope
+        (evaluateBranchTuple branchOrdinal branch)
+        scoped branchOrdinal branch)
 
 proveBranch
   :: DeclarationOccurrence
@@ -177,11 +224,11 @@ proveBranch occurrence captured writtenHead evaluateStaticInScope evaluateTuple 
             (constantSlotInverter payload) evaluateTuple
 
     proveSourceExpression impl
-      | not (exprReferencesCaptures captureNames impl) = do
+      | not (mayDependOnCaptures (analyzeCaptureDependency captured captureNames impl)) = do
           rhsVal <- evaluateStatic impl
           proveEvaluatedPayload rhsVal
       | otherwise = do
-          analyzed <- analyzeExpressionInverter captures evaluateStatic
+          analyzed <- analyzeExpressionInverter captured captures evaluateStatic
             (resolveBranchInverse (Just occurrence) captured) impl
           case analyzed of
             Just inverter -> do
@@ -198,27 +245,31 @@ proveBranch occurrence captured writtenHead evaluateStaticInScope evaluateTuple 
 --------------------------------------------------------------------------------
 
 analyzeExpressionInverter
-  :: [PreparedDependentSlot]
+  :: Scope
+  -> [PreparedDependentSlot]
   -> (Expression -> Either InterpretingError InterpretedValue)
   -> (DeclarationBranchReference Expression -> Either InterpretingError (Maybe FunctionInverseEvidence))
   -> Expression
   -> Either InterpretingError (Maybe BranchSlotInverter)
-analyzeExpressionInverter slots evaluateStatic resolveBranch expr = go expr
+analyzeExpressionInverter captured slots evaluateStatic resolveBranch expr = go expr
   where
     captureNames = slotNameSet slots
     slotByName :: Map String (Natural, PreparedDependentSlot)
-    slotByName = Map.fromList
-      [ (name, (idx, slot))
-      | (idx, slot) <- zip [0 ..] slots
-      , Just name <- [preparedDependentSlotName slot]
-      ]
+    slotByName = snd $ execState (mapM_ registerSlot slots) (0, Map.empty)
+      where
+        registerSlot slot = modify' $ \(idx, acc) ->
+          let nextAcc = case preparedDependentSlotName slot of
+                Just name -> Map.insert name (idx, slot) acc
+                Nothing -> acc
+          in (idx + 1, nextAcc)
     itName = contextualSurfaceName ContextualIt
+    isIndependent = not . mayDependOnCaptures . analyzeCaptureDependency captured captureNames
 
     go (SyntaxBoundary inner) = go inner
     go current
       | isContextualAccessOf ContextualIt current = Just <$> contextualItSlotInverter slots
     go current
-      | not (exprReferencesCaptures captureNames current) = do
+      | isIndependent current = do
           value <- evaluateStatic current
           Right (Just (constantSlotInverter value))
     go (IdentifierReference (SimpleIdentifierString name))
@@ -233,7 +284,7 @@ analyzeExpressionInverter slots evaluateStatic resolveBranch expr = go expr
     go (ReverseMapSpecification target source) =
       go (MapSpecification source target)
     go (MapSpecification sourceOperand targetOperand)
-      | not (exprReferencesCaptures captureNames targetOperand) = do
+      | isIndependent targetOperand = do
           targetVal <- evaluateStatic targetOperand
           fmap (`specificationSlotInverter` targetVal) <$> go sourceOperand
       | otherwise = Right Nothing
@@ -286,25 +337,19 @@ analyzeExpressionInverter slots evaluateStatic resolveBranch expr = go expr
     go (Plus inner) = go inner
     go (Minus inner) = applyNumericOp NumericalNegateOp inner
     go (Addition left right)
-      | not (exprReferencesCaptures captureNames left) =
-          applyNumericConstOp NumericalAddConstant left right
-      | not (exprReferencesCaptures captureNames right) =
-          applyNumericConstOp NumericalAddConstant right left
+      | isIndependent left = applyNumericConstOp NumericalAddConstant left right
+      | isIndependent right = applyNumericConstOp NumericalAddConstant right left
       | otherwise = Right Nothing
     go (Subtraction left right)
-      | not (exprReferencesCaptures captureNames right) =
-          applyNumericConstOp NumericalSubtractConstant right left
-      | not (exprReferencesCaptures captureNames left) =
-          applyNumericConstOp NumericalSubtractFromConstant left right
+      | isIndependent right = applyNumericConstOp NumericalSubtractConstant right left
+      | isIndependent left = applyNumericConstOp NumericalSubtractFromConstant left right
       | otherwise = Right Nothing
     go (Multiplication left right)
-      | not (exprReferencesCaptures captureNames left) =
-          applyNumericConstOp NumericalMultiplyConstant left right
-      | not (exprReferencesCaptures captureNames right) =
-          applyNumericConstOp NumericalMultiplyConstant right left
+      | isIndependent left = applyNumericConstOp NumericalMultiplyConstant left right
+      | isIndependent right = applyNumericConstOp NumericalMultiplyConstant right left
       | otherwise = Right Nothing
     go (Exponentiation baseExpr expExpr)
-      | not (exprReferencesCaptures captureNames expExpr) = do
+      | isIndependent expExpr = do
           expVal <- evaluateStatic expExpr
           case requireNaturalExponent expVal of
             Right n -> applyNumericOp (NumericalExponentConstant n) baseExpr
@@ -312,7 +357,7 @@ analyzeExpressionInverter slots evaluateStatic resolveBranch expr = go expr
       | otherwise = Right Nothing
     -- Composition with a callable carrying FunctionInverseEvidence.
     go (FunctionApplication fnExpr argExpr)
-      | not (exprReferencesCaptures captureNames fnExpr) = do
+      | isIndependent fnExpr = do
           fnVal <- evaluateStatic fnExpr
           case interpretedFunctionInverse fnVal of
             Just proofEither -> do
@@ -375,30 +420,200 @@ resolveBranchInverse activeOccurrence scope reference =
 slotNameSet :: [PreparedDependentSlot] -> Set String
 slotNameSet slots =
   Set.fromList
-    (contextualRoleNames ContextualIt
-      <> [name | slot <- slots, Just name <- [preparedDependentSlotName slot]])
+    [ name
+    | slot <- slots
+    , Just name <- [preparedDependentSlotName slot]
+    ]
 
--- | Exhaustively check whether an expression mentions any capture slot or @it@
--- from the enclosing declaration scope, delegating all lexical and contextual
--- scope transitions to 'DatraLanguage.Scoping.traverseScopedExpressionChildren'.
-exprReferencesCaptures :: Set String -> Expression -> Bool
-exprReferencesCaptures names = go 0 names
+-- | Analyze whether an expression depends on enclosing declaration capture
+-- slots or @it@, using 'NameDomain' for dynamic 'Lookup' and branch heads,
+-- checking bare/dynamic @_it@, and delegating function-type telescopes and
+-- nested @do@ blocks semantically.
+analyzeCaptureDependency :: Scope -> Set String -> Expression -> CaptureDependency
+analyzeCaptureDependency scope captureNames = go 0 initialActive
   where
     itSurface = contextualSurfaceName ContextualIt
+    itPrivate = contextualPrivateName ContextualIt
+    initialActive = Set.insert itSurface captureNames
 
-    go :: Natural -> Set String -> Expression -> Bool
+    isBarePrivateIt (SyntaxBoundary inner) = isBarePrivateIt inner
+    isBarePrivateIt (IdentifierReference (SimpleIdentifierString name)) = name == itPrivate
+    isBarePrivateIt _ = False
+
+    activeNameDomain itDepth active =
+      let activeNames =
+            [ name
+            | name <- Set.toList active
+            , name /= itSurface || itDepth == 0
+            ]
+            <> [itPrivate | itDepth == 0]
+      in foldr (unionNameDomain . literalNameDomain) emptyNameDomain activeNames
+
+    isExpressionBlockRef ref = case resolveStaticDeclarationBranch ref scope of
+      Just branch ->
+        case scopedDependentDeclarationEvaluatedImplementation
+               (scopedDependentDeclarationBranchDeclaration branch) of
+          Just (NativeDependentDeclarationHook ExpressionBlockDeclarationHook) -> True
+          _ -> False
+      Nothing -> False
+
+    go :: Natural -> Set String -> Expression -> CaptureDependency
     go itDepth active expr
       | Just (ContextualIt, depth) <- contextualAccessRole expr =
-          depth >= itDepth
+          case compare depth itDepth of
+            LT -> CaptureIndependent
+            EQ -> UsesCaptures
+            GT -> CaptureDependencyUnknown
+      | FunctionApplication fn arg <- expr
+      , isBarePrivateIt fn =
+          combineCaptureDependency (go itDepth active arg) CaptureDependencyUnknown
+      | isBarePrivateIt expr =
+          if itDepth == 0 then UsesCaptures else CaptureDependencyUnknown
+      | FunctionApplication sigExpr (DeclarationBranchApplication ref captures) <- expr
+      , Just (domain, codomain) <- unwrapFunctionType sigExpr
+      , isExpressionBlockRef ref =
+          let (sigDep, genericNames) = analyzeFunctionType itDepth active domain codomain
+              paramNames = Set.fromList
+                [ simpleIdentifierStringText s
+                | paramExpr <- functionTypeIdentifiers domain
+                , Just (headExpr, _, _, _) <- [dependentArgumentParts paramExpr]
+                , s <- staticIdentifierNames headExpr
+                ]
+              bodyActive = Set.difference (Set.difference active genericNames) paramNames
+              refDep = analyzeBranchHead itDepth active ref
+              capturesDep = analyzeBlockCaptures (itDepth + 1) bodyActive captures
+          in foldr combineCaptureDependency CaptureIndependent [sigDep, refDep, capturesDep]
+      | FunctionTypeExpression domain codomain <- expr =
+          fst (analyzeFunctionType itDepth active domain codomain)
       | otherwise = case expr of
-          GenericIntroductionExpression _ -> True
+          GenericIntroductionExpression _ -> CaptureDependencyUnknown
           IdentifierReference (SimpleIdentifierString name)
-            | name == itSurface -> itDepth == 0 && Set.member name active
-            | otherwise -> Set.member name active
-          _ -> getAny . getConst $ traverseScopedExpressionChildren visitChild expr
+            | name == itSurface ->
+                if itDepth == 0 && Set.member name active
+                  then UsesCaptures
+                  else CaptureIndependent
+            | otherwise ->
+                if Set.member name active then UsesCaptures else CaptureIndependent
+          Lookup operand ->
+            let operandDep = go itDepth active operand
+                queryDomain = staticExpressionNameDomain operand
+                overlapDep = case decideNameDomainOverlap queryDomain (activeNameDomain itDepth active) of
+                  DecisionRefuted -> CaptureIndependent
+                  DecisionProved _ -> UsesCaptures
+                  DecisionUndecidable -> CaptureDependencyUnknown
+            in combineCaptureDependency operandDep overlapDep
+          DeclarationBranchExpression ref ->
+            analyzeBranchHead itDepth active ref
+          DeclarationBranchApplication ref captures ->
+            foldr combineCaptureDependency
+              (analyzeBranchHead itDepth active ref)
+              (map (go itDepth active) captures)
+          _ -> getCaptureDependency . getConst $ traverseScopedExpressionChildren visitChild expr
       where
-        visitChild scope child = Const . Any $
-          let shadowed = Set.fromList (map simpleIdentifierStringText (childScopeLexicalNames scope))
+        visitChild childScope child = Const . CaptureDependencyMonoid $
+          let shadowed = Set.fromList (map simpleIdentifierStringText (childScopeLexicalNames childScope))
               nextActive = Set.difference active shadowed
-              itDelta = fromIntegral (length (filter (== ContextualIt) (childScopeContextualRoles scope)))
+              itDelta = fromIntegral (length (filter (== ContextualIt) (childScopeContextualRoles childScope)))
           in go (itDepth + itDelta) nextActive child
+
+    analyzeBranchHead itDepth active ref =
+      let providerDep = case declarationReferenceProvider ref of
+            Just (CallerProvider source) -> go itDepth active source
+            _ -> CaptureIndependent
+          targetDomain = activeNameDomain itDepth active
+          headDep = foldr combineCaptureDependency CaptureIndependent
+            [ case decideNameDomainOverlap (skeletonNameDomain (NonEmpty.toList parts)) targetDomain of
+                DecisionRefuted -> CaptureIndependent
+                DecisionProved _ -> UsesCaptures
+                DecisionUndecidable -> CaptureDependencyUnknown
+            | parts <- identifierExpressionBranches (declarationReferenceHead ref)
+            ]
+      in combineCaptureDependency providerDep headDep
+
+    analyzeFunctionType itDepth active domain codomain =
+      let ((_, _, (_, finalActive)), dep) =
+            runState
+              (traverseFunctionTypeGenerics
+                extendGeneric
+                applyChild
+                visitExpr
+                (itDepth, active)
+                domain
+                codomain)
+              CaptureIndependent
+          addedNames = Set.difference active finalActive
+      in (dep, addedNames)
+      where
+        extendGeneric arg (d, act) =
+          let names = Set.fromList (map simpleIdentifierStringText (staticIdentifierNames (genericArgumentName arg)))
+          in pure (d, Set.difference act names)
+        applyChild childScope (d, act) =
+          let shadowed = Set.fromList (map simpleIdentifierStringText (childScopeLexicalNames childScope))
+              itDelta = fromIntegral (length (filter (== ContextualIt) (childScopeContextualRoles childScope)))
+          in (d + itDelta, Set.difference act shadowed)
+        visitExpr (d, act) e = do
+          modify' (combineCaptureDependency (go d act e))
+          pure e
+
+    analyzeBlockCaptures itDepth active captures = case captures of
+      [blockCapture, yieldCapture] ->
+        let (blockDep, introduced) = analyzeBlockCapture itDepth active blockCapture
+            yieldDep = go itDepth (Set.difference active introduced) yieldCapture
+        in combineCaptureDependency blockDep yieldDep
+      _ -> foldr combineCaptureDependency CaptureIndependent (map (go itDepth active) captures)
+
+    analyzeBlockCapture itDepth active capture = case capture of
+      SyntaxBoundary inner -> analyzeBlockCapture itDepth active inner
+      DeclarationExpression decl ->
+        analyzeBlockItems itDepth active [Left decl]
+      MapSequence entries ->
+        analyzeBlockItems itDepth active (map toItem entries)
+      AtlasMap entries ->
+        analyzeBlockItems itDepth active (map toItem entries)
+      _ -> (go itDepth active capture, Set.empty)
+      where
+        toItem (DeclarationExpression decl) = Left decl
+        toItem e = Right e
+
+    analyzeBlockItems itDepth active items =
+      let letShadowed = Set.fromList
+            [ simpleIdentifierStringText name
+            | Left decl <- items
+            , dependentDeclarationIsLet decl
+            , name <- declarationStaticNames decl
+            ]
+          step acc _ [] = (CaptureIndependent, acc)
+          step acc curActive (item : rest) = case item of
+            Left decl ->
+              let declDep = go itDepth curActive (DeclarationExpression decl)
+                  added = if dependentDeclarationIsLet decl
+                    then Set.empty
+                    else Set.fromList (map simpleIdentifierStringText (declarationStaticNames decl))
+                  (restDep, finalAcc) = step (Set.union acc added) (Set.difference curActive added) rest
+              in (combineCaptureDependency declDep restDep, finalAcc)
+            Right e ->
+              let eDep = go itDepth curActive e
+                  (restDep, finalAcc) = step acc curActive rest
+              in (combineCaptureDependency eDep restDep, finalAcc)
+      in step letShadowed (Set.difference active letShadowed) items
+
+staticExpressionNameDomain :: Expression -> NameDomain
+staticExpressionNameDomain expr = case expr of
+  SyntaxBoundary inner -> staticExpressionNameDomain inner
+  AsciiStringLiteral literal -> literalNameDomain literal
+  StringTemplate parts ->
+    foldr (concatNameDomain . partDomain) (literalNameDomain "") (NonEmpty.toList parts)
+    where
+      partDomain (StringTemplateInterpolation inner) = staticExpressionNameDomain inner
+  MapConcatenation left right ->
+    concatNameDomain (staticExpressionNameDomain left) (staticExpressionNameDomain right)
+  EitherType left right ->
+    unionNameDomain (staticExpressionNameDomain left) (staticExpressionNameDomain right)
+  Conditional _ consequent alternative ->
+    unionNameDomain (staticExpressionNameDomain consequent) (staticExpressionNameDomain alternative)
+  _ -> unknownNameDomain
+
+unwrapFunctionType :: Expression -> Maybe (Expression, Expression)
+unwrapFunctionType (FunctionTypeExpression domain codomain) = Just (domain, codomain)
+unwrapFunctionType (SyntaxBoundary inner) = unwrapFunctionType inner
+unwrapFunctionType _ = Nothing

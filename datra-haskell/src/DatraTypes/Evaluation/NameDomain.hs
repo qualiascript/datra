@@ -6,6 +6,7 @@ module Evaluation.NameDomain
   , literalNameDomain
   , unknownNameDomain
   , evaluatedNameDomain
+  , evaluatedIdentifierNameDomain
   , unionNameDomain
   , concatNameDomain
   , skeletonNameDomain
@@ -21,7 +22,7 @@ module Evaluation.NameDomain
   ) where
 
 import Data.List (isPrefixOf, stripPrefix)
-import DatraLanguage.AST (Expression, StringTemplateInterpolation)
+import DatraLanguage.AST (Expression, SimpleIdentifierString (..), StringTemplateInterpolation)
 import Evaluation.Either
   ( DisjointnessDecision (..)
   , decideFederationDisjointness
@@ -90,6 +91,19 @@ evaluatedNameDomain value
           (evaluatedNameDomain right)
       TemplateForm underlying -> evaluatedNameDomain underlying
       _ -> EvaluatedNameDomain value
+
+-- | Lift an evaluated dependent-argument / identifier expression value into a
+-- 'NameDomain', unwrapping 'IdentifierExpressionForm' and ignoring 'NothingForm'
+-- from optional names.
+evaluatedIdentifierNameDomain :: InterpretedValue -> NameDomain
+evaluatedIdentifierNameDomain value = case interpretedForm value of
+  IdentifierExpressionForm (SimpleIdentifierString name) -> literalNameDomain name
+  NothingForm -> emptyNameDomain
+  EitherForm alternatives ->
+    unionNameDomain
+      (evaluatedIdentifierNameDomain (evaluatedEitherLeft alternatives))
+      (evaluatedIdentifierNameDomain (evaluatedEitherRight alternatives))
+  _ -> evaluatedNameDomain value
 
 unionNameDomain :: NameDomain -> NameDomain -> NameDomain
 unionNameDomain EmptyNameDomain right = right

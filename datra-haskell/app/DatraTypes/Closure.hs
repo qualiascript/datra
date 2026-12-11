@@ -3,7 +3,7 @@ module DatraTypes.Closure
   , CaptureScoping (..)
   , Dependency (..)
   , ResolvedDependency (..)
-  , PathTailResolution (..)
+  , DependencyLookup (..)
   , SelfClosureTarget (..)
   , Resolver (..)
   , BlockClosureTarget (..)
@@ -33,23 +33,24 @@ data CaptureScoping
   | BlockCapture
   deriving (Eq, Show)
 
-data Dependency effect = Dependency
+data Dependency = Dependency
   { dependencyKey :: DeclarationOccurrence
   , dependencyDeclaration :: DependentDeclaration Expression Expression
-  , dependencyResolver :: Resolver effect
+  , dependencyResolver :: Resolver
   }
 
-data ResolvedDependency effect
-  = SourceDependency (Dependency effect)
+data ResolvedDependency
+  = SourceDependency Dependency
   | EvaluatedDependency ScopedDependentDeclaration
   | DefinitionReference
 
--- | Lazy inspection of a static qualified path tail (@M.f@, @M.N.f@) without
--- forcing unrelated payloads.
-data PathTailResolution effect
-  = PathTailResolved (ResolvedDependency effect)
-  | PathTailRefuted
-  | PathTailUnknown
+-- | Result of lazily resolving a lexical name, static qualified path tail, or
+-- declaration branch without forcing unrelated payloads or aborting on
+-- deferred sibling schemas.
+data DependencyLookup
+  = DependencyResolved ResolvedDependency
+  | DependencyAbsent
+  | DependencyDeferred
 
 -- | Owning declaration identity and lazy name alternatives for self-recursion
 -- analysis across both zero-capture and parameterized heads.
@@ -60,36 +61,34 @@ data SelfClosureTarget = SelfClosureTarget
   , selfClosureInEnclosingThisFrame :: Bool
   }
 
-data Resolver effect = Resolver
-  { resolveDependency :: DependencyPath -> effect (Maybe (ResolvedDependency effect))
-  , resolveStaticPathMember :: DependencyPath -> effect (PathTailResolution effect)
-  , resolveBranchDependency
-      :: DeclarationBranchReference Expression
-      -> effect (Maybe (ResolvedDependency effect))
+data Resolver = Resolver
+  { resolveName :: String -> DependencyLookup
+  , resolveStaticPath :: DependencyPath -> DependencyLookup
+  , resolveBranch :: DeclarationBranchReference Expression -> DependencyLookup
   , resolveOpenedDeclarationProvider :: Natural -> Maybe OpenedDeclarationProvider
   , classifyBranchCaptures
       :: DeclarationBranchReference Expression
       -> [Expression]
-      -> effect [(CaptureScoping, Expression)]
+      -> [(CaptureScoping, Expression)]
   , isExpressionBlockBranch
       :: DeclarationBranchReference Expression
       -> Bool
   , resolveContextualRole :: String -> Maybe ContextualRole
-  , resolveGenericBinder :: GenericArgument Expression -> effect (Maybe GenericNameFamily)
-  , resolveDependentIdentifierDomain :: Expression -> effect (Maybe NameDomain)
-  , evaluateStaticValue :: Expression -> effect (Maybe InterpretedValue)
+  , resolveGenericBinder :: GenericArgument Expression -> Maybe GenericNameFamily
+  , resolveDependentIdentifierDomain :: Expression -> Maybe NameDomain
+  , evaluateStaticValue :: Expression -> Maybe InterpretedValue
   }
 
-data BlockClosureTarget effect = BlockClosureTarget
-  { blockClosureDeclarationsResolver :: Resolver effect
-  , blockClosureResultResolver :: Resolver effect
+data BlockClosureTarget = BlockClosureTarget
+  { blockClosureDeclarationsResolver :: Resolver
+  , blockClosureResultResolver :: Resolver
   , blockClosureDeclarations :: [DependentDeclaration Expression Expression]
   , blockClosureYielded :: Expression
   }
 
-data FunctionClosureTarget effect = FunctionClosureTarget
-  { functionClosureSignatureResolver :: Resolver effect
-  , functionClosureBlock :: BlockClosureTarget effect
+data FunctionClosureTarget = FunctionClosureTarget
+  { functionClosureSignatureResolver :: Resolver
+  , functionClosureBlock :: BlockClosureTarget
   , functionClosureSelf :: Maybe SelfClosureTarget
   , functionClosureGenerics :: [(GenericNameFamily, Maybe InterpretedValue)]
   , functionClosureParameters :: [(String, Maybe InterpretedValue)]
