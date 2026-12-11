@@ -1,5 +1,6 @@
--- | Query template preparation and lazy row selection. Lexical precedence
--- and declaration evaluation belong to the resolver supplied by the caller.
+-- | Query template preparation and lazy row selection for @~@ lookup.
+-- @rule@ declarations are excluded from @~@ results while still shadowing outer
+-- bindings via lexical precedence.
 module Evaluation.Expression.Lookup
   ( evaluateLookup
   ) where
@@ -25,41 +26,53 @@ import Evaluation.Expression.Template
   , requireNameWitness
   , templateNameSourceOrder
   )
-import Evaluation.Scope (scopedDependentDeclarationImplementation)
+import Evaluation.Scope
+  ( scopedDependentDeclarationImplementation
+  , scopedDependentDeclarationIsRule
+  )
+import Evaluation.Scope.Lookup
+  ( SelectMember
+  , resolveIdentifierAccess
+  , scopeLookupNameExists
+  )
 import FoliageMap (foliageMap, foliageMapRankOf)
 
 evaluateLookup
-  :: (String -> Either InterpretingError Bool)
-  -> (String -> Either InterpretingError InterpretedValue)
+  :: SelectMember
   -> Scope
   -> InterpretedValue
   -> Either InterpretingError InterpretedValue
-evaluateLookup contains resolve scope query =
+evaluateLookup select scope query =
   case interpretedSemanticResult query of
-    CanonicalAsciiString key ->
-      do
-        exists <- contains key
-        pure (lookupResult resolve [key | exists])
+    CanonicalAsciiString key -> do
+      exists <- contains key
+      pure (lookupResult resolve [key | exists])
     _ -> case interpretedStringTemplate query of
-      Just template -> evaluateTemplateLookup resolve scope template
+      Just template -> evaluateTemplateLookup contains resolve scope template
       Nothing -> Left (LookupRequiresString (interpretedValueKind query))
+  where
+    contains = scopeLookupNameExists select scope
+    resolve = resolveIdentifierAccess select scope
 
 evaluateTemplateLookup
-  :: (String -> Either InterpretingError InterpretedValue)
+  :: (String -> Either InterpretingError Bool)
+  -> (String -> Either InterpretingError InterpretedValue)
   -> Scope
   -> EvaluatedStringTemplate
   -> Either InterpretingError InterpretedValue
-evaluateTemplateLookup resolve scope template = do
+evaluateTemplateLookup contains resolve scope template = do
   inverse <- if any isCapture (evaluatedStringTemplateSegments template)
     then prepareTemplateNameInverse template
     else Left AmbiguousStringTemplate
   let traversal = foliageMap (templateNameSourceOrder inverse)
       ranked key = do
         witness <- recoverTemplateName inverse key >>= requireNameWitness
-        pure $ do
-          (position, _) <- witness
-          rank <- foliageMapRankOf traversal position
-          pure (rank, key)
+        case witness of
+          Just (position, _)
+            | Just rank <- foliageMapRankOf traversal position -> do
+                visible <- contains key
+                pure (if visible then Just (rank, key) else Nothing)
+          _ -> pure Nothing
   matches <- catMaybes <$> traverse ranked (scopeLookupKeys scope)
   pure (lookupResult resolve (map snd (sortOn fst matches)))
   where
@@ -98,6 +111,7 @@ scopeLookupKeys scope = stableUnique
   [ name
   | layer <- scopeDependentDeclarationLayers scope
   , scoped <- dependentDeclarationLayerMembers layer
+  , not (scopedDependentDeclarationIsRule scoped)
   , name <- case scopedDependentDeclarationImplementation scoped of
       BoundGenericWitness names _ -> maybe [] id (finiteStringImageKeys (genericNameImage names))
       _ -> map simpleIdentifierStringText

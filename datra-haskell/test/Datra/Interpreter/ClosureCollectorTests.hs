@@ -24,21 +24,19 @@ import DatraTypes
   , expressionBlockCapturedDeclarations
   , expressionBlockYieldedExpression
   , functionSourceClosedBlock
-  , identifierUnderlyingValue
   , interpretedExpressionBlock
   , interpretedFunction
   , interpretedInteger
   , interpretedSpecificationSourceValue
+  , isEmptyMap
   , justUnderlying
   , makeClosedExpressionBlock
   , makeExpressionBlock
-  , namedAccessValue
   , naturalValue
   , valuedNaturalRangeValue
   , valuesProveEqual
   )
 import DatraTypes.FunctionSource (functionSourceHasEqualityEvidence)
-import DatraTypes.Lookup (lookupValueFieldName)
 import DatraTypes.Scope
   ( Scope (scopeDependentDeclarationLayers)
   , ScopedDependentDeclaration (..)
@@ -644,13 +642,15 @@ testMultiBranchLiteralDeclarationScoping = do
       scopeA = extendDependentDeclarations [sourceDependentDeclarationBinding (multiDecl 7)] base
       scopeB = extendDependentDeclarations [sourceDependentDeclarationBinding (multiDecl 7)] base
       scopeC = extendDependentDeclarations [sourceDependentDeclarationBinding (multiDecl 8)] base
-      lookupPayload value = identifierUnderlyingValue value >>= interpretedInteger
-  -- 1. Lookup enumerates every static literal branch.
+  -- 1. Direct reference resolves every static literal branch, while ~ lookup excludes rules.
   forM_ ["first", "second"] $ \branchName -> do
-    row <- either (fail . show) pure (evaluateExpressionInScope scopeA
-      (MapAccess (Lookup (AsciiStringLiteral branchName)) (EllipsisNatural 0)))
-    assertEqual ("Lookup finds multi-branch literal " <> branchName) (Right (Just 7))
-      (lookupPayload <$> namedAccessValue row (simpleIdentifierStringText lookupValueFieldName))
+    direct <- either (fail . show) pure (evaluateExpressionInScope scopeA (ref branchName))
+    assertEqual ("direct reference finds multi-branch literal rule " <> branchName) (Just 7)
+      (interpretedInteger direct)
+    looked <- either (fail . show) pure (evaluateExpressionInScope scopeA
+      (Lookup (AsciiStringLiteral branchName)))
+    assertBool ("~ lookup excludes multi-branch literal rule " <> branchName)
+      (isEmptyMap looked)
   -- 2. Captured multi-branch literal declarations remain structurally comparable in closed functions & blocks.
   let blockExpr = hostDoExpression [] (ref "second")
       fnExpr = FunctionApplication (FunctionTypeExpression AnyType NaturalType) blockExpr

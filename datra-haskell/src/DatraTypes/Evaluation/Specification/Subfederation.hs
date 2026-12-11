@@ -55,8 +55,7 @@ identifierNameDisjointness candidate value =
 identifierNameImage :: InterpretedValue -> Maybe (StringImage ())
 identifierNameImage value = do
   names <- evaluatedIdentifierType value >>= identifierObservedNames
-  let image = evaluatedStringNameImage names
-  pure image { selectStringImageMember = mapDecision (const ()) . selectStringImageMember image }
+  pure (fmap (const ()) (evaluatedStringNameImage names))
 
 decideValueSubfederation
   :: InterpretedValue

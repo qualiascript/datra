@@ -2,6 +2,7 @@
 module Evaluation.Specification.Decision
   ( Decision (..)
   , StringImage (..)
+  , mapStringImage
   , decideAll
   , decideAny
   , mapDecision
@@ -23,6 +24,13 @@ data StringImage witness = StringImage
   , stringImageAllowedCharacter :: Maybe (Char -> Bool)
   , selectStringImageMember :: String -> Decision witness
   }
+
+instance Functor StringImage where
+  fmap = mapStringImage
+
+mapStringImage :: (left -> right) -> StringImage left -> StringImage right
+mapStringImage transform image =
+  image { selectStringImageMember = mapDecision transform . selectStringImageMember image }
 
 decideAll :: [Decision proof] -> Decision [proof]
 decideAll decisions

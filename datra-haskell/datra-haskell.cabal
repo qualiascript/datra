@@ -542,6 +542,7 @@ library datra-runtime
         Evaluation.Closure
         Evaluation.Closure.Resolver
         Evaluation.Declaration
+        Evaluation.Declaration.Admission
         Evaluation.Declaration.Branch
         Evaluation.Declaration.Projection
         Evaluation.Expression
@@ -558,6 +559,7 @@ library datra-runtime
         Evaluation.Inverse
         Evaluation.Module
         Evaluation.Identifier
+        Evaluation.Syntax
         Evaluation.Scope
         Evaluation.Scope.Contextual
         Evaluation.Scope.Frame
@@ -569,11 +571,14 @@ library datra-runtime
         Parsing
         Parsing.Common
         SyntaxRewriting
+        SyntaxRewriting.Admission
         SyntaxRewriting.Capture
         SyntaxRewriting.Types
+        SyntaxRewriting.Observe
         SyntaxRewriting.Candidates
         SyntaxRewriting.Diagnostics
         SyntaxRewriting.Stack
+        SyntaxRewriting.Stack.Types
         SyntaxRewriting.Stack.Monad
         SyntaxRewriting.Stack.Container
         SyntaxRewriting.Stack.Suspend

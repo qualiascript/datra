@@ -10,6 +10,7 @@ module Evaluation.Scope
   , scopedDependentDeclarationBranchEvidence
   , scopeDependentDeclarationBranches
   , resolveLocalDeclarationBranch
+  , scopeLocalDeclarationMembers
   , resolveDeclarationBranchInGroup
   , resolveStaticDeclarationBranch
   , openedDeclarationProviderAt
@@ -134,17 +135,19 @@ resolveLocalDeclarationBranch
   -> ScopedDependentDeclarationBranch
 resolveLocalDeclarationBranch scope branch@(ScopedDependentDeclarationBranch scoped declBranch provider evidence)
   | Just _ <- provider = branch
-  | otherwise = case find matching localMembers of
+  | otherwise = case find matching (scopeLocalDeclarationMembers scope) of
       Just current -> ScopedDependentDeclarationBranch current declBranch provider evidence
       Nothing -> branch
   where
     occurrence = scopedDeclarationOccurrence scoped
     matching candidate = scopedDeclarationOccurrence candidate == occurrence
-    localMembers = concat
-      [ dependentDeclarationLayerMembers layer
-      | layer <- scopeDependentDeclarationLayers scope
-      , dependentDeclarationLayerImportPolicy layer == LocalDeclarationLayer
-      ]
+
+scopeLocalDeclarationMembers :: Scope -> [ScopedDependentDeclaration]
+scopeLocalDeclarationMembers scope = concat
+  [ dependentDeclarationLayerMembers layer
+  | layer <- scopeDependentDeclarationLayers scope
+  , dependentDeclarationLayerImportPolicy layer == LocalDeclarationLayer
+  ]
 
 resolveDeclarationBranchReference
   :: DeclarationBranchReference Expression
@@ -214,6 +217,7 @@ scopedDependentDeclarationValue scoped = case
     Just (declaration implementation)
   BoundDeclarationSyntax _ implementation -> Just (declaration implementation)
   EvaluatedDependentDeclarationImplementation _ -> Nothing
+  BoundEvaluatedValue _ -> Nothing
   BoundGenericWitness {} -> Nothing
   DeclarationCaptureParameter -> Nothing
   where
@@ -255,6 +259,7 @@ scopedDependentDeclarationEvaluatedImplementation
 scopedDependentDeclarationEvaluatedImplementation scoped = case
     scopedDependentDeclarationImplementation scoped of
   EvaluatedDependentDeclarationImplementation evaluated -> Just evaluated
+  BoundEvaluatedValue value -> Just (InterpretedDependentDeclarationValue value)
   BoundGenericWitness _ witness -> Just (InterpretedDependentDeclarationValue witness)
   SourceDependentDeclarationImplementation _ -> Nothing
   DeclarationCaptureParameter -> Nothing
@@ -287,6 +292,7 @@ scopedDependentDeclarationIsCanonicalValue scoped
           (InterpretedDependentDeclarationValue _) -> True
       EvaluatedDependentDeclarationImplementation
           (NativeDependentDeclarationHook _) -> False
+      BoundEvaluatedValue _ -> False
       DeclarationCaptureParameter -> False
       BoundDeclarationSyntax {} -> False
       BoundGenericWitness {} -> False
@@ -366,9 +372,9 @@ sourceDependentDeclarationBinding declaration = DependentDeclarationBinding
   }
 
 -- | Internal evaluated binding (function parameter, declaration capture slot,
--- rewrite named binding, contextual primitive). Marked with @rule@ so internal
--- bindings never hijack their value's canonical presentation or require
--- declaration injectivity proofs.
+-- rewrite named binding). Uses 'BoundEvaluatedValue' so internal bindings never
+-- hijack their value's canonical presentation or require injectivity proofs,
+-- while remaining ordinary non-@rule@ bindings visible to @~@ lookup.
 evaluatedDependentDeclaration
   :: String
   -> InterpretedValue
@@ -376,10 +382,8 @@ evaluatedDependentDeclaration
 evaluatedDependentDeclaration name value = DependentDeclarationBinding
   { dependentDeclarationBindingHead = literalIdentifierExpression
       (SimpleIdentifierString name)
-  , dependentDeclarationBindingModifiers = [DeclarationRule]
-  , dependentDeclarationBindingImplementation =
-      EvaluatedDependentDeclarationImplementation
-        (InterpretedDependentDeclarationValue value)
+  , dependentDeclarationBindingModifiers = []
+  , dependentDeclarationBindingImplementation = BoundEvaluatedValue value
   }
 
 evaluatedDependentDeclarationBinding

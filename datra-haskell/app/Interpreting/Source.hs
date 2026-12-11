@@ -13,7 +13,7 @@ import DatraLanguage.AST (Expression)
 import DatraTypes.Module
 import DatraTypes.Module.Source
 import DatraTypes.Scope (Scope)
-import Evaluation.Expression (syntaxEvaluator)
+import Evaluation.Syntax (syntaxEvaluator)
 import Evaluation.Module (installPreparedModules)
 import Parsing (parseDatraRawLocatedWithSourceName)
 import StandardLibrary (standardLibraryScope)

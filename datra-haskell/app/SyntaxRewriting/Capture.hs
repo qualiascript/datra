@@ -2,6 +2,7 @@ module SyntaxRewriting.Capture
   ( prepareCapture
   , bindDeclarationCaptureParameters
   , isDeclarationCaptureParameter
+  , forwardsCapturePublications
   ) where
 
 import DatraLanguage.AST
@@ -13,6 +14,7 @@ import DatraTypes
   , SyntaxCaptureDecision (..)
   , asciiStringValue
   , decideValueSubfederation
+  , isDeclarationExpressionTarget
   , makeIdentifierExpression
   , prepareSyntaxCapture
   , valueProducesIdentifiers
@@ -93,3 +95,6 @@ isDeclarationCaptureParameter scope expression = case expression of
         | DeclarationCaptureParameter <- scopedDependentDeclarationImplementation candidate -> True
       _ -> False
   _ -> False
+
+forwardsCapturePublications :: Maybe InterpretedValue -> Bool
+forwardsCapturePublications = maybe True (not . isDeclarationExpressionTarget)

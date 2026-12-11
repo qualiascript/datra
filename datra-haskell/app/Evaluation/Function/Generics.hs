@@ -86,7 +86,7 @@ validateGenericFunctionType
   -> Expression
   -> Either InterpretingError ()
 validateGenericFunctionType evaluate generics domain codomain = do
-  checkGenericPairs generics
+  checkDistinctPairs validatePeer generics
   case forwardGenericBoundReference
       (SimpleIdentifierString . genericNameRepresentative)
       (\names -> flip genericNameMember names . simpleIdentifierStringText) generics of
@@ -96,11 +96,6 @@ validateGenericFunctionType evaluate generics domain codomain = do
   let introduced = functionTypeIdentifiers domain <> functionTypeIdentifiers codomain
   mapM_ (\binder -> mapM_ (validateIdentifier binder) introduced) generics
   where
-    checkGenericPairs [] = Right ()
-    checkGenericPairs (binder : remaining) = do
-      mapM_ (validatePeer binder) remaining
-      checkGenericPairs remaining
-
     validatePeer binder peer =
       case find shared representatives of
         Just witness -> collision binder (binderSource peer) (Just witness)
@@ -121,10 +116,8 @@ validateGenericFunctionType evaluate generics domain codomain = do
           Just image -> compareNames binder expressionValue image
 
     compareNames binder provider other =
-      case decideStringImageOverlap (genericNameImage (genericBinderNames binder)) other of
-        DecisionRefuted -> pure ()
-        DecisionProved (name, _, _) -> collision binder provider (Just name)
-        DecisionUndecidable -> collision binder provider Nothing
+      requireDisjointImageOverlap (binderSource binder, provider)
+        (decideStringImageOverlap (genericNameImage (genericBinderNames binder)) other)
 
     binderSource = GenericIntroductionExpression . genericBinderArgument
     collision binder provider witness =

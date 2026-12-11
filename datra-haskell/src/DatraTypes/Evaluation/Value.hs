@@ -560,6 +560,12 @@ evaluatedInputSemantics scoped = do
         , dependentDeclarationBindingModifiers binding
         , interpretedSemantics value
         )
+    BoundEvaluatedValue value ->
+      Just
+        ( dependentDeclarationBindingHead binding
+        , dependentDeclarationBindingModifiers binding
+        , interpretedSemantics value
+        )
     _ -> Nothing
 
 makeFunctionValue :: EvaluatedFunction -> InterpretedValue
@@ -1218,6 +1224,7 @@ data DependentDeclarationImplementation
   = SourceDependentDeclarationImplementation Expression
   | EvaluatedDependentDeclarationImplementation
       EvaluatedDependentDeclarationImplementation
+  | BoundEvaluatedValue InterpretedValue
   | DeclarationCaptureParameter
   | BoundDeclarationSyntax Scope Expression
   | BoundGenericWitness GenericNameFamily InterpretedValue

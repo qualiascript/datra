@@ -1,6 +1,7 @@
 -- | Select lexical declaration members before demanding their implementations.
 module Evaluation.Scope.Lookup
-  ( scopeNameExists
+  ( SelectMember
+  , scopeLookupNameExists
   , resolveIdentifierAccess
   , selectClosureDeclaration
   , selectForwardedDeclarationSyntax
@@ -33,7 +34,9 @@ import DatraTypes.Scope
   )
 import Evaluation.Scope
   ( declarationAcceptsName
-  , scopedDependentDeclarationImplementation, scopedDependentDeclarationIsDefinition
+  , scopedDependentDeclarationImplementation
+  , scopedDependentDeclarationIsDefinition
+  , scopedDependentDeclarationIsRule
   )
 
 type SelectMember = ScopedDependentDeclaration -> Maybe DeclarationNameEvidence -> String
@@ -47,11 +50,14 @@ data LexicalMember = LexicalMember
   , lexicalProtectedDeclarations :: [DeclarationCandidate]
   }
 
-scopeNameExists
+-- | Whether @name@ is visible to dynamic @~@ lookup in @scope@. Resolves the
+-- innermost lexical owner first so an inner @rule@ shadows outer bindings
+-- instead of leaking them, while excluding @rule@ owners from @~@ results.
+scopeLookupNameExists
   :: SelectMember -> Scope -> String -> Either InterpretingError Bool
-scopeNameExists select scope name =
-  maybe False (const True) <$> selectFirstLayer
-    (selectMember name select) (scopeDependentDeclarationLayers scope)
+scopeLookupNameExists select scope name =
+  maybe False (not . scopedDependentDeclarationIsRule . lexicalDeclaration)
+    <$> selectLexicalMember select scope name
 
 resolveIdentifierAccess
   :: SelectMember -> Scope -> String -> Either InterpretingError InterpretedValue
@@ -180,14 +186,19 @@ selectDeclarationMemberInGroup prepare name group =
   select Nothing (nameCandidates name group)
   where
     select selected [] = Right selected
-    select selected ((declaration, admitted) : remaining) = do
-      member <- prepare declaration admitted
-      case (selected, member) of
-        (_, Nothing) -> select selected remaining
-        (Nothing, Just found) | Just _ <- admitted -> Right (Just (declaration, found))
-        (Nothing, Just found) -> select (Just (declaration, found)) remaining
-        (Just (first, _), Just _) -> Left (OverlappingNames (NameOverlap (Just name)
-          (Just (writtenHead first, writtenHead declaration))))
+    select selected ((declaration, admitted) : remaining)
+      | Just (first, _) <- selected
+      , Just _ <- admitted
+      , not (scopedDependentDeclarationIsRule first)
+      , not (scopedDependentDeclarationIsRule declaration) =
+          select selected remaining
+      | otherwise = do
+          member <- prepare declaration admitted
+          case (selected, member) of
+            (_, Nothing) -> select selected remaining
+            (Nothing, Just found) -> select (Just (declaration, found)) remaining
+            (Just (first, _), Just _) -> Left (OverlappingNames (NameOverlap (Just name)
+              (Just (writtenHead first, writtenHead declaration))))
     writtenHead scoped = case dependentDeclarationBindingHead (scopedDeclarationBinding scoped) of
       IdentifierExpressionBody expression -> expression
 

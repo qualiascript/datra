@@ -37,6 +37,7 @@ module SyntaxRewriting.Types
   , CandidateSearch (..)
   ) where
 
+import Data.List.NonEmpty (NonEmpty)
 import DatraLanguage.AST (DeclarationModifier, Expression, IdentifierExpression)
 import DatraLanguage.Application (MatchContinuation)
 import DatraLanguage.Diagnostics (DatraError)
@@ -67,11 +68,13 @@ data CapturePreparation
 data OutcomeDeclarations
   = NoDeclarations
   | UnadmittedDeclarations [RewriteDeclarationEffect]
+  | UnadmittedSequenceDeclarations [RewriteDeclarationEffect]
   | AdmittedDeclarations [RewriteDeclarationEffect]
 
 outcomeDeclarationEffects :: OutcomeDeclarations -> [RewriteDeclarationEffect]
 outcomeDeclarationEffects NoDeclarations = []
 outcomeDeclarationEffects (UnadmittedDeclarations effects) = effects
+outcomeDeclarationEffects (UnadmittedSequenceDeclarations effects) = effects
 outcomeDeclarationEffects (AdmittedDeclarations effects) = effects
 
 -- | Whether a rewrite outcome matched a declarative candidate exactly,
@@ -124,7 +127,7 @@ data SelectedCandidate = SelectedCandidate
 
 data CandidateDecision
   = CandidateAccepted
-  | CandidateHeld [MissingDeclaration] CandidateRejectionDetails
+  | CandidateHeld (NonEmpty MissingDeclaration) CandidateRejectionDetails
   | CandidateRefuted CandidateRejectionDetails
 
 newtype MissingDeclaration = MissingDeclaration String
