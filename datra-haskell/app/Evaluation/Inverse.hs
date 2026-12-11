@@ -145,6 +145,8 @@ proveBranch occurrence captured writtenHead evaluateStaticInScope evaluateTuple 
         proveEvaluatedPayload payload
       EvaluatedDependentDeclarationImplementation _ ->
         Right ValueImageUndecided
+      BoundEvaluatedValue payload ->
+        proveEvaluatedPayload payload
       SourceDependentDeclarationImplementation impl ->
         proveSourceExpression impl
       BoundDeclarationSyntax _ impl ->

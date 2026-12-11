@@ -9,16 +9,14 @@ module Evaluation.Expression
   ( evaluateExpressionInScope
   , executeExpressionInScope
   , executeExpressionInScopeAt
+  , evalInScopeWith
+  , evalWithDeclarationOwner
   , evaluateWithExpression
   , dependentDeclarationFamilyValueForBindings
   , evaluateScopedDeclarationValue
   , evaluateDeclarationScope
   , executeExpressionBlock
   , executeExpressionBlockAt
-  -- Stateless evaluation capabilities used while source rewriting derives
-  -- syntax visibility directly from Scope.
-  , syntaxExpressionType
-  , syntaxEvaluator
   ) where
 
 import DatraTypes.Contextual (RecursiveCollection (..))
@@ -26,6 +24,7 @@ import DatraTypes.Evaluation
 import DatraTypes.Scope
 import Evaluation.Declaration hiding (evaluateScopedDeclarationValue)
 import Evaluation.Declaration qualified as Declaration
+import Evaluation.Declaration.Admission (admitDeclarationNames)
 import Evaluation.Declaration.Projection
 import Evaluation.Expression.Block qualified as Block
 import Evaluation.Expression.Lookup (evaluateLookup)
@@ -40,21 +39,15 @@ import Evaluation.Function
   , prepareFunctionSignature
   , seedCallableValue
   )
-import Evaluation.Identifier
+import Evaluation.Identifier (interpretIdentifierExpression)
+import Evaluation.Identifier qualified as Identifier
 import Evaluation.Scope
 import Evaluation.Scope.Contextual (extendContextualScope)
-import Evaluation.Scope.DependentDeclarations
-  ( admitDeclarationNames
-  , buildDeclarationScope
-  )
+import Evaluation.Scope.DependentDeclarations (buildDeclarationScope)
 import Evaluation.Scope.Lookup
   ( resolveIdentifierAccess
-  , scopeNameExists
   , selectClosureDeclaration
   , selectRecursiveDeclaration
-  )
-import DatraLanguage.Identifier
-  ( isIdentifierValue
   )
 import DatraLanguage.AST.Operator qualified as AST
 import DatraLanguage.AST
@@ -62,13 +55,11 @@ import DatraLanguage.AST
   , Expression (..)
   , GenericArgument (genericArgumentPolarity)
   , GenericPolarity (..)
-  , IdentifierExpression (..)
   , SimpleIdentifierString (..)
   , DeclarationBranchReference (..)
   , DeclarationBranchProvider (..)
   , attachedFunctionSignature
   , functionTypeSignature
-  , literalIdentifierName
   , optionalIdentifierExpression
   )
 import DatraLanguage.ContextualDeclaration
@@ -106,59 +97,6 @@ executeExpressionInScopeAt identity scope expressionValue = do
     (interpretedExpressionBlock value)
   executeExpressionBlockAt identity
     scope [] block
-
-syntaxExpressionType
-  :: Scope
-  -> Expression
-  -> Either InterpretingError InterpretedValue
-syntaxExpressionType scope expressionValue =
-  evaluateExpressionInScope scope
-    (maybe expressionValue id (comparisonType expressionValue))
-
-comparisonType :: Expression -> Maybe Expression
-comparisonType expressionValue = case expressionValue of
-  Equality {} -> Just BooleanType
-  Inequality {} -> Just BooleanType
-  LessThan {} -> Just BooleanType
-  LessThanOrEqual {} -> Just BooleanType
-  GreaterThan {} -> Just BooleanType
-  GreaterThanOrEqual {} -> Just BooleanType
-  _ -> Nothing
-
-syntaxEvaluator :: SyntaxEvaluator
-syntaxEvaluator = SyntaxEvaluator
-  { observeSyntaxExpression = syntaxExpressionType
-  , observeSyntaxTarget = \declaration index ->
-      let captured = scopedDependentDeclarationFamilyScope declaration
-          seeded = withDeclarationProvisionalSeed evalWithDeclarationOwner declaration []
-      in evalInScopeWith (scopeChildEvaluationIdentity index captured)
-        captured seeded
-  , invokeSyntaxBranch = invokeSelectedSyntax
-  }
-
-invokeSelectedSyntax
-  :: Scope
-  -> ScopedDependentDeclarationBranch
-  -> Expression
-  -> [(Maybe InterpretedValue, DeclarationCapture)]
-  -> Either InterpretingError InterpretedValue
-invokeSelectedSyntax caller selected expressionValue captures =
-  case expressionValue of
-    DeclarationBranchExpression reference -> invoke reference
-    DeclarationBranchApplication reference _ -> invoke reference
-    -- Identifier application still uses ordinary lexical access, with its
-    -- strict-import and protected-shadowing checks.
-    _ -> syntaxExpressionType caller expressionValue
-  where
-    invoke reference = invokeSelectedDeclarationApplication evalWithDeclarationOwner
-        (childEvaluationIdentity 2 rootEvaluationIdentity) []
-        caller (evaluateExpressionInScope caller) reference selected (map fst captures)
-        (map (invocationCapture . snd) captures)
-    -- A comparison's rewrite observation supplies its type. A declaration
-    -- implementation that takes its result still needs the concrete value.
-    invocationCapture (ValueCapture source _)
-      | Just _ <- comparisonType source = SourceCapture source
-    invocationCapture capture = capture
 
 dependentDeclarationFamilyForScope
   :: ResolutionStack
@@ -398,13 +336,8 @@ evalWithDeclarationOwner owner identity scope resolving expressionValue =
     ProviderQualifiedExpression _ _ -> Left OperationHasNoEffect
     IdentifierReference (SimpleIdentifierString name) ->
       resolveIdentifierAccess selectLexicalMember scope name
-    Lookup operand -> do
-      query <- interpret operand
-      evaluateLookup
-        (scopeNameExists selectLexicalMember scope)
-        (resolveIdentifierAccess selectLexicalMember scope)
-        scope
-        query
+    Lookup operand ->
+      interpret operand >>= evaluateLookup selectLexicalMember scope
     MapConcatenation left right
       | AtlasMap [] <- right ->
           case left of
@@ -487,32 +420,13 @@ evalWithDeclarationOwner owner identity scope resolving expressionValue =
       , Just declaration <- owner = evalInScopeWith (childEvaluationIdentity occurrence identity)
           scope (withDeclarationSeed (scopedDeclarationOccurrence declaration) seed resolving) signature
       | otherwise = interpretAt occurrence signature
-    interpretDependentArgumentName nameExpression typeAnnotation =
-      case literalIdentifierName nameExpression of
-        Just (SimpleIdentifierString identifierString) ->
-            interpretSimpleDependentArgument protection
-              identifierString typeAnnotation
-        Nothing -> case nameExpression of
-          IdentifierExpressionBody body ->
-            interpretDependentArgumentNameFamily body
-      where
-        interpretDependentArgumentNameFamily body = do
-          let nameFamily supplied = do
-                evalInContextualContinuationScopeWith
-                  (childEvaluationIdentity 0 identity)
-                  ContextualIt (Right supplied)
-                  scope resolving body
-          identifier <- nameFamily typeAnnotation
-          case (identifierNameRuleEvidence body, interpretedSemanticResult identifier) of
-            (Just (_, False), CanonicalAsciiString identifierString)
-              | isIdentifierValue identifierString ->
-              interpretSimpleDependentArgument protection
-                identifierString typeAnnotation
-            (Just (_, False), _) ->
-              Right (identifierTemplateTypeValue identifier typeAnnotation)
-            (evidence, _) ->
-              Right (dependentArgumentTemplateTypeValue
-                (fst <$> evidence) identifier nameFamily typeAnnotation)
+    interpretDependentArgumentName =
+      Identifier.interpretDependentArgumentName
+        protection
+        (\supplied -> evalInContextualContinuationScopeWith
+          (childEvaluationIdentity 0 identity)
+          ContextualIt (Right supplied)
+          scope resolving)
     unary operation operand = do
       value <- interpret operand
       runProtected1 protection value operation

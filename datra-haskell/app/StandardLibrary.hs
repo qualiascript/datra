@@ -11,7 +11,7 @@ import DatraTypes.Module
 import DatraTypes.Module.Source (ModuleSource (ModuleSource))
 import DatraTypes.Scope
   ( Scope )
-import Evaluation.Expression (syntaxEvaluator)
+import Evaluation.Syntax (syntaxEvaluator)
 import Evaluation.Module
   ( installPreparedModules
   , prepareModule

@@ -1,20 +1,24 @@
 module SyntaxRewriting.Stack.Suspend
   ( SubtreeUnzipPolicy (..)
+  , rootScopeOf
   , declarationSatisfiesDemand
   , subtreeDemands
   , subtreeMatchesWake
   , suspendedSlotDeclaration
   , rebaseSingleFrame
+  , rebaseParentFrame
   , unzipSuspendedSubtree
   , tryWakeSubtree
   ) where
 
+import Control.Monad (guard)
 import Control.Monad.Trans.Class (lift)
 import Control.Monad.Trans.Maybe (MaybeT (..))
 import Data.Foldable (asum)
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Maybe (listToMaybe)
 import DatraLanguage.AST (DependentDeclaration, Expression)
+import DatraLanguage.Application (MatchContinuation (..))
 import DatraLanguage.DependentDeclaration (dependentDeclaration)
 import DatraTypes.Scope (DeclarationOccurrence, Scope, ScopedDependentDeclaration)
 import Evaluation.Scope (declarationAcceptsName)
@@ -24,14 +28,27 @@ import SyntaxRewriting.Candidates
   , CandidateState (..)
   , SelectedRefreshMode (RefreshForWake)
   , TargetResolution (TargetObserved)
+  , candidatesFor
+  , enumerateDeclarationStructuralCandidates
   , rebaseCandidateState
+  , refreshSelectedCandidate
+  )
+import SyntaxRewriting.Observe
+  ( expectedHole
+  , namedBindingsFor
+  , openFinalizedScopedSource
   )
 import SyntaxRewriting.Stack.Container
   ( containerSlotCursors
-  , frameTrapsContinuation
+  , rebaseContainerFrame
   , resumeContainerFrame
   )
 import SyntaxRewriting.Stack.Monad
+  ( StackM
+  , askEvaluator
+  , liftEither
+  )
+import SyntaxRewriting.Stack.Types
   ( BlockedCaptureTarget (..)
   , ContainerKind (PlainContainer)
   , ContainerSlot (..)
@@ -40,33 +57,29 @@ import SyntaxRewriting.Stack.Monad
   , HeldCandidate (..)
   , HeldCandidateStage (..)
   , ParentFrame (..)
-  , RewriteStackOperations (..)
   , RewriteTree (..)
   , SingleChildFrame (..)
   , SlotCursor (..)
-  , StackM
   , StackResume (..)
   , SuspendedLeafKind (..)
   , SuspendedNode (..)
-  , askOps
-  , liftEither
-  , namedBindingsFor
-  , refreshSelected
   )
 import SyntaxRewriting.Types
-  ( CandidateSearch (..)
+  ( CandidateRejection
+  , CandidateSearch (..)
   , CandidateSearchPurpose (..)
   , CompletedCandidateCapture (..)
   , MissingDeclaration (..)
   , RewriteOutcome (..)
   , SelectedCandidate (..)
+  , StructuralCandidate (..)
   , candidateContinuationScope
   , extendNamedBindings
   , observationAdvanced
   , rebaseCandidateContinuation
   )
 
-data SubtreeUnzipPolicy failure a = SubtreeUnzipPolicy
+data SubtreeUnzipPolicy a = SubtreeUnzipPolicy
   { policyFilterChild :: SuspendedNode -> Bool
   , policyOverrideFrame :: Scope -> SingleChildFrame -> Maybe a
   , policyMatchLeaf
@@ -75,27 +88,63 @@ data SubtreeUnzipPolicy failure a = SubtreeUnzipPolicy
       -> Expression
       -> Maybe DeclarationOccurrence
       -> SuspendedLeafKind
-      -> StackM failure (Maybe a)
+      -> StackM (Maybe a)
+  , policyMatchContainer
+      :: ContainerKind
+      -> Scope
+      -> Maybe DeclarationOccurrence
+      -> [CandidateRejection]
+      -> [ContainerSlot]
+      -> StackM (Maybe a)
   , policyContainerPendingWakes :: [FrameWake]
   }
 
+rootScopeOf :: SuspendedNode -> Scope
+rootScopeOf (SuspendedLeaf s _ _ _) = s
+rootScopeOf (SuspendedWrap f _) = singleFrameScope f
+rootScopeOf (SuspendedContainer _ s _ _ _) = s
+
+singleFrameScope :: SingleChildFrame -> Scope
+singleFrameScope (ProviderFrame s _ _) = s
+singleFrameScope (ScopedSourceFrame s _ _ _ _) = s
+singleFrameScope (ScopedBodyFrame s _ _ _ _) = s
+singleFrameScope (CaptureFrame s _ _ _ _ _) = s
+singleFrameScope (CandidateEnvFrame s _) = s
+singleFrameScope (ApplyHeadFrame s _ _ _ _) = s
+singleFrameScope (ApplyArgFrame s _ _ _ _ _ _) = s
+
+frameTrapsContinuation :: SingleChildFrame -> Bool
+frameTrapsContinuation (CaptureFrame _ _ _ search _ _) =
+  case candidateSearchRemaining search of
+    candidate : _ -> structuralCandidateContinuation candidate /= MatchDone
+    [] -> False
+frameTrapsContinuation _ = False
+
+leafAcceptsPhraseRestart :: SuspendedLeafKind -> Bool
+leafAcceptsPhraseRestart (LeafHeldPhrase _) = True
+leafAcceptsPhraseRestart (LeafHeldCandidate held) =
+  case candidateSearchPurpose (heldCandidateSearch held) of
+    RewritePhrase -> True
+    SelectOperand -> False
+    RewriteQualifiedPhrase _ -> False
+
 declarationSatisfiesDemand
-  :: RewriteStackOperations failure
-  -> ScopedDependentDeclaration
+  :: ScopedDependentDeclaration
   -> Scope
   -> DeclarationDemand
   -> Bool
-declarationSatisfiesDemand ops wakeScoped singleDeclScope demand = case demand of
+declarationSatisfiesDemand wakeScoped singleDeclScope demand = case demand of
   DemandIdentifierName name -> declarationAcceptsName name wakeScoped
   DemandPhraseSyntax expr ->
-    not (null (stackEnumerateCandidates ops singleDeclScope expr))
+    not (null (candidatesFor enumerateDeclarationStructuralCandidates singleDeclScope expr))
 
 leafDemands :: Expression -> SuspendedLeafKind -> [DeclarationDemand]
-leafDemands expr kind = case kind of
-  LeafHeldPhrase _ -> [DemandPhraseSyntax expr]
-  LeafHeldCandidate held ->
-    DemandPhraseSyntax expr
-      : [DemandIdentifierName name | MissingDeclaration name <- NonEmpty.toList (heldCandidateBlockers held)]
+leafDemands expr kind =
+  [DemandPhraseSyntax expr | leafAcceptsPhraseRestart kind]
+    <> case kind of
+      LeafHeldPhrase _ -> []
+      LeafHeldCandidate held ->
+        [DemandIdentifierName name | MissingDeclaration name <- NonEmpty.toList (heldCandidateBlockers held)]
 
 frameDemands :: SingleChildFrame -> [DeclarationDemand]
 frameDemands (CaptureFrame _ origExpr _ search _ _)
@@ -110,22 +159,20 @@ subtreeDemands susp = case susp of
     concat [subtreeDemands child | ContainerSlot _ (SuspendedTree child) _ _ <- slots]
 
 subtreeMatchesWake
-  :: RewriteStackOperations failure
-  -> ScopedDependentDeclaration
+  :: ScopedDependentDeclaration
   -> Scope
   -> SuspendedNode
   -> Bool
-subtreeMatchesWake ops wakeScoped singleDeclScope =
-  any (declarationSatisfiesDemand ops wakeScoped singleDeclScope) . subtreeDemands
+subtreeMatchesWake wakeScoped singleDeclScope =
+  any (declarationSatisfiesDemand wakeScoped singleDeclScope) . subtreeDemands
 
 frameMatchesWake
-  :: RewriteStackOperations failure
-  -> ScopedDependentDeclaration
+  :: ScopedDependentDeclaration
   -> Scope
   -> SingleChildFrame
   -> Bool
-frameMatchesWake ops wakeScoped singleDeclScope =
-  any (declarationSatisfiesDemand ops wakeScoped singleDeclScope) . frameDemands
+frameMatchesWake wakeScoped singleDeclScope =
+  any (declarationSatisfiesDemand wakeScoped singleDeclScope) . frameDemands
 
 suspendedSlotDeclaration :: SuspendedNode -> Maybe (DependentDeclaration Expression Expression)
 suspendedSlotDeclaration susp = case susp of
@@ -141,17 +188,17 @@ suspendedSlotDeclaration susp = case susp of
     in listToMaybe [decl | out <- outcomes, Just decl <- [dependentDeclaration (outcomeExpression out)]]
   _ -> Nothing
 
-rebaseSingleFrame :: Scope -> SingleChildFrame -> StackM failure (SingleChildFrame, Scope)
+rebaseSingleFrame :: Scope -> SingleChildFrame -> StackM (SingleChildFrame, Scope)
 rebaseSingleFrame newParentEnv frame = case frame of
   ProviderFrame _ body occ ->
     pure (ProviderFrame newParentEnv body occ, newParentEnv)
   ScopedSourceFrame _ body occ rejs ident ->
     pure (ScopedSourceFrame newParentEnv body occ rejs ident, newParentEnv)
-  ScopedBodyFrame _ srcExpr srcOutcome occ rejs ident -> do
-    ops <- askOps
-    opened <- liftEither (stackOpenScopedSource ops newParentEnv newParentEnv srcOutcome)
+  ScopedBodyFrame _ srcOutcome occ rejs ident -> do
+    eval <- askEvaluator
+    opened <- liftEither (openFinalizedScopedSource eval newParentEnv newParentEnv srcOutcome)
     let bodyScope = enterDependentDeclarationScope ident opened
-    pure (ScopedBodyFrame newParentEnv srcExpr srcOutcome occ rejs ident, bodyScope)
+    pure (ScopedBodyFrame newParentEnv srcOutcome occ rejs ident, bodyScope)
   CaptureFrame _ expr occ search k cstate ->
     let rebasedState = rebaseCandidateState newParentEnv cstate
     in pure
@@ -164,17 +211,27 @@ rebaseSingleFrame newParentEnv frame = case frame of
   ApplyHeadFrame _ expr occ rejs remaining ->
     pure (ApplyHeadFrame newParentEnv expr occ rejs remaining, newParentEnv)
   ApplyArgFrame _ expr occ rejs fnOutcome argMode later -> do
-    bindings <- namedBindingsFor newParentEnv fnOutcome
-    let argEnv = extendNamedBindings bindings newParentEnv
+    eval <- askEvaluator
+    let bindings = namedBindingsFor eval newParentEnv fnOutcome
+        argEnv = extendNamedBindings bindings newParentEnv
     pure (ApplyArgFrame newParentEnv expr occ rejs fnOutcome argMode later, argEnv)
 
+rebaseParentFrame :: Scope -> ParentFrame -> StackM (ParentFrame, Scope)
+rebaseParentFrame newParentEnv (FrameSingle frame) = do
+  (rebased, childScope) <- rebaseSingleFrame newParentEnv frame
+  pure (FrameSingle rebased, childScope)
+rebaseParentFrame newParentEnv (FrameContainer cf) =
+  let (rebasedCF, slotScope) = rebaseContainerFrame newParentEnv cf
+  in pure (FrameContainer rebasedCF, slotScope)
+
 -- | One top-down suspended-subtree zipper shared by waking and settling.
--- Rebases scopes identically along the path from root to matched leaf.
+-- Rebases scopes identically along the path from root to matched leaf or
+-- innermost matched container.
 unzipSuspendedSubtree
-  :: SubtreeUnzipPolicy failure a
+  :: SubtreeUnzipPolicy a
   -> Scope
   -> SuspendedNode
-  -> StackM failure (Maybe (a, [ParentFrame]))
+  -> StackM (Maybe (a, [ParentFrame]))
 unzipSuspendedSubtree policy rootEnv rootSusp = runMaybeT (go False rootEnv rootSusp)
   where
     go inSpec newOuter susp = case susp of
@@ -200,30 +257,34 @@ unzipSuspendedSubtree policy rootEnv rootSusp = runMaybeT (go False rootEnv root
                         resumedCF = resumeContainerFrame kind newOuter maybeOcc rejections cursor pendingWakes
                     pure (act, innerFrames <> [FrameContainer resumedCF])
               _ -> MaybeT (pure Nothing)
-        in asum (map tryCursor (containerSlotCursors kind newOuter slots))
+            tryHere = do
+              matched <- MaybeT (policyMatchContainer policy kind newOuter maybeOcc rejections slots)
+              pure (matched, [])
+        in asum (map tryCursor (containerSlotCursors kind newOuter slots) <> [tryHere])
 
 tryWakeSubtree
   :: ScopedDependentDeclaration
   -> Scope
   -> Scope
   -> SuspendedNode
-  -> StackM failure (Maybe (StackResume, [ParentFrame]))
-tryWakeSubtree wakeScoped singleDeclScope rootEnv susp = do
-  ops <- askOps
+  -> StackM (Maybe (StackResume, [ParentFrame]))
+tryWakeSubtree wakeScoped singleDeclScope rootEnv susp =
   unzipSuspendedSubtree
     SubtreeUnzipPolicy
-      { policyFilterChild = subtreeMatchesWake ops wakeScoped singleDeclScope
+      { policyFilterChild = subtreeMatchesWake wakeScoped singleDeclScope
       , policyOverrideFrame = \newScope frame -> case frame of
           CaptureFrame _ origExpr maybeOcc _ _ _
-            | frameMatchesWake ops wakeScoped singleDeclScope frame ->
+            | frameMatchesWake wakeScoped singleDeclScope frame ->
                 Just (ResumeEval newScope origExpr maybeOcc)
           _ -> Nothing
       , policyMatchLeaf = \_ newScope expr maybeOcc kind ->
-          if declarationSatisfiesDemand ops wakeScoped singleDeclScope (DemandPhraseSyntax expr)
+          if leafAcceptsPhraseRestart kind
+            && declarationSatisfiesDemand wakeScoped singleDeclScope (DemandPhraseSyntax expr)
             then pure (Just (ResumeEval newScope expr maybeOcc))
             else case kind of
               LeafHeldPhrase _ -> pure Nothing
               LeafHeldCandidate held -> tryWakeHeldCandidate wakeScoped newScope expr maybeOcc held
+      , policyMatchContainer = \_ _ _ _ _ -> pure Nothing
       , policyContainerPendingWakes = [InheritedOuterWake wakeScoped]
       }
     rootEnv
@@ -235,33 +296,26 @@ tryWakeHeldCandidate
   -> Expression
   -> Maybe DeclarationOccurrence
   -> HeldCandidate
-  -> StackM failure (Maybe StackResume)
-tryWakeHeldCandidate wakeScoped newEnv expr maybeOcc held
-  | not (any (\(MissingDeclaration name) -> declarationAcceptsName name wakeScoped) (heldCandidateBlockers held)) =
-      pure Nothing
-  | otherwise = do
-      ops <- askOps
-      case heldCandidateStage held of
-        HoldingCaptureTarget blocked
-          | candidate : _ <- candidateSearchRemaining search ->
-              let prevMissing = NonEmpty.head (heldCandidateBlockers held)
-                  rebasedState = rebaseCandidateState newEnv (bctState blocked)
-                  obs = stackExpectedHole ops
-                    (candidateContinuationScope (csContinuation rebasedState))
-                    candidate
-                    (bctCapture blocked)
-              in if observationAdvanced prevMissing obs
-                then
-                  let nextStep = runCandidateM (bctContinue blocked (TargetObserved obs)) rebasedState
-                  in pure (Just (ResumeCapture newEnv expr maybeOcc search (Just nextStep)))
-                else pure Nothing
-          | otherwise -> pure Nothing
+  -> StackM (Maybe StackResume)
+tryWakeHeldCandidate wakeScoped newEnv expr maybeOcc held = runMaybeT $ do
+  guard (any (\(MissingDeclaration name) -> declarationAcceptsName name wakeScoped) (heldCandidateBlockers held))
+  eval <- lift askEvaluator
+  case heldCandidateStage held of
+    HoldingCaptureTarget blocked -> do
+      candidate : _ <- pure (candidateSearchRemaining search)
+      let prevMissing = NonEmpty.head (heldCandidateBlockers held)
+          rebasedState = rebaseCandidateState newEnv (bctState blocked)
+          obs = expectedHole eval
+            (candidateContinuationScope (csContinuation rebasedState))
+            candidate
+            (bctCapture blocked)
+      guard (observationAdvanced prevMissing obs)
+      let nextStep = runCandidateM (bctContinue blocked (TargetObserved obs)) rebasedState
+      pure (ResumeCapture newEnv expr maybeOcc search (Just nextStep))
 
-        HoldingPreparedCandidate selected captureRejections -> do
-          refreshed <- refreshSelected RefreshForWake newEnv selected
-          pure $ case refreshed of
-            Just (True, updatedSelected) ->
-              Just (ResumeDecide newEnv expr maybeOcc search updatedSelected captureRejections)
-            _ -> Nothing
+    HoldingPreparedCandidate selected captureRejections -> do
+      (advanced, updatedSelected) <- MaybeT (pure (refreshSelectedCandidate RefreshForWake eval newEnv selected))
+      guard advanced
+      pure (ResumeDecide newEnv expr maybeOcc search updatedSelected captureRejections)
   where
     search = heldCandidateSearch held

@@ -4,7 +4,7 @@ import Datra.TestSupport
 import CanonicalParsing (parseDatraAstLocatedWithSourceName)
 import Data.List.NonEmpty (NonEmpty (..))
 import DatraHost (datraDeclaration)
-import DatraOrdinal (finiteOrdinal)
+import DatraOrdinal (finiteOrdinal, naturalAtOrdinal)
 import DatraTypes
   ( ScopeActivation
   , DynamicScopeLabel (..)
@@ -22,14 +22,17 @@ import DatraTypes
   , ScopeProtection (..)
   , ScopeProtectionPolicy (..)
   , InterpretedValue
+  , InterpretedValueKind (MapValueKind)
   , InterpretingError
       ( AmbiguousStrictImport
+      , AmbiguousStringTemplate
       , InconsistentShadowing
       , FunctionEvaluationFailed
       , ModuleEvaluationFailed
       , NamedAccessFailed
       , OperationHasNoEffect
       , OverlappingNames
+      , TemporaryCanonicalPresentationUnavailable
       , UnknownIdentifier
       )
   , anyTypeValue
@@ -37,9 +40,13 @@ import DatraTypes
   , decideValueSubfederation
   , identifierUnderlyingValue
   , interpretedFunction
+  , interpretedMap
+  , interpretedMapFinalOrderType
+  , interpretedMapValueAtChecked
   , interpretedSemanticResult
   , interpretedScopeProtection
   , interpretedInteger
+  , isEmptyMap
   , makeAtlasMap
   , makeClosedExpressionBlock
   , makeExpressionBlock
@@ -92,9 +99,9 @@ import Evaluation.Expression
   , evaluateWithExpression
   , executeExpressionBlock
   , executeExpressionInScope
-  , syntaxEvaluator
   , dependentDeclarationFamilyValueForBindings
   )
+import Evaluation.Syntax (syntaxEvaluator)
 import Evaluation.Module (installPreparedModules, prepareModule)
 import Interpreting.Source (rewriteDatraSourceInScope)
 import ModuleInputs (loadRequestedModules)
@@ -911,6 +918,247 @@ declarationAdmissionTests = testGroup "block name admission"
           assertOverlap (Just "item 2")
             (executeExpressionInScope scope (locatedValue decoded))
         _ -> assertFailure "the block fixture did not produce a structural declaration application"
+  , testCase "Option A admits syntax-category, optional-prefix, and non-stringifiable rules alongside non-rules" $ do
+      host <- either (fail . show) pure datraDeclaration
+      scope <- extendDependentDeclarations [host] <$> rangeScope
+      let exprCategoryRule = DependentDeclaration
+            (IdentifierExpressionBody (StringTemplate
+              ( StringTemplateInterpolation (AsciiStringLiteral "expr ") :|
+                [StringTemplateInterpolation (ScopedExpression (identifier "Datra") (identifier "Expr"))] )))
+            [DeclarationRule] (EllipsisNatural 1)
+          optionalPrefixRule = DependentDeclaration
+            (IdentifierExpressionBody (EitherType
+              (StringTemplate
+                ( StringTemplateInterpolation (AsciiStringLiteral "if ") :|
+                  [ StringTemplateInterpolation (identifier "range_0_4")
+                  , StringTemplateInterpolation (AsciiStringLiteral " then ")
+                  , StringTemplateInterpolation (identifier "range_0_4")
+                  ] ))
+              (StringTemplate
+                ( StringTemplateInterpolation (AsciiStringLiteral "if ") :|
+                  [ StringTemplateInterpolation (identifier "range_0_4")
+                  , StringTemplateInterpolation (AsciiStringLiteral " then ")
+                  , StringTemplateInterpolation (identifier "range_0_4")
+                  , StringTemplateInterpolation (AsciiStringLiteral " else ")
+                  , StringTemplateInterpolation (identifier "range_0_4")
+                  ] ))))
+            [DeclarationRule] (EllipsisNatural 2)
+          nonStringifiableBoolRule = DependentDeclaration
+            (IdentifierExpressionBody (StringTemplate
+              ( StringTemplateInterpolation BooleanType :|
+                [ StringTemplateInterpolation (AsciiStringLiteral " or ")
+                , StringTemplateInterpolation BooleanType
+                ] )))
+            [DeclarationRule] (EllipsisNatural 3)
+          ordinary = binding [] "target" (EllipsisNatural 42)
+      case executeScopeLayersIn scope
+          [[exprCategoryRule, optionalPrefixRule, nonStringifiableBoolRule, ordinary]]
+          (identifier "target") of
+        Left failure -> assertFailure ("Option A should admit rules alongside non-rules: " <> show failure)
+        Right value -> assertEqual "unrelated lookup resolves ordinary declaration"
+          (Just 42) (interpretedInteger value)
+      -- Overlapping ordinary non-rules are still rejected at admission time.
+      expectOverlap (Just "item 2") [literal, template (identifier "range_0_4")]
+  , testCase "Option A concrete lookup enforces same-frame rule collisions and intra-rule branch collisions" $ do
+      scope <- rangeScope
+      let ruleA = binding [DeclarationRule] "hit" (EllipsisNatural 1)
+          ruleB = binding [DeclarationRule] "hit" (EllipsisNatural 2)
+          ordinary = binding [] "hit" (EllipsisNatural 3)
+          intraRule = DependentDeclaration
+            (IdentifierExpressionBody (EitherType
+              (AsciiStringLiteral "item 2")
+              (headBody (identifier "range_0_4"))))
+            [DeclarationRule] (EllipsisNatural 4)
+      assertOverlap (Just "hit") (executeScopeLayersIn scope [[ruleA, ruleB]] (identifier "hit"))
+      assertOverlap (Just "hit") (executeScopeLayersIn scope [[ruleA, ordinary]] (identifier "hit"))
+      assertOverlap (Just "hit") (executeScopeLayersIn scope [[ordinary, ruleA]] (identifier "hit"))
+      assertOverlap (Just "item 2") (executeScopeLayersIn scope [[intraRule]] (identifier "item 2"))
+  , testCase "Option A concrete lookup skips non-matching rules without forcing schemas and skips sibling admitted non-rules" $ do
+      scope <- rangeScope
+      let brokenRule = DependentDeclaration
+            (IdentifierExpressionBody (StringTemplate
+              ( StringTemplateInterpolation (AsciiStringLiteral "prefix ") :|
+                [StringTemplateInterpolation (identifier "missing_schema")] )))
+            [DeclarationRule] missingBody
+          firstOrdinary = template (identifier "range_0_4")
+          secondOrdinary = template (identifier "range_8_12")
+          key = "item 2"
+      group <- either (fail . show) pure
+        (executeScopeLayersIn scope [[brokenRule, firstOrdinary, secondOrdinary]] (identifier "this")
+          >>= dependentDeclarationsForValue)
+      case group of
+        AdmittedDeclarations [(ruleDecl, _), (firstDecl, _), _] -> do
+          let observe scoped admitted
+                | scopedDeclarationOccurrence scoped == scopedDeclarationOccurrence ruleDecl
+                , Just evidence <- admitted = declarationNameSelector evidence key
+                | scopedDeclarationOccurrence scoped == scopedDeclarationOccurrence firstDecl
+                , Just evidence <- admitted = declarationNameSelector evidence key
+                | otherwise = Left (UnknownIdentifier "unexpected_sibling_probe")
+          selected <- either (fail . show) pure (selectDeclarationMemberInGroup observe key group)
+          assertEqual "skeleton skips broken rule and stops probing admitted non-rules after match"
+            (Just [Just 2]) (fmap (map interpretedInteger . sourceWitnessValues . snd) selected)
+        _ -> assertFailure "expected admitted declarations group with rule and two ordinary declarations"
+  , testCase "Option A lookup matching a non-stringifiable rule skeleton propagates explicit boundary without outer fallthrough" $ do
+      host <- either (fail . show) pure datraDeclaration
+      scope <- extendDependentDeclarations [host] <$> rangeScope
+      let outerFallback = binding [] "map 1" (EllipsisNatural 99)
+          nonStringMapRule = DependentDeclaration
+            (IdentifierExpressionBody (StringTemplate
+              ( StringTemplateInterpolation (AsciiStringLiteral "map ") :|
+                [StringTemplateInterpolation (AtlasMap [EllipsisNatural 1, EllipsisNatural 2])] )))
+            [DeclarationRule] (EllipsisNatural 1)
+          exprRule = DependentDeclaration
+            (IdentifierExpressionBody (StringTemplate
+              ( StringTemplateInterpolation (AsciiStringLiteral "expr ") :|
+                [StringTemplateInterpolation (ScopedExpression (identifier "Datra") (identifier "Expr"))] )))
+            [DeclarationRule] (EllipsisNatural 2)
+      outerScope <- either (fail . show) pure
+        (evaluateDeclarationScope rootEvaluationIdentity scope []
+          [outerFallback, binding [] "expr hello" (EllipsisNatural 88)])
+      innerScope <- either (fail . show) pure
+        (evaluateDeclarationScope (childEvaluationIdentity 1 rootEvaluationIdentity) outerScope []
+          [nonStringMapRule, exprRule])
+      case evaluateExpressionInScope innerScope (identifier "map 1") of
+        Left (TemporaryCanonicalPresentationUnavailable MapValueKind) -> pure ()
+        other -> assertFailure
+          ("expected TemporaryCanonicalPresentationUnavailable MapValueKind without outer fallthrough, got: "
+            <> either show renderInterpretedValue other)
+      case evaluateExpressionInScope innerScope (identifier "expr hello") of
+        Left AmbiguousStringTemplate -> pure ()
+        other -> assertFailure
+          ("expected AmbiguousStringTemplate without outer fallthrough, got: "
+            <> either show renderInterpretedValue other)
+  , testCase "~ lookup excludes rules, lets inner rules shadow outer bindings, and keeps internal parameters visible" $ do
+      host <- either (fail . show) pure datraDeclaration
+      scope <- extendDependentDeclarations [host] <$> rangeScope
+      let itemTemplateQuery = StringTemplate
+            ( StringTemplateInterpolation (AsciiStringLiteral "item ") :|
+              [StringTemplateInterpolation (identifier "range_0_4")] )
+          outerLayer =
+            [ binding [] "item 1" (EllipsisNatural 10)
+            , binding [] "item 2" (EllipsisNatural 20)
+            , binding [DeclarationRule] "item 3" (EllipsisNatural 30)
+            ]
+          innerLiteralRuleLayer =
+            [ binding [DeclarationRule] "item 2" (EllipsisNatural 200) ]
+          innerTemplateRuleLayer =
+            [ DependentDeclaration
+                (IdentifierExpressionBody (headBody (identifier "range_0_4")))
+                [DeclarationRule]
+                (EllipsisNatural 300)
+            ]
+          rowValues value = do
+            let rowMap = interpretedMap value
+            count <- maybe (Left (UnknownIdentifier "non_finite_lookup")) Right
+              (naturalAtOrdinal (interpretedMapFinalOrderType rowMap))
+            traverse (\index -> do
+              row <- interpretedMapValueAtChecked rowMap (finiteOrdinal index)
+                >>= maybe (Left (UnknownIdentifier "missing_lookup_row")) Right
+              field <- namedAccessValue row (simpleIdentifierStringText lookupValueFieldName)
+              let payload = maybe field id (identifierUnderlyingValue field)
+              maybe (Left (UnknownIdentifier "non_integer_lookup")) Right (interpretedInteger payload))
+              (take (fromIntegral count) [0 ..])
+      outerScope <- either (fail . show) pure
+        (evaluateDeclarationScope rootEvaluationIdentity scope [] outerLayer)
+      innerLitScope <- either (fail . show) pure
+        (evaluateDeclarationScope (childEvaluationIdentity 1 rootEvaluationIdentity)
+          outerScope [] innerLiteralRuleLayer)
+      innerTplScope <- either (fail . show) pure
+        (evaluateDeclarationScope (childEvaluationIdentity 2 rootEvaluationIdentity)
+          outerScope [] innerTemplateRuleLayer)
+      -- 1. Direct reference resolves rule; exact ~ lookup excludes it.
+      assertEqual "direct reference resolves rule"
+        (Right (Just 30)) (interpretedInteger <$> evaluateExpressionInScope outerScope (identifier "item 3"))
+      assertEqual "exact ~ lookup excludes rule"
+        (Right True) (isEmptyMap <$> evaluateExpressionInScope outerScope (Lookup (AsciiStringLiteral "item 3")))
+      assertEqual "template ~ lookup excludes rule and returns only ordinary declarations"
+        (Right [10, 20])
+        (evaluateExpressionInScope outerScope (Lookup itemTemplateQuery) >>= rowValues)
+      -- 2. Inner literal rule shadows outer ordinary binding for both exact and template ~ lookup.
+      assertEqual "direct reference sees inner shadowing rule"
+        (Right (Just 200)) (interpretedInteger <$> evaluateExpressionInScope innerLitScope (identifier "item 2"))
+      assertEqual "exact ~ lookup does not leak outer binding shadowed by inner rule"
+        (Right True) (isEmptyMap <$> evaluateExpressionInScope innerLitScope (Lookup (AsciiStringLiteral "item 2")))
+      assertEqual "template ~ lookup does not leak outer binding shadowed by inner literal rule"
+        (Right [10])
+        (evaluateExpressionInScope innerLitScope (Lookup itemTemplateQuery) >>= rowValues)
+      -- 3. Inner template rule shadows outer ordinary bindings for both exact and template ~ lookup.
+      assertEqual "exact ~ lookup does not leak outer binding shadowed by inner template rule"
+        (Right True) (isEmptyMap <$> evaluateExpressionInScope innerTplScope (Lookup (AsciiStringLiteral "item 1")))
+      assertEqual "template ~ lookup does not leak outer bindings shadowed by inner template rule"
+        (Right True)
+        (isEmptyMap <$> evaluateExpressionInScope innerTplScope (Lookup itemTemplateQuery))
+      -- 4. Internal evaluated parameters (BoundEvaluatedValue) remain visible to ~ lookup
+      --    without hijacking canonical presentation.
+      let fnParamLookup = FunctionApplication
+            (FunctionApplication
+              (FunctionTypeExpression
+                (DependentArgument
+                  (IdentifierExpressionBody (OptionalType (AsciiStringLiteral "x")))
+                  (Just NaturalType))
+                AnyType)
+              (hostDoExpression [] (Lookup (AsciiStringLiteral "x"))))
+            (EllipsisNatural 42)
+      assertEqual "function parameter x remains visible to ~ lookup"
+        (Right [42])
+        (evaluateExpressionInScope scope fnParamLookup >>= rowValues)
+  , testCase "Option A rule admission and lookup cover optional names, optional values, specification, and subfederation" $ do
+      scope <- rangeScope
+      let nonStringRule = DependentDeclaration
+            (IdentifierExpressionBody (StringTemplate
+              ( StringTemplateInterpolation (AsciiStringLiteral "map ") :|
+                [StringTemplateInterpolation (AtlasMap [EllipsisNatural 1, EllipsisNatural 2])] )))
+            [DeclarationRule] (EllipsisNatural 0)
+          optNameDecl = binding [DeclarationRule] "opt_name_schema"
+            (DependentArgument (IdentifierExpressionBody (OptionalType (AsciiStringLiteral "a")))
+              (Just (identifier "range_0_4")))
+          optValDecl = binding [DeclarationRule] "opt_val_type"
+            (OptionalType (identifier "range_0_4"))
+          specDecl = binding [] "spec_val"
+            (MapSpecification (EllipsisNatural 2) (identifier "range_0_4"))
+          revSpecDecl = binding [] "rev_spec_val"
+            (ReverseMapSpecification (identifier "range_0_4") (EllipsisNatural 3))
+          decls = [nonStringRule, optNameDecl, optValDecl, specDecl, revSpecDecl]
+      case executeScopeLayersIn scope [decls]
+          (AtlasMap [identifier "spec_val", identifier "rev_spec_val"]) of
+        Left failure -> assertFailure ("unexpected failure: " <> show failure)
+        Right _ -> pure ()
+      bareTwo <- either (fail . show) pure (executeScopeLayersIn scope [decls] (EllipsisNatural 2))
+      namedTwo <- either (fail . show) pure
+        (executeScopeLayersIn scope [decls]
+          (DependentArgument (literalIdentifierExpression (SimpleIdentifierString "a"))
+            (Just (EllipsisNatural 2))))
+      optNameSchemaVal <- either (fail . show) pure
+        (executeScopeLayersIn scope [decls] (identifier "opt_name_schema"))
+      assertEqual "bare value satisfies optional-name schema (a? : range_0_4)"
+        (DecisionProved ()) (decideValueSubfederation bareTwo optNameSchemaVal)
+      assertEqual "named value satisfies optional-name schema (a? : range_0_4)"
+        (DecisionProved ()) (decideValueSubfederation namedTwo optNameSchemaVal)
+      nothingVal <- either (fail . show) pure (executeScopeLayersIn scope [decls] NothingLiteral)
+      namedNothing <- either (fail . show) pure
+        (executeScopeLayersIn scope [decls]
+          (DependentArgument (literalIdentifierExpression (SimpleIdentifierString "a"))
+            (Just NothingLiteral)))
+      reqNameSchemaVal <- either (fail . show) pure
+        (executeScopeLayersIn scope [decls]
+          (DependentArgument (literalIdentifierExpression (SimpleIdentifierString "a"))
+            (Just (identifier "range_0_4"))))
+      optValTypeVal <- either (fail . show) pure (executeScopeLayersIn scope [decls] (identifier "opt_val_type"))
+      r04Val <- either (fail . show) pure (executeScopeLayersIn scope [decls] (identifier "range_0_4"))
+      assertEqual "Nothing satisfies optional value type (range_0_4?)"
+        (DecisionProved ()) (decideValueSubfederation nothingVal optValTypeVal)
+      assertEqual "Nothing is refuted by non-optional range_0_4"
+        DecisionRefuted (decideValueSubfederation nothingVal r04Val)
+      assertEqual "named Nothing is refuted by required-name schema (a : range_0_4)"
+        DecisionRefuted (decideValueSubfederation namedNothing reqNameSchemaVal)
+      assertBool "Nothing ~> opt_val_type succeeds while Nothing ~> opt_name_schema fails"
+        (either (const False) (const True)
+            (executeScopeLayersIn scope [decls] (MapSpecification NothingLiteral (identifier "opt_val_type")))
+          && either (const True) (const False)
+            (executeScopeLayersIn scope [decls] (MapSpecification NothingLiteral (identifier "opt_name_schema"))))
+      specVal <- either (fail . show) pure (executeScopeLayersIn scope [decls] (identifier "spec_val"))
+      assertEqual "specified value satisfies range subfederation"
+        (DecisionProved ()) (decideValueSubfederation specVal r04Val)
   ]
   where
     rangeScope = do

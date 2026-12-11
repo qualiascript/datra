@@ -9,21 +9,33 @@ module Evaluation.Specification.String
   , stringFederationImage
   , stringFederationRepresentative
   , stringFederationDistinctMembers
+  , distinctStrings
+  , sharedPrefix
+  , combineAllowed
   , StringFederationOverlap (..)
   , StringImage (..)
   , decideStringImageOverlap
   , decideStringFederationOverlap
+  , checkDistinctPairs
+  , requireDisjointImageOverlap
+  , requireDisjointNameOverlap
   ) where
 
 import AtlasMapFederationExpression
   ( AtlasMapFederationExpression (..)
   )
+import Data.Char (chr)
 import Data.List (genericReplicate, isPrefixOf, isSuffixOf)
 import Data.Maybe (isJust, listToMaybe)
+import DatraLanguage.AST (Expression)
 import DatraLanguage.Identifier (canonicalNaturalValue, isAsciiDigit)
 import Evaluation.Construction (makeAsciiString)
+import Evaluation.Error (InterpretingError (OverlappingNames), NameOverlap (..))
 import Evaluation.Specification.Decision (Decision (..), StringImage (..), decideAny, mapDecision)
 import Evaluation.Value
+import Numeric.Natural (Natural)
+import StringInterpolation.Exact (listSplits)
+import ValuedNaturalRange qualified
 
 isNaturalLiteralType :: InterpretedValue -> Bool
 isNaturalLiteralType value =
@@ -179,7 +191,7 @@ stringFederationDistinctMembers :: InterpretedValue -> Maybe [String]
 stringFederationDistinctMembers value = case finiteStringFederationMembers value of
   Just members -> Just (take 2 (distinctStrings members))
   Nothing
-    | isNaturalLiteralType value -> Just ["0", "1"]
+    | isNaturalLiteralType value -> Just [show (0 :: Natural), show (1 :: Natural)]
     | otherwise -> case interpretedForm value of
         ConcatenatedMapForm left right -> do
           leftMembers <- stringFederationDistinctMembers left
@@ -192,15 +204,32 @@ stringFederationDistinctMembers value = case finiteStringFederationMembers value
           pure (take 2 (distinctStrings (leftMembers <> rightMembers)))
         CoalizationForm operand
           | Just (minimumLength, elementType) <- finiteDependentSumView operand
-          , isCharacterType elementType ->
+          , Just ch <- characterTypeRepresentative elementType ->
               Just
-                [ genericReplicate minimumLength 'a'
-                , genericReplicate (minimumLength + 1) 'a'
+                [ genericReplicate minimumLength ch
+                , genericReplicate (minimumLength + 1) ch
                 ]
         _ -> Nothing
-  where
-    distinctStrings [] = []
-    distinctStrings (first : rest) = first : distinctStrings (filter (/= first) rest)
+
+characterTypeRepresentative :: InterpretedValue -> Maybe Char
+characterTypeRepresentative value = do
+  dependent <- dependentSumView value
+  case evaluatedDependentSumStructure dependent of
+    CharacterDependentSum ->
+      case interpretedForm (evaluatedDependentSumStaticTarget dependent) of
+        ValuedNaturalRangeForm (EvaluatedValuedNaturalRange range) ->
+          let start = ValuedNaturalRange.valuedNaturalRangeStart range
+          in if start < 256 then Just (chr (fromIntegral start)) else Nothing
+        _ -> Nothing
+    _ -> Nothing
+
+distinctStrings :: [String] -> [String]
+distinctStrings [] = []
+distinctStrings (first : rest) = first : distinctStrings (filter (/= first) rest)
+
+combineAllowed :: Maybe (Char -> Bool) -> Maybe (Char -> Bool) -> Maybe (Char -> Bool)
+combineAllowed (Just left) (Just right) = Just (\c -> left c || right c)
+combineAllowed _ _ = Nothing
 
 requiredPrefix :: InterpretedValue -> String
 requiredPrefix value = case interpretedForm value of
@@ -249,9 +278,6 @@ allowedCharacter value
           (allowedCharacter (evaluatedEitherLeft alternatives))
           (allowedCharacter (evaluatedEitherRight alternatives))
       _ -> Nothing
-  where
-    combineAllowed (Just left) (Just right) = Just (\c -> left c || right c)
-    combineAllowed _ _ = Nothing
 
 literalString :: InterpretedValue -> Maybe String
 literalString value = case interpretedSemanticResult value of
@@ -292,7 +318,7 @@ selectStringFederationMember selectMember source target = do
                 [ combineConcatenatedDecisions
                     (selectMember (makeAsciiString prefix) left)
                     (selectMember (makeAsciiString suffix) right)
-                | (prefix, suffix) <- characterSplits characters
+                | (prefix, suffix) <- listSplits characters
                 ])
         _ -> selectCharacters selectMember characters (interpretedAtlasMapFederation target)
 
@@ -334,7 +360,7 @@ selectCharacters selectMember characters federation =
       decisions <-
         traverse
           (uncurry (selectConcatenatedCharacters selectMember left right))
-          (characterSplits characters)
+          (listSplits characters)
       pure (decideAny decisions)
     SequentialAtlasMapFederation _ -> Nothing
     ExpansionAtlasMapFederation _ _ -> Nothing
@@ -368,6 +394,29 @@ type SelectMember =
   -> InterpretedValue
   -> Decision EvaluatedAtlasMapFederationMember
 
-characterSplits :: String -> [(String, String)]
-characterSplits characters =
-  [splitAt position characters | position <- [0 .. length characters]]
+-- | Run a pairwise validation check across all unordered distinct pairs of a
+-- list in source order.
+checkDistinctPairs :: Monad m => (a -> a -> m ()) -> [a] -> m ()
+checkDistinctPairs _ [] = pure ()
+checkDistinctPairs check (first : remaining) = do
+  mapM_ (check first) remaining
+  checkDistinctPairs check remaining
+
+requireDisjointImageOverlap
+  :: (Expression, Expression)
+  -> Decision (String, left, right)
+  -> Either InterpretingError ()
+requireDisjointImageOverlap providers =
+  requireDisjointNameOverlap providers . mapDecision (\(key, _, _) -> key)
+
+requireDisjointNameOverlap
+  :: (Expression, Expression)
+  -> Decision String
+  -> Either InterpretingError ()
+requireDisjointNameOverlap providers decision =
+  case decision of
+    DecisionRefuted -> Right ()
+    DecisionProved key -> conflict (Just key)
+    DecisionUndecidable -> conflict Nothing
+  where
+    conflict witness = Left (OverlappingNames (NameOverlap witness (Just providers)))

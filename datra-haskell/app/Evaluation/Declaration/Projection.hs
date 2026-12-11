@@ -123,16 +123,20 @@ dependentDeclarationProjections
 dependentDeclarationProjections evaluate resolving scoped admitted =
   case scopedDependentDeclarationImplementation scoped of
     EvaluatedDependentDeclarationImplementation implementation ->
-      let descriptors = do
-            prepared <- branches
-            pure (declarationDescriptorProjection prepared (\branchOrdinal name branch ->
-              evaluatedDescriptorMember branchOrdinal name branch implementation))
-      in DeclarationProjections descriptors (NamedMapOrdinalAvailable <$> descriptors)
+      evaluatedProjections implementation
+    BoundEvaluatedValue value ->
+      evaluatedProjections (InterpretedDependentDeclarationValue value)
     SourceDependentDeclarationImplementation implementation -> sourceProjections implementation
     BoundDeclarationSyntax _ implementation -> sourceProjections implementation
     DeclarationCaptureParameter -> DeclarationProjections unavailable unavailable
     BoundGenericWitness {} -> DeclarationProjections unavailable unavailable
   where
+    evaluatedProjections implementation =
+      let descriptors = do
+            prepared <- branches
+            pure (declarationDescriptorProjection prepared (\branchOrdinal name branch ->
+              evaluatedDescriptorMember branchOrdinal name branch implementation))
+      in DeclarationProjections descriptors (NamedMapOrdinalAvailable <$> descriptors)
     familyCaptured = scopedDependentDeclarationFamilyScope scoped
     unavailable = Left AmbiguousStringTemplate
     branches = case admitted of

@@ -248,8 +248,12 @@ module DatraTypes
   , stringFederationRepresentative
   , StringFederationOverlap (..)
   , StringImage (..)
+  , mapStringImage
   , decideStringImageOverlap
   , decideStringNameOverlap
+  , checkDistinctPairs
+  , requireDisjointImageOverlap
+  , requireDisjointNameOverlap
   , stripOuterIdentifierValue
   , stripOuterIdentifierType
   , evalValues
@@ -435,7 +439,8 @@ import Evaluation.Error
   )
 import Evaluation.Access (accessValues, namedAccessValue)
 import Evaluation.Construction
-  ( makeAsciiString
+  ( asciiStringValue
+  , makeAsciiString
   , makeIdentifierExpression
   , makeFormulation
   , makeSkip
@@ -534,9 +539,12 @@ import Evaluation.Specification.String
   ( StringFederationOverlap (..)
   , StringImage (..)
   , acceptsAllAsciiStrings
+  , checkDistinctPairs
   , decideStringImageOverlap
   , finiteStringFederationMembers
   , isNaturalLiteralType
+  , requireDisjointImageOverlap
+  , requireDisjointNameOverlap
   , stringFederationDistinctMembers
   , stringFederationRepresentative
   , valueProducesStrings
@@ -733,7 +741,7 @@ import Evaluation.Specification.Subfederation
   , identifierNameImage
   , requireValueSubfederation
   )
-import Evaluation.Specification.Decision (Decision (..))
+import Evaluation.Specification.Decision (Decision (..), mapStringImage)
 import Evaluation.ResultContract
   ( decideClosedPublicResultContract )
 import Evaluation.Value
@@ -924,8 +932,6 @@ import MapOperators.OrderedAtlasMap
   )
 
 import AtlasMapFederationExpression (AtlasMapFederationExpression (..))
-import Data.Char (ord)
-import Data.List (find)
 import Data.Maybe (isJust, isNothing)
 import DatraLanguage.Identifier (canonicalNaturalValue)
 
@@ -956,12 +962,6 @@ optionalValue = makeOptionalValue
 
 nothingValue :: InterpretedValue
 nothingValue = makeNothing
-
-asciiStringValue :: String -> Either InterpretingError InterpretedValue
-asciiStringValue value =
-  case find ((>= 256) . ord) value of
-    Just character -> Left (InvalidAsciiStringCharacter character)
-    Nothing -> Right (makeAsciiString value)
 
 charTypeValue :: Either InterpretingError InterpretedValue
 charTypeValue = do

@@ -4,18 +4,48 @@ module DatraTypes.Evaluation
   , ResolutionStack
   , withDeclarationSeed
   , declarationOccurrenceSeed
+  , SyntaxEvaluator (..)
+  , DeclarationCapture (..)
+  , declarationCaptureExpression
   ) where
 
 import Data.List (find)
 import DatraLanguage.AST (Expression)
 import DatraTypes
   ( EvaluationIdentity, InterpretedValue, InterpretingError )
-import DatraTypes.Scope (DeclarationOccurrence, Scope)
+import DatraTypes.Scope (DeclarationOccurrence, Scope, ScopedDependentDeclaration)
+import Evaluation.Scope (ScopedDependentDeclarationBranch)
+import Numeric.Natural (Natural)
 
 type Interpreter = Expression -> Either InterpretingError InterpretedValue
 
 type ScopedInterpreter =
   EvaluationIdentity -> Scope -> ResolutionStack -> Interpreter
+
+data SyntaxEvaluator = SyntaxEvaluator
+  { observeSyntaxExpression :: Scope -> Interpreter
+  -- The owning declaration (whose lexical schema scope and provisional seed
+  -- govern capture-target evaluation).
+  , observeSyntaxTarget
+      :: ScopedDependentDeclaration -> Natural -> Interpreter
+  , invokeSyntaxBranch
+      :: Scope
+      -> ScopedDependentDeclarationBranch
+      -> Expression
+      -> [(Maybe InterpretedValue, DeclarationCapture)]
+      -> Either InterpretingError InterpretedValue
+  }
+
+-- | Canonical input supplies source slots. Rewriting can also supply a
+-- semantic value already observed or normalized in the caller.
+data DeclarationCapture
+  = SourceCapture Expression
+  | ValueCapture Expression InterpretedValue
+
+declarationCaptureExpression :: DeclarationCapture -> Expression
+declarationCaptureExpression capture = case capture of
+  SourceCapture expression -> expression
+  ValueCapture expression _ -> expression
 
 -- | Active provisional implementation seed for a declaration whose head capture
 -- targets or attached function signature are currently being prepared.

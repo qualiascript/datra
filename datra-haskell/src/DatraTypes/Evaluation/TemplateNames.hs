@@ -16,13 +16,12 @@ import DatraLanguage.AST.Operator (SourceCharacterOperator (MinusCharacterOperat
 import DatraLanguage.Identifier
   ( canonicalIntegerValue
   , canonicalNaturalValue
-  , isAsciiCharacter
   , isAsciiDigit
   , isIdentifierValue
   )
 import DatraLanguage.IdentifierExpression (SimpleIdentifierString (..))
 import DatraOrdinal (finiteOrdinal, naturalAtOrdinal, naturalsBelow, omega)
-import Evaluation.Construction (makeAsciiString, makeIdentifierExpression, makeInteger)
+import Evaluation.Construction (asciiStringValue, makeAsciiString, makeIdentifierExpression, makeInteger)
 import Evaluation.Error (InterpretingError (..), NameOverlap (..))
 import Evaluation.Identifier
   ( finiteIdentifierFederationMembers
@@ -39,6 +38,7 @@ import Evaluation.Specification.Composition (decideStringNameOverlap, selectFede
 import Evaluation.Specification.Decision (Decision (..), StringImage (..))
 import Evaluation.Specification.String
   ( StringFederationOverlap (..)
+  , combineAllowed
   , finiteStringFederationMembers
   , isNaturalLiteralType
   , valueProducesStrings
@@ -59,10 +59,8 @@ templateOrdinalFamily template =
           NonEmpty.toList (evaluatedStringTemplateSegments template)]
     requireFamily (index, schema, bound) = maybe (Left (index, schema)) Right (captureOrdinalFamily bound)
 
-makeAsciiStringChecked :: String -> Maybe InterpretedValue
-makeAsciiStringChecked input
-  | all isAsciiCharacter input = Just (makeAsciiString input)
-  | otherwise = Nothing
+asciiStringMaybe :: String -> Maybe InterpretedValue
+asciiStringMaybe = either (const Nothing) Just . asciiStringValue
 
 canonicalTemplateText
   :: EvaluatedStringTemplate
@@ -206,7 +204,7 @@ decodeTemplateCapture bound text = case interpretedForm bound of
               DecisionRefuted -> DecisionRefuted
               DecisionUndecidable -> DecisionUndecidable
     | valueProducesStrings bound ->
-        case makeAsciiStringChecked text of
+        case asciiStringMaybe text of
           Nothing -> DecisionRefuted
           Just candidate ->
             case selectFederationMember candidate bound of
@@ -466,7 +464,7 @@ verifySpellingDisjoint left leftShapes right rightShapes =
         DecisionProved () -> Left (OverlappingNames (NameOverlap (Just s) Nothing))
         DecisionUndecidable -> Left AmbiguousStringTemplate
 
-    checkLiteralAgainstString s target = case makeAsciiStringChecked s of
+    checkLiteralAgainstString s target = case asciiStringMaybe s of
       Nothing -> Right ()
       Just candidate -> case selectFederationMember candidate target of
         DecisionRefuted -> Right ()
@@ -516,15 +514,13 @@ templateStringImage template keys =
       | Just members <- finiteIdentifierFederationMembers bound =
           Just (`elem` concatMap simpleIdentifierStringText members)
       | EitherForm alternatives <- interpretedForm bound =
-          combinePair
+          combineAllowed
             (captureAllowed (evaluatedEitherLeft alternatives))
             (captureAllowed (evaluatedEitherRight alternatives))
       | otherwise = Nothing
     combineAll [] = Just (const False)
     combineAll [single] = single
-    combineAll (first : rest) = combinePair first (combineAll rest)
-    combinePair (Just left) (Just right) = Just (\c -> left c || right c)
-    combinePair _ _ = Nothing
+    combineAll (first : rest) = combineAllowed first (combineAll rest)
 
 naturalListAt :: Natural -> [value] -> Maybe value
 naturalListAt 0 (value : _) = Just value
@@ -570,7 +566,7 @@ captureOrdinalFamily bound
     valueAt keys position = do
       index <- naturalAtOrdinal position
       key <- naturalListAt index keys
-      makeAsciiStringChecked key
+      asciiStringMaybe key
     positionsOf keys witness = case interpretedSemanticResult witness of
       CanonicalAsciiString key ->
         [finiteOrdinal index | (index, member) <- zip [0 ..] keys, key == member]
