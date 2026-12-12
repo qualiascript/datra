@@ -4032,10 +4032,10 @@ testAtlasTransversal =
                   (not (atlasTransposalElementValid witness outside))
                 assert "primitive transversal rejects an inverse outside its image"
                   (atlasTransversalPreimage transversal outside == Nothing)
-                case pageElement <$> pageElementIndex elements 8 (finiteOrdinal 5) of
-                  Nothing -> fail "test setup failed: expected a padded final-region occurrence"
-                  Just paddedElement -> withPageElement paddedElement $ \padded -> do
-                    let image = TransversalPayload.TransversalImage padded (TestCellData 7)
+                maybe (fail "test setup failed: expected a padded final-region occurrence") id $
+                  OwnedPageElement.withIndexedPageElement elements 8 (finiteOrdinal 5) $ \_ owned -> do
+                    let padded = AtlasOwnership.atlasOwnedElement valueAtlas owned
+                        image = TransversalPayload.TransversalImage padded (TestCellData 7)
                         evidence = atlasCoveredPageElementWitness covered
                         packaged = TransversalPayload.coverTransversalImage valueAtlas image evidence
                         observed = TransversalPayload.coveredTransversalImage packaged

@@ -17,7 +17,7 @@ import Data.Kind (Type)
 import Atlas
   ( Atlas, AtlasMappedObject, AtlasObjectMap, atlasObjectMap
   , atlasPageElements, normalizeAtlasElement, mapPrimitiveElement, atlasAcceptsDatum )
-import Coalition.Element
+import Coalition.Element.Data
   ( CoalitionData, coalitionElementAt, coalitionElementReaches
   , coalitionElementValid, coalitionElementSource )
 import DomanialInsertion.Core (DomanialInsertion (..), composePartialInverses)

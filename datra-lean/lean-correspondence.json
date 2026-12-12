@@ -8539,7 +8539,7 @@
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransversal/Image/Payload.hs",
       "haskell_declaration": "normalizeTransversalImage",
       "lean_namespace": "Datra.Executable.Atlas",
-      "lean_declaration": "normalizeTransversalImage"
+      "lean_declaration": "normalizeRawTransversalImage"
     },
     {
       "id": "CHARTER-COUNIT-NORMALIZED-IMAGE",
@@ -10437,6 +10437,13 @@
       "haskell_declaration": "singletonOrderedTransposal",
       "lean_namespace": "Datra.Executable.DomanialInclusion",
       "lean_declaration": "singletonOrderedTransposal_retains"
+    },
+    {
+      "id": "DOMINC-HOM-FROM-CONSTRUCTION",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/Coalitions/DomanialInclusion/LiquidInternal.hs",
+      "haskell_declaration": "coalitionToDominionTransversal",
+      "lean_namespace": "Datra.Executable.DomanialInclusion",
+      "lean_declaration": "coaToDomInc"
     }
   ],
   "modules": [
@@ -12296,7 +12303,8 @@
         "dominionViewValue",
         "dominionViewFrom",
         "coalitionValuePreimage",
-        "coalitionElementPreimage"
+        "coalitionElementPreimage",
+        "coalitionOriginForward"
       ],
       "refinements": [
         "onePageCoverage",
@@ -12314,7 +12322,9 @@
         "dominionCoalitionCounit",
         "coaDomIncIso",
         "coaDomIncIsoLeftInverse",
-        "coaDomIncIsoRightInverse"
+        "coaDomIncIsoRightInverse",
+        "coalitionOriginForward",
+        "coalitionToDominionTransversal"
       ],
       "lean_target": "Datra.Executable.DomanialInclusion",
       "coverage": "partial",
@@ -13584,6 +13594,33 @@
         "unrank",
         "coalitionCoveredElement",
         "coalitionFromCovered"
+      ]
+    },
+    {
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/Coalitions/Coalition/Element/Witness.hs",
+      "module": "Coalition.Element.Witness",
+      "lean_target": "Datra.Executable.Atlas.CoalitionElement",
+      "coverage": "partial",
+      "types": [],
+      "aliases": [],
+      "reflected": [
+        "validityAt",
+        "coalitionWitnessValid",
+        "originAt",
+        "coalitionWitnessOrigin",
+        "coalitionWitnessDatum",
+        "datumAt"
+      ],
+      "opaque_reflected": [],
+      "predicates": [],
+      "refinement_aliases": [],
+      "embeddings": [],
+      "refinements": [
+        "coalitionWitnessValidAt",
+        "coalitionWitnessOriginAt",
+        "coalitionWitnessDatum",
+        "datumAt",
+        "coalitionWitnessDatumAt"
       ]
     },
     {

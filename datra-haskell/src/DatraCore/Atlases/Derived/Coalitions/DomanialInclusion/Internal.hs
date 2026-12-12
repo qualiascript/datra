@@ -49,41 +49,22 @@ import Atlas
   (AtlasObjectEquality (..),  AtlasObjectCellData
   , AtlasObjectPaginationScope
   , AtlasWitness
-  , atlasPageElements
   , atlasWitness
   , withAtlasWitness
   )
-import AtlasCoveredPageElement
-  ( withAtlasCoveredPageElement
-  )
 import Atlas.Witness (withAtlasWitnessData)
-import AtlasTransposal.Element.Ownership
-  (ownedTransposalElementAt, ownedTransposalElementRaw, ownedTransposalElementValidAt, ownedTransposalElementSingleton)
-import PageElements.Ownership (OwnedPageElement, ownedPageElement, withOriginPageElement)
-import AtlasTransposal
-  ( atlasTransposalFromAction
-  )
-import AtlasTransversal (atlasTransversal)
 import Chain.Singleton (singletonChain)
 import Coalition
   ( CoalitionElement
   , stableCoalitionMap
   )
-import Coalition.Element
-  ( coalitionElementCoverageAt
-  )
 import Data.Void (Void, absurd)
 import DomanialInclusion.LiquidInternal
   ( dominionAtlasMap, dominionCoalitionElement
-  , coalitionValue, coaDomIncIso, coaDomIncIsoLeftInverse, coaDomIncIsoRightInverse )
-import DomanialInclusion.Action
-  ( originObjectMap, constantObject, constantObjectPreservesArrow )
-import DomanialInclusion.Morphism (coalitionMorphismAction)
-import DomanialInclusion.Ordered (singletonOrderedTransposal)
-import DomanialInclusion.Preimage
-  (constantObjectPreimage, constantOwnedObjectPreimage, constantObjectPreimageOwnedLeftInverse)
+  , coaDomIncIso, coaDomIncIsoLeftInverse, coaDomIncIsoRightInverse
+  , coalitionToDominionTransversal )
 import DomanialInclusion.Presentation
-  ( DominionPaginationScope, onePageFolio, onePagePagination
+  ( onePageFolio, onePagePagination
   , DominionAtlas, DominionAtlasObject, dominionAtlas, withDominionAtlas
   , CanonicalDominion (..), CanonicalDominionAtlasScope, canonicalDominionAtlas )
 import DomanialInclusion.Data
@@ -98,7 +79,6 @@ import DomanialInclusion.Data
   )
 import DomanialInsertion
   ( DomanialInsertion
-  , applyInsertion
   , composeInsertions
   , insertionLeftInverse
   , preimage
@@ -107,11 +87,9 @@ import Dominion
   ( Dominion
   , dominion
   )
-import PageElements (PageElement, withPageElement)
+import PageElements (PageElement)
 import StableAtlasTransversal
-  ( StableAtlasTransversal
-  , stableAtlasTransversal
-  )
+  ( StableAtlasTransversal )
 
 -- | The initial dominion from the Lean construction.
 emptyDominion :: Dominion Void
@@ -148,65 +126,7 @@ coaToDomInc
   -> StableAtlasTransversal (DominionAtlasObject owner a) target
 coaToDomInc sourceDominion targetOwner insertion backward leftInverse =
   withAtlasWitness targetOwner $ \AtlasObjectEquality targetAtlas ->
-  withOriginPageElement (atlasPageElements targetAtlas) $
-    \(targetOwned :: OwnedPageElement targetScope targetObject) ->
-    let targetOrigin = ownedPageElement targetOwned
-        sourceAtlas = dominionAtlas sourceDominion
-        sourceWitness = atlasWitness sourceAtlas
-        targetWitness = atlasWitness targetAtlas
-
-        action =
-          coalitionMorphismAction
-            (originObjectMap @targetObject)
-            sourceDominion
-            targetAtlas
-            targetOrigin
-            (constantObject targetAtlas targetOrigin)
-            (applyInsertion insertion)
-            backward
-            leftInverse
-            (constantObjectPreservesArrow (originObjectMap @targetObject)
-              sourceAtlas targetAtlas targetOrigin)
-
-        sourceOriginOwned = withOriginPageElement (atlasPageElements sourceAtlas) (ownedTransposalElementAt sourceAtlas)
-        targetOriginOwned = ownedTransposalElementAt targetAtlas targetOwned
-        sourceOriginElement = ownedTransposalElementRaw sourceOriginOwned
-        targetOriginElement = ownedTransposalElementRaw targetOriginOwned
-
-        objectPreimage = constantObjectPreimage sourceOriginElement targetOriginElement
-
-        transposal =
-          atlasTransposalFromAction
-            sourceWitness
-            targetWitness
-            action
-            objectPreimage
-            (const targetOriginOwned)
-            (\target -> constantOwnedObjectPreimage sourceOriginOwned targetOriginElement (ownedTransposalElementRaw target))
-            (\source -> ownedTransposalElementValidAt sourceAtlas source `seq`
-              ownedTransposalElementSingleton sourceOriginOwned `seq`
-              constantObjectPreimageOwnedLeftInverse source sourceOriginElement targetOriginElement targetOriginElement)
-
-        ordered = singletonOrderedTransposal sourceAtlas transposal
-
-        transversal =
-          atlasTransversal
-            sourceAtlas
-            targetAtlas
-            ordered
-            (\covered ->
-              withAtlasCoveredPageElement covered $ \_ sourceDatum ->
-                  coalitionElementCoverageAt
-                    targetAtlas
-                    targetOrigin
-                    (applyInsertion insertion
-                      (dominionCellDataValue sourceDatum)))
-    in stableAtlasTransversal
-        sourceAtlas targetAtlas transversal ()
-        (fmap (dominionCoalitionElement sourceDominion) . preimage insertion)
-        (\element ->
-          insertionLeftInverse insertion (coalitionValue element) `seq`
-            coaDomIncIsoLeftInverse sourceDominion element)
+    coalitionToDominionTransversal sourceDominion targetAtlas insertion backward leftInverse
 
 -- | Arrow action of the Domanial Inclusion functor.
 -- ALIGN: DOMINC-MAP.

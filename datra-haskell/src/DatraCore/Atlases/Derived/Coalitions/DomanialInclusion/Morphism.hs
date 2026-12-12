@@ -15,7 +15,7 @@ import Atlas
   , mapAtlasMorphismActionObject, mapAtlasMorphismActionComponent
   , atlasPageElements, atlasAcceptsDatum, mapAtlasData, normalizeAtlasElement
   , normalizeAtlasElementTraceValid, mapPrimitiveElement )
-import Coalition.Element
+import Coalition.Element.Data
   ( CoalitionData, coalitionElementAt, coalitionElementReaches, coalitionElementValid
   , coalitionElementSource, coalitionElementAlongArrow, coalitionElementAtNormalized )
 import DomanialInsertion.Core (DomanialInsertion (..))

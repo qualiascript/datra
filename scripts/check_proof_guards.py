@@ -12741,6 +12741,82 @@ ATLAS_WITNESS_PROJECTION_PUBLIC_GUARDS = {
         'projectAtlasWitness project witness /= project owner'),
 }
 
+COALITION_WITNESS_PUBLIC_SOURCE = r"""
+{-# LANGUAGE CPP #-}
+{-# LANGUAGE RankNTypes #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--ple" @-}
+{-@ LIQUID "--higherorder" @-}
+module CoalitionWitnessPublicGuard where
+import Atlas (Atlas, AtlasObjectEquality, atlasOwner, atlasWitnessOwner, atlasPageElements)
+import Atlas.Witness (AtlasWitnessData, atlasWitnessElementValid)
+import Coalition.Element.Data
+  (CoalitionData, coalitionElementValid, coalitionElementSource, coalitionElementAt)
+import Coalition.Element.Witness
+import PageElements (originPageElement)
+import PageElements.Structure (PageElement, SomePageElement(..))
+
+{-@ observedValidity :: witness:AtlasWitnessData object a s d
+      -> owner:{Atlas a s d o f | atlasOwner owner == atlasWitnessOwner witness}
+      -> element:CoalitionData a s d
+      -> {coalitionWitnessValid witness element <=> coalitionElementValid owner element} @-}
+observedValidity :: AtlasWitnessData object a s d -> Atlas a s d o f -> CoalitionData a s d -> ()
+observedValidity = coalitionWitnessValidAt
+
+{-@ observedOrigin :: witness:AtlasWitnessData object a s d
+      -> owner:{Atlas a s d o f | atlasOwner owner == atlasWitnessOwner witness}
+      -> {coalitionWitnessOrigin witness == originPageElement (atlasPageElements owner)} @-}
+observedOrigin :: AtlasWitnessData object a s d -> Atlas a s d o f -> ()
+observedOrigin = coalitionWitnessOriginAt
+
+{-@ observedDatum :: witness:AtlasWitnessData object a s d
+      -> equality:AtlasObjectEquality object a s d
+      -> owner:{Atlas a s d o f | atlasOwner owner == atlasWitnessOwner witness}
+      -> source:{PageElement s cell | atlasWitnessElementValid witness source
+           && SomePageElement source == coalitionWitnessOrigin witness}
+      -> element:{CoalitionData a s d | coalitionWitnessValid witness element
+           && coalitionElementSource element == coalitionWitnessOrigin witness}
+      -> {result:d cell | result == coalitionElementAt owner source element} @-}
+observedDatum :: AtlasWitnessData object a s d -> AtlasObjectEquality object a s d
+  -> Atlas a s d o f -> PageElement s cell -> CoalitionData a s d -> d cell
+observedDatum witness equality owner source element =
+  coalitionWitnessDatumAt witness equality owner source element `seq`
+  coalitionWitnessDatum witness source element
+"""
+
+COALITION_WITNESS_PUBLIC_GUARDS = {
+    'coalition witness validity requires the retained owner': public_observation_guard(
+        COALITION_WITNESS_PUBLIC_SOURCE, 'observedValidity',
+        'atlasOwner owner == atlasWitnessOwner witness', 'True'),
+    'coalition witness validity agrees with the actual owner': public_observation_guard(
+        COALITION_WITNESS_PUBLIC_SOURCE, 'observedValidity',
+        '<=> coalitionElementValid owner element', '<=> not (coalitionElementValid owner element)'),
+    'coalition witness origin requires the retained owner': public_observation_guard(
+        COALITION_WITNESS_PUBLIC_SOURCE, 'observedOrigin',
+        'atlasOwner owner == atlasWitnessOwner witness', 'True'),
+    'coalition witness origin retains the complete occurrence': public_observation_guard(
+        COALITION_WITNESS_PUBLIC_SOURCE, 'observedOrigin',
+        'coalitionWitnessOrigin witness == originPageElement',
+        'coalitionWitnessOrigin witness /= originPageElement'),
+    'coalition witness datum requires the retained owner': public_observation_guard(
+        COALITION_WITNESS_PUBLIC_SOURCE, 'observedDatum',
+        'atlasOwner owner == atlasWitnessOwner witness', 'True'),
+    'coalition witness datum requires the actual origin': public_observation_guard(
+        COALITION_WITNESS_PUBLIC_SOURCE, 'observedDatum',
+        'SomePageElement source == coalitionWitnessOrigin witness', 'True'),
+    'coalition witness datum requires a valid coalition': public_observation_guard(
+        COALITION_WITNESS_PUBLIC_SOURCE, 'observedDatum',
+        'coalitionWitnessValid witness element', 'True'),
+    'coalition witness datum requires a canonical coalition': public_observation_guard(
+        COALITION_WITNESS_PUBLIC_SOURCE, 'observedDatum',
+        'coalitionElementSource element == coalitionWitnessOrigin witness', 'True'),
+    'coalition witness datum retains the original transport': public_observation_guard(
+        COALITION_WITNESS_PUBLIC_SOURCE, 'observedDatum',
+        'result == coalitionElementAt owner source element',
+        'result /= coalitionElementAt owner source element'),
+}
+
 CHARTER_WITNESS_OWNER_PUBLIC_SOURCE = r"""
 {-# LANGUAGE CPP #-}
 #include "LiquidPlugin.h"
@@ -15963,6 +16039,132 @@ COVERED_IMAGE_PUBLIC_GUARDS = {
         COVERED_IMAGE_PUBLIC_SOURCE, "observedRepackage", "atlasCoveredPageElementWitness result == atlasCoveredPageElementWitness original", "atlasCoveredPageElementWitness result /= atlasCoveredPageElementWitness original"),
     "covered image repackage requires valid owning input": public_observation_guard(
         COVERED_IMAGE_PUBLIC_SOURCE, "observedRepackage", "coveredPageElementValid owner original", "True"),
+}
+
+OWNING_IMAGE_PUBLIC_SOURCE = r"""
+{-# LANGUAGE CPP #-}
+{-# LANGUAGE GADTs #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--ple" @-}
+{-@ LIQUID "--higherorder" @-}
+module OwningImagePublicGuard where
+import Atlas (Atlas, atlasOwner, atlasPageElements, atlasAcceptsDatum, normalizeAtlasElement)
+import Atlas.Ownership (atlasOwnedElement)
+import Atlas.Materialization (morphismSourceOwner, morphismTargetOwner, composeAtlasMorphisms)
+import Atlas.Morphism.Data (AtlasMorphism)
+import AtlasCoveredPageElement
+  ( CoveredPageElement, CoverageWitness, coveredPageElementValid, atlasCoveredPageElementWitness )
+import AtlasTransversal.Image.Payload
+  ( TransversalImage (..), transversalImageValid, normalizeTransversalImage
+  , coveredTransversalImage, coverTransversalImage, transversalImageWitnessCovers )
+import AtlasTransversal.Image.Materialized
+  ( mapMaterializedTransversalImage, materializedIdentityTransversalImage, materializedCompositeTransversalImage )
+import PageElements (pageElementDomain)
+import PageElements.Ownership (OwnedPageElement, ownedPageElement, ownedPageElementDomain)
+
+{-@ observedOwningImage :: owner:Atlas a s d o f
+      -> source:{OwnedPageElement s object |
+           ownedPageElementDomain source == pageElementDomain (atlasPageElements owner)}
+      -> datum:{d object | atlasAcceptsDatum owner (ownedPageElement source) datum}
+      -> {image:TransversalImage s d | transversalImageValid owner image
+           && image == TransversalImage (ownedPageElement source) datum} @-}
+observedOwningImage :: Atlas a s d o f -> OwnedPageElement s object -> d object -> TransversalImage s d
+observedOwningImage owner source datum = TransversalImage (atlasOwnedElement owner source) datum
+
+{-@ observedOwningCoverage :: owner:Atlas a s d o f
+      -> source:{OwnedPageElement s object |
+           ownedPageElementDomain source == pageElementDomain (atlasPageElements owner)}
+      -> datum:{d object | atlasAcceptsDatum owner (ownedPageElement source) datum}
+      -> witness:{CoverageWitness a s d |
+           transversalImageWitnessCovers owner (TransversalImage (ownedPageElement source) datum) witness}
+      -> {result:CoveredPageElement a s d | coveredPageElementValid owner result
+           && coveredTransversalImage result == TransversalImage (ownedPageElement source) datum
+           && atlasCoveredPageElementWitness result == witness} @-}
+observedOwningCoverage :: Atlas a s d o f -> OwnedPageElement s object -> d object
+  -> CoverageWitness a s d -> CoveredPageElement a s d
+observedOwningCoverage owner source datum witness =
+  coverTransversalImage owner (observedOwningImage owner source datum) witness
+
+{-@ observedOwningIdentity :: owner:Atlas a s d o f
+      -> morphism:{AtlasMorphism a a s s d d | morphismIsIdentity morphism && morphismOwnersCompatible morphism
+           && morphismSourceOwner morphism == atlasOwner owner && morphismTargetOwner morphism == atlasOwner owner}
+      -> source:{OwnedPageElement s object |
+           ownedPageElementDomain source == pageElementDomain (atlasPageElements owner)}
+      -> datum:{d object | atlasAcceptsDatum owner (ownedPageElement source) datum}
+      -> {result:TransversalImage s d | transversalImageValid owner result
+           && result == TransversalImage (normalizeAtlasElement owner (ownedPageElement source)) datum} @-}
+observedOwningIdentity :: Atlas a s d o f -> AtlasMorphism a a s s d d
+  -> OwnedPageElement s object -> d object -> TransversalImage s d
+observedOwningIdentity owner morphism source datum =
+  let image = observedOwningImage owner source datum
+  in materializedIdentityTransversalImage owner morphism image `seq`
+     mapMaterializedTransversalImage owner owner morphism image
+
+{-@ observedOwningComposite :: owner:Atlas sa ss sd so sf
+      -> middle:Atlas ma ms md mo mf -> target:Atlas ta ts td to tf
+      -> second:{AtlasMorphism ma ta ms ts md td | morphismOwnersCompatible second
+           && morphismSourceOwner second == atlasOwner middle && morphismTargetOwner second == atlasOwner target}
+      -> first:{AtlasMorphism sa ma ss ms sd md | morphismOwnersCompatible first
+           && morphismSourceOwner first == atlasOwner owner && morphismTargetOwner first == atlasOwner middle}
+      -> source:{OwnedPageElement ss object |
+           ownedPageElementDomain source == pageElementDomain (atlasPageElements owner)}
+      -> datum:{sd object | atlasAcceptsDatum owner (ownedPageElement source) datum}
+      -> {result:TransversalImage ts td | transversalImageValid target result
+           && result == mapMaterializedTransversalImage middle target second
+                (mapMaterializedTransversalImage owner middle first (TransversalImage (ownedPageElement source) datum))} @-}
+observedOwningComposite :: Atlas sa ss sd so sf -> Atlas ma ms md mo mf -> Atlas ta ts td to tf
+  -> AtlasMorphism ma ta ms ts md td -> AtlasMorphism sa ma ss ms sd md
+  -> OwnedPageElement ss object -> sd object -> TransversalImage ts td
+observedOwningComposite owner middle target second first source datum =
+  let image = observedOwningImage owner source datum
+  in materializedCompositeTransversalImage owner middle target second first image `seq`
+     mapMaterializedTransversalImage owner target (composeAtlasMorphisms second first) image
+"""
+
+OWNING_IMAGE_PUBLIC_GUARDS = {
+    "owning image requires its actual folio domain": public_observation_guard(
+        OWNING_IMAGE_PUBLIC_SOURCE, "observedOwningImage",
+        "ownedPageElementDomain source == pageElementDomain (atlasPageElements owner)", "True"),
+    "owning image requires its accepted datum": public_observation_guard(
+        OWNING_IMAGE_PUBLIC_SOURCE, "observedOwningImage",
+        "atlasAcceptsDatum owner (ownedPageElement source) datum", "True"),
+    "owning image retains the complete dependent pair": public_observation_guard(
+        OWNING_IMAGE_PUBLIC_SOURCE, "observedOwningImage",
+        "image == TransversalImage", "image /= TransversalImage"),
+    "owning image supplies raw validity": public_observation_guard(
+        OWNING_IMAGE_PUBLIC_SOURCE, "observedOwningImage",
+        "transversalImageValid owner image", "not (transversalImageValid owner image)"),
+    "owning image coverage requires the original image witness": public_observation_guard(
+        OWNING_IMAGE_PUBLIC_SOURCE, "observedOwningCoverage",
+        "transversalImageWitnessCovers owner (TransversalImage (ownedPageElement source) datum) witness", "True"),
+    "owning image coverage retains the complete dependent pair": public_observation_guard(
+        OWNING_IMAGE_PUBLIC_SOURCE, "observedOwningCoverage",
+        "coveredTransversalImage result == TransversalImage", "coveredTransversalImage result /= TransversalImage"),
+    "owning image coverage retains the chosen witness": public_observation_guard(
+        OWNING_IMAGE_PUBLIC_SOURCE, "observedOwningCoverage",
+        "atlasCoveredPageElementWitness result == witness", "atlasCoveredPageElementWitness result /= witness"),
+    "owning image identity requires the identity node": public_observation_guard(
+        OWNING_IMAGE_PUBLIC_SOURCE, "observedOwningIdentity", "morphismIsIdentity morphism", "True"),
+    "owning image identity requires the actual owner": public_observation_guard(
+        OWNING_IMAGE_PUBLIC_SOURCE, "observedOwningIdentity",
+        "morphismSourceOwner morphism == atlasOwner owner && morphismTargetOwner morphism == atlasOwner owner", "True"),
+    "owning image identity retains the normalized dependent pair": public_observation_guard(
+        OWNING_IMAGE_PUBLIC_SOURCE, "observedOwningIdentity",
+        "result == TransversalImage", "result /= TransversalImage"),
+    "owning image identity normalizes padded occurrences": public_observation_guard(
+        OWNING_IMAGE_PUBLIC_SOURCE, "observedOwningIdentity",
+        "TransversalImage (normalizeAtlasElement owner (ownedPageElement source)) datum",
+        "TransversalImage (ownedPageElement source) datum"),
+    "owning image composition requires the first target owner": public_observation_guard(
+        OWNING_IMAGE_PUBLIC_SOURCE, "observedOwningComposite",
+        "morphismTargetOwner first == atlasOwner middle", "True"),
+    "owning image composition requires the second source owner": public_observation_guard(
+        OWNING_IMAGE_PUBLIC_SOURCE, "observedOwningComposite",
+        "morphismSourceOwner second == atlasOwner middle", "True"),
+    "owning image composition retains the sequential dependent pair": public_observation_guard(
+        OWNING_IMAGE_PUBLIC_SOURCE, "observedOwningComposite",
+        "result == mapMaterializedTransversalImage", "result /= mapMaterializedTransversalImage"),
 }
 
 COVERED_MORPHISM_APPLICATION_PUBLIC_SOURCE = r"""
@@ -22227,6 +22429,7 @@ def run(pattern=None, interface_dir=None, batch_size=8, dry_run=False, build_dir
         check_group(INDEXED_ORDERED_CONSTRUCTION_PUBLIC_SOURCE, INDEXED_ORDERED_CONSTRUCTION_PUBLIC_GUARDS)
         check_group(CHARTER_ORDERED_CONSTRUCTION_PUBLIC_SOURCE, CHARTER_ORDERED_CONSTRUCTION_PUBLIC_GUARDS)
         check_group(ATLAS_WITNESS_PROJECTION_PUBLIC_SOURCE, ATLAS_WITNESS_PROJECTION_PUBLIC_GUARDS)
+        check_group(COALITION_WITNESS_PUBLIC_SOURCE, COALITION_WITNESS_PUBLIC_GUARDS)
         check_group(CHARTER_WITNESS_DOMAIN_PUBLIC_SOURCE, CHARTER_WITNESS_DOMAIN_PUBLIC_GUARDS)
         check_group(CHARTER_WITNESS_OWNER_PUBLIC_SOURCE, CHARTER_WITNESS_OWNER_PUBLIC_GUARDS)
         check_group(CHARTER_MAP_OWNERSHIP_PUBLIC_SOURCE, CHARTER_MAP_OWNERSHIP_PUBLIC_GUARDS)
@@ -22301,6 +22504,7 @@ def run(pattern=None, interface_dir=None, batch_size=8, dry_run=False, build_dir
         check_group(CHARTER_COUNIT_IMAGE_PUBLIC_SOURCE, CHARTER_COUNIT_IMAGE_PUBLIC_GUARDS)
         check_group(COVERED_OBSERVATION_PUBLIC_SOURCE, COVERED_OBSERVATION_PUBLIC_GUARDS)
         check_group(COVERED_IMAGE_PUBLIC_SOURCE, COVERED_IMAGE_PUBLIC_GUARDS)
+        check_group(OWNING_IMAGE_PUBLIC_SOURCE, OWNING_IMAGE_PUBLIC_GUARDS)
         check_group(COVERED_MORPHISM_APPLICATION_PUBLIC_SOURCE, COVERED_MORPHISM_APPLICATION_PUBLIC_GUARDS)
         check_group(TRANSVERSAL_IMAGE_NORMALIZATION_PUBLIC_SOURCE, TRANSVERSAL_IMAGE_NORMALIZATION_PUBLIC_GUARDS)
         check_group(CHARTER_COUNIT_ASSEMBLY_PUBLIC_SOURCE, CHARTER_COUNIT_ASSEMBLY_PUBLIC_GUARDS)

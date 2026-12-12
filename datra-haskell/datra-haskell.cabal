@@ -377,6 +377,7 @@ library
         Coalition.Internal
         Coalition.Element.Internal
         Coalition.Element.Data
+        Coalition.Element.Witness
         Coalition.Action
         DomanialInclusion.Internal
         DomanialInclusion.LiquidInternal

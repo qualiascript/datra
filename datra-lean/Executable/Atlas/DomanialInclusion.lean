@@ -1002,6 +1002,7 @@ theorem coalitionTransversal_value {A : Type} (D : Dominion A) (X : Atlas)
 
 /-- The executable inverse half of the hom correspondence retains both
 partial inverses: one on covered coalition values, and one on all origin data. -/
+-- ALIGN: DOMINC-HOM-FROM-CONSTRUCTION.
 def coaToDomInc {A : Type} (D : Dominion A) (X : Atlas)
     (insertion : DomanialInsertion A X.CoalitionValue)
     (backward : X.cellData (FolioData.ValidElement.originElement X.pages).val.cell → Option A)

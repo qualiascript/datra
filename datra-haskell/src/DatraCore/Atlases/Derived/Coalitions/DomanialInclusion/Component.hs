@@ -13,7 +13,7 @@ module DomanialInclusion.Component
 import Atlas
   ( Atlas, atlasPageElements, atlasAcceptsDatum )
 import AtlasExtent (cellTraceValid)
-import Coalition.Element
+import Coalition.Element.Data
   ( CoalitionData, coalitionElementAt, coalitionElementReaches
   , coalitionElementValid, coalitionElementSource )
 import DomanialInsertion.Core (DomanialInsertion (..), domanialInsertion, insertionOn, composePartialInverses)
