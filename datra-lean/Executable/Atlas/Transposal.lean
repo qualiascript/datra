@@ -923,6 +923,14 @@ theorem indexedConstruction_interpretation {X Y : Atlas} (hom : Hom X Y)
     (indexedConstruction hom action).2.toSemantics (indexedConstruction hom action).1
         (indexedConstruction_agrees hom action agrees) = action.toSemantics hom agrees := rfl
 
+/-- The executable interpretation retains the complete chosen insertion, even
+where its inverse succeeds outside the forward image. -/
+theorem indexedConstruction_toTransposal {X Y : Atlas} (hom : Hom X Y)
+    (action : TransposalAction X Y) (agrees : action.Agrees hom) :
+    (indexedConstruction hom action).2.toTransposal (indexedConstruction hom action).1
+        (indexedConstruction_agrees hom action agrees) = action.toTransposal hom agrees := by
+  simp only [indexedConstruction_eq]
+
 -- ALIGN: ATLAS-TRANSPOSAL-IDENTITY-AGREEMENT.
 theorem identity_agrees (X : Atlas) : (identity X).Agrees .identity := by
   intro source

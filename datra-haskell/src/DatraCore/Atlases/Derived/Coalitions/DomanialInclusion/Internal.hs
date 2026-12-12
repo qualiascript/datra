@@ -79,6 +79,7 @@ import DomanialInclusion.LiquidInternal
 import DomanialInclusion.Action
   ( originObjectMap, constantObject, constantObjectPreservesArrow )
 import DomanialInclusion.Morphism (coalitionMorphismAction)
+import DomanialInclusion.Ordered (singletonOrderedTransposal)
 import DomanialInclusion.Preimage
   (constantObjectPreimage, constantOwnedObjectPreimage, constantObjectPreimageOwnedLeftInverse)
 import DomanialInclusion.Presentation
@@ -106,7 +107,6 @@ import Dominion
   ( Dominion
   , dominion
   )
-import OrderedAtlasTransposal (orderedAtlasTransposal)
 import PageElements (PageElement, withPageElement)
 import StableAtlasTransversal
   ( StableAtlasTransversal
@@ -187,7 +187,7 @@ coaToDomInc sourceDominion targetOwner insertion backward leftInverse =
               ownedTransposalElementSingleton sourceOriginOwned `seq`
               constantObjectPreimageOwnedLeftInverse source sourceOriginElement targetOriginElement targetOriginElement)
 
-        ordered = orderedAtlasTransposal transposal (\_ _ -> ())
+        ordered = singletonOrderedTransposal sourceAtlas transposal
 
         transversal =
           atlasTransversal

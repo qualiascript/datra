@@ -2500,6 +2500,116 @@ DOMINC_OBJECT_PREIMAGE_PUBLIC_GUARDS = {
         'result == Nothing', 'result /= Nothing'),
 }
 
+DOMINC_OBJECT_ORDER_PUBLIC_SOURCE = r"""
+{-# LANGUAGE CPP #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--ple" @-}
+module DominionObjectOrderPublicGuard where
+import Atlas (Atlas, AtlasObject, atlasFolio, atlasPageElements, atlasWitness)
+import AtlasTransposal (AtlasTransposal, atlasTransposalElementLT, atlasTransposalSourceValid, atlasTransposalPreimage)
+import AtlasTransposal.Element (TransposalElementData, transposalElementValid, transposalElementSource)
+import AtlasTransposal.Element.Order (sameTraceNotLT)
+import DomanialInclusion.Order (singletonObjectPosition, singletonObjectOrder)
+import DomanialInclusion.Ordered (singletonOrderedTransposal)
+import Folio (folioLength)
+import OrderedAtlasTransposal (OrderedAtlasTransposal, orderedAtlasTransposalTransposal)
+import PageElements (originPageElement)
+import PageElements.Structure (somePageElementPage, somePageElementPosition, somePageElementTrace)
+
+{-@ observedPosition :: owner:{Atlas a s d o f | folioLength (atlasFolio owner) == 1}
+      -> source:{TransposalElementData a s d | transposalElementValid owner source}
+      -> {somePageElementPage (transposalElementSource source) == 0
+           && somePageElementPosition (transposalElementSource source)
+                == somePageElementPosition (originPageElement (atlasPageElements owner))
+           && somePageElementTrace (transposalElementSource source)
+                == [somePageElementPosition (transposalElementSource source)]} @-}
+observedPosition :: Atlas a s d o f -> TransposalElementData a s d -> ()
+observedPosition = singletonObjectPosition
+
+{-@ observedOrder :: owner:{Atlas a s d o f | folioLength (atlasFolio owner) == 1}
+      -> left:{TransposalElementData a s d | transposalElementValid owner left}
+      -> right:{TransposalElementData a s d | transposalElementValid owner right}
+      -> {not (atlasTransposalElementLT left right)} @-}
+observedOrder :: Atlas a s d o f
+  -> TransposalElementData a s d -> TransposalElementData a s d -> ()
+observedOrder = singletonObjectOrder
+
+{-@ observedSameTrace :: left:TransposalElementData a s d
+      -> right:{TransposalElementData a s d |
+           somePageElementPage (transposalElementSource right) == somePageElementPage (transposalElementSource left)
+           && somePageElementTrace (transposalElementSource right) == somePageElementTrace (transposalElementSource left)}
+      -> {not (atlasTransposalElementLT left right)} @-}
+observedSameTrace :: TransposalElementData a s d -> TransposalElementData a s d -> ()
+observedSameTrace = sameTraceNotLT
+
+{-@ observedConstruction :: owner:{Atlas a s d o f | folioLength (atlasFolio owner) == 1}
+      -> arrow:{AtlasTransposal (AtlasObject a s d) target |
+           TransposalOwnedBy (atlasWitness owner) arrow
+           && atlasTransposalSourceValid arrow == transposalElementValid owner}
+      -> {result:OrderedAtlasTransposal (AtlasObject a s d) target |
+           orderedAtlasTransposalTransposal result == arrow
+           && atlasTransposalPreimage (orderedAtlasTransposalTransposal result) == atlasTransposalPreimage arrow} @-}
+observedConstruction :: Atlas a s d o f -> AtlasTransposal (AtlasObject a s d) target
+  -> OrderedAtlasTransposal (AtlasObject a s d) target
+observedConstruction = singletonOrderedTransposal
+"""
+
+DOMINC_OBJECT_ORDER_PUBLIC_GUARDS = {
+    'dominion object position requires the one-page owner': public_observation_guard(
+        DOMINC_OBJECT_ORDER_PUBLIC_SOURCE, 'observedPosition',
+        'folioLength (atlasFolio owner) == 1', 'True'),
+    'dominion object position requires a valid normalized source': public_observation_guard(
+        DOMINC_OBJECT_ORDER_PUBLIC_SOURCE, 'observedPosition',
+        'transposalElementValid owner source', 'True'),
+    'dominion object position retains page zero': public_observation_guard(
+        DOMINC_OBJECT_ORDER_PUBLIC_SOURCE, 'observedPosition',
+        'somePageElementPage (transposalElementSource source) == 0',
+        'somePageElementPage (transposalElementSource source) /= 0'),
+    'dominion object position retains the origin position': public_observation_guard(
+        DOMINC_OBJECT_ORDER_PUBLIC_SOURCE, 'observedPosition',
+        '== somePageElementPosition (originPageElement', '/= somePageElementPosition (originPageElement'),
+    'dominion object position retains the complete scalar trace': public_observation_guard(
+        DOMINC_OBJECT_ORDER_PUBLIC_SOURCE, 'observedPosition',
+        '== [somePageElementPosition', '/= [somePageElementPosition'),
+    'dominion object order requires the one-page owner': public_observation_guard(
+        DOMINC_OBJECT_ORDER_PUBLIC_SOURCE, 'observedOrder',
+        'folioLength (atlasFolio owner) == 1', 'True'),
+    'dominion object order requires the left source domain': public_observation_guard(
+        DOMINC_OBJECT_ORDER_PUBLIC_SOURCE, 'observedOrder',
+        'transposalElementValid owner left', 'True'),
+    'dominion object order requires the right source domain': public_observation_guard(
+        DOMINC_OBJECT_ORDER_PUBLIC_SOURCE, 'observedOrder',
+        'transposalElementValid owner right', 'True'),
+    'dominion object order excludes a strictly ordered pair': public_observation_guard(
+        DOMINC_OBJECT_ORDER_PUBLIC_SOURCE, 'observedOrder',
+        'not (atlasTransposalElementLT left right)', 'atlasTransposalElementLT left right'),
+    'dominion object order comparison requires the same page': public_observation_guard(
+        DOMINC_OBJECT_ORDER_PUBLIC_SOURCE, 'observedSameTrace',
+        'somePageElementPage (transposalElementSource right) == somePageElementPage (transposalElementSource left)', 'True'),
+    'dominion object order comparison requires the same trace': public_observation_guard(
+        DOMINC_OBJECT_ORDER_PUBLIC_SOURCE, 'observedSameTrace',
+        'somePageElementTrace (transposalElementSource right) == somePageElementTrace (transposalElementSource left)', 'True'),
+    'dominion object order comparison excludes strict order without payload equality': public_observation_guard(
+        DOMINC_OBJECT_ORDER_PUBLIC_SOURCE, 'observedSameTrace',
+        'not (atlasTransposalElementLT left right)', 'atlasTransposalElementLT left right'),
+    'dominion ordered construction requires the one-page source': public_observation_guard(
+        DOMINC_OBJECT_ORDER_PUBLIC_SOURCE, 'observedConstruction',
+        'folioLength (atlasFolio owner) == 1', 'True'),
+    'dominion ordered construction requires its actual source owner': public_observation_guard(
+        DOMINC_OBJECT_ORDER_PUBLIC_SOURCE, 'observedConstruction',
+        'TransposalOwnedBy (atlasWitness owner) arrow', 'True'),
+    'dominion ordered construction requires the actual source domain': public_observation_guard(
+        DOMINC_OBJECT_ORDER_PUBLIC_SOURCE, 'observedConstruction',
+        'atlasTransposalSourceValid arrow == transposalElementValid owner', 'True'),
+    'dominion ordered construction retains its complete native arrow': public_observation_guard(
+        DOMINC_OBJECT_ORDER_PUBLIC_SOURCE, 'observedConstruction',
+        'orderedAtlasTransposalTransposal result == arrow', 'orderedAtlasTransposalTransposal result /= arrow'),
+    'dominion ordered construction retains its complete chosen inverse': public_observation_guard(
+        DOMINC_OBJECT_ORDER_PUBLIC_SOURCE, 'observedConstruction',
+        '== atlasTransposalPreimage arrow', '/= atlasTransposalPreimage arrow'),
+}
+
 DOMINC_ACTION_PUBLIC_SOURCE = r"""
 {-# LANGUAGE CPP #-}
 {-# LANGUAGE TypeFamilies #-}
@@ -22233,6 +22343,7 @@ def run(pattern=None, interface_dir=None, batch_size=8, dry_run=False, build_dir
         check_group(DOMINC_TRANSPORT_PUBLIC_SOURCE, DOMINC_TRANSPORT_PUBLIC_GUARDS)
         check_group(DOMINC_ACTION_PUBLIC_SOURCE, DOMINC_ACTION_PUBLIC_GUARDS)
         check_group(DOMINC_OBJECT_PREIMAGE_PUBLIC_SOURCE, DOMINC_OBJECT_PREIMAGE_PUBLIC_GUARDS)
+        check_group(DOMINC_OBJECT_ORDER_PUBLIC_SOURCE, DOMINC_OBJECT_ORDER_PUBLIC_GUARDS)
         check_group(DOMINC_MAPPED_COMPONENT_PUBLIC_SOURCE, DOMINC_MAPPED_COMPONENT_PUBLIC_GUARDS)
         check_group(DOMINC_MORPHISM_PUBLIC_SOURCE, DOMINC_MORPHISM_PUBLIC_GUARDS)
         check_group(TRANSPOSAL_ELEMENT_PUBLIC_SOURCE, TRANSPOSAL_ELEMENT_PUBLIC_GUARDS)

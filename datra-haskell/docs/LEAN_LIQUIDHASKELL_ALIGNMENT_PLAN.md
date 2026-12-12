@@ -28,73 +28,88 @@ images. The executable interpretation states its native/semantic action-agreemen
 premises explicitly. Closing Charter does not discharge the generic reverse
 owning-payload interpretation for every Atlas construction.
 
-## Open verification issues
+## Current verification boundary
 
-The current work is not fully certified. Keep the affected manifest entries open.
-Implementation is paused at the user's request. The items below are recorded
-follow-up work, not authorization to start further fixes or verification runs.
+Implementation resumed on 2026-12-12. The work is not fully certified; keep the
+remaining affected manifest entries open.
 
-1. **Constructor correspondence review.** The full LiquidHaskell check and
-   interface export pass for `AtlasTransposal.Objects.Construction`.
-   `indexAtlasObjectOwnedPreimage` returns through owner-typed optional
-   constructors after proving equality of the raw results. Its public client
-   baseline and all 20 rejection checks pass. Complete the declaration-level
-   interpretation review. `OrderedAtlasTransposal.Index` also passes its full
-   LiquidHaskell check and interface export, with 109 constraints checked; its
-   interpretation review remains open.
-2. **Downstream proof refresh:** the current Charter/ordered/transversal closure
-   is incomplete after the owning inverse API changes. In particular,
-   `Charter.Map.Witness`, `Charter.Adjunction`, and `Charter.Internal` remain
-   `partial`. A passing Lean adjunction does not certify these Haskell interfaces.
-   A dependency-plan estimate before the completed ordered-constructor refresh
-   was roughly 144 minutes. Recompute the remaining selection before resuming;
-   use bounded batches and cached interfaces.
-3. **Public client validation:** the migrated and added proof-guard fixtures need
-   positive-baseline and rejection checks against freshly exported interfaces.
-   Domanial Inclusion's object preimage interface passes its positive baseline
-   and all 13 rejection checks. The indexed constructor passes its 20 rejection
-   checks. The seven indexed ordered-construction guards have not been run
-   against the newly exported interface. Downstream Charter fixtures still need
-   validation after their full module proofs pass.
-4. **Outer assembly contracts:** the owning callbacks in DomanialInclusion,
+1. **Downstream proof refresh:** the Charter/transversal closure remains
+   incomplete after the owning inverse API changes. `Charter.Map.Witness`,
+   `Charter.Adjunction`, and `Charter.Internal` remain `partial`. A passing Lean
+   adjunction does not certify these Haskell interfaces. The refreshed initial
+   dependency plan selects 105 checks, reuses 61 interfaces, and estimates 8,459
+   seconds from previous timings (one module has no timing). Continue in batches
+   of at most four full checks, using the exact cached interfaces.
+2. **Public client validation:** downstream Charter fixtures still need
+   positive-baseline and rejection checks after their full module proofs pass.
+   Domanial Inclusion's object preimage interface passes its baseline and all 13
+   rejection checks. The indexed constructor's baseline and all 20 rejection
+   checks pass. The indexed ordered constructor now passes its baseline and all
+   seven rejection checks against the current exported interface.
+3. **Outer assembly contracts:** the owning callbacks in DomanialInclusion,
    AtlasMerge and AtlasSequence, and the concat integration, do not close their
    remaining constructor/interpretation obligations. Follow the module audit and
-   the mathematical priorities below.
-5. **Unverified Lean edits.** `indexedConstruction_owningMap` and
-   `indexedConstruction_owningPreimage` in `TransposalAction.lean`,
-   `toOrderedTransposal`, `toOrderedTransposal_preimage_raw` and the revised
-   `semantic_order` in `OrderedTransposal.lean`, and the revised
-   `cachedOrderedConstruction_preimage` in `CharterMap.lean` have not been built
-   together. Their compilation and downstream integration remain unverified.
-6. **Runtime verification gap.** The nine selected core cases passed before the
-   final `indexAtlasObjectOwnedPreimage` implementation change and the additional
-   page/position assertions in `testDomanialInclusionUncoveredInverse`. The
-   current source needs a focused rerun; there is no current-source runtime pass.
-7. **Compiler warnings to review.** Lean reports an unused `simp` argument in
-   `TransposalAction.lean`. The completed LiquidHaskell refresh reports
-   `Assume Overwrites Specifications` for
+   mathematical priorities below.
+4. **Opaque-reflection warning validation:** the local LiquidHaskell
+   `0.9.14.1.1` implementation creates the opaque signature by strengthening the
+   original asserted type (`Bare.Axiom.strengthenSpecWithMeasure`). It retains
+   the asserted body check: `Constraint.Template.varTemplate'` selects the
+   asserted type before the assumed type, and `extender` then exposes the
+   strengthened opaque signature to consumers. Thus the warnings for
    `OrderedAtlasTransposal.Internal.mapOrderedAtlasTransposalData` and
-   `OrderedAtlasTransposal.Index.orderedAtlasObjectTransposal`. Their effect on
-   the exported specifications has not been investigated; a successful check
-   alone does not resolve those warnings.
+   `OrderedAtlasTransposal.Index.orderedAtlasObjectTransposal` do not themselves
+   remove the asserted preconditions or postconditions. The ordered-constructor
+   public checks pass. Both data-image public baselines and all 13 rejection
+   checks also pass, including complete-image equality, endpoint ownership and
+   accepted payload contracts.
 
-The last successful targeted Lean build covers `CharterAdjunction` and
-`DomanialInclusion`, excluding the subsequent edits listed above. At a fixed
-Atlas, the checked `OwnedTransposalElement.elementEquiv`
-identifies native owning elements with semantic transposal elements.
-`preimageOwned_mapOwned` recovers the complete owning source.
-`TransposalAction.toTransposal` preserves the original chosen inverse on every
-genuine target, and its insertion agrees with identity and composition.
-The current `cachedOrderedConstruction_preimage` is intended to apply this
-correspondence through the interpreted ordered transposal; that revision remains
-unverified.
+The current targeted Lean build passes `Executable.Atlas.CharterAdjunction` and
+`Executable.Atlas.DomanialInclusion`, including all previously unverified owning
+and ordered adapters and `cachedOrderedConstruction_preimage`. The added
+`indexedConstruction_eq`, `indexedConstruction_toTransposal`,
+`indexedOrderedConstruction_eq`, and
+`indexedOrderedConstruction_toOrderedTransposal` prove retention of the complete
+action and interpreted arrow, including the chosen inverse. The unused `simp`
+argument was removed and this targeted build has no warnings.
 
-The focused core selection covers nine Charter, concat and Domanial Inclusion
-cases, including owning composition, the complete source origin, rejection on a
-different genuine target page, and successful off-domain raw lookups. Its passing
-result has the source-version limitation recorded above. The completed full Lean
-build covers `CharterAdjunction` and both naturality laws, but does not certify
-the unverified edits.
+At a fixed Atlas, `OwnedTransposalElement.elementEquiv` identifies native owning
+elements with semantic transposal elements. `preimageOwned_mapOwned` recovers the
+complete owning source. `TransposalAction.toTransposal` preserves the original
+chosen inverse on every genuine target, and its insertion agrees with identity
+and composition. `cachedOrderedConstruction_preimage` applies this correspondence
+through the interpreted ordered transposal, including successful off-image
+inverse lookups. Native/semantic action agreement remains an explicit premise.
+
+All nine selected core runtime cases pass on the current Haskell source,
+including the final indexed owning-preimage implementation and the additional
+Domanial Inclusion page/position assertions. The selection covers Charter, concat
+and Domanial Inclusion: owning composition, the complete source origin, rejection
+on a different genuine target page, and successful off-domain raw lookups. Run it
+with `make -C datra-haskell check-alignment
+CORE_TEST_PATTERN='/charter/ || /concatenation owning transposal/ || /domanial inclusion/'`.
+Runtime checks do not replace the outstanding module proofs.
+
+### Indexed-constructor declaration review
+
+`AtlasTransposal.Objects.Construction` and `OrderedAtlasTransposal.Index` retain
+the actual endpoint Atlases in the Lean indices. Their existing full
+LiquidHaskell certificates are current (the ordered constructor's dependency
+plan reuses all 61 interfaces). The constructor adapters are interpreted only
+under the supplied owning callbacks and `TransposalAction.Agrees`; this review
+does not infer arbitrary payload ownership from raw validity.
+
+| Haskell declarations | Complete-value interpretation |
+| --- | --- |
+| `ObjectPreimage`, `ObjectLeftInverse`, `ObjectOwnedMap`, `ObjectOwnedPreimage` | The corresponding `TransposalAction` validity, owning erasure and owning-source inverse fields. The raw inverse is unrestricted on invalid targets and retained on every input. |
+| `indexAtlasObjectPreimage`, `indexedHomLeftInverse` | `indexedPreimage_retains` and `indexedLeftInverse`, using genuine index equality and retaining the entire optional raw result. |
+| `indexAtlasObjectOwnedMap`, `indexAtlasObjectOwnedPreimage` | `indexedConstruction_owningMap`, `indexedConstruction_owningPreimage`, and `indexedConstruction_eq`; no owning occurrence is reconstructed from scalar observations. |
+| `indexOwnedPreimage`, `indexedOwnedPreimageRaw`, `indexedPreimagesEqual` | Identity transport of each optional owning value, `Option.map OwnedTransposalElement.raw`, and equality of the complete optional raw value. The Haskell equality witness eliminates the carrier index before transport. |
+| `emptyOwnedPreimage`, `singletonOwnedPreimage`, `emptyPreimage`, `singletonPreimage` | `Option.none` and `Option.some` at the retained source Atlas; neither branch filters or replaces a chosen result. |
+| `atlasObjectTransposal` | `indexedConstruction_eq` and `indexedConstruction_toTransposal`, followed by `toTransposal_preimage_raw` and `indexedConstruction_interpretation`. The entire Hom and both owning callbacks are retained. |
+| Re-exported `mapAtlasObjectHom`, `unindexAtlasObjectElement`, `atlasObjectHomIdentity` | Existing `indexedHomObject_source`, `TransposalElementData.unindexed_retains` / `unindexed_valid`, and `indexedHomObject_identity`; the imported workers are unchanged. |
+| `ObjectOrder`, `indexedHomOrder` | `TransposalAction.PreservesOrder` and `indexedHomOrder`, with validity of both original inputs and strict input order. |
+| `orderedAtlasObjectTransposal` | `indexedOrderedConstruction_eq`, `indexedOrderedConstruction_toOrderedTransposal`, and `indexedOrderedConstruction_interpretation`, retaining the same native insertion before establishing semantic order. |
+| Re-exported ordered/native types, owner/domain/Hom/map/inverse observers | Projections of the retained construction; the full equalities above preserve them without introducing another implementation. |
 
 `make preprint-full` succeeds and its 66-page output has been rendered and
 inspected. Its sole selected source is `Semantics.lean`; all 42 literate prose
@@ -318,12 +333,11 @@ work categories, not claims that the implementation is defective in every row.
 | [Coalition.Internal](../src/DatraCore/Atlases/Derived/Coalitions/Coalition/Internal.hs) | P | Close the complete functor/interpretation inventory over canonical, owning coalition values. |
 | [Coalition.Element.Internal](../src/DatraCore/Atlases/Derived/Coalitions/Coalition/Element/Internal.hs) | P | Close its correspondence to canonical certified elements through Coalition.Element.Data; do not claim arbitrary raw records satisfy the certified laws. |
 | [DomanialInclusion.Internal](../src/DatraCore/Atlases/Derived/Coalitions/DomanialInclusion/Internal.hs) | C | Refine coaToDomInc and higher functor/hom-equivalence assembly. Prove all primitive inverse, order, coverage and stability obligations, then both hom maps, their inverse laws and naturalities using retained native origin evidence. |
+| [DomanialInclusion.Order](../src/DatraCore/Atlases/Derived/Coalitions/DomanialInclusion/Order.hs) | C | Validate the one-page coordinate and strict-order proofs and their public contracts, then use them in the primitive inclusion assembly. |
 | [DomanialInclusion.LiquidInternal](../src/DatraCore/Atlases/Derived/Coalitions/DomanialInclusion/LiquidInternal.hs) | P | Close their complete retained-owner/forward/inverse correspondence; the outer hom construction belongs to DomanialInclusion.Internal. |
 | [DataTransformation.Internal](../src/DatraCore/DataTransformations/DataTransformations/DataTransformation/Internal.hs) | C | Finish symbolic Hom naturality/category and Yoneda-map wrapper contracts, retaining their actual presheaf actions through identity/composition. |
 | [AtlasTransposal.Element.Index](../src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransposal/Element/Index.hs) | P | Review complete declaration correspondence for genuine raw and owning index transport, preserving whole occurrences and owners. |
 | [AtlasTransposal.Objects.Index](../src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransposal/Objects/Index.hs) | P | Close explicit-carrier map and owning-map correspondence, including whole raw erasure, actual target ownership and the Hom interpretation. |
-| [AtlasTransposal.Objects.Construction](../src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransposal/Objects/Construction.hs) | P | Complete constructor/adaptor interpretation review after the passing full module proof and public client checks. Retain the exact Hom, both owners and every original inverse result. |
-| [OrderedAtlasTransposal.Index](../src/DatraCore/Atlases/Derived/AtlasTransposals/OrderedAtlasTransposal/Index.hs) | P | Full LiquidHaskell proof/export passes. Validate the seven public guards against that interface, review the specification-overwrite warning, and close constructor interpretation and public order evidence over both original inputs; retain the owning map and inverse agreements. |
 | [AtlasTransposal.Objects.Preimage](../src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransposal/Objects/Preimage.hs) | P | Close whole raw/owning inverse correspondence at explicit indices, including original off-domain results and the owning round trip. |
 | [AtlasTransposal.Objects.Order](../src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransposal/Objects/Order.hs) | P | Complete owning-carrier interpretation and declaration review, preserving both input validity premises and strict input order. |
 | [Atlas.Witness.Projection](../src/DatraCore/Atlases/Core/Atlas/Witness/Projection.hs) | P | Complete declaration/interpretation review of owner projection and genuine index elimination, retaining the entire callback result. |

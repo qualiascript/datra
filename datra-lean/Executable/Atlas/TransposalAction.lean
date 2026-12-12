@@ -73,6 +73,17 @@ theorem indexedConstruction_retains {X Y : Atlas} (hom : Hom X Y) (action : Tran
   funext target
   exact indexedPreimage_retains action.preimage target
 
+/-- Genuine index adaptation preserves the entire action, including both owning
+callbacks and every raw inverse result, not only its semantic forward map. -/
+theorem indexedConstruction_eq {X Y : Atlas} (hom : Hom X Y)
+    (action : TransposalAction X Y) : indexedConstruction hom action = (hom, action) := by
+  have backward : indexedPreimage action.preimage = action.preimage :=
+    funext (indexedPreimage_retains action.preimage)
+  unfold indexedConstruction
+  simp only [backward]
+  cases action
+  rfl
+
 /-- Index adaptation retains the complete owning forward result. -/
 theorem indexedConstruction_owningMap {X Y : Atlas} (hom : Hom X Y)
     (action : TransposalAction X Y) (source : OwnedTransposalElement X) :
@@ -130,7 +141,7 @@ def comp {X Y Z : Atlas} (second : TransposalAction Y Z) (first : TransposalActi
     cases found : second.preimageOwned target with
     | none =>
         have rawNone : second.preimage target.raw = none := by simpa [found] using retained.symm
-        simp [found, rawNone, DomanialInsertion.composePartialInverses]
+        simp [rawNone, DomanialInsertion.composePartialInverses]
     | some middle =>
         have rawSome : second.preimage target.raw = some middle.raw := by simpa [found] using retained.symm
         simpa [found, rawSome, DomanialInsertion.composePartialInverses] using first.preimageOwned_raw middle

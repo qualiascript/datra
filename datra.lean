@@ -9,6 +9,8 @@ import Executable.Atlas.ChainedDominionCanonical
 import Executable.Atlas.ChainedDominionCoalition
 import Executable.Atlas.RankedDominionCoalition
 import Executable.Atlas.DomanialInclusion
+import Executable.Atlas.DomanialInclusionOrder
+import Executable.Atlas.DomanialInclusionOrdered
 import Executable.Atlas.DomanialInclusionPreimage
 import Executable.Atlas.Charter
 import Executable.Atlas.CharterObject

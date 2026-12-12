@@ -266,6 +266,7 @@ library
         AtlasTransposal
         AtlasTransposal.Element
         AtlasTransposal.Element.Index
+        AtlasTransposal.Element.Order
         AtlasTransposal.Element.Ownership
         AtlasTransposal.Action
         AtlasTransposal.Objects
@@ -320,6 +321,8 @@ library
         DomanialInclusion.Action
         DomanialInclusion.Component
         DomanialInclusion.Morphism
+        DomanialInclusion.Order
+        DomanialInclusion.Ordered
         DomanialInclusion.Preimage
         DomanialInclusion.Presentation
         StableAtlasTransversal

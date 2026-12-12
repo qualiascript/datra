@@ -10409,6 +10409,34 @@
       "haskell_declaration": "constantObjectPreimageOwnedLeftInverse",
       "lean_namespace": "Datra.Executable.DomanialInclusion",
       "lean_declaration": "constantObjectPreimage_owned_leftInverse"
+    },
+    {
+      "id": "DOMINC-SINGLETON-OBJECT-POSITION",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/Coalitions/DomanialInclusion/Order.hs",
+      "haskell_declaration": "singletonObjectPosition",
+      "lean_namespace": "Datra.Executable.DomanialInclusion",
+      "lean_declaration": "singletonObjectPosition"
+    },
+    {
+      "id": "DOMINC-SINGLETON-OBJECT-ORDER",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/Coalitions/DomanialInclusion/Order.hs",
+      "haskell_declaration": "singletonObjectOrder",
+      "lean_namespace": "Datra.Executable.DomanialInclusion",
+      "lean_declaration": "singletonObjectOrder"
+    },
+    {
+      "id": "ATLAS-TRANSPOSAL-SAME-TRACE-NOT-LT",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransposal/Element/Order.hs",
+      "haskell_declaration": "sameTraceNotLT",
+      "lean_namespace": "Datra.Executable.Atlas.TransposalElement",
+      "lean_declaration": "sameTraceNotLT"
+    },
+    {
+      "id": "DOMINC-SINGLETON-ORDERED-CONSTRUCTION",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/Coalitions/DomanialInclusion/Ordered.hs",
+      "haskell_declaration": "singletonOrderedTransposal",
+      "lean_namespace": "Datra.Executable.DomanialInclusion",
+      "lean_declaration": "singletonOrderedTransposal_retains"
     }
   ],
   "modules": [
@@ -16268,7 +16296,7 @@
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransposal/Objects/Construction.hs",
       "module": "AtlasTransposal.Objects.Construction",
       "lean_target": "Datra.Executable.Atlas.TransposalAction",
-      "coverage": "partial",
+      "coverage": "aligned",
       "types": [],
       "aliases": [],
       "reflected": [],
@@ -16307,7 +16335,7 @@
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/OrderedAtlasTransposal/Index.hs",
       "module": "OrderedAtlasTransposal.Index",
       "lean_target": "Datra.Executable.Atlas.TransposalAction",
-      "coverage": "partial",
+      "coverage": "aligned",
       "types": [],
       "aliases": [],
       "reflected": [],
@@ -17573,6 +17601,65 @@
         "withOwnedTransposalElement",
         "ownedTransposalElementSingleton",
         "ownedTransposalElementValidAt"
+      ]
+    },
+    {
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/Coalitions/DomanialInclusion/Order.hs",
+      "module": "DomanialInclusion.Order",
+      "lean_target": "Datra.Executable.DomanialInclusion",
+      "coverage": "aligned",
+      "types": [],
+      "aliases": [],
+      "reflected": [],
+      "opaque_reflected": [],
+      "measures": [],
+      "predicates": [],
+      "refinement_aliases": [],
+      "embeddings": [],
+      "variances": [],
+      "refinements": [
+        "singletonPagePosition",
+        "singletonObjectPosition",
+        "singletonObjectPositionAt",
+        "singletonObjectOrder"
+      ]
+    },
+    {
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransposal/Element/Order.hs",
+      "module": "AtlasTransposal.Element.Order",
+      "lean_target": "Datra.Executable.Atlas.TransposalElement",
+      "coverage": "aligned",
+      "types": [],
+      "aliases": [],
+      "reflected": [],
+      "opaque_reflected": [],
+      "measures": [],
+      "predicates": [],
+      "refinement_aliases": [],
+      "embeddings": [],
+      "variances": [],
+      "refinements": [
+        "sameTraceNotLT"
+      ]
+    },
+    {
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/Coalitions/DomanialInclusion/Ordered.hs",
+      "module": "DomanialInclusion.Ordered",
+      "lean_target": "Datra.Executable.DomanialInclusion",
+      "coverage": "partial",
+      "types": [],
+      "aliases": [],
+      "reflected": [],
+      "opaque_reflected": [
+        "atlasWitness"
+      ],
+      "measures": [],
+      "predicates": [],
+      "refinement_aliases": [],
+      "embeddings": [],
+      "variances": [],
+      "refinements": [
+        "singletonOrderedTransposal"
       ]
     }
   ],

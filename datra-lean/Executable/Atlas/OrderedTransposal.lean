@@ -274,6 +274,12 @@ theorem indexedOrderedConstruction_retains {X Y : Atlas} (hom : Hom X Y)
       (indexedOrderedConstruction hom action preserves).2.val.preimage = action.preimage :=
   indexedConstruction_retains hom action
 
+theorem indexedOrderedConstruction_eq {X Y : Atlas} (hom : Hom X Y)
+    (action : TransposalAction X Y) (preserves : action.PreservesOrder) :
+    indexedOrderedConstruction hom action preserves = (hom, ⟨action, preserves⟩) := by
+  unfold indexedOrderedConstruction
+  simp only [indexedConstruction_eq]
+
 /-- Retain the chosen insertion while adding the checked strict-order law. -/
 def toOrderedTransposal {X Y : Atlas} (action : TransposalAction X Y) (hom : Hom X Y)
     (agrees : action.Agrees hom) (preserves : action.PreservesOrder) : OrderedTransposal X Y :=
@@ -295,6 +301,17 @@ theorem toOrderedTransposal_preimage_raw {X Y : Atlas} (action : TransposalActio
     ((action.toOrderedTransposal hom agrees preserves).underlying.preimage target).map
         TransposalElementData.ofElement = action.preimage (TransposalElementData.ofElement target) :=
   action.toTransposal_preimage_raw hom agrees target
+
+/-- Adding the order certificate preserves the whole interpreted native arrow;
+the order-only semantic predicate would forget its chosen inverse. -/
+theorem indexedOrderedConstruction_toOrderedTransposal {X Y : Atlas} (hom : Hom X Y)
+    (action : TransposalAction X Y) (agrees : action.Agrees hom)
+    (preserves : action.PreservesOrder) :
+    let built := indexedOrderedConstruction hom action preserves
+    built.2.val.toOrderedTransposal built.1
+        (indexedConstruction_agrees hom action agrees) built.2.property =
+      action.toOrderedTransposal hom agrees preserves := by
+  simp only [indexedOrderedConstruction_eq]
 
 theorem semantic_order {X Y : Atlas} (action : TransposalAction X Y) (hom : Hom X Y)
     (agrees : action.Agrees hom) (preserves : action.PreservesOrder) :
