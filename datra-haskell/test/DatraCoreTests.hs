@@ -108,6 +108,7 @@ testTree =
         , testCase "consolidation sum" testConsolidationSum
         , testCase "consolidation transport" testConsolidationTransport
         , testCase "folio" testFolio
+        , testCase "stored folio occurrences and cardinality" testStoredFolioConvention
         , testCase "native trace consolidation" testNativeTraceConsolidation
         , testCase "page elements" testPageElements
         , testCase "owned page elements" testOwnedPageElements
@@ -814,6 +815,32 @@ testPageElements =
                     "page element arrows compose totally through a typed boundary"
                     (fiveToOrigin == directFiveToOrigin)
       _ -> fail "test setup failed: expected cell occurrences"
+
+testStoredFolioConvention :: IO ()
+testStoredFolioConvention = do
+  let onePage = singletonFolio unitChain
+      twoPages = appendPage onePage unitChain
+        (Consolidation.op (identityConsolidation :: Consolidation () ()))
+      normalizedAt pages page = pageElements pages $ \category ->
+        OwnedPageElement.withIndexedPageElement category page (finiteOrdinal 0) $
+          \_ owned ->
+            let source = OwnedPageElement.ownedPageElement
+                  (OwnedPageElement.normalizeOwnedPageElement owned)
+            in (pageElementPage source, pageElementPosition source,
+                withPageElementValue source (\pageChain value ->
+                  (chainOrderType pageChain, chainPosition pageChain value)))
+      cellAt page = Just (page, finiteOrdinal 0, (finiteOrdinal 1, finiteOrdinal 0))
+  assert "a singleton folio stores one page"
+    (folioLength onePage == 1)
+  assert "an identity transition adds a stored page"
+    (folioLength twoPages == 2)
+  assert "appending an identity page retains the constant full-spine chain"
+    (all (\page -> withPageAt onePage page chainOrderType == finiteOrdinal 1
+      && withPageAt twoPages page chainOrderType == finiteOrdinal 1) [0, 1, 100])
+  assert "one-page full-spine observations normalize to the same owning cell"
+    (map (normalizedAt onePage) [0, 1, 100] == replicate 3 (cellAt 0))
+  assert "equal stored cells at different pages remain distinct occurrences"
+    (map (normalizedAt twoPages) [0, 1, 100] == [cellAt 0, cellAt 1, cellAt 1])
 
 testOwnedPageElements :: IO ()
 testOwnedPageElements = do

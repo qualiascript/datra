@@ -103,7 +103,7 @@ def transversalImageOfRaw {Owner : Type} (owner : AtlasAllocation Owner)
     (valid : rawTransversalImageValid owner image = true)
     (payload : owner.toAtlas.pages.payloadMatches image.1) :
     TransversalImage owner.toAtlas :=
-  let accepted := Bool.and_eq_true.mp valid
+  let accepted := Bool.and_eq_true_iff.mp valid
   let occurrence := FolioData.ValidElement.ofTraceAndPayload owner.toAtlas.pages
     owner.toAtlas.pagination.folio.valid image.1 accepted.1 payload
   ⟨occurrence, (owner.acceptedCarrierEquiv occurrence).symm ⟨image.2, accepted.2⟩⟩
@@ -122,6 +122,13 @@ theorem rawTransversalImage_payload {Owner : Type} (owner : AtlasAllocation Owne
     owner.toAtlas.pages.payloadMatches (rawTransversalImage owner image).1 :=
   ((owner.toAtlas.pages.owning_iff_trace_payload owner.toAtlas.pagination.folio.valid
     image.1.val).mp image.1.property).2
+
+@[simp] theorem transversalImageOfRaw_raw {Owner : Type} (owner : AtlasAllocation Owner)
+    (image : TransversalImage owner.toAtlas) :
+    transversalImageOfRaw owner (rawTransversalImage owner image)
+      (rawTransversalImage_valid owner image) (rawTransversalImage_payload owner image) = image := by
+  cases image
+  rfl
 
 /-- Scalar admission and the original owning cell characterize exactly the
 raw dependent images represented by the executable Atlas model. -/
@@ -493,6 +500,22 @@ theorem coverTransversalImage_witness (Y : Atlas) (image : TransversalImage Y)
     (witness : Y.CoverageWitness)
     (covers : transversalImageWitnessCovers Y image witness = true) :
     (coverTransversalImage Y image witness covers).val.witness = witness := rfl
+
+/-- Certifying and covering a native image preserves both fields of the
+original dependent pair and the exact supplied coverage witness. -/
+theorem coverTransversalImage_ofRaw {Owner : Type} (owner : AtlasAllocation Owner)
+    (image : (source : PageElement owner.atlasDescription.pagination.pages) ×
+      owner.atlasDescription.cellData source.cell)
+    (valid : rawTransversalImageValid owner image = true)
+    (payload : owner.toAtlas.pages.payloadMatches image.1)
+    (witness : owner.toAtlas.CoverageWitness)
+    (covers : transversalImageWitnessCovers owner.toAtlas
+      (transversalImageOfRaw owner image valid payload) witness = true) :
+    let covered := coverTransversalImage owner.toAtlas
+      (transversalImageOfRaw owner image valid payload) witness covers
+    rawTransversalImage owner (coveredTransversalImage covered.val) = image ∧
+      covered.val.witness = witness := by
+  exact ⟨rawTransversalImage_ofRaw owner image valid payload, rfl⟩
 
 -- ALIGN: ATLAS-COVERED-TRANSVERSAL-IMAGE-WITNESS.
 theorem coveredTransversalImageWitness (Y : Atlas) (covered : Y.CertifiedCoveredElement) :

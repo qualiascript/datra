@@ -17646,7 +17646,7 @@
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/Coalitions/DomanialInclusion/Ordered.hs",
       "module": "DomanialInclusion.Ordered",
       "lean_target": "Datra.Executable.DomanialInclusion",
-      "coverage": "partial",
+      "coverage": "aligned",
       "types": [],
       "aliases": [],
       "reflected": [],
@@ -17661,6 +17661,32 @@
       "refinements": [
         "singletonOrderedTransposal"
       ]
+    },
+    {
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/DatraOrdinal/DatraOrdinal.hs",
+      "module": "DatraOrdinal",
+      "lean_target": "Datra.Executable.Ordinal",
+      "coverage": "partial",
+      "types": [],
+      "aliases": [],
+      "reflected": [],
+      "refinements": [],
+      "embeddings": [],
+      "predicates": [],
+      "refinement_aliases": []
+    },
+    {
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Consolidation/Internal.hs",
+      "module": "Consolidation.Internal",
+      "lean_target": "Datra.Executable.Consolidation",
+      "coverage": "partial",
+      "types": [],
+      "aliases": [],
+      "reflected": [],
+      "refinements": [],
+      "embeddings": [],
+      "predicates": [],
+      "refinement_aliases": []
     }
   ],
   "trust_boundary": []
