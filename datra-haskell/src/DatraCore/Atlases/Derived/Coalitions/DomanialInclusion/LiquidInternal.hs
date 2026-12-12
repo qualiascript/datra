@@ -279,8 +279,8 @@ coaDomIncIsoRightInverse :: DominionAtlas owner a -> a -> ()
 coaDomIncIsoRightInverse owner value = case coaDomIncIso owner of
   (_, unit) -> insertionLeftInverse unit value
 
--- | Assemble the native inverse hom map under its actual target Atlas. The
--- canonical coalition domain and the component's native inverse are explicit.
+-- | Retain the insertion's original value and witness its arrow to the origin.
+-- ALIGN: DOMINC-ORIGIN-FORWARD.
 {-@ reflect coalitionOriginForward @-}
 {-@ coalitionOriginForward :: owner:Atlas a s d o f
       -> origin:{PageElement s cell | cellTraceValid owner origin
@@ -300,6 +300,8 @@ coalitionOriginForward _ origin insertion value =
   somePageElementTransportedReflexive (SomePageElement origin) `seq`
   applyInsertion insertion value
 
+-- | Assemble the native inverse hom map under its actual target Atlas. The
+-- canonical coalition domain and the component's native inverse are explicit.
 -- ALIGN: DOMINC-HOM-FROM-CONSTRUCTION.
 {-@ coalitionToDominionTransversal
       :: sourceDominion:DominionAtlas owner a

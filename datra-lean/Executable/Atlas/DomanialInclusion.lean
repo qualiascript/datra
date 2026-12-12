@@ -1000,6 +1000,26 @@ theorem coalitionTransversal_value {A : Type} (D : Dominion A) (X : Atlas)
     (forward value).value.val = (forward value).value.val
   rw [X.originImage_normalize, Atlas.originImage_origin]
 
+/-- Observe the insertion's canonical carrier at the target origin. The
+presentation retains exactly the covered value supplied by the insertion. -/
+-- ALIGN: DOMINC-ORIGIN-FORWARD.
+def coalitionOriginForward {A : Type} (X : Atlas)
+    (insertion : DomanialInsertion A X.CoalitionValue) (value : A) :
+    X.CertifiedCoalitionElement := (insertion.map value).presentation
+
+theorem coalitionOriginForward_value {A : Type} (X : Atlas)
+    (insertion : DomanialInsertion A X.CoalitionValue) (value : A) :
+    (coalitionOriginForward X insertion value).value = insertion.map value :=
+  Atlas.CoalitionValue.presentation_value _
+
+theorem coalitionOriginForward_reaches {A : Type} (X : Atlas)
+    (insertion : DomanialInsertion A X.CoalitionValue) (value : A)
+    (target : X.Element)
+    (atOrigin : target = FolioData.ValidElement.originElement X.pages) :
+    Atlas.coalitionElementReaches (coalitionOriginForward X insertion value).val target = true :=
+  (Atlas.coalitionElementReaches_iff _ _).mpr
+    ⟨(coalitionOriginForward X insertion value).val.source.toOrigin ≫ eqToHom atOrigin.symm⟩
+
 /-- The executable inverse half of the hom correspondence retains both
 partial inverses: one on covered coalition values, and one on all origin data. -/
 -- ALIGN: DOMINC-HOM-FROM-CONSTRUCTION.
@@ -1008,9 +1028,9 @@ def coaToDomInc {A : Type} (D : Dominion A) (X : Atlas)
     (backward : X.cellData (FolioData.ValidElement.originElement X.pages).val.cell → Option A)
     (leftInverse : ∀ value, backward (insertion.map value).val = some value) :
     Atlas.StableTransversal (dominionAtlas D) X :=
-  let forward := fun value => (insertion.map value).presentation
+  let forward := coalitionOriginForward X insertion
   let componentInverse : ∀ value, backward (forward value).value.val = some value := by
-    simpa only [forward, Atlas.CoalitionValue.presentation_value] using leftInverse
+    simpa only [forward, coalitionOriginForward_value] using leftInverse
   let transversal := coalitionTransversal D X forward backward componentInverse
   .primitive transversal (coalitionTransversal_stable D X forward backward componentInverse)
     (fun target => (insertion.preimage target).map (dominionCoalitionValue D)) (by
@@ -1018,7 +1038,7 @@ def coaToDomInc {A : Type} (D : Dominion A) (X : Atlas)
       change (insertion.preimage
         (Atlas.mapCoalitionValue transversal (dominionCoalitionValue D source.val.value))).map
           (dominionCoalitionValue D) = some source
-      rw [coalitionTransversal_value, Atlas.CoalitionValue.presentation_value, insertion.leftInverse]
+      rw [coalitionTransversal_value, coalitionOriginForward_value, insertion.leftInverse]
       rfl)
 
 theorem coaToDomInc_coalition_map {A : Type} (D : Dominion A) (X : Atlas)
@@ -1028,7 +1048,7 @@ theorem coaToDomInc_coalition_map {A : Type} (D : Dominion A) (X : Atlas)
     ((coaToDomInc D X insertion backward leftInverse).coalitionInsertion).map
       (dominionCoalitionValue D value) = insertion.map value := by
   change Atlas.mapCoalitionValue _ (dominionCoalitionValue D value) = _
-  rw [coalitionTransversal_value, Atlas.CoalitionValue.presentation_value]
+  rw [coalitionTransversal_value, coalitionOriginForward_value]
 
 theorem coaToDomInc_coalition_preimage {A : Type} (D : Dominion A) (X : Atlas)
     (insertion : DomanialInsertion A X.CoalitionValue)

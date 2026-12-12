@@ -382,6 +382,9 @@ library
         DomanialInclusion.Internal
         DomanialInclusion.LiquidInternal
         StableAtlasTransversal.Internal
+        StableAtlasTransversal.Core
+        StableAtlasTransversal.Coalition
+        StableAtlasTransversal.Normalization
         DataTransformation.Internal
         DataTransformation.LiquidInternal
         DataTransversal.Internal

@@ -787,70 +787,70 @@
     },
     {
       "id": "ATLAS-STABLE-ORIGIN",
-      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/StableAtlasTransversal/Internal.hs",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/StableAtlasTransversal/Core.hs",
       "haskell_declaration": "stableAtlasOrigin",
       "lean_namespace": "Datra.Executable.Atlas",
       "lean_declaration": "stableOrigin_interpretation"
     },
     {
       "id": "ATLAS-STABLE-PREDICATE",
-      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/StableAtlasTransversal/Internal.hs",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/StableAtlasTransversal/Core.hs",
       "haskell_declaration": "stableOriginPreserved",
       "lean_namespace": "Datra.Executable.Atlas",
       "lean_declaration": "stableOriginPreserved_interpretation"
     },
     {
       "id": "ATLAS-STABLE-INTERPRETATION",
-      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/StableAtlasTransversal/Internal.hs",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/StableAtlasTransversal/Core.hs",
       "haskell_declaration": "stableAtlasTransversal",
       "lean_namespace": "Datra.Executable.Atlas.StableTransversal",
       "lean_declaration": "semantic_stable"
     },
     {
       "id": "ATLAS-STABLE-CARRIER-CONSTRUCTOR",
-      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/StableAtlasTransversal/Internal.hs",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/StableAtlasTransversal/Core.hs",
       "haskell_declaration": "stableAtlasTransversal",
       "lean_namespace": "Datra.Executable.Atlas.StableTransversal",
       "lean_declaration": "primitiveFromCarrier"
     },
     {
       "id": "ATLAS-STABLE-CARRIER-FORWARD",
-      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/StableAtlasTransversal/Internal.hs",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/StableAtlasTransversal/Core.hs",
       "haskell_declaration": "stableAtlasTransversal",
       "lean_namespace": "Datra.Executable.Atlas.StableTransversal",
       "lean_declaration": "coalitionCarrierInsertion_primitive_map"
     },
     {
       "id": "ATLAS-STABLE-CARRIER-INVERSE",
-      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/StableAtlasTransversal/Internal.hs",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/StableAtlasTransversal/Core.hs",
       "haskell_declaration": "stableAtlasTransversal",
       "lean_namespace": "Datra.Executable.Atlas.StableTransversal",
       "lean_declaration": "coalitionCarrierInsertion_primitive_preimage"
     },
     {
       "id": "ATLAS-STABLE-EXTENT",
-      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/StableAtlasTransversal/Internal.hs",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/StableAtlasTransversal/Core.hs",
       "haskell_declaration": "stableAtlasTransversalPreservesExtent",
       "lean_namespace": "Datra.Executable.Atlas.StableTransversal",
       "lean_declaration": "preservesExtent"
     },
     {
       "id": "ATLAS-STABLE-IDENTITY",
-      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/StableAtlasTransversal/Internal.hs",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/StableAtlasTransversal/Core.hs",
       "haskell_declaration": "identityStableAtlasTransversal",
       "lean_namespace": "Datra.Executable.Atlas.StableTransversal",
       "lean_declaration": "toSemantics_identity"
     },
     {
       "id": "ATLAS-STABLE-COMPOSITION",
-      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/StableAtlasTransversal/Internal.hs",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/StableAtlasTransversal/Normalization.hs",
       "haskell_declaration": "composeStableAtlasTransversals",
       "lean_namespace": "Datra.Executable.Atlas.StableTransversal",
       "lean_declaration": "toSemantics_comp"
     },
     {
       "id": "ATLAS-STABLE-COVERED",
-      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/StableAtlasTransversal/Internal.hs",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/StableAtlasTransversal/Core.hs",
       "haskell_declaration": "mapStableAtlasTransversalCoveredPageElement",
       "lean_namespace": "Datra.Executable.Atlas.StableTransversal",
       "lean_declaration": "mapCovered_interpretation"
@@ -5512,21 +5512,21 @@
     },
     {
       "id": "ATLAS-STABLE-SOURCE-PACKAGE",
-      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/StableAtlasTransversal/Internal.hs",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/StableAtlasTransversal/Core.hs",
       "haskell_declaration": "stableAtlasTransversal",
       "lean_namespace": "Datra.Executable.Atlas",
       "lean_declaration": "StableTransversalAction.ofInverse"
     },
     {
       "id": "ATLAS-STABLE-OWNED-INVERSE",
-      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/StableAtlasTransversal/Internal.hs",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/StableAtlasTransversal/Core.hs",
       "haskell_declaration": "stableCoalitionInverse",
       "lean_namespace": "Datra.Executable.Atlas.StableTransversal",
       "lean_declaration": "coalitionInverse"
     },
     {
       "id": "ATLAS-STABLE-OWNED-PREIMAGE-ELIMINATION",
-      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/StableAtlasTransversal/Internal.hs",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/StableAtlasTransversal/Core.hs",
       "haskell_declaration": "withStableAtlasTransversalCoalitionPreimage",
       "lean_namespace": "Datra.Executable.Atlas.StableTransversal",
       "lean_declaration": "withCoalitionPreimage"
@@ -5540,7 +5540,7 @@
     },
     {
       "id": "ATLAS-STABLE-OWNED-INVERSE-COMPOSITION",
-      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/StableAtlasTransversal/Internal.hs",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/StableAtlasTransversal/Core.hs",
       "haskell_declaration": "composeStableCoalitionInverses",
       "lean_namespace": "Datra.Executable.Atlas.StableTransversal",
       "lean_declaration": "CoalitionInverse.comp"
@@ -6338,7 +6338,7 @@
     },
     {
       "id": "ATLAS-STABLE-TARGET-PACKAGE",
-      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/StableAtlasTransversal/Internal.hs",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/StableAtlasTransversal/Core.hs",
       "haskell_declaration": "retainStableCoalitionTarget",
       "lean_namespace": "Datra.Executable.Atlas",
       "lean_declaration": "StableTransversalAction.forward_valid"
@@ -7388,28 +7388,28 @@
     },
     {
       "id": "ATLAS-STABLE-NEXT-SOURCE-DOMAIN",
-      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/StableAtlasTransversal/Internal.hs",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/StableAtlasTransversal/Core.hs",
       "haskell_declaration": "stableActionNextSourceValid",
       "lean_namespace": "Datra.Executable.Atlas",
       "lean_declaration": "StableTransversalAction.next_source_valid"
     },
     {
       "id": "ATLAS-STABLE-NORMALIZED-OWNERS",
-      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/StableAtlasTransversal/Internal.hs",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/StableAtlasTransversal/Normalization.hs",
       "haskell_declaration": "composeStableAtlasTransversals",
       "lean_namespace": "Datra.Executable.Atlas.StableCoalitionSyntax",
       "lean_declaration": "normalized_owners"
     },
     {
       "id": "ATLAS-STABLE-SCOPED-INSERTION",
-      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/StableAtlasTransversal/Internal.hs",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/StableAtlasTransversal/Coalition.hs",
       "haskell_declaration": "withStableAtlasTransversalCoalitionInsertion",
       "lean_namespace": "Datra.Executable.Atlas.StableCoalitionSyntax",
       "lean_declaration": "scopedInsertion_agrees"
     },
     {
       "id": "COALITION-CODE-EXTENSIONALITY",
-      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/StableAtlasTransversal/Internal.hs",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/StableAtlasTransversal/Coalition.hs",
       "haskell_declaration": "coalitionCodeExtensionality",
       "lean_namespace": "Datra.Executable.Atlas",
       "lean_declaration": "coalitionCodeExtensionality"
@@ -7430,28 +7430,28 @@
     },
     {
       "id": "ATLAS-STABLE-CODE-OBSERVATIONS",
-      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/StableAtlasTransversal/Internal.hs",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/StableAtlasTransversal/Core.hs",
       "haskell_declaration": "coalitionCodeFunctions",
       "lean_namespace": "Datra.Executable.Atlas.StableCoalitionSyntax",
       "lean_declaration": "codeFunctions_observations"
     },
     {
       "id": "ATLAS-STABLE-NORMALIZATION-PACKAGE",
-      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/StableAtlasTransversal/Internal.hs",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/StableAtlasTransversal/Normalization.hs",
       "haskell_declaration": "normalizedStableData",
       "lean_namespace": "Datra.Executable.Atlas.StableCoalitionSyntax",
       "lean_declaration": "normalizedData_result"
     },
     {
       "id": "ATLAS-STABLE-NORMALIZED-FORWARD-CODES",
-      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/StableAtlasTransversal/Internal.hs",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/StableAtlasTransversal/Normalization.hs",
       "haskell_declaration": "normalizedForwardCodes",
       "lean_namespace": "Datra.Executable.Atlas.StableCoalitionSyntax",
       "lean_declaration": "forwardCodes_comp"
     },
     {
       "id": "ATLAS-STABLE-NORMALIZED-INVERSE-CODES",
-      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/StableAtlasTransversal/Internal.hs",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/StableAtlasTransversal/Normalization.hs",
       "haskell_declaration": "normalizedInverseCodes",
       "lean_namespace": "Datra.Executable.Atlas.StableCoalitionSyntax",
       "lean_declaration": "inverseCodes_comp"
@@ -8011,49 +8011,49 @@
     },
     {
       "id": "ATLAS-STABLE-CONSTRUCTOR-OWNERS",
-      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/StableAtlasTransversal/Internal.hs",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/StableAtlasTransversal/Core.hs",
       "haskell_declaration": "stableAtlasTransversal",
       "lean_namespace": "Datra.Executable.Atlas.StableTransversal",
       "lean_declaration": "constructor_owners"
     },
     {
       "id": "ATLAS-STABLE-INCLUDED-HOM-OWNERS",
-      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/StableAtlasTransversal/Internal.hs",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/StableAtlasTransversal/Core.hs",
       "haskell_declaration": "stableAtlasTransversalHomOwned",
       "lean_namespace": "Datra.Executable.Atlas.StableTransversal",
       "lean_declaration": "hom_owned"
     },
     {
       "id": "ATLAS-STABLE-INCLUDED-HOM-OBJECT",
-      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/StableAtlasTransversal/Internal.hs",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/StableAtlasTransversal/Core.hs",
       "haskell_declaration": "stableAtlasTransversalHomObjects",
       "lean_namespace": "Datra.Executable.Atlas.StableTransversal",
       "lean_declaration": "hom_objects"
     },
     {
       "id": "ATLAS-STABLE-NORMALIZED-NATIVE-OWNERS",
-      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/StableAtlasTransversal/Internal.hs",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/StableAtlasTransversal/Normalization.hs",
       "haskell_declaration": "composeStableAtlasTransversals",
       "lean_namespace": "Datra.Executable.TransposalPath",
       "lean_declaration": "stable_normalized_native_owners"
     },
     {
       "id": "ATLAS-STABLE-COMPOSE-OWNED",
-      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/StableAtlasTransversal/Internal.hs",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/StableAtlasTransversal/Normalization.hs",
       "haskell_declaration": "stableAtlasTransversalComposeOwned",
       "lean_namespace": "Datra.Executable.TransposalPath",
       "lean_declaration": "stable_compose_owned"
     },
     {
       "id": "ATLAS-STABLE-NATIVE-OWNER-SUMMARY",
-      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/StableAtlasTransversal/Internal.hs",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/StableAtlasTransversal/Core.hs",
       "haskell_declaration": "stableNativeOwnersObserved",
       "lean_namespace": "Datra.Executable.TransposalPath",
       "lean_declaration": "stable_native_owner_summary"
     },
     {
       "id": "ATLAS-STABLE-NORMALIZED-NATIVE-ACTION",
-      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/StableAtlasTransversal/Internal.hs",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/StableAtlasTransversal/Normalization.hs",
       "haskell_declaration": "composeStableAtlasTransversalsRetains",
       "lean_namespace": "Datra.Executable.TransposalPath",
       "lean_declaration": "stable_normalized_native_actions"
@@ -8123,7 +8123,7 @@
     },
     {
       "id": "ATLAS-STABLE-CONSTRUCTOR-COALITION-OWNERS",
-      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/StableAtlasTransversal/Internal.hs",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/StableAtlasTransversal/Core.hs",
       "haskell_declaration": "stableAtlasTransversal",
       "lean_namespace": "Datra.Executable.Atlas",
       "lean_declaration": "StableTransversalAction.ofInverse_owners"
@@ -10444,6 +10444,13 @@
       "haskell_declaration": "coalitionToDominionTransversal",
       "lean_namespace": "Datra.Executable.DomanialInclusion",
       "lean_declaration": "coaToDomInc"
+    },
+    {
+      "id": "DOMINC-ORIGIN-FORWARD",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/Coalitions/DomanialInclusion/LiquidInternal.hs",
+      "haskell_declaration": "coalitionOriginForward",
+      "lean_namespace": "Datra.Executable.DomanialInclusion",
+      "lean_declaration": "coalitionOriginForward"
     }
   ],
   "modules": [
@@ -11868,6 +11875,25 @@
     {
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/StableAtlasTransversal/Internal.hs",
       "module": "StableAtlasTransversal.Internal",
+      "lean_target": "Datra.Executable.Atlas.StableTransversal",
+      "coverage": "partial",
+      "types": [],
+      "aliases": [],
+      "reflected": [],
+      "opaque_reflected": [],
+      "measures": [],
+      "predicates": [],
+      "refinement_aliases": [],
+      "embeddings": [],
+      "variances": [],
+      "refined_instances": [],
+      "refinements": []
+    },
+    {
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/StableAtlasTransversal/Core.hs",
+      "module": "StableAtlasTransversal.Core",
+      "lean_target": "Datra.Executable.Atlas.StableTransversal",
+      "coverage": "partial",
       "types": [
         "StableAtlasTransversal",
         "StableTransversalAction",
@@ -11876,12 +11902,9 @@
         "StableCoalitionInverse",
         "StableIdentityOwnersProof",
         "ScopedInsertionPayload",
-        "ScopedInsertionData",
-        "CoalitionCodeFunctions",
-        "NormalizedStable",
-        "StableLeftNormalization",
-        "StableRightNormalization"
+        "CoalitionCodeFunctions"
       ],
+      "aliases": [],
       "reflected": [
         "stableAtlasOrigin",
         "stableElementPage",
@@ -11890,7 +11913,6 @@
         "stableTransversalFor",
         "stableAtlasTransversalTransposal",
         "stableAtlasTransversalHom",
-        "composeStableAtlasTransversals",
         "mapStableAtlasTransversalObject",
         "stableAtlasTransversalPreimage",
         "stableActionForwardCode",
@@ -11898,6 +11920,38 @@
         "coalitionIdentityCode",
         "coalitionMaybeCode"
       ],
+      "opaque_reflected": [
+        "identityAtlasTransversal"
+      ],
+      "measures": [
+        "stableAtlasTransversalSize",
+        "stableAtlasTransversalTransversal",
+        "stableNativeSourceOwner",
+        "stableNativeTargetOwner",
+        "stableNativeOwnersCompatible",
+        "stableIsIdentity",
+        "stableCoalitionSourceOwner",
+        "stableCoalitionTargetOwner",
+        "stableCoalitionOwnersCompatible",
+        "stableCoalitionForwardCodes",
+        "stableCoalitionInverseCodes"
+      ],
+      "predicates": [
+        "StableCoalitionValid",
+        "StableTransversalOwners",
+        "StableNativeOwners",
+        "StableNativeAction",
+        "SameStableNativeActions",
+        "StableCoalitionOwned"
+      ],
+      "refinement_aliases": [
+        "StableIdentityOwnersLaw"
+      ],
+      "embeddings": [],
+      "variances": [
+        "ScopedInsertionPayload invariant invariant"
+      ],
+      "refined_instances": [],
       "refinements": [
         "checkedStableOrigin",
         "stableTransversalFor",
@@ -11922,8 +11976,6 @@
         "stableIdentityOwnersProof",
         "rawStableIdentityOwners",
         "stableNativeOwnersAssociativity",
-        "composeStableAtlasTransversals",
-        "stableAtlasTransversalComposeOwned",
         "mapStableAtlasTransversalObject",
         "stableAtlasTransversalPreimage",
         "stableNativeActionsObserved",
@@ -11941,6 +11993,30 @@
         "stableCoalitionOwnersAssociativity",
         "stableCompatibleAssociativity",
         "withScopedInsertionPayload",
+        "coalitionCodeFunctions"
+      ]
+    },
+    {
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/StableAtlasTransversal/Coalition.hs",
+      "module": "StableAtlasTransversal.Coalition",
+      "lean_target": "Datra.Executable.Atlas.StableTransversal",
+      "coverage": "partial",
+      "types": [
+        "ScopedInsertionData"
+      ],
+      "aliases": [],
+      "reflected": [],
+      "opaque_reflected": [
+        "stableActionForwardFor",
+        "stableCoalitionInsertionData"
+      ],
+      "measures": [],
+      "predicates": [],
+      "refinement_aliases": [],
+      "embeddings": [],
+      "variances": [],
+      "refined_instances": [],
+      "refinements": [
         "retainScopedInsertion",
         "retargetScopedInsertion",
         "scopedCoalitionInsertion",
@@ -11966,8 +12042,38 @@
         "stableCoalitionInsertionData",
         "composedForwardObservation",
         "composedInverseObservation",
-        "composeScopedData",
-        "coalitionCodeFunctions",
+        "composeScopedData"
+      ]
+    },
+    {
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/StableAtlasTransversal/Normalization.hs",
+      "module": "StableAtlasTransversal.Normalization",
+      "lean_target": "Datra.Executable.Atlas.StableTransversal",
+      "coverage": "partial",
+      "types": [
+        "NormalizedStable",
+        "StableLeftNormalization",
+        "StableRightNormalization"
+      ],
+      "aliases": [],
+      "reflected": [
+        "composeStableAtlasTransversals"
+      ],
+      "opaque_reflected": [
+        "normalizedStableData"
+      ],
+      "measures": [
+        "normalizationNativeOriginal"
+      ],
+      "predicates": [
+        "NormalizationObservations",
+        "NormalizedComposition"
+      ],
+      "refinement_aliases": [],
+      "embeddings": [],
+      "variances": [],
+      "refined_instances": [],
+      "refinements": [
         "codeCompositionAssociative",
         "normalizationNativeOriginalObserved",
         "retainNormalization",
@@ -11987,49 +12093,10 @@
         "normalizedStableData",
         "composeStableAtlasTransversalsRetains",
         "normalizedForwardCodes",
-        "normalizedInverseCodes"
-      ],
-      "lean_target": "Datra.Executable.Atlas.StableTransversal",
-      "coverage": "partial",
-      "aliases": [],
-      "embeddings": [],
-      "predicates": [
-        "StableCoalitionValid",
-        "StableTransversalOwners",
-        "StableNativeOwners",
-        "StableNativeAction",
-        "SameStableNativeActions",
-        "StableCoalitionOwned",
-        "NormalizationObservations",
-        "NormalizedComposition"
-      ],
-      "refinement_aliases": [
-        "StableIdentityOwnersLaw"
-      ],
-      "opaque_reflected": [
-        "identityAtlasTransversal",
-        "stableActionForwardFor",
-        "stableCoalitionInsertionData",
-        "normalizedStableData"
-      ],
-      "measures": [
-        "stableAtlasTransversalSize",
-        "stableAtlasTransversalTransversal",
-        "stableNativeSourceOwner",
-        "stableNativeTargetOwner",
-        "stableNativeOwnersCompatible",
-        "stableIsIdentity",
-        "stableCoalitionSourceOwner",
-        "stableCoalitionTargetOwner",
-        "stableCoalitionOwnersCompatible",
-        "stableCoalitionForwardCodes",
-        "stableCoalitionInverseCodes",
-        "normalizationNativeOriginal"
-      ],
-      "variances": [
-        "ScopedInsertionPayload invariant invariant"
-      ],
-      "refined_instances": []
+        "normalizedInverseCodes",
+        "composeStableAtlasTransversals",
+        "stableAtlasTransversalComposeOwned"
+      ]
     },
     {
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/Cartography/AtlasMap/Internal.hs",
