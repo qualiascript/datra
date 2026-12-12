@@ -495,6 +495,13 @@ theorem leftInverse {X Y : Atlas} (arrow : Syntax X Y) (source : OwnedTransposal
       rw [← mapOwned_raw first source, ih₂, Option.bind_some, mapOwned_raw]
       exact ih₁ source
 
+/-- Executing both owning callbacks recovers the source at its original Atlas. -/
+theorem preimageOwned_mapOwned {X Y : Atlas} (arrow : Syntax X Y) (source : OwnedTransposalElement X) :
+    preimageOwned arrow (mapOwned arrow source) = some source := by
+  apply Option.map_injective OwnedTransposalElement.raw_injective
+  rw [preimageOwned_raw, mapOwned_raw, leftInverse]
+  rfl
+
 /-- Carrier-index transport retains every lookup, including off-domain results.
 The syntax is indexed by its actual owners; establishing that interpretation
 for an executable native arrow remains a separate premise. -/

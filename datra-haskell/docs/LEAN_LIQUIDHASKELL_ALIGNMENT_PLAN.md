@@ -57,11 +57,20 @@ The current work is not fully certified. Keep the affected manifest entries open
    remaining constructor/interpretation obligations. Follow the module audit and
    the mathematical priorities below.
 
-The complete Lean project builds, including `CharterAdjunction` and both
-naturality laws. The focused core suite passes 21 tests, including owning Charter
+On December 12 the targeted Lean build of `Executable.Atlas.Transposal` passed.
+At a fixed Atlas, `OwnedTransposalElement.elementEquiv` identifies the native
+owning elements with the semantic transposal elements. The theorem
+`preimageOwned_mapOwned` proves that mapping an owning source and applying the
+chosen inverse returns the entire original source at that Atlas. The build
+reported one unused `simp` argument in `TransposalAction.lean`. Rebuilding the
+LiquidHaskell plugin invalidated cached dependency proofs. The dependency
+refresh stopped before the constructor was rechecked, so the last full
+constructor result is still the owner-refinement failure in item 1.
+
+An earlier full Lean build checked `CharterAdjunction` and both naturality
+laws. The last focused core run passed 21 tests, including owning Charter
 composition, concat target validity/raw agreement, and off-domain inverse
-behavior; that run precedes the latest private constructor refactoring above.
-No parsing, interpreting, CLI or mixed test suite was run.
+behavior. That run predates the private constructor refactoring in item 2.
 
 `make preprint-full` succeeds and its 66-page output has been rendered and
 inspected. Its sole selected source is `Semantics.lean`; all 42 literate prose

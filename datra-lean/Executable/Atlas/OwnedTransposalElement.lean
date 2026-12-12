@@ -81,6 +81,25 @@ theorem relabel_raw {X Y : Atlas} (pagination : X.pagination = Y.pagination)
 theorem toElement_retains {X : Atlas} (element : OwnedTransposalElement X) :
     TransposalElementData.ofElement element.toElement = element.raw := rfl
 
+/-- The retained folio domain is fixed by the Atlas. The complete occurrence
+therefore determines an owning element at that Atlas. -/
+theorem raw_injective {X : Atlas} : Function.Injective (raw (X := X)) := by
+  rintro ⟨⟨dx, x, _⟩, hx, _⟩ ⟨⟨dy, y, _⟩, hy, _⟩ same
+  change dx = _ at hx
+  change dy = _ at hy
+  subst dx
+  subst dy
+  have h : x = y := congrArg TransposalElementData.source same
+  cases h
+  rfl
+
+/-- Interpret the native owning carrier as the normalized semantic carrier. -/
+def elementEquiv (X : Atlas) : OwnedTransposalElement X ≃ X.TransposalElement where
+  toFun := toElement
+  invFun := ofElement
+  left_inv source := raw_injective (ofElement_raw source.toElement)
+  right_inv _ := rfl
+
 theorem raw_payloadMatches {X : Atlas} (element : OwnedTransposalElement X) :
     X.pages.payloadMatches element.raw.source :=
   TransposalElementData.ofElement_payloadMatches element.toElement
