@@ -95,6 +95,48 @@ theorem rawTransversalImage_valid {Owner : Type} (owner : AtlasAllocation Owner)
     (owner.acceptedCarrierEquiv image.1 image.2).property]
   rfl
 
+/-- Recover the native dependent image when its original cell belongs to the
+retained folio and its datum passes that owner's membership predicate. -/
+def transversalImageOfRaw {Owner : Type} (owner : AtlasAllocation Owner)
+    (image : (source : PageElement owner.atlasDescription.pagination.pages) ×
+      owner.atlasDescription.cellData source.cell)
+    (valid : rawTransversalImageValid owner image = true)
+    (payload : owner.toAtlas.pages.payloadMatches image.1) :
+    TransversalImage owner.toAtlas :=
+  let accepted := Bool.and_eq_true.mp valid
+  let occurrence := FolioData.ValidElement.ofTraceAndPayload owner.toAtlas.pages
+    owner.toAtlas.pagination.folio.valid image.1 accepted.1 payload
+  ⟨occurrence, (owner.acceptedCarrierEquiv occurrence).symm ⟨image.2, accepted.2⟩⟩
+
+@[simp] theorem rawTransversalImage_ofRaw {Owner : Type} (owner : AtlasAllocation Owner)
+    (image : (source : PageElement owner.atlasDescription.pagination.pages) ×
+      owner.atlasDescription.cellData source.cell)
+    (valid : rawTransversalImageValid owner image = true)
+    (payload : owner.toAtlas.pages.payloadMatches image.1) :
+    rawTransversalImage owner (transversalImageOfRaw owner image valid payload) = image := by
+  cases image
+  rfl
+
+theorem rawTransversalImage_payload {Owner : Type} (owner : AtlasAllocation Owner)
+    (image : TransversalImage owner.toAtlas) :
+    owner.toAtlas.pages.payloadMatches (rawTransversalImage owner image).1 :=
+  ((owner.toAtlas.pages.owning_iff_trace_payload owner.toAtlas.pagination.folio.valid
+    image.1.val).mp image.1.property).2
+
+/-- Scalar admission and the original owning cell characterize exactly the
+raw dependent images represented by the executable Atlas model. -/
+theorem rawTransversalImage_iff {Owner : Type} (owner : AtlasAllocation Owner)
+    (image : (source : PageElement owner.atlasDescription.pagination.pages) ×
+      owner.atlasDescription.cellData source.cell) :
+    (∃ certified, rawTransversalImage owner certified = image) ↔
+      rawTransversalImageValid owner image = true ∧ owner.toAtlas.pages.payloadMatches image.1 := by
+  constructor
+  · rintro ⟨certified, rfl⟩
+    exact ⟨rawTransversalImage_valid owner certified, rawTransversalImage_payload owner certified⟩
+  · rintro ⟨valid, payload⟩
+    exact ⟨transversalImageOfRaw owner image valid payload,
+      rawTransversalImage_ofRaw owner image valid payload⟩
+
 -- ALIGN: ATLAS-TRANSVERSAL-IMAGE-NORMALIZATION.
 def normalizeTransversalImage (Y : Atlas) (image : TransversalImage Y) : TransversalImage Y :=
   ⟨image.1.normalize, image.2⟩

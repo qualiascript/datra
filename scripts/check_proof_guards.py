@@ -2502,13 +2502,14 @@ DOMINC_OBJECT_PREIMAGE_PUBLIC_GUARDS = {
 
 DOMINC_OBJECT_ORDER_PUBLIC_SOURCE = r"""
 {-# LANGUAGE CPP #-}
+{-# LANGUAGE TypeFamilies #-}
 #include "LiquidPlugin.h"
 {-@ LIQUID "--reflection" @-}
 {-@ LIQUID "--ple" @-}
 module DominionObjectOrderPublicGuard where
 import Atlas (Atlas, AtlasObject, atlasFolio, atlasPageElements, atlasWitness)
 import AtlasTransposal (AtlasTransposal, atlasTransposalElementLT, atlasTransposalSourceValid, atlasTransposalPreimage)
-import AtlasTransposal.Element (TransposalElementData, transposalElementValid, transposalElementSource)
+import AtlasTransposal.Element (TransposalElementData, transposalElementValid, transposalWitnessElementValid, transposalElementSource)
 import AtlasTransposal.Element.Order (sameTraceNotLT)
 import DomanialInclusion.Order (singletonObjectPosition, singletonObjectOrder)
 import DomanialInclusion.Ordered (singletonOrderedTransposal)
@@ -2546,7 +2547,7 @@ observedSameTrace = sameTraceNotLT
 {-@ observedConstruction :: owner:{Atlas a s d o f | folioLength (atlasFolio owner) == 1}
       -> arrow:{AtlasTransposal (AtlasObject a s d) target |
            TransposalOwnedBy (atlasWitness owner) arrow
-           && atlasTransposalSourceValid arrow == transposalElementValid owner}
+           && atlasTransposalSourceValid arrow == transposalWitnessElementValid (atlasWitness owner)}
       -> {result:OrderedAtlasTransposal (AtlasObject a s d) target |
            orderedAtlasTransposalTransposal result == arrow
            && atlasTransposalPreimage (orderedAtlasTransposalTransposal result) == atlasTransposalPreimage arrow} @-}
@@ -2601,7 +2602,7 @@ DOMINC_OBJECT_ORDER_PUBLIC_GUARDS = {
         'TransposalOwnedBy (atlasWitness owner) arrow', 'True'),
     'dominion ordered construction requires the actual source domain': public_observation_guard(
         DOMINC_OBJECT_ORDER_PUBLIC_SOURCE, 'observedConstruction',
-        'atlasTransposalSourceValid arrow == transposalElementValid owner', 'True'),
+        'atlasTransposalSourceValid arrow == transposalWitnessElementValid (atlasWitness owner)', 'True'),
     'dominion ordered construction retains its complete native arrow': public_observation_guard(
         DOMINC_OBJECT_ORDER_PUBLIC_SOURCE, 'observedConstruction',
         'orderedAtlasTransposalTransposal result == arrow', 'orderedAtlasTransposalTransposal result /= arrow'),

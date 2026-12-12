@@ -2,6 +2,7 @@ import Executable.Atlas.StableTransversal
 import Executable.Atlas.Construction
 import Executable.Atlas.Map
 import Executable.Atlas.DomanialInclusionPreimage
+import Executable.Atlas.DomanialInclusionOrdered
 import Executable.Atlas.ElementOwnership
 import Executable.Chain.Singleton
 
@@ -961,11 +962,7 @@ def coalitionOrdered {A : Type} (D : Dominion A) (X : Atlas)
     (backward : X.cellData (FolioData.ValidElement.originElement X.pages).val.cell → Option A)
     (leftInverse : ∀ value, backward (forward value).value.val = some value) :
     Atlas.OrderedTransposal (dominionAtlas D) X :=
-  .primitive (coalitionTransposal D X forward backward leftInverse) (by
-    intro source target h
-    rw [dominionElement_unique D source, dominionElement_unique D target] at h
-    change false = true at h
-    cases h)
+  singletonOrderedTransposal rfl (coalitionTransposal D X forward backward leftInverse)
 
 def coalitionTransversal {A : Type} (D : Dominion A) (X : Atlas)
     (forward : A → X.CertifiedCoalitionElement)
