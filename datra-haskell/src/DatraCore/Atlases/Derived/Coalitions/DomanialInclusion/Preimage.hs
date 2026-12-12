@@ -6,12 +6,12 @@
 -- | The constant object action's raw inverse observes coordinates only.
 module DomanialInclusion.Preimage
   ( sameObjectPosition, constantObjectPreimage, constantObjectPreimageAt
-  , constantObjectPreimageOwnedLeftInverse ) where
+  , constantOwnedObjectPreimage, constantObjectPreimageOwnedLeftInverse ) where
 
 import AtlasTransposal.Element (TransposalElementData, transposalElementSource, transposalElementsEqual)
 import AtlasTransposal.Element.Ownership
   ( OwnedTransposalElement, ownedTransposalElementDomain, ownedTransposalElementRaw
-  , ownedTransposalElementSingleton )
+  , ownedTransposalElementOwner, ownedTransposalElementSingleton, ownedTransposalPreimageRaw )
 import PageElements (pageElementDomainFinalPage, pageElementDomainOrigin)
 import PageElements.Structure (somePageElementPage, somePageElementPosition)
 
@@ -47,6 +47,22 @@ constantObjectPreimage source image target
 constantObjectPreimageAt :: TransposalElementData sa ss sd
   -> TransposalElementData ta ts td -> TransposalElementData ta ts td -> ()
 constantObjectPreimageAt _ _ _ = ()
+
+-- | Return the retained owning source whenever its raw lookup succeeds.
+-- ALIGN: DOMINC-OWNED-OBJECT-PREIMAGE.
+{-@ constantOwnedObjectPreimage :: source:OwnedTransposalElement sa ss sd
+      -> image:TransposalElementData ta ts td -> target:TransposalElementData ta ts td
+      -> {result:Maybe ({candidate:OwnedTransposalElement sa ss sd |
+           candidate == source && ownedTransposalElementOwner candidate == ownedTransposalElementOwner source}) |
+           result == (if sameObjectPosition target image then Just source else Nothing)
+           && ownedTransposalPreimageRaw result == constantObjectPreimage (ownedTransposalElementRaw source) image target} @-}
+constantOwnedObjectPreimage :: OwnedTransposalElement sa ss sd
+  -> TransposalElementData ta ts td -> TransposalElementData ta ts td
+  -> Maybe (OwnedTransposalElement sa ss sd)
+constantOwnedObjectPreimage source image target =
+  case constantObjectPreimage (ownedTransposalElementRaw source) image target of
+    Just _ -> Just source
+    Nothing -> Nothing
 
 -- | Recover the whole original owning source from its one-page origin.
 -- Matching raw targets need not belong to the target owner.

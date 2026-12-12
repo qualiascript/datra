@@ -79,7 +79,8 @@ import DomanialInclusion.LiquidInternal
 import DomanialInclusion.Action
   ( originObjectMap, constantObject, constantObjectPreservesArrow )
 import DomanialInclusion.Morphism (coalitionMorphismAction)
-import DomanialInclusion.Preimage (constantObjectPreimage, constantObjectPreimageOwnedLeftInverse)
+import DomanialInclusion.Preimage
+  (constantObjectPreimage, constantOwnedObjectPreimage, constantObjectPreimageOwnedLeftInverse)
 import DomanialInclusion.Presentation
   ( DominionPaginationScope, onePageFolio, onePagePagination
   , DominionAtlas, DominionAtlasObject, dominionAtlas, withDominionAtlas
@@ -181,9 +182,7 @@ coaToDomInc sourceDominion targetOwner insertion backward leftInverse =
             action
             objectPreimage
             (const targetOriginOwned)
-            (\target -> case objectPreimage (ownedTransposalElementRaw target) of
-              Nothing -> Nothing
-              Just _ -> Just sourceOriginOwned)
+            (\target -> constantOwnedObjectPreimage sourceOriginOwned targetOriginElement (ownedTransposalElementRaw target))
             (\source -> ownedTransposalElementValidAt sourceAtlas source `seq`
               ownedTransposalElementSingleton sourceOriginOwned `seq`
               constantObjectPreimageOwnedLeftInverse source sourceOriginElement targetOriginElement targetOriginElement)

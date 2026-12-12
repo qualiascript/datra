@@ -9900,6 +9900,13 @@
       "lean_declaration": "constantObjectPreimage"
     },
     {
+      "id": "DOMINC-OWNED-OBJECT-PREIMAGE",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/Coalitions/DomanialInclusion/Preimage.hs",
+      "haskell_declaration": "constantOwnedObjectPreimage",
+      "lean_namespace": "Datra.Executable.DomanialInclusion",
+      "lean_declaration": "constantOwnedObjectPreimage"
+    },
+    {
       "id": "DOMINC-OBJECT-PREIMAGE-AT",
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/Coalitions/DomanialInclusion/Preimage.hs",
       "haskell_declaration": "constantObjectPreimageAt",
@@ -16656,6 +16663,7 @@
       "refinements": [
         "constantObjectPreimage",
         "constantObjectPreimageAt",
+        "constantOwnedObjectPreimage",
         "constantObjectPreimageOwnedLeftInverse"
       ],
       "lean_target": "Datra.Executable.DomanialInclusion"

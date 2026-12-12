@@ -3768,6 +3768,26 @@ testDomanialInclusionUncoveredInverse =
             arrow = coaToDomInc sourceOwner (atlasWitness targetAtlas) insertion
               (\_ (TestCellData value) -> if value == 0 then Just () else Nothing)
               (\_ _ -> ())
+            native = orderedAtlasTransposalTransposal
+              (atlasTransversalOrderedTransposal (stableAtlasTransversalTransversal arrow))
+        OwnedPageElement.withOriginPageElement (atlasPageElements sourceAtlas) $ \origin -> do
+          let source = OwnedTransposal.ownedTransposalElementAt sourceAtlas origin
+              image = mapOwnedAtlasTransposalObject native source
+          case ownedAtlasTransposalPreimage native image of
+            Nothing -> fail "the inclusion lost its owning origin"
+            Just recovered -> OwnedTransposal.withOwnedTransposalElement recovered $ \owner occurrence ->
+              let actual = OwnedPageElement.ownedPageElement occurrence
+                  expected = OwnedPageElement.ownedPageElement origin
+              in assert "the inclusion recovers the source Atlas and its complete origin"
+                   (atlasCardinality owner == 1 && atlasCardinality targetAtlas > 1
+                     && pageElementPage actual == pageElementPage expected
+                     && pageElementPosition actual == pageElementPosition expected
+                     && RawPageElement.pageElementTrace actual == RawPageElement.pageElementTrace expected
+                     && RawPageElement.pageElementCell actual == RawPageElement.pageElementCell expected)
+        case OwnedPageElement.withIndexedPageElement (atlasPageElements targetAtlas) 1 (finiteOrdinal 0)
+            (\_ occurrence -> ownedAtlasTransposalPreimage native (OwnedTransposal.ownedTransposalElementAt targetAtlas occurrence)) of
+          Nothing -> fail "missing second-page occurrence in the target Atlas"
+          Just recovered -> assert "the inclusion rejects an owning target on a different page" (isNothing recovered)
         withPageElement (atlasOriginCell sourceAtlas) $ \sourceOrigin ->
           withAtlasMorphismImage
             (mapStableAtlasTransversalData (atlasWitness sourceAtlas) arrow sourceOrigin) $

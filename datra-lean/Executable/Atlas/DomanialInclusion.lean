@@ -932,13 +932,15 @@ def coalitionTransposal {A : Type} (D : Dominion A) (X : Atlas)
     (leftInverse : ∀ value, backward (forward value).value.val = some value) :
     Atlas.Transposal (dominionAtlas D) X :=
   Atlas.transposal (coalitionHom D X forward backward leftInverse)
-    (fun target => if Atlas.TransposalElement.equal target (Atlas.stableOrigin X)
-      then some (Atlas.stableOrigin (dominionAtlas D)) else none)
+    (fun target =>
+      (constantOwnedObjectPreimage (Atlas.OwnedTransposalElement.ofElement (Atlas.stableOrigin (dominionAtlas D)))
+        (rawObject (Atlas.stableOrigin X)) (rawObject target)).map Atlas.OwnedTransposalElement.toElement)
     (by
       intro source
-      change (if Atlas.TransposalElement.equal (Atlas.stableOrigin X) (Atlas.stableOrigin X)
-        then some (Atlas.stableOrigin (dominionAtlas D)) else none) = some source
-      rw [(Atlas.TransposalElement.equal_iff _ _).mpr rfl]
+      change (constantOwnedObjectPreimage _ (rawObject (Atlas.stableOrigin X))
+        (rawObject (Atlas.stableOrigin X))).map _ = some source
+      unfold constantOwnedObjectPreimage
+      rw [constantObjectPreimage_at _ _ _ ((sameObjectPosition_iff _ _).mpr ⟨rfl, rfl⟩)]
       exact congrArg some (dominionElement_unique D source).symm)
 
 theorem coalitionTransposal_raw_preimage {A : Type} (D : Dominion A) (X : Atlas)
@@ -949,9 +951,10 @@ theorem coalitionTransposal_raw_preimage {A : Type} (D : Dominion A) (X : Atlas)
     ((coalitionTransposal D X forward backward leftInverse).preimage target).map rawObject =
       constantObjectPreimage (rawObject (Atlas.stableOrigin (dominionAtlas D)))
         (rawObject (Atlas.stableOrigin X)) (rawObject target) := by
-  change (if Atlas.TransposalElement.equal target (Atlas.stableOrigin X)
-    then some (Atlas.stableOrigin (dominionAtlas D)) else none).map rawObject = _
-  exact (constantObjectPreimage_interpretation _ _ target).symm
+  change ((constantOwnedObjectPreimage _ _ _).map Atlas.OwnedTransposalElement.toElement).map rawObject = _
+  rw [Option.map_map]
+  exact constantOwnedObjectPreimage_raw
+    (Atlas.OwnedTransposalElement.ofElement (Atlas.stableOrigin (dominionAtlas D))) _ _
 
 def coalitionOrdered {A : Type} (D : Dominion A) (X : Atlas)
     (forward : A → X.CertifiedCoalitionElement)

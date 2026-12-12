@@ -89,10 +89,14 @@ indexAtlasObjectOwnedPreimage sourceOwner targetOwner backward ownedBackward tar
   let original = unindexOwnedTransposalElement AtlasObjectEquality target
       rawTarget = unindexAtlasObjectElement targetOwner (indexedOwnedTransposalRaw AtlasObjectEquality target)
       witness = atlasWitness sourceOwner
-  in transposalElementIdentityAgrees (ownedTransposalElementRaw original) rawTarget `seq`
-     let result = indexOwnedPreimage AtlasObjectEquality witness (ownedBackward original)
-         rawResult = indexAtlasObjectPreimage sourceOwner targetOwner backward (indexedOwnedTransposalRaw AtlasObjectEquality target)
-     in indexedPreimagesEqual AtlasObjectEquality (indexedOwnedPreimageRaw witness result) rawResult `seq` result
+  in case transposalElementIdentityAgrees (ownedTransposalElementRaw original) rawTarget of
+    () ->
+      let result = indexOwnedPreimage AtlasObjectEquality witness (ownedBackward original)
+          rawResult = indexAtlasObjectPreimage sourceOwner targetOwner backward (indexedOwnedTransposalRaw AtlasObjectEquality target)
+      in case indexedPreimagesEqual AtlasObjectEquality (indexedOwnedPreimageRaw witness result) rawResult of
+        () -> case result of
+          Nothing -> emptyOwnedPreimage witness
+          Just candidate -> singletonOwnedPreimage witness candidate
 
 -- Eliminate genuine equality before changing the optional result's carrier.
 {-@ indexOwnedPreimage :: equality:AtlasObjectEquality object a s d -> witness:AtlasWitness object

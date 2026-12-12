@@ -274,21 +274,32 @@ theorem indexedOrderedConstruction_retains {X Y : Atlas} (hom : Hom X Y)
       (indexedOrderedConstruction hom action preserves).2.val.preimage = action.preimage :=
   indexedConstruction_retains hom action
 
+/-- Retain the chosen insertion while adding the checked strict-order law. -/
+def toOrderedTransposal {X Y : Atlas} (action : TransposalAction X Y) (hom : Hom X Y)
+    (agrees : action.Agrees hom) (preserves : action.PreservesOrder) : OrderedTransposal X Y :=
+  .primitive (action.toTransposal hom agrees) (by
+    intro left right ordered
+    have rawOrder := preserves (TransposalElementData.ofElement left)
+      (TransposalElementData.ofElement right) (TransposalElementData.ofElement_valid left)
+      (TransposalElementData.ofElement_valid right) ordered
+    rw [agrees left, agrees right] at rawOrder
+    change TransposalElement.lt
+      ((action.toTransposal hom agrees).objectInsertion.map left)
+      ((action.toTransposal hom agrees).objectInsertion.map right) = true
+    rw [(action.toTransposal hom agrees).object_eq, (action.toTransposal hom agrees).object_eq]
+    exact rawOrder)
+
+theorem toOrderedTransposal_preimage_raw {X Y : Atlas} (action : TransposalAction X Y)
+    (hom : Hom X Y) (agrees : action.Agrees hom) (preserves : action.PreservesOrder)
+    (target : Y.TransposalElement) :
+    ((action.toOrderedTransposal hom agrees preserves).underlying.preimage target).map
+        TransposalElementData.ofElement = action.preimage (TransposalElementData.ofElement target) :=
+  action.toTransposal_preimage_raw hom agrees target
+
 theorem semantic_order {X Y : Atlas} (action : TransposalAction X Y) (hom : Hom X Y)
     (agrees : action.Agrees hom) (preserves : action.PreservesOrder) :
-    Datra.Semantics.IsOrderedTransposal hom.finiteSemantics := by
-  refine ⟨action.semantic_injective hom agrees, ?_⟩
-  intro x y ordered
-  let left := TransposalElement.fromSemantics X x
-  let right := TransposalElement.fromSemantics X y
-  have rawOrder := preserves (TransposalElementData.ofElement left)
-    (TransposalElementData.ofElement right) (TransposalElementData.ofElement_valid left)
-    (TransposalElementData.ofElement_valid right) ((TransposalElement.lt_fromSemantics X x y).mpr ordered)
-  rw [agrees left, agrees right] at rawOrder
-  have interpreted := (TransposalElement.lt_interpretation
-    (TransposalElement.mapHom hom left) (TransposalElement.mapHom hom right)).mp rawOrder
-  simpa only [left, right, TransposalElement.mapHom_interpretation,
-    TransposalElement.toSemantics_fromSemantics] using interpreted
+    Datra.Semantics.IsOrderedTransposal hom.finiteSemantics :=
+  (action.toOrderedTransposal hom agrees preserves).semantic_order
 
 theorem indexedOrderedConstruction_interpretation {X Y : Atlas} (hom : Hom X Y)
     (action : TransposalAction X Y) (agrees : action.Agrees hom) (preserves : action.PreservesOrder) :

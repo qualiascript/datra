@@ -2384,13 +2384,16 @@ DOMINC_OBJECT_PREIMAGE_PUBLIC_SOURCE = r"""
 {-@ LIQUID "--reflection" @-}
 {-@ LIQUID "--ple" @-}
 module DomIncObjectPreimagePublicGuard where
+import Atlas (Atlas, atlasOwner)
 import AtlasTransposal.Element (TransposalElementData, transposalElementSource)
 import AtlasTransposal.Element.Ownership
-  (OwnedTransposalElement, ownedTransposalElementDomain, ownedTransposalElementRaw)
+  (OwnedTransposalElement, ownedTransposalElementDomain, ownedTransposalElementOwner,
+   ownedTransposalElementRaw, ownedTransposalPreimageRaw)
 import PageElements (pageElementDomainFinalPage, pageElementDomainOrigin)
 import PageElements.Structure (somePageElementPage, somePageElementPosition)
 import DomanialInclusion.Preimage
-  (sameObjectPosition, constantObjectPreimage, constantObjectPreimageAt, constantObjectPreimageOwnedLeftInverse)
+  (sameObjectPosition, constantObjectPreimage, constantObjectPreimageAt, constantOwnedObjectPreimage,
+   constantObjectPreimageOwnedLeftInverse)
 
 {-@ observedPreimage :: source:TransposalElementData sa ss sd
       -> image:TransposalElementData ta ts td -> target:TransposalElementData ta ts td
@@ -2400,6 +2403,23 @@ observedPreimage :: TransposalElementData sa ss sd
   -> TransposalElementData ta ts td -> TransposalElementData ta ts td
   -> Maybe (TransposalElementData sa ss sd)
 observedPreimage = constantObjectPreimage
+
+{-@ observedOwningPreimage :: source:OwnedTransposalElement sa ss sd
+      -> image:TransposalElementData ta ts td -> target:TransposalElementData ta ts td
+      -> {result:Maybe (OwnedTransposalElement sa ss sd) |
+           result == (if sameObjectPosition target image then Just source else Nothing)
+           && ownedTransposalPreimageRaw result == constantObjectPreimage (ownedTransposalElementRaw source) image target} @-}
+observedOwningPreimage :: OwnedTransposalElement sa ss sd
+  -> TransposalElementData ta ts td -> TransposalElementData ta ts td -> Maybe (OwnedTransposalElement sa ss sd)
+observedOwningPreimage = constantOwnedObjectPreimage
+
+{-@ observedOwningSource :: owner:Atlas sa ss sd so sf
+      -> source:{OwnedTransposalElement sa ss sd | ownedTransposalElementOwner source == atlasOwner owner}
+      -> image:TransposalElementData ta ts td -> target:TransposalElementData ta ts td
+      -> Maybe ({candidate:OwnedTransposalElement sa ss sd | ownedTransposalElementOwner candidate == atlasOwner owner}) @-}
+observedOwningSource :: Atlas sa ss sd so sf -> OwnedTransposalElement sa ss sd
+  -> TransposalElementData ta ts td -> TransposalElementData ta ts td -> Maybe (OwnedTransposalElement sa ss sd)
+observedOwningSource _ = constantOwnedObjectPreimage
 
 {-@ observedMatch :: source:TransposalElementData sa ss sd
       -> image:TransposalElementData ta ts td
@@ -2437,6 +2457,18 @@ observedOwnedInverse source origin image target =
 """
 
 DOMINC_OBJECT_PREIMAGE_PUBLIC_GUARDS = {
+    'dominion owning preimage requires the retained source owner': public_observation_guard(
+        DOMINC_OBJECT_PREIMAGE_PUBLIC_SOURCE, 'observedOwningSource',
+        'ownedTransposalElementOwner source == atlasOwner owner', 'True'),
+    'dominion owning preimage returns a candidate at the original source owner': public_observation_guard(
+        DOMINC_OBJECT_PREIMAGE_PUBLIC_SOURCE, 'observedOwningSource',
+        'ownedTransposalElementOwner candidate == atlasOwner owner', 'ownedTransposalElementOwner candidate /= atlasOwner owner'),
+    'dominion owning preimage keeps the source on matching coordinates': public_observation_guard(
+        DOMINC_OBJECT_PREIMAGE_PUBLIC_SOURCE, 'observedOwningPreimage',
+        'then Just source else Nothing', 'then Nothing else Just source'),
+    'dominion owning preimage erases to the original raw lookup': public_observation_guard(
+        DOMINC_OBJECT_PREIMAGE_PUBLIC_SOURCE, 'observedOwningPreimage',
+        'ownedTransposalPreimageRaw result ==', 'ownedTransposalPreimageRaw result /='),
     'dominion object inverse requires a one-page owning source': public_observation_guard(
         DOMINC_OBJECT_PREIMAGE_PUBLIC_SOURCE, 'observedOwnedInverse',
         'pageElementDomainFinalPage (ownedTransposalElementDomain source) == 0', 'True'),
@@ -11310,6 +11342,16 @@ INDEXED_CONSTRUCTION_PUBLIC_GUARDS = {
     'indexed native construction requires the raw inverse certificate': public_observation_guard(
         INDEXED_CONSTRUCTION_PUBLIC_SOURCE, 'observedConstruction',
         'leftInverse:ObjectLeftInverse sa ss sd ta ts td sourceOwner hom backward', 'leftInverse:(OwnedTransposalElement sa ss sd -> ())'),
+    'indexed native construction requires the inverse candidate to belong to its source Atlas': public_observation_guard(
+        INDEXED_CONSTRUCTION_PUBLIC_SOURCE, 'observedConstruction',
+        'ownedBackward:ObjectOwnedPreimage sa ss sd ta ts td sourceOwner targetOwner backward',
+        'ownedBackward:(target:{OwnedTransposalElement ta ts td | ownedTransposalElementOwner target == atlasOwner targetOwner}'
+        ' -> {result:Maybe (OwnedTransposalElement sa ss sd) | ownedTransposalPreimageRaw result == backward (ownedTransposalElementRaw target)})'),
+    'indexed native construction requires the chosen owning and raw inverses to agree': public_observation_guard(
+        INDEXED_CONSTRUCTION_PUBLIC_SOURCE, 'observedConstruction',
+        'ownedBackward:ObjectOwnedPreimage sa ss sd ta ts td sourceOwner targetOwner backward',
+        'ownedBackward:(target:{OwnedTransposalElement ta ts td | ownedTransposalElementOwner target == atlasOwner targetOwner}'
+        ' -> Maybe ({source:OwnedTransposalElement sa ss sd | ownedTransposalElementOwner source == atlasOwner sourceOwner}))'),
 }
 
 INDEXED_ORDERED_CONSTRUCTION_PUBLIC_SOURCE = r"""

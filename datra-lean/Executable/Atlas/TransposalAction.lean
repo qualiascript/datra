@@ -73,6 +73,16 @@ theorem indexedConstruction_retains {X Y : Atlas} (hom : Hom X Y) (action : Tran
   funext target
   exact indexedPreimage_retains action.preimage target
 
+/-- Index adaptation retains the complete owning forward result. -/
+theorem indexedConstruction_owningMap {X Y : Atlas} (hom : Hom X Y)
+    (action : TransposalAction X Y) (source : OwnedTransposalElement X) :
+    (indexedConstruction hom action).2.mapOwned source = action.mapOwned source := rfl
+
+/-- Index adaptation retains the complete optional owning inverse result. -/
+theorem indexedConstruction_owningPreimage {X Y : Atlas} (hom : Hom X Y)
+    (action : TransposalAction X Y) (target : OwnedTransposalElement Y) :
+    (indexedConstruction hom action).2.preimageOwned target = action.preimageOwned target := rfl
+
 -- ALIGN: ATLAS-TRANSPOSAL-OWNED-LEFT-INVERSE.
 theorem accepted_leftInverse {X Y : Atlas} (action : TransposalAction X Y)
     (source : OwnedTransposalElement X) :

@@ -926,6 +926,27 @@ theorem cachedOrderedConstruction_interpretation {X Y : Atlas} (arrow : Atlas.Tr
     (cachedObjectAction_agrees arrow native nativeAgrees backward leftInverse forward forwardMatches)
     (cachedObjectAction_order native nativeOrder forward forwardMatches)
 
+/-- The interpreted chart map retains the native inverse on every genuine
+target, including genuine targets outside the forward image. -/
+theorem cachedOrderedConstruction_preimage {X Y : Atlas} (arrow : Atlas.Transversal X Y)
+    (native : Atlas.OwnedTransposalSyntax.Syntax X Y)
+    (nativeAgrees : ∀ source : X.TransposalElement,
+      Atlas.OwnedTransposalSyntax.mapObject native (Atlas.TransposalElementData.ofElement source) =
+        Atlas.TransposalElementData.ofElement (arrow.underlying.underlying.mapObject source))
+    (nativeOrder) (backward) (leftInverse) (forward) (forwardMatches)
+    (target : (cachedAtlas Y).TransposalElement) :
+    let built := cachedOrderedConstruction arrow native nativeOrder backward leftInverse forward forwardMatches
+    let ordered := built.2.val.toOrderedTransposal built.1
+      (cachedObjectAction_agrees arrow native nativeAgrees backward leftInverse forward forwardMatches)
+      built.2.property
+    (ordered.underlying.preimage target).map Atlas.TransposalElementData.ofElement =
+      cachedObjectPreimage native (Atlas.TransposalElementData.ofElement target) := by
+  let built := cachedOrderedConstruction arrow native nativeOrder backward leftInverse forward forwardMatches
+  exact (built.2.val.toOrderedTransposal_preimage_raw built.1
+    (cachedObjectAction_agrees arrow native nativeAgrees backward leftInverse forward forwardMatches)
+    built.2.property target).trans
+    (Atlas.TransposalAction.indexedPreimage_retains _ _)
+
 theorem cachedOrderedConstruction_hom_interpretation {X Y : Atlas} (arrow : Atlas.Transversal X Y)
     (native : Atlas.OwnedTransposalSyntax.Syntax X Y) (nativeOrder) (backward) (leftInverse)
     (forward) (forwardMatches) :
