@@ -248,6 +248,7 @@ library
         Atlas.Morphism.Index
         Atlas.Materialization
         Atlas.Materialization.Index
+        Atlas.Materialization.Primitive
         Atlas.Materialization.Composition
         Atlas.Witness
         Atlas.Witness.Projection
@@ -305,6 +306,7 @@ library
         AtlasTransversal.Image.Application
         AtlasTransversal.Image.Evaluation
         AtlasTransversal.Image.Materialized
+        AtlasTransversal.Image.Materialized.Application
         AtlasTransversal.Image.Validity
         AtlasTransversal.Image.Native
         AtlasTransversal.Image.Observation
@@ -323,6 +325,7 @@ library
         DomanialInclusion.Component
         DomanialInclusion.Morphism
         DomanialInclusion.Coverage
+        DomanialInclusion.Map
         DomanialInclusion.Image
         DomanialInclusion.Stability
         DomanialInclusion.Order
@@ -385,6 +388,7 @@ library
         Coalition.Element.Image
         Coalition.Element.Witness
         Coalition.Action
+        Coalition.Action.Image
         DomanialInclusion.Internal
         DomanialInclusion.LiquidInternal
         DomanialInclusion.Coalition

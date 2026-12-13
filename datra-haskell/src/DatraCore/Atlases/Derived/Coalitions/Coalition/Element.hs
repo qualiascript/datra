@@ -34,6 +34,7 @@ module Coalition.Element
   , coalitionTransversalImage
   , coalitionFromCovered
   , coalitionFromCoveredImage
+  , coalitionFromCoveredOwners
   , coalitionFromCoveredRoundTrip
   , coalition
   , coalitionUnrank, coalitionRankRoundTrip
@@ -52,7 +53,7 @@ import PageElements (PageElement, originPageElement)
 import PageElements.Structure (PageElementArrow, arrowSource, arrowTarget)
 import Coalition.Action
   (mapCoalitionElement, withMappedCoalitionAction, withMappedCoalitionElement, withMappedCoalitionCoveredImage)
-import Coalition.Element.Image (coalitionFromCoveredImage)
+import Coalition.Element.Image (coalitionFromCoveredImage, coalitionFromCoveredOwners)
 
 -- | Preserve the checked transport contract through the public interface.
 {-@ coalitionElementAlongArrow :: owner:Atlas a s d o f

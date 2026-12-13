@@ -874,6 +874,32 @@ def coalitionValue {A : Type} (owner : DominionAtlas A)
   let viewed := Atlas.viewCoalitionElement element
   (owner.carrierEquiv viewed.1 viewed.2).value
 
+/- Retain the original input and chosen component witness while connecting
+the actual materialized action to the public coalition mapper. -/
+-- ALIGN: DOMINC-COALITION-FORWARD-IMAGE.
+theorem coalitionForwardImage {A : Type} (owner : DominionAtlas A) {X : Atlas}
+    (target : X.Element) (forward : A → X.CertifiedCoalitionElement)
+    (reaches : ∀ value, (forward value).val.source ⟶ target)
+    (action : PrimitiveAtlasMorphism owner.atlas X)
+    (componentImage : ∀ source datum,
+      (⟨action.object source, (action.component source).map datum⟩ : X.DataElement) =
+        ⟨target, Atlas.coalitionElementAt (forward (owner.carrierEquiv source datum).value).val
+          target (reaches _)⟩)
+    (transversal : Atlas.Transversal owner.atlas X)
+    (retains : transversal.underlying.underlying.hom.primitiveMorphism = some (.primitive action))
+    (element : owner.atlas.CertifiedCoalitionElement) :
+    Atlas.mapCoalitionElement transversal element = forward (coalitionValue owner element.val) := by
+  apply Atlas.mappedCoalitionFromImage transversal (.primitive action)
+    (Atlas.Hom.materialize_primitive _ _ retains).symm
+    element (forward (coalitionValue owner element.val))
+    (coalitionActionCoverage owner forward element.coveredElement.data.1 element.coveredElement.data.2)
+  · exact coalitionActionCoverage_spec owner target forward reaches action componentImage
+      element.coveredElement.data.1 element.coveredElement.data.2
+  · let expected := forward (coalitionValue owner element.val)
+    change expected.coveredElement.val.witness.regionOriginRank = expected.rank
+    exact (Atlas.coverageWitnessRankMatches X _ _ _ expected.coveredElement.property.2).trans
+      expected.property.2.1.symm
+
 -- ALIGN: DOMINC-COALITION-VALUE-PREIMAGE.
 def coalitionValuePreimage {A : Type} (owner : DominionAtlas A)
     (element : owner.atlas.CoalitionElement) : Option A :=

@@ -523,6 +523,18 @@ theorem coalitionFromCoveredImage {X : Atlas} (covered : X.CertifiedCoveredEleme
   exact (coverageWitnessRankMatches X _ _ _ actual).trans
     ((coverageWitnessRankMatches X _ _ _ covers).symm.trans rank)
 
+/-- Canonical reconstruction preserves the entire covered record when the
+same complete owner is opened at another endpoint presentation. -/
+-- ALIGN: COALITION-FROM-COVERED-OWNERS.
+theorem coalitionFromCoveredOwners (first second : Atlas)
+    (owners : atlasOwner second = atlasOwner first) (covered : first.CertifiedCoveredElement) :
+    let sameOwner : first = second := congrArg AtlasOwner.value owners.symm
+    HEq (coalitionFromCovered covered) (coalitionFromCovered (sameOwner ▸ covered)) := by
+  dsimp only
+  generalize_proofs sameOwner
+  cases sameOwner
+  rfl
+
 /-- Retain one covered mapper and its actual materialized operation. Canonical
 mapping is derived from that same mapper at the indexed owners. -/
 structure CoalitionAction (X Y : Atlas) where
@@ -563,6 +575,20 @@ theorem withMappedCoalitionCoveredImage_spec {X Y : Atlas} (f : Transversal X Y)
         f.underlying.underlying.hom.materialize.mapData source.coveredElement.data ∧
       coalitionFromCovered image = mapCoalitionElement f source) :=
   ⟨(coalitionAction f).image source.coveredElement, rfl⟩
+
+/-- A witness for the actual materialized image identifies the entire public
+coalition map with the expected canonical record. -/
+-- ALIGN: COALITION-MAPPED-FROM-IMAGE.
+theorem mappedCoalitionFromImage {X Y : Atlas} (f : Transversal X Y)
+    (morphism : Morphism X Y) (same : morphism = f.underlying.underlying.hom.materialize)
+    (source : X.CertifiedCoalitionElement) (expected : Y.CertifiedCoalitionElement)
+    (witness : Y.CoverageWitness)
+    (covers : transversalImageWitnessCovers Y (morphism.mapData source.coveredElement.data) witness = true)
+    (rank : witness.regionOriginRank = expected.rank) : mapCoalitionElement f source = expected := by
+  change coalitionFromCovered ((coalitionAction f).forward source.coveredElement) = expected
+  apply coalitionFromCoveredImage _ expected witness _ rank
+  rw [(coalitionAction f).image source.coveredElement, (coalitionAction_retains f).1, ← same]
+  exact covers
 
 theorem withMappedCoalitionCoveredImage_result {X Y : Atlas} {Result : Sort*}
     (f : Transversal X Y) (source : X.CertifiedCoalitionElement)

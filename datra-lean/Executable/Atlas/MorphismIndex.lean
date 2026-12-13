@@ -1,4 +1,4 @@
-import Executable.Atlas.Morphism
+import Executable.Atlas.Materialization
 
 namespace Datra.Executable.PrimitiveAtlasMorphism
 
@@ -39,5 +39,27 @@ theorem forIndices_retains {X Y X' Y' : Atlas} (source : X = X') (target : Y = Y
   cases source
   cases target
   exact ⟨rfl, rfl, HEq.rfl⟩
+
+/-- Promotion to a materialized primitive retains the entire indexed action,
+including every component's original partial inverse. -/
+-- ALIGN: ATLAS-INDEXED-ACTION-MATERIALIZATION.
+theorem forIndices_materialization {X Y X' Y' : Atlas}
+    (source : X = X') (target : Y = Y') (action : PrimitiveAtlasMorphism X Y) :
+    HEq (AtlasMorphism.primitive (forIndices source target action))
+      (AtlasMorphism.primitive action) := by
+  cases source
+  cases target
+  rfl
+
+/-- Observe the actual primitive stored in the symbolic hom before returning
+the original complete materialized morphism. -/
+-- ALIGN: ATLASHOM-INDEXED-ACTION-MATERIALIZATION.
+theorem materializeIndexedPrimitive {X Y X' Y' : Atlas}
+    (source : X = X') (target : Y = Y') (action : PrimitiveAtlasMorphism X Y)
+    (hom : Atlas.Hom X' Y')
+    (stored : hom.primitiveMorphism = some (.primitive (forIndices source target action))) :
+    HEq hom.materialize (AtlasMorphism.primitive action) := by
+  rw [Atlas.Hom.materialize_primitive hom _ stored]
+  exact forIndices_materialization source target action
 
 end Datra.Executable.PrimitiveAtlasMorphism

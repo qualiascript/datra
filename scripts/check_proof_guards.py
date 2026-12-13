@@ -7405,6 +7405,312 @@ COALITION_TRANSPORT_PUBLIC_GUARDS = {
         "observedNormalization", "{PageElement s object | cellTraceValid owner target}", "PageElement s object"),
 }
 
+INDEXED_MATERIALIZATION_PUBLIC_SOURCE = r"""
+{-# LANGUAGE CPP #-}
+{-# LANGUAGE TypeFamilies #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--ple" @-}
+{-@ LIQUID "--higherorder" @-}
+module IndexedMaterializationPublicGuard where
+import Atlas (AtlasMorphismAction, AtlasObjectEquality, AtlasWitness, AtlasHom, AtlasObject)
+import Atlas.Morphism.Index (atlasObjectEquality, atlasMorphismActionFor)
+import Atlas.Materialization (atlasMorphism)
+import Atlas.Materialization.Index (materializeAtlasObjectHom, materializedMorphismIdentity)
+import Atlas.Materialization.Primitive (indexedMorphismMaterialization, materializeIndexedPrimitive)
+
+{-@ observedIndex :: sourceEquality:AtlasObjectEquality source sa ss sd
+      -> targetEquality:AtlasObjectEquality target ta ts td
+      -> action:AtlasMorphismAction m sa ta ss ts sd td so sf to tf
+      -> {materializedMorphismIdentity
+             (atlasMorphism (atlasMorphismActionFor sourceEquality targetEquality action))
+           == materializedMorphismIdentity (atlasMorphism action)} @-}
+observedIndex :: AtlasObjectEquality source sa ss sd
+  -> AtlasObjectEquality target ta ts td
+  -> AtlasMorphismAction m sa ta ss ts sd td so sf to tf -> ()
+observedIndex = indexedMorphismMaterialization
+
+{-@ observedPrimitive :: witness:AtlasWitness (AtlasObject sa ss sd)
+      -> action:AtlasMorphismAction m sa ta ss ts sd td so sf to tf
+      -> hom:{AtlasHom (AtlasObject sa ss sd) (AtlasObject ta ts td) |
+           symbolicHomPrimitiveMorphism hom
+             == Just (atlasMorphism (atlasMorphismActionFor atlasObjectEquality atlasObjectEquality action))}
+      -> {materializeAtlasObjectHom witness hom == atlasMorphism action} @-}
+observedPrimitive :: AtlasWitness (AtlasObject sa ss sd)
+  -> AtlasMorphismAction m sa ta ss ts sd td so sf to tf
+  -> AtlasHom (AtlasObject sa ss sd) (AtlasObject ta ts td) -> ()
+observedPrimitive = materializeIndexedPrimitive
+"""
+
+INDEXED_MATERIALIZATION_PUBLIC_GUARDS = {
+    'indexed materialization retains the whole morphism': public_observation_guard(
+        INDEXED_MATERIALIZATION_PUBLIC_SOURCE, 'observedIndex',
+        '== materializedMorphismIdentity (atlasMorphism action)', '/= materializedMorphismIdentity (atlasMorphism action)'),
+    'indexed materialization requires the actual stored primitive': public_observation_guard(
+        INDEXED_MATERIALIZATION_PUBLIC_SOURCE, 'observedPrimitive',
+        'symbolicHomPrimitiveMorphism hom\n             == Just (atlasMorphism (atlasMorphismActionFor atlasObjectEquality atlasObjectEquality action))', 'True'),
+    'indexed materialization returns the original raw morphism': public_observation_guard(
+        INDEXED_MATERIALIZATION_PUBLIC_SOURCE, 'observedPrimitive',
+        'materializeAtlasObjectHom witness hom == atlasMorphism action', 'materializeAtlasObjectHom witness hom /= atlasMorphism action'),
+}
+
+DOMANIAL_COALITION_FORWARD_PUBLIC_SOURCE = r"""
+{-# LANGUAGE CPP #-}
+{-# LANGUAGE RankNTypes #-}
+{-# LANGUAGE ScopedTypeVariables #-}
+{-# LANGUAGE TypeFamilies #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--ple" @-}
+{-@ LIQUID "--higherorder" @-}
+module DomanialCoalitionForwardPublicGuard where
+import Atlas
+  ( Atlas, AtlasObject, AtlasMorphismAction, atlasOwner, atlasWitness, atlasPageElements
+  , atlasMorphismSource, atlasMorphismTarget, mapAtlasMorphismActionObject
+  , mapAtlasMorphismActionComponent, atlasMorphism, atlasAcceptsDatum )
+import Atlas.Morphism.Index (atlasObjectEquality, atlasMorphismActionFor)
+import Atlas.Materialization.Primitive (materializeIndexedPrimitive)
+import AtlasCoveredPageElement
+  ( CoverageWitness, coverageWitnessCovers, atlasCoveredByWitness, withAtlasCoveredPageElementOf )
+import AtlasExtent (cellTraceValid)
+import AtlasTransversal (AtlasTransversal, atlasTransversalHom, atlasTransversalCoveredTargetOwner)
+import AtlasTransversal.Image.Payload (TransversalImage (..), coveredTransversalImage)
+import AtlasTransversal.Image.Application (coveredMorphismApplication, applicationImageAt)
+import AtlasTransversal.Image.Evaluation (actionTransversalImage)
+import AtlasTransversal.Image.Materialized.Application (materializedApplicationImage)
+import Coalition.Action (mapCoalitionElement)
+import Coalition.Action.Image (mappedCoalitionFromImage)
+import Coalition.Element.Data
+  ( CoalitionData, CoalitionView (..), viewCoalitionElement, coalitionElementValid
+  , coalitionElementSource, coalitionElementReaches, coalitionElementAt
+  , coalitionElementCoverageAt, coalitionCoveredElement, coalitionTransversalImage )
+import DomanialInsertion.Core (applyInsertion)
+import DomanialInclusion.Action (OriginObjectMap, constantObject)
+import DomanialInclusion.Coalition (coalitionValue)
+import DomanialInclusion.Coverage (coalitionActionCoverage)
+import DomanialInclusion.Data (DominionCellData, dominionCellDataValue)
+import DomanialInclusion.Presentation
+  ( DominionAtlas, DominionAtlasObject, DominionPaginationScope, dominionAtlas )
+import PageElements (originPageElement)
+import PageElements.Structure (PageElement)
+
+import DomanialInclusion.Map (coalitionForwardImage)
+
+{-@ observedForward :: sourceOwner:DominionAtlas owner a
+      -> targetAtlas:Atlas ta ts td to tf
+      -> target:{PageElement ts targetObject | cellTraceValid targetAtlas target}
+      -> forward:(a -> {element:CoalitionData ta ts td |
+           coalitionElementValid targetAtlas element
+           && coalitionElementSource element == originPageElement (atlasPageElements targetAtlas)
+           && coalitionElementReaches element target})
+      -> action:{AtlasMorphismAction (OriginObjectMap targetObject) owner ta
+           (DominionPaginationScope a) ts (DominionCellData a) td () () to tf |
+           atlasMorphismSource action == dominionAtlas sourceOwner
+           && atlasMorphismTarget action == targetAtlas
+           && mapAtlasMorphismActionObject action == constantObject targetAtlas target}
+      -> componentImage:(forall object. source:{PageElement (DominionPaginationScope a) object |
+           cellTraceValid (dominionAtlas sourceOwner) source}
+           -> datum:{DominionCellData a object | atlasAcceptsDatum (dominionAtlas sourceOwner) source datum}
+           -> {TransversalImage (mapAtlasMorphismActionObject action source)
+                (applyInsertion (mapAtlasMorphismActionComponent action source) datum)
+                == TransversalImage target (coalitionElementAt targetAtlas target (forward (dominionCellDataValue datum)))})
+      -> transversal:{AtlasTransversal (DominionAtlasObject owner a) (AtlasObject ta ts td) |
+           CoveredTransversalOwned (dominionAtlas sourceOwner) transversal
+           && atlasTransversalCoveredTargetOwner (dominionAtlas sourceOwner) transversal == atlasOwner targetAtlas
+           && symbolicHomPrimitiveMorphism (atlasTransversalHom transversal)
+                == Just (atlasMorphism (atlasMorphismActionFor atlasObjectEquality atlasObjectEquality action))}
+      -> element:{CoalitionData owner (DominionPaginationScope a) (DominionCellData a) |
+           coalitionElementValid (dominionAtlas sourceOwner) element
+           && coalitionElementSource element == originPageElement (atlasPageElements (dominionAtlas sourceOwner))}
+      -> {mapCoalitionElement (dominionAtlas sourceOwner) transversal element
+           == forward (coalitionValue element)} @-}
+observedForward :: forall owner a ta ts td to tf targetObject.
+     DominionAtlas owner a -> Atlas ta ts td to tf -> PageElement ts targetObject
+  -> (a -> CoalitionData ta ts td)
+  -> AtlasMorphismAction (OriginObjectMap targetObject) owner ta (DominionPaginationScope a) ts
+       (DominionCellData a) td () () to tf
+  -> (forall object. PageElement (DominionPaginationScope a) object -> DominionCellData a object -> ())
+  -> AtlasTransversal (DominionAtlasObject owner a) (AtlasObject ta ts td)
+  -> CoalitionData owner (DominionPaginationScope a) (DominionCellData a)
+  -> ()
+observedForward = coalitionForwardImage
+"""
+
+DOMANIAL_COALITION_FORWARD_PUBLIC_GUARDS = {
+    'Domanial coalition forward requires the original action source': public_observation_guard(
+        DOMANIAL_COALITION_FORWARD_PUBLIC_SOURCE, 'observedForward',
+        'atlasMorphismSource action == dominionAtlas sourceOwner', 'True'),
+    'Domanial coalition forward requires the retained target owner': public_observation_guard(
+        DOMANIAL_COALITION_FORWARD_PUBLIC_SOURCE, 'observedForward',
+        'atlasTransversalCoveredTargetOwner (dominionAtlas sourceOwner) transversal == atlasOwner targetAtlas', 'True'),
+    'Domanial coalition forward requires the stored primitive action': public_observation_guard(
+        DOMANIAL_COALITION_FORWARD_PUBLIC_SOURCE, 'observedForward',
+        'symbolicHomPrimitiveMorphism (atlasTransversalHom transversal)\n                == Just (atlasMorphism (atlasMorphismActionFor atlasObjectEquality atlasObjectEquality action))', 'True'),
+    'Domanial coalition forward requires the actual complete component image': public_observation_guard(
+        DOMANIAL_COALITION_FORWARD_PUBLIC_SOURCE, 'observedForward',
+        'TransversalImage (mapAtlasMorphismActionObject action source)\n                (applyInsertion (mapAtlasMorphismActionComponent action source) datum)\n                == TransversalImage target (coalitionElementAt targetAtlas target (forward (dominionCellDataValue datum)))', 'True'),
+    'Domanial coalition forward requires the canonical forward range': public_observation_guard(
+        DOMANIAL_COALITION_FORWARD_PUBLIC_SOURCE, 'observedForward',
+        'coalitionElementValid targetAtlas element\n           && coalitionElementSource element == originPageElement (atlasPageElements targetAtlas)', 'True'),
+    'Domanial coalition forward requires the original canonical source': public_observation_guard(
+        DOMANIAL_COALITION_FORWARD_PUBLIC_SOURCE, 'observedForward',
+        'coalitionElementValid (dominionAtlas sourceOwner) element\n           && coalitionElementSource element == originPageElement (atlasPageElements (dominionAtlas sourceOwner))', 'True'),
+    'Domanial coalition forward retains the whole actual coalition map': public_observation_guard(
+        DOMANIAL_COALITION_FORWARD_PUBLIC_SOURCE, 'observedForward',
+        'mapCoalitionElement (dominionAtlas sourceOwner) transversal element\n           == forward (coalitionValue element)', 'mapCoalitionElement (dominionAtlas sourceOwner) transversal element\n           /= forward (coalitionValue element)'),
+}
+
+MAPPED_COALITION_IMAGE_PUBLIC_SOURCE = r"""
+{-# LANGUAGE CPP #-}
+{-# LANGUAGE TypeFamilies #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--ple" @-}
+{-@ LIQUID "--higherorder" @-}
+module MappedCoalitionImagePublicGuard where
+import Atlas (Atlas, AtlasObject, AtlasMorphism, atlasOwner, atlasPageElements, atlasWitness)
+import Atlas.Materialization (morphismSourceOwner, morphismTargetOwner)
+import Atlas.Materialization.Index (materializeAtlasObjectHom)
+import Atlas.Witness (atlasWitnessData, atlasWitnessOwnerAgrees)
+import AtlasCoveredPageElement (CoveredPageElement, CoverageWitness, coveredPageElementValid, coverageWitnessOriginRank)
+import AtlasTransversal (AtlasTransversal, atlasTransversalHom, atlasTransversalCoveredTargetOwner)
+import AtlasTransversal.CoveredAction (coveredTransversalImageValid)
+import AtlasTransversal.Image.Materialized (mapMaterializedTransversalImage, materializedTransversalImageOwners)
+import AtlasTransversal.Image.Payload
+  ( TransversalImage (..), coveredTransversalImage, normalizeTransversalImage, transversalImageWitnessCovers )
+import Coalition.Action (mapCoalitionElement, withMappedCoalitionCoveredImage)
+import Coalition.Element.Data
+  ( CoalitionData, coalitionElementValid, coalitionElementSource, coalitionElementRank
+  , coalitionCoveredElement, coalitionFromCovered )
+import Coalition.Element.Image (coalitionFromCoveredImage, coalitionFromCoveredOwners)
+import PageElements (originPageElement)
+
+import Coalition.Action.Image (mappedCoalitionFromImage)
+
+{-@ observedMappedImage :: sourceOwner:Atlas sa ss sd so sf
+      -> targetOwner:Atlas ta ts td to tf
+      -> transversal:{AtlasTransversal (AtlasObject sa ss sd) (AtlasObject ta ts td) |
+           CoveredTransversalOwned sourceOwner transversal
+           && atlasTransversalCoveredTargetOwner sourceOwner transversal == atlasOwner targetOwner}
+      -> morphism:{AtlasMorphism sa ta ss ts sd td | morphismOwnersCompatible morphism
+           && morphismSourceOwner morphism == atlasOwner sourceOwner
+           && morphismTargetOwner morphism == atlasOwner targetOwner
+           && morphism == materializeAtlasObjectHom (atlasWitness sourceOwner) (atlasTransversalHom transversal)}
+      -> source:{CoalitionData sa ss sd | coalitionElementValid sourceOwner source
+           && coalitionElementSource source == originPageElement (atlasPageElements sourceOwner)}
+      -> expected:{CoalitionData ta ts td | coalitionElementValid targetOwner expected
+           && coalitionElementSource expected == originPageElement (atlasPageElements targetOwner)}
+      -> witness:{CoverageWitness ta ts td | transversalImageWitnessCovers targetOwner
+           (mapMaterializedTransversalImage sourceOwner targetOwner morphism
+             (coveredTransversalImage (coalitionCoveredElement sourceOwner source))) witness
+           && coverageWitnessOriginRank witness == coalitionElementRank expected}
+      -> {mapCoalitionElement sourceOwner transversal source == expected} @-}
+observedMappedImage :: Atlas sa ss sd so sf -> Atlas ta ts td to tf
+  -> AtlasTransversal (AtlasObject sa ss sd) (AtlasObject ta ts td)
+  -> AtlasMorphism sa ta ss ts sd td -> CoalitionData sa ss sd
+  -> CoalitionData ta ts td -> CoverageWitness ta ts td -> ()
+observedMappedImage = mappedCoalitionFromImage
+"""
+
+MAPPED_COALITION_IMAGE_PUBLIC_GUARDS = {
+    'mapped coalition image requires the retained target owner': public_observation_guard(
+        MAPPED_COALITION_IMAGE_PUBLIC_SOURCE, 'observedMappedImage',
+        'atlasTransversalCoveredTargetOwner sourceOwner transversal == atlasOwner targetOwner', 'True'),
+    'mapped coalition image requires the actual materialized morphism': public_observation_guard(
+        MAPPED_COALITION_IMAGE_PUBLIC_SOURCE, 'observedMappedImage',
+        'morphism == materializeAtlasObjectHom (atlasWitness sourceOwner) (atlasTransversalHom transversal)', 'True'),
+    'mapped coalition image requires a canonical source': public_observation_guard(
+        MAPPED_COALITION_IMAGE_PUBLIC_SOURCE, 'observedMappedImage',
+        'coalitionElementValid sourceOwner source\n           && coalitionElementSource source == originPageElement (atlasPageElements sourceOwner)', 'True'),
+    'mapped coalition image requires a canonical expected result': public_observation_guard(
+        MAPPED_COALITION_IMAGE_PUBLIC_SOURCE, 'observedMappedImage',
+        'coalitionElementValid targetOwner expected\n           && coalitionElementSource expected == originPageElement (atlasPageElements targetOwner)', 'True'),
+    'mapped coalition image requires coverage of the complete actual image': public_observation_guard(
+        MAPPED_COALITION_IMAGE_PUBLIC_SOURCE, 'observedMappedImage',
+        'transversalImageWitnessCovers targetOwner\n           (mapMaterializedTransversalImage sourceOwner targetOwner morphism\n             (coveredTransversalImage (coalitionCoveredElement sourceOwner source))) witness', 'True'),
+    'mapped coalition image requires the expected witness rank': public_observation_guard(
+        MAPPED_COALITION_IMAGE_PUBLIC_SOURCE, 'observedMappedImage',
+        'coverageWitnessOriginRank witness == coalitionElementRank expected', 'True'),
+    'mapped coalition image retains the entire public map result': public_observation_guard(
+        MAPPED_COALITION_IMAGE_PUBLIC_SOURCE, 'observedMappedImage',
+        'mapCoalitionElement sourceOwner transversal source == expected', 'mapCoalitionElement sourceOwner transversal source /= expected'),
+}
+
+COALITION_IMAGE_OWNERS_PUBLIC_SOURCE = r"""
+{-# LANGUAGE CPP #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--ple" @-}
+{-@ LIQUID "--higherorder" @-}
+module CoalitionImageOwnersPublicGuard where
+import Atlas (Atlas, atlasOwner)
+import AtlasCoveredPageElement (CoveredPageElement, coveredPageElementValid)
+import Coalition.Element.Data (coalitionFromCovered)
+import Coalition.Element.Image (coalitionFromCoveredOwners)
+
+{-@ observedOwners :: first:Atlas a s d o f
+      -> second:{Atlas a s d o2 f2 | atlasOwner second == atlasOwner first}
+      -> covered:{CoveredPageElement a s d | coveredPageElementValid first covered}
+      -> {coveredPageElementValid second covered
+           && coalitionFromCovered first covered == coalitionFromCovered second covered} @-}
+observedOwners :: Atlas a s d o f -> Atlas a s d o2 f2 -> CoveredPageElement a s d -> ()
+observedOwners = coalitionFromCoveredOwners
+"""
+
+COALITION_IMAGE_OWNERS_PUBLIC_GUARDS = {
+    'coalition image owners require complete owner equality': public_observation_guard(
+        COALITION_IMAGE_OWNERS_PUBLIC_SOURCE, 'observedOwners',
+        'atlasOwner second == atlasOwner first', 'True'),
+    'coalition image owners require valid covered input': public_observation_guard(
+        COALITION_IMAGE_OWNERS_PUBLIC_SOURCE, 'observedOwners',
+        'coveredPageElementValid first covered', 'True'),
+    'coalition image owners retain the whole canonical result': public_observation_guard(
+        COALITION_IMAGE_OWNERS_PUBLIC_SOURCE, 'observedOwners',
+        'coalitionFromCovered first covered == coalitionFromCovered second covered',
+        'coalitionFromCovered first covered /= coalitionFromCovered second covered'),
+}
+
+MATERIALIZED_APPLICATION_PUBLIC_SOURCE = r"""
+{-# LANGUAGE CPP #-}
+{-# LANGUAGE TypeFamilies #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--ple" @-}
+{-@ LIQUID "--higherorder" @-}
+module MaterializedApplicationPublicGuard where
+import Atlas.Morphism (AtlasMorphismAction, atlasMorphismSource, atlasMorphismTarget)
+import Atlas.Materialization (atlasMorphism)
+import AtlasCoveredPageElement (CoveredPageElement, coveredPageElementValid)
+import AtlasTransversal.Image.Application (coveredMorphismApplication, applicationImage)
+import AtlasTransversal.Image.Materialized (mapMaterializedTransversalImage)
+import AtlasTransversal.Image.Materialized.Application (materializedApplicationImage)
+import AtlasTransversal.Image.Payload (coveredTransversalImage, transversalImageValid)
+
+{-@ observedApplication :: action:AtlasMorphismAction m sa ta ss ts sd td so sf to tf
+      -> input:{CoveredPageElement sa ss sd | coveredPageElementValid (atlasMorphismSource action) input}
+      -> {transversalImageValid (atlasMorphismSource action) (coveredTransversalImage input)
+           && mapMaterializedTransversalImage (atlasMorphismSource action) (atlasMorphismTarget action)
+                (atlasMorphism action) (coveredTransversalImage input)
+                == applicationImage (coveredMorphismApplication action input)} @-}
+observedApplication :: AtlasMorphismAction m sa ta ss ts sd td so sf to tf
+  -> CoveredPageElement sa ss sd -> ()
+observedApplication = materializedApplicationImage
+"""
+
+MATERIALIZED_APPLICATION_PUBLIC_GUARDS = {
+    'materialized application retains the complete dependent image': public_observation_guard(
+        MATERIALIZED_APPLICATION_PUBLIC_SOURCE, 'observedApplication',
+        '== applicationImage (coveredMorphismApplication action input)',
+        '/= applicationImage (coveredMorphismApplication action input)'),
+    'materialized application requires owning input validity': public_observation_guard(
+        MATERIALIZED_APPLICATION_PUBLIC_SOURCE, 'observedApplication',
+        'coveredPageElementValid (atlasMorphismSource action) input', 'True'),
+    'materialized application retains accepted input data': public_observation_guard(
+        MATERIALIZED_APPLICATION_PUBLIC_SOURCE, 'observedApplication',
+        'transversalImageValid (atlasMorphismSource action) (coveredTransversalImage input)',
+        'not (transversalImageValid (atlasMorphismSource action) (coveredTransversalImage input))'),
+}
+
 # Named clients retain complete image evidence before returning public observations.
 COALITION_COMPLETE_IMAGE_PUBLIC_SOURCE = r"""
 {-# LANGUAGE CPP #-}
@@ -7435,6 +7741,10 @@ import PageElements (originPageElement)
 observedCovered :: Atlas a s d o f -> CoalitionData a s d -> CoveredPageElement a s d
 observedCovered = coalitionCoveredElement
 
+{-@ discardMappedImage :: Atlas ta ts td o f -> CoveredPageElement ta ts td -> () @-}
+discardMappedImage :: Atlas ta ts td o f -> CoveredPageElement ta ts td -> ()
+discardMappedImage _ _ = ()
+
 {-@ observedMappedUse :: sourceOwner:Atlas sa ss sd so sf
       -> transversal:{AtlasTransversal (AtlasObject sa ss sd) (AtlasObject ta ts td) | CoveredTransversalOwned sourceOwner transversal}
       -> source:{CoalitionData sa ss sd | PublicCoalitionValid sourceOwner source}
@@ -7443,7 +7753,7 @@ observedMappedUse :: Atlas sa ss sd so sf
   -> AtlasTransversal (AtlasObject sa ss sd) (AtlasObject ta ts td)
   -> CoalitionData sa ss sd -> ()
 observedMappedUse sourceOwner transversal source =
-  withMappedCoalitionCoveredImage sourceOwner transversal source (\_ _ -> ())
+  withMappedCoalitionCoveredImage sourceOwner transversal source discardMappedImage
 
 
 
@@ -7568,10 +7878,23 @@ observedMappedCanonical sourceOwner transversal source =
     (readMappedCanonical sourceOwner transversal source)
 
 
-{-@ retainedMappedClaim :: value:Bool -> Atlas ta ts td o f
-      -> CoveredPageElement ta ts td -> {result:Bool | result == value} @-}
+{-@ retainedMappedClaim :: forall <p :: Bool -> Bool>.
+      value:Bool<p> -> owner:Atlas ta ts td o f
+      -> image:{CoveredPageElement ta ts td | coveredPageElementValid owner image}
+      -> {result:Bool<p> | result == value} @-}
 retainedMappedClaim :: Bool -> Atlas ta ts td o f -> CoveredPageElement ta ts td -> Bool
-retainedMappedClaim value _ _ = value
+retainedMappedClaim value owner image = value && coveredPageElementValid owner image
+
+-- Check the exact returned Boolean for every input before demanding truth.
+{-@ mappedClaimValue :: sourceOwner:Atlas sa ss sd so sf
+      -> transversal:{AtlasTransversal (AtlasObject sa ss sd) (AtlasObject ta ts td) | CoveredTransversalOwned sourceOwner transversal}
+      -> source:{CoalitionData sa ss sd | PublicCoalitionValid sourceOwner source}
+      -> value:Bool -> {result:Bool | result == value} @-}
+mappedClaimValue :: Atlas sa ss sd so sf
+  -> AtlasTransversal (AtlasObject sa ss sd) (AtlasObject ta ts td)
+  -> CoalitionData sa ss sd -> Bool -> Bool
+mappedClaimValue sourceOwner transversal source value =
+  withMappedCoalitionCoveredImage sourceOwner transversal source (retainedMappedClaim value)
 
 {-@ observedMappedClaim :: sourceOwner:Atlas sa ss sd so sf
       -> transversal:{AtlasTransversal (AtlasObject sa ss sd) (AtlasObject ta ts td) | CoveredTransversalOwned sourceOwner transversal}
@@ -7581,7 +7904,7 @@ observedMappedClaim :: Atlas sa ss sd so sf
   -> AtlasTransversal (AtlasObject sa ss sd) (AtlasObject ta ts td)
   -> CoalitionData sa ss sd -> Bool -> Bool
 observedMappedClaim sourceOwner transversal source value =
-  withMappedCoalitionCoveredImage sourceOwner transversal source (retainedMappedClaim value)
+  mappedClaimValue sourceOwner transversal source value
 
 {-@ observedReconstruction :: owner:Atlas a s d o f
       -> covered:{CoveredPageElement a s d | coveredPageElementValid owner covered}
@@ -23479,6 +23802,11 @@ def run(pattern=None, interface_dir=None, batch_size=8, dry_run=False, build_dir
         check_group(COALITION_PUBLIC_SOURCE, COALITION_CANONICAL_GUARDS)
         check_group(COALITION_ACTION_PUBLIC_SOURCE, COALITION_ACTION_PUBLIC_GUARDS)
         check_group(COALITION_COMPLETE_IMAGE_PUBLIC_SOURCE, COALITION_COMPLETE_IMAGE_PUBLIC_GUARDS)
+        check_group(INDEXED_MATERIALIZATION_PUBLIC_SOURCE, INDEXED_MATERIALIZATION_PUBLIC_GUARDS)
+        check_group(MATERIALIZED_APPLICATION_PUBLIC_SOURCE, MATERIALIZED_APPLICATION_PUBLIC_GUARDS)
+        check_group(COALITION_IMAGE_OWNERS_PUBLIC_SOURCE, COALITION_IMAGE_OWNERS_PUBLIC_GUARDS)
+        check_group(MAPPED_COALITION_IMAGE_PUBLIC_SOURCE, MAPPED_COALITION_IMAGE_PUBLIC_GUARDS)
+        check_group(DOMANIAL_COALITION_FORWARD_PUBLIC_SOURCE, DOMANIAL_COALITION_FORWARD_PUBLIC_GUARDS)
         check_group(COALITION_TRANSPORT_PUBLIC_SOURCE, COALITION_TRANSPORT_PUBLIC_GUARDS)
         check_group(TRANSVERSAL_PUBLIC_SOURCE, TRANSVERSAL_PUBLIC_GUARDS)
         check_group(COVERED_CONSUMER_PUBLIC_SOURCE, COVERED_CONSUMER_PUBLIC_GUARDS)

@@ -629,6 +629,18 @@ theorem coveredTransversalImageWitness (Y : Atlas) (covered : Y.CertifiedCovered
     (Y.coverageWitnessNormalized covered.val.source covered.val.datum covered.val.witness).symm.trans
       covered.property.2⟩
 
+/- The materialized primitive evaluates the same complete accepted input as
+the covered application, preserving both fields of its dependent image. -/
+-- ALIGN: ATLAS-MATERIALIZED-COVERED-APPLICATION.
+theorem materializedApplicationImage {SourceOwner TargetOwner : Type}
+    {X : AtlasAllocation SourceOwner} {Y : AtlasAllocation TargetOwner}
+    (action : PrimitiveAtlasMorphism X.toAtlas Y.toAtlas)
+    (input : X.toAtlas.CertifiedCoveredElement) :
+    rawTransversalImageValid X (rawTransversalImage X (coveredTransversalImage input.val)) = true ∧
+      mapMaterializedTransversalImage (.primitive action) (coveredTransversalImage input.val) =
+        applicationImage (coveredMorphismApplication action input) := by
+  exact ⟨rawTransversalImage_valid X _, rfl⟩
+
 -- ALIGN: ATLAS-TRANSVERSAL-IMAGE-COVERAGE.
 def transversalImageCovered {X Y : Atlas} (ordered : OrderedTransposal X Y)
     (covered : X.CertifiedCoveredElement) (witness : Y.CoverageWitness) : Bool :=

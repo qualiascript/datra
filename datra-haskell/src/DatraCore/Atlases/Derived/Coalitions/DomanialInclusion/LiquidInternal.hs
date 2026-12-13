@@ -46,6 +46,7 @@ import DomanialInclusion.Action
   (originObjectMap, constantObject, constantObjectPreservesArrow, constantObjectImage)
 import DomanialInclusion.Morphism (coalitionMorphismAction)
 import DomanialInclusion.Image (constantComponentImage)
+import DomanialInclusion.Map (coalitionForwardImage)
 import DomanialInclusion.Stability (constantOriginPreserved)
 import DomanialInclusion.Order (singletonObjectOrder)
 import DomanialInclusion.Preimage
@@ -162,5 +163,10 @@ coalitionToDominionTransversal sourceDominion targetAtlas targetOwned insertion 
           Nothing -> Nothing
           Just value -> Just (dominionCoalitionElement sourceDominion value))
         (\element ->
+          coalitionForwardImage sourceDominion targetAtlas targetOrigin forward action
+            (constantComponentImage (originObjectMap @targetObject) sourceDominion targetAtlas targetOrigin
+              forward backward componentLeftInverse)
+            transversal element `seq`
+          forward (coalitionValue element) `seq`
           insertionLeftInverse insertion (coalitionValue element) `seq`
             coaDomIncIsoLeftInverse sourceDominion element)

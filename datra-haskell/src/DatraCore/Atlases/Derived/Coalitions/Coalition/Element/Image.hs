@@ -5,20 +5,21 @@
 {-@ LIQUID "--higherorder" @-}
 
 -- | Recover the complete canonical coalition from its actual covered image.
-module Coalition.Element.Image (coalitionFromCoveredImage) where
+module Coalition.Element.Image (coalitionFromCoveredImage, coalitionFromCoveredOwners) where
 
-import Atlas (Atlas, atlasPageElements, normalizeAtlasElement,
+import Atlas (Atlas, atlasOwner, atlasPageElements, normalizeAtlasElement,
   normalizeAtlasElementTraceValid, atlasAcceptsDatum, atlasAcceptsDatumNormalized)
 import AtlasExtent (cellTraceValid)
 import AtlasCoveredPageElement
   ( CoveredPageElement, CoverageWitness, coveredPageElementValid, coverageWitnessCovers
   , withAtlasCoveredPageElementOf, atlasCoveredPageElementWitness
-  , coverageWitnessOriginRank, coverageWitnessNormalized, coverageWitnessRankMatches )
+  , coverageWitnessOriginRank, coverageWitnessNormalized, coverageWitnessRankMatches
+  , coveredPageElementOwnersAgree )
 import AtlasTransversal.Image.Payload
   ( TransversalImage (..), coveredTransversalImage, normalizeTransversalImage, transversalImageWitnessCovers )
 import Coalition.Element.Data
   ( CoalitionData, coalitionElementValid, coalitionElementSource, coalitionElementRank
-  , coalitionFromCovered, coalitionElementRankExtensionality )
+  , coalitionFromCovered, coalitionElementRankExtensionality, coalitionOwnersAgree )
 import PageElements (PageElement, originPageElement)
 
 -- | Both witnesses certify the very same complete normalized dependent pair.
@@ -66,3 +67,20 @@ coalitionFromCoveredImage :: Atlas a s d o f -> CoveredPageElement a s d
 coalitionFromCoveredImage owner covered expected witness =
   coveredImageRankAgrees owner covered witness `seq`
   coalitionElementRankExtensionality owner (coalitionFromCovered owner covered) expected
+
+-- | Opening the same complete owner at different existential endpoint types
+-- preserves canonical reconstruction of the entire supplied covered record.
+-- ALIGN: COALITION-FROM-COVERED-OWNERS.
+{-@ coalitionFromCoveredOwners :: first:Atlas a s d o f
+      -> second:{Atlas a s d o2 f2 | atlasOwner second == atlasOwner first}
+      -> covered:{CoveredPageElement a s d | coveredPageElementValid first covered}
+      -> {coveredPageElementValid second covered
+           && coalitionFromCovered first covered == coalitionFromCovered second covered} @-}
+coalitionFromCoveredOwners :: Atlas a s d o f -> Atlas a s d o2 f2
+  -> CoveredPageElement a s d -> ()
+coalitionFromCoveredOwners first second covered =
+  coveredPageElementOwnersAgree first second `seq`
+  let firstResult = coalitionFromCovered first covered
+      secondResult = coalitionFromCovered second covered
+  in coalitionOwnersAgree second first secondResult `seq`
+     coalitionElementRankExtensionality first firstResult secondResult
