@@ -1,3 +1,7 @@
+{-# LANGUAGE CPP #-}
+#include "../../../../LiquidPlugin.h"
+{-@ LIQUID "--reflection" @-}
+
 -- | The Domanial Inclusion functor and its adjunction with Coalization.
 --
 -- A dominion is sent to the constant-data atlas on the singleton folio.
@@ -39,4 +43,6 @@ module DomanialInclusion
   , dominionLemma
   ) where
 
-import DomanialInclusion.Internal
+import DomanialInclusion.Hom hiding (coaToDomInc, dominionAtlas)
+import DomanialInclusion.Internal (coaToDomInc)
+import DomanialInclusion.Presentation (dominionAtlas)

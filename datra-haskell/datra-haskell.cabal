@@ -390,6 +390,7 @@ library
         Coalition.Action
         Coalition.Action.Image
         DomanialInclusion.Internal
+        DomanialInclusion.Hom
         DomanialInclusion.LiquidInternal
         DomanialInclusion.Coalition
         StableAtlasTransversal.Internal

@@ -12,7 +12,7 @@
 {-@ LIQUID "--fast" @-}
 {-@ LIQUID "--ple" @-}
 -- Structural observations keep proof unfolding bounded across normalization.
-{-@ LIQUID "--fuel=64" @-}
+{-@ LIQUID "--fuel=32" @-}
 {-@ LIQUID "--smt-timeout=1000" @-}
 {-@ qualif StableSource(v:@(0), accepts:func(0, [@(0); bool])) { accepts v } @-}
 {-@ qualif StableOrigin(v:@(0), key:func(0, [@(0); (PageElements.Structure.SomePageElement @(1))]),
@@ -299,6 +299,37 @@ normalizationCompositeActions second first packet source target =
   stableNativeActionsObserved (CompositeStableAtlasTransversal second first) source target `seq`
   normalizationNativeActions packet source target
 
+-- | Observe the actual composite value through its retained transversal.
+-- The explicit result keeps these equations attached to the native GADT value.
+{-@ nativeComposedActions :: second:StableAtlasTransversal middle target
+      -> first:StableAtlasTransversal source middle
+      -> result:{StableAtlasTransversal source target | stableAtlasTransversalTransversal result
+           == composeAtlasTransversals (stableAtlasTransversalTransversal second)
+                (stableAtlasTransversalTransversal first)}
+      -> sourceElement:AtlasTransposalElement source -> targetElement:AtlasTransposalElement target
+      -> {mapStableAtlasTransversalObject result sourceElement
+           == mapStableAtlasTransversalObject second (mapStableAtlasTransversalObject first sourceElement)
+           && stableAtlasTransversalPreimage result targetElement
+                == composePartialInverses (stableAtlasTransversalPreimage first)
+                     (stableAtlasTransversalPreimage second) targetElement
+           && (atlasTransposalPathValid (stableAtlasTransversalTransposal result) sourceElement
+                <=> (atlasTransposalPathValid (stableAtlasTransversalTransposal first) sourceElement
+                  && atlasTransposalPathValid (stableAtlasTransversalTransposal second)
+                       (mapStableAtlasTransversalObject first sourceElement)))} @-}
+nativeComposedActions :: StableAtlasTransversal middle target -> StableAtlasTransversal source middle
+  -> StableAtlasTransversal source target -> AtlasTransposalElement source -> AtlasTransposalElement target -> ()
+nativeComposedActions second first result source target =
+  stableNativeActionsObserved first source (mapStableAtlasTransversalObject first source) `seq`
+  stableNativeActionsObserved second (mapStableAtlasTransversalObject first source) target `seq`
+  stableNativeActionsObserved result source target `seq`
+  composeAtlasTransversalsRetains (stableAtlasTransversalTransversal second)
+    (stableAtlasTransversalTransversal first) source target `seq`
+  composeAtlasTransposalsRetains (stableAtlasTransversalTransposal second)
+    (stableAtlasTransversalTransposal first) source target `seq`
+  case stableAtlasTransversalPreimage second target of
+    Nothing -> ()
+    Just value -> stableNativeActionsObserved first source value
+
 {-@ nativeReassociated :: second:StableAtlasTransversal next target -> middle:StableAtlasTransversal mid next
       -> first:StableAtlasTransversal source mid
       -> child:{NormalizedStable mid target | normalizationNativeOriginal child
@@ -316,33 +347,20 @@ nativeReassociated :: StableAtlasTransversal next target -> StableAtlasTransvers
   -> StableAtlasTransversal source target -> StableAtlasTransversal source target
   -> AtlasTransposalElement source -> AtlasTransposalElement target -> ()
 nativeReassociated second middle first child original result source target =
-  stableNativeActionsObserved original source target `seq`
-  stableNativeActionsObserved result source target `seq`
-  normalizationCompositeActions second middle child (mapStableAtlasTransversalObject first source) target `seq`
-  stableCompositeActions second middle (mapStableAtlasTransversalObject first source) target `seq`
-  composeAtlasTransversalsRetains (stableAtlasTransversalTransversal middle)
-    (stableAtlasTransversalTransversal first) source
-    (mapStableAtlasTransversalObject middle (mapStableAtlasTransversalObject first source)) `seq`
-  composeAtlasTransversalsRetains (stableAtlasTransversalTransversal (normalizationResult child))
-    (stableAtlasTransversalTransversal first) source target `seq`
-  composeAtlasTransversalsRetains (stableAtlasTransversalTransversal second)
-    (composeAtlasTransversals (stableAtlasTransversalTransversal middle)
-      (stableAtlasTransversalTransversal first)) source target `seq`
-  composeAtlasTransposalsRetains (stableAtlasTransversalTransposal (normalizationResult child))
-    (stableAtlasTransversalTransposal first) source target `seq`
-  composeAtlasTransposalsRetains (stableAtlasTransversalTransposal second)
-    (atlasTransversalTransposal (composeAtlasTransversals (stableAtlasTransversalTransversal middle)
-      (stableAtlasTransversalTransversal first))) source target `seq`
-  case stableAtlasTransversalPreimage second target of
-    Nothing -> ()
-    Just value -> stableNativeActionsObserved middle (mapStableAtlasTransversalObject first source) value `seq`
-      composeAtlasTransversalsRetains (stableAtlasTransversalTransversal middle)
-      (stableAtlasTransversalTransversal first) source value `seq`
-      composeAtlasTransposalsRetains (stableAtlasTransversalTransposal middle)
-        (stableAtlasTransversalTransposal first) source value `seq`
-      case stableAtlasTransversalPreimage middle value of
-        Nothing -> ()
-        Just recovered -> stableNativeActionsObserved first source recovered
+  let inner = CompositeStableAtlasTransversal middle first
+      firstImage = mapStableAtlasTransversalObject first source
+  in nativeComposedActions second inner original source target `seq`
+     nativeComposedActions (normalizationResult child) first result source target `seq`
+     nativeComposedActions middle first inner source (mapStableAtlasTransversalObject middle firstImage) `seq`
+     normalizationCompositeActions second middle child firstImage target `seq`
+     stableCompositeActions second middle firstImage target `seq`
+     case stableAtlasTransversalPreimage second target of
+       Nothing -> ()
+       Just value ->
+         nativeComposedActions middle first inner source value `seq`
+         case stableAtlasTransversalPreimage middle value of
+           Nothing -> ()
+           Just _ -> ()
 
 {-@ reassociatedNormalization :: second:StableAtlasTransversal next target -> middle:StableAtlasTransversal mid next
       -> first:StableAtlasTransversal source mid
@@ -469,7 +487,9 @@ composeStableAtlasTransversals
 composeStableAtlasTransversals second first =
   let packet = normalizedStableData second first
       result = normalizationResult packet
-  in stableNativeOwnersObserved result `seq`
+  in normalizationNativeOriginalObserved packet `seq`
+     stableNativeOwnersObserved (normalizationOriginal packet) `seq`
+     stableNativeOwnersObserved result `seq`
      stableNativeOwnersObserved (CompositeStableAtlasTransversal second first) `seq`
      stableCompositeOwners second first `seq` result
 

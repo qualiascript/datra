@@ -466,7 +466,7 @@ class DependencyBoundaries(unittest.TestCase):
                       "AtlasTransposal.Internal", "AtlasTransversal.Internal",
                       "StableAtlasTransversal.Internal"):
             self.assertNotIn(outer, inverse)
-        self.assertIn("DomanialInclusion.Preimage", modules["DomanialInclusion.Internal"][2])
+        self.assertIn("DomanialInclusion.Preimage", modules["DomanialInclusion.LiquidInternal"][2])
 
     def test_transversal_payload_stays_outside_native_evaluation(self):
         modules = driver.source_modules()

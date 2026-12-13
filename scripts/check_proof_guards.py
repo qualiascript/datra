@@ -7454,6 +7454,87 @@ INDEXED_MATERIALIZATION_PUBLIC_GUARDS = {
         'materializeAtlasObjectHom witness hom == atlasMorphism action', 'materializeAtlasObjectHom witness hom /= atlasMorphism action'),
 }
 
+
+DOMANIAL_INDEXED_CONSTRUCTION_PUBLIC_SOURCE = r"""
+{-# LANGUAGE CPP #-}
+{-# LANGUAGE RankNTypes #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--ple" @-}
+{-@ LIQUID "--higherorder" @-}
+module DomanialIndexedConstructionPublicGuard where
+import Atlas (atlasOwner)
+import Atlas.Witness (AtlasWitnessData, atlasWitnessOwner, atlasWitnessElementValid)
+import Coalition.Element.Data (CoalitionData, coalitionElementSource)
+import Coalition.Element.Witness
+  (coalitionWitnessValid, coalitionWitnessOrigin, coalitionWitnessDatum)
+import DomanialInclusion (DominionAtlas, DominionAtlasObject, dominionAtlas, coaToDomInc)
+import DomanialInsertion.Core (DomanialInsertion, applyInsertion)
+import PageElements.Structure (PageElement, SomePageElement(..))
+import StableAtlasTransversal
+  (StableAtlasTransversal, stableCoalitionSourceOwner, stableCoalitionTargetOwner)
+
+{-@ observedConstruction :: source:DominionAtlas owner a
+      -> otherSource:DominionAtlas owner a
+      -> target:AtlasWitnessData object ta ts td
+      -> otherTarget:AtlasWitnessData object ta ts td
+      -> insertion:DomanialInsertion
+           <{\element -> coalitionWitnessValid target element
+             && coalitionElementSource element == coalitionWitnessOrigin target}>
+           a (CoalitionData ta ts td)
+      -> otherInsertion:DomanialInsertion
+           <{\element -> coalitionWitnessValid target element
+             && coalitionElementSource element == coalitionWitnessOrigin target}>
+           a (CoalitionData ta ts td)
+      -> backward:(forall cell. PageElement ts cell -> td cell -> Maybe a)
+      -> otherBackward:(forall cell. PageElement ts cell -> td cell -> Maybe a)
+      -> leftInverse:(forall cell. occurrence:{PageElement ts cell |
+           atlasWitnessElementValid target occurrence
+           && SomePageElement occurrence == coalitionWitnessOrigin target}
+           -> value:a -> {backward occurrence
+                (coalitionWitnessDatum target occurrence (applyInsertion insertion value)) == Just value})
+      -> {result:StableAtlasTransversal (DominionAtlasObject owner a) object |
+           stableCoalitionOwnersCompatible result
+           && stableCoalitionSourceOwner result == Just (atlasOwner (dominionAtlas source))
+           && stableCoalitionTargetOwner result == Just (atlasWitnessOwner target)} @-}
+observedConstruction :: DominionAtlas owner a -> DominionAtlas owner a
+  -> AtlasWitnessData object ta ts td -> AtlasWitnessData object ta ts td
+  -> DomanialInsertion a (CoalitionData ta ts td) -> DomanialInsertion a (CoalitionData ta ts td)
+  -> (forall cell. PageElement ts cell -> td cell -> Maybe a)
+  -> (forall cell. PageElement ts cell -> td cell -> Maybe a)
+  -> (forall cell. PageElement ts cell -> a -> ())
+  -> StableAtlasTransversal (DominionAtlasObject owner a) object
+observedConstruction source _ target _ insertion _ backward _ leftInverse =
+  coaToDomInc source target insertion backward leftInverse
+"""
+
+DOMANIAL_INDEXED_CONSTRUCTION_PUBLIC_GUARDS = {
+    'Domanial indexed construction requires a valid forward range': public_observation_guard(
+        DOMANIAL_INDEXED_CONSTRUCTION_PUBLIC_SOURCE, 'observedConstruction',
+        'coalitionWitnessValid target element', 'True'),
+    'Domanial indexed construction requires the canonical forward origin': public_observation_guard(
+        DOMANIAL_INDEXED_CONSTRUCTION_PUBLIC_SOURCE, 'observedConstruction',
+        'coalitionElementSource element == coalitionWitnessOrigin target', 'True'),
+    'Domanial indexed construction requires the component inverse equation': public_observation_guard(
+        DOMANIAL_INDEXED_CONSTRUCTION_PUBLIC_SOURCE, 'observedConstruction',
+        'backward occurrence\n                (coalitionWitnessDatum target occurrence (applyInsertion insertion value)) == Just value', 'True'),
+    'Domanial indexed construction requires the actual forward image': public_observation_guard(
+        DOMANIAL_INDEXED_CONSTRUCTION_PUBLIC_SOURCE, 'observedConstruction',
+        '(applyInsertion insertion value)', '(applyInsertion otherInsertion value)'),
+    'Domanial indexed construction requires the supplied backward callback': public_observation_guard(
+        DOMANIAL_INDEXED_CONSTRUCTION_PUBLIC_SOURCE, 'observedConstruction',
+        '{backward occurrence', '{otherBackward occurrence'),
+    'Domanial indexed construction retains the original source owner': public_observation_guard(
+        DOMANIAL_INDEXED_CONSTRUCTION_PUBLIC_SOURCE, 'observedConstruction',
+        '== Just (atlasOwner (dominionAtlas source))', '== Just (atlasOwner (dominionAtlas otherSource))'),
+    'Domanial indexed construction retains the original target owner': public_observation_guard(
+        DOMANIAL_INDEXED_CONSTRUCTION_PUBLIC_SOURCE, 'observedConstruction',
+        '== Just (atlasWitnessOwner target)', '== Just (atlasWitnessOwner otherTarget)'),
+    'Domanial indexed construction returns compatible owners': public_observation_guard(
+        DOMANIAL_INDEXED_CONSTRUCTION_PUBLIC_SOURCE, 'observedConstruction',
+        'stableCoalitionOwnersCompatible result', 'not (stableCoalitionOwnersCompatible result)'),
+}
+
 DOMANIAL_RAW_INVERSE_PUBLIC_SOURCE = r"""
 {-# LANGUAGE CPP #-}
 #include "LiquidPlugin.h"
@@ -23891,6 +23972,7 @@ def run(pattern=None, interface_dir=None, batch_size=8, dry_run=False, build_dir
         check_group(MATERIALIZED_APPLICATION_PUBLIC_SOURCE, MATERIALIZED_APPLICATION_PUBLIC_GUARDS)
         check_group(COALITION_IMAGE_OWNERS_PUBLIC_SOURCE, COALITION_IMAGE_OWNERS_PUBLIC_GUARDS)
         check_group(MAPPED_COALITION_IMAGE_PUBLIC_SOURCE, MAPPED_COALITION_IMAGE_PUBLIC_GUARDS)
+        check_group(DOMANIAL_INDEXED_CONSTRUCTION_PUBLIC_SOURCE, DOMANIAL_INDEXED_CONSTRUCTION_PUBLIC_GUARDS)
         check_group(DOMANIAL_RAW_INVERSE_PUBLIC_SOURCE, DOMANIAL_RAW_INVERSE_PUBLIC_GUARDS)
         check_group(DOMANIAL_COALITION_FORWARD_PUBLIC_SOURCE, DOMANIAL_COALITION_FORWARD_PUBLIC_GUARDS)
         check_group(COALITION_TRANSPORT_PUBLIC_SOURCE, COALITION_TRANSPORT_PUBLIC_GUARDS)
