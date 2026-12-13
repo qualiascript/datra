@@ -4492,6 +4492,24 @@ testDomanialInclusion =
   assert "the inclusion hom maps retain the original successful off-image coalition lookup"
     (preimage retainedCoalitionInverse seven == Just 42)
 
+  -- Raw inverse lookup also retains inputs outside the canonical carrier.
+  -- Deliberately pair the datum for seven with the witness for eight: the
+  -- Haskell constructor accepts this raw call, but its refinement excludes it.
+  withCoalitionElement seven $ \origin datum ->
+    case unrank (atlasDataAt included origin) 8 of
+      Nothing -> fail "Domanial Inclusion failed to construct the raw inverse regression"
+      Just differentDatum -> do
+        let differentWitness = atlasMapCoversDatum (dominionAtlasMap naturals) origin differentDatum
+            rawSeven = CoalitionElement.coalitionElement included origin datum differentWitness
+        assert "the raw coalition regression distinguishes the cached rank from its datum"
+          (coalitionElementRank rawSeven == 8
+            && not (CoalitionElement.coalitionElementValid included rawSeven)
+            && preimage intoCoalition rawSeven == Just 7)
+        assert "the inclusion hom maps retain failed raw coalition lookups"
+          (isNothing (preimage rejectedCoalitionInverse rawSeven))
+        assert "the inclusion hom maps retain successful raw off-image coalition lookups"
+          (preimage retainedCoalitionInverse rawSeven == Just 42)
+
   withPageElement (atlasOriginCell included) $ \origin ->
     case unrank (atlasDataAt included origin) 4 of
       Nothing -> fail "Domanial Inclusion failed to decode a source datum"

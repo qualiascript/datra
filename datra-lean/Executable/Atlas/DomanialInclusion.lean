@@ -939,6 +939,27 @@ theorem dominionCoalitionElement_reconstruct {A : Type} (owner : DominionAtlas A
   apply (coalitionValue_eq_iff owner _ _).mp
   exact dominionCoalitionElement_value owner _
 
+/-- The native inverse accepts every raw target of the original insertion.
+Each successful lookup reconstructs the complete canonical source coalition. -/
+-- ALIGN: DOMINC-RAW-COALITION-INVERSE.
+def coalitionInsertionPreimage {A Target : Type} (owner : DominionAtlas A)
+    (insertion : DomanialInsertion A Target) (target : Target) :
+    Option owner.atlas.CertifiedCoalitionElement :=
+  (insertion.preimage target).map (dominionCoalitionElement owner)
+
+theorem coalitionInsertionPreimage_retains {A Target : Type} (owner : DominionAtlas A)
+    (insertion : DomanialInsertion A Target) (target : Target) :
+    coalitionInsertionPreimage owner insertion target =
+      (insertion.preimage target).map (dominionCoalitionElement owner) := rfl
+
+-- ALIGN: DOMINC-RAW-COALITION-LEFT-INVERSE.
+theorem coalitionInsertionLeftInverse {A Target : Type} (owner : DominionAtlas A)
+    (insertion : DomanialInsertion A Target) (source : owner.atlas.CertifiedCoalitionElement)
+    (image : Target) (image_eq : image = insertion.map (coalitionValue owner source.val)) :
+    coalitionInsertionPreimage owner insertion image = some source := by
+  rw [coalitionInsertionPreimage, image_eq, insertion.leftInverse]
+  exact congrArg some (dominionCoalitionElement_reconstruct owner source)
+
 /-- The allocated Dominion's coalition equivalence retains the executable
 constructor and value projection over the canonical carrier. -/
 -- ALIGN: DOMINC-COALITION-EQUIVALENCE.

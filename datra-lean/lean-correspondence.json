@@ -10640,6 +10640,20 @@
       "haskell_declaration": "coalitionForwardImage",
       "lean_namespace": "Datra.Executable.DomanialInclusion",
       "lean_declaration": "coalitionForwardImage"
+    },
+    {
+      "id": "DOMINC-RAW-COALITION-INVERSE",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/Coalitions/DomanialInclusion/Coalition.hs",
+      "haskell_declaration": "coalitionInsertionPreimage",
+      "lean_namespace": "Datra.Executable.DomanialInclusion",
+      "lean_declaration": "coalitionInsertionPreimage"
+    },
+    {
+      "id": "DOMINC-RAW-COALITION-LEFT-INVERSE",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/Coalitions/DomanialInclusion/Coalition.hs",
+      "haskell_declaration": "coalitionInsertionLeftInverse",
+      "lean_namespace": "Datra.Executable.DomanialInclusion",
+      "lean_declaration": "coalitionInsertionLeftInverse"
     }
   ],
   "modules": [
@@ -12564,7 +12578,8 @@
         "dominionViewFrom",
         "coalitionValuePreimage",
         "coalitionElementPreimage",
-        "coalitionOriginForward"
+        "coalitionOriginForward",
+        "coalitionInsertionPreimage"
       ],
       "refinements": [
         "onePageCoverage",
@@ -12584,7 +12599,9 @@
         "coaDomIncIso",
         "coaDomIncIsoLeftInverse",
         "coaDomIncIsoRightInverse",
-        "coalitionOriginForward"
+        "coalitionOriginForward",
+        "coalitionInsertionPreimage",
+        "coalitionInsertionLeftInverse"
       ],
       "lean_target": "Datra.Executable.DomanialInclusion",
       "coverage": "partial",
@@ -13912,6 +13929,8 @@
       "refinement_aliases": [],
       "embeddings": [],
       "refinements": [
+        "coalitionWitnessPredicate",
+        "coalitionWitnessValidityAt",
         "coalitionWitnessValidAt",
         "coalitionWitnessOriginAt",
         "coalitionWitnessDatum",

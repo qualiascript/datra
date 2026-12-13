@@ -18,7 +18,7 @@ module DomanialInclusion.Coalition
   , dominionCoalitionElement, coalitionValue, coalitionValuePreimage, dominionCoalitionUnit
   , dominionCoalitionReconstruct, dominionCoalitionCounit
   , coaDomIncIso, coaDomIncIsoLeftInverse, coaDomIncIsoRightInverse
-  , coalitionOriginForward ) where
+  , coalitionOriginForward, coalitionInsertionPreimage, coalitionInsertionLeftInverse ) where
 
 import Atlas
   ( Atlas, atlasFolio, atlasPageElements, atlasAcceptsDatum
@@ -286,3 +286,35 @@ coalitionOriginForward _ origin insertion value =
   somePageElementTransportedReflexive (SomePageElement origin) `seq`
   applyInsertionRange insertion value
 
+-- | Retain every lookup of the supplied raw inverse and reconstruct its source
+-- in the original Dominion Atlas, including successful off-image lookups.
+-- ALIGN: DOMINC-RAW-COALITION-INVERSE.
+{-@ reflect coalitionInsertionPreimage @-}
+{-@ coalitionInsertionPreimage :: source:DominionAtlas owner a
+      -> insertion:DomanialInsertion a (CoalitionData ta ts td)
+      -> target:CoalitionData ta ts td
+      -> Maybe ({element:CoalitionData owner (DominionPaginationScope a) (DominionCellData a) |
+           DominionCoalitionValid source element}) @-}
+coalitionInsertionPreimage :: DominionAtlas owner a
+  -> DomanialInsertion a (CoalitionData ta ts td)
+  -> CoalitionData ta ts td
+  -> Maybe (CoalitionData owner (DominionPaginationScope a) (DominionCellData a))
+coalitionInsertionPreimage source insertion target = case preimage insertion target of
+  Nothing -> Nothing
+  Just value -> Just (dominionCoalitionElement source value)
+
+-- ALIGN: DOMINC-RAW-COALITION-LEFT-INVERSE.
+{-@ coalitionInsertionLeftInverse :: source:DominionAtlas owner a
+      -> insertion:DomanialInsertion a (CoalitionData ta ts td)
+      -> element:{CoalitionData owner (DominionPaginationScope a) (DominionCellData a) |
+           DominionCoalitionValid source element}
+      -> image:{CoalitionData ta ts td | image == applyInsertion insertion (coalitionValue element)}
+      -> {coalitionInsertionPreimage source insertion image == Just element} @-}
+coalitionInsertionLeftInverse :: DominionAtlas owner a
+  -> DomanialInsertion a (CoalitionData ta ts td)
+  -> CoalitionData owner (DominionPaginationScope a) (DominionCellData a)
+  -> CoalitionData ta ts td -> ()
+coalitionInsertionLeftInverse source insertion element image =
+  insertionLeftInverse insertion (coalitionValue element) `seq`
+  dominionCoalitionReconstruct source element `seq`
+  coalitionInsertionPreimage source insertion image `seq` ()

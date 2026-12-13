@@ -39,7 +39,7 @@ import DomanialInclusion.Coalition
   , dominionCoalitionElement, coalitionValue, dominionCoalitionUnit
   , dominionCoalitionReconstruct, dominionCoalitionCounit
   , coaDomIncIso, coaDomIncIsoLeftInverse, coaDomIncIsoRightInverse
-  , coalitionOriginForward )
+  , coalitionOriginForward, coalitionInsertionPreimage, coalitionInsertionLeftInverse )
 import DomanialInclusion.Coverage (coalitionCoveredCoverage)
 import DomanialInclusion.Presentation (DominionAtlas, DominionAtlasObject, dominionAtlas)
 import DomanialInclusion.Action
@@ -159,14 +159,12 @@ coalitionToDominionTransversal sourceDominion targetAtlas targetOwned insertion 
     in stableAtlasTransversal
         sourceAtlas targetAtlas transversal
         (constantOriginPreserved targetAtlas targetOwned action transversal)
-        (\target -> case preimage insertion target of
-          Nothing -> Nothing
-          Just value -> Just (dominionCoalitionElement sourceDominion value))
+        (coalitionInsertionPreimage sourceDominion insertion)
         (\element ->
           coalitionForwardImage sourceDominion targetAtlas targetOrigin forward action
             (constantComponentImage (originObjectMap @targetObject) sourceDominion targetAtlas targetOrigin
               forward backward componentLeftInverse)
             transversal element `seq`
           forward (coalitionValue element) `seq`
-          insertionLeftInverse insertion (coalitionValue element) `seq`
-            coaDomIncIsoLeftInverse sourceDominion element)
+          coalitionInsertionLeftInverse sourceDominion insertion element
+            (forward (coalitionValue element)))

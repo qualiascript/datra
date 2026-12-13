@@ -5,10 +5,11 @@
 {-@ LIQUID "--ple" @-}
 {-@ LIQUID "--higherorder" @-}
 {-@ LIQUID "--fast" @-}
+{-@ LIQUID "--etabeta" @-}
 
 -- | Observe canonical coalitions at the actual owner retained by a witness.
 module Coalition.Element.Witness
-  ( coalitionWitnessValid, coalitionWitnessValidAt
+  ( coalitionWitnessValid, coalitionWitnessValidityAt, coalitionWitnessValidAt
   , coalitionWitnessOrigin, coalitionWitnessOriginAt
   , coalitionWitnessDatum, coalitionWitnessDatumAt ) where
 
@@ -34,6 +35,26 @@ validityAt element owner = coalitionElementValid owner element
 {-@ reflect coalitionWitnessValid @-}
 coalitionWitnessValid :: AtlasWitnessData object a s d -> CoalitionData a s d -> Bool
 coalitionWitnessValid witness element = projectAtlasWitness (validityAt element) witness
+
+{-@ coalitionWitnessPredicate :: witness:AtlasWitnessData object a s d
+      -> owner:{Atlas a s d o f | atlasOwner owner == atlasWitnessOwner witness}
+      -> {domain:(CoalitionData a s d -> Bool) |
+           domain == coalitionWitnessValid witness
+           && domain == coalitionElementValid owner} @-}
+coalitionWitnessPredicate :: AtlasWitnessData object a s d -> Atlas a s d o f
+  -> CoalitionData a s d -> Bool
+coalitionWitnessPredicate witness owner element =
+  coalitionWitnessValidAt witness owner element `seq`
+  coalitionWitnessValid witness element
+
+-- | Owner elimination retains the whole validity predicate, including the
+-- forward-range refinement of an insertion that is passed to that owner.
+{-@ coalitionWitnessValidityAt :: witness:AtlasWitnessData object a s d
+      -> owner:{Atlas a s d o f | atlasOwner owner == atlasWitnessOwner witness}
+      -> {coalitionWitnessValid witness == coalitionElementValid owner} @-}
+coalitionWitnessValidityAt :: AtlasWitnessData object a s d -> Atlas a s d o f -> ()
+coalitionWitnessValidityAt witness owner =
+  coalitionWitnessPredicate witness owner `seq` ()
 
 {-@ coalitionWitnessValidAt :: witness:AtlasWitnessData object a s d
       -> owner:{Atlas a s d o f | atlasOwner owner == atlasWitnessOwner witness}

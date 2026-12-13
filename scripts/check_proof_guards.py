@@ -7454,6 +7454,77 @@ INDEXED_MATERIALIZATION_PUBLIC_GUARDS = {
         'materializeAtlasObjectHom witness hom == atlasMorphism action', 'materializeAtlasObjectHom witness hom /= atlasMorphism action'),
 }
 
+DOMANIAL_RAW_INVERSE_PUBLIC_SOURCE = r"""
+{-# LANGUAGE CPP #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--ple" @-}
+{-@ LIQUID "--higherorder" @-}
+module DomanialRawInversePublicGuard where
+import Coalition.Element.Data (CoalitionData)
+import DomanialInsertion.Core (DomanialInsertion, applyInsertion, preimage)
+import DomanialInclusion.Coalition
+  (coalitionValue, dominionCoalitionElement, coalitionInsertionPreimage, coalitionInsertionLeftInverse)
+import DomanialInclusion.Data (DominionCellData)
+import DomanialInclusion.Presentation (DominionAtlas, DominionPaginationScope)
+
+{-@ observedFailure :: owner:DominionAtlas scope a
+      -> insertion:DomanialInsertion a (CoalitionData ta ts td)
+      -> target:{CoalitionData ta ts td | preimage insertion target == Nothing}
+      -> {coalitionInsertionPreimage owner insertion target == Nothing} @-}
+observedFailure :: DominionAtlas scope a -> DomanialInsertion a (CoalitionData ta ts td)
+  -> CoalitionData ta ts td -> ()
+observedFailure owner insertion target = coalitionInsertionPreimage owner insertion target `seq` ()
+
+{-@ observedSuccess :: owner:DominionAtlas scope a -> otherOwner:DominionAtlas scope a
+      -> insertion:DomanialInsertion a (CoalitionData ta ts td)
+      -> value:a -> target:{CoalitionData ta ts td | preimage insertion target == Just value}
+      -> {coalitionInsertionPreimage owner insertion target == Just (dominionCoalitionElement owner value)} @-}
+observedSuccess :: DominionAtlas scope a -> DominionAtlas scope a
+  -> DomanialInsertion a (CoalitionData ta ts td) -> a -> CoalitionData ta ts td -> ()
+observedSuccess owner _ insertion _ target = coalitionInsertionPreimage owner insertion target `seq` ()
+
+{-@ observedRoundTrip :: owner:DominionAtlas scope a
+      -> insertion:DomanialInsertion a (CoalitionData ta ts td)
+      -> element:{CoalitionData scope (DominionPaginationScope a) (DominionCellData a) |
+           DominionCoalitionValid owner element}
+      -> image:{CoalitionData ta ts td | image == applyInsertion insertion (coalitionValue element)}
+      -> {coalitionInsertionPreimage owner insertion image == Just element} @-}
+observedRoundTrip :: DominionAtlas scope a -> DomanialInsertion a (CoalitionData ta ts td)
+  -> CoalitionData scope (DominionPaginationScope a) (DominionCellData a)
+  -> CoalitionData ta ts td -> ()
+observedRoundTrip = coalitionInsertionLeftInverse
+"""
+
+DOMANIAL_RAW_INVERSE_PUBLIC_GUARDS = {
+    'Domanial raw inverse requires the original failed lookup': public_observation_guard(
+        DOMANIAL_RAW_INVERSE_PUBLIC_SOURCE, 'observedFailure',
+        'preimage insertion target == Nothing', 'True'),
+    'Domanial raw inverse preserves failure': public_observation_guard(
+        DOMANIAL_RAW_INVERSE_PUBLIC_SOURCE, 'observedFailure',
+        'coalitionInsertionPreimage owner insertion target == Nothing',
+        'coalitionInsertionPreimage owner insertion target /= Nothing'),
+    'Domanial raw inverse requires the original successful lookup': public_observation_guard(
+        DOMANIAL_RAW_INVERSE_PUBLIC_SOURCE, 'observedSuccess',
+        'preimage insertion target == Just value', 'True'),
+    'Domanial raw inverse retains the complete reconstructed source': public_observation_guard(
+        DOMANIAL_RAW_INVERSE_PUBLIC_SOURCE, 'observedSuccess',
+        '== Just (dominionCoalitionElement owner value)', '/= Just (dominionCoalitionElement owner value)'),
+    'Domanial raw inverse retains the original source owner': public_observation_guard(
+        DOMANIAL_RAW_INVERSE_PUBLIC_SOURCE, 'observedSuccess',
+        '== Just (dominionCoalitionElement owner value)', '== Just (dominionCoalitionElement otherOwner value)'),
+    'Domanial raw inverse round trip requires the canonical source': public_observation_guard(
+        DOMANIAL_RAW_INVERSE_PUBLIC_SOURCE, 'observedRoundTrip',
+        'DominionCoalitionValid owner element', 'True'),
+    'Domanial raw inverse round trip requires the actual forward image': public_observation_guard(
+        DOMANIAL_RAW_INVERSE_PUBLIC_SOURCE, 'observedRoundTrip',
+        'image == applyInsertion insertion (coalitionValue element)', 'True'),
+    'Domanial raw inverse round trip recovers the complete source': public_observation_guard(
+        DOMANIAL_RAW_INVERSE_PUBLIC_SOURCE, 'observedRoundTrip',
+        'coalitionInsertionPreimage owner insertion image == Just element',
+        'coalitionInsertionPreimage owner insertion image /= Just element'),
+}
+
 DOMANIAL_COALITION_FORWARD_PUBLIC_SOURCE = r"""
 {-# LANGUAGE CPP #-}
 {-# LANGUAGE RankNTypes #-}
@@ -7463,6 +7534,7 @@ DOMANIAL_COALITION_FORWARD_PUBLIC_SOURCE = r"""
 {-@ LIQUID "--reflection" @-}
 {-@ LIQUID "--ple" @-}
 {-@ LIQUID "--higherorder" @-}
+{-@ LIQUID "--fast" @-}
 module DomanialCoalitionForwardPublicGuard where
 import Atlas
   ( Atlas, AtlasObject, AtlasMorphismAction, atlasOwner, atlasWitness, atlasPageElements
@@ -13885,6 +13957,12 @@ import Coalition.Element.Witness
 import PageElements (originPageElement)
 import PageElements.Structure (PageElement, SomePageElement(..))
 
+{-@ observedValidityFunction :: witness:AtlasWitnessData object a s d
+      -> owner:{Atlas a s d o f | atlasOwner owner == atlasWitnessOwner witness}
+      -> {coalitionWitnessValid witness == coalitionElementValid owner} @-}
+observedValidityFunction :: AtlasWitnessData object a s d -> Atlas a s d o f -> ()
+observedValidityFunction = coalitionWitnessValidityAt
+
 {-@ observedValidity :: witness:AtlasWitnessData object a s d
       -> owner:{Atlas a s d o f | atlasOwner owner == atlasWitnessOwner witness}
       -> element:CoalitionData a s d
@@ -13914,6 +13992,13 @@ observedDatum witness equality owner source element =
 """
 
 COALITION_WITNESS_PUBLIC_GUARDS = {
+    'coalition witness predicate requires the retained owner': public_observation_guard(
+        COALITION_WITNESS_PUBLIC_SOURCE, 'observedValidityFunction',
+        'atlasOwner owner == atlasWitnessOwner witness', 'True'),
+    'coalition witness predicate retains the complete function': public_observation_guard(
+        COALITION_WITNESS_PUBLIC_SOURCE, 'observedValidityFunction',
+        'coalitionWitnessValid witness == coalitionElementValid owner',
+        'coalitionWitnessValid witness /= coalitionElementValid owner'),
     'coalition witness validity requires the retained owner': public_observation_guard(
         COALITION_WITNESS_PUBLIC_SOURCE, 'observedValidity',
         'atlasOwner owner == atlasWitnessOwner witness', 'True'),
@@ -23806,6 +23891,7 @@ def run(pattern=None, interface_dir=None, batch_size=8, dry_run=False, build_dir
         check_group(MATERIALIZED_APPLICATION_PUBLIC_SOURCE, MATERIALIZED_APPLICATION_PUBLIC_GUARDS)
         check_group(COALITION_IMAGE_OWNERS_PUBLIC_SOURCE, COALITION_IMAGE_OWNERS_PUBLIC_GUARDS)
         check_group(MAPPED_COALITION_IMAGE_PUBLIC_SOURCE, MAPPED_COALITION_IMAGE_PUBLIC_GUARDS)
+        check_group(DOMANIAL_RAW_INVERSE_PUBLIC_SOURCE, DOMANIAL_RAW_INVERSE_PUBLIC_GUARDS)
         check_group(DOMANIAL_COALITION_FORWARD_PUBLIC_SOURCE, DOMANIAL_COALITION_FORWARD_PUBLIC_GUARDS)
         check_group(COALITION_TRANSPORT_PUBLIC_SOURCE, COALITION_TRANSPORT_PUBLIC_GUARDS)
         check_group(TRANSVERSAL_PUBLIC_SOURCE, TRANSVERSAL_PUBLIC_GUARDS)

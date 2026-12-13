@@ -1,0 +1,77 @@
+--- a/src/Language/Haskell/Liquid/UX/CmdLine.hs
++++ b/src/Language/Haskell/Liquid/UX/CmdLine.hs
+@@ -53,7 +53,6 @@
+ import System.Directory
+ import System.Exit
+ import System.Environment
+-import GitHash
+ 
+ import Data.List                             (nub, intercalate)
+ 
+@@ -73,7 +72,6 @@
+ import qualified Language.Haskell.Liquid.UX.ACSS as ACSS
+ 
+ import qualified Liquid.GHC.API as GHC
+-import           Language.Haskell.TH.Syntax.Compat (fromCode, toCode)
+ 
+ import Text.PrettyPrint.HughesPJ             hiding ((<>))
+ 
+@@ -550,22 +548,9 @@
+   , ["\n\nCopyright 2013-19 Regents of the University of California. All Rights Reserved.\n"]
+   ]
+ 
++-- Release archives have no Git identity; the enclosing checkout is unrelated.
+ gitInfo :: String
+-gitInfo  = msg
+-  where
+-    giTry :: Either String GitInfo
+-    giTry  = $$(fromCode (toCode tGitInfoCwdTry))
+-    msg    = case giTry of
+-               Left _   -> " no git information"
+-               Right gi -> gitMsg gi
+-
+-gitMsg :: GitInfo -> String
+-gitMsg gi = concat
+-  [ " [", giBranch gi, "@", giHash gi
+-  , " (", giCommitDate gi, ")"
+-  , "] "
+-  ]
+-
++gitInfo = " no git information"
+ 
+ --------------------------------------------------------------------------------
+ -- | Updating options
+--- a/src/Language/Haskell/Liquid/UX/SimpleVersion.hs
++++ b/src/Language/Haskell/Liquid/UX/SimpleVersion.hs
+@@ -3,29 +3,9 @@
+ module Language.Haskell.Liquid.UX.SimpleVersion (simpleVersion) where
+ 
+ import Data.Version (Version, showVersion)
+-import GitHash (GitInfo, giDirty, giHash, tGitInfoCwdTry)
+ import Language.Haskell.TH (Exp, Q)
+ import qualified Language.Haskell.TH.Syntax as TH.Syntax
+-import qualified Language.Haskell.TH.Syntax.Compat as TH.Syntax.Compat
+ 
+--- | Generate a string like @Version 1.2, Git revision 1234@.
+---
+--- @$(simpleVersion …)@ @::@ 'String'
+--- Taken from <https://hackage.haskell.org/package/optparse-simple-0.1.1.4/docs/Options-Applicative-Simple.html#v:simpleVersion>
+--- so we can drop the dependency on optparse-simple.
++-- | Report the pinned release version independently of the enclosing checkout.
+ simpleVersion :: Version -> Q Exp
+-simpleVersion version =
+-  [|
+-    concat
+-      ( [ "Version ",
+-          $(TH.Syntax.lift $ showVersion version)
+-        ]
+-          ++ case $(TH.Syntax.Compat.unTypeSplice tGitInfoCwdTry) :: Either String GitInfo of
+-            Left _ -> []
+-            Right gi ->
+-              [ ", Git revision ",
+-                giHash gi,
+-                if giDirty gi then " (dirty)" else ""
+-              ]
+-      )
+-    |]
++simpleVersion version = TH.Syntax.lift ("Version " ++ showVersion version)
