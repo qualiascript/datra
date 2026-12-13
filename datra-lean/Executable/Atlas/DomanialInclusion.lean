@@ -499,6 +499,44 @@ theorem constantObject_trace_valid {Source : Sort u} {Y : Atlas} (target : Y.Ele
     Y.pages.traceValid (constantObject target source).val = true :=
   FolioData.ValidElement.traceValid Y.pagination.folio.valid target
 
+/-- The raw transposal image retains the complete normalized constant target. -/
+-- ALIGN: DOMINC-CONSTANT-OBJECT-IMAGE.
+theorem constantObjectImage {X Y : Atlas} (target : Y.Element)
+    (object : PageElement X.pages → PageElement Y.pages)
+    (constant : object = fun source => (constantObject target source).val)
+    (source : Atlas.TransposalElementData X) :
+    (Atlas.mapTransposalMorphismElement object source).source =
+      target.val.normalize (Y.pages.depth - 1) Y.pages.depth := by
+  subst object
+  rfl
+
+/-- The actual native mapper sends the original owning origin to the complete
+target origin, establishing the executable stability predicate. -/
+-- ALIGN: DOMINC-CONSTANT-ORIGIN-PRESERVED.
+theorem constantOriginPreserved {X Y : Atlas} (target : OwnedPageElement Y.pages)
+    (_belongs : target.domain = PageElementDomain.ofFolio Y.pages Y.pagination.folio)
+    (origin : target.source = (FolioData.ValidElement.originElement Y.pages).val)
+    (object : PageElement X.pages → PageElement Y.pages)
+    (constant : object = fun _ => target.source)
+    (transversal : Atlas.Transversal X Y)
+    (actual : ∀ source, Atlas.TransposalElementData.ofElement (transversal.underlying.mapObject source) =
+      Atlas.mapTransposalMorphismElement object (Atlas.TransposalElementData.ofElement source)) :
+    Atlas.stableOriginPreserved transversal = true ∧
+      transversal.underlying.mapObject (Atlas.stableOrigin X) = Atlas.stableOrigin Y := by
+  have same : transversal.underlying.mapObject (Atlas.stableOrigin X) = Atlas.stableOrigin Y := by
+    apply Subtype.ext
+    apply Subtype.ext
+    calc
+      _ = (Atlas.mapTransposalMorphismElement object
+            (Atlas.TransposalElementData.ofElement (Atlas.stableOrigin X))).source :=
+        congrArg Atlas.TransposalElementData.source (actual (Atlas.stableOrigin X))
+      _ = _ := by
+        rw [constant]
+        change Atlas.normalizeElement Y target.source =
+          Atlas.normalizeElement Y (FolioData.ValidElement.originElement Y.pages).val
+        rw [origin]
+  exact ⟨(Atlas.TransposalElement.equal_iff _ _).mpr same, same⟩
+
 /-- Both normalized images are the same occurrence, for every pair of sources. -/
 -- ALIGN: DOMINC-CONSTANT-PAGE-LAW.
 def constantObjectArrow {Source : Sort u} {Y : Atlas} (target : Y.Element) (source destination : Source) :
@@ -708,6 +746,16 @@ theorem coalitionActionComponent_map (source : owner.atlas.Element)
       Atlas.coalitionElementAt (forward (owner.carrierEquiv source datum).value).val (mapObject source.val)
         (originArrow _ ≫ eqToHom (constant source.val).symm) := rfl
 
+-- ALIGN: DOMINC-CONSTANT-COMPONENT-IMAGE.
+theorem constantComponentImage
+    (source : PageElement owner.allocation.atlasDescription.pagination.pages)
+    (datum : owner.AcceptedConstantDatum source) :
+    (⟨mapObject source,
+      (constantComponentInsertion owner target mapObject constant forward originArrow backward leftInverse source).map datum⟩ : X.DataElement) =
+      ⟨target, Atlas.coalitionElementAt (forward datum.val.value).val target (originArrow _)⟩ := by
+  cases constant source
+  rfl
+
 variable
   (pageLaw : ∀ {source destination : owner.atlas.Element}, (source ⟶ destination) →
     ((mapObject source.normalize.val).normalize ⟶ (mapObject destination.normalize.val).normalize))
@@ -759,6 +807,55 @@ theorem coalitionMorphismAction_preimage (source : owner.atlas.Element)
 
 end CoalitionMorphismAssembly
 
+/-- Reuse the forward coalition's chosen witness for the complete action image. -/
+def coalitionActionCoverage {A : Type} (owner : DominionAtlas A) {X : Atlas}
+    (forward : A → X.CertifiedCoalitionElement) (source : owner.atlas.Element)
+    (datum : owner.atlas.cellData source.val.cell) : X.CoverageWitness :=
+  (forward (owner.carrierEquiv source datum).value).coveredElement.val.witness
+
+-- ALIGN: DOMINC-ACTION-IMAGE-COVERAGE.
+theorem coalitionActionCoverage_spec {A : Type} (owner : DominionAtlas A) {X : Atlas}
+    (target : X.Element) (forward : A → X.CertifiedCoalitionElement)
+    (reaches : ∀ value, (forward value).val.source ⟶ target)
+    (action : PrimitiveAtlasMorphism owner.atlas X)
+    (componentImage : ∀ source datum,
+      (⟨action.object source, (action.component source).map datum⟩ : X.DataElement) =
+        ⟨target, Atlas.coalitionElementAt (forward (owner.carrierEquiv source datum).value).val
+          target (reaches _)⟩)
+    (source : owner.atlas.Element) (datum : owner.atlas.cellData source.val.cell) :
+    Atlas.transversalImageWitnessCovers X (Atlas.Morphism.mapData (.primitive action) ⟨source, datum⟩)
+      (coalitionActionCoverage owner forward source datum) = true := by
+  change Atlas.transversalImageWitnessCovers X
+    (Atlas.normalizeTransversalImage X
+      ⟨action.object source.normalize, (action.component source.normalize).map datum⟩) _ = true
+  rw [componentImage]
+  simp only [DominionAtlas.carrierEquiv_normalize]
+  exact (Atlas.coverageWitnessNormalized X target _ _).symm.trans
+    (Atlas.coalitionElementAt_coverage (forward (owner.carrierEquiv source datum).value) target (reaches _))
+
+def coalitionCoveredCoverage {A : Type} (owner : DominionAtlas A) {X : Atlas}
+    (forward : A → X.CertifiedCoalitionElement) (input : owner.atlas.CertifiedCoveredElement) :
+    X.CoverageWitness := coalitionActionCoverage owner forward input.data.1 input.data.2
+
+-- ALIGN: DOMINC-COVERED-IMAGE-COVERAGE.
+theorem coalitionCoveredCoverage_spec {A : Type} (owner : DominionAtlas A) {X : Atlas}
+    (target : X.Element) (forward : A → X.CertifiedCoalitionElement)
+    (reaches : ∀ value, (forward value).val.source ⟶ target)
+    (action : PrimitiveAtlasMorphism owner.atlas X)
+    (componentImage : ∀ source datum,
+      (⟨action.object source, (action.component source).map datum⟩ : X.DataElement) =
+        ⟨target, Atlas.coalitionElementAt (forward (owner.carrierEquiv source datum).value).val
+          target (reaches _)⟩)
+    (ordered : Atlas.OrderedTransposal owner.atlas X)
+    (retains : ordered.underlying.hom = .primitive (.primitive action))
+    (input : owner.atlas.CertifiedCoveredElement) :
+    Atlas.transversalImageCovered ordered input (coalitionCoveredCoverage owner forward input) = true := by
+  unfold Atlas.transversalImageCovered
+  have image := Atlas.primitiveApplicationImageAgrees rfl rfl action ordered retains input
+  change Atlas.transversalImage ordered input = _ at image
+  rw [image]
+  exact coalitionActionCoverage_spec owner target forward reaches action componentImage input.data.1 input.data.2
+
 -- ALIGN: DOMINC-OWNER-COALITION.
 def dominionCoalitionElement {A : Type} (owner : DominionAtlas A) (value : A) :
     owner.atlas.CertifiedCoalitionElement :=
@@ -773,9 +870,14 @@ theorem dominionCoalitionElement_source {A : Type} (owner : DominionAtlas A) (va
       FolioData.ValidElement.originElement owner.atlas.pages := rfl
 
 def coalitionValue {A : Type} (owner : DominionAtlas A)
-    (element : owner.atlas.CertifiedCoalitionElement) : A :=
-  let viewed := Atlas.viewCoalitionElement element.val
+    (element : owner.atlas.CoalitionElement) : A :=
+  let viewed := Atlas.viewCoalitionElement element
   (owner.carrierEquiv viewed.1 viewed.2).value
+
+-- ALIGN: DOMINC-COALITION-VALUE-PREIMAGE.
+def coalitionValuePreimage {A : Type} (owner : DominionAtlas A)
+    (element : owner.atlas.CoalitionElement) : Option A :=
+  some (coalitionValue owner element)
 
 -- ALIGN: DOMINC-COALITION-VALUE-ROUNDTRIP.
 theorem dominionCoalitionElement_value {A : Type} (owner : DominionAtlas A) (value : A) :
@@ -815,22 +917,30 @@ theorem dominionCoalitionElement_reconstruct {A : Type} (owner : DominionAtlas A
 constructor and value projection over the canonical carrier. -/
 -- ALIGN: DOMINC-COALITION-EQUIVALENCE.
 def allocatedCoalitionEquiv {A : Type} (owner : DominionAtlas A) : owner.atlas.Coalition ≃ A where
-  toFun := coalitionValue owner
+  toFun element := coalitionValue owner element.val
   invFun := dominionCoalitionElement owner
   left_inv := dominionCoalitionElement_reconstruct owner
   right_inv := dominionCoalitionElement_value owner
 
 -- ALIGN: DOMINC-CHECKED-COALITION-UNIT.
 def dominionCoalitionUnit {A : Type} (owner : DominionAtlas A) :
-    DomanialInsertion A owner.atlas.CertifiedCoalitionElement where
-  map := dominionCoalitionElement owner
-  preimage element := some (coalitionValue owner element)
+    DomanialInsertion A owner.atlas.CoalitionElement where
+  map value := (dominionCoalitionElement owner value).val
+  preimage := coalitionValuePreimage owner
   leftInverse value := congrArg some (dominionCoalitionElement_value owner value)
+
+theorem dominionCoalitionUnit_range {A : Type} (owner : DominionAtlas A) :
+    DomanialInsertion.HasRange (dominionCoalitionUnit owner) Atlas.CoalitionElement.Valid :=
+  fun value => (dominionCoalitionElement owner value).property
+
+theorem dominionCoalitionUnit_preimage {A : Type} (owner : DominionAtlas A)
+    (element : owner.atlas.CoalitionElement) :
+    (dominionCoalitionUnit owner).preimage element = some (coalitionValue owner element) := rfl
 
 -- ALIGN: DOMINC-CHECKED-COALITION-COUNIT.
 def dominionCoalitionCounit {A : Type} (owner : DominionAtlas A) :
     DomanialInsertion owner.atlas.CertifiedCoalitionElement A where
-  map := coalitionValue owner
+  map element := coalitionValue owner element.val
   preimage value := some (dominionCoalitionElement owner value)
   leftInverse element := congrArg some (dominionCoalitionElement_reconstruct owner element)
 
@@ -934,7 +1044,7 @@ def coalitionTransposal {A : Type} (D : Dominion A) (X : Atlas)
     Atlas.Transposal (dominionAtlas D) X :=
   Atlas.transposal (coalitionHom D X forward backward leftInverse)
     (fun target =>
-      (constantOwnedObjectPreimage (Atlas.OwnedTransposalElement.ofElement (Atlas.stableOrigin (dominionAtlas D)))
+      (constantOwnedObjectPreimage (singletonOriginElement (dominionAtlas D) rfl)
         (rawObject (Atlas.stableOrigin X)) (rawObject target)).map Atlas.OwnedTransposalElement.toElement)
     (by
       intro source
@@ -955,7 +1065,7 @@ theorem coalitionTransposal_raw_preimage {A : Type} (D : Dominion A) (X : Atlas)
   change ((constantOwnedObjectPreimage _ _ _).map Atlas.OwnedTransposalElement.toElement).map rawObject = _
   rw [Option.map_map]
   exact constantOwnedObjectPreimage_raw
-    (Atlas.OwnedTransposalElement.ofElement (Atlas.stableOrigin (dominionAtlas D))) _ _
+    (singletonOriginElement (dominionAtlas D) rfl) _ _
 
 def coalitionOrdered {A : Type} (D : Dominion A) (X : Atlas)
     (forward : A → X.CertifiedCoalitionElement)

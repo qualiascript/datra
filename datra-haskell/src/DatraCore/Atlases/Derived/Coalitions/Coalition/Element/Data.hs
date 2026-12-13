@@ -20,7 +20,7 @@ module Coalition.Element.Data
   , coalitionViewSource
   , coalitionElementViewSource
   , coalitionElement
-  , coalitionUnitInsertion, coalitionCounitInsertion
+  , coalitionUnitInsertion, coalitionCounitInsertion, coalitionInsertionDomain
   , coalitionElementEliminate
   , coalitionElementWitnessIndependent
   , coalitionElementExtensionality
@@ -37,6 +37,7 @@ module Coalition.Element.Data
   , coalitionElementAtNormalized
   , coalitionElementCoverageAt
   , coalitionCoveredElement
+  , coalitionTransversalImage
   , coalitionFromCovered
   , coalitionFromCoveredRoundTrip
   , coalition
@@ -66,10 +67,13 @@ import AtlasCoveredPageElement
   , CoveredPageElement, atlasCoveredByWitness, coveredPageElementValid
   , coveredPageElementSource, withAtlasCoveredPageElementOf, atlasCoveredPageElementWitness
   , coverageRankCanonicalSameOrigin, coverageRankCanonicalUnique )
+import AtlasTransversal.Image.Payload (TransversalImage (..), coveredTransversalImage)
 import Charter.Data
   ( ChartedDatum, chartCellData, chartedCellDataValue, chartedDatumValid, chartedCellCoverage
   , chartedCellDataEqual, chartedCellDataRank, chartedUnrank, chartedRankRoundTrip )
 import Dominion (Dominion, dominion, rank, unrank)
+import Coalition.Element.Insertion
+  ( coalitionCounitInsertion, coalitionUnitInsertion, coalitionInsertionDomain )
 import DomanialInsertion.Core (DomanialInsertion (..))
 import Numeric.Natural (Natural)
 import PageElements (PageElement, originPageElement, somePageElementTraceValid
@@ -99,6 +103,14 @@ coalitionElementValid owner (Internal.CoalitionElement source datum originRank) 
       coalitionElementValid A E
       && coalitionElementSource E == originPageElement (atlasPageElements A) @-}
 
+-- | Observe the original occurrence and dependent datum as one complete image.
+-- ALIGN: COALITION-COMPLETE-IMAGE.
+{-@ reflect coalitionTransversalImage @-}
+coalitionTransversalImage :: CoalitionData a s d -> TransversalImage s d
+coalitionTransversalImage element =
+  case viewCoalitionElement element of
+    CoalitionView source datum -> TransversalImage source datum
+
 -- | Recover the exact covered source through Charter's checked witness interface.
 -- ALIGN: COALITION-COVERED-CARRIER.
 {-@ opaque-reflect coalitionCoveredElement @-}
@@ -106,6 +118,7 @@ coalitionElementValid owner (Internal.CoalitionElement source datum originRank) 
       -> element:{CoalitionData a s d | CoalitionValid owner element}
       -> {covered:CoveredPageElement a s d | coveredPageElementValid owner covered
            && coveredPageElementSource covered == coalitionElementSource element
+           && coveredTransversalImage covered == coalitionTransversalImage element
            && coverageWitnessOriginRank (atlasCoveredPageElementWitness covered) == coalitionElementRank element} @-}
 coalitionCoveredElement :: Atlas a s d o f -> CoalitionData a s d -> CoveredPageElement a s d
 coalitionCoveredElement owner (Internal.CoalitionElement source datum _) =
@@ -480,34 +493,6 @@ coalition owner =
   coalitionDominionOn (coalitionElementValid owner) coalitionElementSource
     (originPageElement (atlasPageElements owner)) coalitionElementCode
     (coalitionUnrank owner) (coalitionRankRoundTrip owner)
-
--- | These constructor specializations retain the coalition's membership and
--- exact origin while leaving the ordinary value carrier unrestricted.
--- ALIGN: COALITION-COUNIT-INSERTION.
-{-@ coalitionCounitInsertion :: accepts:(element -> Bool)
-      -> source:(element -> SomePageElement scope) -> origin:SomePageElement scope
-      -> forward:({x:element | accepts x && source x == origin} -> value)
-      -> backward:(value -> Maybe ({x:element | accepts x && source x == origin}))
-      -> (x:{element | accepts x && source x == origin} -> {backward (forward x) == Just x})
-      -> {insertion:DomanialInsertion ({x:element | accepts x && source x == origin}) value |
-           applyInsertion insertion == forward && preimage insertion == backward} @-}
-coalitionCounitInsertion :: (element -> Bool) -> (element -> SomePageElement scope)
-  -> SomePageElement scope -> (element -> value) -> (value -> Maybe element) -> (element -> ())
-  -> DomanialInsertion element value
-coalitionCounitInsertion _ _ _ forward backward leftInverse = DomanialInsertion forward backward leftInverse
-
--- ALIGN: COALITION-UNIT-INSERTION.
-{-@ coalitionUnitInsertion :: accepts:(element -> Bool)
-      -> source:(element -> SomePageElement scope) -> origin:SomePageElement scope
-      -> forward:(value -> {x:element | accepts x && source x == origin})
-      -> backward:({x:element | accepts x && source x == origin} -> Maybe value)
-      -> (x:value -> {backward (forward x) == Just x})
-      -> {insertion:DomanialInsertion value ({x:element | accepts x && source x == origin}) |
-           applyInsertion insertion == forward && preimage insertion == backward} @-}
-coalitionUnitInsertion :: (element -> Bool) -> (element -> SomePageElement scope)
-  -> SomePageElement scope -> (value -> element) -> (element -> Maybe value) -> (value -> ())
-  -> DomanialInsertion value element
-coalitionUnitInsertion _ _ _ forward backward leftInverse = DomanialInsertion forward backward leftInverse
 
 -- | Complete-owner equality transfers the full canonical coalition domain.
 -- ALIGN: COALITION-OWNER-DOMAIN-AGREEMENT.

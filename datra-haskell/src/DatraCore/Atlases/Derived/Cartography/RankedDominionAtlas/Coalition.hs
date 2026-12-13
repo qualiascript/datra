@@ -104,10 +104,10 @@ rankedCoalitionRoundTrip owner insertion value =
 {-@ ple rankedCoalitionInsertion @-}
 {-@ rankedCoalitionInsertion :: owner:RankedDominionAtlas ownerScope value
       -> insertion:DomanialInsertion source value
-      -> {result:DomanialInsertion source
-           ({element:CoalitionData ownerScope (RankedDominionPaginationScope value) (RankedDominionCellData value) |
-             coalitionElementValid (rankedDominionAtlas owner) element
-             && coalitionElementSource element == originPageElement (atlasPageElements (rankedDominionAtlas owner))}) |
+      -> {result:DomanialInsertion
+           <{\element -> coalitionElementValid (rankedDominionAtlas owner) element
+             && coalitionElementSource element == originPageElement (atlasPageElements (rankedDominionAtlas owner))}>
+           source (CoalitionData ownerScope (RankedDominionPaginationScope value) (RankedDominionCellData value)) |
            applyInsertion result == rankedCoalitionForward owner insertion
            && preimage result == rankedCoalitionBackward owner insertion} @-}
 rankedCoalitionInsertion :: RankedDominionAtlas ownerScope value -> DomanialInsertion source value

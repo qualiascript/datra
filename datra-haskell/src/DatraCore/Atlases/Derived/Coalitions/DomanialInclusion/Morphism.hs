@@ -7,7 +7,7 @@
 {-@ LIQUID "--higherorder" @-}
 
 -- | Assemble the inclusion morphism with its actual dependent components.
-module DomanialInclusion.Morphism (coalitionMorphismAction) where
+module DomanialInclusion.Morphism (coalitionMorphismAction, constantComponentValue) where
 
 import Atlas
   ( Atlas, AtlasMorphismAction, AtlasObjectMap, AtlasMappedObject, atlasMorphismAction

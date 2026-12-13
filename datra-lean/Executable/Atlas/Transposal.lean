@@ -563,6 +563,21 @@ theorem mapTransposalMorphismElement_source {X Y : Atlas}
       (object (source.source.normalize (X.pages.depth - 1) X.pages.depth)).normalize
         (Y.pages.depth - 1) Y.pages.depth := rfl
 
+/-- Transport the actual object operation together with its complete input.
+The resulting raw occurrence is unchanged across the genuine indices. -/
+-- ALIGN: ATLAS-TRANSPOSAL-INDEXED-ACTION-IMAGE.
+theorem indexedMorphismElementImage {X Y X' Y' : Atlas}
+    (source : X = X') (target : Y = Y')
+    (object : PageElement X.pages → PageElement Y.pages)
+    (raw : TransposalElementData X) (indexed : TransposalElementData X')
+    (same : HEq indexed raw) :
+    HEq (mapTransposalMorphismElement (source ▸ target ▸ object) indexed)
+      (mapTransposalMorphismElement object raw) := by
+  cases source
+  cases target
+  cases eq_of_heq same
+  rfl
+
 -- ALIGN: ATLAS-TRANSPOSAL-HOM-ELEMENT.
 theorem mapTransposalMorphismElement_materialized {X Y : Atlas} (hom : Hom X Y)
     (object : PageElement X.pages → PageElement Y.pages)

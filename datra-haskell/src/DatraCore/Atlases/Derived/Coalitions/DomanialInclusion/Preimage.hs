@@ -5,15 +5,49 @@
 
 -- | The constant object action's raw inverse observes coordinates only.
 module DomanialInclusion.Preimage
-  ( sameObjectPosition, constantObjectPreimage, constantObjectPreimageAt
+  ( singletonOriginElement
+  , sameObjectPosition, constantObjectPreimage, constantObjectPreimageAt
   , constantOwnedObjectPreimage, constantObjectPreimageOwnedLeftInverse ) where
 
-import AtlasTransposal.Element (TransposalElementData, transposalElementSource, transposalElementsEqual)
+import Atlas (Atlas, atlasOwner, atlasFolio, atlasPageElements, atlasNormalizationAgrees)
+import AtlasTransposal.Element
+  ( TransposalElementData, transposalElementSource, transposalElementsEqual, transposalElementValid )
 import AtlasTransposal.Element.Ownership
-  ( OwnedTransposalElement, ownedTransposalElementDomain, ownedTransposalElementRaw
+  ( OwnedTransposalElement, ownedTransposalElementAt, ownedTransposalElementDomain, ownedTransposalElementRaw
   , ownedTransposalElementOwner, ownedTransposalElementSingleton, ownedTransposalPreimageRaw )
-import PageElements (pageElementDomainFinalPage, pageElementDomainOrigin)
+import Folio (folioLength)
+import PageElements (pageElementDomain, pageElementDomainFinalPage, pageElementDomainOrigin, originPageElement)
+import PageElements.Ownership
+  ( OwnedPageElement, withOriginPageElement, ownedPageElement, ownedPageElementDomain, ownedPageElementSingleton )
 import PageElements.Structure (somePageElementPage, somePageElementPosition)
+
+{-@ type SingletonOrigin a s d O = {result:OwnedTransposalElement a s d |
+           ownedTransposalElementOwner result == atlasOwner O
+           && ownedTransposalElementDomain result == pageElementDomain (atlasPageElements O)
+           && pageElementDomainFinalPage (ownedTransposalElementDomain result) == 0
+           && transposalElementSource (ownedTransposalElementRaw result)
+                == originPageElement (atlasPageElements O)
+           && transposalElementValid O (ownedTransposalElementRaw result)} @-}
+
+-- | Retain the actual one-page owner's origin and its complete owning cell.
+-- The explicit result carries the facts needed by native object callbacks.
+-- ALIGN: DOMINC-OWNED-SINGLETON-ORIGIN.
+{-@ singletonOriginElement :: owner:{Atlas a s d o f | folioLength (atlasFolio owner) == 1}
+      -> SingletonOrigin a s d owner @-}
+singletonOriginElement :: Atlas a s d o f -> OwnedTransposalElement a s d
+singletonOriginElement owner =
+  withOriginPageElement (atlasPageElements owner) (singletonOriginElementAt owner)
+
+-- ALIGN: DOMINC-OWNED-SINGLETON-ORIGIN-AT.
+{-@ singletonOriginElementAt :: owner:{Atlas a s d o f | folioLength (atlasFolio owner) == 1}
+      -> source:{OwnedPageElement s object |
+           ownedPageElementDomain source == pageElementDomain (atlasPageElements owner)}
+      -> SingletonOrigin a s d owner @-}
+singletonOriginElementAt :: Atlas a s d o f -> OwnedPageElement s object -> OwnedTransposalElement a s d
+singletonOriginElementAt owner source =
+  ownedPageElementSingleton source `seq`
+    atlasNormalizationAgrees owner (ownedPageElement source) `seq`
+      ownedTransposalElementAt owner source
 
 -- ALIGN: DOMINC-OBJECT-POSITION.
 {-@ reflect sameObjectPosition @-}
@@ -30,7 +64,7 @@ sameObjectPosition first second =
 {-@ reflect constantObjectPreimage @-}
 {-@ constantObjectPreimage :: source:TransposalElementData sa ss sd
       -> image:TransposalElementData ta ts td -> target:TransposalElementData ta ts td
-      -> {result:Maybe (TransposalElementData sa ss sd) |
+      -> {result:Maybe ({value:TransposalElementData sa ss sd | value == source}) |
            result == (if sameObjectPosition target image then Just source else Nothing)} @-}
 constantObjectPreimage :: TransposalElementData sa ss sd
   -> TransposalElementData ta ts td -> TransposalElementData ta ts td

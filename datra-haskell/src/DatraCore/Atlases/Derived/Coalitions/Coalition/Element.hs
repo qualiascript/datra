@@ -31,13 +31,16 @@ module Coalition.Element
   , coalitionElementAtNormalized
   , coalitionElementCoverageAt
   , coalitionCoveredElement
+  , coalitionTransversalImage
   , coalitionFromCovered
+  , coalitionFromCoveredImage
   , coalitionFromCoveredRoundTrip
   , coalition
   , coalitionUnrank, coalitionRankRoundTrip
   , mapCoalitionElement
   , withMappedCoalitionElement
   , withMappedCoalitionAction
+  , withMappedCoalitionCoveredImage
   ) where
 
 import Coalition.Element.Data hiding (coalitionElementAlongArrow, coalitionElementAtNormalized)
@@ -47,7 +50,9 @@ import AtlasExtent (cellTraceValid)
 import DomanialInsertion.Core (DomanialInsertion (..))
 import PageElements (PageElement, originPageElement)
 import PageElements.Structure (PageElementArrow, arrowSource, arrowTarget)
-import Coalition.Action (mapCoalitionElement, withMappedCoalitionAction, withMappedCoalitionElement)
+import Coalition.Action
+  (mapCoalitionElement, withMappedCoalitionAction, withMappedCoalitionElement, withMappedCoalitionCoveredImage)
+import Coalition.Element.Image (coalitionFromCoveredImage)
 
 -- | Preserve the checked transport contract through the public interface.
 {-@ coalitionElementAlongArrow :: owner:Atlas a s d o f

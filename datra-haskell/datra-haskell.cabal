@@ -269,6 +269,7 @@ library
         AtlasTransposal.Element.Order
         AtlasTransposal.Element.Ownership
         AtlasTransposal.Action
+        AtlasTransposal.Action.Index
         AtlasTransposal.Objects
         AtlasTransposal.Objects.Index
         AtlasTransposal.Objects.Construction
@@ -321,6 +322,9 @@ library
         DomanialInclusion.Action
         DomanialInclusion.Component
         DomanialInclusion.Morphism
+        DomanialInclusion.Coverage
+        DomanialInclusion.Image
+        DomanialInclusion.Stability
         DomanialInclusion.Order
         DomanialInclusion.Ordered
         DomanialInclusion.Preimage
@@ -377,12 +381,16 @@ library
         Coalition.Internal
         Coalition.Element.Internal
         Coalition.Element.Data
+        Coalition.Element.Insertion
+        Coalition.Element.Image
         Coalition.Element.Witness
         Coalition.Action
         DomanialInclusion.Internal
         DomanialInclusion.LiquidInternal
+        DomanialInclusion.Coalition
         StableAtlasTransversal.Internal
         StableAtlasTransversal.Core
+        StableAtlasTransversal.Origin
         StableAtlasTransversal.Coalition
         StableAtlasTransversal.Normalization
         DataTransformation.Internal

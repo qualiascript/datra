@@ -14,6 +14,47 @@ structure DomanialInsertion (A : Type u) (B : Type v) where
 namespace DomanialInsertion
 variable {A : Type u} {B : Type v} {C : Type w} {D : Type z}
 
+/-- A property of forward outputs leaves the native inverse defined on all of B. -/
+def HasRange (insertion : DomanialInsertion A B) (accepted : B → Prop) : Prop :=
+  ∀ value, accepted (insertion.map value)
+
+/-- The native accepted-domain view retains the whole raw insertion. Its
+refinement changes which targets a consumer may supply, not the stored inverse. -/
+def rangeDomain (insertion : DomanialInsertion A B) (accepted : B → Prop)
+    (range : HasRange insertion accepted) :
+    {raw : DomanialInsertion A B // HasRange raw accepted} := ⟨insertion, range⟩
+
+-- ALIGN: INSERTION-RANGE-RESTRICTION.
+theorem rangeDomain_retains (insertion : DomanialInsertion A B) (accepted : B → Prop)
+    (range : HasRange insertion accepted) :
+    (rangeDomain insertion accepted range).val = insertion := rfl
+
+-- ALIGN: INSERTION-RANGE-APPLY.
+theorem map_mem_range (insertion : DomanialInsertion A B) (accepted : B → Prop)
+    (range : HasRange insertion accepted) (value : A) :
+    accepted (insertion.map value) := range value
+
+-- ALIGN: INSERTION-CONSTRUCTOR-RANGE.
+theorem mk_range (forward : A → B) (backward : B → Option A)
+    (leftInverse : ∀ value, backward (forward value) = some value)
+    (accepted : B → Prop) (range : ∀ value, accepted (forward value)) :
+    HasRange (DomanialInsertion.mk forward backward leftInverse) accepted := range
+
+/-- Restrict the codomain for a consumer of accepted values, retaining the
+original inverse at every value in that codomain. The raw insertion remains
+available for lookups outside it. -/
+def restrictRange (insertion : DomanialInsertion A B) (accepted : B → Prop)
+    (range : HasRange insertion accepted) : DomanialInsertion A {value // accepted value} where
+  map value := ⟨insertion.map value, range value⟩
+  preimage value := insertion.preimage value.val
+  leftInverse := insertion.leftInverse
+
+theorem restrictRange_retains (insertion : DomanialInsertion A B) (accepted : B → Prop)
+    (range : HasRange insertion accepted) :
+    (∀ value, ((restrictRange insertion accepted range).map value).val = insertion.map value) ∧
+      (∀ value, (restrictRange insertion accepted range).preimage value =
+        insertion.preimage value.val) := ⟨fun _ => rfl, fun _ => rfl⟩
+
 -- ALIGN: INSERTION-CONSTRUCTOR-FUNCTIONS.
 -- Specializing A and B to accepted subtypes also models insertionOn.
 -- ALIGN: INSERTION-ACCEPTED-CONSTRUCTION.
@@ -62,6 +103,11 @@ def comp (first : DomanialInsertion A B) (second : DomanialInsertion B C) : Doma
   map := second.map ∘ first.map
   preimage := composePartialInverses first.preimage second.preimage
   leftInverse := fun x => by simp [second.leftInverse, first.leftInverse]
+
+-- ALIGN: INSERTION-COMPOSITION-RANGE.
+theorem comp_range (first : DomanialInsertion A B) (second : DomanialInsertion B C)
+    (accepted : C → Prop) (range : HasRange second accepted) :
+    HasRange (comp first second) accepted := fun value => range (first.map value)
 
 -- ALIGN: INSERTION-COMPOSITION-APPLY.
 theorem comp_map (first : DomanialInsertion A B) (second : DomanialInsertion B C)

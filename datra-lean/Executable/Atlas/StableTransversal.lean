@@ -6,6 +6,36 @@ open CategoryTheory
 def stableOrigin (X : Atlas) : X.TransposalElement :=
   X.transposalElement (FolioData.ValidElement.originElement X.pages)
 
+/-- Construct the origin through the original owning domain and retain its
+complete normalized occurrence. -/
+-- ALIGN: ATLAS-STABLE-OWNING-ORIGIN.
+def ownedStableOrigin (X : Atlas) : OwnedTransposalElement X :=
+  OwnedTransposalElement.ofOwned X (OwnedPageElement.ofOrigin X.pages X.pagination.folio) rfl
+
+theorem ownedStableOrigin_retains (X : Atlas) :
+    (ownedStableOrigin X).source.domain = PageElementDomain.ofFolio X.pages X.pagination.folio ∧
+      (ownedStableOrigin X).raw.source =
+        normalizeElement X (FolioData.ValidElement.originElement X.pages).val ∧
+      TransposalElementData.valid X (ownedStableOrigin X).raw :=
+  OwnedTransposalElement.ofOwned_retains X _ rfl
+
+theorem stableOrigin_owned (X : Atlas) :
+    TransposalElementData.ofElement (stableOrigin X) = (ownedStableOrigin X).raw := by
+  apply TransposalElementData.source_injective
+  rfl
+
+/-- Any retained owning origin reconstructs the same complete native element. -/
+-- ALIGN: ATLAS-STABLE-ORIGIN-AT.
+theorem stableOrigin_at (X : Atlas) (source : OwnedPageElement X.pages)
+    (belongs : source.domain = PageElementDomain.ofFolio X.pages X.pagination.folio)
+    (origin : source.source = (FolioData.ValidElement.originElement X.pages).val) :
+    stableOrigin X = (OwnedTransposalElement.ofOwned X source belongs).toElement := by
+  apply Subtype.ext
+  apply Subtype.ext
+  change normalizeElement X (FolioData.ValidElement.originElement X.pages).val =
+    (OwnedTransposalElement.ofOwned X source belongs).raw.source
+  rw [(OwnedTransposalElement.ofOwned_retains X source belongs).2.1, origin]
+
 -- ALIGN: ATLAS-STABLE-ORIGIN.
 theorem stableOrigin_interpretation (X : Atlas) :
     (stableOrigin X).toSemantics = X.toSemantics.Fo.originElement := by

@@ -154,10 +154,10 @@ chainedCoalitionRoundTrip owner insertion value =
 -- ALIGN: CHAINED-COALITION-INSERTION.
 {-@ chainedCoalitionInsertion :: owner:ChainedDominionAtlas ownerScope scope value
       -> insertion:DomanialInsertion source value
-      -> {result:DomanialInsertion source
-           ({element:CoalitionData ownerScope scope (ChainedDominionCellData value) |
-             coalitionElementValid (chainedDominionAtlas owner) element
-             && coalitionElementSource element == originPageElement (atlasPageElements (chainedDominionAtlas owner))}) |
+      -> {result:DomanialInsertion
+           <{\element -> coalitionElementValid (chainedDominionAtlas owner) element
+             && coalitionElementSource element == originPageElement (atlasPageElements (chainedDominionAtlas owner))}>
+           source (CoalitionData ownerScope scope (ChainedDominionCellData value)) |
            applyInsertion result == chainedCoalitionForward owner insertion
            && preimage result == chainedCoalitionBackward insertion} @-}
 chainedCoalitionInsertion :: ChainedDominionAtlas ownerScope scope value -> DomanialInsertion source value

@@ -2,6 +2,48 @@ import Executable.Atlas.OwnedTransposalElement
 
 namespace Datra.Executable.DomanialInclusion
 
+/-- Normalize the original owning cell. The one-page premise identifies that
+complete occurrence with its owner's origin. -/
+-- ALIGN: DOMINC-OWNED-SINGLETON-ORIGIN-AT.
+def singletonOriginElementAt (X : Atlas) (_onePage : X.pages.length = 1)
+    (source : OwnedPageElement X.pages)
+    (belongs : source.domain = PageElementDomain.ofFolio X.pages X.pagination.folio) :
+    Atlas.OwnedTransposalElement X :=
+  Atlas.OwnedTransposalElement.ofOwned X source belongs
+
+theorem singletonOriginElementAt_retains (X : Atlas) (onePage : X.pages.length = 1)
+    (source : OwnedPageElement X.pages)
+    (belongs : source.domain = PageElementDomain.ofFolio X.pages X.pagination.folio) :
+    (singletonOriginElementAt X onePage source belongs).source.domain =
+        PageElementDomain.ofFolio X.pages X.pagination.folio ∧
+      (singletonOriginElementAt X onePage source belongs).source.domain.finalPage = 0 ∧
+      (singletonOriginElementAt X onePage source belongs).raw.source =
+        (FolioData.ValidElement.originElement X.pages).val ∧
+      Atlas.TransposalElementData.valid X (singletonOriginElementAt X onePage source belongs).raw := by
+  have domain := (singletonOriginElementAt X onePage source belongs).belongs
+  have last : (singletonOriginElementAt X onePage source belongs).source.domain.finalPage = 0 := by
+    rw [domain]
+    change X.pages.depth - 1 = 0
+    rw [← X.pages.length_eq_depth X.pagination.folio.valid, onePage]
+  have origin := (singletonOriginElementAt X onePage source belongs).singleton last
+  rw [domain] at origin
+  exact ⟨domain, last, origin, (singletonOriginElementAt X onePage source belongs).raw_valid⟩
+
+/-- Open the owner's original origin and normalize that same owning cell. -/
+-- ALIGN: DOMINC-OWNED-SINGLETON-ORIGIN.
+def singletonOriginElement (X : Atlas) (onePage : X.pages.length = 1) :
+    Atlas.OwnedTransposalElement X :=
+  singletonOriginElementAt X onePage (OwnedPageElement.ofOrigin X.pages X.pagination.folio) rfl
+
+theorem singletonOriginElement_retains (X : Atlas) (onePage : X.pages.length = 1) :
+    (singletonOriginElement X onePage).source.domain =
+        PageElementDomain.ofFolio X.pages X.pagination.folio ∧
+      (singletonOriginElement X onePage).source.domain.finalPage = 0 ∧
+      (singletonOriginElement X onePage).raw.source =
+        (FolioData.ValidElement.originElement X.pages).val ∧
+      Atlas.TransposalElementData.valid X (singletonOriginElement X onePage).raw :=
+  singletonOriginElementAt_retains X onePage _ rfl
+
 /-- Runtime object equality observes page and position, independently of the
 raw occurrence's trace, payload and validity. -/
 -- ALIGN: DOMINC-OBJECT-POSITION.

@@ -9,6 +9,8 @@
 module DomanialInsertion.Core
   ( DomanialInsertion (..)
   , domanialInsertion
+  , applyInsertionRange
+  , restrictInsertionRange
   , insertionOn
   , identityInsertion
   , identityInsertionApply
@@ -31,8 +33,8 @@ import Numeric.Natural (Natural)
 -- | An injective function between dominions. The executable left-inverse proof
 -- establishes injectivity, exactly as Lean's `Function.Embedding` requires.
 {-@
-data DomanialInsertion a b = DomanialInsertion
-  { applyInsertion :: a -> b
+data DomanialInsertion a b <range :: b -> Bool> = DomanialInsertion
+  { applyInsertion :: a -> b<range>
   , preimage :: b -> Maybe a
   , insertionLeftInverse :: x:a ->
       { proof:() |
@@ -45,16 +47,40 @@ data DomanialInsertion a b = DomanialInsertion
   , insertionLeftInverse :: a -> ()
   }
 
--- | Construct an insertion. LiquidHaskell verifies the left-inverse proof.
+-- | Opening the record retains the abstract range that the generated selector
+-- does not expose. The result is exactly the original forward application.
+-- ALIGN: INSERTION-RANGE-APPLY.
+{-@ reflect applyInsertionRange @-}
+{-@ applyInsertionRange :: forall <range :: b -> Bool>.
+      insertion:DomanialInsertion <range> a b -> value:a
+      -> {result:b<range> | result == applyInsertion insertion value} @-}
+applyInsertionRange :: DomanialInsertion a b -> a -> b
+applyInsertionRange (DomanialInsertion forward _ _) value = forward value
+
+-- | Present the certified range as a codomain when composing with a consumer
+-- of accepted values. The original record and all its callbacks are retained.
+-- ALIGN: INSERTION-RANGE-RESTRICTION.
+{-@ reflect restrictInsertionRange @-}
+{-@ restrictInsertionRange :: accepts:(b -> Bool)
+      -> insertion:DomanialInsertion <{\value -> accepts value}> a b
+      -> {result:DomanialInsertion a ({value:b | accepts value}) | result == insertion} @-}
+restrictInsertionRange :: (b -> Bool) -> DomanialInsertion a b -> DomanialInsertion a b
+restrictInsertionRange _ (DomanialInsertion forward backward leftInverse) =
+  DomanialInsertion forward backward leftInverse
+
+-- | The range predicate constrains forward results independently of the raw
+-- inverse domain. Neither callback nor its evaluation order is changed.
+-- LiquidHaskell verifies the left-inverse proof.
 {-@
 domanialInsertion
-  :: forward:(a -> b)
+  :: forall <range :: b -> Bool>. forward:(a -> b<range>)
   -> backward:(b -> Maybe a)
   -> (x:a -> { proof:() | backward (forward x) == Just x })
-  -> {value:DomanialInsertion a b | applyInsertion value == forward && preimage value == backward}
+  -> {value:DomanialInsertion <range> a b | applyInsertion value == forward && preimage value == backward}
 @-}
 -- ALIGN: INSERTION-INJECTIVE.
 -- ALIGN: INSERTION-CONSTRUCTOR-FUNCTIONS.
+-- ALIGN: INSERTION-CONSTRUCTOR-RANGE.
 domanialInsertion
   :: (a -> b)
   -> (b -> Maybe a)
@@ -75,8 +101,10 @@ insertionOn :: (a -> Bool) -> (b -> Bool) -> (a -> b) -> (b -> Maybe a) -> (a ->
 insertionOn _ _ forward backward leftInverse = DomanialInsertion forward backward leftInverse
 
 {-@ reflect composeInsertionMap @-}
+{-@ composeInsertionMap :: forall <range :: c -> Bool>.
+      DomanialInsertion <range> b c -> DomanialInsertion a b -> a -> c<range> @-}
 composeInsertionMap :: DomanialInsertion b c -> DomanialInsertion a b -> a -> c
-composeInsertionMap second first value = applyInsertion second (applyInsertion first value)
+composeInsertionMap second first value = applyInsertionRange second (applyInsertion first value)
 
 -- | Partial inverses compose in reverse arrow order, preserving failure.
 -- ALIGN: INSERTION-PARTIAL-INVERSE-COMPOSITION.
@@ -104,9 +132,11 @@ composeInsertionRoundTrip second first value =
 -- | Compose the maps and derive the certificate from both stored laws.
 -- ALIGN: INSERTION-COMPOSITION.
 -- ALIGN: INSERTION-COMPOSITION-INTERPRETATION.
+-- ALIGN: INSERTION-COMPOSITION-RANGE.
 {-@ reflect composeInsertions @-}
-{-@ composeInsertions :: DomanialInsertion b c -> DomanialInsertion a b
-      -> DomanialInsertion a c @-}
+{-@ composeInsertions :: forall <range :: c -> Bool>.
+      DomanialInsertion <range> b c -> DomanialInsertion a b
+      -> DomanialInsertion <range> a c @-}
 composeInsertions
   :: DomanialInsertion b c
   -> DomanialInsertion a b

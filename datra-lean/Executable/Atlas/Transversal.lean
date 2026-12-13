@@ -527,6 +527,21 @@ theorem transversalImageFor_identity {X X' Y Y' : Atlas} (source : X = X') (targ
   cases target
   rfl
 
+-- ALIGN: ATLAS-PRIMITIVE-COVERED-APPLICATION.
+theorem primitiveApplicationImageAgrees {X X' Y Y' : Atlas}
+    (source : X = X') (target : Y = Y') (action : PrimitiveAtlasMorphism X Y)
+    (ordered : OrderedTransposal X' Y')
+    (retains : ordered.underlying.hom = .primitive (.primitive (source ▸ target ▸ action)))
+    (input : X.CertifiedCoveredElement) :
+    transversalImageFor source target ordered input =
+      applicationImage (coveredMorphismApplication action input) := by
+  cases source
+  cases target
+  apply orderedApplicationImageAgrees (coveredMorphismApplication action input) ordered
+  intro occurrence
+  rw [retains]
+  rfl
+
 -- ALIGN: ATLAS-NATIVE-INDEX-IMAGE-VALIDITY.
 theorem transversalImageForValid {SourceOwner TargetOwner : Type}
     {X : AtlasAllocation SourceOwner} {Y : AtlasAllocation TargetOwner}

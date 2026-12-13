@@ -50,6 +50,7 @@ import Atlas
   , AtlasObjectPaginationScope
   , AtlasWitness
   , atlasWitness
+  , atlasPageElements
   , withAtlasWitness
   )
 import Atlas.Witness (withAtlasWitnessData)
@@ -58,6 +59,8 @@ import Coalition
   ( CoalitionElement
   , stableCoalitionMap
   )
+import Coalition.Element.Data
+  ( coalitionInsertionDomain, coalitionElementValid, coalitionElementSource )
 import Data.Void (Void, absurd)
 import DomanialInclusion.LiquidInternal
   ( dominionAtlasMap, dominionCoalitionElement
@@ -87,7 +90,8 @@ import Dominion
   ( Dominion
   , dominion
   )
-import PageElements (PageElement)
+import PageElements (PageElement, originPageElement)
+import PageElements.Ownership (withOriginPageElement)
 import StableAtlasTransversal
   ( StableAtlasTransversal )
 
@@ -107,7 +111,9 @@ domIncToCoa sourceDominion targetWitness arrow =
   withAtlasWitnessData targetWitness $ \_ targetOwner ->
   composeInsertions
     (stableCoalitionMap (dominionAtlas sourceDominion) targetOwner arrow)
-    (snd (coaDomIncIso sourceDominion))
+    (coalitionInsertionDomain (coalitionElementValid (dominionAtlas sourceDominion))
+      coalitionElementSource (originPageElement (atlasPageElements (dominionAtlas sourceDominion)))
+      (snd (coaDomIncIso sourceDominion)))
 
 -- | Inverse half of the adjunction.  The target origin is captured as a
 -- type-level object-map witness. The explicit component inverse must recover
@@ -126,7 +132,8 @@ coaToDomInc
   -> StableAtlasTransversal (DominionAtlasObject owner a) target
 coaToDomInc sourceDominion targetOwner insertion backward leftInverse =
   withAtlasWitness targetOwner $ \AtlasObjectEquality targetAtlas ->
-    coalitionToDominionTransversal sourceDominion targetAtlas insertion backward leftInverse
+    withOriginPageElement (atlasPageElements targetAtlas) $ \targetOrigin ->
+      coalitionToDominionTransversal sourceDominion targetAtlas targetOrigin insertion backward leftInverse
 
 -- | Arrow action of the Domanial Inclusion functor.
 -- ALIGN: DOMINC-MAP.

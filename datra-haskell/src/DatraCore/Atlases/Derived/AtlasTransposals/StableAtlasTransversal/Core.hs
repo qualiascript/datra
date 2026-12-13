@@ -18,7 +18,10 @@
       origin:(PageElements.Structure.SomePageElement @(1))) { key v == origin } @-}
 
 -- | Native stable transversals, their retained owners and execution.
-module StableAtlasTransversal.Core where
+module StableAtlasTransversal.Core
+  ( module StableAtlasTransversal.Core, module StableAtlasTransversal.Origin ) where
+
+import StableAtlasTransversal.Origin
 
 import AtlasTransposal.Element.Ownership
   (OwnedAtlasTransposalElement, ownedTransposalElementOwner, ownedTransposalElementRaw)
@@ -92,17 +95,6 @@ import PageElements
 import PageElements.Structure (SomePageElement, somePageElementPage, somePageElementPosition)
 import Pagination (PaginationMorphism, SomePageElementArrow)
 import Prelude hiding ((.), id)
-
--- | The canonical element supporting an Atlas extent.
-{-@ reflect stableAtlasOrigin @-}
--- ALIGN: ATLAS-STABLE-ORIGIN.
-stableAtlasOrigin
-  :: Atlas atlasScope scope cellData origin final
-  -> AtlasTransposalElement
-       (AtlasObject atlasScope scope cellData)
-stableAtlasOrigin valueAtlas =
-  withPageElement (atlasOriginCell valueAtlas) $ \origin ->
-    atlasTransposalElement (atlasWitness valueAtlas) origin
 
 {-@ reflect stableElementPage @-}
 stableElementPage :: TransposalElementData a s d -> Natural
