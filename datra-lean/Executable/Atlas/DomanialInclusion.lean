@@ -1,4 +1,5 @@
-import Executable.Atlas.StableTransversal
+import Executable.Atlas.StableTransversalIndex
+import Executable.Atlas.TransversalIndex
 import Executable.Atlas.Construction
 import Executable.Atlas.Map
 import Executable.Atlas.DomanialInclusionPreimage
@@ -8,7 +9,7 @@ import Executable.Chain.Singleton
 
 namespace Datra.Executable.DomanialInclusion
 open CategoryTheory
-universe u
+universe u v w
 
 /-- The constant cell family retains the Haskell wrapper and its phantom cell. -/
 structure CellData (A : Type) (_cell : PageElementCell) where
@@ -910,6 +911,86 @@ theorem dominionCoalitionElement_value {A : Type} (owner : DominionAtlas A) (val
     coalitionValue owner (dominionCoalitionElement owner value) = value :=
   congrArg CellData.value (owner.datum_value _ value)
 
+/-- One constructed arrow, with an image operation whose law refers to that same arrow. -/
+structure DomanialConstruction (Arrow : Type u) (Input : Type v) (Output : Type w)
+    (imageLaw : Arrow → Input → Output → Prop) where
+  constructionArrow : Arrow
+  constructionImageAt : (value : Input) → {output : Output // imageLaw constructionArrow value output}
+
+def constructionImage {Arrow : Type u} {Input : Type v} {Output : Type w}
+    {imageLaw : Arrow → Input → Output → Prop}
+    (construction : DomanialConstruction Arrow Input Output imageLaw) (value : Input) : Output :=
+  (construction.constructionImageAt value).val
+
+theorem constructionImage_retains {Arrow : Type u} {Input : Type v} {Output : Type w}
+    {imageLaw : Arrow → Input → Output → Prop}
+    (construction : DomanialConstruction Arrow Input Output imageLaw) (value : Input) :
+    imageLaw construction.constructionArrow value (constructionImage construction value) :=
+  (construction.constructionImageAt value).property
+
+/-- Map the complete canonical coalition constructed from the original Dominion
+value through the actual retained transversal. -/
+-- ALIGN: DOMINC-TRANSVERSAL-VALUE-MAP.
+def dominionCoalitionMap {A : Type} (owner : DominionAtlas A) {X : Atlas}
+    (arrow : Atlas.Transversal owner.atlas X) (value : A) : X.CoalitionElement :=
+  (Atlas.mapCoalitionElement arrow (dominionCoalitionElement owner value)).val
+
+-- ALIGN: DOMINC-TRANSVERSAL-VALUE-MAP-AGREEMENT.
+def dominionCoalitionMapAgrees {A : Type} (owner : DominionAtlas A) {X : Atlas}
+    (arrow : Atlas.Transversal owner.atlas X) (expected : A → X.CoalitionElement)
+    (_imageLaw : ∀ element : owner.atlas.CertifiedCoalitionElement,
+      (Atlas.mapCoalitionElement arrow element).val = expected (coalitionValue owner element.val)) :
+    A → X.CoalitionElement := dominionCoalitionMap owner arrow
+
+theorem dominionCoalitionMapAgrees_retains {A : Type} (owner : DominionAtlas A) {X : Atlas}
+    (arrow : Atlas.Transversal owner.atlas X) (expected : A → X.CoalitionElement)
+    (imageLaw : ∀ element : owner.atlas.CertifiedCoalitionElement,
+      (Atlas.mapCoalitionElement arrow element).val = expected (coalitionValue owner element.val)) :
+    dominionCoalitionMapAgrees owner arrow expected imageLaw = dominionCoalitionMap owner arrow ∧
+      dominionCoalitionMapAgrees owner arrow expected imageLaw = expected := by
+  refine ⟨rfl, ?_⟩
+  funext value
+  unfold dominionCoalitionMapAgrees dominionCoalitionMap
+  rw [imageLaw, dominionCoalitionElement_value]
+
+-- ALIGN: DOMINC-INDEXED-VALUE-MAP-PROJECTION.
+def dominionImageAt {A : Type} (owner : DominionAtlas A) {X : Atlas}
+    (arrow : Atlas.StableTransversal owner.atlas X) (_equality : Unit) (_targetOwner : Atlas) :
+    A → X.CoalitionElement :=
+  dominionCoalitionMap owner (TransversalIndex.forIndices rfl rfl arrow.underlying)
+
+-- ALIGN: DOMINC-WITNESS-VALUE-MAP.
+def dominionWitnessMap {A : Type} (owner : DominionAtlas A) (witness : AtlasWitness) {X : Atlas}
+    (arrow : Atlas.StableTransversal owner.atlas X) : A → X.CoalitionElement :=
+  projectAtlasWitnessWithIndex witness fun equality target _ => dominionImageAt owner arrow equality target
+
+-- ALIGN: DOMINC-WITNESS-VALUE-MAP-AT.
+theorem dominionWitnessMapAt {A : Type} (owner : DominionAtlas A) (witness : AtlasWitness) {X : Atlas}
+    (arrow : Atlas.StableTransversal owner.atlas X) :
+    dominionWitnessMap owner witness arrow = dominionCoalitionMap owner arrow.underlying := by
+  rw [dominionWitnessMap, projectAtlasWitnessWithIndexAt witness _ () witness.owner rfl]
+  rfl
+
+-- ALIGN: DOMINC-INDEXED-TRANSVERSAL-IMAGE.
+def dominionTransversalImage {A : Type} (owner : DominionAtlas A) (witness : AtlasWitness) {X : Atlas}
+    (arrow : Atlas.StableTransversal owner.atlas X) (value : A) : X.CoalitionElement :=
+  dominionWitnessMap owner witness arrow value
+
+theorem dominionTransversalImage_retains {A : Type} (owner : DominionAtlas A)
+    (witness : AtlasWitness) {X : Atlas} (arrow : Atlas.StableTransversal owner.atlas X) (value : A) :
+    dominionTransversalImage owner witness arrow value =
+      (Atlas.mapCoalitionElement arrow.underlying (dominionCoalitionElement owner value)).val := by
+  rw [dominionTransversalImage, dominionWitnessMapAt]
+  rfl
+
+-- ALIGN: DOMINC-RESTORED-TRANSVERSAL-IMAGE.
+theorem dominionRestoredImage {A : Type} (owner : DominionAtlas A)
+    (witness : AtlasWitness) {X : Atlas} (arrow : Atlas.StableTransversal owner.atlas X) (value : A) :
+    dominionTransversalImage owner witness
+        (Atlas.StableCoalitionSyntax.restoreTarget witness arrow) value =
+      dominionCoalitionMap owner arrow.underlying value := by
+  rw [Atlas.StableCoalitionSyntax.restoreTarget_at, dominionTransversalImage, dominionWitnessMapAt]
+
 theorem coalitionValue_origin {A : Type} (owner : DominionAtlas A)
     (element : owner.atlas.CertifiedCoalitionElement) :
     coalitionValue owner element =
@@ -1206,6 +1287,30 @@ theorem coaToDomInc_coalition_map {A : Type} (D : Dominion A) (X : Atlas)
       (dominionCoalitionValue D value) = insertion.map value := by
   change Atlas.mapCoalitionValue _ (dominionCoalitionValue D value) = _
   rw [coalitionTransversal_value, coalitionOriginForward_value]
+
+/-- The construction evidence computes the actual arrow's image and retains the
+original insertion's forward value. The raw native-carrier interpretation is a
+separate obligation from this coalition-value production model. -/
+def coaToDomIncConstruction {A : Type} (D : Dominion A) (X : Atlas)
+    (insertion : DomanialInsertion A X.CoalitionValue)
+    (backward : X.cellData (FolioData.ValidElement.originElement X.pages).val.cell → Option A)
+    (leftInverse : ∀ value, backward (insertion.map value).val = some value) :
+    DomanialConstruction (Atlas.StableTransversal (dominionAtlas D) X) A X.CoalitionValue
+      (fun arrow value image =>
+        image = arrow.coalitionInsertion.map (dominionCoalitionValue D value) ∧
+          image = insertion.map value) where
+  constructionArrow := coaToDomInc D X insertion backward leftInverse
+  constructionImageAt value :=
+    ⟨(coaToDomInc D X insertion backward leftInverse).coalitionInsertion.map
+        (dominionCoalitionValue D value),
+      rfl, coaToDomInc_coalition_map D X insertion backward leftInverse value⟩
+
+theorem coaToDomIncConstruction_arrow {A : Type} (D : Dominion A) (X : Atlas)
+    (insertion : DomanialInsertion A X.CoalitionValue)
+    (backward : X.cellData (FolioData.ValidElement.originElement X.pages).val.cell → Option A)
+    (leftInverse : ∀ value, backward (insertion.map value).val = some value) :
+    (coaToDomIncConstruction D X insertion backward leftInverse).constructionArrow =
+      coaToDomInc D X insertion backward leftInverse := rfl
 
 theorem coaToDomInc_coalition_preimage {A : Type} (D : Dominion A) (X : Atlas)
     (insertion : DomanialInsertion A X.CoalitionValue)

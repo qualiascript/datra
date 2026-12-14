@@ -256,7 +256,8 @@ stableAtlasTransversal
          stableAtlasTransversalTransversal result == transversal
          && StableCoalitionOwned sourceAtlas targetAtlas result
          && stableCoalitionSourceOwner result == Just (atlasOwner sourceAtlas)
-         && stableCoalitionTargetOwner result == Just (atlasOwner targetAtlas)}
+         && stableCoalitionTargetOwner result == Just (atlasOwner targetAtlas)
+         && coalitionRawPreimageFunction (stableCoalitionRawInverse result) == backward}
 @-}
 -- ALIGN: ATLAS-STABLE-INTERPRETATION.
 -- ALIGN: ATLAS-STABLE-CARRIER-CONSTRUCTOR.
@@ -265,6 +266,7 @@ stableAtlasTransversal
 -- ALIGN: ATLAS-STABLE-SOURCE-PACKAGE.
 -- ALIGN: ATLAS-STABLE-CONSTRUCTOR-OWNERS.
 -- ALIGN: ATLAS-STABLE-CONSTRUCTOR-COALITION-OWNERS.
+-- ALIGN: ATLAS-STABLE-CONSTRUCTOR-RAW-INVERSE.
 stableAtlasTransversal
   :: Atlas sourceAtlasScope sourceScope sourceCellData sourceOrigin sourceFinal
   -> Atlas targetAtlasScope targetScope targetCellData targetOrigin targetFinal
@@ -303,7 +305,8 @@ stableAtlasTransversal sourceAtlas targetAtlas transversal proof backward leftIn
            stableAtlasTransversalTransversal result == transversal
            && StableCoalitionOwned sourceOwner targetOwner result
            && stableCoalitionSourceOwner result == Just (atlasOwner sourceOwner)
-           && stableCoalitionTargetOwner result == Just (atlasOwner targetOwner)} @-}
+           && stableCoalitionTargetOwner result == Just (atlasOwner targetOwner)
+           && coalitionRawPreimageFunction (stableCoalitionRawInverse result) == backward} @-}
 retainStableCoalitionTarget
   :: Atlas sa ss sd so sf -> Atlas ta ts td to tf
   -> AtlasTransversal (AtlasObject sa ss sd) (AtlasObject ta ts td)
@@ -312,14 +315,14 @@ retainStableCoalitionTarget
   -> Atlas ta ts td mo mf -> (CoalitionData sa ss sd -> CoalitionData ta ts td)
   -> StableAtlasTransversal (AtlasObject sa ss sd) (AtlasObject ta ts td)
 retainStableCoalitionTarget sourceOwner targetOwner transversal proof backward leftInverse mappedOwner forward =
-  PrimitiveStableAtlasTransversal
-    (StableTransversalAction AtlasObjectEquality AtlasObjectEquality sourceOwner targetOwner transversal
-      (checkedStableOrigin sourceOwner targetOwner transversal proof)
-      mappedOwner
-      (coalitionCounitInsertion (coalitionElementValid sourceOwner) coalitionElementSource
-        (originPageElement (atlasPageElements sourceOwner))
-        (mapCoalitionElement sourceOwner transversal) backward leftInverse)
-      (\source -> forward source `seq` ()))
+  let action = StableTransversalAction AtlasObjectEquality AtlasObjectEquality sourceOwner targetOwner transversal
+        (checkedStableOrigin sourceOwner targetOwner transversal proof)
+        mappedOwner
+        (coalitionCounitInsertion (coalitionElementValid sourceOwner) coalitionElementSource
+          (originPageElement (atlasPageElements sourceOwner))
+          (mapCoalitionElement sourceOwner transversal) backward leftInverse)
+        (\source -> forward source `seq` ())
+  in stablePrimitiveRawPreimage action `seq` PrimitiveStableAtlasTransversal action
 
 
 -- | Feed a mapped canonical coalition into the next action's actual source domain.
@@ -369,6 +372,98 @@ data StableCoalitionInverse source target where
   RestoringCoalitionInverse :: CoalitionInverseData a s d o f ta ts td
     -> StableCoalitionInverse (AtlasObject a s d) (AtlasObject ta ts td)
 
+-- | Identity retains even a noncanonical raw record unchanged.
+{-@ reflect coalitionRawIdentity @-}
+coalitionRawIdentity :: value -> Maybe value
+coalitionRawIdentity value = Just value
+
+-- | Execute the existing inverse package without restricting its raw input.
+-- The observation retains the whole callback as a field so contracts can name
+-- it without identifying partially applied logical functions.
+type role CoalitionRawPreimage nominal nominal nominal nominal nominal nominal
+{-@ data CoalitionRawPreimage sa ss sd ta ts td = CoalitionRawPreimage
+      { coalitionRawPreimageFunction :: CoalitionData ta ts td -> Maybe (CoalitionData sa ss sd) }
+  @-}
+data CoalitionRawPreimage sa ss sd ta ts td = CoalitionRawPreimage
+  { coalitionRawPreimageFunction :: CoalitionData ta ts td -> Maybe (CoalitionData sa ss sd)
+  }
+
+-- ALIGN: ATLAS-STABLE-RAW-INVERSE-OBSERVATION.
+{-@ reflect rawCoalitionInverse @-}
+rawCoalitionInverse
+  :: StableCoalitionInverse (AtlasObject sa ss sd) (AtlasObject ta ts td)
+  -> CoalitionRawPreimage sa ss sd ta ts td
+rawCoalitionInverse UnchangedCoalitionInverse = CoalitionRawPreimage coalitionRawIdentity
+rawCoalitionInverse (RestoringCoalitionInverse inverse) =
+  CoalitionRawPreimage (coalitionInverseFunction inverse)
+
+-- | Transport the inverse and its input carriers through the same endpoint
+-- evidence. All carrier parameters are explicit at this boundary.
+{-@ reflect rawCoalitionInverseFor @-}
+rawCoalitionInverseFor
+  :: AtlasObjectEquality source sa ss sd -> AtlasObjectEquality target ta ts td
+  -> StableCoalitionInverse source target -> CoalitionRawPreimage sa ss sd ta ts td
+rawCoalitionInverseFor AtlasObjectEquality AtlasObjectEquality inverse = rawCoalitionInverse inverse
+
+-- | Construct the primitive inverse under its retained index witnesses.
+-- ALIGN: ATLAS-STABLE-ACTION-RAW-INVERSE.
+{-@ opaque-reflect stableActionCoalitionInverse @-}
+{-@ stableActionCoalitionInverse
+      :: action:StableTransversalAction source target sa ss sd so sf ta ts td to tf mo mf
+      -> {result:StableCoalitionInverse source target |
+           coalitionRawPreimageFunction
+             (rawCoalitionInverseFor (stableActionSourceEquality action) (stableActionTargetEquality action) result)
+             == preimage (stableActionInsertion action)} @-}
+stableActionCoalitionInverse
+  :: StableTransversalAction source target sa ss sd so sf ta ts td to tf mo mf
+  -> StableCoalitionInverse source target
+stableActionCoalitionInverse action =
+  case stableActionSourceEquality action of
+    AtlasObjectEquality -> case stableActionTargetEquality action of
+      AtlasObjectEquality ->
+        RestoringCoalitionInverse
+          (CoalitionInverseData (stableActionSource action) (preimage (stableActionInsertion action)))
+
+-- ALIGN: ATLAS-STABLE-RAW-INVERSE.
+{-@ reflect stableCoalitionRawInverse @-}
+stableCoalitionRawInverse
+  :: StableAtlasTransversal (AtlasObject sa ss sd) (AtlasObject ta ts td)
+  -> CoalitionRawPreimage sa ss sd ta ts td
+stableCoalitionRawInverse arrow = rawCoalitionInverse (stableCoalitionInverse arrow)
+
+-- | Observe the actual stored inverse on every raw target, including failures
+-- and successful lookups outside the forward image.
+-- ALIGN: ATLAS-STABLE-RAW-LOOKUP.
+{-@ reflect stableCoalitionRawPreimage @-}
+{-@ stableCoalitionRawPreimage
+      :: arrow:StableAtlasTransversal (AtlasObject sa ss sd) (AtlasObject ta ts td)
+      -> target:CoalitionData ta ts td
+      -> {result:Maybe (CoalitionData sa ss sd) |
+           result == coalitionRawPreimageFunction (stableCoalitionRawInverse arrow) target} @-}
+stableCoalitionRawPreimage
+  :: StableAtlasTransversal (AtlasObject sa ss sd) (AtlasObject ta ts td)
+  -> CoalitionData ta ts td -> Maybe (CoalitionData sa ss sd)
+stableCoalitionRawPreimage arrow target =
+  coalitionRawPreimageFunction (stableCoalitionRawInverse arrow) target
+
+-- | Open the primitive's retained endpoint equalities before observing its
+-- actual callback. No restriction is imposed on the callback's target input.
+-- ALIGN: ATLAS-STABLE-PRIMITIVE-RAW-INVERSE.
+{-@ stablePrimitiveRawPreimage
+      :: action:StableTransversalAction (AtlasObject sa ss sd) (AtlasObject ta ts td)
+           sa ss sd so sf ta ts td to tf mo mf
+      -> {coalitionRawPreimageFunction (stableCoalitionRawInverse (PrimitiveStableAtlasTransversal action))
+           == preimage (stableActionInsertion action)} @-}
+stablePrimitiveRawPreimage
+  :: StableTransversalAction (AtlasObject sa ss sd) (AtlasObject ta ts td)
+       sa ss sd so sf ta ts td to tf mo mf
+  -> ()
+stablePrimitiveRawPreimage action =
+  case stableActionSourceEquality action of
+    AtlasObjectEquality -> case stableActionTargetEquality action of
+      AtlasObjectEquality -> stableActionCoalitionInverse action `seq` ()
+
+{-@ reflect composeCoalitionInverseData @-}
 {-@ composeCoalitionInverseData :: first:CoalitionInverseData a s d o f ma ms md
       -> second:(CoalitionData ta ts td -> Maybe (CoalitionData ma ms md))
       -> {result:CoalitionInverseData a s d o f ta ts td |
@@ -400,20 +495,18 @@ stableAtlasTransversalSize (CompositeStableAtlasTransversal second first) =
   1 + stableAtlasTransversalSize second + stableAtlasTransversalSize first
 
 -- ALIGN: ATLAS-STABLE-OWNED-INVERSE.
+{-@ reflect stableCoalitionInverse @-}
 {-@ stableCoalitionInverse :: arrow:StableAtlasTransversal source target
       -> StableCoalitionInverse source target
       / [stableAtlasTransversalSize arrow] @-}
 stableCoalitionInverse :: StableAtlasTransversal source target -> StableCoalitionInverse source target
 stableCoalitionInverse IdentityStableAtlasTransversal = UnchangedCoalitionInverse
-stableCoalitionInverse (PrimitiveStableAtlasTransversal action) =
-  let inverse = CoalitionInverseData (stableActionSource action) (preimage (stableActionInsertion action))
-  in case stableActionSourceEquality action of
-    AtlasObjectEquality -> case stableActionTargetEquality action of
-      AtlasObjectEquality -> RestoringCoalitionInverse inverse
+stableCoalitionInverse (PrimitiveStableAtlasTransversal action) = stableActionCoalitionInverse action
 stableCoalitionInverse (CompositeStableAtlasTransversal second first) =
   composeStableCoalitionInverses (stableCoalitionInverse second) (stableCoalitionInverse first)
 
 -- ALIGN: ATLAS-STABLE-OWNED-INVERSE-COMPOSITION.
+{-@ reflect composeStableCoalitionInverses @-}
 composeStableCoalitionInverses :: StableCoalitionInverse middle target
   -> StableCoalitionInverse source middle -> StableCoalitionInverse source target
 composeStableCoalitionInverses UnchangedCoalitionInverse first = first

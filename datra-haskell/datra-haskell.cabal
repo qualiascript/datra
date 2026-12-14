@@ -321,6 +321,7 @@ library
         Coalition.Element
         DomanialInclusion
         DomanialInclusion.Data
+        DomanialInclusion.Forward
         DomanialInclusion.Action
         DomanialInclusion.Component
         DomanialInclusion.Morphism
@@ -395,6 +396,7 @@ library
         DomanialInclusion.Coalition
         StableAtlasTransversal.Internal
         StableAtlasTransversal.Core
+        StableAtlasTransversal.Index
         StableAtlasTransversal.Origin
         StableAtlasTransversal.Coalition
         StableAtlasTransversal.Normalization

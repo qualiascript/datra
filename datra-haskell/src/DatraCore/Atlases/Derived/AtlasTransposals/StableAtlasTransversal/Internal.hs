@@ -20,6 +20,8 @@ module StableAtlasTransversal.Internal
   , stableAtlasTransversalSourceWitness
   , withStableAtlasTransversalCoalitionInsertion
   , withStableAtlasTransversalCoalitionPreimage
+  , stableCoalitionRawPreimage
+  , stableCoalitionWitnessPreimage
   , stableAtlasTransversalPreservesExtent
   , identityStableAtlasTransversal
   , composeStableAtlasTransversals, stableAtlasTransversalComposeOwned
@@ -39,6 +41,7 @@ module StableAtlasTransversal.Internal
   ) where
 
 import StableAtlasTransversal.Core
+import StableAtlasTransversal.Index (stableCoalitionWitnessPreimage)
 import StableAtlasTransversal.Coalition
 import StableAtlasTransversal.Normalization
 import Control.Category (Category (..))

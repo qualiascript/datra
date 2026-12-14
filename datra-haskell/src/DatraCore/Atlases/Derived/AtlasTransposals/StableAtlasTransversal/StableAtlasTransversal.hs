@@ -21,6 +21,8 @@ module StableAtlasTransversal
   , stableAtlasTransversalSourceWitness
   , withStableAtlasTransversalCoalitionInsertion
   , withStableAtlasTransversalCoalitionPreimage
+  , stableCoalitionRawPreimage
+  , stableCoalitionWitnessPreimage
   , stableAtlasTransversalPreservesExtent
   -- Identity exposes both scalar code models; normalization preserves their
   -- pointwise forward and inverse observations alongside the endpoint owners.
@@ -63,6 +65,8 @@ import StableAtlasTransversal.Internal
   , stableAtlasTransversalSourceWitness
   , withStableAtlasTransversalCoalitionInsertion
   , withStableAtlasTransversalCoalitionPreimage
+  , stableCoalitionRawPreimage
+  , stableCoalitionWitnessPreimage
   , stableAtlasTransversalLeftInverse
   , stableAtlasTransversalOrderedTransposal
   , stableAtlasTransversalPagination

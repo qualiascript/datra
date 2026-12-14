@@ -1931,6 +1931,67 @@ STABLE_OWNERS_PUBLIC_GUARDS = {
 }
 
 
+STABLE_RAW_CONSTRUCTION_PUBLIC_SOURCE = r"""
+{-# LANGUAGE CPP #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--ple" @-}
+{-@ LIQUID "--higherorder" @-}
+module StableRawConstructionPublicGuard where
+import Atlas (Atlas, AtlasObject, atlasPageElements)
+import AtlasTransversal (AtlasTransversal)
+import Coalition.Element
+  (CoalitionData, coalitionElementValid, coalitionElementSource, mapCoalitionElement)
+import PageElements (originPageElement)
+import StableAtlasTransversal
+
+{-@ observedRawLookup :: sourceOwner:Atlas sa ss sd so sf
+      -> targetOwner:Atlas ta ts td to tf
+      -> arrow:{AtlasTransversal (AtlasObject sa ss sd) (AtlasObject ta ts td) |
+           StableTransversalOwners sourceOwner targetOwner arrow}
+      -> {proof:() | stableOriginPreserved sourceOwner targetOwner arrow}
+      -> backward:(CoalitionData ta ts td -> Maybe ({value:CoalitionData sa ss sd |
+           coalitionElementValid sourceOwner value
+           && coalitionElementSource value == originPageElement (atlasPageElements sourceOwner)}))
+      -> (value:{CoalitionData sa ss sd | coalitionElementValid sourceOwner value
+           && coalitionElementSource value == originPageElement (atlasPageElements sourceOwner)}
+           -> {backward (mapCoalitionElement sourceOwner arrow value) == Just value})
+      -> otherBackward:(CoalitionData ta ts td -> Maybe ({value:CoalitionData sa ss sd |
+           coalitionElementValid sourceOwner value
+           && coalitionElementSource value == originPageElement (atlasPageElements sourceOwner)}))
+      -> (value:{CoalitionData sa ss sd | coalitionElementValid sourceOwner value
+           && coalitionElementSource value == originPageElement (atlasPageElements sourceOwner)}
+           -> {otherBackward (mapCoalitionElement sourceOwner arrow value) == Just value})
+      -> target:CoalitionData ta ts td -> other:CoalitionData ta ts td
+      -> {result:Maybe (CoalitionData sa ss sd) | result == backward target} @-}
+observedRawLookup :: Atlas sa ss sd so sf -> Atlas ta ts td to tf
+  -> AtlasTransversal (AtlasObject sa ss sd) (AtlasObject ta ts td) -> ()
+  -> (CoalitionData ta ts td -> Maybe (CoalitionData sa ss sd))
+  -> (CoalitionData sa ss sd -> ())
+  -> (CoalitionData ta ts td -> Maybe (CoalitionData sa ss sd))
+  -> (CoalitionData sa ss sd -> ())
+  -> CoalitionData ta ts td -> CoalitionData ta ts td -> Maybe (CoalitionData sa ss sd)
+observedRawLookup sourceOwner targetOwner arrow origin backward inverse _ _ target _ =
+  stableCoalitionRawPreimage
+    (stableAtlasTransversal sourceOwner targetOwner arrow origin backward inverse) target
+"""
+
+STABLE_RAW_CONSTRUCTION_PUBLIC_GUARDS = {
+    'stable raw construction retains the complete original lookup': public_observation_guard(
+        STABLE_RAW_CONSTRUCTION_PUBLIC_SOURCE, 'observedRawLookup',
+        'result == backward target', 'result /= backward target'),
+    'stable raw construction uses the actual raw target': public_observation_guard(
+        STABLE_RAW_CONSTRUCTION_PUBLIC_SOURCE, 'observedRawLookup',
+        'result == backward target', 'result == backward other'),
+    'stable raw construction retains the chosen callback among valid inverses': public_observation_guard(
+        STABLE_RAW_CONSTRUCTION_PUBLIC_SOURCE, 'observedRawLookup',
+        'result == backward target', 'result == otherBackward target'),
+    'stable raw construction cannot discard arbitrary successful lookups': public_observation_guard(
+        STABLE_RAW_CONSTRUCTION_PUBLIC_SOURCE, 'observedRawLookup',
+        'result == backward target', 'result == Nothing'),
+}
+
+
 ATLAS_MAP_OWNER_PUBLIC_SOURCE = r"""
 {-# LANGUAGE CPP #-}
 {-# LANGUAGE RankNTypes #-}
@@ -7468,11 +7529,16 @@ import Atlas.Witness (AtlasWitnessData, atlasWitnessOwner, atlasWitnessElementVa
 import Coalition.Element.Data (CoalitionData, coalitionElementSource)
 import Coalition.Element.Witness
   (coalitionWitnessValid, coalitionWitnessOrigin, coalitionWitnessDatum)
-import DomanialInclusion (DominionAtlas, DominionAtlasObject, dominionAtlas, coaToDomInc)
-import DomanialInsertion.Core (DomanialInsertion, applyInsertion)
+import DomanialInclusion
+  (DominionAtlas, DominionAtlasObject, DominionCellData, dominionAtlas, dominionCoalitionElement,
+   dominionTransversalImage, coaToDomInc, coaToDomIncImage)
+import DomanialInclusion.Coalition (coalitionInsertionPreimage)
+import DomanialInclusion.Presentation (DominionPaginationScope)
+import DomanialInsertion.Core (DomanialInsertion, applyInsertion, preimage)
 import PageElements.Structure (PageElement, SomePageElement(..))
 import StableAtlasTransversal
-  (StableAtlasTransversal, stableCoalitionSourceOwner, stableCoalitionTargetOwner)
+  (StableAtlasTransversal, stableCoalitionSourceOwner, stableCoalitionTargetOwner,
+   stableCoalitionWitnessPreimage, stableAtlasTransversalTransversal)
 
 {-@ observedConstruction :: source:DominionAtlas owner a
       -> otherSource:DominionAtlas owner a
@@ -7495,6 +7561,7 @@ import StableAtlasTransversal
                 (coalitionWitnessDatum target occurrence (applyInsertion insertion value)) == Just value})
       -> {result:StableAtlasTransversal (DominionAtlasObject owner a) object |
            stableCoalitionOwnersCompatible result
+           && CoveredTransversalOwned (dominionAtlas source) (stableAtlasTransversalTransversal result)
            && stableCoalitionSourceOwner result == Just (atlasOwner (dominionAtlas source))
            && stableCoalitionTargetOwner result == Just (atlasWitnessOwner target)} @-}
 observedConstruction :: DominionAtlas owner a -> DominionAtlas owner a
@@ -7506,6 +7573,77 @@ observedConstruction :: DominionAtlas owner a -> DominionAtlas owner a
   -> StableAtlasTransversal (DominionAtlasObject owner a) object
 observedConstruction source _ target _ insertion _ backward _ leftInverse =
   coaToDomInc source target insertion backward leftInverse
+
+{-@ reflect restoreLookup @-}
+{-@ restoreLookup :: DominionAtlas owner a -> Maybe a
+      -> Maybe (CoalitionData owner (DominionPaginationScope a) (DominionCellData a)) @-}
+restoreLookup :: DominionAtlas owner a -> Maybe a
+  -> Maybe (CoalitionData owner (DominionPaginationScope a) (DominionCellData a))
+restoreLookup _ Nothing = Nothing
+restoreLookup source (Just value) = Just (dominionCoalitionElement source value)
+
+{-@ observedRawLookup :: source:DominionAtlas owner a
+      -> otherSource:DominionAtlas owner a
+      -> target:AtlasWitnessData object ta ts td
+      -> insertion:DomanialInsertion
+           <{\element -> coalitionWitnessValid target element
+             && coalitionElementSource element == coalitionWitnessOrigin target}>
+           a (CoalitionData ta ts td)
+      -> otherInsertion:{DomanialInsertion
+           <{\element -> coalitionWitnessValid target element
+             && coalitionElementSource element == coalitionWitnessOrigin target}>
+           a (CoalitionData ta ts td) | applyInsertion otherInsertion == applyInsertion insertion}
+      -> backward:(forall cell. PageElement ts cell -> td cell -> Maybe a)
+      -> leftInverse:(forall cell. occurrence:{PageElement ts cell |
+           atlasWitnessElementValid target occurrence
+           && SomePageElement occurrence == coalitionWitnessOrigin target}
+           -> value:a -> {backward occurrence
+                (coalitionWitnessDatum target occurrence (applyInsertion insertion value)) == Just value})
+      -> rawTarget:CoalitionData ta ts td -> otherRawTarget:CoalitionData ta ts td
+      -> {result:Maybe (CoalitionData owner (DominionPaginationScope a) (DominionCellData a)) |
+           result == restoreLookup source (preimage insertion rawTarget)} @-}
+observedRawLookup :: DominionAtlas owner a -> DominionAtlas owner a
+  -> AtlasWitnessData object ta ts td
+  -> DomanialInsertion a (CoalitionData ta ts td) -> DomanialInsertion a (CoalitionData ta ts td)
+  -> (forall cell. PageElement ts cell -> td cell -> Maybe a)
+  -> (forall cell. PageElement ts cell -> a -> ())
+  -> CoalitionData ta ts td -> CoalitionData ta ts td
+  -> Maybe (CoalitionData owner (DominionPaginationScope a) (DominionCellData a))
+observedRawLookup source _ target insertion _ backward leftInverse rawTarget _ =
+  let result = stableCoalitionWitnessPreimage target
+        (coaToDomInc source target insertion backward leftInverse) rawTarget
+  in coalitionInsertionPreimage source insertion rawTarget `seq`
+     case preimage insertion rawTarget of
+       Nothing -> result
+       Just _ -> result
+
+{-@ observedImage :: source:DominionAtlas owner a
+      -> target:AtlasWitnessData object ta ts td
+      -> insertion:DomanialInsertion
+           <{\element -> coalitionWitnessValid target element
+             && coalitionElementSource element == coalitionWitnessOrigin target}>
+           a (CoalitionData ta ts td)
+      -> otherInsertion:DomanialInsertion
+           <{\element -> coalitionWitnessValid target element
+             && coalitionElementSource element == coalitionWitnessOrigin target}>
+           a (CoalitionData ta ts td)
+      -> backward:(forall cell. PageElement ts cell -> td cell -> Maybe a)
+      -> leftInverse:(forall cell. occurrence:{PageElement ts cell |
+           atlasWitnessElementValid target occurrence
+           && SomePageElement occurrence == coalitionWitnessOrigin target}
+           -> value:a -> {backward occurrence
+                (coalitionWitnessDatum target occurrence (applyInsertion insertion value)) == Just value})
+      -> value:a -> otherValue:a
+      -> {result:CoalitionData ta ts td | result == applyInsertion insertion value} @-}
+observedImage :: DominionAtlas owner a -> AtlasWitnessData object ta ts td
+  -> DomanialInsertion a (CoalitionData ta ts td) -> DomanialInsertion a (CoalitionData ta ts td)
+  -> (forall cell. PageElement ts cell -> td cell -> Maybe a)
+  -> (forall cell. PageElement ts cell -> a -> ())
+  -> a -> a -> CoalitionData ta ts td
+observedImage source target insertion _ backward leftInverse value _ =
+  coaToDomIncImage source target insertion backward leftInverse value `seq`
+  dominionTransversalImage source target
+    (coaToDomInc source target insertion backward leftInverse) value
 """
 
 DOMANIAL_INDEXED_CONSTRUCTION_PUBLIC_GUARDS = {
@@ -7533,6 +7671,34 @@ DOMANIAL_INDEXED_CONSTRUCTION_PUBLIC_GUARDS = {
     'Domanial indexed construction returns compatible owners': public_observation_guard(
         DOMANIAL_INDEXED_CONSTRUCTION_PUBLIC_SOURCE, 'observedConstruction',
         'stableCoalitionOwnersCompatible result', 'not (stableCoalitionOwnersCompatible result)'),
+    'Domanial indexed lookup retains the complete raw result': public_observation_guard(
+        DOMANIAL_INDEXED_CONSTRUCTION_PUBLIC_SOURCE, 'observedRawLookup',
+        'result == restoreLookup source (preimage insertion rawTarget)',
+        'result /= restoreLookup source (preimage insertion rawTarget)'),
+    'Domanial indexed lookup retains the original inverse among valid choices': public_observation_guard(
+        DOMANIAL_INDEXED_CONSTRUCTION_PUBLIC_SOURCE, 'observedRawLookup',
+        'result == restoreLookup source (preimage insertion rawTarget)',
+        'result == restoreLookup source (preimage otherInsertion rawTarget)'),
+    'Domanial indexed lookup uses the actual raw target': public_observation_guard(
+        DOMANIAL_INDEXED_CONSTRUCTION_PUBLIC_SOURCE, 'observedRawLookup',
+        'result == restoreLookup source (preimage insertion rawTarget)',
+        'result == restoreLookup source (preimage insertion otherRawTarget)'),
+    'Domanial indexed lookup reconstructs the original source owner': public_observation_guard(
+        DOMANIAL_INDEXED_CONSTRUCTION_PUBLIC_SOURCE, 'observedRawLookup',
+        'result == restoreLookup source (preimage insertion rawTarget)',
+        'result == restoreLookup otherSource (preimage insertion rawTarget)'),
+    'Domanial indexed lookup cannot discard arbitrary successful lookups': public_observation_guard(
+        DOMANIAL_INDEXED_CONSTRUCTION_PUBLIC_SOURCE, 'observedRawLookup',
+        'result == restoreLookup source (preimage insertion rawTarget)', 'result == Nothing'),
+    'Domanial indexed forward image retains the complete original coalition': public_observation_guard(
+        DOMANIAL_INDEXED_CONSTRUCTION_PUBLIC_SOURCE, 'observedImage',
+        'result == applyInsertion insertion value', 'result /= applyInsertion insertion value'),
+    'Domanial indexed forward image uses the actual insertion': public_observation_guard(
+        DOMANIAL_INDEXED_CONSTRUCTION_PUBLIC_SOURCE, 'observedImage',
+        'result == applyInsertion insertion value', 'result == applyInsertion otherInsertion value'),
+    'Domanial indexed forward image uses the original Dominion value': public_observation_guard(
+        DOMANIAL_INDEXED_CONSTRUCTION_PUBLIC_SOURCE, 'observedImage',
+        'result == applyInsertion insertion value', 'result == applyInsertion insertion otherValue'),
 }
 
 DOMANIAL_RAW_INVERSE_PUBLIC_SOURCE = r"""
@@ -23989,6 +24155,7 @@ def run(pattern=None, interface_dir=None, batch_size=8, dry_run=False, build_dir
         check_group(COALITION_OWNER_TRANSFER_SOURCE, COALITION_OWNER_TRANSFER_GUARDS)
         check_group(STABLE_PREIMAGE_PUBLIC_SOURCE, STABLE_PREIMAGE_PUBLIC_GUARDS)
         check_group(STABLE_OWNERS_PUBLIC_SOURCE, STABLE_OWNERS_PUBLIC_GUARDS)
+        check_group(STABLE_RAW_CONSTRUCTION_PUBLIC_SOURCE, STABLE_RAW_CONSTRUCTION_PUBLIC_GUARDS)
         check_group(STABLE_ORIGIN_PUBLIC_SOURCE, STABLE_ORIGIN_PUBLIC_GUARDS)
         check_group(OBJECT_IMAGE_INDEX_PUBLIC_SOURCE, OBJECT_IMAGE_INDEX_PUBLIC_GUARDS)
         check_group(CONSTANT_ORIGIN_PUBLIC_SOURCE, CONSTANT_ORIGIN_PUBLIC_GUARDS)

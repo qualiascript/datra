@@ -23,6 +23,7 @@ module DomanialInclusion
   , dominionAtlas
   , dominionAtlasMap
   , dominionCoalitionElement
+  , dominionTransversalImage
   , dominionMap
   , domanialInclusionFunctorObject
   , domanialInclusionFunctorHom
@@ -33,6 +34,7 @@ module DomanialInclusion
   , coaDomIncIsoRightInverse
   , domIncToCoa
   , coaToDomInc
+  , coaToDomIncImage
   , domIncCoaHomEquivTo
   , domIncCoaHomEquivFrom
   , domIncCoaHomEquivLeftInverse
@@ -43,6 +45,8 @@ module DomanialInclusion
   , dominionLemma
   ) where
 
-import DomanialInclusion.Hom hiding (coaToDomInc, dominionAtlas)
-import DomanialInclusion.Internal (coaToDomInc)
+import DomanialInclusion.Hom hiding (coaToDomInc, dominionAtlas, dominionCoalitionElement)
+import DomanialInclusion.Coalition (dominionCoalitionElement)
+import DomanialInclusion.Forward (dominionTransversalImage)
+import DomanialInclusion.Internal (coaToDomInc, coaToDomIncImage)
 import DomanialInclusion.Presentation (dominionAtlas)

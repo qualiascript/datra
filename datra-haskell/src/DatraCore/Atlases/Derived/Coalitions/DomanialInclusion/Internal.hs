@@ -1,5 +1,4 @@
 {-# LANGUAGE CPP #-}
-{-# LANGUAGE GADTs #-}
 {-# LANGUAGE RankNTypes #-}
 {-# LANGUAGE ScopedTypeVariables #-}
 {-# LANGUAGE TypeFamilies #-}
@@ -11,9 +10,9 @@
 {-@ LIQUID "--smt-timeout=1000" @-}
 
 -- | Indexed public construction from the retained Atlas witness.
-module DomanialInclusion.Internal (coaToDomInc) where
+module DomanialInclusion.Internal (coaToDomInc, coaToDomIncImage) where
 
-import Atlas (Atlas, atlasOwner, atlasPageElements)
+import Atlas (Atlas, AtlasObject, atlasOwner, atlasPageElements)
 import Atlas.Witness
   ( AtlasObjectEquality (..), AtlasWitnessData, atlasWitnessOwner
   , atlasWitnessElementValid, atlasWitnessOwnerAgrees, withAtlasWitnessData )
@@ -23,7 +22,11 @@ import Coalition.Element.Witness
   ( coalitionWitnessValid, coalitionWitnessValidityAt
   , coalitionWitnessOrigin, coalitionWitnessOriginAt
   , coalitionWitnessDatum, coalitionWitnessDatumAt )
-import DomanialInclusion.LiquidInternal (coalitionToDominionTransversal)
+import DomanialInclusion.LiquidInternal (coalitionToDominionConstruction)
+import DomanialInclusion.Coalition (coalitionInsertionPreimage)
+import DomanialInclusion.Forward
+  ( DomanialConstruction (..), constructionImage
+  , dominionCoalitionMap, dominionTransversalImage, dominionRestoredImage )
 import DomanialInclusion.Presentation (DominionAtlas, DominionAtlasObject, dominionAtlas)
 import DomanialInsertion.Core (DomanialInsertion (..), applyInsertionRange)
 import PageElements (PageElement, originPageElement, pageElementDomain)
@@ -31,11 +34,106 @@ import PageElements.Structure (SomePageElement (..))
 import PageElements.Ownership
   ( OwnedPageElement, ownedPageElement, ownedPageElementDomain, withOriginPageElement )
 import StableAtlasTransversal.Core
-  ( StableAtlasTransversal, stableCoalitionSourceOwner, stableCoalitionTargetOwner )
+  ( StableAtlasTransversal, stableCoalitionSourceOwner, stableCoalitionTargetOwner
+  , coalitionRawPreimageFunction, stableAtlasTransversalTransversal, stableCoalitionRawInverse )
+import StableAtlasTransversal.Index
+  ( stableCoalitionWitnessInverse, restoreStableTarget )
+
+-- | Inverse half of the adjunction. Both existential eliminations retain the
+-- owning witness, original insertion and component inverse equation.
+{-@ opaque-reflect coaToDomIncConstruction @-}
+{-@ coaToDomIncConstruction
+      :: sourceDominion:DominionAtlas owner a
+      -> targetOwner:AtlasWitnessData target ta ts td
+      -> insertion:DomanialInsertion
+           <{\element -> coalitionWitnessValid targetOwner element
+             && coalitionElementSource element == coalitionWitnessOrigin targetOwner}>
+           a (CoalitionData ta ts td)
+      -> backward:(forall object. PageElement ts object -> td object -> Maybe a)
+      -> leftInverse:(forall object. occurrence:{PageElement ts object |
+           atlasWitnessElementValid targetOwner occurrence
+           && SomePageElement occurrence == coalitionWitnessOrigin targetOwner}
+           -> value:a -> {backward occurrence
+                (coalitionWitnessDatum targetOwner occurrence (applyInsertion insertion value)) == Just value})
+      -> DomanialConstruction
+                   <{\arrow value image ->
+                        image == dominionCoalitionMap sourceDominion (stableAtlasTransversalTransversal arrow) value
+                        && image == applyInsertion insertion value}>
+                   ({result:StableAtlasTransversal (DominionAtlasObject owner a) (AtlasObject ta ts td) |
+           stableCoalitionOwnersCompatible result
+           && stableCoalitionSourceOwner result == Just (atlasOwner (dominionAtlas sourceDominion))
+           && stableCoalitionTargetOwner result == Just (atlasWitnessOwner targetOwner)
+           && CoveredTransversalOwned (dominionAtlas sourceDominion) (stableAtlasTransversalTransversal result)
+           && coalitionRawPreimageFunction (stableCoalitionRawInverse result)
+                == coalitionInsertionPreimage sourceDominion insertion})
+                   a (CoalitionData ta ts td) @-}
+coaToDomIncConstruction
+  :: forall owner a target ta ts td.
+     DominionAtlas owner a
+  -> AtlasWitnessData target ta ts td
+  -> DomanialInsertion a (CoalitionData ta ts td)
+  -> (forall object. PageElement ts object -> td object -> Maybe a)
+  -> (forall object. PageElement ts object -> a -> ())
+  -> DomanialConstruction (StableAtlasTransversal (DominionAtlasObject owner a) (AtlasObject ta ts td))
+           a (CoalitionData ta ts td)
+coaToDomIncConstruction sourceDominion targetOwner insertion backward leftInverse =
+  withAtlasWitnessData targetOwner atOwner
+  where
+    {-@ atOwner :: equality:AtlasObjectEquality target ta ts td
+          -> targetAtlas:{Atlas ta ts td origin final |
+               atlasOwner targetAtlas == atlasWitnessOwner targetOwner}
+          -> DomanialConstruction
+                   <{\arrow value image ->
+                        image == dominionCoalitionMap sourceDominion (stableAtlasTransversalTransversal arrow) value
+                        && image == applyInsertion insertion value}>
+                   ({result:StableAtlasTransversal (DominionAtlasObject owner a) (AtlasObject ta ts td) |
+               stableCoalitionOwnersCompatible result
+               && stableCoalitionSourceOwner result == Just (atlasOwner (dominionAtlas sourceDominion))
+               && stableCoalitionTargetOwner result == Just (atlasWitnessOwner targetOwner)
+               && CoveredTransversalOwned (dominionAtlas sourceDominion) (stableAtlasTransversalTransversal result)
+               && coalitionRawPreimageFunction (stableCoalitionRawInverse result)
+                    == coalitionInsertionPreimage sourceDominion insertion})
+                   a (CoalitionData ta ts td) @-}
+    atOwner :: forall origin final. AtlasObjectEquality target ta ts td
+      -> Atlas ta ts td origin final
+      -> DomanialConstruction (StableAtlasTransversal (DominionAtlasObject owner a) (AtlasObject ta ts td))
+           a (CoalitionData ta ts td)
+    atOwner equality targetAtlas =
+      withOriginPageElement (atlasPageElements targetAtlas) atOrigin
+      where
+        {-@ atOrigin :: targetOrigin:{OwnedPageElement ts object |
+              ownedPageElementDomain targetOrigin == pageElementDomain (atlasPageElements targetAtlas)
+              && SomePageElement (ownedPageElement targetOrigin) == originPageElement (atlasPageElements targetAtlas)}
+              -> DomanialConstruction
+                   <{\arrow value image ->
+                        image == dominionCoalitionMap sourceDominion (stableAtlasTransversalTransversal arrow) value
+                        && image == applyInsertion insertion value}>
+                   ({result:StableAtlasTransversal (DominionAtlasObject owner a) (AtlasObject ta ts td) |
+                   stableCoalitionOwnersCompatible result
+                   && stableCoalitionSourceOwner result == Just (atlasOwner (dominionAtlas sourceDominion))
+                   && stableCoalitionTargetOwner result == Just (atlasWitnessOwner targetOwner)
+                   && CoveredTransversalOwned (dominionAtlas sourceDominion) (stableAtlasTransversalTransversal result)
+                   && coalitionRawPreimageFunction (stableCoalitionRawInverse result)
+                        == coalitionInsertionPreimage sourceDominion insertion})
+                   a (CoalitionData ta ts td) @-}
+        atOrigin :: forall object. OwnedPageElement ts object
+          -> DomanialConstruction (StableAtlasTransversal (DominionAtlasObject owner a) (AtlasObject ta ts td))
+           a (CoalitionData ta ts td)
+        atOrigin targetOrigin =
+          coalitionWitnessValidityAt targetOwner targetAtlas `seq`
+          coalitionWitnessOriginAt targetOwner targetAtlas `seq`
+          coalitionToDominionConstruction sourceDominion targetAtlas targetOrigin insertion backward
+            (\occurrence value ->
+              atlasWitnessOwnerAgrees targetOwner targetAtlas occurrence `seq`
+              applyInsertionRange insertion value `seq`
+              coalitionWitnessDatumAt targetOwner equality targetAtlas occurrence
+                (applyInsertion insertion value) `seq`
+              leftInverse occurrence value)
 
 -- | Inverse half of the adjunction. Both existential eliminations retain the
 -- owning witness, original insertion and component inverse equation.
 -- ALIGN: DOMINC-HOM-FROM.
+{-@ reflect coaToDomInc @-}
 {-@ coaToDomInc
       :: sourceDominion:DominionAtlas owner a
       -> targetOwner:AtlasWitnessData target ta ts td
@@ -52,7 +150,10 @@ import StableAtlasTransversal.Core
       -> {result:StableAtlasTransversal (DominionAtlasObject owner a) target |
            stableCoalitionOwnersCompatible result
            && stableCoalitionSourceOwner result == Just (atlasOwner (dominionAtlas sourceDominion))
-           && stableCoalitionTargetOwner result == Just (atlasWitnessOwner targetOwner)} @-}
+           && stableCoalitionTargetOwner result == Just (atlasWitnessOwner targetOwner)
+           && CoveredTransversalOwned (dominionAtlas sourceDominion) (stableAtlasTransversalTransversal result)
+           && coalitionRawPreimageFunction (stableCoalitionWitnessInverse targetOwner result)
+                == coalitionInsertionPreimage sourceDominion insertion} @-}
 coaToDomInc
   :: forall owner a target ta ts td.
      DominionAtlas owner a
@@ -62,37 +163,38 @@ coaToDomInc
   -> (forall object. PageElement ts object -> a -> ())
   -> StableAtlasTransversal (DominionAtlasObject owner a) target
 coaToDomInc sourceDominion targetOwner insertion backward leftInverse =
-  withAtlasWitnessData targetOwner atOwner
-  where
-    {-@ atOwner :: equality:AtlasObjectEquality target ta ts td
-          -> targetAtlas:{Atlas ta ts td origin final |
-               atlasOwner targetAtlas == atlasWitnessOwner targetOwner}
-          -> {result:StableAtlasTransversal (DominionAtlasObject owner a) target |
-               stableCoalitionOwnersCompatible result
-               && stableCoalitionSourceOwner result == Just (atlasOwner (dominionAtlas sourceDominion))
-               && stableCoalitionTargetOwner result == Just (atlasWitnessOwner targetOwner)} @-}
-    atOwner :: forall origin final. AtlasObjectEquality target ta ts td
-      -> Atlas ta ts td origin final
-      -> StableAtlasTransversal (DominionAtlasObject owner a) target
-    atOwner equality@AtlasObjectEquality targetAtlas =
-      withOriginPageElement (atlasPageElements targetAtlas) atOrigin
-      where
-        {-@ atOrigin :: targetOrigin:{OwnedPageElement ts object |
-              ownedPageElementDomain targetOrigin == pageElementDomain (atlasPageElements targetAtlas)
-              && SomePageElement (ownedPageElement targetOrigin) == originPageElement (atlasPageElements targetAtlas)}
-              -> {result:StableAtlasTransversal (DominionAtlasObject owner a) target |
-                   stableCoalitionOwnersCompatible result
-                   && stableCoalitionSourceOwner result == Just (atlasOwner (dominionAtlas sourceDominion))
-                   && stableCoalitionTargetOwner result == Just (atlasWitnessOwner targetOwner)} @-}
-        atOrigin :: forall object. OwnedPageElement ts object
-          -> StableAtlasTransversal (DominionAtlasObject owner a) target
-        atOrigin targetOrigin =
-          coalitionWitnessValidityAt targetOwner targetAtlas `seq`
-          coalitionWitnessOriginAt targetOwner targetAtlas `seq`
-          coalitionToDominionTransversal sourceDominion targetAtlas targetOrigin insertion backward
-            (\occurrence value ->
-              atlasWitnessOwnerAgrees targetOwner targetAtlas occurrence `seq`
-              applyInsertionRange insertion value `seq`
-              coalitionWitnessDatumAt targetOwner equality targetAtlas occurrence
-                (applyInsertion insertion value) `seq`
-              leftInverse occurrence value)
+  restoreStableTarget targetOwner (constructionArrow
+    (coaToDomIncConstruction sourceDominion targetOwner insertion backward leftInverse))
+
+-- | The actual public arrow maps every Dominion value to the original full coalition.
+{-@ coaToDomIncImage
+      :: sourceDominion:DominionAtlas owner a
+      -> targetOwner:AtlasWitnessData target ta ts td
+      -> insertion:DomanialInsertion
+           <{\element -> coalitionWitnessValid targetOwner element
+             && coalitionElementSource element == coalitionWitnessOrigin targetOwner}>
+           a (CoalitionData ta ts td)
+      -> backward:(forall object. PageElement ts object -> td object -> Maybe a)
+      -> leftInverse:(forall object. occurrence:{PageElement ts object |
+           atlasWitnessElementValid targetOwner occurrence
+           && SomePageElement occurrence == coalitionWitnessOrigin targetOwner}
+           -> value:a -> {backward occurrence
+                (coalitionWitnessDatum targetOwner occurrence (applyInsertion insertion value)) == Just value})
+      -> value:a
+      -> {dominionTransversalImage sourceDominion targetOwner
+            (coaToDomInc sourceDominion targetOwner insertion backward leftInverse) value
+           == applyInsertion insertion value} @-}
+coaToDomIncImage
+  :: forall owner a target ta ts td.
+     DominionAtlas owner a
+  -> AtlasWitnessData target ta ts td
+  -> DomanialInsertion a (CoalitionData ta ts td)
+  -> (forall object. PageElement ts object -> td object -> Maybe a)
+  -> (forall object. PageElement ts object -> a -> ())
+  -> a -> ()
+coaToDomIncImage sourceDominion targetOwner insertion backward leftInverse value =
+  let construction = coaToDomIncConstruction sourceDominion targetOwner insertion backward leftInverse
+      arrow = constructionArrow construction
+  in constructionImage construction value `seq`
+     dominionRestoredImage sourceDominion targetOwner arrow value `seq`
+     coaToDomInc sourceDominion targetOwner insertion backward leftInverse `seq` ()

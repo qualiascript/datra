@@ -8,7 +8,6 @@
 {-@ LIQUID "--reflection" @-}
 {-@ LIQUID "--ple" @-}
 {-@ LIQUID "--higherorder" @-}
-{-@ LIQUID "--fast" @-}
 {-@ LIQUID "--fuel=64" @-}
 {-@ LIQUID "--smt-timeout=1000" @-}
 
@@ -18,7 +17,7 @@ module DomanialInclusion.LiquidInternal
   , dominionCoalitionElement, coalitionValue, dominionCoalitionUnit
   , dominionCoalitionReconstruct, dominionCoalitionCounit
   , coaDomIncIso, coaDomIncIsoLeftInverse, coaDomIncIsoRightInverse
-  , coalitionToDominionTransversal ) where
+  , coalitionToDominionTransversal, coalitionToDominionConstruction ) where
 
 import Atlas (Atlas, AtlasObject, atlasOwner, atlasWitness, atlasPageElements)
 import Atlas.Morphism.Index (atlasObjectEquality, atlasMorphismActionFor)
@@ -30,6 +29,7 @@ import AtlasTransposal.Element.Ownership
   , ownedTransposalElementValidAt )
 import AtlasTransversal (atlasTransversal)
 import AtlasExtent (cellTraceValid)
+import Coalition.Action (mapCoalitionElement)
 import Coalition.Element.Data
   ( CoalitionData, coalitionElementValid, coalitionElementSource
   , coalitionElementAt )
@@ -41,7 +41,10 @@ import DomanialInclusion.Coalition
   , coaDomIncIso, coaDomIncIsoLeftInverse, coaDomIncIsoRightInverse
   , coalitionOriginForward, coalitionInsertionPreimage, coalitionInsertionLeftInverse )
 import DomanialInclusion.Coverage (coalitionCoveredCoverage)
-import DomanialInclusion.Presentation (DominionAtlas, DominionAtlasObject, dominionAtlas)
+import DomanialInclusion.Data (DominionCellData)
+import DomanialInclusion.Forward
+  ( DomanialConstruction (..), dominionCoalitionMap, dominionCoalitionMapAgrees )
+import DomanialInclusion.Presentation (DominionAtlas, DominionAtlasObject, DominionPaginationScope, dominionAtlas)
 import DomanialInclusion.Action
   (originObjectMap, constantObject, constantObjectPreservesArrow, constantObjectImage)
 import DomanialInclusion.Morphism (coalitionMorphismAction)
@@ -58,12 +61,14 @@ import OrderedAtlasTransposal.Action
   ( orderedMorphismAction, orderedMorphismActionFor, orderedAtlasTransposalFromAction )
 import StableAtlasTransversal.Core
   ( StableAtlasTransversal, stableAtlasTransversal
-  , stableCoalitionSourceOwner, stableCoalitionTargetOwner )
+  , stableAtlasTransversalTransversal
+  , stableCoalitionSourceOwner, stableCoalitionTargetOwner
+  , stableCoalitionRawInverse, coalitionRawPreimageFunction )
 
 -- | Assemble the native inverse hom map under its actual target Atlas. The
--- canonical coalition domain and the component's native inverse are explicit.
--- ALIGN: DOMINC-HOM-FROM-CONSTRUCTION.
-{-@ coalitionToDominionTransversal
+-- canonical coalition domain, component inverse and returned image law are explicit.
+{-@ opaque-reflect coalitionToDominionConstruction @-}
+{-@ coalitionToDominionConstruction
       :: sourceDominion:DominionAtlas owner a
       -> targetAtlas:Atlas atlasScope scope cellData origin final
       -> targetOwned:{OwnedPageElement scope targetObject |
@@ -79,12 +84,20 @@ import StableAtlasTransversal.Core
            && SomePageElement occurrence == originPageElement (atlasPageElements targetAtlas)}
            -> value:a -> {backward occurrence
                 (coalitionElementAt targetAtlas occurrence (applyInsertion insertion value)) == Just value})
-      -> {result:StableAtlasTransversal (DominionAtlasObject owner a)
+      -> DomanialConstruction
+           <{\arrow value image ->
+                image == dominionCoalitionMap sourceDominion (stableAtlasTransversalTransversal arrow) value
+                && image == applyInsertion insertion value}>
+           ({result:StableAtlasTransversal (DominionAtlasObject owner a)
            (AtlasObject atlasScope scope cellData) |
            StableCoalitionOwned (dominionAtlas sourceDominion) targetAtlas result
            && stableCoalitionSourceOwner result == Just (atlasOwner (dominionAtlas sourceDominion))
-           && stableCoalitionTargetOwner result == Just (atlasOwner targetAtlas)} @-}
-coalitionToDominionTransversal
+           && stableCoalitionTargetOwner result == Just (atlasOwner targetAtlas)
+           && CoveredTransversalOwned (dominionAtlas sourceDominion) (stableAtlasTransversalTransversal result)
+           && coalitionRawPreimageFunction (stableCoalitionRawInverse result)
+                == coalitionInsertionPreimage sourceDominion insertion})
+           a (CoalitionData atlasScope scope cellData) @-}
+coalitionToDominionConstruction
   :: forall owner a atlasScope scope cellData origin final targetObject.
      DominionAtlas owner a
   -> Atlas atlasScope scope cellData origin final
@@ -92,8 +105,10 @@ coalitionToDominionTransversal
   -> DomanialInsertion a (CoalitionData atlasScope scope cellData)
   -> (forall object. PageElement scope object -> cellData object -> Maybe a)
   -> (forall object. PageElement scope object -> a -> ())
-  -> StableAtlasTransversal (DominionAtlasObject owner a) (AtlasObject atlasScope scope cellData)
-coalitionToDominionTransversal sourceDominion targetAtlas targetOwned insertion backward leftInverse =
+  -> DomanialConstruction
+       (StableAtlasTransversal (DominionAtlasObject owner a) (AtlasObject atlasScope scope cellData))
+       a (CoalitionData atlasScope scope cellData)
+coalitionToDominionConstruction sourceDominion targetAtlas targetOwned insertion backward leftInverse =
     let targetOrigin = atlasOwnedElement targetAtlas targetOwned
         sourceAtlas = dominionAtlas sourceDominion
         sourceWitness = atlasWitness sourceAtlas
@@ -156,15 +171,66 @@ coalitionToDominionTransversal sourceDominion targetAtlas targetOwned insertion 
               (constantComponentImage (originObjectMap @targetObject) sourceDominion targetAtlas targetOrigin
                 forward backward componentLeftInverse)
               ordered)
-    in stableAtlasTransversal
-        sourceAtlas targetAtlas transversal
-        (constantOriginPreserved targetAtlas targetOwned action transversal)
-        (coalitionInsertionPreimage sourceDominion insertion)
-        (\element ->
+
+        {-@ forwardImage :: element:{CoalitionData owner (DominionPaginationScope a) (DominionCellData a) |
+              DominionCoalitionValid sourceDominion element}
+              -> {mapCoalitionElement sourceAtlas transversal element
+                   == applyInsertion insertion (coalitionValue element)} @-}
+        forwardImage :: CoalitionData owner (DominionPaginationScope a) (DominionCellData a) -> ()
+        forwardImage element =
           coalitionForwardImage sourceDominion targetAtlas targetOrigin forward action
             (constantComponentImage (originObjectMap @targetObject) sourceDominion targetAtlas targetOrigin
               forward backward componentLeftInverse)
             transversal element `seq`
-          forward (coalitionValue element) `seq`
-          coalitionInsertionLeftInverse sourceDominion insertion element
-            (forward (coalitionValue element)))
+          forward (coalitionValue element) `seq` ()
+        result = stableAtlasTransversal
+          sourceAtlas targetAtlas transversal
+          (constantOriginPreserved targetAtlas targetOwned action transversal)
+          (coalitionInsertionPreimage sourceDominion insertion)
+          (\element ->
+            forwardImage element `seq`
+            coalitionInsertionLeftInverse sourceDominion insertion element
+              (mapCoalitionElement sourceAtlas transversal element))
+    in DomanialConstruction result
+         (dominionCoalitionMapAgrees sourceDominion transversal (applyInsertion insertion) forwardImage)
+
+-- | Assemble the native inverse hom map under its actual target Atlas. The
+-- canonical coalition domain and the component's native inverse are explicit.
+-- ALIGN: DOMINC-HOM-FROM-CONSTRUCTION.
+{-@ reflect coalitionToDominionTransversal @-}
+{-@ coalitionToDominionTransversal
+      :: sourceDominion:DominionAtlas owner a
+      -> targetAtlas:Atlas atlasScope scope cellData origin final
+      -> targetOwned:{OwnedPageElement scope targetObject |
+           ownedPageElementDomain targetOwned == pageElementDomain (atlasPageElements targetAtlas)
+           && SomePageElement (ownedPageElement targetOwned) == originPageElement (atlasPageElements targetAtlas)}
+      -> insertion:DomanialInsertion
+           <{\element -> coalitionElementValid targetAtlas element
+             && coalitionElementSource element == originPageElement (atlasPageElements targetAtlas)}>
+           a (CoalitionData atlasScope scope cellData)
+      -> backward:(forall object. PageElement scope object -> cellData object -> Maybe a)
+      -> leftInverse:(forall object. occurrence:{PageElement scope object |
+           cellTraceValid targetAtlas occurrence
+           && SomePageElement occurrence == originPageElement (atlasPageElements targetAtlas)}
+           -> value:a -> {backward occurrence
+                (coalitionElementAt targetAtlas occurrence (applyInsertion insertion value)) == Just value})
+      -> {result:StableAtlasTransversal (DominionAtlasObject owner a)
+           (AtlasObject atlasScope scope cellData) |
+           StableCoalitionOwned (dominionAtlas sourceDominion) targetAtlas result
+           && stableCoalitionSourceOwner result == Just (atlasOwner (dominionAtlas sourceDominion))
+           && stableCoalitionTargetOwner result == Just (atlasOwner targetAtlas)
+           && CoveredTransversalOwned (dominionAtlas sourceDominion) (stableAtlasTransversalTransversal result)
+           && coalitionRawPreimageFunction (stableCoalitionRawInverse result)
+                == coalitionInsertionPreimage sourceDominion insertion} @-}
+coalitionToDominionTransversal
+  :: forall owner a atlasScope scope cellData origin final targetObject.
+     DominionAtlas owner a
+  -> Atlas atlasScope scope cellData origin final
+  -> OwnedPageElement scope targetObject
+  -> DomanialInsertion a (CoalitionData atlasScope scope cellData)
+  -> (forall object. PageElement scope object -> cellData object -> Maybe a)
+  -> (forall object. PageElement scope object -> a -> ())
+  -> StableAtlasTransversal (DominionAtlasObject owner a) (AtlasObject atlasScope scope cellData)
+coalitionToDominionTransversal sourceDominion targetAtlas targetOwned insertion backward leftInverse =
+  constructionArrow
+    (coalitionToDominionConstruction sourceDominion targetAtlas targetOwned insertion backward leftInverse)

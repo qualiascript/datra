@@ -190,6 +190,115 @@ theorem scopedInsertion_primitive_preimage {X Y : Atlas} (action : StableTransve
     (target : Y.Coalition) :
     (scopedInsertion (.primitive action)).preimage target = action.insertion.preimage target.val := rfl
 
+/-- A primitive retains its inverse on every raw target, while identity keeps
+an arbitrary input unchanged. A successful primitive lookup certifies its source. -/
+inductive CoalitionInverse : Atlas → Atlas → Type 2
+  | unchanged {X} : CoalitionInverse X X
+  | restoring {X Y} : (Y.CoalitionElement → Option X.Coalition) → CoalitionInverse X Y
+
+/-- Observe the existing inverse as a first-class callback on raw records. -/
+structure CoalitionRawPreimage (X Y : Atlas) where
+  callback : Y.CoalitionElement → Option X.CoalitionElement
+
+-- ALIGN: ATLAS-STABLE-RAW-INVERSE-OBSERVATION.
+def CoalitionInverse.rawLookup {X Y : Atlas} : CoalitionInverse X Y → CoalitionRawPreimage X Y
+  | .unchanged => ⟨some⟩
+  | .restoring backward => ⟨fun value => (backward value).map Subtype.val⟩
+
+def CoalitionInverse.applyRaw {X Y : Atlas} (inverse : CoalitionInverse X Y)
+    (target : Y.CoalitionElement) : Option X.CoalitionElement :=
+  inverse.rawLookup.callback target
+
+/-- The canonical view uses the same callback and retains its complete result. -/
+def CoalitionInverse.apply {X Y : Atlas} : CoalitionInverse X Y → Y.Coalition → Option X.Coalition
+  | .unchanged, value => some value
+  | .restoring backward, value => backward value.val
+
+theorem CoalitionInverse.apply_raw {X Y : Atlas} (inverse : CoalitionInverse X Y)
+    (target : Y.Coalition) :
+    (inverse.apply target).map Subtype.val = inverse.applyRaw target.val := by
+  cases inverse <;> rfl
+
+-- ALIGN: ATLAS-STABLE-OWNED-INVERSE-COMPOSITION.
+def CoalitionInverse.comp {X Y Z : Atlas} (second : CoalitionInverse Y Z)
+    (first : CoalitionInverse X Y) : CoalitionInverse X Z :=
+  match second with
+  | .unchanged => first
+  | .restoring backwardSecond => match first with
+    | .unchanged => .restoring backwardSecond
+    | .restoring backwardFirst =>
+      .restoring (fun target => (backwardSecond target).bind (fun value => backwardFirst value.val))
+
+theorem CoalitionInverse.applyRaw_comp {X Y Z : Atlas} (second : CoalitionInverse Y Z)
+    (first : CoalitionInverse X Y) (target : Z.CoalitionElement) :
+    (second.comp first).applyRaw target = (second.applyRaw target).bind first.applyRaw := by
+  cases second <;> cases first <;> simp [comp, applyRaw, rawLookup, Option.map_bind]
+
+theorem CoalitionInverse.apply_comp {X Y Z : Atlas} (second : CoalitionInverse Y Z)
+    (first : CoalitionInverse X Y) (target : Z.Coalition) :
+    (second.comp first).apply target = (second.apply target).bind first.apply := by
+  cases second <;> cases first <;> simp [comp, apply]
+
+-- ALIGN: ATLAS-STABLE-ACTION-RAW-INVERSE.
+def actionCoalitionInverse {X Y : Atlas} (action : StableTransversalAction X Y) : CoalitionInverse X Y :=
+  .restoring action.insertion.preimage
+
+-- ALIGN: ATLAS-STABLE-OWNED-INVERSE.
+def coalitionInverse {X Y : Atlas} : Syntax X Y → CoalitionInverse X Y
+  | .identity => .unchanged
+  | .primitive action => actionCoalitionInverse action
+  | .composite second first => (coalitionInverse second).comp (coalitionInverse first)
+
+-- ALIGN: ATLAS-STABLE-RAW-INVERSE.
+def rawInverse {X Y : Atlas} (arrow : Syntax X Y) : CoalitionRawPreimage X Y :=
+  (coalitionInverse arrow).rawLookup
+
+-- ALIGN: ATLAS-STABLE-RAW-LOOKUP.
+def rawPreimage {X Y : Atlas} (arrow : Syntax X Y)
+    (target : Y.CoalitionElement) : Option X.CoalitionElement :=
+  (rawInverse arrow).callback target
+
+-- ALIGN: ATLAS-STABLE-PRIMITIVE-RAW-INVERSE.
+theorem rawPreimage_primitive {X Y : Atlas} (action : StableTransversalAction X Y)
+    (target : Y.CoalitionElement) :
+    rawPreimage (.primitive action) target = (action.insertion.preimage target).map Subtype.val := rfl
+
+theorem rawPreimage_identity (X : Atlas) (target : X.CoalitionElement) :
+    rawPreimage (.identity : Syntax X X) target = some target := rfl
+
+theorem rawPreimage_composite {X M Y : Atlas} (second : Syntax M Y) (first : Syntax X M)
+    (target : Y.CoalitionElement) :
+    rawPreimage (.composite second first) target =
+      (rawPreimage second target).bind (rawPreimage first) :=
+  CoalitionInverse.applyRaw_comp _ _ _
+
+/-- Canonical lookup is a view of the raw interpreter, including off-image success. -/
+theorem coalitionInverse_apply {X Y : Atlas} (arrow : Syntax X Y) (target : Y.Coalition) :
+    (coalitionInverse arrow).apply target = (scopedInsertion arrow).preimage target := by
+  induction arrow with
+  | primitive action => rfl
+  | identity => rfl
+  | composite second first ihSecond ihFirst =>
+    simp only [coalitionInverse, CoalitionInverse.apply_comp, scopedInsertion,
+      DomanialInsertion.comp, DomanialInsertion.composePartialInverses, ihSecond]
+    simp_rw [ihFirst]
+
+theorem rawPreimage_canonical {X Y : Atlas} (arrow : Syntax X Y) (target : Y.Coalition) :
+    rawPreimage arrow target.val = ((scopedInsertion arrow).preimage target).map Subtype.val := by
+  change (coalitionInverse arrow).applyRaw target.val = _
+  rw [← CoalitionInverse.apply_raw, coalitionInverse_apply]
+
+-- ALIGN: ATLAS-STABLE-OWNED-PREIMAGE-ELIMINATION.
+def withCoalitionPreimage {X Y : Atlas} {Result : Type*} (arrow : Syntax X Y)
+    (target : Y.Coalition) (usePreimage : X.Coalition → Result) : Option Result :=
+  ((coalitionInverse arrow).apply target).map usePreimage
+
+theorem withCoalitionPreimage_eq {X Y : Atlas} {Result : Type*} (arrow : Syntax X Y)
+    (target : Y.Coalition) (usePreimage : X.Coalition → Result) :
+    withCoalitionPreimage arrow target usePreimage =
+      ((scopedInsertion arrow).preimage target).map usePreimage := by
+  rw [withCoalitionPreimage, coalitionInverse_apply]
+
 def forwardCodes {X Y : Atlas} : Syntax X Y → Nat → Option Nat
   | .primitive action => action.forwardCode
   | .identity => some
@@ -332,6 +441,20 @@ theorem scopedInsertion_comp_preimage {X M Y : Atlas} (second : Syntax M Y) (fir
   rw [scopedInsertion_comp]
   rfl
 
+/-- Normalization preserves every raw lookup, without a canonical-target premise. -/
+theorem rawPreimage_comp {X M Y : Atlas} (second : Syntax M Y) (first : Syntax X M)
+    (target : Y.CoalitionElement) :
+    rawPreimage (AtlasHom.composeAtlasHoms second first) target =
+      (rawPreimage second target).bind (rawPreimage first) := by
+  induction first with
+  | identity =>
+    cases second <;> simp [AtlasHom.composeAtlasHoms, rawPreimage_identity, rawPreimage_composite]
+  | primitive action =>
+    cases second <;> simp [AtlasHom.composeAtlasHoms, rawPreimage_identity, rawPreimage_composite]
+  | composite middle first ihMiddle _ =>
+    cases second <;> simp_all [AtlasHom.composeAtlasHoms, rawPreimage_identity,
+      rawPreimage_composite, Option.bind_assoc]
+
 theorem scopedInsertion_composite_preimage {X M Y : Atlas}
     (second : Syntax M Y) (first : Syntax X M) (target : Y.Coalition) :
     (scopedInsertion (.composite second first)).preimage target =
@@ -368,6 +491,16 @@ theorem StableTransversalAction.ofInverse_preimage {X Y : Atlas} (transversal : 
     (leftInverse : ∀ value, backward (mapCoalitionElement transversal value).val = some value)
     (value : Y.CoalitionElement) :
     (ofInverse transversal preserves backward leftInverse).insertion.preimage value = backward value := rfl
+
+/-- The native constructor retains the supplied callback on every raw target. -/
+-- ALIGN: ATLAS-STABLE-CONSTRUCTOR-RAW-INVERSE.
+theorem StableTransversalAction.ofInverse_rawPreimage {X Y : Atlas} (transversal : Transversal X Y)
+    (preserves : stableOriginPreserved transversal = true)
+    (backward : Y.CoalitionElement → Option X.Coalition)
+    (leftInverse : ∀ value, backward (mapCoalitionElement transversal value).val = some value)
+    (target : Y.CoalitionElement) :
+    StableCoalitionSyntax.rawPreimage (.primitive (ofInverse transversal preserves backward leftInverse)) target =
+      (backward target).map Subtype.val := rfl
 
 /-- The primitive certificate is precisely the checked Haskell boundary.
 Identity and composition derive stability by their constructor cases. -/
@@ -614,65 +747,6 @@ theorem coalitionCarrierInsertion_interpretation {X Y : Atlas} (f : StableTransv
   rw [CoalitionValue.presentation_value]
   exact f.coalitionInsertion_interpretation c.value
 
-/-- The inverse package retains an unchanged identity or a function returning
-certified sources. Composition builds this function before any target lookup. -/
-inductive CoalitionInverse : Atlas → Atlas → Type 2
-  | unchanged {X} : CoalitionInverse X X
-  | restoring {X Y} : (Y.Coalition → Option X.Coalition) → CoalitionInverse X Y
-
-def CoalitionInverse.apply {X Y : Atlas} : CoalitionInverse X Y → Y.Coalition → Option X.Coalition
-  | .unchanged, value => some value
-  | .restoring backward, value => backward value
-
--- ALIGN: ATLAS-STABLE-OWNED-INVERSE-COMPOSITION.
-def CoalitionInverse.comp {X Y Z : Atlas} (second : CoalitionInverse Y Z)
-    (first : CoalitionInverse X Y) : CoalitionInverse X Z :=
-  match second with
-  | .unchanged => first
-  | .restoring backwardSecond => match first with
-    | .unchanged => .restoring backwardSecond
-    | .restoring backwardFirst =>
-      .restoring (DomanialInsertion.composePartialInverses backwardFirst backwardSecond)
-
-theorem CoalitionInverse.apply_comp {X Y Z : Atlas} (second : CoalitionInverse Y Z)
-    (first : CoalitionInverse X Y) (target : Z.Coalition) :
-    (second.comp first).apply target = (second.apply target).bind first.apply := by
-  cases second <;> cases first <;> simp [comp, apply]
-
--- ALIGN: ATLAS-STABLE-OWNED-INVERSE.
-def coalitionInverse {X Y : Atlas} : StableTransversal X Y → CoalitionInverse X Y
-  | .identity => .unchanged
-  | .primitive transversal preserves backward leftInverse =>
-    .restoring (primitive transversal preserves backward leftInverse).coalitionCarrierInsertion.preimage
-  | .composite second first => second.coalitionInverse.comp first.coalitionInverse
-
-theorem coalitionInverse_apply {X Y : Atlas} (arrow : StableTransversal X Y)
-    (target : Y.Coalition) :
-    arrow.coalitionInverse.apply target = arrow.coalitionCarrierInsertion.preimage target := by
-  induction arrow with
-  | primitive transversal preserves backward leftInverse => rfl
-  | identity =>
-    simp [coalitionInverse, CoalitionInverse.apply,
-      coalitionCarrierInsertion_identity, DomanialInsertion.identity]
-  | @composite X Y Z second first ihSecond ihFirst =>
-    have composition : (composite second first).coalitionCarrierInsertion =
-        first.coalitionCarrierInsertion.comp second.coalitionCarrierInsertion :=
-      DomanialInsertion.reindex_comp _ _ _ _ _
-    rw [composition]
-    simp only [coalitionInverse, CoalitionInverse.apply_comp, ihSecond]
-    simp_rw [ihFirst]
-    rfl
-
--- ALIGN: ATLAS-STABLE-OWNED-PREIMAGE-ELIMINATION.
-def withCoalitionPreimage {X Y : Atlas} {Result : Type*} (arrow : StableTransversal X Y)
-    (target : Y.Coalition) (usePreimage : X.Coalition → Result) : Option Result :=
-  (arrow.coalitionInverse.apply target).map usePreimage
-
-theorem withCoalitionPreimage_eq {X Y : Atlas} {Result : Type*} (arrow : StableTransversal X Y)
-    (target : Y.Coalition) (usePreimage : X.Coalition → Result) :
-    arrow.withCoalitionPreimage target usePreimage =
-      (arrow.coalitionCarrierInsertion.preimage target).map usePreimage := by
-  rw [withCoalitionPreimage, coalitionInverse_apply]
 
 end StableTransversal
 

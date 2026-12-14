@@ -3797,6 +3797,15 @@ testDomanialInclusionUncoveredInverse =
               (\_ _ -> ())
             native = orderedAtlasTransposalTransposal
               (atlasTransversalOrderedTransposal (stableAtlasTransversalTransversal arrow))
+            observedImage = dominionTransversalImage sourceOwner (atlasWitness targetAtlas) arrow ()
+        assert "the public inclusion image law executes on a multi-page target"
+          (coaToDomIncImage sourceOwner (atlasWitness targetAtlas) insertion
+            (\_ (TestCellData value) -> if value == 0 then Just () else Nothing)
+            (\_ _ -> ()) () == ())
+        assert "the indexed inclusion observer retains the complete original target coalition"
+          (observedImage == zero)
+        withCoalitionElement observedImage $ \_ (TestCellData value) ->
+          assert "the indexed inclusion observer retains the original target datum" (value == 0)
         OwnedPageElement.withOriginPageElement (atlasPageElements sourceAtlas) $ \origin -> do
           let source = OwnedTransposal.ownedTransposalElementAt sourceAtlas origin
               image = mapOwnedAtlasTransposalObject native source
@@ -4487,6 +4496,18 @@ testDomanialInclusion =
       retainedCoalitionInverse = domIncToCoa naturals includedWitness
         (dominionMap naturals naturals permissiveDouble)
 
+  mapM_ (\value -> do
+    let expectedValue = successor (twice value)
+        expected = dominionCoalitionElement naturals expectedValue
+        directImage = dominionTransversalImage naturals includedWitness direct value
+        stagedImage = dominionTransversalImage naturals includedWitness staged value
+    assert "the Dominion observer follows the actual direct and composed arrows"
+      (directImage == expected && stagedImage == expected)
+    assert "the Dominion observer retains the actual mapped datum"
+      (preimage intoCoalition directImage == Just expectedValue
+        && preimage intoCoalition stagedImage == Just expectedValue))
+    [0, 7, 100]
+
   assert "the inclusion hom maps retain a failed off-image coalition lookup"
     (isNothing (preimage rejectedCoalitionInverse seven))
   assert "the inclusion hom maps retain the original successful off-image coalition lookup"
@@ -4509,6 +4530,33 @@ testDomanialInclusion =
           (isNothing (preimage rejectedCoalitionInverse rawSeven))
         assert "the inclusion hom maps retain successful raw off-image coalition lookups"
           (preimage retainedCoalitionInverse rawSeven == Just 42)
+        let rawIdentity = stableCoalitionRawPreimage identityStableAtlasTransversal rawSeven
+            rawRejected = stableCoalitionRawPreimage
+              (dominionMap naturals naturals double) rawSeven
+            rawRetained = stableCoalitionRawPreimage
+              (dominionMap naturals naturals permissiveDouble) rawSeven
+        assert "the raw stable identity retains the noncanonical cached rank"
+          (fmap coalitionElementRank rawIdentity == Just 8
+            && (rawIdentity >>= preimage intoCoalition) == Just 7)
+        assert "the raw stable observer retains failed native lookups"
+          (isNothing rawRejected)
+        assert "the raw stable observer retains successful off-image native lookups"
+          ((rawRetained >>= preimage intoCoalition) == Just 42
+            && fmap coalitionElementRank rawRetained == Just 42)
+        let witnessedIdentity = stableCoalitionWitnessPreimage includedWitness
+              identityStableAtlasTransversal rawSeven
+            witnessedRejected = stableCoalitionWitnessPreimage includedWitness
+              (dominionMap naturals naturals double) rawSeven
+            witnessedRetained = stableCoalitionWitnessPreimage includedWitness
+              (dominionMap naturals naturals permissiveDouble) rawSeven
+        assert "the witness-indexed identity retains the complete noncanonical input"
+          (fmap coalitionElementRank witnessedIdentity == Just 8
+            && (witnessedIdentity >>= preimage intoCoalition) == Just 7)
+        assert "the witness-indexed inverse retains failed raw lookups"
+          (isNothing witnessedRejected)
+        assert "the witness-indexed inverse retains the original off-image success"
+          ((witnessedRetained >>= preimage intoCoalition) == Just 42
+            && fmap coalitionElementRank witnessedRetained == Just 42)
 
   withPageElement (atlasOriginCell included) $ \origin ->
     case unrank (atlasDataAt included origin) 4 of
