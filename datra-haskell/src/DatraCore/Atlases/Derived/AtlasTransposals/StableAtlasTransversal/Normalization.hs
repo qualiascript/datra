@@ -9,6 +9,7 @@
 #include "../../../../LiquidPlugin.h"
 {-@ LIQUID "--reflection" @-}
 {-@ LIQUID "--higherorder" @-}
+{-@ LIQUID "--etabeta" @-}
 {-@ LIQUID "--fast" @-}
 {-@ LIQUID "--ple" @-}
 -- Structural observations keep proof unfolding bounded across normalization.
@@ -96,18 +97,71 @@ import Prelude hiding ((.), id)
 
 import StableAtlasTransversal.Core
 
-{-@ codeCompositionAssociative :: third:(Natural -> Maybe Natural) -> second:(Natural -> Maybe Natural)
-      -> first:(Natural -> Maybe Natural) -> code:Natural
-      -> {composePartialInverses third (composePartialInverses second first) code
-           == composePartialInverses (composePartialInverses third second) first code} @-}
-codeCompositionAssociative :: (Natural -> Maybe Natural) -> (Natural -> Maybe Natural)
-  -> (Natural -> Maybe Natural) -> Natural -> ()
-codeCompositionAssociative _ second first code =
-  case first code of
+{-@ partialInverseAssociativeAt :: third:(c -> Maybe d) -> second:(b -> Maybe c)
+      -> first:(a -> Maybe b) -> value:a
+      -> {composePartialInverses third (composePartialInverses second first) value
+           == composePartialInverses (composePartialInverses third second) first value} @-}
+partialInverseAssociativeAt :: (c -> Maybe d) -> (b -> Maybe c)
+  -> (a -> Maybe b) -> a -> ()
+partialInverseAssociativeAt _ second first value =
+  case first value of
     Nothing -> ()
     Just middle -> case second middle of
       Nothing -> ()
       Just _ -> ()
+
+-- | Both associations name the same complete callback, including failed and
+-- off-image lookups. The pointwise proof justifies the function observation.
+{-@ associatedPartialInverse :: third:(c -> Maybe d) -> second:(b -> Maybe c)
+      -> first:(a -> Maybe b)
+      -> {callback:(a -> Maybe d) |
+           callback == composePartialInverses third (composePartialInverses second first)
+           && callback == composePartialInverses (composePartialInverses third second) first} @-}
+associatedPartialInverse :: (c -> Maybe d) -> (b -> Maybe c) -> (a -> Maybe b) -> a -> Maybe d
+associatedPartialInverse third second first value =
+  partialInverseAssociativeAt third second first value `seq`
+  composePartialInverses third (composePartialInverses second first) value
+
+{-@ coalitionInverseRightIdentity :: inverse:StableCoalitionInverse source target
+      -> {composeStableCoalitionInverses inverse UnchangedCoalitionInverse == inverse} @-}
+coalitionInverseRightIdentity :: StableCoalitionInverse source target -> ()
+coalitionInverseRightIdentity UnchangedCoalitionInverse = ()
+coalitionInverseRightIdentity (RestoringCoalitionInverse _) = ()
+
+{-@ coalitionInverseAssociative :: third:StableCoalitionInverse next target
+      -> second:StableCoalitionInverse middle next -> first:StableCoalitionInverse source middle
+      -> {composeStableCoalitionInverses third (composeStableCoalitionInverses second first)
+           == composeStableCoalitionInverses (composeStableCoalitionInverses third second) first} @-}
+coalitionInverseAssociative :: StableCoalitionInverse next target -> StableCoalitionInverse middle next
+  -> StableCoalitionInverse source middle -> ()
+coalitionInverseAssociative UnchangedCoalitionInverse _ _ = ()
+coalitionInverseAssociative (RestoringCoalitionInverse _) UnchangedCoalitionInverse _ = ()
+coalitionInverseAssociative (RestoringCoalitionInverse _) (RestoringCoalitionInverse _) UnchangedCoalitionInverse = ()
+coalitionInverseAssociative (RestoringCoalitionInverse third) (RestoringCoalitionInverse second)
+    (RestoringCoalitionInverse first) =
+  associatedPartialInverse (coalitionInverseFunction first) (coalitionInverseFunction second)
+    (coalitionInverseFunction third) `seq` ()
+
+-- | Observe composition of the existing inverse package at an unrestricted
+-- target. Identity retains its entire input; restoring branches keep their
+-- original callbacks and do not add a canonicality test.
+{-@ rawCoalitionInverseComposition
+      :: second:StableCoalitionInverse (AtlasObject ma ms md) (AtlasObject ta ts td)
+      -> first:StableCoalitionInverse (AtlasObject sa ss sd) (AtlasObject ma ms md)
+      -> target:CoalitionData ta ts td
+      -> {coalitionRawPreimageFunction (rawCoalitionInverse (composeStableCoalitionInverses second first)) target
+           == composePartialInverses (coalitionRawPreimageFunction (rawCoalitionInverse first))
+                (coalitionRawPreimageFunction (rawCoalitionInverse second)) target} @-}
+rawCoalitionInverseComposition
+  :: StableCoalitionInverse (AtlasObject ma ms md) (AtlasObject ta ts td)
+  -> StableCoalitionInverse (AtlasObject sa ss sd) (AtlasObject ma ms md)
+  -> CoalitionData ta ts td -> ()
+rawCoalitionInverseComposition UnchangedCoalitionInverse _ _ = ()
+rawCoalitionInverseComposition (RestoringCoalitionInverse second) UnchangedCoalitionInverse target =
+  case coalitionInverseFunction second target of
+    Nothing -> ()
+    Just _ -> ()
+rawCoalitionInverseComposition (RestoringCoalitionInverse _) (RestoringCoalitionInverse _) _ = ()
 
 
 type role NormalizedStable nominal nominal
@@ -117,7 +171,8 @@ type role NormalizedStable nominal nominal
            stableCoalitionSourceOwner arrow == stableCoalitionSourceOwner normalizationOriginal
            && stableCoalitionTargetOwner arrow == stableCoalitionTargetOwner normalizationOriginal
            && (stableCoalitionOwnersCompatible arrow <=> stableCoalitionOwnersCompatible normalizationOriginal)
-           && StableNativeOwners arrow normalizationOriginal}
+           && StableNativeOwners arrow normalizationOriginal
+           && stableCoalitionInverse arrow == stableCoalitionInverse normalizationOriginal}
       , normalizationForward :: code:Natural
            -> {stableCoalitionForwardCodes normalizationResult code == stableCoalitionForwardCodes normalizationOriginal code}
       , normalizationInverse :: code:Natural
@@ -148,6 +203,7 @@ normalizationNativeOriginalObserved (NormalizedStable _ _ _ _ _) = ()
       && (stableCoalitionOwnersCompatible (normalizationOriginal P) <=> stableCoalitionOwnersCompatible B)
       && stableCoalitionForwardCodes (normalizationOriginal P) == stableCoalitionForwardCodes B
       && stableCoalitionInverseCodes (normalizationOriginal P) == stableCoalitionInverseCodes B
+      && stableCoalitionInverse (normalizationOriginal P) == stableCoalitionInverse B
       && normalizationNativeOriginal P == stableAtlasTransversalTransposal B
       && StableNativeOwners (normalizationOriginal P) B @-}
 
@@ -188,7 +244,7 @@ codeRightIdentity _ _ = ()
 codeReassociatedForward :: (Natural -> Maybe Natural) -> (Natural -> Maybe Natural)
   -> (Natural -> Maybe Natural) -> (Natural -> Maybe Natural) -> (Natural -> ()) -> Natural -> ()
 codeReassociatedForward first middle second _ childProof code =
-  codeCompositionAssociative second middle first code `seq`
+  partialInverseAssociativeAt second middle first code `seq`
     case first code of
       Nothing -> ()
       Just intermediate -> childProof intermediate
@@ -204,8 +260,8 @@ codeReassociatedInverse :: (Natural -> Maybe Natural) -> (Natural -> Maybe Natur
 codeReassociatedInverse first middle second normalized childProof code =
   childProof code `seq`
     case normalized code of
-      Nothing -> codeCompositionAssociative first middle second code
-      Just _ -> codeCompositionAssociative first middle second code
+      Nothing -> partialInverseAssociativeAt first middle second code
+      Just _ -> partialInverseAssociativeAt first middle second code
 
 {-@ predicate NormalizedComposition SECOND FIRST P =
       stableCoalitionSourceOwner (normalizationOriginal P) ==
@@ -218,6 +274,8 @@ codeReassociatedInverse first middle second normalized childProof code =
         composePartialInverses (stableCoalitionForwardCodes SECOND) (stableCoalitionForwardCodes FIRST)
       && stableCoalitionInverseCodes (normalizationOriginal P) ==
         composePartialInverses (stableCoalitionInverseCodes FIRST) (stableCoalitionInverseCodes SECOND)
+      && stableCoalitionInverse (normalizationOriginal P) ==
+        composeStableCoalitionInverses (stableCoalitionInverse SECOND) (stableCoalitionInverse FIRST)
       && normalizationNativeOriginal P ==
         stableAtlasTransversalTransposal (CompositeStableAtlasTransversal SECOND FIRST)
       && StableNativeOwners (normalizationOriginal P) (CompositeStableAtlasTransversal SECOND FIRST) @-}
@@ -277,6 +335,7 @@ rawIdentityRightNormalization second identity@IdentityStableAtlasTransversal =
   let observed = coalitionCodeFunctions second
       original = CompositeStableAtlasTransversal second identity
   in stableAtlasTransversalTransposal original `seq`
+     coalitionInverseRightIdentity (stableCoalitionInverse second) `seq`
      NormalizedStable original second
        (codeRightIdentity (observedForwardCodes observed))
        (codeLeftIdentity (observedInverseCodes observed))
@@ -378,6 +437,9 @@ nativeReassociated second middle first child original result source target =
            && stableCoalitionInverseCodes (normalizationOriginal packet) ==
              composePartialInverses (composePartialInverses (stableCoalitionInverseCodes first) (stableCoalitionInverseCodes middle))
                (stableCoalitionInverseCodes second)
+           && stableCoalitionInverse (normalizationOriginal packet) ==
+             composeStableCoalitionInverses (stableCoalitionInverse second)
+               (composeStableCoalitionInverses (stableCoalitionInverse middle) (stableCoalitionInverse first))
            && StableNativeOwners (normalizationOriginal packet)
                 (CompositeStableAtlasTransversal second (CompositeStableAtlasTransversal middle first))
            && normalizationNativeOriginal packet ==
@@ -387,6 +449,8 @@ reassociatedNormalization :: StableAtlasTransversal next target -> StableAtlasTr
 reassociatedNormalization second middle first child =
   stableNativeOwnersAssociativity second middle first `seq`
   stableCoalitionOwnersAssociativity second middle first `seq`
+  coalitionInverseAssociative (stableCoalitionInverse second) (stableCoalitionInverse middle)
+    (stableCoalitionInverse first) `seq`
     let firstCodes = coalitionCodeFunctions first
         middleCodes = coalitionCodeFunctions middle
         secondCodes = coalitionCodeFunctions second
@@ -463,9 +527,29 @@ normalizedForwardCodes second first = normalizationForward (normalizedStableData
            == composePartialInverses (stableCoalitionInverseCodes first) (stableCoalitionInverseCodes second) code} @-}
 normalizedInverseCodes :: StableAtlasTransversal middle target -> StableAtlasTransversal source middle -> Natural -> ()
 normalizedInverseCodes second first = normalizationInverse (normalizedStableData second first)
+
+-- | Normalization retains the complete raw lookup, including failures,
+-- successful off-image results and noncanonical records passed through identity.
+-- ALIGN: ATLAS-STABLE-NORMALIZED-RAW-LOOKUP.
+{-@ normalizedRawPreimage
+      :: second:StableAtlasTransversal (AtlasObject ma ms md) (AtlasObject ta ts td)
+      -> first:StableAtlasTransversal (AtlasObject sa ss sd) (AtlasObject ma ms md)
+      -> target:CoalitionData ta ts td
+      -> {stableCoalitionRawPreimage (composeStableAtlasTransversals second first) target
+           == composePartialInverses (stableCoalitionRawPreimage first)
+                (stableCoalitionRawPreimage second) target} @-}
+normalizedRawPreimage
+  :: StableAtlasTransversal (AtlasObject ma ms md) (AtlasObject ta ts td)
+  -> StableAtlasTransversal (AtlasObject sa ss sd) (AtlasObject ma ms md)
+  -> CoalitionData ta ts td -> ()
+normalizedRawPreimage second first target =
+  composeStableAtlasTransversals second first `seq`
+  rawCoalitionInverseComposition (stableCoalitionInverse second) (stableCoalitionInverse first) target
+
 -- ALIGN: ATLAS-STABLE-COMPOSITION.
 -- ALIGN: ATLAS-STABLE-NORMALIZED-OWNERS.
 -- ALIGN: ATLAS-STABLE-NORMALIZED-NATIVE-OWNERS.
+-- ALIGN: ATLAS-STABLE-NORMALIZED-RAW-INVERSE.
 {-@ reflect composeStableAtlasTransversals @-}
 {-@ composeStableAtlasTransversals :: second:StableAtlasTransversal middle target
       -> first:StableAtlasTransversal source middle
@@ -473,6 +557,8 @@ normalizedInverseCodes second first = normalizationInverse (normalizedStableData
            stableCoalitionSourceOwner result == stableCoalitionSourceOwner (CompositeStableAtlasTransversal second first)
            && stableCoalitionTargetOwner result == stableCoalitionTargetOwner (CompositeStableAtlasTransversal second first)
            && (stableCoalitionOwnersCompatible result <=> stableCoalitionOwnersCompatible (CompositeStableAtlasTransversal second first))
+           && stableCoalitionInverse result ==
+                composeStableCoalitionInverses (stableCoalitionInverse second) (stableCoalitionInverse first)
            && atlasTransposalSourceOwner (stableAtlasTransversalTransposal result)
                 == atlasTransposalSourceOwner (composeAtlasTransposals (stableAtlasTransversalTransposal second) (stableAtlasTransversalTransposal first))
            && atlasTransposalTargetOwner (stableAtlasTransversalTransposal result)

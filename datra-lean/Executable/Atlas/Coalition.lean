@@ -54,7 +54,6 @@ def withCoalitionElement {X : Atlas} {Result : Sort*} (c : X.CoalitionElement)
   let viewed := viewCoalitionElement c
   useElement viewed.1 viewed.2
 
--- ALIGN: COALITION-CONSTRUCTOR-ELIM.
 theorem coalitionElement_eliminate {X : Atlas} {Result : Sort*} (source : X.Element)
     (charted : Charter.CachedCellData X source.val.cell) (originRank : Nat)
     (useElement : (source : X.Element) → X.cellData source.val.cell → Result) :
@@ -105,6 +104,19 @@ theorem coalitionElementAt_originImage {X : Atlas} (c : X.CoalitionElement) (tar
 def CoalitionElement.Valid {X : Atlas} (c : X.CoalitionElement) : Prop :=
   c.charted.Valid c.source ∧ c.originRank = X.originImageRank c.source c.datum ∧
     c.source = FolioData.ValidElement.originElement X.pages
+
+/-- The cache check on the accepted owning carrier does not establish which
+occurrence the record stores. Canonical origin is a separate invariant. -/
+def CoalitionElement.cacheValid {X : Atlas} (c : X.CoalitionElement) : Bool :=
+  if Charter.chartedDatumValid X c.source c.charted then
+    decide (c.originRank = X.originImageRank c.source c.datum)
+  else false
+
+theorem CoalitionElement.cacheValid_iff {X : Atlas} (c : X.CoalitionElement) :
+    c.cacheValid = true ↔
+      c.charted.Valid c.source ∧ c.originRank = X.originImageRank c.source c.datum := by
+  simp only [cacheValid, Bool.ite_eq_true_distrib, decide_eq_true_eq, Bool.false_eq_true]
+  split <;> simp_all only [Charter.chartedDatumValid_iff, true_and, false_and]
 
 /-- Equality of complete owners transports the cached coalition domain and
 its canonical origin, even when endpoint carrier types were hidden. -/
@@ -192,7 +204,6 @@ def coalitionCounitInsertion {Element Value Source : Type*}
 
 /-- The public constructor uses the shared canonical cache and retains the
 exact owning origin and its image rank. -/
--- ALIGN: COALITION-CHECKED-CONSTRUCTOR.
 def coalitionElement_checked {X : Atlas} (source : X.Element)
     (atOrigin : source = FolioData.ValidElement.originElement X.pages)
     (datum : X.cellData source.val.cell) (witness : X.CoverageWitness)
@@ -202,7 +213,6 @@ def coalitionElement_checked {X : Atlas} (source : X.Element)
   ⟨⟨source, charted.val, witness.regionOriginRank⟩,
     charted.property, coverageWitnessRankMatches X source datum witness covers, atOrigin⟩
 
--- ALIGN: COALITION-PUBLIC-CONSTRUCTOR-ELIM.
 theorem coalitionElement_checked_eliminate {X : Atlas} {Result : Sort*} (source : X.Element)
     (atOrigin : source = FolioData.ValidElement.originElement X.pages)
     (datum : X.cellData source.val.cell) (witness : X.CoverageWitness)
@@ -211,7 +221,6 @@ theorem coalitionElement_checked_eliminate {X : Atlas} {Result : Sort*} (source 
     withCoalitionElement (coalitionElement_checked source atOrigin datum witness covers).val useElement =
       useElement source datum := rfl
 
--- ALIGN: COALITION-CONSTRUCTOR-VIEW.
 theorem coalitionElement_checked_view {X : Atlas} (source : X.Element)
     (atOrigin : source = FolioData.ValidElement.originElement X.pages)
     (datum : X.cellData source.val.cell) (witness : X.CoverageWitness)
@@ -314,7 +323,6 @@ theorem CertifiedCoalitionElement.ext_rank {X : Atlas}
     (left right : X.CertifiedCoalitionElement) (same : left.rank = right.rank) : left = right :=
   CertifiedCoalitionElement.ext left right ((left.rank_eq_iff right).mp same)
 
--- ALIGN: COALITION-CANONICAL-RECONSTRUCTION.
 theorem coalitionElement_checked_reconstruct {X : Atlas} (element : X.CertifiedCoalitionElement)
     (witness : X.CoverageWitness)
     (covers : X.coverageWitnessCovers element.val.source element.val.datum witness = true) :
@@ -322,7 +330,6 @@ theorem coalitionElement_checked_reconstruct {X : Atlas} (element : X.CertifiedC
       element :=
   CertifiedCoalitionElement.ext _ _ rfl
 
--- ALIGN: COALITION-WITNESS-INDEPENDENT.
 theorem coalitionElement_checked_witnessIndependent {X : Atlas} (source : X.Element)
     (atOrigin : source = FolioData.ValidElement.originElement X.pages)
     (datum : X.cellData source.val.cell) (first second : X.CoverageWitness)
@@ -400,12 +407,10 @@ def coalitionFromCharted {X : Atlas} (source : X.Element)
     datum.property, rfl, atOrigin⟩
 
 /-- The finite decoder shares Charter's canonicalization and retains its origin. -/
--- ALIGN: COALITION-DECODE.
 def coalitionUnrank (X : Atlas) (candidate : Nat) : Option X.CertifiedCoalitionElement :=
   (Charter.cachedUnrank X (FolioData.ValidElement.originElement X.pages) candidate).map
     (coalitionFromCharted (FolioData.ValidElement.originElement X.pages) rfl)
 
--- ALIGN: COALITION-ROUNDTRIP.
 theorem coalition_roundtrip {X : Atlas} (c : X.CertifiedCoalitionElement) :
     coalitionUnrank X (coalitionElementCode c.val) = some c := by
   rcases c with ⟨⟨source, datum, cachedRank⟩, valid⟩

@@ -12,6 +12,10 @@ import Executable.Atlas.DomanialInclusion
 import Executable.Atlas.DomanialInclusionOrder
 import Executable.Atlas.DomanialInclusionOrdered
 import Executable.Atlas.DomanialInclusionPreimage
+import Executable.Atlas.RawCoalition
+import Executable.Atlas.OwnedCoalition
+import Executable.Atlas.NativeCoalitionSyntax
+import Executable.Atlas.DomanialInclusionNative
 import Executable.Atlas.Charter
 import Executable.Atlas.CharterObject
 import Executable.Atlas.CharterUnitObservation

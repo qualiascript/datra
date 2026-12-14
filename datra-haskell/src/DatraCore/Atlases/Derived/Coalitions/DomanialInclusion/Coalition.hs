@@ -38,7 +38,9 @@ import DomanialInclusion.Data (DominionCellData, dominionCellData, dominionCellD
 import DomanialInclusion.Presentation
   ( DominionAtlas, DominionAtlasObject, DominionPaginationScope, dominionAtlas, dominionAcceptsDatum )
 import Folio (folioLength)
-import PageElements (PageElement, normalizePageElement, withPageElement, originPageElement)
+import PageElements (PageElement, pageElementDomain, normalizePageElement, originPageElement)
+import PageElements.Ownership
+  ( OwnedPageElement, ownedPageElement, ownedPageElementDomain, withOriginPageElement )
 import PageElements.Structure
   ( SomePageElement (..), pageElementPage
   , somePageElementPrecedesReflexive, somePageElementTransportedReflexive )
@@ -99,36 +101,39 @@ dominionCoalitionElement :: forall a owner. DominionAtlas owner a -> a
   -> CoalitionData owner (DominionPaginationScope a) (DominionCellData a)
 dominionCoalitionElement owner value =
   let valueAtlas = dominionAtlas owner
-  in withPageElement (originPageElement (atlasPageElements valueAtlas)) $ \origin ->
+  in withOriginPageElement (atlasPageElements valueAtlas) $ \origin ->
        dominionCoalitionElementAt owner origin value
 
 {-@ dominionCoalitionElementAt :: owner:DominionAtlas ownerScope a
-      -> source:{PageElement (DominionPaginationScope a) object |
-           cellTraceValid (dominionAtlas owner) source
-           && SomePageElement source == originPageElement (atlasPageElements (dominionAtlas owner))}
+      -> source:{OwnedPageElement (DominionPaginationScope a) object |
+           ownedPageElementDomain source == pageElementDomain (atlasPageElements (dominionAtlas owner))
+           && SomePageElement (ownedPageElement source) == originPageElement (atlasPageElements (dominionAtlas owner))}
       -> value:a
       -> {element:CoalitionData ownerScope (DominionPaginationScope a) (DominionCellData a) |
            coalitionValue element == value
            && coalitionElementValid (dominionAtlas owner) element
-           && coalitionElementSource element == SomePageElement source} @-}
-dominionCoalitionElementAt :: forall a owner object. DominionAtlas owner a -> PageElement (DominionPaginationScope a) object -> a
+           && coalitionElementSource element == SomePageElement (ownedPageElement source)} @-}
+dominionCoalitionElementAt :: forall a owner object. DominionAtlas owner a -> OwnedPageElement (DominionPaginationScope a) object -> a
   -> CoalitionData owner (DominionPaginationScope a) (DominionCellData a)
-dominionCoalitionElementAt owner source value =
-  let valueAtlas = dominionAtlas owner
+dominionCoalitionElementAt owner owned value =
+  let source = ownedPageElement owned
+      valueAtlas = dominionAtlas owner
       datum = dominionCellData value :: DominionCellData a object
   in dominionAcceptsDatum owner source datum `seq`
      let witness = dominionCoverage valueAtlas source datum
-         element = coalitionElement valueAtlas source datum witness
-     in coalitionValueConstructed valueAtlas source datum witness `seq` element
+         element = coalitionElement valueAtlas owned datum witness
+     in coalitionValueConstructed valueAtlas owned datum witness `seq` element
 
 {-@ coalitionValueConstructed :: owner:Atlas a s (DominionCellData value) o f
-      -> source:{PageElement s object | cellTraceValid owner source
-           && SomePageElement source == originPageElement (atlasPageElements owner)}
-      -> datum:{DominionCellData value object | atlasAcceptsDatum owner source datum}
+      -> source:{OwnedPageElement s object |
+           ownedPageElementDomain source == pageElementDomain (atlasPageElements owner)
+           && cellTraceValid owner (ownedPageElement source)
+           && SomePageElement (ownedPageElement source) == originPageElement (atlasPageElements owner)}
+      -> datum:{DominionCellData value object | atlasAcceptsDatum owner (ownedPageElement source) datum}
       -> witness:{CoverageWitness a s (DominionCellData value) |
-           coverageWitnessCovers owner source datum witness}
+           coverageWitnessCovers owner (ownedPageElement source) datum witness}
       -> {coalitionValue (coalitionElement owner source datum witness) == dominionCellDataValue datum} @-}
-coalitionValueConstructed :: Atlas a s (DominionCellData value) o f -> PageElement s object
+coalitionValueConstructed :: Atlas a s (DominionCellData value) o f -> OwnedPageElement s object
   -> DominionCellData value object -> CoverageWitness a s (DominionCellData value) -> ()
 coalitionValueConstructed owner source datum witness =
   coalitionElementView owner source datum witness

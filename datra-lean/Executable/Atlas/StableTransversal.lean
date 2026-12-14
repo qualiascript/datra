@@ -1,4 +1,5 @@
 import Executable.Atlas.Coalition
+import Executable.CoalitionInverse
 
 namespace Datra.Executable.Atlas
 open CategoryTheory
@@ -61,13 +62,52 @@ theorem stableOriginPreserved_interpretation {X Y : Atlas} (f : Transversal X Y)
     stableOrigin_interpretation, stableOrigin_interpretation]
   rfl
 
-/-- The stored primitive insertion restricts its source to canonical records.
-Its inverse accepts raw target records and returns only certified source data. -/
-structure StableTransversalAction (X Y : Atlas) where
+/-- A native construction retains its original raw target carrier. The forward
+equation connects that carrier to the actual mapped coalition; the inverse has
+no validity precondition on its input. -/
+structure StableTransversalConstruction (X Y : Atlas) (RawTarget : Type*)
+    (targetRecord : Y.CoalitionElement → RawTarget) where
   transversal : Transversal X Y
   preserves : stableOriginPreserved transversal = true
-  insertion : DomanialInsertion X.Coalition Y.CoalitionElement
-  forward : ∀ value, insertion.map value = (mapCoalitionElement transversal value).val
+  insertion : DomanialInsertion X.Coalition RawTarget
+  forward : ∀ value, insertion.map value = targetRecord (mapCoalitionElement transversal value).val
+
+/-- The interpreted record view specializes the same construction type. -/
+abbrev StableTransversalAction (X Y : Atlas) :=
+  StableTransversalConstruction X Y Y.CoalitionElement id
+
+/-- Restrict only the input supplied to the original raw inverse. The actual
+transversal and its stability evidence are retained without rebuilding them. -/
+def StableTransversalConstruction.toAction {X Y : Atlas} {RawTarget : Type*}
+    {targetRecord : Y.CoalitionElement → RawTarget}
+    (construction : StableTransversalConstruction X Y RawTarget targetRecord) :
+    StableTransversalAction X Y where
+  transversal := construction.transversal
+  preserves := construction.preserves
+  insertion :=
+    { map value := (mapCoalitionElement construction.transversal value).val
+      preimage target := construction.insertion.preimage (targetRecord target)
+      leftInverse value := by
+        rw [← construction.forward value]
+        exact construction.insertion.leftInverse value }
+  forward _ := rfl
+
+theorem StableTransversalConstruction.toAction_preimage {X Y : Atlas} {RawTarget : Type*}
+    {targetRecord : Y.CoalitionElement → RawTarget}
+    (construction : StableTransversalConstruction X Y RawTarget targetRecord)
+    (target : Y.CoalitionElement) :
+    construction.toAction.insertion.preimage target =
+      construction.insertion.preimage (targetRecord target) := rfl
+
+theorem StableTransversalConstruction.toAction_eq {X Y : Atlas}
+    (action : StableTransversalAction X Y) : action.toAction = action := by
+  cases action with
+  | mk transversal preserves insertion forward =>
+    simp only [toAction, StableTransversalConstruction.mk.injEq, true_and]
+    apply DomanialInsertion.ext
+    · funext value
+      exact (forward value).symm
+    · rfl
 
 /-- The stored raw-target insertion maps every canonical source into the
 canonical carrier of the mapper's retained target Atlas. -/
@@ -190,64 +230,20 @@ theorem scopedInsertion_primitive_preimage {X Y : Atlas} (action : StableTransve
     (target : Y.Coalition) :
     (scopedInsertion (.primitive action)).preimage target = action.insertion.preimage target.val := rfl
 
-/-- A primitive retains its inverse on every raw target, while identity keeps
-an arbitrary input unchanged. A successful primitive lookup certifies its source. -/
-inductive CoalitionInverse : Atlas → Atlas → Type 2
-  | unchanged {X} : CoalitionInverse X X
-  | restoring {X Y} : (Y.CoalitionElement → Option X.Coalition) → CoalitionInverse X Y
+/-- The interpreted occurrence carrier specializes the shared raw interpreter. -/
+abbrev CoalitionInverse := Datra.Executable.CoalitionInverse
+  (fun X : Atlas => X.CoalitionElement) (fun X : Atlas => X.Coalition) (fun _ => Subtype.val)
 
-/-- Observe the existing inverse as a first-class callback on raw records. -/
-structure CoalitionRawPreimage (X Y : Atlas) where
-  callback : Y.CoalitionElement → Option X.CoalitionElement
-
--- ALIGN: ATLAS-STABLE-RAW-INVERSE-OBSERVATION.
-def CoalitionInverse.rawLookup {X Y : Atlas} : CoalitionInverse X Y → CoalitionRawPreimage X Y
-  | .unchanged => ⟨some⟩
-  | .restoring backward => ⟨fun value => (backward value).map Subtype.val⟩
-
-def CoalitionInverse.applyRaw {X Y : Atlas} (inverse : CoalitionInverse X Y)
-    (target : Y.CoalitionElement) : Option X.CoalitionElement :=
-  inverse.rawLookup.callback target
-
-/-- The canonical view uses the same callback and retains its complete result. -/
-def CoalitionInverse.apply {X Y : Atlas} : CoalitionInverse X Y → Y.Coalition → Option X.Coalition
-  | .unchanged, value => some value
-  | .restoring backward, value => backward value.val
-
-theorem CoalitionInverse.apply_raw {X Y : Atlas} (inverse : CoalitionInverse X Y)
-    (target : Y.Coalition) :
-    (inverse.apply target).map Subtype.val = inverse.applyRaw target.val := by
-  cases inverse <;> rfl
-
--- ALIGN: ATLAS-STABLE-OWNED-INVERSE-COMPOSITION.
-def CoalitionInverse.comp {X Y Z : Atlas} (second : CoalitionInverse Y Z)
-    (first : CoalitionInverse X Y) : CoalitionInverse X Z :=
-  match second with
-  | .unchanged => first
-  | .restoring backwardSecond => match first with
-    | .unchanged => .restoring backwardSecond
-    | .restoring backwardFirst =>
-      .restoring (fun target => (backwardSecond target).bind (fun value => backwardFirst value.val))
-
-theorem CoalitionInverse.applyRaw_comp {X Y Z : Atlas} (second : CoalitionInverse Y Z)
-    (first : CoalitionInverse X Y) (target : Z.CoalitionElement) :
-    (second.comp first).applyRaw target = (second.applyRaw target).bind first.applyRaw := by
-  cases second <;> cases first <;> simp [comp, applyRaw, rawLookup, Option.map_bind]
-
-theorem CoalitionInverse.apply_comp {X Y Z : Atlas} (second : CoalitionInverse Y Z)
-    (first : CoalitionInverse X Y) (target : Z.Coalition) :
-    (second.comp first).apply target = (second.apply target).bind first.apply := by
-  cases second <;> cases first <;> simp [comp, apply]
+abbrev CoalitionRawPreimage := Datra.Executable.CoalitionRawPreimage
+  (fun X : Atlas => X.CoalitionElement)
 
 -- ALIGN: ATLAS-STABLE-ACTION-RAW-INVERSE.
 def actionCoalitionInverse {X Y : Atlas} (action : StableTransversalAction X Y) : CoalitionInverse X Y :=
   .restoring action.insertion.preimage
 
 -- ALIGN: ATLAS-STABLE-OWNED-INVERSE.
-def coalitionInverse {X Y : Atlas} : Syntax X Y → CoalitionInverse X Y
-  | .identity => .unchanged
-  | .primitive action => actionCoalitionInverse action
-  | .composite second first => (coalitionInverse second).comp (coalitionInverse first)
+def coalitionInverse {X Y : Atlas} (arrow : Syntax X Y) : CoalitionInverse X Y :=
+  Datra.Executable.CoalitionInverse.evaluate (fun action => actionCoalitionInverse action) arrow
 
 -- ALIGN: ATLAS-STABLE-RAW-INVERSE.
 def rawInverse {X Y : Atlas} (arrow : Syntax X Y) : CoalitionRawPreimage X Y :=
@@ -270,7 +266,7 @@ theorem rawPreimage_composite {X M Y : Atlas} (second : Syntax M Y) (first : Syn
     (target : Y.CoalitionElement) :
     rawPreimage (.composite second first) target =
       (rawPreimage second target).bind (rawPreimage first) :=
-  CoalitionInverse.applyRaw_comp _ _ _
+  Datra.Executable.CoalitionInverse.applyRaw_comp _ _ _
 
 /-- Canonical lookup is a view of the raw interpreter, including off-image success. -/
 theorem coalitionInverse_apply {X Y : Atlas} (arrow : Syntax X Y) (target : Y.Coalition) :
@@ -279,14 +275,16 @@ theorem coalitionInverse_apply {X Y : Atlas} (arrow : Syntax X Y) (target : Y.Co
   | primitive action => rfl
   | identity => rfl
   | composite second first ihSecond ihFirst =>
-    simp only [coalitionInverse, CoalitionInverse.apply_comp, scopedInsertion,
-      DomanialInsertion.comp, DomanialInsertion.composePartialInverses, ihSecond]
+    simp only [coalitionInverse, Datra.Executable.CoalitionInverse.evaluate,
+      Datra.Executable.CoalitionInverse.apply_comp, scopedInsertion,
+      DomanialInsertion.comp, DomanialInsertion.composePartialInverses] at *
+    rw [ihSecond]
     simp_rw [ihFirst]
 
 theorem rawPreimage_canonical {X Y : Atlas} (arrow : Syntax X Y) (target : Y.Coalition) :
     rawPreimage arrow target.val = ((scopedInsertion arrow).preimage target).map Subtype.val := by
   change (coalitionInverse arrow).applyRaw target.val = _
-  rw [← CoalitionInverse.apply_raw, coalitionInverse_apply]
+  rw [← Datra.Executable.CoalitionInverse.apply_raw, coalitionInverse_apply]
 
 -- ALIGN: ATLAS-STABLE-OWNED-PREIMAGE-ELIMINATION.
 def withCoalitionPreimage {X Y : Atlas} {Result : Type*} (arrow : Syntax X Y)
@@ -347,8 +345,8 @@ theorem inverseCodes_comp {X M Y : Atlas} (second : Syntax M Y) (first : Syntax 
   | composite middle first ihMiddle _ =>
     cases second <;> simp_all [AtlasHom.composeAtlasHoms, inverseCodes, funext_iff, Option.bind_assoc]
 
-/-- A normalization result retains its owners, compatibility, and both pointwise
-observations of the original syntax. -/
+/-- A normalization result retains its owners, compatibility, scalar
+observations and complete original coalition inverse. -/
 structure NormalizedStable (X Y : Atlas) where
   original : Syntax X Y
   result : Syntax X Y
@@ -357,6 +355,7 @@ structure NormalizedStable (X Y : Atlas) where
   compatible : OwnersCompatible result ↔ OwnersCompatible original
   forward : ∀ code, forwardCodes result code = forwardCodes original code
   inverse : ∀ code, inverseCodes result code = inverseCodes original code
+  inversePackage : coalitionInverse result = coalitionInverse original
 
 -- ALIGN: ATLAS-STABLE-NORMALIZATION-PACKAGE.
 def normalizedData {X M Y : Atlas} (second : Syntax M Y) (first : Syntax X M) :
@@ -368,6 +367,8 @@ def normalizedData {X M Y : Atlas} (second : Syntax M Y) (first : Syntax X M) :
   compatible := (normalized_owners second first).2.2
   forward code := congrFun (forwardCodes_comp second first) code
   inverse code := congrFun (inverseCodes_comp second first) code
+  inversePackage := Datra.Executable.CoalitionInverse.evaluate_comp
+    (fun action => actionCoalitionInverse action) second first
 
 theorem normalizedData_result {X M Y : Atlas} (second : Syntax M Y) (first : Syntax X M) :
     (normalizedData second first).result = AtlasHom.composeAtlasHoms second first := rfl
@@ -445,15 +446,9 @@ theorem scopedInsertion_comp_preimage {X M Y : Atlas} (second : Syntax M Y) (fir
 theorem rawPreimage_comp {X M Y : Atlas} (second : Syntax M Y) (first : Syntax X M)
     (target : Y.CoalitionElement) :
     rawPreimage (AtlasHom.composeAtlasHoms second first) target =
-      (rawPreimage second target).bind (rawPreimage first) := by
-  induction first with
-  | identity =>
-    cases second <;> simp [AtlasHom.composeAtlasHoms, rawPreimage_identity, rawPreimage_composite]
-  | primitive action =>
-    cases second <;> simp [AtlasHom.composeAtlasHoms, rawPreimage_identity, rawPreimage_composite]
-  | composite middle first ihMiddle _ =>
-    cases second <;> simp_all [AtlasHom.composeAtlasHoms, rawPreimage_identity,
-      rawPreimage_composite, Option.bind_assoc]
+      (rawPreimage second target).bind (rawPreimage first) :=
+  Datra.Executable.CoalitionInverse.evaluate_raw_comp
+    (fun action => actionCoalitionInverse action) second first target
 
 theorem scopedInsertion_composite_preimage {X M Y : Atlas}
     (second : Syntax M Y) (first : Syntax X M) (target : Y.Coalition) :
@@ -542,7 +537,8 @@ def ofAction {X Y : Atlas} (action : StableTransversalAction X Y) : StableTransv
     (fun value => action.insertion.preimage value.val)
     (fun value => by
       change action.insertion.preimage (mapCoalitionElement action.transversal value).val = some value
-      rw [← action.forward value]
+      rw [← show action.insertion.map value = (mapCoalitionElement action.transversal value).val
+        from action.forward value]
       exact action.insertion.leftInverse value)
 
 def underlying {X Y : Atlas} : StableTransversal X Y → Transversal X Y

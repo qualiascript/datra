@@ -35,6 +35,7 @@ module DomanialInclusion
   , domIncToCoa
   , coaToDomInc
   , coaToDomIncImage
+  , coaToDomIncComponentInverse
   , domIncCoaHomEquivTo
   , domIncCoaHomEquivFrom
   , domIncCoaHomEquivLeftInverse
@@ -48,5 +49,5 @@ module DomanialInclusion
 import DomanialInclusion.Hom hiding (coaToDomInc, dominionAtlas, dominionCoalitionElement)
 import DomanialInclusion.Coalition (dominionCoalitionElement)
 import DomanialInclusion.Forward (dominionTransversalImage)
-import DomanialInclusion.Internal (coaToDomInc, coaToDomIncImage)
+import DomanialInclusion.Internal (coaToDomInc, coaToDomIncImage, coaToDomIncComponentInverse)
 import DomanialInclusion.Presentation (dominionAtlas)

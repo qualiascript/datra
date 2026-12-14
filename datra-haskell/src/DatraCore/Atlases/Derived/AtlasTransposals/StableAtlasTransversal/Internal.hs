@@ -26,7 +26,7 @@ module StableAtlasTransversal.Internal
   , identityStableAtlasTransversal
   , composeStableAtlasTransversals, stableAtlasTransversalComposeOwned
   , composeStableAtlasTransversalsRetains
-  , normalizedForwardCodes, normalizedInverseCodes
+  , normalizedForwardCodes, normalizedInverseCodes, normalizedRawPreimage
   , mapStableAtlasTransversalObject
   , stableAtlasTransversalPreimage
   , stableAtlasTransversalLeftInverse

@@ -55,6 +55,8 @@ import DataTransformationMap
 import DataTransversal
 import DatraOrdinal
 import DomanialInclusion
+import DomanialInclusion.ComponentInverse (withDomanialComponentInverse)
+import DomanialInclusion.Components (dominionComponentInverse)
 import DomanialInsertion
 import Dominion
 import Expedition
@@ -3795,6 +3797,8 @@ testDomanialInclusionUncoveredInverse =
             arrow = coaToDomInc sourceOwner (atlasWitness targetAtlas) insertion
               (\_ (TestCellData value) -> if value == 0 then Just () else Nothing)
               (\_ _ -> ())
+            permissiveArrow = coaToDomInc sourceOwner (atlasWitness targetAtlas) insertion
+              (\_ _ -> Just ()) (\_ _ -> ())
             native = orderedAtlasTransposalTransposal
               (atlasTransversalOrderedTransposal (stableAtlasTransversalTransversal arrow))
             observedImage = dominionTransversalImage sourceOwner (atlasWitness targetAtlas) arrow ()
@@ -3824,7 +3828,14 @@ testDomanialInclusionUncoveredInverse =
             (\_ occurrence -> ownedAtlasTransposalPreimage native (OwnedTransposal.ownedTransposalElementAt targetAtlas occurrence)) of
           Nothing -> fail "missing second-page occurrence in the target Atlas"
           Just recovered -> assert "the inclusion rejects an owning target on a different page" (isNothing recovered)
-        withPageElement (atlasOriginCell sourceAtlas) $ \sourceOrigin ->
+        withPageElement (atlasOriginCell sourceAtlas) $ \sourceOrigin -> do
+          assert "the public component law executes for the rejecting decoder"
+            (coaToDomIncComponentInverse sourceOwner (atlasWitness targetAtlas) insertion
+              (\_ (TestCellData value) -> if value == 0 then Just () else Nothing)
+              (\_ _ -> ()) (RawPageElement.SomePageElement sourceOrigin) == ())
+          assert "the public component law executes for the successful off-image decoder"
+            (coaToDomIncComponentInverse sourceOwner (atlasWitness targetAtlas) insertion
+              (\_ _ -> Just ()) (\_ _ -> ()) (RawPageElement.SomePageElement sourceOrigin) == ())
           withAtlasMorphismImage
             (mapStableAtlasTransversalData (atlasWitness sourceAtlas) arrow sourceOrigin) $
               \imagePacket ->
@@ -3843,6 +3854,23 @@ testDomanialInclusionUncoveredInverse =
                     rejected <- timeout 200000 (Exception.evaluate (isNothing (preimage component uncovered)))
                     assert "the adjunction inverse terminates outside the covered image"
                       (rejected == Just True)
+          mapM_ (\(candidate, expected) ->
+            withDomanialComponentInverse
+              (dominionComponentInverse sourceOwner (atlasWitness targetAtlas) candidate
+                (RawPageElement.SomePageElement sourceOrigin)) $ \source target accepts backward _ -> do
+                assert "the component observer retains the source page, position and trace"
+                  (pageElementPage source == pageElementPage sourceOrigin
+                    && pageElementPosition source == pageElementPosition sourceOrigin
+                    && RawPageElement.pageElementTrace source == RawPageElement.pageElementTrace sourceOrigin)
+                case unrank (atlasDataAt targetAtlas target) 2 of
+                  Nothing -> fail "missing component observer's uncovered origin datum"
+                  Just uncovered -> do
+                    assert "the uncovered datum belongs to the actual component target" (accepts uncovered)
+                    retained <- timeout 200000 (Exception.evaluate
+                      (fmap dominionCellDataValue (backward uncovered) == expected))
+                    assert "the component observer retains the supplied off-image lookup"
+                      (retained == Just True))
+            [(arrow, Nothing), (permissiveArrow, Just ())]
 
 -- Each elimination hides fresh origin/final carrier types, even though both
 -- callbacks recover the same actual owner. Composition must use that owner.
@@ -4516,12 +4544,12 @@ testDomanialInclusion =
   -- Raw inverse lookup also retains inputs outside the canonical carrier.
   -- Deliberately pair the datum for seven with the witness for eight: the
   -- Haskell constructor accepts this raw call, but its refinement excludes it.
-  withCoalitionElement seven $ \origin datum ->
-    case unrank (atlasDataAt included origin) 8 of
-      Nothing -> fail "Domanial Inclusion failed to construct the raw inverse regression"
-      Just differentDatum -> do
+  OwnedPageElement.withOriginPageElement (atlasPageElements included) $ \owned ->
+    let origin = OwnedPageElement.ownedPageElement owned
+    in case (unrank (atlasDataAt included origin) 7, unrank (atlasDataAt included origin) 8) of
+      (Just datum, Just differentDatum) -> do
         let differentWitness = atlasMapCoversDatum (dominionAtlasMap naturals) origin differentDatum
-            rawSeven = CoalitionElement.coalitionElement included origin datum differentWitness
+            rawSeven = CoalitionElement.coalitionElement included owned datum differentWitness
         assert "the raw coalition regression distinguishes the cached rank from its datum"
           (coalitionElementRank rawSeven == 8
             && not (CoalitionElement.coalitionElementValid included rawSeven)
@@ -4557,6 +4585,7 @@ testDomanialInclusion =
         assert "the witness-indexed inverse retains the original off-image success"
           ((witnessedRetained >>= preimage intoCoalition) == Just 42
             && fmap coalitionElementRank witnessedRetained == Just 42)
+      _ -> fail "Domanial Inclusion failed to construct the raw inverse regression"
 
   withPageElement (atlasOriginCell included) $ \origin ->
     case unrank (atlasDataAt included origin) 4 of

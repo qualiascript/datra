@@ -242,6 +242,48 @@ theorem acceptedImage_primitive {SourceOwner TargetOwner : Type}
   rw [primitive]
   exact Morphism.primitive_acceptedImage action source
 
+/-- Recover the complete owning component from the primitive retained by the
+actual ordered arrow. The allocations and source occurrence remain indexed. -/
+-- ALIGN: ATLAS-ORDERED-PRIMITIVE-COMPONENT.
+def componentPacket {SourceOwner TargetOwner : Type}
+    {X : AtlasAllocation SourceOwner} {Y : AtlasAllocation TargetOwner}
+    (action : PrimitiveAtlasMorphism X.toAtlas Y.toAtlas)
+    (f : OrderedTransposal X.toAtlas Y.toAtlas)
+    (_primitive : f.underlying.hom.materialize = .primitive action) (source : X.toAtlas.Element) :
+    Morphism.AcceptedImage X Y source := Morphism.acceptedImage (.primitive action) source
+
+theorem componentPacket_image {SourceOwner TargetOwner : Type}
+    {X : AtlasAllocation SourceOwner} {Y : AtlasAllocation TargetOwner}
+    (action : PrimitiveAtlasMorphism X.toAtlas Y.toAtlas)
+    (f : OrderedTransposal X.toAtlas Y.toAtlas)
+    (primitive : f.underlying.hom.materialize = .primitive action) (source : X.toAtlas.Element) :
+    componentPacket action f primitive source = f.acceptedImage source :=
+  (Morphism.primitive_acceptedImage action source).trans
+    (acceptedImage_primitive f action primitive source).symm
+
+theorem componentPacket_insertion {SourceOwner TargetOwner : Type}
+    {X : AtlasAllocation SourceOwner} {Y : AtlasAllocation TargetOwner}
+    (action : PrimitiveAtlasMorphism X.toAtlas Y.toAtlas)
+    (f : OrderedTransposal X.toAtlas Y.toAtlas)
+    (primitive : f.underlying.hom.materialize = .primitive action) (source : X.toAtlas.Element) :
+    (componentPacket action f primitive source).insertion =
+      (action.component source.normalize).reindex (X.acceptedCarrierEquiv source)
+        (Y.acceptedCarrierEquiv (Morphism.mapObject (.primitive action) source)) := rfl
+
+/-- The packet preserves failures and every successful component lookup,
+including successes outside the forward image. -/
+theorem componentPacket_preimage {SourceOwner TargetOwner : Type}
+    {X : AtlasAllocation SourceOwner} {Y : AtlasAllocation TargetOwner}
+    (action : PrimitiveAtlasMorphism X.toAtlas Y.toAtlas)
+    (f : OrderedTransposal X.toAtlas Y.toAtlas)
+    (primitive : f.underlying.hom.materialize = .primitive action) (source : X.toAtlas.Element)
+    (datum : Y.AcceptedDatum (Morphism.mapObject (.primitive action) source).val) :
+    ((componentPacket action f primitive source).insertion.preimage datum).map Subtype.val =
+      ((action.component source.normalize).preimage
+        ((Y.acceptedCarrierEquiv (Morphism.mapObject (.primitive action) source)).symm datum)).map
+          Subtype.val :=
+  Morphism.acceptImage_preimage (Morphism.image (.primitive action) source) datum
+
 theorem acceptedImage_action {SourceOwner TargetOwner : Type}
     {X : AtlasAllocation SourceOwner} {Y : AtlasAllocation TargetOwner}
     (f : OrderedTransposal X.toAtlas Y.toAtlas) (source : X.toAtlas.Element) :

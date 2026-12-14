@@ -32,6 +32,7 @@ import PageElements.Structure
 validityAt :: CoalitionData a s d -> Atlas a s d o f -> Bool
 validityAt element owner = coalitionElementValid owner element
 
+-- ALIGN: COALITION-WITNESS-VALIDITY.
 {-@ reflect coalitionWitnessValid @-}
 coalitionWitnessValid :: AtlasWitnessData object a s d -> CoalitionData a s d -> Bool
 coalitionWitnessValid witness element = projectAtlasWitness (validityAt element) witness
@@ -49,6 +50,7 @@ coalitionWitnessPredicate witness owner element =
 
 -- | Owner elimination retains the whole validity predicate, including the
 -- forward-range refinement of an insertion that is passed to that owner.
+-- ALIGN: COALITION-WITNESS-VALIDITY-FUNCTION.
 {-@ coalitionWitnessValidityAt :: witness:AtlasWitnessData object a s d
       -> owner:{Atlas a s d o f | atlasOwner owner == atlasWitnessOwner witness}
       -> {coalitionWitnessValid witness == coalitionElementValid owner} @-}
@@ -56,6 +58,7 @@ coalitionWitnessValidityAt :: AtlasWitnessData object a s d -> Atlas a s d o f -
 coalitionWitnessValidityAt witness owner =
   coalitionWitnessPredicate witness owner `seq` ()
 
+-- ALIGN: COALITION-WITNESS-VALIDITY-AT.
 {-@ coalitionWitnessValidAt :: witness:AtlasWitnessData object a s d
       -> owner:{Atlas a s d o f | atlasOwner owner == atlasWitnessOwner witness}
       -> element:CoalitionData a s d
@@ -82,6 +85,7 @@ coalitionWitnessOriginAt witness owner = projectAtlasWitnessOwner originAt witne
 
 -- | The component inverse consumes the datum at this retained origin. The
 -- projection exposes exactly the original transport, without a new decoder.
+-- ALIGN: COALITION-WITNESS-DATUM.
 {-@ reflect coalitionWitnessDatum @-}
 {-@ coalitionWitnessDatum :: witness:AtlasWitnessData object a s d
       -> source:{PageElement s cell | atlasWitnessElementValid witness source
@@ -113,6 +117,7 @@ datumAt witness source element _ owner =
   somePageElementTransportedReflexive (SomePageElement source) `seq`
   coalitionElementAt owner source element
 
+-- ALIGN: COALITION-WITNESS-DATUM-AT.
 {-@ coalitionWitnessDatumAt :: witness:AtlasWitnessData object a s d
       -> equality:AtlasObjectEquality object a s d
       -> owner:{Atlas a s d o f | atlasOwner owner == atlasWitnessOwner witness}

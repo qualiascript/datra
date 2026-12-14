@@ -11,7 +11,7 @@
 
 -- | Observe the actual coalition map on values of the retained Dominion.
 module DomanialInclusion.Forward
-  ( DomanialConstruction (..), constructionImage
+  ( DomanialConstruction (..), constructionImage, constructionComponent
   , dominionCoalitionMap, dominionCoalitionMapAgrees
   , dominionWitnessMap, dominionWitnessMapAt, dominionTransversalImage
   , dominionRestoredImage ) where
@@ -32,24 +32,39 @@ import StableAtlasTransversal.Core
   ( StableAtlasTransversal, stableAtlasTransversalTransversal )
 import StableAtlasTransversal.Index (restoreStableTarget)
 
--- | The image operation carries its law about this same constructed arrow.
--- Keeping the law pointwise avoids imposing equality on raw source records.
-{-@ data DomanialConstruction arrow input output
-      <image :: arrow -> input -> output -> Bool> = DomanialConstruction
+-- | Both observations carry laws about the same constructed arrow. Pointwise
+-- evidence retains dependent components without equating malformed coalitions.
+{-@ data DomanialConstruction arrow input output componentInput componentOutput
+      <image :: arrow -> input -> output -> Bool,
+       component :: arrow -> componentInput -> componentOutput -> Bool> = DomanialConstruction
       { constructionArrow :: arrow
       , constructionImageAt :: value:input -> output<image constructionArrow value>
+      , constructionComponentAt :: source:componentInput -> componentOutput<component constructionArrow source>
       } @-}
-data DomanialConstruction arrow input output = DomanialConstruction
+data DomanialConstruction arrow input output componentInput componentOutput = DomanialConstruction
   { constructionArrow :: arrow
   , constructionImageAt :: input -> output
+  , constructionComponentAt :: componentInput -> componentOutput
   }
 
 {-@ reflect constructionImage @-}
-{-@ constructionImage :: forall <image :: arrow -> input -> output -> Bool>.
-      construction:DomanialConstruction <image> arrow input output -> value:input
+{-@ constructionImage :: forall <image :: arrow -> input -> output -> Bool,
+      component :: arrow -> componentInput -> componentOutput -> Bool>.
+      construction:DomanialConstruction <image, component> arrow input output componentInput componentOutput -> value:input
       -> output<image (constructionArrow construction) value> @-}
-constructionImage :: DomanialConstruction arrow input output -> input -> output
-constructionImage (DomanialConstruction _ image) value = image value
+constructionImage :: DomanialConstruction arrow input output componentInput componentOutput -> input -> output
+constructionImage (DomanialConstruction _ image _) value = image value
+
+-- ALIGN: DOMINC-CONSTRUCTION-COMPONENT-OBSERVATION.
+{-@ reflect constructionComponent @-}
+{-@ constructionComponent :: forall <image :: arrow -> input -> output -> Bool,
+      component :: arrow -> componentInput -> componentOutput -> Bool>.
+      construction:DomanialConstruction <image, component> arrow input output componentInput componentOutput
+      -> source:componentInput
+      -> componentOutput<component (constructionArrow construction) source> @-}
+constructionComponent :: DomanialConstruction arrow input output componentInput componentOutput
+  -> componentInput -> componentOutput
+constructionComponent (DomanialConstruction _ _ component) source = component source
 
 -- | Every Dominion value constructs a genuine canonical source. The returned
 -- coalition is computed by the retained transversal, not the original insertion.
