@@ -36,6 +36,11 @@ abbrev CoalitionView (X : Atlas) := (source : X.Element) × X.cellData source.va
 def viewCoalitionElement {X : Atlas} (c : X.CoalitionElement) : X.CoalitionView :=
   ⟨c.source, c.datum⟩
 
+/-- Retain the original occurrence and dependent datum without its cache. -/
+-- ALIGN: COALITION-COMPLETE-IMAGE.
+def coalitionTransversalImage {X : Atlas} (c : X.CoalitionElement) : TransversalImage X :=
+  viewCoalitionElement c
+
 -- ALIGN: COALITION-VIEW-SOURCE.
 theorem viewCoalitionElement_source {X : Atlas} (c : X.CoalitionElement) :
     (viewCoalitionElement c).1 = c.source := rfl
@@ -49,7 +54,6 @@ def withCoalitionElement {X : Atlas} {Result : Sort*} (c : X.CoalitionElement)
   let viewed := viewCoalitionElement c
   useElement viewed.1 viewed.2
 
--- ALIGN: COALITION-CONSTRUCTOR-ELIM.
 theorem coalitionElement_eliminate {X : Atlas} {Result : Sort*} (source : X.Element)
     (charted : Charter.CachedCellData X source.val.cell) (originRank : Nat)
     (useElement : (source : X.Element) → X.cellData source.val.cell → Result) :
@@ -101,6 +105,19 @@ def CoalitionElement.Valid {X : Atlas} (c : X.CoalitionElement) : Prop :=
   c.charted.Valid c.source ∧ c.originRank = X.originImageRank c.source c.datum ∧
     c.source = FolioData.ValidElement.originElement X.pages
 
+/-- The cache check on the accepted owning carrier does not establish which
+occurrence the record stores. Canonical origin is a separate invariant. -/
+def CoalitionElement.cacheValid {X : Atlas} (c : X.CoalitionElement) : Bool :=
+  if Charter.chartedDatumValid X c.source c.charted then
+    decide (c.originRank = X.originImageRank c.source c.datum)
+  else false
+
+theorem CoalitionElement.cacheValid_iff {X : Atlas} (c : X.CoalitionElement) :
+    c.cacheValid = true ↔
+      c.charted.Valid c.source ∧ c.originRank = X.originImageRank c.source c.datum := by
+  simp only [cacheValid, Bool.ite_eq_true_distrib, decide_eq_true_eq, Bool.false_eq_true]
+  split <;> simp_all only [Charter.chartedDatumValid_iff, true_and, false_and]
+
 /-- Equality of complete owners transports the cached coalition domain and
 its canonical origin, even when endpoint carrier types were hidden. -/
 -- ALIGN: COALITION-OWNER-DOMAIN-AGREEMENT.
@@ -118,16 +135,63 @@ theorem CoalitionElement.owners_agree (first second : Atlas)
 abbrev CertifiedCoalitionElement (X : Atlas) :=
   {c : X.CoalitionElement // CoalitionElement.Valid c}
 
-/-- Package an insertion into a carrier with both membership and exact-source
-certificates. The same constructor serves constant and chained Dominions. -/
+/-- Certify the forward range while retaining the inverse on every raw element.
+The same constructor serves constant, ranked and chained Dominions. -/
 -- ALIGN: COALITION-UNIT-INSERTION.
 def coalitionUnitInsertion {Element Value Source : Type*}
     (accepts : Element → Bool) (source : Element → Source) (origin : Source)
     (forward : Value → {element : Element // accepts element = true ∧ source element = origin})
-    (backward : {element : Element // accepts element = true ∧ source element = origin} → Option Value)
-    (leftInverse : ∀ value, backward (forward value) = some value) :
-    DomanialInsertion Value {element : Element // accepts element = true ∧ source element = origin} :=
-  ⟨forward, backward, leftInverse⟩
+    (backward : Element → Option Value)
+    (leftInverse : ∀ value, backward (forward value).val = some value) :
+    DomanialInsertion Value Element :=
+  ⟨fun value => (forward value).val, backward, leftInverse⟩
+
+-- ALIGN: COALITION-UNIT-RANGE.
+theorem coalitionUnitInsertion_range {Element Value Source : Type*}
+    (accepts : Element → Bool) (source : Element → Source) (origin : Source)
+    (forward : Value → {element : Element // accepts element = true ∧ source element = origin})
+    (backward : Element → Option Value)
+    (leftInverse : ∀ value, backward (forward value).val = some value) :
+    DomanialInsertion.HasRange
+      (coalitionUnitInsertion accepts source origin forward backward leftInverse)
+      (fun element => accepts element = true ∧ source element = origin) :=
+  fun value => (forward value).property
+
+-- ALIGN: COALITION-UNIT-RAW-INVERSE.
+theorem coalitionUnitInsertion_preimage {Element Value Source : Type*}
+    (accepts : Element → Bool) (source : Element → Source) (origin : Source)
+    (forward : Value → {element : Element // accepts element = true ∧ source element = origin})
+    (backward : Element → Option Value)
+    (leftInverse : ∀ value, backward (forward value).val = some value) (element : Element) :
+    (coalitionUnitInsertion accepts source origin forward backward leftInverse).preimage element =
+      backward element := rfl
+
+def coalitionInsertionDomain {Element Value Source : Type*}
+    (accepts : Element → Bool) (source : Element → Source) (origin : Source)
+    (insertion : DomanialInsertion Value Element)
+    (range : DomanialInsertion.HasRange insertion
+      (fun element => accepts element = true ∧ source element = origin)) :
+    {raw : DomanialInsertion Value Element // DomanialInsertion.HasRange raw
+      (fun element => accepts element = true ∧ source element = origin)} :=
+  insertion.rangeDomain _ range
+
+-- ALIGN: COALITION-INSERTION-DOMAIN.
+theorem coalitionInsertionDomain_retains {Element Value Source : Type*}
+    (accepts : Element → Bool) (source : Element → Source) (origin : Source)
+    (insertion : DomanialInsertion Value Element)
+    (range : DomanialInsertion.HasRange insertion
+      (fun element => accepts element = true ∧ source element = origin)) :
+    (coalitionInsertionDomain accepts source origin insertion range).val = insertion := rfl
+
+/-- The accepted codomain needed for composition is a projection of that same
+native view; no inverse on a raw value is replaced or reconstructed. -/
+theorem coalitionInsertionDomain_restricted {Element Value Source : Type*}
+    (accepts : Element → Bool) (source : Element → Source) (origin : Source)
+    (insertion : DomanialInsertion Value Element)
+    (range : DomanialInsertion.HasRange insertion
+      (fun element => accepts element = true ∧ source element = origin)) :
+    let view := coalitionInsertionDomain accepts source origin insertion range
+    view.val.restrictRange _ view.property = insertion.restrictRange _ range := rfl
 
 -- ALIGN: COALITION-COUNIT-INSERTION.
 def coalitionCounitInsertion {Element Value Source : Type*}
@@ -140,7 +204,6 @@ def coalitionCounitInsertion {Element Value Source : Type*}
 
 /-- The public constructor uses the shared canonical cache and retains the
 exact owning origin and its image rank. -/
--- ALIGN: COALITION-CHECKED-CONSTRUCTOR.
 def coalitionElement_checked {X : Atlas} (source : X.Element)
     (atOrigin : source = FolioData.ValidElement.originElement X.pages)
     (datum : X.cellData source.val.cell) (witness : X.CoverageWitness)
@@ -150,7 +213,6 @@ def coalitionElement_checked {X : Atlas} (source : X.Element)
   ⟨⟨source, charted.val, witness.regionOriginRank⟩,
     charted.property, coverageWitnessRankMatches X source datum witness covers, atOrigin⟩
 
--- ALIGN: COALITION-PUBLIC-CONSTRUCTOR-ELIM.
 theorem coalitionElement_checked_eliminate {X : Atlas} {Result : Sort*} (source : X.Element)
     (atOrigin : source = FolioData.ValidElement.originElement X.pages)
     (datum : X.cellData source.val.cell) (witness : X.CoverageWitness)
@@ -159,7 +221,6 @@ theorem coalitionElement_checked_eliminate {X : Atlas} {Result : Sort*} (source 
     withCoalitionElement (coalitionElement_checked source atOrigin datum witness covers).val useElement =
       useElement source datum := rfl
 
--- ALIGN: COALITION-CONSTRUCTOR-VIEW.
 theorem coalitionElement_checked_view {X : Atlas} (source : X.Element)
     (atOrigin : source = FolioData.ValidElement.originElement X.pages)
     (datum : X.cellData source.val.cell) (witness : X.CoverageWitness)
@@ -174,6 +235,10 @@ def CertifiedCoalitionElement.coveredElement {X : Atlas}
   let witness := Charter.chartedCellCoverage c.val.source c.val.charted accepted
   let covers := Charter.chartedCellCoverage_spec c.val.source c.val.charted accepted
   X.atlasCoveredByWitness c.val.source c.val.datum witness covers
+
+theorem CertifiedCoalitionElement.coveredElement_image {X : Atlas}
+    (c : X.CertifiedCoalitionElement) :
+    coveredTransversalImage c.coveredElement.val = coalitionTransversalImage c.val := rfl
 
 -- ALIGN: COALITION-COVERAGE-TRANSPORT.
 theorem coalitionElementAt_coverage {X : Atlas} (c : X.CertifiedCoalitionElement)
@@ -258,7 +323,6 @@ theorem CertifiedCoalitionElement.ext_rank {X : Atlas}
     (left right : X.CertifiedCoalitionElement) (same : left.rank = right.rank) : left = right :=
   CertifiedCoalitionElement.ext left right ((left.rank_eq_iff right).mp same)
 
--- ALIGN: COALITION-CANONICAL-RECONSTRUCTION.
 theorem coalitionElement_checked_reconstruct {X : Atlas} (element : X.CertifiedCoalitionElement)
     (witness : X.CoverageWitness)
     (covers : X.coverageWitnessCovers element.val.source element.val.datum witness = true) :
@@ -266,7 +330,6 @@ theorem coalitionElement_checked_reconstruct {X : Atlas} (element : X.CertifiedC
       element :=
   CertifiedCoalitionElement.ext _ _ rfl
 
--- ALIGN: COALITION-WITNESS-INDEPENDENT.
 theorem coalitionElement_checked_witnessIndependent {X : Atlas} (source : X.Element)
     (atOrigin : source = FolioData.ValidElement.originElement X.pages)
     (datum : X.cellData source.val.cell) (first second : X.CoverageWitness)
@@ -344,12 +407,10 @@ def coalitionFromCharted {X : Atlas} (source : X.Element)
     datum.property, rfl, atOrigin⟩
 
 /-- The finite decoder shares Charter's canonicalization and retains its origin. -/
--- ALIGN: COALITION-DECODE.
 def coalitionUnrank (X : Atlas) (candidate : Nat) : Option X.CertifiedCoalitionElement :=
   (Charter.cachedUnrank X (FolioData.ValidElement.originElement X.pages) candidate).map
     (coalitionFromCharted (FolioData.ValidElement.originElement X.pages) rfl)
 
--- ALIGN: COALITION-ROUNDTRIP.
 theorem coalition_roundtrip {X : Atlas} (c : X.CertifiedCoalitionElement) :
     coalitionUnrank X (coalitionElementCode c.val) = some c := by
   rcases c with ⟨⟨source, datum, cachedRank⟩, valid⟩
@@ -450,20 +511,99 @@ theorem coalitionFromCovered_roundtrip {X : Atlas} (c : X.Coalition) :
   apply Subtype.ext
   exact originImage_origin X (X.originImage c.val.source c.val.datum)
 
-/-- A canonical coalition action stores its owners in the indices and keeps
-one certified function for both raw mapping and owned observation. -/
-structure CoalitionAction (X Y : Atlas) where
-  map : X.CertifiedCoalitionElement → Y.CertifiedCoalitionElement
+/-- A witness for the actual normalized dependent pair determines the complete
+canonical record through the owner's checked rank equivalence. -/
+-- ALIGN: COALITION-FROM-COVERED-IMAGE.
+theorem coalitionFromCoveredImage {X : Atlas} (covered : X.CertifiedCoveredElement)
+    (expected : X.CertifiedCoalitionElement) (witness : X.CoverageWitness)
+    (covers : transversalImageWitnessCovers X
+      (normalizeTransversalImage X (coveredTransversalImage covered.val)) witness = true)
+    (rank : witness.regionOriginRank = expected.rank) : coalitionFromCovered covered = expected := by
+  have actual := (coveredTransversalImageWitness X covered).2
+  change X.coverageWitnessCovers covered.val.source.normalize covered.val.datum
+    covered.val.witness = true at actual
+  change X.coverageWitnessCovers covered.val.source.normalize covered.val.datum witness = true at covers
+  apply CertifiedCoalitionElement.ext_rank
+  rw [coalitionFromCovered_rank]
+  exact (coverageWitnessRankMatches X _ _ _ actual).trans
+    ((coverageWitnessRankMatches X _ _ _ covers).symm.trans rank)
 
-def coalitionAction {X Y : Atlas} (f : Transversal X Y) : CoalitionAction X Y :=
-  withAtlasTransversalCoveredAction f
-    (fun forward => ⟨fun source => coalitionFromCovered (forward source.coveredElement)⟩)
+/-- Canonical reconstruction preserves the entire covered record when the
+same complete owner is opened at another endpoint presentation. -/
+-- ALIGN: COALITION-FROM-COVERED-OWNERS.
+theorem coalitionFromCoveredOwners (first second : Atlas)
+    (owners : atlasOwner second = atlasOwner first) (covered : first.CertifiedCoveredElement) :
+    let sameOwner : first = second := congrArg AtlasOwner.value owners.symm
+    HEq (coalitionFromCovered covered) (coalitionFromCovered (sameOwner ▸ covered)) := by
+  dsimp only
+  generalize_proofs sameOwner
+  cases sameOwner
+  rfl
+
+/-- Retain one covered mapper and its actual materialized operation. Canonical
+mapping is derived from that same mapper at the indexed owners. -/
+structure CoalitionAction (X Y : Atlas) where
+  morphism : Morphism X Y
+  forward : X.CertifiedCoveredElement → Y.CertifiedCoveredElement
+  image : CoveredImageAgrees morphism forward
+
+def CoalitionAction.map {X Y : Atlas} (action : CoalitionAction X Y)
+    (source : X.CertifiedCoalitionElement) : Y.CertifiedCoalitionElement :=
+  coalitionFromCovered (action.forward source.coveredElement)
+
+def coalitionAction {X Y : Atlas} (f : Transversal X Y) : CoalitionAction X Y where
+  morphism := f.underlying.underlying.hom.materialize
+  forward := withAtlasTransversalCoveredAction f id
+  image := f.mapCovered_nativeImage
+
+theorem coalitionAction_retains {X Y : Atlas} (f : Transversal X Y) :
+    (coalitionAction f).morphism = f.underlying.underlying.hom.materialize ∧
+      (coalitionAction f).forward = f.mapCovered := ⟨rfl, rfl⟩
 
 /-- Erase the target-owner observation while retaining the same function. -/
 -- ALIGN: COALITION-FORWARD-CARRIER.
 def mapCoalitionElement {X Y : Atlas} (f : Transversal X Y)
     (c : X.CertifiedCoalitionElement) : Y.CertifiedCoalitionElement :=
   (coalitionAction f).map c
+
+def withMappedCoalitionCoveredImage {X Y : Atlas} {Result : Sort*} (f : Transversal X Y)
+    (source : X.CertifiedCoalitionElement) (useImage : Y.CertifiedCoveredElement → Result) : Result :=
+  useImage ((coalitionAction f).forward source.coveredElement)
+
+/-- The public observation supplies the actual complete covered image and
+identifies its canonicalization with the actual coalition mapper. -/
+-- ALIGN: COALITION-FORWARD-COVERED-IMAGE.
+theorem withMappedCoalitionCoveredImage_spec {X Y : Atlas} (f : Transversal X Y)
+    (source : X.CertifiedCoalitionElement) :
+    withMappedCoalitionCoveredImage f source (fun image =>
+      normalizeTransversalImage Y (coveredTransversalImage image.val) =
+        f.underlying.underlying.hom.materialize.mapData source.coveredElement.data ∧
+      coalitionFromCovered image = mapCoalitionElement f source) :=
+  ⟨(coalitionAction f).image source.coveredElement, rfl⟩
+
+/-- A witness for the actual materialized image identifies the entire public
+coalition map with the expected canonical record. -/
+-- ALIGN: COALITION-MAPPED-FROM-IMAGE.
+theorem mappedCoalitionFromImage {X Y : Atlas} (f : Transversal X Y)
+    (morphism : Morphism X Y) (same : morphism = f.underlying.underlying.hom.materialize)
+    (source : X.CertifiedCoalitionElement) (expected : Y.CertifiedCoalitionElement)
+    (witness : Y.CoverageWitness)
+    (covers : transversalImageWitnessCovers Y (morphism.mapData source.coveredElement.data) witness = true)
+    (rank : witness.regionOriginRank = expected.rank) : mapCoalitionElement f source = expected := by
+  change coalitionFromCovered ((coalitionAction f).forward source.coveredElement) = expected
+  apply coalitionFromCoveredImage _ expected witness _ rank
+  rw [(coalitionAction f).image source.coveredElement, (coalitionAction_retains f).1, ← same]
+  exact covers
+
+theorem withMappedCoalitionCoveredImage_result {X Y : Atlas} {Result : Sort*}
+    (f : Transversal X Y) (source : X.CertifiedCoalitionElement)
+    (useImage : Y.CertifiedCoveredElement → Result) (property : Result → Prop)
+    (certifies : ∀ image,
+      normalizeTransversalImage Y (coveredTransversalImage image.val) =
+        f.underlying.underlying.hom.materialize.mapData source.coveredElement.data →
+      coalitionFromCovered image = mapCoalitionElement f source → property (useImage image)) :
+    property (withMappedCoalitionCoveredImage f source useImage) :=
+  certifies _ ((coalitionAction f).image source.coveredElement) rfl
 
 /-- The complete canonical mapping operation retains the same target owner
 for all accepted source records. -/

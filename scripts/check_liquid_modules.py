@@ -113,7 +113,7 @@ def dependency_order(modules, targets):
 
 
 def check(targets, dry_run=False, heap_limit=None, binders=None, typecheck=False, ghc_timings=False,
-          build_dir=None, compact=False, max_checks=None, stack_limit=None):
+          build_dir=None, compact=False, max_checks=None, stack_limit=None, heap_growth=None):
     if max_checks is not None:
         if max_checks < 1:
             raise SystemExit("--max-checks must be positive")
@@ -169,6 +169,8 @@ def check(targets, dry_run=False, heap_limit=None, binders=None, typecheck=False
     runtime_options = ["-M" + (heap_limit or "24G")]
     if stack_limit:
         runtime_options.append("-K" + stack_limit)
+    if heap_growth:
+        runtime_options.append("-F" + heap_growth)
     if compact:
         runtime_options.append("-c")
     if ghc_timings:
@@ -228,15 +230,21 @@ def check(targets, dry_run=False, heap_limit=None, binders=None, typecheck=False
             selected_compact = compact or resource_hint.get("compact") is True
             remembered_stack = resource_hint.get("stack_limit")
             selected_stack = stack_limit or (remembered_stack if remembered_stack in ("512M", "1G", "2G") else None)
+            remembered_growth = resource_hint.get("heap_growth")
+            selected_growth = heap_growth or (remembered_growth if remembered_growth in ("1.1", "1.2", "1.5", "2") else None)
             module_command = command.copy()
             module_command[module_command.index("+RTS") + 1] = "-M" + selected_heap
             if selected_stack and not stack_limit:
                 module_command.insert(module_command.index("-RTS"), "-K" + selected_stack)
+            if selected_growth and not heap_growth:
+                module_command.insert(module_command.index("-RTS"), "-F" + selected_growth)
             if selected_compact and "-c" not in module_command[module_command.index("+RTS"):module_command.index("-RTS")]:
                 module_command.insert(module_command.index("-RTS"), "-c")
             resource_description = f"heap cap {selected_heap}" + ("; compacting GC" if selected_compact else "")
             if selected_stack:
                 resource_description += f"; stack cap {selected_stack}"
+            if selected_growth:
+                resource_description += f"; heap growth {selected_growth}"
             prepared = re.sub(r'#include "[^"]*LiquidPlugin.h"', f'#include "{header}"', source)
             if binders and name == targets[0]:
                 diagnosed += 1
@@ -288,7 +296,8 @@ def check(targets, dry_run=False, heap_limit=None, binders=None, typecheck=False
             pending_stamp.replace(stamp)
             pending_resources = resources.with_suffix(".tmp")
             pending_resources.write_text(json.dumps({"heap_limit": selected_heap, "compact": selected_compact,
-                                                     **({"stack_limit": selected_stack} if selected_stack else {})}) + "\n")
+                                                     **({"stack_limit": selected_stack} if selected_stack else {}),
+                                                     **({"heap_growth": selected_growth} if selected_growth else {})}) + "\n")
             pending_resources.replace(resources)
             print(f"Checked {name} in {seconds:.1f}s", flush=True)
         print(f"{'Planned' if dry_run else 'Checked'} {checked} modules; "
@@ -307,6 +316,7 @@ if __name__ == "__main__":
     parser.add_argument("--dry-run", action="store_true", help="List invalidated checks without compiling")
     parser.add_argument("--heap-limit", help="Override the per-module heap cap (default: 24G, or a remembered successful 32G/40G/48G/64G cap)")
     parser.add_argument("--stack-limit", help="Override the compiler stack cap; remember successful 512M/1G/2G export limits per module")
+    parser.add_argument("--heap-growth", help="Set GHC's heap growth factor; remember successful 1.1/1.2/1.5/2 factors without raising the heap cap")
     parser.add_argument("--compact", action="store_true", help="Use in-place oldest-generation GC; remember it for each successful full export")
     parser.add_argument("--binder", action="append", help="Diagnose one top-level definition with a type signature (repeatable); never certify the target module")
     parser.add_argument("--typecheck", action="store_true", help="Quick GHC-only source-closure check in a temporary directory; never certify proofs")
@@ -317,6 +327,6 @@ if __name__ == "__main__":
     arguments = parser.parse_args()
     complete = check(arguments.modules, arguments.dry_run, arguments.heap_limit, arguments.binder, arguments.typecheck,
                      arguments.ghc_timings, arguments.build_dir, arguments.compact, arguments.max_checks,
-                     arguments.stack_limit)
+                     arguments.stack_limit, arguments.heap_growth)
     if complete is False:
         raise SystemExit(2)

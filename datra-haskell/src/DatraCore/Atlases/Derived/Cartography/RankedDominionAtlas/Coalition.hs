@@ -17,7 +17,9 @@ import Coalition.Element
   , coalitionElementValid, coalitionUnitInsertion, coalitionElementAt, coalitionElementReaches )
 import Dominion (rank, unrank, dominionCoherence)
 import DomanialInsertion.Core (DomanialInsertion (..))
-import PageElements (PageElement, originPageElement, withPageElement)
+import PageElements (PageElement, pageElementDomain, originPageElement)
+import PageElements.Ownership
+  ( OwnedPageElement, ownedPageElement, ownedPageElementDomain, withOriginPageElement )
 import PageElements.Structure (SomePageElement (..), pageElementTransportedReflexive)
 import RankedDominionAtlas.Coverage (rankedDominionCoverage, rankedOriginImageRank)
 import RankedDominionAtlas.Data (RankedDominionCellData (..), cellValue)
@@ -37,30 +39,31 @@ import RankedDominionAtlas.Pagination (RankedDominionPaginationScope)
 rankedDominionCoalitionElement :: RankedDominionAtlas ownerScope value -> value
   -> CoalitionData ownerScope (RankedDominionPaginationScope value) (RankedDominionCellData value)
 rankedDominionCoalitionElement owner value =
-  withPageElement (originPageElement (atlasPageElements (rankedDominionAtlas owner))) $ \origin ->
+  withOriginPageElement (atlasPageElements (rankedDominionAtlas owner)) $ \origin ->
     rankedCoalitionAt owner origin value
 
 {-@ ple rankedCoalitionAt @-}
 {-@ rankedCoalitionAt :: owner:RankedDominionAtlas ownerScope value
-      -> source:{PageElement (RankedDominionPaginationScope value) object |
-           cellTraceValid (rankedDominionAtlas owner) source
-           && SomePageElement source == originPageElement (atlasPageElements (rankedDominionAtlas owner))}
+      -> source:{OwnedPageElement (RankedDominionPaginationScope value) object |
+           ownedPageElementDomain source == pageElementDomain (atlasPageElements (rankedDominionAtlas owner))
+           && SomePageElement (ownedPageElement source) == originPageElement (atlasPageElements (rankedDominionAtlas owner))}
       -> value:value
       -> {element:CoalitionData ownerScope (RankedDominionPaginationScope value) (RankedDominionCellData value) |
            coalitionElementRank element == rank (rankedDominionValueDominion owner) value
            && coalitionElementValid (rankedDominionAtlas owner) element
-           && coalitionElementSource element == SomePageElement source} @-}
+           && coalitionElementSource element == SomePageElement (ownedPageElement source)} @-}
 rankedCoalitionAt :: RankedDominionAtlas ownerScope value
-  -> PageElement (RankedDominionPaginationScope value) object -> value
+  -> OwnedPageElement (RankedDominionPaginationScope value) object -> value
   -> CoalitionData ownerScope (RankedDominionPaginationScope value) (RankedDominionCellData value)
-rankedCoalitionAt owner source value =
-  let valueAtlas = rankedDominionAtlas owner
+rankedCoalitionAt owner owned value =
+  let source = ownedPageElement owned
+      valueAtlas = rankedDominionAtlas owner
       datum = RankedDominionExtentDatum value
   in rankedDominionMembership owner source datum `seq`
      let witness = rankedDominionCoverage owner source datum
      in rankedOriginImageRank owner source datum `seq`
         coverageWitnessRankMatches valueAtlas source datum witness `seq`
-        coalitionElement valueAtlas source datum witness
+        coalitionElement valueAtlas owned datum witness
 
 {-@ reflect rankedCoalitionForward @-}
 -- ALIGN: RANKED-COALITION-FORWARD.
@@ -104,10 +107,10 @@ rankedCoalitionRoundTrip owner insertion value =
 {-@ ple rankedCoalitionInsertion @-}
 {-@ rankedCoalitionInsertion :: owner:RankedDominionAtlas ownerScope value
       -> insertion:DomanialInsertion source value
-      -> {result:DomanialInsertion source
-           ({element:CoalitionData ownerScope (RankedDominionPaginationScope value) (RankedDominionCellData value) |
-             coalitionElementValid (rankedDominionAtlas owner) element
-             && coalitionElementSource element == originPageElement (atlasPageElements (rankedDominionAtlas owner))}) |
+      -> {result:DomanialInsertion
+           <{\element -> coalitionElementValid (rankedDominionAtlas owner) element
+             && coalitionElementSource element == originPageElement (atlasPageElements (rankedDominionAtlas owner))}>
+           source (CoalitionData ownerScope (RankedDominionPaginationScope value) (RankedDominionCellData value)) |
            applyInsertion result == rankedCoalitionForward owner insertion
            && preimage result == rankedCoalitionBackward owner insertion} @-}
 rankedCoalitionInsertion :: RankedDominionAtlas ownerScope value -> DomanialInsertion source value

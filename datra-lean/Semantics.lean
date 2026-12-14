@@ -452,16 +452,22 @@ def ConTra : Con ⥤ Type where
 \section{Folios and Paginations}
 
 \begin{definition}[Folio]
-A \textbf{folio} is a functor $F:S\to\CoCon$, where $S$ is the spine, such
-that $F(0)$ is the singleton chain.
+A \textbf{folio} consists of a positive stored length $\ell$ and a functor
+$F:\{0,\ldots,\ell-1\}\to\CoCon$ whose origin chain is isomorphic to
+the singleton chain. Its \textbf{full spine} is the constant extension
+$\widehat F:S\to\CoCon$ along $q_\ell(n)=\min(n,\ell-1)$.
+The stored presentation is part of the folio, and repeated final pages
+are admissible.
 \end{definition}
 
 \begin{definition}[Page Elements]
 For a folio $F$, its \textbf{category of page elements}, denoted
-$\operatorname{El}(F)$, has as objects pairs $(m,k)$, where $m$ is a page
-and $k$ is an object of the chain $F(m)$.  An arrow
-$(m,k)\to(n,l)$ is an arrow $f:m\to n$ in the opposite spine for which the
-consolidation induced by $F$ transports $k$ exactly to $l$.  Equivalently,
+$\operatorname{El}(F)$, has as objects the stored pairs $(m,k)$ with
+$0\le m<\ell$ and $k$ an object of $F(m)$. An observation $(n,k)$ on the
+full spine denotes the normalized stored occurrence $(q_\ell(n),k)$.
+An arrow $(m,k)\to(n,l)$ is an arrow $f:m\to n$ in the opposite
+stored page chain for which the consolidation induced by $F$ transports
+$k$ exactly to $l$. Equivalently,
 \[
   \operatorname{El}(F)
   =\int\!\bigl(\mathsf{ConTra}\circ F^{\mathrm{op}}\bigr).
@@ -469,9 +475,9 @@ consolidation induced by $F$ transports $k$ exactly to $l$.  Equivalently,
 \end{definition}
 %%-/
 
-/-- A folio is stored by the least finite presentation of its eventually
-constant spine functor. `length` is its cardinality: page `length - 1` is
-the final genuine page and every later spine page repeats it. -/
+/-- A folio retains a positive finite presentation. The stored length includes
+repeated final pages. Page `length - 1` is the final stored page and every
+later full-spine observation denotes its normalized occurrence. -/
 structure Folio where
   length : Nat
   positive : 0 < length
@@ -559,8 +565,8 @@ def Folio.toOrigin (W : Folio) (x : W.El) : x ⟶ W.originElement :=
   CategoryOfElements.homMk x W.originElement (W.baseToOrigin x.1)
     (W.origin_unique _)
 
-/-! The tall presentation is kept internal.  A folio's listed cardinality is
-only a finite presentation of its genuinely `Nat`-indexed spine. -/
+/-! The tall presentation records all `Nat`-indexed observations. The atlas
+page space uses the normalized occurrences of the stored presentation. -/
 
 /-- The cell diagram on the genuine infinite spine, obtained by repeating the
 final page of the finite presentation. -/
@@ -574,8 +580,8 @@ instance (W : Folio) : Category W.TallEl := categoryOfElements W.spineCellDiagra
 instance (W : Folio) (x y : W.TallEl) : Subsingleton (x ⟶ y) where
   allEq f g := CategoryOfElements.ext W.spineCellDiagram f g (Subsingleton.elim _ _)
 
-/-- Collapse a tall page element to the coherent finite representative used for
-storage.  This is an implementation map, not the page space of the atlas. -/
+/-- Normalize a full-spine observation to its occurrence in the stored
+page space of the atlas. -/
 def Folio.collapseElements (W : Folio) : W.TallEl ⥤ W.El where
   obj x := ⟨op (W.paddedIndex x.1.unop), x.2⟩
   map {x y} f := CategoryOfElements.homMk _ _
@@ -713,23 +719,23 @@ noncomputable section
 The \textbf{Category of Atlases}, denoted $\Atl$, has as objects pairs
 $(Pa,Da)$, where $Pa:\Pag$ and $Da:Pa_{El}\to\DomIns$ is a functor,
 equivalently a presheaf $Da:Pa_{El}^{\mathrm{op}}\to\CoDomIns$.  For the
-folio $Pa_{Fo}$, a page $m$, and distinct objects $k,k'$ of the chain
+folio $Pa_{Fo}$, a stored page $m$, and distinct objects $k,k'$ of the chain
 $Pa_{Fo}(m)$, the pullback in $Da$ of
 the arrows induced by $(m\to0)(k)$ and $(m\to0)(k')$ is empty.
 
 For $X:\Atl$, write $X_{Pa}$ and $X_{Da}$ for its two components, and
 abbreviate $X_{Fo}:=(X_{Pa})_{Fo}$ and $X_{El}:=(X_{Pa})_{El}$.
 
-For every $n\in\mathbb N$, the \textbf{$n$th atlas page} of $X$ is the chain
-$X_{Fo}(n)$ on its full spine.  An object $k$ of this chain is a
-\textbf{page cell}, written $(n,k)$, and the dominion carried by that cell is
-$X_{Da}(n,k)$.
+The \textbf{cardinality of the atlas}, denoted $|X|$, is its stored
+folio length. Its final stored page has index $|X|-1$. Appending an identity
+page increases this cardinality and retains the same constant extension.
+A one-page dominion atlas has cardinality $1$.
 
-There is an integer $w$ such that, for every $w'>w$,
-the consolidation from page $w'$ to page $w$ induced by $Pa_{Fo}$ is the
-identity and, for every object $k$ of $Pa_{Fo}(w)$, the corresponding arrow
-$Da((w'\to w)(k))$ is the identity.  The least such integer is the
-\textbf{cardinality of the atlas}, denoted $|A|$.
+For every $n\in\mathbb N$, the \textbf{$n$th atlas page} of $X$ is the chain
+$\widehat X_{Fo}(n)=X_{Fo}(q_{|X|}(n))$. A cell $k$ on that page
+denotes the normalized occurrence $(q_{|X|}(n),k)$ and carries the dominion
+$X_{Da}(q_{|X|}(n),k)$. The extended consolidations and data maps between
+pages at or above $|X|-1$ are identities.
 
 A morphism $T:X\to Y$ is a pair $(T_{Pa},T_{Da})$, where
 $T_{Pa}:X_{El}\to Y_{El}$ is a functor and
@@ -743,17 +749,17 @@ Y_{Da}(T_{Pa}(x)) \ar[r,"Y_{Da}(T_{Pa}(f))"'] &
   Y_{Da}(T_{Pa}(y)).
 \end{tikzcd}
 \]
-Finally, if $x=|X|$, $x'>x$, and
-$r$ is an object of the final chain $X_{Fo}(|X|-1)$, then
-$T_{Pa}(x',r)=T_{Pa}(x,r)$ and
-$(T_{Da})_{(x',r)}=(T_{Da})_{(x,r)}$.
+The action on a full-spine observation is obtained by first normalizing
+its source occurrence. Thus all observations of the same cell on pages at
+or above $|X|-1$ have the same image and data component. Identity fixes
+every stored occurrence. Point-injectivity of transposals is measured on
+these normalized stored occurrences.
 \end{definition}
 %%-/
 
-/-- Internally, an atlas is stored by its least finite presentation.  The
-`Folio.F` construction repeats its final page along the rest of the spine, so
-the stabilization and morphism-tail clauses in the extracted definition are
-enforced by construction. -/
+/-- An atlas retains its chosen finite presentation and stored page count.
+`Folio.F` supplies the constant extension, while morphisms act on normalized
+stored occurrences. -/
 
 def Pag.cell (P : Pag) (m : (Fin P.Fo.length)ᵒᵖ)
     (k : P.Fo.Cell m) : P.El := ⟨m, k⟩
@@ -952,10 +958,9 @@ open scoped Ordinal
 universe u
 noncomputable section
 
-/-! `TallAtlas` is the internal, genuinely infinite-spine presentation.  An
-`Atl` supplies the coherent page data by pulling its finite storage back along
-`collapseElements`.  This distinction deliberately stays out of the extracted
-mathematical definitions. -/
+/-! `TallAtlas` records the full-spine observations. An `Atl` supplies their
+data by pulling its stored page data back along `collapseElements`, as in the
+constant-extension convention of the written definitions. -/
 
 structure TallAtlas where
   H : Natᵒᵖ ⥤ Type

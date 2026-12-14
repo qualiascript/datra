@@ -20,7 +20,7 @@ module Coalition.Element.Data
   , coalitionViewSource
   , coalitionElementViewSource
   , coalitionElement
-  , coalitionUnitInsertion, coalitionCounitInsertion
+  , coalitionUnitInsertion, coalitionCounitInsertion, coalitionInsertionDomain
   , coalitionElementEliminate
   , coalitionElementWitnessIndependent
   , coalitionElementExtensionality
@@ -37,6 +37,7 @@ module Coalition.Element.Data
   , coalitionElementAtNormalized
   , coalitionElementCoverageAt
   , coalitionCoveredElement
+  , coalitionTransversalImage
   , coalitionFromCovered
   , coalitionFromCoveredRoundTrip
   , coalition
@@ -66,14 +67,19 @@ import AtlasCoveredPageElement
   , CoveredPageElement, atlasCoveredByWitness, coveredPageElementValid
   , coveredPageElementSource, withAtlasCoveredPageElementOf, atlasCoveredPageElementWitness
   , coverageRankCanonicalSameOrigin, coverageRankCanonicalUnique )
+import AtlasTransversal.Image.Payload (TransversalImage (..), coveredTransversalImage)
 import Charter.Data
   ( ChartedDatum, chartCellData, chartedCellDataValue, chartedDatumValid, chartedCellCoverage
   , chartedCellDataEqual, chartedCellDataRank, chartedUnrank, chartedRankRoundTrip )
 import Dominion (Dominion, dominion, rank, unrank)
+import Coalition.Element.Insertion
+  ( coalitionCounitInsertion, coalitionUnitInsertion, coalitionInsertionDomain )
 import DomanialInsertion.Core (DomanialInsertion (..))
 import Numeric.Natural (Natural)
-import PageElements (PageElement, originPageElement, somePageElementTraceValid
-  , pageElementArrow, somePageElementPrecedes, somePageElementTransported)
+import PageElements (PageElement, originPageElement, pageElementDomain, somePageElementTraceValid
+  , pageElementArrow, somePageElementPrecedes, somePageElementTransported, pageElementTraceValidOrigin)
+import PageElements.Ownership
+  ( OwnedPageElement, ownedPageElement, ownedPageElementDomain, withOriginPageElement )
 import PageElements.Structure
   ( SomePageElement (..), PageElementArrow, arrowSource, arrowTarget
   , composePageElementArrows, pageElementArrowThin )
@@ -99,6 +105,14 @@ coalitionElementValid owner (Internal.CoalitionElement source datum originRank) 
       coalitionElementValid A E
       && coalitionElementSource E == originPageElement (atlasPageElements A) @-}
 
+-- | Observe the original occurrence and dependent datum as one complete image.
+-- ALIGN: COALITION-COMPLETE-IMAGE.
+{-@ reflect coalitionTransversalImage @-}
+coalitionTransversalImage :: CoalitionData a s d -> TransversalImage s d
+coalitionTransversalImage element =
+  case viewCoalitionElement element of
+    CoalitionView source datum -> TransversalImage source datum
+
 -- | Recover the exact covered source through Charter's checked witness interface.
 -- ALIGN: COALITION-COVERED-CARRIER.
 {-@ opaque-reflect coalitionCoveredElement @-}
@@ -106,6 +120,7 @@ coalitionElementValid owner (Internal.CoalitionElement source datum originRank) 
       -> element:{CoalitionData a s d | CoalitionValid owner element}
       -> {covered:CoveredPageElement a s d | coveredPageElementValid owner covered
            && coveredPageElementSource covered == coalitionElementSource element
+           && coveredTransversalImage covered == coalitionTransversalImage element
            && coverageWitnessOriginRank (atlasCoveredPageElementWitness covered) == coalitionElementRank element} @-}
 coalitionCoveredElement :: Atlas a s d o f -> CoalitionData a s d -> CoveredPageElement a s d
 coalitionCoveredElement owner (Internal.CoalitionElement source datum _) =
@@ -123,60 +138,88 @@ coalitionCoveredElement owner (Internal.CoalitionElement source datum _) =
            && coalitionElementRank element == coverageWitnessOriginRank (atlasCoveredPageElementWitness covered)} @-}
 coalitionFromCovered :: Atlas a s d o f -> CoveredPageElement a s d -> CoalitionData a s d
 coalitionFromCovered owner covered =
-  case originPageElement (atlasPageElements owner) of
-    SomePageElement origin ->
-      withAtlasCoveredPageElementOf owner covered $ \source datum witness ->
-        cellTraceHasOrigin owner source `seq`
+  withOriginPageElement (atlasPageElements owner) $ \owned ->
+    let origin = ownedPageElement owned
+    in withAtlasCoveredPageElementOf owner covered $ \source datum witness ->
+        pageElementTraceValidOrigin (atlasPageElements owner) source `seq`
+        somePageElementTransported (SomePageElement source) (SomePageElement origin) `seq`
         let arrow = pageElementArrow source origin
             mapped = applyInsertion (mapAtlasData owner arrow) datum
         in coverageWitnessTransport owner arrow datum witness `seq`
-           coalitionElement owner origin mapped witness
+           coalitionElement owner owned mapped witness
 
--- | Introduce an origin datum with coverage checked for that exact datum.
+-- | Erase the original owning origin only after checking coverage for its datum.
 -- ALIGN: COALITION-CHECKED-CONSTRUCTOR.
 {-@ reflect coalitionElement @-}
 {-@ coalitionElement :: owner:Atlas a s d o f
-      -> origin:{PageElement s object | cellTraceValid owner origin
-           && SomePageElement origin == originPageElement (atlasPageElements owner)}
-      -> datum:{d object | atlasAcceptsDatum owner origin datum}
+      -> origin:{OwnedPageElement s object |
+           ownedPageElementDomain origin == pageElementDomain (atlasPageElements owner)
+           && cellTraceValid owner (ownedPageElement origin)
+           && SomePageElement (ownedPageElement origin) == originPageElement (atlasPageElements owner)}
+      -> datum:{d object | atlasAcceptsDatum owner (ownedPageElement origin) datum}
       -> witness:{CoverageWitness a s d |
-           coverageWitnessCovers owner origin datum witness}
+           coverageWitnessCovers owner (ownedPageElement origin) datum witness}
       -> {element:CoalitionData a s d | CoalitionValid owner element
            && coalitionElementRank element == coverageWitnessOriginRank witness} @-}
 coalitionElement
-  :: Atlas a s d o f -> PageElement s object -> d object
+  :: Atlas a s d o f -> OwnedPageElement s object -> d object
   -> CoverageWitness a s d -> CoalitionData a s d
-coalitionElement owner source datum witness =
-  coverageWitnessRankMatches owner source datum witness `seq`
+coalitionElement owner owned datum witness =
+  let source = ownedPageElement owned
+  in coverageWitnessRankMatches owner source datum witness `seq`
     Internal.coalitionElement source (chartCellData owner source datum witness ())
       (coverageWitnessOriginRank witness)
 
 -- | Elimination retains the exact source and datum supplied to construction.
 -- ALIGN: COALITION-PUBLIC-CONSTRUCTOR-ELIM.
 {-@ coalitionElementEliminate :: owner:Atlas a s d o f
-      -> source:{PageElement s object | cellTraceValid owner source
-           && SomePageElement source == originPageElement (atlasPageElements owner)}
-      -> datum:{d object | atlasAcceptsDatum owner source datum}
-      -> witness:{CoverageWitness a s d | coverageWitnessCovers owner source datum witness}
+      -> source:{OwnedPageElement s object |
+           ownedPageElementDomain source == pageElementDomain (atlasPageElements owner)
+           && cellTraceValid owner (ownedPageElement source)
+           && SomePageElement (ownedPageElement source) == originPageElement (atlasPageElements owner)}
+      -> datum:{d object | atlasAcceptsDatum owner (ownedPageElement source) datum}
+      -> witness:{CoverageWitness a s d | coverageWitnessCovers owner (ownedPageElement source) datum witness}
       -> useElement:(forall other. PageElement s other -> d other -> result)
       -> {withCoalitionElement (coalitionElement owner source datum witness) useElement
-           == useElement source datum} @-}
-coalitionElementEliminate :: Atlas a s d o f -> PageElement s object -> d object
+           == useElement (ownedPageElement source) datum} @-}
+coalitionElementEliminate :: Atlas a s d o f -> OwnedPageElement s object -> d object
   -> CoverageWitness a s d
   -> (forall other. PageElement s other -> d other -> result) -> ()
 coalitionElementEliminate owner source datum witness _ =
-  chartCellData owner source datum witness () `seq` ()
+  chartCellData owner (ownedPageElement source) datum witness () `seq` ()
 
 -- | The first-order view retains the dependent constructor payload.
 -- ALIGN: COALITION-CONSTRUCTOR-VIEW.
 {-@ coalitionElementView :: owner:Atlas a s d o f
-      -> source:{PageElement s object | cellTraceValid owner source
-           && SomePageElement source == originPageElement (atlasPageElements owner)}
-      -> datum:{d object | atlasAcceptsDatum owner source datum}
-      -> witness:{CoverageWitness a s d | coverageWitnessCovers owner source datum witness}
-      -> {viewCoalitionElement (coalitionElement owner source datum witness) == CoalitionView source datum} @-}
-coalitionElementView :: Atlas a s d o f -> PageElement s object -> d object -> CoverageWitness a s d -> ()
-coalitionElementView owner source datum witness = chartCellData owner source datum witness () `seq` ()
+      -> source:{OwnedPageElement s object |
+           ownedPageElementDomain source == pageElementDomain (atlasPageElements owner)
+           && cellTraceValid owner (ownedPageElement source)
+           && SomePageElement (ownedPageElement source) == originPageElement (atlasPageElements owner)}
+      -> datum:{d object | atlasAcceptsDatum owner (ownedPageElement source) datum}
+      -> witness:{CoverageWitness a s d | coverageWitnessCovers owner (ownedPageElement source) datum witness}
+      -> {viewCoalitionElement (coalitionElement owner source datum witness) == CoalitionView (ownedPageElement source) datum} @-}
+coalitionElementView :: Atlas a s d o f -> OwnedPageElement s object -> d object -> CoverageWitness a s d -> ()
+coalitionElementView owner source datum witness =
+  chartCellData owner (ownedPageElement source) datum witness () `seq` ()
+
+-- | Rebuild caches at the original record's source. This does not admit a
+-- source from a raw public view into the canonical constructor.
+{-@ reflect coalitionViewCovered @-}
+coalitionViewCovered :: Atlas a s d o f -> CoalitionView s d -> CoverageWitness a s d -> Bool
+coalitionViewCovered owner (CoalitionView source datum) witness =
+  cellTraceValid owner source && atlasAcceptsDatum owner source datum
+    && coverageWitnessCovers owner source datum witness
+
+{-@ reflect rechartCoalition @-}
+{-@ rechartCoalition :: owner:Atlas a s d o f -> element:CoalitionData a s d
+      -> witness:{CoverageWitness a s d | coalitionViewCovered owner (viewCoalitionElement element) witness}
+      -> CoalitionData a s d @-}
+rechartCoalition :: Atlas a s d o f -> CoalitionData a s d
+  -> CoverageWitness a s d -> CoalitionData a s d
+rechartCoalition owner (Internal.CoalitionElement source datum _) witness =
+  Internal.coalitionElement source
+    (chartCellData owner source (chartedCellDataValue datum) witness ())
+    (coverageWitnessOriginRank witness)
 
 -- | Recovered coverage reconstructs the same canonical datum and rank cache.
 -- ALIGN: COALITION-CANONICAL-RECONSTRUCTION.
@@ -187,7 +230,7 @@ coalitionElementView owner source datum witness = chartCellData owner source dat
       -> originRank:{Natural | originRank == atlasOriginImageRank owner source (chartedCellDataValue datum)}
       -> witness:{CoverageWitness a s d |
            coverageWitnessCovers owner source (chartedCellDataValue datum) witness}
-      -> {coalitionElement owner source (chartedCellDataValue datum) witness
+      -> {rechartCoalition owner (Internal.coalitionElement source datum originRank) witness
            == Internal.coalitionElement source datum originRank} @-}
 coalitionElementReconstruct :: Atlas a s d o f -> PageElement s object -> ChartedDatum a s d object
   -> Natural -> CoverageWitness a s d -> ()
@@ -199,19 +242,22 @@ coalitionElementReconstruct owner source datum _ witness =
 -- | Coverage choices do not distinguish canonical coalition values.
 -- ALIGN: COALITION-WITNESS-INDEPENDENT.
 {-@ coalitionElementWitnessIndependent :: owner:Atlas a s d o f
-      -> source:{PageElement s object | cellTraceValid owner source
-           && SomePageElement source == originPageElement (atlasPageElements owner)}
-      -> datum:{d object | atlasAcceptsDatum owner source datum}
-      -> first:{CoverageWitness a s d | coverageWitnessCovers owner source datum first}
-      -> second:{CoverageWitness a s d | coverageWitnessCovers owner source datum second}
+      -> source:{OwnedPageElement s object |
+           ownedPageElementDomain source == pageElementDomain (atlasPageElements owner)
+           && cellTraceValid owner (ownedPageElement source)
+           && SomePageElement (ownedPageElement source) == originPageElement (atlasPageElements owner)}
+      -> datum:{d object | atlasAcceptsDatum owner (ownedPageElement source) datum}
+      -> first:{CoverageWitness a s d | coverageWitnessCovers owner (ownedPageElement source) datum first}
+      -> second:{CoverageWitness a s d | coverageWitnessCovers owner (ownedPageElement source) datum second}
       -> {coalitionElement owner source datum first == coalitionElement owner source datum second} @-}
-coalitionElementWitnessIndependent :: Atlas a s d o f -> PageElement s object -> d object
+coalitionElementWitnessIndependent :: Atlas a s d o f -> OwnedPageElement s object -> d object
   -> CoverageWitness a s d -> CoverageWitness a s d -> ()
-coalitionElementWitnessIndependent owner source datum first second =
-  coverageWitnessRankMatches owner source datum first `seq`
-  coverageWitnessRankMatches owner source datum second `seq`
-  chartedCellDataEqual owner source (chartCellData owner source datum first ())
-    (chartCellData owner source datum second ())
+coalitionElementWitnessIndependent owner owned datum first second =
+  let source = ownedPageElement owned
+  in coverageWitnessRankMatches owner source datum first `seq`
+     coverageWitnessRankMatches owner source datum second `seq`
+     chartedCellDataEqual owner source (chartCellData owner source datum first ())
+       (chartCellData owner source datum second ())
 
 -- | Observe the source without exposing the dependent datum.
 {-@ reflect coalitionViewSource @-}
@@ -224,36 +270,8 @@ coalitionViewSource (CoalitionView source _) = SomePageElement source
 coalitionElementViewSource :: CoalitionData a s d -> ()
 coalitionElementViewSource (Internal.CoalitionElement _ _ _) = ()
 
-{-@ reflect coalitionViewCovered @-}
-coalitionViewCovered :: Atlas a s d o f -> CoalitionView s d -> CoverageWitness a s d -> Bool
-coalitionViewCovered owner (CoalitionView source datum) witness =
-  if cellTraceValid owner source then
-    if atlasAcceptsDatum owner source datum then
-      coverageWitnessCovers owner source datum witness
-    else False
-  else False
-
-{-@ reflect rebuildCoalitionView @-}
-{-@ rebuildCoalitionView :: owner:Atlas a s d o f
-      -> viewed:{CoalitionView s d | coalitionViewSource viewed == originPageElement (atlasPageElements owner)}
-      -> witness:{CoverageWitness a s d | coalitionViewCovered owner viewed witness}
-      -> {element:CoalitionData a s d | CoalitionValid owner element
-           && viewCoalitionElement element == viewed} @-}
-rebuildCoalitionView :: Atlas a s d o f -> CoalitionView s d -> CoverageWitness a s d -> CoalitionData a s d
-rebuildCoalitionView owner (CoalitionView source datum) witness =
-  coalitionElementView owner source datum witness `seq` coalitionElement owner source datum witness
-
-{-@ coalitionViewWitnessIndependent :: owner:Atlas a s d o f
-      -> viewed:{CoalitionView s d | coalitionViewSource viewed == originPageElement (atlasPageElements owner)}
-      -> first:{CoverageWitness a s d | coalitionViewCovered owner viewed first}
-      -> second:{CoverageWitness a s d | coalitionViewCovered owner viewed second}
-      -> {rebuildCoalitionView owner viewed first == rebuildCoalitionView owner viewed second} @-}
-coalitionViewWitnessIndependent :: Atlas a s d o f -> CoalitionView s d
-  -> CoverageWitness a s d -> CoverageWitness a s d -> ()
-coalitionViewWitnessIndependent owner (CoalitionView source datum) first second =
-  coalitionElementWitnessIndependent owner source datum first second
-
--- | Equal views reconstruct the same canonical carrier by witness independence.
+-- | Equal views have the same origin rank; the canonical decoder recovers
+-- the complete stored carrier. A raw view is never used as a constructor.
 -- ALIGN: COALITION-VIEW-EXTENSIONALITY.
 {-@ coalitionElementExtensionality :: owner:Atlas a s d o f
       -> left:{CoalitionData a s d | CoalitionValid owner left}
@@ -262,21 +280,9 @@ coalitionViewWitnessIndependent owner (CoalitionView source datum) first second 
       -> {left == right} @-}
 coalitionElementExtensionality :: Atlas a s d o f -> CoalitionData a s d -> CoalitionData a s d -> ()
 coalitionElementExtensionality owner
-    (Internal.CoalitionElement leftSource leftData leftRank)
-    (Internal.CoalitionElement rightSource rightData rightRank) =
-  let leftDatum = chartedCellDataValue leftData
-      rightDatum = chartedCellDataValue rightData
-      leftView = CoalitionView leftSource leftDatum
-      rightView = CoalitionView rightSource rightDatum
-      leftWitness = chartedCellCoverage owner leftSource leftData
-      rightWitness = chartedCellCoverage owner rightSource rightData
-  in coalitionElementReconstruct owner leftSource leftData leftRank leftWitness `seq`
-     coalitionElementReconstruct owner rightSource rightData rightRank rightWitness `seq`
-     coalitionElementView owner leftSource leftDatum leftWitness `seq`
-     coalitionElementView owner rightSource rightDatum rightWitness `seq`
-     rebuildCoalitionView owner leftView leftWitness `seq`
-     rebuildCoalitionView owner rightView rightWitness `seq`
-     coalitionViewWitnessIndependent owner leftView leftWitness rightWitness
+    left@(Internal.CoalitionElement _ _ _)
+    right@(Internal.CoalitionElement _ _ _) =
+  coalitionElementRankExtensionality owner left right
 
 -- | Expose the origin, accepted datum, and coverage through the owning Atlas.
 -- ALIGN: COALITION-CERTIFIED-ELIM.
@@ -287,7 +293,8 @@ coalitionElementExtensionality owner
            -> datum:{d object | atlasAcceptsDatum owner source datum}
            -> witness:{CoverageWitness a s d | coverageWitnessCovers owner source datum witness
                 && coverageWitnessOriginRank witness == coalitionElementRank element
-                && element == coalitionElement owner source datum witness}
+                && element == rechartCoalition owner element witness
+                && viewCoalitionElement element == CoalitionView source datum}
            -> result)
       -> result @-}
 withCoalitionElementOf :: Atlas a s d o f -> CoalitionData a s d
@@ -480,34 +487,6 @@ coalition owner =
   coalitionDominionOn (coalitionElementValid owner) coalitionElementSource
     (originPageElement (atlasPageElements owner)) coalitionElementCode
     (coalitionUnrank owner) (coalitionRankRoundTrip owner)
-
--- | These constructor specializations retain the coalition's membership and
--- exact origin while leaving the ordinary value carrier unrestricted.
--- ALIGN: COALITION-COUNIT-INSERTION.
-{-@ coalitionCounitInsertion :: accepts:(element -> Bool)
-      -> source:(element -> SomePageElement scope) -> origin:SomePageElement scope
-      -> forward:({x:element | accepts x && source x == origin} -> value)
-      -> backward:(value -> Maybe ({x:element | accepts x && source x == origin}))
-      -> (x:{element | accepts x && source x == origin} -> {backward (forward x) == Just x})
-      -> {insertion:DomanialInsertion ({x:element | accepts x && source x == origin}) value |
-           applyInsertion insertion == forward && preimage insertion == backward} @-}
-coalitionCounitInsertion :: (element -> Bool) -> (element -> SomePageElement scope)
-  -> SomePageElement scope -> (element -> value) -> (value -> Maybe element) -> (element -> ())
-  -> DomanialInsertion element value
-coalitionCounitInsertion _ _ _ forward backward leftInverse = DomanialInsertion forward backward leftInverse
-
--- ALIGN: COALITION-UNIT-INSERTION.
-{-@ coalitionUnitInsertion :: accepts:(element -> Bool)
-      -> source:(element -> SomePageElement scope) -> origin:SomePageElement scope
-      -> forward:(value -> {x:element | accepts x && source x == origin})
-      -> backward:({x:element | accepts x && source x == origin} -> Maybe value)
-      -> (x:value -> {backward (forward x) == Just x})
-      -> {insertion:DomanialInsertion value ({x:element | accepts x && source x == origin}) |
-           applyInsertion insertion == forward && preimage insertion == backward} @-}
-coalitionUnitInsertion :: (element -> Bool) -> (element -> SomePageElement scope)
-  -> SomePageElement scope -> (value -> element) -> (element -> Maybe value) -> (value -> ())
-  -> DomanialInsertion value element
-coalitionUnitInsertion _ _ _ forward backward leftInverse = DomanialInsertion forward backward leftInverse
 
 -- | Complete-owner equality transfers the full canonical coalition domain.
 -- ALIGN: COALITION-OWNER-DOMAIN-AGREEMENT.

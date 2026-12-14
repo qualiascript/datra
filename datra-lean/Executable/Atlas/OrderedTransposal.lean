@@ -242,6 +242,48 @@ theorem acceptedImage_primitive {SourceOwner TargetOwner : Type}
   rw [primitive]
   exact Morphism.primitive_acceptedImage action source
 
+/-- Recover the complete owning component from the primitive retained by the
+actual ordered arrow. The allocations and source occurrence remain indexed. -/
+-- ALIGN: ATLAS-ORDERED-PRIMITIVE-COMPONENT.
+def componentPacket {SourceOwner TargetOwner : Type}
+    {X : AtlasAllocation SourceOwner} {Y : AtlasAllocation TargetOwner}
+    (action : PrimitiveAtlasMorphism X.toAtlas Y.toAtlas)
+    (f : OrderedTransposal X.toAtlas Y.toAtlas)
+    (_primitive : f.underlying.hom.materialize = .primitive action) (source : X.toAtlas.Element) :
+    Morphism.AcceptedImage X Y source := Morphism.acceptedImage (.primitive action) source
+
+theorem componentPacket_image {SourceOwner TargetOwner : Type}
+    {X : AtlasAllocation SourceOwner} {Y : AtlasAllocation TargetOwner}
+    (action : PrimitiveAtlasMorphism X.toAtlas Y.toAtlas)
+    (f : OrderedTransposal X.toAtlas Y.toAtlas)
+    (primitive : f.underlying.hom.materialize = .primitive action) (source : X.toAtlas.Element) :
+    componentPacket action f primitive source = f.acceptedImage source :=
+  (Morphism.primitive_acceptedImage action source).trans
+    (acceptedImage_primitive f action primitive source).symm
+
+theorem componentPacket_insertion {SourceOwner TargetOwner : Type}
+    {X : AtlasAllocation SourceOwner} {Y : AtlasAllocation TargetOwner}
+    (action : PrimitiveAtlasMorphism X.toAtlas Y.toAtlas)
+    (f : OrderedTransposal X.toAtlas Y.toAtlas)
+    (primitive : f.underlying.hom.materialize = .primitive action) (source : X.toAtlas.Element) :
+    (componentPacket action f primitive source).insertion =
+      (action.component source.normalize).reindex (X.acceptedCarrierEquiv source)
+        (Y.acceptedCarrierEquiv (Morphism.mapObject (.primitive action) source)) := rfl
+
+/-- The packet preserves failures and every successful component lookup,
+including successes outside the forward image. -/
+theorem componentPacket_preimage {SourceOwner TargetOwner : Type}
+    {X : AtlasAllocation SourceOwner} {Y : AtlasAllocation TargetOwner}
+    (action : PrimitiveAtlasMorphism X.toAtlas Y.toAtlas)
+    (f : OrderedTransposal X.toAtlas Y.toAtlas)
+    (primitive : f.underlying.hom.materialize = .primitive action) (source : X.toAtlas.Element)
+    (datum : Y.AcceptedDatum (Morphism.mapObject (.primitive action) source).val) :
+    ((componentPacket action f primitive source).insertion.preimage datum).map Subtype.val =
+      ((action.component source.normalize).preimage
+        ((Y.acceptedCarrierEquiv (Morphism.mapObject (.primitive action) source)).symm datum)).map
+          Subtype.val :=
+  Morphism.acceptImage_preimage (Morphism.image (.primitive action) source) datum
+
 theorem acceptedImage_action {SourceOwner TargetOwner : Type}
     {X : AtlasAllocation SourceOwner} {Y : AtlasAllocation TargetOwner}
     (f : OrderedTransposal X.toAtlas Y.toAtlas) (source : X.toAtlas.Element) :
@@ -274,21 +316,49 @@ theorem indexedOrderedConstruction_retains {X Y : Atlas} (hom : Hom X Y)
       (indexedOrderedConstruction hom action preserves).2.val.preimage = action.preimage :=
   indexedConstruction_retains hom action
 
+theorem indexedOrderedConstruction_eq {X Y : Atlas} (hom : Hom X Y)
+    (action : TransposalAction X Y) (preserves : action.PreservesOrder) :
+    indexedOrderedConstruction hom action preserves = (hom, ⟨action, preserves⟩) := by
+  unfold indexedOrderedConstruction
+  simp only [indexedConstruction_eq]
+
+/-- Retain the chosen insertion while adding the checked strict-order law. -/
+def toOrderedTransposal {X Y : Atlas} (action : TransposalAction X Y) (hom : Hom X Y)
+    (agrees : action.Agrees hom) (preserves : action.PreservesOrder) : OrderedTransposal X Y :=
+  .primitive (action.toTransposal hom agrees) (by
+    intro left right ordered
+    have rawOrder := preserves (TransposalElementData.ofElement left)
+      (TransposalElementData.ofElement right) (TransposalElementData.ofElement_valid left)
+      (TransposalElementData.ofElement_valid right) ordered
+    rw [agrees left, agrees right] at rawOrder
+    change TransposalElement.lt
+      ((action.toTransposal hom agrees).objectInsertion.map left)
+      ((action.toTransposal hom agrees).objectInsertion.map right) = true
+    rw [(action.toTransposal hom agrees).object_eq, (action.toTransposal hom agrees).object_eq]
+    exact rawOrder)
+
+theorem toOrderedTransposal_preimage_raw {X Y : Atlas} (action : TransposalAction X Y)
+    (hom : Hom X Y) (agrees : action.Agrees hom) (preserves : action.PreservesOrder)
+    (target : Y.TransposalElement) :
+    ((action.toOrderedTransposal hom agrees preserves).underlying.preimage target).map
+        TransposalElementData.ofElement = action.preimage (TransposalElementData.ofElement target) :=
+  action.toTransposal_preimage_raw hom agrees target
+
+/-- Adding the order certificate preserves the whole interpreted native arrow;
+the order-only semantic predicate would forget its chosen inverse. -/
+theorem indexedOrderedConstruction_toOrderedTransposal {X Y : Atlas} (hom : Hom X Y)
+    (action : TransposalAction X Y) (agrees : action.Agrees hom)
+    (preserves : action.PreservesOrder) :
+    let built := indexedOrderedConstruction hom action preserves
+    built.2.val.toOrderedTransposal built.1
+        (indexedConstruction_agrees hom action agrees) built.2.property =
+      action.toOrderedTransposal hom agrees preserves := by
+  simp only [indexedOrderedConstruction_eq]
+
 theorem semantic_order {X Y : Atlas} (action : TransposalAction X Y) (hom : Hom X Y)
     (agrees : action.Agrees hom) (preserves : action.PreservesOrder) :
-    Datra.Semantics.IsOrderedTransposal hom.finiteSemantics := by
-  refine ⟨action.semantic_injective hom agrees, ?_⟩
-  intro x y ordered
-  let left := TransposalElement.fromSemantics X x
-  let right := TransposalElement.fromSemantics X y
-  have rawOrder := preserves (TransposalElementData.ofElement left)
-    (TransposalElementData.ofElement right) (TransposalElementData.ofElement_valid left)
-    (TransposalElementData.ofElement_valid right) ((TransposalElement.lt_fromSemantics X x y).mpr ordered)
-  rw [agrees left, agrees right] at rawOrder
-  have interpreted := (TransposalElement.lt_interpretation
-    (TransposalElement.mapHom hom left) (TransposalElement.mapHom hom right)).mp rawOrder
-  simpa only [left, right, TransposalElement.mapHom_interpretation,
-    TransposalElement.toSemantics_fromSemantics] using interpreted
+    Datra.Semantics.IsOrderedTransposal hom.finiteSemantics :=
+  (action.toOrderedTransposal hom agrees preserves).semantic_order
 
 theorem indexedOrderedConstruction_interpretation {X Y : Atlas} (hom : Hom X Y)
     (action : TransposalAction X Y) (agrees : action.Agrees hom) (preserves : action.PreservesOrder) :

@@ -3,6 +3,7 @@
 {-# LANGUAGE RankNTypes #-}
 {-# LANGUAGE TypeFamilies #-}
 {-# LANGUAGE ScopedTypeVariables #-}
+{-# LANGUAGE TypeApplications #-}
 #include "../../../../../LiquidPlugin.h"
 {-@ LIQUID "--reflection" @-}
 {-@ LIQUID "--ple" @-}
@@ -16,15 +17,17 @@ module AtlasTransversal.Image.Application
   , applicationAction, applicationInput, applicationImage, applicationImageAt
   , CoveredMorphismApplicationIdentity, coveredMorphismApplicationIdentity
   , applicationIdentityImage, transportCoveredMorphismApplication
-  , orderedApplicationImageAgrees ) where
+  , orderedApplicationImageAgrees, primitiveApplicationImageAgrees ) where
 
 import Atlas
   ( Atlas, AtlasObjectEquality (..), AtlasObjectAtlasScope, AtlasObjectPaginationScope, AtlasObjectCellData
-  , AtlasWitness, atlasOwner, atlasWitnessOwner, atlasAcceptsDatum )
+  , AtlasWitness, atlasOwner, atlasWitnessOwner, atlasAcceptsDatum, atlasMorphism )
 import Atlas.Morphism
   ( AtlasMorphismAction, atlasMorphismSource )
 import Atlas.Morphism.Data (mapAtlasMorphismActionData)
 import Atlas.Morphism.Index (atlasMorphismActionIdentity, atlasMorphismActionFor)
+import Atlas.Witness (atlasWitnessOwnerAgrees)
+import AtlasTransposal (atlasTransposalHom, atlasTransposalSourceOwner)
 import AtlasCoveredPageElement
   ( CoveredPageElement, CoverageWitness, coveredPageElementValid, coverageWitnessCovers
   , coveredPageElementIdentity, withAtlasCoveredPageElementOf, atlasCoveredByWitness, coveredObservationAt )
@@ -32,9 +35,11 @@ import AtlasExtent (cellTraceValid)
 import AtlasTransversal.Image.Evaluation (acceptedTransversalImage, actionTransversalImage)
 import AtlasTransversal.Image
   ( TransversalImage (..), TransversalImageIdentity, transversalImageIdentity
-  , transportCoverageOwner, transportCoverageInput, transversalImage, transversalDatumImage )
+  , transportCoverageOwner, transportCoverageInput, coverageSourceWitness
+  , transversalImage, transversalImageFor, transversalDatumImage, transversalImageIdentityAgrees )
 import OrderedAtlasTransposal
   ( OrderedAtlasTransposal, orderedAtlasTransposalTransposal, mapOrderedAtlasTransposalData )
+import OrderedAtlasTransposal.Action (orderedAtlasTransposalActionDataAgrees)
 import PageElements.Structure (PageElement)
 
 -- | Keep the action and its accepted covered input together while changing
@@ -210,3 +215,37 @@ transportCoveredMorphismApplication sourceEquality@AtlasObjectEquality targetEqu
   transportCoverageInput sourceEquality (atlasMorphismSource (applicationAction application)) (applicationInput application) `seq`
   applicationIdentityImage (coveredMorphismApplicationIdentity application) `seq`
     (application :: CoveredMorphismApplication m sa ta ss ts sd td so sf to tf)
+
+-- | Transport the complete application before comparing the native ordered
+-- evaluator with the exact primitive action stored in its symbolic hom.
+-- ALIGN: ATLAS-PRIMITIVE-COVERED-APPLICATION.
+{-@ primitiveApplicationImageAgrees :: sourceEquality:AtlasObjectEquality source sa ss sd
+      -> targetEquality:AtlasObjectEquality target ta ts td
+      -> action:AtlasMorphismAction m sa ta ss ts sd td so sf to tf
+      -> ordered:{OrderedAtlasTransposal source target |
+           TransposalCompatible (orderedAtlasTransposalTransposal ordered)
+           && (atlasTransposalSourceOwner (orderedAtlasTransposalTransposal ordered) == Nothing
+                || atlasTransposalSourceOwner (orderedAtlasTransposalTransposal ordered)
+                     == Just (atlasOwner (atlasMorphismSource action)))
+           && symbolicHomPrimitiveMorphism (atlasTransposalHom (orderedAtlasTransposalTransposal ordered))
+                == Just (atlasMorphism (atlasMorphismActionFor sourceEquality targetEquality action))}
+      -> input:{CoveredPageElement sa ss sd | coveredPageElementValid (atlasMorphismSource action) input}
+      -> {transversalImageFor sourceEquality targetEquality (atlasMorphismSource action) ordered input
+           == applicationImage (coveredMorphismApplication action input)} @-}
+primitiveApplicationImageAgrees :: forall source sa ss sd target ta ts td m so sf to tf.
+     AtlasObjectEquality source sa ss sd -> AtlasObjectEquality target ta ts td
+  -> AtlasMorphismAction m sa ta ss ts sd td so sf to tf
+  -> OrderedAtlasTransposal source target -> CoveredPageElement sa ss sd -> ()
+primitiveApplicationImageAgrees sourceEquality targetEquality action ordered input =
+  let application = coveredMorphismApplication action input
+      native = transportCoveredMorphismApplication sourceEquality targetEquality application
+      nativeOwner = transportCoverageOwner sourceEquality (atlasMorphismSource action)
+      witness = coverageSourceWitness sourceEquality nativeOwner
+      image = transversalImageFor sourceEquality targetEquality (atlasMorphismSource action) ordered input
+  in orderedApplicationImageAgrees witness native ordered
+       (\occurrence ->
+         atlasWitnessOwnerAgrees witness nativeOwner occurrence `seq`
+         orderedAtlasTransposalActionDataAgrees witness (applicationAction native) ordered occurrence) `seq`
+     transversalImage witness nativeOwner ordered
+       (transportCoverageInput sourceEquality (atlasMorphismSource action) input) `seq`
+     transversalImageIdentityAgrees @ts @td (applicationImage application) image

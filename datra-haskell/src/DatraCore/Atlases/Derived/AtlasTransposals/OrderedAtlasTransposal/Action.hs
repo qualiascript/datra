@@ -12,11 +12,20 @@
 module OrderedAtlasTransposal.Action
   ( OrderedMorphismAction, orderedMorphismAction, orderedMorphism
   , orderedObjectPreimage, orderedMorphismActionFor, orderedObjectPreimageFor
-  , orderedAtlasTransposalFromAction, orderedAtlasTransposalActionDataAgrees ) where
+  , orderedAtlasTransposalFromAction, orderedAtlasTransposalActionDataAgrees
+  , orderedAtlasTransposalComponent ) where
 
-import Atlas (AtlasMorphismAction, atlasMorphismSource, atlasMorphismTarget, atlasMorphism)
+import Atlas
+  ( AtlasMorphismAction, atlasMorphismSource, atlasMorphismTarget, atlasMorphism, normalizeAtlasElement )
+import Atlas.Morphism
+  ( OwnedAtlasInsertion, ownedAtlasInsertion, normalizedActionObject
+  , normalizeAtlasMorphismAction, normalizeAtlasMorphismActionRetains
+  , mapAtlasMorphismActionComponent, AtlasMappedObject
+  , ownedInsertionSourceOwner, ownedInsertionTargetOwner
+  , ownedInsertionSource, ownedInsertionTarget, ownedInsertionMapping )
 import Atlas.Morphism.Index (atlasMorphismActionFor)
-import Atlas.Morphism.Data (mapAtlasHomData, mapAtlasMorphismActionData, primitiveMorphismDataAgrees)
+import Atlas.Morphism.Data
+  ( mapAtlasHomData, mapAtlasMorphismActionData, primitiveMorphismDataAgrees, ownedMorphismImage )
 import Atlas.Materialization (materializeAtlasHom)
 import Atlas.Witness
   ( AtlasObjectEquality (..), AtlasObjectAtlasScope, AtlasObjectPaginationScope, AtlasObjectCellData
@@ -187,3 +196,47 @@ orderedAtlasTransposalActionDataAgrees witness action arrow occurrence =
      mapAtlasHomData witness hom occurrence `seq`
      mapAtlasTransposalData witness native occurrence `seq`
      mapOrderedAtlasTransposalData witness arrow occurrence `seq` ()
+
+-- | Recover the owning packet of the actual primitive at native carrier indices.
+-- Retaining the insertion itself preserves every chosen inverse lookup.
+-- ALIGN: ATLAS-ORDERED-PRIMITIVE-COMPONENT.
+{-@ orderedAtlasTransposalComponent :: witness:AtlasWitness source
+      -> action:{AtlasMorphismAction m (AtlasObjectAtlasScope source) (AtlasObjectAtlasScope target)
+           (AtlasObjectPaginationScope source) (AtlasObjectPaginationScope target)
+           (AtlasObjectCellData source) (AtlasObjectCellData target) so sf to tf |
+           atlasOwner (atlasMorphismSource action) == atlasWitnessOwner witness}
+      -> arrow:{OrderedAtlasTransposal source target |
+           TransposalOwnedBy witness (orderedAtlasTransposalTransposal arrow)
+           && symbolicHomPrimitiveMorphism (atlasTransposalHom (orderedAtlasTransposalTransposal arrow))
+                == Just (atlasMorphism action)}
+      -> occurrence:{PageElement (AtlasObjectPaginationScope source) object |
+           atlasWitnessElementValid witness occurrence}
+      -> {packet:OwnedAtlasInsertion
+           (AtlasObjectAtlasScope source) (AtlasObjectPaginationScope source) (AtlasObjectCellData source) so sf
+           (AtlasObjectAtlasScope target) (AtlasObjectPaginationScope target) (AtlasObjectCellData target) to tf
+           object (AtlasMappedObject m object) |
+           ownedInsertionSourceOwner packet == atlasMorphismSource action
+           && ownedInsertionTargetOwner packet == atlasMorphismTarget action
+           && ownedInsertionSource packet == occurrence
+           && ownedInsertionTarget packet == normalizedActionObject action occurrence
+           && ownedInsertionMapping packet == mapAtlasMorphismActionComponent action
+                (normalizeAtlasElement (atlasMorphismSource action) occurrence)
+           && ownedMorphismImage packet == mapOrderedAtlasTransposalData witness arrow occurrence} @-}
+orderedAtlasTransposalComponent :: AtlasWitness source
+  -> AtlasMorphismAction m (AtlasObjectAtlasScope source) (AtlasObjectAtlasScope target)
+       (AtlasObjectPaginationScope source) (AtlasObjectPaginationScope target)
+       (AtlasObjectCellData source) (AtlasObjectCellData target) so sf to tf
+  -> OrderedAtlasTransposal source target
+  -> PageElement (AtlasObjectPaginationScope source) object
+  -> OwnedAtlasInsertion
+       (AtlasObjectAtlasScope source) (AtlasObjectPaginationScope source) (AtlasObjectCellData source) so sf
+       (AtlasObjectAtlasScope target) (AtlasObjectPaginationScope target) (AtlasObjectCellData target) to tf
+       object (AtlasMappedObject m object)
+orderedAtlasTransposalComponent witness action arrow occurrence =
+  atlasWitnessOwnerAgrees witness (atlasMorphismSource action) occurrence `seq`
+  normalizeAtlasMorphismActionRetains action occurrence `seq`
+  orderedAtlasTransposalActionDataAgrees witness action arrow occurrence `seq`
+  mapAtlasMorphismActionData action occurrence `seq`
+  ownedAtlasInsertion (atlasMorphismSource action) (atlasMorphismTarget action) occurrence
+    (normalizedActionObject action occurrence)
+    (mapAtlasMorphismActionComponent (normalizeAtlasMorphismAction action) occurrence)

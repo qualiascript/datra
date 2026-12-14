@@ -1,0 +1,109 @@
+import Executable.Atlas.RawCoalition
+import Executable.Atlas.StableTransversal
+
+namespace Datra.Executable.Atlas.NativeCoalitionSyntax
+
+/-- Each endpoint retains its actual allocation while hiding only its nominal
+owner type. Raw data and accepted data remain indexed by that allocation. -/
+abbrev Allocation := (Owner : Type) × AtlasAllocation Owner
+
+abbrev Action (X Y : Allocation) :=
+  StableTransversalConstruction X.2.toAtlas Y.2.toAtlas
+    (RawCoalitionData Y.2) (RawCoalitionData.ofElement Y.2)
+
+abbrev Syntax := AtlasHom Action
+
+abbrev Inverse := Datra.Executable.CoalitionInverse
+  (fun X : Allocation => RawCoalitionData X.2)
+  (fun X : Allocation => X.2.toAtlas.Coalition)
+  (fun X value => RawCoalitionData.ofElement X.2 value.val)
+
+def primitiveInverse {X Y : Allocation} (action : Action X Y) : Inverse X Y :=
+  .restoring action.insertion.preimage
+
+/-- Use the shared interpreter on unrestricted native records. -/
+def inverse {X Y : Allocation} (arrow : Syntax X Y) : Inverse X Y :=
+  Datra.Executable.CoalitionInverse.evaluate (fun action => primitiveInverse action) arrow
+
+def rawPreimage {X Y : Allocation} (arrow : Syntax X Y) (target : RawCoalitionData Y.2) :
+    Option (RawCoalitionData X.2) := (inverse arrow).applyRaw target
+
+theorem rawPreimage_identity (X : Allocation) (target : RawCoalitionData X.2) :
+    rawPreimage (.identity : Syntax X X) target = some target := rfl
+
+theorem rawPreimage_primitive {X Y : Allocation} (action : Action X Y)
+    (target : RawCoalitionData Y.2) :
+    rawPreimage (.primitive action) target =
+      (action.insertion.preimage target).map (fun value => RawCoalitionData.ofElement X.2 value.val) := rfl
+
+theorem rawPreimage_composite {X Y Z : Allocation} (second : Syntax Y Z) (first : Syntax X Y)
+    (target : RawCoalitionData Z.2) :
+    rawPreimage (.composite second first) target =
+      (rawPreimage second target).bind (rawPreimage first) :=
+  Datra.Executable.CoalitionInverse.applyRaw_comp _ _ _
+
+/-- Normalization preserves every field and every partial-inverse outcome,
+without requiring the target's occurrence, datum or caches to be valid. -/
+-- ALIGN: ATLAS-STABLE-NORMALIZED-RAW-LOOKUP.
+theorem rawPreimage_comp {X Y Z : Allocation} (second : Syntax Y Z) (first : Syntax X Y)
+    (target : RawCoalitionData Z.2) :
+    rawPreimage (AtlasHom.composeAtlasHoms second first) target =
+      (rawPreimage second target).bind (rawPreimage first) :=
+  Datra.Executable.CoalitionInverse.evaluate_raw_comp
+    (fun action => primitiveInverse action) second first target
+
+/-- The complete inverse package is retained before any target is supplied. -/
+-- ALIGN: ATLAS-STABLE-NORMALIZED-RAW-INVERSE.
+theorem inverse_comp {X Y Z : Allocation} (second : Syntax Y Z) (first : Syntax X Y) :
+    inverse (AtlasHom.composeAtlasHoms second first) = (inverse second).comp (inverse first) :=
+  Datra.Executable.CoalitionInverse.evaluate_comp
+    (fun action => primitiveInverse action) second first
+
+/-- The categorical syntax is a view of the same primitive actions. -/
+def interpreted {X Y : Allocation} : Syntax X Y → StableCoalitionSyntax.Syntax X.2.toAtlas Y.2.toAtlas
+  | .identity => .identity
+  | .primitive action => .primitive action.toAction
+  | .composite second first => .composite (interpreted second) (interpreted first)
+
+def toStable {X Y : Allocation} (arrow : Syntax X Y) : StableTransversal X.2.toAtlas Y.2.toAtlas :=
+  StableCoalitionSyntax.toStable (interpreted arrow)
+
+theorem inverse_canonical {X Y : Allocation} (arrow : Syntax X Y) (target : Y.2.toAtlas.Coalition) :
+    (inverse arrow).apply target =
+      (StableCoalitionSyntax.scopedInsertion (interpreted arrow)).preimage target := by
+  induction arrow with
+  | primitive action => rfl
+  | identity => rfl
+  | composite second first ihSecond ihFirst =>
+    simp only [inverse, Datra.Executable.CoalitionInverse.evaluate,
+      Datra.Executable.CoalitionInverse.apply_comp, interpreted, StableCoalitionSyntax.scopedInsertion,
+      DomanialInsertion.comp, DomanialInsertion.composePartialInverses] at *
+    rw [ihSecond]
+    simp_rw [ihFirst]
+
+/-- Restricting lookup to a canonical target preserves the original raw
+callback and erases only the certificate of its successful source. -/
+theorem rawPreimage_canonical {X Y : Allocation} (arrow : Syntax X Y) (target : Y.2.toAtlas.Coalition) :
+    rawPreimage arrow (RawCoalitionData.ofElement Y.2 target.val) =
+      ((StableCoalitionSyntax.scopedInsertion (interpreted arrow)).preimage target).map
+        (fun value => RawCoalitionData.ofElement X.2 value.val) := by
+  change (inverse arrow).applyRaw _ = _
+  rw [← Datra.Executable.CoalitionInverse.apply_raw, inverse_canonical]
+
+theorem rawPreimage_stable {X Y : Allocation} (arrow : Syntax X Y) (target : Y.2.toAtlas.Coalition) :
+    rawPreimage arrow (RawCoalitionData.ofElement Y.2 target.val) =
+      ((toStable arrow).coalitionCarrierInsertion.preimage target).map
+        (fun value => RawCoalitionData.ofElement X.2 value.val) := by
+  rw [rawPreimage_canonical, StableCoalitionSyntax.scopedInsertion_agrees]
+  rfl
+
+theorem interpreted_comp {X Y Z : Allocation} (second : Syntax Y Z) (first : Syntax X Y) :
+    interpreted (AtlasHom.composeAtlasHoms second first) =
+      AtlasHom.composeAtlasHoms (interpreted second) (interpreted first) := by
+  induction first with
+  | identity => cases second <;> simp [AtlasHom.composeAtlasHoms, interpreted]
+  | primitive action => cases second <;> simp [AtlasHom.composeAtlasHoms, interpreted]
+  | composite middle first ihMiddle _ =>
+    cases second <;> simp_all [AtlasHom.composeAtlasHoms, interpreted]
+
+end Datra.Executable.Atlas.NativeCoalitionSyntax

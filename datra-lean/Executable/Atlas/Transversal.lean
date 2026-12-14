@@ -71,18 +71,21 @@ theorem CertifiedCoveredElement.covered {X : Atlas} (c : X.CertifiedCoveredEleme
 
 abbrev TransversalImage (Y : Atlas) := Y.DataElement
 
-/-- The runtime predicate observes the raw occurrence and datum separately;
-its truth does not assert the unfinished reverse owning-payload bridge. -/
+/-- The native pair retains arbitrary raw occurrences and dependent data,
+before either membership or the original cell's ownership is certified. -/
+abbrev RawTransversalImage {Owner : Type} (owner : AtlasAllocation Owner) :=
+  (source : PageElement owner.atlasDescription.pagination.pages) ×
+    owner.atlasDescription.cellData source.cell
+
+/-- The runtime predicate observes the raw occurrence and datum separately.
+Its truth supplies admission, while ownership of the cell is a separate premise. -/
 -- ALIGN: ATLAS-TRANSVERSAL-IMAGE-VALIDITY.
 def rawTransversalImageValid {Owner : Type} (owner : AtlasAllocation Owner)
-    (image : (source : PageElement owner.atlasDescription.pagination.pages) ×
-      owner.atlasDescription.cellData source.cell) : Bool :=
+    (image : RawTransversalImage owner) : Bool :=
   owner.toAtlas.cellTraceValid image.1 && owner.acceptsDatum image.1 image.2
 
 def rawTransversalImage {Owner : Type} (owner : AtlasAllocation Owner)
-    (image : TransversalImage owner.toAtlas) :
-    (source : PageElement owner.atlasDescription.pagination.pages) ×
-      owner.atlasDescription.cellData source.cell :=
+    (image : TransversalImage owner.toAtlas) : RawTransversalImage owner :=
   ⟨image.1.val, (owner.acceptedCarrierEquiv image.1 image.2).val⟩
 
 theorem rawTransversalImage_valid {Owner : Type} (owner : AtlasAllocation Owner)
@@ -95,9 +98,110 @@ theorem rawTransversalImage_valid {Owner : Type} (owner : AtlasAllocation Owner)
     (owner.acceptedCarrierEquiv image.1 image.2).property]
   rfl
 
--- ALIGN: ATLAS-TRANSVERSAL-IMAGE-NORMALIZATION.
+/-- Recover the native dependent image when its original cell belongs to the
+retained folio and its datum passes that owner's membership predicate. -/
+def transversalImageOfRaw {Owner : Type} (owner : AtlasAllocation Owner)
+    (image : RawTransversalImage owner)
+    (valid : rawTransversalImageValid owner image = true)
+    (payload : owner.toAtlas.pages.payloadMatches image.1) :
+    TransversalImage owner.toAtlas :=
+  let accepted := Bool.and_eq_true_iff.mp valid
+  let occurrence := FolioData.ValidElement.ofTraceAndPayload owner.toAtlas.pages
+    owner.toAtlas.pagination.folio.valid image.1 accepted.1 payload
+  ⟨occurrence, (owner.acceptedCarrierEquiv occurrence).symm ⟨image.2, accepted.2⟩⟩
+
+@[simp] theorem rawTransversalImage_ofRaw {Owner : Type} (owner : AtlasAllocation Owner)
+    (image : RawTransversalImage owner)
+    (valid : rawTransversalImageValid owner image = true)
+    (payload : owner.toAtlas.pages.payloadMatches image.1) :
+    rawTransversalImage owner (transversalImageOfRaw owner image valid payload) = image := by
+  cases image
+  rfl
+
+theorem rawTransversalImage_payload {Owner : Type} (owner : AtlasAllocation Owner)
+    (image : TransversalImage owner.toAtlas) :
+    owner.toAtlas.pages.payloadMatches (rawTransversalImage owner image).1 :=
+  ((owner.toAtlas.pages.owning_iff_trace_payload owner.toAtlas.pagination.folio.valid
+    image.1.val).mp image.1.property).2
+
+@[simp] theorem transversalImageOfRaw_raw {Owner : Type} (owner : AtlasAllocation Owner)
+    (image : TransversalImage owner.toAtlas) :
+    transversalImageOfRaw owner (rawTransversalImage owner image)
+      (rawTransversalImage_valid owner image) (rawTransversalImage_payload owner image) = image := by
+  cases image
+  rfl
+
+/-- Scalar admission and the original owning cell characterize exactly the
+raw dependent images represented by the executable Atlas model. -/
+theorem rawTransversalImage_iff {Owner : Type} (owner : AtlasAllocation Owner)
+    (image : RawTransversalImage owner) :
+    (∃ certified, rawTransversalImage owner certified = image) ↔
+      rawTransversalImageValid owner image = true ∧ owner.toAtlas.pages.payloadMatches image.1 := by
+  constructor
+  · rintro ⟨certified, rfl⟩
+    exact ⟨rawTransversalImage_valid owner certified, rawTransversalImage_payload owner certified⟩
+  · rintro ⟨valid, payload⟩
+    exact ⟨transversalImageOfRaw owner image valid payload,
+      rawTransversalImage_ofRaw owner image valid payload⟩
+
+/-- Native successful lookup supplies the cell-ownership premise. The datum
+is retained at that exact selected cell, including on the padded tail. -/
+theorem indexedTransversalImage_representable {Owner : Type} (owner : AtlasAllocation Owner)
+    (page : Nat) (position : Ordinal)
+    (selected : Σ current, PageElementIndexData owner.toAtlas.pagination.origin current)
+    (found : owner.toAtlas.pages.indexInFolio owner.toAtlas.pagination.folio.valid
+      page position = some selected)
+    (datum : owner.AcceptedDatum (selected.2.toRaw owner.toAtlas.pages)) :
+    ∃ image, rawTransversalImage owner image =
+      (⟨selected.2.toRaw owner.toAtlas.pages, datum.val⟩ : RawTransversalImage owner) := by
+  let source : owner.toAtlas.Element :=
+    ⟨selected.2.toRaw owner.toAtlas.pages, owner.toAtlas.pages.indexInFolio_owning
+      owner.toAtlas.pagination.folio.valid page position selected found⟩
+  exact ⟨⟨source, (owner.acceptedCarrierEquiv source).symm datum⟩, rfl⟩
+
 def normalizeTransversalImage (Y : Atlas) (image : TransversalImage Y) : TransversalImage Y :=
   ⟨image.1.normalize, image.2⟩
+
+/-- Native normalization is defined even for malformed raw traces. The
+complete cell and its datum are retained without a new lookup. -/
+-- ALIGN: ATLAS-TRANSVERSAL-IMAGE-NORMALIZATION.
+def normalizeRawTransversalImage {Owner : Type} (owner : AtlasAllocation Owner)
+    (image : RawTransversalImage owner) : RawTransversalImage owner :=
+  ⟨image.1.normalize (owner.toAtlas.pages.depth - 1) owner.toAtlas.pages.depth, image.2⟩
+
+theorem normalizeRawTransversalImage_idempotent {Owner : Type} (owner : AtlasAllocation Owner)
+    (image : RawTransversalImage owner) :
+    normalizeRawTransversalImage owner (normalizeRawTransversalImage owner image) =
+      normalizeRawTransversalImage owner image := by
+  cases image with
+  | mk source datum =>
+    apply Sigma.ext
+    · exact PageElement.normalize_idempotent _ _ _
+    · rfl
+
+/-- Raw normalization and certification agree on the whole dependent pair. -/
+@[simp] theorem rawTransversalImage_normalize {Owner : Type} (owner : AtlasAllocation Owner)
+    (image : TransversalImage owner.toAtlas) :
+    rawTransversalImage owner (normalizeTransversalImage owner.toAtlas image) =
+      normalizeRawTransversalImage owner (rawTransversalImage owner image) := rfl
+
+theorem normalizeTransversalImage_ofRaw {Owner : Type} (owner : AtlasAllocation Owner)
+    (image : RawTransversalImage owner)
+    (valid : rawTransversalImageValid owner image = true)
+    (payload : owner.toAtlas.pages.payloadMatches image.1) :
+    rawTransversalImage owner (normalizeTransversalImage owner.toAtlas
+      (transversalImageOfRaw owner image valid payload)) =
+        normalizeRawTransversalImage owner image := by
+  rw [rawTransversalImage_normalize, rawTransversalImage_ofRaw]
+
+theorem normalizeRawTransversalImage_owned {Owner : Type} (owner : AtlasAllocation Owner)
+    (image : RawTransversalImage owner)
+    (valid : rawTransversalImageValid owner image = true)
+    (payload : owner.toAtlas.pages.payloadMatches image.1) :
+    rawTransversalImageValid owner (normalizeRawTransversalImage owner image) = true ∧
+      owner.toAtlas.pages.payloadMatches (normalizeRawTransversalImage owner image).1 := by
+  rw [← normalizeTransversalImage_ofRaw owner image valid payload]
+  exact ⟨rawTransversalImage_valid owner _, rawTransversalImage_payload owner _⟩
 
 structure TransversalImageIdentity where
   payload : Σ Carrier : Type _, Carrier
@@ -358,6 +462,38 @@ theorem materializedCompositeTransversalImage {SourceOwner MiddleOwner TargetOwn
     mapMaterializedTransversalImage (.composite second first) image =
       mapMaterializedTransversalImage second (mapMaterializedTransversalImage first image) := rfl
 
+/-- The materialized identity retains the original native datum while
+normalizing its occurrence. No decoded replacement is introduced. -/
+theorem rawMaterializedIdentityTransversalImage {Owner : Type} (owner : AtlasAllocation Owner)
+    (morphism : Morphism owner.toAtlas owner.toAtlas) (identity : morphism.isIdentity = true)
+    (image : RawTransversalImage owner)
+    (valid : rawTransversalImageValid owner image = true)
+    (payload : owner.toAtlas.pages.payloadMatches image.1) :
+    rawTransversalImage owner (mapMaterializedTransversalImage morphism
+      (transversalImageOfRaw owner image valid payload)) =
+        normalizeRawTransversalImage owner image := by
+  rw [materializedIdentityTransversalImage morphism identity,
+    normalizeTransversalImage_ofRaw]
+
+/-- Passing the erased intermediate pair to the next owning stage gives the
+same complete raw result as materializing the composite. -/
+theorem rawMaterializedCompositeTransversalImage {SourceOwner MiddleOwner TargetOwner : Type}
+    {X : AtlasAllocation SourceOwner} (Y : AtlasAllocation MiddleOwner)
+    (Z : AtlasAllocation TargetOwner)
+    (second : Morphism Y.toAtlas Z.toAtlas) (first : Morphism X.toAtlas Y.toAtlas)
+    (image : RawTransversalImage X)
+    (valid : rawTransversalImageValid X image = true)
+    (payload : X.toAtlas.pages.payloadMatches image.1) :
+    let input := transversalImageOfRaw X image valid payload
+    let middle := mapMaterializedTransversalImage first input
+    rawTransversalImage Z (mapMaterializedTransversalImage (.composite second first) input) =
+      rawTransversalImage Z (mapMaterializedTransversalImage second
+        (transversalImageOfRaw Y (rawTransversalImage Y middle)
+          (rawTransversalImage_valid Y middle) (rawTransversalImage_payload Y middle))) := by
+  dsimp only
+  rw [transversalImageOfRaw_raw]
+  rfl
+
 def transversalImage {X Y : Atlas} (ordered : OrderedTransposal X Y)
     (covered : X.CertifiedCoveredElement) : TransversalImage Y :=
   ordered.underlying.hom.mapData covered.data
@@ -389,6 +525,21 @@ theorem transversalImageFor_identity {X X' Y Y' : Atlas} (source : X = X') (targ
     transversalImageIdentity (transversalImageFor source target ordered covered) =
       transversalImageIdentity (transversalImage ordered (source ▸ covered)) := by
   cases target
+  rfl
+
+-- ALIGN: ATLAS-PRIMITIVE-COVERED-APPLICATION.
+theorem primitiveApplicationImageAgrees {X X' Y Y' : Atlas}
+    (source : X = X') (target : Y = Y') (action : PrimitiveAtlasMorphism X Y)
+    (ordered : OrderedTransposal X' Y')
+    (retains : ordered.underlying.hom = .primitive (.primitive (source ▸ target ▸ action)))
+    (input : X.CertifiedCoveredElement) :
+    transversalImageFor source target ordered input =
+      applicationImage (coveredMorphismApplication action input) := by
+  cases source
+  cases target
+  apply orderedApplicationImageAgrees (coveredMorphismApplication action input) ordered
+  intro occurrence
+  rw [retains]
   rfl
 
 -- ALIGN: ATLAS-NATIVE-INDEX-IMAGE-VALIDITY.
@@ -452,6 +603,21 @@ theorem coverTransversalImage_witness (Y : Atlas) (image : TransversalImage Y)
     (covers : transversalImageWitnessCovers Y image witness = true) :
     (coverTransversalImage Y image witness covers).val.witness = witness := rfl
 
+/-- Certifying and covering a native image preserves both fields of the
+original dependent pair and the exact supplied coverage witness. -/
+theorem coverTransversalImage_ofRaw {Owner : Type} (owner : AtlasAllocation Owner)
+    (image : RawTransversalImage owner)
+    (valid : rawTransversalImageValid owner image = true)
+    (payload : owner.toAtlas.pages.payloadMatches image.1)
+    (witness : owner.toAtlas.CoverageWitness)
+    (covers : transversalImageWitnessCovers owner.toAtlas
+      (transversalImageOfRaw owner image valid payload) witness = true) :
+    let covered := coverTransversalImage owner.toAtlas
+      (transversalImageOfRaw owner image valid payload) witness covers
+    rawTransversalImage owner (coveredTransversalImage covered.val) = image ∧
+      covered.val.witness = witness := by
+  exact ⟨rawTransversalImage_ofRaw owner image valid payload, rfl⟩
+
 -- ALIGN: ATLAS-COVERED-TRANSVERSAL-IMAGE-WITNESS.
 theorem coveredTransversalImageWitness (Y : Atlas) (covered : Y.CertifiedCoveredElement) :
     transversalImageWitnessCovers Y (coveredTransversalImage covered.val)
@@ -462,6 +628,18 @@ theorem coveredTransversalImageWitness (Y : Atlas) (covered : Y.CertifiedCovered
   ⟨covered.property.2,
     (Y.coverageWitnessNormalized covered.val.source covered.val.datum covered.val.witness).symm.trans
       covered.property.2⟩
+
+/- The materialized primitive evaluates the same complete accepted input as
+the covered application, preserving both fields of its dependent image. -/
+-- ALIGN: ATLAS-MATERIALIZED-COVERED-APPLICATION.
+theorem materializedApplicationImage {SourceOwner TargetOwner : Type}
+    {X : AtlasAllocation SourceOwner} {Y : AtlasAllocation TargetOwner}
+    (action : PrimitiveAtlasMorphism X.toAtlas Y.toAtlas)
+    (input : X.toAtlas.CertifiedCoveredElement) :
+    rawTransversalImageValid X (rawTransversalImage X (coveredTransversalImage input.val)) = true ∧
+      mapMaterializedTransversalImage (.primitive action) (coveredTransversalImage input.val) =
+        applicationImage (coveredMorphismApplication action input) := by
+  exact ⟨rawTransversalImage_valid X _, rfl⟩
 
 -- ALIGN: ATLAS-TRANSVERSAL-IMAGE-COVERAGE.
 def transversalImageCovered {X Y : Atlas} (ordered : OrderedTransposal X Y)

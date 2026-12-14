@@ -11,16 +11,19 @@
 -- | Checked constant object action for the coalition-to-inclusion construction.
 module DomanialInclusion.Action
   ( OriginObjectMap, originObjectMap, constantObject, constantObjectPreservesArrow
-  , constantComponentInsertion ) where
+  , constantObjectImage, constantComponentInsertion ) where
 
 import Data.Kind (Type)
 import Atlas
-  ( Atlas, AtlasMappedObject, AtlasObjectMap, atlasObjectMap
+  ( Atlas, AtlasMappedObject, AtlasObjectMap, atlasObjectMap, AtlasMorphismAction
+  , atlasMorphismSource, atlasMorphismTarget, mapAtlasMorphismActionObject
   , atlasPageElements, normalizeAtlasElement, mapPrimitiveElement, atlasAcceptsDatum )
-import Coalition.Element
+import Coalition.Element.Data
   ( CoalitionData, coalitionElementAt, coalitionElementReaches
   , coalitionElementValid, coalitionElementSource )
 import DomanialInsertion.Core (DomanialInsertion (..), composePartialInverses)
+import AtlasTransposal.Action (mapTransposalMorphismElement)
+import AtlasTransposal.Element (TransposalElementData, transposalElementSource)
 import DomanialInclusion.Component (coalitionComponentInsertion, coalitionComponentMap, acceptDominionComponent, acceptedDominionPreimage)
 import DomanialInclusion.Data (DominionCellData, dominionCellProjectionPreimage, domIncHomFromValue)
 import DomanialInclusion.Presentation (DominionAtlas, DominionPaginationScope, dominionAtlas)
@@ -54,6 +57,27 @@ constantObject :: Atlas a targetScope d o f -> PageElement targetScope targetObj
   -> PageElement sourceScope sourceObject
   -> PageElement targetScope (AtlasMappedObject (OriginObjectMap targetObject) sourceObject)
 constantObject _ target _ = target
+
+-- | Observe the complete normalized target of the constant action, including
+-- its original dependent cell, for every raw source occurrence.
+-- ALIGN: DOMINC-CONSTANT-OBJECT-IMAGE.
+{-@ constantObjectImage :: targetAtlas:Atlas ta ts td to tf
+      -> target:{PageElement ts targetObject |
+           pageElementTraceValid (atlasPageElements targetAtlas) target}
+      -> action:{AtlasMorphismAction (OriginObjectMap targetObject) sa ta ss ts sd td so sf to tf |
+           atlasMorphismTarget action == targetAtlas
+           && mapAtlasMorphismActionObject action == constantObject targetAtlas target}
+      -> source:TransposalElementData sa ss sd
+      -> {transposalElementSource (mapTransposalMorphismElement action source)
+           == SomePageElement (normalizeAtlasElement targetAtlas target)} @-}
+constantObjectImage :: Atlas ta ts td to tf -> PageElement ts targetObject
+  -> AtlasMorphismAction (OriginObjectMap targetObject) sa ta ss ts sd td so sf to tf
+  -> TransposalElementData sa ss sd -> ()
+constantObjectImage targetAtlas target action source =
+  case transposalElementSource source of
+    SomePageElement occurrence ->
+      constantObject targetAtlas target (normalizeAtlasElement (atlasMorphismSource action) occurrence) `seq`
+        mapTransposalMorphismElement action source `seq` ()
 
 -- | Build at the mapped cell so both owning membership predicates are retained.
 -- ALIGN: DOMINC-MAPPED-COMPONENT.

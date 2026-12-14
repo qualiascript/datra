@@ -495,6 +495,18 @@ theorem leftInverse {X Y : Atlas} (arrow : Syntax X Y) (source : OwnedTransposal
       rw [← mapOwned_raw first source, ih₂, Option.bind_some, mapOwned_raw]
       exact ih₁ source
 
+/-- Executing both owning callbacks recovers the source at its original Atlas. -/
+theorem preimageOwned_mapOwned {X Y : Atlas} (arrow : Syntax X Y) (source : OwnedTransposalElement X) :
+    preimageOwned arrow (mapOwned arrow source) = some source := by
+  apply Option.map_injective OwnedTransposalElement.raw_injective
+  rw [preimageOwned_raw, mapOwned_raw, leftInverse]
+  rfl
+
+/-- The owning callbacks form an insertion at the actual endpoints of the syntax. -/
+def owningInsertion {X Y : Atlas} (arrow : Syntax X Y) :
+    DomanialInsertion (OwnedTransposalElement X) (OwnedTransposalElement Y) :=
+  ⟨mapOwned arrow, preimageOwned arrow, preimageOwned_mapOwned arrow⟩
+
 /-- Carrier-index transport retains every lookup, including off-domain results.
 The syntax is indexed by its actual owners; establishing that interpretation
 for an executable native arrow remains a separate premise. -/
@@ -550,6 +562,21 @@ theorem mapTransposalMorphismElement_source {X Y : Atlas}
     (mapTransposalMorphismElement object source).source =
       (object (source.source.normalize (X.pages.depth - 1) X.pages.depth)).normalize
         (Y.pages.depth - 1) Y.pages.depth := rfl
+
+/-- Transport the actual object operation together with its complete input.
+The resulting raw occurrence is unchanged across the genuine indices. -/
+-- ALIGN: ATLAS-TRANSPOSAL-INDEXED-ACTION-IMAGE.
+theorem indexedMorphismElementImage {X Y X' Y' : Atlas}
+    (source : X = X') (target : Y = Y')
+    (object : PageElement X.pages → PageElement Y.pages)
+    (raw : TransposalElementData X) (indexed : TransposalElementData X')
+    (same : HEq indexed raw) :
+    HEq (mapTransposalMorphismElement (source ▸ target ▸ object) indexed)
+      (mapTransposalMorphismElement object raw) := by
+  cases source
+  cases target
+  cases eq_of_heq same
+  rfl
 
 -- ALIGN: ATLAS-TRANSPOSAL-HOM-ELEMENT.
 theorem mapTransposalMorphismElement_materialized {X Y : Atlas} (hom : Hom X Y)
@@ -875,40 +902,49 @@ theorem fromMorphism_agrees {X Y : Atlas} (operation : PrimitiveAtlasMorphism X 
   intro source
   exact mapTransposalMorphismElement_primitive operation object objectMatches source
 
+/-- Interpret both native callbacks on genuine elements of the supplied Hom. -/
+def toTransposal {X Y : Atlas} (action : TransposalAction X Y) (hom : Hom X Y)
+    (agrees : action.Agrees hom) : Transposal X Y where
+  hom := hom
+  objectInsertion := (OwnedTransposalSyntax.owningInsertion (.primitive action)).reindex
+    (OwnedTransposalElement.elementEquiv X) (OwnedTransposalElement.elementEquiv Y)
+  object_eq source := by
+    apply Subtype.ext
+    apply Subtype.ext
+    exact congrArg TransposalElementData.source
+      ((action.mapOwned_raw (OwnedTransposalElement.ofElement source)).trans (agrees source))
+
+theorem toTransposal_preimage_raw {X Y : Atlas} (action : TransposalAction X Y) (hom : Hom X Y)
+    (agrees : action.Agrees hom) (target : Y.TransposalElement) :
+    ((action.toTransposal hom agrees).preimage target).map TransposalElementData.ofElement =
+      action.preimage (TransposalElementData.ofElement target) := by
+  change ((action.preimageOwned (OwnedTransposalElement.ofElement target)).map
+    OwnedTransposalElement.toElement).map TransposalElementData.ofElement = _
+  rw [Option.map_map]
+  exact action.preimageOwned_raw (OwnedTransposalElement.ofElement target)
+
 theorem semantic_injective {X Y : Atlas} (action : TransposalAction X Y) (hom : Hom X Y)
-    (agrees : action.Agrees hom) : Datra.Semantics.IsTransposal hom.finiteSemantics := by
-  intro x y same
-  let left := TransposalElement.fromSemantics X x
-  let right := TransposalElement.fromSemantics X y
-  have mappedSame : TransposalElement.mapHom hom left = TransposalElement.mapHom hom right := by
-    apply (TransposalElement.semanticsEquiv Y).injective
-    change (TransposalElement.mapHom hom left).toSemantics =
-      (TransposalElement.mapHom hom right).toSemantics
-    simpa only [left, right, TransposalElement.mapHom_interpretation,
-      TransposalElement.toSemantics_fromSemantics] using same
-  have rawSame : action.map (TransposalElementData.ofElement left) =
-      action.map (TransposalElementData.ofElement right) := by
-    rw [agrees left, agrees right, mappedSame]
-  have decoded := congrArg action.preimage rawSame
-  rw [← OwnedTransposalElement.ofElement_raw left, ← OwnedTransposalElement.ofElement_raw right,
-    action.leftInverse, action.leftInverse] at decoded
-  have sameElements : left = right := by
-    apply Subtype.ext
-    apply Subtype.ext
-    exact congrArg TransposalElementData.source (Option.some.inj decoded)
-  simpa only [left, right, TransposalElement.toSemantics_fromSemantics] using
-    congrArg TransposalElement.toSemantics sameElements
+    (agrees : action.Agrees hom) : Datra.Semantics.IsTransposal hom.finiteSemantics :=
+  (action.toTransposal hom agrees).semantic_injective
 
 noncomputable def toSemantics {X Y : Atlas} (action : TransposalAction X Y)
     (hom : Hom X Y) (agrees : action.Agrees hom) :
     (WideSubcategory.mk X.toSemantics : Datra.Semantics.AtlTrap) ⟶
       (WideSubcategory.mk Y.toSemantics : Datra.Semantics.AtlTrap) :=
-  ⟨hom.finiteSemantics, action.semantic_injective hom agrees⟩
+  (action.toTransposal hom agrees).toSemantics
 
 theorem indexedConstruction_interpretation {X Y : Atlas} (hom : Hom X Y)
     (action : TransposalAction X Y) (agrees : action.Agrees hom) :
     (indexedConstruction hom action).2.toSemantics (indexedConstruction hom action).1
         (indexedConstruction_agrees hom action agrees) = action.toSemantics hom agrees := rfl
+
+/-- The executable interpretation retains the complete chosen insertion, even
+where its inverse succeeds outside the forward image. -/
+theorem indexedConstruction_toTransposal {X Y : Atlas} (hom : Hom X Y)
+    (action : TransposalAction X Y) (agrees : action.Agrees hom) :
+    (indexedConstruction hom action).2.toTransposal (indexedConstruction hom action).1
+        (indexedConstruction_agrees hom action agrees) = action.toTransposal hom agrees := by
+  simp only [indexedConstruction_eq]
 
 -- ALIGN: ATLAS-TRANSPOSAL-IDENTITY-AGREEMENT.
 theorem identity_agrees (X : Atlas) : (identity X).Agrees .identity := by
@@ -921,6 +957,23 @@ theorem comp_agrees {X Y Z : Atlas} (second : TransposalAction Y Z) (first : Tra
     (comp second first).Agrees (AtlasHom.composeAtlasHoms secondHom firstHom) := by
   intro source
   rw [comp_map, firstAgrees source, secondAgrees, TransposalElement.mapHom_compose]
+
+theorem toTransposal_identity_insertion (X : Atlas) :
+    ((identity X).toTransposal .identity (identity_agrees X)).objectInsertion =
+      (Transposal.identity X).objectInsertion :=
+  DomanialInsertion.reindex_identity (OwnedTransposalElement.elementEquiv X)
+
+theorem toTransposal_comp_insertion {X Y Z : Atlas} (second : TransposalAction Y Z) (first : TransposalAction X Y)
+    (secondHom : Hom Y Z) (firstHom : Hom X Y)
+    (secondAgrees : second.Agrees secondHom) (firstAgrees : first.Agrees firstHom) :
+    ((comp second first).toTransposal (AtlasHom.composeAtlasHoms secondHom firstHom)
+      (comp_agrees second first secondHom firstHom secondAgrees firstAgrees)).objectInsertion =
+      (Transposal.comp (second.toTransposal secondHom secondAgrees)
+        (first.toTransposal firstHom firstAgrees)).objectInsertion :=
+  DomanialInsertion.reindex_comp (OwnedTransposalSyntax.owningInsertion (.primitive first))
+    (OwnedTransposalSyntax.owningInsertion (.primitive second))
+    (OwnedTransposalElement.elementEquiv X) (OwnedTransposalElement.elementEquiv Y)
+    (OwnedTransposalElement.elementEquiv Z)
 
 theorem toSemantics_identity (X : Atlas) :
     (identity X).toSemantics .identity (identity_agrees X) =

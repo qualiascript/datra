@@ -22,7 +22,9 @@ import Coalition.Element
   ( CoalitionData, CoalitionView (..), viewCoalitionElement, coalitionElement
   , coalitionElementView, coalitionElementSource, coalitionElementValid
   , withCoalitionElementOf, coalitionElementExtensionality, coalitionUnitInsertion )
-import PageElements (PageElement, originPageElement, withPageElement)
+import PageElements (PageElement, pageElementDomain, originPageElement)
+import PageElements.Ownership
+  ( OwnedPageElement, ownedPageElement, ownedPageElementDomain, withOriginPageElement )
 import PageElements.Structure (SomePageElement (..))
 
 -- ALIGN: CHAINED-COALITION-VALUE.
@@ -63,14 +65,13 @@ chainedCoalitionOriginView owner element =
       -> datum:{ChainedDominionCellData value object | atlasAcceptsDatum (chainedDominionAtlas owner) source datum}
       -> witness:{CoverageWitness ownerScope scope (ChainedDominionCellData value) |
            coverageWitnessCovers (chainedDominionAtlas owner) source datum witness
-           && element == coalitionElement (chainedDominionAtlas owner) source datum witness}
+           && viewCoalitionElement element == CoalitionView source datum}
       -> {viewCoalitionElement element == chainedViewFrom
            (originPageElement (atlasPageElements (chainedDominionAtlas owner))) (chainedCoalitionValue element)} @-}
 chainedOriginViewAt :: ChainedDominionAtlas ownerScope scope value
   -> CoalitionData ownerScope scope (ChainedDominionCellData value) -> PageElement scope object
   -> ChainedDominionCellData value object -> CoverageWitness ownerScope scope (ChainedDominionCellData value) -> ()
-chainedOriginViewAt owner _ source datum witness =
-  coalitionElementView (chainedDominionAtlas owner) source datum witness `seq`
+chainedOriginViewAt owner _ source datum _ =
   chainedDominionMembership owner source datum `seq`
   case datum of
     ChainedDominionExtentDatum _ -> ()
@@ -103,27 +104,29 @@ chainedCoalitionReconstruct owner element =
 chainedDominionCoalitionElement :: ChainedDominionAtlas ownerScope scope value -> value
   -> CoalitionData ownerScope scope (ChainedDominionCellData value)
 chainedDominionCoalitionElement owner value =
-  withPageElement (originPageElement (atlasPageElements (chainedDominionAtlas owner))) $ \origin ->
+  withOriginPageElement (atlasPageElements (chainedDominionAtlas owner)) $ \origin ->
     chainedCoalitionAt owner origin value
 
 -- ALIGN: CHAINED-COALITION-AT.
 {-@ chainedCoalitionAt :: owner:ChainedDominionAtlas ownerScope scope value
-      -> source:{PageElement scope object | cellTraceValid (chainedDominionAtlas owner) source
-           && SomePageElement source == originPageElement (atlasPageElements (chainedDominionAtlas owner))}
+      -> source:{OwnedPageElement scope object |
+           ownedPageElementDomain source == pageElementDomain (atlasPageElements (chainedDominionAtlas owner))
+           && SomePageElement (ownedPageElement source) == originPageElement (atlasPageElements (chainedDominionAtlas owner))}
       -> value:value
       -> {element:CoalitionData ownerScope scope (ChainedDominionCellData value) |
            chainedCoalitionValue element == value
            && coalitionElementValid (chainedDominionAtlas owner) element
-           && coalitionElementSource element == SomePageElement source} @-}
-chainedCoalitionAt :: ChainedDominionAtlas ownerScope scope value -> PageElement scope object -> value
+           && coalitionElementSource element == SomePageElement (ownedPageElement source)} @-}
+chainedCoalitionAt :: ChainedDominionAtlas ownerScope scope value -> OwnedPageElement scope object -> value
   -> CoalitionData ownerScope scope (ChainedDominionCellData value)
-chainedCoalitionAt owner source value =
-  let valueAtlas = chainedDominionAtlas owner
+chainedCoalitionAt owner owned value =
+  let source = ownedPageElement owned
+      valueAtlas = chainedDominionAtlas owner
       datum = ChainedDominionExtentDatum value
   in chainedDominionMembership owner source datum `seq`
      let witness = chainedDominionCoverage owner source datum
-     in coalitionElementView valueAtlas source datum witness `seq`
-        coalitionElement valueAtlas source datum witness
+     in coalitionElementView valueAtlas owned datum witness `seq`
+        coalitionElement valueAtlas owned datum witness
 
 -- ALIGN: CHAINED-COALITION-FORWARD.
 {-@ reflect chainedCoalitionForward @-}
@@ -154,10 +157,10 @@ chainedCoalitionRoundTrip owner insertion value =
 -- ALIGN: CHAINED-COALITION-INSERTION.
 {-@ chainedCoalitionInsertion :: owner:ChainedDominionAtlas ownerScope scope value
       -> insertion:DomanialInsertion source value
-      -> {result:DomanialInsertion source
-           ({element:CoalitionData ownerScope scope (ChainedDominionCellData value) |
-             coalitionElementValid (chainedDominionAtlas owner) element
-             && coalitionElementSource element == originPageElement (atlasPageElements (chainedDominionAtlas owner))}) |
+      -> {result:DomanialInsertion
+           <{\element -> coalitionElementValid (chainedDominionAtlas owner) element
+             && coalitionElementSource element == originPageElement (atlasPageElements (chainedDominionAtlas owner))}>
+           source (CoalitionData ownerScope scope (ChainedDominionCellData value)) |
            applyInsertion result == chainedCoalitionForward owner insertion
            && preimage result == chainedCoalitionBackward insertion} @-}
 chainedCoalitionInsertion :: ChainedDominionAtlas ownerScope scope value -> DomanialInsertion source value

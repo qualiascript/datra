@@ -55,6 +55,8 @@ import DataTransformationMap
 import DataTransversal
 import DatraOrdinal
 import DomanialInclusion
+import DomanialInclusion.ComponentInverse (withDomanialComponentInverse)
+import DomanialInclusion.Components (dominionComponentInverse)
 import DomanialInsertion
 import Dominion
 import Expedition
@@ -108,6 +110,7 @@ testTree =
         , testCase "consolidation sum" testConsolidationSum
         , testCase "consolidation transport" testConsolidationTransport
         , testCase "folio" testFolio
+        , testCase "stored folio occurrences and cardinality" testStoredFolioConvention
         , testCase "native trace consolidation" testNativeTraceConsolidation
         , testCase "page elements" testPageElements
         , testCase "owned page elements" testOwnedPageElements
@@ -814,6 +817,32 @@ testPageElements =
                     "page element arrows compose totally through a typed boundary"
                     (fiveToOrigin == directFiveToOrigin)
       _ -> fail "test setup failed: expected cell occurrences"
+
+testStoredFolioConvention :: IO ()
+testStoredFolioConvention = do
+  let onePage = singletonFolio unitChain
+      twoPages = appendPage onePage unitChain
+        (Consolidation.op (identityConsolidation :: Consolidation () ()))
+      normalizedAt pages page = pageElements pages $ \category ->
+        OwnedPageElement.withIndexedPageElement category page (finiteOrdinal 0) $
+          \_ owned ->
+            let source = OwnedPageElement.ownedPageElement
+                  (OwnedPageElement.normalizeOwnedPageElement owned)
+            in (pageElementPage source, pageElementPosition source,
+                withPageElementValue source (\pageChain value ->
+                  (chainOrderType pageChain, chainPosition pageChain value)))
+      cellAt page = Just (page, finiteOrdinal 0, (finiteOrdinal 1, finiteOrdinal 0))
+  assert "a singleton folio stores one page"
+    (folioLength onePage == 1)
+  assert "an identity transition adds a stored page"
+    (folioLength twoPages == 2)
+  assert "appending an identity page retains the constant full-spine chain"
+    (all (\page -> withPageAt onePage page chainOrderType == finiteOrdinal 1
+      && withPageAt twoPages page chainOrderType == finiteOrdinal 1) [0, 1, 100])
+  assert "one-page full-spine observations normalize to the same owning cell"
+    (map (normalizedAt onePage) [0, 1, 100] == replicate 3 (cellAt 0))
+  assert "equal stored cells at different pages remain distinct occurrences"
+    (map (normalizedAt twoPages) [0, 1, 100] == [cellAt 0, cellAt 1, cellAt 1])
 
 testOwnedPageElements :: IO ()
 testOwnedPageElements = do
@@ -3768,7 +3797,45 @@ testDomanialInclusionUncoveredInverse =
             arrow = coaToDomInc sourceOwner (atlasWitness targetAtlas) insertion
               (\_ (TestCellData value) -> if value == 0 then Just () else Nothing)
               (\_ _ -> ())
-        withPageElement (atlasOriginCell sourceAtlas) $ \sourceOrigin ->
+            permissiveArrow = coaToDomInc sourceOwner (atlasWitness targetAtlas) insertion
+              (\_ _ -> Just ()) (\_ _ -> ())
+            native = orderedAtlasTransposalTransposal
+              (atlasTransversalOrderedTransposal (stableAtlasTransversalTransversal arrow))
+            observedImage = dominionTransversalImage sourceOwner (atlasWitness targetAtlas) arrow ()
+        assert "the public inclusion image law executes on a multi-page target"
+          (coaToDomIncImage sourceOwner (atlasWitness targetAtlas) insertion
+            (\_ (TestCellData value) -> if value == 0 then Just () else Nothing)
+            (\_ _ -> ()) () == ())
+        assert "the indexed inclusion observer retains the complete original target coalition"
+          (observedImage == zero)
+        withCoalitionElement observedImage $ \_ (TestCellData value) ->
+          assert "the indexed inclusion observer retains the original target datum" (value == 0)
+        OwnedPageElement.withOriginPageElement (atlasPageElements sourceAtlas) $ \origin -> do
+          let source = OwnedTransposal.ownedTransposalElementAt sourceAtlas origin
+              image = mapOwnedAtlasTransposalObject native source
+          case ownedAtlasTransposalPreimage native image of
+            Nothing -> fail "the inclusion lost its owning origin"
+            Just recovered -> OwnedTransposal.withOwnedTransposalElement recovered $ \owner occurrence ->
+              let actual = OwnedPageElement.ownedPageElement occurrence
+                  expected = OwnedPageElement.ownedPageElement origin
+              in assert "the inclusion recovers the source Atlas and its complete origin"
+                   (atlasCardinality owner == 1 && atlasCardinality targetAtlas > 1
+                     && pageElementPage actual == pageElementPage expected
+                     && pageElementPosition actual == pageElementPosition expected
+                     && RawPageElement.pageElementTrace actual == RawPageElement.pageElementTrace expected
+                     && RawPageElement.pageElementCell actual == RawPageElement.pageElementCell expected)
+        case OwnedPageElement.withIndexedPageElement (atlasPageElements targetAtlas) 1 (finiteOrdinal 0)
+            (\_ occurrence -> ownedAtlasTransposalPreimage native (OwnedTransposal.ownedTransposalElementAt targetAtlas occurrence)) of
+          Nothing -> fail "missing second-page occurrence in the target Atlas"
+          Just recovered -> assert "the inclusion rejects an owning target on a different page" (isNothing recovered)
+        withPageElement (atlasOriginCell sourceAtlas) $ \sourceOrigin -> do
+          assert "the public component law executes for the rejecting decoder"
+            (coaToDomIncComponentInverse sourceOwner (atlasWitness targetAtlas) insertion
+              (\_ (TestCellData value) -> if value == 0 then Just () else Nothing)
+              (\_ _ -> ()) (RawPageElement.SomePageElement sourceOrigin) == ())
+          assert "the public component law executes for the successful off-image decoder"
+            (coaToDomIncComponentInverse sourceOwner (atlasWitness targetAtlas) insertion
+              (\_ _ -> Just ()) (\_ _ -> ()) (RawPageElement.SomePageElement sourceOrigin) == ())
           withAtlasMorphismImage
             (mapStableAtlasTransversalData (atlasWitness sourceAtlas) arrow sourceOrigin) $
               \imagePacket ->
@@ -3787,6 +3854,23 @@ testDomanialInclusionUncoveredInverse =
                     rejected <- timeout 200000 (Exception.evaluate (isNothing (preimage component uncovered)))
                     assert "the adjunction inverse terminates outside the covered image"
                       (rejected == Just True)
+          mapM_ (\(candidate, expected) ->
+            withDomanialComponentInverse
+              (dominionComponentInverse sourceOwner (atlasWitness targetAtlas) candidate
+                (RawPageElement.SomePageElement sourceOrigin)) $ \source target accepts backward _ -> do
+                assert "the component observer retains the source page, position and trace"
+                  (pageElementPage source == pageElementPage sourceOrigin
+                    && pageElementPosition source == pageElementPosition sourceOrigin
+                    && RawPageElement.pageElementTrace source == RawPageElement.pageElementTrace sourceOrigin)
+                case unrank (atlasDataAt targetAtlas target) 2 of
+                  Nothing -> fail "missing component observer's uncovered origin datum"
+                  Just uncovered -> do
+                    assert "the uncovered datum belongs to the actual component target" (accepts uncovered)
+                    retained <- timeout 200000 (Exception.evaluate
+                      (fmap dominionCellDataValue (backward uncovered) == expected))
+                    assert "the component observer retains the supplied off-image lookup"
+                      (retained == Just True))
+            [(arrow, Nothing), (permissiveArrow, Just ())]
 
 -- Each elimination hides fresh origin/final carrier types, even though both
 -- callbacks recover the same actual owner. Composition must use that owner.
@@ -3985,10 +4069,10 @@ testAtlasTransversal =
                   (not (atlasTransposalElementValid witness outside))
                 assert "primitive transversal rejects an inverse outside its image"
                   (atlasTransversalPreimage transversal outside == Nothing)
-                case pageElement <$> pageElementIndex elements 8 (finiteOrdinal 5) of
-                  Nothing -> fail "test setup failed: expected a padded final-region occurrence"
-                  Just paddedElement -> withPageElement paddedElement $ \padded -> do
-                    let image = TransversalPayload.TransversalImage padded (TestCellData 7)
+                maybe (fail "test setup failed: expected a padded final-region occurrence") id $
+                  OwnedPageElement.withIndexedPageElement elements 8 (finiteOrdinal 5) $ \_ owned -> do
+                    let padded = AtlasOwnership.atlasOwnedElement valueAtlas owned
+                        image = TransversalPayload.TransversalImage padded (TestCellData 7)
                         evidence = atlasCoveredPageElementWitness covered
                         packaged = TransversalPayload.coverTransversalImage valueAtlas image evidence
                         observed = TransversalPayload.coveredTransversalImage packaged
@@ -4440,10 +4524,68 @@ testDomanialInclusion =
       retainedCoalitionInverse = domIncToCoa naturals includedWitness
         (dominionMap naturals naturals permissiveDouble)
 
+  mapM_ (\value -> do
+    let expectedValue = successor (twice value)
+        expected = dominionCoalitionElement naturals expectedValue
+        directImage = dominionTransversalImage naturals includedWitness direct value
+        stagedImage = dominionTransversalImage naturals includedWitness staged value
+    assert "the Dominion observer follows the actual direct and composed arrows"
+      (directImage == expected && stagedImage == expected)
+    assert "the Dominion observer retains the actual mapped datum"
+      (preimage intoCoalition directImage == Just expectedValue
+        && preimage intoCoalition stagedImage == Just expectedValue))
+    [0, 7, 100]
+
   assert "the inclusion hom maps retain a failed off-image coalition lookup"
     (isNothing (preimage rejectedCoalitionInverse seven))
   assert "the inclusion hom maps retain the original successful off-image coalition lookup"
     (preimage retainedCoalitionInverse seven == Just 42)
+
+  -- Raw inverse lookup also retains inputs outside the canonical carrier.
+  -- Deliberately pair the datum for seven with the witness for eight: the
+  -- Haskell constructor accepts this raw call, but its refinement excludes it.
+  OwnedPageElement.withOriginPageElement (atlasPageElements included) $ \owned ->
+    let origin = OwnedPageElement.ownedPageElement owned
+    in case (unrank (atlasDataAt included origin) 7, unrank (atlasDataAt included origin) 8) of
+      (Just datum, Just differentDatum) -> do
+        let differentWitness = atlasMapCoversDatum (dominionAtlasMap naturals) origin differentDatum
+            rawSeven = CoalitionElement.coalitionElement included owned datum differentWitness
+        assert "the raw coalition regression distinguishes the cached rank from its datum"
+          (coalitionElementRank rawSeven == 8
+            && not (CoalitionElement.coalitionElementValid included rawSeven)
+            && preimage intoCoalition rawSeven == Just 7)
+        assert "the inclusion hom maps retain failed raw coalition lookups"
+          (isNothing (preimage rejectedCoalitionInverse rawSeven))
+        assert "the inclusion hom maps retain successful raw off-image coalition lookups"
+          (preimage retainedCoalitionInverse rawSeven == Just 42)
+        let rawIdentity = stableCoalitionRawPreimage identityStableAtlasTransversal rawSeven
+            rawRejected = stableCoalitionRawPreimage
+              (dominionMap naturals naturals double) rawSeven
+            rawRetained = stableCoalitionRawPreimage
+              (dominionMap naturals naturals permissiveDouble) rawSeven
+        assert "the raw stable identity retains the noncanonical cached rank"
+          (fmap coalitionElementRank rawIdentity == Just 8
+            && (rawIdentity >>= preimage intoCoalition) == Just 7)
+        assert "the raw stable observer retains failed native lookups"
+          (isNothing rawRejected)
+        assert "the raw stable observer retains successful off-image native lookups"
+          ((rawRetained >>= preimage intoCoalition) == Just 42
+            && fmap coalitionElementRank rawRetained == Just 42)
+        let witnessedIdentity = stableCoalitionWitnessPreimage includedWitness
+              identityStableAtlasTransversal rawSeven
+            witnessedRejected = stableCoalitionWitnessPreimage includedWitness
+              (dominionMap naturals naturals double) rawSeven
+            witnessedRetained = stableCoalitionWitnessPreimage includedWitness
+              (dominionMap naturals naturals permissiveDouble) rawSeven
+        assert "the witness-indexed identity retains the complete noncanonical input"
+          (fmap coalitionElementRank witnessedIdentity == Just 8
+            && (witnessedIdentity >>= preimage intoCoalition) == Just 7)
+        assert "the witness-indexed inverse retains failed raw lookups"
+          (isNothing witnessedRejected)
+        assert "the witness-indexed inverse retains the original off-image success"
+          ((witnessedRetained >>= preimage intoCoalition) == Just 42
+            && fmap coalitionElementRank witnessedRetained == Just 42)
+      _ -> fail "Domanial Inclusion failed to construct the raw inverse regression"
 
   withPageElement (atlasOriginCell included) $ \origin ->
     case unrank (atlasDataAt included origin) 4 of
