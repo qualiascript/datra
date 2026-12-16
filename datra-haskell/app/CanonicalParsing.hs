@@ -7,7 +7,6 @@ import Control.Applicative (empty, optional, (<|>))
 import Control.Monad (guard)
 import Data.Bifunctor qualified as Bifunctor
 import Data.List (find)
-import Data.List.NonEmpty (NonEmpty (..))
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Void (Void)
@@ -91,9 +90,9 @@ astStringTemplate :: Parser Expression
 astStringTemplate = do
   _ <- astCanonicalForm StringTemplateForm
   parts <- some astStringTemplateSegment
-  case parts of
-    first : remaining -> pure (StringTemplate (first :| remaining))
-    [] -> empty
+  case stringTemplateBodyFromSegments parts of
+    Right body -> pure (StringTemplate body)
+    Left _ -> empty
   where
     astStringTemplateSegment =
       TemplateLiteral <$> astLexeme standardStringToken

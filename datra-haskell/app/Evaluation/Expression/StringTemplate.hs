@@ -3,12 +3,13 @@ module Evaluation.Expression.StringTemplate
   ( evaluateStringTemplate ) where
 
 import Control.Monad.Trans.State.Strict (evalState, state)
-import Data.List.NonEmpty (NonEmpty)
 import Data.List.NonEmpty qualified as NonEmpty
 import DatraLanguage.AST
   ( Expression
   , SimpleIdentifierString (..)
+  , StringTemplateBody
   , StringTemplateInterpolation (..)
+  , stringTemplateBodySegments
   )
 import DatraTypes
 import DatraTypes.Evaluation (Interpreter)
@@ -24,9 +25,10 @@ import StringInterpolation
 evaluateStringTemplate
   :: ScopeActivation
   -> Interpreter
-  -> NonEmpty (StringTemplateInterpolation Expression)
+  -> StringTemplateBody Expression
   -> Either InterpretingError InterpretedValue
-evaluateStringTemplate protection interpret parts = do
+evaluateStringTemplate protection interpret body = do
+  let parts = stringTemplateBodySegments body
   evaluated <- traverse evaluatePart parts
   let actualValues = [value | Right (_, value) <- NonEmpty.toList evaluated]
   runProtectedOperationWithContract protection

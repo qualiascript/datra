@@ -673,7 +673,7 @@ evaluateSingletonDeclarationValue evaluate scoped =
               Just declaration ->
                 Just <$> evaluatePreparedSourceBranch evaluate [] scoped Nothing 0
                   (dependentDeclarationImplementation declaration)
-                  (dependentDeclarationExpression declaration)
+                  (DeclarationExpression declaration)
                   prepared [] []
               Nothing -> Right Nothing
         ParameterizedDeclarationBranch {} -> Right Nothing

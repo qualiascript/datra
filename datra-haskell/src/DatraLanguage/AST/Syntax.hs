@@ -44,8 +44,10 @@ import DatraLanguage.AST
   , SimpleIdentifierString (SimpleIdentifierString)
   , StringTemplateInterpolation
   , literalIdentifierExpression
+  , stringTemplateExpression
   )
 import Data.List.NonEmpty (NonEmpty)
+import Data.List.NonEmpty qualified as NonEmpty
 import Numeric.Natural (Natural)
 import Prelude hiding ((+), (-), (*), (^))
 
@@ -76,7 +78,7 @@ nothing = NothingLiteral
 stringTemplate
   :: NonEmpty (StringTemplateInterpolation Expression)
   -> Expression
-stringTemplate = StringTemplate
+stringTemplate = stringTemplateExpression . NonEmpty.toList
 
 emptyMap :: Expression
 emptyMap = AtlasMap []

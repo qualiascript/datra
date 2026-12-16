@@ -78,10 +78,9 @@ isSyntaxCaptureTarget target =
   let normalized = syntaxCategoryTarget target
   in case optionalUnderlying normalized of
       Just present -> isSyntaxCaptureTarget present
-      Nothing ->
-        isJust (syntaxListElement normalized)
-          || interpretedForm normalized == DeclarationExpressionTypeForm
-          || isJust (syntaxCategory normalized)
+      Nothing -> case interpretedForm normalized of
+        DeclarationExpressionTypeForm -> True
+        _ -> isJust (syntaxListElement normalized) || isJust (syntaxCategory normalized)
 
 captureSyntaxExpression
   :: InterpretedValue

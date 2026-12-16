@@ -25,6 +25,7 @@ import Data.Text qualified as Text
 import DatraLanguage.AST
   ( Expression (..)
   , StringTemplateInterpolation (..)
+  , stringTemplateExpression
   )
 import DatraLanguage.AST.Operator qualified as AST
 import DatraLanguage.ConcreteSyntax
@@ -366,21 +367,10 @@ quotedStringParts interpolation =
       )
 
 buildStringTemplate :: [ParsedStringTemplatePart] -> Expression
-buildStringTemplate = either AsciiStringLiteral StringTemplate . foldr collect (Left [])
+buildStringTemplate = stringTemplateExpression . map toSegment
   where
-    collect (ParsedStringTemplateCharacter character) (Left characters) =
-      Left (character : characters)
-    collect (ParsedStringTemplateCharacter character)
-        (Right (TemplateLiteral characters :| remaining)) =
-      Right (TemplateLiteral (character : characters) :| remaining)
-    collect (ParsedStringTemplateCharacter character) (Right parts) =
-      Right (TemplateLiteral [character] :| toList parts)
-    collect (ParsedStringTemplateInterpolation interpolation) (Left []) =
-      Right (interpolation :| [])
-    collect (ParsedStringTemplateInterpolation interpolation) (Left characters) =
-      Right (interpolation :| [TemplateLiteral characters])
-    collect (ParsedStringTemplateInterpolation interpolation) (Right parts) =
-      Right (interpolation :| toList parts)
+    toSegment (ParsedStringTemplateCharacter character) = TemplateLiteral [character]
+    toSegment (ParsedStringTemplateInterpolation interpolation) = interpolation
 
 parsedLiteralText :: [ParsedStringTemplatePart] -> String
 parsedLiteralText parts =

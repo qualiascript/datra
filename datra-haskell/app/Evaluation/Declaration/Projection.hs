@@ -10,7 +10,7 @@ import Data.Foldable qualified as Foldable
 import Data.List (genericDrop)
 import Data.List.NonEmpty (NonEmpty)
 import Data.List.NonEmpty qualified as NonEmpty
-import DatraLanguage.AST (Expression (StringTemplate), StringTemplateInterpolation)
+import DatraLanguage.AST (Expression, StringTemplateInterpolation, stringTemplateExpression)
 import DatraOrdinal (finiteOrdinal, naturalAtOrdinal)
 import DatraTypes
 import DatraTypes.Evaluation (ResolutionStack)
@@ -107,7 +107,7 @@ declarationDescriptorProjection branches describe = NamedMapOrdinalProjection
     memberAt position = case naturalAtOrdinal position of
       Just idx | (written, branch) : _ <- genericDrop idx branches -> do
         name <- projectDeclarationBranchDescriptor branch
-        Just <$> describe idx name (StringTemplate written) branch
+        Just <$> describe idx name (stringTemplateExpression (NonEmpty.toList written)) branch
       _ -> Right Nothing
 
 appendProjections :: [NamedMapOrdinalProjection] -> NamedMapOrdinalProjection

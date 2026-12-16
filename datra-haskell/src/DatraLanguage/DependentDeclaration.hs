@@ -91,7 +91,8 @@ identifierExpressionBranches identifier = case identifier of
       identifierBranches left <> identifierBranches right
     identifierBranches (OptionalType present) =
       identifierBranches present <> [[]]
-    identifierBranches (StringTemplate parts) = [NonEmpty.toList parts]
+    identifierBranches (StringTemplate body) =
+      [NonEmpty.toList (stringTemplateBodySegments body)]
     identifierBranches identifierValue@(IdentifierExpression expressionValue) =
       case expressionValue of
         AsciiStringLiteral literal -> [[TemplateLiteral literal]]

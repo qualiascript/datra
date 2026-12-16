@@ -137,9 +137,9 @@ sourceExpression context expression =
     SuperEllipsisRange left right -> binary 9 (op AST.RangeOperator) left right
     SuperEllipsisRangePlus operand -> source 11 operand <> op AST.RangePlusOperator
     SuperEllipsisRangeMinus operand -> source 11 operand <> op AST.RangeMinusOperator
-    StringTemplate parts -> renderStringTemplate
+    StringTemplate body -> renderStringTemplate
       (source 0) compactExpressionStringInterpolation
-      (NonEmpty.toList parts)
+      (NonEmpty.toList (stringTemplateBodySegments body))
     IdentifierExpression operand -> identifierExpressionSource operand
     -- Atomic AST notation is also its source notation.
     EllipsisNatural _ -> atom
@@ -174,9 +174,9 @@ sourceExpression context expression =
     identifierExpressionSource operand =
       op AST.IdentifierExpressionOperator <> case operand of
         AsciiStringLiteral value -> renderIdentifierString value
-        StringTemplate parts -> renderStringTemplate
+        StringTemplate body -> renderStringTemplate
           (source 0) compactExpressionStringInterpolation
-          (NonEmpty.toList parts)
+          (NonEmpty.toList (stringTemplateBodySegments body))
         _ -> delimit OpenParenthesis CloseParenthesis (source 0 operand)
     scopeSelectorSource selector = case selector of
       AsciiStringLiteral name

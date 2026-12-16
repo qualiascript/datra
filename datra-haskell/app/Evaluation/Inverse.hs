@@ -26,6 +26,7 @@ import DatraLanguage.AST
   , StringTemplateInterpolation (..)
   , literalIdentifierName
   , simpleIdentifierStringText
+  , stringTemplateBodySegments
   )
 import DatraLanguage.ContextualDeclaration
   ( ContextualRole (ContextualIt)
@@ -257,8 +258,8 @@ analyzeExpressionInverter slots evaluateStatic resolveBranch expr = go expr
     go (MapSequence entries) = do
       invs <- traverse go entries
       pure (orderedProductSlotInverter <$> sequence invs)
-    go (StringTemplate parts) = do
-      resolved <- traverse resolveTemplatePart parts
+    go (StringTemplate body) = do
+      resolved <- traverse resolveTemplatePart (stringTemplateBodySegments body)
       case sequence resolved of
         Nothing -> Right Nothing
         Just nonEmptyPieces -> do

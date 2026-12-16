@@ -10,7 +10,7 @@ import Control.Monad.Trans.Class (lift)
 import Control.Monad.Trans.State.Strict (StateT, runStateT, state)
 import Data.List.NonEmpty (NonEmpty (..))
 import DatraLanguage.AST
-  ( Expression (AsciiStringLiteral)
+  ( Expression
   , SimpleIdentifierString (simpleIdentifierStringText)
   , StringTemplateInterpolation (..)
   )

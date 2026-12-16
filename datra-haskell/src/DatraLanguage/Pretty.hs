@@ -74,9 +74,9 @@ prettyExpression (AsciiStringLiteral value) =
   pretty (renderStandardStringLiteral value)
 prettyExpression NothingLiteral =
   pretty (Reserved.reservedSymbolIdentifierString Reserved.NothingSymbol)
-prettyExpression (StringTemplate parts) =
+prettyExpression (StringTemplate body) =
   prettyCanonicalForm StringTemplateForm
-    (map prettyTemplateSegment (NonEmpty.toList parts))
+    (map prettyTemplateSegment (NonEmpty.toList (stringTemplateBodySegments body)))
   where
     prettyTemplateSegment (TemplateLiteral literal) =
       pretty (renderStandardStringLiteral literal)

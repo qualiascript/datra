@@ -57,15 +57,15 @@ prepareModule mode base (ModuleSource path expression) = do
             QualifiedModuleImport -> pure (retainPreparedWrapper declarations declaration prepared)
         Nothing -> fallbackDeclarations declarations
     _ -> fallbackDeclarations declarations
+  pure PreparedModule
+    { preparedModuleIdentity = path
+    , preparedModuleDeclarations = selected
+    }
   where
     fallbackDeclarations declarations = case mode of
       QualifiedModuleImport -> Right declarations
       UnqualifiedModuleImport -> Left
         (ModuleEvaluationFailed ModuleRequiresIdentifierBinderFederation)
-  pure PreparedModule
-    { preparedModuleIdentity = path
-    , preparedModuleDeclarations = selected
-    }
 
 retainPreparedWrapper
   :: DeclarationGroup

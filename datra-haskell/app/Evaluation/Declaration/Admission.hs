@@ -20,8 +20,9 @@ import Data.List.NonEmpty (NonEmpty)
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Maybe (isJust)
 import DatraLanguage.AST
-  ( Expression (StringTemplate)
+  ( Expression
   , StringTemplateInterpolation
+  , stringTemplateExpression
   )
 import DatraTypes
   ( DeclarationNameEvidence (..)
@@ -89,7 +90,7 @@ declarationNameAlternatives kind evaluate =
     alternative parts =
       let prepared = prepareDependentDeclarationBranchWith evaluate parts
       in DeclarationNameAlternative
-        (StringTemplate parts)
+        (stringTemplateExpression (NonEmpty.toList parts))
         (skeletonLang (NonEmpty.toList parts))
         prepared
         (prepared >>= branchNameImage)
