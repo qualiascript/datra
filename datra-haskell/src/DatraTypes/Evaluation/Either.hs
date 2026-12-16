@@ -19,7 +19,7 @@ import DatraTypes.Strings.Internal.Lang
   , langEmpty
   , langNullable
   , langOverlapWitness
-  , nonEmptyLangToLang
+  , nonEmptyLangOverlapWitness
   )
 import DatraTypes.Strings.Internal.Template
   ( CompiledTemplateSegment (..)
@@ -226,11 +226,10 @@ decideIdentifierLangDisjointness
   -> NonEmptyStringLang
   -> DisjointnessDecision
 decideIdentifierLangDisjointness leftIdLang rightIdLang =
-  case langOverlapWitness (nonEmptyLangToLang leftIdLang) (nonEmptyLangToLang rightIdLang) of
+  case nonEmptyLangOverlapWitness leftIdLang rightIdLang of
     DecisionRefuted -> DisjointnessProved
-    DecisionProved (Just overlap) ->
+    DecisionProved overlap ->
       DisjointnessOverlap (Just (makeIdentifierExpression overlap))
-    DecisionProved Nothing -> DisjointnessOverlap Nothing
     DecisionUndecidable -> DisjointnessUndecidable
 
 -- | Disjoint semantic universes for non-total federations.

@@ -101,7 +101,7 @@ contextualFunction role retainedLevels =
     -- @_this n@ and @_it n@ calls overload that default with @n@.
     prepare selectedSchema supplied = do
       (depth, bindings) <- overloadArgumentSchemaComplete selectedSchema supplied
-      pure (PreparedFunctionArgument supplied depth bindings Nothing)
+      pure (PreparedFunctionArgument supplied depth (MatchedArgumentBindings [] bindings) Nothing)
 
     invoke _ _ prepared = do
       depth <- requireFiniteInteger

@@ -187,9 +187,9 @@ identifierFederationCodec nonEmptyLang = StringCodec
 stringLangOrdinal :: StringLang -> Maybe OrdinalIndexedFamily
 stringLangOrdinal lang
   | lang == langNaturalLiteral = Just naturalLiteralOrdinalFamily
-  | otherwise = case langCardinality lang of
-      LangCardEmpty -> ordinalIndexedValueFamily emptyMapValue
-      LangCardFinite count keys -> Just OrdinalIndexedFamily
+  | otherwise = case langFiniteEnumeration lang of
+      Just (0, _) -> ordinalIndexedValueFamily emptyMapValue
+      Just (count, keys) -> Just OrdinalIndexedFamily
         { ordinalIndexedFamilyOrderType = finiteOrdinal count
         , ordinalIndexedFamilyValueAt = \position ->
             Right (maybeStringValue <$> (naturalAtOrdinal position >>= \idx -> listToMaybe (genericDrop idx keys)))
@@ -199,7 +199,7 @@ stringLangOrdinal lang
                 [finiteOrdinal index | (index, member) <- zip [0 ..] keys, key == member]
               Nothing -> []
         }
-      LangCardInfinite _ _ -> Nothing
+      Nothing -> Nothing
 
 naturalLiteralOrdinalFamily :: OrdinalIndexedFamily
 naturalLiteralOrdinalFamily = OrdinalIndexedFamily

@@ -124,7 +124,7 @@ evaluateFunctionType protection written signature attachBlock = do
   let signatureSource = makeFunctionSource (makeClosedExpression [] written)
       prepare argument = do
         (prepared, bindings) <- overloadArgumentSchemaComplete schema argument
-        pure (PreparedFunctionArgument argument prepared bindings Nothing)
+        pure (PreparedFunctionArgument argument prepared (MatchedArgumentBindings [] bindings) Nothing)
   runProtected2 protection input output $ \actualInput actualOutput ->
     pure (makeFunctionValue
       (EvaluatedFunction actualInput actualOutput Nothing Nothing []
@@ -206,17 +206,19 @@ createFunctionWithEvaluatedTypes evaluate installBody selectCapture declarationS
               [ genericWitnessDeclarations binder value
               | binder <- generics
               , genericArgumentPolarity (genericBinderArgument binder) == GenericProduct
-              , let (name, _, _) = genericBinderParts binder
-              , Just value <- [lookup name protectedDomain]
+              , Just value <- [lookup (genericBinderPosition binder) (matchedGenericBindings protectedDomain)]
               , not (valueIsScopeProtected value) ]
-            bodyImported = protectedDomain <>
-              [ (name, value)
-              | (name, value) <- selectedBindings
-              , name `notElem` map fst protectedDomain
-              ]
+            protectedNamed = matchedNamedBindings protectedDomain
+            bodyImported = MatchedArgumentBindings
+              (matchedGenericBindings protectedDomain)
+              (protectedNamed <>
+                [ (name, value)
+                | (name, value) <- matchedNamedBindings selectedBindings
+                , name `notElem` map fst protectedNamed
+                ])
             bodyArgument = protectWithPoliciesOf
               (scopeActivation bodySeed)
-              (map snd bodyImported)
+              (map snd (matchedGenericBindings bodyImported) <> map snd (matchedNamedBindings bodyImported))
               argument
         let localDeclarations = genericDomainBindings generics bodyImported
             bodyBase = extendDependentDeclarations localDeclarations
@@ -362,7 +364,7 @@ seedCallableValue evaluate installBody identity captured _resolving value
             Just install -> install base decls
             Nothing -> Right (installUncheckedDeclarationScope
               (childEvaluationIdentity 0 (scopeEvaluationIdentity base)) base decls)
-          prepare arg = Right (PreparedFunctionArgument arg arg [] Nothing)
+          prepare arg = Right (PreparedFunctionArgument arg arg mempty Nothing)
           invoke invocationIdentity callerActivation preparedCall = do
             let callBodyCaptured = bodyResultScope
                   { scopeActivation = callerActivation
@@ -457,5 +459,5 @@ applyFunction identity activation callable input =
       where
         attempt argument = case functionPrepare function of
           Just operation -> operation argument
-          Nothing -> PreparedFunctionArgument argument argument [] Nothing
+          Nothing -> PreparedFunctionArgument argument argument mempty Nothing
             <$ validateFunctionInput argument (functionDomain function)

@@ -15,6 +15,7 @@ module Evaluation.Value
   , primitiveDatraType
   , expressionBlockDatraType
   , datraTypeFamily
+  , MatchedArgumentBindings (..)
   , PreparedFunctionArgument (..)
   , EvaluatedFunctionInvocation (..)
   , FunctionSource
@@ -481,10 +482,22 @@ data EvaluatedSpecification = EvaluatedSpecification
   , evaluatedSpecificationMember :: EvaluatedAtlasMapFederationMember
   }
 
+data MatchedArgumentBindings = MatchedArgumentBindings
+  { matchedGenericBindings :: [(Int, InterpretedValue)]
+  , matchedNamedBindings :: [(String, InterpretedValue)]
+  }
+
+instance Semigroup MatchedArgumentBindings where
+  MatchedArgumentBindings g1 n1 <> MatchedArgumentBindings g2 n2 =
+    MatchedArgumentBindings (g1 <> g2) (n1 <> n2)
+
+instance Monoid MatchedArgumentBindings where
+  mempty = MatchedArgumentBindings [] []
+
 data PreparedFunctionArgument = PreparedFunctionArgument
   { functionSuppliedArgument :: InterpretedValue
   , functionPreparedArgument :: InterpretedValue
-  , functionPreparedBindings :: [(String, InterpretedValue)]
+  , functionPreparedBindings :: MatchedArgumentBindings
   , functionPreparedSlotValues :: Maybe [InterpretedValue]
   }
 

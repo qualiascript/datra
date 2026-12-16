@@ -6,6 +6,7 @@
 module DatraTypes
   ( SyntaxCategory (..)
   , DatraType
+  , MatchedArgumentBindings (..)
   , PreparedFunctionArgument (..)
   , EvaluatedFunctionInvocation (..)
   , ClosedExpression
@@ -350,10 +351,9 @@ module DatraTypes
   , selectFunctionCandidate
   , GenericArgumentBinder
   , genericArgumentBinderPosition
-  , genericArgumentBinderName
+  , genericArgumentBinderNames
   , genericArgumentBinderOptional
   , overloadArgumentSchemaComplete
-  , overloadArgumentSchemaCompleteWithGenerics
   , overloadArgumentSchemaCompleteWithTrustedGenerics
   , argumentSchemaHasInferredGenerics
   , argumentSchemaInferredGenericPositions
@@ -568,7 +568,7 @@ import Evaluation.Overload
   ( ArgumentSchema
   , GenericArgumentBinder
   , genericArgumentBinderPosition
-  , genericArgumentBinderName
+  , genericArgumentBinderNames
   , genericArgumentBinderOptional
   , argumentSchemaFromValue
   , argumentSchemaBindings
@@ -593,7 +593,6 @@ import Evaluation.Overload
   , projectedArgumentSchema
   , orderedArgumentSchema
   , overloadArgumentSchemaComplete
-  , overloadArgumentSchemaCompleteWithGenerics
   , overloadArgumentSchemaCompleteWithTrustedGenerics
   , argumentSchemaHasInferredGenerics
   , argumentSchemaInferredGenericPositions
@@ -701,6 +700,7 @@ import Evaluation.ResultContract
 import Evaluation.Value
   ( SyntaxCategory (..)
   , DatraType
+  , MatchedArgumentBindings (..)
   , PreparedFunctionArgument (..)
   , EvaluatedFunction (..)
   , CompiledTemplateResult

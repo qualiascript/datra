@@ -6,7 +6,7 @@ module Evaluation.Overload
   , GenericArgumentBinder
   , genericArgumentBinder
   , genericArgumentBinderPosition
-  , genericArgumentBinderName
+  , genericArgumentBinderNames
   , genericArgumentBinderOptional
   , argumentSchemaFromValue
   , argumentSlotSchema
@@ -34,7 +34,6 @@ module Evaluation.Overload
   , suppliedArgumentValue
   , foliageArgumentValuesComplete
   , overloadArgumentSchemaComplete
-  , overloadArgumentSchemaCompleteWithGenerics
   , overloadArgumentSchemaCompleteWithTrustedGenerics
   , argumentSchemaHasInferredGenerics
   , argumentSchemaInferredGenericPositions
@@ -49,6 +48,7 @@ import Control.Monad (foldM)
 import Control.Monad.Trans.State.Strict (State, evalState, state)
 import Data.Foldable (traverse_)
 import Data.List (find, nub, nubBy, permutations, sortOn)
+import Data.Maybe (isJust)
 import DatraTypes.FunctionType (GenericBinder (..))
 import DatraOrdinal
   ( finiteOrdinal
@@ -85,7 +85,6 @@ import Evaluation.Identifier
   ( identifierAsArgumentType
   , identifierIsPrivate
   , identifierMember
-  , identifierRepresentative
   , simpleIdentifierTypeValue
   )
 import Evaluation.Map
@@ -120,9 +119,6 @@ genericArgumentBinder binder optional = GenericArgumentBinder
   (genericBinderPosition binder)
   optional
   (genericBinderNames binder)
-
-genericArgumentBinderName :: GenericArgumentBinder -> String
-genericArgumentBinderName = identifierRepresentative . genericArgumentBinderNames
 
 genericIdentifierType :: GenericArgumentBinder -> InterpretedValue -> InterpretedValue
 genericIdentifierType = identifierAsArgumentType . genericArgumentBinderNames
@@ -162,22 +158,27 @@ data Slot = Slot
 
 data SlotRouting
   = UnnamedSlot
-  | RequiredNamedSlot String
-  | OptionalNamedSlot String
+  | RequiredNamedSlot
+  | OptionalNamedSlot
   | PrivatePositionalSlot
   deriving (Eq)
 
 slotRouting :: Slot -> SlotRouting
 slotRouting slot =
-  case slotName slot of
-    Nothing -> UnnamedSlot
-    Just name
-      | Just _ <- slotGenericBinder slot
-      , slotOptionalName slot -> OptionalNamedSlot name
-      | Just _ <- slotGenericBinder slot -> RequiredNamedSlot name
-      | isPrivateIdentifier name -> PrivatePositionalSlot
-      | slotOptionalName slot -> OptionalNamedSlot name
-      | otherwise -> RequiredNamedSlot name
+  case slotGenericBinder slot of
+    Just binder ->
+      if genericArgumentBinderOptional binder
+        then OptionalNamedSlot
+        else RequiredNamedSlot
+    Nothing -> case slotName slot of
+      Nothing -> UnnamedSlot
+      Just name
+        | isPrivateIdentifier name -> PrivatePositionalSlot
+        | slotOptionalName slot -> OptionalNamedSlot
+        | otherwise -> RequiredNamedSlot
+
+slotHasName :: Slot -> Bool
+slotHasName slot = isJust (slotGenericBinder slot) || isJust (slotName slot)
 
 slotIsInferred :: Slot -> Bool
 slotIsInferred slot =
@@ -413,8 +414,8 @@ slotsAcceptName :: [Slot] -> String -> Bool
 slotsAcceptName slots name = any accepts slots
   where
     accepts slot = case slotRouting slot of
-      RequiredNamedSlot _ -> slotAcceptsName name slot
-      OptionalNamedSlot _ -> slotAcceptsName name slot
+      RequiredNamedSlot -> slotAcceptsName name slot
+      OptionalNamedSlot -> slotAcceptsName name slot
       _ -> False
 
 slotAcceptsName :: String -> Slot -> Bool
@@ -433,24 +434,23 @@ matchSlot acceptsName slot input = do
           | not (acceptsName name) -> pure ()
           | otherwise -> Nothing
     _ -> pure ()
-  let (suppliedName, suppliedInput) =
-        case slotName slot of
-          Nothing -> (Nothing, input)
-          Just _ -> suppliedValue input
+  let named = slotHasName slot
+      (suppliedName, suppliedInput) =
+        if named then suppliedValue input else (Nothing, input)
       inputName = case suppliedName of
         Just name | not (acceptsName name) -> Nothing
         _ -> suppliedName
-  case (slotName slot, inputName) of
-    (Just _, Just actual)
+  case (named, inputName) of
+    (True, Just actual)
       | slotAcceptsName actual slot
       , not (slotDependentBinder slot) || suppliedAsNamedIdentifier input -> pure ()
       | otherwise -> Nothing
-    (Just _, Nothing)
+    (True, Nothing)
       | slotOptionalName slot
           || slotRouting slot == PrivatePositionalSlot -> pure ()
       | otherwise -> Nothing
-    (Nothing, Nothing) -> pure ()
-    (Nothing, Just _) -> Nothing
+    (False, Nothing) -> pure ()
+    (False, Just _) -> Nothing
   case
       [ matched
       | inputValue <- suppliedInput : positionalFallback inputName
@@ -526,7 +526,7 @@ genericSlot :: Int -> GenericArgumentBinder -> InterpretedValue -> Slot
 genericSlot index binder annotation =
   Slot
     index
-    (Just (genericArgumentBinderName binder))
+    Nothing
     (genericArgumentBinderOptional binder)
     True
     (Just binder)
@@ -725,16 +725,17 @@ prepareDependentSlotWitnesses
   -> [InterpretedValue]
   -> Either InterpretingError PreparedDependentSlotApplication
 prepareDependentSlotWitnesses captures supplied = do
-  completed <- align (templateSlots schema) supplied
-  let members = map namedSlot completed
+  let slots = templateSlots schema
+  completed <- align slots supplied
+  let members = zipWith namedSlotValue slots completed
   pure (PreparedDependentSlotApplication (bodyAggregate schema members) members
-    [(name, value) | (Just name, value) <- completed])
+    [(name, value) | (slot, value) <- zip slots completed, Just name <- [slotName slot]])
   where
     schema = preparedDependentSlotsArgumentSchema captures
     align [] [] = Right []
     align (slot : slots) (value : values) = do
       prepared <- maybe (Left (OverloadError OverloadNoMatch)) Right (matchSlotValue slot value)
-      ((slotName slot, prepared) :) <$> align slots values
+      (prepared :) <$> align slots values
     align _ _ = Left (OverloadError OverloadNoMatch)
 
 genericArgumentSlotSchema
@@ -864,7 +865,7 @@ argumentSchemaBodyDomain schema = case schema of
   ProjectedArgumentSchema target -> projectedBodyDomain target
   GenericEvidenceArgumentSchema _ child -> argumentSchemaBodyDomain child
   _ -> bodyAggregate normalized
-    [ namedSlot (slotName slot, slotAnnotation slot)
+    [ namedSlotValue slot (slotAnnotation slot)
     | slot <- templateSlots normalized
     ]
   where
@@ -884,8 +885,10 @@ projectedBodyDomain target =
       id
       (mapEitherAlternatives projectedBodyDomain target)
 
-namedSlot :: (Maybe String, InterpretedValue) -> InterpretedValue
-namedSlot (name, value) = maybe value (`simpleIdentifierTypeValue` value) name
+namedSlotValue :: Slot -> InterpretedValue -> InterpretedValue
+namedSlotValue slot value = case slotGenericBinder slot of
+  Just binder -> genericIdentifierType binder value
+  Nothing -> maybe value (`simpleIdentifierTypeValue` value) (slotName slot)
 
 argumentSchemaBodyValues
   :: ArgumentSchema -> InterpretedValue
@@ -901,9 +904,10 @@ argumentSchemaBodyValues schema supplied = case schema of
     argumentSchemaBodyValues child supplied
   _ -> do
     let normalized = normalizeArgumentSchema schema
+        slots = templateSlots normalized
     replacements <- resolveReplacements normalized supplied
-    completed <- traverse (completeSlot replacements) (templateSlots normalized)
-    pure (bodyAggregate normalized (map namedSlot completed))
+    completed <- traverse (completeSlot replacements) slots
+    pure (bodyAggregate normalized (zipWith namedSlotValue slots completed))
 
 -- A direct unnamed domain such as @Nat -> Nat@ exposes its sole value as
 -- @_it@. Named and structurally composite domains expose a positional Atlas
@@ -1122,21 +1126,13 @@ overloadArgumentSchemaComplete
   :: ArgumentSchema
   -> InterpretedValue
   -> Either InterpretingError (InterpretedValue, [(String, InterpretedValue)])
-overloadArgumentSchemaComplete = overloadArgumentSchemaCompleteWithGenerics
-  (\_ annotation _ _ -> Right annotation)
-
-overloadArgumentSchemaCompleteWithGenerics
-  :: ( GenericArgumentBinder
-       -> InterpretedValue
-       -> [InterpretedValue]
-       -> [(GenericArgumentBinder, InterpretedValue)]
-       -> Either InterpretingError InterpretedValue)
-  -> ArgumentSchema
-  -> InterpretedValue
-  -> Either InterpretingError (InterpretedValue, [(String, InterpretedValue)])
-overloadArgumentSchemaCompleteWithGenerics infer schema supplied =
-  overloadArgumentSchemaCompleteWithTrustedGenerics
-    infer [] schema supplied
+overloadArgumentSchemaComplete schema supplied = do
+  (prepared, bindings) <- overloadArgumentSchemaCompleteWithTrustedGenerics
+    (\_ annotation _ _ -> Right annotation)
+    []
+    schema
+    supplied
+  pure (prepared, matchedNamedBindings bindings)
 
 -- | Complete a call while accepting selected generic witnesses directly from
 -- their declared indexing family. Projection uses this path after obtaining
@@ -1151,7 +1147,7 @@ overloadArgumentSchemaCompleteWithTrustedGenerics
   -> [(Int, InterpretedValue)]
   -> ArgumentSchema
   -> InterpretedValue
-  -> Either InterpretingError (InterpretedValue, [(String, InterpretedValue)])
+  -> Either InterpretingError (InterpretedValue, MatchedArgumentBindings)
 overloadArgumentSchemaCompleteWithTrustedGenerics
     infer trusted schema supplied =
   let normalized = normalizeArgumentSchema schema
@@ -1163,20 +1159,17 @@ overloadArgumentSchemaCompleteWithTrustedGenerics
             [ (binderId, uniqueValues (map eraseIdentifier projectedMembers))
             | binderId <- evidenceBinders
             ]
-          provisional =
-            [ (slotName slot, trustedValue slot)
-            | slot <- genericSlots
-            ]
+          provisional = map trustedValue genericSlots
       completed <- completeGenericSlots trustedInfer
         evidence genericSlots provisional
       bindings <- completedBindings genericSlots completed
       let prepared = makeAtlasMapPreservingSingleton 2
-            (map namedSlot completed <> projectedMembers)
+            (zipWith namedSlotValue genericSlots completed <> projectedMembers)
       pure (prepared, bindings)
     Nothing -> case schema of
       ProjectedArgumentSchema _ -> do
         prepared <- argumentSchemaBodyValues schema supplied
-        pure (prepared, [])
+        pure (prepared, mempty)
       _ -> do
         replacements <- resolveReplacements normalized supplied
         let slots = templateSlots normalized
@@ -1185,19 +1178,23 @@ overloadArgumentSchemaCompleteWithTrustedGenerics
         completed <- completeGenericSlots trustedInfer
           evidence slots provisional
         bindings <- completedBindings slots completed
-        let prepared = bodyAggregate normalized (map namedSlot completed)
+        let prepared = bodyAggregate normalized (zipWith namedSlotValue slots completed)
         pure (prepared, bindings)
   where
     completedBindings slots completed = align slots completed
       where
-        align [] [] = Right []
-        align (slot : remainingSlots)
-            ((name, value) : remainingCompleted) = do
-          remaining <- align remainingSlots remainingCompleted
-          pure $ case name of
-            Just selected ->
-              (selected, trustedBindingValue slot value) : remaining
-            Nothing -> remaining
+        align [] [] = Right mempty
+        align (slot : remainingSlots) (value : remainingCompleted) = do
+          MatchedArgumentBindings generics named <- align remainingSlots remainingCompleted
+          pure $ case slotGenericBinder slot of
+            Just binder ->
+              MatchedArgumentBindings
+                ((genericArgumentBinderPosition binder, trustedBindingValue slot value) : generics)
+                named
+            Nothing -> case slotName slot of
+              Just selected ->
+                MatchedArgumentBindings generics ((selected, value) : named)
+              Nothing -> MatchedArgumentBindings generics named
         align _ _ = Left (OverloadError OverloadNoMatch)
     trustedBindingValue slot fallback =
       case slotGenericBinder slot of
@@ -1212,7 +1209,7 @@ overloadArgumentSchemaCompleteWithTrustedGenerics
     completeTrustedSlot replacements slot =
       case slotGenericBinder slot >>= \binder ->
           lookup (genericArgumentBinderPosition binder) trusted of
-        Just value -> Right (slotName slot, value)
+        Just value -> Right value
         Nothing -> completeSlot replacements slot
     trustedInfer binder annotation evidence prior =
       case lookup (genericArgumentBinderPosition binder) trusted of
@@ -1288,8 +1285,8 @@ completeGenericSlots
        -> Either InterpretingError InterpretedValue)
   -> [(Int, [InterpretedValue])]
   -> [Slot]
-  -> [(Maybe String, InterpretedValue)]
-  -> Either InterpretingError [(Maybe String, InterpretedValue)]
+  -> [InterpretedValue]
+  -> Either InterpretingError [InterpretedValue]
 completeGenericSlots infer evidence = go []
   where
     go _ [] [] = Right []
@@ -1301,9 +1298,9 @@ completeGenericSlots infer evidence = go []
             (reverse generics)
           remaining <- go ((binder, witness) : generics)
             remainingSlots remainingCompleted
-          pure ((Just (genericArgumentBinderName binder), witness) : remaining)
+          pure (witness : remaining)
         Just binder -> do
-          remaining <- go ((binder, snd completed) : generics)
+          remaining <- go ((binder, completed) : generics)
             remainingSlots remainingCompleted
           pure (completed : remaining)
         Nothing -> (completed :) <$> go generics remainingSlots remainingCompleted
@@ -1311,12 +1308,12 @@ completeGenericSlots infer evidence = go []
 
 genericEvidence
   :: [Slot]
-  -> [(Maybe String, InterpretedValue)]
+  -> [InterpretedValue]
   -> Either InterpretingError [(Int, [InterpretedValue])]
 genericEvidence = collect
   where
     collect [] [] = Right []
-    collect (slot : remainingSlots) ((_, value) : remainingCompleted) = do
+    collect (slot : remainingSlots) (value : remainingCompleted) = do
       evidence <- collect remainingSlots remainingCompleted
       pure (add (slot, value) evidence)
     collect _ _ = Left (OverloadError OverloadNoMatch)
@@ -1362,7 +1359,7 @@ argumentSchemaValidationArgument schema prepared =
             first : _ -> eraseIdentifier first
             [] -> makeAtlasMap 0 []
           prefix =
-            [ namedSlot (slotName slot, representative)
+            [ namedSlotValue slot representative
             | slot <- genericSlots
             ]
       pure (makeAtlasMapPreservingSingleton 2 (prefix <> suffix))
@@ -1417,23 +1414,23 @@ namedParts value =
 completeSlot
   :: Replacements
   -> Slot
-  -> Either InterpretingError (Maybe String, InterpretedValue)
+  -> Either InterpretingError InterpretedValue
 completeSlot replacements slot =
   case lookup (slotIndex slot) replacements of
-    Just (Just value) -> Right (slotName slot, value)
+    Just (Just value) -> Right value
     Just Nothing -> fillSlot OverloadSkippedRequiredSlot
     Nothing -> fillSlot OverloadMissingRequiredSlot
   where
     fillSlot failure =
       case slotDefault slot of
-        Just value -> Right (slotName slot, value)
+        Just value -> Right value
         Nothing
           | interpretedTypeIsTotal (slotAnnotation slot) ->
-              Right (slotName slot, slotAnnotation slot)
+              Right (slotAnnotation slot)
           | otherwise ->
               let empty = makeAtlasMap 0 []
               in case specifyValues empty (slotAnnotation slot) of
-                Right _ -> Right (slotName slot, empty)
+                Right _ -> Right empty
                 Left _ -> Left (OverloadError failure)
 
 buildTemplate
@@ -1446,8 +1443,7 @@ buildTemplate replacements template =
       buildSlot name optional dependent annotation
         (replacementAt index replacements <|> defaultValue)
     GenericArgumentSlotSchema index binder annotation ->
-      buildSlot (Just (genericArgumentBinderName binder))
-        (genericArgumentBinderOptional binder) True annotation
+      buildGenericSlot binder annotation
         (replacementAt index replacements
           <|> if genericArgumentBinderIsInferred binder then Just annotation else Nothing)
     GenericEvidenceArgumentSchema _ child -> buildTemplate replacements child
@@ -1468,6 +1464,21 @@ replacementAt index replacements =
   case lookup index replacements of
     Just (Just value) -> Just value
     _ -> Nothing
+
+buildGenericSlot
+  :: GenericArgumentBinder
+  -> InterpretedValue
+  -> Maybe InterpretedValue
+  -> Either InterpretingError InterpretedValue
+buildGenericSlot binder annotation supplied = do
+  present <- case supplied of
+    Nothing -> Right (genericIdentifierType binder annotation)
+    Just value -> do
+      _ <- specifyValues value annotation
+      Right (genericIdentifierType binder value)
+  if genericArgumentBinderOptional binder
+    then makeEitherValue present annotation
+    else Right present
 
 buildSlot
   :: Maybe String

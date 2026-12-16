@@ -8,14 +8,17 @@ module Evaluation.Cardinality
 
 import DatraOrdinal (finiteOrdinal, naturalAtOrdinal, naturalsBelow)
 import DatraTypes.Strings.Internal.Lang
-  ( LangCardinality (..)
-  , langCardinality
-  , nonEmptyLangToLang
+  ( langCardinalityWitness
+  , nonEmptyLangCardinalityWitness
   )
-import DatraTypes.Strings.Internal.Text (NonEmptyDatraString)
 import DatraTypes.Strings.Value
   ( maybeStringValue
   , stringLanguageOf
+  )
+import Evaluation.Cardinality.Witness
+  ( CardinalityWitness (..)
+  , cardinalityRepresentative
+  , unionCardinalityWitness
   )
 import Evaluation.Construction (makeIdentifierExpression)
 import Evaluation.OrdinalIndexedFamily
@@ -24,63 +27,6 @@ import Evaluation.OrdinalIndexedFamily
   )
 import Evaluation.Specification.Decision (Decision (..))
 import Evaluation.Value
-
--- | Certified cardinality with concrete witnesses.
---
--- Invariants:
---   * 'CardSingleton' is returned ONLY when cardinality is proved to be 1.
---   * 'CardMultiple' carries two provably distinct witnesses (@a1 /= a2@).
---   * Transfinite families never produce 'CardSingleton'.
-data CardinalityWitness a
-  = CardEmpty
-  | CardSingleton a
-  | CardMultiple a a
-  | CardNonEmpty a
-  | CardUnknown
-  deriving (Eq, Show, Functor)
-
-cardinalityRepresentative :: CardinalityWitness a -> Maybe a
-cardinalityRepresentative witness = case witness of
-  CardEmpty -> Nothing
-  CardSingleton a -> Just a
-  CardMultiple a _ -> Just a
-  CardNonEmpty a -> Just a
-  CardUnknown -> Nothing
-
--- | Non-strict monoidal union across federation branches: a 'CardMultiple'
--- witness on either side succeeds even if the sibling is 'CardUnknown'.
-unionCardinalityWitness
-  :: (a -> a -> Decision ())
-  -> CardinalityWitness a
-  -> CardinalityWitness a
-  -> CardinalityWitness a
-unionCardinalityWitness _ CardEmpty right = right
-unionCardinalityWitness _ left CardEmpty = left
-unionCardinalityWitness _ m@(CardMultiple _ _) _ = m
-unionCardinalityWitness _ _ m@(CardMultiple _ _) = m
-unionCardinalityWitness eqDecider (CardSingleton a) (CardSingleton b) =
-  case eqDecider a b of
-    DecisionProved () -> CardSingleton a
-    DecisionRefuted -> CardMultiple a b
-    DecisionUndecidable -> CardNonEmpty a
-unionCardinalityWitness eqDecider left right =
-  case (cardinalityRepresentative left, cardinalityRepresentative right) of
-    (Just a, Just b) -> case eqDecider a b of
-      DecisionRefuted -> CardMultiple a b
-      _ -> CardNonEmpty a
-    (Just a, Nothing) -> CardNonEmpty a
-    (Nothing, Just b) -> CardNonEmpty b
-    (Nothing, Nothing) -> CardUnknown
-
-langCardinalityWitness :: LangCardinality -> CardinalityWitness (Maybe NonEmptyDatraString)
-langCardinalityWitness card = case card of
-  LangCardEmpty -> CardEmpty
-  LangCardFinite 0 _ -> CardEmpty
-  LangCardFinite 1 (first : _) -> CardSingleton first
-  LangCardFinite _ (first : second : _) -> CardMultiple first second
-  LangCardFinite _ [first] -> CardNonEmpty first
-  LangCardFinite _ [] -> CardUnknown
-  LangCardInfinite first second -> CardMultiple first second
 
 -- | Sound cardinality extraction for an 'OrdinalIndexedFamily':
 --   * order 0 -> 'CardEmpty'
@@ -128,15 +74,9 @@ valueCardinalityWitness value
   | NeverForm <- interpretedForm value = CardEmpty
   | interpretedValueHasTotalMap value = CardSingleton value
   | Just lang <- stringLanguageOf value =
-      maybeStringValue <$> langCardinalityWitness (langCardinality lang)
+      maybeStringValue <$> langCardinalityWitness lang
   | IdentifierFederationForm nonEmptyLang <- interpretedForm value =
-      case langCardinalityWitness (langCardinality (nonEmptyLangToLang nonEmptyLang)) of
-        CardEmpty -> CardEmpty
-        CardSingleton (Just x) -> CardSingleton (makeIdentifierExpression x)
-        CardMultiple (Just a) (Just b) ->
-          CardMultiple (makeIdentifierExpression a) (makeIdentifierExpression b)
-        CardNonEmpty (Just x) -> CardNonEmpty (makeIdentifierExpression x)
-        _ -> CardUnknown
+      makeIdentifierExpression <$> nonEmptyLangCardinalityWitness nonEmptyLang
   | otherwise = case interpretedForm value of
       EitherForm alternatives ->
         unionCardinalityWitness

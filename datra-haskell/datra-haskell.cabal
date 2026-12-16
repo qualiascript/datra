@@ -430,6 +430,7 @@ library
         Evaluation.Access.RangeSelection
         Evaluation.Access.Specification
         Evaluation.Cardinality
+        Evaluation.Cardinality.Witness
         Evaluation.Construction
         Evaluation.Coalization
         Evaluation.Boolean

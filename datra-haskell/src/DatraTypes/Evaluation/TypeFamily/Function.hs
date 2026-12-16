@@ -36,7 +36,7 @@ specifyFunction decideSubfederation specify source target =
                   validateFunctionInput
                     decideSubfederation specify argument
                     (functionDomain original)
-                  pure (PreparedFunctionArgument argument argument [] Nothing)
+                  pure (PreparedFunctionArgument argument argument mempty Nothing)
               validateFunctionInput
                 decideSubfederation specify
                 (functionSuppliedArgument preparedCall)

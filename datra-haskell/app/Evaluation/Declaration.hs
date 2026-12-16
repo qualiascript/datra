@@ -585,7 +585,7 @@ makeDeclarationFamilyFunction evaluate resolving scoped admitted branchOrdinal
         pure (PreparedFunctionArgument
           argument
           (preparedDependentSlotAggregate prepared)
-          (preparedDependentSlotBindings prepared)
+          (MatchedArgumentBindings [] (preparedDependentSlotBindings prepared))
           (Just (preparedDependentSlotValues prepared)))
       unwrapSlot slot val = case preparedDependentSlotName slot of
         Just _ -> snd (suppliedArgumentValue val)
@@ -598,7 +598,7 @@ makeDeclarationFamilyFunction evaluate resolving scoped admitted branchOrdinal
         raw <- evaluateDependentDeclarationPayload evaluate
           scoped resolving
           implementation
-          captures slotValues (functionPreparedBindings prepared) syntaxBindings template
+          captures slotValues (matchedNamedBindings (functionPreparedBindings prepared)) syntaxBindings template
         let rawValues = zipWith unwrapSlot captures slotValues
             witness = DeclarationSourceWitness branchOrdinal branch rawValues
         payload <- attachCanonicalWitness evaluate resolving scoped admitted witness raw

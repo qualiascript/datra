@@ -26,8 +26,8 @@ module DatraTypes.Strings.Internal.Lang
   , langMember
   , langOverlapWitness
   , langIsSubset
-  , LangCardinality (..)
-  , langCardinality
+  , langCardinalityWitness
+  , langFiniteEnumeration
   , langFiniteKeys
   , langConcatCollision
   , NonEmptyStringLang
@@ -37,6 +37,7 @@ module DatraTypes.Strings.Internal.Lang
   , nonEmptyLangUnion
   , nonEmptyLangMember
   , nonEmptyLangOverlapWitness
+  , nonEmptyLangCardinalityWitness
   , nonEmptyLangFiniteKeys
   , nonEmptyLangRepresentative
   , nonEmptyLangStartsWithByte
@@ -55,6 +56,7 @@ import Data.Sequence qualified as Seq
 import Data.Set qualified as Set
 import DatraTypes.Strings.Internal.Byte
 import DatraTypes.Strings.Internal.Text
+import Evaluation.Cardinality.Witness (CardinalityWitness (..))
 import Evaluation.Specification.Decision (Decision (..), mapDecision)
 import Numeric.Natural (Natural)
 
@@ -266,58 +268,95 @@ langIsSubset left0 right0
           (\l r _ -> if langNullable l && not (langNullable r) then Just () else Nothing)
           (\l _ -> l /= LangEmpty))
 
-data LangCardinality
-  = LangCardEmpty
-  | LangCardFinite !Natural [Maybe NonEmptyDatraString]
-  | LangCardInfinite !(Maybe NonEmptyDatraString) !(Maybe NonEmptyDatraString)
-  deriving (Eq, Show)
-
 data NodeCount
   = CountFinite !Natural
   | CountInfinite
   deriving (Eq)
 
--- | Exact deduplicated cardinality and lazy members / witnesses for a 'StringLang'.
+buildLangDfa
+  :: StringLang
+  -> (Set.Set Int, Map.Map Int [(CharSet, Int)])
+buildLangDfa initial =
+  go (Map.singleton initial 0) 1 (Seq.singleton (initial, 0)) Set.empty Map.empty
+  where
+    reps = mintermReps [initial]
+
+    go _ _ Seq.Empty acc edg = (acc, edg)
+    go ids nextId ((state, sid) :<| queue) acc edg =
+      let acc' = if langNullable state then Set.insert sid acc else acc
+          step (m, nid, q, out) (cs, repByte) =
+            let nextState = langDeriv repByte state
+            in if nextState == LangEmpty
+                then (m, nid, q, out)
+                else case Map.lookup nextState m of
+                  Just tid -> (m, nid, q, (cs, tid) : out)
+                  Nothing ->
+                    ( Map.insert nextState nid m
+                    , nid + 1
+                    , q :|> (nextState, nid)
+                    , (cs, nid) : out
+                    )
+          (ids', nextId', queue', revTransitions) =
+            foldl' step (ids, nextId, queue, []) reps
+      in go ids' nextId' queue' acc' (Map.insert sid (reverse revTransitions) edg)
+
+-- | Extract up to two distinct shortest strings from a non-empty-state DFA in
+-- @O(|Q|)@ time (each DFA state needs at most two prefix visits).
+takeTwoDfaWitnesses
+  :: Set.Set Int
+  -> Map.Map Int [(CharSet, Int)]
+  -> [Maybe NonEmptyDatraString]
+takeTwoDfaWitnesses accepting edges =
+  go Map.empty (Seq.singleton (0 :: Int, [])) []
+  where
+    go _ _ found | length found >= 2 = reverse found
+    go _ Seq.Empty found = reverse found
+    go visits ((u, revBytes) :<| q) found =
+      let seenCount = Map.findWithDefault (0 :: Int) u visits
+      in if seenCount >= 2
+          then go visits q found
+          else
+            let visits' = Map.insert u (seenCount + 1) visits
+                candidate = nonEmptyFromBytes (reverse revBytes)
+                found' =
+                  if Set.member u accepting && candidate `notElem` found
+                    then candidate : found
+                    else found
+            in if length found' >= 2
+                then reverse found'
+                else
+                  let nextEntries =
+                        [ (dst, b : revBytes)
+                        | (cs, dst) <- Map.findWithDefault [] u edges
+                        , b <- take 2 (charSetToBytes cs)
+                        ]
+                  in go visits' (q <> Seq.fromList nextEntries) found'
+
+-- | Exact certified cardinality witness for a 'StringLang'.
+langCardinalityWitness :: StringLang -> CardinalityWitness (Maybe NonEmptyDatraString)
+langCardinalityWitness LangEmpty = CardEmpty
+langCardinalityWitness LangEps = CardSingleton Nothing
+langCardinalityWitness lang0 =
+  let (accepting, edges) = buildLangDfa lang0
+  in case takeTwoDfaWitnesses accepting edges of
+      first : second : _ -> CardMultiple first second
+      [only] -> CardSingleton only
+      [] -> CardEmpty
+
+-- | Exact deduplicated finite count and lazy enumeration for a 'StringLang',
+-- returning 'Nothing' when the language is infinite.
 -- Every reachable DFA state in a normalized 'StringLang' is non-empty by
 -- structural induction, so any cycle implies infinitely many accepting paths.
-langCardinality :: StringLang -> LangCardinality
-langCardinality LangEmpty = LangCardEmpty
-langCardinality LangEps = LangCardFinite 1 [Nothing]
-langCardinality lang0 =
-  let (accepting, edges) = buildDfa lang0
+langFiniteEnumeration :: StringLang -> Maybe (Natural, [Maybe NonEmptyDatraString])
+langFiniteEnumeration LangEmpty = Just (0, [])
+langFiniteEnumeration LangEps = Just (1, [Nothing])
+langFiniteEnumeration lang0 =
+  let (accepting, edges) = buildLangDfa lang0
       (memo, _) = analyzeNode accepting edges Set.empty Map.empty (0 :: Int)
   in case Map.findWithDefault (CountFinite 0) (0 :: Int) memo of
-      CountFinite 0 -> LangCardEmpty
-      CountFinite total -> LangCardFinite total (enumerateDfa 0 accepting edges)
-      CountInfinite ->
-        case takeTwoWitnesses 0 accepting edges of
-          first : second : _ -> LangCardInfinite first second
-          [only] -> LangCardFinite 1 [only]
-          [] -> LangCardEmpty
+      CountFinite total -> Just (total, enumerateDfa 0 accepting edges)
+      CountInfinite -> Nothing
   where
-    reps = mintermReps [lang0]
-
-    buildDfa initial = go (Map.singleton initial 0) 1 (Seq.singleton (initial, 0)) Set.empty Map.empty
-      where
-        go _ _ Seq.Empty acc edg = (acc, edg)
-        go ids nextId ((state, sid) :<| queue) acc edg =
-          let acc' = if langNullable state then Set.insert sid acc else acc
-              step (m, nid, q, out) (cs, repByte) =
-                let nextState = langDeriv repByte state
-                in if nextState == LangEmpty
-                    then (m, nid, q, out)
-                    else case Map.lookup nextState m of
-                      Just tid -> (m, nid, q, (cs, tid) : out)
-                      Nothing ->
-                        ( Map.insert nextState nid m
-                        , nid + 1
-                        , q :|> (nextState, nid)
-                        , (cs, nid) : out
-                        )
-              (ids', nextId', queue', revTransitions) =
-                foldl' step (ids, nextId, queue, []) reps
-          in go ids' nextId' queue' acc' (Map.insert sid (reverse revTransitions) edg)
-
     analyzeNode accepting edges visiting memo node
       | Just cached <- Map.lookup node memo = (memo, cached)
       | Set.member node visiting = (memo, CountInfinite)
@@ -339,27 +378,6 @@ langCardinality lang0 =
                       (here + sum [charSetSize cs * n | (cs, CountFinite n) <- childResults])
           in (Map.insert node result memo', result)
 
-    takeTwoWitnesses startId accepting edges =
-      go (Seq.singleton (startId, [])) []
-      where
-        go _ found | length found >= 2 = reverse found
-        go Seq.Empty found = reverse found
-        go ((u, revBytes) :<| q) found =
-          let candidate = nonEmptyFromBytes (reverse revBytes)
-              found' =
-                if Set.member u accepting && candidate `notElem` found
-                  then candidate : found
-                  else found
-          in if length found' >= 2
-              then reverse found'
-              else
-                let nextEntries =
-                      [ (dst, b : revBytes)
-                      | (cs, dst) <- Map.findWithDefault [] u edges
-                      , b <- take 2 (charSetToBytes cs)
-                      ]
-                in go (q <> Seq.fromList nextEntries) found'
-
     enumerateDfa startId accepting edges =
       map nonEmptyFromBytes (go startId)
       where
@@ -374,10 +392,7 @@ langCardinality lang0 =
           in self <> rest
 
 langFiniteKeys :: StringLang -> Maybe [Maybe NonEmptyDatraString]
-langFiniteKeys lang = case langCardinality lang of
-  LangCardEmpty -> Just []
-  LangCardFinite _ members -> Just members
-  LangCardInfinite _ _ -> Nothing
+langFiniteKeys = fmap snd . langFiniteEnumeration
 
 data AmbiguityState
   = BothInA !StringLang
@@ -505,6 +520,14 @@ nonEmptyLangOverlapWitness left right =
   case langOverlapWitness (nonEmptyLangToLang left) (nonEmptyLangToLang right) of
     DecisionProved (Just witness) -> DecisionProved witness
     _ -> DecisionRefuted
+
+nonEmptyLangCardinalityWitness
+  :: NonEmptyStringLang
+  -> CardinalityWitness NonEmptyDatraString
+nonEmptyLangCardinalityWitness lang =
+  case langCardinalityWitness (nonEmptyLangToLang lang) of
+    CardMultiple (Just a) (Just b) -> CardMultiple a b
+    _ -> CardSingleton (nonEmptyLangRepresentative lang)
 
 nonEmptyLangFiniteKeys :: NonEmptyStringLang -> Maybe [NonEmptyDatraString]
 nonEmptyLangFiniteKeys lang =
