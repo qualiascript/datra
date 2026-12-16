@@ -15,10 +15,9 @@ module Evaluation.Function.Generics
   ) where
 
 import Control.Applicative ((<|>))
-import Control.Monad (foldM, unless, zipWithM)
+import Control.Monad (unless, zipWithM)
 import Data.Either (isRight)
 import Data.List (find)
-import Data.Set qualified as Set
 import DatraLanguage.AST
   ( Expression (..)
   , GenericArgument (..)
@@ -31,7 +30,6 @@ import DatraLanguage.AST
 import DatraLanguage.Scoping (staticDependentArgument)
 import DatraTypes
 import DatraTypes.Evaluation (Interpreter, ResolutionStack, ScopedInterpreter)
-import DatraTypes.Strings qualified as Strings
 import DatraTypes.FunctionType
   ( FunctionTypeIdentifier (..)
   , GenericBinder (..)
@@ -40,6 +38,7 @@ import DatraTypes.FunctionType
   , genericBinders
   )
 import DatraTypes.Scope (DependentDeclarationBinding (..), DependentDeclarationImplementation (..), Scope (..))
+import Evaluation.Identifier (interpretIdentifierExpression)
 import Evaluation.Scope
   ( enterScopeWithReceiver
   , evaluatedDependentDeclaration
@@ -51,65 +50,36 @@ import Evaluation.Scope.GenericProtection (genericContinuationHandoff, protectGe
 import Evaluation.Scope.Protection (currentScopeLabel, protectWithPoliciesOf)
 
 prepareGenericBinders :: Interpreter -> Expression
-  -> Either InterpretingError [GenericBinder GenericNameFamily]
+  -> Either InterpretingError [GenericBinder NonEmptyStringLang]
 prepareGenericBinders evaluate = zipWithM prepare [0 ..] . genericBinders
   where
     prepare position argument = do
       let IdentifierExpressionBody name = genericArgumentName argument
-      values <- evaluateNameParts name
-      partLangs <- traverse requireNonEmptyLang values
-      federation <- case traverse Strings.nonEmptyLangFiniteKeys partLangs of
-        Just parts -> unionNames (map Strings.nonEmptyStringValue (stableUnique (concat parts)))
-        Nothing -> unionNames values
-      let names = Strings.nonEmptyLangUnion partLangs
-      representative <- maybe (Left AmbiguousStringTemplate) Right
-        (Strings.nonEmptyLangRepresentative names)
-      pure (GenericBinder position argument (GenericNameFamily representative federation names))
-
-    requireNonEmptyLang value = case Strings.stringLanguageOf value of
-      Nothing -> Left AmbiguousStringTemplate
-      Just lang -> maybe (Left Strings.emptyIdentifierError) Right (Strings.nonEmptyStringLang lang)
-
-    stableUnique = go Set.empty
-      where
-        go _ [] = []
-        go seen (x : xs)
-          | Set.member x seen = go seen xs
-          | otherwise = x : go (Set.insert x seen) xs
-
-    evaluateNameParts expressionValue = case expressionValue of
-      IdentifierExpression body -> evaluateNameParts body
-      SyntaxBoundary body -> evaluateNameParts body
-      EitherType left right -> (<>) <$> evaluateNameParts left <*> evaluateNameParts right
-      _ -> pure <$> evaluate expressionValue
-    unionNames [] = Left AmbiguousStringTemplate
-    unionNames (first : rest) = foldM eitherValue first rest
+      identifier <- interpretIdentifierExpression evaluate name
+      lang <- maybe (Left AmbiguousStringTemplate) Right (identifierExpressionLang identifier)
+      pure (GenericBinder position argument lang)
 
 validateGenericFunctionType
   :: Interpreter
-  -> [GenericBinder GenericNameFamily]
+  -> [GenericBinder NonEmptyStringLang]
   -> Expression
   -> Expression
   -> Either InterpretingError ()
 validateGenericFunctionType evaluate generics domain codomain = do
   checkDistinctPairs validatePeer generics
   case forwardGenericBoundReference
-      (SimpleIdentifierString . Strings.nonEmptyStringToText . genericNameRepresentative)
-      (\names -> flip genericNameMember names . simpleIdentifierStringText) generics of
+      (SimpleIdentifierString . identifierRepresentative)
+      (\names -> flip identifierMember names . simpleIdentifierStringText) generics of
     Just (SimpleIdentifierString owner, SimpleIdentifierString referenced) ->
       Left (ForwardGenericBoundReference owner referenced)
     Nothing -> pure ()
   let introduced = functionTypeIdentifiers domain <> functionTypeIdentifiers codomain
   mapM_ (\binder -> mapM_ (validateIdentifier binder) introduced) generics
   where
-    repText = Strings.nonEmptyStringToText . genericNameRepresentative . genericBinderNames
     validatePeer binder peer =
-      case find shared (map repText [binder, peer]) of
-        Just witness -> collision binder (binderSource peer) (Just witness)
-        Nothing -> compareNames binder (binderSource peer)
-          (Strings.nonEmptyLangToLang (genericNameImage (genericBinderNames peer)))
-      where
-        shared name = genericBinderAcceptsName name binder && genericBinderAcceptsName name peer
+      requireDisjointNameOverlap
+        (identifierLangOverlap (genericBinderNames binder) (genericBinderNames peer))
+        (Just (binderSource binder, binderSource peer))
 
     validateIdentifier binder introduced = case introduced of
       SimpleFunctionTypeIdentifier name ->
@@ -124,21 +94,18 @@ validateGenericFunctionType evaluate generics domain codomain = do
 
     compareNames binder provider other =
       requireDisjointNameOverlap
-        (fmap (fmap Strings.nonEmptyStringToText)
-          (Strings.langOverlapWitness
-            (Strings.nonEmptyLangToLang (genericNameImage (genericBinderNames binder)))
-            other))
+        (identifierOverlap (genericBinderNames binder) other)
         (Just (binderSource binder, provider))
 
     binderSource = GenericIntroductionExpression . genericBinderArgument
     collision binder provider witness =
       Left (OverlappingNames (NameOverlap witness (Just (binderSource binder, provider))))
 
-genericBinderAcceptsName :: String -> GenericBinder GenericNameFamily -> Bool
-genericBinderAcceptsName name = genericNameMember name . genericBinderNames
+genericBinderAcceptsName :: String -> GenericBinder NonEmptyStringLang -> Bool
+genericBinderAcceptsName name = identifierMember name . genericBinderNames
 
 genericWitnessDeclarations
-  :: GenericBinder GenericNameFamily -> InterpretedValue -> [DependentDeclarationBinding]
+  :: GenericBinder NonEmptyStringLang -> InterpretedValue -> [DependentDeclarationBinding]
 genericWitnessDeclarations binder witness =
   [DependentDeclarationBinding (genericArgumentName (genericBinderArgument binder)) []
     (BoundGenericWitness (genericBinderNames binder) witness)]
@@ -146,18 +113,18 @@ genericWitnessDeclarations binder witness =
 -- | Install completed witness slots by their position's representative,
 -- retaining the full lexical namespace for each slot.
 genericDomainBindings
-  :: [GenericBinder GenericNameFamily] -> [(String, InterpretedValue)] -> [DependentDeclarationBinding]
+  :: [GenericBinder NonEmptyStringLang] -> [(String, InterpretedValue)] -> [DependentDeclarationBinding]
 genericDomainBindings binders = concatMap binding
   where
-    binding (name, value) = case find ((== name) . Strings.nonEmptyStringToText . genericNameRepresentative . genericBinderNames) binders of
+    binding (name, value) = case find ((== name) . identifierRepresentative . genericBinderNames) binders of
       Just binder -> genericWitnessDeclarations binder value
       Nothing -> [evaluatedDependentDeclaration name value]
 
 genericBinderParts
-  :: GenericBinder GenericNameFamily
+  :: GenericBinder NonEmptyStringLang
   -> (String, Bool, Expression)
 genericBinderParts binder =
-  ( Strings.nonEmptyStringToText (genericNameRepresentative (genericBinderNames binder))
+  ( identifierRepresentative (genericBinderNames binder)
   , genericArgumentOptional argument
   , genericArgumentBound argument
   )
@@ -170,7 +137,7 @@ evaluateGenericBound
   -> Scope
   -> ResolutionStack
   -> [DependentDeclarationBinding]
-  -> GenericBinder GenericNameFamily
+  -> GenericBinder NonEmptyStringLang
   -> Either InterpretingError InterpretedValue
 evaluateGenericBound evaluate identity scope resolving prior binder =
   evaluate identity (extendDependentDeclarations prior scope)
@@ -181,15 +148,15 @@ evaluateGenericBound evaluate identity scope resolving prior binder =
 -- telescope name resolution.
 validateGenericArgumentsExcept
   :: ScopedInterpreter
-  -> [String]
+  -> [Int]
   -> Scope
   -> ResolutionStack
-  -> [GenericBinder GenericNameFamily]
+  -> [GenericBinder NonEmptyStringLang]
   -> [Expression]
   -> [(String, InterpretedValue)]
   -> Either InterpretingError ()
 validateGenericArgumentsExcept
-    evaluate trusted captured resolving generics domain supplied =
+    evaluate trustedPositions captured resolving generics domain supplied =
   validateGenerics [] generics
   where
     isGenericName name = any (genericBinderAcceptsName name) generics
@@ -199,7 +166,7 @@ validateGenericArgumentsExcept
       let (name, _, _) = genericBinderParts binder
       witness <- maybe (Left (UnknownIdentifier name)) Right
         (lookup name supplied)
-      unless (name `elem` trusted) $ do
+      unless (genericBinderPosition binder `elem` trustedPositions) $ do
         target <- evaluateGenericBound evaluate
           (scopeChildEvaluationIdentity (fromIntegral (genericBinderPosition binder)) captured)
           captured resolving genericScope binder
@@ -228,7 +195,7 @@ inferGenericArgument
   :: ScopedInterpreter
   -> Scope
   -> ResolutionStack
-  -> [GenericBinder GenericNameFamily]
+  -> [GenericBinder NonEmptyStringLang]
   -> GenericArgumentBinder
   -> InterpretedValue
   -> [InterpretedValue]
@@ -267,7 +234,7 @@ inferGenericArgument evaluate captured resolving generics binder _ evidence prio
 -- witnesses win; optional names may otherwise consume the next unnamed
 -- member. The unconsumed members form the dependent fibre.
 splitExistentialRow
-  :: [GenericBinder GenericNameFamily]
+  :: [GenericBinder NonEmptyStringLang]
   -> [InterpretedValue]
   -> Maybe ([InterpretedValue], [InterpretedValue])
 splitExistentialRow binders = select [] binders
@@ -303,7 +270,7 @@ genericFunctionCoalizedMapView
   -> EvaluationIdentity
   -> Scope
   -> ResolutionStack
-  -> [GenericBinder GenericNameFamily]
+  -> [GenericBinder NonEmptyStringLang]
   -> ( [(Int, InterpretedValue)]
        -> InterpretedValue
        -> Either InterpretingError PreparedFunctionArgument)
@@ -392,7 +359,7 @@ genericFunctionCoalizedMapView
 -- the family, which lets argument matching reserve such names before choosing
 -- one concrete page.
 genericFamilyEnvelope
-  :: [GenericBinder GenericNameFamily]
+  :: [GenericBinder NonEmptyStringLang]
   -> Expression
   -> Maybe Expression
 genericFamilyEnvelope generics expressionValue =
@@ -417,7 +384,7 @@ prepareProtectedDomain
   -> Scope
   -> Scope
   -> ResolutionStack
-  -> [GenericBinder GenericNameFamily]
+  -> [GenericBinder NonEmptyStringLang]
   -> [Expression]
   -> [(String, InterpretedValue)]
   -> Either InterpretingError [(String, InterpretedValue)]

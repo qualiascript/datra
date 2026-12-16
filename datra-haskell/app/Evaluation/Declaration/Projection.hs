@@ -17,7 +17,6 @@ import DatraTypes.Evaluation (ResolutionStack)
 import DatraTypes.Scope
   ( DeclarationGroup, declarationGroupEntries
   , DependentDeclarationImplementation (..), ScopedDependentDeclaration (scopedDeclarationBinding) )
-import DatraTypes.Strings qualified as Strings
 import Evaluation.Declaration
 import Evaluation.Expression.Template (requireTemplateOrdinalFamily)
 import Evaluation.Scope
@@ -77,23 +76,25 @@ sourceDeclarationProjections canonical writtenBranches prepared describe evaluat
       =<< prepared
     branchProjection branchOrdinal branch =
       case branch of
-        LiteralDeclarationBranch literal ->
-          let name = Strings.nonEmptyStringToText literal
-          in NamedMapOrdinalAvailable
-              (NamedMapOrdinalProjection (finiteOrdinal 1) $ \position ->
-                if position == finiteOrdinal 0
-                  then Just <$> evaluateMember branchOrdinal name branch []
-                  else Right Nothing)
+        LiteralDeclarationBranch _ ->
+          case projectDeclarationBranchDescriptor branch of
+            Left failure -> NamedMapOrdinalUnavailable failure
+            Right name ->
+              NamedMapOrdinalAvailable
+                (NamedMapOrdinalProjection (finiteOrdinal 1) $ \position ->
+                  if position == finiteOrdinal 0
+                    then Just <$> evaluateMember branchOrdinal name branch []
+                    else Right Nothing)
         ParameterizedDeclarationBranch _ template ->
           case requireTemplateOrdinalFamily template of
             Left failure -> NamedMapOrdinalUnavailable failure
             Right family -> NamedMapOrdinalAvailable
               (NamedMapOrdinalProjection (ordinalIndexedProductOrderType family)
-                (memberAt branchOrdinal branch template family))
-    memberAt branchOrdinal branch template family position =
-      ordinalIndexedProductValuesAt family position >>= traverse (evaluateAt branchOrdinal branch template)
-    evaluateAt branchOrdinal branch template values = do
-      name <- Strings.canonicalTemplateText template values
+                (memberAt branchOrdinal branch family))
+    memberAt branchOrdinal branch family position =
+      ordinalIndexedProductValuesAt family position >>= traverse (evaluateAt branchOrdinal branch)
+    evaluateAt branchOrdinal branch values = do
+      name <- projectDeclarationSourceName (DeclarationSourceWitness branchOrdinal branch values)
       evaluateMember branchOrdinal name branch values
 
 declarationDescriptorProjection
@@ -105,20 +106,9 @@ declarationDescriptorProjection branches describe = NamedMapOrdinalProjection
   where
     memberAt position = case naturalAtOrdinal position of
       Just idx | (written, branch) : _ <- genericDrop idx branches -> do
-        name <- branchDescriptorName branch
+        name <- projectDeclarationBranchDescriptor branch
         Just <$> describe idx name (StringTemplate written) branch
       _ -> Right Nothing
-
-branchDescriptorName :: PreparedDependentDeclaration -> Either InterpretingError String
-branchDescriptorName (LiteralDeclarationBranch literal) =
-  Right (Strings.nonEmptyStringToText literal)
-branchDescriptorName (ParameterizedDeclarationBranch _ template) =
-  concat <$> traverse projectSegment (Strings.compiledTemplateSegments template)
-  where
-    projectSegment (Strings.CompiledTemplateLiteral literal) =
-      Right (Strings.nonEmptyStringToText literal)
-    projectSegment (Strings.CompiledTemplateCapture _ schema _) =
-      canonicalValueText schema
 
 appendProjections :: [NamedMapOrdinalProjection] -> NamedMapOrdinalProjection
 appendProjections projections = case projections of

@@ -29,14 +29,17 @@ import DatraTypes.FunctionType
   )
 import Data.Foldable (toList, traverse_)
 import Data.List (find)
-import Data.Maybe (fromMaybe)
 import Evaluation.Error
   ( FunctionFailure (..)
   , InterpretingError (..)
   , OverloadFailure (..)
   , overloadFailureIsAmbiguous
   )
-import Evaluation.Identifier (identifierMember, identifierRepresentative)
+import Evaluation.Identifier
+  ( identifierIsPrivate
+  , identifierMember
+  , identifierRepresentative
+  )
 import Evaluation.Overload
 import Evaluation.Value (InterpretedValue, NonEmptyStringLang)
 
@@ -111,9 +114,9 @@ compileParametersWithGenerics evaluate domain =
       | otherwise = Right ()
     validateArgumentativeMember member = case member of
       PreparedGenericFunctionDomainMember (binder, _) ->
-        validateOptionalName False
-          (fromMaybe "" (identifierRepresentative (genericBinderNames binder)))
-          (genericArgumentOptional (genericBinderArgument binder))
+        let names = genericBinderNames binder
+        in when (genericArgumentOptional (genericBinderArgument binder) && identifierIsPrivate names) $
+            Left (PrivateParameterCannotBeOptional (identifierRepresentative names))
       PreparedOrdinaryFunctionDomainMember expressionValue ->
         validateArgumentativeMapName expressionValue
     validateArgumentativeMapName member =

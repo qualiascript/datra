@@ -59,7 +59,7 @@ import Evaluation.Scope.Protection
 
 data PreparedFunctionSignature = PreparedFunctionSignature
   { signatureParameterSchema :: ArgumentSchema
-  , signatureGenericBinders :: [GenericBinder GenericNameFamily]
+  , signatureGenericBinders :: [GenericBinder NonEmptyStringLang]
   , signatureOrdinaryDomain :: [Expression]
   , signatureUpperBounds :: [(Int, InterpretedValue)]
   , signatureStaticCodomain :: Either InterpretingError InterpretedValue
@@ -78,7 +78,7 @@ prepareFunctionSignature evaluate identity captured resolving domain codomain = 
   validateGenericFunctionType (interpret captured) generics domain codomain
   (prepared, boundedScope) <- runStateT
     (traverse bindUpperBound (prepareFunctionDomain
-      (SimpleIdentifierString . genericNameRepresentative) generics domain)) captured
+      (SimpleIdentifierString . identifierRepresentative) generics domain)) captured
   schema <- compileParametersWithGenerics (interpret boundedScope) prepared
   pure PreparedFunctionSignature
     { signatureParameterSchema = schema
@@ -153,7 +153,7 @@ createFunctionWithEvaluatedTypes evaluate installBody selectCapture declarationS
   let schema = signatureParameterSchema signature
       domain = signatureOrdinaryDomain signature
       generics = signatureGenericBinders signature
-      inferredGenericNames = argumentSchemaInferredGenericNames schema
+      inferredGenericPositions = argumentSchemaInferredGenericPositions schema
   let parameters = parameterBindings schema
       names = map fst parameters
   case [ name
@@ -171,14 +171,8 @@ createFunctionWithEvaluatedTypes evaluate installBody selectCapture declarationS
           overloadArgumentSchemaCompleteWithTrustedGenerics
           (inferGenericArgument evaluate captured resolving generics)
           trusted schema argument
-        let trustedNames =
-              [ name
-              | binder <- generics
-              , Just _ <- [lookup (genericBinderPosition binder) trusted]
-              , let (name, _, _) = genericBinderParts binder
-              ]
         _ <- validateGenericArgumentsExcept evaluate
-          (trustedNames <> inferredGenericNames)
+          (map fst trusted <> inferredGenericPositions)
           captured resolving generics domain selectedBindings
         supplied <- if argumentSchemaHasInferredGenerics schema
           then argumentSchemaValidationArgument schema prepared
@@ -202,7 +196,7 @@ createFunctionWithEvaluatedTypes evaluate installBody selectCapture declarationS
               bodyIdentity callerActivation
               genericFunctionReturnHandoff callBodyCaptured
         validateGenericArgumentsExcept evaluate
-          (map (genericNameRepresentative . genericBinderNames) generics)
+          (map genericBinderPosition generics)
           callCaptured resolving generics
           domain selectedBindings
         protectedDomain <- prepareProtectedDomain evaluate

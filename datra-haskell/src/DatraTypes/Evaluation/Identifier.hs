@@ -13,8 +13,10 @@ module Evaluation.Identifier
   , identifierMember
   , identifierIsPrivate
   , identifierRepresentative
+  , identifierSingletonSimpleName
   , identifierFiniteKeys
   , identifierOverlap
+  , identifierLangOverlap
   , identifierAsArgumentType
   , dependentArgumentTemplateTypeValue
   , identifierTemplateTypeValue
@@ -39,16 +41,19 @@ import AtlasMapFederationExpression
       , SingletonAtlasMapFederation
       )
   )
+import Data.List.NonEmpty (NonEmpty (..))
 import Data.Maybe (fromMaybe)
 import DatraLanguage.AST (Expression)
 import DatraLanguage.Identifier
-  ( isPrivateIdentifier
+  ( isIdentifierValue
+  , isPrivateIdentifier
   , privateIdentifierPrefixCharacter
   )
 import DatraTypes.Strings.Internal.Byte (datraByteFromChar)
 import DatraTypes.Strings.Internal.Lang
   ( NonEmptyStringLang
   , StringLang
+  , langEmpty
   , langOverlapWitness
   , langSingleLiteral
   , nonEmptyLangFiniteKeys
@@ -110,7 +115,7 @@ identifierExpressionLang value = case interpretedForm value of
   IdentifierExpressionForm text -> Just (nonEmptyLangLiteral text)
   IdentifierFederationForm lang -> Just lang
   EitherForm alternatives ->
-    (\l r -> nonEmptyLangUnion [l, r])
+    (\l r -> nonEmptyLangUnion (l :| [r]))
       <$> identifierExpressionLang (evaluatedEitherLeft alternatives)
       <*> identifierExpressionLang (evaluatedEitherRight alternatives)
   SpecificationForm specification ->
@@ -124,9 +129,12 @@ identifierExpressionLang value = case interpretedForm value of
 -- (idempotent on already-evaluated identifier expressions/federations like @$A | $B@).
 identifierValueFromStringValue :: InterpretedValue -> Either InterpretingError InterpretedValue
 identifierValueFromStringValue value
+  | NeverForm <- interpretedForm value = Right neverValue
   | Just _ <- identifierExpressionLang value = Right value
   | Just (Just text) <- valueString value = Right (makeIdentifierExpression text)
   | Just Nothing <- valueString value = Left emptyIdentifierError
+  | Just lang <- stringLanguageOf value
+  , lang == langEmpty = Right neverValue
   | Just lang <- stringLanguageOf value =
       case nonEmptyStringLang lang of
         Just nonEmptyLang -> Right (makeIdentifierFederationValue nonEmptyLang)
@@ -143,11 +151,15 @@ identifierIsPrivate lang =
   maybe False (`nonEmptyLangStartsWithByte` lang)
     (datraByteFromChar privateIdentifierPrefixCharacter)
 
-identifierRepresentative :: NonEmptyStringLang -> Maybe String
-identifierRepresentative lang =
-  nonEmptyStringToText <$> case langSingleLiteral (nonEmptyLangToLang lang) of
-    Just (Just literal) -> Just literal
-    _ -> nonEmptyLangRepresentative lang
+identifierRepresentative :: NonEmptyStringLang -> String
+identifierRepresentative = nonEmptyStringToText . nonEmptyLangRepresentative
+
+identifierSingletonSimpleName :: NonEmptyStringLang -> Maybe String
+identifierSingletonSimpleName lang = case langSingleLiteral (nonEmptyLangToLang lang) of
+  Just (Just literal) ->
+    let raw = nonEmptyStringToText literal
+    in if isIdentifierValue raw then Just raw else Nothing
+  _ -> Nothing
 
 identifierFiniteKeys :: NonEmptyStringLang -> [NonEmptyDatraString]
 identifierFiniteKeys = fromMaybe [] . nonEmptyLangFiniteKeys
@@ -156,6 +168,9 @@ identifierOverlap :: NonEmptyStringLang -> StringLang -> Decision (Maybe String)
 identifierOverlap lang otherLang =
   fmap (fmap nonEmptyStringToText)
     (langOverlapWitness (nonEmptyLangToLang lang) otherLang)
+
+identifierLangOverlap :: NonEmptyStringLang -> NonEmptyStringLang -> Decision (Maybe String)
+identifierLangOverlap left right = identifierOverlap left (nonEmptyLangToLang right)
 
 identifierAsArgumentType :: NonEmptyStringLang -> InterpretedValue -> InterpretedValue
 identifierAsArgumentType lang = case langSingleLiteral (nonEmptyLangToLang lang) of

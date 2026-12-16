@@ -6,7 +6,7 @@ module Evaluation.Expression.Lookup
   ) where
 
 import Data.List (genericDrop, sortOn)
-import Data.Maybe (catMaybes, fromMaybe, listToMaybe, mapMaybe)
+import Data.Maybe (catMaybes, listToMaybe, mapMaybe)
 import Data.Set qualified as Set
 import DatraLanguage.AST (simpleIdentifierStringText)
 import DatraLanguage.Scoping (staticIdentifierNames)
@@ -115,10 +115,9 @@ scopeLookupKeys scope = stableUnique
   , scoped <- dependentDeclarationLayerMembers layer
   , not (scopedDependentDeclarationIsRule scoped)
   , literal <- case scopedDependentDeclarationImplementation scoped of
-      BoundGenericWitness names _ ->
-        fromMaybe [] (Strings.nonEmptyLangFiniteKeys (genericNameImage names))
+      BoundGenericWitness names _ -> identifierFiniteKeys names
       _ -> mapMaybe
-        (either (const Nothing) id . Strings.fromCharString . simpleIdentifierStringText)
+        (Strings.nonEmptyFromText . simpleIdentifierStringText)
         (staticIdentifierNames (dependentDeclarationBindingHead (scopedDeclarationBinding scoped)))
   ]
   where

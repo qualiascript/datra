@@ -12,7 +12,6 @@ import DatraLanguage.ContextualDeclaration
   ( ContextualRole (ContextualIt), contextualSurfaceName, isContextualAccessOf )
 import DatraTypes
 import DatraTypes.Evaluation (Interpreter)
-import DatraTypes.Strings qualified as Strings
 import Evaluation.Scope.Protection (runProtected1)
 
 -- | Whether a structurally inspectable dependent argument name rule is static
@@ -56,17 +55,14 @@ identifierNameRuleEvidence source =
       where
         children = or <$> traverse readsWitness (expressionChildren expressionValue)
 
--- | Evaluate @$expr@ uniformly into a strictly nonempty identifier expression.
+-- | Single authority for evaluating @$expr@ into a strictly nonempty
+-- identifier expression or identifier federation.
 interpretIdentifierExpression
   :: Interpreter
   -> Expression
   -> Either InterpretingError InterpretedValue
-interpretIdentifierExpression interpret body = do
-  value <- interpret body
-  case Strings.valueString value of
-    Just (Just text) -> Right (makeIdentifierExpression text)
-    Just Nothing -> Left Strings.emptyIdentifierError
-    Nothing -> Left (LookupRequiresString (interpretedValueKind value))
+interpretIdentifierExpression interpret body =
+  interpret body >>= identifierValueFromStringValue
 
 interpretSimpleDependentArgument
   :: ScopeActivation
@@ -74,7 +70,7 @@ interpretSimpleDependentArgument
   -> InterpretedValue
   -> Either InterpretingError InterpretedValue
 interpretSimpleDependentArgument protection identifierString typeAnnotation = do
-  _ <- Strings.validateNonEmptyDatraString identifierString
+  _ <- makeIdentifierExpressionFromString identifierString
   runProtected1 protection typeAnnotation $ \actualAnnotation ->
     Right (simpleIdentifierTypeValue identifierString actualAnnotation)
 
@@ -92,13 +88,6 @@ interpretDependentArgumentName protection evaluateInItScope nameExpression typeA
       IdentifierExpressionBody body ->
         interpretDependentArgumentNameFamily protection evaluateInItScope body typeAnnotation
 
-requireNonEmptyNameValue :: InterpretedValue -> Either InterpretingError InterpretedValue
-requireNonEmptyNameValue value =
-  case Strings.stringLanguageOf value of
-    Just lang
-      | Nothing <- Strings.nonEmptyStringLang lang -> Left Strings.emptyIdentifierError
-    _ -> Right value
-
 interpretDependentArgumentNameFamily
   :: ScopeActivation
   -> (InterpretedValue -> Interpreter)
@@ -106,10 +95,16 @@ interpretDependentArgumentNameFamily
   -> InterpretedValue
   -> Either InterpretingError InterpretedValue
 interpretDependentArgumentNameFamily protection evaluateInItScope body typeAnnotation = do
-  let nameFamily supplied = evaluateInItScope supplied body >>= requireNonEmptyNameValue
+  let nameFamily supplied = do
+        raw <- evaluateInItScope supplied body
+        _ <- identifierValueFromStringValue raw
+        Right raw
   identifier <- nameFamily typeAnnotation
-  case (identifierNameRuleEvidence body, Strings.valueNonEmptyString identifier >>= Strings.stringToIdentifierName) of
-    (Just (StaticIdentifierNameRule _), Just (SimpleIdentifierString identifierString)) ->
+  let simpleStaticName = do
+        evaluated <- either (const Nothing) Just (identifierValueFromStringValue identifier)
+        identifierExpressionLang evaluated >>= identifierSingletonSimpleName
+  case (identifierNameRuleEvidence body, simpleStaticName) of
+    (Just (StaticIdentifierNameRule _), Just identifierString) ->
       interpretSimpleDependentArgument protection identifierString typeAnnotation
     (Just (StaticIdentifierNameRule _), _) ->
       Right (identifierTemplateTypeValue identifier typeAnnotation)

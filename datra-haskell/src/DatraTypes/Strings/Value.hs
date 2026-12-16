@@ -25,7 +25,6 @@ module DatraTypes.Strings.Value
   , decideStringElementsIn
   , accessStringValue
   , stringToSourceLiteral
-  , stringToIdentifierName
   , declarationSkeletonLang
   , emptyIdentifierError
   ) where
@@ -35,11 +34,7 @@ import AtlasMapFederationExpression
   )
 import Data.List (foldl')
 import Data.Maybe (isJust)
-import DatraLanguage.AST
-  ( Expression (AsciiStringLiteral)
-  , SimpleIdentifierString (..)
-  )
-import DatraLanguage.Identifier (isIdentifierValue)
+import DatraLanguage.AST (Expression (AsciiStringLiteral))
 import DatraOrdinal
   ( finiteOrdinal
   , naturalAtOrdinal
@@ -383,14 +378,6 @@ accessStringValue text insertion
 -- | Controlled boundary projection for surface presentation only.
 stringToSourceLiteral :: NonEmptyDatraString -> Expression
 stringToSourceLiteral = AsciiStringLiteral . nonEmptyStringToText
-
--- | Controlled validated conversion to a bare lexical identifier.
-stringToIdentifierName :: NonEmptyDatraString -> Maybe SimpleIdentifierString
-stringToIdentifierName text =
-  let raw = nonEmptyStringToText text
-  in if isIdentifierValue raw
-      then Just (SimpleIdentifierString raw)
-      else Nothing
 
 -- | O(1)-lazy skeleton 'StringLang' for unevaluated template declaration heads:
 -- literal chunks are exact while capture holes remain @Σ*@.

@@ -11,9 +11,8 @@
 module DatraTypes.Strings
   ( -- * Opaque nonempty byte string & controlled boundary projections
     NonEmptyDatraString
-  , fromCharString
+  , nonEmptyFromText
   , nonEmptyStringToText
-  , stringToIdentifierName
     -- * Exact regular string languages & sealed non-empty name languages
   , StringLang
   , langEmptyString
@@ -28,7 +27,6 @@ module DatraTypes.Strings
   , nonEmptyStringLang
   , nonEmptyLangToLang
   , nonEmptyLangLiteral
-  , nonEmptyLangUnion
   , nonEmptyLangMember
   , nonEmptyLangOverlapWitness
   , nonEmptyLangFiniteKeys
@@ -99,7 +97,6 @@ import DatraTypes.Strings.Internal.Lang
   , nonEmptyLangOverlapWitness
   , nonEmptyLangRepresentative
   , nonEmptyLangToLang
-  , nonEmptyLangUnion
   , nonEmptyStringLang
   , stringFederationLiteral
   , stringFederationMember
@@ -117,7 +114,7 @@ import DatraTypes.Strings.Internal.Template
   )
 import DatraTypes.Strings.Internal.Text
   ( NonEmptyDatraString
-  , fromCharString
+  , nonEmptyFromText
   , nonEmptyStringToText
   )
 import DatraTypes.Strings.Value
@@ -131,7 +128,6 @@ import DatraTypes.Strings.Value
   , nonEmptyStringValue
   , parseNaturalFunctionBody
   , stringLanguageOf
-  , stringToIdentifierName
   , stringValue
   , validateDatraString
   , validateNonEmptyDatraString

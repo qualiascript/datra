@@ -37,7 +37,7 @@ module Evaluation.Overload
   , overloadArgumentSchemaCompleteWithGenerics
   , overloadArgumentSchemaCompleteWithTrustedGenerics
   , argumentSchemaHasInferredGenerics
-  , argumentSchemaInferredGenericNames
+  , argumentSchemaInferredGenericPositions
   , argumentSchemaValidationArgument
   , overloadValues
   , safeOverloadValues
@@ -49,7 +49,6 @@ import Control.Monad (foldM)
 import Control.Monad.Trans.State.Strict (State, evalState, state)
 import Data.Foldable (traverse_)
 import Data.List (find, nub, nubBy, permutations, sortOn)
-import Data.Maybe (fromMaybe)
 import DatraTypes.FunctionType (GenericBinder (..))
 import DatraOrdinal
   ( finiteOrdinal
@@ -124,7 +123,7 @@ genericArgumentBinder binder optional = GenericArgumentBinder
   (genericBinderNames binder)
 
 genericArgumentBinderName :: GenericArgumentBinder -> String
-genericArgumentBinderName = fromMaybe "" . identifierRepresentative . genericArgumentBinderNames
+genericArgumentBinderName = identifierRepresentative . genericArgumentBinderNames
 
 genericIdentifierType :: GenericArgumentBinder -> InterpretedValue -> InterpretedValue
 genericIdentifierType = identifierAsArgumentType . genericArgumentBinderNames
@@ -1339,9 +1338,9 @@ genericEvidence = collect
 argumentSchemaHasInferredGenerics :: ArgumentSchema -> Bool
 argumentSchemaHasInferredGenerics = any slotIsInferred . templateSlots
 
-argumentSchemaInferredGenericNames :: ArgumentSchema -> [String]
-argumentSchemaInferredGenericNames schema =
-  [ genericArgumentBinderName binder
+argumentSchemaInferredGenericPositions :: ArgumentSchema -> [Int]
+argumentSchemaInferredGenericPositions schema =
+  [ genericArgumentBinderPosition binder
   | slot <- templateSlots schema
   , Just binder <- [slotGenericBinder slot]
   , genericArgumentBinderIsInferred binder

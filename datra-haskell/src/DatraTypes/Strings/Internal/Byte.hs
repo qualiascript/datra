@@ -23,7 +23,6 @@ module DatraTypes.Strings.Internal.Byte
 import Data.Char (chr, ord)
 import Data.IntSet (IntSet)
 import Data.IntSet qualified as IntSet
-import Data.List (foldl')
 import Data.Word (Word8)
 import DatraLanguage.Identifier (isAsciiCharacter)
 import Numeric.Natural (Natural)

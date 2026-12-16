@@ -32,7 +32,6 @@ import DatraLanguage.DependentDeclaration
 import DatraLanguage.ContextualDeclaration (ContextualRole (ContextualIt))
 import DatraTypes
 import DatraTypes.Closure (Resolver)
-import DatraTypes.Strings qualified as Strings
 import DatraTypes.Evaluation
   ( DeclarationCapture (..), Interpreter, ResolutionStack, ScopedInterpreter
   , declarationCaptureExpression, declarationOccurrenceSeed, withDeclarationSeed )
@@ -87,7 +86,7 @@ evaluateDeclarationPayload
   -> [InterpretedValue]
   -> [(String, InterpretedValue)]
   -> [DependentDeclarationBinding]
-  -> Strings.CompiledTemplateResult InterpretedValue
+  -> CompiledTemplateResult InterpretedValue
   -> Either InterpretingError InterpretedValue
 evaluateDeclarationPayload evaluateDefinition captured implementation
     captures values bindings syntaxBindings template = do
@@ -676,7 +675,7 @@ selectDependentDeclarationMember
 selectDependentDeclarationMember evaluate resolving scoped admitted name =
   case scopedDependentDeclarationImplementation scoped of
     BoundGenericWitness names witness ->
-      Right (if genericNameMember name names then Just (Right (NamedMember name witness)) else Nothing)
+      Right (if identifierMember name names then Just (Right (NamedMember name witness)) else Nothing)
     _ -> case scopedDependentDeclarationEvaluatedImplementation scoped of
       Just implementation ->
         selectEvaluatedDeclarationMember evaluate resolving scoped implementation admitted name
@@ -772,7 +771,7 @@ evaluateDependentDeclarationPayload
   -> [InterpretedValue]
   -> [(String, InterpretedValue)]
   -> [DependentDeclarationBinding]
-  -> Strings.CompiledTemplateResult InterpretedValue
+  -> CompiledTemplateResult InterpretedValue
   -> Either InterpretingError InterpretedValue
 evaluateDependentDeclarationPayload evaluate scoped resolving =
   evaluateDeclarationPayload evaluateDefinition (scopedDependentDeclarationScope scoped)

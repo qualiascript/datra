@@ -22,6 +22,8 @@ module DatraTypes
   , functionSourceClosedExpression
   , functionSourceClosedBlock
   , EvaluatedFunction (..)
+  , CompiledTemplateResult
+  , NonEmptyStringLang
   , NativeDeclarationHook (..)
   , functionSyntaxEquivalent
   , makeFunctionValue
@@ -140,6 +142,7 @@ module DatraTypes
   , withFunctionInverse
   , withCanonicalValueWitness
   , projectDeclarationSourceName
+  , projectDeclarationBranchDescriptor
   , presentCanonicalValue
   , makeDeclarationCanonicalEvidence
   , declarationCanonicalInverse
@@ -169,9 +172,6 @@ module DatraTypes
   , descriptorCodomain
   , superEllipsisRangeInverse
   , EvaluatedDependentDeclarationImplementation (..)
-  , GenericNameFamily (..)
-  , genericNameMember
-  , genericNameIsPrivate
   , EvaluatedDependentDeclaration
   , EvaluatedDependentDeclarationBranch (..)
   , DependentDeclarationBranchApplication (..)
@@ -222,6 +222,17 @@ module DatraTypes
   , nothingValue
   , isNothingValue
   , makeIdentifierExpression
+  , makeIdentifierExpressionFromString
+  , makeIdentifierFederationValue
+  , identifierExpressionLang
+  , identifierValueFromStringValue
+  , identifierMember
+  , identifierIsPrivate
+  , identifierRepresentative
+  , identifierSingletonSimpleName
+  , identifierFiniteKeys
+  , identifierOverlap
+  , identifierLangOverlap
   , charTypeValue
   , naturalLiteralTypeValue
   , listTypeValue
@@ -345,7 +356,7 @@ module DatraTypes
   , overloadArgumentSchemaCompleteWithGenerics
   , overloadArgumentSchemaCompleteWithTrustedGenerics
   , argumentSchemaHasInferredGenerics
-  , argumentSchemaInferredGenericNames
+  , argumentSchemaInferredGenericPositions
   , argumentSchemaValidationArgument
   , overloadValues
   , safeOverloadValues
@@ -439,6 +450,7 @@ import Evaluation.Either
   )
 import Evaluation.ValueImage
   ( projectDeclarationSourceName
+  , projectDeclarationBranchDescriptor
   , presentCanonicalValue
   , makeDeclarationCanonicalEvidence
   , declarationCanonicalInverse
@@ -584,7 +596,7 @@ import Evaluation.Overload
   , overloadArgumentSchemaCompleteWithGenerics
   , overloadArgumentSchemaCompleteWithTrustedGenerics
   , argumentSchemaHasInferredGenerics
-  , argumentSchemaInferredGenericNames
+  , argumentSchemaInferredGenericPositions
   , argumentSchemaValidationArgument
   , overloadValues
   , safeOverloadValues
@@ -647,8 +659,19 @@ import Evaluation.LimitRange
 import Evaluation.Length (mapLengthValue)
 import Evaluation.Identifier
   ( dependentArgumentTemplateTypeValue
+  , identifierExpressionLang
+  , identifierFiniteKeys
+  , identifierIsPrivate
+  , identifierMember
   , identifierNameLanguage
+  , identifierOverlap
+  , identifierLangOverlap
+  , identifierRepresentative
+  , identifierSingletonSimpleName
   , identifierTemplateTypeValue
+  , identifierValueFromStringValue
+  , makeIdentifierExpressionFromString
+  , makeIdentifierFederationValue
   , simpleIdentifierName
   , identifierUnderlyingValue
   , simpleIdentifierTypeValue
@@ -680,6 +703,8 @@ import Evaluation.Value
   , DatraType
   , PreparedFunctionArgument (..)
   , EvaluatedFunction (..)
+  , CompiledTemplateResult
+  , NonEmptyStringLang
   , EvaluatedFunctionInvocation (..)
   , functionSyntaxEquivalent
   , makeFunctionValue
@@ -754,9 +779,6 @@ import Evaluation.Value
   , DeclarationNameSelector
   , DeclarationNameEvidence (..)
   , EvaluatedDependentDeclarationImplementation (..)
-  , GenericNameFamily (..)
-  , genericNameMember
-  , genericNameIsPrivate
   , EvaluatedDependentDeclaration
   , EvaluatedDependentDeclarationBranch (..)
   , DependentDeclarationBranchApplication (..)

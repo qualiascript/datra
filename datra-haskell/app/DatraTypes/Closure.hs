@@ -10,7 +10,7 @@ module DatraTypes.Closure
 
 import Data.List.NonEmpty (NonEmpty)
 import DatraLanguage.AST
-import DatraTypes (GenericNameFamily)
+import DatraTypes (NonEmptyStringLang)
 import DatraTypes.Scope (DeclarationOccurrence, OpenedDeclarationProvider, ScopedDependentDeclaration)
 import Numeric.Natural (Natural)
 
@@ -53,7 +53,7 @@ data FunctionClosureTarget effect = FunctionClosureTarget
   { functionClosureSignatureResolver :: Resolver effect
   , functionClosureBlock :: BlockClosureTarget effect
   , functionClosureSelf :: Maybe DeclarationOccurrence
-  , functionClosureGenericNames :: [GenericNameFamily]
+  , functionClosureGenericNames :: [NonEmptyStringLang]
   , functionClosureParameterNames :: [String]
   , functionClosureDomain :: Expression
   , functionClosureCodomain :: Expression

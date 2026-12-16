@@ -46,9 +46,11 @@ module DatraTypes.Strings.Internal.Lang
   ) where
 
 import Data.List (foldl', genericReplicate, sort)
+import Data.List.NonEmpty (NonEmpty (..))
+import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (catMaybes, mapMaybe)
+import Data.Maybe (catMaybes)
 import Data.Sequence (Seq (..))
 import Data.Sequence qualified as Seq
 import Data.Set (Set)
@@ -192,7 +194,7 @@ langAlphabet = foldl' charSetUnion emptyCharSet . langCharSets
 langSingleLiteral :: StringLang -> Maybe (Maybe NonEmptyDatraString)
 langSingleLiteral LangEps = Just Nothing
 langSingleLiteral (LangCharSet cs)
-  | charSetSize cs == 1 = Just . Just . fromByte <$> charSetMinByte cs
+  | charSetSize cs == 1 = Just . fromByte <$> charSetMinByte cs
   | otherwise = Nothing
 langSingleLiteral (LangConcat pieces) =
   fmap mconcat (traverse langSingleLiteral pieces)
@@ -465,54 +467,54 @@ pairCollision langA langB
         , d1 /= LangEmpty && d2 /= LangEmpty
         ]
 
--- | Sealed regular string language proven to reject the empty string
--- (@langNullable == False@), used for identifier and declaration name families.
-newtype NonEmptyStringLang = NonEmptyStringLang
-  { nonEmptyLangToLang :: StringLang
+-- | Sealed regular string language proven to be both inhabited and
+-- non-nullable (@lang /= LangEmpty && not (langNullable lang)@), carrying its
+-- deterministic shortest nonempty representative by construction.
+data NonEmptyStringLang = NonEmptyStringLang
+  { nonEmptyLangRepresentative :: !NonEmptyDatraString
+  , nonEmptyLangToLang :: !StringLang
   }
   deriving (Eq, Ord, Show)
 
 nonEmptyStringLang :: StringLang -> Maybe NonEmptyStringLang
 nonEmptyStringLang lang
-  | langNullable lang = Nothing
-  | otherwise = Just (NonEmptyStringLang lang)
+  | lang == LangEmpty || langNullable lang = Nothing
+  | Just (Just literal) <- langSingleLiteral lang =
+      Just (NonEmptyStringLang literal lang)
+  | otherwise = case langOverlapWitness lang lang of
+      DecisionProved (Just rep) -> Just (NonEmptyStringLang rep lang)
+      _ -> Nothing
 
 nonEmptyLangLiteral :: NonEmptyDatraString -> NonEmptyStringLang
-nonEmptyLangLiteral = NonEmptyStringLang . langLiteral
+nonEmptyLangLiteral text = NonEmptyStringLang text (langLiteral text)
 
-nonEmptyLangUnion :: [NonEmptyStringLang] -> NonEmptyStringLang
-nonEmptyLangUnion = NonEmptyStringLang . langUnion . map nonEmptyLangToLang
+nonEmptyLangUnion :: NonEmpty NonEmptyStringLang -> NonEmptyStringLang
+nonEmptyLangUnion langs@(first :| _) =
+  let combined = langUnion (map nonEmptyLangToLang (NonEmpty.toList langs))
+      rep = case langOverlapWitness combined combined of
+        DecisionProved (Just shortest) -> shortest
+        _ -> nonEmptyLangRepresentative first
+  in NonEmptyStringLang rep combined
 
 nonEmptyLangMember :: NonEmptyStringLang -> NonEmptyDatraString -> Decision ()
-nonEmptyLangMember (NonEmptyStringLang lang) = langMember lang . Just
+nonEmptyLangMember lang = langMember (nonEmptyLangToLang lang) . Just
 
 nonEmptyLangOverlapWitness
   :: NonEmptyStringLang
   -> NonEmptyStringLang
   -> Decision NonEmptyDatraString
-nonEmptyLangOverlapWitness (NonEmptyStringLang left) (NonEmptyStringLang right) =
-  case langOverlapWitness left right of
+nonEmptyLangOverlapWitness left right =
+  case langOverlapWitness (nonEmptyLangToLang left) (nonEmptyLangToLang right) of
     DecisionProved (Just witness) -> DecisionProved witness
     _ -> DecisionRefuted
 
 nonEmptyLangFiniteKeys :: NonEmptyStringLang -> Maybe [NonEmptyDatraString]
-nonEmptyLangFiniteKeys (NonEmptyStringLang lang) =
-  catMaybes <$> langFiniteKeys lang
-
-nonEmptyLangRepresentative :: NonEmptyStringLang -> Maybe NonEmptyDatraString
-nonEmptyLangRepresentative (NonEmptyStringLang lang) =
-  case langCardinality lang of
-    LangCardEmpty -> Nothing
-    LangCardFinite _ members -> case mapMaybe id members of
-      first : _ -> Just first
-      [] -> Nothing
-    LangCardInfinite (Just first) _ -> Just first
-    LangCardInfinite Nothing (Just second) -> Just second
-    LangCardInfinite Nothing Nothing -> Nothing
+nonEmptyLangFiniteKeys lang =
+  catMaybes <$> langFiniteKeys (nonEmptyLangToLang lang)
 
 nonEmptyLangStartsWithByte :: DatraByte -> NonEmptyStringLang -> Bool
-nonEmptyLangStartsWithByte byte (NonEmptyStringLang lang) =
-  langIsSubset lang (langStartsWithByte byte) == DecisionProved ()
+nonEmptyLangStartsWithByte byte lang =
+  langIsSubset (nonEmptyLangToLang lang) (langStartsWithByte byte) == DecisionProved ()
 
 -- | Minimal 2-field witness-bearing decoder reserved strictly for compiled
 -- string template images.

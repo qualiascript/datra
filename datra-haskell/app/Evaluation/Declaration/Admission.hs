@@ -33,6 +33,8 @@ import DatraTypes
   , NameOverlap (..)
   , PreparedDependentDeclaration (..)
   , checkDistinctPairs
+  , identifierLangOverlap
+  , identifierOverlap
   , requireDisjointNameOverlap
   )
 import DatraTypes.Evaluation (Interpreter)
@@ -142,8 +144,6 @@ checkNameAlternatives left right =
     decision -> requireDisjointNameOverlap decision (Just providers)
   where
     providers = (writtenNameAlternative left, writtenNameAlternative right)
-    langOverlap leftLang rightLang =
-      fmap (fmap Strings.nonEmptyStringToText) (Strings.langOverlapWitness leftLang rightLang)
     skeletonOverlap leftSkel rightSkel =
       case Strings.langOverlapWitness leftSkel rightSkel of
         DecisionRefuted -> DecisionRefuted
@@ -155,16 +155,16 @@ checkNameAlternatives left right =
         DecisionUndecidable -> DecisionUndecidable
     refine = case preparedNameImage left of
       Right (leftLang, _)
-        | DecisionRefuted <- langOverlap (Strings.nonEmptyLangToLang leftLang) (nameAlternativeSkeleton right) ->
+        | DecisionRefuted <- identifierOverlap leftLang (nameAlternativeSkeleton right) ->
             Right ()
         | otherwise -> case preparedNameImage right of
             Right (rightLang, _) -> requireDisjointNameOverlap
-              (langOverlap (Strings.nonEmptyLangToLang leftLang) (Strings.nonEmptyLangToLang rightLang))
+              (identifierLangOverlap leftLang rightLang)
               (Just providers)
             Left failure -> unavailable failure
       Left leftFailure -> case preparedNameImage right of
         Right (rightLang, _)
-          | DecisionRefuted <- langOverlap (nameAlternativeSkeleton left) (Strings.nonEmptyLangToLang rightLang) ->
+          | DecisionRefuted <- identifierOverlap rightLang (nameAlternativeSkeleton left) ->
               Right ()
         Left rightFailure
           | AmbiguousStringTemplate <- leftFailure -> unavailable rightFailure
@@ -196,9 +196,9 @@ prepareDeclarationNameImage declaration = do
 -- Empty keys are rejected immediately because declaration names are strictly nonempty.
 selectAdmittedDeclarationName :: DeclarationNameAlternatives -> DeclarationNameSelector
 selectAdmittedDeclarationName (DeclarationNameAlternatives kind branches) key =
-  case Strings.fromCharString key of
-    Right (Just candidate) -> recover candidate Nothing Nothing (zip [0 ..] branches)
-    _ -> Right Nothing
+  case Strings.nonEmptyFromText key of
+    Just candidate -> recover candidate Nothing Nothing (zip [0 ..] branches)
+    Nothing -> Right Nothing
   where
     recover _ selected undecidable [] = case selected of
       Just (witness, _) -> Right (Just witness)

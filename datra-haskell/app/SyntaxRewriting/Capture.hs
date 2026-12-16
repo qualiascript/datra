@@ -62,10 +62,9 @@ prepareCapture scope extent kind expected captured
           | valueProducesIdentifiers target -> case captured of
               IdentifierExpression {} -> CaptureRejected
               IdentifierReference (SimpleIdentifierString name) ->
-                case Strings.validateNonEmptyDatraString name of
-                  Right text ->
-                    let identifierValue = makeIdentifierExpression text
-                    in case decideValueSubfederation identifierValue target of
+                case makeIdentifierExpressionFromString name of
+                  Right identifierValue ->
+                    case decideValueSubfederation identifierValue target of
                       DecisionProved () ->
                         CaptureValuePrepared
                           (IdentifierExpression (AsciiStringLiteral name))

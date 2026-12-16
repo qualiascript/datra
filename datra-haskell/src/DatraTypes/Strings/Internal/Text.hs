@@ -8,6 +8,7 @@
 module DatraTypes.Strings.Internal.Text
   ( NonEmptyDatraString
   , fromCharString
+  , nonEmptyFromText
   , fromByte
   , fromNonEmptyBytes
   , nonEmptyFromBytes
@@ -42,6 +43,11 @@ fromCharString characters = nonEmptyFromBytes <$> traverse validateOne character
   where
     validateOne character =
       maybe (Left character) Right (datraByteFromChar character)
+
+nonEmptyFromText :: String -> Maybe NonEmptyDatraString
+nonEmptyFromText characters = case fromCharString characters of
+  Right (Just text) -> Just text
+  _ -> Nothing
 
 fromByte :: DatraByte -> NonEmptyDatraString
 fromByte (DatraByte byte) = NonEmptyDatraString (SBS.singleton byte)

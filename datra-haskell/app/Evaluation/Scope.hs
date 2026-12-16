@@ -63,9 +63,7 @@ import DatraTypes.Scope
 import DatraTypes.Scope.Protection
 import Evaluation.Scope.Protection
 import StringInterpolation (identifierExpressionMatchingBranches)
-import Data.Functor.Identity (runIdentity)
 import Data.List.NonEmpty (NonEmpty (..))
-import DatraTypes.Strings qualified as Strings
 import Numeric.Natural (Natural)
 
 -- | One branch of one scoped source declaration. The constructor is private,
@@ -313,14 +311,10 @@ scopedDeclarationHasNoCaptures :: ScopedDependentDeclaration -> Bool
 scopedDeclarationHasNoCaptures scoped =
   case scopedIdentifierBranches scoped of
     [] -> False
-    branches -> all branchHasNoCaptures branches
+    branches -> all (all isLiteralSegment) branches
   where
-    branchHasNoCaptures branch = case runIdentity (Strings.compileStringTemplate classify branch) of
-      Strings.StaticTemplateLiteral _ -> True
-      Strings.ParameterizedTemplate _ -> False
-    classify (StringTemplateInterpolation (AsciiStringLiteral _)) =
-      pure (Strings.TemplateLiteralPiece Nothing)
-    classify _ = pure (Strings.TemplateCapturePiece () ())
+    isLiteralSegment (StringTemplateInterpolation (AsciiStringLiteral _)) = True
+    isLiteralSegment _ = False
 
 dependentDeclarationLayer
   :: DeclarationGroup
@@ -358,7 +352,7 @@ dependentDeclarationCandidates name layer =
 
 declarationAcceptsName :: String -> ScopedDependentDeclaration -> Bool
 declarationAcceptsName name scoped = case scopedDependentDeclarationImplementation scoped of
-  BoundGenericWitness names _ -> genericNameMember name names
+  BoundGenericWitness names _ -> identifierMember name names
   _ -> not (null (scopedIdentifierMatchingBranches name scoped))
 
 scopeHasDeclarationName :: String -> Scope -> Bool
