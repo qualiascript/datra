@@ -4,7 +4,7 @@ This document specifies the architectural guardrails, separation boundaries, bas
 
 - **Phase 1A (`PR 1A.1` – `PR 1A.2`)**: Sealed `DatraTypes.Strings` architecture & complete string-subsystem refactor — Cabal-hidden domain-agnostic `Byte`/`Text`/`Lang` (exact `StringLang` + sealed `NonEmptyStringLang`, no fuel/enumeration caps, `"" == ()` and `Char` = 1-byte string by representation, non-empty `IdentifierExpressionForm NonEmptyDatraString` & `LiteralDeclarationBranch !NonEmptyDatraString` at the type level) + `Decimal`/`Value`/`Codec`/`Template` + single-authority string coalization/concatenation/`List T` alphabet law + 6-layer universe disjointness in `Either.hs` + `LimitRange`-unified subfederation + `CardinalityWitness` + `Evaluation.Presentation` `Infinity`/unary-`Minus` rule, dead/orphaned module + `Eval.hs`/`ToString.hs`/`Specification/String.hs`/`TemplateNames.hs`/`decidePrimitiveSubfederation`/`structuralSlotOrdinal` removal, replacing nullary `DependentSumSemantics` with `ListSemantics`/`StreamSemantics`, typed `StringTemplate` AST, host-hook/lexical/escape/backtick/`SyntaxCapture` cleanup, and `datra-types-test` compile fix.
 - **Phase 1B (`PR 1B`)**: Per-branch lazy `DeclarationNameEvidence`, structural AST phrase matching (deleting `SyntaxRegion.hs` & `Matching.hs` string unparsing), stale-knot fixes, `WholeCaptureExtent` lexical-skip vs. committed-rejection separation, and canonical/block policy (clearing all remaining baseline test failures before declaration unification).
-- **Phase 1C–1E (`PR 1C` – `PR 1E`)** *(provisional, up for revision)*: Singleton-RHS rule flip (`a : b` fails iff `b` is singleton; `a := b` for singletons), unifying `DependentArgument` into `DependentDeclaration` (bidirectional `it` + eliminating all singleton-name assumptions), and uniform `StringLang`-keyed `NamedMapView`.
+- **Phase 1C–1D (`PR 1C` – `PR 1D`)** *(provisional, up for revision)*: Unifying `DependentArgument` into `DependentDeclaration` (bidirectional `it` + eliminating all singleton-name assumptions) and uniform `StringLang`-keyed `NamedMapView`.
 - **Phase 2 (`PR 2A` – `PR 2C`)**: Generic scoping & `^T` protection, lean `ClosureContext` (removing `ClosureSelf` and `selfRecursive`), `Inverse`, and `Recursion`.
 - **Phase 3 (`PR 3A` – `PR 3B`)**: Unified `EvalM` + acyclic `Declaration`/`Function`/`Scope` splits, and per-scope lazy memoization (Issue 3).
 - **Phase 4 (`PR 4A` – `PR 4B`)**: Parser/canonical-parser/escape-syntax & standalone semantic/IO/diagnostic fixes, unified parse/rewrite pipeline, `Stack/Machine.hs` split, and outer monads.
@@ -139,7 +139,7 @@ src/DatraTypes/
    - Controlled, named boundary projections are the **only** way bytes leave `DatraTypes.Strings` (no generic `datraStringToText` escape hatch exposed):
      - `stringToSourceLiteral :: NonEmptyDatraString -> Expression` (used only by `Evaluation/Presentation.hs`)
      - `stringToIdentifierName :: NonEmptyDatraString -> Maybe SimpleIdentifierString` (validated lexical identifier conversion)
-     - `nonEmptyStringToText :: NonEmptyDatraString -> String` (internal/diagnostic boundary only, e.g. `NameOverlap` / legacy `SimpleIdentifierDependency` until `PR 1D`)
+     - `nonEmptyStringToText :: NonEmptyDatraString -> String` (internal/diagnostic boundary only, e.g. `NameOverlap` / legacy `SimpleIdentifierDependency` until `PR 1C`)
 3. **Strict Projection Separation & Canonical `Infinity` / `-Infinity` Ownership**:
    - `Strings.Internal.{Byte,Text,Lang,Decimal}` and `Strings.Value` **never import `Evaluation.Presentation`**, `BooleanType`, `Evaluation.Numerical`, or range modules.
    - `Evaluation.Presentation` owns `Infinity` and `-Infinity` presentation structurally: `Infinity` is a non-`rule` stdlib/host declaration (`DeclarationPresentation`), and unary negation composes `ASTPresentation (Minus ...)` via `negateValuePresentation :: ValuePresentation -> ValuePresentation` (never hardcoding `"-Infinity"` anywhere in the codebase).
@@ -294,16 +294,11 @@ Clears all remaining `app/` baseline test failures and ensures `DependentDeclara
 
 ---
 
-## Phase 1C–1E — Singleton Rule Flip, `DependentArgument` Unification & Uniform `NamedMapView`
+## Phase 1C–1D — `DependentArgument` Unification & Uniform `NamedMapView`
 
-> **Status: Provisional design, open to revision.** Both the `a : b` / `a := b` singleton rule flip (`PR 1C`), the unification of `DependentArgument` into `DependentDeclaration` with bidirectional `it` (`PR 1D`), and the `StringLang`-keyed `NamedMapView` (`PR 1E`) are provisional architectural targets and open to revision before implementation.
+> **Status: Provisional design, open to revision.** Both the unification of `DependentArgument` into `DependentDeclaration` with bidirectional `it` (`PR 1C`) and the `StringLang`-keyed `NamedMapView` (`PR 1D`) are provisional architectural targets and open to revision before implementation. (Any future singleton-RHS rule flip between `a : b` and `a := b` is deferred and unscheduled.)
 
-### PR 1C — Singleton-RHS Rule Flip (`a : b` vs. `a := b`) (Provisional)
-- Built directly on `PR 1A.1`'s sound `CardinalityWitness`:
-  - `a : b` fails iff `b` is a singleton (`CardSingleton _`), requiring `a := b` for singleton RHS values.
-  - `a := b` binds singleton values (flipping the current polarity cleanly in one isolated PR before AST unification so stdlib and test updates are easy to review on their own).
-
-### PR 1D — Unify `DependentArgument` into `DependentDeclaration` (Bidirectional `it` & Eliminate All Singleton-Name Assumptions) (Provisional)
+### PR 1C — Unify `DependentArgument` into `DependentDeclaration` (Bidirectional `it` & Eliminate All Singleton-Name Assumptions) (Provisional)
 - **Unified declaration/argument & structural `IdentifierExpression` representation**:
   - Remove `DependentArgument` / `DependentArgumentTypeForm` / `AssignmentForm` as separate parallel constructs by unifying them with `DependentDeclaration`, allowing `it` on **both** LHS and RHS.
   - Replace `newtype IdentifierExpression expr` (which lowers bare names to `AsciiStringLiteral` and optional names to `OptionalType`) with a structural sum (simple identifier vs structural syntax pattern vs dynamic identifier expression, with optionality as a typed field), deleting `traverseIdentifierExpressionInterpolations` (`AST.hs:134–167`, 34 LoC), 2-case `literalIdentifierName` (`AST.hs:455–464`), `requiredIdentifierExpression` (`AST.hs:498–504`), and duplicate Cartesian `identifierExpressionBranches` (`DependentDeclaration.hs:79–115`, 37 LoC).
@@ -313,7 +308,7 @@ Clears all remaining `app/` baseline test failures and ensures `DependentDeclara
   1. **`app/Evaluation/Identifier.hs`**: Fix `readsWitness` (`:27–57, 96–114`) so non-`"it"` references (`Nat`, `Str`, local bindings) inside `$"a_{Nat}" : T` do not degrade to `OpaqueIdentifierNameIdentity`; generalize `interpretIdentifierExpression` (`:59–71`) beyond `CanonicalAsciiString` to accept non-singleton families like `$("a" | "b")` and `$"a_{Nat}"`.
   2. **Privacy on general name families**: Replace `privateSimpleIdentifier` / `privateIdentifierUnderlying` (`Evaluation/Identifier.hs:80–91`, `Composition.hs:173–186`, `Structural/Subfederation.hs:68–73`) and `hasPrivateStaticIdentifier` (`Scoping.hs:77–79`, `Parsing.hs`, `CanonicalParsing.hs`) with `StringLang`-level privacy checks (fixing `1 ~> ($"_a" | $"_b") : Nat`, `($"_a" | $"_b") : Nat of Nat`, `$"_a_{Nat}"? : Nat`).
   3. **Overload, Function Arguments & Generics (`Overload.hs`, `FunctionArguments.hs`, `Function.hs`, `Function/Generics.hs`)**:
-     - Replace `slotName :: Maybe String` / `RequiredNamedSlot String` / `OptionalNamedSlot String` and `namedParts` (`Overload.hs`) with `StringLang`-based slot matching so `($"a" | $"b")? : Nat`, `$"a_{Nat}"? : Nat`, and `<~` defaults retain named routing and optionality.
+     - Replace `slotName :: Maybe String` and `namedParts` (`Overload.hs`) with `StringLang`-based slot matching so `($"a" | $"b")? : Nat`, `$"a_{Nat}"? : Nat`, and `<~` defaults retain named routing and optionality.
      - Eliminate `FunctionType.prepareFunctionDomain`'s synthetic `representative` rewriting (`FunctionType.hs:104–139`) so multi-name/non-identifier generic introductions inside ordinary annotations do not synthesize `IdentifierReference`s.
      - Validate duplicate/overlapping parameter names via `StringLang` disjointness (`Function.hs:157–164`), fixing `(a : Nat, ($"a" | $"b") : Nat)`; remove singleton restriction from `inverseParameters` (`Function.hs:335–339`).
   4. **Specification, Subfederation, Concatenation, Either, ResultContract & Ordinal Indexing**:
@@ -329,7 +324,7 @@ Clears all remaining `app/` baseline test failures and ensures `DependentDeclara
      - Capture slots (`StringInterpolation.hs:63–66`, `PreparedDependentSlot`, `Declaration.hs:115, 450, 548`, `Observe.hs:159–164` `expectedCaptureType`, `SyntaxRegion.hs:69–73`, `Admission.hs:252` `precedingCauses`): replace `Maybe String` slot names with general name families (fixing `%(($"a" | $"b") : Nat)`).
      - `Inverse.hs` (`:211–245, 377–381`) & `ValueImage.hs` (`:350–361, 750, 1006–1022`): support non-singleton tagged inversion.
 
-### PR 1E — Uniform `StringLang`-Keyed `NamedMapView` (Provisional)
+### PR 1D — Uniform `StringLang`-Keyed `NamedMapView` (Provisional)
 - **Lift `NamedMapView` uniformly across map constructors**:
   - Pair `NamedMapView`'s lazy `selectMember :: String -> Either InterpretingError (Maybe (Either InterpretingError NamedMember))` with its key domain (`StringLang`).
   - Compose `NamedMapView` uniformly across single/template/multi-branch declarations, `ArgumentativeMap`, `AtlasMap`, `ConcatenatedMap`, `EitherForm` (combining matching branches with `makeDistinctUnion`), and `SpecificationForm` (projecting `source.k ~> target.k` directly by key); unnamed/positional maps have `keyDomain = LangEmpty` and return `NamedFieldNotFound`.
@@ -482,12 +477,10 @@ Clears all remaining `app/` baseline test failures and ensures `DependentDeclara
   - `SyntaxRegion.hs` (260 LoC) and `Matching.hs` char-cursor/space-surgery (68 LoC) deleted (zero `renderSourceExpression`/`renderIdentifierString` calls during syntax matching); `scopedIdentifierMatchingBranches`/`identifierExpressionMatchingBranches`/`nameCandidates` deleted; `RuleDeclarationAdmission` and literal singletons skip `StringFederation` skeletons; `attachCanonicalWitness` stops eagerly calling `projectDeclarationSourceName`.
   - `WholeCaptureExtent` skips non-matching root non-applications without failing or triggering eager `observeSemantic`, while committed `ProperCaptureExtent` rejections fail.
   - Sibling branches remain unevaluated on branch selection, projection, and closure resolution; admitted declarations close over completed scopes; `retainPreparedWrapper` never leaks stale evidence; all remaining baseline test failures (#2–#5, including `AST.booleanType` presentation) resolved (**full suite green**).
-- [ ] **PR 1C — Singleton-RHS Rule Flip (`a : b` vs. `a := b`)** *(provisional)*
-  - `a : b` rejects singleton `b` (`a : 1`, `a : "x"`, `a : 0..0`) and accepts non-singleton `b` (`a : Nat`, `a : 0..1`); `a := b` accepts singleton `b`.
-- [ ] **PR 1D — Unify `DependentArgument` into `DependentDeclaration` (Bidirectional `it` + General Names)** *(provisional)*
+- [ ] **PR 1C — Unify `DependentArgument` into `DependentDeclaration` (Bidirectional `it` + General Names)** *(provisional)*
   - Bidirectional `it` on LHS and RHS verified; all stale singleton-name representations deleted.
   - Non-singleton/template named entries work across: `$"a_{Nat}" : Nat == $"a_{Nat}" : Nat`, `$("a" | "b")`, `1 ~> ($"_a" | $"_b") : Nat`, `($"_a" | $"_b") : Nat of Nat`, `($"a" | $"b")? : Nat`, `(1, 2) ~> (($"a" | $"b") : Nat, c : Nat)`, `($"a" | $"b") : 1 of a : 1` refutation, `(($"a" | $"b") : Nat), (($"c" | $"d") : Nat)`, `(a : Nat) | (($"a" | $"b") : Nat)` overlap, `ResultContract`, `OrdinalIndexedFamily` product order on `($"a" | $"b") : (0 to 2)`, `~("a" | "b")` & dynamic `scopeLookupKeys`, multi-name capture slots `%(($"a" | $"b") : Nat)`, and tagged inversion.
-- [ ] **PR 1E — Uniform `StringLang`-Keyed `NamedMapView`** *(provisional)*
+- [ ] **PR 1D — Uniform `StringLang`-Keyed `NamedMapView`** *(provisional)*
   - `.field` works uniformly across finite and transfinite named maps (`x := v`, `($"a" | $"b") : Nat`, `$"a_{Nat}" : T`, `ArgumentativeMap`, `AtlasMap`, `ConcatenatedMap`, `Either`, `Specification`, blocks); unnamed maps return `NamedFieldNotFound`; `NamedFieldMapNotInspectable` and `NamedAccessRequiresFiniteMap` retired.
 - [ ] **PR 2A — Generic Scoping, `GenericNames` & `^T` Protection**
   - Dynamic/multi-branch/template generic binders shadow outer generics without `domainGenericStaticNames`; `identifierIsPrivate` catches private members in multi-branch optional generic families; ordinary params do not shadow in `domain`/`codomain` or non-block bodies; `^T` protection holds on dynamic, nested-map, and `EitherType` parameters; `inferGenericArgument` and `isSubfederation` propagate errors and `DecisionUndecidable`.
