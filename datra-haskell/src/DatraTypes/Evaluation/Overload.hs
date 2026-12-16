@@ -997,7 +997,7 @@ argumentSchemaValuesComplete schema supplied =
       let normalized = normalizeArgumentSchema schema
       replacements <- resolveReplacements normalized supplied
       completed <- traverse (completeSlot replacements) (templateSlots normalized)
-      pure (makeAtlasMap 2 (map snd completed))
+      pure (makeAtlasMap 2 completed)
 
 -- | Complete an evaluated argumentative-map type and expose named slots in the
 -- type's canonical positional order. Dependent projections use this same

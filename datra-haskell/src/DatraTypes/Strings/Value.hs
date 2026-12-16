@@ -32,7 +32,6 @@ module DatraTypes.Strings.Value
 import AtlasMapFederationExpression
   ( AtlasMapFederationExpression (SingletonAtlasMapFederation)
   )
-import Data.List (foldl')
 import Data.Maybe (isJust)
 import DatraLanguage.AST (Expression (AsciiStringLiteral))
 import DatraOrdinal
@@ -65,8 +64,7 @@ import Evaluation.Specification.Decision (Decision (..), decideAll, mapDecision)
 import Evaluation.Value
 import MapOperators.AccessOperator (AccessError (..))
 import SuperEllipsisInsertion
-  ( SomeSuperEllipsisInsertion
-  , someSuperEllipsisInsertionOrderType
+  ( someSuperEllipsisInsertionOrderType
   , someSuperEllipsisInsertionPositionAt
   , someSuperEllipsisInsertionRank
   )

@@ -14,8 +14,7 @@ import Data.List.NonEmpty qualified as NonEmpty
 import Data.Maybe (isJust)
 import DatraOrdinal (Ordinal, naturalAtOrdinal, omega)
 import DatraTypes.Strings.Internal.Lang
-  ( NonEmptyStringLang
-  , StringLang
+  ( StringLang
   , langEmpty
   , langNullable
   , langOverlapWitness

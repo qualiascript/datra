@@ -109,6 +109,7 @@ accessSource value
     StringFederationForm _ -> ordinarySource []
     StringTemplateForm _ -> ordinarySource []
     IdentifierExpressionForm _ -> ordinarySource []
+    IdentifierFederationForm _ -> ordinarySource []
     SpecificationForm _ -> ordinarySource []
     AssignmentForm _ -> ordinarySource []
     DependentArgumentTypeForm _ -> ordinarySource []
@@ -207,6 +208,7 @@ semanticAccessSource semantics =
     StringFederationSemantics _ -> ordinarySource []
     StringTemplateSemantics _ -> ordinarySource []
     IdentifierExpressionSemantics _ -> ordinarySource []
+    IdentifierFederationSemantics _ -> ordinarySource []
     MapSemantics _ components ->
       combineAccessSources (map semanticAccessSource components)
     SpecificationSemantics _ _ -> ordinarySource []

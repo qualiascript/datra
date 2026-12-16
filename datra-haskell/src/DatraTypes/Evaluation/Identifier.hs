@@ -51,8 +51,7 @@ import DatraLanguage.Identifier
   )
 import DatraTypes.Strings.Internal.Byte (datraByteFromChar)
 import DatraTypes.Strings.Internal.Lang
-  ( NonEmptyStringLang
-  , StringLang
+  ( StringLang
   , langEmpty
   , langOverlapWitness
   , langSingleLiteral

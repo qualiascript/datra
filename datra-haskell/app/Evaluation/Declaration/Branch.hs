@@ -15,7 +15,8 @@ import DatraLanguage.AST
   , StringTemplateInterpolation (StringTemplateInterpolation)
   )
 import DatraTypes
-  ( InterpretingError
+  ( InterpretedValue
+  , InterpretingError
   , PreparedDependentDeclaration (..)
   , PreparedDependentSlot
       ( preparedDependentSlotPositionalDomain
